@@ -129,8 +129,11 @@ try {
       // Mobile connect on for step 7 (dsh keeps its dots only in the page's memory, so step 7 cannot reload the page).
       assert.equal(await page.evaluate(async () => (await fetch('/api/composer-plus.mobile', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"on":true}' })).status), 200);
       await page.reload(); await input.waitFor({ timeout: 20000 });
+      // dsh draws the new-chat composer inert (contenteditable=false, data-phase="inert") until the chat and its project chip
+      // are ready; a click then opens dsh's project menu, which in dsh 0.2.3 has a search field that takes the typed text.
+      const editable = () => page.waitForFunction(() => document.querySelector('[data-composer-input]')?.getAttribute('contenteditable') === 'true', null, { timeout: 20000 });
       const send = async (text, answer) => {
-        await input.click(); await page.keyboard.type(text); await page.keyboard.press('Enter');
+        await editable(); await input.click(); await page.keyboard.type(text); await page.keyboard.press('Enter');
         if (answer) await page.getByText(answer).first().waitFor({ timeout: 30000 });
         await pause(600);
       };
@@ -260,7 +263,7 @@ try {
 
       // 1. Mark all as read: two projects, each with an unread finished chat.
       // A chat in each project finishes while another chat is open: each gets dsh's unread dot.
-      const ask = async () => { await input.click(); await page.keyboard.type('Tune the theme'); await page.keyboard.press('Enter'); await pause(800); };
+      const ask = async () => { await editable(); await input.click(); await page.keyboard.type('Tune the theme'); await page.keyboard.press('Enter'); await pause(800); };
       await newChatIn('web'); await ask();
       await newChatIn('cli'); await ask();
       await newChatIn('web'); await pause(5500);
