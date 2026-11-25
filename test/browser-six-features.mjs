@@ -315,7 +315,7 @@ try {
     } catch (error) {
       const page = context?.pages().at(-1);
       if (page) await page.screenshot({ path: join(tmpdir(), `six-failed-${Date.now()}.png`) }).catch(() => {});
-      results.push(`FAIL ${bin} after [${steps.join(', ')}]: ${error?.stack ?? error}\n${log.slice(-1500)}`);
+      results.push(`FAIL ${bin} after [${steps.join(', ')}]: ${error?.stack ?? error}\npage errors: ${JSON.stringify(errors)}\n${log.slice(-1500)}`);
     } finally {
       await context?.close().catch(() => {});
       if (child.exitCode === null) { child.kill('SIGTERM'); await new Promise((r) => { child.once('exit', r); setTimeout(r, 8000); }); }
