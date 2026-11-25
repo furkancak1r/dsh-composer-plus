@@ -3548,7 +3548,9 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       + `[${TODOS_ATTR}][data-place="side"] .cp-st-top{padding:4px 6px 4px 0}[${TODOS_ATTR}][data-place="side"] .cp-td-head{flex-wrap:wrap;row-gap:8px;padding:8px 12px 4px;margin-bottom:-32px}`
       + `[${TODOS_ATTR}][data-place="side"] .cp-td-head .cp-cs-count{flex:1 0 100%}[${TODOS_ATTR}][data-place="side"] .cp-st-time{flex:0 1 auto;width:auto;max-width:calc(100% - 150px);line-height:26px;text-align:left}`
       // No list time yet (the first read): the chevron alone keeps the icon row's 26px, so it stays on the icons' line.
-      + `[${TODOS_ATTR}][data-place="side"] .cp-cs-count+svg,[${TODOS_ATTR}][data-place="side"] .cp-cs-count+[aria-hidden]{margin-block:6px}}`
+      + `[${TODOS_ATTR}][data-place="side"] .cp-cs-count+svg,[${TODOS_ATTR}][data-place="side"] .cp-cs-count+[aria-hidden]{margin-block:6px}`
+      // Under dsh's docked Session panel (dsh 0.2.3+, useDshPanelBox): its width, 8px below it; at least 120px high.
+      + `[${TODOS_ATTR}][data-place="side"][data-beside-dsh-panel]{top:var(--cp-dsh-top);right:var(--cp-dsh-right);width:var(--cp-dsh-width);max-height:max(120px,calc(100% - 168px - var(--cp-dsh-top)))}}`
       + `@media (max-width:999px){[${TODOS_ATTR}] .cp-td-btn.cp-st-place{display:none}}`
       // The fixed part (count bar, summary, Onay card) keeps its height and stays in place while the cards scroll (review 2:
       // a shrinking fixed part hid the Onay card); the summary card scrolls in itself (its max-height: the separator under
@@ -4034,6 +4036,37 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       }, [id, sessionId]);
       return React.createElement('span', { ref: anchor, hidden: true });
     }
+    /** dsh 0.2.3+ docks its Session panel (dsh-client-ui-session-panel: `#dsh-session-panel-<id>`, `data-session-panel=
+     * "docked"`, top 12px, right 8px, 300–360px wide) at the top right of the chat, where the side stack is. Then the stack
+     * goes under it at its width (Furkan, 2026-11-25: "Panelin altına") and the chat body gets no SEAT_ATTR padding: dsh's
+     * end reserve keeps that column free, and the padding would move dsh's panel. Returns `{ top, right, width }` in px
+     * of the chat body, or null: no docked panel (older dsh, the panel hidden or over the chat), so the stack stays as
+     * before. Offsets leave out the panel's slide-in transform. */
+    function useDshPanelBox(host, sessionId, side) {
+      const [box, setBox] = React.useState(null);
+      React.useLayoutEffect(() => {
+        let watched = null;
+        const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(() => measure()) : null;
+        const measure = () => {
+          const el = side ? host.ownerDocument?.getElementById?.(`dsh-session-panel-${sessionId}`) : null;
+          const p = el != null && el.dataset?.sessionPanel === 'docked' && el.offsetParent != null && host.contains(el) ? el : null;
+          const seat = side && p === null ? 'open' : 'closed'; // before the reads: they see the new padding
+          if (host.getAttribute?.(SEAT_ATTR) !== seat) host.setAttribute?.(SEAT_ATTR, seat);
+          let next = null;
+          if (p !== null) {
+            const h = host.getBoundingClientRect(); const a = p.offsetParent.getBoundingClientRect();
+            next = { top: Math.round(a.top - h.top + p.offsetTop + p.offsetHeight + 8), right: Math.round(h.right - a.left - p.offsetLeft - p.offsetWidth), width: p.offsetWidth };
+          }
+          if (p !== watched && ro !== null) { if (watched !== null) ro.unobserve(watched); if (p !== null) ro.observe(p); watched = p; }
+          setBox((old) => (JSON.stringify(old) === JSON.stringify(next) ? old : next));
+        };
+        measure();
+        ro?.observe(host);
+        const unwatch = watchBody(measure, host.ownerDocument); // the panel comes and goes in dsh's aside layer
+        return () => { unwatch(); ro?.disconnect(); host.removeAttribute?.(SEAT_ATTR); };
+      }, [host, sessionId, side]);
+      return side ? box : null;
+    }
     /** All panels (one per seat), drawn from shell.overlay into their chat bodies. */
     function StatusPanels({ seats, ...rest }) {
       const map = React.useSyncExternalStore(seats.subscribe, seats.getSnapshot);
@@ -4336,8 +4369,9 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
         (shown ?? globalThis.document?.getElementById?.(`cp-td-${sessionId}-canvas`))?.focus?.();
       }, [asked, canvas, decideOpen]);
       // At the right, the panel makes the chat move left (SEAT_ATTR on the chat body), also while it is folded: the folded
-      // panel still shows its header and the Onay card (review: a folded side panel covered messages).
-      React.useLayoutEffect(() => { host.setAttribute?.(SEAT_ATTR, place === 'side' ? 'open' : 'closed'); return () => host.removeAttribute?.(SEAT_ATTR); }, [host, place]);
+      // panel still shows its header and the Onay card (review: a folded side panel covered messages). Under dsh's docked
+      // Session panel, dsh's own end reserve already keeps that column free.
+      const besidePanel = useDshPanelBox(host, sessionId, place === 'side');
       // One list (Furkan, 2026-11-23: no Kartlar/Kuyruk/Brifing switch): the active item (statusQueue's entry `qi`, J/K
       // move it) and the Sonra order.
       const [qi, setQi] = React.useState(0);
@@ -4793,7 +4827,8 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       const timeHint = t('status.updatedHint');
       const listTime = state.at === null ? null : hinted({ className: 'cp-st-time' }, t('status.updated', { time: clockText(state.at, lang) }), timeHint);
       // aria-disabled (not disabled) while it refreshes: the focus stays on the button; the store refuses a second Refresh.
-      return React.createElement('section', { [TODOS_ATTR]: '', 'data-open': String(open), 'data-place': place, 'aria-labelledby': headId, 'aria-description': t('queue.keys'), onKeyDown: onPanelKey },
+      return React.createElement('section', { [TODOS_ATTR]: '', 'data-open': String(open), 'data-place': place, 'aria-labelledby': headId, 'aria-description': t('queue.keys'), onKeyDown: onPanelKey,
+        ...(besidePanel === null ? {} : { 'data-beside-dsh-panel': '', style: { '--cp-dsh-top': `${besidePanel.top}px`, '--cp-dsh-right': `${besidePanel.right}px`, '--cp-dsh-width': `${besidePanel.width}px` } }) },
         React.createElement('style', null, TODOS_CSS),
         activeLine,
         React.createElement('div', { className: 'cp-cs-fixed' },

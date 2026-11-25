@@ -182,6 +182,25 @@ assert.doesNotMatch(style.c[0], /cp-cs-views|cp-q-|cp-b-|data-view|\.cp-st-ask\{
   find(tr, (n) => n.t === 'button' && n.p.className === 'cp-td-head')[0].p.onClick(); tr = panel();
   assert.equal(rootOf(tr).p['data-open'], 'false', 'folded'); assert.equal(attrs.get('data-composer-plus-status-seat'), 'open', 'folded at the right: the chat stays moved left');
   find(tr, (n) => n.t === 'button' && n.p.className === 'cp-td-head')[0].p.onClick();
+  // dsh 0.2.3+ docks its Session panel at the top right (Furkan, 2026-11-25: the stack goes under it): the stack takes the
+  // panel's width, 8px under it; the chat body gets no padding mark (dsh's end reserve keeps the column free).
+  {
+    const aside = { getBoundingClientRect: () => ({ left: 400, top: 50 }) };
+    const dshPanel = { dataset: { sessionPanel: 'docked' }, offsetParent: aside, offsetTop: 12, offsetLeft: 552, offsetWidth: 340, offsetHeight: 200 };
+    Object.assign(body, { ownerDocument: { getElementById: (id) => (id === 'dsh-session-panel-s-assistant' ? dshPanel : null) }, contains: (el) => el === dshPanel, getBoundingClientRect: () => ({ top: 40, right: 1300 }) });
+    panel(); tr = panel();
+    assert.equal(rootOf(tr).p['data-beside-dsh-panel'], '', 'under dsh\'s docked Session panel');
+    assert.deepEqual(rootOf(tr).p.style, { '--cp-dsh-top': '230px', '--cp-dsh-right': '8px', '--cp-dsh-width': '340px' }, '8px under it, its right edge and width');
+    assert.equal(attrs.get('data-composer-plus-status-seat'), 'closed', 'no padding mark: dsh moves the chat');
+    assert.match(style.c[0], /\[data-composer-plus-todos\]\[data-place="side"\]\[data-beside-dsh-panel\]\{top:var\(--cp-dsh-top\);right:var\(--cp-dsh-right\);width:var\(--cp-dsh-width\)/, 'the rule reads the three lengths');
+    dshPanel.dataset.sessionPanel = 'overlay'; panel(); tr = panel();
+    assert.equal(rootOf(tr).p['data-beside-dsh-panel'], undefined, 'dsh\'s panel over the chat (no room): the stack stays at its old place');
+    assert.equal(attrs.get('data-composer-plus-status-seat'), 'open');
+    dshPanel.dataset.sessionPanel = 'docked'; placeBtn(tr).p.onClick(); panel(); tr = panel();
+    assert.equal(rootOf(tr).p['data-beside-dsh-panel'], undefined, 'above the chat: not under dsh\'s panel'); assert.equal(attrs.get('data-composer-plus-status-seat'), 'closed');
+    placeBtn(tr).p.onClick(); for (const k of ['ownerDocument', 'contains', 'getBoundingClientRect']) delete body[k];
+    panel(); tr = panel(); assert.equal(rootOf(tr).p['data-beside-dsh-panel'], undefined, 'older dsh (no panel): the old place'); assert.equal(attrs.get('data-composer-plus-status-seat'), 'open');
+  }
   // Unmount (the feature goes off, the chat closes): the cleanup of the newest draw takes the mark off dsh's chat body
   // (AGENTS.md rule 1). Only the panel's cleanups: the seat's own cleanup would take the seat away.
   layoutCleanups.length = 0; tr = panel();

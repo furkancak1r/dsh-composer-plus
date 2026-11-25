@@ -69,6 +69,18 @@ try {
           now: Number(g.getAttribute('aria-valuenow')), min: Number(g.getAttribute('aria-valuemin')), max: Number(g.getAttribute('aria-valuemax')), win: innerHeight,
           saved: localStorage.getItem('dsh-composer-plus.status-summary-height') };
       });
+      // dsh 0.2.3+ docks its Session panel at the top right and the stack goes under it (Furkan, 2026-11-25), with less room:
+      // the card takes 14vh or the room when that is less, Onayla stays in the stack. Then the reader hides dsh's panel with
+      // dsh's own toggle (dsh keeps that choice): the stack goes back to its old place, and steps 1–6 run there.
+      const dshToggle = page.locator(`[id="dsh-session-panel-toggle-${sessionId}"]`);
+      if (await stack.evaluate((el) => el.hasAttribute('data-beside-dsh-panel'))) {
+        const d = await geo();
+        assert.ok(Math.abs(d.card - Math.min(Math.round(d.win * 0.14), d.max)) <= 1 && d.approveBottom <= d.panelBottom + 1, `under dsh's panel: the card fits the room, Onayla in view (${JSON.stringify(d)})`);
+        await dshToggle.click();
+        await until(async () => !(await stack.evaluate((el) => el.hasAttribute('data-beside-dsh-panel'))), 'dsh\'s panel hidden: the stack at its old place');
+        await page.mouse.move(5, 5); await pause(800);
+        note(`0: under dsh's docked Session panel the card is ${d.card} px (room ${d.max}); dsh's toggle hides the panel, the stack goes back`);
+      } else assert.equal(await dshToggle.count(), 0, 'a dsh with a Session panel docks it at 1360 px');
       let g0 = await geo();
       assert.equal(await grip.getAttribute('role'), 'separator'); assert.equal(await grip.getAttribute('aria-orientation'), 'horizontal');
       assert.equal(g0.saved, null, 'nothing saved yet');

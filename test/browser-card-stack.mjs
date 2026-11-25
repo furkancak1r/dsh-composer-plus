@@ -19,7 +19,9 @@
 //    button, a reload keeps the choice. At 1360x770 and at 900 px, in both places: the page and the stack do not scroll
 //    sideways, nothing leaves the stack, no part inside it is a box (background, shadow, border on two sides); above the
 //    chat it stays in the chat column and above the messages; at the right it covers no message. Below 1000 px the stack
-//    is above the chat and the button hides. SHOTS=<folder> writes the page at each place.
+//    is above the chat and the button hides. SHOTS=<folder> writes the page at each place. dsh 0.2.3+ docks its Session
+//    panel at the top right (Furkan, 2026-11-25): the stack is under it at its width and both take clicks; dsh without
+//    that panel keeps the stack at its old place.
 // 10. Kararlar (Furkan, 2026-11-24): the notes are one button with the count of decisions (a badge) and of the other
 //    notes. A click opens a modal dialog over the whole page (the top layer, a blurred backdrop, the chat inert): one
 //    decision card with its options; one click sends "Karar: <item> → <option>" once as the user's message and shows the
@@ -88,6 +90,23 @@ const sideFaults = (page, sessionId) => page.evaluate((id) => {
   }
   return faults;
 }, sessionId);
+/** dsh 0.2.3+ docks its Session panel at the top right of the chat when the chat has room (Furkan, 2026-11-25: the stack
+ * goes under it): the stack is 8px under it at its width, and a click at the top middle of each reaches it. Without a
+ * docked panel (older dsh, or no room), the stack keeps its place: 12px from the top, 20px from the right of the chat body. */
+const panelPlace = (page, sessionId) => page.evaluate((id) => {
+  const root = document.querySelector('[data-composer-plus-todos]'); const b = root.getBoundingClientRect(); const c = root.parentElement.getBoundingClientRect();
+  const p = document.getElementById(`dsh-session-panel-${id}`); const docked = p?.dataset.sessionPanel === 'docked';
+  const takes = (el) => { const r = el.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + Math.min(r.height / 2, 16)); return hit !== null && el.contains(hit); };
+  const faults = [];
+  if (!docked && (Math.abs(b.top - c.top - 12) > 1 || Math.abs(c.right - b.right - 20) > 1)) faults.push(`not at the old place (top ${b.top - c.top}, right ${c.right - b.right})`);
+  if (docked) {
+    const r = p.getBoundingClientRect();
+    if (Math.abs(b.top - r.bottom - 8) > 1 || Math.abs(b.right - r.right) > 1 || Math.abs(b.width - r.width) > 1) faults.push(`not under dsh's panel (${JSON.stringify([b.top, b.right, b.width])} / ${JSON.stringify([r.bottom, r.right, r.width])})`);
+    if (!takes(p)) faults.push('dsh\'s panel takes no click');
+  }
+  if (!takes(root.querySelector('.cp-td-head'))) faults.push('the stack header takes no click');
+  return { toggle: document.getElementById(`dsh-session-panel-toggle-${id}`) !== null, docked, faults };
+}, sessionId);
 /** Above the chat: the stack ends above the chat's scroll body, at most 40% of the window high. */
 const topFaults = (page, sessionId) => page.evaluate((id) => {
   const root = document.querySelector('[data-composer-plus-todos]'); const b = root.getBoundingClientRect();
@@ -124,6 +143,7 @@ try {
       assert.equal(await stack.evaluate((el) => el.parentElement?.hasAttribute('data-conversation-content')), true, 'in dsh\'s chat body');
       assert.equal(await stack.getAttribute('data-place'), 'side', 'the right side by default');
       assert.deepEqual(await sideFaults(page, sessionId), [], 'at the right of the chat, over no message');
+      assert.deepEqual((await panelPlace(page, sessionId)).faults, [], 'the old place, or under dsh\'s docked Session panel');
       const counts = stack.locator('[data-composer-plus-counts]');
       // dsh before 0.2.2 has no background subagents: the two long tasks of the seed end at once there.
       // Sürüyor counts what runs; Damon's item without a task is "sırada" (the Sürüyor filter, 2026-11-24).
@@ -223,6 +243,11 @@ try {
       const place = stack.locator('[data-place-button]');
       assert.equal(await place.getAttribute('aria-label'), 'Sohbetin üstünde göster', 'its name says where it moves the panel');
       assert.deepEqual([...await flatFaults(page), ...await sideFaults(page, sessionId)], [], 'right side, 1360x770: flat, at the right, over no message');
+      // At 1360 px dsh 0.2.3+ has room to dock its Session panel (its default): the stack is under it; older dsh: no panel.
+      const dock = await panelPlace(page, sessionId);
+      assert.deepEqual(dock.faults, [], 'right side, 1360x770: the old place, or under dsh\'s panel');
+      assert.equal(dock.docked, dock.toggle, 'dsh with a Session panel docks it at 1360 px; older dsh has none');
+      note(`9a: 1360 px: ${dock.docked ? 'under dsh\'s docked Session panel, both take clicks' : 'no dsh Session panel: the old place (12px, 20px)'}`);
       await shot('side-1360');
       await place.focus(); await page.keyboard.press('Enter');
       await until(async () => (await stack.getAttribute('data-place')) === 'top', 'Enter moves the panel above the chat');
@@ -248,6 +273,7 @@ try {
       assert.equal(await stack.getAttribute('data-place'), 'side', 'a reload keeps the right side');
       await pause(500);
       assert.deepEqual([...await flatFaults(page), ...await sideFaults(page, sessionId)], [], 'the cards at the right, 1360x770: flat, over no message');
+      assert.deepEqual((await panelPlace(page, sessionId)).faults, [], 'after a reload: the old place, or under dsh\'s panel');
       await shot('side-cards-1360');
       // Folded at the right, the header and the Onay card still show: they cover no message either (review).
       const head = stack.locator('.cp-td-head'); await head.click();
