@@ -275,6 +275,10 @@ try {
       assert.deepEqual([...await flatFaults(page), ...await sideFaults(page, sessionId)], [], 'the cards at the right, 1360x770: flat, over no message');
       assert.deepEqual((await panelPlace(page, sessionId)).faults, [], 'after a reload: the old place, or under dsh\'s panel');
       await shot('side-cards-1360');
+      await page.setViewportSize({ width: 1440, height: 900 }); await pause(500);
+      assert.deepEqual((await panelPlace(page, sessionId)).faults, [], '1440x900: the old place, or under dsh\'s panel');
+      await shot('side-1440');
+      await page.setViewportSize({ width: 1360, height: 770 }); await pause(300);
       // Folded at the right, the header and the Onay card still show: they cover no message either (review).
       const head = stack.locator('.cp-td-head'); await head.click();
       await until(async () => (await stack.getAttribute('data-open')) === 'false', 'folded');
