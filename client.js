@@ -7565,7 +7565,8 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
         const has = (id) => status.getSnapshot()?.get?.(id)?.completionUnread === true;
         return {
           unreadOf: (sessionIds) => sessionIds.filter(has),
-          // dsh refuses a mark until it has the Host's records (readingReady): the dot then stays, as if not clicked.
+          /** Ask dsh to clear the dot of these chats; true when a clear was requested. dsh confirms later, and refuses a
+           * mark until it has the Host's records (readingReady): the dot then stays, as if not clicked. */
           markRead(sessionIds) { const ids = sessionIds.filter(has); for (const id of ids) status.mark(id, false).catch(() => {}); return ids.length > 0; },
         };
       }
@@ -14888,15 +14889,18 @@ a.cpi-btn{text-decoration:none;color:var(--dsw-alias-state-business-primary,#3b6
         // ctx.inject returns a Cordis fiber, not a disposer.
         const injectScope = (deps, setup) => {
           if (ctx.inject === undefined) return [];
-          if (!deps.includes('uiSession')) { const fiber = ctx.inject(deps, setup); return [() => fiber.dispose()]; }
           // dsh 0.2.3 moved `uiSession.sessionStatus` into its own service (dsh-client-ui-session-status): a scope reads it
           // only when it injects that name, and a scope that injects it never starts on older dsh. So two scopes: the first
-          // starts only on dsh 0.2.3+, the second runs only where `sessionStatus` is a plain field of uiSession (older dsh).
-          // The 0.2.3 service has `mark()`; the old field does not, so at most one of the two runs.
-          const statusOf = (scope) => { try { return scope.uiSession.sessionStatus; } catch { return undefined; } }; // 0.2.3+ without the name: throws
-          const fibers = [ctx.inject([...deps, 'uiSession.sessionStatus'], (scope) => { if (typeof statusOf(scope)?.mark === 'function') setup(scope); }),
-            ctx.inject(deps, (scope) => { const status = statusOf(scope); if (typeof status?.subscribe === 'function' && typeof status.mark !== 'function') setup(scope); })];
-          return fibers.map((fiber) => () => fiber.dispose());
+          // starts only on dsh 0.2.3+, the second runs only where `sessionStatus` is a plain field of uiSession (older dsh;
+          // the 0.2.3 service has `mark()`, the old field does not, so at most one of the two runs).
+          // ponytail: no warning when neither starts. Cordis starts the first scope only when the service arrives, which can be
+          // after the second scope ran, so the second scope cannot tell "not yet" from "never" without a timer.
+          const old = (scope) => {
+            let status; try { status = scope.uiSession.sessionStatus; } catch { return; } // 0.2.3+ without the name: throws
+            if (typeof status?.subscribe === 'function' && typeof status.mark !== 'function') setup(scope);
+          };
+          const sets = deps.includes('uiSession') ? [[[...deps, 'uiSession.sessionStatus'], setup], [deps, old]] : [[deps, setup]];
+          return sets.map(([names, run]) => { const fiber = ctx.inject(names, run); return () => fiber.dispose(); });
         };
         // dsh's Schedule service is optional (an experimental bundle) and can load later: hold it while it is there.
         // Without it, no chat counts as automated.

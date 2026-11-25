@@ -111,4 +111,26 @@ plan.p.onChange(true);assert.deepEqual(calls,[['planToggle',true]]);
       bind:(ns)=>(k)=>dicts.get(`${ns}/tr`)?.[k]??dicts.get(`${ns}/en`)?.[k]??k};};
   a=boot(reading(false));r=row(a);assert.equal(r.c[2].p.checked,true,'0.2.1 in Turkish: our own pack text is not dsh\'s feature');assert.equal(noteOf(r),undefined,'no note on 0.2.1 in Turkish');a.unload();
   a=boot(reading(true));assert.equal(row(a).c[2].p.checked,false,'0.2.2 in Turkish: dsh\'s own text is found');a.unload(); }
+// A feature that reads uiSession gets two Cordis scopes: with 'uiSession.sessionStatus' (dsh 0.2.3+ starts it only when that
+// service is there) and without it (older dsh, where sessionStatus is a plain field). Setup runs once on each dsh and never
+// on a scope whose getter throws (dsh 0.2.3+ without the name); switching the feature off disposes both scopes.
+{ mem.delete('dsh-composer-plus.features');
+  const calls=[];const disposed=[];let settings;
+  plugin.apply({slots:{inject:(name,f)=>{const off=f();return()=>off();},entries:()=>[],register:(o)=>{if(o.id==='composer-plus')settings=o;return()=>{};}},
+    configForms:{get:()=>({})},effect:()=>{},locale:{register:()=>()=>{},bind:()=>(k)=>k},
+    inject:(deps,cb)=>{const id=deps.join();calls.push({id,cb});return{dispose:()=>disposed.push(id)};}});
+  const A='workspaces,uiSession,sessions,uiSession.sessionStatus',B='workspaces,uiSession,sessions';
+  const [a,b]=[A,B].map((id)=>calls.filter((c)=>c.id===id));
+  assert.equal(a.length,1,'activeProjectsFirst: one scope with the status service');assert.equal(b.length,1,'and one without it');
+  const runs=(scope,uiSession)=>{let n=0;scope.cb({uiSession,workspaces:{},sessions:{list:{}},effect:()=>{n+=1;}});return n;};
+  const service={getSnapshot:()=>new Map(),subscribe:()=>()=>{},mark:async()=>{}};
+  const field={getSnapshot:()=>new Map(),subscribe:()=>()=>{}};
+  const throwing={get sessionStatus(){throw Error('cannot get property "uiSession.sessionStatus" without inject');}};
+  assert.equal(runs(a[0],{sessionStatus:service})+runs(b[0],throwing),1,'(a) dsh 0.2.3+: setup once, in the scope with the service');
+  assert.equal(runs(b[0],{sessionStatus:field}),1,'(b) older dsh: setup once, in the scope without it');
+  assert.equal(runs(b[0],{sessionStatus:service}),0,'the scope without the name leaves a 0.2.3 service to the other scope');
+  assert.equal(runs(b[0],throwing),0,'(c) the getter throws: no setup');
+  assert.equal(runs(a[0],{sessionStatus:field}),1,'a later status service without mark(): the scope with the name still runs');
+  settings.inject().setFeature('activeProjectsFirst',false);
+  assert.deepEqual(disposed.filter((id)=>id===A||id===B).sort(),[A,B].sort(),'switched off: both scopes are disposed'); }
 console.log('toggle checks passed');
