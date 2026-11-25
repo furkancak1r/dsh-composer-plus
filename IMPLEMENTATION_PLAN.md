@@ -15,8 +15,9 @@ Three Host guards (index.js) for three mistakes of 2026-11-25:
 ## Invariants
 - Host only. No client.js change, no version change, Tether code unchanged (one row in tether/FEATURES.md).
 - SELF_QUOTE stays linear: no nested unbounded groups; the new phrase sits in the same optional slot as `SAID`.
-- The restart check uses fs.statSync only (size and mtime of index.js and client.js next to the module), no hashing per
-  step. A failed stat gives no note and does not throw. The stat function is injectable.
+- The restart check uses fs.statSync at each step (size and mtime of index.js and client.js next to the module). Only
+  for a new stat state it hashes the two files once (review 1, P4: an mtime-only copy is no change). A failed stat or
+  read gives no note and does not throw. The stat and read functions are injectable.
 - relayRefusal: looseRelay and the typed-quote check run first and do not change. The new rule runs only when the text
   has a RELAY_QUOTE quote, and every quote passed the typed-quote check.
 
@@ -43,10 +44,12 @@ index.js, test/assistant-guards.test.mjs, IMPLEMENTATION_PLAN.md, docs/features.
 
 ## Risks
 - Item 2: an update that writes index.js and client.js with a step between the two writes gives two notes (one per
-  state). A copy with the same size and mtime is not seen.
-- Item 3: words only. A passive form ("the branch is deleted") is not found; a negation in the two words before the verb
-  ("Do not delete …") makes the sentence no request. A relay of another approval plus a branch deletion under the
-  standing Composer Plus approval is refused until the text keeps the branch or a relayed approval names the deletion.
+  content). A copy with the same size and mtime is not seen.
+- Item 3: words only. A passive form ("the branch is deleted") is not found. A negation counts only directly before the
+  verb or command (`NEGATED` on the 40 characters before it: "Do not delete …", "Never run $merge-main"), or before an
+  earlier verb of the same clause joined by "or". A relay of another approval plus a branch deletion under the standing
+  Composer Plus approval is refused until the text drops the step, keeps the branch, or a relayed approval names it.
+  Turkish: one clause with "dal" and a "sil" word counts also when "sil" is for another object.
 - Notes live in memory only (as the other guard notes).
 
 ## Changes
@@ -69,10 +72,31 @@ If the final diff is about 100 lines or less, at most 3 files, and has no migrat
 live deploy: one review-guard round. Otherwise: repeat the review until a round gives no P1/P2. This diff has 6 files
 and changes an approval check: expect the second form.
 
-## Last checkpoint (2026-11-25)
-- Items 1-3 implemented, tested and committed on fix/error-review-20261125. Not pushed, not merged.
-- Last passing test command: `npm test` (exit 0).
-- Open steps: the independent review (another agent), then Furkan's merge. Live copy and DSH restart: separate.
+## Merge of origin/main (30b3157a)
+- origin/main f86a0a4c merged; only this plan conflicted (main's plan kept whole, this section on top). `npm test` exit 0.
+
+## Review round 1 (independent, HEAD 30b3157a): P1 0, P2 1, P3 3, P4 5 — fixed
+- P2 negation: `deletionAsks` counts a negation only directly before the verb (`NEGATED`), and finds deleting/removing/
+  pruning, drop, clean up, $merge-main (run/use … merge-main), `git push <remote> :<branch>`, `rm -r… .worktrees/…` and a
+  Turkish clause in the task text.
+- P3 false refusals: "…", “…” and `…` blanked; place words of|under|about; no match when a noun or "-" follows
+  branch/worktree (`NOT_NOUN`); questions skipped; the reason (`deletionRefusal`) says to remove the step, replace it with
+  "Keep the branch and its worktree." or ask the user; the keep line alone passes.
+- P3 Turkish approvals: `turkishDeletion`: dal forms (dal, dalı, dalın, dalını, dallar…), klasör with dal, any word
+  that starts with sil/kaldır except the negative forms (`TR_NOT`).
+- P3 one kind for all: branch and worktree are separate flags on both sides; the reason names the kinds not named.
+- P4: RELAY_QUOTE runs once (match ranges reused); RELAY_QUOTE and RELAY_HEADER start only at a word start, so a long
+  run of letters is read once (measured on 30b3157a with a scratch script: 10 000 letters after a relay line 1.0 s,
+  20 000 4.0 s, 40 000 15.8 s; now the test with 50 000 letters passes its 1 s limit).
+  The restart note hashes the two files once per new stat state (`codeHash`, load-time hashes kept). The plan's risk
+  text matches the code. Ponytail comment for Markdown before a quote and "düzeltiyorum: "<new sentence>" doğrusu bu".
+- RED on 30b3157a (new tests): item 6 "FAIL: index.js exports codeHash", item 7 "FAIL: 12:58: refused" (the new
+  refusal text; the other new inputs are in the same item). GREEN after: see "Last checkpoint".
+
+## Last checkpoint (2026-11-25, after review round 1 fixes)
+- Items 1-3 and the review round 1 fixes committed on fix/error-review-20261125. Not pushed, not merged.
+- Last passing test command: `npm test` (exit 0); `node test/assistant-guards.test.mjs` exit 0.
+- Open steps: review round 2 (another agent), then Furkan's merge. Live copy and DSH restart: separate.
 
 # Damon canvas like the HTML mockup + reply cards (branch feat/canvas-match-html-mockup, 2026-11-25)
 

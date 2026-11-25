@@ -738,15 +738,20 @@ export const codeChanged = (file = new URL(import.meta.url), loaded = LOADED_HAS
   const now = fileHash(file);
   return typeof loaded === 'string' && now !== undefined && now !== loaded;
 };
-/** The size and mtime of this index.js and of the client.js next to it (`stat`: fs.statSync), as one string; undefined
- * when a stat fails. No hash: the assistant's reply guards read it at a step (installAssistantGuards). */
+/** This index.js and the client.js next to it. */
+const CODE_FILES = [fileURLToPath(import.meta.url), fileURLToPath(new URL('./client.js', import.meta.url))];
+/** The size and mtime of CODE_FILES (`stat`: fs.statSync), as one string; undefined when a stat fails. No hash: the
+ * assistant's reply guards read it at a step (installAssistantGuards). */
 export const codeState = (stat = statSync) => {
-  try {
-    return [fileURLToPath(import.meta.url), fileURLToPath(new URL('./client.js', import.meta.url))].map((file) => { const s = stat(file); return `${s.size}:${s.mtimeMs}`; }).join('|');
-  } catch { return undefined; }
+  try { return CODE_FILES.map((file) => { const s = stat(file); return `${s.size}:${s.mtimeMs}`; }).join('|'); } catch { return undefined; }
 };
-/** codeState when dsh loaded this Host. ponytail: read at module load, as LOADED_HASH. */
+/** The sha256 of CODE_FILES (`read`: fs.readFileSync), as one string; undefined when a read fails. */
+export const codeHash = (read = readFileSync) => {
+  try { return CODE_FILES.map((file) => createHash('sha256').update(read(file)).digest('hex')).join('|'); } catch { return undefined; }
+};
+/** codeState and codeHash when dsh loaded this Host. ponytail: read at module load, as LOADED_HASH. */
 const LOADED_CODE = codeState();
+const LOADED_CODE_HASH = codeHash();
 /** Latest GitHub release vs this copy. `managed` is false for a renamed or linked local copy, which pnpm can't upgrade. */
 export async function checkUpdate(fetchImpl = fetch, pkg = PACKAGE, signal) {
   const current = parseVersion(pkg.version);
@@ -10464,10 +10469,11 @@ export const MERGE_REFUSAL = 'This task mentions a merge or push into main. Set 
  * closed at the line end (to the last quote mark of that line: real approvals have inner quotes). Group 1 is the quote.
  * Any name, in any letter case (that plugin reads one name). A quote that is not in this shape ("message", more text after the
  * quote on its line) is not checked here. */
-const RELAY_QUOTE = /\p{L}+['’]s(?:[ \t]+(?!(?:cancel\w*|revok\w*|withdr\w*|reject\w*|denied|deny|no|not|never)[ \t])[A-Za-z-]{1,20}){0,2}[ \t]+approval \(exact text(?:,[^()\n]*)?\):?[ \t]*(?:\r?\n[ \t]*)?["“]([^\r\n]{0,4000})["”][ \t]*(?=\r?\n|$)/giu;
+// `(?<!\p{L})`: a match starts only at the start of a word, so a long run of letters is read once (review 1, 2026-11-25).
+const RELAY_QUOTE = /(?<!\p{L})\p{L}+['’]s(?:[ \t]+(?!(?:cancel\w*|revok\w*|withdr\w*|reject\w*|denied|deny|no|not|never)[ \t])[A-Za-z-]{1,20}){0,2}[ \t]+approval \(exact text(?:,[^()\n]*)?\):?[ \t]*(?:\r?\n[ \t]*)?["“]([^\r\n]{0,4000})["”][ \t]*(?=\r?\n|$)/giu;
 /** The only relay header that Auto review reads as a relayed approval (its RELAY_HEADER, 2026-11-17, with any name):
  * nothing between "'s" and "approval", and the quote ends its line. */
-const RELAY_HEADER = /\p{L}+['’]s approval \(exact text(?:,[^()\n]*)?\):?[ \t]*(?:\r?\n[ \t]*)?["“]([^\r\n]{0,4000})["”][ \t]*(?=\r?\n|$)/giu;
+const RELAY_HEADER = /(?<!\p{L})\p{L}+['’]s approval \(exact text(?:,[^()\n]*)?\):?[ \t]*(?:\r?\n[ \t]*)?["“]([^\r\n]{0,4000})["”][ \t]*(?=\r?\n|$)/giu;
 /** True when `text`, without its RELAY_HEADER relays, still announces a relayed approval: "exact text" on the line of
  * "approval", "approved" or "deploy line" or on the next line (words in quotes do not count: first the quotes of one line,
  * with their inner quotes, then the quotes over more lines). Auto review denies such a relay (2026-11-17: four relays with
@@ -10496,7 +10502,8 @@ const RELAY_FIELDS = Object.freeze({ __proto__: null, chat_send: 'text', chat_ne
 export function relayRefusal(text, events, inherited = 0, now = Date.now()) {
   if (looseRelay(String(text ?? ''))) return 'Composer Plus → Assistant: this text relays an approval, but not in the form that Auto review reads as a relayed approval, so Auto review in the other chat denies its step. Write the approval in this form (put the sentence on one line, word for word, and nothing after the closing quote): <Name>\'s approval (exact text, typed by <Name> in the Assistant chat on YYYY-MM-DD): "<sentence>". The time is optional. When the text relays no approval (for example a task that names an approval or a deploy line), write it without "exact text" on the line of "approval", "approved" or "deploy line" and on the next line, for example "the same text"; relay a request as <Name>\'s request (exact text, YYYY-MM-DD): "<sentence>".';
   const fold = (s) => String(s ?? '').normalize('NFC').replace(/\s+/g, ' ').trim();
-  const quotes = [...String(text ?? '').matchAll(RELAY_QUOTE)].map((m) => fold(m[1])).filter((q) => q !== '');
+  const t = String(text ?? ''); const relays = [...t.matchAll(RELAY_QUOTE)];
+  const quotes = relays.map((m) => fold(m[1])).filter((q) => q !== '');
   if (quotes.length === 0) return undefined;
   const own = (Array.isArray(events) ? events : []).slice(Number.isSafeInteger(inherited) && inherited > 0 ? inherited : 0);
   const from = own.findIndex((e) => Number.isFinite(e?.time) && e.time >= now - RELAY_WINDOW_MS);
@@ -10505,31 +10512,81 @@ export function relayRefusal(text, events, inherited = 0, now = Date.now()) {
   const typed = recent.filter((e) => e?.type === 'user/message' && typedPrompt(e.data) && !gone(e.seq)).map((e) => fold(textBlocks(e.data?.content)));
   const missing = quotes.find((q) => !typed.some((t) => t.includes(q)));
   if (missing !== undefined) return `Composer Plus → Assistant: the quoted approval "${cutEnd(missing, 200)}" is not in a message that the user typed in this chat in the last 12 hours. Relay only a sentence that the user typed, word for word. An Approve button sentence counts only after the user clicked it: then it is the user's message. Do not send this text in another way; ask the user when the approval is still needed.`;
-  if (asksDeletion(String(text).replace(RELAY_QUOTE, '\n')) && !quotes.some(namesDeletion)) return DELETION_REFUSAL;
-  return undefined;
+  // 2026-11-25 12:58: a relay added "Delete the branch … and remove its worktree", which the approval did not name.
+  let rest = ''; let at = 0;
+  for (const m of relays) { rest += `${t.slice(at, m.index)}\n`; at = m.index + m[0].length; }
+  const asked = deletionAsks(rest + t.slice(at)); const named = {};
+  for (const q of quotes) for (const clause of q.split(/[,;!?]|\.(?=\s|$)/)) addKinds(named, turkishDeletion(clause));
+  const what = [asked.branch && !named.branch && 'a branch', asked.worktree && !named.worktree && 'a worktree'].filter(Boolean).join(' and ');
+  return what === '' ? undefined : deletionRefusal(what);
 }
-/** A clause (split at , ; and a sentence end) that asks to delete or remove a branch or a worktree: "delete the branch",
- * "remove its worktree", "git branch -d", "git worktree remove", "git push … --delete". A "not", "never", "no" or "n't"
- * before the verb in the same clause makes it no request ("Do not delete the branch or the worktree"); "Keep the branch
- * and its worktree. Their removal is not in this approval." has no such verb (2026-11-25 12:58: a relay added "Delete
- * the branch … and remove its worktree", which the approval did not name).
- * ponytail: English words only; a passive form ("the branch is deleted") is not found, and any negation before the verb
- * in its clause ("If the tests do not fail delete the branch") hides the request. Upgrade: a model check. */
-// At most four words between the verb and "branch" or "worktree", and none of them a place word, so "Remove the test
-// file from the branch" is not one.
-const DELETE_ASK = /\b(?:delete|remove|prune)\s+(?:(?!(?:from|in|into|on|onto|at|for|with|to|inside)\s)[\w'’/.-]+\s+){0,4}?(?:branch(?:es)?|worktrees?)\b|\bgit\s+(?:branch\s+(?:-d|--delete)|worktree\s+(?:remove|prune)|push\s+(?:[^\s;,]+\s+){0,3}?(?:-d|--delete))(?![\w-])/gi;
-const asksDeletion = (text) => text.split(/[,;\n]|[.!?:](?=\s|$)/).some((clause) => {
-  const neg = clause.search(/\b(?:not|never|no)\b|n['’]t\b/i);
-  for (const m of clause.matchAll(DELETE_ASK)) if (neg < 0 || neg > m.index) return true;
-  return false;
-});
-/** True when a relayed approval names a branch or worktree deletion: "dal", "dalı", "dallar…", "geçici klasör…" or
- * "worktree…" and "sil", "silin", "silsin", "silip", "silinsin" or "silinip" (also with "-ler"; not "silinir",
- * "silme", "silinmesin") in one clause (split at , ; and a sentence end), so "yalnız iş listesi kayıtları silinir, …
- * yazılsın; son review temizse dal main'e alınıp push edilsin" (12:58) does not name one. */
-const namesDeletion = (quote) => quote.split(/[,;!?\n]|\.(?=\s|$)/).some((clause) => /(?<![\p{L}\p{N}])(?:dal|dalı|dallar\p{L}*|geçici\s+klasör\p{L}*|worktree\p{L}*)(?![\p{L}\p{N}])/iu.test(clause)
-  && /(?<![\p{L}\p{N}])sil(?:in)?(?:sin(?:ler)?|ip)?(?![\p{L}\p{N}])/iu.test(clause));
-export const DELETION_REFUSAL = 'Composer Plus → Assistant: this text asks to delete a branch or a worktree, but the relayed approval does not name that deletion. Write "Keep the branch and its worktree." instead, or ask the user for an approval that names the deletion.';
+export const deletionRefusal = (what) => `Composer Plus → Assistant: this text asks to delete ${what}, but no relayed approval names that deletion. Remove the deletion step, or replace it with "Keep the branch and its worktree.", or ask the user for an approval that names the deletion.`;
+const addKinds = (to, kinds) => { to.branch ||= kinds.branch === true; to.worktree ||= kinds.worktree === true; return to; };
+/* The deletion check of relayRefusal: the kinds (branch, worktree) that the task text outside the relayed quotes asks to
+ * delete, against the kinds that a relayed approval names in Turkish. All regular expressions run on one clause without
+ * nested unbounded groups; text in "…", “…” and `…` is an example, not a request. */
+const ASK_VERB = String.raw`delet(?:e|ing)|remov(?:e|ing)|prun(?:e|ing)|drop(?:ping)?|clean(?:ing)? up`;
+// A verb and the 1 to 8 words after it, up to a place word ("Remove the test file from the branch" is not one) or the
+// next verb (it gets its own match).
+const DELETE_ASK = new RegExp(String.raw`\b(?:${ASK_VERB})\b((?: (?!(?:from|in|into|on|onto|at|for|with|to|inside|of|under|about|${ASK_VERB})\b)[\w'’/.$-]+){1,8})`, 'gi');
+// "branch" or "worktree" as the object, not as the first part of a name ("branch tree badge", "branch-specific").
+const NOT_NOUN = String.raw`(?![\w-]| (?:names?|tree|protection|switch|chats?|rules?|badges?|config|files?|filters?|lists?|labels?|picker|menus?|buttons?|views?|fields?|columns?)\b)`;
+const ASK_BRANCH = new RegExp(String.raw`\bbranch(?:es)?${NOT_NOUN}`, 'i');
+const ASK_WORKTREE = new RegExp(String.raw`\bworktrees?${NOT_NOUN}`, 'i');
+const COMMAND_ASKS = [
+  [/\bgit branch (?:-d|--delete)(?![\w-])/gi, { branch: true }],
+  [/\bgit push (?:[^ ;,]+ ){0,3}?(?:-d|--delete)(?![\w-])/gi, { branch: true }],
+  [/\bgit push [^ ;,]+ :[^ ;,]/gi, { branch: true }],
+  [/\bgit worktree (?:remove|prune)\b/gi, { worktree: true }],
+  [/\brm (?:-\w+ )+[^ ;,]*\.worktrees\b/gi, { worktree: true }],
+  // The merge-main skill deletes the merged branch and its worktree.
+  [/(?:(?<![\w./~-])[$/]|\b(?:run|use|invoke|call|apply) (?:the )?)merge[-_]main\b/gi, { branch: true, worktree: true }],
+];
+// A negation directly before the verb or command ("Do not delete", "Never run $merge-main", "Don't remove").
+const NEGATED = /(?:\b(?:do|does|did|must|should|will|can|could|would|may) not|\bcannot|\bnever|n['’]t)(?: (?:run|use|invoke|call|apply))? $/i;
+/** The kinds that `text` asks to delete: an English verb (delete, remove, prune, drop, clean up, also -ing) with "branch"
+ * or "worktree" in its words, git branch -d, git push --delete or :<branch>, git worktree remove, rm -r… on a .worktrees
+ * path, the merge-main skill, or a Turkish clause (turkishDeletion). A question asks nothing, and a negation directly
+ * before the verb (or before an earlier verb of the same clause joined by "or") makes no request: "Do not delete the
+ * branch or remove its worktree", while "Do not deploy and delete the branch" asks.
+ * ponytail: these words only; a passive form ("the branch is deleted") is not found, and a negation more than 40
+ * characters before the verb is not seen. Upgrade: a model check. */
+const deletionAsks = (text) => {
+  const kinds = {};
+  for (const sentence of text.replace(/"[^"\n]*"|“[^“”\n]*”|`[^`\n]*`/g, (q) => ' '.repeat(q.length)).split(/\n|(?<=[.!?])(?=\s)/)) {
+    if (sentence.trimEnd().endsWith('?')) continue;
+    for (const part of sentence.split(/[,;]|:(?=\s|$)/)) {
+      const clause = part.replace(/\s+/g, ' ');
+      const negated = (at) => NEGATED.test(clause.slice(Math.max(0, at - 40), at));
+      let prev;
+      for (const m of clause.matchAll(DELETE_ASK)) {
+        const no = negated(m.index) || (prev?.no === true && /\b(?:or|nor)$/i.test(prev.span) && m.index === prev.end + 1);
+        if (!no) addKinds(kinds, { branch: ASK_BRANCH.test(m[1]), worktree: ASK_WORKTREE.test(m[1]) });
+        prev = { no, span: m[1], end: m.index + m[0].length };
+      }
+      for (const [re, k] of COMMAND_ASKS) for (const m of clause.matchAll(re)) if (!negated(m.index)) addKinds(kinds, k);
+      addKinds(kinds, turkishDeletion(clause));
+    }
+  }
+  return kinds;
+};
+// Not the English words silent, silence, silk, silly, silicon, silver, silo, silhouette.
+const TR_DELETE = /(?<![\p{L}\p{N}])(?:sil(?!ent|enc|k|ly|ic|ver|o|ho)|kaldır)\p{L}*/giu;
+const TR_NOT = /^(?:sil|silin|kaldır|kaldırıl)m[ea](?:y[iı]n(?:[iı]z)?|y[ea]l[iı]m|y[ea]c[ea]k|s[iı]n(?:l[ea]r)?|m[ea]l[iı]|z|d[iı])?$/iu;
+const TR_BRANCH = /(?<![\p{L}\p{N}])dal(?:ı|ın|ını|lar|ları|ların|larını)?(?![\p{L}\p{N}])/iu;
+/** The kinds that a Turkish clause names for deletion: a form of "dal" (dal, dalı, dalın, dalını, dallar…; not "dalda")
+ * for a branch, and "geçici klasör…", "worktree…" or (with a "dal" form) "klasör…" for a worktree, with a word that
+ * starts with "sil" or "kaldır" and is not a negative form (silme, silmeyin, silinmesin, kaldırma, kaldırmayın, …):
+ * "passkey dalını ve klasörünü sil", "dalı silebilirsin", "dal ve geçici klasörün silinmesini onaylıyorum". A clause ends
+ * at , ; and a sentence end, so "dal kalsın, geçici klasör silinsin" names only the worktree, and 12:58's "yalnız iş
+ * listesi kayıtları silinir, … dal main'e alınıp push edilsin" names none.
+ * ponytail: one clause with "dal" and a "sil" word counts even when "sil" is for another object ("dalı main'e alıp
+ * gereksiz dosyaları sil"), and "silmek", "silmeden" count as positive. Upgrade: a model check. */
+const turkishDeletion = (clause) => {
+  if (![...clause.matchAll(TR_DELETE)].some(([word]) => !TR_NOT.test(word))) return {};
+  const branch = TR_BRANCH.test(clause);
+  return { branch, worktree: /(?<![\p{L}\p{N}])(?:geçici\s+klasör|worktree)/iu.test(clause) || (branch && /(?<![\p{L}\p{N}])klasör/iu.test(clause)) };
+};
 
 /** At most this many delegated chats are kept (the oldest go first). */
 export const ASSISTANT_TASKS_MAX = 50;
@@ -12221,7 +12278,9 @@ const selfQuoteMatches = (text) => {
  * of fewer than 12 characters (quoteFold) is left out.
  * ponytail: these Turkish words only; "diye yazdım", English and a quote over two lines are not found. The reference must
  * stand directly before the quote, so a word or a sentence end (".") between them ("Önceki yanıtımda bir cümle yanlıştı:
- * "…"", "Az önce sana "…" dedim") hides the quote. Upgrade: a model check of the whole answer. */
+ * "…"", "Az önce sana "…" dedim") hides the quote. Markdown before the quote ("> "…"", "**"…"**", "— "…"") hides it
+ * too. "Önceki yanıtımdaki bir cümleyi düzeltiyorum: "<the new sentence>" doğrusu bu" quotes the new sentence, not the
+ * old one, and can give a false note. Upgrade: a model check of the whole answer. */
 export function selfQuotes(text) {
   const out = [];
   for (const { quote } of selfQuoteMatches(text)) if (quoteFold(quote).length >= 12 && !out.includes(quote)) out.push(quote);
@@ -12239,12 +12298,15 @@ export const quoteNote = (quotes) => `Composer Plus → Assistant: your last ans
 export const deniedNote = (names) => `Composer Plus → Assistant: Auto review denied a call of this turn (${[...new Set(names)].join(', ')}). Write one short line for the user with the denied action and the reason. Do not reply only [quiet].`;
 export const approvalItemNote = (texts) => `Composer Plus → Assistant: you added an approval item for the user (${texts.map((t) => JSON.stringify(t)).join(', ')}) without an \`onay\` block. Write the \`onay\` block now, or remove the item with todo_list_remove.`;
 export const RESTART_NOTE = 'Composer Plus → Assistant: the Composer Plus files on disk changed after DSH loaded them. The new code is not active until DSH restarts. Tell the user once, when no task needs DSH running, and add one owner user to-do: "DSH\'yi yeniden başlat".';
-/** `assistant`: installAssistant's handle (isOn, id, isAssistant). `stat` and `loaded` (codeState at load) are for tests.
+/** `assistant`: installAssistant's handle (isOn, id, isAssistant). `stat`, `read`, `loaded` (codeState at load) and
+ * `loadedHash` (codeHash at load) are for tests.
  * The restart note (2026-11-25: the live copy changed at 08:21, 14:33 and 15:37 while DSH ran from 07:55, and the
- * assistant did not tell the user): at a step that has a message with text, codeState(stat) against `loaded`; one note
- * for each new state, none when a stat fails. */
-export function installAssistantGuards(ctx, assistant, { stat = statSync, loaded = LOADED_CODE } = {}) {
-  let codeTold = loaded; // the newest code state that the assistant got the restart note for
+ * assistant did not tell the user): at a step that has a message with text, codeState(stat) against `loaded`. Only for a
+ * new stat state, codeHash(read) once: the note comes when the content is not the loaded content and not the content of
+ * the last note (review 1: the same files copied again change only the mtime). None when a stat or a read fails. */
+export function installAssistantGuards(ctx, assistant, { stat = statSync, read = readFileSync, loaded = LOADED_CODE, loadedHash = LOADED_CODE_HASH } = {}) {
+  let codeSeen = loaded; // the newest stat state whose content was hashed
+  let hashTold = loadedHash; // the content of the last note, or the loaded content after the files came back to it
   const notes = new Map(); // chat id → [{seq, text, quotes?}] for the next step that has a message with text
   const noted = new Map(); // chat id → Map(folded quote → seq of its answer): the quotes whose note went to a step
   const calls = new Map(); // chat id → callId → tool name, of the open turn
@@ -12334,7 +12396,12 @@ export function installAssistantGuards(ctx, assistant, { stat = statSync, loaded
       noted.set(id, told); notes.delete(id);
     }
     const code = message && typeof loaded === 'string' ? codeState(stat) : undefined;
-    if (code !== undefined && code !== loaded && code !== codeTold) { codeTold = code; texts.push(RESTART_NOTE); }
+    const hash = code !== undefined && code !== codeSeen ? codeHash(read) : undefined;
+    if (hash !== undefined) {
+      codeSeen = code;
+      if (hash !== hashTold && hash !== loadedHash) texts.push(RESTART_NOTE);
+      hashTold = hash;
+    }
     if (denials.has(id)) { texts.push(deniedNote(denials.get(id))); denials.delete(id); }
     return texts.length === 0 ? decision : { ...decision, messages: [...decision.messages, ...texts.map(guardMessage)] };
   });

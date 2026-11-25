@@ -231,32 +231,51 @@ await check('item 5: a self-quote after "bir cümleyi düzeltiyorum:"', async ()
 await check('item 6: the Composer Plus files on disk changed after DSH loaded them', async () => {
   assert.equal(typeof host.codeState, 'function', 'index.js exports codeState');
   assert.equal(typeof host.codeState(), 'string', 'this index.js and client.js can be read');
-  const files = new Map([['index.js', { size: 100, mtimeMs: 1 }], ['client.js', { size: 200, mtimeMs: 1 }]]);
-  let broken = false; const names = new Set();
+  const files = new Map([['index.js', { size: 100, mtimeMs: 1, body: 'index 1' }], ['client.js', { size: 200, mtimeMs: 1, body: 'client 1' }]]);
+  let broken = false; let unreadable = false; const names = new Set(); let reads = 0;
+  const nameOf = (file) => String(file).split(/[\\/]/).pop();
   const stat = (file) => {
-    const name = String(file).split(/[\\/]/).pop(); names.add(name);
+    names.add(nameOf(file));
     if (broken) throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
-    return files.get(name);
+    const { size, mtimeMs } = files.get(nameOf(file)); return { size, mtimeMs };
   };
+  const read = (file) => { reads++; if (unreadable) throw new Error('EACCES'); return Buffer.from(files.get(nameOf(file)).body); };
+  const set = (name, change) => files.set(name, { ...files.get(name), ...change });
   const own = new Map();
   const ctx2 = { on: (name, fn) => own.set(name, [...(own.get(name) ?? []), fn]), effect: () => {}, logger: { warn: () => {} } };
-  host.installAssistantGuards(ctx2, assistant, { stat, loaded: host.codeState(stat) });
+  assert.equal(typeof host.codeHash, 'function', 'index.js exports codeHash');
+  host.installAssistantGuards(ctx2, assistant, { stat, read, loaded: host.codeState(stat), loadedHash: host.codeHash(read) });
   assert.deepEqual([...names].sort(), ['client.js', 'index.js'], 'the stat reads index.js and client.js');
   const stepOf = async (id = 'damon', messages = [typedMsg]) => notesOf(await own.get('agent/pre-step')[0]({ agent: { id, session: sessionOf(id) }, messages }, async () => ({ kind: 'enter', messages })));
+  reads = 0;
   assert.deepEqual(await stepOf(), [], 'no change: no note');
-  files.set('index.js', { size: 120, mtimeMs: 2 });
+  assert.equal(reads, 0, 'no change: no hash');
+  // Review 1 (P4): the same content copied again (only the mtime changed) is the code that runs.
+  set('client.js', { mtimeMs: 2 });
+  assert.deepEqual(await stepOf(), [], 'an mtime-only change: no note');
+  set('index.js', { size: 120, mtimeMs: 2, body: 'index 2' });
   const [note, more] = await stepOf();
   assert.equal(more, undefined, 'one note');
   assert.equal(note, 'Composer Plus → Assistant: the Composer Plus files on disk changed after DSH loaded them. The new code is not active until DSH restarts. Tell the user once, when no task needs DSH running, and add one owner user to-do: "DSH\'yi yeniden başlat".');
+  reads = 0;
   assert.deepEqual(await stepOf(), [], 'the same change: no second note');
+  assert.equal(reads, 0, 'the same state: no hash');
   assert.deepEqual(await stepOf('s-web'), [], 'another chat: no note');
-  files.set('client.js', { size: 200, mtimeMs: 3 }); // the mtime only
+  set('index.js', { mtimeMs: 3 });
+  assert.deepEqual(await stepOf(), [], 'the changed content touched again: no second note');
+  set('client.js', { size: 210, mtimeMs: 4, body: 'client 2' });
   broken = true;
   assert.deepEqual(await stepOf(), [], 'a stat error: no note, no throw');
-  broken = false;
+  broken = false; unreadable = true;
+  assert.deepEqual(await stepOf(), [], 'a read error: no note, no throw');
+  unreadable = false;
   assert.deepEqual(await stepOf('damon', []), [], 'a step without a message: the note waits');
   assert.equal((await stepOf()).length, 1, 'a second change: one more note');
   assert.deepEqual(await stepOf(), [], 'the second change: once');
+  set('index.js', { size: 100, mtimeMs: 5, body: 'index 1' }); set('client.js', { size: 200, mtimeMs: 5, body: 'client 1' });
+  assert.deepEqual(await stepOf(), [], 'back to the loaded content: no note');
+  set('index.js', { size: 120, mtimeMs: 6, body: 'index 2' });
+  assert.equal((await stepOf()).length, 1, 'changed again after that: a note');
 });
 
 await check('item 7: a relay that adds a branch or worktree deletion that the approval does not name', async () => {
@@ -265,23 +284,60 @@ await check('item 7: a relay that adds a branch or worktree deletion that the ap
   const promes = 'Onaylıyorum: Promes E2E README\'sindeki "Yarıda kalan koşu" bölümüne 192 hesabının kurtarma adımı (pasif ve rolsüz yapılır, yalnız iş listesi kayıtları silinir, rotalar korunur) yazılsın; son review temizse dal main\'e alınıp push edilsin (canlı değil).';
   const proso = 'Onaylıyorum: ProsoLocal deposunda iki gece bakım dalı (Özellik Erişimi test verisi, ürün ağacını klavyeyle açma) test ve review temizse main\'e alınıp push edilsin; main\'e girmiş 7 dal ve geçici klasörleri ile yalnız plan notu taşıyan passkey dalı ve klasörü silinsin (canlı değil, deploy ayrı onayla)';
   const other = 'Onaylıyorum: dal main\'e alınsın, iş listesi kayıtları silinsin (canlı değil).';
-  const log = [promes, proso, other].map((text, i) => ({ seq: i, type: 'user/message', time: now - 60000, data: { content: [{ type: 'text', text }], source: { kind: 'user', rpcId: `r${i}` } } }));
+  // Review 1 (P3): approvals that name a deletion in other Turkish forms, and approvals that name only one kind.
+  const names = {
+    passkey: 'Onaylıyorum: passkey dalını ve klasörünü sil (canlı değil).', may: 'Onaylıyorum: dalı silebilirsin (canlı değil).',
+    noun: 'Onaylıyorum: dal ve geçici klasörün silinmesini onaylıyorum (canlı değil).', future: 'Onaylıyorum: dal ve geçici klasör silinecek (canlı değil).',
+    kaldir: 'Onaylıyorum: dal ve geçici klasör kaldırılsın (canlı değil).', keepBranch: 'Onaylıyorum: dal kalsın, geçici klasör silinsin (canlı değil).',
+    notBranch: 'Onaylıyorum: dalı silme, geçici klasörü sil (canlı değil).', neither: 'Onaylıyorum: dalı ve geçici klasörü silmeyin (canlı değil).',
+    neitherK: 'Onaylıyorum: dalı ve geçici klasörü kaldırmayın, main\'e alınsın (canlı değil).',
+  };
+  const log = [promes, proso, other, ...Object.values(names)].map((text, i) => ({ seq: i, type: 'user/message', time: now - 60000, data: { content: [{ type: 'text', text }], source: { kind: 'user', rpcId: `r${i}` } } }));
   const relay = (approval, rest) => host.relayRefusal(`Furkan's approval (exact text, typed by Furkan in the Assistant chat on 2026-11-25): "${approval}"\n${rest}`, log, 0, now);
-  const refusal = 'Composer Plus → Assistant: this text asks to delete a branch or a worktree, but the relayed approval does not name that deletion. Write "Keep the branch and its worktree." instead, or ask the user for an approval that names the deletion.';
+  const refusalOf = (what) => `Composer Plus → Assistant: this text asks to delete ${what}, but no relayed approval names that deletion. Remove the deletion step, or replace it with "Keep the branch and its worktree.", or ask the user for an approval that names the deletion.`;
+  const refusal = refusalOf('a branch and a worktree');
   assert.equal(relay(promes, '4. ... Delete the branch locally and on the remote (if pushed) and remove its worktree as the last step.'), refusal, '12:58: refused');
+  // Review 1 (P2): a negation that does not stand directly before the verb, and other forms of the request.
+  for (const [rest, what] of [['Merge and push (not live) and then delete the branch and remove its worktree.', 'a branch and a worktree'],
+    ['Merge with --no-ff and delete the branch and its worktree.', 'a branch and a worktree'], ['Don\'t forget to delete the branch.', 'a branch'],
+    ['Do not deploy and delete the branch.', 'a branch'], ['Finish by deleting the branch and removing the worktree.', 'a branch and a worktree'],
+    ['Clean up the branch and its worktree.', 'a branch and a worktree'], ['Drop the branch.', 'a branch'], ['rm -rf .worktrees/fix-x', 'a worktree'],
+    ['git push origin :fix/x', 'a branch'], ['Run $merge-main', 'a branch and a worktree'], ['Dalı ve geçici klasörü sil.', 'a branch and a worktree']])
+    assert.equal(relay(promes, rest), refusalOf(what), `refused: ${rest}`);
+  // Review 1 (P3): normal task texts are no deletion request.
+  for (const rest of ['Remove the branch tree badge.', 'Remove the Worktree chats switch from Settings.', 'Delete the screenshots of the branch.',
+    'Remove temp files under the worktree.', 'Remove branch-specific config.', 'Remove the stale branch protection rule.', 'Did you delete the branch?',
+    'The log shows `git branch -d fix/x` ran earlier.', 'Name the step "delete the branch and its worktree" in the list.', 'Keep the branch and its worktree.',
+    'Never run $merge-main here.', 'Dalı silme.', 'Run the worktree check silently.', 'Read ~/.dsh/skills/merge-main/SKILL.md first.'])
+    assert.equal(relay(promes, rest), undefined, `no request: ${rest}`);
+  assert.equal(host.relayRefusal('Keep the branch and its worktree.', log, 0, now), undefined, 'the keep line alone');
+  // Review 1 (P3): the approval names the deletion; each kind counts on its own.
+  for (const [approval, rest] of [[names.passkey, 'Delete the branch and remove its worktree.'], [names.may, 'Delete the branch.'],
+    [names.noun, 'Delete the branch and its worktree.'], [names.future, 'Delete the branch and remove its worktree.'], [names.kaldir, 'Remove the branch and its worktree.'],
+    [names.keepBranch, 'Remove the worktree.'], [names.notBranch, 'git worktree remove .worktrees/x']])
+    assert.equal(relay(approval, rest), undefined, `named: ${approval} + ${rest}`);
+  for (const [approval, what] of [[names.keepBranch, 'a branch'], [names.notBranch, 'a branch'], [names.may, 'a worktree'], [names.neither, 'a branch and a worktree'], [names.neitherK, 'a branch and a worktree']])
+    assert.equal(relay(approval, 'Delete the branch and remove its worktree.'), refusalOf(what), `not named (${what}): ${approval}`);
   assert.equal(relay(promes, '6. Keep the branch and its worktree. Their removal is not in this approval.'), undefined, 'keep the branch');
   assert.equal(relay(promes, '5. Do not delete the branch or the worktree (the approval does not name it).'), undefined, 'do not delete');
   assert.equal(relay(promes, 'Merge it. Don\'t remove the worktree.'), undefined, 'don\'t remove');
   assert.equal(relay(promes, 'Remove the test file from the branch.'), undefined, 'a file in the branch');
-  assert.equal(relay(other, 'Then delete the branch.'), refusal, '"silinsin" for other things in another clause');
+  assert.equal(relay(other, 'Then delete the branch.'), refusalOf('a branch'), '"silinsin" for other things in another clause');
+  assert.equal(relay(promes, 'Do not delete the branch or remove its worktree.'), undefined, 'one negation for two verbs joined by "or"');
   assert.equal(relay(proso, 'Delete the 7 merged branches and their worktrees.'), undefined, 'the approval names the deletion');
-  for (const rest of ['Then run git branch -d fix/x.', 'Then run git branch -D fix/x.', 'Run git worktree remove .worktrees/x at the end.', 'Run git push origin --delete fix/x.', 'Remove the worktree folder.'])
-    assert.equal(relay(promes, rest), refusal, `refused: ${rest}`);
+  for (const [rest, what] of [['Then run git branch -d fix/x.', 'a branch'], ['Then run git branch -D fix/x.', 'a branch'], ['Run git worktree remove .worktrees/x at the end.', 'a worktree'],
+    ['Run git push origin --delete fix/x.', 'a branch'], ['Remove the worktree folder.', 'a worktree']])
+    assert.equal(relay(promes, rest), refusalOf(what), `refused: ${rest}`);
   assert.equal(host.relayRefusal('Merge the fix into main, then delete the branch.', log, 0, now), undefined, 'no relayed quote');
   assert.match(relay('Onaylıyorum: başka bir iş yapılsın (canlı değil).', 'Delete the branch.') ?? '', /is not in a message that the user typed in this chat/, 'the typed-quote check runs first');
-  const started = performance.now();
-  relay(promes, `${'delete '.repeat(20000)}\n${' \t'.repeat(20000)}remove\n${'push '.repeat(20000)}`);
-  assert.ok(performance.now() - started < 1000, 'the check stays fast');
+  for (const rest of [`${'delete '.repeat(20000)}\n${' \t'.repeat(20000)}remove\n${'push '.repeat(20000)}`, 'a'.repeat(50000), `delete ${'a'.repeat(50000)}`,
+    `${'Delete the branch'.repeat(3000)} ${' '.repeat(30000)}and`, `${'“'.repeat(20000)}x`, `rm -rf ${'.'.repeat(50000)}`, `git push ${'x '.repeat(20000)}`]) {
+    const started = performance.now(); relay(promes, rest);
+    assert.ok(performance.now() - started < 1000, `the check stays fast (${rest.slice(0, 12)}…)`);
+  }
+  // Review 1 (P4): a long run of letters after a relay header.
+  { const started = performance.now(); host.relayRefusal(`Furkan's approval (exact text): "${promes}"\n${'a'.repeat(50000)}`, log, 0, now);
+    assert.ok(performance.now() - started < 1000, 'a long run of letters stays fast'); }
 });
 
 for (const [name, state] of checks) console.log(`${name}: ${state}`);
