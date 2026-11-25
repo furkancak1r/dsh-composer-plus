@@ -10,7 +10,7 @@ const { chromium } = require(process.env.PLAYWRIGHT ?? `${process.env.HOME}/.dsh
 const url = process.argv[2];
 if (!url) throw new Error('usage: node check.mjs <dsh web URL with ?token=...>');
 
-const browser = await chromium.launch({ channel: 'chrome' });
+const browser = await chromium.launch({ channel: 'chrome', chromiumSandbox: true });
 try {
   const page = await browser.newPage({ locale: 'en-US' });
   const errors = [];

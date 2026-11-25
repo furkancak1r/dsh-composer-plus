@@ -77,7 +77,7 @@ const closeSettings = async (page) => {
 const projectRows = (page) => page.evaluate(() => [...document.querySelectorAll('[data-row-key^="workspace:"]')].map((r) => ({ key: r.getAttribute('data-row-key'), text: r.innerText.trim().split('\n')[0], left: Math.round(r.getBoundingClientRect().left + parseFloat(getComputedStyle(r).paddingLeft || '0')) })));
 const waitRow = (page, text, present = true) => page.waitForFunction(([t, p]) => [...document.querySelectorAll('[data-row-key^="workspace:"]')].some((r) => r.innerText.includes(t)) === p, [text, present], { timeout: 45000 });
 
-const browser = await chromium.launch({ channel: 'chrome' });
+const browser = await chromium.launch({ channel: 'chrome', chromiumSandbox: true });
 const results = [];
 try {
   for (const bin of process.argv.slice(2)) {

@@ -22,7 +22,7 @@ const render = async (file) => {
   // Relative image paths resolve against the blob page; point them at the files, so the rows get their real height.
   return (await res.text()).replaceAll('src="assets/', `src="/${REPO}/raw/main/assets/`);
 };
-const browser = await chromium.launch({ channel: 'chrome' });
+const browser = await chromium.launch({ channel: 'chrome', chromiumSandbox: true });
 const failed = [];
 try {
   const page = await browser.newPage({ locale: 'en-US', viewport: { width: 1280, height: 841 } });

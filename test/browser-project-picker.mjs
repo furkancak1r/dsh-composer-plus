@@ -21,7 +21,7 @@ const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 // Saved in a mixed order, like a list that grew over time. "weather-cli" is dsh's default project here.
 const NAMES = ['weather-cli', 'docs-site', 'acme-web', 'Zeta-tools', 'billing-api', 'mobile-app', 'design-system', 'analytics', 'cli-utils', 'game-jam'];
 const AZ = [...NAMES].sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' }));
-const browser = await chromium.launch({ channel: 'chrome' });
+const browser = await chromium.launch({ channel: 'chrome', chromiumSandbox: true });
 try {
   for (const bin of process.argv.slice(2)) {
     const home = await realpath(await mkdtemp(join(tmpdir(), 'dsh-picker-')));
