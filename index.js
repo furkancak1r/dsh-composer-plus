@@ -23,7 +23,7 @@
  * - Backup: archives of the dsh home in <dsh home>/backups (secrets masked, their copies in a local vault), automatic
  *   backups, session log check and repair, and a rescue console in the backup folder for a restore while dsh is closed.
  */
-import { closeSync, constants, existsSync, fstatSync, lstatSync, openSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
+import { closeSync, constants, existsSync, fstatSync, lstatSync, openSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { appendFile, chmod, copyFile, cp, lstat, mkdir, mkdtemp, open, readdir, readFile, readlink, realpath, rename, rm, rmdir, stat, symlink, unlink, writeFile } from 'node:fs/promises';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { homedir, platform as osPlatform, release as osRelease, userInfo } from 'node:os';
@@ -738,6 +738,15 @@ export const codeChanged = (file = new URL(import.meta.url), loaded = LOADED_HAS
   const now = fileHash(file);
   return typeof loaded === 'string' && now !== undefined && now !== loaded;
 };
+/** The size and mtime of this index.js and of the client.js next to it (`stat`: fs.statSync), as one string; undefined
+ * when a stat fails. No hash: the assistant's reply guards read it at a step (installAssistantGuards). */
+export const codeState = (stat = statSync) => {
+  try {
+    return [fileURLToPath(import.meta.url), fileURLToPath(new URL('./client.js', import.meta.url))].map((file) => { const s = stat(file); return `${s.size}:${s.mtimeMs}`; }).join('|');
+  } catch { return undefined; }
+};
+/** codeState when dsh loaded this Host. ponytail: read at module load, as LOADED_HASH. */
+const LOADED_CODE = codeState();
 /** Latest GitHub release vs this copy. `managed` is false for a renamed or linked local copy, which pnpm can't upgrade. */
 export async function checkUpdate(fetchImpl = fetch, pkg = PACKAGE, signal) {
   const current = parseVersion(pkg.version);
@@ -10495,8 +10504,32 @@ export function relayRefusal(text, events, inherited = 0, now = Date.now()) {
   const gone = withdrawn(recent);
   const typed = recent.filter((e) => e?.type === 'user/message' && typedPrompt(e.data) && !gone(e.seq)).map((e) => fold(textBlocks(e.data?.content)));
   const missing = quotes.find((q) => !typed.some((t) => t.includes(q)));
-  return missing === undefined ? undefined : `Composer Plus → Assistant: the quoted approval "${cutEnd(missing, 200)}" is not in a message that the user typed in this chat in the last 12 hours. Relay only a sentence that the user typed, word for word. An Approve button sentence counts only after the user clicked it: then it is the user's message. Do not send this text in another way; ask the user when the approval is still needed.`;
+  if (missing !== undefined) return `Composer Plus → Assistant: the quoted approval "${cutEnd(missing, 200)}" is not in a message that the user typed in this chat in the last 12 hours. Relay only a sentence that the user typed, word for word. An Approve button sentence counts only after the user clicked it: then it is the user's message. Do not send this text in another way; ask the user when the approval is still needed.`;
+  if (asksDeletion(String(text).replace(RELAY_QUOTE, '\n')) && !quotes.some(namesDeletion)) return DELETION_REFUSAL;
+  return undefined;
 }
+/** A clause (split at , ; and a sentence end) that asks to delete or remove a branch or a worktree: "delete the branch",
+ * "remove its worktree", "git branch -d", "git worktree remove", "git push … --delete". A "not", "never", "no" or "n't"
+ * before the verb in the same clause makes it no request ("Do not delete the branch or the worktree"); "Keep the branch
+ * and its worktree. Their removal is not in this approval." has no such verb (2026-11-25 12:58: a relay added "Delete
+ * the branch … and remove its worktree", which the approval did not name).
+ * ponytail: English words only; a passive form ("the branch is deleted") is not found, and any negation before the verb
+ * in its clause ("If the tests do not fail delete the branch") hides the request. Upgrade: a model check. */
+// At most four words between the verb and "branch" or "worktree", and none of them a place word, so "Remove the test
+// file from the branch" is not one.
+const DELETE_ASK = /\b(?:delete|remove|prune)\s+(?:(?!(?:from|in|into|on|onto|at|for|with|to|inside)\s)[\w'’/.-]+\s+){0,4}?(?:branch(?:es)?|worktrees?)\b|\bgit\s+(?:branch\s+(?:-d|--delete)|worktree\s+(?:remove|prune)|push\s+(?:[^\s;,]+\s+){0,3}?(?:-d|--delete))(?![\w-])/gi;
+const asksDeletion = (text) => text.split(/[,;\n]|[.!?:](?=\s|$)/).some((clause) => {
+  const neg = clause.search(/\b(?:not|never|no)\b|n['’]t\b/i);
+  for (const m of clause.matchAll(DELETE_ASK)) if (neg < 0 || neg > m.index) return true;
+  return false;
+});
+/** True when a relayed approval names a branch or worktree deletion: "dal", "dalı", "dallar…", "geçici klasör…" or
+ * "worktree…" and "sil", "silin", "silsin", "silip", "silinsin" or "silinip" (also with "-ler"; not "silinir",
+ * "silme", "silinmesin") in one clause (split at , ; and a sentence end), so "yalnız iş listesi kayıtları silinir, …
+ * yazılsın; son review temizse dal main'e alınıp push edilsin" (12:58) does not name one. */
+const namesDeletion = (quote) => quote.split(/[,;!?\n]|\.(?=\s|$)/).some((clause) => /(?<![\p{L}\p{N}])(?:dal|dalı|dallar\p{L}*|geçici\s+klasör\p{L}*|worktree\p{L}*)(?![\p{L}\p{N}])/iu.test(clause)
+  && /(?<![\p{L}\p{N}])sil(?:in)?(?:sin(?:ler)?|ip)?(?![\p{L}\p{N}])/iu.test(clause));
+export const DELETION_REFUSAL = 'Composer Plus → Assistant: this text asks to delete a branch or a worktree, but the relayed approval does not name that deletion. Write "Keep the branch and its worktree." instead, or ask the user for an approval that names the deletion.';
 
 /** At most this many delegated chats are kept (the oldest go first). */
 export const ASSISTANT_TASKS_MAX = 50;
@@ -12148,9 +12181,12 @@ const QUOTED = String.raw`"([^"\n]{1,2000})"|“([^”\n]{1,2000})”|(?<![\p{L}
 // The self-reference stands directly before the quote: only white space, "," or ":" between, or "(şunu|şöyle) yazdım:"
 // (review 2: 'Az önce alt ajana "…" dedim.' is a message to another agent).
 const SAID = String.raw`(?:(?:şunu|şöyle)\s+)?(?:yazdım|yazmıştım|dedim|demiştim)\s*:\s*`;
+// Or "(bir|şu|o) cümleyi|cümlemi|ifadeyi|ifademi düzeltiyorum|geri alıyorum", then ":" or "," (2026-11-25 13:17:
+// 'Önceki yanıtımdaki bir cümleyi düzeltiyorum: "…"'). `\s*(?:[:,]\s*)?` keeps one way to read a run of white space.
+const FIXING = String.raw`(?:(?:bir|şu|o)\s+)?(?:cümleyi|cümlemi|ifadeyi|ifademi)\s+(?:düzeltiyorum|geri\s+alıyorum)(?![\p{L}\p{N}])\s*(?:[:,]\s*)?`;
 const SELF_QUOTE = [
   // "önceki yanıtımda", "önceki yanıtımdaki", "önceki mesajımda", "önceki mesajımdaki" + the quote.
-  new RegExp(String.raw`(?<![\p{L}\p{N}])önceki\s+(?:yanıtımda|yanıtımdaki|mesajımda|mesajımdaki)(?![\p{L}\p{N}])[\s,:]*(?:${SAID})?(?:${QUOTED})`, 'giu'),
+  new RegExp(String.raw`(?<![\p{L}\p{N}])önceki\s+(?:yanıtımda|yanıtımdaki|mesajımda|mesajımdaki)(?![\p{L}\p{N}])[\s,:]*(?:${SAID}|${FIXING})?(?:${QUOTED})`, 'giu'),
   // "daha önce", "az önce" + the quote + yazdım …, or + şunu yazdım: + the quote ("Az önce "testler geçti" mesajı geldi" is
   // not one).
   new RegExp(String.raw`(?<![\p{L}\p{N}])(?:daha|az)\s+önce(?![\p{L}\p{N}])[\s,:]*(?:${SAID}(?:${QUOTED})|(?:${QUOTED})[ \t]*,?[ \t]*(?:yazdım|yazmıştım|dedim|demiştim|cümlesini\s+geri\s+alıyorum|cümlesini\s+düzeltiyorum)(?![\p{L}\p{N}]))`, 'giu'),
@@ -12180,7 +12216,8 @@ const selfQuoteMatches = (text) => {
 /** The texts that an answer quotes as its own earlier words: a quote right after "önceki yanıtımda", "önceki yanıtımdaki",
  * "önceki mesajımda" or "önceki mesajımdaki", or right after "daha önce" or "az önce" and before "yazdım", "yazmıştım",
  * "dedim", "demiştim", "cümlesini geri alıyorum" or "cümlesini düzeltiyorum". Only white space, "," or ":" (or "şunu
- * yazdım:", "şöyle dedim:" …) can stand between the reference and the quote. A fenced code block does not count. A quote
+ * yazdım:", "şöyle dedim:" …, or after "önceki …" also "bir cümleyi düzeltiyorum:", "şu ifademi geri alıyorum," …) can
+ * stand between the reference and the quote. A fenced code block does not count. A quote
  * of fewer than 12 characters (quoteFold) is left out.
  * ponytail: these Turkish words only; "diye yazdım", English and a quote over two lines are not found. The reference must
  * stand directly before the quote, so a word or a sentence end (".") between them ("Önceki yanıtımda bir cümle yanlıştı:
@@ -12201,8 +12238,13 @@ const APPROVAL_ITEM = /^(?:onay|approval)\s*:\s*\S/iu; // the client's CARD_MARK
 export const quoteNote = (quotes) => `Composer Plus → Assistant: your last answer quotes ${quotes.map((q) => JSON.stringify(cutEnd(q, 200))).join(', ')} as your own earlier words, but the quoted text is not in an earlier answer of this chat. Write one short line to the user that withdraws this correction. Never quote a sentence that the log does not have.`;
 export const deniedNote = (names) => `Composer Plus → Assistant: Auto review denied a call of this turn (${[...new Set(names)].join(', ')}). Write one short line for the user with the denied action and the reason. Do not reply only [quiet].`;
 export const approvalItemNote = (texts) => `Composer Plus → Assistant: you added an approval item for the user (${texts.map((t) => JSON.stringify(t)).join(', ')}) without an \`onay\` block. Write the \`onay\` block now, or remove the item with todo_list_remove.`;
-/** `assistant`: installAssistant's handle (isOn, id, isAssistant). */
-export function installAssistantGuards(ctx, assistant) {
+export const RESTART_NOTE = 'Composer Plus → Assistant: the Composer Plus files on disk changed after DSH loaded them. The new code is not active until DSH restarts. Tell the user once, when no task needs DSH running, and add one owner user to-do: "DSH\'yi yeniden başlat".';
+/** `assistant`: installAssistant's handle (isOn, id, isAssistant). `stat` and `loaded` (codeState at load) are for tests.
+ * The restart note (2026-11-25: the live copy changed at 08:21, 14:33 and 15:37 while DSH ran from 07:55, and the
+ * assistant did not tell the user): at a step that has a message with text, codeState(stat) against `loaded`; one note
+ * for each new state, none when a stat fails. */
+export function installAssistantGuards(ctx, assistant, { stat = statSync, loaded = LOADED_CODE } = {}) {
+  let codeTold = loaded; // the newest code state that the assistant got the restart note for
   const notes = new Map(); // chat id → [{seq, text, quotes?}] for the next step that has a message with text
   const noted = new Map(); // chat id → Map(folded quote → seq of its answer): the quotes whose note went to a step
   const calls = new Map(); // chat id → callId → tool name, of the open turn
@@ -12284,12 +12326,15 @@ export function installAssistantGuards(ctx, assistant) {
     const agent = payload?.agent;
     if (decision?.kind !== 'enter' || !Array.isArray(decision.messages) || !assistant.isAssistant(agent)) return decision;
     const id = agent.session?.id ?? agent.id; const texts = [];
-    if (notes.has(id) && decision.messages.some((m) => m?.source?.kind !== 'runtime-context' && textBlocks(m?.content).trim() !== '')) {
+    const message = decision.messages.some((m) => m?.source?.kind !== 'runtime-context' && textBlocks(m?.content).trim() !== '');
+    if (notes.has(id) && message) {
       const told = noted.get(id) ?? new Map();
       for (const n of notes.get(id)) { texts.push(n.text); for (const fold of n.quotes ?? []) told.set(fold, n.seq); }
       while (told.size > 200) told.delete(told.keys().next().value); // ponytail: the newest 200 quotes per chat
       noted.set(id, told); notes.delete(id);
     }
+    const code = message && typeof loaded === 'string' ? codeState(stat) : undefined;
+    if (code !== undefined && code !== loaded && code !== codeTold) { codeTold = code; texts.push(RESTART_NOTE); }
     if (denials.has(id)) { texts.push(deniedNote(denials.get(id))); denials.delete(id); }
     return texts.length === 0 ? decision : { ...decision, messages: [...decision.messages, ...texts.map(guardMessage)] };
   });

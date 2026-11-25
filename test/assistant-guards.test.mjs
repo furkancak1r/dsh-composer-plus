@@ -8,6 +8,12 @@
 // 4. A to-do "Onay: …" of owner user in a turn whose answers since the user's newest message have no `onay` block: a
 //    note at the next step that carries a message, once. An answer with a block, an item of owner agent, another mark
 //    or a refused call: none.
+// Error review of 2026-11-25:
+// 5. A self-quote after "önceki yanıtımdaki bir cümleyi düzeltiyorum:" (13:17) is found; a text without a quote or with
+//    another agent's message is not.
+// 6. The Composer Plus files on disk (index.js, client.js: size and mtime) changed after DSH loaded them: one note per new
+//    state, none when they did not change or a stat fails.
+// 7. relayRefusal: a relayed approval plus a request to delete a branch or a worktree that no relayed approval names (12:58).
 // Each item prints its own line, so a red run shows which item fails.
 import assert from 'node:assert/strict';
 import './temp-home.mjs';
@@ -202,6 +208,80 @@ await check('item 4: an approval to-do for the user without an onay block', asyn
   say('damon', '[quiet]');
   push('damon', 'turn/end', { reason: { kind: 'completed' } });
   assert.match(notesOf(await step('damon'))[0] ?? '', /"Onay: B canlıya deploy"/, 'a news turn without a block: a note');
+});
+
+await check('item 5: a self-quote after "bir cümleyi düzeltiyorum:"', async () => {
+  // 2026-11-25 13:17: the quoted sentence was in no earlier answer.
+  const s1317 = 'Önceki yanıtımdaki bir cümleyi düzeltiyorum: "Okların gelmesine büyük olasılıkla sorgunun başındaki parametre bloğu engel oluyor, ama bu henüz doğrulanmadı." Bu bir tahmindi.';
+  assert.deepEqual(host.selfQuotes(s1317), ['Okların gelmesine büyük olasılıkla sorgunun başındaki parametre bloğu engel oluyor, ama bu henüz doğrulanmadı.'], '13:17');
+  assert.deepEqual(host.selfQuotes('Önceki yanıtımdaki "büyük olasılıkla tarayıcı kopyaladı" cümlesi bir tahmindi, onu dikkate alma.'), ['büyük olasılıkla tarayıcı kopyaladı'], '15:23');
+  assert.deepEqual(host.selfQuotes('Önceki yanıtımdaki bir cümleyi düzeltiyorum.'), [], 'no quote');
+  assert.deepEqual(host.selfQuotes('Alt ajanın önceki mesajındaki "x y z test cümlesi burada" yanlıştı.'), [], 'another agent\'s message');
+  assert.deepEqual(host.selfQuotes('Önceki mesajımda şu ifademi geri alıyorum, "sunucu yarın sabah kapanacak"'), ['sunucu yarın sabah kapanacak'], 'şu ifademi geri alıyorum,');
+  assert.deepEqual(host.selfQuotes('Önceki yanıtımda o cümlemi düzeltiyorum “rapor bu akşam hazır olur”'), ['rapor bu akşam hazır olur'], 'o cümlemi düzeltiyorum');
+  assert.deepEqual(host.selfQuotes('Önceki yanıtımdaki bir cümleyi düzeltiyorum. Alt ajana "testleri çalıştır ve raporla" dedim.'), [], 'a sentence end between');
+  for (const s of ['önceki yanıtımdaki bir cümleyi düzeltiyorum '.repeat(5000), `önceki yanıtımdaki bir cümleyi düzeltiyorum:${' '.repeat(50000)}x`]) {
+    const started = performance.now(); host.selfQuotes(s);
+    assert.ok(performance.now() - started < 1000, `selfQuotes stays fast (${s.slice(0, 12)}…)`);
+  }
+  say('damon', s1317);
+  assert.match(notesOf(await step('damon'))[0] ?? '', /"Okların gelmesine büyük olasılıkla .* doğrulanmadı\." as your own earlier words/, '13:17: a note');
+});
+
+await check('item 6: the Composer Plus files on disk changed after DSH loaded them', async () => {
+  assert.equal(typeof host.codeState, 'function', 'index.js exports codeState');
+  assert.equal(typeof host.codeState(), 'string', 'this index.js and client.js can be read');
+  const files = new Map([['index.js', { size: 100, mtimeMs: 1 }], ['client.js', { size: 200, mtimeMs: 1 }]]);
+  let broken = false; const names = new Set();
+  const stat = (file) => {
+    const name = String(file).split(/[\\/]/).pop(); names.add(name);
+    if (broken) throw Object.assign(new Error('EACCES: permission denied'), { code: 'EACCES' });
+    return files.get(name);
+  };
+  const own = new Map();
+  const ctx2 = { on: (name, fn) => own.set(name, [...(own.get(name) ?? []), fn]), effect: () => {}, logger: { warn: () => {} } };
+  host.installAssistantGuards(ctx2, assistant, { stat, loaded: host.codeState(stat) });
+  assert.deepEqual([...names].sort(), ['client.js', 'index.js'], 'the stat reads index.js and client.js');
+  const stepOf = async (id = 'damon', messages = [typedMsg]) => notesOf(await own.get('agent/pre-step')[0]({ agent: { id, session: sessionOf(id) }, messages }, async () => ({ kind: 'enter', messages })));
+  assert.deepEqual(await stepOf(), [], 'no change: no note');
+  files.set('index.js', { size: 120, mtimeMs: 2 });
+  const [note, more] = await stepOf();
+  assert.equal(more, undefined, 'one note');
+  assert.equal(note, 'Composer Plus → Assistant: the Composer Plus files on disk changed after DSH loaded them. The new code is not active until DSH restarts. Tell the user once, when no task needs DSH running, and add one owner user to-do: "DSH\'yi yeniden başlat".');
+  assert.deepEqual(await stepOf(), [], 'the same change: no second note');
+  assert.deepEqual(await stepOf('s-web'), [], 'another chat: no note');
+  files.set('client.js', { size: 200, mtimeMs: 3 }); // the mtime only
+  broken = true;
+  assert.deepEqual(await stepOf(), [], 'a stat error: no note, no throw');
+  broken = false;
+  assert.deepEqual(await stepOf('damon', []), [], 'a step without a message: the note waits');
+  assert.equal((await stepOf()).length, 1, 'a second change: one more note');
+  assert.deepEqual(await stepOf(), [], 'the second change: once');
+});
+
+await check('item 7: a relay that adds a branch or worktree deletion that the approval does not name', async () => {
+  const now = Date.parse('2026-11-25T13:00:00+03:00');
+  // 2026-11-25 12:58 ("silinir" names the work-list records, not the branch).
+  const promes = 'Onaylıyorum: Promes E2E README\'sindeki "Yarıda kalan koşu" bölümüne 192 hesabının kurtarma adımı (pasif ve rolsüz yapılır, yalnız iş listesi kayıtları silinir, rotalar korunur) yazılsın; son review temizse dal main\'e alınıp push edilsin (canlı değil).';
+  const proso = 'Onaylıyorum: ProsoLocal deposunda iki gece bakım dalı (Özellik Erişimi test verisi, ürün ağacını klavyeyle açma) test ve review temizse main\'e alınıp push edilsin; main\'e girmiş 7 dal ve geçici klasörleri ile yalnız plan notu taşıyan passkey dalı ve klasörü silinsin (canlı değil, deploy ayrı onayla)';
+  const other = 'Onaylıyorum: dal main\'e alınsın, iş listesi kayıtları silinsin (canlı değil).';
+  const log = [promes, proso, other].map((text, i) => ({ seq: i, type: 'user/message', time: now - 60000, data: { content: [{ type: 'text', text }], source: { kind: 'user', rpcId: `r${i}` } } }));
+  const relay = (approval, rest) => host.relayRefusal(`Furkan's approval (exact text, typed by Furkan in the Assistant chat on 2026-11-25): "${approval}"\n${rest}`, log, 0, now);
+  const refusal = 'Composer Plus → Assistant: this text asks to delete a branch or a worktree, but the relayed approval does not name that deletion. Write "Keep the branch and its worktree." instead, or ask the user for an approval that names the deletion.';
+  assert.equal(relay(promes, '4. ... Delete the branch locally and on the remote (if pushed) and remove its worktree as the last step.'), refusal, '12:58: refused');
+  assert.equal(relay(promes, '6. Keep the branch and its worktree. Their removal is not in this approval.'), undefined, 'keep the branch');
+  assert.equal(relay(promes, '5. Do not delete the branch or the worktree (the approval does not name it).'), undefined, 'do not delete');
+  assert.equal(relay(promes, 'Merge it. Don\'t remove the worktree.'), undefined, 'don\'t remove');
+  assert.equal(relay(promes, 'Remove the test file from the branch.'), undefined, 'a file in the branch');
+  assert.equal(relay(other, 'Then delete the branch.'), refusal, '"silinsin" for other things in another clause');
+  assert.equal(relay(proso, 'Delete the 7 merged branches and their worktrees.'), undefined, 'the approval names the deletion');
+  for (const rest of ['Then run git branch -d fix/x.', 'Then run git branch -D fix/x.', 'Run git worktree remove .worktrees/x at the end.', 'Run git push origin --delete fix/x.', 'Remove the worktree folder.'])
+    assert.equal(relay(promes, rest), refusal, `refused: ${rest}`);
+  assert.equal(host.relayRefusal('Merge the fix into main, then delete the branch.', log, 0, now), undefined, 'no relayed quote');
+  assert.match(relay('Onaylıyorum: başka bir iş yapılsın (canlı değil).', 'Delete the branch.') ?? '', /is not in a message that the user typed in this chat/, 'the typed-quote check runs first');
+  const started = performance.now();
+  relay(promes, `${'delete '.repeat(20000)}\n${' \t'.repeat(20000)}remove\n${'push '.repeat(20000)}`);
+  assert.ok(performance.now() - started < 1000, 'the check stays fast');
 });
 
 for (const [name, state] of checks) console.log(`${name}: ${state}`);
