@@ -7556,10 +7556,19 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
      * becomes the main view or runs again). This deletes the project's ids from that Set and calls its own
      * `publishStatus()`, so every view (sidebar, Tether through `watchRead`) updates as after a normal read. Both seen
      * in dsh 0.2.0-rc.2 and 0.2.1-rc.2; if a dsh update renames them, `markReadApi` answers undefined and no item shows.
-     * Upgrade when dsh adds a public "mark read" action. */
+     * dsh 0.2.3 keeps the dot in Host reading records instead: its status service has `mark(sessionId, unread)`. */
     function markReadApi(uiSession) {
       const unread = uiSession?.completionUnread;
-      if (!(unread instanceof Set) || typeof uiSession?.publishStatus !== 'function') return undefined;
+      if (!(unread instanceof Set) || typeof uiSession?.publishStatus !== 'function') {
+        let status; try { status = uiSession?.sessionStatus; } catch { return undefined; }
+        if (typeof status?.mark !== 'function' || typeof status.getSnapshot !== 'function') return undefined;
+        const has = (id) => status.getSnapshot()?.get?.(id)?.completionUnread === true;
+        return {
+          unreadOf: (sessionIds) => sessionIds.filter(has),
+          // dsh refuses a mark until it has the Host's records (readingReady): the dot then stays, as if not clicked.
+          markRead(sessionIds) { const ids = sessionIds.filter(has); for (const id of ids) status.mark(id, false).catch(() => {}); return ids.length > 0; },
+        };
+      }
       return {
         /** The ids of `sessionIds` that have a dot now. */
         unreadOf: (sessionIds) => sessionIds.filter((id) => unread.has(id)),
@@ -14879,8 +14888,15 @@ a.cpi-btn{text-decoration:none;color:var(--dsw-alias-state-business-primary,#3b6
         // ctx.inject returns a Cordis fiber, not a disposer.
         const injectScope = (deps, setup) => {
           if (ctx.inject === undefined) return [];
-          const fiber = ctx.inject(deps, setup);
-          return [() => fiber.dispose()];
+          if (!deps.includes('uiSession')) { const fiber = ctx.inject(deps, setup); return [() => fiber.dispose()]; }
+          // dsh 0.2.3 moved `uiSession.sessionStatus` into its own service (dsh-client-ui-session-status): a scope reads it
+          // only when it injects that name, and a scope that injects it never starts on older dsh. So two scopes: the first
+          // starts only on dsh 0.2.3+, the second runs only where `sessionStatus` is a plain field of uiSession (older dsh).
+          // The 0.2.3 service has `mark()`; the old field does not, so at most one of the two runs.
+          const statusOf = (scope) => { try { return scope.uiSession.sessionStatus; } catch { return undefined; } }; // 0.2.3+ without the name: throws
+          const fibers = [ctx.inject([...deps, 'uiSession.sessionStatus'], (scope) => { if (typeof statusOf(scope)?.mark === 'function') setup(scope); }),
+            ctx.inject(deps, (scope) => { const status = statusOf(scope); if (typeof status?.subscribe === 'function' && typeof status.mark !== 'function') setup(scope); })];
+          return fibers.map((fiber) => () => fiber.dispose());
         };
         // dsh's Schedule service is optional (an experimental bundle) and can load later: hold it while it is there.
         // Without it, no chat counts as automated.
