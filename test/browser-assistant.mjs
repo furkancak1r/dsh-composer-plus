@@ -93,7 +93,10 @@ const fake = createServer((req, res) => {
     const newest = own.at(-1) ?? '';
     const task = /SCHEDULE REMINDER|Drink water now/.test(newest) ? 'due' : /\[Composer Plus → Assistant news\]/.test(newest) ? 'news' : Object.keys(TASK).find((k) => newest.includes(TASK[k]))
       ?? (newest.includes('weather report please') ? 'W' : newest.includes('assistant tool test') ? 'A' : newest.includes('build the login page') ? 'A' : '?');
-    calls.push({ task, system, tools, results, users });
+    // dsh 0.2.3+ keeps a chat's first system message and withdraws a disposed section with a later notice (upgrade guide
+    // v0.2.2-rc.5/system-prompt-integrations), so the section text can stay in that message after the switch goes off.
+    const retired = `${system}\n${users}`.includes('The earlier instructions from composer-plus:assistant no longer apply.');
+    calls.push({ task, system, tools, results, users, retired });
     const after = msgs.at(-1)?.role === 'tool';
     if (task === 'R' && !after) {
       const args = toolsShape === 'rrule'
@@ -123,7 +126,7 @@ const fake = createServer((req, res) => {
     }
     if (task === 'A' && !after && /assistant tool test/.test(newest)) return toolCall(res, parsed.model, 'chats_list', {});
     // 8. The child of a topic: it answers only when the test opens its gate (stands in for long work).
-    const childOf = /^CHILD (P[12]):/.exec(newest.trim())?.[1];
+    const childOf = /^(?:Agent \S+ sent a message: )?CHILD (P[12]):/.exec(newest.trim())?.[1]; // dsh 0.2.3+ relays the task as an agent message
     if (childOf) {
       calls.at(-1).child = childOf;
       const wait = () => (gates[childOf] ? say(`RESULT ${childOf}: done`) : setTimeout(wait, 200));
@@ -598,7 +601,7 @@ try {
       calls.length = 0; await send('Which chats do I have?');
       await until(async () => calls.some((c) => c.task === 'L'), 'a call after off');
       const off = calls.find((c) => c.task === 'L');
-      assert.ok(!off.tools.includes('chats_list'), 'tools gone'); assert.doesNotMatch(off.system, /Assistant \(Composer Plus\)/, 'section gone');
+      assert.ok(!off.tools.includes('chats_list'), 'tools gone'); if (!off.retired) assert.doesNotMatch(off.system, /Assistant \(Composer Plus\)/, 'section gone, or dsh withdrew it');
       note('7: off removes the row, the route, the tools and the section');
       assert.deepEqual(errors, [], 'no page errors');
       passed = true;

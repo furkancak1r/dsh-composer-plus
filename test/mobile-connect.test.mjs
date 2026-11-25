@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { apply, MOBILE_PATH, mobileGateway, mobileSwitch } from '../index.js';
+import { apply, dshLoginUrl, MOBILE_PATH, mobileGateway, mobileSwitch } from '../index.js';
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 const root = mkdtempSync(join(tmpdir(), 'cp-mobile-'));
@@ -210,4 +210,14 @@ await section.setFeature('mobileConnect', true);
 assert.equal(section.mobile.getSnapshot().restart, true);
 assert.equal(section.mobile.getSnapshot().on, false, 'the switch goes back');
 assert.equal(status.t({ mobile: section.mobile, t }).c[0], 'mobile.restart');
+// dsh's login URL: Connection's authenticatedUrl (before 0.2.2-rc.2), else the token entry of `webserver/entry-url`.
+{
+  const webServer = { port: 4321 };
+  const seen = [];
+  const webCtx = { webServer, emit: (self, name, base, entries) => { seen.push([self, name, base]); entries.push({ label: 'other', url: base }, { label: 'dsh web', url: `${base}?token=abc` }); } };
+  assert.equal(dshLoginUrl({ connection: { authenticatedUrl: (b) => `${b}/?token=old` } }, webCtx), 'http://127.0.0.1:4321/?token=old');
+  assert.equal(dshLoginUrl({ connection: {} }, webCtx), 'http://127.0.0.1:4321/?token=abc');
+  assert.deepEqual(seen, [[webServer, 'webserver/entry-url', 'http://127.0.0.1:4321/']], 'emitted with the WebServer as this');
+  assert.throws(() => dshLoginUrl({ connection: {} }, { webServer, emit: () => {} }), /no dsh login URL/);
+}
 console.log('mobile-connect checks passed');

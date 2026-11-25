@@ -554,14 +554,18 @@ try {
       const removedPanel = page.locator('[data-cpb-panel="removed"]'); await removedPanel.waitFor();
       assert.match(await removedPanel.innerText(), /These chats stay in dsh\. Put back shows a card in Done again\./);
       assert.equal(await removedPanel.locator('[data-cpb-removed-card]').count(), removedCount);
-      await removedPanel.locator('[data-cpb-removed-card]', { hasText: 'Slow demo check' }).locator('[data-cpb-unhide]').click();
-      await until(async () => (await titles('done')).includes('Slow demo check'), 'Put back shows the card in Done', 5000);
+      // A removed card: dsh 0.2.3+ keeps its green dots after a reload (Host reading records), so Slow demo check can still
+      // be unread here and stay in Done; older dsh clears them on a reload.
+      const putBack = (await removedPanel.locator('[data-cpb-removed-card]', { hasText: 'Slow demo check' }).count()) > 0 ? 'Slow demo check'
+        : await removedPanel.locator('[data-cpb-removed-card] .cpb-cardtitle').first().innerText();
+      await removedPanel.locator('[data-cpb-removed-card]', { hasText: putBack }).locator('[data-cpb-unhide]').click();
+      await until(async () => (await titles('done')).includes(putBack), 'Put back shows the card in Done', 5000);
       await until(async () => (await removedPanel.locator('[data-cpb-removed-card]').count()) === removedCount - 1, 'and it leaves Removed', 5000);
       if (process.env.SHOT) { await page.screenshot({ path: join(repo, 'build', 'board-removed.png') }); console.log('  shot: build/board-removed.png'); }
       await page.keyboard.press('Escape'); await removedPanel.waitFor({ state: 'detached', timeout: 3000 });
       // Clear all again: the put back card goes; the green ones stay.
       await clear.click(); await dialog.waitFor({ timeout: 5000 }); await dialog.locator('[data-cpb-clear-confirm]').click(); await dialog.waitFor({ state: 'detached' });
-      await until(async () => !(await titles('done')).includes('Slow demo check'), 'Clear all again', 5000);
+      await until(async () => !(await titles('done')).includes(putBack), 'Clear all again', 5000);
       // The card moves at once; the Host's list follows when its write ends.
       const hostCount = () => page.evaluate(async () => (await (await fetch('/api/composer-plus.board-chats')).json()).hidden.length);
       await until(async () => (await hostCount()) === removedCount, async () => `Host list: ${await hostCount()} (expected ${removedCount})`, 5000);

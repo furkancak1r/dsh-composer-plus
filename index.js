@@ -876,6 +876,19 @@ export function unreadStore(file) {
   };
 }
 
+/** dsh's login URL (launch token) on loopback, for Tether's gateway and Remote computers. dsh 0.2.2-rc.2+ (upgrade guide
+ * connection-page-peer) moved it out of Connection: the token plugin adds it to `webserver/entry-url`, which dsh emits with
+ * the WebServer as `this`. Older dsh: `ctx.connection.authenticatedUrl`. */
+export function dshLoginUrl(ctx, webCtx) {
+  const base = `http://127.0.0.1:${webCtx.webServer.port}`;
+  if (typeof ctx.connection?.authenticatedUrl === 'function') return ctx.connection.authenticatedUrl(base);
+  const entries = [];
+  webCtx.emit(webCtx.webServer, 'webserver/entry-url', `${base}/`, entries);
+  const url = entries.map((e) => e?.url).find((u) => typeof u === 'string' && new URL(u).searchParams.has('token'));
+  if (url === undefined) throw new Error('no dsh login URL');
+  return url;
+}
+
 /** Mobile connect: one gateway at a time. Start and stop calls run in order, so a fast toggle never leaves two gateways or a
  * half-closed one. `upstreamUrl` gives dsh's authenticated loopback URL; it is asked again at each DSH login. */
 export function mobileGateway({ upstreamUrl, dir, about, lang, make = createGateway, retryMs = 300 }) {
@@ -2353,9 +2366,10 @@ export function apply(ctx, config) {
     return { chat: isText(chat, 4096) ? chat : undefined, project: projectOf(cwd, list), ...damon };
   };
   ctx.inject?.(['webServer'], (webCtx) => {
+    const upstreamUrl = () => dshLoginUrl(ctx, webCtx);
     const gateway = mobileGateway({
       dir: process.env.DSH_MOBILE_DIR || join(home, 'storages', 'dsh-composer-plus', 'mobile'),
-      upstreamUrl: () => ctx.connection.authenticatedUrl(`http://127.0.0.1:${webCtx.webServer.port}`),
+      upstreamUrl,
       about: chatAbout,
       lang: () => reportedLanguage(home),
     });
@@ -2364,13 +2378,13 @@ export function apply(ctx, config) {
       mobileRead.then(() => { if (mobileOn && mobile === gateway) gateway.start(); });
       return () => { if (mobile === gateway) mobile = undefined; gateway.close(); };
     }, 'dsh-composer-plus: mobile connect');
-    startComputers(webCtx);
+    startComputers(webCtx, upstreamUrl);
   });
-  function startComputers(webCtx) {
+  function startComputers(webCtx, upstreamUrl) {
     const service = computersService({
       file: join(home, 'storages', 'dsh-composer-plus', 'computers.json'),
       dir: process.env.DSH_COMPUTERS_DIR || join(home, 'storages', 'dsh-composer-plus', 'computers'),
-      upstreamUrl: () => ctx.connection.authenticatedUrl(`http://127.0.0.1:${webCtx.webServer.port}`),
+      upstreamUrl,
       macName: macName(),
       port: Number(process.env.DSH_COMPUTERS_PORT || 19392),
       pageOrigins: () => [`${webCtx.webServer.protocol === 'https:' ? 'https' : 'http'}://127.0.0.1:${webCtx.webServer.port}`],
