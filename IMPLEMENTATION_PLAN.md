@@ -1,3 +1,18 @@
+# Maintenance dsh 0.2.3-alpha.2 (branch maintenance/dsh-0.2.3-alpha.2, local commits only)
+
+Report: /Users/furkancakir/ai-maintenance/dsh-composer-plus/reports/2026-11-25/result.md (Phase 5).
+
+## Last checkpoint (2026-11-26 01:40, about 150 tool calls: the chat stops here)
+- HEAD 5e84499 + this plan commit. Done: status stack under dsh's docked Session panel (03dba22, Furkan chose "Panelin altına"); project search off by default where dsh has its own search (a774d6e); 1440 px check and screenshots (5e84499).
+- Last passing test commands: `npm test` (exit 0, a774d6e tree); `PLAYWRIGHT=<PW> node test/browser-card-stack.mjs <alpha.2 BIN> <rc.5 BIN>` PASS both.
+- Open steps:
+  1. Read the review-guard-1 result (subagent, origin/main...HEAD); fix findings; tests; commit. If the diff is over the small-change limit, repeat until no P1/P2.
+  2. Finish the rc.5 suite (44/86 done) and list changed results; `npm pack --dry-run`.
+  3. running-filter: run it again after 01:10 local (fixture: done task at now - 70 min, Bugün bitti is same day only).
+  4. six-features step 2: get the browser evidence (chat nodes and anchor rows after the chip click on alpha.2). No code change.
+  5. subagent-running: Furkan chooses A/B/C.
+  6. Delete the scratch folder $TMPDIR/cp-maint-lead-20261125 when done.
+
 # Release 1.32.0 (branch chore/release-1-32-0, 2026-11-25)
 
 Approval (Furkan, Assistant chat, 2026-11-25): "Onaylıyorum: Composer Plus 1.32.0 main'in son hâlinden herkese açık
