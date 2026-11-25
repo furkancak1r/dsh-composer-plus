@@ -11854,6 +11854,9 @@ a.cpi-btn{text-decoration:none;color:var(--dsw-alias-state-business-primary,#3b6
       // dsh 0.2.2 and later fit the question card themselves: the question folds to a preview with Expand, the answers and
       // Skip/Submit stay in view. Its question dictionary has the Expand label (`question` / `text.expand`).
       questionFit: { reason: 'native', detect: (locale) => { try { const t = locale?.bind?.('question'); return typeof t === 'function' && t('text.expand') !== 'text.expand'; } catch { return false; } } },
+      // dsh 0.2.3 and later search the new chat's project menu themselves (Furkan, 2026-11-25: only dsh's search there). Its
+      // workspace dictionary has the box's label (`workspace` / `picker.search`, "Search workspaces").
+      projectPicker: { reason: 'native', detect: (locale) => { try { const t = locale?.bind?.('workspace'); return typeof t === 'function' && t('picker.search') !== 'picker.search'; } catch { return false; } } },
     };
     /** True while detectNative() runs. Our packs also hold dsh's own namespaces (installLanguages), for example Turkish
      * `question` / `text.expand`: without this, on dsh 0.2.1 in Turkish the check finds our text and not dsh's. */

@@ -1,5 +1,6 @@
 // Isolated real-app check of "Project search in a new chat": dsh's new chat project menu gets a search box, shows the
 // projects A–Z, filters them, picks with Enter, a click and the keys, and keeps dsh's own "Add workspace…" footer.
+// dsh 0.2.3+ has its own search box there: then the feature is off by default and only dsh's search shows.
 // No model, never the normal DSH_HOME.
 // PLAYWRIGHT=/path/to/playwright node test/browser-project-picker.mjs /path/to/dsh/lib/bin.js [...]
 // SHOT=1 also writes assets/features/projectPicker.webp (English UI, demo projects only). TR_SHOT=<dir> keeps a Turkish picture.
@@ -81,6 +82,24 @@ try {
 
       const page = await open('en-US');
       let chip = await newChat(page, 'New session');
+      // dsh 0.2.3+ has its own search box in this menu (Furkan, 2026-11-25: only dsh's search there): the feature is off by
+      // default (a native note in Settings), the menu has dsh's box and no Composer Plus box, and dsh's search picks.
+      await chip.click();
+      const dshMenu = page.locator('body > [data-menu-popup]').last();
+      const dshBox = dshMenu.getByRole('searchbox', { name: 'Search workspaces' }).or(dshMenu.getByRole('textbox', { name: 'Search workspaces' }));
+      if (await dshBox.first().waitFor({ timeout: 5000 }).then(() => true, () => false)) {
+        assert.equal(await page.locator('[data-composer-plus-project-search]').count(), 0, 'dsh\'s own search: no Composer Plus box');
+        assert.equal(JSON.parse(await page.evaluate(() => localStorage.getItem('dsh-composer-plus.features'))).projectPicker, undefined, 'off by default, not by a stored choice');
+        await page.keyboard.type('billing');
+        await dshMenu.getByRole('menuitem', { name: 'billing-api', exact: true }).click();
+        await page.waitForFunction(() => document.querySelector('[class*="_heroWorkspaceRow"] > button[class*="_workspace"]')?.textContent.includes('billing-api'));
+        assert.equal(await page.locator('[data-composer-plus-project-search]').count(), 0);
+        assert.deepEqual(errors, [], 'no browser exceptions');
+        passed = true;
+        console.log(`PASS ${bin}: dsh's own workspace search; Composer Plus adds no box (off by default), dsh's search picks, no page errors`);
+        continue;
+      }
+      await page.keyboard.press('Escape'); await pause(200);
       await openPicker(page, chip);
       assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Search projects', 'the box has the focus');
       const order = await shown(page);

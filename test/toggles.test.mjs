@@ -111,6 +111,15 @@ plan.p.onChange(true);assert.deepEqual(calls,[['planToggle',true]]);
       bind:(ns)=>(k)=>dicts.get(`${ns}/tr`)?.[k]??dicts.get(`${ns}/en`)?.[k]??k};};
   a=boot(reading(false));r=row(a);assert.equal(r.c[2].p.checked,true,'0.2.1 in Turkish: our own pack text is not dsh\'s feature');assert.equal(noteOf(r),undefined,'no note on 0.2.1 in Turkish');a.unload();
   a=boot(reading(true));assert.equal(row(a).c[2].p.checked,false,'0.2.2 in Turkish: dsh\'s own text is found');a.unload(); }
+// Project search in a new chat: dsh 0.2.3+ has its own search box in that menu (workspace / picker.search). Detected → off by
+// default with the note (only dsh's search shows); switched on → stays on; not detected (older dsh) → on, as before.
+{ const pick=(a)=>{const st=a.settings.inject().hooks.composerPlusToggles;return a.Settings({useComposerPlusToggles:f=>f(st.getSnapshot()),setFeature:()=>{},t:k=>k}).c.slice(5).find(r=>r.p.key==='projectPicker');};
+  const ws=(has)=>({register:()=>()=>{},bind:(ns)=>(k)=>(has&&ns==='workspace'&&k==='picker.search'?'Search workspaces':k)});
+  mem.delete('dsh-composer-plus.features');
+  let a=boot(ws(true));let r=pick(a);assert.equal(r.c[2].p.checked,false,'dsh search box: off by default');
+  assert.equal(r.c[1].c.find(c=>c?.p?.role==='note')?.p['data-composer-plus-native'],'native','the native note');
+  a.settings.inject().setFeature('projectPicker',true);a.unload();a=boot(ws(true));assert.equal(pick(a).c[2].p.checked,true,'switched on: stays on');a.unload();
+  mem.delete('dsh-composer-plus.features');a=boot(ws(false));r=pick(a);assert.equal(r.c[2].p.checked,true,'older dsh: on, as before');assert.equal(r.c[1].c.find(c=>c?.p?.role==='note'),undefined);a.unload(); }
 // A feature that reads uiSession gets two Cordis scopes: with 'uiSession.sessionStatus' (dsh 0.2.3+ starts it only when that
 // service is there) and without it (older dsh, where sessionStatus is a plain field). Setup runs once on each dsh and never
 // on a scope whose getter throws (dsh 0.2.3+ without the name); switching the feature off disposes both scopes.
