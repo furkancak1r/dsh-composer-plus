@@ -10514,7 +10514,9 @@ export const deletionRefusal = (what) => `Composer Plus → Assistant: this text
 const addKinds = (to, kinds) => { to.branch ||= kinds.branch === true; to.worktree ||= kinds.worktree === true; return to; };
 /* The deletion check of relayRefusal: the kinds (branch, worktree) that the task text outside the relayed quotes asks to
  * delete, against the kinds that a relayed approval names in Turkish. No regular expression has nested unbounded groups. */
-const ASK_VERB = String.raw`delet(?:e|ing)|remov(?:e|ing)|prun(?:e|ing)|drop(?:ping)?|clean(?:ing)? +up`;
+const ASK_VERB = String.raw`delet(?:e|ing)|remov(?:e|ing)|prun(?:e|ing)|drop(?:ping)?`;
+// "Clean up the worktree" can mean its files (review 3): "clean up" counts only with a branch object.
+const CLEAN_UP = String.raw`clean(?:ing)? +up`;
 // The direct object: at most three of these words ("the 7 merged branches"), an optional name with "/", then
 // "branch(es)" or "worktree(s)".
 const ASK_DET = String.raw`(?:the|this|that|these|those|its|their|our|your|local|remote|merged|old|stale|feature|both|all|\d{1,4})`;
@@ -10523,23 +10525,39 @@ const askObject = String.raw`(?:${ASK_DET} +){0,3}(?:${ASK_NAME} +)?(?:(branch(?
 // After the object: the clause end, "and", "or", "locally", "on origin", "on the remote" or a time word. "Remove the
 // branch icon", "branch-specific", "the branch history" and "the debug code that this branch added" are not one.
 const ASK_END = String.raw`(?= *(?:$|[.,;:!?()\[\]"“”]|(?:and|or|nor|locally|remotely|on +(?:origin|the +remote|remote)|as|at|too|after|before|when|once|if|first|last|now|then|afterwards|later)\b))`;
-const DELETE_ASK = new RegExp(String.raw`\b(?:${ASK_VERB}) +${askObject}(?: +(?:and|or|nor|&) +${askObject})?${ASK_END}`, 'gi');
+// A second object joined by and|or|nor|& makes one list ("Delete the branch and the worktree"); a lone first object must
+// not be followed by such a word and a branch or worktree word, so "Remove the branch and worktree badges" is no request.
+const NO_SECOND = String.raw`(?! +(?:and|or|nor|&) +(?:${ASK_DET} +){0,3}(?:branch|worktree))`;
+const DELETE_ASK = new RegExp(String.raw`\b(?:${ASK_VERB}) +${askObject}(?: +(?:and|or|nor|&) +${askObject}${ASK_END}|${NO_SECOND}${ASK_END})`, 'gi');
+// The first object of "clean up" is a branch; a second object can be the worktree ("Clean up the branch and its worktree").
+const CLEAN_ASK = new RegExp(String.raw`\b${CLEAN_UP} +(?:${ASK_DET} +){0,3}(?:${ASK_NAME} +)?branch(?:es)?(?: +${ASK_NAME})?(?: +(?:and|or|nor|&) +${askObject}${ASK_END}|${NO_SECOND}${ASK_END})`, 'gi');
+// "delete it", "remove them": the kind that the same sentence named before (review 3: "Merge the branch into main …,
+// then delete it"); "Delete fix/x locally and on origin": a name with "/" and a remote word is a branch.
+const DELETE_IT = new RegExp(String.raw`\b(?:${ASK_VERB}) +(?:it|them)\b`, 'gi');
+const DELETE_REMOTE = new RegExp(String.raw`\b(?:${ASK_VERB}) +${ASK_NAME} +(?:locally|remotely|on +(?:origin|the +remote|remote))\b`, 'gi');
 const COMMAND_ASKS = [
+  [new RegExp(String.raw`\b(?:${ASK_VERB}) +(?:the +)?[^ ;,]{0,200}\.worktrees\/`, 'gi'), { worktree: true }],
+  [DELETE_REMOTE, { branch: true }],
   [/\bgit +branch +(?:-d|--delete)(?![\w-])/gi, { branch: true }],
   [/\bgit +push +(?:[^ ;,]+ +){0,3}?(?:-d|--delete)(?![\w-])/gi, { branch: true }],
   [/\bgit +push +[^ ;,]+ +:[^ ;,]/gi, { branch: true }],
   [/\bgit +worktree +(?:remove|prune)\b/gi, { worktree: true }],
   [/\brm +(?:-\w+ +)+[^ ;,]*\.worktrees\b/gi, { worktree: true }],
-  // The merge-main skill deletes the merged branch and its worktree.
-  [/(?:(?<![\w./~-])[$/]|\b(?:run|use|invoke|call|apply) +(?:the +)?)merge[-_]main\b/gi, { branch: true, worktree: true }],
+  // The merge-main skill deletes the merged branch and its worktree (with or without $ or /; not "skills/merge-main").
+  [/(?<![\w./~-])[$/]?merge[-_]main\b/gi, { branch: true, worktree: true }],
 ];
-const ASK_NEG = /\b(?:(?:do|does|did|must|should|will|can|could|would|may|need) +not|cannot|never|without|skip(?:ping)?)\b|n['’]t\b/gi;
+// ", not /merge-main" and "not with $merge-main" are a contrast, not a request (review 3).
+const ASK_NEG = /\b(?:(?:do|does|did|must|should|will|can|could|would|may|need) +not(?: +ever)?|cannot|never|without|skip(?:ping)?|avoid(?:ing)?|not +(?:with|via|using))\b|, *not(?: +(?:with|via|using))?\b|n['’]t\b/gi;
 // Between a negation and a verb: nothing (or "run", "use" … and a backtick), or a list that ends with ",", "or" or "nor".
-const NEG_DIRECT = /^ *(?:(?:run|use|invoke|call|apply) +(?:the +)?)?`? *$/i;
-const NEG_LIST = /(?:,|\bor|\bnor) *`? *$/i;
+// Tested on the trimmed gap, so a long run of spaces is read once (review 3).
+const NEG_DIRECT = /^(?:(?:run|use|invoke|call|apply)(?: +the)?)?(?: *`)?$/i;
+const NEG_LIST = /(?:,|\bor|\bnor)(?: *`)?$/i;
 const NEG_BREAK = /\b(?:and|then|but|also)\b|[;:](?: |$)/i;
-const QUESTION = /^ *(?:did|do|does|is|are|was|were|can|could|should|would|will|has|have|why|what|which|how|when|where|who)\b/i;
+// A question word (not can, could, would, will: "Can you delete the branch?" asks for it).
+const QUESTION = /^ *(?:did|do|does|is|are|was|were|should|has|have|why|what|which|how|when|where|who)\b/i;
 const blank = (s) => ' '.repeat(s.length);
+// A sentence without one of these words asks for no deletion: each check below needs one of them.
+const ASK_WORD = /delet|remov|prun|drop|clean|merge|git|rm|sil|kaldır/i;
 /** The kinds that `text` asks to delete: a verb (delete, remove, prune, drop, clean up, also -ing) with "branch(es)" or
  * "worktree(s)" as its direct object, git branch -d, git push --delete or <remote> :<branch>, git worktree remove,
  * rm -r… on a .worktrees path, the merge-main skill (also in backticks), or a Turkish clause (turkishDeletion). Text in
@@ -10549,24 +10567,35 @@ const blank = (s) => ' '.repeat(s.length);
  * "Do not merge or delete the branch", while "Do not deploy and delete the branch" and "Don't forget to delete the
  * branch" ask.
  * ponytail: these words only; a passive form ("the branch is deleted") is not found; "Do not wait, delete the branch"
- * reads as a negated list; a quoted example with ". " inside is split and can give a false refusal. Upgrade: a model
- * check. */
+ * reads as a negated list; a quoted example with ". " inside is split and can give a false refusal; "delete it" counts
+ * the kinds that the sentence names anywhere before it ("Merge the branch, then delete it" counts a branch, also when
+ * "it" is a file). Upgrade: a model check. */
 const deletionAsks = (text) => {
   const kinds = {};
-  for (const raw of text.split(/\n|(?<=[.!?])\s+/)) {
+  // A sentence ends at a blank line or after . ! ?; a single line break is a soft wrap (review 3).
+  for (const raw of text.split(/\n[ \t]*\n|(?<=[.!?])\s+/)) {
+    if (!ASK_WORD.test(raw)) continue; // most sentences: no regular expression runs on them
     const s = raw.replace(/\*+/g, '').replace(/\s+/g, ' ');
     if (s.trimEnd().endsWith('?') && QUESTION.test(s)) continue;
     const cmd = s.replace(/"[^"]*"|“[^“”]*”/g, blank); // the command checks keep `…`
     const words = cmd.replace(/`[^`]*`/g, blank);
+    const event = (m, kinds) => ({ at: m.index, end: m.index + m[0].length, kinds });
+    const firstBranch = words.search(/\bbranch(?:es)?\b/i); const firstWorktree = words.search(/\bworktrees?\b/i);
     const events = [...[...words.matchAll(ASK_NEG)].map((m) => ({ at: m.index, end: m.index + m[0].length, neg: true })),
-      ...[...words.matchAll(DELETE_ASK)].map((m) => ({ at: m.index, end: m.index + m[0].length, kinds: { branch: m[1] !== undefined || m[3] !== undefined, worktree: m[2] !== undefined || m[4] !== undefined } })),
-      ...COMMAND_ASKS.flatMap(([re, k]) => [...cmd.matchAll(re)].map((m) => ({ at: m.index, end: m.index + m[0].length, kinds: k })))].sort((a, b) => a.at - b.at);
+      ...[...words.matchAll(DELETE_ASK)].map((m) => event(m, { branch: m[1] !== undefined || m[3] !== undefined, worktree: m[2] !== undefined || m[4] !== undefined })),
+      ...[...words.matchAll(CLEAN_ASK)].map((m) => event(m, { branch: true, worktree: m[2] !== undefined })),
+      ...[...words.matchAll(DELETE_IT)].map((m) => event(m, { it: true })),
+      ...COMMAND_ASKS.flatMap(([re, k]) => [...cmd.matchAll(re)].map((m) => event(m, k)))].sort((a, b) => a.at - b.at);
     let active = false; let from = 0;
     for (const e of events) {
       if (e.neg) { active = true; from = e.end; continue; }
       const gap = cmd.slice(from, Math.max(from, e.at));
       if (NEG_BREAK.test(gap)) active = false;
-      if (!(active && (NEG_DIRECT.test(gap) || NEG_LIST.test(gap)))) { addKinds(kinds, e.kinds); active = false; }
+      if (!(active && (NEG_DIRECT.test(gap.trim()) || NEG_LIST.test(gap.trimEnd())))) {
+        if (e.kinds.it) addKinds(kinds, { branch: firstBranch >= 0 && firstBranch < e.at, worktree: firstWorktree >= 0 && firstWorktree < e.at });
+        else addKinds(kinds, e.kinds);
+        active = false;
+      }
       from = Math.max(from, e.end);
     }
     for (const clause of turkishClauses(words)) addKinds(kinds, turkishDeletion(clause));
@@ -10589,7 +10618,9 @@ const turkishClauses = (text) => {
   const out = [];
   for (const part of text.split(/[;!?\n]|\.(?=\s|$)/)) {
     let joined = '';
-    for (const piece of part.split(',')) {
+    // A comma after each sil/kaldır word and each -sın verb, so "dalı silme ama geçici klasörü sil" and "dal kalsın ve
+    // geçici klasör silinsin" are two clauses (review 3).
+    for (const piece of part.replace(/(?:(?<![\p{L}\p{N}])(?:sil|kaldır)\p{L}*|\p{L}s[ıiuü]n(?:l[ae]r)?)(?![\p{L}\p{N}])/giu, '$&,').split(',')) {
       joined = joined === '' ? piece : `${joined} ${piece}`;
       if (TR_DELETE_ANY.test(piece) || TR_VERB.test(piece)) { out.push(joined); joined = ''; }
     }
@@ -10732,7 +10763,7 @@ export function recordSubagentPolicy(session, settings, assistantId, log = () =>
  * 17:46; 2026-11-18: a copy with the same version was not seen). The version names a release that changed other Host
  * files (tether/gateway/server.mjs, backup.mjs); the hash names a copy with the same version. */
 export const restartLine = (version, changed) => (version === undefined && !changed ? ''
-  : `\n- ${version === undefined ? `The Composer Plus code on disk changed after this dsh started (it runs Composer Plus ${PACKAGE.version})` : `Composer Plus ${version} is on disk, but this dsh still runs Composer Plus ${PACKAGE.version}`}: its new rules and checks work only after a dsh restart. Do not write that they work now; tell the user once that dsh needs a restart and add one owner user to-do "DSH'yi yeniden başlat" (once; remove it after the restart).`);
+  : `\n- ${version === undefined ? `The Composer Plus code on disk changed after this dsh started (it runs Composer Plus ${PACKAGE.version})` : `Composer Plus ${version} is on disk, but this dsh still runs Composer Plus ${PACKAGE.version}`}: its new rules and checks work only after a dsh restart. Do not write that they work now; tell the user once that dsh needs a restart and add one owner user to-do "Senden: DSH'yi yeniden başlat" (once; remove it after the restart).`);
 /** Assistant (Host half): the switch route; while on, the `assistant` route, the tools, the approval and the section. */
 export function installAssistant(ctx, home, { dir = join(home, 'storages', 'dsh-composer-plus'), folder = join(homedir(), 'Assistant'), zone, installed = installedUpdate, changed = codeChanged } = {}) {
   const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
@@ -11157,8 +11188,8 @@ export function installAssistant(ctx, home, { dir = join(home, 'storages', 'dsh-
     for (const fn of switched) fn(on);
     if (on && fiber === undefined && typeof ctx.inject === 'function') {
       fiber = ctx.inject(['systemPrompt'], (sub) => {
-        // The restart line changes the text once, when new code lands on disk (one package.json read and one index.js
-        // hash, under 1 ms for the 923 KB file, per step of the assistant chat).
+        // The restart line changes the text once, when new code lands on disk (one package.json read and one sha256 of
+        // index.js and client.js, about 4 ms for the two files, per step of the assistant chat).
         sub.systemPrompt.section({ name: 'composer-plus:assistant', order: 670, interpolate: false, text: (context) => (isAssistant(context?.agent) ? section + restartLine(installed(), changed()) : '') });
       });
     } else if (!on) { fiber?.dispose?.(); fiber = undefined; }

@@ -245,6 +245,10 @@ await check('item 7: a relay that adds a branch or worktree deletion that the ap
     notFuture: 'Onaylıyorum: dalı silmeyeceğiz, main\'e alınsın (canlı değil).', notPassive: 'Onaylıyorum: dal silinmeyecektir, main\'e alınsın (canlı değil).',
     noNeed: 'Onaylıyorum: dalı silmek yok, main\'e alınsın (canlı değil).', before: 'Onaylıyorum: dalı silmeden main\'e al (canlı değil).',
     list: 'Onaylıyorum: dal, geçici klasörü ve uzak kopyası silinsin (canlı değil).', suffix: 'Onaylıyorum: fix/x branch\'i ve geçici klasörü silinsin (canlı değil).',
+    // Review 3 (P3): the branch is kept, only the worktree is named (joined by "ve", "ama" or a -meden form).
+    keepVe: 'Onaylıyorum: dal kalsın ve geçici klasör silinsin (canlı değil).', notVe: 'Onaylıyorum: dalı silmeyin ve geçici klasörü silin (canlı değil).',
+    notAma: 'Onaylıyorum: dalı silme ama geçici klasörü sil (canlı değil).', beforeK: 'Onaylıyorum: dalı silmeden geçici klasörü sil (canlı değil).',
+    mainVe: 'Onaylıyorum: dal main\'e alınsın ve geçici klasör silinsin (canlı değil).',
   };
   const log = [promes, proso, other, ...Object.values(names)].map((text, i) => ({ seq: i, type: 'user/message', time: now - 60000, data: { content: [{ type: 'text', text }], source: { kind: 'user', rpcId: `r${i}` } } }));
   const relay = (approval, rest) => host.relayRefusal(`Furkan's approval (exact text, typed by Furkan in the Assistant chat on 2026-11-25): "${approval}"\n${rest}`, log, 0, now);
@@ -280,8 +284,28 @@ await check('item 7: a relay that adds a branch or worktree deletion that the ap
     // Review 2 (P3): a question at the end of a sentence, or in brackets, does not hide the request.
     ['Merge into main and push, then delete the branch and its worktree, and tell me: did the tests pass?', 'a branch and a worktree'],
     ['6. Delete the branch and its worktree, then report: which tests ran?', 'a branch and a worktree'],
-    ['Delete the branch (why? it is merged) and remove its worktree.', 'a branch and a worktree']])
+    ['Delete the branch (why? it is merged) and remove its worktree.', 'a branch and a worktree'],
+    // Review 3 (P3): a request in the form of a question, and other forms of the request.
+    ['Can you delete the branch and its worktree after the merge?', 'a branch and a worktree'], ['Could you also delete the branch?', 'a branch'],
+    ['Will you remove the worktree at the end?', 'a worktree'], ['Merge the branch into main and push main, then delete it.', 'a branch'],
+    ['Merge the branch into main and push main, then delete it locally and on origin.', 'a branch'],
+    ['Merge the branch into main and push main, then delete it and remove its worktree.', 'a branch and a worktree'],
+    ['Delete fix/x locally and on origin.', 'a branch'], ['Remove the .worktrees/fix-x folder.', 'a worktree'], ['Delete .worktrees/fix-x after the merge.', 'a worktree'],
+    ['Then do the steps of merge-main.', 'a branch and a worktree'],
+    // Review 3 (P3): real requests stay refused next to the new noun rule.
+    ['Delete the branch and the worktree.', 'a branch and a worktree'], ['Delete the branch and worktree.', 'a branch and a worktree'],
+    ['Remove the branch or worktree.', 'a branch and a worktree'], ['Clean up the branch.', 'a branch']])
     assert.equal(relay(promes, rest), refusalOf(what), `refused: ${rest}`);
+  // Review 3 (P3, P4): coordinated nouns, negations and other false refusals.
+  for (const rest of ['Remove the branch and worktree badges from the sidebar row.', 'Remove the branch and worktree columns from the table.',
+    'Remove the branch or worktree label from the chat header.', 'Delete the branch and worktree icons in the status panel.', 'Remove the worktree and branch names from the title.',
+    'Merge with `git merge --no-ff`, not with $merge-main.', 'Use git merge, not /merge-main.', 'Do not ever delete the branch.', 'Avoid deleting the branch.',
+    'Clean up the worktree before you commit.', 'Clean up the worktree: remove the scratch files.', 'Do not delete the branch\nor remove the worktree.', 'Did you delete the branch?'])
+    assert.equal(relay(promes, rest), undefined, `no request: ${rest}`);
+  for (const [approval, rest] of [[names.keepVe, 'Remove the worktree.'], [names.notVe, 'Remove the worktree.'], [names.notAma, 'Remove the worktree.'], [names.beforeK, 'Remove the worktree.'], [names.mainVe, 'Remove the worktree.']]) {
+    assert.equal(relay(approval, rest), undefined, `the worktree is named: ${approval}`);
+    assert.equal(relay(approval, 'Delete the branch.'), refusalOf('a branch'), `the branch is not named: ${approval}`);
+  }
   for (const [approval, what] of [[names.notWe, 'a branch'], [names.notI, 'a branch'], [names.notFuture, 'a branch'], [names.notPassive, 'a branch'], [names.noNeed, 'a branch'], [names.before, 'a branch']])
     assert.equal(relay(approval, 'Delete the branch.'), refusalOf(what), `a negative form names nothing: ${approval}`);
   for (const approval of [names.list, names.suffix])
@@ -310,7 +334,11 @@ await check('item 7: a relay that adds a branch or worktree deletion that the ap
     `${'Delete the branch'.repeat(3000)} ${' '.repeat(30000)}and`, `${'“'.repeat(20000)}x`, `rm -rf ${'.'.repeat(50000)}`, `git push ${'x '.repeat(20000)}`,
     // Review 2: backticks, straight quotes, long lists of negated verbs and Turkish comma lists.
     `${'`'.repeat(20001)}x`, `${'"'.repeat(20001)}x`, `Do not ${'merge, '.repeat(10000)}or delete the branch.`, `${'delete the branch or '.repeat(5000)}x`,
-    `${'dal, '.repeat(20000)}sil`, `delete the ${'a/'.repeat(25000)} branch`, `${'Did you delete the branch '.repeat(3000)}?`]) {
+    `${'dal, '.repeat(20000)}sil`, `delete the ${'a/'.repeat(25000)} branch`, `${'Did you delete the branch '.repeat(3000)}?`,
+    // Review 3: a long gap between a negation and a verb, coordinated objects, "it" and .worktrees paths.
+    `Do not "${'x'.repeat(40000)}" x delete the branch.`, `Do not${' '.repeat(80000)}delete the branch.`, `Do not ${'x '.repeat(40000)}or delete the branch.`,
+    `delete the branch ${'and the branch '.repeat(8000)}x`, `${'delete it '.repeat(10000)}branch`, `delete ${'x'.repeat(60000)}.worktrees/`,
+    `delete ${'a/b '.repeat(15000)}locally`, `${'dal kalsın ve '.repeat(8000)}sil`, `Do not ever${' ever'.repeat(20000)} delete the branch.`]) {
     const started = performance.now(); relay(promes, rest);
     assert.ok(performance.now() - started < 1000, `the check stays fast (${rest.slice(0, 12)}…)`);
   }
