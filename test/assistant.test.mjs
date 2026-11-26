@@ -492,24 +492,26 @@ assert.ok(rules.includes('\n- When a task tells an agent to save files outside t
 // 2026-11-17: the copy on disk had 1.30.0 from 09:57, but its Host rules worked only after the dsh restart at 17:46.
 // 2026-11-18: a copy with the same version was not seen: the line compares the code (sha256 of index.js), not the version.
 assert.doesNotMatch(rules, /still runs Composer Plus|code on disk changed/, 'no restart line while the running code is the code on disk');
-const versionLine = /\n- Composer Plus 99\.0\.0 is on disk, but this dsh still runs Composer Plus \d+\.\d+\.\d+\S*: its new rules and checks work only after a dsh restart\. Do not write that they work now; tell the user once that dsh needs a restart\.$/;
+// 2026-11-25: the assistant told the user once and never asked for the restart again: the line asks for one to-do.
+const versionLine = /\n- Composer Plus 99\.0\.0 is on disk, but this dsh still runs Composer Plus \d+\.\d+\.\d+\S*: its new rules and checks work only after a dsh restart\. Do not write that they work now; tell the user once that dsh needs a restart and add one owner user to-do "DSH'yi yeniden başlat" \(once; remove it after the restart\)\.$/;
 onDisk = '99.0.0';
 // A release can change only other Host files (tether/gateway/server.mjs, backup.mjs): the version alone shows the line.
 assert.match(section.text({ agent: assistant }), versionLine, 'a newer version, the same index.js: the restart line with its version');
 codeOnDisk = true;
 assert.match(section.text({ agent: assistant }), versionLine, 'a newer version and other code: the line with its version');
 onDisk = undefined;
-assert.match(section.text({ agent: assistant }), /\n- The Composer Plus code on disk changed after this dsh started \(it runs Composer Plus \d+\.\d+\.\d+\S*\): its new rules and checks work only after a dsh restart\. Do not write that they work now; tell the user once that dsh needs a restart\.$/, 'the same version, other code: the restart line');
+assert.match(section.text({ agent: assistant }), /\n- The Composer Plus code on disk changed after this dsh started \(it runs Composer Plus \d+\.\d+\.\d+\S*\): its new rules and checks work only after a dsh restart\. Do not write that they work now; tell the user once that dsh needs a restart and add one owner user to-do "DSH'yi yeniden başlat" \(once; remove it after the restart\)\.$/, 'the same version, other code: the restart line');
 assert.equal(section.text({ agent: agents.get('s-web') }), '', 'only in the assistant chat');
 codeOnDisk = false;
-// codeChanged: the sha256 of the file now against the one at load.
-{ const f = join(home, 'code.js'); await writeFile(f, 'a');
-  const loaded = createHash('sha256').update('a').digest('hex');
-  assert.equal(codeChanged(f, loaded), false, 'the same code');
-  await writeFile(f, 'b'); assert.equal(codeChanged(f, loaded), true, 'other code');
-  assert.equal(codeChanged(join(home, 'missing.js'), loaded), false, 'an unreadable file: no line');
-  assert.equal(codeChanged(f, null), false, 'no hash at load: no line');
-  assert.equal(codeChanged(), false, 'this test runs the index.js on disk'); }
+// codeChanged: one sha256 of the files (index.js, then client.js) now against the one at load.
+{ const f = join(home, 'code.js'); const g = join(home, 'client.js'); await writeFile(f, 'a'); await writeFile(g, 'c');
+  const loaded = createHash('sha256').update('a').update('c').digest('hex');
+  assert.equal(codeChanged([f, g], loaded), false, 'the same code');
+  await writeFile(f, 'b'); assert.equal(codeChanged([f, g], loaded), true, 'other index.js');
+  await writeFile(f, 'a'); await writeFile(g, 'd'); assert.equal(codeChanged([f, g], loaded), true, 'other client.js (2026-11-25: client.js counts too)');
+  assert.equal(codeChanged([f, join(home, 'missing.js')], loaded), false, 'an unreadable file: no line');
+  assert.equal(codeChanged([f, g], null), false, 'no hash at load: no line');
+  assert.equal(codeChanged(), false, 'this test runs the index.js and client.js on disk'); }
 for (const text of [rules, APPROVE_SECTION]) assert.doesNotMatch(text, /Furkan|\/Users\/|aiproxy|review-guard|Promes|Proso/i, 'no personal names, paths, providers or local skills');
 assert.equal(section.text({ agent: agents.get('s-web') }), '', 'no section in another chat');
 assert.equal(section.text({ agent: sub }), '', 'no section in its subagent');

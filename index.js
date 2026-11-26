@@ -23,7 +23,7 @@
  * - Backup: archives of the dsh home in <dsh home>/backups (secrets masked, their copies in a local vault), automatic
  *   backups, session log check and repair, and a rescue console in the backup folder for a restore while dsh is closed.
  */
-import { closeSync, constants, existsSync, fstatSync, lstatSync, openSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { closeSync, constants, existsSync, fstatSync, lstatSync, openSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { appendFile, chmod, copyFile, cp, lstat, mkdir, mkdtemp, open, readdir, readFile, readlink, realpath, rename, rm, rmdir, stat, symlink, unlink, writeFile } from 'node:fs/promises';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { homedir, platform as osPlatform, release as osRelease, userInfo } from 'node:os';
@@ -727,31 +727,21 @@ export const installedUpdate = (file = new URL('./package.json', import.meta.url
   try { version = parseVersion(JSON.parse(readFileSync(file, 'utf8'))?.version); } catch { return undefined; }
   return version !== undefined && newer(version, now) ? version.join('.') : undefined;
 };
-/** The sha256 of a file, or undefined when it cannot be read. */
-const fileHash = (file) => { try { return createHash('sha256').update(readFileSync(file)).digest('hex'); } catch { return undefined; } };
-/** The sha256 of this index.js when dsh loaded it. ponytail: read once at module load, not from the loaded bytes; a copy
- * written in the same moment is not seen. */
-const LOADED_HASH = fileHash(new URL(import.meta.url));
-/** True when index.js on disk is not the code that runs (a copy updated without a dsh restart, also with the same version;
- * 2026-11-18: a same-version copy was not seen). False when either file cannot be read. */
-export const codeChanged = (file = new URL(import.meta.url), loaded = LOADED_HASH) => {
-  const now = fileHash(file);
+/** This index.js and the client.js next to it (2026-11-25: the live copy changed client.js too). */
+const CODE_FILES = [new URL(import.meta.url), new URL('./client.js', import.meta.url)];
+/** One sha256 of `files` (their bytes in order), or undefined when one cannot be read. */
+const filesHash = (files) => {
+  try { const hash = createHash('sha256'); for (const file of files) hash.update(readFileSync(file)); return hash.digest('hex'); } catch { return undefined; }
+};
+/** The sha256 of index.js and client.js when dsh loaded this Host. ponytail: read once at module load, not from the
+ * loaded bytes; a copy written in the same moment is not seen. */
+const LOADED_HASH = filesHash(CODE_FILES);
+/** True when index.js or client.js on disk is not the code that runs (a copy updated without a dsh restart, also with the
+ * same version; 2026-11-18: a same-version copy was not seen). False when a file cannot be read. */
+export const codeChanged = (files = CODE_FILES, loaded = LOADED_HASH) => {
+  const now = filesHash(files);
   return typeof loaded === 'string' && now !== undefined && now !== loaded;
 };
-/** This index.js and the client.js next to it. */
-const CODE_FILES = [fileURLToPath(import.meta.url), fileURLToPath(new URL('./client.js', import.meta.url))];
-/** The size and mtime of CODE_FILES (`stat`: fs.statSync), as one string; undefined when a stat fails. No hash: the
- * assistant's reply guards read it at a step (installAssistantGuards). */
-export const codeState = (stat = statSync) => {
-  try { return CODE_FILES.map((file) => { const s = stat(file); return `${s.size}:${s.mtimeMs}`; }).join('|'); } catch { return undefined; }
-};
-/** The sha256 of CODE_FILES (`read`: fs.readFileSync), as one string; undefined when a read fails. */
-export const codeHash = (read = readFileSync) => {
-  try { return CODE_FILES.map((file) => createHash('sha256').update(read(file)).digest('hex')).join('|'); } catch { return undefined; }
-};
-/** codeState and codeHash when dsh loaded this Host. ponytail: read at module load, as LOADED_HASH. */
-const LOADED_CODE = codeState();
-const LOADED_CODE_HASH = codeHash();
 /** Latest GitHub release vs this copy. `managed` is false for a renamed or linked local copy, which pnpm can't upgrade. */
 export async function checkUpdate(fetchImpl = fetch, pkg = PACKAGE, signal) {
   const current = parseVersion(pkg.version);
@@ -10516,74 +10506,106 @@ export function relayRefusal(text, events, inherited = 0, now = Date.now()) {
   let rest = ''; let at = 0;
   for (const m of relays) { rest += `${t.slice(at, m.index)}\n`; at = m.index + m[0].length; }
   const asked = deletionAsks(rest + t.slice(at)); const named = {};
-  for (const q of quotes) for (const clause of q.split(/[,;!?]|\.(?=\s|$)/)) addKinds(named, turkishDeletion(clause));
+  for (const q of quotes) for (const clause of turkishClauses(q)) addKinds(named, turkishDeletion(clause));
   const what = [asked.branch && !named.branch && 'a branch', asked.worktree && !named.worktree && 'a worktree'].filter(Boolean).join(' and ');
   return what === '' ? undefined : deletionRefusal(what);
 }
 export const deletionRefusal = (what) => `Composer Plus → Assistant: this text asks to delete ${what}, but no relayed approval names that deletion. Remove the deletion step, or replace it with "Keep the branch and its worktree.", or ask the user for an approval that names the deletion.`;
 const addKinds = (to, kinds) => { to.branch ||= kinds.branch === true; to.worktree ||= kinds.worktree === true; return to; };
 /* The deletion check of relayRefusal: the kinds (branch, worktree) that the task text outside the relayed quotes asks to
- * delete, against the kinds that a relayed approval names in Turkish. All regular expressions run on one clause without
- * nested unbounded groups; text in "…", “…” and `…` is an example, not a request. */
-const ASK_VERB = String.raw`delet(?:e|ing)|remov(?:e|ing)|prun(?:e|ing)|drop(?:ping)?|clean(?:ing)? up`;
-// A verb and the 1 to 8 words after it, up to a place word ("Remove the test file from the branch" is not one) or the
-// next verb (it gets its own match).
-const DELETE_ASK = new RegExp(String.raw`\b(?:${ASK_VERB})\b((?: (?!(?:from|in|into|on|onto|at|for|with|to|inside|of|under|about|${ASK_VERB})\b)[\w'’/.$-]+){1,8})`, 'gi');
-// "branch" or "worktree" as the object, not as the first part of a name ("branch tree badge", "branch-specific").
-const NOT_NOUN = String.raw`(?![\w-]| (?:names?|tree|protection|switch|chats?|rules?|badges?|config|files?|filters?|lists?|labels?|picker|menus?|buttons?|views?|fields?|columns?)\b)`;
-const ASK_BRANCH = new RegExp(String.raw`\bbranch(?:es)?${NOT_NOUN}`, 'i');
-const ASK_WORKTREE = new RegExp(String.raw`\bworktrees?${NOT_NOUN}`, 'i');
+ * delete, against the kinds that a relayed approval names in Turkish. No regular expression has nested unbounded groups. */
+const ASK_VERB = String.raw`delet(?:e|ing)|remov(?:e|ing)|prun(?:e|ing)|drop(?:ping)?|clean(?:ing)? +up`;
+// The direct object: at most three of these words ("the 7 merged branches"), an optional name with "/", then
+// "branch(es)" or "worktree(s)".
+const ASK_DET = String.raw`(?:the|this|that|these|those|its|their|our|your|local|remote|merged|old|stale|feature|both|all|\d{1,4})`;
+const ASK_NAME = String.raw`[\w.-]{1,100}\/[\w./-]{1,200}`;
+const askObject = String.raw`(?:${ASK_DET} +){0,3}(?:${ASK_NAME} +)?(?:(branch(?:es)?)|(worktrees?(?: +(?:folders?|director(?:y|ies)))?))(?: +${ASK_NAME})?`;
+// After the object: the clause end, "and", "or", "locally", "on origin", "on the remote" or a time word. "Remove the
+// branch icon", "branch-specific", "the branch history" and "the debug code that this branch added" are not one.
+const ASK_END = String.raw`(?= *(?:$|[.,;:!?()\[\]"“”]|(?:and|or|nor|locally|remotely|on +(?:origin|the +remote|remote)|as|at|too|after|before|when|once|if|first|last|now|then|afterwards|later)\b))`;
+const DELETE_ASK = new RegExp(String.raw`\b(?:${ASK_VERB}) +${askObject}(?: +(?:and|or|nor|&) +${askObject})?${ASK_END}`, 'gi');
 const COMMAND_ASKS = [
-  [/\bgit branch (?:-d|--delete)(?![\w-])/gi, { branch: true }],
-  [/\bgit push (?:[^ ;,]+ ){0,3}?(?:-d|--delete)(?![\w-])/gi, { branch: true }],
-  [/\bgit push [^ ;,]+ :[^ ;,]/gi, { branch: true }],
-  [/\bgit worktree (?:remove|prune)\b/gi, { worktree: true }],
-  [/\brm (?:-\w+ )+[^ ;,]*\.worktrees\b/gi, { worktree: true }],
+  [/\bgit +branch +(?:-d|--delete)(?![\w-])/gi, { branch: true }],
+  [/\bgit +push +(?:[^ ;,]+ +){0,3}?(?:-d|--delete)(?![\w-])/gi, { branch: true }],
+  [/\bgit +push +[^ ;,]+ +:[^ ;,]/gi, { branch: true }],
+  [/\bgit +worktree +(?:remove|prune)\b/gi, { worktree: true }],
+  [/\brm +(?:-\w+ +)+[^ ;,]*\.worktrees\b/gi, { worktree: true }],
   // The merge-main skill deletes the merged branch and its worktree.
-  [/(?:(?<![\w./~-])[$/]|\b(?:run|use|invoke|call|apply) (?:the )?)merge[-_]main\b/gi, { branch: true, worktree: true }],
+  [/(?:(?<![\w./~-])[$/]|\b(?:run|use|invoke|call|apply) +(?:the +)?)merge[-_]main\b/gi, { branch: true, worktree: true }],
 ];
-// A negation directly before the verb or command ("Do not delete", "Never run $merge-main", "Don't remove").
-const NEGATED = /(?:\b(?:do|does|did|must|should|will|can|could|would|may) not|\bcannot|\bnever|n['’]t)(?: (?:run|use|invoke|call|apply))? $/i;
-/** The kinds that `text` asks to delete: an English verb (delete, remove, prune, drop, clean up, also -ing) with "branch"
- * or "worktree" in its words, git branch -d, git push --delete or :<branch>, git worktree remove, rm -r… on a .worktrees
- * path, the merge-main skill, or a Turkish clause (turkishDeletion). A question asks nothing, and a negation directly
- * before the verb (or before an earlier verb of the same clause joined by "or") makes no request: "Do not delete the
- * branch or remove its worktree", while "Do not deploy and delete the branch" asks.
- * ponytail: these words only; a passive form ("the branch is deleted") is not found, and a negation more than 40
- * characters before the verb is not seen. Upgrade: a model check. */
+const ASK_NEG = /\b(?:(?:do|does|did|must|should|will|can|could|would|may|need) +not|cannot|never|without|skip(?:ping)?)\b|n['’]t\b/gi;
+// Between a negation and a verb: nothing (or "run", "use" … and a backtick), or a list that ends with ",", "or" or "nor".
+const NEG_DIRECT = /^ *(?:(?:run|use|invoke|call|apply) +(?:the +)?)?`? *$/i;
+const NEG_LIST = /(?:,|\bor|\bnor) *`? *$/i;
+const NEG_BREAK = /\b(?:and|then|but|also)\b|[;:](?: |$)/i;
+const QUESTION = /^ *(?:did|do|does|is|are|was|were|can|could|should|would|will|has|have|why|what|which|how|when|where|who)\b/i;
+const blank = (s) => ' '.repeat(s.length);
+/** The kinds that `text` asks to delete: a verb (delete, remove, prune, drop, clean up, also -ing) with "branch(es)" or
+ * "worktree(s)" as its direct object, git branch -d, git push --delete or <remote> :<branch>, git worktree remove,
+ * rm -r… on a .worktrees path, the merge-main skill (also in backticks), or a Turkish clause (turkishDeletion). Text in
+ * "…" and “…” of one sentence is an example, and the verb check also leaves out `…`. A sentence that starts with a
+ * question word and ends with "?" asks nothing. A negation (do not, never, without, skip, n't; Markdown * left out)
+ * makes no request of the verb right after it and of each later verb of the same list (joined by ",", "or", "nor"):
+ * "Do not merge or delete the branch", while "Do not deploy and delete the branch" and "Don't forget to delete the
+ * branch" ask.
+ * ponytail: these words only; a passive form ("the branch is deleted") is not found; "Do not wait, delete the branch"
+ * reads as a negated list; a quoted example with ". " inside is split and can give a false refusal. Upgrade: a model
+ * check. */
 const deletionAsks = (text) => {
   const kinds = {};
-  for (const sentence of text.replace(/"[^"\n]*"|“[^“”\n]*”|`[^`\n]*`/g, (q) => ' '.repeat(q.length)).split(/\n|(?<=[.!?])(?=\s)/)) {
-    if (sentence.trimEnd().endsWith('?')) continue;
-    for (const part of sentence.split(/[,;]|:(?=\s|$)/)) {
-      const clause = part.replace(/\s+/g, ' ');
-      const negated = (at) => NEGATED.test(clause.slice(Math.max(0, at - 40), at));
-      let prev;
-      for (const m of clause.matchAll(DELETE_ASK)) {
-        const no = negated(m.index) || (prev?.no === true && /\b(?:or|nor)$/i.test(prev.span) && m.index === prev.end + 1);
-        if (!no) addKinds(kinds, { branch: ASK_BRANCH.test(m[1]), worktree: ASK_WORKTREE.test(m[1]) });
-        prev = { no, span: m[1], end: m.index + m[0].length };
-      }
-      for (const [re, k] of COMMAND_ASKS) for (const m of clause.matchAll(re)) if (!negated(m.index)) addKinds(kinds, k);
-      addKinds(kinds, turkishDeletion(clause));
+  for (const raw of text.split(/\n|(?<=[.!?])\s+/)) {
+    const s = raw.replace(/\*+/g, '').replace(/\s+/g, ' ');
+    if (s.trimEnd().endsWith('?') && QUESTION.test(s)) continue;
+    const cmd = s.replace(/"[^"]*"|“[^“”]*”/g, blank); // the command checks keep `…`
+    const words = cmd.replace(/`[^`]*`/g, blank);
+    const events = [...[...words.matchAll(ASK_NEG)].map((m) => ({ at: m.index, end: m.index + m[0].length, neg: true })),
+      ...[...words.matchAll(DELETE_ASK)].map((m) => ({ at: m.index, end: m.index + m[0].length, kinds: { branch: m[1] !== undefined || m[3] !== undefined, worktree: m[2] !== undefined || m[4] !== undefined } })),
+      ...COMMAND_ASKS.flatMap(([re, k]) => [...cmd.matchAll(re)].map((m) => ({ at: m.index, end: m.index + m[0].length, kinds: k })))].sort((a, b) => a.at - b.at);
+    let active = false; let from = 0;
+    for (const e of events) {
+      if (e.neg) { active = true; from = e.end; continue; }
+      const gap = cmd.slice(from, Math.max(from, e.at));
+      if (NEG_BREAK.test(gap)) active = false;
+      if (!(active && (NEG_DIRECT.test(gap) || NEG_LIST.test(gap)))) { addKinds(kinds, e.kinds); active = false; }
+      from = Math.max(from, e.end);
     }
+    for (const clause of turkishClauses(words)) addKinds(kinds, turkishDeletion(clause));
   }
   return kinds;
 };
-// Not the English words silent, silence, silk, silly, silicon, silver, silo, silhouette.
-const TR_DELETE = /(?<![\p{L}\p{N}])(?:sil(?!ent|enc|k|ly|ic|ver|o|ho)|kaldır)\p{L}*/giu;
-const TR_NOT = /^(?:sil|silin|kaldır|kaldırıl)m[ea](?:y[iı]n(?:[iı]z)?|y[ea]l[iı]m|y[ea]c[ea]k|s[iı]n(?:l[ea]r)?|m[ea]l[iı]|z|d[iı])?$/iu;
-const TR_BRANCH = /(?<![\p{L}\p{N}])dal(?:ı|ın|ını|lar|ları|ların|larını)?(?![\p{L}\p{N}])/iu;
+// Only these forms name a deletion (review 2: "silmiyoruz", "silmeyeceğiz", "silinmeyecektir", "silmek yok", "silmeden"
+// do not); "silinir" is left out, as 12:58's "iş listesi kayıtları silinir".
+const TR_DELETE_OK = new Set(['sil', 'silin', 'siliniz', 'silsin', 'silsinler', 'silinsin', 'silinsinler', 'silinip', 'silip', 'silelim', 'silebilirsin',
+  'silebilirsiniz', 'silinecek', 'silinmesini', 'kaldır', 'kaldırın', 'kaldırınız', 'kaldırsın', 'kaldırılsın', 'kaldırılsınlar', 'kaldırılıp', 'kaldırıp',
+  'kaldırabilirsin', 'kaldırabilirsiniz', 'kaldırılacak', 'kaldırılmasını']);
+const TR_DELETE = /(?<![\p{L}\p{N}])(?:sil|kaldır)\p{L}*/giu;
+const TR_DELETE_ANY = /(?<![\p{L}\p{N}])(?:sil|kaldır)/iu;
+const TR_VERB = /\p{L}s[ıiuü]n(?:l[ae]r)?(?![\p{L}\p{N}])/iu; // "kalsın", "alınsın", "edilsin"
+const TR_BRANCH = /(?<![\p{L}\p{N}])(?:dal(?:ı|ın|ını|lar|ları|ların|larını)?|branch(?:es|['’]\p{L}{1,8})?)(?![\p{L}\p{N}])/iu;
+/** The Turkish clauses of `text`: split at ; ! ? and a sentence end, then at ","; a comma part with no sil/kaldır word
+ * and no -sın/-sin/-sun/-sün verb joins the next part ("dal, geçici klasörü ve uzak kopyası silinsin" is one clause;
+ * "dal kalsın, geçici klasör silinsin" is two). */
+const turkishClauses = (text) => {
+  const out = [];
+  for (const part of text.split(/[;!?\n]|\.(?=\s|$)/)) {
+    let joined = '';
+    for (const piece of part.split(',')) {
+      joined = joined === '' ? piece : `${joined} ${piece}`;
+      if (TR_DELETE_ANY.test(piece) || TR_VERB.test(piece)) { out.push(joined); joined = ''; }
+    }
+    if (joined !== '') out.push(joined);
+  }
+  return out;
+};
 /** The kinds that a Turkish clause names for deletion: a form of "dal" (dal, dalı, dalın, dalını, dallar…; not "dalda")
- * for a branch, and "geçici klasör…", "worktree…" or (with a "dal" form) "klasör…" for a worktree, with a word that
- * starts with "sil" or "kaldır" and is not a negative form (silme, silmeyin, silinmesin, kaldırma, kaldırmayın, …):
- * "passkey dalını ve klasörünü sil", "dalı silebilirsin", "dal ve geçici klasörün silinmesini onaylıyorum". A clause ends
- * at , ; and a sentence end, so "dal kalsın, geçici klasör silinsin" names only the worktree, and 12:58's "yalnız iş
- * listesi kayıtları silinir, … dal main'e alınıp push edilsin" names none.
- * ponytail: one clause with "dal" and a "sil" word counts even when "sil" is for another object ("dalı main'e alıp
- * gereksiz dosyaları sil"), and "silmek", "silmeden" count as positive. Upgrade: a model check. */
+ * or "branch" with a Turkish ending ("branch'i") for a branch, and "geçici klasör…", "worktree…" or (with a branch word)
+ * "klasör…" for a worktree, with a positive form of "sil" or "kaldır" (TR_DELETE_OK): "passkey dalını ve klasörünü sil",
+ * "dalı silebilirsin", "dal ve geçici klasörün silinmesini onaylıyorum". 12:58's "yalnız iş listesi kayıtları silinir,
+ * … dal main'e alınıp push edilsin" names none.
+ * ponytail: one clause with "dal" and a positive "sil" form counts even when "sil" is for another object ("dalı main'e
+ * alıp gereksiz dosyaları sil"). Upgrade: a model check. */
 const turkishDeletion = (clause) => {
-  if (![...clause.matchAll(TR_DELETE)].some(([word]) => !TR_NOT.test(word))) return {};
+  if (![...clause.matchAll(TR_DELETE)].some(([word]) => TR_DELETE_OK.has(word.toLocaleLowerCase('tr')))) return {};
   const branch = TR_BRANCH.test(clause);
   return { branch, worktree: /(?<![\p{L}\p{N}])(?:geçici\s+klasör|worktree)/iu.test(clause) || (branch && /(?<![\p{L}\p{N}])klasör/iu.test(clause)) };
 };
@@ -10710,7 +10732,7 @@ export function recordSubagentPolicy(session, settings, assistantId, log = () =>
  * 17:46; 2026-11-18: a copy with the same version was not seen). The version names a release that changed other Host
  * files (tether/gateway/server.mjs, backup.mjs); the hash names a copy with the same version. */
 export const restartLine = (version, changed) => (version === undefined && !changed ? ''
-  : `\n- ${version === undefined ? `The Composer Plus code on disk changed after this dsh started (it runs Composer Plus ${PACKAGE.version})` : `Composer Plus ${version} is on disk, but this dsh still runs Composer Plus ${PACKAGE.version}`}: its new rules and checks work only after a dsh restart. Do not write that they work now; tell the user once that dsh needs a restart.`);
+  : `\n- ${version === undefined ? `The Composer Plus code on disk changed after this dsh started (it runs Composer Plus ${PACKAGE.version})` : `Composer Plus ${version} is on disk, but this dsh still runs Composer Plus ${PACKAGE.version}`}: its new rules and checks work only after a dsh restart. Do not write that they work now; tell the user once that dsh needs a restart and add one owner user to-do "DSH'yi yeniden başlat" (once; remove it after the restart).`);
 /** Assistant (Host half): the switch route; while on, the `assistant` route, the tools, the approval and the section. */
 export function installAssistant(ctx, home, { dir = join(home, 'storages', 'dsh-composer-plus'), folder = join(homedir(), 'Assistant'), zone, installed = installedUpdate, changed = codeChanged } = {}) {
   const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
@@ -12297,16 +12319,8 @@ const APPROVAL_ITEM = /^(?:onay|approval)\s*:\s*\S/iu; // the client's CARD_MARK
 export const quoteNote = (quotes) => `Composer Plus → Assistant: your last answer quotes ${quotes.map((q) => JSON.stringify(cutEnd(q, 200))).join(', ')} as your own earlier words, but the quoted text is not in an earlier answer of this chat. Write one short line to the user that withdraws this correction. Never quote a sentence that the log does not have.`;
 export const deniedNote = (names) => `Composer Plus → Assistant: Auto review denied a call of this turn (${[...new Set(names)].join(', ')}). Write one short line for the user with the denied action and the reason. Do not reply only [quiet].`;
 export const approvalItemNote = (texts) => `Composer Plus → Assistant: you added an approval item for the user (${texts.map((t) => JSON.stringify(t)).join(', ')}) without an \`onay\` block. Write the \`onay\` block now, or remove the item with todo_list_remove.`;
-export const RESTART_NOTE = 'Composer Plus → Assistant: the Composer Plus files on disk changed after DSH loaded them. The new code is not active until DSH restarts. Tell the user once, when no task needs DSH running, and add one owner user to-do: "DSH\'yi yeniden başlat".';
-/** `assistant`: installAssistant's handle (isOn, id, isAssistant). `stat`, `read`, `loaded` (codeState at load) and
- * `loadedHash` (codeHash at load) are for tests.
- * The restart note (2026-11-25: the live copy changed at 08:21, 14:33 and 15:37 while DSH ran from 07:55, and the
- * assistant did not tell the user): at a step that has a message with text, codeState(stat) against `loaded`. Only for a
- * new stat state, codeHash(read) once: the note comes when the content is not the loaded content and not the content of
- * the last note (review 1: the same files copied again change only the mtime). None when a stat or a read fails. */
-export function installAssistantGuards(ctx, assistant, { stat = statSync, read = readFileSync, loaded = LOADED_CODE, loadedHash = LOADED_CODE_HASH } = {}) {
-  let codeSeen = loaded; // the newest stat state whose content was hashed
-  let hashTold = loadedHash; // the content of the last note, or the loaded content after the files came back to it
+/** `assistant`: installAssistant's handle (isOn, id, isAssistant). */
+export function installAssistantGuards(ctx, assistant) {
   const notes = new Map(); // chat id → [{seq, text, quotes?}] for the next step that has a message with text
   const noted = new Map(); // chat id → Map(folded quote → seq of its answer): the quotes whose note went to a step
   const calls = new Map(); // chat id → callId → tool name, of the open turn
@@ -12388,19 +12402,11 @@ export function installAssistantGuards(ctx, assistant, { stat = statSync, read =
     const agent = payload?.agent;
     if (decision?.kind !== 'enter' || !Array.isArray(decision.messages) || !assistant.isAssistant(agent)) return decision;
     const id = agent.session?.id ?? agent.id; const texts = [];
-    const message = decision.messages.some((m) => m?.source?.kind !== 'runtime-context' && textBlocks(m?.content).trim() !== '');
-    if (notes.has(id) && message) {
+    if (notes.has(id) && decision.messages.some((m) => m?.source?.kind !== 'runtime-context' && textBlocks(m?.content).trim() !== '')) {
       const told = noted.get(id) ?? new Map();
       for (const n of notes.get(id)) { texts.push(n.text); for (const fold of n.quotes ?? []) told.set(fold, n.seq); }
       while (told.size > 200) told.delete(told.keys().next().value); // ponytail: the newest 200 quotes per chat
       noted.set(id, told); notes.delete(id);
-    }
-    const code = message && typeof loaded === 'string' ? codeState(stat) : undefined;
-    const hash = code !== undefined && code !== codeSeen ? codeHash(read) : undefined;
-    if (hash !== undefined) {
-      codeSeen = code;
-      if (hash !== hashTold && hash !== loadedHash) texts.push(RESTART_NOTE);
-      hashTold = hash;
     }
     if (denials.has(id)) { texts.push(deniedNote(denials.get(id))); denials.delete(id); }
     return texts.length === 0 ? decision : { ...decision, messages: [...decision.messages, ...texts.map(guardMessage)] };
