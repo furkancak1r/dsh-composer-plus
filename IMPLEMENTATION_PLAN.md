@@ -2,7 +2,36 @@
 
 Report: /Users/furkancakir/ai-maintenance/dsh-composer-plus/reports/2026-11-25/result.md (Phase 5).
 
-## Last checkpoint (2026-11-26 08:25, Phase 7 not started: the chat is over 150 tool calls)
+## Last checkpoint (2026-11-26 10:45, Phase 7 done: code commit d5db6cb, local only)
+- Approval (Furkan, Assistant chat, 2026-11-26, exact): "Onaylıyorum: Composer Plus dsh 0.2.3 bakımında durum kartları dsh
+  Oturum panelinin altındayken dsh panelinin yüksekliği Damon sohbetinde sınırlansın (panel kendi içinde kaydırılır), kartlar
+  mesaj kutusunun üstünde bitsin, Onayla erişilebilir olsun ve dsh durum paketi eklensin; testler ve review yapılsın, yalnız
+  yerel commit".
+- Change (d5db6cb): client.js: stack under dsh's panel ends at `100% - 168px` (no 120px floor); the chat body gets
+  `data-composer-plus-status-seat="dsh"` and only under it dsh's docked panel gets `max-height: min(dsh's own limit,
+  viewport/2 − 94px)` (scrolls in itself); other chats: dsh's own height. package.json dsh.client.inject +
+  `@deepseek-ai/dsh-client-ui-session-status`. Tests: assistant-todos-client, toggles, new test/browser-panel-cap.mjs,
+  demo `DEMO-MANY` (20 more subagents). Docs: features.json how (13) + llms, READMEs/llms.txt (build:readme),
+  tether/FEATURES.md (difference only, no Tether code).
+- After measurement (test/browser-panel-cap.mjs, dsh 0.2.3-alpha.2, headless, chromiumSandbox true, 24 subagent rows, dsh's
+  fold open; 1280x720 with the left sidebar closed):
+  - 1440x900: dsh panel 88–406 (scrolls), stack 414–732, Onayla 535–559 clickable, input box 778–814, seat 770–900.
+  - 1280x720: dsh panel 88–316 (scrolls), stack 324–552, Onayla 445–469 clickable, input box 598–634, seat 590–720.
+  - Short panel: 1440x900 panel 88–315, stack 323–732, Onayla 444–468; 1280x720 panel 88–315, stack 323–552, Onayla 444–468.
+  - Another chat: dsh's panel max-height 670px = dsh's own, no mark. rc.5 (no dsh panel): stack 88–702 / 88–552, Onayla
+    209–233 clickable.
+  - Screenshots: bakim-0-2-3-20261125/sonra-panel-sinirli-en-uzun-dsh-0.2.3-alpha.2-1440x900.png and -1280x720.png.
+- Review: review-guard-p7-r1 (separate subagent, diff over 100 lines in 9 files: loop until no P1/P2): P1 0, P2 0, P3 3,
+  P4 3; loop done. Fixed: how text in 13 languages; ponytail limits (composer seat over 168px, chat body under ~430px);
+  test waits for "24 tamamlandı"; stack-end check not tied to the fixture. Not done: README test list line (optional;
+  browser-summary-resize is not listed either).
+- Last passing test commands: `npm test` exit 0 (d5db6cb tree); `PLAYWRIGHT=~/.dsh/local/playwright-mcp/node_modules/playwright
+  node test/browser-panel-cap.mjs <alpha.2 BIN> <rc.5 BIN>` PASS both (d5db6cb tree); browser-card-stack PASS on alpha.2,
+  rc.5, 0.2.0-rc.2, 0.2.1-rc.2 and browser-summary-resize PASS on alpha.2, rc.5 (before the review fixes, which changed
+  only a comment, docs and test waits).
+- Open steps: none of the approved scope. Outside it (not done): push, merge into main, live copy, release, DSH restart.
+
+## Checkpoint (2026-11-26 08:25, Phase 7 not started: the chat is over 150 tool calls)
 - HEAD 60bd467 + this plan commit. No code change since Phase 6.
 - Approval (Furkan, Assistant chat, 2026-11-26, exact): "Onaylıyorum: DSH veri gönderimi kapatma ve Composer Plus deploy
   ürün listesi yedek alınarak masaüstü ayar dosyasına bir kez yazılsın; Composer Plus dsh 0.2.3 bakımında kartlar mesaj
