@@ -10543,7 +10543,8 @@ const ASK_END = String.raw`(?=${CLAUSE_END}| *(?:on|from) +(?:origin|the +remote
 const NO_SECOND = String.raw`(?! +(?:and|or|nor|&) +(?:${ASK_DET} +){0,3}(?:branch|worktree))`;
 const DELETE_ASK = new RegExp(String.raw`\b(?:${ASK_VERB}) +${askObject}(?: +(?:and|or|nor|&) +${askObject}${ASK_END}|${NO_SECOND}${ASK_END})`, 'gi');
 // The first object of "clean up" is a branch; a second object can be the worktree ("Clean up the branch and its worktree").
-const CLEAN_ASK = new RegExp(String.raw`\b${CLEAN_UP} +(?:${ASK_DET} +){0,3}(?:${ASK_NAME} +)?branch(?:es)?(?: +${ASK_NAME})?(?: +(?:and|or|nor|&) +${askObject}${ASK_END}|${NO_SECOND}${ASK_END})`, 'gi');
+// The names are those of the direct object (OBJECT_NAME: "Clean up the fix-x branch", review 12).
+const CLEAN_ASK = new RegExp(String.raw`\b${CLEAN_UP} +(?:${ASK_DET} +){0,3}(?:${OBJECT_NAME} +)?branch(?:es)?(?: +${OBJECT_NAME})?(?: +(?:and|or|nor|&) +${askObject}${ASK_END}|${NO_SECOND}${ASK_END})`, 'gi');
 // "delete it", "remove them": the kind of the nearest noun before it (IT_NOUN; review 3: "Merge the branch into main …,
 // then delete it"), plus a second object ("delete it and its worktree", review 7); "Delete fix/x locally and on
 // origin": a name with "/" and a remote word is a branch.
@@ -10552,20 +10553,24 @@ const DELETE_REMOTE = new RegExp(String.raw`\b(?:${ASK_VERB}) +${ASK_NAME} +(?:l
 const COMMAND_ASKS = [
   [new RegExp(String.raw`\b(?:${ASK_VERB}) +(?:the +)?[^ ;,]{0,200}\.worktrees\/`, 'gi'), { worktree: true }],
   [DELETE_REMOTE, { branch: true }],
-  // A name with "/" or in backticks and its worktree: "Delete fix/x and its worktree" (review 11).
-  [new RegExp(String.raw`\b(?:${ASK_VERB}) +(?:${ASK_NAME}|\x60[^\x60]{1,200}\x60) +(?:and|&) +(?:its|the) +worktree${ASK_END}`, 'gi'), { branch: true, worktree: true }],
+  // A name (with "/", "-", "_" or a digit, or in backticks) and its worktree: "Delete fix/x and its worktree", "Delete
+  // fix-x and its worktree folder", "Delete `fix/x` and the worktrees" (review 11, 12).
+  [new RegExp(String.raw`\b(?:${ASK_VERB}) +(?:${OBJECT_NAME}|\x60[^\x60]{1,200}\x60) +(?:and|&) +(?:its|the) +worktrees?(?: +(?:folders?|director(?:y|ies)))?${ASK_END}`, 'gi'), { branch: true, worktree: true }],
   [/\bgit +branch +(?:-d|--delete)(?![\w-])/gi, { branch: true }],
   [/\bgit +push +(?:[^ ;,]+ +){0,3}?(?:-d|--delete)(?![\w-])/gi, { branch: true }],
   [/\bgit +push +[^ ;,]+ +:[^ ;,]/gi, { branch: true }],
   [/\bgit +worktree +(?:remove|prune)\b/gi, { worktree: true }],
   // gh pr merge -d|--delete-branch: "Delete the local and remote branch after merge" (gh pr merge --help; review 11).
-  [/\bgh +pr +merge\b[^;\n]{0,200}?(?<![\w-])(?:-d|--delete-branch)(?![\w-])/gi, { branch: true }],
+  // Not after without, not, never or no on the way ("… without --delete-branch", review 12); the [\w-] bounds keep an
+  // option such as --no-edit from counting as a negation.
+  [/\bgh +pr +merge\b(?:(?!(?<![\w-])(?:without|not|never|no)(?![\w-]))[^;\n]){0,200}?(?<![\w-])(?:-d|--delete-branch)(?![\w-])/gi, { branch: true }],
   // At most 8 options of at most 20 characters, from a word start (review 4: `rm -rm -rm …` was quadratic).
   [/(?<![\w-])rm +(?:-\w{1,20} +){1,8}[^ ;,]*\.worktrees\b/gi, { worktree: true }],
   // The merge-main skill deletes the merged branch and its worktree: $merge-main, /merge-main, merge-main (not
   // "skills/merge-main", the chat_send parameter merge_main, "no merge-main", "no $merge-main", "no `merge-main`", or a
-  // bare merge-main as a noun before gate, check, guard or kapı: "the merge-main gate", review 11).
-  [/(?<![\w./~$-])(?<!\bno +`?)(?:[$/]merge[-_]main|merge-main(?![\w-])(?! +(?:gate|check|guard|kapı)))/gi, { branch: true, worktree: true }],
+  // bare merge-main as a noun before gate, check, guard or kapı, also in backticks: "the merge-main gate", "the
+  // `merge-main` gate", review 11, 12; "`$merge-main`" and "`/merge-main`" stay requests).
+  [/(?<![\w./~$-])(?<!\bno +`?)(?:[$/]merge[-_]main|merge-main(?![\w-])(?!\x60? +(?:gate|check|guard|kapı)))/gi, { branch: true, worktree: true }],
 ];
 // ", not /merge-main" and "not with $merge-main" are a contrast, not a request (review 3).
 const ASK_NEG = /\b(?:(?:do|does|did|must|should|will|can|could|would|may|need) +not(?: +ever)?|cannot|never|without|skip(?:ping)?|avoid(?:ing)?|not +(?:with|via|using)|no +need +to)\b|, *not(?: +(?:with|via|using))?\b|n['’]t\b/gi;
@@ -10622,12 +10627,21 @@ const nounsOf = (cmd) => {
 // sentence before that starts with keep or leave and the branch or worktree gives no noun ("Keep the worktree. When the
 // benchmark finishes, delete it."; "Keep the tests green, merge the branch … Then delete it." asks).
 const IT_START = /^ *(?:[-+•]|\d{1,3}[.)])? *(?:(?:when|after|once|before|as|at|if\b(?![^,.;:]{0,80}\b(?:a|an|any|some)\b))\b[^,.;:]{0,80}, *)?(?:(?:then|and|also|finally|afterwards|next|lastly|please),? +){0,2}/i;
-// The keep sentence takes the determiners of a direct object, one name (with "/", in backticks, or one plain word:
-// "Keep the release branch") and plurals, and its object ends at the clause end ("Keep your branch", "Keep the fix/x
-// branch", "Keep the branches."; review 10, 11): "Keep the branch protection rules, merge the branch … Then delete
-// it." asks. It is tested on the cleaned sentence (`cmd`: Markdown * left out, spaces folded), and its list mark takes
-// its spaces in one bounded group (review 11: a line that started with 80 000 spaces took 2.9 s).
-const KEEP_SENTENCE = new RegExp(String.raw`^ *(?:(?:[-+•]|\d{1,3}[.)]) *)?(?:keep|leave) +(?:${ASK_DET} +){0,3}(?:(?:${ASK_NAME}|\x60[^\x60]{1,200}\x60|[\w-]{1,100}) +)?(?:branch(?:es)?|worktrees?)(?:${NOUN_NAME})?(?=${CLAUSE_END})`, 'i');
+// The keep sentence: keep or leave, the determiners of a direct object, one name (with "/", in backticks, or one plain
+// word with "." or "-": "Keep the release branch", "Keep the 1.32.1 branch"), "branch(es)" or "worktree(s)" and an
+// optional second one after "and" ("Keep your branch and its worktree"; review 10, 11, 12). The "it" of the next
+// sentence gets no noun only when the last noun of the keep sentence lies inside this match: "Keep the branch on
+// origin. When …, delete it." asks nothing, while "Keep the worktree, merge the branch into main. Then delete it." and
+// "Keep the branch protection rules, merge the branch …" ask (review 12: the last noun is the merged branch). It is
+// tested on the cleaned sentence (`cmd`: Markdown * left out, spaces folded), and its list mark takes its spaces in one
+// bounded group (review 11: a line that started with 80 000 spaces took 2.9 s).
+const KEEP_SENTENCE = new RegExp(String.raw`^ *(?:(?:[-+•]|\d{1,3}[.)]) *)?(?:keep|leave) +(?:${ASK_DET} +){0,3}(?:(?:${ASK_NAME}|\x60[^\x60]{1,200}\x60|[\w.-]{1,100}) +)?(?:branch(?:es)?|worktrees?)(?: +(?:and|&) +(?:${ASK_DET} +){0,3}(?:branch(?:es)?|worktrees?))?`, 'i');
+/** The kinds of the last noun of the sentence `cmd` (for an "it" at the start of the next sentence): none when that
+ * noun lies inside a KEEP_SENTENCE match. */
+const lastNounKinds = (cmd) => {
+  const keep = KEEP_SENTENCE.exec(cmd); const last = nounsOf(cmd).at(-1);
+  return keep !== null && last !== undefined && last.index < keep[0].length ? {} : last?.kinds ?? {};
+};
 // "Furkan will delete it", "Furkan will then delete it": a third-person will, would, may, might or shall right before
 // the verb (or before then, later, also, probably) states; "you will delete it" asks (review 8, 9). Tested on the 40
 // characters before the verb.
@@ -10703,7 +10717,7 @@ const deletionAsks = (text) => {
       if (!(active && (NEG_DIRECT.test(gap.trim()) || NEG_LIST.test(gap.trimEnd())))) {
         if (e.kinds.it && !IT_STATED.test(cmd.slice(Math.max(0, e.at - 40), e.at))) {
           while (n < nouns.length && nouns[n].index < e.at) n++;
-          addKinds(kinds, n > 0 ? nouns[n - 1].kinds : e.at === head ? (previous ??= KEEP_SENTENCE.test(clean(prev).cmd) ? {} : nounsOf(clean(prev).cmd).at(-1)?.kinds ?? {}) : {});
+          addKinds(kinds, n > 0 ? nouns[n - 1].kinds : e.at === head ? (previous ??= lastNounKinds(clean(prev).cmd)) : {});
         }
         addKinds(kinds, e.kinds);
         active = false;

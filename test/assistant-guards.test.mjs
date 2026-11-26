@@ -295,6 +295,8 @@ await check('item 7: a relay that adds a branch or worktree deletion that the ap
     ['Then run `git push origin --delete fix/x`.', 'a branch'], ['Run `rm -rf .worktrees/fix-x`.', 'a worktree'], ['Finish with `$merge-main`.', 'a branch and a worktree'],
     // Review 11 (P4): gh pr merge with -d or --delete-branch deletes the local and remote branch.
     ['Then run `gh pr merge 12 --squash --delete-branch`.', 'a branch'], ['Run gh pr merge -d after the review.', 'a branch'],
+    // Review 12 (P4): an option with "-no-" is no negation.
+    ['Then run `gh pr merge 12 --no-edit -d`.', 'a branch'],
     ['Use the 5" screen size. Delete the branch and its worktree. Reply "ok".', 'a branch and a worktree'], ['The log shows `git branch -d fix/x` ran earlier.', 'a branch'],
     // Review 2 (P3): a question at the end of a sentence, or in brackets, does not hide the request.
     ['Merge into main and push, then delete the branch and its worktree, and tell me: did the tests pass?', 'a branch and a worktree'],
@@ -309,6 +311,10 @@ await check('item 7: a relay that adds a branch or worktree deletion that the ap
     // Review 11 (P3): a name with "-", "_" or a digit before or after the branch word; a name and "and its worktree".
     ['Delete the fix-x branch.', 'a branch'], ['Delete the branch fix_2 locally.', 'a branch'], ['Remove the 2026-11-25 worktree.', 'a worktree'],
     ['Delete fix/x and its worktree.', 'a branch and a worktree'], ['Delete `fix/x` and the worktree.', 'a branch and a worktree'],
+    // Review 12 (P4): names with "-", "_" or a digit after clean up and before "and its worktree"; worktrees, folder.
+    ['Clean up the fix-x branch.', 'a branch'], ['Clean up the branch fix_2 and its worktree.', 'a branch and a worktree'],
+    ['Delete fix-x and its worktree.', 'a branch and a worktree'], ['Delete fix/x and its worktree folder.', 'a branch and a worktree'],
+    ['Delete `fix/x` and the worktrees.', 'a branch and a worktree'],
     ['Then do the steps of merge-main.', 'a branch and a worktree'],
     // Review 3 (P3): real requests stay refused next to the new noun rule.
     ['Delete the branch and the worktree.', 'a branch and a worktree'], ['Delete the branch and worktree.', 'a branch and a worktree'],
@@ -442,7 +448,14 @@ await check('item 7: a relay that adds a branch or worktree deletion that the ap
     'Keep the branches. When the benchmark finishes, delete it.', '**Keep the branch**. When the benchmark finishes, delete it.',
     '* Keep the branch.\n* When the benchmark finishes, delete it.', 'Keep the `fix/x` branch. When the benchmark finishes, delete it.',
     'Keep the release branch. When the benchmark finishes, delete it.', 'Keep the feature-x worktree. When the benchmark finishes, delete it.',
-    'Remove the v2 branch badge.', 'Fix the merge-main gate in chat_send and add a test.', 'Keep the merge-main check as it is.'])
+    'Remove the v2 branch badge.', 'Fix the merge-main gate in chat_send and add a test.', 'Keep the merge-main check as it is.',
+    // Review 12 (P4): a place word after the keep object; a version name; merge-main in backticks as a noun; a negated
+    // --delete-branch.
+    'Keep the local branch on origin. When the benchmark finishes, delete it.', 'Keep the worktree in place. When the benchmark finishes, delete it.',
+    'Keep the branch in sync with main. When the benchmark finishes, delete it.', 'Keep the 1.32.1 branch. When the benchmark finishes, delete it.',
+    'Keep the v1.32 branch. When the benchmark finishes, delete it.', 'Fix the `merge-main` gate in chat_send and add a test.',
+    'Then run `gh pr merge 12 --squash` without --delete-branch.', 'Then run `gh pr merge 12 --squash`, not with --delete-branch.',
+    'Then run `gh pr merge 12 --squash` but do not add -d.', 'Do not run gh pr merge -d.'])
     assert.equal(relay(promes, rest), undefined, `no request: ${rest}`);
   for (const [rest, what] of [['Rebase fix/x onto main and push, then delete it.', 'a branch'], ['Merged fix/x into main. Then delete it.', 'a branch'],
     // Review 10 (P3): a short filler between merge and the name.
@@ -452,6 +465,12 @@ await check('item 7: a relay that adds a branch or worktree deletion that the ap
     ['Merge this PR fix/x into main and push main, then delete it.', 'a branch'], ['Merge our changes from fix/x into main and push main, then delete it.', 'a branch'],
     ['Keep the branch protection rules, merge the branch into main and push main. Then delete it.', 'a branch'],
     ['Keep the worktree clean, merge the branch into main and push main. Then delete it.', 'a branch'],
+    // Review 12 (P3): a keep sentence whose object is followed by ",", ";" or "and" and a merge of another noun.
+    ['Keep the worktree, merge the branch into main and push main. Then delete it.', 'a branch'],
+    ['Keep the worktree; merge the branch into main and push main. Then delete it.', 'a branch'],
+    ['Keep the worktree and merge fix/x into main. Then delete it.', 'a branch'],
+    // Review 12 (P4): a run request of the skill in backticks stays a request.
+    ['Run `$merge-main` now.', 'a branch and a worktree'], ['Run `/merge-main` now.', 'a branch and a worktree'],
     ['Merge the branch into main and push main. After a successful push, delete it.', 'a branch'],
     ['Merge the branch into main and push main. When a review round is clean, delete it.', 'a branch'],
     ['Merge the branch into main and push main. As a last step, delete it.', 'a branch'], ['Merge the branch into main and push main. As a final step, delete it.', 'a branch'],
@@ -464,6 +483,8 @@ await check('item 7: a relay that adds a branch or worktree deletion that the ap
   assert.equal(relay(names.gate, 'Merge the branch into main and push main. Then delete the branch and remove its worktree.'), refusalOf('a branch and a worktree'), `names nothing: ${names.gate}`);
   // Review 11 (P3): the merge-main gate as a noun in the task text is no deletion request.
   assert.equal(relay(names.gate, 'Fix the merge-main gate of chat_send, run the tests and report.'), undefined, 'the merge-main gate is no request');
+  // Review 12 (P4): the gate in backticks too.
+  assert.equal(relay(names.gate, 'Fix the `merge-main` gate of chat_send, run the tests and report.'), undefined, 'the `merge-main` gate is no request');
   for (const approval of [names.enNot, names.enAsk])
     assert.equal(relay(approval, 'Delete the branch.'), refusalOf('a branch'), `names nothing: ${approval}`);
   for (const approval of [names.ask, names.askOr])
@@ -510,7 +531,10 @@ await check('item 7: a relay that adds a branch or worktree deletion that the ap
     // Review 11: a line that starts with a long run of spaces before "Then delete it", names, gh pr merge, the gate noun.
     `Merge the branch\n${' '.repeat(80000)}X\nThen delete it`, `Merge the branch\n${' '.repeat(80000)}- x\nThen delete it`,
     `Delete the ${'a-'.repeat(40000)} branch`, `gh pr merge ${'x '.repeat(40000)}--delete-branch`, `${'merge-main '.repeat(8000)}gate`,
-    `Merge our ${'changes from '.repeat(6000)}a/b into main, then delete it`, `Delete ${'a/'.repeat(30000)}b and its worktree`]) {
+    `Merge our ${'changes from '.repeat(6000)}a/b into main, then delete it`, `Delete ${'a/'.repeat(30000)}b and its worktree`,
+    // Review 12: the keep check with a long object list and many nouns after it; gh pr merge with many negation words.
+    `Keep the branch ${'and the branch '.repeat(6000)}. Then delete it`, `Keep the worktree, ${'merge a/b into main, '.repeat(4000)}. Then delete it`,
+    `gh pr merge ${'not '.repeat(20000)}-d`, `${'gh pr merge x '.repeat(6000)}-d`]) {
     const started = performance.now(); relay(promes, rest);
     assert.ok(performance.now() - started < 1000, `the check stays fast (${rest.slice(0, 12)}…)`);
   }

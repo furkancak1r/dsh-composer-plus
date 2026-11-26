@@ -293,8 +293,30 @@ and changes an approval check: expect the second form.
   merge-main gate, filler words, a name and its worktree, keep words and spaces): each grows linearly, at most 5 ms at
   80k.
 
-## Last checkpoint (2026-11-27, after review round 11 fixes)
-- Review round 11 fixes committed on fix/error-review-20261125. Not pushed, not merged into main.
+## Review round 12 (independent, HEAD ad6cdfd9): P1 0, P2 0, P3 1, P4 5 — fixed
+- N1 P3: a keep sentence gave no noun even when its last noun was another object that it merged ("Keep the worktree,
+  merge the branch into main … Then delete it."). Now KEEP_SENTENCE matches only the kept object(s) (an optional
+  second one after "and"), and `lastNounKinds` gives no noun only when the last noun of that sentence lies inside the
+  match.
+- N2 P4 (regression of ad6cdfd9): a place word after the keep object ("Keep the local branch on origin.", "in place",
+  "in sync with main") gave its noun to the next "When …, delete it". Fixed by N1.
+- N3 P4: the keep name slot takes "." ("Keep the 1.32.1 branch").
+- N4 P4: CLEAN_ASK takes OBJECT_NAME in both name slots ("Clean up the fix-x branch"); the "and its worktree" entry
+  takes OBJECT_NAME, worktrees and folder/directory.
+- N5 P4: gh pr merge -d|--delete-branch is no request after without, not, never or no on the way; the bounds are
+  (?<![\w-]) and (?![\w-]), so "--no-edit -d" stays refused (the reviewer copy used \b, which reads "no" in --no-edit
+  as a negation).
+- N6 P4: merge-main in backticks before gate, check, guard or kapı is a noun; "`$merge-main`" and "`/merge-main`" stay
+  requests.
+- RED on ad6cdfd9 (the tests of this round, index.js = ad6cdfd9): a scratch script that runs each new input alone gave
+  18 of 39 FAIL (the 21 others are earlier tests and guards that already behave right); `node
+  test/assistant-guards.test.mjs` exit 1 ("FAIL: refused: Clean up the fix-x branch.").
+- Timing (scratch script, 20k/40k/80k characters, 8 inputs: a long keep object list, a keep sentence with many merges,
+  gh pr merge with many negation words, runs and --no- options, clean up names, the gate in backticks, keep dots):
+  each grows linearly, at most 7 ms at 80k.
+
+## Last checkpoint (2026-11-27, after review round 12 fixes)
+- Review round 12 fixes committed on fix/error-review-20261125. Not pushed, not merged into main.
 - Last passing test command: `npm test` (exit 0); `node test/assistant-guards.test.mjs`, `node test/assistant.test.mjs`,
   `node test/assistant-todos.test.mjs` and `node test/tether-parity.test.mjs` exit 0.
 - Open steps: an independent review of the final diff (another agent); then the merge into main and the push (open,
