@@ -164,11 +164,36 @@ and changes an approval check: expect the second form.
 - Timing (scratch script, 20k/40k/80k characters, 17 new inputs: pronouns, headers, list lines, Turkish questions and
   lists, "no" before merge-main, remote words): each grows linearly, at most 64 ms at 80k.
 
-## Last checkpoint (2026-11-26, after review round 5 fixes)
-- Review round 5 fixes committed on fix/error-review-20261125. Not pushed, not merged.
-- Last passing test command: `npm test` (exit 0); `node test/assistant-guards.test.mjs`, `node test/assistant.test.mjs`
-  and `node test/assistant-todos.test.mjs` exit 0.
-- Open steps: review round 6 (another agent), then the merge into main under Furkan's approval of 2026-11-26. Live
+## Merge of origin/main (c3d5be6e)
+- origin/main b3d67832 merged; only this plan conflicted (both added a section on top: this section, then main's whole
+  plan). `npm test` exit 0.
+
+## Review round 6 (independent, HEAD c3d5be6e): P1 0, P2 0, P3 0, P4 4 — fixed
+- P4 pronouns: with no noun before "it", the sentence before counts only when "it" starts its sentence or list line
+  after at most then, and, also, finally or afterwards (`IT_START`): "Then delete it" and "2. Delete it" ask; "Furkan
+  will delete it later." asks nothing.
+- P4 pronouns: to, for and with are place words too; a branch or worktree word is that kind only before the clause end
+  or into, onto, to, in, on, from or with, with an optional name with "/" between (`NOUN_END`, read once per noun):
+  "Find the Branch per chat switch in Settings and remove it." asks nothing.
+- P4 headers: up to six words before ":"; a blank line ends the header only after a negated list line; a part with no
+  list mark ends it only after a line break, so "- delete the branch. Furkan merges it." keeps it. Empty parts between
+  two separators are joined to the next separator ("Do not:\n\n\n- …").
+- P4 test: the “ input of the timing test is 5000 characters (was 20 000; flaky under load).
+- Open item (main side, not changed here): many “ marks are slow in `looseRelay`'s two strips, which are the same on
+  origin/main. Round 4 measured about 0.8 s at 40k and about 2 s at 80k on this branch; the time on origin/main itself
+  was not measured.
+- RED on c3d5be6e (the tests of this round, index.js = c3d5be6e): a scratch script that runs each new input alone gave
+  11 of 26 FAIL (the 15 others are guards that already behave right, 8 of them from round 5); `node
+  test/assistant-guards.test.mjs` exit 1 (first FAIL in item 7). GREEN: see "Last checkpoint".
+- Timing (scratch script, 20k/40k/80k characters, 11 inputs: "it" with no noun, branch words before other words, many
+  "it" after one noun with a long quote, headers with blank lines and same-line sentences): each grows linearly, at most
+  27 ms at 80k.
+
+## Last checkpoint (2026-11-26, after review round 6 fixes)
+- Review round 6 fixes committed on fix/error-review-20261125. Not pushed, not merged.
+- Last passing test command: `npm test` (exit 0); `node test/assistant-guards.test.mjs`, `node test/assistant.test.mjs`,
+  `node test/assistant-todos.test.mjs` and `node test/tether-parity.test.mjs` exit 0.
+- Open steps: review round 7 (another agent), then the merge into main under Furkan's approval of 2026-11-26. Live
   copy and DSH restart: separate approvals.
 
 # Damon reply cards: time order, text cursor, chat toggle icon, Tether cards (branch fix/chat-card-order-tether, 2026-11-26)

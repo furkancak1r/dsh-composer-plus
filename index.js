@@ -10565,16 +10565,30 @@ const blank = (s) => ' '.repeat(s.length);
 // A sentence without one of these words asks for no deletion: each check below needs one of them.
 const ASK_WORD = /delet|remov|prun|drop|clean|merge|git|rm|sil|kaldır/i;
 // "it" and "them" stand for the nearest noun before them: a file word or a name such as index.js or 1.32.1 (no kind), or
-// "branch(es)" or "worktree(s)" that does not follow in|on|into|inside|from|under|of (group 1: no noun). Review 4: "Write
-// a scratch script in the worktree, run it, then delete it." asks nothing; review 5: "Fix index.js, merge the branch
-// into main, then delete it." asks for the branch.
-const IT_NOUN = new RegExp(String.raw`\b(?:files?|scripts?|logs?|cop(?:y|ies)|notes?|screenshots?|outputs?)\b|\.\w{1,5}\b|(\b(?:in|on|into|inside|from|under|of) +(?:(?:a|an|${ASK_DET}) +){0,3})?\b(?:(branch(?:es)?)|(worktrees?))\b`, 'gi');
-const nounKinds = (m) => ({ branch: m?.[2] !== undefined, worktree: m?.[3] !== undefined });
-const lastNoun = (cmd) => { let last; for (const m of cmd.matchAll(IT_NOUN)) if (m[1] === undefined) last = m; return last; };
-// A line that is only a negation and at most four of these words before ":" ("Do not:", "Never:", "Avoid these steps:",
-// "Not allowed:", "Do not do the following:") negates its list lines up to a blank line or a line that is no list line
-// (review 5). Other words ("Don't forget:", "Do not skip these steps:") make no such header.
-const NEG_HEADER = /^ *(?:(?:do|does|must|should|will|can|may) +not|don['’]t|never|avoid|not +allowed|forbidden|prohibited)(?: +(?:do|ever|the|these|this|those|following|any|of|steps?|actions?|commands?)){0,4} *:$/i;
+// "branch(es)" or "worktree(s)" that does not follow in|on|into|inside|from|under|of|to|for|with (group 1: no noun).
+// Review 4: "Write a scratch script in the worktree, run it, then delete it." asks nothing; review 5: "Fix index.js,
+// merge the branch into main, then delete it." asks for the branch.
+const IT_NOUN = new RegExp(String.raw`\b(?:files?|scripts?|logs?|cop(?:y|ies)|notes?|screenshots?|outputs?)\b|\.\w{1,5}\b|(\b(?:in|on|into|inside|from|under|of|to|for|with) +(?:(?:a|an|${ASK_DET}) +){0,3})?\b(?:(branch(?:es)?)|(worktrees?))\b`, 'gi');
+// A branch or worktree word is that kind only before the clause end or a place word, with an optional name with "/"
+// between ("the branch fix/x into main"); "the Branch per chat switch" is another thing (review 6).
+const NOUN_END = new RegExp(String.raw`(?: +${ASK_NAME})?(?:${CLAUSE_END}| +(?:into|onto|to|in|on|from|with)\b)`, 'iy');
+const nounKinds = (m, cmd) => {
+  if (m === undefined) return {};
+  if (m.kinds === undefined) { // once per noun: many "it" after one noun read the text after it once
+    NOUN_END.lastIndex = m.index + m[0].length;
+    m.kinds = NOUN_END.test(cmd) ? { branch: m[2] !== undefined, worktree: m[3] !== undefined } : {};
+  }
+  return m.kinds;
+};
+const lastNoun = (cmd) => { let last; for (const m of cmd.matchAll(IT_NOUN)) if (m[1] === undefined) last = m; return nounKinds(last, cmd); };
+// An "it" with no noun before it takes the last noun of the sentence before only when it starts its sentence or list
+// line, after at most then, and, also, finally or afterwards: "Then delete it", "2. Delete it"; not "Furkan will delete
+// it later" (review 6).
+const IT_START = /^ *(?:[-+•]|\d{1,3}[.)])? *(?:(?:then|and|also|finally|afterwards),? +)?/i;
+// A line that is only a negation and at most six of these words before ":" ("Do not:", "Never:", "Avoid these steps:",
+// "Not allowed:", "Do not do any of the following:") negates its list lines (review 5, 6). Other words ("Don't forget:",
+// "Do not skip these steps:") make no such header.
+const NEG_HEADER = /^ *(?:(?:do|does|must|should|will|can|may) +not|don['’]t|never|avoid|not +allowed|forbidden|prohibited)(?: +(?:do|ever|the|these|this|those|following|any|of|steps?|actions?|commands?)){0,6} *:$/i;
 const LIST_LINE = /^[ \t]*(?:[-*+•]|\d{1,3}[.)])[ \t]/;
 const BARE_NUMBER = /^[ \t]*\d{1,3}\.$/; // "4. Delete …" is split after "4." (a sentence end)
 const LIST_MARK = /^ *(?:[-+•]|\d{1,3}[.)])? */; // in `cmd`: Markdown * is gone
@@ -10588,8 +10602,8 @@ const clean = (raw) => {
   return { s, cmd, words: cmd.replace(/`[^`]*`/g, blank) };
 };
 /** The kinds that `text` asks to delete: a verb (delete, remove, prune, drop, clean up, also -ing) with "branch(es)" or
- * "worktree(s)" as its direct object, "it" or "them" for the nearest noun (IT_NOUN; else the last noun of the sentence
- * before), git branch -d, git push --delete or <remote> :<branch>, git worktree remove, rm -r… on a .worktrees path,
+ * "worktree(s)" as its direct object, "it" or "them" for the nearest noun (IT_NOUN, NOUN_END; with no noun and at the
+ * start of its sentence or list line (IT_START), the last noun of the sentence before), git branch -d, git push --delete or <remote> :<branch>, git worktree remove, rm -r… on a .worktrees path,
  * the merge-main skill (also in backticks), or a Turkish clause (turkishDeletion). Text in "…" and “…” of one sentence
  * is an example, and the verb check also leaves out `…`. A sentence that starts with a question word and ends with "?"
  * asks nothing. A negation (do not, never, without, skip, n't; Markdown * left out) makes no request of the verb right
@@ -10605,14 +10619,19 @@ const deletionAsks = (text) => {
   const kinds = {};
   // A single line break that is no list line and no new upper-case sentence is a soft wrap (review 3, 4).
   const parts = text.split(SENTENCE_END); // sentence, separator, sentence, …
-  let header = false; let last = ''; let before = ''; // the sentence before; the sentence before that is no bare "4."
+  let last = ''; let before = ''; // the sentence before; the sentence before that is no bare "4."
+  // A NEG_HEADER ends at a blank line after a negated list line, or at a line that is no list line; a sentence after
+  // ". " on the same line keeps it (review 6: "- delete the branch. Furkan merges it.").
+  let header = false; let negatedOne = false; let carry = '';
   for (let i = 0; i < parts.length; i += 2) {
-    const raw = parts[i]; const sep = parts[i - 1] ?? ''; const prev = before;
+    const raw = parts[i]; const sep = carry + (parts[i - 1] ?? '');
+    if (raw.trim() === '') { carry = sep + raw; continue; } // an empty part between two separators
+    carry = ''; const prev = before;
     const bare = BARE_NUMBER.test(raw); const item = LIST_LINE.test(raw) || BARE_NUMBER.test(last);
     last = raw; if (!bare) before = raw;
-    if (header && (sep.indexOf('\n') !== sep.lastIndexOf('\n') || !(item || bare))) header = false;
-    const negated = header && item;
-    if (raw.includes(':') && NEG_HEADER.test(clean(raw).s.trimEnd())) header = true;
+    if (header && ((negatedOne && sep.indexOf('\n') !== sep.lastIndexOf('\n')) || (!(item || bare) && sep.includes('\n')))) header = false;
+    const negated = header && item; negatedOne ||= negated;
+    if (raw.includes(':') && NEG_HEADER.test(clean(raw).s.trimEnd())) { header = true; negatedOne = false; }
     if (!ASK_WORD.test(raw)) continue; // most sentences: no regular expression runs on them
     const { s, cmd, words } = clean(raw);
     if (s.trimEnd().endsWith('?') && QUESTION.test(s)) continue;
@@ -10624,6 +10643,7 @@ const deletionAsks = (text) => {
       ...COMMAND_ASKS.flatMap(([re, k]) => [...cmd.matchAll(re)].map((m) => event(m, k)))].sort((a, b) => a.at - b.at);
     // The nouns in text order, walked with one pointer: each "it" takes the nearest one before it (linear).
     const nouns = [...cmd.matchAll(IT_NOUN)].filter((m) => m[1] === undefined); let n = 0; let previous;
+    const head = IT_START.exec(cmd)[0].length;
     let active = negated; let from = negated ? LIST_MARK.exec(cmd)[0].length : 0;
     for (const e of events) {
       if (e.neg) { active = true; from = e.end; continue; }
@@ -10632,7 +10652,7 @@ const deletionAsks = (text) => {
       if (!(active && (NEG_DIRECT.test(gap.trim()) || NEG_LIST.test(gap.trimEnd())))) {
         if (e.kinds.it) {
           while (n < nouns.length && nouns[n].index < e.at) n++;
-          addKinds(kinds, n > 0 ? nounKinds(nouns[n - 1]) : (previous ??= nounKinds(lastNoun(clean(prev).cmd))));
+          addKinds(kinds, n > 0 ? nounKinds(nouns[n - 1], cmd) : e.at === head ? (previous ??= lastNoun(clean(prev).cmd)) : {});
         } else addKinds(kinds, e.kinds);
         active = false;
       }
