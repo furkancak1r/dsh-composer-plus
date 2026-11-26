@@ -189,12 +189,31 @@ and changes an approval check: expect the second form.
   "it" after one noun with a long quote, headers with blank lines and same-line sentences): each grows linearly, at most
   27 ms at 80k.
 
-## Last checkpoint (2026-11-26, after review round 6 fixes)
-- Review round 6 fixes committed on fix/error-review-20261125. Not pushed, not merged.
+## Review round 7 (independent, HEAD cb3caa53): P1 0, P2 0, P3 2, P4 3 — fixed
+- P3 (round 6 regression) NOUN_END: an optional name before the end check: a name with "/", "-", "_" or a digit, a
+  name in backticks, or "named" and a word (`NOUN_NAME`); "back" before the place word; also is, are, was, were, gets,
+  got after the noun ("When the branch is merged, delete it"). `nounsOf` runs NOUN_END once per noun and leaves out
+  the nouns inside the name it read ("`release/1.32.1`": .32 and .1 are no nouns).
+- P3 (round 6 regression) IT_START: also after a when/after/once/if/before clause with a comma, and next, lastly,
+  please (at most two words): "When the push is done, delete it", "Please delete it afterwards".
+- P4 DELETE_IT: an optional second object ("delete it and its worktree") with its kinds.
+- P4 negation: one ":" right after the negation is no break ("Do not: delete the branch").
+- P4 codeChanged: the files are read and hashed again only when the mtimeMs or size of one of them changed (`stat` and
+  `read` can be injected for the test); the load-time hash rule is the same. Limit (ponytail): a copy with the same
+  mtimeMs and size as the last read is not seen.
+- RED on cb3caa53 (the tests of this round, index.js = cb3caa53): a scratch script that runs each new input alone gave
+  18 of 27 FAIL (the 9 others are guards that already behave right); `node test/assistant-guards.test.mjs` exit 1
+  ("FAIL: refused: Merge the branch `fix/x` into main, then delete it."); `node test/assistant.test.mjs` exit 1 ("the
+  first call reads both files"). GREEN: see "Last checkpoint".
+- Timing (scratch script, 20k/40k/80k characters, 14 inputs: names before the place word, clauses before "it",
+  "delete it and …", "Do not:" repeated): each grows linearly, at most 9 ms at 80k.
+
+## Last checkpoint (2026-11-26, after review round 7 fixes)
+- Review round 7 fixes committed on fix/error-review-20261125. Not pushed, not merged.
 - Last passing test command: `npm test` (exit 0); `node test/assistant-guards.test.mjs`, `node test/assistant.test.mjs`,
   `node test/assistant-todos.test.mjs` and `node test/tether-parity.test.mjs` exit 0.
-- Open steps: review round 7 (another agent), then the merge into main under Furkan's approval of 2026-11-26. Live
-  copy and DSH restart: separate approvals.
+- Open steps: review round 8 (another agent); with no P1/P2 the merge into main under Furkan's approval of 2026-11-26.
+  Live copy and DSH restart: separate approvals.
 
 # Damon reply cards: time order, text cursor, chat toggle icon, Tether cards (branch fix/chat-card-order-tether, 2026-11-26)
 

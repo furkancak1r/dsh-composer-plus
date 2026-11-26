@@ -23,7 +23,7 @@
  * - Backup: archives of the dsh home in <dsh home>/backups (secrets masked, their copies in a local vault), automatic
  *   backups, session log check and repair, and a rescue console in the backup folder for a restore while dsh is closed.
  */
-import { closeSync, constants, existsSync, fstatSync, lstatSync, openSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
+import { closeSync, constants, existsSync, fstatSync, lstatSync, openSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { appendFile, chmod, copyFile, cp, lstat, mkdir, mkdtemp, open, readdir, readFile, readlink, realpath, rename, rm, rmdir, stat, symlink, unlink, writeFile } from 'node:fs/promises';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { homedir, platform as osPlatform, release as osRelease, userInfo } from 'node:os';
@@ -730,17 +730,23 @@ export const installedUpdate = (file = new URL('./package.json', import.meta.url
 /** This index.js and the client.js next to it (2026-11-25: the live copy changed client.js too). */
 const CODE_FILES = [new URL(import.meta.url), new URL('./client.js', import.meta.url)];
 /** One sha256 of `files` (their bytes in order), or undefined when one cannot be read. */
-const filesHash = (files) => {
-  try { const hash = createHash('sha256'); for (const file of files) hash.update(readFileSync(file)); return hash.digest('hex'); } catch { return undefined; }
+const filesHash = (files, read = readFileSync) => {
+  try { const hash = createHash('sha256'); for (const file of files) hash.update(read(file)); return hash.digest('hex'); } catch { return undefined; }
 };
 /** The sha256 of index.js and client.js when dsh loaded this Host. ponytail: read once at module load, not from the
  * loaded bytes; a copy written in the same moment is not seen. */
 const LOADED_HASH = filesHash(CODE_FILES);
+let codeSeen = { key: '', hash: undefined }; // the files and their stat at the last sha256, and that sha256
 /** True when index.js or client.js on disk is not the code that runs (a copy updated without a dsh restart, also with the
- * same version; 2026-11-18: a same-version copy was not seen). False when a file cannot be read. */
-export const codeChanged = (files = CODE_FILES, loaded = LOADED_HASH) => {
-  const now = filesHash(files);
-  return typeof loaded === 'string' && now !== undefined && now !== loaded;
+ * same version; 2026-11-18: a same-version copy was not seen). False when a file cannot be read. The files are read
+ * and hashed again only when the mtimeMs or size of one of them changed (review 7: it runs at each step of the
+ * assistant chat). ponytail: a copy with the same mtimeMs and size as the last read is not seen. */
+export const codeChanged = (files = CODE_FILES, loaded = LOADED_HASH, { stat = statSync, read = readFileSync } = {}) => {
+  if (typeof loaded !== 'string') return false;
+  let key;
+  try { key = files.map((file) => { const s = stat(file); return `${file}\0${s.mtimeMs}\0${s.size}`; }).join('\n'); } catch { return false; }
+  if (key !== codeSeen.key) { const hash = filesHash(files, read); if (hash === undefined) return false; codeSeen = { key, hash }; }
+  return codeSeen.hash !== loaded;
 };
 /** Latest GitHub release vs this copy. `managed` is false for a renamed or linked local copy, which pnpm can't upgrade. */
 export async function checkUpdate(fetchImpl = fetch, pkg = PACKAGE, signal) {
@@ -10535,8 +10541,9 @@ const DELETE_ASK = new RegExp(String.raw`\b(?:${ASK_VERB}) +${askObject}(?: +(?:
 // The first object of "clean up" is a branch; a second object can be the worktree ("Clean up the branch and its worktree").
 const CLEAN_ASK = new RegExp(String.raw`\b${CLEAN_UP} +(?:${ASK_DET} +){0,3}(?:${ASK_NAME} +)?branch(?:es)?(?: +${ASK_NAME})?(?: +(?:and|or|nor|&) +${askObject}${ASK_END}|${NO_SECOND}${ASK_END})`, 'gi');
 // "delete it", "remove them": the kind of the nearest noun before it (IT_NOUN; review 3: "Merge the branch into main …,
-// then delete it"); "Delete fix/x locally and on origin": a name with "/" and a remote word is a branch.
-const DELETE_IT = new RegExp(String.raw`\b(?:${ASK_VERB}) +(?:it|them)\b`, 'gi');
+// then delete it"), plus a second object ("delete it and its worktree", review 7); "Delete fix/x locally and on
+// origin": a name with "/" and a remote word is a branch.
+const DELETE_IT = new RegExp(String.raw`\b(?:${ASK_VERB}) +(?:it|them)\b(?: +(?:and|&) +${askObject}${ASK_END})?`, 'gi');
 const DELETE_REMOTE = new RegExp(String.raw`\b(?:${ASK_VERB}) +${ASK_NAME} +(?:locally|remotely|on +(?:origin|the +remote|remote))\b`, 'gi');
 const COMMAND_ASKS = [
   [new RegExp(String.raw`\b(?:${ASK_VERB}) +(?:the +)?[^ ;,]{0,200}\.worktrees\/`, 'gi'), { worktree: true }],
@@ -10569,22 +10576,32 @@ const ASK_WORD = /delet|remov|prun|drop|clean|merge|git|rm|sil|kaldır/i;
 // Review 4: "Write a scratch script in the worktree, run it, then delete it." asks nothing; review 5: "Fix index.js,
 // merge the branch into main, then delete it." asks for the branch.
 const IT_NOUN = new RegExp(String.raw`\b(?:files?|scripts?|logs?|cop(?:y|ies)|notes?|screenshots?|outputs?)\b|\.\w{1,5}\b|(\b(?:in|on|into|inside|from|under|of|to|for|with) +(?:(?:a|an|${ASK_DET}) +){0,3})?\b(?:(branch(?:es)?)|(worktrees?))\b`, 'gi');
-// A branch or worktree word is that kind only before the clause end or a place word, with an optional name with "/"
-// between ("the branch fix/x into main"); "the Branch per chat switch" is another thing (review 6).
-const NOUN_END = new RegExp(String.raw`(?: +${ASK_NAME})?(?:${CLAUSE_END}| +(?:into|onto|to|in|on|from|with)\b)`, 'iy');
-const nounKinds = (m, cmd) => {
-  if (m === undefined) return {};
-  if (m.kinds === undefined) { // once per noun: many "it" after one noun read the text after it once
-    NOUN_END.lastIndex = m.index + m[0].length;
-    m.kinds = NOUN_END.test(cmd) ? { branch: m[2] !== undefined, worktree: m[3] !== undefined } : {};
+// A branch or worktree word is that kind only before the clause end, a place word (also after "back") or is, are, was,
+// were, gets, got, with an optional name between: a name with "/", "-", "_" or a digit, a name in backticks, or "named"
+// and a word ("the branch fix/x into main", "the branch `fix/x` into main", "the branch back into main", "When the
+// branch is merged"; review 6, 7); "the Branch per chat switch" is another thing.
+const NOUN_NAME = String.raw`(?: +(?:named +[\w./-]{1,200}(?![\w./-])|\x60[^\x60]{1,200}\x60|(?=[\w./-]{0,200}[-_/\d])[\w./-]{1,200}(?![\w./-])))`;
+const NOUN_END = new RegExp(String.raw`(${NOUN_NAME})?(?:${CLAUSE_END}|(?: +back)? +(?:into|onto|to|in|on|from|with)\b| +(?:is|are|was|were|gets|got)\b)`, 'iy');
+/** The nouns of `cmd` in text order, each with its `kinds`: NOUN_END runs once per branch or worktree word, and a noun
+ * inside the name that it reads is left out ("the branch `release/1.32.1` into main": .32 and .1 are no nouns). */
+const nounsOf = (cmd) => {
+  const out = []; let skip = 0;
+  for (const m of cmd.matchAll(IT_NOUN)) {
+    if (m[1] !== undefined || m.index < skip) continue;
+    m.kinds = {};
+    if (m[2] !== undefined || m[3] !== undefined) {
+      const end = m.index + m[0].length; NOUN_END.lastIndex = end; const name = NOUN_END.exec(cmd);
+      if (name !== null) { m.kinds = { branch: m[2] !== undefined, worktree: m[3] !== undefined }; skip = end + (name[1]?.length ?? 0); }
+    }
+    out.push(m);
   }
-  return m.kinds;
+  return out;
 };
-const lastNoun = (cmd) => { let last; for (const m of cmd.matchAll(IT_NOUN)) if (m[1] === undefined) last = m; return nounKinds(last, cmd); };
 // An "it" with no noun before it takes the last noun of the sentence before only when it starts its sentence or list
-// line, after at most then, and, also, finally or afterwards: "Then delete it", "2. Delete it"; not "Furkan will delete
-// it later" (review 6).
-const IT_START = /^ *(?:[-+•]|\d{1,3}[.)])? *(?:(?:then|and|also|finally|afterwards),? +)?/i;
+// line, after at most a when/after/once/if/before clause with a comma and two of then, and, also, finally, afterwards,
+// next, lastly, please: "Then delete it", "2. Delete it", "When the push is done, delete it", "Please delete it"; not
+// "Furkan will delete it later" (review 6, 7).
+const IT_START = /^ *(?:[-+•]|\d{1,3}[.)])? *(?:(?:when|after|once|if|before)\b[^,.;:]{0,80}, *)?(?:(?:then|and|also|finally|afterwards|next|lastly|please),? +){0,2}/i;
 // A line that is only a negation and at most six of these words before ":" ("Do not:", "Never:", "Avoid these steps:",
 // "Not allowed:", "Do not do any of the following:") negates its list lines (review 5, 6). Other words ("Don't forget:",
 // "Do not skip these steps:") make no such header.
@@ -10639,21 +10656,23 @@ const deletionAsks = (text) => {
     const events = [...[...words.matchAll(ASK_NEG)].map((m) => ({ at: m.index, end: m.index + m[0].length, neg: true })),
       ...[...words.matchAll(DELETE_ASK)].map((m) => event(m, { branch: m[1] !== undefined || m[3] !== undefined, worktree: m[2] !== undefined || m[4] !== undefined })),
       ...[...words.matchAll(CLEAN_ASK)].map((m) => event(m, { branch: true, worktree: m[2] !== undefined })),
-      ...[...words.matchAll(DELETE_IT)].map((m) => event(m, { it: true })),
+      ...[...words.matchAll(DELETE_IT)].map((m) => event(m, { it: true, branch: m[1] !== undefined, worktree: m[2] !== undefined })),
       ...COMMAND_ASKS.flatMap(([re, k]) => [...cmd.matchAll(re)].map((m) => event(m, k)))].sort((a, b) => a.at - b.at);
     // The nouns in text order, walked with one pointer: each "it" takes the nearest one before it (linear).
-    const nouns = [...cmd.matchAll(IT_NOUN)].filter((m) => m[1] === undefined); let n = 0; let previous;
+    const nouns = nounsOf(cmd); let n = 0; let previous;
     const head = IT_START.exec(cmd)[0].length;
     let active = negated; let from = negated ? LIST_MARK.exec(cmd)[0].length : 0;
     for (const e of events) {
       if (e.neg) { active = true; from = e.end; continue; }
-      const gap = cmd.slice(from, Math.max(from, e.at));
+      // One ":" right after the negation is no break ("Do not: delete the branch", review 7).
+      const gap = cmd.slice(from, Math.max(from, e.at)).replace(/^ *:/, '');
       if (NEG_BREAK.test(gap)) active = false;
       if (!(active && (NEG_DIRECT.test(gap.trim()) || NEG_LIST.test(gap.trimEnd())))) {
         if (e.kinds.it) {
           while (n < nouns.length && nouns[n].index < e.at) n++;
-          addKinds(kinds, n > 0 ? nounKinds(nouns[n - 1], cmd) : e.at === head ? (previous ??= lastNoun(clean(prev).cmd)) : {});
-        } else addKinds(kinds, e.kinds);
+          addKinds(kinds, n > 0 ? nouns[n - 1].kinds : e.at === head ? (previous ??= nounsOf(clean(prev).cmd).at(-1)?.kinds ?? {}) : {});
+        }
+        addKinds(kinds, e.kinds);
         active = false;
       }
       from = Math.max(from, e.end);
@@ -11261,8 +11280,8 @@ export function installAssistant(ctx, home, { dir = join(home, 'storages', 'dsh-
     for (const fn of switched) fn(on);
     if (on && fiber === undefined && typeof ctx.inject === 'function') {
       fiber = ctx.inject(['systemPrompt'], (sub) => {
-        // The restart line changes the text once, when new code lands on disk (one package.json read and one sha256 of
-        // index.js and client.js, about 4 ms for the two files, per step of the assistant chat).
+        // The restart line changes the text once, when new code lands on disk (per step of the assistant chat: one
+        // package.json read and two stat calls; the sha256 of index.js and client.js, about 4 ms, only after a change).
         sub.systemPrompt.section({ name: 'composer-plus:assistant', order: 670, interpolate: false, text: (context) => (isAssistant(context?.agent) ? section + restartLine(installed(), changed()) : '') });
       });
     } else if (!on) { fiber?.dispose?.(); fiber = undefined; }

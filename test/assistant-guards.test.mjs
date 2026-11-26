@@ -388,6 +388,22 @@ await check('item 7: a relay that adds a branch or worktree deletion that the ap
     ['Merge the branch fix/x into main, then delete it.', 'a branch'], ['Do not:\n- force push\n\n\n- Delete the branch', 'a branch'],
     ['Do not:\n- force push. Delete the branch.', 'a branch'], ['Do not:\n\nDelete the branch.', 'a branch']])
     assert.equal(relay(promes, rest), refusalOf(what), `refused: ${rest}`);
+  // Review 7 (P3): a branch name in backticks, with -, _ or a digit, after "named", or "back" before into; an "it" after
+  // a when/after/once/if/before clause, next, lastly or please. (P4): "delete it and its worktree"; "Do not:" and
+  // "Never:" on the line of the verb.
+  for (const [rest, what] of [['Merge the branch `fix/x` into main, then delete it.', 'a branch'],
+    ['Merge the branch `fix/error-review-20261125` into main and push main. Then delete it.', 'a branch'], ['Merge the branch fix-x into main, then delete it.', 'a branch'],
+    ['Merge the branch back into main and push main, then delete it.', 'a branch'], ['Merge the branch named fix/x into main, then delete it.', 'a branch'],
+    ['Merge the branch into main and push main. When the push is done, delete it.', 'a branch'],
+    ['Merge the branch into main and push main.\nWhen the push is done, delete it.', 'a branch'], ['- Merge the branch into main\n- When the push is done, delete it', 'a branch'],
+    ['Merge the branch into main and push main. After the merge, delete it.', 'a branch'], ['Merge the branch into main and push main. Once merged, delete it.', 'a branch'],
+    ['Merge the branch into main and push main. If the push succeeds, delete it.', 'a branch'], ['Merge the branch into main and push main. Next, delete it.', 'a branch'],
+    ['Merge the branch into main and push main. Lastly, delete it.', 'a branch'], ['Merge the branch into main and push main. Please delete it afterwards.', 'a branch']])
+    assert.equal(relay(promes, rest), refusalOf(what), `refused: ${rest}`);
+  assert.equal(relay(names.may, 'Merge the branch into main, then delete it and its worktree.'), refusalOf('a worktree'), 'delete it and its worktree');
+  for (const rest of ['Find the Branch per chat switch in Settings and remove it.', 'Keep the branch. Furkan will delete it later.',
+    'Merge the branch into main. If the push fails, Furkan will delete it.', 'Do not: delete the branch.', 'Never: delete the branch or its worktree.'])
+    assert.equal(relay(promes, rest), undefined, `no request: ${rest}`);
   for (const approval of [names.ask, names.askOr])
     assert.equal(relay(approval, 'Delete the branch and its worktree.'), refusalOf('a branch and a worktree'), `a question names nothing: ${approval}`);
   for (const approval of [names.listSil, names.thenSil]) {
@@ -415,7 +431,11 @@ await check('item 7: a relay that adds a branch or worktree deletion that the ap
     // Review 6: "it" with no noun, branch words before other words, headers with blank lines and same-line sentences.
     'Furkan will delete it. '.repeat(15000), 'then delete it '.repeat(25000), `${'the branch per '.repeat(20000)}remove it`,
     `${'branch '.repeat(40000)}remove it`, `Do not:\n${'\n'.repeat(40000)}- delete the branch`, `Do not:\n${'- x. Furkan merges it.\n'.repeat(8000)}- delete the branch`,
-    `Merge the branch${' '.repeat(80000)}x, then delete it`]) {
+    `Merge the branch${' '.repeat(80000)}x, then delete it`,
+    // Review 7: branch names before the place word, clauses before "it", "delete it and …" and "Do not:" on one line.
+    `${'Merge the branch `x` '.repeat(5000)}then delete it`, `Merge the branch ${'1'.repeat(80000)} into main, then delete it`,
+    `Merge the branch named ${'a'.repeat(80000)}. Then delete it`, `${'branch 1111111111 '.repeat(5000)}remove it`,
+    `Merge the branch. When ${'x '.repeat(40000)}, delete it`, `${'delete it and '.repeat(8000)}its worktree`, `${'Do not: '.repeat(10000)}delete the branch`]) {
     const started = performance.now(); relay(promes, rest);
     assert.ok(performance.now() - started < 1000, `the check stays fast (${rest.slice(0, 12)}…)`);
   }
