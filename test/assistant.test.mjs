@@ -515,11 +515,15 @@ codeOnDisk = false;
   assert.equal(codeChanged([f, g], null), false, 'no hash at load: no line');
   assert.equal(codeChanged(), false, 'this test runs the index.js and client.js on disk');
   // Review 7: the files are read again only when the stat (mtimeMs, size) of one of them changed.
-  let reads = 0; let mtimeMs = 1; const read = (file) => { reads++; return readFileSync(file); }; const stat = () => ({ mtimeMs, size: 1 });
+  let reads = 0; let mtimeMs = 1; let ctimeMs = 1; let ino = 1; const read = (file) => { reads++; return readFileSync(file); };
+  const stat = () => ({ mtimeMs, ctimeMs, ino, size: 1 });
   await writeFile(g, 'c'); assert.equal(codeChanged([f, g], loaded, { stat, read }), false, 'the same code (injected stat and read)');
   assert.equal(reads, 2, 'the first call reads both files');
   assert.equal(codeChanged([f, g], loaded, { stat, read }), false); assert.equal(reads, 2, 'an unchanged stat: no read');
-  await writeFile(f, 'b'); mtimeMs = 2; assert.equal(codeChanged([f, g], loaded, { stat, read }), true, 'a changed stat: read again'); assert.equal(reads, 4); }
+  await writeFile(f, 'b'); mtimeMs = 2; assert.equal(codeChanged([f, g], loaded, { stat, read }), true, 'a changed stat: read again'); assert.equal(reads, 4);
+  // Review 8: a copy with the same mtimeMs and size (a restored time) still has another ctimeMs or inode.
+  await writeFile(f, 'a'); ctimeMs = 2; assert.equal(codeChanged([f, g], loaded, { stat, read }), false, 'another ctimeMs: read again'); assert.equal(reads, 6);
+  await writeFile(f, 'c'); ino = 2; assert.equal(codeChanged([f, g], loaded, { stat, read }), true, 'another inode: read again'); assert.equal(reads, 8); }
 for (const text of [rules, APPROVE_SECTION]) assert.doesNotMatch(text, /Furkan|\/Users\/|aiproxy|review-guard|Promes|Proso/i, 'no personal names, paths, providers or local skills');
 assert.equal(section.text({ agent: agents.get('s-web') }), '', 'no section in another chat');
 assert.equal(section.text({ agent: sub }), '', 'no section in its subagent');

@@ -404,6 +404,20 @@ await check('item 7: a relay that adds a branch or worktree deletion that the ap
   for (const rest of ['Find the Branch per chat switch in Settings and remove it.', 'Keep the branch. Furkan will delete it later.',
     'Merge the branch into main. If the push fails, Furkan will delete it.', 'Do not: delete the branch.', 'Never: delete the branch or its worktree.'])
     assert.equal(relay(promes, rest), undefined, `no request: ${rest}`);
+  // Review 8 (P3, P4): a clause with a, an, any or some brings its own noun; "Keep …" before "it" is no referent; a
+  // third-person will, would, may, might or shall states; folder, dir, cache and lock are file words; "is" counts only
+  // before merged, pushed or done; "Merge fix/x into main" names a branch.
+  for (const rest of ['Keep the branch and its worktree. If a test leaves a scratch folder, delete it.',
+    'Keep the branch and its worktree. If you create a scratch folder, delete it at the end.', 'Keep the branch. If you find a stale lock, delete it.',
+    'Keep the worktree. When the benchmark finishes, delete it.', 'Keep the branch and its worktree. Please delete it if empty.',
+    'When the branch is merged, Furkan will delete it.', 'The branch is fine, but the build cache is stale; delete it.', 'If the branch is ahead of main, drop it.',
+    'Check whether the branch is protected; if so, remove it.', 'The worktree is clean. If a lock folder exists, remove it.'])
+    assert.equal(relay(promes, rest), undefined, `no request: ${rest}`);
+  for (const [rest, what] of [['Merge the branch into main and push main. As the last step, delete it.', 'a branch'],
+    ['Merge the branch into main and push main. At the end, delete it.', 'a branch'], ['When the branch is merged, delete it.', 'a branch'],
+    ['Merge fix/x into main and push main, then delete it.', 'a branch'], ['Merge `fix/x` into main and push main. Then delete it.', 'a branch'],
+    ['Merge fix/x into main, then delete it locally and on origin.', 'a branch'], ['When you merged the branch, you will delete it.', 'a branch']])
+    assert.equal(relay(promes, rest), refusalOf(what), `refused: ${rest}`);
   for (const approval of [names.ask, names.askOr])
     assert.equal(relay(approval, 'Delete the branch and its worktree.'), refusalOf('a branch and a worktree'), `a question names nothing: ${approval}`);
   for (const approval of [names.listSil, names.thenSil]) {
@@ -435,7 +449,11 @@ await check('item 7: a relay that adds a branch or worktree deletion that the ap
     // Review 7: branch names before the place word, clauses before "it", "delete it and …" and "Do not:" on one line.
     `${'Merge the branch `x` '.repeat(5000)}then delete it`, `Merge the branch ${'1'.repeat(80000)} into main, then delete it`,
     `Merge the branch named ${'a'.repeat(80000)}. Then delete it`, `${'branch 1111111111 '.repeat(5000)}remove it`,
-    `Merge the branch. When ${'x '.repeat(40000)}, delete it`, `${'delete it and '.repeat(8000)}its worktree`, `${'Do not: '.repeat(10000)}delete the branch`]) {
+    `Merge the branch. When ${'x '.repeat(40000)}, delete it`, `${'delete it and '.repeat(8000)}its worktree`, `${'Do not: '.repeat(10000)}delete the branch`,
+    // Review 8: merge names, keep sentences, modal verbs and clauses with a or an.
+    `${'Merge a/b '.repeat(8000)}into main, then delete it`, `Merge ${'a/'.repeat(30000)}b into main, then delete it`, `Merge \`${'x'.repeat(60000)} into, delete it`,
+    `Keep the branch ${'x '.repeat(40000)}. Then delete it`, `${'Furkan will '.repeat(7000)}delete it`, `Merge the branch. When ${'a '.repeat(40000)}, delete it`,
+    `Merge ${' '.repeat(80000)}fix/x into main, then delete it`]) {
     const started = performance.now(); relay(promes, rest);
     assert.ok(performance.now() - started < 1000, `the check stays fast (${rest.slice(0, 12)}…)`);
   }

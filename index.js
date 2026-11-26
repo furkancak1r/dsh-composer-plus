@@ -739,12 +739,12 @@ const LOADED_HASH = filesHash(CODE_FILES);
 let codeSeen = { key: '', hash: undefined }; // the files and their stat at the last sha256, and that sha256
 /** True when index.js or client.js on disk is not the code that runs (a copy updated without a dsh restart, also with the
  * same version; 2026-11-18: a same-version copy was not seen). False when a file cannot be read. The files are read
- * and hashed again only when the mtimeMs or size of one of them changed (review 7: it runs at each step of the
- * assistant chat). ponytail: a copy with the same mtimeMs and size as the last read is not seen. */
+ * and hashed again only when the mtimeMs, ctimeMs, inode or size of one of them changed (review 7, 8: it runs at each
+ * step of the assistant chat). ponytail: a copy with the same stat as the last read is not seen. */
 export const codeChanged = (files = CODE_FILES, loaded = LOADED_HASH, { stat = statSync, read = readFileSync } = {}) => {
   if (typeof loaded !== 'string') return false;
   let key;
-  try { key = files.map((file) => { const s = stat(file); return `${file}\0${s.mtimeMs}\0${s.size}`; }).join('\n'); } catch { return false; }
+  try { key = files.map((file) => { const s = stat(file); return `${file}\0${s.mtimeMs}\0${s.ctimeMs}\0${s.ino}\0${s.size}`; }).join('\n'); } catch { return false; }
   if (key !== codeSeen.key) { const hash = filesHash(files, read); if (hash === undefined) return false; codeSeen = { key, hash }; }
   return codeSeen.hash !== loaded;
 };
@@ -10571,37 +10571,46 @@ const QUESTION = /^ *(?:did|do|does|is|are|was|were|should|has|have|why|what|whi
 const blank = (s) => ' '.repeat(s.length);
 // A sentence without one of these words asks for no deletion: each check below needs one of them.
 const ASK_WORD = /delet|remov|prun|drop|clean|merge|git|rm|sil|kaldır/i;
-// "it" and "them" stand for the nearest noun before them: a file word or a name such as index.js or 1.32.1 (no kind), or
-// "branch(es)" or "worktree(s)" that does not follow in|on|into|inside|from|under|of|to|for|with (group 1: no noun).
-// Review 4: "Write a scratch script in the worktree, run it, then delete it." asks nothing; review 5: "Fix index.js,
-// merge the branch into main, then delete it." asks for the branch.
-const IT_NOUN = new RegExp(String.raw`\b(?:files?|scripts?|logs?|cop(?:y|ies)|notes?|screenshots?|outputs?)\b|\.\w{1,5}\b|(\b(?:in|on|into|inside|from|under|of|to|for|with) +(?:(?:a|an|${ASK_DET}) +){0,3})?\b(?:(branch(?:es)?)|(worktrees?))\b`, 'gi');
+// "it" and "them" stand for the nearest noun before them: a file word or a name such as index.js or 1.32.1 (no kind),
+// "branch(es)" or "worktree(s)" that does not follow in|on|into|inside|from|under|of|to|for|with (group 1: no noun), or
+// a name with "/" or in backticks before "(back) into|onto" (group 4: a branch; not a name that ends in a file
+// extension). Review 4: "Write a scratch script in the worktree, run it, then delete it." asks nothing; review 5: "Fix
+// index.js, merge the branch into main, then delete it." asks for the branch; review 8: "Merge fix/x into main, then
+// delete it" asks for the branch, and folder, dir, cache and lock are file words.
+const IT_NOUN = new RegExp(String.raw`\b(?:files?|scripts?|logs?|cop(?:y|ies)|notes?|screenshots?|outputs?|folders?|dirs?|director(?:y|ies)|caches?|locks?)\b|(?<![\w./-])(\x60[^\x60]{1,200}(?<!\.[a-z]{1,5})\x60|${ASK_NAME}(?<!\.[a-z]{1,5}))(?= +(?:back +)?(?:into|onto)\b)|\.\w{1,5}\b|(\b(?:in|on|into|inside|from|under|of|to|for|with) +(?:(?:a|an|${ASK_DET}) +){0,3})?\b(?:(branch(?:es)?)|(worktrees?))\b`, 'gi');
 // A branch or worktree word is that kind only before the clause end, a place word (also after "back") or is, are, was,
-// were, gets, got, with an optional name between: a name with "/", "-", "_" or a digit, a name in backticks, or "named"
-// and a word ("the branch fix/x into main", "the branch `fix/x` into main", "the branch back into main", "When the
-// branch is merged"; review 6, 7); "the Branch per chat switch" is another thing.
+// were, gets, got with merged, pushed, done, finished or ready, with an optional name between: a name with "/", "-",
+// "_" or a digit, a name in backticks, or "named" and a word ("the branch fix/x into main", "the branch `fix/x` into
+// main", "the branch back into main", "When the branch is merged"; review 6, 7, 8); "the Branch per chat switch" and
+// "If the branch is ahead of main" are another thing.
 const NOUN_NAME = String.raw`(?: +(?:named +[\w./-]{1,200}(?![\w./-])|\x60[^\x60]{1,200}\x60|(?=[\w./-]{0,200}[-_/\d])[\w./-]{1,200}(?![\w./-])))`;
-const NOUN_END = new RegExp(String.raw`(${NOUN_NAME})?(?:${CLAUSE_END}|(?: +back)? +(?:into|onto|to|in|on|from|with)\b| +(?:is|are|was|were|gets|got)\b)`, 'iy');
+const NOUN_END = new RegExp(String.raw`(${NOUN_NAME})?(?:${CLAUSE_END}|(?: +back)? +(?:into|onto|to|in|on|from|with)\b| +(?:is|are|was|were|gets|got) +(?:merged|pushed|done|finished|ready)\b)`, 'iy');
 /** The nouns of `cmd` in text order, each with its `kinds`: NOUN_END runs once per branch or worktree word, and a noun
  * inside the name that it reads is left out ("the branch `release/1.32.1` into main": .32 and .1 are no nouns). */
 const nounsOf = (cmd) => {
   const out = []; let skip = 0;
   for (const m of cmd.matchAll(IT_NOUN)) {
-    if (m[1] !== undefined || m.index < skip) continue;
-    m.kinds = {};
-    if (m[2] !== undefined || m[3] !== undefined) {
+    if (m[2] !== undefined || m.index < skip) continue;
+    m.kinds = m[1] !== undefined ? { branch: true } : {};
+    if (m[3] !== undefined || m[4] !== undefined) {
       const end = m.index + m[0].length; NOUN_END.lastIndex = end; const name = NOUN_END.exec(cmd);
-      if (name !== null) { m.kinds = { branch: m[2] !== undefined, worktree: m[3] !== undefined }; skip = end + (name[1]?.length ?? 0); }
+      if (name !== null) { m.kinds = { branch: m[3] !== undefined, worktree: m[4] !== undefined }; skip = end + (name[1]?.length ?? 0); }
     }
     out.push(m);
   }
   return out;
 };
 // An "it" with no noun before it takes the last noun of the sentence before only when it starts its sentence or list
-// line, after at most a when/after/once/if/before clause with a comma and two of then, and, also, finally, afterwards,
-// next, lastly, please: "Then delete it", "2. Delete it", "When the push is done, delete it", "Please delete it"; not
-// "Furkan will delete it later" (review 6, 7).
-const IT_START = /^ *(?:[-+•]|\d{1,3}[.)])? *(?:(?:when|after|once|if|before)\b[^,.;:]{0,80}, *)?(?:(?:then|and|also|finally|afterwards|next|lastly|please),? +){0,2}/i;
+// line, after at most a when/after/once/if/before/as/at clause with a comma (without a, an, any or some: such a clause
+// brings its own thing, "If a test leaves a scratch folder, delete it") and two of then, and, also, finally, afterwards,
+// next, lastly, please: "Then delete it", "2. Delete it", "When the push is done, delete it", "As the last step, delete
+// it", "Please delete it"; not "Furkan will delete it later" (review 6, 7, 8). A sentence before that starts with keep
+// or leave gives no noun ("Keep the worktree. When the benchmark finishes, delete it.").
+const IT_START = /^ *(?:[-+•]|\d{1,3}[.)])? *(?:(?:when|after|once|if|before|as|at)\b(?![^,.;:]{0,80}\b(?:a|an|any|some)\b)[^,.;:]{0,80}, *)?(?:(?:then|and|also|finally|afterwards|next|lastly|please),? +){0,2}/i;
+const KEEP_SENTENCE = /^ *(?:[-+•]|\d{1,3}[.)])? *(?:keep|leave)\b/i;
+// "Furkan will delete it": a third-person will, would, may, might or shall right before the verb states; "you will
+// delete it" asks (review 8). Tested on the 40 characters before the verb.
+const IT_STATED = /\b(?<!\byou +)(?:will|would|may|might|shall) +$/i;
 // A line that is only a negation and at most six of these words before ":" ("Do not:", "Never:", "Avoid these steps:",
 // "Not allowed:", "Do not do any of the following:") negates its list lines (review 5, 6). Other words ("Don't forget:",
 // "Do not skip these steps:") make no such header.
@@ -10629,7 +10638,8 @@ const clean = (raw) => {
  * NEG_HEADER starts with that negation.
  * ponytail: these words only; a passive form ("the branch is deleted") is not found; "Do not wait, delete the branch"
  * reads as a negated list; a quoted example with ". " inside is split and can give a false refusal; "it" is the nearest
- * noun of IT_NOUN only ("Merge the branch, run the tests, then delete it" counts the branch); only the NEG_HEADER
+ * noun of IT_NOUN only ("Merge the branch, run the tests, then delete it" counts the branch; "Keep the branch until the
+ * merge. Then delete it." and "If the branch is stale, delete it." count nothing); only the NEG_HEADER
  * words make a header ("Forbidden here:" does not, so its list lines are read alone); a soft-wrapped line that starts
  * with a capital name ("Do not delete the branch\nGitHub keeps it") ends the sentence. Upgrade: a model check. */
 const deletionAsks = (text) => {
@@ -10668,9 +10678,9 @@ const deletionAsks = (text) => {
       const gap = cmd.slice(from, Math.max(from, e.at)).replace(/^ *:/, '');
       if (NEG_BREAK.test(gap)) active = false;
       if (!(active && (NEG_DIRECT.test(gap.trim()) || NEG_LIST.test(gap.trimEnd())))) {
-        if (e.kinds.it) {
+        if (e.kinds.it && !IT_STATED.test(cmd.slice(Math.max(0, e.at - 40), e.at))) {
           while (n < nouns.length && nouns[n].index < e.at) n++;
-          addKinds(kinds, n > 0 ? nouns[n - 1].kinds : e.at === head ? (previous ??= nounsOf(clean(prev).cmd).at(-1)?.kinds ?? {}) : {});
+          addKinds(kinds, n > 0 ? nouns[n - 1].kinds : e.at === head ? (previous ??= KEEP_SENTENCE.test(prev) ? {} : nounsOf(clean(prev).cmd).at(-1)?.kinds ?? {}) : {});
         }
         addKinds(kinds, e.kinds);
         active = false;

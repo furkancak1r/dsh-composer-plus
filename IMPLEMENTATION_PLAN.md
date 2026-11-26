@@ -208,12 +208,34 @@ and changes an approval check: expect the second form.
 - Timing (scratch script, 20k/40k/80k characters, 14 inputs: names before the place word, clauses before "it",
   "delete it and …", "Do not:" repeated): each grows linearly, at most 9 ms at 80k.
 
-## Last checkpoint (2026-11-26, after review round 7 fixes)
-- Review round 7 fixes committed on fix/error-review-20261125. Not pushed, not merged.
+## Review round 8 (independent, HEAD 7c930f0a): P1 0, P2 0, P3 2, P4 4 — fixed
+- P3 IT_START: also as and at clauses ("As the last step, delete it"); a clause with a, an, any or some brings its own
+  thing, so the sentence before does not count ("If a test leaves a scratch folder, delete it"). A sentence before
+  that starts with keep or leave gives no noun (`KEEP_SENTENCE`: "Keep the worktree. When the benchmark finishes,
+  delete it.").
+- P3 is/are: is, are, was, were, gets, got count only before merged, pushed, done, finished or ready ("If the branch is
+  ahead of main, drop it." asks nothing; "When the branch is merged, delete it." asks); an "it" right after a
+  third-person will, would, may, might or shall states (`IT_STATED`: "Furkan will delete it"; "you will delete it"
+  asks); folder, dir, directory, cache and lock are file words.
+- P4: a name with "/" or in backticks before "(back) into|onto" is a branch noun ("Merge fix/x into main, then delete
+  it"; not a name that ends in a file extension).
+- P4: tests for the is/are inputs.
+- P4 codeChanged: the stat key also has ctimeMs and the inode.
+- Limit (ponytail): "Keep the branch until the merge. Then delete it." counts nothing (keep sentence).
+- RED on 7c930f0a (the tests of this round, index.js = 7c930f0a): a scratch script that runs each new input alone and
+  the round 7 inputs gave 15 of 36 FAIL; `node test/assistant-guards.test.mjs` exit 1 ("FAIL: no request: Keep the
+  branch and its worktree. If a test leaves a scratch folder, delete it."); `node test/assistant.test.mjs` exit 1
+  ("another ctimeMs: read again"). GREEN: see "Last checkpoint".
+- Timing (scratch script, 20k/40k/80k characters, 10 inputs: merge names, open backticks, keep sentences, modal verbs,
+  clauses with a or an, "is" repeated): each grows linearly, at most 15 ms at 80k.
+
+## Last checkpoint (2026-11-26, after review round 8 fixes)
+- Review round 8 fixes committed on fix/error-review-20261125. Not pushed, not merged into main.
 - Last passing test command: `npm test` (exit 0); `node test/assistant-guards.test.mjs`, `node test/assistant.test.mjs`,
   `node test/assistant-todos.test.mjs` and `node test/tether-parity.test.mjs` exit 0.
-- Open steps: review round 8 (another agent); with no P1/P2 the merge into main under Furkan's approval of 2026-11-26.
-  Live copy and DSH restart: separate approvals.
+- Open steps: merge origin/main into the branch and run the tests again; an independent review of the final diff
+  (another agent); then the merge into main and the push (open, not done). The branch and its worktree stay. Live
+  copy and DSH restart: not in this branch's work.
 
 # Damon reply cards: time order, text cursor, chat toggle icon, Tether cards (branch fix/chat-card-order-tether, 2026-11-26)
 
