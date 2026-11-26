@@ -3549,8 +3549,15 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       + `[${TODOS_ATTR}][data-place="side"] .cp-td-head .cp-cs-count{flex:1 0 100%}[${TODOS_ATTR}][data-place="side"] .cp-st-time{flex:0 1 auto;width:auto;max-width:calc(100% - 150px);line-height:26px;text-align:left}`
       // No list time yet (the first read): the chevron alone keeps the icon row's 26px, so it stays on the icons' line.
       + `[${TODOS_ATTR}][data-place="side"] .cp-cs-count+svg,[${TODOS_ATTR}][data-place="side"] .cp-cs-count+[aria-hidden]{margin-block:6px}`
-      // Under dsh's docked Session panel (dsh 0.2.3+, useDshPanelBox): its width, 8px below it; at least 120px high.
-      + `[${TODOS_ATTR}][data-place="side"][data-beside-dsh-panel]{top:var(--cp-dsh-top);right:var(--cp-dsh-right);width:var(--cp-dsh-width);max-height:max(120px,calc(100% - 168px - var(--cp-dsh-top)))}}`
+      // Under dsh's docked Session panel (dsh 0.2.3+, useDshPanelBox): its width, 8px below it, and it ends where the stack
+      // ends without dsh's panel, above the message box. Only in this chat (SEAT_ATTR "dsh"), dsh's panel takes at most half
+      // of the room above that end (Furkan, 2026-11-26), so Onayla stays in view under a long panel; it scrolls in itself.
+      // ponytail: a fixed half (12px above, 8px between, 168px under). Limits: a composer seat higher than 168px
+      // covers the stack's end (dsh's --dsh-composer-height is on the scroller, not on the chat body), and in a chat body
+      // lower than about 430px both boxes get smaller than 120px. Upgrade: publish the seat height on the chat body and
+      // give dsh's panel what the stack leaves free.
+      + `[${TODOS_ATTR}][data-place="side"][data-beside-dsh-panel]{top:var(--cp-dsh-top);right:var(--cp-dsh-right);width:var(--cp-dsh-width);max-height:calc(100% - 168px - var(--cp-dsh-top))}`
+      + `[${SEAT_ATTR}="dsh"] [data-session-panel="docked"]{max-height:min(calc(var(--dsh-conversation-viewport-height,100dvh) - var(--dsh-composer-height,152px) - 24px),calc(var(--dsh-conversation-viewport-height,100dvh) / 2 - 94px))}}`
       + `@media (max-width:999px){[${TODOS_ATTR}] .cp-td-btn.cp-st-place{display:none}}`
       // The fixed part (count bar, summary, Onay card) keeps its height and stays in place while the cards scroll (review 2:
       // a shrinking fixed part hid the Onay card); the summary card scrolls in itself (its max-height: the separator under
@@ -4050,7 +4057,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
         const measure = () => {
           const el = side ? host.ownerDocument?.getElementById?.(`dsh-session-panel-${sessionId}`) : null;
           const p = el != null && el.dataset?.sessionPanel === 'docked' && el.offsetParent != null && host.contains(el) ? el : null;
-          const seat = side && p === null ? 'open' : 'closed'; // before the reads: they see the new padding
+          const seat = !side ? 'closed' : p === null ? 'open' : 'dsh'; // before the reads: they see the new padding and cap
           if (host.getAttribute?.(SEAT_ATTR) !== seat) host.setAttribute?.(SEAT_ATTR, seat);
           let next = null;
           if (p !== null) {

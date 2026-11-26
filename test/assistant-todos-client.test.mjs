@@ -191,13 +191,18 @@ assert.doesNotMatch(style.c[0], /cp-cs-views|cp-q-|cp-b-|data-view|\.cp-st-ask\{
     panel(); tr = panel();
     assert.equal(rootOf(tr).p['data-beside-dsh-panel'], '', 'under dsh\'s docked Session panel');
     assert.deepEqual(rootOf(tr).p.style, { '--cp-dsh-top': '230px', '--cp-dsh-right': '8px', '--cp-dsh-width': '340px' }, '8px under it, its right edge and width');
-    assert.equal(attrs.get('data-composer-plus-status-seat'), 'closed', 'no padding mark: dsh moves the chat');
-    assert.match(style.c[0], /\[data-composer-plus-todos\]\[data-place="side"\]\[data-beside-dsh-panel\]\{top:var\(--cp-dsh-top\);right:var\(--cp-dsh-right\);width:var\(--cp-dsh-width\)/, 'the rule reads the three lengths');
+    assert.equal(attrs.get('data-composer-plus-status-seat'), 'dsh', 'no padding mark (dsh moves the chat), the mark of the cap');
+    assert.match(style.c[0], /\[data-composer-plus-todos\]\[data-place="side"\]\[data-beside-dsh-panel\]\{top:var\(--cp-dsh-top\);right:var\(--cp-dsh-right\);width:var\(--cp-dsh-width\);max-height:calc\(100% - 168px - var\(--cp-dsh-top\)\)\}/,
+      'the rule reads the three lengths; the stack ends where it ends without dsh\'s panel, above the message box (no 120px floor)');
+    // Furkan, 2026-11-26: dsh's panel takes at most half of the room above the stack's end, only in a chat body with the
+    // "dsh" mark (the assistant chat, while the stack is under the panel), and never more than dsh's own limit.
+    assert.match(style.c[0], /\[data-composer-plus-status-seat="dsh"\] \[data-session-panel="docked"\]\{max-height:min\(calc\(var\(--dsh-conversation-viewport-height,100dvh\) - var\(--dsh-composer-height,152px\) - 24px\),calc\(var\(--dsh-conversation-viewport-height,100dvh\) \/ 2 - 94px\)\)\}/, 'dsh\'s panel: capped only under the mark');
+    assert.equal((style.c[0].match(/data-session-panel=/g) ?? []).length, 1, 'no other rule changes dsh\'s panel');
     dshPanel.dataset.sessionPanel = 'overlay'; panel(); tr = panel();
     assert.equal(rootOf(tr).p['data-beside-dsh-panel'], undefined, 'dsh\'s panel over the chat (no room): the stack stays at its old place');
     assert.equal(attrs.get('data-composer-plus-status-seat'), 'open');
     dshPanel.dataset.sessionPanel = 'docked'; placeBtn(tr).p.onClick(); panel(); tr = panel();
-    assert.equal(rootOf(tr).p['data-beside-dsh-panel'], undefined, 'above the chat: not under dsh\'s panel'); assert.equal(attrs.get('data-composer-plus-status-seat'), 'closed');
+    assert.equal(rootOf(tr).p['data-beside-dsh-panel'], undefined, 'above the chat: not under dsh\'s panel'); assert.equal(attrs.get('data-composer-plus-status-seat'), 'closed', 'above the chat: dsh\'s panel keeps its own height');
     placeBtn(tr).p.onClick(); for (const k of ['ownerDocument', 'contains', 'getBoundingClientRect']) delete body[k];
     panel(); tr = panel(); assert.equal(rootOf(tr).p['data-beside-dsh-panel'], undefined, 'older dsh (no panel): the old place'); assert.equal(attrs.get('data-composer-plus-status-seat'), 'open');
   }

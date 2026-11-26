@@ -118,6 +118,12 @@ export async function fakeModel(calls = [], lang = 'tr') {
       // user, three with options and one without. A message that starts with "Karar:" or "Not tamam:" is the dialog's.
       if (damonStep && newest.trim() === 'DEMO-DECISIONS') return step === 0 ? tools(DECISIONS.map(([text, options]) => ['todo_list_add', { text, owner: 'user', ...(options ? { options } : {}) }])) : say('[quiet]');
       if (/^(Karar|Not tamam|Decision|Note done):/.test(newest.trim())) return say('[quiet]');
+      // test/browser-panel-cap.mjs: "DEMO-MANY" starts 20 more tasks that end at once (dsh runs at most 8 at a time), two per
+      // step: a long dsh Session panel. Then it answers with the `onay` block again (Onayla comes back).
+      if (damonStep && newest.trim() === 'DEMO-MANY') {
+        if (step < 20) return tools([0, 1].map((k) => ['subagent', { description: `Ek iş ${step + k + 1}`, prompt: `DEMO-DONE second: task ${step + k + 1}.`, ...bg }]));
+        return say(`${S.ready}\n\n\`\`\`onay\n${S.approval}\n\`\`\`\n`);
+      }
       if (damonStep && newest.trim() === 'DEMO-AUTO-SETUP') {
         const at = new Date(Date.now() + 8000).toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
         // The answer repeats the `onay` block: a block counts only after your newest message.
