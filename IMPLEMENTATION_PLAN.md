@@ -127,15 +127,48 @@ and changes an approval check: expect the second form.
   27 of 33 FAIL (the 6 others are guards that already behave right); `node test/assistant-guards.test.mjs` exit 1
   ("FAIL: refused: 4. Delete the branch and its worktree"); `node test/assistant-todos.test.mjs` exit 1 ("after the
   restart: only the owner user item with the exact text goes"). GREEN: see "Last checkpoint".
-- Timing (scratch script, 20k/40k/80k characters): each new pattern grows linearly and stays at most 41 ms at 80k. The
-  slowest input is many “ marks (40k: about 0.8 s): `looseRelay`'s two strips, which are the same on origin/main (one
-  strip alone 384 ms at 40k), cost the same time without a relay header. Not changed in this branch.
+- Timing (scratch script, 20k/40k/80k characters): the round 4 timing inputs stay at most 41 ms at 80k. Correction
+  (review 5): not every pattern was linear; the pronoun rule tested the text before each "delete it" again, so
+  `'delete it '` repeated grew quadratically (400 000 characters: 5.9 s in review 5; 8.8 s in this chat on 9f36aef7).
+  The slowest input is many “ marks (40k: about 0.8 s): `looseRelay`'s two strips, which are the same on origin/main
+  (one strip alone 384 ms at 40k), cost the same time without a relay header. Not changed in this branch.
 
-## Last checkpoint (2026-11-26, after review round 4 fixes)
-- Review round 4 fixes committed on fix/error-review-20261125. Not pushed, not merged.
+## Review round 5 (independent, HEAD 9f36aef7): P1 0, P2 0, P3 3, P4 5 — fixed
+- P3 pronouns: `IT_NOUN` finds the nouns once (one global matchAll); a pointer walk gives each "it"/"them" the nearest
+  noun before it. A file word or a name such as index.js or 1.32.1 gives no kind; a branch or worktree word after in,
+  on, into, inside, from, under or of is no candidate. `'delete it '` repeated: 100k/200k/400k characters 923/3239/8784
+  ms on 9f36aef7, now 6/14/21 ms.
+- P4 pronouns: with no noun in the sentence, "it" takes the last noun of the sentence before ("- Merge the branch into
+  main\n- Then delete it"; a bare "4." line is skipped).
+- P3 Turkish: a sil/kaldır word with the question particle (mı, mi, mu, mü, also misin, miyiz, midir) is no word of
+  `TR_DELETE_OK` ("Dal ve geçici klasör silinebilir mi?" names nothing).
+- P3 Turkish: a clause of only "(ve|sonra|ardından|ayrıca) silinsin" joins every clause of its part before it ("dal
+  main'e alınsın, push edilsin ve silinsin" names the branch). Limit (ponytail): "dal kalsın, rapor yazılsın ve
+  silinsin" names the branch too.
+- P4 headers: a line of only a negation (do/does/must/should/will/can/may not, don't, never, avoid, not allowed,
+  forbidden, prohibited) and at most four words such as "do", "these", "steps", "the following" before ":" negates its
+  list lines up to a blank line or a line that is no list line. "Not allowed:" is in the list. Other words ("Don't
+  forget:", "Do not skip these steps:") make no header, so their list lines are read alone.
+- P4 remote words: after "on|from origin|the remote|remote|GitHub" the clause end or a connector must follow
+  ("Remove the branch from the remote list in the settings." passes; "Delete the branch from origin." is refused).
+- P4: `ASK_DET` "local and (the) remote"; merge-main: "no `merge-main`" and "no $merge-main" pass.
+- Known limits (no code, review 5):
+  - The load-time removal of the restart to-do also runs after a plugin reload without a DSH restart: when the code on
+    disk is the code that runs, the item goes, also when DSH itself did not restart.
+  - Not verified: the storage folder of the to-do list may be shared by the desktop and the web profiles; then one
+    profile's load can remove the item that the other profile's prompt asked for.
+- RED on 9f36aef7 (the tests of this round, index.js = 9f36aef7): a scratch script that runs each new input alone gave
+  22 of 30 FAIL (the 8 others are guards that already behave right); `node test/assistant-guards.test.mjs` exit 1
+  ("FAIL: refused: Fix index.js, merge the branch into main and push main, then delete it."). GREEN: see "Last
+  checkpoint".
+- Timing (scratch script, 20k/40k/80k characters, 17 new inputs: pronouns, headers, list lines, Turkish questions and
+  lists, "no" before merge-main, remote words): each grows linearly, at most 64 ms at 80k.
+
+## Last checkpoint (2026-11-26, after review round 5 fixes)
+- Review round 5 fixes committed on fix/error-review-20261125. Not pushed, not merged.
 - Last passing test command: `npm test` (exit 0); `node test/assistant-guards.test.mjs`, `node test/assistant.test.mjs`
   and `node test/assistant-todos.test.mjs` exit 0.
-- Open steps: review round 5 (another agent), then the merge into main under Furkan's approval of 2026-11-26. Live
+- Open steps: review round 6 (another agent), then the merge into main under Furkan's approval of 2026-11-26. Live
   copy and DSH restart: separate approvals.
 
 # Damon canvas like the HTML mockup + reply cards (branch feat/canvas-match-html-mockup, 2026-11-25)
