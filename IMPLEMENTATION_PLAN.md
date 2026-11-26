@@ -266,8 +266,35 @@ and changes an approval check: expect the second form.
 - Timing (scratch script, 20k/40k/80k characters, 4 inputs: the filler repeated, spaces after the filler, keep
   determiners, a long keep name): each grows linearly, at most 4 ms at 80k.
 
-## Last checkpoint (2026-11-27, after review round 10 fixes)
-- Review round 10 fixes committed on fix/error-review-20261125. Not pushed, not merged into main.
+## Review round 11 (independent, HEAD c4d0725c): P1 0, P2 0, P3 4, P4 4 — fixed
+- P3 keep rule: KEEP_SENTENCE takes plurals and ends its object at the clause end, so "Keep the branch protection
+  rules, merge the branch … Then delete it." asks again (a regression of the round 9 test).
+- P3 keep rule: it is tested on the cleaned sentence (`clean(prev).cmd`: Markdown * left out) with a bounded list-mark
+  prefix. A line that started with 80 000 spaces before "Then delete it" took 2937 ms on c4d0725c; now 3 ms.
+- P3 merge-main: a bare merge-main before gate, check, guard or kapı is a noun, not the skill ("Fix the merge-main gate
+  of chat_send …" with the gate approval passes).
+- P3 names: the direct object takes a name with "-", "_" or a digit before or after the noun (OBJECT_NAME: "the fix-x
+  branch", "the branch fix_2", "the 2026-11-25 worktree"); a new COMMAND_ASKS entry: a delete verb, a name with "/" or
+  in backticks, and "and its|the worktree" asks for both kinds.
+- P4: gh pr merge with -d or --delete-branch asks for the branch (gh pr merge --help: "Delete the local and remote
+  branch after merge").
+- P4: the merge filler takes any ASK_DET word ("Merge this PR fix/x", "Merge our changes from fix/x").
+- P4: the keep name slot also takes a name in backticks or one plain word ("Keep the release branch").
+- P4: docs/features.json, llms.txt and the comments next to each changed expression name the round 10 filler words and
+  these changes.
+- Design note (no change): the merge filler also reads "merge the changes from <path> into <path>, then delete it" as
+  a branch. This false refusal stays: the gate errs on the safe side.
+- The code matches the reviewer's scratch copy (.review11-fixed4-index.js); the only differences are comments, the
+  OBJECT_NAME constant and the place of the gh pr merge entry in COMMAND_ASKS.
+- RED on c4d0725c (the tests of this round, index.js = c4d0725c): a scratch script that runs each new input alone gave
+  19 of 30 FAIL (the 11 others are guards that already behave right); `node test/assistant-guards.test.mjs` exit 1
+  ("FAIL: refused: Then run `gh pr merge 12 --squash --delete-branch`.").
+- Timing (scratch script, 20k/40k/80k characters, 10 inputs: lines with long space runs, names with "-", gh pr merge,
+  merge-main gate, filler words, a name and its worktree, keep words and spaces): each grows linearly, at most 5 ms at
+  80k.
+
+## Last checkpoint (2026-11-27, after review round 11 fixes)
+- Review round 11 fixes committed on fix/error-review-20261125. Not pushed, not merged into main.
 - Last passing test command: `npm test` (exit 0); `node test/assistant-guards.test.mjs`, `node test/assistant.test.mjs`,
   `node test/assistant-todos.test.mjs` and `node test/tether-parity.test.mjs` exit 0.
 - Open steps: an independent review of the final diff (another agent); then the merge into main and the push (open,
