@@ -107,11 +107,35 @@ and changes an approval check: expect the second form.
   ("FAIL: refused: Can you delete the branch and its worktree after the merge?"); `node test/assistant.test.mjs` exit 1
   ("a newer version, the same index.js: the restart line with its version"). GREEN: see "Last checkpoint".
 
-## Last checkpoint (2026-11-26, after review round 3 fixes)
-- Review round 3 fixes committed on fix/error-review-20261125. Not pushed, not merged.
-- Last passing test command: `npm test` (exit 0); `node test/assistant-guards.test.mjs` exit 0;
-  `node test/assistant.test.mjs` exit 0.
-- Open steps: review round 4 (another agent), then the merge into main under Furkan's approval of 2026-11-26. Live
+## Review round 4 (independent, HEAD ce058d61): P1 0, P2 1, P3 6, P4 2 — fixed
+- P2 list lines: `SENTENCE_END` also ends a sentence at a line break before a list line (-, *, +, •, "4." or "4)") and
+  before a line that starts with an upper-case letter other than And, Or, Nor, But ("Do not delete the branch\nor remove
+  the worktree." stays one sentence).
+- P3 pronouns: "delete it" after a file word (`IT_THING`: files, scripts, logs, copies, notes, screenshots, outputs, a
+  name such as .env) counts nothing.
+- P3 merge-main: `$merge-main`, `/merge-main` or `merge-main`; not `merge_main` and not "no merge-main".
+- P3 speed: the rm entry takes at most 8 options of at most 20 characters from a word start (`rm -rm …` 20 000 times:
+  4451 ms on ce058d61, now 8 ms).
+- P3 Turkish: `TR_ONLY_DELETE` joins a clause of only "(ve|sonra|ardından|ayrıca) silinsin" to the clause before it.
+- P3 negations: ASK_NEG adds "no need to"; NEG_DIRECT accepts "ever" and "need|try|attempt|have|want to" before the verb.
+- P3 misses: ASK_END adds "but" and "on|from origin|the remote|remote|GitHub"; ASK_DET adds "local and remote".
+- P4: TR_DELETE_OK adds silinebilir, silinmeli, kaldırılabilir, kaldırılmalı.
+- P4 restart to-do: `RESTART_TODO`; installAssistantTodos (`changed` option, default codeChanged) removes the owner user
+  item with that exact text from each chat after `ready` when the code on disk is the code that runs (`restarted`
+  promise; a failed write keeps the item). Test: test/assistant-todos.test.mjs.
+- RED on ce058d61 (the tests of this round, index.js = ce058d61): a scratch script that runs each new input alone gave
+  27 of 33 FAIL (the 6 others are guards that already behave right); `node test/assistant-guards.test.mjs` exit 1
+  ("FAIL: refused: 4. Delete the branch and its worktree"); `node test/assistant-todos.test.mjs` exit 1 ("after the
+  restart: only the owner user item with the exact text goes"). GREEN: see "Last checkpoint".
+- Timing (scratch script, 20k/40k/80k characters): each new pattern grows linearly and stays at most 41 ms at 80k. The
+  slowest input is many “ marks (40k: about 0.8 s): `looseRelay`'s two strips, which are the same on origin/main (one
+  strip alone 384 ms at 40k), cost the same time without a relay header. Not changed in this branch.
+
+## Last checkpoint (2026-11-26, after review round 4 fixes)
+- Review round 4 fixes committed on fix/error-review-20261125. Not pushed, not merged.
+- Last passing test command: `npm test` (exit 0); `node test/assistant-guards.test.mjs`, `node test/assistant.test.mjs`
+  and `node test/assistant-todos.test.mjs` exit 0.
+- Open steps: review round 5 (another agent), then the merge into main under Furkan's approval of 2026-11-26. Live
   copy and DSH restart: separate approvals.
 
 # Damon canvas like the HTML mockup + reply cards (branch feat/canvas-match-html-mockup, 2026-11-25)

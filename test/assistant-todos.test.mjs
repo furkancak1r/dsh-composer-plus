@@ -380,6 +380,25 @@ assert.deepEqual((await call('GET')).body, { on: true }, 'GET without a chat: on
 const reread = todoStore(file); await reread.ready;
 assert.deepEqual(reread.of('s-a').map((i) => [i.text, i.owner]), [['Ece Hanım ile Excel doldurmak', 'user']]);
 
+// Error review 2026-11-25 (review 4, P4): the restart to-do that the restart line asks for. A Host that loads while its
+// code on disk is the code that runs (codeChanged() false) removes the owner user item "Senden: DSH'yi yeniden başlat"
+// (exact text) of each chat; a Host whose code on disk changed keeps it; other items stay.
+{
+  const rdir = await mkdtemp(join(tmpdir(), 'cp-todos-restart-'));
+  const items = (list) => ({ lists: { 's-a': list, 's-b': [{ id: 'dddddddd', text: "Senden: DSH'yi yeniden başlat", owner: 'user', created: 1 }] } });
+  const restart = { id: 'aaaaaaaa', text: "Senden: DSH'yi yeniden başlat", owner: 'user', created: 1 };
+  const others = [{ id: 'bbbbbbbb', text: "Senden: DSH'yi yeniden başlat", owner: 'agent', created: 2 }, { id: 'cccccccc', text: "Senden: DSH'yi yeniden başlat ve test et", owner: 'user', created: 3 }];
+  const host = (changed) => installAssistantTodos({ ...ctx, connection: { fetch: { register: () => () => {} } } }, home, { isAssistant: () => false, addTools: () => ({ remount() {}, off() {} }) }, { dir: rdir, changed: () => changed });
+  await writeFile(join(rdir, 'assistant-todos.json'), JSON.stringify(items([restart, ...others])));
+  let h = host(true); await h.ready; await h.restarted;
+  assert.deepEqual(h.store.of('s-a').map((i) => i.id), ['aaaaaaaa', 'bbbbbbbb', 'cccccccc'], 'the code on disk changed: the restart to-do stays');
+  h = host(false); await h.ready; await h.restarted;
+  assert.deepEqual(h.store.of('s-a').map((i) => i.id), ['bbbbbbbb', 'cccccccc'], 'after the restart: only the owner user item with the exact text goes');
+  assert.deepEqual(h.store.of('s-b'), [], 'in each chat');
+  assert.deepEqual(JSON.parse(await readFile(join(rdir, 'assistant-todos.json'), 'utf8')).lists['s-a'].map((i) => i.id), ['bbbbbbbb', 'cccccccc'], 'saved');
+  await rm(rdir, { recursive: true, force: true });
+}
+
 // Off: no tools, no section, no context, no item actions; the list stays in the file.
 assert.deepEqual((await call('POST', { on: false })).body, { on: false });
 assert.equal(JSON.parse(await readFile(join(dir, 'assistant-todos-switch.json'), 'utf8')).on, false);

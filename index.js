@@ -10519,12 +10519,13 @@ const ASK_VERB = String.raw`delet(?:e|ing)|remov(?:e|ing)|prun(?:e|ing)|drop(?:p
 const CLEAN_UP = String.raw`clean(?:ing)? +up`;
 // The direct object: at most three of these words ("the 7 merged branches"), an optional name with "/", then
 // "branch(es)" or "worktree(s)".
-const ASK_DET = String.raw`(?:the|this|that|these|those|its|their|our|your|local|remote|merged|old|stale|feature|both|all|\d{1,4})`;
+const ASK_DET = String.raw`(?:the|this|that|these|those|its|their|our|your|local(?: +(?:and|&) +remote)?|remote|merged|old|stale|feature|both|all|\d{1,4})`;
 const ASK_NAME = String.raw`[\w.-]{1,100}\/[\w./-]{1,200}`;
 const askObject = String.raw`(?:${ASK_DET} +){0,3}(?:${ASK_NAME} +)?(?:(branch(?:es)?)|(worktrees?(?: +(?:folders?|director(?:y|ies)))?))(?: +${ASK_NAME})?`;
-// After the object: the clause end, "and", "or", "locally", "on origin", "on the remote" or a time word. "Remove the
-// branch icon", "branch-specific", "the branch history" and "the debug code that this branch added" are not one.
-const ASK_END = String.raw`(?= *(?:$|[.,;:!?()\[\]"“”]|(?:and|or|nor|locally|remotely|on +(?:origin|the +remote|remote)|as|at|too|after|before|when|once|if|first|last|now|then|afterwards|later)\b))`;
+// After the object: the clause end, "and", "or", "but", "locally", "on|from origin|the remote|GitHub" or a time word.
+// "Remove the branch icon", "branch-specific", "the branch history", "the branch from the sidebar row" and "the debug code
+// that this branch added" are not one.
+const ASK_END = String.raw`(?= *(?:$|[.,;:!?()\[\]"“”]|(?:and|or|nor|but|locally|remotely|(?:on|from) +(?:origin|the +remote|remote|github)|as|at|too|after|before|when|once|if|first|last|now|then|afterwards|later)\b))`;
 // A second object joined by and|or|nor|& makes one list ("Delete the branch and the worktree"); a lone first object must
 // not be followed by such a word and a branch or worktree word, so "Remove the branch and worktree badges" is no request.
 const NO_SECOND = String.raw`(?! +(?:and|or|nor|&) +(?:${ASK_DET} +){0,3}(?:branch|worktree))`;
@@ -10542,15 +10543,18 @@ const COMMAND_ASKS = [
   [/\bgit +push +(?:[^ ;,]+ +){0,3}?(?:-d|--delete)(?![\w-])/gi, { branch: true }],
   [/\bgit +push +[^ ;,]+ +:[^ ;,]/gi, { branch: true }],
   [/\bgit +worktree +(?:remove|prune)\b/gi, { worktree: true }],
-  [/\brm +(?:-\w+ +)+[^ ;,]*\.worktrees\b/gi, { worktree: true }],
-  // The merge-main skill deletes the merged branch and its worktree (with or without $ or /; not "skills/merge-main").
-  [/(?<![\w./~-])[$/]?merge[-_]main\b/gi, { branch: true, worktree: true }],
+  // At most 8 options of at most 20 characters, from a word start (review 4: `rm -rm -rm …` was quadratic).
+  [/(?<![\w-])rm +(?:-\w{1,20} +){1,8}[^ ;,]*\.worktrees\b/gi, { worktree: true }],
+  // The merge-main skill deletes the merged branch and its worktree: $merge-main, /merge-main, merge-main (not
+  // "skills/merge-main", the chat_send parameter merge_main, or "no merge-main").
+  [/(?<![\w./~-])(?:[$/]merge[-_]main|(?<!\bno +)merge-main(?![\w-]))/gi, { branch: true, worktree: true }],
 ];
 // ", not /merge-main" and "not with $merge-main" are a contrast, not a request (review 3).
-const ASK_NEG = /\b(?:(?:do|does|did|must|should|will|can|could|would|may|need) +not(?: +ever)?|cannot|never|without|skip(?:ping)?|avoid(?:ing)?|not +(?:with|via|using))\b|, *not(?: +(?:with|via|using))?\b|n['’]t\b/gi;
-// Between a negation and a verb: nothing (or "run", "use" … and a backtick), or a list that ends with ",", "or" or "nor".
-// Tested on the trimmed gap, so a long run of spaces is read once (review 3).
-const NEG_DIRECT = /^(?:(?:run|use|invoke|call|apply)(?: +the)?)?(?: *`)?$/i;
+const ASK_NEG = /\b(?:(?:do|does|did|must|should|will|can|could|would|may|need) +not(?: +ever)?|cannot|never|without|skip(?:ping)?|avoid(?:ing)?|not +(?:with|via|using)|no +need +to)\b|, *not(?: +(?:with|via|using))?\b|n['’]t\b/gi;
+// Between a negation and a verb: nothing, "ever", "need|try|attempt|have|want to", "run|use … (the)" and a backtick, or
+// a list that ends with ",", "or" or "nor" ("Do not forget to delete" asks). Tested on the trimmed gap, so a long run of
+// spaces is read once (review 3).
+const NEG_DIRECT = /^(?:ever)?(?: *(?:need|try|attempt|have|want) +to)?(?: *(?:run|use|invoke|call|apply)(?: +the)?)?(?: *`)?$/i;
 const NEG_LIST = /(?:,|\bor|\bnor)(?: *`)?$/i;
 const NEG_BREAK = /\b(?:and|then|but|also)\b|[;:](?: |$)/i;
 // A question word (not can, could, would, will: "Can you delete the branch?" asks for it).
@@ -10558,6 +10562,12 @@ const QUESTION = /^ *(?:did|do|does|is|are|was|were|should|has|have|why|what|whi
 const blank = (s) => ' '.repeat(s.length);
 // A sentence without one of these words asks for no deletion: each check below needs one of them.
 const ASK_WORD = /delet|remov|prun|drop|clean|merge|git|rm|sil|kaldır/i;
+// "delete it" after one of these words is for that thing, not the branch (review 4: "Write a scratch script in the
+// worktree, run it, then delete it.").
+const IT_THING = /\b(?:files?|scripts?|logs?|cop(?:y|ies)|notes?|screenshots?|outputs?)\b|\S\.\w{1,5}\b/i;
+// A sentence ends at a blank line, after . ! ?, before a list line (-, *, +, •, "4." or "4)") or before a line that
+// starts with an upper-case letter that is not "And", "Or", "Nor" or "But" (review 4: list items without a period).
+const SENTENCE_END = /\n[ \t]*\n|(?<=[.!?])\s+|\n(?=[ \t]*(?:[-*+•]|\d{1,3}[.)])[ \t])|\n(?=[ \t]*(?!(?:And|Or|Nor|But)\b)\p{Lu})/u;
 /** The kinds that `text` asks to delete: a verb (delete, remove, prune, drop, clean up, also -ing) with "branch(es)" or
  * "worktree(s)" as its direct object, git branch -d, git push --delete or <remote> :<branch>, git worktree remove,
  * rm -r… on a .worktrees path, the merge-main skill (also in backticks), or a Turkish clause (turkishDeletion). Text in
@@ -10568,12 +10578,13 @@ const ASK_WORD = /delet|remov|prun|drop|clean|merge|git|rm|sil|kaldır/i;
  * branch" ask.
  * ponytail: these words only; a passive form ("the branch is deleted") is not found; "Do not wait, delete the branch"
  * reads as a negated list; a quoted example with ". " inside is split and can give a false refusal; "delete it" counts
- * the kinds that the sentence names anywhere before it ("Merge the branch, then delete it" counts a branch, also when
- * "it" is a file). Upgrade: a model check. */
+ * the kinds that the sentence names anywhere before it, unless a file word (IT_THING) comes before it ("Merge the
+ * branch, then delete it" counts a branch); a soft-wrapped line that starts with a capital name ("Do not delete the
+ * branch\nGitHub keeps it") ends the sentence. Upgrade: a model check. */
 const deletionAsks = (text) => {
   const kinds = {};
-  // A sentence ends at a blank line or after . ! ?; a single line break is a soft wrap (review 3).
-  for (const raw of text.split(/\n[ \t]*\n|(?<=[.!?])\s+/)) {
+  // A single line break that is no list line and no new upper-case sentence is a soft wrap (review 3, 4).
+  for (const raw of text.split(SENTENCE_END)) {
     if (!ASK_WORD.test(raw)) continue; // most sentences: no regular expression runs on them
     const s = raw.replace(/\*+/g, '').replace(/\s+/g, ' ');
     if (s.trimEnd().endsWith('?') && QUESTION.test(s)) continue;
@@ -10592,7 +10603,7 @@ const deletionAsks = (text) => {
       const gap = cmd.slice(from, Math.max(from, e.at));
       if (NEG_BREAK.test(gap)) active = false;
       if (!(active && (NEG_DIRECT.test(gap.trim()) || NEG_LIST.test(gap.trimEnd())))) {
-        if (e.kinds.it) addKinds(kinds, { branch: firstBranch >= 0 && firstBranch < e.at, worktree: firstWorktree >= 0 && firstWorktree < e.at });
+        if (e.kinds.it) { if (!IT_THING.test(words.slice(0, e.at))) addKinds(kinds, { branch: firstBranch >= 0 && firstBranch < e.at, worktree: firstWorktree >= 0 && firstWorktree < e.at }); }
         else addKinds(kinds, e.kinds);
         active = false;
       }
@@ -10605,10 +10616,11 @@ const deletionAsks = (text) => {
 // Only these forms name a deletion (review 2: "silmiyoruz", "silmeyeceğiz", "silinmeyecektir", "silmek yok", "silmeden"
 // do not); "silinir" is left out, as 12:58's "iş listesi kayıtları silinir".
 const TR_DELETE_OK = new Set(['sil', 'silin', 'siliniz', 'silsin', 'silsinler', 'silinsin', 'silinsinler', 'silinip', 'silip', 'silelim', 'silebilirsin',
-  'silebilirsiniz', 'silinecek', 'silinmesini', 'kaldır', 'kaldırın', 'kaldırınız', 'kaldırsın', 'kaldırılsın', 'kaldırılsınlar', 'kaldırılıp', 'kaldırıp',
-  'kaldırabilirsin', 'kaldırabilirsiniz', 'kaldırılacak', 'kaldırılmasını']);
+  'silebilirsiniz', 'silinecek', 'silinmesini', 'silinebilir', 'silinmeli', 'kaldır', 'kaldırın', 'kaldırınız', 'kaldırsın', 'kaldırılsın', 'kaldırılsınlar',
+  'kaldırılıp', 'kaldırıp', 'kaldırabilirsin', 'kaldırabilirsiniz', 'kaldırılacak', 'kaldırılmasını', 'kaldırılabilir', 'kaldırılmalı']);
 const TR_DELETE = /(?<![\p{L}\p{N}])(?:sil|kaldır)\p{L}*/giu;
 const TR_DELETE_ANY = /(?<![\p{L}\p{N}])(?:sil|kaldır)/iu;
+const TR_ONLY_DELETE = /^ *(?:(?:ve|sonra|ardından|ayrıca) +)?(?:sil|kaldır)\p{L}* *$/iu;
 const TR_VERB = /\p{L}s[ıiuü]n(?:l[ae]r)?(?![\p{L}\p{N}])/iu; // "kalsın", "alınsın", "edilsin"
 const TR_BRANCH = /(?<![\p{L}\p{N}])(?:dal(?:ı|ın|ını|lar|ları|ların|larını)?|branch(?:es|['’]\p{L}{1,8})?)(?![\p{L}\p{N}])/iu;
 /** The Turkish clauses of `text`: split at ; ! ? and a sentence end, then at ","; a comma part with no sil/kaldır word
@@ -10622,7 +10634,12 @@ const turkishClauses = (text) => {
     // geçici klasör silinsin" are two clauses (review 3).
     for (const piece of part.replace(/(?:(?<![\p{L}\p{N}])(?:sil|kaldır)\p{L}*|\p{L}s[ıiuü]n(?:l[ae]r)?)(?![\p{L}\p{N}])/giu, '$&,').split(',')) {
       joined = joined === '' ? piece : `${joined} ${piece}`;
-      if (TR_DELETE_ANY.test(piece) || TR_VERB.test(piece)) { out.push(joined); joined = ''; }
+      if (TR_DELETE_ANY.test(piece) || TR_VERB.test(piece)) {
+        // A clause that is only "(ve|sonra|ardından|ayrıca) silinsin" is the verb of the clause before it (review 4:
+        // "dal main'e alınsın ve silinsin" names the branch).
+        if (TR_ONLY_DELETE.test(joined) && out.length > 0) out[out.length - 1] += ` ${joined}`; else out.push(joined);
+        joined = '';
+      }
     }
     if (joined !== '') out.push(joined);
   }
@@ -10763,7 +10780,7 @@ export function recordSubagentPolicy(session, settings, assistantId, log = () =>
  * 17:46; 2026-11-18: a copy with the same version was not seen). The version names a release that changed other Host
  * files (tether/gateway/server.mjs, backup.mjs); the hash names a copy with the same version. */
 export const restartLine = (version, changed) => (version === undefined && !changed ? ''
-  : `\n- ${version === undefined ? `The Composer Plus code on disk changed after this dsh started (it runs Composer Plus ${PACKAGE.version})` : `Composer Plus ${version} is on disk, but this dsh still runs Composer Plus ${PACKAGE.version}`}: its new rules and checks work only after a dsh restart. Do not write that they work now; tell the user once that dsh needs a restart and add one owner user to-do "Senden: DSH'yi yeniden başlat" (once; remove it after the restart).`);
+  : `\n- ${version === undefined ? `The Composer Plus code on disk changed after this dsh started (it runs Composer Plus ${PACKAGE.version})` : `Composer Plus ${version} is on disk, but this dsh still runs Composer Plus ${PACKAGE.version}`}: its new rules and checks work only after a dsh restart. Do not write that they work now; tell the user once that dsh needs a restart and add one owner user to-do "${RESTART_TODO}" (once; remove it after the restart).`);
 /** Assistant (Host half): the switch route; while on, the `assistant` route, the tools, the approval and the section. */
 export function installAssistant(ctx, home, { dir = join(home, 'storages', 'dsh-composer-plus'), folder = join(homedir(), 'Assistant'), zone, installed = installedUpdate, changed = codeChanged } = {}) {
   const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
@@ -12585,7 +12602,7 @@ export function todoStore(file) {
     queue = done.catch(() => {});
     return done;
   };
-  return { ready, change, of: (id) => lists.get(id) ?? [] };
+  return { ready, change, of: (id) => lists.get(id) ?? [], ids: () => [...lists.keys()] };
 }
 
 /** The task cards that were dismissed in each chat (todo_list_remove with `task`, the panel's ×): `{chats: {<chat id>:
@@ -12608,8 +12625,10 @@ function dismissStore(file) {
   return { ready, add, of: (id) => new Set(chats[id] ?? []) };
 }
 
-/** Assistant to-do list (Host half). `assistant` is the handle of installAssistant. */
-export function installAssistantTodos(ctx, home, assistant, { dir = join(home, 'storages', 'dsh-composer-plus'), now = Date.now, outage } = {}) {
+/** The to-do that the restart line (restartLine) asks for. */
+export const RESTART_TODO = "Senden: DSH'yi yeniden başlat";
+/** Assistant to-do list (Host half). `assistant` is the handle of installAssistant. `changed`: codeChanged (for tests). */
+export function installAssistantTodos(ctx, home, assistant, { dir = join(home, 'storages', 'dsh-composer-plus'), now = Date.now, outage, changed = codeChanged } = {}) {
   const sw = mobileSwitch(join(dir, 'assistant-todos-switch.json'), true);
   const store = todoStore(join(dir, 'assistant-todos.json'));
   const summaries = summaryStore(join(dir, 'assistant-summary.json'));
@@ -12804,6 +12823,16 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
     mount.remount();
   };
   const ready = Promise.all([store.ready, summaries.ready, sw.read(), dismissed.ready]).then(([, , value]) => apply(value), () => apply(true));
+  // A Host that loads while its code on disk is the code that runs: dsh restarted, so the restart to-do of each chat goes
+  // (review 4: no prompt says that the restart happened). Only the owner user item with the exact text; a failed write
+  // keeps it.
+  const restarted = ready.then(async () => {
+    if (changed()) return;
+    for (const id of store.ids()) {
+      if (!store.of(id).some((i) => i.owner === 'user' && i.text === RESTART_TODO)) continue;
+      await store.change(id, (list) => ({ list: list.filter((i) => !(i.owner === 'user' && i.text === RESTART_TODO)) })).catch(() => {});
+    }
+  }).catch(() => {});
   ctx.effect?.(() => () => { on = false; fiber?.dispose?.(); fiber = undefined; mount.off(); }, 'dsh-composer-plus: assistant to-do list');
   let switching = ready;
   const view = (sessionId) => ({ on, ...(sessionId === undefined ? {} : { items: on ? store.of(sessionId) : [] }) });
@@ -13050,7 +13079,7 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
       } catch (error) { return json({ error: String(error?.message ?? error), ...view(sessionId) }, Number.isInteger(error?.status) ? error.status : 500); }
     },
   });
-  return { ready, store, tools, isOn: () => on, onSwitch: (fn) => { switched.add(fn); } };
+  return { ready, restarted, store, tools, isOn: () => on, onSwitch: (fn) => { switched.add(fn); } };
 }
 
 /* Morning summary (a setting of Assistant status panel, off by default): one dsh automation task, made through dsh's own
