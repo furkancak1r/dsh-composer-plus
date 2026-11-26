@@ -2,7 +2,17 @@
 
 Report: /Users/furkancakir/ai-maintenance/dsh-composer-plus/reports/2026-11-25/result.md (Phase 5).
 
-## Last checkpoint (2026-11-26 01:40, about 150 tool calls: the chat stops here)
+## Last checkpoint (2026-11-26 03:20, end of Phase 6)
+- HEAD dd51c15 + this plan commit (d4aaa36 running-filter fixed time; 9ca2e80 review fixes; dd51c15 docs). Report: result.md "Phase 6".
+- Review: review-guard-r1 (origin/main...d4aaa36) P1 0, P2 0, P3 3, P4 5: loop done; all fixed except the two that Auto review denied.
+- Last passing test commands: `npm test` exit 0 (dd51c15 tree); `PLAYWRIGHT=~/.dsh/local/playwright-mcp/node_modules/playwright node test/browser-project-picker.mjs <alpha.2 BIN> <rc.5 BIN>` PASS both; same for test/browser-running-filter.mjs PASS both.
+- Open steps:
+  1. Needs Furkan's chat approval (Auto review denied): client.js stack under dsh's panel without the 120px floor (ends above dsh's composer seat) + panel lookup by host.querySelector, no observers at the top place; package.json dsh.client.inject + @deepseek-ai/dsh-client-ui-session-status (tested on 4 dsh versions, edit taken back). After the change: npm test, card-stack and summary-resize on alpha.2 and rc.5, one review-guard round.
+  2. six-features step 2: cause found (Phase 6 item 4); fix not in scope (no code change asked).
+  3. subagent-running: Furkan chooses A/B/C.
+  4. Environment: chromium_headless_shell-1252 missing (3 tests), port 19390 used by the desktop app (mobile-connect).
+
+## Checkpoint (2026-11-26 01:40, about 150 tool calls: the chat stopped here)
 - HEAD 5e84499 + this plan commit. Done: status stack under dsh's docked Session panel (03dba22, Furkan chose "Panelin altına"); project search off by default where dsh has its own search (a774d6e); 1440 px check and screenshots (5e84499).
 - Last passing test commands: `npm test` (exit 0, a774d6e tree); `PLAYWRIGHT=<PW> node test/browser-card-stack.mjs <alpha.2 BIN> <rc.5 BIN>` PASS both.
 - Open steps (2026-11-26 02:05; rc.5 suite: 79 PASS, 4 FAIL environment only; npm pack --dry-run exit 0, 126 files):
