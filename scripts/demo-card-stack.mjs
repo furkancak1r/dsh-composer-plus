@@ -119,10 +119,17 @@ export async function fakeModel(calls = [], lang = 'tr') {
       // Kararlar (test/browser-card-stack.mjs step 10, the screenshots): "DEMO-DECISIONS" adds decision notes of the
       // user, three with options and one without. A message that starts with "Karar:" or "Not tamam:" is the dialog's.
       if (damonStep && newest.trim() === 'DEMO-DECISIONS') return step === 0 ? tools(DECISIONS.map(([text, options]) => ['todo_list_add', { text, owner: 'user', ...(options ? { options } : {}) }])) : say('[quiet]');
+      // "DEMO-DECISION-NEW <text>" adds one more decision (the dialog opens by itself for it: browser-card-stack step 11).
+      const fresh = damonStep ? /^DEMO-DECISION-NEW (.+)$/.exec(newest.trim()) : null;
+      if (fresh !== null) return step === 0 ? tools([['todo_list_add', { text: fresh[1], owner: 'user', options: ['Evet (Önerilen)', 'Hayır'] }]]) : say('[quiet]');
       if (/^(Karar|Not tamam|Decision|Note done):/.test(newest.trim())) return say('[quiet]');
       // Damon reply cards (test/browser-status-canvas.mjs): "DEMO-REPLY-CARD" gets one answer with a bold title, a Senden
       // line, a closed details section, an `onay` block and an option list (one card with Onayla and option buttons).
       if (damonStep && newest.trim() === 'DEMO-REPLY-CARD') return say(S.card);
+      // test/browser-reply-pages.mjs: "DEMO-REPLY <n>" gets a short made-up update (one card each).
+      const update = damonStep ? /^DEMO-REPLY (\d{1,3})$/.exec(newest.trim()) : null;
+      if (update !== null) return say(lang === 'en' ? `**Update ${update[1]}: the sample task is done.** Step ${update[1]} of the acme-web demo is complete; nothing real ran.`
+        : `**Güncelleme ${update[1]}: örnek iş bitti.** acme-web örneğinin ${update[1]}. adımı tamamlandı; gerçek bir iş yapılmadı.`);
       if (damonStep && newest.trim() === 'DEMO-AUTO-SETUP') {
         const at = new Date(Date.now() + 8000).toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
         // The answer repeats the `onay` block: a block counts only after your newest message.
