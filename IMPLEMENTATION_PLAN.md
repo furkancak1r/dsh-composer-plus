@@ -2,7 +2,43 @@
 
 Report: /Users/furkancakir/ai-maintenance/dsh-composer-plus/reports/2026-11-25/result.md (Phase 5).
 
-## Last checkpoint (2026-11-26 03:20, end of Phase 6)
+## Last checkpoint (2026-11-26 08:25, Phase 7 not started: the chat is over 150 tool calls)
+- HEAD 60bd467 + this plan commit. No code change since Phase 6.
+- Approval (Furkan, Assistant chat, 2026-11-26, exact): "Onaylıyorum: DSH veri gönderimi kapatma ve Composer Plus deploy
+  ürün listesi yedek alınarak masaüstü ayar dosyasına bir kez yazılsın; Composer Plus dsh 0.2.3 bakımında kartlar mesaj
+  kutusunun üstünde bitsin ve dsh durum paketi eklensin, testler ve review yapılsın, yalnız yerel commit; Splash motoru
+  bu Mac'e kurulup yerel modelle hız ve satranç testi yapılsın, yerel model sunucusu test için kapatılıp sonra yeniden
+  açılsın (canlı değil)". This chat's part: only the Composer Plus maintenance (the desktop settings file and Splash are
+  other agents' work).
+- Before measurement (HEAD 60bd467, dsh 0.2.3-alpha.2, headless, chromiumSandbox true, demo with 24 subagent rows, dsh's
+  fold opened; px from the top of the viewport):
+  - 1440x900: panel short 88–371, stack 379–732, Onayla 500–524 clickable; panel longest 88–758, stack 766–886 (120 px
+    floor), Onayla 887–911 NOT clickable (outside the viewport), input box 778–814, composer seat 770–900 (z 9, stack z 8).
+  - 1280x720 (left sidebar collapsed, else dsh does not dock): panel longest 88–578, stack 586–706, Onayla 707–731 NOT
+    clickable, input box 598–634, seat 590–720. Scrolling the stack's fixed part brings Onayla to 799–823 / 619–643
+    (clickable).
+  - Screenshot: /Users/furkancakir/Damon/Belgeler/Composer Plus/bakim-0-2-3-20261125/onayla-olcum-dsh-0.2.3-alpha.2-1280x720-panel-acik-en-uzun.png
+- Design fact for step 1 (measured): at its longest, dsh's panel ends 20 px above the input box top and 12 px above the
+  composer seat top in both sizes (758 vs 778/770; 578 vs 598/590) (dsh `.panel` max-height = conversation viewport height − composer height − 24px). So
+  only dropping the 120 px floor gives the stack 0 px (no Onayla). A stack under the panel that ends above the input box
+  AND keeps Onayla needs room taken from dsh's panel, which already scrolls (`overflow-y:auto`).
+- Open steps (Phase 7):
+  1. client.js: smallest change; candidate: while the stack is beside dsh's docked panel, cap that panel's max-height so
+     that the stack keeps about 120 px + 8 px gaps above the composer seat (dsh's panel scrolls in itself), and drop the
+     `max(120px, …)` floor so the stack ends at `100% - 168px`. Check it is a decision Damon accepts (it changes dsh's
+     panel height only in the Damon chat while the stack is under it). Unit check in test/assistant-todos-client.test.mjs
+     (CSS rule), browser check in test/browser-card-stack.mjs (longest panel: stack bottom ≤ input top, Onayla
+     elementFromPoint, both sizes).
+  2. package.json `dsh.client.inject` + `@deepseek-ai/dsh-client-ui-session-status` (Phase 6: card-stack PASS on 0.2.0-rc.2,
+     0.2.1-rc.2, 0.2.2-rc.5, 0.2.3-alpha.2 with it; dsh skips an inject name without a graph row). A unit check that
+     package.json lists it.
+  3. Full test set (`npm test` + browser suite on alpha.2 and rc.5), the after measurement (same probe as Phase 6 turn 2:
+     scripts/demo-card-stack.mjs copy with 20 extra subagents in pairs, measure at 1440x900 and 1280x720), one after
+     screenshot with a new name in bakim-0-2-3-20261125/ (delete nothing there).
+  4. review-guard in a separate subagent on origin/main...HEAD (diff is large: repeat until no P1/P2). Local commit only.
+- Last passing test command: `npm test` exit 0 (dd51c15 tree).
+
+## Checkpoint (2026-11-26 03:20, end of Phase 6)
 - HEAD dd51c15 + this plan commit (d4aaa36 running-filter fixed time; 9ca2e80 review fixes; dd51c15 docs). Report: result.md "Phase 6".
 - Review: review-guard-r1 (origin/main...d4aaa36) P1 0, P2 0, P3 3, P4 5: loop done; all fixed except the two that Auto review denied.
 - Last passing test commands: `npm test` exit 0 (dd51c15 tree); `PLAYWRIGHT=~/.dsh/local/playwright-mcp/node_modules/playwright node test/browser-project-picker.mjs <alpha.2 BIN> <rc.5 BIN>` PASS both; same for test/browser-running-filter.mjs PASS both.
