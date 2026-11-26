@@ -10513,7 +10513,9 @@ export function relayRefusal(text, events, inherited = 0, now = Date.now()) {
   let rest = ''; let at = 0;
   for (const m of relays) { rest += `${t.slice(at, m.index)}\n`; at = m.index + m[0].length; }
   const asked = deletionAsks(rest + t.slice(at)); const named = {};
-  for (const q of quotes) for (const clause of turkishClauses(q)) addKinds(named, turkishDeletion(clause));
+  // An approval names a deletion in English like a task text asks for one (review 9), and in Turkish (deletionAsks
+  // also reads the Turkish clauses).
+  for (const q of quotes) addKinds(named, deletionAsks(q));
   const what = [asked.branch && !named.branch && 'a branch', asked.worktree && !named.worktree && 'a worktree'].filter(Boolean).join(' and ');
   return what === '' ? undefined : deletionRefusal(what);
 }
@@ -10573,11 +10575,14 @@ const blank = (s) => ' '.repeat(s.length);
 const ASK_WORD = /delet|remov|prun|drop|clean|merge|git|rm|sil|kaldır/i;
 // "it" and "them" stand for the nearest noun before them: a file word or a name such as index.js or 1.32.1 (no kind),
 // "branch(es)" or "worktree(s)" that does not follow in|on|into|inside|from|under|of|to|for|with (group 1: no noun), or
-// a name with "/" or in backticks before "(back) into|onto" (group 4: a branch; not a name that ends in a file
-// extension). Review 4: "Write a scratch script in the worktree, run it, then delete it." asks nothing; review 5: "Fix
-// index.js, merge the branch into main, then delete it." asks for the branch; review 8: "Merge fix/x into main, then
-// delete it" asks for the branch, and folder, dir, cache and lock are file words.
-const IT_NOUN = new RegExp(String.raw`\b(?:files?|scripts?|logs?|cop(?:y|ies)|notes?|screenshots?|outputs?|folders?|dirs?|director(?:y|ies)|caches?|locks?)\b|(?<![\w./-])(\x60[^\x60]{1,200}(?<!\.[a-z]{1,5})\x60|${ASK_NAME}(?<!\.[a-z]{1,5}))(?= +(?:back +)?(?:into|onto)\b)|\.\w{1,5}\b|(\b(?:in|on|into|inside|from|under|of|to|for|with) +(?:(?:a|an|${ASK_DET}) +){0,3})?\b(?:(branch(?:es)?)|(worktrees?))\b`, 'gi');
+// a name with "/" or in backticks right after merge(d) or rebase(d) and before "(back) into|onto" (group 1: a branch; not
+// origin/ or upstream/, not a name that ends in a file extension). Review 4: "Write a scratch script in the worktree,
+// run it, then delete it." asks nothing; review 5: "Fix index.js, merge the branch into main, then delete it." asks for
+// the branch; review 8: "Merge fix/x into main, then delete it" asks for the branch, and folder, dir, cache and lock
+// are file words; review 9: "Copy test/fixtures into the worktree, … then delete it" and "Merge origin/main into the
+// branch, … then delete it" ask nothing. The lookahead [`\w.-] comes first, so the lookbehind runs only at the start of
+// a name, not at each space of a long run (that was quadratic).
+const IT_NOUN = new RegExp(String.raw`\b(?:files?|scripts?|logs?|cop(?:y|ies)|notes?|screenshots?|outputs?|folders?|dirs?|director(?:y|ies)|caches?|locks?)\b|(?=[\x60\w.-])(?<=\b(?:merge|rebase)d? +)(?!\x60?(?:origin|upstream)\/)(\x60[^\x60]{1,200}(?<!\.[a-z]{1,5})\x60|${ASK_NAME}(?<!\.[a-z]{1,5}))(?= +(?:back +)?(?:into|onto)\b)|\.\w{1,5}\b|(\b(?:in|on|into|inside|from|under|of|to|for|with) +(?:(?:a|an|${ASK_DET}) +){0,3})?\b(?:(branch(?:es)?)|(worktrees?))\b`, 'gi');
 // A branch or worktree word is that kind only before the clause end, a place word (also after "back") or is, are, was,
 // were, gets, got with merged, pushed, done, finished or ready, with an optional name between: a name with "/", "-",
 // "_" or a digit, a name in backticks, or "named" and a word ("the branch fix/x into main", "the branch `fix/x` into
@@ -10601,16 +10606,18 @@ const nounsOf = (cmd) => {
   return out;
 };
 // An "it" with no noun before it takes the last noun of the sentence before only when it starts its sentence or list
-// line, after at most a when/after/once/if/before/as/at clause with a comma (without a, an, any or some: such a clause
-// brings its own thing, "If a test leaves a scratch folder, delete it") and two of then, and, also, finally, afterwards,
-// next, lastly, please: "Then delete it", "2. Delete it", "When the push is done, delete it", "As the last step, delete
-// it", "Please delete it"; not "Furkan will delete it later" (review 6, 7, 8). A sentence before that starts with keep
-// or leave gives no noun ("Keep the worktree. When the benchmark finishes, delete it.").
-const IT_START = /^ *(?:[-+•]|\d{1,3}[.)])? *(?:(?:when|after|once|if|before|as|at)\b(?![^,.;:]{0,80}\b(?:a|an|any|some)\b)[^,.;:]{0,80}, *)?(?:(?:then|and|also|finally|afterwards|next|lastly|please),? +){0,2}/i;
-const KEEP_SENTENCE = /^ *(?:[-+•]|\d{1,3}[.)])? *(?:keep|leave)\b/i;
-// "Furkan will delete it": a third-person will, would, may, might or shall right before the verb states; "you will
-// delete it" asks (review 8). Tested on the 40 characters before the verb.
-const IT_STATED = /\b(?<!\byou +)(?:will|would|may|might|shall) +$/i;
+// line, after at most a when/after/once/before/as/at/if clause with a comma (an "if" clause without a, an, any or some:
+// such a clause brings its own thing, "If a test leaves a scratch folder, delete it") and two of then, and, also,
+// finally, afterwards, next, lastly, please: "Then delete it", "2. Delete it", "When a review round is clean, delete
+// it", "As a last step, delete it", "Please delete it"; not "Furkan will delete it later" (review 6, 7, 8, 9). A
+// sentence before that starts with keep or leave and the branch or worktree gives no noun ("Keep the worktree. When the
+// benchmark finishes, delete it."; "Keep the tests green, merge the branch … Then delete it." asks).
+const IT_START = /^ *(?:[-+•]|\d{1,3}[.)])? *(?:(?:when|after|once|before|as|at|if\b(?![^,.;:]{0,80}\b(?:a|an|any|some)\b))\b[^,.;:]{0,80}, *)?(?:(?:then|and|also|finally|afterwards|next|lastly|please),? +){0,2}/i;
+const KEEP_SENTENCE = /^ *(?:[-+•]|\d{1,3}[.)])? *(?:keep|leave) +(?:(?:the|its|this|that|both) +){0,2}(?:branch|worktree)/i;
+// "Furkan will delete it", "Furkan will then delete it": a third-person will, would, may, might or shall right before
+// the verb (or before then, later, also, probably) states; "you will delete it" asks (review 8, 9). Tested on the 40
+// characters before the verb.
+const IT_STATED = /\b(?<!\byou +)(?:will|would|may|might|shall)(?: +(?:then|later|also|probably))? +$/i;
 // A line that is only a negation and at most six of these words before ":" ("Do not:", "Never:", "Avoid these steps:",
 // "Not allowed:", "Do not do any of the following:") negates its list lines (review 5, 6). Other words ("Don't forget:",
 // "Do not skip these steps:") make no such header.

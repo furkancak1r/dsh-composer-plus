@@ -229,13 +229,36 @@ and changes an approval check: expect the second form.
 - Timing (scratch script, 20k/40k/80k characters, 10 inputs: merge names, open backticks, keep sentences, modal verbs,
   clauses with a or an, "is" repeated): each grows linearly, at most 15 ms at 80k.
 
-## Last checkpoint (2026-11-26, after review round 8 fixes)
-- Review round 8 fixes committed on fix/error-review-20261125. Not pushed, not merged into main.
+## Merge of origin/main (35c26517)
+- origin/main e1343314 merged with no conflict (git merged IMPLEMENTATION_PLAN.md, docs/features.json, llms.txt and
+  tether/FEATURES.md and kept both sides). `npm test` exit 0.
+
+## Review round 9 (independent, HEAD 35c26517): P1 0, P2 0, P3 2, P4 3 — fixed
+- P3: a name with "/" or in backticks before into|onto is a branch noun only right after merge(d) or rebase(d), and
+  not origin/ or upstream/ ("Copy test/fixtures into the worktree, … then delete it" and "Merge origin/main into the
+  branch, … then delete it" ask nothing). A lookahead before the lookbehind keeps it linear (without it, a long
+  blanked quote before the name took 822 ms at 80k characters; now 3 ms).
+- P3: the a/an/any/some rule only for an "if" clause ("After a successful push, delete it" and "As a last step,
+  delete it" ask).
+- P4: the keep rule only for keep or leave with the branch or worktree ("Keep the tests green, merge the branch …
+  Then delete it." asks).
+- P4: "Furkan will then delete it" (then, later, also, probably between) states.
+- P4: an English approval names a deletion through deletionAsks (which also reads the Turkish clauses); a negation or
+  a question names nothing. The typed-quote check still runs first. 20 approval quotes of 4000 characters: at most
+  14 ms.
+- RED on 35c26517 (the tests of this round, index.js = 35c26517): a scratch script that runs each new input alone gave
+  14 of 32 FAIL (the 18 others are guards that already behave right); `node test/assistant-guards.test.mjs` exit 1
+  ("FAIL: no request: Copy test/fixtures into the worktree, run the tests, then delete it."). GREEN: see "Last
+  checkpoint".
+- Timing (scratch script, 20k/40k/80k characters, 6 inputs: a long quote before a merge name, many merge words, keep
+  sentences, "will then", an "if" clause with "a"): each grows linearly, at most 4 ms at 80k.
+
+## Last checkpoint (2026-11-26, after review round 9 fixes)
+- Review round 9 fixes committed on fix/error-review-20261125. Not pushed, not merged into main.
 - Last passing test command: `npm test` (exit 0); `node test/assistant-guards.test.mjs`, `node test/assistant.test.mjs`,
   `node test/assistant-todos.test.mjs` and `node test/tether-parity.test.mjs` exit 0.
-- Open steps: merge origin/main into the branch and run the tests again; an independent review of the final diff
-  (another agent); then the merge into main and the push (open, not done). The branch and its worktree stay. Live
-  copy and DSH restart: not in this branch's work.
+- Open steps: an independent review of the final diff (another agent); then the merge into main and the push (open,
+  not done). The branch and its worktree stay. Live copy and DSH restart: not in this branch's work.
 
 # Damon reply cards: time order, text cursor, chat toggle icon, Tether cards (branch fix/chat-card-order-tether, 2026-11-26)
 
