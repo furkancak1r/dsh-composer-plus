@@ -243,9 +243,7 @@ and changes an approval check: expect the second form.
 - P4: the keep rule only for keep or leave with the branch or worktree ("Keep the tests green, merge the branch …
   Then delete it." asks).
 - P4: "Furkan will then delete it" (then, later, also, probably between) states.
-- P4: an English approval names a deletion through deletionAsks (which also reads the Turkish clauses); a negation or
-  a question names nothing. The typed-quote check still runs first. 20 approval quotes of 4000 characters: at most
-  14 ms.
+- P4 (reverted in review round 10, see there): an English approval named a deletion through deletionAsks.
 - RED on 35c26517 (the tests of this round, index.js = 35c26517): a scratch script that runs each new input alone gave
   14 of 32 FAIL (the 18 others are guards that already behave right); `node test/assistant-guards.test.mjs` exit 1
   ("FAIL: no request: Copy test/fixtures into the worktree, run the tests, then delete it."). GREEN: see "Last
@@ -253,8 +251,23 @@ and changes an approval check: expect the second form.
 - Timing (scratch script, 20k/40k/80k characters, 6 inputs: a long quote before a merge name, many merge words, keep
   sentences, "will then", an "if" clause with "a"): each grows linearly, at most 4 ms at 80k.
 
-## Last checkpoint (2026-11-26, after review round 9 fixes)
-- Review round 9 fixes committed on fix/error-review-20261125. Not pushed, not merged into main.
+## Review round 10 (independent, HEAD f6631814): P2 1, P3 1, P4 1 — fixed
+- P2: the round 9 change made an English approval name a deletion through deletionAsks, so the task-text rules read
+  an approval that names the merge-main skill ("chat_send'deki merge-main kapısı düzeltilsin …") as a deletion of the
+  branch and the worktree. Reverted to the line of 35c26517: only a Turkish approval names a deletion
+  (turkishClauses + turkishDeletion). The round 9 text in docs/features.json and llms.txt is removed.
+- P3: IT_NOUN: "the changes from", "the PR", "the pull request" or "the branch" may come between merge|rebase and the
+  name ("Merge the PR fix/x into main …, then delete it" asks for the branch).
+- P4: KEEP_SENTENCE takes the determiners and names of a direct object (ASK_DET up to three times, an optional
+  ASK_NAME): "Keep your branch", "Keep the fix/x branch", "Keep the local branch".
+- RED on f6631814 (the tests of this round, index.js = f6631814): a scratch script that runs each new input alone gave
+  8 of 13 FAIL (the 5 others are earlier inputs that already behave right); `node test/assistant-guards.test.mjs`
+  exit 1 ("FAIL: no request: Keep your branch and its worktree. When the benchmark finishes, delete it.").
+- Timing (scratch script, 20k/40k/80k characters, 4 inputs: the filler repeated, spaces after the filler, keep
+  determiners, a long keep name): each grows linearly, at most 4 ms at 80k.
+
+## Last checkpoint (2026-11-27, after review round 10 fixes)
+- Review round 10 fixes committed on fix/error-review-20261125. Not pushed, not merged into main.
 - Last passing test command: `npm test` (exit 0); `node test/assistant-guards.test.mjs`, `node test/assistant.test.mjs`,
   `node test/assistant-todos.test.mjs` and `node test/tether-parity.test.mjs` exit 0.
 - Open steps: an independent review of the final diff (another agent); then the merge into main and the push (open,

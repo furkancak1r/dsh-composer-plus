@@ -10513,16 +10513,16 @@ export function relayRefusal(text, events, inherited = 0, now = Date.now()) {
   let rest = ''; let at = 0;
   for (const m of relays) { rest += `${t.slice(at, m.index)}\n`; at = m.index + m[0].length; }
   const asked = deletionAsks(rest + t.slice(at)); const named = {};
-  // An approval names a deletion in English like a task text asks for one (review 9), and in Turkish (deletionAsks
-  // also reads the Turkish clauses).
-  for (const q of quotes) addKinds(named, deletionAsks(q));
+  for (const q of quotes) for (const clause of turkishClauses(q)) addKinds(named, turkishDeletion(clause));
   const what = [asked.branch && !named.branch && 'a branch', asked.worktree && !named.worktree && 'a worktree'].filter(Boolean).join(' and ');
   return what === '' ? undefined : deletionRefusal(what);
 }
 export const deletionRefusal = (what) => `Composer Plus → Assistant: this text asks to delete ${what}, but no relayed approval names that deletion. Remove the deletion step, or replace it with "Keep the branch and its worktree.", or ask the user for an approval that names the deletion.`;
 const addKinds = (to, kinds) => { to.branch ||= kinds.branch === true; to.worktree ||= kinds.worktree === true; return to; };
 /* The deletion check of relayRefusal: the kinds (branch, worktree) that the task text outside the relayed quotes asks to
- * delete, against the kinds that a relayed approval names in Turkish. No regular expression has nested unbounded groups. */
+ * delete, against the kinds that a relayed approval names. Only a Turkish approval names a deletion (turkishDeletion);
+ * an English approval names none (review 10: the task-text rules read "merge-main" in an approval as a deletion). No
+ * regular expression has nested unbounded groups. */
 const ASK_VERB = String.raw`delet(?:e|ing)|remov(?:e|ing)|prun(?:e|ing)|drop(?:ping)?`;
 // "Clean up the worktree" can mean its files (review 3): "clean up" counts only with a branch object.
 const CLEAN_UP = String.raw`clean(?:ing)? +up`;
@@ -10580,9 +10580,10 @@ const ASK_WORD = /delet|remov|prun|drop|clean|merge|git|rm|sil|kaldır/i;
 // run it, then delete it." asks nothing; review 5: "Fix index.js, merge the branch into main, then delete it." asks for
 // the branch; review 8: "Merge fix/x into main, then delete it" asks for the branch, and folder, dir, cache and lock
 // are file words; review 9: "Copy test/fixtures into the worktree, … then delete it" and "Merge origin/main into the
-// branch, … then delete it" ask nothing. The lookahead [`\w.-] comes first, so the lookbehind runs only at the start of
-// a name, not at each space of a long run (that was quadratic).
-const IT_NOUN = new RegExp(String.raw`\b(?:files?|scripts?|logs?|cop(?:y|ies)|notes?|screenshots?|outputs?|folders?|dirs?|director(?:y|ies)|caches?|locks?)\b|(?=[\x60\w.-])(?<=\b(?:merge|rebase)d? +)(?!\x60?(?:origin|upstream)\/)(\x60[^\x60]{1,200}(?<!\.[a-z]{1,5})\x60|${ASK_NAME}(?<!\.[a-z]{1,5}))(?= +(?:back +)?(?:into|onto)\b)|\.\w{1,5}\b|(\b(?:in|on|into|inside|from|under|of|to|for|with) +(?:(?:a|an|${ASK_DET}) +){0,3})?\b(?:(branch(?:es)?)|(worktrees?))\b`, 'gi');
+// branch, … then delete it" ask nothing; review 10: "the changes from", "the PR", "the pull request" or "the branch" may
+// come between merge and the name. The lookahead [`\w.-] comes first, so the lookbehind runs only at the start of a
+// name, not at each space of a long run (that was quadratic).
+const IT_NOUN = new RegExp(String.raw`\b(?:files?|scripts?|logs?|cop(?:y|ies)|notes?|screenshots?|outputs?|folders?|dirs?|director(?:y|ies)|caches?|locks?)\b|(?=[\x60\w.-])(?<=\b(?:merge|rebase)d? +(?:(?:the +)?(?:changes +from|pr|pull +request|branch) +)?)(?!\x60?(?:origin|upstream)\/)(\x60[^\x60]{1,200}(?<!\.[a-z]{1,5})\x60|${ASK_NAME}(?<!\.[a-z]{1,5}))(?= +(?:back +)?(?:into|onto)\b)|\.\w{1,5}\b|(\b(?:in|on|into|inside|from|under|of|to|for|with) +(?:(?:a|an|${ASK_DET}) +){0,3})?\b(?:(branch(?:es)?)|(worktrees?))\b`, 'gi');
 // A branch or worktree word is that kind only before the clause end, a place word (also after "back") or is, are, was,
 // were, gets, got with merged, pushed, done, finished or ready, with an optional name between: a name with "/", "-",
 // "_" or a digit, a name in backticks, or "named" and a word ("the branch fix/x into main", "the branch `fix/x` into
@@ -10613,7 +10614,9 @@ const nounsOf = (cmd) => {
 // sentence before that starts with keep or leave and the branch or worktree gives no noun ("Keep the worktree. When the
 // benchmark finishes, delete it."; "Keep the tests green, merge the branch … Then delete it." asks).
 const IT_START = /^ *(?:[-+•]|\d{1,3}[.)])? *(?:(?:when|after|once|before|as|at|if\b(?![^,.;:]{0,80}\b(?:a|an|any|some)\b))\b[^,.;:]{0,80}, *)?(?:(?:then|and|also|finally|afterwards|next|lastly|please),? +){0,2}/i;
-const KEEP_SENTENCE = /^ *(?:[-+•]|\d{1,3}[.)])? *(?:keep|leave) +(?:(?:the|its|this|that|both) +){0,2}(?:branch|worktree)/i;
+// The keep sentence takes the determiners and names of a direct object ("Keep your branch", "Keep the fix/x branch",
+// "Keep the local branch"; review 10).
+const KEEP_SENTENCE = new RegExp(String.raw`^ *(?:[-+•]|\d{1,3}[.)])? *(?:keep|leave) +(?:${ASK_DET} +){0,3}(?:${ASK_NAME} +)?(?:branch|worktree)`, 'i');
 // "Furkan will delete it", "Furkan will then delete it": a third-person will, would, may, might or shall right before
 // the verb (or before then, later, also, probably) states; "you will delete it" asks (review 8, 9). Tested on the 40
 // characters before the verb.
