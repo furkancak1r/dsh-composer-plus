@@ -210,11 +210,12 @@ await section.setFeature('mobileConnect', true);
 assert.equal(section.mobile.getSnapshot().restart, true);
 assert.equal(section.mobile.getSnapshot().on, false, 'the switch goes back');
 assert.equal(status.t({ mobile: section.mobile, t }).c[0], 'mobile.restart');
-// dsh's login URL: Connection's authenticatedUrl (before 0.2.2-rc.2), else the token entry of `webserver/entry-url`.
+// dsh's login URL: Connection's authenticatedUrl (up to 0.2.2-rc.5), else the token entry of `webserver/entry-url`.
 {
   const webServer = { port: 4321 };
   const seen = [];
-  const webCtx = { webServer, emit: (self, name, base, entries) => { seen.push([self, name, base]); entries.push({ label: 'other', url: base }, { label: 'dsh web', url: `${base}?token=abc` }); } };
+  // Another listener's entry that is not a URL must not hide dsh's token entry.
+  const webCtx = { webServer, emit: (self, name, base, entries) => { seen.push([self, name, base]); entries.push({ label: 'broken', url: 'not a url' }, { label: 'other', url: base }, { label: 'dsh web', url: `${base}?token=abc` }); } };
   assert.equal(dshLoginUrl({ connection: { authenticatedUrl: (b) => `${b}/?token=old` } }, webCtx), 'http://127.0.0.1:4321/?token=old');
   assert.equal(dshLoginUrl({ connection: {} }, webCtx), 'http://127.0.0.1:4321/?token=abc');
   assert.deepEqual(seen, [[webServer, 'webserver/entry-url', 'http://127.0.0.1:4321/']], 'emitted with the WebServer as this');

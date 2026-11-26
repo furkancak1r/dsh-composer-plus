@@ -876,15 +876,15 @@ export function unreadStore(file) {
   };
 }
 
-/** dsh's login URL (launch token) on loopback, for Tether's gateway and Remote computers. dsh 0.2.2-rc.2+ (upgrade guide
- * connection-page-peer) moved it out of Connection: the token plugin adds it to `webserver/entry-url`, which dsh emits with
- * the WebServer as `this`. Older dsh: `ctx.connection.authenticatedUrl`. */
+/** dsh's login URL (launch token) on loopback, for Tether's gateway and Remote computers. dsh 0.2.3 (upgrade guide
+ * v0.2.2-rc.2/connection-page-peer; 0.2.2-rc.5 still has the old method) moved it out of Connection: the token plugin
+ * adds it to `webserver/entry-url`, which dsh emits with the WebServer as `this`. Older dsh: `ctx.connection.authenticatedUrl`. */
 export function dshLoginUrl(ctx, webCtx) {
   const base = `http://127.0.0.1:${webCtx.webServer.port}`;
   if (typeof ctx.connection?.authenticatedUrl === 'function') return ctx.connection.authenticatedUrl(base);
   const entries = [];
   webCtx.emit(webCtx.webServer, 'webserver/entry-url', `${base}/`, entries);
-  const url = entries.map((e) => e?.url).find((u) => typeof u === 'string' && new URL(u).searchParams.has('token'));
+  const url = entries.map((e) => e?.url).find((u) => typeof u === 'string' && URL.canParse(u) && new URL(u).searchParams.has('token'));
   if (url === undefined) throw new Error('no dsh login URL');
   return url;
 }

@@ -94,9 +94,25 @@ try {
         await dshMenu.getByRole('menuitem', { name: 'billing-api', exact: true }).click();
         await page.waitForFunction(() => document.querySelector('[class*="_heroWorkspaceRow"] > button[class*="_workspace"]')?.textContent.includes('billing-api'));
         assert.equal(await page.locator('[data-composer-plus-project-search]').count(), 0);
+        // The menu alone does not prove "off" (review 1): the Settings row must be unchecked and carry the native note.
+        const settings = page.getByRole('button', { name: 'Settings', exact: true });
+        if (await settings.isVisible()) await settings.click();
+        else { await page.getByRole('button', { name: 'Account menu', exact: true }).click(); await page.getByRole('menuitem', { name: /^Settings/ }).click(); }
+        await page.getByText('Composer Plus', { exact: true }).click();
+        const sw = page.locator('[data-composer-plus-settings]').getByRole('switch', { name: 'Project search in a new chat' }); await sw.waitFor({ timeout: 10000 });
+        assert.equal(await sw.isChecked(), false, 'Settings: the switch is off');
+        // The note of this row: the nearest ancestor of the switch that holds a note, before one holds two switches or notes.
+        const note = await sw.evaluate((el) => {
+          for (let p = el.parentElement; p !== null; p = p.parentElement) {
+            if (p.querySelectorAll('[role="switch"]').length > 1 || p.querySelectorAll('[data-composer-plus-native]').length > 1) return null;
+            const n = p.querySelector('[data-composer-plus-native="native"]'); if (n !== null) return n.textContent;
+          }
+          return null;
+        });
+        assert.match(note ?? '', /built in/, 'Settings: the native note on this row');
         assert.deepEqual(errors, [], 'no browser exceptions');
         passed = true;
-        console.log(`PASS ${bin}: dsh's own workspace search; Composer Plus adds no box (off by default), dsh's search picks, no page errors`);
+        console.log(`PASS ${bin}: dsh's own workspace search; Composer Plus adds no box, its switch is off with the native note, dsh's search picks, no page errors`);
         continue;
       }
       await page.keyboard.press('Escape'); await pause(200);
