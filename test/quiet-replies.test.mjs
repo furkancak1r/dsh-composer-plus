@@ -202,6 +202,13 @@ for (const { steps, push } of JSON.parse(readFileSync(new URL('./fixtures/quiet-
       : { seq: 2 + i, type: 'assistant/message', data: { message: { content: s.map(block) } } })), { seq: 20, type: 'turn/end', data: { reason: { kind: 'completed' } } }];
   assert.equal(damonPushWords(events) ?? null, push, `Damon's push, steered: ${JSON.stringify(steps)}`);
 }
+// Item C of 2026-11-27 (review 1): a message with two identical text blocks pushes its text once (client.js answerText,
+// Tether dropRepeatedText; the iOS PushTextTests read the same case).
+{ const twice = [{ seq: 0, type: 'turn/start' }, { seq: 1, type: 'user/message', data: { source: { kind: 'composer-plus-assistant-news' }, content: [block('news')] } },
+    { seq: 2, type: 'assistant/message', data: { message: { content: [block('think'), block('**Rapor hazır.** Ayrıntı.'), block('**Rapor hazır.** Ayrıntı.')] } } }, { seq: 3, type: 'turn/end', data: { reason: { kind: 'completed' } } }];
+  assert.equal(damonPushWords(twice), '**Rapor hazır.** Ayrıntı.', 'two identical text blocks: the text once');
+  twice[2].data.message.content = [block('A.'), block('B.')];
+  assert.equal(damonPushWords(twice), 'A.B.', 'other texts stay'); }
 // The notification body never shows `[quiet]` (dsh's turnOutline keeps the turn's last text, also after a real reply).
 const tr = (k) => k;
 for (const reply of ['[quiet]', ' [QUIET] ']) assert.equal(attentionBody('done', undefined, reply, tr), 'notify.done', JSON.stringify(reply));

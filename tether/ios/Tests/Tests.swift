@@ -2878,6 +2878,9 @@ final class PushTextTests: XCTestCase {
                 }
             XCTAssertEqual(damonWords(log, reason: "completed"), t["push"] as? String, "\(steps)")
         }
+        // Item C of 2026-11-27 (review 1): a message with two identical text blocks pushes its text once (test/quiet-replies.test.mjs).
+        let twice = ev("assistant/message", ["message": ["content": [["type": "reasoning", "text": "Look."], ["type": "text", "text": "**Rapor hazır.** Ayrıntı."], ["type": "text", "text": "**Rapor hazır.** Ayrıntı."]]]])
+        XCTAssertEqual(damonWords([ev("turn/start"), twice], reason: "completed"), "**Rapor hazır.** Ayrıntı.")
         // A failed turn: the DSH error alert only. A stopped turn: its words, never a partial text or [quiet].
         let cut = ev("assistant/message", ["interrupted": true, "message": ["content": [["type": "text", "text": "Half a sent"]]]])
         XCTAssertNil(damonWords([ev("turn/start"), ev("assistant/message", ["message": ["content": [["type": "text", "text": "Deploy failed."]]]])], reason: "error"))

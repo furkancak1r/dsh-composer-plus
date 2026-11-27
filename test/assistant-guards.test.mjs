@@ -400,8 +400,18 @@ await check('item 6: a reference to a block of the previous answer that it does 
   say('damon', 'Önceki yanıtımdaki kod bloğunu kopyala.');
   assert.deepEqual(await has(/refers to/)(), [], 'the previous answer has a code block');
   say('damon', '~~~\nnot\n~~~');
-  say('damon', 'Önceki yanıttaki blokta her şey var.');
+  say('damon', 'Önceki yanıttaki kod blokta her şey var.');
   assert.deepEqual(await has(/refers to/)(), [], 'a ~~~ fence counts too');
+  // Review 1 (P3): a fence inside a callout box or a list item is a code block of the previous answer.
+  for (const prev of ['> [!DETAILS] Komutlar\n> ```bash\n> ollama list\n> ```', '1. Kur:\n   ```bash\n   brew install ollama\n   ```', '- ```bash\n  ls\n  ```']) {
+    say('damon', prev);
+    say('damon', 'Önceki yanıtımdaki kod bloğunu kopyala.');
+    assert.deepEqual(await has(/refers to/)(), [], `a fence in ${JSON.stringify(prev.slice(0, 14))}`);
+  }
+  // Review 1 (P3): the correction that the note asks for gives the block itself: no second note.
+  say('damon', 'Düz bir yanıt.');
+  say('damon', 'Önceki yanıtımdaki kod bloğunda değil, işte burada:\n\n```text\nOllama ve LM Studio kurulu.\n```');
+  assert.deepEqual(await has(/refers to/)(), [], 'an answer that gives the block itself');
   // An onay reference needs an onay fence.
   say('damon', 'Komut:\n\n```bash\nnpm test\n```');
   say('damon', 'Önceki yanıtımdaki onay bloğunun butonuna bas.');
@@ -422,10 +432,12 @@ await check('item 6: a reference to a block of the previous answer that it does 
   }
   // Not a reference: inside code or quotes, another sentence, another word.
   for (const text of ['```text\nönceki yanıtımdaki kod bloğunda\n```', 'Furkan "önceki yanıtındaki kod bloğu" dedi.', '> önceki yanıtımdaki kod bloğunda',
-    'Önceki yanıtımda hata vardı. Kod bloğu burada.', 'Önceki mesajımdaki kod bloğunda.', 'Yukarıdaki kod bloğunda.', 'Önceki yanıtımda yanlış bir saat vardı.']) {
+    'Önceki yanıtımda hata vardı. Kod bloğu burada.', 'Önceki mesajımdaki kod bloğunda.', 'Yukarıdaki kod bloğunda.', 'Önceki yanıtımda yanlış bir saat vardı.',
+    // Review 1 (P2): a bare "blok" is another word.
+    'Önceki yanıtımdaki ayrıntı bloğunda her şey var.', 'Önceki yanıtımda hesap bloke oldu dedim.', 'Önceki yanıtta yol blokajı vardı.', 'Önceki yanıttaki bloğu kopyala.']) {
     assert.equal(host.blockRef(text), undefined, `not a reference: ${JSON.stringify(text)}`);
   }
-  for (const [text, onay] of [['Bir önceki yanıtımdaki kod bloğunda', false], ['önceki yanıttaki bloğu kopyala', false], ['Önceki yanıtımda verdiğim onay bloğuna bas', true], ['ÖNCEKİ YANITIMDAKİ KOD BLOĞU', false]]) {
+  for (const [text, onay] of [['Bir önceki yanıtımdaki kod bloğunda', false], ['önceki yanıttaki kod bloğunu kopyala', false], ['Önceki yanıtımda verdiğim onay bloğuna bas', true], ['ÖNCEKİ YANITIMDAKİ KOD BLOĞU', false]]) {
     assert.equal(host.blockRef(text)?.onay, onay, `a reference: ${text}`);
   }
   { const t = performance.now(); host.blockRef(`${'önceki yanıtımdaki '.repeat(20000)} x`); assert.ok(performance.now() - t < 300, 'a long text stays fast'); }
@@ -455,6 +467,10 @@ await check('item 7: a hands-on "Senden:" step that an agent can do', async () =
   for (const text of ['Senden: onay butonuna bas.', "Senden: Onayla'ya bas.", 'Senden: bir seçeneğe tıkla.', 'Senden: görüntüye bak.', "Senden: DSH'yi yeniden başlat.",
     "Auto review bu adımı reddetti.\n\nSenden: komutu Terminal'e yapıştır.", 'Senden: Terminal\'de çalıştır (parola ister).', "Senden: Touch ID ile onaylayıp Terminal'de çalıştır.",
     'Ajan bunu çalıştıramıyor: oturum sende.\n\nSenden: komutu çalıştır.', 'Senden: yalnız sen girebildiğin için portala gir ve dene.',
+    // Review 1 (P3): more reasons, one each.
+    "Ajan bunu yapamaz: VPN sende.\n\nSenden: komutu Terminal'e yapıştır.", 'Ajan bu betiği çalıştıramaz.\n\nSenden: komutu çalıştır.',
+    'Ajan sunucuya erişemez.\n\nSenden: dosyayı kaydet.', "Ajanın SAP ekranına erişimi yok.\n\nSenden: Depo Talebi Oluştur'u bir kez dene.",
+    "AUTO REVIEW bu çağrıyı durdurdu.\n\nSenden: Terminal'e yapıştır.", "Senden: sorguyu Sorgu Yöneticisi'nde kaydet.",
     'Senden bir şey gerekmiyor.', '```text\nSenden: Terminal\'e yapıştır.\n```', '> Senden: dosyayı kaydet.',
     "Senden: Terminal'e yapıştır.\n\nSenden: onay butonuna bas."]) {
     say('damon', text);
@@ -478,7 +494,10 @@ await check('item 8: an agent report with a "Not verified" part', async () => {
   assert.deepEqual(notesOf(await step('damon', [report])), [], 'once per report');
   assert.equal(notesOf(await step('damon', [relay('r1', 'Done.\n\n**Doğrulanmadı:** the cause of the timeout.')])).length, 1, 'an agent message, in Turkish');
   assert.equal(notesOf(await step('damon', [notice('n2', 'Not verified: the port.'), relay('r2', '### NOT VERIFIED\n- x')])).length, 1, 'two reports in one step: one note');
-  for (const text of ['Everything is verified with the test output.', '```\nNot verified\n```', 'The log says not verified.', 'Doğrulandı: testler geçti.'])
+  assert.equal(notesOf(await step('damon', [notice('n4', '## Not verified\nNone of the logs show the cause.')])).length, 1, '"None of …" is a claim, not an empty part');
+  for (const text of ['Everything is verified with the test output.', '```\nNot verified\n```', 'The log says not verified.', 'Doğrulandı: testler geçti.',
+    // Review 1 (P4): an empty "Not verified" part.
+    '## Not verified\nNone.', 'Not verified: none', '**Doğrulanmadı:** yok', '## Not verified\n\n- —\n', 'Not verified: nothing.', '### Doğrulanmadı\n- Yok'])
     assert.deepEqual(notesOf(await step('damon', [notice(`n-${text}`, text)])), [], `no note: ${JSON.stringify(text)}`);
   assert.deepEqual(notesOf(await step('damon', [{ ...typedMsg, id: 'u9', content: [{ type: 'text', text: '## Not verified\n- x' }] }])), [], 'your own message is not an agent report');
   assert.deepEqual(notesOf(await step('s-web', [notice('n3', '## Not verified\n- x')])), [], 'another chat: no note');

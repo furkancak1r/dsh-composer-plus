@@ -28,6 +28,16 @@ agent). Not in scope: live copy, release, tag, npm publish, DSH restart, other r
   approve-button, reply-cards and assistant exit 1. Mutations (each rule removed alone in that copy): all red.
 - Green: node test/assistant-guards.test.mjs, approve-button, reply-cards, assistant; npm test (see last checkpoint).
 
+## Review 1 (on 51333eef: P1 0, P2 2, P3 5, P4 1; all fixed)
+- D: only a step done with SQL ("SQL ile", "SQL'le", "SQL üzerinden"); any word that starts with "oku" is read only; five
+  code-change blocks that only name SQL are negative tests. B: no bare "blok"; fences inside a callout or a list item
+  count; no note on an answer that gives the block itself. G: "değil", "hariç", "dokunmadan", "sonra", "ayrı" in the next
+  three words keep the live copy out. E: more reasons (yapamaz, çalıştıramaz, erişemez, erişimi yok, AUTO REVİEW case,
+  Sorgu Yöneticisi). A: "P0, P1 or P2". F: an empty "Not verified" part gets no note. Push words (damonPushWords, Tether
+  damonWords) read two identical text blocks once.
+- Red: the new tests on 51333eef fail (assistant-guards items 6-8, approve-button, assistant, quiet-replies); each fix put
+  back alone fails its test. Green: npm test exit 0, build-docs --check exit 0, iOS 131 tests 0 failures.
+
 ## Open
 - Damon's review-guard round, then merge into main and push (standing approval). Expect conflicts with
   fix/duplicate-reply-cards in client.js (answerText is near its hushedShown code), Core.swift and tether/FEATURES.md.
