@@ -90,7 +90,11 @@ tether/FEATURES.md, test/*.mjs, scripts/demo-card-stack.mjs, package.json (test:
     not changed here); the next full run and 10 repeats of that test passed: not reproduced, not verified as flaky.
   - Review 1 (4472823a): P1 0, P2 0, P3 1, P4 4; all fixed in the next commit (canvas row click test, guard test red
     without the guard, .cp-sm-link contrast, dead selector, unused attribute, Tether sheet closes when the summary goes).
-  - Open: review round 2 (no P1/P2 needed; fix P3/P4 of the last round), merge into main, push, CI, screenshots.
+  - Review 2 (824e4ecc): P1 0, P2 0, P3 1 (origin/main moved), P4 3; fixed in the next commit; origin/main 189fc00c
+    merged in c580c74e (features.json: main's "429, 500, 503 or 504" kept; LANGUAGE_PACKS, llms.txt, READMEs regenerated).
+  - Last passing (c580c74e): `npm test` exit 0; iOS 131/0; browser-summary-cards, -status-refresh, -assistant-todos,
+    -status-canvas, -card-stack PASS on 0.2.0-rc.2, 0.2.1-rc.2, 0.2.2-rc.5 (TMPDIR=$PWD/build/t).
+  - Open: review round 3 (running), merge into main, push, CI, screenshots of the merged main.
 
 # Error review 2026-11-26: AIProxy 500/504 resume and guess-word note (branch fix/error-review-20261126)
 
