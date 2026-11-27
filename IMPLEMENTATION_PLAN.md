@@ -27,7 +27,8 @@ name, body = its text). It opens with one click from the place where the summary
    opens the window. Waiting, late, error and Try again stay in the row as today. No new text button.
 2. (Changed by Damon, 2026-11-27, after review 3.) The answer to Get summary opens the window by itself, once per request
    (state `ask` goes to `done`), unless at that moment the focus is in a text field (the message box), dsh asks something,
-   another dialog or menu is open (also a Kararlar peek of the same draw), the row was hidden while it waited, or the
+   another dialog or menu is open (also a Kararlar peek of the same draw), the row was hidden while it waited, you left the Damon
+   chat while it waited (review 6), the page is hidden or the chat is covered (dsh's fullscreen right panel), or the
    request was late before the summary came: then only the row shows. Every other summary (a chat request, the
    morning summary of a scheduled task) opens only the row. Tether has no Get summary button: no change on the phone, the
    difference is in tether/FEATURES.md.
@@ -142,6 +143,21 @@ tether/FEATURES.md, test/*.mjs, scripts/demo-card-stack.mjs, package.json (test:
       2. Then steps 3-5 of the first HANDOVER (fetch; merge origin/main if it moved; merge --no-ff into main in ../../;
          push; CI; screenshots with the merge short SHA; keep the branch and worktree).
       3. Delete build/t scratch files (doc-*.mjs, tether-doc.mjs, run-browser.sh, *.log) at the end.
+  - Third chat (2026-11-27 17:43–18:2x):
+    - `npm test` exit 0 on 770be15c (log build/t/npm-test-s3.log). No Swift file changed after 6a5ab3b1: no iOS run needed.
+    - Hidden Damon chat check (owner's deepening item 1). Code (dsh 0.2.2-rc.5, read-only): AppFrame.tsx MainPanel renders
+      the keyed `main` slot with `entryKey: panelId ?? 'conversation'` (one entry: a global panel replaces the conversation);
+      ConversationMainPanel renders one `conversation.content` for the selected chat; 0.2.0-rc.2 and 0.2.1-rc.2 lib/client.js
+      have the same `renderSlot("main", …, { entryKey: … ?? "conversation" })`. Browser (0.2.2-rc.5, new step 6 of
+      browser-summary-cards, commit 0f74722a): Get summary, then the Task board panel or another chat before the answer:
+      the Damon panel is not in the page while away, no window opens away or after coming back (only the row). PASS
+      without a client change, so no client fix (a fix was drafted and dropped: not needed).
+    - Keyboard: steps 1, 3 and 5 of browser-summary-cards cover it (focus into the window, Tab stays in it, Esc closes it,
+      the focus goes back to the open icon); PASS on 0.2.2-rc.5 in this chat.
+    - BLOCKED: Auto review denied the run of the 5 browser tests on the 3 dsh versions (reason: a `git stash drop` in the
+      same call; the stash `summary-onscreen-fix` (stash@{0}) holds the dropped draft fix of client.js and stays). The
+      owner must allow the browser runs (and, if wanted, dropping that stash) in the chat.
+    - Review 6 (0f74722a): running in a separate subagent.
 
 # Quiet turns: hide the in-between chat rows too (branch fix/hide-quiet-turn-chat-rows, 2026-11-27)
 

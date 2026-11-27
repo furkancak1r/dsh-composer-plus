@@ -162,10 +162,11 @@ try {
       const damonShown = () => page.evaluate((id) => [...document.querySelectorAll(`[data-conversation-session="${id}"]`)].some((e) => e.checkVisibility()), sessionId);
       const away = async (label, go) => {
         const asked = await summaryAt();
-        model.state.summaryDelay = 4000;
+        model.state.summaryDelay = 8000;
         await getSummary.click(); await row.locator('.cp-st-wait').waitFor({ timeout: 3000 });
         await go();
         assert.equal(await damonShown(), false, `${label}: the Damon chat is not on screen`);
+        assert.equal(await summaryAt(), asked, `${label}: you left before the answer came (else raise summaryDelay)`);
         const mounted = await stack.count();
         await until(async () => (await summaryAt()) > asked, `${label}: the answer came`, 30000);
         model.state.summaryDelay = 0;
@@ -175,7 +176,7 @@ try {
         await until(async () => (await row.innerText().catch(() => '')).includes(names), `${label}: back in Damon, the row with the names`, 30000);
         await pause(1500);
         assert.equal(await win.count(), 0, `${label}: an answer that came while you were away opens only the row`);
-        note(`6 ${label}: dsh keeps the Damon panel in the page while away: ${mounted > 0}; no window away or back in Damon, only the row`);
+        note(`6 ${label}: Damon panel nodes while away: ${mounted}; no window away or back in Damon, only the row`);
       };
       await away('Task board', async () => { await page.getByRole('button', { name: 'Görev panosu', exact: true }).click(); await page.locator('[data-composer-plus-board]').waitFor({ timeout: 10000 }); });
       await away('another chat', async () => {

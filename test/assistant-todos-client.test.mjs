@@ -339,6 +339,26 @@ find(dTree, (n) => n.t === 'button' && n.p.className === 'cp-st-link')[0].p.onCl
   summary = { at: askedAt, projects: [{ project: 'acme-web', text: 'Menu.' }] }; await panelProps.store.load('s-assistant'); askedAt = null;
   panel(); runEffects(rt.effects()); tree = panel(); delete document.querySelectorAll;
   assert.equal(summaryWin(tree), undefined, 'with another dialog or menu on screen, the answer opens only the row');
+  // Review 6. You leave the Damon chat while it waits (dsh unmounts the panel), come back, then the answer comes: only the row.
+  askedAt = NOW + 5004; await panelProps.store.askSummary('s-assistant');
+  { const n = cleanups.length; panel(); runEffects(rt.effects()); for (const off of cleanups.splice(n)) off(); }
+  assert.equal(panelProps.store.of('s-assistant').ask.away, true, 'the unmount marks the request that waits');
+  rt.clear(); panel(); runEffects(rt.effects());
+  summary = { at: askedAt, projects: [{ project: 'acme-web', text: 'Away.' }] }; await panelProps.store.load('s-assistant'); askedAt = null;
+  panel(); runEffects(rt.effects()); tree = panel();
+  assert.equal(summaryWin(tree), undefined, 'after you left the chat while it waited, the answer opens only the row');
+  // dsh's fullscreen right panel covers the chat (it stays mounted under it), or the page is hidden: only the row.
+  const hit = { tag: 'in-chat' };
+  Object.assign(body, { getBoundingClientRect: () => ({ left: 0, top: 0, right: 800, bottom: 600 }), contains: (n) => n === hit });
+  for (const [what, setup] of [['inside', () => { document.elementFromPoint = () => hit; }], ['covered', () => { document.elementFromPoint = () => ({ tag: 'fullscreen-panel' }); }],
+    ['hidden page', () => { document.elementFromPoint = () => hit; document.visibilityState = 'hidden'; }]]) {
+    askedAt = NOW + 5005 + what.length; await panelProps.store.askSummary('s-assistant'); setup();
+    summary = { at: askedAt, projects: [{ project: 'acme-web', text: what }] }; await panelProps.store.load('s-assistant'); askedAt = null;
+    panel(); runEffects(rt.effects()); tree = panel(); document.visibilityState = 'visible';
+    if (what === 'inside') { assert.ok(summaryWin(tree), 'the chat on screen: the answer opens the window'); summaryWin(tree).p.onClose(); await new Promise((r) => setTimeout(r, 5)); tree = panel(); }
+    else assert.equal(summaryWin(tree), undefined, `${what}: the answer opens only the row`);
+  }
+  delete document.elementFromPoint; delete body.getBoundingClientRect; delete body.contains;
   // A summary from another day does not show (the card says only Summary, no names, no window).
   summary = { at: NOW - 86400000 * 2, projects: [{ project: 'old-proj', text: 'Old.' }] }; await panelProps.store.load('s-assistant');
   assert.doesNotMatch(text(find(panel(), (n) => n.p?.className === 'cp-st-summary')[0]), /old-proj/, 'only today\'s summary');

@@ -3824,7 +3824,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
               const from = (seqs.get(id) ?? 0) + 1;
               const summary = of(id).summary;
               const ready = summary !== null && summary.at >= data.asked;
-              patch(id, { ask: Object.freeze({ state: ready ? 'done' : 'waiting', asked: data.asked, from, quiet: of(id).ask?.quiet }) });
+              patch(id, { ask: Object.freeze({ state: ready ? 'done' : 'waiting', asked: data.asked, from, quiet: of(id).ask?.quiet, away: of(id).ask?.away }) });
               clearTimeout(waits.get(id)); waits.delete(id);
               if (!ready) {
                 waits.set(id, setTimeout(() => { waits.delete(id); const a = of(id).ask; if (a?.state === 'waiting' && a.asked === data.asked) patch(id, { ask: Object.freeze({ ...a, state: 'late' }) }); }, STATUS_SUMMARY_WAIT_MS));
@@ -3837,6 +3837,12 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
           if (run !== runs) return false;
           patch(id, { ask: Object.freeze({ state: 'error', error: failure }) });
           return true;
+        },
+        /** The chat's panel went (dsh shows another chat or a panel: it unmounts the chat body): the answer to a request that
+         * waits now opens only the row (a new Get summary starts without the mark). */
+        away(id) {
+          const ask = of(id).ask;
+          if ((ask?.state === 'asking' || ask?.state === 'waiting') && ask.away !== true) patch(id, { ask: Object.freeze({ ...ask, away: true }) });
         },
         /** Close the summary card: it stays hidden until the next Get summary or the next morning summary (a request that
          * waits goes on unseen). */
@@ -4459,6 +4465,14 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
     }
     /** The element is in the page and drawn (not hidden by CSS or a closed parent). */
     const onScreen = (el) => el != null && el.isConnected !== false && (el.checkVisibility?.() ?? (el.getClientRects?.().length ?? 0) > 0);
+    /** Another surface covers the element (`el`; for example dsh's fullscreen right panel over the chat body): the element at
+     * the middle of its part in the viewport is not in it. False where the page has no elementFromPoint. */
+    const covered = (doc, el) => {
+      const r = el?.getBoundingClientRect?.();
+      if (r == null || typeof doc?.elementFromPoint !== 'function') return false;
+      const hit = doc.elementFromPoint((Math.max(r.left, 0) + Math.min(r.right, globalThis.innerWidth ?? r.right)) / 2, (Math.max(r.top, 0) + Math.min(r.bottom, globalThis.innerHeight ?? r.bottom)) / 2);
+      return hit == null || el.contains?.(hit) !== true;
+    };
     const POPUPS = 'dialog[open], [role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [aria-modal="true"]';
     /** A dialog or menu on screen (`except`: not this one). */
     const popupShown = (doc, except = null) => [...(doc?.querySelectorAll?.(POPUPS) ?? [])].some((el) => el !== except && except?.contains?.(el) !== true && onScreen(el));
@@ -5099,17 +5113,20 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       React.useLayoutEffect(() => { if (!canvas || !drawn) return undefined; host.setAttribute?.(CANVAS_ATTR, 'open'); return () => host.removeAttribute?.(CANVAS_ATTR); }, [host, canvas, drawn]);
       // The answer to your Get summary (Damon, 2026-11-27) opens the summary window by itself, once per request, while this
       // panel shows (an answer that came before it mounted opens nothing), unless you closed the row while it waited, the
-      // request was late (a later summary of a chat request or the morning), you type (the focus is in a text field: the
-      // message box), dsh asks something, or another dialog or menu is open (also a Kararlar peek of the same draw:
-      // `decideNow`): then only the row shows. Other summaries (a chat request, the morning summary) open only the row.
-      const answered = state.ask?.state === 'done' && state.ask.late !== true ? state.ask.asked : null;
+      // request was late (a later summary of a chat request or the morning), you left the Damon chat while it waited (dsh
+      // unmounted this panel: `away`), the page is hidden or the chat is covered (dsh's fullscreen right panel keeps it
+      // mounted under the panel: `covered`), you type (the focus is in a text field: the message box), dsh asks something,
+      // or another dialog or menu is open (also a Kararlar peek of the same draw: `decideNow`): then only the row shows.
+      // Other summaries (a chat request, the morning summary) open only the row.
+      const answered = state.ask?.state === 'done' && state.ask.late !== true && state.ask.away !== true ? state.ask.asked : null;
       const answeredSeen = React.useRef(answered);
       const decideNow = React.useRef(decideOpen); decideNow.current = decideOpen;
+      React.useEffect(() => () => store.away(sessionId), [sessionId]);
       React.useEffect(() => {
         if (answered === null || answeredSeen.current === answered) return;
         answeredSeen.current = answered;
         const doc = globalThis.document;
-        if (!state.shown || asked !== '' || decideNow.current !== false || popupShown(doc)
+        if (!state.shown || asked !== '' || decideNow.current !== false || doc?.visibilityState !== 'visible' || covered(doc, host) || popupShown(doc)
           || doc?.activeElement?.closest?.('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) return;
         setSummaryOpen(true);
       }, [answered]);
