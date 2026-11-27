@@ -26,8 +26,9 @@ name, body = its text). It opens with one click from the place where the summary
    `status.openSummary`), the existing × (hide), and one line with the project names. A click on the row or the icon
    opens the window. Waiting, late, error and Try again stay in the row as today. No new text button.
 2. (Changed by Damon, 2026-11-27, after review 3.) The answer to Get summary opens the window by itself, once per request
-   (state `ask` goes to `done`), unless at that moment the focus is in a text field (the message box), another dialog or
-   menu is open, or the row was hidden while it waited: then only the row shows. Every other summary (a chat request, the
+   (state `ask` goes to `done`), unless at that moment the focus is in a text field (the message box), dsh asks something,
+   another dialog or menu is open (also a Kararlar peek of the same draw), the row was hidden while it waited, or the
+   request was late before the summary came: then only the row shows. Every other summary (a chat request, the
    morning summary of a scheduled task) opens only the row. Tether has no Get summary button: no change on the phone, the
    difference is in tether/FEATURES.md.
 3. Reuse, no second dialog system: `SummaryDialog` renders the same native `<dialog>` with DECIDE_ATTR (DECIDE_CSS: size,
@@ -88,7 +89,7 @@ tether/FEATURES.md, test/*.mjs, scripts/demo-card-stack.mjs, package.json (test:
 - 2026-11-27 10:4x (phases 2-4 done): code, texts, docs, Tether in 10e05fc7.
   - Passing: `npm test` exit 0; iOS 129 tests, 0 failures (testSummaryCards); browser-summary-cards, browser-status-refresh,
     browser-assistant-todos PASS on 0.2.0-rc.2, 0.2.1-rc.2, 0.2.2-rc.5; browser-status-canvas, browser-card-stack PASS x3.
-  - Decision taken (Decision 2): the window opens only from a click (row or open icon); a new summary opens only the row.
+  - Decision taken (Decision 2, replaced on 2026-11-27 by Damon: see Decision 2 above): the window opened only from a click.
   - Merged origin/main ee06f990 (fix/hide-quiet-only-turns) in 4472823a: tether/FEATURES.md rows and plan sections kept
     from both sides, llms.txt rebuilt. iOS: one run had testDamonQuietTurnScreen red (" [quiet]" vs ""; a test from main,
     not changed here); the next full run and 10 repeats of that test passed: not reproduced, not verified as flaky.
@@ -116,6 +117,31 @@ tether/FEATURES.md, test/*.mjs, scripts/demo-card-stack.mjs, package.json (test:
        `TEST_RUNNER_SHOT_DIR=<folder> TEST_RUNNER_SHOT_NAME=ozet-<sha>-tether.png xcodebuild … test-without-building
        -only-testing:DSHMobileTests/DamonParityTests/testSummaryCards`.
     5. Keep the branch and its worktree. No live copy, release, npm publish, DSH restart or iPhone install.
+  - Second chat (2026-11-27 14:19–17:4x, ~150 tool calls): steps 1-2 of that HANDOVER are done; new decision done.
+    - 5b94d7d5: Damon's decision (Decision 2 above): Get summary's answer opens the window by itself. Tether: no Get summary
+      button, no code change, the difference in tether/FEATURES.md. browser-summary-cards steps 1, 4, 5 (keyboard only,
+      1 and 8 projects with the longest texts, Tab stays in the modal, a new summary updates the open window).
+    - Review 4 (5b94d7d5): P1 0, P2 0, P3 1, P4 2; fixed in 7316103e (no auto-open after a late request, while dsh asks,
+      with a Kararlar peek of the same draw; test texts).
+    - 6a5ab3b1: merged origin/main cd1ff110 (release 1.33.0, fix/hide-quiet-turn-chat-rows); conflicts in this file and
+      tether/FEATURES.md, both sides kept.
+    - Review 5 (6a5ab3b1): P1 0, P2 0, P3 0, P4 3; fixed in the commit after this entry (the 13 `how` texts, the Tether row
+      and Decision 2 name all 4 cases; unit test for the popup guard, red without it; this checkpoint).
+    - test/browser-assistant-todos.mjs: step 2 "nothing was sent" was flaky on the branch AND on origin/main cd1ff110 (run
+      in a detached worktree: 1 of 3 runs red): Project memory's background review call counted as a send. The fake
+      model no longer counts that call; 2 runs x 3 dsh versions PASS after it.
+    - Last passing (6a5ab3b1 + the review 5 fixes, before the commit): `npm test` exit 0 (6a5ab3b1);
+      `node test/assistant-todos-client.test.mjs` ok; iOS 131 tests, 0 failures, 2 skipped (6a5ab3b1, result bundle
+      tether/build/ios-test-6a5ab3b1.xcresult; testDamonQuietTurnScreen passed); browser-summary-cards, -status-refresh,
+      -status-canvas, -card-stack PASS on 0.2.0-rc.2, 0.2.1-rc.2, 0.2.2-rc.5 (6a5ab3b1); browser-assistant-todos PASS x3
+      (with the memory-review filter). Command: build/t/run-browser.sh is a scratch script; use the Checks section above.
+    - HANDOVER 2 (open steps, in order):
+      1. Run `npm test` on the new HEAD (docs changed after the last run), then review-guard round 6 on
+         `git diff origin/main...HEAD` in a separate subagent. The diff is > 100 lines and > 3 files: repeat until a round
+         has no P1/P2, fix the P3/P4 of the last round, run the tests. Owner rule: merge only after a clean round.
+      2. Then steps 3-5 of the first HANDOVER (fetch; merge origin/main if it moved; merge --no-ff into main in ../../;
+         push; CI; screenshots with the merge short SHA; keep the branch and worktree).
+      3. Delete build/t scratch files (doc-*.mjs, tether-doc.mjs, run-browser.sh, *.log) at the end.
 
 # Quiet turns: hide the in-between chat rows too (branch fix/hide-quiet-turn-chat-rows, 2026-11-27)
 

@@ -333,6 +333,12 @@ find(dTree, (n) => n.t === 'button' && n.p.className === 'cp-st-link')[0].p.onCl
   assert.ok(find(tree, (n) => n.portal?.t?.name === 'DecisionDialog')[0], 'the Kararlar peek is open');
   assert.equal(summaryWin(tree), undefined, 'with the Kararlar peek of the same draw, the answer opens only the row');
   find(tree, (n) => n.portal?.t?.name === 'DecisionDialog')[0].portal.p.onClose(); await new Promise((r) => setTimeout(r, 5)); tree = panel();
+  // Another dialog or menu is on screen (dsh's own, a "…" menu) when the answer comes: only the row (review 5).
+  askedAt = NOW + 5003; await panelProps.store.askSummary('s-assistant');
+  document.querySelectorAll = () => [{ isConnected: true, checkVisibility: () => true }];
+  summary = { at: askedAt, projects: [{ project: 'acme-web', text: 'Menu.' }] }; await panelProps.store.load('s-assistant'); askedAt = null;
+  panel(); runEffects(rt.effects()); tree = panel(); delete document.querySelectorAll;
+  assert.equal(summaryWin(tree), undefined, 'with another dialog or menu on screen, the answer opens only the row');
   // A summary from another day does not show (the card says only Summary, no names, no window).
   summary = { at: NOW - 86400000 * 2, projects: [{ project: 'old-proj', text: 'Old.' }] }; await panelProps.store.load('s-assistant');
   assert.doesNotMatch(text(find(panel(), (n) => n.p?.className === 'cp-st-summary')[0]), /old-proj/, 'only today\'s summary');

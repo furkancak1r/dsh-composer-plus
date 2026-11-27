@@ -71,7 +71,9 @@ const fake = createServer((req, res) => {
     const toolMsgs = msgs.slice(msgs.findLastIndex(isOwn) + 1).filter((m) => m.role === 'tool');
     const after = toolMsgs.length > 0;
     const result = after ? textOf(toolMsgs.at(-1).content) : '';
-    calls.push({ newest, system, context, tools, after, result });
+    // Project memory's review is a background call after a turn, not a message of the user: "nothing was sent" does not
+    // count it (it came at random times and made the check flaky, also on main cd1ff110).
+    if (!/^You keep the long-term memory/.test(system)) calls.push({ newest, system, context, tools, after, result });
     if (/Remember: buy milk/.test(newest) && !after) return tool('todo_list_add', { text: 'Buy milk', owner: 'user' });
     if (/Remember: call the bank/.test(newest) && !after) return tool('todo_list_add', { text: 'Call the bank', owner: 'user' });
     if (/^Do this for me: Call the bank$/.test(newest.trim()) && !after) return tool('todo_list_add', { text: 'Call the bank', owner: 'agent' });
