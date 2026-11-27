@@ -450,16 +450,43 @@ and changes an approval check: expect the second form.
   .review15-findings.txt, .review16-findings.txt and the lead probe files gives the same result as on 77b1534b.
 - Timing: each grows linearly, at most 41 ms (a first run at 20k).
 
-## Last checkpoint (2026-11-27, after the review round 17 fixes)
-- Round 14 to 17 fixes committed on fix/error-review-20261125. Rounds 15, 16 and 17 had no P1/P2; their P3/P4 are
-  fixed. Not pushed, not merged into main.
+## Review round 18 (independent, HEAD 36d3a815): P1 0, P2 0, P3 7, P4 11 — NOT fixed (handover)
+- Full report and inputs (untracked, in the worktree root): `.review18-report.md`, `.review18-findings.txt`; code copies
+  `.review18-index.js` (36d3a815) and `.review18-prev-index.js` (77b1534b).
+- The round 17 fixes are right for 215 of 217 lines of .review15/16/17-findings.txt (the two others are documented
+  limits). But round 17 added regressions against 77b1534b:
+  - P3-1 PLAIN_NAME open slot takes a verb after "and" ("Delete the logs and inspect branch"); P3-2 the six-word
+    .worktrees/ path rule takes "and open|cd .worktrees/x"; P3-3 a condition clause before "or|nor" ends a negated list
+    ("Do not merge, if CI is red, or delete the branch"); P3-4 the runs|for|before merge-main exemptions hide "The agent
+    runs merge-main", "Go for merge-main"; P3-5 the find filter list passes "find .worktrees -type d -delete"; P3-6
+    WORKTREE_PATH needs a name, so "trash .worktrees/*" passes.
+  - P4-1 FOLDER whole names refuse dist-info, build-artifacts; P4-2 stop list misses empty, nested, first …; P4-3 the
+    NOT_OBJECT words are not in the stop list ("Remove this from branch"); P4-4 "merge-main.Then" reads as a file;
+    P4-5 "merge-main is the next step" passes; P4-6 a path before "and the temporary folder" is a branch.
+- New phrasing (both versions): P3-7 a double-quoted gh api DELETE path; P4-7 more Turkish negatives (çalıştırmayın,
+  yapılmasın); P4-8 more git push forms; P4-9 rm of a file inside a worktree; P4-10 stop-list words that are real names
+  ("the main branch"); P4-11 "else-if branch".
+- Trend: rounds 14-18 had P1 0 and P2 0 each; P3 3/8/5/5/7, P4 5/14/6/6/11. Each round of word-list fixes gives new
+  phrasings and some regressions. The code note already names a model check as the upgrade.
+
+## Last checkpoint (2026-11-27, after review round 18; the chat stops at about 150 tool calls)
+- Round 14 to 17 fixes committed on fix/error-review-20261125 (HEAD 36d3a815 before this plan commit). Round 18 findings
+  are open. Not pushed, not merged into main. origin/main was ee06f990 at the last fetch.
+- Decision for Furkan/Damon before more work: the merge rule needs a clean review round, but the words-only guard does
+  not converge. Choose: (a) fix the round 18 regressions (P3-1 to P3-6, P4-1 to P4-6) and run round 19; or (b) fix
+  only the regressions, write the new-phrasing items as known limits, and merge after one round that finds no
+  regression; or (c) replace the word lists with a smaller rule set or a model check.
 - Last passing test command: `npm test` (exit 0); `node test/assistant-guards.test.mjs`, `node test/assistant.test.mjs`,
   `node test/assistant-todos.test.mjs`, `node test/tether-parity.test.mjs` and `node scripts/build-docs.mjs --check`
   exit 0.
-- Open steps: review-guard round 18 in a separate subagent on the final diff (the merge rule: fix every finding, run
-  review-guard again, merge only when a round is clean); then fetch, merge origin/main again if it moved, merge into
-  main with --no-ff, push main, check CI. The branch and its worktree stay. Live copy and DSH restart: not in this
-  branch's work.
+- Open steps: the decision above; then the fixes of the chosen option, the tests, a review-guard round in a separate
+  subagent (merge only when a round is clean, or as the decision says); then fetch, merge origin/main again if it
+  moved, merge into main with --no-ff, push main, check CI. The branch and its worktree stay. Live copy and DSH
+  restart: not in this branch's work.
+- Scratch files (untracked, kept for the next chat): .review14-*, .review15-*, .review16-*, .review17-*, .review18-*
+  and .lead14-* … .lead17-* in the worktree root; test/.lead14-guards-old.test.mjs, test/.lead16-guards-old.test.mjs,
+  test/.lead17-guards-old.test.mjs (old-code copies of the guard test; npm test does not run them). Delete them before
+  the merge.
 
 # Quiet turns leave no card, and small tasks start quietly (branch fix/hide-quiet-only-turns, 2026-11-27)
 
