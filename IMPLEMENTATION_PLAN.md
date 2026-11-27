@@ -166,7 +166,27 @@ tether/FEATURES.md, test/*.mjs, scripts/demo-card-stack.mjs, package.json (test:
       - P4: browser step 6 note and margin (8 s, assert that you left before the answer).
       - Each new guard has a unit test that is red without it (mutation run in ~/Library/Caches/cp-summary-mut).
       - `npm test` exit 0 on d9eb7777 (build/t/npm-test-r6.log). test/approve-button.test.mjs fake store got `away()`.
-    - Review 7 (d9eb7777): running in a separate subagent.
+    - Review 7 (d9eb7777): P1 0, P2 0, P3 0, P4 4; fixed in 5b8e3d27 (list separators in 7 how texts and llms, the `ask`
+      comment, a unit test for covered's clamp, red without it). `npm test` exit 0 on 5b8e3d27 (build/t/npm-test-r7.log).
+    - Review 8 (5b8e3d27): P1 0, P2 0, P3 0, P4 0: CLEAN (separate subagent; it ran the unit tests and build --check).
+    - HANDOVER 3 (2026-11-27 19:2x, about 140 tool calls in the third chat). NOT merged: client.js changed after the last
+      browser run (store.away, covered, visibilityState in d9eb7777), and Auto review denied the browser runs (see BLOCKED
+      above). Merging without them would skip step 1 of the task and AGENTS.md rule 5. Open steps, in order:
+      1. Furkan's chat approval for: the 5 browser runs on 3 dsh versions, the screenshot run, and (optional) dropping
+         stash@{0} "summary-onscreen-fix" (the dropped draft fix; not needed, the real fix is in d9eb7777).
+      2. Run the 5 browser tests (Checks section; TMPDIR=$PWD/build/t) on 0.2.0-rc.2, 0.2.1-rc.2, 0.2.2-rc.5 on 5b8e3d27 (or
+         the new HEAD). browser-summary-cards step 1 checks that `covered` does not block the open in real dsh; step 6 checks
+         the away case. If one fails: fix, npm test, review-guard again (a code change needs a new clean round).
+      3. If all PASS and HEAD is still 5b8e3d27 + this plan commit: fetch; if origin/main moved past cd1ff110, merge it,
+         keep both sides, npm test and the browser tests again, review-guard on the new diff. Then in ../../:
+         `git merge --no-ff feat/summary-project-cards`, npm test, `git push origin main`, CI (`gh run list -b main`).
+      4. Screenshots of the merged main (first HANDOVER, step 4), keep the branch and the worktree.
+      5. Delete build/t scratch files of this branch's chats: doc-replace.mjs, doc-replace2.mjs, doc-sentences.mjs,
+         doc-away.mjs, doc-away2.mjs, tether-doc.mjs, run-browser.sh, *.log, dsh-spill-6YybaR/,
+         node-addon-native-custom-loader-501/ (list only, never read them).
+    - Last passing: `npm test` exit 0 on 5b8e3d27; `node test/assistant-todos-client.test.mjs` ok (every new guard red
+      without it); browser-summary-cards PASS on 0.2.2-rc.5 at 0f74722a (before d9eb7777: not re-run); iOS 131/0/2 skipped
+      at 6a5ab3b1 (no Swift change since).
 
 # Quiet turns: hide the in-between chat rows too (branch fix/hide-quiet-turn-chat-rows, 2026-11-27)
 
