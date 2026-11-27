@@ -2046,6 +2046,19 @@ final class AgentboxIdeasTests: XCTestCase {
         XCTAssertNil(downsampled(Data("<svg/>".utf8)))
     }
 
+    /// Review 5: the gateway relays two images at a time and the third waits without a byte, so an image request uses only
+    /// the address that worked last with a long wait, never the 5 s first try of the address fallback (a second address).
+    @MainActor func testReplyImageUsesOneAddress() async {
+        let c = Client(), saved = c.pairings, savedFp = c.activeFp, savedPlus = c.plus
+        defer { c.pairings = saved; c.activeFp = savedFp; c.plus = savedPlus; c.lastFail = nil }
+        // Nothing listens on port 9: each address fails at once; lastFail lists the addresses that the request tried.
+        c.pairings = [Pairing(host: "127.0.0.1", port: 9, fp: "i1", token: "t", deviceId: "d", name: "n", expiresAt: "", ts: "127.0.0.2")]
+        c.activeFp = "i1"; c.plus = ["reply-image"]
+        let img = await c.replyImage("damon", seq: 3, index: 0)
+        XCTAssertNil(img)
+        XCTAssertEqual(c.lastFail?.components(separatedBy: "\n").count, 1, "one address: \(c.lastFail ?? "nil")")
+    }
+
     /// Assistant callouts: a quote that starts with a marker is one box (its later quote lines too); [!DETAILS] keeps its
     /// summary; an unknown marker, a marker after text and a plain quote stay quotes.
     func testCallouts() {

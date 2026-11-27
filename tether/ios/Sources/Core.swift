@@ -3965,7 +3965,9 @@ final class Pinner: NSObject, URLSessionTaskDelegate {
         guard !refusedImages.contains(key as String) else { return nil }
         var c = URLComponents(); c.path = "/plus/reply-image"
         c.queryItems = [URLQueryItem(name: "sessionId", value: sid), URLQueryItem(name: "seq", value: String(seq)), URLQueryItem(name: "i", value: String(index))]
-        guard let (d, code) = try? await fetchMac(c.percentEncodedPath + "?" + (c.percentEncodedQuery ?? ""), nil, get: true) else { return nil }
+        // `wait`: the gateway relays two images at a time and the third waits without a byte (review 5), so the 5 s first
+        // try of the address fallback would give up on it; the address that worked last waits up to 60 s.
+        guard let (d, code) = try? await fetchMac(c.percentEncodedPath + "?" + (c.percentEncodedQuery ?? ""), nil, get: true, wait: 60) else { return nil }
         // ImageIO decodes off the main actor (review 3): a 20 MB image must not stop the chat's scrolling.
         let decoded = code == 200 ? await Task.detached(priority: .userInitiated) { downsampled(d) }.value : nil
         guard code == 200, let i = decoded else { if (400..<500).contains(code) || code == 200 { refusedImages.insert(key as String) }; return nil }
