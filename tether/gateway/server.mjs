@@ -52,6 +52,8 @@ export const PLUS = new Map([
   ['worktrees', ['GET', 'POST']], ['new-session-workspace', ['POST']], ['memory-edit', ['GET', 'POST']], ['memory-history', ['GET', 'POST']], ['memory-export', ['POST']], ['memory-copy', ['GET', 'POST']], ['memory-stale', ['GET']], ['memory-chat', ['GET', 'POST']], ['memory-suggest', ['POST']], ['handoff', ['POST']], ['context', ['GET']],
   ['board-chats', ['GET', 'POST']], ['board-progress', ['GET']], ['secret-answer', ['GET', 'POST']], ['side-chat', ['GET', 'POST']],
   ['issue-report', ['POST']], ['assistant', ['GET']], ['assistant-status', ['GET']], ['assistant-todos', ['GET']],
+  // An image of a Damon reply by its reference (chat, reply seq, index), never by a path: the Host reads the reply.
+  ['reply-image', ['GET']],
 ])
 /** Allow for this chat: an Auto Review ask (`approval/request` with this reason) for a tool that the chat granted. */
 export const AUTO_REVIEW_ASK = 'Auto review denied tool '
@@ -955,8 +957,9 @@ export function createGateway(opts = {}) {
     if (gone) res.on('close', () => { if (!res.writableFinished) gone.abort() })
     try {
       const up = await upstream.rpc('/api/composer-plus.' + name + new URL(req.url, 'https://x').search, body, req.method, gone?.signal)
-      // An older dsh-composer-plus without this route answers 404: the phone hides the feature.
-      res.writeHead(up.status, { 'content-type': up.headers['content-type'] ?? 'application/json' }); res.end(up.body)
+      // An older dsh-composer-plus without this route answers 404: the phone hides the feature. nosniff: an image answer
+      // (reply-image) is read only as its own type.
+      res.writeHead(up.status, { 'content-type': up.headers['content-type'] ?? 'application/json', 'x-content-type-options': 'nosniff' }); res.end(up.body)
     } catch { reply(res, 502, { error: 'DSH host unavailable' }) }
   }
   /** Remote computers: a paired Mac's request goes to this Mac's dsh as dsh's own page would send it: a loopback Host, an

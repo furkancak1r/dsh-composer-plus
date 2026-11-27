@@ -30,6 +30,7 @@ async function mockDsh() {
         // A slow route (`m.hang` = its name): no answer yet; `m.hung` resolves when the gateway closes this request, and
         // `m.hungRes` answers it later.
         if (m.hang && req.url.startsWith('/api/composer-plus.' + m.hang)) { m.hungRes = res; m.hung = new Promise((r) => res.on('close', r)); return }
+        if (m.image && req.url.startsWith('/api/composer-plus.reply-image?')) { res.writeHead(200, { 'content-type': 'image/png' }); return res.end(m.image) }
         const known = req.url.startsWith('/api/composer-plus.later') ? { ideas: [] } : req.url.startsWith('/api/composer-plus.grants') && m.grants ? m.grants : undefined
         res.writeHead(known ? 200 : 404, { 'content-type': 'application/json' })
         return res.end(JSON.stringify(known ?? { error: 'not found' }))
@@ -423,6 +424,44 @@ test('composer-plus routes: allowlisted methods pass with the query or body; swi
     }
     assert.equal(t.dsh.plus.length, seen, 'nothing refused reaches dsh')
     assert.equal((await call(t.gw, 'GET', '/plus/later?sessionId=s')).status, 401, 'a token is required')
+  } finally { await t.done() }
+})
+
+// Reply images (Furkan, 2026-11-27: "yalnız resim dosyaları için güvenlik review'ıyla"): the phone names an image of a
+// Damon reply (chat, reply seq, index); the gateway passes only that query to the Host route, behind the same pairing token
+// as every PLUS route. No token, a wrong token and a revoked phone get 401 and never reach dsh; a POST is refused.
+test('reply-image: only a paired phone, GET only, the image bytes and type as the Host gives them', async () => {
+  const t = await setup()
+  try {
+    const d = await pairDevice(t.gw)
+    const other = await pairDevice(t.gw, 'Other iPhone')
+    const auth = { authorization: 'Bearer ' + d.token }
+    const raw = (path, headers = {}) => new Promise((ok, bad) => {
+      const req = request({ host: '127.0.0.1', port: t.gw.port, method: 'GET', path, rejectUnauthorized: false, agent: false, headers }, res => {
+        const parts = []; res.on('data', b => parts.push(b)).on('end', () => ok({ status: res.statusCode, headers: res.headers, body: Buffer.concat(parts) }))
+      })
+      req.on('error', bad); req.end()
+    })
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3])
+    t.dsh.image = png
+    const q = '/plus/reply-image?sessionId=damon&seq=12&i=0'
+    const n = t.dsh.plus.length
+    assert.equal((await raw(q)).status, 401, 'no token')
+    assert.equal((await raw(q, { authorization: 'Bearer ' + 'A'.repeat(43) })).status, 401, 'a token of no paired phone')
+    assert.equal((await raw(q, { authorization: 'Basic ' + d.token })).status, 401, 'not a Bearer token')
+    assert.equal(t.dsh.plus.length, n, 'refused before it reaches dsh')
+    const ok = await raw(q, auth)
+    assert.deepEqual([ok.status, ok.headers['content-type'], ok.headers['x-content-type-options']], [200, 'image/png', 'nosniff'])
+    assert.ok(ok.body.equals(png), 'the bytes as the Host gave them')
+    assert.deepEqual(t.dsh.plus.at(-1), { method: 'GET', url: '/api/composer-plus.reply-image?sessionId=damon&seq=12&i=0', body: '', type: null })
+    assert.equal((await call(t.gw, 'POST', '/plus/reply-image', { sessionId: 'damon', seq: 12, i: 0 }, auth)).status, 403, 'GET only')
+    // A wrong device: a revoked phone's token stops at once; the other phone still works.
+    assert.ok(t.gw.revoke(d.deviceId))
+    const m = t.dsh.plus.length
+    assert.equal((await raw(q, auth)).status, 401, 'a revoked phone')
+    assert.equal(t.dsh.plus.length, m, 'a revoked phone never reaches dsh')
+    assert.equal((await raw(q, { authorization: 'Bearer ' + other.token })).status, 200, 'the other paired phone')
+    t.dsh.image = undefined
   } finally { await t.done() }
 })
 

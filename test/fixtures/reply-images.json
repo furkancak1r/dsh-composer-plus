@@ -1,0 +1,50 @@
+{
+  "about": "The Markdown images of a Damon reply, in order: index.js replyImages (the Host's reply-image route reads image i of this list) and its Swift port replyImages (tether/ios/Sources/Core.swift: the phone asks for image i). test/reply-image.test.mjs and Tether's testReplyImagesMatchTheMac read this table.",
+  "cases": [
+    {
+      "name": "absolute path with spaces in angle brackets",
+      "text": "**İki ekran.**\n\n![İlk görünüm](</Users/demo/Damon/Belgeler/kart resim/ilk görünüm.png>)",
+      "images": [{ "alt": "İlk görünüm", "dest": "/Users/demo/Damon/Belgeler/kart resim/ilk görünüm.png" }]
+    },
+    {
+      "name": "relative path",
+      "text": "Bak: ![Göreli](resim/goreli.png) tamam.",
+      "images": [{ "alt": "Göreli", "dest": "resim/goreli.png" }]
+    },
+    {
+      "name": "a title after the destination",
+      "text": "![x](/a/b.png \"Başlık\")",
+      "images": [{ "alt": "x", "dest": "/a/b.png" }]
+    },
+    {
+      "name": "order: two on one line, one on the next",
+      "text": "![a](/a.png) ve ![b](<b c.jpg>)\n\n- ![c](./c.webp)",
+      "images": [{ "alt": "a", "dest": "/a.png" }, { "alt": "b", "dest": "b c.jpg" }, { "alt": "c", "dest": "./c.webp" }]
+    },
+    {
+      "name": "a web image counts too (the Host refuses it)",
+      "text": "![w](https://example.com/a.png) ![l](/l.gif)",
+      "images": [{ "alt": "w", "dest": "https://example.com/a.png" }, { "alt": "l", "dest": "/l.gif" }]
+    },
+    {
+      "name": "empty alt text",
+      "text": "![](/a.png)",
+      "images": [{ "alt": "", "dest": "/a.png" }]
+    },
+    {
+      "name": "a link is no image",
+      "text": "[rapor](/a/b.png) ve !metin [x](y.png)",
+      "images": []
+    },
+    {
+      "name": "an image in inline code counts too (the phone shows code, so it never asks for it)",
+      "text": "`![x](/a.png)` sonra ![y](/b.png)",
+      "images": [{ "alt": "x", "dest": "/a.png" }, { "alt": "y", "dest": "/b.png" }]
+    },
+    {
+      "name": "no destination or a line break: no image",
+      "text": "![a]() ![b](</x\ny.png>) ![c](d e.png)",
+      "images": []
+    }
+  ]
+}

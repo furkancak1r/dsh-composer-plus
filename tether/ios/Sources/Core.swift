@@ -4,6 +4,7 @@ import CryptoKit
 import Network
 import Security
 import UIKit
+import ImageIO
 import UserNotifications
 import LocalAuthentication
 
@@ -1027,7 +1028,8 @@ func mdCallouts(_ parts: [MdPart]) -> [MdBlock] {
         let ns = s as NSString
         if let m = calloutMark.firstMatch(in: s, range: NSRange(location: 0, length: ns.length)) {
             let kind = ns.substring(with: m.range(at: 1)).lowercased(), rest = ns.substring(from: m.range.length).trimmingCharacters(in: .whitespaces)
-            out.append(kind == "details" ? .callout(kind: kind, title: rest, lines: []) : .callout(kind: kind, title: "", lines: rest.isEmpty ? [] : [rest]))
+            // A DETAILS summary with an image: the image goes to the section's text (client.js replyParts).
+            out.append(kind == "details" && !hasImage(rest) ? .callout(kind: kind, title: rest, lines: []) : .callout(kind: kind, title: "", lines: rest.isEmpty ? [] : [rest]))
         } else { out.append(.part(p)) }
     }
     return out
@@ -1063,6 +1065,44 @@ private let replyYouRE = try! NSRegularExpression(pattern: #"^\s*(?:[-*+]\s+)?(?
 private let replyListRE = try! NSRegularExpression(pattern: #"^\s*(?:[-*+]|\d{1,9}[.)])\s"#)
 private let replyQuoteRE = try! NSRegularExpression(pattern: #"^ {0,3}> ?(.*)$"#)
 private let replyLinkRE = try! NSRegularExpression(pattern: #"\[([^\]]*)\]\([^)]*\)"#)
+/// A picture from image bytes, at most `side` points on its longer side (ImageIO thumbnail: a 20 MB image never decodes
+/// at full size on the phone). nil for bytes that are no picture.
+func downsampled(_ data: Data, side: CGFloat = 1600) -> UIImage? {
+    guard let src = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
+          let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+                                                               kCGImageSourceShouldCacheImmediately: true, kCGImageSourceThumbnailMaxPixelSize: side] as CFDictionary) else { return nil }
+    return UIImage(cgImage: cg)
+}
+/// One Markdown image of a reply: its alt text and its destination as written.
+struct ReplyImage: Equatable { let alt: String, dest: String }
+/// index.js `REPLY_IMAGE` (one table: test/fixtures/reply-images.json).
+private let replyImageRE = try! NSRegularExpression(pattern: #"!\[([^\]\n]*)\]\([ \t]*(?:<([^<>\n]*)>|([^\x00-\x20()<>]+))(?:[ \t]+"[^"\n]*")?[ \t]*\)"#)
+/// A code span (client.js `hasImage`): backtick runs of the same length; an escaped backtick opens none.
+private let codeSpanRE = try! NSRegularExpression(pattern: #"(?<![`\\])(`+)(?!`).*?(?<!`)\1(?!`)"#)
+private func imageOf(_ m: NSTextCheckingResult, _ ns: NSString) -> ReplyImage {
+    let g = { (i: Int) in m.range(at: i).location == NSNotFound ? nil : ns.substring(with: m.range(at: i)) }
+    return ReplyImage(alt: g(1) ?? "", dest: g(2) ?? g(3) ?? "")
+}
+/// The Markdown images of a reply, in order (index.js `replyImages`): the phone asks the Mac for image i of this list
+/// (`reply-image`), never for a path.
+func replyImages(_ text: String) -> [ReplyImage] {
+    let ns = text as NSString
+    return replyImageRE.matches(in: text, range: NSRange(location: 0, length: ns.length)).map { imageOf($0, ns) }
+}
+/// The images of one Markdown line outside its code spans, and the line without them (a code span keeps its text).
+func lineImages(_ line: String) -> (rest: String, images: [ReplyImage]) {
+    let ns = line as NSString, all = NSRange(location: 0, length: ns.length)
+    let code = codeSpanRE.matches(in: line, range: all).map(\.range)
+    let hits = replyImageRE.matches(in: line, range: all).filter { m in !code.contains { NSIntersectionRange($0, m.range).length > 0 } }
+    guard !hits.isEmpty else { return (line, []) }
+    let rest = NSMutableString(string: line)
+    for m in hits.reversed() { rest.replaceCharacters(in: m.range, with: "") }
+    return (rest as String, hits.map { imageOf($0, ns) })
+}
+/// client.js `hasImage`: "![" outside inline code (a code span becomes a space).
+func hasImage(_ s: String) -> Bool {
+    codeSpanRE.stringByReplacingMatches(in: s, range: NSRange(location: 0, length: (s as NSString).length), withTemplate: " ").contains("![")
+}
 /// client.js `plainText`: links as their text, no `**`, `__` or backticks.
 func replyPlain(_ s: String) -> String {
     let ns = s as NSString
@@ -1088,7 +1128,9 @@ func replyHead(_ text: String) -> ReplyHead {
         let at = optionListStart(lines, skip: skip) - 1
         if at >= 0 { opts = Set(at..<lines.count).subtracting(skip); skip.formUnion(opts) }
     }
-    var body: [String] = [], text = false, code = false, i = 0
+    // `asks`: the first Senden line came (a second one stays in the body). A Senden line with an image goes to the body but
+    // is no text before the title (client.js replyParts `youAt`, reviews 4-7 of the Mac's card images).
+    var body: [String] = [], text = false, code = false, asks = false, i = 0
     while i < lines.count {
         let line = lines[i]
         if opts.contains(i) { i += 1; continue }
@@ -1102,13 +1144,23 @@ func replyHead(_ text: String) -> ReplyHead {
             if let m = calloutMark.firstMatch(in: first, range: NSRange(location: 0, length: ns.length)), ns.substring(with: m.range(at: 1)).lowercased() == "details" {} else { text = true }
             body += lines[i..<j]; i = j; continue
         }
-        if !code, out.forYou.isEmpty, let g = groups(replyYouRE, line), let you = g[1], !replyPlain(you).isEmpty { out.forYou = replyPlain(you); i += 1; continue }
+        if !code, !asks, let g = groups(replyYouRE, line), let you = g[1], !replyPlain(you).isEmpty {
+            // A Senden line with an image stays in the body, so the image shows.
+            asks = true; if hasImage(you) { body.append(line) } else { out.forYou = replyPlain(you) }
+            i += 1; continue
+        }
         if out.title.isEmpty, !code, !text, !blank(line), !hits(replyListRE, line) {
-            if let g = groups(replyHeadingRE, line), let h = g[1] { out.title = replyPlain(h) }
-            else if let g = groups(replyBoldRE, line), let b = g[2] { out.title = replyPlain(b); if let rest = g[3], !blank(rest) { body.append(rest); text = true } }
-            else if let g = groups(replySentenceRE, line.trimmingCharacters(in: jsTrim)), let first = g[1], first.utf16.count <= 200 { out.title = replyPlain(first); if let rest = g[2], !rest.isEmpty { body.append(rest); text = true } }
-            else { let one = replyPlain(line); out.title = one.utf16.count > 160 ? String(one.prefix(159)) + "…" : one }
-            if !out.title.isEmpty { i += 1; continue }
+            // A title that would hold an image is no title: the line and its image stay in the body; a bold title keeps its
+            // title and the image goes to the body (client.js replyParts).
+            let heading = groups(replyHeadingRE, line), bold = groups(replyBoldRE, line), sentence = groups(replySentenceRE, line.trimmingCharacters(in: jsTrim))
+            let pick = heading?[1] ?? bold?[2] ?? (sentence.flatMap { $0[1] }.flatMap { $0.utf16.count <= 200 ? $0 : nil }) ?? line
+            if !hasImage(pick) {
+                if let h = heading?[1] { out.title = replyPlain(h) }
+                else if let b = bold?[2] { out.title = replyPlain(b); if let rest = bold?[3], !blank(rest) { body.append(rest); text = true } }
+                else if let s = sentence, let first = s[1], first.utf16.count <= 200 { out.title = replyPlain(first); if let rest = s[2], !rest.isEmpty { body.append(rest); text = true } }
+                else { let one = replyPlain(line); out.title = one.utf16.count > 160 ? String(one.prefix(159)) + "…" : one }
+                if !out.title.isEmpty { i += 1; continue }
+            }
         }
         if !blank(line) { text = true }
         body.append(line); i += 1
@@ -2404,6 +2456,18 @@ final class Pinner: NSObject, URLSessionTaskDelegate {
     /// with this time-out. Not the 5 s fallback: a slow answer is not a dead address, and a second try would find the
     /// Mac's first call still running.
     private func call(_ path: String, _ body: Any?, get: Bool = false, wait: TimeInterval? = nil) async throws -> Any? {
+        let (d, code) = try await fetchMac(path, body, get: get, wait: wait)
+        let json = try? JSONSerialization.jsonObject(with: d)
+        guard code == 200 else {
+            let m = ((json as? J)?["error"] as? String) ?? "HTTP \(code)"
+            if m == "DSH host unavailable" { upstream = "disconnected"; throw Fail(String(localized: "DSH is closed or restarting on your Mac. Try again in a moment.")) }
+            throw Fail(gatewayText(code, m), status: code)
+        }
+        return json
+    }
+    /// One request to the paired Mac (the address fallback of `call`): the answer's bytes and HTTP status. A 401 forgets the
+    /// pairing (revoked or expired).
+    private func fetchMac(_ path: String, _ body: Any?, get: Bool = false, wait: TimeInterval? = nil) async throws -> (Data, Int) {
         guard let p = pairing else { throw Fail(String(localized: "Not paired")) }
         let all = addrs(p.host, p.ts)
         let list = wait == nil ? all : [all.first { $0.1 == route } ?? all[0]]
@@ -2430,14 +2494,9 @@ final class Pinner: NSObject, URLSessionTaskDelegate {
         guard let (d, resp) = got else { throw Fail("Unreachable") }
         // The user may have switched Macs while this request ran: its answer must not touch the Mac now on screen.
         guard activeFp == p.fp else { throw CancellationError() }
-        let code = (resp as? HTTPURLResponse)?.statusCode ?? 0, json = try? JSONSerialization.jsonObject(with: d)
+        let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
         if code == 401 { forget(String(localized: "This iPhone was revoked or its token expired. Pair again."), fp: p.fp) }
-        guard code == 200 else {
-            let m = ((json as? J)?["error"] as? String) ?? "HTTP \(code)"
-            if m == "DSH host unavailable" { upstream = "disconnected"; throw Fail(String(localized: "DSH is closed or restarting on your Mac. Try again in a moment.")) }
-            throw Fail(gatewayText(code, m), status: code)
-        }
-        return json
+        return (d, code)
     }
 
     func rpc(_ method: String, _ args: J = [:]) async throws -> Any? {
@@ -3844,6 +3903,34 @@ final class Pinner: NSObject, URLSessionTaskDelegate {
               let b = v["data"] as? String, let d = Data(base64Encoded: b), let i = UIImage(data: d) else { return nil }
         imageCache.setObject(i, forKey: id as NSString)
         return i
+    }
+
+    /// Image `index` of the Damon reply `seq` (`replyImages` of its text), from the Mac's `reply-image` route: the phone names
+    /// the reply and the index, never a path; the Mac reads the reply and checks the file. nil when the Mac has no route,
+    /// refuses the image or the bytes are no picture: the card keeps the alt text. A refusal is kept, so it is asked once.
+    func replyImage(_ sid: String, seq: Int, index: Int) async -> UIImage? {
+        guard plus.contains("reply-image"), let fp = activeFp else { return nil }
+        let key = "\(fp)|\(sid)|\(seq)|\(index)" as NSString
+        if let i = imageCache.object(forKey: key) { return i }
+        guard !refusedImages.contains(key as String) else { return nil }
+        var c = URLComponents(); c.path = "/plus/reply-image"
+        c.queryItems = [URLQueryItem(name: "sessionId", value: sid), URLQueryItem(name: "seq", value: String(seq)), URLQueryItem(name: "i", value: String(index))]
+        guard let (d, code) = try? await fetchMac(c.percentEncodedPath + "?" + (c.percentEncodedQuery ?? ""), nil, get: true) else { return nil }
+        guard code == 200, let i = downsampled(d) else { if (400..<500).contains(code) || code == 200 { refusedImages.insert(key as String) }; return nil }
+        imageCache.setObject(i, forKey: key)
+        return i
+    }
+    /// The reply images that the Mac refused (or that are no picture): not asked again until the app starts again.
+    private var refusedImages = Set<String>()
+    /// Screenshot test: the pictures that the Mac would give for the images of reply `seq` of the open chat (by index); the
+    /// reply's other images count as refused.
+    func setReplyImagesForTest(seq: Int, _ given: [Int: Data]) {
+        guard let sid = current else { return }
+        let fp = activeFp ?? "test"; activeFp = fp
+        for n in 0..<8 {
+            let key = "\(fp)|\(sid)|\(seq)|\(n)"
+            if let d = given[n], let i = downsampled(d) { imageCache.setObject(i, forKey: key as NSString) } else { refusedImages.insert(key) }
+        }
     }
 
     /// Queue edits like desktop's QueueDock: action is ["kind": "edit", "content": …] / ["kind": "remove"] / ["kind": "steer"].

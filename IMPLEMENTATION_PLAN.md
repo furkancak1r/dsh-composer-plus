@@ -1,3 +1,95 @@
+# Tether: images in Damon reply cards through a reply-image route (branch feat/tether-card-image-route, 2026-11-27)
+
+Source: Furkan, 2026-11-27: "Karar ver: Tether'de kart resimleri için gateway'e telefonun Mac'teki resim dosyasını okuyacağı
+yeni bir yol açılsın mı? → Açılsın, yalnız resim dosyaları için güvenlik review'ıyla". Base: origin/main 4b3a3d25.
+Scope: Host route (index.js), gateway PLUS (tether/gateway/server.mjs), Tether app, docs, tests. Merge into main and push
+after clean reviews. No live copy, no release, no npm publish, no DSH restart, no iPhone install.
+
+## Objective
+Tether's Damon reply cards show the Markdown images of a reply (as the Mac card does since 4b3a3d25), with the alt text when
+the Mac refuses the image or it does not load.
+
+## Verified facts (code read on 4b3a3d25)
+- Mac card renderer: client.js `replyImageUrl` (4558-4569): decode once, drop ?query/#fragment, png/jpg/jpeg/webp/gif only,
+  no control char, no URL scheme, relative path joined to the chat's cwd, `//` refused; then dsh `/api/file`, which has no
+  root list and no type check (dsh-api-session-controller media-references: "Paths and MIME types do not restrict access").
+  Its byte limit is `attachments.imageLimits.maxImageBytes`: 20 MiB default on 0.2.0-rc.2 and 0.2.1-rc.2, 50 MiB on
+  0.2.2-rc.5 (dsh-attachment-local DEFAULT_MAX_IMAGE_BYTES).
+- Gateway auth: `onRequest` → `auth(req)` (Bearer token, sha256 vs devices.json tokenHash, expiry) → 401 + fail counter;
+  then `/plus/<name>` → `plus()`: only `PLUS` names and methods, query passed as it is to `/api/composer-plus.<name>`.
+- AGENTS.md rule 6: a Host route that reads project files reads only regular files inside the chat's folder (realpath,
+  O_NOFOLLOW | O_NONBLOCK, symlink-out and FIFO tests). Rule 8: a new phone route goes into PLUS and the phone calls it only
+  when `c.plus.contains(...)`. Rules 9/10: no withdrawn reply, no fork-inherited reply.
+- Tether: Damon cards = `LineView` (card) → `Markdown` → `MdLineView` → `mdInline` (alt text only today).
+
+## Design (decisions)
+1. Route `GET /api/composer-plus.reply-image?sessionId=&seq=&i=` in the Host (index.js `installReplyImage`), reached from
+   the phone only through the gateway's existing `/plus/<name>` path: `reply-image` in PLUS with GET only. No new
+   listener, no new auth code: the same `auth(req)` and the same TLS transport as every PLUS route.
+2. The phone names the reply, never a path: chat id, the reply's event seq, image index i (0-based, order of the shared
+   regex `REPLY_IMAGE`, one table `test/fixtures/reply-images.json` for the Host and Tether). The Host reads the reply's text
+   from the chat log (sessionQuery) and takes the destination from it.
+3. Safer than asked, same size: only the assistant (Damon) chat (`assistant.id()`), only an `assistant/message` event, not
+   withdrawn (rule 9, both marker kinds), not fork-inherited (rule 10).
+4. Allowed root = the real path of the chat's folder (rule 6; `dirOf(events, header.cwd)`). The Mac renderer has no root
+   list (dsh /api/file reads any path); the phone gets less. For Damon the folder is ~/Assistant (real ~/Damon), so images
+   in Damon/Belgeler show.
+5. Path rules as client.js replyImageUrl, then: no `.`/`..`/hidden segment and no Gizli segment in the written path; real
+   path inside the root, no hidden segment below the root, no Gizli segment anywhere; secret name refused on the written
+   and the real name, also without the image extension (`secretFile`, plus `.p8`); real name must have an image extension.
+6. File: open real path with O_NOFOLLOW | O_NONBLOCK, fstat: regular file, nlink 1 (a hard link cannot carry a Gizli file
+   in), size <= REPLY_IMAGE_MAX = 20 MiB (dsh's lower default, 0.2.0/0.2.1) checked before any read; read at most size
+   bytes; magic bytes must be the type of the real extension (png, jpeg, gif, webp); answer content-type from that type,
+   `nosniff`, `no-store`, CSP sandbox. SVG never (extension and magic).
+7. Errors: short words only (`not found`, `refused`, `not an image`, `too large`), never a path; nothing logged.
+8. Tether: `Client.replyImage(sid, seq, index)` (only when `plus` has `reply-image`), raw `call`, ImageIO downsample to
+   1600 px, cache per Mac; a 4xx answer is remembered (no second ask). `MdImageLine` shows the images of a line under its
+   text in a Damon card; while it loads and after a refusal the alt text shows. Remote http(s) images stay alt text on the
+   phone (no request to the internet from the phone).
+9. Title rule port (FEATURES.md gap): Tether `replyHead` gets the Mac's `hasImage` rule (image line is no title, Senden
+   line with image stays in the body, DETAILS summary with image goes to its text); image cases go into
+   test/fixtures/reply-titles.json.
+
+## Acceptance criteria
+- Each refusal has a unit test: no auth, wrong (unpaired/revoked) device, path not referenced by a reply, `..`, symlink into a
+  Gizli folder, hidden segment, non-image content with image extension, SVG, oversize, missing; plus symlink out of the
+  folder, FIFO, secret names, hard link, withdrawn and inherited reply, other chat. Fixtures only under `test/tmp-*` (made at
+  run time, removed at the end), never a real Gizli folder.
+- `npm test` exit 0; iOS tests 0 failures; real-dsh browser test (route on a real dsh) PASS on 0.2.0-rc.2, 0.2.1-rc.2,
+  0.2.2-rc.5 (headless, chromiumSandbox: true).
+- Review-guard and security review (separate subagents, default model) until a round has no P1/P2; P3/P4 of the last round
+  fixed; review-guard clean before the merge.
+
+## Allowed paths
+index.js, tether/gateway/server.mjs, tether/ios/Sources/*.swift, tether/ios/Tests/Tests.swift, tether/FEATURES.md,
+tether/README.md, docs/features.json (+ generated README blocks, llms.txt, docs/ROUTES.md), README*.md limits sentence,
+test/*.mjs, test/fixtures/*.json, package.json (test:all), .gitignore, IMPLEMENTATION_PLAN.md.
+
+## Checks
+- `npm test` (do not set TMPDIR inside the repo).
+- iOS: `cd tether/ios && xcodebuild -project DSHMobile.xcodeproj -scheme DSHMobile -destination 'platform=iOS Simulator,id=A5766181-4A27-457E-81C2-DFDE4A0F018F' -derivedDataPath ../build/DerivedData test CODE_SIGNING_ALLOWED=NO`
+- Browser: `TMPDIR=$PWD/build/t PLAYWRIGHT=$HOME/Desktop/FurkanPRS/Kodlar/Projeler/test/Mergen/node_modules/playwright node test/browser-reply-images.mjs <3 bins>` (bins: see the 2026-11-26 20:55 checkpoint of the images section below).
+- Screenshots: SHOT_STATE=images of testDamonChatScreen (made-up data), into
+  /Users/furkancakir/Damon/Belgeler/Composer Plus/tether-resim-20261127/ with the merge short SHA in the name.
+
+## Risks
+- Index drift: the phone counts images in `Line.text` (text blocks joined with "\n"), the Host in `textBlocks` (joined with
+  ""): differs only for an image split across two text blocks (not seen in dsh replies; not verified).
+- TOCTOU on a folder in the middle of the path between realpath and open (rule 6 accepts realpath + O_NOFOLLOW).
+- Images outside the Damon folder show as alt text on the phone (by design, rule 6).
+
+## Last checkpoint
+- 2026-11-27 09:4x: plan written; implementation starts. Last passing on base: npm test exit 0 at 4b3a3d25 (main's record).
+- 2026-11-27 10:3x: implementation done (phase 1). Host: index.js `installReplyImage` / `readReplyImage` / `replyImagePath`
+  / `replyImages` / `imageType`; gateway: `reply-image` in PLUS (GET) and `nosniff` on PLUS answers; Tether: `replyImages`,
+  `lineImages`, `hasImage`, `downsampled`, `Client.replyImage` (via `fetchMac`, the address fallback of `call`), `MdRow`,
+  `ReplyImageView`; `replyHead` ports the Mac's image title rule (13 shared cases in reply-titles.json).
+  - Last passing: `npm test` exit 0; iOS tests 129, 0 failures (2 skipped); `TMPDIR=$PWD/build/t PLAYWRIGHT=… node
+    test/browser-reply-images.mjs <3 bins>` PASS on 0.2.0-rc.2, 0.2.1-rc.2, 0.2.2-rc.5 (step 0: the route on real dsh).
+  - Screenshot state: SHOT_STATE=images of testDamonChatScreen (try image in tether/build/agent-device/, not committed).
+  - Open: review-guard + security review (separate subagents, default model) until no P1/P2; fixes; fetch/merge origin/main;
+    merge into main --no-ff; push; CI; screenshots of the merge commit into tether-resim-20261127/.
+
 # Tether = Composer Plus Damon parity (branch feat/sync-tether-damon-features, 2026-11-26)
 
 Source: Furkan, 2026-11-26: "tether da güncel tut her zaman yarın yükleriz güncelini telefonuma". Base: main e1343314.

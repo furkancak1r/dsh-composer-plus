@@ -1827,10 +1827,24 @@ final class AgentboxIdeasTests: XCTestCase {
             c.replyMarks["damon"] = ReplyMark(floor: 999, read: [])
             XCTAssertEqual(replyPage(replyCards(botLines(c.transcript))).older, true, "Load earlier shows")
         }
+        // Images (SHOT_STATE=images): a reply with two images that the Mac gives and one that it refuses (its alt text shows).
+        if ProcessInfo.processInfo.environment["SHOT_STATE"] == "images" {
+            c.replaySnapshot(turn(1, "Kart nasıl görünüyor?", "**İki ekran görüntüsü.** Örnek kartın önceki ve sonraki hâli.\n\n![İlk görünüm](<resim/ilk görünüm.png>)\n![Bir tıklamadan sonra](<resim/sonra.png>)\n\n---\n\n**Kapalı klasör.** Mac bu görüntüyü vermez; kart alt metni gösterir.\n\n![Gizli klasördeki görüntü](</Users/demo/Gizli/plan.png>)"))
+            c.replyMarks["damon"] = ReplyMark(floor: 999, read: [])
+            c.plus.insert("reply-image")
+            let shot = { (top: UIColor, band: UIColor) in
+                UIGraphicsImageRenderer(size: CGSize(width: 480, height: 270), format: { let f = UIGraphicsImageRendererFormat(); f.scale = 1; return f }()).image { ctx in
+                    top.setFill(); ctx.fill(CGRect(x: 0, y: 0, width: 480, height: 270)); band.setFill(); ctx.fill(CGRect(x: 0, y: 90, width: 480, height: 90))
+                }.pngData()!
+            }
+            XCTAssertEqual(replyImages(c.transcript.last { $0.kind == .assistant }?.text ?? "").count, 3)
+            c.setReplyImagesForTest(seq: 3, [0: shot(UIColor(red: 0.92, green: 0.94, blue: 0.98, alpha: 1), .systemBlue), 1: shot(UIColor(red: 0.94, green: 0.98, blue: 0.94, alpha: 1), .systemGreen)])
+        }
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
         let w = UIWindow(windowScene: scene)
         defer { w.isHidden = true }
         w.overrideUserInterfaceStyle = .light
+        if ProcessInfo.processInfo.environment["SHOT_STATE"] == "images" { w.frame = CGRect(x: 0, y: 0, width: w.bounds.width, height: 1400) }
         // Load earlier sits above the newest page: a tall window shows the page and the button in one picture.
         if ProcessInfo.processInfo.environment["SHOT_STATE"] == "pages" { w.frame = CGRect(x: 0, y: 0, width: w.bounds.width, height: 2300) }
         w.rootViewController = UIHostingController(rootView: NavigationStack { ConversationView() }.environmentObject(c).environment(\.locale, Locale(identifier: "tr_TR")))
@@ -1943,6 +1957,28 @@ final class AgentboxIdeasTests: XCTestCase {
         let cases = try XCTUnwrap((try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])?["cases"] as? [[String: Any]])
         XCTAssertGreaterThan(cases.count, 10)
         for c in cases { XCTAssertEqual(replySections(c["text"] as! String), c["parts"] as? [String], c["name"] as! String) }
+    }
+
+    /// Reply images: the same list as index.js `replyImages` (test/fixtures/reply-images.json): the phone asks the Mac for
+    /// image i of it. A line shows its images under its text, not the images in a code span.
+    func testReplyImagesMatchTheMac() throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../test/fixtures/reply-images.json")
+        let cases = try XCTUnwrap((try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])?["cases"] as? [[String: Any]])
+        XCTAssertGreaterThan(cases.count, 5)
+        for c in cases {
+            let want = (c["images"] as? [[String: String]] ?? []).map { ReplyImage(alt: $0["alt"]!, dest: $0["dest"]!) }
+            XCTAssertEqual(replyImages(c["text"] as! String), want, c["name"] as! String)
+        }
+        let l = lineImages("Bak: ![a](</x y.png>) ve `![k](/k.png)` sonra ![b](b.gif)")
+        XCTAssertEqual(l.images, [ReplyImage(alt: "a", dest: "/x y.png"), ReplyImage(alt: "b", dest: "b.gif")])
+        XCTAssertEqual(l.rest, "Bak:  ve `![k](/k.png)` sonra ")
+        XCTAssertEqual(lineImages("Düz metin.").images, [])
+        XCTAssertTrue(hasImage("a ![x](y)")); XCTAssertFalse(hasImage("`![x](y)`")); XCTAssertFalse(hasImage("Bitti!`npm test`[log](u)"))
+        // ImageIO: a picture at most 1600 px; bytes that are no picture give none.
+        let big = UIGraphicsImageRenderer(size: CGSize(width: 2400, height: 600), format: { let f = UIGraphicsImageRendererFormat(); f.scale = 1; return f }()).image { ctx in UIColor.systemBlue.setFill(); ctx.fill(CGRect(x: 0, y: 0, width: 2400, height: 600)) }
+        let small = try XCTUnwrap(downsampled(try XCTUnwrap(big.pngData())))
+        XCTAssertEqual(max(small.size.width, small.size.height) * small.scale, 1600)
+        XCTAssertNil(downsampled(Data("<svg/>".utf8)))
     }
 
     /// Assistant callouts: a quote that starts with a marker is one box (its later quote lines too); [!DETAILS] keeps its
