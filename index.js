@@ -11535,7 +11535,16 @@ const REPLY_IMAGE = /!\[([^[\]\n]*)\]\([ \t]*(?:<([^<>\n]*)>|([^\x00-\x20\x7f()<
 export const replyImages = (text) => [...String(text ?? '').matchAll(REPLY_IMAGE)].map((m) => ({ alt: m[1], dest: m[2] ?? m[3] }));
 const IMAGE_NAME = /\.(?:png|jpe?g|webp|gif)$/i;
 /** A secret by its name, also behind an image extension (`.env.png`, `id_rsa.png`, `server.key.jpg`, `AuthKey_X.p8.png`). */
-const secretImage = (name) => [name, name.replace(IMAGE_NAME, '')].some((n) => secretFile(n) || /\.(?:p8|ppk|gpg|kdbx)$|^authkey_/i.test(n));
+// Every image extension at the end comes off (`id_rsa.png.png`, security review 3).
+const secretImage = (name) => [name, name.replace(/(?:\.(?:png|jpe?g|webp|gif))+$/i, '')].some((n) => secretFile(n) || /\.(?:p8|ppk|gpg|kdbx)$|^authkey_/i.test(n));
+/** At most `n` tasks at a time; the next one waits for a free place (a slot passes on directly, so `n` holds). */
+export function slots(n) {
+  let busy = 0; const waiting = [];
+  return async (task) => {
+    if (busy < n) busy++; else await new Promise((go) => waiting.push(go));
+    try { return await task(); } finally { const next = waiting.shift(); if (next) next(); else busy--; }
+  };
+}
 /** The file that an image destination of a reply names, as the Mac card reads it (client.js replyImageUrl): decoded once,
  * without its ?query or #fragment, relative to the chat folder `cwd`. Undefined for a URL scheme, a control character, a
  * network or Windows path, or a name that is not png/jpg/jpeg/webp/gif. */
@@ -11595,6 +11604,8 @@ export async function readReplyImage(path, cwd, max = REPLY_IMAGE_MAX) {
 }
 /** GET ?sessionId=&seq=&i=: image `i` of the assistant chat's reply `seq` (Tether's reply cards, `reply-image` in PLUS). */
 export function installReplyImage(ctx, assistant) {
+  // Two file reads at a time: each holds up to 20 MiB in the Host (security review 3: 16 parallel reads peaked at 740 MiB).
+  const reading = slots(2);
   ctx.connection.fetch.register({
     path: REPLY_IMAGE_PATH, methods: ['GET'], requestBody: 'buffered',
     fetch: async (request) => {
@@ -11617,7 +11628,7 @@ export function installReplyImage(ctx, assistant) {
       const image = replyImages(textBlocks(reply.data?.message?.content))[Number(at)];
       const path = image === undefined ? undefined : replyImagePath(image.dest, dirOf(events, cwd));
       if (path === undefined) return no(404, 'not found');
-      const r = await readReplyImage(path, cwd);
+      const r = await reading(() => readReplyImage(path, cwd));
       if (r.bytes === undefined) return no(r.status, r.error);
       return new Response(r.bytes, { headers: { 'content-type': r.type, 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff', 'content-security-policy': "sandbox; default-src 'none'" } });
     },

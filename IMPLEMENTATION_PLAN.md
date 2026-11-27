@@ -31,19 +31,22 @@ the Mac refuses the image or it does not load.
    from the chat log (sessionQuery) and takes the destination from it.
 3. Safer than asked, same size: only the assistant (Damon) chat (`assistant.id()`), only an `assistant/message` event, not
    withdrawn (rule 9, both marker kinds), not fork-inherited (rule 10).
-4. Allowed root = the real path of the chat's folder (rule 6; `dirOf(events, header.cwd)`). The Mac renderer has no root
+4. Allowed root = the real path of the chat's folder (rule 6; the header cwd: a working-directory change does not widen
+   it, security review 1; `dirOf` only resolves a relative destination). The Mac renderer has no root
    list (dsh /api/file reads any path); the phone gets less. For Damon the folder is ~/Assistant (real ~/Damon), so images
    in Damon/Belgeler show.
 5. Path rules as client.js replyImageUrl, then: no `.`/`..`/hidden segment and no Gizli segment in the written path; real
    path inside the root, no hidden segment below the root, no Gizli segment anywhere; secret name refused on the written
    and the real name, also without the image extension (`secretFile`, plus `.p8`); real name must have an image extension.
-6. File: open real path with O_NOFOLLOW | O_NONBLOCK, fstat: regular file, nlink 1 (a hard link cannot carry a Gizli file
+6. File: open real path with macOS O_NOFOLLOW_ANY (no symlink in any name; security review 1) | O_NONBLOCK, fstat: regular file, nlink 1 (a hard link cannot carry a Gizli file
    in), size <= REPLY_IMAGE_MAX = 20 MiB (dsh's lower default, 0.2.0/0.2.1) checked before any read; read at most size
    bytes; magic bytes must be the type of the real extension (png, jpeg, gif, webp); answer content-type from that type,
    `nosniff`, `no-store`, CSP sandbox. SVG never (extension and magic).
-7. Errors: short words only (`not found`, `refused`, `not an image`, `too large`), never a path; nothing logged.
-8. Tether: `Client.replyImage(sid, seq, index)` (only when `plus` has `reply-image`), raw `call`, ImageIO downsample to
-   1600 px, cache per Mac; a 4xx answer is remembered (no second ask). `MdImageLine` shows the images of a line under its
+7. Errors: short words only, never a path, nothing logged: every refused file is `404 not found` (security review 1: no
+   exists/refused leak); only a file that passes every path rule can get `415 not an image` or `413 too large`.
+8. Tether: `Client.replyImage(sid, seq, index)` (only when `plus` has `reply-image`), `fetchMac` (the address fallback of
+   `call`), ImageIO downsample to 1600 px off the main actor (review 3), cache per Mac; a 4xx answer is remembered (no
+   second ask). `MdRow` + `ReplyImageView` show the images of a line under its
    text in a Damon card; while it loads and after a refusal the alt text shows. Remote http(s) images stay alt text on the
    phone (no request to the internet from the phone).
 9. Title rule port (FEATURES.md gap): Tether `replyHead` gets the Mac's `hasImage` rule (image line is no title, Senden
@@ -75,7 +78,8 @@ test/*.mjs, test/fixtures/*.json, package.json (test:all), .gitignore, IMPLEMENT
 ## Risks
 - Index drift: the phone counts images in `Line.text` (text blocks joined with "\n"), the Host in `textBlocks` (joined with
   ""): differs only for an image split across two text blocks (not seen in dsh replies; not verified).
-- TOCTOU on a folder in the middle of the path between realpath and open (rule 6 accepts realpath + O_NOFOLLOW).
+- TOCTOU on a folder in the middle of the path between realpath and open: closed on macOS by O_NOFOLLOW_ANY (Mobile
+  connect is macOS only; other platforms keep O_NOFOLLOW, which guards only the last name).
 - Images outside the Damon folder show as alt text on the phone (by design, rule 6).
 
 ## Last checkpoint
@@ -102,6 +106,19 @@ test/*.mjs, test/fixtures/*.json, package.json (test:all), .gitignore, IMPLEMENT
   - Last passing (bbac2713): `npm test` exit 0; iOS 131 tests, 0 failures (2 skipped); browser-reply-images and
     browser-reply-pages PASS on 0.2.0-rc.2, 0.2.1-rc.2, 0.2.2-rc.5.
   - Next: review round 2 (both reviews, separate subagents, default model) on origin/main...HEAD.
+- 2026-11-27 14:2x: review round 2 (head 934fce94). review-guard-r2: P1 0, P2 0, P3 1 (Tether `asksYou` read only `forYou`,
+  so a Senden line with an image next to a tool call was hidden in a quiet turn: `ReplyHead.asks`, shared case in
+  quiet-replies.json `hushed`, red in Swift on the old code), P4 1 (the `..` test used `join`, which removed the `..`).
+  security-r2: P1 0, P2 0, P3 0, P4 1 (a long run of `![` was quadratic and froze Tether's main thread: alt class
+  `[^[\]\n]*` on both sides, 2 table cases, Swift time check; 128k characters parse in 1 ms). Round-1 fixes confirmed.
+  Fixed in 9192be1c. Last passing (9192be1c): `npm test` exit 0; iOS 131/0; browser-reply-images PASS x3.
+- 2026-11-27 15:2x: review round 3 (head 9192be1c). review-guard-r3: P1 0, P2 0, P3 0, P4 2 (Tether decoded the image on
+  the main actor: `Task.detached` for `downsampled`; this plan was stale: design 4, 6, 7, 8 and the checkpoint). Fixed in
+  the next commit; quiet-replies.json is back in main's compact format with only the new case. security-r3: P1 0, P2 0,
+  P3 0, P4 4 (the same main-actor decode; MdRow's "mark only" regex was quadratic on spaces: `markOnly`, Swift time check,
+  red 5.96 s on the old regex; `secretImage` removed only one image extension: `id_rsa.png.png` now refused; no limit on
+  parallel reads: `slots(2)` queue in installReplyImage, no 503, every image still comes). All red on the old code.
+  - Last passing (round 3 fixes): `npm test` exit 0; iOS 131/0. Next: review round 4 (both).
 
 # Error review 2026-11-26: AIProxy 500/504 resume and guess-word note (branch fix/error-review-20261126)
 

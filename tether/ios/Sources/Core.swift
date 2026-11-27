@@ -3950,7 +3950,9 @@ final class Pinner: NSObject, URLSessionTaskDelegate {
         var c = URLComponents(); c.path = "/plus/reply-image"
         c.queryItems = [URLQueryItem(name: "sessionId", value: sid), URLQueryItem(name: "seq", value: String(seq)), URLQueryItem(name: "i", value: String(index))]
         guard let (d, code) = try? await fetchMac(c.percentEncodedPath + "?" + (c.percentEncodedQuery ?? ""), nil, get: true) else { return nil }
-        guard code == 200, let i = downsampled(d) else { if (400..<500).contains(code) || code == 200 { refusedImages.insert(key as String) }; return nil }
+        // ImageIO decodes off the main actor (review 3): a 20 MB image must not stop the chat's scrolling.
+        let decoded = code == 200 ? await Task.detached(priority: .userInitiated) { downsampled(d) }.value : nil
+        guard code == 200, let i = decoded else { if (400..<500).contains(code) || code == 200 { refusedImages.insert(key as String) }; return nil }
         imageCache.setObject(i, forKey: key)
         return i
     }

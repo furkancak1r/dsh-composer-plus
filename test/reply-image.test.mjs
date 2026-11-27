@@ -12,7 +12,7 @@ import { link, mkdir, readFile, rm, symlink, truncate, writeFile } from 'node:fs
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { crc32, deflateSync } from 'node:zlib';
-import { REPLY_IMAGE_MAX, REPLY_IMAGE_PATH, imageType, installReplyImage, openNoLinks, readReplyImage, replyImagePath, replyImages } from '../index.js';
+import { REPLY_IMAGE_MAX, REPLY_IMAGE_PATH, imageType, installReplyImage, openNoLinks, readReplyImage, replyImagePath, replyImages, slots } from '../index.js';
 
 // One table with Tether (testReplyImagesMatchTheMac): the phone asks for image i of this list.
 const table = JSON.parse(await readFile(new URL('./fixtures/reply-images.json', import.meta.url), 'utf8'));
@@ -29,6 +29,13 @@ const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), Buffer.alloc(
 const gif = Buffer.concat([Buffer.from('GIF89a', 'latin1'), Buffer.alloc(16, 1)]);
 const webp = Buffer.concat([Buffer.from('RIFF', 'latin1'), Buffer.alloc(4), Buffer.from('WEBPVP8 ', 'latin1'), Buffer.alloc(16, 2)]);
 const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
+
+// slots: at most n tasks run at a time (the route reads at most two files at once: security review 3); all of them end.
+{
+  const two = slots(2); let now = 0; let most = 0;
+  const done = await Promise.all(Array.from({ length: 7 }, (_, i) => two(async () => { now++; most = Math.max(most, now); await new Promise((r) => setTimeout(r, 5)); now--; if (i === 3) throw new Error('x'); return i; }).catch(() => 'failed')));
+  assert.deepEqual([most, done], [2, [0, 1, 2, 'failed', 4, 5, 6]], 'two at a time, a failed task frees its place');
+}
 
 // imageType: by the first bytes only.
 assert.deepEqual([png(), jpeg, gif, webp, svg, Buffer.from('hello'), Buffer.alloc(0)].map(imageType), ['image/png', 'image/jpeg', 'image/gif', 'image/webp', undefined, undefined, undefined]);
@@ -67,7 +74,7 @@ try {
   // A FIFO: a read without O_NONBLOCK would wait for a writer; after 3 s the test opens it for writing, so a red run ends.
   execFileSync('mkfifo', [join(chat, 'resim', 'boru.png')]);
   setTimeout(() => { try { closeSync(openSync(join(chat, 'resim', 'boru.png'), constants.O_WRONLY | constants.O_NONBLOCK)); } catch { /* no reader */ } }, 3000).unref();
-  for (const n of ['id_rsa.png', 'server.key.jpg', 'credentials.png', 'secrets.gif', 'AuthKey_ABC.p8.png', 'AuthKey_ABC.png']) await writeFile(join(chat, 'resim', n), png());
+  for (const n of ['id_rsa.png', 'server.key.jpg', 'credentials.png', 'secrets.gif', 'AuthKey_ABC.p8.png', 'AuthKey_ABC.png', 'id_rsa.png.png', 'server.key.png.jpg', 'cert.pem.gif.png']) await writeFile(join(chat, 'resim', n), png());
   await writeFile(join(chat, 'resim', 'buyuk.png'), png(40, 40));
   await writeFile(join(chat, 'resim', 'cok-buyuk.png'), png()); await truncate(join(chat, 'resim', 'cok-buyuk.png'), REPLY_IMAGE_MAX + 1); // sparse
 
@@ -100,7 +107,7 @@ try {
   await refused('resim/cok-buyuk.png', 413, 'too large', `over ${REPLY_IMAGE_MAX} bytes`);
   await refused('resim/buyuk.png', 413, 'too large', 'over a smaller limit', 50);
   await refused('resim/yok.png', 404, 'not found', 'a missing file');
-  for (const n of ['id_rsa.png', 'server.key.jpg', 'credentials.png', 'secrets.gif', 'AuthKey_ABC.p8.png', 'AuthKey_ABC.png']) await refused(`resim/${n}`, 404, 'not found', `a secret name: ${n}`);
+  for (const n of ['id_rsa.png', 'server.key.jpg', 'credentials.png', 'secrets.gif', 'AuthKey_ABC.p8.png', 'AuthKey_ABC.png', 'id_rsa.png.png', 'server.key.png.jpg', 'cert.pem.gif.png']) await refused(`resim/${n}`, 404, 'not found', `a secret name: ${n}`);
   assert.equal(replyImagePath('resim/cizim.svg', chat), undefined, 'SVG by name: no path at all');
   // Security review 1: one 404 word for every refused file, so the answer does not tell whether a file in Gizli exists.
   await symlink('../../Gizli', join(chat, 'resim', 'k'));

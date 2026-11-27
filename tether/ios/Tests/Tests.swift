@@ -2022,6 +2022,10 @@ final class AgentboxIdeasTests: XCTestCase {
         let long = "![a](/a.png)\n" + String(repeating: "![", count: 32768), at = Date()
         XCTAssertEqual(replyImages(long).count, 1); XCTAssertEqual(lineImages(String(repeating: "![", count: 32768)).images.count, 0)
         XCTAssertLessThan(Date().timeIntervalSince(at), 0.5)
+        // Security review 3: the "only a mark" check of a card line is linear on a long run of spaces.
+        XCTAssertEqual(["", "  ", "-", "> ", "12. ", "3)", " x", "- x", "--"].map(markOnly), [true, true, true, true, true, true, false, false, false])
+        let spaces = String(repeating: " ", count: 20000) + "x", at2 = Date()
+        XCTAssertFalse(markOnly(spaces)); XCTAssertLessThan(Date().timeIntervalSince(at2), 0.5)
         // ImageIO: a picture at most 1600 px; bytes that are no picture give none.
         let big = UIGraphicsImageRenderer(size: CGSize(width: 2400, height: 600), format: { let f = UIGraphicsImageRendererFormat(); f.scale = 1; return f }()).image { ctx in UIColor.systemBlue.setFill(); ctx.fill(CGRect(x: 0, y: 0, width: 2400, height: 600)) }
         let small = try XCTUnwrap(downsampled(try XCTUnwrap(big.pngData())))

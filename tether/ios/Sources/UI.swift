@@ -2220,6 +2220,10 @@ struct CodeBlock: View {
 
 func mdInline(_ s: String) -> Text { Text((try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(s)) }
 
+/// A line that is only a list or quote mark (and spaces) after its images leave it. One `\s*` per side of the mark: two
+/// next to each other were quadratic on a long run of spaces (security review 3).
+func markOnly(_ s: String) -> Bool { s.range(of: #"^\s*(?:(?:[-*+>]|\d{1,9}[.)])\s*)?$"#, options: .regularExpression) != nil }
+
 /// The reply of a Damon card whose images the Mac gives (`Client.replyImage`): the chat, the reply's seq and its images.
 struct CardImages: Equatable { let sid: String, seq: Int, all: [ReplyImage] }
 
@@ -2233,7 +2237,7 @@ struct MdRow: View {
         if let images, !split.images.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
                 // A line of only images (and a list or quote mark) shows no empty text row.
-                if split.rest.range(of: #"^\s*(?:[-*+>]|\d{1,9}[.)])?\s*$"#, options: .regularExpression) == nil { MdLineView(line: mdLine(split.rest)) }
+                if !markOnly(split.rest) { MdLineView(line: mdLine(split.rest)) }
                 ForEach(Array(split.images.enumerated()), id: \.offset) { _, i in ReplyImageView(src: images, image: i) }
             }
         } else { MdLineView(line: mdLine(raw)) }
