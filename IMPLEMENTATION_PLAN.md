@@ -1,3 +1,45 @@
+# Error review of 2026-11-27 (branch fix/error-review-20261127, base origin/main cd1ff110)
+
+Objective: Furkan's daily task (2026-11-11): "her günün sonunda hangi hataları yaptın ve nasıl önlenebilirdi kalıcı olarak
+onların düzeltmesini yapmanı istiyorum". Seven fixes, each narrow, each with a test that is red on origin/main and green here.
+Standing approval: push the branch, merge into main and push main after a clean review-guard (Damon runs it in another
+agent). Not in scope: live copy, release, tag, npm publish, DSH restart, other repositories.
+
+## Items (all done in code and tests)
+- A. Merge gate line (index.js MERGE_MAIN_LINES.after_review) follows Damon's review rule: a round with a P1 or P2 finding
+  gets another round; merge when the newest round has no P1/P2, its P3/P4 findings are fixed and the tests pass. The small
+  work case stays one round (the line asks for a second round only after a P1/P2). Docs: docs/features.json, llms.txt.
+  Test: test/assistant.test.mjs ("the merge line of the review rule").
+- B. Hidden note (installAssistantGuards): an answer that refers to the code or onay block of the previous answer
+  (blockRef, BLOCK_REF) while that answer has no such fence (previousHasBlock). Test: assistant-guards item 6.
+- C. One message with two identical text blocks shows once: client.js answerText (reply cards and the checks that read the
+  text), Tether dropRepeatedText (chat lines). fix/duplicate-reply-cards (2bc30fcb) does not have this rule (checked its
+  diff). dsh's own chat rows still draw each block (ponytail note). Tests: test/reply-cards.test.mjs, iOS
+  CoreTests.testRepeatedTextBlockShowsOnce.
+- D. approveRuleNote → approveAdvice: an onay block with an SQL step that is not read-only. Test: approve-button.
+- E. Hidden note: the last "Senden:" line gives a hands-on step (HANDS_ON) and the answer gives no reason why an agent
+  cannot (AGENT_CANNOT). Test: assistant-guards item 7.
+- F. Hidden note: a subagent-settled notice or an agent-message with a "Not verified"/"Doğrulanmadı" line, once per report
+  (dsh 0.2.2-rc.5 dsh-subagent createSettlementMessage gives the closing text in the notice). Test: assistant-guards item 8.
+- G. approveAdvice: an onay block that names the Composer Plus live copy without release/sürüm/npm. Test: approve-button.
+
+## Checks
+- Red on origin/main: a detached copy of origin/main with the four new test files: assistant-guards items 6-8 FAIL,
+  approve-button, reply-cards and assistant exit 1. Mutations (each rule removed alone in that copy): all red.
+- Green: node test/assistant-guards.test.mjs, approve-button, reply-cards, assistant; npm test (see last checkpoint).
+
+## Open
+- Damon's review-guard round, then merge into main and push (standing approval). Expect conflicts with
+  fix/duplicate-reply-cards in client.js (answerText is near its hushedShown code), Core.swift and tether/FEATURES.md.
+
+## Last checkpoint (2026-11-27 ~19:40, first commit of this branch)
+- Last passing: `npm test` exit 0 (scripts/test.mjs, empty DSH_HOME/HOME); `node scripts/build-docs.mjs --check` exit 0;
+  iOS `xcodebuild … -destination 'platform=iOS Simulator,id=78433038-4CF1-45AC-8B35-0CBEC96CC8CB' test` (iPhone 17, iOS
+  26.5; the "iPhone 17 Pro" name resolves to OS:latest 27.2, where it does not exist): 131 tests, 0 failures, 2 skipped.
+- iOS red: testRepeatedTextBlockShowsOnce with the old call site: 2 failures; green with dropRepeatedText.
+- Semgrep (no repo hook; `semgrep scan --config p/javascript`): 0 findings on index.js and client.js, also 0 on origin/main.
+- Not pushed, not merged: Damon runs review-guard first.
+
 # Quiet turns: hide the in-between chat rows too (branch fix/hide-quiet-turn-chat-rows, 2026-11-27)
 
 Source: Furkan, Assistant chat, 2026-11-27: "sessiz turda Damon sohbetindeki 'alt ajana verdim' gibi ara satırlar da

@@ -349,6 +349,20 @@ func contentText(_ c: Any?, imageMarker: Bool = true) -> String {
     }.joined(separator: "\n")
 }
 
+/// An assistant message's content without a text block that is the same (after trim) as the text block before it: one
+/// message with two byte-identical text blocks showed its answer twice (2026-11-16, 2026-11-23, 2026-11-27; the cause is
+/// not known). The Mac's client.js answerText.
+func dropRepeatedText(_ c: Any?) -> Any? {
+    guard let blocks = c as? [J] else { return c }
+    var last: String? = nil
+    return blocks.filter { b in
+        guard b["type"] as? String == "text", let t = (b["text"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty else { return true }
+        if t == last { return false }
+        last = t
+        return true
+    }
+}
+
 /// Queue reorder: a queued message's text, or nil when it has images or files (those rows cannot move).
 func queueText(_ item: J) -> String? {
     let c = item["content"]
@@ -3530,7 +3544,7 @@ final class Pinner: NSObject, URLSessionTaskDelegate {
             let content = (d["message"] as? J)?["content"]
             let r = (content as? [J] ?? []).filter { $0["type"] as? String == "reasoning" }.compactMap { $0["text"] as? String }.joined(separator: "\n")
             if !r.isEmpty { transcript.append(Line(kind: .reasoning, text: r)) }
-            let t = contentText(content)
+            let t = contentText(dropRepeatedText(content))
             if !t.isEmpty { transcript.append(Line(kind: .assistant, text: t, seq: e["seq"] as? Int, time: (e["time"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue / 1000) })) }
             if let u = d["usage"] as? J { usage = u }
         case "command/run": transcript.append(Line(kind: .command, text: "/\(d["name"] as? String ?? "") \(d["args"] as? String ?? "")".trimmingCharacters(in: .whitespaces)))

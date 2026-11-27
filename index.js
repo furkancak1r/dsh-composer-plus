@@ -10144,9 +10144,9 @@ export const isDeployLine = (folded, products = []) => {
   return m !== null && (products.length === 0 || products.includes(m[1]));
 };
 const productSlot = (products) => (products.length === 0 ? '<PRODUCT>' : `<${products.map((p) => p.toUpperCase()).join('|')}>`);
-/** The note for an `onay` block that the client shows without a button because Auto review would not accept it, or
- * undefined (the length has its own note). `products`: deployProductsOf. The client's passesGate (client.js) makes the
- * same checks.
+/** The note for an `onay` block that the client shows without a button because Auto review would not accept it, or the
+ * advice for a block that keeps its button (approveAdvice), or undefined (the length has its own note). `products`:
+ * deployProductsOf. The client's passesGate (client.js) makes the same checks (not the advice).
  * ponytail: a pre-filter for the button, not the gate. The gate also holds a pending deploy when a later message of the
  * user has a hold word, so a block like "<product> iptal ekranı main'e alınsın" keeps its button here (no deploy word)
  * and can still hold a deploy of that product that waits. */
@@ -10156,8 +10156,22 @@ export function approveRuleNote(body, products = []) {
   if (word !== undefined) return `Composer Plus → Approve button: your last \`onay\` block has "${word}", which Auto review reads as a hold or stop word, so it showed only as code, without the button. When the approval is still pending, write the block again: keep its scope (for example "canlı değil") and remove only the hold word, or write the scope with positive words, for example "canlı değil", "yalnız yerel", "yalnız main", "deploy ayrı onayla".`;
   const p = productSlot(products);
   if (DEPLOY_ASK.test(scope) && !isDeployLine(foldDeploy(body), products)) return `Composer Plus → Approve button: your last \`onay\` block looks like a live deploy approval ("deploy" with a commit SHA, or CANLI DEPLOY) but is not the strict deploy line, so it showed only as code, without the button (Auto review accepts only that line). When the deploy approval is still pending, write a block with only the line "CANLI DEPLOY ${p} <commit SHA> ŞİMDİ" or "CANLI DEPLOY ${p} <commit SHA> SAAT HH:MM", optionally after "Onaylıyorum: ", and nothing after it. When the block is not a deploy approval, leave out the commit SHA.`;
-  return undefined;
+  return approveAdvice(body.toLocaleLowerCase('tr'));
 }
+/** Two notes for a block that keeps its button (the client's passesGate does not check them), on the lower-case text:
+ * - an SQL step that is not read-only (error review of 2026-11-27, 10:25: "… tek satır SQL ile aktif edilip" was approved,
+ *   and Auto review denied the agent's database write anyway);
+ * - a Composer Plus live copy update without a release (the owner's rule, 2026-11-27: every live copy update also gets a
+ *   GitHub release and npm publish; four blocks that morning named only the live copy).
+ * ponytail: words only. "SQL" with "SELECT", "salt okunur", "okunarak" or "yalnız oku…" anywhere in the block counts as read
+ * only, so a block with a read and a write step gets no note; "MySQL", "veritabanına yaz" and "UPDATE" without "SQL" are not
+ * found. "canlı kopya" counts only with "Composer Plus" in the same block and not right before "değil" or "ayrı onay";
+ * "release", "sürüm" or "npm" anywhere in the block counts as the release. Upgrade: a check of the step list, not words. */
+const approveAdvice = (low) => {
+  if (/(?<![\p{L}\p{N}])sql(?![\p{L}\p{N}])/u.test(low) && !/select|salt\s+okunur|okunarak|yalnız\s+oku/u.test(low)) return 'Composer Plus → Approve button: your last `onay` block names an SQL step that is not read-only. Auto review always denies an agent\'s database write, also with the user\'s approval. Remove the step from the block and give it to the user as a "Senden" step, with the reason in one sentence.';
+  if (/composer\s*plus/u.test(low) && /canlı\s+kopya\p{L}*(?:['’]\p{L}+)?(?![\p{L}\p{N}'’])(?!\s+(?:değil|ayrı\s+onay))/u.test(low) && !/release|sürüm|npm/u.test(low)) return 'Composer Plus → Approve button: your last `onay` block names the Composer Plus live copy but no release. The owner\'s rule (2026-11-27): each Composer Plus live copy update also gets a release (GitHub release and npm publish). Add the release to the same block, or write in one sentence why it is not possible.';
+  return undefined;
+};
 /** The prompt rule; `products` (deployProductsOf) takes the place of <PRODUCT> in the strict deploy line. */
 export const approveSection = (products = []) => APPROVE_SECTION.replaceAll('<PRODUCT>', productSlot(products));
 export const APPROVE_SECTION = `# Approve button (Composer Plus)
@@ -10449,7 +10463,8 @@ export const mentionsMergeMain = (text) => {
 /** merge_main of chat_new and chat_send: the line that each value appends to the task text. */
 export const MERGE_MAIN_LINES = {
   none: 'Do not merge or push into main in this task.',
-  after_review: 'Before any merge or push into main: run review-guard on the final diff, fix every finding, run review-guard again, and merge only when it is clean.',
+  // Damon's review rule (2026-11-27: a branch with only P3/P4 findings in rounds 13 to 18 never merged under "clean").
+  after_review: 'Before any merge or push into main: run review-guard on the final diff and fix every finding. When the round had a P1 or P2 finding, run review-guard again. Merge only when the newest round has no P1 or P2 finding, its P3/P4 findings are fixed, and the tests pass after the fixes.',
 };
 export const MERGE_MAIN_PARAM = { type: 'string', enum: Object.keys(MERGE_MAIN_LINES),
   description: 'When the text mentions a merge or push into main: "none" if the task must not merge into main, "after_review" if it must (this needs a review-guard skill). Each adds one fixed line to the text; do not add a merge step that the user did not ask for.' };
@@ -12273,6 +12288,54 @@ export function guessWords(text) {
   return { words, context };
 }
 export const guessNote = ({ words, context }) => `Composer Plus → Assistant: your last answer uses the guess word(s) ${words.slice(0, 4).map((w) => JSON.stringify(w)).join(', ')} (${JSON.stringify(context)}). Damon's rules forbid guesses: verify the claim with evidence, or write 'doğrulanmadı' and the missing evidence. Correct the sentence in your next answer only when it gave a cause, a number or a state as a guess.`;
+/** The answer's own text as guessWords reads it: fenced code blocks, plain `>` quote lines, inline code and quoted text
+ * become spaces. Its lower case (Turkish) keeps each place (İ → i, I → ı), so a match in it is a place in this text. */
+const ownText = (raw) => guessText(String(raw ?? '').normalize('NFC')).replace(/`[^`\n]*`/g, blankOut).replace(GUESS_QUOTED, blankOut);
+// Error review of 2026-11-27 (12:29): "… bir önceki yanıtımdaki kod bloğunda …", and that answer had no code block.
+// "önceki yanıtımda/yanıtımdaki/yanıtta/yanıttaki", then in the same sentence (at most 80 characters, no . ! ? or line
+// end) "kod bloğu…/blok…", "onay bloğu…/butonu…/düğmesi…" or "bloğ…/blok…". Group 1: an `onay` reference.
+const BLOCK_REF = /(?<![\p{L}\p{N}])önceki\s+yanıt(?:ım)?(?:da|daki|ta|taki)(?![\p{L}\p{N}])[^.!?\n]{0,80}?(?<![\p{L}\p{N}])(?:(onay)\s+(?:bloğ|blok|buton|düğme)|kod\s+(?:bloğ|blok)|bloğ|blok)\p{L}*/u;
+/** A reference of `text` to a block of the previous answer: `{ onay, context }`, or undefined. Not inside code or quotes.
+ * ponytail: these Turkish words only ("önceki mesajımdaki kod", English and "yukarıdaki blok" are not found), and "blok"
+ * also matches other words ("blok zinciri"); the note is only advice. Upgrade: a model check of the answer. */
+export function blockRef(text) {
+  const raw = String(text ?? '');
+  if (!raw.toLocaleLowerCase('tr').includes('önceki')) return undefined; // most answers: one test (Turkish case: İ → i)
+  const own = ownText(raw); const m = BLOCK_REF.exec(own.toLocaleLowerCase('tr'));
+  return m === null ? undefined : { onay: m[1] !== undefined, context: cutEnd(own.slice(m.index, m.index + m[0].length).replace(/\s+/g, ' '), 120) };
+}
+export const blockRefNote = ({ onay, context }) => { const kind = onay ? 'approval (`onay`) block' : 'code block';
+  return `Composer Plus → Assistant: your last answer refers to the ${kind} of your previous answer (${JSON.stringify(context)}), but your previous answer has no ${kind}. Write one short line to the user that corrects this, and give the content now.`; };
+// Error review of 2026-11-27 (09:56, 11:16, 11:26; also 2026-11-16 and 2026-11-25): "Senden:" lines that gave the user a
+// step that an agent can do ("Terminal'e yapıştır ve Enter'a bas", "Maddeyi ekle, dosyayı kaydet", "bir kez dene").
+const SENDEN_LINE = /^[ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?(?:\*\*|__)?senden(?:\*\*|__)?[ \t]*:(?:\*\*|__)?[ \t]*(.*)$/u;
+const HANDS_ON = /(?<![\p{L}\p{N}])(?:terminal(?:['’]\p{L}+)?|yapıştır(?:ıp|ın)?|çalıştır(?:ıp|ın)?|kaydet(?:in)?|kaydedip|dene(?:yin|yip)?|(?:dosyaya|maddeyi)\s+ekle(?:yin|yip)?|tıkla(?:yın|yıp)?\s+(?:ve\s+)?sonucu\s+yaz)(?![\p{L}\p{N}])/u;
+// A reason why an agent cannot do the step: Auto review, a denial, a password or Touch ID, the user's own account.
+// The text is lower case in Turkish, so "ID" is "ıd".
+const AGENT_CANNOT = /auto review|redd(?:et|ed)|yapamıyor|çalıştıramıyor|parola|şifre|touch\s+[iı]d|yalnız(?:ca)?\s+sen|senin\s+hesab/u;
+/** The step of the last "Senden:" line of `text` when it is a hands-on step (HANDS_ON) and the answer gives no reason why an
+ * agent cannot do it (AGENT_CANNOT); else undefined. A "Senden:" line alone takes the next line. Not inside code or quotes.
+ * ponytail: words, not a meaning check. Only these imperative forms count, so "onay butonuna bas", "Onayla'ya bas", "bir
+ * seçeneğe tıkla", "görüntüye bak" and "DSH'yi yeniden başlat" get no note, and neither does a hands-on step in other
+ * words ("komutu gir"); a reason in other words ("ajanın erişimi yok") still gets the note. Upgrade: a model check. */
+export function handsOnStep(text) {
+  const raw = String(text ?? '');
+  if (!raw.toLocaleLowerCase('tr').includes('senden')) return undefined;
+  const own = ownText(raw); const low = own.toLocaleLowerCase('tr'); const lines = own.split('\n'); let step;
+  lines.forEach((line, i) => { const m = SENDEN_LINE.exec(line.toLocaleLowerCase('tr')); if (m !== null) step = m[1].trim() !== '' ? line.slice(line.length - m[1].length) : (lines.slice(i + 1).find((l) => l.trim() !== '') ?? ''); });
+  return step === undefined || !HANDS_ON.test(step.toLocaleLowerCase('tr')) || AGENT_CANNOT.test(low) ? undefined : step.replace(/[*_]/g, '').replace(/\s+/g, ' ').trim();
+}
+export const handsOnNote = (step) => `Composer Plus → Assistant: the "Senden:" line of your last answer gives the user a hands-on step (${JSON.stringify(cutEnd(step, 160))}). Damon's rules give the user only a step that an agent really cannot do, with the reason in one sentence. If an agent can do this step, start the agent and change the Senden line.`;
+// Error review of 2026-11-27 (11:56): a cause from the "Not verified" part of a subagent's report went to the user as a
+// fact. A line of the report (outside code) that starts with "Not verified" or "Doğrulanmadı", also as a heading, a list
+// item or in bold.
+const NOT_VERIFIED = /^[ \t]*(?:#{1,6}[ \t]+|(?:[-*+]|\d{1,9}[.)])[ \t]+)?(?:\*\*|__)?(?:not\s+verified|doğrulanmad[ıi])(?![\p{L}\p{N}])/imu;
+/** True when an agent's report has a "Not verified" part (NOT_VERIFIED).
+ * ponytail: only these two words at a line start; "unverified", "kanıt yok" and a "Not verified" in the middle of a line
+ * do not count. Upgrade: a field of its own in the report form. */
+export const notVerifiedReport = (text) => NOT_VERIFIED.test(blankFences(String(text ?? '')));
+export const NOT_VERIFIED_NOTE = "Composer Plus → Assistant: this agent report has a 'Not verified' part. Do not write its items to the user as facts or causes: verify them first, or write 'doğrulanmadı'.";
+const REPORT_SOURCES = ['subagent-settled', 'agent-message']; // dsh's notice of a settled subagent and an agent's message
 // dsh's own denial (dsh-experimental-auto-review `denied()`, dsh-tools `Error: ${reason}`) or the auto-review-agent-first
 // plugin's text; the same rule as client.js AUTO_DENIED and Tether's autoDenied (test/fixtures/quiet-replies.json `hushed`).
 const AUTO_DENIED = /^Error: Auto review (?:denied this tool call|rejected tool ")/;
@@ -12339,6 +12402,22 @@ export function installAssistantGuards(ctx, assistant) {
     const block = events.slice(Math.max(start, typed)).some((e) => e.type === 'assistant/message' && !gone(e.seq) && onayBlocks(textBlocks(e.data?.message?.content)).length > 0);
     return block ? [] : [...items.values()];
   };
+  /** Whether the answer before `event` (the newest earlier, not withdrawn answer with text that is not only `[quiet]`) has
+   * a ``` or ~~~ fence, or for `onay` a ```onay fence.
+   * ponytail: only that one answer counts; a text sent with a tool call earlier in the same turn is that answer too, so a
+   * reference to the turn before it gets the note. Upgrade: the closing answer of the turn before (dsh's turn tail). */
+  const previousHasBlock = (session, event, onay) => {
+    const own = eventsOf(session).slice(fromOf(session)); const gone = withdrawn(own);
+    for (let i = own.length - 1; i >= 0; i--) {
+      const e = own[i];
+      if (e.type !== 'assistant/message' || !(e.seq < event.seq) || gone(e.seq)) continue;
+      const text = textBlocks(e.data?.message?.content);
+      if (text.trim() === '' || quietReply(text)) continue;
+      return (onay ? /^ {0,3}(?:`{3,}|~{3,})[ \t]*onay[ \t]*$/im : /^ {0,3}(?:`{3,}|~{3,})/m).test(text);
+    }
+    return false;
+  };
+  const reported = new Set(); // the ids of the agent reports that got the "Not verified" note (the newest 200)
   ctx.on('session/event', (session, event) => {
     const id = session?.id;
     if (!assistant.isOn() || !isText(id) || id !== assistant.id()) return;
@@ -12358,8 +12437,13 @@ export function installAssistantGuards(ctx, assistant) {
     } else if (event.type === 'assistant/message') {
       const missing = missingQuotes(id, session, event);
       if (missing.length > 0) hold(id, event.seq, quoteNote(missing.map((q) => q.quote)), missing.map((q) => q.fold));
-      const guess = guessWords(textBlocks(d?.message?.content));
+      const text = textBlocks(d?.message?.content);
+      const guess = guessWords(text);
       if (guess.words.length > 0) hold(id, event.seq, guessNote(guess));
+      const ref = blockRef(text);
+      if (ref !== undefined && !previousHasBlock(session, event, ref.onay)) hold(id, event.seq, blockRefNote(ref));
+      const step = handsOnStep(text);
+      if (step !== undefined) hold(id, event.seq, handsOnNote(step));
     } else if (event.type === 'turn/end') {
       calls.delete(id); denials.delete(id);
       const items = approvalItems(session);
@@ -12378,9 +12462,15 @@ export function installAssistantGuards(ctx, assistant) {
       noted.set(id, told); notes.delete(id);
     }
     if (denials.has(id)) { texts.push(deniedNote(denials.get(id))); denials.delete(id); }
+    // An agent's report with a "Not verified" part: one note in the step that reads it (the relay's prefix is its own
+    // text block, so the blocks are joined by line breaks).
+    const reports = decision.messages.filter((m) => REPORT_SOURCES.includes(m?.source?.kind) && !reported.has(m.id ?? m)
+      && notVerifiedReport((Array.isArray(m.content) ? m.content : []).filter((b) => b?.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n')));
+    for (const m of reports) { reported.add(m.id ?? m); if (reported.size > 200) reported.delete(reported.values().next().value); }
+    if (reports.length > 0) texts.push(NOT_VERIFIED_NOTE);
     return texts.length === 0 ? decision : { ...decision, messages: [...decision.messages, ...texts.map(guardMessage)] };
   });
-  ctx.effect?.(() => () => { notes.clear(); noted.clear(); calls.clear(); denials.clear(); }, 'dsh-composer-plus: assistant reply guards');
+  ctx.effect?.(() => () => { notes.clear(); noted.clear(); calls.clear(); denials.clear(); reported.clear(); }, 'dsh-composer-plus: assistant reply guards');
 }
 
 /* Assistant to-do list: the tasks that the user has in mind, in the assistant chat. The user does an item of owner "user"

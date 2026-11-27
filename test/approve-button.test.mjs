@@ -221,6 +221,30 @@ for (const [name, host] of Object.entries({ APPROVAL_HOLD: HOST_HOLD, APPROVAL_D
 // raporu", "vazgeçildi" are in GOOD above).
 assert.equal(approveRuleNote("Onaylıyorum: Stop butonu düzeltmesi main'e alınsın."), undefined, 'an exception: no note');
 
+// --- Advice for a block that keeps its button (error review of 2026-11-27). Both blocks pass the gate's checks, so the
+// button stays; the Host's note asks for a better block. ---
+// An SQL step that is not read-only (10:25: Auto review denied the agent's database write after the approval).
+const SQL_NOTE = 'Composer Plus → Approve button: your last `onay` block names an SQL step that is not read-only. Auto review always denies an agent\'s database write, also with the user\'s approval. Remove the step from the block and give it to the user as a "Senden" step, with the reason in one sentence.';
+for (const s of ["Onaylıyorum: E2E Operatör hesabı promes-test'te tek satır SQL ile aktif edilip testler çalışsın (canlı değil).", 'Onaylıyorum: test veritabanında sql ile iki satır silinsin.']) {
+  assert.deepEqual(sentences(block(s)), [s], `the button stays: ${s}`);
+  assert.equal(approveRuleNote(s), SQL_NOTE, `an SQL write: ${s}`);
+}
+for (const s of ["Onaylıyorum: promes-test'te salt okunur SQL ile hesap durumu okunsun.", 'Onaylıyorum: SQL SELECT ile sayım alınsın.', "Onaylıyorum: tablo SQL ile okunarak rapor yazılsın.",
+  'Onaylıyorum: SQL ile yalnız okuma yapılsın.', "Onaylıyorum: MySQL sürücüsü güncellensin (canlı değil).", "Onaylıyorum: SQLite dosyası yedeklensin."])
+  assert.equal(approveRuleNote(s), undefined, `read only or not SQL: ${s}`);
+// A Composer Plus live copy without a release (the owner's rule, 2026-11-27 10:49).
+const COPY_NOTE = 'Composer Plus → Approve button: your last `onay` block names the Composer Plus live copy but no release. The owner\'s rule (2026-11-27): each Composer Plus live copy update also gets a release (GitHub release and npm publish). Add the release to the same block, or write in one sentence why it is not possible.';
+for (const s of ['Onaylıyorum: Composer Plus canlı kopyası main ee06f990 ile güncellensin.', "Onaylıyorum: ComposerPlus dalı main'e alınsın ve canlı kopyaya kopyalansın."]) {
+  assert.deepEqual(sentences(block(s)), [s], `the button stays: ${s}`);
+  assert.equal(approveRuleNote(s), COPY_NOTE, `a live copy without a release: ${s}`);
+}
+for (const s of ['Onaylıyorum: Composer Plus canlı kopyası güncellensin ve 1.34.0 release yapılsın.', 'Onaylıyorum: Composer Plus canlı kopyası ve sürüm 1.34.0 (GitHub, npm) yayınlansın.',
+  "Onaylıyorum: Composer Plus dalı main'e alınsın (canlı kopya değil).", "Onaylıyorum: Composer Plus dalı main'e alınsın, canlı kopya ayrı onayla.",
+  'Onaylıyorum: Tether canlı kopyası güncellensin.', "Onaylıyorum: Composer Plus dalı main'e alınsın (canlı değil)."])
+  assert.equal(approveRuleNote(s), undefined, `a release, not live, or not Composer Plus: ${s}`);
+// A hold word still wins: its note comes first.
+assert.match(approveRuleNote('Onaylıyorum: Composer Plus canlı kopyası güncellensin, SQL ile kayıt iptal edilsin.'), /has "iptal/, 'the hold word note first');
+
 // --- deployProducts (2026-11-18: a strict line with a product that the gate does not know got a button twice; the gate
 // knows only its own products). Empty: any product word. Set: only those names, in the note and in the prompt rule. Made-up names only. ---
 assert.deepEqual(deployProductsOf(undefined), []); assert.deepEqual(deployProductsOf({ deployProducts: 'shop' }), [], 'not a list: empty');

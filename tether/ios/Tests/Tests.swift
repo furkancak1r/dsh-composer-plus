@@ -548,6 +548,19 @@ final class CoreTests: XCTestCase {
         XCTAssertNil(c.assistantId); XCTAssertFalse(c.showsAssistantWelcome)
     }
 
+    /// Error review of 2026-11-27 (09:51; also 2026-11-16 and 2026-11-23): one assistant message [reasoning, text, text] with
+    /// the same text twice showed the answer twice. The same text block right after itself (after trim) shows once; other
+    /// texts stay. The Mac's client.js answerText (test/reply-cards.test.mjs).
+    @MainActor func testRepeatedTextBlockShowsOnce() {
+        let answer = "**Rapor hazır.** " + String(repeating: "Ayrıntı. ", count: 200)
+        let c = Client()
+        c.apply(["type": "assistant/message", "seq": 3, "data": ["message": ["content": [["type": "reasoning", "text": "hmm"], ["type": "text", "text": answer], ["type": "text", "text": answer]]]]])
+        XCTAssertEqual(c.transcript.filter { $0.kind == .assistant }.map(\.text), [answer])
+        XCTAssertEqual(contentText(dropRepeatedText([["type": "text", "text": "Tamam."], ["type": "text", "text": " Tamam.\n"]])), "Tamam.")
+        XCTAssertEqual(contentText(dropRepeatedText([["type": "text", "text": "A."], ["type": "text", "text": "B."], ["type": "text", "text": "A."]])), "A.\nB.\nA.")
+        XCTAssertEqual(contentText(dropRepeatedText([["type": "text", "text": "A."], ["type": "text", "text": ""], ["type": "text", "text": "B."]])), "A.\n\nB.")
+    }
+
     @MainActor func testReasoningSessionModelAndGroups() {
         let md = transcriptMarkdown([Line(kind: .user, text: "hi"), Line(kind: .tool, text: "ls"), Line(kind: .assistant, text: "hello")], title: "T")
         XCTAssertEqual(md, "# T\n\n## You\n\nhi\n\n## Assistant\n\nhello\n")
