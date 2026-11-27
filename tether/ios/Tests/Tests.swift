@@ -2028,6 +2028,20 @@ final class AgentboxIdeasTests: XCTestCase {
     }
     private let opts = "Done.\n\n## Options\n1. Merge it\n2. Add a test (recommended)\n   with a fixture"
 
+    /// Review 2 of 2026-11-27: one message with the same text block twice reads as one text in the Approve button and the
+    /// option buttons too (the Mac's answerText): a closing fence at the end of the first copy stays a closing fence.
+    func testRepeatedTextBlockOffersOnce() {
+        let ask = "Onaylıyorum: feature/x dalını origin'e push et."
+        let blk = "Hazır.\n\n```onay\n\(ask)\n```"
+        let twice = { (text: String) -> [J] in
+            var t = self.turn(1, "a", nil)
+            t.insert(["type": "assistant/message", "seq": 3, "data": ["message": ["content": [["type": "text", "text": text], ["type": "text", "text": text]]]]], at: 2)
+            return t
+        }
+        XCTAssertEqual(chatApprovals(twice(blk))?.sentences, [ask], "one closed block")
+        XCTAssertEqual(chatOffer(twice(opts))?.options.map(\.label), ["Merge it", "Add a test"], "one option list")
+    }
+
     /// Which answer offers its options: the newest finished turn still in the chat, not a fork's inherited answer.
     func testChatOffer() {
         let two = turn(1, "hi", "Hi.") + turn(10, "fix it", opts)

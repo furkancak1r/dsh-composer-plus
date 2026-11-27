@@ -412,6 +412,16 @@ await check('item 6: a reference to a block of the previous answer that it does 
   say('damon', 'Düz bir yanıt.');
   say('damon', 'Önceki yanıtımdaki kod bloğunda değil, işte burada:\n\n```text\nOllama ve LM Studio kurulu.\n```');
   assert.deepEqual(await has(/refers to/)(), [], 'an answer that gives the block itself');
+  // Review 2 (P3): the text correction says that the block was not there: no second note.
+  say('damon', 'Düz bir yanıt.');
+  for (const text of ['Düzeltme: önceki yanıtımda kod bloğu yoktu. İçerik şu: Ollama kurulu.', 'Önceki yanıtımda onay bloğu vermedim, şimdi yazıyorum.', 'Önceki yanıttaki kod bloğu değil, bu metin geçerli.']) {
+    say('damon', text);
+    assert.deepEqual(await has(/refers to/)(), [], `a negated reference: ${text}`);
+  }
+  // Review 2 (P4): an onay block (and its closing fence) is no code block of the previous answer.
+  say('damon', "Hazır.\n\n```onay\nOnaylıyorum: dal main'e alınsın (canlı değil).\n```");
+  say('damon', 'Önceki yanıtımdaki kod bloğunu kopyala.');
+  assert.equal((await has(/refers to the code block/)()).length, 1, 'only an onay block before: the code reference gets the note');
   // An onay reference needs an onay fence.
   say('damon', 'Komut:\n\n```bash\nnpm test\n```');
   say('damon', 'Önceki yanıtımdaki onay bloğunun butonuna bas.');
@@ -471,6 +481,8 @@ await check('item 7: a hands-on "Senden:" step that an agent can do', async () =
     "Ajan bunu yapamaz: VPN sende.\n\nSenden: komutu Terminal'e yapıştır.", 'Ajan bu betiği çalıştıramaz.\n\nSenden: komutu çalıştır.',
     'Ajan sunucuya erişemez.\n\nSenden: dosyayı kaydet.', "Ajanın SAP ekranına erişimi yok.\n\nSenden: Depo Talebi Oluştur'u bir kez dene.",
     "AUTO REVIEW bu çağrıyı durdurdu.\n\nSenden: Terminal'e yapıştır.", "Senden: sorguyu Sorgu Yöneticisi'nde kaydet.",
+    // Review 2 (P2): a mail send and a DSH restart are the user's steps.
+    "**Senden:** Outlook'ta yapıştırıp gönder.", "**Senden:** DSH'yi yeniden başlatıp yeni özelliği dene.",
     'Senden bir şey gerekmiyor.', '```text\nSenden: Terminal\'e yapıştır.\n```', '> Senden: dosyayı kaydet.',
     "Senden: Terminal'e yapıştır.\n\nSenden: onay butonuna bas."]) {
     say('damon', text);
@@ -495,9 +507,16 @@ await check('item 8: an agent report with a "Not verified" part', async () => {
   assert.equal(notesOf(await step('damon', [relay('r1', 'Done.\n\n**Doğrulanmadı:** the cause of the timeout.')])).length, 1, 'an agent message, in Turkish');
   assert.equal(notesOf(await step('damon', [notice('n2', 'Not verified: the port.'), relay('r2', '### NOT VERIFIED\n- x')])).length, 1, 'two reports in one step: one note');
   assert.equal(notesOf(await step('damon', [notice('n4', '## Not verified\nNone of the logs show the cause.')])).length, 1, '"None of …" is a claim, not an empty part');
+  // Review 2 (P4): a long run of marks after the heading stays linear.
+  for (const big of [`## Not verified\n${'- '.repeat(50000)}x`, `Not verified: ${'- '.repeat(50000)}x`, `Not verified: ${'—'.repeat(100000)}x`]) {
+    const t = performance.now(); assert.equal(host.notVerifiedReport(big), true);
+    assert.ok(performance.now() - t < 100, `50k marks stay fast (${Math.round(performance.now() - t)} ms)`);
+  }
   for (const text of ['Everything is verified with the test output.', '```\nNot verified\n```', 'The log says not verified.', 'Doğrulandı: testler geçti.',
     // Review 1 (P4): an empty "Not verified" part.
-    '## Not verified\nNone.', 'Not verified: none', '**Doğrulanmadı:** yok', '## Not verified\n\n- —\n', 'Not verified: nothing.', '### Doğrulanmadı\n- Yok'])
+    '## Not verified\nNone.', 'Not verified: none', '**Doğrulanmadı:** yok', '## Not verified\n\n- —\n', 'Not verified: nothing.', '### Doğrulanmadı\n- Yok',
+    // Review 2 (P4): more empty forms, and an empty section before the next heading.
+    'Not verified: (none)', '## Not verified\nN/A', '## Not verified\nNothing to report.', '## Not verified\n- None found.', '## Not verified\n\n## Next steps\n- Run the tests.'])
     assert.deepEqual(notesOf(await step('damon', [notice(`n-${text}`, text)])), [], `no note: ${JSON.stringify(text)}`);
   assert.deepEqual(notesOf(await step('damon', [{ ...typedMsg, id: 'u9', content: [{ type: 'text', text: '## Not verified\n- x' }] }])), [], 'your own message is not an agent report');
   assert.deepEqual(notesOf(await step('s-web', [notice('n3', '## Not verified\n- x')])), [], 'another chat: no note');

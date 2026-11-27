@@ -826,7 +826,7 @@ func chatOffer(_ events: [J], from: Int = 0, quiet: Bool = false) -> OptionOffer
     var turns: [(start: Int, end: Int?, completed: Bool, answer: J?, loud: Bool)] = []
     var humans: [Int] = []
     let answerText = { (a: J) -> String in
-        let blocks = ((a["data"] as? J)?["message"] as? J)?["content"] as? [J] ?? []
+        let blocks = dropRepeatedText(((a["data"] as? J)?["message"] as? J)?["content"]) as? [J] ?? []
         return blocks.compactMap { $0["type"] as? String == "text" ? $0["text"] as? String : nil }.joined()
     }
     for e in events {
@@ -955,7 +955,7 @@ func chatApprovals(_ events: [J], from: Int = 0) -> ApprovalOffer? {
             let kind = (d?["source"] as? J)?["kind"] as? String
             if kind == nil || kind == "user", !gone(seq) { human = max(human, seq) }
         case "assistant/message":
-            let blocks = (d?["message"] as? J)?["content"] as? [J] ?? []
+            let blocks = dropRepeatedText((d?["message"] as? J)?["content"]) as? [J] ?? [] // the Mac's answerText
             answers.append((seq, blocks.compactMap { $0["type"] as? String == "text" ? $0["text"] as? String : nil }.joined()))
             if let i = turns.indices.last, turns[i].end == nil { turns[i].answer = seq }
         case "turn/end":

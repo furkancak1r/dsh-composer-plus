@@ -235,11 +235,15 @@ for (const s of ["Onaylıyorum: promes-test'te salt okunur SQL ile hesap durumu 
   // Review 1 (P2): a code change that only names SQL is no step done with SQL.
   "Onaylıyorum: perf/sap-okuma-sql-yazma-akisi dalı push edilsin (canlı değil).", "Onaylıyorum: yeni SQL dosyasına iki sütun eklensin (canlı değil).",
   "Onaylıyorum: doğrudan SQL ile okuyan hotfix main'e alınsın (canlı değil).", "Onaylıyorum: SQL sorgusu düzeltmesi main'e alınsın (canlı değil).",
-  "Onaylıyorum: fix/sql-timeout dalı main'e alınsın (canlı değil)."])
+  "Onaylıyorum: fix/sql-timeout dalı main'e alınsın (canlı değil).",
+  // Review 2 (P3): a code target in the block.
+  "Onaylıyorum: doğrudan SQL ile yazan hotfix main'e alınsın (canlı değil).", "Onaylıyorum: SQL ile çalışan stok raporu düzeltmesi main'e alınsın."])
   assert.equal(approveRuleNote(s), undefined, `read only or not SQL: ${s}`);
 // A Composer Plus live copy without a release (the owner's rule, 2026-11-27 10:49).
 const COPY_NOTE = 'Composer Plus → Approve button: your last `onay` block names the Composer Plus live copy but no release. The owner\'s rule (2026-11-27): each Composer Plus live copy update also gets a release (GitHub release and npm publish). Add the release to the same block, or write in one sentence why it is not possible.';
-for (const s of ['Onaylıyorum: Composer Plus canlı kopyası main ee06f990 ile güncellensin.', "Onaylıyorum: ComposerPlus dalı main'e alınsın ve canlı kopyaya kopyalansın."]) {
+for (const s of ['Onaylıyorum: Composer Plus canlı kopyası main ee06f990 ile güncellensin.', "Onaylıyorum: ComposerPlus dalı main'e alınsın ve canlı kopyaya kopyalansın.",
+  // Review 2 (P3): "sonra" is no exclusion.
+  'Onaylıyorum: Composer Plus canlı kopyası sonra güncellensin.']) {
   assert.deepEqual(sentences(block(s)), [s], `the button stays: ${s}`);
   assert.equal(approveRuleNote(s), COPY_NOTE, `a live copy without a release: ${s}`);
 }
@@ -248,7 +252,9 @@ for (const s of ['Onaylıyorum: Composer Plus canlı kopyası güncellensin ve 1
   'Onaylıyorum: Tether canlı kopyası güncellensin.', "Onaylıyorum: Composer Plus dalı main'e alınsın (canlı değil).",
   // Review 1 (P3): the block keeps the live copy out.
   "Onaylıyorum: Composer Plus dalı main'e alınsın, canlı kopya hariç.", "Onaylıyorum: Composer Plus düzeltmesi canlı kopyaya dokunmadan main'e alınsın.",
-  "Onaylıyorum: Composer Plus dalı main'e alınsın (canlı kopya sonra ayrı onayla).", "Onaylıyorum: Composer Plus dalı main'e alınsın (canlı değil, canlı kopya ayrı)."])
+  "Onaylıyorum: Composer Plus dalı main'e alınsın (canlı kopya sonra ayrı onayla).", "Onaylıyorum: Composer Plus dalı main'e alınsın (canlı değil, canlı kopya ayrı).",
+  // Review 2 (P3): "yayımla…/yayınla…" is the release.
+  'Onaylıyorum: Composer Plus 1.34.0 yayımlansın ve canlı kopyası güncellensin.', 'Onaylıyorum: Composer Plus yayınlansın, canlı kopya güncellensin.'])
   assert.equal(approveRuleNote(s), undefined, `a release, not live, or not Composer Plus: ${s}`);
 // A hold word still wins: its note comes first.
 assert.match(approveRuleNote('Onaylıyorum: Composer Plus canlı kopyası güncellensin, SQL ile kayıt iptal edilsin.'), /has "iptal/, 'the hold word note first');
@@ -835,6 +841,13 @@ try {
   assert.deepEqual(noteOf(await step('c8', [typed])), [], 'once');
   say('c9', 5, block("CANLI DEPLOY PROSOLOCAL 15c101d7 ŞİMDİ: 2.19'a betikle yedekli deploy."));
   assert.match(noteOf(await step('c9', [typed]))[0], /not the strict deploy line/, 'a loose deploy line: one note');
+  // Review 2 (P3): a message with the same text block twice, the block's closing fence at its end without a line break,
+  // reads as one text (the client's answerText, Tether dropRepeatedText): one block of 300 characters, no note. Joined,
+  // the closing fence's line would hold the second copy's first words, so one block of more than 500 characters.
+  { const body = `Onaylıyorum: ${'dal main\'e alınsın, '.repeat(14)}canlı değil.`; assert.ok(body.length > 260 && body.length <= APPROVAL_MAX, `body ${body.length}`);
+    const text = `Hazır.\n\n\`\`\`onay\n${body}\n\`\`\``;
+    on('session/event')({ id: 'c10' }, { type: 'assistant/message', seq: 5, data: { message: { content: [{ type: 'text', text }, { type: 'text', text }] } } });
+    assert.deepEqual(noteOf(await step('c10', [typed])), [], 'two identical text blocks: one block of the right length, no note'); }
   say('c9', 6, block('CANLI DEPLOY PROSOLOCAL 15c101d7 ŞİMDİ')); say('c9', 7, block("Onaylıyorum: dal silinsin (main'e alındı, canlı değil)."));
   assert.deepEqual(noteOf(await step('c9', [typed])), [], 'a block that the gate accepts: no note');
   say('c5', 5, block(LONG_BLOCK), { inheritedEventCount: 6 });

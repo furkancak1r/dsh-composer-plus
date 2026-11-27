@@ -38,6 +38,18 @@ agent). Not in scope: live copy, release, tag, npm publish, DSH restart, other r
 - Red: the new tests on 51333eef fail (assistant-guards items 6-8, approve-button, assistant, quiet-replies); each fix put
   back alone fails its test. Green: npm test exit 0, build-docs --check exit 0, iOS 131 tests 0 failures.
 
+## Review 2 (on 1c6aa118: P0 0, P1 0, P2 1, P3 5, P4 3; all fixed)
+- E: a step with "gönder…" or "DSH'yi yeniden başlat…" is the user's (USER_STEP). B: a block word before "yoktu", "yok",
+  "vermedim", "vermemiştim", "değil" is no reference; only a fence whose info string is not onay is a code block. G:
+  "sonra" is no exclusion; "yayımla…/yayınla…" is the release. D: a block with a code target (main'e alın…, push, merge,
+  commit, dalı) gets no SQL note. The Host's onay note (onceText) and Tether's chatApprovals and chatOffer read two
+  identical text blocks once. F: (none), N/A, "Nothing to report.", "- None found." and an empty section before a heading
+  are empty; NOTHING is linear (50k marks: before 6-12 s, now under 100 ms).
+- Red: the new tests on 1c6aa118 fail; each fix put back alone fails its test (iOS too).
+- iOS: the iOS 26.5 simulators (iPhone 17, iPhone 17e) refuse to launch the app since ~21:54 ("Busy: Application failed
+  preflight checks"), also with test-without-building and without parallel tests; build-for-testing succeeds. The suite
+  ran on "Tether iOS27" (3853EB79…, iOS 27.2): 132 tests, 0 failures, 2 skipped.
+
 ## Open
 - Damon's review-guard round, then merge into main and push (standing approval). Expect conflicts with
   fix/duplicate-reply-cards in client.js (answerText is near its hushedShown code), Core.swift and tether/FEATURES.md.
