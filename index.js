@@ -10523,14 +10523,18 @@ const addKinds = (to, kinds) => { to.branch ||= kinds.branch === true; to.worktr
  * delete, against the kinds that a relayed approval names. Only a Turkish approval names a deletion (turkishDeletion);
  * an English approval names none (review 10: the task-text rules read "merge-main" in an approval as a deletion). No
  * regular expression has nested unbounded groups. */
-const ASK_VERB = String.raw`delet(?:e|ing)|remov(?:e|ing)|prun(?:e|ing)|drop(?:ping)?`;
+// Also erase, discard, destroy, trash, get rid of, throw away (review 16).
+const ASK_VERB = String.raw`delet(?:e|ing)|remov(?:e|ing)|prun(?:e|ing)|drop(?:ping)?|eras(?:e|ing)|discard(?:ing)?|destroy(?:ing)?|trash(?:ing)?|get(?:ting)? +rid +of|throw(?:ing)? +away`;
 // "Clean up the worktree" can mean its files (review 3): "clean up" counts only with a branch object.
 const CLEAN_UP = String.raw`clean(?:ing)? +up`;
 // The direct object: at most three of these words ("the 7 merged branches"), then an optional name with "/", "-", "_"
 // or a digit (OBJECT_NAME: "the fix-x branch"; review 11), a list of such names ("the fix/x and fix/y branches") or one
-// plain word ("the release branch", "the temporary worktree"), also with "'s" ("the branch's worktree", "fix/x's
-// worktree"), then "branch(es)", "worktree(s)" or "temporary folder(s)" (the user's "geçici klasör"), then an optional
-// name, also in single quotes or after "of" or "for" ("the branch 'fix/x'", "the worktree of fix/x"; review 15).
+// word of PLAIN_NAME ("the release branch", "the temporary worktree"; not "the else branch" or "keep worktree", review
+// 16), also with "'s" ("the branch's worktree", "fix/x's worktree"), then "branch(es)", "worktree(s)" (also with
+// folder, dir or path) or "its|their temporary folder(s)" (the user's "geçici klasör"; not "the temporary folder",
+// review 16), then an optional name, also in single quotes or after "of" or "for" ("the branch 'fix/x'", "the
+// worktree of fix/x"; review 15).
+const PLAIN_NAME = String.raw`(?:release|temporary|temp|pr|source|topic|hotfix|scratch|backup|experimental|previous|current|working|dev|unused(?= +worktree)|branch(?=['’]s))`;
 const ASK_DET = String.raw`(?:the|this|that|these|those|its|their|our|your|local(?: +(?:and|&) +(?:the +)?remote)?|remote|merged|old|stale|feature|both|all|\d{1,4})`;
 const ASK_NAME = String.raw`[\w.-]{1,100}\/[\w./-]{1,200}`;
 const OBJECT_NAME = String.raw`(?=[\w./-]{0,200}[-_/\d])[\w./-]{1,200}(?![\w./-])`;
@@ -10538,19 +10542,20 @@ const OBJECT_NAME = String.raw`(?=[\w./-]{0,200}[-_/\d])[\w./-]{1,200}(?![\w./-]
 const NOT_FILE = String.raw`(?:(?<!\.[a-z]{1,5}['\x60]?)|(?<=\d\.x['\x60]?))`;
 // Up to five names joined by ",", "and" or "&" ("fix-x, fix-y and fix-z").
 const namesOf = (name) => String.raw`${name}(?:(?: *,| +(?:and|&))(?: +(?:and|&))? +${name}){0,4}`;
-const WORKTREE_WORD = String.raw`worktrees?(?: +(?:folders?|director(?:y|ies)))?|temporary +folders?`;
-const askObject = String.raw`(?:${ASK_DET} +){0,3}(?:(?:${namesOf(OBJECT_NAME)}|[a-z][\w.-]{0,30})(?:['’]s)? +)?(?:(branch(?:es)?)|(${WORKTREE_WORD}))(?: +(?:(?:of|for) +)?'?${OBJECT_NAME}'?)?`;
+const WORKTREE_WORD = String.raw`worktrees?(?: +(?:folders?|dirs?|director(?:y|ies)|paths?))?|(?<=\b(?:its|their) +)temporary +folders?`;
+const askObject = String.raw`(?:${ASK_DET} +){0,3}(?:(?:${namesOf(OBJECT_NAME)}|${PLAIN_NAME})(?:['’]s)? +)?(?:(branch(?:es)?)|(${WORKTREE_WORD}))(?: +(?:(?:of|for) +)?'?${OBJECT_NAME}'?)?`;
 // After the object: the clause end ("—", "and", "or", "but", "along", "together", "plus", "locally", "because", "via",
 // "immediately", "right away", a time word, "at the end|last|once", "as a|the last|final|next", "as well|soon"), also
 // after "on|from|in origin|the remote|GitHub". "Remove the branch icon", "branch-specific", "the branch history", "the
 // branch from the sidebar row", "the branch from the remote list" (review 5), "the debug code that this branch added",
 // "the branch at the top of the card" and "the branch as a sort key" (review 15) are not one.
-const CLAUSE_END = String.raw` *(?:$|[.,;:!?()\[\]"“”—–]|(?:and|or|nor|but|along|together|plus|locally|remotely|because|since|via|immediately|right +away|too|after|before|when|once|if|first|last|now|then|afterwards|later|at +(?:the +)?(?:end|last|once)|as +(?:(?:a|the) +)?(?:last|final|next|well|soon))\b)`;
+const CLAUSE_END = String.raw` *(?:$|[.,;:!?()\[\]"“”—–]|(?:and|or|nor|but|along|alongside|together|plus|including|followed|locally|remotely|because|since|via|immediately|right +away|too|after|before|when|once|if|first|last|now|then|afterwards|later|at +(?:the +)?(?:end|last|once)|as +(?:(?:a|the) +)?(?:last|final|next|well|soon))\b)`;
 const REMOTE = String.raw`(?:origin|the +remote|remote|github)`;
 const ASK_END = String.raw`(?=${CLAUSE_END}| *(?:on|from|in) +${REMOTE}\b${CLAUSE_END})`;
 // Between two objects: "and", "or", "nor", "&", "plus", "and then|also", "along with", "as well as", "together with", or
-// "," with an optional one of them, "then" or "also" ("Delete the branch, then the worktree"; review 14, 15).
-const AND = String.raw`(?:and(?: +(?:then|also))?|&|plus|along +with|as +well +as|together +with)`;
+// "," with an optional one of them, "then" or "also" ("Delete the branch, then the worktree"; review 14, 15); "+",
+// "including", "alongside", "followed by", and "with" before its, the or their and a branch or worktree word (review 16).
+const AND = String.raw`(?:and(?: +(?:then|also))?|&|\+|plus|including|alongside|followed +by|along +with|as +well +as|together +with|with(?= +(?:its|the|their) +(?:branch|worktree|temporary)))`;
 const AND_OR = String.raw`(?:${AND}|or|nor)`;
 const JOIN = String.raw`(?: +${AND_OR}|,(?: +(?:${AND_OR}|then|also))?)`;
 // Where an object goes: locally, remotely, on or from origin, the remote or GitHub, or two of them joined by "and"
@@ -10570,7 +10575,7 @@ const OBJECT_WORD = String.raw`(?!(?:in|on|into|inside|from|under|of|to|for|with
 const LATER_ASK = new RegExp(String.raw`\b(?:${ASK_VERB}) +(?:${OBJECT_WORD},? +){0,4}?${AND_OR} +${askObject}(?:${JOIN} +${askObject}${ASK_END}|${NO_SECOND}${ASK_END})`, 'gi');
 // The first object of "clean up" is a branch; a second object can be the worktree ("Clean up the branch and its worktree").
 // The names are those of the direct object ("Clean up the fix-x branch", review 12).
-const CLEAN_ASK = new RegExp(String.raw`\b${CLEAN_UP} +(?:${ASK_DET} +){0,3}(?:(?:${namesOf(OBJECT_NAME)}|[a-z][\w.-]{0,30}) +)?branch(?:es)?(?: +'?${OBJECT_NAME}'?)?(?:${JOIN} +${askObject}${ASK_END}|${NO_SECOND}${ASK_END})`, 'gi');
+const CLEAN_ASK = new RegExp(String.raw`\b${CLEAN_UP} +(?:${ASK_DET} +){0,3}(?:(?:${namesOf(OBJECT_NAME)}|${PLAIN_NAME}) +)?branch(?:es)?(?: +'?${OBJECT_NAME}'?)?(?:${JOIN} +${askObject}${ASK_END}|${NO_SECOND}${ASK_END})`, 'gi');
 // "delete it", "remove them": the kind of the nearest noun before it (IT_NOUN; review 3: "Merge the branch into main …,
 // then delete it"), plus a second object ("delete it and its worktree", "delete it along with its worktree", review 7, 14).
 const DELETE_IT = new RegExp(String.raw`\b(?:${ASK_VERB}) +(?:it|them)\b(?:${JOIN} +${askObject}${ASK_END})?`, 'gi');
@@ -10580,7 +10585,8 @@ const DELETE_IT = new RegExp(String.raw`\b(?:${ASK_VERB}) +(?:it|them)\b(?:${JOI
 // "Delete node_modules and the worktree").
 const BRANCH_NAME = String.raw`(?:${OBJECT_NAME}|\x60[^\x60]{1,200}\x60|'[^'\s]{1,200}')${NOT_FILE}`;
 const BRANCH_LIST = namesOf(BRANCH_NAME);
-const NOT_FOLDER_LIST = namesOf(String.raw`(?!['\x60]?[a-z]{0,100}_[a-z_]{0,100}['\x60]?(?![\w./-]))${BRANCH_NAME}`);
+const FOLDER = String.raw`(?:src|dist|build|tmp|temp|assets|lib|bin|vendor|cache)[/-]`;
+const NOT_FOLDER_LIST = namesOf(String.raw`(?!['\x60]?(?:[a-z]{0,100}_[a-z_]{0,100}['\x60]?(?![\w./-])|${FOLDER}))${BRANCH_NAME}`);
 const WORKTREE_END = String.raw`(?:${WORKTREE_WORD})${ASK_END}`;
 // git with global options (-C <path>, -c <name=value>, --<option>): "git -C ~/repo branch -D fix/x" (review 15).
 const GIT = String.raw`\bgit +(?:(?:-c +[^ ;,]{1,200}|--[\w-]{1,30}(?:=[^ ;,]{0,200})?) +){0,4}`;
@@ -10590,34 +10596,41 @@ const COMMAND_ASKS = [
   // Branch names and a place before the clause end: a name with "/" and locally, or (locally and) remotely or on or from
   // origin, the remote or GitHub: "Delete fix/x locally and on origin", "Delete fix_2 from origin", "Delete fix/x from
   // GitHub" (review 3, 13-15); not "Remove node_modules locally", "Remove node_modules from origin" or a file name such
-  // as test/output.json (review 15).
-  [new RegExp(String.raw`\b(?:${ASK_VERB}) +(?:${ASK_NAME}(?![\w./-])${NOT_FILE} +locally|${NOT_FOLDER_LIST}(?: +locally +(?:and|&))? +${REMOTE_PLACE})(?=${CLAUSE_END})`, 'gi'), { branch: true }],
+  // as test/output.json (review 15), or a folder such as src/x, tmp/x, dist-old or build-cache (FOLDER, review 16).
+  [new RegExp(String.raw`\b(?:${ASK_VERB}) +(?:(?!${FOLDER})${ASK_NAME}(?![\w./-])${NOT_FILE} +locally|${NOT_FOLDER_LIST}(?: +locally +(?:and|&))? +${REMOTE_PLACE})(?=${CLAUSE_END})`, 'gi'), { branch: true }],
   // Branch names and their worktree: "Delete fix/x and its worktree", "Delete fix-x and its worktree folder", "Delete
   // `fix/x` and the worktrees", "Delete fix/x locally and its worktree", "Delete fix/x and remove its worktree", "Clean
   // up fix/x and its worktree" (review 11-15; clean up only with "its" or "their": "Clean up test/fixtures and the
   // worktree" is about files). Another name and the worktree asks only for the worktree (LATER_ASK).
   [new RegExp(String.raw`\b(?:(?:${ASK_VERB}) +(?:${BRANCH_LIST}${WHERE}${JOIN}(?: +(?:${ASK_VERB}))? +(?:its|their)|${NOT_FOLDER_LIST}${WHERE}${JOIN} +the)|${CLEAN_UP} +${BRANCH_LIST}${JOIN} +(?:its|their)) +${WORKTREE_END}`, 'gi'), { branch: true, worktree: true }],
-  [new RegExp(String.raw`${GIT}branch +(?:--?[\w-]{1,20} +){0,3}?(?:-d|--delete)(?![\w-])`, 'gi'), { branch: true }],
+  // A short flag group with d counts (-fd, -Dr; review 16).
+  [new RegExp(String.raw`${GIT}branch +(?:--?[\w-]{1,20} +){0,3}?(?:-[a-z]{0,4}d[a-z]{0,4}|--delete)(?![\w-])`, 'gi'), { branch: true }],
   [new RegExp(String.raw`${GIT}push +(?:[^ ;,]+ +){0,3}?(?:-d|--delete)(?![\w-])`, 'gi'), { branch: true }],
-  [new RegExp(String.raw`${GIT}push +[^ ;,]+ +:[^ ;,]`, 'gi'), { branch: true }],
+  [new RegExp(String.raw`${GIT}push +[^ ;,]+ +\+?:[^ ;,]`, 'gi'), { branch: true }],
+  [new RegExp(String.raw`${GIT}update-ref +(?:-\w{1,20} +){0,3}?-d +refs\/heads\/`, 'gi'), { branch: true }],
+  [/\bgh +api\b(?=[^;\n]{0,300}?(?:-X|--method)[ =]DELETE\b)[^;\n]{0,300}?\/git\/refs\/heads\//gi, { branch: true }],
   // Not git worktree prune: it only clears the records of worktrees whose folder is gone (git help worktree; review 15).
   [new RegExp(String.raw`${GIT}worktree +remove\b`, 'gi'), { worktree: true }],
   // gh pr merge -d|--delete-branch: "Delete the local and remote branch after merge" (gh pr merge --help; review 11).
   // Not when without, not, never, no or n't stands right before the option, with at most two words between ("without
   // --delete-branch", "not with --delete-branch", "do not add the -d option", "don't pass -d"; review 12-14: "--body
-  // 'no changes' --delete-branch" asks), and not --delete-branch=false (review 15). The [\w-] bound keeps an option such
+  // 'no changes' --delete-branch" asks), and not --delete-branch=false (review 15), after skip, omit or avoid, or before "is
+  // not allowed" or "is forbidden" (review 16). A short flag group with d counts (-sd). The [\w-] bound keeps an option such
   // as --no-edit from counting as a negation.
-  [/\bgh +pr +merge\b[^;\n]{0,200}?(?<![\w-])(?:-d|--delete-branch)(?![\w-])(?!=(?:false|0)\b)(?<!(?:(?<![\w-])(?:without|not|never|no)|n['’]t)(?: +[a-z]{1,10}){0,2} +`?(?:-d|--delete-branch))/gi, { branch: true }],
+  [/\bgh +pr +merge\b[^;\n]{0,200}?(?<![\w-])(?:-[a-z]{0,4}d[a-z]{0,4}|--delete-branch)(?![\w-])(?!=(?:false|0)\b|`? +(?:is|are) +(?:not +(?:allowed|needed|wanted)|forbidden|prohibited)\b)(?<!(?:(?<![\w-])(?:without|not|never|no|skip|omit|avoid)|n['’]t)(?: +[a-z]{1,10}){0,2} +`?(?:-[a-z]{0,4}d[a-z]{0,4}|--delete-branch))/gi, { branch: true }],
   // At most 8 options of at most 20 characters, from a word start (review 4: `rm -rm -rm …` was quadratic); also "--"
   // and a quoted path ("rm -rf -- .worktrees/x", `rm -rf "$REPO/.worktrees/x"`; review 15).
   [/(?<![\w-])rm +(?:--?[\w-]{0,20} +){1,8}[^ ;,]*\.worktrees\b/gi, { worktree: true }],
-  // The merge-main skill deletes the merged branch and its worktree: $merge-main or /merge-main (also in backticks; not
-  // "skills/merge-main", the chat_send parameter merge_main, "no $merge-main"), and a bare merge-main only right after
-  // run, use, invoke, follow, load, execute, apply, start, then, with, via, using or "do the steps of" (an optional the
-  // or a between), or before ile or a Turkish çalıştır, uygula or kullan form: "Use the merge-main skill", "Then do the steps of merge-main"; not
-  // "the merge-main gate" or "Furkan runs merge-main himself later" (review 11, 12, 15). The lookahead comes first, so
-  // the lookbehind runs only at a merge-main.
-  [/(?<![\w./~$-])(?<!\bno +`?)(?:[$/]merge[-_]main|(?=merge-main)(?<=\b(?:run|use|invoke|follow|load|execute|apply|start|then|with|via|using|do +the +steps +of)(?: +(?:the|a))? +`?)merge-main(?![\w-])(?!`? +(?:gate|check|guard|kapı))|merge-main(?=`? +(?:ile|çalıştır(?:ın|ınız|sın)?|uygula(?:yın|yınız|sın)?|kullan(?:ın|ınız|sın)?)(?![a-zçğıöşü'])))/gi, { branch: true, worktree: true }],
+  // rmdir, trash or mv with a .worktrees path as the first argument, find … .worktrees … -delete (review 16).
+  [/(?<![\w-])(?:rmdir|trash|mv) +(?:-[\w-]{1,20} +){0,4}[^ ;,]*\.worktrees\//gi, { worktree: true }],
+  [/\bfind +[^;|\n]{0,200}?\.worktrees\b[^;|\n]{0,200}?-delete\b/gi, { worktree: true }],
+  // The merge-main skill deletes the merged branch and its worktree: $merge-main, /merge-main or merge-main, also in
+  // backticks ("After the review, merge-main", "Merge-main'i çalıştır"; review 16). Not "skills/merge-main",
+  // "/merge-main-check", the chat_send parameter merge_main, after no, not, skip, document, explain, fix or read (an
+  // optional the between: "Document the $merge-main skill"), or a noun before gate, check, guard, kapı, parser, result,
+  // row, "skill is" or himself ("the merge-main gate", "The merge-main skill is not part of this task", "Furkan runs
+  // merge-main himself later"; review 11, 12, 15, 16).
+  [/(?<![\w./~$-])(?<!\b(?:no|not|skip|document|explain|fix|read)(?: +the)? +`?)(?:[$/]merge[-_]main(?![\w-])|merge-main(?![\w-])(?!`? +(?:gate|check|guard|kapı|parser|skill +is\b|result|row|himself|herself|themselves)))/gi, { branch: true, worktree: true }],
 ];
 // ", not /merge-main" and "not with $merge-main" are a contrast, not a request (review 3).
 const ASK_NEG = /\b(?:(?:do|does|did|must|should|will|can|could|would|may|need) +not(?: +ever)?|cannot|never|without|skip(?:ping)?|avoid(?:ing)?|not +(?:with|via|using)|no +need +to)\b|, *not(?: +(?:with|via|using))?\b|n['’]t\b/gi;
@@ -10627,18 +10640,20 @@ const ASK_NEG = /\b(?:(?:do|does|did|must|should|will|can|could|would|may|need) 
 const NEG_DIRECT = /^(?:ever)?(?: *(?:need|try|attempt|have|want) +to)?(?: *(?:run|use|invoke|call|apply)(?: +the)?)?(?: *`)?$/i;
 const NEG_LIST = /(?:,|\bor|\bnor)(?: *`)?$/i;
 const NEG_BREAK = /\b(?:and|then|but|also)\b|[;:](?: |$)/i;
-// A leading condition clause and its comma: a negation inside it does not reach the verbs after it ("If the tests
-// don't fail, delete the branch", "Without waiting for CI, delete the branch" ask; review 15).
-const COND_CLAUSE = /^ *(?:[-+•]|\d{1,3}[.)])? *(?:if|when|whenever|once|after|before|unless|until|without)\b[^,.;:]{0,200},/i;
+// A condition clause and its comma, at the start or after ";", ",", "and" or "then": a negation inside it does not
+// reach the verbs after it ("If the tests don't fail, delete the branch", "Without waiting for CI, delete the branch",
+// "Run the tests and, if they don't fail, delete the branch" ask; review 15, 16).
+const COND_CLAUSE = /(?:^ *(?:[-+•]|\d{1,3}[.)])? *|(?:[;,] *|\b(?:and|then),? +){1,2})(?:if|when|whenever|once|after|before|unless|until|without)\b[^,.;:]{0,200},/gi;
 // A question word (not can, could, would, will: "Can you delete the branch?" asks for it).
 const QUESTION = /^ *(?:did|do|does|is|are|was|were|should|has|have|why|what|which|how|when|where|who)\b/i;
 const blank = (s) => ' '.repeat(s.length);
 // A sentence without one of these words asks for no deletion: each check below needs one of them.
-const ASK_WORD = /delet|remov|prun|drop|clean|merge|git|rm|sil|kaldır/i;
+const ASK_WORD = /delet|remov|prun|drop|eras|discard|destroy|trash|rid|throw|clean|merge|git|rm|mv|sil|kaldır/i;
 // "it" and "them" stand for the nearest noun before them: a file word or a name such as index.js or 1.32.1 (no kind),
 // "branch(es)" or "worktree(s)" that does not follow in|on|into|inside|from|under|of|to|for|with (group 1: no noun), or
 // a name with "/", "-", "_" or a digit or in backticks right after merge(d) or rebase(d) and before "(back)
-// into|onto|to" (group 1: a branch; review 15: "Merge fix-x into main", "Merge fix/x to main"; not
+// into|onto|to" (group 1: a branch; review 15: "Merge fix-x into main", "Merge fix/x to main"; not a version such as
+// 1.2.3 or v1.2, review 16; not
 // origin/ or upstream/, not a name that ends in a file extension). Review 4: "Write a scratch script in the worktree,
 // run it, then delete it." asks nothing; review 5: "Fix index.js, merge the branch into main, then delete it." asks for
 // the branch; review 8: "Merge fix/x into main, then delete it" asks for the branch, and folder, dir, cache and lock
@@ -10647,7 +10662,7 @@ const ASK_WORD = /delet|remov|prun|drop|clean|merge|git|rm|sil|kaldır/i;
 // optional determiner (the, this, our …: ASK_DET), may come between merge and the name ("Merge this PR fix/x into
 // main"). The lookahead [`\w.-] comes first, so the lookbehind runs only at the start of a name, not at each space of
 // a long run (that was quadratic).
-const IT_NOUN = new RegExp(String.raw`\b(?:files?|scripts?|logs?|cop(?:y|ies)|notes?|screenshots?|outputs?|folders?|dirs?|director(?:y|ies)|caches?|locks?)\b|(?=[\x60\w.-])(?<=\b(?:merge|rebase)d? +(?:(?:${ASK_DET} +)?(?:changes +from|pr|pull +request|branch) +)?)(?!\x60?(?:origin|upstream)\/)(\x60[^\x60]{1,200}${NOT_FILE}\x60|${OBJECT_NAME}${NOT_FILE})(?= +(?:back +)?(?:into|onto|to)\b)|\.\w{1,5}\b|(\b(?:in|on|into|inside|from|under|of|to|for|with) +(?:(?:a|an|${ASK_DET}) +){0,3})?\b(?:(branch(?:es)?)|(worktrees?))\b`, 'gi');
+const IT_NOUN = new RegExp(String.raw`\b(?:files?|scripts?|logs?|cop(?:y|ies)|notes?|screenshots?|outputs?|folders?|dirs?|director(?:y|ies)|caches?|locks?)\b|(?=[\x60\w.-])(?<=\b(?:merge|rebase)d? +(?:(?:${ASK_DET} +)?(?:changes +from|pr|pull +request|branch) +)?)(?!\x60?(?:origin|upstream)\/)(?!\x60?v?\d{1,9}(?:\.\d{1,9}){0,3}\x60?(?![\w./-]))(\x60[^\x60]{1,200}${NOT_FILE}\x60|${OBJECT_NAME}${NOT_FILE})(?= +(?:back +)?(?:into|onto|to)\b)|\.\w{1,5}\b|(\b(?:in|on|into|inside|from|under|of|to|for|with) +(?:(?:a|an|${ASK_DET}) +){0,3})?\b(?:(branch(?:es)?)|(worktrees?))\b`, 'gi');
 // A branch or worktree word is that kind only before the clause end, a place word (also after "back") or is, are, was,
 // were, gets, got with merged, pushed, done, finished or ready, with an optional name between: a name with "/", "-",
 // "_" or a digit, a name in backticks, or "named" and a word ("the branch fix/x into main", "the branch `fix/x` into
@@ -10727,8 +10742,8 @@ const clean = (raw) => {
  * while "Do not deploy and delete the branch" and "Don't forget to delete the branch" ask. A list line under a
  * NEG_HEADER starts with that negation.
  * ponytail: these words only; a passive form ("the branch is deleted") is not found; "Do not wait, delete the branch"
- * reads as a negated list (a leading if, when, once, after, before, unless, until or without clause with a comma ends
- * its negation); a command in "…" (`rm -rf "$REPO/.worktrees/x"`) is blanked as an example; a quoted example with ". " inside is split and can give a false refusal; "it" is the nearest
+ * reads as a negated list, and so do "Don't worry, delete the branch" and "Never mind, delete the branch" (a condition
+ * clause with if, when, once, after, before, unless, until or without and a comma ends its negation); a command in "…" (`rm -rf "$REPO/.worktrees/x"`) is blanked as an example; a quoted example with ". " inside is split and can give a false refusal; "it" is the nearest
  * noun of IT_NOUN only ("Merge the branch, run the tests, then delete it" counts the branch; "Keep the branch until the
  * merge. Then delete it." and "If the branch is stale, delete it." count nothing); only the NEG_HEADER
  * words make a header ("Forbidden here:" does not, so its list lines are read alone); a soft-wrapped line that starts
@@ -10764,10 +10779,14 @@ const deletionAsks = (text) => {
     const nouns = nounsOf(cmd); let n = 0; let previous;
     const head = IT_START.exec(cmd)[0].length;
     let active = negated; let from = negated ? LIST_MARK.exec(cmd)[0].length : 0;
-    const cond = COND_CLAUSE.exec(cmd)?.[0].length ?? 0; let condNeg = false;
+    const conds = [...cmd.matchAll(COND_CLAUSE)].map((m) => [m.index, m.index + m[0].length]); let condEnd = -1; let c = 0;
     for (const e of events) {
-      if (e.neg) { active = true; from = e.end; condNeg = e.at < cond; continue; }
-      if (condNeg && e.at >= cond) { active = false; condNeg = false; }
+      if (e.neg) {
+        active = true; from = e.end;
+        while (c < conds.length && conds[c][1] <= e.at) c++;
+        condEnd = c < conds.length && conds[c][0] <= e.at ? conds[c][1] : -1; continue;
+      }
+      if (condEnd >= 0 && e.at >= condEnd) { active = false; condEnd = -1; }
       // One ":" right after the negation is no break ("Do not: delete the branch", review 7).
       const gap = cmd.slice(from, Math.max(from, e.at)).replace(/^ *:/, '');
       if (NEG_BREAK.test(gap)) active = false;

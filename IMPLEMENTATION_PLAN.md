@@ -399,14 +399,44 @@ and changes an approval check: expect the second form.
 - Timing (reviewer scripts .review14-timing.mjs and .review15-timing.mjs, the lead scripts and the guard test, 20k/40k/
   80k characters): each grows linearly, at most 38 ms (a first run at 20k).
 
-## Last checkpoint (2026-11-27, after the review round 14 and 15 fixes)
-- Round 14 and 15 fixes committed on fix/error-review-20261125. Not pushed, not merged into main.
+## Review round 16 (independent, HEAD 7c3c540c): P1 0, P2 0, P3 5, P4 6 — fixed; the loop ends (no P1/P2)
+- All 97 round 15 inputs give the expected result on 7c3c540c; speed stays linear.
+- P3-1 (round 15 regression): "temporary folder" was a worktree word, so "Remove the temporary folder after the run"
+  was refused. Now only "its|their temporary folder"; the .worktrees/ path entry keeps the round 15 inputs.
+- P3-2 (round 15 regression): any lower-case word before the noun was a name ("Remove the else branch", "Delete old
+  logs and keep worktree"). Now PLAIN_NAME: release, temporary, temp, PR, source, topic, hotfix, scratch, backup,
+  experimental, previous, current, working, dev, "unused" before worktree, "branch" before 's.
+- P3-3: COND_CLAUSE also after ";", ",", "and" or "then" (global, walked with one pointer).
+- P3-4: AND adds "+", including, alongside, "followed by", and "with" before its|the|their and a branch or worktree
+  word; WORKTREE_WORD adds dir and path.
+- P3-5 (round 15 regression): every bare merge-main counts again ("After the review, merge-main", "Merge-main'i
+  çalıştır"); not after no, not, skip, document, explain, fix or read, not /merge-main-check, and not before gate,
+  check, guard, kapı, parser, result, row, "skill is" or himself.
+- P4-1: ASK_VERB adds erase, discard, destroy, trash, "get rid of", "throw away" (ASK_WORD too; "Discard the branch
+  changes" passes). P4-2: git branch and gh pr merge flag groups (-fd, -Dr, -sd), git push +:x, git update-ref -d
+  refs/heads/…, gh api -X DELETE …/git/refs/heads/…, rmdir, trash or mv on .worktrees/, find … .worktrees … -delete.
+  P4-3: gh pr merge: skip, omit, avoid, "is not allowed", "is forbidden". P4-4: [$/]merge-main needs a word end; a
+  version (1.2.3, v1.2) after merge is no branch. P4-5: FOLDER (src, dist, build, tmp, temp, assets, lib, bin, vendor,
+  cache with "/" or "-") is no branch name before a place or "and the worktree".
+- P4-6 (documented, not changed): "Don't worry, delete the branch" and "Never mind, delete the branch" read as a negated
+  list (deletionAsks ponytail note).
+- Accepted (not changed): "Delete docs/images from GitHub." is refused (a name with "/" before GitHub can be a branch).
+- RED on 7c3c540c (the tests of this round, index.js = 7c3c540c): a scratch script that runs each assertion alone gave
+  49 of 50 FAIL; `node test/assistant-guards.test.mjs` exit 1 ("FAIL: refused: Run the tests; if they don't fail,
+  delete the branch."). GREEN: 0 of 50; the round 14 and 15 inputs stay green (0 of 116).
+- Timing (reviewer scripts and the lead scripts, 20k/40k/80k characters): each grows linearly, at most 37 ms (a first
+  run at 20k).
+
+## Last checkpoint (2026-11-27, after the review round 16 fixes)
+- Round 14, 15 and 16 fixes committed on fix/error-review-20261125. Round 16 had no P1/P2, so the review loop ends; its
+  P3/P4 are fixed. Not pushed, not merged into main.
 - Last passing test command: `npm test` (exit 0); `node test/assistant-guards.test.mjs`, `node test/assistant.test.mjs`,
   `node test/assistant-todos.test.mjs`, `node test/tether-parity.test.mjs` and `node scripts/build-docs.mjs --check`
   exit 0.
-- Open steps: review-guard round 16 in a separate subagent on the final diff (repeat until a round has no P1/P2, fix
-  the P3/P4 of the last round); then fetch, merge origin/main again if it moved, merge into main with --no-ff, push
-  main, check CI. The branch and its worktree stay. Live copy and DSH restart: not in this branch's work.
+- Open steps: review-guard round 17 in a separate subagent on the final diff (the merge rule: fix every finding, run
+  review-guard again, merge only when a round is clean); then fetch, merge origin/main again if it moved, merge into
+  main with --no-ff, push main, check CI. The branch and its worktree stay. Live copy and DSH restart: not in this
+  branch's work.
 
 # Quiet turns leave no card, and small tasks start quietly (branch fix/hide-quiet-only-turns, 2026-11-27)
 
