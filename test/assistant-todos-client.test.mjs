@@ -147,6 +147,7 @@ const find = (n, pred) => { if (n === null || typeof n !== 'object') return []; 
 const text = (n) => (typeof n === 'string' ? n : Array.isArray(n) ? n.map(text).join(' ') : n?.portal ? text(n.portal) : n?.c ? text(n.c) : '');
 // Where "Preparing the summary…" and its spinner show (not the screen reader line).
 const waitMarks = (tr) => find(tr, (n) => n.p?.className === 'cp-st-spin' || (n.p?.className !== 'cp-st-sr' && (n.c ?? []).flat(Infinity).includes('status.summaryWaiting'))).map((n) => n.p.className);
+const summaryWin = (tr) => find(tr, (n) => n.portal?.t?.name === 'SummaryDialog')[0]?.portal;
 tree = panel();
 const root = find(tree, (n) => n.p?.['data-composer-plus-todos'] === '')[0];
 assert.ok(root, 'the panel shows'); assert.equal(root.t, 'section');
@@ -283,10 +284,19 @@ find(dTree, (n) => n.t === 'button' && n.p.className === 'cp-st-link')[0].p.onCl
   summary = { at: Math.max(askedAt, at.getTime()), projects: [{ project: 'acme-web', text: 'Login page done.' }, { project: 'other-proj', text: 'Not in the list.' }] };
   await panelProps.store.load('s-assistant'); askedAt = null; tree = panel(); c = find(tree, (n) => n.p?.className === 'cp-st-summary')[0];
   assert.equal(panelProps.store.of('s-assistant').ask.state, 'done');
-  assert.match(text(c), /Login page done\./); assert.match(text(c), /Not in the list\./); assert.doesNotMatch(text(c), /summaryWaiting|Old summary/);
+  // The card is one short row (Furkan, 2026-11-27): the time and the project names; the texts are in the summary window.
+  assert.match(text(c), /acme-web · other-proj/); assert.doesNotMatch(text(c), /Login page done|summaryWaiting|Old summary/);
   assert.match(text(find(c, (n) => n.t === 'h3')[0]).trim(), /^status\.summary · \d{2}[.:]\d{2}/, 'a neutral title with the time');
-  const link = find(c, (n) => n.t === 'button' && n.p.className === 'cp-st-link'); assert.equal(link.length, 1, 'only a listed project is a link');
+  assert.equal(summaryWin(tree), undefined, 'the new summary opens no window by itself');
+  // One click on the row opens the window (a portal into the page body): one card per project, the name and the text.
+  c.p.onClick({ target: { closest: () => null } }); tree = panel();
+  const win = summaryWin(tree); assert.ok(win, 'a click on the row opens the summary window');
+  assert.equal(find(tree, (n) => n.portal?.t?.name === 'SummaryDialog')[0].host, globalThis.document.body, 'over the whole page');
+  const winTree = win.t(win.p);
+  assert.deepEqual(find(winTree, (n) => n.p?.className === 'cp-sm-card').map((n) => text(n).replace(/\s+/g, ' ').trim()), ['acme-web Login page done.', 'other-proj Not in the list.'], 'one card per project');
+  const link = find(winTree, (n) => n.t === 'button' && n.p.className === 'cp-sm-link'); assert.equal(link.length, 1, 'only a listed project is a link');
   link[0].p.onClick(); await new Promise((r) => setTimeout(r, 5));
+  assert.equal(summaryWin(panel()), undefined, 'the link closes the window');
   assert.deepEqual(focused.at(-1), 'cp-st-s-assistant-w-web'); assert.deepEqual(scrolled.at(-1), 'cp-st-s-assistant-w-web');
   // Close: the card goes and stays hidden, also when a new summary comes without a request (a morning automation).
   find(panel(), (n) => n.t === 'button' && n.p['aria-label'] === 'status.hideSummary')[0].p.onClick();
@@ -299,10 +309,11 @@ find(dTree, (n) => n.t === 'button' && n.p.className === 'cp-st-link')[0].p.onCl
   const p1 = posts.length; await panelProps.store.askSummary('s-assistant');
   assert.equal(posts.length - p1, 1, 'a new request'); assert.equal(panelProps.store.of('s-assistant').ask.state, 'waiting', 'waits for a summary not older than the request');
   summary = { at: askedAt, projects: [{ project: 'acme-web', text: 'Fresh.' }] }; await panelProps.store.load('s-assistant'); askedAt = null;
-  assert.match(text(find(panel(), (n) => n.p?.className === 'cp-st-summary')[0]), /Fresh\./);
-  // A summary from another day does not show (the card says only Summary).
-  summary = { at: NOW - 86400000 * 2, projects: [{ project: 'acme-web', text: 'Old.' }] }; await panelProps.store.load('s-assistant');
-  assert.doesNotMatch(text(find(panel(), (n) => n.p?.className === 'cp-st-summary')[0]), /Old\./, 'only today\'s summary');
+  assert.match(text(find(panel(), (n) => n.p?.className === 'cp-st-summary')[0]), /acme-web/);
+  // A summary from another day does not show (the card says only Summary, no names, no window).
+  summary = { at: NOW - 86400000 * 2, projects: [{ project: 'old-proj', text: 'Old.' }] }; await panelProps.store.load('s-assistant');
+  assert.doesNotMatch(text(find(panel(), (n) => n.p?.className === 'cp-st-summary')[0]), /old-proj/, 'only today\'s summary');
+  assert.equal(find(panel(), (n) => n.p?.['data-composer-plus-summary-open'] !== undefined).length, 0, 'no open icon without a summary');
   find(panel(), (n) => n.t === 'button' && n.p['aria-label'] === 'status.hideSummary')[0].p.onClick();
   summary = { at: NOW, projects: [{ project: 'acme-web', text: 'Login page done.' }] }; await panelProps.store.load('s-assistant'); rt.clear();
 }
@@ -314,12 +325,13 @@ find(dTree, (n) => n.t === 'button' && n.p.className === 'cp-st-link')[0].p.onCl
   const close = () => find(panel(), (n) => n.t === 'button' && n.p['aria-label'] === 'status.hideSummary')[0].p.onClick();
   const p0 = posts.length;
   summary = { at: NOW - 3000, show: true, projects: [{ project: 'acme-web', text: 'Morning summary.' }] }; await store.load('s-assistant');
-  assert.match(text(cardOf()), /Morning summary\./, 'the morning summary opens the card'); assert.equal(posts.length, p0, 'no request');
+  assert.match(text(cardOf()), /acme-web/, 'the morning summary opens the card'); assert.equal(posts.length, p0, 'no request');
+  assert.equal(summaryWin(panel()), undefined, 'but not the window: only a click opens it');
   close(); await store.load('s-assistant');
   assert.equal(cardOf(), undefined, 'closed: the same summary does not open it again');
   assert.equal(mem.get('dsh-composer-plus.status-summary-closed'), String(NOW - 3000), 'kept for a reload');
   summary = { at: NOW - 2000, show: true, projects: [{ project: 'acme-web', text: 'Next morning.' }] }; await store.load('s-assistant');
-  assert.match(text(cardOf()), /Next morning\./, 'the next morning summary opens it again');
+  assert.ok(cardOf(), 'the next morning summary opens it again');
   close();
   await store.askSummary('s-assistant'); close();
   summary = { at: askedAt, show: true, projects: [{ project: 'acme-web', text: 'Answer.' }] }; askedAt = null; await store.load('s-assistant');
@@ -329,108 +341,34 @@ find(dTree, (n) => n.t === 'button' && n.p.className === 'cp-st-link')[0].p.onCl
   assert.equal(cardOf(), undefined, 'an older day\'s summary opens nothing');
   summary = { at: NOW, projects: [{ project: 'acme-web', text: 'Login page done.' }] }; await store.load('s-assistant'); rt.clear();
 }
-// The summary height (Furkan, 2026-11-24: "özet çok kısa oluyor ayarlanabilir yap"): a separator right under the summary
-// card. A mouse drag sets the card's max-height (the card follows the pointer; at least the title and about 3 lines), Up and
-// Down change it by one line, a double-click gives the default (CSS) height back. This browser keeps it (a chat switch or
-// a reload draws the panel again from it). A click without a move and a cancelled drag change nothing.
+// The summary window (Furkan, 2026-11-27: "özet de kartlar gibi olsun ortada açılsın her proje için ayrı bir kart şeklinde
+// görünsün"): the open icon of the row and a click on the row open it; a click on the row's buttons or the end of a text
+// selection does not; it never opens by itself (also not while you type: no timer, no key listener); its close gives the
+// focus back to the open icon. The old height separator is gone.
 {
-  const KEY = 'dsh-composer-plus.status-summary-height';
   const store = panelProps.store;
-  summary = { at: NOW + 10, show: true, projects: [{ project: 'acme-web', text: 'A long summary.' }] }; await store.load('s-assistant');
-  const cardOf = (tr) => find(tr, (n) => n.p?.className === 'cp-st-summary')[0];
-  const gripOf = (tr) => find(tr, (n) => n.p?.role === 'separator' && n.p['data-composer-plus-summary-grip'] !== undefined)[0];
-  let tr = panel(); let card = cardOf(tr); let grip = gripOf(tr);
-  assert.ok(card && grip, 'a separator with the summary card');
-  const fixed = find(tr, (n) => n.p?.className === 'cp-cs-fixed')[0];
-  assert.equal(fixed.c.indexOf(grip), fixed.c.indexOf(card) + 1, 'right under the summary card, over the cards');
-  assert.equal(grip.p['aria-orientation'], 'horizontal'); assert.equal(grip.p.tabIndex, 0);
-  assert.ok(card.p.id); assert.equal(grip.p['aria-controls'], card.p.id, 'it names the card that it resizes');
-  assert.equal(grip.p['aria-label'], 'status.resizeSummary'); assert.equal(grip.p.title, 'status.resizeSummaryHint');
-  assert.equal(grip.p['aria-valuemin'], 92, 'the title and about 3 lines');
-  assert.ok(Number.isFinite(grip.p['aria-valuenow']) && Number.isFinite(grip.p['aria-valuemax']) && grip.p['aria-valuemax'] >= grip.p['aria-valuenow'], 'now and max');
-  assert.equal(card.p.style.maxHeight, 126, 'the default: 14vh as before (no window here: 900 px)'); assert.equal(grip.p['aria-valuenow'], 126); assert.equal(mem.has(KEY), false);
-  // A fake DOM: the card is 120 px high, the handle catches the pointer.
-  const el = { offsetHeight: 60, style: {} }; const on = {}; // a short summary: lower than its max-height (126)
-  const handle = { previousElementSibling: el, setPointerCapture: (id) => { on.captured = id; }, addEventListener: (k, f) => { on[k] = f; }, removeEventListener: (k) => { delete on[k]; }, closest: () => null };
-  const down = (y, button = 0) => gripOf(panel()).p.onPointerDown({ button, clientY: y, pointerId: 7, currentTarget: handle, preventDefault() {} });
-  const drags = () => Object.keys(on).filter((k) => k !== 'captured');
-  down(100); assert.equal(on.captured, 7, 'the handle catches the pointer');
-  on.pointermove({ type: 'pointermove', clientY: 110 }); assert.equal(el.style.maxHeight, '136px', 'the drag starts from the max-height, not from a short card (review 3)');
-  on.pointermove({ type: 'pointermove', clientY: 300 }); assert.equal(el.style.maxHeight, '326px', 'the card follows the pointer');
-  assert.equal(mem.has(KEY), false, 'saved only when the drag ends');
-  on.pointerup({ type: 'pointerup' }); assert.equal(mem.get(KEY), '326', 'kept in this browser');
-  assert.deepEqual(drags(), [], 'the drag listeners go');
-  tr = panel(); assert.equal(cardOf(tr).p.style.maxHeight, 326); assert.equal(gripOf(tr).p['aria-valuenow'], 326);
-  el.offsetHeight = 326; down(300); on.pointermove({ type: 'pointermove', clientY: -500 }); on.pointerup({ type: 'pointerup' });
-  assert.equal(mem.get(KEY), '92', 'not shorter than the title and about 3 lines');
-  el.offsetHeight = 92; down(50); on.pointerup({ type: 'pointerup' }); assert.equal(mem.get(KEY), '92', 'a click without a move changes nothing');
-  down(50); on.pointermove({ type: 'pointermove', clientY: 150 }); on.pointercancel({ type: 'pointercancel' });
-  assert.equal(mem.get(KEY), '92'); assert.equal(el.style.maxHeight, '92px', 'a cancelled drag: the height goes back'); assert.deepEqual(drags(), []);
-  down(50, 2); assert.deepEqual(drags(), [], 'only the main button drags');
-  // Keys: Down one line taller, Up one line shorter (from the card's max-height); the panel's keys do not act on them.
-  const key = (k) => { let prevented = false; gripOf(panel()).p.onKeyDown({ key: k, currentTarget: handle, preventDefault: () => { prevented = true; } }); return prevented; };
-  mem.set(KEY, '200'); rt.clear(); assert.equal(key('ArrowDown'), true); assert.equal(mem.get(KEY), '218');
-  assert.equal(key('ArrowUp'), true); assert.equal(mem.get(KEY), '200');
-  assert.equal(key('j'), false); assert.equal(mem.get(KEY), '200', 'another key does nothing');
-  mem.set(KEY, '100'); rt.clear(); key('ArrowUp'); assert.equal(mem.get(KEY), '92', 'Up stops at the minimum');
-  mem.set(KEY, '200'); rt.clear(); key('ArrowDown');
-  // A new draw (a chat switch, a reload) reads the height again.
-  rt.clear(); tr = panel(); assert.equal(cardOf(tr).p.style.maxHeight, 218, 'a reload keeps the height'); assert.equal(gripOf(tr).p['aria-valuenow'], 218);
-  // A double-click gives the default height back and forgets the value.
-  gripOf(tr).p.onDoubleClick(); tr = panel();
-  assert.equal(cardOf(tr).p.style.maxHeight, 126, 'the default height again'); assert.equal(mem.has(KEY), false);
-  // A broken or too small saved value: the default, or the minimum.
-  mem.set(KEY, 'abc'); rt.clear(); assert.equal(cardOf(panel()).p.style.maxHeight, 126, 'not a number: the default');
-  mem.set(KEY, '5'); rt.clear(); assert.equal(cardOf(panel()).p.style.maxHeight, 92, 'too small: the minimum');
-  // The room: the panel's max-height (a hidden probe with the panel's max-height in the panel's parent) less the panel's
-  // other parts and up to 96 px of the cards; measured after each draw. A drag and a key stop there, a saved height that
-  // does not fit shows at the room's size (it stays saved), and a change of 1 px or less draws nothing again.
-  {
-    const parent = { append: (el) => { el.parent = parent; } };
-    const panelEl = { offsetHeight: 400, parentElement: parent }; const fixedEl = { offsetHeight: 250, scrollHeight: 250, parentElement: panelEl };
-    const bodyEl = { offsetHeight: 149, scrollHeight: 500 }; fixedEl.nextElementSibling = bodyEl;
-    const probes = [];
-    globalThis.getComputedStyle = (el) => ({ maxHeight: el === panelEl ? 'calc(100% - 180px)' : 'none' });
-    document.createElement = () => { const probe = { style: {}, remove() { probe.removed = true; }, get offsetHeight() { return /max-height:calc\(100% - 180px\)/.test(probe.style.cssText) ? 600 : 0; } }; probes.push(probe); return probe; };
-    Object.assign(handle, { parentElement: fixedEl });
-    el.offsetHeight = 120;
-    gripOf(panel()).p.ref.current = handle; tr = panel(); // the layout effect measures after the draw
-    assert.ok(probes.length > 0 && probes.every((x) => x.removed && x.parent === parent && /position:absolute;visibility:hidden/.test(x.style.cssText)), 'a hidden probe, removed at once');
-    tr = panel(); const room = gripOf(tr).p['aria-valuemax'];
-    assert.equal(room, 373, 'the room: 600 - (400 - 250 - 149 + 250 - 120 + 96)');
-    down(0); on.pointermove({ type: 'pointermove', clientY: 2000 }); on.pointerup({ type: 'pointerup' });
-    assert.equal(mem.get(KEY), '373', 'a drag stops at the room');
-    key('ArrowDown'); assert.equal(mem.get(KEY), '373', 'Down stops at the room');
-    mem.set(KEY, '500'); rt.clear(); gripOf(panel()).p.ref.current = handle; panel(); tr = panel();
-    assert.equal(cardOf(tr).p.style.maxHeight, 373, 'a saved height that does not fit: the room'); assert.equal(mem.get(KEY), '500', 'it stays saved');
-    assert.equal(gripOf(tr).p['aria-valuenow'], 373);
-    // The card is 1 px taller (rounding): the room stays (no new value, no loop).
-    el.offsetHeight = 121; tr = panel(); assert.equal(gripOf(tr).p['aria-valuemax'], 373, 'a 1 px change keeps the room');
-    // The Onay card grows by 60 px: the next draw gives a smaller room.
-    fixedEl.scrollHeight = 310; fixedEl.offsetHeight = 310; panelEl.offsetHeight = 460; tr = panel(); tr = panel();
-    assert.equal(gripOf(tr).p['aria-valuemax'], 314, 'a taller Onay card: less room'); assert.equal(cardOf(tr).p.style.maxHeight, 314);
-    // A lost pointer capture puts the old height back, as a cancel.
-    el.style.maxHeight = '200px'; down(0); on.pointermove({ type: 'pointermove', clientY: 30 }); on.lostpointercapture({ type: 'lostpointercapture' });
-    assert.equal(el.style.maxHeight, '200px', 'a lost capture: the old height'); assert.deepEqual(drags(), [], 'no drag listener stays');
-    // The window resize listener goes when the panel goes (AGENTS.md rule 1).
-    const resizes = new Set(); const realAdd = window.addEventListener; const realRemove = window.removeEventListener;
-    window.addEventListener = (k, f) => { if (k === 'resize') resizes.add(f); }; window.removeEventListener = (k, f) => { if (k === 'resize') resizes.delete(f); };
-    layoutCleanups.length = 0; panel(); assert.ok(resizes.size > 0, 'a resize listener');
-    for (const off of layoutCleanups.splice(0)) off();
-    assert.equal(resizes.size, 0, 'unmounted: no resize listener'); window.addEventListener = realAdd; window.removeEventListener = realRemove;
-    delete document.createElement; delete globalThis.getComputedStyle; Object.assign(handle, { parentElement: undefined });
-  }
-  mem.delete(KEY); rt.clear();
-  // The panel takes the room that it has (no fixed 40vh cap on the count bar, summary and Onay part): the cards get the
-  // rest of the panel's height and scroll. The handle has a visible focus ring and a resize cursor.
-  const css = find(panel(), (n) => n.t === 'style')[0].c[0];
-  assert.match(css, /\.cp-cs-fixed\{flex:0 1 auto;min-height:0;/, 'the fixed part shrinks only after the cards');
-  assert.match(css, /\.cp-st-body\{flex:1 1000 auto;min-height:0\}/, 'the cards shrink first');
-  assert.doesNotMatch(css, /\.cp-cs-fixed\{[^}]*max-height|\.cp-st-summary\{[^}]*max-height/, 'no fixed cap on the fixed part or the summary card');
-  assert.match(css, /\.cp-st-grip\{[^}]*cursor:ns-resize[^}]*touch-action:none/); assert.match(css, /\.cp-st-grip:focus-visible\{outline:/);
-  // No summary card: no handle.
-  find(panel(), (n) => n.t === 'button' && n.p['aria-label'] === 'status.hideSummary')[0].p.onClick();
-  assert.equal(gripOf(panel()), undefined, 'no handle without the summary card');
+  summary = { at: NOW + 10, show: true, projects: Array.from({ length: 8 }, (_, i) => ({ project: `proj-${i + 1}`, text: `Text ${i + 1}.` })) }; await store.load('s-assistant');
+  let tr = panel(); const card = find(tr, (n) => n.p?.className === 'cp-st-summary')[0];
+  assert.equal(find(tr, (n) => n.p?.role === 'separator').length, 0, 'no height separator');
+  assert.equal(card.p.style, undefined, 'no max-height');
+  const openBtn = find(card, (n) => n.p?.['data-composer-plus-summary-open'] !== undefined)[0];
+  assert.deepEqual([openBtn.t, openBtn.p.className, openBtn.p['aria-label'], openBtn.p.title, openBtn.p['aria-haspopup'], openBtn.p['aria-expanded']],
+    ['button', 'cp-td-btn', 'status.openSummary', 'status.openSummary', 'dialog', false], 'an icon button with its name and tooltip');
+  assert.equal(find(openBtn, (n) => typeof n === 'string' && n.trim() !== '').length + find(openBtn.c, (n) => typeof n?.c?.[0] === 'string' && n.t !== 'path').length, 0, 'no text in it');
+  // A click on the hide button, or a click that ends a text selection, opens nothing.
+  card.p.onClick({ target: { closest: (sel) => (sel === 'button, a' ? {} : null) } }); assert.equal(summaryWin(panel()), undefined, 'a click on a button of the row');
+  const realSel = globalThis.getSelection; globalThis.getSelection = () => ({ isCollapsed: false });
+  card.p.onClick({ target: { closest: () => null } }); globalThis.getSelection = realSel; assert.equal(summaryWin(panel()), undefined, 'the end of a text selection');
+  openBtn.p.onClick(); tr = panel();
+  const win = summaryWin(tr); assert.ok(win, 'the open icon opens the window');
+  assert.equal(find(tr, (n) => n.p?.['data-composer-plus-summary-open'] !== undefined)[0].p['aria-expanded'], true);
+  assert.equal(find(win.t(win.p), (n) => n.p?.className === 'cp-sm-card').length, 8, '8 projects, 8 cards');
+  win.p.onClose(); await new Promise((r) => setTimeout(r, 5)); tr = panel();
+  assert.equal(summaryWin(tr), undefined, 'closed'); assert.equal(focused.at(-1), 'cp-td-s-assistant-summary-open', 'the focus goes back to the open icon');
+  // A newer summary (Get summary's answer, a morning summary) comes while the window is closed: still closed.
+  summary = { at: NOW + 11, show: true, projects: [{ project: 'acme-web', text: 'Newer.' }] }; await store.load('s-assistant');
+  assert.equal(summaryWin(panel()), undefined, 'a new summary opens no window');
+  store.hideSummary('s-assistant');
   summary = { at: NOW, projects: [{ project: 'acme-web', text: 'Login page done.' }] }; await store.load('s-assistant'); rt.clear();
 }
 
@@ -1120,9 +1058,9 @@ assert.equal(gets.length - reads, 1, 'a burst is merged into one read');
   assert.equal(find(c, (n) => n.p?.className === 'cp-st-old')[0].p['data-old'], 'true', 'the previous summary is dimmed');
   assert.equal(find(c, (n) => n.p?.['aria-label'] === 'status.hideSummary').length, 1, 'the card can be closed while it waits');
   // The new summary comes (a read after status_summary_set): it replaces the placeholder.
-  summary = { at: askedAt, projects: [{ project: 'acme-web', text: 'New summary.' }] }; askedAt = null;
+  summary = { at: askedAt, projects: [{ project: 'new-proj', text: 'New summary.' }] }; askedAt = null;
   await store.load('s-assistant'); tree = panel(); c = cardOf(tree);
-  assert.equal(store.of('s-assistant').ask.state, 'done'); assert.doesNotMatch(text(c), /summaryWaiting|Old summary/); assert.match(text(c), /New summary\./);
+  assert.equal(store.of('s-assistant').ask.state, 'done'); assert.doesNotMatch(text(c), /summaryWaiting|acme-web/); assert.match(text(c), /new-proj/);
   assert.match(text(find(c, (n) => n.t === 'h3')[0]), /^\s*status\.summary · \d/, 'the summary time');
   assert.equal(find(find(c, (n) => n.t === 'h3')[0], (n) => n.p?.title === 'status.summaryHint').length, 1, 'the summary time has its own hint');
   {
@@ -1140,13 +1078,13 @@ assert.equal(gets.length - reads, 1, 'a burst is merged into one read');
     try { await store.askSummary('s-assistant'); } finally { globalThis.setTimeout = realTimeout; }
     await new Promise((r) => setTimeout(r, 60)); tree = panel(); c = cardOf(tree);
     assert.equal(store.of('s-assistant').ask.state, 'late');
-    assert.match(text(c), /status\.summaryLate/); assert.match(text(c), /New summary\./, 'the previous summary again');
+    assert.match(text(c), /status\.summaryLate/); assert.match(text(c), /new-proj/, 'the previous summary again');
     assert.equal(find(c, (n) => n.p?.className === 'cp-st-old')[0].p['data-old'], 'false', 'not dimmed');
     const again = find(c, (n) => n.t === 'button' && n.p['aria-label'] === 'assistant.retry: status.summarize')[0];
     assert.ok(again, 'Try again'); assert.equal(spoken(tree), 'status.summaryLate');
     // A summary that comes late still replaces it.
-    summary = { at: askedAt, projects: [{ project: 'acme-web', text: 'Late summary.' }] };
-    await store.load('s-assistant'); assert.equal(store.of('s-assistant').ask.state, 'done'); assert.match(text(cardOf(panel())), /Late summary\./);
+    summary = { at: askedAt, projects: [{ project: 'late-proj', text: 'Late summary.' }] };
+    await store.load('s-assistant'); assert.equal(store.of('s-assistant').ask.state, 'done'); assert.match(text(cardOf(panel())), /late-proj/);
     askedAt = null;
     // Try again asks again, and the focus goes to Get summary.
     const p1 = posts.length; again.p.onClick(); await tick();

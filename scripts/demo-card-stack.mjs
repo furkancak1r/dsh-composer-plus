@@ -8,6 +8,7 @@
 // 3 Sürüyor (2 tasks and 1 item of Damon), 2 Bugün bitti, 2 notes of yours. The tasks are subagents of the Damon chat
 // that the fake model starts; their children end or keep running by their prompt words.
 import { createServer } from 'node:http';
+import { readFileSync } from 'node:fs';
 import { spawn, execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, mkdir, writeFile, symlink, realpath, rm } from 'node:fs/promises';
@@ -42,12 +43,9 @@ export const DECISIONS = [
   ['Karar ver: test sunucusundaki eski loglar silinsin mi?', ['30 günden eskiler silinsin (Önerilen)', 'Arşive taşınsın']],
   ['Karar ver: hava durumu CLI sürüm notu Türkçe mi İngilizce mi?', null],
 ];
-/** A long summary (made up) for Get summary: more than the default height of the summary card shows. */
-export const SUMMARY = [
-  { project: 'acme-web', text: 'Ürün filtresi düzeltmesi bu sabah canlıya alındı. Tasarım dalının review\'ı sürüyor; temiz çıkınca main\'e alınacak, dallar silinecek, sonra canlı deploy için onay istenecek.' },
-  { project: 'weather-cli', text: 'Hava durumu CLI güncellemesi testte. Yeni şehir listesi eklendi; eski önbellek dosyaları temizlenecek ve sürüm notu yazılacak.' },
-  { project: 'acme-web', text: 'Gece denetimi hatası incelendi: zaman aşımı test sunucusunun yavaşlığından. Süre 60 saniyeye çıkarıldı, yarın sabah yeniden denenecek.' },
-];
+/** The summary (made up) for Get summary: 8 projects, the most that status_summary_set takes (the summary window shows one
+ * card per project: test/browser-summary-cards.mjs). Tether's testSummaryCards reads the same file. */
+export const SUMMARY = JSON.parse(readFileSync(new URL('../test/fixtures/summary-projects.json', import.meta.url), 'utf8')).projects;
 const textOf = (c) => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((p) => (typeof p?.text === 'string' ? p.text : '')).join('') : '');
 const now = () => Date.now();
 
@@ -92,7 +90,7 @@ export async function fakeModel(calls = [], lang = 'tr') {
       // Only the Damon chat's own steps (they have the to-do tools): a side request of another plugin (a memory review, a
       // title) can carry the same message without tools.
       const damonStep = (parsed.tools ?? []).some((t) => t.function?.name === 'todo_list_add');
-      // Get summary's hidden note (test/browser-summary-resize.mjs): a long made-up summary, then [quiet].
+      // Get summary's hidden note (test/browser-summary-cards.mjs): the made-up summary of 8 projects, then [quiet].
       const asked = msgs.findLastIndex((m) => m.role === 'user' && textOf(m.content).includes('The user clicked "Get summary"'));
       if (damonStep && asked > own) return msgs.slice(asked).some((m) => m.role === 'tool') ? say('[quiet]') : tools([['status_summary_set', { projects: SUMMARY }]]);
       if (newest.trim() === S.seed && !damonStep) return say('');

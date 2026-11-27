@@ -12,7 +12,7 @@
 //    dialog, and after Esc it is in the panel (the button is gone: the panel title).
 // 5. Reload: the list is still there (Host file). Another chat has no stack and no to-do tools.
 // 6. Switch off in Settings: no stack, no tools, no context; on again: the stack is back. No page errors.
-// 7. Status: "Morning summary please" → status_summary_set; the summary card shows today's summary, a project name opens
+// 7. Status: "Morning summary please" → status_summary_set; the summary row names today's projects, its window shows the text, a project name opens
 //    its row in the Projects section (chats, git branch and commits of the made-up repository). "Research Rome" → a
 //    background subagent: a Running card shows it, then it is a Done today card with its result, without Refresh.
 //    Refresh updates the list time. Typing 30 keys does not draw the stack.
@@ -320,11 +320,15 @@ try {
       await send('Morning summary please');
       const card = panel.locator('.cp-st-summary');
       await card.waitFor({ timeout: 30000 });
-      assert.match(await card.innerText(), /Login page is done; tests pass\./);
+      assert.match(await card.innerText(), /acme-web/, 'the summary row names the project');
       assert.match(await card.locator('h3').innerText(), /^Summary · \d/, 'a neutral title at any hour, not "Morning summary"');
+      // The text is in the summary window (a click on the row): one card per project.
+      await card.locator('.cp-st-old').click();
+      const win = page.locator('dialog[data-composer-plus-summary]'); await win.waitFor({ timeout: 5000 });
+      assert.match(await win.locator('.cp-sm-card').innerText(), /acme-web\s+Login page is done; tests pass\./);
       assert.match((await until(() => calls.find((c) => /Morning summary please/.test(c.newest) && c.after), 'summary result')).result, /summary of 1 projects/);
       // The other chat of acme-web (step 5) changed today: its project row; the summary's link opens it.
-      await card.getByRole('button', { name: 'acme-web', exact: true }).click();
+      await win.getByRole('button', { name: 'acme-web', exact: true }).click(); await win.waitFor({ state: 'detached', timeout: 3000 });
       const row = panel.locator('section[aria-labelledby$="-projects-h"] .cp-st-row').filter({ hasText: 'acme-web' });
       await until(async () => (await row.getAttribute('aria-expanded')) === 'true', 'the project row opens in the Projects section');
       const detail = panel.locator('.cp-st-detail');

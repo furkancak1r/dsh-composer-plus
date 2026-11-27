@@ -2678,6 +2678,35 @@ final class DamonParityTests: XCTestCase {
         }
     }
 
+    /// The summary as cards (Furkan, 2026-11-27: "her proje için ayrı bir kart"): the Status sheet's summary row opens
+    /// SummaryCards, one card per project of the Host's summary in Damon's order (8 made-up projects:
+    /// test/fixtures/summary-projects.json, the same as the Mac's browser test). With SHOT_DIR set (TEST_RUNNER_SHOT_DIR,
+    /// TEST_RUNNER_SHOT_NAME), it writes the sheet in Turkish as a PNG.
+    @MainActor func testSummaryCards() throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../test/fixtures/summary-projects.json")
+        let projects = try XCTUnwrap((try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? J)?["projects"] as? [J])
+        XCTAssertEqual(projects.count, 8)
+        let now = Date(); let ms = NSNumber(value: Int(now.timeIntervalSince1970 * 1000) - 60_000)
+        let v = statusView(["summary": ["at": ms, "show": true, "projects": projects]], now: now)
+        let s = try XCTUnwrap(v.summary, "a shown summary of today")
+        XCTAssertEqual(s.projects.map(\.project), projects.map { $0["project"] as! String }, "one card per project, in Damon's order")
+        XCTAssertEqual(s.projects.map(\.text), projects.map { $0["text"] as! String })
+        XCTAssertNil(statusView(["summary": ["at": ms, "projects": projects]], now: now).summary, "a news turn's summary (no show) gives no row and no cards")
+        let strings = uiStrings; defer { uiStrings = strings }
+        uiStrings = uiBundle("tr")
+        XCTAssertTrue(summaryTitle(s.at).hasPrefix("Özet · "), "the Mac's word")
+        guard let dir = ProcessInfo.processInfo.environment["SHOT_DIR"], !dir.isEmpty else { return }
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let w = UIWindow(windowScene: scene); defer { w.isHidden = true }
+        w.overrideUserInterfaceStyle = .light
+        w.rootViewController = UIHostingController(rootView: SummaryCards(at: s.at, projects: s.projects).environment(\.locale, Locale(identifier: "tr_TR")))
+        w.makeKeyAndVisible(); RunLoop.main.run(until: Date().addingTimeInterval(2))
+        let img = UIGraphicsImageRenderer(bounds: w.bounds).image { _ in _ = w.drawHierarchy(in: w.bounds, afterScreenUpdates: true) }
+        try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        let name = ProcessInfo.processInfo.environment["SHOT_NAME"] ?? "tether-ozet-kartlari.png"
+        try XCTUnwrap(img.pngData()).write(to: URL(fileURLWithPath: dir).appendingPathComponent(name))
+    }
+
     /// Screenshots of the card deck (closed and open) with made-up data, in Turkish. They are written only when SHOT_DIR is
     /// set (run with TEST_RUNNER_SHOT_DIR=<dir>); without it the test is skipped.
     @MainActor func testCardDeckScreenshots() throws {
