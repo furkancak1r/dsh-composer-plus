@@ -94,7 +94,24 @@ tether/FEATURES.md, test/*.mjs, scripts/demo-card-stack.mjs, package.json (test:
     merged in c580c74e (features.json: main's "429, 500, 503 or 504" kept; LANGUAGE_PACKS, llms.txt, READMEs regenerated).
   - Last passing (c580c74e): `npm test` exit 0; iOS 131/0; browser-summary-cards, -status-refresh, -assistant-todos,
     -status-canvas, -card-stack PASS on 0.2.0-rc.2, 0.2.1-rc.2, 0.2.2-rc.5 (TMPDIR=$PWD/build/t).
-  - Open: review round 3 (running), merge into main, push, CI, screenshots of the merged main.
+  - Review 3 (c580c74e): P1 0, P2 0, P3 0, P4 2; fixed in 4a5bf3e2 (llms: only a selection that starts in the row blocks
+    its click; Tether SummaryCards closes with an × icon, not a "Done" text button). After it: `npm test` exit 0, iOS 131/0
+    (4a5bf3e2 changed only docs, generated docs and Swift; the browser tests last passed on c580c74e, client.js unchanged).
+  - HANDOVER (2026-11-27 ~14:10, ~175 tool calls in the first chat). Open steps, in order:
+    1. Review round 4 in a separate review-guard subagent on `git diff origin/main...HEAD` (fix every finding; repeat
+       until a round has no finding; the owner's rule: merge only after a clean round).
+    2. `git fetch`; if origin/main moved past 189fc00c (feat/tether-card-image-route can come), merge it, keep both
+       sides (features.json: edit JSON, then `npm run build:locales` and `npm run build:readme`; never take a whole
+       file with `git checkout --theirs`), run npm test, iOS tests and the 5 browser tests again.
+    3. In the main worktree (../../): `git merge --no-ff feat/summary-project-cards`, npm test, `git push origin main`;
+       on a rejected push: fetch, merge, tests, push. Check the CI run of the merge commit (`gh run list -b main`).
+    4. Screenshots of the merged main (8 demo projects), new names with the merge short SHA, into
+       /Users/furkancakir/Damon/Belgeler/Composer Plus/ozet-kartlari-20261127/ (never delete there):
+       Mac: `TMPDIR=$PWD/build/t SHOTS=<folder> SHOT_PREFIX=ozet-<sha> PLAYWRIGHT=… node test/browser-summary-cards.mjs <0.2.2-rc.5 bin>`
+       (writes <prefix>-panel.png and <prefix>-window.png); Tether: boot the simulator, then
+       `TEST_RUNNER_SHOT_DIR=<folder> TEST_RUNNER_SHOT_NAME=ozet-<sha>-tether.png xcodebuild … test-without-building
+       -only-testing:DSHMobileTests/DamonParityTests/testSummaryCards`.
+    5. Keep the branch and its worktree. No live copy, release, npm publish, DSH restart or iPhone install.
 
 # Error review 2026-11-26: AIProxy 500/504 resume and guess-word note (branch fix/error-review-20261126)
 
