@@ -7,11 +7,12 @@
 import './temp-home.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { closeSync, constants, openSync } from 'node:fs';
 import { link, mkdir, readFile, rm, symlink, truncate, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { crc32, deflateSync } from 'node:zlib';
-import { REPLY_IMAGE_MAX, REPLY_IMAGE_PATH, imageType, installReplyImage, readReplyImage, replyImagePath, replyImages } from '../index.js';
+import { REPLY_IMAGE_MAX, REPLY_IMAGE_PATH, imageType, installReplyImage, openNoLinks, readReplyImage, replyImagePath, replyImages } from '../index.js';
 
 // One table with Tether (testReplyImagesMatchTheMac): the phone asks for image i of this list.
 const table = JSON.parse(await readFile(new URL('./fixtures/reply-images.json', import.meta.url), 'utf8'));
@@ -63,7 +64,9 @@ try {
   await symlink(join(root, 'Gizli'), join(chat, 'resim', 'klasor')); // a symlinked folder that is Gizli
   await symlink('../Gizli/sir.png', join(chat, 'resim', 'icgizli.png')); // a symlink into a Gizli folder inside the chat folder
   await link(join(root, 'Gizli', 'sir.png'), join(chat, 'resim', 'sabit.png')); // a hard link to a file of a Gizli folder
+  // A FIFO: a read without O_NONBLOCK would wait for a writer; after 3 s the test opens it for writing, so a red run ends.
   execFileSync('mkfifo', [join(chat, 'resim', 'boru.png')]);
+  setTimeout(() => { try { closeSync(openSync(join(chat, 'resim', 'boru.png'), constants.O_WRONLY | constants.O_NONBLOCK)); } catch { /* no reader */ } }, 3000).unref();
   for (const n of ['id_rsa.png', 'server.key.jpg', 'credentials.png', 'secrets.gif', 'AuthKey_ABC.p8.png', 'AuthKey_ABC.png']) await writeFile(join(chat, 'resim', n), png());
   await writeFile(join(chat, 'resim', 'buyuk.png'), png(40, 40));
   await writeFile(join(chat, 'resim', 'cok-buyuk.png'), png()); await truncate(join(chat, 'resim', 'cok-buyuk.png'), REPLY_IMAGE_MAX + 1); // sparse
@@ -75,26 +78,39 @@ try {
     assert.equal(r.type, type, rel); assert.ok(r.bytes.equals(await readFile(join(chat, rel))), `${rel}: the file's bytes`);
   }
   const refused = async (rel, status, error, why, max) => { const r = await read(rel, max); assert.deepEqual([r.status, r.error, r.bytes], [status, error, undefined], why); };
-  await refused('resim/../../disari/dis.png', 404, 'refused', 'path traversal (..)');
-  await refused(join(root, 'disari', 'dis.png'), 404, 'refused', 'an absolute path outside the chat folder');
-  await refused('resim/gizliye.png', 404, 'refused', 'a symlink into a Gizli folder');
-  await refused('resim/klasor/sir.png', 404, 'refused', 'a symlinked folder that is Gizli');
-  await refused('resim/icgizli.png', 404, 'refused', 'a symlink into a Gizli folder inside the chat folder');
-  await refused('Gizli/sir.png', 404, 'refused', 'a Gizli folder inside the chat folder');
-  await refused(join(root, 'Gizli', 'sir.png'), 404, 'refused', 'a written Gizli path');
-  await refused('.gizlenmis/a.png', 404, 'refused', 'a hidden folder');
-  await refused('resim/gizlenmise.png', 404, 'refused', 'a symlink to a hidden folder');
-  await refused('resim/disariya.png', 404, 'refused', 'a symlink out of the chat folder');
-  await refused('resim/sabit.png', 404, 'refused', 'a hard link (two links)');
-  await refused('resim/boru.png', 404, 'refused', 'a FIFO (not a regular file; the open does not block)');
+  await refused('resim/../../disari/dis.png', 404, 'not found', 'path traversal (..)');
+  await refused(join(root, 'disari', 'dis.png'), 404, 'not found', 'an absolute path outside the chat folder');
+  await refused('resim/gizliye.png', 404, 'not found', 'a symlink into a Gizli folder');
+  await refused('resim/klasor/sir.png', 404, 'not found', 'a symlinked folder that is Gizli');
+  await refused('resim/icgizli.png', 404, 'not found', 'a symlink into a Gizli folder inside the chat folder');
+  await refused('Gizli/sir.png', 404, 'not found', 'a Gizli folder inside the chat folder');
+  await refused(join(root, 'Gizli', 'sir.png'), 404, 'not found', 'a written Gizli path');
+  await refused('.gizlenmis/a.png', 404, 'not found', 'a hidden folder');
+  await refused('resim/gizlenmise.png', 404, 'not found', 'a symlink to a hidden folder');
+  await refused('resim/disariya.png', 404, 'not found', 'a symlink out of the chat folder');
+  await refused('resim/sabit.png', 404, 'not found', 'a hard link (two links)');
+  const fifoAt = Date.now();
+  await refused('resim/boru.png', 404, 'not found', 'a FIFO (not a regular file)');
+  assert.ok(Date.now() - fifoAt < 2000, 'the FIFO open does not wait for a writer (O_NONBLOCK)');
   await refused('resim/metin.png', 415, 'not an image', 'text with an image name');
   await refused('resim/cizim.png', 415, 'not an image', 'SVG content with a .png name');
   await refused('resim/yanlis.jpg', 415, 'not an image', 'PNG bytes with a .jpg name');
   await refused('resim/cok-buyuk.png', 413, 'too large', `over ${REPLY_IMAGE_MAX} bytes`);
   await refused('resim/buyuk.png', 413, 'too large', 'over a smaller limit', 50);
   await refused('resim/yok.png', 404, 'not found', 'a missing file');
-  for (const n of ['id_rsa.png', 'server.key.jpg', 'credentials.png', 'secrets.gif', 'AuthKey_ABC.p8.png', 'AuthKey_ABC.png']) await refused(`resim/${n}`, 404, 'refused', `a secret name: ${n}`);
+  for (const n of ['id_rsa.png', 'server.key.jpg', 'credentials.png', 'secrets.gif', 'AuthKey_ABC.p8.png', 'AuthKey_ABC.png']) await refused(`resim/${n}`, 404, 'not found', `a secret name: ${n}`);
   assert.equal(replyImagePath('resim/cizim.svg', chat), undefined, 'SVG by name: no path at all');
+  // Security review 1: one 404 word for every refused file, so the answer does not tell whether a file in Gizli exists.
+  await symlink('../../Gizli', join(chat, 'resim', 'k'));
+  await refused('resim/k/sir.png', 404, 'not found', 'an existing file behind a link to a Gizli folder');
+  await refused('resim/k/yok.png', 404, 'not found', 'a missing file behind the same link: the same word');
+  // Security review 1: a folder swapped for a symlink after the checks; the open itself refuses a link in any name of
+  // the path (macOS O_NOFOLLOW_ANY), so the real path that the checks saw is the only path that opens.
+  if (process.platform === 'darwin') {
+    await (await openNoLinks(join(chat, 'resim', 'ok.png'))).close();
+    await assert.rejects(openNoLinks(join(chat, 'resim', 'klasor', 'sir.png')), (e) => e.code === 'ELOOP', 'a symlinked folder in the middle of the path');
+    await assert.rejects(openNoLinks(join(chat, 'resim', 'gizliye.png')), (e) => e.code === 'ELOOP', 'a symlink as the last name');
+  }
 
   // The route: the phone names a reply and an image index; the Host reads the reply's text from the chat log.
   const routes = new Map(); const chats = new Map(); let on = true;
@@ -142,6 +158,12 @@ try {
   // A working-directory change moves the chat folder, as for the chat's tools.
   chats.get('damon').events.push({ seq: 9, type: 'working-directory/change', data: { cwd: join(chat, 'resim') } }, say(10, '![e](ok.png)'));
   assert.equal((await get({ sessionId: 'damon', seq: '10', i: '0' })).status, 200, 'relative to the changed folder');
+  // Security review 1: a working-directory change out of the chat folder does not widen the root: an image of the new
+  // folder, relative or absolute, stays refused.
+  chats.get('damon').events.push({ seq: 11, type: 'working-directory/change', data: { cwd: root } }, say(12, `![f](disari/dis.png) ![g](<${join(root, 'disari', 'dis.png')}>) ![h](Assistant/resim/ok.png)`));
+  await status({ sessionId: 'damon', seq: '12', i: '0' }, 404, 'a relative image of the new working folder outside the chat folder');
+  await status({ sessionId: 'damon', seq: '12', i: '1' }, 404, 'an absolute image of the new working folder outside the chat folder');
+  assert.equal((await get({ sessionId: 'damon', seq: '12', i: '2' })).status, 200, 'an image of the chat folder through the new working folder');
   on = false;
   await status({ sessionId: 'damon', seq: '2', i: '0' }, 404, 'Assistant switched off');
   console.log('reply-image: ok');

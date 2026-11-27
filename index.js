@@ -11524,7 +11524,9 @@ export const REPLY_IMAGE_PATH = '/api/composer-plus.reply-image';
 export const REPLY_IMAGE_MAX = 20 * 1024 * 1024;
 /** A Markdown image `![alt](<dest>)` or `![alt](dest "title")`. One rule with Tether (`replyImages`, Core.swift; one table:
  * test/fixtures/reply-images.json): the phone names an image by its index in this list. */
-const REPLY_IMAGE = /!\[([^\]\n]*)\]\([ \t]*(?:<([^<>\n]*)>|([^\s()<>]+))(?:[ \t]+"[^"\n]*")?[ \t]*\)/g;
+// The bare destination has no ASCII control or space character (CommonMark); not `\s`, which also takes Unicode spaces that
+// Swift's class does not (review 1): both sides must count the same images.
+const REPLY_IMAGE = /!\[([^\]\n]*)\]\([ \t]*(?:<([^<>\n]*)>|([^\x00-\x20\x7f()<>]+))(?:[ \t]+"[^"\n]*")?[ \t]*\)/g;
 export const replyImages = (text) => [...String(text ?? '').matchAll(REPLY_IMAGE)].map((m) => ({ alt: m[1], dest: m[2] ?? m[3] }));
 const IMAGE_NAME = /\.(?:png|jpe?g|webp|gif)$/i;
 /** A secret by its name, also behind an image extension (`.env.png`, `id_rsa.png`, `server.key.jpg`, `AuthKey_X.p8.png`). */
@@ -11549,26 +11551,33 @@ export function imageType(b) {
   if (b.length >= 12 && b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP') return 'image/webp';
   return undefined;
 }
+/** macOS O_NOFOLLOW_ANY (sys/fcntl.h; Node does not export it): open refuses a symlink in any name of the path, so a folder
+ * that is swapped for a symlink after the checks cannot lead the open out (security review 1). It must not be combined with
+ * O_NOFOLLOW (EINVAL). Elsewhere O_NOFOLLOW guards only the last name. */
+const NOFOLLOW_ANY = process.platform === 'darwin' ? 0x20000000 : (constants.O_NOFOLLOW ?? 0);
+/** Opens a real path for reading with no symlink in it and no FIFO wait: a link or a FIFO swapped in after the checks
+ * cannot escape or block (rule 6). */
+export const openNoLinks = (real) => open(real, constants.O_RDONLY | NOFOLLOW_ANY | (constants.O_NONBLOCK ?? 0));
 /** `{ bytes, type }` of the image at `path` (written as the reply names it) inside the chat folder `cwd`, or `{ status,
  * error }`. The chat folder itself may sit in a hidden folder (a branch worktree under .worktrees); below it no name starts
- * with a dot, and no name anywhere is Gizli. Checked on the written path and on the real path (symlinks resolved). */
+ * with a dot, and no name anywhere is Gizli. Checked on the written path and on the real path (symlinks resolved). Every
+ * refusal of a file is one 404 word, so the answer does not tell whether a refused file exists (security review 1). */
 export async function readReplyImage(path, cwd, max = REPLY_IMAGE_MAX) {
   const no = (status, error) => ({ status, error });
+  const gone = no(404, 'not found');
   const names = (p, root) => (p.startsWith(`${root}/`) ? p.slice(root.length + 1) : p).split('/');
   const bad = (p, root) => p.split('/').some(isGizli) || names(p, root).some((s) => s.startsWith('.'));
   const base = String(cwd ?? '').replace(/\/+$/, '');
-  if (bad(path, base) || path.split('/').some((s) => s === '..' || s === '.') || secretImage(basename(path))) return no(404, 'refused');
+  if (bad(path, base) || path.split('/').some((s) => s === '..' || s === '.') || secretImage(basename(path))) return gone;
   let root; let real;
-  try { root = await realpath(base); } catch { return no(404, 'not found'); }
-  try { real = await realpath(path); } catch (error) { return no(404, error?.code === 'ENOENT' ? 'not found' : 'refused'); }
-  if (!inside(real, root) || real === root || bad(real, root) || secretImage(basename(real)) || !IMAGE_NAME.test(real)) return no(404, 'refused');
+  try { root = await realpath(base); real = await realpath(path); } catch { return gone; }
+  if (!inside(real, root) || real === root || bad(real, root) || secretImage(basename(real)) || !IMAGE_NAME.test(real)) return gone;
   let file;
   try {
-    // O_NOFOLLOW | O_NONBLOCK: a symlink or a FIFO swapped in after the checks cannot escape or block (rule 6).
-    file = await open(real, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
+    file = await openNoLinks(real);
     const info = await file.stat();
     // One link only: a hard link has no path of its own, so it could bring in a file of a Gizli folder.
-    if (!info.isFile() || info.nlink !== 1) return no(404, 'refused');
+    if (!info.isFile() || info.nlink !== 1) return gone;
     if (info.size > max) return no(413, 'too large');
     const buffer = Buffer.alloc(info.size);
     const { bytesRead } = await file.read(buffer, 0, buffer.length, 0);
@@ -11577,7 +11586,7 @@ export async function readReplyImage(path, cwd, max = REPLY_IMAGE_MAX) {
     const type = imageType(bytes);
     const named = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' }[extname(real).slice(1).toLowerCase()];
     return type === undefined || type !== named ? no(415, 'not an image') : { bytes, type };
-  } catch { return no(404, 'refused'); } finally { await file?.close().catch(() => {}); }
+  } catch { return gone; } finally { await file?.close().catch(() => {}); }
 }
 /** GET ?sessionId=&seq=&i=: image `i` of the assistant chat's reply `seq` (Tether's reply cards, `reply-image` in PLUS). */
 export function installReplyImage(ctx, assistant) {
@@ -11598,11 +11607,12 @@ export function installReplyImage(ctx, assistant) {
       const k = events.findIndex((e) => e.seq === Number(seq));
       const reply = events[k];
       if (k < from || reply?.type !== 'assistant/message' || withdrawn(events)(reply.seq)) return no(404, 'not found');
-      const dir = dirOf(events, cwd);
+      // A relative image is read from the chat's working folder (as its tools wrote it), but the allowed root is the chat's
+      // own folder: a working-directory change cannot widen what the phone reads (security review 1).
       const image = replyImages(textBlocks(reply.data?.message?.content))[Number(at)];
-      const path = image === undefined ? undefined : replyImagePath(image.dest, dir);
+      const path = image === undefined ? undefined : replyImagePath(image.dest, dirOf(events, cwd));
       if (path === undefined) return no(404, 'not found');
-      const r = await readReplyImage(path, dir);
+      const r = await readReplyImage(path, cwd);
       if (r.bytes === undefined) return no(r.status, r.error);
       return new Response(r.bytes, { headers: { 'content-type': r.type, 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff', 'content-security-policy': "sandbox; default-src 'none'" } });
     },

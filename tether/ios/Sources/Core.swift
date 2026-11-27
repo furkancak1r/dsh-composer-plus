@@ -1076,7 +1076,7 @@ func downsampled(_ data: Data, side: CGFloat = 1600) -> UIImage? {
 /// One Markdown image of a reply: its alt text and its destination as written.
 struct ReplyImage: Equatable { let alt: String, dest: String }
 /// index.js `REPLY_IMAGE` (one table: test/fixtures/reply-images.json).
-private let replyImageRE = try! NSRegularExpression(pattern: #"!\[([^\]\n]*)\]\([ \t]*(?:<([^<>\n]*)>|([^\x00-\x20()<>]+))(?:[ \t]+"[^"\n]*")?[ \t]*\)"#)
+private let replyImageRE = try! NSRegularExpression(pattern: #"!\[([^\]\n]*)\]\([ \t]*(?:<([^<>\n]*)>|([^\x00-\x20\x7f()<>]+))(?:[ \t]+"[^"\n]*")?[ \t]*\)"#)
 /// A code span (client.js `hasImage`): backtick runs of the same length; an escaped backtick opens none.
 private let codeSpanRE = try! NSRegularExpression(pattern: #"(?<![`\\])(`+)(?!`).*?(?<!`)\1(?!`)"#)
 private func imageOf(_ m: NSTextCheckingResult, _ ns: NSString) -> ReplyImage {
