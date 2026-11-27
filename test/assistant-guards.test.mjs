@@ -626,6 +626,30 @@ await check('item 7: a relay that adds a branch or worktree deletion that the ap
     'Remove the else branch.', 'Delete old logs and keep worktree.'])
     assert.equal(relay(promes, rest), undefined, `no request: ${rest}`);
   assert.equal(relay(names.keepBranch, 'Without running merge-main, wait.'), undefined, 'a negation before running merge-main');
+  // Review 18 (regressions of review 17): the agent runs merge-main, go|ready for merge-main, "merge-main is the next
+  // step", merge-main.Then; find with a folder filter, .worktrees/* (all worktrees); an ordinal word before worktree.
+  for (const [rest, what] of [['The agent runs merge-main after the review.', 'a branch and a worktree'], ['Then it runs merge-main.', 'a branch and a worktree'],
+    ['Run the tests, then the agent runs merge-main.', 'a branch and a worktree'], ['Go for merge-main.', 'a branch and a worktree'], ['Ready for merge-main.', 'a branch and a worktree'],
+    ['Run merge-main.Then wait.', 'a branch and a worktree'], ['Merge-main is the next step.', 'a branch and a worktree'], ['merge-main is next.', 'a branch and a worktree'],
+    ['When CI is green, merge-main is run.', 'a branch and a worktree'], ["find .worktrees -maxdepth 1 -type d -name 'fix-*' -delete", 'a worktree'],
+    ['find .worktrees -maxdepth 1 -name x -delete', 'a worktree'], ['find .worktrees -type d -delete', 'a worktree'], ['find .worktrees -type d -empty -delete', 'a worktree'],
+    ["find .worktrees -name '*' -delete", 'a worktree'], ["find .worktrees -path '*' -delete", 'a worktree'], ['trash .worktrees/', 'a worktree'], ['trash .worktrees/*', 'a worktree'],
+    ['rmdir .worktrees/*', 'a worktree'], ['mv .worktrees/* /tmp/old', 'a worktree'], ['Delete all .worktrees/*', 'a worktree'], ['Delete the second worktree.', 'a worktree'],
+    ['Remove lib-upgrade locally and on origin.', 'a branch'], ['Delete tmp-x from origin.', 'a branch']])
+    assert.equal(relay(promes, rest), refusalOf(what), `refused: ${rest}`);
+  // Review 18: a verb or function word before branch or worktree, a read command before a worktree path, a condition
+  // clause before "or", folder names with a dash, code-branch words, a path before "and the temporary folder", and
+  // merge-main mentions that review 17 already passed.
+  for (const rest of ['Delete the logs and inspect branch.', 'Remove the logs and check branch.', 'Delete the scratch file and run branch.', 'Remove the cache and list branch.',
+    'Delete the temp files and verify worktree.', 'Delete the build output and cleanup worktree.', 'Remove the stale logs and commit worktree.', 'Delete the temp files and clean worktree.',
+    'Delete the old log and open .worktrees/x', 'Delete the old log and cd .worktrees/x', 'Delete the cache and inspect .worktrees/x/', 'Delete the old file and see .worktrees/fix-x for the result.',
+    'Do not merge, if the CI is red, or delete the branch.', 'Do not merge, if CI is red, nor delete the branch.', 'Do not delete the branch, unless CI is green, or remove the worktree.',
+    'Do not merge now, if CI is red, or delete the branch and its worktree.', 'Do not merge, if CI is red, or push, or delete the branch.',
+    'Delete dist-backup from origin.', 'Delete dist-info from origin.', 'Delete build-artifacts from origin.', 'Delete src-copy from origin.', 'Delete vendor-bundle on origin.',
+    'Remove the empty branch.', 'Remove the nested branch.', 'Remove the failing branch.', 'Remove the second branch.', 'Remove this from branch.', 'Delete all from branch.',
+    'Remove those in worktree.', 'Delete /tmp/probe and the temporary folder.', 'Delete screenshots/ and the temporary folder.', 'Delete ./out/ and the temporary folder.',
+    'Stop before merge-main.', 'Wait for merge-main.', "merge-main is Furkan's job.", 'merge-main is out of scope.', 'Do not delete anything. merge-main is for Furkan.'])
+    assert.equal(relay(promes, rest), undefined, `no request: ${rest}`);
   for (const rest of [`${'delete '.repeat(20000)}\n${' \t'.repeat(20000)}remove\n${'push '.repeat(20000)}`, 'a'.repeat(50000), `delete ${'a'.repeat(50000)}`,
     // Review 6: 5000 “ marks, not 20 000: looseRelay's strips (the same on main) are slow on them (plan: open item).
     `${'Delete the branch'.repeat(3000)} ${' '.repeat(30000)}and`, `${'“'.repeat(5000)}x`, `rm -rf ${'.'.repeat(50000)}`, `git push ${'x '.repeat(20000)}`,
@@ -688,7 +712,11 @@ await check('item 7: a relay that adds a branch or worktree deletion that the ap
     `git update-ref ${'-q '.repeat(26000)}-d refs/heads/x`, `delete the branch${' + the branch'.repeat(5500)}`, `Merge ${'1.'.repeat(40000)}2 into main, then delete it`,
     // Review 17: negations before many condition clauses, find filters, worktree paths, many words before a path.
     `Do not x${', when y, delete the branch'.repeat(3000)}`, `find ${'-name x '.repeat(10000)}.worktrees -delete`, `trash .worktrees/${'x'.repeat(80000)}`,
-    `delete ${'a '.repeat(40000)}.worktrees/x`, `${'Do not touch '.repeat(6000)}merge-main`]) {
+    `delete ${'a '.repeat(40000)}.worktrees/x`, `${'Do not touch '.repeat(6000)}merge-main`,
+    // Review 18: condition clauses before "or", plain words after a determiner, merge-main subjects, find filters, paths.
+    `Do not x${', if y, or delete the branch'.repeat(3000)}`, `delete the ${'empty '.repeat(10000)}branch`, `${'the agent runs '.repeat(6000)}merge-main`,
+    `find .worktrees ${'-name x '.repeat(10000)}-delete`, `delete ${'and '.repeat(20000)}.worktrees/x`, `mv ${'.worktrees/ '.repeat(7000)}`,
+    `delete ${'/a'.repeat(30000)} and the temporary folder`, `${'stop before '.repeat(7000)}merge-main is`]) {
     const started = performance.now(); relay(promes, rest);
     assert.ok(performance.now() - started < 1000, `the check stays fast (${rest.slice(0, 12)}…)`);
   }

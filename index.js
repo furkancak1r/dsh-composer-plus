@@ -10539,7 +10539,7 @@ const CLEAN_UP = String.raw`clean(?:ing)? +up`;
 // short list of review 16 ("Delete the logs and inspect branch" asks nothing; review 18).
 const NOT_OBJECT = String.raw`in|on|into|inside|from|under|of|to|for|with|at|about|not|but|keep|leave|except|without|then`;
 const ASK_DET = String.raw`(?:the|this|that|these|those|its|their|our|your|local(?: +(?:and|&) +(?:the +)?remote)?|remote|merged|old|stale|feature|both|all|\d{1,4})`;
-const PLAIN_NAME = String.raw`(?:release|temporary|temp|pr|source|topic|hotfix|scratch|backup|experimental|previous|current|working|dev|unused(?= +worktree)|branch(?=['’]s)|(?=[a-z])(?<=\b(?:${ASK_DET}|${ASK_VERB}|${CLEAN_UP}) +)(?!(?:${NOT_OBJECT}|else|if|true|false|catch|try|finally|case|switch|default|dead|unreachable|unused(?! +worktrees?)|redundant|sample|fixture|conditional|fallback|error|code|main|master|keep|leave|preserve|push|pull|rebase|merge|create|open|checkout|use|add|make|start|protect|rename|update|fetch|track|show|hide|sync|empty|nested|left|right|failing|null|nonzero|first|second|third|inner|outer)(?![\w.-]))[a-z][\w.-]{0,30})`;
+const PLAIN_NAME = String.raw`(?:release|temporary|temp|pr|source|topic|hotfix|scratch|backup|experimental|previous|current|working|dev|unused(?= +worktree)|branch(?=['’]s)|(?=[a-z])(?<=\b(?:${ASK_DET}|${ASK_VERB}|${CLEAN_UP}) +)(?!(?:${NOT_OBJECT}|else|if|true|false|catch|try|finally|case|switch|default|dead|unreachable|unused(?! +worktrees?)|redundant|sample|fixture|conditional|fallback|error|code|main|master|keep|leave|preserve|push|pull|rebase|merge|create|open|checkout|use|add|make|start|protect|rename|update|fetch|track|show|hide|sync|(?:empty|nested|left|right|failing|null|nonzero|first|second|third|inner|outer)(?= +branch))(?![\w.-]))[a-z][\w.-]{0,30})`;
 const ASK_NAME = String.raw`[\w.-]{1,100}\/[\w./-]{1,200}`;
 const OBJECT_NAME = String.raw`(?=[\w./-]{0,200}[-_/\d])[\w./-]{1,200}(?![\w./-])`;
 // A name does not end in a file extension; ".x" after a digit is a version ("release/1.32.x", review 14), no extension.
@@ -10648,14 +10648,16 @@ const COMMAND_ASKS = [
   // backticks ("After the review, merge-main", "Merge-main'i çalıştır"; review 16). Not "skills/merge-main",
   // "/merge-main-check", a file name or path (merge-main.md, merge-main/SKILL.md; not "merge-main.Then"), the chat_send
   // parameter merge_main, after no, not, skip, document, explain, fix, read, describe, test, about, "instead of", touch,
-  // "test|docs|notes|check|support for", "ask Furkan|Damon|the user|the owner|him|her|them before" or "Furkan|Damon|he|
-  // she|they|the user|nobody|no one runs" (an optional the between: "Document the $merge-main skill", "Furkan runs
-  // merge-main later"; "The agent runs merge-main" and "Go for merge-main" ask, review 18), a noun before gate, check,
-  // guard, kapı, parser, result, row, file, SKILL.md, "skill is", "is|are not|never|forbidden|prohibited|part of", was,
-  // were or himself ("the merge-main gate", "merge-main is not part of this task"; "merge-main is the next step" asks,
-  // review 18), or before a Turkish negative (çalıştırma, yapma, kullanma, uygulama) (review 11, 12, 15-18). The
-  // lookahead first: the lookbehinds run only where a merge-main starts.
-  [/(?<![\w./~$-])(?=[$/]merge[-_]main|merge-main)(?<!\b(?:no|not|skip|document|explain|fix|read|describe|test|about|instead +of|touch|(?:tests?|docs?|notes?|checks?|support) +for|ask(?:s|ing)? +(?:furkan|damon|the +user|the +owner|him|her|them) +before|(?:furkan|damon|he|she|they|the +user|nobody|no +one) +runs?)(?: +the)? +`?)(?:[$/]merge[-_]main|merge-main)(?![\w-]|\.(?:md|mdx|json|js|mjs|cjs|ts|txt|ya?ml|sh|log)\b|\/)(?!(?:['’][a-zçğıöşü]{1,4})?`? +(?:gate|check|guard|kapı|parser|result|row|skill +is\b|skill\.md|file|(?:is|are) +(?:not|never|forbidden|prohibited|part +of)\b|was|were|himself|herself|themselves|(?:çalıştır|yap|kullan|uygula)m[ae](?![a-zçğıöşü])))/gi, { branch: true, worktree: true }],
+  // "test|docs|notes|check|support for", "stop|wait|pause|halt|prepare before|for|until", "ask Furkan|Damon|the
+  // user|the owner|him|her|them before" or "Furkan|Damon|he|she|they|the user|nobody|no one runs" (an optional the
+  // between: "Document the $merge-main skill", "Furkan runs merge-main later"; "The agent runs merge-main", "Go for
+  // merge-main" and "Ready for merge-main" ask, review 18), a noun before gate, check, guard, kapı, parser, result, row,
+  // file, SKILL.md, "skill is", is or are (not before "the next|last|final", next, run, done, required, needed, used,
+  // executed or due: "merge-main is the next step" asks, review 18), was, were or himself ("the merge-main gate",
+  // "merge-main is not part of this task", "merge-main is Furkan's job"), or before a Turkish negative (çalıştırma,
+  // yapma, kullanma, uygulama) (review 11, 12, 15-18). The lookahead first: the lookbehinds run only where a merge-main
+  // starts.
+  [/(?<![\w./~$-])(?=[$/]merge[-_]main|merge-main)(?<!\b(?:no|not|skip|document|explain|fix|read|describe|test|about|instead +of|touch|(?:tests?|docs?|notes?|checks?|support) +for|(?:stop|wait|pause|halt|prepar(?:e|es|ed|ing))(?:s|ed|ing|ped|ping)? +(?:before|for|until)|ask(?:s|ing)? +(?:furkan|damon|the +user|the +owner|him|her|them) +before|(?:furkan|damon|he|she|they|the +user|nobody|no +one) +runs?)(?: +the)? +`?)(?:[$/]merge[-_]main|merge-main)(?![\w-]|\.(?:md|mdx|json|js|mjs|cjs|ts|txt|ya?ml|sh|log)\b|\/)(?!(?:['’][a-zçğıöşü]{1,4})?`? +(?:gate|check|guard|kapı|parser|result|row|skill +is\b|skill\.md|file|(?:is|are)(?! +(?:(?:the +)?(?:next|last|final)|run|done|required|needed|used|executed|due)\b)|was|were|himself|herself|themselves|(?:çalıştır|yap|kullan|uygula)m[ae](?![a-zçğıöşü])))/gi, { branch: true, worktree: true }],
 ];
 // ", not /merge-main" and "not with $merge-main" are a contrast, not a request (review 3).
 const ASK_NEG = /\b(?:(?:do|does|did|must|should|will|can|could|would|may|need) +not(?: +ever)?|cannot|never|without|skip(?:ping)?|avoid(?:ing)?|not +(?:with|via|using)|no +need +to)\b|, *not(?: +(?:with|via|using))?\b|n['’]t\b/gi;
@@ -10816,8 +10818,9 @@ const deletionAsks = (text) => {
       }
       if (condEnd >= 0 && e.at >= condEnd) { active = false; condEnd = -1; }
       // A condition clause between the negation and the verb ends the negated list ("Do not push yet, when the review is
-      // clean, delete the branch", review 17); binary search keeps it linear.
-      if (active) { let lo = 0; let hi = conds.length; while (lo < hi) { const mid = (lo + hi) >> 1; if (conds[mid][0] < from) lo = mid + 1; else hi = mid; } if (lo < conds.length && conds[lo][1] <= e.at) active = false; }
+      // clean, delete the branch", review 17), but not when "or" or "nor" follows it ("Do not merge, if CI is red, or
+      // delete the branch", review 18); binary search keeps it linear, and the "or" test reads at most 8 characters.
+      if (active) { let lo = 0; let hi = conds.length; while (lo < hi) { const mid = (lo + hi) >> 1; if (conds[mid][0] < from) lo = mid + 1; else hi = mid; } if (lo < conds.length && conds[lo][1] <= e.at && !/^ *n?or\b/i.test(cmd.slice(conds[lo][1], conds[lo][1] + 8))) active = false; }
       // One ":" right after the negation is no break ("Do not: delete the branch", review 7).
       const gap = cmd.slice(from, Math.max(from, e.at)).replace(/^ *:/, '');
       if (NEG_BREAK.test(gap)) active = false;
