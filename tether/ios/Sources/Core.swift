@@ -1041,7 +1041,8 @@ func mdCallouts(_ parts: [MdPart]) -> [MdBlock] {
 /// a list line, a quote, a code block and other text before it give no title. `onay` blocks, the option list at the end
 /// and a `[!DETAILS]` section are not text there (the Mac shows them as buttons and a closed section). `body` is the reply
 /// without the title and the For you line: the chat's Markdown draws it, with its Approve and option buttons.
-struct ReplyHead: Equatable { var title = "", forYou = "", body = ""; var options: [ChatOption] = [] }
+/// `asks`: the reply has a Senden / For you line, also one with an image that stays in the body (client.js `asks`).
+struct ReplyHead: Equatable { var title = "", forYou = "", body = ""; var options: [ChatOption] = []; var asks = false }
 private let sectionFenceRE = try! NSRegularExpression(pattern: #"^ {0,3}(`{3,}|~{3,})([^\n\r\u2028\u2029]*)$"#)
 private let sectionRuleRE = try! NSRegularExpression(pattern: #"^ {0,3}-{3,}[ \t]*$"#)
 /// The topics of a reply, one card each (client.js `replySections`, one table: test/fixtures/reply-sections.json): the
@@ -1076,7 +1077,7 @@ func downsampled(_ data: Data, side: CGFloat = 1600) -> UIImage? {
 /// One Markdown image of a reply: its alt text and its destination as written.
 struct ReplyImage: Equatable { let alt: String, dest: String }
 /// index.js `REPLY_IMAGE` (one table: test/fixtures/reply-images.json).
-private let replyImageRE = try! NSRegularExpression(pattern: #"!\[([^\]\n]*)\]\([ \t]*(?:<([^<>\n]*)>|([^\x00-\x20\x7f()<>]+))(?:[ \t]+"[^"\n]*")?[ \t]*\)"#)
+private let replyImageRE = try! NSRegularExpression(pattern: #"!\[([^\[\]\n]*)\]\([ \t]*(?:<([^<>\n]*)>|([^\x00-\x20\x7f()<>]+))(?:[ \t]+"[^"\n]*")?[ \t]*\)"#)
 /// A code span (client.js `hasImage`): backtick runs of the same length; an escaped backtick opens none.
 private let codeSpanRE = try! NSRegularExpression(pattern: #"(?<![`\\])(`+)(?!`).*?(?<!`)\1(?!`)"#)
 private func imageOf(_ m: NSTextCheckingResult, _ ns: NSString) -> ReplyImage {
@@ -1146,7 +1147,7 @@ func replyHead(_ text: String) -> ReplyHead {
         }
         if !code, !asks, let g = groups(replyYouRE, line), let you = g[1], !replyPlain(you).isEmpty {
             // A Senden line with an image stays in the body, so the image shows.
-            asks = true; if hasImage(you) { body.append(line) } else { out.forYou = replyPlain(you) }
+            asks = true; out.asks = true; if hasImage(you) { body.append(line) } else { out.forYou = replyPlain(you) }
             i += 1; continue
         }
         if out.title.isEmpty, !code, !text, !blank(line), !hits(replyListRE, line) {
@@ -1840,7 +1841,7 @@ func autoDenied(_ output: String?) -> Bool {
     return o.hasPrefix("Error: Auto review denied this tool call") || o.hasPrefix("Error: Auto review rejected tool \"")
 }
 /// A reply text that asks you for something (client.js asksYou): an `onay` block, an option list or a For you line.
-func asksYou(_ text: String) -> Bool { let h = replyHead(text); return !onayBlocks(text).isEmpty || !h.options.isEmpty || !h.forYou.isEmpty }
+func asksYou(_ text: String) -> Bool { let h = replyHead(text); return !onayBlocks(text).isEmpty || !h.options.isEmpty || h.asks }
 /// Order by status (view only): finished and not opened, then running or waiting, then the rest; else dsh's order.
 func statusRank(_ s: Sess, busy: Set<String>, waiting: Set<String>, finished: Set<String>) -> Int {
     finished.contains(s.id) ? 0 : busy.contains(s.id) || waiting.contains(s.id) ? 1 : 2

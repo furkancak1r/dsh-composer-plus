@@ -71,7 +71,8 @@ try {
   await writeFile(join(chat, 'resim', 'buyuk.png'), png(40, 40));
   await writeFile(join(chat, 'resim', 'cok-buyuk.png'), png()); await truncate(join(chat, 'resim', 'cok-buyuk.png'), REPLY_IMAGE_MAX + 1); // sparse
 
-  const read = async (rel, max) => readReplyImage(rel.startsWith('/') ? rel : join(chat, rel), chat, max);
+  // The path as the reply writes it: no join(), which would remove a '..' (review 2).
+  const read = async (rel, max) => readReplyImage(rel.startsWith('/') ? rel : `${chat}/${rel}`, chat, max);
   // Allowed: the four types, by name and by bytes; the content type is the bytes' type.
   for (const [rel, type] of [['resim/ok.png', 'image/png'], ['resim/ok.JPG', 'image/jpeg'], ['resim/ok.gif', 'image/gif'], ['resim/ok.webp', 'image/webp']]) {
     const r = await read(rel);
@@ -79,6 +80,7 @@ try {
   }
   const refused = async (rel, status, error, why, max) => { const r = await read(rel, max); assert.deepEqual([r.status, r.error, r.bytes], [status, error, undefined], why); };
   await refused('resim/../../disari/dis.png', 404, 'not found', 'path traversal (..)');
+  await refused('resim/../resim/ok.png', 404, 'not found', 'a .. that stays inside is refused too (the .. rule and the hidden-name rule: .. starts with a dot)');
   await refused(join(root, 'disari', 'dis.png'), 404, 'not found', 'an absolute path outside the chat folder');
   await refused('resim/gizliye.png', 404, 'not found', 'a symlink into a Gizli folder');
   await refused('resim/klasor/sir.png', 404, 'not found', 'a symlinked folder that is Gizli');
@@ -164,6 +166,11 @@ try {
   await status({ sessionId: 'damon', seq: '12', i: '0' }, 404, 'a relative image of the new working folder outside the chat folder');
   await status({ sessionId: 'damon', seq: '12', i: '1' }, 404, 'an absolute image of the new working folder outside the chat folder');
   assert.equal((await get({ sessionId: 'damon', seq: '12', i: '2' })).status, 200, 'an image of the chat folder through the new working folder');
+  // A reply that names a path with '..' (review 2): refused, also when it stays inside (the working folder is root now).
+  chats.get('damon').events.push(say(30, '![u](../disari/dis.png) ![v](Assistant/resim/../resim/ok.png) ![w](Assistant/resim/ok.png)'));
+  await status({ sessionId: 'damon', seq: '30', i: '0' }, 404, 'a reply that names a path with .. out of the folder');
+  await status({ sessionId: 'damon', seq: '30', i: '1' }, 404, 'a reply that names a path with .. that stays inside');
+  assert.equal((await get({ sessionId: 'damon', seq: '30', i: '2' })).status, 200, 'the same image without ..');
   on = false;
   await status({ sessionId: 'damon', seq: '2', i: '0' }, 404, 'Assistant switched off');
   console.log('reply-image: ok');

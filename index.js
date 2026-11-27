@@ -11529,7 +11529,9 @@ export const REPLY_IMAGE_MAX = 20 * 1024 * 1024;
  * test/fixtures/reply-images.json): the phone names an image by its index in this list. */
 // The bare destination has no ASCII control or space character (CommonMark); not `\s`, which also takes Unicode spaces that
 // Swift's class does not (review 1): both sides must count the same images.
-const REPLY_IMAGE = /!\[([^\]\n]*)\]\([ \t]*(?:<([^<>\n]*)>|([^\x00-\x20\x7f()<>]+))(?:[ \t]+"[^"\n]*")?[ \t]*\)/g;
+// The alt text has no "[" (security review 2): a long run of "![" made each start scan to the line end (quadratic; it froze
+// Tether's main thread). CommonMark does not read "![a [b](x.png)" as an image either.
+const REPLY_IMAGE = /!\[([^[\]\n]*)\]\([ \t]*(?:<([^<>\n]*)>|([^\x00-\x20\x7f()<>]+))(?:[ \t]+"[^"\n]*")?[ \t]*\)/g;
 export const replyImages = (text) => [...String(text ?? '').matchAll(REPLY_IMAGE)].map((m) => ({ alt: m[1], dest: m[2] ?? m[3] }));
 const IMAGE_NAME = /\.(?:png|jpe?g|webp|gif)$/i;
 /** A secret by its name, also behind an image extension (`.env.png`, `id_rsa.png`, `server.key.jpg`, `AuthKey_X.p8.png`). */
