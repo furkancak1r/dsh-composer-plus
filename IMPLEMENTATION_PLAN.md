@@ -496,7 +496,77 @@ and changes an approval check: expect the second form.
 - Still open: P3-3 (seven inputs, fix (1) denied); P4-6 two inputs; the red-then-green test lines in
   test/assistant-guards.test.mjs; the ponytail limit note (P3-7, P4-7 to P4-11 new phrasings; upgrade: a model check).
 
-## Last checkpoint (2026-11-27 18:3x, review 19: four findings fixed; before the next review-guard round)
+## Last checkpoint (2026-11-28 00:1x, review 21: one fail-closed principle; before the next review-guard round)
+- Approval (Furkan, Assistant chat, 2026-11-27), the same text as in the review 19 checkpoint below: "Onaylıyorum:
+  Composer Plus dal silme korumasında review'da çıkan dört açık (uzun cümlede kaçan silme isteği, "ve" ile bağlı adlar,
+  klasör yolu, silmeyi reddeden Türkçe onay) düzeltilsin, testleri eklensin, commit edilsin, plan ve hafıza notu
+  yazılsın, review-guard alt ajanda çalışsın; review temizse origin/main dala birleştirilsin, geçici dosyalar silinsin,
+  main'e --no-ff alınıp push edilsin (canlı değil)". This commit: the code fix, the tests and this note. The memory note,
+  the review-guard round, the origin/main merge, the scratch cleanup, the main merge and the push are open steps for
+  other agents.
+- Why: review rounds 14-21 each found new phrasings, and each narrow fix opened a new gap (round 21 finding 1 was a
+  regression of round 19). The phrase hunt stops. One asymmetric rule (comment above ASK_VERB in index.js):
+  - A. Approval text (approvalKinds): any doubt names NO deletion. The quote is lower-cased with toLocaleLowerCase('tr');
+    a "?" anywhere names nothing; a clause with a refusal or hold word (değil, hayır, iptal, dur, bekle, kalsın, istem…,
+    onaylam…, redd…, vazgeç…), the question particle, a negative finite verb form (-mıyor, -maz, -mam, -madı, -mamış,
+    -mamalı, -mayacak, -mayalım, -mayız, -masın, -mayın) or a sil/kaldır form outside TR_DELETE_OK names nothing, and
+    the kinds it is about are denied for the whole quote; a doubt before the first object word of a clause also undoes
+    the clauses before it ("dal silinecek, ama şimdi değil"). "canlı değil" and "silme koruması" are blanked first.
+  - B. Task text (deletionAsks): any doubt counts as a request. No Turkish refusal reading (TR_DELETE is the sil/kaldır
+    word alone; lower-case first: "DALI SİL"). A negation reaches a verb only through a plain list: a condition word,
+    so, instead, only, later, a dash or a parenthesis in the gap ends it (NEG_BREAK). The one exception: condition
+    clauses that "or|nor" follows, right after the negated verb (NEG_KEPT; review 18/19 behavior).
+  - C. Names and paths: JOIN (now also " then") in the PLAIN_NAME lookbehind, AND_OR before plural nouns, CLEAN_ASK
+    with a later object, SECOND_ASK (a branch|worktree object, a join, at most four words that are no verb of NAME_VERB,
+    a branch|worktree noun), and every join word before a .worktrees/ path unless a NAME_VERB verb follows.
+- Removed: the TR_WORD refusal tails (değil, istem…, onaylam…, ama + negative form), the `stops` filter and its binary
+  search in deletionAsks.
+- Findings of review 21 (base 652b64af):
+
+  | # | Finding | Status |
+  |---|---------|--------|
+  | 1 | task text: sil/kaldır + istem/onaylam participle or converb hid the request | fixed by fail-closed (B: no refusal reading in task text) |
+  | 2 | task text: negation, dash/parenthesis/adverb, when-clause, if-clause + or + delete tail hid the request | fixed by fail-closed (B: NEG_BREAK + NEG_KEPT) |
+  | 3 | task text: plain name after plus, +, as well as, along with, together with, then, and then, and also, ", and"; plus/or before plural; clean up two names | fixed (C: JOIN, AND_OR, CLEAN_ASK); "and afterwards" class fixed by fail-closed (SECOND_ASK) |
+  | 4 | task text: .worktrees/ path after and then, and also, ",", ", and", along with, together with, a comma list | fixed by fail-closed (C: any join word unless a NAME_VERB verb follows) |
+  | 5 | approval text: adverbs/subjects before istemiyorum, other negative verbs, İSTEMİYORUM, -ebilirsin ama + negative, -memeli/-meyecek/-meyelim, "ama şimdi değil" counted as permission | fixed by fail-closed (A) |
+  | 6 | task text: verb after "and" before a plural noun read as a name | fixed (PLAIN_VERB stop list: inspect, list, review, check, verify, compare, run, rerun, rebuild, commit, view, see, ls, clean) |
+
+- Red/green (scratch scripts in ~/Library/Caches/cp-silme-duzeltme-22, guard code of `git show <rev>:index.js` in a vm
+  context): the new test file on the 652b64af code: `item 7 … FAIL: refused: Dalı sil istemediğin dosyaları bırak.`,
+  exit 1; on this fix exit 0. Each item 7 assertion alone: the 101 review 21 assertions FAIL 97 on 652b64af, 74 on
+  5ef023ff, 63 on 36d3a815, 0 now (the 4 green on 652b64af are no-request guards: "Delete the logs or check branches.",
+  "Delete the branch protection and then open the worktree.", "Don't merge, if CI is red, or delete the branch.", "Do
+  not merge into main yet, if CI is red, or delete the branch."); all 776 item 7 assertions FAIL 0 now. A probe of 87
+  finding shapes (six findings): 80 FAIL on 652b64af (per finding 9/13/16/9/18/15), 0 now.
+- Regression matrix (36d3a815, 5ef023ff, 652b64af, fix): every relayRefusal call of the old and new test file (811 and
+  813 calls) and every line of the 40 .review14-19/.lead14-19 input files (2822 lines; no .lead20 files exist), 3279
+  different inputs. 652b64af vs fix: 101 inputs differ; 100 are the new review 21 rows; 1 is an old speed row (84 000
+  characters of "dal silinmesini istemiyorum" as task text now asks: principle B). No line of the input files differs.
+  No old approval row stops naming the deletion (40 of 40 that named it still name it).
+- Over-deny on task text (accepted, principle B/C; Damon writes the task text with positive words): "Dalın silinmesini
+  istemiyorum." and "Dal silinsin mi? Evet, silinsin." ask for the branch; "Never merge before CI passes or delete the
+  branch.", "Do not merge (or delete the branch)." ask; "Delete the branch and reset the worktree." asks for the
+  worktree too; "Delete the log and copy .worktrees/x" asks for the worktree.
+- Over-deny on approval text (principle A): "dal silinebilir, sorun değil", "dalı ve geçici klasörü silin, main'e
+  almayı unutmayın", "main'e girmemiş dallar silinmesin, girmiş dallar silinsin" name nothing (a doubt word in the
+  quote). Every approval row of the test file that named the deletion still does.
+- Known limits: still words only (upgrade: a model check). A refusal word that is not in TR_DOUBT gives permission
+  when the clause also has a TR_DELETE_OK form; "dalın silinmesine karşıyım" and "dalın silinmesi gerekmiyor" give none
+  only because silinmesine and silinmesi are not in TR_DELETE_OK.
+- Timing (this Mac, median of 9 runs, load average about 12): the nine 80 000-character task-text shapes of findings 1-4
+  and 6 take 4.4-6.8 ms on the fix (2.0-6.9 ms on 652b64af); an 80 000-character relay of 20 approval quotes (finding 5:
+  refusing, held, positive, capital clauses) takes 1.6-3.8 ms. Not a new shape, but slower: 76 000 characters of 4 300
+  short "Delete the branch." sentences take 112 ms on 36d3a815, 142 ms on 652b64af and 179 ms on the fix; per-regex
+  timing of 4 300 such sentences puts about 22 ms on the new SECOND_ASK. Upgrade if needed: run SECOND_ASK only when the
+  sentence has a join word after a branch or worktree word.
+- Last passing test commands (this state, each exit 0): `npm test`, `node test/assistant-guards.test.mjs`, `node
+  test/assistant.test.mjs`, `node test/assistant-todos.test.mjs`, `node test/tether-parity.test.mjs`, `node
+  scripts/build-docs.mjs --check`, `git diff --check`.
+- Open steps: memory note; review-guard in a separate subagent; then merge origin/main, tests, delete the scratch
+  files, merge into main with --no-ff, push. Live copy, release, npm and DSH restart: not in this branch's work.
+
+## Checkpoint (2026-11-27 18:3x, review 19: four findings fixed; before the next review-guard round)
 - Approval (Furkan, Assistant chat, 2026-11-27): "Onaylıyorum: Composer Plus dal silme korumasında review'da çıkan dört
   açık (uzun cümlede kaçan silme isteği, "ve" ile bağlı adlar, klasör yolu, silmeyi reddeden Türkçe onay)
   düzeltilsin, testleri eklensin, commit edilsin, plan ve hafıza notu yazılsın, review-guard alt ajanda çalışsın;
