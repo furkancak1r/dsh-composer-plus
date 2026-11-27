@@ -157,7 +157,16 @@ tether/FEATURES.md, test/*.mjs, scripts/demo-card-stack.mjs, package.json (test:
     - BLOCKED: Auto review denied the run of the 5 browser tests on the 3 dsh versions (reason: a `git stash drop` in the
       same call; the stash `summary-onscreen-fix` (stash@{0}) holds the dropped draft fix of client.js and stays). The
       owner must allow the browser runs (and, if wanted, dropping that stash) in the chat.
-    - Review 6 (0f74722a): running in a separate subagent.
+    - Review 6 (0f74722a): P1 0, P2 0, P3 2, P4 1; fixed in d9eb7777:
+      - P3: the store outlives the panel; a request that waited while you were away could open the window on return (only
+        dsh's composer focus on mount stopped it). Fix: `store.away(id)` in the panel's unmount cleanup marks a waiting
+        request; `answered` ignores it.
+      - P3: dsh's fullscreen right panel keeps the chat mounted under it (AppFrame CenterColumn stays; SidebarRight.module.css
+        layer 40). Fix: `covered(doc, host)` (elementFromPoint at the middle of the chat body) and `visibilityState`.
+      - P4: browser step 6 note and margin (8 s, assert that you left before the answer).
+      - Each new guard has a unit test that is red without it (mutation run in ~/Library/Caches/cp-summary-mut).
+      - `npm test` exit 0 on d9eb7777 (build/t/npm-test-r6.log). test/approve-button.test.mjs fake store got `away()`.
+    - Review 7 (d9eb7777): running in a separate subagent.
 
 # Quiet turns: hide the in-between chat rows too (branch fix/hide-quiet-turn-chat-rows, 2026-11-27)
 

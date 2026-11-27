@@ -351,14 +351,18 @@ find(dTree, (n) => n.t === 'button' && n.p.className === 'cp-st-link')[0].p.onCl
   const hit = { tag: 'in-chat' };
   Object.assign(body, { getBoundingClientRect: () => ({ left: 0, top: 0, right: 800, bottom: 600 }), contains: (n) => n === hit });
   for (const [what, setup] of [['inside', () => { document.elementFromPoint = () => hit; }], ['covered', () => { document.elementFromPoint = () => ({ tag: 'fullscreen-panel' }); }],
-    ['hidden page', () => { document.elementFromPoint = () => hit; document.visibilityState = 'hidden'; }]]) {
+    ['hidden page', () => { document.elementFromPoint = () => hit; document.visibilityState = 'hidden'; }],
+    // The chat body is wider than the viewport (its middle is off screen): the point is the middle of its part in the
+    // viewport, which is the chat (review 7: the clamp). dsh's elementFromPoint gives null outside the viewport.
+    ['partly off screen', () => { globalThis.innerWidth = 1000; globalThis.innerHeight = 700; body.getBoundingClientRect = () => ({ left: 0, top: 0, right: 2500, bottom: 600 });
+      document.elementFromPoint = (x, y) => (x >= 0 && x < innerWidth && y >= 0 && y < innerHeight ? hit : null); }]]) {
     askedAt = NOW + 5005 + what.length; await panelProps.store.askSummary('s-assistant'); setup();
     summary = { at: askedAt, projects: [{ project: 'acme-web', text: what }] }; await panelProps.store.load('s-assistant'); askedAt = null;
     panel(); runEffects(rt.effects()); tree = panel(); document.visibilityState = 'visible';
-    if (what === 'inside') { assert.ok(summaryWin(tree), 'the chat on screen: the answer opens the window'); summaryWin(tree).p.onClose(); await new Promise((r) => setTimeout(r, 5)); tree = panel(); }
+    if (what === 'inside' || what === 'partly off screen') { assert.ok(summaryWin(tree), `${what}: the chat on screen, the answer opens the window`); summaryWin(tree).p.onClose(); await new Promise((r) => setTimeout(r, 5)); tree = panel(); }
     else assert.equal(summaryWin(tree), undefined, `${what}: the answer opens only the row`);
   }
-  delete document.elementFromPoint; delete body.getBoundingClientRect; delete body.contains;
+  delete document.elementFromPoint; delete body.getBoundingClientRect; delete body.contains; delete globalThis.innerWidth; delete globalThis.innerHeight;
   // A summary from another day does not show (the card says only Summary, no names, no window).
   summary = { at: NOW - 86400000 * 2, projects: [{ project: 'old-proj', text: 'Old.' }] }; await panelProps.store.load('s-assistant');
   assert.doesNotMatch(text(find(panel(), (n) => n.p?.className === 'cp-st-summary')[0]), /old-proj/, 'only today\'s summary');

@@ -3742,7 +3742,8 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       // `refreshing`: a Refresh reads the lists now. `ask`: the Get summary request, { state: asking (the POST runs) |
       // waiting (the assistant writes it) | done | late (no new summary in STATUS_SUMMARY_WAIT_MS, or the turn ended
       // without one) | error, asked (Host time of the request), from (the first read that knows it), error, late (done after
-      // it was late: any later summary ends it, so the panel does not open the window for it) }. `shown`: the
+      // it was late: any later summary ends it, so the panel does not open the window for it), quiet (you hid the row while
+      // it waited), away (you left the Damon chat while it waited: its answer opens only the row) }. `shown`: the
       // summary card is open (only after Get summary, until its close button). `errorKind`: read | act.
       const EMPTY = Object.freeze({ items: null, tasks: [], projects: [], summary: null, outage: null, at: null, busy: false, error: null, errorKind: null, refreshing: false, ask: null, shown: false });
       const waits = new Map(); // chat id → the timer of its summary wait
