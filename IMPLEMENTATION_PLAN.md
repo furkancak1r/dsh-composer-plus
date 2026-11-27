@@ -81,7 +81,11 @@ tether/FEATURES.md, test/*.mjs, scripts/demo-card-stack.mjs, package.json (test:
   tether/FEATURES.md, this plan): keep both sides, edit docs/features.json and run `npm run build:readme`.
 
 ## Last checkpoint
-- 2026-11-27 (phase 1): plan written on 4b3a3d25. Open: phases 2 to 7.
+- 2026-11-27 10:4x (phases 2-4 done): code, texts, docs, Tether in 10e05fc7.
+  - Passing: `npm test` exit 0; iOS 129 tests, 0 failures (testSummaryCards); browser-summary-cards, browser-status-refresh,
+    browser-assistant-todos PASS on 0.2.0-rc.2, 0.2.1-rc.2, 0.2.2-rc.5; browser-status-canvas, browser-card-stack PASS x3.
+  - Decision taken (Decision 2): the window opens only from a click (row or open icon); a new summary opens only the row.
+  - Open: phase 5 (review-guard rounds), 6 (merge into main, push, CI), 7 (screenshots of the merged main).
 
 # Tether = Composer Plus Damon parity (branch feat/sync-tether-damon-features, 2026-11-26)
 
