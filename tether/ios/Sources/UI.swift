@@ -4786,7 +4786,7 @@ struct StatusSheet: View {
 /// "Özet · 09:30": the summary's title with the time when Damon wrote it (the Mac's `status.summary` and clock).
 func summaryTitle(_ at: Date) -> String { String(localized: "status.summary", defaultValue: "Summary", bundle: uiStrings) + " · " + at.formatted(date: .omitted, time: .shortened) }
 /// The summary as cards (the Mac's summary window, client.js SummaryDialog): one card per project, the project name as its
-/// title and its text as its body, in Damon's order. Done (or a swipe down) closes it. The texts can be selected.
+/// title and its text as its body, in Damon's order. × (or a swipe down) closes it. The texts can be selected.
 struct SummaryCards: View {
     @Environment(\.dismiss) private var dismiss
     let at: Date
@@ -4808,7 +4808,8 @@ struct SummaryCards: View {
                 .padding(16)
             }
             .navigationTitle(summaryTitle(at)).navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            // The × of the Mac window, as an icon (Furkan: icon buttons only); a swipe down closes it too.
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel("Close") } }
         }
     }
 }
