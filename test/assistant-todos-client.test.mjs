@@ -320,6 +320,19 @@ find(dTree, (n) => n.t === 'button' && n.p.className === 'cp-st-link')[0].p.onCl
   panel(); runEffects(rt.effects()); tree = panel(); document.activeElement = null;
   assert.match(text(find(tree, (n) => n.p?.className === 'cp-st-summary')[0]), /acme-web/);
   assert.equal(summaryWin(tree), undefined, 'while you type, the answer opens only the row');
+  // dsh asks something (its question card) when the answer comes: only the row (review 4).
+  askedAt = NOW + 5001; await panelProps.store.askSummary('s-assistant');
+  statuses.set('s-assistant', { running: false, pendingInteraction: { kind: 'question', key: 'q-sum' } });
+  summary = { at: askedAt, projects: [{ project: 'acme-web', text: 'Asked.' }] }; await panelProps.store.load('s-assistant'); askedAt = null;
+  panel(); runEffects(rt.effects()); tree = panel(); statuses.set('s-assistant', { running: false });
+  assert.equal(summaryWin(tree), undefined, 'while dsh asks, the answer opens only the row');
+  // A new decision opens the Kararlar peek in the same draw (DecidePeek's effect runs before the panel's): only the row.
+  askedAt = NOW + 5002; await panelProps.store.askSummary('s-assistant');
+  summary = { at: askedAt, projects: [{ project: 'acme-web', text: 'Peek.' }] }; await panelProps.store.load('s-assistant'); askedAt = null;
+  tree = panel(); find(tree, (n) => n.t?.name === 'DecidePeek')[0].p.onPeek(); runEffects(rt.effects()); tree = panel();
+  assert.ok(find(tree, (n) => n.portal?.t?.name === 'DecisionDialog')[0], 'the Kararlar peek is open');
+  assert.equal(summaryWin(tree), undefined, 'with the Kararlar peek of the same draw, the answer opens only the row');
+  find(tree, (n) => n.portal?.t?.name === 'DecisionDialog')[0].portal.p.onClose(); await new Promise((r) => setTimeout(r, 5)); tree = panel();
   // A summary from another day does not show (the card says only Summary, no names, no window).
   summary = { at: NOW - 86400000 * 2, projects: [{ project: 'old-proj', text: 'Old.' }] }; await panelProps.store.load('s-assistant');
   assert.doesNotMatch(text(find(panel(), (n) => n.p?.className === 'cp-st-summary')[0]), /old-proj/, 'only today\'s summary');
@@ -336,7 +349,7 @@ find(dTree, (n) => n.t === 'button' && n.p.className === 'cp-st-link')[0].p.onCl
   const p0 = posts.length;
   summary = { at: NOW - 3000, show: true, projects: [{ project: 'acme-web', text: 'Morning summary.' }] }; await store.load('s-assistant');
   assert.match(text(cardOf()), /acme-web/, 'the morning summary opens the card'); assert.equal(posts.length, p0, 'no request');
-  assert.equal(summaryWin(panel()), undefined, 'but not the window: only a click opens it');
+  assert.equal(summaryWin(panel()), undefined, 'but not the window: only a click or the answer to Get summary opens it');
   close(); await store.load('s-assistant');
   assert.equal(cardOf(), undefined, 'closed: the same summary does not open it again');
   assert.equal(mem.get('dsh-composer-plus.status-summary-closed'), String(NOW - 3000), 'kept for a reload');
@@ -378,7 +391,7 @@ find(dTree, (n) => n.t === 'button' && n.p.className === 'cp-st-link')[0].p.onCl
   assert.equal(find(win.t(win.p), (n) => n.p?.className === 'cp-sm-card').length, 8, '8 projects, 8 cards');
   win.p.onClose(); await new Promise((r) => setTimeout(r, 5)); tr = panel();
   assert.equal(summaryWin(tr), undefined, 'closed'); assert.equal(focused.at(-1), 'cp-td-s-assistant-summary-open', 'the focus goes back to the open icon');
-  // A newer summary (Get summary's answer, a morning summary) comes while the window is closed: still closed.
+  // A newer summary that Get summary did not ask for (a morning summary) comes while the window is closed: still closed.
   summary = { at: NOW + 11, show: true, projects: [{ project: 'acme-web', text: 'Newer.' }] }; await store.load('s-assistant');
   assert.equal(summaryWin(panel()), undefined, 'a new summary opens no window');
   // The window is open when the summary goes (a read on the next day): it closes, and the next summary does not open it.
@@ -1111,6 +1124,8 @@ assert.equal(gets.length - reads, 1, 'a burst is merged into one read');
     // A summary that comes late still replaces it.
     summary = { at: askedAt, projects: [{ project: 'late-proj', text: 'Late summary.' }] };
     await store.load('s-assistant'); assert.equal(store.of('s-assistant').ask.state, 'done'); assert.match(text(cardOf(panel())), /late-proj/);
+    // After the wait was late, any later summary (a chat request, the morning summary) ends it: only the row, no window (review 4).
+    panel(); runEffects(rt.effects()); assert.equal(summaryWin(panel()), undefined, 'a summary after a late request opens no window');
     askedAt = null;
     // Try again asks again, and the focus goes to Get summary.
     const p1 = posts.length; again.p.onClick(); await tick();

@@ -3726,7 +3726,8 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       const listeners = new Set();
       // `refreshing`: a Refresh reads the lists now. `ask`: the Get summary request, { state: asking (the POST runs) |
       // waiting (the assistant writes it) | done | late (no new summary in STATUS_SUMMARY_WAIT_MS, or the turn ended
-      // without one) | error, asked (Host time of the request), from (the first read that knows it), error }. `shown`: the
+      // without one) | error, asked (Host time of the request), from (the first read that knows it), error, late (done after
+      // it was late: any later summary ends it, so the panel does not open the window for it) }. `shown`: the
       // summary card is open (only after Get summary, until its close button). `errorKind`: read | act.
       const EMPTY = Object.freeze({ items: null, tasks: [], projects: [], summary: null, outage: null, at: null, busy: false, error: null, errorKind: null, refreshing: false, ask: null, shown: false });
       const waits = new Map(); // chat id → the timer of its summary wait
@@ -3761,7 +3762,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
             // and not the answer to a request whose card you closed while it waited (`quiet`).
             if (open && ask.quiet === true && summary !== null && summary.at >= ask.asked) closeSummary(summary.at);
             const opens = summary?.show === true && summary.at !== of(id).summary?.at && summary.at !== closedSummary() && sameDay(summary.at, Date.now());
-            const nextAsk = off ? null : !open ? ask : summary !== null && summary.at >= ask.asked ? Object.freeze({ ...ask, state: 'done' })
+            const nextAsk = off ? null : !open ? ask : summary !== null && summary.at >= ask.asked ? Object.freeze({ ...ask, state: 'done', late: ask.state === 'late' })
               : ask.state === 'waiting' && mine >= ask.from && (data.missed === true || !Number.isFinite(data.asked)) ? Object.freeze({ ...ask, state: 'late' }) : ask;
             if (nextAsk !== ask && nextAsk?.state !== 'waiting') { clearTimeout(waits.get(id)); waits.delete(id); }
             patch(id, { items: off ? [] : items(data) ?? [], tasks: off || !Array.isArray(data.tasks) ? [] : data.tasks, projects: off || !Array.isArray(data.projects) ? [] : data.projects,
@@ -5082,16 +5083,19 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       React.useLayoutEffect(() => (drawn ? offers.stack(sessionId) : undefined), [sessionId, drawn]);
       React.useLayoutEffect(() => { if (!canvas || !drawn) return undefined; host.setAttribute?.(CANVAS_ATTR, 'open'); return () => host.removeAttribute?.(CANVAS_ATTR); }, [host, canvas, drawn]);
       // The answer to your Get summary (Damon, 2026-11-27) opens the summary window by itself, once per request, while this
-      // panel shows (an answer that came before it mounted opens nothing), unless you closed the row while it waited, you
-      // type (the focus is in a text field: the message box) or another dialog or menu is open: then only the row shows.
-      // Other summaries (a chat request, the morning summary) open only the row.
-      const answered = state.ask?.state === 'done' ? state.ask.asked : null;
+      // panel shows (an answer that came before it mounted opens nothing), unless you closed the row while it waited, the
+      // request was late (a later summary of a chat request or the morning), you type (the focus is in a text field: the
+      // message box), dsh asks something, or another dialog or menu is open (also a Kararlar peek of the same draw:
+      // `decideNow`): then only the row shows. Other summaries (a chat request, the morning summary) open only the row.
+      const answered = state.ask?.state === 'done' && state.ask.late !== true ? state.ask.asked : null;
       const answeredSeen = React.useRef(answered);
+      const decideNow = React.useRef(decideOpen); decideNow.current = decideOpen;
       React.useEffect(() => {
         if (answered === null || answeredSeen.current === answered) return;
         answeredSeen.current = answered;
         const doc = globalThis.document;
-        if (!state.shown || doc?.activeElement?.closest?.('input, textarea, select, [contenteditable]:not([contenteditable="false"])') || popupShown(doc)) return;
+        if (!state.shown || asked !== '' || decideNow.current !== false || popupShown(doc)
+          || doc?.activeElement?.closest?.('input, textarea, select, [contenteditable]:not([contenteditable="false"])')) return;
         setSummaryOpen(true);
       }, [answered]);
       if (!drawn) return null;
@@ -5345,7 +5349,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
           remove: (id) => act(id, 'remove'), busy: state.busy, actError: state.errorKind === 'act' ? state.error : null }), globalThis.document.body, `${sessionId}-decide`);
       // A new decision opens the dialog by itself (DecidePeek), not on the canvas (its own view) and not while one is open.
       const decidePeek = React.createElement(DecidePeek, { sessionId, ids: state.items === null ? null : dq.decisions.map((i) => i.id).join(' '), open: decideOpen !== false, host: canvas ? null : host, asked, empty: composerEmpty,
-        onPeek: () => setDecideOpen((o) => (o === false ? 'peek' : o)) });
+        onPeek: () => { if (decideNow.current === false) decideNow.current = 'peek'; setDecideOpen((o) => (o === false ? 'peek' : o)); } });
       // Projects (a button in the count bar): the projects that changed in the last 24 hours, as in the Durum panel.
       const projectOfName = (pname) => state.projects.find((p) => foldText(p.title) === foldText(pname));
       const projLine = (p) => parts.lines[p.id] ?? undefined;
