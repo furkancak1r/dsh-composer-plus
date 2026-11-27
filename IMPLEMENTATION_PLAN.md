@@ -119,6 +119,50 @@ test/*.mjs, test/fixtures/*.json, package.json (test:all), .gitignore, IMPLEMENT
   red 5.96 s on the old regex; `secretImage` removed only one image extension: `id_rsa.png.png` now refused; no limit on
   parallel reads: `slots(2)` queue in installReplyImage, no 503, every image still comes). All red on the old code.
   - Last passing (round 3 fixes): `npm test` exit 0; iOS 131/0. Next: review round 4 (both).
+  - de6ed866: round-3 fixes. f2619a36: merge of origin/main cd1ff110 (fix/hide-quiet-turn-chat-rows, release 1.33.0);
+    conflicts in this plan and tether/FEATURES.md, both sides kept (this branch's Images row + main's "In-between lines"
+    row). Last passing on f2619a36: `npm test` exit 0; iOS 131/0; browser-reply-images and browser-reply-pages PASS on
+    0.2.0-rc.2, 0.2.1-rc.2, 0.2.2-rc.5.
+- 2026-11-27 17:2x: review round 4 (head f2619a36). review-guard-r4: P1 0, P2 0, P3 0, P4 1 (this checkpoint did not
+  record the merge): fixed here. security-r4 (security-audit): P1 0, P2 0, P3 0, P4 3; all 6 owner requirements met.
+  Round 4 has no P1/P2 in either review: the security review loop is done. Its P4s are OPEN (step 1 below).
+- CHECKPOINT 2026-11-27 18:1x (about 200 tool calls in this chat: handover; Damon continues in a new chat).
+  Branch feat/tether-card-image-route, head = this plan commit (code = f2619a36). Worktree kept.
+  - Last passing (f2619a36): `npm test` exit 0; iOS `cd tether/ios && xcodebuild -project DSHMobile.xcodeproj -scheme
+    DSHMobile -destination 'platform=iOS Simulator,id=A5766181-4A27-457E-81C2-DFDE4A0F018F' -derivedDataPath
+    ../build/DerivedData test CODE_SIGNING_ALLOWED=NO` 131 tests, 0 failures; `TMPDIR=$PWD/build/t
+    PLAYWRIGHT=$HOME/Desktop/FurkanPRS/Kodlar/Projeler/test/Mergen/node_modules/playwright node test/browser-reply-images.mjs
+    <3 bins>` and browser-reply-pages PASS on 0.2.0-rc.2, 0.2.1-rc.2, 0.2.2-rc.5 (bins: the 2026-11-26 20:55 checkpoint).
+  - Two Auto review denies in this chat (both did not run, nothing lost): a red check that ended with `git checkout --` of
+    test/reply-image.test.mjs, and a `cp` of the HEAD copy over test/fixtures/quiet-replies.json. Lesson: do a red check on
+    a copy (old index.js beside the repo modules) or a temporary text swap restored from a build/ backup, never git checkout.
+  - Open steps, in order:
+    1. Fix the round-4 security P4s (each with a test that is red on f2619a36):
+       a. index.js `readReplyImage`: first `if (Buffer.byteLength(basename(path)) > 255) return gone;` (APFS NAME_MAX).
+          `secretImage`'s `(?:\.(?:png|jpe?g|webp|gif))+$` is quadratic: a name `a` + `.png`x20000 + `_.png` (80 KB) blocked
+          the Host event loop 458 ms (160 KB: 1825 ms). Test: that name answers 404 in well under 100 ms.
+       b. Tether Core.swift `lineImages` and `hasImage`: return at once when the text has no "![" ; for a line over about
+          10,000 UTF-16 units skip the code-span regex (`codeSpanRE` grows faster than linear: 181k chars 1.29 s on the main
+          thread); mark it `ponytail:` with the limit. Swift time test like the round-2 one.
+       c. Gateway server.mjs `plus()`: for `reply-image` only, at most 2 relays at a time (stdlib queue; a slot is free
+          after the relay ends AND `res` 'close'), because each answer holds up to 20 MiB in the Host process (16 answers:
+          +640 MiB). Gateway test: hold the mock dsh answers (`m.imageHold` array), 3 requests -> only 2 reach dsh until
+          one ends, then the third; all 200.
+    2. npm test, iOS tests, browser-reply-images x3.
+    3. review-guard round 5 (separate subagent, default model) on `git diff origin/main...HEAD`; fix every finding; run
+       review-guard again until a round is clean (owner rule before any merge into main).
+    4. `git fetch`; if origin/main moved, merge it (keep both sides; `npm run build:readme` for generated blocks); tests.
+    5. Main worktree (/Users/furkancakir/Desktop/FurkanPRS/Kodlar/Projeler/test/dsh-composer-plus): fast-forward main to
+       origin/main, `git merge --no-ff feat/tether-card-image-route`, `npm test`, `git push origin main` (rejected: fetch,
+       merge, test, push again). Check the CI run of the merge commit (`gh run list --branch main`, `gh run watch`).
+    6. Screenshots of the merge commit (headless simulator test, no app to the front): boot the simulator
+       (`xcrun simctl boot A5766181-4A27-457E-81C2-DFDE4A0F018F`), then `TEST_RUNNER_SHOT_DIR="/Users/furkancakir/Damon/
+       Belgeler/Composer Plus/tether-resim-20261127" TEST_RUNNER_SHOT_NAME=tether-resim-<short sha>.png
+       TEST_RUNNER_SHOT_STATE=images xcodebuild ... test-without-building -only-testing:DSHMobileTests/AgentboxIdeasTests/
+       testDamonChatScreen`. The `images` state shows both cards: two images that the Mac gives, and a card whose image the
+       Mac refuses (alt text "Gizli klasördeki görüntü"). If two files are wanted, add a second state (for example
+       `images-refused`) that shows only the refused card. Never delete or replace a file under Damon/Belgeler.
+    7. Keep the branch and its worktree. No live copy, no release, no npm publish, no DSH restart, no iPhone install.
 
 # Quiet turns: hide the in-between chat rows too (branch fix/hide-quiet-turn-chat-rows, 2026-11-27)
 
