@@ -7,8 +7,8 @@
 // - Esc (the dialog's cancel event), the × button and a click on the backdrop close it (the pointer down and up on the
 //   backdrop, not a text selection that ends outside); Chrome's close without cancel ends it too; its keys stay in it.
 // - The focus goes to the title; the cleanup removes every listener and closes the dialog.
-// - It has no timer and no page listener: it never opens by itself (StatusPanel opens it only from a click:
-//   test/assistant-todos-client.test.mjs).
+// - It has no timer and no page listener: StatusPanel decides when it opens (a click, or the answer to Get summary while
+//   you do not type: test/assistant-todos-client.test.mjs).
 import assert from 'node:assert/strict'; import { readFileSync } from 'node:fs';
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');

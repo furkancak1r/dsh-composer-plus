@@ -287,7 +287,13 @@ find(dTree, (n) => n.t === 'button' && n.p.className === 'cp-st-link')[0].p.onCl
   // The card is one short row (Furkan, 2026-11-27): the time and the project names; the texts are in the summary window.
   assert.match(text(c), /acme-web · other-proj/); assert.doesNotMatch(text(c), /Login page done|summaryWaiting|Old summary/);
   assert.match(text(find(c, (n) => n.t === 'h3')[0]).trim(), /^status\.summary · \d{2}[.:]\d{2}/, 'a neutral title with the time');
-  assert.equal(summaryWin(tree), undefined, 'the new summary opens no window by itself');
+  // The answer to Get summary opens the window by itself (Damon, 2026-11-27), once per request: after its close, the next
+  // draws do not open it again.
+  runEffects(rt.effects()); tree = panel();
+  assert.ok(summaryWin(tree), 'the answer to Get summary opens the summary window by itself');
+  summaryWin(tree).p.onClose(); await new Promise((r) => setTimeout(r, 5)); tree = panel(); runEffects(rt.effects()); tree = panel();
+  assert.equal(summaryWin(tree), undefined, 'closed: the same answer does not open it again');
+  c = find(tree, (n) => n.p?.className === 'cp-st-summary')[0];
   // One click on the row opens the window (a portal into the page body): one card per project, the name and the text.
   c.p.onClick({ target: { closest: () => null } }); tree = panel();
   const win = summaryWin(tree); assert.ok(win, 'a click on the row opens the summary window');
@@ -308,8 +314,12 @@ find(dTree, (n) => n.t === 'button' && n.p.className === 'cp-st-link')[0].p.onCl
   // The next click always asks for a fresh summary (the stored one is not shown as new).
   const p1 = posts.length; await panelProps.store.askSummary('s-assistant');
   assert.equal(posts.length - p1, 1, 'a new request'); assert.equal(panelProps.store.of('s-assistant').ask.state, 'waiting', 'waits for a summary not older than the request');
+  // You type while it waits (the focus is in the message box): its answer opens only the row, not the window.
+  document.activeElement = { closest: (sel) => (sel.includes('[contenteditable]') ? {} : null) };
   summary = { at: askedAt, projects: [{ project: 'acme-web', text: 'Fresh.' }] }; await panelProps.store.load('s-assistant'); askedAt = null;
-  assert.match(text(find(panel(), (n) => n.p?.className === 'cp-st-summary')[0]), /acme-web/);
+  panel(); runEffects(rt.effects()); tree = panel(); document.activeElement = null;
+  assert.match(text(find(tree, (n) => n.p?.className === 'cp-st-summary')[0]), /acme-web/);
+  assert.equal(summaryWin(tree), undefined, 'while you type, the answer opens only the row');
   // A summary from another day does not show (the card says only Summary, no names, no window).
   summary = { at: NOW - 86400000 * 2, projects: [{ project: 'old-proj', text: 'Old.' }] }; await panelProps.store.load('s-assistant');
   assert.doesNotMatch(text(find(panel(), (n) => n.p?.className === 'cp-st-summary')[0]), /old-proj/, 'only today\'s summary');
@@ -343,8 +353,8 @@ find(dTree, (n) => n.t === 'button' && n.p.className === 'cp-st-link')[0].p.onCl
 }
 // The summary window (Furkan, 2026-11-27: "özet de kartlar gibi olsun ortada açılsın her proje için ayrı bir kart şeklinde
 // görünsün"): the open icon of the row and a click on the row open it; a click on the row's buttons or the end of a text
-// selection does not; it never opens by itself (also not while you type: no timer, no key listener); its close gives the
-// focus back to the open icon. The old height separator is gone.
+// selection does not; a summary that Get summary did not ask for never opens it; its close gives the focus back to the open
+// icon. The old height separator is gone.
 {
   const store = panelProps.store;
   summary = { at: NOW + 10, show: true, projects: Array.from({ length: 8 }, (_, i) => ({ project: `proj-${i + 1}`, text: `Text ${i + 1}.` })) }; await store.load('s-assistant');

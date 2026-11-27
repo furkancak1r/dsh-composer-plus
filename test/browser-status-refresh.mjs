@@ -8,7 +8,7 @@
 // 3. Özet getir: the card says "Özet hazırlanıyor…" while the assistant's turn writes it (a hidden note, not a chat
 //    bubble); it is the only place with that text and the only spinner (the button keeps "Özet getir", aria-disabled);
 //    a second click and Refresh send no second request; the card then shows the new summary (its project names: the
-//    texts are in the summary window, test/browser-summary-cards.mjs).
+//    texts are in the summary window, which the answer opens by itself: Esc closes it, test/browser-summary-cards.mjs).
 //    Close: the card goes; a summary that you ask for in the chat opens it again.
 //    In the header and the card no icon or text covers another, also in a narrow panel (300 px and 280 px: the count bar has three buttons now, below about 280 px its title button has no room).
 // 4. A turn that ends without a summary: "Yeni özet gelmedi." and Try again (the 5-minute timer itself is in
@@ -178,6 +178,9 @@ try {
       const refresh = panel.locator('.cp-st-top > button.cp-td-btn[id$="-refresh"]'); // the place button is a .cp-td-btn too
       const ask = panel.locator('button[id$="-summarize"]');
       const spoken = () => panel.locator('[role="status"][aria-live="polite"]:not([data-composer-plus-active])').innerText();
+      // The answer to Özet getir opens the summary window by itself (Damon, 2026-11-27; test/browser-summary-cards.mjs): Esc closes it.
+      const win = page.locator('dialog[data-composer-plus-summary]');
+      const closeWin = async () => { await win.waitFor({ timeout: 5000 }); await page.keyboard.press('Escape'); await win.waitFor({ state: 'detached', timeout: 3000 }); };
 
       // 1. Setup: no summary card by default.
       await page.locator('button[aria-label="Damon"]').click();
@@ -231,6 +234,7 @@ try {
       assert.equal(summaryPosts.length, 1, 'one summary request: a second click and Refresh send none');
       await page.mouse.move(10, 10); await shot(`${version}-2-summary-waiting`);
       await card.getByText('acme-web').waitFor({ timeout: 30000 });
+      await closeWin();
       assert.deepEqual(await pendingMarks(panel), { texts: [], spinners: 0 }, 'the summary ends the wait everywhere');
       assert.match(await card.locator('h3').innerText(), /^Özet · \d{2}[.:]\d{2}/, 'the summary time is named "Özet"');
       assert.equal(calls.filter((c) => NOTE.test(c.newest) && !c.after).length, 1, 'one assistant turn for the note');
@@ -284,7 +288,7 @@ try {
       await until(async () => (await alert.count()) === 0, 'Try again read again', 5000);
       assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Yenile', 'Try again gives the focus to Refresh');
       await card.getByRole('button', { name: 'Tekrar dene: Özet getir' }).click();
-      await card.getByText('acme-web').waitFor({ timeout: 30000 });
+      await card.getByText('acme-web').waitFor({ timeout: 30000 }); await closeWin();
       note('5: a failed read and a failed request each show the reason and Try again; Try again works');
 
       // 6. Keyboard, reduced motion, dark theme.
@@ -299,7 +303,7 @@ try {
       await refresh.click();
       assert.equal(await refresh.locator(':scope > *').evaluate((el) => getComputedStyle(el).animationName), 'none', 'reduced motion: the icon does not turn');
       assert.match(await panel.locator('h2').innerText(), /Yenileniyor…/, 'reduced motion: the text stays');
-      await card.getByText('Özet hazırlanıyor…').waitFor({ state: 'detached', timeout: 30000 });
+      await card.getByText('Özet hazırlanıyor…').waitFor({ state: 'detached', timeout: 30000 }); await closeWin();
       await page.emulateMedia({ reducedMotion: 'no-preference', colorScheme: 'dark' });
       await until(() => page.evaluate(() => document.body.hasAttribute('data-ds-dark-theme')), 'dsh dark theme', 10000); await pause(300);
       model.delay = 2500;
@@ -312,7 +316,7 @@ try {
       });
       assert.ok(contrast >= 4.5, `dark: "Yenileniyor…" reads (contrast ${contrast.toFixed(2)})`);
       await shot(`${version}-6-dark`);
-      await card.getByText('Özet hazırlanıyor…').waitFor({ state: 'detached', timeout: 30000 });
+      await card.getByText('Özet hazırlanıyor…').waitFor({ state: 'detached', timeout: 30000 }); await closeWin();
       note(`6: Enter keeps the focus; reduced motion shows only the text; dark theme text contrast ${contrast.toFixed(2)}`);
 
       // 7. The morning summary: a scheduled turn's summary opens the closed card without a click.

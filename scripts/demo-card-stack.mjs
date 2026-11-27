@@ -90,9 +90,20 @@ export async function fakeModel(calls = [], lang = 'tr') {
       // Only the Damon chat's own steps (they have the to-do tools): a side request of another plugin (a memory review, a
       // title) can carry the same message without tools.
       const damonStep = (parsed.tools ?? []).some((t) => t.function?.name === 'todo_list_add');
-      // Get summary's hidden note (test/browser-summary-cards.mjs): the made-up summary of 8 projects, then [quiet].
+      // Get summary's hidden note (test/browser-summary-cards.mjs): the made-up summary of 8 projects (after
+      // `server.state.summaryDelay` ms), then [quiet].
       const asked = msgs.findLastIndex((m) => m.role === 'user' && textOf(m.content).includes('The user clicked "Get summary"'));
-      if (damonStep && asked > own) return msgs.slice(asked).some((m) => m.role === 'tool') ? say('[quiet]') : tools([['status_summary_set', { projects: SUMMARY }]]);
+      if (damonStep && asked > own) {
+        if (msgs.slice(asked).some((m) => m.role === 'tool')) return say('[quiet]');
+        const t = setTimeout(() => tools([['status_summary_set', { projects: SUMMARY }]]), state.summaryDelay ?? 0); res.on('close', () => clearTimeout(t)); return undefined;
+      }
+      // "DEMO-SUMMARY-LONG <n>" (a summary that you ask for in the chat): n made-up projects with the longest name and text
+      // that status_summary_set takes (120 and 600 characters).
+      const long = damonStep ? /^DEMO-SUMMARY-LONG ([1-8])$/.exec(newest.trim()) : null;
+      if (long !== null) {
+        return step === 0 ? tools([['status_summary_set', { projects: Array.from({ length: Number(long[1]) }, (_, i) => ({
+          project: `${i + 1}-uzun-proje-adi-`.padEnd(120, 'x'), text: `${i + 1}. proje: ${'Örnek uzun özet cümlesi, gerçek bir iş yapılmadı. '.repeat(12)}`.slice(0, 600) })) }]]) : say('[quiet]');
+      }
       if (newest.trim() === S.seed && !damonStep) return say('');
       if (newest.trim() === S.seed) {
         const [a1, a2, p1, f1, w1, why, r1, n1, n2] = S.items; const [d1, d2, l1, l2] = S.tasks;

@@ -25,8 +25,11 @@ name, body = its text). It opens with one click from the place where the summary
 1. Panel: the summary card becomes one compact row: "Özet · HH:MM", an open icon button (new, icon only, aria-label
    `status.openSummary`), the existing × (hide), and one line with the project names. A click on the row or the icon
    opens the window. Waiting, late, error and Try again stay in the row as today. No new text button.
-2. The window never opens by itself (not for Get summary's answer, not for a morning summary, not while you type): only
-   a click opens it. This keeps the rule "no auto open while typing" with no timer or typing detector.
+2. (Changed by Damon, 2026-11-27, after review 3.) The answer to Get summary opens the window by itself, once per request
+   (state `ask` goes to `done`), unless at that moment the focus is in a text field (the message box), another dialog or
+   menu is open, or the row was hidden while it waited: then only the row shows. Every other summary (a chat request, the
+   morning summary of a scheduled task) opens only the row. Tether has no Get summary button: no change on the phone, the
+   difference is in tether/FEATURES.md.
 3. Reuse, no second dialog system: `SummaryDialog` renders the same native `<dialog>` with DECIDE_ATTR (DECIDE_CSS: size,
    backdrop blur, header, ×) plus SUMMARY_ATTR for its card grid; the cancel/close wiring and the backdrop-click guard are
    shared helpers used by DecisionDialog and SummaryDialog.
@@ -44,7 +47,8 @@ name, body = its text). It opens with one click from the place where the summary
 ## Acceptance
 1. Mac: 8 projects → 8 cards in the window, each with its name and text; the window is centered with a blurred backdrop.
 2. One click on the row (or Enter on the open icon) opens it; Esc, × and an outside click close it.
-3. A new summary (Get summary answer, morning summary) while you type, or at any time, opens no window.
+3. Get summary's answer opens the window (once); while you type it opens only the row; a chat request or a morning
+   summary opens only the row (test/browser-summary-cards.mjs steps 1, 4, 5; test/assistant-todos-client.test.mjs).
 4. Tether: Status → Summary row → a sheet with one card per project.
 5. Tests: test/summary-dialog.test.mjs (unit), test/assistant-todos-client.test.mjs updated, test/browser-summary-cards.mjs
    (real dsh 0.2.0-rc.2, 0.2.1-rc.2, 0.2.2-rc.5, headless, chromiumSandbox: true), iOS tests.

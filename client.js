@@ -4986,7 +4986,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       const [doneSeen, setDoneSeen] = React.useState(() => readNumber(DONE_SEEN_KEY));
       const [place, setPlaceState] = React.useState(readPlace);
       const setPlace = (p) => { setPlaceState(p); try { localStorage.setItem(STATUS_PLACE_KEY, p); } catch { /* this page only */ } };
-      const [summaryOpen, setSummaryOpen] = React.useState(false); // the summary window (SummaryDialog): only a click opens it
+      const [summaryOpen, setSummaryOpen] = React.useState(false); // the summary window (SummaryDialog): a click, or Get summary's answer
       const [runFilter, setRunFilterState] = React.useState(readRunFilter);
       // The canvas view (tuval; Furkan 2026-11-24: "ona tıklayınca sohbet alanı filan da kalksın sadece o gelsin"): the same
       // cards on a canvas over the whole chat body. The chat under it is hidden, not removed, so its scroll and its draft stay.
@@ -5081,6 +5081,19 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       const drawn = !(state.items === null && state.error === null);
       React.useLayoutEffect(() => (drawn ? offers.stack(sessionId) : undefined), [sessionId, drawn]);
       React.useLayoutEffect(() => { if (!canvas || !drawn) return undefined; host.setAttribute?.(CANVAS_ATTR, 'open'); return () => host.removeAttribute?.(CANVAS_ATTR); }, [host, canvas, drawn]);
+      // The answer to your Get summary (Damon, 2026-11-27) opens the summary window by itself, once per request, while this
+      // panel shows (an answer that came before it mounted opens nothing), unless you closed the row while it waited, you
+      // type (the focus is in a text field: the message box) or another dialog or menu is open: then only the row shows.
+      // Other summaries (a chat request, the morning summary) open only the row.
+      const answered = state.ask?.state === 'done' ? state.ask.asked : null;
+      const answeredSeen = React.useRef(answered);
+      React.useEffect(() => {
+        if (answered === null || answeredSeen.current === answered) return;
+        answeredSeen.current = answered;
+        const doc = globalThis.document;
+        if (!state.shown || doc?.activeElement?.closest?.('input, textarea, select, [contenteditable]:not([contenteditable="false"])') || popupShown(doc)) return;
+        setSummaryOpen(true);
+      }, [answered]);
       if (!drawn) return null;
       const lang = locale?.();
       const headId = `cp-td-${sessionId}`;
@@ -5373,7 +5386,8 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
         : React.createElement(primitives.Tooltip, { label: hint, side: 'top', delayMs: 500, portal: true }, React.createElement('span', props, text)));
       // The summary window (Furkan, 2026-11-27: "özet de kartlar gibi olsun ortada açılsın her proje için ayrı bir kart
       // şeklinde görünsün"): the card is one short row (the time, the project names); a click on it or on its open icon
-      // opens the window with one card per project. Only a click opens it: a new summary never opens it by itself.
+      // opens the window with one card per project. The answer to Get summary opens it too (see `answered` above); any other
+      // new summary opens only the row.
       if (summaryOpen && summary === null) { // the summary went (another day): no later one opens it
         setSummaryOpen(false);
         // Its open icon went too: a focus that falls to the page goes to the panel's title (as after an item's action).
