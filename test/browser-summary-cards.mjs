@@ -12,6 +12,8 @@
 //    the focus and the typed text stay in the message box.
 // 5. A summary that you ask for in the chat opens only the row. Keyboard only, 1 and 8 projects with the longest name and
 //    text: the cards fit, Tab stays in the window, a new summary while it is open changes its cards.
+// 6. Get summary, then you leave the Damon chat before its answer comes (Composer Plus's Task board panel, then another
+//    chat): the answer opens no window over the view that shows then, and none when you come back: only the row.
 // SHOTS=<folder> writes <SHOT_PREFIX or the dsh version>-panel.png (the panel before a click, 34 px around it) and
 // <prefix>-window.png (the open window), for the first dsh given only.
 // TMPDIR=$PWD/build/t PLAYWRIGHT=/path/to/playwright node test/browser-summary-cards.mjs /path/to/dsh/lib/bin.js [...]
@@ -156,6 +158,31 @@ try {
       await page.keyboard.press('Escape'); await win.waitFor({ state: 'detached', timeout: 3000 });
       await until(() => page.evaluate(() => document.activeElement?.hasAttribute('data-composer-plus-summary-open')), 'Esc: the focus goes back to the open icon', 3000);
       note('5: a chat request opens only the row; keyboard only (Enter, Tab, Esc), 1 and 8 projects with the longest texts fit; a new summary changes the open window\'s cards');
+      // 6. Get summary, then you leave the Damon chat before the answer comes: no window over the view that shows then.
+      const damonShown = () => page.evaluate((id) => [...document.querySelectorAll(`[data-conversation-session="${id}"]`)].some((e) => e.checkVisibility()), sessionId);
+      const away = async (label, go) => {
+        const asked = await summaryAt();
+        model.state.summaryDelay = 4000;
+        await getSummary.click(); await row.locator('.cp-st-wait').waitFor({ timeout: 3000 });
+        await go();
+        assert.equal(await damonShown(), false, `${label}: the Damon chat is not on screen`);
+        const mounted = await stack.count();
+        await until(async () => (await summaryAt()) > asked, `${label}: the answer came`, 30000);
+        model.state.summaryDelay = 0;
+        await pause(2500);
+        assert.equal(await win.count(), 0, `${label}: no summary window over the view that shows now`);
+        await page.locator('button[aria-label="Damon"]').click(); await stack.waitFor({ timeout: 30000 });
+        await until(async () => (await row.innerText().catch(() => '')).includes(names), `${label}: back in Damon, the row with the names`, 30000);
+        await pause(1500);
+        assert.equal(await win.count(), 0, `${label}: an answer that came while you were away opens only the row`);
+        note(`6 ${label}: dsh keeps the Damon panel in the page while away: ${mounted > 0}; no window away or back in Damon, only the row`);
+      };
+      await away('Task board', async () => { await page.getByRole('button', { name: 'Görev panosu', exact: true }).click(); await page.locator('[data-composer-plus-board]').waitFor({ timeout: 10000 }); });
+      await away('another chat', async () => {
+        const proj = page.locator('[data-row-key^="workspace:"]').filter({ hasText: 'acme-web' }).first();
+        await proj.hover(); await page.getByRole('button', { name: /^(New session in acme-web|acme-web içinde yeni oturum)$/ }).click();
+        await until(async () => !(await damonShown()), 'another chat is on screen', 10000);
+      });
       assert.deepEqual(errors, [], 'no page errors');
       passed = true; console.log(`PASS dsh ${version}`);
     } finally {
