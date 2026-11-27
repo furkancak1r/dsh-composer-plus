@@ -1,3 +1,88 @@
+# Summary as project cards in a centered window (branch feat/summary-project-cards, 2026-11-27)
+
+Source: Furkan, 2026-11-27 (relayed by Damon): "özet de kartlar gibi olsun ortada açılsın her proje için ayrı bir kart
+şeklinde görünsün". Base: main 4b3a3d25. Standing approval: merge into main and push after a clean review (not live).
+Not in scope: live copy, release, npm publish, DSH restart, iPhone install.
+
+## Objective
+The summary that `status_summary_set` writes (1 to 8 projects, 1 or 2 sentences each) shows in a centered modal window
+(the Kararlar dialog's look: native `<dialog>` + showModal, blurred backdrop), one card per project (title = project
+name, body = its text). It opens with one click from the place where the summary shows today (the panel's summary card).
+
+## Today (verified in code, main 4b3a3d25)
+- client.js StatusPanel: `summaryCard` (`.cp-st-summary` in the panel's fixed part, under the count bar) shows all
+  project texts as paragraphs, a project name is a link (showProject), × = `store.hideSummary`; a separator under it
+  (`summaryGrip`, SUMMARY_HEIGHT_KEY, summaryRoomOf, drag/keys) sets its max-height. On the canvas: island `ozet`.
+- The card opens after Get summary (`store.askSummary` → `shown: true`) or for a summary that the Host marks `show`
+  (Get summary answer, a chat request, a scheduled/morning summary): `createTodos().load`, `opens`.
+- Kararlar: `DecisionDialog` (DECIDE_ATTR `data-composer-plus-decide`, DECIDE_CSS, showModal, `cancel`/`close` events,
+  backdrop click with pointerdown guard), portaled into document.body by StatusPanel (`decideDialog`).
+- Tether: `StatusSheet` (ios/Sources/UI.swift) shows the summary as a List section; data from `GET /plus/assistant-todos`
+  (`assistant-todos` is in gateway `PLUS`, the Host answer has `summary` with `show`), parsed by `statusView`
+  (Core.swift). So the gateway already sends the summary: no gateway change.
+
+## Decisions
+1. Panel: the summary card becomes one compact row: "Özet · HH:MM", an open icon button (new, icon only, aria-label
+   `status.openSummary`), the existing × (hide), and one line with the project names. A click on the row or the icon
+   opens the window. Waiting, late, error and Try again stay in the row as today. No new text button.
+2. The window never opens by itself (not for Get summary's answer, not for a morning summary, not while you type): only
+   a click opens it. This keeps the rule "no auto open while typing" with no timer or typing detector.
+3. Reuse, no second dialog system: `SummaryDialog` renders the same native `<dialog>` with DECIDE_ATTR (DECIDE_CSS: size,
+   backdrop blur, header, ×) plus SUMMARY_ATTR for its card grid; the cancel/close wiring and the backdrop-click guard are
+   shared helpers used by DecisionDialog and SummaryDialog.
+4. A project name that is in the Projects list stays a link (in its card title): it closes the window and opens the row.
+5. The height separator of the summary card is deleted (its reason, a summary text that was too short in the panel, is
+   gone): code, CSS, `status.resizeSummary*` texts, its unit block and test/browser-summary-resize.mjs.
+6. Tether: the Status sheet's summary section is one row (names, time); a tap opens a sheet with one card per project.
+
+## Invariants
+- Get summary, hide, morning summary, `shown`/`closedSummary` rules, the canvas island and Tether's `statusView` data
+  rules do not change (test/fixtures/status-panel.json unchanged).
+- A modal dialog: Esc, × and a click on the backdrop close it; focus goes back to the open button (else the panel title).
+- Switching the feature off unmounts the panel and the dialog (no listener left).
+
+## Acceptance
+1. Mac: 8 projects → 8 cards in the window, each with its name and text; the window is centered with a blurred backdrop.
+2. One click on the row (or Enter on the open icon) opens it; Esc, × and an outside click close it.
+3. A new summary (Get summary answer, morning summary) while you type, or at any time, opens no window.
+4. Tether: Status → Summary row → a sheet with one card per project.
+5. Tests: test/summary-dialog.test.mjs (unit), test/assistant-todos-client.test.mjs updated, test/browser-summary-cards.mjs
+   (real dsh 0.2.0-rc.2, 0.2.1-rc.2, 0.2.2-rc.5, headless, chromiumSandbox: true), iOS tests.
+6. Screenshots of the merged main (8 demo projects): panel before the click, the open window, Tether summary view, in
+   /Users/furkancakir/Damon/Belgeler/Composer Plus/ozet-kartlari-20261127/ with the merge commit short SHA in the name.
+
+## Phases
+1. Plan (this section).
+2. Mac code + texts (13 languages) + unit tests.
+3. Tether code + strings + FEATURES.md; docs/features.json + `npm run build:readme`.
+4. npm test, iOS tests, browser tests on 3 dsh versions.
+5. review-guard rounds (diff > 100 lines and > 3 files: repeat until a round has no P1/P2; fix P3/P4 of the last round).
+6. fetch, merge origin/main if it moved, tests, merge --no-ff into main, push, CI.
+7. Screenshots of the merged main.
+
+## Allowed paths
+client.js, locales/*.json, docs/features.json, README*.md and llms.txt (generated by build:readme), docs/ROUTES.md (only
+if build writes it), tether/ios/Sources/*.swift, tether/ios/Tests/Tests.swift, tether/ios/Resources/Localizable.xcstrings,
+tether/FEATURES.md, test/*.mjs, scripts/demo-card-stack.mjs, package.json (test:all), IMPLEMENTATION_PLAN.md.
+
+## Checks
+- `npm test`
+- `cd tether/ios && xcodebuild -project DSHMobile.xcodeproj -scheme DSHMobile -destination 'platform=iOS Simulator,id=A5766181-4A27-457E-81C2-DFDE4A0F018F' -derivedDataPath ../build/DerivedData test CODE_SIGNING_ALLOWED=NO`
+- `TMPDIR=$PWD/build/t PLAYWRIGHT=~/Desktop/FurkanPRS/Kodlar/Projeler/test/Mergen/node_modules/playwright node test/browser-summary-cards.mjs <bins>`
+  bins: ~/Documents/testdeepseekharness/work/dsh-0.2.0-rc.2/node_modules/@deepseek-ai/dsh/lib/bin.js,
+  ~/Documents/testdeepseekharness/work/dsh-0.2.1-rc.2/node_modules/@deepseek-ai/dsh/lib/bin.js,
+  ~/ai-maintenance/dsh-composer-plus/dsh/0.2.2-rc.5/node_modules/@deepseek-ai/dsh/lib/bin.js
+  (TMPDIR under build/: no /tmp; git ignores build/).
+
+## Risks
+- Same attribute (DECIDE_ATTR) on two dialogs: tests that locate `dialog[data-composer-plus-decide]` must not open the
+  summary window. Only one modal can be open.
+- Merge conflicts with fix/hide-quiet-only-turns and feat/tether-card-image-route (README*, docs/features.json, llms.txt,
+  tether/FEATURES.md, this plan): keep both sides, edit docs/features.json and run `npm run build:readme`.
+
+## Last checkpoint
+- 2026-11-27 (phase 1): plan written on 4b3a3d25. Open: phases 2 to 7.
+
 # Tether = Composer Plus Damon parity (branch feat/sync-tether-damon-features, 2026-11-26)
 
 Source: Furkan, 2026-11-26: "tether da güncel tut her zaman yarın yükleriz güncelini telefonuma". Base: main e1343314.
