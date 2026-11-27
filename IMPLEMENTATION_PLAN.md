@@ -321,13 +321,42 @@ and changes an approval check: expect the second form.
   docs/features.json, llms.txt and tether/FEATURES.md merged with no conflict. `build-docs --check` and `npm test`
   exit 0.
 
-## Last checkpoint (2026-11-27, after the merge of origin/main 4b3a3d25)
-- Review round 12 fixes committed on fix/error-review-20261125; origin/main 4b3a3d25 merged after them. Not pushed, not
-  merged into main.
+## Review round 13 (independent, HEAD fe3b3e50): P1 0, P2 0, P3 1, P4 4 — fixed
+- Approval (Furkan, Assistant chat, 2026-11-27): "Onaylıyorum: 25.11 ve 26.11 hata incelemesi Composer Plus dallarında
+  review bulguları düzeltilsin, main dala alınsın, review temizse main'e alınıp push edilsin (canlı değil)".
+- Merge of origin/main ee06f990 (quiet turns) first: 7839ea13. Conflicts: docs/features.json and llms.txt (the assistant
+  `llms` line: both additions kept, merged word by word), this plan (this section on top, main's plan whole below;
+  byte-checked against both sides). Tests exit 0.
+- P3 gh pr merge: a negation word anywhere between `gh pr merge` and the option hid the request ("--body 'no changes'
+  --delete-branch", "(not live) -d"). Now the negation counts only right before the option, with at most one word
+  between ("without --delete-branch", "not with --delete-branch", "do not add -d" stay no request).
+- P4 keep sentence: KEEP_SENTENCE takes an optional name after each noun (NOUN_NAME) and up to two more nouns after
+  "and" or ",": "Keep the branch fix/x and its worktree. When …, delete it." and "Keep the branch, its worktree and the
+  plan. …" ask nothing.
+- P4 file and the worktree: the "name and its|the worktree" entry takes only a branch name (BRANCH_NAME: no file
+  extension); a file name (FILE_NAME) and the worktree asks only for the worktree ("Delete notes_1.md and the worktree").
+- P4 remote words: a new entry reads a branch name with "-", "_" or a digit (not a file name) and remotely, (locally
+  and) on or from origin or the remote before the clause end ("Delete fix_2 on origin"); "Remove node_modules on the
+  remote server" stays no request.
+- P4 clean up: "clean up <branch name> and its worktree" asks for both kinds (only "its": "Clean up test/fixtures and
+  the worktree" is about files).
+- The code matches the reviewer's scratch loader (.review13-loader6.mjs) for KEEP_SENTENCE and gh pr merge; the other
+  entries use the shared BRANCH_NAME, FILE_NAME and WORKTREE_END and also take a name in backticks.
+- RED on 7839ea13 (the tests of this round, index.js = 7839ea13): a scratch script that runs each new input alone gave
+  19 of 28 FAIL (the 9 others are guards that already behave right); `node test/assistant-guards.test.mjs` exit 1
+  ("FAIL: refused: Then run gh pr merge 12 --squash --body 'no changes' --delete-branch."). GREEN: all 28 pass.
+- Timing (reviewer probes and the guard test, 80k characters: keep lists, remote words after names, clean up names,
+  files and the worktree, "not x" repeated after gh pr merge): each at most 35 ms.
+
+## Last checkpoint (2026-11-27, after the review round 13 fixes)
+- Merge of origin/main ee06f990 (7839ea13) and the round 13 fixes committed on fix/error-review-20261125. Not pushed,
+  not merged into main.
 - Last passing test command: `npm test` (exit 0); `node test/assistant-guards.test.mjs`, `node test/assistant.test.mjs`,
-  `node test/assistant-todos.test.mjs` and `node test/tether-parity.test.mjs` exit 0.
-- Open steps: an independent review of the final diff (another agent); then the merge into main and the push (open,
-  not done). The branch and its worktree stay. Live copy and DSH restart: not in this branch's work.
+  `node test/assistant-todos.test.mjs`, `node test/tether-parity.test.mjs` and `node scripts/build-docs.mjs --check`
+  exit 0.
+- Open steps: review-guard round 14 in a separate subagent on the final diff; then fetch, merge origin/main again if it
+  moved, merge into main with --no-ff, push main, check CI. The branch and its worktree stay. Live copy and DSH restart:
+  not in this branch's work.
 
 # Quiet turns leave no card, and small tasks start quietly (branch fix/hide-quiet-only-turns, 2026-11-27)
 

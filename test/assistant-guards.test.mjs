@@ -495,6 +495,28 @@ await check('item 7: a relay that adds a branch or worktree deletion that the ap
   assert.equal(relay(names.gate, 'Fix the merge-main gate of chat_send, run the tests and report.'), undefined, 'the merge-main gate is no request');
   // Review 12 (P4): the gate in backticks too.
   assert.equal(relay(names.gate, 'Fix the `merge-main` gate of chat_send, run the tests and report.'), undefined, 'the `merge-main` gate is no request');
+  // Review 13 (P3): a negation word that does not stand right before the gh pr merge option; (P4) a branch name with
+  // "-", "_" or a digit and a remote word; clean up a name and its worktree.
+  for (const [rest, what] of [["Then run gh pr merge 12 --squash --body 'no changes' --delete-branch.", 'a branch'],
+    ['Then run gh pr merge 12 --squash --admin, not --rebase, and --delete-branch.', 'a branch'],
+    ['Run gh pr merge 12 --squash --subject x (not live) -d.', 'a branch'],
+    ['Delete fix-x locally and on origin.', 'a branch'], ['Delete fix_2 on origin.', 'a branch'], ['Remove release-1.32 remotely.', 'a branch'],
+    ['Delete fix-x from the remote.', 'a branch'], ['Delete `fix-x` on origin.', 'a branch'],
+    ['Clean up fix/x and its worktree.', 'a branch and a worktree'], ['Clean up fix-x and its worktree.', 'a branch and a worktree']])
+    assert.equal(relay(promes, rest), refusalOf(what), `refused: ${rest}`);
+  // Review 13 (P4): a keep sentence with a name after the noun or a comma list; files and the worktree; other names.
+  for (const rest of ['Keep the branch fix/x and its worktree. When the benchmark finishes, delete it.',
+    'Keep the branch `fix/x` and its worktree. Please delete it if empty.', 'Keep the branch fix-x and the worktree. When the benchmark finishes, delete it.',
+    'Keep the branch, its worktree and the plan. When the benchmark finishes, delete it.',
+    'Keep the branch fix/x, its worktree and the plan. When the benchmark finishes, delete it.',
+    'Remove node_modules locally and reinstall.', 'Remove node_modules on the remote server.', 'Delete notes_1.md locally.',
+    'Delete scratch-2.txt on origin.', 'Do not delete fix-x on origin.', 'Clean up test/fixtures and the worktree before the commit.',
+    'Do not clean up fix/x and its worktree.'])
+    assert.equal(relay(promes, rest), undefined, `no request: ${rest}`);
+  for (const rest of ['Remove the worktree.', 'Delete .review13-probe.mjs and the worktree.', 'Delete notes_1.md and the worktree folder.',
+    'Remove scratch-2.txt and the worktree at the end.', 'Delete `notes_1.md` and its worktree.'])
+    assert.equal(relay(names.keepBranch, rest), undefined, `a file and the worktree: ${rest}`);
+  assert.equal(relay(names.keepBranch, 'Delete fix-x and the worktree.'), refusalOf('a branch'), 'a branch name and the worktree');
   for (const approval of [names.enNot, names.enAsk])
     assert.equal(relay(approval, 'Delete the branch.'), refusalOf('a branch'), `names nothing: ${approval}`);
   for (const approval of [names.ask, names.askOr])
@@ -544,7 +566,12 @@ await check('item 7: a relay that adds a branch or worktree deletion that the ap
     `Merge our ${'changes from '.repeat(6000)}a/b into main, then delete it`, `Delete ${'a/'.repeat(30000)}b and its worktree`,
     // Review 12: the keep check with a long object list and many nouns after it; gh pr merge with many negation words.
     `Keep the branch ${'and the branch '.repeat(6000)}. Then delete it`, `Keep the worktree, ${'merge a/b into main, '.repeat(4000)}. Then delete it`,
-    `gh pr merge ${'not '.repeat(20000)}-d`, `${'gh pr merge x '.repeat(6000)}-d`]) {
+    `gh pr merge ${'not '.repeat(20000)}-d`, `${'gh pr merge x '.repeat(6000)}-d`,
+    // Review 13: keep lists with names and commas, remote words after names, clean up names, files and the worktree.
+    `Keep the branch${', the branch'.repeat(6600)}. Then delete it`, `Keep the branch ${'a/b, '.repeat(16000)}. Then delete it`,
+    `gh pr merge ${'not x '.repeat(13000)}-d`, `${'delete a1 '.repeat(8000)}on origin`, `${'delete a1 locally and '.repeat(3500)}x`,
+    `Delete ${'a-'.repeat(40000)} on origin`, `${'clean up a/b '.repeat(6000)}and its worktree`, `Delete ${'a.b'.repeat(26000)}.md and the worktree`,
+    `Delete \`${'x'.repeat(80000)}.md and the worktree`]) {
     const started = performance.now(); relay(promes, rest);
     assert.ok(performance.now() - started < 1000, `the check stays fast (${rest.slice(0, 12)}…)`);
   }

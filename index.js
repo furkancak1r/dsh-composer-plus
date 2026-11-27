@@ -10550,20 +10550,31 @@ const CLEAN_ASK = new RegExp(String.raw`\b${CLEAN_UP} +(?:${ASK_DET} +){0,3}(?:$
 // origin": a name with "/" and a remote word is a branch.
 const DELETE_IT = new RegExp(String.raw`\b(?:${ASK_VERB}) +(?:it|them)\b(?: +(?:and|&) +${askObject}${ASK_END})?`, 'gi');
 const DELETE_REMOTE = new RegExp(String.raw`\b(?:${ASK_VERB}) +${ASK_NAME} +(?:locally|remotely|on +(?:origin|the +remote|remote))\b`, 'gi');
+// A branch name: a name with "/", "-", "_" or a digit, or in backticks, that does not end in a file extension; a file
+// name ends in one (review 13: "Delete notes_1.md and the worktree" asks for no branch).
+const BRANCH_NAME = String.raw`(?:${OBJECT_NAME}|\x60[^\x60]{1,200}\x60)(?<!\.[a-z]{1,5}\x60?)`;
+const FILE_NAME = String.raw`(?:[\w./-]{1,200}|\x60[^\x60]{1,200}\x60)(?<=\.[a-z]{1,5}\x60?)(?![\w./-])`;
+const WORKTREE_END = String.raw`worktrees?(?: +(?:folders?|director(?:y|ies)))?${ASK_END}`;
 const COMMAND_ASKS = [
   [new RegExp(String.raw`\b(?:${ASK_VERB}) +(?:the +)?[^ ;,]{0,200}\.worktrees\/`, 'gi'), { worktree: true }],
   [DELETE_REMOTE, { branch: true }],
-  // A name (with "/", "-", "_" or a digit, or in backticks) and its worktree: "Delete fix/x and its worktree", "Delete
-  // fix-x and its worktree folder", "Delete `fix/x` and the worktrees" (review 11, 12).
-  [new RegExp(String.raw`\b(?:${ASK_VERB}) +(?:${OBJECT_NAME}|\x60[^\x60]{1,200}\x60) +(?:and|&) +(?:its|the) +worktrees?(?: +(?:folders?|director(?:y|ies)))?${ASK_END}`, 'gi'), { branch: true, worktree: true }],
+  // A branch name and a remote word before the clause end: "Delete fix-x locally and on origin", "Delete fix_2 from
+  // origin" (review 13); not "Remove node_modules locally", "Remove node_modules on the remote server" or a file name.
+  [new RegExp(String.raw`\b(?:${ASK_VERB}) +${BRANCH_NAME} +(?:locally +(?:and|&) +)?(?:remotely|(?:on|from) +(?:origin|the +remote|remote))(?=${CLAUSE_END})`, 'gi'), { branch: true }],
+  // A branch name and its worktree: "Delete fix/x and its worktree", "Delete fix-x and its worktree folder", "Delete
+  // `fix/x` and the worktrees", "Clean up fix/x and its worktree" (review 11, 12, 13; clean up only with "its": "Clean
+  // up test/fixtures and the worktree" is about files). A file name and the worktree asks only for the worktree.
+  [new RegExp(String.raw`\b(?:(?:${ASK_VERB}) +${BRANCH_NAME} +(?:and|&) +(?:its|the)|${CLEAN_UP} +${BRANCH_NAME} +(?:and|&) +its) +${WORKTREE_END}`, 'gi'), { branch: true, worktree: true }],
+  [new RegExp(String.raw`\b(?:${ASK_VERB}) +${FILE_NAME} +(?:and|&) +(?:its|the) +${WORKTREE_END}`, 'gi'), { worktree: true }],
   [/\bgit +branch +(?:-d|--delete)(?![\w-])/gi, { branch: true }],
   [/\bgit +push +(?:[^ ;,]+ +){0,3}?(?:-d|--delete)(?![\w-])/gi, { branch: true }],
   [/\bgit +push +[^ ;,]+ +:[^ ;,]/gi, { branch: true }],
   [/\bgit +worktree +(?:remove|prune)\b/gi, { worktree: true }],
   // gh pr merge -d|--delete-branch: "Delete the local and remote branch after merge" (gh pr merge --help; review 11).
-  // Not after without, not, never or no on the way ("… without --delete-branch", review 12); the [\w-] bounds keep an
-  // option such as --no-edit from counting as a negation.
-  [/\bgh +pr +merge\b(?:(?!(?<![\w-])(?:without|not|never|no)(?![\w-]))[^;\n]){0,200}?(?<![\w-])(?:-d|--delete-branch)(?![\w-])/gi, { branch: true }],
+  // Not when without, not, never or no stands right before the option, with at most one word between ("without
+  // --delete-branch", "not with --delete-branch", "do not add -d"; review 12, 13: "--body 'no changes' --delete-branch"
+  // asks). The [\w-] bound keeps an option such as --no-edit from counting as a negation.
+  [/\bgh +pr +merge\b[^;\n]{0,200}?(?<![\w-])(?:-d|--delete-branch)(?![\w-])(?<!(?<![\w-])(?:without|not|never|no)(?: +[a-z]{1,10})? +(?:-d|--delete-branch))/gi, { branch: true }],
   // At most 8 options of at most 20 characters, from a word start (review 4: `rm -rm -rm …` was quadratic).
   [/(?<![\w-])rm +(?:-\w{1,20} +){1,8}[^ ;,]*\.worktrees\b/gi, { worktree: true }],
   // The merge-main skill deletes the merged branch and its worktree: $merge-main, /merge-main, merge-main (not
@@ -10628,14 +10639,15 @@ const nounsOf = (cmd) => {
 // benchmark finishes, delete it."; "Keep the tests green, merge the branch … Then delete it." asks).
 const IT_START = /^ *(?:[-+•]|\d{1,3}[.)])? *(?:(?:when|after|once|before|as|at|if\b(?![^,.;:]{0,80}\b(?:a|an|any|some)\b))\b[^,.;:]{0,80}, *)?(?:(?:then|and|also|finally|afterwards|next|lastly|please),? +){0,2}/i;
 // The keep sentence: keep or leave, the determiners of a direct object, one name (with "/", in backticks, or one plain
-// word with "." or "-": "Keep the release branch", "Keep the 1.32.1 branch"), "branch(es)" or "worktree(s)" and an
-// optional second one after "and" ("Keep your branch and its worktree"; review 10, 11, 12). The "it" of the next
+// word with "." or "-": "Keep the release branch", "Keep the 1.32.1 branch"), "branch(es)" or "worktree(s)", each
+// with an optional name after it (NOUN_NAME), and at most two more after "and" or "," ("Keep your branch and its
+// worktree", "Keep the branch fix/x and its worktree", "Keep the branch, its worktree and the plan"; review 10-13). The "it" of the next
 // sentence gets no noun only when the last noun of the keep sentence lies inside this match: "Keep the branch on
 // origin. When …, delete it." asks nothing, while "Keep the worktree, merge the branch into main. Then delete it." and
 // "Keep the branch protection rules, merge the branch …" ask (review 12: the last noun is the merged branch). It is
 // tested on the cleaned sentence (`cmd`: Markdown * left out, spaces folded), and its list mark takes its spaces in one
 // bounded group (review 11: a line that started with 80 000 spaces took 2.9 s).
-const KEEP_SENTENCE = new RegExp(String.raw`^ *(?:(?:[-+•]|\d{1,3}[.)]) *)?(?:keep|leave) +(?:${ASK_DET} +){0,3}(?:(?:${ASK_NAME}|\x60[^\x60]{1,200}\x60|[\w.-]{1,100}) +)?(?:branch(?:es)?|worktrees?)(?: +(?:and|&) +(?:${ASK_DET} +){0,3}(?:branch(?:es)?|worktrees?))?`, 'i');
+const KEEP_SENTENCE = new RegExp(String.raw`^ *(?:(?:[-+•]|\d{1,3}[.)]) *)?(?:keep|leave) +(?:${ASK_DET} +){0,3}(?:(?:${ASK_NAME}|\x60[^\x60]{1,200}\x60|[\w.-]{1,100}) +)?(?:branch(?:es)?|worktrees?)(?:${NOUN_NAME})?(?:(?: *,| +(?:and|&))(?: +(?:and|&))? +(?:${ASK_DET} +){0,3}(?:branch(?:es)?|worktrees?)(?:${NOUN_NAME})?){0,2}`, 'i');
 /** The kinds of the last noun of the sentence `cmd` (for an "it" at the start of the next sentence): none when that
  * noun lies inside a KEEP_SENTENCE match. */
 const lastNounKinds = (cmd) => {
