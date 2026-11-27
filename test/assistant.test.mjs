@@ -504,14 +504,14 @@ assert.ok(rules.includes('\n- When a task tells an agent to save files outside t
 // 2026-11-18: a copy with the same version was not seen: the line compares the code (sha256 of index.js), not the version.
 assert.doesNotMatch(rules, /still runs Composer Plus|code on disk changed/, 'no restart line while the running code is the code on disk');
 // 2026-11-25: the assistant told the user once and never asked for the restart again: the line asks for one to-do.
-const versionLine = /\n- Composer Plus 99\.0\.0 is on disk, but this dsh still runs Composer Plus \d+\.\d+\.\d+\S*: its new rules and checks work only after a dsh restart\. Do not write that they work now; tell the user once that dsh needs a restart and add one owner user to-do "Senden: DSH'yi yeniden başlat" \(once; remove it after the restart\)\.$/;
+const versionLine = /\n- Composer Plus 99\.0\.0 is on disk, but this dsh still runs Composer Plus \d+\.\d+\.\d+\S*: its new rules and checks work only after a dsh restart\. Do not write that they work now; tell the user once that dsh needs a restart and add one owner user to-do "Senden: DSH'yi yeniden başlat" \(English: "For you: restart DSH"; once; remove it after the restart\)\.$/;
 onDisk = '99.0.0';
 // A release can change only other Host files (tether/gateway/server.mjs, backup.mjs): the version alone shows the line.
 assert.match(section.text({ agent: assistant }), versionLine, 'a newer version, the same index.js: the restart line with its version');
 codeOnDisk = true;
 assert.match(section.text({ agent: assistant }), versionLine, 'a newer version and other code: the line with its version');
 onDisk = undefined;
-assert.match(section.text({ agent: assistant }), /\n- The Composer Plus code on disk changed after this dsh started \(it runs Composer Plus \d+\.\d+\.\d+\S*\): its new rules and checks work only after a dsh restart\. Do not write that they work now; tell the user once that dsh needs a restart and add one owner user to-do "Senden: DSH'yi yeniden başlat" \(once; remove it after the restart\)\.$/, 'the same version, other code: the restart line');
+assert.match(section.text({ agent: assistant }), /\n- The Composer Plus code on disk changed after this dsh started \(it runs Composer Plus \d+\.\d+\.\d+\S*\): its new rules and checks work only after a dsh restart\. Do not write that they work now; tell the user once that dsh needs a restart and add one owner user to-do "Senden: DSH'yi yeniden başlat" \(English: "For you: restart DSH"; once; remove it after the restart\)\.$/, 'the same version, other code: the restart line');
 assert.equal(section.text({ agent: agents.get('s-web') }), '', 'only in the assistant chat');
 codeOnDisk = false;
 // codeChanged: one sha256 of the files (index.js, then client.js) now against the one at load. Each change has another

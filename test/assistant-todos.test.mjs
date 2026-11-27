@@ -396,6 +396,10 @@ assert.deepEqual(reread.of('s-a').map((i) => [i.text, i.owner]), [['Ece Hanım i
   assert.deepEqual(h.store.of('s-a').map((i) => i.id), ['bbbbbbbb', 'cccccccc'], 'after the restart: only the owner user item with the exact text goes');
   assert.deepEqual(h.store.of('s-b'), [], 'in each chat');
   assert.deepEqual(JSON.parse(await readFile(join(rdir, 'assistant-todos.json'), 'utf8')).lists['s-a'].map((i) => i.id), ['bbbbbbbb', 'cccccccc'], 'saved');
+  // Review 15 (P4): the English item of an English user goes too.
+  await writeFile(join(rdir, 'assistant-todos.json'), JSON.stringify({ lists: { 's-a': [{ id: 'eeeeeeee', text: 'For you: restart DSH', owner: 'user', created: 4 }, ...others] } }));
+  h = host(false); await h.ready; await h.restarted;
+  assert.deepEqual(h.store.of('s-a').map((i) => i.id), ['bbbbbbbb', 'cccccccc'], 'after the restart: the English item goes too');
   await rm(rdir, { recursive: true, force: true });
 }
 

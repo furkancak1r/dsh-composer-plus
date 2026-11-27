@@ -525,6 +525,68 @@ await check('item 7: a relay that adds a branch or worktree deletion that the ap
     assert.equal(relay(approval, 'Delete the branch.'), undefined, `the branch is named: ${approval}`);
     assert.equal(relay(approval, 'Delete the branch and remove its worktree.'), refusalOf('a worktree'), `the worktree is not named: ${approval}`);
   }
+  // Review 14 (P3): "along with", "as well as", "and then" before the second object; ".x" in a version name is no file
+  // extension; a file noun without an extension and the worktree. (P4): GitHub, more name forms.
+  for (const [rest, what] of [['Delete the branch along with its worktree.', 'a branch and a worktree'],
+    ['Delete the branch as well as its worktree.', 'a branch and a worktree'], ['Delete the branch and then the worktree.', 'a branch and a worktree'],
+    ['Delete fix/x along with its worktree.', 'a branch and a worktree'], ['Clean up the branch together with its worktree.', 'a branch and a worktree'],
+    ['Merge the branch into main, then delete it along with its worktree.', 'a branch and a worktree'],
+    ['Merge release/1.32.x into main, then delete it.', 'a branch'], ['Merge `release/1.x` into main, then delete it.', 'a branch'],
+    ['Delete release-1.x on origin.', 'a branch'], ['Delete fix/x from GitHub.', 'a branch'], ['Delete fix-x from GitHub.', 'a branch'],
+    ['Delete fix/x locally and its worktree.', 'a branch and a worktree'], ['Delete fix-x on origin and its worktree.', 'a branch and a worktree'],
+    ['Delete the branch locally and on origin and its worktree.', 'a branch and a worktree'],
+    ['Delete fix-x, fix-y and their worktrees.', 'a branch and a worktree'], ['Delete fix/x and fix/y and their worktrees.', 'a branch and a worktree'],
+    ['Delete the scratch files and the worktree.', 'a worktree'], ['Remove the temp files and the worktree at the end.', 'a worktree'],
+    ['Delete the scratch script and its worktree.', 'a worktree'], ['Delete node_modules and the worktree.', 'a worktree']])
+    assert.equal(relay(promes, rest), refusalOf(what), `refused: ${rest}`);
+  for (const rest of ['Delete release/1.32.x and its worktree.', 'Delete release-2.x and its worktree.', 'Delete `release/1.x` and the worktree.'])
+    assert.equal(relay(names.keepBranch, rest), refusalOf('a branch'), `a version name is a branch: ${rest}`);
+  for (const rest of ['Delete the scratch files and the worktree.', 'Delete node_modules and the worktree.'])
+    assert.equal(relay(names.keepBranch, rest), undefined, `files and the worktree: ${rest}`);
+  // Review 14 (P4): a negation up to two words before the gh pr merge option; node_modules; a keep sentence with a name.
+  for (const rest of ['Then run gh pr merge 12 --squash but do not add the -d option.', 'Then run gh pr merge 12 --squash but do not pass the --delete-branch flag.',
+    'Run gh pr merge 12 --squash, but don\'t add --delete-branch.', 'Run gh pr merge 12 --squash and don\'t pass -d.',
+    'Remove node_modules from origin.', 'Remove node_modules from the remote before the deploy.',
+    'Keep fix/x and its worktree. When the benchmark finishes, delete it.', 'Keep `fix/x` and its worktree. When the benchmark finishes, delete it.',
+    // Review 14: no request next to the new rules.
+    'Remove the debug logs and the branch badge.', 'Remove the files from the branch and the worktree.', 'Delete the scratch files but keep the worktree.',
+    'Remove the comment about the branch and the worktree.', 'Delete the logs, then merge the branch.', 'Remove node_modules and the worktree cache.',
+    'Do not delete the scratch files or the worktree.', 'Delete the files and the branch protection rules.', 'Clean up fix/x and the worktree.'])
+    assert.equal(relay(promes, rest), undefined, `no request: ${rest}`);
+  // Review 15 (P3): other joins, plain words, possessives and quotes in the object, words after it, "temporary folder",
+  // a negation inside a leading condition clause; (P4) git options, rm "--", merge names, GitHub.
+  for (const [rest, what] of [['Delete the branch plus its worktree.', 'a branch and a worktree'], ['Delete the branch and also its worktree.', 'a branch and a worktree'],
+    ['Delete the branch, then the worktree.', 'a branch and a worktree'], ['Delete the branch, its worktree and the plan.', 'a branch and a worktree'],
+    ['Delete the branch fix/x, then its worktree.', 'a branch and a worktree'], ['Delete the fix/x and fix/y branches.', 'a branch'],
+    ['Delete the logs and the worktree.', 'a worktree'], ['Delete the release branch.', 'a branch'], ['Delete the PR branch.', 'a branch'],
+    ['Remove the temporary worktree.', 'a worktree'], ['Delete the source branch and its worktree.', 'a branch and a worktree'],
+    ["Delete the branch's worktree.", 'a worktree'], ["Remove fix/x's worktree.", 'a worktree'], ["Delete the branch 'fix/x' and its worktree.", 'a branch and a worktree'],
+    ["Delete 'fix-x' on origin.", 'a branch'], ['Delete the branch immediately.', 'a branch'], ['Delete the branch right away.', 'a branch'],
+    ['Delete the branch — it is merged.', 'a branch'], ['Delete the branch because it is merged.', 'a branch'], ['Delete the branch via the GitHub UI.', 'a branch'],
+    ['Delete the branch in GitHub.', 'a branch'], ['Delete the worktree of fix/x.', 'a worktree'], ['Delete the worktree for fix/x.', 'a worktree'],
+    ['Delete the branch at the end.', 'a branch'], ['Delete the branch as the last step.', 'a branch'],
+    ['Delete the branch and its temporary folder.', 'a branch and a worktree'], ['Remove the temporary folder .worktrees/fix-x.', 'a worktree'],
+    ['Delete its temporary folder (.worktrees/fix-x).', 'a worktree'], ["If the tests don't fail, delete the branch.", 'a branch'],
+    ['If the push did not fail, delete the branch and its worktree.', 'a branch and a worktree'], ['When the review does not find a P1, delete the branch.', 'a branch'],
+    ['Without waiting for CI, delete the branch.', 'a branch'], ['Run git -C ~/repo branch -D fix/x.', 'a branch'], ['Run git -C ~/repo push origin --delete fix/x.', 'a branch'],
+    ['Run git -C ~/repo worktree remove --force fix-x.', 'a worktree'], ['Run git branch -q -D fix/x.', 'a branch'], ['Run git branch --force --delete fix/x.', 'a branch'],
+    ['Run rm -rf -- .worktrees/fix-x.', 'a worktree'], ['Merge fix/x to main, then delete it.', 'a branch'], ['Merge fix-x into main, then delete it.', 'a branch'],
+    ['Merge release-2 into main and push main. Then delete it.', 'a branch'], ['Merge `release/1.32.x` into main, then delete it.', 'a branch'],
+    ['Delete fix/x on GitHub.', 'a branch'], ['Use the merge-main skill.', 'a branch and a worktree'], ['Run merge-main now.', 'a branch and a worktree'],
+    ['Merge into main with merge-main.', 'a branch and a worktree'], ["merge-main ile main'e al.", 'a branch and a worktree'], ['Bitince merge-main çalıştır.', 'a branch and a worktree']])
+    assert.equal(relay(promes, rest), refusalOf(what), `refused: ${rest}`);
+  for (const rest of ['Delete fix/x and remove its worktree.', 'Delete fix/x, then remove its worktree.', 'Delete renovate/node-20.x and its worktree.'])
+    assert.equal(relay(names.keepBranch, rest), refusalOf('a branch'), `the branch is not named: ${rest}`);
+  for (const rest of ['Remove node_modules from the remote.', 'Remove __pycache__ from origin.', 'The merge-main skill is not part of this task.',
+    'Furkan runs merge-main himself later.', 'Then run gh pr merge 12 --squash --delete-branch=false.', 'Delete test/output.json locally.',
+    'Delete scripts/tmp-probe.mjs locally before the commit.', 'Delete test/output.json on origin.', 'Remove the branch at the top of the card.',
+    'Remove the branch as a sort key in the Task board.', 'Run git worktree prune after the merge.',
+    // Review 15: no request next to the new rules.
+    'Remove the release branch badge.', 'Remove the default branch setting.', 'Remove the feature branch label from the header.',
+    'Remove the temporary folder setting from the README.', "Remove the branch's tooltip.", 'Remove the branch tooltip, then the worktree badge.',
+    'Run the tests, then report the merge-main result.', 'Do not run git -C ~/repo branch -D fix/x.', 'Without deleting the branch, merge into main.',
+    'If you merge, do not delete the branch.', 'If the branch is not merged, do not delete it.', 'Merge the changes to main, then delete it.'])
+    assert.equal(relay(promes, rest), undefined, `no request: ${rest}`);
   for (const rest of [`${'delete '.repeat(20000)}\n${' \t'.repeat(20000)}remove\n${'push '.repeat(20000)}`, 'a'.repeat(50000), `delete ${'a'.repeat(50000)}`,
     // Review 6: 5000 “ marks, not 20 000: looseRelay's strips (the same on main) are slow on them (plan: open item).
     `${'Delete the branch'.repeat(3000)} ${' '.repeat(30000)}and`, `${'“'.repeat(5000)}x`, `rm -rf ${'.'.repeat(50000)}`, `git push ${'x '.repeat(20000)}`,
@@ -571,7 +633,17 @@ await check('item 7: a relay that adds a branch or worktree deletion that the ap
     `Keep the branch${', the branch'.repeat(6600)}. Then delete it`, `Keep the branch ${'a/b, '.repeat(16000)}. Then delete it`,
     `gh pr merge ${'not x '.repeat(13000)}-d`, `${'delete a1 '.repeat(8000)}on origin`, `${'delete a1 locally and '.repeat(3500)}x`,
     `Delete ${'a-'.repeat(40000)} on origin`, `${'clean up a/b '.repeat(6000)}and its worktree`, `Delete ${'a.b'.repeat(26000)}.md and the worktree`,
-    `Delete \`${'x'.repeat(80000)}.md and the worktree`]) {
+    `Delete \`${'x'.repeat(80000)}.md and the worktree`,
+    // Review 14: words before "and the worktree", "along with", name lists, version names, gh pr merge negations.
+    `delete ${'abc '.repeat(20000)}and the worktree`, 'delete a b c d '.repeat(5000), `remove ${'a, '.repeat(26000)}and the worktree`,
+    `delete the branch ${'along with the branch '.repeat(3600)}x`, `delete ${'a-1, '.repeat(16000)}and their worktrees`,
+    `delete ${'a-1 locally and on origin and '.repeat(2500)}its worktree`, `remove ${'node_modules, '.repeat(5700)}from origin`,
+    `Merge ${'a/1.x'.repeat(16000)} into main, then delete it`, `Keep ${'fix/x and '.repeat(8000)}its worktree. Then delete it`,
+    `gh pr merge ${"don't add the ".repeat(5700)}-d`,
+    // Review 15: plain words and quotes before the noun, joins, git options, condition clauses, merge-main words.
+    `delete the ${'release '.repeat(10000)}branch`, `delete the branch${', then the branch'.repeat(4500)}`, `delete 'fix-x${"'".repeat(80000)} on origin`,
+    `git ${'-c x=y '.repeat(11000)}branch -d x`, `git branch ${'-q '.repeat(26000)}-d`, `If ${"don't ".repeat(13000)}x, delete the branch`,
+    `${'run the '.repeat(10000)}merge-main`, `${'merge-main '.repeat(7000)}ile`, `Remove ${'a '.repeat(30000)}.worktrees/x`, `rm ${'-- '.repeat(26000)}.worktrees`]) {
     const started = performance.now(); relay(promes, rest);
     assert.ok(performance.now() - started < 1000, `the check stays fast (${rest.slice(0, 12)}…)`);
   }
