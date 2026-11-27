@@ -368,6 +368,12 @@ find(dTree, (n) => n.t === 'button' && n.p.className === 'cp-st-link')[0].p.onCl
   // A newer summary (Get summary's answer, a morning summary) comes while the window is closed: still closed.
   summary = { at: NOW + 11, show: true, projects: [{ project: 'acme-web', text: 'Newer.' }] }; await store.load('s-assistant');
   assert.equal(summaryWin(panel()), undefined, 'a new summary opens no window');
+  // The window is open when the summary goes (a read on the next day): it closes, and the next summary does not open it.
+  find(panel(), (n) => n.p?.['data-composer-plus-summary-open'] !== undefined)[0].p.onClick(); assert.ok(summaryWin(panel()), 'open');
+  summary = { at: NOW - 86400000 * 2, show: true, projects: [{ project: 'acme-web', text: 'Two days ago.' }] }; await store.load('s-assistant');
+  panel(); assert.equal(summaryWin(panel()), undefined, 'no summary: the window closes');
+  summary = { at: NOW + 12, show: true, projects: [{ project: 'acme-web', text: 'Today again.' }] }; await store.load('s-assistant');
+  assert.ok(find(panel(), (n) => n.p?.className === 'cp-st-summary')[0], 'the row again'); assert.equal(summaryWin(panel()), undefined, 'the next summary opens no window');
   store.hideSummary('s-assistant');
   summary = { at: NOW, projects: [{ project: 'acme-web', text: 'Login page done.' }] }; await store.load('s-assistant'); rt.clear();
 }
@@ -686,13 +692,17 @@ const groupBtn = (tr, g) => find(tr, (n) => n.t === 'button' && n.p['data-group'
   statuses.set('s-assistant', { running: false });
   find(draw().tr, (n) => n.p?.['data-composer-plus-canvas-open'] !== undefined)[0].p.onClick(); draw(); effectsNow();
   assert.ok(draw().cv, 'open again');
-  // The summary card shows whole on the canvas (no grip, no max-height).
+  // The summary row on the canvas's Summary island: a click opens the same summary window (one card per project).
   {
     // A new summary time: the same time as the stored one opens nothing.
     summary = { at: NOW + 2, show: true, projects: [{ project: 'acme-web', text: 'Login page done.' }] }; await panelProps.store.load('s-assistant');
+    const winOf = () => find(draw().tr, (n) => n.portal?.t?.name === 'SummaryDialog')[0];
     const sc = find(draw().cvTree, (n) => n.p?.className === 'cp-st-summary')[0];
-    assert.ok(sc, 'the summary card on the canvas'); assert.equal(sc.p.style, undefined, 'no max-height on the canvas');
-    assert.equal(find(draw().cvTree, (n) => n.p?.['data-composer-plus-summary-grip'] !== undefined).length, 0, 'no grip on the canvas');
+    assert.ok(sc, 'the summary row on the canvas'); assert.equal(winOf(), undefined, 'no window by itself on the canvas');
+    sc.p.onClick({ target: { closest: () => null } });
+    const w = winOf(); assert.ok(w, 'a click on the canvas summary row opens the summary window');
+    assert.equal(find(w.portal.t(w.portal.p), (n) => n.p?.className === 'cp-sm-card').length, 1);
+    w.portal.p.onClose(); assert.equal(winOf(), undefined, 'closed');
     panelProps.store.hideSummary('s-assistant'); summary = { at: NOW, projects: [{ project: 'acme-web', text: 'Login page done.' }] };
   }
   // Back to the chat: a real button with its text.

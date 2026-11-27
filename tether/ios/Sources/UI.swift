@@ -4632,6 +4632,8 @@ struct StatusSheet: View {
             }
             .task { await load() }
             .sheet(isPresented: $summaryOpen) { if let s = view?.summary { SummaryCards(at: s.at, projects: s.projects) } }
+            // The summary went (a read on the next day): the cards close (the Mac's window closes too), no empty sheet.
+            .onChange(of: view?.summary == nil) { _, gone in if gone { summaryOpen = false } }
             // While a task runs, read again every 5 s (the web panel's STATUS_POLL_MS); while the Mac translates the result
             // lines, every 3 s (the web panel's STATUS_GAP_MS) until it says that it is done. A failed read ends it.
             .task(id: view.map { $0.live.contains { $0.state == "running" } || $0.translating } ?? false) {

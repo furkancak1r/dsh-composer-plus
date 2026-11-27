@@ -3625,7 +3625,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       + `[${TODOS_ATTR}] .cp-st-time[data-refreshing="true"]{font-size:12px;font-weight:500;color:var(--dsw-alias-state-business-primary)}`
       + `[${TODOS_ATTR}] .cp-st-body[data-refreshing="true"] > :not(.cp-st-summary){opacity:.4;transition:opacity .15s}`
       // The previous summary can wait up to 5 min: dimmed by an AA color, not by opacity (.4 gave 1.8–3.7:1).
-      + `[${TODOS_ATTR}] .cp-st-old[data-old="true"],[${TODOS_ATTR}] .cp-st-old[data-old="true"] .cp-st-link{color:var(--dsw-alias-label-secondary)}`
+      + `[${TODOS_ATTR}] .cp-st-old[data-old="true"]{color:var(--dsw-alias-label-secondary)}`
       + `[${TODOS_ATTR}] .cp-st-spin{flex:none;box-sizing:border-box;width:12px;height:12px;border:2px solid var(--dsw-alias-state-business-primary);border-right-color:transparent;border-radius:50%;animation:cp-st-spin .8s linear infinite}`
       + `[${TODOS_ATTR}] .cp-st-wait{display:flex;align-items:center;gap:6px;margin:0 0 4px;color:var(--dsw-alias-label-secondary)}[${TODOS_ATTR}] .cp-st-note{margin:0 0 4px;font-size:12px;color:var(--dsw-alias-label-tertiary)}`
       + `[${TODOS_ATTR}] .cp-st-skel{display:block;height:10px;margin-top:8px;border-radius:4px;background:var(--dsw-alias-border-l1,rgba(127,127,127,.25));animation:cp-st-pulse 1s ease-in-out infinite alternate}[${TODOS_ATTR}] .cp-st-skel + .cp-st-skel{width:60%}`
@@ -4436,7 +4436,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
           waiting ? React.createElement('p', { className: 'cp-dc-sub' }, t('status.summaryWaiting')) : null,
           React.createElement('ul', { className: 'cp-sm-cards', role: 'list' }, summary.projects.map((p, i) => {
             const go = link?.(p.project);
-            return React.createElement('li', { key: `${i}|${p.project}`, className: 'cp-sm-card', 'data-summary-project': p.project },
+            return React.createElement('li', { key: `${i}|${p.project}`, className: 'cp-sm-card' },
               React.createElement('h3', null, go === undefined ? p.project : React.createElement('button', { type: 'button', className: 'cp-sm-link', onClick: go }, p.project)),
               React.createElement('p', null, p.text));
           }))));

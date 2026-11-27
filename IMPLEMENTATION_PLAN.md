@@ -85,7 +85,12 @@ tether/FEATURES.md, test/*.mjs, scripts/demo-card-stack.mjs, package.json (test:
   - Passing: `npm test` exit 0; iOS 129 tests, 0 failures (testSummaryCards); browser-summary-cards, browser-status-refresh,
     browser-assistant-todos PASS on 0.2.0-rc.2, 0.2.1-rc.2, 0.2.2-rc.5; browser-status-canvas, browser-card-stack PASS x3.
   - Decision taken (Decision 2): the window opens only from a click (row or open icon); a new summary opens only the row.
-  - Open: phase 5 (review-guard rounds), 6 (merge into main, push, CI), 7 (screenshots of the merged main).
+  - Merged origin/main ee06f990 (fix/hide-quiet-only-turns) in 4472823a: tether/FEATURES.md rows and plan sections kept
+    from both sides, llms.txt rebuilt. iOS: one run had testDamonQuietTurnScreen red (" [quiet]" vs ""; a test from main,
+    not changed here); the next full run and 10 repeats of that test passed: not reproduced, not verified as flaky.
+  - Review 1 (4472823a): P1 0, P2 0, P3 1, P4 4; all fixed in the next commit (canvas row click test, guard test red
+    without the guard, .cp-sm-link contrast, dead selector, unused attribute, Tether sheet closes when the summary goes).
+  - Open: review round 2 (no P1/P2 needed; fix P3/P4 of the last round), merge into main, push, CI, screenshots.
 
 # Quiet turns leave no card, and small tasks start quietly (branch fix/hide-quiet-only-turns, 2026-11-27)
 
