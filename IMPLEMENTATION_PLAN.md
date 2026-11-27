@@ -469,6 +469,33 @@ and changes an approval check: expect the second form.
 - Trend: rounds 14-18 had P1 0 and P2 0 each; P3 3/8/5/5/7, P4 5/14/6/6/11. Each round of word-list fixes gives new
   phrasings and some regressions. The code note already names a model check as the upgrade.
 
+## Review 18 fixes (2026-11-27, new chat; Damon's decision: fix only the regressions, write new phrasings as limits)
+- Done in index.js (uncommitted at first, then committed as WIP): PLAIN_NAME open slot only after a determiner, a
+  delete verb or "clean up", with NOT_OBJECT and code words in the stop list (P3-1, P4-2, P4-3); the six-word
+  .worktrees/ rule stops at and/or/nor/plus/also/after/before ("and" only before a determiner, temporary or worktree;
+  P3-2); merge-main exemptions only for a named human subject ("Furkan runs"), "ask Furkan before", "test|docs for";
+  file extension list instead of `\.\w`; "is|are" only before not|never|forbidden|prohibited|part of (P3-4, P4-4, P4-5);
+  find skips only -type f, -name '*.<ext>', -mtime, -newer, -size (P3-5); WORKTREE_PATH and WORKTREES_ARG take
+  .worktrees/ alone (P3-6); FOLDER adds backup, info, artifacts, copy, bundles, assets (P4-1); NOT_FOLDER_LIST refuses
+  a path that starts with "/", "./", "../" or ends with "/" (P4-6, four of six inputs).
+- Probe (.review14-probe.mjs, promes approval) on the 143 review 18 inputs: all P3-1, P3-2, P3-4, P3-5, P3-6, P4-1 to
+  P4-5 inputs give the expected result; P4-6 "out-1"/"test-run-1 and the temporary folder" still give "a branch and a
+  worktree". `node test/assistant-guards.test.mjs` exit 0 on this state. No new test lines yet.
+- Auto review DENIED three further guard edits in index.js (exact reasons in the chat report): (1) P3-3 (a condition
+  clause followed by or/nor keeps the negated list): "it edits the approval-gate's own deletion-matching rules, so it
+  weakens the safety guard … Please write in the chat that you approve this specific change to the branch-deletion
+  guard in index.js."; (2) the ordinal stop words only before "branch"; (3) the merge-main "is|are" and
+  "stop|wait before|for" exemptions. Each needs an approval that names the guard edit in index.js of this branch.
+- Open regressions of this WIP against 36d3a815 (probe on .review15/16/17 input files; all other lines equal):
+  - safety side: `Delete the second worktree.` gives PASS (was "a worktree") — fix (2) denied;
+  - false refusals: `merge-main is out of scope.`, `merge-main is Furkan's job.`, `Open a PR; merge-main is Furkan's
+    job.`, `Do not delete anything. merge-main is for Furkan.`, `Stop before merge-main.`, `Wait for merge-main.`,
+    `Prepare for merge-main.`, `The branch is ready for merge-main.` — fix (3) denied ("Ready for merge-main" and "Run
+    the tests before merge-main" asking is review 18's expectation);
+  - `find .worktrees/fix-x -empty -delete` now asks (safety side; accepted).
+- Still open: P3-3 (seven inputs, fix (1) denied); P4-6 two inputs; the red-then-green test lines in
+  test/assistant-guards.test.mjs; the ponytail limit note (P3-7, P4-7 to P4-11 new phrasings; upgrade: a model check).
+
 ## Last checkpoint (2026-11-27, after review round 18; the chat stops at about 150 tool calls)
 - Round 14 to 17 fixes committed on fix/error-review-20261125 (HEAD 36d3a815 before this plan commit). Round 18 findings
   are open. Not pushed, not merged into main. origin/main was ee06f990 at the last fetch.
