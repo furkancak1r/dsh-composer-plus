@@ -1114,10 +1114,10 @@ func lineImages(_ line: String) -> (rest: String, images: [ReplyImage]) {
 }
 /// client.js `hasImage`: "![" outside inline code (a code span becomes a space).
 func hasImage(_ s: String) -> Bool {
-    guard s.contains("![") else { return false }
+    guard s.range(of: "![", options: .literal) != nil else { return false }
     let ns = s as NSString, out = NSMutableString(string: s)
     for r in codeSpans(s, NSRange(location: 0, length: ns.length)).reversed() { out.replaceCharacters(in: r, with: " ") }
-    return (out as String).contains("![")
+    return out.range(of: "![", options: .literal).location != NSNotFound
 }
 /// client.js `plainText`: links as their text, no `**`, `__` or backticks.
 func replyPlain(_ s: String) -> String {

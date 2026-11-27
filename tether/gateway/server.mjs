@@ -122,6 +122,9 @@ export function tailscaleInfo(bins = TS_BINS) {
   })
 }
 
+/** The request target as a URL, or undefined: `new URL('//', base)` throws, and a throw before the token check would stop
+ * the dsh Host process (dsh's fail-loud handler exits on an unhandled rejection; security review 5). */
+const urlOf = (req) => { try { return new URL(req.url, 'https://x') } catch { return undefined } }
 function reply(res, status, obj) {
   if (res.headersSent || res.destroyed) return
   res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' })
@@ -358,7 +361,7 @@ export function createRelay({ host, port, fp, token, ticketTtlMs = 60e3, onUnaut
     const origin = req.headers.origin
     if (origin !== undefined && origin !== `http://127.0.0.1:${own}`) return false
     const site = req.headers['sec-fetch-site']
-    if (site === 'same-site') return req.method === 'GET' && req.headers['sec-fetch-mode'] === 'navigate' && new URL(req.url, 'http://x').pathname === '/'
+    if (site === 'same-site') return req.method === 'GET' && req.headers['sec-fetch-mode'] === 'navigate' && urlOf(req)?.pathname === '/'
     return site === undefined || site === 'same-origin' || site === 'none'
   }
   const ancestors = ["'self'", ...frameAncestors].join(' ')
@@ -374,7 +377,8 @@ export function createRelay({ host, port, fp, token, ticketTtlMs = 60e3, onUnaut
   const UNPAIRED = ['That Mac removed this one, or the pairing is too old.', 'Remove it in Settings → Composer Plus → Remote computers and pair again.']
   async function onRequest(req, res) {
     if (!trusted(req)) return text(res, 403, 'Forbidden')
-    const url = new URL(req.url, 'http://x')
+    const url = urlOf(req)
+    if (url === undefined) return text(res, 400, 'Bad request')
     const ticket = url.searchParams.get('cp-ticket')
     if (ticket !== null) {
       const exp = tickets.get(ticket)
@@ -918,7 +922,8 @@ export function createGateway(opts = {}) {
   async function onRequest(req, res) {
     const ip = req.socket.remoteAddress
     if (!allowReq(ip)) { logAttempt(ip, null, 'refused', 'rate'); return reply(res, 429, { error: 'rate limited' }) }
-    const path = new URL(req.url, 'https://x').pathname
+    const path = urlOf(req)?.pathname
+    if (path === undefined) { fail(ip); return reply(res, 400, { error: 'bad request' }) }
     if (req.method === 'POST' && path === '/pair') return pair(req, res, ip)
     const dev = auth(req)
     if (!dev) { fail(ip); logAttempt(ip, null, 'refused', 'token'); return reply(res, 401, { error: 'unauthorized' }) }
@@ -1002,7 +1007,7 @@ export function createGateway(opts = {}) {
   function onUpgrade(req, socket, head) {
     const ip = socket.remoteAddress
     if (!allowReq(ip)) { logAttempt(ip, null, 'refused', 'rate'); return socket.end('HTTP/1.1 429 Too Many Requests\r\nConnection: close\r\n\r\n') }
-    if (!computer && new URL(req.url, 'https://x').pathname !== '/api/remote.mux') return socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n')
+    if (!computer && urlOf(req)?.pathname !== '/api/remote.mux') return socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n')
     const dev = auth(req)
     if (!dev) { fail(ip); logAttempt(ip, null, 'refused', 'token'); return socket.end('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n') }
     if (computer) {
@@ -1147,7 +1152,7 @@ export function createGateway(opts = {}) {
   async function onAdmin(req, res) {
     const a = adminServer.address().port
     if (req.headers.host !== '127.0.0.1:' + a && req.headers.host !== 'localhost:' + a) return reply(res, 403, { error: 'bad host' }) // DNS-rebinding guard
-    const path = new URL(req.url, 'http://x').pathname
+    const path = urlOf(req)?.pathname
     if (req.method === 'GET' && path === '/') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); return res.end(readFileSync(join(HERE, 'admin.html'))) }
     if (req.method === 'GET' && path === '/state') return reply(res, 200, state())
     if (req.method === 'GET' && path === '/qr.png' && qrReady) { res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-store' }); return res.end(readFileSync(join(dir, 'qr.png'))) }

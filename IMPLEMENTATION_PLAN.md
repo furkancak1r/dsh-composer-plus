@@ -176,6 +176,34 @@ test/*.mjs, test/fixtures/*.json, package.json (test:all), .gitignore, IMPLEMENT
     +277..289 MiB, old gateway +543..547 MiB; all 8 answers 200 with all bytes.
   - Last passing: `npm test` exit 0; iOS 131 tests, 0 failures (2 skipped); browser-reply-images and browser-reply-pages
     PASS on 0.2.0-rc.2, 0.2.1-rc.2, 0.2.2-rc.5. Next: steps 3-7 above (review round 5 = review-guard + security).
+- CHECKPOINT 2026-11-27 21:2x (about 145 tool calls: handover; Damon continues in a new chat). Review round 5 on 591bdd87:
+  - review-guard-r5: P1 0, P2 0, P3 1 (the gateway's third image waits without a byte; the phone's 5 s first-address try
+    gave up on it): fixed in f7be8d33 (`fetchMac(..., wait: 60)`, testReplyImageUsesOneAddress). Its red check (a
+    temporary in-place edit of Core.swift) was DENIED by Auto review: not verified red.
+  - security-r5: P1 0, P2 0 in this diff, P3 1, P4 1; plus P2 1 in older origin/main code. All 6 owner requirements hold.
+    - F2 (P2, older gateway code): `new URL('//', base)` threw before the token check (onRequest: unhandled rejection;
+      onUpgrade: uncaught) and dsh's fail-loud handler exits the Host. FIXED in the next commit: `urlOf(req)` (400, or
+      404 for an upgrade), also in the relay and the admin page; gateway test red on the old code (ERR_INVALID_URL).
+    - F3 (P4): Swift `contains("![")` compares graphemes ("![\u{301}" missed). `hasImage` FIXED (`.literal`). The same
+      edit in `lineImages` (Core.swift, `guard line.contains("![")`) was DENIED by Auto review: OPEN.
+    - F1 (P3): a phone that stops reading keeps its image slot for good (Node server.timeout 0). Fix (tested by
+      security-r5 on a copy): in `plus()` after the slot, `const cut = setTimeout(() => res.destroy(), imageDeadline)
+      .unref(); res.once('close', () => { clearTimeout(cut); done() })`, `imageDeadline = opts.imageDeadlineMs ?? 120e3`
+      (not `res.setTimeout`: an idle timeout cut slow readers). The edit was DENIED by Auto review: OPEN, needs Furkan's
+      written approval in the chat.
+    - Not verified (security-r5): a queued image holds a phone connection up to 60 s; URLSession allows 6 connections
+      per host by default (SDK NSURLSession.h); many images could delay other phone calls. 20000x20000 PNG thumbnail on
+      the Mac: 2.4 s, 72 MB off the main thread; iPhone not measured.
+  - Last passing (working tree of the next commit): `npm test` exit 0; iOS 132 tests, 0 failures (2 skipped); gateway
+    `--test-name-pattern='no URL|reply-image'` 3/3. Browser tests last PASS x3 on 591bdd87 (route code unchanged since).
+  - Open steps, in order: (1) with Furkan's approval: F1 deadline + its gateway test (a reader that stops: the third
+    image gets 200 after the deadline; use a short `imageDeadlineMs` in the test), F3 `lineImages` `.literal`;
+    (2) npm test, iOS, browser-reply-images and -pages x3; (3) review round 6 (review-guard + security, separate
+    subagents, default model) until clean; (4) steps 4-7 of the 18:1x checkpoint (fetch/merge, main --no-ff, push, CI,
+    screenshots: Mac card with images via `SHOTS=<dir> TAG=-<sha>` of browser-reply-images, Tether SHOT_STATE=images,
+    folder /Users/furkancakir/Damon/Belgeler/Composer Plus/tether-kart-resim-20261127/), then delete the temp files.
+  - Temp files of this branch's chats to delete at the end: tether/build/agent-device/ (try image), build/t/ (browser
+    TMPDIR). This chat's ~/Library/Caches/cp-tether-img-20261127/ is deleted.
 
 # Quiet turns: hide the in-between chat rows too (branch fix/hide-quiet-turn-chat-rows, 2026-11-27)
 

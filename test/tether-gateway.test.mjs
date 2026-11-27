@@ -467,6 +467,24 @@ test('reply-image: only a paired phone, GET only, the image bytes and type as th
   } finally { await t.done() }
 })
 
+// Security review 5: `new URL('//', base)` throws. Before the token check that throw stopped the dsh Host process (an
+// unhandled rejection in onRequest, an uncaught exception in onUpgrade); now it is a 400 and the gateway keeps running.
+test('a request target that is no URL (//) gets 400 without a token, also as an upgrade', async () => {
+  const t = await setup()
+  try {
+    const d = await pairDevice(t.gw)
+    const rawHttp = (text) => new Promise((ok, bad) => {
+      const s = connect({ host: '127.0.0.1', port: t.gw.port, rejectUnauthorized: false }, () => s.write(text))
+      let got = ''; s.on('data', b => { got += b; if (got.includes('\r\n\r\n')) { s.destroy(); ok(got.split('\r\n')[0]) } }).on('error', bad).on('close', () => ok(got.split('\r\n')[0]))
+    })
+    assert.equal(await rawHttp('GET // HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n'), 'HTTP/1.1 400 Bad Request')
+    assert.equal(await rawHttp('GET /// HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n'), 'HTTP/1.1 400 Bad Request')
+    assert.equal(await rawHttp('GET // HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n'), 'HTTP/1.1 404 Not Found')
+    await sleep(50)
+    assert.equal((await call(t.gw, 'GET', '/me', undefined, { authorization: 'Bearer ' + d.token })).status, 200, 'the gateway still answers')
+  } finally { await t.done() }
+})
+
 // Security review 4: each image answer holds up to 20 MiB in the Host's process, so the gateway relays at most two at a
 // time; the next one waits (no 503: every image still comes), and a phone that gives up while it waits frees its place.
 test('reply-image: at most two relays at a time, the third waits', async () => {
