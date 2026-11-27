@@ -427,13 +427,36 @@ and changes an approval check: expect the second form.
 - Timing (reviewer scripts and the lead scripts, 20k/40k/80k characters): each grows linearly, at most 37 ms (a first
   run at 20k).
 
-## Last checkpoint (2026-11-27, after the review round 16 fixes)
-- Round 14, 15 and 16 fixes committed on fix/error-review-20261125. Round 16 had no P1/P2, so the review loop ends; its
-  P3/P4 are fixed. Not pushed, not merged into main.
+## Review round 17 (independent, HEAD 77b1534b): P1 0, P2 0, P3 5, P4 6 — fixed
+- All round 15 and 16 inputs give the expected result on 77b1534b; speed stays linear (worst 19 ms at 160k).
+- P3-1 (round 16 regression): the PLAIN_NAME whitelist missed "the staging branch". Now an open word slot with a stop
+  list (code branches such as else, dead, default, fallback, and verbs such as keep, push, create, open).
+- P3-2 (round 16 regression): FOLDER with "-" hid build-fix. Now only whole folder names (dist-old, build-cache, …).
+- P3-3, P3-4 (round 16 regressions): merge-main in a file name or path, in a mention ("merge-main is not part of this
+  task", "Ask Furkan before merge-main", "Describe merge-main") or a negation ("Do not do|touch merge-main", "merge-main
+  yapma") was refused. Now not before a file extension or "/", not after describe, test, about, for, before, "instead
+  of", runs or touch, not before is, are, was, file or a Turkish negative; NEG_DIRECT adds do, perform, touch, execute,
+  start, trigger (also -ing).
+- P3-5 (round 16 regression): rmdir, trash, mv and the delete verbs take only a worktree folder (WORKTREE_PATH:
+  .worktrees/x, not .worktrees/x/notes.md); find needs no -name, -type, -path, -empty, -mtime, -newer or -size filter.
+- P4-1: git push takes up to three options before the refspec. P4-2: gh api -XDELETE. P4-3: gh pr merge flag groups only
+  of m, s, r and d (not -dev); omitting, avoiding, skipping, "not needed". P4-4: a condition clause between a negation
+  and the verb ends the negated list. P4-5: "the branch's temporary folder", "and the temporary folder" after a branch
+  name, up to six words before a .worktrees/ path. P4-6 (documented): "its temporary folder" of a script is a worktree;
+  a quoted gh api path is blanked as an example.
+- RED on 77b1534b (the tests of this round, index.js = 77b1534b): a scratch script that runs each assertion alone gave
+  36 of 40 FAIL; `node test/assistant-guards.test.mjs` exit 1 ("FAIL: refused: Delete the staging branch and its
+  worktree."). GREEN: 0 of 40; rounds 14-16 stay green (0 of 42, 0 of 116, 0 of 50), and every input of
+  .review15-findings.txt, .review16-findings.txt and the lead probe files gives the same result as on 77b1534b.
+- Timing: each grows linearly, at most 41 ms (a first run at 20k).
+
+## Last checkpoint (2026-11-27, after the review round 17 fixes)
+- Round 14 to 17 fixes committed on fix/error-review-20261125. Rounds 15, 16 and 17 had no P1/P2; their P3/P4 are
+  fixed. Not pushed, not merged into main.
 - Last passing test command: `npm test` (exit 0); `node test/assistant-guards.test.mjs`, `node test/assistant.test.mjs`,
   `node test/assistant-todos.test.mjs`, `node test/tether-parity.test.mjs` and `node scripts/build-docs.mjs --check`
   exit 0.
-- Open steps: review-guard round 17 in a separate subagent on the final diff (the merge rule: fix every finding, run
+- Open steps: review-guard round 18 in a separate subagent on the final diff (the merge rule: fix every finding, run
   review-guard again, merge only when a round is clean); then fetch, merge origin/main again if it moved, merge into
   main with --no-ff, push main, check CI. The branch and its worktree stay. Live copy and DSH restart: not in this
   branch's work.
