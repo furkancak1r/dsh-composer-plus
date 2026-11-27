@@ -272,6 +272,15 @@ await check('item 7: a relay that adds a branch or worktree deletion that the ap
     enNot: 'I approve: merge fix/x into main and push main. Do not delete the branch (not live).', enAsk: 'Did you delete the branch?',
     // Review 10 (P2): "merge-main kapısı" names the merge-main skill, not a deletion.
     gate: 'Onaylıyorum: chat_send\'deki merge-main kapısı düzeltilsin, review temizse dal main\'e alınıp push edilsin (canlı değil).',
+    // Review 19 (P3): an approval that refuses the deletion names none; "silme koruması" is the guard's name.
+    notWant: 'Onaylıyorum: dalın silinmesini istemiyorum, main\'e alınsın (canlı değil).', notOk: 'Dalın silinmesini onaylamıyorum, main\'e alınsın (canlı değil).',
+    notYet: 'Onaylıyorum: dal silinecek değil, kalsın (canlı değil).', mayNot: 'Onaylıyorum: dalı silebilirsin ama silme, kalsın (canlı değil).',
+    both: 'Onaylıyorum: dal ve geçici klasörü silinsin (canlı değil).', plural: 'Onaylıyorum: geçici klasörler ve dallar silinsin (canlı değil).',
+    branchOnly: 'Onaylıyorum: dal silinsin (canlı değil).', guard: 'Onaylıyorum: dal silme koruması düzeltilsin, dal ve geçici klasörü silinsin (canlı değil).',
+    guardOnly: 'Onaylıyorum: dal silme korumasındaki açık düzeltilsin, main\'e alınsın (canlı değil).',
+    guardVe: 'Onaylıyorum: dal ve geçici klasörü silinsin ve silme korumasının testleri eklensin (canlı değil).',
+    guardAma: 'Onaylıyorum: dal ve geçici klasörü silinsin ama silme korumasına dokunulmasın (canlı değil).',
+    task: `Onaylıyorum: Composer Plus dal silme korumasında review'da çıkan dört açık (uzun cümlede kaçan silme isteği, "ve" ile bağlı adlar, klasör yolu, silmeyi reddeden Türkçe onay) düzeltilsin, testleri eklensin, commit edilsin, plan ve hafıza notu yazılsın, review-guard alt ajanda çalışsın; review temizse origin/main dala birleştirilsin, geçici dosyalar silinsin, main'e --no-ff alınıp push edilsin (canlı değil)`,
   };
   const log = [promes, proso, other, ...Object.values(names)].map((text, i) => ({ seq: i, type: 'user/message', time: now - 60000, data: { content: [{ type: 'text', text }], source: { kind: 'user', rpcId: `r${i}` } } }));
   const relay = (approval, rest) => host.relayRefusal(`Furkan's approval (exact text, typed by Furkan in the Assistant chat on 2026-11-25): "${approval}"\n${rest}`, log, 0, now);
@@ -653,6 +662,44 @@ await check('item 7: a relay that adds a branch or worktree deletion that the ap
     'Stop before merge-main.', 'Wait for merge-main.', "merge-main is Furkan's job.", 'merge-main is out of scope.', 'Do not delete anything. merge-main is for Furkan.',
     'Merge-main is done.'])
     assert.equal(relay(promes, rest), undefined, `no request: ${rest}`);
+  // Review 19 (regressions of review 18): a condition clause that "or" does not follow ends the negated list also when a
+  // later clause is followed by "or"; plain names joined by "and" before branches|worktrees or after "branch and"; a
+  // .worktrees/ path right after "and", "plus" or "&". Review 18 and 19 results that stay.
+  for (const [rest, what] of [['Do not deploy, when the review is clean, merge into main, if CI is green, or delete the branch.', 'a branch'],
+    ['Never deploy, after the review, merge the branch, if CI passes, or delete it and its worktree.', 'a branch and a worktree'],
+    ['Do not push yet, when the review is clean, merge the branch, if CI is green, or remove its worktree.', 'a worktree'],
+    ['Never touch the live copy, once the review is clean, push main, when it is pushed, or drop the branch.', 'a branch'],
+    ['Delete the passkey and login branches.', 'a branch'], ['Delete passkey and login branches.', 'a branch'], ['Delete the fix-x and passkey branches.', 'a branch'],
+    ['Delete both passkey and login worktrees.', 'a worktree'], ['Delete the fix-a, passkey and login branches.', 'a branch'],
+    ['Delete the old log and .worktrees/fix-x', 'a worktree'], ['Delete notes.md and .worktrees/fix-x', 'a worktree'],
+    ['Remove the scratch files and .worktrees/fix-x.', 'a worktree'], ['Delete the log plus .worktrees/fix-x', 'a worktree'], ['Delete the log & .worktrees/fix-x', 'a worktree'],
+    ['Merge the branch, or if the tests don\'t pass, delete the branch.', 'a branch'], ['Dalı silmeyin, unless CI is red, delete the branch.', 'a branch'],
+    ['Do not merge; dalı sil.', 'a branch'], ['Branch silinmesin, ama worktree\'yi sil.', 'a worktree'], ['Dal silme korumasını düzelt, sonra dalı sil.', 'a branch'],
+    ['Dalı sil ama silme korumasına dokunma.', 'a branch'], ['Fix the dal silme koruması, then delete the branch.', 'a branch'],
+    // Lead probe: a condition clause far from the verb, several clauses, and a Turkish negation before them.
+    ['Do not deploy, when the review is clean, merge into main, push main, run the tests, if CI is green, or delete the branch.', 'a branch'],
+    ['Do not deploy, when the review is clean, merge, if CI is green, or push, or delete the branch.', 'a branch'],
+    ['Do not deploy, if CI is red, or, when the review is clean, merge, or delete the branch.', 'a branch'],
+    ['Dalı silmeyin, when the review is clean, merge, if CI is green, or delete the branch.', 'a branch'],
+    ['Delete the log and (.worktrees/fix-x)', 'a worktree'], ['Delete the branch and login worktree.', 'a branch and a worktree']])
+    assert.equal(relay(promes, rest), refusalOf(what), `refused: ${rest}`);
+  for (const rest of ['Do not merge, if CI is red, or if it is green, or delete the branch.', 'Never deploy, when CI is green, or push, nor delete the branch.',
+    'Do not deploy, if CI is red, nor if the review fails, nor delete the branch.', 'Do not deploy, when the review is clean, merge, if CI is green, or do not delete the branch.',
+    'Remove the first branch.', 'Delete ./fix-x from origin.', 'Do not delete the branch.', 'Dalı silmeyin.', 'Dal silinmesin.',
+    'Never merge, nor remove the worktree.', 'Dal silme korumasını düzelt.', 'Fix the dal silme koruması tests.', 'Silmeyi reddeden onayı düzelt.',
+    'Remove the logs and open branches.', 'Remove the logs and keep branches.', 'Remove the files and old branches badge.', 'Remove the branch and worktree badges.',
+    'Remove the badges for local and remote branches.', 'Delete the log and open .worktrees/x', 'Delete the log and .worktrees/x/notes.md',
+    'Delete the log and keep .worktrees/fix-x'])
+    assert.equal(relay(promes, rest), undefined, `no request: ${rest}`);
+  assert.equal(relay(names.branchOnly, 'Delete the passkey branch and login worktree.'), refusalOf('a worktree'), 'a plain name after "branch and"');
+  // Review 19: an approval that refuses the deletion names none; the approval of this fix (2026-11-27) names no branch
+  // deletion either ("dal silme koruması" is the guard's name; "geçici dosyalar" are scratch files).
+  for (const approval of [names.notWant, names.notOk, names.notYet, names.mayNot, names.guardOnly, names.task])
+    for (const rest of ['Delete the branch.', 'git push origin --delete fix/x'])
+      assert.equal(relay(approval, rest), refusalOf('a branch'), `names no branch deletion: ${approval} + ${rest}`);
+  for (const approval of [names.both, names.plural, names.guard, names.guardVe, names.guardAma])
+    assert.equal(relay(approval, 'Delete the branch and remove its worktree.'), undefined, `named: ${approval}`);
+  assert.equal(relay(names.branchOnly, 'Delete the branch.'), undefined, `named: ${names.branchOnly}`);
   for (const rest of [`${'delete '.repeat(20000)}\n${' \t'.repeat(20000)}remove\n${'push '.repeat(20000)}`, 'a'.repeat(50000), `delete ${'a'.repeat(50000)}`,
     // Review 6: 5000 “ marks, not 20 000: looseRelay's strips (the same on main) are slow on them (plan: open item).
     `${'Delete the branch'.repeat(3000)} ${' '.repeat(30000)}and`, `${'“'.repeat(5000)}x`, `rm -rf ${'.'.repeat(50000)}`, `git push ${'x '.repeat(20000)}`,
@@ -719,7 +766,10 @@ await check('item 7: a relay that adds a branch or worktree deletion that the ap
     // Review 18: condition clauses before "or", plain words after a determiner, merge-main subjects, find filters, paths.
     `Do not x${', if y, or delete the branch'.repeat(3000)}`, `delete the ${'empty '.repeat(10000)}branch`, `${'the agent runs '.repeat(6000)}merge-main`,
     `find .worktrees ${'-name x '.repeat(10000)}-delete`, `delete ${'and '.repeat(20000)}.worktrees/x`, `mv ${'.worktrees/ '.repeat(7000)}`,
-    `delete ${'/a'.repeat(30000)} and the temporary folder`, `${'stop before '.repeat(7000)}merge-main is`]) {
+    `delete ${'/a'.repeat(30000)} and the temporary folder`, `${'stop before '.repeat(7000)}merge-main is`,
+    // Review 19: names joined by "and", a path after "and", clauses before "or", Turkish refusals.
+    `delete the ${'a and '.repeat(14000)}branches`, `delete the ${'branch and '.repeat(8000)}x worktree`, `delete ${'and '.repeat(20000)}(.worktrees/x`,
+    `Do not x${', if y, merge'.repeat(6000)}, or delete the branch`, `${'dal silebilirsin ama '.repeat(4000)}silme`, `${'dal silinmesini istemiyorum '.repeat(3000)}`]) {
     const started = performance.now(); relay(promes, rest);
     assert.ok(performance.now() - started < 1000, `the check stays fast (${rest.slice(0, 12)}…)`);
   }

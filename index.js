@@ -10534,12 +10534,14 @@ const CLEAN_UP = String.raw`clean(?:ing)? +up`;
 // folder, dir or path) or "its|their temporary folder(s)" (the user's "geçici klasör"; not "the temporary folder",
 // review 16), then an optional name, also in single quotes or after "of" or "for" ("the branch 'fix/x'", "the
 // worktree of fix/x"; review 15).
-// Any plain word is a name only right after a determiner (ASK_DET) or the delete verb, and not a word of the stop
-// list: a code branch ("the empty branch"), a verb or a function word ("Remove this from branch"); after "and" only the
-// short list of review 16 ("Delete the logs and inspect branch" asks nothing; review 18).
+// Any plain word is a name only right after a determiner (ASK_DET) or the delete verb, after a branch or worktree word
+// and "and", "&" or "," ("the passkey branch and login worktree"), or after "and" or "&" before "branches" or "worktrees"
+// ("the passkey and login branches"; review 19), and not a word of the stop list: a code branch ("the empty
+// branch"), a verb or a function word ("Remove this from branch"); after "and" before a singular noun only the short
+// list of review 16 ("Delete the logs and inspect branch" asks nothing; review 18).
 const NOT_OBJECT = String.raw`in|on|into|inside|from|under|of|to|for|with|at|about|not|but|keep|leave|except|without|then`;
 const ASK_DET = String.raw`(?:the|this|that|these|those|its|their|our|your|local(?: +(?:and|&) +(?:the +)?remote)?|remote|merged|old|stale|feature|both|all|\d{1,4})`;
-const PLAIN_NAME = String.raw`(?:release|temporary|temp|pr|source|topic|hotfix|scratch|backup|experimental|previous|current|working|dev|unused(?= +worktree)|branch(?=['’]s)|(?=[a-z])(?<=\b(?:${ASK_DET}|${ASK_VERB}|${CLEAN_UP}) +)(?!(?:${NOT_OBJECT}|else|if|true|false|catch|try|finally|case|switch|default|dead|unreachable|unused(?! +worktrees?)|redundant|sample|fixture|conditional|fallback|error|code|main|master|keep|leave|preserve|push|pull|rebase|merge|create|open|checkout|use|add|make|start|protect|rename|update|fetch|track|show|hide|sync|(?:empty|nested|left|right|failing|null|nonzero|first|second|third|inner|outer)(?= +branch))(?![\w.-]))[a-z][\w.-]{0,30})`;
+const PLAIN_NAME = String.raw`(?:release|temporary|temp|pr|source|topic|hotfix|scratch|backup|experimental|previous|current|working|dev|unused(?= +worktree)|branch(?=['’]s)|(?=[a-z])(?:(?<=\b(?:${ASK_DET}|${ASK_VERB}|${CLEAN_UP}) +)|(?<=\b(?:branch(?:es)?|worktrees?)(?: *,| +(?:and|&)) +)|(?<=(?:\band|&) +)(?=[a-z][\w.-]{0,30} +(?:branches|worktrees)(?![\w-])))(?!(?:${NOT_OBJECT}|else|if|true|false|catch|try|finally|case|switch|default|dead|unreachable|unused(?! +worktrees?)|redundant|sample|fixture|conditional|fallback|error|code|main|master|keep|leave|preserve|push|pull|rebase|merge|create|open|checkout|use|add|make|start|protect|rename|update|fetch|track|show|hide|sync|(?:empty|nested|left|right|failing|null|nonzero|first|second|third|inner|outer)(?= +branch))(?![\w.-]))[a-z][\w.-]{0,30})`;
 const ASK_NAME = String.raw`[\w.-]{1,100}\/[\w./-]{1,200}`;
 const OBJECT_NAME = String.raw`(?=[\w./-]{0,200}[-_/\d])[\w./-]{1,200}(?![\w./-])`;
 // A name does not end in a file extension; ".x" after a digit is a version ("release/1.32.x", review 14), no extension.
@@ -10608,8 +10610,9 @@ const GIT = String.raw`\bgit +(?:(?:-c +[^ ;,]{1,200}|--[\w-]{1,30}(?:=[^ ;,]{0,
 const COMMAND_ASKS = [
   // A delete verb, at most six words and a worktree folder (WORKTREE_PATH): "Remove the temporary folder .worktrees/fix-x",
   // "Delete the branch and the temporary folder .worktrees/x" (review 15, 17); not a file in it. "and", "plus" or "&"
-  // only before a determiner, temporary or worktree: "Delete the old log and open .worktrees/x" asks nothing (review 18).
-  [new RegExp(String.raw`\b(?:${ASK_VERB}) +(?:(?:${wordNot(String.raw`${NOT_OBJECT}|and|or|nor|plus|also|after|before|&`)}|(?:and|plus|&)(?= +(?:${ASK_DET}|temporary|worktrees?)(?![\w.-]))) +){0,6}?\(?[^ ;,()]{0,200}${WORKTREE_PATH}`, 'gi'), { worktree: true }],
+  // only before a determiner, temporary, worktree or the path ("Delete notes.md and .worktrees/x", review 19): "Delete
+  // the old log and open .worktrees/x" asks nothing (review 18).
+  [new RegExp(String.raw`\b(?:${ASK_VERB}) +(?:(?:${wordNot(String.raw`${NOT_OBJECT}|and|or|nor|plus|also|after|before|&`)}|(?:and|plus|&)(?= +(?:(?:${ASK_DET}|temporary|worktrees?)(?![\w.-])|\(?[^ ;,()]{0,200}\.worktrees\/))) +){0,6}?\(?[^ ;,()]{0,200}${WORKTREE_PATH}`, 'gi'), { worktree: true }],
   // Branch names and a place before the clause end: a name with "/" and locally, or (locally and) remotely or on or from
   // origin, the remote or GitHub: "Delete fix/x locally and on origin", "Delete fix_2 from origin", "Delete fix/x from
   // GitHub" (review 3, 13-15); not "Remove node_modules locally", "Remove node_modules from origin" or a file name such
@@ -10810,6 +10813,7 @@ const deletionAsks = (text) => {
     const head = IT_START.exec(cmd)[0].length;
     let active = negated; let from = negated ? LIST_MARK.exec(cmd)[0].length : 0;
     const conds = [...cmd.matchAll(COND_CLAUSE)].map((m) => [m.index, m.index + m[0].length]); let condEnd = -1; let c = 0;
+    const stops = conds.filter(([, end]) => !/^ *n?or\b/i.test(cmd.slice(end, end + 8))); // the "or" test reads 8 characters
     for (const e of events) {
       if (e.neg) {
         active = true; from = e.end;
@@ -10819,11 +10823,12 @@ const deletionAsks = (text) => {
       if (condEnd >= 0 && e.at >= condEnd) { active = false; condEnd = -1; }
       // A condition clause between the negation and the verb ends the negated list ("Do not push yet, when the review is
       // clean, delete the branch", review 17), but not when "or" or "nor" follows it ("Do not merge, if CI is red, or
-      // delete the branch", review 18). The clause nearest to the verb counts ("Do not merge, if CI is red, or if it is
-      // green, delete the branch" asks); binary search keeps it linear, and the "or" test reads at most 8 characters.
+      // delete the branch", review 18). The nearest of the other clauses counts ("Do not merge, if CI is red, or if it is
+      // green, delete the branch" and "Do not deploy, when the review is clean, merge, if CI is green, or delete the
+      // branch" ask; review 19); binary search keeps it linear.
       if (active) {
-        let lo = 0; let hi = conds.length; while (lo < hi) { const mid = (lo + hi) >> 1; if (conds[mid][1] <= e.at) lo = mid + 1; else hi = mid; }
-        const near = conds[lo - 1]; if (near !== undefined && near[0] >= from && !/^ *n?or\b/i.test(cmd.slice(near[1], near[1] + 8))) active = false;
+        let lo = 0; let hi = stops.length; while (lo < hi) { const mid = (lo + hi) >> 1; if (stops[mid][1] <= e.at) lo = mid + 1; else hi = mid; }
+        if (lo > 0 && stops[lo - 1][0] >= from) active = false;
       }
       // One ":" right after the negation is no break ("Do not: delete the branch", review 7).
       const gap = cmd.slice(from, Math.max(from, e.at)).replace(/^ *:/, '');
@@ -10848,8 +10853,10 @@ const TR_DELETE_OK = new Set(['sil', 'silin', 'siliniz', 'silsin', 'silsinler', 
   'silebilirsiniz', 'silinecek', 'silinmesini', 'silinebilir', 'silinmeli', 'kaldır', 'kaldırın', 'kaldırınız', 'kaldırsın', 'kaldırılsın', 'kaldırılsınlar',
   'kaldırılıp', 'kaldırıp', 'kaldırabilirsin', 'kaldırabilirsiniz', 'kaldırılacak', 'kaldırılmasını', 'kaldırılabilir', 'kaldırılmalı']);
 // A sil/kaldır word with the question particle after it ("silinebilir mi", "silinsin mi", "silinmeli misiniz") asks; it
-// is no word of TR_DELETE_OK, so it names no deletion (review 5).
-const TR_WORD = String.raw`(?<![\p{L}\p{N}])(?:sil|kaldır)\p{L}*(?: +m[ıiuü](?:s[ıiuü]n(?:[ıiuü]z)?|y[ıiuü]z|d[ıiuü]r)?(?![\p{L}\p{N}]))?`;
+// is no word of TR_DELETE_OK, so it names no deletion (review 5). The same for a refusal right after it: değil (also
+// "değil mi"), a form of istememek or onaylamamak, or ama|fakat|ancak and a negative form at the clause end ("silinmesini
+// istemiyorum", "silinecek değil", "silebilirsin ama silme, kalsın"; not "ama silme korumasına", review 19).
+const TR_WORD = String.raw`(?<![\p{L}\p{N}])(?:sil|kaldır)\p{L}*(?: +m[ıiuü](?:s[ıiuü]n(?:[ıiuü]z)?|y[ıiuü]z|d[ıiuü]r)?(?![\p{L}\p{N}])| +(?:değil|istem(?:iyor|ey|em|ez|ed)\p{L}*|onaylam(?:ıyor|ay|am|az|ad)\p{L}*)(?![\p{L}\p{N}])|(?: *,)? +(?:ama|fakat|ancak) +(?:sil|kaldır)\p{L}*?m[ae](?:y[ıiuü]n(?:[ıiuü]z)?|s[ıiuü]n(?:l[ae]r)?)?(?![\p{L}\p{N}])(?= *(?:[,.;!?)]|$)))?`;
 const TR_DELETE = new RegExp(TR_WORD, 'giu');
 // The end of a Turkish clause: a sil/kaldır word (with its question particle) or a -sın verb.
 const TR_CLAUSE_END = new RegExp(String.raw`(?:${TR_WORD}|\p{L}s[ıiuü]n(?:l[ae]r)?)(?![\p{L}\p{N}])`, 'giu');

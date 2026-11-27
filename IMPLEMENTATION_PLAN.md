@@ -496,7 +496,63 @@ and changes an approval check: expect the second form.
 - Still open: P3-3 (seven inputs, fix (1) denied); P4-6 two inputs; the red-then-green test lines in
   test/assistant-guards.test.mjs; the ponytail limit note (P3-7, P4-7 to P4-11 new phrasings; upgrade: a model check).
 
-## Last checkpoint (2026-11-27 15:3x, review 18 regressions fixed; before the review-guard round)
+## Last checkpoint (2026-11-27 18:3x, review 19: four findings fixed; before the next review-guard round)
+- Approval (Furkan, Assistant chat, 2026-11-27): "Onaylıyorum: Composer Plus dal silme korumasında review'da çıkan dört
+  açık (uzun cümlede kaçan silme isteği, "ve" ile bağlı adlar, klasör yolu, silmeyi reddeden Türkçe onay)
+  düzeltilsin, testleri eklensin, commit edilsin, plan ve hafıza notu yazılsın, review-guard alt ajanda çalışsın;
+  review temizse origin/main dala birleştirilsin, geçici dosyalar silinsin, main'e --no-ff alınıp push edilsin (canlı
+  değil)". This commit: the code fix, the tests and this note. The memory note, the review-guard round, the
+  origin/main merge, the scratch cleanup, the main merge and the push are open steps for other agents.
+- Changes in index.js (deletionAsks, PLAIN_NAME, COMMAND_ASKS, TR_WORD):
+  1. Long sentence (regression of 5ef023ff): first leave out each condition clause that "or|nor" follows, then the
+     nearest of the other clauses ends the negated list. "Do not deploy, when the review is clean, merge into main, if
+     CI is green, or delete the branch." asks again; "Do not merge, if CI is red, or delete the branch." and "Do not
+     merge, if CI is red, or if it is green, or delete the branch." stay no request.
+  2. Names joined by "and" (regression of 5b71d97f): a plain word is also a name after "branch|worktree and|&|," and
+     after "and|&" right before "branches|worktrees" ("Delete the passkey and login branches.", "Delete the passkey
+     branch and login worktree."). The stop list still applies ("Remove the logs and open branches." passes); "Delete
+     the logs and inspect branch." (singular) stays no request.
+  3. Worktree path (regression of 5b71d97f/4b48969c): "and|plus|&" also counts before a .worktrees/ path ("Delete
+     notes.md and .worktrees/fix-x"); "and open|cd .worktrees/x" stays no request.
+  4. Turkish refusing approval (also on 36d3a815): a sil/kaldır word followed by "değil", a form of istememek or
+     onaylamamak, or "ama|fakat|ancak" and a negative sil/kaldır form at the clause end is no TR_DELETE_OK word, so it
+     names no deletion ("dalın silinmesini istemiyorum", "onaylamıyorum", "silinecek değil", "silebilirsin ama silme,
+     kalsın"). "dal ve geçici klasörü silinsin", "geçici klasörler ve dallar silinsin", "dal silinsin" still name it.
+     "silme koruması" (the guard's name) is no negation and no request: "Dal silme korumasını düzelt." passes, "Dal
+     silme korumasını düzelt, sonra dalı sil." asks. The approval of this task with "Delete the branch." is refused
+     ("a branch"): it names "geçici dosyalar" (scratch files), not a branch deletion.
+- Red/green: `node test/assistant-guards.test.mjs` with the new test file: exit 1 on 5ef023ff code (scratch copy
+  test/.lead20-guards-head.test.mjs; "FAIL: refused: Do not deploy, when the review is clean, merge into main, if CI is
+  green, or delete the branch."), exit 0 now. Each of the 67 review 19 assertions alone (scratch .lead20-count.mjs, vm
+  context): 27 FAIL on 5ef023ff, 15 FAIL on 36d3a815 (the intended review 18 changes and finding 4), 0 now.
+- Regression matrix (scratch .lead20-probe.mjs: the guard code of `git show <rev>:index.js` in a vm context, revisions
+  36d3a815, 4b48969c, 5ef023ff and the work tree): every relayRefusal call of the item 7 test (811), a 192-input matrix
+  (4 shapes x 4 negated leads x 4 condition clauses x 3 delete tails), all .review14-17 and .lead14-19 input files and
+  the lead 20 inputs (3082 inputs, 2249 different).
+  - Matrix shape A ("<lead>, <clause>, merge the branch, if CI is green, or <tail>."): 48 of 48 changed from a request
+    to no request in 5ef023ff alone; all 48 are back to the 36d3a815 result. Shapes B and D ("<lead>, <clause>, or
+    <tail>.", "<lead>, merge the branch, <clause>, or <tail>.") give no request since 4b48969c (review 18 P3-3, intended)
+    and stay so; shape C (no "or") is equal on all revisions.
+  - Outside the matrix, work vs 36d3a815: 98 rows are the review 18 changes of 4b48969c (merge-main subjects and "for",
+    find filters, .worktrees/ alone, verbs after "and", or/nor clauses, folder names, stop words, paths before "and the
+    temporary folder"), 1 is the review 18 change of 5ef023ff ("Merge the branch, or if the tests don't pass, delete
+    the branch." is refused), and 19 are review 19 finding 4 (refusing Turkish approvals now refuse, refusing Turkish
+    task text gives no request) plus "Delete notes.md and .worktrees/" (asks: .worktrees/ alone is all worktrees,
+    review 18 P3-6). No other row differs.
+  - Work vs 5ef023ff: only the rows of the four findings and the lead 20 probes.
+- Known limits (added): "Delete the branch and inspect worktree." gives a worktree again, as on 36d3a815 (a verb after
+  "branch and" is read as a name, as before review 18); "dal silinecek değil mi?" names no deletion (a question, read
+  as a refusal: the safe side).
+- Timing: the new speed inputs of the test (80k characters) take at most 8 ms on 5ef023ff and on the work tree.
+- The lead 20 scratch files (.lead20-*, test/.lead20-*) are deleted after the run; the 153 older scratch files stay.
+- Last passing test command (this state): `npm test`, `node test/assistant-guards.test.mjs`, `node
+  test/assistant.test.mjs`, `node test/assistant-todos.test.mjs`, `node test/tether-parity.test.mjs`, `node
+  scripts/build-docs.mjs --check` exit 0; `git diff --check` exit 0.
+- Open steps: memory note; review-guard in a separate subagent; then merge origin/main (cd1ff110 at this check; it
+  contains 9e4bb6f0), tests, delete the scratch files, merge into main with --no-ff, push. Live copy, release, npm and
+  DSH restart: not in this branch's work.
+
+## Checkpoint (2026-11-27 15:3x, review 18 regressions fixed; before the review-guard round)
 - Approvals (Furkan, Assistant chat, 2026-11-27): the three remaining guard fixes (or/nor condition clause, ordinal
   words, merge-main exceptions), then "COND_CLAUSE'a or/nor eklensin ve merge-main istisna listesinden "done"
   çıkarılsın; .review14-probe.mjs deneme betikleri çalışsın, IMPLEMENTATION_PLAN.md Last checkpoint ve hafıza notu
@@ -509,11 +565,13 @@ and changes an approval check: expect the second form.
   4b48969c (the two cases above), 0 now. `node test/assistant-guards.test.mjs` exit 1 on 36d3a815 code ("FAIL: refused:
   The agent runs merge-main after the review.") and on 4b48969c ("FAIL: refused: Do not merge, if CI is red, or if it
   is green, delete the branch."), exit 0 now.
-- Probe (.review14-probe.mjs, 36d3a815 code vs now) on .review15/16/17-findings.txt, .review16-in1..9, .review17-a..i,
-  .review14-in1/2, .lead14..17 inputs: all lines equal except five intended changes that review 18 asked for:
-  "Remove the first branch." passes (P4-2); "find .worktrees/fix-x -empty -delete" asks (P3-5: -empty deletes worktree
-  folders); "Ready for merge-main.", "The branch is ready for merge-main." and (branch-only approval) "Run the tests
-  before merge-main." ask (P3-4: "for" and "before" are no exemption).
+- Probe (.review14-probe.mjs, 36d3a815 code vs now) on the inputs of earlier rounds only: .review15/16/17-findings.txt,
+  .review16-in1..9, .review17-a..i, .review14-in1/2 and .lead14-in, .lead14-in2, .lead15-in, .lead17-all (1676 lines,
+  1348 different). Five of them differ, each a change that review 18 asked for: "Remove the first branch." passes (P4-2);
+  "find .worktrees/fix-x -empty -delete" asks (P3-5: -empty deletes worktree folders); "Ready for merge-main.", "The
+  branch is ready for merge-main." and (branch-only approval) "Run the tests before merge-main." ask (P3-4: "for" and
+  "before" are no exemption). Correction (review 19, rechecked by lead 20): this probe did not read the review 18 inputs
+  (.lead19-all.txt) or the test lines, so it did not show the 5ef023ff regressions below.
 - Known limits (ponytail; the guard reads words only, so each review round finds new phrasings; upgrade: a model check
   of the relayed text against the approval instead of word lists): a double-quoted `gh api -X DELETE
   "…/git/refs/heads/x"` is blanked as an example (P3-7); "Delete out-1|test-run-1 and the temporary folder" gives a
