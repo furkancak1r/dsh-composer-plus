@@ -237,7 +237,10 @@ for (const s of ["Onaylıyorum: promes-test'te salt okunur SQL ile hesap durumu 
   "Onaylıyorum: doğrudan SQL ile okuyan hotfix main'e alınsın (canlı değil).", "Onaylıyorum: SQL sorgusu düzeltmesi main'e alınsın (canlı değil).",
   "Onaylıyorum: fix/sql-timeout dalı main'e alınsın (canlı değil).",
   // Review 2 (P3): a code target in the block.
-  "Onaylıyorum: doğrudan SQL ile yazan hotfix main'e alınsın (canlı değil).", "Onaylıyorum: SQL ile çalışan stok raporu düzeltmesi main'e alınsın."])
+  "Onaylıyorum: doğrudan SQL ile yazan hotfix main'e alınsın (canlı değil).", "Onaylıyorum: SQL ile çalışan stok raporu düzeltmesi main'e alınsın.",
+  // Review 3 (P2): read-only verbs; (P4) a code target in Turkish upper case ("MAIN" → "maın", "COMMIT" → "commıt").
+  'Onaylıyorum: SQL ile sipariş sayısı sorgulansın.', 'Onaylıyorum: SQL ile hesap durumu kontrol edilsin.', 'Onaylıyorum: SQL ile son 10 kayıt listelensin.',
+  'Onaylıyorum: SQL ile iki tablo karşılaştırılsın.', "Onaylıyorum: SQL ile yazan hotfix MAIN'e alınsın.", 'Onaylıyorum: SQL ile yazan düzeltme COMMIT edilsin.'])
   assert.equal(approveRuleNote(s), undefined, `read only or not SQL: ${s}`);
 // A Composer Plus live copy without a release (the owner's rule, 2026-11-27 10:49).
 const COPY_NOTE = 'Composer Plus → Approve button: your last `onay` block names the Composer Plus live copy but no release. The owner\'s rule (2026-11-27): each Composer Plus live copy update also gets a release (GitHub release and npm publish). Add the release to the same block, or write in one sentence why it is not possible.';
@@ -254,7 +257,10 @@ for (const s of ['Onaylıyorum: Composer Plus canlı kopyası güncellensin ve 1
   "Onaylıyorum: Composer Plus dalı main'e alınsın, canlı kopya hariç.", "Onaylıyorum: Composer Plus düzeltmesi canlı kopyaya dokunmadan main'e alınsın.",
   "Onaylıyorum: Composer Plus dalı main'e alınsın (canlı kopya sonra ayrı onayla).", "Onaylıyorum: Composer Plus dalı main'e alınsın (canlı değil, canlı kopya ayrı).",
   // Review 2 (P3): "yayımla…/yayınla…" is the release.
-  'Onaylıyorum: Composer Plus 1.34.0 yayımlansın ve canlı kopyası güncellensin.', 'Onaylıyorum: Composer Plus yayınlansın, canlı kopya güncellensin.'])
+  'Onaylıyorum: Composer Plus 1.34.0 yayımlansın ve canlı kopyası güncellensin.', 'Onaylıyorum: Composer Plus yayınlansın, canlı kopya güncellensin.',
+  // Review 3 (P4): a backup or a check of the live copy is no update.
+  'Onaylıyorum: Composer Plus canlı kopyasının yedeği alınsın.', 'Onaylıyorum: Composer Plus canlı kopyası live-copy-check ile denetlensin.',
+  'Onaylıyorum: Composer Plus canlı kopyalarının yedeği alınsın.'])
   assert.equal(approveRuleNote(s), undefined, `a release, not live, or not Composer Plus: ${s}`);
 // A hold word still wins: its note comes first.
 assert.match(approveRuleNote('Onaylıyorum: Composer Plus canlı kopyası güncellensin, SQL ile kayıt iptal edilsin.'), /has "iptal/, 'the hold word note first');

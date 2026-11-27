@@ -208,7 +208,16 @@ for (const { steps, push } of JSON.parse(readFileSync(new URL('./fixtures/quiet-
     { seq: 2, type: 'assistant/message', data: { message: { content: [block('think'), block('**Rapor hazır.** Ayrıntı.'), block('**Rapor hazır.** Ayrıntı.')] } } }, { seq: 3, type: 'turn/end', data: { reason: { kind: 'completed' } } }];
   assert.equal(damonPushWords(twice), '**Rapor hazır.** Ayrıntı.', 'two identical text blocks: the text once');
   twice[2].data.message.content = [block('A.'), block('B.')];
-  assert.equal(damonPushWords(twice), 'A.B.', 'other texts stay'); }
+  assert.equal(damonPushWords(twice), 'A.B.', 'other texts stay');
+  // Review 3 (P3): a message with two `[quiet]` blocks is quiet on the Host (quietRun, runReply: no "[quiet][quiet]"
+  // notification) and in the client (quietStep: newsRowKeys, the chat rows), as on the phone (dropRepeatedText).
+  twice[2].data.message.content = [block('[quiet]'), block('[quiet]')];
+  assert.equal(quietRun(twice), true, 'Host: two [quiet] blocks are a quiet run');
+  assert.equal(runReply(twice), '', 'Host: no "[quiet][quiet]" words');
+  assert.equal(damonPushWords(twice), undefined, 'no push');
+  const nodes = new Map([['note', { key: 'note', kind: 'context', location: { kind: 'step', turn: { turn: 1 } }, data: { source: { kind: 'composer-plus-assistant-news' } } }],
+    ['s0', { key: 's0', kind: 'assistant-step', data: { turn: 1, step: 1, blocks: [{ kind: 'text', text: '[quiet]' }, { kind: 'text', text: '[quiet]' }] } }]]);
+  assert.deepEqual(newsRowKeys({ nodes }), ['note'], 'client: two [quiet] blocks are a quiet turn'); }
 // The notification body never shows `[quiet]` (dsh's turnOutline keeps the turn's last text, also after a real reply).
 const tr = (k) => k;
 for (const reply of ['[quiet]', ' [QUIET] ']) assert.equal(attentionBody('done', undefined, reply, tr), 'notify.done', JSON.stringify(reply));

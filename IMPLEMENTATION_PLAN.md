@@ -50,7 +50,20 @@ agent). Not in scope: live copy, release, tag, npm publish, DSH restart, other r
   preflight checks"), also with test-without-building and without parallel tests; build-for-testing succeeds. The suite
   ran on "Tether iOS27" (3853EB79…, iOS 27.2): 132 tests, 0 failures, 2 skipped.
 
+## Review 3 (on 18bebf8e: P0 0, P1 0, P2 1, P3 2, P4 4; all fixed in code and tests)
+- D: "sorgula", "listele", "kontrol edil", "karşılaştır" count as read only (P2); code target in Turkish upper case
+  (ma[iı]n, comm[iı]t). E: USER_STEP also takes any Outlook step and "DSH… yeniden/kapat…"; the suffix after "dsh" is at
+  most 8 characters (an open `\S*` took 3 s on 150,000 characters). C: the Host's runTexts (quietRun, runReply) uses
+  onceText and the client's quietStep uses answerText, so two `[quiet]` blocks are quiet. F: NOTHING reads only the line
+  start; "of", "but", "except" after the word make a claim. G: the release note needs "güncelle…", "kopyala…" (not
+  "kopyaları") or "eşitle…". B: "kullanmadım", "olmadığı", "bulunmuyordu", "eksikti" are negations.
+- Red: the new tests on 18bebf8e fail (approve-button, assistant-guards, quiet-replies); 12 mutations (each fix put back
+  alone) fail. Green: npm test exit 0, build-docs --check exit 0. No Swift change.
+- Not done: docs/features.json `llms` text and llms.txt for these rules. Auto review denied the edit of
+  docs/features.json with `npm run build:readme`; the docs still describe the rules of review 2.
+
 ## Open
+- docs/features.json + llms.txt update for review 3 (needs an approval; see Review 3).
 - Damon's review-guard round, then merge into main and push (standing approval). Expect conflicts with
   fix/duplicate-reply-cards in client.js (answerText is near its hushedShown code), Core.swift and tether/FEATURES.md.
 
