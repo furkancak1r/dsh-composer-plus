@@ -11582,6 +11582,9 @@ export async function readReplyImage(path, cwd, max = REPLY_IMAGE_MAX) {
   const names = (p, root) => (p.startsWith(`${root}/`) ? p.slice(root.length + 1) : p).split('/');
   const bad = (p, root) => p.split('/').some(isGizli) || names(p, root).some((s) => s.startsWith('.'));
   const base = String(cwd ?? '').replace(/\/+$/, '');
+  // APFS takes at most 255 UTF-16 units in a name (no such file exists), and a longer one would make secretImage's
+  // extension regex slow (security review 4: an 80 kB name held the Host's event loop for 458 ms).
+  if (basename(path).length > 255) return gone;
   if (bad(path, base) || path.split('/').some((s) => s === '..' || s === '.') || secretImage(basename(path))) return gone;
   let root; let real;
   try { root = await realpath(base); real = await realpath(path); } catch { return gone; }

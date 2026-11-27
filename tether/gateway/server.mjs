@@ -940,6 +940,11 @@ export function createGateway(opts = {}) {
       res.writeHead(up.status, { 'content-type': up.headers['content-type'] ?? 'application/json' }); res.end(up.body)
     } catch { reply(res, 502, { error: 'DSH host unavailable' }) }
   }
+  // Reply images: at most two relays at a time (security review 4: each answer holds up to 20 MiB in this process until
+  // the phone has it). The next one waits; a free slot passes on directly.
+  let images = 0; const imageWait = []
+  const imageSlot = () => (images < 2 ? void images++ : new Promise(go => imageWait.push(go)))
+  const imageFree = () => { const next = imageWait.shift(); if (next) next(); else images-- }
   /** A dsh-composer-plus route (allowlist `PLUS`): the query (GET) or the JSON body (POST) goes to dsh as it is. */
   async function plus(req, res, name) {
     if (!PLUS.get(name)?.includes(req.method)) return reply(res, 403, { error: 'endpoint not allowed' })
@@ -955,12 +960,20 @@ export function createGateway(opts = {}) {
     // address gives up after 5 s, and a stopped rollback or delete would leave half a change.
     const gone = name === 'improve' ? new AbortController() : undefined
     if (gone) res.on('close', () => { if (!res.writableFinished) gone.abort() })
+    // A reply image's slot is free when its relay ended and the answer left (or the phone went): both hold the bytes.
+    let done = () => {}
+    if (name === 'reply-image') {
+      await imageSlot()
+      if (res.closed) return imageFree() // the phone gave up while it waited
+      let left = 2; done = () => { if (--left === 0) imageFree() }
+      res.once('close', done)
+    }
     try {
       const up = await upstream.rpc('/api/composer-plus.' + name + new URL(req.url, 'https://x').search, body, req.method, gone?.signal)
       // An older dsh-composer-plus without this route answers 404: the phone hides the feature. nosniff: an image answer
       // (reply-image) is read only as its own type.
       res.writeHead(up.status, { 'content-type': up.headers['content-type'] ?? 'application/json', 'x-content-type-options': 'nosniff' }); res.end(up.body)
-    } catch { reply(res, 502, { error: 'DSH host unavailable' }) }
+    } catch { reply(res, 502, { error: 'DSH host unavailable' }) } finally { done() }
   }
   /** Remote computers: a paired Mac's request goes to this Mac's dsh as dsh's own page would send it: a loopback Host, an
    * Origin of that address (only when the browser sent one), dsh's cookie and `x-composer-plus-via` (the client then hides

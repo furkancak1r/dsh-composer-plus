@@ -109,6 +109,11 @@ try {
   await refused('resim/yok.png', 404, 'not found', 'a missing file');
   for (const n of ['id_rsa.png', 'server.key.jpg', 'credentials.png', 'secrets.gif', 'AuthKey_ABC.p8.png', 'AuthKey_ABC.png', 'id_rsa.png.png', 'server.key.png.jpg', 'cert.pem.gif.png']) await refused(`resim/${n}`, 404, 'not found', `a secret name: ${n}`);
   assert.equal(replyImagePath('resim/cizim.svg', chat), undefined, 'SVG by name: no path at all');
+  // Security review 4: a name longer than any file name (APFS: 255) is refused at once; secretImage's extension regex took
+  // 1.8 s of the Host's event loop on this 160 kB name.
+  const longAt = Date.now();
+  await refused(`resim/a${'.png'.repeat(40000)}_.png`, 404, 'not found', 'a name over 255 characters');
+  assert.ok(Date.now() - longAt < 100, `a long name answers at once (${Date.now() - longAt} ms)`);
   // Security review 1: one 404 word for every refused file, so the answer does not tell whether a file in Gizli exists.
   await symlink('../../Gizli', join(chat, 'resim', 'k'));
   await refused('resim/k/sir.png', 404, 'not found', 'an existing file behind a link to a Gizli folder');
@@ -173,6 +178,10 @@ try {
   await status({ sessionId: 'damon', seq: '12', i: '0' }, 404, 'a relative image of the new working folder outside the chat folder');
   await status({ sessionId: 'damon', seq: '12', i: '1' }, 404, 'an absolute image of the new working folder outside the chat folder');
   assert.equal((await get({ sessionId: 'damon', seq: '12', i: '2' })).status, 200, 'an image of the chat folder through the new working folder');
+  // An image split across two text blocks counts as dsh joins them (nothing between the blocks); Tether counts the same
+  // way (Line.joined, testReplyImagesMatchTheMac).
+  chats.get('damon').events.push({ seq: 20, type: 'assistant/message', data: { message: { role: 'assistant', content: [{ type: 'text', text: '![a](Assistant/resim/ok.png) ![b' }, { type: 'text', text: '](Assistant/resim/ok.gif) ![c](Assistant/resim/ok.webp)' }] } } });
+  assert.deepEqual(await Promise.all(['0', '1', '2'].map(async (i) => (await get({ sessionId: 'damon', seq: '20', i })).type)), ['image/png', 'image/gif', 'image/webp'], 'image 1 joins its two blocks');
   // A reply that names a path with '..' (review 2): refused, also when it stays inside (the working folder is root now).
   chats.get('damon').events.push(say(30, '![u](../disari/dis.png) ![v](Assistant/resim/../resim/ok.png) ![w](Assistant/resim/ok.png)'));
   await status({ sessionId: 'damon', seq: '30', i: '0' }, 404, 'a reply that names a path with .. out of the folder');

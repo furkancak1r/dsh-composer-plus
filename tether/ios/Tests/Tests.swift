@@ -2005,7 +2005,7 @@ final class AgentboxIdeasTests: XCTestCase {
 
     /// Reply images: the same list as index.js `replyImages` (test/fixtures/reply-images.json): the phone asks the Mac for
     /// image i of it. A line shows its images under its text, not the images in a code span.
-    func testReplyImagesMatchTheMac() throws {
+    @MainActor func testReplyImagesMatchTheMac() throws {
         let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../test/fixtures/reply-images.json")
         let cases = try XCTUnwrap((try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])?["cases"] as? [[String: Any]])
         XCTAssertGreaterThan(cases.count, 5)
@@ -2026,6 +2026,19 @@ final class AgentboxIdeasTests: XCTestCase {
         XCTAssertEqual(["", "  ", "-", "> ", "12. ", "3)", " x", "- x", "--"].map(markOnly), [true, true, true, true, true, true, false, false, false])
         let spaces = String(repeating: " ", count: 20000) + "x", at2 = Date()
         XCTAssertFalse(markOnly(spaces)); XCTAssertLessThan(Date().timeIntervalSince(at2), 0.5)
+        // Security review 4: a long line of growing backtick runs (code-span regex: 1.24 s for 181k characters) stays fast.
+        let ticks = (1...600).map { String(repeating: "`", count: $0) + "a" }.joined(), at3 = Date()
+        XCTAssertEqual(lineImages(ticks + " ![a](/a.png)").images, [ReplyImage(alt: "a", dest: "/a.png")])
+        XCTAssertTrue(hasImage(ticks + " ![a](/a.png)")); XCTAssertEqual(lineImages(ticks).images, []); XCTAssertFalse(hasImage(ticks))
+        XCTAssertLessThan(Date().timeIntervalSince(at3), 0.5)
+        // An image that dsh split across two text blocks (dsh-llm BlockAssembler keeps each text block of the model as it is):
+        // the Host joins the blocks with nothing (index.js textBlocks), the row text with a line break. Image i is the same.
+        let c = Client()
+        let split: [J] = [["type": "text", "text": "Önce ![a](/a.png) sonra ![b"], ["type": "text", "text": "](/b.png) ve ![c](/c.png)"]]
+        c.replaySnapshot([["type": "turn/start", "seq": 1, "data": J()], ["type": "assistant/message", "seq": 2, "data": ["message": ["content": split]]], ["type": "turn/end", "seq": 3, "data": ["reason": ["kind": "completed"]]]])
+        let row = try XCTUnwrap(c.transcript.last { $0.kind == .assistant })
+        XCTAssertEqual(replyImages(row.text).map(\.dest), ["/a.png", "/c.png"], "the row text breaks image b")
+        XCTAssertEqual(cardImageList(row).map(\.dest), ["/a.png", "/b.png", "/c.png"], "the Host's list: /c.png is image 2")
         // ImageIO: a picture at most 1600 px; bytes that are no picture give none.
         let big = UIGraphicsImageRenderer(size: CGSize(width: 2400, height: 600), format: { let f = UIGraphicsImageRendererFormat(); f.scale = 1; return f }()).image { ctx in UIColor.systemBlue.setFill(); ctx.fill(CGRect(x: 0, y: 0, width: 2400, height: 600)) }
         let small = try XCTUnwrap(downsampled(try XCTUnwrap(big.pngData())))

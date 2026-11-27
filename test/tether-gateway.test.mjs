@@ -30,6 +30,8 @@ async function mockDsh() {
         // A slow route (`m.hang` = its name): no answer yet; `m.hung` resolves when the gateway closes this request, and
         // `m.hungRes` answers it later.
         if (m.hang && req.url.startsWith('/api/composer-plus.' + m.hang)) { m.hungRes = res; m.hung = new Promise((r) => res.on('close', r)); return }
+        // `m.imageHold` (an array): each reply-image request waits there until the test answers it.
+        if (m.imageHold && req.url.startsWith('/api/composer-plus.reply-image?')) return m.imageHold.push(res)
         if (m.image && req.url.startsWith('/api/composer-plus.reply-image?')) { res.writeHead(200, { 'content-type': 'image/png' }); return res.end(m.image) }
         const known = req.url.startsWith('/api/composer-plus.later') ? { ideas: [] } : req.url.startsWith('/api/composer-plus.grants') && m.grants ? m.grants : undefined
         res.writeHead(known ? 200 : 404, { 'content-type': 'application/json' })
@@ -462,6 +464,50 @@ test('reply-image: only a paired phone, GET only, the image bytes and type as th
     assert.equal(t.dsh.plus.length, m, 'a revoked phone never reaches dsh')
     assert.equal((await raw(q, { authorization: 'Bearer ' + other.token })).status, 200, 'the other paired phone')
     t.dsh.image = undefined
+  } finally { await t.done() }
+})
+
+// Security review 4: each image answer holds up to 20 MiB in the Host's process, so the gateway relays at most two at a
+// time; the next one waits (no 503: every image still comes), and a phone that gives up while it waits frees its place.
+test('reply-image: at most two relays at a time, the third waits', async () => {
+  const t = await setup()
+  try {
+    const d = await pairDevice(t.gw)
+    const get = (i, signal) => new Promise((ok, bad) => {
+      const req = request({ host: '127.0.0.1', port: t.gw.port, method: 'GET', path: '/plus/reply-image?sessionId=damon&seq=12&i=' + i, rejectUnauthorized: false, agent: false, signal, headers: { authorization: 'Bearer ' + d.token } }, res => {
+        const parts = []; res.on('data', b => parts.push(b)).on('end', () => ok({ status: res.statusCode, body: Buffer.concat(parts) }))
+      })
+      req.on('error', bad); req.end()
+    })
+    const answer = (res, i) => { res.writeHead(200, { 'content-type': 'image/png' }); res.end(Buffer.from([0x89, 0x50, 0x4e, 0x47, i])) }
+    const held = t.dsh.imageHold = []
+    const three = [0, 1, 2].map(i => get(i))
+    await waitFor(() => held.length === 2)
+    await sleep(150)
+    assert.equal(held.length, 2, 'only two image requests reach dsh')
+    answer(held[0], 0)
+    await waitFor(() => held.length === 3)
+    answer(held[1], 1); answer(held[2], 2)
+    assert.deepEqual((await Promise.all(three)).map(r => r.status), [200, 200, 200], 'every image comes')
+    // A phone that gives up while it waits: its place is not lost.
+    held.length = 0
+    const two = [3, 4].map(i => get(i))
+    await waitFor(() => held.length === 2)
+    const stop = new AbortController()
+    const late = get(5, stop.signal).catch(e => e.name)
+    await sleep(100); stop.abort()
+    assert.equal(await late, 'AbortError')
+    await sleep(200) // the gateway sees the closed request before a place frees
+    answer(held[0], 3); answer(held[1], 4)
+    assert.deepEqual((await Promise.all(two)).map(r => r.status), [200, 200])
+    await sleep(50)
+    assert.equal(held.length, 2, 'the request that gave up never reaches dsh')
+    held.length = 0
+    const next = [6, 7].map(i => get(i))
+    await waitFor(() => held.length === 2)
+    answer(held[0], 6); answer(held[1], 7)
+    assert.deepEqual((await Promise.all(next)).map(r => r.status), [200, 200], 'both places are free again')
+    t.dsh.imageHold = undefined
   } finally { await t.done() }
 })
 

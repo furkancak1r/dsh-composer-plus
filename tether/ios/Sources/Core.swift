@@ -530,7 +530,13 @@ struct Line: Identifiable {
     var seq: Int? = nil
     /// Assistant rows only: the event's time (the Damon reply card's clock).
     var time: Date? = nil
+    /// Assistant rows only: the text blocks joined with nothing between them, as dsh, the Mac card and the Host's
+    /// `reply-image` route join them (`text` puts a line break between blocks). The image index counts in this text.
+    var joined: String? = nil
 }
+/// The images of a Damon reply in the Host's order (index.js `replyImages(textBlocks(...))`): the phone asks for image i
+/// of this list. An image that dsh split across two text blocks counts here, as on the Mac.
+func cardImageList(_ l: Line) -> [ReplyImage] { replyImages(l.joined ?? l.text) }
 
 // MARK: - Composer Plus features (the dsh-composer-plus plugin on the Mac; see tether/FEATURES.md)
 
@@ -1090,10 +1096,16 @@ func replyImages(_ text: String) -> [ReplyImage] {
     let ns = text as NSString
     return replyImageRE.matches(in: text, range: NSRange(location: 0, length: ns.length)).map { imageOf($0, ns) }
 }
+/// The code spans of a line. ponytail: a line over 10,000 UTF-16 units gets none (security review 4: on many growing
+/// backtick runs `codeSpanRE` grows faster than linear, 181k characters took 1.24 s on the main thread). Limit: in such a
+/// line an image inside inline code shows as a picture and counts as an image for the title rule. Upgrade: a linear
+/// backtick scanner.
+private func codeSpans(_ s: String, _ all: NSRange) -> [NSRange] { all.length > 10_000 ? [] : codeSpanRE.matches(in: s, range: all).map(\.range) }
 /// The images of one Markdown line outside its code spans, and the line without them (a code span keeps its text).
 func lineImages(_ line: String) -> (rest: String, images: [ReplyImage]) {
+    guard line.contains("![") else { return (line, []) }
     let ns = line as NSString, all = NSRange(location: 0, length: ns.length)
-    let code = codeSpanRE.matches(in: line, range: all).map(\.range)
+    let code = codeSpans(line, all)
     let hits = replyImageRE.matches(in: line, range: all).filter { m in !code.contains { NSIntersectionRange($0, m.range).length > 0 } }
     guard !hits.isEmpty else { return (line, []) }
     let rest = NSMutableString(string: line)
@@ -1102,7 +1114,10 @@ func lineImages(_ line: String) -> (rest: String, images: [ReplyImage]) {
 }
 /// client.js `hasImage`: "![" outside inline code (a code span becomes a space).
 func hasImage(_ s: String) -> Bool {
-    codeSpanRE.stringByReplacingMatches(in: s, range: NSRange(location: 0, length: (s as NSString).length), withTemplate: " ").contains("![")
+    guard s.contains("![") else { return false }
+    let ns = s as NSString, out = NSMutableString(string: s)
+    for r in codeSpans(s, NSRange(location: 0, length: ns.length)).reversed() { out.replaceCharacters(in: r, with: " ") }
+    return (out as String).contains("![")
 }
 /// client.js `plainText`: links as their text, no `**`, `__` or backticks.
 func replyPlain(_ s: String) -> String {
@@ -3591,7 +3606,7 @@ final class Pinner: NSObject, URLSessionTaskDelegate {
             let r = (content as? [J] ?? []).filter { $0["type"] as? String == "reasoning" }.compactMap { $0["text"] as? String }.joined(separator: "\n")
             if !r.isEmpty { transcript.append(Line(kind: .reasoning, text: r)) }
             let t = contentText(content)
-            if !t.isEmpty { transcript.append(Line(kind: .assistant, text: t, seq: e["seq"] as? Int, time: (e["time"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue / 1000) })) }
+            if !t.isEmpty { transcript.append(Line(kind: .assistant, text: t, seq: e["seq"] as? Int, time: (e["time"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue / 1000) }, joined: queueEditText(content))) }
             if let u = d["usage"] as? J { usage = u }
         case "command/run": transcript.append(Line(kind: .command, text: "/\(d["name"] as? String ?? "") \(d["args"] as? String ?? "")".trimmingCharacters(in: .whitespaces)))
         case "command/done": if let t = d["text"] as? String, !t.isEmpty { transcript.append(Line(kind: d["kind"] as? String == "error" ? .error : .result, text: t)) }

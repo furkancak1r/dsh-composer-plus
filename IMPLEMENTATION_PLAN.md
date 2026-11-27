@@ -76,8 +76,10 @@ test/*.mjs, test/fixtures/*.json, package.json (test:all), .gitignore, IMPLEMENT
   /Users/furkancakir/Damon/Belgeler/Composer Plus/tether-resim-20261127/ with the merge short SHA in the name.
 
 ## Risks
-- Index drift: the phone counts images in `Line.text` (text blocks joined with "\n"), the Host in `textBlocks` (joined with
-  ""): differs only for an image split across two text blocks (not seen in dsh replies; not verified).
+- Index drift (closed 2026-11-27 18:5x): dsh keeps each text block of the model as it is (dsh-llm BlockAssembler, one
+  block per stream index; pi-ai contentIndex maps 1:1), and nothing in dsh forbids an image across two blocks. The Host
+  joins the blocks with "" (`textBlocks`); the phone now counts in `Line.joined` (the same join), not in `Line.text`
+  ("\n"). Tests: reply-image.test.mjs (seq 20) and testReplyImagesMatchTheMac (the old row text lost image 1).
 - TOCTOU on a folder in the middle of the path between realpath and open: closed on macOS by O_NOFOLLOW_ANY (Mobile
   connect is macOS only; other platforms keep O_NOFOLLOW, which guards only the last name).
 - Images outside the Damon folder show as alt text on the phone (by design, rule 6).
@@ -163,6 +165,17 @@ test/*.mjs, test/fixtures/*.json, package.json (test:all), .gitignore, IMPLEMENT
        Mac refuses (alt text "Gizli klasördeki görüntü"). If two files are wanted, add a second state (for example
        `images-refused`) that shows only the refused card. Never delete or replace a file under Damon/Belgeler.
     7. Keep the branch and its worktree. No live copy, no release, no npm publish, no DSH restart, no iPhone install.
+- 2026-11-27 19:1x (new chat): step 1 done (round-4 security P4s), each red on the old code (checked on copies, no git
+  checkout): (a) `readReplyImage` refuses a name over 255 UTF-16 units first (APFS limit measured: 255 units; old code
+  1774 ms on a 160 kB name, new < 100 ms); (b) Tether `lineImages`/`hasImage` return at once without "![" and skip the
+  code-span regex on a line over 10,000 units (`codeSpans`, ponytail note; old 4.63 s, new 0.014 s on 600 growing
+  backtick runs); (c) gateway `plus()` relays at most 2 reply-image answers at a time (a slot frees after the relay and
+  the answer's 'close'; a phone that gives up while it waits never reaches dsh). Old gateway: all 3 reached dsh at once.
+  - Deepening: an image split across two text blocks: possible in dsh's format (see Risks); fixed with `Line.joined`.
+    Memory peak, 8 images of 20 MiB at once, phone -> gateway -> mock dsh -> Host route in one process: new gateway RSS
+    +277..289 MiB, old gateway +543..547 MiB; all 8 answers 200 with all bytes.
+  - Last passing: `npm test` exit 0; iOS 131 tests, 0 failures (2 skipped); browser-reply-images and browser-reply-pages
+    PASS on 0.2.0-rc.2, 0.2.1-rc.2, 0.2.2-rc.5. Next: steps 3-7 above (review round 5 = review-guard + security).
 
 # Quiet turns: hide the in-between chat rows too (branch fix/hide-quiet-turn-chat-rows, 2026-11-27)
 

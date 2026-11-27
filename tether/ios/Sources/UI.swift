@@ -1883,7 +1883,7 @@ struct LineView: View {
     /// A Damon card's images: the Mac's `reply-image` route gives image i of this reply's text (`replyImages`).
     private var cardImages: CardImages? {
         guard card, line.kind == .assistant, let sid = c.current, let seq = line.seq else { return nil }
-        return CardImages(sid: sid, seq: seq, all: replyImages(line.text))
+        return CardImages(sid: sid, seq: seq, all: cardImageList(line))
     }
     /// The message links in a user row (Copy message link).
     private var links: [(range: Range<String.Index>, sessionId: String, seq: Int)] { line.kind == .user ? parseMessageLink(line.text) : [] }
