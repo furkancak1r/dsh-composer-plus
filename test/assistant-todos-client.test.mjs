@@ -358,7 +358,10 @@ find(dTree, (n) => n.t === 'button' && n.p.className === 'cp-st-link')[0].p.onCl
   // A click on the hide button, or a click that ends a text selection, opens nothing.
   card.p.onClick({ target: { closest: (sel) => (sel === 'button, a' ? {} : null) } }); assert.equal(summaryWin(panel()), undefined, 'a click on a button of the row');
   const realSel = globalThis.getSelection; globalThis.getSelection = () => ({ isCollapsed: false });
-  card.p.onClick({ target: { closest: () => null } }); globalThis.getSelection = realSel; assert.equal(summaryWin(panel()), undefined, 'the end of a text selection');
+  card.p.onClick({ target: { closest: () => null }, currentTarget: { contains: () => true } }); assert.equal(summaryWin(panel()), undefined, 'the end of a text selection in the row');
+  // An older selection elsewhere (on the canvas, in the chat) does not block the click.
+  card.p.onClick({ target: { closest: () => null }, currentTarget: { contains: () => false } }); globalThis.getSelection = realSel;
+  assert.ok(summaryWin(panel()), 'a selection outside the row does not block the click'); summaryWin(panel()).p.onClose(); await new Promise((r) => setTimeout(r, 5));
   openBtn.p.onClick(); tr = panel();
   const win = summaryWin(tr); assert.ok(win, 'the open icon opens the window');
   assert.equal(find(tr, (n) => n.p?.['data-composer-plus-summary-open'] !== undefined)[0].p['aria-expanded'], true);
@@ -371,7 +374,10 @@ find(dTree, (n) => n.t === 'button' && n.p.className === 'cp-st-link')[0].p.onCl
   // The window is open when the summary goes (a read on the next day): it closes, and the next summary does not open it.
   find(panel(), (n) => n.p?.['data-composer-plus-summary-open'] !== undefined)[0].p.onClick(); assert.ok(summaryWin(panel()), 'open');
   summary = { at: NOW - 86400000 * 2, show: true, projects: [{ project: 'acme-web', text: 'Two days ago.' }] }; await store.load('s-assistant');
+  const fBefore = focused.length; document.activeElement = document.body;
   panel(); assert.equal(summaryWin(panel()), undefined, 'no summary: the window closes');
+  await new Promise((r) => setTimeout(r, 5)); document.activeElement = null;
+  assert.equal(focused.at(-1), 'cp-td-s-assistant', 'its open icon went: the focus goes to the panel title, not the page'); assert.ok(focused.length > fBefore);
   summary = { at: NOW + 12, show: true, projects: [{ project: 'acme-web', text: 'Today again.' }] }; await store.load('s-assistant');
   assert.ok(find(panel(), (n) => n.p?.className === 'cp-st-summary')[0], 'the row again'); assert.equal(summaryWin(panel()), undefined, 'the next summary opens no window');
   store.hideSummary('s-assistant');

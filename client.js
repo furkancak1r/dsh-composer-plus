@@ -5374,7 +5374,11 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       // The summary window (Furkan, 2026-11-27: "özet de kartlar gibi olsun ortada açılsın her proje için ayrı bir kart
       // şeklinde görünsün"): the card is one short row (the time, the project names); a click on it or on its open icon
       // opens the window with one card per project. Only a click opens it: a new summary never opens it by itself.
-      if (summaryOpen && summary === null) setSummaryOpen(false); // the summary went (another day): no later one opens it
+      if (summaryOpen && summary === null) { // the summary went (another day): no later one opens it
+        setSummaryOpen(false);
+        // Its open icon went too: a focus that falls to the page goes to the panel's title (as after an item's action).
+        setTimeout(() => { const doc = globalThis.document; if (doc?.activeElement == null || doc.activeElement === doc.body) doc?.getElementById?.(homeId)?.focus?.(); }, 0);
+      }
       const openId = `${headId}-summary-open`;
       const closeSummaryWindow = () => {
         setSummaryOpen(false);
@@ -5386,8 +5390,9 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
           link: (name) => (projectOfName(name) === undefined ? undefined : () => { setSummaryOpen(false); showProject(name); }) }), globalThis.document.body, `${sessionId}-summary`);
       const summaryCard = !state.shown ? null : React.createElement('div', { id: `${headId}-summary-card`, className: 'cp-st-summary', role: 'region', 'aria-labelledby': `${headId}-summary`, 'aria-busy': asking,
         'data-opens': String(summary !== null),
-        // A click on the row opens the window; not a click on its buttons and not the end of a text selection.
-        onClick: (ev) => { if (summary === null || ev.target?.closest?.('button, a') || globalThis.getSelection?.()?.isCollapsed === false) return; setSummaryOpen(true); } },
+        // A click on the row opens the window; not a click on its buttons and not the end of a text selection in the row
+        // (an older selection elsewhere, for example on the canvas, does not block it).
+        onClick: (ev) => { const sel = globalThis.getSelection?.(); if (summary === null || ev.target?.closest?.('button, a') || (sel?.isCollapsed === false && ev.currentTarget?.contains?.(sel.anchorNode) !== false)) return; setSummaryOpen(true); } },
         React.createElement('h3', { id: `${headId}-summary` },
           hinted(null, summary === null || asking ? t('status.summary') : `${t('status.summary')} · ${clockText(summary.at, lang)}`, t('status.summaryHint')),
           React.createElement('span', { style: { display: 'flex' } },

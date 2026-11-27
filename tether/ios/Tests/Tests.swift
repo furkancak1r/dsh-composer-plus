@@ -2730,7 +2730,7 @@ final class DamonParityTests: XCTestCase {
         let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../test/fixtures/summary-projects.json")
         let projects = try XCTUnwrap((try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? J)?["projects"] as? [J])
         XCTAssertEqual(projects.count, 8)
-        let now = Date(); let ms = NSNumber(value: Int(now.timeIntervalSince1970 * 1000) - 60_000)
+        let now = Date(); let ms = NSNumber(value: Int(now.timeIntervalSince1970 * 1000)) // the same day also just after midnight
         let v = statusView(["summary": ["at": ms, "show": true, "projects": projects]], now: now)
         let s = try XCTUnwrap(v.summary, "a shown summary of today")
         XCTAssertEqual(s.projects.map(\.project), projects.map { $0["project"] as! String }, "one card per project, in Damon's order")
