@@ -89,6 +89,19 @@ test/*.mjs, test/fixtures/*.json, package.json (test:all), .gitignore, IMPLEMENT
   - Screenshot state: SHOT_STATE=images of testDamonChatScreen (try image in tether/build/agent-device/, not committed).
   - Open: review-guard + security review (separate subagents, default model) until no P1/P2; fixes; fetch/merge origin/main;
     merge into main --no-ff; push; CI; screenshots of the merge commit into tether-resim-20261127/.
+- 2026-11-27 12:3x: review round 1 (head 12965299). review-guard-r1: P1 0, P2 0, P3 1 (image list class differed: JS `\s`
+  vs Swift; now `[^\x00-\x20\x7f()<>]` on both, 2 table cases), P4 3 (FIFO test ends and measures time; 13 `how` texts
+  said "no Host route"; FEATURES.md row). security-r1 (security-audit): P1 0, P2 0, P3 2 (a parent folder swapped for a
+  symlink after the checks: open with macOS O_NOFOLLOW_ANY 0x20000000; the root followed working-directory/change: root =
+  header cwd), P4 1 (refused vs not found leaked whether a Gizli file exists: one 404 word). All fixed in 45edb1bc; red on
+  the old code (checked with a copy of the old index.js; Auto review denied a call that ended with `git checkout --` of the
+  test file: that call did not run, nothing was lost).
+  - Merge of origin/main 189fc00c (fix/hide-quiet-only-turns ee06f990 + fix/error-review-20261126) in bbac2713: conflicts
+    in the plan (both sections kept), docs/features.json and tether/FEATURES.md (main's quiet-turn text + this branch's
+    reply-image text), llms.txt and README blocks rebuilt.
+  - Last passing (bbac2713): `npm test` exit 0; iOS 131 tests, 0 failures (2 skipped); browser-reply-images and
+    browser-reply-pages PASS on 0.2.0-rc.2, 0.2.1-rc.2, 0.2.2-rc.5.
+  - Next: review round 2 (both reviews, separate subagents, default model) on origin/main...HEAD.
 
 # Error review 2026-11-26: AIProxy 500/504 resume and guess-word note (branch fix/error-review-20261126)
 
