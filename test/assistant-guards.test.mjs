@@ -635,7 +635,9 @@ await check('item 7: a relay that adds a branch or worktree deletion that the ap
     ['find .worktrees -maxdepth 1 -name x -delete', 'a worktree'], ['find .worktrees -type d -delete', 'a worktree'], ['find .worktrees -type d -empty -delete', 'a worktree'],
     ["find .worktrees -name '*' -delete", 'a worktree'], ["find .worktrees -path '*' -delete", 'a worktree'], ['trash .worktrees/', 'a worktree'], ['trash .worktrees/*', 'a worktree'],
     ['rmdir .worktrees/*', 'a worktree'], ['mv .worktrees/* /tmp/old', 'a worktree'], ['Delete all .worktrees/*', 'a worktree'], ['Delete the second worktree.', 'a worktree'],
-    ['Remove lib-upgrade locally and on origin.', 'a branch'], ['Delete tmp-x from origin.', 'a branch']])
+    ['Remove lib-upgrade locally and on origin.', 'a branch'], ['Delete tmp-x from origin.', 'a branch'],
+    // Lead probe: a second condition clause after "or" ends the negated list again.
+    ['Do not merge, if CI is red, or if it is green, delete the branch.', 'a branch']])
     assert.equal(relay(promes, rest), refusalOf(what), `refused: ${rest}`);
   // Review 18: a verb or function word before branch or worktree, a read command before a worktree path, a condition
   // clause before "or", folder names with a dash, code-branch words, a path before "and the temporary folder", and
@@ -648,7 +650,8 @@ await check('item 7: a relay that adds a branch or worktree deletion that the ap
     'Delete dist-backup from origin.', 'Delete dist-info from origin.', 'Delete build-artifacts from origin.', 'Delete src-copy from origin.', 'Delete vendor-bundle on origin.',
     'Remove the empty branch.', 'Remove the nested branch.', 'Remove the failing branch.', 'Remove the second branch.', 'Remove this from branch.', 'Delete all from branch.',
     'Remove those in worktree.', 'Delete /tmp/probe and the temporary folder.', 'Delete screenshots/ and the temporary folder.', 'Delete ./out/ and the temporary folder.',
-    'Stop before merge-main.', 'Wait for merge-main.', "merge-main is Furkan's job.", 'merge-main is out of scope.', 'Do not delete anything. merge-main is for Furkan.'])
+    'Stop before merge-main.', 'Wait for merge-main.', "merge-main is Furkan's job.", 'merge-main is out of scope.', 'Do not delete anything. merge-main is for Furkan.',
+    'Merge-main is done.'])
     assert.equal(relay(promes, rest), undefined, `no request: ${rest}`);
   for (const rest of [`${'delete '.repeat(20000)}\n${' \t'.repeat(20000)}remove\n${'push '.repeat(20000)}`, 'a'.repeat(50000), `delete ${'a'.repeat(50000)}`,
     // Review 6: 5000 “ marks, not 20 000: looseRelay's strips (the same on main) are slow on them (plan: open item).

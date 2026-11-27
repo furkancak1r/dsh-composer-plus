@@ -496,24 +496,38 @@ and changes an approval check: expect the second form.
 - Still open: P3-3 (seven inputs, fix (1) denied); P4-6 two inputs; the red-then-green test lines in
   test/assistant-guards.test.mjs; the ponytail limit note (P3-7, P4-7 to P4-11 new phrasings; upgrade: a model check).
 
-## Last checkpoint (2026-11-27, after review round 18; the chat stops at about 150 tool calls)
-- Round 14 to 17 fixes committed on fix/error-review-20261125 (HEAD 36d3a815 before this plan commit). Round 18 findings
-  are open. Not pushed, not merged into main. origin/main was ee06f990 at the last fetch.
-- Decision for Furkan/Damon before more work: the merge rule needs a clean review round, but the words-only guard does
-  not converge. Choose: (a) fix the round 18 regressions (P3-1 to P3-6, P4-1 to P4-6) and run round 19; or (b) fix
-  only the regressions, write the new-phrasing items as known limits, and merge after one round that finds no
-  regression; or (c) replace the word lists with a smaller rule set or a model check.
-- Last passing test command: `npm test` (exit 0); `node test/assistant-guards.test.mjs`, `node test/assistant.test.mjs`,
-  `node test/assistant-todos.test.mjs`, `node test/tether-parity.test.mjs` and `node scripts/build-docs.mjs --check`
-  exit 0.
-- Open steps: the decision above; then the fixes of the chosen option, the tests, a review-guard round in a separate
-  subagent (merge only when a round is clean, or as the decision says); then fetch, merge origin/main again if it
-  moved, merge into main with --no-ff, push main, check CI. The branch and its worktree stay. Live copy and DSH
-  restart: not in this branch's work.
-- Scratch files (untracked, kept for the next chat): .review14-*, .review15-*, .review16-*, .review17-*, .review18-*
-  and .lead14-* … .lead17-* in the worktree root; test/.lead14-guards-old.test.mjs, test/.lead16-guards-old.test.mjs,
-  test/.lead17-guards-old.test.mjs (old-code copies of the guard test; npm test does not run them). Delete them before
-  the merge.
+## Last checkpoint (2026-11-27 15:3x, review 18 regressions fixed; before the review-guard round)
+- Approvals (Furkan, Assistant chat, 2026-11-27): the three remaining guard fixes (or/nor condition clause, ordinal
+  words, merge-main exceptions), then "COND_CLAUSE'a or/nor eklensin ve merge-main istisna listesinden "done"
+  çıkarılsın; .review14-probe.mjs deneme betikleri çalışsın, IMPLEMENTATION_PLAN.md Last checkpoint ve hafıza notu
+  yazılsın; testler ve review temizse main'e alınıp push edilsin (canlı değil)".
+- The open items of "Review 18 fixes" above are closed: commit 4b48969c (the three fixes and 62 test lines) and the
+  next commit: COND_CLAUSE also starts after "or|nor", and only the condition clause nearest to the verb ends a negated
+  list ("Do not merge, if CI is red, or if it is green, delete the branch" asks again, as on 36d3a815); "done" is no
+  longer in the not-exempt list after "merge-main is|are" ("Merge-main is done." passes again, as on 36d3a815).
+- Red/green: each of the 64 review 18 assertions alone (scratch .lead19-count.mjs): 52 FAIL on 36d3a815, 2 FAIL on
+  4b48969c (the two cases above), 0 now. `node test/assistant-guards.test.mjs` exit 1 on 36d3a815 code ("FAIL: refused:
+  The agent runs merge-main after the review.") and on 4b48969c ("FAIL: refused: Do not merge, if CI is red, or if it
+  is green, delete the branch."), exit 0 now.
+- Probe (.review14-probe.mjs, 36d3a815 code vs now) on .review15/16/17-findings.txt, .review16-in1..9, .review17-a..i,
+  .review14-in1/2, .lead14..17 inputs: all lines equal except five intended changes that review 18 asked for:
+  "Remove the first branch." passes (P4-2); "find .worktrees/fix-x -empty -delete" asks (P3-5: -empty deletes worktree
+  folders); "Ready for merge-main.", "The branch is ready for merge-main." and (branch-only approval) "Run the tests
+  before merge-main." ask (P3-4: "for" and "before" are no exemption).
+- Known limits (ponytail; the guard reads words only, so each review round finds new phrasings; upgrade: a model check
+  of the relayed text against the approval instead of word lists): a double-quoted `gh api -X DELETE
+  "…/git/refs/heads/x"` is blanked as an example (P3-7); "Delete out-1|test-run-1 and the temporary folder" gives a
+  branch (P4-6); Turkish negatives of merge-main other than -ma/-me (çalıştırmayın, yapılmasın) ask (P4-7); `git push
+  origin -f :x`, `git push origin main :x`, `-o` options and `":x"` in quotes are missed (P4-8); `rm -rf
+  .worktrees/x/<file>` asks (P4-9); stop words that are real names ("the main branch", "the sync worktree") are missed
+  (P4-10); "the else-if branch" asks (P4-11); "Stop at merge-main" asks. All of them give the same result on 36d3a815.
+- Last passing test command (this state): `npm test` exit 0; `node test/assistant-guards.test.mjs`, `node
+  test/assistant.test.mjs`, `node test/assistant-todos.test.mjs`, `node test/tether-parity.test.mjs`, `node
+  scripts/build-docs.mjs --check` exit 0; `git diff --check` clean.
+- Open steps: review-guard in a separate subagent (P1/P2 and regressions against 36d3a815 first); then fetch, merge
+  origin/main (9e4bb6f0 at the last check), tests, delete the scratch files (.review5-*, .review1x-*, .lead1x-*, .cp-*,
+  test/.lead1x-*, test/.cp-*, test/.review5-*), merge into main with --no-ff, push, CI. The branch and its worktree
+  stay. Live copy, release, npm and DSH restart: not in this branch's work.
 
 # Quiet turns leave no card, and small tasks start quietly (branch fix/hide-quiet-only-turns, 2026-11-27)
 
