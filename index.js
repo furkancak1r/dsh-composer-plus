@@ -10517,433 +10517,144 @@ export function relayRefusal(text, events, inherited = 0, now = Date.now()) {
   const what = [asked.branch && !named.branch && 'a branch', asked.worktree && !named.worktree && 'a worktree'].filter(Boolean).join(' and ');
   return what === '' ? undefined : deletionRefusal(what);
 }
-export const deletionRefusal = (what) => `Composer Plus → Assistant: this text asks to delete ${what}, but no relayed approval names that deletion. Remove the deletion step, or replace it with "Keep the branch and its worktree.", or ask the user for an approval that names the deletion.`;
+export const deletionRefusal = (what) => `Composer Plus → Assistant: this text asks to delete ${what}, but no relayed approval names that deletion. A sentence with a delete word (delete, remove, rm, prune, sil, kaldır …) and a branch or worktree word is a request, also with a negation; only these whole sentences ask for nothing: "Do not delete any branch or worktree.", "Do not delete branches or worktrees.", "Do not delete any branch, worktree or file.", "Keep all branches and worktrees." Remove the deletion step or write one of them, or ask the user for an approval that names the deletion with a positive form ("dal ve geçici klasörü silinsin") and no negative or doubt word in the quote.`;
 const addKinds = (to, kinds) => { to.branch ||= kinds.branch === true; to.worktree ||= kinds.worktree === true; return to; };
 /* The deletion check of relayRefusal: the kinds (branch, worktree) that the task text outside the relayed quotes asks to
- * delete, against the kinds that a relayed approval names. Only a Turkish approval names a deletion (turkishDeletion);
- * an English approval names none (review 10: the task-text rules read "merge-main" in an approval as a deletion). No
- * regular expression has nested unbounded groups.
- * The guard reads words, so it fails closed on each side (review 21):
- * A. Approval text (approvalKinds): any doubt names NO deletion. A negation, a refusal verb, a question or an unknown
- *    sil/kaldır form in a clause makes that clause name nothing.
- * B. Task text (deletionAsks): any doubt COUNTS as a request. No refusal reading; a negation hides a request only in a
- *    plain list right after it (no condition word, dash or parenthesis between them).
- * C. Names and paths in task text: a word that can be a name or a join counts as a name, so the request is there. */
-// Also erase, discard, destroy, trash, get rid of, throw away (review 16).
-const ASK_VERB = String.raw`delet(?:e|ing)|remov(?:e|ing)|prun(?:e|ing)|drop(?:ping)?|eras(?:e|ing)|discard(?:ing)?|destroy(?:ing)?|trash(?:ing)?|get(?:ting)? +rid +of|throw(?:ing)? +away`;
-// "Clean up the worktree" can mean its files (review 3): "clean up" counts only with a branch object.
-const CLEAN_UP = String.raw`clean(?:ing)? +up`;
-// The direct object: at most three of these words ("the 7 merged branches"), then an optional name with "/", "-", "_"
-// or a digit (OBJECT_NAME: "the fix-x branch"; review 11), a list of such names ("the fix/x and fix/y branches") or one
-// plain word (PLAIN_NAME: "the release branch", "the staging branch"; not a code branch or a verb such as "the else
-// branch" or "keep worktree", review 16, 17), also with "'s" ("the branch's worktree", "fix/x's worktree"), then "branch(es)", "worktree(s)" (also with
-// folder, dir or path) or "its|their temporary folder(s)" (the user's "geçici klasör"; not "the temporary folder",
-// review 16), then an optional name, also in single quotes or after "of" or "for" ("the branch 'fix/x'", "the
-// worktree of fix/x"; review 15).
-// Between two objects: "and", "or", "nor", "&", "plus", "and then|also", "along with", "as well as", "together with",
-// "then", or "," with an optional one of them, "then" or "also" ("Delete the branch, then the worktree"; review 14, 15,
-// 21); "+", "including", "alongside", "followed by", and "with" before its, the or their and a branch or worktree word
-// (review 16).
-const AND = String.raw`(?:and(?: +(?:then|also))?|&|\+|plus|including|alongside|followed +by|along +with|as +well +as|together +with|with(?= +(?:its|the|their) +(?:branch|worktree|temporary)))`;
-const AND_OR = String.raw`(?:${AND}|or|nor)`;
-const JOIN = String.raw`(?: +(?:${AND_OR}|then)|,(?: +(?:${AND_OR}|then|also))?)`;
-// Any plain word is a name (principle C) right after a determiner (ASK_DET) or the delete verb, after a branch or
-// worktree word and a join (JOIN: "the passkey branch plus login worktree"; review 19, 21), or after an AND_OR word
-// before "branches" or "worktrees" ("the passkey or login branches"; review 19, 21), and not a word of the stop list: a
-// code branch ("the empty branch"), a verb or a function word ("Remove this from branch"). After an AND_OR word only
-// before a plural noun ("Delete the logs and inspect branch" asks nothing; review 18), and not a verb of PLAIN_VERB
-// ("Delete the logs and inspect branches"; review 21).
-const NOT_OBJECT = String.raw`in|on|into|inside|from|under|of|to|for|with|at|about|not|but|keep|leave|except|without|then`;
-const ASK_DET = String.raw`(?:the|this|that|these|those|its|their|our|your|local(?: +(?:and|&) +(?:the +)?remote)?|remote|merged|old|stale|feature|both|all|\d{1,4})`;
-const PLAIN_VERB = String.raw`inspect|list|review|check|verify|compare|run|rerun|rebuild|commit|view|see|ls|clean`;
-const PLAIN_NAME = String.raw`(?:release|temporary|temp|pr|source|topic|hotfix|scratch|backup|experimental|previous|current|working|dev|unused(?= +worktree)|branch(?=['’]s)|(?=[a-z])(?:(?<=\b(?:${ASK_DET}|${ASK_VERB}|${CLEAN_UP}) +)|(?<=\b(?:branch(?:es)?|worktrees?)${JOIN} +)|(?<=(?<![\w-])${AND_OR} +)(?!(?:${PLAIN_VERB})(?![\w.-]))(?=[a-z][\w.-]{0,30} +(?:branches|worktrees)(?![\w-])))(?!(?:${NOT_OBJECT}|else|if|true|false|catch|try|finally|case|switch|default|dead|unreachable|unused(?! +worktrees?)|redundant|sample|fixture|conditional|fallback|error|code|main|master|keep|leave|preserve|push|pull|rebase|merge|create|open|checkout|use|add|make|start|protect|rename|update|fetch|track|show|hide|sync|(?:empty|nested|left|right|failing|null|nonzero|first|second|third|inner|outer)(?= +branch))(?![\w.-]))[a-z][\w.-]{0,30})`;
-const ASK_NAME = String.raw`[\w.-]{1,100}\/[\w./-]{1,200}`;
-const OBJECT_NAME = String.raw`(?=[\w./-]{0,200}[-_/\d])[\w./-]{1,200}(?![\w./-])`;
-// A name does not end in a file extension; ".x" after a digit is a version ("release/1.32.x", review 14), no extension.
-const NOT_FILE = String.raw`(?:(?<!\.[a-z]{1,5}['\x60]?)|(?<=\d\.x['\x60]?))`;
-// Up to five names joined by ",", "and" or "&" ("fix-x, fix-y and fix-z").
-const namesOf = (name) => String.raw`${name}(?:(?: *,| +(?:and|&))(?: +(?:and|&))? +${name}){0,4}`;
-const WORKTREE_WORD = String.raw`worktrees?(?: +(?:folders?|dirs?|director(?:y|ies)|paths?))?|(?<=\b(?:its|their|branch['’]s) +)temporary +folders?`;
-const askObject = String.raw`(?:${ASK_DET} +){0,3}(?:(?:${namesOf(OBJECT_NAME)}|${PLAIN_NAME})(?:['’]s)? +)?(?:(branch(?:es)?)|(${WORKTREE_WORD}))(?: +(?:(?:of|for) +)?'?${OBJECT_NAME}'?)?`;
-// After the object: the clause end ("—", "and", "or", "but", "along", "together", "plus", "locally", "because", "via",
-// "immediately", "right away", a time word, "at the end|last|once", "as a|the last|final|next", "as well|soon"), also
-// after "on|from|in origin|the remote|GitHub". "Remove the branch icon", "branch-specific", "the branch history", "the
-// branch from the sidebar row", "the branch from the remote list" (review 5), "the debug code that this branch added",
-// "the branch at the top of the card" and "the branch as a sort key" (review 15) are not one.
-const CLAUSE_END = String.raw` *(?:$|[.,;:!?()\[\]"“”—–]|(?:and|or|nor|but|along|alongside|together|plus|including|followed|locally|remotely|because|since|via|immediately|right +away|too|after|before|when|once|if|first|last|now|then|afterwards|later|at +(?:the +)?(?:end|last|once)|as +(?:(?:a|the) +)?(?:last|final|next|well|soon))\b)`;
-const REMOTE = String.raw`(?:origin|the +remote|remote|github)`;
-const ASK_END = String.raw`(?=${CLAUSE_END}| *(?:on|from|in) +${REMOTE}\b${CLAUSE_END})`;
-// Where an object goes: locally, remotely, on or from origin, the remote or GitHub, or two of them joined by "and"
-// ("Delete the branch locally and on origin and its worktree", review 14).
-const REMOTE_PLACE = String.raw`(?:remotely|(?:on|from) +${REMOTE})`;
-const PLACE = String.raw`(?:locally|${REMOTE_PLACE})`;
-const WHERE = String.raw`(?: +${PLACE}(?: +(?:and|&) +${PLACE})?)?`;
-// A second object after JOIN makes one list ("Delete the branch and the worktree"); a lone first object must not be
-// followed by such a word and a branch or worktree word, so "Remove the branch and worktree badges" is no request.
-const NO_SECOND = String.raw`(?! +${AND_OR} +(?:${ASK_DET} +){0,3}(?:branch|worktree))`;
-const DELETE_ASK = new RegExp(String.raw`\b(?:${ASK_VERB}) +${askObject}${WHERE}(?:${JOIN} +${askObject}${ASK_END}|${NO_SECOND}${ASK_END})`, 'gi');
-// A short first object of another kind and a branch or worktree object: "Delete the scratch files and the worktree",
-// "Delete notes_1.md and the worktree" (review 13, 14). At most four words, none of them a place word ("Remove the
-// files from the branch and the worktree" is about files), a branch or worktree word ("the branch and worktree
-// badges") or about, not, but, keep, leave, except, without or then (NOT_OBJECT).
-const wordNot = (stop) => String.raw`(?!(?:${stop})(?![\w.-]))[^\s,;:!?()\[\]"“”]{1,100}`;
-const OBJECT_WORD = wordNot(String.raw`${NOT_OBJECT}|branch(?:es)?|worktrees?`);
-const LATER_ASK = new RegExp(String.raw`\b(?:${ASK_VERB}) +(?:${OBJECT_WORD},? +){0,4}?${AND_OR} +${askObject}(?:${JOIN} +${askObject}${ASK_END}|${NO_SECOND}${ASK_END})`, 'gi');
-// Principle C: after a branch or worktree object and a join, at most four other words (no verb of NAME_VERB) and a
-// branch or worktree noun at the clause end are a second object too ("Delete the passkey branch and afterwards login
-// worktree"; review 21). "Delete the branch and open the worktree" asks only for the branch.
-const NAME_VERB = String.raw`keep|leave|preserve|push|pull|rebase|merge|create|open|checkout|use|add|make|start|protect|rename|update|fetch|track|show|hide|sync|cd|${PLAIN_VERB}`;
-const SECOND_ASK = new RegExp(String.raw`\b(?:${ASK_VERB}) +${askObject}${WHERE}${JOIN}(?: +(?!(?:${NAME_VERB})(?![\w.-]))${OBJECT_WORD}){1,4}? +(?:(branch(?:es)?)|(${WORKTREE_WORD}))${ASK_END}`, 'gi');
-// The first object of "clean up" is a branch; a second object can be the worktree ("Clean up the branch and its worktree").
-// The names are those of the direct object ("Clean up the fix-x branch", review 12). The branch can also come after
-// other words and AND_OR, as in LATER_ASK ("Clean up the passkey and login branches", review 21).
-const CLEAN_ASK = new RegExp(String.raw`\b${CLEAN_UP} +(?:(?:${OBJECT_WORD},? +){1,4}?${AND_OR} +)?(?:${ASK_DET} +){0,3}(?:(?:${namesOf(OBJECT_NAME)}|${PLAIN_NAME}) +)?branch(?:es)?(?: +'?${OBJECT_NAME}'?)?(?:${JOIN} +${askObject}${ASK_END}|${NO_SECOND}${ASK_END})`, 'gi');
-// "delete it", "remove them": the kind of the nearest noun before it (IT_NOUN; review 3: "Merge the branch into main …,
-// then delete it"), plus a second object ("delete it and its worktree", "delete it along with its worktree", review 7, 14).
-const DELETE_IT = new RegExp(String.raw`\b(?:${ASK_VERB}) +(?:it|them)\b(?:${JOIN} +${askObject}${ASK_END})?`, 'gi');
-// A branch name: a name with "/", "-", "_" or a digit, or in backticks or single quotes, that does not end in a file
-// extension (review 13: "Delete notes_1.md and the worktree" asks for no branch). Before a remote place or "and the
-// worktree", a name of letters with "_" is a folder (NOT_FOLDER_LIST, review 14: "Remove node_modules from origin",
-// "Delete node_modules and the worktree").
-const BRANCH_NAME = String.raw`(?:${OBJECT_NAME}|\x60[^\x60]{1,200}\x60|'[^'\s]{1,200}')${NOT_FILE}`;
-const BRANCH_LIST = namesOf(BRANCH_NAME);
-// dist-info, build-artifacts, src-copy, vendor-bundle are folders too (review 18).
-const FOLDER = String.raw`(?:src|dist|build|tmp|temp|assets|lib|bin|vendor|cache)(?:\/|-(?:old|new|cache|tmp|temp|out|output|files?|dirs?|data|backups?|info|artifacts?|cop(?:y|ies)|bundles?|assets)(?![\w.-]))`;
-// A path that starts with "/", "./" or "../" or ends with "/" is a folder, no branch ("Delete /tmp/x and the temporary
-// folder", "Delete screenshots/ and the temporary folder"; review 18).
-const NOT_FOLDER_LIST = namesOf(String.raw`(?!['\x60]?(?:\.{0,2}\/|[a-z]{0,100}_[a-z_]{0,100}['\x60]?(?![\w./-])|${FOLDER}))${BRANCH_NAME}(?<!\/['\x60]?)`);
-const WORKTREE_END = String.raw`(?:${WORKTREE_WORD}|temporary +folders?)${ASK_END}`;
-// A worktree folder itself: .worktrees/<name>, not a file in it (.worktrees/x/notes.md; review 17), and .worktrees/
-// alone (.worktrees/* without the * that clean() takes out: all worktrees; review 18). In a sentence, .worktrees/ alone
-// counts only before a punctuation mark or the end ("Delete all .worktrees/*."; not "Remove the .worktrees/ entry
-// from .gitignore"); in rmdir, trash or mv also before a space (WORKTREES_ARG: "mv .worktrees/* /tmp/old").
-const PATH_END = String.raw`(?=[\s;,.)!?\x60"']|$)`;
-const WORKTREE_PATH = String.raw`\.worktrees\/(?:[^\s\/;,()]{1,200}\/?${PATH_END}|(?=[;,.)!?\x60"']|$))`;
-const WORKTREES_ARG = String.raw`\.worktrees\/(?:[^\s\/;,()]{1,200}\/?)?${PATH_END}`;
-// git with global options (-C <path>, -c <name=value>, --<option>): "git -C ~/repo branch -D fix/x" (review 15).
-const GIT = String.raw`\bgit +(?:(?:-c +[^ ;,]{1,200}|--[\w-]{1,30}(?:=[^ ;,]{0,200})?) +){0,4}`;
-const COMMAND_ASKS = [
-  // A delete verb, at most six words and a worktree folder (WORKTREE_PATH): "Remove the temporary folder .worktrees/fix-x",
-  // "Delete the branch and the temporary folder .worktrees/x" (review 15, 17); not a file in it. The words are joined by
-  // " " or ", "; a join word (AND_OR, then, also) counts unless a verb of NAME_VERB follows it (principle C: "Delete
-  // notes.md, and then .worktrees/x", "Delete a.md, b.md, .worktrees/x"; review 19, 21): "Delete the old log and open
-  // .worktrees/x" asks nothing (review 18).
-  [new RegExp(String.raw`\b(?:${ASK_VERB}) +(?:(?:${wordNot(String.raw`${NOT_OBJECT}|and|or|nor|plus|also|after|before|&`)}|(?:${AND_OR}|then|also)(?! +(?:${NAME_VERB})(?![\w.-]))),? +){0,6}?\(?[^ ;,()]{0,200}${WORKTREE_PATH}`, 'gi'), { worktree: true }],
-  // Branch names and a place before the clause end: a name with "/" and locally, or (locally and) remotely or on or from
-  // origin, the remote or GitHub: "Delete fix/x locally and on origin", "Delete fix_2 from origin", "Delete fix/x from
-  // GitHub" (review 3, 13-15); not "Remove node_modules locally", "Remove node_modules from origin" or a file name such
-  // as test/output.json (review 15), or a folder such as src/x, tmp/x, dist-old or build-cache (FOLDER, review 16; build-fix is a branch, review 17).
-  [new RegExp(String.raw`\b(?:${ASK_VERB}) +(?:(?!${FOLDER})${ASK_NAME}(?![\w./-])${NOT_FILE} +locally|${NOT_FOLDER_LIST}(?: +locally +(?:and|&))? +${REMOTE_PLACE})(?=${CLAUSE_END})`, 'gi'), { branch: true }],
-  // Branch names and their worktree: "Delete fix/x and its worktree", "Delete fix-x and its worktree folder", "Delete
-  // `fix/x` and the worktrees", "Delete fix/x locally and its worktree", "Delete fix/x and remove its worktree", "Clean
-  // up fix/x and its worktree" (review 11-15; clean up only with "its" or "their": "Clean up test/fixtures and the
-  // worktree" is about files). Another name and the worktree asks only for the worktree (LATER_ASK).
-  [new RegExp(String.raw`\b(?:(?:${ASK_VERB}) +(?:${BRANCH_LIST}${WHERE}${JOIN}(?: +(?:${ASK_VERB}))? +(?:its|their)|${NOT_FOLDER_LIST}${WHERE}${JOIN} +the)|${CLEAN_UP} +${BRANCH_LIST}${JOIN} +(?:its|their)) +${WORKTREE_END}`, 'gi'), { branch: true, worktree: true }],
-  // A short flag group with d counts (-fd, -Dr; review 16).
-  [new RegExp(String.raw`${GIT}branch +(?:--?[\w-]{1,20} +){0,3}?(?:-[fqrv]{0,3}d[fqrv]{0,3}|--delete)(?![\w-])`, 'gi'), { branch: true }],
-  [new RegExp(String.raw`${GIT}push +(?:[^ ;,]+ +){0,3}?(?:-d|--delete)(?![\w-])`, 'gi'), { branch: true }],
-  [new RegExp(String.raw`${GIT}push +(?:-[\w-]{1,20} +){0,3}[^ ;,]+ +\+?:[^ ;,]`, 'gi'), { branch: true }],
-  [new RegExp(String.raw`${GIT}update-ref +(?:-\w{1,20} +){0,3}?-d +refs\/heads\/`, 'gi'), { branch: true }],
-  [/\bgh +api\b(?=[^;\n]{0,300}?(?:-X|--method)[ =]?DELETE\b)[^;\n]{0,300}?\/git\/refs\/heads\//gi, { branch: true }],
-  // Not git worktree prune: it only clears the records of worktrees whose folder is gone (git help worktree; review 15).
-  [new RegExp(String.raw`${GIT}worktree +remove\b`, 'gi'), { worktree: true }],
-  // gh pr merge -d|--delete-branch: "Delete the local and remote branch after merge" (gh pr merge --help; review 11).
-  // Not when without, not, never, no or n't stands right before the option, with at most two words between ("without
-  // --delete-branch", "not with --delete-branch", "do not add the -d option", "don't pass -d"; review 12-14: "--body
-  // 'no changes' --delete-branch" asks), and not --delete-branch=false (review 15), after skip, omit or avoid, or before "is
-  // not allowed", "is forbidden" or "not needed" (review 16, 17). A group of the short flags m, s, r and d counts (-sd,
-  // not -dev). The [\w-] bound keeps an option such
-  // as --no-edit from counting as a negation.
-  [/\bgh +pr +merge\b[^;\n]{0,200}?(?<![\w-])(?:-[msr]{0,2}d[msr]{0,2}|--delete-branch)(?![\w-])(?!=(?:false|0)\b|`? +(?:(?:is|are) +)?(?:not +(?:allowed|needed|wanted)|forbidden|prohibited)\b)(?<!(?:(?<![\w-])(?:without|not|never|no|skip(?:ping)?|omit(?:ting)?|avoid(?:ing)?)|n['’]t)(?: +[a-z]{1,10}){0,2} +`?(?:-[msr]{0,2}d[msr]{0,2}|--delete-branch))/gi, { branch: true }],
-  // At most 8 options of at most 20 characters, from a word start (review 4: `rm -rm -rm …` was quadratic); also "--"
-  // and a quoted path ("rm -rf -- .worktrees/x", `rm -rf "$REPO/.worktrees/x"`; review 15).
-  [/(?<![\w-])rm +(?:--?[\w-]{0,20} +){1,8}[^ ;,]*\.worktrees\b/gi, { worktree: true }],
-  // rmdir, trash or mv of a worktree folder itself (.worktrees/x, not .worktrees/x/notes.md), find … .worktrees …
-  // -delete without a file filter: -type f, -name or -iname with a file extension ('*.tmp': clean() takes out the *),
-  // -mtime, -newer or -size (review 16-18: -type d, -empty, -path and -name 'fix-*' still delete worktree folders).
-  [new RegExp(String.raw`(?<![\w-])(?:rmdir|trash|mv) +(?:-[\w-]{1,20} +){0,4}[^ ;,]*${WORKTREES_ARG}`, 'gi'), { worktree: true }],
-  [/\bfind +(?:(?!-(?:type +f\b|i?name +'?[^\s;|']{0,100}\.\w{1,10}'?(?![\w.])|mtime\b|newer\b|size\b))[^;|\n]){0,200}?\.worktrees\b(?:(?!-(?:type +f\b|i?name +'?[^\s;|']{0,100}\.\w{1,10}'?(?![\w.])|mtime\b|newer\b|size\b))[^;|\n]){0,200}?-delete\b/gi, { worktree: true }],
-  // The merge-main skill deletes the merged branch and its worktree: $merge-main, /merge-main or merge-main, also in
-  // backticks ("After the review, merge-main", "Merge-main'i çalıştır"; review 16). Not "skills/merge-main",
-  // "/merge-main-check", a file name or path (merge-main.md, merge-main/SKILL.md; not "merge-main.Then"), the chat_send
-  // parameter merge_main, after no, not, skip, document, explain, fix, read, describe, test, about, "instead of", touch,
-  // "test|docs|notes|check|support for", "stop|wait|pause|halt|prepare before|for|until", "ask Furkan|Damon|the
-  // user|the owner|him|her|them before" or "Furkan|Damon|he|she|they|the user|nobody|no one runs" (an optional the
-  // between: "Document the $merge-main skill", "Furkan runs merge-main later"; "The agent runs merge-main", "Go for
-  // merge-main" and "Ready for merge-main" ask, review 18), a noun before gate, check, guard, kapı, parser, result, row,
-  // file, SKILL.md, "skill is", is or are (not before "the next|last|final", next, run, required, needed, used,
-  // executed or due: "merge-main is the next step" asks, review 18), was, were or himself ("the merge-main gate",
-  // "merge-main is not part of this task", "merge-main is Furkan's job"), or before a Turkish negative (çalıştırma,
-  // yapma, kullanma, uygulama) (review 11, 12, 15-18). The lookahead first: the lookbehinds run only where a merge-main
-  // starts.
-  [/(?<![\w./~$-])(?=[$/]merge[-_]main|merge-main)(?<!\b(?:no|not|skip|document|explain|fix|read|describe|test|about|instead +of|touch|(?:tests?|docs?|notes?|checks?|support) +for|(?:stop|wait|pause|halt|prepar(?:e|es|ed|ing))(?:s|ed|ing|ped|ping)? +(?:before|for|until)|ask(?:s|ing)? +(?:furkan|damon|the +user|the +owner|him|her|them) +before|(?:furkan|damon|he|she|they|the +user|nobody|no +one) +runs?)(?: +the)? +`?)(?:[$/]merge[-_]main|merge-main)(?![\w-]|\.(?:md|mdx|json|js|mjs|cjs|ts|txt|ya?ml|sh|log)\b|\/)(?!(?:['’][a-zçğıöşü]{1,4})?`? +(?:gate|check|guard|kapı|parser|result|row|skill +is\b|skill\.md|file|(?:is|are)(?! +(?:(?:the +)?(?:next|last|final)|run|required|needed|used|executed|due)\b)|was|were|himself|herself|themselves|(?:çalıştır|yap|kullan|uygula)m[ae](?![a-zçğıöşü])))/gi, { branch: true, worktree: true }],
-];
-// ", not /merge-main" and "not with $merge-main" are a contrast, not a request (review 3).
-const ASK_NEG = /\b(?:(?:do|does|did|must|should|will|can|could|would|may|need) +not(?: +ever)?|cannot|never|without|skip(?:ping)?|avoid(?:ing)?|not +(?:with|via|using)|no +need +to)\b|, *not(?: +(?:with|via|using))?\b|n['’]t\b/gi;
-// Between a negation and a verb: nothing, "ever", "need|try|attempt|have|want to", "run|use|do|perform|touch|execute|start
-// … (the)" (also -ing; review 17: "Do not do merge-main", "Without running merge-main") and a backtick, or
-// a list that ends with ",", "or" or "nor" ("Do not forget to delete" asks). Tested on the trimmed gap, so a long run of
-// spaces is read once (review 3).
-const NEG_DIRECT = /^(?:ever)?(?: *(?:need|try|attempt|have|want) +to)?(?: *(?:run(?:ning)?|us(?:e|ing)|invok(?:e|ing)|call(?:ing)?|apply(?:ing)?|do(?:ing)?|perform(?:ing)?|touch(?:ing)?|execut(?:e|ing)|start(?:ing)?|trigger(?:ing)?)(?: +the)?)?(?: *`)?$/i;
-const NEG_LIST = /(?:,|\bor|\bnor)(?: *`)?$/i;
-// Principle B: a negation reaches a verb only through a plain list. A condition word (also in a condition clause:
-// "Do not push yet, when the review is clean, delete the branch", review 17), so, instead, only, later, a dash or a
-// parenthesis between them ends it ("Do not merge — when the review is clean, push, if CI is green, or delete the
-// branch" asks; review 21).
-const NEG_BREAK = /\b(?:and|then|but|also|if|when|whenever|once|after|before|unless|until|without|so|instead|only|later)\b|[;:](?: |$)|[—–()]| - /i;
-// The one exception: condition clauses that "or" or "nor" follows, right after the negated verb, are left out of the
-// gap ("Do not merge, if CI is red, or delete the branch" and "…, if CI is red, or if it is green, or delete the branch"
-// stay no request; review 18, 19). After another word, comma, dash or parenthesis such a clause ends the negation (review 21).
-const NEG_KEPT = /^([^,;:—–()]*?)(?:(?:, *| )(?:if|when|whenever|once|after|before|unless|until|without)\b[^,.;:—–()]{0,200}, *n?or\b)+/i;
-// A condition clause and its comma, at the start or after ";", ",", "and" or "then": a negation inside it does not
-// reach the verbs after it ("If the tests don't fail, delete the branch", "Without waiting for CI, delete the branch",
-// "Run the tests and, if they don't fail, delete the branch" ask; review 15, 16).
-const COND_CLAUSE = /(?:^ *(?:[-+•]|\d{1,3}[.)])? *|(?:[;,] *|\b(?:and|then|or|nor),? +){1,2})(?:if|when|whenever|once|after|before|unless|until|without)\b[^,.;:]{0,200},/gi;
-// A question word (not can, could, would, will: "Can you delete the branch?" asks for it).
-const QUESTION = /^ *(?:did|do|does|is|are|was|were|should|has|have|why|what|which|how|when|where|who)\b/i;
-const blank = (s) => ' '.repeat(s.length);
-// A sentence without one of these words asks for no deletion: each check below needs one of them.
-const ASK_WORD = /delet|remov|prun|drop|eras|discard|destroy|trash|rid|throw|clean|merge|git|rm|mv|s[iİ]l|kald[ıI]r/i; // İ, I: "DALI SİL"
-// "it" and "them" stand for the nearest noun before them: a file word or a name such as index.js or 1.32.1 (no kind),
-// "branch(es)" or "worktree(s)" that does not follow in|on|into|inside|from|under|of|to|for|with (group 1: no noun), or
-// a name with "/", "-", "_" or a digit or in backticks right after merge(d) or rebase(d) and before "(back)
-// into|onto|to" (group 1: a branch; review 15: "Merge fix-x into main", "Merge fix/x to main"; not a version such as
-// 1.2.3 or v1.2, review 16; not
-// origin/ or upstream/, not a name that ends in a file extension). Review 4: "Write a scratch script in the worktree,
-// run it, then delete it." asks nothing; review 5: "Fix index.js, merge the branch into main, then delete it." asks for
-// the branch; review 8: "Merge fix/x into main, then delete it" asks for the branch, and folder, dir, cache and lock
-// are file words; review 9: "Copy test/fixtures into the worktree, … then delete it" and "Merge origin/main into the
-// branch, … then delete it" ask nothing; review 10, 11: "changes from", "PR", "pull request" or "branch", after an
-// optional determiner (the, this, our …: ASK_DET), may come between merge and the name ("Merge this PR fix/x into
-// main"). The lookahead [`\w.-] comes first, so the lookbehind runs only at the start of a name, not at each space of
-// a long run (that was quadratic).
-const IT_NOUN = new RegExp(String.raw`\b(?:files?|scripts?|logs?|cop(?:y|ies)|notes?|screenshots?|outputs?|folders?|dirs?|director(?:y|ies)|caches?|locks?)\b|(?=[\x60\w.-])(?<=\b(?:merge|rebase)d? +(?:(?:${ASK_DET} +)?(?:changes +from|pr|pull +request|branch) +)?)(?!\x60?(?:origin|upstream)\/)(?!\x60?v?\d{1,9}(?:\.\d{1,9}){0,3}\x60?(?![\w./-]))(\x60[^\x60]{1,200}${NOT_FILE}\x60|${OBJECT_NAME}${NOT_FILE})(?= +(?:back +)?(?:into|onto|to)\b)|\.\w{1,5}\b|(\b(?:in|on|into|inside|from|under|of|to|for|with) +(?:(?:a|an|${ASK_DET}) +){0,3})?\b(?:(branch(?:es)?)|(worktrees?))\b`, 'gi');
-// A branch or worktree word is that kind only before the clause end, a place word (also after "back") or is, are, was,
-// were, gets, got with merged, pushed, done, finished or ready, with an optional name between: a name with "/", "-",
-// "_" or a digit, a name in backticks, or "named" and a word ("the branch fix/x into main", "the branch `fix/x` into
-// main", "the branch back into main", "When the branch is merged"; review 6, 7, 8); "the Branch per chat switch" and
-// "If the branch is ahead of main" are another thing.
-const NOUN_NAME = String.raw`(?: +(?:named +[\w./-]{1,200}(?![\w./-])|\x60[^\x60]{1,200}\x60|(?=[\w./-]{0,200}[-_/\d])[\w./-]{1,200}(?![\w./-])))`;
-const NOUN_END = new RegExp(String.raw`(${NOUN_NAME})?(?:${CLAUSE_END}|(?: +back)? +(?:into|onto|to|in|on|from|with)\b| +(?:is|are|was|were|gets|got) +(?:merged|pushed|done|finished|ready)\b)`, 'iy');
-/** The nouns of `cmd` in text order, each with its `kinds`: NOUN_END runs once per branch or worktree word, and a noun
- * inside the name that it reads is left out ("the branch `release/1.32.1` into main": .32 and .1 are no nouns). */
-const nounsOf = (cmd) => {
-  const out = []; let skip = 0;
-  for (const m of cmd.matchAll(IT_NOUN)) {
-    if (m[2] !== undefined || m.index < skip) continue;
-    m.kinds = m[1] !== undefined ? { branch: true } : {};
-    if (m[3] !== undefined || m[4] !== undefined) {
-      const end = m.index + m[0].length; NOUN_END.lastIndex = end; const name = NOUN_END.exec(cmd);
-      if (name !== null) { m.kinds = { branch: m[3] !== undefined, worktree: m[4] !== undefined }; skip = end + (name[1]?.length ?? 0); }
-    }
-    out.push(m);
-  }
-  return out;
-};
-// An "it" with no noun before it takes the last noun of the sentence before only when it starts its sentence or list
-// line, after at most a when/after/once/before/as/at/if clause with a comma (an "if" clause without a, an, any or some:
-// such a clause brings its own thing, "If a test leaves a scratch folder, delete it") and two of then, and, also,
-// finally, afterwards, next, lastly, please: "Then delete it", "2. Delete it", "When a review round is clean, delete
-// it", "As a last step, delete it", "Please delete it"; not "Furkan will delete it later" (review 6, 7, 8, 9). A
-// sentence before that starts with keep or leave and the branch or worktree gives no noun ("Keep the worktree. When the
-// benchmark finishes, delete it."; "Keep the tests green, merge the branch … Then delete it." asks).
-const IT_START = /^ *(?:[-+•]|\d{1,3}[.)])? *(?:(?:when|after|once|before|as|at|if\b(?![^,.;:]{0,80}\b(?:a|an|any|some)\b))\b[^,.;:]{0,80}, *)?(?:(?:then|and|also|finally|afterwards|next|lastly|please),? +){0,2}/i;
-// The keep sentence: keep or leave, the determiners of a direct object, one name (with "/", in backticks, or one plain
-// word with "." or "-": "Keep the release branch", "Keep the 1.32.1 branch"), "branch(es)" or "worktree(s)", each
-// with an optional name after it (NOUN_NAME), or a branch name alone (BRANCH_NAME: "Keep fix/x and its worktree",
-// review 14), and at most two more after "and" or "," ("Keep your branch and its worktree", "Keep the branch fix/x and
-// its worktree", "Keep the branch, its worktree and the plan"; review 10-13). The "it" of the next
-// sentence gets no noun only when the last noun of the keep sentence lies inside this match: "Keep the branch on
-// origin. When …, delete it." asks nothing, while "Keep the worktree, merge the branch into main. Then delete it." and
-// "Keep the branch protection rules, merge the branch …" ask (review 12: the last noun is the merged branch). It is
-// tested on the cleaned sentence (`cmd`: Markdown * left out, spaces folded), and its list mark takes its spaces in one
-// bounded group (review 11: a line that started with 80 000 spaces took 2.9 s).
-const KEEP_SENTENCE = new RegExp(String.raw`^ *(?:(?:[-+•]|\d{1,3}[.)]) *)?(?:keep|leave) +(?:${ASK_DET} +){0,3}(?:(?:(?:${ASK_NAME}|\x60[^\x60]{1,200}\x60|[\w.-]{1,100}) +)?(?:branch(?:es)?|worktrees?)(?:${NOUN_NAME})?|${BRANCH_NAME})(?:(?: *,| +(?:and|&))(?: +(?:and|&))? +(?:${ASK_DET} +){0,3}(?:branch(?:es)?|worktrees?)(?:${NOUN_NAME})?){0,2}`, 'i');
-/** The kinds of the last noun of the sentence `cmd` (for an "it" at the start of the next sentence): none when that
- * noun lies inside a KEEP_SENTENCE match. */
-const lastNounKinds = (cmd) => {
-  const keep = KEEP_SENTENCE.exec(cmd); const last = nounsOf(cmd).at(-1);
-  return keep !== null && last !== undefined && last.index < keep[0].length ? {} : last?.kinds ?? {};
-};
-// "Furkan will delete it", "Furkan will then delete it": a third-person will, would, may, might or shall right before
-// the verb (or before then, later, also, probably) states; "you will delete it" asks (review 8, 9). Tested on the 40
-// characters before the verb.
-const IT_STATED = /\b(?<!\byou +)(?:will|would|may|might|shall)(?: +(?:then|later|also|probably))? +$/i;
-// A line that is only a negation and at most six of these words before ":" ("Do not:", "Never:", "Avoid these steps:",
-// "Not allowed:", "Do not do any of the following:") negates its list lines (review 5, 6). Other words ("Don't forget:",
-// "Do not skip these steps:") make no such header.
-const NEG_HEADER = /^ *(?:(?:do|does|must|should|will|can|may) +not|don['’]t|never|avoid|not +allowed|forbidden|prohibited)(?: +(?:do|ever|the|these|this|those|following|any|of|steps?|actions?|commands?)){0,6} *:$/i;
-const LIST_LINE = /^[ \t]*(?:[-*+•]|\d{1,3}[.)])[ \t]/;
-const BARE_NUMBER = /^[ \t]*\d{1,3}\.$/; // "4. Delete …" is split after "4." (a sentence end)
-const LIST_MARK = /^ *(?:[-+•]|\d{1,3}[.)])? */; // in `cmd`: Markdown * is gone
-// A sentence ends at a blank line, after . ! ?, before a list line (-, *, +, •, "4." or "4)") or before a line that
-// starts with an upper-case letter that is not "And", "Or", "Nor" or "But" (review 4: list items without a period).
-// One capture group: split() also gives each separator (review 5: a blank line ends a negation header).
-const SENTENCE_END = /(\n[ \t]*\n|(?<=[.!?])\s+|\n(?=[ \t]*(?:[-*+•]|\d{1,3}[.)])[ \t])|\n(?=[ \t]*(?!(?:And|Or|Nor|But)\b)\p{Lu}))/u;
-const clean = (raw) => {
-  const s = raw.replace(/\*+/g, '').replace(/\s+/g, ' ');
-  const cmd = s.replace(/"[^"]*"|“[^“”]*”/g, blank); // the command checks keep `…`
-  return { s, cmd, words: cmd.replace(/`[^`]*`/g, blank) };
-};
-/** The kinds that `text` asks to delete: a verb (delete, remove, prune, drop, clean up, also -ing) with "branch(es)" or
- * "worktree(s)" as its direct object, "it" or "them" for the nearest noun (IT_NOUN, NOUN_END; with no noun and at the
- * start of its sentence or list line (IT_START), the last noun of the sentence before), git branch -d, git push
- * --delete or <remote> :<branch>, git worktree remove, gh pr merge -d|--delete-branch, a name and "and its worktree",
- * rm -r… on a .worktrees path, the merge-main skill (also in backticks; not "the merge-main gate"), or a Turkish clause
- * (turkishDeletion). Text in "…" and “…” of one sentence
- * is an example, and the verb check also leaves out `…`. A sentence that starts with a question word and ends with "?"
- * asks nothing. A negation (do not, never, without, skip, n't; Markdown * left out) makes no request of the verb right
- * after it and of each later verb of the same list (joined by ",", "or", "nor"): "Do not merge or delete the branch",
- * while "Do not deploy and delete the branch" and "Don't forget to delete the branch" ask. A list line under a
- * NEG_HEADER starts with that negation.
- * ponytail: these words only; a passive form ("the branch is deleted") is not found; "Do not wait, delete the branch"
- * reads as a negated list, and so do "Don't worry, delete the branch" and "Never mind, delete the branch" (a condition
- * clause with if, when, once, after, before, unless, until or without and a comma ends its negation); a command or path
- * in "…" (`rm -rf "$REPO/.worktrees/x"`, `gh api -X DELETE "repos/…/refs/heads/x"`) is blanked as an example; "its
- * temporary folder" is a worktree also for a script ("Remove the script and its temporary folder"); a quoted example
- * with ". " inside is split and can give a false refusal; "it" is the nearest noun of IT_NOUN only ("Merge the branch, run the tests, then delete it" counts the branch; "Keep the branch until the
- * merge. Then delete it." and "If the branch is stale, delete it." count nothing); only the NEG_HEADER
- * words make a header ("Forbidden here:" does not, so its list lines are read alone); a soft-wrapped line that starts
- * with a capital name ("Do not delete the branch\nGitHub keeps it") ends the sentence. Upgrade: a model check. */
+ * delete, against the kinds that a relayed approval names. Review 22 (2026-11-28, Damon's decision): 22 review rounds of
+ * clause parsing each opened new gaps, so one plain rule replaces it. Damon writes the task texts and the approval
+ * sentences and follows a fixed wording: over-deny is accepted, a bypass is not. Both sides fold the text first
+ * (trFold). Each pattern starts at a word start or a fixed word and has no nested unbounded group (linear time).
+ * ponytail: words only. A delete word that is split, misspelled or written with other letters (Cyrillic е) is not
+ * read, and a period inside a sentence ("approx. 3") ends it. Upgrade: a model check. */
+// Turkish lower case, compatibility forms (full-width letters) folded, accents and format characters (soft hyphen,
+// zero-width space) left out, ı → i: "DALI SİL", "DALI SIL" and "Dali sil" are "dali sil".
+const trFold = (s) => String(s ?? '').replace(/\p{Cf}/gu, '').toLocaleLowerCase('tr').normalize('NFKD').replace(/\p{M}/gu, '').replace(/ı/g, 'i');
+const WORD = String.raw`(?<![\p{L}\p{N}])`;
+const END = String.raw`(?![\p{L}\p{N}])`;
+// A. Task text (deletionAsks): no negation reading. A sentence ends at . ! ? ; before white space or the text end (not
+// after "." or a one-letter word: "...", "e.g.") or at a blank line. A single line break joins (a soft wrap, and list
+// lines: "Delete these:\n- the branch"), and a "." inside a word (notes.md, .worktrees/) ends nothing. Fewer sentence
+// ends only join words, so each such exception can only add a request.
+const SENTENCE = /(?<!\.|(?<![\p{L}\p{N}])\p{L})[.!?;](?=\s|$)|\n[ \t\r]*\n/u;
+// Delete words, at a word start with any suffix: delet, remov, rm (also rmdir), prun, sil, kaldır, and the verbs of the
+// old guard: drop, eras, discard, destroy, trash, mv, get rid, throw away, clean up, gh api -XDELETE. "sil" but not
+// silent, silence, silver, silicon, silk, silly. Also git branch with a short flag group with d, or --delete (-d, -D,
+// -fd, -Dr). git worktree remove|prune, git push --delete and find … -delete hold a delete word.
+const DELETE_WORD = new RegExp(String.raw`${WORD}(?:delet|xdelete|remov|rm|prun|drop|eras|discard|destroy|trash|mv|kaldir|sil(?!ent|ence|ver|icon|k|ly)|get +rid|throw +away|clean(?:ing)? *up)|${WORD}branch(?: +-[^ ]{1,20}){0,3}? +-(?:-delete|[a-z]{0,4}d[a-z]{0,4})(?![\w-])`, 'u');
+// Branch words (also a remote word: "Delete hotfix on origin") and worktree words, at a word start with any suffix.
+const ASK_BRANCH = new RegExp(String.raw`${WORD}(?:branch|dal|origin|upstream|remot|github)`, 'u');
+const ASK_WORKTREE = new RegExp(String.raw`${WORD}(?:worktree|klasor|temporary +folder)`, 'u'); // also .worktrees/
+// it, them, onu, onları can be any thing: both kinds. So can a piece of only a delete word and filler words ("Then
+// delete.", "Sonra silinsin.", "Remove both."): BARE_DELETE runs on each piece of at most 200 characters between two
+// line breaks or . ! ? ; before white space (without the SENTENCE exceptions: "Fix the x. Then delete.").
+const PRONOUN = new RegExp(String.raw`${WORD}(?:it|them|onu|onlari)${END}`, 'u');
+const FILLER = String.raw`(?:then|and|also|finally|please|next|now|all|everything|both|too|the|these|those|this|that|following|below|above|listed|items?|sonra|ve|ardindan|da|de|hepsini|hepsi|tumunu|ikisini|simdi|sunlari|bunlari|asagidakileri)`;
+const BARE_DELETE = new RegExp(String.raw`^(?:${FILLER}[,:]? )*[^ ]{0,40}?(?:delet|remov|rm|prun|drop|eras|discard|destroy|trash|kaldir|sil)[^ ]{0,40}(?: ${FILLER}[,:]?)*$`, 'u');
+// Commands that delete a branch without a branch word, in any sentence: git push … -d|--delete|<remote> [+]:[<branch>],
+// git update-ref -d, gh pr merge -d|--delete-branch (also a flag group such as -sd).
+const BRANCH_COMMAND = new RegExp(String.raw`${WORD}push(?: +[^ ]{1,200}){0,4}? +(?:(?:-d|--delete)(?![\w-])|\+?:)|${WORD}update-ref(?: +[^ ]{1,200}){0,3}? +-d(?![\w-])|${WORD}gh +pr +merge(?: +[^ ]{1,200}){0,8}? +(?:-[msr]{0,2}d[msr]{0,2}|--delete-branch)(?![\w-])`, 'u');
+// The merge-main skill deletes the merged branch and its worktree: both kinds, in any sentence (also $merge_main, not
+// the merge_main parameter).
+const MERGE_MAIN_SKILL = new RegExp(String.raw`${WORD}merge-main|[$/]merge_main`, 'u');
+// A possible branch name in a sentence with a delete word: a word with "/", "_" or "-" between two letters or digits
+// (fix/x, fix-x, fix_2, notes_1.md) or with a letter and a digit (fix2, v1.2). Quotes, brackets and punctuation split
+// words, and a word loses its end dots. Not a word that git check-ref-format refuses as a branch name: one that starts
+// with "-", "." or "/", has ~ ^ * [ \ .. // /. or @{, or ends with "/" (an option, ~/Library/…, a path, .worktrees/x).
+const REF_SEP = /[\p{L}\p{N}][/_-][\p{L}\p{N}]/u;
+const refName = (w) => REF_SEP.test(w) || (/\p{L}/u.test(w) && /\p{N}/u.test(w));
+const NOT_REF = /^[-./]|[~^*[\\]|\.\.|\/\/|\/\.|@\{|\/$/;
+const hasRefName = (s) => s.split(/[\s'"`()<>{}\],:;!?]+/).some((w) => { const word = w.replace(/\.+$/, ''); return refName(word) && !NOT_REF.test(word); });
+// The only sentences with a delete word that ask for nothing: the whole sentence on one line, after folding and with
+// single spaces (a soft wrap joins lines, so "Do not delete any branch\nor worktree." is no safe sentence).
+const SAFE_SENTENCES = new Set(['do not delete any branch or worktree', 'do not delete branches or worktrees', 'do not delete any branch, worktree or file',
+  'keep all branches and worktrees']);
+/** The kinds that the task text `text` asks to delete (rule A). */
 const deletionAsks = (text) => {
-  const kinds = {};
-  // A single line break that is no list line and no new upper-case sentence is a soft wrap (review 3, 4).
-  const parts = text.split(SENTENCE_END); // sentence, separator, sentence, …
-  let last = ''; let before = ''; // the sentence before; the sentence before that is no bare "4."
-  // A NEG_HEADER ends at a blank line after a negated list line, or at a line that is no list line; a sentence after
-  // ". " on the same line keeps it (review 6: "- delete the branch. Furkan merges it.").
-  let header = false; let negatedOne = false; let carry = '';
-  for (let i = 0; i < parts.length; i += 2) {
-    const raw = parts[i]; const sep = carry + (parts[i - 1] ?? '');
-    if (raw.trim() === '') { carry = sep + raw; continue; } // an empty part between two separators
-    carry = ''; const prev = before;
-    const bare = BARE_NUMBER.test(raw); const item = LIST_LINE.test(raw) || BARE_NUMBER.test(last);
-    last = raw; if (!bare) before = raw;
-    if (header && ((negatedOne && sep.indexOf('\n') !== sep.lastIndexOf('\n')) || (!(item || bare) && sep.includes('\n')))) header = false;
-    const negated = header && item; negatedOne ||= negated;
-    if (raw.includes(':') && NEG_HEADER.test(clean(raw).s.trimEnd())) { header = true; negatedOne = false; }
-    if (!ASK_WORD.test(raw)) continue; // most sentences: no regular expression runs on them
-    const { s, cmd, words } = clean(raw);
-    if (s.trimEnd().endsWith('?') && QUESTION.test(s)) continue;
-    const event = (m, kinds) => ({ at: m.index, end: m.index + m[0].length, kinds });
-    const events = [...[...words.matchAll(ASK_NEG)].map((m) => ({ at: m.index, end: m.index + m[0].length, neg: true })),
-      ...[...words.matchAll(DELETE_ASK)].map((m) => event(m, { branch: m[1] !== undefined || m[3] !== undefined, worktree: m[2] !== undefined || m[4] !== undefined })),
-      ...[...words.matchAll(CLEAN_ASK)].map((m) => event(m, { branch: true, worktree: m[2] !== undefined })),
-      ...[...words.matchAll(LATER_ASK)].map((m) => event(m, { branch: m[1] !== undefined || m[3] !== undefined, worktree: m[2] !== undefined || m[4] !== undefined })),
-      ...[...words.matchAll(SECOND_ASK)].map((m) => event(m, { branch: m[1] !== undefined || m[3] !== undefined, worktree: m[2] !== undefined || m[4] !== undefined })),
-      ...[...words.matchAll(DELETE_IT)].map((m) => event(m, { it: true, branch: m[1] !== undefined, worktree: m[2] !== undefined })),
-      ...COMMAND_ASKS.flatMap(([re, k]) => [...cmd.matchAll(re)].map((m) => event(m, k)))].sort((a, b) => a.at - b.at);
-    // The nouns in text order, walked with one pointer: each "it" takes the nearest one before it (linear).
-    const nouns = nounsOf(cmd); let n = 0; let previous;
-    const head = IT_START.exec(cmd)[0].length;
-    let active = negated; let from = negated ? LIST_MARK.exec(cmd)[0].length : 0;
-    const conds = [...cmd.matchAll(COND_CLAUSE)].map((m) => [m.index, m.index + m[0].length]); let condEnd = -1; let c = 0;
-    for (const e of events) {
-      if (e.neg) {
-        active = true; from = e.end;
-        while (c < conds.length && conds[c][1] <= e.at) c++;
-        condEnd = c < conds.length && conds[c][0] <= e.at ? conds[c][1] : -1; continue;
-      }
-      if (condEnd >= 0 && e.at >= condEnd) { active = false; condEnd = -1; }
-      // One ":" right after the negation is no break ("Do not: delete the branch", review 7).
-      const gap = active ? cmd.slice(from, Math.max(from, e.at)).replace(/^ *:/, '').replace(NEG_KEPT, '$1 or') : '';
-      if (NEG_BREAK.test(gap)) active = false;
-      if (!(active && (NEG_DIRECT.test(gap.trim()) || NEG_LIST.test(gap.trimEnd())))) {
-        if (e.kinds.it && !IT_STATED.test(cmd.slice(Math.max(0, e.at - 40), e.at))) {
-          while (n < nouns.length && nouns[n].index < e.at) n++;
-          addKinds(kinds, n > 0 ? nouns[n - 1].kinds : e.at === head ? (previous ??= lastNounKinds(clean(prev).cmd)) : {});
-        }
-        addKinds(kinds, e.kinds);
-        active = false;
-      }
-      from = Math.max(from, e.end);
-    }
-    // Principle B: no refusal reading in task text; lower case first ("DALI SİL").
-    for (const clause of turkishClauses(words.toLocaleLowerCase('tr'))) addKinds(kinds, turkishDeletion(clause));
+  const t = trFold(text);
+  if (MERGE_MAIN_SKILL.test(t)) return { branch: true, worktree: true };
+  for (const piece of t.split(/[.!?;](?=\s|$)|\n/)) {
+    const s = piece.replace(/\s+/g, ' ').trim();
+    if (s.length <= 200 && BARE_DELETE.test(s)) return { branch: true, worktree: true };
+  }
+  const kinds = { branch: false, worktree: false };
+  for (const part of t.split(SENTENCE)) {
+    const s = part.replace(/\s+/g, ' ').trim();
+    if (!part.trim().includes('\n') && SAFE_SENTENCES.has(s)) continue;
+    kinds.branch ||= BRANCH_COMMAND.test(s);
+    if (!DELETE_WORD.test(s)) continue;
+    if (PRONOUN.test(s)) return { branch: true, worktree: true };
+    kinds.branch ||= ASK_BRANCH.test(s) || hasRefName(s);
+    kinds.worktree ||= ASK_WORKTREE.test(s);
   }
   return kinds;
 };
-// Only these forms name a deletion (review 2: "silmiyoruz", "silmeyeceğiz", "silinmeyecektir", "silmek yok", "silmeden"
-// do not); "silinir" is left out, as 12:58's "iş listesi kayıtları silinir".
-const TR_DELETE_OK = new Set(['sil', 'silin', 'siliniz', 'silsin', 'silsinler', 'silinsin', 'silinsinler', 'silinip', 'silip', 'silelim', 'silebilirsin',
-  'silebilirsiniz', 'silinecek', 'silinmesini', 'silinebilir', 'silinmeli', 'kaldır', 'kaldırın', 'kaldırınız', 'kaldırsın', 'kaldırılsın', 'kaldırılsınlar',
-  'kaldırılıp', 'kaldırıp', 'kaldırabilirsin', 'kaldırabilirsiniz', 'kaldırılacak', 'kaldırılmasını', 'kaldırılabilir', 'kaldırılmalı']);
-// A sil/kaldır word and its question particle ("silinebilir mi", "silinsin mi", "silinmeli misiniz") end a clause.
-const TR_WORD = String.raw`(?<![\p{L}\p{N}])(?:sil|kaldır)\p{L}*(?: +m[ıiuü](?:s[ıiuü]n(?:[ıiuü]z)?|y[ıiuü]z|d[ıiuü]r)?(?![\p{L}\p{N}]))?`;
-// The sil/kaldır word alone: in task text no word after it hides the request (principle B: "dalı sil istemediğin
-// dosyaları bırak", "dal silinsin mi?" ask; review 21).
-const TR_DELETE = /(?<![\p{L}\p{N}])(?:sil|kaldır)\p{L}*/gu;
-// Principle A, in lower case: a refusal or hold word (değil, hayır, iptal…, dur, durdur…, bekle, kalsın, a negative form
-// of istemek or onaylamak, redd…, vazgeç…), the question particle, or a negative finite verb form at the word end
-// (-mıyor, -maz, -mam, -madı, -mamış, -mamalı, -mayacak, -mayalım, -mayız, -masın, -mayın, with a person ending):
-// "kesinlikle istemiyorum", "uygun görmüyorum", "kabul etmem", "reddediyorum", "ama şimdi olmaz" (review 21). Not a
-// converb such as -madan ("main'e almadan sil"), a noun such as -masını, "tamam", or a part of a word ("multimedia").
-const TR_DOUBT = /(?<![\p{L}\p{N}])(?:değil|hayır|iptal\p{L}*|dur|dursun|durdur\p{L}*|bekle(?:yin|yiniz|sin|sinler|nsin|yelim)?|kal(?:sın|sınlar)|istem(?:iyor|ey|em|ez|ed)\p{L}*|onaylam(?:ıyor|ay|am|az|ad)\p{L}*|redd\p{L}*|vazgeç\p{L}*|m[ıiuü](?:s[ıiuü]n(?:[ıiuü]z)?|y[ıiuü]z|d[ıiuü]r)?)(?![\p{L}\p{N}])|\p{L}m(?:[ıiuü]yor|[ae]z|[ae]d[ıi]|[ae]m[ıi]ş|[ae]m[ae]l[ıi]|[ae]y[ae]c[ae][kğ]|[ae]y[ae]l[ıi]m|[ae]y[ıi]z|[ae]s[ıi]n|[ae]y[ıi]n)(?:[ıiuü]?[mnkz]|s[ıiuü]n(?:[ıiuü]z)?|n[ıiuü]z|l[ae]r|[dt][ıiuü]r|s[ae](?:n[ıi]z|n)?)?(?![\p{L}\p{N}])|(?<!(?<![\p{L}\p{N}])t)\p{L}m[ae]m(?![\p{L}\p{N}])/u;
-// No doubt: the scope note "canlı değil" and the guard's own name "silme koruması". Both become a sentence end, so the
-// words before the guard's name are another clause ("dal silme korumasını kaldır" names no branch); "koruma" stays as
-// an object word.
-const TR_SCOPE = /(?<![\p{L}\p{N}])(?:canlı +değil(?![\p{L}\p{N}])|(?:silme|kaldırma)(?= +koruma))/gu;
-// An object word. A doubt before the first object word of a clause is about the clauses before it ("dalın silinmesini,
-// Furkan istemiyor"; "dal silinecek, ama şimdi değil"); a doubtful clause with an object word names none of its kinds,
-// also not in another clause ("dalı silebilirsin ama dalı silme"; "dal kalsın, geçici klasör silinsin" names the worktree).
-const TR_THING = /(?<![\p{L}\p{N}])(?:dal|branch|klasör|worktree|koruma)/u;
-const doubtful = (s) => TR_DOUBT.test(s) || [...s.matchAll(TR_DELETE)].some(([word]) => !TR_DELETE_OK.has(word));
-/** The kinds that a relayed approval `quote` names for deletion (principle A): none for a quote with "?"; else the kinds
- * of each Turkish clause (turkishDeletion) that is not doubtful, that no later clause doubts before its first object
- * word, and that no doubtful clause names. */
+// B. Approval text (approvalKinds), Turkish only: any doubt names no deletion. A quote with "?" names nothing. The scope
+// note "(canlı değil)" and the names of NOT_VERB are left out first; a clause ends at , ; . : and at ama, fakat, ancak,
+// yalnız, sadece.
+const SCOPE_NOTE = /\(\s*canli\s+degil\s*\)/g;
+// ponytail: a fixed list of names that end in -ma or -me and are no verb (the project Prosoğutma). Another such name
+// reads as a negative verb, the safe side; add it here when a real approval needs it.
+const NOT_VERB = new RegExp(String.raw`${WORD}prosogutma${END}`, 'gu');
+// The one negative phrase that is no doubt: "<Name>'e dokunulmasın" (also dokunma, dokunmayın, dokunulmasınlar) with
+// a capitalized name of at most three words and an apostrophe suffix, as "Tether'e dokunulmasın": it keeps another
+// thing out of scope. A name with a branch, worktree or sil/kaldır word ("Dal'a", "Klasör'e", "Silme'ye") stays negative.
+const HANDS_OFF = /(?<![\p{L}\p{N}])(\p{Lu}[\p{L}\p{N}.-]{0,40}(?: \p{Lu}[\p{L}\p{N}.-]{0,40}){0,2})['’]\p{Ll}{1,5} +dokun(?:ul)?ma(?:s[ıi]n(?:lar)?|y[ıi]n(?:[ıi]z)?)?(?![\p{L}\p{N}])/gu;
+const TR_CLAUSE = new RegExp(String.raw`[,;.:]|${WORD}(?:ama|fakat|ancak|yalniz|sadece)${END}`, 'u');
+// A positive clause names its kinds per part, split after each -sın verb: "dal main'e alınsın ve geçici klasör
+// silinsin" names only the worktree. A part with a sil/kaldır form and no branch or worktree word names the kinds of its
+// clause up to it: "dal main'e alınsın ve silinsin" names the branch. A part never names more than its clause.
+const SIN_END = new RegExp(String.raw`(?<=\p{L}s[iu]n(?:l[ae]r)?)${END}`, 'u');
+// A clause is negative when it has one of these (folded):
+// - a refusal, hold, doubt or exception word at a word start, with any suffix: değil, hayır, yok, kalsın, kalacak,
+//   dokunma, bekle, sonra, iptal, vazgeç, emin, geri al, istem…, redd…, onaylamıyor…, asla, karşı…, yasak, itiraz,
+//   hariç, dışında; or a whole word: dur, dursun, durdur…, not, no (not --no-ff), never, don't, cancel, stop, hold, wait;
+// - the question particle (mı, mi, mu, misin, midir);
+// - a word that ends in -ma/-me alone or with -sın, -sun, -yın, -yınız, -sınlar, -z or -m (silme, silmeyin, silinmesin,
+//   yapma, etme, istemem; also nouns such as koruma, güncelleme or tamam);
+// - -mayacak, -maz, -mıyor, -madı, -mamış, -mama, -mayalım, -mayız, -masın or -mayın inside a word (silinmeyecek,
+//   istemez, silmiyoruz, yapmamak, dokunulmasın; also tamamen);
+// - a sil or kaldır form that is not in APPROVE_FORMS (silinmesini, silmeden, silinip, silinmeli).
+const NEGATIVE = new RegExp(String.raw`${WORD}(?:degil|hayir|yok|kalsin|kalacak|dokunma|bekle|sonra|iptal|vazgec|emin|geri +al|istem|redd|onaylam(?:iyor|ay|am|az|ad)|asla|karsi|yasak|itiraz|haric|disinda|(?:dur(?:sun|dur\p{L}*)?|not|(?<!-)no|never|don['’]?t|cancel|stop|hold|wait)${END}|m[iu](?:s[iu]n(?:[iu]z)?|y[iu]z|d[iu]r)?${END})|\p{L}m[ae](?:s[iu]n|y[iu]n|y[iu]n[iu]z|s[iu]nl[ae]r|z|m)?${END}|\p{L}m(?:[ae]y[ae]c[ae][kg]|[ae]z|[iu]yor|[ae]d[iu]|[ae]m[iu]s|[ae]m[ae]|[ae]y[ae]l[iu]m|[ae]y[iu]z|[ae]s[iu]n|[ae]y[iu]n)`, 'u');
+const TR_DELETE = new RegExp(String.raw`${WORD}(?:sil|kaldir)\p{L}*`, 'gu');
+const TR_DELETE_ANY = new RegExp(String.raw`${WORD}(?:sil|kaldir)`, 'u');
+const APPROVE_FORMS = new Set(['silinsin', 'silinebilir', 'silin', 'sil', 'silebilirsin', 'silinecek', 'kaldirilsin', 'kaldirilabilir', 'kaldir']);
+// What a negative clause is about: dal, branch, worktree, klasör with any suffix. What names a kind in a positive clause
+// (stricter): a form of dal (dal, dalı, dalın, dalını, dallar …; not dalda, dalga) or branch (also with a Turkish ending:
+// branch'i); geçici klasör or worktree, or klasör with such a branch word.
+const TR_ANY_BRANCH = new RegExp(String.raw`${WORD}(?:dal|branch)`, 'u');
+const TR_ANY_WORKTREE = new RegExp(String.raw`${WORD}(?:worktree|klasor)`, 'u');
+const TR_BRANCH = new RegExp(String.raw`${WORD}(?:dal(?:i|in|ini|lar|lari|larin|larini)?|branch(?:es|['’]\p{L}{1,8})?)${END}`, 'u');
+const TR_WORKTREE = new RegExp(String.raw`${WORD}(?:gecici\s+klasor|worktree)`, 'u');
+const TR_KLASOR = new RegExp(String.raw`${WORD}klasor`, 'u');
+/** The kinds that a relayed approval `quote` names for deletion (rule B). A negative clause with no branch or worktree
+ * word before its first negative word names nothing for the whole quote ("dal silinsin, emin değilim"); one with such a
+ * word first denies the kinds that it is about ("dalı ve klasörünü silebilirsin ama klasörü silme" names the branch).
+ * In a positive clause (each sil/kaldır form is one of APPROVE_FORMS), a part with such a form names its kinds. */
 const approvalKinds = (quote) => {
-  const named = {}; const denied = {}; let doubt = false;
-  const q = quote.toLocaleLowerCase('tr').replace(TR_SCOPE, '. ');
-  if (q.includes('?')) return named;
-  for (const clause of turkishClauses(q).reverse()) {
-    if (doubtful(clause)) addKinds(denied, trKinds(clause));
-    else if (!doubt) addKinds(named, turkishDeletion(clause));
-    doubt ||= doubtful(clause.slice(0, TR_THING.exec(clause)?.index));
-  }
-  return { branch: named.branch && !denied.branch, worktree: named.worktree && !denied.worktree };
-};
-// The end of a Turkish clause: a sil/kaldır word (with its question particle) or a -sın verb.
-const TR_CLAUSE_END = new RegExp(String.raw`(?:${TR_WORD}|\p{L}s[ıiuü]n(?:l[ae]r)?)(?![\p{L}\p{N}])`, 'giu');
-const TR_DELETE_ANY = /(?<![\p{L}\p{N}])(?:sil|kaldır)/iu;
-const TR_ONLY_DELETE = /^ *(?:(?:ve|sonra|ardından|ayrıca) +)?(?:sil|kaldır)\p{L}* *$/iu;
-const TR_VERB = /\p{L}s[ıiuü]n(?:l[ae]r)?(?![\p{L}\p{N}])/iu; // "kalsın", "alınsın", "edilsin"
-const TR_BRANCH = /(?<![\p{L}\p{N}])(?:dal(?:ı|ın|ını|lar|ları|ların|larını)?|branch(?:es|['’]\p{L}{1,8})?)(?![\p{L}\p{N}])/iu;
-/** The Turkish clauses of `text`: split at ; ! ? and a sentence end, then at ","; a comma part with no sil/kaldır word
- * and no -sın/-sin/-sun/-sün verb joins the next part ("dal, geçici klasörü ve uzak kopyası silinsin" is one clause;
- * "dal kalsın, geçici klasör silinsin" is two). */
-const turkishClauses = (text) => {
-  const out = [];
-  for (const part of text.split(/[;!?\n]|\.(?=\s|$)/)) {
-    const start = out.length; let whole = ''; let joined = '';
-    // A comma after each sil/kaldır word and each -sın verb, so "dalı silme ama geçici klasörü sil" and "dal kalsın ve
-    // geçici klasör silinsin" are two clauses (review 3).
-    for (const piece of part.replace(TR_CLAUSE_END, '$&,').split(',')) {
-      joined = joined === '' ? piece : `${joined} ${piece}`;
-      if (TR_DELETE_ANY.test(piece) || TR_VERB.test(piece)) {
-        whole = whole === '' ? joined : `${whole} ${joined}`;
-        // A clause that is only "(ve|sonra|ardından|ayrıca) silinsin" is the verb of every clause of its part before it
-        // (review 4: "dal main'e alınsın ve silinsin"; review 5: "dal main'e alınsın, push edilsin ve silinsin").
-        if (TR_ONLY_DELETE.test(joined) && out.length > start) { out.length = start; out.push(whole); } else out.push(joined);
-        joined = '';
+  const none = { branch: false, worktree: false };
+  const q = trFold(quote.replace(HANDS_OFF, (phrase, name) => ([TR_ANY_BRANCH, TR_ANY_WORKTREE, TR_DELETE_ANY].some((re) => re.test(trFold(name))) ? phrase : ', ')));
+  if (q.includes('?')) return none; // also the full-width ？ (NFKD)
+  const named = { branch: false, worktree: false }; const denied = { branch: false, worktree: false };
+  for (const clause of q.replace(SCOPE_NOTE, ' ').replace(NOT_VERB, ' ').split(TR_CLAUSE)) {
+    const forms = [...clause.matchAll(TR_DELETE)];
+    const other = forms.find(([word]) => !APPROVE_FORMS.has(word));
+    const negative = Math.min(...[NEGATIVE.exec(clause)?.index, other?.index].filter((i) => i !== undefined));
+    if (negative !== Infinity) {
+      const thing = Math.min(...[TR_ANY_BRANCH, TR_ANY_WORKTREE].map((re) => clause.search(re)).filter((i) => i >= 0));
+      if (!(thing < negative)) return none;
+      denied.branch ||= TR_ANY_BRANCH.test(clause); denied.worktree ||= TR_ANY_WORKTREE.test(clause);
+    } else {
+      let upTo = '';
+      for (const part of clause.split(SIN_END)) {
+        upTo += part;
+        if (!TR_DELETE_ANY.test(part)) continue;
+        const text = TR_ANY_BRANCH.test(part) || TR_ANY_WORKTREE.test(part) ? part : upTo;
+        const branch = TR_BRANCH.test(text);
+        named.branch ||= branch; named.worktree ||= TR_WORKTREE.test(text) || (branch && TR_KLASOR.test(text));
       }
     }
-    if (joined !== '') out.push(joined);
   }
-  return out;
-};
-/** The kinds that a Turkish clause names for deletion: a form of "dal" (dal, dalı, dalın, dalını, dallar…; not "dalda")
- * or "branch" with a Turkish ending ("branch'i") for a branch, and "geçici klasör…", "worktree…" or (with a branch word)
- * "klasör…" for a worktree, with a positive form of "sil" or "kaldır" (TR_DELETE_OK): "passkey dalını ve klasörünü sil",
- * "dalı silebilirsin", "dal ve geçici klasörün silinmesini onaylıyorum". 12:58's "yalnız iş listesi kayıtları silinir,
- * … dal main'e alınıp push edilsin" names none.
- * ponytail: one clause with "dal" and a positive "sil" form counts even when "sil" is for another object ("dalı main'e
- * alıp gereksiz dosyaları sil"); a lone "ve silinsin" joins every clause of its part, so "dal kalsın, rapor yazılsın ve
- * silinsin" names the branch too. Upgrade: a model check. */
-const turkishDeletion = (clause) => ([...clause.matchAll(TR_DELETE)].some(([word]) => TR_DELETE_OK.has(word)) ? trKinds(clause) : {});
-/** The kinds that a Turkish clause is about (a branch word; geçici klasör, worktree, or klasör with a branch word). */
-const trKinds = (clause) => {
-  const branch = TR_BRANCH.test(clause);
-  return { branch, worktree: /(?<![\p{L}\p{N}])(?:geçici\s+klasör|worktree)/iu.test(clause) || (branch && /(?<![\p{L}\p{N}])klasör/iu.test(clause)) };
+  return { branch: named.branch && !denied.branch, worktree: named.worktree && !denied.worktree };
 };
 
 /** At most this many delegated chats are kept (the oldest go first). */

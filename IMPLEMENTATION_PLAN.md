@@ -496,7 +496,63 @@ and changes an approval check: expect the second form.
 - Still open: P3-3 (seven inputs, fix (1) denied); P4-6 two inputs; the red-then-green test lines in
   test/assistant-guards.test.mjs; the ponytail limit note (P3-7, P4-7 to P4-11 new phrasings; upgrade: a model check).
 
-## Last checkpoint (2026-11-28 00:1x, review 21: one fail-closed principle; before the next review-guard round)
+## Last checkpoint (2026-11-28 04:5x, review 22: one plain rule replaces the clause parsing; before the review-guard round)
+- Approval (Furkan, Assistant chat, 2026-11-27), the same text as below. This commit: the guard code, the tests, the docs
+  and this note. Memory note, review-guard (separate subagent), origin/main merge, scratch cleanup, main merge and push
+  are open steps for other agents. Base 73bf4ae2.
+- Why: review 22 found 4 P2, several P3 and P4 bypasses after 22 rounds of clause parsing. Damon's decision: a small
+  rule that is easy to prove. Over-deny is accepted, a bypass is not. Code: index.js, comment above `trFold`.
+- Rule A, task text (`deletionAsks`): fold (Turkish lower case, NFKD, accents and format characters out, ı → i). A
+  sentence (. ! ? ; before white space, not after "." or a one-letter word; a blank line; a single line break joins)
+  asks when it has a delete word (delet, remov, rm, prun, sil but not silent/silence/silver/silicon/silk/silly, kaldır,
+  drop, eras, discard, destroy, trash, mv, get rid, throw away, clean up, -XDELETE, git branch -d|-D|--delete) and a
+  branch word (branch, dal, origin, upstream, remot, github, or a git-valid name with "/", "-", "_" or a letter and a
+  digit) or a worktree word (worktree, .worktrees/, klasör, temporary folder). it/them/onu/onları or a bare "Then
+  delete." asks for both kinds; git push -d|--delete|:<ref>, update-ref -d, gh pr merge -d ask for the branch;
+  merge-main asks for both. No negation reading. The only skip paths: no delete word, or one of the fixed safe
+  sentences (whole sentence on one line, after folding):
+  - "Do not delete any branch or worktree."
+  - "Do not delete branches or worktrees."
+  - "Do not delete any branch, worktree or file."
+  - "Keep all branches and worktrees."
+  Damon must use one of these four sentences when a task must say that nothing is deleted.
+- Rule B, approval text (`approvalKinds`): a "?" names nothing; "(canlı değil)" and "Prosoğutma" are left out;
+  "<Capitalized name>'e dokunulmasın" without a branch, worktree or sil/kaldır word is no doubt ("Tether'e
+  dokunulmasın"); clauses at , ; . : ama fakat ancak yalnız sadece; a negative clause (NEGATIVE: değil, yok, emin,
+  geri al, -ma/-me endings, …, or a sil/kaldır form outside silinsin, silinebilir, silin, sil, silebilirsin, silinecek,
+  kaldırılsın, kaldırılabilir, kaldır) with no dal/branch/worktree/klasör word before it names nothing; with one, it
+  denies those kinds; a positive part up to a -sın verb names its kinds. Result = named minus denied.
+- Removed: NEG_KEPT, NEG_LIST, NEG_BREAK, NEG_DIRECT, NEG_HEADER, ASK_NEG, COND_CLAUSE, LATER_ASK, SECOND_ASK, CLEAN_ASK,
+  DELETE_IT, IT_NOUN, KEEP_SENTENCE, PLAIN_VERB, NOT_OBJECT, QUESTION, COMMAND_ASKS, TR_DOUBT, TR_DELETE_OK,
+  turkishClauses, turkishDeletion (index.js: 128 lines added, 417 removed).
+- Red/green: the new test file on the 73bf4ae2 guard code (vm context, scratch ~/Library/Caches/cp-silme-sade):
+  `item 7 … FAIL: 12:58: refused` (the refusal text changed), exit 1; each item 7 assertion alone: 814 of 1408 FAIL
+  (457 when only the asked kinds are compared: 402 DECIDED rows, 49 review 22 rows, 1 notFolder row, 5 speed rows).
+  On this commit: 0 of 1408, `node test/assistant-guards.test.mjs` exit 0.
+- Before/after (every relayRefusal call of the old test file and the review 22 list, 985 inputs): 526 stricter, 6
+  looser, 0 other. The 6 looser rows are the two approvals with "Tether'e dokunulmasın" (task's real form; the spec
+  asks them to name both kinds). No task text input became looser.
+- Changed old rows: listed in the DECIDED table of test/assistant-guards.test.mjs (394 rows; same() checks that each
+  row's old expectation is the one in the table and that every DECIDED row is used).
+- Accepted over-deny (examples): "Do not delete the branch.", "Remove the branch badge.", "Did you delete the branch?",
+  "Write a script in the worktree, run it, then delete it.", "Fix the merge-main gate.", "Delete notes_1.md locally."
+  (a name with "_"), "Never run $merge-main." ask; approvals "dal ve geçici klasör silinmeli", "dalı silmeden geçici
+  klasörü sil", "dal kalsın ve geçici klasör silinsin", "dal silme koruması düzeltilsin, dal … silinsin" name less or
+  nothing (a doubt word or a form outside the allowed list); "dal silinsin, tether'e dokunulmasın" (lower case) names
+  nothing.
+- Known gaps (not fixed): a plain branch name without "/", "-", "_" or a digit and without a branch word ("Delete
+  hotfix.") asks nothing, as on 73bf4ae2; the approval "dal silinsin, Fix-x'e dokunulmasın" names the branch (the
+  refName check for the hands-off name was denied by Auto review on 2026-11-28 04:25; reason text in the chat report).
+- Timing (this Mac, median of 5, load about 1.4): 100 000 characters of "rm. ", "sil. ", "git. ", "Dalı sil. ",
+  "Delete the branch. " take 3.6, 3.4, 7.0, 5.5, 4.7 ms (73bf4ae2: 1015, 817, 813, 416, 221 ms); 15 other 100 000-
+  character shapes 3.4-12.3 ms; a 4000-character approval quote at most 0.4 ms. The test asserts < 200 ms.
+- Docs: docs/features.json (assistant `llms`) and llms.txt (`npm run build:readme`); tether/FEATURES.md row 121 (no
+  Tether code: Tether has no copy of this guard).
+- Last passing commands (each exit 0): `npm test`, `node test/assistant-guards.test.mjs`, `node test/assistant.test.mjs`,
+  `node test/assistant-todos.test.mjs`, `node test/tether-parity.test.mjs`, `node scripts/build-docs.mjs --check`,
+  `git diff --check`.
+
+## Checkpoint (2026-11-28 00:1x, review 21: one fail-closed principle; before the next review-guard round)
 - Approval (Furkan, Assistant chat, 2026-11-27), the same text as in the review 19 checkpoint below: "Onaylıyorum:
   Composer Plus dal silme korumasında review'da çıkan dört açık (uzun cümlede kaçan silme isteği, "ve" ile bağlı adlar,
   klasör yolu, silmeyi reddeden Türkçe onay) düzeltilsin, testleri eklensin, commit edilsin, plan ve hafıza notu
