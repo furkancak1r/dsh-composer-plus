@@ -204,6 +204,21 @@ test/*.mjs, test/fixtures/*.json, package.json (test:all), .gitignore, IMPLEMENT
     folder /Users/furkancakir/Damon/Belgeler/Composer Plus/tether-kart-resim-20261127/), then delete the temp files.
   - Temp files of this branch's chats to delete at the end: tether/build/agent-device/ (try image), build/t/ (browser
     TMPDIR). This chat's ~/Library/Caches/cp-tether-img-20261127/ is deleted.
+- 2026-11-28 12:5x (new chat; Furkan's written approval in the Assistant chat names both fixes): F1 and F3 done.
+  - F1: `plus()` sends a reply image in 64 KiB parts (`pipeline`) with `res.setTimeout(imageStallMs ?? 60e3)`: a phone
+    that makes no progress for 60 s (as the phone's own URLRequest idle wait, SDK NSURLRequest.h) loses the image and
+    its slot; a slow phone that keeps reading keeps it. Chosen over a fixed 120 s total (owner's deepening: a total cuts
+    a valid 20 MiB image on a slow link). Measured first (probe on copies): an idle timer with ONE large `res.end`
+    cut a steady 4 MiB/s reader at 0.6 s (TLS gives no progress events), so the parts are needed. Test "a phone that
+    stops reading frees its place; a slow, steady one gets the whole image" (stall 300 ms; 20 MiB at 8 MiB/s): red on
+    5958a5b0's server.mjs (copy: "no answer in 8000 ms"), red on the idle-timer-only variant (slow reader cut at
+    9.7 MiB), green on the new code. Probe: phones that abort while dsh reads the image free both slots, no uncaught.
+  - F3: `lineImages` uses `range(of: "![", options: .literal)`. Test in testReplyImagesMatchTheMac (`"![\u{301}a](/a.png)"`):
+    red on a copy with 5958a5b0's Core.swift, green now.
+  - urlOf (`GET //` 400 before the token check) is on the branch with its test (5958a5b0); origin/main has no `urlOf`.
+  - Last passing: `npm test` exit 0; iOS 132 tests, 2 skipped, 0 failures (simulator A5766181); browser-reply-images and
+    browser-reply-pages PASS on 0.2.0-rc.2, 0.2.1-rc.2, 0.2.2-rc.5 (TMPDIR=~/Library/Caches/cp-tether-img-20261128/t).
+  - Next: review round 6 (review-guard + security-audit, separate subagents, default model), then steps 4-7.
 
 # Quiet turns: hide the in-between chat rows too (branch fix/hide-quiet-turn-chat-rows, 2026-11-27)
 

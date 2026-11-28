@@ -2018,6 +2018,9 @@ final class AgentboxIdeasTests: XCTestCase {
         XCTAssertEqual(l.rest, "Bak:  ve `![k](/k.png)` sonra ")
         XCTAssertEqual(lineImages("Düz metin.").images, [])
         XCTAssertTrue(hasImage("a ![x](y)")); XCTAssertFalse(hasImage("`![x](y)`")); XCTAssertFalse(hasImage("Bitti!`npm test`[log](u)"))
+        // Security review 5: a combining mark after "![" makes "[" and the mark one grapheme; the Mac (UTF-16) still sees
+        // the image, so the phone must too.
+        XCTAssertEqual(lineImages("![\u{301}a](/a.png)").images, [ReplyImage(alt: "\u{301}a", dest: "/a.png")]); XCTAssertTrue(hasImage("![\u{301}a](/a.png)"))
         // Security review 2: a long run of "![" parses in linear time (it froze the main thread before).
         let long = "![a](/a.png)\n" + String(repeating: "![", count: 32768), at = Date()
         XCTAssertEqual(replyImages(long).count, 1); XCTAssertEqual(lineImages(String(repeating: "![", count: 32768)).images.count, 0)

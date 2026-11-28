@@ -529,6 +529,35 @@ test('reply-image: at most two relays at a time, the third waits', async () => {
   } finally { await t.done() }
 })
 
+// Security review 5: a phone that stays connected and stops reading lost its image place for good. Now it loses the image
+// after `imageStallMs` without progress, and the next image comes. A slow phone that keeps reading still gets a whole
+// 20 MiB image (the Host's limit), also when that takes many times as long.
+test('reply-image: a phone that stops reading frees its place; a slow, steady one gets the whole image', async () => {
+  const t = await setup({ imageStallMs: 300 })
+  const reqs = []
+  try {
+    const d = await pairDevice(t.gw)
+    const big = Buffer.alloc(20 << 20, 7)
+    t.dsh.image = big
+    // `rate`: the bytes per second that the phone reads; 0: it reads one part, then stops and stays connected.
+    const get = (i, rate) => new Promise((ok) => {
+      const req = request({ host: '127.0.0.1', port: t.gw.port, method: 'GET', path: '/plus/reply-image?sessionId=damon&seq=12&i=' + i, rejectUnauthorized: false, agent: false, headers: { authorization: 'Bearer ' + d.token } }, res => {
+        let n = 0
+        res.on('data', b => { n += b.length; if (rate === undefined) return; res.pause(); if (rate) setTimeout(() => res.resume(), b.length / rate * 1000) })
+        res.on('close', () => ok({ status: res.statusCode, n }))
+      })
+      reqs.push(req); req.on('error', e => ok({ error: e.code })); req.end()
+    })
+    const within = (p, ms) => Promise.race([p, sleep(ms).then(() => 'no answer in ' + ms + ' ms')])
+    get(0, 0); get(1, 0)
+    assert.deepEqual(await within(get(2), 8000), { status: 200, n: big.length }, 'the next image comes')
+    const at = Date.now()
+    assert.deepEqual(await within(get(3, 8 << 20), 20000), { status: 200, n: big.length }, 'a slow phone that keeps reading')
+    assert.ok(Date.now() - at > 6 * 300, 'it took many times the stall limit')
+    t.dsh.image = undefined
+  } finally { for (const r of reqs) r.destroy(); await t.done() }
+})
+
 test('a failed upstream connect is retried on the next stream open', async () => {
   const t = await setup()
   try {

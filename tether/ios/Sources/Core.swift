@@ -1103,7 +1103,7 @@ func replyImages(_ text: String) -> [ReplyImage] {
 private func codeSpans(_ s: String, _ all: NSRange) -> [NSRange] { all.length > 10_000 ? [] : codeSpanRE.matches(in: s, range: all).map(\.range) }
 /// The images of one Markdown line outside its code spans, and the line without them (a code span keeps its text).
 func lineImages(_ line: String) -> (rest: String, images: [ReplyImage]) {
-    guard line.contains("![") else { return (line, []) }
+    guard line.range(of: "![", options: .literal) != nil else { return (line, []) }
     let ns = line as NSString, all = NSRange(location: 0, length: ns.length)
     let code = codeSpans(line, all)
     let hits = replyImageRE.matches(in: line, range: all).filter { m in !code.contains { NSIntersectionRange($0, m.range).length > 0 } }

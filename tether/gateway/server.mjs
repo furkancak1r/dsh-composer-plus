@@ -5,6 +5,7 @@ import { createServer as createHttps, request as httpsRequest } from 'node:https
 import { Agent as HttpAgent, createServer as createHttp, request as httpRequest } from 'node:http'
 import { connect as tlsConnect } from 'node:tls'
 import { connect as h2Connect } from 'node:http2'
+import { pipeline, Readable } from 'node:stream'
 import { createHash, createPrivateKey, randomBytes, randomUUID, sign as cryptoSign, timingSafeEqual, X509Certificate } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { execFile, execFileSync, spawn } from 'node:child_process'
@@ -950,6 +951,11 @@ export function createGateway(opts = {}) {
   let images = 0; const imageWait = []
   const imageSlot = () => (images < 2 ? void images++ : new Promise(go => imageWait.push(go)))
   const imageFree = () => { const next = imageWait.shift(); if (next) next(); else images-- }
+  // A phone that stops reading loses its image after this long without progress (security review 5), as the phone's own
+  // 60 s idle wait. A slow phone that keeps reading keeps it: the image goes in parts, so each part that leaves counts.
+  // One large write gives the idle timer of a TLS socket no progress (measured: a steady 4 MiB/s reader was cut).
+  const imageStall = opts.imageStallMs ?? 60e3
+  const parts = (b, n = 1 << 16) => Readable.from(Array.from({ length: Math.ceil(b.length / n) }, (_, i) => b.subarray(i * n, (i + 1) * n)))
   /** A dsh-composer-plus route (allowlist `PLUS`): the query (GET) or the JSON body (POST) goes to dsh as it is. */
   async function plus(req, res, name) {
     if (!PLUS.get(name)?.includes(req.method)) return reply(res, 403, { error: 'endpoint not allowed' })
@@ -977,7 +983,9 @@ export function createGateway(opts = {}) {
       const up = await upstream.rpc('/api/composer-plus.' + name + new URL(req.url, 'https://x').search, body, req.method, gone?.signal)
       // An older dsh-composer-plus without this route answers 404: the phone hides the feature. nosniff: an image answer
       // (reply-image) is read only as its own type.
-      res.writeHead(up.status, { 'content-type': up.headers['content-type'] ?? 'application/json', 'x-content-type-options': 'nosniff' }); res.end(up.body)
+      res.writeHead(up.status, { 'content-type': up.headers['content-type'] ?? 'application/json', 'x-content-type-options': 'nosniff' })
+      if (name !== 'reply-image') res.end(up.body)
+      else { res.setTimeout(imageStall, () => res.destroy()); pipeline(parts(up.body), res, () => {}) }
     } catch { reply(res, 502, { error: 'DSH host unavailable' }) } finally { done() }
   }
   /** Remote computers: a paired Mac's request goes to this Mac's dsh as dsh's own page would send it: a loopback Host, an
