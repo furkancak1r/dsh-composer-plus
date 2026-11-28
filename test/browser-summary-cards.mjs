@@ -14,6 +14,8 @@
 //    text: the cards fit, Tab stays in the window, a new summary while it is open changes its cards.
 // 6. Get summary, then you leave the Damon chat before its answer comes (Composer Plus's Task board panel, then another
 //    chat): the answer opens no window over the view that shows then, and none when you come back: only the row.
+// 7. Get summary, then dsh's right panel covers the Damon chat in full screen before the answer comes (the `covered`
+//    guard): no window while it covers the chat, none after it leaves full screen: only the row.
 // SHOTS=<folder> writes <SHOT_PREFIX or the dsh version>-panel.png (the panel before a click, 34 px around it) and
 // <prefix>-window.png (the open window), for the first dsh given only.
 // TMPDIR=$PWD/build/t PLAYWRIGHT=/path/to/playwright node test/browser-summary-cards.mjs /path/to/dsh/lib/bin.js [...]
@@ -184,6 +186,34 @@ try {
         await proj.hover(); await page.getByRole('button', { name: /^(New session in acme-web|acme-web içinde yeni oturum)$/ }).click();
         await until(async () => !(await damonShown()), 'another chat is on screen', 10000);
       });
+      // 7. Get summary, then dsh's right panel covers the Damon chat in full screen before the answer comes: no window
+      //    while it covers the chat, none after it leaves full screen: only the row.
+      {
+        const hit = () => page.evaluate(() => {
+          const r = document.querySelector('[data-composer-plus-todos]')?.closest('[data-conversation-content]')?.getBoundingClientRect();
+          if (r == null) return 'no chat body';
+          const el = document.elementFromPoint((Math.max(r.left, 0) + Math.min(r.right, innerWidth)) / 2, (Math.max(r.top, 0) + Math.min(r.bottom, innerHeight)) / 2);
+          return el?.closest('[data-sidebar-right-panel="fullscreen"]') != null ? 'panel' : el?.closest('[data-conversation-content]') != null ? 'chat' : String(el?.outerHTML).slice(0, 80);
+        });
+        const asked = await summaryAt();
+        model.state.summaryDelay = 8000;
+        await getSummary.click(); await row.locator('.cp-st-wait').waitFor({ timeout: 3000 });
+        await page.locator('[data-sidebar-right-expand]:visible').first().click();
+        await page.locator('[data-sidebar-right-mode="fullscreen"]:visible').first().click();
+        await until(async () => (await hit()) === 'panel', 'the full-screen right panel covers the chat', 10000);
+        assert.equal(await summaryAt(), asked, 'full screen: it covered the chat before the answer came (else raise summaryDelay)');
+        const mounted = await stack.count();
+        await until(async () => (await summaryAt()) > asked, 'full screen: the answer came', 30000);
+        model.state.summaryDelay = 0;
+        await pause(2500);
+        assert.equal(await win.count(), 0, 'full screen: no summary window while the panel covers the chat');
+        await page.locator('[data-sidebar-right-mode="push"]:visible').first().click();
+        await until(async () => (await hit()) === 'chat', 'the chat shows again', 10000);
+        await until(async () => (await row.innerText().catch(() => '')).includes(names), 'full screen: the row with the names', 30000);
+        await pause(1500);
+        assert.equal(await win.count(), 0, 'full screen: the answer that came while the panel covered the chat opens only the row');
+        note(`7: full-screen right panel over the Damon chat (Damon panel nodes under it: ${mounted}): no window while covered or after, only the row`);
+      }
       assert.deepEqual(errors, [], 'no page errors');
       passed = true; console.log(`PASS dsh ${version}`);
     } finally {
