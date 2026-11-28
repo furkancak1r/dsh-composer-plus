@@ -955,6 +955,9 @@ export function createGateway(opts = {}) {
   // 60 s idle wait. A slow phone that keeps reading keeps it: the image goes in parts, so each part that leaves counts.
   // One large write gives the idle timer of a TLS socket no progress (measured: a steady 4 MiB/s reader was cut).
   const imageStall = opts.imageStallMs ?? 60e3
+  // A phone that reads slower than this on average (20 MiB in 22 min) loses it too (security review 6: bytes that come in
+  // also reset the idle timer, and a trickle reader held a slot for hours).
+  const imageRate = opts.imageRate ?? 16 << 10
   const parts = (b, n = 1 << 16) => Readable.from(Array.from({ length: Math.ceil(b.length / n) }, (_, i) => b.subarray(i * n, (i + 1) * n)))
   /** A dsh-composer-plus route (allowlist `PLUS`): the query (GET) or the JSON body (POST) goes to dsh as it is. */
   async function plus(req, res, name) {
@@ -974,6 +977,9 @@ export function createGateway(opts = {}) {
     // A reply image's slot is free when its relay ended and the answer left (or the phone went): both hold the bytes.
     let done = () => {}
     if (name === 'reply-image') {
+      // Pipelined behind another answer on this connection (Tether does not pipeline): it has no socket yet, so no timer
+      // can free its slot while that answer is not read (security review 6).
+      if (!res.socket) return req.socket.destroy()
       await imageSlot()
       if (res.closed) return imageFree() // the phone gave up while it waited
       let left = 2; done = () => { if (--left === 0) imageFree() }
@@ -985,7 +991,12 @@ export function createGateway(opts = {}) {
       // (reply-image) is read only as its own type.
       res.writeHead(up.status, { 'content-type': up.headers['content-type'] ?? 'application/json', 'x-content-type-options': 'nosniff' })
       if (name !== 'reply-image') res.end(up.body)
-      else { res.setTimeout(imageStall, () => res.destroy()); pipeline(parts(up.body), res, () => {}) }
+      else {
+        res.setTimeout(imageStall, () => res.destroy())
+        const cut = setTimeout(() => res.destroy(), imageStall + up.body.length / imageRate * 1e3).unref()
+        res.once('close', () => clearTimeout(cut))
+        pipeline(parts(up.body), res, () => {})
+      }
     } catch { reply(res, 502, { error: 'DSH host unavailable' }) } finally { done() }
   }
   /** Remote computers: a paired Mac's request goes to this Mac's dsh as dsh's own page would send it: a loopback Host, an

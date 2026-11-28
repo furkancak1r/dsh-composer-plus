@@ -33,6 +33,7 @@ async function mockDsh() {
         // `m.imageHold` (an array): each reply-image request waits there until the test answers it.
         if (m.imageHold && req.url.startsWith('/api/composer-plus.reply-image?')) return m.imageHold.push(res)
         if (m.image && req.url.startsWith('/api/composer-plus.reply-image?')) { res.writeHead(200, { 'content-type': 'image/png' }); return res.end(m.image) }
+        if (m.diff && req.url.startsWith('/api/composer-plus.diff?')) { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(m.diff) }
         const known = req.url.startsWith('/api/composer-plus.later') ? { ideas: [] } : req.url.startsWith('/api/composer-plus.grants') && m.grants ? m.grants : undefined
         res.writeHead(known ? 200 : 404, { 'content-type': 'application/json' })
         return res.end(JSON.stringify(known ?? { error: 'not found' }))
@@ -556,6 +557,46 @@ test('reply-image: a phone that stops reading frees its place; a slow, steady on
     assert.ok(Date.now() - at > 6 * 300, 'it took many times the stall limit')
     t.dsh.image = undefined
   } finally { for (const r of reqs) r.destroy(); await t.done() }
+})
+
+// Security review 6: two more ways to keep an image place without reading. (1) Image requests pipelined behind another
+// unread answer on one connection have no socket yet, so no timer reaches them: the gateway closes such a connection
+// (Tether does not pipeline). (2) Bytes that come in also reset the idle timer: a minimum average rate (`imageRate`) cuts
+// a reader that only sends bytes.
+for (const part of ['pipelined', 'sends bytes']) test('reply-image: a pipelined request gets no place; a reader that only sends bytes loses its image: ' + part, async () => {
+  // The default rate floor would end a pipelined request only after 21 min: that part runs with it.
+  const t = await setup({ imageStallMs: 300, ...(part === 'sends bytes' ? { imageRate: 8 << 20 } : {}) })
+  const socks = []
+  try {
+    const d = await pairDevice(t.gw)
+    const size = 20 << 20
+    t.dsh.image = Buffer.alloc(size, 7); t.dsh.diff = Buffer.alloc(8 << 20, 32)
+    const head = (path) => `GET ${path} HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer ${d.token}\r\n\r\n`
+    const img = (i) => '/plus/reply-image?sessionId=damon&seq=12&i=' + i
+    // A raw connection that writes `text`, takes the first bytes of the answer and then reads nothing more.
+    const stuck = (text) => new Promise((ok) => {
+      const s = connect({ host: '127.0.0.1', port: t.gw.port, rejectUnauthorized: false }, () => s.write(text))
+      socks.push(s); s.on('error', () => {}).once('close', () => ok(s)).once('data', () => { s.pause(); ok(s) })
+    })
+    const get = (i) => new Promise((ok) => {
+      const req = request({ host: '127.0.0.1', port: t.gw.port, method: 'GET', path: img(i), rejectUnauthorized: false, agent: false, headers: { authorization: 'Bearer ' + d.token } }, res => {
+        let n = 0; res.on('data', b => { n += b.length }).on('close', () => ok({ status: res.statusCode, n }))
+      })
+      req.on('error', e => ok({ error: e.code })); req.end()
+    })
+    const within = (p, ms) => Promise.race([p, sleep(ms).then(() => 'no answer in ' + ms + ' ms')])
+    if (part === 'pipelined') {
+      await stuck(head('/plus/diff?x=1') + head(img(0)) + head(img(1)))
+      await sleep(300)
+      assert.deepEqual(await within(get(2), 6000), { status: 200, n: size }, 'pipelined image requests hold no place')
+    } else {
+      for (const s of await Promise.all([stuck(head(img(3))), stuck(head(img(4)))])) {
+        s.write('GET /me HTTP/1.1\r\nX-Pad: ')
+        const tick = setInterval(() => s.write('a'), 100); s.once('close', () => clearInterval(tick))
+      }
+      assert.deepEqual(await within(get(5), 8000), { status: 200, n: size }, 'a reader that only sends bytes loses its image')
+    }
+  } finally { for (const s of socks) s.destroy(); t.dsh.image = t.dsh.diff = undefined; await t.done() }
 })
 
 test('a failed upstream connect is retried on the next stream open', async () => {
