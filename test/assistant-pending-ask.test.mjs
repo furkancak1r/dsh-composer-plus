@@ -171,6 +171,8 @@ try {
   await until(() => steers.length === 3, 'the second finished note');
   const cutNote = await told();
   assert.match(cutNote, /Open for the user: "\[approval sentence\] Onaylıyorum: v1\.2\.3 yayınla\."/);
+  assert.ok(cutNote.endsWith(ASSISTANT_NEWS_APPROVAL), 'the bot path: a new approval sentence closes the note');
+  assert.ok(!doneNote.includes(ASSISTANT_NEWS_APPROVAL), 'the bot path: a reply that holds its sentence whole gives no approval sentence');
 } finally {
   await rm(home, { recursive: true, force: true });
 }

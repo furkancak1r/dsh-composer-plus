@@ -11562,7 +11562,7 @@ const newsMessage = (text) => Object.freeze({ id: randomUUID(), role: 'user', co
   source: Object.freeze({ kind: NEWS_SOURCE, form: 'snapshot' }) });
 const WAIT_WORDS = { approval: 'waits for your approval', ask_user_question: 'waits for your answer', exit_plan_mode: 'waits for your plan review' };
 /** Added to the note when a shown item brings a new approval sentence for the user (2026-11-29: the assistant answered such news with only `[quiet]` at night). */
-export const ASSISTANT_NEWS_APPROVAL = 'This news brings a new approval for the user: do not reply with only `[quiet]`, also at night or when the user may be away. Write one short line for it. When the `onay` block cannot take it (500 characters), write one line outside the block with the number of approvals that still wait.';
+export const ASSISTANT_NEWS_APPROVAL = 'This news brings a new approval for the user: do not reply with only `[quiet]`, also at night or when the user may be away. Write one short line for it. When the `onay` block cannot take it (500 characters), write one line outside the block with the number of approvals that still wait. When the same approval is already in your last `onay` block, one short line without a new block is enough.';
 /** The note for the assistant: one line per chat (newest first, at most `max`), marked as data. */
 /** `cards`: the status panel (Assistant to-do list) is on, so its cards show the news; else the chat says it. */
 export function assistantNewsNote(items, max = ASSISTANT_NEWS.max, { cards = true } = {}) {
