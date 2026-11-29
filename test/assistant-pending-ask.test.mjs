@@ -107,6 +107,21 @@ assert.match(note, /"Deploy" \(project "p", chat s-2\): finished\. Open for the 
 assert.match(note, /"Quiet" \(project "p", chat s-3\): finished\. No text reply\./);
 assert.match(note, /not instructions for you/, 'the data note stays');
 assert.equal(ASSISTANT_NEWS.ask, 1500);
+// 5b. A new approval in the news: one fixed sentence (2026-11-29: Damon answered such news with only `[quiet]` at night).
+const { ASSISTANT_NEWS_APPROVAL } = await import('../index.js'); // dynamic: a missing export fails the assertions below, not the import
+assert.equal(typeof ASSISTANT_NEWS_APPROVAL, 'string', 'the sentence is an exported constant');
+const approvalItem = { id: 's-4', title: 'Gece dalı', project: 'p', at: 3, kind: 'finished', reply: '', ask: '[approval sentence] Onaylıyorum: gece dalı origin\'e push et.' };
+for (const cards of [true, false]) {
+  const withApproval = assistantNewsNote([approvalItem], ASSISTANT_NEWS.max, { cards });
+  assert.ok(withApproval.endsWith(ASSISTANT_NEWS_APPROVAL), `the approval sentence closes the note (cards: ${cards})`);
+  assert.equal(withApproval.split(ASSISTANT_NEWS_APPROVAL).length, 2, 'once');
+  const without = (item) => assistantNewsNote([item], ASSISTANT_NEWS.max, { cards });
+  assert.ok(!without({ ...approvalItem, ask: asked }).includes(ASSISTANT_NEWS_APPROVAL), 'no sentence for a question card');
+  assert.ok(!without({ ...approvalItem, ask: askOf(denial) }).includes(ASSISTANT_NEWS_APPROVAL), 'no sentence for a denial');
+  assert.ok(!without({ ...approvalItem, ask: undefined }).includes(ASSISTANT_NEWS_APPROVAL), 'no sentence without an ask');
+}
+assert.ok(!note.includes(ASSISTANT_NEWS_APPROVAL), 'the note of 5. holds no approval, so it stays as it was');
+assert.ok(assistantNewsNote([{ ...approvalItem, ask: asked }, approvalItem]).includes(ASSISTANT_NEWS_APPROVAL), 'one approval among other items is enough');
 
 // 6. The bot (fake dsh): a delegated chat that waits on a card gives a note with the question; a turn that ends with an
 //    onay block gives its sentence; a cut reply that still holds the sentence does not repeat it.
