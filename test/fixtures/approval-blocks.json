@@ -951,6 +951,16 @@
    "sentences": [
     "Onaylıyorum (canlı değil): kurmaca veri testi main'e alınsın."
    ]
+  },
+  {
+   "text": "Ready.\n\n```onay\nOnaylıyorum: canlı deploy için onayımı kaldırıyorum.\n```\n",
+   "sentences": []
+  },
+  {
+   "text": "Ready.\n\n```onay\nOnaylıyorum (canlı değil): dal push edilsin, testleri bekleyin.\n```\n",
+   "sentences": [
+    "Onaylıyorum (canlı değil): dal push edilsin, testleri bekleyin."
+   ]
   }
  ]
 }

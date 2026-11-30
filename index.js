@@ -10072,55 +10072,34 @@ const APPROVE_LONG_SOURCE = 'composer-plus-approve-long';
 export const approveLongNote = (length) => `Composer Plus → Approve button: your last \`onay\` block had ${length} characters, more than ${APPROVAL_MAX}, so it showed only as code, without the button. When an approval is still pending, write its block again with at most ${APPROVAL_MAX} characters: the most urgent approvals that fit, and one short line that says how many still wait.`;
 const approveNoteMessage = (text) => Object.freeze({ id: randomUUID(), role: 'user', content: Object.freeze([Object.freeze({ type: 'text', text })]),
   source: Object.freeze({ kind: APPROVE_LONG_SOURCE, form: 'snapshot' }) });
-/* The hold words of the Auto review plugin's deploy gate: NEGATED, DEPLOY_NOUN, HOLD and holdOf, copied from the local
- * Auto review plugin's HOLD list (2026-11-16). An approval with such a word does not pass
- * that gate (2026-11-16: "kod deploy'u yok" in a clicked sentence held a deploy that the owner approved later; "gerekirse
- * dur" denied an install). The client's APPROVAL_HOLD (client.js) is the same expression: test/approve-button.test.mjs
- * compares the two. */
+/* The hold words of the Auto review plugin's deploy gate: NEGATED, DEPLOY_NOUN and HOLD, copied from the local Auto
+ * review plugin (~/.dsh/local/auto-review-relaxed/index.js, lines 1107-1109; again 2026-11-30 with "onay… kaldır…"). An
+ * approval with such a word does not pass that gate (2026-11-16: "kod deploy'u yok" in a clicked sentence held a deploy
+ * that the owner approved later). The client's APPROVAL_HOLD (client.js) and Tether's approvalHold are the same
+ * expression: test/approve-button.test.mjs and test/tether-approve.test.mjs compare them. */
 const HOLD_NEGATED = String.raw`(?:etme|etmeyin|etmeyelim|etmesin|edilmesin|edilmeyecek|yapma|yapmayın|yapmayalım|yapılmasın|yapılmayacak)`;
 const HOLD_DEPLOY_NOUN = String.raw`(?:deploy|yayın|canlı|başlat|güncelle)\p{L}{0,8}(?:['’]\p{L}{1,4})?`;
-export const APPROVAL_HOLD = new RegExp(String.raw`(?<![\p{L}\p{N}])(?:(?<!\p{L}{2,20}(?:(?<!l)[ae]r|[ıiuü]r|m[ae]z)s[ae]n?\s{1,3})(?:dur|durdur|durdurun|durun)|bekle|bekleyin|bekleyelim|beklesin|iptal\p{L}*|ertele\p{L}*|vazgeç\p{L}*|hayır|stop|cancel|do not|don't|onay\p{L}*\s{1,3}geri\s{1,3}(?:al|çek)\p{L}*|onaylam[ıi]yorum|onaylamad[ıi]m|onay\s{1,3}verm(?:edim|iyorum)|(?:şimdi|hemen|simdi)\s{1,3}(?:yapma|yapmayın|olmaz)|deploy\p{L}{0,4}(?:['’]\p{L}{1,4})?(?:\s{1,3}\p{L}{1,15}){0,2}\s{1,3}${HOLD_NEGATED}|(?:yayınla|(?<!yeniden\s{1,3})başlat|kur)(?:ma|mayın|mayalım|masın)|(?:yayınlan|başlatıl|kurul|alın)masın|canlıya\s{1,3}(?:alma|almayın|çıkma|çıkmayın)|${HOLD_DEPLOY_NOUN}(?:\s{1,3}\p{L}{1,15}){0,2}\s{1,3}(?:olmaz|dokunma|dokunmayın|askıya\s{1,3}al\p{L}*|yok|edilmeyecek))(?![\p{L}\p{N}])`, 'u');
-/** dur and durdur after a condition, in any block: the model review of the local Auto review plugin reads its wider STOP
- * list, which has no condition rule (2026-11-16 15:18: "gerekirse dur" in a clicked sentence denied an install).
- * The condition is the suffix -sa/-se (-san, -sen, -sanız, -seniz) after an aorist (two letters or more before it),
- * -mAz, -yor, var/yok, a vowel (y) or -Ik/-Iz/-Iş: "çıkarsa", "gerekirse", "açılmazsa", "gerekiyorsa", "varsa",
- * "bittiyse", "açıksa", "başarısızsa", "çıkmışsa"; one word can come between ("çıkarsa hemen durdur"). Without a
- * condition ("servisi durdur", "kadar durdur", "kasa servisi durdur", "Bursa sayımını durdur") it is a task. */
-export const APPROVAL_DUR = /(?<![\p{L}\p{N}])(?:\p{L}{2,}[aeıiuü]r|\p{L}*(?:m[ae]z|yor|var|yok|y|[ıiuü][kzş]))s[ae](?:n|n[ıi]z)?(?:\s{1,3}\p{L}+)?\s{1,3}(?:dur|durun|durdur|durdurun)(?![\p{L}\p{N}])/u;
-/** The negative and revoke forms of the Auto review plugin's STOP list (2026-11-18), on the lower-case text as that
- * plugin reads it: it marks a relayed approval with such a word "NOT VERIFIED, POSSIBLE REVOKE" (2026-11-18 12:15:
- * "reddedilen adımları yeniden denemesin" in a clicked block, without a live word, denied a push). In any block: the
- * clear negative forms (-mAsIn but not "-mAsIn diye", -mAyIn, -mAyAlIm, "onay vermedim", "onaylamıyorum", "onayı/onayımı
- * geri al…" but not the noun "onayı geri alma özelliği", "etme" or "yapma" at the end of a clause: "merge etme, testleri
- * çalıştır.", "(push etme)", "do not"). The end of a clause: . , ; ! ) … — – a line end or the end of the block. "geri
- * al…" alone was a task here ("hatalı commit geri alınsın", "Onaylıyorum geri alma…", "onaylar geri alınınca").
- * Since 2026-11-28 APPROVAL_STOP refuses each word of the plugin's STOP list in every block at any place, so these
- * exceptions get no button now; this expression only names the clearer word in the Host's note first. */
-export const APPROVAL_REVOKE = /(?<![\p{L}\p{N}])(?:\p{L}+m[ae]s[ıi]n(?!\s+diye)|\p{L}+m[ae]y(?:ın|in|alım|elim)|onay vermedim|onaylamıyorum|onay(?:ı|ımı|ımızı)\s{1,3}geri\s{1,3}(?:al|çek)(?!m[ae](?![\p{L}\p{N}]))\p{L}*|(?:etme|yapma)(?=[ \t]*(?:[.,;!)…—–\n]|$))|do not|don't)(?![\p{L}\p{N}])/u;
-/** The words of the same list that are also nouns, tasks or facts, only in a live block (as APPROVAL_HOLD): kurma,
- * durdurma, yayınlama, gönderme, silme, atma, başlatma, "geri alma", "geri çekme", bırak, kalsın and yok (a fixed list,
- * not every -mA form; "etme" and "yapma" are in APPROVAL_REVOKE, for every block) at the end of a clause (as above):
- * "eski servisi silme, yedek al.", "(eski servisi silme)". In another block they are a list item or a task: "…: yedek
- * silme, mail gönderme.", "PR taslak olarak bırak.", "geçici klasör kalsın.", "açık iş yok." (review of 2026-11-19:
- * these had the button on main).
- * Since 2026-11-28 APPROVAL_STOP refuses these words in every block at any place; this expression only names the word
- * of a live block first. */
-export const APPROVAL_REVOKE_LIVE = /(?<![\p{L}\p{N}])(?:kurma|durdurma|yayınlama|gönderme|silme|atma|başlatma|geri\s{1,3}(?:alma|çekme)|bırak|kalsın|yok)(?=[ \t]*(?:[.,;!)…—–\n]|$))/u;
+export const APPROVAL_HOLD = new RegExp(String.raw`(?<![\p{L}\p{N}])(?:(?<!\p{L}{2,20}(?:(?<!l)[ae]r|[ıiuü]r|m[ae]z)s[ae]n?\s{1,3})(?:dur|durdur|durdurun|durun)|bekle|bekleyin|bekleyelim|beklesin|iptal\p{L}*|ertele\p{L}*|vazgeç\p{L}*|hayır|stop|cancel|do not|don't|onay\p{L}*\s{1,3}geri\s{1,3}(?:al|çek)\p{L}*|onay\p{L}*\s{1,3}kald[ıi]r\p{L}*|onaylam[ıi]yorum|onaylamad[ıi]m|onay\s{1,3}verm(?:edim|iyorum)|(?:şimdi|hemen|simdi)\s{1,3}(?:yapma|yapmayın|olmaz)|deploy\p{L}{0,4}(?:['’]\p{L}{1,4})?(?:\s{1,3}\p{L}{1,15}){0,2}\s{1,3}${HOLD_NEGATED}|(?:yayınla|(?<!yeniden\s{1,3})başlat|kur)(?:ma|mayın|mayalım|masın)|(?:yayınlan|başlatıl|kurul|alın)masın|canlıya\s{1,3}(?:alma|almayın|çıkma|çıkmayın)|${HOLD_DEPLOY_NOUN}(?:\s{1,3}\p{L}{1,15}){0,2}\s{1,3}(?:olmaz|dokunma|dokunmayın|askıya\s{1,3}al\p{L}*|yok|edilmeyecek))(?![\p{L}\p{N}])`, 'u');
 /** Auto review's whole approval stop list, in every block and at any place: a literal copy of `const STOP` in the local
  * Auto review plugin (~/.dsh/local/auto-review-relaxed/index.js, line 846, copied 2026-11-28). Its approval ledger marks
  * every quote of a typed message with one of these words "NOT VERIFIED, POSSIBLE REVOKE" (2026-11-28 12:49: "silme
- * koruması" in a clicked block denied the next task). stopWordOf reads the text as that plugin does (NFC, white space as
- * one space, Turkish and plain lower case). So "Stop butonu", "iptal ekranı" and "silme betiği" lose the button too.
+ * koruması" in a clicked block denied the next task; 2026-11-18 12:15: "denemesin" denied a push). stopWordOf reads the
+ * text as that plugin does (NFC, trimmed, white space as one space, Turkish and plain lower case). So a noun, a feature
+ * name, a task or a list item with such a word ("Stop butonu", "iptal ekranı", "silme betiği", "geri alınsın", "olmasın
+ * diye") loses the button too. It replaces the narrower lists of 2026-11-16/19 ("dur" after a condition, the revoke
+ * forms): each of their words is in this list.
  * ponytail: a copy, not an import (CI and npm test have no plugin; a test must not read the real dsh home). Upgrade:
  * when the plugin's STOP list changes, copy it again here, in client.js and in Tether's Core.swift (approvalStop); the
- * tests check that these three copies are equal. */
+ * tests check that these three copies are equal, and test/approve-button.test.mjs compares them with the plugin's file
+ * when AUTO_REVIEW_PLUGIN names it. */
 export const APPROVAL_STOP = /(?<![\p{L}\p{N}])(dur|durdur\p{L}*|durun|bekle|bekleyelim|iptal\p{L}*|yapma|etme|kurma|yayınlama|gönderme|silme|atma|başlatma|\p{L}+m[ae]y(?:ın|in|alım|elim)|\p{L}+m[ae]s[ıi]n|ertele\p{L}*|vazgeç\p{L}*|geri al\p{L}*|geri çek\p{L}*|bırak|hayır|kalsın|yok|gerek yok|onay vermedim|onaylamıyorum|stop|cancel|do not|don't)(?![\p{L}\p{N}])/u;
 const stopWordOf = (text) => { const t = text.normalize('NFC').trim().replace(/\s+/g, ' '); return (APPROVAL_STOP.exec(t.toLocaleLowerCase('tr')) ?? APPROVAL_STOP.exec(t.toLowerCase()))?.[0]; };
 /** The not-live scope phrases of an approval, on the folded text: "canlı değil", "(canlı) deploy ayrı onayla", "yalnız yerel".
  * They are taken out before the live word and the deploy checks (review 2: every approval names its scope). */
 export const APPROVAL_SCOPE_OFF = /canli\p{L}* +değil|(?:canli\p{L}* +)?deploy\p{L}*(?:['’]\p{L}+)? +ayri +onay\p{L}*|yalniz +yerel/gu;
 /** The words that make a block a deploy or live approval: only then the gate's HOLD list counts (its words that are
- * not in APPROVAL_STOP: "bekleyin", "olmaz", "dokunma", "askıya al"). On the folded text without the scope phrases. */
+ * not in APPROVAL_STOP, for example "bekleyin", "onayımı kaldırıyorum", "olmaz", "dokunma", "askıya al"). On the folded
+ * text without the scope phrases. */
 export const APPROVAL_LIVE_WORD = /deploy|canli|yayin/;
 /** A block that asks for a live deploy, on the folded text without the scope phrases: a block that starts with "CANLI
  * DEPLOY <product>" before a SHA-like token (4-40 hex) or ŞİMDİ|SAAT, or one with "canlı", "deploy" and a commit SHA (7-40
@@ -10151,11 +10130,15 @@ const productSlot = (products) => (products.length === 0 ? '<PRODUCT>' : `<${pro
 /** The note for an `onay` block that the client shows without a button because Auto review would not accept it, or
  * undefined (the length has its own note). `products`: deployProductsOf. The client's passesGate (client.js) makes the
  * same checks.
- * ponytail: a pre-filter for the button, not the gate: Auto review still decides each call. */
+ * ponytail: a pre-filter for the button, not the gate. The gate also holds a pending deploy when a later message of the
+ * user has a word of its HOLD list (plugin lines 1140-1152). A block without a live word keeps its button with a HOLD
+ * word that is not in the STOP list ("bekleyin", "beklesin", "onaylamadım", "onay vermiyorum", "onayı kaldır", "şimdi
+ * olmaz", "deploy … olmaz|dokunma|askıya al"), for example "testleri bekleyin", and a click on it can still hold a
+ * deploy that waits. Upgrade: refuse the HOLD list in every block when such a hold costs more than the lost buttons. */
 export function approveRuleNote(body, products = []) {
   const scope = foldDeploy(body).replace(APPROVAL_SCOPE_OFF, ' ');
-  const word = (APPROVAL_LIVE_WORD.test(scope) ? hit(APPROVAL_HOLD, body) ?? hit(APPROVAL_REVOKE_LIVE, body) : undefined) ?? hit(APPROVAL_DUR, body) ?? hit(APPROVAL_REVOKE, body) ?? stopWordOf(body);
-  if (word !== undefined) return `Composer Plus → Approve button: your last \`onay\` block has "${word}", which Auto review reads as a hold or stop word, so it showed only as code, without the button. When the approval is still pending, write the block again: keep its scope (for example "canlı değil") and remove only the hold word, or write the scope with positive words, for example "canlı değil", "yalnız yerel", "yalnız main", "deploy ayrı onayla".`;
+  const word = (APPROVAL_LIVE_WORD.test(scope) ? hit(APPROVAL_HOLD, body) : undefined) ?? stopWordOf(body);
+  if (word !== undefined) return `Composer Plus → Approve button: your last \`onay\` block has "${word}", which Auto review reads as a hold or stop word, so it showed only as code, without the button. When the approval is still pending, write the block again: keep its scope (for example "canlı değil") and remove or replace the hold word (name a feature with other words), or write the scope with positive words, for example "canlı değil", "yalnız yerel", "yalnız main", "deploy ayrı onayla".`;
   const p = productSlot(products);
   if (DEPLOY_ASK.test(scope) && !isDeployLine(foldDeploy(body), products)) return `Composer Plus → Approve button: your last \`onay\` block looks like a live deploy approval ("deploy" with a commit SHA, or CANLI DEPLOY) but is not the strict deploy line, so it showed only as code, without the button (Auto review accepts only that line). When the deploy approval is still pending, write a block with only the line "CANLI DEPLOY ${p} <commit SHA> ŞİMDİ" or "CANLI DEPLOY ${p} <commit SHA> SAAT HH:MM", optionally after "Onaylıyorum: ", and nothing after it. When the block is not a deploy approval, leave out the commit SHA.`;
   return undefined;
@@ -10453,7 +10436,7 @@ export const MERGE_MAIN_LINES = {
   none: 'Do not merge or push into main in this task.',
   // 2026-11-28: two branch chats wrote merge scripts for the conflicts of a merge of origin/main, Auto review denied them,
   // and both chats left the merge unfinished; a third ran tests and `git commit` in one command (denied as a whole).
-  after_review: 'Before any merge or push into main: run review-guard on the final diff, fix every finding, run review-guard again, and merge only when it is clean. When a merge of origin/main into the branch has conflicts, resolve each conflict by hand with the edit tool and keep both sides. Regenerate generated files only with the repo\'s own build command. Write no merge script. Run each git commit as its own command. When Auto review denies a step during a merge, stop and report: do not abort the merge.',
+  after_review: 'Before any merge or push into main: run review-guard on the final diff, fix every finding, run review-guard again, and merge only when it is clean. When a merge of origin/main into the branch has conflicts, resolve each conflict by hand with the edit tool and combine the changes of both sides. Regenerate generated files only with the repo\'s own build command. Write no merge script. Run each git commit as its own command. When Auto review denies a step during a merge, stop and report: do not abort the merge.',
 };
 export const MERGE_MAIN_PARAM = { type: 'string', enum: Object.keys(MERGE_MAIN_LINES),
   description: 'When the text mentions a merge or push into main: "none" if the task must not merge into main, "after_review" if it must (this needs a review-guard skill). Each adds one fixed line to the text; do not add a merge step that the user did not ask for.' };

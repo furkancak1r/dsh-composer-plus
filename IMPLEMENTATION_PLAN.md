@@ -5802,5 +5802,33 @@ client.js:4951). Two cards need two dsh nodes with the same seq; dsh keys its no
 - Known limit: a word list, not a meaning check: a feature name with a STOP word ("Stop butonu") gets no button; the
   Host's note names the word and the agent writes the block with other words.
 - Checks: `node test/approve-button.test.mjs`, `node test/tether-approve.test.mjs`, `npm test`.
-- Open steps: commit; merge origin/main (by hand); review-guard rounds until no P1/P2; merge into main with --no-ff,
-  push, CI. No release, npm, live copy or iPhone install.
+- Review round 1 (separate subagent, on f9ad3818 + dcc92c04): P1 0, P2 0, P3 3, P4 5. The report is not in the repo;
+  the findings fixed below were checked in the code. Open question: which of the 8 findings the list below does not
+  name (not verified: the report text is missing).
+- Furkan's approval (typed 2026-11-30 12:28, not live): the review fixes of the gate code, its comments, tests and table
+  (the old list names removed), the merge line and its test, a README limit note in 13 languages, this plan record;
+  then commit, a new review round, and main when the review is clean.
+- Round 1 fixes (2026-11-30):
+  1. The narrower lists APPROVAL_DUR, APPROVAL_REVOKE, APPROVAL_REVOKE_LIVE are gone from index.js, client.js and
+     Core.swift (APPROVAL_STOP has each of their words). passesGate: STOP list, then the HOLD list only in a live block,
+     then the deploy line (Mac and Tether, tether-approve checks both lines and that no old name is left).
+  2. APPROVAL_HOLD has the plugin's "onay… kaldır…" (plugin lines 1107-1109); the Host, client and Tether copies are
+     equal. The Host note names the STOP word ("dur", "durdur", "geri al"), asks to remove or replace the word.
+  3. The ponytail note at approveRuleNote names the limit: a HOLD word that is not in STOP keeps the button in a block
+     without a live word, and a click can still hold a deploy that waits.
+  4. test/approve-button.test.mjs: no import of the old names; a seeded random check (4000 blocks of STOP words, near
+     misses, HOLD words, live words, scope phrases, deploy line parts) checks that the button and the Host's note follow
+     exactly the plugin's STOP and HOLD lists (not wider, not narrower). With AUTO_REVIEW_PLUGIN=<plugin index.js> it
+     reads the live plugin's STOP, NEGATED, DEPLOY_NOUN and HOLD (read only) and compares the three copies with them.
+     Red check: a gate that read HOLD in every block failed on "onayımı kaldırıyorum" (edit undone).
+  5. approval-blocks.json: 2 new rows ("onayımı kaldırıyorum" in a live block: no button; "testleri bekleyin" in a
+     not-live block: button). 201 rows.
+  6. after_review merge line: "combine the changes of both sides" (was "keep both sides"); test/assistant.test.mjs.
+  7. README limit note (13 languages, by hand): the stop list at any place, the HOLD list in a live block, the note,
+     the word-list limit.
+- Last passing: `AUTO_REVIEW_PLUGIN=~/.dsh/local/auto-review-relaxed/index.js node test/approve-button.test.mjs`
+  (2026-11-30 12:5x, the three copies equal the live plugin), `node test/tether-approve.test.mjs`,
+  `node scripts/build-docs.mjs --check`, readme, readme-labels, feature-docs.
+- Open steps: npm test; commit; review-guard rounds on `git diff origin/main...HEAD` until a round has no P1/P2 (a
+  gate counts as security); git fetch, merge origin/main by hand if it moved; merge into main with --no-ff, push, CI.
+  No release, npm, live copy or iPhone install.
