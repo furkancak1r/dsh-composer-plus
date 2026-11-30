@@ -3971,7 +3971,9 @@ final class Pinner: NSObject, URLSessionTaskDelegate {
 
     /// Image `index` of the Damon reply `seq` (`replyImages` of its text), from the Mac's `reply-image` route: the phone names
     /// the reply and the index, never a path; the Mac reads the reply and checks the file. nil when the Mac has no route,
-    /// refuses the image or the bytes are no picture: the card keeps the alt text. A refusal is kept, so it is asked once.
+    /// refuses the image or the bytes are no picture: the card keeps the alt text. Only a lasting refusal (`lastingRefusal`:
+    /// 404, 413, 415, or bytes that are no picture) is kept until the app starts again; a short-lived answer (429, 5xx) is
+    /// asked again when the view shows again.
     func replyImage(_ sid: String, seq: Int, index: Int) async -> UIImage? {
         guard plus.contains("reply-image"), let fp = activeFp else { return nil }
         let key = "\(fp)|\(sid)|\(seq)|\(index)" as NSString
@@ -3988,7 +3990,7 @@ final class Pinner: NSObject, URLSessionTaskDelegate {
         imageCache.setObject(i, forKey: key)
         return i
     }
-    /// The reply images that the Mac refused (or that are no picture): not asked again until the app starts again.
+    /// The reply images with a lasting refusal (`lastingRefusal`): not asked again until the app starts again.
     private var refusedImages = Set<String>()
     /// Screenshot test: the pictures that the Mac would give for the images of reply `seq` of the open chat (by index); the
     /// reply's other images count as refused.

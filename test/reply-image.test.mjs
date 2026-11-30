@@ -189,10 +189,12 @@ try {
   await status({ sessionId: 'damon', seq: '30', i: '1' }, 404, 'a reply that names a path with .. that stays inside');
   assert.equal((await get({ sessionId: 'damon', seq: '30', i: '2' })).status, 200, 'the same image without ..');
   // Review 8: the phone leaves while its request waits (dsh aborts the request's signal when the connection closes): the
-  // Host reads no file for it.
+  // Host reads no file for it. The request waits in observeSession (`gate`) when the phone leaves (review 9: without the
+  // tick, the abort came before the request started).
   let open; gate = new Promise((r) => { open = r; });
   const left = new AbortController();
   const asked = routes.get(REPLY_IMAGE_PATH).fetch(new Request(`http://dsh.test${REPLY_IMAGE_PATH}?sessionId=damon&seq=30&i=2`, { signal: left.signal }));
+  await new Promise((r) => setImmediate(r));
   left.abort(); gate = undefined; open();
   assert.equal((await asked).status, 404, 'no file read for a request that dsh stopped');
   assert.equal((await get({ sessionId: 'damon', seq: '30', i: '2' })).status, 200, 'the next request reads its image');
