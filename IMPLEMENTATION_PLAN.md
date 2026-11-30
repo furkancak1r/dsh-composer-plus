@@ -2,6 +2,20 @@
 
 Report: /Users/furkancakir/ai-maintenance/dsh-composer-plus/reports/2026-11-25/result.md (Phase 5).
 
+## Last checkpoint (2026-11-30 10:35, about 150 tool calls: the chat stops here)
+- Approval (Furkan, Assistant chat, 2026-11-30, this part): "Composer Plus'ta dsh 0.2.3 alpha bakımı yalnız yerel dala
+  commit edilsin (canlı değil)". Report: reports/2026-11-30/analysis.md and result.md.
+- Done: origin/main 8ca1ed48 (1.34.0) merged (e60479a1, docs-only conflicts); dsh 0.2.3 strings (528 new + 31 changed)
+  in 11 languages (this commit: test/fixtures/locale-en.json, locales/*.json, client.js by build:locales).
+- dsh 0.2.3-alpha.1 from npm does not start (cordis-plugin-loader 1.1.0 has no EntryValidationError): no browser test on it.
+- Last passing test commands (this tree): `npm test` exit 0; `node test/locale.test.mjs` exit 0; `semgrep --config auto
+  --error --timeout 90 .` 0 findings; `npm pack --dry-run` 127 files = origin/main list.
+- Browser suite on e60479a1 (before the strings): alpha.2 57 PASS / 30 FAIL / 4 SKIP; rc.5 stopped after 15 (7 FAIL that
+  also fail on alpha.2). Runner: ~/Library/Caches/cp-bakim-0-2-3/suite.sh <worktree> <out> <BIN>.
+- Open steps: 1) rc.5 suite (rest) and compare; fix the alpha.2-only failures that are dsh or test effects; rerun both
+  with the strings; 2) README/llms.txt tested versions + string count, patch version + README notes; 3) review-guard in
+  a separate subagent; 4) Furkan: subagentRunning A/B/C; 5) 0.2.3-alpha.3 later.
+
 ## Last checkpoint (2026-11-26 10:45, Phase 7 done: code commit d5db6cb, local only)
 - Approval (Furkan, Assistant chat, 2026-11-26, exact): "Onaylıyorum: Composer Plus dsh 0.2.3 bakımında durum kartları dsh
   Oturum panelinin altındayken dsh panelinin yüksekliği Damon sohbetinde sınırlansın (panel kendi içinde kaydırılır), kartlar
