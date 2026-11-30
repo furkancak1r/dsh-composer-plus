@@ -1845,10 +1845,24 @@ final class AgentboxIdeasTests: XCTestCase {
             c.replyMarks["damon"] = ReplyMark(floor: 999, read: [])
             XCTAssertEqual(replyPage(replyCards(botLines(c.transcript))).older, true, "Load earlier shows")
         }
+        // Images (SHOT_STATE=images): a reply with two images that the Mac gives and one that it refuses (its alt text shows).
+        if ProcessInfo.processInfo.environment["SHOT_STATE"] == "images" {
+            c.replaySnapshot(turn(1, "Kart nasıl görünüyor?", "**İki ekran görüntüsü.** Örnek kartın önceki ve sonraki hâli.\n\n![İlk görünüm](<resim/ilk görünüm.png>)\n![Bir tıklamadan sonra](<resim/sonra.png>)\n\n---\n\n**Kapalı klasör.** Mac bu görüntüyü vermez; kart alt metni gösterir.\n\n![Gizli klasördeki görüntü](</Users/demo/Gizli/plan.png>)"))
+            c.replyMarks["damon"] = ReplyMark(floor: 999, read: [])
+            c.plus.insert("reply-image")
+            let shot = { (top: UIColor, band: UIColor) in
+                UIGraphicsImageRenderer(size: CGSize(width: 480, height: 270), format: { let f = UIGraphicsImageRendererFormat(); f.scale = 1; return f }()).image { ctx in
+                    top.setFill(); ctx.fill(CGRect(x: 0, y: 0, width: 480, height: 270)); band.setFill(); ctx.fill(CGRect(x: 0, y: 90, width: 480, height: 90))
+                }.pngData()!
+            }
+            XCTAssertEqual(replyImages(c.transcript.last { $0.kind == .assistant }?.text ?? "").count, 3)
+            c.setReplyImagesForTest(seq: 3, [0: shot(UIColor(red: 0.92, green: 0.94, blue: 0.98, alpha: 1), .systemBlue), 1: shot(UIColor(red: 0.94, green: 0.98, blue: 0.94, alpha: 1), .systemGreen)])
+        }
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
         let w = UIWindow(windowScene: scene)
         defer { w.isHidden = true }
         w.overrideUserInterfaceStyle = .light
+        if ProcessInfo.processInfo.environment["SHOT_STATE"] == "images" { w.frame = CGRect(x: 0, y: 0, width: w.bounds.width, height: 1400) }
         // Load earlier sits above the newest page: a tall window shows the page and the button in one picture.
         if ProcessInfo.processInfo.environment["SHOT_STATE"] == "pages" { w.frame = CGRect(x: 0, y: 0, width: w.bounds.width, height: 2300) }
         w.rootViewController = UIHostingController(rootView: NavigationStack { ConversationView() }.environmentObject(c).environment(\.locale, Locale(identifier: "tr_TR")))
@@ -2045,6 +2059,75 @@ final class AgentboxIdeasTests: XCTestCase {
         let cases = try XCTUnwrap((try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])?["cases"] as? [[String: Any]])
         XCTAssertGreaterThan(cases.count, 10)
         for c in cases { XCTAssertEqual(replySections(c["text"] as! String), c["parts"] as? [String], c["name"] as! String) }
+    }
+
+    /// Reply images: the same list as index.js `replyImages` (test/fixtures/reply-images.json): the phone asks the Mac for
+    /// image i of it. A line shows its images under its text, not the images in a code span.
+    @MainActor func testReplyImagesMatchTheMac() throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../test/fixtures/reply-images.json")
+        let cases = try XCTUnwrap((try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])?["cases"] as? [[String: Any]])
+        XCTAssertGreaterThan(cases.count, 5)
+        for c in cases {
+            let want = (c["images"] as? [[String: String]] ?? []).map { ReplyImage(alt: $0["alt"]!, dest: $0["dest"]!) }
+            XCTAssertEqual(replyImages(c["text"] as! String), want, c["name"] as! String)
+        }
+        let l = lineImages("Bak: ![a](</x y.png>) ve `![k](/k.png)` sonra ![b](b.gif)")
+        XCTAssertEqual(l.images, [ReplyImage(alt: "a", dest: "/x y.png"), ReplyImage(alt: "b", dest: "b.gif")])
+        XCTAssertEqual(l.rest, "Bak:  ve `![k](/k.png)` sonra ")
+        XCTAssertEqual(lineImages("Düz metin.").images, [])
+        XCTAssertTrue(hasImage("a ![x](y)")); XCTAssertFalse(hasImage("`![x](y)`")); XCTAssertFalse(hasImage("Bitti!`npm test`[log](u)"))
+        // Security review 5: a combining mark after "![" makes "[" and the mark one grapheme; the Mac (UTF-16) still sees
+        // the image, so the phone must too.
+        XCTAssertEqual(lineImages("![\u{301}a](/a.png)").images, [ReplyImage(alt: "\u{301}a", dest: "/a.png")]); XCTAssertTrue(hasImage("![\u{301}a](/a.png)"))
+        // Security review 2: a long run of "![" parses in linear time (it froze the main thread before).
+        let long = "![a](/a.png)\n" + String(repeating: "![", count: 32768), at = Date()
+        XCTAssertEqual(replyImages(long).count, 1); XCTAssertEqual(lineImages(String(repeating: "![", count: 32768)).images.count, 0)
+        XCTAssertLessThan(Date().timeIntervalSince(at), 0.5)
+        // Security review 3: the "only a mark" check of a card line is linear on a long run of spaces.
+        XCTAssertEqual(["", "  ", "-", "> ", "12. ", "3)", " x", "- x", "--"].map(markOnly), [true, true, true, true, true, true, false, false, false])
+        let spaces = String(repeating: " ", count: 20000) + "x", at2 = Date()
+        XCTAssertFalse(markOnly(spaces)); XCTAssertLessThan(Date().timeIntervalSince(at2), 0.5)
+        // Security review 4: a long line of growing backtick runs (code-span regex: 1.24 s for 181k characters) stays fast.
+        let ticks = (1...600).map { String(repeating: "`", count: $0) + "a" }.joined(), at3 = Date()
+        XCTAssertEqual(lineImages(ticks + " ![a](/a.png)").images, [ReplyImage(alt: "a", dest: "/a.png")])
+        XCTAssertTrue(hasImage(ticks + " ![a](/a.png)")); XCTAssertEqual(lineImages(ticks).images, []); XCTAssertFalse(hasImage(ticks))
+        XCTAssertLessThan(Date().timeIntervalSince(at3), 0.5)
+        // An image that dsh split across two text blocks (dsh-llm BlockAssembler keeps each text block of the model as it is):
+        // the Host joins the blocks with nothing (index.js textBlocks), the row text with a line break. Image i is the same.
+        let c = Client()
+        let split: [J] = [["type": "text", "text": "Önce ![a](/a.png) sonra ![b"], ["type": "text", "text": "](/b.png) ve ![c](/c.png)"]]
+        c.replaySnapshot([["type": "turn/start", "seq": 1, "data": J()], ["type": "assistant/message", "seq": 2, "data": ["message": ["content": split]]], ["type": "turn/end", "seq": 3, "data": ["reason": ["kind": "completed"]]]])
+        let row = try XCTUnwrap(c.transcript.last { $0.kind == .assistant })
+        XCTAssertEqual(replyImages(row.text).map(\.dest), ["/a.png", "/c.png"], "the row text breaks image b")
+        XCTAssertEqual(cardImageList(row).map(\.dest), ["/a.png", "/b.png", "/c.png"], "the Host's list: /c.png is image 2")
+        // Review 12: a repeated text block shows once (dropRepeatedText), but the Host counts every block, so the index
+        // of a later image counts the repeated block too.
+        let twice: [J] = [["type": "text", "text": "![x](/x.png)"], ["type": "text", "text": "![x](/x.png)"], ["type": "text", "text": " ![y](/y.png)"]]
+        c.replaySnapshot([["type": "turn/start", "seq": 1, "data": J()], ["type": "assistant/message", "seq": 2, "data": ["message": ["content": twice]]], ["type": "turn/end", "seq": 3, "data": ["reason": ["kind": "completed"]]]])
+        let row2 = try XCTUnwrap(c.transcript.last { $0.kind == .assistant })
+        XCTAssertEqual(row2.text, "![x](/x.png)\n ![y](/y.png)", "the repeated block shows once")
+        XCTAssertEqual(cardImageList(row2).map(\.dest), ["/x.png", "/x.png", "/y.png"], "the Host's list keeps the repeated block")
+        XCTAssertEqual(cardImageList(row2).firstIndex(of: ReplyImage(alt: "y", dest: "/y.png")), 2, "/y.png is image 2 on the Host")
+        // ImageIO: a picture at most 1600 px; bytes that are no picture give none.
+        let big = UIGraphicsImageRenderer(size: CGSize(width: 2400, height: 600), format: { let f = UIGraphicsImageRendererFormat(); f.scale = 1; return f }()).image { ctx in UIColor.systemBlue.setFill(); ctx.fill(CGRect(x: 0, y: 0, width: 2400, height: 600)) }
+        let small = try XCTUnwrap(downsampled(try XCTUnwrap(big.pngData())))
+        XCTAssertEqual(max(small.size.width, small.size.height) * small.scale, 1600)
+        XCTAssertNil(downsampled(Data("<svg/>".utf8)))
+    }
+
+    /// Review 5: the gateway relays two images at a time and the third waits without a byte, so an image request uses only
+    /// the address that worked last with a long wait, never the 5 s first try of the address fallback (a second address).
+    @MainActor func testReplyImageUsesOneAddress() async {
+        let c = Client(), saved = c.pairings, savedFp = c.activeFp, savedPlus = c.plus
+        defer { c.pairings = saved; c.activeFp = savedFp; c.plus = savedPlus; c.lastFail = nil }
+        // Nothing listens on port 9: each address fails at once; lastFail lists the addresses that the request tried.
+        c.pairings = [Pairing(host: "127.0.0.1", port: 9, fp: "i1", token: "t", deviceId: "d", name: "n", expiresAt: "", ts: "127.0.0.2")]
+        c.activeFp = "i1"; c.plus = ["reply-image"]
+        let img = await c.replyImage("damon", seq: 3, index: 0)
+        XCTAssertNil(img)
+        XCTAssertEqual(c.lastFail?.components(separatedBy: "\n").count, 1, "one address: \(c.lastFail ?? "nil")")
+        // Review 8: only the Host's refusals and bytes that are no picture are kept; a rate limit (429) is asked again.
+        XCTAssertEqual([200, 404, 413, 415, 400, 401, 403, 429, 502].filter(lastingRefusal), [200, 404, 413, 415])
     }
 
     /// Assistant callouts: a quote that starts with a marker is one box (its later quote lines too); [!DETAILS] keeps its

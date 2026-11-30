@@ -1,3 +1,336 @@
+# Tether: images in Damon reply cards through a reply-image route (branch feat/tether-card-image-route, 2026-11-27)
+
+Source: Furkan, 2026-11-27: "Karar ver: Tether'de kart resimleri için gateway'e telefonun Mac'teki resim dosyasını okuyacağı
+yeni bir yol açılsın mı? → Açılsın, yalnız resim dosyaları için güvenlik review'ıyla". Base: origin/main 4b3a3d25.
+Scope: Host route (index.js), gateway PLUS (tether/gateway/server.mjs), Tether app, docs, tests. Merge into main and push
+after clean reviews. No live copy, no release, no npm publish, no DSH restart, no iPhone install.
+
+## Objective
+Tether's Damon reply cards show the Markdown images of a reply (as the Mac card does since 4b3a3d25), with the alt text when
+the Mac refuses the image or it does not load.
+
+## Verified facts (code read on 4b3a3d25)
+- Mac card renderer: client.js `replyImageUrl` (4558-4569): decode once, drop ?query/#fragment, png/jpg/jpeg/webp/gif only,
+  no control char, no URL scheme, relative path joined to the chat's cwd, `//` refused; then dsh `/api/file`, which has no
+  root list and no type check (dsh-api-session-controller media-references: "Paths and MIME types do not restrict access").
+  Its byte limit is `attachments.imageLimits.maxImageBytes`: 20 MiB default on 0.2.0-rc.2 and 0.2.1-rc.2, 50 MiB on
+  0.2.2-rc.5 (dsh-attachment-local DEFAULT_MAX_IMAGE_BYTES).
+- Gateway auth: `onRequest` → `auth(req)` (Bearer token, sha256 vs devices.json tokenHash, expiry) → 401 + fail counter;
+  then `/plus/<name>` → `plus()`: only `PLUS` names and methods, query passed as it is to `/api/composer-plus.<name>`.
+- AGENTS.md rule 6: a Host route that reads project files reads only regular files inside the chat's folder (realpath,
+  O_NOFOLLOW | O_NONBLOCK, symlink-out and FIFO tests). Rule 8: a new phone route goes into PLUS and the phone calls it only
+  when `c.plus.contains(...)`. Rules 9/10: no withdrawn reply, no fork-inherited reply.
+- Tether: Damon cards = `LineView` (card) → `Markdown` → `MdLineView` → `mdInline` (alt text only today).
+
+## Design (decisions)
+1. Route `GET /api/composer-plus.reply-image?sessionId=&seq=&i=` in the Host (index.js `installReplyImage`), reached from
+   the phone only through the gateway's existing `/plus/<name>` path: `reply-image` in PLUS with GET only. No new
+   listener, no new auth code: the same `auth(req)` and the same TLS transport as every PLUS route.
+2. The phone names the reply, never a path: chat id, the reply's event seq, image index i (0-based, order of the shared
+   regex `REPLY_IMAGE`, one table `test/fixtures/reply-images.json` for the Host and Tether). The Host reads the reply's text
+   from the chat log (sessionQuery) and takes the destination from it.
+3. Safer than asked, same size: only the assistant (Damon) chat (`assistant.id()`), only an `assistant/message` event, not
+   withdrawn (rule 9, both marker kinds), not fork-inherited (rule 10).
+4. Allowed root = the real path of the chat's folder (rule 6; the header cwd: a working-directory change does not widen
+   it, security review 1; `dirOf` only resolves a relative destination). The Mac renderer has no root
+   list (dsh /api/file reads any path); the phone gets less. For Damon the folder is ~/Assistant (real ~/Damon), so images
+   in Damon/Belgeler show.
+5. Path rules as client.js replyImageUrl, then: no `.`/`..`/hidden segment and no Gizli segment in the written path; real
+   path inside the root, no hidden segment below the root, no Gizli segment anywhere; secret name refused on the written
+   and the real name, also without the image extension (`secretFile`, plus `.p8`); real name must have an image extension.
+6. File: open real path with macOS O_NOFOLLOW_ANY (no symlink in any name; security review 1) | O_NONBLOCK, fstat: regular file, nlink 1 (a hard link cannot carry a Gizli file
+   in), size <= REPLY_IMAGE_MAX = 20 MiB (dsh's lower default, 0.2.0/0.2.1) checked before any read; read at most size
+   bytes; magic bytes must be the type of the real extension (png, jpeg, gif, webp); answer content-type from that type,
+   `nosniff`, `no-store`, CSP sandbox. SVG never (extension and magic).
+7. Errors: short words only, never a path, nothing logged: every refused file is `404 not found` (security review 1: no
+   exists/refused leak); only a file that passes every path rule can get `415 not an image` or `413 too large`.
+8. Tether: `Client.replyImage(sid, seq, index)` (only when `plus` has `reply-image`), `fetchMac` (the address fallback of
+   `call`), ImageIO downsample to 1600 px off the main actor (review 3), cache per Mac; a 4xx answer is remembered (no
+   second ask). `MdRow` + `ReplyImageView` show the images of a line under its
+   text in a Damon card; while it loads and after a refusal the alt text shows. Remote http(s) images stay alt text on the
+   phone (no request to the internet from the phone).
+9. Title rule port (FEATURES.md gap): Tether `replyHead` gets the Mac's `hasImage` rule (image line is no title, Senden
+   line with image stays in the body, DETAILS summary with image goes to its text); image cases go into
+   test/fixtures/reply-titles.json.
+
+## Acceptance criteria
+- Each refusal has a unit test: no auth, wrong (unpaired/revoked) device, path not referenced by a reply, `..`, symlink into a
+  Gizli folder, hidden segment, non-image content with image extension, SVG, oversize, missing; plus symlink out of the
+  folder, FIFO, secret names, hard link, withdrawn and inherited reply, other chat. Fixtures only in a new temporary folder
+  (`realpath(mkdtemp(tmpdir()))`, made at run time, removed at the end; since review 10), never in the repository and never
+  a real Gizli folder.
+- `npm test` exit 0; iOS tests 0 failures; real-dsh browser test (route on a real dsh) PASS on 0.2.0-rc.2, 0.2.1-rc.2,
+  0.2.2-rc.5 (headless, chromiumSandbox: true).
+- Review-guard and security review (separate subagents, default model) until a round has no P1/P2; P3/P4 of the last round
+  fixed; review-guard clean before the merge.
+
+## Allowed paths
+index.js, tether/gateway/server.mjs, tether/ios/Sources/*.swift, tether/ios/Tests/Tests.swift, tether/FEATURES.md,
+tether/README.md, docs/features.json (+ generated README blocks, llms.txt, docs/ROUTES.md), README*.md limits sentence,
+test/*.mjs, test/fixtures/*.json, package.json (test:all), .gitignore, IMPLEMENTATION_PLAN.md.
+
+## Checks
+- `npm test` (do not set TMPDIR inside the repo).
+- iOS: `cd tether/ios && xcodebuild -project DSHMobile.xcodeproj -scheme DSHMobile -destination 'platform=iOS Simulator,id=A5766181-4A27-457E-81C2-DFDE4A0F018F' -derivedDataPath ../build/DerivedData test CODE_SIGNING_ALLOWED=NO`
+- Browser: `TMPDIR=$PWD/build/t PLAYWRIGHT=$HOME/Desktop/FurkanPRS/Kodlar/Projeler/test/Mergen/node_modules/playwright node test/browser-reply-images.mjs <3 bins>` (bins: see the 2026-11-26 20:55 checkpoint of the images section below).
+- Screenshots: SHOT_STATE=images of testDamonChatScreen (made-up data), into
+  /Users/furkancakir/Damon/Belgeler/Composer Plus/tether-resim-20261127/ with the merge short SHA in the name.
+
+## Risks
+- Index drift (closed 2026-11-27 18:5x): dsh keeps each text block of the model as it is (dsh-llm BlockAssembler, one
+  block per stream index; pi-ai contentIndex maps 1:1), and nothing in dsh forbids an image across two blocks. The Host
+  joins the blocks with "" (`textBlocks`); the phone now counts in `Line.joined` (the same join), not in `Line.text`
+  ("\n"). Tests: reply-image.test.mjs (seq 20) and testReplyImagesMatchTheMac (the old row text lost image 1).
+- TOCTOU on a folder in the middle of the path between realpath and open: closed on macOS by O_NOFOLLOW_ANY (Mobile
+  connect is macOS only; other platforms keep O_NOFOLLOW, which guards only the last name).
+- Images outside the Damon folder show as alt text on the phone (by design, rule 6).
+
+## Last checkpoint
+- 2026-11-27 09:4x: plan written; implementation starts. Last passing on base: npm test exit 0 at 4b3a3d25 (main's record).
+- 2026-11-27 10:3x: implementation done (phase 1). Host: index.js `installReplyImage` / `readReplyImage` / `replyImagePath`
+  / `replyImages` / `imageType`; gateway: `reply-image` in PLUS (GET) and `nosniff` on PLUS answers; Tether: `replyImages`,
+  `lineImages`, `hasImage`, `downsampled`, `Client.replyImage` (via `fetchMac`, the address fallback of `call`), `MdRow`,
+  `ReplyImageView`; `replyHead` ports the Mac's image title rule (13 shared cases in reply-titles.json).
+  - Last passing: `npm test` exit 0; iOS tests 129, 0 failures (2 skipped); `TMPDIR=$PWD/build/t PLAYWRIGHT=… node
+    test/browser-reply-images.mjs <3 bins>` PASS on 0.2.0-rc.2, 0.2.1-rc.2, 0.2.2-rc.5 (step 0: the route on real dsh).
+  - Screenshot state: SHOT_STATE=images of testDamonChatScreen (try image in tether/build/agent-device/, not committed).
+  - Open: review-guard + security review (separate subagents, default model) until no P1/P2; fixes; fetch/merge origin/main;
+    merge into main --no-ff; push; CI; screenshots of the merge commit into tether-resim-20261127/.
+- 2026-11-27 12:3x: review round 1 (head 12965299). review-guard-r1: P1 0, P2 0, P3 1 (image list class differed: JS `\s`
+  vs Swift; now `[^\x00-\x20\x7f()<>]` on both, 2 table cases), P4 3 (FIFO test ends and measures time; 13 `how` texts
+  said "no Host route"; FEATURES.md row). security-r1 (security-audit): P1 0, P2 0, P3 2 (a parent folder swapped for a
+  symlink after the checks: open with macOS O_NOFOLLOW_ANY 0x20000000; the root followed working-directory/change: root =
+  header cwd), P4 1 (refused vs not found leaked whether a Gizli file exists: one 404 word). All fixed in 45edb1bc; red on
+  the old code (checked with a copy of the old index.js; Auto review denied a call that ended with `git checkout --` of the
+  test file: that call did not run, nothing was lost).
+  - Merge of origin/main 189fc00c (fix/hide-quiet-only-turns ee06f990 + fix/error-review-20261126) in bbac2713: conflicts
+    in the plan (both sections kept), docs/features.json and tether/FEATURES.md (main's quiet-turn text + this branch's
+    reply-image text), llms.txt and README blocks rebuilt.
+  - Last passing (bbac2713): `npm test` exit 0; iOS 131 tests, 0 failures (2 skipped); browser-reply-images and
+    browser-reply-pages PASS on 0.2.0-rc.2, 0.2.1-rc.2, 0.2.2-rc.5.
+  - Next: review round 2 (both reviews, separate subagents, default model) on origin/main...HEAD.
+- 2026-11-27 14:2x: review round 2 (head 934fce94). review-guard-r2: P1 0, P2 0, P3 1 (Tether `asksYou` read only `forYou`,
+  so a Senden line with an image next to a tool call was hidden in a quiet turn: `ReplyHead.asks`, shared case in
+  quiet-replies.json `hushed`, red in Swift on the old code), P4 1 (the `..` test used `join`, which removed the `..`).
+  security-r2: P1 0, P2 0, P3 0, P4 1 (a long run of `![` was quadratic and froze Tether's main thread: alt class
+  `[^[\]\n]*` on both sides, 2 table cases, Swift time check; 128k characters parse in 1 ms). Round-1 fixes confirmed.
+  Fixed in 9192be1c. Last passing (9192be1c): `npm test` exit 0; iOS 131/0; browser-reply-images PASS x3.
+- 2026-11-27 15:2x: review round 3 (head 9192be1c). review-guard-r3: P1 0, P2 0, P3 0, P4 2 (Tether decoded the image on
+  the main actor: `Task.detached` for `downsampled`; this plan was stale: design 4, 6, 7, 8 and the checkpoint). Fixed in
+  the next commit; quiet-replies.json is back in main's compact format with only the new case. security-r3: P1 0, P2 0,
+  P3 0, P4 4 (the same main-actor decode; MdRow's "mark only" regex was quadratic on spaces: `markOnly`, Swift time check,
+  red 5.96 s on the old regex; `secretImage` removed only one image extension: `id_rsa.png.png` now refused; no limit on
+  parallel reads: `slots(2)` queue in installReplyImage, no 503, every image still comes). All red on the old code.
+  - Last passing (round 3 fixes): `npm test` exit 0; iOS 131/0. Next: review round 4 (both).
+  - de6ed866: round-3 fixes. f2619a36: merge of origin/main cd1ff110 (fix/hide-quiet-turn-chat-rows, release 1.33.0);
+    conflicts in this plan and tether/FEATURES.md, both sides kept (this branch's Images row + main's "In-between lines"
+    row). Last passing on f2619a36: `npm test` exit 0; iOS 131/0; browser-reply-images and browser-reply-pages PASS on
+    0.2.0-rc.2, 0.2.1-rc.2, 0.2.2-rc.5.
+- 2026-11-27 17:2x: review round 4 (head f2619a36). review-guard-r4: P1 0, P2 0, P3 0, P4 1 (this checkpoint did not
+  record the merge): fixed here. security-r4 (security-audit): P1 0, P2 0, P3 0, P4 3; all 6 owner requirements met.
+  Round 4 has no P1/P2 in either review: the security review loop is done. Its P4s are OPEN (step 1 below).
+- CHECKPOINT 2026-11-27 18:1x (about 200 tool calls in this chat: handover; Damon continues in a new chat).
+  Branch feat/tether-card-image-route, head = this plan commit (code = f2619a36). Worktree kept.
+  - Last passing (f2619a36): `npm test` exit 0; iOS `cd tether/ios && xcodebuild -project DSHMobile.xcodeproj -scheme
+    DSHMobile -destination 'platform=iOS Simulator,id=A5766181-4A27-457E-81C2-DFDE4A0F018F' -derivedDataPath
+    ../build/DerivedData test CODE_SIGNING_ALLOWED=NO` 131 tests, 0 failures; `TMPDIR=$PWD/build/t
+    PLAYWRIGHT=$HOME/Desktop/FurkanPRS/Kodlar/Projeler/test/Mergen/node_modules/playwright node test/browser-reply-images.mjs
+    <3 bins>` and browser-reply-pages PASS on 0.2.0-rc.2, 0.2.1-rc.2, 0.2.2-rc.5 (bins: the 2026-11-26 20:55 checkpoint).
+  - Two Auto review denies in this chat (both did not run, nothing lost): a red check that ended with `git checkout --` of
+    test/reply-image.test.mjs, and a `cp` of the HEAD copy over test/fixtures/quiet-replies.json. Lesson: do a red check on
+    a copy (old index.js beside the repo modules) or a temporary text swap restored from a build/ backup, never git checkout.
+  - Open steps, in order:
+    1. Fix the round-4 security P4s (each with a test that is red on f2619a36):
+       a. index.js `readReplyImage`: first `if (Buffer.byteLength(basename(path)) > 255) return gone;` (APFS NAME_MAX).
+          `secretImage`'s `(?:\.(?:png|jpe?g|webp|gif))+$` is quadratic: a name `a` + `.png`x20000 + `_.png` (80 KB) blocked
+          the Host event loop 458 ms (160 KB: 1825 ms). Test: that name answers 404 in well under 100 ms.
+       b. Tether Core.swift `lineImages` and `hasImage`: return at once when the text has no "![" ; for a line over about
+          10,000 UTF-16 units skip the code-span regex (`codeSpanRE` grows faster than linear: 181k chars 1.29 s on the main
+          thread); mark it `ponytail:` with the limit. Swift time test like the round-2 one.
+       c. Gateway server.mjs `plus()`: for `reply-image` only, at most 2 relays at a time (stdlib queue; a slot is free
+          after the relay ends AND `res` 'close'), because each answer holds up to 20 MiB in the Host process (16 answers:
+          +640 MiB). Gateway test: hold the mock dsh answers (`m.imageHold` array), 3 requests -> only 2 reach dsh until
+          one ends, then the third; all 200.
+    2. npm test, iOS tests, browser-reply-images x3.
+    3. review-guard round 5 (separate subagent, default model) on `git diff origin/main...HEAD`; fix every finding; run
+       review-guard again until a round is clean (owner rule before any merge into main).
+    4. `git fetch`; if origin/main moved, merge it (keep both sides; `npm run build:readme` for generated blocks); tests.
+    5. Main worktree (/Users/furkancakir/Desktop/FurkanPRS/Kodlar/Projeler/test/dsh-composer-plus): fast-forward main to
+       origin/main, `git merge --no-ff feat/tether-card-image-route`, `npm test`, `git push origin main` (rejected: fetch,
+       merge, test, push again). Check the CI run of the merge commit (`gh run list --branch main`, `gh run watch`).
+    6. Screenshots of the merge commit (headless simulator test, no app to the front): boot the simulator
+       (`xcrun simctl boot A5766181-4A27-457E-81C2-DFDE4A0F018F`), then `TEST_RUNNER_SHOT_DIR="/Users/furkancakir/Damon/
+       Belgeler/Composer Plus/tether-resim-20261127" TEST_RUNNER_SHOT_NAME=tether-resim-<short sha>.png
+       TEST_RUNNER_SHOT_STATE=images xcodebuild ... test-without-building -only-testing:DSHMobileTests/AgentboxIdeasTests/
+       testDamonChatScreen`. The `images` state shows both cards: two images that the Mac gives, and a card whose image the
+       Mac refuses (alt text "Gizli klasördeki görüntü"). If two files are wanted, add a second state (for example
+       `images-refused`) that shows only the refused card. Never delete or replace a file under Damon/Belgeler.
+    7. Keep the branch and its worktree. No live copy, no release, no npm publish, no DSH restart, no iPhone install.
+- 2026-11-27 19:1x (new chat): step 1 done (round-4 security P4s), each red on the old code (checked on copies, no git
+  checkout): (a) `readReplyImage` refuses a name over 255 UTF-16 units first (APFS limit measured: 255 units; old code
+  1774 ms on a 160 kB name, new < 100 ms); (b) Tether `lineImages`/`hasImage` return at once without "![" and skip the
+  code-span regex on a line over 10,000 units (`codeSpans`, ponytail note; old 4.63 s, new 0.014 s on 600 growing
+  backtick runs); (c) gateway `plus()` relays at most 2 reply-image answers at a time (a slot frees after the relay and
+  the answer's 'close'; a phone that gives up while it waits never reaches dsh). Old gateway: all 3 reached dsh at once.
+  - Deepening: an image split across two text blocks: possible in dsh's format (see Risks); fixed with `Line.joined`.
+    Memory peak, 8 images of 20 MiB at once, phone -> gateway -> mock dsh -> Host route in one process: new gateway RSS
+    +277..289 MiB, old gateway +543..547 MiB; all 8 answers 200 with all bytes.
+  - Last passing: `npm test` exit 0; iOS 131 tests, 0 failures (2 skipped); browser-reply-images and browser-reply-pages
+    PASS on 0.2.0-rc.2, 0.2.1-rc.2, 0.2.2-rc.5. Next: steps 3-7 above (review round 5 = review-guard + security).
+- CHECKPOINT 2026-11-27 21:2x (about 145 tool calls: handover; Damon continues in a new chat). Review round 5 on 591bdd87:
+  - review-guard-r5: P1 0, P2 0, P3 1 (the gateway's third image waits without a byte; the phone's 5 s first-address try
+    gave up on it): fixed in f7be8d33 (`fetchMac(..., wait: 60)`, testReplyImageUsesOneAddress). Its red check (a
+    temporary in-place edit of Core.swift) was DENIED by Auto review: not verified red.
+  - security-r5: P1 0, P2 0 in this diff, P3 1, P4 1; plus P2 1 in older origin/main code. All 6 owner requirements hold.
+    - F2 (P2, older gateway code): `new URL('//', base)` threw before the token check (onRequest: unhandled rejection;
+      onUpgrade: uncaught) and dsh's fail-loud handler exits the Host. FIXED in the next commit: `urlOf(req)` (400, or
+      404 for an upgrade), also in the relay and the admin page; gateway test red on the old code (ERR_INVALID_URL).
+    - F3 (P4): Swift `contains("![")` compares graphemes ("![\u{301}" missed). `hasImage` FIXED (`.literal`). The same
+      edit in `lineImages` (Core.swift, `guard line.contains("![")`) was DENIED by Auto review: OPEN.
+    - F1 (P3): a phone that stops reading keeps its image slot for good (Node server.timeout 0). Fix (tested by
+      security-r5 on a copy): in `plus()` after the slot, `const cut = setTimeout(() => res.destroy(), imageDeadline)
+      .unref(); res.once('close', () => { clearTimeout(cut); done() })`, `imageDeadline = opts.imageDeadlineMs ?? 120e3`
+      (not `res.setTimeout`: an idle timeout cut slow readers). The edit was DENIED by Auto review: OPEN, needs Furkan's
+      written approval in the chat.
+    - Not verified (security-r5): a queued image holds a phone connection up to 60 s; URLSession allows 6 connections
+      per host by default (SDK NSURLSession.h); many images could delay other phone calls. 20000x20000 PNG thumbnail on
+      the Mac: 2.4 s, 72 MB off the main thread; iPhone not measured.
+  - Last passing (working tree of the next commit): `npm test` exit 0; iOS 132 tests, 0 failures (2 skipped); gateway
+    `--test-name-pattern='no URL|reply-image'` 3/3. Browser tests last PASS x3 on 591bdd87 (route code unchanged since).
+  - Open steps, in order: (1) with Furkan's approval: F1 deadline + its gateway test (a reader that stops: the third
+    image gets 200 after the deadline; use a short `imageDeadlineMs` in the test), F3 `lineImages` `.literal`;
+    (2) npm test, iOS, browser-reply-images and -pages x3; (3) review round 6 (review-guard + security, separate
+    subagents, default model) until clean; (4) steps 4-7 of the 18:1x checkpoint (fetch/merge, main --no-ff, push, CI,
+    screenshots: Mac card with images via `SHOTS=<dir> TAG=-<sha>` of browser-reply-images, Tether SHOT_STATE=images,
+    folder /Users/furkancakir/Damon/Belgeler/Composer Plus/tether-kart-resim-20261127/), then delete the temp files.
+  - Temp files of this branch's chats to delete at the end: tether/build/agent-device/ (try image), build/t/ (browser
+    TMPDIR). This chat's ~/Library/Caches/cp-tether-img-20261127/ is deleted.
+- 2026-11-28 12:5x (new chat; Furkan's written approval in the Assistant chat names both fixes): F1 and F3 done.
+  - F1: `plus()` sends a reply image in 64 KiB parts (`pipeline`) with `res.setTimeout(imageStallMs ?? 60e3)`: a phone
+    that makes no progress for 60 s (as the phone's own URLRequest idle wait, SDK NSURLRequest.h) loses the image and
+    its slot; a slow phone that keeps reading keeps it. Chosen over a fixed 120 s total (owner's deepening: a total cuts
+    a valid 20 MiB image on a slow link). Measured first (probe on copies): an idle timer with ONE large `res.end`
+    cut a steady 4 MiB/s reader at 0.6 s (TLS gives no progress events), so the parts are needed. Test "a phone that
+    stops reading frees its place; a slow, steady one gets the whole image" (stall 300 ms; 20 MiB at 8 MiB/s): red on
+    5958a5b0's server.mjs (copy: "no answer in 8000 ms"), red on the idle-timer-only variant (slow reader cut at
+    9.7 MiB), green on the new code. Probe: phones that abort while dsh reads the image free both slots, no uncaught.
+  - F3: `lineImages` uses `range(of: "![", options: .literal)`. Test in testReplyImagesMatchTheMac (`"![\u{301}a](/a.png)"`):
+    red on a copy with 5958a5b0's Core.swift, green now.
+  - urlOf (`GET //` 400 before the token check) is on the branch with its test (5958a5b0); origin/main has no `urlOf`.
+  - Last passing: `npm test` exit 0; iOS 132 tests, 2 skipped, 0 failures (simulator A5766181); browser-reply-images and
+    browser-reply-pages PASS on 0.2.0-rc.2, 0.2.1-rc.2, 0.2.2-rc.5 (TMPDIR=~/Library/Caches/cp-tether-img-20261128/t).
+  - Next: review round 6 (review-guard + security-audit, separate subagents, default model), then steps 4-7.
+- 2026-11-28 15:1x: review round 6 on 0d4743b6. review-guard-r6: P1 0, P2 0, P3 0, P4 1 (route doc said "written and
+  real path" stay inside; the code checks the real path). security-r6: P1 0, P2 0, P3 1 (R6-1: an image request
+  pipelined behind an unread answer has no socket, so no timer frees its slot), P4 1 (R6-2: bytes that come in also reset
+  the idle timer). All fixed in 49430469: `if (!res.socket) return req.socket.destroy()` before the slot; a total limit
+  `imageStall + bytes / imageRate` (16 KiB/s); doc text. Tests red on 0d4743b6 and with each fix removed (copies).
+  - The merge of origin/main 4ec02493 stopped then: Auto review denied a word-merge script for the docs and a
+    `git merge --abort` (data loss).
+- CHECKPOINT 2026-11-30 09:2x (Furkan's written approval, Assistant chat 2026-11-30: "Tether main çakışmaları elle ya da
+  betikle çözülsün … review temizse main'e push"):
+  - 6c645434: merge of origin/main 4ec02493, both sides kept: Core.swift `Line` has `joined` (branch) and `interrupted`
+    (main); package.json test:all both tests; quiet-replies.json `hushed` main's 5 rows + the image row;
+    docs/features.json assistantReplyCards llms and tether/FEATURES.md assistantReplyCards row: main's line + the branch's
+    reply-image edits (exact string edits, checked: merged-vs-main = branch-vs-base); READMEs and llms.txt by
+    build:readme; this plan: both sections. 078e2002: merge of origin/main 8ca1ed48, no conflict.
+  - Last passing (078e2002): `npm test` exit 0; iOS 134 tests, 2 skipped, 0 failures (simulator A5766181,
+    testDamonQuietTurnScreen passed); browser-reply-images and browser-reply-pages PASS on 0.2.0-rc.2, 0.2.1-rc.2,
+    0.2.2-rc.5. `GET //` test: red on a copy of origin/main's server.mjs (ERR_INVALID_URL), green on the branch.
+  - review-guard-r7 (078e2002): P1 0, P2 0, P3 0, P4 2. (1) A reply-image request whose phone went stayed open to dsh,
+    so its slot stayed taken until dsh answered: fixed in server.mjs (`gone` AbortController also for reply-image; the
+    route changes nothing, tether/AGENTS.md allows the abort); tether-gateway 40/40 pass. Its new gateway test (hold two
+    Host answers, abort both phones, the third reaches dsh) was DENIED by Auto review (the reviewer text says the work is
+    authorized, but the call did not run): OPEN. (2) This checkpoint: done here.
+  - Open steps: the review-7 test (needs a new approval that names the test edit), npm test, review-guard round 8 on the
+    final diff, merge --no-ff into main (main worktree), npm test, push main, CI. Keep the branch, the worktree and
+    ~/Library/Caches/cp-tether-img-20261128.
+- 2026-11-30 09:5x (Furkan's written approval, Assistant chat 2026-11-30: "Tether resim dalına telefon giderse görüntü
+  yerinin boşaldığını deneyen gateway testi eklensin, review temizse main'e push"): review-7 test added in
+  test/tether-gateway.test.mjs ("a phone that gives up before the Mac answers stops dsh's request and frees its place").
+  Two phones hold both slots, dsh has not answered, both phones abort: dsh's two requests close, and the next image
+  reaches dsh before dsh answers. Then dsh answers the two old requests late (nobody reads them; the gateway still has
+  exactly two slots: three new images, two reach dsh, all 200), and an answer that comes in the same moment as an abort
+  (again exactly two slots). `/me` still answers (no crash).
+  - Red on a copy with 4e7ed7cc^'s server.mjs (~/Library/Caches/tether-card-image/red-4e7ed7cc-parent): "dsh's requests
+    close with the phones'" (still open); with that line removed: "the next image gets a place before dsh answers"
+    (waits). Green on 4e7ed7cc's server.mjs; 30/30 repeats green (Node 26.7.0 and 24.21.0).
+  - Gateway tests 41/41 on Node 26.7.0 and on Node 24.21.0 (DSH's own runtime:
+    /Applications/DeepSeek Harness.app/Contents/Resources/runtime/primary-runtime/dependencies/node/bin/node).
+  - Last passing (this commit): `npm test` exit 0; iOS 134 tests, 2 skipped, 0 failures (simulator A5766181);
+    browser-reply-images and browser-reply-pages PASS on 0.2.0-rc.2, 0.2.1-rc.2, 0.2.2-rc.5
+    (TMPDIR=~/Library/Caches/tether-card-image/t). Logs in ~/Library/Caches/tether-card-image/.
+  - Open steps: review-guard round 8 (separate subagent) on `git diff origin/main...HEAD` until a round has no P1/P2,
+    then a clean review-guard round; fetch/merge origin/main if it moved; merge --no-ff into main (main worktree),
+    npm test, push main, CI.
+- 2026-11-30 11:4x: review-guard-r8 (1aa9b202): P1 0, P2 0, P3 0, P4 2. Slot accounting in `plus()`, the new test, the
+  Host route's security and the repo rules checked with no defect. Both P4s fixed in the next commit:
+  (1) index.js `installReplyImage`: a request that dsh aborted while it waited for a read place (dsh-client-connection
+  `bridge` aborts `request.signal` on the connection's close; checked in 0.2.0-rc.2, 0.2.1-rc.2, 0.2.2-rc.5) reads no
+  file. Test in reply-image.test.mjs: red on a copy with 1aa9b202's index.js (200 !== 404), green now.
+  (2) Core.swift `lastingRefusal`: only 200 (no picture), 404, 413 and 415 keep an image refused until the app starts
+  again; a 429 of the gateway's rate limit is asked again. Check in testReplyImageUsesOneAddress.
+  - Last passing (round-8 fixes): `npm test` exit 0; iOS 134 tests, 2 skipped, 0 failures; browser-reply-images and
+    browser-reply-pages PASS on 0.2.0-rc.2, 0.2.1-rc.2, 0.2.2-rc.5.
+  - Next: review-guard round 9 (separate subagent) on the final diff; merge only after a clean round.
+- 2026-11-30 12:2x: review-guard-r9 (5ddc7f9f): P1 0, P2 0, P4 2, both fixed in 35906012.
+- MERGE RECORD 2026-11-30 (Furkan's written approval, Assistant chat 2026-11-30, names this last conflict): merge of
+  origin/main 221bbac3 (feat/summary-project-cards) into this branch at 35906012, base 8ca1ed48. 17 conflicts, each
+  resolved by hand with both sides kept, no merge script:
+  - package.json `test:all`: the branch's reply-image.test.mjs and main's summary-dialog.test.mjs.
+  - tether/FEATURES.md: main's assistantTodos row and its new "Summary as project cards" gap row; the branch's
+    assistantReplyCards row and its "Images in reply cards" gap row (Done).
+  - README.md and the 12 README.<id>.md: the branch's hand-written Assistant reply cards limit line; llms.txt and the
+    generated feature table of the 13 READMEs come from `npm run build:readme` on the merged docs/features.json
+    (`node scripts/build-docs.mjs --check` and `node scripts/build-locales.mjs --check` pass).
+  - This plan: this section first, then main's sections.
+- 2026-11-30 13:0x, tests on the merge b7c5a1db: `npm test` exit 0 (the first run failed once in assistant-guards item 5,
+  a 120 ms timing check, while other work ran; 3 single runs and the next full run passed; the branch does not change
+  guessWords); gateway tests 41/41 on Node 26.7.0 and 24.21.0; iOS 135 tests, 2 skipped, 0 failures (main added
+  testSummaryCards); browser-reply-images and browser-reply-pages PASS on 0.2.0-rc.2, 0.2.1-rc.2, 0.2.2-rc.5.
+  The image slot test ("a phone that gives up before the Mac answers ...") of b7c5a1db is red on a copy with 4e7ed7cc^'s
+  gateway ("dsh's requests close with the phones'": still open) and green on b7c5a1db: the merge kept the fix.
+- review-guard-r10 (b7c5a1db): P1 0, P2 0, P3 0, P4 1 (the merge lost or doubled nothing). P4 fixed in the next commit:
+  reply-image.test.mjs makes its fixtures in `mkdtemp(tmpdir())`, not in test/ (a killed run left a folder that git
+  could commit). `npm test` exit 0. Next: review-guard round 11, then merge --no-ff into main, push, CI.
+- review-guard-r11 (15bf8eb5): P1 0, P2 0, P3 0, P4 2, both fixed in the next commit: the acceptance line names the
+  temporary folder; reply-image.test.mjs reads through a symlinked chat folder (as ~/Assistant -> ~/Damon): the linked
+  and the real path read, a hidden folder below it and a file outside stay 404. `npm test` exit 0. Next: review-guard
+  round 12 on the new head; merge only after a clean round.
+- MERGE RECORD 2 (2026-11-30, same approval): origin/main moved to 96a031d2 (fix/error-review-20261127). Merge of
+  96a031d2 into this branch at 19ad1bc2, base 221bbac3. 5 conflicts, each resolved by hand with both sides kept, no
+  merge script:
+  - tether/ios/Sources/Core.swift (`draw`, assistant/message): main's `contentText(dropRepeatedText(content))` for the
+    text and the branch's `joined: queueEditText(content)` (all text blocks, as the Host's reply-image route counts
+    images with textBlocks).
+  - docs/features.json assistantReplyCards `llms`: main's repeated-text sentence and the branch's reply-image sentences
+    (word diff: merged vs main = branch's edits only, merged vs branch = main's edits only; no other field differs).
+  - tether/FEATURES.md assistantReplyCards row: main's repeated-text sentence and the branch's Images sentences.
+  - llms.txt: `npm run build:readme` from the merged docs/features.json; `build-docs --check` and
+    `build-locales --check` pass.
+  - This plan: this section first, then main's new section.
+- 2026-11-30 15:0x, tests on the merge 200440c8: `npm test` exit 0; gateway tests 41/41 on Node 26.7.0 and 24.21.0;
+  iOS 137 tests, 2 skipped, 0 failures (main's testRepeatedTextBlockShowsOnce and the branch's image tests pass);
+  browser-reply-images and browser-reply-pages PASS on 0.2.0-rc.2, 0.2.1-rc.2, 0.2.2-rc.5. The image slot test is red
+  on a copy with 4e7ed7cc^'s gateway ("still open") and green on 200440c8. Next: review-guard round 12 on
+  `git diff origin/main...HEAD`; merge --no-ff into main only after a clean round.
+- review-guard-r12 (2cc285c5): P1 0, P2 0, P3 0, P4 2 (merge 200440c8 lost and doubled nothing; the image index still
+  names the Host's image with a repeated block). Fixed in the next commit: the `Line.joined` comment says that only the
+  Host counts every block (the Mac card and `text` drop a repeated one); testReplyImagesMatchTheMac has a message with a
+  repeated block (text shows it once, the image list keeps it, /y.png is image 2). iOS 137 tests, 2 skipped, 0 failures;
+  `npm test` exit 0. Next: review-guard round 13 on the new head.
+- review-guard-r13 (ae074255): P1 0, P2 0, P3 0, P4 0: clean.
+- MERGE RECORD 3 (2026-11-30, same approval): origin/main moved to 10f95dff (fix/error-review-20261128: Approve
+  button STOP list). Merge of 10f95dff into this branch at ae074255, base 96a031d2: no conflict (main changed the
+  approve-button gate in index.js and Core.swift, the branch the image route; no overlapping hunk). README limit lines,
+  llms.txt and docs/features.json merged by git; `build-docs --check` and `build-locales --check` pass.
+- CHECKPOINT 2026-11-30 17:0x, tests on the merge 6c24c98f (last passing): `npm test` exit 0; gateway 41/41 on Node
+  26.7.0 and 24.21.0; iOS 137 tests, 2 skipped, 0 failures (simulator A5766181); browser-reply-images and
+  browser-reply-pages PASS on 0.2.0-rc.2, 0.2.1-rc.2, 0.2.2-rc.5 (TMPDIR=~/Library/Caches/tether-card-image/m-10f9/t).
+  The image slot test is red on a copy with 4e7ed7cc^'s gateway ("still open") and green on 6c24c98f. The branch's
+  diff against main (without this plan) is the same as the one that review 13 found clean. Next: fetch, merge --no-ff
+  into main (main checkout), npm test, push main, CI. Not live: no live copy, no release, no npm, no iPhone install.
+
 # Error review of 2026-11-27 (branch fix/error-review-20261127, base origin/main cd1ff110)
 
 Objective: Furkan's daily task (2026-11-11): "her günün sonunda hangi hataları yaptın ve nasıl önlenebilirdi kalıcı olarak

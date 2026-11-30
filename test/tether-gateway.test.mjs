@@ -30,6 +30,10 @@ async function mockDsh() {
         // A slow route (`m.hang` = its name): no answer yet; `m.hung` resolves when the gateway closes this request, and
         // `m.hungRes` answers it later.
         if (m.hang && req.url.startsWith('/api/composer-plus.' + m.hang)) { m.hungRes = res; m.hung = new Promise((r) => res.on('close', r)); return }
+        // `m.imageHold` (an array): each reply-image request waits there until the test answers it.
+        if (m.imageHold && req.url.startsWith('/api/composer-plus.reply-image?')) return m.imageHold.push(res)
+        if (m.image && req.url.startsWith('/api/composer-plus.reply-image?')) { res.writeHead(200, { 'content-type': 'image/png' }); return res.end(m.image) }
+        if (m.diff && req.url.startsWith('/api/composer-plus.diff?')) { res.writeHead(200, { 'content-type': 'application/json' }); return res.end(m.diff) }
         const known = req.url.startsWith('/api/composer-plus.later') ? { ideas: [] } : req.url.startsWith('/api/composer-plus.grants') && m.grants ? m.grants : undefined
         res.writeHead(known ? 200 : 404, { 'content-type': 'application/json' })
         return res.end(JSON.stringify(known ?? { error: 'not found' }))
@@ -424,6 +428,226 @@ test('composer-plus routes: allowlisted methods pass with the query or body; swi
     assert.equal(t.dsh.plus.length, seen, 'nothing refused reaches dsh')
     assert.equal((await call(t.gw, 'GET', '/plus/later?sessionId=s')).status, 401, 'a token is required')
   } finally { await t.done() }
+})
+
+// Reply images (Furkan, 2026-11-27: "yalnız resim dosyaları için güvenlik review'ıyla"): the phone names an image of a
+// Damon reply (chat, reply seq, index); the gateway passes only that query to the Host route, behind the same pairing token
+// as every PLUS route. No token, a wrong token and a revoked phone get 401 and never reach dsh; a POST is refused.
+test('reply-image: only a paired phone, GET only, the image bytes and type as the Host gives them', async () => {
+  const t = await setup()
+  try {
+    const d = await pairDevice(t.gw)
+    const other = await pairDevice(t.gw, 'Other iPhone')
+    const auth = { authorization: 'Bearer ' + d.token }
+    const raw = (path, headers = {}) => new Promise((ok, bad) => {
+      const req = request({ host: '127.0.0.1', port: t.gw.port, method: 'GET', path, rejectUnauthorized: false, agent: false, headers }, res => {
+        const parts = []; res.on('data', b => parts.push(b)).on('end', () => ok({ status: res.statusCode, headers: res.headers, body: Buffer.concat(parts) }))
+      })
+      req.on('error', bad); req.end()
+    })
+    const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3])
+    t.dsh.image = png
+    const q = '/plus/reply-image?sessionId=damon&seq=12&i=0'
+    const n = t.dsh.plus.length
+    assert.equal((await raw(q)).status, 401, 'no token')
+    assert.equal((await raw(q, { authorization: 'Bearer ' + 'A'.repeat(43) })).status, 401, 'a token of no paired phone')
+    assert.equal((await raw(q, { authorization: 'Basic ' + d.token })).status, 401, 'not a Bearer token')
+    assert.equal(t.dsh.plus.length, n, 'refused before it reaches dsh')
+    const ok = await raw(q, auth)
+    assert.deepEqual([ok.status, ok.headers['content-type'], ok.headers['x-content-type-options']], [200, 'image/png', 'nosniff'])
+    assert.ok(ok.body.equals(png), 'the bytes as the Host gave them')
+    assert.deepEqual(t.dsh.plus.at(-1), { method: 'GET', url: '/api/composer-plus.reply-image?sessionId=damon&seq=12&i=0', body: '', type: null })
+    assert.equal((await call(t.gw, 'POST', '/plus/reply-image', { sessionId: 'damon', seq: 12, i: 0 }, auth)).status, 403, 'GET only')
+    // A wrong device: a revoked phone's token stops at once; the other phone still works.
+    assert.ok(t.gw.revoke(d.deviceId))
+    const m = t.dsh.plus.length
+    assert.equal((await raw(q, auth)).status, 401, 'a revoked phone')
+    assert.equal(t.dsh.plus.length, m, 'a revoked phone never reaches dsh')
+    assert.equal((await raw(q, { authorization: 'Bearer ' + other.token })).status, 200, 'the other paired phone')
+    t.dsh.image = undefined
+  } finally { await t.done() }
+})
+
+// Security review 5: `new URL('//', base)` throws. Before the token check that throw stopped the dsh Host process (an
+// unhandled rejection in onRequest, an uncaught exception in onUpgrade); now it is a 400 and the gateway keeps running.
+test('a request target that is no URL (//) gets 400 without a token, also as an upgrade', async () => {
+  const t = await setup()
+  try {
+    const d = await pairDevice(t.gw)
+    const rawHttp = (text) => new Promise((ok, bad) => {
+      const s = connect({ host: '127.0.0.1', port: t.gw.port, rejectUnauthorized: false }, () => s.write(text))
+      let got = ''; s.on('data', b => { got += b; if (got.includes('\r\n\r\n')) { s.destroy(); ok(got.split('\r\n')[0]) } }).on('error', bad).on('close', () => ok(got.split('\r\n')[0]))
+    })
+    assert.equal(await rawHttp('GET // HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n'), 'HTTP/1.1 400 Bad Request')
+    assert.equal(await rawHttp('GET /// HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n'), 'HTTP/1.1 400 Bad Request')
+    assert.equal(await rawHttp('GET // HTTP/1.1\r\nHost: x\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\nSec-WebSocket-Version: 13\r\n\r\n'), 'HTTP/1.1 404 Not Found')
+    await sleep(50)
+    assert.equal((await call(t.gw, 'GET', '/me', undefined, { authorization: 'Bearer ' + d.token })).status, 200, 'the gateway still answers')
+  } finally { await t.done() }
+})
+
+// Security review 4: each image answer holds up to 20 MiB in the Host's process, so the gateway relays at most two at a
+// time; the next one waits (no 503: every image still comes), and a phone that gives up while it waits frees its place.
+test('reply-image: at most two relays at a time, the third waits', async () => {
+  const t = await setup()
+  try {
+    const d = await pairDevice(t.gw)
+    const get = (i, signal) => new Promise((ok, bad) => {
+      const req = request({ host: '127.0.0.1', port: t.gw.port, method: 'GET', path: '/plus/reply-image?sessionId=damon&seq=12&i=' + i, rejectUnauthorized: false, agent: false, signal, headers: { authorization: 'Bearer ' + d.token } }, res => {
+        const parts = []; res.on('data', b => parts.push(b)).on('end', () => ok({ status: res.statusCode, body: Buffer.concat(parts) }))
+      })
+      req.on('error', bad); req.end()
+    })
+    const answer = (res, i) => { res.writeHead(200, { 'content-type': 'image/png' }); res.end(Buffer.from([0x89, 0x50, 0x4e, 0x47, i])) }
+    const held = t.dsh.imageHold = []
+    const three = [0, 1, 2].map(i => get(i))
+    await waitFor(() => held.length === 2)
+    await sleep(150)
+    assert.equal(held.length, 2, 'only two image requests reach dsh')
+    answer(held[0], 0)
+    await waitFor(() => held.length === 3)
+    answer(held[1], 1); answer(held[2], 2)
+    assert.deepEqual((await Promise.all(three)).map(r => r.status), [200, 200, 200], 'every image comes')
+    // A phone that gives up while it waits: its place is not lost.
+    held.length = 0
+    const two = [3, 4].map(i => get(i))
+    await waitFor(() => held.length === 2)
+    const stop = new AbortController()
+    const late = get(5, stop.signal).catch(e => e.name)
+    await sleep(100); stop.abort()
+    assert.equal(await late, 'AbortError')
+    await sleep(200) // the gateway sees the closed request before a place frees
+    answer(held[0], 3); answer(held[1], 4)
+    assert.deepEqual((await Promise.all(two)).map(r => r.status), [200, 200])
+    await sleep(50)
+    assert.equal(held.length, 2, 'the request that gave up never reaches dsh')
+    held.length = 0
+    const next = [6, 7].map(i => get(i))
+    await waitFor(() => held.length === 2)
+    answer(held[0], 6); answer(held[1], 7)
+    assert.deepEqual((await Promise.all(next)).map(r => r.status), [200, 200], 'both places are free again')
+    t.dsh.imageHold = undefined
+  } finally { await t.done() }
+})
+
+// Review 7: a phone that gives up while dsh still reads its image frees its place at once: the gateway stops dsh's request
+// too (the route changes nothing). Before, the place stayed taken until dsh answered. A late answer of dsh, after the phone
+// went or in the same moment, frees no second place and does not stop the gateway.
+test('reply-image: a phone that gives up before the Mac answers stops dsh\'s request and frees its place', async () => {
+  const t = await setup()
+  const held = t.dsh.imageHold = []
+  try {
+    const d = await pairDevice(t.gw)
+    const get = (i, signal) => new Promise((ok, bad) => {
+      const req = request({ host: '127.0.0.1', port: t.gw.port, method: 'GET', path: '/plus/reply-image?sessionId=damon&seq=12&i=' + i, rejectUnauthorized: false, agent: false, signal, headers: { authorization: 'Bearer ' + d.token } }, res => {
+        const parts = []; res.on('data', b => parts.push(b)).on('end', () => ok({ status: res.statusCode, body: Buffer.concat(parts) }))
+      })
+      req.on('error', bad); req.end()
+    })
+    const answer = (res, i) => { res.writeHead(200, { 'content-type': 'image/png' }); res.end(Buffer.from([0x89, 0x50, 0x4e, 0x47, i])) }
+    // Two places, not more: of three new images two reach dsh, the third when one is answered, and all come.
+    const twoPlaces = async (ids) => {
+      const from = held.length, all = ids.map(i => get(i))
+      await waitFor(() => held.length === from + 2)
+      await sleep(150)
+      assert.equal(held.length, from + 2, 'only two image requests reach dsh')
+      answer(held[from], ids[0])
+      await waitFor(() => held.length === from + 3)
+      answer(held[from + 1], ids[1]); answer(held[from + 2], ids[2])
+      assert.deepEqual((await Promise.all(all)).map(r => r.status), [200, 200, 200], 'every image comes')
+    }
+    // Both places are taken, dsh has not answered, and both phones give up.
+    const phones = [0, 1].map(() => new AbortController())
+    const leaving = phones.map((p, i) => get(i, p.signal).catch(e => e.name))
+    await waitFor(() => held.length === 2)
+    for (const p of phones) p.abort()
+    assert.deepEqual(await Promise.all(leaving), ['AbortError', 'AbortError'])
+    assert.equal(await waitFor(() => held.every(r => r.closed), 2000).then(() => 'closed', () => 'still open'), 'closed', 'dsh\'s requests close with the phones\'')
+    const next = get(2)
+    assert.equal(await waitFor(() => held.length === 3, 2000).then(() => 'reached', () => 'waits'), 'reached', 'the next image gets a place before dsh answers')
+    // dsh answers the two requests late: nobody reads the answers, and the gateway keeps its two places.
+    answer(held[0], 0); answer(held[1], 1)
+    answer(held[2], 2)
+    assert.equal((await next).status, 200)
+    await twoPlaces([3, 4, 5])
+    // dsh answers in the same moment as the phone gives up.
+    const phone = new AbortController()
+    const racing = get(6, phone.signal).then(r => r.status, e => e.name)
+    await waitFor(() => held.length === 7)
+    answer(held[6], 6); phone.abort()
+    assert.ok([200, 'AbortError'].includes(await racing))
+    await twoPlaces([7, 8, 9])
+    assert.equal((await call(t.gw, 'GET', '/me', undefined, { authorization: 'Bearer ' + d.token })).status, 200, 'the gateway still answers')
+  } finally { for (const r of held) r.destroy(); t.dsh.imageHold = undefined; await t.done() }
+})
+
+// Security review 5: a phone that stays connected and stops reading lost its image place for good. Now it loses the image
+// after `imageStallMs` without progress, and the next image comes. A slow phone that keeps reading still gets a whole
+// 20 MiB image (the Host's limit), also when that takes many times as long.
+test('reply-image: a phone that stops reading frees its place; a slow, steady one gets the whole image', async () => {
+  const t = await setup({ imageStallMs: 300 })
+  const reqs = []
+  try {
+    const d = await pairDevice(t.gw)
+    const big = Buffer.alloc(20 << 20, 7)
+    t.dsh.image = big
+    // `rate`: the bytes per second that the phone reads; 0: it reads one part, then stops and stays connected.
+    const get = (i, rate) => new Promise((ok) => {
+      const req = request({ host: '127.0.0.1', port: t.gw.port, method: 'GET', path: '/plus/reply-image?sessionId=damon&seq=12&i=' + i, rejectUnauthorized: false, agent: false, headers: { authorization: 'Bearer ' + d.token } }, res => {
+        let n = 0
+        res.on('data', b => { n += b.length; if (rate === undefined) return; res.pause(); if (rate) setTimeout(() => res.resume(), b.length / rate * 1000) })
+        res.on('close', () => ok({ status: res.statusCode, n }))
+      })
+      reqs.push(req); req.on('error', e => ok({ error: e.code })); req.end()
+    })
+    const within = (p, ms) => Promise.race([p, sleep(ms).then(() => 'no answer in ' + ms + ' ms')])
+    get(0, 0); get(1, 0)
+    assert.deepEqual(await within(get(2), 8000), { status: 200, n: big.length }, 'the next image comes')
+    const at = Date.now()
+    assert.deepEqual(await within(get(3, 8 << 20), 20000), { status: 200, n: big.length }, 'a slow phone that keeps reading')
+    assert.ok(Date.now() - at > 6 * 300, 'it took many times the stall limit')
+    t.dsh.image = undefined
+  } finally { for (const r of reqs) r.destroy(); await t.done() }
+})
+
+// Security review 6: two more ways to keep an image place without reading. (1) Image requests pipelined behind another
+// unread answer on one connection have no socket yet, so no timer reaches them: the gateway closes such a connection
+// (Tether does not pipeline). (2) Bytes that come in also reset the idle timer: a minimum average rate (`imageRate`) cuts
+// a reader that only sends bytes.
+for (const part of ['pipelined', 'sends bytes']) test('reply-image: a pipelined request gets no place; a reader that only sends bytes loses its image: ' + part, async () => {
+  // The default rate floor would end a pipelined request only after 21 min: that part runs with it.
+  const t = await setup({ imageStallMs: 300, ...(part === 'sends bytes' ? { imageRate: 8 << 20 } : {}) })
+  const socks = []
+  try {
+    const d = await pairDevice(t.gw)
+    const size = 20 << 20
+    t.dsh.image = Buffer.alloc(size, 7); t.dsh.diff = Buffer.alloc(8 << 20, 32)
+    const head = (path) => `GET ${path} HTTP/1.1\r\nHost: x\r\nAuthorization: Bearer ${d.token}\r\n\r\n`
+    const img = (i) => '/plus/reply-image?sessionId=damon&seq=12&i=' + i
+    // A raw connection that writes `text`, takes the first bytes of the answer and then reads nothing more.
+    const stuck = (text) => new Promise((ok) => {
+      const s = connect({ host: '127.0.0.1', port: t.gw.port, rejectUnauthorized: false }, () => s.write(text))
+      socks.push(s); s.on('error', () => {}).once('close', () => ok(s)).once('data', () => { s.pause(); ok(s) })
+    })
+    const get = (i) => new Promise((ok) => {
+      const req = request({ host: '127.0.0.1', port: t.gw.port, method: 'GET', path: img(i), rejectUnauthorized: false, agent: false, headers: { authorization: 'Bearer ' + d.token } }, res => {
+        let n = 0; res.on('data', b => { n += b.length }).on('close', () => ok({ status: res.statusCode, n }))
+      })
+      req.on('error', e => ok({ error: e.code })); req.end()
+    })
+    const within = (p, ms) => Promise.race([p, sleep(ms).then(() => 'no answer in ' + ms + ' ms')])
+    if (part === 'pipelined') {
+      await stuck(head('/plus/diff?x=1') + head(img(0)) + head(img(1)))
+      await sleep(300)
+      assert.deepEqual(await within(get(2), 6000), { status: 200, n: size }, 'pipelined image requests hold no place')
+    } else {
+      for (const s of await Promise.all([stuck(head(img(3))), stuck(head(img(4)))])) {
+        s.write('GET /me HTTP/1.1\r\nX-Pad: ')
+        const tick = setInterval(() => s.write('a'), 100); s.once('close', () => clearInterval(tick))
+      }
+      assert.deepEqual(await within(get(5), 8000), { status: 200, n: size }, 'a reader that only sends bytes loses its image')
+    }
+  } finally { for (const s of socks) s.destroy(); t.dsh.image = t.dsh.diff = undefined; await t.done() }
 })
 
 test('a failed upstream connect is retried on the next stream open', async () => {

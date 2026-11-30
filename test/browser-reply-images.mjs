@@ -7,6 +7,9 @@
 // 2. A relative image path loads from the chat's folder; a missing image shows its alt text; a .pdf is no image (its alt
 //    text shows, no img element).
 // 3. The canvas at close zoom: after the images load, the Updates island is still above the Damon hub.
+// 0. Tether's reply-image route on the real dsh (2026-11-27): image 2 of the reply (the relative one in the Damon folder)
+//    comes back as image/png with its bytes; an image outside the Damon folder, a missing one, the .pdf and an index with no
+//    image are 404 without a path; without dsh's login cookie dsh refuses it (401).
 // SHOTS=<folder> [TAG=<text>] writes kart-resim<TAG>.png (the card with two images) and kart-resim-kenar<TAG>.png (the edge
 // cases); it never replaces a file. BEFORE=1: only the measurement and the pictures (for a client.js without the fix).
 // TMPDIR=<folder> PLAYWRIGHT=/path/to/playwright node test/browser-reply-images.mjs /path/to/dsh/lib/bin.js [...]
@@ -54,7 +57,7 @@ try {
       await writeFile(join(folder, 'rapor.pdf'), '%PDF-1.4\n% made-up\n');
       demo = await startDemo(bin, where, 3700 + index);
       const { sessionId } = await seed(demo.url, { model });
-      const { rpc } = await rpcOf(demo.url);
+      const { rpc, origin, cookie } = await rpcOf(demo.url);
       context = await browser.newContext({ locale: 'tr-TR', timezoneId: 'Europe/Istanbul', viewport: { width: 1360, height: 900 } });
       await context.addInitScript(() => { if (localStorage.getItem('dsh-composer-plus.features') === null) localStorage.setItem('dsh-composer-plus.features', '{"autoUpdate":false,"worktreeChats":false,"nextPrediction":false}'); });
       page = await context.newPage(); page.on('pageerror', (e) => errors.push(String(e)));
@@ -88,6 +91,22 @@ try {
       await shot(edge, 'kart-resim-kenar');
       console.log(`  MEASURE ${JSON.stringify(m)}`);
       if (BEFORE) { passed = true; console.log(`PASS (before) dsh ${version}`); continue; }
+      // 0. Tether's route on this real dsh: the reply's images by index, never by path.
+      {
+        const route = async (q, c = cookie) => { const r = await fetch(`${origin}/api/composer-plus.reply-image?${new URLSearchParams(q)}`, { headers: c ? { cookie: c } : {} }); return { status: r.status, type: r.headers.get('content-type'), body: Buffer.from(await r.arrayBuffer()) }; };
+        // The reply's seq: the card's data-reply (one reply, two topic cards). Its images in order: the two absolute ones
+        // outside the Damon folder, the relative one, the missing one, the .pdf.
+        const seq = await two.getAttribute('data-reply');
+        assert.equal(await edge.getAttribute('data-reply'), seq, 'both topic cards are one reply');
+        const ok = await route({ sessionId, seq, i: '2' });
+        assert.deepEqual([ok.status, ok.type], [200, 'image/png'], `the relative image through reply-image: ${JSON.stringify([ok.status, ok.type])}`);
+        assert.ok(ok.body.equals(png(240, 120, [250, 245, 235], [217, 119, 6])), 'the bytes of resim/goreli.png');
+        for (const [i, want, why] of [['0', 404, 'an image outside the Damon folder'], ['3', 404, 'a missing image'], ['4', 404, 'a .pdf'], ['9', 404, 'no image 9']]) {
+          const r = await route({ sessionId, seq, i }); assert.equal(r.status, want, why); assert.ok(!r.body.toString().includes(where.home), `no path in the answer: ${why}`);
+        }
+        assert.equal((await route({ sessionId, seq, i: '2' }, '')).status, 401, 'no dsh login: refused by dsh');
+        console.log(`  ROUTE reply-image seq ${seq}: 200 image/png ${ok.body.length} bytes; refusals ok`);
+      }
       // 1. Two images, loaded through dsh's file route, with their alt texts.
       assert.deepEqual(m.two.imgs.map((i) => [i.alt, i.route, i.path]), [['İlk görünüm', '/api/file', join(folder, 'ilk görünüm.png')], ['Bir tıklamadan sonra', '/api/file', join(folder, 'bir tıklamadan sonra.png')]], 'two images from their absolute paths');
       for (const i of m.two.imgs) assert.ok(i.natural[0] > 0 && i.shown[0] > 0, `the image loaded and shows: ${JSON.stringify(i)}`);

@@ -27,7 +27,7 @@ import { closeSync, constants, existsSync, fstatSync, lstatSync, openSync, readd
 import { appendFile, chmod, copyFile, cp, lstat, mkdir, mkdtemp, open, readdir, readFile, readlink, realpath, rename, rm, rmdir, stat, symlink, unlink, writeFile } from 'node:fs/promises';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { homedir, platform as osPlatform, release as osRelease, userInfo } from 'node:os';
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { createGateway, createRelay, macName, normFp, parseComputerLink } from './tether/gateway/server.mjs';
 import { request as httpsRequest } from 'node:https';
 import { fileURLToPath } from 'node:url';
@@ -2510,6 +2510,7 @@ export function apply(ctx, config) {
   // The news note follows the status panel's switch (its cards show the news while it is on).
   let todos;
   installAssistantBot(ctx, home, assistant, { outage, run: (id) => ended.get(id), panel: () => todos?.isOn?.() !== false });
+  installReplyImage(ctx, assistant);
   todos = installAssistantTodos(ctx, home, assistant, { outage });
   installAssistantGuards(ctx, assistant);
   installAssistantMorning(ctx, home, assistant, { todos });
@@ -11559,6 +11560,132 @@ export function installAssistantSetup(ctx, assistant, memory, { home = homedir()
     },
   });
   return { check, fix };
+}
+
+/* Reply images for Tether (Furkan, 2026-11-27: "Açılsın, yalnız resim dosyaları için güvenlik review'ıyla"). The Mac's
+ * reply card shows a Markdown image through dsh's /api/file (client.js replyImageUrl). The phone gets no file path route:
+ * it names an image of a Damon reply (chat, the reply's seq, the image's index in `replyImages`), the Host reads the reply
+ * from the chat log and the file that it names, with the Mac card's path rules and these limits: only the assistant chat,
+ * a reply that is not withdrawn (rule 9) or inherited (rule 10), a regular file with one link inside the chat folder's real
+ * path (rule 6), no Gizli and no hidden name, no secret name, png/jpg/jpeg/webp/gif by name and by its first bytes, at
+ * most REPLY_IMAGE_MAX bytes. An error is a short word, never a path, and never 401/403 (the gateway reads those as dsh's
+ * own login). */
+export const REPLY_IMAGE_PATH = '/api/composer-plus.reply-image';
+/** dsh's image limit (attachments.imageLimits.maxImageBytes): 20 MiB on 0.2.0 and 0.2.1, 50 MiB on 0.2.2; the lower one. */
+export const REPLY_IMAGE_MAX = 20 * 1024 * 1024;
+/** A Markdown image `![alt](<dest>)` or `![alt](dest "title")`. One rule with Tether (`replyImages`, Core.swift; one table:
+ * test/fixtures/reply-images.json): the phone names an image by its index in this list. */
+// The bare destination has no ASCII control or space character (CommonMark); not `\s`, which also takes Unicode spaces that
+// Swift's class does not (review 1): both sides must count the same images.
+// The alt text has no "[" (security review 2): a long run of "![" made each start scan to the line end (quadratic; it froze
+// Tether's main thread). CommonMark does not read "![a [b](x.png)" as an image either.
+const REPLY_IMAGE = /!\[([^[\]\n]*)\]\([ \t]*(?:<([^<>\n]*)>|([^\x00-\x20\x7f()<>]+))(?:[ \t]+"[^"\n]*")?[ \t]*\)/g;
+export const replyImages = (text) => [...String(text ?? '').matchAll(REPLY_IMAGE)].map((m) => ({ alt: m[1], dest: m[2] ?? m[3] }));
+const IMAGE_NAME = /\.(?:png|jpe?g|webp|gif)$/i;
+/** A secret by its name, also behind an image extension (`.env.png`, `id_rsa.png`, `server.key.jpg`, `AuthKey_X.p8.png`). */
+// Every image extension at the end comes off (`id_rsa.png.png`, security review 3).
+const secretImage = (name) => [name, name.replace(/(?:\.(?:png|jpe?g|webp|gif))+$/i, '')].some((n) => secretFile(n) || /\.(?:p8|ppk|gpg|kdbx)$|^authkey_/i.test(n));
+/** At most `n` tasks at a time; the next one waits for a free place (a slot passes on directly, so `n` holds). */
+export function slots(n) {
+  let busy = 0; const waiting = [];
+  return async (task) => {
+    if (busy < n) busy++; else await new Promise((go) => waiting.push(go));
+    try { return await task(); } finally { const next = waiting.shift(); if (next) next(); else busy--; }
+  };
+}
+/** The file that an image destination of a reply names, as the Mac card reads it (client.js replyImageUrl): decoded once,
+ * without its ?query or #fragment, relative to the chat folder `cwd`. Undefined for a URL scheme, a control character, a
+ * network or Windows path, or a name that is not png/jpg/jpeg/webp/gif. */
+export function replyImagePath(dest, cwd) {
+  let path; try { path = decodeURIComponent(String(dest).split(/[?#]/)[0]); } catch { return undefined; }
+  if (!IMAGE_NAME.test(path) || /[\u0000-\u001f\u007f\\]/.test(path) || /^[a-z][a-z\d+.-]*:/i.test(path)) return undefined;
+  if (!path.startsWith('/')) {
+    if (!isText(cwd, 4096) || !isAbsolute(cwd)) return undefined;
+    path = `${cwd.replace(/\/+$/, '')}/${path.replace(/^(?:\.\/)+/, '')}`;
+  }
+  return path.startsWith('//') ? undefined : path;
+}
+/** The type of an image by its first bytes: png, jpeg, gif or webp; undefined for anything else (an SVG is text). */
+export function imageType(b) {
+  if (b.length >= 8 && b.readUInt32BE(0) === 0x89504e47 && b.readUInt32BE(4) === 0x0d0a1a0a) return 'image/png';
+  if (b.length >= 3 && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff) return 'image/jpeg';
+  if (b.length >= 6 && /^GIF8[79]a$/.test(b.toString('latin1', 0, 6))) return 'image/gif';
+  if (b.length >= 12 && b.toString('latin1', 0, 4) === 'RIFF' && b.toString('latin1', 8, 12) === 'WEBP') return 'image/webp';
+  return undefined;
+}
+/** macOS O_NOFOLLOW_ANY (sys/fcntl.h; Node does not export it): open refuses a symlink in any name of the path, so a folder
+ * that is swapped for a symlink after the checks cannot lead the open out (security review 1). It must not be combined with
+ * O_NOFOLLOW (EINVAL). Elsewhere O_NOFOLLOW guards only the last name. */
+const NOFOLLOW_ANY = process.platform === 'darwin' ? 0x20000000 : (constants.O_NOFOLLOW ?? 0);
+/** Opens a real path for reading with no symlink in it and no FIFO wait: a link or a FIFO swapped in after the checks
+ * cannot escape or block (rule 6). */
+export const openNoLinks = (real) => open(real, constants.O_RDONLY | NOFOLLOW_ANY | (constants.O_NONBLOCK ?? 0));
+/** `{ bytes, type }` of the image at `path` (written as the reply names it) inside the chat folder `cwd`, or `{ status,
+ * error }`. The chat folder itself may sit in a hidden folder (a branch worktree under .worktrees); below it no name starts
+ * with a dot, and no name anywhere is Gizli. Checked on the written path and on the real path (symlinks resolved). Every
+ * refusal of a file is one 404 word, so the answer does not tell whether a refused file exists (security review 1). */
+export async function readReplyImage(path, cwd, max = REPLY_IMAGE_MAX) {
+  const no = (status, error) => ({ status, error });
+  const gone = no(404, 'not found');
+  const names = (p, root) => (p.startsWith(`${root}/`) ? p.slice(root.length + 1) : p).split('/');
+  const bad = (p, root) => p.split('/').some(isGizli) || names(p, root).some((s) => s.startsWith('.'));
+  const base = String(cwd ?? '').replace(/\/+$/, '');
+  // APFS takes at most 255 UTF-16 units in a name (no such file exists), and a longer one would make secretImage's
+  // extension regex slow (security review 4: an 80 kB name held the Host's event loop for 458 ms).
+  if (basename(path).length > 255) return gone;
+  if (bad(path, base) || path.split('/').some((s) => s === '..' || s === '.') || secretImage(basename(path))) return gone;
+  let root; let real;
+  try { root = await realpath(base); real = await realpath(path); } catch { return gone; }
+  if (!inside(real, root) || real === root || bad(real, root) || secretImage(basename(real)) || !IMAGE_NAME.test(real)) return gone;
+  let file;
+  try {
+    file = await openNoLinks(real);
+    const info = await file.stat();
+    // One link only: a hard link has no path of its own, so it could bring in a file of a Gizli folder.
+    if (!info.isFile() || info.nlink !== 1) return gone;
+    if (info.size > max) return no(413, 'too large');
+    const buffer = Buffer.alloc(info.size);
+    const { bytesRead } = await file.read(buffer, 0, buffer.length, 0);
+    const bytes = buffer.subarray(0, bytesRead);
+    // The first bytes must be the type that the name says (a .png with JPEG bytes is refused too).
+    const type = imageType(bytes);
+    const named = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp' }[extname(real).slice(1).toLowerCase()];
+    return type === undefined || type !== named ? no(415, 'not an image') : { bytes, type };
+  } catch { return gone; } finally { await file?.close().catch(() => {}); }
+}
+/** GET ?sessionId=&seq=&i=: image `i` of the assistant chat's reply `seq` (Tether's reply cards, `reply-image` in PLUS). */
+export function installReplyImage(ctx, assistant) {
+  // Two file reads at a time: each holds up to 20 MiB in the Host (security review 3: 16 parallel reads peaked at 740 MiB).
+  const reading = slots(2);
+  ctx.connection.fetch.register({
+    path: REPLY_IMAGE_PATH, methods: ['GET'], requestBody: 'buffered',
+    fetch: async (request) => {
+      const no = (status, error) => json({ error }, status);
+      const q = new URL(request.url).searchParams;
+      const sessionId = q.get('sessionId'); const seq = q.get('seq'); const at = q.get('i');
+      if (!isText(sessionId) || !/^\d{1,15}$/.test(seq ?? '') || !/^\d{1,3}$/.test(at ?? '')) return no(400, 'bad request');
+      await assistant.ready;
+      if (!assistant.isOn() || sessionId !== assistant.id()) return no(404, 'not found');
+      let events; let cwd; let from;
+      try {
+        const o = await ctx.sessionQuery.observeSession(sessionId, { signal: request.signal, projectionMode: 'none' });
+        try { events = o.events ?? []; cwd = o.header?.cwd; from = Number.isSafeInteger(o.inheritedEventCount) && o.inheritedEventCount > 0 ? o.inheritedEventCount : 0; } finally { o[Symbol.dispose]?.(); }
+      } catch { return no(404, 'not found'); }
+      const k = events.findIndex((e) => e.seq === Number(seq));
+      const reply = events[k];
+      if (k < from || reply?.type !== 'assistant/message' || withdrawn(events)(reply.seq)) return no(404, 'not found');
+      // A relative image is read from the chat's working folder (as its tools wrote it), but the allowed root is the chat's
+      // own folder: a working-directory change cannot widen what the phone reads (security review 1).
+      const image = replyImages(textBlocks(reply.data?.message?.content))[Number(at)];
+      const path = image === undefined ? undefined : replyImagePath(image.dest, dirOf(events, cwd));
+      if (path === undefined) return no(404, 'not found');
+      // A phone that left while this request waited: dsh aborts the request's signal when its connection closes, so the
+      // read is skipped and the two reads at a time go to images that a phone still wants (review 8).
+      const r = await reading(() => (request.signal.aborted ? { status: 404, error: 'not found' } : readReplyImage(path, cwd)));
+      if (r.bytes === undefined) return no(r.status, r.error);
+      return new Response(r.bytes, { headers: { 'content-type': r.type, 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff', 'content-security-policy': "sandbox; default-src 'none'" } });
+    },
+  });
 }
 
 /* The assistant as a bot: three Host parts next to installAssistant.

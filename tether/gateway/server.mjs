@@ -5,6 +5,7 @@ import { createServer as createHttps, request as httpsRequest } from 'node:https
 import { Agent as HttpAgent, createServer as createHttp, request as httpRequest } from 'node:http'
 import { connect as tlsConnect } from 'node:tls'
 import { connect as h2Connect } from 'node:http2'
+import { pipeline, Readable } from 'node:stream'
 import { createHash, createPrivateKey, randomBytes, randomUUID, sign as cryptoSign, timingSafeEqual, X509Certificate } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { execFile, execFileSync, spawn } from 'node:child_process'
@@ -52,6 +53,8 @@ export const PLUS = new Map([
   ['worktrees', ['GET', 'POST']], ['new-session-workspace', ['POST']], ['memory-edit', ['GET', 'POST']], ['memory-history', ['GET', 'POST']], ['memory-export', ['POST']], ['memory-copy', ['GET', 'POST']], ['memory-stale', ['GET']], ['memory-chat', ['GET', 'POST']], ['memory-suggest', ['POST']], ['handoff', ['POST']], ['context', ['GET']],
   ['board-chats', ['GET', 'POST']], ['board-progress', ['GET']], ['secret-answer', ['GET', 'POST']], ['side-chat', ['GET', 'POST']],
   ['issue-report', ['POST']], ['assistant', ['GET']], ['assistant-status', ['GET']], ['assistant-todos', ['GET']],
+  // An image of a Damon reply by its reference (chat, reply seq, index), never by a path: the Host reads the reply.
+  ['reply-image', ['GET']],
 ])
 /** Allow for this chat: an Auto Review ask (`approval/request` with this reason) for a tool that the chat granted. */
 export const AUTO_REVIEW_ASK = 'Auto review denied tool '
@@ -120,6 +123,9 @@ export function tailscaleInfo(bins = TS_BINS) {
   })
 }
 
+/** The request target as a URL, or undefined: `new URL('//', base)` throws, and a throw before the token check would stop
+ * the dsh Host process (dsh's fail-loud handler exits on an unhandled rejection; security review 5). */
+const urlOf = (req) => { try { return new URL(req.url, 'https://x') } catch { return undefined } }
 function reply(res, status, obj) {
   if (res.headersSent || res.destroyed) return
   res.writeHead(status, { 'content-type': 'application/json', 'cache-control': 'no-store' })
@@ -356,7 +362,7 @@ export function createRelay({ host, port, fp, token, ticketTtlMs = 60e3, onUnaut
     const origin = req.headers.origin
     if (origin !== undefined && origin !== `http://127.0.0.1:${own}`) return false
     const site = req.headers['sec-fetch-site']
-    if (site === 'same-site') return req.method === 'GET' && req.headers['sec-fetch-mode'] === 'navigate' && new URL(req.url, 'http://x').pathname === '/'
+    if (site === 'same-site') return req.method === 'GET' && req.headers['sec-fetch-mode'] === 'navigate' && urlOf(req)?.pathname === '/'
     return site === undefined || site === 'same-origin' || site === 'none'
   }
   const ancestors = ["'self'", ...frameAncestors].join(' ')
@@ -372,7 +378,8 @@ export function createRelay({ host, port, fp, token, ticketTtlMs = 60e3, onUnaut
   const UNPAIRED = ['That Mac removed this one, or the pairing is too old.', 'Remove it in Settings → Composer Plus → Remote computers and pair again.']
   async function onRequest(req, res) {
     if (!trusted(req)) return text(res, 403, 'Forbidden')
-    const url = new URL(req.url, 'http://x')
+    const url = urlOf(req)
+    if (url === undefined) return text(res, 400, 'Bad request')
     const ticket = url.searchParams.get('cp-ticket')
     if (ticket !== null) {
       const exp = tickets.get(ticket)
@@ -916,7 +923,8 @@ export function createGateway(opts = {}) {
   async function onRequest(req, res) {
     const ip = req.socket.remoteAddress
     if (!allowReq(ip)) { logAttempt(ip, null, 'refused', 'rate'); return reply(res, 429, { error: 'rate limited' }) }
-    const path = new URL(req.url, 'https://x').pathname
+    const path = urlOf(req)?.pathname
+    if (path === undefined) { fail(ip); return reply(res, 400, { error: 'bad request' }) }
     if (req.method === 'POST' && path === '/pair') return pair(req, res, ip)
     const dev = auth(req)
     if (!dev) { fail(ip); logAttempt(ip, null, 'refused', 'token'); return reply(res, 401, { error: 'unauthorized' }) }
@@ -938,6 +946,19 @@ export function createGateway(opts = {}) {
       res.writeHead(up.status, { 'content-type': up.headers['content-type'] ?? 'application/json' }); res.end(up.body)
     } catch { reply(res, 502, { error: 'DSH host unavailable' }) }
   }
+  // Reply images: at most two relays at a time (security review 4: each answer holds up to 20 MiB in this process until
+  // the phone has it). The next one waits; a free slot passes on directly.
+  let images = 0; const imageWait = []
+  const imageSlot = () => (images < 2 ? void images++ : new Promise(go => imageWait.push(go)))
+  const imageFree = () => { const next = imageWait.shift(); if (next) next(); else images-- }
+  // A phone that stops reading loses its image after this long without progress (security review 5), as the phone's own
+  // 60 s idle wait. A slow phone that keeps reading keeps it: the image goes in parts, so each part that leaves counts.
+  // One large write gives the idle timer of a TLS socket no progress (measured: a steady 4 MiB/s reader was cut).
+  const imageStall = opts.imageStallMs ?? 60e3
+  // A phone that reads slower than this on average (20 MiB in 22 min) loses it too (security review 6: bytes that come in
+  // also reset the idle timer, and a trickle reader held a slot for hours).
+  const imageRate = opts.imageRate ?? 16 << 10
+  const parts = (b, n = 1 << 16) => Readable.from(Array.from({ length: Math.ceil(b.length / n) }, (_, i) => b.subarray(i * n, (i + 1) * n)))
   /** A dsh-composer-plus route (allowlist `PLUS`): the query (GET) or the JSON body (POST) goes to dsh as it is. */
   async function plus(req, res, name) {
     if (!PLUS.get(name)?.includes(req.method)) return reply(res, 403, { error: 'endpoint not allowed' })
@@ -948,16 +969,36 @@ export function createGateway(opts = {}) {
       if (isSwitch(body)) return reply(res, 403, { error: 'endpoint not allowed' })
       body = JSON.stringify(body)
     }
-    // Improve prompt only (a model call that changes nothing): when the phone gives up (time-out, Cancel, a new tap), stop
-    // dsh's request, so the call ends and frees its chat. Every other route runs to its end on the Mac: the phone's first
-    // address gives up after 5 s, and a stopped rollback or delete would leave half a change.
-    const gone = name === 'improve' ? new AbortController() : undefined
+    // Improve prompt and reply images only (they change nothing): when the phone gives up (time-out, Cancel, a new tap),
+    // stop dsh's request, so the call ends and frees its chat or its image slot (review 7: a Host answer that never came
+    // kept the slot after the phone went). Every other route runs to its end on the Mac: the phone's first address gives up
+    // after 5 s, and a stopped rollback or delete would leave half a change.
+    const gone = name === 'improve' || name === 'reply-image' ? new AbortController() : undefined
     if (gone) res.on('close', () => { if (!res.writableFinished) gone.abort() })
+    // A reply image's slot is free when its relay ended and the answer left (or the phone went): both hold the bytes.
+    let done = () => {}
+    if (name === 'reply-image') {
+      // Pipelined behind another answer on this connection (Tether does not pipeline): it has no socket yet, so no timer
+      // can free its slot while that answer is not read (security review 6).
+      if (!res.socket) return req.socket.destroy()
+      await imageSlot()
+      if (res.closed) return imageFree() // the phone gave up while it waited
+      let left = 2; done = () => { if (--left === 0) imageFree() }
+      res.once('close', done)
+    }
     try {
       const up = await upstream.rpc('/api/composer-plus.' + name + new URL(req.url, 'https://x').search, body, req.method, gone?.signal)
-      // An older dsh-composer-plus without this route answers 404: the phone hides the feature.
-      res.writeHead(up.status, { 'content-type': up.headers['content-type'] ?? 'application/json' }); res.end(up.body)
-    } catch { reply(res, 502, { error: 'DSH host unavailable' }) }
+      // An older dsh-composer-plus without this route answers 404: the phone hides the feature. nosniff: an image answer
+      // (reply-image) is read only as its own type.
+      res.writeHead(up.status, { 'content-type': up.headers['content-type'] ?? 'application/json', 'x-content-type-options': 'nosniff' })
+      if (name !== 'reply-image') res.end(up.body)
+      else {
+        res.setTimeout(imageStall, () => res.destroy())
+        const cut = setTimeout(() => res.destroy(), imageStall + up.body.length / imageRate * 1e3).unref()
+        res.once('close', () => clearTimeout(cut))
+        pipeline(parts(up.body), res, () => {})
+      }
+    } catch { reply(res, 502, { error: 'DSH host unavailable' }) } finally { done() }
   }
   /** Remote computers: a paired Mac's request goes to this Mac's dsh as dsh's own page would send it: a loopback Host, an
    * Origin of that address (only when the browser sent one), dsh's cookie and `x-composer-plus-via` (the client then hides
@@ -986,7 +1027,7 @@ export function createGateway(opts = {}) {
   function onUpgrade(req, socket, head) {
     const ip = socket.remoteAddress
     if (!allowReq(ip)) { logAttempt(ip, null, 'refused', 'rate'); return socket.end('HTTP/1.1 429 Too Many Requests\r\nConnection: close\r\n\r\n') }
-    if (!computer && new URL(req.url, 'https://x').pathname !== '/api/remote.mux') return socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n')
+    if (!computer && urlOf(req)?.pathname !== '/api/remote.mux') return socket.end('HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n')
     const dev = auth(req)
     if (!dev) { fail(ip); logAttempt(ip, null, 'refused', 'token'); return socket.end('HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n') }
     if (computer) {
@@ -1131,7 +1172,7 @@ export function createGateway(opts = {}) {
   async function onAdmin(req, res) {
     const a = adminServer.address().port
     if (req.headers.host !== '127.0.0.1:' + a && req.headers.host !== 'localhost:' + a) return reply(res, 403, { error: 'bad host' }) // DNS-rebinding guard
-    const path = new URL(req.url, 'http://x').pathname
+    const path = urlOf(req)?.pathname
     if (req.method === 'GET' && path === '/') { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); return res.end(readFileSync(join(HERE, 'admin.html'))) }
     if (req.method === 'GET' && path === '/state') return reply(res, 200, state())
     if (req.method === 'GET' && path === '/qr.png' && qrReady) { res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-store' }); return res.end(readFileSync(join(dir, 'qr.png'))) }
