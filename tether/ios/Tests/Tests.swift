@@ -2100,6 +2100,14 @@ final class AgentboxIdeasTests: XCTestCase {
         let row = try XCTUnwrap(c.transcript.last { $0.kind == .assistant })
         XCTAssertEqual(replyImages(row.text).map(\.dest), ["/a.png", "/c.png"], "the row text breaks image b")
         XCTAssertEqual(cardImageList(row).map(\.dest), ["/a.png", "/b.png", "/c.png"], "the Host's list: /c.png is image 2")
+        // Review 12: a repeated text block shows once (dropRepeatedText), but the Host counts every block, so the index
+        // of a later image counts the repeated block too.
+        let twice: [J] = [["type": "text", "text": "![x](/x.png)"], ["type": "text", "text": "![x](/x.png)"], ["type": "text", "text": " ![y](/y.png)"]]
+        c.replaySnapshot([["type": "turn/start", "seq": 1, "data": J()], ["type": "assistant/message", "seq": 2, "data": ["message": ["content": twice]]], ["type": "turn/end", "seq": 3, "data": ["reason": ["kind": "completed"]]]])
+        let row2 = try XCTUnwrap(c.transcript.last { $0.kind == .assistant })
+        XCTAssertEqual(row2.text, "![x](/x.png)\n ![y](/y.png)", "the repeated block shows once")
+        XCTAssertEqual(cardImageList(row2).map(\.dest), ["/x.png", "/x.png", "/y.png"], "the Host's list keeps the repeated block")
+        XCTAssertEqual(cardImageList(row2).firstIndex(of: ReplyImage(alt: "y", dest: "/y.png")), 2, "/y.png is image 2 on the Host")
         // ImageIO: a picture at most 1600 px; bytes that are no picture give none.
         let big = UIGraphicsImageRenderer(size: CGSize(width: 2400, height: 600), format: { let f = UIGraphicsImageRendererFormat(); f.scale = 1; return f }()).image { ctx in UIColor.systemBlue.setFill(); ctx.fill(CGRect(x: 0, y: 0, width: 2400, height: 600)) }
         let small = try XCTUnwrap(downsampled(try XCTUnwrap(big.pngData())))

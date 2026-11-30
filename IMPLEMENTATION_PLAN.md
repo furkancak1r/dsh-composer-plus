@@ -314,6 +314,11 @@ test/*.mjs, test/fixtures/*.json, package.json (test:all), .gitignore, IMPLEMENT
   browser-reply-images and browser-reply-pages PASS on 0.2.0-rc.2, 0.2.1-rc.2, 0.2.2-rc.5. The image slot test is red
   on a copy with 4e7ed7cc^'s gateway ("still open") and green on 200440c8. Next: review-guard round 12 on
   `git diff origin/main...HEAD`; merge --no-ff into main only after a clean round.
+- review-guard-r12 (2cc285c5): P1 0, P2 0, P3 0, P4 2 (merge 200440c8 lost and doubled nothing; the image index still
+  names the Host's image with a repeated block). Fixed in the next commit: the `Line.joined` comment says that only the
+  Host counts every block (the Mac card and `text` drop a repeated one); testReplyImagesMatchTheMac has a message with a
+  repeated block (text shows it once, the image list keeps it, /y.png is image 2). iOS 137 tests, 2 skipped, 0 failures;
+  `npm test` exit 0. Next: review-guard round 13 on the new head.
 
 # Error review of 2026-11-27 (branch fix/error-review-20261127, base origin/main cd1ff110)
 

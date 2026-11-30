@@ -544,8 +544,9 @@ struct Line: Identifiable {
     var seq: Int? = nil
     /// Assistant rows only: the event's time (the Damon reply card's clock).
     var time: Date? = nil
-    /// Assistant rows only: the text blocks joined with nothing between them, as dsh, the Mac card and the Host's
-    /// `reply-image` route join them (`text` puts a line break between blocks). The image index counts in this text.
+    /// Assistant rows only: every text block joined with nothing between them, as the Host's `reply-image` route counts
+    /// them (index.js `textBlocks`). Not de-duplicated: `text` and the Mac card drop a repeated block (dropRepeatedText,
+    /// answerText), the Host does not. The image index counts in this text.
     var joined: String? = nil
     /// Assistant rows only: the partial text that a stop or a DSH quit cut (dsh's `interrupted: true`). It shows with its
     /// Stopped mark, as dsh's chat draws it, and is no Damon card: the resumed turn writes the whole reply (2026-11-27).
