@@ -24,7 +24,8 @@ Report: /Users/furkancakir/ai-maintenance/dsh-composer-plus/reports/2026-11-25/r
   Mobile connect/Remote computers code that the approval does not name; written here for a later task.
 - Open steps: 1) alpha.2-only
   FAILs above (not fixed: six-features fix changes behavior; remote-copy needs a test for the new helper shape;
-  dismiss-task cause unknown); 3) dsh 0.2.3-alpha.3: out of scope.
+  dismiss-task cause unknown); 2) P4-3 dshLoginUrl (above); 3) dsh 0.2.3-alpha.3: out of scope.
+- Last passing test command: `npm test` exit 0 at 71b54090 (logs/npmtest-r2fix.txt).
 
 ## Checkpoint (2026-11-30 12:40, second chat, about 150 tool calls: the chat stops here)
 - Commits (local only): 895aa499 docs (13 READMEs + llms.txt: tested on 0.2.2-rc.5 and 0.2.3-alpha.2, 6,172 texts per
