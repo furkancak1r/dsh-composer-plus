@@ -13619,6 +13619,23 @@
           }
         }
       }
+    },
+    "status.openSummary": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open the summary as cards"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Özeti kartlar olarak aç"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
