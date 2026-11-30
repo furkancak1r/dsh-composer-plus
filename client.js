@@ -12844,8 +12844,9 @@ a.cpi-btn{text-decoration:none;color:var(--dsw-alias-state-business-primary,#3b6
      * the assistant chat when another chat finishes or waits. Codex dark theme changes all of dsh's dark colors, so the user
      * picks it (kept in this browser, like the other client-only switches). */
     const OFF_BY_DEFAULT = ['mobileConnect', 'remoteComputers', 'resumeAfterRestart', 'typingCompletion', 'branchTree', 'autoBackup', 'projectMemory', 'plannedSteps', 'assistantNotify', 'advisor', 'codexTheme'];
-    /** Features that a dsh version does itself (`native`) or that cannot work on it (`unsupported`): `detect(locale)` is a
-     * fast check without side effects. When it is true, the feature is off until the user switches it on. */
+    /** Features that a dsh version does itself (`native`) or shows in its Session panel (`sessionPanel`): `detect(locale)`
+     * is a fast check without side effects. When it is true, the feature is off until the user switches it on, and its
+     * Settings row shows `settings.<reason>Note` (each reason needs that key in en, zh and locales/*.json). */
     const NATIVE_FEATURES = {
       // dsh 0.2.2 and later fit the question card themselves: the question folds to a preview with Expand, the answers and
       // Skip/Submit stay in view. Its question dictionary has the Expand label (`question` / `text.expand`).

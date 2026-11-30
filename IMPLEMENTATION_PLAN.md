@@ -2,7 +2,31 @@
 
 Report: /Users/furkancakir/ai-maintenance/dsh-composer-plus/reports/2026-11-25/result.md (Phase 5).
 
-## Last checkpoint (2026-11-30 12:40, second chat, about 150 tool calls: the chat stops here)
+## Last checkpoint (2026-11-30 15:xx, third chat)
+- Approval (Furkan, Assistant chat, 2026-11-30 10:40, Composer Plus part): "Composer Plus'ta dsh 0.2.3 alpha bakımı sürsün:
+  tarayıcı testleri, README ve sürüm numarası güncellensin, ayrı alt ajanda review yapılsın, yalnız yerel dala commit
+  edilsin". Decision (Furkan, 12:40): subagentRunning → B (off by default on dsh 0.2.3+, a note in Settings).
+- Commits (local only): 9b1379c7 decision B (NATIVE_FEATURES `subagentRunning`, reason `sessionPanel`, version from
+  `__DSH_BOOT__.release.version`, prerelease = 0.2.3; `settings.sessionPanelNote` in 13 packs; toggles unit test and
+  browser-subagent-running 0.2.3 branch, both red on 1222049e; docs, release notes); ff5de9c7 README/llms.txt name the
+  three alpha.2-only browser FAILs (review-guard-r1 P3); 5c03473b tether/FEATURES.md row.
+- Browser reruns (once per test on rc.5 and alpha.2, tree 1222049e): table in reports/2026-11-30/result.md "Third chat".
+  alpha.2-only FAIL left: six-features (message-link jump after Redo), dismiss-task ("two failed tasks"), remote-copy
+  (test cannot find dsh 0.2.3's new writeClipboard shape). Environment fixed for the rerun: Playwright 1.58 (headless
+  shell 1208) for the 3 launch tests, MOBILE_PORT=19490/19491.
+- Last passing test command: `npm test` exit 0 at ff5de9c7 tree (logs/npmtest-p3.txt); `PLAYWRIGHT=~/.dsh/local/
+  playwright-mcp/node_modules/playwright PORT=3313 node test/browser-subagent-running.mjs <alpha.2 BIN> <rc.5 BIN>` PASS both.
+- Review round 2: review-guard-r2 stopped without a report; review-guard-r2b (head 5c03473b, without locale data and the
+  LANGUAGE_PACKS line): P1 0, P2 0, P3 0, P4 3: CLEAN, the loop ends. Fixed in the next commit: P4-1 docs say that
+  switching it on in 0.2.3 changes nothing (features.json how ×13 and llms, build:readme); P4-2 NATIVE_FEATURES comment
+  names `native` and `sessionPanel` and the `settings.<reason>Note` key. Not fixed: P4-3 index.js dshLoginUrl takes the
+  first `webserver/entry-url` entry with any token (dsh's own reader also checks origin, path and one token): a change of
+  Mobile connect/Remote computers code that the approval does not name; written here for a later task.
+- Open steps: 1) alpha.2-only
+  FAILs above (not fixed: six-features fix changes behavior; remote-copy needs a test for the new helper shape;
+  dismiss-task cause unknown); 3) dsh 0.2.3-alpha.3: out of scope.
+
+## Checkpoint (2026-11-30 12:40, second chat, about 150 tool calls: the chat stops here)
 - Commits (local only): 895aa499 docs (13 READMEs + llms.txt: tested on 0.2.2-rc.5 and 0.2.3-alpha.2, 6,172 texts per
   pack; build:readme), version 1.34.1, release-notes.json 1.34.1 (13 languages); f14261a1 review-guard-r1 P2 fix
   (client.js useDshPanelBox: a panel hidden by the reply cards (checkVisibility) is not "docked"; MutationObserver on
