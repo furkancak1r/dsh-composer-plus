@@ -1083,6 +1083,9 @@ func downsampled(_ data: Data, side: CGFloat = 1600) -> UIImage? {
                                                                kCGImageSourceShouldCacheImmediately: true, kCGImageSourceThumbnailMaxPixelSize: side] as CFDictionary) else { return nil }
     return UIImage(cgImage: cg)
 }
+/// A reply-image answer that stays the same when the phone asks again: the Host's refusals (404, 413, 415) or a 200 that
+/// is no picture. A 429 of the gateway's rate limit and other short-lived answers are asked again (review 8).
+func lastingRefusal(_ code: Int) -> Bool { [200, 404, 413, 415].contains(code) }
 /// One Markdown image of a reply: its alt text and its destination as written.
 struct ReplyImage: Equatable { let alt: String, dest: String }
 /// index.js `REPLY_IMAGE` (one table: test/fixtures/reply-images.json).
@@ -3981,7 +3984,7 @@ final class Pinner: NSObject, URLSessionTaskDelegate {
         guard let (d, code) = try? await fetchMac(c.percentEncodedPath + "?" + (c.percentEncodedQuery ?? ""), nil, get: true, wait: 60) else { return nil }
         // ImageIO decodes off the main actor (review 3): a 20 MB image must not stop the chat's scrolling.
         let decoded = code == 200 ? await Task.detached(priority: .userInitiated) { downsampled(d) }.value : nil
-        guard code == 200, let i = decoded else { if (400..<500).contains(code) || code == 200 { refusedImages.insert(key as String) }; return nil }
+        guard code == 200, let i = decoded else { if lastingRefusal(code) { refusedImages.insert(key as String) }; return nil }
         imageCache.setObject(i, forKey: key)
         return i
     }

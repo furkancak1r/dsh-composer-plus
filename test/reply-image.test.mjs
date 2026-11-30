@@ -127,8 +127,9 @@ try {
   }
 
   // The route: the phone names a reply and an image index; the Host reads the reply's text from the chat log.
-  const routes = new Map(); const chats = new Map(); let on = true;
+  const routes = new Map(); const chats = new Map(); let on = true; let gate;
   const ctx = { connection: { fetch: { register: (r) => routes.set(r.path, r) } }, sessionQuery: { observeSession: async (id) => {
+    await gate;
     const s = chats.get(id); if (s === undefined) throw new Error('unknown session');
     return { header: s.header, events: s.events, inheritedEventCount: s.inherited ?? 0, [Symbol.dispose]() {} };
   } } };
@@ -187,6 +188,14 @@ try {
   await status({ sessionId: 'damon', seq: '30', i: '0' }, 404, 'a reply that names a path with .. out of the folder');
   await status({ sessionId: 'damon', seq: '30', i: '1' }, 404, 'a reply that names a path with .. that stays inside');
   assert.equal((await get({ sessionId: 'damon', seq: '30', i: '2' })).status, 200, 'the same image without ..');
+  // Review 8: the phone leaves while its request waits (dsh aborts the request's signal when the connection closes): the
+  // Host reads no file for it.
+  let open; gate = new Promise((r) => { open = r; });
+  const left = new AbortController();
+  const asked = routes.get(REPLY_IMAGE_PATH).fetch(new Request(`http://dsh.test${REPLY_IMAGE_PATH}?sessionId=damon&seq=30&i=2`, { signal: left.signal }));
+  left.abort(); gate = undefined; open();
+  assert.equal((await asked).status, 404, 'no file read for a request that dsh stopped');
+  assert.equal((await get({ sessionId: 'damon', seq: '30', i: '2' })).status, 200, 'the next request reads its image');
   on = false;
   await status({ sessionId: 'damon', seq: '2', i: '0' }, 404, 'Assistant switched off');
   console.log('reply-image: ok');

@@ -11631,7 +11631,9 @@ export function installReplyImage(ctx, assistant) {
       const image = replyImages(textBlocks(reply.data?.message?.content))[Number(at)];
       const path = image === undefined ? undefined : replyImagePath(image.dest, dirOf(events, cwd));
       if (path === undefined) return no(404, 'not found');
-      const r = await reading(() => readReplyImage(path, cwd));
+      // A phone that left while this request waited: dsh aborts the request's signal when its connection closes, so the
+      // read is skipped and the two reads at a time go to images that a phone still wants (review 8).
+      const r = await reading(() => (request.signal.aborted ? { status: 404, error: 'not found' } : readReplyImage(path, cwd)));
       if (r.bytes === undefined) return no(r.status, r.error);
       return new Response(r.bytes, { headers: { 'content-type': r.type, 'cache-control': 'private, no-store', 'x-content-type-options': 'nosniff', 'content-security-policy': "sandbox; default-src 'none'" } });
     },

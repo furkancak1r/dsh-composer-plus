@@ -262,6 +262,16 @@ test/*.mjs, test/fixtures/*.json, package.json (test:all), .gitignore, IMPLEMENT
   - Open steps: review-guard round 8 (separate subagent) on `git diff origin/main...HEAD` until a round has no P1/P2,
     then a clean review-guard round; fetch/merge origin/main if it moved; merge --no-ff into main (main worktree),
     npm test, push main, CI.
+- 2026-11-30 11:4x: review-guard-r8 (1aa9b202): P1 0, P2 0, P3 0, P4 2. Slot accounting in `plus()`, the new test, the
+  Host route's security and the repo rules checked with no defect. Both P4s fixed in the next commit:
+  (1) index.js `installReplyImage`: a request that dsh aborted while it waited for a read place (dsh-client-connection
+  `bridge` aborts `request.signal` on the connection's close; checked in 0.2.0-rc.2, 0.2.1-rc.2, 0.2.2-rc.5) reads no
+  file. Test in reply-image.test.mjs: red on a copy with 1aa9b202's index.js (200 !== 404), green now.
+  (2) Core.swift `lastingRefusal`: only 200 (no picture), 404, 413 and 415 keep an image refused until the app starts
+  again; a 429 of the gateway's rate limit is asked again. Check in testReplyImageUsesOneAddress.
+  - Last passing (round-8 fixes): `npm test` exit 0; iOS 134 tests, 2 skipped, 0 failures; browser-reply-images and
+    browser-reply-pages PASS on 0.2.0-rc.2, 0.2.1-rc.2, 0.2.2-rc.5.
+  - Next: review-guard round 9 (separate subagent) on the final diff; merge only after a clean round.
 
 # Kararlar: "third eye" suggestion cards (branch feat/decisions-window-suggestion-cards, 2026-11-27)
 

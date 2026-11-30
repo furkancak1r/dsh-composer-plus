@@ -2100,6 +2100,8 @@ final class AgentboxIdeasTests: XCTestCase {
         let img = await c.replyImage("damon", seq: 3, index: 0)
         XCTAssertNil(img)
         XCTAssertEqual(c.lastFail?.components(separatedBy: "\n").count, 1, "one address: \(c.lastFail ?? "nil")")
+        // Review 8: only the Host's refusals and bytes that are no picture are kept; a rate limit (429) is asked again.
+        XCTAssertEqual([200, 404, 413, 415, 400, 401, 403, 429, 502].filter(lastingRefusal), [200, 404, 413, 415])
     }
 
     /// Assistant callouts: a quote that starts with a marker is one box (its later quote lines too); [!DETAILS] keeps its
