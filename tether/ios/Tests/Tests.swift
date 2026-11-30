@@ -548,6 +548,24 @@ final class CoreTests: XCTestCase {
         XCTAssertNil(c.assistantId); XCTAssertFalse(c.showsAssistantWelcome)
     }
 
+    /// Error review of 2026-11-27 (09:51; also 2026-11-16 and 2026-11-23): one assistant message [reasoning, text, text] with
+    /// the same text twice showed the answer twice. The same text block right after itself (after trim) shows once; other
+    /// texts stay. The Mac's client.js answerText (test/reply-cards.test.mjs).
+    @MainActor func testRepeatedTextBlockShowsOnce() {
+        let answer = "**Rapor hazır.** " + String(repeating: "Ayrıntı. ", count: 200)
+        let c = Client()
+        c.apply(["type": "assistant/message", "seq": 3, "data": ["message": ["content": [["type": "reasoning", "text": "hmm"], ["type": "text", "text": answer], ["type": "text", "text": answer]]]]])
+        XCTAssertEqual(c.transcript.filter { $0.kind == .assistant }.map(\.text), [answer])
+        // One table with the Mac (test/fixtures/repeated-text.json: client.js answerText, index.js onceText; review 4).
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../test/fixtures/repeated-text.json")
+        guard let data = try? Data(contentsOf: url), let cases = (try? JSONSerialization.jsonObject(with: data) as? J)?["cases"] as? [J] else { return XCTFail("repeated-text.json") }
+        XCTAssertGreaterThanOrEqual(cases.count, 8)
+        for t in cases {
+            let blocks = (t["blocks"] as? [String] ?? []).map { b -> J in b == "think" ? ["type": "reasoning", "text": "hmm"] : ["type": "text", "text": b] }
+            XCTAssertEqual(contentText(dropRepeatedText(blocks)), (t["kept"] as? [String] ?? []).joined(separator: "\n"), "\(t["blocks"] ?? "")")
+        }
+    }
+
     @MainActor func testReasoningSessionModelAndGroups() {
         let md = transcriptMarkdown([Line(kind: .user, text: "hi"), Line(kind: .tool, text: "ls"), Line(kind: .assistant, text: "hello")], title: "T")
         XCTAssertEqual(md, "# T\n\n## You\n\nhi\n\n## Assistant\n\nhello\n")
@@ -2055,6 +2073,20 @@ final class AgentboxIdeasTests: XCTestCase {
     }
     private let opts = "Done.\n\n## Options\n1. Merge it\n2. Add a test (recommended)\n   with a fixture"
 
+    /// Review 2 of 2026-11-27: one message with the same text block twice reads as one text in the Approve button and the
+    /// option buttons too (the Mac's answerText): a closing fence at the end of the first copy stays a closing fence.
+    func testRepeatedTextBlockOffersOnce() {
+        let ask = "Onaylıyorum: feature/x dalını origin'e push et."
+        let blk = "Hazır.\n\n```onay\n\(ask)\n```"
+        let twice = { (text: String) -> [J] in
+            var t = self.turn(1, "a", nil)
+            t.insert(["type": "assistant/message", "seq": 3, "data": ["message": ["content": [["type": "text", "text": text], ["type": "text", "text": text]]]]], at: 2)
+            return t
+        }
+        XCTAssertEqual(chatApprovals(twice(blk))?.sentences, [ask], "one closed block")
+        XCTAssertEqual(chatOffer(twice(opts))?.options.map(\.label), ["Merge it", "Add a test"], "one option list")
+    }
+
     /// Which answer offers its options: the newest finished turn still in the chat, not a fork's inherited answer.
     func testChatOffer() {
         let two = turn(1, "hi", "Hi.") + turn(10, "fix it", opts)
@@ -2934,6 +2966,9 @@ final class PushTextTests: XCTestCase {
                 }
             XCTAssertEqual(damonWords(log, reason: "completed"), t["push"] as? String, "\(steps)")
         }
+        // Item C of 2026-11-27 (review 1): a message with two identical text blocks pushes its text once (test/quiet-replies.test.mjs).
+        let twice = ev("assistant/message", ["message": ["content": [["type": "reasoning", "text": "Look."], ["type": "text", "text": "**Rapor hazır.** Ayrıntı."], ["type": "text", "text": "**Rapor hazır.** Ayrıntı."]]]])
+        XCTAssertEqual(damonWords([ev("turn/start"), twice], reason: "completed"), "**Rapor hazır.** Ayrıntı.")
         // A failed turn: the DSH error alert only. A stopped turn: its words, never a partial text or [quiet].
         let cut = ev("assistant/message", ["interrupted": true, "message": ["content": [["type": "text", "text": "Half a sent"]]]])
         XCTAssertNil(damonWords([ev("turn/start"), ev("assistant/message", ["message": ["content": [["type": "text", "text": "Deploy failed."]]]])], reason: "error"))

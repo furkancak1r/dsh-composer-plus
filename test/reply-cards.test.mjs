@@ -117,6 +117,21 @@ const chatOf = (nodes) => ({ nodes: new Map(nodes.map((n) => [n.key, n])) });
   const askImg = chatOf([step(1, 0, 10, [txt('Senden: şu ekrana bak ![Ekran](</a/b.png>)'), tool]), step(1, 1, 12, [txt('Bitti.')]), tail(1, 12)]);
   assert.deepEqual(replyCardsOf(askImg).map((c) => c.seq), [10, 12], 'a Senden line with an image next to a tool call is a card');
 }
+// Error review of 2026-11-27 (09:51; also 2026-11-16 and 2026-11-23): one message [reasoning, text, text] with the same
+// text twice showed the answer twice. The same text block right after itself (after trim) shows once; one with other text,
+// or the same text after another text, stays. Tether's dropRepeatedText (Tests.swift testRepeatedTextBlockShowsOnce).
+{
+  const answer = `**Rapor hazır.** ${'Ayrıntı. '.repeat(200)}`;
+  const twice = replyCardsOf(chatOf([step(1, 0, 10, [{ kind: 'reasoning', text: 'düşünce' }, txt(answer), txt(answer)]), tail(1, 10)]));
+  assert.deepEqual(twice.map((c) => c.text), [answer.trim()], 'two identical text blocks: one card with the text once');
+  // One table for the Mac's answerText, the Host's onceText (test/quiet-replies.test.mjs) and Tether's dropRepeatedText
+  // (review 4: tether/AGENTS.md parity rule).
+  for (const { blocks, kept } of JSON.parse(read('test/fixtures/repeated-text.json')).cases) {
+    const want = kept.join('').trim();
+    const cards = replyCardsOf(chatOf([step(1, 0, 10, blocks.map((b) => (b === 'think' ? { kind: 'reasoning', text: 'düşünce' } : txt(b)))), tail(1, 10)]));
+    assert.deepEqual(cards.map((c) => c.text), /^\[quiet\]$/i.test(want) ? [] : [want], `repeated-text table: ${JSON.stringify(blocks)}`);
+  }
+}
 
 // replyParts.
 {

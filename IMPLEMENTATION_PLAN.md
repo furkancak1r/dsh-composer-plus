@@ -1,3 +1,156 @@
+# Error review of 2026-11-27 (branch fix/error-review-20261127, base origin/main cd1ff110)
+
+Objective: Furkan's daily task (2026-11-11): "her günün sonunda hangi hataları yaptın ve nasıl önlenebilirdi kalıcı olarak
+onların düzeltmesini yapmanı istiyorum". Seven fixes, each narrow, each with a test that is red on origin/main and green here.
+Standing approval: push the branch, merge into main and push main after a clean review-guard (Damon runs it in another
+agent). Not in scope: live copy, release, tag, npm publish, DSH restart, other repositories.
+
+## Items (all done in code and tests)
+- A. Merge gate line (index.js MERGE_MAIN_LINES.after_review) follows Damon's review rule: a round with a P1 or P2 finding
+  gets another round; merge when the newest round has no P1/P2, its P3/P4 findings are fixed and the tests pass. The small
+  work case stays one round (the line asks for a second round only after a P1/P2). Docs: docs/features.json, llms.txt.
+  Test: test/assistant.test.mjs ("the merge line of the review rule").
+- B. Hidden note (installAssistantGuards): an answer that refers to the code or onay block of the previous answer
+  (blockRef, BLOCK_REF) while that answer has no such fence (previousHasBlock). Test: assistant-guards item 6.
+- C. One message with two identical text blocks shows once: client.js answerText (reply cards and the checks that read the
+  text), Tether dropRepeatedText (chat lines). fix/duplicate-reply-cards (2bc30fcb) does not have this rule (checked its
+  diff). dsh's own chat rows still draw each block (ponytail note). Tests: test/reply-cards.test.mjs, iOS
+  CoreTests.testRepeatedTextBlockShowsOnce.
+- D. approveRuleNote → approveAdvice: an onay block with an SQL step that is not read-only. Test: approve-button.
+- E. Hidden note: the last "Senden:" line gives a hands-on step (HANDS_ON) and the answer gives no reason why an agent
+  cannot (AGENT_CANNOT). Test: assistant-guards item 7.
+- F. Hidden note: a subagent-settled notice or an agent-message with a "Not verified"/"Doğrulanmadı" line, once per report
+  (dsh 0.2.2-rc.5 dsh-subagent createSettlementMessage gives the closing text in the notice). Test: assistant-guards item 8.
+- G. approveAdvice: an onay block that names the Composer Plus live copy without release/sürüm/npm. Test: approve-button.
+
+## Checks
+- Red on origin/main: a detached copy of origin/main with the four new test files: assistant-guards items 6-8 FAIL,
+  approve-button, reply-cards and assistant exit 1. Mutations (each rule removed alone in that copy): all red.
+- Green: node test/assistant-guards.test.mjs, approve-button, reply-cards, assistant; npm test (see last checkpoint).
+
+## Review 1 (on 51333eef: P1 0, P2 2, P3 5, P4 1; all fixed)
+- D: only a step done with SQL ("SQL ile", "SQL'le", "SQL üzerinden"); any word that starts with "oku" is read only; five
+  code-change blocks that only name SQL are negative tests. B: no bare "blok"; fences inside a callout or a list item
+  count; no note on an answer that gives the block itself. G: "değil", "hariç", "dokunmadan", "sonra", "ayrı" in the next
+  three words keep the live copy out. E: more reasons (yapamaz, çalıştıramaz, erişemez, erişimi yok, AUTO REVİEW case,
+  Sorgu Yöneticisi). A: "P0, P1 or P2". F: an empty "Not verified" part gets no note. Push words (damonPushWords, Tether
+  damonWords) read two identical text blocks once.
+- Red: the new tests on 51333eef fail (assistant-guards items 6-8, approve-button, assistant, quiet-replies); each fix put
+  back alone fails its test. Green: npm test exit 0, build-docs --check exit 0, iOS 131 tests 0 failures.
+
+## Review 2 (on 1c6aa118: P0 0, P1 0, P2 1, P3 5, P4 3; all fixed)
+- E: a step with "gönder…" or "DSH'yi yeniden başlat…" is the user's (USER_STEP). B: a block word before "yoktu", "yok",
+  "vermedim", "vermemiştim", "değil" is no reference; only a fence whose info string is not onay is a code block. G:
+  "sonra" is no exclusion; "yayımla…/yayınla…" is the release. D: a block with a code target (main'e alın…, push, merge,
+  commit, dalı) gets no SQL note. The Host's onay note (onceText) and Tether's chatApprovals and chatOffer read two
+  identical text blocks once. F: (none), N/A, "Nothing to report.", "- None found." and an empty section before a heading
+  are empty; NOTHING is linear (50k marks: before 6-12 s, now under 100 ms).
+- Red: the new tests on 1c6aa118 fail; each fix put back alone fails its test (iOS too).
+- iOS: the iOS 26.5 simulators (iPhone 17, iPhone 17e) refuse to launch the app since ~21:54 ("Busy: Application failed
+  preflight checks"), also with test-without-building and without parallel tests; build-for-testing succeeds. The suite
+  ran on "Tether iOS27" (3853EB79…, iOS 27.2): 132 tests, 0 failures, 2 skipped.
+
+## Review 3 (on 18bebf8e: P0 0, P1 0, P2 1, P3 2, P4 4; all fixed in code and tests)
+- D: "sorgula", "listele", "kontrol edil", "karşılaştır" count as read only (P2); code target in Turkish upper case
+  (ma[iı]n, comm[iı]t). E: USER_STEP also takes any Outlook step and "DSH… yeniden/kapat…"; the suffix after "dsh" is at
+  most 8 characters (an open `\S*` took 3 s on 150,000 characters). C: the Host's runTexts (quietRun, runReply) uses
+  onceText and the client's quietStep uses answerText, so two `[quiet]` blocks are quiet. F: NOTHING reads only the line
+  start; "of", "but", "except" after the word make a claim. G: the release note needs "güncelle…", "kopyala…" (not
+  "kopyaları") or "eşitle…". B: "kullanmadım", "olmadığı", "bulunmuyordu", "eksikti" are negations.
+- Red: the new tests on 18bebf8e fail (approve-button, assistant-guards, quiet-replies); 12 mutations (each fix put back
+  alone) fail. Green: npm test exit 0, build-docs --check exit 0. No Swift change.
+- Not done: docs/features.json `llms` text and llms.txt for these rules. Auto review denied the edit of
+  docs/features.json with `npm run build:readme`; the docs still describe the rules of review 2.
+
+## Review 4 (on d0703027: P0 0, P1 0, P2 1, P3 5, P4 4; all fixed except the docs item)
+- D: the SQL note only with a write verb in the words right after "SQL ile/…" (sqlWrite: at most 6 words, up to a
+  punctuation mark, "ve" or the first converb; aktif/pasif only as a change of state; INSERT in Turkish lower case); the
+  read-verb list is gone. Code target: "main'e al…/birleş…", "dalı/dalını". G: a version number (1.34.0, v1.34.0) is the
+  release. B: a block word whose rest of sentence (at most 120 characters) has a negative form (NEGATED: yok, değil,
+  eksik but not eksiksiz, -madı/-medi, -mamış/-memiş, -mıyor) is no reference. E: token, anahtar are reasons; USER_STEP
+  takes up to two words between "dsh…" and yeniden/tekrar/restart/kapat. F: HİÇBİRİ counts. handsOnStep reads the last
+  "Senden:" line once (100k lines: 3.6 s before). onceText moved above the damonPushWords comment.
+- C parity: test/fixtures/repeated-text.json, read by test/reply-cards.test.mjs (answerText), test/quiet-replies.test.mjs
+  (onceText: runReply, quietRun; client quietStep) and iOS CoreTests.testRepeatedTextBlockShowsOnce (dropRepeatedText).
+- Red: approve-button and assistant-guards fail on d0703027; 15 mutations fail (also answerText, onceText and, on iOS,
+  dropRepeatedText with the table). Green: npm test 0, build-docs --check 0, iOS 132 tests 0 failures on "Tether iOS27"
+  (the first full run had 1 failure in testPutShowsNewText, "the keyboard stays open", a UI timing test that this branch
+  does not touch; it passed alone and in a full rerun).
+
+## 2026-11-30 (Furkan's approval of 2026-11-30: commit, review, merge into main when clean)
+- Review 4 fixes committed (58ba86c0) after `npm test` exit 0.
+- Docs: the `llms` texts of `assistant` (B negation, E user steps and reasons, F empty forms), `approveButton` (SQL write
+  verb, code target forms, live copy update verbs, version number) and `assistantReplyCards` (readers of the text once,
+  the shared table) now describe the code; `npm run build:readme`, `build-docs --check` exit 0.
+
+## 2026-11-30 merge and review 5
+- Merge c5749129: origin/main 8ca1ed48, 4 conflicts resolved by hand with the edit tool (tether/FEATURES.md and
+  docs/features.json: the assistantReplyCards row and llms text keep both sides; Core.swift: dropRepeatedText with the
+  interrupted flag; llms.txt from `npm run build:readme`). `npm test` exit 0 on c5749129 (a first run failed once in
+  test/unread.test.mjs:106, a timing test that the merge does not touch; 5 runs alone and the full rerun passed).
+- Review 5 (separate subagent, on c5749129: P0 0, P1 0, P2 0, P3 2, P4 3; the merge resolution lost nothing):
+  - Fixed: lastReply reads two identical text blocks once (onceText); a participle (-An, -mIş) before another word in
+    an SQL step does not count as a write; grup, ekip, kayıp, kulüp end no SQL step; this plan record.
+  - Version number rule (P4, after Furkan's typed approval of 2026-11-30): a version is three parts of at most 3 digits
+    and not two parts of exactly 3 digits, so a date (30.11.2026, 1.12.2026), an IP address (192.168.2.245, 10.0.0.1)
+    and a thousands number (1.000.000) are no release; 1.34.0, v0.2.3-alpha.1, 0.2.2-rc.5 still are. Tether has no copy
+    of this rule. Test rows in test/approve-button.test.mjs: red on the old rule (5 of 7 wrong rows), green now.
+  - Committed 2c2056c9 after `npm test` exit 0.
+
+## Review 6 (separate subagent, on 2c2056c9: P0 0, P1 0, P2 0, P3 1, P4 2; all fixed; merge c5749129 lost nothing)
+- P3: the participle rule of review 5 also hid active participles that write ("SQL ile stok güncelleyen sorgu
+  çalıştırılsın"). Now only a passive participle (-nAn, -IlAn, -mIş) before another word is left out; active ones and
+  -ken count.
+- P4: "npm test" is no release. A time with seconds, a section number and a version of another product still count as
+  the release (ponytail note).
+- P4: sahip, kalıp, group, backup, lookup, setup end no SQL step; other -Ip/-Up nouns still do (ponytail note).
+- Red: the new rows fail with the old rules put back (checked in place, then restored); green now.
+- Committed d1fac547 after `npm test` exit 0.
+
+## Review 7 (separate subagent, on d1fac547: P0 0, P1 0, P2 0, P3 2, P4 4; all fixed)
+- P3: -mAdAn ("değiştirmeden") names no write again; "aktif eden/ederek" is a write (`e[dt]`).
+- P4: before another word of the step, -nAcAk, -nAnlAr…, -mAyAn and -DIğI name the rows (the step is cut at "ve" first,
+  so "kayıtlar silinecek ve rapor yazılacak" is a write); temizle, kaldır, sıfırla, truncate, drop are writes; the nouns
+  yazı, yazışma, yazıcı, eklenti, "güncelleme tarihi" and names such as updated_at are no write; "takip" ends no step;
+  "npm run/ci/install/pack" is no release.
+- Red: the new rows fail on d1fac547 (first: "SQL ile hesabı aktif eden sorgu çalıştırılsın"); green now.
+- Committed 889688f0 after `npm test` exit 0.
+
+## Review 8 (separate subagent, on 889688f0: P0 0, P1 0, P2 0, P3 1, P4 3; all fixed; each was a case 889688f0 made worse)
+- P3: a participle before "ve" names the rows again ("eklenen ve silinen kayıtlar sayılsın"); only -nAcAk needs another
+  word of the step after it.
+- P4: -mAdAn before "önce" is a write ("kaydı silmeden önce yedek alınsın"); "updatelensin", "ınsertler" are writes
+  again (only a snake_case name or a digit after the word is refused); "npm package" is a release again (`pack(?!age)`).
+- Accepted limits (reviewer's list, no priority): "last_update", "aktif etiketler", "yazılar", "güncellemeler",
+  "silinecekler", participles joined by a comma, "npm i".
+- Red: the new rows fail with the 889688f0 code lines put back (first: "kaydı silmeden önce yedek alınsın"); green now.
+- Committed 5eb3af38 after `npm test` exit 0.
+
+## 2026-11-30 merge of origin/main 221bbac3 (00ee2975) and review 9
+- origin/main moved to 221bbac3 (feat/summary-project-cards). Merge 00ee2975: 3 conflicts resolved by hand with the edit
+  tool (IMPLEMENTATION_PLAN.md: both sections kept; tether/FEATURES.md: main's assistantTodos row and the branch's
+  two-identical-blocks sentence in assistantReplyCards; llms.txt from `npm run build:readme`). `npm test` exit 0 before
+  the merge commit.
+- Review 9 (separate subagent, on 00ee2975: P0 0, P1 0, P2 0, P3 0, P4 2; the merge lost nothing; both fixed, each was a
+  case that 5eb3af38 made worse):
+  - an English write word inside a name (SAP's UpdateDate, dropdown) is no write; only a Turkish -lA/-lAr suffix after it
+    ("updatelensin", "ınsertler") still writes;
+  - "son/ilk güncellemeden önce" is a time, not a write.
+  - Red: the new rows fail on 00ee2975 (first: "SQL ile OITM UpdateDate alanı okunsun"); green now.
+- Accepted limits (reviewer's list): "-mAdAn evvel", another word between "son" and "-mAdAn önce", a name that starts
+  with a write word and "le/la" (UpdateLevel).
+
+## Open
+- Review round 10 on the new head (rule: repeat until a round is clean), then merge into main (--no-ff) and push; CI.
+
+## Last checkpoint (2026-11-27 ~19:40, first commit of this branch)
+- Last passing: `npm test` exit 0 (scripts/test.mjs, empty DSH_HOME/HOME); `node scripts/build-docs.mjs --check` exit 0;
+  iOS `xcodebuild … -destination 'platform=iOS Simulator,id=78433038-4CF1-45AC-8B35-0CBEC96CC8CB' test` (iPhone 17, iOS
+  26.5; the "iPhone 17 Pro" name resolves to OS:latest 27.2, where it does not exist): 131 tests, 0 failures, 2 skipped.
+- iOS red: testRepeatedTextBlockShowsOnce with the old call site: 2 failures; green with dropRepeatedText.
+- Semgrep (no repo hook; `semgrep scan --config p/javascript`): 0 findings on index.js and client.js, also 0 on origin/main.
+- Not pushed, not merged: Damon runs review-guard first.
+
 # Summary as project cards in a centered window (branch feat/summary-project-cards, 2026-11-27)
 
 Source: Furkan, 2026-11-27 (relayed by Damon): "özet de kartlar gibi olsun ortada açılsın her proje için ayrı bir kart
