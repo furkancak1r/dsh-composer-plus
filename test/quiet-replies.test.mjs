@@ -218,6 +218,18 @@ for (const { steps, push } of JSON.parse(readFileSync(new URL('./fixtures/quiet-
   const nodes = new Map([['note', { key: 'note', kind: 'context', location: { kind: 'step', turn: { turn: 1 } }, data: { source: { kind: 'composer-plus-assistant-news' } } }],
     ['s0', { key: 's0', kind: 'assistant-step', data: { turn: 1, step: 1, blocks: [{ kind: 'text', text: '[quiet]' }, { kind: 'text', text: '[quiet]' }] } }]]);
   assert.deepEqual(newsRowKeys({ nodes }), ['note'], 'client: two [quiet] blocks are a quiet turn'); }
+// The shared table of repeated text blocks (test/fixtures/repeated-text.json; client.js answerText, Tether dropRepeatedText):
+// the Host's runReply and quietRun (onceText) and the client's quiet rule (quietStep) read each message once.
+for (const { blocks, kept } of JSON.parse(readFileSync(new URL('./fixtures/repeated-text.json', import.meta.url), 'utf8')).cases) {
+  const text = kept.join('').trim(); const quiet = quietReply(text); const label = JSON.stringify(blocks);
+  const events = [{ seq: 0, type: 'turn/start' }, { seq: 1, type: 'user/message', data: { source: { kind: 'composer-plus-assistant-news' }, content: [block('news')] } },
+    { seq: 2, type: 'assistant/message', data: { message: { content: blocks.map(block) } } }, { seq: 3, type: 'turn/end', data: { reason: { kind: 'completed' } } }];
+  assert.equal(runReply(events), quiet ? '' : text, `Host runReply: ${label}`);
+  assert.equal(quietRun(events), quiet, `Host quietRun: ${label}`);
+  const nodes = new Map([['note', { key: 'note', kind: 'context', location: { kind: 'step', turn: { turn: 1 } }, data: { source: { kind: 'composer-plus-assistant-news' } } }],
+    ['s0', { key: 's0', kind: 'assistant-step', data: { turn: 1, step: 1, blocks: blocks.map(block).map((b) => ({ kind: b.type, text: b.text })) } }]]);
+  assert.equal(newsRowKeys({ nodes }).includes('note'), quiet, `client quietStep: ${label}`);
+}
 // The notification body never shows `[quiet]` (dsh's turnOutline keeps the turn's last text, also after a real reply).
 const tr = (k) => k;
 for (const reply of ['[quiet]', ' [QUIET] ']) assert.equal(attentionBody('done', undefined, reply, tr), 'notify.done', JSON.stringify(reply));

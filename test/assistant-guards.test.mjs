@@ -447,10 +447,16 @@ await check('item 6: a reference to a block of the previous answer that it does 
     'Önceki yanıtımdaki ayrıntı bloğunda her şey var.', 'Önceki yanıtımda hesap bloke oldu dedim.', 'Önceki yanıtta yol blokajı vardı.', 'Önceki yanıttaki bloğu kopyala.',
     // Review 3 (P4): more corrections that say the block was not there.
     'Önceki yanıtımda kod bloğu kullanmadım.', 'Önceki yanıtımda onay bloğu olmadığı için buton çıkmadı.', 'Önceki yanıtımda kod bloğu bulunmuyordu.',
-    'Önceki yanıtımdaki onay bloğu eksikti.']) {
+    'Önceki yanıtımdaki onay bloğu eksikti.',
+    // Review 4 (P3): any negative form in the rest of the sentence.
+    'Önceki yanıtımda kod bloğu yazmadım.', 'Önceki yanıtımda kod bloğu yer almıyordu.', 'Önceki yanıtımda onay bloğu paylaşmamıştım.',
+    'Önceki yanıtımda bir kod bloğu aslında yoktu.']) {
     assert.equal(host.blockRef(text), undefined, `not a reference: ${JSON.stringify(text)}`);
   }
-  for (const [text, onay] of [['Bir önceki yanıtımdaki kod bloğunda', false], ['önceki yanıttaki kod bloğunu kopyala', false], ['Önceki yanıtımda verdiğim onay bloğuna bas', true], ['ÖNCEKİ YANITIMDAKİ KOD BLOĞU', false]]) {
+  // Review 4: a negative form after the sentence end does not count; the first reference without one wins.
+  { const t = performance.now(); host.blockRef(`${'önceki yanıtımdaki kod bloğu yoktu '.repeat(20000)}`); assert.ok(performance.now() - t < 300, 'many negated references stay fast'); }
+  for (const [text, onay] of [['Önceki yanıtımdaki kod bloğunu kopyala. Hata yok.', false], ['Önceki yanıtımdaki kod bloğu eksiksiz, kopyala.', false], ['Önceki yanıtımda kod bloğu yoktu, önceki yanıtımdaki onay butonuna bas.', true],
+    ['Bir önceki yanıtımdaki kod bloğunda', false], ['önceki yanıttaki kod bloğunu kopyala', false], ['Önceki yanıtımda verdiğim onay bloğuna bas', true], ['ÖNCEKİ YANITIMDAKİ KOD BLOĞU', false]]) {
     assert.equal(host.blockRef(text)?.onay, onay, `a reference: ${text}`);
   }
   { const t = performance.now(); host.blockRef(`${'önceki yanıtımdaki '.repeat(20000)} x`); assert.ok(performance.now() - t < 300, 'a long text stays fast'); }
@@ -489,11 +495,17 @@ await check('item 7: a hands-on "Senden:" step that an agent can do', async () =
     // Review 3 (P3): any step in Outlook, and a DSH restart or quit in other forms.
     "Senden: Outlook'ta yeni maile yapıştır.", "Senden: Maili Outlook'a yapıştır, konuyu ekle ve yolla.", "Senden: DSH'yi kapatıp açtıktan sonra yeni kartı dene.",
     "Senden: DSH yeniden başlayınca Damon'u dene.", "Senden: dsh'ı yeniden başlatıp dene.",
+    // Review 4 (P3): a token or key of the user, and a DSH restart with words between.
+    "Senden: GitHub token'ını Terminal'e yapıştır.", "Senden: API anahtarını dosyaya ekle.", "Senden: DSH'yi bir kez yeniden başlatıp dene.",
+    "Senden: DSH uygulamasını tamamen kapatıp açınca dene.", "Senden: dsh'yi tekrar başlatıp dene.", 'Senden: DSH restart sonrası Terminal\'de dene.',
     'Senden bir şey gerekmiyor.', '```text\nSenden: Terminal\'e yapıştır.\n```', '> Senden: dosyayı kaydet.',
     "Senden: Terminal'e yapıştır.\n\nSenden: onay butonuna bas."]) {
     say('damon', text);
     assert.deepEqual(notesOf(await step('damon')), [], `no note: ${JSON.stringify(text)}`);
   }
+  // Review 4 (P4): many "Senden:" lines: the last one is read once.
+  { const t = performance.now(); assert.equal(host.handsOnStep(`${'Senden:\n\n'.repeat(100000)}x`), undefined);
+    assert.ok(performance.now() - t < 300, `100k Senden lines stay fast (${Math.round(performance.now() - t)} ms)`); }
   // Review 3: the DSH suffix is bounded, so a long step stays fast.
   { const t = performance.now(); assert.ok(host.handsOnStep(`Senden: Terminal'e yapıştır ${'dsh'.repeat(50000)}`) !== undefined);
     assert.ok(performance.now() - t < 100, `a long step stays fast (${Math.round(performance.now() - t)} ms)`); }
@@ -529,7 +541,9 @@ await check('item 8: an agent report with a "Not verified" part', async () => {
     // Review 2 (P4): more empty forms, and an empty section before the next heading.
     'Not verified: (none)', '## Not verified\nN/A', '## Not verified\nNothing to report.', '## Not verified\n- None found.', '## Not verified\n\n## Next steps\n- Run the tests.',
     // Review 3 (P4): the word at the line start is enough.
-    'Not verified: none, each claim has its test output.'])
+    'Not verified: none, each claim has its test output.',
+    // Review 4 (P4): Turkish upper case.
+    '## Doğrulanmadı\nHİÇBİRİ', '**DOĞRULANMADI:** YOK'])
     assert.deepEqual(notesOf(await step('damon', [notice(`n-${text}`, text)])), [], `no note: ${JSON.stringify(text)}`);
   assert.deepEqual(notesOf(await step('damon', [{ ...typedMsg, id: 'u9', content: [{ type: 'text', text: '## Not verified\n- x' }] }])), [], 'your own message is not an agent report');
   assert.deepEqual(notesOf(await step('s-web', [notice('n3', '## Not verified\n- x')])), [], 'another chat: no note');

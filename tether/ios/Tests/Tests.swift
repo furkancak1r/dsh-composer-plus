@@ -556,9 +556,14 @@ final class CoreTests: XCTestCase {
         let c = Client()
         c.apply(["type": "assistant/message", "seq": 3, "data": ["message": ["content": [["type": "reasoning", "text": "hmm"], ["type": "text", "text": answer], ["type": "text", "text": answer]]]]])
         XCTAssertEqual(c.transcript.filter { $0.kind == .assistant }.map(\.text), [answer])
-        XCTAssertEqual(contentText(dropRepeatedText([["type": "text", "text": "Tamam."], ["type": "text", "text": " Tamam.\n"]])), "Tamam.")
-        XCTAssertEqual(contentText(dropRepeatedText([["type": "text", "text": "A."], ["type": "text", "text": "B."], ["type": "text", "text": "A."]])), "A.\nB.\nA.")
-        XCTAssertEqual(contentText(dropRepeatedText([["type": "text", "text": "A."], ["type": "text", "text": ""], ["type": "text", "text": "B."]])), "A.\n\nB.")
+        // One table with the Mac (test/fixtures/repeated-text.json: client.js answerText, index.js onceText; review 4).
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../test/fixtures/repeated-text.json")
+        guard let data = try? Data(contentsOf: url), let cases = (try? JSONSerialization.jsonObject(with: data) as? J)?["cases"] as? [J] else { return XCTFail("repeated-text.json") }
+        XCTAssertGreaterThanOrEqual(cases.count, 8)
+        for t in cases {
+            let blocks = (t["blocks"] as? [String] ?? []).map { b -> J in b == "think" ? ["type": "reasoning", "text": "hmm"] : ["type": "text", "text": b] }
+            XCTAssertEqual(contentText(dropRepeatedText(blocks)), (t["kept"] as? [String] ?? []).joined(separator: "\n"), "\(t["blocks"] ?? "")")
+        }
     }
 
     @MainActor func testReasoningSessionModelAndGroups() {

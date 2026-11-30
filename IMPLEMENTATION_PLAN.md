@@ -62,8 +62,27 @@ agent). Not in scope: live copy, release, tag, npm publish, DSH restart, other r
 - Not done: docs/features.json `llms` text and llms.txt for these rules. Auto review denied the edit of
   docs/features.json with `npm run build:readme`; the docs still describe the rules of review 2.
 
+## Review 4 (on d0703027: P0 0, P1 0, P2 1, P3 5, P4 4; all fixed except the docs item)
+- D: the SQL note only with a write verb in the words right after "SQL ile/…" (sqlWrite: at most 6 words, up to a
+  punctuation mark, "ve" or the first converb; aktif/pasif only as a change of state; INSERT in Turkish lower case); the
+  read-verb list is gone. Code target: "main'e al…/birleş…", "dalı/dalını". G: a version number (1.34.0, v1.34.0) is the
+  release. B: a block word whose rest of sentence (at most 120 characters) has a negative form (NEGATED: yok, değil,
+  eksik but not eksiksiz, -madı/-medi, -mamış/-memiş, -mıyor) is no reference. E: token, anahtar are reasons; USER_STEP
+  takes up to two words between "dsh…" and yeniden/tekrar/restart/kapat. F: HİÇBİRİ counts. handsOnStep reads the last
+  "Senden:" line once (100k lines: 3.6 s before). onceText moved above the damonPushWords comment.
+- C parity: test/fixtures/repeated-text.json, read by test/reply-cards.test.mjs (answerText), test/quiet-replies.test.mjs
+  (onceText: runReply, quietRun; client quietStep) and iOS CoreTests.testRepeatedTextBlockShowsOnce (dropRepeatedText).
+- Red: approve-button and assistant-guards fail on d0703027; 15 mutations fail (also answerText, onceText and, on iOS,
+  dropRepeatedText with the table). Green: npm test 0, build-docs --check 0, iOS 132 tests 0 failures on "Tether iOS27"
+  (the first full run had 1 failure in testPutShowsNewText, "the keyboard stays open", a UI timing test that this branch
+  does not touch; it passed alone and in a full rerun).
+
 ## Open
-- docs/features.json + llms.txt update for review 3 (needs an approval; see Review 3).
+- docs/features.json + llms.txt update for reviews 3 and 4 (needs an approval; see Review 3). Out-of-date `llms` phrases:
+  feature `assistant`: the B negation word list, the E USER_STEP words and the AGENT_CANNOT list (no token, anahtar), the
+  F empty forms; feature `approveButton`: the SQL read-word rule, the code target forms, the live copy rule (no update
+  verb) and the release words (no version number); feature `assistantReplyCards`: the list of readers of the text once
+  (no quietRun, runReply, quietStep).
 - Damon's review-guard round, then merge into main and push (standing approval). Expect conflicts with
   fix/duplicate-reply-cards in client.js (answerText is near its hushedShown code), Core.swift and tether/FEATURES.md.
 

@@ -116,10 +116,13 @@ const chatOf = (nodes) => ({ nodes: new Map(nodes.map((n) => [n.key, n])) });
   const answer = `**Rapor hazır.** ${'Ayrıntı. '.repeat(200)}`;
   const twice = replyCardsOf(chatOf([step(1, 0, 10, [{ kind: 'reasoning', text: 'düşünce' }, txt(answer), txt(answer)]), tail(1, 10)]));
   assert.deepEqual(twice.map((c) => c.text), [answer.trim()], 'two identical text blocks: one card with the text once');
-  const spaced = replyCardsOf(chatOf([step(1, 0, 10, [txt('Tamam.'), txt(' Tamam.\n')]), tail(1, 10)]));
-  assert.deepEqual(spaced.map((c) => c.text), ['Tamam.'], 'the same text after trim counts too');
-  for (const [blocks, want] of [[[txt('A.'), txt('B.')], 'A.B.'], [[txt('A.'), txt('B.'), txt('A.')], 'A.B.A.'], [[txt('A.'), txt(''), txt('B.')], 'A.B.']])
-    assert.deepEqual(replyCardsOf(chatOf([step(1, 0, 10, blocks), tail(1, 10)])).map((c) => c.text), [want], `other texts stay: ${want}`);
+  // One table for the Mac's answerText, the Host's onceText (test/quiet-replies.test.mjs) and Tether's dropRepeatedText
+  // (review 4: tether/AGENTS.md parity rule).
+  for (const { blocks, kept } of JSON.parse(read('test/fixtures/repeated-text.json')).cases) {
+    const want = kept.join('').trim();
+    const cards = replyCardsOf(chatOf([step(1, 0, 10, blocks.map((b) => (b === 'think' ? { kind: 'reasoning', text: 'düşünce' } : txt(b)))), tail(1, 10)]));
+    assert.deepEqual(cards.map((c) => c.text), /^\[quiet\]$/i.test(want) ? [] : [want], `repeated-text table: ${JSON.stringify(blocks)}`);
+  }
 }
 
 // replyParts.

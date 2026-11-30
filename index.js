@@ -10164,20 +10164,38 @@ export function approveRuleNote(body, products = []) {
  * - a Composer Plus live copy update without a release (the owner's rule, 2026-11-27: every live copy update also gets a
  *   GitHub release and npm publish; four blocks that morning named only the live copy).
  * ponytail: words only. Only a step done with SQL counts ("SQL ile", "SQL'le", "SQL üzerinden"), so a code change that only
- * names SQL ("SQL sorgusu düzeltmesi", "fix/sql-timeout dalı") gets no note (review 1); a block that names a code target
- * ("main'e alın…", push, merge, commit, "dalı"; also in Turkish upper case: "MAIN", "COMMIT") gets none either, so a block
- * with a code change and an SQL write step gets no note (review 2). "SELECT", "salt okunur" or a word that starts with
- * "oku", "sorgula", "listele", "kontrol edil" or "karşılaştır" anywhere in the block counts as read only (review 3).
- * "MySQL", "veritabanına yaz" and "UPDATE" without "SQL ile" are not found. "canlı kopya" counts only with "Composer Plus"
- * in the same block, and not when "değil", "hariç", "dokunmadan" or "ayrı" comes in the next three words (review 1:
- * "canlı kopya sonra ayrı onayla" has "ayrı"), and only for an update: "güncelle…", "kopyala…" (not the plural
- * "kopyaları") or "eşitle…" in the block (review 3: a backup or a check of the live copy gets no note). "release", "sürüm", "npm" or "yayımla…/yayınla…" anywhere
- * in the block counts as the release. Upgrade: a check of the step list, not words. */
+ * names SQL ("SQL sorgusu düzeltmesi", "fix/sql-timeout dalı") gets no note (review 1), and only with a write verb near it
+ * (sqlWrite; review 4: a read in any other word, "doğrulansın", "incelensin", "çekilsin", gets none). A block that names a
+ * code target ("main'e al…/birleş…", push, merge, commit, "dalı/dalını"; also in Turkish upper case: "MAIN", "COMMIT") gets
+ * none either, so a block with a code change and an SQL write step gets no note (review 2). "MySQL", "veritabanına yaz"
+ * and "UPDATE" without "SQL ile" are not found. "canlı kopya" counts only with "Composer Plus" in the same block, and not
+ * when "değil", "hariç", "dokunmadan" or "ayrı" comes in the next three words (review 1: "canlı kopya sonra ayrı onayla"
+ * has "ayrı"), and only for an update: "güncelle…", "kopyala…" (not the plural "kopyaları") or "eşitle…" in the block
+ * (review 3: a backup or a check of the live copy gets no note). "release", "sürüm", "npm", "yayımla…/yayınla…" or a
+ * version number (1.34.0, v1.34.0; review 4) anywhere in the block counts as the release. Upgrade: a check of the step
+ * list, not words. */
+const SQL_STEP = /(?<![\p{L}\p{N}])sql(?:\s+ile|['’]?le|\s+üzerinden)(?![\p{L}\p{N}])/gu;
+// A write verb in Turkish forms (lower case in Turkish: "INSERT" is "ınsert"); "aktif"/"pasif" only as a change of state,
+// "sil…" and "ekle…" only in verb forms ("SQL ile aktif kayıtlar sayılsın", "mail ekleri" are reads), not "yazılım".
+const SQL_WRITE = /(?<![\p{L}\p{N}])(?:(?:aktif|pasif)(?:leş|e\s+(?:al|çek)|\s+(?:edil|et|yap|hale|duruma))|güncelle|sil(?![\p{L}])|sil(?:in|me|sin|ip|di|ece|en)|ekle(?![\p{L}])|ekle(?:n|me|sin|y|di)|düzelt|değiştir|yaz(?!ılım)|[iı]nsert|update|delete)/u;
+/** Whether an SQL step of `low` writes: SQL_WRITE in the words right after "SQL ile/…" (at most 6, up to a punctuation
+ * mark, "ve" or the first converb such as "okunarak", "edilip", which ends that step: "SQL ile okunarak rapor yazılsın"
+ * reads). Each step reads at most 120 characters, so a long block stays linear.
+ * ponytail: a write after a read converb ("SQL ile kayıt okunup güncellensin") and a write verb before "SQL ile" are not
+ * found. Upgrade: a check of the step list, not words. */
+const sqlWrite = (low) => [...low.matchAll(SQL_STEP)].some((m) => {
+  const at = m.index + m[0].length; const words = [];
+  for (const w of low.slice(at, at + 120).split(/[,;:.!?()\n]/u, 1)[0].trim().split(/\s+/u).slice(0, 6)) {
+    if (w === 've') break;
+    words.push(w);
+    if (/\p{L}{2,}(?:arak|erek|ıp|ip|up|üp)$/u.test(w)) break;
+  }
+  return SQL_WRITE.test(words.join(' '));
+});
 const approveAdvice = (low) => {
-  if (/(?<![\p{L}\p{N}])sql(?:\s+ile|['’]?le|\s+üzerinden)(?![\p{L}\p{N}])/u.test(low) && !/select|salt\s+okunur|(?<![\p{L}\p{N}])(?:oku|sorgula|listele|kontrol\s+edil|karşılaştır)/u.test(low)
-    && !/ma[iı]n['’]?e\s+alın|push|merge|comm[iı]t|(?<![\p{L}\p{N}])dalı(?![\p{L}\p{N}])/u.test(low)) return 'Composer Plus → Approve button: your last `onay` block names an SQL step that is not read-only. Auto review always denies an agent\'s database write, also with the user\'s approval. Remove the step from the block and give it to the user as a "Senden" step, with the reason in one sentence.';
+  if (sqlWrite(low) && !/ma[iı]n['’]?e\s+(?:al|birleş)|push|merge|comm[iı]t|(?<![\p{L}\p{N}])dalı(?:nı)?(?![\p{L}\p{N}])/u.test(low)) return 'Composer Plus → Approve button: your last `onay` block names an SQL step that is not read-only. Auto review always denies an agent\'s database write, also with the user\'s approval. Remove the step from the block and give it to the user as a "Senden" step, with the reason in one sentence.';
   if (/composer\s*plus/u.test(low) && /canlı\s+kopya\p{L}*(?:['’]\p{L}+)?(?![\p{L}\p{N}'’])(?!(?:\s+\p{L}+){0,2}\s+(?:değil|hariç|dokunmadan|ayrı)(?![\p{L}\p{N}]))/u.test(low)
-    && /güncelle|kopyala(?!r)|eşitle/u.test(low) && !/release|sürüm|npm|yayı[mn]la/u.test(low)) return 'Composer Plus → Approve button: your last `onay` block names the Composer Plus live copy but no release. The owner\'s rule (2026-11-27): each Composer Plus live copy update also gets a release (GitHub release and npm publish). Add the release to the same block, or write in one sentence why it is not possible.';
+    && /güncelle|kopyala(?!r)|eşitle/u.test(low) && !/release|sürüm|npm|yayı[mn]la|(?<![\p{N}.])v?\d+\.\d+\.\d+/u.test(low)) return 'Composer Plus → Approve button: your last `onay` block names the Composer Plus live copy but no release. The owner\'s rule (2026-11-27): each Composer Plus live copy update also gets a release (GitHub release and npm publish). Add the release to the same block, or write in one sentence why it is not possible.';
   return undefined;
 };
 /** The prompt rule; `products` (deployProductsOf) takes the place of <PRODUCT> in the strict deploy line. */
@@ -11702,6 +11720,11 @@ export const damonAbout = (assistant, sessionId, headerOf) => {
   while (at !== assistant.id() && !seen.has(at) && headerOf?.(at)?.origin === 'subagent') { seen.add(at); at = headerOf(at).parentSession; }
   return at !== assistant.id() ? { damon: false } : at === sessionId ? { damon: true } : { damon: true, subagent: true };
 };
+/** The text of an assistant message's content without a text block that is the same (after trim) as the text block before
+ * it (client.js answerText, Tether dropRepeatedText): a message with two identical text blocks pushes its text once. */
+const onceText = (content) => { let last;
+  return textBlocks(Array.isArray(content) ? content.filter((b) => { if (b?.type !== 'text' || typeof b.text !== 'string') return true;
+    const key = b.text.trim(); if (key !== '' && key === last) return false; if (key !== '') last = key; return true; }) : content); };
 /** The words of Damon's Turn finished push for a run (its events from `from`), or undefined for none (2026-11-24: Furkan
  * got the first part of `[quiet]` turns). Each turn is one Damon reply, cut into parts at each prompt that comes into the
  * running turn: a message that you typed (steered) into a turn that news, a schedule, a subagent or a hidden note opened,
@@ -11714,11 +11737,6 @@ export const damonAbout = (assistant, sessionId, headerOf) => {
  * cut-off turn: those words, or '' (the gateway shows the chat). Events without a turn end and without a text: none.
  * ponytail: Resume after an outage continues a turn with a typed prompt (source `user`), so a message that you type into
  * that turn keeps the strict rule; rare, and the note's text is its only mark. */
-/** The text of an assistant message's content without a text block that is the same (after trim) as the text block before
- * it (client.js answerText, Tether dropRepeatedText): a message with two identical text blocks pushes its text once. */
-const onceText = (content) => { let last;
-  return textBlocks(Array.isArray(content) ? content.filter((b) => { if (b?.type !== 'text' || typeof b.text !== 'string') return true;
-    const key = b.text.trim(); if (key !== '' && key === last) return false; if (key !== '') last = key; return true; }) : content); };
 export function damonPushWords(events, from = 0) {
   const own = events.slice(from); const gone = withdrawn(own);
   const quietMark = (t) => /^\[quiet\]/i.test(t) || /\[quiet\]$/i.test(t);
@@ -12307,18 +12325,26 @@ const ownText = (raw) => guessText(String(raw ?? '').normalize('NFC')).replace(/
 // Error review of 2026-11-27 (12:29): "… bir önceki yanıtımdaki kod bloğunda …", and that answer had no code block.
 // "önceki yanıtımda/yanıtımdaki/yanıtta/yanıttaki", then in the same sentence (at most 80 characters, no . ! ? or line
 // end) "kod bloğu…/blok…" or "onay bloğu…/butonu…/düğmesi…". Group 1: an `onay` reference. A bare "blok" does not count
-// (review 1: "ayrıntı bloğunda", "bloke", "blokaj"), and neither does a block word before "yoktu", "yok", "vermedim",
-// "vermemiştim", "değil" (review 2: the correction "önceki yanıtımda kod bloğu yoktu"), "kullanmadım", "olmadığı",
-// "bulunmuyordu" or "eksikti" (review 3).
-const BLOCK_REF = /(?<![\p{L}\p{N}])önceki\s+yanıt(?:ım)?(?:da|daki|ta|taki)(?![\p{L}\p{N}])[^.!?\n]{0,80}?(?<![\p{L}\p{N}])(?:(onay)\s+(?:bloğ|blok|buton|düğme)|kod\s+(?:bloğ|blok))\p{L}*(?![\p{L}\p{N}])(?!\s+(?:yoktu|yok|vermedim|vermemiştim|değil|kullanmadım|olmadığı|bulunmuyordu|eksikti)(?![\p{L}\p{N}]))/u;
+// (review 1: "ayrıntı bloğunda", "bloke", "blokaj"), and neither does a block word when the rest of its sentence has a
+// negative form (NEGATED; reviews 2-4: the correction "önceki yanıtımda kod bloğu yoktu", "… yazmadım", "… yer almıyordu").
+const BLOCK_REF = /(?<![\p{L}\p{N}])önceki\s+yanıt(?:ım)?(?:da|daki|ta|taki)(?![\p{L}\p{N}])[^.!?\n]{0,80}?(?<![\p{L}\p{N}])(?:(onay)\s+(?:bloğ|blok|buton|düğme)|kod\s+(?:bloğ|blok))\p{L}*(?![\p{L}\p{N}])/gu;
+// "yok…", "değil…", "eksik…" (not "eksiksiz"), or a negative verb: -madı/-medi (also -madım, -madığı), -mamış/-memiş,
+// -mıyor (all vowels).
+// ponytail: any negative form in the rest of the sentence counts, also one of another clause ("… kopyala, hata yok") or a
+// word that only looks like one ("komedi"): that answer gets no note. Upgrade: a model check.
+const NEGATED = /(?<![\p{L}\p{N}])(?:yok|değil|eksik(?!siz))|\p{L}(?:madı|medi|mamış|memiş|m[ıiuü]yor)/u;
 /** A reference of `text` to a block of the previous answer: `{ onay, context }`, or undefined. Not inside code or quotes.
  * ponytail: these Turkish words only ("önceki mesajımdaki kod", "önceki yanıttaki blok", English and "yukarıdaki blok"
  * are not found); the note is only advice. Upgrade: a model check of the answer. */
 export function blockRef(text) {
   const raw = String(text ?? '');
   if (!raw.toLocaleLowerCase('tr').includes('önceki')) return undefined; // most answers: one test (Turkish case: İ → i)
-  const own = ownText(raw); const m = BLOCK_REF.exec(own.toLocaleLowerCase('tr'));
-  return m === null ? undefined : { onay: m[1] !== undefined, context: cutEnd(own.slice(m.index, m.index + m[0].length).replace(/\s+/g, ' '), 120) };
+  const own = ownText(raw); const low = own.toLocaleLowerCase('tr');
+  for (const m of low.matchAll(BLOCK_REF)) {
+    const end = m.index + m[0].length; // the rest of the sentence, at most 120 characters: linear
+    if (!NEGATED.test(low.slice(end, end + 120).split(/[.!?\n]/u, 1)[0])) return { onay: m[1] !== undefined, context: cutEnd(own.slice(m.index, end).replace(/\s+/g, ' '), 120) };
+  }
+  return undefined;
 }
 /** Whether `text` has a code block: a ``` or ~~~ fence that opens, also inside a `>` callout or after list markers (review
  * 1), and whose info string is not onay (review 2: an `onay` block and its closing fence are no code block); for `onay`, a
@@ -12345,13 +12371,14 @@ const HANDS_ON = /(?<![\p{L}\p{N}])(?:terminal(?:['’]\p{L}+)?|yapıştır(?:ı
 // A reason why an agent cannot do the step: Auto review, a denial, a password or Touch ID, the user's own account.
 // The text is lower case in Turkish, so "ID" is "ıd".
 // Review 1: "yapamaz", "erişemez", "erişimi yok", "Auto rev[ıi]ew" (Turkish lower case), and "Sorgu Yöneticisi" (by the
-// owner's rule, a save there is the user's step).
-const AGENT_CANNOT = /auto\s+rev[iı]ew|redd(?:et|ed)|yapamıyor|yapamaz|çalıştıramıyor|çalıştıramaz|erişemez|erişimi\s+yok|parola|şifre|touch\s+[iı]d|yalnız(?:ca)?\s+sen|senin\s+hesab|sorgu\s+yöneticisi/u;
+// owner's rule, a save there is the user's step). Review 4: a token or a key ("anahtar") of the user.
+const AGENT_CANNOT = /auto\s+rev[iı]ew|redd(?:et|ed)|yapamıyor|yapamaz|çalıştıramıyor|çalıştıramaz|erişemez|erişimi\s+yok|parola|şifre|token|anahtar|touch\s+[iı]d|yalnız(?:ca)?\s+sen|senin\s+hesab|sorgu\s+yöneticisi/u;
 // A step that is the user's by the owner's rules, in the step itself (review 2): a mail send ("Outlook'ta yapıştırıp
 // gönder"; review 3: also any step in Outlook) and a DSH restart or quit ("DSH'yi yeniden başlatıp yeni özelliği dene";
-// review 3: "DSH yeniden başlayınca", "dsh'ı yeniden", "DSH'yi kapatıp"). At most 8 characters after "dsh" (a suffix such as
-// "'yi", "’nin"): an open `\S*` read to the end of the step from each "dsh" (60,000 characters: 0.5 s).
-const USER_STEP = /(?<![\p{L}\p{N}])(?:gönder|outlook)|dsh\S{0,8}\s+(?:yeniden|kapat)/u;
+// review 3: "DSH yeniden başlayınca", "dsh'ı yeniden", "DSH'yi kapatıp"; review 4: up to two words between, "tekrar",
+// "restart": "DSH'yi bir kez yeniden başlat", "dsh uygulamasını tamamen kapat"). At most 8 characters after "dsh" (a
+// suffix such as "'yi", "’nin"): an open `\S*` read to the end of the step from each "dsh" (60,000 characters: 0.5 s).
+const USER_STEP = /(?<![\p{L}\p{N}])(?:gönder|outlook)|dsh\S{0,8}(?:\s+\p{L}+){0,2}\s+(?:yeniden|tekrar|restart|kapat)/u;
 /** The step of the last "Senden:" line of `text` when it is a hands-on step (HANDS_ON) and the answer gives no reason why an
  * agent cannot do it (AGENT_CANNOT); else undefined. A "Senden:" line alone takes the next line. Not inside code or quotes.
  * ponytail: words, not a meaning check. Only these imperative forms count, so "onay butonuna bas", "Onayla'ya bas", "bir
@@ -12361,8 +12388,11 @@ const USER_STEP = /(?<![\p{L}\p{N}])(?:gönder|outlook)|dsh\S{0,8}\s+(?:yeniden|
 export function handsOnStep(text) {
   const raw = String(text ?? '');
   if (!raw.toLocaleLowerCase('tr').includes('senden')) return undefined;
-  const own = ownText(raw); const low = own.toLocaleLowerCase('tr'); const lines = own.split('\n'); let step;
-  lines.forEach((line, i) => { const m = SENDEN_LINE.exec(line.toLocaleLowerCase('tr')); if (m !== null) step = m[1].trim() !== '' ? line.slice(line.length - m[1].length) : (lines.slice(i + 1).find((l) => l.trim() !== '') ?? ''); });
+  const own = ownText(raw); const low = own.toLocaleLowerCase('tr'); const lines = own.split('\n');
+  // The last "Senden:" line, read once (review 4: a step read for each "Senden:" line was quadratic).
+  const i = lines.findLastIndex((line) => SENDEN_LINE.test(line.toLocaleLowerCase('tr')));
+  const m = i < 0 ? null : SENDEN_LINE.exec(lines[i].toLocaleLowerCase('tr'));
+  const step = m === null ? undefined : m[1].trim() !== '' ? lines[i].slice(lines[i].length - m[1].length) : (lines.slice(i + 1).find((l) => l.trim() !== '') ?? '');
   return step === undefined || !HANDS_ON.test(step.toLocaleLowerCase('tr')) || USER_STEP.test(step.toLocaleLowerCase('tr')) || AGENT_CANNOT.test(low) ? undefined : step.replace(/[*_]/g, '').replace(/\s+/g, ' ').trim();
 }
 export const handsOnNote = (step) => `Composer Plus → Assistant: the "Senden:" line of your last answer gives the user a hands-on step (${JSON.stringify(cutEnd(step, 160))}). Damon's rules give the user only a step that an agent really cannot do, with the reason in one sentence. If an agent can do this step, start the agent and change the Senden line.`;
@@ -12371,10 +12401,11 @@ export const handsOnNote = (step) => `Composer Plus → Assistant: the "Senden:"
 // item or in bold.
 const NOT_VERIFIED = /^[ \t]*(?:#{1,6}[ \t]+|(?:[-*+]|\d{1,9}[.)])[ \t]+)?(?:\*\*|__)?(?:not\s+verified|doğrulanmad[ıi])(?![\p{L}\p{N}])/imu;
 // An empty part (reviews 1-3): the rest of the line, or else the next line with text, is only marks, or starts (after
-// marks) with the word none, "none found", "(none)", N/A, nothing, "nothing to report", yok or hiçbiri that "of", "but" or
+// marks) with the word none, "none found", "(none)", N/A, nothing, "nothing to report", yok or hiçbiri (also "HİÇBİRİ":
+// JavaScript's case-insensitive match does not fold İ to i, review 4) that "of", "but" or
 // "except" does not follow ("None of the logs …" is a claim); or the next line with text is a heading. Only the line start
 // is read, so a long run of marks before another character stays linear (review 2).
-const NOTHING = /^[\s*_:.()\-–—]*(?:(?:none(?:\s+found)?|n\/a|nothing(?:\s+to\s+report)?|yok|hiçbiri)(?![\p{L}\p{N}])(?!\s+(?:of|but|except)(?![\p{L}\p{N}]))|$)/iu;
+const NOTHING = /^[\s*_:.()\-–—]*(?:(?:none(?:\s+found)?|n\/a|nothing(?:\s+to\s+report)?|yok|h[iİ]çb[iİ]r[iİ])(?![\p{L}\p{N}])(?!\s+(?:of|but|except)(?![\p{L}\p{N}]))|$)/iu;
 /** True when an agent's report has a "Not verified" part (NOT_VERIFIED) that is not empty (NOTHING).
  * ponytail: only these two words at a line start; "unverified", "kanıt yok" and a "Not verified" in the middle of a line
  * do not count. Upgrade: a field of its own in the report form. */
