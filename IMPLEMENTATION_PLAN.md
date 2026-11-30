@@ -330,6 +330,47 @@ test/*.mjs, test/fixtures/*.json, package.json (test:all), .gitignore, IMPLEMENT
   The image slot test is red on a copy with 4e7ed7cc^'s gateway ("still open") and green on 6c24c98f. The branch's
   diff against main (without this plan) is the same as the one that review 13 found clean. Next: fetch, merge --no-ff
   into main (main checkout), npm test, push main, CI. Not live: no live copy, no release, no npm, no iPhone install.
+- HANDOVER 2026-11-30 17:0x (about 150 tool calls in this chat):
+  - Done: main 69493c18 = `merge --no-ff` of this branch (58f7b8a9) into origin/main 10f95dff; its tree equals the
+    branch's; `npm test` exit 0 in the main checkout; pushed (10f95dff..69493c18).
+  - CI FAILED: run 46434811505 (test.yml, ubuntu) on 69493c18. Only failing test: test/tether-gateway.test.mjs "reply-image:
+    a phone that stops reading frees its place; a slow, steady one gets the whole image", line 608 `it took many times
+    the stall limit` (Date.now() - at > 6 * 300 was false; the 20 MiB image itself came whole, line 607 passed). The test
+    passes on this Mac (Node 26.7.0 and 24.21.0, many runs). Every CI run before on main passed (10f95dff, 96a031d2, ...).
+  - (Superseded by CI FIX below: the cause is verified there, and its open steps replace these.) Cause, NOT verified:
+    the slow reader pauses `b.length / rate * 1000` ms after each chunk (8 MiB/s, about 2 ms per 16 KiB chunk); Node
+    timers round such short waits, so on CI the 20 MiB can come in under 1.8 s.
+  - (Superseded) Proposed fix (test only, line 598): pace the reader by the total bytes, not per chunk.
+  - (Superseded) Open steps: the fix, gateway tests on Node 26 and 24, `npm test`, review-guard, merge into main, push, CI.
+  - Last passing (branch 58f7b8a9 = main 69493c18 tree, on this Mac): `npm test` exit 0; gateway 41/41 on Node 26.7.0
+    and 24.21.0; iOS 137 tests, 2 skipped, 0 failures; browser-reply-images and browser-reply-pages PASS on 0.2.0-rc.2,
+    0.2.1-rc.2, 0.2.2-rc.5.
+- CI FIX 2026-11-30 17:xx (new chat): the cause of CI 46434811505 is VERIFIED; test-only fix, no gateway change.
+  - Evidence: (1) diagnostic commit 38b7021f printed the slow reader's numbers; its CI run 46438728568 (ubuntu-26.04,
+    Node 24.22.3) failed the same way: `read 1734 ms; parts 1600 (7..16384 bytes); pauses asked 2500 ms, got 1704 ms`.
+    This Mac (Node 26.7.0 and 24.21.0): read 1962..2008 ms, pauses got 1880..1923 ms, so it passed only by 160..210 ms.
+    (2) Node v24 lib/internal/timers.js `insert`: `msecs = MathTrunc(msecs)` ("Truncate so that accuracy of
+    sub-millisecond timers is not assumed"): the 1.95 ms wait of one 16 KiB part (src/crypto/crypto_tls.h
+    `kClearOutChunkSize = 16384`) is a 1 ms timer. 1600 waits x ~1.06 ms = 1.70 s on CI, under the 1.8 s assert.
+  - Not a gateway bug: the gateway sent every byte (status 200, n = 20 MiB); only the reader read faster than its rate.
+  - Fix (test/tether-gateway.test.mjs): the reader paces by its total bytes: `start` at the first part, resume at
+    `start + n / rate * 1000` (a wait of 0..2 ms per part, far under the 300 ms stall limit), so the read takes at least
+    2.5 s. The assert `> 6 * 300` stays. The test now runs as three rows (stallRows), named "...: gateway",
+    "...: mutant: no idle timer" and "...: mutant: fixed deadline". The mutants: `imageStallMs: 0` (no idle timer: the
+    phones that stopped keep both places; must fail at "the next image comes") and `imageRate: 30 << 20` (a total
+    deadline of 300 + 667 ms cuts the slow phone; must fail at "a slow phone that keeps reading").
+  - f8c69d4b (mutant deadline 300 + 500 ms): `node test/tether-gateway.test.mjs` 20/20 runs on Node 26.7.0 and 10/10 on
+    Node 24.21.0 (each 43 pass, 0 fail); `npm test` exit 0; branch CI 46446454665 passed (gateway 43/43).
+  - review-guard round 1 (f8c69d4b): P1 0, P2 0, P3 0, P4 2, both fixed in the next commit: (1) the fixed-deadline
+    mutant needs the fast reader to finish inside the deadline: 300 + 667 ms (was 300 + 500 ms) gives it more room;
+    on CI the fast read with setup took about 550 ms (inferred from run 46446454665: 3346 ms row - 300 ms stall - 2.5 s
+    slow read). (2) The superseded handover lines are marked, and the row names are written here.
+  - Last passing (round-1 fixes, 300 + 667 ms): `node test/tether-gateway.test.mjs` 20/20 runs on Node 26.7.0 and 10/10
+    on Node 24.21.0 (each 43 pass, 0 fail); `npm test` exit 0.
+  - Open steps: review-guard round 2 (separate subagent) until a round is clean; fetch/merge origin/main if it moved;
+    merge --no-ff into main (main checkout), npm test, push main, `gh run watch` until green.
+  - Not verified: why CI timers come back faster (about 1.06 ms per 1 ms timer) than this Mac's (about 1.2 ms); the
+    numbers are measured, the scheduler cause is not.
 
 # Error review of 2026-11-27 (branch fix/error-review-20261127, base origin/main cd1ff110)
 
