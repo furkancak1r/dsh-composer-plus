@@ -27,7 +27,7 @@ import { closeSync, constants, existsSync, fstatSync, lstatSync, openSync, readd
 import { appendFile, chmod, copyFile, cp, lstat, mkdir, mkdtemp, open, readdir, readFile, readlink, realpath, rename, rm, rmdir, stat, symlink, unlink, writeFile } from 'node:fs/promises';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { homedir, platform as osPlatform, release as osRelease, userInfo } from 'node:os';
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
 import { createGateway, createRelay, macName, normFp, parseComputerLink } from './tether/gateway/server.mjs';
 import { request as httpsRequest } from 'node:https';
 import { fileURLToPath } from 'node:url';
@@ -2522,6 +2522,7 @@ export function apply(ctx, config) {
   installAssistantBot(ctx, home, assistant, { outage, run: (id) => ended.get(id), panel: () => todos?.isOn?.() !== false });
   todos = installAssistantTodos(ctx, home, assistant, { outage });
   installAssistantGuards(ctx, assistant);
+  installRemovalGuard(ctx, assistant);
   installAssistantMorning(ctx, home, assistant, { todos });
   installAssistantSetup(ctx, assistant, memory, { dir: join(home, 'storages', 'dsh-composer-plus') });
   installMemoryImport(ctx, home, assistant, memory);
@@ -5249,6 +5250,7 @@ export function installProtectedFiles(ctx, home, file = join(home, 'storages', '
 export const BLOCK_MAX = 50; // rules
 export const BLOCK_RULE_MAX = 200; // characters of one rule
 const BLOCK_DEPTH = 3; // `bash -c`, `eval` and here-document texts are read again, at most this deep
+const SUBST = '\u0000'; // with `seen`, shellCommands adds it to a word that holds a $( … ) or ` … ` substitution
 const SHELL_NAMES = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish', 'su', 'pwsh', 'powershell']);
 const EVAL_NAMES = new Set(['eval', 'iex', 'invoke-expression']);
 /** `[{rule, mode: 'block'|'ask'}]` with single spaces; of two rules with the same words (any case) the first stays. Strict (a
@@ -5324,12 +5326,15 @@ function rereads(words) {
  * word start is a comment; a here-document body is skipped, unless its delimiter is unquoted (then only its `$(…)` and
  * backticks count). pwsh (`pwsh`): the same separators, the backtick escape, `''` and `""` inside quotes, `$(…)`. The
  * texts of `bash -c`/`eval` (see rereads) and of here-documents are read again, at most BLOCK_DEPTH deep. Never throws;
- * linear in the text length (each level reads at most the text once).
+ * linear in the text length (each level reads at most the text once). `seen.odd` (when given) becomes true when a part
+ * could not be read: an open quote or substitution at the end, a here-document without its end line, or a text deeper
+ * than BLOCK_DEPTH; then a word with a substitution also gets SUBST.
  * ponytail: not a shell parser: `case x in a)`, nested backticks and aliases are not understood; a cut command can only
  * make a rule match more often (or, past BLOCK_DEPTH, not at all; the README says). */
-export function shellCommands(text, pwsh = false, depth = 0, hereText = false) {
+export function shellCommands(text, pwsh = false, depth = 0, hereText = false, seen = undefined) {
   const commands = [];
-  if (typeof text !== 'string' || depth > BLOCK_DEPTH) return commands;
+  if (typeof text !== 'string') return commands;
+  if (depth > BLOCK_DEPTH) { if (seen !== undefined) seen.odd = true; return commands; }
   const esc = pwsh ? '`' : '\\';
   let words = []; let word = ''; let has = false;
   let quote = hereText ? 'h' : null; // null, "'", '"' or 'h' (the text of a here-document: only substitutions are commands)
@@ -5343,12 +5348,12 @@ export function shellCommands(text, pwsh = false, depth = 0, hereText = false) {
     if (words.length > 0 && !top) {
       if (words.some((w) => SHELL_NAMES.has(commandName(w)))) lineShell = true;
       commands.push(words);
-      for (const [script, ps] of rereads(words)) for (const c of shellCommands(script, ps, depth + 1)) commands.push(c);
+      for (const [script, ps] of rereads(words)) for (const c of shellCommands(script, ps, depth + 1, false, seen)) commands.push(c);
     }
     words = [];
   };
   const open = (c) => { stack.push({ words, word, quote, close, parens, top }); words = []; word = ''; has = false; quote = null; close = c; parens = 0; top = false; };
-  const shut = () => { endCommand(); ({ words, word, quote, close, parens, top } = stack.pop()); has = true; };
+  const shut = () => { endCommand(); ({ words, word, quote, close, parens, top } = stack.pop()); has = true; if (seen !== undefined) word += SUBST; };
   const hereStart = (j) => {
     let dash = false;
     if (text[j] === '-') { dash = true; j += 1; }
@@ -5391,10 +5396,10 @@ export function shellCommands(text, pwsh = false, depth = 0, hereText = false) {
     for (const { delim, dash, quoted } of pending.splice(0)) {
       const begin = pos;
       const end = endLine(delim, dash, pos);
-      if (end === -1) break;
+      if (end === -1) { if (seen !== undefined) seen.odd = true; break; }
       const nl = text.indexOf('\n', end);
       pos = nl === -1 ? text.length : nl + 1;
-      if (lineShell || !quoted) for (const c of shellCommands(text.slice(begin, end), false, depth + 1, !lineShell)) commands.push(c);
+      if (lineShell || !quoted) for (const c of shellCommands(text.slice(begin, end), false, depth + 1, !lineShell, seen)) commands.push(c);
     }
     lineShell = false;
     return pos;
@@ -5440,6 +5445,7 @@ export function shellCommands(text, pwsh = false, depth = 0, hereText = false) {
     }
     word += c; has = true;
   }
+  if (seen !== undefined && (stack.length > 0 || quote === "'" || quote === '"')) seen.odd = true;
   for (;;) {
     endCommand();
     if (stack.length === 0) break;
@@ -5523,6 +5529,213 @@ export function installBlockedCommands(ctx, home, file = join(home, 'storages', 
       }
       return json(settings);
     },
+  });
+}
+
+/* Branch and worktree removal (Damon's decision, 2026-11-28; it replaces the word rules that relayRefusal had for task
+ * texts): while Assistant is on and has its chat, a bash or pwsh call in any chat whose command removes or renames a git
+ * branch, removes a remote branch or ref, or removes a worktree is refused unless the user named that removal in an
+ * approval (removalApprovals). The command is read as the shell reads it (shellCommands) and fails closed. A git or gh
+ * subcommand that cannot be read (Furkan's decision, 2026-11-30: `git $SUB -d x`) counts as both kinds always; another
+ * part that cannot be read counts as both kinds when the text has a removal word (REMOVAL_HINT).
+ * ponytail: the command text only. A program that cannot be read (`eval "$CMD"`, `$GIT $SUB -d x`) in a text without a
+ * removal word, an alias defined before (git config alias.x, a config file), a script file, another interpreter
+ * (python -c), a remote shell (ssh host '…'), an obfuscated text without a removal word or an MCP tool can still remove
+ * a branch; Auto review stays the other gate. Upgrade: compare the refs and the worktrees before and after each call. */
+const REMOVAL_HINT = /branch|worktree|push|send-pack|update-ref|refs|merge|delete|rename|\\[xu0-7]|base64/i;
+const CD_NAMES = new Set(['cd', 'pushd', 'chdir', 'set-location', 'sl', 'push-location']);
+const RM_NAMES = new Set(['rm', 'rimraf', 'trash', 'mv', 'rmdir', 'remove-item', 'ri', 'rd', 'del', 'erase', 'move-item', 'mi', 'find']);
+const WRAP_NAMES = new Set(['sudo', 'doas', 'env', 'command', 'builtin', 'exec', 'nohup', 'time', 'nice', 'timeout', 'xargs', 'stdbuf', 'caffeinate']);
+// git's options before the subcommand that take the next word as their value (git 2.54: --attr-source, --shallow-file).
+const GIT_VALUE = new Set(['-c', '-C', '--git-dir', '--work-tree', '--namespace', '--config-env', '--super-prefix', '--attr-source', '--shallow-file']);
+// git's own programs for the subcommands that can remove (git-core/git-branch -D x is git branch -D x).
+const GIT_DASHED = /^git-(?:branch|push|send-pack|update-ref|worktree|clean)$/;
+// An alias that the same text gives to git through the environment (GIT_CONFIG_KEY_0=alias.x), or an unread key.
+const GIT_ENV_ALIAS = /^GIT_CONFIG_(?:KEY_\d+|PARAMETERS)=/i;
+const FLAGS = /^-[A-Za-z]+$/; // a short option group: -d, -fd, -Dr
+const unread = (w) => w === '' || w.includes('$') || w.includes(SUBST);
+// A command or subcommand word that the shell can change before the program reads it: also a glob or a brace (br{a,}nch)
+// and a pwsh splat (git @a).
+const unreadName = (w) => unread(w) || /[*?[{]|^@/.test(w);
+// A .worktrees folder, or a glob or brace part that can match one (.w*, .[w]*, {.worktrees,x}); not * (no dot names).
+const WT_PART = (s) => /^\.worktrees$/i.test(s) || (/[*?[{]/.test(s) && /^[.[{]/.test(s));
+const worktreeOf = (dir) => { const parts = dir.split('/'); const k = parts.findIndex((p) => /^\.worktrees$/i.test(p)); return k >= 0 && parts[k + 1] ? parts.slice(0, k + 2).join('/') : undefined; };
+const placeOf = (word, base) => { const s = word.replace(/\\/g, '/'); return posix.resolve(base, s === '~' || s.startsWith('~/') ? `${homedir().replace(/\\/g, '/')}${s.slice(1)}` : s); };
+/** True when removing `place` can remove a worktree: a path with a WT_PART that is not below `own` (the chat's own
+ * worktree folder), `own` itself or a folder above it, or a folder that holds a .worktrees folder now. */
+const removesWorktree = (place, own) => {
+  const below = own !== undefined && place.startsWith(`${own}/`);
+  if ((below ? place.slice(own.length + 1) : place).split('/').some(WT_PART)) return true;
+  if (!below && own !== undefined && (place === own || own.startsWith(place === '/' ? '/' : `${place}/`))) return true;
+  return !below && !/[*?[{]/.test(place) && existsSync(`${place === '/' ? '' : place}/.worktrees`); // a repository with worktrees
+};
+/** The removals of a shell command: `{branch, worktree, odd, command}`. `branch`: git branch with d, D, m or M in a short
+ * option group, --delete or --move (any prefix git accepts: --d, --mo); git push or send-pack with d in a short group,
+ * --delete, --mirror (also --m), --prune, send-pack --stdin or a refspec with an empty source (:x, +:x); git update-ref
+ * with -d, --stdin or a new value of only zeros; gh pr merge or close with d in a short group or --delete-branch; an
+ * HTTP DELETE (gh api, curl, …) on a git/refs or /branches/ path, a GraphQL deleteRef, a branch rename path. git-branch,
+ * git-push, … (git's own programs) count as git with that subcommand. `worktree`: git worktree remove or prune; git clean
+ * with two f and d; rm with r (pwsh: any), rimraf, trash, mv, rmdir, Remove-Item and its aliases, or find with -delete
+ * or -exec rm…, of a path that removesWorktree (from `cwd` and from each cd target). Any word can be the program (sudo,
+ * env, xargs). `odd`, always: a git subcommand (or the worktree verb, gh's command or the verb after gh pr) that cannot
+ * be read (a variable, a substitution, a quoted word with one, a glob or a brace), git alone after xargs (its input
+ * gives the subcommand), or a git alias in the same text (-c alias.…, --config-env, GIT_CONFIG_KEY_n, an unread -c
+ * value). `odd`, with a REMOVAL_HINT in the text: another part that cannot be read (seen.odd, a variable or
+ * substitution where the command stands or after a wrapper or as an argument of a removal command, an HTTP method that
+ * cannot be read, a shell that reads its standard input, pwsh -EncodedCommand); or a removal path that cannot be read
+ * and a REMOVAL_HINT or a `cwd` in a worktree. Linear: at most 8 git or gh words and 20 cd targets per command are read
+ * (more: odd). */
+export function removalKinds(command, pwsh = false, cwd = undefined) {
+  const out = { branch: false, worktree: false, odd: false, command: '' };
+  if (typeof command !== 'string') return out;
+  const seen = { odd: false };
+  let paths = false; // a removal path that cannot be read
+  let sure = false; // a part that cannot be read and can remove, with or without a REMOVAL_HINT
+  const commands = shellCommands(command, pwsh, 0, false, seen);
+  const base = posix.resolve('/', typeof cwd === 'string' ? cwd.replace(/\\/g, '/') : '/');
+  const own = worktreeOf(base);
+  const bases = [base];
+  for (const words of commands) {
+    const k = words.findIndex((w) => CD_NAMES.has(commandName(w)));
+    if (k < 0) continue;
+    const to = words.slice(k + 1).find((w) => !w.startsWith('-')) ?? '~';
+    // From the chat's folder and from the place of the cd before (cd a; cd ../..).
+    if (unread(to) || bases.length > 20) paths = true; else bases.push(placeOf(to, base), placeOf(to, bases[bases.length - 1]));
+  }
+  const hit = (words, kind) => { out[kind] = true; out.command ||= words.join(' '); };
+  for (const words of commands) {
+    const names = words.map(commandName);
+    const first = words.findIndex((w) => !/^[A-Za-z_]\w*=/.test(w));
+    const wrap = names.findIndex((n) => WRAP_NAMES.has(n));
+    if ((first >= 0 && unread(words[first])) || (wrap >= 0 && words.slice(wrap + 1).some(unread))) seen.odd = true;
+    if (names[first] === 'source' || names[first] === '.') { const file = words[first + 1]; if (file === undefined || file === '<' || unread(file)) seen.odd = true; }
+    const sh = names.findIndex((n) => SHELL_NAMES.has(n));
+    if (sh >= 0) { // a shell without a script reads its standard input (a pipe); pwsh -EncodedCommand is base64
+      const rest = words.slice(sh + 1);
+      if ((names[sh] === 'pwsh' || names[sh] === 'powershell') && rest.some((w) => /^[-/]{1,2}e(?:c|n\w*)?$/i.test(w))) sure = true; // its git subcommand cannot be read
+      else if (!rest.some((w) => /^[-+][A-Za-z]*c/.test(w) || /^-c/i.test(w)) && (rest.every((w) => w.startsWith('-')) || rest.includes('<') || rest.some((w) => /^-[A-Za-z]*s[A-Za-z]*$/.test(w)))) seen.odd = true;
+    }
+    if (words.some((w) => GIT_ENV_ALIAS.test(w) && (/^GIT_CONFIG_PARAMETERS=/i.test(w) || /=alias\./i.test(w) || unread(w)))) sure = true;
+    const xargs = names.indexOf('xargs');
+    for (let i = 0, tools = 0; i < words.length; i++) {
+      const dashed = GIT_DASHED.test(names[i]);
+      if (names[i] !== 'git' && names[i] !== 'gh' && !dashed) continue;
+      if (++tools > 8) { seen.odd = true; break; }
+      if (names[i] === 'gh') {
+        const rest = words.slice(i + 1);
+        const plain = rest.filter((w, k) => !w.startsWith('-') && !/^(?:-R|--repo)$/.test(rest[k - 1] ?? ''));
+        const p = plain.findIndex((w) => w.toLowerCase() === 'pr');
+        if ((plain.length > 0 && unreadName(plain[0])) || (p >= 0 && p + 1 < plain.length && unreadName(plain[p + 1]))) { sure = true; continue; }
+        if (p < 0 || !plain.slice(p + 1).some((w) => /^(?:merge|close)$/i.test(w))) continue;
+        if (rest.some((w) => (FLAGS.test(w) && w.includes('d')) || /^--delete-branch(?!=(?:false|0|f)$)/i.test(w))) hit(words, 'branch');
+        else if (rest.some(unread)) seen.odd = true;
+        continue;
+      }
+      let j = dashed ? i : i + 1;
+      if (!dashed) {
+        for (; j < words.length && words[j].startsWith('-'); j++) {
+          // An alias in the same command, or a config value that cannot be read (it can be an alias).
+          if (/^--config-env=(?:alias\.|.*[$\u0000])/i.test(words[j])) sure = true;
+          if (!GIT_VALUE.has(words[j])) continue;
+          if ((words[j] === '-c' || words[j] === '--config-env') && (/^alias\./i.test(words[j + 1] ?? '') || unread((words[j + 1] ?? '').split('=')[0]))) sure = true;
+          j += 1;
+        }
+        // Furkan's decision (2026-11-30): a subcommand that cannot be read can be branch, push, worktree, …
+        if (j >= words.length) { if (xargs >= 0 && xargs < i) sure = true; continue; }
+        if (unreadName(words[j])) { sure = true; continue; }
+      }
+      const sub = dashed ? names[i].slice(4) : words[j].toLowerCase(); const rest = words.slice(j + 1);
+      let removes; let kind = 'branch';
+      if (sub === 'branch') removes = rest.some((w, k) => rest[k - 1] !== '--sort' && rest[k - 1] !== '--format' && ((FLAGS.test(w) && /[dDmM]/.test(w)) || /^--(?:d|mo)/.test(w)));
+      else if (sub === 'push' || sub === 'send-pack') removes = rest.some((w) => (FLAGS.test(w) && w.includes('d')) || /^--(?:de|m|pru|st)/.test(w) || /^\+?:./.test(w));
+      // git accepts each unique prefix of a long option: --stdin is the only update-ref option that starts with "s"
+      // (--s is --stdin). update-ref has no long form of -d; --de stays refused (also --deref, accepted over-deny).
+      else if (sub === 'update-ref') removes = rest.some((w) => (FLAGS.test(w) && w.includes('d')) || /^--(?:de|s)/.test(w) || /^(?:0{40}|0{64})$/.test(w));
+      else if (sub === 'worktree') {
+        kind = 'worktree';
+        const verb = rest.find((w) => !w.startsWith('-')) ?? 'list';
+        if (unreadName(verb)) sure = true;
+        removes = /^(?:remove|prune)$/i.test(verb);
+      } else if (sub === 'clean') {
+        kind = 'worktree';
+        removes = rest.reduce((f, w) => f + (FLAGS.test(w) ? w.split('f').length - 1 : w === '--force' ? 1 : 0), 0) >= 2 && rest.some((w) => FLAGS.test(w) && w.includes('d'));
+      } else continue;
+      if (removes) hit(words, kind); else if (kind === 'branch' && rest.some(unread)) seen.odd = true;
+    }
+    const lower = words.map((w) => w.toLowerCase());
+    const del = lower.some((w) => w === 'delete' || /^-[a-z]*x=?delete$/.test(w) || /^--(?:request|method)=delete$/.test(w));
+    // An HTTP method that cannot be read (-X "$M", --method=$M) can be DELETE.
+    const method = words.some((w, k) => unread(w) && (/^(?:-X|--method|--request)$/.test(words[k - 1] ?? '') || /^(?:-X|--(?:method|request)=)/.test(w)));
+    if (lower.some((w) => w.includes('deleteref') || /\/branches\/[^/\s]+\/rename/.test(w)) || (del && lower.some((w) => w.includes('git/refs') || w.includes('/branches/')))) hit(words, 'branch');
+    else if ((del && words.some(unread)) || method) seen.odd = true;
+    const r = names.findIndex((n) => RM_NAMES.has(n));
+    if (r >= 0) {
+      const rest = words.slice(r + 1);
+      const go = names[r] === 'rm' ? pwsh || rest.some((w) => (FLAGS.test(w) && /r/i.test(w)) || /^--rec/i.test(w))
+        : names[r] === 'find' ? rest.some((w, k) => w === '-delete' || (/^-(?:exec|execdir|ok|okdir)$/.test(w) && RM_NAMES.has(commandName(rest[k + 1] ?? '')))) : true;
+      const args = go ? rest.filter((w) => !w.startsWith('-')) : [];
+      if (go && args.length === 0) paths = true;
+      for (const w of args) {
+        if (unread(w)) paths = true;
+        // rm and find never remove "." itself (rm refuses it), so "find . -delete" in the chat's own worktree keeps it.
+        else if ((w.includes('{') && /worktrees/i.test(w)) || bases.some((b) => !(/^\.\/?$/.test(w) && (names[r] === 'rm' || names[r] === 'find') && b === own) && removesWorktree(placeOf(w, b), own))) { hit(words, 'worktree'); break; }
+      }
+    }
+  }
+  out.odd = sure || (seen.odd && REMOVAL_HINT.test(command)) || (paths && (own !== undefined || REMOVAL_HINT.test(command)));
+  return out;
+}
+/** The removal kinds that the user approved for a chat: `assistant` and `chat` are `{events, inherited}` of the Assistant
+ * chat and of the chat's root chat (undefined when the root chat is the Assistant chat). In the Assistant chat (and its
+ * subagents), each message that the user typed there in the last RELAY_WINDOW_MS counts. In another chat, such a message
+ * counts only when a relayed approval (RELAY_QUOTE) in one of the root chat's own typed messages quotes it. approvalKinds
+ * reads the whole typed message, not the quoted part, so a quote that leaves out a doubt word names nothing more. A
+ * command that removalKinds cannot read (`odd`, for example `git $SUB -d x`) can remove both kinds, so installRemovalGuard
+ * lets it run only when the approvals name both the branch and the worktree. */
+export function removalApprovals(assistant, chat, now = Date.now()) {
+  const typed = typedTexts(assistant?.events, assistant?.inherited, now - RELAY_WINDOW_MS);
+  const named = { branch: false, worktree: false };
+  if (chat === undefined) { for (const t of typed) addKinds(named, approvalKinds(t)); return named; }
+  // A relayed quote names a kind only when the quote and the whole typed message both name it: a short quote
+  // ("Onaylıyorum") names nothing, and a cut part of a refusing message ("dal silinsin" of "…, emin değilim") neither.
+  const quotes = typedTexts(chat.events, chat.inherited, -Infinity).flatMap((t) => [...t.matchAll(RELAY_QUOTE)].map((m) => relayFold(m[1]))).filter((q) => q !== '');
+  for (const q of quotes) {
+    const kinds = approvalKinds(q);
+    if (!kinds.branch && !kinds.worktree) continue;
+    for (const t of typed) {
+      if (!relayFold(t).includes(q)) continue;
+      const whole = approvalKinds(t);
+      addKinds(named, { branch: kinds.branch && whole.branch, worktree: kinds.worktree && whole.worktree });
+    }
+  }
+  return named;
+}
+export const removalRefusal = (what, shown, odd) => `Composer Plus → Branch and worktree removal: ${odd ? `Composer Plus cannot read all of this command (an open quote, a variable, a substitution or a glob where a command, a git subcommand or a removal argument stands, a git alias, a pipe into a shell or an encoded command), and it can remove ${what}` : `"${shown}" removes ${what}`}, but no approval of the user names that removal. Do not run it in another way (a script, another shell, a variable, an API call). If the task needs it, ask the user for an approval in the Assistant chat that names the removal with a positive form ("dal ve geçici klasörü silinsin"); in another chat it counts when the chat's task relays that message as <Name>'s approval (exact text, typed by <Name> in the Assistant chat on YYYY-MM-DD): "<sentence>".`;
+export function installRemovalGuard(ctx, assistant, now = Date.now) {
+  const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
+  const logOf = async (id) => {
+    try { const session = get('agents')?.get?.(id)?.session; if (typeof session?.snapshotEvents === 'function') return { events: session.snapshotEvents(), inherited: session.inheritedEventCount }; } catch { /* read the stored log */ }
+    try {
+      const observation = await ctx.sessionQuery.observeSession(id, { projectionMode: 'none' });
+      try { return { events: observation.events ?? [], inherited: observation.inheritedEventCount }; } finally { observation[Symbol.dispose]?.(); }
+    } catch { return { events: [] }; }
+  };
+  ctx.on('tools/pre-execute', async (exec, next) => {
+    const home = assistant.id();
+    if ((exec.name !== 'bash' && exec.name !== 'pwsh') || !assistant.isOn() || !isText(home, 128)) return next();
+    const session = exec.agent?.session;
+    let cwd;
+    try { cwd = get('workingDirectory')?.get?.(session); } catch { cwd = undefined; }
+    cwd ??= session?.header?.cwd;
+    const command = argsOf(exec.arguments)?.command;
+    const found = removalKinds(command, exec.name === 'pwsh', cwd);
+    if (!found.branch && !found.worktree && !found.odd) return next();
+    const root = assistant.rootOf(exec.agent?.id);
+    const named = removalApprovals(await logOf(home), root === home ? undefined : await logOf(root), now());
+    const want = found.odd ? { branch: true, worktree: true } : found;
+    const what = [want.branch && !named.branch && 'a branch', want.worktree && !named.worktree && 'a worktree'].filter(Boolean).join(' and ');
+    if (what === '') return next();
+    return { kind: 'deny', reason: removalRefusal(what, shownCommand(found.command || String(command)), found.odd) };
   });
 }
 
@@ -10501,96 +10714,37 @@ const RELAY_FIELDS = Object.freeze({ __proto__: null, chat_send: 'text', chat_ne
  * chat as the user's exact approval, and Auto review denied the call). */
 export function relayRefusal(text, events, inherited = 0, now = Date.now()) {
   if (looseRelay(String(text ?? ''))) return 'Composer Plus → Assistant: this text relays an approval, but not in the form that Auto review reads as a relayed approval, so Auto review in the other chat denies its step. Write the approval in this form (put the sentence on one line, word for word, and nothing after the closing quote): <Name>\'s approval (exact text, typed by <Name> in the Assistant chat on YYYY-MM-DD): "<sentence>". The time is optional. When the text relays no approval (for example a task that names an approval or a deploy line), write it without "exact text" on the line of "approval", "approved" or "deploy line" and on the next line, for example "the same text"; relay a request as <Name>\'s request (exact text, YYYY-MM-DD): "<sentence>".';
-  const fold = (s) => String(s ?? '').normalize('NFC').replace(/\s+/g, ' ').trim();
-  const t = String(text ?? ''); const relays = [...t.matchAll(RELAY_QUOTE)];
-  const quotes = relays.map((m) => fold(m[1])).filter((q) => q !== '');
+  const t = String(text ?? '');
+  const quotes = [...t.matchAll(RELAY_QUOTE)].map((m) => relayFold(m[1])).filter((q) => q !== '');
   if (quotes.length === 0) return undefined;
+  const typed = typedTexts(events, inherited, now - RELAY_WINDOW_MS).map(relayFold);
+  const missing = quotes.find((q) => !typed.some((s) => s.includes(q)));
+  if (missing !== undefined) return `Composer Plus → Assistant: the quoted approval "${cutEnd(missing, 200)}" is not in a message that the user typed in this chat in the last 12 hours. Relay only a sentence that the user typed, word for word. An Approve button sentence counts only after the user clicked it: then it is the user's message. Do not send this text in another way; ask the user when the approval is still needed.`;
+  return undefined;
+}
+/** Quotes and typed messages are compared in Unicode NFC, with white space folded. */
+const relayFold = (s) => String(s ?? '').normalize('NFC').replace(/\s+/g, ' ').trim();
+/** The texts of the messages that the user typed in a chat (`events`, its log; also an Approve button click, which is the
+ * user's message) from the time `since` (-Infinity: all), of its own events (from `inherited`), without the ones that a
+ * rollback withdrew (rule 9). Not news, a card answer or an agent's message. */
+const typedTexts = (events, inherited, since) => {
   const own = (Array.isArray(events) ? events : []).slice(Number.isSafeInteger(inherited) && inherited > 0 ? inherited : 0);
-  const from = own.findIndex((e) => Number.isFinite(e?.time) && e.time >= now - RELAY_WINDOW_MS);
+  const from = since === -Infinity ? 0 : own.findIndex((e) => Number.isFinite(e?.time) && e.time >= since);
   const recent = from < 0 ? [] : own.slice(from);
   const gone = withdrawn(recent);
-  const typed = recent.filter((e) => e?.type === 'user/message' && typedPrompt(e.data) && !gone(e.seq)).map((e) => fold(textBlocks(e.data?.content)));
-  const missing = quotes.find((q) => !typed.some((t) => t.includes(q)));
-  if (missing !== undefined) return `Composer Plus → Assistant: the quoted approval "${cutEnd(missing, 200)}" is not in a message that the user typed in this chat in the last 12 hours. Relay only a sentence that the user typed, word for word. An Approve button sentence counts only after the user clicked it: then it is the user's message. Do not send this text in another way; ask the user when the approval is still needed.`;
-  // 2026-11-25 12:58: a relay added "Delete the branch … and remove its worktree", which the approval did not name.
-  let rest = ''; let at = 0;
-  for (const m of relays) { rest += `${t.slice(at, m.index)}\n`; at = m.index + m[0].length; }
-  const asked = deletionAsks(rest + t.slice(at)); const named = {};
-  for (const q of quotes) addKinds(named, approvalKinds(q));
-  const what = [asked.branch && !named.branch && 'a branch', asked.worktree && !named.worktree && 'a worktree'].filter(Boolean).join(' and ');
-  return what === '' ? undefined : deletionRefusal(what);
-}
-export const deletionRefusal = (what) => `Composer Plus → Assistant: this text asks to delete ${what}, but no relayed approval names that deletion. A sentence with a delete word (delete, remove, rm, prune, sil, kaldır …) and a branch or worktree word is a request, also with a negation; only these whole sentences ask for nothing: "Do not delete any branch or worktree.", "Do not delete branches or worktrees.", "Do not delete any branch, worktree or file.", "Keep all branches and worktrees." Remove the deletion step or write one of them, or ask the user for an approval that names the deletion with a positive form ("dal ve geçici klasörü silinsin") and no negative or doubt word in the quote.`;
+  return recent.filter((e) => e?.type === 'user/message' && typedPrompt(e.data) && !gone(e.seq)).map((e) => textBlocks(e.data?.content));
+};
 const addKinds = (to, kinds) => { to.branch ||= kinds.branch === true; to.worktree ||= kinds.worktree === true; return to; };
-/* The deletion check of relayRefusal: the kinds (branch, worktree) that the task text outside the relayed quotes asks to
- * delete, against the kinds that a relayed approval names. Review 22 (2026-11-28, Damon's decision): 22 review rounds of
- * clause parsing each opened new gaps, so one plain rule replaces it. Damon writes the task texts and the approval
- * sentences and follows a fixed wording: over-deny is accepted, a bypass is not. Both sides fold the text first
- * (trFold). Each pattern starts at a word start or a fixed word and has no nested unbounded group (linear time).
+/* The removal kinds (branch, worktree) that an approval names, for Branch and worktree removal (installRemovalGuard).
+ * Review 22 (2026-11-28, Damon's decision): one plain rule; over-deny is accepted, a bypass is not. The text is folded
+ * first (trFold). Each pattern starts at a word start or a fixed word and has no nested unbounded group (linear time).
  * ponytail: words only. A delete word that is split, misspelled or written with other letters (Cyrillic е) is not
- * read, and a period inside a sentence ("approx. 3") ends it. Upgrade: a model check. */
+ * read. Upgrade: a model check. */
 // Turkish lower case, compatibility forms (full-width letters) folded, accents and format characters (soft hyphen,
 // zero-width space) left out, ı → i: "DALI SİL", "DALI SIL" and "Dali sil" are "dali sil".
 const trFold = (s) => String(s ?? '').replace(/\p{Cf}/gu, '').toLocaleLowerCase('tr').normalize('NFKD').replace(/\p{M}/gu, '').replace(/ı/g, 'i');
 const WORD = String.raw`(?<![\p{L}\p{N}])`;
 const END = String.raw`(?![\p{L}\p{N}])`;
-// A. Task text (deletionAsks): no negation reading. A sentence ends at . ! ? ; before white space or the text end (not
-// after "." or a one-letter word: "...", "e.g.") or at a blank line. A single line break joins (a soft wrap, and list
-// lines: "Delete these:\n- the branch"), and a "." inside a word (notes.md, .worktrees/) ends nothing. Fewer sentence
-// ends only join words, so each such exception can only add a request.
-const SENTENCE = /(?<!\.|(?<![\p{L}\p{N}])\p{L})[.!?;](?=\s|$)|\n[ \t\r]*\n/u;
-// Delete words, at a word start with any suffix: delet, remov, rm (also rmdir), prun, sil, kaldır, and the verbs of the
-// old guard: drop, eras, discard, destroy, trash, mv, get rid, throw away, clean up, gh api -XDELETE. "sil" but not
-// silent, silence, silver, silicon, silk, silly. Also git branch with a short flag group with d, or --delete (-d, -D,
-// -fd, -Dr). git worktree remove|prune, git push --delete and find … -delete hold a delete word.
-const DELETE_WORD = new RegExp(String.raw`${WORD}(?:delet|xdelete|remov|rm|prun|drop|eras|discard|destroy|trash|mv|kaldir|sil(?!ent|ence|ver|icon|k|ly)|get +rid|throw +away|clean(?:ing)? *up)|${WORD}branch(?: +-[^ ]{1,20}){0,3}? +-(?:-delete|[a-z]{0,4}d[a-z]{0,4})(?![\w-])`, 'u');
-// Branch words (also a remote word: "Delete hotfix on origin") and worktree words, at a word start with any suffix.
-const ASK_BRANCH = new RegExp(String.raw`${WORD}(?:branch|dal|origin|upstream|remot|github)`, 'u');
-const ASK_WORKTREE = new RegExp(String.raw`${WORD}(?:worktree|klasor|temporary +folder)`, 'u'); // also .worktrees/
-// it, them, onu, onları can be any thing: both kinds. So can a piece of only a delete word and filler words ("Then
-// delete.", "Sonra silinsin.", "Remove both."): BARE_DELETE runs on each piece of at most 200 characters between two
-// line breaks or . ! ? ; before white space (without the SENTENCE exceptions: "Fix the x. Then delete.").
-const PRONOUN = new RegExp(String.raw`${WORD}(?:it|them|onu|onlari)${END}`, 'u');
-const FILLER = String.raw`(?:then|and|also|finally|please|next|now|all|everything|both|too|the|these|those|this|that|following|below|above|listed|items?|sonra|ve|ardindan|da|de|hepsini|hepsi|tumunu|ikisini|simdi|sunlari|bunlari|asagidakileri)`;
-const BARE_DELETE = new RegExp(String.raw`^(?:${FILLER}[,:]? )*[^ ]{0,40}?(?:delet|remov|rm|prun|drop|eras|discard|destroy|trash|kaldir|sil)[^ ]{0,40}(?: ${FILLER}[,:]?)*$`, 'u');
-// Commands that delete a branch without a branch word, in any sentence: git push … -d|--delete|<remote> [+]:[<branch>],
-// git update-ref -d, gh pr merge -d|--delete-branch (also a flag group such as -sd).
-const BRANCH_COMMAND = new RegExp(String.raw`${WORD}push(?: +[^ ]{1,200}){0,4}? +(?:(?:-d|--delete)(?![\w-])|\+?:)|${WORD}update-ref(?: +[^ ]{1,200}){0,3}? +-d(?![\w-])|${WORD}gh +pr +merge(?: +[^ ]{1,200}){0,8}? +(?:-[msr]{0,2}d[msr]{0,2}|--delete-branch)(?![\w-])`, 'u');
-// The merge-main skill deletes the merged branch and its worktree: both kinds, in any sentence (also $merge_main, not
-// the merge_main parameter).
-const MERGE_MAIN_SKILL = new RegExp(String.raw`${WORD}merge-main|[$/]merge_main`, 'u');
-// A possible branch name in a sentence with a delete word: a word with "/", "_" or "-" between two letters or digits
-// (fix/x, fix-x, fix_2, notes_1.md) or with a letter and a digit (fix2, v1.2). Quotes, brackets and punctuation split
-// words, and a word loses its end dots. Not a word that git check-ref-format refuses as a branch name: one that starts
-// with "-", "." or "/", has ~ ^ * [ \ .. // /. or @{, or ends with "/" (an option, ~/Library/…, a path, .worktrees/x).
-const REF_SEP = /[\p{L}\p{N}][/_-][\p{L}\p{N}]/u;
-const refName = (w) => REF_SEP.test(w) || (/\p{L}/u.test(w) && /\p{N}/u.test(w));
-const NOT_REF = /^[-./]|[~^*[\\]|\.\.|\/\/|\/\.|@\{|\/$/;
-const hasRefName = (s) => s.split(/[\s'"`()<>{}\],:;!?]+/).some((w) => { const word = w.replace(/\.+$/, ''); return refName(word) && !NOT_REF.test(word); });
-// The only sentences with a delete word that ask for nothing: the whole sentence on one line, after folding and with
-// single spaces (a soft wrap joins lines, so "Do not delete any branch\nor worktree." is no safe sentence).
-const SAFE_SENTENCES = new Set(['do not delete any branch or worktree', 'do not delete branches or worktrees', 'do not delete any branch, worktree or file',
-  'keep all branches and worktrees']);
-/** The kinds that the task text `text` asks to delete (rule A). */
-const deletionAsks = (text) => {
-  const t = trFold(text);
-  if (MERGE_MAIN_SKILL.test(t)) return { branch: true, worktree: true };
-  for (const piece of t.split(/[.!?;](?=\s|$)|\n/)) {
-    const s = piece.replace(/\s+/g, ' ').trim();
-    if (s.length <= 200 && BARE_DELETE.test(s)) return { branch: true, worktree: true };
-  }
-  const kinds = { branch: false, worktree: false };
-  for (const part of t.split(SENTENCE)) {
-    const s = part.replace(/\s+/g, ' ').trim();
-    if (!part.trim().includes('\n') && SAFE_SENTENCES.has(s)) continue;
-    kinds.branch ||= BRANCH_COMMAND.test(s);
-    if (!DELETE_WORD.test(s)) continue;
-    if (PRONOUN.test(s)) return { branch: true, worktree: true };
-    kinds.branch ||= ASK_BRANCH.test(s) || hasRefName(s);
-    kinds.worktree ||= ASK_WORKTREE.test(s);
-  }
-  return kinds;
-};
 // B. Approval text (approvalKinds), Turkish only: any doubt names no deletion. A quote with "?" names nothing. The scope
 // note "(canlı değil)" and the names of NOT_VERB are left out first; a clause ends at , ; . : and at ama, fakat, ancak,
 // yalnız, sadece.
@@ -10633,7 +10787,7 @@ const TR_KLASOR = new RegExp(String.raw`${WORD}klasor`, 'u');
  * word before its first negative word names nothing for the whole quote ("dal silinsin, emin değilim"); one with such a
  * word first denies the kinds that it is about ("dalı ve klasörünü silebilirsin ama klasörü silme" names the branch).
  * In a positive clause (each sil/kaldır form is one of APPROVE_FORMS), a part with such a form names its kinds. */
-const approvalKinds = (quote) => {
+export const approvalKinds = (quote) => {
   const none = { branch: false, worktree: false };
   const q = trFold(quote.replace(HANDS_OFF, (phrase, name) => ([TR_ANY_BRANCH, TR_ANY_WORKTREE, TR_DELETE_ANY].some((re) => re.test(trFold(name))) ? phrase : ', ')));
   if (q.includes('?')) return none; // also the full-width ？ (NFKD)

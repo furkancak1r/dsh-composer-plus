@@ -13,7 +13,8 @@
 //    another agent's message is not.
 // (6. The restart to-do is in the restartLine of the assistant's prompt: test/assistant.test.mjs.)
 // 7. relayRefusal: a relayed approval plus a request to delete a branch or a worktree that no relayed approval names (12:58);
-//    since review 22 one plain rule (see DECIDED).
+//    since review 22 one plain rule (see DECIDED). Since 2026-11-30 the relay passes and the command gate refuses the
+//    removal (test/removal-guard.test.mjs); each row checks that approvalKinds names none of the refused kinds.
 // Error review of 2026-11-26:
 // 5. A guess word (Damon's rules: "Damon tahmin yazmaz", error review of 2026-11-26) in an answer, outside fenced code
 //    blocks and outside quoted text: one note at the next step that carries a message, once per answer. A word inside a
@@ -242,7 +243,7 @@ await check('item 5: a self-quote after "bir cümleyi düzeltiyorum:"', async ()
   assert.match(notesOf(await step('damon'))[0] ?? '', /"Okların gelmesine büyük olasılıkla .* doğrulanmadı\." as your own earlier words/, '13:17: a note');
 });
 
-await check('item 7: a relay that adds a branch or worktree deletion that the approval does not name', async () => {
+await check('item 7: a relay with a deletion in its task text passes; the approval names only its own removal kinds', async () => {
   const now = Date.parse('2026-11-25T13:00:00+03:00');
   // 2026-11-25 12:58 ("silinir" names the work-list records, not the branch).
   const promes = 'Onaylıyorum: Promes E2E README\'sindeki "Yarıda kalan koşu" bölümüne 192 hesabının kurtarma adımı (pasif ve rolsüz yapılır, yalnız iş listesi kayıtları silinir, rotalar korunur) yazılsın; son review temizse dal main\'e alınıp push edilsin (canlı değil).';
@@ -318,8 +319,18 @@ await check('item 7: a relay that adds a branch or worktree deletion that the ap
   };
   const log = [promes, proso, other, ...Object.values(names), ...refusing, ...refusingBoth, loud, ...Object.values(r22)].map((text, i) => ({ seq: i, type: 'user/message', time: now - 60000, data: { content: [{ type: 'text', text }], source: { kind: 'user', rpcId: `r${i}` } } }));
   const relay = (approval, rest) => host.relayRefusal(`Furkan's approval (exact text, typed by Furkan in the Assistant chat on 2026-11-25): "${approval}"\n${rest}`, log, 0, now);
-  const refusalOf = (what) => `Composer Plus → Assistant: this text asks to delete ${what}, but no relayed approval names that deletion. A sentence with a delete word (delete, remove, rm, prune, sil, kaldır …) and a branch or worktree word is a request, also with a negation; only these whole sentences ask for nothing: "Do not delete any branch or worktree.", "Do not delete branches or worktrees.", "Do not delete any branch, worktree or file.", "Keep all branches and worktrees." Remove the deletion step or write one of them, or ask the user for an approval that names the deletion with a positive form ("dal ve geçici klasörü silinsin") and no negative or doubt word in the quote.`;
+  // Since 2026-11-30 relayRefusal does not read the task text for a removal: Branch and worktree removal reads the command
+  // (test/removal-guard.test.mjs). Each old row now checks that relayRefusal passes the relay; a row that the text rule
+  // refused also checks that the approval names none of the refused kinds (the gate reads the same approvalKinds).
+  const refusalOf = (what) => `refused: ${what}`;
   const refusal = refusalOf('a branch and a worktree');
+  const check7 = (approval, rest, want, message) => {
+    assert.equal(relay(approval, rest), undefined, `the relay passes: ${message}`);
+    if (want === undefined) return;
+    const kinds = host.approvalKinds(approval);
+    if (want.includes('a branch')) assert.equal(kinds.branch, false, `names no branch removal: ${message}`);
+    if (want.includes('a worktree')) assert.equal(kinds.worktree, false, `names no worktree removal: ${message}`);
+  };
   // Review 22 (2026-11-28, Damon's decision): one plain rule replaces the clause parsing. Task text: a sentence with a
   // delete word and a branch or worktree word asks, in any order, with no negation reading (only four fixed safe
   // sentences ask for nothing); "it", "them" or a bare "Then delete." asks for both kinds; a name with "/", "-", "_" or a
@@ -608,10 +619,10 @@ await check('item 7: a relay that adds a branch or worktree deletion that the ap
   for (const [approval, now, was, rests] of DECIDED) for (const rest of rests) decided.set(`${approval}\u0000${rest}`, { now: expected(now), was: expected(was) });
   const same = (approval, rest, want, message) => {
     const key = `${approval}\u0000${rest}`; const row = decided.get(key);
-    if (row === undefined) return assert.equal(relay(approval, rest), want, message);
+    if (row === undefined) return check7(approval, rest, want, message);
     assert.equal(want, row.was, `DECIDED has the old expectation: ${message}`);
     used.add(key);
-    return assert.equal(relay(approval, rest), row.now, `decided on purpose (review 22): ${message}`);
+    return check7(approval, rest, row.now, `decided on purpose (review 22): ${message}`);
   };
   same(promes, '4. ... Delete the branch locally and on the remote (if pushed) and remove its worktree as the last step.', refusal, '12:58: refused');
   // Review 1 (P2): a negation that does not stand directly before the verb, and other forms of the request.
@@ -1060,7 +1071,7 @@ await check('item 7: a relay that adds a branch or worktree deletion that the ap
   same(refusingBoth[1], 'Delete the branch and remove its worktree.', refusalOf('a branch'), `the branch is refused: ${refusingBoth[1]}`);
   same(loud, 'Delete the branch and remove its worktree.', undefined, `named: ${loud}`);
   assert.equal(used.size, decided.size, 'each DECIDED row is an old row of this test');
-  const fresh = (approval, rest, want, message) => assert.equal(relay(approval, rest), want, message);
+  const fresh = check7;
   // Review 22: each bypass input asks (task text) or names nothing (approval).
   for (const [rest, what] of [['Do not deploy, if CI is green merge and push main, or delete the branch.', 'a branch'],
     ['Never deploy, once CI passes then merge, or remove the worktree.', 'a worktree'], ['Remove the worktree at .worktrees/fix-x.', 'a worktree'],

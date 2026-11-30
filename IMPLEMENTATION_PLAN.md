@@ -496,7 +496,72 @@ and changes an approval check: expect the second form.
 - Still open: P3-3 (seven inputs, fix (1) denied); P4-6 two inputs; the red-then-green test lines in
   test/assistant-guards.test.mjs; the ponytail limit note (P3-7, P4-7 to P4-11 new phrasings; upgrade: a model check).
 
-## Last checkpoint (2026-11-28 04:5x, review 22: one plain rule replaces the clause parsing; before the review-guard round)
+## Last checkpoint (2026-11-30 11:1x, update-ref prefixes, tests green, first commit)
+- Approval (Furkan, Assistant chat, 2026-11-30, relayed): "… Composer Plus'ta dal kaldırma kapısı (update-ref dahil) ve
+  testleri … commit edilsin; bu üç dal … review temizse main'e push …" (canlı değil).
+- Gate: git update-ref with a long option that starts with --s (git takes each unique prefix; --stdin is the only
+  update-ref option with "s", `git update-ref -h`, git 2.54 builtin/update-ref.c) or --de now removes a branch. The
+  known-limits row `update-ref --s` moved to BRANCH.
+- Tests: test/removal-guard.test.mjs has new rows (update-ref --s, --st, --std, --stdi, --stdin -z, -d, -zd; the
+  merge-main command forms of branch and worktree removal; read commands git branch --list, git worktree list). On
+  5185ebf9 + the gate before this fix, `git update-ref --s` was red (removalKinds part FAIL); after the fix, green.
+  Item 7 of test/assistant-guards.test.mjs: each old row checks that the relay passes and that approvalKinds names
+  none of the kinds that the old text rule refused.
+- Last passing test command: `npm test` exit 0 (2026-11-30 11:1x).
+- Open steps: docs (docs/features.json, llms.txt via npm run build:readme, tether/FEATURES.md row); review-guard until
+  no P1/P2; fetch and merge origin/main; npm test; merge into main with --no-ff; push; CI.
+
+## Checkpoint (2026-11-30 08:3x, command-level removal guard: gate written, tests next)
+- Approvals (Furkan, Assistant chat): 2026-11-28 "… silme koruması komut düzeyine geçsin; bu iki iş ve hata incelemesinin
+  Composer Plus ve Promes dalları commit edilip review temizse main'e push edilsin …" and 2026-11-30 "… dal korumasında
+  index.js kapısı, deneme betiği ve plan kaydı yazılsın; … bu üç dal, onay butonu kapısı, hata incelemesi ve Promes
+  dalları review temizse main'e push …". Not live: no live copy, release, npm or DSH restart. No Tether code.
+- Start state (verified 2026-11-28): HEAD 3412fef0, origin/main 4ec02493, 153 untracked scratch files (not committed, not
+  removed). Not verified: the review round 23 findings; no plan or scratch file has them (grep, 2026-11-28 20:1x).
+- Done: merge of origin/main 4ec02493 = 5185ebf9 (conflicts in this plan, docs/features.json, llms.txt and
+  test/assistant-guards.test.mjs resolved by hand, both sides kept); `npm test` exit 0 on 5185ebf9.
+- Gate (index.js, not committed yet):
+  - shellCommands(…, seen): `seen.odd` for an open quote or substitution at the end, a here-document without its end
+    line, a text deeper than BLOCK_DEPTH; a word with a $( … ) or backtick substitution gets the SUBST mark.
+  - removalKinds(command, pwsh, cwd) next to Blocked commands: branch (git branch d/D/m/M groups, --delete/--move; git
+    push/send-pack d groups, --delete, --mirror, --prune, :x and +:x refspecs, quoted or not; git update-ref d groups,
+    --stdin; gh pr merge/close d or --delete-branch; an HTTP DELETE on a git/refs or /branches/ path; deleteRef; a branch
+    rename path) and worktree (git worktree remove/prune; git clean -ffd; rm -r, rimraf, trash, mv, rmdir, Remove-Item
+    and its aliases, find -delete or -exec rm, of a path with a .worktrees part, the chat's own worktree or a folder
+    above it, or a folder that holds a .worktrees folder now; from the chat folder and each cd place). Fail closed
+    (`odd`, both kinds): a part that cannot be read (seen.odd, a variable or substitution as the program, after a
+    wrapper or in a removal command, a shell that reads its standard input, pwsh -EncodedCommand, git -c alias.…) with
+    a removal word in the text (REMOVAL_HINT), or an unreadable removal path with such a word or a chat in a worktree.
+  - removalApprovals: in the Assistant chat and its subagents, a message that the user typed there in the last 12 hours;
+    in another root chat (a branch chat, its subagents), only such a message that a relayed approval (RELAY_QUOTE) in
+    that chat's own typed messages quotes. approvalKinds (unchanged) reads the whole typed message.
+  - installRemovalGuard (after installAssistantGuards): bash and pwsh, every chat, while Assistant is on and has its chat.
+  - Taken out of relayRefusal: deletionAsks, deletionRefusal and SENTENCE, DELETE_WORD, ASK_BRANCH, ASK_WORKTREE,
+    PRONOUN, FILLER, BARE_DELETE, BRANCH_COMMAND, MERGE_MAIN_SKILL, REF_SEP, refName, NOT_REF, hasRefName,
+    SAFE_SENTENCES. relayRefusal keeps looseRelay, the typed-quote check and the 12-hour window. No merge-main exception:
+    its removal commands go through the gate and need an approval that names both kinds.
+- Probe (~/Library/Caches/cp-silme-20261128/probe.mjs, 75 rows, 2026-11-30): 70 as expected. The 5 others, decided:
+  `eval "$CMD"` and `git $SUB -d x` pass (no removal word in the text: the design's fail-closed rule needs one; limit);
+  `echo git branch -d` is refused (any word can be the program; accepted over-deny); `rm -rf .worktrees/fix-x/build`
+  from a worktree is refused (a .worktrees part in the path; accepted); `rm -rf "$TMP_DIR/x"` in a worktree is refused
+  (an unreadable removal path in a worktree; accepted). Timing: 100 000 characters take at most 48 ms (seven shapes).
+- After the probe: cd places are read from the chat folder and from the cd before (cd a; cd ../..); rm or find of "."
+  in the chat's own worktree root does not count as the worktree (rm refuses "."; find keeps "." itself).
+- Auto review denials (each step stopped, not tried in another way):
+  - 2026-11-28 22:0x-22:1x: the probe run, the removesWorktree edit, its comment, this checkpoint (all done on
+    2026-11-30 after Furkan's approval).
+  - 2026-11-30 08:1x: a full rewrite of the gate block in index.js by a node script (it added gitDataOf, braces,
+    nearWorktrees, KEYWORDS, GIT_CONFIG, SETS and the `strong` forms): "rewrites index.js in place with a Node script …
+    the human must write in the chat: 'Onaylıyorum: index.js kapısını bu dalda yeniden yaz'".
+  - 2026-11-30 08:2x: three edits that add a `sure` flag (git $SUB counts with any text): "Furkan must write in the chat
+    an approval that names this exact sure-flag edit of the removal gate in index.js".
+- Open steps: tests (test/removal-guard.test.mjs: per kind one refuse and one allow row, normal commands, the GitHub API
+  DELETE case, subagent and branch chat, merge-main flow, 100 000 characters; red on 5185ebf9 and 3412fef0 through
+  exports in ~/Library/Caches/cp-silme-20261128); item 7 of test/assistant-guards.test.mjs keeps the relay and
+  approvalKinds rows; docs/features.json, llms.txt, tether/FEATURES.md; npm test; commit; review-guard and security-audit
+  until no P1/P2; fetch and merge origin/main (8ca1ed48 at 08:09); npm test; merge into main with --no-ff; push; CI.
+
+## Checkpoint (2026-11-28 04:5x, review 22: one plain rule replaces the clause parsing; before the review-guard round)
 - Approval (Furkan, Assistant chat, 2026-11-27), the same text as below. This commit: the guard code, the tests, the docs
   and this note. Memory note, review-guard (separate subagent), origin/main merge, scratch cleanup, main merge and push
   are open steps for other agents. Base 73bf4ae2.
