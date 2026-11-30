@@ -6608,3 +6608,29 @@ client.js:4951). Two cards need two dsh nodes with the same seq; dsh keys its no
 - Open steps: review-guard round 5 on `git diff origin/main...HEAD` (round 4 had a finding); git fetch, merge
   origin/main by hand if it moved; merge into main with --no-ff, push, CI. Later, only on Furkan's answer B: change the
   three copies, the fixture row, the note and the README notes. No release, npm, live copy or iPhone install.
+
+# Error review of 2026-11-30: Damon and branch-chat guards (branch fix/error-review-20261130, base origin/main 0a8d7d0a)
+- Source: ~/Damon/Günlük/Hata-incelemesi/2026-11-30.md (Hata 1, 2, 3, 4, 6, 9, 10, 12).
+- Furkan's approval (typed 2026-11-30 in the Assistant chat, not live): "Composer Plus 30.11 korumaları tamamlansın, onlar
+  ... review temizse main'e push edilsin", with tests and a separate review. No live copy, release or npm publish.
+- Damon's rules for this task: push the branch first and wait for its CI before the merge into main; commit this plan
+  before the merge; no commit on the branch after the merge; no memory_remember.
+- Guards (index.js):
+  1. Relay pre-check (relayRefusal): for the newest typed message with the quote, a header time more than 2 minutes off
+     is refused; a later typed message with an APPROVAL_STOP word refuses the relay ("NOT VERIFIED, POSSIBLE REVOKE",
+     with its time and word) until the user types a new approval sentence. A stop word in the matched message passes.
+  2. Decision card: todo_list_add refuses an item with options whose text or option has an APPROVAL_STOP word.
+  3. Delegated turn (installDelegatedGuards; the request_secret test): memory_remember/memory_forget refused, memory
+     section line "keep the state in IMPLEMENTATION_PLAN.md"; file lock after an Auto review denial of write/edit/
+     str_replace_editor, opened by the chat's next typed prompt; no script from ~/Library/Caches or temp folders.
+     The assistant chat, the user's own turns and other chats are not changed.
+  4. TASK_LINES: chat_send and chat_new append three fixed lines (not to the answer of a question card); the branch of
+     chat_new is named from the typed text (startOnBranch `naming`), not from the lines.
+  5. after_review line: branch CI before the merge, plan commit before it, no branch commit after it.
+  6. Notes in the assistant chat: "test ortamı … hazır" without a READY check; an onay block with "çakış…" and "betik…".
+- Docs: docs/features.json (assistant, assistantTodos) + llms.txt (build:readme); tether/FEATURES.md (Host only).
+- Tests: test/assistant-task-guards.test.mjs (new, in test:all; item 11: real approval sentences of 2026-11-30, allow
+  and deny rows), test/assistant-guards.test.mjs items 9-10, test/assistant.test.mjs (5a, 5b), branch-chat and
+  send-result expectations (task lines; card answer without lines).
+- Red before the fix (tree with the uncommitted tests, 2026-11-30 22:3x): assistant-task-guards items 1, 2, 3, 7, 9,
+  4+10 FAIL; assistant-guards items 9, 10 FAIL; assistant.test stops at the card text (line 533).

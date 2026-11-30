@@ -1,0 +1,212 @@
+// Error review of 2026-11-30: the guards of the chats that the assistant (Damon) started or gave a task to, and of its
+// task texts, through the real Host (apply) with a fake dsh. Each item prints its own line, so a red run shows which item
+// fails.
+// 1. In a delegated turn, memory_remember and memory_forget are refused with a fixed text (memory_recall stays), and the
+//    chat's memory section has no line that asks for memory_remember. The assistant chat and other chats keep both.
+// 2. After an Auto review denial of an edit or write in a delegated turn, a later edit or write of the same file in that
+//    turn is refused (a Composer Plus refusal, not an Auto review denial). Another file, a denial of another tool, a new
+//    turn and other chats pass.
+// 3. chat_send and chat_new append the fixed task lines once; the 8000-character limit holds, with a clear count.
+// 4. The after_review merge line asks for the branch's CI run before the merge, and the docs quote the whole line.
+// 7. A delegated turn runs no script from ~/Library/Caches, /tmp or /private/tmp. Repo scripts, npm test, cat, ls and
+//    other chats pass.
+// 9. todo_list_add refuses an option label with a stop word.
+// 10. The after_review merge line asks for the plan commit before the merge and for no commit on the branch after it.
+import assert from 'node:assert/strict';
+import './temp-home.mjs'; // before index.js: apply() must not get the real DSH_HOME
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { join } from 'node:path';
+import * as host from '../index.js';
+
+const checks = [];
+const check = async (name, fn) => {
+  try { await fn(); checks.push([name, 'ok']); } catch (error) { checks.push([name, `FAIL: ${String(error?.message ?? error).split('\n')[0]}`]); }
+};
+
+const store = join(process.env.DSH_HOME, 'storages', 'dsh-composer-plus');
+mkdirSync(store, { recursive: true });
+writeFileSync(join(store, 'assistant.json'), JSON.stringify({ sessionId: 's-damon' }));
+writeFileSync(join(store, 'memory.json'), JSON.stringify({ on: true }));
+// The delegated chat's folder: a real folder, because the file guard compares real paths too.
+const repo = mkdtempSync(join(tmpdir(), 'cp-task-guards-'));
+process.on('exit', () => rmSync(repo, { recursive: true, force: true }));
+writeFileSync(join(repo, 'a.txt'), 'a'); writeFileSync(join(repo, 'b.txt'), 'b');
+
+const handlers = new Map(); const agents = new Map(); const tools = new Map(); const sections = new Map(); const prompts = []; const disposers = [];
+const newAgent = (id, header) => {
+  const registered = new Map(); const events = [];
+  const agent = { id, status: 'idle', events, registered, session: { id, header, inheritedEventCount: 0, snapshotEvents: () => events },
+    ctx: { tools: { register: (t) => { registered.set(t.name, t); return () => registered.delete(t.name); }, restrict: () => () => {} } } };
+  agents.set(id, agent);
+  return agent;
+};
+const damon = newAgent('s-damon', { cwd: '/demo/Assistant' }); const web = newAgent('s-web', { cwd: repo }); const other = newAgent('s-other', { cwd: repo });
+const workspaces = [{ id: 'w-web', title: 'acme-web', path: repo, sessionIds: ['s-web', 's-other'] }];
+let created = 0;
+const sub = { tools: { register: (t) => { tools.set(t.name, t); return () => tools.delete(t.name); } }, systemPrompt: { section: (s) => { sections.set(s.name, s); } },
+  skills: { registerProvider: () => {} }, on: () => {}, effect: () => {} };
+host.apply({ on: (name, f) => { handlers.set(name, [...(handlers.get(name) ?? []), f]); }, subprocess: {},
+  sessionQuery: { observeSession: async (id) => ({ header: agents.get(id).session.header, events: agents.get(id).events, inheritedEventCount: 0, [Symbol.dispose]() {} }) },
+  sessionController: { prompt: async (request) => { prompts.push(request); }, create: async () => { created += 1; const id = `s-new-${created}`; newAgent(id, { cwd: repo }); return { sessionId: id }; } },
+  get: (name) => (name === 'agents' ? { get: (id) => agents.get(id), list: () => [...agents.values()] } : name === 'workspaceRegistry' ? { list: () => workspaces, archivedSessionIds: [] } : undefined),
+  connection: { fetch: { register: () => {} } },
+  effect: (f) => { disposers.push(f()); },
+  inject: (deps, setup) => { if (deps.every((d) => d in sub)) setup(sub); return { dispose() {} }; } });
+for (let i = 0; !(damon.registered.has('chat_send') && damon.registered.has('todo_list_add') && tools.has('memory_remember')); i++) {
+  assert.ok(i < 300, 'the assistant tools, the to-do tools and the memory tools'); await new Promise((r) => setTimeout(r, 10));
+}
+/** dsh's tools/pre-execute chain of every Host gate; the end of the chain allows. */
+const pre = (exec) => {
+  const hs = handlers.get('tools/pre-execute') ?? [];
+  const run = (i) => (i >= hs.length ? Promise.resolve({ kind: 'allow' }) : Promise.resolve(hs[i](exec, () => run(i + 1))));
+  return run(0);
+};
+const emit = (agent, type, data = {}) => {
+  const e = { seq: agent.events.length, type, time: Date.now(), data };
+  agent.events.push(e); // dsh adds the event to the log before it calls the observers
+  for (const f of handlers.get('session/event') ?? []) f(agent.session, e);
+  return e;
+};
+const turn = (agent, rpcId) => { emit(agent, 'turn/start'); emit(agent, 'user/message', { content: [{ type: 'text', text: 'go' }], source: { kind: 'user', rpcId } }); };
+const LINES = ['When Auto review refuses a call, stop that step, do not try it in another way, and do not write its content to memory, a plan file or another file.',
+  "Do not guess. Verify each claim with evidence. If you cannot verify a claim, write 'not verified' and the missing evidence.",
+  'Do not use /tmp for work files. Use ~/Library/Caches/<task name> and delete only the files that you created there.'];
+const as = { agent: damon };
+
+// The assistant gives s-web a task; dsh runs it as a new turn with the request id (a delegated turn). s-other: a turn
+// that the user typed.
+await damon.registered.get('chat_send').execute({ chat_id: 's-web', text: 'Fix the footer.' }, as);
+turn(web, prompts.at(-1).requestId);
+turn(other, 'typed-1');
+
+await check('item 3: chat_send and chat_new append the fixed task lines once', async () => {
+  assert.equal(prompts.at(-1).content[0].text, `Fix the footer.\n\n${LINES.join('\n')}`, 'chat_send: the three lines');
+  await damon.registered.get('chat_send').execute({ chat_id: 's-other', text: `Fix the header.\n\n${LINES[0]}` }, as);
+  assert.equal(prompts.at(-1).content[0].text, `Fix the header.\n\n${LINES[0]}\n\n${LINES[1]}\n${LINES[2]}`, 'a line that the text has is not added again');
+  await damon.registered.get('chat_send').execute({ chat_id: 's-other', text: `Fix it.\n${LINES.join('\n')}` }, as);
+  assert.equal(prompts.at(-1).content[0].text, `Fix it.\n${LINES.join('\n')}`, 'a text with every line goes as typed');
+  assert.match(await damon.registered.get('chat_new').execute({ project: 'acme-web', text: 'Start the report.' }, as), /Started a new chat \(s-new-1\)/);
+  assert.equal(prompts.at(-1).content[0].text, `Start the report.\n\n${LINES.join('\n')}`, 'chat_new: the three lines');
+  // The limit: the text with the lines is at most 8000 characters; the refusal names the room.
+  const room = 8000 - LINES.join('\n').length - 2;
+  await damon.registered.get('chat_send').execute({ chat_id: 's-other', text: 'x'.repeat(room) }, as);
+  assert.equal(prompts.at(-1).content[0].text.length, 8000, 'the longest text with the lines');
+  const sent = prompts.length;
+  await assert.rejects(damon.registered.get('chat_send').execute({ chat_id: 's-other', text: 'x'.repeat(room + 1) }, as),
+    (e) => e.status === 409 && e.message === `text is 1 to ${room} characters with the fixed task lines.`, 'one character more: refused with the count');
+  await assert.rejects(damon.registered.get('chat_new').execute({ project: 'acme-web', text: 'x'.repeat(room + 1) }, as), new RegExp(`text is 1 to ${room} characters`), 'chat_new too');
+  assert.equal(prompts.length, sent, 'nothing sent');
+  // The approval card shows the text that goes.
+  const card = await pre({ name: 'chat_send', agent: damon, arguments: { chat_id: 's-web', text: 'Fix the footer.' } });
+  assert.ok(card.reason.endsWith(`: "Fix the footer.\n\n${LINES.join('\n')}"`), 'the card shows the lines');
+});
+
+await check('item 1: no memory_remember or memory_forget in a delegated turn', async () => {
+  const want = 'memory_remember is not available in a chat that Damon started or gave a task to: write the state in IMPLEMENTATION_PLAN.md and report it to Damon.';
+  assert.deepEqual(await pre({ name: 'memory_remember', agent: web, arguments: { text: 'Open item: the footer fix is half done.', scope: 'global' } }), { kind: 'deny', reason: want });
+  assert.deepEqual(await pre({ name: 'memory_forget', agent: web, arguments: { entry: 'x', scope: 'global' } }), { kind: 'deny', reason: want.replace('memory_remember', 'memory_forget') });
+  assert.equal((await pre({ name: 'memory_recall', agent: web, arguments: { scope: 'global' } })).kind, 'allow', 'memory_recall stays');
+  assert.equal((await pre({ name: 'memory_remember', agent: damon, arguments: { text: 'x', scope: 'global' } })).kind, 'allow', 'the assistant chat keeps it');
+  assert.equal((await pre({ name: 'memory_remember', agent: other, arguments: { text: 'x', scope: 'global' } })).kind, 'allow', 'a turn that the user typed keeps it');
+  const section = sections.get('composer-plus:memory');
+  const lesson = /Call memory_remember yourself when the user asks you to remember something, and for a lesson/;
+  assert.doesNotMatch(section.text({ agent: web }), lesson, 'the delegated chat gets no lesson line');
+  assert.match(section.text({ agent: web }), /IMPLEMENTATION_PLAN\.md/, 'it keeps its state in the plan file');
+  assert.match(section.text({ agent: other }), lesson, 'another chat keeps the line');
+});
+
+await check('item 2: no second change of a file that Auto review denied in this turn', async () => {
+  const want = 'Auto review denied a change of this file in this turn. Stop this step, do not change the file in another way, and do not write the denied content to memory, a plan file or another file. Report the denial and its reason to Damon.';
+  const deny = (agent, callId, name, args) => {
+    emit(agent, 'tool/call', { name, callId, arguments: JSON.stringify(args) });
+    emit(agent, 'tool/result', { message: { role: 'tool', toolCallId: callId, source: { kind: 'tool', callId }, isError: true, content: [{ type: 'text', text: 'Error: Auto review denied this tool call and it did not run.' }] } });
+  };
+  const edit = (agent, file_path, name = 'edit') => pre({ name, agent, arguments: name === 'edit' ? { file_path, old_string: 'a', new_string: 'c' } : { file_path, content: 'c' } });
+  assert.equal((await edit(web, 'a.txt')).kind, 'allow', 'no denial yet');
+  deny(web, 'e1', 'edit', { file_path: 'a.txt', old_string: 'a', new_string: 'b' });
+  const d = await edit(web, join(repo, 'a.txt'));
+  assert.deepEqual(d, { kind: 'deny', reason: want }, 'the same file by its absolute path');
+  assert.doesNotMatch(`Error: ${d.reason}`, /^Error: Auto review (?:denied this tool call|rejected tool ")/, 'not an Auto review denial');
+  assert.equal((await edit(web, './a.txt', 'write')).kind, 'deny', 'a write of the same file');
+  assert.equal((await edit(web, 'b.txt')).kind, 'allow', 'another file');
+  deny(web, 'e2', 'bash', { command: 'echo b > b.txt' });
+  assert.equal((await edit(web, 'b.txt')).kind, 'allow', 'a denied bash call names no file');
+  deny(other, 'o1', 'write', { file_path: 'b.txt', content: 'x' });
+  assert.equal((await edit(other, 'b.txt')).kind, 'allow', 'a turn that the user typed is not changed');
+  // The assistant's own tools are not locked: a denial in its chat locks nothing there.
+  deny(damon, 'd1', 'edit', { file_path: join(repo, 'a.txt'), old_string: 'a', new_string: 'b' });
+  assert.equal((await edit(damon, join(repo, 'a.txt'))).kind, 'allow', 'the assistant chat is not locked');
+  assert.equal((await pre({ name: 'chat_send', agent: damon, arguments: { chat_id: 's-web', text: 'Next step.' } })).kind, 'ask', 'the assistant can still send the next task (its card)');
+  // The way out: the chat's next prompt (here the assistant's chat_send after the user's new approval) opens the lock.
+  await damon.registered.get('chat_send').execute({ chat_id: 's-web', text: 'Next step.' }, as);
+  turn(web, prompts.at(-1).requestId);
+  assert.equal((await edit(web, 'a.txt')).kind, 'allow', 'a new turn starts again');
+});
+
+// Real approval sentences of 2026-11-30 (the relay of this branch's own task and the report's onay sentence) and the real
+// later messages of the error review. Allow rows must pass (they pass on the old code too); deny rows name the stop word.
+await check('item 11: real approvals of 2026-11-30 (table)', async () => {
+  const T = Date.parse('2026-11-30T19:30:00Z'); // 22:30 in Istanbul
+  const msg = (seq, text, ago) => ({ seq, type: 'user/message', time: T - ago * 60000, data: { content: [{ type: 'text', text }], source: { kind: 'user', rpcId: `r${seq}` } } });
+  const head = (at) => `Furkan's approval (exact text, typed by Furkan in the Assistant chat on 2026-11-30${at === undefined ? '' : ` at ${at}`}): `;
+  const TASK = "Onaylıyorum (canlı değil): yalnız yerel commit ile hizmet çağrısına SAP'deki bütün yazılabilen alanlar Promes ve ProsoLocal dallarında eklensin (yazım yalnız DI API) ve Auto review kasa korumasındaki altı bulgu düzeltmesi (Gizli araması dahil) bitsin, main dala elle alınsın; Composer Plus 30.11 korumaları tamamlansın, onlar ve Promes hazırlık kontrolü dalı review temizse main'e push edilsin; 30.11 kural önerileri Damon kurallarına yazılsın; hepsinde test ve ayrı review";
+  const REPORT = "Onaylıyorum (canlı değil): Composer Plus'ta 30.11 hata incelemesi dalındaki korumalar (aktarım ön kontrolü, ret sonrası dosya kilidi, görev satırları, CI ve plan satırı) dalda tamamlansın, testler çalışsın, ayrı review temizse main'e push edilsin; Promes hazırlık kontrolü dalı main'e alınıp push edilsin; 30.11 hata incelemesinin kural önerileri Damon kurallarına yazılsın";
+  const revoke = (at, word) => `Composer Plus → Assistant: Auto review marks this approval NOT VERIFIED, POSSIBLE REVOKE: the later message at ${at} has the stop word "${word}". Ask the user for a new approval sentence that names this work (an onay block), then relay that sentence.`;
+  const rows = [
+    // [name, relayed sentence, header time, the log (newest last), expected]
+    ['the task relay of this branch', TASK, undefined, [msg(1, TASK, 2)], undefined],
+    ['the report sentence, clicked', REPORT, undefined, [msg(1, REPORT, 30)], undefined],
+    ['the header time of the typed message', TASK, '22:28', [msg(1, TASK, 2)], undefined],
+    ['later messages without a stop word', REPORT, undefined, [msg(1, REPORT, 30), msg(2, 'tamam devam', 20), msg(3, 'Karar: Kart metni → Aynen devam (Önerilen)', 10)], undefined],
+    ['a stop word only in the approval itself', "Onaylıyorum: Z dalı main'e alınsın, testleri bekle.", undefined, [msg(1, "Onaylıyorum: Z dalı main'e alınsın, testleri bekle.", 5)], undefined],
+    ['08:42 "ellemek yok"', TASK, undefined, [msg(1, TASK, 40), msg(2, 'ai ile ilgilenmeni istemiyorum artık ellemek yok yapma bunu', 30)], revoke('22:00', 'yok')],
+    ['14:17 "kapatmasın"', TASK, undefined, [msg(1, TASK, 40), msg(2, 'o kullanıcıları kapatmasın', 30)], revoke('22:00', 'kapatmasın')],
+    ['15:45 "gerek yok"', TASK, undefined, [msg(1, TASK, 40), msg(2, 'ok işaretlerine de gerek yok', 30)], revoke('22:00', 'gerek yok')],
+    ['16:48 the decision answer "Böyle kalsın"', TASK, undefined, [msg(1, TASK, 40), msg(2, 'Karar: Onay kartı → Böyle kalsın, Auto review o tıklamayı zaten reddediyor (Önerilen)', 30)], revoke('22:00', 'kalsın')],
+    ['a new approval after the stop word', TASK, undefined, [msg(1, TASK, 40), msg(2, 'ok işaretlerine de gerek yok', 30), msg(3, TASK, 5)], undefined],
+    ['12:40 relayed as "at about 12:45"', TASK, 'about 22:33', [msg(1, TASK, 2)], 'Composer Plus → Assistant: The time in the approval header (22:33) is not the time of the typed message (22:28). Write the time of the typed message, or leave the time out.'],
+  ];
+  for (const [name, quote, at, log, want] of rows) assert.equal(host.relayRefusal(`${head(at)}"${quote}"`, log, 0, T, 'Europe/Istanbul'), want, name);
+});
+
+await check('item 7: no script outside the repository in a delegated turn', async () => {
+  const want = "Run no script outside the repository in this chat: write the probe as a test in the repo's own test files and run the repo's test command.";
+  const bash = (command, agent = web, workdir) => pre({ name: 'bash', agent, arguments: { command, ...(workdir === undefined ? {} : { workdir }) } });
+  const cache = join(homedir(), 'Library', 'Caches', 'cp-probe');
+  for (const command of ['node ~/Library/Caches/cp-probe/probe-sub.mjs', 'python ~/Library/Caches/cp-probe/p.py', 'python3 $HOME/Library/Caches/cp-probe/p.py',
+    `bash ${cache}/s.sh`, 'sh /tmp/s.sh', 'zsh /private/tmp/s.zsh', 'tsx ~/Library/Caches/cp-probe/t.ts', 'bun ~/Library/Caches/cp-probe/b.ts', 'deno run -A /tmp/d.ts',
+    'node --no-warnings /tmp/probe.mjs', `cd ${repo} && node /tmp/../tmp/probe.mjs`, "bash -c 'node /tmp/probe.mjs'", 'env DEBUG=1 node /tmp/probe.mjs', '/usr/local/bin/node /tmp/x.mjs']) {
+    assert.deepEqual(await bash(command), { kind: 'deny', reason: want }, command);
+  }
+  assert.deepEqual(await bash('node probe.mjs', web, cache), { kind: 'deny', reason: want }, 'a relative script in a cache workdir');
+  for (const command of ['node test.mjs', 'node e2e/services.js check', 'npm test', 'node scripts/test.mjs', `node ${join(repo, 'test', 'x.test.mjs')}`,
+    'cat ~/Library/Caches/cp-probe/probe-sub.mjs', 'ls ~/Library/Caches/cp-probe', 'node -e "console.log(1)"', 'git log --grep node /tmp/x', 'rm /tmp/x.log']) {
+    assert.equal((await bash(command)).kind, 'allow', command);
+  }
+  assert.equal((await bash('node /tmp/probe.mjs', other)).kind, 'allow', 'a turn that the user typed is not changed');
+  assert.equal((await bash('node /tmp/probe.mjs', damon)).kind, 'allow', 'the assistant chat is not changed');
+});
+
+await check('item 9: no stop word in a decision option', async () => {
+  const add = (options) => damon.registered.get('todo_list_add').execute({ text: 'Karar ver: onay kartı', options }, as);
+  await assert.rejects(add(['Böyle kalsın, Auto review o tıklamayı zaten reddediyor (Önerilen)', 'Kartı değiştir']),
+    (e) => e.message === 'An option label has the stop word "kalsın": the answer comes back as the user\'s message, and Auto review then reads later relayed approvals as a possible revoke. Write the option with other words (for example "Aynen devam" instead of "Böyle kalsın").');
+  await assert.rejects(add(['Evet', 'Hayır']), /stop word "hayır"/, 'hayır');
+  assert.match(await add(['Aynen devam (Önerilen)', 'Kartı değiştir']), /^Added [0-9a-f]{8} \(owner user, 2 options\)/, 'options without a stop word');
+});
+
+await check('items 4 and 10: the after_review merge line', async () => {
+  const line = host.MERGE_MAIN_LINES.after_review;
+  assert.ok(line.includes('When the repository has a GitHub Actions workflow that runs on push, push the branch first and wait until that run passes (gh run watch) before the merge into main; when it fails, fix it on the branch and do not merge.'), 'item 4: the branch CI run');
+  assert.ok(line.includes('Commit every plan and state record on the branch before the merge into main. After the merge, make no commit on the branch: report the merge result instead, so the branch has no commit that main lacks.'), 'item 10: no commit after the merge');
+  const docs = JSON.parse(readFileSync(new URL('../docs/features.json', import.meta.url), 'utf8')).features.find((f) => f.id === 'assistant').llms;
+  assert.ok(docs.includes(line), 'docs/features.json quotes the whole line');
+  assert.ok(readFileSync(new URL('../llms.txt', import.meta.url), 'utf8').includes(line), 'llms.txt too (npm run build:readme)');
+});
+
+for (const d of disposers) { try { d?.(); } catch { /* unloaded */ } }
+for (const [name, state] of checks) console.log(`${name}: ${state}`);
+assert.ok(checks.every(([, state]) => state === 'ok'), 'every item passes');
+console.log('assistant task guards: checks passed');
+process.exit(0); // the Host's timers (reviews, saves) do not keep the test open

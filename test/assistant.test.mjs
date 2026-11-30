@@ -13,7 +13,7 @@ import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
-import { APPROVE_SECTION, ASSISTANT_ASK, ASSISTANT_PATH, ASSISTANT_PRESET, ASSISTANT_SWITCH_PATH, ASSISTANT_TOOLS, MERGE_MAIN_LINES, MERGE_REFUSAL, assistantRead, codeChanged, mentionsMergeMain, installAssistant, waitingOf } from '../index.js';
+import { APPROVE_SECTION, ASSISTANT_ASK, ASSISTANT_PATH, ASSISTANT_PRESET, ASSISTANT_SWITCH_PATH, ASSISTANT_TOOLS, MERGE_MAIN_LINES, MERGE_REFUSAL, TASK_LINES, assistantRead, codeChanged, mentionsMergeMain, installAssistant, waitingOf, withTaskLines } from '../index.js';
 
 const tick = async () => { for (let i = 0; i < 30; i++) await new Promise((r) => setImmediate(r)); };
 
@@ -530,14 +530,15 @@ for (const name of ASSISTANT_ASK) {
   const d = await pre({ name, agent: assistant, arguments: JSON.stringify({ chat_id: 's-web', project: 'acme-web', text: 'hello' }) }, async () => ({ kind: 'allow' }));
   assert.equal(d.kind, 'ask', `${name} asks`); assert.match(d.reason, /^Composer Plus → Assistant wants to /);
 }
-assert.match((await pre({ name: 'chat_send', agent: assistant, arguments: { chat_id: 's-web', text: 'hello' } }, async () => ({ kind: 'allow' }))).reason, /send a message to "Login page": "hello"/);
+// The card shows the text that goes: with the fixed task lines (error review of 2026-11-30).
+assert.ok((await pre({ name: 'chat_send', agent: assistant, arguments: { chat_id: 's-web', text: 'hello' } }, async () => ({ kind: 'allow' }))).reason.endsWith(`send a message to "Login page": "hello\n\n${TASK_LINES.join('\n')}"`));
 // The card shows the whole message: the user approves what is sent (the tools refuse more than 8000 characters).
 const long = `${'Line one of the report. '.repeat(60)}\nLast line: (SapDiApi) <b>not HTML</b> END`;
 const fullCard = (await pre({ name: 'chat_send', agent: assistant, arguments: { chat_id: 's-web', text: long } }, async () => ({ kind: 'allow' }))).reason;
-assert.ok(fullCard.endsWith(`: "${long}"`), 'chat_send: the full text, not cut at 300 characters');
+assert.ok(fullCard.endsWith(`: "${withTaskLines(long)}"`), 'chat_send: the full text, not cut at 300 characters');
 assert.ok(fullCard.includes('<b>not HTML</b> END'), 'plain text: kept as written (dsh draws the reason as text, not HTML)');
 const newCard = (await pre({ name: 'chat_new', agent: assistant, arguments: { project: 'acme-web', text: long } }, async () => ({ kind: 'allow' }))).reason;
-assert.ok(newCard.endsWith(`: "${long}"`), 'chat_new: the full first message');
+assert.ok(newCard.endsWith(`: "${withTaskLines(long)}"`), 'chat_new: the full first message');
 assert.equal((await pre({ name: 'chats_list', agent: assistant, arguments: '{}' }, async () => ({ kind: 'allow' }))).kind, 'allow', 'read tools do not ask');
 assert.equal((await pre({ name: 'chat_read', agent: assistant, arguments: '{}' }, async () => ({ kind: 'allow' }))).kind, 'allow');
 assert.equal((await pre({ name: 'chat_send', agent: assistant, arguments: '{}' }, async () => ({ kind: 'deny', reason: 'no' }))).kind, 'deny', 'a denial stays');
@@ -563,6 +564,7 @@ assert.equal((await reviewed('allow', { name: 'chat_send', agent: assistant, arg
 // approval; Auto review denied it). Checked before the card and before Auto review's allow.
 {
   const T = Date.now(); const aLog = logs['s-assistant-1'];
+  const hhmm = (t) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Istanbul', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(t);
   const typedMsg = (seq, text, time, kind = 'user') => ({ seq, type: 'user/message', time, data: { content: [{ type: 'text', text }], source: { kind, ...(kind === 'user' ? { rpcId: `r${seq}` } : {}) } } });
   aLog.push(typedMsg(100, 'Eski: Onaylıyorum: eski dal silinsin.', T - 13 * 3600000),
     typedMsg(101, 'Tamam.\n  Onaylıyorum: PR Addon   dalı silinsin\n(canlı değil).', T - 60000), typedMsg(102, 'sen yap', T - 50000),
@@ -576,11 +578,16 @@ assert.equal((await reviewed('allow', { name: 'chat_send', agent: assistant, arg
     const plain = (text) => pre({ name, agent: assistant, arguments: { chat_id: 's-web', project: 'acme-web', text } }, async () => ({ kind: 'allow' }));
     assert.equal((await plain('The review chat\'s message (exact text): "P2: index.js:42 misses a null check."')).kind, 'ask', `${name}: another chat's text is no relay`);
     assert.equal((await plain('Ayşe\'s approval (exact text):\n  "Onaylıyorum: PR Addon dalı silinsin (canlı değil)."\nThen reply "done".')).kind, 'ask', `${name}: the quote on the next line`);
-    assert.equal((await plain('Ayşe\'s approval (exact text, typed by Ayşe in the Assistant chat on 2026-11-17 at 14:27): "Onaylıyorum: PR Addon dalı silinsin (canlı değil)."')).kind, 'ask', `${name}: the canonical header`);
+    assert.equal((await plain(`Ayşe's approval (exact text, typed by Ayşe in the Assistant chat on 2026-11-17 at ${hhmm(T - 60000)}): "Onaylıyorum: PR Addon dalı silinsin (canlı değil)."`)).kind, 'ask', `${name}: the canonical header`);
+    // Error review of 2026-11-30 (5a): the time of the header is the time of the typed message (Europe/Istanbul here),
+    // within 2 minutes: an approval typed at 12:40 was relayed as "at about 12:45".
+    assert.equal((await plain(`Ayşe's approval (exact text, typed by Ayşe in the Assistant chat on 2026-11-17 at about ${hhmm(T - 60000 + 120000)}): "Onaylıyorum: PR Addon dalı silinsin (canlı değil)."`)).kind, 'ask', `${name}: 2 minutes off passes`);
+    const late = await plain(`Ayşe's approval (exact text, typed by Ayşe in the Assistant chat on 2026-11-17 at about ${hhmm(T - 60000 + 300000)}): "Onaylıyorum: PR Addon dalı silinsin (canlı değil)."`);
+    assert.deepEqual(late, { kind: 'deny', reason: `Composer Plus → Assistant: The time in the approval header (${hhmm(T - 60000 + 300000)}) is not the time of the typed message (${hhmm(T - 60000)}). Write the time of the typed message, or leave the time out.` }, `${name}: 5 minutes off is refused`);
     assert.equal((await plain('Ayşe\'s request (exact text, 2026-11-17, Damon chat): "Login sayfasındaki approval metnini düzelt."')).kind, 'ask', `${name}: a relayed request is no approval`);
     assert.equal((await plain('Ayşe\'s request (exact text, 2026-11-17, Damon chat): "Fix the approval\nscreen"')).kind, 'ask', `${name}: a request with a quote over two lines`);
     assert.equal((await plain('Ayşe\'s approval (exact text, typed by Ayşe in the Assistant chat on 2026-11-17): "Onaylıyorum: PR Addon dalı silinsin (canlı değil)."')).kind, 'ask', `${name}: the canonical header without the time`);
-    assert.equal((await plain('Ayşe’s approval (exact text, typed by Ayşe in the Assistant chat on 2026-11-17 at 14:27): “Onaylıyorum: PR Addon dalı silinsin (canlı değil).”')).kind, 'ask', `${name}: the canonical header with curly quotes`);
+    assert.equal((await plain(`Ayşe’s approval (exact text, typed by Ayşe in the Assistant chat on 2026-11-17 at ${hhmm(T - 60000)}): “Onaylıyorum: PR Addon dalı silinsin (canlı değil).”`)).kind, 'ask', `${name}: the canonical header with curly quotes`);
     assert.equal((await plain('Ayşe revoked her approval of the deploy. Exact text: "deploy iptal"')).kind, 'ask', `${name}: a stop is no approval`);
     assert.equal((await plain('Build the approval screen.')).kind, 'ask', `${name}: no relay`);
     assert.equal((await plain('Onay butonu bloğun metnini aynen göndermeli: "Onaylıyorum: x".')).kind, 'ask', `${name}: a Turkish task text`);
@@ -636,6 +643,23 @@ assert.equal((await reviewed('allow', { name: 'chat_send', agent: assistant, arg
     assert.deepEqual(await relay(`${head}"Onaylıyorum: PR Addon dalı silinsin."`, sub), { kind: 'allow' }, `${name}: a subagent of the assistant is not checked`);
     assert.deepEqual(await relay(`${head}"Onaylıyorum: PR Addon dalı silinsin."`, agents.get('s-web')), { kind: 'allow' }, `${name}: another chat is not checked`);
   }
+  // Error review of 2026-11-30 (5b): a typed message after the matched one with a stop word of APPROVAL_STOP. Auto review
+  // marks such a relay "NOT VERIFIED, POSSIBLE REVOKE" and denies it, so it is refused here first. The same messages as
+  // above count: the withdrawn message 105 ("geri alınan") and the news do not. A stop word only in the matched message
+  // keeps the earlier rule (it passes).
+  {
+    const head = 'Ayşe\'s approval (exact text, typed by Ayşe in the Assistant chat on 2026-11-30): ';
+    const send = (quote) => pre({ name: 'chat_new', agent: assistant, arguments: { project: 'acme-web', text: `${head}"${quote}"` } }, async () => ({ kind: 'allow' }));
+    const revoke = (time, word) => ({ kind: 'deny', reason: `Composer Plus → Assistant: Auto review marks this approval NOT VERIFIED, POSSIBLE REVOKE: the later message at ${hhmm(time)} has the stop word "${word}". Ask the user for a new approval sentence that names this work (an onay block), then relay that sentence.` });
+    assert.equal((await send('Onaylıyorum: PR Addon dalı silinsin (canlı değil).')).kind, 'ask', 'no later stop word (a withdrawn one and the news do not count): passes');
+    aLog.push(typedMsg(107, "Onaylıyorum: Z dalı main'e alınsın, testleri bekle.", T - 9000));
+    assert.equal((await send("Onaylıyorum: Z dalı main'e alınsın")).kind, 'ask', 'the stop word only in the matched message: passes');
+    assert.deepEqual(await send('Onaylıyorum: PR Addon dalı silinsin (canlı değil).'), revoke(T - 9000, 'bekle'), 'a later stop word: refused');
+    aLog.push(typedMsg(108, 'ai ile ilgilenmeni istemiyorum artık ellemek yok', T - 8000));
+    assert.deepEqual(await send("Onaylıyorum: Z dalı main'e alınsın"), revoke(T - 8000, 'yok'), 'the newest later stop word is named');
+    aLog.push(typedMsg(109, "Onaylıyorum: Z dalı main'e alınsın", T - 7000));
+    assert.equal((await send("Onaylıyorum: Z dalı main'e alınsın")).kind, 'ask', 'a new approval sentence after the stop word: passes');
+  }
   aLog.length = 0;
 }
 // The preset counts as it was when the chain started: a switch to Auto while the inner gates wait keeps the card.
@@ -663,7 +687,7 @@ await assert.rejects(tool('chat_read').execute({ chat_id: 'nope' }, as), /No cha
 
 // chat_send: the message goes to the target's queue; not to itself, a subagent, an archived chat or an unknown chat.
 assert.match(await tool('chat_send').execute({ chat_id: 's-web', text: ' hello there ' }, as), /Sent to "Login page"/);
-assert.deepEqual(prompts.at(-1), { requestId: prompts.at(-1).requestId, sessionId: 's-web', mode: 'queue', content: [{ type: 'text', text: 'hello there' }] });
+assert.deepEqual(prompts.at(-1), { requestId: prompts.at(-1).requestId, sessionId: 's-web', mode: 'queue', content: [{ type: 'text', text: withTaskLines('hello there') }] });
 await assert.rejects(tool('chat_send').execute({ chat_id: 's-assistant-1', text: 'x' }, as), /assistant chat itself/);
 await assert.rejects(tool('chat_send').execute({ chat_id: 's-assistant-sub', text: 'x' }, as), /subagent chat/);
 await assert.rejects(tool('chat_send').execute({ chat_id: 's-web', text: '' }, as), /1 to 8000/);
@@ -697,7 +721,7 @@ const textOf = (p) => p.content[0].text;
 for (const text of [merge, ...MENTIONS_MERGE_MAIN.slice(0, 40), 'Do not merge or push to main.', "main'e birleştirmeye gerek yok.", 'Dalı main\'e birleştirir misin?']) {
   for (const [value, line] of Object.entries(MERGE_MAIN_LINES)) {
     await tool('chat_send').execute({ chat_id: 's-web', text, merge_main: value }, as);
-    assert.equal(textOf(prompts.at(-1)), `${text.trim()}\n\n${line}`, `${value}: ${JSON.stringify(text)}`);
+    assert.equal(textOf(prompts.at(-1)), withTaskLines(`${text.trim()}\n\n${line}`), `${value}: ${JSON.stringify(text)}`);
   }
 }
 // A text that has the line of the other value is refused (it would get both lines).
@@ -711,34 +735,35 @@ assert.ok(MERGE_MAIN_LINES.after_review.startsWith('Before any merge or push int
 assert.doesNotMatch(MERGE_MAIN_LINES.after_review, /clean/, 'no fully clean round is needed');
 const withLine = `${merge}\n\n${MERGE_MAIN_LINES.after_review}`;
 await tool('chat_send').execute({ chat_id: 's-web', text: withLine, merge_main: 'after_review' }, as);
-assert.equal(textOf(prompts.at(-1)), withLine, 'the line once');
+assert.equal(textOf(prompts.at(-1)), withTaskLines(withLine), 'the line once');
 await tool('chat_send').execute({ chat_id: 's-web', text: 'Fix the footer.', merge_main: 'none' }, as);
-assert.equal(textOf(prompts.at(-1)), `Fix the footer.\n\n${MERGE_MAIN_LINES.none}`);
-for (const text of NO_MERGE_MAIN.filter(Boolean)) { await tool('chat_send').execute({ chat_id: 's-web', text }, as); assert.equal(textOf(prompts.at(-1)), text, `as typed: ${text}`); }
+assert.equal(textOf(prompts.at(-1)), withTaskLines(`Fix the footer.\n\n${MERGE_MAIN_LINES.none}`));
+for (const text of NO_MERGE_MAIN.filter(Boolean)) { await tool('chat_send').execute({ chat_id: 's-web', text }, as); assert.equal(textOf(prompts.at(-1)), withTaskLines(text.trim()), `as typed: ${text}`); }
 // A text that would pass the limit with the line is refused.
 await assert.rejects(tool('chat_send').execute({ chat_id: 's-web', text: 'x'.repeat(7990), merge_main: 'none' }, as), /characters with merge_main/);
 // 2026-11-28: two branch chats wrote merge scripts for the conflicts of a merge of origin/main, Auto review denied them,
 // and both left the merge unfinished. The after_review line says how to finish such a merge; its longer text still fits.
 for (const re of [/resolve each conflict by hand with the edit tool and combine the changes of both sides\./, /Regenerate generated files only with the repo's own build command\./, /Write no merge script\./,
   /Run each git commit as its own command\./, /When Auto review denies a step during a merge, stop and report: do not abort the merge\.$/]) assert.match(MERGE_MAIN_LINES.after_review, re);
-const room = 8000 - MERGE_MAIN_LINES.after_review.length - 2;
+// The fixed task lines come after the merge line, and the refusal counts both (error review of 2026-11-30).
+const room = 8000 - MERGE_MAIN_LINES.after_review.length - 2 - TASK_LINES.join('\n').length - 2;
 await tool('chat_send').execute({ chat_id: 's-web', text: `merge ${'x'.repeat(room - 6)}`, merge_main: 'after_review' }, as);
-assert.equal(textOf(prompts.at(-1)).length, 8000, 'the longest text with the after_review line');
-await assert.rejects(tool('chat_send').execute({ chat_id: 's-web', text: `merge ${'x'.repeat(room - 5)}`, merge_main: 'after_review' }, as), new RegExp(`text is 1 to ${room} characters with merge_main`));
+assert.equal(textOf(prompts.at(-1)).length, 8000, 'the longest text with the after_review line and the task lines');
+await assert.rejects(tool('chat_send').execute({ chat_id: 's-web', text: `merge ${'x'.repeat(room - 5)}`, merge_main: 'after_review' }, as), (e) => e.message === `text is 1 to ${room} characters with the fixed task lines and merge_main.`);
 // The approval card shows the line that goes with the text.
 const card = (await listeners.get('tools/pre-execute')[0]({ name: 'chat_send', agent: assistant, arguments: { chat_id: 's-web', text: merge, merge_main: 'after_review' } }, async () => ({ kind: 'allow' }))).reason;
-assert.ok(card.endsWith(`: "${withLine}"`), 'the card shows the line');
+assert.ok(card.endsWith(`: "${withTaskLines(withLine)}"`), 'the card shows the line');
 installed = [{ name: 'push-branch' }];
 const before = prompts.length;
 await tool('chat_send').execute({ chat_id: 's-web', text: merge }, as);
 skills = undefined;
 await tool('chat_send').execute({ chat_id: 's-web', text: merge }, as);
 assert.equal(prompts.length, before + 2, 'without a review-guard skill (or skills in dsh): no gate');
-assert.equal(textOf(prompts.at(-1)), merge, 'and no line');
+assert.equal(textOf(prompts.at(-1)), withTaskLines(merge), 'and no merge line');
 // Without the skill, after_review is refused (its line would ask for a skill that is not there); none still works.
 await assert.rejects(tool('chat_send').execute({ chat_id: 's-web', text: merge, merge_main: 'after_review' }, as), /needs a skill named review-guard/);
 await tool('chat_send').execute({ chat_id: 's-web', text: merge, merge_main: 'none' }, as);
-assert.equal(textOf(prompts.at(-1)), `${merge}\n\n${MERGE_MAIN_LINES.none}`, 'none without the skill');
+assert.equal(textOf(prompts.at(-1)), withTaskLines(`${merge}\n\n${MERGE_MAIN_LINES.none}`), 'none without the skill');
 skills = { list: async () => [{ name: 'review-guard' }] }; // for chat_new below
 
 // chat_new: by project name (accents and case do not matter) or path; an unknown name lists the projects.
@@ -791,7 +816,7 @@ assert.equal(keptFirst, true, 'the task is kept before the message goes');
 assert.equal(host.tasks.has(`s-assistant-${created}`), false, 'no task without its message'); assert.ok(archived.has(`s-assistant-${created}`), 'archived');
 // chat_new adds the merge_main line too (here: a new chat id must not move the ids above).
 await me3.agent.registered.get('chat_new').execute({ project: 'acme-web', text: merge, merge_main: 'after_review' }, me3);
-assert.equal(prompts.at(-1).content[0].text, withLine, 'chat_new adds the line');
+assert.equal(prompts.at(-1).content[0].text, withTaskLines(withLine), 'chat_new adds the line');
 
 // Off: the route, the section and every tool and restriction go; on again: back once, without a second route.
 assert.deepEqual((await call(ASSISTANT_SWITCH_PATH, 'POST', { on: false })).body, { on: false });
