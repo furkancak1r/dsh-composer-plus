@@ -496,6 +496,26 @@ and changes an approval check: expect the second form.
 - Still open: P3-3 (seven inputs, fix (1) denied); P4-6 two inputs; the red-then-green test lines in
   test/assistant-guards.test.mjs; the ponytail limit note (P3-7, P4-7 to P4-11 new phrasings; upgrade: a model check).
 
+## Review round 5 (review-guard-r5, separate subagent, HEAD 876a48c9, 2026-11-30 17:0x-19:0x): P2 7, P3 5, P4 2 — fixed
+- P2: find -- before the start paths; mv destination read as a removed folder (false refusal of mv x . and mv x ~/);
+  git clean --f (prefix of --force); pull -p, fetch.prune, remote.<name>.prune; git config set of an alias or push key
+  in the same text; --config-env with a variable of the same text; GNU rm --r (prefix of --recursive).
+- P3: help.autocorrect key; fetch --prune --stdin; git http-push -d/-D; a branch name with "/" in a rename path; rsync
+  --remov (prefix of --remove-source-files). P4: symlink limit in the docs; a repeated comment line.
+- Fix: index.js (GIT_DASHED adds http-push, config, fetch, pull; RISKY_KEY adds help.autocorrect; PRUNE_KEY; git config
+  sets of RISKY_KEY or an unread key are `sure`, reads and unsets pass; git config values are argTexts; any --config-env is
+  `sure`; xargs before git config, or before fetch/pull with a ref word, is `sure`; mv/Move-Item destination is a written
+  file, not a removal path; find "--"; rm --r; rsync --rem (not --remote-option); git clean --f), docs/features.json and
+  llms.txt (npm run build:readme).
+- Red/green: the 31 new rows (BRANCH, WORKTREE, ODD, NORMAL in test/removal-guard.test.mjs) were added first. On the
+  876a48c9 gate, `node test/removal-guard.test.mjs` exit 1 with 28 wrong rows (log ~/Library/Caches/cp-dal-kapisi/
+  r5-red.log; the list check now prints every wrong row). After the fix: exit 0. `npm test` exit 0 (log
+  ~/Library/Caches/cp-dal-kapisi/npmtest-r5.log).
+- Repeated pattern (rounds 2-5): an abbreviation or another spelling of a covered option (--fo vs --f, --rec vs --r,
+  -p only for fetch, find options) and a same-text config path (-c, then GIT_CONFIG_KEY_n, then git config,
+  --config-env). Rule for later changes: compare each option check with `git <cmd> --git-completion-helper-all` (git
+  accepts each unique prefix) and read every place where the same text can set a git config key.
+
 ## Last checkpoint (2026-11-30 16:5x, review-guard round 4 fixed; round 5 open)
 - Stopped at about 150 tool calls (Damon's rule): state saved here, committed on the branch.
 - Commits on the branch (after 5185ebf9): 26842ce4 gate + update-ref --s prefixes + tests; 71ecedfc docs; 62a54bc3

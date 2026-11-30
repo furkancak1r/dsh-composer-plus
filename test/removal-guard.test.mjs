@@ -67,7 +67,17 @@ const BRANCH = ['git branch -d fix/x', 'git branch -D fix/x', 'git branch --dele
   // Review-guard round 3: an editor command in the environment, an attached -x value, sed -i on a ref file.
   'GIT_SEQUENCE_EDITOR="git branch -D fix/x;:" git rebase -i HEAD~1', 'git rebase -x"git branch -D fix/x" HEAD~1', 'sed -i "" d ../../.git/packed-refs',
   // Review-guard round 4: a writer after a wrapper with an option or value.
-  'timeout 5 truncate -s 0 ../../.git/refs/heads/fix-x', 'sudo -n tee ../../.git/packed-refs', 'perl -pi -e "s/x//" ../../.git/packed-refs'];
+  'timeout 5 truncate -s 0 ../../.git/refs/heads/fix-x', 'sudo -n tee ../../.git/packed-refs', 'perl -pi -e "s/x//" ../../.git/packed-refs',
+  // Review-guard round 5: pull -p (git pull -h: -p, --[no-]prune), fetch.prune and remote.<name>.prune in the same text,
+  // refspecs from fetch --stdin, git http-push -d/-D (git help http-push), a branch name with "/" in a rename path, an
+  // editor that git config sets in the same text; mv into a ref file still writes it.
+  'git pull -p origin "+refs/heads/*:refs/heads/*"', 'git -c fetch.prune=true fetch origin "+refs/heads/*:refs/heads/*"',
+  'git -c remote.origin.prune=true fetch origin "+refs/heads/*:refs/heads/*"', 'git config remote.origin.prune true && git fetch origin "+refs/heads/*:refs/heads/*"',
+  "printf '+refs/heads/feature/*:refs/heads/feature/*\\n' | git fetch --prune --stdin origin", 'git http-push -d https://h/r.git refs/heads/fix-x',
+  'git http-push -D https://h/r.git refs/heads/fix-x', 'gh api -X POST repos/o/r/branches/fix/x/rename -f new_name=y',
+  'git config core.editor "git branch -D fix/x;:" && git commit --amend', 'mv /var/x ../../.git/refs/heads/fix-x',
+  'git-http-push -d https://h/r.git refs/heads/fix-x',
+  '/usr/libexec/git-core/git-fetch -p origin "+refs/heads/*:refs/heads/*"'];
 const WORKTREE = ['git worktree remove .worktrees/x', 'git worktree remove --force fix-x', 'git -C ~/repo worktree remove --force fix-x', 'git worktree prune',
   'rm -rf .worktrees/fix-x', 'rm -r -f -- .worktrees/a', 'rm -rf ../fix-y', 'rm -rf ../../.worktrees', `rm -rf ${repo}`, 'rm -rf ../..', 'cd .. && rm -rf fix-y',
   'cd ../.. && rm -rf .worktrees/fix-y', 'rm -rf .w*', 'rmdir .worktrees/x', 'trash .worktrees/x', 'mv .worktrees/x /var/y', 'find .worktrees -delete',
@@ -84,7 +94,11 @@ const WORKTREE = ['git worktree remove .worktrees/x', 'git worktree remove --for
   'find -L ../../.worktrees -delete', 'find -f ../../.worktrees -delete', 'find -H ../../.worktrees -exec rm -rf {} +', 'rm -rf {build,../../.worktrees}',
   'rsync -a --delete empty/ ../../.worktrees/', `rm -rf ~${userInfo().username}/${relative(homedir(), repo)}/.worktrees`, 'cmd /c "rd /s /q ..\\..\\.worktrees\\fix-y"',
   // Review-guard round 3: a nested brace.
-  'rm -rf {a,{b,../../.worktrees}}'];
+  'rm -rf {a,{b,../../.worktrees}}',
+  // Review-guard round 5: find's "--" before the start paths (man find), --f as a prefix of git clean --force, GNU rm --r
+  // (a prefix of --recursive), rsync --remov (a prefix of --remove-source-files); the sources of mv still count.
+  'find -- ../../.worktrees -delete', 'git clean --f --f -d', 'git clean -f --f -d', 'rm --r -f ../../.worktrees/fix-y',
+  'rsync -a --remov ../../.worktrees/fix-y/ /var/x/', 'mv ../fix-y ~/old-fix-y', 'mv -t /var/y ../../.worktrees/fix-y'];
 const ODD = ["git branch -d 'x", 'echo "git branch -d x" | bash', 'bash <<EOF\ngit branch -d x\n', '$GIT branch -d x', 'git branch $FLAG x',
   'printf "git push origin :x" | sh', 'X=branch; git $X -d y', 'gh api -X "$M" repos/o/r/git/refs/heads/x', 'rm -rf "$DIR" # worktree',
   'pwsh -EncodedCommand ZwBpAHQAIABiAHIAYQBuAGMAaAA=', 'git -c alias.zz=branch zz -D x',
@@ -112,7 +126,14 @@ const ODD = ["git branch -d 'x", 'echo "git branch -d x" | bash', 'bash <<EOF\ng
   // can be a .worktrees folder).
   'cd "$REPO" && rm -rf build',
   // Review-guard round 4: rm without -r of a path that cannot be read (the .git file of a worktree), from a worktree.
-  'rm -f "$F"'];
+  'rm -f "$F"',
+  // Review-guard round 5: git config sets an alias or a push refspec in the same text, an editor from a variable
+  // (--config-env), help.autocorrect=immediate runs a command with a typo ("brnch").
+  'git config alias.zz "branch -D" && git zz fix/x', 'git config remote.origin.push :refs/heads/x && git push origin',
+  'git -c help.autocorrect=immediate brnch -D fix/x', 'git config help.autocorrect immediate && git brnch -D fix/x',
+  'V="git branch -D fix/x;:" git --config-env=core.editor=V commit --amend', 'git --config-env core.editor=V commit --amend',
+  // xargs gives the arguments of git config, fetch or http-push.
+  'echo alias.zz "branch -D" | xargs git config', 'echo --prune | xargs git fetch origin "+refs/heads/*:refs/heads/*"'];
 // Known limits (2026-11-30): these pass. A program that cannot be read, in a text without a removal word, is outside
 // the gate (Auto review stays the other gate).
 const LIMITS = ['eval "$CMD"', '$GIT $SUB -d x', 'gh api -X "$M" "$URL"'];
@@ -153,18 +174,23 @@ const NORMAL = ['git branch', 'git branch -a', 'git branch --list', 'git branch 
   'env -S "rm -rf build" && cd "$OUT" && ls', 'echo done>notes.md', 'npm install', 'sed -i "" s/a/b/ notes.md',
   // Review-guard round 4: an emptied file that cannot be read next to push or merge; sed without -i and its script.
   "sed -i '' 's/ *$//' README.md && git push", 'npm test > "$TMPDIR/test.log" 2>&1 && git push', "sed -n '1,20p' ../../.git/packed-refs",
-  'GIT_SEQUENCE_EDITOR="sed -i \'\' \'2,\\$s/^pick/fixup/\'" git rebase -i HEAD~3 && git push --force-with-lease', 'npm install express && git push'];
+  'GIT_SEQUENCE_EDITOR="sed -i \'\' \'2,\\$s/^pick/fixup/\'" git rebase -i HEAD~3 && git push --force-with-lease', 'npm install express && git push',
+  // Review-guard round 5: the destination of mv gets a file (it removes nothing), also a folder above the worktree;
+  // git config reads and normal sets; prune without a refs/heads destination.
+  'mv build/report.txt .', 'mv notes.md ..', 'mv dist/app.zip ~/', 'mv a.txt b.txt', 'git config user.name "Demo User"', 'git config --get remote.origin.push',
+  'git config --global fetch.prune true', 'git pull -p origin main', 'git -c fetch.prune=true fetch origin', 'mv build/x "$OUT"',
+  'git config --get-regexp "alias\\..*"', 'gh api repos/o/r/branches/fix/rename-x'];
 
 await check('removalKinds: every command kind is found, normal commands pass', async () => {
   assert.equal(typeof host.removalKinds, 'function', 'index.js exports removalKinds');
-  for (const c of BRANCH) assert.equal(kindsOf(c), 'branch', `branch: ${c}`);
-  for (const c of WORKTREE) assert.equal(kindsOf(c), 'worktree', `worktree: ${c}`);
-  for (const c of ODD) assert.equal(kindsOf(c), 'odd', `cannot be read: ${JSON.stringify(c)}`);
-  for (const c of UNREAD_SUB) for (const cwd of [own, repo]) assert.equal(kindsOf(c, cwd), 'odd', `unread git subcommand from ${cwd}: ${JSON.stringify(c)}`);
+  // Every list row is checked: a red run names each wrong row.
+  const wrong = [];
+  const rows = (list, want, cwd = own) => { for (const c of list) { const got = kindsOf(c, cwd); if (got !== want) wrong.push(`${JSON.stringify(c)}${cwd === own ? '' : ' (repo root)'}: ${got}, want ${want}`); } };
+  rows(BRANCH, 'branch'); rows(WORKTREE, 'worktree'); rows(ODD, 'odd'); rows(UNREAD_SUB, 'odd'); rows(UNREAD_SUB, 'odd', repo);
+  rows(NORMAL, 'none'); rows(LIMITS, 'none');
+  assert.equal(wrong.length, 0, `${wrong.length} wrong rows: ${wrong.join(' | ')}`);
   assert.equal(kindsOf('git $SUB -d x', own, true), 'odd', 'pwsh: unread git subcommand');
   assert.equal(kindsOf('git @a', own, true), 'odd', 'pwsh: a splat as the git subcommand');
-  for (const c of NORMAL) assert.equal(kindsOf(c), 'none', `normal: ${JSON.stringify(c)}`);
-  for (const c of LIMITS) assert.equal(kindsOf(c), 'none', `known limit: ${JSON.stringify(c)}`);
   assert.equal(kindsOf('git branch -d x && git worktree remove y'), 'branch+worktree', 'both kinds');
   assert.equal(kindsOf('Remove-Item -Recurse .worktrees/x', own, true), 'worktree', 'pwsh Remove-Item');
   assert.equal(kindsOf('rm -rf build', repo), 'none', 'a folder in the repository root');
