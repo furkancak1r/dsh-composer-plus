@@ -204,8 +204,10 @@ tether/FEATURES.md, test/*.mjs, scripts/demo-card-stack.mjs, package.json (test:
       No Swift file changed after 6a5ab3b1: no iOS run.
     - Review 9 (77686f57, separate subagent, default model): P1 0, P2 0, P3 0, P4 1; both merge resolutions verified. P4
       fixed in the next commit: the 13 `how` texts name "the cursor is in the message box" and "another dialog or menu"
-      (the code checks the focus and popupShown matches menus). Next: review 10 on the new head, then merge --no-ff into
-      main, push, CI.
+      (the code checks the focus and popupShown matches menus).
+    - Review 10 (809801b7): P1 0, P2 0, P3 0, P4 1 (13 translations checked as correct); fixed in the next commit:
+      tether/FEATURES.md's gap row says "the cursor is in the message box" too. Next: review 11 on the new head, then
+      merge --no-ff into main, push, CI.
 
 # Kararlar: "third eye" suggestion cards (branch feat/decisions-window-suggestion-cards, 2026-11-27)
 
