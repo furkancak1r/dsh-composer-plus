@@ -95,6 +95,16 @@ agent). Not in scope: live copy, release, tag, npm publish, DSH restart, other r
     and not two parts of exactly 3 digits, so a date (30.11.2026, 1.12.2026), an IP address (192.168.2.245, 10.0.0.1)
     and a thousands number (1.000.000) are no release; 1.34.0, v0.2.3-alpha.1, 0.2.2-rc.5 still are. Tether has no copy
     of this rule. Test rows in test/approve-button.test.mjs: red on the old rule (5 of 7 wrong rows), green now.
+  - Committed 2c2056c9 after `npm test` exit 0.
+
+## Review 6 (separate subagent, on 2c2056c9: P0 0, P1 0, P2 0, P3 1, P4 2; all fixed; merge c5749129 lost nothing)
+- P3: the participle rule of review 5 also hid active participles that write ("SQL ile stok güncelleyen sorgu
+  çalıştırılsın"). Now only a passive participle (-nAn, -IlAn, -mIş) before another word is left out; active ones and
+  -ken count.
+- P4: "npm test" is no release. A time with seconds, a section number and a version of another product still count as
+  the release (ponytail note).
+- P4: sahip, kalıp, group, backup, lookup, setup end no SQL step; other -Ip/-Up nouns still do (ponytail note).
+- Red: the new rows fail with the old rules put back (checked in place, then restored); green now.
 
 ## Open
 - Review rounds until no P1/P2, then merge into main (--no-ff) and push; CI.

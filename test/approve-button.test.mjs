@@ -230,7 +230,12 @@ for (const s of ["Onaylıyorum: E2E Operatör hesabı promes-test'te tek satır 
   // Review 4 (P2): only a write verb near SQL counts, also a word that starts like a read ("okul").
   'Onaylıyorum: SQL ile okul kaydı silinsin.', 'Onaylıyorum: SQL ile yeni satır INSERT edilsin.', 'Onaylıyorum: SQL ile kullanıcı pasife alınsın.',
   // Review 5 (P4): grup, ekip and kayıp are nouns, not converbs; a participle before the last word does not hide its verb.
-  'Onaylıyorum: SQL ile grup kodu güncellensin.', 'Onaylıyorum: SQL ile ekip kaydı silinsin.', 'Onaylıyorum: SQL ile silinen satırlar geri eklensin.']) {
+  'Onaylıyorum: SQL ile grup kodu güncellensin.', 'Onaylıyorum: SQL ile ekip kaydı silinsin.', 'Onaylıyorum: SQL ile silinen satırlar geri eklensin.',
+  // Review 6 (P3): an active participle and -ken write; (P4) more -Ip/-Up nouns.
+  'Onaylıyorum: SQL ile stok güncelleyen sorgu çalıştırılsın.', 'Onaylıyorum: SQL ile kayıtları silen sorgu çalışsın.',
+  'Onaylıyorum: SQL ile eksik kayıtları ekleyen betik çalıştırılsın.', 'Onaylıyorum: SQL ile hesabı aktifleştiren sorgu çalıştırılsın.',
+  'Onaylıyorum: SQL ile kayıtlar güncellenirken log tutulsun.', 'Onaylıyorum: SQL ile backup tablosu silinsin.',
+  'Onaylıyorum: SQL ile lookup tablosuna kayıt eklensin.', 'Onaylıyorum: SQL ile sahip alanı güncellensin.']) {
   assert.deepEqual(sentences(block(s)), [s], `the button stays: ${s}`);
   assert.equal(approveRuleNote(s), SQL_NOTE, `an SQL write: ${s}`);
 }
@@ -261,7 +266,9 @@ for (const s of ['Onaylıyorum: Composer Plus canlı kopyası main ee06f990 ile 
   // Review 2 (P3): "sonra" is no exclusion.
   'Onaylıyorum: Composer Plus canlı kopyası sonra güncellensin.',
   // Review 4: a commit-like number with two dots only is no version.
-  'Onaylıyorum: Composer Plus canlı kopyası 1.34 ile güncellensin.']) {
+  'Onaylıyorum: Composer Plus canlı kopyası 1.34 ile güncellensin.',
+  // Review 6 (P4): "npm test" is no release.
+  'Onaylıyorum: Composer Plus canlı kopyası main 2c2056c9 ile güncellensin (npm test geçti).']) {
   assert.deepEqual(sentences(block(s)), [s], `the button stays: ${s}`);
   assert.equal(approveRuleNote(s), COPY_NOTE, `a live copy without a release: ${s}`);
 }
