@@ -585,9 +585,9 @@ test('reply-image: a phone that gives up before the Mac answers stops dsh\'s req
 // after `imageStallMs` without progress, and the next image comes. A slow phone that keeps reading still gets a whole
 // 20 MiB image (the Host's limit), also when that takes many times as long.
 // The two mutant rows prove that the check fails on a gateway that keeps the place of a phone that stopped (no idle
-// timer) or that cuts a slow phone that keeps reading (a total deadline of 300 + 500 ms for 20 MiB: the slow phone needs
-// 2.5 s, and at the cut more than 13 MiB is still to send, more than the socket buffers hold).
-const stallRows = { gateway: [], 'mutant: no idle timer': [{ imageStallMs: 0 }, /the next image comes/], 'mutant: fixed deadline': [{ imageRate: 40 << 20 }, /a slow phone that keeps reading/] }
+// timer) or that cuts a slow phone that keeps reading (a total deadline of 300 + 667 ms for 20 MiB: the fast reader needs
+// less, the slow phone 2.5 s; at the cut it has read less than 8 MiB, and the socket buffers hold less than the rest).
+const stallRows = { gateway: [], 'mutant: no idle timer': [{ imageStallMs: 0 }, /the next image comes/], 'mutant: fixed deadline': [{ imageRate: 30 << 20 }, /a slow phone that keeps reading/] }
 for (const [row, [opts, fails]] of Object.entries(stallRows)) test('reply-image: a phone that stops reading frees its place; a slow, steady one gets the whole image: ' + row, async () => {
   const t = await setup({ imageStallMs: 300, ...opts })
   const reqs = []
