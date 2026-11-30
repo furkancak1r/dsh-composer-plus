@@ -10181,15 +10181,16 @@ export function approveRuleNote(body, products = []) {
 const SQL_STEP = /(?<![\p{L}\p{N}])sql(?:\s+ile|['’]?le|\s+üzerinden)(?![\p{L}\p{N}])/gu;
 // A write verb in Turkish forms (lower case in Turkish: "INSERT" is "ınsert"); "aktif"/"pasif" only as a change of state,
 // "sil…" and "ekle…" only in verb forms ("SQL ile aktif kayıtlar sayılsın", "mail ekleri" are reads); not the nouns
-// yazılım, yazı, yazışma, yazıcı, eklenti, "güncelleme tarihi", or a column name such as updated_at (review 7); a suffix
-// with no apostrophe still writes ("updatelensin", "ınsertler"; review 8).
-const SQL_WRITE = /(?<![\p{L}\p{N}])(?:(?:aktif|pasif)(?:leş|e\s+(?:al|çek)|\s+(?:e[dt]|yap|hale|duruma))|güncelle(?!me\s+tarih)|sil(?![\p{L}])|sil(?:in|me|sin|ip|di|ece|en)|ekle(?![\p{L}])|ekle(?:n(?!ti)|me|sin|y|di)|düzelt|değiştir|yaz(?!ılım|ı(?![lnp]))|temizle|kaldır|sıfırla|(?:[iı]nsert|update|delete|truncate|drop)(?![\p{L}\p{N}]*_|\p{N}))/u;
+// yazılım, yazı, yazışma, yazıcı, eklenti, "güncelleme tarihi", or a name such as updated_at, UpdateDate, dropdown
+// (reviews 7 and 9); a Turkish -lA/-lAr suffix with no apostrophe still writes ("updatelensin", "ınsertler"; review 8).
+const SQL_WRITE = /(?<![\p{L}\p{N}])(?:(?:aktif|pasif)(?:leş|e\s+(?:al|çek)|\s+(?:e[dt]|yap|hale|duruma))|güncelle(?!me\s+tarih)|sil(?![\p{L}])|sil(?:in|me|sin|ip|di|ece|en)|ekle(?![\p{L}])|ekle(?:n(?!ti)|me|sin|y|di)|düzelt|değiştir|yaz(?!ılım|ı(?![lnp]))|temizle|kaldır|sıfırla|(?:[iı]nsert|update|delete|truncate|drop)(?:(?![\p{L}\p{N}_])|(?=l[ae])))/u;
 /** Whether an SQL step of `low` writes: SQL_WRITE in the words right after "SQL ile/…" (at most 6, up to a punctuation
  * mark, "ve" or the first converb such as "okunarak", "edilip", which ends that step: "SQL ile okunarak rapor yazılsın"
  * reads; not the nouns grup, ekip, kayıp, kulüp, sahip, kalıp, takip, group, backup, lookup, setup). Before another word
  * (also "ve": "eklenen ve silinen kayıtlar"), a passive participle (-nAn, -IlAn, -nAnlAr…: "eklenen kayıtlar sayılsın"),
  * -mIş, -mAyAn, -DIğI ("kaydın silindiği tarih") or -mAdAn ("değiştirmeden okunsun"; not before "önce": "silmeden önce
- * yedek alınsın" writes) names the rows or the time, not the step: it does not count (reviews 5, 7 and 8). -nAcAk does
+ * yedek alınsın" writes, but "son/ilk güncellemeden önce" is a time) names the rows or the time, not the step: it does
+ * not count (reviews 5, 7, 8 and 9). -nAcAk does
  * so only before another word of the step, the words before "ve" ("silinecek kayıtlar listelensin"; "kayıtlar silinecek
  * ve rapor yazılacak" writes). An active participle ("stok güncelleyen sorgu", "kayıtları silen sorgu") and -ken
  * ("güncellenirken") still count (review 6). Each step reads at most 120 characters, so a long block stays linear.
@@ -10202,7 +10203,7 @@ const sqlWrite = (low) => [...low.matchAll(SQL_STEP)].some((m) => {
   const cut = all.indexOf('ve'); const step = cut < 0 ? all : all.slice(0, cut);
   for (const [i, w] of step.entries()) {
     const rows = i < all.length - 1 && (/(?:(?:[aeıioöuü]n|\p{L}{2}[ıiuü][nl])[ae]n(?:l[ae]r\p{L}*)?|m[ıiuü]ş|m[ae]y[ae]n|[dt][ıiuü]ğ\p{L}*)$/u.test(w)
-      || /m[ae]d[ae]n$/u.test(w) && all[i + 1] !== 'önce') || i < step.length - 1 && /(?:[aeıioöuü]n|\p{L}{2}[ıiuü][nl])[ae]c[ae]k$/u.test(w);
+      || /m[ae]d[ae]n$/u.test(w) && (all[i + 1] !== 'önce' || /^(?:son|ilk)$/u.test(all[i - 1] ?? ''))) || i < step.length - 1 && /(?:[aeıioöuü]n|\p{L}{2}[ıiuü][nl])[ae]c[ae]k$/u.test(w);
     if (!rows) words.push(w);
     if (/\p{L}{2,}(?:arak|erek|ıp|ip|up|üp)$/u.test(w) && !/^(?:grup|ekip|kayıp|kulüp|sahip|kalıp|takip|group|backup|lookup|setup)$/u.test(w)) break;
   }

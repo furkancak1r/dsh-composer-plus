@@ -124,9 +124,24 @@ agent). Not in scope: live copy, release, tag, npm publish, DSH restart, other r
 - Accepted limits (reviewer's list, no priority): "last_update", "aktif etiketler", "yazılar", "güncellemeler",
   "silinecekler", participles joined by a comma, "npm i".
 - Red: the new rows fail with the 889688f0 code lines put back (first: "kaydı silmeden önce yedek alınsın"); green now.
+- Committed 5eb3af38 after `npm test` exit 0.
+
+## 2026-11-30 merge of origin/main 221bbac3 (00ee2975) and review 9
+- origin/main moved to 221bbac3 (feat/summary-project-cards). Merge 00ee2975: 3 conflicts resolved by hand with the edit
+  tool (IMPLEMENTATION_PLAN.md: both sections kept; tether/FEATURES.md: main's assistantTodos row and the branch's
+  two-identical-blocks sentence in assistantReplyCards; llms.txt from `npm run build:readme`). `npm test` exit 0 before
+  the merge commit.
+- Review 9 (separate subagent, on 00ee2975: P0 0, P1 0, P2 0, P3 0, P4 2; the merge lost nothing; both fixed, each was a
+  case that 5eb3af38 made worse):
+  - an English write word inside a name (SAP's UpdateDate, dropdown) is no write; only a Turkish -lA/-lAr suffix after it
+    ("updatelensin", "ınsertler") still writes;
+  - "son/ilk güncellemeden önce" is a time, not a write.
+  - Red: the new rows fail on 00ee2975 (first: "SQL ile OITM UpdateDate alanı okunsun"); green now.
+- Accepted limits (reviewer's list): "-mAdAn evvel", another word between "son" and "-mAdAn önce", a name that starts
+  with a write word and "le/la" (UpdateLevel).
 
 ## Open
-- Review rounds until no P1/P2, then merge into main (--no-ff) and push; CI.
+- Review round 10 on the new head (rule: repeat until a round is clean), then merge into main (--no-ff) and push; CI.
 
 ## Last checkpoint (2026-11-27 ~19:40, first commit of this branch)
 - Last passing: `npm test` exit 0 (scripts/test.mjs, empty DSH_HOME/HOME); `node scripts/build-docs.mjs --check` exit 0;

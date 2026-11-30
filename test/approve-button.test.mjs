@@ -274,7 +274,10 @@ for (const s of ["Onaylıyorum: promes-test'te salt okunur SQL ile hesap durumu 
   'Onaylıyorum: SQL ile updated_at alanı okunsun.', 'Onaylıyorum: SQL ile deleted_at dolu kayıtlar sayılsın.',
   'Onaylıyorum: SQL ile eklentiden gelen kayıtlar sayılsın.', 'Onaylıyorum: SQL ile yazıcıdan gelen kayıtlar sayılsın.',
   // Review 8 (P3): a participle before "ve" names the rows too.
-  'Onaylıyorum: SQL ile dün eklenen ve silinen kayıtlar sayılsın.', 'Onaylıyorum: SQL ile güncellenen ve silinen satırlar listelensin.'])
+  'Onaylıyorum: SQL ile dün eklenen ve silinen kayıtlar sayılsın.', 'Onaylıyorum: SQL ile güncellenen ve silinen satırlar listelensin.',
+  // Review 9 (P4): a name that starts with a write word (SAP's UpdateDate, dropdown); "son/ilk …-mAdAn önce" is a time.
+  'Onaylıyorum: SQL ile OITM UpdateDate alanı okunsun.', 'Onaylıyorum: SQL ile dropdown seçenekleri okunsun.',
+  'Onaylıyorum: SQL ile son güncellemeden önce eklenen kayıtlar sayılsın.'])
   assert.equal(approveRuleNote(s), undefined, `read only or not SQL: ${s}`);
 // A Composer Plus live copy without a release (the owner's rule, 2026-11-27 10:49).
 const COPY_NOTE = 'Composer Plus → Approve button: your last `onay` block names the Composer Plus live copy but no release. The owner\'s rule (2026-11-27): each Composer Plus live copy update also gets a release (GitHub release and npm publish). Add the release to the same block, or write in one sentence why it is not possible.';
