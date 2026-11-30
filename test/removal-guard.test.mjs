@@ -65,7 +65,9 @@ const BRANCH = ['git branch -d fix/x', 'git branch -D fix/x', 'git branch --dele
   'env -S "git branch -D fix/x"', 'git rebase -x "git branch -D fix/x" HEAD~1', 'git submodule foreach "git branch -D fix/x"',
   'git -c core.editor="git branch -D fix/x;:" commit --amend', 'git fetch --prune origin "+refs/heads/*:refs/heads/*"', 'git fetch -p origin main:refs/heads/main',
   // Review-guard round 3: an editor command in the environment, an attached -x value, sed -i on a ref file.
-  'GIT_SEQUENCE_EDITOR="git branch -D fix/x;:" git rebase -i HEAD~1', 'git rebase -x"git branch -D fix/x" HEAD~1', 'sed -i "" d ../../.git/packed-refs'];
+  'GIT_SEQUENCE_EDITOR="git branch -D fix/x;:" git rebase -i HEAD~1', 'git rebase -x"git branch -D fix/x" HEAD~1', 'sed -i "" d ../../.git/packed-refs',
+  // Review-guard round 4: a writer after a wrapper with an option or value.
+  'timeout 5 truncate -s 0 ../../.git/refs/heads/fix-x', 'sudo -n tee ../../.git/packed-refs', 'perl -pi -e "s/x//" ../../.git/packed-refs'];
 const WORKTREE = ['git worktree remove .worktrees/x', 'git worktree remove --force fix-x', 'git -C ~/repo worktree remove --force fix-x', 'git worktree prune',
   'rm -rf .worktrees/fix-x', 'rm -r -f -- .worktrees/a', 'rm -rf ../fix-y', 'rm -rf ../../.worktrees', `rm -rf ${repo}`, 'rm -rf ../..', 'cd .. && rm -rf fix-y',
   'cd ../.. && rm -rf .worktrees/fix-y', 'rm -rf .w*', 'rmdir .worktrees/x', 'trash .worktrees/x', 'mv .worktrees/x /var/y', 'find .worktrees -delete',
@@ -108,7 +110,9 @@ const ODD = ["git branch -d 'x", 'echo "git branch -d x" | bash', 'bash <<EOF\ng
   'git -c remote.origin.fetch=+refs/heads/*:refs/heads/* fetch --prune origin', 'rm -rf ~other/repo/.worktrees',
   // Accepted over-deny: a relative removal path after a cd place that cannot be read, from a chat in a worktree ($REPO
   // can be a .worktrees folder).
-  'cd "$REPO" && rm -rf build'];
+  'cd "$REPO" && rm -rf build',
+  // Review-guard round 4: rm without -r of a path that cannot be read (the .git file of a worktree), from a worktree.
+  'rm -f "$F"'];
 // Known limits (2026-11-30): these pass. A program that cannot be read, in a text without a removal word, is outside
 // the gate (Auto review stays the other gate).
 const LIMITS = ['eval "$CMD"', '$GIT $SUB -d x', 'gh api -X "$M" "$URL"'];
@@ -146,7 +150,10 @@ const NORMAL = ['git branch', 'git branch -a', 'git branch --list', 'git branch 
   // with a variable, npm install, a command in one word before a cd with a variable.
   "awk '$3 > 100 {print $1}' data.txt", "sed -n '10,$p' notes.md", "node -e 'const f = (x) => `${x}`; console.log(f(1))'",
   'npm test > "$TMPDIR/test.log" 2>&1', 'cd "$(git rev-parse --show-toplevel)" && npm test > test.log 2>&1', 'cd "$REPO" && npm install express',
-  'env -S "rm -rf build" && cd "$OUT" && ls', 'echo done>notes.md', 'npm install', 'sed -i "" s/a/b/ notes.md'];
+  'env -S "rm -rf build" && cd "$OUT" && ls', 'echo done>notes.md', 'npm install', 'sed -i "" s/a/b/ notes.md',
+  // Review-guard round 4: an emptied file that cannot be read next to push or merge; sed without -i and its script.
+  "sed -i '' 's/ *$//' README.md && git push", 'npm test > "$TMPDIR/test.log" 2>&1 && git push', "sed -n '1,20p' ../../.git/packed-refs",
+  'GIT_SEQUENCE_EDITOR="sed -i \'\' \'2,\\$s/^pick/fixup/\'" git rebase -i HEAD~3 && git push --force-with-lease', 'npm install express && git push'];
 
 await check('removalKinds: every command kind is found, normal commands pass', async () => {
   assert.equal(typeof host.removalKinds, 'function', 'index.js exports removalKinds');
@@ -191,7 +198,9 @@ await check('removalKinds stays fast: 100 000 characters under 200 ms', async ()
   for (const unit of ['git branch -d x; ', 'rm -rf .worktrees/x ', "'", 'a ', '$(', 'cd a; ', 'git push origin :x && ', 'bash -c "', '<<E\n', cdThenRm,
     'cd a/b/c/d/e/f/g/h/i/j/k/l/m/n/o/p; ', 'rm -rf a/b/c/d/e/f/g/h/i/j/k/l/m/n/o/p/q/r/s/t/u/v/w/x/y/z; ', 'rm .git/refs/x ', 'alias ',
     // Review-guard round 2: braces, redirects, writers and texts in one word.
-    'rm -rf {a,b}{c,d}{e,f}{g,h}{i,j}{k,l}{m,n} ', 'echo x > a/b; ', 'cp a b c d e ', 'env -S "rm -rf x" ', 'git -c core.editor="a b" ', 'cmd /c "rd x" ', '> ']) {
+    'rm -rf {a,b}{c,d}{e,f}{g,h}{i,j}{k,l}{m,n} ', 'echo x > a/b; ', 'cp a b c d e ', 'env -S "rm -rf x" ', 'git -c core.editor="a b" ', 'cmd /c "rd x" ', '> ',
+    // Review-guard round 4: many brace paths after many cd places.
+    `${'cd /x; '.repeat(10)}${'rm -rf {a,b}{c,d}{e,f}{g,h}{i,j}{k,l}; '.repeat(2600)}`]) {
     const text = unit.repeat(Math.ceil(100000 / unit.length)).slice(0, 100000);
     const times = [];
     for (let i = 0; i < 3; i++) { const t = performance.now(); host.removalKinds(text, false, own); times.push(performance.now() - t); }

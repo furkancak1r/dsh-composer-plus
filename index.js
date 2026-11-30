@@ -5568,9 +5568,10 @@ const riskyEnv = (w) => {
 const ALIAS_NAMES = new Set(['alias', 'set-alias', 'new-alias', 'sal', 'nal']);
 // Programs that empty or overwrite a file: on a ref file below .git they can remove a branch (with shell redirects).
 const FILE_WRITERS = new Set(['truncate', 'cp', 'tee', 'dd', 'install', 'ln', 'shred', 'sed', 'perl', 'set-content', 'clear-content', 'out-file', 'sc', 'clc']);
-/** The texts that a command runs from one of its words: env -S, git -c values (an editor, a helper), git rebase -x,
- * git difftool -x, git submodule foreach, GIT_CONFIG_VALUE_n. Only texts with white space (a one-word text is read as
- * a word already). */
+/** The texts that a command runs from one of its words: env -S, git -c values (an editor, a helper), git rebase -x
+ * (also attached: -x"cmd"), git difftool -x, git submodule foreach, GIT_CONFIG_VALUE_n, GIT_EDITOR, GIT_SEQUENCE_EDITOR,
+ * GIT_SSH_COMMAND, GIT_PAGER, GIT_EXTERNAL_DIFF, EDITOR, VISUAL, cmd /c. Only texts with white space (a one-word text is
+ * read as a word already). */
 const argTexts = (words) => {
   const out = [];
   let env = false; let git = false;
@@ -5738,6 +5739,9 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
   }
   // The removal words count in the text and in the commands as the shell reads them (printf 'git br''anch -D x' | bash).
   const hint = REMOVAL_HINT.test(command) || REMOVAL_HINT.test(commands.map((words) => words.join(' ')).join('\n'));
+  // An emptied file (a redirect or a writer) can remove only a ref file: its target that cannot be read counts only with
+  // a ref word (not push or merge of another command: npm test > "$TMPDIR/x.log" && git push passes).
+  const fileHint = /refs|\.git|packed|\\[xu0-7]|base64/i.test(command) || /refs|\.git|packed/i.test(commands.map((words) => words.join(' ')).join('\n'));
   // A glob matches dot names (.git, .worktrees) in pwsh and with bash dotglob (also GLOBIGNORE), zsh globdots or a glob
   // qualifier with D (*(D), case-sensitive).
   const dots = pwsh || /dotglob|globignore|glob_?dots/i.test(command) || /[*?\]]\([^)\s]*D[^)\s]*\)/.test(command);
@@ -5768,10 +5772,11 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
   };
   const hit = (words, kind) => { out[kind] = true; out.command ||= words.join(' '); };
   /** The kinds of removing (or emptying, `deep` false) the path word `w` of `words` (the n-th command). */
-  const pathHit = (words, n, w, deep, self) => {
-    // A file that is emptied (`deep` false: a redirect or a writer) can remove only a ref file below .git: a target that
-    // cannot be read counts only with a removal word (refs, branch …).
-    const unsure = () => { if (deep || hint) paths = true; };
+  let work = 20000; // (path, place) pairs per text (more: odd; linear time)
+  const pathHit = (words, n, w, deep, self, emptied = false) => {
+    // An emptied file (a redirect or a writer) can remove only a ref file below .git: its target that cannot be read
+    // counts only with a ref word (fileHint). A removal path (rm, unlink, …) that cannot be read always counts.
+    const unsure = () => { if (!emptied || fileHint) paths = true; };
     if (w === '') return; // an empty word is no path (sed -i "" …; rm "" removes nothing)
     const alts = braceAlts(w);
     if (alts === undefined) { unsure(); return; }
@@ -5784,7 +5789,8 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
         if (a.split(/[/\\]/).some((p) => canBe(p, '.git', dots) || (deep && canBe(p, '.worktrees', dots)))) { hit(words, 'branch'); if (deep) hit(words, 'worktree'); }
         continue;
       }
-      for (const b of bases) {
+      for (const b of new Set(bases)) {
+        if (--work < 0) { sure = true; return; }
         // rm and find never remove "." itself (rm refuses it), so "find . -delete" in the chat's own worktree keeps it.
         if (self && /^\.\/?$/.test(a) && b === own) continue;
         const place = placeOf(a, b);
@@ -5887,20 +5893,29 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
       const tail = words[k].slice(gt + 1).replace(/^[>|]/, '');
       if (tail === '' && k + 1 >= words.length) continue;
       const target = tail === '' ? words[k + 1] : tail;
-      if (!/^&\d*-?$/.test(target)) pathHit(words, n, target, false, false);
+      if (!/^&\d*-?$/.test(target)) pathHit(words, n, target, false, false, true);
     }
     // The file that a writer changes: cp, install and ln write their last path (or -t/--target-directory); dd its of=;
     // the others each path.
-    // Only the program itself (after sudo, env, xargs …): npm install is no install.
-    const fw = prog >= 0 && FILE_WRITERS.has(names[prog]) ? prog : -1;
+    // A writer anywhere in the command (timeout 5 truncate …), but install only as the program (npm install is no install).
+    const fw = names.findIndex((nm, k) => FILE_WRITERS.has(nm) && !gitSubs.has(k) && (nm !== 'install' || k === prog));
     if (fw >= 0) {
-      const ws = words.slice(fw + 1, fw + 201);
+      let ws = words.slice(fw + 1, fw + 201);
+      // sed and perl write only with -i (also -i.bak, -pi, --in-place); their script (the first plain word, or the value
+      // of -e, -f, --expression) is no file.
+      if (names[fw] === 'sed' || names[fw] === 'perl') {
+        const value = (w) => /^(?:-[A-Za-z]*e|-f|--(?:expression|file))$/.test(w);
+        if (!ws.some((w) => /^-[A-Za-z]*i/.test(w) || /^--in-place/.test(w))) ws = [];
+        const script = ws.some(value);
+        ws = ws.filter((_, k) => !value(ws[k - 1] ?? ''));
+        if (!script) { const s = ws.findIndex((w) => w !== '' && !w.startsWith('-')); if (s >= 0) ws.splice(s, 1); }
+      }
       const plainWords = ws.filter((w) => !w.startsWith('-'));
       const t = ws.findIndex((w) => w === '-t' || w === '--target-directory');
       const targets = names[fw] === 'dd' ? ws.filter((w) => w.startsWith('of=')).map((w) => w.slice(3))
         : /^(?:cp|install|ln)$/.test(names[fw]) ? [...ws.filter((w) => w.startsWith('--target-directory=')).map((w) => w.slice(19)), ...(t >= 0 ? [ws[t + 1] ?? ''] : plainWords.slice(-1))]
           : plainWords;
-      for (const w of targets) pathHit(words, n, w, false, false);
+      for (const w of targets) pathHit(words, n, w, false, false, true);
     }
     // rsync --delete (also --del, --delete-*) removes what the source does not have in the target folder.
     const rs = names.indexOf('rsync');

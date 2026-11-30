@@ -496,7 +496,33 @@ and changes an approval check: expect the second form.
 - Still open: P3-3 (seven inputs, fix (1) denied); P4-6 two inputs; the red-then-green test lines in
   test/assistant-guards.test.mjs; the ponytail limit note (P3-7, P4-7 to P4-11 new phrasings; upgrade: a model check).
 
-## Last checkpoint (2026-11-30 11:1x, update-ref prefixes, tests green, first commit)
+## Last checkpoint (2026-11-30 16:5x, review-guard round 4 fixed; round 5 open)
+- Stopped at about 150 tool calls (Damon's rule): state saved here, committed on the branch.
+- Commits on the branch (after 5185ebf9): 26842ce4 gate + update-ref --s prefixes + tests; 71ecedfc docs; 62a54bc3
+  review round 1 fixes (P1 1, P2 7, P3 3, P4 2: workdir, xargs, -4d, remote.*.push/mirror, .git ref files, shell
+  alias, folder above a repository root, cd "$VAR" false refusal, find {}, clean -ff <path>, worktree move, hint after
+  shell reading, GraphQL updateRefs); 91ee4384 round 2 fixes (P2 8, P3 2, P4 4: find options, .git after an unread
+  cd, commands in one word (env -S, git -c values, rebase -x, submodule foreach, cmd /c), brace expansion, ~user, pwsh
+  argument array, gh alias, redirects and file writers on ref files, rsync --delete, fetch --prune into refs/heads,
+  zsh qualifier, git rm/mv, cd order); d4b1d10d round 3 fixes (P2 1, P3 2, P4 1: redirect/writer false refusals,
+  GIT_*EDITOR variables, attached -x, nested braces, cd order of one-word commands); this commit: round 4 fixes (P2 1,
+  P3 3, P4 2: a redirect or writer target that cannot be read counts only with a ref word (fileHint), rm/unlink
+  without -r of an unread path counts again, a writer after a wrapper with options, sed/perl only with -i and without
+  their script word, a work budget of 20 000 (path, place) pairs, docs list of editor variables).
+- Review rounds (each in a separate subagent): 1: P1 1, P2 7; 2: P2 8; 3: P2 1; 4: P2 1. All fixed. No round was
+  clean yet (no P1/P2) on the newest code: round 5 must run on this commit.
+- Evidence: the update-ref --s row was red on the gate before 26842ce4 and green after; each round's new rows were
+  added before the fix (red) and pass after it (not recorded per row for rounds 2-4).
+- Last passing test command: `npm test` exit 0 (2026-11-30 16:5x, log ~/Library/Caches/cp-removal-npmtest-6.log).
+- origin/main: 8ca1ed48 at 10:4x; review round 4 says the local ref was 96a031d2 later (another chat pushed). Not
+  merged yet.
+- Open steps (in order): review-guard round 5 on `git diff origin/main...HEAD` until a round has no P1/P2 (fix, npm
+  test, commit after each round); fetch origin/main and merge it into the branch by hand if it moved (conflicts with
+  the edit tool, generated files only with npm run build:readme / build:locales, git commit alone); npm test; in the
+  main checkout git status (stop if a merge is in progress or the tree is not clean); git merge --no-ff into main; push
+  main; CI check. Not live: no live copy, release or npm.
+
+## Checkpoint (2026-11-30 11:1x, update-ref prefixes, tests green, first commit)
 - Approval (Furkan, Assistant chat, 2026-11-30, relayed): "… Composer Plus'ta dal kaldırma kapısı (update-ref dahil) ve
   testleri … commit edilsin; bu üç dal … review temizse main'e push …" (canlı değil).
 - Gate: git update-ref with a long option that starts with --s (git takes each unique prefix; --stdin is the only
