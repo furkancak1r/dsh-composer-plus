@@ -104,7 +104,13 @@ const WORKTREE = ['git worktree remove .worktrees/x', 'git worktree remove --for
   'rsync -a --remov ../../.worktrees/fix-y/ /var/x/', 'mv ../fix-y ~/old-fix-y', 'mv -t /var/y ../../.worktrees/fix-y',
   // Review-guard round 6: mv -T (GNU --no-target-directory), a prefix of --target-directory, another option.
   'mv -T ../../.worktrees/fix-y /var/y', 'mv -fT ../../.worktrees/fix-y /var/y', 'mv --t /var/y ../../.worktrees/fix-y',
-  'mv --target-directory=/var/y ../../.worktrees/fix-y', 'mv -S .bak ../../.worktrees/fix-y /var/y'];
+  'mv --target-directory=/var/y ../../.worktrees/fix-y', 'mv -S .bak ../../.worktrees/fix-y /var/y',
+  // Review-guard round 7: a removal program after a wrapper with options or after a package runner; rebase --ex (a
+  // prefix of --exec).
+  'sudo -n rm -rf ../../.worktrees/fix-y', 'npx rimraf ../../.worktrees/fix-y', 'npm exec rimraf ../../.worktrees/fix-y'];
+// Review-guard round 7: rebase -x in a group and as a prefix of --exec; git's own program git-rebase.
+BRANCH.push('git rebase -ix "git branch -D fix/x" HEAD~1', 'git rebase --ex="git branch -D fix/x" HEAD~1', 'git-rebase -x "git branch -D fix/x" HEAD~1',
+  'git difftool -x "git branch -D fix/x" HEAD~1');
 // pwsh: Move-Item with a prefix of -Destination, a named -Path, Rename-Item and its alias.
 const PWSH_WORKTREE = ['Move-Item -Dest /var/y ../../.worktrees/fix-y', 'Move-Item /var/y -Path ../../.worktrees/fix-y', 'Rename-Item ../../.worktrees/fix-y old-fix-y',
   'rni ../../.worktrees/fix-y old-fix-y'];
@@ -146,6 +152,9 @@ const ODD = ["git branch -d 'x", 'echo "git branch -d x" | bash', 'bash <<EOF\ng
   'git config -t bool-or-str alias.zz "branch -D" && git zz fix/x', 'git config --comment --get alias.zz "branch -D" && git zz fix/x',
   "git -c core.editor='git${IFS}branch${IFS}-D${IFS}x;:' commit --amend", "GIT_SEQUENCE_EDITOR='git${IFS}branch${IFS}-D${IFS}x;:' git rebase -i HEAD~1",
   "git -c core.editor='{git,branch,-D,x}' commit --amend",
+  // Review-guard round 7: git remote add --mirror sets remote.<name>.mirror (or a fetch refspec of refs/*).
+  'git remote add --mirror=push b https://h/r.git && git push b', 'git remote add --mirror=fetch m https://h/r.git && git fetch --prune m',
+  'git remote add --mi b https://h/r.git',
   // xargs gives the arguments of git config, fetch or http-push.
   'echo alias.zz "branch -D" | xargs git config', 'echo --prune | xargs git fetch origin "+refs/heads/*:refs/heads/*"'];
 // Known limits (2026-11-30): these pass. A program that cannot be read, in a text without a removal word, is outside
@@ -198,10 +207,17 @@ const NORMAL = ['git branch', 'git branch -a', 'git branch --list', 'git branch 
   'git fetch --prune origin "+refs/tags/*:refs/tags/*"', 'git fetch --prune origin "+refs/heads/*:refs/remotes/origin/*"', 'git fetch --prune git@github.com:o/r.git',
   'mv -f build/x .', 'mv -v notes.md docs/', 'git config --unset user.name', 'git config get alias.co', 'git config --get-urlmatch http.proxy https://example.com',
   'git config --global --add safe.directory "$PWD"', 'git -c core.editor=true commit --amend', 'GIT_EDITOR=$EDITOR git commit', 'git -c push.default=current push',
-  'git -c "user.name=$BRANCH_OWNER" commit -m x', 'GIT_EDITOR="$MERGE_EDITOR" git merge --no-ff fix/x'];
+  'git -c "user.name=$BRANCH_OWNER" commit -m x', 'GIT_EDITOR="$MERGE_EDITOR" git merge --no-ff fix/x',
+  // Review-guard round 7: a removal program name as data of another program; a fetch refspec set without a prune; -c of
+  // git grep (after the subcommand) is no git -c.
+  'npm install -D rimraf', 'npm ls rimraf', 'which mv', 'man rmdir', 'grep -rn mv .', 'rg -n trash .', 'git grep -n mv .',
+  'git config --add remote.origin.fetch "+refs/pull/*/head:refs/remotes/origin/pr/*"', 'git config remote.origin.fetch "+refs/heads/*:refs/remotes/origin/*"',
+  'git grep -c "git branch -D" -- "*.md"', 'git log -c --stat'];
 const PWSH_NORMAL = ['Move-Item build/x .', 'Move-Item -Force notes.md ..', 'Move-Item -Path a.txt -Destination .', 'Rename-Item notes.md old-notes.md',
   // A common parameter with a value.
-  'Move-Item build/x . -ErrorAction SilentlyContinue'];
+  'Move-Item build/x . -ErrorAction SilentlyContinue',
+  // Review-guard round 7: pwsh on macOS and Linux runs /bin/mv for mv.
+  'mv -f build/x .', 'mv build/x .'];
 // Accepted over-deny (since round 1): in pwsh a $… word where the command stands looks like & $GIT branch -D x (the "&"
 // is a separator for the gate), so a script block with $_ in a text with a removal word cannot be read.
 const PWSH_OVER_DENY = ["git branch | ? { $_ -match 'fix' }"];
@@ -252,7 +268,9 @@ await check('removalKinds stays fast: 100 000 characters under 200 ms', async ()
     // Review-guard round 2: braces, redirects, writers and texts in one word.
     'rm -rf {a,b}{c,d}{e,f}{g,h}{i,j}{k,l}{m,n} ', 'echo x > a/b; ', 'cp a b c d e ', 'env -S "rm -rf x" ', 'git -c core.editor="a b" ', 'cmd /c "rd x" ', '> ',
     // Review-guard round 4: many brace paths after many cd places.
-    `${'cd /x; '.repeat(10)}${'rm -rf {a,b}{c,d}{e,f}{g,h}{i,j}{k,l}; '.repeat(2600)}`]) {
+    `${'cd /x; '.repeat(10)}${'rm -rf {a,b}{c,d}{e,f}{g,h}{i,j}{k,l}; '.repeat(2600)}`,
+    // Review-guard round 7: one word of many "{", "*(" or "/branches/" (a pattern that scans to the end at each start).
+    '{', '*(', 'git -c core.editor={', '/branches/', 'gh api -X POST /branches/']) {
     const text = unit.repeat(Math.ceil(100000 / unit.length)).slice(0, 100000);
     const times = [];
     for (let i = 0; i < 3; i++) { const t = performance.now(); host.removalKinds(text, false, own); times.push(performance.now() - t); }

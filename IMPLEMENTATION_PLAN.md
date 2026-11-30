@@ -496,6 +496,25 @@ and changes an approval check: expect the second form.
 - Still open: P3-3 (seven inputs, fix (1) denied); P4-6 two inputs; the red-then-green test lines in
   test/assistant-guards.test.mjs; the ponytail limit note (P3-7, P4-7 to P4-11 new phrasings; upgrade: a model check).
 
+## Review round 7 (review-guard-r7, separate subagent, HEAD b558ea14, 2026-11-30 21:3x-22:1x): P2 3, P3 4 — fixed
+- P2: a removal program name anywhere in the command counted as the program (false refusals: npm install -D rimraf,
+  which mv, grep -rn mv .); git remote add --mirror in the same text (bypass); the round 6 brace regex /\{[^}]*,/ and the
+  zsh qualifier regex were quadratic (one word of 100 000 "{" took 3 939 ms at load 4.6, red row in the timing test).
+- P3: git config remote.origin.fetch with a normal refspec refused; -c and -x after the git subcommand (git grep -c
+  "git branch -D") read as commands; pwsh mv on macOS parsed as Move-Item (mv -f build/x .); missing tests.
+- Fix: a removal program counts only as the program, after a wrapper or after a package runner (npx, npm exec, pnpm
+  dlx, yarn); git remote add --mi… is `sure`; remote.<name>.fetch counts only with a destination that can hold
+  refs/heads (headsDest, shared with the prune rule); argTexts reads -c only before the subcommand, -x/--exec prefixes
+  and short groups (-ix) only for rebase and difftool, foreach only for submodule, and git's own programs (git-rebase);
+  mv tries Unix options first also in pwsh; linear regexes ([^{},], [^()\s]); the rename path check is one indexOf
+  (my own timing row "/branches/" took 663 ms with \/branches\/\S+\/rename).
+- Red/green: 14 rows wrong and the "{" timing row at 3 939 ms on b558ea14 (log ~/Library/Caches/cp-dal-kapisi/
+  r7-red.log); after the fix `node test/removal-guard.test.mjs` exit 0 and `npm test` exit 0 (log npmtest-r7.log).
+  Not verified by a run: the rows git rebase -ix, git rebase --ex=, git-rebase -x were added after the fix (code trace:
+  none on b558ea14); the git difftool -x row passes on both.
+- Repeated pattern (rounds 5, 6 and 7): option spellings and same-text git config paths again (git remote add --mirror,
+  rebase -ix/--ex); new in round 7: words that only look like programs, and regex time.
+
 ## Review round 6 (review-guard-r6b, separate subagent, HEAD c2598822, 2026-11-30 20:3x-21:0x): P2 4, P3 2 — fixed
 - The first round-6 subagent (review-guard-r6) failed without a result; the tree was unchanged; r6b ran the round again.
 - P2: the round-5 mv destination rule read -T (GNU --no-target-directory), --t (a prefix of --target-directory) and

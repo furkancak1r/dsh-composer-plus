@@ -5594,15 +5594,27 @@ const WRAP_NAMES = new Set(['sudo', 'doas', 'env', 'command', 'builtin', 'exec',
 // git's options before the subcommand that take the next word as their value (git 2.54: --attr-source, --shallow-file).
 const GIT_VALUE = new Set(['-c', '-C', '--git-dir', '--work-tree', '--namespace', '--config-env', '--super-prefix', '--attr-source', '--shallow-file']);
 // git's own programs for the subcommands that can remove (git-core/git-branch -D x is git branch -D x).
-const GIT_DASHED = /^git-(?:branch|push|send-pack|http-push|update-ref|worktree|clean|config|fetch|pull)$/;
+const GIT_DASHED = /^git-(?:branch|push|send-pack|http-push|update-ref|worktree|clean|config|fetch|pull|remote)$/;
 // A config key that the same text gives to git and that can remove: an alias, an included config file, a push refspec
 // or mirror setting of a remote (git help config: remote.<name>.push, remote.<name>.mirror), or help.autoCorrect (it
 // can run a mistyped subcommand: git brnch -D x).
-const RISKY_KEY = /^(?:(?:alias|include|includeif)\..*|remote\..+\.(?:push|mirror|fetch)|help\.autocorrect)$/is;
+const RISKY_KEY = /^(?:(?:alias|include|includeif)\..*|remote\..+\.(?:push|mirror)|help\.autocorrect)$/is;
+// A fetch refspec of a remote counts only when its destination can hold refs/heads (a later prune removes branches).
+const FETCH_KEY = /^remote\..+\.fetch$/is;
 // A config key that makes fetch and pull prune (git help config: fetch.prune, remote.<name>.prune; not pruneTags).
 const PRUNE_KEY = /^(?:fetch|remote\..+)\.prune$/is;
+/** A refspec (or a fetch destination) whose destination can hold refs/heads: refs/heads/…, heads/…, a glob or brace
+ * before the first "/" after refs/ (refs/*, refs/h*), or a variable after ":". Linear (anchored). */
+const headsDest = (w) => {
+  const d = /^\+?(?:[^:]*:)?\+?(.*)$/s.exec(w)[1];
+  return /^(?:refs\/)?heads\//i.test(d) || /^(?:refs\/?)?[^/]*[*?[{]/i.test(d) || (d.includes('$') && w.includes(':'));
+};
 const keyOf = (s) => s.split('=')[0];
-const riskyKey = (kv) => { const key = keyOf(kv); return unread(key) || RISKY_KEY.test(key); };
+// A key=value of -c or a GIT_CONFIG_KEY_n key (no value: counts for a fetch refspec).
+const riskyKey = (kv) => {
+  const key = keyOf(kv); const value = kv.includes('=') ? kv.slice(key.length + 1) : undefined;
+  return unread(key) || RISKY_KEY.test(key) || (FETCH_KEY.test(key) && (value === undefined || unread(value) || headsDest(value)));
+};
 // The environment of git in the same text: GIT_CONFIG_KEY_n with such a key (or one that cannot be read), any
 // GIT_CONFIG_PARAMETERS, or another config file (GIT_CONFIG_GLOBAL, GIT_CONFIG_SYSTEM, GIT_CONFIG; not /dev/null).
 const riskyEnv = (w) => {
@@ -5621,27 +5633,47 @@ const FILE_WRITERS = new Set(['truncate', 'cp', 'tee', 'dd', 'install', 'ln', 's
  * white space (a one-word text is read as a word already). */
 const argTexts = (words) => {
   const out = [];
-  let env = false; let git = false;
+  let env = false; let git = 0; let sub = ''; // git: 1 before its subcommand, 2 after it (sub)
   for (let k = 0; k < words.length; k++) {
     const w = words[k]; const next = words[k + 1] ?? ''; const name = commandName(w);
     if (/^(?:GIT_CONFIG_VALUE_\d+|GIT_(?:SEQUENCE_)?EDITOR|GIT_SSH_COMMAND|GIT_PAGER|GIT_EXTERNAL_DIFF|EDITOR|VISUAL)=/i.test(w)) out.push(w.slice(w.indexOf('=') + 1));
     if (env) { if (w === '-S' || w === '--split-string') out.push(next); else if (/^-S./.test(w)) out.push(w.slice(2)); else if (w.startsWith('--split-string=')) out.push(w.slice(15)); }
-    if (git) {
+    if (git === 1) {
+      // git's options before the subcommand: -c <key>=<value> (an editor, a helper); the others with a value.
       if (w === '-c') out.push(next.slice(next.indexOf('=') + 1).replace(/^!/, ''));
-      else if (w === '-x' || w === '--exec' || w === '--extcmd') out.push(next);
-      else if (/^--(?:exec|extcmd)=/.test(w)) out.push(w.slice(w.indexOf('=') + 1));
-      else if (/^-x./.test(w)) out.push(w.slice(2)); // git's attached option value: -x"cmd"
-      else if (w.toLowerCase() === 'foreach') { out.push(words.slice(k + 1).join(' ')); break; }
+      if (GIT_VALUE.has(w)) { k += 1; continue; }
+      if (w.startsWith('-')) continue;
+      git = 2; sub = w.toLowerCase();
+      // git config core.editor "git branch -D x;:": a later git command of the text runs the value.
+      if (sub === 'config') { out.push(...words.slice(k + 1).filter((x) => !x.startsWith('-'))); break; }
+      continue;
     }
-    // git config core.editor "git branch -D x;:": a later git command of the text runs the value.
-    if ((git && w.toLowerCase() === 'config') || name === 'git-config') { out.push(...words.slice(k + 1).filter((x) => !x.startsWith('-'))); break; }
+    if (git === 2) {
+      if (sub === 'rebase' || sub === 'difftool') {
+        // rebase -x/--exec, difftool -x/--extcmd: a unique prefix (--ex), an attached value (-x"cmd", --exec=cmd) or a
+        // short group (-ix cmd: -x takes the rest of the group, else the next word).
+        const long = /^--([a-z-]+)(?:=(.*))?$/s.exec(w);
+        if (long !== null) { if ('exec'.startsWith(long[1]) || 'extcmd'.startsWith(long[1])) out.push(long[2] ?? next); } else if (/^-[A-Za-z]/.test(w)) {
+          for (let c = 1; c < w.length; c++) {
+            if (w[c] === 'x') { out.push(c + 1 < w.length ? w.slice(c + 1) : next); break; }
+            if ('sXCSrt'.includes(w[c])) break; // an option with a value: the rest of the group is its value
+          }
+        }
+      } else if (sub === 'submodule' && w.toLowerCase() === 'foreach') { out.push(words.slice(k + 1).join(' ')); break; }
+      continue;
+    }
     // cmd /c "rd /s x": cmd keeps a backslash (read as pwsh text: no backslash escape).
     if (name === 'cmd' && /^\/[ck]$/i.test(next)) { out.push([words.slice(k + 2).join(' '), true]); break; }
-    env ||= name === 'env'; git ||= name === 'git' || GIT_DASHED.test(name);
+    env ||= name === 'env';
+    if (name === 'git') git = 1;
+    else if (/^git-[a-z-]+$/.test(name)) { // git's own programs (git-rebase, git-submodule, git-config)
+      git = 2; sub = name.slice(4);
+      if (sub === 'config') { out.push(...words.slice(k + 1).filter((x) => !x.startsWith('-'))); break; }
+    }
   }
   // A one-word text is read as a word already, unless the shell that runs it splits it (git${IFS}branch${IFS}-D,
   // {git,branch,-D,x}): with a removal word outside $… names, its program cannot be read ($BRANCH_OWNER is a name).
-  const split = (t) => /\$\{?IFS|\{[^}]*,/.test(t) && REMOVAL_HINT.test(t.replace(/\$\{?\w+\}?/g, ' '));
+  const split = (t) => /\$\{?IFS|\{[^{},]*,/.test(t) && REMOVAL_HINT.test(t.replace(/\$\{?\w+\}?/g, ' '));
   return out.map((t) => (Array.isArray(t) ? t : [t, false])).filter(([t]) => /\s/.test(t) || split(t));
 };
 /** The innermost brace group with a comma of `s` as [open, close], or undefined ({} and {x} have none). Linear. */
@@ -5803,7 +5835,7 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
   const refHint = /refs|heads|\\[xu0-7]|base64/i.test(command) || /refs|heads/i.test(shellText);
   // A glob matches dot names (.git, .worktrees) in pwsh and with bash dotglob (also GLOBIGNORE), zsh globdots or a glob
   // qualifier with D (*(D), case-sensitive).
-  const dots = pwsh || /dotglob|globignore|glob_?dots/i.test(command) || /[*?\]]\([^)\s]*D[^)\s]*\)/.test(command);
+  const dots = pwsh || /dotglob|globignore|glob_?dots/i.test(command) || /[*?\]]\([^()\s]*D[^()\s]*\)/.test(command);
   // One stat per path, at most 2000 per command text (more: a path that cannot be read; linear time).
   const stats = new Map();
   const has = (dir, name) => {
@@ -5865,7 +5897,7 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
     const first = words.findIndex((w) => !/^[A-Za-z_]\w*=/.test(w));
     const wrap = names.findIndex((n) => WRAP_NAMES.has(n));
     // A program word that cannot be read: a variable, a substitution, or in sh a brace with a comma ({git,branch,-D,x}).
-    if ((first >= 0 && (unread(words[first]) || (!pwsh && /\{[^}]*,/.test(words[first])))) || (wrap >= 0 && words.slice(wrap + 1).some(unread))) seen.odd = true;
+    if ((first >= 0 && (unread(words[first]) || (!pwsh && /\{[^{},]*,/.test(words[first])))) || (wrap >= 0 && words.slice(wrap + 1).some(unread))) seen.odd = true;
     if (names[first] === 'source' || names[first] === '.') { const file = words[first + 1]; if (file === undefined || file === '<' || unread(file)) seen.odd = true; }
     // A shell alias that this text defines (alias g='git branch -D'; g x): its later use cannot be read.
     let prog = first; while (prog >= 0 && prog < words.length && WRAP_NAMES.has(names[prog])) prog += 1;
@@ -5933,7 +5965,15 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
         // One word is a read (git config alias.co); a set has the key and a value. Each word before the value counts,
         // and for a rename also the new section name.
         const section = (w) => rename && /^(?:alias|include|includeif|help|remote)(?:\.|$)/i.test(w);
-        if (plain.length > 1 && (plain.slice(0, -1).some((w) => RISKY_KEY.test(w) || unread(w) || section(w)) || section(plain[plain.length - 1]))) sure = true;
+        const value = plain[plain.length - 1] ?? '';
+        const fetchSet = plain.slice(0, -1).some((w) => FETCH_KEY.test(w)) && (unread(value) || headsDest(value));
+        if (plain.length > 1 && (plain.slice(0, -1).some((w) => RISKY_KEY.test(w) || unread(w) || section(w)) || section(value) || fetchSet)) sure = true;
+        continue;
+      }
+      // git remote add --mirror[=push|fetch] (also a prefix: --mi) sets remote.<name>.mirror or a fetch refspec of refs/*
+      // (git remote add -h); a later push or fetch --prune of the text can remove branches.
+      if (sub === 'remote') {
+        if (rest.some((w) => /^--mi/.test(w))) sure = true;
         continue;
       }
       let removes; let kind = 'branch';
@@ -5959,7 +5999,7 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
         // remote does not have (git help fetch, PRUNING): a branch when the destination can hold refs/heads (refs/heads/…,
         // heads/…, or a glob or brace before "heads/": refs/*, refs/h*), or cannot be read (a variable, or fetch --stdin:
         // the refspecs come from the standard input).
-        const dest = (w) => { const m = /^\+?(?:[^:]*:)?\+?(.*)$/s.exec(w); const d = m[1]; return /^(?:refs\/)?heads\//i.test(d) || /^(?:refs\/?)?[^/]*[*?[{]/i.test(d) || (d.includes('$') && w.includes(':')); };
+        const dest = headsDest;
         removes = (pruneConfig || rest.some((w) => /^--pru(?!ne-t)/.test(w) || (FLAGS.test(w) && w.includes('p'))))
           && rest.some((w) => (!w.startsWith('-') && /^\+?(?:[^:]*:|refs\/)/i.test(w) && dest(w)) || (unread(w) && !w.startsWith('-')) || (sub === 'fetch' && /^--st/.test(w)));
       } else continue;
@@ -5970,7 +6010,9 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
     // An HTTP method that cannot be read (-X "$M", --method=$M) can be DELETE.
     const method = words.some((w, k) => unread(w) && (/^(?:-X|--method|--request)$/.test(words[k - 1] ?? '') || /^(?:-X|--(?:method|request)=)/.test(w)));
     // GraphQL deleteRef, and updateRefs (an afterOid of zeros removes a ref; GitHub's GraphQL reference, Git mutations).
-    if (lower.some((w) => w.includes('deleteref') || w.includes('updaterefs') || /\/branches\/\S+\/rename(?:$|[?#])/.test(w)) || (del && lower.some((w) => w.includes('git/refs') || w.includes('/branches/')))) hit(words, 'branch');
+    // A rename path: /branches/<name with "/">/rename (the path part before ?, # or the end; linear: one search).
+    const renames = (w) => { const at = w.indexOf('/branches/'); return at >= 0 && /^[^/]+(?:\/[^/]+)*\/rename$/.test(w.slice(at + 10).split(/[?#\s]/)[0]); };
+    if (lower.some((w) => w.includes('deleteref') || w.includes('updaterefs') || renames(w)) || (del && lower.some((w) => w.includes('git/refs') || w.includes('/branches/')))) hit(words, 'branch');
     else if ((del && words.some(unread)) || method) seen.odd = true;
     // A shell redirect (> file, >> file, >| file; the word after it, or the rest of a word that starts with >) or a
     // program that writes a file can empty a ref file below .git (: > .git/packed-refs).
@@ -6010,7 +6052,16 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
     // --remove-source-files (also a prefix: --rem; GNU rsync's --remote-option is no removal) removes the sources.
     const rs = names.indexOf('rsync');
     if (rs >= 0 && words.slice(rs + 1).some((w) => /^--(?:del|rem(?!ote))/.test(w))) for (const w of words.slice(rs + 1, rs + 201)) if (!w.startsWith('-')) pathHit(words, n, w, true, false);
-    const r = names.findIndex((nm, k) => (RM_NAMES.has(nm) || (MOVE_NAMES.has(nm) && k === prog)) && !gitSubs.has(k));
+    // A removal program counts only as the program: the command's program, a word after a wrapper (sudo -n rm, xargs rm,
+    // timeout 5 rm) or after a package runner (npx rimraf, npm exec rimraf, pnpm dlx rimraf, yarn rimraf). As data of
+    // another program it removes nothing (npm install -D rimraf, grep -rn mv ., which mv).
+    const runner = (k) => {
+      let p = k - 1; while (p >= 0 && words[p].startsWith('-')) p -= 1;
+      if (p < 0) return false;
+      if (/^(?:npx|bunx|pnpx|yarn|pnpm|bun)$/.test(names[p])) return true;
+      return /^(?:exec|x|dlx)$/.test(names[p]) && names.slice(0, p).some((nm) => /^(?:npm|pnpm|yarn|bun)$/.test(nm));
+    };
+    const r = names.findIndex((nm, k) => (RM_NAMES.has(nm) || MOVE_NAMES.has(nm)) && !gitSubs.has(k) && (k === prog || (wrap >= 0 && wrap < k) || runner(k)));
     if (r >= 0) {
       const rest = words.slice(r + 1);
       const isFind = names[r] === 'find';
@@ -6029,7 +6080,8 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
       let args = isFind ? (starts.length > 0 ? starts : ['.']) : rest.filter((w) => !w.startsWith('-'));
       // A move removes its sources only; its destination gets a file, so it counts like a cp target (a ref file below
       // .git): mv build/x . passes. An option that moveParts does not know keeps every path a source.
-      const move = MOVE_NAMES.has(names[r]) ? moveParts(rest, pwsh || names[r] !== 'mv') : undefined;
+      // mv is /bin/mv also in pwsh on macOS and Linux (Move-Item on Windows): its Unix options first.
+      const move = !MOVE_NAMES.has(names[r]) ? undefined : names[r] === 'mv' ? moveParts(rest, false) ?? (pwsh ? moveParts(rest, true) : undefined) : moveParts(rest, true);
       if (move !== undefined) { args = move.sources; if (move.dest !== undefined) pathHit(words, n, move.dest, false, false, true); }
       // A file (rm without -r, unlink): only a .git file path (a loose ref, packed-refs). A folder: also a worktree.
       // GNU rm takes each unique prefix of --recursive (--r).
