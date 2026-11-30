@@ -324,6 +324,12 @@ test/*.mjs, test/fixtures/*.json, package.json (test:all), .gitignore, IMPLEMENT
   button STOP list). Merge of 10f95dff into this branch at ae074255, base 96a031d2: no conflict (main changed the
   approve-button gate in index.js and Core.swift, the branch the image route; no overlapping hunk). README limit lines,
   llms.txt and docs/features.json merged by git; `build-docs --check` and `build-locales --check` pass.
+- CHECKPOINT 2026-11-30 17:0x, tests on the merge 6c24c98f (last passing): `npm test` exit 0; gateway 41/41 on Node
+  26.7.0 and 24.21.0; iOS 137 tests, 2 skipped, 0 failures (simulator A5766181); browser-reply-images and
+  browser-reply-pages PASS on 0.2.0-rc.2, 0.2.1-rc.2, 0.2.2-rc.5 (TMPDIR=~/Library/Caches/tether-card-image/m-10f9/t).
+  The image slot test is red on a copy with 4e7ed7cc^'s gateway ("still open") and green on 6c24c98f. The branch's
+  diff against main (without this plan) is the same as the one that review 13 found clean. Next: fetch, merge --no-ff
+  into main (main checkout), npm test, push main, CI. Not live: no live copy, no release, no npm, no iPhone install.
 
 # Error review of 2026-11-27 (branch fix/error-review-20261127, base origin/main cd1ff110)
 
