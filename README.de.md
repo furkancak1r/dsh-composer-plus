@@ -180,7 +180,7 @@ Ein geöffnetes `/`- oder `@`-Menü behält diese Tasten für sich.
 
 ## Kompatibilität
 
-Getestet mit dsh `0.2.2-rc.5` und `0.2.3-alpha.2` (Web). Die Desktop-App wurde mit dieser Version nicht getestet. Die CI führt die Tests bei jedem Push aus.
+Getestet mit dsh `0.2.2-rc.5` und `0.2.3-alpha.2` (Web). Die Desktop-App wurde mit dieser Version nicht getestet. Die CI führt die Tests bei jedem Push aus. Mit `0.2.3-alpha.2` schlagen noch drei Browsertests fehl, die mit `0.2.2-rc.5` bestehen: der Sprung zu einem Nachrichtenlink in einem Chat aus Wiederholen, der Test der ausgeblendeten Aufgabenkarten und der Kopiertest der Seite der entfernten Computer (dsh 0.2.3 hat seinen Kopiercode geändert, und der Test findet ihn nicht).
 
 ## Datenschutz und Sicherheit
 

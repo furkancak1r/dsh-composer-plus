@@ -180,7 +180,7 @@ Quand un menu `/` ou `@` est ouvert, il garde ces touches pour lui.
 
 ## Compatibilité
 
-Testé sur dsh `0.2.2-rc.5` et `0.2.3-alpha.2` (web). L’app de bureau n’a pas été testée sur cette version. La CI exécute les tests à chaque push.
+Testé sur dsh `0.2.2-rc.5` et `0.2.3-alpha.2` (web). L’app de bureau n’a pas été testée sur cette version. La CI exécute les tests à chaque push. Sur `0.2.3-alpha.2`, trois tests de navigateur échouent encore alors qu’ils passent sur `0.2.2-rc.5` : le saut vers un lien de message dans une conversation créée par Refaire, le test des cartes de tâches masquées et le test de copie de la page des ordinateurs distants (dsh 0.2.3 a changé son code de copie et le test ne le trouve pas).
 
 ## Confidentialité et sécurité
 

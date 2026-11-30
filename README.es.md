@@ -180,7 +180,7 @@ Un menú `/` o `@` abierto se queda con estas teclas.
 
 ## Compatibilidad
 
-Probado en dsh `0.2.2-rc.5` y `0.2.3-alpha.2` (web). La app de escritorio no se probó en esta versión. La CI ejecuta las pruebas en cada push.
+Probado en dsh `0.2.2-rc.5` y `0.2.3-alpha.2` (web). La app de escritorio no se probó en esta versión. La CI ejecuta las pruebas en cada push. En `0.2.3-alpha.2` aún fallan tres pruebas de navegador que pasan en `0.2.2-rc.5`: el salto a un enlace de mensaje en un chat creado con Rehacer, la prueba de las tarjetas de tareas descartadas y la prueba de copia de la página de equipos remotos (dsh 0.2.3 cambió su código de copia y la prueba no lo encuentra).
 
 ## Privacidad y seguridad
 

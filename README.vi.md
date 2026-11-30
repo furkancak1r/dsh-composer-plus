@@ -180,7 +180,7 @@ Khi menu `/` hoặc `@` đang mở, menu đó giữ các phím này cho riêng n
 
 ## Khả năng tương thích
 
-Đã kiểm thử trên dsh `0.2.2-rc.5` và `0.2.3-alpha.2` (web). Ứng dụng desktop chưa được kiểm thử trên phiên bản này. CI chạy kiểm thử ở mỗi lần push.
+Đã kiểm thử trên dsh `0.2.2-rc.5` và `0.2.3-alpha.2` (web). Ứng dụng desktop chưa được kiểm thử trên phiên bản này. CI chạy kiểm thử ở mỗi lần push. Trên `0.2.3-alpha.2`, ba kiểm thử trình duyệt vẫn lỗi dù đạt trên `0.2.2-rc.5`: nhảy tới liên kết tin nhắn trong cuộc trò chuyện tạo bằng Làm lại, kiểm thử thẻ tác vụ đã ẩn, và kiểm thử sao chép trên trang máy tính từ xa (dsh 0.2.3 đã đổi mã sao chép, nên kiểm thử không tìm thấy).
 
 ## Quyền riêng tư và bảo mật
 

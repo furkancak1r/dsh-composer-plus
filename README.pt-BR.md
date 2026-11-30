@@ -180,7 +180,7 @@ Um menu `/` ou `@` aberto fica com essas teclas para ele.
 
 ## Compatibilidade
 
-Testado no dsh `0.2.2-rc.5` e `0.2.3-alpha.2` (web). O app desktop não foi testado nesta versão. A CI executa os testes a cada push.
+Testado no dsh `0.2.2-rc.5` e `0.2.3-alpha.2` (web). O app desktop não foi testado nesta versão. A CI executa os testes a cada push. No `0.2.3-alpha.2`, três testes de navegador ainda falham, mas passam no `0.2.2-rc.5`: o salto para um link de mensagem em um chat criado por Refazer, o teste dos cartões de tarefas dispensados e o teste de cópia da página de computadores remotos (o dsh 0.2.3 mudou o próprio código de cópia, e o teste não o encontra).
 
 ## Privacidade e segurança
 

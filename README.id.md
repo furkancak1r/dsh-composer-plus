@@ -180,7 +180,7 @@ Menu `/` atau `@` yang terbuka memakai tombol-tombol ini untuk dirinya sendiri.
 
 ## Kompatibilitas
 
-Diuji pada dsh `0.2.2-rc.5` dan `0.2.3-alpha.2` (web). Aplikasi desktop tidak diuji pada versi ini. CI menjalankan pengujian pada setiap push.
+Diuji pada dsh `0.2.2-rc.5` dan `0.2.3-alpha.2` (web). Aplikasi desktop tidak diuji pada versi ini. CI menjalankan pengujian pada setiap push. Di `0.2.3-alpha.2`, tiga pengujian browser masih gagal, padahal lulus di `0.2.2-rc.5`: lompatan ke tautan pesan di chat yang dibuat dengan Ulangi, pengujian kartu tugas yang ditutup, dan pengujian salin di halaman komputer jarak jauh (dsh 0.2.3 mengubah kode salinnya, dan pengujian tidak menemukannya).
 
 ## Privasi dan keamanan
 

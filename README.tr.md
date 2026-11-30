@@ -180,7 +180,7 @@ Açık bir `/` veya `@` menüsü bu tuşları kendisi kullanır.
 
 ## Uyumluluk
 
-dsh `0.2.2-rc.5` ve `0.2.3-alpha.2` (web) üzerinde test edildi. Masaüstü uygulaması bu sürümde test edilmedi. CI, testleri her push’ta çalıştırır.
+dsh `0.2.2-rc.5` ve `0.2.3-alpha.2` (web) üzerinde test edildi. Masaüstü uygulaması bu sürümde test edilmedi. CI, testleri her push’ta çalıştırır. `0.2.3-alpha.2`’de, `0.2.2-rc.5`’te geçen üç tarayıcı testi hâlâ başarısız: Yeniden yap ile açılan sohbette mesaj bağlantısına atlama, kapatılan görev kartlarının testi ve Uzak bilgisayarlar sayfasının kopyalama testi (dsh 0.2.3 kendi kopyalama kodunu değiştirdi, test onu bulamıyor).
 
 ## Gizlilik ve güvenlik
 

@@ -178,7 +178,7 @@ An open `/` or `@` menu keeps these keys for itself.
 
 ## Compatibility
 
-Tested on dsh `0.2.2-rc.5` and `0.2.3-alpha.2` (web). The desktop app was not tested on this version. CI runs the tests on every push.
+Tested on dsh `0.2.2-rc.5` and `0.2.3-alpha.2` (web). The desktop app was not tested on this version. CI runs the tests on every push. On `0.2.3-alpha.2`, three browser checks still fail that pass on `0.2.2-rc.5`: the jump to a message link in a chat made by Redo, the check of dismissed task cards, and the copy check of the Remote computers page (dsh 0.2.3 changed its copy code, and the check does not find it).
 
 ## Privacy and security
 
