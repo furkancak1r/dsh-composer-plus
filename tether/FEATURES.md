@@ -46,7 +46,7 @@ While a Composer Plus action in this table waits for the Mac, Tether shows a wai
 | keepFocus | no | A desktop browser focus problem. The iPhone keyboard keeps its focus. |
 | questionFit | no | A fix for dsh's question card in the desktop window. Tether shows a question in its own sheet (a scrolling form), where the question and every answer scroll. |
 | headerFit | no | A fix for dsh's chat header in a narrow desktop window. Tether draws its own chat header for the phone screen. |
-| subagentRunning | no | A change of dsh's subagent counter in the desktop chat header. Tether has no subagent list (see its README); the subagents are on the Mac. |
+| subagentRunning | no | A change of dsh's subagent counter in the desktop chat header. Tether has no subagent list (see its README); the subagents are on the Mac. On dsh 0.2.3 and later the desktop feature is off by default (dsh's Session panel shows the running subagents); Tether has no running-subagent count, so nothing changes there. |
 | windowSize | no | It sizes the Mac desktop app's window. A phone app always fills the phone screen. |
 | codexTheme | no | It recolors dsh's own web interface on the Mac. Tether draws its own screens with the phone's system colors. |
 | queueReorder | yes | Queued message menu → Move up / Move down. Messages with images move too (the Mac's `queue-move` route). |
