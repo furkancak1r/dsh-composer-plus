@@ -348,6 +348,25 @@ test/*.mjs, test/fixtures/*.json, package.json (test:all), .gitignore, IMPLEMENT
   - Last passing (branch 58f7b8a9 = main 69493c18 tree, on this Mac): `npm test` exit 0; gateway 41/41 on Node 26.7.0
     and 24.21.0; iOS 137 tests, 2 skipped, 0 failures; browser-reply-images and browser-reply-pages PASS on 0.2.0-rc.2,
     0.2.1-rc.2, 0.2.2-rc.5.
+- CI FIX 2026-11-30 17:xx (new chat): the cause of CI 46434811505 is VERIFIED; test-only fix, no gateway change.
+  - Evidence: (1) diagnostic commit 38b7021f printed the slow reader's numbers; its CI run 46438728568 (ubuntu-26.04,
+    Node 24.22.3) failed the same way: `read 1734 ms; parts 1600 (7..16384 bytes); pauses asked 2500 ms, got 1704 ms`.
+    This Mac (Node 26.7.0 and 24.21.0): read 1962..2008 ms, pauses got 1880..1923 ms, so it passed only by 160..210 ms.
+    (2) Node v24 lib/internal/timers.js `insert`: `msecs = MathTrunc(msecs)` ("Truncate so that accuracy of
+    sub-millisecond timers is not assumed"): the 1.95 ms wait of one 16 KiB part (src/crypto/crypto_tls.h
+    `kClearOutChunkSize = 16384`) is a 1 ms timer. 1600 waits x ~1.06 ms = 1.70 s on CI, under the 1.8 s assert.
+  - Not a gateway bug: the gateway sent every byte (status 200, n = 20 MiB); only the reader read faster than its rate.
+  - Fix (test/tether-gateway.test.mjs): the reader paces by its total bytes: `start` at the first part, resume at
+    `start + n / rate * 1000` (a wait of 0..2 ms per part, far under the 300 ms stall limit), so the read takes at least
+    2.5 s. The assert `> 6 * 300` stays. Two mutant rows in the same test (stallRows): `imageStallMs: 0` (no idle timer:
+    the phones that stopped keep both places; must fail at "the next image comes") and `imageRate: 40 << 20` (a total
+    deadline of 300 + 500 ms cuts the slow phone; must fail at "a slow phone that keeps reading").
+  - Last passing (fix commit): `node test/tether-gateway.test.mjs` 20/20 runs on Node 26.7.0 and 10/10 on Node 24.21.0
+    (each 43 pass, 0 fail; both mutant rows fail as expected); `npm test` exit 0.
+  - Open steps: one review-guard round (separate subagent) on `git diff origin/main...HEAD`; fetch/merge origin/main if
+    it moved; merge --no-ff into main (main checkout), npm test, push main, `gh run watch` until green.
+  - Not verified: why CI timers come back faster (about 1.06 ms per 1 ms timer) than this Mac's (about 1.2 ms); the
+    numbers are measured, the scheduler cause is not.
 
 # Error review of 2026-11-27 (branch fix/error-review-20261127, base origin/main cd1ff110)
 

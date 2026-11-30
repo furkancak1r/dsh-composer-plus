@@ -584,31 +584,41 @@ test('reply-image: a phone that gives up before the Mac answers stops dsh\'s req
 // Security review 5: a phone that stays connected and stops reading lost its image place for good. Now it loses the image
 // after `imageStallMs` without progress, and the next image comes. A slow phone that keeps reading still gets a whole
 // 20 MiB image (the Host's limit), also when that takes many times as long.
-test('reply-image: a phone that stops reading frees its place; a slow, steady one gets the whole image', async () => {
-  const t = await setup({ imageStallMs: 300 })
+// The two mutant rows prove that the check fails on a gateway that keeps the place of a phone that stopped (no idle
+// timer) or that cuts a slow phone that keeps reading (a total deadline of 300 + 500 ms for 20 MiB: the slow phone needs
+// 2.5 s, and at the cut more than 13 MiB is still to send, more than the socket buffers hold).
+const stallRows = { gateway: [], 'mutant: no idle timer': [{ imageStallMs: 0 }, /the next image comes/], 'mutant: fixed deadline': [{ imageRate: 40 << 20 }, /a slow phone that keeps reading/] }
+for (const [row, [opts, fails]] of Object.entries(stallRows)) test('reply-image: a phone that stops reading frees its place; a slow, steady one gets the whole image: ' + row, async () => {
+  const t = await setup({ imageStallMs: 300, ...opts })
   const reqs = []
   try {
     const d = await pairDevice(t.gw)
     const big = Buffer.alloc(20 << 20, 7)
     t.dsh.image = big
-    // `rate`: the bytes per second that the phone reads; 0: it reads one part, then stops and stays connected.
-    const st = { parts: 0, min: Infinity, max: 0, asked: 0, got: 0 } // DIAG
+    // `rate`: the bytes per second that the phone reads; 0: it reads one part, then stops and stays connected. The phone
+    // paces itself by its total bytes, not with one wait per part: Node truncates a wait to whole milliseconds, so the
+    // 1.95 ms wait of a 16 KiB part was 1 ms, and CI run 46434811505 read the 20 MiB in 1.7 s, not in 2.5 s.
     const get = (i, rate) => new Promise((ok) => {
       const req = request({ host: '127.0.0.1', port: t.gw.port, method: 'GET', path: '/plus/reply-image?sessionId=damon&seq=12&i=' + i, rejectUnauthorized: false, agent: false, headers: { authorization: 'Bearer ' + d.token } }, res => {
-        let n = 0
-        res.on('data', b => { n += b.length; if (rate === undefined) return; res.pause(); if (rate) { const w = b.length / rate * 1000, t0 = performance.now(); st.parts++; st.min = Math.min(st.min, b.length); st.max = Math.max(st.max, b.length); st.asked += w; setTimeout(() => { st.got += performance.now() - t0; res.resume() }, w) } })
+        let n = 0, start
+        res.on('data', b => {
+          n += b.length; if (rate === undefined) return
+          res.pause(); start ??= performance.now()
+          if (rate) setTimeout(() => res.resume(), Math.max(0, start + n / rate * 1000 - performance.now()))
+        })
         res.on('close', () => ok({ status: res.statusCode, n }))
       })
       reqs.push(req); req.on('error', e => ok({ error: e.code })); req.end()
     })
     const within = (p, ms) => Promise.race([p, sleep(ms).then(() => 'no answer in ' + ms + ' ms')])
-    get(0, 0); get(1, 0)
-    assert.deepEqual(await within(get(2), 8000), { status: 200, n: big.length }, 'the next image comes')
-    const at = Date.now()
-    assert.deepEqual(await within(get(3, 8 << 20), 20000), { status: 200, n: big.length }, 'a slow phone that keeps reading')
-    const diag = `read ${Date.now() - at} ms; parts ${st.parts} (${st.min}..${st.max} bytes); pauses asked ${Math.round(st.asked)} ms, got ${Math.round(st.got)} ms` // DIAG
-    console.log('DIAG ' + diag) // DIAG
-    assert.ok(Date.now() - at > 6 * 300, 'it took many times the stall limit: ' + diag)
+    const check = async () => {
+      get(0, 0); get(1, 0)
+      assert.deepEqual(await within(get(2), 8000), { status: 200, n: big.length }, 'the next image comes')
+      const at = Date.now()
+      assert.deepEqual(await within(get(3, 8 << 20), 20000), { status: 200, n: big.length }, 'a slow phone that keeps reading')
+      assert.ok(Date.now() - at > 6 * 300, 'it took many times the stall limit')
+    }
+    await (fails ? assert.rejects(check, fails) : check())
     t.dsh.image = undefined
   } finally { for (const r of reqs) r.destroy(); await t.done() }
 })
