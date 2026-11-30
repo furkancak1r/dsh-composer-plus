@@ -527,6 +527,11 @@ struct Line: Identifiable {
     var tool: String? = nil
     /// The log seq of the event that made this row: a user row's seq is what Roll back sends.
     var seq: Int? = nil
+    /// Assistant rows only: the event's time (the Damon reply card's clock).
+    var time: Date? = nil
+    /// Assistant rows only: the partial text that a stop or a DSH quit cut (dsh's `interrupted: true`). It shows with its
+    /// Stopped mark, as dsh's chat draws it, and is no Damon card: the resumed turn writes the whole reply (2026-11-27).
+    var interrupted = false
 }
 
 // MARK: - Composer Plus features (the dsh-composer-plus plugin on the Mac; see tether/FEATURES.md)
@@ -758,8 +763,7 @@ func parseOptions(_ text: String) -> [ChatOption] {
     let blank = { (l: String) in l.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     while let l = lines.last, blank(l) { lines.removeLast() }
     // From the end: the list (items, indented lines, blank lines); the line above it must be the heading.
-    var at = lines.count - 1
-    while at >= 0, blank(lines[at]) || leadingBlank(lines[at]) > 0 || groups(optionItemRE, lines[at]) != nil { at -= 1 }
+    let at = optionListStart(lines) - 1
     guard at >= 0, isOptionHeading(lines[at]) else { return [] }
     // A heading inside a code block is code. A fence inside the list is indented: it is part of an item.
     var fenced = false
@@ -1032,6 +1036,186 @@ func mdCallouts(_ parts: [MdPart]) -> [MdBlock] {
     return out
 }
 
+/// Damon reply cards (Composer Plus `assistantReplyCards`): the card's title and its "Senden:" / "For you:" line, ported
+/// from client.js `replyParts` (one table for both: test/fixtures/reply-titles.json). The title is the first line before
+/// any other text: a heading, a bold start, else its first sentence (at most 200 characters), else the line (cut at 160);
+/// a list line, a quote, a code block and other text before it give no title. `onay` blocks, the option list at the end
+/// and a `[!DETAILS]` section are not text there (the Mac shows them as buttons and a closed section). `body` is the reply
+/// without the title and the For you line: the chat's Markdown draws it, with its Approve and option buttons.
+struct ReplyHead: Equatable { var title = "", forYou = "", body = ""; var options: [ChatOption] = [] }
+private let sectionFenceRE = try! NSRegularExpression(pattern: #"^ {0,3}(`{3,}|~{3,})([^\n\r\u2028\u2029]*)$"#)
+private let sectionRuleRE = try! NSRegularExpression(pattern: #"^ {0,3}-{3,}[ \t]*$"#)
+/// The topics of a reply, one card each (client.js `replySections`, one table: test/fixtures/reply-sections.json): the
+/// parts between `---` lines outside a code block or an `onay` block, trimmed, without empty parts.
+func replySections(_ text: String) -> [String] {
+    var out: [[String]] = [[]], fence: String?
+    for line in text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n").components(separatedBy: "\n") {
+        let g = wholeMatch(sectionFenceRE, line)
+        if fence == nil, let g, let mark = g[1], !(mark.first == "`" && (g[2] ?? "").contains("`")) { fence = mark }
+        else if let f = fence, let g, let mark = g[1], mark.first == f.first, mark.count >= f.count, (g[2] ?? "").trimmingCharacters(in: jsTrim).isEmpty { fence = nil }
+        else if fence == nil, wholeMatch(sectionRuleRE, line) != nil { out.append([]); continue }
+        out[out.count - 1].append(line)
+    }
+    let parts = out.map { $0.joined(separator: "\n").trimmingCharacters(in: jsTrim) }.filter { !$0.isEmpty }
+    return parts.isEmpty ? [text] : parts
+}
+private let replyHeadingRE = try! NSRegularExpression(pattern: #"^#{1,6}\s+(.+?)\s*#*\s*$"#)
+private let replyBoldRE = try! NSRegularExpression(pattern: #"^\s*(\*\*|__)(.+?)\1\s*(.*)$"#)
+private let replySentenceRE = try! NSRegularExpression(pattern: #"^(.+?[.!?…])(?=\s|$)\s*(.*)$"#)
+private let replyYouRE = try! NSRegularExpression(pattern: #"^\s*(?:[-*+]\s+)?(?:\*\*|__)?(?:senden|for you)(?:\*\*|__)?\s*:\s*(?:\*\*|__)?\s*(.*?)\s*$"#, options: .caseInsensitive)
+private let replyListRE = try! NSRegularExpression(pattern: #"^\s*(?:[-*+]|\d{1,9}[.)])\s"#)
+private let replyQuoteRE = try! NSRegularExpression(pattern: #"^ {0,3}> ?(.*)$"#)
+private let replyLinkRE = try! NSRegularExpression(pattern: #"\[([^\]]*)\]\([^)]*\)"#)
+/// client.js `plainText`: links as their text, no `**`, `__` or backticks.
+func replyPlain(_ s: String) -> String {
+    let ns = s as NSString
+    return replyLinkRE.stringByReplacingMatches(in: s, range: NSRange(location: 0, length: ns.length), withTemplate: "$1")
+        .replacingOccurrences(of: #"\*\*|__|`"#, with: "", options: .regularExpression).trimmingCharacters(in: jsTrim)
+}
+func replyHead(_ text: String) -> ReplyHead {
+    let lines = text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n").components(separatedBy: "\n")
+    let blank = { (l: String) in l.trimmingCharacters(in: jsTrim).isEmpty }
+    // The lines that are not text on the Mac's card: the closed `onay` blocks (an unclosed one stays text) and the option list.
+    var skip = Set<Int>(), fence: (mark: String, onay: Bool, from: Int)?
+    for (i, line) in lines.enumerated() {
+        let g = fenceLine(line)
+        if let f = fence {
+            if let g, g.mark.first == f.mark.first, g.mark.count >= f.mark.count, g.info.isEmpty { if f.onay { skip.formUnion(f.from...i) }; fence = nil }
+        } else if let g { fence = (g.mark, !g.indented && g.info.lowercased() == "onay", i) }
+    }
+    // The option list at the end and its heading leave the text (client.js replyParts): the card shows them as the option
+    // buttons, or as a plain numbered list while it has none.
+    var out = ReplyHead(), opts = Set<Int>()
+    out.options = parseOptions(lines.enumerated().filter { !skip.contains($0.offset) }.map(\.element).joined(separator: "\n"))
+    if !out.options.isEmpty {
+        let at = optionListStart(lines, skip: skip) - 1
+        if at >= 0 { opts = Set(at..<lines.count).subtracting(skip); skip.formUnion(opts) }
+    }
+    var body: [String] = [], text = false, code = false, i = 0
+    while i < lines.count {
+        let line = lines[i]
+        if opts.contains(i) { i += 1; continue }
+        if skip.contains(i) { body.append(line); i += 1; continue }
+        if hits(optionFenceRE, line) { code.toggle() }
+        if !code, groups(replyQuoteRE, line) != nil {
+            // A quote: a [!DETAILS] section is closed on the Mac (no text before the title); another quote is text.
+            var j = i; var quote: [String] = []
+            while j < lines.count, !skip.contains(j), let g = groups(replyQuoteRE, lines[j]) { quote.append(g[1] ?? ""); j += 1 }
+            let first = quote.first ?? "", ns = first as NSString
+            if let m = calloutMark.firstMatch(in: first, range: NSRange(location: 0, length: ns.length)), ns.substring(with: m.range(at: 1)).lowercased() == "details" {} else { text = true }
+            body += lines[i..<j]; i = j; continue
+        }
+        if !code, out.forYou.isEmpty, let g = groups(replyYouRE, line), let you = g[1], !replyPlain(you).isEmpty { out.forYou = replyPlain(you); i += 1; continue }
+        if out.title.isEmpty, !code, !text, !blank(line), !hits(replyListRE, line) {
+            if let g = groups(replyHeadingRE, line), let h = g[1] { out.title = replyPlain(h) }
+            else if let g = groups(replyBoldRE, line), let b = g[2] { out.title = replyPlain(b); if let rest = g[3], !blank(rest) { body.append(rest); text = true } }
+            else if let g = groups(replySentenceRE, line.trimmingCharacters(in: jsTrim)), let first = g[1], first.utf16.count <= 200 { out.title = replyPlain(first); if let rest = g[2], !rest.isEmpty { body.append(rest); text = true } }
+            else { let one = replyPlain(line); out.title = one.utf16.count > 160 ? String(one.prefix(159)) + "…" : one }
+            if !out.title.isEmpty { i += 1; continue }
+        }
+        if !blank(line) { text = true }
+        body.append(line); i += 1
+    }
+    out.body = body.joined(separator: "\n").replacingOccurrences(of: #"\n{3,}"#, with: "\n\n", options: .regularExpression).trimmingCharacters(in: jsTrim)
+    return out
+}
+/// Options only as buttons (Mac `optionPicks`, 2026-11-23): while the option buttons show under an answer, the answer
+/// shows its option heading but not the numbered list (the buttons hold the items). The same list as `parseOptions`.
+func dropOptionList(_ text: String) -> String {
+    guard !parseOptions(text).isEmpty else { return text }
+    let lines = text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n").components(separatedBy: "\n")
+    let at = optionListStart(lines) - 1
+    return at < 0 ? text : lines[...at].joined(separator: "\n")
+}
+/// The option list at the end of `lines` (`parseOptions`' scan: items, indented lines and blank lines; `skip`: lines
+/// that are not text, such as a closed `onay` block): the index of its first line, right after the heading.
+private func optionListStart(_ lines: [String], skip: Set<Int> = []) -> Int {
+    var at = lines.count - 1
+    while at >= 0, skip.contains(at) || lines[at].trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || leadingBlank(lines[at]) > 0 || groups(optionItemRE, lines[at]) != nil { at -= 1 }
+    return at + 1
+}
+
+/// Damon reply cards: the read marks and the pages, ported from client.js (`markReplies`, `replyUnread`, `replyPage`;
+/// one table: test/fixtures/reply-read.json). A card's read id is its reply's seq ("12"), or "seq:i" for topic i of a
+/// split reply, so each topic is read on its own. The phone keeps its own marks (the Mac keeps its marks in its browser).
+struct ReplyCardID: Equatable { let seq: Int; let id: String }
+struct ReplyMark: Equatable, Codable { var floor: Int; var read: [String] }
+/// The cards of a reply with `parts` topics.
+func replyCardIDs(seq: Int, parts: Int) -> [ReplyCardID] { (0..<max(parts, 1)).map { ReplyCardID(seq: seq, id: parts > 1 ? "\(seq):\($0)" : "\(seq)") } }
+private func readIdSeq(_ id: String) -> Int { Int(id.split(separator: ":").first ?? "") ?? 0 }
+/// A card is unread after the floor while neither its reply (a whole-reply mark reads every topic) nor the card is read.
+func replyUnread(_ m: ReplyMark?, _ card: ReplyCardID) -> Bool {
+    guard let m else { return false }
+    return card.seq > m.floor && !m.read.contains(String(card.seq)) && !m.read.contains(card.id)
+}
+/// `ids` read: the floor moves up over the replies of `cards` that are read in a row (the reply's seq, or each of its
+/// topics), so the list stays short.
+func markReplies(_ m: ReplyMark, _ ids: [String], _ cards: [ReplyCardID]) -> ReplyMark {
+    var read = m.read; for i in ids where !read.contains(i) { read.append(i) }
+    var floor = m.floor
+    for s in Set(cards.map(\.seq)).sorted() {
+        if s <= floor { continue }
+        if !read.contains(String(s)) && !cards.allSatisfy({ $0.seq != s || read.contains($0.id) }) { break }
+        floor = s
+    }
+    return ReplyMark(floor: floor, read: read.filter { readIdSeq($0) > floor }.sorted { (readIdSeq($0), $0) < (readIdSeq($1), $1) })
+}
+/// Load earlier (Mac, 2026-11-26): first the cards of the newest `replyPageSize` replies, and every unread card among
+/// the newest `replyMax` replies; each tap adds `replyPageSize` older replies. `cut`: the oldest seq shown; `held`: an
+/// unread card holds the cut below the floor (the view keeps `cut` as its floor, so the card stays after you read it);
+/// `older`: Load earlier has more; `next`: the floor after one more tap; `more`: the replies past the cap (always 0 on
+/// the phone; kept for the shared table).
+let replyPageSize = 8, replyMax = 40
+struct ReplyPage: Equatable { var cut: Int; var held: Bool; var older: Bool; var next: Int?; var more: Int }
+/// `max`: no cap on the phone, because it pages on through dsh's history (Client.loadOlder) and has no other place for
+/// older replies; the Mac caps at `replyMax` (its older replies are in the hidden chat), which the shared table checks.
+func replyPage(_ cards: [ReplyCardID], floor: Int? = nil, unread: (ReplyCardID) -> Bool = { _ in false }, max cap: Int = .max) -> ReplyPage {
+    let all = Set(cards.map(\.seq)).sorted(by: >), seqs = Array(all.prefix(cap))
+    let base = min(floor ?? .max, seqs.count >= replyPageSize ? seqs[replyPageSize - 1] : .min)
+    let low = seqs.last ?? .max
+    let cut = max(low, ([base] + cards.filter { $0.seq >= low && unread($0) }.map(\.seq)).min() ?? base)
+    let n = seqs.filter { $0 >= cut }.count
+    return ReplyPage(cut: cut, held: cut < base, older: n < seqs.count, next: seqs.isEmpty ? nil : seqs[min(n + replyPageSize, seqs.count) - 1], more: all.count - seqs.count)
+}
+/// A Damon card row: a reply that is not only `[quiet]` and that no stop cut (client.js replyCardsOf: settled steps only),
+/// or an error line.
+func isCardLine(_ l: Line) -> Bool { l.kind == .error || (l.kind == .assistant && !l.interrupted && !quietReply(l.text)) }
+/// The cards of the Damon chat's lines, in time order: one per topic of a reply (`replySections`), one per error line.
+/// A line without a seq (a live session error) has no card id: it is never unread and always shows.
+func replyCards(_ t: [Line]) -> [ReplyCardID] {
+    t.flatMap { l -> [ReplyCardID] in
+        guard let s = l.seq, isCardLine(l) else { return [] }
+        return l.kind == .error ? [ReplyCardID(seq: s, id: "\(s)")] : replyCardIDs(seq: s, parts: replySections(l.text).count)
+    }
+}
+/// The cards of the shown rows: the lines that a folded turn hides are no cards (no New mark, no count, no page cut).
+func replyCards(_ rows: [ChatRow]) -> [ReplyCardID] { replyCards(rows.compactMap { if case .line(let l) = $0 { l } else { nil } }) }
+/// `replyCards` of the shown rows, kept while they are the same rows (the Mac's `replySig`): the rows only grow at the
+/// end, fold, or are made again with new ids (a rebuild), so the count and the first and last ids name them.
+final class ReplyCardCache {
+    private var key: (Int, UUID?, UUID?)?, value: [ReplyCardID] = []
+    func cards(_ rows: [ChatRow]) -> [ReplyCardID] {
+        let k = (rows.count, rows.first?.id, rows.last?.id)
+        if let key, key == k { return value }
+        key = k; value = replyCards(rows); return value
+    }
+}
+/// Load earlier: the rows from the first card at or after seq `cut`, with the rows just before it (its question and
+/// steps, back to the previous card). A finished turn keeps its rows together from its summary row: an opened turn
+/// (Assistant messages only off) shows its earlier texts as cards too, and its summary row must stay to fold it again.
+/// So the rows can start below `cut` (also for a running turn without a question: from the turn before it); Load
+/// earlier counts from the first card that shows (`firstCardSeq`).
+func rowsFrom(_ rows: [ChatRow], cut: Int) -> [ChatRow] {
+    let card = { (r: ChatRow) -> Line? in if case .line(let l) = r, isCardLine(l), l.seq != nil { return l }; return nil }
+    guard var at = rows.firstIndex(where: { card($0).map { $0.seq! >= cut } ?? false }) else { return rows }
+    let edge = rows[..<at].lastIndex { r in if case .turn = r { return true }; if case .line(let l) = r { return l.kind == .user }; return false }
+    if let edge, case .turn = rows[edge] { at = edge }
+    while at > 0, card(rows[at - 1]) == nil { at -= 1 }
+    return Array(rows[at...])
+}
+/// The seq of the oldest card in `rows` (rows are in time order).
+func firstCardSeq(_ rows: [ChatRow]) -> Int? { rows.lazy.compactMap { if case .line(let l) = $0, isCardLine(l) { l.seq } else { nil } }.first }
+
 /// Copy session link: dsh's session URI. Pasted into another chat, dsh attaches that chat as read-only context.
 func sessionLink(_ id: String) -> String {
     let json = (try? JSONSerialization.data(withJSONObject: [id], options: [.withoutEscapingSlashes])).map { String(decoding: $0.dropFirst().dropLast(), as: UTF8.self) } ?? "\"\(id)\""
@@ -1181,6 +1365,9 @@ func quietTurn(reply: String, reason: String?) -> Bool {
 func quietReply(_ text: String) -> Bool {
     text.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare("[quiet]") == .orderedSame
 }
+/// Damon's reply while it streams (2026-11-27): true while its text (spaces trimmed, any case) can still become only
+/// `[quiet]`, so the live row does not show `[quiet]` before botLines hides the reply. The Mac's cards show no streaming text.
+func quietStart(_ text: String) -> Bool { "[quiet]".hasPrefix(text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()) }
 /// The prompts of Damon's turns (the Mac's DAMON_PROMPTS): yours, a schedule, Assistant news, a subagent's notice that dsh
 /// steers into the running turn, and the hidden notes of Get summary, Continue and Resume.
 let damonPrompts: Set<String> = ["user", "schedule", "composer-plus-assistant-news", "subagent-settled", "agent-message",
@@ -1188,9 +1375,9 @@ let damonPrompts: Set<String> = ["user", "schedule", "composer-plus-assistant-ne
 /// The words of Damon's Turn finished for its newest turn, or nil for none: the Mac's damonPushWords (index.js; one table:
 /// test/fixtures/quiet-replies.json `push` and `steered`). The turn is cut into parts at each prompt that comes into the
 /// running turn. The part of a message that you typed into a turn that you did not open answers you: its newest text that
-/// does not start or end with `[quiet]`. Another part: nil when its first text starts with `[quiet]` or its last text ends
-/// with it; the turn's last text decides while its newest message has a tool call or when your next message cut it
-/// (2026-11-24). Else its newest text. A
+/// does not start or end with `[quiet]`. Another part: nil when its last text starts or ends with `[quiet]`; the turn's
+/// last text decides too while its newest message has a tool call or when your next message cut it (2026-11-24). Else its
+/// newest text: a part that starts with `[quiet]` and ends with a real answer (its card) gives that answer (2026-11-27). A
 /// partial text that a stop cut (`interrupted`) does not count. Completed: the newest part's words, else nil. Failed: nil
 /// (the DSH error alert tells it). Stopped: those words or "".
 func damonWords(_ events: [J], reason: String?) -> String? {
@@ -1212,10 +1399,10 @@ func damonWords(_ events: [J], reason: String?) -> String? {
             if !s.isEmpty { parts[parts.count - 1].texts.append(s); last = s }
         }
     }
-    let has = { (t: String, p: String) in t.range(of: p, options: [.regularExpression, .caseInsensitive]) != nil }
+    let mark = { (t: String?) in t?.range(of: #"^\[quiet\]|\[quiet\]$"#, options: [.regularExpression, .caseInsensitive]) != nil }
     let words = parts.reversed().lazy.compactMap { p -> String? in
-        p.typed ? p.texts.last { !has($0, #"^\[quiet\]|\[quiet\]$"#) }
-            : p.texts.isEmpty || has(p.texts[0], #"^\[quiet\]"#) || has((p.done ? p.texts.last : last) ?? "", #"\[quiet\]$"#) ? nil : p.texts.last
+        p.typed ? p.texts.last { !mark($0) }
+            : p.texts.isEmpty || mark(p.texts.last) || (!p.done && mark(last)) ? nil : p.texts.last
     }.first
     if reason == "completed" { return words }
     return reason == "error" ? nil : words ?? ""
@@ -1577,10 +1764,43 @@ func assistantMark(_ id: String?, sessions: [Sess], busy: Set<String>, waiting: 
 }
 /// Assistant messages only: the assistant chat shows your messages, its replies and errors (no thinking, tool or turn rows).
 /// A reply that is only `[quiet]` (the assistant's "nothing to say", `quietTurn`) shows nothing, as on the Mac (client.js
-/// quietStep).
+/// quietStep). In an ended turn, a text sent with a tool call that asks you nothing shows only when it is the turn's last
+/// text, as on the Mac (client.js replyCardsOf). In an ended turn whose last text is only `[quiet]` (the Mac's
+/// hushedTurns), such a text shows only after the turn's first Auto review denial (the denial line) or when it is a result
+/// line (`resultText`; client.js hushedShown): "I gave it to a subagent" goes (one table: test/fixtures/quiet-replies.json
+/// `hushed`, 2026-11-27). In the running turn (after the last `.turn` line) such a text waits for the turn's end, as the
+/// Mac's reply cards (review 5: its closing answer is not known yet; client.js replyCardsOf skips it until dsh's turn tail
+/// comes). The Mac's chat rows show it until the turn ends (Furkan, 2026-11-27; tether/FEATURES.md, "Assistant chat: gaps").
 func botLines(_ t: [Line]) -> [Line] {
-    t.filter { $0.kind == .user || $0.kind == .error || ($0.kind == .assistant && !quietReply($0.text)) }
+    var drop = Set<Int>(), start = 0
+    let talks = { (i: Int, end: Int) in t[i].kind == .assistant && i + 1 < end && t[i + 1].kind == .tool && !asksYou(t[i].text) }
+    for (end, l) in t.enumerated() where l.kind == .turn {
+        let texts = (start..<end).filter { t[$0].kind == .assistant && !t[$0].text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        // The Mac's replyCardsOf: only the closing answer (the turn's last text) of such texts is a card; in a turn that ends
+        // with only `[quiet]`, also one after a denial or a result line (review 1, 2026-11-27: "**X.**" next to a tool call,
+        // then "**X.** …" as the closing answer gave two cards with the same text on the phone).
+        if let last = texts.last {
+            let hushed = quietReply(t[last].text)
+            var denied = false
+            for i in start..<end {
+                if t[i].kind == .tool, autoDenied(t[i].output) { denied = true }
+                else if i != last, talks(i, end), !(hushed && (denied || resultText(t[i].text))) { drop.insert(i) }
+            }
+        }
+        start = end + 1
+    }
+    for i in start..<t.count where talks(i, t.count) { drop.insert(i) }
+    return t.enumerated().filter { !drop.contains($0.offset) && ($0.element.kind == .user || $0.element.kind == .error || ($0.element.kind == .assistant && !quietReply($0.element.text))) }.map(\.element)
 }
+/// A result line (2026-11-27): a text whose first line starts bold, the first line of the reply form (client.js resultText).
+func resultText(_ text: String) -> Bool { text.range(of: #"^\s*(\*\*|__)(?=\S)(.+?)(?<=\S)\1"#, options: .regularExpression) != nil }
+/// A tool result that Auto review denied: dsh's own text or the auto-review-agent-first plugin's (client.js and index.js AUTO_DENIED).
+func autoDenied(_ output: String?) -> Bool {
+    guard let o = output else { return false }
+    return o.hasPrefix("Error: Auto review denied this tool call") || o.hasPrefix("Error: Auto review rejected tool \"")
+}
+/// A reply text that asks you for something (client.js asksYou): an `onay` block, an option list or a For you line.
+func asksYou(_ text: String) -> Bool { let h = replyHead(text); return !onayBlocks(text).isEmpty || !h.options.isEmpty || !h.forYou.isEmpty }
 /// Order by status (view only): finished and not opened, then running or waiting, then the rest; else dsh's order.
 func statusRank(_ s: Sess, busy: Set<String>, waiting: Set<String>, finished: Set<String>) -> Int {
     finished.contains(s.id) ? 0 : busy.contains(s.id) || waiting.contains(s.id) ? 1 : 2
@@ -1833,6 +2053,7 @@ final class Pinner: NSObject, URLSessionTaskDelegate {
         let saved = UserDefaults.standard.string(forKey: "activeMac")
         activeFp = list.contains { $0.fp == saved } ? saved : list.first?.fp
         finished = Set(UserDefaults.standard.stringArray(forKey: macKey("finished", activeFp, legacy: legacy)) ?? [])
+        replyMarks = Client.loadReplyMarks(macKey("replyRead", activeFp, legacy: legacy))
         Client.splitNotify(.standard, macs: list.map(\.fp), legacy: legacy)
         loadNotify()
         // A paired Mac connects as soon as the app is active: the first frames show the spinner, not "Not connected".
@@ -1862,6 +2083,26 @@ final class Pinner: NSObject, URLSessionTaskDelegate {
         // no Mac on screen (last one unpaired): nothing to save, and the bare key may still belong to the migrated Mac
         didSet { if activeFp != nil { UserDefaults.standard.set(Array(finished), forKey: key("finished")) } }
     }
+    /// Damon reply cards: this phone's read marks per chat (`markReplies`), kept per Mac. The Mac keeps its own marks in
+    /// its browser, so a card that you read on one device stays New on the other.
+    @Published var replyMarks: [String: ReplyMark] = [:] {
+        didSet { if activeFp != nil { UserDefaults.standard.set(try? JSONEncoder().encode(replyMarks), forKey: key("replyRead")) } }
+    }
+    private static func loadReplyMarks(_ key: String) -> [String: ReplyMark] {
+        UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode([String: ReplyMark].self, from: $0) } ?? [:]
+    }
+    /// The newest event seq of the open chat (its first snapshot, then each live event).
+    var lastSeq: Int? { events.last?["seq"] as? Int }
+    /// The first view of chat `sid`: every reply up to seq `top` counts as read (client.js createReplyRead `start`).
+    func startReplyMarks(_ sid: String, top: Int) { if replyMarks[sid] == nil { replyMarks[sid] = ReplyMark(floor: top, read: []) } }
+    /// `ids` read in chat `sid` (a tap on a card or one of its buttons); `cards`: the chat's cards, for the floor.
+    func readReplies(_ sid: String, _ ids: [String], cards: [ReplyCardID]) {
+        guard let m = replyMarks[sid] else { return }
+        var n = markReplies(m, ids, cards); n.read = Array(n.read.suffix(200))
+        if n != m { replyMarks[sid] = n }
+    }
+    /// Mark all as read: every card up to seq `top`.
+    func readAllReplies(_ sid: String, top: Int) { replyMarks[sid] = ReplyMark(floor: max(top, replyMarks[sid]?.floor ?? -1), read: []) }
     @Published var current: String?
     /// Branch badge (Composer Plus): the git branch of each chat's folder at its last turn, as the Mac recorded it.
     @Published var branches: [String: String] = [:]
@@ -1946,7 +2187,7 @@ final class Pinner: NSObject, URLSessionTaskDelegate {
     static let notifyKeys = [notifyKey, hoursKey, fromKey, toKey, damonOnlyKey]
     /// Every UserDefaults key that belongs to one Mac: unpairing (and a new certificate for the same Mac) removes them.
     /// `seenSessions` is no longer written (older builds guessed dots from it); it stays here so that unpairing removes it.
-    static let perMacKeys = ["seenSessions", "finished", "drafts"] + notifyKeys
+    static let perMacKeys = ["seenSessions", "finished", "drafts", "replyRead"] + notifyKeys
     /// The values of the Mac on screen; `loadNotify` reads them when the Mac changes.
     @Published private(set) var notifyOn = false
     /// The iOS permission ask runs: the switch waits, so a second tap cannot start a second ask.
@@ -2838,6 +3079,7 @@ final class Pinner: NSObject, URLSessionTaskDelegate {
         closeScreen()
         activeFp = fp
         finished = Set(UserDefaults.standard.stringArray(forKey: key("finished")) ?? [])
+        replyMarks = Client.loadReplyMarks(key("replyRead"))
         loadNotify()
         connect()
     }
@@ -3300,7 +3542,7 @@ final class Pinner: NSObject, URLSessionTaskDelegate {
             let r = (content as? [J] ?? []).filter { $0["type"] as? String == "reasoning" }.compactMap { $0["text"] as? String }.joined(separator: "\n")
             if !r.isEmpty { transcript.append(Line(kind: .reasoning, text: r)) }
             let t = contentText(content)
-            if !t.isEmpty { transcript.append(Line(kind: .assistant, text: t, seq: e["seq"] as? Int)) }
+            if !t.isEmpty { transcript.append(Line(kind: .assistant, text: t, seq: e["seq"] as? Int, time: (e["time"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue / 1000) }, interrupted: d["interrupted"] as? Bool == true)) }
             if let u = d["usage"] as? J { usage = u }
         case "command/run": transcript.append(Line(kind: .command, text: "/\(d["name"] as? String ?? "") \(d["args"] as? String ?? "")".trimmingCharacters(in: .whitespaces)))
         case "command/done": if let t = d["text"] as? String, !t.isEmpty { transcript.append(Line(kind: d["kind"] as? String == "error" ? .error : .result, text: t)) }
@@ -3321,7 +3563,10 @@ final class Pinner: NSObject, URLSessionTaskDelegate {
         case "todo/write": liveTodos = parseTodos(d["todos"]) ?? []
         case "turn/end":
             let reason = d["reason"] as? J
-            if let m = (reason?["error"] as? J)?["message"] as? String { transcript.append(Line(kind: .error, text: m)) }
+            // The seq and time: a failed turn is a Damon card with its own read mark (client.js turn-error card).
+            if let m = (reason?["error"] as? J)?["message"] as? String {
+                transcript.append(Line(kind: .error, text: m, seq: e["seq"] as? Int, time: (e["time"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue / 1000) }))
+            }
             transcript.append(turnLine(reason: reason?["kind"] as? String, start: turnStartedAt,
                                        end: (e["time"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue / 1000) }))
             if running, !replaying {
@@ -3492,6 +3737,11 @@ final class Pinner: NSObject, URLSessionTaskDelegate {
     @Published var assistantApart = UserDefaults.standard.object(forKey: "assistantApart") as? Bool ?? true { didSet { UserDefaults.standard.set(assistantApart, forKey: "assistantApart") } }
     @Published var assistantMessagesOnly = UserDefaults.standard.object(forKey: "assistantMessagesOnly") as? Bool ?? true { didSet { UserDefaults.standard.set(assistantMessagesOnly, forKey: "assistantMessagesOnly") } }
     func setAssistantIdForTest(_ id: String?) { assistantId = id }
+    /// The streaming reply that the chat's live row shows: none while Damon's reply can still become only `[quiet]`
+    /// (quietStart) in the Damon chat with Assistant messages only on, as botLines hides it after.
+    func liveReply(_ streaming: String) -> String {
+        assistantMessagesOnly && current != nil && current == botId && quietStart(streaming) ? "" : streaming
+    }
     /// An older Mac (no `assistant-status`) keeps the id that the Assistant tab set (its welcome screen needs it).
     func loadAssistantStatus() async {
         guard plus.contains("assistant-status") else { return }
@@ -4670,10 +4920,13 @@ func cardMark(_ text: String) -> (kind: String?, title: String) {
 }
 /// client.js `liveApproval`: an approval text that names a live target (the LIVE label): Auto review's live words without
 /// its not-live phrases ("canlı değil", "yalnız yerel").
+/// A text that says "canlı değil" (any case, also "canli degil") is never live, also when it names a deploy (client.js
+/// `foldLive`: ğ folds to g too).
 func liveApproval(_ text: String) -> Bool {
-    let f = text.precomposedStringWithCanonicalMapping.lowercased(with: Locale(identifier: "tr")).replacingOccurrences(of: "ı", with: "i").replacingOccurrences(of: "ş", with: "s")
-    return hits(approvalLiveWord, approvalScopeOff.stringByReplacingMatches(in: f, range: NSRange(location: 0, length: (f as NSString).length), withTemplate: " "))
+    let f = text.precomposedStringWithCanonicalMapping.lowercased(with: Locale(identifier: "tr")).replacingOccurrences(of: "ı", with: "i").replacingOccurrences(of: "ş", with: "s").replacingOccurrences(of: "ğ", with: "g")
+    return !hits(notLiveRE, f) && hits(approvalLiveWord, approvalScopeOff.stringByReplacingMatches(in: f, range: NSRange(location: 0, length: (f as NSString).length), withTemplate: " "))
 }
+private let notLiveRE = try! NSRegularExpression(pattern: #"canli\p{L}*\s+degil"#)
 /// One card of the deck: a topic (an item of the to-do list, a task of the day, or both with the same text).
 struct StatusCard: Identifiable {
     let group: String, key: String, n: Int, title: String, mark: String?

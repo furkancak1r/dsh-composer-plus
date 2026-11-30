@@ -24,14 +24,16 @@ const SAMPLES = {
     items: ["Onay: montaj testi dalı main'e alınır", 'Onay: servis betiği test servisinde denenir', 'Sorun: Gece denetimi hata verdi (acme-web)', 'Senden: Test sunucusunda Gerekli Tarih alanını aç',
       'Rapor hizası için karar', 'TR ve ENG raporlarından hangisi örnek alınsın?', 'Fatura şablonunu gözden geçir', 'Kırtasiye siparişini ver', 'Toplantı notlarını oku'],
     tasks: ['Satınalma Gerekli Tarih sorguları', 'Haftalık stok raporu', 'Montaj testi dalı', 'Hava durumu CLI güncellemesi'],
-    extra: ['Damon paneli: sade görünüm, simge butonlar, otomasyonlar panelde görünmesin', "Onay: deploy paketi test dalı main'e alınsın (canli degil)"] },
+    extra: ['Damon paneli: sade görünüm, simge butonlar, otomasyonlar panelde görünmesin', "Onay: deploy paketi test dalı main'e alınsın (canli degil)"],
+    card: `**Montaj testi dalı hazır.** Testler geçti; main'e alınmayı ve servis betiğinin denenmesini bekliyor.\n\nSenden: test sunucusunda Gerekli Tarih alanını aç.\n\n> [!DETAILS] Test çıktısı\n> 412 test geçti, 0 hata.\n\n\`\`\`onay\n${APPROVAL}\n\`\`\`\n\nServis betiği ne zaman denensin?\n\n**Seçenekler:**\n1. Hemen denensin (Önerilen)\n2. Yarın sabah denensin` },
   en: { seed: 'Load the sample data', approval: 'Approve: merge the login-fix branch of acme-web into main and run the build script on the test server.',
     ready: '**Sample data is ready.** The status panel is at the right of the chat.\n\nTwo tasks wait for your approval:', approved: '**Approved.** The login-fix branch goes into main (a demo: nothing real runs).\n\nWhen does the build script run?\n\n**Options:**\n1. Run it now\n2. Run it tomorrow morning',
     other: 'OK. (This is a demo model; it does no real work.)', done: ['Tests pass, merged into main.', 'The report is ready and shared.'], ran: 'The update is done.',
     items: ['Onay: merge the login-fix branch of acme-web', 'Onay: run the build script on the test server', 'Sorun: Nightly check of acme-web failed', 'Senden: Turn on the due-date field on the test server',
       'Choose the report layout', 'Which report is the template: the short or the long one?', 'Review the invoice template', 'Order office supplies', 'Read the meeting notes'],
     tasks: ['Due-date queries of acme-web', 'Weekly stock report', 'Login-fix branch', 'weather-cli update'],
-    extra: ['Status panel: a plain look, icon buttons, no automations in the panel', 'Approval: merge the deploy package test branch (not live)'] },
+    extra: ['Status panel: a plain look, icon buttons, no automations in the panel', 'Approval: merge the deploy package test branch (not live)'],
+    card: '**The login-fix branch is ready.** Tests pass; it waits to go into main.\n\nFor you: turn on the due-date field on the test server.\n\n> [!DETAILS] Test output\n> 412 tests passed, 0 failed.\n\n```onay\nApprove: merge the login-fix branch of acme-web into main and run the build script on the test server.\n```\n\nWhen does the build script run?\n\n**Options:**\n1. Run it now (Recommended)\n2. Run it tomorrow morning' },
 };
 /** Kararlar demo: decision notes (made up), with the options that Damon gives (the recommended one first). */
 export const DECISIONS = [
@@ -39,6 +41,13 @@ export const DECISIONS = [
   ['Karar ver: acme-web gece yedeği hangi saatte alınsın?', ['02:00 (Önerilen)', '05:00', 'Hafta sonu tek sefer']],
   ['Karar ver: test sunucusundaki eski loglar silinsin mi?', ['30 günden eskiler silinsin (Önerilen)', 'Arşive taşınsın']],
   ['Karar ver: hava durumu CLI sürüm notu Türkçe mi İngilizce mi?', null],
+];
+/** Get suggestions (made up): the cards that the demo's Damon writes (the second one is refused: an approval). */
+export const SUGGESTIONS = [
+  { project: 'acme-web', title: 'Deploy öncesi duman testi', text: 'Deploy betiği canlıya geçmeden önce giriş sayfasını ve ödeme adımını açsın. Biri açılmazsa deploy dursun.', why: 'Son iki hatayı müşteri buldu; bir dakikalık kontrol bunları yakalardı.', source: 'Hafıza: acme-web deploy notları' },
+  { title: 'Onaylıyorum: acme-web canlıya alınsın', text: 'Bu kart gösterilmez.', why: 'Onay bir öneri değildir.', source: 'test' },
+  { project: 'weather-cli', title: 'Testleri her push\'ta çalıştır', text: 'Testler şu an elle çalışıyor. Her push\'ta CI çalıştırsın.', why: 'Kırık bir sürüm iki gün fark edilmedi.', source: 'Belgeler/Projeler/weather-cli.md' },
+  { title: 'Yeni proje: ortak log görüntüleyici', text: 'Üç sunucunun loglarını tek sayfada, tarihe göre gösteren küçük bir araç.', why: 'Her sorunda üç sunucuya ayrı ayrı bağlanıyorsun.', source: 'Bu sohbet', unverified: true },
 ];
 /** A long summary (made up) for Get summary: more than the default height of the summary card shows. */
 export const SUMMARY = [
@@ -90,6 +99,18 @@ export async function fakeModel(calls = [], lang = 'tr') {
       // Only the Damon chat's own steps (they have the to-do tools): a side request of another plugin (a memory review, a
       // title) can carry the same message without tools.
       const damonStep = (parsed.tools ?? []).some((t) => t.function?.name === 'todo_list_add');
+      // Get suggestions' hidden note (test/browser-card-stack.mjs step 12): Damon starts one subagent, then (its result in
+      // the same or a later turn) writes the cards, and replies only [quiet].
+      const sgNote = msgs.findLastIndex((m) => m.role === 'user' && textOf(m.content).includes('The user clicked "Get suggestions"'));
+      if (damonStep && sgNote > own) {
+        const later = msgs.slice(sgNote);
+        if (later.some((m) => m.role === 'tool' && /suggestion cards/.test(textOf(m.content)))) return say('[quiet]');
+        if (later.some((m) => (m.tool_calls ?? []).some((c) => c.function?.name === 'subagent'))) return tools([['status_suggestions_set', { suggestions: SUGGESTIONS }]]);
+        // `server.hold` (ms): the test sees the loading line before the subagent starts.
+        const start = () => tools([['subagent', { description: 'Proje notlarını oku', prompt: 'DEMO-DONE first: read the project notes.', ...bg }]]);
+        if (server.hold > 0) { setTimeout(start, server.hold); return undefined; }
+        return start();
+      }
       // Get summary's hidden note (test/browser-summary-resize.mjs): a long made-up summary, then [quiet].
       const asked = msgs.findLastIndex((m) => m.role === 'user' && textOf(m.content).includes('The user clicked "Get summary"'));
       if (damonStep && asked > own) return msgs.slice(asked).some((m) => m.role === 'tool') ? say('[quiet]') : tools([['status_summary_set', { projects: SUMMARY }]]);
@@ -117,6 +138,9 @@ export async function fakeModel(calls = [], lang = 'tr') {
       // Kararlar (test/browser-card-stack.mjs step 10, the screenshots): "DEMO-DECISIONS" adds decision notes of the
       // user, three with options and one without. A message that starts with "Karar:" or "Not tamam:" is the dialog's.
       if (damonStep && newest.trim() === 'DEMO-DECISIONS') return step === 0 ? tools(DECISIONS.map(([text, options]) => ['todo_list_add', { text, owner: 'user', ...(options ? { options } : {}) }])) : say('[quiet]');
+      // "DEMO-DECISION-NEW <text>" adds one more decision (the dialog opens by itself for it: browser-card-stack step 11).
+      const fresh = damonStep ? /^DEMO-DECISION-NEW (.+)$/.exec(newest.trim()) : null;
+      if (fresh !== null) return step === 0 ? tools([['todo_list_add', { text: fresh[1], owner: 'user', options: ['Evet (Önerilen)', 'Hayır'] }]]) : say('[quiet]');
       if (/^(Karar|Not tamam|Decision|Note done):/.test(newest.trim())) return say('[quiet]');
       // test/browser-panel-cap.mjs: "DEMO-MANY" starts 20 more tasks that end at once (dsh runs at most 8 at a time), two per
       // step: a long dsh Session panel. Then it answers with the `onay` block again (Onayla comes back).
@@ -124,6 +148,15 @@ export async function fakeModel(calls = [], lang = 'tr') {
         if (step < 20) return tools([0, 1].map((k) => ['subagent', { description: `Ek iş ${step + k + 1}`, prompt: `DEMO-DONE second: task ${step + k + 1}.`, ...bg }]));
         return say(`${S.ready}\n\n\`\`\`onay\n${S.approval}\n\`\`\`\n`);
       }
+      // A suggestion card's message (step 12): a short reply (the chat after the click shows the message and this reply).
+      if (damonStep && /^(Öneri|Suggestion):/.test(newest.trim())) return say(lang === 'en' ? '**Noted.** I will plan this suggestion.' : '**Not aldım.** Bu öneriyi planlıyorum.');
+      // Damon reply cards (test/browser-status-canvas.mjs): "DEMO-REPLY-CARD" gets one answer with a bold title, a Senden
+      // line, a closed details section, an `onay` block and an option list (one card with Onayla and option buttons).
+      if (damonStep && newest.trim() === 'DEMO-REPLY-CARD') return say(S.card);
+      // test/browser-reply-pages.mjs: "DEMO-REPLY <n>" gets a short made-up update (one card each).
+      const update = damonStep ? /^DEMO-REPLY (\d{1,3})$/.exec(newest.trim()) : null;
+      if (update !== null) return say(lang === 'en' ? `**Update ${update[1]}: the sample task is done.** Step ${update[1]} of the acme-web demo is complete; nothing real ran.`
+        : `**Güncelleme ${update[1]}: örnek iş bitti.** acme-web örneğinin ${update[1]}. adımı tamamlandı; gerçek bir iş yapılmadı.`);
       if (damonStep && newest.trim() === 'DEMO-AUTO-SETUP') {
         const at = new Date(Date.now() + 8000).toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
         // The answer repeats the `onay` block: a block counts only after your newest message.
@@ -137,6 +170,16 @@ export async function fakeModel(calls = [], lang = 'tr') {
       }
       // A background note (a finished subagent, Assistant news): the cards show it, so the reply is only [quiet].
       if (lastNotice) return say('[quiet]');
+      // test/browser-reply-order.mjs: "DEMO-NOTE <n>" gets a short reply with its own title (one card each).
+      const demoNote = damonStep ? /^DEMO-NOTE (\d+)$/.exec(newest.trim()) : null;
+      // "DEMO-TWO-TOPICS": one reply with two independent topics, split by a `---` line (two cards). The `---` inside the code
+      // block does not split.
+      if (damonStep && newest.trim() === 'DEMO-TWO-TOPICS') return say(lang === 'en' ? '**The rate column is the same in the four companies.** The two detail reports have it now.\n\nFor you: update the 4 reports with these files.\n\n---\n\n**The local model was off for 11 minutes.** It runs again; the same test runs with llama.cpp.\n\n```text\n---\n```' : "**Kur kolonu dört firmada aynı raporlarda.** İki Kalem Detay raporu da kur kolonlu.\n\nSenden: 4 raporu bu dosyalarla güncelle.\n\n---\n\n**Yerel model 11 dakika kapalı kaldı.** Şu an yeniden açık; aynı test llama.cpp ile sürüyor.\n\n```text\n---\n```");
+      // test/browser-reply-images.mjs: "DEMO-IMAGES <folder>" gets two topic cards: two local images (absolute paths with
+      // spaces, in angle brackets, as dsh asks agents to write them), then a relative image, a missing one and a .pdf.
+      const images = damonStep ? /^DEMO-IMAGES (\/.+)$/.exec(newest.trim()) : null;
+      if (images !== null) return say(`**İki ekran görüntüsü.** Örnek kartın önceki ve sonraki hâli.\n\n![İlk görünüm](<${images[1]}/ilk görünüm.png>)\n![Bir tıklamadan sonra](<${images[1]}/bir tıklamadan sonra.png>)\n\n---\n\n**Kenar durumları.** Göreli yol, eksik dosya ve PDF.\n\n![Göreli](resim/goreli.png)\n\n![Eksik görüntü](<${images[1]}/yok.png>)\n\n![Rapor](<${images[1]}/rapor.pdf>)`);
+      if (demoNote !== null) return say(lang === 'en' ? `**Sample update ${demoNote[1]}.** This card shows the order; no real work ran.` : `**Örnek güncelleme ${demoNote[1]}.** Bu kart sırayı göstermek için var; gerçek bir iş yapılmadı.`);
       const card = damonStep ? /^(?:Görev|Task): (.+)$/m.exec(newest) : null;
       if (card !== null && step === 0) return tools([['subagent', { description: `${card[1]} (yeniden)`, prompt: 'DEMO-DONE second: retry.', ...bg }], ['todo_list_remove', { task: card[1], reason: 'yedek ajan başlatıldı' }]]);
       if (card !== null) return say('Yeni ajanı başlattım ve hatalı kartı kaldırdım.');

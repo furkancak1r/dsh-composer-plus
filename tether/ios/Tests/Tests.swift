@@ -840,6 +840,24 @@ final class CoreTests: XCTestCase {
         return { keys.forEach { d.removeObject(forKey: $0) }; c.pairings = saved; c.activeFp = savedFp }
     }
 
+    /// Damon card read marks: the first view reads the older replies once, a tap reads one topic, Mark all reads all; each
+    /// Mac keeps its own marks (saved, loaded again on a switch) and unpairing a Mac removes them.
+    @MainActor func testReplyMarksPerMac() {
+        let c = Client(), undo = twoMacs(c)
+        defer { undo() }
+        c.startReplyMarks("damon", top: 10); c.startReplyMarks("damon", top: 50)
+        XCTAssertEqual(c.replyMarks["damon"], ReplyMark(floor: 10, read: []), "the first view only")
+        let cards = replyCardIDs(seq: 20, parts: 2) + [ReplyCardID(seq: 30, id: "30")]
+        c.readReplies("damon", ["20:1"], cards: cards)
+        XCTAssertEqual(c.replyMarks["damon"], ReplyMark(floor: 10, read: ["20:1"]))
+        XCTAssertTrue(replyUnread(c.replyMarks["damon"], cards[0]), "the other topic stays New")
+        c.switchMac("b2"); XCTAssertNil(c.replyMarks["damon"], "Mac B has its own marks")
+        c.switchMac("a1"); XCTAssertEqual(c.replyMarks["damon"]?.read, ["20:1"], "Mac A's marks are kept")
+        c.readAllReplies("damon", top: 30); XCTAssertEqual(c.replyMarks["damon"], ReplyMark(floor: 30, read: []))
+        XCTAssertNotNil(UserDefaults.standard.data(forKey: macKey("replyRead", "a1", legacy: nil)))
+        c.forget(fp: "a1"); XCTAssertNil(UserDefaults.standard.data(forKey: macKey("replyRead", "a1", legacy: nil)), "unpairing removes the marks")
+    }
+
     /// Notifications: off by default and no iOS permission ask; switched on, it stays on (saved for the Mac on screen).
     @MainActor func testNotificationsSwitch() async {
         let c = Client(), undo = twoMacs(c)
@@ -1793,14 +1811,28 @@ final class AgentboxIdeasTests: XCTestCase {
         c.sessions = [Sess(["sessionId": "damon", "projections": ["values": ["title": "Damon"]]])!]
         c.state = .connected; c.current = "damon"; c.path = ["damon"]
         let ask = "Onaylıyorum: acme-web dalını main'e al ve push et, canlı değil."
-        c.replaySnapshot(turn(1, "acme-web testleri ne durumda?", "acme-web testleri geçti. Dal main'e alınmaya hazır.")
-            + turn(10, "Tamam, main'e al.", "Birleştirme için onayın gerekiyor.\n\n```onay\n\(ask)\n```\n"))
+        c.replaySnapshot(turn(1, "Bugün ne var?", "**Sabah özeti hazır.** İki iş bitti, biri sürüyor.\n\nRapor klasöre kaydedildi.")
+            + turn(10, "acme-web testleri ne durumda?", "**acme-web testleri geçti.** Dal main'e alınmaya hazır.\n\nSenden: test sunucusunda Gerekli Tarih alanını aç.\n\n> [!DETAILS] Test çıktısı\n> 412 test geçti, 0 hata.")
+            + turn(20, "Tamam, main'e al.", "**Birleştirme için onayın gerekiyor.** Testler yeşil.\n\n```onay\n\(ask)\n```\n\n---\n\n**Gece yedeği tamam.** Yedek 02:10'da alındı; senden bir şey gerekmiyor.\n"))
         c.optionsFrom = 0
         XCTAssertEqual(c.approvalOffer?.sentences, [ask])
+        // The transcript order only (the oldest reply first); the screenshot below shows the cards.
+        XCTAssertEqual(botLines(c.transcript).filter { $0.kind == .assistant }.compactMap(\.seq), [3, 12, 22])
+        // Read marks (SHOT_STATE=read): the first view read up to the first reply; the newest topic card is read, so the
+        // other topic of the same reply and the reply before it are New.
+        if ProcessInfo.processInfo.environment["SHOT_STATE"] == "read" { c.replyMarks["damon"] = ReplyMark(floor: 3, read: ["22:1"]) }
+        // Load earlier (SHOT_STATE=pages): 12 short replies; the chat shows the newest 8, the button is above them.
+        if ProcessInfo.processInfo.environment["SHOT_STATE"] == "pages" {
+            c.replaySnapshot((1...12).flatMap { n in turn(100 + n * 10, "Soru \(n)", "**Yanıt \(n).** Kısa bir güncelleme.") })
+            c.replyMarks["damon"] = ReplyMark(floor: 999, read: [])
+            XCTAssertEqual(replyPage(replyCards(botLines(c.transcript))).older, true, "Load earlier shows")
+        }
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
         let w = UIWindow(windowScene: scene)
         defer { w.isHidden = true }
         w.overrideUserInterfaceStyle = .light
+        // Load earlier sits above the newest page: a tall window shows the page and the button in one picture.
+        if ProcessInfo.processInfo.environment["SHOT_STATE"] == "pages" { w.frame = CGRect(x: 0, y: 0, width: w.bounds.width, height: 2300) }
         w.rootViewController = UIHostingController(rootView: NavigationStack { ConversationView() }.environmentObject(c).environment(\.locale, Locale(identifier: "tr_TR")))
         w.makeKeyAndVisible(); RunLoop.main.run(until: Date().addingTimeInterval(2))
         // ponytail: a unit test gets no accessibility tree from SwiftUI, so it cannot read the button; the screenshot shows it.
@@ -1809,6 +1841,192 @@ final class AgentboxIdeasTests: XCTestCase {
         try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
         let name = ProcessInfo.processInfo.environment["SHOT_NAME"] ?? "tether-damon.png"
         try XCTUnwrap(img.pngData()).write(to: URL(fileURLWithPath: dir).appendingPathComponent(name))
+    }
+
+    /// A Damon turn whose every text is `[quiet]` shows nothing (2026-11-27): no card, no tool row, and no live text while
+    /// `[quiet]` streams (liveReply, LiveTail's row); a text before `[quiet]` (an Auto review denial with a tool call) stays a
+    /// card. With SHOT_DIR set
+    /// (TEST_RUNNER_SHOT_DIR, TEST_RUNNER_SHOT_NAME), it writes the screen as a PNG.
+    @MainActor func testDamonQuietTurnScreen() throws {
+        let c = Client(), strings = uiStrings
+        c.macLang = "tr"; defer { c.macLang = nil; uiStrings = strings }
+        c.plus = ["assistant-todos", "assistant-status"]; c.setAssistantIdForTest("damon")
+        c.sessions = [Sess(["sessionId": "damon", "projections": ["values": ["title": "Damon"]]])!]
+        c.state = .connected; c.current = "damon"; c.path = ["damon"]
+        let say = { (seq: Int, text: String, tool: Bool) -> [J] in
+            var e: [J] = [["type": "assistant/message", "seq": seq, "time": 1_764_140_000_000 + seq * 60_000, "data": ["message": ["content": [["type": "text", "text": text]] + (tool ? [["type": "tool-call", "id": "c\(seq)", "name": "bash"]] : [])]]]]
+            if tool { e.append(["type": "tool/call", "seq": seq + 1, "data": ["callId": "c\(seq)", "name": "bash", "arguments": ["command": "ls"]]]) }
+            return e
+        }
+        let deny = "Auto review bash çağrısını reddetti: neden canlı sunucuya yazmasıydı."
+        c.replaySnapshot(turn(1, "Bugün ne var?", "**Sabah özeti hazır.** İki iş bitti.")
+            + [["type": "turn/start", "seq": 10, "data": J()]] + say(11, "[quiet]", true) + say(13, " [QUIET]\n", false) + [["type": "turn/end", "seq": 14, "data": ["reason": ["kind": "completed"]]]]
+            + [["type": "turn/start", "seq": 20, "data": J()]] + say(21, "Kopyalıyorum, alt ajana verdim.", true)
+            + [["type": "tool/result", "seq": 23, "data": ["message": ["toolCallId": "c21", "isError": true, "content": [["type": "text", "text": "Error: Auto review rejected tool \"bash\"; its body was not executed"]]]]]]
+            + say(24, deny, true) + say(26, "\n[quiet] ", false) + [["type": "turn/end", "seq": 27, "data": ["reason": ["kind": "completed"]]]]
+            + [["type": "turn/start", "seq": 30, "data": J()]])
+        c.streamFrame(["type": "start"]); c.streamFrame(["type": "chunk", "chunk": ["type": "text-delta", "text": "[quiet]"]])
+        XCTAssertEqual(botLines(c.transcript).filter { $0.kind == .assistant }.map(\.text), ["**Sabah özeti hazır.** İki iş bitti.", deny])
+        XCTAssertEqual(botLines(c.transcript).filter { $0.kind == .tool }.count, 0, "no tool row")
+        // The live row: `[quiet]` and each start of it show nothing; a real reply (also one that starts with `[`) shows.
+        for t in ["[quiet]", " [QUIET]\n", "[qu", "[", "  "] { XCTAssertTrue(quietStart(t), t) }
+        for t in ["[quiet]\nThe audit found 2 issues.", "[x]", "Bakıyorum.", "[quiet] ok"] { XCTAssertFalse(quietStart(t), t) }
+        // LiveTail's row (liveReply): empty for `[quiet]` in the Damon chat; a real reply, another chat and the switch off show it.
+        XCTAssertEqual(c.liveReply(" [quiet]"), ""); XCTAssertEqual(c.liveReply("Bakıyorum."), "Bakıyorum.")
+        c.assistantMessagesOnly = false; XCTAssertEqual(c.liveReply("[quiet]"), "[quiet]", "Assistant messages only off"); c.assistantMessagesOnly = true
+        c.current = "other"; XCTAssertEqual(c.liveReply("[quiet]"), "[quiet]", "another chat"); c.current = "damon"
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let w = UIWindow(windowScene: scene)
+        defer { w.isHidden = true }
+        w.overrideUserInterfaceStyle = .light
+        w.rootViewController = UIHostingController(rootView: NavigationStack { ConversationView() }.environmentObject(c).environment(\.locale, Locale(identifier: "tr_TR")))
+        w.makeKeyAndVisible(); RunLoop.main.run(until: Date().addingTimeInterval(2))
+        guard let dir = ProcessInfo.processInfo.environment["SHOT_DIR"], !dir.isEmpty else { return }
+        let img = UIGraphicsImageRenderer(bounds: w.bounds).image { _ in _ = w.drawHierarchy(in: w.bounds, afterScreenUpdates: true) }
+        try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        try XCTUnwrap(img.pngData()).write(to: URL(fileURLWithPath: dir).appendingPathComponent(ProcessInfo.processInfo.environment["SHOT_NAME"] ?? "tether-damon-quiet.png"))
+    }
+
+    /// Duplicate cards (2026-11-27, made-up data, Turkish words): a reply that a DSH quit cut, the resumed reply, and a
+    /// result line next to a tool call in a turn that ends with `[quiet]`. It also checks botLines and replyCards on this
+    /// replay (more in testCutTextIsNoCard and testHushedTurnsMatchTheMac). With SHOT_DIR set (TEST_RUNNER_SHOT_DIR, TEST_RUNNER_SHOT_NAME),
+    /// it writes the screen as a PNG.
+    @MainActor func testDuplicateCardScreen() throws {
+        let c = Client(), strings = uiStrings
+        c.macLang = "tr"; defer { c.macLang = nil; uiStrings = strings }
+        c.plus = ["assistant-todos", "assistant-status"]; c.setAssistantIdForTest("damon")
+        c.sessions = [Sess(["sessionId": "damon", "projections": ["values": ["title": "Damon"]]])!]
+        c.state = .connected; c.current = "damon"; c.path = ["damon"]
+        let say = { (seq: Int, text: String, tool: Bool, cut: Bool) -> [J] in
+            var e: [J] = [["type": "assistant/message", "seq": seq, "time": 1_764_140_000_000 + seq * 60_000, "data": ["interrupted": cut, "message": ["content": [["type": "text", "text": text]] + (tool ? [["type": "tool-call", "id": "c\(seq)", "name": "bash"]] : [])]]]]
+            if tool { e.append(["type": "tool/call", "seq": seq + 1, "data": ["callId": "c\(seq)", "name": "bash", "arguments": ["command": "ls"]]]) }
+            return e
+        }
+        let start = { (seq: Int, kind: String, text: String) -> [J] in [["type": "turn/start", "seq": seq, "data": J()], ["type": "user/message", "seq": seq + 1, "data": ["content": text, "source": ["kind": kind]]]] }
+        let end = { (seq: Int, kind: String) -> J in ["type": "turn/end", "seq": seq, "data": ["reason": ["kind": kind]]] }
+        c.replaySnapshot(turn(1, "Bugün ne var?", "**Sabah özeti hazır.** İki iş bitti.")
+            + start(10, "user", "acme-web yedeği ne durumda?") + say(12, "**acme-web yedeği bitti.** Yedek 02:10'da alın", false, true) + [end(13, "aborted")]
+            + start(20, "composer-plus-resume", "Continue.") + say(22, "**acme-web yedeği bitti.** Yedek 02:10'da alındı; senden bir şey gerekmiyor.", false, false) + [end(23, "completed")]
+            + start(30, "composer-plus-assistant-news", "news") + say(32, "[quiet]", true, false) + say(34, "**Mail gönderildi.** Haftalık rapor Ayşe'ye gitti.", true, false)
+            + say(36, "[quiet]", false, false) + [end(37, "completed")])
+        // Review 2: a real replay with tool calls and a cut text through botLines: the cut text is a row, not a card.
+        let lines = botLines(c.transcript)
+        XCTAssertEqual(lines.filter { $0.kind == .assistant }.compactMap(\.seq), [3, 12, 22, 34], "the cut text stays as a row")
+        XCTAssertEqual(lines.filter(\.interrupted).compactMap(\.seq), [12])
+        XCTAssertEqual(replyCards(lines).map(\.id), ["3", "22", "34"], "one card for the resumed reply, one for the result line")
+        c.replyMarks["damon"] = ReplyMark(floor: 3, read: [])
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let w = UIWindow(windowScene: scene)
+        defer { w.isHidden = true }
+        w.overrideUserInterfaceStyle = .light
+        w.rootViewController = UIHostingController(rootView: NavigationStack { ConversationView() }.environmentObject(c).environment(\.locale, Locale(identifier: "tr_TR")))
+        w.makeKeyAndVisible(); RunLoop.main.run(until: Date().addingTimeInterval(2))
+        guard let dir = ProcessInfo.processInfo.environment["SHOT_DIR"], !dir.isEmpty else { return }
+        let img = UIGraphicsImageRenderer(bounds: w.bounds).image { _ in _ = w.drawHierarchy(in: w.bounds, afterScreenUpdates: true) }
+        try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        try XCTUnwrap(img.pngData()).write(to: URL(fileURLWithPath: dir).appendingPathComponent(ProcessInfo.processInfo.environment["SHOT_NAME"] ?? "tether-cift-kart.png"))
+    }
+
+    /// Damon reply cards: the title and the For you line as client.js replyParts (test/fixtures/reply-titles.json); the
+    /// card's body keeps the rest (the Approve and option buttons read the whole reply).
+    func testReplyTitleMatchesTheMac() throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../test/fixtures/reply-titles.json")
+        let cases = try XCTUnwrap((try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])?["cases"] as? [[String: String]])
+        XCTAssertGreaterThan(cases.count, 15)
+        for c in cases {
+            let h = replyHead(c["text"]!)
+            XCTAssertEqual(h.title, c["title"], c["name"]!); XCTAssertEqual(h.forYou, c["forYou"], c["name"]!)
+        }
+        let h = replyHead("**Hazır.** Testler geçti.\n\nSenden: portu aç.\n\n```onay\nOnaylıyorum: dal main'e alınsın, canlı değil.\n```\n\n**Seçenekler:**\n1. Hemen\n2. Yarın")
+        XCTAssertEqual(h.title, "Hazır."); XCTAssertEqual(h.forYou, "portu aç.")
+        XCTAssertTrue(h.body.hasPrefix("Testler geçti."), h.body); XCTAssertFalse(h.body.contains("Senden"))
+        XCTAssertTrue(h.body.contains("```onay"), "the block stays for the button")
+        XCTAssertFalse(h.body.contains("2. Yarın"), "the options are the card's buttons or its plain list, as on the Mac")
+        XCTAssertEqual(h.options.map(\.label), ["Hemen", "Yarın"])
+    }
+
+    /// Damon reply cards: the read marks and Load earlier as client.js markReplies, replyUnread and replyPage
+    /// (test/fixtures/reply-read.json; a read id is text on the phone).
+    func testReplyReadMatchesTheMac() throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../test/fixtures/reply-read.json")
+        let table = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? J)
+        let id = { (v: Any) in (v as? NSNumber).map { "\($0.intValue)" } ?? v as! String }
+        let mark = { (v: Any?) in (v as? J).map { ReplyMark(floor: ($0["floor"] as! NSNumber).intValue, read: ($0["read"] as! [Any]).map(id)) } }
+        let card = { (v: J) in ReplyCardID(seq: (v["seq"] as! NSNumber).intValue, id: id(v["id"]!)) }
+        for c in try XCTUnwrap(table["read"] as? [J]) {
+            let got = markReplies(mark(c["mark"])!, (c["ids"] as! [Any]).map(id), (c["cards"] as! [J]).map(card))
+            XCTAssertEqual(got, mark(c["want"]), c["name"] as! String)
+        }
+        for c in try XCTUnwrap(table["unread"] as? [J]) { XCTAssertEqual(replyUnread(mark(c["mark"]), card(c["card"] as! J)), c["want"] as? Bool, c["name"] as! String) }
+        for c in try XCTUnwrap(table["pages"] as? [J]) {
+            let seqs = (c["seqs"] as! [NSNumber]).map(\.intValue), un = Set((c["unread"] as! [NSNumber]).map(\.intValue))
+            let p = replyPage(seqs.map { ReplyCardID(seq: $0, id: "\($0)") }, floor: (c["floor"] as? NSNumber)?.intValue, unread: { un.contains($0.seq) }, max: replyMax)
+            let w = c["want"] as! J, name = c["name"] as! String
+            if let cut = w["cut"] as? NSNumber { XCTAssertEqual(p.cut, cut.intValue, name); XCTAssertEqual(seqs.filter { $0 >= p.cut }.count, (w["shown"] as! NSNumber).intValue, name) }
+            XCTAssertEqual([p.held, p.older], [w["held"] as! Bool, w["older"] as! Bool], name)
+            XCTAssertEqual(p.next, (w["next"] as? NSNumber)?.intValue, name); XCTAssertEqual(p.more, (w["more"] as! NSNumber).intValue, name)
+        }
+        // The phone has no 40 cap (it pages on through dsh's history): 45 replies, every page reaches the oldest.
+        let many = (956...1000).map { ReplyCardID(seq: $0, id: "\($0)") }
+        var p = replyPage(many); while p.older { p = replyPage(many, floor: p.next) }
+        XCTAssertEqual([p.cut, p.more], [956, 0])
+        // A split reply: one card per topic, each with its own read id; an error line has its seq.
+        XCTAssertEqual(replyCardIDs(seq: 20, parts: 2).map(\.id), ["20:0", "20:1"]); XCTAssertEqual(replyCardIDs(seq: 20, parts: 1).map(\.id), ["20"])
+        XCTAssertEqual(replyCards([Line(kind: .assistant, text: "A\n\n---\n\nB", seq: 5), Line(kind: .assistant, text: "[quiet]", seq: 7), Line(kind: .error, text: "x", seq: 9)]).map(\.id), ["5:0", "5:1", "9"])
+        // Assistant messages only off: a folded turn shows only its answer, so its other texts are no cards (review 3).
+        let t = [Line(kind: .user, text: "q", seq: 1), Line(kind: .assistant, text: "looking", seq: 2), Line(kind: .tool, text: "ls", seq: 3),
+                 Line(kind: .assistant, text: "done", seq: 4), Line(kind: .turn, text: "", seq: 5)]
+        XCTAssertEqual(replyCards(chatRows(t, open: [], running: false)).map(\.id), ["4"], "folded: only the answer")
+        XCTAssertEqual(replyCards(chatRows(t, open: [t[4].id], running: false)).map(\.id), ["2", "4"], "opened: every text")
+    }
+
+    /// Load earlier: the rows of the shown page start with the question and steps before the first shown card.
+    func testRowsFromCut() {
+        let l = [Line(kind: .user, text: "q1", seq: 1), Line(kind: .assistant, text: "a1", seq: 3), Line(kind: .user, text: "q2", seq: 4), Line(kind: .assistant, text: "a2", seq: 6)]
+        let rows = chatRows(l, open: [], running: false)
+        XCTAssertEqual(rowsFrom(rows, cut: 6).map(\.id), [l[2].id, l[3].id], "the question before the card stays")
+        XCTAssertEqual(rowsFrom(rows, cut: 0).count, 4); XCTAssertEqual(rowsFrom(rows, cut: 99).count, 4, "no card at or after the cut: all rows")
+        // Review 4: an opened turn (Assistant messages only off) keeps its question, summary row and earlier texts.
+        let t = [Line(kind: .user, text: "q0", seq: 1), Line(kind: .assistant, text: "a0", seq: 2), Line(kind: .turn, text: "", seq: 3),
+                 Line(kind: .user, text: "q1", seq: 4), Line(kind: .assistant, text: "i1", seq: 5), Line(kind: .tool, text: "ls", seq: 6),
+                 Line(kind: .assistant, text: "r1", seq: 7), Line(kind: .turn, text: "", seq: 8)]
+        XCTAssertEqual(rowsFrom(chatRows(t, open: [t[7].id], running: false), cut: 7).first?.id, t[3].id, "opened: from the question")
+        XCTAssertEqual(rowsFrom(chatRows(t, open: [], running: false), cut: 7).map(\.id), [t[3].id, t[7].id, t[6].id], "folded: question, summary, answer")
+        // Review 5: an opened turn with 12 texts shows them all from its summary row, so Load earlier counts from the
+        // oldest card that shows (UI.swift `more`): nothing more to load in this turn, then the turn before it.
+        let old = [Line(kind: .user, text: "q0", seq: 1), Line(kind: .assistant, text: "a0", seq: 2), Line(kind: .turn, text: "", seq: 3)]
+        let long = old + [Line(kind: .user, text: "q", seq: 10)] + (11...22).map { Line(kind: .assistant, text: "c\($0)", seq: $0) } + [Line(kind: .turn, text: "", seq: 23)]
+        let all = chatRows(long, open: [long.last!.id], running: false), cards = replyCards(all)
+        let page = replyPage(cards), shown = rowsFrom(all, cut: page.cut)
+        XCTAssertEqual([page.cut, firstCardSeq(shown)], [15, 11], "the page starts at the turn's first text")
+        let more = replyPage(cards, floor: firstCardSeq(shown))
+        XCTAssertEqual([more.older, more.next == 2], [true, true], "the next tap brings the turn before it")
+        XCTAssertEqual(rowsFrom(all, cut: more.next!).first?.id, old[0].id)
+        // Review 6: the opened turn is the oldest one, below 8 newer turns: after one tap it shows whole and nothing older
+        // is left (the button hides, and VoiceOver's last-tap focus counts the same way).
+        var newer: [Line] = []
+        for n in 0..<8 { newer += [Line(kind: .user, text: "q", seq: 30 + n * 3), Line(kind: .assistant, text: "a", seq: 31 + n * 3), Line(kind: .turn, text: "", seq: 32 + n * 3)] }
+        let only = Array(long.dropFirst(3)) + newer, rows2 = chatRows(only, open: [only[13].id], running: false), cards2 = replyCards(rows2)
+        let p2 = replyPage(cards2, floor: firstCardSeq(rowsFrom(rows2, cut: replyPage(cards2).cut)))
+        XCTAssertEqual(p2.older, true, "the first page shows only the 8 newer turns")
+        XCTAssertEqual(replyPage(cards2, floor: firstCardSeq(rowsFrom(rows2, cut: p2.next!))).older, false, "after one tap: the whole turn, nothing older")
+    }
+
+    /// Options only as buttons: the answer keeps its heading and loses the numbered list; a card's options leave its body.
+    func testOptionListHidden() {
+        XCTAssertEqual(dropOptionList("Done.\n\n## Options\n1. Merge it\n2. Add a test (recommended)\n   with a fixture"), "Done.\n\n## Options")
+        XCTAssertEqual(dropOptionList("Plain text."), "Plain text.")
+        let h = replyHead("**Hazır.** Bitti.\n\n**Seçenekler:**\n1. Hemen\n2. Yarın")
+        XCTAssertEqual(h.options.map(\.label), ["Hemen", "Yarın"]); XCTAssertEqual(h.body, "Bitti.")
+    }
+
+    /// Damon reply cards: one card per topic, the parts between `---` lines as client.js replySections
+    /// (test/fixtures/reply-sections.json).
+    func testReplySectionsMatchTheMac() throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../test/fixtures/reply-sections.json")
+        let cases = try XCTUnwrap((try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])?["cases"] as? [[String: Any]])
+        XCTAssertGreaterThan(cases.count, 10)
+        for c in cases { XCTAssertEqual(replySections(c["text"] as! String), c["parts"] as? [String], c["name"] as! String) }
     }
 
     /// Assistant callouts: a quote that starts with a marker is one box (its later quote lines too); [!DETAILS] keeps its
@@ -1831,7 +2049,7 @@ final class AgentboxIdeasTests: XCTestCase {
 
     private func turn(_ s: Int, _ user: String, _ answer: String?, end: String? = "completed") -> [J] {
         var e: [J] = [["type": "turn/start", "seq": s, "data": J()], ["type": "user/message", "seq": s + 1, "data": ["content": user, "source": ["kind": "user"]]]]
-        if let answer { e.append(["type": "assistant/message", "seq": s + 2, "data": ["message": ["content": [["type": "reasoning", "text": "## Options\n1. secret"], ["type": "text", "text": answer]]]]]) }
+        if let answer { e.append(["type": "assistant/message", "seq": s + 2, "time": 1_764_140_000_000 + s * 60_000, "data": ["message": ["content": [["type": "reasoning", "text": "## Options\n1. secret"], ["type": "text", "text": answer]]]]]) }
         if let end { e.append(["type": "turn/end", "seq": s + 3, "data": ["reason": ["kind": end]]]) }
         return e
     }
@@ -2719,6 +2937,54 @@ final class QuietReplyTests: XCTestCase {
             // The chat view uses the same rule: a quiet reply goes, any other reply stays.
             XCTAssertEqual(botLines([Line(kind: .assistant, text: text)]).count, (c["quiet"] as? Bool == true) ? 0 : 1, text)
         }
+    }
+    /// A turn that ends with only `[quiet]`: a text sent with a tool call shows only after the turn's first Auto review
+    /// denial or when it is a result line (client.js hushedShown; one table: quiet-replies.json `hushed`, also read by test/reply-cards.test.mjs).
+    func testHushedTurnsMatchTheMac() throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../test/fixtures/quiet-replies.json")
+        let h = try XCTUnwrap((try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? J)?["hushed"] as? J)
+        let denials = try XCTUnwrap(h["denials"] as? [String]), turns = try XCTUnwrap(h["turns"] as? [J])
+        XCTAssertGreaterThanOrEqual(turns.count, 5)
+        for t in turns {
+            var lines: [Line] = []
+            for s in t["steps"] as? [[Any]] ?? [] {
+                lines.append(Line(kind: .assistant, text: s[0] as? String ?? ""))
+                if let i = s[1] as? Int { lines.append(Line(kind: .tool, text: "bash", output: denials[i], failed: true)) }
+                else if s[1] is String { lines.append(Line(kind: .tool, text: "bash", output: "{\"ok\":true}")) }
+            }
+            lines.append(Line(kind: .turn, text: "Completed"))
+            XCTAssertEqual(botLines(lines).map(\.text), t["shown"] as? [String], "\(t["steps"] ?? "")")
+            // The chat rows (Furkan, 2026-11-27: "sessiz turda ara satırlar da gizlensin"): only the shown texts, as the
+            // Mac's chat (hushedRowKeys, test/assistant-subagent-rows.test.mjs reads this table). botLines drops the turn
+            // line, so nothing folds.
+            let rows = chatRows(botLines(lines), open: [], running: false).compactMap { r -> String? in if case .line(let l) = r, l.kind == .assistant { l.text } else { nil } }
+            XCTAssertEqual(rows, t["shown"] as? [String], "chat rows: \(t["steps"] ?? "")")
+        }
+        // Review 5: in the running turn (no `.turn` line yet) a text sent with a tool call that asks nothing waits for the
+        // turn's end, as on the Mac (client.js replyCardsOf, "a running turn: no card for its denial line yet"); a text that
+        // asks you (Senden) and a text without a tool call show at once; an ended turn before it keeps its lines.
+        let done = [Line(kind: .user, text: "news"), Line(kind: .assistant, text: "Bitti."), Line(kind: .turn, text: "Completed")]
+        let running = done + [Line(kind: .user, text: "copy it"), Line(kind: .assistant, text: "Kopyalıyorum, alt ajana verdim."), Line(kind: .tool, text: "bash", output: denials[1], failed: true),
+                              Line(kind: .assistant, text: "Senden: portu aç."), Line(kind: .tool, text: "bash"), Line(kind: .assistant, text: "Bakıyorum.")]
+        XCTAssertEqual(botLines(running).map(\.text), ["news", "Bitti.", "copy it", "Senden: portu aç.", "Bakıyorum."])
+        // 2026-11-27: a result line (bold first line) with a tool call in the running turn also waits for the turn's end.
+        XCTAssertEqual(botLines(done + [Line(kind: .assistant, text: "**Mail gönderildi.** Ali'ye gitti."), Line(kind: .tool, text: "bash")]).map(\.text), ["news", "Bitti."])
+    }
+    /// Duplicate cards (2026-11-27): dsh logs the text that a stop or a DSH quit cut as `assistant/message` with
+    /// `interrupted: true`; Resume then writes the whole reply. The cut text is a plain row (the Mac's chat draws it with
+    /// its Stopped mark), not a card, so the reply has one card (client.js replyCardsOf takes only settled steps).
+    @MainActor func testCutTextIsNoCard() {
+        let c = Client(); c.setAssistantIdForTest("damon"); c.current = "damon"
+        let text = { (seq: Int, t: String, cut: Bool) -> J in
+            ["type": "assistant/message", "seq": seq, "time": 1_764_140_000_000 + seq * 1000, "data": ["message": ["content": [["type": "text", "text": t]]], "interrupted": cut]] }
+        c.replaySnapshot([["type": "turn/start", "seq": 1, "data": J()], ["type": "user/message", "seq": 2, "data": ["content": "prosogutma?", "source": ["kind": "user"]]],
+                          text(3, "**prosogutma bitti.** Rap", true), ["type": "turn/end", "seq": 4, "data": ["reason": ["kind": "aborted", "reason": ["kind": "disposed"]]]],
+                          ["type": "turn/start", "seq": 5, "data": J()], ["type": "user/message", "seq": 6, "data": ["content": "Continue.", "source": ["kind": "composer-plus-resume"]]],
+                          text(7, "**prosogutma bitti.** Rapor hazır.", false), ["type": "turn/end", "seq": 8, "data": ["reason": ["kind": "completed"]]]])
+        let lines = botLines(c.transcript)
+        XCTAssertEqual(lines.filter { $0.kind == .assistant }.compactMap(\.seq), [3, 7], "the cut text stays as a row")
+        XCTAssertEqual(replyCards(lines).map(\.id), ["7"], "one card: the resumed reply")
+        XCTAssertEqual(replyCards(chatRows(lines, open: [], running: false)).map(\.id), ["7"])
     }
     /// The push rule keeps its empty-reply case; a failed turn is never quiet.
     func testQuietTurn() {

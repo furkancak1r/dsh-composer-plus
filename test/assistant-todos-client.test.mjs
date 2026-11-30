@@ -31,6 +31,8 @@ const posts = []; const gets = []; let gate = null; let failNext = null; let dis
 // Refresh's summary request: the Host's open request time (`asked`), a refused request, a read that fails.
 let askedAt = null; let askFail = null; let missed = false; let readFail = null; let askGate = null;
 let outage; // the Host's `outage` (Resume after an AIProxy outage): {at, chats: [{id, title}]}
+// Get suggestions (Kararlar): the Host's cards, its open request (`suggestAsked`, `suggestMissed`) and a refused request.
+let suggestCards; let sgAskedAt = null; let sgMissed = false; let sgFail = null;
 globalThis.fetch = async (url, init) => {
   const u = String(url);
   if (u === '/api/composer-plus.assistant-status') return Response.json({ sessionId: 's-assistant' });
@@ -38,6 +40,10 @@ globalThis.fetch = async (url, init) => {
     if (init?.method === 'POST') {
       const body = JSON.parse(init.body); posts.push(body);
       if ('on' in body) { switchOn = body.on; return Response.json({ on: switchOn }); }
+      if (body.action === 'suggest') {
+        if (sgFail) return Response.json({ error: sgFail }, { status: 502 });
+        sgAskedAt ??= Date.now(); return Response.json({ asked: sgAskedAt });
+      }
       if (body.action === 'summary') {
         if (askGate) await askGate;
         if (askFail) return Response.json({ error: askFail }, { status: 502 });
@@ -56,7 +62,8 @@ globalThis.fetch = async (url, init) => {
     if (q.get('project') !== null) return Response.json({ project: q.get('project'), branch: 'feature/x', commits: [{ hash: 'abc1234', at: NOW - 3600000, subject: 'Fix login' }] });
     if (readFail) return Response.json({ error: readFail }, { status: 500 });
     return Response.json(q.get('sessionId') === null ? { on: switchOn } : { on: switchOn, items: switchOn ? items : [], tasks, projects, summary, outage, at: NOW,
-      ...(askedAt === null ? {} : { asked: askedAt, ...(missed ? { missed: true } : {}) }) });
+      ...(askedAt === null ? {} : { asked: askedAt, ...(missed ? { missed: true } : {}) }),
+      ...(suggestCards === undefined ? {} : { suggest: suggestCards }), ...(sgAskedAt === null ? {} : { suggestAsked: sgAskedAt, ...(sgMissed ? { suggestMissed: true } : {}) }) });
   }
   return new Response('{}', { status: 404 });
 };
@@ -87,7 +94,8 @@ const layoutCleanups = [];
 const runtime = () => {
   let hooks = []; let hi = 0; let effects = [];
   const React = { createElement: (t, p, ...c) => ({ t, p: p ?? {}, c }), Fragment: 'F',
-    useState: (v) => { const i = hi++; if (!(i in hooks)) hooks[i] = typeof v === 'function' ? v() : v; return [hooks[i], (x) => { hooks[i] = typeof x === 'function' ? x(hooks[i]) : x; }]; },
+    // A setter belongs to its component instance (as in React): after clear() (an unmount), an old setter changes nothing.
+    useState: (v) => { const i = hi++; const own = hooks; if (!(i in own)) own[i] = typeof v === 'function' ? v() : v; return [own[i], (x) => { own[i] = typeof x === 'function' ? x(own[i]) : x; }]; },
     useRef: (v) => { const i = hi++; return hooks[i] ??= { current: v }; },
     useEffect: (f) => { effects.push(f); }, useLayoutEffect: (f) => { const off = f(); if (typeof off === 'function') layoutCleanups.push(off); }, useSyncExternalStore: (_s, get) => get(), useMemo: (f) => f(), useCallback: (f) => f };
   return { React, reset: () => { hi = 0; effects = []; }, effects: () => effects, clear: () => { hooks = []; } };
@@ -499,6 +507,62 @@ const groupBtn = (tr, g) => find(tr, (n) => n.t === 'button' && n.p['data-group'
   dialogOf(tr).p.setDecide((d) => ({ ...d, answered: new Map([...d.answered, ['66666666', Date.now()]]) })); tr = panel();
   assert.equal(text(find(decideBtn(tr), (n) => n.p?.['data-decide-count'] !== undefined)[0]), '1', 'an answered decision leaves the badge at once');
   assert.ok(panelProps.store.of('s-assistant').items.some((i) => i.id === '66666666'), 'the client removes nothing');
+  // Furkan, 2026-11-26 (an answered card came back after 60 s): the answered id and the typed text of a card stay while
+  // the item is on the list, also an hour later and in a new panel (the panel draws again, its state starts new).
+  dialogOf(tr).p.setDecide((d) => ({ ...d, drafts: new Map([['77777777', 'yarın 05:00']]) })); tr = panel();
+  const realNow = Date.now; Date.now = () => realNow() + 3600000;
+  rt.clear(); tr = panel(); b = decideBtn(tr); runEffects(rt.effects());
+  assert.equal(text(find(b, (n) => n.p?.['data-decide-count'] !== undefined)[0]), '1', 'a new panel an hour later: the answered decision is still out');
+  b.p.onClick(); tr = panel();
+  assert.ok(dialogOf(tr).p.decide.answered.has('66666666'), 'the answered id is kept for the chat');
+  assert.equal(dialogOf(tr).p.decide.drafts.get('77777777'), 'yarın 05:00', 'and the typed text of a card');
+  Date.now = realNow;
+  // Damon removed the answered item: its id leaves `answered` (and a text of a removed item leaves `drafts`).
+  items = items.filter((i) => i.id !== '66666666'); await panelProps.store.load('s-assistant'); tr = panel(); runEffects(rt.effects()); tr = panel();
+  assert.equal(dialogOf(tr).p.decide.answered.has('66666666'), false, 'the id goes when the item left the list');
+  assert.equal(dialogOf(tr).p.decide.drafts.get('77777777'), 'yarın 05:00', 'a text of an item still on the list stays');
+  // Review 2: a send that fails after the panel went away (another chat on screen) still brings back the card, its text
+  // and the reason: the per-chat state is written at once, not in a React updater of the gone panel.
+  {
+    const set = dialogOf(tr).p.setDecide; rt.clear(); // the panel unmounts; its setter stays in the send's closure
+    set((d) => ({ ...d, answered: new Map([...d.answered, ['77777777', Date.now()]]), drafts: new Map() })); // the send started
+    set((d) => { const answered = new Map(d.answered); answered.delete('77777777'); return { ...d, answered, drafts: new Map([['77777777', 'yarın 05:00']]), error: 'decide.failed' }; }); // it failed
+    tr = panel(); b = decideBtn(tr);
+    assert.match(b.p['aria-label'], /"decisions":1/, 'a new panel: the decision is back in the count');
+    assert.equal(text(find(tr, (n) => n.p?.['data-decide-error'] !== undefined)[0]), 'decide.failed', 'with the reason');
+    b.p.onClick(); tr = panel(); assert.equal(dialogOf(tr).p.decide.drafts.get('77777777'), 'yarın 05:00', 'and its text');
+    dialogOf(tr).p.setDecide((d) => ({ ...d, error: null })); dialogOf(tr).p.onClose(); await new Promise((r) => setTimeout(r, 5)); tr = panel();
+    // Review 3: the other order: the panel goes, a new panel shows, and only then the send fails. The new panel gets it.
+    const set2 = (b.p.onClick(), tr = panel(), dialogOf(tr).p.setDecide); dialogOf(tr).p.onClose(); await new Promise((r) => setTimeout(r, 5));
+    set2((d) => ({ ...d, answered: new Map([...d.answered, ['77777777', Date.now()]]), drafts: new Map() })); // the send started
+    rt.clear(); tr = panel(); // the panel went and a new one shows
+    assert.match(decideBtn(tr).p['aria-label'], /"decisions":0/, 'the new panel: the answer is out of the count');
+    set2((d) => { const answered = new Map(d.answered); answered.delete('77777777'); return { ...d, answered, drafts: new Map([['77777777', 'yarın 05:00']]), error: 'decide.failed' }; }); // late failure
+    tr = panel();
+    assert.match(decideBtn(tr).p['aria-label'], /"decisions":1/, 'the late failure reaches the new panel: the decision is back');
+    assert.equal(text(find(tr, (n) => n.p?.['data-decide-error'] !== undefined)[0]), 'decide.failed', 'with the reason');
+    b = decideBtn(tr); b.p.onClick(); tr = panel(); assert.equal(dialogOf(tr).p.decide.drafts.get('77777777'), 'yarın 05:00', 'and its text');
+    dialogOf(tr).p.setDecide((d) => ({ ...d, error: null })); dialogOf(tr).p.onClose(); await new Promise((r) => setTimeout(r, 5)); tr = panel();
+  }
+  // Review 2: the focus after a peek closes: from inside the peek it goes to the message box; when the focus stayed in
+  // the message box, it does not move; a modal dialog gives it back to the Kararlar button.
+  {
+    const peekOn = find(tr, (n) => n.t?.name === 'DecidePeek')[0]; assert.ok(peekOn, 'DecidePeek is drawn with the panel');
+    const doc = globalThis.document; const realActive = doc.activeElement;
+    const inDialog = { closest: (sel) => (sel === 'dialog[data-composer-plus-decide]' ? {} : null) };
+    const f0 = composer.focused; const n0 = focused.length;
+    peekOn.p.onPeek(); tr = panel(); assert.equal(dialogOf(tr).p.peek, true, 'onPeek opens the dialog as a peek');
+    doc.activeElement = inDialog; dialogOf(tr).p.onClose(); await new Promise((r) => setTimeout(r, 5)); tr = panel();
+    assert.equal(composer.focused, f0 + 1, 'closed from inside the peek: the message box gets the focus'); assert.equal(focused.length, n0, 'not the Kararlar button');
+    find(tr, (n) => n.t?.name === 'DecidePeek')[0].p.onPeek(); tr = panel();
+    doc.activeElement = { closest: () => null }; dialogOf(tr).p.onClose(); await new Promise((r) => setTimeout(r, 5)); tr = panel();
+    assert.equal(composer.focused, f0 + 1, 'the focus stayed in the message box: no move'); assert.equal(focused.length, n0);
+    decideBtn(tr).p.onClick(); tr = panel(); assert.equal(dialogOf(tr).p.peek, false, 'the Kararlar button: a modal dialog');
+    doc.activeElement = inDialog; dialogOf(tr).p.onClose(); await new Promise((r) => setTimeout(r, 5)); tr = panel();
+    assert.equal(focused.at(-1), 'cp-td-s-assistant-decide', 'a modal close: the focus goes back to the Kararlar button');
+    doc.activeElement = realActive;
+    decideBtn(tr).p.onClick(); tr = panel(); // open again for the next checks
+  }
   // Sil in the dialog: the panel's remove (one POST, action remove), as the old × of a note did.
   const r0 = posts.length;
   assert.equal(await dialogOf(tr).p.remove('77777777'), true);
@@ -508,11 +572,16 @@ const groupBtn = (tr, g) => find(tr, (n) => n.t === 'button' && n.p['data-group'
   dialogOf(tr).p.setDecide((d) => ({ ...d, error: 'decide.failed' })); dialogOf(tr).p.onClose(); tr = panel();
   assert.equal(text(find(tr, (n) => n.p?.['data-decide-error'] !== undefined)[0]), 'decide.failed', 'the reason shows in the panel');
   rt.clear(); tr = panel();
-  // Nothing waits: one line says so. The dialog that was open closes: the button is gone, so the focus goes to the
-  // panel's title (not to the page).
-  decideBtn(tr).p.onClick(); tr = panel();
+  assert.equal(text(find(tr, (n) => n.p?.['data-decide-error'] !== undefined)[0]), 'decide.failed', 'a new panel of the chat still shows it (kept per chat)');
+  // Nothing waits: the button stays and says so (Furkan, 2026-11-27: its dialog has the Get suggestions row). When the
+  // button is not in the page (another place drew the panel), a closed dialog gives the focus to the panel's title.
+  decideBtn(tr).p.onClick(); tr = panel(); dialogOf(tr).p.setDecide((d) => ({ ...d, error: null })); tr = panel();
   items = items.filter((i) => i.owner !== 'user' || /^(Senden|Sorun):/.test(i.text)); await panelProps.store.load('s-assistant'); tr = panel();
-  assert.equal(decideBtn(tr), undefined); assert.equal(text(find(tr, (n) => n.p?.['data-decide-none'] !== undefined)[0]), 'decide.none');
+  {
+    const b = decideBtn(tr); assert.ok(b, 'the Kararlar button stays when nothing waits');
+    assert.equal(b.p['data-decide-none'], '', 'marked: nothing waits'); assert.equal(b.p['aria-label'], 'decide.title: decide.none');
+    assert.match(text(b), /decide\.title\s+decide\.none/); assert.equal(find(b, (n) => n.p?.['data-decide-count'] !== undefined).length, 0, 'no badge');
+  }
   const byId = globalThis.document.getElementById;
   globalThis.document.getElementById = (id) => (id === 'cp-td-s-assistant-decide' ? null : byId(id));
   dialogOf(tr).p.onClose(); await new Promise((r) => setTimeout(r, 5)); globalThis.document.getElementById = byId;
@@ -567,10 +636,11 @@ const groupBtn = (tr, g) => find(tr, (n) => n.t === 'button' && n.p['data-group'
   items = saved; await panelProps.store.load('s-assistant'); rt.clear(); tree = panel();
 }
 
-// Canvas view (tuval, Furkan 2026-11-24): a real button in the header opens it; the panel then draws only the canvas over
-// the whole chat body (the chat under it is hidden, not removed: a mark on the chat body); the canvas shows the same card
-// elements with the same handlers (one data path, one code path); Back to the chat and Esc close it; an action that
-// writes into the composer shows the chat first; the places are kept in this browser.
+// Canvas view (tuval, Furkan 2026-11-24; like the HTML mockup since 2026-11-25): a real button in the header opens it; the
+// panel then draws only the canvas over the whole chat body (the chat under it is hidden, not removed: a mark on the chat
+// body); the canvas shows the panel's groups as islands around the Damon hub with the same card elements and handlers (one
+// data path, one code path); a card click opens its side panel (Esc closes it first); Back to the chat and Esc close the
+// canvas; an action that writes into the composer shows the chat first; the view is kept in this browser.
 {
   const saved = items; const savedTasks = tasks;
   items = [{ id: 'n1', text: 'Kırtasiye', owner: 'user', created: 1 }, { id: 's1', text: 'Senden: SAP alanını aç', owner: 'user', created: 2 },
@@ -603,19 +673,35 @@ const groupBtn = (tr, g) => find(tr, (n) => n.t === 'button' && n.p['data-group'
   assert.match(find(r.tr, (n) => n.t === 'style')[0].c[0], /\[data-composer-plus-todos\]\[data-canvas\]\{position:absolute;inset:0;/, 'over the whole chat body');
   assert.equal(find(r.tr, (n) => n.p?.className === 'cp-td-head').length, 0, 'no panel header on the canvas');
   assert.ok(r.cv, 'the canvas'); assert.ok(typeof keyListener === 'function', 'Esc listens while the canvas is open');
-  // The same data: every card of the list, the Onay card with its Approve, the notes.
-  const keys = r.cv.p.items.map((i) => i.key);
+  // The same data: the groups as islands (the mockup's places around the hub), every card of the list in its island, the
+  // Onay card with its Approve, the Kararlar island with the notes' button.
+  const islandKeys = r.cv.p.islands.map((i) => i.key);
+  // Güncellemeler: the reply cards (assistantReplyCards is on); Özet only with a summary or Projects open.
+  assert.deepEqual(islandKeys, ['updates', 'onay', 'senden', 'sorun', 'suruyor', 'bitti', 'kararlar'], 'the islands: the panel\'s groups');
+  const keys = r.cv.p.islands.flatMap((i) => i.cards.map((c) => c.key));
   for (const k of listKeys) assert.ok(keys.some((x) => x.endsWith(`|${k}`)), `card ${k} on the canvas`);
-  assert.ok(keys.includes('onay'), 'the Onay card'); assert.ok(keys.includes('notes'), 'your notes: the Kararlar button');
+  assert.ok(keys.includes('onay'), 'the Onay card'); assert.ok(find(r.cvTree, (n) => n.t === 'button' && /-decide$/.test(n.p.id ?? '')).length === 1, 'your notes: the Kararlar button');
+  assert.deepEqual(r.cv.p.hub, { running: 1, waiting: 2 }, 'the hub: what runs, what waits for you (queue and decisions)');
   const cards = find(r.cvTree, (n) => n.p?.['data-cv-key'] !== undefined);
   assert.equal(cards.length, keys.length, 'one canvas card per item');
-  for (const c of cards) { assert.equal(c.p.tabIndex, 0, 'a card is focusable'); assert.equal(c.p.role, 'group'); assert.ok(c.p['aria-label'], 'a card has a name'); assert.ok(Number.isFinite(c.p.style.left) && Number.isFinite(c.p.style.top), 'a card has a place'); }
-  // No two new cards on the same place.
-  const places = cards.map((c) => `${c.p.style.left},${c.p.style.top}`); assert.equal(new Set(places).size, places.length, 'no two cards on one place');
+  for (const c of cards) { assert.equal(c.p.tabIndex, 0, 'a card is focusable'); assert.equal(c.p.role, 'group'); assert.ok(c.p['aria-label'], 'a card has a name'); }
+  assert.ok(find(r.cvTree, (n) => n.p?.['data-cv-key'] === 'senden|s1')[0].p['data-mine'] === '', 'a For you card waits for you (Yalnız bana bekleyenler)');
+  assert.ok(find(r.cvTree, (n) => n.p?.['data-cv-key'] === 'suruyor|c-run')[0].p['data-run'] === '', 'a running task gets its moving line');
   const view = find(r.cvTree, (n) => n.p?.className === 'cp-cv-view')[0];
-  assert.equal(view.p.tabIndex, 0, 'the canvas is focusable'); assert.equal(view.p['aria-label'], 'canvas.help');
-  assert.ok(find(r.cvTree, (n) => n.t === 'button' && n.p['data-cv-fit'] !== undefined && text(n) === 'canvas.fit').length === 1, 'Fit all');
+  assert.equal(view.p.tabIndex, 0, 'the canvas is focusable'); assert.equal(view.p['aria-label'], 'canvas.help:{"name":"Damon"}');
+  for (const [sel, label] of [['data-cv-only', 'canvas.onlyMine'], ['data-cv-home', 'canvas.home:{"name":"Damon"}']]) assert.equal(text(find(r.cvTree, (n) => n.t === 'button' && n.p[sel] !== undefined)[0]), label, label);
+  assert.ok(find(r.cvTree, (n) => n.p?.['data-cv-minimap'] !== undefined && n.p.role === 'button' && n.p.tabIndex === 0).length === 1, 'the minimap');
   assert.ok(find(r.cvTree, (n) => n.t === 'button' && n.p['aria-label'] === 'canvas.zoomIn').length === 1 && find(r.cvTree, (n) => n.t === 'button' && n.p['aria-label'] === 'canvas.zoomOut').length === 1, 'zoom buttons');
+  // A click on a card opens its side panel with the card's own buttons; Esc closes the side panel first, then the canvas.
+  {
+    find(r.cvTree, (n) => n.p?.['data-cv-key'] === 'senden|s1')[0].p.onClick({ type: 'click', target: { closest: () => null } }); r = draw();
+    const side = find(r.cvTree, (n) => n.t === 'aside' && n.p['data-cv-side'] === 'senden|s1')[0];
+    assert.ok(side, 'the side panel shows the card');
+    assert.ok(find(side, (n) => n.t === 'button' && n.p['data-act'] === 'main').length === 1, 'with its own main button');
+    assert.ok(find(r.cvTree, (n) => n.p?.['data-cv-key'] === 'senden|s1')[0].p['data-sel'] === '', 'the card is marked');
+    let esc = false; keyListener({ key: 'Escape', preventDefault: () => { esc = true; } }); r = draw();
+    assert.ok(esc && r.cv, 'Esc closes the side panel, not the canvas'); assert.equal(find(r.cvTree, (n) => n.t === 'aside').length, 0, 'no side panel');
+  }
   // Approve on the canvas: the panel's own button (picks.pick, the same guard).
   const approve = find(r.cvTree, (n) => n.t === 'button' && n.p['data-composer-plus-approve'] === 'card')[0];
   assert.ok(approve, 'Onayla on the canvas'); approve.p.onClick();
@@ -651,15 +737,12 @@ const groupBtn = (tr, g) => find(tr, (n) => n.t === 'button' && n.p['data-group'
     globalThis.document.getElementById = byId; r = draw();
     assert.equal(focused.at(-1), 'cp-td-s-assistant-view', 'the focus goes to the canvas when the button is gone');
   }
-  // A task card's click opens its chat.
+  // On the canvas a task card's click opens its side panel; in the side panel it opens the task's chat.
   const o0 = opened.length;
-  find(r.cvTree, (n) => n.t === 'li' && n.p['data-key'] === 'c-run')[0].p.onClick({ target: { closest: () => null } });
-  assert.deepEqual(opened.slice(o0), ['c-run'], 'a task card opens its chat');
-  // The places are kept in this browser; a draw again does not move them.
-  r = draw(); const savedPos = JSON.parse(mem.get('dsh-composer-plus.status-canvas')).pos;
-  for (const k of r.cv.p.items.map((i) => i.key)) assert.ok(savedPos[k], `the place of ${k} is saved`);
-  assert.equal(savedPos['senden|s1'], undefined, 'the removed item\'s place is forgotten');
-  const before = JSON.stringify(savedPos); r = draw(); assert.equal(JSON.stringify(JSON.parse(mem.get('dsh-composer-plus.status-canvas')).pos), before, 'stable');
+  find(r.cvTree, (n) => n.t === 'li' && n.p['data-key'] === 'c-run')[0].p.onClick({ target: { closest: () => null }, currentTarget: { closest: () => null } });
+  assert.deepEqual(opened.slice(o0), [], 'a card on the canvas opens no chat');
+  find(r.cvTree, (n) => n.t === 'li' && n.p['data-key'] === 'c-run')[0].p.onClick({ target: { closest: () => null }, currentTarget: { closest: (q) => (q === '.cp-cv-side' ? {} : null) } });
+  assert.deepEqual(opened.slice(o0), ['c-run'], 'in the side panel it opens its chat');
   // → of a Sorun card writes into the composer: the chat shows first, then the text goes in (nothing sent).
   composer.draft = ''; const ask = find(r.cvTree, (n) => n.t === 'button' && n.p['data-act'] === 'main' && /cards\.ask/.test(n.p['aria-label']))[0];
   ask.p.onClick(); await new Promise((res) => setTimeout(res, 5));
@@ -1155,6 +1238,51 @@ assert.equal(gets.length - reads, 1, 'a burst is merged into one read');
   assert.match(css, /prefers-reduced-motion:reduce[^@]*\.cp-st-spin\{display:none\}/);
   assert.match(css, /\.cp-st-time\[data-refreshing="true"\]\{[^}]*color:var\(--dsw-alias-state-business-primary\)/);
   summary = { at: NOW, projects: [{ project: 'acme-web', text: 'Login page done.' }] }; items = []; await store.load('s-assistant');
+}
+// Get suggestions (the Kararlar dialog, 2026-11-27): askSuggest waits like Get summary: one request at a time, the cards
+// end it (also after it went late), a missed turn or a forgotten request ends it late, a refused request says why.
+{
+  const sg = () => store.of('s-assistant').sgAsk;
+  const p0 = posts.length;
+  assert.equal(await store.askSuggest('s-assistant'), true);
+  assert.deepEqual(posts.slice(p0), [{ sessionId: 's-assistant', action: 'suggest' }], 'one POST with action suggest');
+  assert.equal(sg().state, 'waiting'); assert.equal(sg().asked, sgAskedAt);
+  assert.equal(await store.askSuggest('s-assistant'), false, 'a second ask while it waits does nothing'); assert.equal(posts.length, p0 + 1);
+  await store.load('s-assistant'); assert.equal(sg().state, 'waiting', 'the Host still has the request: it waits');
+  // The cards come: done, and the store keeps them.
+  suggestCards = { at: sgAskedAt + 1, items: [{ title: 'A', text: 'B', why: 'C', source: 'D' }] }; sgAskedAt = null;
+  await store.load('s-assistant'); assert.equal(sg().state, 'done'); assert.deepEqual(store.of('s-assistant').suggest, suggestCards);
+  // A missed turn: late at once; cards that come later end it (done), as Get summary's late summary does.
+  await new Promise((r) => setTimeout(r, 5)); await store.askSuggest('s-assistant'); sgMissed = true; await store.load('s-assistant'); sgMissed = false;
+  assert.equal(sg().state, 'late', 'a turn without the cards ends the wait');
+  suggestCards = { at: sgAskedAt + 1, items: [{ title: 'A2', text: 'B', why: 'C', source: 'D' }] }; sgAskedAt = null;
+  await store.load('s-assistant'); assert.equal(sg().state, 'done', 'late cards still end it');
+  // The Host forgets the request (its time limit, a dsh restart): late.
+  await new Promise((r) => setTimeout(r, 5)); await store.askSuggest('s-assistant'); sgAskedAt = null; await store.load('s-assistant');
+  assert.equal(sg().state, 'late', 'no open request on the Host: late');
+  // A read that started before the request does not end it (its answer has no request yet).
+  {
+    await new Promise((r) => setTimeout(r, 5)); let hold; const realFetch = globalThis.fetch;
+    globalThis.fetch = async (url, init) => { if (init === undefined) await new Promise((r) => { hold = r; }); return realFetch(url, init); };
+    const early = store.load('s-assistant'); await tick(); globalThis.fetch = realFetch;
+    await store.askSuggest('s-assistant'); const keep = sgAskedAt; sgAskedAt = null; hold(); await early;
+    assert.equal(sg().state, 'waiting', 'an older read does not end the wait'); sgAskedAt = keep;
+  }
+  // The 15-minute timer: late.
+  {
+    sgAskedAt = null; const realTimeout = globalThis.setTimeout;
+    await new Promise((r) => setTimeout(r, 5)); await store.load('s-assistant'); // the open request above ends (no request on the Host now)
+    globalThis.setTimeout = (fn, ms, ...rest) => realTimeout(fn, ms === 15 * 60000 ? 30 : ms, ...rest);
+    try { await store.askSuggest('s-assistant'); } finally { globalThis.setTimeout = realTimeout; }
+    await new Promise((r) => setTimeout(r, 60)); assert.equal(sg().state, 'late', 'no cards in 15 minutes: late');
+    sgAskedAt = null;
+  }
+  // A refused request: error with the reason.
+  sgFail = 'the assistant chat is not available'; await store.askSuggest('s-assistant'); sgFail = null;
+  assert.deepEqual({ ...sg() }, { state: 'error', error: 'the assistant chat is not available' });
+  // stop() ends an open request (switched on again, the dialog does not wait).
+  await store.askSuggest('s-assistant'); assert.equal(sg().state, 'waiting'); store.stop(); assert.equal(sg(), null, 'stop ends it'); sgAskedAt = null;
+  suggestCards = undefined; await store.load('s-assistant'); assert.equal(store.of('s-assistant').suggest, null);
 }
 // Collapse: the chat gives its room back.
 tree = panel(); find(tree, (n) => n.t === 'button' && n.p['aria-expanded'] === true && n.p.className === 'cp-td-head')[0].p.onClick();
