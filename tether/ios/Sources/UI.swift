@@ -4616,6 +4616,7 @@ struct StatusSheet: View {
     @State private var view: StatusView?
     @State private var failed: String?
     @State private var historyOpen = false
+    @State private var summaryOpen = false
     @State private var openProjects = Set<String>()
     @State private var git: [String: Result<(branch: String?, commits: [(hash: String, at: Date?, subject: String)]), Error>] = [:]
     /// The newest read wins (a poll and a pull to refresh can overlap), as in the web panel.
@@ -4636,6 +4637,9 @@ struct StatusSheet: View {
                 if let at = view?.at { ToolbarItem(placement: .principal) { VStack(spacing: 0) { Text(String(localized: "status.title", defaultValue: "Status", bundle: uiStrings)).font(.headline); Text(String(localized: "status.updated", defaultValue: "List \(at.formatted(date: .omitted, time: .shortened))", bundle: uiStrings)).font(.caption2).foregroundStyle(.secondary) } } }
             }
             .task { await load() }
+            .sheet(isPresented: $summaryOpen) { if let s = view?.summary { SummaryCards(at: s.at, projects: s.projects) } }
+            // The summary went (a read on the next day): the cards close (the Mac's window closes too), no empty sheet.
+            .onChange(of: view?.summary == nil) { _, gone in if gone { summaryOpen = false } }
             // While a task runs, read again every 5 s (the web panel's STATUS_POLL_MS); while the Mac translates the result
             // lines, every 3 s (the web panel's STATUS_GAP_MS) until it says that it is done. A failed read ends it.
             .task(id: view.map { $0.live.contains { $0.state == "running" } || $0.translating } ?? false) {
@@ -4650,11 +4654,18 @@ struct StatusSheet: View {
     }
     @ViewBuilder private func content(_ v: StatusView) -> some View {
         if let s = v.summary {
+            // The Mac's summary row (Furkan, 2026-11-27: "özet de kartlar gibi olsun … her proje için ayrı bir kart"): the
+            // project names; a tap opens the summary as one card per project. Only a tap opens it.
             Section {
-                ForEach(Array(s.projects.enumerated()), id: \.offset) { _, p in
-                    VStack(alignment: .leading, spacing: 2) { Text(verbatim: p.project).font(.subheadline.weight(.semibold)); Text(verbatim: p.text).font(.subheadline) }
+                Button { summaryOpen = true } label: {
+                    HStack {
+                        Text(verbatim: s.projects.map(\.project).joined(separator: " · ")).font(.subheadline).foregroundStyle(.primary).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
+                        Image(systemName: "rectangle.grid.1x2").foregroundStyle(.secondary).accessibilityHidden(true)
+                    }
+                    .contentShape(Rectangle())
                 }
-            } header: { Text(verbatim: String(localized: "status.summary", defaultValue: "Summary", bundle: uiStrings) + " · " + s.at.formatted(date: .omitted, time: .shortened)) }
+                .accessibilityHint(Text(String(localized: "status.openSummary", defaultValue: "Open the summary as cards", bundle: uiStrings)))
+            } header: { Text(verbatim: summaryTitle(s.at)) }
         }
         Section {
             if v.groups.isEmpty { Text("No items. Tell \(assistantName) a task that you have in mind.").foregroundStyle(.secondary) }
@@ -4776,6 +4787,36 @@ struct StatusSheet: View {
     private func loadGit(_ project: String) async {
         do { let g = try await c.loadStatusProject(sessionId, project); git[project] = .success(g) }
         catch is CancellationError {} catch { git[project] = .failure(error) }
+    }
+}
+/// "Özet · 09:30": the summary's title with the time when Damon wrote it (the Mac's `status.summary` and clock).
+func summaryTitle(_ at: Date) -> String { String(localized: "status.summary", defaultValue: "Summary", bundle: uiStrings) + " · " + at.formatted(date: .omitted, time: .shortened) }
+/// The summary as cards (the Mac's summary window, client.js SummaryDialog): one card per project, the project name as its
+/// title and its text as its body, in Damon's order. × (or a swipe down) closes it. The texts can be selected.
+struct SummaryCards: View {
+    @Environment(\.dismiss) private var dismiss
+    let at: Date
+    let projects: [(project: String, text: String)]
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                LazyVStack(spacing: 12) {
+                    ForEach(Array(projects.enumerated()), id: \.offset) { _, p in
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(verbatim: p.project).font(.headline)
+                            Text(verbatim: p.text).font(.subheadline)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(14)
+                        .background(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.secondary.opacity(0.35), lineWidth: 0.5))
+                        .textSelection(.enabled).accessibilityElement(children: .combine)
+                    }
+                }
+                .padding(16)
+            }
+            .navigationTitle(summaryTitle(at)).navigationBarTitleDisplayMode(.inline)
+            // The × of the Mac window, as an icon (Furkan: icon buttons only); a swipe down closes it too.
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel("Close") } }
+        }
     }
 }
 // END StatusSheet
