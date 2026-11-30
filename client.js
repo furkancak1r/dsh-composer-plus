@@ -4176,7 +4176,10 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
         const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(() => measure()) : null;
         const measure = () => {
           const el = side ? host.ownerDocument?.getElementById?.(`dsh-session-panel-${sessionId}`) : null;
-          const p = el != null && el.dataset?.sessionPanel === 'docked' && el.offsetParent != null && host.contains(el) ? el : null;
+          // Not under a panel that does not show: the reply cards (assistantReplyCards, chat hidden: REPLIES_ATTR) hide dsh's
+          // scroll body with visibility, and dsh's panel in it (review: a blank gap above the stack, cards under the stack).
+          const p = el != null && el.dataset?.sessionPanel === 'docked' && el.offsetParent != null && host.contains(el)
+            && el.checkVisibility?.({ visibilityProperty: true }) !== false ? el : null;
           const seat = !side ? 'closed' : p === null ? 'open' : 'dsh'; // before the reads: they see the new padding and cap
           if (host.getAttribute?.(SEAT_ATTR) !== seat) host.setAttribute?.(SEAT_ATTR, seat);
           let next = null;
@@ -4190,7 +4193,10 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
         measure();
         ro?.observe(host);
         const unwatch = watchBody(measure, host.ownerDocument); // the panel comes and goes in dsh's aside layer
-        return () => { unwatch(); ro?.disconnect(); host.removeAttribute?.(SEAT_ATTR); };
+        // The reply cards cover the chat or show it again (REPLIES_ATTR on this chat body): watchBody skips that attribute.
+        const mo = typeof MutationObserver === 'function' ? new MutationObserver(measure) : null;
+        mo?.observe(host, { attributes: true, attributeFilter: [REPLIES_ATTR] });
+        return () => { unwatch(); mo?.disconnect(); ro?.disconnect(); host.removeAttribute?.(SEAT_ATTR); };
       }, [host, sessionId, side]);
       return side ? box : null;
     }

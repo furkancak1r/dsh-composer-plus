@@ -206,6 +206,12 @@ assert.doesNotMatch(style.c[0], /cp-cs-views|cp-q-|cp-b-|data-view|\.cp-st-ask\{
     // "dsh" mark (the assistant chat, while the stack is under the panel), and never more than dsh's own limit.
     assert.match(style.c[0], /\[data-composer-plus-status-seat="dsh"\] \[data-session-panel="docked"\]\{max-height:min\(calc\(var\(--dsh-conversation-viewport-height,100dvh\) - var\(--dsh-composer-height,152px\) - 24px\),calc\(var\(--dsh-conversation-viewport-height,100dvh\) \/ 2 - 94px\)\)\}/, 'dsh\'s panel: capped only under the mark');
     assert.equal((style.c[0].match(/data-session-panel=/g) ?? []).length, 1, 'no other rule changes dsh\'s panel');
+    // The reply cards hide the chat (and dsh's panel in it) with visibility: the stack keeps its old place (review r1).
+    dshPanel.checkVisibility = (o) => !o?.visibilityProperty; panel(); tr = panel();
+    assert.equal(rootOf(tr).p['data-beside-dsh-panel'], undefined, 'dsh\'s panel hidden with the chat: the stack stays at its old place');
+    assert.equal(attrs.get('data-composer-plus-status-seat'), 'open', 'hidden panel: the padding mark, so the reply cards make room');
+    delete dshPanel.checkVisibility; panel(); tr = panel();
+    assert.equal(attrs.get('data-composer-plus-status-seat'), 'dsh', 'the chat shows again: under dsh\'s panel');
     dshPanel.dataset.sessionPanel = 'overlay'; panel(); tr = panel();
     assert.equal(rootOf(tr).p['data-beside-dsh-panel'], undefined, 'dsh\'s panel over the chat (no room): the stack stays at its old place');
     assert.equal(attrs.get('data-composer-plus-status-seat'), 'open');
