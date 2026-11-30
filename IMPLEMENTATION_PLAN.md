@@ -330,6 +330,24 @@ test/*.mjs, test/fixtures/*.json, package.json (test:all), .gitignore, IMPLEMENT
   The image slot test is red on a copy with 4e7ed7cc^'s gateway ("still open") and green on 6c24c98f. The branch's
   diff against main (without this plan) is the same as the one that review 13 found clean. Next: fetch, merge --no-ff
   into main (main checkout), npm test, push main, CI. Not live: no live copy, no release, no npm, no iPhone install.
+- HANDOVER 2026-11-30 17:0x (about 150 tool calls in this chat):
+  - Done: main 69493c18 = `merge --no-ff` of this branch (58f7b8a9) into origin/main 10f95dff; its tree equals the
+    branch's; `npm test` exit 0 in the main checkout; pushed (10f95dff..69493c18).
+  - CI FAILED: run 46434811505 (test.yml, ubuntu) on 69493c18. Only failing test: test/tether-gateway.test.mjs "reply-image:
+    a phone that stops reading frees its place; a slow, steady one gets the whole image", line 608 `it took many times
+    the stall limit` (Date.now() - at > 6 * 300 was false; the 20 MiB image itself came whole, line 607 passed). The test
+    passes on this Mac (Node 26.7.0 and 24.21.0, many runs). Every CI run before on main passed (10f95dff, 96a031d2, ...).
+  - Cause, NOT verified: the slow reader pauses `b.length / rate * 1000` ms after each chunk (8 MiB/s, about 2 ms per
+    16 KiB chunk); Node timers round such short waits, so on CI the 20 MiB can come in under 1.8 s.
+  - Proposed fix (test only, line 598): pace the reader by the total bytes, not per chunk: keep `start` and resume at
+    `start + n / rate * 1000` (`setTimeout(resume, Math.max(0, due - Date.now()))`). Then the read takes at least
+    2.5 s, and no pause is longer than one chunk's time (far under the 300 ms stall limit).
+  - Open steps: (1) the fix on this branch; (2) `node test/tether-gateway.test.mjs` on Node 26 and 24 and `npm test`;
+    (3) one review-guard round (separate subagent; small diff); (4) merge --no-ff into main (main checkout), npm test,
+    push, `gh run watch` until green. Main CI stays red until then, also for other branches that merge into main.
+  - Last passing (branch 58f7b8a9 = main 69493c18 tree, on this Mac): `npm test` exit 0; gateway 41/41 on Node 26.7.0
+    and 24.21.0; iOS 137 tests, 2 skipped, 0 failures; browser-reply-images and browser-reply-pages PASS on 0.2.0-rc.2,
+    0.2.1-rc.2, 0.2.2-rc.5.
 
 # Error review of 2026-11-27 (branch fix/error-review-20261127, base origin/main cd1ff110)
 
