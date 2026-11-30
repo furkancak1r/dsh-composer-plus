@@ -969,10 +969,11 @@ export function createGateway(opts = {}) {
       if (isSwitch(body)) return reply(res, 403, { error: 'endpoint not allowed' })
       body = JSON.stringify(body)
     }
-    // Improve prompt only (a model call that changes nothing): when the phone gives up (time-out, Cancel, a new tap), stop
-    // dsh's request, so the call ends and frees its chat. Every other route runs to its end on the Mac: the phone's first
-    // address gives up after 5 s, and a stopped rollback or delete would leave half a change.
-    const gone = name === 'improve' ? new AbortController() : undefined
+    // Improve prompt and reply images only (they change nothing): when the phone gives up (time-out, Cancel, a new tap),
+    // stop dsh's request, so the call ends and frees its chat or its image slot (review 7: a Host answer that never came
+    // kept the slot after the phone went). Every other route runs to its end on the Mac: the phone's first address gives up
+    // after 5 s, and a stopped rollback or delete would leave half a change.
+    const gone = name === 'improve' || name === 'reply-image' ? new AbortController() : undefined
     if (gone) res.on('close', () => { if (!res.writableFinished) gone.abort() })
     // A reply image's slot is free when its relay ended and the answer left (or the phone went): both hold the bytes.
     let done = () => {}

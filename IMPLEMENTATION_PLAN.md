@@ -219,6 +219,31 @@ test/*.mjs, test/fixtures/*.json, package.json (test:all), .gitignore, IMPLEMENT
   - Last passing: `npm test` exit 0; iOS 132 tests, 2 skipped, 0 failures (simulator A5766181); browser-reply-images and
     browser-reply-pages PASS on 0.2.0-rc.2, 0.2.1-rc.2, 0.2.2-rc.5 (TMPDIR=~/Library/Caches/cp-tether-img-20261128/t).
   - Next: review round 6 (review-guard + security-audit, separate subagents, default model), then steps 4-7.
+- 2026-11-28 15:1x: review round 6 on 0d4743b6. review-guard-r6: P1 0, P2 0, P3 0, P4 1 (route doc said "written and
+  real path" stay inside; the code checks the real path). security-r6: P1 0, P2 0, P3 1 (R6-1: an image request
+  pipelined behind an unread answer has no socket, so no timer frees its slot), P4 1 (R6-2: bytes that come in also reset
+  the idle timer). All fixed in 49430469: `if (!res.socket) return req.socket.destroy()` before the slot; a total limit
+  `imageStall + bytes / imageRate` (16 KiB/s); doc text. Tests red on 0d4743b6 and with each fix removed (copies).
+  - The merge of origin/main 4ec02493 stopped then: Auto review denied a word-merge script for the docs and a
+    `git merge --abort` (data loss).
+- CHECKPOINT 2026-11-30 09:2x (Furkan's written approval, Assistant chat 2026-11-30: "Tether main çakışmaları elle ya da
+  betikle çözülsün … review temizse main'e push"):
+  - 6c645434: merge of origin/main 4ec02493, both sides kept: Core.swift `Line` has `joined` (branch) and `interrupted`
+    (main); package.json test:all both tests; quiet-replies.json `hushed` main's 5 rows + the image row;
+    docs/features.json assistantReplyCards llms and tether/FEATURES.md assistantReplyCards row: main's line + the branch's
+    reply-image edits (exact string edits, checked: merged-vs-main = branch-vs-base); READMEs and llms.txt by
+    build:readme; this plan: both sections. 078e2002: merge of origin/main 8ca1ed48, no conflict.
+  - Last passing (078e2002): `npm test` exit 0; iOS 134 tests, 2 skipped, 0 failures (simulator A5766181,
+    testDamonQuietTurnScreen passed); browser-reply-images and browser-reply-pages PASS on 0.2.0-rc.2, 0.2.1-rc.2,
+    0.2.2-rc.5. `GET //` test: red on a copy of origin/main's server.mjs (ERR_INVALID_URL), green on the branch.
+  - review-guard-r7 (078e2002): P1 0, P2 0, P3 0, P4 2. (1) A reply-image request whose phone went stayed open to dsh,
+    so its slot stayed taken until dsh answered: fixed in server.mjs (`gone` AbortController also for reply-image; the
+    route changes nothing, tether/AGENTS.md allows the abort); tether-gateway 40/40 pass. Its new gateway test (hold two
+    Host answers, abort both phones, the third reaches dsh) was DENIED by Auto review (the reviewer text says the work is
+    authorized, but the call did not run): OPEN. (2) This checkpoint: done here.
+  - Open steps: the review-7 test (needs a new approval that names the test edit), npm test, review-guard round 8 on the
+    final diff, merge --no-ff into main (main worktree), npm test, push main, CI. Keep the branch, the worktree and
+    ~/Library/Caches/cp-tether-img-20261128.
 
 # Kararlar: "third eye" suggestion cards (branch feat/decisions-window-suggestion-cards, 2026-11-27)
 
