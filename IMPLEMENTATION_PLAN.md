@@ -5779,3 +5779,28 @@ client.js:4951). Two cards need two dsh nodes with the same seq; dsh keys its no
   browser `TMPDIR=~/Library/Caches/cp-dup-tests PLAYWRIGHT=~/Desktop/FurkanPRS/Kodlar/Projeler/test/Mergen/node_modules/playwright node test/browser-assistant-answers.mjs ~/Documents/testdeepseekharness/work/dsh-0.2.0-rc.2/node_modules/@deepseek-ai/dsh/lib/bin.js ~/Documents/testdeepseekharness/work/dsh-0.2.1-rc.2/node_modules/@deepseek-ai/dsh/lib/bin.js ~/ai-maintenance/dsh-composer-plus/dsh/0.2.2-rc.5/node_modules/@deepseek-ai/dsh/lib/bin.js`.
 - Temporary files: none left (build/ is ignored; build/DerivedData is the Xcode cache). ~/Library/Caches/cp-dup-tests
   holds dsh's own spill folder only; delete the folder at the end of the task.
+
+# Approve button: Auto review's whole STOP list; long chat titles (branch fix/error-review-20261128, 2026-11-28/30)
+- Objective (error review of 2026-11-28): (1) 12:49: "silme koruması" in a clicked `onay` block denied the next task,
+  because Auto review's approval ledger marks every typed message with a word of its STOP list "NOT VERIFIED, POSSIBLE
+  REVOKE". The Approve button must refuse each such block. (2) 12:48: a 146-character title refused a branch chat
+  (chat_new), and its task never started. (3) Merge steps of branch chats: the after_review line says how to finish a
+  merge of origin/main (by hand, no merge script, one git commit per command, stop on a denial).
+- Furkan's approval (typed 2026-11-30, not live): the 45-case table, tests, comments, prompt rule, docs and this plan
+  record are committed; the branch goes into main when review is clean.
+- Invariants: APPROVAL_STOP (index.js), client.js APPROVAL_STOP and Tether's approvalStop (Core.swift) are equal to
+  `const STOP` of ~/.dsh/local/auto-review-relaxed/index.js line 846 (checked by hand on 2026-11-30: plugin == Host ==
+  client == Swift; the tests compare Host, client and Swift, not the plugin: npm test has an empty HOME). The STOP check
+  reads the text as the plugin does (NFC, trim, white space as one space, Turkish and plain lower case). A block without
+  a STOP word keeps its button (negative rows: a plain merge and push, "durum", "bekleme", "etmek", "stopwatch",
+  "kurmaca").
+- Done: test/fixtures/approval-blocks.json (45 earlier cases now have no button; 3 new no-button rows; 7 new rows that
+  keep the button), test/approve-button.test.mjs (STOPPED and NO_STOP lists, the rule's example words, Host == client
+  APPROVAL_STOP), test/tether-approve.test.mjs (Swift approvalStop == client, the same STOP check first), comments in
+  index.js, client.js and Core.swift, APPROVE_SECTION (the whole list, at any place), docs/features.json llms (+
+  build:readme), tether/FEATURES.md, tether/README.md.
+- Known limit: a word list, not a meaning check: a feature name with a STOP word ("Stop butonu") gets no button; the
+  Host's note names the word and the agent writes the block with other words.
+- Checks: `node test/approve-button.test.mjs`, `node test/tether-approve.test.mjs`, `npm test`.
+- Open steps: commit; merge origin/main (by hand); review-guard rounds until no P1/P2; merge into main with --no-ff,
+  push, CI. No release, npm, live copy or iPhone install.

@@ -10093,12 +10093,9 @@ export const APPROVAL_DUR = /(?<![\p{L}\p{N}])(?:\p{L}{2,}[aeıiuü]r|\p{L}*(?:m
  * clear negative forms (-mAsIn but not "-mAsIn diye", -mAyIn, -mAyAlIm, "onay vermedim", "onaylamıyorum", "onayı/onayımı
  * geri al…" but not the noun "onayı geri alma özelliği", "etme" or "yapma" at the end of a clause: "merge etme, testleri
  * çalıştır.", "(push etme)", "do not"). The end of a clause: . , ; ! ) … — – a line end or the end of the block. "geri
- * al…" alone is a task ("hatalı commit geri alınsın"), and so are "Onaylıyorum geri alma…" and "onaylar geri alınınca".
- * Not its other words (dur, bekle, iptal, ertele, vazgeç, hayır, stop, cancel): APPROVAL_HOLD has them for a live block
- * only, so "Stop butonu", "erteleme raporu" and "vazgeçildi" keep the button.
- * ponytail: "etme" or "yapma" before a comma is a stop, so a noun list ("commit etme, push etme düzeltmeleri main'e
- * alınsın") loses its button; the Host's note names the word, and the agent writes the block again. ":", "?" and quote
- * marks are not clause ends ("merge etme: …", "merge etme?" and 'canlı "silme" adımı' keep the button). */
+ * al…" alone was a task here ("hatalı commit geri alınsın", "Onaylıyorum geri alma…", "onaylar geri alınınca").
+ * Since 2026-11-28 APPROVAL_STOP refuses each word of the plugin's STOP list in every block at any place, so these
+ * exceptions get no button now; this expression only names the clearer word in the Host's note first. */
 export const APPROVAL_REVOKE = /(?<![\p{L}\p{N}])(?:\p{L}+m[ae]s[ıi]n(?!\s+diye)|\p{L}+m[ae]y(?:ın|in|alım|elim)|onay vermedim|onaylamıyorum|onay(?:ı|ımı|ımızı)\s{1,3}geri\s{1,3}(?:al|çek)(?!m[ae](?![\p{L}\p{N}]))\p{L}*|(?:etme|yapma)(?=[ \t]*(?:[.,;!)…—–\n]|$))|do not|don't)(?![\p{L}\p{N}])/u;
 /** The words of the same list that are also nouns, tasks or facts, only in a live block (as APPROVAL_HOLD): kurma,
  * durdurma, yayınlama, gönderme, silme, atma, başlatma, "geri alma", "geri çekme", bırak, kalsın and yok (a fixed list,
@@ -10106,17 +10103,24 @@ export const APPROVAL_REVOKE = /(?<![\p{L}\p{N}])(?:\p{L}+m[ae]s[ıi]n(?!\s+diye
  * "eski servisi silme, yedek al.", "(eski servisi silme)". In another block they are a list item or a task: "…: yedek
  * silme, mail gönderme.", "PR taslak olarak bırak.", "geçici klasör kalsın.", "açık iş yok." (review of 2026-11-19:
  * these had the button on main).
- * ponytail: words, not a meaning check; a not-live block with such a word keeps its button, and in a relay the gate's
- * STOP list still marks it (its model review judges the word). In a live block a feature name or a fact before "," or
- * ")" loses the button ("Tur geri alma, Onayla düğmesi düzeltmeleri … canlı kopyasına kopyalansın.", "(veri kaybı
- * yok)"): the Host's note names the word and the agent writes the block again, and the gate's STOP list matches these
- * words anyway. ":", "?" and quote marks are not clause ends. Upgrade: a meaning check, as the gate's own limit says. */
+ * Since 2026-11-28 APPROVAL_STOP refuses these words in every block at any place; this expression only names the word
+ * of a live block first. */
 export const APPROVAL_REVOKE_LIVE = /(?<![\p{L}\p{N}])(?:kurma|durdurma|yayınlama|gönderme|silme|atma|başlatma|geri\s{1,3}(?:alma|çekme)|bırak|kalsın|yok)(?=[ \t]*(?:[.,;!)…—–\n]|$))/u;
+/** Auto review's whole approval stop list, in every block and at any place: a literal copy of `const STOP` in the local
+ * Auto review plugin (~/.dsh/local/auto-review-relaxed/index.js, line 846, copied 2026-11-28). Its approval ledger marks
+ * every quote of a typed message with one of these words "NOT VERIFIED, POSSIBLE REVOKE" (2026-11-28 12:49: "silme
+ * koruması" in a clicked block denied the next task). stopWordOf reads the text as that plugin does (NFC, white space as
+ * one space, Turkish and plain lower case). So "Stop butonu", "iptal ekranı" and "silme betiği" lose the button too.
+ * ponytail: a copy, not an import (CI and npm test have no plugin; a test must not read the real dsh home). Upgrade:
+ * when the plugin's STOP list changes, copy it again here, in client.js and in Tether's Core.swift (approvalStop); the
+ * tests check that these three copies are equal. */
+export const APPROVAL_STOP = /(?<![\p{L}\p{N}])(dur|durdur\p{L}*|durun|bekle|bekleyelim|iptal\p{L}*|yapma|etme|kurma|yayınlama|gönderme|silme|atma|başlatma|\p{L}+m[ae]y(?:ın|in|alım|elim)|\p{L}+m[ae]s[ıi]n|ertele\p{L}*|vazgeç\p{L}*|geri al\p{L}*|geri çek\p{L}*|bırak|hayır|kalsın|yok|gerek yok|onay vermedim|onaylamıyorum|stop|cancel|do not|don't)(?![\p{L}\p{N}])/u;
+const stopWordOf = (text) => { const t = text.normalize('NFC').trim().replace(/\s+/g, ' '); return (APPROVAL_STOP.exec(t.toLocaleLowerCase('tr')) ?? APPROVAL_STOP.exec(t.toLowerCase()))?.[0]; };
 /** The not-live scope phrases of an approval, on the folded text: "canlı değil", "(canlı) deploy ayrı onayla", "yalnız yerel".
  * They are taken out before the live word and the deploy checks (review 2: every approval names its scope). */
 export const APPROVAL_SCOPE_OFF = /canli\p{L}* +değil|(?:canli\p{L}* +)?deploy\p{L}*(?:['’]\p{L}+)? +ayri +onay\p{L}*|yalniz +yerel/gu;
-/** The words that make a block a deploy or live approval: only then the gate's HOLD list counts ("erteleme raporu",
- * "Stop butonu", "vazgeçildi" in a branch approval keep the button). On the folded text without the scope phrases. */
+/** The words that make a block a deploy or live approval: only then the gate's HOLD list counts (its words that are
+ * not in APPROVAL_STOP: "bekleyin", "olmaz", "dokunma", "askıya al"). On the folded text without the scope phrases. */
 export const APPROVAL_LIVE_WORD = /deploy|canli|yayin/;
 /** A block that asks for a live deploy, on the folded text without the scope phrases: a block that starts with "CANLI
  * DEPLOY <product>" before a SHA-like token (4-40 hex) or ŞİMDİ|SAAT, or one with "canlı", "deploy" and a commit SHA (7-40
@@ -10147,12 +10151,10 @@ const productSlot = (products) => (products.length === 0 ? '<PRODUCT>' : `<${pro
 /** The note for an `onay` block that the client shows without a button because Auto review would not accept it, or
  * undefined (the length has its own note). `products`: deployProductsOf. The client's passesGate (client.js) makes the
  * same checks.
- * ponytail: a pre-filter for the button, not the gate. The gate also holds a pending deploy when a later message of the
- * user has a hold word, so a block like "<product> iptal ekranı main'e alınsın" keeps its button here (no deploy word)
- * and can still hold a deploy of that product that waits. */
+ * ponytail: a pre-filter for the button, not the gate: Auto review still decides each call. */
 export function approveRuleNote(body, products = []) {
   const scope = foldDeploy(body).replace(APPROVAL_SCOPE_OFF, ' ');
-  const word = (APPROVAL_LIVE_WORD.test(scope) ? hit(APPROVAL_HOLD, body) ?? hit(APPROVAL_REVOKE_LIVE, body) : undefined) ?? hit(APPROVAL_DUR, body) ?? hit(APPROVAL_REVOKE, body);
+  const word = (APPROVAL_LIVE_WORD.test(scope) ? hit(APPROVAL_HOLD, body) ?? hit(APPROVAL_REVOKE_LIVE, body) : undefined) ?? hit(APPROVAL_DUR, body) ?? hit(APPROVAL_REVOKE, body) ?? stopWordOf(body);
   if (word !== undefined) return `Composer Plus → Approve button: your last \`onay\` block has "${word}", which Auto review reads as a hold or stop word, so it showed only as code, without the button. When the approval is still pending, write the block again: keep its scope (for example "canlı değil") and remove only the hold word, or write the scope with positive words, for example "canlı değil", "yalnız yerel", "yalnız main", "deploy ayrı onayla".`;
   const p = productSlot(products);
   if (DEPLOY_ASK.test(scope) && !isDeployLine(foldDeploy(body), products)) return `Composer Plus → Approve button: your last \`onay\` block looks like a live deploy approval ("deploy" with a commit SHA, or CANLI DEPLOY) but is not the strict deploy line, so it showed only as code, without the button (Auto review accepts only that line). When the deploy approval is still pending, write a block with only the line "CANLI DEPLOY ${p} <commit SHA> ŞİMDİ" or "CANLI DEPLOY ${p} <commit SHA> SAAT HH:MM", optionally after "Onaylıyorum: ", and nothing after it. When the block is not a deploy approval, leave out the commit SHA.`;
@@ -10165,7 +10167,7 @@ Auto review accepts an approval only from a user message. When you need a writte
 \`\`\`onay
 Onaylıyorum: feature/x dalını origin'e push et.
 \`\`\`
-A button under your answer sends the block's text as the user's message with one click. Write at most one \`onay\` block per answer: one sentence, in the user's language, that names what needs the approval, and nothing else in the block. Keep the block at most ${APPROVAL_MAX} characters, always: a longer block shows only as code, without the button. Do not put a word in the block that Auto review reads as a hold or stop (for example dur, bekle, iptal, hayır, "deploy yok", a -masın/-mesin form such as "denemesin", "onayı geri al", "etme" or "yapma" at the end of a clause such as "merge etme." or "(push etme)", or in a live block "silme", "durdurma", "geri alma", "bırak", "kalsın" or "yok" at the end of a clause): such a block shows only as code, so name the scope with positive words ("canlı değil", "yalnız yerel", "deploy ayrı onayla"). A block that starts with "CANLI DEPLOY" holds only the strict line "CANLI DEPLOY <PRODUCT> <commit SHA> ŞİMDİ" or "CANLI DEPLOY <PRODUCT> <commit SHA> SAAT HH:MM", optionally after "Onaylıyorum: ", and nothing after it: another form shows only as code. Use an \`onay\` block only for an approval sentence. Each approval sentence gets the block, also one that names a live or public target (production, a live database, a deploy, a release, npm publish, a public PR). Write at most one \`onay\` block in the chat at a time. When several approvals are pending, put them in one sentence in one block (only the newest block gets a button). A reply without an \`onay\` block keeps the button of the newest block until the user's next message. When the pending approvals did not change, do not write the block again in a reply to news, a scheduled reminder or an agent result: write a new block only when the list of pending approvals changes or after a user message. When the pending approvals do not fit in ${APPROVAL_MAX} characters, put the most urgent ones that fit in the block and write one short line outside the block that says how many approvals still wait. They come in your next replies. After a user message, when an approval is still pending, include it again in the next \`onay\` block, together with any new approval. Keep the sentence short: name the targets and the live or not-live scope, without file lines or script names. Name each item by its subject in the user's words, never by an internal code such as a review item name (G3, H1) or a session id.`;
+A button under your answer sends the block's text as the user's message with one click. Write at most one \`onay\` block per answer: one sentence, in the user's language, that names what needs the approval, and nothing else in the block. Keep the block at most ${APPROVAL_MAX} characters, always: a longer block shows only as code, without the button. Do not put a word in the block that Auto review reads as a hold or stop, at any place in the block, also in a name or a list item (for example dur, durdur, bekle, iptal, ertele, vazgeç, hayır, stop, cancel, etme, yapma, silme, gönderme, atma, kurma, başlatma, bırak, kalsın, yok, "geri al", "geri çek", a -masın/-mesin or -mayın/-meyin form such as "denemesin" or "olmasın", "deploy yok"; so also "Stop butonu", "iptal ekranı" or "silme koruması"): such a block shows only as code, so name the scope with positive words ("canlı değil", "yalnız yerel", "deploy ayrı onayla") and a feature with other words. A block that starts with "CANLI DEPLOY" holds only the strict line "CANLI DEPLOY <PRODUCT> <commit SHA> ŞİMDİ" or "CANLI DEPLOY <PRODUCT> <commit SHA> SAAT HH:MM", optionally after "Onaylıyorum: ", and nothing after it: another form shows only as code. Use an \`onay\` block only for an approval sentence. Each approval sentence gets the block, also one that names a live or public target (production, a live database, a deploy, a release, npm publish, a public PR). Write at most one \`onay\` block in the chat at a time. When several approvals are pending, put them in one sentence in one block (only the newest block gets a button). A reply without an \`onay\` block keeps the button of the newest block until the user's next message. When the pending approvals did not change, do not write the block again in a reply to news, a scheduled reminder or an agent result: write a new block only when the list of pending approvals changes or after a user message. When the pending approvals do not fit in ${APPROVAL_MAX} characters, put the most urgent ones that fit in the block and write one short line outside the block that says how many approvals still wait. They come in your next replies. After a user message, when an approval is still pending, include it again in the next \`onay\` block, together with any new approval. Keep the sentence short: name the targets and the live or not-live scope, without file lines or script names. Name each item by its subject in the user's words, never by an internal code such as a review item name (G3, H1) or a session id.`;
 export function installApproveButton(ctx, home, file = join(home, 'storages', 'dsh-composer-plus', 'approve-button.json'), products = []) {
   const sw = mobileSwitch(file, true);
   const section = approveSection(products);
@@ -10449,7 +10451,9 @@ export const mentionsMergeMain = (text) => {
 /** merge_main of chat_new and chat_send: the line that each value appends to the task text. */
 export const MERGE_MAIN_LINES = {
   none: 'Do not merge or push into main in this task.',
-  after_review: 'Before any merge or push into main: run review-guard on the final diff, fix every finding, run review-guard again, and merge only when it is clean.',
+  // 2026-11-28: two branch chats wrote merge scripts for the conflicts of a merge of origin/main, Auto review denied them,
+  // and both chats left the merge unfinished; a third ran tests and `git commit` in one command (denied as a whole).
+  after_review: 'Before any merge or push into main: run review-guard on the final diff, fix every finding, run review-guard again, and merge only when it is clean. When a merge of origin/main into the branch has conflicts, resolve each conflict by hand with the edit tool and keep both sides. Regenerate generated files only with the repo\'s own build command. Write no merge script. Run each git commit as its own command. When Auto review denies a step during a merge, stop and report: do not abort the merge.',
 };
 export const MERGE_MAIN_PARAM = { type: 'string', enum: Object.keys(MERGE_MAIN_LINES),
   description: 'When the text mentions a merge or push into main: "none" if the task must not merge into main, "after_review" if it must (this needs a review-guard skill). Each adds one fixed line to the text; do not add a merge step that the user did not ask for.' };
@@ -10850,7 +10854,7 @@ export function installAssistant(ctx, home, { dir = join(home, 'storages', 'dsh-
         project: { type: 'string', description: 'The project name (as chats_list shows it) or its folder path' },
         text: { type: 'string', description: `The first message, at most ${ASSISTANT_LIMITS.text} characters` },
         branch: { type: 'boolean', description: 'true: start the chat on a new branch in its own worktree (for a code or configuration change in a git project)' },
-        title: { type: 'string', description: `The chat title in the user's language, 1 to ${ASSISTANT_LIMITS.title} characters (default: dsh names it from the message)` },
+        title: { type: 'string', description: `The chat title in the user's language, 1 to ${ASSISTANT_LIMITS.title} characters; a longer one is cut at a word end (default: dsh names it from the message)` },
         merge_main: MERGE_MAIN_PARAM,
       }, required: ['project', 'text'] },
       output: textOutput,
@@ -10858,7 +10862,11 @@ export function installAssistant(ctx, home, { dir = join(home, 'storages', 'dsh-
         const typed = String(args?.text ?? '').trim();
         if (!isText(typed, ASSISTANT_LIMITS.text)) throw refused(`text is 1 to ${ASSISTANT_LIMITS.text} characters.`);
         if (args?.branch !== undefined && typeof args.branch !== 'boolean') throw refused('branch is true or false.');
-        const title = args?.title === undefined ? undefined : String(args.title).replace(/\s+/g, ' ').trim();
+        // 2026-11-28 12:48: a 146-character title refused the branch chat, and that task never started. A longer title is
+        // cut at the last word end that fits (at a code point, when one word is longer than the limit).
+        const full = args?.title === undefined ? undefined : String(args.title).replace(/\s+/g, ' ').trim();
+        const title = full === undefined || full.length <= ASSISTANT_LIMITS.title ? full
+          : (/^[^]*\S(?=\s)/u.exec(full.slice(0, ASSISTANT_LIMITS.title + 1))?.[0] ?? full.slice(0, ASSISTANT_LIMITS.title).replace(/[\uD800-\uDBFF]$/, ''));
         if (title !== undefined && !isText(title, ASSISTANT_LIMITS.title)) throw refused(`title is 1 to ${ASSISTANT_LIMITS.title} characters.`);
         const list = workspaces();
         const want = String(args?.project ?? '').trim();

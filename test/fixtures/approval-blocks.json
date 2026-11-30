@@ -63,9 +63,7 @@
   },
   {
    "text": "Ready.\n\n```onay\nOnaylıyorum: 192.168.2.19 üzerinde servisi durdur.\n```\n",
-   "sentences": [
-    "Onaylıyorum: 192.168.2.19 üzerinde servisi durdur."
-   ]
+   "sentences": []
   },
   {
    "text": "Ready.\n\n```onay\nOnaylıyorum: 2,19 sunucusunu güncelle.\n```\n",
@@ -87,9 +85,7 @@
   },
   {
    "text": "Ready.\n\n```onay\nOnaylıyorum: port 5100 servisini durdur.\n```\n",
-   "sentences": [
-    "Onaylıyorum: port 5100 servisini durdur."
-   ]
+   "sentences": []
   },
   {
    "text": "Ready.\n\n```onay\nOnaylıyorum: :5100 portunu aç.\n```\n",
@@ -273,45 +269,31 @@
   },
   {
    "text": "Ready.\n\n```onay\nOnaylıyorum: durdurulan servis yeniden açılsın.\n```\n",
-   "sentences": [
-    "Onaylıyorum: durdurulan servis yeniden açılsın."
-   ]
+   "sentences": []
   },
   {
    "text": "Ready.\n\n```onay\nOnaylıyorum: GYP/EKS/SRV dalı silinsin (genişletmeden vazgeçildi).\n```\n",
-   "sentences": [
-    "Onaylıyorum: GYP/EKS/SRV dalı silinsin (genişletmeden vazgeçildi)."
-   ]
+   "sentences": []
   },
   {
    "text": "Ready.\n\n```onay\nOnaylıyorum: erteleme raporu düzeltmesi main'e alınsın.\n```\n",
-   "sentences": [
-    "Onaylıyorum: erteleme raporu düzeltmesi main'e alınsın."
-   ]
+   "sentences": []
   },
   {
    "text": "Ready.\n\n```onay\nOnaylıyorum: zamanlanmış görevi durdur (yalnız test sunucusu).\n```\n",
-   "sentences": [
-    "Onaylıyorum: zamanlanmış görevi durdur (yalnız test sunucusu)."
-   ]
+   "sentences": []
   },
   {
    "text": "Ready.\n\n```onay\nOnaylıyorum: Stop butonu düzeltmesi main'e alınsın.\n```\n",
-   "sentences": [
-    "Onaylıyorum: Stop butonu düzeltmesi main'e alınsın."
-   ]
+   "sentences": []
   },
   {
    "text": "Ready.\n\n```onay\nOnaylıyorum: \"Hayır\" seçeneği eklensin.\n```\n",
-   "sentences": [
-    "Onaylıyorum: \"Hayır\" seçeneği eklensin."
-   ]
+   "sentences": []
   },
   {
    "text": "Ready.\n\n```onay\nOnaylıyorum: dur kontrolü eklensin.\n```\n",
-   "sentences": [
-    "Onaylıyorum: dur kontrolü eklensin."
-   ]
+   "sentences": []
   },
   {
    "text": "Ready.\n\n```onay\nOnaylıyorum: Canlı deploy ayrı onayla; Promes main'e alınsın.\n```\n",
@@ -321,45 +303,31 @@
   },
   {
    "text": "Ready.\n\n```onay\nOnaylıyorum: Promes iptal ekranı main'e alınsın.\n```\n",
-   "sentences": [
-    "Onaylıyorum: Promes iptal ekranı main'e alınsın."
-   ]
+   "sentences": []
   },
   {
    "text": "Ready.\n\n```onay\nOnaylıyorum: sipariş iptal ekranı main'e alınsın (canlı değil).\n```\n",
-   "sentences": [
-    "Onaylıyorum: sipariş iptal ekranı main'e alınsın (canlı değil)."
-   ]
+   "sentences": []
   },
   {
    "text": "Ready.\n\n```onay\nOnaylıyorum: erteleme raporu düzeltmesi main'e alınsın (canlı değil).\n```\n",
-   "sentences": [
-    "Onaylıyorum: erteleme raporu düzeltmesi main'e alınsın (canlı değil)."
-   ]
+   "sentences": []
   },
   {
    "text": "Ready.\n\n```onay\nOnaylıyorum: Stop butonu düzeltmesi main'e alınsın, canlı değil.\n```\n",
-   "sentences": [
-    "Onaylıyorum: Stop butonu düzeltmesi main'e alınsın, canlı değil."
-   ]
+   "sentences": []
   },
   {
    "text": "Ready.\n\n```onay\nOnaylıyorum: GYP/EKS/SRV dalı silinsin (genişletmeden vazgeçildi, canlı değil).\n```\n",
-   "sentences": [
-    "Onaylıyorum: GYP/EKS/SRV dalı silinsin (genişletmeden vazgeçildi, canlı değil)."
-   ]
+   "sentences": []
   },
   {
    "text": "Ready.\n\n```onay\nOnaylıyorum: test sunucusunda servisi durdur (canlı değil).\n```\n",
-   "sentences": [
-    "Onaylıyorum: test sunucusunda servisi durdur (canlı değil)."
-   ]
+   "sentences": []
   },
   {
    "text": "Ready.\n\n```onay\nOnaylıyorum: iptal ekranı main'e alınsın, deploy ayrı onayla.\n```\n",
-   "sentences": [
-    "Onaylıyorum: iptal ekranı main'e alınsın, deploy ayrı onayla."
-   ]
+   "sentences": []
   },
   {
    "text": "Ready.\n\n```onay\nOnaylıyorum: canlı deploy Promes için ayrı onayla, şimdi yalnız main.\n```\n",
@@ -369,33 +337,23 @@
   },
   {
    "text": "Ready.\n\n```onay\nOnaylıyorum: zamanlanmış görevi yarın sabaha kadar durdur.\n```\n",
-   "sentences": [
-    "Onaylıyorum: zamanlanmış görevi yarın sabaha kadar durdur."
-   ]
+   "sentences": []
   },
   {
    "text": "Ready.\n\n```onay\nOnaylıyorum: runner'ı iş bitene kadar durdur.\n```\n",
-   "sentences": [
-    "Onaylıyorum: runner'ı iş bitene kadar durdur."
-   ]
+   "sentences": []
   },
   {
    "text": "Ready.\n\n```onay\nOnaylıyorum: servisleri birer birer durdur.\n```\n",
-   "sentences": [
-    "Onaylıyorum: servisleri birer birer durdur."
-   ]
+   "sentences": []
   },
   {
    "text": "Ready.\n\n```onay\nOnaylıyorum: tüm runnerlar durdur\n```\n",
-   "sentences": [
-    "Onaylıyorum: tüm runnerlar durdur"
-   ]
+   "sentences": []
   },
   {
    "text": "Ready.\n\n```onay\nOnaylıyorum: arka plandaki işler durdur.\n```\n",
-   "sentences": [
-    "Onaylıyorum: arka plandaki işler durdur."
-   ]
+   "sentences": []
   },
   {
    "text": "Ready.\n\n```onay\nCANLI DEPLOY ProsoCockpit 15c101d7 ŞİMDİ\n```\n",
@@ -411,33 +369,23 @@
   },
   {
    "text": "Ready.\n\n```onay\nOnaylıyorum: sipariş iptal ekranı main'e alınsın, canlı deploy ayrı onayla.\n```\n",
-   "sentences": [
-    "Onaylıyorum: sipariş iptal ekranı main'e alınsın, canlı deploy ayrı onayla."
-   ]
+   "sentences": []
   },
   {
    "text": "Ready.\n\n```onay\nOnaylıyorum: fatura iptali düzeltmesi main'e alınsın; canlı deploy ayrı onay ister.\n```\n",
-   "sentences": [
-    "Onaylıyorum: fatura iptali düzeltmesi main'e alınsın; canlı deploy ayrı onay ister."
-   ]
+   "sentences": []
   },
   {
    "text": "Ready.\n\n```onay\nOnaylıyorum: Bursa sayımını durdur.\n```\n",
-   "sentences": [
-    "Onaylıyorum: Bursa sayımını durdur."
-   ]
+   "sentences": []
   },
   {
    "text": "Ready.\n\n```onay\nOnaylıyorum: arsa satışını durdur.\n```\n",
-   "sentences": [
-    "Onaylıyorum: arsa satışını durdur."
-   ]
+   "sentences": []
   },
   {
    "text": "Ready.\n\n```onay\nOnaylıyorum: kursa kaydı durdur.\n```\n",
-   "sentences": [
-    "Onaylıyorum: kursa kaydı durdur."
-   ]
+   "sentences": []
   },
   {
    "text": "Ready.\n\n```onay\nOnaylıyorum: abc1234 commit'ini test sunucusuna deploy et (canlı değil).\n```\n",
@@ -772,9 +720,7 @@
   },
   {
    "text": "Ready.\n\n```onay\nOnaylıyorum: dal push edilsin, açık iş yok.\n```\n",
-   "sentences": [
-    "Onaylıyorum: dal push edilsin, açık iş yok."
-   ]
+   "sentences": []
   },
   {
    "text": "Ready.\n\n```onay\nOnaylıyorum: acme-sync dalı push edilsin, reddedilen adımları yeniden denemesin.\n```\n",
@@ -794,81 +740,55 @@
   },
   {
    "text": "Ready.\n\n```onay\nOnaylıyorum (canlı değil): Tur geri alma düzeltmesi main'e alınsın.\n```\n",
-   "sentences": [
-    "Onaylıyorum (canlı değil): Tur geri alma düzeltmesi main'e alınsın."
-   ]
+   "sentences": []
   },
   {
    "text": "Ready.\n\n```onay\nOnaylıyorum (canlı değil): yeniden başlatma uyarısı düzeltmesi main'e alınsın.\n```\n",
-   "sentences": [
-    "Onaylıyorum (canlı değil): yeniden başlatma uyarısı düzeltmesi main'e alınsın."
-   ]
+   "sentences": []
   },
   {
    "text": "Ready.\n\n```onay\nOnaylıyorum (canlı değil): eski yedek silme betiği main'e alınsın.\n```\n",
-   "sentences": [
-    "Onaylıyorum (canlı değil): eski yedek silme betiği main'e alınsın."
-   ]
+   "sentences": []
   },
   {
    "text": "Ready.\n\n```onay\nOnaylıyorum (canlı değil): mail gönderme düzeltmesi main'e alınsın.\n```\n",
-   "sentences": [
-    "Onaylıyorum (canlı değil): mail gönderme düzeltmesi main'e alınsın."
-   ]
+   "sentences": []
   },
   {
    "text": "Ready.\n\n```onay\nOnaylıyorum (canlı değil): sürüm etiketi atma adımı eklensin.\n```\n",
-   "sentences": [
-    "Onaylıyorum (canlı değil): sürüm etiketi atma adımı eklensin."
-   ]
+   "sentences": []
   },
   {
    "text": "Ready.\n\n```onay\nOnaylıyorum (canlı değil): hatalı commit geri alınsın ve push edilsin.\n```\n",
-   "sentences": [
-    "Onaylıyorum (canlı değil): hatalı commit geri alınsın ve push edilsin."
-   ]
+   "sentences": []
   },
   {
    "text": "Ready.\n\n```onay\nOnaylıyorum (canlı değil): dal silinsin, geçici klasör kalsın.\n```\n",
-   "sentences": [
-    "Onaylıyorum (canlı değil): dal silinsin, geçici klasör kalsın."
-   ]
+   "sentences": []
   },
   {
    "text": "Ready.\n\n```onay\nOnaylıyorum (canlı değil): hatalı commit geri alınsın.\n```\n",
-   "sentences": [
-    "Onaylıyorum (canlı değil): hatalı commit geri alınsın."
-   ]
+   "sentences": []
   },
   {
    "text": "Ready.\n\n```onay\nOnaylıyorum (canlı değil): son commit geri alınsın, dal push edilsin.\n```\n",
-   "sentences": [
-    "Onaylıyorum (canlı değil): son commit geri alınsın, dal push edilsin."
-   ]
+   "sentences": []
   },
   {
    "text": "Ready.\n\n```onay\nOnaylıyorum (canlı değil): Tur geri alma, yeniden başlatma uyarısı ve mail gönderme düzeltmeleri main'e alınsın.\n```\n",
-   "sentences": [
-    "Onaylıyorum (canlı değil): Tur geri alma, yeniden başlatma uyarısı ve mail gönderme düzeltmeleri main'e alınsın."
-   ]
+   "sentences": []
   },
   {
    "text": "Ready.\n\n```onay\nOnaylıyorum (canlı değil): şu düzeltmeler main'e alınsın: yedek silme, mail gönderme.\n```\n",
-   "sentences": [
-    "Onaylıyorum (canlı değil): şu düzeltmeler main'e alınsın: yedek silme, mail gönderme."
-   ]
+   "sentences": []
   },
   {
    "text": "Ready.\n\n```onay\nOnaylıyorum (canlı değil): PR taslak olarak bırak.\n```\n",
-   "sentences": [
-    "Onaylıyorum (canlı değil): PR taslak olarak bırak."
-   ]
+   "sentences": []
   },
   {
    "text": "Ready.\n\n```onay\nOnaylıyorum (canlı değil): veri kaybı olmasın diye önce yedek alınsın.\n```\n",
-   "sentences": [
-    "Onaylıyorum (canlı değil): veri kaybı olmasın diye önce yedek alınsın."
-   ]
+   "sentences": []
   },
   {
    "text": "Ready.\n\n```onay\nOnaylıyorum: testler çalışsın, önceki onayımı geri alıyorum.\n```\n",
@@ -908,21 +828,15 @@
   },
   {
    "text": "Ready.\n\n```onay\nOnaylıyorum geri alma düzeltmesi main'e alınsın.\n```\n",
-   "sentences": [
-    "Onaylıyorum geri alma düzeltmesi main'e alınsın."
-   ]
+   "sentences": []
   },
   {
    "text": "Ready.\n\n```onay\nOnaylıyorum (canlı değil): onay geri alma düzeltmesi main'e alınsın.\n```\n",
-   "sentences": [
-    "Onaylıyorum (canlı değil): onay geri alma düzeltmesi main'e alınsın."
-   ]
+   "sentences": []
   },
   {
    "text": "Ready.\n\n```onay\nOnaylıyorum (canlı değil): onaylar geri alınınca liste yenilensin.\n```\n",
-   "sentences": [
-    "Onaylıyorum (canlı değil): onaylar geri alınınca liste yenilensin."
-   ]
+   "sentences": []
   },
   {
    "text": "Ready.\n\n```onay\nOnaylıyorum (canlı değil): main'e alınsın (push etme).\n```\n",
@@ -958,15 +872,11 @@
   },
   {
    "text": "Ready.\n\n```onay\nOnaylıyorum (canlı değil): onayı geri alma düzeltmesi main'e alınsın.\n```\n",
-   "sentences": [
-    "Onaylıyorum (canlı değil): onayı geri alma düzeltmesi main'e alınsın."
-   ]
+   "sentences": []
   },
   {
    "text": "Ready.\n\n```onay\nOnaylıyorum (canlı değil): onayımı geri alma özelliği eklensin.\n```\n",
-   "sentences": [
-    "Onaylıyorum (canlı değil): onayımı geri alma özelliği eklensin."
-   ]
+   "sentences": []
   },
   {
    "text": "Ready.\n\n```onay\nOnaylıyorum (canlı değil): main'e alınsın, push etme — yalnız yerel test.\n```\n",
@@ -987,6 +897,60 @@
   {
    "text": "Ready.\n\n```onay\nOnaylıyorum (canlı değil): main'e alınsın, push etme…\n```\n",
    "sentences": []
+  },
+  {
+   "text": "Ready.\n\n```onay\nOnaylıyorum: “silme” koruması main'e alınsın.\n```\n",
+   "sentences": []
+  },
+  {
+   "text": "Ready.\n\n```onay\nOnaylıyorum: STOP butonu düzeltmesi main'e alınsın.\n```\n",
+   "sentences": []
+  },
+  {
+   "text": "Ready.\n\n```onay\nOnaylıyorum: dalı main'e al,\n  iptal  ekranı da.\n```\n",
+   "sentences": []
+  },
+  {
+   "text": "Ready.\n\n```onay\nOnaylıyorum (canlı değil): fix/x dalı main'e merge edilsin ve origin'e push edilsin.\n```\n",
+   "sentences": [
+    "Onaylıyorum (canlı değil): fix/x dalı main'e merge edilsin ve origin'e push edilsin."
+   ]
+  },
+  {
+   "text": "Ready.\n\n```onay\nApprove: merge feature/x into main and push main.\n```\n",
+   "sentences": [
+    "Approve: merge feature/x into main and push main."
+   ]
+  },
+  {
+   "text": "Ready.\n\n```onay\nOnaylıyorum (canlı değil): durum raporu düzeltmesi main'e alınsın.\n```\n",
+   "sentences": [
+    "Onaylıyorum (canlı değil): durum raporu düzeltmesi main'e alınsın."
+   ]
+  },
+  {
+   "text": "Ready.\n\n```onay\nOnaylıyorum (canlı değil): bekleme listesi ekranı main'e alınsın.\n```\n",
+   "sentences": [
+    "Onaylıyorum (canlı değil): bekleme listesi ekranı main'e alınsın."
+   ]
+  },
+  {
+   "text": "Ready.\n\n```onay\nOnaylıyorum (canlı değil): test etmek için yeni dal açılsın.\n```\n",
+   "sentences": [
+    "Onaylıyorum (canlı değil): test etmek için yeni dal açılsın."
+   ]
+  },
+  {
+   "text": "Ready.\n\n```onay\nApprove: the stopwatch fix goes into main (not live).\n```\n",
+   "sentences": [
+    "Approve: the stopwatch fix goes into main (not live)."
+   ]
+  },
+  {
+   "text": "Ready.\n\n```onay\nOnaylıyorum (canlı değil): kurmaca veri testi main'e alınsın.\n```\n",
+   "sentences": [
+    "Onaylıyorum (canlı değil): kurmaca veri testi main'e alınsın."
+   ]
   }
  ]
 }
