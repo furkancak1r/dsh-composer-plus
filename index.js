@@ -5572,7 +5572,7 @@ const removesWorktree = (place, own) => {
 /** The removals of a shell command: `{branch, worktree, odd, command}`. `branch`: git branch with d, D, m or M in a short
  * option group, --delete or --move (any prefix git accepts: --d, --mo); git push or send-pack with d in a short group,
  * --delete, --mirror (also --m), --prune, send-pack --stdin or a refspec with an empty source (:x, +:x); git update-ref
- * with -d, --stdin or a new value of only zeros; gh pr merge or close with d in a short group or --delete-branch; an
+ * with -d, --s… (each prefix of --stdin), --de… or a new value of only zeros; gh pr merge or close with d in a short group or --delete-branch; an
  * HTTP DELETE (gh api, curl, …) on a git/refs or /branches/ path, a GraphQL deleteRef, a branch rename path. git-branch,
  * git-push, … (git's own programs) count as git with that subcommand. `worktree`: git worktree remove or prune; git clean
  * with two f and d; rm with r (pwsh: any), rimraf, trash, mv, rmdir, Remove-Item and its aliases, or find with -delete
