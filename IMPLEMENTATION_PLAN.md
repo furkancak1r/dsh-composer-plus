@@ -5829,6 +5829,32 @@ client.js:4951). Two cards need two dsh nodes with the same seq; dsh keys its no
 - Last passing: `AUTO_REVIEW_PLUGIN=~/.dsh/local/auto-review-relaxed/index.js node test/approve-button.test.mjs`
   (2026-11-30 12:5x, the three copies equal the live plugin), `node test/tether-approve.test.mjs`,
   `node scripts/build-docs.mjs --check`, readme, readme-labels, feature-docs.
-- Open steps: npm test; commit; review-guard rounds on `git diff origin/main...HEAD` until a round has no P1/P2 (a
-  gate counts as security); git fetch, merge origin/main by hand if it moved; merge into main with --no-ff, push, CI.
-  No release, npm, live copy or iPhone install.
+- Committed f86485a7 (round 1 fixes); npm test exit 0 (one earlier run: assistant-bot timed out at its 3 s wait "a
+  quiet reply with a denied step is news"; the file is not in this diff; it passed alone twice and in the next full
+  npm test).
+- Review round 2 (review-guard-2, separate subagent, head f86485a7, `git diff origin/main...HEAD`): P1 0, P2 0, P3 4,
+  P4 5. Fixed in the next commit:
+  - P3 README limit note (13 languages): the live block is the block that still names deploy, canlı or yayın after
+    the not-live phrases are taken out.
+  - P3 docs/features.json Assistant llms: the after_review line text "combine the changes of both sides"
+    (build:readme wrote llms.txt).
+  - P3 the plugin's text form in tests: random words split STOP phrases ("geri" "alınsın", "do" "not"), NFD letters,
+    upper case that only the plain lower case reads ("IPTAL", "SILME", "GERI AL"); 6 fixed blocks; 3 fixture rows
+    (204 rows) for the Swift XCTests.
+  - P4 test comments of removed rules; a HOLD-only case in place of "canlı etkisi yok" (STOP refused it first).
+  - P4 ponytail example "güncelleme … olmaz" (a "deploy …" block always has a live word).
+  - P4 no private plugin path or line numbers in the comments of index.js and client.js (npm files).
+  - P4 tether/FEATURES.md and tether/README.md name the HOLD check in a live block.
+  - P4 tether-approve checks index.js for the old list names too.
+- OPEN QUESTION for Furkan (round 2, P3, not applied: it changes which blocks get a button): the plugin reads its HOLD
+  list in every message (deployGate holdAt/laterHold, hetznerGuard holdAt), the gate only in a live block. So a block
+  without a live word and with a HOLD word that is not in STOP ("testleri bekleyin", "onaylamadım", "şimdi olmaz")
+  keeps the button; a click can hold a deploy that waits or make a ham-SSH approval fail (both fail closed: a deny,
+  nothing unsafe passes). Option A (now, documented limit): keep it. Option B: HOLD in every block in the three copies,
+  fewer buttons (the fixture row "(canlı değil) … testleri bekleyin" loses its button).
+- Last passing (2026-11-30 14:1x, uncommitted round 2 fixes): approve-button (also with AUTO_REVIEW_PLUGIN = the live
+  plugin), tether-approve, assistant, readme, readme-labels, feature-docs, build-docs --check.
+- Open steps: Furkan's answer to the question above; then (B: change the three copies, the fixture row, the note, the
+  README notes) review-guard round 3 on `git diff origin/main...HEAD` until a round is clean; git fetch, merge
+  origin/main by hand if it moved; merge into main with --no-ff, push, CI. No release, npm, live copy or iPhone
+  install.

@@ -961,6 +961,18 @@
    "sentences": [
     "Onaylıyorum (canlı değil): dal push edilsin, testleri bekleyin."
    ]
+  },
+  {
+   "text": "Ready.\n\n```onay\nOnaylıyorum: hatalı commit geri\nalınsın.\n```\n",
+   "sentences": []
+  },
+  {
+   "text": "Ready.\n\n```onay\nOnaylıyorum: mail go\u0308nderme adımı eklensin.\n```\n",
+   "sentences": []
+  },
+  {
+   "text": "Ready.\n\n```onay\nOnaylıyorum: IPTAL ekranı main'e alınsın.\n```\n",
+   "sentences": []
   }
  ]
 }

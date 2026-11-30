@@ -30,7 +30,8 @@ for (const [name, sw] of [['APPROVAL_CHARS', 'approvalChars'], ['APPROVAL_HOLD',
   ['APPROVAL_LIVE_WORD', 'approvalLiveWord'], ['DEPLOY_ASK', 'deployAsk'], ['DEPLOY_LINE', 'deployLine']]) {
   assert.equal(swiftRe(sw), js[name].source.replaceAll('[^]', '[\\s\\S]'), `Tether's ${sw} = client.js ${name}`);
 }
-for (const gone of ['approvalDur', 'approvalRevoke', 'approvalRevokeLive', 'APPROVAL_DUR', 'APPROVAL_REVOKE']) assert.ok(!core.includes(gone) && !src.includes(gone), `no ${gone} left`);
+const host = read('index.js');
+for (const gone of ['approvalDur', 'approvalRevoke', 'approvalRevokeLive', 'APPROVAL_DUR', 'APPROVAL_REVOKE']) assert.ok(!core.includes(gone) && !src.includes(gone) && !host.includes(gone), `no ${gone} left`);
 // passesGate: the STOP list, then the HOLD list only in a live block, then the deploy line (the same order as the Mac).
 assert.ok(core.includes('if hits(approvalLiveWord, scope) && held(approvalHold) { return false }\n    return !hits(deployAsk, scope) || wholeMatch(deployLine, folded) != nil'), 'Tether: the live HOLD check and the deploy line');
 assert.ok(src.includes('if (APPROVAL_LIVE_WORD.test(scope) && held(APPROVAL_HOLD)) return false;\n      return !DEPLOY_ASK.test(scope) || isDeployLine(folded);'), 'client.js: the live HOLD check and the deploy line');

@@ -145,8 +145,7 @@ const HELD = [
   ['Onaylıyorum: testler çalışsın, ajan merge yapmasın.', 'yapmasın'], ['Onaylıyorum: canlı ayar değişsin, mail gönderme.', 'gönderme'],
   ['Onaylıyorum: testler çalışsın, önceki onayımı geri alıyorum.', 'geri alıyorum'], ['Onaylıyorum: canlı ayar değişsin, veri kaybı yok.', 'yok'],
   ['Onaylıyorum: canlı sunucu ayarı eski haliyle kalsın.', 'kalsın'], ['Onaylıyorum: canlı ayar değişsin, eski servisi bırak.', 'bırak'],
-  // Review of 41228c7: a clear stop at the end of a sentence in a not-live block, a -mA stop before a comma or a
-  // semicolon in a live block, and the revoke forms of "onay".
+  // Review of 41228c7: a stop at the end of a sentence, before a comma or a semicolon, and the revoke forms of "onay".
   ["Onaylıyorum (canlı değil): main'e alınsın, push etme.", 'etme'], ['Onaylıyorum: PR açılsın, merge etme.', 'etme'],
   ['Onaylıyorum (canlı değil): testler çalışsın, merge yapma.', 'yapma'],
   ['Onaylıyorum: canlı servis güncellensin, eski servisi silme, yedek al.', 'silme'], ['Onaylıyorum: canlı ayar değişsin; eski servisi silme; yedek al.', 'silme'],
@@ -158,7 +157,7 @@ const HELD = [
   ['Onaylıyorum (canlı değil): testler çalışsın; merge yapma; rapor yazılsın.', 'yapma'],
   ['Onaylıyorum: canlı servis güncellensin, eski servisi durdurma.', 'durdurma'], ['Onaylıyorum: canlı servis güncellensin, sorun çıkarsa geri alma.', 'geri alma'],
   ['Onaylıyorum: canlı servis güncellensin, eski sürümü geri çekme.', 'geri çekme'],
-  // Review of 85fe27f: "—" and "–" end a clause too.
+  // Review of 85fe27f: a stop before "—" or "…".
   ["Onaylıyorum (canlı değil): main'e alınsın, push etme — yalnız yerel test.", 'etme'], ['Onaylıyorum: canlı servis güncellensin, eski servisi silme — yedek al.', 'silme'],
   ["Onaylıyorum (canlı değil): main'e alınsın, push etme…", 'etme'],
 ];
@@ -204,8 +203,14 @@ for (const s of NO_STOP) {
   assert.deepEqual(sentences(block(s)), [s], `no STOP word: the button shows: ${s}`);
   assert.equal(approveRuleNote(s), undefined, `no note: ${s}`);
 }
-// "canlı … yok" is in the gate's HOLD list (APPROVAL_HOLD): no button.
-assert.deepEqual(sentences(block("Onaylıyorum (canlı değil): README düzeltmesi main'e alınsın, canlı etkisi yok.")), [], 'the HOLD list as before');
+// A HOLD word that is not in the STOP list: no button in a live block, the button in a block without a live word (after
+// the not-live phrases are taken out). The ponytail note at approveRuleNote names this limit.
+assert.deepEqual(sentences(block('Onaylıyorum: canlı deploy için testleri bekleyin.')), [], 'the HOLD list in a live block');
+assert.match(approveRuleNote('Onaylıyorum: canlı deploy için testleri bekleyin.'), /has "bekleyin"/);
+for (const s of ["Onaylıyorum (canlı değil): dal push edilsin, testleri bekleyin.", "Onaylıyorum: dal main'e alınsın, deploy ayrı onayla, testleri bekleyin."]) {
+  assert.deepEqual(sentences(block(s)), [s], `a HOLD word without a live word keeps the button: ${s}`);
+  assert.equal(approveRuleNote(s), undefined, `no note: ${s}`);
+}
 assert.equal(sentences(block("Onaylıyorum (canlı değil): commit etme, push etme düzeltmeleri main'e alınsın.")).length, 0, 'a noun list with "etme"');
 for (const s of ['Onaylıyorum: Tur geri alma, Onayla düğmesi düzeltmeleri Composer Plus canlı kopyasına kopyalansın.', 'Onaylıyorum: canlı servis güncellensin (veri kaybı yok).'])
   assert.equal(sentences(block(s)).length, 0, `a live block with a STOP word: ${s}`);
@@ -263,6 +268,9 @@ for (const [name, host] of Object.entries({ APPROVAL_HOLD: HOST_HOLD, APPROVAL_S
     'dur', 'Durdur', 'DURUN', 'durduruldu', 'bekle', 'bekleyelim', 'iptali', 'İPTAL', 'yapma', 'etme', 'kurma', 'yayınlama', 'gönderme', 'silme', 'atma', 'başlatma',
     'denemesin', 'olmasın', 'gitmeyin', 'ertelendi', 'vazgeçildi', 'geri alınsın', 'geri çek', 'bırak', 'hayır', 'kalsın', 'yok', 'gerek yok', 'onay vermedim',
     'onaylamıyorum', 'Stop', 'cancel', 'do not', "don't",
+    // the plugin's text form: a phrase split by white space or a line end, NFD letters, upper case that only the plain
+    // lower case reads (the Turkish lower case of "IPTAL" is "ıptal")
+    'geri', 'al', 'alınsın', 'çek', 'gerek', 'do', 'not', 'onay', 'vermedim', 'gönderme'.normalize('NFD'), 'vazgeçildi'.normalize('NFD'), 'IPTAL', 'SILME', 'GERI AL',
     // near misses: the button stays
     'durum', 'duru', 'bekleme', 'etmek', 'stopwatch', 'kurmaca', 'yoklama', 'bırakıldı', 'silmek', 'onaylıyorum', 'onay verdim',
     // HOLD words that are not in STOP, live words, scope phrases, deploy line parts
@@ -284,6 +292,13 @@ for (const [name, host] of Object.entries({ APPROVAL_HOLD: HOST_HOLD, APPROVAL_S
     else if (lower(body).some((t) => plugin.HOLD.test(t))) seen[HOST_LIVE.test(fold(body).replace(HOST_SCOPE, ' ')) ? 'liveHold' : 'quietHold']++;
   }
   for (const [kind, n] of Object.entries(seen)) assert.ok(n >= 50, `the random blocks cover ${kind}: ${n}`);
+  // The text form, also in fixed blocks (each has a STOP word only after NFC, white space as one space or plain lower case).
+  for (const body of ['Onaylıyorum: hatalı commit geri\nalınsın.', 'Onaylıyorum: hatalı commit geri  alınsın.', `Onaylıyorum: mail ${'gönderme'.normalize('NFD')} adımı eklensin.`,
+    "Onaylıyorum: IPTAL ekranı main'e alınsın.", "Onaylıyorum: SILME koruması main'e alınsın.", 'Approve: do\nnot merge.']) {
+    assert.equal(button(body), false, `the plugin reads a STOP word: ${JSON.stringify(body)}`);
+    assert.deepEqual(sentences(block(body)), [], `no button: ${JSON.stringify(body)}`);
+    assert.notEqual(approveRuleNote(body), undefined, `a note: ${JSON.stringify(body)}`);
+  }
 }
 
 
