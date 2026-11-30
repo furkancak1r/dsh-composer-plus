@@ -5852,9 +5852,12 @@ client.js:4951). Two cards need two dsh nodes with the same seq; dsh keys its no
   keeps the button; a click can hold a deploy that waits or make a ham-SSH approval fail (both fail closed: a deny,
   nothing unsafe passes). Option A (now, documented limit): keep it. Option B: HOLD in every block in the three copies,
   fewer buttons (the fixture row "(canlı değil) … testleri bekleyin" loses its button).
+  Decision for this branch: A. Reason: the task of 2026-11-30 asks for a gate that is not wider than Auto review's
+  stop-word list, with the negative rows green; B refuses blocks that the STOP ledger accepts. B changes which blocks
+  get a button (a feature that Furkan uses), so it waits for his answer and is not a finding of this branch.
 - Last passing (2026-11-30 14:1x, uncommitted round 2 fixes): approve-button (also with AUTO_REVIEW_PLUGIN = the live
   plugin), tether-approve, assistant, readme, readme-labels, feature-docs, build-docs --check.
-- Open steps: Furkan's answer to the question above; then (B: change the three copies, the fixture row, the note, the
-  README notes) review-guard round 3 on `git diff origin/main...HEAD` until a round is clean; git fetch, merge
-  origin/main by hand if it moved; merge into main with --no-ff, push, CI. No release, npm, live copy or iPhone
-  install.
+- Committed c60adecb (round 2 fixes); npm test exit 0.
+- Open steps: review-guard round 3 on `git diff origin/main...HEAD` until a round is clean; git fetch, merge
+  origin/main by hand if it moved; merge into main with --no-ff, push, CI. Later, only on Furkan's answer B: change the
+  three copies, the fixture row, the note and the README notes. No release, npm, live copy or iPhone install.
