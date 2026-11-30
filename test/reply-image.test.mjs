@@ -3,14 +3,15 @@
 // Each refusal has a case: a path that no reply names, `..`, a symlink into a Gizli folder, a hidden name, text with an
 // image name, SVG, a file over the limit, a missing file; also a symlink out of the folder, a FIFO, a hard link, secret
 // names, another chat, a withdrawn and an inherited reply. (No auth and a wrong device: test/tether-gateway.test.mjs.)
-// The fixtures are made at run time in test/tmp-reply-image-<pid>/ and removed at the end; no real Gizli folder is read.
+// The fixtures are made at run time in a new temporary folder (outside the repository, so a killed run leaves nothing that
+// git can commit) and removed at the end; no real Gizli folder is read.
 import './temp-home.mjs';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { closeSync, constants, openSync } from 'node:fs';
-import { link, mkdir, readFile, rm, symlink, truncate, writeFile } from 'node:fs/promises';
+import { link, mkdir, mkdtemp, readFile, realpath, rm, symlink, truncate, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { crc32, deflateSync } from 'node:zlib';
 import { REPLY_IMAGE_MAX, REPLY_IMAGE_PATH, imageType, installReplyImage, openNoLinks, readReplyImage, replyImagePath, replyImages, slots } from '../index.js';
 
@@ -51,8 +52,7 @@ for (const [dest, cwd, why] of [['/a/x.svg', '/c', 'svg'], ['/a/rapor.pdf', '/c'
   assert.equal(replyImagePath(dest, cwd), undefined, `no path: ${why}`);
 }
 
-const here = fileURLToPath(new URL('.', import.meta.url));
-const root = join(here, `tmp-reply-image-${process.pid}`);
+const root = await realpath(await mkdtemp(join(tmpdir(), 'cp-reply-image-')));
 const chat = join(root, 'Assistant');
 try {
   await mkdir(join(chat, 'resim'), { recursive: true });

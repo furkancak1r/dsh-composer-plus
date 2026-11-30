@@ -283,6 +283,15 @@ test/*.mjs, test/fixtures/*.json, package.json (test:all), .gitignore, IMPLEMENT
     generated feature table of the 13 READMEs come from `npm run build:readme` on the merged docs/features.json
     (`node scripts/build-docs.mjs --check` and `node scripts/build-locales.mjs --check` pass).
   - This plan: this section first, then main's sections.
+- 2026-11-30 13:0x, tests on the merge b7c5a1db: `npm test` exit 0 (the first run failed once in assistant-guards item 5,
+  a 120 ms timing check, while other work ran; 3 single runs and the next full run passed; the branch does not change
+  guessWords); gateway tests 41/41 on Node 26.7.0 and 24.21.0; iOS 135 tests, 2 skipped, 0 failures (main added
+  testSummaryCards); browser-reply-images and browser-reply-pages PASS on 0.2.0-rc.2, 0.2.1-rc.2, 0.2.2-rc.5.
+  The image slot test ("a phone that gives up before the Mac answers ...") of b7c5a1db is red on a copy with 4e7ed7cc^'s
+  gateway ("dsh's requests close with the phones'": still open) and green on b7c5a1db: the merge kept the fix.
+- review-guard-r10 (b7c5a1db): P1 0, P2 0, P3 0, P4 1 (the merge lost or doubled nothing). P4 fixed in the next commit:
+  reply-image.test.mjs makes its fixtures in `mkdtemp(tmpdir())`, not in test/ (a killed run left a folder that git
+  could commit). `npm test` exit 0. Next: review-guard round 11, then merge --no-ff into main, push, CI.
 # Summary as project cards in a centered window (branch feat/summary-project-cards, 2026-11-27)
 
 Source: Furkan, 2026-11-27 (relayed by Damon): "özet de kartlar gibi olsun ortada açılsın her proje için ayrı bir kart
