@@ -1,3 +1,367 @@
+# Error review of 2026-11-27 (branch fix/error-review-20261127, base origin/main cd1ff110)
+
+Objective: Furkan's daily task (2026-11-11): "her günün sonunda hangi hataları yaptın ve nasıl önlenebilirdi kalıcı olarak
+onların düzeltmesini yapmanı istiyorum". Seven fixes, each narrow, each with a test that is red on origin/main and green here.
+Standing approval: push the branch, merge into main and push main after a clean review-guard (Damon runs it in another
+agent). Not in scope: live copy, release, tag, npm publish, DSH restart, other repositories.
+
+## Items (all done in code and tests)
+- A. Merge gate line (index.js MERGE_MAIN_LINES.after_review) follows Damon's review rule: a round with a P1 or P2 finding
+  gets another round; merge when the newest round has no P1/P2, its P3/P4 findings are fixed and the tests pass. The small
+  work case stays one round (the line asks for a second round only after a P1/P2). Docs: docs/features.json, llms.txt.
+  Test: test/assistant.test.mjs ("the merge line of the review rule").
+- B. Hidden note (installAssistantGuards): an answer that refers to the code or onay block of the previous answer
+  (blockRef, BLOCK_REF) while that answer has no such fence (previousHasBlock). Test: assistant-guards item 6.
+- C. One message with two identical text blocks shows once: client.js answerText (reply cards and the checks that read the
+  text), Tether dropRepeatedText (chat lines). fix/duplicate-reply-cards (2bc30fcb) does not have this rule (checked its
+  diff). dsh's own chat rows still draw each block (ponytail note). Tests: test/reply-cards.test.mjs, iOS
+  CoreTests.testRepeatedTextBlockShowsOnce.
+- D. approveRuleNote → approveAdvice: an onay block with an SQL step that is not read-only. Test: approve-button.
+- E. Hidden note: the last "Senden:" line gives a hands-on step (HANDS_ON) and the answer gives no reason why an agent
+  cannot (AGENT_CANNOT). Test: assistant-guards item 7.
+- F. Hidden note: a subagent-settled notice or an agent-message with a "Not verified"/"Doğrulanmadı" line, once per report
+  (dsh 0.2.2-rc.5 dsh-subagent createSettlementMessage gives the closing text in the notice). Test: assistant-guards item 8.
+- G. approveAdvice: an onay block that names the Composer Plus live copy without release/sürüm/npm. Test: approve-button.
+
+## Checks
+- Red on origin/main: a detached copy of origin/main with the four new test files: assistant-guards items 6-8 FAIL,
+  approve-button, reply-cards and assistant exit 1. Mutations (each rule removed alone in that copy): all red.
+- Green: node test/assistant-guards.test.mjs, approve-button, reply-cards, assistant; npm test (see last checkpoint).
+
+## Review 1 (on 51333eef: P1 0, P2 2, P3 5, P4 1; all fixed)
+- D: only a step done with SQL ("SQL ile", "SQL'le", "SQL üzerinden"); any word that starts with "oku" is read only; five
+  code-change blocks that only name SQL are negative tests. B: no bare "blok"; fences inside a callout or a list item
+  count; no note on an answer that gives the block itself. G: "değil", "hariç", "dokunmadan", "sonra", "ayrı" in the next
+  three words keep the live copy out. E: more reasons (yapamaz, çalıştıramaz, erişemez, erişimi yok, AUTO REVİEW case,
+  Sorgu Yöneticisi). A: "P0, P1 or P2". F: an empty "Not verified" part gets no note. Push words (damonPushWords, Tether
+  damonWords) read two identical text blocks once.
+- Red: the new tests on 51333eef fail (assistant-guards items 6-8, approve-button, assistant, quiet-replies); each fix put
+  back alone fails its test. Green: npm test exit 0, build-docs --check exit 0, iOS 131 tests 0 failures.
+
+## Review 2 (on 1c6aa118: P0 0, P1 0, P2 1, P3 5, P4 3; all fixed)
+- E: a step with "gönder…" or "DSH'yi yeniden başlat…" is the user's (USER_STEP). B: a block word before "yoktu", "yok",
+  "vermedim", "vermemiştim", "değil" is no reference; only a fence whose info string is not onay is a code block. G:
+  "sonra" is no exclusion; "yayımla…/yayınla…" is the release. D: a block with a code target (main'e alın…, push, merge,
+  commit, dalı) gets no SQL note. The Host's onay note (onceText) and Tether's chatApprovals and chatOffer read two
+  identical text blocks once. F: (none), N/A, "Nothing to report.", "- None found." and an empty section before a heading
+  are empty; NOTHING is linear (50k marks: before 6-12 s, now under 100 ms).
+- Red: the new tests on 1c6aa118 fail; each fix put back alone fails its test (iOS too).
+- iOS: the iOS 26.5 simulators (iPhone 17, iPhone 17e) refuse to launch the app since ~21:54 ("Busy: Application failed
+  preflight checks"), also with test-without-building and without parallel tests; build-for-testing succeeds. The suite
+  ran on "Tether iOS27" (3853EB79…, iOS 27.2): 132 tests, 0 failures, 2 skipped.
+
+## Review 3 (on 18bebf8e: P0 0, P1 0, P2 1, P3 2, P4 4; all fixed in code and tests)
+- D: "sorgula", "listele", "kontrol edil", "karşılaştır" count as read only (P2); code target in Turkish upper case
+  (ma[iı]n, comm[iı]t). E: USER_STEP also takes any Outlook step and "DSH… yeniden/kapat…"; the suffix after "dsh" is at
+  most 8 characters (an open `\S*` took 3 s on 150,000 characters). C: the Host's runTexts (quietRun, runReply) uses
+  onceText and the client's quietStep uses answerText, so two `[quiet]` blocks are quiet. F: NOTHING reads only the line
+  start; "of", "but", "except" after the word make a claim. G: the release note needs "güncelle…", "kopyala…" (not
+  "kopyaları") or "eşitle…". B: "kullanmadım", "olmadığı", "bulunmuyordu", "eksikti" are negations.
+- Red: the new tests on 18bebf8e fail (approve-button, assistant-guards, quiet-replies); 12 mutations (each fix put back
+  alone) fail. Green: npm test exit 0, build-docs --check exit 0. No Swift change.
+- Not done: docs/features.json `llms` text and llms.txt for these rules. Auto review denied the edit of
+  docs/features.json with `npm run build:readme`; the docs still describe the rules of review 2.
+
+## Review 4 (on d0703027: P0 0, P1 0, P2 1, P3 5, P4 4; all fixed except the docs item)
+- D: the SQL note only with a write verb in the words right after "SQL ile/…" (sqlWrite: at most 6 words, up to a
+  punctuation mark, "ve" or the first converb; aktif/pasif only as a change of state; INSERT in Turkish lower case); the
+  read-verb list is gone. Code target: "main'e al…/birleş…", "dalı/dalını". G: a version number (1.34.0, v1.34.0) is the
+  release. B: a block word whose rest of sentence (at most 120 characters) has a negative form (NEGATED: yok, değil,
+  eksik but not eksiksiz, -madı/-medi, -mamış/-memiş, -mıyor) is no reference. E: token, anahtar are reasons; USER_STEP
+  takes up to two words between "dsh…" and yeniden/tekrar/restart/kapat. F: HİÇBİRİ counts. handsOnStep reads the last
+  "Senden:" line once (100k lines: 3.6 s before). onceText moved above the damonPushWords comment.
+- C parity: test/fixtures/repeated-text.json, read by test/reply-cards.test.mjs (answerText), test/quiet-replies.test.mjs
+  (onceText: runReply, quietRun; client quietStep) and iOS CoreTests.testRepeatedTextBlockShowsOnce (dropRepeatedText).
+- Red: approve-button and assistant-guards fail on d0703027; 15 mutations fail (also answerText, onceText and, on iOS,
+  dropRepeatedText with the table). Green: npm test 0, build-docs --check 0, iOS 132 tests 0 failures on "Tether iOS27"
+  (the first full run had 1 failure in testPutShowsNewText, "the keyboard stays open", a UI timing test that this branch
+  does not touch; it passed alone and in a full rerun).
+
+## 2026-11-30 (Furkan's approval of 2026-11-30: commit, review, merge into main when clean)
+- Review 4 fixes committed (58ba86c0) after `npm test` exit 0.
+- Docs: the `llms` texts of `assistant` (B negation, E user steps and reasons, F empty forms), `approveButton` (SQL write
+  verb, code target forms, live copy update verbs, version number) and `assistantReplyCards` (readers of the text once,
+  the shared table) now describe the code; `npm run build:readme`, `build-docs --check` exit 0.
+
+## 2026-11-30 merge and review 5
+- Merge c5749129: origin/main 8ca1ed48, 4 conflicts resolved by hand with the edit tool (tether/FEATURES.md and
+  docs/features.json: the assistantReplyCards row and llms text keep both sides; Core.swift: dropRepeatedText with the
+  interrupted flag; llms.txt from `npm run build:readme`). `npm test` exit 0 on c5749129 (a first run failed once in
+  test/unread.test.mjs:106, a timing test that the merge does not touch; 5 runs alone and the full rerun passed).
+- Review 5 (separate subagent, on c5749129: P0 0, P1 0, P2 0, P3 2, P4 3; the merge resolution lost nothing):
+  - Fixed: lastReply reads two identical text blocks once (onceText); a participle (-An, -mIş) before another word in
+    an SQL step does not count as a write; grup, ekip, kayıp, kulüp end no SQL step; this plan record.
+  - Version number rule (P4, after Furkan's typed approval of 2026-11-30): a version is three parts of at most 3 digits
+    and not two parts of exactly 3 digits, so a date (30.11.2026, 1.12.2026), an IP address (192.168.2.245, 10.0.0.1)
+    and a thousands number (1.000.000) are no release; 1.34.0, v0.2.3-alpha.1, 0.2.2-rc.5 still are. Tether has no copy
+    of this rule. Test rows in test/approve-button.test.mjs: red on the old rule (5 of 7 wrong rows), green now.
+  - Committed 2c2056c9 after `npm test` exit 0.
+
+## Review 6 (separate subagent, on 2c2056c9: P0 0, P1 0, P2 0, P3 1, P4 2; all fixed; merge c5749129 lost nothing)
+- P3: the participle rule of review 5 also hid active participles that write ("SQL ile stok güncelleyen sorgu
+  çalıştırılsın"). Now only a passive participle (-nAn, -IlAn, -mIş) before another word is left out; active ones and
+  -ken count.
+- P4: "npm test" is no release. A time with seconds, a section number and a version of another product still count as
+  the release (ponytail note).
+- P4: sahip, kalıp, group, backup, lookup, setup end no SQL step; other -Ip/-Up nouns still do (ponytail note).
+- Red: the new rows fail with the old rules put back (checked in place, then restored); green now.
+- Committed d1fac547 after `npm test` exit 0.
+
+## Review 7 (separate subagent, on d1fac547: P0 0, P1 0, P2 0, P3 2, P4 4; all fixed)
+- P3: -mAdAn ("değiştirmeden") names no write again; "aktif eden/ederek" is a write (`e[dt]`).
+- P4: before another word of the step, -nAcAk, -nAnlAr…, -mAyAn and -DIğI name the rows (the step is cut at "ve" first,
+  so "kayıtlar silinecek ve rapor yazılacak" is a write); temizle, kaldır, sıfırla, truncate, drop are writes; the nouns
+  yazı, yazışma, yazıcı, eklenti, "güncelleme tarihi" and names such as updated_at are no write; "takip" ends no step;
+  "npm run/ci/install/pack" is no release.
+- Red: the new rows fail on d1fac547 (first: "SQL ile hesabı aktif eden sorgu çalıştırılsın"); green now.
+- Committed 889688f0 after `npm test` exit 0.
+
+## Review 8 (separate subagent, on 889688f0: P0 0, P1 0, P2 0, P3 1, P4 3; all fixed; each was a case 889688f0 made worse)
+- P3: a participle before "ve" names the rows again ("eklenen ve silinen kayıtlar sayılsın"); only -nAcAk needs another
+  word of the step after it.
+- P4: -mAdAn before "önce" is a write ("kaydı silmeden önce yedek alınsın"); "updatelensin", "ınsertler" are writes
+  again (only a snake_case name or a digit after the word is refused); "npm package" is a release again (`pack(?!age)`).
+- Accepted limits (reviewer's list, no priority): "last_update", "aktif etiketler", "yazılar", "güncellemeler",
+  "silinecekler", participles joined by a comma, "npm i".
+- Red: the new rows fail with the 889688f0 code lines put back (first: "kaydı silmeden önce yedek alınsın"); green now.
+- Committed 5eb3af38 after `npm test` exit 0.
+
+## 2026-11-30 merge of origin/main 221bbac3 (00ee2975) and review 9
+- origin/main moved to 221bbac3 (feat/summary-project-cards). Merge 00ee2975: 3 conflicts resolved by hand with the edit
+  tool (IMPLEMENTATION_PLAN.md: both sections kept; tether/FEATURES.md: main's assistantTodos row and the branch's
+  two-identical-blocks sentence in assistantReplyCards; llms.txt from `npm run build:readme`). `npm test` exit 0 before
+  the merge commit.
+- Review 9 (separate subagent, on 00ee2975: P0 0, P1 0, P2 0, P3 0, P4 2; the merge lost nothing; both fixed, each was a
+  case that 5eb3af38 made worse):
+  - an English write word inside a name (SAP's UpdateDate, dropdown) is no write; only a Turkish -lA/-lAr suffix after it
+    ("updatelensin", "ınsertler") still writes;
+  - "son/ilk güncellemeden önce" is a time, not a write.
+  - Red: the new rows fail on 00ee2975 (first: "SQL ile OITM UpdateDate alanı okunsun"); green now.
+- Accepted limits (reviewer's list): "-mAdAn evvel", another word between "son" and "-mAdAn önce", a name that starts
+  with a write word and "le/la" (UpdateLevel).
+
+## Open
+- Review round 10 on the new head (rule: repeat until a round is clean), then merge into main (--no-ff) and push; CI.
+
+## Last checkpoint (2026-11-27 ~19:40, first commit of this branch)
+- Last passing: `npm test` exit 0 (scripts/test.mjs, empty DSH_HOME/HOME); `node scripts/build-docs.mjs --check` exit 0;
+  iOS `xcodebuild … -destination 'platform=iOS Simulator,id=78433038-4CF1-45AC-8B35-0CBEC96CC8CB' test` (iPhone 17, iOS
+  26.5; the "iPhone 17 Pro" name resolves to OS:latest 27.2, where it does not exist): 131 tests, 0 failures, 2 skipped.
+- iOS red: testRepeatedTextBlockShowsOnce with the old call site: 2 failures; green with dropRepeatedText.
+- Semgrep (no repo hook; `semgrep scan --config p/javascript`): 0 findings on index.js and client.js, also 0 on origin/main.
+- Not pushed, not merged: Damon runs review-guard first.
+
+# Summary as project cards in a centered window (branch feat/summary-project-cards, 2026-11-27)
+
+Source: Furkan, 2026-11-27 (relayed by Damon): "özet de kartlar gibi olsun ortada açılsın her proje için ayrı bir kart
+şeklinde görünsün". Base: main 4b3a3d25. Standing approval: merge into main and push after a clean review (not live).
+Not in scope: live copy, release, npm publish, DSH restart, iPhone install.
+
+## Objective
+The summary that `status_summary_set` writes (1 to 8 projects, 1 or 2 sentences each) shows in a centered modal window
+(the Kararlar dialog's look: native `<dialog>` + showModal, blurred backdrop), one card per project (title = project
+name, body = its text). It opens with one click from the place where the summary shows today (the panel's summary card).
+
+## Today (verified in code, main 4b3a3d25)
+- client.js StatusPanel: `summaryCard` (`.cp-st-summary` in the panel's fixed part, under the count bar) shows all
+  project texts as paragraphs, a project name is a link (showProject), × = `store.hideSummary`; a separator under it
+  (`summaryGrip`, SUMMARY_HEIGHT_KEY, summaryRoomOf, drag/keys) sets its max-height. On the canvas: island `ozet`.
+- The card opens after Get summary (`store.askSummary` → `shown: true`) or for a summary that the Host marks `show`
+  (Get summary answer, a chat request, a scheduled/morning summary): `createTodos().load`, `opens`.
+- Kararlar: `DecisionDialog` (DECIDE_ATTR `data-composer-plus-decide`, DECIDE_CSS, showModal, `cancel`/`close` events,
+  backdrop click with pointerdown guard), portaled into document.body by StatusPanel (`decideDialog`).
+- Tether: `StatusSheet` (ios/Sources/UI.swift) shows the summary as a List section; data from `GET /plus/assistant-todos`
+  (`assistant-todos` is in gateway `PLUS`, the Host answer has `summary` with `show`), parsed by `statusView`
+  (Core.swift). So the gateway already sends the summary: no gateway change.
+
+## Decisions
+1. Panel: the summary card becomes one compact row: "Özet · HH:MM", an open icon button (new, icon only, aria-label
+   `status.openSummary`), the existing × (hide), and one line with the project names. A click on the row or the icon
+   opens the window. Waiting, late, error and Try again stay in the row as today. No new text button.
+2. (Changed by Damon, 2026-11-27, after review 3.) The answer to Get summary opens the window by itself, once per request
+   (state `ask` goes to `done`), unless at that moment the focus is in a text field (the message box), dsh asks something,
+   another dialog or menu is open (also a Kararlar peek of the same draw), the row was hidden while it waited, you left the Damon
+   chat while it waited (review 6), the page is hidden or the chat is covered (dsh's fullscreen right panel), or the
+   request was late before the summary came: then only the row shows. Every other summary (a chat request, the
+   morning summary of a scheduled task) opens only the row. Tether has no Get summary button: no change on the phone, the
+   difference is in tether/FEATURES.md.
+3. Reuse, no second dialog system: `SummaryDialog` renders the same native `<dialog>` with DECIDE_ATTR (DECIDE_CSS: size,
+   backdrop blur, header, ×) plus SUMMARY_ATTR for its card grid; the cancel/close wiring and the backdrop-click guard are
+   shared helpers used by DecisionDialog and SummaryDialog.
+4. A project name that is in the Projects list stays a link (in its card title): it closes the window and opens the row.
+5. The height separator of the summary card is deleted (its reason, a summary text that was too short in the panel, is
+   gone): code, CSS, `status.resizeSummary*` texts, its unit block and test/browser-summary-resize.mjs.
+6. Tether: the Status sheet's summary section is one row (names, time); a tap opens a sheet with one card per project.
+
+## Invariants
+- Get summary, hide, morning summary, `shown`/`closedSummary` rules, the canvas island and Tether's `statusView` data
+  rules do not change (test/fixtures/status-panel.json unchanged).
+- A modal dialog: Esc, × and a click on the backdrop close it; focus goes back to the open button (else the panel title).
+- Switching the feature off unmounts the panel and the dialog (no listener left).
+
+## Acceptance
+1. Mac: 8 projects → 8 cards in the window, each with its name and text; the window is centered with a blurred backdrop.
+2. One click on the row (or Enter on the open icon) opens it; Esc, × and an outside click close it.
+3. Get summary's answer opens the window (once); while you type it opens only the row; a chat request or a morning
+   summary opens only the row (test/browser-summary-cards.mjs steps 1, 4, 5; test/assistant-todos-client.test.mjs).
+4. Tether: Status → Summary row → a sheet with one card per project.
+5. Tests: test/summary-dialog.test.mjs (unit), test/assistant-todos-client.test.mjs updated, test/browser-summary-cards.mjs
+   (real dsh 0.2.0-rc.2, 0.2.1-rc.2, 0.2.2-rc.5, headless, chromiumSandbox: true), iOS tests.
+6. Screenshots of the merged main (8 demo projects): panel before the click, the open window, Tether summary view, in
+   /Users/furkancakir/Damon/Belgeler/Composer Plus/ozet-kartlari-20261127/ with the merge commit short SHA in the name.
+
+## Phases
+1. Plan (this section).
+2. Mac code + texts (13 languages) + unit tests.
+3. Tether code + strings + FEATURES.md; docs/features.json + `npm run build:readme`.
+4. npm test, iOS tests, browser tests on 3 dsh versions.
+5. review-guard rounds (diff > 100 lines and > 3 files: repeat until a round has no P1/P2; fix P3/P4 of the last round).
+6. fetch, merge origin/main if it moved, tests, merge --no-ff into main, push, CI.
+7. Screenshots of the merged main.
+
+## Allowed paths
+client.js, locales/*.json, docs/features.json, README*.md and llms.txt (generated by build:readme), docs/ROUTES.md (only
+if build writes it), tether/ios/Sources/*.swift, tether/ios/Tests/Tests.swift, tether/ios/Resources/Localizable.xcstrings,
+tether/FEATURES.md, test/*.mjs, scripts/demo-card-stack.mjs, package.json (test:all), IMPLEMENTATION_PLAN.md.
+
+## Checks
+- `npm test`
+- `cd tether/ios && xcodebuild -project DSHMobile.xcodeproj -scheme DSHMobile -destination 'platform=iOS Simulator,id=A5766181-4A27-457E-81C2-DFDE4A0F018F' -derivedDataPath ../build/DerivedData test CODE_SIGNING_ALLOWED=NO`
+- `TMPDIR=$PWD/build/t PLAYWRIGHT=~/Desktop/FurkanPRS/Kodlar/Projeler/test/Mergen/node_modules/playwright node test/browser-summary-cards.mjs <bins>`
+  bins: ~/Documents/testdeepseekharness/work/dsh-0.2.0-rc.2/node_modules/@deepseek-ai/dsh/lib/bin.js,
+  ~/Documents/testdeepseekharness/work/dsh-0.2.1-rc.2/node_modules/@deepseek-ai/dsh/lib/bin.js,
+  ~/ai-maintenance/dsh-composer-plus/dsh/0.2.2-rc.5/node_modules/@deepseek-ai/dsh/lib/bin.js
+  (TMPDIR under build/: no /tmp; git ignores build/).
+
+## Risks
+- Same attribute (DECIDE_ATTR) on two dialogs: tests that locate `dialog[data-composer-plus-decide]` must not open the
+  summary window. Only one modal can be open.
+- Merge conflicts with fix/hide-quiet-only-turns and feat/tether-card-image-route (README*, docs/features.json, llms.txt,
+  tether/FEATURES.md, this plan): keep both sides, edit docs/features.json and run `npm run build:readme`.
+
+## Last checkpoint
+- 2026-11-27 10:4x (phases 2-4 done): code, texts, docs, Tether in 10e05fc7.
+  - Passing: `npm test` exit 0; iOS 129 tests, 0 failures (testSummaryCards); browser-summary-cards, browser-status-refresh,
+    browser-assistant-todos PASS on 0.2.0-rc.2, 0.2.1-rc.2, 0.2.2-rc.5; browser-status-canvas, browser-card-stack PASS x3.
+  - Decision taken (Decision 2, replaced on 2026-11-27 by Damon: see Decision 2 above): the window opened only from a click.
+  - Merged origin/main ee06f990 (fix/hide-quiet-only-turns) in 4472823a: tether/FEATURES.md rows and plan sections kept
+    from both sides, llms.txt rebuilt. iOS: one run had testDamonQuietTurnScreen red (" [quiet]" vs ""; a test from main,
+    not changed here); the next full run and 10 repeats of that test passed: not reproduced, not verified as flaky.
+  - Review 1 (4472823a): P1 0, P2 0, P3 1, P4 4; all fixed in the next commit (canvas row click test, guard test red
+    without the guard, .cp-sm-link contrast, dead selector, unused attribute, Tether sheet closes when the summary goes).
+  - Review 2 (824e4ecc): P1 0, P2 0, P3 1 (origin/main moved), P4 3; fixed in the next commit; origin/main 189fc00c
+    merged in c580c74e (features.json: main's "429, 500, 503 or 504" kept; LANGUAGE_PACKS, llms.txt, READMEs regenerated).
+  - Last passing (c580c74e): `npm test` exit 0; iOS 131/0; browser-summary-cards, -status-refresh, -assistant-todos,
+    -status-canvas, -card-stack PASS on 0.2.0-rc.2, 0.2.1-rc.2, 0.2.2-rc.5 (TMPDIR=$PWD/build/t).
+  - Review 3 (c580c74e): P1 0, P2 0, P3 0, P4 2; fixed in 4a5bf3e2 (llms: only a selection that starts in the row blocks
+    its click; Tether SummaryCards closes with an × icon, not a "Done" text button). After it: `npm test` exit 0, iOS 131/0
+    (4a5bf3e2 changed only docs, generated docs and Swift; the browser tests last passed on c580c74e, client.js unchanged).
+  - HANDOVER (2026-11-27 ~14:10, ~175 tool calls in the first chat). Open steps, in order:
+    1. Review round 4 in a separate review-guard subagent on `git diff origin/main...HEAD` (fix every finding; repeat
+       until a round has no finding; the owner's rule: merge only after a clean round).
+    2. `git fetch`; if origin/main moved past 189fc00c (feat/tether-card-image-route can come), merge it, keep both
+       sides (features.json: edit JSON, then `npm run build:locales` and `npm run build:readme`; never take a whole
+       file with `git checkout --theirs`), run npm test, iOS tests and the 5 browser tests again.
+    3. In the main worktree (../../): `git merge --no-ff feat/summary-project-cards`, npm test, `git push origin main`;
+       on a rejected push: fetch, merge, tests, push. Check the CI run of the merge commit (`gh run list -b main`).
+    4. Screenshots of the merged main (8 demo projects), new names with the merge short SHA, into
+       /Users/furkancakir/Damon/Belgeler/Composer Plus/ozet-kartlari-20261127/ (never delete there):
+       Mac: `TMPDIR=$PWD/build/t SHOTS=<folder> SHOT_PREFIX=ozet-<sha> PLAYWRIGHT=… node test/browser-summary-cards.mjs <0.2.2-rc.5 bin>`
+       (writes <prefix>-panel.png and <prefix>-window.png); Tether: boot the simulator, then
+       `TEST_RUNNER_SHOT_DIR=<folder> TEST_RUNNER_SHOT_NAME=ozet-<sha>-tether.png xcodebuild … test-without-building
+       -only-testing:DSHMobileTests/DamonParityTests/testSummaryCards`.
+    5. Keep the branch and its worktree. No live copy, release, npm publish, DSH restart or iPhone install.
+  - Second chat (2026-11-27 14:19–17:4x, ~150 tool calls): steps 1-2 of that HANDOVER are done; new decision done.
+    - 5b94d7d5: Damon's decision (Decision 2 above): Get summary's answer opens the window by itself. Tether: no Get summary
+      button, no code change, the difference in tether/FEATURES.md. browser-summary-cards steps 1, 4, 5 (keyboard only,
+      1 and 8 projects with the longest texts, Tab stays in the modal, a new summary updates the open window).
+    - Review 4 (5b94d7d5): P1 0, P2 0, P3 1, P4 2; fixed in 7316103e (no auto-open after a late request, while dsh asks,
+      with a Kararlar peek of the same draw; test texts).
+    - 6a5ab3b1: merged origin/main cd1ff110 (release 1.33.0, fix/hide-quiet-turn-chat-rows); conflicts in this file and
+      tether/FEATURES.md, both sides kept.
+    - Review 5 (6a5ab3b1): P1 0, P2 0, P3 0, P4 3; fixed in the commit after this entry (the 13 `how` texts, the Tether row
+      and Decision 2 name all 4 cases; unit test for the popup guard, red without it; this checkpoint).
+    - test/browser-assistant-todos.mjs: step 2 "nothing was sent" was flaky on the branch AND on origin/main cd1ff110 (run
+      in a detached worktree: 1 of 3 runs red): Project memory's background review call counted as a send. The fake
+      model no longer counts that call; 2 runs x 3 dsh versions PASS after it.
+    - Last passing (6a5ab3b1 + the review 5 fixes, before the commit): `npm test` exit 0 (6a5ab3b1);
+      `node test/assistant-todos-client.test.mjs` ok; iOS 131 tests, 0 failures, 2 skipped (6a5ab3b1, result bundle
+      tether/build/ios-test-6a5ab3b1.xcresult; testDamonQuietTurnScreen passed); browser-summary-cards, -status-refresh,
+      -status-canvas, -card-stack PASS on 0.2.0-rc.2, 0.2.1-rc.2, 0.2.2-rc.5 (6a5ab3b1); browser-assistant-todos PASS x3
+      (with the memory-review filter). Command: build/t/run-browser.sh is a scratch script; use the Checks section above.
+    - HANDOVER 2 (open steps, in order):
+      1. Run `npm test` on the new HEAD (docs changed after the last run), then review-guard round 6 on
+         `git diff origin/main...HEAD` in a separate subagent. The diff is > 100 lines and > 3 files: repeat until a round
+         has no P1/P2, fix the P3/P4 of the last round, run the tests. Owner rule: merge only after a clean round.
+      2. Then steps 3-5 of the first HANDOVER (fetch; merge origin/main if it moved; merge --no-ff into main in ../../;
+         push; CI; screenshots with the merge short SHA; keep the branch and worktree).
+      3. Delete build/t scratch files (doc-*.mjs, tether-doc.mjs, run-browser.sh, *.log) at the end.
+  - Third chat (2026-11-27 17:43–18:2x):
+    - `npm test` exit 0 on 770be15c (log build/t/npm-test-s3.log). No Swift file changed after 6a5ab3b1: no iOS run needed.
+    - Hidden Damon chat check (owner's deepening item 1). Code (dsh 0.2.2-rc.5, read-only): AppFrame.tsx MainPanel renders
+      the keyed `main` slot with `entryKey: panelId ?? 'conversation'` (one entry: a global panel replaces the conversation);
+      ConversationMainPanel renders one `conversation.content` for the selected chat; 0.2.0-rc.2 and 0.2.1-rc.2 lib/client.js
+      have the same `renderSlot("main", …, { entryKey: … ?? "conversation" })`. Browser (0.2.2-rc.5, new step 6 of
+      browser-summary-cards, commit 0f74722a): Get summary, then the Task board panel or another chat before the answer:
+      the Damon panel is not in the page while away, no window opens away or after coming back (only the row). PASS
+      without a client change, so no client fix (a fix was drafted and dropped: not needed).
+    - Keyboard: steps 1, 3 and 5 of browser-summary-cards cover it (focus into the window, Tab stays in it, Esc closes it,
+      the focus goes back to the open icon); PASS on 0.2.2-rc.5 in this chat.
+    - BLOCKED: Auto review denied the run of the 5 browser tests on the 3 dsh versions (reason: a `git stash drop` in the
+      same call; the stash `summary-onscreen-fix` (stash@{0}) holds the dropped draft fix of client.js and stays). The
+      owner must allow the browser runs (and, if wanted, dropping that stash) in the chat.
+    - Review 6 (0f74722a): P1 0, P2 0, P3 2, P4 1; fixed in d9eb7777:
+      - P3: the store outlives the panel; a request that waited while you were away could open the window on return (only
+        dsh's composer focus on mount stopped it). Fix: `store.away(id)` in the panel's unmount cleanup marks a waiting
+        request; `answered` ignores it.
+      - P3: dsh's fullscreen right panel keeps the chat mounted under it (AppFrame CenterColumn stays; SidebarRight.module.css
+        layer 40). Fix: `covered(doc, host)` (elementFromPoint at the middle of the chat body) and `visibilityState`.
+      - P4: browser step 6 note and margin (8 s, assert that you left before the answer).
+      - Each new guard has a unit test that is red without it (mutation run in ~/Library/Caches/cp-summary-mut).
+      - `npm test` exit 0 on d9eb7777 (build/t/npm-test-r6.log). test/approve-button.test.mjs fake store got `away()`.
+    - Review 7 (d9eb7777): P1 0, P2 0, P3 0, P4 4; fixed in 5b8e3d27 (list separators in 7 how texts and llms, the `ask`
+      comment, a unit test for covered's clamp, red without it). `npm test` exit 0 on 5b8e3d27 (build/t/npm-test-r7.log).
+    - Review 8 (5b8e3d27): P1 0, P2 0, P3 0, P4 0: CLEAN (separate subagent; it ran the unit tests and build --check).
+    - HANDOVER 3 (2026-11-27 19:2x, about 140 tool calls in the third chat). NOT merged: client.js changed after the last
+      browser run (store.away, covered, visibilityState in d9eb7777), and Auto review denied the browser runs (see BLOCKED
+      above). Merging without them would skip step 1 of the task and AGENTS.md rule 5. Open steps, in order:
+      1. Furkan's chat approval for: the 5 browser runs on 3 dsh versions, the screenshot run, and (optional) dropping
+         stash@{0} "summary-onscreen-fix" (the dropped draft fix; not needed, the real fix is in d9eb7777).
+      2. Run the 5 browser tests (Checks section; TMPDIR=$PWD/build/t) on 0.2.0-rc.2, 0.2.1-rc.2, 0.2.2-rc.5 on 5b8e3d27 (or
+         the new HEAD). browser-summary-cards step 1 checks that `covered` does not block the open in real dsh; step 6 checks
+         the away case. If one fails: fix, npm test, review-guard again (a code change needs a new clean round).
+      3. If all PASS and HEAD is still 5b8e3d27 + this plan commit: fetch; if origin/main moved past cd1ff110, merge it,
+         keep both sides, npm test and the browser tests again, review-guard on the new diff. Then in ../../:
+         `git merge --no-ff feat/summary-project-cards`, npm test, `git push origin main`, CI (`gh run list -b main`).
+      4. Screenshots of the merged main (first HANDOVER, step 4), keep the branch and the worktree.
+      5. Delete build/t scratch files of this branch's chats: doc-replace.mjs, doc-replace2.mjs, doc-sentences.mjs,
+         doc-away.mjs, doc-away2.mjs, tether-doc.mjs, run-browser.sh, *.log, dsh-spill-6YybaR/,
+         node-addon-native-custom-loader-501/ (list only, never read them).
+    - Last passing: `npm test` exit 0 on 5b8e3d27; `node test/assistant-todos-client.test.mjs` ok (every new guard red
+      without it); browser-summary-cards PASS on 0.2.2-rc.5 at 0f74722a (before d9eb7777: not re-run); iOS 131/0/2 skipped
+      at 6a5ab3b1 (no Swift change since).
+  - Fourth and fifth chats (2026-11-28, 2026-11-30):
+    - stash@{0} "summary-onscreen-fix" (the dropped draft fix of client.js) dropped (Furkan's approval of 2026-11-28).
+    - 1f909544: browser-summary-cards step 7 (the owner's expert item c): Get summary, then dsh's full-screen right panel
+      covers the Damon chat before the answer: no window while covered or after leaving full screen, only the row. Red on a
+      copy without `covered(doc, host)` (0.2.2-rc.5: window count 1), PASS on the 3 dsh versions. Items a (hidden Damon chat
+      on 0.2.0-rc.2 and 0.2.1-rc.2: step 6) and b (`covered` does not block the normal open: step 1) PASS too.
+    - be551272: merged origin/main 38ba7332 (Get suggestions, duplicate reply cards). Conflicts resolved with both sides
+      (Furkan's approval of 2026-11-30): client.js (away + askSuggest, suggestion CSS + summary CSS and dialog helpers, the
+      suggestions block), package.json test:all, demo-card-stack (SUGGESTIONS + the 8-project SUMMARY), docs/features.json
+      assistantTodos (sentence-level 3-way merge, no lost sentence), tether/FEATURES.md (2 rows, each changed on one side),
+      this plan; LANGUAGE_PACKS, READMEs and llms.txt regenerated. 77686f57: merged origin/main 8ca1ed48 (only llms.txt,
+      regenerated).
+    - Tests on 77686f57: `npm test` exit 0; browser-summary-cards, -status-refresh, -assistant-todos, -status-canvas,
+      -card-stack PASS on 0.2.0-rc.2, 0.2.1-rc.2, 0.2.2-rc.5 (15 runs, TMPDIR=~/Library/Caches/cp-summary-20261128/t).
+      No Swift file changed after 6a5ab3b1: no iOS run.
+    - Review 9 (77686f57, separate subagent, default model): P1 0, P2 0, P3 0, P4 1; both merge resolutions verified. P4
+      fixed in the next commit: the 13 `how` texts name "the cursor is in the message box" and "another dialog or menu"
+      (the code checks the focus and popupShown matches menus).
+    - Review 10 (809801b7): P1 0, P2 0, P3 0, P4 1 (13 translations checked as correct); fixed in the next commit:
+      tether/FEATURES.md's gap row says "the cursor is in the message box" too. Next: review 11 on the new head, then
+      merge --no-ff into main, push, CI.
+
 # Kararlar: "third eye" suggestion cards (branch feat/decisions-window-suggestion-cards, 2026-11-27)
 
 Source: Furkan, relayed by Damon (2026-11-27): one clickable row under the last decision card of the Kararlar dialog; a

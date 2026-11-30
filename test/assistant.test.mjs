@@ -705,6 +705,10 @@ for (const [value, other] of [['after_review', 'none'], ['none', 'after_review']
   await assert.rejects(tool('chat_send').execute({ chat_id: 's-web', text: `${merge}\n\n${MERGE_MAIN_LINES[other]}`, merge_main: value }, as), /line of another merge_main value/, `${value} with the ${other} line`);
 }
 // The line is not added twice; with no merge words, a set merge_main still adds it; without it nothing is added.
+// Damon's review rule (2026-11-27): a round without a P0, P1 or P2 finding ends the review; its P3/P4 findings are fixed
+// and the tests pass, then the merge. A round with a P0, P1 or P2 finding gets another round. Not "only when it is clean".
+assert.ok(MERGE_MAIN_LINES.after_review.startsWith('Before any merge or push into main: run review-guard on the final diff and fix every finding. When the round had a P0, P1 or P2 finding, run review-guard again. Merge only when the newest round has no P0, P1 or P2 finding, its P3/P4 findings are fixed, and the tests pass after the fixes. '), 'the merge line of the review rule');
+assert.doesNotMatch(MERGE_MAIN_LINES.after_review, /clean/, 'no fully clean round is needed');
 const withLine = `${merge}\n\n${MERGE_MAIN_LINES.after_review}`;
 await tool('chat_send').execute({ chat_id: 's-web', text: withLine, merge_main: 'after_review' }, as);
 assert.equal(textOf(prompts.at(-1)), withLine, 'the line once');

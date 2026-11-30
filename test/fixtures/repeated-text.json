@@ -1,0 +1,14 @@
+{
+  "about": "One assistant message with a text block that is the same (after trim) as the text block before it shows that text once (2026-11-16, 2026-11-23, 2026-11-27; the cause, the model, AIProxy or dsh, is not known). `blocks`: the message content in order (a string is a text block, \"think\" a reasoning block). `kept`: the text blocks that stay, in order. An empty text block stays and does not count as the block before; a block of another kind does not either. The same rule on every side: client.js answerText (test/reply-cards.test.mjs), index.js onceText (test/quiet-replies.test.mjs: runReply, quietRun) and Tether dropRepeatedText (iOS CoreTests.testRepeatedTextBlockShowsOnce).",
+  "cases": [
+    { "blocks": ["think", "**Rapor hazır.** Ayrıntı.", "**Rapor hazır.** Ayrıntı."], "kept": ["**Rapor hazır.** Ayrıntı."] },
+    { "blocks": ["Tamam.", " Tamam.\n"], "kept": ["Tamam."] },
+    { "blocks": ["A.", "B."], "kept": ["A.", "B."] },
+    { "blocks": ["A.", "B.", "A."], "kept": ["A.", "B.", "A."] },
+    { "blocks": ["A.", "", "B."], "kept": ["A.", "", "B."] },
+    { "blocks": ["A.", "", "A."], "kept": ["A.", ""] },
+    { "blocks": ["A.", "think", "A."], "kept": ["A."] },
+    { "blocks": ["[quiet]", "[quiet]"], "kept": ["[quiet]"] },
+    { "blocks": ["Bitti.", "Bitti.", "Bitti."], "kept": ["Bitti."] }
+  ]
+}
