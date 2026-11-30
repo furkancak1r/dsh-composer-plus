@@ -77,14 +77,14 @@ agent). Not in scope: live copy, release, tag, npm publish, DSH restart, other r
   (the first full run had 1 failure in testPutShowsNewText, "the keyboard stays open", a UI timing test that this branch
   does not touch; it passed alone and in a full rerun).
 
+## 2026-11-30 (Furkan's approval of 2026-11-30: commit, review, merge into main when clean)
+- Review 4 fixes committed (58ba86c0) after `npm test` exit 0.
+- Docs: the `llms` texts of `assistant` (B negation, E user steps and reasons, F empty forms), `approveButton` (SQL write
+  verb, code target forms, live copy update verbs, version number) and `assistantReplyCards` (readers of the text once,
+  the shared table) now describe the code; `npm run build:readme`, `build-docs --check` exit 0.
+
 ## Open
-- docs/features.json + llms.txt update for reviews 3 and 4 (needs an approval; see Review 3). Out-of-date `llms` phrases:
-  feature `assistant`: the B negation word list, the E USER_STEP words and the AGENT_CANNOT list (no token, anahtar), the
-  F empty forms; feature `approveButton`: the SQL read-word rule, the code target forms, the live copy rule (no update
-  verb) and the release words (no version number); feature `assistantReplyCards`: the list of readers of the text once
-  (no quietRun, runReply, quietStep).
-- Damon's review-guard round, then merge into main and push (standing approval). Expect conflicts with
-  fix/duplicate-reply-cards in client.js (answerText is near its hushedShown code), Core.swift and tether/FEATURES.md.
+- Merge origin/main into the branch, `npm test`, review-guard rounds until no P1/P2, then merge into main and push.
 
 ## Last checkpoint (2026-11-27 ~19:40, first commit of this branch)
 - Last passing: `npm test` exit 0 (scripts/test.mjs, empty DSH_HOME/HOME); `node scripts/build-docs.mjs --check` exit 0;
