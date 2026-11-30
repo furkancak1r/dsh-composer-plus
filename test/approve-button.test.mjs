@@ -556,7 +556,7 @@ newest.unmount(); older.unmount(); third.unmount(); live.unmount();
   assert.ok(layout.at(-1).every((m) => m[2] === 'text'), 'a stack: the sentence stays in the reply as gray text');
   // The card: a fake store with one "Onay:" item; the card shows the sentence in full and one Onayla.
   const store = { of: () => Object.freeze({ items: [{ id: 'a1', text: 'Onay: montaj testi main', owner: 'user', created: Date.now() - 14 * 60000 }], tasks: [], projects: [], summary: null, outage: null, at: Date.now(), busy: false, error: null, errorKind: null, refreshing: false, ask: null, shown: false }),
-    subscribe: () => () => {}, load() {}, schedule() {} };
+    subscribe: () => () => {}, load() {}, schedule() {}, away() {} };
   const cardProps = { sessionId: 'D', host: {}, store, openSession: () => {}, locale: () => 'en', t, composer: () => true, notify: () => {}, offers, picks: cardPicks };
   const stack = mount(StatusPanel, cardProps);
   const onayCard = (tree) => { const all = []; const walk = (n) => { if (Array.isArray(n)) return n.forEach(walk); if (n === null || typeof n !== 'object') return; if (n.p?.['data-card'] === 'onay' && n.p.role === 'region') all.push(n); (n.c ?? []).forEach(walk); }; walk(tree); return all[0]; };

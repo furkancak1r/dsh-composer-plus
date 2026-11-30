@@ -1,0 +1,37 @@
+{
+  "note": "Made-up demo summary of 8 projects (the most that status_summary_set takes): scripts/demo-card-stack.mjs (Get summary in the throwaway dsh) and the Tether XCTest testSummaryCards use it.",
+  "projects": [
+    {
+      "project": "acme-web",
+      "text": "Ürün filtresi düzeltmesi bu sabah canlıya alındı. Tasarım dalının review'ı sürüyor; temiz çıkınca main'e alınacak."
+    },
+    {
+      "project": "weather-cli",
+      "text": "Hava durumu CLI güncellemesi testte. Yeni şehir listesi eklendi; sürüm notu yazılacak."
+    },
+    {
+      "project": "acme-api",
+      "text": "Gece denetimi hatası incelendi: zaman aşımı test sunucusunun yavaşlığından. Süre 60 saniyeye çıkarıldı."
+    },
+    {
+      "project": "stok-raporu",
+      "text": "Haftalık stok raporu kısa şablonla gönderildi. Gelecek hafta için şablon kararı bekliyor."
+    },
+    {
+      "project": "fatura-arsivi",
+      "text": "Eski faturalar arşive taşındı. Arama sayfası hızlandı; sırada dışa aktarma var."
+    },
+    {
+      "project": "mobil-uygulama",
+      "text": "Giriş ekranı yenilendi ve testten geçti. Sıradaki adım bildirim izinleri."
+    },
+    {
+      "project": "belge-ceviri",
+      "text": "Kullanım kılavuzunun Türkçe çevirisi bitti. İngilizce sürümün gözden geçirmesi sürüyor."
+    },
+    {
+      "project": "yedekleme",
+      "text": "Gece yedeği 02:10'da alındı ve doğrulandı. Senden bir şey gerekmiyor."
+    }
+  ]
+}
