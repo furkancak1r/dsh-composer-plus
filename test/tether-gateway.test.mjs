@@ -592,10 +592,11 @@ test('reply-image: a phone that stops reading frees its place; a slow, steady on
     const big = Buffer.alloc(20 << 20, 7)
     t.dsh.image = big
     // `rate`: the bytes per second that the phone reads; 0: it reads one part, then stops and stays connected.
+    const st = { parts: 0, min: Infinity, max: 0, asked: 0, got: 0 } // DIAG
     const get = (i, rate) => new Promise((ok) => {
       const req = request({ host: '127.0.0.1', port: t.gw.port, method: 'GET', path: '/plus/reply-image?sessionId=damon&seq=12&i=' + i, rejectUnauthorized: false, agent: false, headers: { authorization: 'Bearer ' + d.token } }, res => {
         let n = 0
-        res.on('data', b => { n += b.length; if (rate === undefined) return; res.pause(); if (rate) setTimeout(() => res.resume(), b.length / rate * 1000) })
+        res.on('data', b => { n += b.length; if (rate === undefined) return; res.pause(); if (rate) { const w = b.length / rate * 1000, t0 = performance.now(); st.parts++; st.min = Math.min(st.min, b.length); st.max = Math.max(st.max, b.length); st.asked += w; setTimeout(() => { st.got += performance.now() - t0; res.resume() }, w) } })
         res.on('close', () => ok({ status: res.statusCode, n }))
       })
       reqs.push(req); req.on('error', e => ok({ error: e.code })); req.end()
@@ -605,7 +606,9 @@ test('reply-image: a phone that stops reading frees its place; a slow, steady on
     assert.deepEqual(await within(get(2), 8000), { status: 200, n: big.length }, 'the next image comes')
     const at = Date.now()
     assert.deepEqual(await within(get(3, 8 << 20), 20000), { status: 200, n: big.length }, 'a slow phone that keeps reading')
-    assert.ok(Date.now() - at > 6 * 300, 'it took many times the stall limit')
+    const diag = `read ${Date.now() - at} ms; parts ${st.parts} (${st.min}..${st.max} bytes); pauses asked ${Math.round(st.asked)} ms, got ${Math.round(st.got)} ms` // DIAG
+    console.log('DIAG ' + diag) // DIAG
+    assert.ok(Date.now() - at > 6 * 300, 'it took many times the stall limit: ' + diag)
     t.dsh.image = undefined
   } finally { for (const r of reqs) r.destroy(); await t.done() }
 })
