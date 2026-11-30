@@ -114,6 +114,16 @@ agent). Not in scope: live copy, release, tag, npm publish, DSH restart, other r
   yazı, yazışma, yazıcı, eklenti, "güncelleme tarihi" and names such as updated_at are no write; "takip" ends no step;
   "npm run/ci/install/pack" is no release.
 - Red: the new rows fail on d1fac547 (first: "SQL ile hesabı aktif eden sorgu çalıştırılsın"); green now.
+- Committed 889688f0 after `npm test` exit 0.
+
+## Review 8 (separate subagent, on 889688f0: P0 0, P1 0, P2 0, P3 1, P4 3; all fixed; each was a case 889688f0 made worse)
+- P3: a participle before "ve" names the rows again ("eklenen ve silinen kayıtlar sayılsın"); only -nAcAk needs another
+  word of the step after it.
+- P4: -mAdAn before "önce" is a write ("kaydı silmeden önce yedek alınsın"); "updatelensin", "ınsertler" are writes
+  again (only a snake_case name or a digit after the word is refused); "npm package" is a release again (`pack(?!age)`).
+- Accepted limits (reviewer's list, no priority): "last_update", "aktif etiketler", "yazılar", "güncellemeler",
+  "silinecekler", participles joined by a comma, "npm i".
+- Red: the new rows fail with the 889688f0 code lines put back (first: "kaydı silmeden önce yedek alınsın"); green now.
 
 ## Open
 - Review rounds until no P1/P2, then merge into main (--no-ff) and push; CI.

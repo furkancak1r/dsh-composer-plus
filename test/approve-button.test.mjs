@@ -240,7 +240,9 @@ for (const s of ["Onaylıyorum: E2E Operatör hesabı promes-test'te tek satır 
   'Onaylıyorum: SQL ile hesabı aktif eden sorgu çalıştırılsın.', 'Onaylıyorum: SQL ile hesap aktif ederek test başlatılsın.',
   'Onaylıyorum: SQL ile log tablosu temizlensin.', 'Onaylıyorum: SQL ile eski kayıtlar kaldırılsın.', 'Onaylıyorum: SQL ile sayaç sıfırlansın.',
   'Onaylıyorum: SQL ile geçici tablo truncate edilsin.', 'Onaylıyorum: SQL ile eski tablo drop edilsin.',
-  'Onaylıyorum: SQL ile takip numarası güncellensin.', 'Onaylıyorum: SQL ile kayıtlar silinecek ve rapor yazılacak.']) {
+  'Onaylıyorum: SQL ile takip numarası güncellensin.', 'Onaylıyorum: SQL ile kayıtlar silinecek ve rapor yazılacak.',
+  // Review 8 (P4): -mAdAn before "önce" is "before"; a suffix with no apostrophe after a write word.
+  'Onaylıyorum: SQL ile kaydı silmeden önce yedek alınsın.', 'Onaylıyorum: SQL ile kayıtlar updatelensin.', 'Onaylıyorum: SQL ile INSERTler çalıştırılsın.']) {
   assert.deepEqual(sentences(block(s)), [s], `the button stays: ${s}`);
   assert.equal(approveRuleNote(s), SQL_NOTE, `an SQL write: ${s}`);
 }
@@ -270,7 +272,9 @@ for (const s of ["Onaylıyorum: promes-test'te salt okunur SQL ile hesap durumu 
   'Onaylıyorum: SQL ile dün eklenenler sayılsın.', 'Onaylıyorum: SQL ile son güncelleme tarihi okunsun.',
   'Onaylıyorum: SQL ile eklenti ayarları okunsun.', 'Onaylıyorum: SQL ile yazışma kayıtları sayılsın.',
   'Onaylıyorum: SQL ile updated_at alanı okunsun.', 'Onaylıyorum: SQL ile deleted_at dolu kayıtlar sayılsın.',
-  'Onaylıyorum: SQL ile eklentiden gelen kayıtlar sayılsın.', 'Onaylıyorum: SQL ile yazıcıdan gelen kayıtlar sayılsın.'])
+  'Onaylıyorum: SQL ile eklentiden gelen kayıtlar sayılsın.', 'Onaylıyorum: SQL ile yazıcıdan gelen kayıtlar sayılsın.',
+  // Review 8 (P3): a participle before "ve" names the rows too.
+  'Onaylıyorum: SQL ile dün eklenen ve silinen kayıtlar sayılsın.', 'Onaylıyorum: SQL ile güncellenen ve silinen satırlar listelensin.'])
   assert.equal(approveRuleNote(s), undefined, `read only or not SQL: ${s}`);
 // A Composer Plus live copy without a release (the owner's rule, 2026-11-27 10:49).
 const COPY_NOTE = 'Composer Plus → Approve button: your last `onay` block names the Composer Plus live copy but no release. The owner\'s rule (2026-11-27): each Composer Plus live copy update also gets a release (GitHub release and npm publish). Add the release to the same block, or write in one sentence why it is not possible.';
@@ -299,7 +303,9 @@ for (const s of ['Onaylıyorum: Composer Plus canlı kopyası güncellensin ve 1
   'Onaylıyorum: Composer Plus canlı kopyasının yedeği alınsın.', 'Onaylıyorum: Composer Plus canlı kopyası live-copy-check ile denetlensin.',
   'Onaylıyorum: Composer Plus canlı kopyalarının yedeği alınsın.',
   // Review 4 (P3): a version number is the release.
-  "Onaylıyorum: Composer Plus canlı kopyası 1.34.0'a güncellensin.", 'Onaylıyorum: Composer Plus canlı kopyası v1.34.0 ile güncellensin.'])
+  "Onaylıyorum: Composer Plus canlı kopyası 1.34.0'a güncellensin.", 'Onaylıyorum: Composer Plus canlı kopyası v1.34.0 ile güncellensin.',
+  // Review 8 (P4): "npm package" names the release.
+  'Onaylıyorum: Composer Plus npm package ve canlı kopya güncellensin.'])
   assert.equal(approveRuleNote(s), undefined, `a release, not live, or not Composer Plus: ${s}`);
 // Review 5 (P4): a date, an IP address, a commit SHA or a thousands number is no version number; a real version still is.
 // All wrong rows at once.
