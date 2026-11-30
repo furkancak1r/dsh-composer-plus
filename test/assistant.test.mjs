@@ -707,7 +707,7 @@ for (const [value, other] of [['after_review', 'none'], ['none', 'after_review']
 // The line is not added twice; with no merge words, a set merge_main still adds it; without it nothing is added.
 // Damon's review rule (2026-11-27): a round without a P0, P1 or P2 finding ends the review; its P3/P4 findings are fixed
 // and the tests pass, then the merge. A round with a P0, P1 or P2 finding gets another round. Not "only when it is clean".
-assert.equal(MERGE_MAIN_LINES.after_review, 'Before any merge or push into main: run review-guard on the final diff and fix every finding. When the round had a P0, P1 or P2 finding, run review-guard again. Merge only when the newest round has no P0, P1 or P2 finding, its P3/P4 findings are fixed, and the tests pass after the fixes.', 'the merge line of the review rule');
+assert.ok(MERGE_MAIN_LINES.after_review.startsWith('Before any merge or push into main: run review-guard on the final diff and fix every finding. When the round had a P0, P1 or P2 finding, run review-guard again. Merge only when the newest round has no P0, P1 or P2 finding, its P3/P4 findings are fixed, and the tests pass after the fixes. '), 'the merge line of the review rule');
 assert.doesNotMatch(MERGE_MAIN_LINES.after_review, /clean/, 'no fully clean round is needed');
 const withLine = `${merge}\n\n${MERGE_MAIN_LINES.after_review}`;
 await tool('chat_send').execute({ chat_id: 's-web', text: withLine, merge_main: 'after_review' }, as);
@@ -717,6 +717,14 @@ assert.equal(textOf(prompts.at(-1)), `Fix the footer.\n\n${MERGE_MAIN_LINES.none
 for (const text of NO_MERGE_MAIN.filter(Boolean)) { await tool('chat_send').execute({ chat_id: 's-web', text }, as); assert.equal(textOf(prompts.at(-1)), text, `as typed: ${text}`); }
 // A text that would pass the limit with the line is refused.
 await assert.rejects(tool('chat_send').execute({ chat_id: 's-web', text: 'x'.repeat(7990), merge_main: 'none' }, as), /characters with merge_main/);
+// 2026-11-28: two branch chats wrote merge scripts for the conflicts of a merge of origin/main, Auto review denied them,
+// and both left the merge unfinished. The after_review line says how to finish such a merge; its longer text still fits.
+for (const re of [/resolve each conflict by hand with the edit tool and combine the changes of both sides\./, /Regenerate generated files only with the repo's own build command\./, /Write no merge script\./,
+  /Run each git commit as its own command\./, /When Auto review denies a step during a merge, stop and report: do not abort the merge\.$/]) assert.match(MERGE_MAIN_LINES.after_review, re);
+const room = 8000 - MERGE_MAIN_LINES.after_review.length - 2;
+await tool('chat_send').execute({ chat_id: 's-web', text: `merge ${'x'.repeat(room - 6)}`, merge_main: 'after_review' }, as);
+assert.equal(textOf(prompts.at(-1)).length, 8000, 'the longest text with the after_review line');
+await assert.rejects(tool('chat_send').execute({ chat_id: 's-web', text: `merge ${'x'.repeat(room - 5)}`, merge_main: 'after_review' }, as), new RegExp(`text is 1 to ${room} characters with merge_main`));
 // The approval card shows the line that goes with the text.
 const card = (await listeners.get('tools/pre-execute')[0]({ name: 'chat_send', agent: assistant, arguments: { chat_id: 's-web', text: merge, merge_main: 'after_review' } }, async () => ({ kind: 'allow' }))).reason;
 assert.ok(card.endsWith(`: "${withLine}"`), 'the card shows the line');

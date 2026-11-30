@@ -319,6 +319,11 @@ test/*.mjs, test/fixtures/*.json, package.json (test:all), .gitignore, IMPLEMENT
   Host counts every block (the Mac card and `text` drop a repeated one); testReplyImagesMatchTheMac has a message with a
   repeated block (text shows it once, the image list keeps it, /y.png is image 2). iOS 137 tests, 2 skipped, 0 failures;
   `npm test` exit 0. Next: review-guard round 13 on the new head.
+- review-guard-r13 (ae074255): P1 0, P2 0, P3 0, P4 0: clean.
+- MERGE RECORD 3 (2026-11-30, same approval): origin/main moved to 10f95dff (fix/error-review-20261128: Approve
+  button STOP list). Merge of 10f95dff into this branch at ae074255, base 96a031d2: no conflict (main changed the
+  approve-button gate in index.js and Core.swift, the branch the image route; no overlapping hunk). README limit lines,
+  llms.txt and docs/features.json merged by git; `build-docs --check` and `build-locales --check` pass.
 
 # Error review of 2026-11-27 (branch fix/error-review-20261127, base origin/main cd1ff110)
 
@@ -6465,3 +6470,94 @@ client.js:4951). Two cards need two dsh nodes with the same seq; dsh keys its no
   browser `TMPDIR=~/Library/Caches/cp-dup-tests PLAYWRIGHT=~/Desktop/FurkanPRS/Kodlar/Projeler/test/Mergen/node_modules/playwright node test/browser-assistant-answers.mjs ~/Documents/testdeepseekharness/work/dsh-0.2.0-rc.2/node_modules/@deepseek-ai/dsh/lib/bin.js ~/Documents/testdeepseekharness/work/dsh-0.2.1-rc.2/node_modules/@deepseek-ai/dsh/lib/bin.js ~/ai-maintenance/dsh-composer-plus/dsh/0.2.2-rc.5/node_modules/@deepseek-ai/dsh/lib/bin.js`.
 - Temporary files: none left (build/ is ignored; build/DerivedData is the Xcode cache). ~/Library/Caches/cp-dup-tests
   holds dsh's own spill folder only; delete the folder at the end of the task.
+
+# Approve button: Auto review's whole STOP list; long chat titles (branch fix/error-review-20261128, 2026-11-28/30)
+- Objective (error review of 2026-11-28): (1) 12:49: "silme koruması" in a clicked `onay` block denied the next task,
+  because Auto review's approval ledger marks every typed message with a word of its STOP list "NOT VERIFIED, POSSIBLE
+  REVOKE". The Approve button must refuse each such block. (2) 12:48: a 146-character title refused a branch chat
+  (chat_new), and its task never started. (3) Merge steps of branch chats: the after_review line says how to finish a
+  merge of origin/main (by hand, no merge script, one git commit per command, stop on a denial).
+- Furkan's approval (typed 2026-11-30, not live): the 45-case table, tests, comments, prompt rule, docs and this plan
+  record are committed; the branch goes into main when review is clean.
+- Invariants: APPROVAL_STOP (index.js), client.js APPROVAL_STOP and Tether's approvalStop (Core.swift) are equal to
+  `const STOP` of ~/.dsh/local/auto-review-relaxed/index.js line 846 (checked by hand on 2026-11-30: plugin == Host ==
+  client == Swift; the tests compare Host, client and Swift, not the plugin: npm test has an empty HOME). The STOP check
+  reads the text as the plugin does (NFC, trim, white space as one space, Turkish and plain lower case). A block without
+  a STOP word keeps its button (negative rows: a plain merge and push, "durum", "bekleme", "etmek", "stopwatch",
+  "kurmaca").
+- Done: test/fixtures/approval-blocks.json (45 earlier cases now have no button; 3 new no-button rows; 7 new rows that
+  keep the button), test/approve-button.test.mjs (STOPPED and NO_STOP lists, the rule's example words, Host == client
+  APPROVAL_STOP), test/tether-approve.test.mjs (Swift approvalStop == client, the same STOP check first), comments in
+  index.js, client.js and Core.swift, APPROVE_SECTION (the whole list, at any place), docs/features.json llms (+
+  build:readme), tether/FEATURES.md, tether/README.md.
+- Known limit: a word list, not a meaning check: a feature name with a STOP word ("Stop butonu") gets no button; the
+  Host's note names the word and the agent writes the block with other words.
+- Checks: `node test/approve-button.test.mjs`, `node test/tether-approve.test.mjs`, `npm test`.
+- Review round 1 (separate subagent, on f9ad3818 + dcc92c04): P1 0, P2 0, P3 3, P4 5. The report is not in the repo;
+  the findings fixed below were checked in the code. Open question: which of the 8 findings the list below does not
+  name (not verified: the report text is missing).
+- Furkan's approval (typed 2026-11-30 12:28, not live): the review fixes of the gate code, its comments, tests and table
+  (the old list names removed), the merge line and its test, a README limit note in 13 languages, this plan record;
+  then commit, a new review round, and main when the review is clean.
+- Round 1 fixes (2026-11-30):
+  1. The narrower lists APPROVAL_DUR, APPROVAL_REVOKE, APPROVAL_REVOKE_LIVE are gone from index.js, client.js and
+     Core.swift (APPROVAL_STOP has each of their words). passesGate: STOP list, then the HOLD list only in a live block,
+     then the deploy line (Mac and Tether, tether-approve checks both lines and that no old name is left).
+  2. APPROVAL_HOLD has the plugin's "onay… kaldır…" (plugin lines 1107-1109); the Host, client and Tether copies are
+     equal. The Host note names the STOP word ("dur", "durdur", "geri al"), asks to remove or replace the word.
+  3. The ponytail note at approveRuleNote names the limit: a HOLD word that is not in STOP keeps the button in a block
+     without a live word, and a click can still hold a deploy that waits.
+  4. test/approve-button.test.mjs: no import of the old names; a seeded random check (4000 blocks of STOP words, near
+     misses, HOLD words, live words, scope phrases, deploy line parts) checks that the button and the Host's note follow
+     exactly the plugin's STOP and HOLD lists (not wider, not narrower). With AUTO_REVIEW_PLUGIN=<plugin index.js> it
+     reads the live plugin's STOP, NEGATED, DEPLOY_NOUN and HOLD (read only) and compares the three copies with them.
+     Red check: a gate that read HOLD in every block failed on "onayımı kaldırıyorum" (edit undone).
+  5. approval-blocks.json: 2 new rows ("onayımı kaldırıyorum" in a live block: no button; "testleri bekleyin" in a
+     not-live block: button). 201 rows.
+  6. after_review merge line: "combine the changes of both sides" (was "keep both sides"); test/assistant.test.mjs.
+  7. README limit note (13 languages, by hand): the stop list at any place, the HOLD list in a live block, the note,
+     the word-list limit.
+- Last passing: `AUTO_REVIEW_PLUGIN=~/.dsh/local/auto-review-relaxed/index.js node test/approve-button.test.mjs`
+  (2026-11-30 12:5x, the three copies equal the live plugin), `node test/tether-approve.test.mjs`,
+  `node scripts/build-docs.mjs --check`, readme, readme-labels, feature-docs.
+- Committed f86485a7 (round 1 fixes); npm test exit 0 (one earlier run: assistant-bot timed out at its 3 s wait "a
+  quiet reply with a denied step is news"; the file is not in this diff; it passed alone twice and in the next full
+  npm test).
+- Review round 2 (review-guard-2, separate subagent, head f86485a7, `git diff origin/main...HEAD`): P1 0, P2 0, P3 4,
+  P4 5. Fixed in the next commit:
+  - P3 README limit note (13 languages): the live block is the block that still names deploy, canlı or yayın after
+    the not-live phrases are taken out.
+  - P3 docs/features.json Assistant llms: the after_review line text "combine the changes of both sides"
+    (build:readme wrote llms.txt).
+  - P3 the plugin's text form in tests: random words split STOP phrases ("geri" "alınsın", "do" "not"), NFD letters,
+    upper case that only the plain lower case reads ("IPTAL", "SILME", "GERI AL"); 6 fixed blocks; 3 fixture rows
+    (204 rows) for the Swift XCTests.
+  - P4 test comments of removed rules; a HOLD-only case in place of "canlı etkisi yok" (STOP refused it first).
+  - P4 ponytail example "güncelleme … olmaz" (a "deploy …" block always has a live word).
+  - P4 no private plugin path or line numbers in the comments of index.js and client.js (npm files).
+  - P4 tether/FEATURES.md and tether/README.md name the HOLD check in a live block.
+  - P4 tether-approve checks index.js for the old list names too.
+- OPEN QUESTION for Furkan (round 2, P3, not applied: it changes which blocks get a button): the plugin reads its HOLD
+  list in every message (deployGate holdAt/laterHold, hetznerGuard holdAt), the gate only in a live block. So a block
+  without a live word and with a HOLD word that is not in STOP ("testleri bekleyin", "onaylamadım", "şimdi olmaz")
+  keeps the button; a click can hold a deploy that waits or make a ham-SSH approval fail (both fail closed: a deny,
+  nothing unsafe passes). Option A (now, documented limit): keep it. Option B: HOLD in every block in the three copies,
+  fewer buttons (the fixture row "(canlı değil) … testleri bekleyin" loses its button).
+  Decision for this branch: A. Reason: the task of 2026-11-30 asks for a gate that is not wider than Auto review's
+  stop-word list, with the negative rows green; B refuses blocks that the STOP ledger accepts. B changes which blocks
+  get a button (a feature that Furkan uses), so it waits for his answer and is not a finding of this branch.
+- Last passing (2026-11-30 14:1x, uncommitted round 2 fixes): approve-button (also with AUTO_REVIEW_PLUGIN = the live
+  plugin), tether-approve, assistant, readme, readme-labels, feature-docs, build-docs --check.
+- Committed c60adecb (round 2 fixes); npm test exit 0.
+- Review round 3: review-guard-3 failed without an answer (no findings). review-guard-3b (separate subagent, head
+  c9cadc9c): P1 0, P2 0, P3 0, P4 2; it checked each round-2 fix as correct. Fixed in the next commit: P4 comment
+  layout in index.js (text unchanged); P4 the Swift gate run: `xcodebuild … -destination 'platform=iOS
+  Simulator,id=787CAECE-7075-4681-B0CE-7FBE5A5DFD49' -derivedDataPath ../../build/DerivedData test
+  CODE_SIGNING_ALLOWED=NO -only-testing:DSHMobileTests/AgentboxIdeasTests/testApprovalBlocksMatchTheMac
+  -only-testing:DSHMobileTests/AgentboxIdeasTests/testApproveClient` (in tether/ios): 2 tests, 0 failures (204 rows).
+- Committed ddfe71af (round 3 fixes); npm test exit 0.
+- Review round 4 (review-guard-4, head ddfe71af): P1 0, P2 0, P3 0, P4 1 (comment lines of 180 and 187 characters in
+  index.js and test/tether-approve.test.mjs). Fixed in the next commit (line breaks only); npm test exit 0.
+- Open steps: review-guard round 5 on `git diff origin/main...HEAD` (round 4 had a finding); git fetch, merge
+  origin/main by hand if it moved; merge into main with --no-ff, push, CI. Later, only on Furkan's answer B: change the
+  three copies, the fixture row, the note and the README notes. No release, npm, live copy or iPhone install.
