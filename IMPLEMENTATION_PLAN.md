@@ -187,6 +187,25 @@ tether/FEATURES.md, test/*.mjs, scripts/demo-card-stack.mjs, package.json (test:
     - Last passing: `npm test` exit 0 on 5b8e3d27; `node test/assistant-todos-client.test.mjs` ok (every new guard red
       without it); browser-summary-cards PASS on 0.2.2-rc.5 at 0f74722a (before d9eb7777: not re-run); iOS 131/0/2 skipped
       at 6a5ab3b1 (no Swift change since).
+  - Fourth and fifth chats (2026-11-28, 2026-11-30):
+    - stash@{0} "summary-onscreen-fix" (the dropped draft fix of client.js) dropped (Furkan's approval of 2026-11-28).
+    - 1f909544: browser-summary-cards step 7 (the owner's expert item c): Get summary, then dsh's full-screen right panel
+      covers the Damon chat before the answer: no window while covered or after leaving full screen, only the row. Red on a
+      copy without `covered(doc, host)` (0.2.2-rc.5: window count 1), PASS on the 3 dsh versions. Items a (hidden Damon chat
+      on 0.2.0-rc.2 and 0.2.1-rc.2: step 6) and b (`covered` does not block the normal open: step 1) PASS too.
+    - be551272: merged origin/main 38ba7332 (Get suggestions, duplicate reply cards). Conflicts resolved with both sides
+      (Furkan's approval of 2026-11-30): client.js (away + askSuggest, suggestion CSS + summary CSS and dialog helpers, the
+      suggestions block), package.json test:all, demo-card-stack (SUGGESTIONS + the 8-project SUMMARY), docs/features.json
+      assistantTodos (sentence-level 3-way merge, no lost sentence), tether/FEATURES.md (2 rows, each changed on one side),
+      this plan; LANGUAGE_PACKS, READMEs and llms.txt regenerated. 77686f57: merged origin/main 8ca1ed48 (only llms.txt,
+      regenerated).
+    - Tests on 77686f57: `npm test` exit 0; browser-summary-cards, -status-refresh, -assistant-todos, -status-canvas,
+      -card-stack PASS on 0.2.0-rc.2, 0.2.1-rc.2, 0.2.2-rc.5 (15 runs, TMPDIR=~/Library/Caches/cp-summary-20261128/t).
+      No Swift file changed after 6a5ab3b1: no iOS run.
+    - Review 9 (77686f57, separate subagent, default model): P1 0, P2 0, P3 0, P4 1; both merge resolutions verified. P4
+      fixed in the next commit: the 13 `how` texts name "the cursor is in the message box" and "another dialog or menu"
+      (the code checks the focus and popupShown matches menus). Next: review 10 on the new head, then merge --no-ff into
+      main, push, CI.
 
 # Kararlar: "third eye" suggestion cards (branch feat/decisions-window-suggestion-cards, 2026-11-27)
 
