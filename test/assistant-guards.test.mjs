@@ -579,7 +579,9 @@ await check('item 9: a "test environment is ready" claim without a READY check',
   assert.deepEqual(notesOf(await step('damon')), [NOTE], 'the newest real check still says NOT READY');
   // The normal path: no claim, "hazır değil", another word, code, another chat; review 1: a question or a condition.
   for (const text of ["Test ortamı hazır değil: FAIL api.", 'Rapor hazır.', 'Test ortamının hazırlığı sürüyor.', 'Komut: `test ortamı hazır`', 'Ali "test ortamı hazır" dedi.',
-    'Test ortamı hazır mı?', 'Test ortamı hazır mıyız diye bakıyorum.', 'Test ortamı hazır olunca iki hesabı açarsın.', 'Test ortamı hazır olduğunda haber veririm.', 'Test ortamı hazır olacak.']) {
+    'Test ortamı hazır mı?', 'Test ortamı hazır mıyız diye bakıyorum.', 'Test ortamı hazır olunca iki hesabı açarsın.', 'Test ortamı hazır olduğunda haber veririm.', 'Test ortamı hazır olacak.',
+    // Review 2: a negative or modal form.
+    'Test ortamı hazır olmadı.', 'Test ortamı hazır olmayabilir.', 'Test ortamı hazır olmayacak.', 'Test ortamı hazır olmalı.']) {
     say('damon', text);
     assert.deepEqual(notesOf(await step('damon')), [], `no note: ${text}`);
   }

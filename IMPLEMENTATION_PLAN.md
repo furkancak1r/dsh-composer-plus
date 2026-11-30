@@ -6650,3 +6650,42 @@ client.js:4951). Two cards need two dsh nodes with the same seq; dsh keys its no
   - Not changed (out of the approved scope): the memory review after each turn still reads delegated chats (review 1
     "Not checked"); the guard covers the memory tools and the prompt line that the report names.
 - Last passing: `npm test` exit 0 after the round 1 fixes (2026-12-01 01:2x).
+- 2026-12-01 01:3x: commit 527a4b65 (round 1 fixes). The branch was pushed once at 527a4b65 (before Damon's correction)
+  and its CI 46527309621 passed. Damon's correction (2026-12-01 01:49): no new branch push until a review-guard round on
+  the final diff has no P1/P2; then push the branch, wait for CI on the last commit, merge --no-ff into main, push main.
+- Review round 2 (review-guard-r2, head 527a4b65): running.
+- Review round 2 (review-guard-r2, separate subagent, default model, head 527a4b65): P0 0, P1 0, P2 0, P3 2, P4 4; it
+  checked each round-1 fix as correct. Fixed in the next commit:
+  - P3 the file lock opened on any prompt with an rpcId (also the outage resume note): now only a human prompt
+    (humanPrompt) or a prompt of the assistant's chat_send (its request id, rpcOf of the task); row "the outage note
+    keeps the lock".
+  - P3 the scratch-script exemption used the working directory: now the project folder (session.header.cwd); row with
+    the working directory in a cache folder.
+  - P4 subcommands and option values were read as scripts (bun install, deno test, pwsh -ExecutionPolicy Bypass,
+    ruby/perl -I lib): a script word needs a / or an extension; RUNNER_VALUE for ruby/perl -I/-r/-M and pwsh options.
+  - P4 cd inside $( … ) or bash -c: documented as a limit (ponytail note, docs).
+  - P4 READY_CLAIM: no note for "hazır olma…" (olmadı, olmayabilir, olmayacak, olmalı); rows.
+  - P4 rule 13 rows: quoted and escaped paths, eval, a here-document, $( ), each with a deny and an allow row.
+  - Round 2 "Not verified" items: workingDirectory.get after a working_directory cd (the test uses a fake); the header
+    time of a message that waited in the queue (Auto review uses sentAt, relayRefusal the logged time).
+
+## CHECKPOINT 2026-12-01 02:3x (about 150 tool calls in this chat; Damon continues in a new chat)
+- Branch fix/error-review-20261130, worktree .worktrees/fix-error-review-20261130. Commits on 0a8d7d0a: 161413d9
+  (guards), 527a4b65 (round 1 fixes), and the next commit (round 2 fixes + this checkpoint).
+- origin/main was 0a8d7d0a at 2026-12-01 00:0x (git fetch): no merge of origin/main was needed then.
+- The branch is on origin at 527a4b65 (pushed before Damon's correction); branch CI 46527309621 passed on 527a4b65.
+  The round 2 fix commit is NOT pushed (Damon: push only after a review round with no P1/P2 on the final diff).
+- Last passing: `npm test` exit 0 after the round 2 fixes (2026-12-01 02:2x); single files:
+  `node test/assistant-task-guards.test.mjs`, `node test/assistant-guards.test.mjs`, `node test/assistant.test.mjs`,
+  `node test/assistant-branch-chat.test.mjs`, `node test/assistant-send-result.test.mjs`.
+- Open steps:
+  1. review-guard round 3 (separate subagent, default model) on `git diff 0a8d7d0a...HEAD`. The rule before main:
+     the newest round must be clean (fix every finding, run review-guard again).
+  2. git fetch; when origin/main moved, merge origin/main into the branch by hand (edit tool, build:readme for llms.txt,
+     no merge script, git commit alone; on an Auto review denial stop, no merge --abort); npm test.
+  3. Commit this plan record before the merge. Push the branch, wait for its CI on the last commit (gh run watch).
+  4. In the main worktree: fast-forward local main to origin/main, `git merge --no-ff fix/error-review-20261130`,
+     npm test, push main, read the main CI run (read only). Red CI: report, merge nothing more.
+  5. After the merge: no commit on the branch. Keep the branch and its worktree.
+  6. Delete ~/Library/Caches/cp-hata-30-11 (this task's scratch folder: test logs only) at the end.
+- Not in scope: live copy, GitHub release, npm publish. Tether code not changed (tether/FEATURES.md row only).

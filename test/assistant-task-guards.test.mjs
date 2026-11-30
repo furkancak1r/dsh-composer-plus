@@ -34,6 +34,7 @@ const repo = mkdtempSync(join(tmpdir(), 'cp-task-guards-'));
 process.on('exit', () => rmSync(repo, { recursive: true, force: true }));
 writeFileSync(join(repo, 'a.txt'), 'a'); writeFileSync(join(repo, 'b.txt'), 'b');
 
+const workdirs = new Map(); // chat id → its working directory (dsh's workingDirectory), when it moved
 const handlers = new Map(); const agents = new Map(); const tools = new Map(); const sections = new Map(); const prompts = []; const disposers = [];
 const newAgent = (id, header) => {
   const registered = new Map(); const events = [];
@@ -50,7 +51,8 @@ const sub = { tools: { register: (t) => { tools.set(t.name, t); return () => too
 host.apply({ on: (name, f) => { handlers.set(name, [...(handlers.get(name) ?? []), f]); }, subprocess: {},
   sessionQuery: { observeSession: async (id) => ({ header: agents.get(id).session.header, events: agents.get(id).events, inheritedEventCount: 0, [Symbol.dispose]() {} }) },
   sessionController: { prompt: async (request) => { prompts.push(request); }, create: async () => { created += 1; const id = `s-new-${created}`; newAgent(id, { cwd: repo }); return { sessionId: id }; } },
-  get: (name) => (name === 'agents' ? { get: (id) => agents.get(id), list: () => [...agents.values()] } : name === 'workspaceRegistry' ? { list: () => workspaces, archivedSessionIds: [] } : undefined),
+  get: (name) => (name === 'agents' ? { get: (id) => agents.get(id), list: () => [...agents.values()] } : name === 'workspaceRegistry' ? { list: () => workspaces, archivedSessionIds: [] }
+    : name === 'workingDirectory' ? { get: (session) => workdirs.get(session?.id) } : undefined),
   connection: { fetch: { register: () => {} } },
   effect: (f) => { disposers.push(f()); },
   inject: (deps, setup) => { if (deps.every((d) => d in sub)) setup(sub); return { dispose() {} }; } });
@@ -161,6 +163,9 @@ await check('item 2: no second change of a file that Auto review denied in this 
   deny(damon, 'd1', 'edit', { file_path: join(repo, 'a.txt'), old_string: 'a', new_string: 'b' });
   assert.equal((await edit(damon, join(repo, 'a.txt'))).kind, 'allow', 'the assistant chat is not locked');
   assert.equal((await pre({ name: 'chat_send', agent: damon, arguments: { chat_id: 's-web', text: 'Next step.' } })).kind, 'ask', 'the assistant can still send the next task (its card)');
+  // Review 2: a Composer Plus server prompt (the outage resume note) does not open the lock.
+  emit(web, 'user/message', { content: [{ type: 'text', text: host.OUTAGE_NOTES.en }], source: { kind: 'user', rpcId: randomUUID() } });
+  assert.equal((await edit(web, 'a.txt')).kind, 'deny', 'the outage note keeps the lock');
   // The way out: the chat's next prompt (here the assistant's chat_send after the user's new approval) opens the lock.
   await damon.registered.get('chat_send').execute({ chat_id: 's-web', text: 'Next step.' }, as);
   turn(web, prompts.at(-1).requestId);
@@ -229,6 +234,20 @@ await check('item 7: no script outside the repository in a delegated turn', asyn
     'cd ~/Library/Caches/cp-probe && sh -c "ls -la"', 'ruby -e "puts 1"', 'perl -e "print 1"', "osascript -e 'return 1'", "pwsh -Command 'Get-ChildItem'", 'deno eval "1"', 'sh -xc "ls"', 'ls -la', 'cat notes.md']) {
     assert.equal((await bash(command, web, cache)).kind, 'allow', `in a cache workdir: ${command}`);
   }
+  // Review 2 (P4): a subcommand or an option value is no script file in a scratch workdir.
+  for (const command of ['bun install', 'bun test', 'deno test', 'deno task build', 'deno fmt', "pwsh -ExecutionPolicy Bypass -Command 'Get-ChildItem'", 'ruby -I lib -e "puts 1"', 'perl -I lib -e "print 1"']) {
+    assert.equal((await bash(command, web, cache)).kind, 'allow', `in a cache workdir: ${command}`);
+  }
+  // Review 2 (P4, rule 13): quoted and escaped paths, eval, a here-document and $( ): deny with a scratch script, allow with a repo script.
+  for (const [deny, allow] of [["node '/tmp/p.mjs'", "node 'scripts/test.mjs'"], ['node "$TMPDIR/p.mjs"', 'node "scripts/test.mjs"'], ['node /tmp/a\\ b.mjs', 'node scripts/a\\ b.mjs'],
+    ['eval "node /tmp/p.mjs"', 'eval "node scripts/test.mjs"'], ["bash <<'EOF'\nnode /tmp/p.mjs\nEOF", "bash <<'EOF'\nnode scripts/test.mjs\nEOF"], ['echo $(node /tmp/p.mjs)', 'echo $(node scripts/test.mjs)']]) {
+    assert.deepEqual(await bash(deny), { kind: 'deny', reason: want }, deny);
+    assert.equal((await bash(allow)).kind, 'allow', allow);
+  }
+  // Review 2 (P3): a chat that moved its working directory into a cache folder is not exempt there (the project folder counts).
+  workdirs.set('s-web', cache);
+  assert.deepEqual(await bash('node probe.mjs'), { kind: 'deny', reason: want }, 'working directory in a cache folder');
+  workdirs.delete('s-web');
   assert.equal((await bash('node /tmp/probe.mjs', other)).kind, 'allow', 'a turn that the user typed is not changed');
   assert.equal((await bash('node /tmp/probe.mjs', damon)).kind, 'allow', 'the assistant chat is not changed');
 });

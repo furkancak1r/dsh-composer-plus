@@ -2496,7 +2496,7 @@ export function apply(ctx, config) {
   // the features call this only from dsh events, after apply() has returned.
   const delegated = (session) => assistant.isOn() && taskTurn(assistant.tasks.get(session?.id), session);
   const memory = installMemory(ctx, home, undefined, { firstStart, delegated });
-  installDelegatedGuards(ctx, delegated);
+  installDelegatedGuards(ctx, delegated, (session, rpcId) => assistant.isOn() && rpcOf(assistant.tasks.get(session?.id)).includes(rpcId));
   installImprove(ctx, home, memory);
   installProtectedFiles(ctx, home);
   installBlockedCommands(ctx, home);
@@ -12640,9 +12640,9 @@ export const deniedNote = (denials) => {
 // Error review of 2026-11-30 (16:35; also 2026-11-26 and 2026-11-27): "Promes test ortamı hazır, …" while the newest
 // readiness check of the chat said NOT READY. The claim: "test ortamı", then in the same sentence (at most 40 characters)
 // "hazır" without "değil" after it, in the answer's own text (ownText: not code, quotes or `>` quote lines).
-// Not a question ("hazır mı?") or a condition or future ("hazır olunca", "hazır olduğunda", "hazır olursa", "hazır
-// olacak", "hazır olmalı"; review 1).
-const READY_CLAIM = /(?<![\p{L}\p{N}])test\s+ortam[ıi](?![\p{L}\p{N}])[^.!?\n]{0,40}?(?<![\p{L}\p{N}])hazır(?![\p{L}\p{N}])(?!\s+(?:değil|m[ıi](?:y[ıi]z|s[ıi]n)?(?![\p{L}\p{N}])|olunca|olduğunda|olursa|olacak\p{L}*|olmalı\p{L}*))/u;
+// Not a question ("hazır mı?"), a condition or future ("hazır olunca", "hazır olduğunda", "hazır olursa", "hazır
+// olacak"; review 1) or a negative or modal form ("hazır olmadı", "hazır olmayabilir", "hazır olmalı"; review 2).
+const READY_CLAIM = /(?<![\p{L}\p{N}])test\s+ortam[ıi](?![\p{L}\p{N}])[^.!?\n]{0,40}?(?<![\p{L}\p{N}])hazır(?![\p{L}\p{N}])(?!\s+(?:değil|m[ıi](?:y[ıi]z|s[ıi]n)?(?![\p{L}\p{N}])|olunca|olduğunda|olursa|olacak\p{L}*|olma\p{L}*))/u;
 /** The result of a readiness check: the last line of `text` that is only READY or NOT READY (the check's own last line),
  * also in a JSON text (chat_read) or a quoted reply of task news, where a line break is the two characters "\n" and the
  * reply ends with a quote mark (review 1). */
@@ -12823,6 +12823,8 @@ const RUNNER_VALUE = [
   [/^(?:bash|sh|zsh|dash|ksh|fish)$/, /^[-+][A-Za-z]*[oO]$/],
   [/^(?:node|nodejs|tsx|ts-node)$/, /^(?:-r|--require|--import|--loader|--experimental-loader|-C|--conditions)$/],
   [/^python[\d.]*$/, /^-[A-Za-z]*[WX]$/],
+  [/^(?:ruby|perl)$/, /^-[IrM]$/],
+  [/^(?:pwsh|powershell)$/, /^(?:--?|\/)(?:executionpolicy|ep|ex|workingdirectory|wd|windowstyle|w|outputformat|of|o|inputformat|if|in|configurationname|config|settingsfile|settings)$/i],
 ];
 const RUN_WRAPPERS = new Set(['env', 'sudo', 'command', 'exec', 'nice', 'nohup', 'time']);
 /** The options of a wrapper that take the next word as their value (review 1: `sudo -u bob node …` read bob as the command). */
@@ -12835,8 +12837,9 @@ const homeWord = (word) => word.replace(/^(?:~|\$HOME|\$\{HOME\})(?=\/|$)/, home
  * (the call's workdir) and follows a `cd` command of the text. A script is the first word after a runner (node, python,
  * bash, tsx, deno run, source, . …) that does not start with "-", or a command word with a "/". A runner with an inline
  * code option before that word (INLINE_CODE: node -e, bash -c, python -c or -m …) runs no script file.
- * ponytail: the value of a runner's option (node -r x, python -W x) is read as the script, and a `cd` inside ( … ) counts
- * for the rest of the text; a script that another tool runs (npx, make) is not found. Auto review stays the gate. */
+ * ponytail: the value of an unknown runner option is read as the script, a script file without a / or an extension
+ * (`bash run`) is not found, and a `cd` inside ( … ), $( … ) or a bash -c text counts for the rest of the text (the shell
+ * runs those in a child shell); a script that another tool runs (npx, make) is not found. Auto review stays the gate. */
 export function scratchScript(command, base, folder, pwsh = false) {
   if (typeof command !== 'string' || typeof base !== 'string') return undefined;
   const roots = [...new Set([join(homedir(), 'Library', 'Caches'), '/tmp', '/private/tmp', '/var/tmp', '/private/var/tmp', tmpdir()].flatMap((r) => [r, realOr(r)]))];
@@ -12862,7 +12865,8 @@ export function scratchScript(command, base, folder, pwsh = false) {
       while (j < words.length && /^[-+]/.test(words[j]) && !(inline?.test(words[j]) ?? false)) j += valued?.test(words[j]) ? 2 : 1;
       if (j < words.length && inline?.test(words[j])) continue; // inline code, no script file
       script = (name === 'deno' || name === 'bun') && words[j] === 'run' ? words.slice(j + 1).find((w) => !w.startsWith('-')) : words[j];
-      if (name === 'deno' && words[j] === 'eval') continue;
+      // A file: a word with a / or an extension (review 2: `bun install`, `deno test`, an option value are no script).
+      if (script !== undefined && !script.includes('/') && !/\.[A-Za-z0-9]+$/.test(script)) continue;
     } else if (words[k].includes('/')) script = words[k];
     if (script === undefined || script === '') continue;
     const full = resolve(at, homeWord(script)); const real = realOr(full);
@@ -12871,8 +12875,9 @@ export function scratchScript(command, base, folder, pwsh = false) {
   }
   return undefined;
 }
-/** `delegated(session)`: true while the chat's newest turn runs the assistant's task. */
-export function installDelegatedGuards(ctx, delegated) {
+/** `delegated(session)`: true while the chat's newest turn runs the assistant's task. `taskPrompt(session, rpcId)`: true
+ * for a prompt of the assistant's chat_send (its request id). */
+export function installDelegatedGuards(ctx, delegated, taskPrompt = () => false) {
   const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
   const cwdOf = (session) => { let cwd; try { cwd = get('workingDirectory')?.get?.(session); } catch { cwd = undefined; } return cwd ?? session?.header?.cwd; };
   /** The file that a call changes: the path argument of write, edit and str_replace_editor (not its view). */
@@ -12884,14 +12889,16 @@ export function installDelegatedGuards(ctx, delegated) {
   };
   const calls = new Map(); // chat id → callId → {cwd, raw} of the file changes of a delegated turn that wait for a result
   // chat id → [{cwd, raw}] of the files whose change Auto review denied since the chat's newest prompt. The way out: the
-  // chat's next prompt: the user's own message there, or the assistant's next chat_send (its approval card, or Auto
-  // review in the Auto mode; the assistant relays the user's new approval sentence that names the work).
-  // ponytail: any next prompt opens the lock, also one without a new approval; Auto review then judges the change again.
+  // chat's next prompt from the user (humanPrompt) or from the assistant's next chat_send (its approval card, or Auto
+  // review in the Auto mode; the assistant relays the user's new approval sentence that names the work). A Composer Plus
+  // server prompt (the outage note) keeps it.
+  // ponytail: any chat_send opens the lock, also one without a new approval; Auto review then judges the change again.
   const locks = new Map();
   ctx.on('session/event', (session, event) => {
     const id = session?.id; const d = event?.data;
     if (!isText(id) || !(event?.seq >= (Number.isSafeInteger(session?.inheritedEventCount) ? session.inheritedEventCount : 0))) return;
-    if (event.type === 'user/message' && typedPrompt(d)) { locks.delete(id); calls.delete(id); return; }
+    // Review 2: a Composer Plus server prompt (the outage resume note) does not open the lock.
+    if (event.type === 'user/message' && typedPrompt(d) && (humanPrompt(d.source) || taskPrompt(session, d.source.rpcId))) { locks.delete(id); calls.delete(id); return; }
     if (event.type === 'tool/call') {
       const raw = fileOf(d?.name, argsOf(d?.arguments));
       if (typeof raw !== 'string' || raw === '' || !delegated(session)) return;
@@ -12915,7 +12922,8 @@ export function installDelegatedGuards(ctx, delegated) {
     const cwd = cwdOf(session);
     if (name === 'bash' || name === 'pwsh') {
       const base = typeof args?.workdir === 'string' && args.workdir !== '' ? resolve(cwd ?? '/', homeWord(args.workdir)) : cwd;
-      return scratchScript(args?.command, base, cwd, name === 'pwsh') === undefined ? decision : { kind: 'deny', reason: DELEGATED_SCRIPT };
+      // The project folder (the header), not the working directory: a chat that moved into a cache folder is not exempt there (review 2).
+      return scratchScript(args?.command, base, session?.header?.cwd, name === 'pwsh') === undefined ? decision : { kind: 'deny', reason: DELEGATED_SCRIPT };
     }
     const target = await where(cwd, raw);
     if (target === undefined) return decision;
