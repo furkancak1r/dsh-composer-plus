@@ -63,7 +63,9 @@ const BRANCH = ['git branch -d fix/x', 'git branch -D fix/x', 'git branch --dele
   'find -P ../../.git/refs -delete', ': > ../../.git/packed-refs', 'truncate -s 0 ../../.git/refs/heads/fix-x', 'echo x >../../.git/refs/heads/fix-x',
   'cp /dev/null ../../.git/packed-refs', 'dd if=/dev/null of=../../.git/packed-refs', 'rm -f {notes.md,../../.git/packed-refs}',
   'env -S "git branch -D fix/x"', 'git rebase -x "git branch -D fix/x" HEAD~1', 'git submodule foreach "git branch -D fix/x"',
-  'git -c core.editor="git branch -D fix/x;:" commit --amend', 'git fetch --prune origin "+refs/heads/*:refs/heads/*"', 'git fetch -p origin main:refs/heads/main'];
+  'git -c core.editor="git branch -D fix/x;:" commit --amend', 'git fetch --prune origin "+refs/heads/*:refs/heads/*"', 'git fetch -p origin main:refs/heads/main',
+  // Review-guard round 3: an editor command in the environment, an attached -x value, sed -i on a ref file.
+  'GIT_SEQUENCE_EDITOR="git branch -D fix/x;:" git rebase -i HEAD~1', 'git rebase -x"git branch -D fix/x" HEAD~1', 'sed -i "" d ../../.git/packed-refs'];
 const WORKTREE = ['git worktree remove .worktrees/x', 'git worktree remove --force fix-x', 'git -C ~/repo worktree remove --force fix-x', 'git worktree prune',
   'rm -rf .worktrees/fix-x', 'rm -r -f -- .worktrees/a', 'rm -rf ../fix-y', 'rm -rf ../../.worktrees', `rm -rf ${repo}`, 'rm -rf ../..', 'cd .. && rm -rf fix-y',
   'cd ../.. && rm -rf .worktrees/fix-y', 'rm -rf .w*', 'rmdir .worktrees/x', 'trash .worktrees/x', 'mv .worktrees/x /var/y', 'find .worktrees -delete',
@@ -78,7 +80,9 @@ const WORKTREE = ['git worktree remove .worktrees/x', 'git worktree remove --for
   // Review-guard round 2: find options before the start path, a brace with a path, rsync --delete, the home folder by
   // the user's name, cmd /c.
   'find -L ../../.worktrees -delete', 'find -f ../../.worktrees -delete', 'find -H ../../.worktrees -exec rm -rf {} +', 'rm -rf {build,../../.worktrees}',
-  'rsync -a --delete empty/ ../../.worktrees/', `rm -rf ~${userInfo().username}/${relative(homedir(), repo)}/.worktrees`, 'cmd /c "rd /s /q ..\\..\\.worktrees\\fix-y"'];
+  'rsync -a --delete empty/ ../../.worktrees/', `rm -rf ~${userInfo().username}/${relative(homedir(), repo)}/.worktrees`, 'cmd /c "rd /s /q ..\\..\\.worktrees\\fix-y"',
+  // Review-guard round 3: a nested brace.
+  'rm -rf {a,{b,../../.worktrees}}'];
 const ODD = ["git branch -d 'x", 'echo "git branch -d x" | bash', 'bash <<EOF\ngit branch -d x\n', '$GIT branch -d x', 'git branch $FLAG x',
   'printf "git push origin :x" | sh', 'X=branch; git $X -d y', 'gh api -X "$M" repos/o/r/git/refs/heads/x', 'rm -rf "$DIR" # worktree',
   'pwsh -EncodedCommand ZwBpAHQAIABiAHIAYQBuAGMAaAA=', 'git -c alias.zz=branch zz -D x',
@@ -137,7 +141,12 @@ const NORMAL = ['git branch', 'git branch -a', 'git branch --list', 'git branch 
   // the removal, normal redirects and writers, normal fetch.
   'rm -f coverage/*.json && git commit -m "fix(guards): x"', 'rm -rf dist/* && echo "$(pwd)"', 'git rm -r --cached build', 'git mv a.md b.md',
   'rm -rf dist && cd "$OUT" && ls', 'npm test > test.log 2>&1', 'echo x >> notes.md', 'cp a.txt b.txt', 'git fetch --prune origin', 'git pull --prune',
-  'env -S "npm test"', 'git rebase -x "npm test" HEAD~3', 'echo ok 2>/dev/null', 'find -L . -name "*.tmp" -delete'];
+  'env -S "npm test"', 'git rebase -x "npm test" HEAD~3', 'echo ok 2>/dev/null', 'find -L . -name "*.tmp" -delete',
+  // Review-guard round 3: a ">" in a quoted script, sed and node scripts with "$", redirects to a variable or after a cd
+  // with a variable, npm install, a command in one word before a cd with a variable.
+  "awk '$3 > 100 {print $1}' data.txt", "sed -n '10,$p' notes.md", "node -e 'const f = (x) => `${x}`; console.log(f(1))'",
+  'npm test > "$TMPDIR/test.log" 2>&1', 'cd "$(git rev-parse --show-toplevel)" && npm test > test.log 2>&1', 'cd "$REPO" && npm install express',
+  'env -S "rm -rf build" && cd "$OUT" && ls', 'echo done>notes.md', 'npm install', 'sed -i "" s/a/b/ notes.md'];
 
 await check('removalKinds: every command kind is found, normal commands pass', async () => {
   assert.equal(typeof host.removalKinds, 'function', 'index.js exports removalKinds');

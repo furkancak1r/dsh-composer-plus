@@ -5576,12 +5576,13 @@ const argTexts = (words) => {
   let env = false; let git = false;
   for (let k = 0; k < words.length; k++) {
     const w = words[k]; const next = words[k + 1] ?? ''; const name = commandName(w);
-    if (/^GIT_CONFIG_VALUE_\d+=/i.test(w)) out.push(w.slice(w.indexOf('=') + 1));
+    if (/^(?:GIT_CONFIG_VALUE_\d+|GIT_(?:SEQUENCE_)?EDITOR|GIT_SSH_COMMAND|GIT_PAGER|GIT_EXTERNAL_DIFF|EDITOR|VISUAL)=/i.test(w)) out.push(w.slice(w.indexOf('=') + 1));
     if (env) { if (w === '-S' || w === '--split-string') out.push(next); else if (/^-S./.test(w)) out.push(w.slice(2)); else if (w.startsWith('--split-string=')) out.push(w.slice(15)); }
     if (git) {
       if (w === '-c') out.push(next.slice(next.indexOf('=') + 1).replace(/^!/, ''));
       else if (w === '-x' || w === '--exec' || w === '--extcmd') out.push(next);
       else if (/^--(?:exec|extcmd)=/.test(w)) out.push(w.slice(w.indexOf('=') + 1));
+      else if (/^-x./.test(w)) out.push(w.slice(2)); // git's attached option value: -x"cmd"
       else if (w.toLowerCase() === 'foreach') { out.push(words.slice(k + 1).join(' ')); break; }
     }
     // cmd /c "rd /s x": cmd keeps a backslash (read as pwsh text: no backslash escape).
@@ -5590,19 +5591,27 @@ const argTexts = (words) => {
   }
   return out.map((t) => (Array.isArray(t) ? t : [t, false])).filter(([t]) => /\s/.test(t));
 };
-/** The words of a path word after brace expansion ({a,b}/x → a/x, b/x), at most 64; undefined when there are more, or
- * when the word is longer than 4096 characters. A brace without a comma ({}) stays. */
+/** The innermost brace group with a comma of `s` as [open, close], or undefined ({} and {x} have none). Linear. */
+const braceGroup = (s) => {
+  let open = -1;
+  for (let i = 0; i < s.length; i++) {
+    if (s[i] === '{') open = i;
+    else if (s[i] === '}' && open >= 0) { if (s.slice(open + 1, i).includes(',')) return [open, i]; open = -1; }
+  }
+  return undefined;
+};
+/** The words of a path word after brace expansion ({a,b}/x → a/x, b/x; nested: the innermost group first), at most 64;
+ * undefined when there are more, or when the word is longer than 4096 characters. */
 const braceAlts = (word) => {
   if (word.length > 4096) return undefined;
   let out = [word];
-  for (let round = 0; round < 6; round++) {
+  for (let round = 0; round < 8; round++) {
     const next = []; let changed = false;
     for (const s of out) {
-      const a = s.indexOf('{'); const b = a < 0 ? -1 : s.indexOf('}', a);
-      const inner = b < 0 ? '' : s.slice(a + 1, b);
-      if (b < 0 || inner.includes('{') || !inner.includes(',')) { next.push(s); continue; }
+      const g = braceGroup(s);
+      if (g === undefined) { next.push(s); continue; }
       changed = true;
-      for (const alt of inner.split(',')) next.push(s.slice(0, a) + alt + s.slice(b + 1));
+      for (const alt of s.slice(g[0] + 1, g[1]).split(',')) next.push(s.slice(0, g[0]) + alt + s.slice(g[1] + 1));
     }
     if (next.length > 64) return undefined;
     out = next;
@@ -5707,11 +5716,14 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
   const own = worktreeOf(base);
   // The texts that a command runs from one of its words (env -S, git -c core.editor=…, rebase -x, cmd /c) are read as
   // commands too (also nested), at most 16 texts and twice the text length plus 4096 characters (more: odd; linear).
+  // `at[n]`: the place of command n in the text (a command from one word has the place of that word's command).
+  const at = commands.map((_, i) => i);
   for (let n = 0, added = 0, budget = 2 * command.length + 4096; n < commands.length && !sure; n++) {
     for (const [t, ps] of argTexts(commands[n])) {
       budget -= t.length;
       if (++added > 16 || budget < 0) { sure = true; break; }
-      commands.push(...shellCommands(t, pwsh || ps, 1, false, seen));
+      const more = shellCommands(t, pwsh || ps, 1, false, seen);
+      commands.push(...more); at.push(...more.map(() => at[n]));
     }
   }
   const bases = [base];
@@ -5722,7 +5734,7 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
     const to = words.slice(k + 1).find((w) => !w.startsWith('-')) ?? '~';
     const place = unread(to) || bases.length > 20 ? undefined : placeOf(to, base);
     // From the chat's folder and from the place of the cd before (cd a; cd ../..).
-    if (place === undefined) cdAt = Math.min(cdAt, n); else bases.push(place, placeOf(to, bases[bases.length - 1]));
+    if (place === undefined) cdAt = Math.min(cdAt, at[n]); else bases.push(place, placeOf(to, bases[bases.length - 1]));
   }
   // The removal words count in the text and in the commands as the shell reads them (printf 'git br''anch -D x' | bash).
   const hint = REMOVAL_HINT.test(command) || REMOVAL_HINT.test(commands.map((words) => words.join(' ')).join('\n'));
@@ -5757,15 +5769,19 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
   const hit = (words, kind) => { out[kind] = true; out.command ||= words.join(' '); };
   /** The kinds of removing (or emptying, `deep` false) the path word `w` of `words` (the n-th command). */
   const pathHit = (words, n, w, deep, self) => {
+    // A file that is emptied (`deep` false: a redirect or a writer) can remove only a ref file below .git: a target that
+    // cannot be read counts only with a removal word (refs, branch …).
+    const unsure = () => { if (deep || hint) paths = true; };
+    if (w === '') return; // an empty word is no path (sed -i "" …; rm "" removes nothing)
     const alts = braceAlts(w);
-    if (alts === undefined) { paths = true; return; }
+    if (alts === undefined) { unsure(); return; }
     for (const a of alts) {
-      if (unread(a)) { paths = true; continue; }
-      // After a cd place that cannot be read, a relative path cannot be read either; a .git or .worktrees part in it
-      // still counts (cd "$REPO" && rm -rf .git).
-      if (n > cdAt && !/^[/~]/.test(a)) {
-        paths = true;
-        if (a.split(/[/\\]/).some((p) => canBe(p, '.git', dots) || (deep && canBe(p, '.worktrees', dots)))) { hit(words, 'branch'); hit(words, 'worktree'); }
+      if (unread(a)) { unsure(); continue; }
+      // At or after a cd place that cannot be read, a relative path cannot be read either; a .git or .worktrees part in
+      // it still counts (cd "$REPO" && rm -rf .git).
+      if (at[n] >= cdAt && !/^[/~]/.test(a)) {
+        unsure();
+        if (a.split(/[/\\]/).some((p) => canBe(p, '.git', dots) || (deep && canBe(p, '.worktrees', dots)))) { hit(words, 'branch'); if (deep) hit(words, 'worktree'); }
         continue;
       }
       for (const b of bases) {
@@ -5864,16 +5880,19 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
     // A shell redirect (> file, >> file, >| file; the word after it, or the rest of a word that starts with >) or a
     // program that writes a file can empty a ref file below .git (: > .git/packed-refs).
     for (let k = 0; k < words.length; k++) {
-      const at = words[k].indexOf('>');
-      if (at < 0) continue;
-      const tail = words[k].slice(at + 1).replace(/^[>|]/, '');
+      // A redirect at a word start (>, >>, 2>, &>) or inside a word without white space (echo x>f); a quoted text with
+      // white space is no redirect (awk '$3 > 100 {print}').
+      const gt = /^(?:\d*|&)>/.test(words[k]) || !/\s/.test(words[k]) ? words[k].indexOf('>') : -1;
+      if (gt < 0) continue;
+      const tail = words[k].slice(gt + 1).replace(/^[>|]/, '');
       if (tail === '' && k + 1 >= words.length) continue;
       const target = tail === '' ? words[k + 1] : tail;
       if (!/^&\d*-?$/.test(target)) pathHit(words, n, target, false, false);
     }
     // The file that a writer changes: cp, install and ln write their last path (or -t/--target-directory); dd its of=;
     // the others each path.
-    const fw = names.findIndex((nm, k) => FILE_WRITERS.has(nm) && !gitSubs.has(k));
+    // Only the program itself (after sudo, env, xargs …): npm install is no install.
+    const fw = prog >= 0 && FILE_WRITERS.has(names[prog]) ? prog : -1;
     if (fw >= 0) {
       const ws = words.slice(fw + 1, fw + 201);
       const plainWords = ws.filter((w) => !w.startsWith('-'));
