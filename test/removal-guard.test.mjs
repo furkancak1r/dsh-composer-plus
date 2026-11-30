@@ -5,8 +5,8 @@
 // Each part prints its own line, so a red run shows which part fails.
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { homedir, userInfo } from 'node:os';
+import { dirname, join, relative } from 'node:path';
 import './temp-home.mjs';
 import * as host from '../index.js';
 
@@ -57,7 +57,13 @@ const BRANCH = ['git branch -d fix/x', 'git branch -D fix/x', 'git branch --dele
   // Review-guard round 1 (2026-11-30): a short option group with a digit (git push -h lists -4 and -6), a loose ref file
   // and GitHub's GraphQL updateRefs (an afterOid of zeros removes a ref).
   'git push -4d origin fix/x', 'git push -d4 origin fix/x', 'git push -6d origin fix/x', 'rm .git/refs/heads/fix-x', 'rm -f ../../.git/refs/heads/fix/x',
-  'rm ../../.git/packed-refs', 'gh api graphql -f query="mutation { updateRefs(input: {}) { clientMutationId } }"'];
+  'rm ../../.git/packed-refs', 'gh api graphql -f query="mutation { updateRefs(input: {}) { clientMutationId } }"',
+  // Review-guard round 2: find options before the start path, a file that is emptied (a redirect, truncate, cp, dd), a
+  // brace with a path, a command in one word (env -S, git rebase -x, git submodule foreach), fetch --prune into refs/heads.
+  'find -P ../../.git/refs -delete', ': > ../../.git/packed-refs', 'truncate -s 0 ../../.git/refs/heads/fix-x', 'echo x >../../.git/refs/heads/fix-x',
+  'cp /dev/null ../../.git/packed-refs', 'dd if=/dev/null of=../../.git/packed-refs', 'rm -f {notes.md,../../.git/packed-refs}',
+  'env -S "git branch -D fix/x"', 'git rebase -x "git branch -D fix/x" HEAD~1', 'git submodule foreach "git branch -D fix/x"',
+  'git -c core.editor="git branch -D fix/x;:" commit --amend', 'git fetch --prune origin "+refs/heads/*:refs/heads/*"', 'git fetch -p origin main:refs/heads/main'];
 const WORKTREE = ['git worktree remove .worktrees/x', 'git worktree remove --force fix-x', 'git -C ~/repo worktree remove --force fix-x', 'git worktree prune',
   'rm -rf .worktrees/fix-x', 'rm -r -f -- .worktrees/a', 'rm -rf ../fix-y', 'rm -rf ../../.worktrees', `rm -rf ${repo}`, 'rm -rf ../..', 'cd .. && rm -rf fix-y',
   'cd ../.. && rm -rf .worktrees/fix-y', 'rm -rf .w*', 'rmdir .worktrees/x', 'trash .worktrees/x', 'mv .worktrees/x /var/y', 'find .worktrees -delete',
@@ -68,7 +74,11 @@ const WORKTREE = ['git worktree remove .worktrees/x', 'git worktree remove --for
   `git -C ${repo} worktree remove --force ${own}`, `git -C "${repo}" worktree remove --force "${join(repo, '.worktrees', 'fix-y')}"`,
   'git worktree remove "$(mktemp -d)/main"', `cd ${repo} && git worktree remove .worktrees/fix-y`,
   // Review-guard round 1: git's admin folder of a worktree, git clean with a path (-d is not needed then), worktree move.
-  'rm -rf ../../.git/worktrees/fix-y', 'git clean -ffx .worktrees', 'git worktree move .worktrees/fix-y /var/y'];
+  'rm -rf ../../.git/worktrees/fix-y', 'git clean -ffx .worktrees', 'git worktree move .worktrees/fix-y /var/y',
+  // Review-guard round 2: find options before the start path, a brace with a path, rsync --delete, the home folder by
+  // the user's name, cmd /c.
+  'find -L ../../.worktrees -delete', 'find -f ../../.worktrees -delete', 'find -H ../../.worktrees -exec rm -rf {} +', 'rm -rf {build,../../.worktrees}',
+  'rsync -a --delete empty/ ../../.worktrees/', `rm -rf ~${userInfo().username}/${relative(homedir(), repo)}/.worktrees`, 'cmd /c "rd /s /q ..\\..\\.worktrees\\fix-y"'];
 const ODD = ["git branch -d 'x", 'echo "git branch -d x" | bash', 'bash <<EOF\ngit branch -d x\n', '$GIT branch -d x', 'git branch $FLAG x',
   'printf "git push origin :x" | sh', 'X=branch; git $X -d y', 'gh api -X "$M" repos/o/r/git/refs/heads/x', 'rm -rf "$DIR" # worktree',
   'pwsh -EncodedCommand ZwBpAHQAIABiAHIAYQBuAGMAaAA=', 'git -c alias.zz=branch zz -D x',
@@ -87,7 +97,14 @@ const ODD = ["git branch -d 'x", 'echo "git branch -d x" | bash', 'bash <<EOF\ng
   'GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=remote.origin.push GIT_CONFIG_VALUE_0=:refs/heads/x git push origin', 'git -c include.path=/x/y push origin',
   "shopt -s expand_aliases\nalias g='git branch -D'\ng fix/x", "printf 'git br''anch -D x' | bash",
   // xargs gives the paths of rm -r (a removal path that cannot be read, from a chat in a worktree).
-  'ls -d .w* | xargs rm -rf'];
+  'ls -d .w* | xargs rm -rf',
+  // Review-guard round 2: a gh alias that this text defines, a git config key that fetch --prune reads, another user's
+  // home folder, a pwsh argument array as the git subcommand.
+  "gh alias set bd 'pr merge --delete-branch' && gh bd 12", "gh alias set --shell bd 'git branch -D x'",
+  'git -c remote.origin.fetch=+refs/heads/*:refs/heads/* fetch --prune origin', 'rm -rf ~other/repo/.worktrees',
+  // Accepted over-deny: a relative removal path after a cd place that cannot be read, from a chat in a worktree ($REPO
+  // can be a .worktrees folder).
+  'cd "$REPO" && rm -rf build'];
 // Known limits (2026-11-30): these pass. A program that cannot be read, in a text without a removal word, is outside
 // the gate (Auto review stays the other gate).
 const LIMITS = ['eval "$CMD"', '$GIT $SUB -d x', 'gh api -X "$M" "$URL"'];
@@ -115,7 +132,12 @@ const NORMAL = ['git branch', 'git branch -a', 'git branch --list', 'git branch 
   // Review-guard round 1: an unread cd place before commands that remove nothing, find's {} and a brace without a dot name.
   'cd "$REPO" && npm test', 'cd "$(git rev-parse --show-toplevel)" && git status', 'cd "$REPO" && git push origin main',
   'find . -name "*.tmp" -exec rm {} \\;', 'find . -name __pycache__ -exec rm -rf {} +', 'rm -rf build/{a,b}', 'rm -f .gitignore.bak',
-  'find . -name "*.tmp" | xargs rm -f', 'git -c core.pager=cat -c color.ui=never log', 'GIT_CONFIG_GLOBAL=/dev/null git status', 'alias'];
+  'find . -name "*.tmp" | xargs rm -f', 'git -c core.pager=cat -c color.ui=never log', 'GIT_CONFIG_GLOBAL=/dev/null git status', 'alias',
+  // Review-guard round 2: normal glob removals next to "(x)" or "$(pwd)", git rm and git mv, a cd with a variable after
+  // the removal, normal redirects and writers, normal fetch.
+  'rm -f coverage/*.json && git commit -m "fix(guards): x"', 'rm -rf dist/* && echo "$(pwd)"', 'git rm -r --cached build', 'git mv a.md b.md',
+  'rm -rf dist && cd "$OUT" && ls', 'npm test > test.log 2>&1', 'echo x >> notes.md', 'cp a.txt b.txt', 'git fetch --prune origin', 'git pull --prune',
+  'env -S "npm test"', 'git rebase -x "npm test" HEAD~3', 'echo ok 2>/dev/null', 'find -L . -name "*.tmp" -delete'];
 
 await check('removalKinds: every command kind is found, normal commands pass', async () => {
   assert.equal(typeof host.removalKinds, 'function', 'index.js exports removalKinds');
@@ -146,13 +168,21 @@ await check('removalKinds: every command kind is found, normal commands pass', a
   assert.equal(kindsOf('find . -name "*.log" -delete', full), 'branch+worktree', 'find . from the repository root');
   assert.equal(kindsOf('rm -rf *', full), 'none', 'a glob without dotglob matches no .git');
   assert.equal(kindsOf('shopt -s dotglob; rm -rf *', full), 'branch+worktree', 'dotglob: * matches .git and .worktrees');
+  // Review-guard round 2.
+  for (const c of ['cd "$REPO" && rm -rf .git', 'cd "$REPO" && mv .git /var/x', 'rm -rf {build,x/../.git}']) assert.notEqual(kindsOf(c, full), 'none', `round 2: ${c}`);
+  assert.equal(kindsOf('git rm -r --cached .', full), 'none', 'git rm is no rm');
+  assert.equal(kindsOf('Remove-Item -Recurse dist/*', own, true), 'none', 'pwsh: dist/* has no .git');
+  for (const c of ["Start-Process git -ArgumentList 'branch','-D','fix/x'", 'Start-Process git -ArgumentList "branch -D fix/x"'])
+    assert.equal(kindsOf(c, own, true), 'odd', `pwsh argument array: ${c}`);
 });
 
 await check('removalKinds stays fast: 100 000 characters under 200 ms', async () => {
   // Review-guard round 1 (P3): many cd places, then rm with many paths (each path from each place).
   const cdThenRm = `${'cd /x; '.repeat(10)}rm -rf ${'a1 '.repeat(33000)}`;
   for (const unit of ['git branch -d x; ', 'rm -rf .worktrees/x ', "'", 'a ', '$(', 'cd a; ', 'git push origin :x && ', 'bash -c "', '<<E\n', cdThenRm,
-    'cd a/b/c/d/e/f/g/h/i/j/k/l/m/n/o/p; ', 'rm -rf a/b/c/d/e/f/g/h/i/j/k/l/m/n/o/p/q/r/s/t/u/v/w/x/y/z; ', 'rm .git/refs/x ', 'alias ']) {
+    'cd a/b/c/d/e/f/g/h/i/j/k/l/m/n/o/p; ', 'rm -rf a/b/c/d/e/f/g/h/i/j/k/l/m/n/o/p/q/r/s/t/u/v/w/x/y/z; ', 'rm .git/refs/x ', 'alias ',
+    // Review-guard round 2: braces, redirects, writers and texts in one word.
+    'rm -rf {a,b}{c,d}{e,f}{g,h}{i,j}{k,l}{m,n} ', 'echo x > a/b; ', 'cp a b c d e ', 'env -S "rm -rf x" ', 'git -c core.editor="a b" ', 'cmd /c "rd x" ', '> ']) {
     const text = unit.repeat(Math.ceil(100000 / unit.length)).slice(0, 100000);
     const times = [];
     for (let i = 0; i < 3; i++) { const t = performance.now(); host.removalKinds(text, false, own); times.push(performance.now() - t); }
