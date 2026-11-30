@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { APPROVE_SECTION, ASSISTANT_ASK, ASSISTANT_PATH, ASSISTANT_PRESET, ASSISTANT_SWITCH_PATH, ASSISTANT_TOOLS, MERGE_MAIN_LINES, MERGE_REFUSAL, TASK_LINES, assistantRead, codeChanged, mentionsMergeMain, installAssistant, waitingOf, withTaskLines } from '../index.js';
 
 const tick = async () => { for (let i = 0; i < 30; i++) await new Promise((r) => setImmediate(r)); };
@@ -648,16 +648,18 @@ assert.equal((await reviewed('allow', { name: 'chat_send', agent: assistant, arg
   // above count: the withdrawn message 105 ("geri alınan") and the news do not. A stop word only in the matched message
   // keeps the earlier rule (it passes).
   {
+    // A prompt of the dsh GUI (a UUID and clientTimeZone): the later messages that Auto review counts (typedByHuman).
+    const guiMsg = (seq, text, time) => ({ seq, type: 'user/message', time, data: { content: [{ type: 'text', text }], source: { kind: 'user', rpcId: randomUUID(), clientTimeZone: 'Europe/Istanbul' } } });
     const head = 'Ayşe\'s approval (exact text, typed by Ayşe in the Assistant chat on 2026-11-30): ';
     const send = (quote) => pre({ name: 'chat_new', agent: assistant, arguments: { project: 'acme-web', text: `${head}"${quote}"` } }, async () => ({ kind: 'allow' }));
     const revoke = (time, word) => ({ kind: 'deny', reason: `Composer Plus → Assistant: Auto review marks this approval NOT VERIFIED, POSSIBLE REVOKE: the later message at ${hhmm(time)} has the stop word "${word}". Ask the user for a new approval sentence that names this work (an onay block), then relay that sentence.` });
     assert.equal((await send('Onaylıyorum: PR Addon dalı silinsin (canlı değil).')).kind, 'ask', 'no later stop word (a withdrawn one and the news do not count): passes');
-    aLog.push(typedMsg(107, "Onaylıyorum: Z dalı main'e alınsın, testleri bekle.", T - 9000));
+    aLog.push(guiMsg(107, "Onaylıyorum: Z dalı main'e alınsın, testleri bekle.", T - 9000));
     assert.equal((await send("Onaylıyorum: Z dalı main'e alınsın")).kind, 'ask', 'the stop word only in the matched message: passes');
     assert.deepEqual(await send('Onaylıyorum: PR Addon dalı silinsin (canlı değil).'), revoke(T - 9000, 'bekle'), 'a later stop word: refused');
-    aLog.push(typedMsg(108, 'ai ile ilgilenmeni istemiyorum artık ellemek yok', T - 8000));
+    aLog.push(guiMsg(108, 'ai ile ilgilenmeni istemiyorum artık ellemek yok', T - 8000));
     assert.deepEqual(await send("Onaylıyorum: Z dalı main'e alınsın"), revoke(T - 8000, 'yok'), 'the newest later stop word is named');
-    aLog.push(typedMsg(109, "Onaylıyorum: Z dalı main'e alınsın", T - 7000));
+    aLog.push(guiMsg(109, "Onaylıyorum: Z dalı main'e alınsın", T - 7000));
     assert.equal((await send("Onaylıyorum: Z dalı main'e alınsın")).kind, 'ask', 'a new approval sentence after the stop word: passes');
   }
   aLog.length = 0;

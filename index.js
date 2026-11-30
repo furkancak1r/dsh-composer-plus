@@ -10582,7 +10582,7 @@ export function relayRefusal(text, events, inherited = 0, now = Date.now(), zone
   const from = own.findIndex((e) => Number.isFinite(e?.time) && e.time >= now - RELAY_WINDOW_MS);
   const recent = from < 0 ? [] : own.slice(from);
   const gone = withdrawn(recent);
-  const typed = recent.filter((e) => e?.type === 'user/message' && typedPrompt(e.data) && !gone(e.seq)).map((e) => ({ time: e.time, text: fold(textBlocks(e.data?.content)) }));
+  const typed = recent.filter((e) => e?.type === 'user/message' && typedPrompt(e.data) && !gone(e.seq)).map((e) => ({ time: e.time, text: fold(textBlocks(e.data?.content)), human: humanPrompt(e.data?.source) }));
   const clock = new Intl.DateTimeFormat('en-GB', { ...(zone === undefined ? {} : { timeZone: zone }), hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
   for (const { quote, clock: said } of relays) {
     const at = typed.findLastIndex((t) => t.text.includes(quote));
@@ -10593,11 +10593,18 @@ export function relayRefusal(text, events, inherited = 0, now = Date.now(), zone
       const written = `${said[1].padStart(2, '0')}:${said[2]}`;
       if (Math.min(off, 1440 - off) > RELAY_CLOCK_SLACK) return `Composer Plus → Assistant: The time in the approval header (${written}) is not the time of the typed message (${real}). Write the time of the typed message, or leave the time out.`;
     }
-    const later = typed.slice(at + 1).map((t) => ({ time: t.time, word: stopWordOf(t.text) })).findLast((t) => t.word !== undefined);
+    // Only messages that Auto review counts as typed by the human (review 1: an English outage note of Composer Plus has
+    // "do not", and Auto review never sees it as a later message).
+    const later = typed.slice(at + 1).filter((t) => t.human).map((t) => ({ time: t.time, word: stopWordOf(t.text) })).findLast((t) => t.word !== undefined);
     if (later !== undefined) return `Composer Plus → Assistant: Auto review marks this approval NOT VERIFIED, POSSIBLE REVOKE: the later message at ${clock.format(later.time)} has the stop word "${later.word}". Ask the user for a new approval sentence that names this work (an onay block), then relay that sentence.`;
   }
   return undefined;
 }
+/** A prompt that the local Auto review plugin counts as typed by the human (its `typedByHuman`): the dsh GUI's prompt (a
+ * lower-case UUID with clientTimeZone) or Tether's (an upper-case Swift UUID). Composer Plus's own server prompts (an
+ * outage note, a to-do handover, chat_send) have neither. ponytail: provenance by format, as in that plugin. */
+const humanPrompt = (source) => source?.kind === 'user' && typeof source.rpcId === 'string'
+  && ((typeof source.clientTimeZone === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(source.rpcId)) || /^[0-9A-F]{8}(?:-[0-9A-F]{4}){3}-[0-9A-F]{12}$/.test(source.rpcId));
 /** A time in the details of a relay header: "at 12:40", "at about 12:45". */
 const RELAY_CLOCK = /(?<![\p{L}\p{N}])at\s+(?:about\s+|around\s+)?([01]?\d|2[0-3]):([0-5]\d)(?![\p{N}])/iu;
 /** The minutes that the time of a relay header can be off from the time of the typed message. */
@@ -12633,13 +12640,19 @@ export const deniedNote = (denials) => {
 // Error review of 2026-11-30 (16:35; also 2026-11-26 and 2026-11-27): "Promes test ortamı hazır, …" while the newest
 // readiness check of the chat said NOT READY. The claim: "test ortamı", then in the same sentence (at most 40 characters)
 // "hazır" without "değil" after it, in the answer's own text (ownText: not code, quotes or `>` quote lines).
-const READY_CLAIM = /(?<![\p{L}\p{N}])test\s+ortam[ıi](?![\p{L}\p{N}])[^.!?\n]{0,40}?(?<![\p{L}\p{N}])hazır(?![\p{L}\p{N}])(?!\s+değil)/u;
-/** The result of a readiness check: the last line of `text` that is only READY or NOT READY (the check's own last line). */
-const readyLine = (text) => [...String(text).matchAll(/^[ \t]*(NOT READY|READY)[ \t]*$/gm)].at(-1)?.[1];
+// Not a question ("hazır mı?") or a condition or future ("hazır olunca", "hazır olduğunda", "hazır olursa", "hazır
+// olacak", "hazır olmalı"; review 1).
+const READY_CLAIM = /(?<![\p{L}\p{N}])test\s+ortam[ıi](?![\p{L}\p{N}])[^.!?\n]{0,40}?(?<![\p{L}\p{N}])hazır(?![\p{L}\p{N}])(?!\s+(?:değil|m[ıi](?:y[ıi]z|s[ıi]n)?(?![\p{L}\p{N}])|olunca|olduğunda|olursa|olacak\p{L}*|olmalı\p{L}*))/u;
+/** The result of a readiness check: the last line of `text` that is only READY or NOT READY (the check's own last line),
+ * also in a JSON text (chat_read) or a quoted reply of task news, where a line break is the two characters "\n" and the
+ * reply ends with a quote mark (review 1). */
+const readyLine = (text) => [...String(text).replace(/\\n/g, '\n').matchAll(/^[ \t"'`]*(NOT READY|READY)[ \t"'`.,}\]]*$/gm)].at(-1)?.[1];
 export const READY_NOTE = "Composer Plus → Assistant: you wrote that the test environment is ready, but the newest readiness check in this chat says NOT READY (or no check ran). Write 'hazır değil' with the FAIL lines, or run the project's readiness check first.";
 // Error review of 2026-11-30 (Hata 9; also 2026-11-28 and 2026-11-29): onay blocks said "çakışmalar elle ya da betikle
-// çözülsün" after the rule that merge conflicts are resolved only by hand.
+// çözülsün" after the rule that merge conflicts are resolved only by hand. Both words in one clause of the block (between
+// , ; . ! ? and line ends; review 1: "yedek betiği çalıştırılsın, çakışma çıkarsa elle çözülsün" names another script).
 const CONFLICT_SCRIPT = [/(?<![\p{L}\p{N}])çakış\p{L}*/u, /(?<![\p{L}\p{N}])beti(?:k|ğ)\p{L}*/u];
+const conflictScript = (block) => block.toLocaleLowerCase('tr').split(/[,;.!?\n]/u).some((part) => CONFLICT_SCRIPT.every((re) => re.test(part)));
 export const CONFLICT_SCRIPT_NOTE = 'Composer Plus → Assistant: your onay block allows a script for merge conflicts. The owner\'s rule: conflicts are resolved only by hand ("elle"). Write the block again without the script.';
 export const approvalItemNote = (texts) => `Composer Plus → Assistant: you added an approval item for the user (${texts.map((t) => JSON.stringify(t)).join(', ')}) without an \`onay\` block. Write the \`onay\` block now, or remove the item with todo_list_remove.`;
 /** `assistant`: installAssistant's handle (isOn, id, isAssistant). */
@@ -12711,14 +12724,15 @@ export function installAssistantGuards(ctx, assistant) {
     }
     return false;
   };
-  /** READY or NOT READY of the newest readiness check of the chat (readyLine of a tool result, a subagent notice or an
-   * agent message; not withdrawn, not a fork's copy), or undefined when no check ran. The user's own message is no check. */
+  /** READY or NOT READY of the newest readiness check of the chat (readyLine of a tool result, also chat_read, a subagent
+   * notice, an agent message or the task news; not withdrawn, not a fork's copy), or undefined when no check ran. The
+   * user's own message is no check. */
   const newestCheck = (session) => {
     const own = eventsOf(session).slice(fromOf(session)); const gone = withdrawn(own);
     for (let i = own.length - 1; i >= 0; i--) {
       const e = own[i];
       if (gone(e.seq)) continue;
-      const content = e.type === 'tool/result' ? e.data?.message?.content : e.type === 'user/message' && REPORT_SOURCES.includes(e.data?.source?.kind) ? e.data?.content : undefined;
+      const content = e.type === 'tool/result' ? e.data?.message?.content : e.type === 'user/message' && [...REPORT_SOURCES, NEWS_SOURCE].includes(e.data?.source?.kind) ? e.data?.content : undefined;
       const found = Array.isArray(content) ? readyLine(content.filter((b) => b?.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n')) : undefined;
       if (found !== undefined) return found;
     }
@@ -12753,7 +12767,7 @@ export function installAssistantGuards(ctx, assistant) {
       const step = handsOnStep(text);
       if (step !== undefined) hold(id, event.seq, handsOnNote(step));
       if (text.toLocaleLowerCase('tr').includes('hazır') && READY_CLAIM.test(ownText(text).toLocaleLowerCase('tr')) && newestCheck(session) !== 'READY') hold(id, event.seq, READY_NOTE);
-      if (onayBlocks(text).some((b) => { const low = b.toLocaleLowerCase('tr'); return CONFLICT_SCRIPT.every((re) => re.test(low)); })) hold(id, event.seq, CONFLICT_SCRIPT_NOTE);
+      if (onayBlocks(text).some(conflictScript)) hold(id, event.seq, CONFLICT_SCRIPT_NOTE);
     } else if (event.type === 'turn/end') {
       calls.delete(id); denials.delete(id);
       const items = approvalItems(session);
@@ -12793,30 +12807,63 @@ export const DELEGATED_LOCK = `Auto review denied a change of this file in this 
 export const DELEGATED_SCRIPT = "Run no script outside the repository in this chat: write the probe as a test in the repo's own test files and run the repo's test command.";
 /** The commands that run a script file (their first word that is not an option is the script) and the words before a
  * command that do not change it (env, sudo …, VAR=value). */
-const SCRIPT_RUNNERS = /^(?:node|nodejs|python[\d.]*|bash|sh|zsh|dash|ksh|fish|tsx|ts-node|bun|deno|ruby|perl|php|pwsh|powershell|osascript)$/;
+const SCRIPT_RUNNERS = /^(?:node|nodejs|python[\d.]*|bash|sh|zsh|dash|ksh|fish|tsx|ts-node|bun|deno|ruby|perl|php|pwsh|powershell|osascript|source|\.)$/;
+/** The options of a runner that give inline code, not a script file (review 1: `node -e`, `bash -c` and `python3 -c` in
+ * a scratch workdir were read as scripts). The text of `bash -c` and `pwsh -Command` is read again by shellCommands. */
+const INLINE_CODE = [
+  [/^(?:bash|sh|zsh|dash|ksh|fish)$/, /^[-+][A-Za-z]*c[A-Za-z]*$/],
+  [/^(?:node|nodejs|bun|deno|tsx|ts-node)$/, /^(?:-[A-Za-z]*[ep]|--eval|--print)$/],
+  [/^python[\d.]*$/, /^-[A-Za-z]*[cm]$/],
+  [/^(?:ruby|perl|osascript)$/, /^-[A-Za-z]*[eE]$/],
+  [/^php$/, /^-[A-Za-z]*r$/],
+  [/^(?:pwsh|powershell)$/, /^(?:--?|\/)(?:c|co|com|comm|comma|comman|command|cwa|commandwithargs|e|ec|encodedcommand)$/i],
+];
+/** The options of a runner that take the next word as their value (`bash -o pipefail -c …`, `python -W ignore x.py`). */
+const RUNNER_VALUE = [
+  [/^(?:bash|sh|zsh|dash|ksh|fish)$/, /^[-+][A-Za-z]*[oO]$/],
+  [/^(?:node|nodejs|tsx|ts-node)$/, /^(?:-r|--require|--import|--loader|--experimental-loader|-C|--conditions)$/],
+  [/^python[\d.]*$/, /^-[A-Za-z]*[WX]$/],
+];
 const RUN_WRAPPERS = new Set(['env', 'sudo', 'command', 'exec', 'nice', 'nohup', 'time']);
+/** The options of a wrapper that take the next word as their value (review 1: `sudo -u bob node …` read bob as the command). */
+const WRAPPER_VALUE = { sudo: /^-[ugpCDhrRTU]$/, env: /^-[uCS]$/, nice: /^-n$/, exec: /^-a$/ };
 const realOr = (path) => { try { return realpathSync(path); } catch { return path; } };
 const insidePath = (path, root) => path === root || path.startsWith(root.endsWith(sep) ? root : root + sep);
-const homeWord = (word) => word.replace(/^(?:~|\$HOME|\$\{HOME\})(?=\/|$)/, homedir());
+const homeWord = (word) => word.replace(/^(?:~|\$HOME|\$\{HOME\})(?=\/|$)/, homedir()).replace(/^(?:\$TMPDIR|\$\{TMPDIR\})(?=\/|$)/, tmpdir());
 /** The script path that `command` (a bash or pwsh text) runs from a scratch folder (~/Library/Caches, /tmp, /var/tmp, the
- * system temp folder) outside `folder` (the chat's folder), or undefined. A relative path starts at `base` (the call's
- * workdir) and follows a `cd` command of the text. A script is the first word after a runner (node, python, bash, tsx,
- * deno run …) that does not start with "-", or a command word with a "/".
- * ponytail: the value of an option (node -r x) is read as the script, and a `cd` inside ( … ) counts for the rest of the
- * text; a script that another tool runs (npx, make) is not found. Auto review stays the gate. */
+ * system temp folder, also as $TMPDIR) outside `folder` (the chat's folder), or undefined. A relative path starts at `base`
+ * (the call's workdir) and follows a `cd` command of the text. A script is the first word after a runner (node, python,
+ * bash, tsx, deno run, source, . …) that does not start with "-", or a command word with a "/". A runner with an inline
+ * code option before that word (INLINE_CODE: node -e, bash -c, python -c or -m …) runs no script file.
+ * ponytail: the value of a runner's option (node -r x, python -W x) is read as the script, and a `cd` inside ( … ) counts
+ * for the rest of the text; a script that another tool runs (npx, make) is not found. Auto review stays the gate. */
 export function scratchScript(command, base, folder, pwsh = false) {
   if (typeof command !== 'string' || typeof base !== 'string') return undefined;
   const roots = [...new Set([join(homedir(), 'Library', 'Caches'), '/tmp', '/private/tmp', '/var/tmp', '/private/var/tmp', tmpdir()].flatMap((r) => [r, realOr(r)]))];
   const own = typeof folder === 'string' ? [folder, realOr(folder)] : [];
   let at = base;
   for (const words of shellCommands(command, pwsh)) {
-    let k = 0;
-    while (k < words.length && (RUN_WRAPPERS.has(commandName(words[k])) || /^[A-Za-z_]\w*=/.test(words[k]) || (k > 0 && words[k].startsWith('-')))) k += 1;
+    let k = 0; let wrapper;
+    while (k < words.length) {
+      const w = words[k];
+      if (k > 0 && w.startsWith('-')) { k += WRAPPER_VALUE[wrapper]?.test(w) ? 2 : 1; continue; }
+      if (RUN_WRAPPERS.has(commandName(w))) { wrapper = commandName(w); k += 1; continue; }
+      if (/^[A-Za-z_]\w*=/.test(w)) { k += 1; continue; }
+      break;
+    }
     if (k >= words.length) continue;
     const name = commandName(words[k]);
     if (name === 'cd' && k === 0) { if (words[1] !== undefined && !words[1].startsWith('-')) at = resolve(at, homeWord(words[1])); continue; }
-    const rest = words.slice(k + 1).filter((w) => !w.startsWith('-'));
-    const script = SCRIPT_RUNNERS.test(name) ? ((name === 'deno' || name === 'bun') && rest[0] === 'run' ? rest[1] : rest[0]) : words[k].includes('/') ? words[k] : undefined;
+    let script;
+    if (SCRIPT_RUNNERS.test(name)) {
+      const inline = INLINE_CODE.find(([runner]) => runner.test(name))?.[1];
+      const valued = RUNNER_VALUE.find(([runner]) => runner.test(name))?.[1];
+      let j = k + 1;
+      while (j < words.length && /^[-+]/.test(words[j]) && !(inline?.test(words[j]) ?? false)) j += valued?.test(words[j]) ? 2 : 1;
+      if (j < words.length && inline?.test(words[j])) continue; // inline code, no script file
+      script = (name === 'deno' || name === 'bun') && words[j] === 'run' ? words.slice(j + 1).find((w) => !w.startsWith('-')) : words[j];
+      if (name === 'deno' && words[j] === 'eval') continue;
+    } else if (words[k].includes('/')) script = words[k];
     if (script === undefined || script === '') continue;
     const full = resolve(at, homeWord(script)); const real = realOr(full);
     if (own.some((f) => insidePath(full, f) || insidePath(real, f))) continue;

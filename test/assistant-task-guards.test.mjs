@@ -14,7 +14,8 @@
 // 10. The after_review merge line asks for the plan commit before the merge and for no commit on the branch after it.
 import assert from 'node:assert/strict';
 import './temp-home.mjs'; // before index.js: apply() must not get the real DSH_HOME
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as host from '../index.js';
@@ -134,6 +135,28 @@ await check('item 2: no second change of a file that Auto review denied in this 
   assert.equal((await edit(web, 'b.txt')).kind, 'allow', 'a denied bash call names no file');
   deny(other, 'o1', 'write', { file_path: 'b.txt', content: 'x' });
   assert.equal((await edit(other, 'b.txt')).kind, 'allow', 'a turn that the user typed is not changed');
+  // Rule 12: the real path that dsh's file tools use. A new file below a symlinked folder, and `..` after a symlinked
+  // folder (for a new and for an existing file).
+  mkdirSync(join(repo, 'real', 'sub'), { recursive: true }); writeFileSync(join(repo, 'real', 'c.txt'), 'c');
+  symlinkSync(join(repo, 'real', 'sub'), join(repo, 'link'));
+  deny(web, 'e3', 'write', { file_path: 'link/new.txt', content: 'x' });
+  assert.equal((await edit(web, join(repo, 'real', 'sub', 'new.txt'), 'write')).kind, 'deny', 'a new file below a symlinked folder, by its real path');
+  deny(web, 'e4', 'edit', { file_path: 'link/../c.txt', old_string: 'c', new_string: 'd' });
+  assert.equal((await edit(web, join(repo, 'real', 'c.txt'))).kind, 'deny', '`..` after a symlinked folder: the existing file in real/');
+  assert.equal((await edit(web, 'c.txt', 'write')).kind, 'allow', '`..` after a symlinked folder is not repo/c.txt');
+  deny(web, 'e5', 'write', { file_path: 'link/../d.txt', content: 'x' });
+  assert.equal((await edit(web, join(repo, 'real', 'd.txt'), 'write')).kind, 'deny', '`..` after a symlinked folder: a new file');
+  // Rule 10: a fork copies its parent's events (inheritedEventCount); a denial in the copy locks nothing in the fork.
+  // The copy is replayed while the fork runs a task turn, so only the inherited-event check keeps it out.
+  const fork = newAgent('s-fork', { cwd: repo });
+  const copy = web.events.filter((e) => e.type === 'tool/call' || e.type === 'tool/result').map((e, i) => ({ ...e, seq: i }));
+  fork.events.push(...copy); fork.session.inheritedEventCount = copy.length;
+  await damon.registered.get('chat_send').execute({ chat_id: 's-fork', text: 'Go on in the fork.' }, as);
+  turn(fork, prompts.at(-1).requestId);
+  for (const e of copy) for (const f of handlers.get('session/event') ?? []) f(fork.session, e);
+  assert.equal((await edit(fork, 'a.txt')).kind, 'allow', 'a fork: its parent\'s denial does not lock its files');
+  deny(fork, 'f1', 'edit', { file_path: 'a.txt', old_string: 'a', new_string: 'b' });
+  assert.equal((await edit(fork, 'a.txt')).kind, 'deny', 'a fork: its own denial locks the file');
   // The assistant's own tools are not locked: a denial in its chat locks nothing there.
   deny(damon, 'd1', 'edit', { file_path: join(repo, 'a.txt'), old_string: 'a', new_string: 'b' });
   assert.equal((await edit(damon, join(repo, 'a.txt'))).kind, 'allow', 'the assistant chat is not locked');
@@ -148,7 +171,10 @@ await check('item 2: no second change of a file that Auto review denied in this 
 // later messages of the error review. Allow rows must pass (they pass on the old code too); deny rows name the stop word.
 await check('item 11: real approvals of 2026-11-30 (table)', async () => {
   const T = Date.parse('2026-11-30T19:30:00Z'); // 22:30 in Istanbul
-  const msg = (seq, text, ago) => ({ seq, type: 'user/message', time: T - ago * 60000, data: { content: [{ type: 'text', text }], source: { kind: 'user', rpcId: `r${seq}` } } });
+  // A prompt of the dsh GUI (clientTimeZone and a UUID), as Auto review's typedByHuman counts it; `server`: a Composer Plus
+  // server prompt (an outage note), which Auto review does not count as a later human message.
+  const msg = (seq, text, ago, server = false) => ({ seq, type: 'user/message', time: T - ago * 60000, data: { content: [{ type: 'text', text }],
+    source: server ? { kind: 'user', rpcId: `composer-plus-outage-${seq}` } : { kind: 'user', rpcId: randomUUID(), clientTimeZone: 'Europe/Istanbul' } } });
   const head = (at) => `Furkan's approval (exact text, typed by Furkan in the Assistant chat on 2026-11-30${at === undefined ? '' : ` at ${at}`}): `;
   const TASK = "Onaylıyorum (canlı değil): yalnız yerel commit ile hizmet çağrısına SAP'deki bütün yazılabilen alanlar Promes ve ProsoLocal dallarında eklensin (yazım yalnız DI API) ve Auto review kasa korumasındaki altı bulgu düzeltmesi (Gizli araması dahil) bitsin, main dala elle alınsın; Composer Plus 30.11 korumaları tamamlansın, onlar ve Promes hazırlık kontrolü dalı review temizse main'e push edilsin; 30.11 kural önerileri Damon kurallarına yazılsın; hepsinde test ve ayrı review";
   const REPORT = "Onaylıyorum (canlı değil): Composer Plus'ta 30.11 hata incelemesi dalındaki korumalar (aktarım ön kontrolü, ret sonrası dosya kilidi, görev satırları, CI ve plan satırı) dalda tamamlansın, testler çalışsın, ayrı review temizse main'e push edilsin; Promes hazırlık kontrolü dalı main'e alınıp push edilsin; 30.11 hata incelemesinin kural önerileri Damon kurallarına yazılsın";
@@ -165,6 +191,9 @@ await check('item 11: real approvals of 2026-11-30 (table)', async () => {
     ['15:45 "gerek yok"', TASK, undefined, [msg(1, TASK, 40), msg(2, 'ok işaretlerine de gerek yok', 30)], revoke('22:00', 'gerek yok')],
     ['16:48 the decision answer "Böyle kalsın"', TASK, undefined, [msg(1, TASK, 40), msg(2, 'Karar: Onay kartı → Böyle kalsın, Auto review o tıklamayı zaten reddediyor (Önerilen)', 30)], revoke('22:00', 'kalsın')],
     ['a new approval after the stop word', TASK, undefined, [msg(1, TASK, 40), msg(2, 'ok işaretlerine de gerek yok', 30), msg(3, TASK, 5)], undefined],
+    // Review 1: Composer Plus's English outage note has "do not", but Auto review does not read it as a human message.
+    ['the outage note after the approval', TASK, undefined, [msg(1, TASK, 40), msg(2, host.OUTAGE_NOTES.en, 30, true)], undefined],
+    ['a Tether message (Swift UUID) with a stop word', TASK, undefined, [msg(1, TASK, 40), { ...msg(2, 'bunu yapma', 30), data: { content: [{ type: 'text', text: 'bunu yapma' }], source: { kind: 'user', rpcId: randomUUID().toUpperCase() } } }], revoke('22:00', 'yapma')],
     ['12:40 relayed as "at about 12:45"', TASK, 'about 22:33', [msg(1, TASK, 2)], 'Composer Plus → Assistant: The time in the approval header (22:33) is not the time of the typed message (22:28). Write the time of the typed message, or leave the time out.'],
   ];
   for (const [name, quote, at, log, want] of rows) assert.equal(host.relayRefusal(`${head(at)}"${quote}"`, log, 0, T, 'Europe/Istanbul'), want, name);
@@ -180,9 +209,25 @@ await check('item 7: no script outside the repository in a delegated turn', asyn
     assert.deepEqual(await bash(command), { kind: 'deny', reason: want }, command);
   }
   assert.deepEqual(await bash('node probe.mjs', web, cache), { kind: 'deny', reason: want }, 'a relative script in a cache workdir');
+  // Review 1 (P3, rule 13): the script where the shell takes it, source and ., $TMPDIR, the value of a wrapper option.
+  for (const command of ['source /tmp/x.sh', '. /tmp/x.sh', 'node $TMPDIR/x.mjs', 'node ${TMPDIR}/x.mjs', 'sudo -u bob node /tmp/x.mjs', 'env -u X node /tmp/x.mjs',
+    "bash -c -x 'node /tmp/p.mjs'", "bash -c -- 'node /tmp/p.mjs'", "bash -o pipefail -c 'node /tmp/p.mjs'", 'bash -o pipefail /tmp/p.sh', 'python3 -W ignore /tmp/p.py', 'node -r dotenv/config /tmp/p.mjs',
+    'deno run --allow-read /tmp/d.ts', 'bun run /tmp/b.ts']) {
+    assert.deepEqual(await bash(command), { kind: 'deny', reason: want }, command);
+  }
+  for (const command of ["pwsh -c '& /tmp/p.ps1'", "pwsh -co 'node /tmp/p.mjs'", "pwsh --command 'node /tmp/p.mjs'", "pwsh /c 'node /tmp/p.mjs'", "pwsh -cwa 'node /tmp/p.mjs'"]) {
+    assert.deepEqual(await bash(command), { kind: 'deny', reason: want }, command);
+  }
+  assert.deepEqual(await pre({ name: 'pwsh', agent: web, arguments: { command: 'node /tmp/p.mjs' } }), { kind: 'deny', reason: want }, 'the pwsh tool');
   for (const command of ['node test.mjs', 'node e2e/services.js check', 'npm test', 'node scripts/test.mjs', `node ${join(repo, 'test', 'x.test.mjs')}`,
-    'cat ~/Library/Caches/cp-probe/probe-sub.mjs', 'ls ~/Library/Caches/cp-probe', 'node -e "console.log(1)"', 'git log --grep node /tmp/x', 'rm /tmp/x.log']) {
+    'cat ~/Library/Caches/cp-probe/probe-sub.mjs', 'ls ~/Library/Caches/cp-probe', 'node -e "console.log(1)"', 'git log --grep node /tmp/x', 'rm /tmp/x.log',
+    'node test/x.test.mjs > /tmp/out.log', 'git -C /tmp/r status']) {
     assert.equal((await bash(command)).kind, 'allow', command);
+  }
+  // Review 1 (P2): inline code in a scratch workdir (the task lines send work files there) runs no script file.
+  for (const command of ["bash -c 'ls'", 'node -e "console.log(1)"', 'node --eval "1"', 'node -p "1+1"', 'python3 -c "import json"', 'python -m pytest', 'cd ~/Library/Caches/cp-probe && python3 -c "print(1)"',
+    'cd ~/Library/Caches/cp-probe && sh -c "ls -la"', 'ruby -e "puts 1"', 'perl -e "print 1"', "osascript -e 'return 1'", "pwsh -Command 'Get-ChildItem'", 'deno eval "1"', 'sh -xc "ls"', 'ls -la', 'cat notes.md']) {
+    assert.equal((await bash(command, web, cache)).kind, 'allow', `in a cache workdir: ${command}`);
   }
   assert.equal((await bash('node /tmp/probe.mjs', other)).kind, 'allow', 'a turn that the user typed is not changed');
   assert.equal((await bash('node /tmp/probe.mjs', damon)).kind, 'allow', 'the assistant chat is not changed');

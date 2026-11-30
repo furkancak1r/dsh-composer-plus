@@ -6634,3 +6634,19 @@ client.js:4951). Two cards need two dsh nodes with the same seq; dsh keys its no
   send-result expectations (task lines; card answer without lines).
 - Red before the fix (tree with the uncommitted tests, 2026-11-30 22:3x): assistant-task-guards items 1, 2, 3, 7, 9,
   4+10 FAIL; assistant-guards items 9, 10 FAIL; assistant.test stops at the card text (line 533).
+- Green after the fix: `npm test` exit 0 on 161413d9 (2026-11-30 23:5x). Commit 161413d9.
+- Review round 1 (review-guard-r1, separate subagent, default model, `git diff 0a8d7d0a...HEAD` at 161413d9): P0 0,
+  P1 0, P2 1, P3 4, P4 1. All fixed in the next commit:
+  - P2 scratchScript read inline code (node -e, bash -c, python -c) in a scratch workdir as a script: INLINE_CODE per
+    runner stops the search; rows with the cache folder as workdir.
+  - P3 relay stop word counted Composer Plus server prompts (English outage note "do not"): only prompts that Auto
+    review's typedByHuman counts (GUI UUID + clientTimeZone, or a Swift UUID); rows for the outage note and Tether.
+  - P3 scratchScript missed source/., $TMPDIR, sudo -u value: added; RUNNER_VALUE for bash -o, node -r, python -W.
+  - P3 "hazır" note: no note for "hazır mı", "hazır olunca/olduğunda/olursa/olacak/olmalı"; READY read from task news
+    and chat_read JSON too.
+  - P3 tests for rules 10, 12, 13: fork row, symlinked folder and `..` rows for the lock, bash -c -x/-o pipefail and
+    pwsh -c/-co/--command//c/-cwa rows.
+  - P4 conflict-script note only when both words are in one clause.
+  - Not changed (out of the approved scope): the memory review after each turn still reads delegated chats (review 1
+    "Not checked"); the guard covers the memory tools and the prompt line that the report names.
+- Last passing: `npm test` exit 0 after the round 1 fixes (2026-12-01 01:2x).

@@ -577,13 +577,26 @@ await check('item 9: a "test environment is ready" claim without a READY check',
   push('damon', 'tool/result', result('rd2', 'READY: 2 of 3 services'));
   say('damon', claim);
   assert.deepEqual(notesOf(await step('damon')), [NOTE], 'the newest real check still says NOT READY');
-  // The normal path: no claim, "hazır değil", another word, code, another chat.
-  for (const text of ["Test ortamı hazır değil: FAIL api.", 'Rapor hazır.', 'Test ortamının hazırlığı sürüyor.', 'Komut: `test ortamı hazır`', 'Ali "test ortamı hazır" dedi.']) {
+  // The normal path: no claim, "hazır değil", another word, code, another chat; review 1: a question or a condition.
+  for (const text of ["Test ortamı hazır değil: FAIL api.", 'Rapor hazır.', 'Test ortamının hazırlığı sürüyor.', 'Komut: `test ortamı hazır`', 'Ali "test ortamı hazır" dedi.',
+    'Test ortamı hazır mı?', 'Test ortamı hazır mıyız diye bakıyorum.', 'Test ortamı hazır olunca iki hesabı açarsın.', 'Test ortamı hazır olduğunda haber veririm.', 'Test ortamı hazır olacak.']) {
     say('damon', text);
     assert.deepEqual(notesOf(await step('damon')), [], `no note: ${text}`);
   }
   say('s-web', claim);
   assert.deepEqual(notesOf(await step('s-web')), [], 'another chat: no note');
+  // Review 1: the check result in the task news (a quoted last reply) and in a chat_read result (JSON, "\n" escaped).
+  push('damon', 'user/message', { content: [{ type: 'text', text: `- "Promes test" (project "promes", chat s-p, your delegated task): finished. Last reply: ${JSON.stringify('OK web\nOK db\nREADY')}` }], source: { kind: 'composer-plus-assistant-news', form: 'snapshot' } });
+  say('damon', claim);
+  assert.deepEqual(notesOf(await step('damon')), [], 'READY in the task news');
+  push('damon', 'tool/call', { name: 'chat_read', callId: 'cr1', arguments: '{}' });
+  push('damon', 'tool/result', result('cr1', JSON.stringify({ messages: [{ role: 'assistant', text: 'OK web\nFAIL db\nNOT READY' }] })));
+  say('damon', claim);
+  assert.deepEqual(notesOf(await step('damon')), [NOTE], 'NOT READY in a chat_read result is newer');
+  push('damon', 'tool/call', { name: 'chat_read', callId: 'cr2', arguments: '{}' });
+  push('damon', 'tool/result', result('cr2', JSON.stringify({ messages: [{ role: 'assistant', text: 'OK web\nOK db\nREADY' }] })));
+  say('damon', claim);
+  assert.deepEqual(notesOf(await step('damon')), [], 'READY in a chat_read result');
 });
 
 // Error review of 2026-11-30: onay blocks of 28.11 and 29.11 said "elle ya da betikle çözülsün" after the rule that
@@ -597,7 +610,9 @@ await check('item 10: an onay block that allows a script for merge conflicts', a
     assert.deepEqual(notesOf(await step('damon')), [NOTE], body);
   }
   for (const text of ["```onay\nOnaylıyorum: Z dalı main'e alınsın, çakışmalar elle çözülsün (canlı değil).\n```", '```onay\nOnaylıyorum: yedek betiği çalıştırılsın (canlı değil).\n```',
-    'Çakışmaları betikle çözmeyeceğim, elle çözüyorum.']) {
+    'Çakışmaları betikle çözmeyeceğim, elle çözüyorum.',
+    // Review 1 (P4): the script of another clause is not a conflict script.
+    "```onay\nOnaylıyorum: yedek betiği çalıştırılsın, çakışma çıkarsa elle çözülsün (canlı değil).\n```"]) {
     say('damon', text);
     assert.deepEqual(notesOf(await step('damon')), [], `no note: ${text}`);
   }
