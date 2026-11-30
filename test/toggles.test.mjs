@@ -120,6 +120,26 @@ plan.p.onChange(true);assert.deepEqual(calls,[['planToggle',true]]);
   assert.equal(r.c[1].c.find(c=>c?.p?.role==='note')?.p['data-composer-plus-native'],'native','the native note');
   a.settings.inject().setFeature('projectPicker',true);a.unload();a=boot(ws(true));assert.equal(pick(a).c[2].p.checked,true,'switched on: stays on');a.unload();
   mem.delete('dsh-composer-plus.features');a=boot(ws(false));r=pick(a);assert.equal(r.c[2].p.checked,true,'older dsh: on, as before');assert.equal(r.c[1].c.find(c=>c?.p?.role==='note'),undefined);a.unload(); }
+// Running subagents in the chat header: dsh 0.2.3+ shows its subagents in its own Session panel (Furkan, 2026-11-30: B).
+// The version is dsh's boot manifest `release.version`; a prerelease of 0.2.3 counts as 0.2.3. There: off by default with
+// the Session panel note and no header entry. 0.2.2, a dsh without a version (0.2.0) or with an unknown text: on, as before.
+// A stored choice wins over each default.
+{ const sub=(version)=>{if(version===undefined)delete globalThis.__DSH_BOOT__;else globalThis.__DSH_BOOT__={rev:'x',release:{version}};
+    const a=boot();const st=a.settings.inject().hooks.composerPlusToggles;
+    const r=a.Settings({useComposerPlusToggles:f=>f(st.getSnapshot()),setFeature:()=>{},t:k=>k}).c.slice(5).find(x=>x.p.key==='subagentRunning');
+    const out={on:r.c[2].p.checked,note:r.c[1].c.find(c=>c?.p?.role==='note'),slot:a.ids().includes('subagent-catalog'),a};return out;};
+  mem.delete('dsh-composer-plus.features');
+  for (const v of ['0.2.3','0.2.3-alpha.1','0.2.3-alpha.2','0.2.3-rc.1','0.2.3+build.5','0.2.10','0.3.0','1.0.0-beta.1']) {
+    const r=sub(v);assert.equal(r.on,false,`${v}: off by default`);assert.equal(r.slot,false,`${v}: no header entry`);
+    assert.equal(r.note?.p['data-composer-plus-native'],'sessionPanel',`${v}: the Session panel note`);assert.equal(r.note?.c[0],'settings.sessionPanelNote');r.a.unload(); }
+  for (const v of ['0.2.2','0.2.2-rc.5','0.2.1-rc.2','0.2.0',undefined,'','dev']) {
+    const r=sub(v);assert.equal(r.on,true,`${String(v)}: on, as before`);assert.equal(r.slot,true,`${String(v)}: header entry`);assert.equal(r.note,undefined,`${String(v)}: no note`);r.a.unload(); }
+  mem.set('dsh-composer-plus.features','{"subagentRunning":true}');let r=sub('0.2.3-alpha.2');assert.equal(r.on,true,'stored on: stays on in 0.2.3');assert.equal(r.slot,true);r.a.unload();
+  mem.set('dsh-composer-plus.features','{"subagentRunning":false}');r=sub('0.2.2-rc.5');assert.equal(r.on,false,'stored off: stays off in 0.2.2');assert.equal(r.slot,false);r.a.unload();
+  mem.delete('dsh-composer-plus.features');r=sub('0.2.3-alpha.2');r.a.settings.inject().setFeature('subagentRunning',true);
+  assert.equal(JSON.parse(mem.get('dsh-composer-plus.features')).subagentRunning,true,'the switch stores the on choice');assert.ok(r.a.ids().includes('subagent-catalog'),'switched on: the entry comes');r.a.unload();
+  r=sub('0.2.3-alpha.2');assert.equal(r.on,true,'switched on in 0.2.3: stays on after a reload');r.a.unload();
+  delete globalThis.__DSH_BOOT__;mem.delete('dsh-composer-plus.features'); }
 // A feature that reads uiSession gets two Cordis scopes: with 'uiSession.sessionStatus' (dsh 0.2.3+ starts it only when that
 // service is there) and without it (older dsh, where sessionStatus is a plain field). Setup runs once on each dsh and never
 // on a scope whose getter throws (dsh 0.2.3+ without the name); switching the feature off disposes both scopes.

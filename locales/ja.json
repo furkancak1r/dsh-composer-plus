@@ -2854,6 +2854,7 @@
     "status.outageRow": "停止後に続行 · {time}",
     "status.outageMore": "AIProxy の停止（{time}）：{count} 件のチャットが続行しました",
     "settings.nativeNote": "DeepSeek Harness にこの機能が組み込まれたため、Composer Plus は独自の機能をオフにしました。まだ必要な場合にのみオンにしてください。",
+    "settings.sessionPanelNote": "DeepSeek Harness がセッションパネルで自ら表示するため、この機能はここでは既定でオフです。",
     "cards.count.onay": "承認 {count} 件",
     "cards.count.sorun": "問題 {count} 件",
     "cards.count.senden": "あなた宛て {count} 件",

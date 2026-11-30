@@ -2854,6 +2854,7 @@
     "status.outageRow": "रुकावट के बाद जारी रही · {time}",
     "status.outageMore": "AIProxy की रुकावट ({time}): {count} चैट जारी रहीं",
     "settings.nativeNote": "DeepSeek Harness में अब यह सुविधा पहले से मौजूद है, इसलिए Composer Plus ने अपना वर्शन बंद कर दिया। इसे सिर्फ़ तभी चालू करें जब आपको अब भी इसकी ज़रूरत हो।",
+    "settings.sessionPanelNote": "DeepSeek Harness इसे सेशन पैनल में खुद दिखाता है, इसलिए यहां यह सुविधा डिफ़ॉल्ट रूप से बंद है।",
     "cards.count.onay": "{count} स्वीकृति",
     "cards.count.sorun": "{count} समस्या",
     "cards.count.senden": "{count} आपके लिए",

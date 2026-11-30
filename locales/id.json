@@ -2854,6 +2854,7 @@
     "status.outageRow": "Dilanjutkan setelah gangguan · {time}",
     "status.outageMore": "Gangguan AIProxy ({time}): {count} obrolan dilanjutkan",
     "settings.nativeNote": "DeepSeek Harness kini memiliki fitur ini secara bawaan, jadi Composer Plus menonaktifkan versinya sendiri. Aktifkan hanya jika Anda masih membutuhkannya.",
+    "settings.sessionPanelNote": "DeepSeek Harness menampilkan ini sendiri di Panel sesi, jadi fitur ini nonaktif secara default di sini.",
     "cards.count.onay": "{count} persetujuan",
     "cards.count.sorun": "{count} masalah",
     "cards.count.senden": "{count} untuk Anda",

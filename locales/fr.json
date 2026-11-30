@@ -2854,6 +2854,7 @@
     "status.outageRow": "Reprise après la panne · {time}",
     "status.outageMore": "Panne d’AIProxy ({time}) : {count} discussion(s) ont repris",
     "settings.nativeNote": "DeepSeek Harness intègre désormais cette fonction, donc Composer Plus a désactivé sa propre version. Activez-la seulement si vous en avez encore besoin.",
+    "settings.sessionPanelNote": "DeepSeek Harness affiche déjà ces informations dans le Panneau de session : cette fonction est donc désactivée par défaut ici.",
     "cards.count.onay": "{count} approbation(s)",
     "cards.count.sorun": "{count} problème(s)",
     "cards.count.senden": "{count} pour vous",

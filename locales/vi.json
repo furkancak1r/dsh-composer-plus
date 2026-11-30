@@ -2854,6 +2854,7 @@
     "status.outageRow": "Đã tiếp tục sau sự cố · {time}",
     "status.outageMore": "Sự cố AIProxy ({time}): {count} cuộc trò chuyện đã tiếp tục",
     "settings.nativeNote": "DeepSeek Harness hiện đã tích hợp sẵn tính năng này nên Composer Plus đã tắt phiên bản của mình. Chỉ bật lại nếu bạn vẫn cần.",
+    "settings.sessionPanelNote": "DeepSeek Harness tự hiển thị thông tin này trong Bảng phiên, nên tính năng này mặc định tắt ở đây.",
     "cards.count.onay": "{count} phê duyệt",
     "cards.count.sorun": "{count} vấn đề",
     "cards.count.senden": "{count} cho bạn",

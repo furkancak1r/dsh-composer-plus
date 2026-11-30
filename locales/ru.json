@@ -2854,6 +2854,7 @@
     "status.outageRow": "Продолжено после сбоя · {time}",
     "status.outageMore": "Сбой AIProxy ({time}): продолжено чатов: {count}",
     "settings.nativeNote": "Теперь эта функция встроена в DeepSeek Harness, поэтому Composer Plus отключил свою версию. Включайте её, только если она вам всё ещё нужна.",
+    "settings.sessionPanelNote": "DeepSeek Harness сам показывает это в панели сеанса, поэтому здесь эта функция по умолчанию выключена.",
     "cards.count.onay": "Одобрений: {count}",
     "cards.count.sorun": "Проблем: {count}",
     "cards.count.senden": "Для вас: {count}",

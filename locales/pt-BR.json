@@ -2854,6 +2854,7 @@
     "status.outageRow": "Continuou após a queda · {time}",
     "status.outageMore": "Queda do AIProxy ({time}): {count} chat(s) continuaram",
     "settings.nativeNote": "O DeepSeek Harness agora tem este recurso integrado, então o Composer Plus desativou a própria versão. Ative-o só se ainda precisar dele.",
+    "settings.sessionPanelNote": "O DeepSeek Harness já mostra isso no Painel da sessão, então este recurso fica desativado por padrão aqui.",
     "cards.count.onay": "{count} aprovação(ões)",
     "cards.count.sorun": "{count} problema(s)",
     "cards.count.senden": "{count} para você",

@@ -2854,6 +2854,7 @@
     "status.outageRow": "장애 후 이어서 실행됨 · {time}",
     "status.outageMore": "AIProxy 장애({time}): 채팅 {count}개가 이어서 실행됨",
     "settings.nativeNote": "이제 DeepSeek Harness에 이 기능이 내장되어 Composer Plus가 자체 버전을 껐습니다. 아직 필요한 경우에만 켜세요.",
+    "settings.sessionPanelNote": "DeepSeek Harness가 세션 패널에서 직접 보여 주므로 이 기능은 여기서 기본적으로 꺼져 있습니다.",
     "cards.count.onay": "승인 {count}건",
     "cards.count.sorun": "문제 {count}건",
     "cards.count.senden": "내가 할 일 {count}건",
