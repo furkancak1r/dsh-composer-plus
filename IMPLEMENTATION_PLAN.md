@@ -244,6 +244,24 @@ test/*.mjs, test/fixtures/*.json, package.json (test:all), .gitignore, IMPLEMENT
   - Open steps: the review-7 test (needs a new approval that names the test edit), npm test, review-guard round 8 on the
     final diff, merge --no-ff into main (main worktree), npm test, push main, CI. Keep the branch, the worktree and
     ~/Library/Caches/cp-tether-img-20261128.
+- 2026-11-30 09:5x (Furkan's written approval, Assistant chat 2026-11-30: "Tether resim dalına telefon giderse görüntü
+  yerinin boşaldığını deneyen gateway testi eklensin, review temizse main'e push"): review-7 test added in
+  test/tether-gateway.test.mjs ("a phone that gives up before the Mac answers stops dsh's request and frees its place").
+  Two phones hold both slots, dsh has not answered, both phones abort: dsh's two requests close, and the next image
+  reaches dsh before dsh answers. Then dsh answers the two old requests late (nobody reads them; the gateway still has
+  exactly two slots: three new images, two reach dsh, all 200), and an answer that comes in the same moment as an abort
+  (again exactly two slots). `/me` still answers (no crash).
+  - Red on a copy with 4e7ed7cc^'s server.mjs (~/Library/Caches/tether-card-image/red-4e7ed7cc-parent): "dsh's requests
+    close with the phones'" (still open); with that line removed: "the next image gets a place before dsh answers"
+    (waits). Green on 4e7ed7cc's server.mjs; 30/30 repeats green (Node 26.7.0 and 24.21.0).
+  - Gateway tests 41/41 on Node 26.7.0 and on Node 24.21.0 (DSH's own runtime:
+    /Applications/DeepSeek Harness.app/Contents/Resources/runtime/primary-runtime/dependencies/node/bin/node).
+  - Last passing (this commit): `npm test` exit 0; iOS 134 tests, 2 skipped, 0 failures (simulator A5766181);
+    browser-reply-images and browser-reply-pages PASS on 0.2.0-rc.2, 0.2.1-rc.2, 0.2.2-rc.5
+    (TMPDIR=~/Library/Caches/tether-card-image/t). Logs in ~/Library/Caches/tether-card-image/.
+  - Open steps: review-guard round 8 (separate subagent) on `git diff origin/main...HEAD` until a round has no P1/P2,
+    then a clean review-guard round; fetch/merge origin/main if it moved; merge --no-ff into main (main worktree),
+    npm test, push main, CI.
 
 # Kararlar: "third eye" suggestion cards (branch feat/decisions-window-suggestion-cards, 2026-11-27)
 

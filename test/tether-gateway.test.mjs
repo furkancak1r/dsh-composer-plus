@@ -530,6 +530,57 @@ test('reply-image: at most two relays at a time, the third waits', async () => {
   } finally { await t.done() }
 })
 
+// Review 7: a phone that gives up while dsh still reads its image frees its place at once: the gateway stops dsh's request
+// too (the route changes nothing). Before, the place stayed taken until dsh answered. A late answer of dsh, after the phone
+// went or in the same moment, frees no second place and does not stop the gateway.
+test('reply-image: a phone that gives up before the Mac answers stops dsh\'s request and frees its place', async () => {
+  const t = await setup()
+  const held = t.dsh.imageHold = []
+  try {
+    const d = await pairDevice(t.gw)
+    const get = (i, signal) => new Promise((ok, bad) => {
+      const req = request({ host: '127.0.0.1', port: t.gw.port, method: 'GET', path: '/plus/reply-image?sessionId=damon&seq=12&i=' + i, rejectUnauthorized: false, agent: false, signal, headers: { authorization: 'Bearer ' + d.token } }, res => {
+        const parts = []; res.on('data', b => parts.push(b)).on('end', () => ok({ status: res.statusCode, body: Buffer.concat(parts) }))
+      })
+      req.on('error', bad); req.end()
+    })
+    const answer = (res, i) => { res.writeHead(200, { 'content-type': 'image/png' }); res.end(Buffer.from([0x89, 0x50, 0x4e, 0x47, i])) }
+    // Two places, not more: of three new images two reach dsh, the third when one is answered, and all come.
+    const twoPlaces = async (ids) => {
+      const from = held.length, all = ids.map(i => get(i))
+      await waitFor(() => held.length === from + 2)
+      await sleep(150)
+      assert.equal(held.length, from + 2, 'only two image requests reach dsh')
+      answer(held[from], ids[0])
+      await waitFor(() => held.length === from + 3)
+      answer(held[from + 1], ids[1]); answer(held[from + 2], ids[2])
+      assert.deepEqual((await Promise.all(all)).map(r => r.status), [200, 200, 200], 'every image comes')
+    }
+    // Both places are taken, dsh has not answered, and both phones give up.
+    const phones = [0, 1].map(() => new AbortController())
+    const leaving = phones.map((p, i) => get(i, p.signal).catch(e => e.name))
+    await waitFor(() => held.length === 2)
+    for (const p of phones) p.abort()
+    assert.deepEqual(await Promise.all(leaving), ['AbortError', 'AbortError'])
+    assert.equal(await waitFor(() => held.every(r => r.closed), 2000).then(() => 'closed', () => 'still open'), 'closed', 'dsh\'s requests close with the phones\'')
+    const next = get(2)
+    assert.equal(await waitFor(() => held.length === 3, 2000).then(() => 'reached', () => 'waits'), 'reached', 'the next image gets a place before dsh answers')
+    // dsh answers the two requests late: nobody reads the answers, and the gateway keeps its two places.
+    answer(held[0], 0); answer(held[1], 1)
+    answer(held[2], 2)
+    assert.equal((await next).status, 200)
+    await twoPlaces([3, 4, 5])
+    // dsh answers in the same moment as the phone gives up.
+    const phone = new AbortController()
+    const racing = get(6, phone.signal).then(r => r.status, e => e.name)
+    await waitFor(() => held.length === 7)
+    answer(held[6], 6); phone.abort()
+    assert.ok([200, 'AbortError'].includes(await racing))
+    await twoPlaces([7, 8, 9])
+    assert.equal((await call(t.gw, 'GET', '/me', undefined, { authorization: 'Bearer ' + d.token })).status, 200, 'the gateway still answers')
+  } finally { for (const r of held) r.destroy(); t.dsh.imageHold = undefined; await t.done() }
+})
+
 // Security review 5: a phone that stays connected and stops reading lost its image place for good. Now it loses the image
 // after `imageStallMs` without progress, and the next image comes. A slow phone that keeps reading still gets a whole
 // 20 MiB image (the Host's limit), also when that takes many times as long.
