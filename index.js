@@ -10074,19 +10074,19 @@ const approveNoteMessage = (text) => Object.freeze({ id: randomUUID(), role: 'us
   source: Object.freeze({ kind: APPROVE_LONG_SOURCE, form: 'snapshot' }) });
 /* The hold words of the Auto review plugin's deploy gate: NEGATED, DEPLOY_NOUN and HOLD, copied from the local Auto
  * review plugin's `HOLD` (again 2026-11-30 with "onay… kaldır…"). An approval with such a word does not pass that gate
- * (2026-11-16: "kod deploy'u yok" in a clicked sentence held a deploy that the owner approved later). The client's APPROVAL_HOLD (client.js) and Tether's approvalHold are the same
- * expression: test/approve-button.test.mjs and test/tether-approve.test.mjs compare them. */
+ * (2026-11-16: "kod deploy'u yok" in a clicked sentence held a deploy that the owner approved later). The client's
+ * APPROVAL_HOLD (client.js) and Tether's approvalHold are the same expression: test/approve-button.test.mjs and
+ * test/tether-approve.test.mjs compare them. */
 const HOLD_NEGATED = String.raw`(?:etme|etmeyin|etmeyelim|etmesin|edilmesin|edilmeyecek|yapma|yapmayın|yapmayalım|yapılmasın|yapılmayacak)`;
 const HOLD_DEPLOY_NOUN = String.raw`(?:deploy|yayın|canlı|başlat|güncelle)\p{L}{0,8}(?:['’]\p{L}{1,4})?`;
 export const APPROVAL_HOLD = new RegExp(String.raw`(?<![\p{L}\p{N}])(?:(?<!\p{L}{2,20}(?:(?<!l)[ae]r|[ıiuü]r|m[ae]z)s[ae]n?\s{1,3})(?:dur|durdur|durdurun|durun)|bekle|bekleyin|bekleyelim|beklesin|iptal\p{L}*|ertele\p{L}*|vazgeç\p{L}*|hayır|stop|cancel|do not|don't|onay\p{L}*\s{1,3}geri\s{1,3}(?:al|çek)\p{L}*|onay\p{L}*\s{1,3}kald[ıi]r\p{L}*|onaylam[ıi]yorum|onaylamad[ıi]m|onay\s{1,3}verm(?:edim|iyorum)|(?:şimdi|hemen|simdi)\s{1,3}(?:yapma|yapmayın|olmaz)|deploy\p{L}{0,4}(?:['’]\p{L}{1,4})?(?:\s{1,3}\p{L}{1,15}){0,2}\s{1,3}${HOLD_NEGATED}|(?:yayınla|(?<!yeniden\s{1,3})başlat|kur)(?:ma|mayın|mayalım|masın)|(?:yayınlan|başlatıl|kurul|alın)masın|canlıya\s{1,3}(?:alma|almayın|çıkma|çıkmayın)|${HOLD_DEPLOY_NOUN}(?:\s{1,3}\p{L}{1,15}){0,2}\s{1,3}(?:olmaz|dokunma|dokunmayın|askıya\s{1,3}al\p{L}*|yok|edilmeyecek))(?![\p{L}\p{N}])`, 'u');
 /** Auto review's whole approval stop list, in every block and at any place: a literal copy of `const STOP` in the local
  * Auto review plugin (copied 2026-11-28). Its approval ledger marks every quote of a typed message with one of these
  * words "NOT VERIFIED, POSSIBLE REVOKE" (2026-11-28 12:49: "silme koruması" in a clicked block denied the next task;
- * 2026-11-18 12:15: "denemesin" denied a push). stopWordOf reads the
- * text as that plugin does (NFC, trimmed, white space as one space, Turkish and plain lower case). So a noun, a feature
- * name, a task or a list item with such a word ("Stop butonu", "iptal ekranı", "silme betiği", "geri alınsın", "olmasın
- * diye") loses the button too. It replaces the narrower lists of 2026-11-16/19 ("dur" after a condition, the revoke
- * forms): each of their words is in this list.
+ * 2026-11-18 12:15: "denemesin" denied a push). stopWordOf reads the text as that plugin does (NFC, trimmed, white
+ * space as one space, Turkish and plain lower case). So a noun, a feature name, a task or a list item with such a word
+ * ("Stop butonu", "iptal ekranı", "silme betiği", "geri alınsın", "olmasın diye") loses the button too. It replaces the
+ * narrower lists of 2026-11-16/19 ("dur" after a condition, the revoke forms): each of their words is in this list.
  * ponytail: a copy, not an import (CI and npm test have no plugin; a test must not read the real dsh home). Upgrade:
  * when the plugin's STOP list changes, copy it again here, in client.js and in Tether's Core.swift (approvalStop); the
  * tests check that these three copies are equal, and test/approve-button.test.mjs compares them with the plugin's file

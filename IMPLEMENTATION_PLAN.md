@@ -5864,6 +5864,9 @@ client.js:4951). Two cards need two dsh nodes with the same seq; dsh keys its no
   Simulator,id=787CAECE-7075-4681-B0CE-7FBE5A5DFD49' -derivedDataPath ../../build/DerivedData test
   CODE_SIGNING_ALLOWED=NO -only-testing:DSHMobileTests/AgentboxIdeasTests/testApprovalBlocksMatchTheMac
   -only-testing:DSHMobileTests/AgentboxIdeasTests/testApproveClient` (in tether/ios): 2 tests, 0 failures (204 rows).
-- Open steps: review-guard round 4 on `git diff origin/main...HEAD` (round 3 had findings); git fetch, merge
+- Committed ddfe71af (round 3 fixes); npm test exit 0.
+- Review round 4 (review-guard-4, head ddfe71af): P1 0, P2 0, P3 0, P4 1 (comment lines of 180 and 187 characters in
+  index.js and test/tether-approve.test.mjs). Fixed in the next commit (line breaks only); npm test exit 0.
+- Open steps: review-guard round 5 on `git diff origin/main...HEAD` (round 4 had a finding); git fetch, merge
   origin/main by hand if it moved; merge into main with --no-ff, push, CI. Later, only on Furkan's answer B: change the
   three copies, the fixture row, the note and the README notes. No release, npm, live copy or iPhone install.

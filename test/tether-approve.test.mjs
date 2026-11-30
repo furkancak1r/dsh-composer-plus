@@ -3,7 +3,8 @@
 // - test/fixtures/approval-blocks.json is client.js parseApprovals: one table for both apps.
 // - Tether's expressions are client.js APPROVAL_CHARS, APPROVAL_HOLD, APPROVAL_STOP, APPROVAL_SCOPE_OFF,
 //   APPROVAL_LIVE_WORD, DEPLOY_ASK and DEPLOY_LINE (JS `[^]` written as `[\s\S]`), and approvalMax is APPROVAL_MAX.
-//   The narrower lists of 2026-11-16/19 are gone from both (APPROVAL_STOP has their words). passesGate reads APPROVAL_STOP on the same flat text (NFC, trimmed, white space as one space).
+//   The narrower lists of 2026-11-16/19 are gone from both (APPROVAL_STOP has their words). passesGate reads
+//   APPROVAL_STOP on the same flat text (NFC, trimmed, white space as one space).
 // - A tap asks once and sends the exact sentence through the composer's send (session/prompt, your message).
 // - The assistant is Damon on the phone too (one name: index.js and client.js ASSISTANT_NAME).
 // - The gateway's /me gives the Composer Plus language that the Host knows (`lang`), so the phone's words follow it.
