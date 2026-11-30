@@ -2,7 +2,26 @@
 
 Report: /Users/furkancakir/ai-maintenance/dsh-composer-plus/reports/2026-11-25/result.md (Phase 5).
 
-## Last checkpoint (2026-11-30 10:35, about 150 tool calls: the chat stops here)
+## Last checkpoint (2026-11-30 12:40, second chat, about 150 tool calls: the chat stops here)
+- Commits (local only): 895aa499 docs (13 READMEs + llms.txt: tested on 0.2.2-rc.5 and 0.2.3-alpha.2, 6,172 texts per
+  pack; build:readme), version 1.34.1, release-notes.json 1.34.1 (13 languages); f14261a1 review-guard-r1 P2 fix
+  (client.js useDshPanelBox: a panel hidden by the reply cards (checkVisibility) is not "docked"; MutationObserver on
+  REPLIES_ATTR; unit case and browser-panel-cap step 2b, both red on the old code).
+- Placeholders: 11 packs × 4,930 dsh keys and × 1,242 plugin keys: 0 missing, 0 `{x}`/`$X`/backtick/line-break mismatch.
+- review-guard-r1 (head 895aa499): P1 0, P2 1 (fixed in f14261a1), P3 1 (docs say "tested on 0.2.3-alpha.2" while
+  alpha.2-only FAILs were not rerun: being closed by the reruns below). Diff > 100 lines: a round 2 is due.
+- Browser runs (runner ~/Library/Caches/cp-bakim-0-2-3/suite.sh; logs there): rc.5 full on e60479a1: 68 PASS / 19 FAIL
+  / 4 SKIP (suite-base-rc5-full). alpha.2 on e60479a1: 57/30/4 (suite-base). alpha.2 on 099d40de (with the strings,
+  suite-final): running when the chat stopped (52 of 91 written); 7 of the 12 alpha.2-only FAILs PASS there (flaky, not
+  dsh); panel-cap FAIL there = the P2 (099d40de is before the fix). Table: logs/fail-table.md.
+- After the fix: `browser-panel-cap.mjs <alpha.2> <rc.5>` PASS both (logs/panel-cap-fix.txt).
+- Last passing test command: `npm test` exit 0 at f14261a1 (logs/npmtest-r1fix.txt).
+- Open steps: 1) read suite-final (rest: prompt-improve, resume-restart, six-features, subagent-running, …) and rerun
+  each alpha.2-only FAIL once on HEAD and on rc.5 (one at a time); fix only real dsh effects; 2) review-guard round 2 on
+  origin/main...HEAD (separate subagent) until no P1/P2; 3) result.md table; 4) Furkan: subagentRunning A/B/C;
+  5) dsh 0.2.3-alpha.3 (28.11) later.
+
+## Checkpoint (2026-11-30 10:35, about 150 tool calls: the chat stops here)
 - Approval (Furkan, Assistant chat, 2026-11-30, this part): "Composer Plus'ta dsh 0.2.3 alpha bakımı yalnız yerel dala
   commit edilsin (canlı değil)". Report: reports/2026-11-30/analysis.md and result.md.
 - Done: origin/main 8ca1ed48 (1.34.0) merged (e60479a1, docs-only conflicts); dsh 0.2.3 strings (528 new + 31 changed)
