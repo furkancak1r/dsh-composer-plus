@@ -235,7 +235,12 @@ for (const s of ["Onaylıyorum: E2E Operatör hesabı promes-test'te tek satır 
   'Onaylıyorum: SQL ile stok güncelleyen sorgu çalıştırılsın.', 'Onaylıyorum: SQL ile kayıtları silen sorgu çalışsın.',
   'Onaylıyorum: SQL ile eksik kayıtları ekleyen betik çalıştırılsın.', 'Onaylıyorum: SQL ile hesabı aktifleştiren sorgu çalıştırılsın.',
   'Onaylıyorum: SQL ile kayıtlar güncellenirken log tutulsun.', 'Onaylıyorum: SQL ile backup tablosu silinsin.',
-  'Onaylıyorum: SQL ile lookup tablosuna kayıt eklensin.', 'Onaylıyorum: SQL ile sahip alanı güncellensin.']) {
+  'Onaylıyorum: SQL ile lookup tablosuna kayıt eklensin.', 'Onaylıyorum: SQL ile sahip alanı güncellensin.',
+  // Review 7 (P3): "aktif eden/ederek"; (P4) more write verbs, "takip", a finite verb before "ve".
+  'Onaylıyorum: SQL ile hesabı aktif eden sorgu çalıştırılsın.', 'Onaylıyorum: SQL ile hesap aktif ederek test başlatılsın.',
+  'Onaylıyorum: SQL ile log tablosu temizlensin.', 'Onaylıyorum: SQL ile eski kayıtlar kaldırılsın.', 'Onaylıyorum: SQL ile sayaç sıfırlansın.',
+  'Onaylıyorum: SQL ile geçici tablo truncate edilsin.', 'Onaylıyorum: SQL ile eski tablo drop edilsin.',
+  'Onaylıyorum: SQL ile takip numarası güncellensin.', 'Onaylıyorum: SQL ile kayıtlar silinecek ve rapor yazılacak.']) {
   assert.deepEqual(sentences(block(s)), [s], `the button stays: ${s}`);
   assert.equal(approveRuleNote(s), SQL_NOTE, `an SQL write: ${s}`);
 }
@@ -258,7 +263,14 @@ for (const s of ["Onaylıyorum: promes-test'te salt okunur SQL ile hesap durumu 
   'Onaylıyorum: SQL ile stok güncelleyen fix/stok dalını test et (canlı değil).',
   // Review 5 (P3): a participle (-An, -mIş) before another word names the rows of a read.
   'Onaylıyorum: SQL ile dün eklenen kayıtlar sayılsın.', 'Onaylıyorum: SQL ile silinmiş kayıtlar listelensin.',
-  'Onaylıyorum: SQL ile güncellenen satırlar kontrol edilsin.', 'Onaylıyorum: SQL ile yazılmış rapor sorgusu çalıştırılsın.'])
+  'Onaylıyorum: SQL ile güncellenen satırlar kontrol edilsin.', 'Onaylıyorum: SQL ile yazılmış rapor sorgusu çalıştırılsın.',
+  // Review 7 (P3): "without" (-mAdAn); (P4) more row-naming forms, nouns and column names.
+  'Onaylıyorum: SQL ile hiçbir kaydı değiştirmeden stok sayımı okunsun.', 'Onaylıyorum: SQL ile silinecek kayıtlar listelensin.',
+  'Onaylıyorum: SQL ile güncellenmeyen kayıtlar sayılsın.', 'Onaylıyorum: SQL ile kaydın silindiği tarih bulunsun.',
+  'Onaylıyorum: SQL ile dün eklenenler sayılsın.', 'Onaylıyorum: SQL ile son güncelleme tarihi okunsun.',
+  'Onaylıyorum: SQL ile eklenti ayarları okunsun.', 'Onaylıyorum: SQL ile yazışma kayıtları sayılsın.',
+  'Onaylıyorum: SQL ile updated_at alanı okunsun.', 'Onaylıyorum: SQL ile deleted_at dolu kayıtlar sayılsın.',
+  'Onaylıyorum: SQL ile eklentiden gelen kayıtlar sayılsın.', 'Onaylıyorum: SQL ile yazıcıdan gelen kayıtlar sayılsın.'])
   assert.equal(approveRuleNote(s), undefined, `read only or not SQL: ${s}`);
 // A Composer Plus live copy without a release (the owner's rule, 2026-11-27 10:49).
 const COPY_NOTE = 'Composer Plus → Approve button: your last `onay` block names the Composer Plus live copy but no release. The owner\'s rule (2026-11-27): each Composer Plus live copy update also gets a release (GitHub release and npm publish). Add the release to the same block, or write in one sentence why it is not possible.';
@@ -268,7 +280,10 @@ for (const s of ['Onaylıyorum: Composer Plus canlı kopyası main ee06f990 ile 
   // Review 4: a commit-like number with two dots only is no version.
   'Onaylıyorum: Composer Plus canlı kopyası 1.34 ile güncellensin.',
   // Review 6 (P4): "npm test" is no release.
-  'Onaylıyorum: Composer Plus canlı kopyası main 2c2056c9 ile güncellensin (npm test geçti).']) {
+  'Onaylıyorum: Composer Plus canlı kopyası main 2c2056c9 ile güncellensin (npm test geçti).',
+  // Review 7 (P4): other npm commands are no release either.
+  'Onaylıyorum: Composer Plus canlı kopyası main 2c2056c9 ile güncellensin (npm run test:all geçti).',
+  'Onaylıyorum: Composer Plus canlı kopyası npm ci sonrası güncellensin.', 'Onaylıyorum: Composer Plus canlı kopyası npm pack --dry-run sonrası güncellensin.']) {
   assert.deepEqual(sentences(block(s)), [s], `the button stays: ${s}`);
   assert.equal(approveRuleNote(s), COPY_NOTE, `a live copy without a release: ${s}`);
 }

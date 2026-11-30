@@ -105,6 +105,15 @@ agent). Not in scope: live copy, release, tag, npm publish, DSH restart, other r
   the release (ponytail note).
 - P4: sahip, kalıp, group, backup, lookup, setup end no SQL step; other -Ip/-Up nouns still do (ponytail note).
 - Red: the new rows fail with the old rules put back (checked in place, then restored); green now.
+- Committed d1fac547 after `npm test` exit 0.
+
+## Review 7 (separate subagent, on d1fac547: P0 0, P1 0, P2 0, P3 2, P4 4; all fixed)
+- P3: -mAdAn ("değiştirmeden") names no write again; "aktif eden/ederek" is a write (`e[dt]`).
+- P4: before another word of the step, -nAcAk, -nAnlAr…, -mAyAn and -DIğI name the rows (the step is cut at "ve" first,
+  so "kayıtlar silinecek ve rapor yazılacak" is a write); temizle, kaldır, sıfırla, truncate, drop are writes; the nouns
+  yazı, yazışma, yazıcı, eklenti, "güncelleme tarihi" and names such as updated_at are no write; "takip" ends no step;
+  "npm run/ci/install/pack" is no release.
+- Red: the new rows fail on d1fac547 (first: "SQL ile hesabı aktif eden sorgu çalıştırılsın"); green now.
 
 ## Open
 - Review rounds until no P1/P2, then merge into main (--no-ff) and push; CI.
