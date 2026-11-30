@@ -56,8 +56,9 @@ the Mac refuses the image or it does not load.
 ## Acceptance criteria
 - Each refusal has a unit test: no auth, wrong (unpaired/revoked) device, path not referenced by a reply, `..`, symlink into a
   Gizli folder, hidden segment, non-image content with image extension, SVG, oversize, missing; plus symlink out of the
-  folder, FIFO, secret names, hard link, withdrawn and inherited reply, other chat. Fixtures only under `test/tmp-*` (made at
-  run time, removed at the end), never a real Gizli folder.
+  folder, FIFO, secret names, hard link, withdrawn and inherited reply, other chat. Fixtures only in a new temporary folder
+  (`realpath(mkdtemp(tmpdir()))`, made at run time, removed at the end; since review 10), never in the repository and never
+  a real Gizli folder.
 - `npm test` exit 0; iOS tests 0 failures; real-dsh browser test (route on a real dsh) PASS on 0.2.0-rc.2, 0.2.1-rc.2,
   0.2.2-rc.5 (headless, chromiumSandbox: true).
 - Review-guard and security review (separate subagents, default model) until a round has no P1/P2; P3/P4 of the last round
@@ -292,6 +293,10 @@ test/*.mjs, test/fixtures/*.json, package.json (test:all), .gitignore, IMPLEMENT
 - review-guard-r10 (b7c5a1db): P1 0, P2 0, P3 0, P4 1 (the merge lost or doubled nothing). P4 fixed in the next commit:
   reply-image.test.mjs makes its fixtures in `mkdtemp(tmpdir())`, not in test/ (a killed run left a folder that git
   could commit). `npm test` exit 0. Next: review-guard round 11, then merge --no-ff into main, push, CI.
+- review-guard-r11 (15bf8eb5): P1 0, P2 0, P3 0, P4 2, both fixed in the next commit: the acceptance line names the
+  temporary folder; reply-image.test.mjs reads through a symlinked chat folder (as ~/Assistant -> ~/Damon): the linked
+  and the real path read, a hidden folder below it and a file outside stay 404. `npm test` exit 0. Next: review-guard
+  round 12 on the new head; merge only after a clean round.
 # Summary as project cards in a centered window (branch feat/summary-project-cards, 2026-11-27)
 
 Source: Furkan, 2026-11-27 (relayed by Damon): "özet de kartlar gibi olsun ortada açılsın her proje için ayrı bir kart

@@ -125,6 +125,12 @@ try {
     await assert.rejects(openNoLinks(join(chat, 'resim', 'klasor', 'sir.png')), (e) => e.code === 'ELOOP', 'a symlinked folder in the middle of the path');
     await assert.rejects(openNoLinks(join(chat, 'resim', 'gizliye.png')), (e) => e.code === 'ELOOP', 'a symlink as the last name');
   }
+  // Review 11: the chat folder reached through a symlink (as ~/Assistant -> ~/Damon): the path through the link and the
+  // real path both read, and the rules still hold below the link.
+  const linked = join(root, 'AssistantLink'); await symlink(chat, linked);
+  for (const p of [join(linked, 'resim', 'ok.png'), join(chat, 'resim', 'ok.png')]) assert.equal((await readReplyImage(p, linked)).type, 'image/png', `a symlinked chat folder: ${p}`);
+  assert.equal((await readReplyImage(join(linked, '.gizlenmis', 'a.png'), linked)).status, 404, 'a hidden folder below a symlinked chat folder');
+  assert.equal((await readReplyImage(join(root, 'disari', 'dis.png'), linked)).status, 404, 'outside a symlinked chat folder');
 
   // The route: the phone names a reply and an image index; the Host reads the reply's text from the chat log.
   const routes = new Map(); const chats = new Map(); let on = true; let gate;
