@@ -145,7 +145,6 @@ try {
   // Refusals: no repository, a bad title, a bad branch value, Branch per chat off. No chat is made.
   const before = created;
   await assert.rejects(chatNew.execute({ project: 'notes', text: 'x', branch: true }, as), /this project folder is not in a git repository/);
-  await assert.rejects(chatNew.execute({ project: 'acme-web', text: 'x', branch: true, title: 'x'.repeat(121) }, as), /title is 1 to 120/);
   await assert.rejects(chatNew.execute({ project: 'acme-web', text: 'x', branch: true, title: '   ' }, as), /title is 1 to 120/);
   await assert.rejects(chatNew.execute({ project: 'acme-web', text: 'x', branch: 'yes' }, as), /branch is true or false/);
   mkdirSync(dir, { recursive: true }); writeFileSync(join(dir, 'worktrees.json'), '{"on":false}');
@@ -161,6 +160,14 @@ try {
   assert.match(await chatNew.execute({ project: 'acme-web', text: 'Only a question', title: 'Soru' }, as), /Started a new chat \(s-\d+\) in acme-web\./);
   assert.deepEqual(made.renames.at(-1), { sessionId: `s-${created}`, title: 'Soru' });
   assert.deepEqual(assistant.tasks.get(`s-${created}`), { title: 'Soru', project: 'acme-web', at: assistant.tasks.get(`s-${created}`)?.at }, 'a chat without branch is a task too');
+  // 2026-11-28 12:48: a 146-character title refused a branch chat, and its task never started. A longer title is cut at
+  // the last word end that fits (120 characters), or at 120 characters inside one long word (never half of an emoji).
+  for (const [title, want] of [[`${'a'.repeat(100)} ${'b'.repeat(30)}`, 'a'.repeat(100)], [`${'a'.repeat(120)} b`, 'a'.repeat(120)],
+    ['x'.repeat(121), 'x'.repeat(120)], [`x${'😀'.repeat(60)}`, `x${'😀'.repeat(59)}`], [`  ${'a'.repeat(119)}   b `, 'a'.repeat(119)]]) {
+    await chatNew.execute({ project: 'acme-web', text: 'Only a question', title }, as);
+    assert.deepEqual(made.renames.at(-1), { sessionId: `s-${created}`, title: want }, `a long title is cut: ${title.length} characters`);
+    assert.equal(assistant.tasks.get(`s-${created}`)?.title, want, 'the task keeps the cut title');
+  }
 
   // The task chat ends its turn: one note (News is off; no 60 s rule), with its result; the task leaves the list.
   const task = agents.get(sid);
