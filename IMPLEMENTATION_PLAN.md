@@ -5858,6 +5858,12 @@ client.js:4951). Two cards need two dsh nodes with the same seq; dsh keys its no
 - Last passing (2026-11-30 14:1x, uncommitted round 2 fixes): approve-button (also with AUTO_REVIEW_PLUGIN = the live
   plugin), tether-approve, assistant, readme, readme-labels, feature-docs, build-docs --check.
 - Committed c60adecb (round 2 fixes); npm test exit 0.
-- Open steps: review-guard round 3 on `git diff origin/main...HEAD` until a round is clean; git fetch, merge
+- Review round 3: review-guard-3 failed without an answer (no findings). review-guard-3b (separate subagent, head
+  c9cadc9c): P1 0, P2 0, P3 0, P4 2; it checked each round-2 fix as correct. Fixed in the next commit: P4 comment
+  layout in index.js (text unchanged); P4 the Swift gate run: `xcodebuild … -destination 'platform=iOS
+  Simulator,id=787CAECE-7075-4681-B0CE-7FBE5A5DFD49' -derivedDataPath ../../build/DerivedData test
+  CODE_SIGNING_ALLOWED=NO -only-testing:DSHMobileTests/AgentboxIdeasTests/testApprovalBlocksMatchTheMac
+  -only-testing:DSHMobileTests/AgentboxIdeasTests/testApproveClient` (in tether/ios): 2 tests, 0 failures (204 rows).
+- Open steps: review-guard round 4 on `git diff origin/main...HEAD` (round 3 had findings); git fetch, merge
   origin/main by hand if it moved; merge into main with --no-ff, push, CI. Later, only on Furkan's answer B: change the
   three copies, the fixture row, the note and the README notes. No release, npm, live copy or iPhone install.
