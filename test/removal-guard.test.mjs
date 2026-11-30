@@ -77,7 +77,10 @@ const BRANCH = ['git branch -d fix/x', 'git branch -D fix/x', 'git branch --dele
   'git http-push -D https://h/r.git refs/heads/fix-x', 'gh api -X POST repos/o/r/branches/fix/x/rename -f new_name=y',
   'git config core.editor "git branch -D fix/x;:" && git commit --amend', 'mv /var/x ../../.git/refs/heads/fix-x',
   'git-http-push -d https://h/r.git refs/heads/fix-x',
-  '/usr/libexec/git-core/git-fetch -p origin "+refs/heads/*:refs/heads/*"'];
+  '/usr/libexec/git-core/git-fetch -p origin "+refs/heads/*:refs/heads/*"',
+  // Review-guard round 6: a prune destination glob that holds refs/heads (git help fetch, PRUNING), an empty source in
+  // git http-push.
+  'git fetch --prune --update-head-ok origin "+refs/*:refs/*"', 'git fetch -p origin "refs/h*:refs/h*"', 'git http-push https://h/r.git :refs/heads/x'];
 const WORKTREE = ['git worktree remove .worktrees/x', 'git worktree remove --force fix-x', 'git -C ~/repo worktree remove --force fix-x', 'git worktree prune',
   'rm -rf .worktrees/fix-x', 'rm -r -f -- .worktrees/a', 'rm -rf ../fix-y', 'rm -rf ../../.worktrees', `rm -rf ${repo}`, 'rm -rf ../..', 'cd .. && rm -rf fix-y',
   'cd ../.. && rm -rf .worktrees/fix-y', 'rm -rf .w*', 'rmdir .worktrees/x', 'trash .worktrees/x', 'mv .worktrees/x /var/y', 'find .worktrees -delete',
@@ -98,7 +101,13 @@ const WORKTREE = ['git worktree remove .worktrees/x', 'git worktree remove --for
   // Review-guard round 5: find's "--" before the start paths (man find), --f as a prefix of git clean --force, GNU rm --r
   // (a prefix of --recursive), rsync --remov (a prefix of --remove-source-files); the sources of mv still count.
   'find -- ../../.worktrees -delete', 'git clean --f --f -d', 'git clean -f --f -d', 'rm --r -f ../../.worktrees/fix-y',
-  'rsync -a --remov ../../.worktrees/fix-y/ /var/x/', 'mv ../fix-y ~/old-fix-y', 'mv -t /var/y ../../.worktrees/fix-y'];
+  'rsync -a --remov ../../.worktrees/fix-y/ /var/x/', 'mv ../fix-y ~/old-fix-y', 'mv -t /var/y ../../.worktrees/fix-y',
+  // Review-guard round 6: mv -T (GNU --no-target-directory), a prefix of --target-directory, another option.
+  'mv -T ../../.worktrees/fix-y /var/y', 'mv -fT ../../.worktrees/fix-y /var/y', 'mv --t /var/y ../../.worktrees/fix-y',
+  'mv --target-directory=/var/y ../../.worktrees/fix-y', 'mv -S .bak ../../.worktrees/fix-y /var/y'];
+// pwsh: Move-Item with a prefix of -Destination, a named -Path, Rename-Item and its alias.
+const PWSH_WORKTREE = ['Move-Item -Dest /var/y ../../.worktrees/fix-y', 'Move-Item /var/y -Path ../../.worktrees/fix-y', 'Rename-Item ../../.worktrees/fix-y old-fix-y',
+  'rni ../../.worktrees/fix-y old-fix-y'];
 const ODD = ["git branch -d 'x", 'echo "git branch -d x" | bash', 'bash <<EOF\ngit branch -d x\n', '$GIT branch -d x', 'git branch $FLAG x',
   'printf "git push origin :x" | sh', 'X=branch; git $X -d y', 'gh api -X "$M" repos/o/r/git/refs/heads/x', 'rm -rf "$DIR" # worktree',
   'pwsh -EncodedCommand ZwBpAHQAIABiAHIAYQBuAGMAaAA=', 'git -c alias.zz=branch zz -D x',
@@ -132,6 +141,11 @@ const ODD = ["git branch -d 'x", 'echo "git branch -d x" | bash', 'bash <<EOF\ng
   'git config alias.zz "branch -D" && git zz fix/x', 'git config remote.origin.push :refs/heads/x && git push origin',
   'git -c help.autocorrect=immediate brnch -D fix/x', 'git config help.autocorrect immediate && git brnch -D fix/x',
   'V="git branch -D fix/x;:" git --config-env=core.editor=V commit --amend', 'git --config-env core.editor=V commit --amend',
+  // Review-guard round 6: a git config value option before the key (git config set -h: -t, --comment), a one-word value
+  // that git's sh splits (${IFS}, a brace).
+  'git config -t bool-or-str alias.zz "branch -D" && git zz fix/x', 'git config --comment --get alias.zz "branch -D" && git zz fix/x',
+  "git -c core.editor='git${IFS}branch${IFS}-D${IFS}x;:' commit --amend", "GIT_SEQUENCE_EDITOR='git${IFS}branch${IFS}-D${IFS}x;:' git rebase -i HEAD~1",
+  "git -c core.editor='{git,branch,-D,x}' commit --amend",
   // xargs gives the arguments of git config, fetch or http-push.
   'echo alias.zz "branch -D" | xargs git config', 'echo --prune | xargs git fetch origin "+refs/heads/*:refs/heads/*"'];
 // Known limits (2026-11-30): these pass. A program that cannot be read, in a text without a removal word, is outside
@@ -179,15 +193,27 @@ const NORMAL = ['git branch', 'git branch -a', 'git branch --list', 'git branch 
   // git config reads and normal sets; prune without a refs/heads destination.
   'mv build/report.txt .', 'mv notes.md ..', 'mv dist/app.zip ~/', 'mv a.txt b.txt', 'git config user.name "Demo User"', 'git config --get remote.origin.push',
   'git config --global fetch.prune true', 'git pull -p origin main', 'git -c fetch.prune=true fetch origin', 'mv build/x "$OUT"',
-  'git config --get-regexp "alias\\..*"', 'gh api repos/o/r/branches/fix/rename-x'];
+  'git config --get-regexp "alias\\..*"', 'gh api repos/o/r/branches/fix/rename-x',
+  // Review-guard round 6: prune into other refs, mv with plain options, git config reads and sets, one-word -c values.
+  'git fetch --prune origin "+refs/tags/*:refs/tags/*"', 'git fetch --prune origin "+refs/heads/*:refs/remotes/origin/*"', 'git fetch --prune git@github.com:o/r.git',
+  'mv -f build/x .', 'mv -v notes.md docs/', 'git config --unset user.name', 'git config get alias.co', 'git config --get-urlmatch http.proxy https://example.com',
+  'git config --global --add safe.directory "$PWD"', 'git -c core.editor=true commit --amend', 'GIT_EDITOR=$EDITOR git commit', 'git -c push.default=current push',
+  'git -c "user.name=$BRANCH_OWNER" commit -m x', 'GIT_EDITOR="$MERGE_EDITOR" git merge --no-ff fix/x'];
+const PWSH_NORMAL = ['Move-Item build/x .', 'Move-Item -Force notes.md ..', 'Move-Item -Path a.txt -Destination .', 'Rename-Item notes.md old-notes.md',
+  // A common parameter with a value.
+  'Move-Item build/x . -ErrorAction SilentlyContinue'];
+// Accepted over-deny (since round 1): in pwsh a $… word where the command stands looks like & $GIT branch -D x (the "&"
+// is a separator for the gate), so a script block with $_ in a text with a removal word cannot be read.
+const PWSH_OVER_DENY = ["git branch | ? { $_ -match 'fix' }"];
 
 await check('removalKinds: every command kind is found, normal commands pass', async () => {
   assert.equal(typeof host.removalKinds, 'function', 'index.js exports removalKinds');
   // Every list row is checked: a red run names each wrong row.
   const wrong = [];
-  const rows = (list, want, cwd = own) => { for (const c of list) { const got = kindsOf(c, cwd); if (got !== want) wrong.push(`${JSON.stringify(c)}${cwd === own ? '' : ' (repo root)'}: ${got}, want ${want}`); } };
+  const rows = (list, want, cwd = own, pwsh = false) => { for (const c of list) { const got = kindsOf(c, cwd, pwsh); if (got !== want) wrong.push(`${JSON.stringify(c)}${cwd === own ? '' : ' (repo root)'}${pwsh ? ' (pwsh)' : ''}: ${got}, want ${want}`); } };
   rows(BRANCH, 'branch'); rows(WORKTREE, 'worktree'); rows(ODD, 'odd'); rows(UNREAD_SUB, 'odd'); rows(UNREAD_SUB, 'odd', repo);
-  rows(NORMAL, 'none'); rows(LIMITS, 'none');
+  rows(NORMAL, 'none'); rows(LIMITS, 'none'); rows(PWSH_WORKTREE, 'worktree', own, true); rows(PWSH_NORMAL, 'none', own, true);
+  rows(PWSH_OVER_DENY, 'odd', own, true);
   assert.equal(wrong.length, 0, `${wrong.length} wrong rows: ${wrong.join(' | ')}`);
   assert.equal(kindsOf('git $SUB -d x', own, true), 'odd', 'pwsh: unread git subcommand');
   assert.equal(kindsOf('git @a', own, true), 'odd', 'pwsh: a splat as the git subcommand');

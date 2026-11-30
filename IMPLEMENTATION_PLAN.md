@@ -496,6 +496,27 @@ and changes an approval check: expect the second form.
 - Still open: P3-3 (seven inputs, fix (1) denied); P4-6 two inputs; the red-then-green test lines in
   test/assistant-guards.test.mjs; the ponytail limit note (P3-7, P4-7 to P4-11 new phrasings; upgrade: a model check).
 
+## Review round 6 (review-guard-r6b, separate subagent, HEAD c2598822, 2026-11-30 20:3x-21:0x): P2 4, P3 2 — fixed
+- The first round-6 subagent (review-guard-r6) failed without a result; the tree was unchanged; r6b ran the round again.
+- P2: the round-5 mv destination rule read -T (GNU --no-target-directory), --t (a prefix of --target-directory) and
+  Move-Item -Dest as the destination of the worktree; fetch/pull prune into refs/* (a destination that holds refs/heads);
+  git config -t <type> (and --comment <value>) before the key; a one-word git -c or editor value that the shell splits
+  (${IFS}, a brace). P3: Rename-Item/rni/ren/move; git http-push with an empty source (:refs/heads/x).
+- Fix: moveParts reads mv (BSD/GNU options, -t/--target-directory and prefixes, -S, --) and Move-Item/Rename-Item
+  (-Destination/-NewName/-Path/-LiteralPath prefixes, common parameters); an option that it does not know keeps every
+  path a source. A prune destination that can hold refs/heads counts. git config reads its value options and checks
+  every key word of a set. argTexts keeps a one-word value with ${IFS} or a brace and a removal word; a program word with a
+  brace and a comma (sh) cannot be read. http-push reads an empty source.
+- Red/green: 14 rows wrong on c2598822 (log ~/Library/Caches/cp-dal-kapisi/r6-red.log); my first fix made 4 new NORMAL
+  rows wrong (a $BRANCH_OWNER value, a $MERGE_EDITOR value, Move-Item -ErrorAction, pwsh "? { $_ … }"); 3 fixed, the
+  pwsh "?" row was already odd on c2598822 (a $… word as the program in pwsh) and is now a documented over-deny row.
+  After: `node test/removal-guard.test.mjs` exit 0. `npm test`: one run timed out in test/assistant-bot.test.mjs
+  ("a quiet reply with a denied step is news", 3 s timer) at load average 18-26; that file alone passed 3/3 and the next
+  full `npm test` exit 0 (log ~/Library/Caches/cp-dal-kapisi/npmtest-r6.log). The timing part of the guard test failed
+  twice at load 26 (288 ms, 209 ms, different rows each time) and passed 3/3 at load 15.
+- Repeated pattern (rounds 5 and 6 in a row): option spellings and prefixes (mv -T/--t, Move-Item -Dest, git config -t)
+  and same-text git config paths. Written here as the plan rule of round 5.
+
 ## Review round 5 (review-guard-r5, separate subagent, HEAD 876a48c9, 2026-11-30 17:0x-19:0x): P2 7, P3 5, P4 2 — fixed
 - P2: find -- before the start paths; mv destination read as a removed folder (false refusal of mv x . and mv x ~/);
   git clean --f (prefix of --force); pull -p, fetch.prune, remote.<name>.prune; git config set of an alias or push key
