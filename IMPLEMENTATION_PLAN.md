@@ -309,6 +309,11 @@ test/*.mjs, test/fixtures/*.json, package.json (test:all), .gitignore, IMPLEMENT
   - llms.txt: `npm run build:readme` from the merged docs/features.json; `build-docs --check` and
     `build-locales --check` pass.
   - This plan: this section first, then main's new section.
+- 2026-11-30 15:0x, tests on the merge 200440c8: `npm test` exit 0; gateway tests 41/41 on Node 26.7.0 and 24.21.0;
+  iOS 137 tests, 2 skipped, 0 failures (main's testRepeatedTextBlockShowsOnce and the branch's image tests pass);
+  browser-reply-images and browser-reply-pages PASS on 0.2.0-rc.2, 0.2.1-rc.2, 0.2.2-rc.5. The image slot test is red
+  on a copy with 4e7ed7cc^'s gateway ("still open") and green on 200440c8. Next: review-guard round 12 on
+  `git diff origin/main...HEAD`; merge --no-ff into main only after a clean round.
 
 # Error review of 2026-11-27 (branch fix/error-review-20261127, base origin/main cd1ff110)
 
