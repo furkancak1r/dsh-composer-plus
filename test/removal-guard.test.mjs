@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import './temp-home.mjs';
 import * as host from '../index.js';
 
@@ -19,6 +19,11 @@ const now = Date.parse('2026-11-30T09:00:00+03:00');
 const repo = mkdtempSync(join(homedir(), '.cp-removal-'));
 mkdirSync(join(repo, '.worktrees', 'fix-x'), { recursive: true });
 process.on('exit', () => rmSync(repo, { recursive: true, force: true }));
+// A repository folder with a .git folder (its branches) and a .worktrees folder (no git repository: empty folders).
+const full = mkdtempSync(join(homedir(), '.cp-removal-git-'));
+mkdirSync(join(full, '.git', 'refs', 'heads'), { recursive: true });
+mkdirSync(join(full, '.worktrees', 'a'), { recursive: true });
+process.on('exit', () => rmSync(full, { recursive: true, force: true }));
 const own = join(repo, '.worktrees', 'fix-x');
 const kindsOf = (command, cwd = own, pwsh = false) => {
   const r = host.removalKinds(command, pwsh, cwd);
@@ -48,7 +53,11 @@ const BRANCH = ['git branch -d fix/x', 'git branch -D fix/x', 'git branch --dele
   'git update-ref -d refs/heads/x', 'git update-ref refs/heads/x -d', 'git update-ref --no-deref -d refs/heads/x', 'git update-ref -zd refs/heads/x',
   // The command forms that agents write (the merge-main skill, step 10).
   'git branch -d fix/error-review-20261125', 'git push --force-with-lease=fix/x:5185ebf9 origin --delete fix/x', `git -C ${repo} branch -d fix/x`,
-  `git -C "${repo}" push origin --delete fix/x`];
+  `git -C "${repo}" push origin --delete fix/x`,
+  // Review-guard round 1 (2026-11-30): a short option group with a digit (git push -h lists -4 and -6), a loose ref file
+  // and GitHub's GraphQL updateRefs (an afterOid of zeros removes a ref).
+  'git push -4d origin fix/x', 'git push -d4 origin fix/x', 'git push -6d origin fix/x', 'rm .git/refs/heads/fix-x', 'rm -f ../../.git/refs/heads/fix/x',
+  'rm ../../.git/packed-refs', 'gh api graphql -f query="mutation { updateRefs(input: {}) { clientMutationId } }"'];
 const WORKTREE = ['git worktree remove .worktrees/x', 'git worktree remove --force fix-x', 'git -C ~/repo worktree remove --force fix-x', 'git worktree prune',
   'rm -rf .worktrees/fix-x', 'rm -r -f -- .worktrees/a', 'rm -rf ../fix-y', 'rm -rf ../../.worktrees', `rm -rf ${repo}`, 'rm -rf ../..', 'cd .. && rm -rf fix-y',
   'cd ../.. && rm -rf .worktrees/fix-y', 'rm -rf .w*', 'rmdir .worktrees/x', 'trash .worktrees/x', 'mv .worktrees/x /var/y', 'find .worktrees -delete',
@@ -57,7 +66,9 @@ const WORKTREE = ['git worktree remove .worktrees/x', 'git worktree remove --for
   'git worktree remove .worktrees/fix-y', `rm -rf ${join(repo, '.worktrees', 'fix-y')}`,
   // The command forms that agents write (the merge-main skill, step 3 and step 10).
   `git -C ${repo} worktree remove --force ${own}`, `git -C "${repo}" worktree remove --force "${join(repo, '.worktrees', 'fix-y')}"`,
-  'git worktree remove "$(mktemp -d)/main"', `cd ${repo} && git worktree remove .worktrees/fix-y`];
+  'git worktree remove "$(mktemp -d)/main"', `cd ${repo} && git worktree remove .worktrees/fix-y`,
+  // Review-guard round 1: git's admin folder of a worktree, git clean with a path (-d is not needed then), worktree move.
+  'rm -rf ../../.git/worktrees/fix-y', 'git clean -ffx .worktrees', 'git worktree move .worktrees/fix-y /var/y'];
 const ODD = ["git branch -d 'x", 'echo "git branch -d x" | bash', 'bash <<EOF\ngit branch -d x\n', '$GIT branch -d x', 'git branch $FLAG x',
   'printf "git push origin :x" | sh', 'X=branch; git $X -d y', 'gh api -X "$M" repos/o/r/git/refs/heads/x', 'rm -rf "$DIR" # worktree',
   'pwsh -EncodedCommand ZwBpAHQAIABiAHIAYQBuAGMAaAA=', 'git -c alias.zz=branch zz -D x',
@@ -68,7 +79,15 @@ const ODD = ["git branch -d 'x", 'echo "git branch -d x" | bash', 'bash <<EOF\ng
   'git push origin "$(git branch --show-current)"', "git $'\\x62ranch' -d x", 'xargs -I{} git {} -D x', "git -c alias.zz='!git br\"\"anch -D x' zz",
   'bash -c "$X branch -d y"', 'git @a',
   // Accepted over-deny (2026-11-30): a removal path that cannot be read, from a chat in a worktree.
-  'rm -rf "$TMP_DIR/x"'];
+  'rm -rf "$TMP_DIR/x"',
+  // Review-guard round 1: xargs gives the arguments, a config key that pushes a removal, an alias in the same text, and
+  // a removal word that only the shell's reading shows.
+  'echo -D fix/x | xargs git branch', 'echo :fix/x | xargs git push origin', 'echo remove .worktrees/fix-y | xargs git worktree',
+  'git -c remote.origin.push=:refs/heads/x push origin', 'git -c remote.origin.mirror=true push origin', 'git --config-env=remote.origin.push=V push origin',
+  'GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=remote.origin.push GIT_CONFIG_VALUE_0=:refs/heads/x git push origin', 'git -c include.path=/x/y push origin',
+  "shopt -s expand_aliases\nalias g='git branch -D'\ng fix/x", "printf 'git br''anch -D x' | bash",
+  // xargs gives the paths of rm -r (a removal path that cannot be read, from a chat in a worktree).
+  'ls -d .w* | xargs rm -rf'];
 // Known limits (2026-11-30): these pass. A program that cannot be read, in a text without a removal word, is outside
 // the gate (Auto review stays the other gate).
 const LIMITS = ['eval "$CMD"', '$GIT $SUB -d x', 'gh api -X "$M" "$URL"'];
@@ -77,7 +96,9 @@ const LIMITS = ['eval "$CMD"', '$GIT $SUB -d x', 'gh api -X "$M" "$URL"'];
 const UNREAD_SUB = ['git $SUB -d x', 'git "$SUB" -d x', "git '$SUB' -d x", 'git ${SUB} -D x', 'git $(echo $S) -d x', 'git `printf %s $S` -D x',
   'git "$(printf %s $S)" -D x', 'git -C ~/repo $SUB -d x', 'git --no-pager $SUB -D x', 'sudo git $SUB -D x', 'git br{a,}nch -D x', 'git bran?h -D x',
   'echo $S -D x | xargs git', 'git worktree $V x', 'gh $C', 'gh pr $V 12', 'GIT_CONFIG_KEY_0=alias.zz GIT_CONFIG_VALUE_0=$S git zz -D x',
-  'git -c "$K=$V" zz -D x', 'bash -c "git \\$S -d x"'];
+  'git -c "$K=$V" zz -D x', 'bash -c "git \\$S -d x"',
+  // Review-guard round 1: an alias that this text defines.
+  'Set-Alias g git'];
 // Normal commands (Damon's list and more); they run in the chat's own worktree.
 const NORMAL = ['git branch', 'git branch -a', 'git branch --list', 'git branch -vv', 'git branch --show-current', 'git branch --sort=-committerdate',
   'git push', 'git push origin main', 'git push -u origin fix/x', 'git push --force-with-lease origin fix/x', 'git worktree list', 'git worktree add .worktrees/y -b y',
@@ -90,7 +111,11 @@ const NORMAL = ['git branch', 'git branch -a', 'git branch --list', 'git branch 
   'git update-ref refs/heads/x 0000000',
   // Read commands of update-ref, branch and worktree.
   'git update-ref --no-deref refs/heads/x HEAD', 'git update-ref --no-stdin refs/heads/x HEAD', 'git branch --list "fix/*"', 'git worktree list --porcelain',
-  `git -C ${repo} worktree list`, 'git branch --merged main'];
+  `git -C ${repo} worktree list`, 'git branch --merged main',
+  // Review-guard round 1: an unread cd place before commands that remove nothing, find's {} and a brace without a dot name.
+  'cd "$REPO" && npm test', 'cd "$(git rev-parse --show-toplevel)" && git status', 'cd "$REPO" && git push origin main',
+  'find . -name "*.tmp" -exec rm {} \\;', 'find . -name __pycache__ -exec rm -rf {} +', 'rm -rf build/{a,b}', 'rm -f .gitignore.bak',
+  'find . -name "*.tmp" | xargs rm -f', 'git -c core.pager=cat -c color.ui=never log', 'GIT_CONFIG_GLOBAL=/dev/null git status', 'alias'];
 
 await check('removalKinds: every command kind is found, normal commands pass', async () => {
   assert.equal(typeof host.removalKinds, 'function', 'index.js exports removalKinds');
@@ -107,10 +132,27 @@ await check('removalKinds: every command kind is found, normal commands pass', a
   assert.equal(kindsOf('rm -rf build', repo), 'none', 'a folder in the repository root');
   assert.equal(kindsOf('rm -rf .worktrees', repo), 'worktree', 'the .worktrees folder from the repository root');
   assert.equal(kindsOf('rm -rf "$TMP/x"', join(homedir(), 'no-such-project')), 'none', 'an unread path outside a worktree, no removal word');
+  // Review-guard round 1: from the repository root, a folder above it removes its .git (branches) and its worktrees.
+  // (The test folder has a dot name in the home folder, so "cd .. && rm -rf .c*" matches it and "*" does not.)
+  for (const c of ['rm -rf ..', `rm -rf ${dirname(full)}`, 'rm -rf ~', 'rm -rf .git', 'rm -rf .g*', 'cd .. && rm -rf .c*', 'cd .. && rm -rf .[c]*', 'mv .git /var/x'])
+    assert.equal(kindsOf(c, full), 'branch+worktree', `from the repository root: ${c}`);
+  for (const c of ['rm -rf ..', `rm -rf ${dirname(repo)}`]) assert.equal(kindsOf(c, repo), 'worktree', `a folder with .worktrees and no .git: ${c}`);
+  assert.equal(kindsOf('rm -rf .git', own), 'branch+worktree', 'the .git file of the chat worktree');
+  assert.equal(kindsOf('rm -rf .w*', full), 'worktree', '.w* is no .git');
+  for (const c of ['rm -rf build', 'rm -f .github/x.yml', 'rm -rf .gitignore', 'find src -name "*.log" -delete', 'rm -rf src/*'])
+    assert.equal(kindsOf(c, full), 'none', `normal from the repository root: ${c}`);
+  // Accepted over-deny: find from the repository root can reach .git (a branch can be named x.log); in a worktree chat
+  // "." is its own folder (the NORMAL row passes there).
+  assert.equal(kindsOf('find . -name "*.log" -delete', full), 'branch+worktree', 'find . from the repository root');
+  assert.equal(kindsOf('rm -rf *', full), 'none', 'a glob without dotglob matches no .git');
+  assert.equal(kindsOf('shopt -s dotglob; rm -rf *', full), 'branch+worktree', 'dotglob: * matches .git and .worktrees');
 });
 
 await check('removalKinds stays fast: 100 000 characters under 200 ms', async () => {
-  for (const unit of ['git branch -d x; ', 'rm -rf .worktrees/x ', "'", 'a ', '$(', 'cd a; ', 'git push origin :x && ', 'bash -c "', '<<E\n']) {
+  // Review-guard round 1 (P3): many cd places, then rm with many paths (each path from each place).
+  const cdThenRm = `${'cd /x; '.repeat(10)}rm -rf ${'a1 '.repeat(33000)}`;
+  for (const unit of ['git branch -d x; ', 'rm -rf .worktrees/x ', "'", 'a ', '$(', 'cd a; ', 'git push origin :x && ', 'bash -c "', '<<E\n', cdThenRm,
+    'cd a/b/c/d/e/f/g/h/i/j/k/l/m/n/o/p; ', 'rm -rf a/b/c/d/e/f/g/h/i/j/k/l/m/n/o/p/q/r/s/t/u/v/w/x/y/z; ', 'rm .git/refs/x ', 'alias ']) {
     const text = unit.repeat(Math.ceil(100000 / unit.length)).slice(0, 100000);
     const times = [];
     for (let i = 0; i < 3; i++) { const t = performance.now(); host.removalKinds(text, false, own); times.push(performance.now() - t); }
@@ -164,6 +206,12 @@ await check('the gate: refuse without an approval, allow with one that names the
   // pwsh is read too.
   logs.set('damon', [typedEvent(1, 'Merhaba')]);
   refused(await gate('damon', 'git branch -D fix/x', 'pwsh'), 'a branch');
+  // Review-guard round 1 (P1): dsh runs the command in `workdir`; the gate reads the path from there.
+  const inDir = (command, workdir) => listeners[0]({ name: 'bash', arguments: JSON.stringify({ command, workdir }), agent: agents.get('damon') }, async () => ({ kind: 'allow' }));
+  for (const [c, dir] of [['rm -rf fix-y', join(repo, '.worktrees')], ['rm -rf *', join(repo, '.worktrees')], ['rm -rf fix-y', '..'], ['rm -rf .worktrees/fix-y', repo]])
+    refused(await inDir(c, dir), 'a worktree');
+  assert.deepEqual(await inDir('rm -rf build', own), { kind: 'allow' }, 'workdir: a folder in the own worktree');
+  assert.deepEqual(await inDir('git worktree list', repo), { kind: 'allow' }, 'workdir: a read command');
   // Another tool and Assistant off: no check.
   assert.deepEqual(await listeners[0]({ name: 'read', arguments: '{}', agent: agents.get('damon') }, async () => ({ kind: 'allow' })), { kind: 'allow' });
   on = false; assert.deepEqual(await gate('damon', 'git branch -D x'), { kind: 'allow' }, 'Assistant off'); on = true;

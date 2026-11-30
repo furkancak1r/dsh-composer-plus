@@ -5539,52 +5539,104 @@ export function installBlockedCommands(ctx, home, file = join(home, 'storages', 
  * subcommand that cannot be read (Furkan's decision, 2026-11-30: `git $SUB -d x`) counts as both kinds always; another
  * part that cannot be read counts as both kinds when the text has a removal word (REMOVAL_HINT).
  * ponytail: the command text only. A program that cannot be read (`eval "$CMD"`, `$GIT $SUB -d x`) in a text without a
- * removal word, an alias defined before (git config alias.x, a config file), a script file, another interpreter
- * (python -c), a remote shell (ssh host '…'), an obfuscated text without a removal word or an MCP tool can still remove
- * a branch; Auto review stays the other gate. Upgrade: compare the refs and the worktrees before and after each call. */
+ * removal word, an alias defined before (git config alias.x, a config file, a shell alias), a symlink to a .git or
+ * .worktrees folder, a script file, another interpreter (python -c), a remote shell (ssh host '…'), an obfuscated text
+ * without a removal word or an MCP tool can still remove a branch; Auto review stays the other gate. Upgrade: compare
+ * the refs and the worktrees before and after each call. */
 const REMOVAL_HINT = /branch|worktree|push|send-pack|update-ref|refs|merge|delete|rename|\\[xu0-7]|base64/i;
 const CD_NAMES = new Set(['cd', 'pushd', 'chdir', 'set-location', 'sl', 'push-location']);
-const RM_NAMES = new Set(['rm', 'rimraf', 'trash', 'mv', 'rmdir', 'remove-item', 'ri', 'rd', 'del', 'erase', 'move-item', 'mi', 'find']);
+const RM_NAMES = new Set(['rm', 'unlink', 'rimraf', 'trash', 'mv', 'rmdir', 'remove-item', 'ri', 'rd', 'del', 'erase', 'move-item', 'mi', 'find']);
 const WRAP_NAMES = new Set(['sudo', 'doas', 'env', 'command', 'builtin', 'exec', 'nohup', 'time', 'nice', 'timeout', 'xargs', 'stdbuf', 'caffeinate']);
 // git's options before the subcommand that take the next word as their value (git 2.54: --attr-source, --shallow-file).
 const GIT_VALUE = new Set(['-c', '-C', '--git-dir', '--work-tree', '--namespace', '--config-env', '--super-prefix', '--attr-source', '--shallow-file']);
 // git's own programs for the subcommands that can remove (git-core/git-branch -D x is git branch -D x).
 const GIT_DASHED = /^git-(?:branch|push|send-pack|update-ref|worktree|clean)$/;
-// An alias that the same text gives to git through the environment (GIT_CONFIG_KEY_0=alias.x), or an unread key.
-const GIT_ENV_ALIAS = /^GIT_CONFIG_(?:KEY_\d+|PARAMETERS)=/i;
-const FLAGS = /^-[A-Za-z]+$/; // a short option group: -d, -fd, -Dr
+// A config key that the same text gives to git and that can remove: an alias, an included config file, or a push refspec
+// or mirror setting of a remote (git help config: remote.<name>.push, remote.<name>.mirror).
+const RISKY_KEY = /^(?:(?:alias|include|includeif)\..*|remote\..+\.(?:push|mirror))$/is;
+const keyOf = (s) => s.split('=')[0];
+const riskyKey = (kv) => { const key = keyOf(kv); return unread(key) || RISKY_KEY.test(key); };
+// The environment of git in the same text: GIT_CONFIG_KEY_n with such a key (or one that cannot be read), any
+// GIT_CONFIG_PARAMETERS, or another config file (GIT_CONFIG_GLOBAL, GIT_CONFIG_SYSTEM, GIT_CONFIG; not /dev/null).
+const riskyEnv = (w) => {
+  const m = /^GIT_CONFIG(?:_(KEY_\d+|PARAMETERS|GLOBAL|SYSTEM))?=(.*)$/is.exec(w);
+  if (m === null) return false;
+  const kind = (m[1] ?? '').toUpperCase();
+  return kind.startsWith('KEY_') ? riskyKey(m[2]) : kind === 'PARAMETERS' || (m[2] !== '' && m[2] !== '/dev/null');
+};
+// A shell alias that the same text defines (bash alias g='git branch -D', pwsh Set-Alias): its command is not read.
+const ALIAS_NAMES = new Set(['alias', 'set-alias', 'new-alias', 'sal', 'nal']);
+const FLAGS = /^-[A-Za-z0-9]+$/; // a short option group: -d, -fd, -Dr, -4d (git push -4, -6)
 const unread = (w) => w === '' || w.includes('$') || w.includes(SUBST);
 // A command or subcommand word that the shell can change before the program reads it: also a glob or a brace (br{a,}nch)
 // and a pwsh splat (git @a).
 const unreadName = (w) => unread(w) || /[*?[{]|^@/.test(w);
-// A .worktrees folder, or a glob or brace part that can match one (.w*, .[w]*, {.worktrees,x}); not * (no dot names).
-const WT_PART = (s) => /^\.worktrees$/i.test(s) || (/[*?[{]/.test(s) && /^[.[{]/.test(s));
+// A path part that is `name` (.git or .worktrees, any case as in macOS folders), or a glob or brace part that can match it:
+// a "[" at its start or after "{" or ",", or a "." there with no other first letter after it (.w* is no .git); with
+// dotglob, any glob part (else * and ? match no dot name). {a,b} and find's {} are no dot names.
+const canBe = (part, name, dots) => {
+  if (part.toLowerCase() === name) return true;
+  if (!/[*?[{]/.test(part)) return false;
+  if ((dots && /[*?[]/.test(part)) || /(?:^|[{,])\[/.test(part)) return true;
+  return [...part.matchAll(/(?:^|[{,])\.(.?)/g)].some(([, c]) => c === '' || /[*?[{,}]/.test(c) || c.toLowerCase() === name[1]);
+};
 const worktreeOf = (dir) => { const parts = dir.split('/'); const k = parts.findIndex((p) => /^\.worktrees$/i.test(p)); return k >= 0 && parts[k + 1] ? parts.slice(0, k + 2).join('/') : undefined; };
 const placeOf = (word, base) => { const s = word.replace(/\\/g, '/'); return posix.resolve(base, s === '~' || s.startsWith('~/') ? `${homedir().replace(/\\/g, '/')}${s.slice(1)}` : s); };
-/** True when removing `place` can remove a worktree: a path with a WT_PART that is not below `own` (the chat's own
- * worktree folder), `own` itself or a folder above it, or a folder that holds a .worktrees folder now. */
-const removesWorktree = (place, own) => {
+/** The kinds `{branch, worktree}` that removing `place` can remove. Each path (`deep` false: a file only, rm without -r):
+ * a .git part as the last part or before a glob (both kinds), before refs or packed-refs (a branch) or before worktrees
+ * (git's admin folder of a worktree). `deep`: also a .worktrees part (below `own`, the chat's own worktree folder, only in
+ * the part below it); `own` or a folder above it; a folder at or above a repository root of `roots` (`{dir, git, wt}`:
+ * a folder with a .git folder removes branches, one with a .worktrees folder removes worktrees); a folder that holds a
+ * .worktrees folder now (`has(dir, name)`). */
+const placeKinds = (place, own, roots, dots, has, deep) => {
   const below = own !== undefined && place.startsWith(`${own}/`);
-  if ((below ? place.slice(own.length + 1) : place).split('/').some(WT_PART)) return true;
-  if (!below && own !== undefined && (place === own || own.startsWith(place === '/' ? '/' : `${place}/`))) return true;
-  return !below && !/[*?[{]/.test(place) && existsSync(`${place === '/' ? '' : place}/.worktrees`); // a repository with worktrees
+  const parts = (below ? place.slice(own.length + 1) : place).split('/');
+  const out = { branch: false, worktree: false };
+  for (let k = 0; k < parts.length; k++) {
+    if (deep && canBe(parts[k], '.worktrees', dots)) out.worktree = true;
+    if (!canBe(parts[k], '.git', dots)) continue;
+    const next = (parts[k + 1] ?? '').toLowerCase();
+    if (next === '' || /[*?[{]/.test(next)) { out.branch = true; out.worktree = true; } else if (next === 'refs' || next === 'packed-refs') out.branch = true;
+    else if (next === 'worktrees') out.worktree = true;
+  }
+  if (below || !deep) return out;
+  // `place` is `dir` or a folder above it; a glob part of `place` matches the part of `dir` as the shell does (a dot name
+  // only with a "." or "[" there, or with dotglob). Any case: macOS and Windows folders.
+  const partMatch = (p, n) => {
+    if (!/[*?[{]/.test(p)) return p.toLowerCase() === n.toLowerCase();
+    if (n.startsWith('.') && !dots && !/(?:^|[{,])[.[]/.test(p)) return false;
+    try {
+      const re = p.replace(/[.+^$()|\\]/g, '\\$&').replace(/\*/g, '[^/]*').replace(/\?/g, '[^/]').replace(/\{([^{}]*)\}/g, (_, a) => `(?:${a.split(',').join('|')})`);
+      return new RegExp(`^${re}$`, 'i').test(n);
+    } catch { return true; }
+  };
+  const p = place.split('/');
+  const above = (dir) => { const d = dir.split('/'); return p.length <= d.length && p.every((x, k) => (x === '' && k === p.length - 1) || partMatch(x, d[k])); };
+  if (own !== undefined && above(own)) out.worktree = true;
+  for (const r of roots) if (above(r.dir)) { out.branch ||= r.git; out.worktree ||= r.wt; }
+  if (!/[*?[{]/.test(place) && has(place, '.worktrees') !== undefined) out.worktree = true; // another repository with worktrees
+  return out;
 };
 /** The removals of a shell command: `{branch, worktree, odd, command}`. `branch`: git branch with d, D, m or M in a short
  * option group, --delete or --move (any prefix git accepts: --d, --mo); git push or send-pack with d in a short group,
  * --delete, --mirror (also --m), --prune, send-pack --stdin or a refspec with an empty source (:x, +:x); git update-ref
  * with -d, --s… (each prefix of --stdin), --de… or a new value of only zeros; gh pr merge or close with d in a short group or --delete-branch; an
- * HTTP DELETE (gh api, curl, …) on a git/refs or /branches/ path, a GraphQL deleteRef, a branch rename path. git-branch,
- * git-push, … (git's own programs) count as git with that subcommand. `worktree`: git worktree remove or prune; git clean
- * with two f and d; rm with r (pwsh: any), rimraf, trash, mv, rmdir, Remove-Item and its aliases, or find with -delete
- * or -exec rm…, of a path that removesWorktree (from `cwd` and from each cd target). Any word can be the program (sudo,
- * env, xargs). `odd`, always: a git subcommand (or the worktree verb, gh's command or the verb after gh pr) that cannot
- * be read (a variable, a substitution, a quoted word with one, a glob or a brace), git alone after xargs (its input
- * gives the subcommand), or a git alias in the same text (-c alias.…, --config-env, GIT_CONFIG_KEY_n, an unread -c
- * value). `odd`, with a REMOVAL_HINT in the text: another part that cannot be read (seen.odd, a variable or
- * substitution where the command stands or after a wrapper or as an argument of a removal command, an HTTP method that
- * cannot be read, a shell that reads its standard input, pwsh -EncodedCommand); or a removal path that cannot be read
- * and a REMOVAL_HINT or a `cwd` in a worktree. Linear: at most 8 git or gh words and 20 cd targets per command are read
- * (more: odd). */
+ * HTTP DELETE (gh api, curl, …) on a git/refs or /branches/ path, a GraphQL deleteRef or updateRefs, a branch rename
+ * path. git-branch, git-push, … (git's own programs) count as git with that subcommand. `worktree`: git worktree remove,
+ * prune or move; git clean with two f and d or a path. rm, unlink, rimraf, trash, mv, rmdir, Remove-Item and its aliases,
+ * or find with -delete or -exec rm… (its start paths only), of a path that placeKinds finds (from `cwd` and from each cd
+ * place): a .git file or folder (rm without r: only a ref file); with r (pwsh: any), also a .worktrees part, the chat's
+ * worktree, a folder at or above a repository root (one with .git: both kinds) and a glob that can match one of them.
+ * Any word can be the program (sudo, env, xargs). `odd`, always: a git subcommand (or the worktree verb, gh's command or
+ * the verb after gh pr) that cannot be read (a variable, a substitution, a quoted word with one, a glob or a brace), git
+ * after xargs (its input gives the subcommand, the options or the refspec), a config key in the same text that can
+ * remove (RISKY_KEY in -c, --config-env, GIT_CONFIG_KEY_n; any GIT_CONFIG_PARAMETERS or other config file), or a shell
+ * alias that the text defines. `odd`, with a REMOVAL_HINT in the text or in the commands as the shell reads them:
+ * another part that cannot be read (seen.odd, a variable or substitution where the command stands or after a wrapper or
+ * as an argument of a removal command, an HTTP method that cannot be read, a shell that reads its standard input, pwsh
+ * -EncodedCommand); or a removal path that cannot be read (also a relative one after a cd place that cannot be read, or
+ * paths from xargs) and a REMOVAL_HINT or a `cwd` in a worktree. Linear: at most 8 git or gh words, 20 cd places, 200
+ * paths of one removal command and 2000 stat calls per text are read (more: odd). */
 export function removalKinds(command, pwsh = false, cwd = undefined) {
   const out = { branch: false, worktree: false, odd: false, command: '' };
   if (typeof command !== 'string') return out;
@@ -5595,12 +5647,37 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
   const base = posix.resolve('/', typeof cwd === 'string' ? cwd.replace(/\\/g, '/') : '/');
   const own = worktreeOf(base);
   const bases = [base];
+  let cdUnread = false; // a cd place that cannot be read: a relative removal path after it cannot be read either
   for (const words of commands) {
     const k = words.findIndex((w) => CD_NAMES.has(commandName(w)));
     if (k < 0) continue;
     const to = words.slice(k + 1).find((w) => !w.startsWith('-')) ?? '~';
     // From the chat's folder and from the place of the cd before (cd a; cd ../..).
-    if (unread(to) || bases.length > 20) paths = true; else bases.push(placeOf(to, base), placeOf(to, bases[bases.length - 1]));
+    if (unread(to) || bases.length > 20) cdUnread = true; else bases.push(placeOf(to, base), placeOf(to, bases[bases.length - 1]));
+  }
+  // The removal words count in the text and in the commands as the shell reads them (printf 'git br''anch -D x' | bash).
+  const hint = REMOVAL_HINT.test(command) || REMOVAL_HINT.test(commands.map((words) => words.join(' ')).join('\n'));
+  // A glob matches dot names (.git, .worktrees) in pwsh and with bash dotglob (also GLOBIGNORE) or zsh globdots or (D).
+  const dots = pwsh || /dotglob|globignore|glob_?dots|\(\w*D\w*\)/i.test(command);
+  // One stat per path, at most 2000 per command text (more: a path that cannot be read; linear time).
+  const stats = new Map();
+  const has = (dir, name) => {
+    const p = `${dir === '/' ? '' : dir}/${name}`;
+    if (!stats.has(p)) {
+      if (stats.size >= 2000) { paths = true; return undefined; }
+      let s; try { s = statSync(p, { throwIfNoEntry: false }); } catch { s = undefined; } stats.set(p, s);
+    }
+    return stats.get(p);
+  };
+  // The repositories at or above each place where the command runs: a folder with a .git folder (its branches) or with a
+  // .worktrees folder (its worktrees).
+  const roots = [];
+  for (const b of new Set(bases)) {
+    for (let d = b; ; d = posix.dirname(d)) {
+      const git = has(d, '.git')?.isDirectory() === true; const wt = has(d, '.worktrees')?.isDirectory() === true;
+      if (git || wt) roots.push({ dir: d, git, wt });
+      if (d === '/') break;
+    }
   }
   const hit = (words, kind) => { out[kind] = true; out.command ||= words.join(' '); };
   for (const words of commands) {
@@ -5609,13 +5686,16 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
     const wrap = names.findIndex((n) => WRAP_NAMES.has(n));
     if ((first >= 0 && unread(words[first])) || (wrap >= 0 && words.slice(wrap + 1).some(unread))) seen.odd = true;
     if (names[first] === 'source' || names[first] === '.') { const file = words[first + 1]; if (file === undefined || file === '<' || unread(file)) seen.odd = true; }
+    // A shell alias that this text defines (alias g='git branch -D'; g x): its later use cannot be read.
+    let prog = first; while (prog >= 0 && prog < words.length && WRAP_NAMES.has(names[prog])) prog += 1;
+    if (prog >= 0 && ALIAS_NAMES.has(names[prog]) && prog + 1 < words.length) sure = true;
     const sh = names.findIndex((n) => SHELL_NAMES.has(n));
     if (sh >= 0) { // a shell without a script reads its standard input (a pipe); pwsh -EncodedCommand is base64
       const rest = words.slice(sh + 1);
       if ((names[sh] === 'pwsh' || names[sh] === 'powershell') && rest.some((w) => /^[-/]{1,2}e(?:c|n\w*)?$/i.test(w))) sure = true; // its git subcommand cannot be read
       else if (!rest.some((w) => /^[-+][A-Za-z]*c/.test(w) || /^-c/i.test(w)) && (rest.every((w) => w.startsWith('-')) || rest.includes('<') || rest.some((w) => /^-[A-Za-z]*s[A-Za-z]*$/.test(w)))) seen.odd = true;
     }
-    if (words.some((w) => GIT_ENV_ALIAS.test(w) && (/^GIT_CONFIG_PARAMETERS=/i.test(w) || /=alias\./i.test(w) || unread(w)))) sure = true;
+    if (words.some(riskyEnv)) sure = true;
     const xargs = names.indexOf('xargs');
     for (let i = 0, tools = 0; i < words.length; i++) {
       const dashed = GIT_DASHED.test(names[i]);
@@ -5634,10 +5714,10 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
       let j = dashed ? i : i + 1;
       if (!dashed) {
         for (; j < words.length && words[j].startsWith('-'); j++) {
-          // An alias in the same command, or a config value that cannot be read (it can be an alias).
-          if (/^--config-env=(?:alias\.|.*[$\u0000])/i.test(words[j])) sure = true;
+          // A config key in the same command that can remove (RISKY_KEY), or one that cannot be read.
+          if (/^--config-env=/i.test(words[j]) && riskyKey(words[j].slice(13))) sure = true;
           if (!GIT_VALUE.has(words[j])) continue;
-          if ((words[j] === '-c' || words[j] === '--config-env') && (/^alias\./i.test(words[j + 1] ?? '') || unread((words[j + 1] ?? '').split('=')[0]))) sure = true;
+          if ((words[j] === '-c' || words[j] === '--config-env') && riskyKey(words[j + 1] ?? '')) sure = true;
           j += 1;
         }
         // Furkan's decision (2026-11-30): a subcommand that cannot be read can be branch, push, worktree, …
@@ -5645,6 +5725,8 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
         if (unreadName(words[j])) { sure = true; continue; }
       }
       const sub = dashed ? names[i].slice(4) : words[j].toLowerCase(); const rest = words.slice(j + 1);
+      // xargs adds its input to the end: options, a refspec or a worktree verb that the text does not show.
+      if (xargs >= 0 && xargs < i && /^(?:branch|push|send-pack|update-ref|worktree|clean)$/.test(sub)) { sure = true; continue; }
       let removes; let kind = 'branch';
       if (sub === 'branch') removes = rest.some((w, k) => rest[k - 1] !== '--sort' && rest[k - 1] !== '--format' && ((FLAGS.test(w) && /[dDmM]/.test(w)) || /^--(?:d|mo)/.test(w)));
       else if (sub === 'push' || sub === 'send-pack') removes = rest.some((w) => (FLAGS.test(w) && w.includes('d')) || /^--(?:de|m|pru|st)/.test(w) || /^\+?:./.test(w));
@@ -5655,10 +5737,12 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
         kind = 'worktree';
         const verb = rest.find((w) => !w.startsWith('-')) ?? 'list';
         if (unreadName(verb)) sure = true;
-        removes = /^(?:remove|prune)$/i.test(verb);
+        removes = /^(?:remove|prune|move)$/i.test(verb);
       } else if (sub === 'clean') {
+        // Two -f remove nested repositories (worktrees); with a path, -d is not needed (git help clean).
         kind = 'worktree';
-        removes = rest.reduce((f, w) => f + (FLAGS.test(w) ? w.split('f').length - 1 : w === '--force' ? 1 : 0), 0) >= 2 && rest.some((w) => FLAGS.test(w) && w.includes('d'));
+        removes = rest.reduce((f, w) => f + (FLAGS.test(w) ? w.split('f').length - 1 : /^--fo/.test(w) ? 1 : 0), 0) >= 2
+          && rest.some((w) => (FLAGS.test(w) && w.includes('d')) || !w.startsWith('-'));
       } else continue;
       if (removes) hit(words, kind); else if (kind === 'branch' && rest.some(unread)) seen.odd = true;
     }
@@ -5666,23 +5750,38 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
     const del = lower.some((w) => w === 'delete' || /^-[a-z]*x=?delete$/.test(w) || /^--(?:request|method)=delete$/.test(w));
     // An HTTP method that cannot be read (-X "$M", --method=$M) can be DELETE.
     const method = words.some((w, k) => unread(w) && (/^(?:-X|--method|--request)$/.test(words[k - 1] ?? '') || /^(?:-X|--(?:method|request)=)/.test(w)));
-    if (lower.some((w) => w.includes('deleteref') || /\/branches\/[^/\s]+\/rename/.test(w)) || (del && lower.some((w) => w.includes('git/refs') || w.includes('/branches/')))) hit(words, 'branch');
+    // GraphQL deleteRef, and updateRefs (an afterOid of zeros removes a ref; GitHub's GraphQL reference, Git mutations).
+    if (lower.some((w) => w.includes('deleteref') || w.includes('updaterefs') || /\/branches\/[^/\s]+\/rename/.test(w)) || (del && lower.some((w) => w.includes('git/refs') || w.includes('/branches/')))) hit(words, 'branch');
     else if ((del && words.some(unread)) || method) seen.odd = true;
     const r = names.findIndex((n) => RM_NAMES.has(n));
     if (r >= 0) {
       const rest = words.slice(r + 1);
-      const go = names[r] === 'rm' ? pwsh || rest.some((w) => (FLAGS.test(w) && /r/i.test(w)) || /^--rec/i.test(w))
-        : names[r] === 'find' ? rest.some((w, k) => w === '-delete' || (/^-(?:exec|execdir|ok|okdir)$/.test(w) && RM_NAMES.has(commandName(rest[k + 1] ?? '')))) : true;
-      const args = go ? rest.filter((w) => !w.startsWith('-')) : [];
-      if (go && args.length === 0) paths = true;
-      for (const w of args) {
-        if (unread(w)) paths = true;
+      const isFind = names[r] === 'find';
+      // find: its start paths are the words before the first expression word (-name, !, (, …), so {} is no path.
+      const x = rest.findIndex((w) => /^[-!(]/.test(w));
+      const starts = rest.slice(0, x < 0 ? rest.length : x);
+      const args = isFind ? (starts.length > 0 ? starts : ['.']) : rest.filter((w) => !w.startsWith('-'));
+      // A file (rm without -r, unlink): only a .git file path (a loose ref, packed-refs). A folder: also a worktree.
+      const deep = names[r] === 'rm' ? pwsh || rest.some((w) => (FLAGS.test(w) && /r/i.test(w)) || /^--rec/i.test(w))
+        : isFind ? rest.some((w, k) => w === '-delete' || (/^-(?:exec|execdir|ok|okdir)$/.test(w) && RM_NAMES.has(commandName(rest[k + 1] ?? '')))) : names[r] !== 'unlink';
+      if (isFind && !deep) continue;
+      // xargs adds paths that the text does not show (for a file, only a .git file can remove: it counts with a removal
+      // word, such as refs); more than 200 paths are not read (linear time).
+      if ((xargs >= 0 && xargs < r && (deep || hint)) || (deep && args.length === 0) || args.length > 200) paths = true;
+      for (const w of args.slice(0, 200)) {
+        // A relative path after a cd that cannot be read cannot be read either.
+        if (unread(w) || (cdUnread && !/^[/~]/.test(w))) { paths = true; continue; }
         // rm and find never remove "." itself (rm refuses it), so "find . -delete" in the chat's own worktree keeps it.
-        else if ((w.includes('{') && /worktrees/i.test(w)) || bases.some((b) => !(/^\.\/?$/.test(w) && (names[r] === 'rm' || names[r] === 'find') && b === own) && removesWorktree(placeOf(w, b), own))) { hit(words, 'worktree'); break; }
+        for (const b of bases) {
+          if (/^\.\/?$/.test(w) && b === own && (names[r] === 'rm' || isFind)) continue;
+          const kinds = placeKinds(placeOf(w, b), own, roots, dots, has, deep);
+          if (kinds.branch) hit(words, 'branch');
+          if (kinds.worktree) hit(words, 'worktree');
+        }
       }
     }
   }
-  out.odd = sure || (seen.odd && REMOVAL_HINT.test(command)) || (paths && (own !== undefined || REMOVAL_HINT.test(command)));
+  out.odd = sure || (seen.odd && hint) || (paths && (own !== undefined || hint));
   return out;
 }
 /** The removal kinds that the user approved for a chat: `assistant` and `chat` are `{events, inherited}` of the Assistant
@@ -5727,7 +5826,10 @@ export function installRemovalGuard(ctx, assistant, now = Date.now) {
     let cwd;
     try { cwd = get('workingDirectory')?.get?.(session); } catch { cwd = undefined; }
     cwd ??= session?.header?.cwd;
-    const command = argsOf(exec.arguments)?.command;
+    const args = argsOf(exec.arguments);
+    const command = args?.command;
+    // dsh's bash and pwsh tools run the command in `workdir` (relative: below the chat's folder).
+    if (typeof args?.workdir === 'string') cwd = typeof cwd === 'string' ? posix.resolve(cwd.replace(/\\/g, '/'), args.workdir.replace(/\\/g, '/')) : args.workdir;
     const found = removalKinds(command, exec.name === 'pwsh', cwd);
     if (!found.branch && !found.worktree && !found.odd) return next();
     const root = assistant.rootOf(exec.agent?.id);
