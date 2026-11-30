@@ -221,6 +221,110 @@ for (const [name, host] of Object.entries({ APPROVAL_HOLD: HOST_HOLD, APPROVAL_D
 // raporu", "vazgeçildi" are in GOOD above).
 assert.equal(approveRuleNote("Onaylıyorum: Stop butonu düzeltmesi main'e alınsın."), undefined, 'an exception: no note');
 
+// --- Advice for a block that keeps its button (error review of 2026-11-27). Both blocks pass the gate's checks, so the
+// button stays; the Host's note asks for a better block. ---
+// An SQL step that is not read-only (10:25: Auto review denied the agent's database write after the approval).
+const SQL_NOTE = 'Composer Plus → Approve button: your last `onay` block names an SQL step that is not read-only. Auto review always denies an agent\'s database write, also with the user\'s approval. Remove the step from the block and give it to the user as a "Senden" step, with the reason in one sentence.';
+for (const s of ["Onaylıyorum: E2E Operatör hesabı promes-test'te tek satır SQL ile aktif edilip testler çalışsın (canlı değil).", 'Onaylıyorum: test veritabanında sql ile iki satır silinsin.',
+  "Onaylıyorum: test kaydı SQL'le düzeltilsin.", 'Onaylıyorum: stok SQL üzerinden güncellensin (canlı değil).',
+  // Review 4 (P2): only a write verb near SQL counts, also a word that starts like a read ("okul").
+  'Onaylıyorum: SQL ile okul kaydı silinsin.', 'Onaylıyorum: SQL ile yeni satır INSERT edilsin.', 'Onaylıyorum: SQL ile kullanıcı pasife alınsın.',
+  // Review 5 (P4): grup, ekip and kayıp are nouns, not converbs; a participle before the last word does not hide its verb.
+  'Onaylıyorum: SQL ile grup kodu güncellensin.', 'Onaylıyorum: SQL ile ekip kaydı silinsin.', 'Onaylıyorum: SQL ile silinen satırlar geri eklensin.',
+  // Review 6 (P3): an active participle and -ken write; (P4) more -Ip/-Up nouns.
+  'Onaylıyorum: SQL ile stok güncelleyen sorgu çalıştırılsın.', 'Onaylıyorum: SQL ile kayıtları silen sorgu çalışsın.',
+  'Onaylıyorum: SQL ile eksik kayıtları ekleyen betik çalıştırılsın.', 'Onaylıyorum: SQL ile hesabı aktifleştiren sorgu çalıştırılsın.',
+  'Onaylıyorum: SQL ile kayıtlar güncellenirken log tutulsun.', 'Onaylıyorum: SQL ile backup tablosu silinsin.',
+  'Onaylıyorum: SQL ile lookup tablosuna kayıt eklensin.', 'Onaylıyorum: SQL ile sahip alanı güncellensin.',
+  // Review 7 (P3): "aktif eden/ederek"; (P4) more write verbs, "takip", a finite verb before "ve".
+  'Onaylıyorum: SQL ile hesabı aktif eden sorgu çalıştırılsın.', 'Onaylıyorum: SQL ile hesap aktif ederek test başlatılsın.',
+  'Onaylıyorum: SQL ile log tablosu temizlensin.', 'Onaylıyorum: SQL ile eski kayıtlar kaldırılsın.', 'Onaylıyorum: SQL ile sayaç sıfırlansın.',
+  'Onaylıyorum: SQL ile geçici tablo truncate edilsin.', 'Onaylıyorum: SQL ile eski tablo drop edilsin.',
+  'Onaylıyorum: SQL ile takip numarası güncellensin.', 'Onaylıyorum: SQL ile kayıtlar silinecek ve rapor yazılacak.',
+  // Review 8 (P4): -mAdAn before "önce" is "before"; a suffix with no apostrophe after a write word.
+  'Onaylıyorum: SQL ile kaydı silmeden önce yedek alınsın.', 'Onaylıyorum: SQL ile kayıtlar updatelensin.', 'Onaylıyorum: SQL ile INSERTler çalıştırılsın.']) {
+  assert.deepEqual(sentences(block(s)), [s], `the button stays: ${s}`);
+  assert.equal(approveRuleNote(s), SQL_NOTE, `an SQL write: ${s}`);
+}
+for (const s of ["Onaylıyorum: promes-test'te salt okunur SQL ile hesap durumu okunsun.", 'Onaylıyorum: SQL SELECT ile sayım alınsın.', "Onaylıyorum: tablo SQL ile okunarak rapor yazılsın.",
+  'Onaylıyorum: SQL ile yalnız okuma yapılsın.', "Onaylıyorum: MySQL sürücüsü güncellensin (canlı değil).", "Onaylıyorum: SQLite dosyası yedeklensin.",
+  // Review 1 (P2): a code change that only names SQL is no step done with SQL.
+  "Onaylıyorum: perf/sap-okuma-sql-yazma-akisi dalı push edilsin (canlı değil).", "Onaylıyorum: yeni SQL dosyasına iki sütun eklensin (canlı değil).",
+  "Onaylıyorum: doğrudan SQL ile okuyan hotfix main'e alınsın (canlı değil).", "Onaylıyorum: SQL sorgusu düzeltmesi main'e alınsın (canlı değil).",
+  "Onaylıyorum: fix/sql-timeout dalı main'e alınsın (canlı değil).",
+  // Review 2 (P3): a code target in the block.
+  "Onaylıyorum: doğrudan SQL ile yazan hotfix main'e alınsın (canlı değil).", "Onaylıyorum: SQL ile çalışan stok raporu düzeltmesi main'e alınsın.",
+  // Review 3 (P2): read-only verbs; (P4) a code target in Turkish upper case ("MAIN" → "maın", "COMMIT" → "commıt").
+  'Onaylıyorum: SQL ile sipariş sayısı sorgulansın.', 'Onaylıyorum: SQL ile hesap durumu kontrol edilsin.', 'Onaylıyorum: SQL ile son 10 kayıt listelensin.',
+  'Onaylıyorum: SQL ile iki tablo karşılaştırılsın.', "Onaylıyorum: SQL ile yazan hotfix MAIN'e alınsın.", 'Onaylıyorum: SQL ile yazan düzeltme COMMIT edilsin.',
+  // Review 4 (P2): a read in other words; a write verb only after a read converb or away from SQL.
+  'Onaylıyorum: SQL ile hesap durumu doğrulansın.', 'Onaylıyorum: SQL ile stok farkı incelensin.', 'Onaylıyorum: SQL ile veri çekilsin.',
+  'Onaylıyorum: SQL ile aktif kayıtlar sayılsın.', 'Onaylıyorum: SQL ile mail ekleri sayılsın, rapor dosyaya yazılsın.',
+  // Review 4 (P3): more code target forms.
+  "Onaylıyorum: SQL ile kayıt güncelleyen fix/x dalını main'e al.", "Onaylıyorum: SQL ile stok yazan düzeltme main'e birleştirilsin (canlı değil).",
+  'Onaylıyorum: SQL ile stok güncelleyen fix/stok dalını test et (canlı değil).',
+  // Review 5 (P3): a participle (-An, -mIş) before another word names the rows of a read.
+  'Onaylıyorum: SQL ile dün eklenen kayıtlar sayılsın.', 'Onaylıyorum: SQL ile silinmiş kayıtlar listelensin.',
+  'Onaylıyorum: SQL ile güncellenen satırlar kontrol edilsin.', 'Onaylıyorum: SQL ile yazılmış rapor sorgusu çalıştırılsın.',
+  // Review 7 (P3): "without" (-mAdAn); (P4) more row-naming forms, nouns and column names.
+  'Onaylıyorum: SQL ile hiçbir kaydı değiştirmeden stok sayımı okunsun.', 'Onaylıyorum: SQL ile silinecek kayıtlar listelensin.',
+  'Onaylıyorum: SQL ile güncellenmeyen kayıtlar sayılsın.', 'Onaylıyorum: SQL ile kaydın silindiği tarih bulunsun.',
+  'Onaylıyorum: SQL ile dün eklenenler sayılsın.', 'Onaylıyorum: SQL ile son güncelleme tarihi okunsun.',
+  'Onaylıyorum: SQL ile eklenti ayarları okunsun.', 'Onaylıyorum: SQL ile yazışma kayıtları sayılsın.',
+  'Onaylıyorum: SQL ile updated_at alanı okunsun.', 'Onaylıyorum: SQL ile deleted_at dolu kayıtlar sayılsın.',
+  'Onaylıyorum: SQL ile eklentiden gelen kayıtlar sayılsın.', 'Onaylıyorum: SQL ile yazıcıdan gelen kayıtlar sayılsın.',
+  // Review 8 (P3): a participle before "ve" names the rows too.
+  'Onaylıyorum: SQL ile dün eklenen ve silinen kayıtlar sayılsın.', 'Onaylıyorum: SQL ile güncellenen ve silinen satırlar listelensin.',
+  // Review 9 (P4): a name that starts with a write word (SAP's UpdateDate, dropdown); "son/ilk …-mAdAn önce" is a time.
+  'Onaylıyorum: SQL ile OITM UpdateDate alanı okunsun.', 'Onaylıyorum: SQL ile dropdown seçenekleri okunsun.',
+  'Onaylıyorum: SQL ile son güncellemeden önce eklenen kayıtlar sayılsın.'])
+  assert.equal(approveRuleNote(s), undefined, `read only or not SQL: ${s}`);
+// A Composer Plus live copy without a release (the owner's rule, 2026-11-27 10:49).
+const COPY_NOTE = 'Composer Plus → Approve button: your last `onay` block names the Composer Plus live copy but no release. The owner\'s rule (2026-11-27): each Composer Plus live copy update also gets a release (GitHub release and npm publish). Add the release to the same block, or write in one sentence why it is not possible.';
+for (const s of ['Onaylıyorum: Composer Plus canlı kopyası main ee06f990 ile güncellensin.', "Onaylıyorum: ComposerPlus dalı main'e alınsın ve canlı kopyaya kopyalansın.",
+  // Review 2 (P3): "sonra" is no exclusion.
+  'Onaylıyorum: Composer Plus canlı kopyası sonra güncellensin.',
+  // Review 4: a commit-like number with two dots only is no version.
+  'Onaylıyorum: Composer Plus canlı kopyası 1.34 ile güncellensin.',
+  // Review 6 (P4): "npm test" is no release.
+  'Onaylıyorum: Composer Plus canlı kopyası main 2c2056c9 ile güncellensin (npm test geçti).',
+  // Review 7 (P4): other npm commands are no release either.
+  'Onaylıyorum: Composer Plus canlı kopyası main 2c2056c9 ile güncellensin (npm run test:all geçti).',
+  'Onaylıyorum: Composer Plus canlı kopyası npm ci sonrası güncellensin.', 'Onaylıyorum: Composer Plus canlı kopyası npm pack --dry-run sonrası güncellensin.']) {
+  assert.deepEqual(sentences(block(s)), [s], `the button stays: ${s}`);
+  assert.equal(approveRuleNote(s), COPY_NOTE, `a live copy without a release: ${s}`);
+}
+for (const s of ['Onaylıyorum: Composer Plus canlı kopyası güncellensin ve 1.34.0 release yapılsın.', 'Onaylıyorum: Composer Plus canlı kopyası ve sürüm 1.34.0 (GitHub, npm) yayınlansın.',
+  "Onaylıyorum: Composer Plus dalı main'e alınsın (canlı kopya değil).", "Onaylıyorum: Composer Plus dalı main'e alınsın, canlı kopya ayrı onayla.",
+  'Onaylıyorum: Tether canlı kopyası güncellensin.', "Onaylıyorum: Composer Plus dalı main'e alınsın (canlı değil).",
+  // Review 1 (P3): the block keeps the live copy out.
+  "Onaylıyorum: Composer Plus dalı main'e alınsın, canlı kopya hariç.", "Onaylıyorum: Composer Plus düzeltmesi canlı kopyaya dokunmadan main'e alınsın.",
+  "Onaylıyorum: Composer Plus dalı main'e alınsın (canlı kopya sonra ayrı onayla).", "Onaylıyorum: Composer Plus dalı main'e alınsın (canlı değil, canlı kopya ayrı).",
+  // Review 2 (P3): "yayımla…/yayınla…" is the release.
+  'Onaylıyorum: Composer Plus 1.34.0 yayımlansın ve canlı kopyası güncellensin.', 'Onaylıyorum: Composer Plus yayınlansın, canlı kopya güncellensin.',
+  // Review 3 (P4): a backup or a check of the live copy is no update.
+  'Onaylıyorum: Composer Plus canlı kopyasının yedeği alınsın.', 'Onaylıyorum: Composer Plus canlı kopyası live-copy-check ile denetlensin.',
+  'Onaylıyorum: Composer Plus canlı kopyalarının yedeği alınsın.',
+  // Review 4 (P3): a version number is the release.
+  "Onaylıyorum: Composer Plus canlı kopyası 1.34.0'a güncellensin.", 'Onaylıyorum: Composer Plus canlı kopyası v1.34.0 ile güncellensin.',
+  // Review 8 (P4): "npm package" names the release.
+  'Onaylıyorum: Composer Plus npm package ve canlı kopya güncellensin.'])
+  assert.equal(approveRuleNote(s), undefined, `a release, not live, or not Composer Plus: ${s}`);
+// Review 5 (P4): a date, an IP address, a commit SHA or a thousands number is no version number; a real version still is.
+// All wrong rows at once.
+assert.deepEqual(['Onaylıyorum: Composer Plus canlı kopyası 30.11.2026 tarihinde güncellensin.',
+  'Onaylıyorum: Composer Plus canlı kopyası 1.000.000 satırlık log ile güncellensin.',
+  'Onaylıyorum: Composer Plus canlı kopyası 1.12.2026 günü güncellensin.', 'Onaylıyorum: Composer Plus canlı kopyası 2026-11-30 günü güncellensin.',
+  'Onaylıyorum: Composer Plus canlı kopyası 192.168.2.245 makinesinde güncellensin.', 'Onaylıyorum: Composer Plus canlı kopyası 10.0.0.1 üzerinde güncellensin.',
+  "Onaylıyorum: 30.11.2026'da Composer Plus canlı kopyası 192.168.2.19 üzerinde main 8ca1ed48 ile güncellensin."].filter((s) => approveRuleNote(s) !== COPY_NOTE), [],
+  'a date, an IP or a SHA is no release');
+assert.deepEqual(['Onaylıyorum: Composer Plus canlı kopyası 30.11.2026 tarihinde v0.2.3-alpha.1 ile güncellensin.',
+  'Onaylıyorum: Composer Plus canlı kopyası 192.168.2.245 üzerinde 1.35.0 ile güncellensin.',
+  'Onaylıyorum: Composer Plus canlı kopyası 2026-11-30 günü güncellensin: 1.35.0.', 'Onaylıyorum: Composer Plus canlı kopyası 0.2.2-rc.5 ile güncellensin.'
+].filter((s) => approveRuleNote(s) !== undefined), [], 'a version next to a date or an IP is the release');
+// A hold word still wins: its note comes first.
+assert.match(approveRuleNote('Onaylıyorum: Composer Plus canlı kopyası güncellensin, SQL ile kayıt iptal edilsin.'), /has "iptal/, 'the hold word note first');
+
 // --- deployProducts (2026-11-18: a strict line with a product that the gate does not know got a button twice; the gate
 // knows only its own products). Empty: any product word. Set: only those names, in the note and in the prompt rule. Made-up names only. ---
 assert.deepEqual(deployProductsOf(undefined), []); assert.deepEqual(deployProductsOf({ deployProducts: 'shop' }), [], 'not a list: empty');
@@ -803,6 +907,13 @@ try {
   assert.deepEqual(noteOf(await step('c8', [typed])), [], 'once');
   say('c9', 5, block("CANLI DEPLOY PROSOLOCAL 15c101d7 ŞİMDİ: 2.19'a betikle yedekli deploy."));
   assert.match(noteOf(await step('c9', [typed]))[0], /not the strict deploy line/, 'a loose deploy line: one note');
+  // Review 2 (P3): a message with the same text block twice, the block's closing fence at its end without a line break,
+  // reads as one text (the client's answerText, Tether dropRepeatedText): one block of 300 characters, no note. Joined,
+  // the closing fence's line would hold the second copy's first words, so one block of more than 500 characters.
+  { const body = `Onaylıyorum: ${'dal main\'e alınsın, '.repeat(14)}canlı değil.`; assert.ok(body.length > 260 && body.length <= APPROVAL_MAX, `body ${body.length}`);
+    const text = `Hazır.\n\n\`\`\`onay\n${body}\n\`\`\``;
+    on('session/event')({ id: 'c10' }, { type: 'assistant/message', seq: 5, data: { message: { content: [{ type: 'text', text }, { type: 'text', text }] } } });
+    assert.deepEqual(noteOf(await step('c10', [typed])), [], 'two identical text blocks: one block of the right length, no note'); }
   say('c9', 6, block('CANLI DEPLOY PROSOLOCAL 15c101d7 ŞİMDİ')); say('c9', 7, block("Onaylıyorum: dal silinsin (main'e alındı, canlı değil)."));
   assert.deepEqual(noteOf(await step('c9', [typed])), [], 'a block that the gate accepts: no note');
   say('c5', 5, block(LONG_BLOCK), { inheritedEventCount: 6 });

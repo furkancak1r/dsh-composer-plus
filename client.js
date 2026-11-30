@@ -2978,7 +2978,7 @@ ${row} [data-composer-plus-grants] { flex: none; white-space: nowrap; }`;
     /** The text rule of a quiet reply (index.js quietReply, Tether's quietReply; one table: test/fixtures/quiet-replies.json). */
     const quietText = (text) => /^\[quiet\]$/i.test(String(text ?? '').trim());
     const quietStep = (n) => n?.kind === 'assistant-step' && Array.isArray(n.data?.blocks)
-      && quietText(n.data.blocks.filter((b) => b?.kind === 'text').map((b) => String(b.text ?? '')).join(''));
+      && quietText(answerText(n.data.blocks)); // a repeated text block counts once (answerText)
     const quietRowKeys = (chat) => [...(chat?.nodes?.values?.() ?? [])].filter(quietStep).map((n) => n.key);
     const hasText = (n) => n.data.blocks.some((b) => b?.kind === 'text' && String(b.text ?? '').trim() !== '');
     /** The quiet turns of the drawn window (their numbers as text): each step with text is quiet (quietStep), and there is
@@ -8941,7 +8941,21 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
       const options = parse === parseApprovals ? turnApprovals(chat, seq, closing?.blocks ?? [], spans ?? [], from) : parse(answerText(closing.blocks));
       return options.length === 0 ? undefined : { seq, turn: tail.data.turn, latest: tails[0].data.turn, options };
     }
-    const answerText = (blocks) => blocks.flatMap((block) => (block?.kind === 'text' && typeof block.text === 'string' ? [block.text] : [])).join('');
+    /** The text of an answer's blocks. A text block that is the same (after trim) as the text block before it is left out:
+     * one assistant message with two byte-identical text blocks showed its answer twice (2026-11-16, 2026-11-23,
+     * 2026-11-27; the cause, the model, AIProxy or dsh, is not known). Tether's dropRepeatedText.
+     * ponytail: only the reply cards and the checks that read this text; dsh's own chat rows ("Show the chat") still draw
+     * each block. Upgrade: a dsh fix, when the cause is known. */
+    const answerText = (blocks) => {
+      let last;
+      return blocks.flatMap((block) => {
+        if (block?.kind !== 'text' || typeof block.text !== 'string') return [];
+        const key = block.text.trim();
+        if (key !== '' && key === last) return [];
+        if (key !== '') last = key;
+        return [block.text];
+      }).join('');
+    };
     /** The approval sentences of a finished turn: the `onay` blocks of each of its answers after your newest message, not
      * only of its closing answer (`closingSeq`, `closingBlocks`: dsh's turn tail). A turn goes on after an answer when a
      * message comes in (a subagent's result, Assistant news): the answer that asks for the approval is then in the middle

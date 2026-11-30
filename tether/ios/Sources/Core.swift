@@ -350,6 +350,20 @@ func contentText(_ c: Any?, imageMarker: Bool = true) -> String {
     }.joined(separator: "\n")
 }
 
+/// An assistant message's content without a text block that is the same (after trim) as the text block before it: one
+/// message with two byte-identical text blocks showed its answer twice (2026-11-16, 2026-11-23, 2026-11-27; the cause is
+/// not known). The Mac's client.js answerText.
+func dropRepeatedText(_ c: Any?) -> Any? {
+    guard let blocks = c as? [J] else { return c }
+    var last: String? = nil
+    return blocks.filter { b in
+        guard b["type"] as? String == "text", let t = (b["text"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty else { return true }
+        if t == last { return false }
+        last = t
+        return true
+    }
+}
+
 /// Queue reorder: a queued message's text, or nil when it has images or files (those rows cannot move).
 func queueText(_ item: J) -> String? {
     let c = item["content"]
@@ -822,7 +836,7 @@ func chatOffer(_ events: [J], from: Int = 0, quiet: Bool = false) -> OptionOffer
     var turns: [(start: Int, end: Int?, completed: Bool, answer: J?, loud: Bool)] = []
     var humans: [Int] = []
     let answerText = { (a: J) -> String in
-        let blocks = ((a["data"] as? J)?["message"] as? J)?["content"] as? [J] ?? []
+        let blocks = dropRepeatedText(((a["data"] as? J)?["message"] as? J)?["content"]) as? [J] ?? []
         return blocks.compactMap { $0["type"] as? String == "text" ? $0["text"] as? String : nil }.joined()
     }
     for e in events {
@@ -951,7 +965,7 @@ func chatApprovals(_ events: [J], from: Int = 0) -> ApprovalOffer? {
             let kind = (d?["source"] as? J)?["kind"] as? String
             if kind == nil || kind == "user", !gone(seq) { human = max(human, seq) }
         case "assistant/message":
-            let blocks = (d?["message"] as? J)?["content"] as? [J] ?? []
+            let blocks = dropRepeatedText((d?["message"] as? J)?["content"]) as? [J] ?? [] // the Mac's answerText
             answers.append((seq, blocks.compactMap { $0["type"] as? String == "text" ? $0["text"] as? String : nil }.joined()))
             if let i = turns.indices.last, turns[i].end == nil { turns[i].answer = seq }
         case "turn/end":
@@ -1464,7 +1478,7 @@ func damonWords(_ events: [J], reason: String?) -> String? {
             }
         } else if type == "assistant/message", data?["interrupted"] as? Bool != true {
             let content = (data?["message"] as? J)?["content"]
-            let s = contentText(content, imageMarker: false).trimmingCharacters(in: .whitespacesAndNewlines)
+            let s = contentText(dropRepeatedText(content), imageMarker: false).trimmingCharacters(in: .whitespacesAndNewlines)
             let tool = (content as? [J])?.contains { $0["type"] as? String == "tool-call" } ?? false
             if !s.isEmpty || tool { parts[parts.count - 1].done = !tool } // a reasoning-only step changes nothing
             if !s.isEmpty { parts[parts.count - 1].texts.append(s); last = s }
@@ -3619,7 +3633,8 @@ final class Pinner: NSObject, URLSessionTaskDelegate {
             let content = (d["message"] as? J)?["content"]
             let r = (content as? [J] ?? []).filter { $0["type"] as? String == "reasoning" }.compactMap { $0["text"] as? String }.joined(separator: "\n")
             if !r.isEmpty { transcript.append(Line(kind: .reasoning, text: r)) }
-            let t = contentText(content)
+            let t = contentText(dropRepeatedText(content))
+            // `joined` stays on every text block: the Host's reply-image route counts the images of textBlocks(content).
             if !t.isEmpty { transcript.append(Line(kind: .assistant, text: t, seq: e["seq"] as? Int, time: (e["time"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue / 1000) }, joined: queueEditText(content), interrupted: d["interrupted"] as? Bool == true)) }
             if let u = d["usage"] as? J { usage = u }
         case "command/run": transcript.append(Line(kind: .command, text: "/\(d["name"] as? String ?? "") \(d["args"] as? String ?? "")".trimmingCharacters(in: .whitespaces)))

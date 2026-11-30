@@ -3519,14 +3519,14 @@ export function projectOf(cwd, workspaces) {
   return isText(w?.title, 512) ? w.title : basename(folder) || undefined;
 }
 /** The agent's last reply text in the chat's last turn (Tether's Turn finished push), or '' when that turn has none.
- * A reply that a rollback withdrew does not count. */
+ * A reply that a rollback withdrew does not count. Two identical text blocks of one message count once (onceText). */
 export function lastReply(events) {
   const start = events.findLastIndex((e) => e.type === 'turn/start');
   // A marker always comes after the messages that it withdraws, so only the markers in the last turn can hide one of its
   // replies: the rest of the log (a long chat has thousands of events) is not read.
   const gone = withdrawn(events.slice(start + 1));
   for (let i = events.length - 1; i > start; i--) {
-    const text = events[i].type === 'assistant/message' && !gone(events[i].seq) ? textBlocks(events[i].data?.message?.content).trim() : '';
+    const text = events[i].type === 'assistant/message' && !gone(events[i].seq) ? onceText(events[i].data?.message?.content).trim() : '';
     if (text !== '') return text;
   }
   return '';
@@ -10145,9 +10145,9 @@ export const isDeployLine = (folded, products = []) => {
   return m !== null && (products.length === 0 || products.includes(m[1]));
 };
 const productSlot = (products) => (products.length === 0 ? '<PRODUCT>' : `<${products.map((p) => p.toUpperCase()).join('|')}>`);
-/** The note for an `onay` block that the client shows without a button because Auto review would not accept it, or
- * undefined (the length has its own note). `products`: deployProductsOf. The client's passesGate (client.js) makes the
- * same checks.
+/** The note for an `onay` block that the client shows without a button because Auto review would not accept it, or the
+ * advice for a block that keeps its button (approveAdvice), or undefined (the length has its own note). `products`:
+ * deployProductsOf. The client's passesGate (client.js) makes the same checks (not the advice).
  * ponytail: a pre-filter for the button, not the gate. The gate also holds a pending deploy when a later message of the
  * user has a hold word, so a block like "<product> iptal ekranı main'e alınsın" keeps its button here (no deploy word)
  * and can still hold a deploy of that product that waits. */
@@ -10157,8 +10157,65 @@ export function approveRuleNote(body, products = []) {
   if (word !== undefined) return `Composer Plus → Approve button: your last \`onay\` block has "${word}", which Auto review reads as a hold or stop word, so it showed only as code, without the button. When the approval is still pending, write the block again: keep its scope (for example "canlı değil") and remove only the hold word, or write the scope with positive words, for example "canlı değil", "yalnız yerel", "yalnız main", "deploy ayrı onayla".`;
   const p = productSlot(products);
   if (DEPLOY_ASK.test(scope) && !isDeployLine(foldDeploy(body), products)) return `Composer Plus → Approve button: your last \`onay\` block looks like a live deploy approval ("deploy" with a commit SHA, or CANLI DEPLOY) but is not the strict deploy line, so it showed only as code, without the button (Auto review accepts only that line). When the deploy approval is still pending, write a block with only the line "CANLI DEPLOY ${p} <commit SHA> ŞİMDİ" or "CANLI DEPLOY ${p} <commit SHA> SAAT HH:MM", optionally after "Onaylıyorum: ", and nothing after it. When the block is not a deploy approval, leave out the commit SHA.`;
-  return undefined;
+  return approveAdvice(body.toLocaleLowerCase('tr'));
 }
+/** Two notes for a block that keeps its button (the client's passesGate does not check them), on the lower-case text:
+ * - an SQL step that is not read-only (error review of 2026-11-27, 10:25: "… tek satır SQL ile aktif edilip" was approved,
+ *   and Auto review denied the agent's database write anyway);
+ * - a Composer Plus live copy update without a release (the owner's rule, 2026-11-27: every live copy update also gets a
+ *   GitHub release and npm publish; four blocks that morning named only the live copy).
+ * ponytail: words only. Only a step done with SQL counts ("SQL ile", "SQL'le", "SQL üzerinden"), so a code change that only
+ * names SQL ("SQL sorgusu düzeltmesi", "fix/sql-timeout dalı") gets no note (review 1), and only with a write verb near it
+ * (sqlWrite; review 4: a read in any other word, "doğrulansın", "incelensin", "çekilsin", gets none). A block that names a
+ * code target ("main'e al…/birleş…", push, merge, commit, "dalı/dalını"; also in Turkish upper case: "MAIN", "COMMIT") gets
+ * none either, so a block with a code change and an SQL write step gets no note (review 2). "MySQL", "veritabanına yaz"
+ * and "UPDATE" without "SQL ile" are not found. "canlı kopya" counts only with "Composer Plus" in the same block, and not
+ * when "değil", "hariç", "dokunmadan" or "ayrı" comes in the next three words (review 1: "canlı kopya sonra ayrı onayla"
+ * has "ayrı"), and only for an update: "güncelle…", "kopyala…" (not the plural "kopyaları") or "eşitle…" in the block
+ * (review 3: a backup or a check of the live copy gets no note). "release", "sürüm", "npm" (not "npm test", "npm run",
+ * "npm ci", "npm install", "npm pack"; reviews 6 and 7),
+ * "yayımla…/yayınla…" or a version number (1.34.0, v1.34.0, 0.2.3-alpha.1; review 4) anywhere in the block counts as the
+ * release: three parts of at most 3 digits, so a date (30.11.2026) or an IP address (192.168.2.245) is no version, and
+ * not two parts of exactly 3 digits, a Turkish thousands number (1.000.000; review 5). ponytail: a date with a two-digit
+ * year (30.11.26), a time with seconds (10.44.00), a section number (2.1.3), and a version or "sürüm" of another product
+ * ("dsh 0.2.2-rc.5 ile test edildi") count as the release too. Upgrade: a check of the step list, not words. */
+const SQL_STEP = /(?<![\p{L}\p{N}])sql(?:\s+ile|['’]?le|\s+üzerinden)(?![\p{L}\p{N}])/gu;
+// A write verb in Turkish forms (lower case in Turkish: "INSERT" is "ınsert"); "aktif"/"pasif" only as a change of state,
+// "sil…" and "ekle…" only in verb forms ("SQL ile aktif kayıtlar sayılsın", "mail ekleri" are reads); not the nouns
+// yazılım, yazı, yazışma, yazıcı, eklenti, "güncelleme tarihi", or a name such as updated_at, UpdateDate, dropdown
+// (reviews 7 and 9); a Turkish -lA/-lAr suffix with no apostrophe still writes ("updatelensin", "ınsertler"; review 8).
+const SQL_WRITE = /(?<![\p{L}\p{N}])(?:(?:aktif|pasif)(?:leş|e\s+(?:al|çek)|\s+(?:e[dt]|yap|hale|duruma))|güncelle(?!me\s+tarih)|sil(?![\p{L}])|sil(?:in|me|sin|ip|di|ece|en)|ekle(?![\p{L}])|ekle(?:n(?!ti)|me|sin|y|di)|düzelt|değiştir|yaz(?!ılım|ı(?![lnp]))|temizle|kaldır|sıfırla|(?:[iı]nsert|update|delete|truncate|drop)(?:(?![\p{L}\p{N}_])|(?=l[ae])))/u;
+/** Whether an SQL step of `low` writes: SQL_WRITE in the words right after "SQL ile/…" (at most 6, up to a punctuation
+ * mark, "ve" or the first converb such as "okunarak", "edilip", which ends that step: "SQL ile okunarak rapor yazılsın"
+ * reads; not the nouns grup, ekip, kayıp, kulüp, sahip, kalıp, takip, group, backup, lookup, setup). Before another word
+ * (also "ve": "eklenen ve silinen kayıtlar"), a passive participle (-nAn, -IlAn, -nAnlAr…: "eklenen kayıtlar sayılsın"),
+ * -mIş, -mAyAn, -DIğI ("kaydın silindiği tarih") or -mAdAn ("değiştirmeden okunsun"; not before "önce": "silmeden önce
+ * yedek alınsın" writes, but "son/ilk güncellemeden önce" is a time) names the rows or the time, not the step: it does
+ * not count (reviews 5, 7, 8 and 9). -nAcAk does
+ * so only before another word of the step, the words before "ve" ("silinecek kayıtlar listelensin"; "kayıtlar silinecek
+ * ve rapor yazılacak" writes). An active participle ("stok güncelleyen sorgu", "kayıtları silen sorgu") and -ken
+ * ("güncellenirken") still count (review 6). Each step reads at most 120 characters, so a long block stays linear.
+ * ponytail: a write after a read converb ("SQL ile kayıt okunup güncellensin"), a write verb before "SQL ile", a write
+ * noun before a participle ("SQL ile update edilen satırlar sayılsın" counts) and another -Ip/-Up noun, which ends the
+ * step, are not right. Upgrade: a check of the step list, not words. */
+const sqlWrite = (low) => [...low.matchAll(SQL_STEP)].some((m) => {
+  const at = m.index + m[0].length; const words = [];
+  const all = low.slice(at, at + 120).split(/[,;:.!?()\n]/u, 1)[0].trim().split(/\s+/u).slice(0, 6);
+  const cut = all.indexOf('ve'); const step = cut < 0 ? all : all.slice(0, cut);
+  for (const [i, w] of step.entries()) {
+    const rows = i < all.length - 1 && (/(?:(?:[aeıioöuü]n|\p{L}{2}[ıiuü][nl])[ae]n(?:l[ae]r\p{L}*)?|m[ıiuü]ş|m[ae]y[ae]n|[dt][ıiuü]ğ\p{L}*)$/u.test(w)
+      || /m[ae]d[ae]n$/u.test(w) && (all[i + 1] !== 'önce' || /^(?:son|ilk)$/u.test(all[i - 1] ?? ''))) || i < step.length - 1 && /(?:[aeıioöuü]n|\p{L}{2}[ıiuü][nl])[ae]c[ae]k$/u.test(w);
+    if (!rows) words.push(w);
+    if (/\p{L}{2,}(?:arak|erek|ıp|ip|up|üp)$/u.test(w) && !/^(?:grup|ekip|kayıp|kulüp|sahip|kalıp|takip|group|backup|lookup|setup)$/u.test(w)) break;
+  }
+  return SQL_WRITE.test(words.join(' '));
+});
+const approveAdvice = (low) => {
+  if (sqlWrite(low) && !/ma[iı]n['’]?e\s+(?:al|birleş)|push|merge|comm[iı]t|(?<![\p{L}\p{N}])dalı(?:nı)?(?![\p{L}\p{N}])/u.test(low)) return 'Composer Plus → Approve button: your last `onay` block names an SQL step that is not read-only. Auto review always denies an agent\'s database write, also with the user\'s approval. Remove the step from the block and give it to the user as a "Senden" step, with the reason in one sentence.';
+  if (/composer\s*plus/u.test(low) && /canlı\s+kopya\p{L}*(?:['’]\p{L}+)?(?![\p{L}\p{N}'’])(?!(?:\s+\p{L}+){0,2}\s+(?:değil|hariç|dokunmadan|ayrı)(?![\p{L}\p{N}]))/u.test(low)
+    && /güncelle|kopyala(?!r)|eşitle/u.test(low) && !/release|sürüm|npm(?!\s+(?:test|run|ci|install|pack(?!age)))|yayı[mn]la|(?<![\p{N}.])v?(?!\d{1,3}(?:\.\d{3}){2}(?!\.?\p{N}))\d{1,3}\.\d{1,3}\.\d{1,3}(?!\.?\p{N})/u.test(low)) return 'Composer Plus → Approve button: your last `onay` block names the Composer Plus live copy but no release. The owner\'s rule (2026-11-27): each Composer Plus live copy update also gets a release (GitHub release and npm publish). Add the release to the same block, or write in one sentence why it is not possible.';
+  return undefined;
+};
 /** The prompt rule; `products` (deployProductsOf) takes the place of <PRODUCT> in the strict deploy line. */
 export const approveSection = (products = []) => APPROVE_SECTION.replaceAll('<PRODUCT>', productSlot(products));
 export const APPROVE_SECTION = `# Approve button (Composer Plus)
@@ -10192,7 +10249,7 @@ export function installApproveButton(ctx, home, file = join(home, 'storages', 'd
     }
     const from = Number.isSafeInteger(session.inheritedEventCount) ? session.inheritedEventCount : 0;
     if (event?.type !== 'assistant/message' || !(event.seq >= from)) return; // a fork's copied answer is not its own (rule 10)
-    const blocks = onayBlocks(textBlocks(event.data?.message?.content));
+    const blocks = onayBlocks(onceText(event.data?.message?.content)); // the text that the client reads (answerText)
     if (blocks.length === 0) return; // an answer without a block keeps the newest block (the client does the same)
     const length = Math.max(...blocks.map((b) => b.length));
     long.delete(session.id);
@@ -10450,7 +10507,8 @@ export const mentionsMergeMain = (text) => {
 /** merge_main of chat_new and chat_send: the line that each value appends to the task text. */
 export const MERGE_MAIN_LINES = {
   none: 'Do not merge or push into main in this task.',
-  after_review: 'Before any merge or push into main: run review-guard on the final diff, fix every finding, run review-guard again, and merge only when it is clean.',
+  // Damon's review rule (2026-11-27: a branch with only P3/P4 findings in rounds 13 to 18 never merged under "clean").
+  after_review: 'Before any merge or push into main: run review-guard on the final diff and fix every finding. When the round had a P0, P1 or P2 finding, run review-guard again. Merge only when the newest round has no P0, P1 or P2 finding, its P3/P4 findings are fixed, and the tests pass after the fixes.',
 };
 export const MERGE_MAIN_PARAM = { type: 'string', enum: Object.keys(MERGE_MAIN_LINES),
   description: 'When the text mentions a merge or push into main: "none" if the task must not merge into main, "after_review" if it must (this needs a review-guard skill). Each adds one fixed line to the text; do not add a merge step that the user did not ask for.' };
@@ -11784,7 +11842,7 @@ export const quietReply = (text) => /^\[quiet\]$/i.test(String(text ?? '').trim(
  * the hushed rule (test/fixtures/quiet-replies.json `hushed`) here and in Tether, when the owner wants that run quiet. */
 const runTexts = (events, from) => {
   const own = events.slice(from); const gone = withdrawn(own);
-  return own.filter((e) => e.type === 'assistant/message' && !gone(e.seq)).map((e) => textBlocks(e.data?.message?.content).trim()).filter((t) => t !== '');
+  return own.filter((e) => e.type === 'assistant/message' && !gone(e.seq)).map((e) => onceText(e.data?.message?.content).trim()).filter((t) => t !== '');
 };
 /** A run of a chat had nothing to say: its last turn ended `completed`, and it has texts (runTexts), each only `[quiet]`
  * (quietReply). Damon's quiet run gives no green dot, no notification, no push and no buzz (2026-11-19). */
@@ -11809,6 +11867,11 @@ export const damonAbout = (assistant, sessionId, headerOf) => {
   while (at !== assistant.id() && !seen.has(at) && headerOf?.(at)?.origin === 'subagent') { seen.add(at); at = headerOf(at).parentSession; }
   return at !== assistant.id() ? { damon: false } : at === sessionId ? { damon: true } : { damon: true, subagent: true };
 };
+/** The text of an assistant message's content without a text block that is the same (after trim) as the text block before
+ * it (client.js answerText, Tether dropRepeatedText): a message with two identical text blocks pushes its text once. */
+const onceText = (content) => { let last;
+  return textBlocks(Array.isArray(content) ? content.filter((b) => { if (b?.type !== 'text' || typeof b.text !== 'string') return true;
+    const key = b.text.trim(); if (key !== '' && key === last) return false; if (key !== '') last = key; return true; }) : content); };
 /** The words of Damon's Turn finished push for a run (its events from `from`), or undefined for none (2026-11-24: Furkan
  * got the first part of `[quiet]` turns). Each turn is one Damon reply, cut into parts at each prompt that comes into the
  * running turn: a message that you typed (steered) into a turn that news, a schedule, a subagent or a hidden note opened,
@@ -11838,7 +11901,7 @@ export function damonPushWords(events, from = 0) {
         turn.parts.push({ typed: kind === 'user' && turn.opened !== 'user', texts: [] });
       }
     } else if (e.type === 'assistant/message' && e.data?.interrupted !== true) {
-      const content = e.data?.message?.content; const t = textBlocks(content).trim(); const part = turn.parts.at(-1);
+      const content = e.data?.message?.content; const t = onceText(content).trim(); const part = turn.parts.at(-1);
       const tool = Array.isArray(content) && content.some((b) => b?.type === 'tool-call');
       if (t !== '' || tool) part.done = !tool; // a reasoning-only step changes nothing
       if (t !== '') part.texts.push(turn.last = t);
@@ -12404,6 +12467,107 @@ export function guessWords(text) {
   return { words, context };
 }
 export const guessNote = ({ words, context }) => `Composer Plus → Assistant: your last answer uses the guess word(s) ${words.slice(0, 4).map((w) => JSON.stringify(w)).join(', ')} (${JSON.stringify(context)}). Damon's rules forbid guesses: verify the claim with evidence, or write 'doğrulanmadı' and the missing evidence. Correct the sentence in your next answer only when it gave a cause, a number or a state as a guess.`;
+/** The answer's own text as guessWords reads it: fenced code blocks, plain `>` quote lines, inline code and quoted text
+ * become spaces. Its lower case (Turkish) keeps each place (İ → i, I → ı), so a match in it is a place in this text. */
+const ownText = (raw) => guessText(String(raw ?? '').normalize('NFC')).replace(/`[^`\n]*`/g, blankOut).replace(GUESS_QUOTED, blankOut);
+// Error review of 2026-11-27 (12:29): "… bir önceki yanıtımdaki kod bloğunda …", and that answer had no code block.
+// "önceki yanıtımda/yanıtımdaki/yanıtta/yanıttaki", then in the same sentence (at most 80 characters, no . ! ? or line
+// end) "kod bloğu…/blok…" or "onay bloğu…/butonu…/düğmesi…". Group 1: an `onay` reference. A bare "blok" does not count
+// (review 1: "ayrıntı bloğunda", "bloke", "blokaj"), and neither does a block word when the rest of its sentence has a
+// negative form (NEGATED; reviews 2-4: the correction "önceki yanıtımda kod bloğu yoktu", "… yazmadım", "… yer almıyordu").
+const BLOCK_REF = /(?<![\p{L}\p{N}])önceki\s+yanıt(?:ım)?(?:da|daki|ta|taki)(?![\p{L}\p{N}])[^.!?\n]{0,80}?(?<![\p{L}\p{N}])(?:(onay)\s+(?:bloğ|blok|buton|düğme)|kod\s+(?:bloğ|blok))\p{L}*(?![\p{L}\p{N}])/gu;
+// "yok…", "değil…", "eksik…" (not "eksiksiz"), or a negative verb: -madı/-medi (also -madım, -madığı), -mamış/-memiş,
+// -mıyor (all vowels).
+// ponytail: any negative form in the rest of the sentence counts, also one of another clause ("… kopyala, hata yok") or a
+// word that only looks like one ("komedi"): that answer gets no note. Upgrade: a model check.
+const NEGATED = /(?<![\p{L}\p{N}])(?:yok|değil|eksik(?!siz))|\p{L}(?:madı|medi|mamış|memiş|m[ıiuü]yor)/u;
+/** A reference of `text` to a block of the previous answer: `{ onay, context }`, or undefined. Not inside code or quotes.
+ * ponytail: these Turkish words only ("önceki mesajımdaki kod", "önceki yanıttaki blok", English and "yukarıdaki blok"
+ * are not found); the note is only advice. Upgrade: a model check of the answer. */
+export function blockRef(text) {
+  const raw = String(text ?? '');
+  if (!raw.toLocaleLowerCase('tr').includes('önceki')) return undefined; // most answers: one test (Turkish case: İ → i)
+  const own = ownText(raw); const low = own.toLocaleLowerCase('tr');
+  for (const m of low.matchAll(BLOCK_REF)) {
+    const end = m.index + m[0].length; // the rest of the sentence, at most 120 characters: linear
+    if (!NEGATED.test(low.slice(end, end + 120).split(/[.!?\n]/u, 1)[0])) return { onay: m[1] !== undefined, context: cutEnd(own.slice(m.index, end).replace(/\s+/g, ' '), 120) };
+  }
+  return undefined;
+}
+/** Whether `text` has a code block: a ``` or ~~~ fence that opens, also inside a `>` callout or after list markers (review
+ * 1), and whose info string is not onay (review 2: an `onay` block and its closing fence are no code block); for `onay`, a
+ * top-level fence with the info string onay (an Approve button block: onayBlocks). A ``` line with a backtick after it is
+ * inline code (CommonMark §4.5). */
+const hasFence = (text, onay) => {
+  if (onay) return /^ {0,3}(?:`{3,}|~{3,})[ \t]*onay[ \t]*$/im.test(text);
+  let open = null; // the mark of the open fence
+  for (const line of String(text).split('\n')) {
+    const m = /^[ \t>]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)*(`{3,}|~{3,})(.*)$/.exec(line);
+    if (m === null || (m[1][0] === '`' && m[2].includes('`'))) continue;
+    if (open !== null) { if (m[1][0] === open[0] && m[1].length >= open.length && m[2].trim() === '') open = null; continue; }
+    if (m[2].trim().toLowerCase() !== 'onay') return true;
+    open = m[1];
+  }
+  return false;
+};
+export const blockRefNote = ({ onay, context }) => { const kind = onay ? 'approval (`onay`) block' : 'code block';
+  return `Composer Plus → Assistant: your last answer refers to the ${kind} of your previous answer (${JSON.stringify(context)}), but your previous answer has no ${kind}. Write one short line to the user that corrects this, and give the content now.`; };
+// Error review of 2026-11-27 (09:56, 11:16, 11:26; also 2026-11-16 and 2026-11-25): "Senden:" lines that gave the user a
+// step that an agent can do ("Terminal'e yapıştır ve Enter'a bas", "Maddeyi ekle, dosyayı kaydet", "bir kez dene").
+const SENDEN_LINE = /^[ \t]*(?:(?:[-*+]|\d{1,9}[.)])[ \t]+)?(?:\*\*|__)?senden(?:\*\*|__)?[ \t]*:(?:\*\*|__)?[ \t]*(.*)$/u;
+const HANDS_ON = /(?<![\p{L}\p{N}])(?:terminal(?:['’]\p{L}+)?|yapıştır(?:ıp|ın)?|çalıştır(?:ıp|ın)?|kaydet(?:in)?|kaydedip|dene(?:yin|yip)?|(?:dosyaya|maddeyi)\s+ekle(?:yin|yip)?|tıkla(?:yın|yıp)?\s+(?:ve\s+)?sonucu\s+yaz)(?![\p{L}\p{N}])/u;
+// A reason why an agent cannot do the step: Auto review, a denial, a password or Touch ID, the user's own account.
+// The text is lower case in Turkish, so "ID" is "ıd".
+// Review 1: "yapamaz", "erişemez", "erişimi yok", "Auto rev[ıi]ew" (Turkish lower case), and "Sorgu Yöneticisi" (by the
+// owner's rule, a save there is the user's step). Review 4: a token or a key ("anahtar") of the user.
+const AGENT_CANNOT = /auto\s+rev[iı]ew|redd(?:et|ed)|yapamıyor|yapamaz|çalıştıramıyor|çalıştıramaz|erişemez|erişimi\s+yok|parola|şifre|token|anahtar|touch\s+[iı]d|yalnız(?:ca)?\s+sen|senin\s+hesab|sorgu\s+yöneticisi/u;
+// A step that is the user's by the owner's rules, in the step itself (review 2): a mail send ("Outlook'ta yapıştırıp
+// gönder"; review 3: also any step in Outlook) and a DSH restart or quit ("DSH'yi yeniden başlatıp yeni özelliği dene";
+// review 3: "DSH yeniden başlayınca", "dsh'ı yeniden", "DSH'yi kapatıp"; review 4: up to two words between, "tekrar",
+// "restart": "DSH'yi bir kez yeniden başlat", "dsh uygulamasını tamamen kapat"). At most 8 characters after "dsh" (a
+// suffix such as "'yi", "’nin"): an open `\S*` read to the end of the step from each "dsh" (60,000 characters: 0.5 s).
+const USER_STEP = /(?<![\p{L}\p{N}])(?:gönder|outlook)|dsh\S{0,8}(?:\s+\p{L}+){0,2}\s+(?:yeniden|tekrar|restart|kapat)/u;
+/** The step of the last "Senden:" line of `text` when it is a hands-on step (HANDS_ON) and the answer gives no reason why an
+ * agent cannot do it (AGENT_CANNOT); else undefined. A "Senden:" line alone takes the next line. Not inside code or quotes.
+ * ponytail: words, not a meaning check. Only these imperative forms count, so "onay butonuna bas", "Onayla'ya bas", "bir
+ * seçeneğe tıkla" and "görüntüye bak" get no note, and neither does a hands-on step in other words ("komutu gir"). A step
+ * with "gönder…", "Outlook" or "DSH… yeniden/kapat…" (USER_STEP) gets none, also with a hands-on word ("DSH'yi yeniden
+ * başlatıp dene"). A reason in other words ("ajan sunucuyu göremez") still gets the note. Upgrade: a model check. */
+export function handsOnStep(text) {
+  const raw = String(text ?? '');
+  if (!raw.toLocaleLowerCase('tr').includes('senden')) return undefined;
+  const own = ownText(raw); const low = own.toLocaleLowerCase('tr'); const lines = own.split('\n');
+  // The last "Senden:" line, read once (review 4: a step read for each "Senden:" line was quadratic).
+  const i = lines.findLastIndex((line) => SENDEN_LINE.test(line.toLocaleLowerCase('tr')));
+  const m = i < 0 ? null : SENDEN_LINE.exec(lines[i].toLocaleLowerCase('tr'));
+  const step = m === null ? undefined : m[1].trim() !== '' ? lines[i].slice(lines[i].length - m[1].length) : (lines.slice(i + 1).find((l) => l.trim() !== '') ?? '');
+  return step === undefined || !HANDS_ON.test(step.toLocaleLowerCase('tr')) || USER_STEP.test(step.toLocaleLowerCase('tr')) || AGENT_CANNOT.test(low) ? undefined : step.replace(/[*_]/g, '').replace(/\s+/g, ' ').trim();
+}
+export const handsOnNote = (step) => `Composer Plus → Assistant: the "Senden:" line of your last answer gives the user a hands-on step (${JSON.stringify(cutEnd(step, 160))}). Damon's rules give the user only a step that an agent really cannot do, with the reason in one sentence. If an agent can do this step, start the agent and change the Senden line.`;
+// Error review of 2026-11-27 (11:56): a cause from the "Not verified" part of a subagent's report went to the user as a
+// fact. A line of the report (outside code) that starts with "Not verified" or "Doğrulanmadı", also as a heading, a list
+// item or in bold.
+const NOT_VERIFIED = /^[ \t]*(?:#{1,6}[ \t]+|(?:[-*+]|\d{1,9}[.)])[ \t]+)?(?:\*\*|__)?(?:not\s+verified|doğrulanmad[ıi])(?![\p{L}\p{N}])/imu;
+// An empty part (reviews 1-3): the rest of the line, or else the next line with text, is only marks, or starts (after
+// marks) with the word none, "none found", "(none)", N/A, nothing, "nothing to report", yok or hiçbiri (also "HİÇBİRİ":
+// JavaScript's case-insensitive match does not fold İ to i, review 4) that "of", "but" or
+// "except" does not follow ("None of the logs …" is a claim); or the next line with text is a heading. Only the line start
+// is read, so a long run of marks before another character stays linear (review 2).
+const NOTHING = /^[\s*_:.()\-–—]*(?:(?:none(?:\s+found)?|n\/a|nothing(?:\s+to\s+report)?|yok|h[iİ]çb[iİ]r[iİ])(?![\p{L}\p{N}])(?!\s+(?:of|but|except)(?![\p{L}\p{N}]))|$)/iu;
+/** True when an agent's report has a "Not verified" part (NOT_VERIFIED) that is not empty (NOTHING).
+ * ponytail: only these two words at a line start; "unverified", "kanıt yok" and a "Not verified" in the middle of a line
+ * do not count. Upgrade: a field of its own in the report form. */
+export const notVerifiedReport = (text) => {
+  const lines = blankFences(String(text ?? '')).split('\n');
+  return lines.some((line, i) => {
+    const m = NOT_VERIFIED.exec(line); if (m === null) return false;
+    let next = line.slice(m[0].length).replace(/^[*_]*\s*:?[*_]*/u, '');
+    for (let j = i + 1; next.trim() === '' && j < lines.length; j++) next = lines[j];
+    return !/^\s*#{1,6}\s/u.test(next) && !NOTHING.test(next.replace(/^\s*(?:[-*+]|\d{1,9}[.)])\s+/u, ''));
+  });
+};
+export const NOT_VERIFIED_NOTE = "Composer Plus → Assistant: this agent report has a 'Not verified' part. Do not write its items to the user as facts or causes: verify them first, or write 'doğrulanmadı'.";
+const REPORT_SOURCES = ['subagent-settled', 'agent-message']; // dsh's notice of a settled subagent and an agent's message
 // dsh's own denial (dsh-experimental-auto-review `denied()`, dsh-tools `Error: ${reason}`) or the auto-review-agent-first
 // plugin's text; the same rule as client.js AUTO_DENIED and Tether's autoDenied (test/fixtures/quiet-replies.json `hushed`).
 const AUTO_DENIED = /^Error: Auto review (?:denied this tool call|rejected tool ")/;
@@ -12470,6 +12634,22 @@ export function installAssistantGuards(ctx, assistant) {
     const block = events.slice(Math.max(start, typed)).some((e) => e.type === 'assistant/message' && !gone(e.seq) && onayBlocks(textBlocks(e.data?.message?.content)).length > 0);
     return block ? [] : [...items.values()];
   };
+  /** Whether the answer before `event` (the newest earlier, not withdrawn answer with text that is not only `[quiet]`) has
+   * a ``` or ~~~ fence (hasFence), or for `onay` a ```onay fence.
+   * ponytail: only that one answer counts; a text sent with a tool call earlier in the same turn is that answer too, so a
+   * reference to the turn before it gets the note. Upgrade: the closing answer of the turn before (dsh's turn tail). */
+  const previousHasBlock = (session, event, onay) => {
+    const own = eventsOf(session).slice(fromOf(session)); const gone = withdrawn(own);
+    for (let i = own.length - 1; i >= 0; i--) {
+      const e = own[i];
+      if (e.type !== 'assistant/message' || !(e.seq < event.seq) || gone(e.seq)) continue;
+      const text = textBlocks(e.data?.message?.content);
+      if (text.trim() === '' || quietReply(text)) continue;
+      return hasFence(text, onay);
+    }
+    return false;
+  };
+  const reported = new Set(); // the ids of the agent reports that got the "Not verified" note (the newest 200)
   ctx.on('session/event', (session, event) => {
     const id = session?.id;
     if (!assistant.isOn() || !isText(id) || id !== assistant.id()) return;
@@ -12489,8 +12669,14 @@ export function installAssistantGuards(ctx, assistant) {
     } else if (event.type === 'assistant/message') {
       const missing = missingQuotes(id, session, event);
       if (missing.length > 0) hold(id, event.seq, quoteNote(missing.map((q) => q.quote)), missing.map((q) => q.fold));
-      const guess = guessWords(textBlocks(d?.message?.content));
+      const text = textBlocks(d?.message?.content);
+      const guess = guessWords(text);
       if (guess.words.length > 0) hold(id, event.seq, guessNote(guess));
+      const ref = blockRef(text);
+      // Not on the correction that the note asks for: an answer that gives the block itself (review 1).
+      if (ref !== undefined && !hasFence(text, ref.onay) && !previousHasBlock(session, event, ref.onay)) hold(id, event.seq, blockRefNote(ref));
+      const step = handsOnStep(text);
+      if (step !== undefined) hold(id, event.seq, handsOnNote(step));
     } else if (event.type === 'turn/end') {
       calls.delete(id); denials.delete(id);
       const items = approvalItems(session);
@@ -12509,9 +12695,15 @@ export function installAssistantGuards(ctx, assistant) {
       noted.set(id, told); notes.delete(id);
     }
     if (denials.has(id)) { texts.push(deniedNote(denials.get(id))); denials.delete(id); }
+    // An agent's report with a "Not verified" part: one note in the step that reads it (the relay's prefix is its own
+    // text block, so the blocks are joined by line breaks).
+    const reports = decision.messages.filter((m) => REPORT_SOURCES.includes(m?.source?.kind) && !reported.has(m.id ?? m)
+      && notVerifiedReport((Array.isArray(m.content) ? m.content : []).filter((b) => b?.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n')));
+    for (const m of reports) { reported.add(m.id ?? m); if (reported.size > 200) reported.delete(reported.values().next().value); }
+    if (reports.length > 0) texts.push(NOT_VERIFIED_NOTE);
     return texts.length === 0 ? decision : { ...decision, messages: [...decision.messages, ...texts.map(guardMessage)] };
   });
-  ctx.effect?.(() => () => { notes.clear(); noted.clear(); calls.clear(); denials.clear(); }, 'dsh-composer-plus: assistant reply guards');
+  ctx.effect?.(() => () => { notes.clear(); noted.clear(); calls.clear(); denials.clear(); reported.clear(); }, 'dsh-composer-plus: assistant reply guards');
 }
 
 /* Assistant to-do list: the tasks that the user has in mind, in the assistant chat. The user does an item of owner "user"
