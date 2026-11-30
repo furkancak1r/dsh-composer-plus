@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { apply, damonPushWords, quietRun, quietReply, quietTurn, runReply, statusTasks, ASSISTANT_STATUS_PATH, ASSISTANT_SWITCH_PATH, MOBILE_PATH, UNREAD_PATH, ROLLBACK_SOURCE } from '../index.js';
+import { apply, damonPushWords, lastReply, quietRun, quietReply, quietTurn, runReply, statusTasks, ASSISTANT_STATUS_PATH, ASSISTANT_SWITCH_PATH, MOBILE_PATH, UNREAD_PATH, ROLLBACK_SOURCE } from '../index.js';
 
 const table = JSON.parse(readFileSync(new URL('./fixtures/quiet-replies.json', import.meta.url), 'utf8')).cases;
 const src = readFileSync(new URL('../client.js', import.meta.url), 'utf8');
@@ -226,6 +226,8 @@ for (const { blocks, kept } of JSON.parse(readFileSync(new URL('./fixtures/repea
     { seq: 2, type: 'assistant/message', data: { message: { content: blocks.map(block) } } }, { seq: 3, type: 'turn/end', data: { reason: { kind: 'completed' } } }];
   assert.equal(runReply(events), quiet ? '' : text, `Host runReply: ${label}`);
   assert.equal(quietRun(events), quiet, `Host quietRun: ${label}`);
+  // Review 5 (P3): lastReply (the push of another chat, Assistant news' approval sentence, the waiting state) too.
+  assert.equal(lastReply(events), text, `Host lastReply: ${label}`);
   const nodes = new Map([['note', { key: 'note', kind: 'context', location: { kind: 'step', turn: { turn: 1 } }, data: { source: { kind: 'composer-plus-assistant-news' } } }],
     ['s0', { key: 's0', kind: 'assistant-step', data: { turn: 1, step: 1, blocks: blocks.map(block).map((b) => ({ kind: b.type, text: b.text })) } }]]);
   assert.equal(newsRowKeys({ nodes }).includes('note'), quiet, `client quietStep: ${label}`);

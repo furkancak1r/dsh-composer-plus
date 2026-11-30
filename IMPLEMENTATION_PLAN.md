@@ -83,8 +83,21 @@ agent). Not in scope: live copy, release, tag, npm publish, DSH restart, other r
   verb, code target forms, live copy update verbs, version number) and `assistantReplyCards` (readers of the text once,
   the shared table) now describe the code; `npm run build:readme`, `build-docs --check` exit 0.
 
+## 2026-11-30 merge and review 5
+- Merge c5749129: origin/main 8ca1ed48, 4 conflicts resolved by hand with the edit tool (tether/FEATURES.md and
+  docs/features.json: the assistantReplyCards row and llms text keep both sides; Core.swift: dropRepeatedText with the
+  interrupted flag; llms.txt from `npm run build:readme`). `npm test` exit 0 on c5749129 (a first run failed once in
+  test/unread.test.mjs:106, a timing test that the merge does not touch; 5 runs alone and the full rerun passed).
+- Review 5 (separate subagent, on c5749129: P0 0, P1 0, P2 0, P3 2, P4 3; the merge resolution lost nothing):
+  - Fixed: lastReply reads two identical text blocks once (onceText); a participle (-An, -mIş) before another word in
+    an SQL step does not count as a write; grup, ekip, kayıp, kulüp end no SQL step; this plan record.
+  - Version number rule (P4, after Furkan's typed approval of 2026-11-30): a version is three parts of at most 3 digits
+    and not two parts of exactly 3 digits, so a date (30.11.2026, 1.12.2026), an IP address (192.168.2.245, 10.0.0.1)
+    and a thousands number (1.000.000) are no release; 1.34.0, v0.2.3-alpha.1, 0.2.2-rc.5 still are. Tether has no copy
+    of this rule. Test rows in test/approve-button.test.mjs: red on the old rule (5 of 7 wrong rows), green now.
+
 ## Open
-- Merge origin/main into the branch, `npm test`, review-guard rounds until no P1/P2, then merge into main and push.
+- Review rounds until no P1/P2, then merge into main (--no-ff) and push; CI.
 
 ## Last checkpoint (2026-11-27 ~19:40, first commit of this branch)
 - Last passing: `npm test` exit 0 (scripts/test.mjs, empty DSH_HOME/HOME); `node scripts/build-docs.mjs --check` exit 0;

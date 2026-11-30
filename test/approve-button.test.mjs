@@ -228,7 +228,9 @@ const SQL_NOTE = 'Composer Plus → Approve button: your last `onay` block names
 for (const s of ["Onaylıyorum: E2E Operatör hesabı promes-test'te tek satır SQL ile aktif edilip testler çalışsın (canlı değil).", 'Onaylıyorum: test veritabanında sql ile iki satır silinsin.',
   "Onaylıyorum: test kaydı SQL'le düzeltilsin.", 'Onaylıyorum: stok SQL üzerinden güncellensin (canlı değil).',
   // Review 4 (P2): only a write verb near SQL counts, also a word that starts like a read ("okul").
-  'Onaylıyorum: SQL ile okul kaydı silinsin.', 'Onaylıyorum: SQL ile yeni satır INSERT edilsin.', 'Onaylıyorum: SQL ile kullanıcı pasife alınsın.']) {
+  'Onaylıyorum: SQL ile okul kaydı silinsin.', 'Onaylıyorum: SQL ile yeni satır INSERT edilsin.', 'Onaylıyorum: SQL ile kullanıcı pasife alınsın.',
+  // Review 5 (P4): grup, ekip and kayıp are nouns, not converbs; a participle before the last word does not hide its verb.
+  'Onaylıyorum: SQL ile grup kodu güncellensin.', 'Onaylıyorum: SQL ile ekip kaydı silinsin.', 'Onaylıyorum: SQL ile silinen satırlar geri eklensin.']) {
   assert.deepEqual(sentences(block(s)), [s], `the button stays: ${s}`);
   assert.equal(approveRuleNote(s), SQL_NOTE, `an SQL write: ${s}`);
 }
@@ -248,7 +250,10 @@ for (const s of ["Onaylıyorum: promes-test'te salt okunur SQL ile hesap durumu 
   'Onaylıyorum: SQL ile aktif kayıtlar sayılsın.', 'Onaylıyorum: SQL ile mail ekleri sayılsın, rapor dosyaya yazılsın.',
   // Review 4 (P3): more code target forms.
   "Onaylıyorum: SQL ile kayıt güncelleyen fix/x dalını main'e al.", "Onaylıyorum: SQL ile stok yazan düzeltme main'e birleştirilsin (canlı değil).",
-  'Onaylıyorum: SQL ile stok güncelleyen fix/stok dalını test et (canlı değil).'])
+  'Onaylıyorum: SQL ile stok güncelleyen fix/stok dalını test et (canlı değil).',
+  // Review 5 (P3): a participle (-An, -mIş) before another word names the rows of a read.
+  'Onaylıyorum: SQL ile dün eklenen kayıtlar sayılsın.', 'Onaylıyorum: SQL ile silinmiş kayıtlar listelensin.',
+  'Onaylıyorum: SQL ile güncellenen satırlar kontrol edilsin.', 'Onaylıyorum: SQL ile yazılmış rapor sorgusu çalıştırılsın.'])
   assert.equal(approveRuleNote(s), undefined, `read only or not SQL: ${s}`);
 // A Composer Plus live copy without a release (the owner's rule, 2026-11-27 10:49).
 const COPY_NOTE = 'Composer Plus → Approve button: your last `onay` block names the Composer Plus live copy but no release. The owner\'s rule (2026-11-27): each Composer Plus live copy update also gets a release (GitHub release and npm publish). Add the release to the same block, or write in one sentence why it is not possible.';
@@ -274,6 +279,18 @@ for (const s of ['Onaylıyorum: Composer Plus canlı kopyası güncellensin ve 1
   // Review 4 (P3): a version number is the release.
   "Onaylıyorum: Composer Plus canlı kopyası 1.34.0'a güncellensin.", 'Onaylıyorum: Composer Plus canlı kopyası v1.34.0 ile güncellensin.'])
   assert.equal(approveRuleNote(s), undefined, `a release, not live, or not Composer Plus: ${s}`);
+// Review 5 (P4): a date, an IP address, a commit SHA or a thousands number is no version number; a real version still is.
+// All wrong rows at once.
+assert.deepEqual(['Onaylıyorum: Composer Plus canlı kopyası 30.11.2026 tarihinde güncellensin.',
+  'Onaylıyorum: Composer Plus canlı kopyası 1.000.000 satırlık log ile güncellensin.',
+  'Onaylıyorum: Composer Plus canlı kopyası 1.12.2026 günü güncellensin.', 'Onaylıyorum: Composer Plus canlı kopyası 2026-11-30 günü güncellensin.',
+  'Onaylıyorum: Composer Plus canlı kopyası 192.168.2.245 makinesinde güncellensin.', 'Onaylıyorum: Composer Plus canlı kopyası 10.0.0.1 üzerinde güncellensin.',
+  "Onaylıyorum: 30.11.2026'da Composer Plus canlı kopyası 192.168.2.19 üzerinde main 8ca1ed48 ile güncellensin."].filter((s) => approveRuleNote(s) !== COPY_NOTE), [],
+  'a date, an IP or a SHA is no release');
+assert.deepEqual(['Onaylıyorum: Composer Plus canlı kopyası 30.11.2026 tarihinde v0.2.3-alpha.1 ile güncellensin.',
+  'Onaylıyorum: Composer Plus canlı kopyası 192.168.2.245 üzerinde 1.35.0 ile güncellensin.',
+  'Onaylıyorum: Composer Plus canlı kopyası 2026-11-30 günü güncellensin: 1.35.0.', 'Onaylıyorum: Composer Plus canlı kopyası 0.2.2-rc.5 ile güncellensin.'
+].filter((s) => approveRuleNote(s) !== undefined), [], 'a version next to a date or an IP is the release');
 // A hold word still wins: its note comes first.
 assert.match(approveRuleNote('Onaylıyorum: Composer Plus canlı kopyası güncellensin, SQL ile kayıt iptal edilsin.'), /has "iptal/, 'the hold word note first');
 
