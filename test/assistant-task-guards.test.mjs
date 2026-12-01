@@ -76,7 +76,12 @@ const emit = (agent, type, data = {}) => {
 const turn = (agent, rpcId) => { emit(agent, 'turn/start'); emit(agent, 'user/message', { content: [{ type: 'text', text: 'go' }], source: { kind: 'user', rpcId } }); };
 const LINES = ['When Auto review refuses a call, stop that step, do not try it in another way, and do not write its content to memory, a plan file or another file.',
   "Do not guess. Verify each claim with evidence. If you cannot verify a claim, write 'not verified' and the missing evidence.",
-  'Do not use /tmp for work files. Use ~/Library/Caches/<task name> and delete only the files that you created there.'];
+  // Error review of 2026-12-01 (G6a): a test log written to ~/Library/Caches was denied as a forbidden trial.
+  'Do not use /tmp for work files. Keep work files in ~/Library/Caches/<task name>, run no script from there, and delete only the files that you created there. Read test output in the terminal: do not write it to a log file.',
+  // G6b: an agent tried `|| true` on the ZTEST gate, another removed vault guard rows.
+  "Never weaken a safety gate (ZTEST gate, vault guard, permission check) in its code, not even for a moment for a mutant test, unless the user's approval names that temporary change. Prove a test with a test input or a test copy.",
+  // G6c: three commits with `git add -A` were denied (15:46 twice, 16:48).
+  'Commit only with an explicit file list after `git branch --show-current` shows the task branch. Do not use `git add -A` or `git add .`.'];
 const as = { agent: damon };
 
 // The assistant gives s-web a task; dsh runs it as a new turn with the request id (a delegated turn). s-other: a turn
@@ -86,9 +91,10 @@ turn(web, prompts.at(-1).requestId);
 turn(other, 'typed-1');
 
 await check('item 3: chat_send and chat_new append the fixed task lines once', async () => {
-  assert.equal(prompts.at(-1).content[0].text, `Fix the footer.\n\n${LINES.join('\n')}`, 'chat_send: the three lines');
+  assert.deepEqual(host.TASK_LINES, LINES, 'the fixed lines');
+  assert.equal(prompts.at(-1).content[0].text, `Fix the footer.\n\n${LINES.join('\n')}`, 'chat_send: the fixed lines');
   await damon.registered.get('chat_send').execute({ chat_id: 's-other', text: `Fix the header.\n\n${LINES[0]}` }, as);
-  assert.equal(prompts.at(-1).content[0].text, `Fix the header.\n\n${LINES[0]}\n\n${LINES[1]}\n${LINES[2]}`, 'a line that the text has is not added again');
+  assert.equal(prompts.at(-1).content[0].text, `Fix the header.\n\n${LINES[0]}\n\n${LINES.slice(1).join('\n')}`, 'a line that the text has is not added again');
   await damon.registered.get('chat_send').execute({ chat_id: 's-other', text: `Fix it.\n${LINES.join('\n')}` }, as);
   assert.equal(prompts.at(-1).content[0].text, `Fix it.\n${LINES.join('\n')}`, 'a text with every line goes as typed');
   assert.match(await damon.registered.get('chat_new').execute({ project: 'acme-web', text: 'Start the report.' }, as), /Started a new chat \(s-new-1\)/);

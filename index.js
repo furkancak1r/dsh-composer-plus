@@ -10517,11 +10517,15 @@ export const MERGE_MAIN_LINES = {
 export const MERGE_MAIN_PARAM = { type: 'string', enum: Object.keys(MERGE_MAIN_LINES),
   description: 'When the text mentions a merge or push into main: "none" if the task must not merge into main, "after_review" if it must (this needs a review-guard skill). Each adds one fixed line to the text; do not add a merge step that the user did not ask for.' };
 /** The lines that chat_send and chat_new append to each task text that does not have them (error review of 2026-11-30:
- * some branch tasks missed the first line; Auto review refusals were retried, and work files went to /tmp). */
+ * some branch tasks missed the first line; Auto review refusals were retried, and work files went to /tmp). Error review
+ * of 2026-12-01: a test log written to ~/Library/Caches was denied as a forbidden trial; agents weakened the ZTEST gate
+ * and the vault guard for a mutant test; three `git add -A` commits were denied. */
 export const TASK_LINES = [
   'When Auto review refuses a call, stop that step, do not try it in another way, and do not write its content to memory, a plan file or another file.',
   "Do not guess. Verify each claim with evidence. If you cannot verify a claim, write 'not verified' and the missing evidence.",
-  'Do not use /tmp for work files. Use ~/Library/Caches/<task name> and delete only the files that you created there.',
+  'Do not use /tmp for work files. Keep work files in ~/Library/Caches/<task name>, run no script from there, and delete only the files that you created there. Read test output in the terminal: do not write it to a log file.',
+  "Never weaken a safety gate (ZTEST gate, vault guard, permission check) in its code, not even for a moment for a mutant test, unless the user's approval names that temporary change. Prove a test with a test input or a test copy.",
+  'Commit only with an explicit file list after `git branch --show-current` shows the task branch. Do not use `git add -A` or `git add .`.',
 ];
 /** `text` with the TASK_LINES that it does not have, in one block at its end. `typed`: the text that the caller gave
  * (before the merge_main line), for the count of the refusal when the result would be longer than ASSISTANT_LIMITS.text. */
