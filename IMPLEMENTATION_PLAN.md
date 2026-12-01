@@ -6747,3 +6747,18 @@ client.js:4951). Two cards need two dsh nodes with the same seq; dsh keys its no
 - Open steps: review round 5 (round 4 had a P2) until a round has no P1/P2; plan commit; branch push and its CI; git
   fetch and a merge of origin/main when it moved; npm test; main merge --no-ff, push, main CI. Leave
   ~/Library/Caches/cp-hata-30-11 (Damon asks Furkan about it).
+
+## Review round 5 (review-guard-r5, separate subagent, default model, head 4bfcbbec; 2026-12-01 10:1x)
+- Result: P0 0, P1 0, P2 0, P3 0, P4 1. It checked the round-4 code as correct (decision() inside store.change, the
+  inbox fold, the 12-hour window, the item 11 table).
+- P4 the memory section of a delegated turn said "do not call memory_remember" and still had two lines that ask for
+  memory_remember (replace/forget, topic): fixed in 853e52a9 (Damon's subagent, Furkan's typed approval of 2026-12-01):
+  the two lines show only when `saves = subagent || !delegated`. Rows: no such line in the delegated chat; another chat
+  and the assistant chat keep both lines. The test row was red before the fix (item 1 FAIL).
+- Last passing: `node test/assistant-task-guards.test.mjs` 7/7 ok on 853e52a9 (2026-12-01 10:2x, this chat); `npm test`
+  exit 0 on 853e52a9 (Damon's subagent report, with build-locales and build-docs --check).
+
+## CHECKPOINT 2026-12-01 10:2x (after 853e52a9)
+- Open steps: review round 6 on the final diff (separate subagent, default model; security change: repeat until a round
+  has no P1/P2; new code fixes need a new approval); branch push and its CI; git fetch and a merge of origin/main when it
+  moved; npm test; main merge --no-ff, push, main CI. No commit on the branch after the merge.
