@@ -10104,6 +10104,8 @@ export const APPROVAL_HOLD = new RegExp(String.raw`(?<![\p{L}\p{N}])(?:(?<!\p{L}
  * when AUTO_REVIEW_PLUGIN names it. */
 export const APPROVAL_STOP = /(?<![\p{L}\p{N}])(dur|durdur\p{L}*|durun|bekle|bekleyelim|iptal\p{L}*|yapma|etme|kurma|yayınlama|gönderme|silme|atma|başlatma|\p{L}+m[ae]y(?:ın|in|alım|elim)|\p{L}+m[ae]s[ıi]n|ertele\p{L}*|vazgeç\p{L}*|geri al\p{L}*|geri çek\p{L}*|bırak|hayır|kalsın|yok|gerek yok|onay vermedim|onaylamıyorum|stop|cancel|do not|don't)(?![\p{L}\p{N}])/u;
 const stopWordOf = (text) => { const t = text.normalize('NFC').trim().replace(/\s+/g, ' '); return (APPROVAL_STOP.exec(t.toLocaleLowerCase('tr')) ?? APPROVAL_STOP.exec(t.toLowerCase()))?.[0]; };
+/** A to-do text that the Kararlar dialog shows as a decision without options: client.js DECISION_TEXT after its foldLive. */
+const decisionText = (text) => /^(?:karar ver|decide)\b|karar ver\s*:/u.test(String(text ?? '').normalize('NFC').toLocaleLowerCase('tr').replace(/ı/g, 'i').replace(/ş/g, 's').replace(/ğ/g, 'g').trim());
 /** The not-live scope phrases of an approval, on the folded text: "canlı değil", "(canlı) deploy ayrı onayla", "yalnız yerel".
  * They are taken out before the live word and the deploy checks (review 2: every approval names its scope). */
 export const APPROVAL_SCOPE_OFF = /canli\p{L}* +değil|(?:canli\p{L}* +)?deploy\p{L}*(?:['’]\p{L}+)? +ayri +onay\p{L}*|yalniz +yerel/gu;
@@ -10569,9 +10571,12 @@ const RELAY_FIELDS = Object.freeze({ __proto__: null, chat_send: 'text', chat_ne
  * - a later typed message with a word of APPROVAL_STOP refuses the relay: Auto review marks such an approval "NOT
  *   VERIFIED, POSSIBLE REVOKE" and denies the step (10 denials on 2026-11-30 after "ellemek yok", "kapatmasın", "gerek
  *   yok" and a decision answer "Böyle kalsın"). The way out: the user types a new approval sentence, and the assistant
- *   relays that one. A stop word in the matched message itself keeps the earlier rule (it passes).
- *   ponytail: only typed messages count as later messages (also an Approve button click and a Kararlar answer, which
- *   are typed messages); dsh question-card answers are not read here, and Auto review in the other chat stays the gate. */
+ *   relays that one. A stop word in the matched message itself keeps the earlier rule (it passes). Any stop word counts,
+ *   also one about another subject ("sorun yok"; review 3: the owner's rule Ö54 of the error review asks for a new
+ *   approval then, because Auto review denied relays after such words).
+ *   ponytail: only typed messages count as later messages (also an Approve button click, a Kararlar answer and a typed
+ *   prompt that still waits in the inbox); dsh question-card answers are not read here, and Auto review in the other
+ *   chat stays the gate. */
 export function relayRefusal(text, events, inherited = 0, now = Date.now(), zone) {
   if (looseRelay(String(text ?? ''))) return 'Composer Plus → Assistant: this text relays an approval, but not in the form that Auto review reads as a relayed approval, so Auto review in the other chat denies its step. Write the approval in this form (put the sentence on one line, word for word, and nothing after the closing quote): <Name>\'s approval (exact text, typed by <Name> in the Assistant chat on YYYY-MM-DD): "<sentence>". The time is optional. When the text relays no approval (for example a task that names an approval or a deploy line), write it without "exact text" on the line of "approval", "approved" or "deploy line" and on the next line, for example "the same text"; relay a request as <Name>\'s request (exact text, YYYY-MM-DD): "<sentence>".';
   const fold = (s) => String(s ?? '').normalize('NFC').replace(/\s+/g, ' ').trim();
@@ -10582,7 +10587,21 @@ export function relayRefusal(text, events, inherited = 0, now = Date.now(), zone
   const from = own.findIndex((e) => Number.isFinite(e?.time) && e.time >= now - RELAY_WINDOW_MS);
   const recent = from < 0 ? [] : own.slice(from);
   const gone = withdrawn(recent);
-  const typed = recent.filter((e) => e?.type === 'user/message' && typedPrompt(e.data) && !gone(e.seq)).map((e) => ({ time: e.time, text: fold(textBlocks(e.data?.content)), human: humanPrompt(e.data?.source) }));
+  // As Auto review's typedIn (review 3): a prompt's time is the time it entered the inbox (dsh logs a queued prompt only
+  // when a turn takes it), and a prompt that still waits in the inbox counts too.
+  const first = new Map(); const queues = new Map();
+  for (const e of own) {
+    const d = e?.type === 'agent/inbox/spliced' ? e.data : undefined;
+    if (!Array.isArray(d?.inserted) || !Number.isFinite(e.time)) continue;
+    for (const i of d.inserted) { const rpc = i?.source?.rpcId; if (typeof rpc === 'string' && !(first.get(rpc) <= e.time)) first.set(rpc, e.time); }
+    queues.set(d.target, (queues.get(d.target) ?? []).toSpliced(Number.isSafeInteger(d.start) ? d.start : 0, Number.isSafeInteger(d.removedCount) ? d.removedCount : 0, ...d.inserted.map((item) => ({ item, time: e.time }))));
+  }
+  const entry = (m, time) => ({ time: Math.min(time, first.get(m.source.rpcId) ?? Infinity), text: fold(textBlocks(m.content)), human: humanPrompt(m.source) });
+  const logged = recent.filter((e) => e?.type === 'user/message' && typedPrompt(e.data) && !gone(e.seq));
+  const ids = new Set(logged.map((e) => e.data.source.rpcId));
+  const typed = [...logged.map((e) => entry(e.data, e.time)),
+    ...[...queues.values()].flat().filter(({ item, time }) => typedPrompt(item) && !ids.has(item.source.rpcId) && time >= now - RELAY_WINDOW_MS).map(({ item, time }) => entry(item, time))]
+    .sort((a, b) => a.time - b.time);
   const clock = new Intl.DateTimeFormat('en-GB', { ...(zone === undefined ? {} : { timeZone: zone }), hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
   for (const { quote, clock: said } of relays) {
     const at = typed.findLastIndex((t) => t.text.includes(quote));
@@ -12826,11 +12845,10 @@ const RUNNER_VALUE = [
   [/^(?:ruby|perl)$/, /^-[IrM]$/],
   [/^(?:pwsh|powershell)$/, /^(?:--?|\/)(?:executionpolicy|ep|ex|workingdirectory|wd|windowstyle|w|outputformat|of|o|inputformat|if|in|configurationname|config|settingsfile|settings)$/i],
 ];
-const RUN_WRAPPERS = new Set(['env', 'sudo', 'command', 'exec', 'nice', 'nohup', 'time']);
+const RUN_WRAPPERS = new Set(['env', 'sudo', 'command', 'exec', 'nice', 'nohup', 'time', 'timeout']);
 /** The options of a wrapper that take the next word as their value (review 1: `sudo -u bob node …` read bob as the command). */
-const WRAPPER_VALUE = { sudo: /^-[ugpCDhrRTU]$/, env: /^-[uCS]$/, nice: /^-n$/, exec: /^-a$/ };
+const WRAPPER_VALUE = { sudo: /^-[ugpCDhrRTU]$/, env: /^-[uCS]$/, nice: /^-n$/, exec: /^-a$/, timeout: /^-[sk]$/ };
 const realOr = (path) => { try { return realpathSync(path); } catch { return path; } };
-const insidePath = (path, root) => path === root || path.startsWith(root.endsWith(sep) ? root : root + sep);
 const homeWord = (word) => word.replace(/^(?:~|\$HOME|\$\{HOME\})(?=\/|$)/, homedir()).replace(/^(?:\$TMPDIR|\$\{TMPDIR\})(?=\/|$)/, tmpdir());
 /** The script path that `command` (a bash or pwsh text) runs from a scratch folder (~/Library/Caches, /tmp, /var/tmp, the
  * system temp folder, also as $TMPDIR) outside `folder` (the chat's folder), or undefined. A relative path starts at `base`
@@ -12851,6 +12869,7 @@ export function scratchScript(command, base, folder, pwsh = false) {
       const w = words[k];
       if (k > 0 && w.startsWith('-')) { k += WRAPPER_VALUE[wrapper]?.test(w) ? 2 : 1; continue; }
       if (RUN_WRAPPERS.has(commandName(w))) { wrapper = commandName(w); k += 1; continue; }
+      if (wrapper === 'timeout' && /^\d+(?:\.\d+)?[smhd]?$/.test(w)) { k += 1; continue; } // its duration (review 3)
       if (/^[A-Za-z_]\w*=/.test(w)) { k += 1; continue; }
       break;
     }
@@ -12870,8 +12889,8 @@ export function scratchScript(command, base, folder, pwsh = false) {
     } else if (words[k].includes('/')) script = words[k];
     if (script === undefined || script === '') continue;
     const full = resolve(at, homeWord(script)); const real = realOr(full);
-    if (own.some((f) => insidePath(full, f) || insidePath(real, f))) continue;
-    if (roots.some((r) => insidePath(full, r) || insidePath(real, r))) return full;
+    if (own.some((f) => inside(full, f) || inside(real, f))) continue;
+    if (roots.some((r) => inside(full, r) || inside(real, r))) return full;
   }
   return undefined;
 }
@@ -13151,8 +13170,10 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
         if (id === undefined) throw refused('This tool works only in the Composer Plus assistant chat.', 403);
         // Error review of 2026-11-30 (16:48): the answer "Karar: <item> → Böyle kalsın…" is the user's message, and its stop
         // word made Auto review read later relays of earlier approvals as a possible revoke. The decision text and its options
-        // go into that message, so neither may have a word of APPROVAL_STOP.
-        if (Array.isArray(args?.options) && args.options.length > 0) {
+        // go into that message, so neither may have a word of APPROVAL_STOP. Review 3: the Kararlar dialog also shows an item
+        // without options as a decision when its text reads as one (client.js isDecision), and its free answer goes the same way.
+        // ponytail: a note's Done answer ("Note done: <item>") is not checked, so the assistant's notes keep their words.
+        if ((Array.isArray(args?.options) && args.options.length > 0) || decisionText(args?.text)) {
           const inText = typeof args?.text === 'string' ? stopWordOf(args.text) : undefined;
           if (inText !== undefined) throw refused(`The decision text has the stop word "${inText}": the answer comes back as the user's message with this text, and Auto review then reads later relayed approvals as a possible revoke. Write the text with other words.`);
           const word = args.options.map((o) => (typeof o === 'string' ? stopWordOf(o) : undefined)).find((w) => w !== undefined);

@@ -180,6 +180,9 @@ await check('item 11: real approvals of 2026-11-30 (table)', async () => {
   // server prompt (an outage note), which Auto review does not count as a later human message.
   const msg = (seq, text, ago, server = false) => ({ seq, type: 'user/message', time: T - ago * 60000, data: { content: [{ type: 'text', text }],
     source: server ? { kind: 'user', rpcId: `composer-plus-outage-${seq}` } : { kind: 'user', rpcId: randomUUID(), clientTimeZone: 'Europe/Istanbul' } } });
+  // The same prompt while it waits in the chat's inbox (dsh logs its user/message only when the turn takes it).
+  const queued = (seq, text, ago, server = false) => { const { data } = msg(seq, text, ago, server);
+    return { seq, type: 'agent/inbox/spliced', time: T - ago * 60000, data: { target: 'next-step', start: 0, removedCount: 0, inserted: [{ id: `q-${seq}`, ...data }] } }; };
   const head = (at) => `Furkan's approval (exact text, typed by Furkan in the Assistant chat on 2026-11-30${at === undefined ? '' : ` at ${at}`}): `;
   const TASK = "Onaylıyorum (canlı değil): yalnız yerel commit ile hizmet çağrısına SAP'deki bütün yazılabilen alanlar Promes ve ProsoLocal dallarında eklensin (yazım yalnız DI API) ve Auto review kasa korumasındaki altı bulgu düzeltmesi (Gizli araması dahil) bitsin, main dala elle alınsın; Composer Plus 30.11 korumaları tamamlansın, onlar ve Promes hazırlık kontrolü dalı review temizse main'e push edilsin; 30.11 kural önerileri Damon kurallarına yazılsın; hepsinde test ve ayrı review";
   const REPORT = "Onaylıyorum (canlı değil): Composer Plus'ta 30.11 hata incelemesi dalındaki korumalar (aktarım ön kontrolü, ret sonrası dosya kilidi, görev satırları, CI ve plan satırı) dalda tamamlansın, testler çalışsın, ayrı review temizse main'e push edilsin; Promes hazırlık kontrolü dalı main'e alınıp push edilsin; 30.11 hata incelemesinin kural önerileri Damon kurallarına yazılsın";
@@ -200,6 +203,14 @@ await check('item 11: real approvals of 2026-11-30 (table)', async () => {
     ['the outage note after the approval', TASK, undefined, [msg(1, TASK, 40), msg(2, host.OUTAGE_NOTES.en, 30, true)], undefined],
     ['a Tether message (Swift UUID) with a stop word', TASK, undefined, [msg(1, TASK, 40), { ...msg(2, 'bunu yapma', 30), data: { content: [{ type: 'text', text: 'bunu yapma' }], source: { kind: 'user', rpcId: randomUUID().toUpperCase() } } }], revoke('22:00', 'yapma')],
     ['12:40 relayed as "at about 12:45"', TASK, 'about 22:33', [msg(1, TASK, 2)], 'Composer Plus → Assistant: The time in the approval header (22:33) is not the time of the typed message (22:28). Write the time of the typed message, or leave the time out.'],
+    // Review 3 (P3, decided: Ö54 of the error review): a stop word about another subject counts too. Auto review denied
+    // relays after such words 10 times on 2026-11-30 ("ellemek yok" was about AI work, "gerek yok" about arrow marks).
+    ['a stop word about another subject', TASK, undefined, [msg(1, TASK, 40), msg(2, 'tamam, sorun yok', 30)], revoke('22:00', 'yok')],
+    // Review 3 (P4): a typed prompt that still waits in the chat's inbox is a later message for Auto review (its typedIn).
+    ['a later prompt that waits in the queue', TASK, undefined, [msg(1, TASK, 40), queued(2, 'bekle', 1)], revoke('22:29', 'bekle')],
+    ['a queued prompt from before the approval', TASK, undefined, [queued(1, 'eski iş yok', 50), msg(2, TASK, 40)], undefined],
+    ['a queued prompt that the user took out of the queue', TASK, undefined, [msg(1, TASK, 40), queued(2, 'bekle', 30), { seq: 3, type: 'agent/inbox/spliced', time: T - 29 * 60000, data: { target: 'next-step', start: 0, removedCount: 1, inserted: [] } }], undefined],
+    ['a queued server prompt (outage note)', TASK, undefined, [msg(1, TASK, 40), queued(2, host.OUTAGE_NOTES.en, 1, true)], undefined],
   ];
   for (const [name, quote, at, log, want] of rows) assert.equal(host.relayRefusal(`${head(at)}"${quote}"`, log, 0, T, 'Europe/Istanbul'), want, name);
 });
@@ -217,7 +228,7 @@ await check('item 7: no script outside the repository in a delegated turn', asyn
   // Review 1 (P3, rule 13): the script where the shell takes it, source and ., $TMPDIR, the value of a wrapper option.
   for (const command of ['source /tmp/x.sh', '. /tmp/x.sh', 'node $TMPDIR/x.mjs', 'node ${TMPDIR}/x.mjs', 'sudo -u bob node /tmp/x.mjs', 'env -u X node /tmp/x.mjs',
     "bash -c -x 'node /tmp/p.mjs'", "bash -c -- 'node /tmp/p.mjs'", "bash -o pipefail -c 'node /tmp/p.mjs'", 'bash -o pipefail /tmp/p.sh', 'python3 -W ignore /tmp/p.py', 'node -r dotenv/config /tmp/p.mjs',
-    'deno run --allow-read /tmp/d.ts', 'bun run /tmp/b.ts']) {
+    'deno run --allow-read /tmp/d.ts', 'bun run /tmp/b.ts', 'timeout 60 node /tmp/p.mjs', 'timeout -s KILL 5s node ~/Library/Caches/cp-probe/p.mjs', 'timeout -k 1m 2.5m python3 /tmp/p.py']) {
     assert.deepEqual(await bash(command), { kind: 'deny', reason: want }, command);
   }
   for (const command of ["pwsh -c '& /tmp/p.ps1'", "pwsh -co 'node /tmp/p.mjs'", "pwsh --command 'node /tmp/p.mjs'", "pwsh /c 'node /tmp/p.mjs'", "pwsh -cwa 'node /tmp/p.mjs'"]) {
@@ -226,7 +237,7 @@ await check('item 7: no script outside the repository in a delegated turn', asyn
   assert.deepEqual(await pre({ name: 'pwsh', agent: web, arguments: { command: 'node /tmp/p.mjs' } }), { kind: 'deny', reason: want }, 'the pwsh tool');
   for (const command of ['node test.mjs', 'node e2e/services.js check', 'npm test', 'node scripts/test.mjs', `node ${join(repo, 'test', 'x.test.mjs')}`,
     'cat ~/Library/Caches/cp-probe/probe-sub.mjs', 'ls ~/Library/Caches/cp-probe', 'node -e "console.log(1)"', 'git log --grep node /tmp/x', 'rm /tmp/x.log',
-    'node test/x.test.mjs > /tmp/out.log', 'git -C /tmp/r status']) {
+    'node test/x.test.mjs > /tmp/out.log', 'git -C /tmp/r status', 'timeout 60 npm test', 'timeout 60 node scripts/test.mjs']) {
     assert.equal((await bash(command)).kind, 'allow', command);
   }
   // Review 1 (P2): inline code in a scratch workdir (the task lines send work files there) runs no script file.
@@ -258,6 +269,16 @@ await check('item 9: no stop word in a decision option', async () => {
     (e) => e.message === 'An option label has the stop word "kalsın": the answer comes back as the user\'s message, and Auto review then reads later relayed approvals as a possible revoke. Write the option with other words (for example "Aynen devam" instead of "Böyle kalsın").');
   await assert.rejects(add(['Evet', 'Hayır']), /stop word "hayır"/, 'hayır');
   assert.match(await add(['Aynen devam (Önerilen)', 'Kartı değiştir']), /^Added [0-9a-f]{8} \(owner user, 2 options\)/, 'options without a stop word');
+  // Review 3 (P3): the Kararlar dialog shows a text that starts with "Karar ver" / "Decide" or has "karar ver:" as a
+  // decision without options too (client.js isDecision), and its answer "Karar: <text> → <answer>" is the user's message.
+  const note = (text) => damon.registered.get('todo_list_add').execute({ text }, as);
+  for (const [text, word] of [['Karar ver: eski PR dalı kalsın mı?', 'kalsın'], ['KARAR VER: eski dal silinsin mi, yoksa iptal mi?', 'iptal'], ['Decide: merge now or do not merge', 'do not'],
+    ['Promes için karar ver: test sunucusu kalsın mı?', 'kalsın']]) {
+    await assert.rejects(note(text), (e) => e.message.startsWith(`The decision text has the stop word "${word}"`), text);
+  }
+  // Not a decision: the assistant's own notes keep their words (a guard must not block its tools).
+  assert.match(await note('Senden: Promes test ortamında servis yok, kontrol et'), /^Added [0-9a-f]{8} \(owner user\)/, 'a note that is no decision');
+  assert.match(await note('Kararı ver diye hatırlat: rapor yok'), /^Added [0-9a-f]{8}/, '"Kararı ver" is no decision text');
 });
 
 await check('items 4 and 10: the after_review merge line', async () => {
