@@ -6773,8 +6773,7 @@ commit. No push, no merge into main, no live copy, no DSH or AIProxy restart.
 - On c1dcea05: `npm test` exit 0; `TMPDIR=$PWD/build/t PLAYWRIGHT=… node test/browser-process-flow-tab.mjs <0.2.2-rc.5>
   <0.2.0-rc.2> <0.2.1-rc.2>`: PASS x3.
 
-## Review 5 (review-guard-5, separate subagent, default model, c1dcea05 against origin/main 43cba245): P1 0, P2 0,
-## P3 0, P4 3; all fixed in the next commit
+## Review 5 (review-guard-5, c1dcea05 against origin/main 43cba245): P1 0, P2 0, P3 0, P4 3; all fixed in 2027c1c8
 - The merge lost nothing from main or from the branch (reviewer: hash and word-diff checks per file); c1dcea05 exactly
   reverses 89a50ff6.
 - P4 this plan: the 13:2x checkpoint was stale (the merge steps were done): this section and the checkpoint below.
@@ -6783,13 +6782,23 @@ commit. No push, no merge into main, no live copy, no DSH or AIProxy restart.
 - P4 locales/de.json: the other German trajectory texts (dsh 0.2.0-rc.2 and 0.2.1-rc.2 take them from our pack) now
   say "Ausführungsverlauf" too: `toolbar.aria`, `toolbar.search`, `history.loadingTrajectory`, `timeline.aria`
   (dsh 0.2.2-rc.5's own German uses "Ausführungsverlauf" in these keys). `npm run build:locales`.
-  `settings.developerTools.description` is a settings text, not the view: unchanged.
+- Checks on 2027c1c8: readme-labels (11796 labels), locale, `build-docs --check` exit 0; `npm test` exit 0.
 
-## Last checkpoint (2026-12-01 14:3x, review 5 fixes)
-- Last passing: `npm test` exit 0 and browser-process-flow-tab PASS x3 on c1dcea05 (see above); review 5 fix checks
-  below this line when they run.
-- Open steps: commit the review 5 fixes; `npm test`; review round 6 (separate subagent) until a round is clean; push the
-  branch (Furkan's approval of 2026-12-01); branch CI on the last commit; if origin/main moved, stop and report; main
+## Review 6 (review-guard-6, 2027c1c8 against origin/main 43cba245): P1 0, P2 0, P3 0, P4 3; all fixed in the next commit
+- P4 locales/de.json `settings.developerTools.description`: it is the switch that shows the Trajectory tab (dsh
+  0.2.2-rc.5 dsh-client-ui-conversation `viewTabs` skips the trajectory tab while `developerTools.enabled` is off), so
+  it now says "Zeigt Ausführungsverlauf, Code-Diffs und alle Agent-Voreinstellungen" (dsh 0.2.2-rc.5's own German:
+  "Zeigt Ausführungsverlauf, Codeunterschiede und alle Agentenvoreinstellungen an"; the Turkish pack names İşlem akışı
+  too). `npm run build:locales`.
+- P4 this plan: the Review 5 heading on one line.
+- P4 this plan: the checkpoint below (2027c1c8 committed, its checks, the commit of this record before the push).
+
+## Last checkpoint (2026-12-01 15:0x, review 6 fixes)
+- Last passing: `npm test` exit 0 on 2027c1c8; browser-process-flow-tab PASS x3 on c1dcea05 (client.js logic unchanged
+  since: 2027c1c8 and the review 6 commit change only texts and the generated LANGUAGE_PACKS).
+- Open steps: commit the review 6 fixes with this record; `npm test`; review round 7 (separate subagent) until a round is
+  clean (a clean round adds only its result line to this record, in one commit before the push); push the branch
+  (Furkan's approval of 2026-12-01); branch CI on the last commit; if origin/main moved, stop and report; main
   checkout: `git status --short` clean, `git merge --no-ff fix/process-flow-tab-switch`, `npm test`,
   `git push origin main`, main CI. No commit on the branch after the main merge.
 

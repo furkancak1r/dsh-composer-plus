@@ -3607,7 +3607,7 @@
     "general.currentVersion": "Aktuelle Version: {version}",
     "developerTools.title": "Programmieransicht anzeigen",
     "developerTools.error": "Speichern fehlgeschlagen. Bitte versuchen Sie es erneut.",
-    "developerTools.description": "Zeigt Trajektorie, Code-Diffs und alle Agent-Voreinstellungen",
+    "developerTools.description": "Zeigt Ausführungsverlauf, Code-Diffs und alle Agent-Voreinstellungen",
     "connection.error": "Getrennt",
     "connection.connecting": "Verbindung wird wiederhergestellt",
     "connection.connected": "Verbunden",
