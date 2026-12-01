@@ -33,7 +33,34 @@ Report: /Users/furkancakir/ai-maintenance/dsh-composer-plus/reports/2026-11-25/r
   - P4-3 dshLoginUrl fixed: index.js takes only an entry with dsh's own rule (dsh-client-remote-connection
     `tokenLoginUrl`, same text in alpha.2 line 1875 and alpha.3 line 1875: same origin and path as the base URL, exactly
     one non-empty `token`). test/mobile-connect.test.mjs: entries of another origin, another path, two tokens and an
-    empty token come first; red on the old rule (got `http://example.test/?token=x`), green now.
+    empty token come first; red on the old rule (got `http://example.test/?token=x`), green now. Commit e627d2f4.
+  - dsh 0.2.3-alpha.3 UI strings (approval 2026-12-01: "… bakım klasöründeki iki dil betiğini olduğu gibi çalıştırsın, dsh'nin
+    yeni arayüz metinleri 11 dile çevrilsin, testler, yalnız bu yerel dala commit …"): `node AUTO/bin/locale-inventory.mjs
+    --merge test/fixtures/locale-en.json AUTO/dsh/0.2.2-rc.5/node_modules AUTO/dsh/0.2.3-alpha.3/node_modules` exit 2
+    (357 new keys, 33 changed texts, 151 keys only in the fixture, kept; summary = reports/2026-12-01/strings.json, same
+    as strings-diff.txt). The REWIND input was not given: ~/.dsh/profiles/desktop/node_modules/dsh-rewind-plugin does not
+    exist now (its keys stay in the fixture). `locale-pack.mjs todo --changed` = 390 keys per language (todo.json);
+    fragments reports/2026-12-01/tr/<lang>.json; `locale-pack.mjs apply` ok for all 11; `npm run build:locales`;
+    `node test/locale.test.mjs`: 11 languages × 6530 strings. One commit for all 11 packs: locale.test fails while one
+    pack misses a fixture key, so a commit per language group cannot pass `npm test`.
+  - Source of the texts (dsh files read with read/grep only, no script): ja, es, fr, de, ru took dsh 0.2.3-alpha.3's own
+    texts for chat.* (12), read-aloud.* (28), forgePanel hosts.* and change.* (33), the pluginManager platform, reason and
+    refresh keys (10), and single keys trajectory record.toolOrderChanged, conversation row.subCalls,
+    row.subCallsOmitted, tool.title.code, deliverables row.inspect, voice-input choicePrompt.download,
+    settings.subagent subagentDefaultModelHint, settings.models retryCodeInvalidToolArguments, liveshare
+    manage.reconnectStopped and dialog.identity.loginWaiting, connectors custom.probePassed, forgePanel
+    diff.restoreFileMenu, desktopOffice loadingEngine, timeline taskControlsHint, cuaPermissions previewNoticeTitle,
+    settings general.group.updates and desktop.channel.unlock.title (ja also the other settings keys). Correction
+    (checked again on 2026-12-01 in the alpha.3 locales.ts files: the pack text equals dsh's text): settings.models
+    keyReplacementPlaceholder for fr, ru and ja (dsh-client-ui-settings-models lines 750, 1102, 398) and
+    pluginRecommendations approveBuilds for fr and ja (dsh-client-ui-plugin-recommendations lines 170, 102) also came
+    from dsh's own texts, not from my own translation. Own translation,
+    not taken from dsh: every other key of ja, es, fr, de, ru; all 390 keys of tr, ko, id, vi, hi; all 390 keys of pt-BR
+    (dsh ships European pt only; some texts adapted from it).
+  - Browser, alpha.2-only FAILs rerun once on alpha.3 and alpha.2 (HEAD e627d2f4, PLAYWRIGHT = Mergen 1.58.0, headless
+    shell 1208): six-features FAIL on both (after "This chat + Hide whitespace, Redo", waitForFunction 15 s,
+    browser-six-features.mjs:228); dismiss-task FAIL on both ("timed out: two failed tasks"); remote-copy FAIL on both
+    ("no writeClipboard in …bin.js"). Same results as alpha.2 on 2026-11-30: no new alpha.3 effect, causes still open.
 
 ## Last checkpoint (2026-11-30 15:xx, third chat)
 - Approval (Furkan, Assistant chat, 2026-11-30 10:40, Composer Plus part): "Composer Plus'ta dsh 0.2.3 alpha bakımı sürsün:
