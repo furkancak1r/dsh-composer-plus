@@ -913,9 +913,14 @@ export function unreadStore(file) {
 export function dshLoginUrl(ctx, webCtx) {
   const base = `http://127.0.0.1:${webCtx.webServer.port}`;
   if (typeof ctx.connection?.authenticatedUrl === 'function') return ctx.connection.authenticatedUrl(base);
-  const entries = [];
-  webCtx.emit(webCtx.webServer, 'webserver/entry-url', `${base}/`, entries);
-  const url = entries.map((e) => e?.url).find((u) => typeof u === 'string' && URL.canParse(u) && new URL(u).searchParams.has('token'));
+  const entries = [], root = new URL(`${base}/`);
+  webCtx.emit(webCtx.webServer, 'webserver/entry-url', root.href, entries);
+  // The same rule as dsh's own reader (dsh-client-remote-connection tokenLoginUrl): same origin and path, one non-empty token.
+  const url = entries.map((e) => e?.url).find((u) => {
+    if (typeof u !== 'string' || !URL.canParse(u)) return false;
+    const { origin, pathname, searchParams } = new URL(u);
+    return origin === root.origin && pathname === root.pathname && searchParams.getAll('token').length === 1 && Boolean(searchParams.get('token'));
+  });
   if (url === undefined) throw new Error('no dsh login URL');
   return url;
 }

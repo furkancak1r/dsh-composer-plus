@@ -27,6 +27,13 @@ Report: /Users/furkancakir/ai-maintenance/dsh-composer-plus/reports/2026-11-25/r
   llms, secretInput llms; 39 hand-written README limit lists (13 × 3); build:readme. Tests: protected-files (parity
   table from dsh's own parsePatch output on 2026-12-01: 10 of 11 cases equal, 1 case lists one more path = refuses more),
   secret-input, chat-changes: all three red on the old index.js (checked), green now. `npm test` exit 0.
+- Fifth chat (2026-12-01, agent-186, approval: "… apply_patch düzeltmesi, belgeler, testler ve plan adı verilen dosyalarla
+  yalnız bu yerel dala commit edilsin; bakımın sonraki adımları da aynı dalda sürsün; push, etiket ve yayın ayrı onayla"):
+  - df011620: Fix A committed (20 files; `npm test` ran to the last test of test:all).
+  - P4-3 dshLoginUrl fixed: index.js takes only an entry with dsh's own rule (dsh-client-remote-connection
+    `tokenLoginUrl`, same text in alpha.2 line 1875 and alpha.3 line 1875: same origin and path as the base URL, exactly
+    one non-empty `token`). test/mobile-connect.test.mjs: entries of another origin, another path, two tokens and an
+    empty token come first; red on the old rule (got `http://example.test/?token=x`), green now.
 
 ## Last checkpoint (2026-11-30 15:xx, third chat)
 - Approval (Furkan, Assistant chat, 2026-11-30 10:40, Composer Plus part): "Composer Plus'ta dsh 0.2.3 alpha bakımı sürsün:

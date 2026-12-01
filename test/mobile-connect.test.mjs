@@ -214,11 +214,18 @@ assert.equal(status.t({ mobile: section.mobile, t }).c[0], 'mobile.restart');
 {
   const webServer = { port: 4321 };
   const seen = [];
-  // Another listener's entry that is not a URL must not hide dsh's token entry.
-  const webCtx = { webServer, emit: (self, name, base, entries) => { seen.push([self, name, base]); entries.push({ label: 'broken', url: 'not a url' }, { label: 'other', url: base }, { label: 'dsh web', url: `${base}?token=abc` }); } };
+  // Another listener's entry that is not a URL, or a token URL of another origin or path, with two tokens or an empty one,
+  // must not hide dsh's token entry (dsh's own reader, tokenLoginUrl, uses the same rule).
+  const webCtx = { webServer, emit: (self, name, base, entries) => {
+    seen.push([self, name, base]);
+    entries.push({ label: 'broken', url: 'not a url' }, { label: 'other', url: base }, { label: 'origin', url: 'http://example.test/?token=x' },
+      { label: 'path', url: `${base}other?token=y` }, { label: 'two', url: `${base}?token=a&token=b` }, { label: 'empty', url: `${base}?token=` },
+      { label: 'dsh web', url: `${base}?token=abc` });
+  } };
   assert.equal(dshLoginUrl({ connection: { authenticatedUrl: (b) => `${b}/?token=old` } }, webCtx), 'http://127.0.0.1:4321/?token=old');
   assert.equal(dshLoginUrl({ connection: {} }, webCtx), 'http://127.0.0.1:4321/?token=abc');
   assert.deepEqual(seen, [[webServer, 'webserver/entry-url', 'http://127.0.0.1:4321/']], 'emitted with the WebServer as this');
   assert.throws(() => dshLoginUrl({ connection: {} }, { webServer, emit: () => {} }), /no dsh login URL/);
+  assert.throws(() => dshLoginUrl({ connection: {} }, { webServer, emit: (self, name, base, entries) => entries.push({ url: 'http://example.test/?token=x' }, { url: `${base}?token=a&token=b` }) }), /no dsh login URL/, 'only dsh\'s own entry rule');
 }
 console.log('mobile-connect checks passed');
