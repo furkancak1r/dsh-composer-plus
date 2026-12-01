@@ -108,6 +108,12 @@ const WORKTREE = ['git worktree remove .worktrees/x', 'git worktree remove --for
   // Review-guard round 7: a removal program after a wrapper with options or after a package runner; rebase --ex (a
   // prefix of --exec).
   'sudo -n rm -rf ../../.worktrees/fix-y', 'npx rimraf ../../.worktrees/fix-y', 'npm exec rimraf ../../.worktrees/fix-y'];
+// Review-guard round 8: a shell keyword, "!" or a redirect before the program (the round 7 program rule missed them);
+// find -exec with a wrapper before rm.
+WORKTREE.push('if [ -d ../fix-y ]; then rm -rf ../fix-y; fi', '! rm -rf ../../.worktrees/fix-y', 'if rm -rf ../../.worktrees/fix-y; then :; fi',
+  'while true; do rm -rf ../../.worktrees/fix-y; break; done', '2>/dev/null rm -rf ../../.worktrees/fix-y', '> log rm -rf ../../.worktrees/fix-y',
+  'then find ../../.worktrees -delete', 'time -p rm -rf ../../.worktrees/fix-y', 'nice -n 5 rm -rf ../../.worktrees/fix-y',
+  'find ../../.worktrees/fix-y -exec sudo rm -rf {} +', 'find ../../.worktrees -exec env rm -rf {} \\;', 'find ../../.worktrees -depth -exec timeout 5 rmdir {} \\;');
 // Review-guard round 7: rebase -x in a group and as a prefix of --exec; git's own program git-rebase.
 BRANCH.push('git rebase -ix "git branch -D fix/x" HEAD~1', 'git rebase --ex="git branch -D fix/x" HEAD~1', 'git-rebase -x "git branch -D fix/x" HEAD~1',
   'git difftool -x "git branch -D fix/x" HEAD~1');
@@ -221,6 +227,56 @@ const PWSH_NORMAL = ['Move-Item build/x .', 'Move-Item -Force notes.md ..', 'Mov
 // Accepted over-deny (since round 1): in pwsh a $… word where the command stands looks like & $GIT branch -D x (the "&"
 // is a separator for the gate), so a script block with $_ in a text with a removal word cannot be read.
 const PWSH_OVER_DENY = ["git branch | ? { $_ -match 'fix' }"];
+// Review-guard round 8: a loop variable as the removal path; a removal program name as data after a wrapper and another
+// program.
+ODD.push('for d in ../../.worktrees/fix-y; do rm -rf "$d"; done');
+NORMAL.push('timeout 60 grep -rn mv .', 'time npm install -D rimraf', 'git ls-files | xargs grep -n mv', 'sudo -u demo npm ls rimraf');
+// Round 9 (security deepening, 2026-12-01): the same worktree removal in other shell forms: separators (; && || | & and
+// a line break), a subshell, a group, a function, $( … ) and backticks, env, command, sudo, exec, nohup, time, quoted
+// names, a path to rm, and the round 8 forms with other keywords and redirects. Each form has a safe row in NORMAL.
+const Y = '../../.worktrees/fix-y';
+WORKTREE.push(`echo start; rm -rf ${Y}`, `npm test && rm -rf ${Y}`, `npm test || rm -rf ${Y}`, `yes | rm -rf ${Y}`, `rm -rf ${Y} | cat`, `rm -rf ${Y} &`,
+  `echo start\nrm -rf ${Y}`, `(rm -rf ${Y})`, '( cd ../.. && rm -rf .worktrees/fix-y )', `{ rm -rf ${Y}; }`, `f() { rm -rf ${Y}; }; f`,
+  `echo $(rm -rf ${Y})`, `X="$(rm -rf ${Y})"`, `echo \`rm -rf ${Y}\``, `echo "$(sudo rm -rf ${Y})"`,
+  `env rm -rf ${Y}`, `env -i rm -rf ${Y}`, `env -u HOME rm -rf ${Y}`, `env --unset HOME rm -rf ${Y}`, `env A=1 B=2 rm -rf ${Y}`, `/usr/bin/env -- rm -rf ${Y}`,
+  `env -S "rm -rf ${Y}"`, `command rm -rf ${Y}`, `command -p rm -rf ${Y}`,
+  `sudo rm -rf ${Y}`, `sudo -u root rm -rf ${Y}`, `sudo --user root rm -rf ${Y}`, `sudo --user=root rm -rf ${Y}`, `sudo -nu root rm -rf ${Y}`,
+  `sudo -E -- rm -rf ${Y}`, `sudo -n -u root -- /bin/rm -rf ${Y}`, `sudo sh -c 'rm -rf ${Y}'`, `sudo env rm -rf ${Y}`, `sudo --preserve-env rm -rf ${Y}`,
+  `exec rm -rf ${Y}`, `nohup rm -rf ${Y} &`, `time rm -rf ${Y}`,
+  `"rm" -rf ${Y}`, `'rm' -rf ${Y}`, `r"m" -rf ${Y}`, `\\rm -rf ${Y}`, `rm -rf "${Y}"`, `rm "-rf" ${Y}`, `rm -rf '../../.worktrees'/"fix-y"`, `"/bin/rm" -rf ${Y}`,
+  `/bin/rm -rf ${Y}`, `/usr/bin/sudo /bin/rm -rf ${Y}`,
+  `else rm -rf ${Y}`, `elif rm -rf ${Y}; then :; fi`, `until rm -rf ${Y}; do :; done`, `while ! rm -rf ${Y}; do :; done`, `! sudo rm -rf ${Y}`,
+  `if true; then rm -rf ${Y}; fi`, `2>&1 rm -rf ${Y}`, `&>/dev/null rm -rf ${Y}`, `2> /dev/null rm -rf ${Y}`, `< /dev/null rm -rf ${Y}`,
+  `>>log 2>&1 rm -rf ${Y}`, `<<<y rm -rf ${Y}`, `then 2>/dev/null sudo -n rm -rf ${Y}`, `{ 2>/dev/null rm -rf ${Y}; }`,
+  // env -C and sudo -D (also --chdir) run the program in another folder.
+  'env -C ../../.worktrees rm -rf fix-y', 'env --chdir=../../.worktrees rm -rf fix-y', 'env -iC ../../.worktrees rm -rf fix-y',
+  'sudo -D ../../.worktrees rm -rf fix-y', 'sudo --chdir ../../.worktrees rm -rf fix-y',
+  // Assignments after sudo, "env -" (env -i), long options with a value, a case branch, [[ … ]] before &&.
+  `sudo A=1 rm -rf ${Y}`, `env - rm -rf ${Y}`, `sudo --prompt x rm -rf ${Y}`, `timeout --signal KILL 5 rm -rf ${Y}`, `nice --adjustment 5 rm -rf ${Y}`,
+  `stdbuf --output L rm -rf ${Y}`, `find ${Y} -exec sudo -u root rm -rf {} +`, `case x in x) rm -rf ${Y};; esac`, `[[ -d ${Y} ]] && rm -rf ${Y}`,
+  // Other wrappers of the table, the old nice form, "--" before the timeout duration, a redirect inside the program word,
+  // and env -S as a prefix of --split-string, in a group or from GNU env.
+  `ionice -c 3 rm -rf ${Y}`, `caffeinate -i rm -rf ${Y}`, `nice -5 rm -rf ${Y}`, `timeout -- 5 rm -rf ${Y}`, `rm>/dev/null -rf ${Y}`,
+  `sudo 2>/dev/null -n rm -rf ${Y}`, `A=1 2>/dev/null rm -rf ${Y}`, `env --split="rm -rf ${Y}"`, `env -iS "rm -rf ${Y}"`, `genv -S "rm -rf ${Y}"`,
+  // A glob program word that can be a wrapper: each later word can be the program.
+  `/usr/bin/su?o rm -rf ${Y}`);
+NORMAL.push('ionice -c 3 rm -rf build', 'nice -5 rm -rf build', 'timeout -- 5 rm -rf build', 'rm>/dev/null -f notes.md', 'npm test >test.log 2>&1',
+  'ls /usr/bin/su?o', 'sudo -l', 'env --split="npm test"');
+// bash ">|" (a redirect that overrides noclobber) is no pipe: it empties the ref file.
+BRANCH.push(': >| ../../.git/packed-refs', 'echo x >|../../.git/refs/heads/fix-x');
+// xargs gives the paths, and $'…' (ANSI-C quotes) is a program word that the gate cannot read.
+ODD.push(`echo ${Y} | xargs rm -rf`, `printf '%s\\0' ${Y} | xargs -0 rm -rf`, 'echo fix-y | xargs -I{} rm -rf ../../.worktrees/{}',
+  'find ../../.worktrees -maxdepth 1 | xargs sudo rm -rf', `echo ${Y} | xargs -n 1 env rm -rf`, `echo ${Y} | xargs --max-args 1 rm -rf`, `$'rm' -rf ${Y}`,
+  // A glob as the program word: the shell expands /bin/r? to /bin/rm.
+  `/bin/r? -rf ${Y}`, `/bin/r[m] -rf ${Y}`, `sudo /bin/r* -rf ${Y}`,
+  // A path below another root (sudo -R, chroot), find -exec past 64 words.
+  `sudo -R /x rm -rf ${Y}`, `chroot /x rm -rf ${Y}`, `find ${Y} -exec ${'env '.repeat(70)}rm -rf {} +`);
+NORMAL.push('echo start; rm -rf build', 'npm test && rm -rf dist', 'npm test || rm -f notes.md', 'rm -rf build | cat', '(cd build && rm -rf out)',
+  '{ rm -rf build; }', 'echo "$(rm -rf build)"', 'env -i PATH=/usr/bin rm -rf build', 'env -C build rm -rf out', 'command -v rm', 'type rm',
+  'sudo -u demo rm -rf build', 'sudo --user demo rm -rf build', '"rm" -rf build', '/bin/rm -rf build', '\\rm -f notes.md', 'then rm -rf build',
+  '2>/dev/null rm -rf build', 'git ls-files -z | xargs -0 grep -n rm', `echo rm -rf ${Y}`, `printf '%s\\n' "rm -rf ${Y}"`,
+  'sudo A=1 npm test', '[[ -d build ]] && rm -rf build', '[ -d build ] && rm -rf build', 'case x in x) rm -rf build;; esac', 'echo ok >| out.log',
+  'ls /bin/r*', 'npm test 2>&1 | tee test.log');
 
 await check('removalKinds: every command kind is found, normal commands pass', async () => {
   assert.equal(typeof host.removalKinds, 'function', 'index.js exports removalKinds');
@@ -270,11 +326,23 @@ await check('removalKinds stays fast: 100 000 characters under 200 ms', async ()
     // Review-guard round 4: many brace paths after many cd places.
     `${'cd /x; '.repeat(10)}${'rm -rf {a,b}{c,d}{e,f}{g,h}{i,j}{k,l}; '.repeat(2600)}`,
     // Review-guard round 7: one word of many "{", "*(" or "/branches/" (a pattern that scans to the end at each start).
-    '{', '*(', 'git -c core.editor={', '/branches/', 'gh api -X POST /branches/']) {
+    '{', '*(', 'git -c core.editor={', '/branches/', 'gh api -X POST /branches/',
+    // Review-guard round 8: a zsh qualifier start with many D and no ")".
+    `*(${'D'.repeat(99998)}`]) {
     const text = unit.repeat(Math.ceil(100000 / unit.length)).slice(0, 100000);
     const times = [];
     for (let i = 0; i < 3; i++) { const t = performance.now(); host.removalKinds(text, false, own); times.push(performance.now() - t); }
     assert.ok(Math.min(...times) < 200, `${JSON.stringify(unit)}: ${Math.min(...times).toFixed(1)} ms`);
+  }
+  // Review-guard round 8: a short path with many "*" against a folder name (a regex of many [^/]* is exponential).
+  // Round 9: many find -exec words (each -exec read the names of all words again) and long wrapper chains.
+  for (const c of [`rm -rf ~/${'*'.repeat(30)}x`, `rm -rf /${'*'.repeat(25)}x/${'?*'.repeat(10)}q`, `rm -rf ${'*a'.repeat(40)}/..`,
+    `find . ${'-exec '.repeat(16000)}`, `find . ${'-exec sudo -n '.repeat(7000)}`, `${'sudo -n '.repeat(12000)}rm -rf x`, `${'env -C a '.repeat(10000)}ls`,
+    // Many glob program words (each a different name), a long glob program word, many find -exec with a glob program.
+    Array.from({ length: 12000 }, (_, i) => `x${i}*; `).join(''), `${'*a'.repeat(50000)}`, `find . ${'-exec r? '.repeat(12000)}`,
+    `${'flock '.repeat(16000)}rm -rf x`]) {
+    const t = performance.now(); host.removalKinds(c, false, own); const ms = performance.now() - t;
+    assert.ok(ms < 200, `${c}: ${ms.toFixed(1)} ms`);
   }
 });
 
