@@ -10583,25 +10583,31 @@ export function relayRefusal(text, events, inherited = 0, now = Date.now(), zone
   const relays = [...String(text ?? '').matchAll(RELAY_QUOTE)].map((m) => ({ quote: fold(m[1]), clock: RELAY_CLOCK.exec(/\(exact text([^()\n]*)\)/i.exec(m[0])?.[1] ?? '') }))
     .filter((r) => r.quote !== '');
   if (relays.length === 0) return undefined;
-  const own = (Array.isArray(events) ? events : []).slice(Number.isSafeInteger(inherited) && inherited > 0 ? inherited : 0);
+  const all = Array.isArray(events) ? events : [];
+  const start = Number.isSafeInteger(inherited) && inherited > 0 ? inherited : 0;
+  const own = all.slice(start);
   const from = own.findIndex((e) => Number.isFinite(e?.time) && e.time >= now - RELAY_WINDOW_MS);
   const recent = from < 0 ? [] : own.slice(from);
   const gone = withdrawn(recent);
-  // As Auto review's typedIn (review 3): a prompt's time is the time it entered the inbox (dsh logs a queued prompt only
-  // when a turn takes it), and a prompt that still waits in the inbox counts too.
+  // As Auto review's typedIn (review 3): a prompt's time is the time it first entered the inbox (sentAt: dsh logs a queued
+  // prompt only when a turn takes it, and a queue move inserts it again), and a prompt that still waits in the inbox counts
+  // too. The inbox is folded from every event, because a fork's own splices count from the inbox that it copied; only the
+  // prompts that the chat's own splices inserted count (rule 10).
   const first = new Map(); const queues = new Map();
-  for (const e of own) {
-    const d = e?.type === 'agent/inbox/spliced' ? e.data : undefined;
-    if (!Array.isArray(d?.inserted) || !Number.isFinite(e.time)) continue;
-    for (const i of d.inserted) { const rpc = i?.source?.rpcId; if (typeof rpc === 'string' && !(first.get(rpc) <= e.time)) first.set(rpc, e.time); }
-    queues.set(d.target, (queues.get(d.target) ?? []).toSpliced(Number.isSafeInteger(d.start) ? d.start : 0, Number.isSafeInteger(d.removedCount) ? d.removedCount : 0, ...d.inserted.map((item) => ({ item, time: e.time }))));
-  }
+  all.forEach((e, n) => {
+    const d = e?.type === 'agent/inbox/spliced' && e.data !== null && typeof e.data === 'object' ? e.data : undefined;
+    if (d === undefined) return;
+    const inserted = Array.isArray(d.inserted) ? d.inserted : [];
+    if (Number.isFinite(e.time)) for (const i of inserted) { const rpc = i?.source?.rpcId; if (typeof rpc === 'string' && !(first.get(rpc) <= e.time)) first.set(rpc, e.time); }
+    queues.set(d.target, (queues.get(d.target) ?? []).toSpliced(Number.isSafeInteger(d.start) ? d.start : 0, Number.isSafeInteger(d.removedCount) ? d.removedCount : 0, ...inserted.map((item) => ({ item, own: n >= start }))));
+  });
   const entry = (m, time) => ({ time: Math.min(time, first.get(m.source.rpcId) ?? Infinity), text: fold(textBlocks(m.content)), human: humanPrompt(m.source) });
   const logged = recent.filter((e) => e?.type === 'user/message' && typedPrompt(e.data) && !gone(e.seq));
   const ids = new Set(logged.map((e) => e.data.source.rpcId));
+  // Review 4: a message without a time is left out, as in Auto review (it never throws in clock.format).
   const typed = [...logged.map((e) => entry(e.data, e.time)),
-    ...[...queues.values()].flat().filter(({ item, time }) => typedPrompt(item) && !ids.has(item.source.rpcId) && time >= now - RELAY_WINDOW_MS).map(({ item, time }) => entry(item, time))]
-    .sort((a, b) => a.time - b.time);
+    ...[...queues.values()].flat().filter(({ item, own: mine }) => mine && typedPrompt(item) && !ids.has(item.source.rpcId)).map(({ item }) => entry(item, Infinity))]
+    .filter((t) => Number.isFinite(t.time) && t.time >= now - RELAY_WINDOW_MS).sort((a, b) => a.time - b.time);
   const clock = new Intl.DateTimeFormat('en-GB', { ...(zone === undefined ? {} : { timeZone: zone }), hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
   for (const { quote, clock: said } of relays) {
     const at = typed.findLastIndex((t) => t.text.includes(quote));
@@ -13173,14 +13179,19 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
         // go into that message, so neither may have a word of APPROVAL_STOP. Review 3: the Kararlar dialog also shows an item
         // without options as a decision when its text reads as one (client.js isDecision), and its free answer goes the same way.
         // ponytail: a note's Done answer ("Note done: <item>") is not checked, so the assistant's notes keep their words.
-        if ((Array.isArray(args?.options) && args.options.length > 0) || decisionText(args?.text)) {
-          const inText = typeof args?.text === 'string' ? stopWordOf(args.text) : undefined;
+        // Review 4: the item as the list keeps it (white space folded; the same key keeps the stored text and options), checked
+        // before the write, so a refusal changes nothing.
+        const decision = (result) => {
+          const { item } = result;
+          if (!(item.options?.length > 0) && !decisionText(item.text)) return result;
+          const inText = stopWordOf(item.text);
           if (inText !== undefined) throw refused(`The decision text has the stop word "${inText}": the answer comes back as the user's message with this text, and Auto review then reads later relayed approvals as a possible revoke. Write the text with other words.`);
-          const word = args.options.map((o) => (typeof o === 'string' ? stopWordOf(o) : undefined)).find((w) => w !== undefined);
+          const word = (item.options ?? []).map(stopWordOf).find((w) => w !== undefined);
           if (word !== undefined) throw refused(`An option label has the stop word "${word}": the answer comes back as the user's message, and Auto review then reads later relayed approvals as a possible revoke. Write the option with other words (for example "Aynen devam" instead of "Böyle kalsın").`);
-        }
+          return result;
+        };
         keepShown(id); // the context keeps the list without this change (todoShown)
-        const { list, item, added } = await store.change(id, (current) => todoList.add(current, { text: args?.text, owner: args?.owner ?? undefined, waiting: args?.waiting ?? undefined, options: args?.options ?? undefined }));
+        const { list, item, added } = await store.change(id, (current) => decision(todoList.add(current, { text: args?.text, owner: args?.owner ?? undefined, waiting: args?.waiting ?? undefined, options: args?.options ?? undefined })));
         return `${added ? 'Added' : 'Already on the list:'} ${item.id} (owner ${item.owner}${item.waiting === undefined ? '' : ', waiting for the user'}${item.options === undefined ? '' : `, ${item.options.length} options`}): ${JSON.stringify(item.text)}${todoNotes(list, item, added)}`;
       },
     },

@@ -212,7 +212,25 @@ await check('item 11: real approvals of 2026-11-30 (table)', async () => {
     ['a queued prompt that the user took out of the queue', TASK, undefined, [msg(1, TASK, 40), queued(2, 'bekle', 30), { seq: 3, type: 'agent/inbox/spliced', time: T - 29 * 60000, data: { target: 'next-step', start: 0, removedCount: 1, inserted: [] } }], undefined],
     ['a queued server prompt (outage note)', TASK, undefined, [msg(1, TASK, 40), queued(2, host.OUTAGE_NOTES.en, 1, true)], undefined],
   ];
-  for (const [name, quote, at, log, want] of rows) assert.equal(host.relayRefusal(`${head(at)}"${quote}"`, log, 0, T, 'Europe/Istanbul'), want, name);
+  // Review 4: an event without a time does not throw (P3); a queued prompt's 12 hours count from the time it first entered
+  // the inbox, also after a queue move (P4, Auto review's sentAt).
+  const notFound = /^Composer Plus → Assistant: the quoted approval ".*" is not in a message that the user typed in this chat in the last 12 hours\./;
+  const moved = queued(1, TASK, 13 * 60); const item = moved.data.inserted[0];
+  const splice = (seq, ago, d) => ({ seq, type: 'agent/inbox/spliced', time: T - ago * 60000, data: { target: 'next-step', ...d } });
+  rows.push(
+    ['a later stop word message without a time', TASK, undefined, [msg(1, TASK, 40), { ...msg(2, 'bekle', 30), time: undefined }], undefined],
+    ['the approval without a time, with a header time', TASK, '22:28', [msg(0, 'merhaba', 50), { ...msg(1, TASK, 2), time: undefined }], notFound],
+    ['an approval queued 13 hours ago and moved 1 hour ago', TASK, undefined, [moved, splice(2, 61, { start: 0, removedCount: 1, inserted: [] }), splice(3, 60, { start: 0, removedCount: 0, inserted: [item] })], notFound],
+  );
+  for (const [name, quote, at, log, want] of rows) {
+    const got = host.relayRefusal(`${head(at)}"${quote}"`, log, 0, T, 'Europe/Istanbul');
+    if (want instanceof RegExp) assert.match(got ?? '', want, name); else assert.equal(got, want, name);
+  }
+  // Rule 10 (review 4, "Not verified"): a fork copies its parent's inbox splices, and its own splices count from that
+  // inbox. The user's queued "bekle" that the fork's own splice took out again is no later message.
+  const fork = [splice(0, 50, { start: 0, removedCount: 0, inserted: [queued(0, 'eski not', 50).data.inserted[0]] }), msg(1, TASK, 40),
+    splice(2, 30, { start: 1, removedCount: 0, inserted: [queued(2, 'bekle', 30).data.inserted[0]] }), splice(3, 29, { start: 1, removedCount: 1, inserted: [] })];
+  assert.equal(host.relayRefusal(`${head()}"${TASK}"`, fork, 1, T, 'Europe/Istanbul'), undefined, 'a fork: a queued prompt that its own splice took out');
 });
 
 await check('item 7: no script outside the repository in a delegated turn', async () => {
@@ -279,6 +297,18 @@ await check('item 9: no stop word in a decision option', async () => {
   // Not a decision: the assistant's own notes keep their words (a guard must not block its tools).
   assert.match(await note('Senden: Promes test ortamında servis yok, kontrol et'), /^Added [0-9a-f]{8} \(owner user\)/, 'a note that is no decision');
   assert.match(await note('Kararı ver diye hatırlat: rapor yok'), /^Added [0-9a-f]{8}/, '"Kararı ver" is no decision text');
+  // Review 4 (P2): a decision text without options and without a stop word is added, and an owner update keeps working.
+  assert.match(await note('Karar ver: hangi dal önce birleşsin?'), /^Added [0-9a-f]{8} \(owner user\)/, 'a decision without options');
+  assert.match(await damon.registered.get('todo_list_add').execute({ text: 'Decide: which branch first', owner: 'user' }, as), /^Added [0-9a-f]{8}/, 'Decide with an owner');
+  assert.match(await damon.registered.get('todo_list_add').execute({ text: 'Decide: which branch first', owner: 'agent' }, as), /^Already on the list: [0-9a-f]{8} \(owner agent\)/, 'an owner update');
+  // Review 4 (P3): the text as the list keeps it (white space folded), as the dialog reads it.
+  for (const text of ['Karar  ver: eski dal kalsın mı?', 'Karar\nver: eski dal kalsın mı?']) {
+    await assert.rejects(note(text), (e) => e.message.startsWith('The decision text has the stop word "kalsın"'), JSON.stringify(text));
+  }
+  // Review 4 ("Not verified"): options for an item with the same key keep the stored text, so the stored text counts.
+  assert.match(await note('Plan: vazgeç'), /^Added [0-9a-f]{8}/, 'a note with a stop word');
+  await assert.rejects(damon.registered.get('todo_list_add').execute({ text: 'Plan: vazgec', options: ['A yolu', 'B yolu'] }, as), (e) => e.message.startsWith('The decision text has the stop word "vazgeç"'), 'options for the stored text');
+  assert.equal((await damon.registered.get('todo_list_add').execute({ text: 'Plan: vazgec', options: ['A yolu', 'B yolu'] }, as).catch(() => 'refused')), 'refused', 'a refusal changes nothing (no options were saved)');
 });
 
 await check('items 4 and 10: the after_review merge line', async () => {
