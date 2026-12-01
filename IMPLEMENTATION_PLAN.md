@@ -564,6 +564,88 @@ and changes an approval check: expect the second form.
   exit 0, `npm test` exit 0 (2026-12-01 14:4x, run alone in the repository, output in the chat).
 - Not checked by the reviewer (time limit): pigz, lz4 --rm, brotli, compress; zsh cd old new; a full false-refusal search.
 
+## Review round 11 (review-guard-r11, separate subagent, HEAD 6dde054c, code reading only): fixed by Damon's subagent cp-removal-gate-fix11, 2026-12-01 18:0x-19:1x
+- Approval (Furkan, Assistant chat, 2026-12-01, relayed, not live): "Onaylıyorum (canlı değil): Composer Plus dal kaldırma
+  kapısı dalında Damon'ın alt ajanı yarım kalan iki test satırını düzeltsin, review'daki find, xargs, env, cd ve tırnaklı
+  yol açıklarını ve yanlış retleri düzeltsin, seyrek arşivleyici ve zsh biçimleri plana bilinen sınır olarak yazılsın,
+  test satırları, testler, yerel commit ve ayrı review; review temizse dal push, origin/main elle, main'e --no-ff ve push"
+- Half-applied lines (an uncommitted edit of the last chat): a `basename` import (not used) and one `rows(BOTH, …)` line
+  with five lists that the file does not define (`node test/removal-guard.test.mjs` exit 1, "BOTH is not defined").
+  Both are removed (back to HEAD); the file is valid again.
+- Reproduced holes (each row "none" on 6dde054c) and their fixes (index.js):
+  - find -exec gzip {} + (also with a second -exec) and find -exec sh -c 'rm -rf {}' \; → the -exec program counts
+    also when it is an archiver that removes its sources (SOURCE_REMOVERS, its words up to ";" or "+") or a shell
+    whose words name a removal program (RM_TEXT).
+  - xargs gzip (paths from the input) → an archiver after xargs makes the paths unread, as for xargs rm (with -r, or
+    with a removal word in the text).
+  - env -S rm -rf x and env -Srm -rf x → argTexts reads the -S value with the later words (env runs them as its
+    arguments); only the first -S gets them (linear).
+  - env -C (and sudo -D) between cd places broke the cd chain: `cd src; cd lib; env -C /x true; cd ../../..; rm -rf
+    fix-x` → the chain goes on from the last cd only (`last`); env -C and sudo -D change only their own program's folder.
+  - pwsh Set-Location -ErrorAction Stop .. (the option value was read as the folder) and Set-Location -Path:.. →
+    Set-Location, sl and push-location (and cd in pwsh) read their folder with moveParts (-Path, -LiteralPath, common
+    parameters); an option that it does not know makes the place unread.
+  - export H"OME"=…, export CD\PATH=… (the shell removes the quotes) → the HOME, CDPATH/cdable_vars and dotglob checks
+    read the text and the words as the shell reads them (`inText`); a quoted dot"glob" also counts now.
+- Reproduced false refusals and their fixes:
+  - mv x . 2>/dev/null and mv x . > log ("worktree": the redirect target was read as the mv destination) → the paths of
+    a removal program leave out the redirect words; when a quoted word looks like a redirect ("2>x" can be a folder
+    name), shellCommands sets seen.lit and every word stays a path (fail closed).
+  - grep -n git *.md ("odd": git as data, *.md as an unread subcommand) → git and gh count only where a program
+    stands (programAt, a runner such as npx git, or after a program that is not a data program; GIT_DATA is
+    DATA_PROGRAMS without docker and podman, because a container can run git). Side effect: `echo git branch -D x`
+    now passes (it was "branch" on 6dde054c).
+  - awk '{ print mv $2 " " $3 }' and awk -F, '{ mv = $1; rm = $2 }' ("odd") → awk, gawk, mawk and nawk are data
+    programs (their script is data).
+- Two regressions of my first fix, found by my own extra rows before the commit and fixed: (1) a quoted word with a
+  $( … ) substitution ("2>$(true)"/x) lost its quote mark, so a removal path was cut as a redirect (fix: the quote mark
+  stays across the substitution); (2) argTexts read -S after env's program as env -S (env A=1 git commit -S -m "rm …"
+  was "worktree"; fix: env -S counts only before env's program, from programAt). Rows: ODD `rm -rf build
+  "2>$(true)"/…`, NORMAL `env A=1 git commit -S -m "rm -rf …"`.
+- Not reproduced: none of the approved findings. The awk finding reproduced only with some scripts: `awk '{ mv = $2 }
+  END { print mv }'` already passed on 6dde054c; `awk '{ print mv $2 " " $3 }'` and the -F, script were "odd".
+- Tests (test/removal-guard.test.mjs, round 11 block): WORKTREE (find -exec gzip ×2, find -exec sh -c, env -S rm,
+  env -Srm, the env -C and sudo -D cd chain), BRANCH (find ../../.git/refs -exec gzip, npm exec git branch -D, npx git
+  branch -D), ODD (find … | xargs gzip, echo …/packed-refs | xargs gzip, export H"OME", export CD\PATH), PWSH_WORKTREE
+  (Set-Location -ErrorAction Stop .., Set-Location -Path:..), NORMAL (mv x . 2>/dev/null, mv x . > log, grep -n git
+  *.md, man git, two awk scripts, find -exec gzip and find -exec sh -c without a removal, ls *.log | xargs gzip),
+  PWSH_NORMAL (Set-Location -ErrorAction Stop build), a dot"glob" assert from the repository root, and LIMITS (the
+  known limits below, so a later change that covers them shows up as a test change).
+- Red: `node test/removal-guard.test.mjs` exit 1 with 19 wrong rows on the 6dde054c gate (output in the chat of this
+  subagent, no log file). Green: `node test/removal-guard.test.mjs` exit 0; `npm test` exit 0 (2026-12-01 19:0x).
+- Timing (this Mac, one run, 100 000 characters each, not a test row): find -exec sh 29.1 ms, env -S rm 76.5 ms (94.9
+  ms after the env -S regression fix), mv a . 2>/dev/null 18.1 ms, pwsh Set-Location 15.5 ms, cd/env -C chain 36.3 ms,
+  grep git 14.2 ms, env A=1 git commit -S 17.1 ms, x "2>$(y)" 28.9 ms. The limit of the timing test is 200 ms.
+- Known limits (written here, no code change; the gate stays the first gate, Auto review the other one):
+  - Rare archivers that remove their sources and that SOURCE_REMOVERS does not list: compress (/usr/bin/compress, man
+    compress: "Each file is renamed to the same name plus the extension .Z"), lz4 --rm, brotli -j/--rm, zstdmt --rm
+    (man zstd: zstdmt is zstd -T0), pzstd --rm (lz4, brotli, zstdmt and pzstd are Homebrew tools on this Mac), pigz
+    (not installed on this Mac; lzop and lrzip are not installed either). Reason: rare on this Mac, and agents use zip,
+    tar, gzip and zstd, which the gate reads. Upgrade path: add their names to SOURCE_REMOVERS.
+  - zsh-only forms: `=rm` (zsh "=" expansion of a command name), `zf_rm` (the zsh/files module, man zshmodules),
+    `cd old new` (zsh two-argument cd, man zshbuiltins), glob groups such as `.g(it|x)` (zsh FILENAME EXPANSION).
+    Reason: dsh runs bash commands with bash; these forms need zsh as the shell, which is rare in agent commands.
+  - Existing limit (seen in this round, same as on 6dde054c): xargs gives a file path (gzip or rm -f without -r) below
+    .git only with a removal word in the text: `find ../../.git -type f | xargs gzip` passes.
+  - awk system("…") and print | "sh" run a command; awk is a data program now (it was also not read on 6dde054c: the
+    same rows were "none" there). Another interpreter is outside the gate (see the removalKinds note).
+- Tether: no copy of this gate (tether/FEATURES.md, "Reply guards, error review 2026-11-25" row); no Tether file
+  changed. The gate runs in the Host for every chat, so a chat that the user drives from Tether gets the same new
+  decisions (the holes above are refused, the false refusals above pass).
+- Temporary copy .r11-head-index.js (HEAD's index.js for one old/new compare, inside this worktree) is removed.
+
+## Last checkpoint (2026-12-01 19:1x, review round 11 fixed; a separate review next)
+- HEAD: 6dde054c + the round 11 commit (index.js, test/removal-guard.test.mjs, this plan). Last passing test command:
+  `npm test` exit 0 (19:0x); `node test/removal-guard.test.mjs` exit 0.
+- Open steps: a separate review on `git diff origin/main...HEAD` (Damon starts it in another subagent) until a round
+  has no P1/P2 (fix, test, commit each round); if clean: branch push; CI of the branch push; git fetch and merge
+  origin/main by hand (generated files only with npm run build:readme); npm test; --no-ff into main; push main; main
+  CI. Not live: no live copy, release or npm.
+- Open (not in the approval, no code change): the round 11 reviewer's timing suspicion with many `zip` words in one
+  text. Not measured in this round.
+- Untracked scratch files of earlier chats (.cp-*, .lead*, .review*, test/.cp-*, test/.lead*, test/.review5-*) are in
+  the worktree; they are not committed and not removed (not created in this round).
+
 ## Last checkpoint (2026-12-01 14:4x, review round 10 fixed; review-guard round 11 next)
 - HEAD: 2249b30d (review round 10 fix) + this plan commit. Last passing test command: `npm test` exit 0 (14:4x).
 - Open steps: review-guard round 11 on `git diff origin/main...HEAD` (separate subagent, default model) until a round has

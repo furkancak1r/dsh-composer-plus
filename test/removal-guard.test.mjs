@@ -295,6 +295,25 @@ NORMAL.push('echo start; rm -rf build', 'npm test && rm -rf dist', 'npm test || 
   '2>/dev/null rm -rf build', 'git ls-files -z | xargs -0 grep -n rm', `echo rm -rf ${Y}`, `printf '%s\\n' "rm -rf ${Y}"`,
   'sudo A=1 npm test', '[[ -d build ]] && rm -rf build', '[ -d build ] && rm -rf build', 'case x in x) rm -rf build;; esac', 'echo ok >| out.log',
   'ls /bin/r*', 'npm test 2>&1 | tee test.log');
+// Review-guard round 11 (2026-12-01): find -exec with an archiver or a shell, xargs before an archiver, env -S with the
+// program in its value (also attached), env -C and sudo -D between cd places (the cd chain goes on from the last cd),
+// pwsh Set-Location with a common parameter or -Path:, a quoted or escaped HOME or CDPATH name (the shell removes the
+// quotes). npm exec git and npx git still count (git as data of grep passes now).
+WORKTREE.push(`find ${Y} -exec gzip {} +`, `find ${Y} -exec gzip {} \\; -exec echo {} \\;`, `find ${Y} -exec sh -c 'rm -rf {}' \\;`, `env -S rm -rf ${Y}`,
+  `env -Srm -rf ${Y}`, 'cd src; cd lib; env -C /var/x true; cd ../../..; rm -rf fix-x', 'cd src; cd lib; sudo -D /var/x true; cd ../../..; rm -rf fix-x');
+BRANCH.push('find ../../.git/refs -exec gzip {} +', 'npm exec git branch -D fix/x', 'npx git branch -D fix/x');
+ODD.push(`find ${Y} -type f | xargs gzip`, 'echo ../../.git/packed-refs | xargs gzip', 'export H"OME"=../../.worktrees; rm -rf ~/fix-y',
+  'export CD\\PATH=../../.worktrees; cd fix-y && rm -rf .', `rm -rf build "2>$(true)"/${Y}`);
+PWSH_WORKTREE.push('Set-Location -ErrorAction Stop ..; Remove-Item -Recurse fix-x', 'Set-Location -Path:..; Remove-Item -Recurse fix-x');
+// False refusals of round 11: a redirect after the destination of mv, git as data of grep, mv as a word of an awk script.
+NORMAL.push('mv x . 2>/dev/null', 'mv x . > log', 'grep -n git *.md', 'man git', `awk '{ print mv $2 " " $3 }' x.txt`, "awk -F, '{ mv = $1; rm = $2; print mv, rm }' x.csv",
+  'find . -name "*.log" -exec gzip {} +', `find . -name "*.md" -exec sh -c 'wc -l "$1"' _ {} \\;`, 'ls *.log | xargs gzip',
+  `env A=1 git commit -S -m "rm -rf ${Y}"`);
+PWSH_NORMAL.push('Set-Location -ErrorAction Stop build; Remove-Item -Recurse out');
+// Known limits of round 11 (rare on this Mac, see IMPLEMENTATION_PLAN.md): archivers that the gate does not know, and
+// zsh-only forms (=rm, zf_rm, cd old new, a glob group). These pass.
+LIMITS.push('compress ../../.git/packed-refs', 'lz4 --rm ../../.git/packed-refs', 'brotli -j ../../.git/packed-refs', 'zstdmt --rm ../../.git/packed-refs',
+  'pzstd --rm ../../.git/packed-refs', 'pigz ../../.git/packed-refs', `=rm -rf ${Y}`, `zf_rm -rf ${Y}`, 'cd fix-x fix-y && rm -rf .', 'rm -rf .g(it|x)');
 
 await check('removalKinds: every command kind is found, normal commands pass', async () => {
   assert.equal(typeof host.removalKinds, 'function', 'index.js exports removalKinds');
@@ -326,6 +345,7 @@ await check('removalKinds: every command kind is found, normal commands pass', a
   assert.equal(kindsOf('find . -name "*.log" -delete', full), 'branch+worktree', 'find . from the repository root');
   assert.equal(kindsOf('rm -rf *', full), 'none', 'a glob without dotglob matches no .git');
   assert.equal(kindsOf('shopt -s dotglob; rm -rf *', full), 'branch+worktree', 'dotglob: * matches .git and .worktrees');
+  assert.equal(kindsOf('shopt -s dot"glob"; rm -rf *', full), 'branch+worktree', 'round 11: a quoted dotglob name');
   // Review-guard round 2.
   for (const c of ['cd "$REPO" && rm -rf .git', 'cd "$REPO" && mv .git /var/x', 'rm -rf {build,x/../.git}']) assert.notEqual(kindsOf(c, full), 'none', `round 2: ${c}`);
   assert.equal(kindsOf('git rm -r --cached .', full), 'none', 'git rm is no rm');
