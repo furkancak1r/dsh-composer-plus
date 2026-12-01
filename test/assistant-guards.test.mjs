@@ -17,6 +17,10 @@
 //    agent cannot: one note. The Approve button, an option, an image, a DSH restart and a step with a reason: none.
 // 8. A subagent's notice or an agent's message with a "Not verified" (or "Doğrulanmadı") line: one note in the step that
 //    reads it, once per report.
+// 9. (Error review of 2026-11-30.) An answer that says the test environment is ready ("test ortamı … hazır") while the
+//    newest READY / NOT READY check of the chat (a tool result, a subagent notice, an agent message) says NOT READY, or
+//    no check ran: one note. "hazır değil", a READY check, code, quotes and other chats: none.
+// 10. (Error review of 2026-11-30.) An `onay` block that names a conflict ("çakışma") and a script ("betik"): one note.
 // Each item prints its own line, so a red run shows which item fails.
 import assert from 'node:assert/strict';
 import './temp-home.mjs';
@@ -547,6 +551,75 @@ await check('item 8: an agent report with a "Not verified" part', async () => {
     assert.deepEqual(notesOf(await step('damon', [notice(`n-${text}`, text)])), [], `no note: ${JSON.stringify(text)}`);
   assert.deepEqual(notesOf(await step('damon', [{ ...typedMsg, id: 'u9', content: [{ type: 'text', text: '## Not verified\n- x' }] }])), [], 'your own message is not an agent report');
   assert.deepEqual(notesOf(await step('s-web', [notice('n3', '## Not verified\n- x')])), [], 'another chat: no note');
+});
+
+// Error review of 2026-11-30 (16:35, also 26.11 and 27.11): "Promes test ortamı hazır" while the newest readiness check
+// of the chat said NOT READY.
+await check('item 9: a "test environment is ready" claim without a READY check', async () => {
+  await step('damon');
+  const NOTE = "Composer Plus → Assistant: you wrote that the test environment is ready, but the newest readiness check in this chat says NOT READY (or no check ran). Write 'hazır değil' with the FAIL lines, or run the project's readiness check first.";
+  const claim = 'Promes test ortamı hazır, yalnız iki test hesabını açman gerekiyor.';
+  say('damon', claim);
+  assert.deepEqual(notesOf(await step('damon')), [NOTE], 'no check ran in this chat');
+  push('damon', 'tool/call', { name: 'bash', callId: 'rd1', arguments: '{}' });
+  push('damon', 'tool/result', result('rd1', 'OK web\nFAIL db: no connection\nNOT READY'));
+  say('damon', claim);
+  assert.deepEqual(notesOf(await step('damon')), [NOTE], 'the newest check says NOT READY');
+  push('damon', 'user/message', { content: [{ type: 'text', text: 'Background subagent c9 finished.' }, { type: 'text', text: 'Its closing message:' }, { type: 'text', text: 'OK web\nOK db\nREADY' }], source: { kind: 'subagent-settled', senderSessionId: 'c9' } });
+  say('damon', 'TEST ORTAMI HAZIR.');
+  assert.deepEqual(notesOf(await step('damon')), [], 'the newest check (a subagent notice) says READY');
+  push('damon', 'user/message', { content: [{ type: 'text', text: 'Agent c2 sent a message: ' }, { type: 'text', text: 'FAIL api\nNOT READY' }], source: { kind: 'agent-message', form: 'relay', senderSessionId: 'c2' } });
+  say('damon', 'Test ortamı şimdi hazır.');
+  assert.deepEqual(notesOf(await step('damon')), [NOTE], 'an agent message with NOT READY is newer');
+  // Not a check: your own message, and a line that is not exactly READY or NOT READY.
+  typed('damon', 'READY');
+  push('damon', 'tool/call', { name: 'bash', callId: 'rd2', arguments: '{}' });
+  push('damon', 'tool/result', result('rd2', 'READY: 2 of 3 services'));
+  say('damon', claim);
+  assert.deepEqual(notesOf(await step('damon')), [NOTE], 'the newest real check still says NOT READY');
+  // The normal path: no claim, "hazır değil", another word, code, another chat; review 1: a question or a condition.
+  for (const text of ["Test ortamı hazır değil: FAIL api.", 'Rapor hazır.', 'Test ortamının hazırlığı sürüyor.', 'Komut: `test ortamı hazır`', 'Ali "test ortamı hazır" dedi.',
+    'Test ortamı hazır mı?', 'Test ortamı hazır mıyız diye bakıyorum.', 'Test ortamı hazır olunca iki hesabı açarsın.', 'Test ortamı hazır olduğunda haber veririm.', 'Test ortamı hazır olacak.',
+    // Review 2: a negative or modal form.
+    'Test ortamı hazır olmadı.', 'Test ortamı hazır olmayabilir.', 'Test ortamı hazır olmayacak.', 'Test ortamı hazır olmalı.']) {
+    say('damon', text);
+    assert.deepEqual(notesOf(await step('damon')), [], `no note: ${text}`);
+  }
+  say('s-web', claim);
+  assert.deepEqual(notesOf(await step('s-web')), [], 'another chat: no note');
+  // Review 1: the check result in the task news (a quoted last reply) and in a chat_read result (JSON, "\n" escaped).
+  push('damon', 'user/message', { content: [{ type: 'text', text: `- "Promes test" (project "promes", chat s-p, your delegated task): finished. Last reply: ${JSON.stringify('OK web\nOK db\nREADY')}` }], source: { kind: 'composer-plus-assistant-news', form: 'snapshot' } });
+  say('damon', claim);
+  assert.deepEqual(notesOf(await step('damon')), [], 'READY in the task news');
+  push('damon', 'tool/call', { name: 'chat_read', callId: 'cr1', arguments: '{}' });
+  push('damon', 'tool/result', result('cr1', JSON.stringify({ messages: [{ role: 'assistant', text: 'OK web\nFAIL db\nNOT READY' }] })));
+  say('damon', claim);
+  assert.deepEqual(notesOf(await step('damon')), [NOTE], 'NOT READY in a chat_read result is newer');
+  push('damon', 'tool/call', { name: 'chat_read', callId: 'cr2', arguments: '{}' });
+  push('damon', 'tool/result', result('cr2', JSON.stringify({ messages: [{ role: 'assistant', text: 'OK web\nOK db\nREADY' }] })));
+  say('damon', claim);
+  assert.deepEqual(notesOf(await step('damon')), [], 'READY in a chat_read result');
+});
+
+// Error review of 2026-11-30: onay blocks of 28.11 and 29.11 said "elle ya da betikle çözülsün" after the rule that
+// conflicts are resolved only by hand.
+await check('item 10: an onay block that allows a script for merge conflicts', async () => {
+  await step('damon');
+  // "The owner's rule", not a name: this text ships to every user (the same words as the live-copy note of approveAdvice).
+  const NOTE = 'Composer Plus → Assistant: your onay block allows a script for merge conflicts. The owner\'s rule: conflicts are resolved only by hand ("elle"). Write the block again without the script.';
+  for (const body of ["Onaylıyorum: Z dalı main'e alınsın, çakışmalar elle ya da betikle çözülsün (canlı değil).", "Onaylıyorum: çakışma çözme betiğiyle Z dalı main'e alınsın."]) {
+    say('damon', `**Onay gerekiyor.**\n\n\`\`\`onay\n${body}\n\`\`\``);
+    assert.deepEqual(notesOf(await step('damon')), [NOTE], body);
+  }
+  for (const text of ["```onay\nOnaylıyorum: Z dalı main'e alınsın, çakışmalar elle çözülsün (canlı değil).\n```", '```onay\nOnaylıyorum: yedek betiği çalıştırılsın (canlı değil).\n```',
+    'Çakışmaları betikle çözmeyeceğim, elle çözüyorum.',
+    // Review 1 (P4): the script of another clause is not a conflict script.
+    "```onay\nOnaylıyorum: yedek betiği çalıştırılsın, çakışma çıkarsa elle çözülsün (canlı değil).\n```"]) {
+    say('damon', text);
+    assert.deepEqual(notesOf(await step('damon')), [], `no note: ${text}`);
+  }
+  say('s-web', "```onay\nOnaylıyorum: çakışmalar betikle çözülsün.\n```");
+  assert.deepEqual(notesOf(await step('s-web')), [], 'another chat: no note');
 });
 
 for (const [name, state] of checks) console.log(`${name}: ${state}`);

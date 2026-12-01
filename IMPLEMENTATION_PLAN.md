@@ -6790,3 +6790,202 @@ commit. No push, no merge into main, no live copy, no DSH or AIProxy restart.
 - The cause of the 502 of /api/composer-plus.predict in the demo (the fake model answers "" to prediction prompts).
 - The defect in Furkan's live app itself: only code evidence (same ReplyFeed and CSS in the live copy); the live app was
   not opened.
+
+# Error review of 2026-11-30: Damon and branch-chat guards (branch fix/error-review-20261130, base origin/main 0a8d7d0a)
+- Source: ~/Damon/Günlük/Hata-incelemesi/2026-11-30.md (Hata 1, 2, 3, 4, 6, 9, 10, 12).
+- Furkan's approval (typed 2026-11-30 in the Assistant chat, not live): "Composer Plus 30.11 korumaları tamamlansın, onlar
+  ... review temizse main'e push edilsin", with tests and a separate review. No live copy, release or npm publish.
+- Damon's rules for this task: push the branch first and wait for its CI before the merge into main; commit this plan
+  before the merge; no commit on the branch after the merge; no memory_remember.
+- Guards (index.js):
+  1. Relay pre-check (relayRefusal): for the newest typed message with the quote, a header time more than 2 minutes off
+     is refused; a later typed message with an APPROVAL_STOP word refuses the relay ("NOT VERIFIED, POSSIBLE REVOKE",
+     with its time and word) until the user types a new approval sentence. A stop word in the matched message passes.
+  2. Decision card: todo_list_add refuses an item with options whose text or option has an APPROVAL_STOP word.
+  3. Delegated turn (installDelegatedGuards; the request_secret test): memory_remember/memory_forget refused, memory
+     section line "keep the state in IMPLEMENTATION_PLAN.md"; file lock after an Auto review denial of write/edit/
+     str_replace_editor, opened by the chat's next typed prompt; no script from ~/Library/Caches or temp folders.
+     The assistant chat, the user's own turns and other chats are not changed.
+  4. TASK_LINES: chat_send and chat_new append three fixed lines (not to the answer of a question card); the branch of
+     chat_new is named from the typed text (startOnBranch `naming`), not from the lines.
+  5. after_review line: branch CI before the merge, plan commit before it, no branch commit after it.
+  6. Notes in the assistant chat: "test ortamı … hazır" without a READY check; an onay block with "çakış…" and "betik…".
+- Docs: docs/features.json (assistant, assistantTodos) + llms.txt (build:readme); tether/FEATURES.md (Host only).
+- Tests: test/assistant-task-guards.test.mjs (new, in test:all; item 11: real approval sentences of 2026-11-30, allow
+  and deny rows), test/assistant-guards.test.mjs items 9-10, test/assistant.test.mjs (5a, 5b), branch-chat and
+  send-result expectations (task lines; card answer without lines).
+- Red before the fix (tree with the uncommitted tests, 2026-11-30 22:3x): assistant-task-guards items 1, 2, 3, 7, 9,
+  4+10 FAIL; assistant-guards items 9, 10 FAIL; assistant.test stops at the card text (line 533).
+- Green after the fix: `npm test` exit 0 on 161413d9 (2026-11-30 23:5x). Commit 161413d9.
+- Review round 1 (review-guard-r1, separate subagent, default model, `git diff 0a8d7d0a...HEAD` at 161413d9): P0 0,
+  P1 0, P2 1, P3 4, P4 1. All fixed in the next commit:
+  - P2 scratchScript read inline code (node -e, bash -c, python -c) in a scratch workdir as a script: INLINE_CODE per
+    runner stops the search; rows with the cache folder as workdir.
+  - P3 relay stop word counted Composer Plus server prompts (English outage note "do not"): only prompts that Auto
+    review's typedByHuman counts (GUI UUID + clientTimeZone, or a Swift UUID); rows for the outage note and Tether.
+  - P3 scratchScript missed source/., $TMPDIR, sudo -u value: added; RUNNER_VALUE for bash -o, node -r, python -W.
+  - P3 "hazır" note: no note for "hazır mı", "hazır olunca/olduğunda/olursa/olacak/olmalı"; READY read from task news
+    and chat_read JSON too.
+  - P3 tests for rules 10, 12, 13: fork row, symlinked folder and `..` rows for the lock, bash -c -x/-o pipefail and
+    pwsh -c/-co/--command//c/-cwa rows.
+  - P4 conflict-script note only when both words are in one clause.
+  - Not changed (out of the approved scope): the memory review after each turn still reads delegated chats (review 1
+    "Not checked"); the guard covers the memory tools and the prompt line that the report names.
+- Last passing: `npm test` exit 0 after the round 1 fixes (2026-12-01 01:2x).
+- 2026-12-01 01:3x: commit 527a4b65 (round 1 fixes). The branch was pushed once at 527a4b65 (before Damon's correction)
+  and its CI 46527309621 passed. Damon's correction (2026-12-01 01:49): no new branch push until a review-guard round on
+  the final diff has no P1/P2; then push the branch, wait for CI on the last commit, merge --no-ff into main, push main.
+- Review round 2 (review-guard-r2, head 527a4b65): running.
+- Review round 2 (review-guard-r2, separate subagent, default model, head 527a4b65): P0 0, P1 0, P2 0, P3 2, P4 4; it
+  checked each round-1 fix as correct. Fixed in the next commit:
+  - P3 the file lock opened on any prompt with an rpcId (also the outage resume note): now only a human prompt
+    (humanPrompt) or a prompt of the assistant's chat_send (its request id, rpcOf of the task); row "the outage note
+    keeps the lock".
+  - P3 the scratch-script exemption used the working directory: now the project folder (session.header.cwd); row with
+    the working directory in a cache folder.
+  - P4 subcommands and option values were read as scripts (bun install, deno test, pwsh -ExecutionPolicy Bypass,
+    ruby/perl -I lib): a script word needs a / or an extension; RUNNER_VALUE for ruby/perl -I/-r/-M and pwsh options.
+  - P4 cd inside $( … ) or bash -c: documented as a limit (ponytail note, docs).
+  - P4 READY_CLAIM: no note for "hazır olma…" (olmadı, olmayabilir, olmayacak, olmalı); rows.
+  - P4 rule 13 rows: quoted and escaped paths, eval, a here-document, $( ), each with a deny and an allow row.
+  - Round 2 "Not verified" items: workingDirectory.get after a working_directory cd (the test uses a fake); the header
+    time of a message that waited in the queue (Auto review uses sentAt, relayRefusal the logged time).
+
+## CHECKPOINT 2026-12-01 02:3x (about 150 tool calls in this chat; Damon continues in a new chat)
+- Branch fix/error-review-20261130, worktree .worktrees/fix-error-review-20261130. Commits on 0a8d7d0a: 161413d9
+  (guards), 527a4b65 (round 1 fixes), and the next commit (round 2 fixes + this checkpoint).
+- origin/main was 0a8d7d0a at 2026-12-01 00:0x (git fetch): no merge of origin/main was needed then.
+- The branch is on origin at 527a4b65 (pushed before Damon's correction); branch CI 46527309621 passed on 527a4b65.
+  The round 2 fix commit is NOT pushed (Damon: push only after a review round with no P1/P2 on the final diff).
+- Last passing: `npm test` exit 0 after the round 2 fixes (2026-12-01 02:2x); single files:
+  `node test/assistant-task-guards.test.mjs`, `node test/assistant-guards.test.mjs`, `node test/assistant.test.mjs`,
+  `node test/assistant-branch-chat.test.mjs`, `node test/assistant-send-result.test.mjs`.
+- Open steps:
+  1. review-guard round 3 (separate subagent, default model) on `git diff 0a8d7d0a...HEAD`. The rule before main:
+     the newest round must be clean (fix every finding, run review-guard again).
+  2. git fetch; when origin/main moved, merge origin/main into the branch by hand (edit tool, build:readme for llms.txt,
+     no merge script, git commit alone; on an Auto review denial stop, no merge --abort); npm test.
+  3. Commit this plan record before the merge. Push the branch, wait for its CI on the last commit (gh run watch).
+  4. In the main worktree: fast-forward local main to origin/main, `git merge --no-ff fix/error-review-20261130`,
+     npm test, push main, read the main CI run (read only). Red CI: report, merge nothing more.
+  5. After the merge: no commit on the branch. Keep the branch and its worktree.
+  6. Delete ~/Library/Caches/cp-hata-30-11 (this task's scratch folder: test logs only) at the end.
+- Not in scope: live copy, GitHub release, npm publish. Tether code not changed (tether/FEATURES.md row only).
+
+## Review round 3 (review-guard-r3, separate subagent, default model, head 2986f716; 2026-12-01 03:4x)
+- Pre-check of the new chat: branch fix/error-review-20261130, tree clean, HEAD 2986f716, `npm test` exit 0.
+- Result: P0 0, P1 0, P2 0, P3 3, P4 2. Each code item got a red test row first (assistant-task-guards items 7, 9, 11
+  FAIL), then the fix (all items ok):
+  - P3 relayRefusal: a stop word about another subject ("tamam, sorun yok") also refuses a relay. Not changed, by
+    decision: Ö54 of the error review (Damon's rule) asks for a new approval after any stop word, and Auto review denied
+    10 relays after such words on 2026-11-30. Row "a stop word about another subject" documents it; comment and docs say it.
+  - P3 todo_list_add checked only items with options: now also a text that the Kararlar dialog shows as a decision
+    without options (decisionText = client.js DECISION_TEXT after foldLive). Rows: "Karar ver: … kalsın mı?", upper
+    case, "Decide: … do not", "… için karar ver: …"; allow rows: a plain note, "Kararı ver diye …".
+  - P3 docs: the `how` texts (13 languages) and the README limits did not name the task lines, the delegated-turn guards
+    and the relay rule: added (subagent docs-r3), llms updated.
+  - P4 relayRefusal read only logged messages: now also a typed prompt that still waits in the inbox, and a prompt's time
+    is the time it entered the inbox (as Auto review's typedIn/sentAt). Rows: queued later "bekle" (deny), queued before
+    the approval, taken out of the queue, queued outage note (allow).
+  - P4 insidePath duplicated `inside` (index.js): removed, `inside` used.
+  - Review "Not verified" item: `timeout 60 node /tmp/p.mjs` was not found: `timeout` is a wrapper now (its -s/-k value
+    and its duration skipped); deny and allow rows.
+- Docs of the round-3 fix: the `how` texts and README limits in 13 languages. Furkan's typed approvals of 2026-12-01
+  covered docs/features.json, README.de.md and README.ru.md (the README.ru.md line was added by Damon's subagent).
+- Commit 1a9da650 (round 3 fixes, code + tests + docs).
+
+## CHECKPOINT 2026-12-01 08:4x (after commit 1a9da650)
+- Last passing: `npm run build:readme`; `node scripts/build-docs.mjs --check` (15 files), `node test/readme.test.mjs`,
+  `node test/readme-labels.test.mjs`, `node test/feature-docs.test.mjs`, `node test/routes.test.mjs`: pass; `npm test`
+  exit 0 on the tree of 1a9da650 (2026-12-01 08:4x).
+- The branch is on origin at 527a4b65 only; 2986f716 and 1a9da650 are not pushed.
+- Open steps:
+  1. Review round 4 (separate subagent, default model) on `git diff origin/main...HEAD`; repeat until a round has no
+     P1/P2; fix P3/P4 (test row first), npm test, commit after each round.
+  2. git fetch; merge origin/main by hand when it moved (git merge alone, edit tool, build:readme, git commit alone; on an
+     Auto review denial stop, no merge --abort); npm test; plan commit.
+  3. Push the branch; wait for its CI on the last commit.
+  4. Main folder: clean tree and no merge in progress → git pull --ff-only, git merge --no-ff, npm test, git push origin
+     main; read the main CI run. No commit on the branch after the merge.
+  5. Delete ~/Library/Caches/cp-hata-30-11 (check the path with ls -d first).
+
+## Review round 4 (review-guard-r4, separate subagent, default model, head 7e27c00b; 2026-12-01 09:2x)
+- origin/main is 0a8d7d0a (git fetch 2026-12-01 08:5x): no merge needed then.
+- Result: P0 0, P1 0, P2 1, P3 2, P4 1. Red test rows first (item 9 TypeError, item 11 "Invalid time value"), then:
+  - P2 todo_list_add threw a TypeError for a decision text without options (1a9da650 read args.options): the check now
+    runs on the item as todoList.add keeps it, inside store.change, before the write (a refusal writes nothing).
+  - P3 relayRefusal threw a RangeError for a message without a time: such a message is left out (as Auto review).
+  - P3 "Karar  ver" (two spaces or a line break) passed: the stored text (white space folded) is checked.
+  - P4 a queued prompt moved in the queue got a new 12-hour window: the first inbox time counts (sentAt).
+  - Review "Not verified" items with rows: a fork's inbox is folded from the copied splices, only the chat's own prompts
+    count (rule 10); options for a same-key item check the stored text ("Plan: vazgeç" + "Plan: vazgec").
+  - Not changed: the user docs (how) name a decision text as one that starts with "Decide"/"Karar ver", as the badge
+    sentence before this branch did; llms names "karar ver:" anywhere too.
+- Commit 16269f90. Furkan's typed approvals of 2026-12-01 named the round-4 code fixes and the plan records.
+
+## CHECKPOINT 2026-12-01 09:4x (after commit 16269f90)
+- Last passing: `node scripts/build-docs.mjs --check` (15 files) and `npm test` exit 0 on the tree of 16269f90.
+- The branch is on origin at 527a4b65 only; later commits are not pushed. origin/main 0a8d7d0a.
+- Open steps: review round 5 (round 4 had a P2) until a round has no P1/P2; plan commit; branch push and its CI; git
+  fetch and a merge of origin/main when it moved; npm test; main merge --no-ff, push, main CI. Leave
+  ~/Library/Caches/cp-hata-30-11 (Damon asks Furkan about it).
+
+## Review round 5 (review-guard-r5, separate subagent, default model, head 4bfcbbec; 2026-12-01 10:1x)
+- Result: P0 0, P1 0, P2 0, P3 0, P4 1. It checked the round-4 code as correct (decision() inside store.change, the
+  inbox fold, the 12-hour window, the item 11 table).
+- P4 the memory section of a delegated turn said "do not call memory_remember" and still had two lines that ask for
+  memory_remember (replace/forget, topic): fixed in 853e52a9 (Damon's subagent, Furkan's typed approval of 2026-12-01):
+  the two lines show only when `saves = subagent || !delegated`. Rows: no such line in the delegated chat; another chat
+  and the assistant chat keep both lines. The test row was red before the fix (item 1 FAIL).
+- Last passing: `node test/assistant-task-guards.test.mjs` 7/7 ok on 853e52a9 (2026-12-01 10:2x, this chat); `npm test`
+  exit 0 on 853e52a9 (Damon's subagent report, with build-locales and build-docs --check).
+
+## CHECKPOINT 2026-12-01 10:2x (after 853e52a9)
+- Open steps: review round 6 on the final diff (separate subagent, default model; security change: repeat until a round
+  has no P1/P2; new code fixes need a new approval); branch push and its CI; git fetch and a merge of origin/main when it
+  moved; npm test; main merge --no-ff, push, main CI. No commit on the branch after the merge.
+
+## Review round 6 (review-guard-r6, separate subagent, default model, head a14a5426; 2026-12-01 11:1x)
+- Result: P0 0, P1 0, P2 0, P3 0, P4 1. It checked 853e52a9 as correct (the memory lines per chat kind; keptMemorySection:
+  a chat that is not delegated keeps byte-identical rule lines, so its prompt cache holds).
+- P4 (open, not fixed: the approval of 2026-12-01 10:2x names no new code fix): relayRefusal checks the header time only
+  against the newest typed message with the quote (index.js about line 10615). When the user typed the same sentence at
+  12:40 and again at 13:05, a relay "at 12:40" is refused ("12:40 is not 13:05"), and Auto review does not check the
+  header time. Fix idea: accept the time when any typed message with the quote is within RELAY_CLOCK_SLACK; keep the
+  stop-word check from the newest match. The assistant can recover: the reason says to write the right time or none.
+- Last passing: `node test/assistant-task-guards.test.mjs` 7/7 ok on 853e52a9; `npm test` exit 0 on 853e52a9 (Damon's
+  subagent report).
+
+## CHECKPOINT 2026-12-01 11:1x (after review round 6)
+- HEAD is this plan commit on 853e52a9. The branch is on origin at 527a4b65 only. origin/main 0a8d7d0a at 08:5x.
+- Open steps: Furkan decides on the round-6 P4 (fix it with a test row, then one more review round, or merge with it as a
+  documented limit); then branch push and its CI; git fetch and a merge of origin/main when it moved; npm test; main merge
+  --no-ff, push, main CI. No commit on the branch after the merge.
+
+## Review 6 P4 fixed (2026-12-01 11:4x, Furkan's approval of 2026-12-01, Damon's subagent)
+- Fix: relayRefusal accepts the header time when any typed message with the quote (12-hour window) is within
+  RELAY_CLOCK_SLACK; a time of no such message is refused. The stop-word check still starts at the newest match.
+  docs/features.json (assistant llms) says the same; llms.txt from `npm run build:readme`.
+- Test rows (test/assistant-task-guards.test.mjs, item 11; the row loop now names every red row): the same sentence at
+  21:40 and 22:05 with "at 21:40" (red before the fix) and "at 22:05"; a time of no message with the quote; the time of a
+  message with another text; "at 21:40" with a stop word after 22:05 (red before the fix: time refusal, now the revoke).
+- Last passing: `node test/assistant-task-guards.test.mjs` 7/7 ok; `npm test` exit 0 (build-locales --check and
+  build-docs --check included).
+- Open steps: review round 7 (separate subagent), then the steps of the checkpoint above.
+
+## Review round 7 (review-guard-r7, separate subagent, default model, head c321f00d; 2026-12-01 11:5x): clean
+- Result: no verified findings (P0-P4 0), with focus on 853e52a9..c321f00d. It checked: a header time passes only for a
+  real typed time of a message with the quote; the stop-word check still starts at the newest match; no new throw path
+  (finite times only, midnight wrap); Auto review reads no header time, so the rule cannot widen what it accepts; the
+  llms sentence matches the code.
+- Note, not a defect: two older lead-in lines still say "the newest typed message" for the header time (this plan's line
+  6619 and the lead-in of the relayRefusal comment); the bullet below each lead-in gives the new rule. Not changed (no
+  code fix named in the approval).
+- origin/main 0a8d7d0a (git fetch 2026-12-01 11:3x): no merge of origin/main needed.
+- Last passing: `npm test` exit 0 on c321f00d (2026-12-01 11:5x, this chat).
+
+## CHECKPOINT 2026-12-01 11:5x (review clean; before the branch push)
+- Open steps: push the branch and wait for its CI on the last commit; git fetch, merge origin/main when it moved; in the
+  main folder (clean tree, no merge in progress): git pull --ff-only, git merge --no-ff fix/error-review-20261130,
+  npm test, git push origin main; read the main CI run. No commit on the branch after the merge. Leave
+  ~/Library/Caches/cp-hata-30-11 (Damon asks Furkan about it).
