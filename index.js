@@ -12701,6 +12701,37 @@ export const READY_NOTE = "Composer Plus → Assistant: you wrote that the test 
 const CONFLICT_SCRIPT = [/(?<![\p{L}\p{N}])çakış\p{L}*/u, /(?<![\p{L}\p{N}])beti(?:k|ğ)\p{L}*/u];
 const conflictScript = (block) => block.toLocaleLowerCase('tr').split(/[,;.!?\n]/u).some((part) => CONFLICT_SCRIPT.every((re) => re.test(part)));
 export const CONFLICT_SCRIPT_NOTE = 'Composer Plus → Assistant: your onay block allows a script for merge conflicts. The owner\'s rule: conflicts are resolved only by hand ("elle"). Write the block again without the script.';
+// Error review of 2026-12-01 (D#88131, D#88219): onay blocks named "fix/error-review-20251125" for the branch
+// fix/error-review-20261125; the user clicked one, chat_new failed and Auto review denied a call. A branch-like token of an
+// onay block (BRANCH_TOKEN: a usual prefix and a name; not after a letter, digit, "_", ".", "/" or "-", so origin/fix/x
+// and ai-maintenance/x read once) must be a branch that Composer Plus can see.
+// ponytail: a token that ends in a file extension (docs/features.json) is a path, and a token with "yeni" or "new" in the
+// 30 characters before it may name a branch that does not exist yet: neither is checked. A folder path such as
+// docs/user still counts.
+const BRANCH_TOKEN = /(?<![\p{L}\p{N}_./-])(?:ai-maintenance|maintenance|fix|feat|chore|refactor|docs|release|hotfix)\/[A-Za-z0-9._/-]*[A-Za-z0-9]/gu;
+/** The branch-like tokens of the `onay` blocks of `text`, each once. */
+export const onayBranches = (text) => [...new Set(onayBlocks(text).flatMap((block) => [...block.matchAll(BRANCH_TOKEN)]
+  .filter((m) => !/(?<![\p{L}\p{N}])(?:yeni|new)(?![\p{L}\p{N}])/iu.test(block.slice(Math.max(0, m.index - 30), m.index).toLocaleLowerCase('tr')))
+  .map((m) => m[0]).filter((t) => !/\.[A-Za-z][A-Za-z0-9]{0,5}$/.test(t))))];
+export const unknownBranchNote = (names) => `Composer Plus → Assistant: your onay block names branch ${names.join(', ')}, which is not a known branch. Check the name with git branch and write the block again.`;
+/** The names of `names` that no dsh project has as its title (a branch project of chat_new) and no git repository of a
+ * dsh project has as a local or remote branch (`git for-each-ref`, read-only). [] when no repository could be read: no
+ * proof, no note. */
+async function unknownBranches(ctx, names) {
+  let list = []; try { list = ctx.get?.('workspaceRegistry')?.list?.() ?? []; } catch { list = []; }
+  let left = names.filter((n) => !list.some((w) => w?.title === n));
+  if (left.length === 0 || ctx.subprocess === undefined) return [];
+  const signal = AbortSignal.timeout(5000); let read = false;
+  for (const path of new Set(list.map((w) => w?.path).filter((p) => isText(p, 4096) && isAbsolute(p)))) {
+    if (left.length === 0 || signal.aborted) break;
+    const r = await runGit(ctx.subprocess, path, ['for-each-ref', '--format=%(refname)', ...left.flatMap((n) => [`refs/heads/${n}`, `refs/remotes/*/${n}`])], signal).catch(() => undefined);
+    if (r?.code !== 0) continue;
+    read = true;
+    const refs = r.stdout.split('\n');
+    left = left.filter((n) => !refs.some((ref) => ref === `refs/heads/${n}` || (ref.startsWith('refs/remotes/') && ref.endsWith(`/${n}`))));
+  }
+  return read && !signal.aborted ? left : [];
+}
 export const approvalItemNote = (texts) => `Composer Plus → Assistant: you added an approval item for the user (${texts.map((t) => JSON.stringify(t)).join(', ')}) without an \`onay\` block. Write the \`onay\` block now, or remove the item with todo_list_remove.`;
 /** `assistant`: installAssistant's handle (isOn, id, isAssistant). */
 export function installAssistantGuards(ctx, assistant) {
@@ -12708,6 +12739,7 @@ export function installAssistantGuards(ctx, assistant) {
   const noted = new Map(); // chat id → Map(folded quote → seq of its answer): the quotes whose note went to a step
   const calls = new Map(); // chat id → callId → tool name, of the open turn
   const denials = new Map(); // chat id → [{ name, reason? }] of the open turn's denials that no step was told yet
+  const pending = new Map(); // chat id → the branch checks (onayBranches) that still run
   const eventsOf = (session) => { try { return session?.snapshotEvents?.() ?? []; } catch { return []; } };
   const fromOf = (session) => (Number.isSafeInteger(session?.inheritedEventCount) && session.inheritedEventCount > 0 ? session.inheritedEventCount : 0);
   // ponytail: the newest 5 notes; a guess note can push out an older note when five answers come before one step.
@@ -12815,6 +12847,11 @@ export function installAssistantGuards(ctx, assistant) {
       if (step !== undefined) hold(id, event.seq, handsOnNote(step));
       if (text.toLocaleLowerCase('tr').includes('hazır') && READY_CLAIM.test(ownText(text).toLocaleLowerCase('tr')) && newestCheck(session) !== 'READY') hold(id, event.seq, READY_NOTE);
       if (onayBlocks(text).some(conflictScript)) hold(id, event.seq, CONFLICT_SCRIPT_NOTE);
+      const branches = onayBranches(text);
+      if (branches.length > 0) {
+        const check = unknownBranches(ctx, branches).then((names) => { if (names.length > 0) hold(id, event.seq, unknownBranchNote(names)); }, () => {});
+        pending.set(id, Promise.all([pending.get(id), check]));
+      }
     } else if (event.type === 'turn/end') {
       calls.delete(id); denials.delete(id);
       const items = approvalItems(session);
@@ -12826,6 +12863,8 @@ export function installAssistantGuards(ctx, assistant) {
     const agent = payload?.agent;
     if (decision?.kind !== 'enter' || !Array.isArray(decision.messages) || !assistant.isAssistant(agent)) return decision;
     const id = agent.session?.id ?? agent.id; const texts = [];
+    // The branch checks of earlier answers (git, at most 5 s each) end before the notes are read.
+    if (pending.has(id)) { const wait = pending.get(id); pending.delete(id); await wait; }
     if (notes.has(id) && decision.messages.some((m) => m?.source?.kind !== 'runtime-context' && textBlocks(m?.content).trim() !== '')) {
       const told = noted.get(id) ?? new Map();
       for (const n of notes.get(id)) { texts.push(n.text); for (const fold of n.quotes ?? []) told.set(fold, n.seq); }
@@ -12841,7 +12880,7 @@ export function installAssistantGuards(ctx, assistant) {
     if (reports.length > 0) texts.push(NOT_VERIFIED_NOTE);
     return texts.length === 0 ? decision : { ...decision, messages: [...decision.messages, ...texts.map(guardMessage)] };
   });
-  ctx.effect?.(() => () => { notes.clear(); noted.clear(); calls.clear(); denials.clear(); reported.clear(); }, 'dsh-composer-plus: assistant reply guards');
+  ctx.effect?.(() => () => { notes.clear(); noted.clear(); calls.clear(); denials.clear(); reported.clear(); pending.clear(); }, 'dsh-composer-plus: assistant reply guards');
 }
 
 /* Guards of a turn that runs the assistant's task (`delegated`: installAssistant's tasks, the turn of a chat_new or

@@ -22,7 +22,14 @@
 //    no check ran: one note. "hazır değil", a READY check, code, quotes and other chats: none.
 // 10. (Error review of 2026-11-30.) An `onay` block that names a conflict ("çakışma") and a script ("betik"): one note.
 // Each item prints its own line, so a red run shows which item fails.
+// 11. (Error review of 2026-12-01.) An `onay` block with a branch name (fix/, feat/ …) that no project and no git
+//     repository of a project has: one note. A real branch, a remote branch, a branch project, a file path, a new branch,
+//     text outside the block and other chats: none.
 import assert from 'node:assert/strict';
+import { execFileSync, spawn } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import './temp-home.mjs';
 import * as host from '../index.js';
 
@@ -620,6 +627,48 @@ await check('item 10: an onay block that allows a script for merge conflicts', a
   }
   say('s-web', "```onay\nOnaylıyorum: çakışmalar betikle çözülsün.\n```");
   assert.deepEqual(notesOf(await step('s-web')), [], 'another chat: no note');
+});
+
+// Error review of 2026-12-01 (D#88131, D#88219): onay blocks named fix/error-review-20251125 for the branch
+// fix/error-review-20261125; the user clicked one and chat_new failed.
+await check('item 11: an onay block that names a branch that no project has', async () => {
+  await step('damon');
+  const root = mkdtempSync(join(tmpdir(), 'cp-guards-branch-'));
+  try {
+    const repo = join(root, 'dsh-composer-plus'); mkdirSync(repo);
+    const git = (...a) => execFileSync('git', ['-c', 'commit.gpgsign=false', ...a], { cwd: repo, env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@t', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@t' } });
+    git('init', '-q', '-b', 'main'); writeFileSync(join(repo, 'a.txt'), 'a'); git('add', 'a.txt'); git('commit', '-qm', 'init');
+    git('branch', 'fix/error-review-20261125'); git('update-ref', 'refs/remotes/origin/feat/remote-only', 'HEAD');
+    const projects = [{ title: 'dsh-composer-plus', path: repo }, { title: 'fix/worktree-project', path: join(root, 'gone') }];
+    ctx.get = (name) => (name === 'workspaceRegistry' ? { list: () => projects } : undefined);
+    ctx.subprocess = { resolveExecutable: async () => execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim(),
+      spawn({ argv, cwd, env }) {
+        const child = spawn(argv[0], argv.slice(1), { cwd, env: { ...process.env, ...env } }); let out = ''; let err = '';
+        child.stdout.on('data', (d) => { out += d; }); child.stderr.on('data', (d) => { err += d; }); child.on('error', () => {});
+        return { done: new Promise((resolve) => { child.on('close', (code) => resolve({ exitCode: code })); child.on('error', () => resolve({ exitCode: 1 })); }),
+          collected: { stdout: { readFrom: () => ({ text: out, lossy: false }) }, stderr: { readFrom: () => ({ text: err }) } } };
+      } };
+    const NOTE = (name) => `Composer Plus → Assistant: your onay block names branch ${name}, which is not a known branch. Check the name with git branch and write the block again.`;
+    const block = (body) => `**Onay gerekiyor.**\n\n\`\`\`onay\n${body}\n\`\`\``;
+    say('damon', block("Onaylıyorum (canlı değil): fix/error-review-20251125 dalı review temizse main'e alınsın."));
+    assert.deepEqual(notesOf(await step('damon')), [NOTE('fix/error-review-20251125')], 'the wrong year: a note');
+    assert.deepEqual(notesOf(await step('damon')), [], 'once');
+    for (const body of ["Onaylıyorum (canlı değil): fix/error-review-20261125 dalı review temizse main'e alınsın.",
+      'Onaylıyorum: feat/remote-only dalı main\'e alınsın.', 'Onaylıyorum: fix/worktree-project sohbetine devam edilsin.',
+      'Onaylıyorum: docs/features.json ve README güncellensin (canlı değil).', 'Onaylıyorum: yeni dal fix/error-review-20261201 açılsın.',
+      'Onaylıyorum: origin/fix/error-review-20261125 dalı silinsin.']) {
+      say('damon', block(body));
+      assert.deepEqual(notesOf(await step('damon')), [], `no note: ${body}`);
+    }
+    say('damon', 'fix/error-review-20251125 dalını kontrol ediyorum.');
+    assert.deepEqual(notesOf(await step('damon')), [], 'outside an onay block: no check');
+    say('s-web', block('Onaylıyorum: fix/error-review-20251125 dalı silinsin.'));
+    assert.deepEqual(notesOf(await step('s-web')), [], 'another chat: no note');
+    // No repository could be read: no proof, no note.
+    projects.splice(0, 1);
+    say('damon', block('Onaylıyorum: fix/error-review-20251125 dalı silinsin.'));
+    assert.deepEqual(notesOf(await step('damon')), [], 'no readable repository: no note');
+  } finally { delete ctx.get; delete ctx.subprocess; rmSync(root, { recursive: true, force: true }); }
 });
 
 for (const [name, state] of checks) console.log(`${name}: ${state}`);
