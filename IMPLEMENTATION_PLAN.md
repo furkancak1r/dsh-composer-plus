@@ -6757,13 +6757,41 @@ commit. No push, no merge into main, no live copy, no DSH or AIProxy restart.
    0.2.1-rc.2 have only zh and en for this key (their German UI comes from our pack). locales/de.json
    `trajectory.view.trajectory` is now "Ausführungsverlauf" (so both paths show one word), `npm run build:locales`
    (client.js LANGUAGE_PACKS), and the two German `how` texts (assistantChatView, assistantReplyCards) use it.
-   The other German trajectory texts of the pack (toolbar.aria, toolbar.search, ...) keep "Trajektorie": out of scope.
-- Checks: `node test/readme-labels.test.mjs` (11796 labels), `node test/locale.test.mjs` exit 0.
+   The other German trajectory texts of the pack kept "Trajektorie" here; review 5 changed them (below).
+- Checks: `node test/readme-labels.test.mjs` (11796 labels), `node test/locale.test.mjs` exit 0. Committed ebcdf160.
 
-## Last checkpoint (2026-12-01 13:2x, review 4 fixes, before the merge of origin/main 43cba245)
-- Open steps: commit the fixes; merge origin/main 43cba245 by hand; `npm test`; browser-process-flow-tab x3; review
-  round 5 (separate subagent, default model) until no P1/P2 and clean; this record; then wait for Furkan's branch push
-  approval (Damon asks him); push, branch CI, merge --no-ff into main (main checkout), `npm test`, push main, main CI.
+## Merge of origin/main 43cba245 (2026-12-01 13:2x-13:3x; Furkan's approval names this method)
+- The first `git merge origin/main` stopped on one 300 kB conflict block in docs/features.json (assistantTodos: both
+  sides only added text); `git merge --abort` (the tree was clean at ebcdf160).
+- 89a50ff6: the 15 assistantTodos additions taken out with the edit tool (the assistantTodos lines = 0a8d7d0a),
+  `npm run build:readme`.
+- 504a116a: `git merge origin/main` 43cba245. docs/features.json merged by git. IMPLEMENTATION_PLAN.md: both sections
+  kept (the 3 marker lines removed with the edit tool). README*.md and llms.txt: `npm run build:readme` from the merged
+  docs/features.json; `build-docs --check` and `build-locales --check` pass.
+- c1dcea05: the same 15 additions put back with the edit tool (word diff: the same words that 89a50ff6 took out),
+  `npm run build:readme`; readme-labels 11796 labels.
+- On c1dcea05: `npm test` exit 0; `TMPDIR=$PWD/build/t PLAYWRIGHT=… node test/browser-process-flow-tab.mjs <0.2.2-rc.5>
+  <0.2.0-rc.2> <0.2.1-rc.2>`: PASS x3.
+
+## Review 5 (review-guard-5, separate subagent, default model, c1dcea05 against origin/main 43cba245): P1 0, P2 0,
+## P3 0, P4 3; all fixed in the next commit
+- The merge lost nothing from main or from the branch (reviewer: hash and word-diff checks per file); c1dcea05 exactly
+  reverses 89a50ff6.
+- P4 this plan: the 13:2x checkpoint was stale (the merge steps were done): this section and the checkpoint below.
+- P4 assistantTodos `how.ru`: "сначала возвращает к **Чат**" was wrong Russian; now "сначала переключает на вкладку
+  **Чат**". `npm run build:readme`.
+- P4 locales/de.json: the other German trajectory texts (dsh 0.2.0-rc.2 and 0.2.1-rc.2 take them from our pack) now
+  say "Ausführungsverlauf" too: `toolbar.aria`, `toolbar.search`, `history.loadingTrajectory`, `timeline.aria`
+  (dsh 0.2.2-rc.5's own German uses "Ausführungsverlauf" in these keys). `npm run build:locales`.
+  `settings.developerTools.description` is a settings text, not the view: unchanged.
+
+## Last checkpoint (2026-12-01 14:3x, review 5 fixes)
+- Last passing: `npm test` exit 0 and browser-process-flow-tab PASS x3 on c1dcea05 (see above); review 5 fix checks
+  below this line when they run.
+- Open steps: commit the review 5 fixes; `npm test`; review round 6 (separate subagent) until a round is clean; push the
+  branch (Furkan's approval of 2026-12-01); branch CI on the last commit; if origin/main moved, stop and report; main
+  checkout: `git status --short` clean, `git merge --no-ff fix/process-flow-tab-switch`, `npm test`,
+  `git push origin main`, main CI. No commit on the branch after the main merge.
 
 ## Checkpoint (2026-12-01 10:4x)
 - Last passing: `npm test` exit 0 (one earlier full run had a red backup-host cancel-timing check; this branch does not
