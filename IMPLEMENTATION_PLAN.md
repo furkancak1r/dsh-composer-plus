@@ -6790,3 +6790,20 @@ client.js:4951). Two cards need two dsh nodes with the same seq; dsh keys its no
 - Last passing: `node test/assistant-task-guards.test.mjs` 7/7 ok; `npm test` exit 0 (build-locales --check and
   build-docs --check included).
 - Open steps: review round 7 (separate subagent), then the steps of the checkpoint above.
+
+## Review round 7 (review-guard-r7, separate subagent, default model, head c321f00d; 2026-12-01 11:5x): clean
+- Result: no verified findings (P0-P4 0), with focus on 853e52a9..c321f00d. It checked: a header time passes only for a
+  real typed time of a message with the quote; the stop-word check still starts at the newest match; no new throw path
+  (finite times only, midnight wrap); Auto review reads no header time, so the rule cannot widen what it accepts; the
+  llms sentence matches the code.
+- Note, not a defect: two older lead-in lines still say "the newest typed message" for the header time (this plan's line
+  6619 and the lead-in of the relayRefusal comment); the bullet below each lead-in gives the new rule. Not changed (no
+  code fix named in the approval).
+- origin/main 0a8d7d0a (git fetch 2026-12-01 11:3x): no merge of origin/main needed.
+- Last passing: `npm test` exit 0 on c321f00d (2026-12-01 11:5x, this chat).
+
+## CHECKPOINT 2026-12-01 11:5x (review clean; before the branch push)
+- Open steps: push the branch and wait for its CI on the last commit; git fetch, merge origin/main when it moved; in the
+  main folder (clean tree, no merge in progress): git pull --ff-only, git merge --no-ff fix/error-review-20261130,
+  npm test, git push origin main; read the main CI run. No commit on the branch after the merge. Leave
+  ~/Library/Caches/cp-hata-30-11 (Damon asks Furkan about it).
