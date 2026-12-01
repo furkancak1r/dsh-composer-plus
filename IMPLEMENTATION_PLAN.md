@@ -2,6 +2,32 @@
 
 Report: /Users/furkancakir/ai-maintenance/dsh-composer-plus/reports/2026-11-25/result.md (Phase 5).
 
+## Fourth chat (2026-12-01): scope adds dsh 0.2.3-alpha.3
+- Approval (Furkan, Assistant chat, 2026-12-01): "Onaylıyorum (canlı değil): Composer Plus bakımı dsh 0.2.3-alpha.3'ü de
+  kapsasın; sonuç yalnız yerel maintenance/dsh-0.2.3-alpha.2 dalına commit edilsin; push, etiket ve yayın ayrı onayla".
+  Rules from Damon: no scripts or logs outside the repository (repo commands only); no memory writes; state stays here.
+- Open items in scope: (1) the 3 alpha.2-only browser FAILs (six-features, dismiss-task, remote-copy); (2) P4-3
+  dshLoginUrl; (3) dsh 0.2.3-alpha.3 effects.
+- alpha.3 install: AUTO/dsh/0.2.3-alpha.3 (`npm install --ignore-scripts`, then install-scripts approve + rebuild
+  dsh-subprocess-local); `bin.js --version` = 0.2.3-alpha.3.
+- alpha.3 effects found so far (evidence):
+  - A. apply_patch is ON by default: dsh-tool-fs Config `applyPatch: z.boolean().default(false)` (rc.5, alpha.2) →
+    `applyPatch: z.boolean()` + `applyPatch: config.applyPatch ?? config.edit` (alpha.3); dsh-base cordis.patch.yml
+    `applyPatch: false` (rc.5 line 300, alpha.2 line 306) is gone in alpha.3. Release note: "File editing mode now uses
+    apply_patch". The plugin knows only write/edit/str_replace_editor (index.js WRITE_TOOLS line 464, PROTECT_WRITES
+    5103), so Protected files and Secret input gates and Changes → This chat miss apply_patch paths. dsh parses the
+    patch with @deepseek-ai/dsh-fs-patch `parsePatch` (Add/Delete/Update File, Move to).
+  - B. UI strings (locale-inventory --diff rc.5 → alpha.3, exit 2): 3 new namespaces (connectors, desktopOffice,
+    read-aloud), 357 new keys, 33 changed English texts, 151 keys only in the fixture (removed or moved).
+  - C. LOCALE_IDS still [zh, en] in alpha.3: no new native language.
+  - D. All 13 `dsh.client.inject` packages exist in alpha.3; all 17 slot names of client.js exist in alpha.3 libs.
+- Fix A (commit "apply_patch"): index.js `patchPaths` (header lines as dsh-fs-patch parsePatch reads them; Unicode
+  White_Space trim by a loop), `toolFiles`; Protected files and Secret input gates check each patch path as a write;
+  `writeCalls` (Changes → This chat, file chats) counts each patch file. Docs: features.json protectedFiles how ×13 and
+  llms, secretInput llms; 39 hand-written README limit lists (13 × 3); build:readme. Tests: protected-files (parity
+  table from dsh's own parsePatch output on 2026-12-01: 10 of 11 cases equal, 1 case lists one more path = refuses more),
+  secret-input, chat-changes: all three red on the old index.js (checked), green now. `npm test` exit 0.
+
 ## Last checkpoint (2026-11-30 15:xx, third chat)
 - Approval (Furkan, Assistant chat, 2026-11-30 10:40, Composer Plus part): "Composer Plus'ta dsh 0.2.3 alpha bakımı sürsün:
   tarayıcı testleri, README ve sürüm numarası güncellensin, ayrı alt ajanda review yapılsın, yalnız yerel dala commit

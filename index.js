@@ -462,6 +462,35 @@ export async function fileDiff(subprocess, cwd, mode, path, signal, commit, opts
 
 /** The file tools whose successful calls count as "written by this chat", and the argument that names the file. */
 const WRITE_TOOLS = { write: 'file_path', edit: 'file_path', str_replace_editor: 'path' };
+/** Unicode White_Space at the ends of `text`, as dsh-fs-patch trims (JavaScript's trim keeps U+0085 and removes U+FEFF).
+ * A loop, not a regular expression: a long run of inner spaces cannot make it slow. */
+const WHITE = /\p{White_Space}/u;
+function patchTrim(text, start = true) {
+  let a = 0; let b = text.length;
+  while (start && a < b && WHITE.test(text[a])) a += 1;
+  while (b > a && WHITE.test(text[b - 1])) b -= 1;
+  return text.slice(a, b);
+}
+const PATCH_HEADS = ['*** Add File: ', '*** Delete File: ', '*** Update File: '];
+/** The file paths of an `apply_patch` call (dsh 0.2.3-alpha.3 and later turn the tool on by default): each `*** Add File: `,
+ * `*** Delete File: `, `*** Update File: ` path and the `*** Move to: ` path right after an Update header, read as
+ * dsh-fs-patch `parsePatch` reads them. Undefined when `input` is not text.
+ * ponytail: header lines only, no full parse; a line that dsh reads as patch content or refuses as malformed can add a
+ * path that dsh never opens (a gate then refuses too much, never too little). */
+export function patchPaths(input) {
+  if (typeof input !== 'string') return undefined;
+  const paths = [];
+  let update = false;
+  for (const raw of input.split(/\r?\n/)) {
+    const line = patchTrim(raw);
+    const head = PATCH_HEADS.find((h) => line.startsWith(h));
+    const move = patchTrim(raw, false);
+    if (head !== undefined) paths.push(line.slice(head.length));
+    else if (update && move.startsWith('*** Move to: ')) paths.push(move.slice('*** Move to: '.length));
+    update = head === '*** Update File: ';
+  }
+  return paths.filter((p) => p !== '');
+}
 /** Changes → This chat: the absolute paths that dsh's file tools (write, edit, str_replace_editor) wrote in this chat, in
  * every turn, from its log: a call counts when its result is not an error. Relative paths resolve against the chat's
  * folder at that time (`working-directory/change`). ponytail: shell commands are not counted (their paths are unknown);
@@ -477,24 +506,26 @@ export function chatWrites(events, cwd) {
 export function writeCalls(events, cwd, from = 0) {
   let dir = cwd;
   let request;
-  const calls = new Map(); // callId → { file, seq, time, request }
+  const calls = new Map(); // callId → [{ file, seq, time, request }] (apply_patch: one per file)
   const out = [];
   for (const [i, e] of events.entries()) {
     if (e.type === 'working-directory/change' && typeof e.data?.cwd === 'string' && isAbsolute(e.data.cwd)) dir = e.data.cwd;
     if (i < from) continue;
     if (e.type === 'user/message' && e.data?.source?.kind === 'user') request = e.seq;
-    else if (e.type === 'tool/call' && Object.hasOwn(WRITE_TOOLS, e.data?.name)) {
+    else if (e.type === 'tool/call' && (Object.hasOwn(WRITE_TOOLS, e.data?.name) || e.data?.name === 'apply_patch')) {
       let args = e.data.arguments;
       if (typeof args === 'string') { try { args = JSON.parse(args); } catch { args = undefined; } }
-      const file = args?.[WRITE_TOOLS[e.data.name]];
       if (e.data.name === 'str_replace_editor' && args?.command === 'view') continue;
-      if (isText(file, 4096) && typeof dir === 'string') calls.set(e.data.callId, { file: resolve(dir, file), seq: e.seq, time: e.time, request });
+      // ponytail: a patch whose result is not an error counts each of its files, also one operation that failed alone.
+      const files = e.data.name === 'apply_patch' ? patchPaths(args?.input) ?? [] : [args?.[WRITE_TOOLS[e.data.name]]];
+      const found = typeof dir === 'string' ? files.filter((f) => isText(f, 4096)).map((f) => ({ file: resolve(dir, f), seq: e.seq, time: e.time, request })) : [];
+      if (found.length > 0) calls.set(e.data.callId, found);
     } else if (e.type === 'tool/result') {
       const callId = e.data?.message?.source?.callId;
       const call = calls.get(callId);
       if (call === undefined) continue;
       calls.delete(callId);
-      if (e.data.message.isError !== true) out.push(call);
+      if (e.data.message.isError !== true) out.push(...call);
     }
   }
   return out;
@@ -5205,6 +5236,12 @@ export async function protectedHit(patterns, name, args, cwd) {
   }
   return undefined;
 }
+/** The file paths that one tool call can open: `apply_patch` gives each path of its patch (each one a write), another
+ * file tool its one path argument. `[]` for a tool that names no file. */
+export function toolFiles(name, args) {
+  if (name === 'apply_patch') return (patchPaths(args?.input) ?? []).map((file_path) => ['write', { file_path }]);
+  return [[name, args]];
+}
 export function installProtectedFiles(ctx, home, file = join(home, 'storages', 'dsh-composer-plus', 'protected-files.json')) {
   const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
   const store = protectedStore(file);
@@ -5217,13 +5254,14 @@ export function installProtectedFiles(ctx, home, file = join(home, 'storages', '
     await read;
     if (!settings.on || settings.patterns.length === 0) return decision;
     const name = exec.name;
-    if (PROTECT_READS[name] === undefined && PROTECT_WRITES[name] === undefined && name !== 'str_replace_editor') return decision;
+    if (PROTECT_READS[name] === undefined && PROTECT_WRITES[name] === undefined && name !== 'str_replace_editor' && name !== 'apply_patch') return decision;
     const session = exec.agent?.session;
     const wd = get('workingDirectory');
     let cwd;
     try { cwd = wd?.get?.(session); } catch { cwd = undefined; }
     cwd ??= session?.header?.cwd;
-    const hit = await protectedHit(settings.patterns, name, argsOf(exec.arguments), cwd);
+    let hit;
+    for (const [tool, args] of toolFiles(name, argsOf(exec.arguments))) if ((hit = await protectedHit(settings.patterns, tool, args, cwd)) !== undefined) break;
     if (hit === undefined) return decision;
     return { kind: 'deny', reason: `Protected file: ${hit.path} matches "${hit.pattern}" in Composer Plus → Protected files. Do not read or change this file with another tool or command. If the task needs it, ask the user.` };
   });
@@ -9449,11 +9487,11 @@ export function installSecrets(ctx, home, dir = join(home, 'storages', 'dsh-comp
   ctx.on('tools/pre-execute', async (exec, next) => {
     const decision = await next();
     if (decision?.kind !== 'allow' && decision?.kind !== 'ask') return decision;
-    const name = exec.name;
-    let key = PROTECT_READS[name] ?? PROTECT_WRITES[name];
-    if (name === 'str_replace_editor') key = 'path';
-    const raw = key === undefined ? undefined : argsOf(exec.arguments)?.[key];
-    if (typeof raw !== 'string' || raw === '') return decision;
+    const raws = toolFiles(exec.name, argsOf(exec.arguments)).map(([name, args]) => {
+      const key = name === 'str_replace_editor' ? 'path' : PROTECT_READS[name] ?? PROTECT_WRITES[name];
+      return key === undefined ? undefined : args?.[key];
+    }).filter((raw) => typeof raw === 'string' && raw !== '');
+    if (raws.length === 0) return decision;
     const session = exec.agent?.session;
     let cwd;
     try { cwd = get('workingDirectory')?.get?.(session); } catch { cwd = undefined; }
@@ -9461,9 +9499,10 @@ export function installSecrets(ctx, home, dir = join(home, 'storages', 'dsh-comp
     if (typeof cwd !== 'string' || !isAbsolute(cwd)) return decision;
     let root = folder;
     try { root = await realpath(folder); } catch { /* not made yet: nothing to read */ }
-    const real = await toolTarget(cwd, raw);
     const inside = (p) => p !== undefined && relativeInside(root, p) !== undefined;
-    if (!inside(real) && !inside(resolve(cwd, raw))) return decision;
+    let hit = false;
+    for (const raw of raws) if ((hit = inside(resolve(cwd, raw)) || inside(await toolTarget(cwd, raw)))) break;
+    if (!hit) return decision;
     return { kind: 'deny', reason: 'This file holds a secret from Composer Plus → Secret input. Use it only as input in a shell command; do not open it with a file tool.' };
   });
   // A chat's files go when its turn ends (any end: done, stopped, failed).

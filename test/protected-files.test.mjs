@@ -6,7 +6,27 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, rm, stat, symlink, realpath, link } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { installProtectedFiles, parsePatterns, protectedBy, protectedHit, protectGlob, PROTECTED_PATH, PROTECT_DEFAULTS } from '../index.js';
+import { installProtectedFiles, parsePatterns, patchPaths, protectedBy, protectedHit, protectGlob, PROTECTED_PATH, PROTECT_DEFAULTS } from '../index.js';
+
+// patchPaths: the files of an apply_patch call. Each `dsh` list is what dsh 0.2.3-alpha.3's own parser
+// (@deepseek-ai/dsh-fs-patch parsePatch) gave for the same text on 2026-12-01; patchPaths gives the same list, or more
+// paths (a gate then refuses more, never less).
+{
+  const P = (...l) => ['*** Begin Patch', ...l, '*** End Patch'].join('\n');
+  for (const [name, text, dsh, more = []] of [
+    ['add, delete, update', P('*** Add File: a.txt', '+x', '*** Delete File: b.txt', '*** Update File: c.txt', '@@', '-x', '+y'), ['a.txt', 'b.txt', 'c.txt']],
+    ['move', P('*** Update File: c.txt', '*** Move to: d/e.txt', '@@', '-x', '+y'), ['c.txt', 'd/e.txt']],
+    ['spaces around a header', P('  *** Add File: sp.txt  ', '+x'), ['sp.txt']],
+    ['spaces after a Move to path', P('*** Update File: t.txt', '*** Move to: m.txt   ', '@@', '-x', '+y'), ['t.txt', 'm.txt']],
+    ['Unicode spaces (NBSP, NEL)', P('\u00a0*** Add File: nb.txt', '+x', '*** Add File: nel.txt\u0085', '+x'), ['nb.txt', 'nel.txt']],
+    ['CRLF', P('*** Add File: cr.txt', '+x').replace(/\n/g, '\r\n'), ['cr.txt']],
+    ['heredoc wrapper', `<<EOF\n${P('*** Add File: h.txt', '+x')}\nEOF`, ['h.txt']],
+    ['added text that looks like a header', P('*** Add File: a.txt', '+*** Delete File: z.txt'), ['a.txt']],
+    ['a context line that looks like a header', P('*** Update File: c.txt', '@@', ' *** Add File: ctx.txt', '-x', '+y'), ['c.txt'], ['ctx.txt']],
+  ]) assert.deepEqual(patchPaths(text), [...dsh, ...more], name);
+  assert.equal(patchPaths(undefined), undefined); assert.deepEqual(patchPaths(''), []);
+  const t0 = Date.now(); patchPaths(`*** Add File: ${' '.repeat(200000)}x`); assert.ok(Date.now() - t0 < 200, 'long spaces stay fast');
+}
 
 // Patterns: name at any depth, folder globs, case, dot files, "write only".
 const D = PROTECT_DEFAULTS;
@@ -155,6 +175,15 @@ try {
   assert.equal((await run('edit', { file_path: 'tpl/link/.env.example' })).kind, 'deny', 'the gate: a link named like a template to .env');
   assert.match((await run('read', { file_path: 'tpl/.env.example.bak' })).reason, /matches "\.env\*"/);
   assert.deepEqual(await run('bash', { command: 'cat .env' }), { kind: 'allow' });
+  // dsh 0.2.3-alpha.3 turns apply_patch on by default: each path of its patch is a write (Add, Delete, Update, Move to).
+  const patch = (...lines) => ({ input: ['*** Begin Patch', ...lines, '*** End Patch'].join('\n') });
+  assert.match((await run('apply_patch', patch('*** Add File: .env', '+A=1'))).reason, /^Protected file: \.env matches "\.env\*"/, 'apply_patch: a new protected file');
+  assert.equal((await run('apply_patch', patch('*** Update File: src/app.ts', '@@', '-x', '+y', '*** Delete File: keys/old.key'))).kind, 'deny', 'apply_patch: the second file');
+  assert.equal((await run('apply_patch', patch('*** Update File: src/app.ts', '*** Move to: certs/new.pem', '@@', '-x', '+y'))).kind, 'deny', 'apply_patch: Move to');
+  assert.equal((await run('apply_patch', patch('*** Update File: tpl/link/.env.example', '@@', '-x', '+y'))).kind, 'deny', 'apply_patch: a link named like a template');
+  assert.equal((await run('apply_patch', patch('*** Add File: alias/post.md', '+x'), { kind: 'ask' })).kind, 'ask', 'apply_patch: an unprotected file keeps the decision');
+  assert.deepEqual(await run('apply_patch', patch('*** Update File: tpl/.env.example', '@@', '-x', '+y')), { kind: 'allow' }, 'apply_patch: an env template');
+  assert.deepEqual(await run('apply_patch', { input: 42 }), { kind: 'allow' }, 'apply_patch without patch text: dsh refuses it');
   assert.deepEqual(await run('read', { file_path: '.env' }, { kind: 'deny', reason: 'approval' }), { kind: 'deny', reason: 'approval' }, 'another gate decides first');
   // Review finding P3-2: a call that would ask the user is refused too (no approval card for a protected file).
   assert.equal((await run('write', { file_path: '.env' }, { kind: 'ask' })).kind, 'deny');
