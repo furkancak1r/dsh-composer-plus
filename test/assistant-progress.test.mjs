@@ -1,7 +1,7 @@
 // Real tool waterfall shapes, synthetic agents only. No model, user files, or network.
 import assert from 'node:assert/strict';
 import './temp-home.mjs';
-import { installAssistantProgressGuard } from '../index.js';
+import { ASSISTANT_SECTION, assistantReadObservation, installAssistantProgressGuard } from '../index.js';
 
 const hooks = new Map(); const agents = new Map(); const tasks = new Map(); const warnings = [];
 let on = true; let serial = 0;
@@ -59,6 +59,57 @@ assert.equal((await call(child, 'A', 'bash', { command: 'check A' })).kind, 'den
 await reset(child);
 for (let i = 0; i < 3; i++) await call(child, 'same', 'grep', { pattern: 'a', path: 'b' });
 assert.equal((await pre(exec(child, 'grep', { path: 'b', pattern: 'a' }))).kind, 'deny', 'JSON key order does not evade');
+
+// The live failure: cosmetic descriptions and overlapping reads must not buy endless research.
+await reset(child);
+for (let i = 0; i < 3; i++) await call(child, 'same', 'bash', { command: 'check A', description: `check ${i}` });
+assert.equal((await pre(exec(child, 'bash', { command: 'check A', description: 'another description' }))).kind, 'deny');
+assert.equal((await pre(exec(child, 'bash', { command: 'check A', timeout: 60000 }))).kind, 'allow', 'a real argument change remains meaningful');
+const prose = ['The source model has already been printed by the owner; do not start another print.',
+  'The archive folder and memory file are known. The remaining action is copy, update and verify.',
+  'Keep all existing settings and safety restrictions; report only the observed outcome.'];
+child.session.header.cwd = '/fixture/vault';
+const readText = (lines, first = 1) => `<path>/fixture/vault/memory.md</path>\n<type>file</type>\n<content>\n${lines.map((l, i) => `${first + i}: ${l}`).join('\n')}\n</content>`;
+const resourceCall = (name, args) => exec(child, name, args);
+const whole = assistantReadObservation(resourceCall('read', { file_path: 'memory.md' }), [{ type: 'text', text: readText(prose) }]);
+const shell = assistantReadObservation(resourceCall('bash', { command: "sed -n '1,3p' /fixture/vault/memory.md" }), prose.join('\n'));
+assert.deepEqual(whole, shell, 'native and shell observations of the same file agree');
+for (const command of ['sed -i s/a/b/ memory.md', "sed -i.bak 's/old/new/' memory.md", "sed 'w changed.md' memory.md", "sed '1e echo mutated' memory.md", 'cat memory.md; cp source destination', 'rg --pre=script pattern memory.md', 'python3 helper.py']) {
+  assert.equal(assistantReadObservation(resourceCall('bash', { command }), prose.join('\n')), undefined, command);
+}
+await reset(child);
+await post(resourceCall('read', { file_path: 'memory.md' }), readText(prose));
+for (let i = 0; i < 3; i++) {
+  const r = await post(resourceCall('read', { file_path: 'memory.md', offset: i + 1, limit: 1 }), readText([prose[i]], i + 1));
+  if (i === 2) assert.match(r.additionalContexts.at(-1).content[0].text, /added no new lines/);
+}
+assert.equal((await step(child)).kind, 'enter', 'a corrective note leaves room to finish the task');
+await call(child, 'saved', 'edit', { file_path: 'memory.md', old_string: 'old', new_string: 'new' });
+assert.equal((await step(child)).kind, 'enter', 'an authorized edit clears stalled inspection');
+await reset(child);
+await post(resourceCall('read', { file_path: 'memory.md' }), readText(prose));
+for (let i = 0; i < 6; i++) await post(resourceCall('bash', { command: `sed -n '${i % 3 + 1}p' /fixture/vault/memory.md` }), prose[i % 3]);
+assert.equal((await step(child)).kind, 'enter', 'overlap advice never rejects a potentially required read');
+await reset(child);
+for (let i = 0; i < 100; i++) {
+  await post(resourceCall('read', { file_path: 'memory.md', offset: i + 1, limit: 1 }), readText([`${prose[0]} Finding ${i}.`], i + 1));
+  assert.equal((await step(child)).kind, 'enter', '100 novel observations have no task step cap');
+}
+await reset(child);
+for (let i = 0; i < 12; i++) {
+  await post(resourceCall('read', { file_path: 'memory.md', offset: i + 1, limit: 1 }), readText([prose[0]], i + 1));
+  assert.equal((await step(child)).kind, 'enter', 'identical records at different positions are new evidence');
+}
+await reset(child);
+for (let i = 0; i < 12; i++) {
+  await post(resourceCall('read', { file_path: `different-${i}.md` }), readText(prose));
+  assert.equal((await step(child)).kind, 'enter', 'identical files at different paths are new evidence');
+}
+await reset(child);
+const truncated = await post(resourceCall('read', { file_path: 'memory.md' }), `${readText(prose)}\n[... tool result middle pruned ...]`);
+assert.match(truncated.additionalContexts.at(-1).content[0].text, /one to five lines/);
+assert.match((await reset(child)).messages.at(-1).content[0].text, /\/fixture\/vault/);
+assert.match(ASSISTANT_SECTION, /exact source and destination paths/);
 
 await reset(child);
 for (let i = 0; i < 3; i++) await call(child);

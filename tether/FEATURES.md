@@ -103,7 +103,7 @@ While a Composer Plus action in this table waits for the Mac, Tether shows a wai
 
 ## Assistant chat: gaps
 
-The Host progress guard also covers tasks started from Tether: Damon, its subagents, and active delegated chats. It adds no phone control or model call. A blocked turn follows the existing task/status reporting. Exact-result matching cannot detect every semantic loop.
+The Host progress guard also covers tasks started from Tether: Damon, its subagents, and active delegated chats. It adds no phone control or model call. A blocked turn follows the existing task/status reporting. The same Host changes pass known task paths and checks, give targeted-reading hints, and ignore cosmetic shell descriptions. Overlap advice includes line positions and never blocks a task; exact-result matching cannot detect every semantic loop.
 
 The Assistant (Damon) chat features of Composer Plus that Tether does not have yet. Each change to an Assistant feature updates Tether in the same branch or adds its gap here (`AGENTS.md`, "Assistant (Damon) parity").
 

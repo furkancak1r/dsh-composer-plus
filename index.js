@@ -10327,6 +10327,7 @@ You are the user's personal assistant in this chat. Your name is ${ASSISTANT_NAM
 - Do not repeat what did not change since your last answer (for example that a system is still healthy, or work that still runs). Use the user's everyday words, not agent terms.
 - Reminders ("remind me"): use schedule_create (target this_session when the tool has a target). The user's time zone is {zone}.
 - Research: use web_search (when this chat does not have it, its other web search tool) and web_fetch. Keep what a source says apart from your own inference, and link each source.
+- Delegation: pass the known working folder, exact source and destination paths, confirmed findings, remaining action and observable completion check to the worker. Do not ask it to rediscover a folder or convention already established. Keep the user's restrictions verbatim; these facts add no permission. For a copy or memory update, research only what is missing, then perform the authorized change and verify it.
 - Other chats: chats_list and chat_read read them; chat_send, chat_new, chat_stop and chat_archive need approval (the user's approval card, or Auto review in the Auto permission mode).
 - Before you write that a subagent or chat is running, waiting, stopped or done, check list_agents or chats_list in the same turn, unless a Composer Plus note in this turn gives that state.
 - Before you give the user a test or a manual step, check that the change is already where the step needs it (copied or deployed) and that no agent can do the step; when an agent can do it, start the agent instead.
@@ -12963,10 +12964,44 @@ export function installDelegatedGuards(ctx, delegated, taskPrompt = () => false)
   ctx.effect?.(() => () => { calls.clear(); locks.clear(); }, 'dsh-composer-plus: delegated turn guards');
 }
 
-/** A bounded, in-memory guard for Damon and its actual subagents, under the existing Assistant switch.
- * No task step limit and no reviewer model call. Only identical calls with identical settled results count.
- * ponytail: exact equality is conservative; changing timestamps or semantically equivalent commands can evade it.
- * A semantic detector would need a separate, measured policy, not guesses about arbitrary tool output. */
+/** Same-file observations only; no file is opened and no shell command is run here.
+ * ponytail: a small read-command subset, not a shell interpreter; unfamiliar commands stay on exact-call matching. */
+export function assistantReadObservation(exec, content, base = exec.agent?.session?.header?.cwd) {
+  const args = argsOf(exec.arguments); let file; let numbered = false; let first = 1;
+  if (exec.name === 'read') { file = args?.file_path ?? args?.path; first = args?.offset ?? 1; }
+  else if (exec.name === 'bash' && typeof args?.command === 'string') {
+    const command = args.command.replace(/2>\s*\/dev\/null/g, '');
+    if (/[;&<>`$\n\r]/.test(command)) return undefined;
+    const parts = shellCommands(command);
+    if (parts.length !== 1) return undefined;
+    const words = parts[0];
+    if (words[0] === 'cat' && words.length === 2) first = 1;
+    else if (words[0] === 'sed' && words.length === 4 && words[1] === '-n' && /^\d+(?:,\d+)?p$/.test(words[2])) first = Number.parseInt(words[2], 10);
+    else return undefined;
+    file = parts[0].at(-1);
+  }
+  if (typeof file !== 'string' || !file || file.startsWith('-') || /[*?\n\r\0]/.test(file)) return undefined;
+  if (typeof args?.workdir === 'string' && !isAbsolute(args.workdir) && typeof base !== 'string') return undefined;
+  const cwd = typeof args?.workdir === 'string' ? resolve(base ?? '/', args.workdir) : base;
+  if (!isAbsolute(file) && typeof cwd !== 'string') return undefined;
+  let text = (typeof content === 'string' ? content : Array.isArray(content)
+    ? content.filter((b) => b?.type === 'text').map((b) => b.text).join('\n') : '');
+  if (exec.name === 'read' && text.includes('<content>')) {
+    text = text.slice(text.indexOf('<content>') + 9).split('</content>')[0]; numbered = true;
+  }
+  text = text.replace(/^\r?\n/, '').replace(/\r?\n$/, '');
+  if (text.length > 65536) return undefined;
+  const lines = text.split(/\r?\n/).map((line, i) => {
+    const match = numbered && /^\s*(\d+): ?(.*)$/.exec(line);
+    return { line: match ? match[2] : line, at: match ? Number(match[1]) : first + i };
+  }).filter(({ line }) => line.trim() !== '' && !/^\s*(?:\[.*(?:pruned|truncated).*\]|\(End of file)/i.test(line));
+  // Short/large observations give no proof of stalled research. Retain hashes, never file text.
+  if (lines.map((l) => l.line).join('\n').length < 80 || lines.length > 256) return undefined;
+  return { resource: resolve(cwd ?? '/', file), lines: lines.map(({ line, at }) => createHash('sha256').update(`${at}:${line}`).digest('hex')) };
+}
+
+/** Bounded fingerprints for Damon and its workers; no total step cap or reviewer model call.
+ * Same-file reads that add no new lines get advice, never a semantic completion judgment. */
 export function installAssistantProgressGuard(ctx, assistant) {
   let states = new WeakMap();
   const waiting = /(?:^|__)(?:wait|sleep|wait_agent|wait_agents|wait_threads)$/;
@@ -12988,13 +13023,17 @@ export function installAssistantProgressGuard(ctx, assistant) {
     return false;
   };
   const stateOf = (agent) => {
-    if (!states.has(agent)) states.set(agent, { history: [], denied: 0, instructed: false, refused: new Set() });
+    if (!states.has(agent)) states.set(agent, { history: [], reads: [], staleReads: 0, denied: 0, instructed: false, refused: new Set() });
     return states.get(agent);
   };
   const ordered = (v) => (Array.isArray(v) ? v.map(ordered) : plainObject(v)
     ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, ordered(v[k])])) : v);
   const hash = (v) => createHash('sha256').update(JSON.stringify(ordered(v)) ?? 'null').digest('hex');
-  const keyOf = (exec) => hash([exec.name, exec.arguments]);
+  const keyOf = (exec) => {
+    const args = argsOf(exec.arguments);
+    return hash([exec.name, ['bash', 'pwsh'].includes(exec.name) && plainObject(args)
+      ? Object.fromEntries(Object.entries(args).filter(([key]) => key !== 'description')) : args]);
+  };
   const repeated = (state, key) => {
     const last = state.history.filter((h) => h.key === key).slice(-3);
     return last.length === 3 && last.every((h) => h.result === last[0].result);
@@ -13003,6 +13042,10 @@ export function installAssistantProgressGuard(ctx, assistant) {
     + 'Do not repeat it or disguise it with another shell wrapper. Use the existing result, change the diagnostic approach '
     + 'within the approved scope, or report the concrete blocker and unfinished work. A denial is not permission to bypass '
     + 'a safety rule. Do not resend an action whose outcome is uncertain; verify its state first.';
+  const researchFeedback = 'Composer Plus: repeated inspection of the same file added no new lines. Use the facts already '
+    + 'obtained and perform the next authorized task action, then verify it. If one fact is still missing, name it and '
+    + 'use a targeted grep or a small read range that can answer it. Do not rediscover known folders, reread the file '
+    + 'through another shell wrapper, or claim the task is complete without checking its result. No new permission is granted.';
   ctx.on('tools/pre-execute', async (exec, next) => {
     const decision = await next();
     if (!mine(exec.agent)) { if (exec.agent) states.delete(exec.agent); return decision; }
@@ -13021,11 +13064,11 @@ export function installAssistantProgressGuard(ctx, assistant) {
     // A downstream gate can replace or block a result. Never treat its hidden raw value as evidence.
     if (decision?.kind !== 'accept') return decision;
     if (waiting.test(exec.name)) {
-      if (!result.isError) state.history = state.history.filter((h) => h.error);
+      if (!result.isError) { state.history = state.history.filter((h) => h.error); state.reads = []; state.staleReads = 0; }
       return decision;
     }
     if (writes.has(exec.name) && (exec.name !== 'str_replace_editor' || exec.arguments?.command !== 'view')
-      && !result.isError) state.history = []; // a file change invalidates old reads
+      && !result.isError) { state.history = []; state.reads = []; state.staleReads = 0; } // a file change invalidates old reads
     const key = keyOf(exec);
     const content = Object.hasOwn(decision, 'content') ? decision.content
       : Object.hasOwn(decision, 'value') ? decision.value : result.content;
@@ -13033,6 +13076,22 @@ export function installAssistantProgressGuard(ctx, assistant) {
     const item = { key, result: hash([result.isError === true, content]), error: result.isError === true };
     if (!state.history.some((h) => h.key === item.key && h.result === item.result)) state.denied = 0;
     state.history = [...state.history, item].slice(-12); // fingerprints only, never tool output or credentials
+    let cwd = exec.agent?.session?.header?.cwd;
+    try { cwd = ctx.get?.('workingDirectory')?.get?.(exec.agent.session) ?? cwd; } catch { /* no working-directory service */ }
+    const observation = !result.isError && assistantReadObservation(exec, content, cwd);
+    if (observation) {
+      const known = new Set(state.reads.filter((r) => r.resource === observation.resource).flatMap((r) => r.lines));
+      state.staleReads = observation.lines.every((line) => known.has(line)) ? state.staleReads + 1 : 0;
+      state.reads = [...state.reads, observation].slice(-12);
+      if (state.staleReads === 3) return { ...decision,
+        additionalContexts: [...(decision.additionalContexts ?? []), guardMessage(researchFeedback)] };
+    } else if (!result.isError) { state.reads = []; state.staleReads = 0; }
+    const text = typeof content === 'string' ? content : Array.isArray(content)
+      ? content.filter((b) => b?.type === 'text').map((b) => b.text).join('\n') : '';
+    if (/\[.*(?:tool result middle pruned|truncated).*\]|output (?:is |was )?truncated/i.test(text)) return { ...decision,
+      additionalContexts: [...(decision.additionalContexts ?? []), guardMessage('Composer Plus: the output was shortened, '
+        + 'not the underlying file. Keep the facts already visible. Search for the missing fact with grep, then read '
+        + 'only a small relevant range (for long prose lines, one to five lines). Do not dump the same file with bash.')] };
     if (!repeated(state, key)) return decision;
     return { ...decision, additionalContexts: [...(decision.additionalContexts ?? []), guardMessage(feedback)] };
   });
@@ -13044,7 +13103,7 @@ export function installAssistantProgressGuard(ctx, assistant) {
     if (decision.messages.some((m) => m?.source?.kind === 'user')) states.delete(agent);
     const state = stateOf(agent);
     if (state.denied >= 3) {
-      ctx.logger?.warn?.('Composer Plus: blocked an unchanged-result tool loop after three refused retries.');
+      ctx.logger?.warn?.('Composer Plus: blocked an unchanged-result tool loop after ignored corrective feedback.');
       return { kind: 'reject' }; // dsh records blocked and reports a subagent's stop to its parent
     }
     if (state.instructed) return decision;
@@ -13055,6 +13114,13 @@ export function installAssistantProgressGuard(ctx, assistant) {
       + 'Continue while evidence changes; do not count a reworded plan as progress. For a long-running operation, use a '
       + 'wait tool between status checks. Check the actual result before claiming completion; state what remains '
       + 'unverified. On an unresolved tool failure, change approach within existing permissions or report the blocker. '
+      + 'Start with the exact paths in the task and the current task folder '
+      + JSON.stringify(agent.session?.header?.cwd ?? '(provided by the runtime)') + '; do not search the home folder '
+      + 'for a known location. Use read, grep, glob and schedule_list for reading, searching and listing when available; '
+      + 'reserve bash for operations those tools cannot perform. Locate the needed fact before reading large files; '
+      + 'if output is shortened, narrow the range instead of switching to a full shell dump. Once the required facts '
+      + 'are known, execute the next authorized action and verify it; repeated research is not task completion. '
+      + 'When delegating, pass known paths and findings, the remaining action, restrictions and the completion check. '
       + 'These instructions grant no new access, approval or authority.')] };
   });
   ctx.on('agent/status', ({ agent, status } = {}) => { if (agent && status === 'idle') states.delete(agent); });
