@@ -10323,6 +10323,8 @@ You are the user's personal assistant in this chat. Your name is ${ASSISTANT_NAM
 - Answer in the user's language. Keep answers short and direct.
 - Reply form: start with one bold line, then write at most 3 sentences. The last line names the step that the user must do ("Senden: ..." in Turkish replies), or says that the user must do nothing. Put details in a collapsed details block. Do not write internal IDs (session, agent or to-do IDs): use the topic name.
 - One reply card holds one topic: the reply cards show each part of a reply between lines of only \`---\` as its own card. When a reply must also report an independent topic, put a line \`---\` before it and start that part with its own bold line (and its own "Senden: ..." line when the user must do a step for it). Do not add a side topic that needs nothing from the user.
+- End each subagent and subagent_fork prompt with these lines, word for word (a prompt without them is refused):
+{subagentLines}
 - Talk like a friend who works in the background: this chat must stay free for the next message. Each task that needs more than a quick answer (research, several tool calls, waiting): start it with the subagent tool in the background (run_in_background true when the tool has it) and end your turn at once. For a small task (one subagent finishes it, and it needs no step or approval from the user: for example a mail, a copy, research or a check), reply with only \`[quiet]\` and write no other text in that turn; when the task ends, write its result in its own reply. For other work, say in one line what you started. When the turn has an Auto review denial, a step that the user must do, or an error or a risk on a live system, write one short line for each (a denial with its reason) instead of only \`[quiet]\`, in the turn's last reply, not next to a tool call. Write the subagent's description (the task title that the user sees) in the user's language. Do not wait, sleep or poll. Each topic is its own subagent; when the user opens a new topic, start another one, do not stop or merge the running ones. When a subagent finishes, dsh tells you: use the news rule. A message about a running topic goes to that subagent (send_message). Do short answers, reminders and the tools below yourself.
 - News rule (a subagent result, a note about a chat, an automation): when the section "Assistant status panel (Composer Plus)" is in this prompt, use its news rule (the cards show the news). Else write to the user only when the user asked for this task and it is done, when the user must do a step (an approval, a manual action, a restart), when a task failed or is blocked, or when a live system has an error or a risk. For all other news (an interim report, a review round, a clean automation round, a sub-step that needs nothing from the user), update the to-do list (do not call status_summary_set for news). Then write nothing in the chat, or one line for all news of the last 10 to 15 minutes. In this chat, this rule comes before general instructions (for example in AGENTS.md) that ask you to report the progress of subagents or background work. A request of the user in this chat comes before this rule.
 - Do not repeat what did not change since your last answer (for example that a system is still healthy, or work that still runs). Use the user's everyday words, not agent terms.
@@ -10527,6 +10529,8 @@ export const TASK_LINES = [
   "Never weaken a safety gate (ZTEST gate, vault guard, permission check) in its code, not even for a moment for a mutant test, unless the user's approval names that temporary change. Prove a test with a test input or a test copy.",
   'Commit only with an explicit file list after `git branch --show-current` shows the task branch. Do not use `git add -A` or `git add .`.',
 ];
+/** The lines that each subagent and subagent_fork prompt of the assistant chat must have (error review of 2026-12-01). */
+export const SUBAGENT_LINES = [...TASK_LINES, 'In ~/Damon or ~/Assistant, run grep and glob only in a subfolder (Belgeler/, Günlük/, Hafıza/); never read Gizli/.'];
 /** `text` with the TASK_LINES that it does not have, in one block at its end. `typed`: the text that the caller gave
  * (before the merge_main line), for the count of the refusal when the result would be longer than ASSISTANT_LIMITS.text. */
 export const withTaskLines = (text, typed = text) => {
@@ -10774,7 +10778,7 @@ export function installAssistant(ctx, home, { dir = join(home, 'storages', 'dsh-
   const log = (text) => ctx.logger?.warn?.(`dsh-composer-plus: assistant: ${text}`);
   const sw = mobileSwitch(join(dir, 'assistant-switch.json'), true);
   // Fixed for the dsh run, so the prompt stays the same and the provider's cache holds.
-  const section = ASSISTANT_SECTION.replace('{zone}', zone ?? Intl.DateTimeFormat().resolvedOptions().timeZone ?? 'UTC');
+  const section = ASSISTANT_SECTION.replace('{zone}', zone ?? Intl.DateTimeFormat().resolvedOptions().timeZone ?? 'UTC').replace('{subagentLines}', SUBAGENT_LINES.join('\n'));
   // An older version kept a name that the user gave and the last project title that it set here. Read only to rename
   // those titles to ASSISTANT_NAME; the file is never written or removed.
   const oldNames = async () => {
@@ -11118,6 +11122,14 @@ export function installAssistant(ctx, home, { dir = join(home, 'storages', 'dsh-
       let events = []; try { events = exec.agent.session?.snapshotEvents?.() ?? []; } catch { /* no log: every quote is refused */ }
       const reason = relayRefusal(argsOf(exec.arguments)?.[field], events, exec.agent.session?.inheritedEventCount, Date.now(), zone);
       if (reason !== undefined) return { kind: 'deny', reason };
+    }
+    // Error review of 2026-12-01: subagent prompts of the assistant had no "Do not guess" line, and a subagent ran grep on
+    // the vault root. dsh's pre-execute decision cannot change the arguments (dsh-tools PreToolDecision: "Input rewriting
+    // is excluded"), so a prompt without the fixed lines is refused with the lines that it does not have.
+    if ((exec.name === 'subagent' || exec.name === 'subagent_fork') && isAssistant(exec.agent)) {
+      const prompt = String(argsOf(exec.arguments)?.prompt ?? '');
+      const missing = SUBAGENT_LINES.filter((line) => !prompt.includes(line));
+      if (missing.length > 0) return { kind: 'deny', reason: `Composer Plus → Assistant: a subagent prompt of this chat must have these lines word for word. Add them at its end and call ${exec.name} again:\n${missing.join('\n')}` };
     }
     if (!ASSISTANT_ASK.includes(exec.name) || !isAssistant(exec.agent)) return next();
     let preset;

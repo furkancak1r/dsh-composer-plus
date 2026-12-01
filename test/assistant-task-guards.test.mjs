@@ -14,6 +14,7 @@
 // 10. The after_review merge line asks for the plan commit before the merge and for no commit on the branch after it.
 // 12. (Error review of 2026-12-01.) The file lock also covers the subagents of a delegated chat and of the assistant chat;
 //     the memory and script refusals cover only the subagents of a delegated chat. A message from the parent opens the lock.
+// 13. The assistant's subagent and subagent_fork prompts must have the task lines and the vault line.
 import assert from 'node:assert/strict';
 import './temp-home.mjs'; // before index.js: apply() must not get the real DSH_HOME
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -398,6 +399,30 @@ await check('item 12: the guards of the subagents', async () => {
     deny(agent, `${agent.id}-1`, 'a.txt');
     assert.equal((await edit(agent, 'a.txt')).kind, 'allow', `${agent.id}: no lock`);
   }
+});
+
+// Error review of 2026-12-01 (G7): two subagent prompts of the assistant had no "Do not guess" line, and a subagent ran
+// grep on the vault root. dsh's tools/pre-execute cannot change the arguments (PreToolDecision has no rewrite), so the
+// assistant's subagent and subagent_fork calls without the fixed lines are refused with the missing lines.
+await check('item 13: the fixed lines in the subagent prompts of the assistant', async () => {
+  const VAULT = 'In ~/Damon or ~/Assistant, run grep and glob only in a subfolder (Belgeler/, Günlük/, Hafıza/); never read Gizli/.';
+  assert.deepEqual(host.SUBAGENT_LINES, [...LINES, VAULT], 'the task lines and the vault line');
+  const prompt = sections.get('composer-plus:assistant')?.text({ agent: damon }) ?? '';
+  assert.ok(prompt.includes(`End each subagent and subagent_fork prompt with these lines, word for word (a prompt without them is refused):\n${[...LINES, VAULT].join('\n')}\n`), 'the assistant section lists the lines');
+  const call = (name, prompt, agent = damon) => pre({ name, agent, arguments: { description: 'Rapor', prompt } });
+  for (const name of ['subagent', 'subagent_fork']) {
+    const d = await call(name, 'Find the newest invoice in Belgeler/.');
+    assert.equal(d.kind, 'deny', `${name}: a prompt without the lines`);
+    for (const line of [...LINES, VAULT]) assert.ok(d.reason.includes(line), `${name}: the reason lists ${line.slice(0, 30)}`);
+    const part = await call(name, `Find it.\n${LINES[1]}`);
+    assert.ok(!part.reason.includes(LINES[1]) && part.reason.includes(LINES[0]), `${name}: only the missing lines`);
+    assert.equal((await call(name, `Find it.\n\n${[...LINES, VAULT].join('\n')}`)).kind, 'allow', `${name}: a prompt with every line`);
+  }
+  // Not checked: a subagent of the assistant (its own subagent call), another chat, another tool.
+  const damonKid = agents.get('s-damon-kid') ?? newAgent('s-damon-kid', { cwd: repo, origin: 'subagent', parentSession: 's-damon' });
+  assert.equal((await call('subagent', 'Find it.', damonKid)).kind, 'allow', "a subagent's own subagent");
+  assert.equal((await call('subagent', 'Find it.', other)).kind, 'allow', 'another chat');
+  assert.equal((await pre({ name: 'send_message', agent: damon, arguments: { agent: 'x', message: 'go on' } })).kind, 'allow', 'send_message');
 });
 
 for (const d of disposers) { try { d?.(); } catch { /* unloaded */ } }
