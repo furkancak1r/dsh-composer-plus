@@ -115,6 +115,10 @@ await check('item 1: no memory_remember or memory_forget in a delegated turn', a
   const section = sections.get('composer-plus:memory');
   const lesson = /Call memory_remember yourself when the user asks you to remember something, and for a lesson/;
   assert.doesNotMatch(section.text({ agent: web }), lesson, 'the delegated chat gets no lesson line');
+  // Review 5 (P4): no other line of the section asks the delegated chat to call the refused tools.
+  assert.doesNotMatch(section.text({ agent: web }), /use memory_remember|memory_remember with topic|or memory_forget, instead/, 'no line asks for the refused tools');
+  assert.match(section.text({ agent: other }), /memory_remember with topic/, 'another chat keeps the topic line');
+  assert.match(section.text({ agent: damon }), /use memory_remember with replace, or memory_forget, instead[\s\S]*\(memory_remember with topic\)/, 'the assistant chat keeps both lines');
   assert.match(section.text({ agent: web }), /IMPLEMENTATION_PLAN\.md/, 'it keeps its state in the plan file');
   assert.match(section.text({ agent: other }), lesson, 'another chat keeps the line');
 });
