@@ -6779,3 +6779,14 @@ client.js:4951). Two cards need two dsh nodes with the same seq; dsh keys its no
 - Open steps: Furkan decides on the round-6 P4 (fix it with a test row, then one more review round, or merge with it as a
   documented limit); then branch push and its CI; git fetch and a merge of origin/main when it moved; npm test; main merge
   --no-ff, push, main CI. No commit on the branch after the merge.
+
+## Review 6 P4 fixed (2026-12-01 11:4x, Furkan's approval of 2026-12-01, Damon's subagent)
+- Fix: relayRefusal accepts the header time when any typed message with the quote (12-hour window) is within
+  RELAY_CLOCK_SLACK; a time of no such message is refused. The stop-word check still starts at the newest match.
+  docs/features.json (assistant llms) says the same; llms.txt from `npm run build:readme`.
+- Test rows (test/assistant-task-guards.test.mjs, item 11; the row loop now names every red row): the same sentence at
+  21:40 and 22:05 with "at 21:40" (red before the fix) and "at 22:05"; a time of no message with the quote; the time of a
+  message with another text; "at 21:40" with a stop word after 22:05 (red before the fix: time refusal, now the revoke).
+- Last passing: `node test/assistant-task-guards.test.mjs` 7/7 ok; `npm test` exit 0 (build-locales --check and
+  build-docs --check included).
+- Open steps: review round 7 (separate subagent), then the steps of the checkpoint above.

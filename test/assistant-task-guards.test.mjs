@@ -207,6 +207,14 @@ await check('item 11: real approvals of 2026-11-30 (table)', async () => {
     ['the outage note after the approval', TASK, undefined, [msg(1, TASK, 40), msg(2, host.OUTAGE_NOTES.en, 30, true)], undefined],
     ['a Tether message (Swift UUID) with a stop word', TASK, undefined, [msg(1, TASK, 40), { ...msg(2, 'bunu yapma', 30), data: { content: [{ type: 'text', text: 'bunu yapma' }], source: { kind: 'user', rpcId: randomUUID().toUpperCase() } } }], revoke('22:00', 'yapma')],
     ['12:40 relayed as "at about 12:45"', TASK, 'about 22:33', [msg(1, TASK, 2)], 'Composer Plus → Assistant: The time in the approval header (22:33) is not the time of the typed message (22:28). Write the time of the typed message, or leave the time out.'],
+    // Review 6 (P4): the user typed the same sentence at 21:40 and again at 22:05. The time of each of them passes; a time
+    // of no message with the quote is refused, also the time of a message with another text. The stop words still count
+    // from the newest message with the quote.
+    ['review 6: the same sentence twice, the time of the first', TASK, '21:40', [msg(1, TASK, 50), msg(2, TASK, 25)], undefined],
+    ['review 6: the same sentence twice, the time of the second', TASK, '22:05', [msg(1, TASK, 50), msg(2, TASK, 25)], undefined],
+    ['review 6: a time of no message with the quote', TASK, '21:52', [msg(1, TASK, 50), msg(2, TASK, 25)], 'Composer Plus → Assistant: The time in the approval header (21:52) is not the time of the typed message (22:05). Write the time of the typed message, or leave the time out.'],
+    ['review 6: the time of a message with another text', TASK, '21:50', [msg(1, TASK, 50), msg(2, 'tamam devam', 40), msg(3, TASK, 25)], 'Composer Plus → Assistant: The time in the approval header (21:50) is not the time of the typed message (22:05). Write the time of the typed message, or leave the time out.'],
+    ['review 6: the time of the first, a stop word after the second', TASK, '21:40', [msg(1, TASK, 50), msg(2, TASK, 25), msg(3, 'bekle', 10)], revoke('22:20', 'bekle')],
     // Review 3 (P3, decided: Ö54 of the error review): a stop word about another subject counts too. Auto review denied
     // relays after such words 10 times on 2026-11-30 ("ellemek yok" was about AI work, "gerek yok" about arrow marks).
     ['a stop word about another subject', TASK, undefined, [msg(1, TASK, 40), msg(2, 'tamam, sorun yok', 30)], revoke('22:00', 'yok')],
@@ -226,10 +234,12 @@ await check('item 11: real approvals of 2026-11-30 (table)', async () => {
     ['the approval without a time, with a header time', TASK, '22:28', [msg(0, 'merhaba', 50), { ...msg(1, TASK, 2), time: undefined }], notFound],
     ['an approval queued 13 hours ago and moved 1 hour ago', TASK, undefined, [moved, splice(2, 61, { start: 0, removedCount: 1, inserted: [] }), splice(3, 60, { start: 0, removedCount: 0, inserted: [item] })], notFound],
   );
+  const red = []; // every red row, not only the first
   for (const [name, quote, at, log, want] of rows) {
     const got = host.relayRefusal(`${head(at)}"${quote}"`, log, 0, T, 'Europe/Istanbul');
-    if (want instanceof RegExp) assert.match(got ?? '', want, name); else assert.equal(got, want, name);
+    if (want instanceof RegExp ? !want.test(got ?? '') : got !== want) red.push(name);
   }
+  assert.ok(red.length === 0, `red rows: ${red.join(' | ')}`);
   // Rule 10 (review 4, "Not verified"): a fork copies its parent's inbox splices, and its own splices count from that
   // inbox. The user's queued "bekle" that the fork's own splice took out again is no later message.
   const fork = [splice(0, 50, { start: 0, removedCount: 0, inserted: [queued(0, 'eski not', 50).data.inserted[0]] }), msg(1, TASK, 40),

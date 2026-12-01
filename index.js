@@ -10568,8 +10568,9 @@ const RELAY_FIELDS = Object.freeze({ __proto__: null, chat_send: 'text', chat_ne
  * message (rule 9). Undefined when every quote is there (2026-11-16: the assistant relayed a button sentence of another
  * chat as the user's exact approval, and Auto review denied the call).
  * Error review of 2026-11-30, for the newest typed message that has the quote:
- * - a time in the header ("at 12:40", "at about 12:45") is the time of that message (in `zone`), at most
- *   RELAY_CLOCK_SLACK minutes off (an approval typed at 12:40 was relayed as "at about 12:45");
+ * - a time in the header ("at 12:40", "at about 12:45") is the time of a typed message with the quote (in `zone`), at
+ *   most RELAY_CLOCK_SLACK minutes off (an approval typed at 12:40 was relayed as "at about 12:45"; review 6: any such
+ *   message counts, when the user typed the same sentence again);
  * - a later typed message with a word of APPROVAL_STOP refuses the relay: Auto review marks such an approval "NOT
  *   VERIFIED, POSSIBLE REVOKE" and denies the step (10 denials on 2026-11-30 after "ellemek yok", "kapatmasın", "gerek
  *   yok" and a decision answer "Böyle kalsın"). The way out: the user types a new approval sentence, and the assistant
@@ -10615,10 +10616,11 @@ export function relayRefusal(text, events, inherited = 0, now = Date.now(), zone
     const at = typed.findLastIndex((t) => t.text.includes(quote));
     if (at < 0) return `Composer Plus → Assistant: the quoted approval "${cutEnd(quote, 200)}" is not in a message that the user typed in this chat in the last 12 hours. Relay only a sentence that the user typed, word for word. An Approve button sentence counts only after the user clicked it: then it is the user's message. Do not send this text in another way; ask the user when the approval is still needed.`;
     if (said !== null) {
-      const real = clock.format(typed[at].time); const [h, m] = real.split(':').map(Number);
-      const off = Math.abs(Number(said[1]) * 60 + Number(said[2]) - (h * 60 + m)) % 1440;
+      const real = clock.format(typed[at].time);
+      const near = (time) => { const [h, m] = clock.format(time).split(':').map(Number); const off = Math.abs(Number(said[1]) * 60 + Number(said[2]) - (h * 60 + m)) % 1440; return Math.min(off, 1440 - off) <= RELAY_CLOCK_SLACK; };
       const written = `${said[1].padStart(2, '0')}:${said[2]}`;
-      if (Math.min(off, 1440 - off) > RELAY_CLOCK_SLACK) return `Composer Plus → Assistant: The time in the approval header (${written}) is not the time of the typed message (${real}). Write the time of the typed message, or leave the time out.`;
+      // Review 6: the time of any typed message with the quote passes (the same sentence typed at 12:40 and at 13:05).
+      if (!typed.some((t) => t.text.includes(quote) && near(t.time))) return `Composer Plus → Assistant: The time in the approval header (${written}) is not the time of the typed message (${real}). Write the time of the typed message, or leave the time out.`;
     }
     // Only messages that Auto review counts as typed by the human (review 1: an English outage note of Composer Plus has
     // "do not", and Auto review never sees it as a later message).
