@@ -496,6 +496,63 @@ and changes an approval check: expect the second form.
 - Still open: P3-3 (seven inputs, fix (1) denied); P4-6 two inputs; the red-then-green test lines in
   test/assistant-guards.test.mjs; the ponytail limit note (P3-7, P4-7 to P4-11 new phrasings; upgrade: a model check).
 
+## Round 9 (security deepening, Furkan's approval of 2026-12-01, commit f19c913b): shell grammar, not a word list — fixed
+- Approval (Furkan, Assistant chat, 2026-12-01, relayed, not live): the wrapper options of the gate (sudo, env and the
+  others), programAt and its callers, the code and plan fixes of later review rounds, removal of the agent's temporary
+  copies, tests, local commits; if review is clean: branch push, origin/main by hand, --no-ff into main, push main.
+- Holes (each removed a worktree or a ref file without approval on the round 8 tree): sudo --user root rm, sudo -nu
+  root rm, sudo A=1 rm, sudo --prompt x rm; env --unset HOME rm, env - rm; timeout --signal KILL 5 rm, nice --adjustment
+  5 rm, stdbuf --output L rm; env -C, env --chdir=, env -iC, sudo -D, sudo --chdir (the program runs in another
+  folder); 2>&1 rm, >>log 2>&1 rm (the scanner split 2>&1 at "&"), : >| .git/packed-refs (">|" read as a pipe); xargs
+  --max-args 1 rm -rf; /bin/r? -rf, /bin/r[m] -rf, sudo /bin/r* -rf (a glob program word). Timing: find . -exec × 16 000
+  took 14 087.7 ms (limit 200 ms).
+- Red evidence: 22 wrong rows and the find -exec timing row on the round 8 tree (log ~/Library/Caches/cp-dal-kapisi/
+  r9-red-r8tree.log); 32 wrong rows on a76a67e6 (r9-red-a76a67e6.log). In this chat, 3 more rows were red before their
+  fix: env --split="rm …", env -iS "rm …", genv -S "rm …" (argTexts read only -S and --split-string exactly).
+- Fix (index.js): shellCommands keeps a redirect operator as one word (>&, <&, 2>&1, bash >|) and ends a word before an
+  unquoted > or < (rm>/dev/null), except a descriptor (2>, {fd}>, pwsh *>); WRAP_OPTS lists each wrapper's short value
+  options, flags, long options with and without a value (a unique prefix counts) from the man pages on this Mac (sudo,
+  env, nice, stdbuf, xargs) and GNU (timeout, env); programAt returns every word that can be the program: it skips
+  assignments, redirects and keywords, "--" (also before timeout's duration), an unknown option keeps its next word a
+  candidate (fail closed), RUN_ANY programs (flock, strace, chroot, …) and a glob program word make each later word a
+  candidate; env -C/--chdir and sudo -D/--chdir are cd places; sudo -R and chroot make removal paths unread; a glob
+  program word that can be a removal program (globRemoval: braceAlts, […] as ?, wildMatch against RM_NAMES and
+  MOVE_NAMES; more than 64 characters counts) is odd, cached per name, at most 100 names per text; find -exec reads its
+  program in at most 64 words (more: odd); >&file is a written file; argTexts reads env -S in a group, attached, as a
+  prefix of --split-string and after genv.
+- Tests (test/removal-guard.test.mjs): round 9 WORKTREE, BRANCH, ODD rows for each form above and the separators,
+  subshell, group, function, $( … ), backticks, quoted names, /bin/rm, ionice, caffeinate, nice -5, timeout -- 5,
+  rm>/dev/null, sudo 2>/dev/null -n rm, A=1 2>/dev/null rm, /usr/bin/su?o rm, sudo -R, chroot, find -exec with 70 env
+  words; NORMAL rows for each form (sudo -u demo rm -rf build, env -C build rm -rf out, command -v rm, ls /bin/r*, sudo
+  -l, rm>/dev/null -f notes.md, npm test >test.log 2>&1, …); timing rows: find -exec × 16 000, -exec sudo -n × 7 000,
+  sudo -n × 12 000, env -C a × 10 000, 12 000 glob program names, one long *a word, -exec r? × 12 000, flock × 16 000.
+- Green: `node test/removal-guard.test.mjs` exit 0; `npm test` exit 0 (2026-12-01 10:5x, log
+  ~/Library/Caches/cp-dal-kapisi/npmtest-r9.log). Docs: docs/features.json (llms), `npm run build:readme` (llms.txt).
+- Temporary copies .r9-old-index.js and test/.r9-guards-old.test.mjs (untracked, inside this worktree) are removed.
+- Tether: no copy of this gate (tether/FEATURES.md, "Reply guards, error review 2026-11-25" row); no change there.
+
+## Last checkpoint (2026-12-01 11:0x, round 9 fixed and committed; review-guard round 9 next)
+- HEAD: f19c913b (rounds 8 and 9) + this plan commit. Last passing test command: `npm test` exit 0 (2026-12-01 10:5x).
+- Open steps: review-guard on `git diff origin/main...HEAD` (separate subagent, default model) until a round has no P1/P2
+  (fix, test, commit each round); final plan record; branch push; CI of the branch push (if any); git fetch and merge
+  origin/main by hand (5 conflicts expected; generated files only with npm run build:readme); npm test; --no-ff into
+  main; push main; main CI. Not live: no live copy, release or npm.
+
+## Review round 8 (review-guard-r8, separate subagent, HEAD a76a67e6, 2026-11-30 22:2x-23:0x): P1 1, P2 3, P3 1 — fixed
+- P1 (a round 7 regression): the program rule did not skip the shell's keywords and redirects, so then rm …, ! rm …,
+  do rm …, 2>/dev/null rm … and > log rm … passed. P2: find -exec with a wrapper before rm; the zsh qualifier regex was
+  still quadratic with many D (5 207 ms); partMatch built a regex of many [^/]* (exponential for rm -rf ~/*****…x).
+  P3: a wrapper anywhere made a later data word the program (timeout 60 grep -rn mv .).
+- Fix: a lead of keywords (SHELL_KEYWORDS) and redirects is cut before the program rule (the redirect loop still reads
+  every word); programAt skips the wrappers with their option values (WRAP_VALUE) and a timeout duration; the program
+  after xargs; find -exec reads its program after the wrappers; the qualifier regex has D out of its first class;
+  partMatch uses braceAlts and the linear wildMatch ([…] counts as ?).
+- Red/green: 15 rows wrong and the "*(DDD…" timing row at 5 207 ms on a76a67e6 (log ~/Library/Caches/cp-dal-kapisi/
+  r8-red.log; the short "*" rows did not run there, because the first failing assert ends that check: not verified on
+  the old code). After: `node test/removal-guard.test.mjs` exit 0, `npm test` exit 0 (log npmtest-r8.log).
+- Repeated pattern: P2 regex time came back in rounds 7 and 8 (a class that can match the next token). Rule: no regex
+  with two adjacent unbounded parts that can match the same character; prefer indexOf and the linear wildMatch.
+
 ## Review round 7 (review-guard-r7, separate subagent, HEAD b558ea14, 2026-11-30 21:3x-22:1x): P2 3, P3 4 — fixed
 - P2: a removal program name anywhere in the command counted as the program (false refusals: npm install -D rimraf,
   which mv, grep -rn mv .); git remote add --mirror in the same text (bypass); the round 6 brace regex /\{[^}]*,/ and the
@@ -556,7 +613,7 @@ and changes an approval check: expect the second form.
   --config-env). Rule for later changes: compare each option check with `git <cmd> --git-completion-helper-all` (git
   accepts each unique prefix) and read every place where the same text can set a git config key.
 
-## Last checkpoint (2026-11-30 16:5x, review-guard round 4 fixed; round 5 open)
+## Checkpoint (2026-11-30 16:5x, review-guard round 4 fixed; round 5 open)
 - Stopped at about 150 tool calls (Damon's rule): state saved here, committed on the branch.
 - Commits on the branch (after 5185ebf9): 26842ce4 gate + update-ref --s prefixes + tests; 71ecedfc docs; 62a54bc3
   review round 1 fixes (P1 1, P2 7, P3 3, P4 2: workdir, xargs, -4d, remote.*.push/mirror, .git ref files, shell
