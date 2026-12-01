@@ -6801,6 +6801,8 @@ commit. No push, no merge into main, no live copy, no DSH or AIProxy restart.
 ## Review 8 (review-guard-8, 63ae136a against origin/main 43cba245): P1 0, P2 0, P3 0, P4 1; fixed in the next commit
 - P4 this plan: the Tests section named index.js 4968 for "not a side chat"; the merge of 43cba245 moved it to 4972.
 
+## Review 9 (review-guard-9, ee9d685f against origin/main 43cba245): P1 0, P2 0, P3 0, P4 0: clean
+
 ## Last checkpoint (2026-12-01 14:5x, review 6 and 7 fixes)
 - Last passing: `npm test` exit 0 on 3b83bb2c; browser-process-flow-tab PASS x3 on c1dcea05 (client.js logic unchanged
   since: 2027c1c8 and 3b83bb2c change only texts and the generated LANGUAGE_PACKS).
