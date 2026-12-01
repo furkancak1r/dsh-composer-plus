@@ -531,12 +531,35 @@ and changes an approval check: expect the second form.
 - Temporary copies .r9-old-index.js and test/.r9-guards-old.test.mjs (untracked, inside this worktree) are removed.
 - Tether: no copy of this gate (tether/FEATURES.md, "Reply guards, error review 2026-11-25" row); no change there.
 
-## Last checkpoint (2026-12-01 11:0x, round 9 fixed and committed; review-guard round 9 next)
-- HEAD: f19c913b (rounds 8 and 9) + this plan commit. Last passing test command: `npm test` exit 0 (2026-12-01 10:5x).
-- Open steps: review-guard on `git diff origin/main...HEAD` (separate subagent, default model) until a round has no P1/P2
-  (fix, test, commit each round); final plan record; branch push; CI of the branch push (if any); git fetch and merge
-  origin/main by hand (5 conflicts expected; generated files only with npm run build:readme); npm test; --no-ff into
-  main; push main; main CI. Not live: no live copy, release or npm.
+## Review round 9 (review-guard-r9, separate subagent, default model, HEAD f142c958, 2026-12-01 11:1x-12:5x): P1 5, P2 3, P4 2 — fixed in 01d84172
+- P1: (1) bash A+=1 and env X-Y=1 were the program (ASSIGN regex; env takes each word with "="); (2) a program that runs
+  its arguments and is not in RUN_ANY hid rm (lockf, taskpolicy, ssh-agent: a regression of the round 7 program rule);
+  (3) npx rimraf@5 and npx -p rimraf@5 rimraf; (4) env -S'rm\_-rf\_x' (man env: \_ separates new arguments); (5) zip -m
+  removes its sources (man zip). P2: (6) runner() scanned all earlier names for each rm word ('x rm ' × 20 000: 3 131.9
+  ms); (7) the […] regex of partMatch scanned to the end from each "[" (many "[" with braces); (8) CDPATH=… ; cd fix-y
+  && find . -delete (man bash, cd: CDPATH). P4: the lead loop repeats programAt's skip (kept: the redirect loop needs
+  `raw`); the removalKinds comment "Any word can be the program" (fixed).
+- Fix: ASSIGN takes += and a[i]=; env skips each word with "="; RUN_ANY adds lockf, taskpolicy, ssh-agent; after any
+  program that is not in DATA_PROGRAMS (echo, printf, grep, rg, git, gh, which, type, man, cat, ls, npm, pnpm, yarn,
+  bun, brew, pip, docker, …) a removal program word counts (fail closed; the round 7 data rows stay green); runner skips
+  -p/--package values (at most 64 options), finds npm once, and a runner's rimraf@5 counts; argTexts turns \_ into a
+  blank; SOURCE_REMOVERS (zip -m/--move, tar --remove-files, 7z -sdel, gzip/bzip2/xz/lzma without -k/-c, zstd --rm):
+  their plain words are removal paths (a folder with zip, tar, 7z or -r); git bisect run and quoted texts with a
+  removal program after a non-data program (commandTexts: watch '…', npx -c, npm exec -c, zip -TT) are read as
+  commands; with CDPATH in the text a relative cd place cannot be read; classAny is one indexOf pass and partMatch
+  calls braceAlts only for a "{"; a path character budget (4 × text length + 65 536) makes a larger text odd.
+- Red: 25 wrong rows and the 'x rm ' timing row at 3 131.9 ms (log ~/Library/Caches/cp-dal-kapisi/r9-review-red.log);
+  the "[" × 4 000 row took 254.3 ms and 204.8 ms before the budget. Green: `node test/removal-guard.test.mjs` exit 0
+  (three runs), `npm test` exit 0 (2026-12-01 13:4x, log npmtest-r9review.log).
+- Not verified: zsh-only forms (noglob, nocorrect, repeat, =rm), pwsh-only wrappers and /usr/bin/apply were not checked
+  by the reviewer; a CDPATH that an earlier call exported is outside the text (ponytail note in the code).
+
+## Last checkpoint (2026-12-01 13:4x, review round 9 fixed; review-guard round 10 next)
+- HEAD: 01d84172 (review round 9 fixes) + this plan commit. Last passing test command: `npm test` exit 0 (13:4x).
+- Open steps: review-guard round 10 on `git diff origin/main...HEAD` (separate subagent, default model) until a round has
+  no P1/P2 (fix, test, commit each round); final plan record; branch push; CI of the branch push (test.yml runs on
+  every push); git fetch and merge origin/main by hand (5 conflicts expected; generated files only with npm run
+  build:readme); npm test; --no-ff into main; push main; main CI. Not live: no live copy, release or npm.
 
 ## Review round 8 (review-guard-r8, separate subagent, HEAD a76a67e6, 2026-11-30 22:2x-23:0x): P1 1, P2 3, P3 1 — fixed
 - P1 (a round 7 regression): the program rule did not skip the shell's keywords and redirects, so then rm …, ! rm …,
