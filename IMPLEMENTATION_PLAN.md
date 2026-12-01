@@ -25,7 +25,8 @@ Report: /Users/furkancakir/ai-maintenance/dsh-composer-plus/reports/2026-11-25/r
   White_Space trim by a loop), `toolFiles`; Protected files and Secret input gates check each patch path as a write;
   `writeCalls` (Changes → This chat, file chats) counts each patch file. Docs: features.json protectedFiles how ×13 and
   llms, secretInput llms; 39 hand-written README limit lists (13 × 3); build:readme. Tests: protected-files (parity
-  table from dsh's own parsePatch output on 2026-12-01: 10 of 11 cases equal, 1 case lists one more path = refuses more),
+  table from dsh's own parsePatch output on 2026-12-01: 9 cases in the committed table, 8 equal, 1 lists one more path =
+  refuses more; corrected 2026-12-01 after review, the earlier "10 of 11" was wrong),
   secret-input, chat-changes: all three red on the old index.js (checked), green now. `npm test` exit 0.
 - Fifth chat (2026-12-01, agent-186, approval: "… apply_patch düzeltmesi, belgeler, testler ve plan adı verilen dosyalarla
   yalnız bu yerel dala commit edilsin; bakımın sonraki adımları da aynı dalda sürsün; push, etiket ve yayın ayrı onayla"):
@@ -61,6 +62,57 @@ Report: /Users/furkancakir/ai-maintenance/dsh-composer-plus/reports/2026-11-25/r
     shell 1208): six-features FAIL on both (after "This chat + Hide whitespace, Redo", waitForFunction 15 s,
     browser-six-features.mjs:228); dismiss-task FAIL on both ("timed out: two failed tasks"); remote-copy FAIL on both
     ("no writeClipboard in …bin.js"). Same results as alpha.2 on 2026-11-30: no new alpha.3 effect, causes still open.
+  - 166ec16e: the 11 packs, fixture, client.js, README.md/llms.txt (alpha.3, 6,530 texts), plan note.
+
+## Sixth chat (2026-12-01, agent-186): review findings on 166ec16e (NOT CLEAN)
+- Approval (Furkan, Assistant chat, 2026-12-01): "… Composer Plus bakım dalında Damon'ın alt ajanı review'daki orta ve küçük
+  bulguları düzeltsin, çeviri README'leri ve özellik listesi güncellensin, alpha.3'te tüm tarayıcı testleri bir kez
+  çalışsın, testler, yerel commit ve ayrı review; push, etiket, yayın ve deploy ayrı onayla".
+- P2 fixed: `patchPaths` (index.js) took a `*** Move to: ` only on the line right after the Update header. dsh-fs-patch
+  src/parse.ts 97-100 takes a Move to while the section has no hunk yet, and 110-117 skips `*** End of File` lines before
+  the first hunk, so dsh also moves after End of File lines. Now every Move to line up to the next file header counts
+  (refuses more, never less). Tests in test/protected-files.test.mjs: table row "Move to after End of File" (expects
+  ['c.txt', 'd.txt'], read from the dsh source, not from a parser run) and the gate case Update src/app.ts, End of File,
+  Move to .env → "Protected file: .env matches ...". Both red on the old code (actual ['c.txt']; reason ''), green now.
+- P3 fixed: docs/features.json language llms → 6,530 texts, dsh 0.2.2-rc.5, 0.2.3-alpha.2 and 0.2.3-alpha.3
+  (build:readme writes llms.txt). 12 README.<id>.md: text count line (6.530 / 6530 / 6 530 / 6,530; ru "6 530 текстов"),
+  tested-version line and FAQ line now name alpha.3, as README.md.
+- P3 fixed: the "three browser checks fail" text. Full run below: four checks fail on alpha.3 and pass on rc.5. README.md,
+  12 README.<id>.md and llms.txt now name four (adds summary-resize) and the 70/87 result.
+- P4 fixed: apply_patch in the file tool lists: docs/features.json changesPanel `how` ×13 and llms and the file-chats
+  route (build:readme writes README tables, llms.txt, docs/ROUTES.md); suggestion llms "Protected files is no hard rule"
+  list (index.js gate maps apply_patch to writes through toolFiles, line 5269); README.md Secret input limit and its 12
+  translated copies (the secrets-folder gate also uses toolFiles, index.js 9495).
+- P4 fixed: line 28 of this plan (9 cases, 8 equal, 1 more path).
+- Browser suite on dsh 0.2.3-alpha.3, once, tree 166ec16e + the P2 fix (index.js patchPaths only; docs not yet changed),
+  2026-12-01 17:54-18:56. Command: for each test/browser-*.mjs, `node test/<file> <alpha.3 bin.js>` one at a time;
+  PLAYWRIGHT=~/Desktop/FurkanPRS/Kodlar/Projeler/test/Mergen/node_modules/playwright (1.58.0, headless shell 1208);
+  MOBILE_PORT=19490, MOBILE_ADMIN_PORT=19491 (19390 is the desktop app's); SHOT, TR_SHOT, SHOTS, PWDEBUG unset; every
+  launch in the files has chromiumSandbox: true, none has headless false or --no-sandbox (grep). Output to stdout only.
+  Result: 70 PASS, 17 FAIL, 4 SKIP (91 files).
+
+  | Test | alpha.3 | Same test on rc.5 (2026-11-30 rerun or suite) | Reading |
+  |---|---|---|---|
+  | assistant-callouts, -card-answer, -chat-tasks, -pending, -reload, -rollback, -steer, -subagent-models, -welcome, assistant | FAIL (10) | FAIL | not an alpha.3 effect |
+  | load-older, perf, quote-menu-speed | FAIL (3) | FAIL | not an alpha.3 effect |
+  | dismiss-task | FAIL "timed out: two failed tasks" | PASS | also FAIL on alpha.2; open |
+  | remote-copy | FAIL "no writeClipboard in …bin.js" | PASS | also FAIL on alpha.2; open (test) |
+  | six-features | FAIL after "This chat + Hide whitespace, Redo" | PASS | also FAIL on alpha.2; open |
+  | summary-resize | FAIL "a dsh with a Session panel docks it at 1360 px" | PASS (run 2026-12-01) | also FAIL on alpha.2 (run 2026-12-01); new in this list, open |
+  | t3code-ideas | PASS | FAIL (timing 7.86 ms > 5 ms) | timing limit, flaky |
+  | the other 69 | PASS | | |
+  | history, readme-anchors, panel-shots, canvas-mockup | SKIP | | need a running dsh URL, github.com, or SHOTS/MOCKUP |
+
+- Leftover folders of this run in $TMPDIR (kept, not removed; Damon asks Furkan): dsh-assistant-8GFFGz,
+  dsh-assistant-callouts-PYTxrS, dsh-assistant-card-eyN7sN, dsh-assistant-chat-tasks-xlxCqL, dsh-assistant-models-4ca9Ex,
+  dsh-assistant-pending-Y9TXA1, dsh-assistant-reload-q6fhfk, dsh-assistant-rollback-7myGp5, dsh-assistant-steer-5FQsiU,
+  dsh-assistant-welcome-TKUM0o, dsh-card-stack-vw7bsN, dsh-card-stack-HagNPc, dsh-card-stack-0qFXK5 (summary-resize
+  alpha.2 run), dsh-language-KZH5Pq, dsh-load-older-08O5Rw, dsh-perf-PGsNZU, dsh-quote-speed-1xRRzc, and the file
+  six-failed-1796140112637.png.
+- Open: the four alpha.2/alpha.3-only browser FAILs (causes not fixed); separate review of this commit (Damon).
+- Last checkpoint (sixth chat, 2026-12-01 19:0x): all six findings fixed; one local commit with these files.
+- Last passing test commands (this tree): `npm test` exit 0; `node test/locale.test.mjs` exit 0;
+  `node scripts/build-docs.mjs --check` exit 0 (after `npm run build:readme` exit 0).
 
 ## Last checkpoint (2026-11-30 15:xx, third chat)
 - Approval (Furkan, Assistant chat, 2026-11-30 10:40, Composer Plus part): "Composer Plus'ta dsh 0.2.3 alpha bakımı sürsün:

@@ -473,10 +473,11 @@ function patchTrim(text, start = true) {
 }
 const PATCH_HEADS = ['*** Add File: ', '*** Delete File: ', '*** Update File: '];
 /** The file paths of an `apply_patch` call (dsh 0.2.3-alpha.3 and later turn the tool on by default): each `*** Add File: `,
- * `*** Delete File: `, `*** Update File: ` path and the `*** Move to: ` path right after an Update header, read as
- * dsh-fs-patch `parsePatch` reads them. Undefined when `input` is not text.
- * ponytail: header lines only, no full parse; a line that dsh reads as patch content or refuses as malformed can add a
- * path that dsh never opens (a gate then refuses too much, never too little). */
+ * `*** Delete File: `, `*** Update File: ` path and each `*** Move to: ` path in an Update section, read as dsh-fs-patch
+ * `parsePatch` reads them. Undefined when `input` is not text.
+ * ponytail: header lines only, no full parse. dsh takes one Move to before the first hunk (also after `*** End of File`
+ * lines); this takes every Move to line up to the next file header, and a line that dsh reads as patch content or refuses
+ * as malformed can add a path that dsh never opens (a gate then refuses too much, never too little). */
 export function patchPaths(input) {
   if (typeof input !== 'string') return undefined;
   const paths = [];
@@ -485,9 +486,8 @@ export function patchPaths(input) {
     const line = patchTrim(raw);
     const head = PATCH_HEADS.find((h) => line.startsWith(h));
     const move = patchTrim(raw, false);
-    if (head !== undefined) paths.push(line.slice(head.length));
+    if (head !== undefined) { paths.push(line.slice(head.length)); update = head === '*** Update File: '; }
     else if (update && move.startsWith('*** Move to: ')) paths.push(move.slice('*** Move to: '.length));
-    update = head === '*** Update File: ';
   }
   return paths.filter((p) => p !== '');
 }

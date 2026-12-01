@@ -23,6 +23,9 @@ import { installProtectedFiles, parsePatterns, patchPaths, protectedBy, protecte
     ['heredoc wrapper', `<<EOF\n${P('*** Add File: h.txt', '+x')}\nEOF`, ['h.txt']],
     ['added text that looks like a header', P('*** Add File: a.txt', '+*** Delete File: z.txt'), ['a.txt']],
     ['a context line that looks like a header', P('*** Update File: c.txt', '@@', ' *** Add File: ctx.txt', '-x', '+y'), ['c.txt'], ['ctx.txt']],
+    // Review finding P2 (2026-12-01): dsh also takes a Move to after `*** End of File` lines, before the first hunk
+    // (dsh-fs-patch src/parse.ts 97-100 and 110-117; this list is read from that source, not from a parser run).
+    ['Move to after End of File', P('*** Update File: c.txt', '*** End of File', '*** Move to: d.txt', '@@', '-x', '+y'), ['c.txt', 'd.txt']],
   ]) assert.deepEqual(patchPaths(text), [...dsh, ...more], name);
   assert.equal(patchPaths(undefined), undefined); assert.deepEqual(patchPaths(''), []);
   const t0 = Date.now(); patchPaths(`*** Add File: ${' '.repeat(200000)}x`); assert.ok(Date.now() - t0 < 200, 'long spaces stay fast');
@@ -180,6 +183,7 @@ try {
   assert.match((await run('apply_patch', patch('*** Add File: .env', '+A=1'))).reason, /^Protected file: \.env matches "\.env\*"/, 'apply_patch: a new protected file');
   assert.equal((await run('apply_patch', patch('*** Update File: src/app.ts', '@@', '-x', '+y', '*** Delete File: keys/old.key'))).kind, 'deny', 'apply_patch: the second file');
   assert.equal((await run('apply_patch', patch('*** Update File: src/app.ts', '*** Move to: certs/new.pem', '@@', '-x', '+y'))).kind, 'deny', 'apply_patch: Move to');
+  assert.match((await run('apply_patch', patch('*** Update File: src/app.ts', '*** End of File', '*** Move to: .env', '@@', '-x', '+y'))).reason ?? '', /^Protected file: \.env matches "\.env\*"/, 'apply_patch: Move to after End of File');
   assert.equal((await run('apply_patch', patch('*** Update File: tpl/link/.env.example', '@@', '-x', '+y'))).kind, 'deny', 'apply_patch: a link named like a template');
   assert.equal((await run('apply_patch', patch('*** Add File: alias/post.md', '+x'), { kind: 'ask' })).kind, 'ask', 'apply_patch: an unprotected file keeps the decision');
   assert.deepEqual(await run('apply_patch', patch('*** Update File: tpl/.env.example', '@@', '-x', '+y')), { kind: 'allow' }, 'apply_patch: an env template');
