@@ -6640,8 +6640,8 @@ commit. No push, no merge into main, no live copy, no DSH or AIProxy restart.
 - ReplyFeed: `React.useSyncExternalStore(watchBody, () => otherView(host))`; while true: no box, no hidden attribute,
   no "Sohbeti gizle" pill.
 - StatusPanel: the same store; `useEffect(() => { if (other) setCanvas(false); }, [other])` closes the canvas.
-- toChoice (the choice card's →): while another view shows, it clicks DSH's first view tab (Sohbet) and waits up to 30
-  frames for the option button.
+- toChoice (the choice card's →): while another view shows, it clicks DSH's first view tab (Sohbet) and waits at most
+  600 ms for the option button (review 2 and 3).
 - docs/features.json assistantReplyCards `llms` text; llms.txt from `npm run build:readme`.
 
 ## Tests
@@ -6690,8 +6690,30 @@ commit. No push, no merge into main, no live copy, no DSH or AIProxy restart.
   browser-status-canvas, browser-card-stack: PASS on 0.2.2-rc.5; `git status --short assets/features` empty.
 - New screenshots (dsh 0.2.2-rc.5, 11:25): ~/Library/Caches/cp-islem-akisi/shots/damon-sohbet-1440.png,
   damon-islem-akisi-1440.png, damon-sohbet-768.png, damon-islem-akisi-768.png (the old ones are replaced).
-- Next: review-guard round 3 (separate subagent) on `git diff origin/main...HEAD`; the diff of this chat has more than
-  3 files (13 generated READMEs), so rounds repeat until one has no P1/P2.
+- Committed 33b68391 (review 2 fixes).
+
+## Review 3 (review-guard-3, separate subagent, head 33b68391): P1 0, P2 0, P3 1, P4 3. All fixed; no P1/P2, so the
+## review loop is done (no round 4).
+- P3 toChoice: the requestAnimationFrame/setTimeout switch was not needed: a 600 ms wait polls with `setTimeout(wait,
+  16)` only (it also runs in a background tab).
+- P4 the unit rows did not pin the 600 ms budget: the rows take `at` (when the button comes); a button at 400 ms takes
+  the focus, a button at 800 ms does not.
+- P4 this plan's Fix section said "30 frames": now "at most 600 ms".
+- P4 tether/FEATURES.md assistantReplyCards row: one sentence (the phone has no Trajectory tab, so the Mac's rule is not
+  needed there). No Tether code changed.
+- Checks after the fixes: `node test/approve-button.test.mjs` exit 0; `npm test` exit 0; tether-parity and
+  `build-docs --check` exit 0.
+
+## Last checkpoint (2026-12-01 11:5x, review 3 fixes: the commit after 33b68391)
+- Last passing: `npm test` exit 0; `TMPDIR=~/Library/Caches/cp-islem-akisi/t SHOTS=~/Library/Caches/cp-islem-akisi/shots
+  PLAYWRIGHT=~/Desktop/FurkanPRS/Kodlar/Projeler/test/Mergen/node_modules/playwright node test/browser-process-flow-tab.mjs
+  <0.2.2-rc.5> <0.2.0-rc.2> <0.2.1-rc.2>` (bins as in the 10:4x checkpoint): PASS x3; browser-status-canvas,
+  browser-card-stack, browser-reply-order, browser-reply-pages: PASS on 0.2.2-rc.5; `git status --short assets/features`
+  empty.
+- Screenshots (dsh 0.2.2-rc.5, 11:50, this code): ~/Library/Caches/cp-islem-akisi/shots/damon-sohbet-1440.png,
+  damon-islem-akisi-1440.png, damon-sohbet-768.png, damon-islem-akisi-768.png.
+- Open steps: none on this branch. Push, merge into main and the live copy need Furkan's separate approval. Damon
+  removes ~/Library/Caches/cp-islem-akisi after Furkan's answer.
 
 ## Checkpoint (2026-12-01 10:4x)
 - Last passing: `npm test` exit 0 (one earlier full run had a red backup-host cancel-timing check; this branch does not

@@ -884,10 +884,10 @@ newest.unmount(); older.unmount(); third.unmount(); live.unmount();
   }
   // → while dsh's İşlem akışı tab shows (fix/process-flow-tab-switch, review 2): the option buttons are in the Sohbet view,
   // so → clicks dsh's first view tab (Sohbet) and focuses the option button when it comes, for at most 600 ms. With the
-  // reply cards over a hidden chat, only a card's button counts. No requestAnimationFrame here (Node): a timer waits.
+  // reply cards over a hidden chat, only a card's button counts. `at`: when the button comes (ms after →).
   {
     const later = (ms) => new Promise((r) => setTimeout(r, ms));
-    const run = async ({ shownChat, comes = true }) => {
+    const run = async ({ shownChat, at = 80 }) => {
       let view = 'trajectory'; let drawn = false; const log = [];
       const btn = (name) => ({ focus: () => log.push(`focus ${name}`), scrollIntoView() {} });
       const card = btn('card'); const own = btn('chat');
@@ -905,15 +905,15 @@ newest.unmount(); older.unmount(); third.unmount(); live.unmount();
       assert.equal(canvasBtns(), 0, 'İşlem akışı: no canvas button (the canvas would cover that view)');
       const arrow = find(find(panel.render(), (n) => n.p?.['data-card'] === 'karar')[0], (n) => n.p?.['data-act'] === 'main')[0];
       assert.ok(arrow, '→ of the choice card');
-      arrow.p.onClick(); await later(80); const early = [...log];
-      if (!comes) await later(700); // past the time budget
-      drawn = true; await later(80);
+      arrow.p.onClick(); await later(40); const early = [...log];
+      await later(at - 40); drawn = true; await later(80);
       assert.equal(canvasBtns(), 1, 'Sohbet: the canvas button again');
       panel.unmount(); return { early, log };
     };
     assert.deepEqual(await run({ shownChat: false }), { early: ['tab'], log: ['tab', 'focus card'] }, 'the cards hide the chat: Sohbet, then the card\'s button when it comes (not the chat\'s hidden one)');
     assert.deepEqual(await run({ shownChat: true }), { early: ['tab'], log: ['tab', 'focus chat'] }, 'the chat shows: Sohbet, then the chat\'s own button when it comes');
-    assert.deepEqual(await run({ shownChat: false, comes: false }), { early: ['tab'], log: ['tab'] }, 'no button within 600 ms: the wait ends, nothing takes the focus later');
+    assert.deepEqual(await run({ shownChat: false, at: 400 }), { early: ['tab'], log: ['tab', 'focus card'] }, 'a button at 400 ms: inside the 600 ms budget, it takes the focus');
+    assert.deepEqual(await run({ shownChat: false, at: 800 }), { early: ['tab'], log: ['tab'] }, 'a button at 800 ms: the wait ended at 600 ms, nothing takes the focus later');
   }
   choices.unmount(); assert.equal(offers.choiceOf('D'), undefined, 'unmount: the choice goes');
   view = chat(user(700, 'u'), tail(70, 710, `Ready.\n\n${block(CARD)}`)); dock.render(); await flush(); dock.render(); await flush();

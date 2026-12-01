@@ -5616,8 +5616,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
         host.closest?.('[data-phase]')?.querySelector?.('[data-conversation-tabs] [role="tab"]')?.click?.();
         const find = replyOn && !chatIsShown ? cardOpt : anyOpt;
         const end = Date.now() + 600;
-        const next = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : (f) => setTimeout(f, 16);
-        const wait = () => { const b = find(); if (b != null) focusOn(b); else if (Date.now() < end) next(wait); };
+        const wait = () => { const b = find(); if (b != null) focusOn(b); else if (Date.now() < end) setTimeout(wait, 16); };
         wait();
       });
       const kararCardOf = (sfx = '') => (choice === undefined ? null : React.createElement('li', { key: 'karar', className: 'cp-cs-card', 'data-card': 'karar', 'data-key': 'karar',
