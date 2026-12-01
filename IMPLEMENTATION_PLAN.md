@@ -6608,3 +6608,84 @@ client.js:4951). Two cards need two dsh nodes with the same seq; dsh keys its no
 - Open steps: review-guard round 5 on `git diff origin/main...HEAD` (round 4 had a finding); git fetch, merge
   origin/main by hand if it moved; merge into main with --no-ff, push, CI. Later, only on Furkan's answer B: change the
   three copies, the fixture row, the note and the README notes. No release, npm, live copy or iPhone install.
+
+# Fix: the İşlem akışı tab in the Damon chat (branch fix/process-flow-tab-switch, 2026-12-01)
+
+Source: Furkan, 2026-12-01, Assistant chat, with a screenshot: "işlem akışına geçemiyorum düzelt". The tab "İşlem akışı"
+got the active underline, but the Damon reply cards stayed on screen. Base: main 0a8d7d0a. Scope: branch only, local
+commit. No push, no merge into main, no live copy, no DSH or AIProxy restart.
+
+## Verified facts
+- The tabs are DSH core, not Composer Plus: dsh-client-ui-conversation ConversationSession.tsx (role="tablist",
+  role="tab", aria-selected, onClick selectView); views registered on the slot `conversation.view` by dsh-client-ui-chat
+  (id chat, label view.chat "Sohbet") and dsh-client-ui-trajectory (id trajectory, label view.trajectory "İşlem akışı").
+  DSH draws only the selected view inside `[data-conversation-scroll]` (DefaultConversationViews.tsx, wrapper
+  `<div data-slot="conversation.view" style="display:contents">`, scoped-slots.tsx 1340-1350). Only the chat view has
+  `[data-chat-flow]` (ChatView.tsx 244). Same markup on dsh 0.2.0-rc.2, 0.2.1-rc.2 and 0.2.2-rc.5 (compiled lib checked).
+- Cause (code): Composer Plus ReplyFeed (client.js, assistantReplyCards) draws the cards in a box over
+  `[data-conversation-scroll]` and sets `data-composer-plus-replies="hidden"` on the chat body; REPLY_CSS
+  `[data-composer-plus-replies="hidden"] [data-conversation-scroll]>:not([data-composer-seat]){visibility:hidden}`.
+  ReplyFeed never read the active view, so DSH drew the trajectory but it stayed hidden under the cards. The tab state
+  is DSH's own (one place); the view did change in the DOM; no event is lost. It was a cover plus a CSS hide.
+- The status panel's canvas (`data-composer-plus-canvas="open"`, its CSS hides the other children of the chat body)
+  covered the trajectory the same way (review 1, P3).
+- Tether has no trajectory tab (grep tether/: no match): no Tether change, no FEATURES.md row.
+- Live copy (read only): ~/Documents/testdeepseekharness/dsh-composer-history, package.json 1.34.0;
+  `node scripts/live-copy-check.mjs`: MATCH 4ec02493 (6 commits behind main 0a8d7d0a). Its ReplyFeed function and the
+  hide CSS line are identical to main: the live copy has the same defect (code evidence).
+
+## Fix (client.js)
+- `otherView(host)`: true when `[data-conversation-scroll] [data-slot="conversation.view"]` exists without
+  `[data-chat-flow]`.
+- ReplyFeed: `React.useSyncExternalStore(watchBody, () => otherView(host))`; while true: no box, no hidden attribute,
+  no "Sohbeti gizle" pill.
+- StatusPanel: the same store; `useEffect(() => { if (other) setCanvas(false); }, [other])` closes the canvas.
+- toChoice (the choice card's →): while another view shows, it clicks DSH's first view tab (Sohbet) and waits up to 30
+  frames for the option button.
+- docs/features.json assistantReplyCards `llms` text; llms.txt from `npm run build:readme`.
+
+## Tests
+- test/reply-cards.test.mjs: a ReplyFeed block (Sohbet, İşlem akışı, back, reload on İşlem akışı, Sohbeti göster, blank
+  chat, structure checks). Red on a copy of main's client.js: "İşlem akışı: no cards over it, the scroll body is not
+  hidden" (actual feed 1, cards 1, hidden 'hidden'). Green with the fix.
+- test/browser-process-flow-tab.mjs (new, headless, chromiumSandbox: true, demo-card-stack throwaway dsh): click, the
+  canvas (2b), → of the choice card (2c), Enter and Space, reload, another chat with its own tab, 768 px. Red before
+  the fix on 0.2.2-rc.5 (feed true, hiddenBody true, trajectory visibility hidden, the feed on top); step 2b red before
+  the canvas fix (canvas 1, trajectory hidden). Keyboard: DSH tabs are buttons with role="tab" and aria-selected;
+  Enter and Space work (native button).
+- Browser console in the test: only "Failed to load resource" for 404 /api/composer-plus.side-chat (the Host answers
+  "not a side chat" for a normal chat, index.js 4968) and 502 /api/composer-plus.predict; no page error.
+- Screenshots (dsh 0.2.2-rc.5, dark, made-up data): ~/Library/Caches/cp-islem-akisi/shots/damon-sohbet-1440.png,
+  damon-islem-akisi-1440.png, damon-sohbet-768.png, damon-islem-akisi-768.png. Damon removes the folder after Furkan's
+  answer.
+
+## Review
+- Round 1 (review-guard-1, separate subagent): P1 0, P2 0, P3 1 (canvas), P4 3 (test row pick, unit structure and
+  blank-chat row, → while İşlem akışı shows). All fixed.
+- Round 2 (review-guard-2): P1 0, P2 0, P3 2, P4 3. Not fixed yet (open steps 1-5 below).
+
+## Last checkpoint (2026-12-01 10:4x)
+- Last passing: `npm test` exit 0 (one earlier full run had a red backup-host cancel-timing check; this branch does not
+  touch index.js, backup.mjs or that test; it passed 3 of 3 alone and in the next full run);
+  `TMPDIR=~/Library/Caches/cp-islem-akisi/t SHOTS=~/Library/Caches/cp-islem-akisi/shots
+  PLAYWRIGHT=~/Desktop/FurkanPRS/Kodlar/Projeler/test/Mergen/node_modules/playwright node test/browser-process-flow-tab.mjs
+  ~/ai-maintenance/dsh-composer-plus/dsh/0.2.2-rc.5/node_modules/@deepseek-ai/dsh/lib/bin.js
+  ~/Documents/testdeepseekharness/work/dsh-0.2.0-rc.2/node_modules/@deepseek-ai/dsh/lib/bin.js
+  ~/Documents/testdeepseekharness/work/dsh-0.2.1-rc.2/node_modules/@deepseek-ai/dsh/lib/bin.js`: PASS x3;
+  browser-reply-order, browser-reply-pages, browser-status-canvas, browser-card-stack: PASS on 0.2.2-rc.5.
+- Open steps (review round 2 findings; round 2 had no P1/P2, so: fix, run the tests again, end; no round 3 needed):
+  1. P3 browser step 2c: assert the onFlow result before the → click (`isFlow(pre, 'before →')`).
+  2. P3 a unit row for toChoice with otherView true (the first tab gets a click, the option button gets the focus when
+     it comes; the cards case and the chat-shown case); guard requestAnimationFrame (else setTimeout).
+  3. P4 toChoice: a time budget (about 600 ms) and one visible-button check in place of the replyOn/chatIsShown branch.
+  4. P4 the canvas button while İşlem akışı shows: hide it or keep it (decide, then a browser step).
+  5. P4 docs/features.json `how` of assistantReplyCards in 13 languages: the cards show only in the Sohbet tab; then
+     `npm run build:readme` (readme-labels checks bold labels).
+  Then: the unit tests, npm test, browser-process-flow-tab on the 3 dsh versions, the 4 card browser tests, commit.
+- Not in scope: push, merge into main, live copy, release, DSH restart. They need Furkan's separate approval.
+
+## Not verified
+- That step 2c (→ while İşlem akışı shows) was red on main's toChoice: it ran first against the new code.
+- The cause of the 502 of /api/composer-plus.predict in the demo (the fake model answers "" to prediction prompts).
+- The defect in Furkan's live app itself: only code evidence (same ReplyFeed and CSS in the live copy); the live app was
+  not opened.

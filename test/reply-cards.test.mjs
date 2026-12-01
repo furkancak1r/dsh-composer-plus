@@ -554,6 +554,47 @@ const chatOf = (nodes) => ({ nodes: new Map(nodes.map((n) => [n.key, n])) });
   assert.match(src, /follow\.current = false; \/\/ the cards that come above must not move the feed to its bottom\n\s*setFloor\(page\.next\);/, 'structure: Load earlier stops the follow');
 }
 
+// The İşlem akışı tab (Furkan, 2026-12-01: "işlem akışına geçemiyorum düzelt"): dsh draws one view of the chat at a time in
+// its scroll body (Sohbet: the chat column [data-chat-flow]; İşlem akışı: the trajectory table). The cards replace only the
+// Sohbet view: while another view shows, the feed draws nothing and the scroll body is not hidden. Before the fix the
+// feed covered the İşlem akışı view and hid it (visibility:hidden), so the tab was selected but the view did not change.
+{
+  let view = 'chat'; const attrs = new Map(); let shown = false;
+  const nodes = [step(1, 0, 10, [txt('**Rapor hazır.** Gövde.')]), tail(1, 10)];
+  const source = { getSnapshot: () => chatOf(nodes), subscribe: () => () => {} };
+  const store = createReplyRead(); store.start('tab', 5);
+  const replies = { chatOf: () => source, rollback: { subscribe: () => () => {}, of: () => ({ withdrawn: [], inherited: 0 }) }, check: { ask() {}, subscribe: () => () => {}, ready: () => true }, read: store };
+  const scroll = { getBoundingClientRect: () => ({ left: 0, top: 0, width: 800, bottom: 600 }), querySelector: () => null };
+  // dsh's markup: the selected view in [data-slot="conversation.view"] of the scroll body; only Sohbet has [data-chat-flow].
+  const slot = { querySelector: (q) => (q === '[data-chat-flow]' && view === 'chat' ? {} : null) };
+  const host = { querySelector: (q) => (q === '[data-conversation-scroll]' ? scroll : q === '[data-conversation-scroll] [data-slot="conversation.view"]' ? slot : null),
+    getBoundingClientRect: () => ({ left: 0, top: 0 }), setAttribute: (k, v) => attrs.set(k, v), removeAttribute: (k) => attrs.delete(k) };
+  const props = { sessionId: 'tab', host, replies, shown: { subscribe: () => () => {}, getSnapshot: () => shown, set() {} }, statusSeats: { subscribe: () => () => {}, getSnapshot: () => new Map() },
+    offers: { subscribe: () => () => {}, of: () => undefined, choiceOf: () => undefined }, picks: {}, locale: () => 'tr', t: (k) => k };
+  hooks = []; pending = [];
+  const render = () => { for (let n = 0; n < 6; n++) { hi = 0; const out = ReplyFeed(props); const run = pending; pending = []; for (const f of run) f(); if (run.length === 0) return out; } throw Error('no stable draw'); };
+  const state = (out) => ({ feed: find(out, (n) => n.t === 'section').length, cards: find(out, (n) => n.t === ReplyCard).length, hidden: attrs.get('data-composer-plus-replies') ?? null,
+    pill: find(out, (n) => n.p?.['data-composer-plus-chat-toggle'] === 'hide').length });
+  assert.deepEqual(state(render()), { feed: 1, cards: 1, hidden: 'hidden', pill: 0 }, 'Sohbet: the cards over the hidden chat');
+  view = 'trajectory'; // a click on İşlem akışı: dsh draws the trajectory in place of the chat column (the body watcher draws the feed again)
+  assert.deepEqual(state(render()), { feed: 0, cards: 0, hidden: null, pill: 0 }, 'İşlem akışı: no cards over it, the scroll body is not hidden');
+  view = 'chat';
+  assert.deepEqual(state(render()), { feed: 1, cards: 1, hidden: 'hidden', pill: 0 }, 'Sohbet again: the cards come back');
+  view = 'trajectory'; hooks = []; pending = []; attrs.clear(); // a reload (a new page) with İşlem akışı open (dsh keeps the tab per chat)
+  assert.deepEqual(state(render()), { feed: 0, cards: 0, hidden: null, pill: 0 }, 'after a reload on İşlem akışı: no cards over it');
+  shown = true; // Sohbeti göster, without the status panel: the Sohbeti gizle pill only over the chat, not over the trajectory toolbar
+  assert.deepEqual(state(render()), { feed: 0, cards: 0, hidden: null, pill: 0 }, 'İşlem akışı: no Sohbeti gizle pill over it');
+  view = 'chat'; assert.equal(state(render()).pill, 1, 'Sohbet: the pill');
+  // A blank chat has no view slot: the feed works as before (no other view).
+  shown = false; const slotQuery = host.querySelector; host.querySelector = (q) => (q === '[data-conversation-scroll]' ? scroll : null);
+  hooks = []; pending = []; assert.deepEqual(state(render()), { feed: 1, cards: 1, hidden: 'hidden', pill: 0 }, 'no view slot: the cards');
+  host.querySelector = slotQuery; hooks = []; pending = [];
+  // The mock React reads the store without its subscription: the feed and the status panel (its canvas closes) subscribe to
+  // the body watcher, which runs at dsh's view switch (test/browser-process-flow-tab.mjs measures it).
+  assert.equal(src.match(/React\.useSyncExternalStore\(watchBody, \(\) => otherView\(host\)\)/g)?.length, 2, 'structure: the feed and the status panel watch the view');
+  assert.match(src, /React\.useEffect\(\(\) => \{ if \(other\) setCanvas\(false\); \}, \[other\]\);/, 'structure: İşlem akışı closes the canvas');
+}
+
 // Images in a card (Furkan, 2026-11-26: "kartlara görüntüler gelmiyor düzelt"): dsh's Markdown asks `pathImages` for a
 // local destination; the card answers dsh's own file route (api/file?path=), as dsh's chat view does, for an image file only.
 {

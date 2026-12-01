@@ -5027,6 +5027,10 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
             o.recommended ? React.createElement('span', { className: 'cp-rc-tag' }, t('optionPicks.recommended')) : null)))),
         choice?.state.error == null ? null : React.createElement('p', { className: 'cp-rc-err', role: 'alert' }, t('optionPicks.failed', { error: choice.state.error })));
     }
+    /** Whether dsh shows another view than Sohbet in the chat body `host`: dsh draws the selected tab (Sohbet, İşlem akışı)
+     * in `[data-slot="conversation.view"]` of its scroll body, and only Sohbet has the chat column (`[data-chat-flow]`). A
+     * blank chat has no view: false. ponytail: reads dsh's markup (0.2.0-rc.2 to 0.2.2-rc.5); without it the cards stay. */
+    const otherView = (host) => { const v = host?.querySelector?.('[data-conversation-scroll] [data-slot="conversation.view"]'); return v != null && v.querySelector?.('[data-chat-flow]') == null; };
     /** The feeds (one per seat of the Damon chat), drawn from shell.overlay into the chat bodies. */
     function ReplyFeeds({ seats, ...rest }) {
       const map = React.useSyncExternalStore(seats.subscribe, seats.getSnapshot);
@@ -5040,6 +5044,9 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
      * "Sohbeti gizle" hides it again. */
     function ReplyFeed({ sessionId, host, replies, shown, statusSeats, offers, picks, locale, t, failure, loadOlder, useSessions }) {
       const chatShown = React.useSyncExternalStore(shown.subscribe, shown.getSnapshot);
+      // The cards replace only the Sohbet view (Furkan, 2026-12-01: "işlem akışına geçemiyorum"): dsh draws the selected tab
+      // of the chat header in its scroll body, so while another view (İşlem akışı) shows there, the feed draws nothing.
+      const other = React.useSyncExternalStore(watchBody, () => otherView(host));
       const cwd = typeof useSessions === 'function' ? useSessions((s) => s?.byId?.[sessionId]?.cwd) : undefined; // a relative image's folder
       const panel = React.useSyncExternalStore(statusSeats.subscribe, () => statusSeats.getSnapshot().has(sessionId));
       const offerNow = React.useSyncExternalStore(offers.subscribe, () => offers.of(sessionId));
@@ -5048,7 +5055,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       const [box, setBox] = React.useState(null);
       const feedRef = React.useRef(null);
       React.useLayoutEffect(() => {
-        const scroll = chatShown || !ready ? null : host.querySelector?.('[data-conversation-scroll]');
+        const scroll = chatShown || !ready || other ? null : host.querySelector?.('[data-conversation-scroll]');
         if (scroll == null) { setBox(null); return undefined; }
         const seat = scroll.querySelector?.(':scope > [data-composer-seat]');
         const measure = () => {
@@ -5062,7 +5069,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
         const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : null; ro?.observe(host); ro?.observe(scroll); if (seat != null) ro?.observe(seat);
         globalThis.addEventListener?.('resize', measure);
         return () => { ro?.disconnect(); globalThis.removeEventListener?.('resize', measure); };
-      }, [host, chatShown, ready]);
+      }, [host, chatShown, ready, other]);
       React.useLayoutEffect(() => { if (box === null) return undefined; host.setAttribute?.(REPLIES_ATTR, 'hidden'); return () => host.removeAttribute?.(REPLIES_ATTR); }, [host, box === null]);
       // Time order, as in a chat (Furkan, 2026-11-26: "yeni gelen kart en altta gözüksün"): the oldest card on top, the
       // newest at the bottom. Load earlier (Furkan, 2026-11-26): the cards of the newest REPLY_PAGE replies show first,
@@ -5113,6 +5120,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       };
       const lang = locale?.();
       const toggle = (on) => React.createElement('button', { type: 'button', className: `cp-rc-btn${on ? '' : ' cp-rf-pill'}`, 'data-composer-plus-chat-toggle': on ? 'show' : 'hide', onClick: () => shown.set(on) }, t(on ? 'replies.showChat' : 'replies.hideChat'));
+      if (other) return null; // no Sohbeti gizle pill over the other view either
       if (chatShown) return panel ? null : React.createElement(React.Fragment, null, React.createElement('style', null, REPLY_CSS), toggle(false));
       if (box === null) return null;
       return React.createElement('section', { ref: feedRef, [REPLY_FEED_ATTR]: '', 'aria-label': t('replies.title'), style: box },
@@ -5196,6 +5204,9 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
           .find((e) => e.checkVisibility?.() ?? e.getClientRects?.().length > 0);
         (shown ?? globalThis.document?.getElementById?.(`cp-td-${sessionId}-canvas`))?.focus?.();
       }, [asked, canvas, decideOpen, summaryOpen]);
+      // dsh's İşlem akışı tab (otherView) shows in the chat body that the canvas covers: a switch to it closes the canvas.
+      const other = React.useSyncExternalStore(watchBody, () => otherView(host));
+      React.useEffect(() => { if (other) setCanvas(false); }, [other]);
       // At the right, the panel makes the chat move left (SEAT_ATTR on the chat body), also while it is folded: the folded
       // panel still shows its header and the Onay card (review: a folded side panel covered messages).
       React.useLayoutEffect(() => { host.setAttribute?.(SEAT_ATTR, place === 'side' ? 'open' : 'closed'); return () => host.removeAttribute?.(SEAT_ATTR); }, [host, place]);
@@ -5593,7 +5604,19 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       // The choice (the option list at the end of the newest answer): the first For you card. Its buttons are under the
       // answer only (one set on screen): → brings them into view; 1–9 pick while the choice is the active item.
       // The reply cards hold the option buttons while the chat is hidden (assistantReplyCards), else the reply does.
-      const toChoice = () => inChat(() => { const b = host.querySelector?.(`[${REPLY_FEED_ATTR}] .cp-rc-opt`) ?? host.querySelector?.('[data-composer-plus-option-picks] button'); b?.scrollIntoView?.({ block: 'nearest' }); b?.focus?.(); });
+      const toChoice = () => inChat(() => {
+        const cardOpt = () => host.querySelector?.(`[${REPLY_FEED_ATTR}] .cp-rc-opt`);
+        const anyOpt = () => cardOpt() ?? host.querySelector?.('[data-composer-plus-option-picks] button');
+        const focusOn = (b) => { b?.scrollIntoView?.({ block: 'nearest' }); b?.focus?.(); };
+        if (!otherView(host)) { focusOn(anyOpt()); return; }
+        // İşlem akışı shows (otherView): the buttons are in the Sohbet view. ponytail: dsh's first view tab is Sohbet (its
+        // FIXED_VIEW_ID 'chat', 0.2.0-rc.2 to 0.2.2-rc.5). The buttons come a few frames after its click (at most 30 are
+        // waited); while the cards hide the chat, only a card's button counts (the chat's own button is hidden then).
+        host.closest?.('[data-phase]')?.querySelector?.('[data-conversation-tabs] [role="tab"]')?.click?.();
+        const find = replyOn && !chatIsShown ? cardOpt : anyOpt;
+        const wait = (n) => { const b = find(); if (b == null && n > 0) requestAnimationFrame(() => wait(n - 1)); else focusOn(b); };
+        wait(30);
+      });
       const kararCardOf = (sfx = '') => (choice === undefined ? null : React.createElement('li', { key: 'karar', className: 'cp-cs-card', 'data-card': 'karar', 'data-key': 'karar',
         ...(current?.kind === 'karar' ? { 'data-active': '', 'aria-current': 'true' } : {}), onClick: openCard('karar') },
         React.createElement('div', { className: 'cp-cs-line' },
