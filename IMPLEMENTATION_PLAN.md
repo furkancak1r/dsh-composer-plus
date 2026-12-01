@@ -6629,7 +6629,8 @@ commit. No push, no merge into main, no live copy, no DSH or AIProxy restart.
   is DSH's own (one place); the view did change in the DOM; no event is lost. It was a cover plus a CSS hide.
 - The status panel's canvas (`data-composer-plus-canvas="open"`, its CSS hides the other children of the chat body)
   covered the trajectory the same way (review 1, P3).
-- Tether has no trajectory tab (grep tether/: no match): no Tether change, no FEATURES.md row.
+- Tether has no trajectory tab (grep tether/ before review 3: no match): no Tether code change; review 3 added one
+  sentence to the assistantReplyCards row of tether/FEATURES.md.
 - Live copy (read only): ~/Documents/testdeepseekharness/dsh-composer-history, package.json 1.34.0;
   `node scripts/live-copy-check.mjs`: MATCH 4ec02493 (6 commits behind main 0a8d7d0a). Its ReplyFeed function and the
   hide CSS line are identical to main: the live copy has the same defect (code evidence).
@@ -6682,7 +6683,7 @@ commit. No push, no merge into main, no live copy, no DSH or AIProxy restart.
   Chat/Trajectory, 对话/轨迹). `llms` text: the canvas button hides; → waits at most 600 ms. `npm run build:readme`;
   readme-labels, readme, feature-docs pass.
 
-## Last checkpoint (2026-12-01 11:3x, review 2 fixes)
+## Checkpoint (2026-12-01 11:3x, review 2 fixes)
 - Last passing: `npm test` exit 0; `node test/approve-button.test.mjs` exit 0;
   `TMPDIR=~/Library/Caches/cp-islem-akisi/t SHOTS=~/Library/Caches/cp-islem-akisi/shots PLAYWRIGHT=… node
   test/browser-process-flow-tab.mjs <0.2.2-rc.5> <0.2.0-rc.2> <0.2.1-rc.2>` (bins below): PASS x3 (canvasButton [0, 1],
@@ -6692,8 +6693,9 @@ commit. No push, no merge into main, no live copy, no DSH or AIProxy restart.
   damon-islem-akisi-1440.png, damon-sohbet-768.png, damon-islem-akisi-768.png (the old ones are replaced).
 - Committed 33b68391 (review 2 fixes).
 
-## Review 3 (review-guard-3, separate subagent, head 33b68391): P1 0, P2 0, P3 1, P4 3. All fixed; no P1/P2, so the
-## review loop is done (no round 4).
+## Review 3 (review-guard-3, separate subagent, head 33b68391): P1 0, P2 0, P3 1, P4 3; all fixed in 67dfbd4c
+- Round 3 had no P1/P2. Before the merge into main, Furkan's approval asked for a separate review of the final diff
+  (round 4 below).
 - P3 toChoice: the requestAnimationFrame/setTimeout switch was not needed: a 600 ms wait polls with `setTimeout(wait,
   16)` only (it also runs in a background tab).
 - P4 the unit rows did not pin the 600 ms budget: the rows take `at` (when the button comes); a button at 400 ms takes
@@ -6704,7 +6706,7 @@ commit. No push, no merge into main, no live copy, no DSH or AIProxy restart.
 - Checks after the fixes: `node test/approve-button.test.mjs` exit 0; `npm test` exit 0; tether-parity and
   `build-docs --check` exit 0.
 
-## Last checkpoint (2026-12-01 11:5x, review 3 fixes: the commit after 33b68391)
+## Checkpoint (2026-12-01 11:5x, review 3 fixes: 67dfbd4c)
 - Last passing: `npm test` exit 0; `TMPDIR=~/Library/Caches/cp-islem-akisi/t SHOTS=~/Library/Caches/cp-islem-akisi/shots
   PLAYWRIGHT=~/Desktop/FurkanPRS/Kodlar/Projeler/test/Mergen/node_modules/playwright node test/browser-process-flow-tab.mjs
   <0.2.2-rc.5> <0.2.0-rc.2> <0.2.1-rc.2>` (bins as in the 10:4x checkpoint): PASS x3; browser-status-canvas,
@@ -6715,8 +6717,9 @@ commit. No push, no merge into main, no live copy, no DSH or AIProxy restart.
 - Open steps: none on this branch. Push, merge into main and the live copy need Furkan's separate approval. Damon
   removes ~/Library/Caches/cp-islem-akisi after Furkan's answer.
 
-## Merge attempt (2026-12-01 11:5x-13:1x, Furkan's approval: push the branch, merge origin/main by hand, tests, a
-## separate review on the final diff, main --no-ff and push only when the review is clean). STOPPED before the merge.
+## Merge attempt 1 (2026-12-01 11:5x-13:1x): stopped before the merge into main
+- Furkan's approval: push the branch, merge origin/main by hand, tests, a separate review on the final diff, main
+  --no-ff and push only when the review is clean.
 - Branch pushed (new on origin) at 67dfbd4c; branch CI 46611725159 (test.yml) on 67dfbd4c: success.
 - `git fetch origin`: origin/main is still 0a8d7d0a (merge-base): no merge of main into the branch was needed.
 - On 67dfbd4c: `npm test` exit 0; `TMPDIR=~/Library/Caches/cp-islem-akisi/t PLAYWRIGHT=… node
@@ -6742,6 +6745,25 @@ commit. No push, no merge into main, no live copy, no DSH or AIProxy restart.
   into main (main checkout, fast-forward local main to origin/main first), push main, read main's CI.
 - Not verified (reviewer): German tab label on screen; the → tab click in an embedded, side or floating chat; timing of
   the 400 ms unit row on a loaded CI machine.
+
+## Review 4 fixes (2026-12-01 13:2x; Furkan's approval names the three P4 fixes)
+1. docs/features.json assistantTodos: `how` in 13 languages (after the canvas sentence: while dsh's Trajectory tab shows,
+   the canvas closes and its button hides, and → of the choice card goes back to Chat first) and `llms` (the canvas
+   rule with otherView; → clicks the first view tab and waits at most 600 ms). `npm run build:readme`.
+2. This plan: the Tether line, one "Last checkpoint" heading (the others are "Checkpoint"), the Review 3 heading on one
+   line, 67dfbd4c named.
+3. German tab label: dsh 0.2.2-rc.5 dsh-client-ui-trajectory lib/client.js has `de={"view.trajectory":
+   "Ausführungsverlauf"}`, and dsh-client-locale 0.2.2-rc.5 adds `de` itself (`[de, Deutsch]`). dsh 0.2.0-rc.2 and
+   0.2.1-rc.2 have only zh and en for this key (their German UI comes from our pack). locales/de.json
+   `trajectory.view.trajectory` is now "Ausführungsverlauf" (so both paths show one word), `npm run build:locales`
+   (client.js LANGUAGE_PACKS), and the two German `how` texts (assistantChatView, assistantReplyCards) use it.
+   The other German trajectory texts of the pack (toolbar.aria, toolbar.search, ...) keep "Trajektorie": out of scope.
+- Checks: `node test/readme-labels.test.mjs` (11796 labels), `node test/locale.test.mjs` exit 0.
+
+## Last checkpoint (2026-12-01 13:2x, review 4 fixes, before the merge of origin/main 43cba245)
+- Open steps: commit the fixes; merge origin/main 43cba245 by hand; `npm test`; browser-process-flow-tab x3; review
+  round 5 (separate subagent, default model) until no P1/P2 and clean; this record; then wait for Furkan's branch push
+  approval (Damon asks him); push, branch CI, merge --no-ff into main (main checkout), `npm test`, push main, main CI.
 
 ## Checkpoint (2026-12-01 10:4x)
 - Last passing: `npm test` exit 0 (one earlier full run had a red backup-host cancel-timing check; this branch does not
