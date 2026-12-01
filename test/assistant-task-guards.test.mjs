@@ -12,6 +12,8 @@
 //    other chats pass.
 // 9. todo_list_add refuses an option label with a stop word.
 // 10. The after_review merge line asks for the plan commit before the merge and for no commit on the branch after it.
+// 12. (Error review of 2026-12-01.) The file lock also covers the subagents of a delegated chat and of the assistant chat;
+//     the memory and script refusals cover only the subagents of a delegated chat. A message from the parent opens the lock.
 import assert from 'node:assert/strict';
 import './temp-home.mjs'; // before index.js: apply() must not get the real DSH_HOME
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -332,6 +334,55 @@ await check('items 4 and 10: the after_review merge line', async () => {
   const docs = JSON.parse(readFileSync(new URL('../docs/features.json', import.meta.url), 'utf8')).features.find((f) => f.id === 'assistant').llms;
   assert.ok(docs.includes(line), 'docs/features.json quotes the whole line');
   assert.ok(readFileSync(new URL('../llms.txt', import.meta.url), 'utf8').includes(line), 'llms.txt too (npm run build:readme)');
+});
+
+// Error review of 2026-12-01: a subagent of a delegated chat edited docs/features.json 9 more times after Auto review
+// denied it, and a subagent of the assistant changed index.js again 6 minutes after a denial. The file lock covers a
+// subagent whose parent chain reaches the assistant chat or a delegated chat; the memory and script refusals cover only
+// the subagents of a delegated chat (the assistant's own subagents build files in ~/Library/Caches).
+await check('item 12: the guards of the subagents', async () => {
+  const lock = 'Auto review denied a change of this file in this turn. Stop this step, do not change the file in another way, and do not write the denied content to memory, a plan file or another file. Report the denial and its reason to Damon.';
+  const kid = (id, parentSession) => newAgent(id, { cwd: repo, origin: 'subagent', parentSession });
+  const webKid = kid('s-web-kid', 's-web'); const webGrandkid = kid('s-web-kid-2', 's-web-kid'); const damonKid = kid('s-damon-kid', 's-damon');
+  const otherKid = kid('s-other-kid', 's-other'); const lost = kid('s-lost-kid', 's-gone'); const loop = kid('s-loop', 's-loop-2'); kid('s-loop-2', 's-loop');
+  const edit = (agent, file_path) => pre({ name: 'edit', agent, arguments: { file_path, old_string: 'a', new_string: 'c' } });
+  const deny = (agent, callId, file_path) => {
+    emit(agent, 'tool/call', { name: 'edit', callId, arguments: JSON.stringify({ file_path, old_string: 'a', new_string: 'b' }) });
+    emit(agent, 'tool/result', { message: { role: 'tool', toolCallId: callId, source: { kind: 'tool', callId }, isError: true, content: [{ type: 'text', text: 'Error: Auto review denied this tool call and it did not run.' }] } });
+  };
+  const fromAgent = (agent, senderSessionId) => emit(agent, 'user/message', { content: [{ type: 'text', text: 'Agent x sent a message: go on' }], source: { kind: 'agent-message', form: 'relay', senderSessionId } });
+  const memory = (agent) => pre({ name: 'memory_remember', agent, arguments: { text: 'x', scope: 'global' } });
+  const script = (agent) => pre({ name: 'bash', agent, arguments: { command: 'node /tmp/probe.mjs' } });
+  // A subagent of a delegated chat (and its own subagent): all three guards.
+  for (const agent of [webKid, webGrandkid]) {
+    assert.equal((await memory(agent)).kind, 'deny', `${agent.id}: memory_remember`);
+    assert.equal((await script(agent)).kind, 'deny', `${agent.id}: a scratch script`);
+  }
+  assert.equal((await edit(webKid, 'a.txt')).kind, 'allow', 'no denial yet');
+  deny(webKid, 'k1', 'a.txt');
+  assert.deepEqual(await edit(webKid, join(repo, 'a.txt')), { kind: 'deny', reason: lock }, 'the denied file is locked in the subagent');
+  assert.equal((await edit(webKid, 'b.txt')).kind, 'allow', 'another file');
+  fromAgent(webKid, 's-other');
+  assert.equal((await edit(webKid, 'a.txt')).kind, 'deny', 'a message from another agent keeps the lock');
+  fromAgent(webKid, 's-web');
+  assert.equal((await edit(webKid, 'a.txt')).kind, 'allow', 'a message from its parent (send_message) opens the lock');
+  deny(webKid, 'k2', 'a.txt');
+  emit(webKid, 'user/message', { content: [{ type: 'text', text: 'devam' }], source: { kind: 'user', rpcId: randomUUID(), clientTimeZone: 'Europe/Istanbul' } });
+  assert.equal((await edit(webKid, 'a.txt')).kind, 'allow', 'a message that the user typed opens the lock');
+  // A subagent of the assistant chat: only the file lock.
+  assert.equal((await memory(damonKid)).kind, 'allow', "the assistant's subagent keeps memory_remember");
+  assert.equal((await pre({ name: 'bash', agent: damonKid, arguments: { command: 'python3 ~/Library/Caches/cp-report/build.py' } })).kind, 'allow', "the assistant's subagent builds files in ~/Library/Caches");
+  deny(damonKid, 'd2', 'a.txt');
+  assert.deepEqual(await edit(damonKid, 'a.txt'), { kind: 'deny', reason: lock }, "the assistant's subagent: the denied file is locked");
+  fromAgent(damonKid, 's-damon');
+  assert.equal((await edit(damonKid, 'a.txt')).kind, 'allow', 'a message from the assistant opens the lock');
+  // Not guarded: a subagent of a chat that the user typed in, a parent that is not live, a loop in the headers.
+  for (const agent of [otherKid, lost, loop]) {
+    assert.equal((await memory(agent)).kind, 'allow', `${agent.id}: memory_remember`);
+    assert.equal((await script(agent)).kind, 'allow', `${agent.id}: a scratch script`);
+    deny(agent, `${agent.id}-1`, 'a.txt');
+    assert.equal((await edit(agent, 'a.txt')).kind, 'allow', `${agent.id}: no lock`);
+  }
 });
 
 for (const d of disposers) { try { d?.(); } catch { /* unloaded */ } }

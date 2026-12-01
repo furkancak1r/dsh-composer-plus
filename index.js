@@ -2496,7 +2496,7 @@ export function apply(ctx, config) {
   // the features call this only from dsh events, after apply() has returned.
   const delegated = (session) => assistant.isOn() && taskTurn(assistant.tasks.get(session?.id), session);
   const memory = installMemory(ctx, home, undefined, { firstStart, delegated });
-  installDelegatedGuards(ctx, delegated, (session, rpcId) => assistant.isOn() && rpcOf(assistant.tasks.get(session?.id)).includes(rpcId));
+  installDelegatedGuards(ctx, delegated, (session, rpcId) => assistant.isOn() && rpcOf(assistant.tasks.get(session?.id)).includes(rpcId), () => (assistant.isOn() ? assistant.id() : undefined));
   installImprove(ctx, home, memory);
   installProtectedFiles(ctx, home);
   installBlockedCommands(ctx, home);
@@ -12830,7 +12830,12 @@ export function installAssistantGuards(ctx, assistant) {
  * chat_send message). Error review of 2026-11-30: such chats wrote "Open item" state notes to memory, changed a file again
  * with other edits after Auto review denied its change, and ran probe scripts from ~/Library/Caches. The assistant chat,
  * the user's own turns and other chats are not changed. Each refusal is a Composer Plus denial before Auto review runs.
- * ponytail: a subagent of such a chat is not checked (its own chat id has no task). */
+ * Error review of 2026-12-01: a subagent of a delegated chat changed a denied file 9 more times, and a subagent of the
+ * assistant chat changed a denied file again. A subagent whose parent chain (header.parentSession) reaches a delegated
+ * turn gets every guard; one that reaches the assistant chat gets only the file lock (it builds files in ~/Library/Caches
+ * and may save memory). A message from its parent (send_message) opens its lock, as a new prompt does for a chat.
+ * ponytail: the chain stops at a parent that is not live (dsh unloaded it), and a background subagent whose delegated
+ * parent's task turn ended is not checked either. Upgrade: keep the task scope with the subagent at its start. */
 export const DELEGATED_MEMORY_TOOLS = ['memory_remember', 'memory_forget'];
 export const DELEGATED_LOCK = `Auto review denied a change of this file in this turn. Stop this step, do not change the file in another way, and do not write the denied content to memory, a plan file or another file. Report the denial and its reason to ${ASSISTANT_NAME}.`;
 export const DELEGATED_SCRIPT = "Run no script outside the repository in this chat: write the probe as a test in the repo's own test files and run the repo's test command.";
@@ -12905,9 +12910,24 @@ export function scratchScript(command, base, folder, pwsh = false) {
   return undefined;
 }
 /** `delegated(session)`: true while the chat's newest turn runs the assistant's task. `taskPrompt(session, rpcId)`: true
- * for a prompt of the assistant's chat_send (its request id). */
-export function installDelegatedGuards(ctx, delegated, taskPrompt = () => false) {
+ * for a prompt of the assistant's chat_send (its request id). `assistantId()`: the assistant chat's id while it is on. */
+export function installDelegatedGuards(ctx, delegated, taskPrompt = () => false, assistantId = () => undefined) {
   const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
+  /** 'task': a delegated turn, or a subagent below one (every guard); 'assistant': a subagent below the assistant chat
+   * (only the file lock); undefined: not guarded. The parent chain stops at a loop or at a parent that is not live. */
+  const scopeOf = (session) => {
+    if (delegated(session)) return 'task';
+    const seen = new Set([session?.id]); let header = session?.header;
+    while (header?.origin === 'subagent' && isText(header.parentSession) && !seen.has(header.parentSession)) {
+      const id = header.parentSession; seen.add(id);
+      if (id === assistantId()) return 'assistant';
+      const parent = get('agents')?.get?.(id)?.session;
+      if (parent === undefined) return undefined;
+      if (delegated(parent)) return 'task';
+      header = parent.header;
+    }
+    return undefined;
+  };
   const cwdOf = (session) => { let cwd; try { cwd = get('workingDirectory')?.get?.(session); } catch { cwd = undefined; } return cwd ?? session?.header?.cwd; };
   /** The file that a call changes: the path argument of write, edit and str_replace_editor (not its view). */
   const fileOf = (name, args) => (PROTECT_WRITES[name] !== undefined ? args?.[PROTECT_WRITES[name]] : name === 'str_replace_editor' && args?.command !== 'view' ? args?.path : undefined);
@@ -12927,10 +12947,13 @@ export function installDelegatedGuards(ctx, delegated, taskPrompt = () => false)
     const id = session?.id; const d = event?.data;
     if (!isText(id) || !(event?.seq >= (Number.isSafeInteger(session?.inheritedEventCount) ? session.inheritedEventCount : 0))) return;
     // Review 2: a Composer Plus server prompt (the outage resume note) does not open the lock.
-    if (event.type === 'user/message' && typedPrompt(d) && (humanPrompt(d.source) || taskPrompt(session, d.source.rpcId))) { locks.delete(id); calls.delete(id); return; }
+    // A subagent: also a message of its parent (send_message, dsh-subagent createAgentMessage: kind 'agent-message' with
+    // the sender's session id).
+    const fromParent = d?.source?.kind === 'agent-message' && isText(d.source.senderSessionId) && d.source.senderSessionId === session?.header?.parentSession;
+    if (event.type === 'user/message' && (fromParent || (typedPrompt(d) && (humanPrompt(d.source) || taskPrompt(session, d.source.rpcId))))) { locks.delete(id); calls.delete(id); return; }
     if (event.type === 'tool/call') {
       const raw = fileOf(d?.name, argsOf(d?.arguments));
-      if (typeof raw !== 'string' || raw === '' || !delegated(session)) return;
+      if (typeof raw !== 'string' || raw === '' || scopeOf(session) === undefined) return;
       if (!calls.has(id)) calls.set(id, new Map());
       calls.get(id).set(d.callId, { cwd: cwdOf(session), raw });
     } else if (event.type === 'tool/result') {
@@ -12946,10 +12969,12 @@ export function installDelegatedGuards(ctx, delegated, taskPrompt = () => false)
     const name = exec.name; const session = exec.agent?.session; const args = argsOf(exec.arguments);
     const raw = fileOf(name, args);
     const watched = DELEGATED_MEMORY_TOOLS.includes(name) || name === 'bash' || name === 'pwsh' || (typeof raw === 'string' && raw !== '' && locks.has(session?.id));
-    if (!watched || !delegated(session)) return decision;
-    if (DELEGATED_MEMORY_TOOLS.includes(name)) return { kind: 'deny', reason: `${name} is not available in a chat that ${ASSISTANT_NAME} started or gave a task to: write the state in IMPLEMENTATION_PLAN.md and report it to ${ASSISTANT_NAME}.` };
+    const scope = watched ? scopeOf(session) : undefined;
+    if (scope === undefined) return decision;
+    if (DELEGATED_MEMORY_TOOLS.includes(name)) return scope !== 'task' ? decision : { kind: 'deny', reason: `${name} is not available in a chat that ${ASSISTANT_NAME} started or gave a task to: write the state in IMPLEMENTATION_PLAN.md and report it to ${ASSISTANT_NAME}.` };
     const cwd = cwdOf(session);
     if (name === 'bash' || name === 'pwsh') {
+      if (scope !== 'task') return decision;
       const base = typeof args?.workdir === 'string' && args.workdir !== '' ? resolve(cwd ?? '/', homeWord(args.workdir)) : cwd;
       // The project folder (the header), not the working directory: a chat that moved into a cache folder is not exempt there (review 2).
       return scratchScript(args?.command, base, session?.header?.cwd, name === 'pwsh') === undefined ? decision : { kind: 'deny', reason: DELEGATED_SCRIPT };
