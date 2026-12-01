@@ -13,10 +13,11 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const LIVE_ID = "  id: '@local/dsh-composer-history',";
+let liveId = LIVE_ID;
 const USAGE = 'Usage: node scripts/live-copy-check.mjs [--live <folder>] [--commits <n>] [--repo <folder>]';
 const fail = (text) => { console.error(text); process.exit(2); };
 // ponytail: line 12 is swapped as latin1 text so that the other bytes stay as they are; a file with fewer than 12 lines is not changed.
-const asLive = (buf) => { const l = buf.toString('latin1').split('\n'); if (l.length >= 12) l[11] = LIVE_ID; return Buffer.from(l.join('\n'), 'latin1'); };
+const asLive = (buf) => { const l = buf.toString('latin1').split('\n'); if (l.length >= 12) l[11] = liveId; return Buffer.from(l.join('\n'), 'latin1'); };
 
 const opts = { live: join(homedir(), 'Documents/testdeepseekharness/dsh-composer-history'), commits: 60, repo: resolve(dirname(fileURLToPath(import.meta.url)), '..') };
 const args = process.argv.slice(2);
@@ -28,6 +29,10 @@ for (let i = 0; i < args.length; i += 2) {
   else fail('--commits must be a positive integer');
 }
 if (!statSync(opts.live, { throwIfNoEntry: false })?.isDirectory()) fail(`live-copy-check: no live folder ${opts.live}`);
+// A normal npm installation keeps the published client id; the old linked development copy uses LIVE_ID.
+try {
+  if (JSON.parse(readFileSync(join(opts.live, 'package.json'), 'utf8')).name === 'dsh-composer-plus') liveId = "  id: 'dsh-composer-plus',";
+} catch { /* an old linked copy or a fixture with no package.json keeps LIVE_ID */ }
 
 const git = (...a) => execFileSync('git', ['-C', opts.repo, ...a], { maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'pipe'] });
 const show = (commit, file) => { try { return git('show', `${commit}:${file}`); } catch { return null; } };

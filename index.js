@@ -12824,6 +12824,7 @@ export function installAssistantGuards(ctx, assistant) {
     return texts.length === 0 ? decision : { ...decision, messages: [...decision.messages, ...texts.map(guardMessage)] };
   });
   ctx.effect?.(() => () => { notes.clear(); noted.clear(); calls.clear(); denials.clear(); reported.clear(); }, 'dsh-composer-plus: assistant reply guards');
+  installAssistantProgressGuard(ctx, assistant);
 }
 
 /* Guards of a turn that runs the assistant's task (`delegated`: installAssistant's tasks, the turn of a chat_new or
@@ -12960,6 +12961,106 @@ export function installDelegatedGuards(ctx, delegated, taskPrompt = () => false)
     return decision;
   });
   ctx.effect?.(() => () => { calls.clear(); locks.clear(); }, 'dsh-composer-plus: delegated turn guards');
+}
+
+/** A bounded, in-memory guard for Damon and its actual subagents, under the existing Assistant switch.
+ * No task step limit and no reviewer model call. Only identical calls with identical settled results count.
+ * ponytail: exact equality is conservative; changing timestamps or semantically equivalent commands can evade it.
+ * A semantic detector would need a separate, measured policy, not guesses about arbitrary tool output. */
+export function installAssistantProgressGuard(ctx, assistant) {
+  let states = new WeakMap();
+  const waiting = /(?:^|__)(?:wait|sleep|wait_agent|wait_agents|wait_threads)$/;
+  const writes = new Set(['write', 'edit', 'apply_patch', 'str_replace_editor']);
+  const mine = (agent) => {
+    if (!assistant.isOn() || !isText(agent?.id)) return false;
+    const headerOf = (id) => {
+      if (id === agent.id) return agent.session?.header;
+      try { return ctx.get?.('agents')?.get?.(id)?.session?.header; } catch { return undefined; }
+    };
+    if (damonAbout(assistant, agent.id, headerOf).damon === true) return true;
+    let at = agent; const seen = new Set();
+    while (at && !seen.has(at.id)) {
+      seen.add(at.id);
+      if (taskTurn(assistant.tasks?.get?.(at.id), at.session)) return true;
+      if (at.session?.header?.origin !== 'subagent') break;
+      try { at = ctx.get?.('agents')?.get?.(at.session.header.parentSession); } catch { break; }
+    }
+    return false;
+  };
+  const stateOf = (agent) => {
+    if (!states.has(agent)) states.set(agent, { history: [], denied: 0, instructed: false, refused: new Set() });
+    return states.get(agent);
+  };
+  const ordered = (v) => (Array.isArray(v) ? v.map(ordered) : plainObject(v)
+    ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, ordered(v[k])])) : v);
+  const hash = (v) => createHash('sha256').update(JSON.stringify(ordered(v)) ?? 'null').digest('hex');
+  const keyOf = (exec) => hash([exec.name, exec.arguments]);
+  const repeated = (state, key) => {
+    const last = state.history.filter((h) => h.key === key).slice(-3);
+    return last.length === 3 && last.every((h) => h.result === last[0].result);
+  };
+  const feedback = 'Composer Plus: this exact tool call returned the same result three times without new evidence. '
+    + 'Do not repeat it or disguise it with another shell wrapper. Use the existing result, change the diagnostic approach '
+    + 'within the approved scope, or report the concrete blocker and unfinished work. A denial is not permission to bypass '
+    + 'a safety rule. Do not resend an action whose outcome is uncertain; verify its state first.';
+  ctx.on('tools/pre-execute', async (exec, next) => {
+    const decision = await next();
+    if (!mine(exec.agent)) { if (exec.agent) states.delete(exec.agent); return decision; }
+    if (!['allow', 'ask'].includes(decision?.kind) || waiting.test(exec.name)) return decision;
+    const state = stateOf(exec.agent);
+    if (!repeated(state, keyOf(exec))) return decision;
+    state.denied++;
+    state.refused.add(exec.callId);
+    return { kind: 'deny', reason: feedback };
+  });
+  ctx.on('tools/post-execute', async (exec, result, next) => {
+    const decision = await next();
+    if (!mine(exec.agent)) return decision;
+    const state = stateOf(exec.agent);
+    if (state.refused.delete(exec.callId)) return decision; // our refusal is not new evidence
+    // A downstream gate can replace or block a result. Never treat its hidden raw value as evidence.
+    if (decision?.kind !== 'accept') return decision;
+    if (waiting.test(exec.name)) {
+      if (!result.isError) state.history = state.history.filter((h) => h.error);
+      return decision;
+    }
+    if (writes.has(exec.name) && (exec.name !== 'str_replace_editor' || exec.arguments?.command !== 'view')
+      && !result.isError) state.history = []; // a file change invalidates old reads
+    const key = keyOf(exec);
+    const content = Object.hasOwn(decision, 'content') ? decision.content
+      : Object.hasOwn(decision, 'value') ? decision.value : result.content;
+    if (content === undefined) return decision;
+    const item = { key, result: hash([result.isError === true, content]), error: result.isError === true };
+    if (!state.history.some((h) => h.key === item.key && h.result === item.result)) state.denied = 0;
+    state.history = [...state.history, item].slice(-12); // fingerprints only, never tool output or credentials
+    if (!repeated(state, key)) return decision;
+    return { ...decision, additionalContexts: [...(decision.additionalContexts ?? []), guardMessage(feedback)] };
+  });
+  ctx.on('agent/pre-step', async (payload, next) => {
+    const decision = await next();
+    const agent = payload?.agent;
+    if (decision?.kind !== 'enter' || !Array.isArray(decision.messages) || !mine(agent)) return decision;
+    // A real new user instruction authorizes another attempt; a runtime notice does not reset the guard.
+    if (decision.messages.some((m) => m?.source?.kind === 'user')) states.delete(agent);
+    const state = stateOf(agent);
+    if (state.denied >= 3) {
+      ctx.logger?.warn?.('Composer Plus: blocked an unchanged-result tool loop after three refused retries.');
+      return { kind: 'reject' }; // dsh records blocked and reports a subagent's stop to its parent
+    }
+    if (state.instructed) return decision;
+    state.instructed = true;
+    return { ...decision, messages: [...decision.messages, guardMessage('Task discipline: establish the goal and observable '
+      + 'completion criteria. Keep a compact checkpoint in your working summary: goal / confirmed findings / completed '
+      + 'actions and uncertain outcomes / next single step / remaining verification. Preserve it through compaction. '
+      + 'Continue while evidence changes; do not count a reworded plan as progress. For a long-running operation, use a '
+      + 'wait tool between status checks. Check the actual result before claiming completion; state what remains '
+      + 'unverified. On an unresolved tool failure, change approach within existing permissions or report the blocker. '
+      + 'These instructions grant no new access, approval or authority.')] };
+  });
+  ctx.on('agent/status', ({ agent, status } = {}) => { if (agent && status === 'idle') states.delete(agent); });
+  ctx.on('agent/disposed', ({ agent } = {}) => { if (agent) states.delete(agent); });
+  assistant.onSwitch?.((on) => { if (!on) states = new WeakMap(); });
+  ctx.effect?.(() => () => { states = new WeakMap(); }, 'dsh-composer-plus: assistant progress guard');
 }
 
 /* Assistant to-do list: the tasks that the user has in mind, in the assistant chat. The user does an item of owner "user"
