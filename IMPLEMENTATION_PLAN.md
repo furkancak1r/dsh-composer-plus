@@ -6689,3 +6689,40 @@ client.js:4951). Two cards need two dsh nodes with the same seq; dsh keys its no
   5. After the merge: no commit on the branch. Keep the branch and its worktree.
   6. Delete ~/Library/Caches/cp-hata-30-11 (this task's scratch folder: test logs only) at the end.
 - Not in scope: live copy, GitHub release, npm publish. Tether code not changed (tether/FEATURES.md row only).
+
+## Review round 3 (review-guard-r3, separate subagent, default model, head 2986f716; 2026-12-01 03:4x)
+- Pre-check of the new chat: branch fix/error-review-20261130, tree clean, HEAD 2986f716, `npm test` exit 0.
+- Result: P0 0, P1 0, P2 0, P3 3, P4 2. Each code item got a red test row first (assistant-task-guards items 7, 9, 11
+  FAIL), then the fix (all items ok):
+  - P3 relayRefusal: a stop word about another subject ("tamam, sorun yok") also refuses a relay. Not changed, by
+    decision: Ö54 of the error review (Damon's rule) asks for a new approval after any stop word, and Auto review denied
+    10 relays after such words on 2026-11-30. Row "a stop word about another subject" documents it; comment and docs say it.
+  - P3 todo_list_add checked only items with options: now also a text that the Kararlar dialog shows as a decision
+    without options (decisionText = client.js DECISION_TEXT after foldLive). Rows: "Karar ver: … kalsın mı?", upper
+    case, "Decide: … do not", "… için karar ver: …"; allow rows: a plain note, "Kararı ver diye …".
+  - P3 docs: the `how` texts (13 languages) and the README limits did not name the task lines, the delegated-turn guards
+    and the relay rule: added (subagent docs-r3), llms updated.
+  - P4 relayRefusal read only logged messages: now also a typed prompt that still waits in the inbox, and a prompt's time
+    is the time it entered the inbox (as Auto review's typedIn/sentAt). Rows: queued later "bekle" (deny), queued before
+    the approval, taken out of the queue, queued outage note (allow).
+  - P4 insidePath duplicated `inside` (index.js): removed, `inside` used.
+  - Review "Not verified" item: `timeout 60 node /tmp/p.mjs` was not found: `timeout` is a wrapper now (its -s/-k value
+    and its duration skipped); deny and allow rows.
+- Docs of the round-3 fix: the `how` texts and README limits in 13 languages. Furkan's typed approvals of 2026-12-01
+  covered docs/features.json, README.de.md and README.ru.md (the README.ru.md line was added by Damon's subagent).
+- Commit 1a9da650 (round 3 fixes, code + tests + docs).
+
+## CHECKPOINT 2026-12-01 08:4x (after commit 1a9da650)
+- Last passing: `npm run build:readme`; `node scripts/build-docs.mjs --check` (15 files), `node test/readme.test.mjs`,
+  `node test/readme-labels.test.mjs`, `node test/feature-docs.test.mjs`, `node test/routes.test.mjs`: pass; `npm test`
+  exit 0 on the tree of 1a9da650 (2026-12-01 08:4x).
+- The branch is on origin at 527a4b65 only; 2986f716 and 1a9da650 are not pushed.
+- Open steps:
+  1. Review round 4 (separate subagent, default model) on `git diff origin/main...HEAD`; repeat until a round has no
+     P1/P2; fix P3/P4 (test row first), npm test, commit after each round.
+  2. git fetch; merge origin/main by hand when it moved (git merge alone, edit tool, build:readme, git commit alone; on an
+     Auto review denial stop, no merge --abort); npm test; plan commit.
+  3. Push the branch; wait for its CI on the last commit.
+  4. Main folder: clean tree and no merge in progress → git pull --ff-only, git merge --no-ff, npm test, git push origin
+     main; read the main CI run. No commit on the branch after the merge.
+  5. Delete ~/Library/Caches/cp-hata-30-11 (check the path with ls -d first).
