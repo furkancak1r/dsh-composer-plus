@@ -554,9 +554,19 @@ and changes an approval check: expect the second form.
 - Not verified: zsh-only forms (noglob, nocorrect, repeat, =rm), pwsh-only wrappers and /usr/bin/apply were not checked
   by the reviewer; a CDPATH that an earlier call exported is outside the text (ponytail note in the code).
 
-## Last checkpoint (2026-12-01 13:4x, review round 9 fixed; review-guard round 10 next)
-- HEAD: 01d84172 (review round 9 fixes) + this plan commit. Last passing test command: `npm test` exit 0 (13:4x).
-- Open steps: review-guard round 10 on `git diff origin/main...HEAD` (separate subagent, default model) until a round has
+## Review round 10 (review-guard-r10, separate subagent, default model, HEAD 9a471173, 2026-12-01 13:3x-14:2x): P1 1 — fixed in 2249b30d
+- P1: the gate read ~ and cd from the Host's home: HOME=../../.worktrees; rm -rf ~/fix-y, HOME=… cd && rm -rf fix-y,
+  OLDPWD=…; cd - && rm -rf fix-y, shopt -s cdable_vars; W=…; cd W && rm -rf fix-y (man bash, cd and shopt).
+- Fix: a cd to "-" is a place that cannot be read (also without OLDPWD in the text: cd - && rm -rf fix-y was red too);
+  with cdable_vars in the text a relative cd place cannot be read (as CDPATH); with HOME in the text a ~ cd place and a
+  ~ removal path cannot be read.
+- Red: 5 wrong rows (log ~/Library/Caches/cp-dal-kapisi/r10-review-red.log). Green: `node test/removal-guard.test.mjs`
+  exit 0, `npm test` exit 0 (2026-12-01 14:4x, run alone in the repository, output in the chat).
+- Not checked by the reviewer (time limit): pigz, lz4 --rm, brotli, compress; zsh cd old new; a full false-refusal search.
+
+## Last checkpoint (2026-12-01 14:4x, review round 10 fixed; review-guard round 11 next)
+- HEAD: 2249b30d (review round 10 fix) + this plan commit. Last passing test command: `npm test` exit 0 (14:4x).
+- Open steps: review-guard round 11 on `git diff origin/main...HEAD` (separate subagent, default model) until a round has
   no P1/P2 (fix, test, commit each round); final plan record; branch push; CI of the branch push (test.yml runs on
   every push); git fetch and merge origin/main by hand (5 conflicts expected; generated files only with npm run
   build:readme); npm test; --no-ff into main; push main; main CI. Not live: no live copy, release or npm.
