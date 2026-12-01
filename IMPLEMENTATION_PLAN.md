@@ -1,3 +1,63 @@
+# Error review of 2026-12-01 (branch fix/error-review-20261201, base origin/main aaa76aad)
+
+Source: Furkan's daily task (2026-11-11): "her günün sonunda hangi hataları yaptın ve nasıl önlenebilirdi kalıcı olarak
+onların düzeltmesini yapmanı istiyorum". Eight goals (G1-G8) from the 2026-12-01 session logs (given by the error review
+agent; this branch reads only code and tests). Local commits only: no push, no merge into main, no live copy, no release,
+no DSH restart, no Tether change (a Tether difference goes into tether/FEATURES.md).
+
+## Objective
+Each goal: a test that fails on aaa76aad, the smallest fix in index.js, the test passes, then full `npm test` exit 0.
+
+## Invariants
+- The assistant chat, the user's own turns and other chats keep their behavior unless a goal names them.
+- The assistant's own subagents keep scratch scripts and memory tools (G1); only the file lock after a denial reaches them.
+- Each held note fires at most once per reply (the existing `hold` per answer seq) and never on a normal reply.
+- Task text stays inside ASSISTANT_LIMITS.text (8000) with the fixed lines; the refusal names the room.
+
+## Allowed paths
+index.js, client.js (only if needed), test/*, docs/features.json, README*.md, llms.txt (only via `npm run build:readme`),
+tether/FEATURES.md (only a difference note), IMPLEMENTATION_PLAN.md.
+
+## Goals and acceptance criteria
+- G1 Delegated guards for subagents: the file lock after an Auto review denial also covers a subagent whose parent chain
+  (header.parentSession) reaches the assistant chat or a delegated chat; scratch-script and memory refusals cover
+  subagents of a delegated chat only (not the assistant's own subagents). A new parent message (send_message) or a user
+  prompt clears the lock. Test: assistant-task-guards item 12 (red on aaa76aad).
+- G2 Branch names in onay blocks: a branch-like token (fix/, feat/, chore/, refactor/, docs/, maintenance/,
+  ai-maintenance/, release/, hotfix/) that no known project has holds a note. Test with the 2026-12-01 case
+  (fix/error-review-20251125 → note; fix/error-review-20261125 → none).
+- G3 Subagents after a dsh restart: the assistant's continuable subagents stopped by dsh are continued (or named in the
+  resume prompt, if the API cannot continue them). Test in resume-restart or outage tests.
+- G4 Assistant memory section: one sentence that approval, deploy, branch and work-state records are not saved with
+  memory_remember (the memory review writes them). Test: assistant-task-guards item 1 extension.
+- G5 MERGE_MAIN_LINES.after_review: push the branch only after the newest review round is clean and only when the
+  approval names the branch push; then wait for CI; then merge. Test: items 4/10 + docs quote.
+- G6 TASK_LINES: (a) test output read in the terminal, no log file; work files in ~/Library/Caches/<task name>, no script
+  runs from there; (b) a line about safety gates. Limits test updated.
+- G7 Subagent prompts of the assistant get the missing TASK_LINES plus the vault grep line (or a refusal that lists them,
+  if the pre-execute hook cannot change the arguments).
+- G8 Live step after a main merge: todo_list_remove with a reason "in main, live step separate/later" without an onay
+  block or an owner-user item about it holds a note.
+
+## Expert questions
+1. What a top expert adds: no false positive on normal replies (negative rows in each test); each note once per reply; the
+   lock follows only real Auto review denials (AUTO_DENIED text), not Composer Plus refusals; the parent chain has a loop
+   guard; G2 reads git only read-only and caches per reply, with a time bound.
+2. Raw source: index.js and the existing tests (assistant-task-guards, assistant-guards, resume-restart, assistant).
+3. Method: red test, fix, green test, full `npm test` at the end.
+4. Outside proof: new tests fail on aaa76aad and pass on the branch; full `npm test` exit 0.
+
+## Checks
+- Per goal: `node test/<file>.test.mjs`. End: `npm test`.
+
+## Risks
+- G2: a false note on a branch that exists only on the remote or in another repo (mitigation: count `git branch --list`
+  and remote refs in known project roots; a token in a code fence outside the onay block is not read).
+- G3/G7: the dsh API may not allow the change (then the fallback named in the goal).
+
+## Last checkpoint
+- 2026-12-01 19:2x: plan written, worktree at aaa76aad.
+
 # Tether: images in Damon reply cards through a reply-image route (branch feat/tether-card-image-route, 2026-11-27)
 
 Source: Furkan, 2026-11-27: "Karar ver: Tether'de kart resimleri için gateway'e telefonun Mac'teki resim dosyasını okuyacağı
