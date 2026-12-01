@@ -6655,7 +6655,7 @@ commit. No push, no merge into main, no live copy, no DSH or AIProxy restart.
   the canvas fix (canvas 1, trajectory hidden). Keyboard: DSH tabs are buttons with role="tab" and aria-selected;
   Enter and Space work (native button).
 - Browser console in the test: only "Failed to load resource" for 404 /api/composer-plus.side-chat (the Host answers
-  "not a side chat" for a normal chat, index.js 4968) and 502 /api/composer-plus.predict; no page error.
+  "not a side chat" for a normal chat, index.js 4972 after the merge of 43cba245) and 502 /api/composer-plus.predict; no page error.
 - Screenshots (dsh 0.2.2-rc.5, dark, made-up data): ~/Library/Caches/cp-islem-akisi/shots/damon-sohbet-1440.png,
   damon-islem-akisi-1440.png, damon-sohbet-768.png, damon-islem-akisi-768.png. Damon removes the folder after Furkan's
   answer.
@@ -6798,10 +6798,13 @@ commit. No push, no merge into main, no live copy, no DSH or AIProxy restart.
 - Reviewer: no "Trajektorie" or other second German name for the view is left (locales/de.json, README.de.md, the
   German `how` texts, client.js). Not counted (already on main): tr `creationRecommendations.pageHint` says "Yörünge".
 
+## Review 8 (review-guard-8, 63ae136a against origin/main 43cba245): P1 0, P2 0, P3 0, P4 1; fixed in the next commit
+- P4 this plan: the Tests section named index.js 4968 for "not a side chat"; the merge of 43cba245 moved it to 4972.
+
 ## Last checkpoint (2026-12-01 14:5x, review 6 and 7 fixes)
 - Last passing: `npm test` exit 0 on 3b83bb2c; browser-process-flow-tab PASS x3 on c1dcea05 (client.js logic unchanged
   since: 2027c1c8 and 3b83bb2c change only texts and the generated LANGUAGE_PACKS).
-- Open steps: review round 8 (separate subagent) until a round is clean (a clean round adds only its result line to
+- Open steps: review round 9 (separate subagent) until a round is clean (a clean round adds only its result line to
   this record, in one commit before the push); push the branch
   (Furkan's approval of 2026-12-01); branch CI on the last commit; if origin/main moved, stop and report; main
   checkout: `git status --short` clean, `git merge --no-ff fix/process-flow-tab-switch`, `npm test`,
