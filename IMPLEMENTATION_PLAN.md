@@ -6715,6 +6715,34 @@ commit. No push, no merge into main, no live copy, no DSH or AIProxy restart.
 - Open steps: none on this branch. Push, merge into main and the live copy need Furkan's separate approval. Damon
   removes ~/Library/Caches/cp-islem-akisi after Furkan's answer.
 
+## Merge attempt (2026-12-01 11:5x-13:1x, Furkan's approval: push the branch, merge origin/main by hand, tests, a
+## separate review on the final diff, main --no-ff and push only when the review is clean). STOPPED before the merge.
+- Branch pushed (new on origin) at 67dfbd4c; branch CI 46611725159 (test.yml) on 67dfbd4c: success.
+- `git fetch origin`: origin/main is still 0a8d7d0a (merge-base): no merge of main into the branch was needed.
+- On 67dfbd4c: `npm test` exit 0; `TMPDIR=~/Library/Caches/cp-islem-akisi/t PLAYWRIGHT=… node
+  test/browser-process-flow-tab.mjs <0.2.2-rc.5> <0.2.0-rc.2> <0.2.1-rc.2>`: PASS x3.
+- Review round 4 (review-guard-final, separate subagent, default model, `git diff origin/main...HEAD`): P1 0, P2 0,
+  P3 0, P4 3. Not clean, so no merge into main and no push of main. The approval names no new code fixes. The three
+  findings were checked against the code:
+  1. P4 docs/features.json assistantTodos `llms` and `how` (13 languages): no text for the canvas rule (the canvas closes
+     and its button hides while another view shows) and for → (clicks the first view tab, waits at most 600 ms). The
+     rule is in assistantReplyCards only; StatusPanel is the assistantTodos feature (client.js 16935). Checked: no
+     Trajectory/otherView text in assistantTodos. Fix: one clause in its `llms`, one sentence in its `how` (13
+     languages), `npm run build:readme`.
+  2. P4 this plan: line "Tether has no trajectory tab (grep tether/: no match): ... no FEATURES.md row" is stale (round 3
+     added one sentence to tether/FEATURES.md); two "Last checkpoint" headings (11:3x and 11:5x); the Review 3 heading
+     is split over two `## ` lines; the 11:5x checkpoint does not name 67dfbd4c. Fix: text edits in this plan.
+  3. P4 README.de.md (source docs/features.json assistantReplyCards `how.de`): **Trajektorie** is the label of
+     locales/de.json, but dsh 0.2.2-rc.5 has its own German label `view.trajectory` "Ausführungsverlauf"
+     (dsh-client-ui-trajectory lib/client.js), and dsh's own pack wins for German (reviewer: client.js 6054). The same
+     term is already in README.de.md before this branch. Reviewer: no fix needed in this branch; optional later:
+     locales/de.json `trajectory.view.trajectory` = "Ausführungsverlauf", build:locales, build:readme.
+- Open steps (need Furkan's approval that names these fixes): fix findings 1 and 2 (and 3 if wanted), `npm test`,
+  `build-docs --check`, review round 5 on the final diff until clean, then this record, push the branch, merge --no-ff
+  into main (main checkout, fast-forward local main to origin/main first), push main, read main's CI.
+- Not verified (reviewer): German tab label on screen; the → tab click in an embedded, side or floating chat; timing of
+  the 400 ms unit row on a loaded CI machine.
+
 ## Checkpoint (2026-12-01 10:4x)
 - Last passing: `npm test` exit 0 (one earlier full run had a red backup-host cancel-timing check; this branch does not
   touch index.js, backup.mjs or that test; it passed 3 of 3 alone and in the next full run);
