@@ -123,6 +123,10 @@ await check('item 1: no memory_remember or memory_forget in a delegated turn', a
   assert.match(section.text({ agent: damon }), /use memory_remember with replace, or memory_forget, instead[\s\S]*\(memory_remember with topic\)/, 'the assistant chat keeps both lines');
   assert.match(section.text({ agent: web }), /IMPLEMENTATION_PLAN\.md/, 'it keeps its state in the plan file');
   assert.match(section.text({ agent: other }), lesson, 'another chat keeps the line');
+  // Error review of 2026-12-01 (G4): the assistant chat tried to save approval and work-state records with memory_remember.
+  const records = 'Approval, deploy, branch and work-state records are not saved with memory_remember; the memory review writes them.';
+  assert.ok(section.text({ agent: damon }).includes(records), 'the assistant chat gets the records line');
+  assert.ok(!section.text({ agent: web }).includes(records), 'a delegated turn has its own line');
 });
 
 await check('item 2: no second change of a file that Auto review denied in this turn', async () => {
