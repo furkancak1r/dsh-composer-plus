@@ -6762,3 +6762,20 @@ client.js:4951). Two cards need two dsh nodes with the same seq; dsh keys its no
 - Open steps: review round 6 on the final diff (separate subagent, default model; security change: repeat until a round
   has no P1/P2; new code fixes need a new approval); branch push and its CI; git fetch and a merge of origin/main when it
   moved; npm test; main merge --no-ff, push, main CI. No commit on the branch after the merge.
+
+## Review round 6 (review-guard-r6, separate subagent, default model, head a14a5426; 2026-12-01 11:1x)
+- Result: P0 0, P1 0, P2 0, P3 0, P4 1. It checked 853e52a9 as correct (the memory lines per chat kind; keptMemorySection:
+  a chat that is not delegated keeps byte-identical rule lines, so its prompt cache holds).
+- P4 (open, not fixed: the approval of 2026-12-01 10:2x names no new code fix): relayRefusal checks the header time only
+  against the newest typed message with the quote (index.js about line 10615). When the user typed the same sentence at
+  12:40 and again at 13:05, a relay "at 12:40" is refused ("12:40 is not 13:05"), and Auto review does not check the
+  header time. Fix idea: accept the time when any typed message with the quote is within RELAY_CLOCK_SLACK; keep the
+  stop-word check from the newest match. The assistant can recover: the reason says to write the right time or none.
+- Last passing: `node test/assistant-task-guards.test.mjs` 7/7 ok on 853e52a9; `npm test` exit 0 on 853e52a9 (Damon's
+  subagent report).
+
+## CHECKPOINT 2026-12-01 11:1x (after review round 6)
+- HEAD is this plan commit on 853e52a9. The branch is on origin at 527a4b65 only. origin/main 0a8d7d0a at 08:5x.
+- Open steps: Furkan decides on the round-6 P4 (fix it with a test row, then one more review round, or merge with it as a
+  documented limit); then branch push and its CI; git fetch and a merge of origin/main when it moved; npm test; main merge
+  --no-ff, push, main CI. No commit on the branch after the merge.
