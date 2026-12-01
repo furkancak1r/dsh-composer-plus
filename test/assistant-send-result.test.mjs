@@ -228,6 +228,7 @@ try {
   assert.deepEqual(await within(card.answer), { answers: [{ id: 'field', selected: [], custom: answer }, { id: 'scope', selected: [], custom: answer }] }, 'the message answers the card');
   assert.equal(shown[0].request.signal.aborted, true, 'the card closes on every screen');
   assert.equal(prompts.at(-1).mode, 'steer', 'the message goes into the same turn at its next step');
+  assert.equal(prompts.at(-1).content[0].text, answer, 'an answer of a question card gets no fixed task lines (error review of 2026-11-30)');
   assert.match(sent, /answered the question card/);
   push(web, said(answer, cardRpc), reply('Devam ediyorum.'));
   ended(web);
