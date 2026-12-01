@@ -6609,6 +6609,235 @@ client.js:4951). Two cards need two dsh nodes with the same seq; dsh keys its no
   origin/main by hand if it moved; merge into main with --no-ff, push, CI. Later, only on Furkan's answer B: change the
   three copies, the fixture row, the note and the README notes. No release, npm, live copy or iPhone install.
 
+# Fix: the İşlem akışı tab in the Damon chat (branch fix/process-flow-tab-switch, 2026-12-01)
+
+Source: Furkan, 2026-12-01, Assistant chat, with a screenshot: "işlem akışına geçemiyorum düzelt". The tab "İşlem akışı"
+got the active underline, but the Damon reply cards stayed on screen. Base: main 0a8d7d0a. Scope: branch only, local
+commit. No push, no merge into main, no live copy, no DSH or AIProxy restart.
+
+## Verified facts
+- The tabs are DSH core, not Composer Plus: dsh-client-ui-conversation ConversationSession.tsx (role="tablist",
+  role="tab", aria-selected, onClick selectView); views registered on the slot `conversation.view` by dsh-client-ui-chat
+  (id chat, label view.chat "Sohbet") and dsh-client-ui-trajectory (id trajectory, label view.trajectory "İşlem akışı").
+  DSH draws only the selected view inside `[data-conversation-scroll]` (DefaultConversationViews.tsx, wrapper
+  `<div data-slot="conversation.view" style="display:contents">`, scoped-slots.tsx 1340-1350). Only the chat view has
+  `[data-chat-flow]` (ChatView.tsx 244). Same markup on dsh 0.2.0-rc.2, 0.2.1-rc.2 and 0.2.2-rc.5 (compiled lib checked).
+- Cause (code): Composer Plus ReplyFeed (client.js, assistantReplyCards) draws the cards in a box over
+  `[data-conversation-scroll]` and sets `data-composer-plus-replies="hidden"` on the chat body; REPLY_CSS
+  `[data-composer-plus-replies="hidden"] [data-conversation-scroll]>:not([data-composer-seat]){visibility:hidden}`.
+  ReplyFeed never read the active view, so DSH drew the trajectory but it stayed hidden under the cards. The tab state
+  is DSH's own (one place); the view did change in the DOM; no event is lost. It was a cover plus a CSS hide.
+- The status panel's canvas (`data-composer-plus-canvas="open"`, its CSS hides the other children of the chat body)
+  covered the trajectory the same way (review 1, P3).
+- Tether has no trajectory tab (grep tether/ before review 3: no match): no Tether code change; review 3 added one
+  sentence to the assistantReplyCards row of tether/FEATURES.md.
+- Live copy (read only): ~/Documents/testdeepseekharness/dsh-composer-history, package.json 1.34.0;
+  `node scripts/live-copy-check.mjs`: MATCH 4ec02493 (6 commits behind main 0a8d7d0a). Its ReplyFeed function and the
+  hide CSS line are identical to main: the live copy has the same defect (code evidence).
+
+## Fix (client.js)
+- `otherView(host)`: true when `[data-conversation-scroll] [data-slot="conversation.view"]` exists without
+  `[data-chat-flow]`.
+- ReplyFeed: `React.useSyncExternalStore(watchBody, () => otherView(host))`; while true: no box, no hidden attribute,
+  no "Sohbeti gizle" pill.
+- StatusPanel: the same store; `useEffect(() => { if (other) setCanvas(false); }, [other])` closes the canvas.
+- toChoice (the choice card's →): while another view shows, it clicks DSH's first view tab (Sohbet) and waits at most
+  600 ms for the option button (review 2 and 3).
+- docs/features.json assistantReplyCards `llms` text; llms.txt from `npm run build:readme`.
+
+## Tests
+- test/reply-cards.test.mjs: a ReplyFeed block (Sohbet, İşlem akışı, back, reload on İşlem akışı, Sohbeti göster, blank
+  chat, structure checks). Red on a copy of main's client.js: "İşlem akışı: no cards over it, the scroll body is not
+  hidden" (actual feed 1, cards 1, hidden 'hidden'). Green with the fix.
+- test/browser-process-flow-tab.mjs (new, headless, chromiumSandbox: true, demo-card-stack throwaway dsh): click, the
+  canvas (2b), → of the choice card (2c), Enter and Space, reload, another chat with its own tab, 768 px. Red before
+  the fix on 0.2.2-rc.5 (feed true, hiddenBody true, trajectory visibility hidden, the feed on top); step 2b red before
+  the canvas fix (canvas 1, trajectory hidden). Keyboard: DSH tabs are buttons with role="tab" and aria-selected;
+  Enter and Space work (native button).
+- Browser console in the test: only "Failed to load resource" for 404 /api/composer-plus.side-chat (the Host answers
+  "not a side chat" for a normal chat, index.js 4972 after the merge of 43cba245) and 502 /api/composer-plus.predict; no page error.
+- Screenshots (dsh 0.2.2-rc.5, dark, made-up data): ~/Library/Caches/cp-islem-akisi/shots/damon-sohbet-1440.png,
+  damon-islem-akisi-1440.png, damon-sohbet-768.png, damon-islem-akisi-768.png. Damon removes the folder after Furkan's
+  answer.
+
+## Review
+- Round 1 (review-guard-1, separate subagent): P1 0, P2 0, P3 1 (canvas), P4 3 (test row pick, unit structure and
+  blank-chat row, → while İşlem akışı shows). All fixed.
+- Round 2 (review-guard-2): P1 0, P2 0, P3 2, P4 3. All fixed on 2026-12-01 (see "Review 2 fixes" below).
+
+## Review 2 fixes (2026-12-01 11:3x, new chat)
+- P3 browser step 2c: `m.beforeArrow = await onFlow('İşlem akışı before →')` and `isFlow(m.beforeArrow, 'before →')`.
+- P3 unit rows for toChoice with otherView true (test/approve-button.test.mjs, after the 1-9 key block): the cards case
+  (the first tab gets a click, then only the card's button takes the focus when it comes, not the chat's own button),
+  the chat-shown case (the chat's own button), and no button in 600 ms (nothing takes the focus later). Red on fb854328:
+  `ReferenceError: requestAnimationFrame is not defined` (toChoice called it without a guard). Green now.
+- P4 toChoice: a 600 ms time budget (`Date.now() + 600`) in place of 30 frames; `requestAnimationFrame`, else
+  `setTimeout(16)`. The replyOn/chatIsShown choice stays: dsh's chat button shows for a frame before the feed (watchBody
+  runs at the next frame) hides the chat, so a visibility check could take a button that then hides (comment in code).
+- P4 the canvas button while İşlem akışı shows: decided "hide" (the canvas would cover that view, and a switch to it
+  closes the canvas at once). Unit row (0 buttons on İşlem akışı, 1 on Sohbet) and browser step 2b
+  (`canvasButton` [0, 1]).
+- P4 docs/features.json `how` of assistantReplyCards in 13 languages: one sentence "The cards cover only the **Chat**
+  view: while the **Trajectory** tab shows, no card and no canvas covers it." The bold tab names are dsh's own labels
+  (locales/<id>.json `chat.view.chat`, `trajectory.view.trajectory`; en and zh from dsh 0.2.2-rc.5 lib/client.js:
+  Chat/Trajectory, 对话/轨迹). `llms` text: the canvas button hides; → waits at most 600 ms. `npm run build:readme`;
+  readme-labels, readme, feature-docs pass.
+
+## Checkpoint (2026-12-01 11:3x, review 2 fixes)
+- Last passing: `npm test` exit 0; `node test/approve-button.test.mjs` exit 0;
+  `TMPDIR=~/Library/Caches/cp-islem-akisi/t SHOTS=~/Library/Caches/cp-islem-akisi/shots PLAYWRIGHT=… node
+  test/browser-process-flow-tab.mjs <0.2.2-rc.5> <0.2.0-rc.2> <0.2.1-rc.2>` (bins below): PASS x3 (canvasButton [0, 1],
+  beforeArrow İşlem akışı, → Sohbet with focus cp-rc-opt on each); browser-reply-order, browser-reply-pages,
+  browser-status-canvas, browser-card-stack: PASS on 0.2.2-rc.5; `git status --short assets/features` empty.
+- New screenshots (dsh 0.2.2-rc.5, 11:25): ~/Library/Caches/cp-islem-akisi/shots/damon-sohbet-1440.png,
+  damon-islem-akisi-1440.png, damon-sohbet-768.png, damon-islem-akisi-768.png (the old ones are replaced).
+- Committed 33b68391 (review 2 fixes).
+
+## Review 3 (review-guard-3, separate subagent, head 33b68391): P1 0, P2 0, P3 1, P4 3; all fixed in 67dfbd4c
+- Round 3 had no P1/P2. Before the merge into main, Furkan's approval asked for a separate review of the final diff
+  (round 4 below).
+- P3 toChoice: the requestAnimationFrame/setTimeout switch was not needed: a 600 ms wait polls with `setTimeout(wait,
+  16)` only (it also runs in a background tab).
+- P4 the unit rows did not pin the 600 ms budget: the rows take `at` (when the button comes); a button at 400 ms takes
+  the focus, a button at 800 ms does not.
+- P4 this plan's Fix section said "30 frames": now "at most 600 ms".
+- P4 tether/FEATURES.md assistantReplyCards row: one sentence (the phone has no Trajectory tab, so the Mac's rule is not
+  needed there). No Tether code changed.
+- Checks after the fixes: `node test/approve-button.test.mjs` exit 0; `npm test` exit 0; tether-parity and
+  `build-docs --check` exit 0.
+
+## Checkpoint (2026-12-01 11:5x, review 3 fixes: 67dfbd4c)
+- Last passing: `npm test` exit 0; `TMPDIR=~/Library/Caches/cp-islem-akisi/t SHOTS=~/Library/Caches/cp-islem-akisi/shots
+  PLAYWRIGHT=~/Desktop/FurkanPRS/Kodlar/Projeler/test/Mergen/node_modules/playwright node test/browser-process-flow-tab.mjs
+  <0.2.2-rc.5> <0.2.0-rc.2> <0.2.1-rc.2>` (bins as in the 10:4x checkpoint): PASS x3; browser-status-canvas,
+  browser-card-stack, browser-reply-order, browser-reply-pages: PASS on 0.2.2-rc.5; `git status --short assets/features`
+  empty.
+- Screenshots (dsh 0.2.2-rc.5, 11:50, this code): ~/Library/Caches/cp-islem-akisi/shots/damon-sohbet-1440.png,
+  damon-islem-akisi-1440.png, damon-sohbet-768.png, damon-islem-akisi-768.png.
+- Open steps: none on this branch. Push, merge into main and the live copy need Furkan's separate approval. Damon
+  removes ~/Library/Caches/cp-islem-akisi after Furkan's answer.
+
+## Merge attempt 1 (2026-12-01 11:5x-13:1x): stopped before the merge into main
+- Furkan's approval: push the branch, merge origin/main by hand, tests, a separate review on the final diff, main
+  --no-ff and push only when the review is clean.
+- Branch pushed (new on origin) at 67dfbd4c; branch CI 46611725159 (test.yml) on 67dfbd4c: success.
+- `git fetch origin`: origin/main is still 0a8d7d0a (merge-base): no merge of main into the branch was needed.
+- On 67dfbd4c: `npm test` exit 0; `TMPDIR=~/Library/Caches/cp-islem-akisi/t PLAYWRIGHT=… node
+  test/browser-process-flow-tab.mjs <0.2.2-rc.5> <0.2.0-rc.2> <0.2.1-rc.2>`: PASS x3.
+- Review round 4 (review-guard-final, separate subagent, default model, `git diff origin/main...HEAD`): P1 0, P2 0,
+  P3 0, P4 3. Not clean, so no merge into main and no push of main. The approval names no new code fixes. The three
+  findings were checked against the code:
+  1. P4 docs/features.json assistantTodos `llms` and `how` (13 languages): no text for the canvas rule (the canvas closes
+     and its button hides while another view shows) and for → (clicks the first view tab, waits at most 600 ms). The
+     rule is in assistantReplyCards only; StatusPanel is the assistantTodos feature (client.js 16935). Checked: no
+     Trajectory/otherView text in assistantTodos. Fix: one clause in its `llms`, one sentence in its `how` (13
+     languages), `npm run build:readme`.
+  2. P4 this plan: line "Tether has no trajectory tab (grep tether/: no match): ... no FEATURES.md row" is stale (round 3
+     added one sentence to tether/FEATURES.md); two "Last checkpoint" headings (11:3x and 11:5x); the Review 3 heading
+     is split over two `## ` lines; the 11:5x checkpoint does not name 67dfbd4c. Fix: text edits in this plan.
+  3. P4 README.de.md (source docs/features.json assistantReplyCards `how.de`): **Trajektorie** is the label of
+     locales/de.json, but dsh 0.2.2-rc.5 has its own German label `view.trajectory` "Ausführungsverlauf"
+     (dsh-client-ui-trajectory lib/client.js), and dsh's own pack wins for German (reviewer: client.js 6054). The same
+     term is already in README.de.md before this branch. Reviewer: no fix needed in this branch; optional later:
+     locales/de.json `trajectory.view.trajectory` = "Ausführungsverlauf", build:locales, build:readme.
+- Open steps (need Furkan's approval that names these fixes): fix findings 1 and 2 (and 3 if wanted), `npm test`,
+  `build-docs --check`, review round 5 on the final diff until clean, then this record, push the branch, merge --no-ff
+  into main (main checkout, fast-forward local main to origin/main first), push main, read main's CI.
+- Not verified (reviewer): German tab label on screen; the → tab click in an embedded, side or floating chat; timing of
+  the 400 ms unit row on a loaded CI machine.
+
+## Review 4 fixes (2026-12-01 13:2x; Furkan's approval names the three P4 fixes)
+1. docs/features.json assistantTodos: `how` in 13 languages (after the canvas sentence: while dsh's Trajectory tab shows,
+   the canvas closes and its button hides, and → of the choice card goes back to Chat first) and `llms` (the canvas
+   rule with otherView; → clicks the first view tab and waits at most 600 ms). `npm run build:readme`.
+2. This plan: the Tether line, one "Last checkpoint" heading (the others are "Checkpoint"), the Review 3 heading on one
+   line, 67dfbd4c named.
+3. German tab label: dsh 0.2.2-rc.5 dsh-client-ui-trajectory lib/client.js has `de={"view.trajectory":
+   "Ausführungsverlauf"}`, and dsh-client-locale 0.2.2-rc.5 adds `de` itself (`[de, Deutsch]`). dsh 0.2.0-rc.2 and
+   0.2.1-rc.2 have only zh and en for this key (their German UI comes from our pack). locales/de.json
+   `trajectory.view.trajectory` is now "Ausführungsverlauf" (so both paths show one word), `npm run build:locales`
+   (client.js LANGUAGE_PACKS), and the two German `how` texts (assistantChatView, assistantReplyCards) use it.
+   The other German trajectory texts of the pack kept "Trajektorie" here; review 5 changed them (below).
+- Checks: `node test/readme-labels.test.mjs` (11796 labels), `node test/locale.test.mjs` exit 0. Committed ebcdf160.
+
+## Merge of origin/main 43cba245 (2026-12-01 13:2x-13:3x; Furkan's approval names this method)
+- The first `git merge origin/main` stopped on one 300 kB conflict block in docs/features.json (assistantTodos: both
+  sides only added text); `git merge --abort` (the tree was clean at ebcdf160).
+- 89a50ff6: the 15 assistantTodos additions taken out with the edit tool (the assistantTodos lines = 0a8d7d0a),
+  `npm run build:readme`.
+- 504a116a: `git merge origin/main` 43cba245. docs/features.json merged by git. IMPLEMENTATION_PLAN.md: both sections
+  kept (the 3 marker lines removed with the edit tool). README*.md and llms.txt: `npm run build:readme` from the merged
+  docs/features.json; `build-docs --check` and `build-locales --check` pass.
+- c1dcea05: the same 15 additions put back with the edit tool (word diff: the same words that 89a50ff6 took out),
+  `npm run build:readme`; readme-labels 11796 labels.
+- On c1dcea05: `npm test` exit 0; `TMPDIR=$PWD/build/t PLAYWRIGHT=… node test/browser-process-flow-tab.mjs <0.2.2-rc.5>
+  <0.2.0-rc.2> <0.2.1-rc.2>`: PASS x3.
+
+## Review 5 (review-guard-5, c1dcea05 against origin/main 43cba245): P1 0, P2 0, P3 0, P4 3; all fixed in 2027c1c8
+- The merge lost nothing from main or from the branch (reviewer: hash and word-diff checks per file); c1dcea05 exactly
+  reverses 89a50ff6.
+- P4 this plan: the 13:2x checkpoint was stale (the merge steps were done): this section and the checkpoint below.
+- P4 assistantTodos `how.ru`: "сначала возвращает к **Чат**" was wrong Russian; now "сначала переключает на вкладку
+  **Чат**". `npm run build:readme`.
+- P4 locales/de.json: the other German trajectory texts (dsh 0.2.0-rc.2 and 0.2.1-rc.2 take them from our pack) now
+  say "Ausführungsverlauf" too: `toolbar.aria`, `toolbar.search`, `history.loadingTrajectory`, `timeline.aria`
+  (dsh 0.2.2-rc.5's own German uses "Ausführungsverlauf" in these keys). `npm run build:locales`.
+- Checks on 2027c1c8: readme-labels (11796 labels), locale, `build-docs --check` exit 0; `npm test` exit 0.
+
+## Review 6 (review-guard-6, 2027c1c8 against origin/main 43cba245): P1 0, P2 0, P3 0, P4 3; all fixed in the next commit
+- P4 locales/de.json `settings.developerTools.description`: it is the switch that shows the Trajectory tab (dsh
+  0.2.2-rc.5 dsh-client-ui-conversation `viewTabs` skips the trajectory tab while `developerTools.enabled` is off), so
+  it now says "Zeigt Ausführungsverlauf, Code-Diffs und alle Agent-Voreinstellungen" (dsh 0.2.2-rc.5's own German:
+  "Zeigt Ausführungsverlauf, Codeunterschiede und alle Agentenvoreinstellungen an"; the Turkish pack names İşlem akışı
+  too). `npm run build:locales`.
+- P4 this plan: the Review 5 heading on one line.
+- P4 this plan: the checkpoint below (2027c1c8 committed, its checks, the commit of this record before the push).
+
+## Review 7 (review-guard-7, 3b83bb2c against origin/main 43cba245): P1 0, P2 0, P3 0, P4 1; fixed in the next commit
+- P4 this plan: the checkpoint heading said 15:0x, but 3b83bb2c was committed at 14:54. Now 14:5x.
+- Reviewer: no "Trajektorie" or other second German name for the view is left (locales/de.json, README.de.md, the
+  German `how` texts, client.js). Not counted (already on main): tr `creationRecommendations.pageHint` says "Yörünge".
+
+## Review 8 (review-guard-8, 63ae136a against origin/main 43cba245): P1 0, P2 0, P3 0, P4 1; fixed in the next commit
+- P4 this plan: the Tests section named index.js 4968 for "not a side chat"; the merge of 43cba245 moved it to 4972.
+
+## Review 9 (review-guard-9, ee9d685f against origin/main 43cba245): P1 0, P2 0, P3 0, P4 0: clean
+
+## Last checkpoint (2026-12-01 14:5x, review 6 and 7 fixes)
+- Last passing: `npm test` exit 0 on 3b83bb2c; browser-process-flow-tab PASS x3 on c1dcea05 (client.js logic unchanged
+  since: 2027c1c8 and 3b83bb2c change only texts and the generated LANGUAGE_PACKS).
+- Open steps: review round 9 (separate subagent) until a round is clean (a clean round adds only its result line to
+  this record, in one commit before the push); push the branch
+  (Furkan's approval of 2026-12-01); branch CI on the last commit; if origin/main moved, stop and report; main
+  checkout: `git status --short` clean, `git merge --no-ff fix/process-flow-tab-switch`, `npm test`,
+  `git push origin main`, main CI. No commit on the branch after the main merge.
+
+## Checkpoint (2026-12-01 10:4x)
+- Last passing: `npm test` exit 0 (one earlier full run had a red backup-host cancel-timing check; this branch does not
+  touch index.js, backup.mjs or that test; it passed 3 of 3 alone and in the next full run);
+  `TMPDIR=~/Library/Caches/cp-islem-akisi/t SHOTS=~/Library/Caches/cp-islem-akisi/shots
+  PLAYWRIGHT=~/Desktop/FurkanPRS/Kodlar/Projeler/test/Mergen/node_modules/playwright node test/browser-process-flow-tab.mjs
+  ~/ai-maintenance/dsh-composer-plus/dsh/0.2.2-rc.5/node_modules/@deepseek-ai/dsh/lib/bin.js
+  ~/Documents/testdeepseekharness/work/dsh-0.2.0-rc.2/node_modules/@deepseek-ai/dsh/lib/bin.js
+  ~/Documents/testdeepseekharness/work/dsh-0.2.1-rc.2/node_modules/@deepseek-ai/dsh/lib/bin.js`: PASS x3;
+  browser-reply-order, browser-reply-pages, browser-status-canvas, browser-card-stack: PASS on 0.2.2-rc.5.
+- Open steps at 10:4x (all done at 11:3x, see "Review 2 fixes"):
+  1. P3 browser step 2c: assert the onFlow result before the → click (`isFlow(pre, 'before →')`).
+  2. P3 a unit row for toChoice with otherView true (the first tab gets a click, the option button gets the focus when
+     it comes; the cards case and the chat-shown case); guard requestAnimationFrame (else setTimeout).
+  3. P4 toChoice: a time budget (about 600 ms) and one visible-button check in place of the replyOn/chatIsShown branch.
+  4. P4 the canvas button while İşlem akışı shows: hide it or keep it (decide, then a browser step).
+  5. P4 docs/features.json `how` of assistantReplyCards in 13 languages: the cards show only in the Sohbet tab; then
+     `npm run build:readme` (readme-labels checks bold labels).
+  Then: the unit tests, npm test, browser-process-flow-tab on the 3 dsh versions, the 4 card browser tests, commit.
+- Not in scope: push, merge into main, live copy, release, DSH restart. They need Furkan's separate approval.
+
+## Not verified
+- That step 2c (→ while İşlem akışı shows) was red on main's toChoice: it ran first against the new code.
+- The cause of the 502 of /api/composer-plus.predict in the demo (the fake model answers "" to prediction prompts).
+- The defect in Furkan's live app itself: only code evidence (same ReplyFeed and CSS in the live copy); the live app was
+  not opened.
+
 # Error review of 2026-11-30: Damon and branch-chat guards (branch fix/error-review-20261130, base origin/main 0a8d7d0a)
 - Source: ~/Damon/Günlük/Hata-incelemesi/2026-11-30.md (Hata 1, 2, 3, 4, 6, 9, 10, 12).
 - Furkan's approval (typed 2026-11-30 in the Assistant chat, not live): "Composer Plus 30.11 korumaları tamamlansın, onlar
