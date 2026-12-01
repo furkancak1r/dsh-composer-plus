@@ -6793,11 +6793,16 @@ commit. No push, no merge into main, no live copy, no DSH or AIProxy restart.
 - P4 this plan: the Review 5 heading on one line.
 - P4 this plan: the checkpoint below (2027c1c8 committed, its checks, the commit of this record before the push).
 
-## Last checkpoint (2026-12-01 15:0x, review 6 fixes)
-- Last passing: `npm test` exit 0 on 2027c1c8; browser-process-flow-tab PASS x3 on c1dcea05 (client.js logic unchanged
-  since: 2027c1c8 and the review 6 commit change only texts and the generated LANGUAGE_PACKS).
-- Open steps: commit the review 6 fixes with this record; `npm test`; review round 7 (separate subagent) until a round is
-  clean (a clean round adds only its result line to this record, in one commit before the push); push the branch
+## Review 7 (review-guard-7, 3b83bb2c against origin/main 43cba245): P1 0, P2 0, P3 0, P4 1; fixed in the next commit
+- P4 this plan: the checkpoint heading said 15:0x, but 3b83bb2c was committed at 14:54. Now 14:5x.
+- Reviewer: no "Trajektorie" or other second German name for the view is left (locales/de.json, README.de.md, the
+  German `how` texts, client.js). Not counted (already on main): tr `creationRecommendations.pageHint` says "Yörünge".
+
+## Last checkpoint (2026-12-01 14:5x, review 6 and 7 fixes)
+- Last passing: `npm test` exit 0 on 3b83bb2c; browser-process-flow-tab PASS x3 on c1dcea05 (client.js logic unchanged
+  since: 2027c1c8 and 3b83bb2c change only texts and the generated LANGUAGE_PACKS).
+- Open steps: review round 8 (separate subagent) until a round is clean (a clean round adds only its result line to
+  this record, in one commit before the push); push the branch
   (Furkan's approval of 2026-12-01); branch CI on the last commit; if origin/main moved, stop and report; main
   checkout: `git status --short` clean, `git merge --no-ff fix/process-flow-tab-switch`, `npm test`,
   `git push origin main`, main CI. No commit on the branch after the main merge.
