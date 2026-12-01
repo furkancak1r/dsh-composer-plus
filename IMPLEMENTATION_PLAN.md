@@ -6726,3 +6726,24 @@ client.js:4951). Two cards need two dsh nodes with the same seq; dsh keys its no
   4. Main folder: clean tree and no merge in progress → git pull --ff-only, git merge --no-ff, npm test, git push origin
      main; read the main CI run. No commit on the branch after the merge.
   5. Delete ~/Library/Caches/cp-hata-30-11 (check the path with ls -d first).
+
+## Review round 4 (review-guard-r4, separate subagent, default model, head 7e27c00b; 2026-12-01 09:2x)
+- origin/main is 0a8d7d0a (git fetch 2026-12-01 08:5x): no merge needed then.
+- Result: P0 0, P1 0, P2 1, P3 2, P4 1. Red test rows first (item 9 TypeError, item 11 "Invalid time value"), then:
+  - P2 todo_list_add threw a TypeError for a decision text without options (1a9da650 read args.options): the check now
+    runs on the item as todoList.add keeps it, inside store.change, before the write (a refusal writes nothing).
+  - P3 relayRefusal threw a RangeError for a message without a time: such a message is left out (as Auto review).
+  - P3 "Karar  ver" (two spaces or a line break) passed: the stored text (white space folded) is checked.
+  - P4 a queued prompt moved in the queue got a new 12-hour window: the first inbox time counts (sentAt).
+  - Review "Not verified" items with rows: a fork's inbox is folded from the copied splices, only the chat's own prompts
+    count (rule 10); options for a same-key item check the stored text ("Plan: vazgeç" + "Plan: vazgec").
+  - Not changed: the user docs (how) name a decision text as one that starts with "Decide"/"Karar ver", as the badge
+    sentence before this branch did; llms names "karar ver:" anywhere too.
+- Commit 16269f90. Furkan's typed approvals of 2026-12-01 named the round-4 code fixes and the plan records.
+
+## CHECKPOINT 2026-12-01 09:4x (after commit 16269f90)
+- Last passing: `node scripts/build-docs.mjs --check` (15 files) and `npm test` exit 0 on the tree of 16269f90.
+- The branch is on origin at 527a4b65 only; later commits are not pushed. origin/main 0a8d7d0a.
+- Open steps: review round 5 (round 4 had a P2) until a round has no P1/P2; plan commit; branch push and its CI; git
+  fetch and a merge of origin/main when it moved; npm test; main merge --no-ff, push, main CI. Leave
+  ~/Library/Caches/cp-hata-30-11 (Damon asks Furkan about it).
