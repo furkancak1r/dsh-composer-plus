@@ -5625,14 +5625,29 @@ for (const g of ['env', 'nice', 'nohup', 'stdbuf', 'time', 'timeout', 'xargs']) 
 const WRAP_NAMES = new Set(Object.keys(WRAP_OPTS));
 // Programs that run a later word as a program, with options that the gate does not read: each later word can be the
 // program (fail closed; flock x rm, pkexec rm, strace -f rm, watch rm, parallel rm ::: x).
-const RUN_ANY = new Set(['flock', 'pkexec', 'run0', 'chroot', 'arch', 'strace', 'ltrace', 'dtruss', 'valgrind', 'watch', 'parallel', 'unbuffer', 'script',
+const RUN_ANY = new Set(['flock', 'lockf', 'taskpolicy', 'ssh-agent', 'pkexec', 'run0', 'chroot', 'arch', 'strace', 'ltrace', 'dtruss', 'valgrind', 'watch', 'parallel', 'unbuffer', 'script',
   'firejail', 'systemd-run', 'runuser', 'chrt', 'taskset', 'numactl', 'nsenter', 'unshare', 'proxychains4', 'torsocks', 'sandbox-exec']);
 // The shell's own words before a program: a reserved word or "!" (bash: Reserved Words).
 const SHELL_KEYWORDS = new Set(['!', 'if', 'then', 'else', 'elif', 'do', 'while', 'until', 'coproc', '{']); // time: WRAP_OPTS (time -p)
 // A redirect word (2>/dev/null, >log, 2>&1, >|f, <<<y, bash {fd}>f, pwsh *>f); with no target in it, the next word is the
 // target. shellCommands ends a word before an unquoted > or < (rm>/dev/null).
 const REDIRECT = /^(?:\d*|&|\*|\{\w+\})[<>]+[|&]?(.*)$/s;
-const ASSIGN = /^[A-Za-z_]\w*=/;
+const ASSIGN = /^[A-Za-z_]\w*(?:\[[^\]]*\])?\+?=/; // A=1, A+=1, a[0]=1
+// Programs that take a removal program name only as data (grep -rn mv ., which rm, npm install -D rimraf, docker rm x):
+// after any other program a removal program word counts (fail closed: lockf f rm, taskpolicy -b rm, ssh-agent rm).
+const DATA_PROGRAMS = new Set(['echo', 'printf', 'grep', 'egrep', 'fgrep', 'rg', 'ag', 'ack', 'git', 'gh', 'which', 'whereis', 'type', 'man', 'info',
+  'help', 'apropos', 'whatis', 'tldr', 'cat', 'ls', 'npm', 'pnpm', 'yarn', 'bun', 'brew', 'pip', 'pip3', 'docker', 'podman']);
+// Archivers that remove their sources (man zip: -m, --move; GNU tar --remove-files; 7z -sdel; gzip, bzip2, xz and lzma
+// without -k or -c; zstd --rm).
+const keeps = (o) => !o.some((w) => /^-[A-Za-z0-9]*[kc]/.test(w) || /^--(?:k|std|to-std)/.test(w));
+const sevenZip = (o) => o.includes('-sdel');
+const SOURCE_REMOVERS = new Map([['zip', (o) => o.some((w) => /^-[A-Za-z0-9]*m/.test(w) || /^--mo/.test(w))], ['tar', (o) => o.some((w) => /^--rem/.test(w))],
+  ['7z', sevenZip], ['7za', sevenZip], ['7zz', sevenZip], ['gzip', keeps], ['bzip2', keeps], ['xz', keeps], ['lzma', keeps], ['zstd', (o) => o.includes('--rm')]]);
+// A text in one word that can run a removal (watch 'rm -rf x', npx -c 'rm x', zip -TT 'rm x'): a removal program name as
+// a word of it. Linear: a fixed word list after one start class.
+const RM_TEXT = new RegExp(`(?:^|[\\s/;&|(])(?:${[...RM_NAMES, ...MOVE_NAMES, ...SOURCE_REMOVERS.keys()].join('|')})(?:@\\S*)?(?=[\\s;&|)]|$)`, 'i');
+// The data programs of a text rule: npm, pnpm, yarn and bun run a text with exec -c (npm exec -c 'rm x').
+const TEXT_DATA = new Set([...DATA_PROGRAMS].filter((p) => !/^(?:npm|pnpm|yarn|bun)$/.test(p)));
 /** The indexes of the words that can be the program after the wrappers from `k` (sudo -u demo npm …: npm): the program,
  * the value of an option that WRAP_OPTS does not know, and each word after a RUN_ANY program. Assignments and redirects
  * before the program are no program (A=1 2>/dev/null rm). `info.dirs` gets the folders of env -C and sudo -D;
@@ -5661,7 +5676,8 @@ const programAt = (words, names, k, info, max = Infinity) => {
       const w = words[k];
       const m = REDIRECT.exec(w);
       if (m !== null) { if (m[1] === '') k += 1; continue; } // sudo 2>/dev/null -n rm, timeout 2>x 5 rm
-      if (ASSIGN.test(w) || (w === '-' && o === WRAP_OPTS.env)) continue; // sudo A=1 x, env A=1 x, env - x
+      // sudo A=1 x, env A=1 x, env - x; env takes each word with "=" as an assignment (env X-Y=1 x).
+      if (ASSIGN.test(w) || (o === WRAP_OPTS.env && (w === '-' || (w.includes('=') && !w.startsWith('-'))))) continue;
       if (w === '--') { k += 1 + args; break; } // timeout -- 5 rm: the duration comes after "--"
       if (!w.startsWith('-') || w === '-') { if (args > 0) { args -= 1; continue; } break; }
       let opt; let val; let takes = false; let known = false;
@@ -5687,12 +5703,9 @@ const programAt = (words, names, k, info, max = Infinity) => {
 };
 /** `s` with each […] class as ? (it can only match more often). Linear: a search for "]" ends at the last "]". */
 const classAny = (s) => {
-  const last = s.lastIndexOf(']'); let out = '';
-  for (let i = 0; i < s.length; i++) {
-    const e = s[i] === '[' && i + 2 <= last ? s.indexOf(']', i + 2) : -1;
-    if (e < 0) out += s[i]; else { out += '?'; i = e; }
-  }
-  return out;
+  const last = s.lastIndexOf(']'); let out = ''; let from = 0;
+  for (let i = s.indexOf('['); i >= 0 && i + 2 <= last; i = s.indexOf('[', from)) { out += `${s.slice(from, i)}?`; from = s.indexOf(']', i + 2) + 1; }
+  return out + s.slice(from);
 };
 // A word that the shell expands: a glob (*, ?, a […] class) or a brace with a comma (/bin/r?, /bin/r[m], {rm,x}). Linear.
 const globWord = (w) => /[*?]|\{[^{},]*,/.test(w) || (w.includes('[') && w.indexOf(']', w.indexOf('[') + 1) > 0);
@@ -5750,7 +5763,8 @@ const argTexts = (words) => {
     if (env) {
       const l = /^--(s[a-z-]*)(?:=(.*))?$/s.exec(w);
       const s = /^-[0iv]*S(.*)$/s.exec(w) ?? (l !== null && 'split-string'.startsWith(l[1]) ? [w, l[2]] : null);
-      if (s !== null) out.push(s[1] === undefined || s[1] === '' ? next : s[1]);
+      // \_ is a blank or the separator of new arguments (man env).
+      if (s !== null) out.push((s[1] === undefined || s[1] === '' ? next : s[1]).replace(/\\_/g, ' '));
     }
     if (git === 1) {
       // git's options before the subcommand: -c <key>=<value> (an editor, a helper); the others with a value.
@@ -5773,7 +5787,7 @@ const argTexts = (words) => {
             if ('sXCSrt'.includes(w[c])) break; // an option with a value: the rest of the group is its value
           }
         }
-      } else if (sub === 'submodule' && w.toLowerCase() === 'foreach') { out.push(words.slice(k + 1).join(' ')); break; }
+      } else if ((sub === 'submodule' && w.toLowerCase() === 'foreach') || (sub === 'bisect' && w.toLowerCase() === 'run')) { out.push(words.slice(k + 1).join(' ')); break; }
       continue;
     }
     // cmd /c "rd /s x": cmd keeps a backslash (read as pwsh text: no backslash escape).
@@ -5789,6 +5803,15 @@ const argTexts = (words) => {
   // {git,branch,-D,x}): with a removal word outside $… names, its program cannot be read ($BRANCH_OWNER is a name).
   const split = (t) => /\$\{?IFS|\{[^{},]*,/.test(t) && REMOVAL_HINT.test(t.replace(/\$\{?\w+\}?/g, ' '));
   return out.map((t) => (Array.isArray(t) ? t : [t, false])).filter(([t]) => /\s/.test(t) || split(t));
+};
+/** The words with white space that a program can run as a command text and that name a removal program (watch 'rm -rf
+ * x', npx -c 'rm x', npm exec -c 'rm x', zip -TT 'rm x'): each such word after a program that is not a data program. */
+/** The first index of `progs` whose name is not in `data`, else Infinity (a loop: a spread of 100 000 indexes throws). */
+const firstProgram = (progs, names, data) => { let min = Infinity; for (const p of progs) if (p < min && !data.has(names[p])) min = p; return min; };
+const commandTexts = (words) => {
+  const names = words.map(commandName);
+  const k = firstProgram(programAt(words, names, 0, { dirs: [] }), names, TEXT_DATA);
+  return words.filter((w, i) => i > k && /\s/.test(w) && RM_TEXT.test(w)).map((w) => [w, false]);
 };
 /** The innermost brace group with a comma of `s` as [open, close], or undefined ({} and {x} have none). Linear. */
 const braceGroup = (s) => {
@@ -5870,8 +5893,8 @@ const placeKinds = (place, own, roots, dots, has, deep) => {
   const partMatch = (p, n) => {
     if (!/[*?[{]/.test(p)) return p.toLowerCase() === n.toLowerCase();
     if (n.startsWith('.') && !dots && !/(?:^|[{,])[.[]/.test(p)) return false;
-    const alts = braceAlts(p);
-    return alts === undefined || alts.some((a) => wildMatch(a.toLowerCase().replace(/\[[^\]/]*\]/g, '?'), n.toLowerCase()));
+    const alts = p.includes('{') ? braceAlts(p) : [p];
+    return alts === undefined || alts.some((a) => wildMatch(classAny(a.toLowerCase()), n.toLowerCase()));
   };
   const p = place.split('/');
   const above = (dir) => { const d = dir.split('/'); return p.length <= d.length && p.every((x, k) => (x === '' && k === p.length - 1) || partMatch(x, d[k])); };
@@ -5897,7 +5920,8 @@ const placeKinds = (place, own, roots, dots, has, deep) => {
  * also a .worktrees part, the chat's worktree, a folder at or above a repository root (one with .git: both kinds) and a
  * glob that can match one of them. The texts that a word runs (argTexts: env -S, git -c values, rebase -x, submodule
  * foreach, cmd /c) are read as commands too.
- * Any word can be the program (sudo, env, xargs). `odd`, always: a git subcommand (or the worktree verb, gh's command or
+ * A removal program counts where programAt or a package runner finds a program, or after a program that is not a data
+ * program (DATA_PROGRAMS). `odd`, always: a git subcommand (or the worktree verb, gh's command or
  * the verb after gh pr) that cannot be read (a variable, a substitution, a quoted word with one, a glob or a brace), git
  * after xargs (its input gives the subcommand, the options or the refspec), a config key in the same text that can
  * remove (RISKY_KEY in -c, git config, GIT_CONFIG_KEY_n; any --config-env, GIT_CONFIG_PARAMETERS or other config file),
@@ -5921,7 +5945,7 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
   // `at[n]`: the place of command n in the text (a command from one word has the place of that word's command).
   const at = commands.map((_, i) => i);
   for (let n = 0, added = 0, budget = 2 * command.length + 4096; n < commands.length && !sure; n++) {
-    for (const [t, ps] of argTexts(commands[n])) {
+    for (const [t, ps] of [...argTexts(commands[n]), ...commandTexts(commands[n])]) {
       budget -= t.length;
       if (++added > 16 || budget < 0) { sure = true; break; }
       const more = shellCommands(t, pwsh || ps, 1, false, seen);
@@ -5932,13 +5956,16 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
   const pruneConfig = commands.some((words) => words.some((w) => w.split('=').some((s) => PRUNE_KEY.test(s))));
   const bases = [base];
   let cdAt = Infinity; // the first cd place that cannot be read: a relative removal path after it cannot be read either
+  // cd and pushd search CDPATH for a relative folder name (man bash, cd): with CDPATH in the text, such a place cannot be
+  // read. ponytail: a CDPATH that an earlier call exported is not seen (the shell's environment).
+  const cdpath = /CDPATH/.test(command);
   for (const [n, words] of commands.entries()) {
     // env -C and sudo -D (also --chdir) run their program in another folder: a cd place too.
     const info = { dirs: [] }; programAt(words, words.map(commandName), 0, info);
     const k = words.findIndex((w) => CD_NAMES.has(commandName(w)));
     const tos = k < 0 ? info.dirs : [words.slice(k + 1).find((w) => !w.startsWith('-')) ?? '~', ...info.dirs];
-    for (const to of tos) {
-      const place = unread(to) || bases.length > 20 ? undefined : placeOf(to, base);
+    for (const [i, to] of tos.entries()) {
+      const place = unread(to) || bases.length > 20 || (cdpath && k >= 0 && i === 0 && !/^[/~]/.test(to)) ? undefined : placeOf(to, base);
       // From the chat's folder and from the place of the cd before (cd a; cd ../..).
       if (place === undefined) cdAt = Math.min(cdAt, at[n]); else bases.push(place, placeOf(to, bases[bases.length - 1]));
     }
@@ -5989,6 +6016,7 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
   };
   /** The kinds of removing (or emptying, `deep` false) the path word `w` of `words` (the n-th command). */
   let work = 20000; // (path, place) pairs per text (more: odd; linear time)
+  let chars = 4 * command.length + 65536; // path characters per text: 64 long brace forms of each word (more: odd)
   const pathHit = (words, n, w, deep, self, emptied = false) => {
     // An emptied file (a redirect or a writer) can remove only a ref file below .git: its target that cannot be read
     // counts only with a ref word (fileHint). A removal path (rm, unlink, …) that cannot be read always counts.
@@ -6001,12 +6029,13 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
       // At or after a cd place that cannot be read, a relative path cannot be read either; a .git or .worktrees part in
       // it still counts (cd "$REPO" && rm -rf .git).
       if (at[n] >= cdAt && !/^[/~]/.test(a)) {
+        if ((chars -= a.length) < 0) { sure = true; return; }
         unsure();
         if (a.split(/[/\\]/).some((p) => canBe(p, '.git', dots) || (deep && canBe(p, '.worktrees', dots)))) { hit(words, 'branch'); if (deep) hit(words, 'worktree'); }
         continue;
       }
       for (const b of new Set(bases)) {
-        if (--work < 0) { sure = true; return; }
+        if (--work < 0 || (chars -= a.length) < 0) { sure = true; return; }
         // rm and find never remove "." itself (rm refuses it), so "find . -delete" in the chat's own worktree keeps it.
         if (self && /^\.\/?$/.test(a) && b === own) continue;
         const place = placeOf(a, b);
@@ -6196,13 +6225,34 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
     // wrappers with their options (then rm, 2>/dev/null rm, sudo -n rm, timeout 5 rm, nice -n 5 rm), the program after
     // xargs, or a word after a package runner (npx rimraf, npm exec rimraf, pnpm dlx rimraf, yarn rimraf). As data of
     // another program it removes nothing (npm install -D rimraf, grep -rn mv ., which mv, time npm ls rimraf).
+    // A runner skips its options and the value of -p/--package (npx -p rimraf@5 rimraf x); a package name has its
+    // version after "@" (npx rimraf@5 x).
+    const pm = names.findIndex((nm) => /^(?:npm|pnpm|yarn|bun)$/.test(nm));
     const runner = (k) => {
-      let p = k - 1; while (p >= 0 && words[p].startsWith('-')) p -= 1;
+      let p = k - 1;
+      for (let s = 0; ; s++) {
+        if (s > 64) return true; // more than 64 options before it: it can be a runner's program (fail closed; linear)
+        if (p >= 1 && /^(?:-p|--package)$/.test(words[p - 1])) p -= 2;
+        else if (p >= 0 && words[p].startsWith('-')) p -= 1;
+        else break;
+      }
       if (p < 0) return false;
       if (/^(?:npx|bunx|pnpx|yarn|pnpm|bun)$/.test(names[p])) return true;
-      return /^(?:exec|x|dlx)$/.test(names[p]) && names.slice(0, p).some((nm) => /^(?:npm|pnpm|yarn|bun)$/.test(nm));
+      return /^(?:exec|x|dlx)$/.test(names[p]) && pm >= 0 && pm < p;
     };
-    const r = names.findIndex((nm, k) => (RM_NAMES.has(nm) || MOVE_NAMES.has(nm)) && !gitSubs.has(k) && (progs.has(k) || runner(k)));
+    // After a program that the gate does not know, any later removal program word counts (lockf f rm, taskpolicy -b rm):
+    // only DATA_PROGRAMS take it as data.
+    const after = firstProgram(progs, names, DATA_PROGRAMS);
+    const r = names.findIndex((nm, k) => !gitSubs.has(k) && (((RM_NAMES.has(nm) || MOVE_NAMES.has(nm)) && (progs.has(k) || k > after || runner(k)))
+      || (RM_NAMES.has(nm.replace(/@.*$/s, '')) && runner(k))));
+    // An archiver that removes its sources (zip -m, tar --remove-files, gzip x): each plain word after it; with zip, tar,
+    // 7z or a recursive option also a folder.
+    const ar = names.findIndex((nm, k) => SOURCE_REMOVERS.has(nm) && (progs.has(k) || k > after) && SOURCE_REMOVERS.get(nm)(words.slice(k + 1, k + 201)));
+    if (ar >= 0) {
+      const opts = words.slice(ar + 1, ar + 201);
+      const deep = /^(?:zip|tar|7z)/.test(names[ar]) || opts.some((w) => /^-[A-Za-z0-9]*r/.test(w) || /^--rec/.test(w));
+      for (const w of opts) if (!w.startsWith('-')) pathHit(words, n, w, deep, false);
+    }
     if (r >= 0) {
       if (info.odd) paths = true; // sudo -R and chroot: the paths are below another root
       const rest = words.slice(r + 1); const restNames = names.slice(r + 1);
@@ -6240,7 +6290,8 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
       if (isFind && !deep) continue;
       // xargs adds paths that the text does not show (for a file, only a .git file can remove: it counts with a removal
       // word, such as refs); more than 200 paths are not read (linear time).
-      if ((xargs >= 0 && xargs < r && (deep || hint)) || (deep && args.length === 0) || args.length > 200) paths = true;
+      // No path: the paths come from the input (xargs rm -rf), only where a program stands (not lockf f trash, cp a trash).
+      if ((xargs >= 0 && xargs < r && (deep || hint)) || (deep && args.length === 0 && (progs.has(r) || runner(r))) || args.length > 200) paths = true;
       for (const w of args.slice(0, 200)) pathHit(words, n, w, deep, names[r] === 'rm' || isFind);
     }
   }

@@ -259,7 +259,20 @@ WORKTREE.push(`echo start; rm -rf ${Y}`, `npm test && rm -rf ${Y}`, `npm test ||
   `ionice -c 3 rm -rf ${Y}`, `caffeinate -i rm -rf ${Y}`, `nice -5 rm -rf ${Y}`, `timeout -- 5 rm -rf ${Y}`, `rm>/dev/null -rf ${Y}`,
   `sudo 2>/dev/null -n rm -rf ${Y}`, `A=1 2>/dev/null rm -rf ${Y}`, `env --split="rm -rf ${Y}"`, `env -iS "rm -rf ${Y}"`, `genv -S "rm -rf ${Y}"`,
   // A glob program word that can be a wrapper: each later word can be the program.
-  `/usr/bin/su?o rm -rf ${Y}`);
+  `/usr/bin/su?o rm -rf ${Y}`,
+  // Review-guard round 9: bash += and array assignments, env takes every word with "=", programs that run their
+  // arguments and that the gate does not know (lockf, taskpolicy, ssh-agent), npx with a version or -p, env -S with \_
+  // (man env: the separator of new arguments), zip -m and other archivers that remove their sources, git bisect run,
+  // command texts of watch, npx -c, npm exec -c and zip -TT.
+  `A+=1 rm -rf ${Y}`, `a[0]=1 rm -rf ${Y}`, `env X-Y=1 rm -rf ${Y}`, `lockf /tmp/l rm -rf ${Y}`, `taskpolicy -b rm -rf ${Y}`, `ssh-agent rm -rf ${Y}`,
+  `npx rimraf@5 ${Y}`, `npx -p rimraf@5 rimraf ${Y}`, `npm exec -p rimraf@5 -- rimraf ${Y}`, `env -S'rm\\_-rf\\_${Y}'`, `env -S 'rm\\_-rf ${Y}'`,
+  `zip -rm /tmp/a.zip ${Y}`, `zip -r --move /tmp/a.zip ${Y}`, `tar -cf /tmp/a.tar --remove-files ${Y}`, `7z a -sdel /tmp/a.7z ${Y}`, `gzip -r ${Y}`,
+  `git bisect run rm -rf ${Y}`, `watch 'rm -rf ${Y}'`, `npx -c 'rm -rf ${Y}'`, `npm exec -c 'rm -rf ${Y}'`, `zip -T -TT 'rm -rf ${Y}' /tmp/a.zip x`);
+BRANCH.push('gzip ../../.git/packed-refs', 'zstd --rm ../../.git/refs/heads/fix-x', 'xz ../../.git/packed-refs');
+// cd reads CDPATH for a relative folder name (man bash): a cd place in a text that sets CDPATH cannot be read.
+ODD.push('CDPATH=../../.worktrees; cd fix-y && find . -delete', 'export "CDPATH=../../.worktrees"; cd fix-y && rm -rf .');
+NORMAL.push('yarn add -D rimraf', 'npm exec -- tsc', 'grep -rn gzip .', 'zip -r out.zip build', 'tar -czf out.tgz build', 'gzip notes.md',
+  'lockf /tmp/l npm test', 'env X-Y=1 npm test', 'A+=1 npm test', 'git bisect run npm test', "watch 'npm test'", 'brew install trash', 'npx -p rimraf@5 rimraf build');
 NORMAL.push('ionice -c 3 rm -rf build', 'nice -5 rm -rf build', 'timeout -- 5 rm -rf build', 'rm>/dev/null -f notes.md', 'npm test >test.log 2>&1',
   'ls /usr/bin/su?o', 'sudo -l', 'env --split="npm test"');
 // bash ">|" (a redirect that overrides noclobber) is no pipe: it empties the ref file.
@@ -328,7 +341,10 @@ await check('removalKinds stays fast: 100 000 characters under 200 ms', async ()
     // Review-guard round 7: one word of many "{", "*(" or "/branches/" (a pattern that scans to the end at each start).
     '{', '*(', 'git -c core.editor={', '/branches/', 'gh api -X POST /branches/',
     // Review-guard round 8: a zsh qualifier start with many D and no ")".
-    `*(${'D'.repeat(99998)}`]) {
+    `*(${'D'.repeat(99998)}`,
+    // Review-guard round 9: many removal words after a program (runner scanned all earlier names for each), many "["
+    // before braces in a path part (a regex scan to the end from each "[").
+    'x rm ', 'echo -a rm ', `rm -rf /${'['.repeat(4000)}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b} `]) {
     const text = unit.repeat(Math.ceil(100000 / unit.length)).slice(0, 100000);
     const times = [];
     for (let i = 0; i < 3; i++) { const t = performance.now(); host.removalKinds(text, false, own); times.push(performance.now() - t); }
