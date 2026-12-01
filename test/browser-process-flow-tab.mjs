@@ -7,8 +7,9 @@
 // 1. Damon, Sohbet: the reply cards show.
 // 2. A click on İşlem akışı: the tab is selected, the trajectory is visible and on top (no card feed over it, the
 //    scroll body is not hidden); a click on Sohbet brings the cards back. With the status panel's canvas open (it
-//    covers the chat body too), İşlem akışı closes the canvas. The choice card's → while İşlem akışı shows goes back to
-//    Sohbet and focuses the first option button of the reply card.
+//    covers the chat body too), İşlem akışı closes the canvas, and the canvas button hides until Sohbet shows again.
+//    The choice card's → while İşlem akışı shows (checked first) goes back to Sohbet and focuses the first option
+//    button of the reply card.
 // 3. The keyboard: the tabs are dsh's buttons with role="tab" and aria-selected; Enter and Space switch the view.
 // 4. A reload with İşlem akışı open (dsh keeps the tab per chat): the trajectory shows, no cards over it.
 // 5. Another chat with the same tabs: İşlem akışı and Sohbet switch its view; each chat keeps its own tab.
@@ -96,14 +97,16 @@ try {
       await stack.locator('[data-composer-plus-canvas-open]').click(); await page.locator('[data-composer-plus-canvas="open"]').waitFor({ timeout: 5000 });
       await flowTab.click(); m.canvasFlow = await onFlow('İşlem akışı with the canvas open');
       m.canvasFlow.canvas = await page.locator('[data-composer-plus-canvas="open"]').count();
+      m.canvasFlow.canvasButton = await stack.locator('[data-composer-plus-canvas-open]').count(); // review 2: no canvas over İşlem akışı
       await chatTab.click(); m.canvasChat = await onChat('Sohbet after the canvas'); m.canvasChat.canvas = await page.locator('[data-composer-plus-canvas="open"]').count();
+      m.canvasChat.canvasButton = await stack.locator('[data-composer-plus-canvas-open]').count();
       // 2c. The choice card's → while İşlem akışı shows (review 1, P4): it goes back to Sohbet and focuses the first option.
       const before = await feed.locator('article.cp-rc').count();
       await rpc('session/prompt', { request: { requestId: `flow-${Date.now()}`, sessionId, mode: 'queue', content: [{ type: 'text', text: 'DEMO-REPLY-CARD' }] } });
       await until(async () => (await feed.locator('article.cp-rc').count()) > before && (await feed.locator('.cp-rc-opt').count()) > 0, 'the choice card');
       const sendenHead = stack.locator('button.cp-td-group[data-group="senden"]');
       if ((await sendenHead.getAttribute('aria-expanded')) !== 'true') await sendenHead.click();
-      await flowTab.click(); await onFlow('İşlem akışı before →');
+      await flowTab.click(); m.beforeArrow = await onFlow('İşlem akışı before →');
       await stack.locator('[data-card="karar"] [data-act="main"]').click();
       m.toChoice = await until(async () => { const s = await viewState(page); s.focus = await page.evaluate(() => document.activeElement?.className ?? ''); return s.selected === 'Sohbet' && s.focus === 'cp-rc-opt' ? s : null; }, '→ goes to Sohbet', 5000)
         .catch(async () => ({ ...(await viewState(page)), focus: await page.evaluate(() => document.activeElement?.className ?? '') }));
@@ -148,7 +151,8 @@ try {
       assert.deepEqual(m.chat.tabs.map((t) => t.label), ['Sohbet', 'İşlem akışı'], 'the two tabs');
       isChat(m.chat, 'start'); isFlow(m.flowClick, 'click'); isChat(m.chatClick, 'click back');
       isFlow(m.canvasFlow, 'canvas'); assert.equal(m.canvasFlow.canvas, 0, 'İşlem akışı closes the canvas'); isChat(m.canvasChat, 'Sohbet after the canvas'); assert.equal(m.canvasChat.canvas, 0, 'the canvas stays closed');
-      isChat(m.toChoice, '→ of the choice card'); assert.equal(m.toChoice.focus, 'cp-rc-opt', '→ focuses the first option button');
+      assert.deepEqual([m.canvasFlow.canvasButton, m.canvasChat.canvasButton], [0, 1], 'the canvas button hides while İşlem akışı shows and comes back with Sohbet');
+      isFlow(m.beforeArrow, 'before →'); isChat(m.toChoice, '→ of the choice card'); assert.equal(m.toChoice.focus, 'cp-rc-opt', '→ focuses the first option button');
       assert.equal(m.roles.list, 'tablist'); assert.deepEqual(m.roles.tabs, [['tab', 'true'], ['tab', 'false']], 'role="tab" and aria-selected');
       isFlow(m.flowEnter, 'Enter'); isChat(m.chatSpace, 'Space'); isFlow(m.flowSpace, 'Space');
       isFlow(m.reload, 'reload'); isChat(m.reloadChat, 'Sohbet after the reload');

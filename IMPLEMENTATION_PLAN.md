@@ -6662,9 +6662,38 @@ commit. No push, no merge into main, no live copy, no DSH or AIProxy restart.
 ## Review
 - Round 1 (review-guard-1, separate subagent): P1 0, P2 0, P3 1 (canvas), P4 3 (test row pick, unit structure and
   blank-chat row, → while İşlem akışı shows). All fixed.
-- Round 2 (review-guard-2): P1 0, P2 0, P3 2, P4 3. Not fixed yet (open steps 1-5 below).
+- Round 2 (review-guard-2): P1 0, P2 0, P3 2, P4 3. All fixed on 2026-12-01 (see "Review 2 fixes" below).
 
-## Last checkpoint (2026-12-01 10:4x)
+## Review 2 fixes (2026-12-01 11:3x, new chat)
+- P3 browser step 2c: `m.beforeArrow = await onFlow('İşlem akışı before →')` and `isFlow(m.beforeArrow, 'before →')`.
+- P3 unit rows for toChoice with otherView true (test/approve-button.test.mjs, after the 1-9 key block): the cards case
+  (the first tab gets a click, then only the card's button takes the focus when it comes, not the chat's own button),
+  the chat-shown case (the chat's own button), and no button in 600 ms (nothing takes the focus later). Red on fb854328:
+  `ReferenceError: requestAnimationFrame is not defined` (toChoice called it without a guard). Green now.
+- P4 toChoice: a 600 ms time budget (`Date.now() + 600`) in place of 30 frames; `requestAnimationFrame`, else
+  `setTimeout(16)`. The replyOn/chatIsShown choice stays: dsh's chat button shows for a frame before the feed (watchBody
+  runs at the next frame) hides the chat, so a visibility check could take a button that then hides (comment in code).
+- P4 the canvas button while İşlem akışı shows: decided "hide" (the canvas would cover that view, and a switch to it
+  closes the canvas at once). Unit row (0 buttons on İşlem akışı, 1 on Sohbet) and browser step 2b
+  (`canvasButton` [0, 1]).
+- P4 docs/features.json `how` of assistantReplyCards in 13 languages: one sentence "The cards cover only the **Chat**
+  view: while the **Trajectory** tab shows, no card and no canvas covers it." The bold tab names are dsh's own labels
+  (locales/<id>.json `chat.view.chat`, `trajectory.view.trajectory`; en and zh from dsh 0.2.2-rc.5 lib/client.js:
+  Chat/Trajectory, 对话/轨迹). `llms` text: the canvas button hides; → waits at most 600 ms. `npm run build:readme`;
+  readme-labels, readme, feature-docs pass.
+
+## Last checkpoint (2026-12-01 11:3x, review 2 fixes)
+- Last passing: `npm test` exit 0; `node test/approve-button.test.mjs` exit 0;
+  `TMPDIR=~/Library/Caches/cp-islem-akisi/t SHOTS=~/Library/Caches/cp-islem-akisi/shots PLAYWRIGHT=… node
+  test/browser-process-flow-tab.mjs <0.2.2-rc.5> <0.2.0-rc.2> <0.2.1-rc.2>` (bins below): PASS x3 (canvasButton [0, 1],
+  beforeArrow İşlem akışı, → Sohbet with focus cp-rc-opt on each); browser-reply-order, browser-reply-pages,
+  browser-status-canvas, browser-card-stack: PASS on 0.2.2-rc.5; `git status --short assets/features` empty.
+- New screenshots (dsh 0.2.2-rc.5, 11:25): ~/Library/Caches/cp-islem-akisi/shots/damon-sohbet-1440.png,
+  damon-islem-akisi-1440.png, damon-sohbet-768.png, damon-islem-akisi-768.png (the old ones are replaced).
+- Next: review-guard round 3 (separate subagent) on `git diff origin/main...HEAD`; the diff of this chat has more than
+  3 files (13 generated READMEs), so rounds repeat until one has no P1/P2.
+
+## Checkpoint (2026-12-01 10:4x)
 - Last passing: `npm test` exit 0 (one earlier full run had a red backup-host cancel-timing check; this branch does not
   touch index.js, backup.mjs or that test; it passed 3 of 3 alone and in the next full run);
   `TMPDIR=~/Library/Caches/cp-islem-akisi/t SHOTS=~/Library/Caches/cp-islem-akisi/shots
@@ -6673,7 +6702,7 @@ commit. No push, no merge into main, no live copy, no DSH or AIProxy restart.
   ~/Documents/testdeepseekharness/work/dsh-0.2.0-rc.2/node_modules/@deepseek-ai/dsh/lib/bin.js
   ~/Documents/testdeepseekharness/work/dsh-0.2.1-rc.2/node_modules/@deepseek-ai/dsh/lib/bin.js`: PASS x3;
   browser-reply-order, browser-reply-pages, browser-status-canvas, browser-card-stack: PASS on 0.2.2-rc.5.
-- Open steps (review round 2 findings; round 2 had no P1/P2, so: fix, run the tests again, end; no round 3 needed):
+- Open steps at 10:4x (all done at 11:3x, see "Review 2 fixes"):
   1. P3 browser step 2c: assert the onFlow result before the → click (`isFlow(pre, 'before →')`).
   2. P3 a unit row for toChoice with otherView true (the first tab gets a click, the option button gets the focus when
      it comes; the cards case and the chat-shown case); guard requestAnimationFrame (else setTimeout).

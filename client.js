@@ -5610,12 +5610,15 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
         const focusOn = (b) => { b?.scrollIntoView?.({ block: 'nearest' }); b?.focus?.(); };
         if (!otherView(host)) { focusOn(anyOpt()); return; }
         // İşlem akışı shows (otherView): the buttons are in the Sohbet view. ponytail: dsh's first view tab is Sohbet (its
-        // FIXED_VIEW_ID 'chat', 0.2.0-rc.2 to 0.2.2-rc.5). The buttons come a few frames after its click (at most 30 are
-        // waited); while the cards hide the chat, only a card's button counts (the chat's own button is hidden then).
+        // FIXED_VIEW_ID 'chat', 0.2.0-rc.2 to 0.2.2-rc.5). The buttons come a few frames after its click (waited for at most
+        // 600 ms). While the cards hide the chat, only a card's button counts: the feed hides the chat only after watchBody's
+        // next frame, so a visibility check could take the chat's own button, which the feed then hides.
         host.closest?.('[data-phase]')?.querySelector?.('[data-conversation-tabs] [role="tab"]')?.click?.();
         const find = replyOn && !chatIsShown ? cardOpt : anyOpt;
-        const wait = (n) => { const b = find(); if (b == null && n > 0) requestAnimationFrame(() => wait(n - 1)); else focusOn(b); };
-        wait(30);
+        const end = Date.now() + 600;
+        const next = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : (f) => setTimeout(f, 16);
+        const wait = () => { const b = find(); if (b != null) focusOn(b); else if (Date.now() < end) next(wait); };
+        wait();
       });
       const kararCardOf = (sfx = '') => (choice === undefined ? null : React.createElement('li', { key: 'karar', className: 'cp-cs-card', 'data-card': 'karar', 'data-key': 'karar',
         ...(current?.kind === 'karar' ? { 'data-active': '', 'aria-current': 'true' } : {}), onClick: openCard('karar') },
@@ -5746,8 +5749,8 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
               React.createElement(TodoIcon, open ? { name: 'IconChevronDownOutlineRegular', glyph: '▾' } : { name: 'IconChevronUpOutlineRegular', glyph: '▴' }))),
             summarizeBtn, projectsBtn, refreshBtn,
             // The canvas view: the chat area and the panel go, only the canvas shows. Not while dsh's own question, approval or
-            // plan review waits in the chat (it would close at once).
-            asked !== '' ? null : React.createElement('button', { id: `${headId}-canvas`, type: 'button', className: 'cp-td-btn', 'data-composer-plus-canvas-open': '', 'aria-label': t('canvas.open'), title: t('canvas.open'),
+            // plan review waits in the chat, and not while dsh's İşlem akışı view shows (it would cover that view).
+            asked !== '' || other ? null : React.createElement('button', { id: `${headId}-canvas`, type: 'button', className: 'cp-td-btn', 'data-composer-plus-canvas-open': '', 'aria-label': t('canvas.open'), title: t('canvas.open'),
               onClick: () => { setCanvas(true); setTimeout(() => globalThis.document?.getElementById?.(`${headId}-view`)?.focus?.({ preventScroll: true }), 0); } },
               lineIcon('M3.5 2.5h9a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-9a1 1 0 0 1-1-1v-9a1 1 0 0 1 1-1zM8 2.5v11M2.5 8h11')),
             chatToggle,
