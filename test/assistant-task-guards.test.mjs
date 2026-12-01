@@ -333,7 +333,12 @@ await check('item 9: no stop word in a decision option', async () => {
 
 await check('items 4 and 10: the after_review merge line', async () => {
   const line = host.MERGE_MAIN_LINES.after_review;
-  assert.ok(line.includes('When the repository has a GitHub Actions workflow that runs on push, push the branch first and wait until that run passes (gh run watch) before the merge into main; when it fails, fix it on the branch and do not merge.'), 'item 4: the branch CI run');
+  // Error review of 2026-12-01 (G5, 01:27): "push the branch first" let a branch chat push before a clean review. The order
+  // is clean review, push (only when the approval names it), CI, merge.
+  const push = 'Push the branch only after the newest review round meets this rule, and only when the approval names the branch push. Then, when the repository has a GitHub Actions workflow that runs on push, wait until the branch run passes (gh run watch) before the merge into main; when it fails, fix it on the branch and do not merge.';
+  assert.ok(line.includes(push), 'item 4: the branch push and CI run, in order');
+  assert.ok(!line.includes('push the branch first'), 'no push before the review');
+  assert.ok(line.indexOf('Merge only when the newest round') < line.indexOf(push), 'the review rule comes before the push');
   assert.ok(line.includes('Commit every plan and state record on the branch before the merge into main. After the merge, make no commit on the branch: report the merge result instead, so the branch has no commit that main lacks.'), 'item 10: no commit after the merge');
   const docs = JSON.parse(readFileSync(new URL('../docs/features.json', import.meta.url), 'utf8')).features.find((f) => f.id === 'assistant').llms;
   assert.ok(docs.includes(line), 'docs/features.json quotes the whole line');
