@@ -270,7 +270,12 @@ WORKTREE.push(`echo start; rm -rf ${Y}`, `npm test && rm -rf ${Y}`, `npm test ||
   `git bisect run rm -rf ${Y}`, `watch 'rm -rf ${Y}'`, `npx -c 'rm -rf ${Y}'`, `npm exec -c 'rm -rf ${Y}'`, `zip -T -TT 'rm -rf ${Y}' /tmp/a.zip x`);
 BRANCH.push('gzip ../../.git/packed-refs', 'zstd --rm ../../.git/refs/heads/fix-x', 'xz ../../.git/packed-refs');
 // cd reads CDPATH for a relative folder name (man bash): a cd place in a text that sets CDPATH cannot be read.
-ODD.push('CDPATH=../../.worktrees; cd fix-y && find . -delete', 'export "CDPATH=../../.worktrees"; cd fix-y && rm -rf .');
+ODD.push('CDPATH=../../.worktrees; cd fix-y && find . -delete', 'export "CDPATH=../../.worktrees"; cd fix-y && rm -rf .',
+  // Review-guard round 10: HOME moves ~ and a cd without a folder, cd - goes to OLDPWD, cdable_vars reads a cd word as a
+  // variable name (man bash, cd and shopt).
+  'HOME=../../.worktrees; rm -rf ~/fix-y', 'HOME=../../.worktrees cd && rm -rf fix-y', 'OLDPWD=../../.worktrees; cd - && rm -rf fix-y',
+  'shopt -s cdable_vars; W=../../.worktrees; cd W && rm -rf fix-y', 'cd - && rm -rf fix-y');
+NORMAL.push('HOME=/x; ls ~', 'cd - && npm test', 'cd ~ && ls');
 NORMAL.push('yarn add -D rimraf', 'npm exec -- tsc', 'grep -rn gzip .', 'zip -r out.zip build', 'tar -czf out.tgz build', 'gzip notes.md',
   'lockf /tmp/l npm test', 'env X-Y=1 npm test', 'A+=1 npm test', 'git bisect run npm test', "watch 'npm test'", 'brew install trash', 'npx -p rimraf@5 rimraf build');
 NORMAL.push('ionice -c 3 rm -rf build', 'nice -5 rm -rf build', 'timeout -- 5 rm -rf build', 'rm>/dev/null -f notes.md', 'npm test >test.log 2>&1',

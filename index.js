@@ -5956,16 +5956,20 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
   const pruneConfig = commands.some((words) => words.some((w) => w.split('=').some((s) => PRUNE_KEY.test(s))));
   const bases = [base];
   let cdAt = Infinity; // the first cd place that cannot be read: a relative removal path after it cannot be read either
-  // cd and pushd search CDPATH for a relative folder name (man bash, cd): with CDPATH in the text, such a place cannot be
-  // read. ponytail: a CDPATH that an earlier call exported is not seen (the shell's environment).
-  const cdpath = /CDPATH/.test(command);
+  // cd and pushd search CDPATH for a relative folder name, and cdable_vars reads it as a variable name (man bash, cd and
+  // shopt): with either in the text, such a place cannot be read. HOME in the text moves ~ and a cd without a folder; cd -
+  // goes to OLDPWD (not known from the text). ponytail: a CDPATH, HOME or shopt that an earlier call set is not seen.
+  const cdpath = /CDPATH|cdable_vars/i.test(command);
+  const home = /\bHOME\b/.test(command);
   for (const [n, words] of commands.entries()) {
     // env -C and sudo -D (also --chdir) run their program in another folder: a cd place too.
     const info = { dirs: [] }; programAt(words, words.map(commandName), 0, info);
     const k = words.findIndex((w) => CD_NAMES.has(commandName(w)));
-    const tos = k < 0 ? info.dirs : [words.slice(k + 1).find((w) => !w.startsWith('-')) ?? '~', ...info.dirs];
+    const arg = k < 0 ? undefined : words.slice(k + 1).find((w) => w === '-' || !w.startsWith('-')) ?? '~';
+    const tos = k < 0 ? info.dirs : [arg, ...info.dirs];
     for (const [i, to] of tos.entries()) {
-      const place = unread(to) || bases.length > 20 || (cdpath && k >= 0 && i === 0 && !/^[/~]/.test(to)) ? undefined : placeOf(to, base);
+      const moved = (k >= 0 && i === 0 && (to === '-' || (cdpath && !/^[/~]/.test(to)))) || (home && to.startsWith('~'));
+      const place = unread(to) || bases.length > 20 || moved ? undefined : placeOf(to, base);
       // From the chat's folder and from the place of the cd before (cd a; cd ../..).
       if (place === undefined) cdAt = Math.min(cdAt, at[n]); else bases.push(place, placeOf(to, bases[bases.length - 1]));
     }
@@ -6038,7 +6042,7 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
         if (--work < 0 || (chars -= a.length) < 0) { sure = true; return; }
         // rm and find never remove "." itself (rm refuses it), so "find . -delete" in the chat's own worktree keeps it.
         if (self && /^\.\/?$/.test(a) && b === own) continue;
-        const place = placeOf(a, b);
+        const place = home && a.startsWith('~') ? undefined : placeOf(a, b); // HOME=x; rm -rf ~/y
         if (place === undefined) { paths = true; break; }
         const kinds = placeKinds(place, own, deep ? rootsOf() : [], dots, has, deep);
         if (kinds.branch) hit(words, 'branch');
