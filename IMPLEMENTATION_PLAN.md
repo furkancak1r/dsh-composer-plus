@@ -101,10 +101,40 @@ changes), tether/FEATURES.md, IMPLEMENTATION_PLAN.md.
   docs/features.json llms and llms.txt (build:readme).
 - tether/FEATURES.md: Reply guards row names the 2026-12-02 changes (Host only, no phone change).
 
+## Review round 1 (separate review, f9d6b190...cc8e480b): P0 0, P1 0, P2 0, P3 3, P4 4
+Fixed on this branch (no new review round: the round had no P0/P1/P2):
+- P3 G1: a requirement with a verb got a guess note. guessWords skips a verb form ("-Iyor olmalı", "-mIş olmalı/olabilir")
+  on a "Senden:" line or when its clause (from the last , ; : . ! ?, at most 200 characters back) has "için",
+  "önce(den)", -madan/-meden, "kadar" or "her zaman" before it. Rows: the 5 sentences of the review + 2 more (no note);
+  "kullanıyor olmalı", "kopmuş olabilir" and "Deploy için baktım, servis hâlâ çalışıyor olmalı." still notes; time row.
+- P3 G3: reapprovalNote names the exceptions (an Auto review refusal in that chat, a later message of the user with a
+  stop word, older than 12 hours) and its last sentence is conditional. Row: the stop-word case.
+- P3 G4(b) evidence: see "Event order" below; the real isolated dsh run is an open step (Not verified).
+- P4 READ_ONLY_BLOCK = /(?:yalnız(?:ca)?|sadece)\s+oku|salt[\s-]+oku/u; rows "salt okuma ile", "sadece okuyarak",
+  "salt-okunur".
+- P4 G2 after a DSH restart: deployFollow also stops at a logged guard note (user/message, source
+  composer-plus-assistant-guard) with DEPLOY_FOLLOW_NOTE after the deploy line. dsh logs the messages of a step: 0.2.0-rc.2
+  dsh-agent-loop index.js line 1061, 0.2.3-alpha.3 line 877. Row: a logged note keeps it once.
+- P4 the ponytail comment of installDelegatedGuards: the other guards do not check a subagent; the one-change rule does.
+- P4 G5: "… run the tests, then do the merge steps below." (not "and merge"), so it cannot read as a merge before CI.
+  Test, docs/features.json, llms.txt (`npm run build:readme`).
+- Red before the fixes (rows on cc8e480b code): item 5b FAIL ("Deploy için testler geçmiş olmalı."), item 11 FAIL (the
+  logged note), item 12 FAIL (no exception text), items 4 and 10 FAIL (old sentence). Green after the fixes.
+
+## Event order (G4(b); the reviewer's source evidence, line numbers checked again 2026-12-02 22:2x with sed)
+- 0.2.0-rc.2 and 0.2.1-rc.2: dsh-agent-loop/lib/index.js line 580 `callSeqs[index] = appendToolCall(session, turn,
+  step, call.block);`, line 582 `const prepared = await ctx.tools[TOOL_RUNTIME_SCHEDULER].prepare(call.exec);`.
+- 0.2.2-rc.1 and 0.2.2-rc.5: dsh-tools/lib/pipeline.js line 106 `callSeqs[index] = settlement.start(call.block);`,
+  line 108 `const prepared = await pipeline.prepare(call.exec);` (prepare runs the tools/pre-execute waterfall).
+- So the tool/call event (with turn and step) is in the log before tools/pre-execute of that call.
+
 ## Last checkpoint
 - 2026-12-02 20:0x: plan written; worktree on origin/main f9d6b190; next: red test rows.
 - 2026-12-02 20:4x: G1-G5 done; last passing: `npm test` exit 0. Open: the separate review (not by this agent), then
   Damon's merge steps. No push, no merge in this task.
+- 2026-12-02 22:3x: review round 1 fixes done. Last passing: `node scripts/build-docs.mjs --check` ("docs check passed
+  (15 files)", exit 0) and `npm test` exit 0 on the tree of the review-fix commit. Open: the real isolated dsh run of G4(b) (Not verified, Furkan decides
+  with the merge approval); then Damon's merge steps. No push, no merge in this task.
 
 ## Not verified
 - Which agent sent the three edit calls of 2026-12-01 17:50 and 20:09 (a branch chat or a subagent of Damon): not in
@@ -116,6 +146,9 @@ changes), tether/FEATURES.md, IMPLEMENTATION_PLAN.md.
   `session.snapshotEvents()` in pre-execute).
 - G4(b) on a real dsh: checked only with a fake log in test/assistant-task-guards.test.mjs (event shapes copied from the
   dsh code above). No run on a real isolated dsh 0.2.0-rc.2 / 0.2.1-rc.2 / 0.2.2-rc.5 / 0.2.3-alpha.3.
+  OPEN STEP: AGENTS.md rule 5 says "When the feature touches dsh's markup or its agent lifecycle, also check it in a
+  real isolated dsh on 0.2.0-rc.2 and 0.2.1-rc.2." G4(b) reads the agent's tool-call order, so this rule applies. This
+  task did not start a dsh instance (the lead's instruction). Furkan decides this run with the merge approval.
 - That the deploy subagent of 2026-12-01 hung for the reason in the task text: not in this repository.
 - G2: whether every product's runbook has a health URL with a commitSha: only ProsoLocal's is named by the lead (step 6
   of its runbook); PROMES and PROSO not checked.

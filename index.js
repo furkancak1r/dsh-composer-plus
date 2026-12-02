@@ -10513,7 +10513,7 @@ export const MERGE_MAIN_LINES = {
   // the merge, so `git branch -d` refused them.
   // 2026-12-02: a Promes branch chat ran review rounds 5 to 9 (2026-12-01 21:57-22:34) for P4 text items of its plan only
   // (mostly the plan's own line numbers), and each fix changed the plan again.
-  after_review: 'Before any merge or push into main: run review-guard on the final diff and fix every finding. When the round had a P0, P1 or P2 finding, run review-guard again. Merge only when the newest round has no P0, P1 or P2 finding, its P3/P4 findings are fixed, and the tests pass after the fixes. After a round without P0, P1 or P2, fix its P3/P4 findings, run the tests and merge. Do not start a new review round only for P3/P4 fixes or for plan and state record changes. In IMPLEMENTATION_PLAN.md, do not cite line numbers of the plan file itself. When the repository has a GitHub Actions workflow that runs on push, push the branch first and wait until that run passes (gh run watch) before the merge into main; when it fails, fix it on the branch and do not merge. Commit every plan and state record on the branch before the merge into main. After the merge, make no commit on the branch: report the merge result instead, so the branch has no commit that main lacks. When a merge of origin/main into the branch has conflicts, resolve each conflict by hand with the edit tool and combine the changes of both sides. Regenerate generated files only with the repo\'s own build command. Write no merge script. Run each git commit as its own command. When Auto review denies a step during a merge, stop and report: do not abort the merge.',
+  after_review: 'Before any merge or push into main: run review-guard on the final diff and fix every finding. When the round had a P0, P1 or P2 finding, run review-guard again. Merge only when the newest round has no P0, P1 or P2 finding, its P3/P4 findings are fixed, and the tests pass after the fixes. After a round without P0, P1 or P2, fix its P3/P4 findings, run the tests, then do the merge steps below. Do not start a new review round only for P3/P4 fixes or for plan and state record changes. In IMPLEMENTATION_PLAN.md, do not cite line numbers of the plan file itself. When the repository has a GitHub Actions workflow that runs on push, push the branch first and wait until that run passes (gh run watch) before the merge into main; when it fails, fix it on the branch and do not merge. Commit every plan and state record on the branch before the merge into main. After the merge, make no commit on the branch: report the merge result instead, so the branch has no commit that main lacks. When a merge of origin/main into the branch has conflicts, resolve each conflict by hand with the edit tool and combine the changes of both sides. Regenerate generated files only with the repo\'s own build command. Write no merge script. Run each git commit as its own command. When Auto review denies a step during a merge, stop and report: do not abort the merge.',
 };
 export const MERGE_MAIN_PARAM = { type: 'string', enum: Object.keys(MERGE_MAIN_LINES),
   description: 'When the text mentions a merge or push into main: "none" if the task must not merge into main, "after_review" if it must (this needs a review-guard skill). Each adds one fixed line to the text; do not add a merge step that the user did not ask for.' };
@@ -12500,9 +12500,14 @@ const withoutSelfQuotes = (text) => {
 // Error review of 2026-12-02 (2026-12-01: "… yani kullanıcılar hâlâ 30.11 sürümünü kullanıyor olmalı."): the epistemic
 // forms "<verb>-Iyor olmalı", "<verb>-mIş olmalı" and "<verb>-mIş olabilir" (also "olmalıdır"), with a verb of at most 40
 // letters. A deontic "hazır/dolu/aynı olmalı" has no -Iyor or -mIş, so it does not count.
-// ponytail: a precondition in the -mIş form ("veri önceden yüklenmiş olmalı") counts too, and "-Iyor olabilir" or
+// Review 1 (P3): a requirement with a verb is no guess ("Deploy için testler geçmiş olmalı.", "Main'e almadan önce review
+// temiz geçmiş olmalı.", "Yarın sabaha kadar yedek alınmış olmalı.", "İzleyici her zaman çalışıyor olmalı.", a "Senden:"
+// line): guessWords skips a verb form whose clause has REQUIREMENT before it, or whose line is a "Senden:" line.
+// ponytail: a requirement in other words ("geçmiş olmalı ki deploy başlasın") still counts, and "-Iyor olabilir" or
 // "-mIş gibi" do not; the note is only advice.
 const GUESS_LIST = String.raw`(büyük\s+olasılıkla|büyük\s+ihtimalle|bir\s+olasılık|olasılıkla|ihtimalle|muhtemelen|tahminen|sanırım|galiba|\p{L}{1,40}(?:[ıiuü]yor\s+olmalı(?:dır)?|m[ıiuü]ş\s+(?:olmalı(?:dır)?|olabilir)))`;
+const GUESS_FORM = /\sol(?:malı|abilir)/u; // a match of GUESS_LIST that is a verb form, not a guess word
+const REQUIREMENT = /(?<![\p{L}\p{N}])(?:için|önce(?:den)?|kadar|her\s+zaman)(?![\p{L}\p{N}])|\p{L}m[ae]d[ae]n(?![\p{L}\p{N}])/u;
 const GUESS_LOOSE = new RegExp(String.raw`(?<![\p{L}\p{N}])${GUESS_LIST}(?![\p{L}\p{N}])`, 'u'); // the cheap test
 // The same, not joined by . _ / - to another token (a file name, a slug, a path: "muhtemelen.md", "büyük-olasılıkla-x").
 const GUESS_WORDS = new RegExp(String.raw`(?<![\p{L}\p{N}])(?<![\p{L}\p{N}_][._/-])${GUESS_LIST}(?![\p{L}\p{N}])(?![._/-][\p{L}\p{N}_])`, 'gu');
@@ -12556,7 +12561,15 @@ export function guessWords(text) {
     if (!GUESS_LOOSE.test(line.toLocaleLowerCase('tr'))) continue;
     const clean = line.replace(/`[^`\n]*`/g, blankOut).replace(/\]\((?:\\.|[^()\n\\]|\((?:\\.|[^()\n\\]|\((?:\\.|[^()\n\\])*\))*\))*\)/g, blankOut).replace(/https?:\/\/[^\s<>)\]]*/gi, blankOut).replace(GUESS_QUOTED, blankOut);
     // toLocaleLowerCase('tr') keeps the length (İ → i, I → ı), so a place in the lower case text is a place in `clean`.
-    for (const m of clean.toLocaleLowerCase('tr').matchAll(GUESS_WORDS)) {
+    const low = clean.toLocaleLowerCase('tr'); let cut = 0; let scanned = 0; let senden;
+    for (const m of low.matchAll(GUESS_WORDS)) {
+      if (GUESS_FORM.test(m[1])) {
+        // A requirement, not a guess (review 1): a "Senden:" line, or a clause (from the last , ; : . ! ? and at most 200
+        // characters back) with "için", "önce(den)", -madan/-meden, "kadar" or "her zaman" before the verb form.
+        for (; scanned < m.index; scanned++) if (',;:.!?'.includes(low[scanned])) cut = scanned + 1;
+        senden ??= SENDEN_LINE.test(low);
+        if (senden || REQUIREMENT.test(low.slice(Math.max(cut, m.index - 200), m.index))) continue;
+      }
       context ??= clean.slice(m.index, m.index + 40).replace(/\s+/g, ' ').trim();
       const word = m[1].replace(/\s+/g, ' ');
       if (!words.includes(word)) words.push(word);
@@ -12699,8 +12712,9 @@ export const approvalItemNote = (texts) => `Composer Plus → Assistant: you add
 // Error review of 2026-12-02 (2026-12-01 17:26): the user typed "CANLI DEPLOY PROSOLOCAL <sha> ŞİMDİ", the assistant
 // started the deploy and wrote "Senden bir şey gerekmiyor." without an approval for a read-only check after the deploy;
 // the deploy hung, and no agent could look at the server for 2 hours. A read-only word in an `onay` block: "yalnız
-// oku…" ("yalnızca okuyarak") or "salt okun…". No product and no URL: the code has no health address per product.
-const READ_ONLY_BLOCK = /yalnız(?:ca)?\s+oku|salt\s+okun/u;
+// oku…" ("yalnızca okuyarak"), "sadece oku…" or "salt oku…" ("salt okunur", "salt-okunur", "salt okuma"; review 1). No
+// product and no URL: the code has no health address per product.
+const READ_ONLY_BLOCK = /(?:yalnız(?:ca)?|sadece)\s+oku|salt[\s-]+oku/u;
 export const DEPLOY_FOLLOW_NOTE = 'Composer Plus → Assistant: the user\'s newest message is a live deploy line, and your answers since then have no `onay` block for a read-only check after the deploy. (1) Right after the deploy ends, hangs or loses the connection, read the product\'s live health address from this Mac (the health URL of the product\'s runbook, with its commitSha) and report the live commit SHA. (2) Add one `onay` block for the read-only server check after the deploy (the deploy log, the process list), with the words "yalnız okuma", so that an agent can look at the server when the deploy hangs.';
 // Error review of 2026-12-02 (2026-12-01): onay blocks approved running work again ("süren üç iş aynı kapsamla sürsün")
 // after the false claim that Auto review compares each step only with the newest approval. The local Auto review policy
@@ -12709,7 +12723,9 @@ export const DEPLOY_FOLLOW_NOTE = 'Composer Plus → Assistant: the user\'s newe
 const REAPPROVAL = /(?<![\p{L}\p{N}])(?:aynı\s+kapsamla\s+sürsün|süren\s[^.,;!?\n]{0,80}?(?<![\p{L}\p{N}])sürsün)(?![\p{L}\p{N}])/u;
 /** The words of `block` (an `onay` body) that approve running work again, or undefined. */
 const reapproval = (block) => { const m = REAPPROVAL.exec(block.toLocaleLowerCase('tr')); return m === null ? undefined : block.slice(m.index, m.index + m[0].length).replace(/\s+/g, ' '); };
-export const reapprovalNote = (context) => `Composer Plus → Assistant: your \`onay\` block approves running work again (${JSON.stringify(context)}). An approval stays valid for 12 hours unless a later refusal or stop word of the user, or the end of the work, ends it, so running approved work does not go into a new approval sentence. Write the block again with only the new work.`;
+// Review 1 (P3): Damon's rules still ask for a new approval after an Auto review refusal, a later stop word or 12 hours,
+// so the note names these exceptions and its last sentence is conditional.
+export const reapprovalNote = (context) => `Composer Plus → Assistant: your \`onay\` block approves running work again (${JSON.stringify(context)}). An approval stays valid for 12 hours unless a later refusal or stop word of the user, or the end of the work, ends it, so running approved work does not go into a new approval sentence. It needs a new approval only after an Auto review refusal in that chat, a later message of the user with a stop word, or when the approval is older than 12 hours. When none of these applies, write the block again with only the new work.`;
 /** `assistant`: installAssistant's handle (isOn, id, isAssistant). */
 export function installAssistantGuards(ctx, assistant) {
   const notes = new Map(); // chat id → [{seq, text, quotes?}] for the next step that has a message with text
@@ -12802,8 +12818,11 @@ export function installAssistantGuards(ctx, assistant) {
     if (at < 0 || !isDeployLine(foldDeploy(textBlocks(events[at].data?.content)))) return undefined;
     const gone = withdrawn(events.slice(from));
     if (gone(events[at].seq)) return undefined; // ponytail: a withdrawn newest line hides an older one (rare)
-    const asked = events.slice(at + 1).some((e) => e.type === 'assistant/message' && !gone(e.seq) && onayBlocks(textBlocks(e.data?.message?.content)).some((b) => READ_ONLY_BLOCK.test(b.toLocaleLowerCase('tr'))));
-    return asked ? undefined : events[at].seq;
+    // Review 1 (P4): dsh logs each note of a step as a user/message of the guard source, so after a DSH restart (empty
+    // deployNoted) a logged note after the line keeps it once.
+    const done = events.slice(at + 1).some((e) => !gone(e.seq) && ((e.type === 'assistant/message' && onayBlocks(textBlocks(e.data?.message?.content)).some((b) => READ_ONLY_BLOCK.test(b.toLocaleLowerCase('tr'))))
+      || (e.type === 'user/message' && e.data?.source?.kind === GUARD_SOURCE && textBlocks(e.data?.content).includes(DEPLOY_FOLLOW_NOTE))));
+    return done ? undefined : events[at].seq;
   };
   const deployNoted = new Map(); // chat id → seq of the deploy line whose note went out (once per deploy message)
   const reported = new Set(); // the ids of the agent reports that got the "Not verified" note (the newest 200)
@@ -12875,7 +12894,8 @@ export function installAssistantGuards(ctx, assistant) {
  * chat_send message). Error review of 2026-11-30: such chats wrote "Open item" state notes to memory, changed a file again
  * with other edits after Auto review denied its change, and ran probe scripts from ~/Library/Caches. The assistant chat,
  * the user's own turns and other chats are not changed. Each refusal is a Composer Plus denial before Auto review runs.
- * ponytail: a subagent of such a chat is not checked (its own chat id has no task). */
+ * ponytail: the other guards do not check a subagent of such a chat (its own chat id has no task); only the one file
+ * change per step rule (error review of 2026-12-02) follows a subagent to its parent's task. */
 export const DELEGATED_MEMORY_TOOLS = ['memory_remember', 'memory_forget'];
 export const DELEGATED_LOCK = `Auto review denied a change of this file in this turn. Stop this step, do not change the file in another way, and do not write the denied content to memory, a plan file or another file. Report the denial and its reason to ${ASSISTANT_NAME}.`;
 export const DELEGATED_SCRIPT = "Run no script outside the repository in this chat: write the probe as a test in the repo's own test files and run the repo's test command.";

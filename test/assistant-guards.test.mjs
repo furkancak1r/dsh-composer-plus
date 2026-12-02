@@ -642,9 +642,20 @@ await check('item 5b: the guess forms -yor olmalı, -mış olmalı, -mış olabi
   // Deontic forms, code, quotes, other words: none.
   for (const text of ['Dosya hazır olmalı.', 'Tablo dolu olmalı.', 'İki değer aynı olmalı.', 'Test ortamı hazır olmalı.', 'Komut: `servis çalışıyor olmalı`',
     'Furkan "deploy bitmiş olmalı" dedi.', '> bağlantı kopmuş olabilir\nTamam.', 'Bu olabilir.', 'Servis çalışıyor, olmalı da.', 'Dal main\'e alınmış.', 'Testler geçmiş, kanıt: npm test exit 0.',
-    'Kontrol edilmeli; sonuç olabilir mi?', '```text\nkopmuş olabilir\n```']) {
+    'Kontrol edilmeli; sonuç olabilir mi?', '```text\nkopmuş olabilir\n```',
+    // Review 1 (P3): a requirement or a precondition with a verb ("için", "önce", -madan/-meden, "kadar", "her zaman", a
+    // "Senden:" line) is no guess.
+    'Deploy için testler geçmiş olmalı.', "Main'e almadan önce review temiz geçmiş olmalı.", "Senden: SAP'de alan açılmış olmalı.",
+    'Yarın sabaha kadar yedek alınmış olmalı.', 'İzleyici her zaman çalışıyor olmalı.', "**Senden:** SAP'de alan açılmış olmalı.", 'Commit etmeden testler geçmiş olmalı.']) {
     assert.deepEqual(host.guessWords(text).words, [], `no guess: ${JSON.stringify(text)}`);
   }
+  // The guesses of 2026-11-26 and 2026-12-01 still count; a requirement word in another clause does not hide them.
+  for (const [text, word] of [['Bir olasılık var: klasör ağ paylaşımındaysa kablo çıkınca bağlantı kopmuş olabilir.', 'kopmuş olabilir'],
+    ['Kullanıcılar hâlâ 30.11 sürümünü kullanıyor olmalı.', 'kullanıyor olmalı'], ['Deploy için baktım, servis hâlâ çalışıyor olmalı.', 'çalışıyor olmalı']]) {
+    assert.ok(host.guessWords(text).words.includes(word), `still a guess: ${text}`);
+  }
+  { const big = `${'deploy için testler geçmiş olmalı, '.repeat(9000)}`; const t = performance.now(); assert.deepEqual(host.guessWords(big).words, []);
+    assert.ok(performance.now() - t < 300, `9000 requirement clauses on one line are fast (${Math.round(performance.now() - t)} ms)`); }
   say('damon', 'Kullanıcılar hâlâ 30.11 sürümünü kullanıyor olmalı.');
   assert.match(notesOf(await step('damon'))[0] ?? '', /guess word\(s\) "kullanıyor olmalı" \(/, 'the note of 2026-12-01');
   // The note is unchanged for "hazır olmalı" (READY_CLAIM) and gives no guess note.
@@ -676,9 +687,19 @@ await check('item 11: a live deploy line without a read-only check after it', as
   assert.deepEqual(notesOf(await step('damon')), [], 'once per deploy message');
   deployTurn(`Onaylıyorum: CANLI DEPLOY PROMES ${sha} SAAT 18:30`, 'Tamam, saat 18:30.');
   assert.deepEqual(notesOf(await step('damon')), [NOTE], 'with "Onaylıyorum:" and SAAT');
+  // Review 1 (P4): after a DSH restart the memory is empty; the note that dsh logged after the deploy line (a
+  // user/message of the guard source) keeps it once.
+  push('damon', 'turn/start', {}); typed('damon', `CANLI DEPLOY PROSO ${sha} ŞİMDİ`); say('damon', 'Başladı.');
+  push('damon', 'user/message', { content: [{ type: 'text', text: NOTE }], source: { kind: 'composer-plus-assistant-guard', form: 'snapshot' } });
+  say('damon', 'Tamam.'); push('damon', 'turn/end', { reason: { kind: 'completed' } });
+  assert.deepEqual(notesOf(await step('damon')), [], 'the log already has the note for this deploy line');
   // The answer asks for the read-only check: none.
   for (const reply of ["**Deploy başladı.**\n\n```onay\nOnaylıyorum: deploy bitince ProsoLocal sunucusu yalnız okuma ile kontrol edilsin (deploy logu, süreç listesi, sağlık adresi).\n```",
-    "Başladı.\n\n```onay\nOnaylıyorum: Proso sunucusunda salt okunur kontrol (deploy logu ve süreçler) yapılsın.\n```"]) {
+    "Başladı.\n\n```onay\nOnaylıyorum: Proso sunucusunda salt okunur kontrol (deploy logu ve süreçler) yapılsın.\n```",
+    // Review 1 (P4): more read-only words.
+    "Başladı.\n\n```onay\nOnaylıyorum: deploy sonrası ProsoLocal sunucusu salt okuma ile kontrol edilsin.\n```",
+    "Başladı.\n\n```onay\nOnaylıyorum: deploy sonrası sunucu sadece okuyarak kontrol edilsin.\n```",
+    "Başladı.\n\n```onay\nOnaylıyorum: deploy sonrası salt-okunur sunucu kontrolü yapılsın.\n```"]) {
     deployTurn(`CANLI DEPLOY PROSO ${sha} ŞİMDİ`, reply);
     assert.deepEqual(notesOf(await step('damon')), [], `a read-only block: ${reply.slice(-60)}`);
   }
@@ -716,7 +737,18 @@ await check('item 12: an onay block that approves running work again', async () 
     assert.equal(more, undefined, `one note: ${body}`);
     assert.equal(note, host.reapprovalNote(context), body);
     assert.match(note, /12 hours/); assert.match(note, /stop word/); assert.match(note, /end of the work/);
+    // Review 1 (P3): Damon's rules ask for a new approval after a refusal, a later stop word or 12 hours; the note says so.
+    assert.match(note, /an Auto review refusal in that chat/); assert.match(note, /a later message of the user with a stop word/); assert.match(note, /older than 12 hours/);
+    assert.match(note, /When none of these applies, write the block again with only the new work\.$/);
   }
+  // Review 1 (P3): the user typed a stop word after the first approval, so Damon's rules need a new approval of the
+  // running work. The note does not tell Damon to drop it (it names the stop word as an exception).
+  typed('damon', "Onaylıyorum: Promes dalı main'e alınsın (canlı değil).");
+  typed('damon', 'o kullanıcıları kapatmasın');
+  say('damon', "**Onay gerekiyor.**\n\n```onay\nOnaylıyorum: süren Promes işi aynı kapsamla sürsün (canlı değil).\n```");
+  { const [note] = notesOf(await step('damon'));
+    assert.match(note ?? '', /a later message of the user with a stop word/, 'the stop-word case: the note keeps the exception');
+    assert.doesNotMatch(note ?? '', /does not go into a new approval sentence\. Write the block again/, 'no unconditional order to drop it'); }
   for (const text of ['Süren işler aynı kapsamla sürsün.', "```onay\nOnaylıyorum: Promes dalı main'e alınsın (canlı değil).\n```",
     "```onay\nOnaylıyorum: süren testler bitince dal main'e alınsın (canlı değil).\n```", '```text\nOnaylıyorum: süren işler sürsün.\n```',
     "```onay\nOnaylıyorum: Promes dalı main'e alınsın (canlı değil).\n```\n\nSüren işler aynı kapsamla sürüyor."]) {
