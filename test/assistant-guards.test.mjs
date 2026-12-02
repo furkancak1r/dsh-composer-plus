@@ -21,6 +21,11 @@
 //    newest READY / NOT READY check of the chat (a tool result, a subagent notice, an agent message) says NOT READY, or
 //    no check ran: one note. "hazır değil", a READY check, code, quotes and other chats: none.
 // 10. (Error review of 2026-11-30.) An `onay` block that names a conflict ("çakışma") and a script ("betik"): one note.
+// 5b. (Error review of 2026-12-02.) The guess forms -Iyor olmalı, -mIş olmalı, -mIş olabilir; not "hazır olmalı".
+// 11. (Error review of 2026-12-02.) The user's newest typed message is the strict CANLI DEPLOY line and no answer since
+//     then has an `onay` block for a read-only check: one note at the turn end (health address, one onay block).
+// 12. (Error review of 2026-12-02.) An `onay` block that approves running work again ("aynı kapsamla sürsün", "süren …
+//     sürsün"): one note (an approval lasts 12 hours).
 // Each item prints its own line, so a red run shows which item fails.
 import assert from 'node:assert/strict';
 import './temp-home.mjs';
@@ -234,7 +239,8 @@ await check('item 5: a guess word in an answer', async () => {
   assert.deepEqual(notesOf(await step('damon', [])), [], 'a step without a message: the note waits');
   const [note, more] = notesOf(await step('damon'));
   assert.equal(more, undefined, 'one note');
-  assert.match(note, /^Composer Plus → Assistant: your last answer uses the guess word\(s\) "bir olasılık" \(.*Bir olasılık var: klasör/);
+  // Error review of 2026-12-02: "kopmuş olabilir" is a guess form too.
+  assert.match(note, /^Composer Plus → Assistant: your last answer uses the guess word\(s\) "bir olasılık", "kopmuş olabilir" \(.*Bir olasılık var: klasör/);
   assert.match(note, /Damon's rules forbid guesses: verify the claim with evidence, or write 'doğrulanmadı' and the missing evidence\. Correct the sentence in your next answer only when it gave a cause, a number or a state as a guess\.$/);
   assert.deepEqual(notesOf(await step('damon')), [], 'once');
   say('damon', 'Modeller: A tahminen 45-55 tok/s, B tahminen 30 tok/s.');
@@ -619,6 +625,105 @@ await check('item 10: an onay block that allows a script for merge conflicts', a
     assert.deepEqual(notesOf(await step('damon')), [], `no note: ${text}`);
   }
   say('s-web', "```onay\nOnaylıyorum: çakışmalar betikle çözülsün.\n```");
+  assert.deepEqual(notesOf(await step('s-web')), [], 'another chat: no note');
+});
+
+// Error review of 2026-12-02 (2026-12-01): "… yani kullanıcılar hâlâ 30.11 sürümünü kullanıyor olmalı." was a guess that
+// the guess words did not find. The epistemic forms -Iyor olmalı, -mIş olmalı and -mIş olabilir count; a deontic
+// "hazır/dolu/aynı olmalı" does not.
+await check('item 5b: the guess forms -yor olmalı, -mış olmalı, -mış olabilir', async () => {
+  await step('damon');
+  for (const [text, word] of [['Çıktıya göre canlıya geçiş adımı daha başlamadı, yani kullanıcılar hâlâ 30.11 sürümünü kullanıyor olmalı.', 'kullanıyor olmalı'],
+    ['Servis şu an çalışıyor olmalı.', 'çalışıyor olmalı'], ['Deploy çoktan bitmiş olmalı.', 'bitmiş olmalı'], ['Bağlantı kopmuş olabilir.', 'kopmuş olabilir'],
+    ['Ajan dosyayı görmüş olabilir.', 'görmüş olabilir'], ['Kayıt silinmiş olmalıdır.', 'silinmiş olmalıdır'], ['İŞ BİTMİŞ OLMALI.', 'bitmiş olmalı'],
+    ['Kullanıcı maili okumuş olabilir, bakmadım.', 'okumuş olabilir'], ['Sunucu düşmüş  olmalı', 'düşmüş olmalı']]) {
+    assert.deepEqual(host.guessWords(text).words, [word], text);
+  }
+  // Deontic forms, code, quotes, other words: none.
+  for (const text of ['Dosya hazır olmalı.', 'Tablo dolu olmalı.', 'İki değer aynı olmalı.', 'Test ortamı hazır olmalı.', 'Komut: `servis çalışıyor olmalı`',
+    'Furkan "deploy bitmiş olmalı" dedi.', '> bağlantı kopmuş olabilir\nTamam.', 'Bu olabilir.', 'Servis çalışıyor, olmalı da.', 'Dal main\'e alınmış.', 'Testler geçmiş, kanıt: npm test exit 0.',
+    'Kontrol edilmeli; sonuç olabilir mi?', '```text\nkopmuş olabilir\n```']) {
+    assert.deepEqual(host.guessWords(text).words, [], `no guess: ${JSON.stringify(text)}`);
+  }
+  say('damon', 'Kullanıcılar hâlâ 30.11 sürümünü kullanıyor olmalı.');
+  assert.match(notesOf(await step('damon'))[0] ?? '', /guess word\(s\) "kullanıyor olmalı" \(/, 'the note of 2026-12-01');
+  // The note is unchanged for "hazır olmalı" (READY_CLAIM) and gives no guess note.
+  say('damon', 'Test ortamı hazır olmalı.');
+  assert.deepEqual(notesOf(await step('damon')), [], 'a deontic "hazır olmalı": no note');
+  // A verb stem has at most 40 letters, so a giant word is no guess form and the note stays short.
+  { const big = `${'a'.repeat(300000)}ıyor olmalı`; const t = performance.now(); assert.deepEqual(host.guessWords(big).words, [], 'a 300k-letter word');
+    assert.ok(performance.now() - t < 300, `a 300k-letter word is fast (${Math.round(performance.now() - t)} ms)`); }
+  { const big = 'çalışıyor '.repeat(30000); const t = performance.now(); assert.deepEqual(host.guessWords(big).words, []);
+    assert.ok(performance.now() - t < 300, `30k -yor words without olmalı are fast (${Math.round(performance.now() - t)} ms)`); }
+});
+
+// Error review of 2026-12-02 (2026-12-01 17:26): the user typed "CANLI DEPLOY PROSOLOCAL <sha> ŞİMDİ", Damon started the
+// deploy subagent and wrote "Senden bir şey gerekmiyor." without an approval for a read-only check after the deploy. The
+// deploy hung and nobody could look at the server for 2 hours.
+await check('item 11: a live deploy line without a read-only check after it', async () => {
+  await step('damon');
+  const NOTE = host.DEPLOY_FOLLOW_NOTE;
+  assert.equal(typeof NOTE, 'string', 'index.js exports DEPLOY_FOLLOW_NOTE');
+  assert.match(NOTE, /health address/); assert.match(NOTE, /commitSha/); assert.match(NOTE, /one `onay` block/); assert.match(NOTE, /deploy log, the process list/);
+  assert.doesNotMatch(NOTE, /https?:|PROSOLOCAL|PROMES/, 'generic: no URL and no product');
+  const sha = '9de0978b36c46587a9216768ffb386647f3b99d9';
+  const deployTurn = (line, reply) => { push('damon', 'turn/start', {}); const m = typed('damon', line); say('damon', reply); push('damon', 'turn/end', { reason: { kind: 'completed' } }); return m; };
+  deployTurn(`CANLI DEPLOY PROSOLOCAL ${sha} ŞİMDİ`, '**Deploy başladı.** ProsoLocal deploy alt ajanda sürüyor.\n\nSenden bir şey gerekmiyor.');
+  assert.deepEqual(notesOf(await step('damon', [])), [], 'a step without a message: the note waits');
+  assert.deepEqual(notesOf(await step('damon')), [NOTE], '2026-12-01: no read-only check');
+  push('damon', 'turn/start', {}); push('damon', 'user/message', { content: [{ type: 'text', text: 'news' }], source: { kind: 'composer-plus-assistant-news' } });
+  say('damon', '[quiet]'); push('damon', 'turn/end', { reason: { kind: 'completed' } });
+  assert.deepEqual(notesOf(await step('damon')), [], 'once per deploy message');
+  deployTurn(`Onaylıyorum: CANLI DEPLOY PROMES ${sha} SAAT 18:30`, 'Tamam, saat 18:30.');
+  assert.deepEqual(notesOf(await step('damon')), [NOTE], 'with "Onaylıyorum:" and SAAT');
+  // The answer asks for the read-only check: none.
+  for (const reply of ["**Deploy başladı.**\n\n```onay\nOnaylıyorum: deploy bitince ProsoLocal sunucusu yalnız okuma ile kontrol edilsin (deploy logu, süreç listesi, sağlık adresi).\n```",
+    "Başladı.\n\n```onay\nOnaylıyorum: Proso sunucusunda salt okunur kontrol (deploy logu ve süreçler) yapılsın.\n```"]) {
+    deployTurn(`CANLI DEPLOY PROSO ${sha} ŞİMDİ`, reply);
+    assert.deepEqual(notesOf(await step('damon')), [], `a read-only block: ${reply.slice(-60)}`);
+  }
+  deployTurn(`CANLI DEPLOY PROSOLOCAL ${sha} ŞİMDİ`, "Başladı.\n\n```onay\nOnaylıyorum: Promes test ortamı kurulsun (canlı değil).\n```");
+  assert.deepEqual(notesOf(await step('damon')), [NOTE], 'a block without a read-only word');
+  deployTurn(`CANLI DEPLOY PROSOLOCAL ${sha} ŞİMDİ`, 'Kontrolü yalnız okuma ile yapacağım.');
+  assert.deepEqual(notesOf(await step('damon')), [NOTE], 'the words outside an onay block');
+  // Not the strict line, or not the newest typed message: none.
+  for (const line of [`CANLI DEPLOY PROSOLOCAL ${sha} ŞİMDİ: 2.19'a`, 'deploy nasıl gitti?', 'canlı deploy ne zaman?', `Furkan: "CANLI DEPLOY PROSOLOCAL ${sha} ŞİMDİ"`]) {
+    deployTurn(line, 'Tamam.');
+    assert.deepEqual(notesOf(await step('damon')), [], `not the strict line: ${line}`);
+  }
+  push('damon', 'turn/start', {}); typed('damon', `CANLI DEPLOY PROSOLOCAL ${sha} ŞİMDİ`); say('damon', 'Başladı.'); typed('damon', 'durum ne?'); say('damon', 'Sürüyor.'); push('damon', 'turn/end', { reason: { kind: 'completed' } });
+  assert.deepEqual(notesOf(await step('damon')), [], 'a later typed message');
+  for (const kind of ['composer-plus-rollback', 'dsh-rewind']) {
+    push('damon', 'turn/start', {}); const m = typed('damon', `CANLI DEPLOY PROSOLOCAL ${sha} ŞİMDİ`); say('damon', 'Başladı.');
+    push('damon', 'user/message', { content: [], source: { kind } }, { sourceEventSeqs: [m.seq] }); push('damon', 'turn/end', { reason: { kind: 'completed' } });
+    assert.deepEqual(notesOf(await step('damon')), [], `${kind}: a withdrawn deploy line`);
+  }
+  push('s-web', 'turn/start', {}); typed('s-web', `CANLI DEPLOY PROSOLOCAL ${sha} ŞİMDİ`); say('s-web', 'Başladı.'); push('s-web', 'turn/end', { reason: { kind: 'completed' } });
+  assert.deepEqual(notesOf(await step('s-web')), [], 'another chat: no note');
+});
+
+// Error review of 2026-12-02 (2026-12-01): onay blocks said "süren üç iş aynı kapsamla sürsün" after the claim that Auto
+// review compares each step only with the newest approval. The live Auto review policy says the opposite ("Never deny
+// only because the approval is not the latest human message"; an approval lasts 720 minutes).
+await check('item 12: an onay block that approves running work again', async () => {
+  await step('damon');
+  assert.equal(typeof host.reapprovalNote, 'function', 'index.js exports reapprovalNote');
+  for (const [body, context] of [["Onaylıyorum: süren üç iş aynı kapsamla sürsün, Promes dalı main'e alınsın (canlı değil).", 'süren üç iş aynı kapsamla sürsün'],
+    ["Onaylıyorum: Tether dalı main'e alınsın; süren garanti ve ProsoLocal işleri sürsün (canlı değil).", 'süren garanti ve ProsoLocal işleri sürsün'],
+    ['Onaylıyorum: Composer Plus bakımı AYNI KAPSAMLA SÜRSÜN (canlı değil).', 'AYNI KAPSAMLA SÜRSÜN']]) {
+    say('damon', `**Onay gerekiyor.**\n\n\`\`\`onay\n${body}\n\`\`\``);
+    const [note, more] = notesOf(await step('damon'));
+    assert.equal(more, undefined, `one note: ${body}`);
+    assert.equal(note, host.reapprovalNote(context), body);
+    assert.match(note, /12 hours/); assert.match(note, /stop word/); assert.match(note, /end of the work/);
+  }
+  for (const text of ['Süren işler aynı kapsamla sürsün.', "```onay\nOnaylıyorum: Promes dalı main'e alınsın (canlı değil).\n```",
+    "```onay\nOnaylıyorum: süren testler bitince dal main'e alınsın (canlı değil).\n```", '```text\nOnaylıyorum: süren işler sürsün.\n```',
+    "```onay\nOnaylıyorum: Promes dalı main'e alınsın (canlı değil).\n```\n\nSüren işler aynı kapsamla sürüyor."]) {
+    say('damon', text);
+    assert.deepEqual(notesOf(await step('damon')), [], `no note: ${JSON.stringify(text)}`);
+  }
+  say('s-web', '```onay\nOnaylıyorum: süren işler aynı kapsamla sürsün.\n```');
   assert.deepEqual(notesOf(await step('s-web')), [], 'another chat: no note');
 });
 
