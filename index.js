@@ -12508,14 +12508,16 @@ const withoutSelfQuotes = (text) => {
 // Review 2 (P4): a question ("alınmış olmalı mı?") is no guess, and "öncesi" ("Merge öncesi") is a requirement word.
 // The question check is only on the verb forms; the older guess words keep their behavior.
 // Review 3: "because" also after -DIğIm, -DIklArI, -AcAğI ("baktığım", "olmadıkları", "çalışmayacağı" için; not a word
-// that starts with "diğ", "Diğerleri için"); "ago" also after az, biraz, süre, sn, dk; "-DAn <time> önce" ("Deploy'dan 10
-// dakika önce") is "before" again, and "öncesinde" is a requirement word.
+// that starts with "diğ", "Diğerleri için", and no plural noun, "Yapılacaklar için": review 4); "ago" also after az,
+// biraz, süre, sn, dk; "-DAn <time> önce" ("Deploy'dan 10 dakika önce") is "before" again, and "öncesinde" is a
+// requirement word.
 // ponytail: a requirement in other words ("geçmiş olmalı ki deploy başlasın", "sonrası") still counts; "-Iyor olabilir",
 // "-mIş gibi", a question with a longer particle ("olmalı mıydı") do not; "şu ana kadar" and "zaten az önce" (any word
-// that ends in -dAn/-tAn before the time) still hide a guess. The note is only advice.
+// that ends in -dAn/-tAn before the time) still hide a guess; "geleceği için" (a noun) and "Deploy'dan en az 1 saat önce"
+// (the -dAn word three words back) count wrong. The note is only advice.
 const GUESS_LIST = String.raw`(büyük\s+olasılıkla|büyük\s+ihtimalle|bir\s+olasılık|olasılıkla|ihtimalle|muhtemelen|tahminen|sanırım|galiba|\p{L}{1,40}(?:[ıiuü]yor\s+olmalı(?:dır)?|m[ıiuü]ş\s+(?:olmalı(?:dır)?|olabilir))(?!\s+m[ıiuü](?![\p{L}\p{N}])))`;
 const GUESS_FORM = /\solmalı/u; // a match of GUESS_LIST that can be a requirement (an "olmalı" verb form)
-const REQUIREMENT = /(?<![\p{L}\p{N}])(?:(?<!\p{L}(?:[dt][ıiuü]|c[ae])(?:ğ|kl[ae]r)\p{L}{0,7}\s+)için|(?<!(?<![dt][ae]n\s+(?:\S+\s+)?)(?<![\p{L}\p{N}])(?:saniye|dakika|saat|gün|hafta|ay|yıl|sn|dk|az|biraz|süre)(?:lar|ler)?\s+)önce|önce(?:den|si\p{L}*)|kadar|her\s+zaman)(?![\p{L}\p{N}])|\p{L}m[ae]d[ae]n(?![\p{L}\p{N}])/u;
+const REQUIREMENT = /(?<![\p{L}\p{N}])(?:(?<!\p{L}(?:[dt][ıiuü]|c[ae])(?:ğ|kl[ae]r[ıi])\p{L}{0,7}\s+)için|(?<!(?<![dt][ae]n\s+(?:\S+\s+)?)(?<![\p{L}\p{N}])(?:saniye|dakika|saat|gün|hafta|ay|yıl|sn|dk|az|biraz|süre)(?:lar|ler)?\s+)önce|önce(?:den|si\p{L}*)|kadar|her\s+zaman)(?![\p{L}\p{N}])|\p{L}m[ae]d[ae]n(?![\p{L}\p{N}])/u;
 const GUESS_LOOSE = new RegExp(String.raw`(?<![\p{L}\p{N}])${GUESS_LIST}(?![\p{L}\p{N}])`, 'u'); // the cheap test
 // The same, not joined by . _ / - to another token (a file name, a slug, a path: "muhtemelen.md", "büyük-olasılıkla-x").
 const GUESS_WORDS = new RegExp(String.raw`(?<![\p{L}\p{N}])(?<![\p{L}\p{N}_][._/-])${GUESS_LIST}(?![\p{L}\p{N}])(?![._/-][\p{L}\p{N}_])`, 'gu');

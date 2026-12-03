@@ -670,7 +670,9 @@ await check('item 5b: the guess forms -yor olmalı, -mış olmalı, -mış olabi
     'Merge öncesi testler geçmiş olmalı.', 'Yedek 10 dakika önceden alınmış olmalı.', 'Bunun için testler geçmiş olmalı.',
     // Review 3 (P4): "-DAn <time> önce" means "before" (a requirement), "öncesinde" too; "diğerleri için" is no -DIğI.
     "Deploy'dan 10 dakika önce yedek alınmış olmalı.", 'Canlıya geçişten 1 gün önce testler geçmiş olmalı.', "Deploy'dan az önce yedek alınmış olmalı.",
-    'Deploy öncesinde testler geçmiş olmalı.', 'Diğerleri için testler geçmiş olmalı.']) {
+    'Deploy öncesinde testler geçmiş olmalı.', 'Diğerleri için testler geçmiş olmalı.',
+    // Review 4 (P4): a plural noun (-AcAklAr, -klAr) before "için" is a purpose, not "because".
+    'Yapılacaklar için onay alınmış olmalı.', 'Silinecekler için yedek alınmış olmalı.', 'Artıklar için temizlik yapılmış olmalı.']) {
     assert.deepEqual(host.guessWords(text).words, [], `no guess: ${JSON.stringify(text)}`);
   }
   { const big = `${'deploy için testler geçmiş olmalı, '.repeat(9000)}`; const t = performance.now(); assert.deepEqual(host.guessWords(big).words, []);

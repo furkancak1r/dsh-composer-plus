@@ -187,6 +187,19 @@ Fixed on this branch (no new review round: the round had no P0/P1/P2):
     - Probe (node -e, DSH_HOME below .agents/, removed): 13 sentences as expected; 200k-400k character lines 10-19 ms.
   - Review 3 had no P1/P2: its P3/P4 are fixed, the tests run, and the merge follows (task rule step 3).
   - Not verified: the 13 translated `how` texts (not changed by the G1 fixes; only `llms` names these rules).
+  - cdff1613 (review-3 fixes and this record): `npm test` exit 0; pushed; branch CI run 47176118259 success.
+  - Review round 4 (review-guard-r4, separate subagent, on cdff1613, the owner's final round before the merge): P0 0,
+    P1 0, P2 0, P3 0, P4 1. The five owner sentences behave as asked (49 probe sentences); guessWords linear on 0.4-4.2 MB
+    lines; G4(b) no false deny for git status, git log, npm test, gh run list, node --check, read-only SQL; fork rows pass.
+    - P4 (fixed in the next commit): the "because" lookbehind `kl[ae]r` also matched plural nouns ("Yapılacaklar için",
+      "Silinecekler için", "Artıklar için"), a false note that cdff1613 added. Now `kl[ae]r[ıi]` (possessive needed).
+      Rows in item 5b (red before the fix: "Yapılacaklar için onay alınmış olmalı."). Probe: "olmadıkları",
+      "yapamadıkları", "çalışmayacakları", "başlamadığı" için still give the note. The ponytail line names two more
+      phrases from the reviewer ("geleceği için", "Deploy'dan en az 1 saat önce").
+  - Round 4 has no P0-P3; its P4 is fixed; the tests run; merge into main follows (task rule step 3).
+  - Last passing (tree of the review-4 fix commit): `node scripts/build-docs.mjs --check` "docs check passed (15 files)";
+    `npm test` exit 0. Open steps: push the branch, branch CI, merge --no-ff into main in .worktrees/main-merge-1202,
+    `npm test` on merged main, push main, main CI, remove the temporary worktree. No commit on this branch after the merge.
 
 ## Not verified
 - Which agent sent the three edit calls of 2026-12-01 17:50 and 20:09 (a branch chat or a subagent of Damon): not in
