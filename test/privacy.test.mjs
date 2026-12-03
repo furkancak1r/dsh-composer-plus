@@ -1,0 +1,245 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {
+  trLower,
+  trUpper,
+  matchCase,
+  soundClass,
+  isValidTckn,
+  generateFakeTckn,
+  isValidVkn,
+  generateFakeVkn,
+  isValidIban,
+  generateFakeIban,
+  isValidLuhn,
+  generateFakeCard,
+  hasErpContext,
+  detectPii,
+  hasHardPiiLeak,
+  PrivacyVault,
+  VaultManager,
+} from '../privacy.mjs';
+import { PrivacySidecar } from '../privacy-sidecar.mjs';
+
+test('Turkish case folding and 12 sound classes', () => {
+  assert.equal(trLower('İSTANBUL IĞDIR'), 'istanbul ığdır');
+  assert.equal(trUpper('istanbul ığdır'), 'İSTANBUL IĞDIR');
+  assert.equal(matchCase('VELİ AYDIN', 'ali yılmaz'), 'ALİ YILMAZ');
+  assert.equal(matchCase('Veli AYDIN', 'ali yılmaz'), 'Ali YILMAZ');
+  assert.equal(soundClass('Ahmet'), 'ei:hard');
+  assert.equal(soundClass('Kemal', 'e'), 'ei:soft');
+  assert.equal(soundClass('Özgür'), 'ou_front:soft');
+  assert.equal(soundClass('Derya'), 'ai:vowel');
+});
+
+test('TCKN, VKN, IBAN (18 countries), and Luhn validators + fake generators', () => {
+  for (let i = 1; i <= 5; i++) {
+    const tckn = generateFakeTckn(i);
+    assert.equal(isValidTckn(tckn), true, `fake TCKN ${tckn} must be valid`);
+    const vkn = generateFakeVkn(i);
+    assert.equal(isValidVkn(vkn), true, `fake VKN ${vkn} must be valid`);
+    const trIban = generateFakeIban(i, 'TR', true);
+    assert.equal(isValidIban(trIban), true, `fake TR IBAN ${trIban} must be valid`);
+    const deIban = generateFakeIban(i, 'DE', false);
+    assert.equal(isValidIban(deIban), true, `fake DE IBAN ${deIban} must be valid`);
+    const card = generateFakeCard(i, ' ');
+    assert.equal(isValidLuhn(card), true, `fake card ${card} must be valid`);
+  }
+  assert.equal(isValidTckn('10000000146'), true);
+  assert.equal(isValidTckn('10000000147'), false);
+  assert.equal(isValidIban('TR33 0006 1005 1978 6457 8413 26'), true);
+  assert.equal(isValidIban('TR00 0006 1005 1978 6457 8413 26'), false);
+});
+
+test('Single unified smart profile: flashlight query stays open, ERP/SAP context auto-activates', () => {
+  const flashlight = 'El feneri araştırıyorum: Nitecore P20iX 4000 lümen taktik modelinden daha güçlü bir alternatif önerir misin?';
+  assert.equal(hasErpContext(flashlight), false);
+  const v = new PrivacyVault();
+  const r1 = v.mask(flashlight);
+  assert.equal(r1.usedBusiness, false);
+  assert.equal(r1.mappings.length, 0);
+  assert.equal(r1.maskedText, flashlight);
+
+  const erpMsg =
+    'SAP ekranında Sipariş No: SS991002, İş Emri No: 812345, Ürün Kodu: XX11.9988776655, ' +
+    'Ürün Tanımı: ATLAS V3 DP KAPALI KASA 40 120 500 satırını incele.';
+  assert.equal(hasErpContext(erpMsg), true);
+  const r2 = v.mask(erpMsg);
+  assert.equal(r2.usedBusiness, true);
+  assert.ok(!r2.maskedText.includes('SS991002'));
+  assert.ok(!r2.maskedText.includes('812345'));
+  assert.ok(!r2.maskedText.includes('XX11.9988776655'));
+  assert.ok(!r2.maskedText.includes('ATLAS V3'));
+
+  // Follow-up turn without ERP keywords still maps the same product code consistently
+  const turn2 = 'Peki XX11.9988776655 için stok durumu nedir?';
+  const r3 = v.mask(turn2);
+  const codeFake = r2.mappings.find((m) => m.original === 'XX11.9988776655')?.fake;
+  assert.ok(codeFake);
+  assert.ok(r3.maskedText.includes(codeFake));
+  assert.ok(!r3.maskedText.includes('XX11.9988776655'));
+
+  // AI reply round-trip restores exact real codes
+  const aiReply = `${codeFake} ürünü ve ${r2.mappings.find((m) => m.original === 'SS991002')?.fake} siparişi kontrol edildi.`;
+  const restored = v.unmask(aiReply);
+  assert.ok(restored.includes('XX11.9988776655'));
+  assert.ok(restored.includes('SS991002'));
+});
+
+test('Multi-turn Turkish person/org/PII masking, suffix preservation, and atomic unmask', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-priv-test-'));
+  try {
+    const mgr = new VaultManager(dir);
+    const v = mgr.get('chat-1');
+    const msg1 =
+      'Sayın Ahmet Yılmaz, TCKN 10000000146, VKN: 1234567890, ' +
+      'IBAN TR33 0006 1005 1978 6457 8413 26, e-posta ahmet@firma.com.tr, ' +
+      'telefon 0532 111 22 33 ve Yıldız Makine San. ve Tic. A.Ş. adına ödeme yaptı.';
+    const m1 = v.mask(msg1);
+    assert.ok(!m1.maskedText.includes('Ahmet'));
+    assert.ok(!m1.maskedText.includes('Yılmaz'));
+    assert.ok(!m1.maskedText.includes('10000000146'));
+    assert.ok(!m1.maskedText.includes('TR33 0006'));
+    assert.ok(!m1.maskedText.includes('ahmet@firma.com.tr'));
+    assert.ok(!m1.maskedText.includes('0532 111 22 33'));
+    assert.ok(!m1.maskedText.includes('Yıldız Makine'));
+
+    // Reload from disk in a fresh VaultManager (restart persistence)
+    const mgr2 = new VaultManager(dir);
+    mgr2.linkChild('subagent-9', 'chat-1');
+    const vSub = mgr2.get('subagent-9');
+    const m2 = vSub.mask("Ahmet'ten gelen maili kontrol et.");
+    const fakeFirst = m1.mappings.find((x) => x.label === 'PERSON')?.fake.split(' ')[0];
+    assert.ok(fakeFirst);
+    assert.ok(m2.maskedText.includes(`${fakeFirst}'ten`));
+
+    const restored = vSub.unmask(`${fakeFirst}'ten yanıt geldi ve A. ${m1.mappings.find((x) => x.label === 'PERSON').fake.split(' ')[1]} onayladı.`);
+    assert.ok(restored.includes("Ahmet'ten"));
+    assert.ok(restored.includes('A. Yılmaz'));
+
+    // File permissions 0600 on Unix
+    if (process.platform !== 'win32') {
+      const mode = fs.statSync(mgr2.vaultPath('chat-1')).mode & 0o777;
+      assert.equal(mode, 0o600);
+    }
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Preview dry-run, 1-click exclude, custom include, and MCP JSON/table masking', () => {
+  const v = new PrivacyVault();
+  const sample = 'SAP Ürün Kodu: XX11.9988776655 ve Ürün Tanımı: ATLAS V3 KAPALI KASA';
+  const prev = v.preview(sample);
+  assert.ok(prev.mappings.length >= 2);
+  // Preview must NOT pollute the vault
+  assert.equal(v.snapshot().count, 0);
+
+  // Exclude product description so AI can research it openly
+  v.addExclude('ATLAS V3 KAPALI KASA');
+  const afterEx = v.mask(sample);
+  assert.ok(!afterEx.maskedText.includes('XX11.9988776655'));
+  assert.ok(afterEx.maskedText.includes('ATLAS V3 KAPALI KASA'));
+
+  // Custom include forces masking of arbitrary secret project codename
+  v.addInclude('ProjeKuzey');
+  const incRes = v.mask('ProjeKuzey için toplantı yapalım.');
+  assert.ok(!incRes.maskedText.includes('ProjeKuzey'));
+  assert.equal(v.unmask(incRes.maskedText), 'ProjeKuzey için toplantı yapalım.');
+
+  // Structured SAP JSON + Markdown table output from MCP
+  const sapJson = '{"ItemCode":"XX99.00012345","ItemName":"DELTA COOLER 900","CardName":"Kuzey Market A.Ş.","E_Mail":"satis@kuzeymarket.com.tr"}';
+  const jRes = v.mask(sapJson, { forceBusiness: true });
+  assert.ok(!jRes.maskedText.includes('XX99.00012345'));
+  assert.ok(!jRes.maskedText.includes('DELTA COOLER 900'));
+  assert.ok(!jRes.maskedText.includes('Kuzey Market'));
+  assert.ok(!jRes.maskedText.includes('satis@kuzeymarket.com.tr'));
+  assert.equal(v.unmask(jRes.maskedText), sapJson);
+
+  const mdTable = [
+    '| İŞ EMRİ NO | ROTA | ÜRÜN | PROJE | MİKTAR |',
+    '| --- | --- | --- | --- | --- |',
+    '| 812345 | ELEKTRİK MONTAJ | XX11.9988776655 | SS991001 | 3 |',
+  ].join('\n');
+  const tRes = v.mask(mdTable);
+  assert.ok(!tRes.maskedText.includes('812345'));
+  assert.ok(!tRes.maskedText.includes('ELEKTRİK MONTAJ'));
+  assert.ok(!tRes.maskedText.includes('SS991001'));
+  assert.ok(tRes.maskedText.includes('| 3 |'));
+});
+
+test('hasHardPiiLeak catches raw secrets/TCKN/IBAN/email while ignoring vault fakes', () => {
+  const v = new PrivacyVault();
+  const masked = v.mask('TCKN 10000000146, mail test@corp.com, key sk-proj-abcdefghijklmnopqrstuvwxyz123456');
+  assert.equal(v.hasHardLeak(masked.maskedText), null);
+  assert.equal(hasHardPiiLeak('raw key sk-proj-abcdefghijklmnopqrstuvwxyz123456')?.label, 'SECRET');
+  assert.equal(hasHardPiiLeak('raw tckn 10000000146')?.label, 'TCKN');
+  assert.equal(hasHardPiiLeak('raw email ali@realcompany.com')?.label, 'EMAIL');
+  assert.equal(hasHardPiiLeak('safe email kullanici1@ornek1.test'), null);
+});
+
+test('PrivacySidecar JSON-RPC health, detect, maskImage, timeout, and crash recovery', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-priv-sc-'));
+  const mockWorker = path.join(dir, 'mock-worker.mjs');
+  fs.writeFileSync(
+    mockWorker,
+    `
+    import readline from 'node:readline';
+    const rl = readline.createInterface({ input: process.stdin });
+    rl.on('line', (line) => {
+      const req = JSON.parse(line);
+      if (req.method === 'health') {
+        process.stdout.write(JSON.stringify({ id: req.id, result: { ok: true, nerReady: true, ocrReady: true, device: 'cpu' } }) + '\\n');
+      } else if (req.method === 'detect') {
+        const idx = req.params.text.indexOf('Caner');
+        const spans = idx >= 0 ? [{ start: idx, end: idx + 5, label: 'PERSON', text: 'Caner', suffix: '', source: 'mock' }] : [];
+        process.stdout.write(JSON.stringify({ id: req.id, result: { ok: true, spans } }) + '\\n');
+      } else if (req.method === 'mask_image') {
+        process.stdout.write(JSON.stringify({ id: req.id, result: { ok: true, maskedBase64: 'iVBORw0KGgo=', mimeType: 'image/png', mappings: [{ label: 'PERSON', original: 'DENİZ KAYA', fake: 'MERVE AYDIN' }], redactionCount: 1, warnings: [], elapsedMs: 12 } }) + '\\n');
+      } else if (req.method === 'hang') {
+        // intentionally never respond
+      } else if (req.method === 'crash') {
+        process.exit(1);
+      }
+    });
+    `,
+    'utf8',
+  );
+
+  const sc = new PrivacySidecar({
+    command: process.execPath,
+    args: [mockWorker],
+    requestTimeoutMs: 400,
+    imageTimeoutMs: 400,
+  });
+
+  try {
+    const h = await sc.health();
+    assert.equal(h.ok, true);
+    assert.equal(h.nerReady, true);
+
+    const spans = await sc.detect('Merhaba Caner nasılsın?');
+    assert.equal(spans.length, 1);
+    assert.equal(spans[0].text, 'Caner');
+
+    const img = await sc.maskImage({ base64: 'AAAA', mimeType: 'image/png' });
+    assert.equal(img.ok, true);
+    assert.equal(img.mappings[0].fake, 'MERVE AYDIN');
+
+    await assert.rejects(() => sc.request('hang', {}, 120), /timeout/i);
+    assert.equal(sc.status().healthy, false);
+
+    await assert.rejects(() => sc.request('crash', {}, 500), /exited/i);
+    assert.equal(sc.status().running, false);
+
+    // Restart cleanly
+    const h2 = await sc.restart();
+    assert.equal(h2.ok, true);
+  } finally {
+    sc.dispose();
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
