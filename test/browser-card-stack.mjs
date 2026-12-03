@@ -290,7 +290,7 @@ try {
       const card = dlg.locator('[data-decision]');
       await until(async () => (await card.innerText()).includes(DECISIONS[0][0]), 'the first decision card');
       assert.equal((await dlg.locator('[data-dc-progress]').innerText()).trim(), `1 / ${DECISIONS.length}`);
-      assert.deepEqual(await dlg.locator('button[data-option]').evaluateAll((els) => els.map((b) => b.innerText.replace(/\s+/g, ' ').trim())), ['1 Kısa şablon Önerilen', '2 Uzun şablon', '3 Bu hafta gönderme']);
+      assert.deepEqual(await dlg.locator('button[data-option]').evaluateAll((els) => els.map((b) => b.innerText.replace(/\s+/g, ' ').trim())), ['1 Kısa şablon Önerilen', '2 Uzun şablon', '3 Gelecek hafta gitsin']);
       assert.equal(await page.evaluate(() => document.activeElement?.hasAttribute('data-dc-focus')), true, 'the focus is in the dialog (the question)');
       // Gönder is on, the recommended option is preselected (Furkan, 2026-11-26: "gönder pasif olmasın").
       const sendBtn = dlg.locator('[data-dc="send"]');
@@ -397,38 +397,71 @@ try {
       assert.match(await peek.locator('[data-decision]').innerText(), /yeni rapor bugün mü gitsin|toplantı yarın mı olsun/);
       await page.keyboard.press('Escape'); await until(async () => (await peek.count()) === 0, 'Esc closes it');
       note('11: a new decision opened the dialog by itself (no backdrop, the focus stayed in the message box, the typed text stayed there); Esc closed it; not again for the same decision; not with a draft, then with an empty box');
-      // 12. Get suggestions (Furkan, 2026-11-27): the row under the cards; a click asks Damon with a hidden note (no chat
-      // message), the row waits with a loading line, Damon's subagent runs, then the cards (the demo's SUGGESTIONS, the
-      // approval one left out); one click sends "Öneri: <title> — <text>" once as the user's message; the chat stays quiet
-      // (no reply card or chat row for the two turns).
-      // SUGGEST_SHOTS=<folder> writes the four pictures of this step.
+      // 12. Get suggestions (Furkan, 2026-11-27; moved on 2026-12-03: "sağ panelde kararlar yazan kısmın altına taşımak
+      // istiyorum pop-up içinde yer almasın"): the button is in the panel right under the Kararlar button (on screen and
+      // the next Tab stop), also in a narrow window; a folded panel hides it; the Kararlar dialog has no such button. A
+      // click asks Damon with a hidden note (no chat message), the panel waits with a loading line, Damon's subagent runs,
+      // then the cards show in the Kararlar dialog (the demo's SUGGESTIONS, the approval one left out); one click sends
+      // "Öneri: <title> — <text>" once as the user's message; the chat stays quiet (no reply card or chat row for the two
+      // turns). SUGGEST_SHOTS=<folder> writes the pictures of this step (the first two at 1440 px: the panel, the dialog).
       const sgShot = async (name) => {
         if (!process.env.SUGGEST_SHOTS || index !== 0) return;
         const path = join(process.env.SUGGEST_SHOTS, `${name}.png`); await page.screenshot({ path }); console.log(`  ${path}`);
       };
+      await page.setViewportSize({ width: 1440, height: 900 }); await pause(300);
+      const sgBtn = stack.locator('[data-composer-plus-suggest]');
+      await sgBtn.waitFor({ timeout: 5000 });
+      assert.match(await sgBtn.innerText(), /Öneri getir/, 'the button in the panel');
+      const under = () => stack.evaluate((el) => {
+        const d = el.querySelector('button.cp-dc-open'); const s = el.querySelector('[data-composer-plus-suggest]'); const buttons = [...el.querySelectorAll('button')];
+        const a = d.getBoundingClientRect(); const b = s.getBoundingClientRect();
+        return { next: buttons.indexOf(s) === buttons.indexOf(d) + 1, section: d.closest('section') === s.closest('section'), below: b.top >= a.bottom - 1 && b.top - a.bottom < 8, left: Math.abs(a.left - b.left) < 2 };
+      });
+      assert.deepEqual(await under(), { next: true, section: true, below: true, left: true }, 'right under the Kararlar button');
+      assert.ok((await stack.locator('.cp-sg-line').boundingBox()).height <= 1, 'the empty live line takes no room');
+      await decide.focus(); await page.keyboard.press('Tab');
+      assert.equal(await page.evaluate(() => document.activeElement?.hasAttribute('data-composer-plus-suggest') === true), true, 'Tab: the next stop after the Kararlar button');
+      await page.evaluate(() => document.activeElement?.blur?.()); // the picture without the focus ring
+      await sgBtn.scrollIntoViewIfNeeded(); await page.mouse.move(5, 5); await pause(400); await sgShot('oneri-1-panel-1440');
       await decide.click(); await dlg.waitFor({ timeout: 10000 });
-      const sgRow = dlg.locator('[data-dc="suggest"]');
-      await sgRow.waitFor({ timeout: 5000 });
-      assert.match(await sgRow.innerText(), /Öneri getir/, 'the row');
-      assert.equal(await dlg.evaluate((d) => { const row = d.querySelector('[data-dc="suggest"]'); const cardEl = d.querySelector('[data-decision]'); return cardEl === null || (cardEl.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0; }), true, 'under the decision card');
-      await sgRow.scrollIntoViewIfNeeded(); await page.mouse.move(5, 5); await pause(400); await sgShot('oneri-1-satir');
+      assert.equal(await dlg.locator('[data-dc="suggest"]').count(), 0, 'no Get suggestions button in the dialog');
+      assert.equal(await dlg.getByText('Öneri getir').count(), 0, 'the dialog does not say "Öneri getir"');
+      await page.mouse.move(5, 5); await pause(400); await sgShot('oneri-2-pencere-1440');
+      await page.keyboard.press('Escape'); await until(async () => (await dlg.count()) === 0, 'Esc closes it');
+      // Narrow (above the chat, below 1000 px) and folded.
+      await page.setViewportSize({ width: 900, height: 770 }); await pause(300);
+      await sgBtn.scrollIntoViewIfNeeded();
+      assert.equal(await sgBtn.isVisible(), true, '900 px: the button shows');
+      assert.deepEqual([...await flatFaults(page), ...await topFaults(page, sessionId)], [], '900 px with the button: flat, no sideways scroll');
+      assert.deepEqual(await under(), { next: true, section: true, below: true, left: true }, '900 px: still right under the Kararlar button');
+      const head12 = stack.locator('.cp-td-head'); await head12.click();
+      await until(async () => (await stack.getAttribute('data-open')) === 'false', 'folded');
+      assert.equal(await sgBtn.count(), 0, 'a folded panel: no button');
+      await head12.click(); await until(async () => (await stack.getAttribute('data-open')) === 'true', 'open again');
+      await page.setViewportSize({ width: 1440, height: 900 }); await pause(300);
       const before12 = calls.length;
       // The loading line shows while Damon works (the demo's subagent ends at once, so hold the first model call a moment).
       model.hold = 2500;
-      await sgRow.click();
-      await until(async () => (await dlg.locator('[data-dc-suggest-state="loading"]').count()) === 1, 'the loading line', 5000);
-      assert.match(await dlg.locator('[data-dc-suggest-state="loading"]').innerText(), /Damon öneri hazırlıyor/);
-      assert.equal(await sgRow.getAttribute('aria-disabled'), 'true', 'the row waits');
-      await page.mouse.move(5, 5); await pause(300); await sgShot('oneri-2-yukleniyor');
+      await sgBtn.click();
+      const sgLoading = stack.locator('[data-suggest-state="loading"]');
+      await until(async () => (await sgLoading.count()) === 1 && /Damon öneri hazırlıyor/.test(await sgLoading.innerText()), 'the loading line in the panel', 5000);
+      assert.equal(await sgBtn.getAttribute('aria-disabled'), 'true', 'the button waits');
+      await sgBtn.scrollIntoViewIfNeeded(); await page.mouse.move(5, 5); await pause(300); await sgShot('oneri-3-yukleniyor');
       model.hold = 0;
+      await until(async () => /Yeni öneri getir/.test(await sgBtn.innerText()), 'the cards came: the button asks for new ones', 60000);
+      assert.equal(await sgLoading.count(), 0, 'the loading line goes');
+      assert.match(await stack.locator('[data-suggest-state="done"]').innerText(), /^Hazırlandı: /, 'the live line says that the cards came');
+      await decide.click(); await dlg.waitFor({ timeout: 10000 });
       const sgCards = dlg.locator('button[data-suggestion]');
-      await until(async () => (await sgCards.count()) === 3, 'the suggestion cards (the approval card left out)', 60000);
-      assert.equal(await dlg.locator('[data-dc-suggest-state="loading"]').count(), 0, 'the loading line goes');
+      await until(async () => (await sgCards.count()) === 3, 'the suggestion cards in the dialog (the approval card left out)', 10000);
+      assert.equal(await dlg.locator('[data-dc="suggest"]').count(), 0, 'still no Get suggestions button in the dialog');
       assert.match(await sgCards.nth(0).innerText(), /acme-web[\s\S]*Deploy öncesi duman testi[\s\S]*Neden: [\s\S]*Kaynak: Hafıza: acme-web deploy notları/);
       assert.match(await sgCards.nth(2).innerText(), /doğrulanmadı/, 'the not verified tag');
       assert.equal(await dlg.getByText('Onaylıyorum: acme-web canlıya alınsın').count(), 0, 'an approval never shows as a card');
-      assert.equal(calls.slice(before12).some((c) => c.mine && /^Öneri getir|Get suggestions/.test(c.newest)), false, 'the click sent no chat message');
-      await sgCards.nth(0).scrollIntoViewIfNeeded(); await page.mouse.move(5, 5); await pause(400); await sgShot('oneri-3-kartlar');
+      // No `c.mine` here (review 3): the guard's "Task discipline:" note follows each user message, so `mine` is false
+      // for a real chat message; the fake model's `newest` already leaves out the hidden note ("[Composer Plus →").
+      assert.equal(calls.slice(before12).some((c) => /öneri getir|get suggestions/i.test(c.newest)), false, 'the click sent no chat message');
+      await sgCards.nth(0).scrollIntoViewIfNeeded(); await page.mouse.move(5, 5); await pause(400); await sgShot('oneri-4-kartlar');
       const before12b = calls.length;
       await pause(500); await sgCards.nth(0).click(); await sgCards.nth(0).click({ timeout: 300 }).catch(() => {});
       const want12 = 'Öneri: Deploy öncesi duman testi — Deploy betiği canlıya geçmeden önce giriş sayfasını ve ödeme adımını açsın. Biri açılmazsa deploy dursun.';
@@ -450,8 +483,8 @@ try {
         return a < 0 || b < 0 ? `not found (${a}, ${b})` : rows.slice(a + 1, b).map((r) => r.textContent.trim().slice(0, 80));
       }, [sessionId, `DEMO-DECISION-NEW ${NEW2}`, want12]);
       assert.deepEqual(between, [], 'the request turns left no visible chat row');
-      await chat.getByText(want12).last().scrollIntoViewIfNeeded(); await page.mouse.move(5, 5); await pause(500); await sgShot('oneri-4-sohbette');
-      note('12: Get suggestions: the row under the cards, a loading line while Damon works, the cards (the approval one left out, "doğrulanmadı" tag); one click sent "Öneri: … — …" once as the user\'s message; the request turns stayed quiet');
+      await chat.getByText(want12).last().scrollIntoViewIfNeeded(); await page.mouse.move(5, 5); await pause(500); await sgShot('oneri-5-sohbette');
+      note('12: Get suggestions: the button right under the Kararlar button (on screen, Tab order, 900 px; folded: gone), none in the dialog; a loading line in the panel while Damon works, the cards in the dialog (the approval one left out, "doğrulanmadı" tag); one click sent "Öneri: … — …" once as the user\'s message; the request turns stayed quiet');
       assert.deepEqual(errors, [], 'no page errors');
       passed = true; console.log(`PASS dsh ${version}`);
     } finally {
