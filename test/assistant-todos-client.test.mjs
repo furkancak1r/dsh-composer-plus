@@ -581,6 +581,9 @@ const groupBtn = (tr, g) => find(tr, (n) => n.t === 'button' && n.p['data-group'
     assert.match(text(b), /suggest\.row/, 'its text: suggest.row (Öneri getir)'); assert.equal(b.p.title, 'suggest.rowHint:{"name":"Damon"}', 'the tooltip of the old row');
     assert.equal(b.p['aria-disabled'], false); assert.equal(b.p['aria-busy'], false);
     assert.doesNotMatch(b.p.className, /cp-dc-open/, 'not the Kararlar button\'s class');
+    const doneLine = (t2) => find(t2, (n) => n.p?.['data-suggest-state'] === 'done');
+    assert.equal(doneLine(tr).length, 0, 'nothing asked (as after a reload): no "came" line');
+    assert.match(find(tr, (n) => n.t === 'style')[0].c[0], /\.cp-td-group:hover:not\(\[aria-disabled="true"\]\)/, 'no hover on the waiting button');
     const p0 = posts.length;
     b.p.onClick(); await tick(); tr = panel(); b = sgBtn(tr);
     assert.deepEqual(posts.slice(p0), [{ sessionId: 's-assistant', action: 'suggest' }], 'a click sends the same request as the old row: one POST, action suggest');
@@ -604,12 +607,16 @@ const groupBtn = (tr, g) => find(tr, (n) => n.t === 'button' && n.p['data-group'
     // A refused request: the reason under the button.
     sgFail = 'the assistant chat is not available'; sgBtn(panel()).p.onClick(); await tick(); sgFail = null; tr = panel();
     assert.equal(text(find(tr, (n) => n.p?.['data-suggest-state'] === 'error')[0]), 'suggest.failed:{"error":"the assistant chat is not available"}', 'a refused request says why');
+    assert.equal(doneLine(tr).length, 0, 'an error: no "came" line');
     // Folded: the button goes with the list.
     find(tr, (n) => n.t === 'button' && n.p.className === 'cp-td-head')[0].p.onClick(); tr = panel();
     assert.equal(sgBtn(tr), undefined, 'a folded panel: no button'); find(tr, (n) => n.t === 'button' && n.p.className === 'cp-td-head')[0].p.onClick(); tr = panel();
     // End with a finished request and no cards (the later checks count the panel's alert lines).
-    await panelProps.store.askSuggest('s-assistant'); suggestCards = { at: sgAskedAt + 1, items: [] }; sgAskedAt = null; await panelProps.store.load('s-assistant');
+    await new Promise((r) => setTimeout(r, 5)); await panelProps.store.askSuggest('s-assistant'); tr = panel();
+    assert.equal(doneLine(tr).length, 0, 'old cards while a new request waits: no "came" line');
+    suggestCards = { at: sgAskedAt + 1, items: [] }; sgAskedAt = null; await panelProps.store.load('s-assistant');
     assert.equal(panelProps.store.of('s-assistant').sgAsk.state, 'done');
+    tr = panel(); assert.equal(doneLine(tr).length, 0, 'done without a card that can show: no "came" line');
     suggestCards = undefined; await panelProps.store.load('s-assistant'); tr = panel();
   }
   // Sorun: "Damon'a sor" writes the card's data into the composer (nothing sent).

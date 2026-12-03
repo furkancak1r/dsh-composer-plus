@@ -5532,7 +5532,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
         React.createElement('span', null, t(sgAgain ? 'suggest.again' : 'suggest.row'))),
         // One live region (empty while nothing waits or came), as the dialog's "Gönderildi" line.
         React.createElement('p', { key: 'suggest-wait', className: 'cp-st-note cp-sg-line', role: 'status', 'data-suggest-state': sgWait ? 'loading' : sgReady ? 'done' : '' },
-          sgWait ? t('suggest.loading', { name }) : sgReady ? t('suggest.when', { when: boardWhen(state.suggest.at, lang) }) : ''),
+          sgWait ? t('suggest.loading', { name }) : sgReady ? t('suggest.when', { when: clockText(state.suggest.at, lang) }) : ''), // a clock time: a live region must not change each minute (review 2)
         state.sgAsk?.state === 'late' ? React.createElement('p', { key: 'suggest-late', className: 'cp-td-err', role: 'alert', 'data-suggest-state': 'late' }, t('suggest.late'))
           : state.sgAsk?.state === 'error' ? React.createElement('p', { key: 'suggest-error', className: 'cp-td-err', role: 'alert', 'data-suggest-state': 'error' }, t('suggest.failed', { error: state.sgAsk.error })) : null];
       const notes = React.createElement('section', { key: 'notes', 'data-group': 'notes' },

@@ -7148,6 +7148,34 @@ test/browser-assistant-todos.mjs, test/browser-status-refresh.mjs (fake models o
   -welcome): out of scope for this branch; reported to Damon.
 - After the fixes: `npm test` exit 0; browser-card-stack PASS on 0.2.2-rc.5 and 0.2.0-rc.2; build-docs --check pass.
 
+## Review 2 (review-guard-2, separate subagent, sonnet high, on be0f1819): P1 0, P2 0, P3 2, P4 3
+- P3 the live line used a relative time (boardWhen), so it changed each minute: now `clockText` (a clock time).
+- P3 no negative tests for the "came" line: added (nothing asked, error, old cards while a new request waits, done
+  without a card that can show) and a CSS assert for the hover rule.
+- P4 test/assistant-suggest.test.mjs header comment: fixed.
+- P4 STATUS_SUGGEST_NOTE text: kept on purpose (noteKind), no change.
+- P4 a done request whose cards are all blocked ends silently: accepted (same as before the move; a "no cards" line
+  needs a new text key in 13 packs, not in the approval).
+- After the fixes: unit tests ok; `npm test` exit 0. Browser test not run again after review 2 (the change is one
+  formatter call and unit rows; browser step 12 checks only /^Hazırlandı: /).
+
+## CHECKPOINT 2026-12-03 ~10:45 (review 2 fixed; end of this chat at about 150 tool calls)
+- Commits: 0486c775 (change), be0f1819 (review 1 fixes), the next commit (review 2 fixes and this record).
+- Last passing: `npm test` exit 0 (after the review 2 fixes); `node scripts/build-locales.mjs --check`,
+  `node test/locale.test.mjs`, `node scripts/build-docs.mjs --check` pass (after review 1); browser-card-stack PASS on
+  0.2.2-rc.5, 0.2.0-rc.2, 0.2.1-rc.2 (before review 1) and on 0.2.2-rc.5, 0.2.0-rc.2 (after review 1);
+  browser-status-canvas, -assistant-todos, -status-refresh, -summary-cards PASS on 0.2.2-rc.5 (before review 1).
+- Open steps (in order): review round 3 (separate review-guard subagent on f9d6b190..HEAD; the diff is larger than 100
+  lines and 3 files, so repeat until a round has no P1/P2, and per Damon's merge rule the last round before the merge
+  must be clean); optionally browser-card-stack once more on 0.2.2-rc.5; push the branch; wait for test.yml CI on the
+  last commit; git fetch; merge origin/main by hand if it moved (then push and CI again); full local checks; in the
+  main checkout `git merge --no-ff feat/move-suggestions-button-to-panel`; push main; read main's CI. No commit on the
+  branch after the merge. Keep the branch and the worktree. Keep the screenshots.
+- Temporary folders: the browser tests make their demo homes under $TMPDIR (dsh-card-stack-*, dsh-assistant-todos-*,
+  dsh-status-refresh-*); the passed runs removed theirs; the failed runs' kept homes were removed by hand. Other
+  dsh-spill-*, dsh-subprocess-*, dsh-workspace-changes-* folders in $TMPDIR come from npm test or other runs (not
+  checked which).
+
 ## Last checkpoint (2026-12-03 ~10:05)
 - Last passing: `npm test` exit 0; `node scripts/build-locales.mjs --check`, `node test/locale.test.mjs`,
   `node scripts/build-docs.mjs --check` pass; `PLAYWRIGHT=~/Desktop/FurkanPRS/Kodlar/Projeler/test/Mergen/node_modules/playwright
