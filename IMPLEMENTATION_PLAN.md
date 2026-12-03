@@ -135,6 +135,38 @@ Fixed on this branch (no new review round: the round had no P0/P1/P2):
 - 2026-12-02 22:3x: review round 1 fixes done. Last passing: `node scripts/build-docs.mjs --check` ("docs check passed
   (15 files)", exit 0) and `npm test` exit 0 on the tree of the review-fix commit. Open: the real isolated dsh run of G4(b) (Not verified, Furkan decides
   with the merge approval); then Damon's merge steps. No push, no merge in this task.
+- 2026-12-03 (Furkan's approval of 2026-12-03, not live: finish, push and merge the five Composer Plus code branches):
+  - HEAD 68bb3187 checked: clean, 10 behind and 2 ahead of origin/main dfe526df.
+  - Merge of origin/main dfe526df: c5edf352. One conflict, in this file only; both texts kept by hand (no line of
+    either side removed). The branch diff of every other file is the same before and after the merge (code lines not
+    changed); every file of origin/main's change (Long paste as file, Öneri getir in the panel) is kept.
+    `node scripts/build-docs.mjs --check` "docs check passed (15 files)"; `npm test` exit 0.
+  - 265a325c: test rows for no false deny of G4(b) in the same step as a file change: git status, git log, npm test,
+    gh run list, node --check, a read-only SQL call.
+  - Review round 2 (review-guard-r2, separate subagent, on `git diff origin/main...HEAD`, HEAD 265a325c): P0 0, P1 0,
+    P2 0, P3 2, P4 2. Merge c5edf352 lost nothing (checked per file both ways). No false deny of G4(b) found.
+    - P3 (fixed): no fork test for G4(b) and G2 (rule 10). Rows added: a fork whose copied events end with an edit of
+      the same turn and step (allowed; its own second edit refused), and a fork whose copy ends with the deploy line (no
+      note). Both rows are red with inheritedEventCount 0 and green with the real count.
+    - P4 (fixed): this state record.
+    - P3 and P4 on the G1 guess forms (OPEN, Damon decides: they change when the guess note shows in the Damon chat):
+      - P3: the requirement skip also hides real guesses: "-mIş olabilir" is never a requirement; "için" after
+        -DIğI ("olmadığı için") means "because"; "önce" after a time word ("10 dakika önce") means "ago". The reviewer ran
+        guessWords: "Canlıya geçiş başlamadığı için kullanıcılar hâlâ eski sürümü kullanıyor olmalı.", "Log dosyası
+        olmadığı için servis çökmüş olabilir.", "Deploy 10 dakika önce bitmiş olmalı.", "Şu ana kadar deploy bitmiş
+        olmalı.", "Deploy için testler geçmiş olabilir." and "Senden: SAP tarafında alan açılmış olabilir, kontrol eder
+        misin?" each give no guess word. Smallest fix (reviewer): skip only "olmalı(dır)" matches; in REQUIREMENT, no
+        "için" after `[dt][ıiuü]ğ[ıiuü]\s+` and no "önce" after dakika|saat|gün|hafta|ay|yıl; these sentences as rows.
+        Effect: more guess notes in the Damon chat.
+      - P4: "Bu dal main e alınmış olmalı mı?" (a question) and "Merge öncesi testler geçmiş olmalı." give a guess
+        word. Smallest fix (reviewer): `(?!\s+m[ıiuü](?![\p{L}\p{N}]))` after `olmalı(?:dır)?` and `olabilir`; optional
+        `öncesi|sonrası` in REQUIREMENT; rows. Effect: fewer guess notes in the Damon chat.
+  - Not reviewed by round 2 (the reviewer's list): the meaning of the 13 translated `how` texts (only checked that each
+    language changed); full `npm test` and build-docs --check (run by the lead instead); the real dsh run of G4(b).
+  - Last passing (2026-12-03 19:1x, tree of the round-2 fix commit): `node test/assistant-guards.test.mjs`,
+    `node test/assistant-task-guards.test.mjs` exit 0; `npm test` exit 0.
+  - Open steps: Damon decides the two G1 findings; then fix them (if approved), `npm test`, one more review-guard round
+    on the final diff (the owner's last rule: merge only after a clean round), branch push and CI, merge into main.
 
 ## Not verified
 - Which agent sent the three edit calls of 2026-12-01 17:50 and 20:09 (a branch chat or a subagent of Damon): not in
@@ -149,6 +181,8 @@ Fixed on this branch (no new review round: the round had no P0/P1/P2):
   OPEN STEP: AGENTS.md rule 5 says "When the feature touches dsh's markup or its agent lifecycle, also check it in a
   real isolated dsh on 0.2.0-rc.2 and 0.2.1-rc.2." G4(b) reads the agent's tool-call order, so this rule applies. This
   task did not start a dsh instance (the lead's instruction). Furkan decides this run with the merge approval.
+  2026-12-03: G4(b) on a real isolated dsh: not verified (Damon's instruction: no real dsh run). Missing evidence: a run
+  on 0.2.0-rc.2 and 0.2.1-rc.2 where a delegated chat sends two edit calls in one step and the second one is refused.
 - That the deploy subagent of 2026-12-01 hung for the reason in the task text: not in this repository.
 - G2: whether every product's runbook has a health URL with a commitSha: only ProsoLocal's is named by the lead (step 6
   of its runbook); PROMES and PROSO not checked.

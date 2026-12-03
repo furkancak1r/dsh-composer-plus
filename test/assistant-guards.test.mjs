@@ -39,7 +39,8 @@ const check = async (name, fn) => {
 const listeners = new Map();
 const ctx = { on: (name, fn) => { if (!listeners.has(name)) listeners.set(name, []); listeners.get(name).push(fn); }, effect: () => {}, logger: { warn: () => {} } };
 const logs = new Map();
-const sessionOf = (id) => ({ id, header: {}, inheritedEventCount: 0, snapshotEvents: () => logs.get(id) ?? [] });
+const inherited = new Map(); // chat id → the count of events copied from a parent chat (a fork; rule 10)
+const sessionOf = (id) => ({ id, header: {}, inheritedEventCount: inherited.get(id) ?? 0, snapshotEvents: () => logs.get(id) ?? [] });
 const assistant = { ready: Promise.resolve(), isOn: () => true, id: () => 'damon', isAssistant: (agent) => agent?.id === 'damon' };
 const installed = typeof host.installAssistantGuards === 'function';
 if (installed) host.installAssistantGuards(ctx, assistant);
@@ -719,6 +720,12 @@ await check('item 11: a live deploy line without a read-only check after it', as
     push('damon', 'user/message', { content: [], source: { kind } }, { sourceEventSeqs: [m.seq] }); push('damon', 'turn/end', { reason: { kind: 'completed' } });
     assert.deepEqual(notesOf(await step('damon')), [], `${kind}: a withdrawn deploy line`);
   }
+  // Rule 10 (review 2, P3): the copied events of a fork end with the deploy line: the line is the parent's, no note.
+  push('damon', 'turn/start', {}); typed('damon', `CANLI DEPLOY PROSOLOCAL ${sha} ŞİMDİ`); say('damon', 'Başladı.');
+  inherited.set('damon', logs.get('damon').length);
+  push('damon', 'turn/end', { reason: { kind: 'completed' } });
+  assert.deepEqual(notesOf(await step('damon')), [], 'a fork: the copied deploy line');
+  inherited.delete('damon');
   push('s-web', 'turn/start', {}); typed('s-web', `CANLI DEPLOY PROSOLOCAL ${sha} ŞİMDİ`); say('s-web', 'Başladı.'); push('s-web', 'turn/end', { reason: { kind: 'completed' } });
   assert.deepEqual(notesOf(await step('s-web')), [], 'another chat: no note');
 });

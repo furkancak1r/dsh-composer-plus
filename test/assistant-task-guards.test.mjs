@@ -389,6 +389,15 @@ await check('item 12: one file change call per step in a delegated turn', async 
   stepOf(sub, 1);
   assert.equal((await callIn(sub, 1, 'edit', edit('s1.txt'))).kind, 'allow', 'subagent: the first change');
   assert.deepEqual(await callIn(sub, 1, 'edit', edit('s2.txt')), { kind: 'deny', reason: want }, 'subagent: a second change');
+  // Rule 10 (review 2, P3): a fork's copied events end with a change of the same turn and step; they do not count.
+  const fork = newAgent('s-fork-12', { cwd: repo });
+  fork.events.push({ seq: 0, type: 'tool/call', data: { turn: 7, step: 1, callId: 'parent-1', name: 'edit', arguments: '{}' } },
+    { seq: 1, type: 'tool/result', data: { turn: 7, step: 1, message: { role: 'tool', toolCallId: 'parent-1', source: { kind: 'tool', callId: 'parent-1' }, isError: false, content: [{ type: 'text', text: 'ok' }] } } });
+  fork.session.inheritedEventCount = fork.events.length;
+  await damon.registered.get('chat_send').execute({ chat_id: 's-fork-12', text: 'Go on in the fork.' }, as);
+  turn(fork, prompts.at(-1).requestId);
+  assert.equal((await callIn(fork, 1, 'edit', edit('k1.txt'))).kind, 'allow', 'a fork: the copied change of its parent does not count');
+  assert.deepEqual(await callIn(fork, 1, 'edit', edit('k2.txt')), { kind: 'deny', reason: want }, 'a fork: its own second change');
   // Not changed: a turn that the user typed, its subagent and the assistant chat.
   for (const agent of [other, userSub, damon]) {
     stepOf(agent, 1);
