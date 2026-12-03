@@ -458,7 +458,9 @@ try {
       assert.match(await sgCards.nth(0).innerText(), /acme-web[\s\S]*Deploy öncesi duman testi[\s\S]*Neden: [\s\S]*Kaynak: Hafıza: acme-web deploy notları/);
       assert.match(await sgCards.nth(2).innerText(), /doğrulanmadı/, 'the not verified tag');
       assert.equal(await dlg.getByText('Onaylıyorum: acme-web canlıya alınsın').count(), 0, 'an approval never shows as a card');
-      assert.equal(calls.slice(before12).some((c) => c.mine && /^Öneri getir|Get suggestions/.test(c.newest)), false, 'the click sent no chat message');
+      // No `c.mine` here (review 3): the guard's "Task discipline:" note follows each user message, so `mine` is false
+      // for a real chat message; the fake model's `newest` already leaves out the hidden note ("[Composer Plus →").
+      assert.equal(calls.slice(before12).some((c) => /öneri getir|get suggestions/i.test(c.newest)), false, 'the click sent no chat message');
       await sgCards.nth(0).scrollIntoViewIfNeeded(); await page.mouse.move(5, 5); await pause(400); await sgShot('oneri-4-kartlar');
       const before12b = calls.length;
       await pause(500); await sgCards.nth(0).click(); await sgCards.nth(0).click({ timeout: 300 }).catch(() => {});

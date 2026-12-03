@@ -441,7 +441,7 @@ for (const h of hooks) h?.off?.(); assert.equal(dialog.open, false); assert.equa
   // No ask button and no "Öneri getir" text in the dialog, in any state.
   const noAsk = (what) => {
     assert.equal(btn('suggest'), undefined, `${what}: no Get suggestions button in the dialog`);
-    assert.doesNotMatch(text(tree), /Öneri getir/, `${what}: the dialog does not say "Öneri getir"`);
+    assert.doesNotMatch(text(tree), /öneri getir/i, `${what}: the dialog does not say "Öneri getir" or "Yeni öneri getir"`);
   };
   draw();
   assert.ok(find(tree, (n) => n.p?.className === 'cp-dc-empty').length === 1, 'nothing waits: "Hepsi bitti"');

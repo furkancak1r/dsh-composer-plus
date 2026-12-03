@@ -7176,7 +7176,34 @@ test/browser-assistant-todos.mjs, test/browser-status-refresh.mjs (fake models o
   dsh-spill-*, dsh-subprocess-*, dsh-workspace-changes-* folders in $TMPDIR come from npm test or other runs (not
   checked which).
 
-## Last checkpoint (2026-12-03 ~10:05)
+## Review 3 (review-guard-3, separate subagent, default model, on c8517da5; Furkan's approval of 2026-12-03 in the
+## Assistant chat: "üçüncü review ve düzeltmeler, tarayıcı testleri, dal push, CI geçince main'e alınıp push, sonra dal
+## ve geçici klasörü kaldırılsın"): P1 0, P2 0, P3 0, P4 3
+- origin/main was still f9d6b190 at the start (git fetch, 2026-12-03 11:00): no merge needed.
+- P4 test/browser-card-stack.mjs step 12: "the click sent no chat message" needed `c.mine`, which is false for a real
+  chat message (the guard's "Task discipline:" note comes after it), so the assert could not fail: `c.mine` removed,
+  the regex is now case-insensitive (`/öneri getir|get suggestions/i`).
+- P4 test/decision-dialog.test.mjs `noAsk`: `/Öneri getir/` did not match "Yeni öneri getir": now `/öneri getir/i`.
+- P4 the old "Last checkpoint (~10:05)" heading at the end of this file looked current: renamed "superseded".
+- Checked and correct (reviewer, file:line evidence): Tab order and the accessible name (visible text; icons
+  aria-hidden; aria-disabled/aria-busy while it waits; the UI and the store refuse a second click); narrow (900 px),
+  folded (gone) and the canvas island (same `notes` element); the fake-model filter skips only the guard notes
+  ("Task discipline:", "Composer Plus: "), no assert reads such a text, the hidden notes ("[Composer Plus →") are not
+  touched; docs labels match the language packs (readme-labels).
+- After the fixes (2026-12-03 ~11:20-12:05): `node test/decision-dialog.test.mjs` ok; `npm test` exit 0;
+  `node scripts/build-locales.mjs --check`, `node test/locale.test.mjs`, `node scripts/build-docs.mjs --check` pass;
+  `git diff --check` clean; `PLAYWRIGHT=~/Desktop/FurkanPRS/Kodlar/Projeler/test/Mergen/node_modules/playwright
+  SUGGEST_SHOTS=$PWD/.agents/shots/oneri-panel-final node test/browser-card-stack.mjs
+  ~/ai-maintenance/dsh-composer-plus/dsh/0.2.2-rc.5/node_modules/@deepseek-ai/dsh/lib/bin.js
+  ~/Documents/testdeepseekharness/work/dsh-0.2.0-rc.2/node_modules/@deepseek-ai/dsh/lib/bin.js
+  ~/Documents/testdeepseekharness/work/dsh-0.2.1-rc.2/node_modules/@deepseek-ai/dsh/lib/bin.js`: PASS x3 (step 12 PASS
+  on each); browser-status-canvas, browser-assistant-todos, browser-status-refresh, browser-summary-cards: PASS on
+  0.2.2-rc.5 (all headless, chromiumSandbox true). The two 1440 px pictures of this run (oneri-1-panel-1440.png,
+  oneri-2-pencere-1440.png in .agents/shots/oneri-panel-final) show "Öneri getir" under "Kararlar" in the panel and
+  no "Öneri getir" in the dialog.
+- Next: review 4 on the final diff (the merge rule needs a clean round before main), then push, CI, merge, removal.
+
+## Checkpoint 2026-12-03 ~10:05 (superseded: see the later checkpoints)
 - Last passing: `npm test` exit 0; `node scripts/build-locales.mjs --check`, `node test/locale.test.mjs`,
   `node scripts/build-docs.mjs --check` pass; `PLAYWRIGHT=~/Desktop/FurkanPRS/Kodlar/Projeler/test/Mergen/node_modules/playwright
   SUGGEST_SHOTS=$PWD/.agents/shots/oneri-panel-20261203 node test/browser-card-stack.mjs <0.2.2-rc.5> <0.2.0-rc.2>
