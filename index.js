@@ -12503,11 +12503,16 @@ const withoutSelfQuotes = (text) => {
 // Review 1 (P3): a requirement with a verb is no guess ("Deploy için testler geçmiş olmalı.", "Main'e almadan önce review
 // temiz geçmiş olmalı.", "Yarın sabaha kadar yedek alınmış olmalı.", "İzleyici her zaman çalışıyor olmalı.", a "Senden:"
 // line): guessWords skips a verb form whose clause has REQUIREMENT before it, or whose line is a "Senden:" line.
-// ponytail: a requirement in other words ("geçmiş olmalı ki deploy başlasın") still counts, and "-Iyor olabilir" or
-// "-mIş gibi" do not; the note is only advice.
-const GUESS_LIST = String.raw`(büyük\s+olasılıkla|büyük\s+ihtimalle|bir\s+olasılık|olasılıkla|ihtimalle|muhtemelen|tahminen|sanırım|galiba|\p{L}{1,40}(?:[ıiuü]yor\s+olmalı(?:dır)?|m[ıiuü]ş\s+(?:olmalı(?:dır)?|olabilir)))`;
-const GUESS_FORM = /\sol(?:malı|abilir)/u; // a match of GUESS_LIST that is a verb form, not a guess word
-const REQUIREMENT = /(?<![\p{L}\p{N}])(?:için|önce(?:den)?|kadar|her\s+zaman)(?![\p{L}\p{N}])|\p{L}m[ae]d[ae]n(?![\p{L}\p{N}])/u;
+// Review 2 (P3): only an "olmalı" form can be a requirement ("-mIş olabilir" never is); "için" after -DIğI ("olmadığı
+// için") means "because", and "önce" after a time word ("10 dakika önce") means "ago": these do not hide a guess.
+// Review 2 (P4): a question ("alınmış olmalı mı?") is no guess, and "öncesi" ("Merge öncesi") is a requirement word.
+// The question check is only on the verb forms; the older guess words keep their behavior.
+// ponytail: a requirement in other words ("geçmiş olmalı ki deploy başlasın", "sonrası") still counts; "-Iyor olabilir",
+// "-mIş gibi", a question with a longer particle ("olmalı mıydı") do not; "şu ana kadar" and "olmadıkları için" still
+// hide a guess. The note is only advice.
+const GUESS_LIST = String.raw`(büyük\s+olasılıkla|büyük\s+ihtimalle|bir\s+olasılık|olasılıkla|ihtimalle|muhtemelen|tahminen|sanırım|galiba|\p{L}{1,40}(?:[ıiuü]yor\s+olmalı(?:dır)?|m[ıiuü]ş\s+(?:olmalı(?:dır)?|olabilir))(?!\s+m[ıiuü](?![\p{L}\p{N}])))`;
+const GUESS_FORM = /\solmalı/u; // a match of GUESS_LIST that can be a requirement (an "olmalı" verb form)
+const REQUIREMENT = /(?<![\p{L}\p{N}])(?:(?<![dt][ıiuü]ğ[ıiuü]\s+)için|(?<!(?<![\p{L}\p{N}])(?:saniye|dakika|saat|gün|hafta|ay|yıl)(?:lar|ler)?\s+)önce|önce(?:den|si)|kadar|her\s+zaman)(?![\p{L}\p{N}])|\p{L}m[ae]d[ae]n(?![\p{L}\p{N}])/u;
 const GUESS_LOOSE = new RegExp(String.raw`(?<![\p{L}\p{N}])${GUESS_LIST}(?![\p{L}\p{N}])`, 'u'); // the cheap test
 // The same, not joined by . _ / - to another token (a file name, a slug, a path: "muhtemelen.md", "büyük-olasılıkla-x").
 const GUESS_WORDS = new RegExp(String.raw`(?<![\p{L}\p{N}])(?<![\p{L}\p{N}_][._/-])${GUESS_LIST}(?![\p{L}\p{N}])(?![._/-][\p{L}\p{N}_])`, 'gu');

@@ -652,8 +652,19 @@ await check('item 5b: the guess forms -yor olmalı, -mış olmalı, -mış olabi
   }
   // The guesses of 2026-11-26 and 2026-12-01 still count; a requirement word in another clause does not hide them.
   for (const [text, word] of [['Bir olasılık var: klasör ağ paylaşımındaysa kablo çıkınca bağlantı kopmuş olabilir.', 'kopmuş olabilir'],
-    ['Kullanıcılar hâlâ 30.11 sürümünü kullanıyor olmalı.', 'kullanıyor olmalı'], ['Deploy için baktım, servis hâlâ çalışıyor olmalı.', 'çalışıyor olmalı']]) {
+    ['Kullanıcılar hâlâ 30.11 sürümünü kullanıyor olmalı.', 'kullanıyor olmalı'], ['Deploy için baktım, servis hâlâ çalışıyor olmalı.', 'çalışıyor olmalı'],
+    // Review 2 (P3): "-mIş olabilir" is never a requirement; "için" after -DIğI means "because"; "önce" after a time word
+    // means "ago".
+    ['Canlıya geçiş başlamadığı için kullanıcılar hâlâ eski sürümü kullanıyor olmalı.', 'kullanıyor olmalı'],
+    ['Log dosyası olmadığı için servis çökmüş olabilir.', 'çökmüş olabilir'], ['Deploy 10 dakika önce bitmiş olmalı.', 'bitmiş olmalı'],
+    ['Servis 2 saat önce durmuş olmalı.', 'durmuş olmalı'], ['Deploy için testler geçmiş olabilir.', 'geçmiş olabilir'],
+    ['Senden: SAP tarafında alan açılmış olabilir, kontrol eder misin?', 'açılmış olabilir']]) {
     assert.ok(host.guessWords(text).words.includes(word), `still a guess: ${text}`);
+  }
+  // Review 2 (P4): a question with "mı/mi/mu/mü" and a requirement with "öncesi" are no guess.
+  for (const text of ["Bu dal main'e alınmış olmalı mı?", 'Servis çalışıyor olmalı mı?', 'Bağlantı kopmuş olabilir mi?', 'Kayıt silinmiş olmalıdır mı?',
+    'Merge öncesi testler geçmiş olmalı.', 'Yedek 10 dakika önceden alınmış olmalı.', 'Bunun için testler geçmiş olmalı.']) {
+    assert.deepEqual(host.guessWords(text).words, [], `no guess: ${JSON.stringify(text)}`);
   }
   { const big = `${'deploy için testler geçmiş olmalı, '.repeat(9000)}`; const t = performance.now(); assert.deepEqual(host.guessWords(big).words, []);
     assert.ok(performance.now() - t < 300, `9000 requirement clauses on one line are fast (${Math.round(performance.now() - t)} ms)`); }
