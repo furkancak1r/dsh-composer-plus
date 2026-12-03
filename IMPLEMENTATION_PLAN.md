@@ -65,6 +65,49 @@ tether/FEATURES.md (only a difference note), IMPLEMENTATION_PLAN.md.
   about the live step. It does not call `liveStepLeft` yet and has no test. This chat continues without it.
 - The open merge of `fix/error-review-20261130` is done: 43cba245 is in origin/main (verified with
   `git merge-base --is-ancestor`).
+- CHECKPOINT 2026-12-03 21:5x (new branch chat; Furkan's typed approval of 2026-12-03, not live: conflicts by hand,
+  branch push, tests, review and CI, then merge into main and push). Merge of origin/main dfe526df into this branch is
+  commit 4095e578 (parents a036d728, dfe526df). Four conflicts, each resolved by hand with the edit tool, no merge script:
+  - index.js, end of `installAssistantGuards`: both lines kept, in this order: the branch's cleanup
+    `ctx.effect?.(() => () => { …; pending.clear(); }, …)` (from bcf7062b, `git show bcf7062b` adds `pending`) and main's
+    `installAssistantProgressGuard(ctx, assistant);` (from a60a995e). The stash d9fd70c6 has no `pending`
+    (`git stash show -p 'stash@{0}' | grep -c pending` → 0). review-guard-1: `installAssistantProgressGuard` is
+    byte-identical to main's, and the cleanup clears every map.
+  - docs/features.json `assistant.llms`: the branch's edit plus main's appended "Progress guard: …" sentences (checked:
+    the merged file = main's file with llms = the branch's llms + main's new tail). llms.txt from `npm run build:readme`.
+  - This plan: this section first, then main's "Issue #10" section, then the older sections.
+  - stash@{0} "01.12 yarim index.js (incelendi)" (d9fd70c6) is kept: not applied, not popped, not dropped.
+- Last passing (4095e578): `npm test` exit 0 (it runs `test:all`, which includes `node scripts/build-docs.mjs --check`:
+  "docs check passed (15 files)").
+- review-guard-1 (separate subagent, `git diff origin/main...HEAD`: 7 files, 316+/23-): P1 0, P2 0, P3 3, P4 2.
+  - F1 P3 index.js:7076 `memorySection`: the G4 records line reaches every normal chat, not only Damon (invariant above;
+    G4 says "Assistant memory section"). Fix: only for the assistant chat, plus a test row for another chat. Damon keeps
+    the line.
+  - F2 P3 index.js:12714-12716: an onay block that names a branch that does not exist yet, without "yeni"/"new" in the 30
+    characters before it (for example "fix/issue-11 dalı açılsın"), gets the "not a known branch" note
+    (`git for-each-ref` of a missing ref exits 0 with no output: checked). Proposed fix: also skip a token that a creation
+    verb (açıl…, oluştur…, create) follows in the same clause. OWNER FEATURE (hidden note of the Damon chat).
+  - F3 P3 index.js:10534 (and TASK_LINES, index.js:10530): SUBAGENT_LINES name the owner's folders (~/Damon, Belgeler/,
+    Günlük/, Hafıza/, Gizli/), and TASK_LINES name "ZTEST gate, vault guard", in the public package (origin/main has no
+    `~/Damon`: count 0). Proposed fix: generic words ("a subfolder of the assistant folder; never a folder named Gizli or
+    Private", as `privateDirs`, index.js:11402). OWNER FEATURE (the required line of each Damon subagent prompt changes).
+  - F4 P4 docs: `llms` still says "a subagent of such a chat is not checked" (G1 checks them now); the 13 `how` texts say
+    "three fixed English lines" (TASK_LINES has five); G2 and G7 have no doc text. Fix after F2/F3 (the docs quote
+    those lines): docs/features.json, then `npm run build:readme`.
+  - F5 P4: this plan had no merge record: done in this checkpoint.
+  - Not verified (reviewer): the order of the two 'agent/pre-step' hooks (their texts differ, so no doubled note);
+    whether dsh runs tools/post-execute after a pre-execute deny; a branch check that ends after a rollback can hold a
+    note for a withdrawn answer (about 5 s, no test); the AGENTS.md rule 5 check in a real dsh (0.2.0-rc.2, 0.2.1-rc.2)
+    for G1 did not run.
+- STOP: F2 and F3 change the Damon chat, so the task rule says to report to Damon first. No code changed after
+  review-guard-1. Nothing is pushed, nothing is merged into main.
+- Open steps, in order: (1) Furkan's decision on F2 and F3; (2) fix F1, F2 and F3 (as decided) and F4, with test rows in
+  test/assistant-task-guards.test.mjs and test/assistant-guards.test.mjs; (3) `npm test`; (4) review-guard round 2 on
+  `git diff origin/main...HEAD` (task rule: run review-guard again before a merge into main; merge only when clean);
+  (5) commit this plan; `git push -u origin fix/error-review-20261201` (never force); branch CI
+  (`gh run list --branch fix/error-review-20261201`, `gh run watch`); (6) task steps 7a-7d (temporary worktree
+  .worktrees/main-merge-1201, `git merge --ff-only origin/main`, `git merge --no-ff fix/error-review-20261201`,
+  `npm test`, `git push origin main`, `git worktree remove` without --force); main CI.
 
 # Issue #10: long pastes become a file attachment (branch fix/issue-10, base origin/main 59bbe5e0, 2026-12-03)
 
