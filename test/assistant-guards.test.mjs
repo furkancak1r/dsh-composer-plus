@@ -658,12 +658,19 @@ await check('item 5b: the guess forms -yor olmalı, -mış olmalı, -mış olabi
     ['Canlıya geçiş başlamadığı için kullanıcılar hâlâ eski sürümü kullanıyor olmalı.', 'kullanıyor olmalı'],
     ['Log dosyası olmadığı için servis çökmüş olabilir.', 'çökmüş olabilir'], ['Deploy 10 dakika önce bitmiş olmalı.', 'bitmiş olmalı'],
     ['Servis 2 saat önce durmuş olmalı.', 'durmuş olmalı'], ['Deploy için testler geçmiş olabilir.', 'geçmiş olabilir'],
-    ['Senden: SAP tarafında alan açılmış olabilir, kontrol eder misin?', 'açılmış olabilir']]) {
+    ['Senden: SAP tarafında alan açılmış olabilir, kontrol eder misin?', 'açılmış olabilir'],
+    // Review 3 (P3, P4): more "ago" words, and "because" after -DIğIm and -AcAğI.
+    ['Deploy az önce bitmiş olmalı.', 'bitmiş olmalı'], ['Deploy biraz önce bitmiş olmalı.', 'bitmiş olmalı'], ['Deploy bir süre önce bitmiş olmalı.', 'bitmiş olmalı'],
+    ['Deploy 10 dk önce bitmiş olmalı.', 'bitmiş olmalı'], ['Ben baktığım için servis çalışıyor olmalı.', 'çalışıyor olmalı'],
+    ['Servis çalışmayacağı için iş durmuş olmalı.', 'durmuş olmalı']]) {
     assert.ok(host.guessWords(text).words.includes(word), `still a guess: ${text}`);
   }
   // Review 2 (P4): a question with "mı/mi/mu/mü" and a requirement with "öncesi" are no guess.
   for (const text of ["Bu dal main'e alınmış olmalı mı?", 'Servis çalışıyor olmalı mı?', 'Bağlantı kopmuş olabilir mi?', 'Kayıt silinmiş olmalıdır mı?',
-    'Merge öncesi testler geçmiş olmalı.', 'Yedek 10 dakika önceden alınmış olmalı.', 'Bunun için testler geçmiş olmalı.']) {
+    'Merge öncesi testler geçmiş olmalı.', 'Yedek 10 dakika önceden alınmış olmalı.', 'Bunun için testler geçmiş olmalı.',
+    // Review 3 (P4): "-DAn <time> önce" means "before" (a requirement), "öncesinde" too; "diğerleri için" is no -DIğI.
+    "Deploy'dan 10 dakika önce yedek alınmış olmalı.", 'Canlıya geçişten 1 gün önce testler geçmiş olmalı.', "Deploy'dan az önce yedek alınmış olmalı.",
+    'Deploy öncesinde testler geçmiş olmalı.', 'Diğerleri için testler geçmiş olmalı.']) {
     assert.deepEqual(host.guessWords(text).words, [], `no guess: ${JSON.stringify(text)}`);
   }
   { const big = `${'deploy için testler geçmiş olmalı, '.repeat(9000)}`; const t = performance.now(); assert.deepEqual(host.guessWords(big).words, []);

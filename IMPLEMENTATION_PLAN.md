@@ -167,6 +167,26 @@ Fixed on this branch (no new review round: the round had no P0/P1/P2):
     `node test/assistant-task-guards.test.mjs` exit 0; `npm test` exit 0.
   - Open steps: Damon decides the two G1 findings; then fix them (if approved), `npm test`, one more review-guard round
     on the final diff (the owner's last rule: merge only after a clean round), branch push and CI, merge into main.
+  - Branch pushed (2ee3826f); branch CI run 47147718644 success on 2ee3826f.
+- 2026-12-03 20:5x (Furkan's approval of 2026-12-03, not live: fix the two G1 findings; push; after tests, review and
+  CI, merge into main and push):
+  - 5a6c3792: the two G1 findings of review 2 fixed as the reviewer's smallest fix: GUESS_FORM is only "olmalı";
+    REQUIREMENT has no "için" after -DIğI and no "önce" after a time word; "öncesi" counts; the verb forms do not count
+    before a question particle (mı/mi/mu/mü). Red first on 2ee3826f: 11 new rows failed (6 guesses not found, 5 false
+    notes); 2 guard rows were green before and after. llms text: docs/features.json + `npm run build:readme`.
+    `npm test` exit 0.
+  - Review round 3 (review-guard-r3, separate subagent, on 5a6c3792): P0 0, P1 0, P2 0, P3 1, P4 3, all in G1; the five
+    sentences of the owner behave as asked; no catastrophic backtracking (300k-424k character lines, 5-23 ms); fork
+    rows go through the real hooks. Fixed in the next commit (rows in item 5b):
+    - P3: "az önce", "biraz önce", "bir süre önce", "10 dk önce" hid a guess: az, biraz, süre, sn, dk added.
+    - P4: "baktığım için", "çalışmayacağı için" hid a guess: the "because" lookbehind now covers -DIğI with person
+      endings, -DIklArI and -AcAğI (a word that starts with "diğ", "Diğerleri için", stays a requirement).
+    - P4: "Deploy'dan 10 dakika önce … alınmış olmalı." became a false note in 5a6c3792: a word with -dAn/-tAn up to
+      two words before the time word makes "önce" a requirement again.
+    - P4: "öncesinde" is a requirement word (`önce(?:den|si\p{L}*)`).
+    - Probe (node -e, DSH_HOME below .agents/, removed): 13 sentences as expected; 200k-400k character lines 10-19 ms.
+  - Review 3 had no P1/P2: its P3/P4 are fixed, the tests run, and the merge follows (task rule step 3).
+  - Not verified: the 13 translated `how` texts (not changed by the G1 fixes; only `llms` names these rules).
 
 ## Not verified
 - Which agent sent the three edit calls of 2026-12-01 17:50 and 20:09 (a branch chat or a subagent of Damon): not in
