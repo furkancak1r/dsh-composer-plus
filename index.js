@@ -13905,8 +13905,9 @@ const SUMMARY_SOURCE = 'composer-plus-status-summary';
 export const STATUS_SUMMARY_NOTE = '[Composer Plus → Status panel] The user clicked "Get summary" in the status panel. Call status_summary_set now with a new summary of the projects (1 or 2 sentences each: what changed and what is next). Use what you know and chats_list. Do not start new work for this note. When a task runs in this turn, continue it after the call. In the chat, write nothing about this note, or at most one short sentence.';
 const summaryMessage = () => Object.freeze({ id: randomUUID(), role: 'user', content: Object.freeze([Object.freeze({ type: 'text', text: STATUS_SUMMARY_NOTE })]),
   source: Object.freeze({ kind: SUMMARY_SOURCE, form: 'snapshot' }) });
-/** "Get suggestions" in the Kararlar dialog (Furkan, 2026-11-27: a "third eye" that looks from outside): the same hidden
- * note path as Get summary. Its marker has its own kind; the note keeps the summary note's kind, so the readers of hidden
+/** "Get suggestions" (Furkan, 2026-11-27: a "third eye" that looks from outside; since 2026-12-03 the button is in the
+ * status panel under the Kararlar button, the cards in the Kararlar dialog): the same hidden note path as Get summary.
+ * The note text below stays as it is: noteKind compares a logged note with it, and older logs hold this text. Its marker has its own kind; the note keeps the summary note's kind, so the readers of hidden
  * notes (DAMON_PROMPTS, Tether's damonPrompts) need no change. The answer is status_suggestions_set (cards in the dialog). */
 const SUGGEST_SOURCE = 'composer-plus-status-suggest';
 export const SUGGEST_ASK_MS = 15 * 60000; // the subagent reads the notes: minutes, not seconds

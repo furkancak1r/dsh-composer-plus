@@ -38,7 +38,8 @@ const SAMPLES = {
 };
 /** Kararlar demo: decision notes (made up), with the options that Damon gives (the recommended one first). */
 export const DECISIONS = [
-  ['Karar ver: haftalık stok raporu hangi şablonla gitsin?', ['Kısa şablon (Önerilen)', 'Uzun şablon', 'Bu hafta gönderme']],
+  // No word of the Approve button's stop list (APPROVAL_STOP: "gönderme" …): todo_list_add refuses such an option.
+  ['Karar ver: haftalık stok raporu hangi şablonla gitsin?', ['Kısa şablon (Önerilen)', 'Uzun şablon', 'Gelecek hafta gitsin']],
   ['Karar ver: acme-web gece yedeği hangi saatte alınsın?', ['02:00 (Önerilen)', '05:00', 'Hafta sonu tek sefer']],
   ['Karar ver: test sunucusundaki eski loglar silinsin mi?', ['30 günden eskiler silinsin (Önerilen)', 'Arşive taşınsın']],
   ['Karar ver: hava durumu CLI sürüm notu Türkçe mi İngilizce mi?', null],
@@ -79,7 +80,8 @@ export async function fakeModel(calls = [], lang = 'tr') {
       if (/You predict the next message|You complete the message that the user is typing|label a coding task|next message that the user will type/.test(all)) return say('');
       // dsh's notice of a finished subagent is a user message that is not yours; it can come into a running turn.
       const NOTICE = /^Background subagent .* (finished|failed|was stopped|ran out|declined|ended)|^\[Composer Plus → Assistant news\]/;
-      const isOwn = (m) => m.role === 'user' && !/^<|^Current runtime context|^Time sampled|^\[Composer Plus/.test(textOf(m.content).trim()) && !NOTICE.test(textOf(m.content).trim());
+      // Composer Plus's guard notes (installAssistantProgressGuard: "Task discipline: …", "Composer Plus: …") are not yours.
+      const isOwn = (m) => m.role === 'user' && !/^<|^Current runtime context|^Time sampled|^\[Composer Plus|^Task discipline:|^Composer Plus: /.test(textOf(m.content).trim()) && !NOTICE.test(textOf(m.content).trim());
       const own = msgs.findLastIndex(isOwn);
       const newest = textOf(msgs[own]?.content ?? '');
       const after = msgs.slice(own + 1);
@@ -149,7 +151,7 @@ export async function fakeModel(calls = [], lang = 'tr') {
       if (damonStep && newest.trim() === 'DEMO-DECISIONS') return step === 0 ? tools(DECISIONS.map(([text, options]) => ['todo_list_add', { text, owner: 'user', ...(options ? { options } : {}) }])) : say('[quiet]');
       // "DEMO-DECISION-NEW <text>" adds one more decision (the dialog opens by itself for it: browser-card-stack step 11).
       const fresh = damonStep ? /^DEMO-DECISION-NEW (.+)$/.exec(newest.trim()) : null;
-      if (fresh !== null) return step === 0 ? tools([['todo_list_add', { text: fresh[1], owner: 'user', options: ['Evet (Önerilen)', 'Hayır'] }]]) : say('[quiet]');
+      if (fresh !== null) return step === 0 ? tools([['todo_list_add', { text: fresh[1], owner: 'user', options: ['Evet (Önerilen)', 'Gelecek hafta'] }]]) : say('[quiet]');
       if (/^(Karar|Not tamam|Decision|Note done):/.test(newest.trim())) return say('[quiet]');
       // A suggestion card's message (step 12): a short reply (the chat after the click shows the message and this reply).
       if (damonStep && /^(Öneri|Suggestion):/.test(newest.trim())) return say(lang === 'en' ? '**Noted.** I will plan this suggestion.' : '**Not aldım.** Bu öneriyi planlıyorum.');

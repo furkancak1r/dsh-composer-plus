@@ -418,9 +418,11 @@ for (const h of hooks) h?.off?.(); assert.equal(dialog.open, false); assert.equa
   React.useEffect = realEffect; React.useRef = realRef; globalThis.setInterval = realSet; globalThis.clearInterval = realClear; globalThis.document = realDoc;
 }
 
-// 5. Get suggestions (Furkan, 2026-11-27): the row under the cards (also at the end, with no decision), its waiting line,
-// the cards, one click sends "Öneri: <title> — <text>" once, and a card that would send an approval or a decision never
-// shows and never sends (suggestionMessage; the Host has the same rule: test/assistant-suggest.test.mjs).
+// 5. Get suggestions (Furkan, 2026-11-27): the waiting line and the cards under the card area (also at the end, with no
+// decision); one click sends "Öneri: <title> — <text>" once, and a card that would send an approval or a decision never
+// shows and never sends (suggestionMessage; the Host has the same rule: test/assistant-suggest.test.mjs). Furkan,
+// 2026-12-03 ("pop-up içinde yer almasın"): the ask button is in the status panel under the Kararlar button
+// (test/assistant-todos-client.test.mjs), never in the dialog.
 {
   const { suggestionMessage, suggestBlocked } = globalThis.__dc;
   assert.equal(suggestionMessage({ title: 'Ortak test verisi', text: 'Testler aynı veriyi kullansın.' }, t), 'Öneri: Ortak test verisi — Testler aynı veriyi kullansın.');
@@ -433,20 +435,21 @@ for (const h of hooks) h?.off?.(); assert.equal(dialog.open, false); assert.equa
   assert.equal(suggestBlocked('Kararlı bir test seti'), false);
   const saved = [hooks, decide, sent.length];
   hooks = []; decide = { answered: new Map(), drafts: new Map(), later: [], error: null, suggested: new Set() };
-  let asks = 0; let sg = null; let sgAsk = null;
+  let sg = null; let sgAsk = null;
   const d5 = { ...dialog, open: true, addEventListener() {}, removeEventListener() {} };
-  const draw = () => { hi = 0; pending = []; tree = DecisionDialog({ sessionId: 's-s', notes: [], decide, setDecide, picks, remove, t, lang: 'tr', onClose: () => {}, suggest: sg, sgAsk, askSuggest: () => { asks += 1; } }); tree.p.ref.current = d5; for (const f of pending) f(); return tree; };
+  const draw = () => { hi = 0; pending = []; tree = DecisionDialog({ sessionId: 's-s', notes: [], decide, setDecide, picks, remove, t, lang: 'tr', onClose: () => {}, suggest: sg, sgAsk }); tree.p.ref.current = d5; for (const f of pending) f(); return tree; };
+  // No ask button and no "Öneri getir" text in the dialog, in any state.
+  const noAsk = (what) => {
+    assert.equal(btn('suggest'), undefined, `${what}: no Get suggestions button in the dialog`);
+    assert.doesNotMatch(text(tree), /öneri getir/i, `${what}: the dialog does not say "Öneri getir" or "Yeni öneri getir"`);
+  };
   draw();
-  const row = () => btn('suggest');
   assert.ok(find(tree, (n) => n.p?.className === 'cp-dc-empty').length === 1, 'nothing waits: "Hepsi bitti"');
-  assert.match(text(row()), /Öneri getir/, 'the row shows under it'); assert.equal(row().p['aria-disabled'], false);
-  row().p.onClick(); assert.equal(asks, 1, 'a click asks');
-  sgAsk = { state: 'waiting', asked: 1 }; draw();
-  assert.equal(row().p['aria-disabled'], true); assert.equal(row().p['aria-busy'], true);
+  noAsk('nothing asked'); assert.equal(find(tree, (n) => n.p?.['data-dc-suggest'] !== undefined).length, 0, 'nothing asked, no card: no suggestions part');
+  sgAsk = { state: 'waiting', asked: 1 }; draw(); noAsk('waiting');
   assert.match(text(find(tree, (n) => n.p?.['data-dc-suggest-state'] === 'loading')[0]), /Damon öneri hazırlıyor/, 'the loading line');
-  row().p.onClick(); assert.equal(asks, 1, 'no second request while it waits');
-  sgAsk = { state: 'late', asked: 1 }; draw(); assert.match(text(find(tree, (n) => n.p?.['data-dc-suggest-state'] === 'late')[0]), /gelmedi/);
-  sgAsk = { state: 'error', error: 'HTTP 502' }; draw(); assert.match(text(find(tree, (n) => n.p?.['data-dc-suggest-state'] === 'error')[0]), /Öneri istenemedi: HTTP 502/);
+  sgAsk = { state: 'late', asked: 1 }; draw(); noAsk('late'); assert.match(text(find(tree, (n) => n.p?.['data-dc-suggest-state'] === 'late')[0]), /gelmedi/);
+  sgAsk = { state: 'error', error: 'HTTP 502' }; draw(); noAsk('error'); assert.match(text(find(tree, (n) => n.p?.['data-dc-suggest-state'] === 'error')[0]), /Öneri istenemedi: HTTP 502/);
   sgAsk = { state: 'done', asked: 1 };
   sg = { at: NOW, items: [
     { project: 'Promes', title: 'E2E testlerini CI\'a al', text: 'Testler her push\'ta koşsun.', why: 'Elle koşmak unutuluyor.', source: 'Hafıza: promes.md' },
@@ -455,7 +458,7 @@ for (const h of hooks) h?.off?.(); assert.equal(dialog.open, false); assert.equa
   draw();
   const cards5 = () => find(tree, (n) => n.t === 'button' && n.p['data-suggestion'] !== undefined);
   assert.equal(cards5().length, 2, 'the approval card never shows');
-  assert.match(text(row()), /Yeni öneri getir/, 'with cards, the row asks for new ones');
+  noAsk('with cards');
   assert.match(text(cards5()[0]), /Promes[\s\S]*E2E testlerini CI'a al[\s\S]*Testler her push'ta koşsun\.[\s\S]*Neden: Elle koşmak unutuluyor\.[\s\S]*Kaynak: Hafıza: promes\.md/);
   assert.equal(find(cards5()[0], (n) => n.p?.['data-unverified'] !== undefined).length, 0);
   assert.match(text(find(cards5()[1], (n) => n.p?.['data-unverified'] !== undefined)[0]), /doğrulanmadı/, 'the not verified tag');
@@ -467,12 +470,13 @@ for (const h of hooks) h?.off?.(); assert.equal(dialog.open, false); assert.equa
   failSend = 'the chat is closed'; clock += 1000; cards5()[1].p.onClick(); await flush(); draw(); failSend = null;
   assert.equal(cards5()[1].p['aria-disabled'], false, 'a failed send: the card can go again'); assert.equal(decide.error, 'Gönderilemedi: the chat is closed');
   assert.ok(sent.slice(saved[2]).every(([, m]) => /^Öneri: /.test(m)), 'every sent text is a suggestion');
-  // With a decision on screen, the row comes after the card area.
+  // With a decision on screen, the suggestion cards come after the card area; still no ask button.
   {
     hooks = []; hi = 0; pending = [];
-    const withCard = DecisionDialog({ sessionId: 's-s', notes: [{ id: 'q1', text: 'Karar ver: x', options: ['A', 'B'] }], decide, setDecide, picks, remove, t, lang: 'tr', onClose: () => {}, suggest: sg, sgAsk, askSuggest: () => {} });
-    const order = find(withCard, (n) => n.p?.['data-decision'] !== undefined || n.p?.['data-dc-suggest'] !== undefined).map((n) => (n.p['data-decision'] !== undefined ? 'card' : 'row'));
-    assert.deepEqual(order, ['card', 'row'], 'the row is under the decision card');
+    const withCard = DecisionDialog({ sessionId: 's-s', notes: [{ id: 'q1', text: 'Karar ver: x', options: ['A', 'B'] }], decide, setDecide, picks, remove, t, lang: 'tr', onClose: () => {}, suggest: sg, sgAsk });
+    const order = find(withCard, (n) => n.p?.['data-decision'] !== undefined || n.p?.['data-dc-suggest'] !== undefined).map((n) => (n.p['data-decision'] !== undefined ? 'card' : 'suggestions'));
+    assert.deepEqual(order, ['card', 'suggestions'], 'the suggestion cards are under the decision card');
+    assert.equal(find(withCard, (n) => n.t === 'button' && n.p['data-dc'] === 'suggest').length, 0, 'no ask button with a decision on screen');
   }
   [hooks, decide] = saved;
 }

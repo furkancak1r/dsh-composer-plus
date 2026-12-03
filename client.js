@@ -3627,6 +3627,10 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       + `[${TODOS_ATTR}] .cp-td-group[data-owner="agent"]{color:var(--dsw-alias-state-business-primary)}`
       // Kararlar: the notes' button, its count of open decisions as a badge.
       + `[${TODOS_ATTR}] .cp-dc-open{margin-top:6px;padding:6px 4px;font-size:12px;color:var(--dsw-alias-label-secondary)}[${TODOS_ATTR}] .cp-dc-open>span[aria-hidden]{color:var(--dsw-alias-state-warn-primary,#f59e0b)}`
+      // Get suggestions: the row under the Kararlar button (its look, no gap), its state line (an empty live region keeps
+      // its place for screen readers, with no height).
+      + `[${TODOS_ATTR}] .cp-sg-open{margin-top:0;padding:6px 4px;font-size:12px;color:var(--dsw-alias-label-secondary)}[${TODOS_ATTR}] .cp-sg-open[aria-disabled="true"]{cursor:progress}`
+      + `[${TODOS_ATTR}] .cp-sg-line{padding:0 4px}[${TODOS_ATTR}] .cp-sg-line:empty{position:absolute;width:1px;height:1px;margin:0;padding:0;overflow:hidden;clip-path:inset(50%)}`
       + `[${TODOS_ATTR}] .cp-dc-badge{min-width:18px;padding:0 5px;border-radius:999px;background:var(--dsw-alias-state-business-primary,#3b6cf6);color:var(--dsw-alias-label-primary-foreground,#fff);font-size:11px;font-weight:700;line-height:18px;text-align:center;font-variant-numeric:tabular-nums}`
       + `[${TODOS_ATTR}] .cp-td-btn{flex:none;display:grid;place-items:center;width:26px;height:26px;padding:0;border:0;border-radius:999px;background:none;color:var(--dsw-alias-label-tertiary);font:inherit;cursor:pointer}`
       + `[${TODOS_ATTR}] .cp-st-row{display:block;width:100%;min-width:0;padding:6px 4px;border:0;border-radius:var(--dsw-radius-md,8px);background:none;color:inherit;font:inherit;text-align:left;overflow-wrap:anywhere;cursor:pointer}`
@@ -3641,7 +3645,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       + `[${TODOS_ATTR}] .cp-st-detail{padding:0 4px 8px 14px}[${TODOS_ATTR}] .cp-st-detail h4{margin-top:6px;font-size:11px;font-weight:600;color:var(--dsw-alias-label-tertiary)}[${TODOS_ATTR}] .cp-st-detail li{padding:3px 0;border:0}`
       + `[${TODOS_ATTR}] code:where(:not(.cp-rc *)){font-size:11px}`
       + `[${TODOS_ATTR}] .cp-td-btn[aria-disabled="true"],[${TODOS_ATTR}] .cp-st-link[aria-disabled="true"]{opacity:.45;cursor:default}`
-      + `@media (hover:hover){[${TODOS_ATTR}] .cp-td-btn:hover:not([aria-disabled="true"]),[${TODOS_ATTR}] .cp-cs-chip:hover,[${TODOS_ATTR}] .cp-td-head:hover,[${TODOS_ATTR}] .cp-td-group:hover,[${TODOS_ATTR}] .cp-st-row:hover{background:var(--dsw-alias-interactive-bg-hover)}}`
+      + `@media (hover:hover){[${TODOS_ATTR}] .cp-td-btn:hover:not([aria-disabled="true"]),[${TODOS_ATTR}] .cp-cs-chip:hover,[${TODOS_ATTR}] .cp-td-head:hover,[${TODOS_ATTR}] .cp-td-group:hover:not([aria-disabled="true"]),[${TODOS_ATTR}] .cp-st-row:hover{background:var(--dsw-alias-interactive-bg-hover)}}`
       + `[${TODOS_ATTR}] button:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:-2px}`
       + `[${TODOS_ATTR}] .cp-td-empty,[${TODOS_ATTR}] .cp-td-err{margin:0;padding:2px 4px 6px;color:var(--dsw-alias-label-tertiary)}[${TODOS_ATTR}] .cp-td-err{color:var(--dsw-alias-state-warn-label,#b25000)}`
       // Refresh: the button turns, the header says "Refreshing…", the old content is dimmed in place, the summary card waits
@@ -3867,7 +3871,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
           const ask = of(id).ask;
           if ((ask?.state === 'asking' || ask?.state === 'waiting') && ask.away !== true) patch(id, { ask: Object.freeze({ ...ask, away: true }) });
         },
-        /** Get suggestions (the Kararlar dialog): asks the assistant for suggestion cards (a hidden note; the assistant reads the
+        /** Get suggestions (the status panel's button under Kararlar; the cards show in the Kararlar dialog): asks the assistant for suggestion cards (a hidden note; the assistant reads the
          * notes with a subagent, so it waits up to SUGGEST_WAIT_MS). One request at a time per chat: false while one is asked
          * or awaited. */
         async askSuggest(id) {
@@ -4274,7 +4278,8 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       + `[${DECIDE_ATTR}] .cp-dc-ok{margin:0;font-size:12px;line-height:16px;color:var(--dsw-alias-label-secondary,#555)}[${DECIDE_ATTR}] .cp-dc-ok:empty{position:absolute;width:1px;height:1px;overflow:hidden}`
       + `[${DECIDE_ATTR}] .cp-dc-x[data-dc-nav]{font-size:22px}`
       + `dialog[${DECIDE_ATTR}][data-peek]{position:fixed;inset:64px 0 auto;z-index:50;margin:0 auto}dialog[${DECIDE_ATTR}][data-peek] .cp-dc-in{max-height:calc(100vh - 260px)}`
-      // Get suggestions: the row under the cards (an option row's look) and the suggestion cards (each one button).
+      // Get suggestions: the part under the card area (the state lines) and the suggestion cards (each one button); the ask
+      // button is in the status panel.
       + `[${DECIDE_ATTR}] .cp-dc-sgs{display:flex;flex-direction:column;gap:8px;padding-top:12px;border-top:.5px solid var(--dsw-alias-border-l3,rgba(127,127,127,.35))}`
       + `[${DECIDE_ATTR}] .cp-dc-sgs-head{display:flex;align-items:baseline;gap:8px}[${DECIDE_ATTR}] .cp-dc-sgs-head h3{flex:1}`
       + `[${DECIDE_ATTR}] .cp-dc-sg{box-sizing:border-box;display:flex;flex-direction:column;gap:4px;width:100%;padding:10px 14px;border:.5px solid var(--dsw-alias-border-l3,rgba(127,127,127,.35));border-radius:var(--dsw-radius-lg,12px);background:none;color:inherit;font:inherit;text-align:left;overflow-wrap:anywhere;cursor:pointer}`
@@ -4314,7 +4319,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
      * next card; the recommended option is preselected, and Gönder (never off) and Enter send the card's own "Başka bir
      * cevap" text, else that option. The item stays on the list (Damon removes it). `peek`: DecidePeek opened it by itself:
      * not modal, and it takes no focus, so what you type stays in the message box. */
-    function DecisionDialog({ sessionId, notes, decide, setDecide, picks, remove, busy = false, actError = null, t, lang, onClose, peek = false, suggest = null, sgAsk = null, askSuggest }) {
+    function DecisionDialog({ sessionId, notes, decide, setDecide, picks, remove, busy = false, actError = null, t, lang, onClose, peek = false, suggest = null, sgAsk = null }) {
       const ref = React.useRef(null);
       const [skipped, setSkipped] = React.useState(() => new Set()); // Atla: in this opening only
       const [noteSkips, setNoteSkips] = React.useState(() => new Set());
@@ -4504,8 +4509,9 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
         React.createElement('div', { key: 'acts', className: 'cp-dc-acts' },
           skippedCount === 0 ? null : btn(t('decide.skipped', { count: skippedCount }), () => { pinned.current = null; place.current = 0; setSkipped(new Set()); }, { 'data-dc': 'back', ...(shownNotes.length === 0 ? { 'data-primary': '', 'data-dc-focus': '' } : {}) }),
           shownNotes.length > 0 ? null : btn(t('decide.close'), () => close.current(), { 'data-primary': '', 'data-dc': 'close' }))];
-      // Get suggestions (Furkan, 2026-11-27): one row under the cards asks Damon for suggestion cards; it waits with a
-      // status line. One click on a card sends "Öneri: <title> — <text>" (never an approval or a decision: suggestionMessage)
+      // Get suggestions (Furkan, 2026-11-27): the suggestion cards under the card area, with the request's status line.
+      // The ask button is in the status panel under the Kararlar button (Furkan, 2026-12-03: "pop-up içinde yer
+      // almasın"). One click on a card sends "Öneri: <title> — <text>" (never an approval or a decision: suggestionMessage)
       // in the same order and guard as an answer; a sent card stays marked (decide.suggested, per chat for the page).
       const sgWait = sgAsk?.state === 'asking' || sgAsk?.state === 'waiting';
       const sgItems = (Array.isArray(suggest?.items) ? suggest.items : []).map((item, i) => ({ item, key: `${suggest.at}:${i}`, message: suggestionMessage(item, t) })).filter((s) => s.message !== null);
@@ -4525,10 +4531,8 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
         return chain.current;
       };
       const sgLine = (cls, role, text, extra) => React.createElement('p', { className: cls, role, ...extra }, text);
-      const suggestions = React.createElement('section', { key: 'suggest', className: 'cp-dc-sgs', 'data-dc-suggest': '' },
-        React.createElement('button', { type: 'button', className: 'cp-dc-opt', 'data-dc': 'suggest', 'aria-disabled': sgWait, 'aria-busy': sgWait, title: t('suggest.rowHint', { name: ASSISTANT_NAME }),
-          onClick: () => { if (!sgWait) askSuggest?.(); } },
-        React.createElement('span', { className: 'cp-dc-n', 'aria-hidden': true }, '✦'), React.createElement('span', null, t(sgItems.length > 0 ? 'suggest.again' : 'suggest.row'))),
+      // Shown only with a line or a card (nothing asked and no card: no empty part with its top border).
+      const suggestions = !sgWait && sgAsk?.state !== 'late' && sgAsk?.state !== 'error' && sgItems.length === 0 ? null : React.createElement('section', { key: 'suggest', className: 'cp-dc-sgs', 'data-dc-suggest': '' },
         sgLine('cp-dc-ok', 'status', sgWait ? t('suggest.loading', { name: ASSISTANT_NAME }) : '', { 'data-dc-suggest-state': sgWait ? 'loading' : '' }),
         sgAsk?.state === 'late' ? sgLine('cp-dc-err', 'alert', t('suggest.late'), { 'data-dc-suggest-state': 'late' })
           : sgAsk?.state === 'error' ? sgLine('cp-dc-err', 'alert', t('suggest.failed', { error: sgAsk.error }), { 'data-dc-suggest-state': 'error' }) : null,
@@ -5510,8 +5514,27 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
         if (was === 'peek') { if (inside) setTimeout(() => focusInput?.(sessionId), 0); return; }
         setTimeout(() => { (doc?.getElementById?.(`${headId}-decide`) ?? doc?.getElementById?.(homeId))?.focus?.(); }, 0);
       };
-      // Nothing waits: the button still opens the dialog (its Get suggestions row) and says so (Furkan, 2026-11-27).
+      // Nothing waits: the button still opens the dialog (its suggestion cards) and says so (Furkan, 2026-11-27).
       const none = dq.decisions.length + dq.notes.length === 0;
+      // Get suggestions (Furkan, 2026-12-03: "sağ panelde kararlar yazan kısmın altına taşımak istiyorum pop-up içinde yer
+      // almasın"): one row right under the Kararlar button (the next Tab stop) asks Damon for suggestion cards (the same
+      // store call, POST and hidden note as the dialog's old row); the line under it shows the request's state. The cards
+      // show in the Kararlar dialog.
+      const sgWait = state.sgAsk?.state === 'asking' || state.sgAsk?.state === 'waiting';
+      const sgAgain = (Array.isArray(state.suggest?.items) ? state.suggest.items : []).some((item) => suggestionMessage(item, t) !== null);
+      // The cards of this request came (review 1: the dialog is closed now, so the end of the wait was silent): the live
+      // line says when they were written ("Hazırlandı: …"), next to the Kararlar button that shows them.
+      const sgReady = state.sgAsk?.state === 'done' && sgAgain && state.suggest.at >= state.sgAsk.asked;
+      const suggestRow = [
+        React.createElement('button', { key: 'suggest', id: `${headId}-suggest`, type: 'button', className: 'cp-td-group cp-sg-open', 'data-composer-plus-suggest': '', 'aria-disabled': sgWait, 'aria-busy': sgWait,
+          title: t('suggest.rowHint', { name }), onClick: () => { if (!sgWait) store.askSuggest(sessionId); } },
+        sgWait ? React.createElement('span', { className: 'cp-st-spin', 'aria-hidden': true }) : React.createElement('span', { 'aria-hidden': true }, '✦'),
+        React.createElement('span', null, t(sgAgain ? 'suggest.again' : 'suggest.row'))),
+        // One live region (empty while nothing waits or came), as the dialog's "Gönderildi" line.
+        React.createElement('p', { key: 'suggest-wait', className: 'cp-st-note cp-sg-line', role: 'status', 'data-suggest-state': sgWait ? 'loading' : sgReady ? 'done' : '' },
+          sgWait ? t('suggest.loading', { name }) : sgReady ? t('suggest.when', { when: clockText(state.suggest.at, lang) }) : ''), // a clock time: a live region must not change each minute (review 2)
+        state.sgAsk?.state === 'late' ? React.createElement('p', { key: 'suggest-late', className: 'cp-td-err', role: 'alert', 'data-suggest-state': 'late' }, t('suggest.late'))
+          : state.sgAsk?.state === 'error' ? React.createElement('p', { key: 'suggest-error', className: 'cp-td-err', role: 'alert', 'data-suggest-state': 'error' }, t('suggest.failed', { error: state.sgAsk.error })) : null];
       const notes = React.createElement('section', { key: 'notes', 'data-group': 'notes' },
         decideOpen || decide.error == null ? null : React.createElement('p', { className: 'cp-td-err', role: 'alert', 'data-decide-error': '' }, decide.error),
         React.createElement('button', { id: `${headId}-decide`, type: 'button', className: 'cp-td-group cp-dc-open', 'aria-haspopup': 'dialog', 'aria-expanded': decideOpen !== false,
@@ -5520,11 +5543,12 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
         none ? React.createElement('span', { className: 'cp-td-count' }, t('decide.none'))
           : dq.decisions.length === 0 ? React.createElement('span', { className: 'cp-td-count' }, t('decide.noDecisions'))
             : React.createElement('span', { className: 'cp-dc-badge', 'data-decide-count': '' }, String(dq.decisions.length)),
-        dq.notes.length === 0 ? null : React.createElement('span', { className: 'cp-td-count', 'data-decide-notes': '' }, t('decide.notesCount', { count: dq.notes.length }))));
+        dq.notes.length === 0 ? null : React.createElement('span', { className: 'cp-td-count', 'data-decide-notes': '' }, t('decide.notesCount', { count: dq.notes.length }))),
+        suggestRow);
       const decideDialog = !decideOpen || createPortal === undefined || globalThis.document?.body == null ? null
         : createPortal(React.createElement(DecisionDialog, { sessionId, notes: cards.notes, decide, setDecide, picks, t, lang, onClose: closeDecide, peek: decideOpen === 'peek',
           remove: (id) => act(id, 'remove'), busy: state.busy, actError: state.errorKind === 'act' ? state.error : null,
-          suggest: state.suggest, sgAsk: state.sgAsk, askSuggest: () => store.askSuggest(sessionId) }), globalThis.document.body, `${sessionId}-decide`);
+          suggest: state.suggest, sgAsk: state.sgAsk }), globalThis.document.body, `${sessionId}-decide`);
       // A new decision opens the dialog by itself (DecidePeek), not on the canvas (its own view) and not while one is open.
       const decidePeek = React.createElement(DecidePeek, { sessionId, ids: state.items === null ? null : dq.decisions.map((i) => i.id).join(' '), open: decideOpen !== false, host: canvas ? null : host, asked, empty: composerEmpty,
         onPeek: () => { if (decideNow.current === false) decideNow.current = 'peek'; setDecideOpen((o) => (o === false ? 'peek' : o)); } });

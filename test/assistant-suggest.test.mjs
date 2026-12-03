@@ -1,4 +1,4 @@
-// Get suggestions (Furkan, 2026-11-27: a "third eye" in the Kararlar dialog), Host half, with a fake dsh:
+// Get suggestions (Furkan, 2026-11-27: a "third eye"; the button in the status panel, the cards in the Kararlar dialog), Host half, with a fake dsh:
 // - POST {sessionId, action: "suggest"} asks the assistant chat with a hidden note on Get summary's path (an idle chat:
 //   a steer and a marker at the queue head; a running chat: the steer), one open request per chat for SUGGEST_ASK_MS;
 //   not for another chat (404), not while off (409), a refused steer is 502.
