@@ -418,6 +418,7 @@ try {
         return { next: buttons.indexOf(s) === buttons.indexOf(d) + 1, section: d.closest('section') === s.closest('section'), below: b.top >= a.bottom - 1 && b.top - a.bottom < 8, left: Math.abs(a.left - b.left) < 2 };
       });
       assert.deepEqual(await under(), { next: true, section: true, below: true, left: true }, 'right under the Kararlar button');
+      assert.ok((await stack.locator('.cp-sg-line').boundingBox()).height <= 1, 'the empty live line takes no room');
       await decide.focus(); await page.keyboard.press('Tab');
       assert.equal(await page.evaluate(() => document.activeElement?.hasAttribute('data-composer-plus-suggest') === true), true, 'Tab: the next stop after the Kararlar button');
       await page.evaluate(() => document.activeElement?.blur?.()); // the picture without the focus ring
@@ -449,7 +450,7 @@ try {
       model.hold = 0;
       await until(async () => /Yeni öneri getir/.test(await sgBtn.innerText()), 'the cards came: the button asks for new ones', 60000);
       assert.equal(await sgLoading.count(), 0, 'the loading line goes');
-      assert.equal((await stack.locator('.cp-sg-line').innerText()).trim(), '', 'the live region is empty');
+      assert.match(await stack.locator('[data-suggest-state="done"]').innerText(), /^Hazırlandı: /, 'the live line says that the cards came');
       await decide.click(); await dlg.waitFor({ timeout: 10000 });
       const sgCards = dlg.locator('button[data-suggestion]');
       await until(async () => (await sgCards.count()) === 3, 'the suggestion cards in the dialog (the approval card left out)', 10000);

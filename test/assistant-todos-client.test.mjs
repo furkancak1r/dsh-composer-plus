@@ -552,7 +552,7 @@ const groupBtn = (tr, g) => find(tr, (n) => n.t === 'button' && n.p['data-group'
   assert.equal(text(find(tr, (n) => n.p?.['data-decide-error'] !== undefined)[0]), 'decide.failed', 'the reason shows in the panel');
   rt.clear(); tr = panel();
   assert.equal(text(find(tr, (n) => n.p?.['data-decide-error'] !== undefined)[0]), 'decide.failed', 'a new panel of the chat still shows it (kept per chat)');
-  // Nothing waits: the button stays and says so (Furkan, 2026-11-27: its dialog has the Get suggestions row). When the
+  // Nothing waits: the button stays and says so (Furkan, 2026-11-27: its dialog shows the suggestion cards). When the
   // button is not in the page (another place drew the panel), a closed dialog gives the focus to the panel's title.
   decideBtn(tr).p.onClick(); tr = panel(); dialogOf(tr).p.setDecide((d) => ({ ...d, error: null })); tr = panel();
   items = items.filter((i) => i.owner !== 'user' || /^(Senden|Sorun):/.test(i.text)); await panelProps.store.load('s-assistant'); tr = panel();
@@ -597,6 +597,8 @@ const groupBtn = (tr, g) => find(tr, (n) => n.t === 'button' && n.p['data-group'
     await panelProps.store.load('s-assistant'); tr = panel(); b = sgBtn(tr);
     assert.match(text(b), /suggest\.again/, 'with cards: suggest.again (Yeni öneri getir)'); assert.equal(b.p['aria-disabled'], false);
     assert.equal(find(tr, (n) => n.p?.['data-suggest-state'] === 'loading').length, 0, 'no waiting line');
+    // Review 1: the end of the wait is not silent (the dialog is closed): the live line says when the cards were written.
+    assert.match(text(find(tr, (n) => n.p?.['data-suggest-state'] === 'done')[0]), /^suggest\.when:\{"when":"/, 'the cards came: the live line says so');
     decideBtn(tr).p.onClick(); tr = panel(); assert.deepEqual(dialogOf(tr).p.suggest, suggestCards, 'the cards go to the dialog');
     dialogOf(tr).p.onClose(); await new Promise((r) => setTimeout(r, 5));
     // A refused request: the reason under the button.
@@ -1268,7 +1270,7 @@ assert.equal(gets.length - reads, 1, 'a burst is merged into one read');
   assert.match(css, /\.cp-st-time\[data-refreshing="true"\]\{[^}]*color:var\(--dsw-alias-state-business-primary\)/);
   summary = { at: NOW, projects: [{ project: 'acme-web', text: 'Login page done.' }] }; items = []; await store.load('s-assistant');
 }
-// Get suggestions (the Kararlar dialog, 2026-11-27): askSuggest waits like Get summary: one request at a time, the cards
+// Get suggestions (2026-11-27; the button is in the panel since 2026-12-03, the cards in the Kararlar dialog): askSuggest waits like Get summary: one request at a time, the cards
 // end it (also after it went late), a missed turn or a forgotten request ends it late, a refused request says why.
 {
   const sg = () => store.of('s-assistant').sgAsk;

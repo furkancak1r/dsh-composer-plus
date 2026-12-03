@@ -7132,6 +7132,22 @@ test/browser-assistant-todos.mjs, test/browser-status-refresh.mjs (fake models o
 - .agents/shots/oneri-panel-20261203/oneri-2-pencere-1440.png: the open Kararlar dialog, no "Öneri getir".
 - Also written by step 12: oneri-3-yukleniyor.png, oneri-4-kartlar.png, oneri-5-sohbette.png.
 
+## Review 1 (review-guard-1, separate subagent, sonnet high, on 0486c775): P1 0, P2 0, P3 1, P4 6
+- P3 no signal that the cards came (the dialog is closed now): fixed. The panel's live line shows `suggest.when`
+  ("Hazırlandı: …", an existing key) when the cards of the request came (`data-suggest-state="done"`). Unit and browser
+  asserts added.
+- P4 stale model note text (index.js STATUS_SUGGEST_NOTE): the constant stays (noteKind compares logged notes with it);
+  its comment now names the panel button and why the text stays.
+- P4 stale comments (client.js store doc, DECIDE_CSS comment, two test comments): fixed.
+- P4 no test for `.cp-sg-line:empty`: browser step 12 asserts the empty line is at most 1 px high.
+- P4 hover on the waiting button: `.cp-td-group:hover:not([aria-disabled="true"])`.
+- P4 a late or error line stays in the panel until the next click: not changed (same as Get summary; the line says
+  "Yeniden deneyin").
+- P4 (not verified) other browser fake models may read the "Task discipline:" note as the user's message
+  (browser-assistant-callouts, -card-answer, -chat-tasks, -pending, -stay, -steer, -subagent-models, outage-resume,
+  -welcome): out of scope for this branch; reported to Damon.
+- After the fixes: `npm test` exit 0; browser-card-stack PASS on 0.2.2-rc.5 and 0.2.0-rc.2; build-docs --check pass.
+
 ## Last checkpoint (2026-12-03 ~10:05)
 - Last passing: `npm test` exit 0; `node scripts/build-locales.mjs --check`, `node test/locale.test.mjs`,
   `node scripts/build-docs.mjs --check` pass; `PLAYWRIGHT=~/Desktop/FurkanPRS/Kodlar/Projeler/test/Mergen/node_modules/playwright

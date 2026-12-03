@@ -3645,7 +3645,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       + `[${TODOS_ATTR}] .cp-st-detail{padding:0 4px 8px 14px}[${TODOS_ATTR}] .cp-st-detail h4{margin-top:6px;font-size:11px;font-weight:600;color:var(--dsw-alias-label-tertiary)}[${TODOS_ATTR}] .cp-st-detail li{padding:3px 0;border:0}`
       + `[${TODOS_ATTR}] code:where(:not(.cp-rc *)){font-size:11px}`
       + `[${TODOS_ATTR}] .cp-td-btn[aria-disabled="true"],[${TODOS_ATTR}] .cp-st-link[aria-disabled="true"]{opacity:.45;cursor:default}`
-      + `@media (hover:hover){[${TODOS_ATTR}] .cp-td-btn:hover:not([aria-disabled="true"]),[${TODOS_ATTR}] .cp-cs-chip:hover,[${TODOS_ATTR}] .cp-td-head:hover,[${TODOS_ATTR}] .cp-td-group:hover,[${TODOS_ATTR}] .cp-st-row:hover{background:var(--dsw-alias-interactive-bg-hover)}}`
+      + `@media (hover:hover){[${TODOS_ATTR}] .cp-td-btn:hover:not([aria-disabled="true"]),[${TODOS_ATTR}] .cp-cs-chip:hover,[${TODOS_ATTR}] .cp-td-head:hover,[${TODOS_ATTR}] .cp-td-group:hover:not([aria-disabled="true"]),[${TODOS_ATTR}] .cp-st-row:hover{background:var(--dsw-alias-interactive-bg-hover)}}`
       + `[${TODOS_ATTR}] button:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:-2px}`
       + `[${TODOS_ATTR}] .cp-td-empty,[${TODOS_ATTR}] .cp-td-err{margin:0;padding:2px 4px 6px;color:var(--dsw-alias-label-tertiary)}[${TODOS_ATTR}] .cp-td-err{color:var(--dsw-alias-state-warn-label,#b25000)}`
       // Refresh: the button turns, the header says "Refreshing…", the old content is dimmed in place, the summary card waits
@@ -3871,7 +3871,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
           const ask = of(id).ask;
           if ((ask?.state === 'asking' || ask?.state === 'waiting') && ask.away !== true) patch(id, { ask: Object.freeze({ ...ask, away: true }) });
         },
-        /** Get suggestions (the Kararlar dialog): asks the assistant for suggestion cards (a hidden note; the assistant reads the
+        /** Get suggestions (the status panel's button under Kararlar; the cards show in the Kararlar dialog): asks the assistant for suggestion cards (a hidden note; the assistant reads the
          * notes with a subagent, so it waits up to SUGGEST_WAIT_MS). One request at a time per chat: false while one is asked
          * or awaited. */
         async askSuggest(id) {
@@ -4278,7 +4278,8 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       + `[${DECIDE_ATTR}] .cp-dc-ok{margin:0;font-size:12px;line-height:16px;color:var(--dsw-alias-label-secondary,#555)}[${DECIDE_ATTR}] .cp-dc-ok:empty{position:absolute;width:1px;height:1px;overflow:hidden}`
       + `[${DECIDE_ATTR}] .cp-dc-x[data-dc-nav]{font-size:22px}`
       + `dialog[${DECIDE_ATTR}][data-peek]{position:fixed;inset:64px 0 auto;z-index:50;margin:0 auto}dialog[${DECIDE_ATTR}][data-peek] .cp-dc-in{max-height:calc(100vh - 260px)}`
-      // Get suggestions: the row under the cards (an option row's look) and the suggestion cards (each one button).
+      // Get suggestions: the part under the card area (the state lines) and the suggestion cards (each one button); the ask
+      // button is in the status panel.
       + `[${DECIDE_ATTR}] .cp-dc-sgs{display:flex;flex-direction:column;gap:8px;padding-top:12px;border-top:.5px solid var(--dsw-alias-border-l3,rgba(127,127,127,.35))}`
       + `[${DECIDE_ATTR}] .cp-dc-sgs-head{display:flex;align-items:baseline;gap:8px}[${DECIDE_ATTR}] .cp-dc-sgs-head h3{flex:1}`
       + `[${DECIDE_ATTR}] .cp-dc-sg{box-sizing:border-box;display:flex;flex-direction:column;gap:4px;width:100%;padding:10px 14px;border:.5px solid var(--dsw-alias-border-l3,rgba(127,127,127,.35));border-radius:var(--dsw-radius-lg,12px);background:none;color:inherit;font:inherit;text-align:left;overflow-wrap:anywhere;cursor:pointer}`
@@ -5521,13 +5522,17 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       // show in the Kararlar dialog.
       const sgWait = state.sgAsk?.state === 'asking' || state.sgAsk?.state === 'waiting';
       const sgAgain = (Array.isArray(state.suggest?.items) ? state.suggest.items : []).some((item) => suggestionMessage(item, t) !== null);
+      // The cards of this request came (review 1: the dialog is closed now, so the end of the wait was silent): the live
+      // line says when they were written ("Hazırlandı: …"), next to the Kararlar button that shows them.
+      const sgReady = state.sgAsk?.state === 'done' && sgAgain && state.suggest.at >= state.sgAsk.asked;
       const suggestRow = [
         React.createElement('button', { key: 'suggest', id: `${headId}-suggest`, type: 'button', className: 'cp-td-group cp-sg-open', 'data-composer-plus-suggest': '', 'aria-disabled': sgWait, 'aria-busy': sgWait,
           title: t('suggest.rowHint', { name }), onClick: () => { if (!sgWait) store.askSuggest(sessionId); } },
         sgWait ? React.createElement('span', { className: 'cp-st-spin', 'aria-hidden': true }) : React.createElement('span', { 'aria-hidden': true }, '✦'),
         React.createElement('span', null, t(sgAgain ? 'suggest.again' : 'suggest.row'))),
-        // One live region (empty while nothing waits), as the dialog's "Gönderildi" line.
-        React.createElement('p', { key: 'suggest-wait', className: 'cp-st-note cp-sg-line', role: 'status', 'data-suggest-state': sgWait ? 'loading' : '' }, sgWait ? t('suggest.loading', { name }) : ''),
+        // One live region (empty while nothing waits or came), as the dialog's "Gönderildi" line.
+        React.createElement('p', { key: 'suggest-wait', className: 'cp-st-note cp-sg-line', role: 'status', 'data-suggest-state': sgWait ? 'loading' : sgReady ? 'done' : '' },
+          sgWait ? t('suggest.loading', { name }) : sgReady ? t('suggest.when', { when: boardWhen(state.suggest.at, lang) }) : ''),
         state.sgAsk?.state === 'late' ? React.createElement('p', { key: 'suggest-late', className: 'cp-td-err', role: 'alert', 'data-suggest-state': 'late' }, t('suggest.late'))
           : state.sgAsk?.state === 'error' ? React.createElement('p', { key: 'suggest-error', className: 'cp-td-err', role: 'alert', 'data-suggest-state': 'error' }, t('suggest.failed', { error: state.sgAsk.error })) : null];
       const notes = React.createElement('section', { key: 'notes', 'data-group': 'notes' },
