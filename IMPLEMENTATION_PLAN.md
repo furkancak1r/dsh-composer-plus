@@ -1,4 +1,52 @@
-# Tether: images in Damon reply cards through a reply-image route (branch feat/tether-card-image-route, 2026-11-27)
+# Issue #10: long pastes become a file attachment (branch fix/issue-10, base origin/main 59bbe5e0, 2026-12-03)
+
+Source: Furkan, 2026-12-03: "https://github.com/furkancak1r/dsh-composer-plus/issues/10 fix". Standing approval: when the
+review is clean, push the branch, merge into main (--no-ff), push main, remove the branch and its worktree. Not covered:
+live copy, DSH restart, release, tag, npm publish. Commits say "Refs #10"; no issue comment, the issue stays open.
+
+## The issue (read with gh issue view 10 --comments; no comments)
+"[Feature] turn long pastes into a pill attachment" (DeepCoach): a long log, stack trace or diff pasted into a chat's
+composer puts the whole text in the input box and in the message. Asks: a switch and a threshold, the hook before the
+text reaches the draft, the text written to a file, a pill that one Backspace removes and a click previews, the model
+reads the file only when needed; images, dropped files and short pastes unchanged; a fallback with a note.
+Nothing in it asks for secrets, other repos, outside settings or live steps.
+
+## Cause (verified in dsh source, read-only)
+- Composer Plus had no paste hook: `git grep -n paste client.js` found only the queue editor's file paste (client.js:7461).
+- dsh's editor pastes all plain text into the draft: dsh-client-ui-conversation src/client/input/editor/keymap.ts:282-298
+  (PASTE_COMMAND at COMMAND_PRIORITY_CRITICAL → `handlers.pasteText(text)`, no length limit). Same code in the built
+  lib of 0.2.0-rc.2, 0.2.1-rc.2, 0.2.2-rc.5 and 0.2.3-alpha.3 (grep of lib/client.js).
+
+## Fix (smallest change; ponytail: dsh's own file drafts, no Host route, no new file writer)
+- client.js `LongPaste` (after `KeepFocus`) + `feature('longPaste', ...)` on `conversation.input.right` (order 994):
+  a capture-phase `paste` listener on the composer seat. Plain text > 5,000 characters, no file item in the clipboard,
+  an ordinary chat (`subagent === null`), upload allowed (`useAccess('fileUploads/upload')`): a
+  `pasted-text-YYYYMMDD-HHMMSS.txt` File goes through `conversation.createDrafts(sessionId, [file], true)` and
+  `inputActions.addAttachments(ids)`; then preventDefault + stopPropagation (dsh's editor never sees the text). Any
+  refusal: release the draft, keep the normal paste, notify `longPaste.fallback`.
+- The "pill" is dsh's own file card above the composer (✕ removes it). dsh uploads it like a picked file; the model
+  gets one line with the saved path (dsh-attachment README "Attach any other file to a prompt").
+- Off by default (OFF_BY_DEFAULT): it changes what a paste does. Fixed limit, no number setting (ponytail comment).
+- Docs: docs/features.json entry (13 languages), en/zh in client.js, 11 locales, limits in 13 READMEs, build:locales,
+  build:readme; SHOT_OF/SHOTS + assets/features/longPaste.webp; tether/FEATURES.md row `no` (Tether code not touched);
+  test/toggles.test.mjs feature count 87 → 88.
+- Not done from the issue (reported): a click preview of the pasted text, and a file in the chat's working folder.
+
+## Tests
+- Red: `node test/long-paste.test.mjs` on 59bbe5e0 code → AssertionError "its own switch, off by default".
+- Green: `node test/long-paste.test.mjs` → "long-paste ok" (also in `test:all`).
+- Real dsh (headless, chromiumSandbox true): `PLAYWRIGHT=~/Desktop/FurkanPRS/Kodlar/Projeler/test/Mergen/node_modules/playwright
+  node test/browser-long-paste.mjs <bin>` PASS on 0.2.2-rc.5, 0.2.0-rc.2, 0.2.1-rc.2 (switch off: 6,000 characters in
+  the composer = the bug; switch on: empty composer, one .txt card, the model request names the file and has no pasted
+  text). SHOT=1 wrote only assets/features/longPaste.webp. Report picture: .agents/shots/long-paste-0.2.2-rc.5.png.
+- `npm test` exit 0; build-locales --check, locale.test, build-docs --check pass; `git diff --check` clean.
+
+## State
+- Last checkpoint: code, docs and tests done, before review 1.
+- Open steps: review-guard (separate subagent) on `git diff origin/main...HEAD`; fixes; fetch/merge origin/main if it
+  moved; push branch; branch CI; merge --no-ff into main; npm test on main; push main; main CI; remove worktree and
+  branch.
+
 
 Source: Furkan, 2026-11-27: "Karar ver: Tether'de kart resimleri için gateway'e telefonun Mac'teki resim dosyasını okuyacağı
 yeni bir yol açılsın mı? → Açılsın, yalnız resim dosyaları için güvenlik review'ıyla". Base: origin/main 4b3a3d25.

@@ -44,6 +44,7 @@ While a Composer Plus action in this table waits for the Mac, Tether shows a wai
 | inputHistory | no | Needs ↑/↓ keys. Touch and hold your message → Edit or Resend does the same on a phone. |
 | planToggle | yes | The plan button in the composer: adds or removes `/plan`, or leaves plan mode. |
 | keepFocus | no | A desktop browser focus problem. The iPhone keyboard keeps its focus. |
+| longPaste | no | A paste hook on the Mac composer (Lexical editor). Tether has its own composer: a long paste there stays text in the message. Not added in this change. |
 | questionFit | no | A fix for dsh's question card in the desktop window. Tether shows a question in its own sheet (a scrolling form), where the question and every answer scroll. |
 | headerFit | no | A fix for dsh's chat header in a narrow desktop window. Tether draws its own chat header for the phone screen. |
 | subagentRunning | no | A change of dsh's subagent counter in the desktop chat header. Tether has no subagent list (see its README); the subagents are on the Mac. |
