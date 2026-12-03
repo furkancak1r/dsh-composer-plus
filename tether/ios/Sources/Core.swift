@@ -4,6 +4,7 @@ import CryptoKit
 import Network
 import Security
 import UIKit
+import ImageIO
 import UserNotifications
 import LocalAuthentication
 
@@ -349,6 +350,20 @@ func contentText(_ c: Any?, imageMarker: Bool = true) -> String {
     }.joined(separator: "\n")
 }
 
+/// An assistant message's content without a text block that is the same (after trim) as the text block before it: one
+/// message with two byte-identical text blocks showed its answer twice (2026-11-16, 2026-11-23, 2026-11-27; the cause is
+/// not known). The Mac's client.js answerText.
+func dropRepeatedText(_ c: Any?) -> Any? {
+    guard let blocks = c as? [J] else { return c }
+    var last: String? = nil
+    return blocks.filter { b in
+        guard b["type"] as? String == "text", let t = (b["text"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty else { return true }
+        if t == last { return false }
+        last = t
+        return true
+    }
+}
+
 /// Queue reorder: a queued message's text, or nil when it has images or files (those rows cannot move).
 func queueText(_ item: J) -> String? {
     let c = item["content"]
@@ -529,10 +544,17 @@ struct Line: Identifiable {
     var seq: Int? = nil
     /// Assistant rows only: the event's time (the Damon reply card's clock).
     var time: Date? = nil
+    /// Assistant rows only: every text block joined with nothing between them, as the Host's `reply-image` route counts
+    /// them (index.js `textBlocks`). Not de-duplicated: `text` and the Mac card drop a repeated block (dropRepeatedText,
+    /// answerText), the Host does not. The image index counts in this text.
+    var joined: String? = nil
     /// Assistant rows only: the partial text that a stop or a DSH quit cut (dsh's `interrupted: true`). It shows with its
     /// Stopped mark, as dsh's chat draws it, and is no Damon card: the resumed turn writes the whole reply (2026-11-27).
     var interrupted = false
 }
+/// The images of a Damon reply in the Host's order (index.js `replyImages(textBlocks(...))`): the phone asks for image i
+/// of this list. An image that dsh split across two text blocks counts here, as on the Mac.
+func cardImageList(_ l: Line) -> [ReplyImage] { replyImages(l.joined ?? l.text) }
 
 // MARK: - Composer Plus features (the dsh-composer-plus plugin on the Mac; see tether/FEATURES.md)
 
@@ -815,7 +837,7 @@ func chatOffer(_ events: [J], from: Int = 0, quiet: Bool = false) -> OptionOffer
     var turns: [(start: Int, end: Int?, completed: Bool, answer: J?, loud: Bool)] = []
     var humans: [Int] = []
     let answerText = { (a: J) -> String in
-        let blocks = ((a["data"] as? J)?["message"] as? J)?["content"] as? [J] ?? []
+        let blocks = dropRepeatedText(((a["data"] as? J)?["message"] as? J)?["content"]) as? [J] ?? []
         return blocks.compactMap { $0["type"] as? String == "text" ? $0["text"] as? String : nil }.joined()
     }
     for e in events {
@@ -858,17 +880,16 @@ func chatOffer(_ events: [J], from: Int = 0, quiet: Bool = false) -> OptionOffer
 }
 
 /// Approve button (Composer Plus `approveButton`): the Mac's rule, ported from client.js `onayBlocks`, `approvable` and
-/// `turnApprovals`. The expressions are client.js APPROVAL_CHARS, APPROVAL_HOLD, APPROVAL_DUR, APPROVAL_REVOKE,
-/// APPROVAL_REVOKE_LIVE, APPROVAL_SCOPE_OFF, APPROVAL_LIVE_WORD, DEPLOY_ASK and DEPLOY_LINE (JS `[^]` written as `[\s\S]`);
+/// `turnApprovals`. The expressions are client.js APPROVAL_CHARS, APPROVAL_HOLD, APPROVAL_STOP, APPROVAL_SCOPE_OFF,
+/// APPROVAL_LIVE_WORD, DEPLOY_ASK and DEPLOY_LINE (JS `[^]` written as `[\s\S]`);
 /// test/tether-approve.test.mjs fails when they differ, and test/fixtures/approval-blocks.json is one table for both apps.
 /// ponytail: any product word in the deploy line (the Mac's `deployProducts` setting is not on the phone); the gate
 /// refuses a product that it does not know.
 let approvalMax = 500
 private let approvalChars = try! NSRegularExpression(pattern: #"^[\x20-\x7E\n\tçğıöşüâîûÇĞİÖŞÜÂÎÛ‘’“”–—…→«»]*$"#)
-private let approvalHold = try! NSRegularExpression(pattern: #"(?<![\p{L}\p{N}])(?:(?<!\p{L}{2,20}(?:(?<!l)[ae]r|[ıiuü]r|m[ae]z)s[ae]n?\s{1,3})(?:dur|durdur|durdurun|durun)|bekle|bekleyin|bekleyelim|beklesin|iptal\p{L}*|ertele\p{L}*|vazgeç\p{L}*|hayır|stop|cancel|do not|don't|onay\p{L}*\s{1,3}geri\s{1,3}(?:al|çek)\p{L}*|onaylam[ıi]yorum|onaylamad[ıi]m|onay\s{1,3}verm(?:edim|iyorum)|(?:şimdi|hemen|simdi)\s{1,3}(?:yapma|yapmayın|olmaz)|deploy\p{L}{0,4}(?:['’]\p{L}{1,4})?(?:\s{1,3}\p{L}{1,15}){0,2}\s{1,3}(?:etme|etmeyin|etmeyelim|etmesin|edilmesin|edilmeyecek|yapma|yapmayın|yapmayalım|yapılmasın|yapılmayacak)|(?:yayınla|(?<!yeniden\s{1,3})başlat|kur)(?:ma|mayın|mayalım|masın)|(?:yayınlan|başlatıl|kurul|alın)masın|canlıya\s{1,3}(?:alma|almayın|çıkma|çıkmayın)|(?:deploy|yayın|canlı|başlat|güncelle)\p{L}{0,8}(?:['’]\p{L}{1,4})?(?:\s{1,3}\p{L}{1,15}){0,2}\s{1,3}(?:olmaz|dokunma|dokunmayın|askıya\s{1,3}al\p{L}*|yok|edilmeyecek))(?![\p{L}\p{N}])"#)
-private let approvalDur = try! NSRegularExpression(pattern: #"(?<![\p{L}\p{N}])(?:\p{L}{2,}[aeıiuü]r|\p{L}*(?:m[ae]z|yor|var|yok|y|[ıiuü][kzş]))s[ae](?:n|n[ıi]z)?(?:\s{1,3}\p{L}+)?\s{1,3}(?:dur|durun|durdur|durdurun)(?![\p{L}\p{N}])"#)
-private let approvalRevoke = try! NSRegularExpression(pattern: #"(?<![\p{L}\p{N}])(?:\p{L}+m[ae]s[ıi]n(?!\s+diye)|\p{L}+m[ae]y(?:ın|in|alım|elim)|onay vermedim|onaylamıyorum|onay(?:ı|ımı|ımızı)\s{1,3}geri\s{1,3}(?:al|çek)(?!m[ae](?![\p{L}\p{N}]))\p{L}*|(?:etme|yapma)(?=[ \t]*(?:[.,;!)…—–\n]|$))|do not|don't)(?![\p{L}\p{N}])"#)
-private let approvalRevokeLive = try! NSRegularExpression(pattern: #"(?<![\p{L}\p{N}])(?:kurma|durdurma|yayınlama|gönderme|silme|atma|başlatma|geri\s{1,3}(?:alma|çekme)|bırak|kalsın|yok)(?=[ \t]*(?:[.,;!)…—–\n]|$))"#)
+private let approvalHold = try! NSRegularExpression(pattern: #"(?<![\p{L}\p{N}])(?:(?<!\p{L}{2,20}(?:(?<!l)[ae]r|[ıiuü]r|m[ae]z)s[ae]n?\s{1,3})(?:dur|durdur|durdurun|durun)|bekle|bekleyin|bekleyelim|beklesin|iptal\p{L}*|ertele\p{L}*|vazgeç\p{L}*|hayır|stop|cancel|do not|don't|onay\p{L}*\s{1,3}geri\s{1,3}(?:al|çek)\p{L}*|onay\p{L}*\s{1,3}kald[ıi]r\p{L}*|onaylam[ıi]yorum|onaylamad[ıi]m|onay\s{1,3}verm(?:edim|iyorum)|(?:şimdi|hemen|simdi)\s{1,3}(?:yapma|yapmayın|olmaz)|deploy\p{L}{0,4}(?:['’]\p{L}{1,4})?(?:\s{1,3}\p{L}{1,15}){0,2}\s{1,3}(?:etme|etmeyin|etmeyelim|etmesin|edilmesin|edilmeyecek|yapma|yapmayın|yapmayalım|yapılmasın|yapılmayacak)|(?:yayınla|(?<!yeniden\s{1,3})başlat|kur)(?:ma|mayın|mayalım|masın)|(?:yayınlan|başlatıl|kurul|alın)masın|canlıya\s{1,3}(?:alma|almayın|çıkma|çıkmayın)|(?:deploy|yayın|canlı|başlat|güncelle)\p{L}{0,8}(?:['’]\p{L}{1,4})?(?:\s{1,3}\p{L}{1,15}){0,2}\s{1,3}(?:olmaz|dokunma|dokunmayın|askıya\s{1,3}al\p{L}*|yok|edilmeyecek))(?![\p{L}\p{N}])"#)
+/// client.js APPROVAL_STOP: Auto review's whole approval stop list, at any place of every block (2026-11-28).
+private let approvalStop = try! NSRegularExpression(pattern: #"(?<![\p{L}\p{N}])(dur|durdur\p{L}*|durun|bekle|bekleyelim|iptal\p{L}*|yapma|etme|kurma|yayınlama|gönderme|silme|atma|başlatma|\p{L}+m[ae]y(?:ın|in|alım|elim)|\p{L}+m[ae]s[ıi]n|ertele\p{L}*|vazgeç\p{L}*|geri al\p{L}*|geri çek\p{L}*|bırak|hayır|kalsın|yok|gerek yok|onay vermedim|onaylamıyorum|stop|cancel|do not|don't)(?![\p{L}\p{N}])"#)
 private let approvalScopeOff = try! NSRegularExpression(pattern: #"canli\p{L}* +değil|(?:canli\p{L}* +)?deploy\p{L}*(?:['’]\p{L}+)? +ayri +onay\p{L}*|yalniz +yerel"#)
 private let approvalLiveWord = try! NSRegularExpression(pattern: #"deploy|canli|yayin"#)
 private let deployAsk = try! NSRegularExpression(pattern: #"^(?:onayliyorum:? *)?canli +deploy +[a-z][a-z0-9-]{1,30} +(?:[0-9a-f]{4,40}|simdi|saat)(?![\p{L}\p{N}])|^(?=[\s\S]*canli)(?=[\s\S]*deploy)[\s\S]*(?<![\p{L}\p{N}])(?=[0-9]*[a-f])[0-9a-f]{7,40}(?![\p{L}\p{N}])"#)
@@ -895,10 +916,12 @@ private func wholeMatch(_ re: NSRegularExpression, _ s: String) -> [String?]? {
 private func passesGate(_ text: String) -> Bool {
     let tr = Locale(identifier: "tr")
     let held = { (re: NSRegularExpression) in hits(re, text.lowercased(with: tr)) || hits(re, text.lowercased()) }
+    let flat = text.precomposedStringWithCanonicalMapping.trimmingCharacters(in: jsTrim).replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+    if hits(approvalStop, flat.lowercased(with: tr)) || hits(approvalStop, flat.lowercased()) { return false }
     let folded = text.precomposedStringWithCanonicalMapping.lowercased(with: tr).replacingOccurrences(of: "ı", with: "i").replacingOccurrences(of: "ş", with: "s")
         .replacingOccurrences(of: #"[^\S\n]"#, with: " ", options: .regularExpression).trimmingCharacters(in: jsTrim)
     let scope = approvalScopeOff.stringByReplacingMatches(in: folded, range: NSRange(location: 0, length: (folded as NSString).length), withTemplate: " ")
-    if held(approvalDur) || held(approvalRevoke) || (hits(approvalLiveWord, scope) && (held(approvalHold) || held(approvalRevokeLive))) { return false }
+    if hits(approvalLiveWord, scope) && held(approvalHold) { return false }
     return !hits(deployAsk, scope) || wholeMatch(deployLine, folded) != nil
 }
 /// client.js `approvable`: a sentence that gets a button (at most `approvalMax` UTF-16 units, only APPROVAL_CHARS).
@@ -944,7 +967,7 @@ func chatApprovals(_ events: [J], from: Int = 0) -> ApprovalOffer? {
             let kind = (d?["source"] as? J)?["kind"] as? String
             if kind == nil || kind == "user", !gone(seq) { human = max(human, seq) }
         case "assistant/message":
-            let blocks = (d?["message"] as? J)?["content"] as? [J] ?? []
+            let blocks = dropRepeatedText((d?["message"] as? J)?["content"]) as? [J] ?? [] // the Mac's answerText
             answers.append((seq, blocks.compactMap { $0["type"] as? String == "text" ? $0["text"] as? String : nil }.joined()))
             if let i = turns.indices.last, turns[i].end == nil { turns[i].answer = seq }
         case "turn/end":
@@ -1030,7 +1053,8 @@ func mdCallouts(_ parts: [MdPart]) -> [MdBlock] {
         let ns = s as NSString
         if let m = calloutMark.firstMatch(in: s, range: NSRange(location: 0, length: ns.length)) {
             let kind = ns.substring(with: m.range(at: 1)).lowercased(), rest = ns.substring(from: m.range.length).trimmingCharacters(in: .whitespaces)
-            out.append(kind == "details" ? .callout(kind: kind, title: rest, lines: []) : .callout(kind: kind, title: "", lines: rest.isEmpty ? [] : [rest]))
+            // A DETAILS summary with an image: the image goes to the section's text (client.js replyParts).
+            out.append(kind == "details" && !hasImage(rest) ? .callout(kind: kind, title: rest, lines: []) : .callout(kind: kind, title: "", lines: rest.isEmpty ? [] : [rest]))
         } else { out.append(.part(p)) }
     }
     return out
@@ -1042,7 +1066,8 @@ func mdCallouts(_ parts: [MdPart]) -> [MdBlock] {
 /// a list line, a quote, a code block and other text before it give no title. `onay` blocks, the option list at the end
 /// and a `[!DETAILS]` section are not text there (the Mac shows them as buttons and a closed section). `body` is the reply
 /// without the title and the For you line: the chat's Markdown draws it, with its Approve and option buttons.
-struct ReplyHead: Equatable { var title = "", forYou = "", body = ""; var options: [ChatOption] = [] }
+/// `asks`: the reply has a Senden / For you line, also one with an image that stays in the body (client.js `asks`).
+struct ReplyHead: Equatable { var title = "", forYou = "", body = ""; var options: [ChatOption] = []; var asks = false }
 private let sectionFenceRE = try! NSRegularExpression(pattern: #"^ {0,3}(`{3,}|~{3,})([^\n\r\u2028\u2029]*)$"#)
 private let sectionRuleRE = try! NSRegularExpression(pattern: #"^ {0,3}-{3,}[ \t]*$"#)
 /// The topics of a reply, one card each (client.js `replySections`, one table: test/fixtures/reply-sections.json): the
@@ -1066,6 +1091,56 @@ private let replyYouRE = try! NSRegularExpression(pattern: #"^\s*(?:[-*+]\s+)?(?
 private let replyListRE = try! NSRegularExpression(pattern: #"^\s*(?:[-*+]|\d{1,9}[.)])\s"#)
 private let replyQuoteRE = try! NSRegularExpression(pattern: #"^ {0,3}> ?(.*)$"#)
 private let replyLinkRE = try! NSRegularExpression(pattern: #"\[([^\]]*)\]\([^)]*\)"#)
+/// A picture from image bytes, at most `side` points on its longer side (ImageIO thumbnail: a 20 MB image never decodes
+/// at full size on the phone). nil for bytes that are no picture.
+func downsampled(_ data: Data, side: CGFloat = 1600) -> UIImage? {
+    guard let src = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary),
+          let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+                                                               kCGImageSourceShouldCacheImmediately: true, kCGImageSourceThumbnailMaxPixelSize: side] as CFDictionary) else { return nil }
+    return UIImage(cgImage: cg)
+}
+/// A reply-image answer that stays the same when the phone asks again: the Host's refusals (404, 413, 415) or a 200 that
+/// is no picture. A 429 of the gateway's rate limit and other short-lived answers are asked again (review 8).
+func lastingRefusal(_ code: Int) -> Bool { [200, 404, 413, 415].contains(code) }
+/// One Markdown image of a reply: its alt text and its destination as written.
+struct ReplyImage: Equatable { let alt: String, dest: String }
+/// index.js `REPLY_IMAGE` (one table: test/fixtures/reply-images.json).
+private let replyImageRE = try! NSRegularExpression(pattern: #"!\[([^\[\]\n]*)\]\([ \t]*(?:<([^<>\n]*)>|([^\x00-\x20\x7f()<>]+))(?:[ \t]+"[^"\n]*")?[ \t]*\)"#)
+/// A code span (client.js `hasImage`): backtick runs of the same length; an escaped backtick opens none.
+private let codeSpanRE = try! NSRegularExpression(pattern: #"(?<![`\\])(`+)(?!`).*?(?<!`)\1(?!`)"#)
+private func imageOf(_ m: NSTextCheckingResult, _ ns: NSString) -> ReplyImage {
+    let g = { (i: Int) in m.range(at: i).location == NSNotFound ? nil : ns.substring(with: m.range(at: i)) }
+    return ReplyImage(alt: g(1) ?? "", dest: g(2) ?? g(3) ?? "")
+}
+/// The Markdown images of a reply, in order (index.js `replyImages`): the phone asks the Mac for image i of this list
+/// (`reply-image`), never for a path.
+func replyImages(_ text: String) -> [ReplyImage] {
+    let ns = text as NSString
+    return replyImageRE.matches(in: text, range: NSRange(location: 0, length: ns.length)).map { imageOf($0, ns) }
+}
+/// The code spans of a line. ponytail: a line over 10,000 UTF-16 units gets none (security review 4: on many growing
+/// backtick runs `codeSpanRE` grows faster than linear, 181k characters took 1.24 s on the main thread). Limit: in such a
+/// line an image inside inline code shows as a picture and counts as an image for the title rule. Upgrade: a linear
+/// backtick scanner.
+private func codeSpans(_ s: String, _ all: NSRange) -> [NSRange] { all.length > 10_000 ? [] : codeSpanRE.matches(in: s, range: all).map(\.range) }
+/// The images of one Markdown line outside its code spans, and the line without them (a code span keeps its text).
+func lineImages(_ line: String) -> (rest: String, images: [ReplyImage]) {
+    guard line.range(of: "![", options: .literal) != nil else { return (line, []) }
+    let ns = line as NSString, all = NSRange(location: 0, length: ns.length)
+    let code = codeSpans(line, all)
+    let hits = replyImageRE.matches(in: line, range: all).filter { m in !code.contains { NSIntersectionRange($0, m.range).length > 0 } }
+    guard !hits.isEmpty else { return (line, []) }
+    let rest = NSMutableString(string: line)
+    for m in hits.reversed() { rest.replaceCharacters(in: m.range, with: "") }
+    return (rest as String, hits.map { imageOf($0, ns) })
+}
+/// client.js `hasImage`: "![" outside inline code (a code span becomes a space).
+func hasImage(_ s: String) -> Bool {
+    guard s.range(of: "![", options: .literal) != nil else { return false }
+    let ns = s as NSString, out = NSMutableString(string: s)
+    for r in codeSpans(s, NSRange(location: 0, length: ns.length)).reversed() { out.replaceCharacters(in: r, with: " ") }
+    return out.range(of: "![", options: .literal).location != NSNotFound
+}
 /// client.js `plainText`: links as their text, no `**`, `__` or backticks.
 func replyPlain(_ s: String) -> String {
     let ns = s as NSString
@@ -1091,7 +1166,9 @@ func replyHead(_ text: String) -> ReplyHead {
         let at = optionListStart(lines, skip: skip) - 1
         if at >= 0 { opts = Set(at..<lines.count).subtracting(skip); skip.formUnion(opts) }
     }
-    var body: [String] = [], text = false, code = false, i = 0
+    // `asks`: the first Senden line came (a second one stays in the body). A Senden line with an image goes to the body but
+    // is no text before the title (client.js replyParts `youAt`, reviews 4-7 of the Mac's card images).
+    var body: [String] = [], text = false, code = false, asks = false, i = 0
     while i < lines.count {
         let line = lines[i]
         if opts.contains(i) { i += 1; continue }
@@ -1105,13 +1182,23 @@ func replyHead(_ text: String) -> ReplyHead {
             if let m = calloutMark.firstMatch(in: first, range: NSRange(location: 0, length: ns.length)), ns.substring(with: m.range(at: 1)).lowercased() == "details" {} else { text = true }
             body += lines[i..<j]; i = j; continue
         }
-        if !code, out.forYou.isEmpty, let g = groups(replyYouRE, line), let you = g[1], !replyPlain(you).isEmpty { out.forYou = replyPlain(you); i += 1; continue }
+        if !code, !asks, let g = groups(replyYouRE, line), let you = g[1], !replyPlain(you).isEmpty {
+            // A Senden line with an image stays in the body, so the image shows.
+            asks = true; out.asks = true; if hasImage(you) { body.append(line) } else { out.forYou = replyPlain(you) }
+            i += 1; continue
+        }
         if out.title.isEmpty, !code, !text, !blank(line), !hits(replyListRE, line) {
-            if let g = groups(replyHeadingRE, line), let h = g[1] { out.title = replyPlain(h) }
-            else if let g = groups(replyBoldRE, line), let b = g[2] { out.title = replyPlain(b); if let rest = g[3], !blank(rest) { body.append(rest); text = true } }
-            else if let g = groups(replySentenceRE, line.trimmingCharacters(in: jsTrim)), let first = g[1], first.utf16.count <= 200 { out.title = replyPlain(first); if let rest = g[2], !rest.isEmpty { body.append(rest); text = true } }
-            else { let one = replyPlain(line); out.title = one.utf16.count > 160 ? String(one.prefix(159)) + "…" : one }
-            if !out.title.isEmpty { i += 1; continue }
+            // A title that would hold an image is no title: the line and its image stay in the body; a bold title keeps its
+            // title and the image goes to the body (client.js replyParts).
+            let heading = groups(replyHeadingRE, line), bold = groups(replyBoldRE, line), sentence = groups(replySentenceRE, line.trimmingCharacters(in: jsTrim))
+            let pick = heading?[1] ?? bold?[2] ?? (sentence.flatMap { $0[1] }.flatMap { $0.utf16.count <= 200 ? $0 : nil }) ?? line
+            if !hasImage(pick) {
+                if let h = heading?[1] { out.title = replyPlain(h) }
+                else if let b = bold?[2] { out.title = replyPlain(b); if let rest = bold?[3], !blank(rest) { body.append(rest); text = true } }
+                else if let s = sentence, let first = s[1], first.utf16.count <= 200 { out.title = replyPlain(first); if let rest = s[2], !rest.isEmpty { body.append(rest); text = true } }
+                else { let one = replyPlain(line); out.title = one.utf16.count > 160 ? String(one.prefix(159)) + "…" : one }
+                if !out.title.isEmpty { i += 1; continue }
+            }
         }
         if !blank(line) { text = true }
         body.append(line); i += 1
@@ -1393,7 +1480,7 @@ func damonWords(_ events: [J], reason: String?) -> String? {
             }
         } else if type == "assistant/message", data?["interrupted"] as? Bool != true {
             let content = (data?["message"] as? J)?["content"]
-            let s = contentText(content, imageMarker: false).trimmingCharacters(in: .whitespacesAndNewlines)
+            let s = contentText(dropRepeatedText(content), imageMarker: false).trimmingCharacters(in: .whitespacesAndNewlines)
             let tool = (content as? [J])?.contains { $0["type"] as? String == "tool-call" } ?? false
             if !s.isEmpty || tool { parts[parts.count - 1].done = !tool } // a reasoning-only step changes nothing
             if !s.isEmpty { parts[parts.count - 1].texts.append(s); last = s }
@@ -1800,7 +1887,7 @@ func autoDenied(_ output: String?) -> Bool {
     return o.hasPrefix("Error: Auto review denied this tool call") || o.hasPrefix("Error: Auto review rejected tool \"")
 }
 /// A reply text that asks you for something (client.js asksYou): an `onay` block, an option list or a For you line.
-func asksYou(_ text: String) -> Bool { let h = replyHead(text); return !onayBlocks(text).isEmpty || !h.options.isEmpty || !h.forYou.isEmpty }
+func asksYou(_ text: String) -> Bool { let h = replyHead(text); return !onayBlocks(text).isEmpty || !h.options.isEmpty || h.asks }
 /// Order by status (view only): finished and not opened, then running or waiting, then the rest; else dsh's order.
 func statusRank(_ s: Sess, busy: Set<String>, waiting: Set<String>, finished: Set<String>) -> Int {
     finished.contains(s.id) ? 0 : busy.contains(s.id) || waiting.contains(s.id) ? 1 : 2
@@ -2444,6 +2531,18 @@ final class Pinner: NSObject, URLSessionTaskDelegate {
     /// with this time-out. Not the 5 s fallback: a slow answer is not a dead address, and a second try would find the
     /// Mac's first call still running.
     private func call(_ path: String, _ body: Any?, get: Bool = false, wait: TimeInterval? = nil) async throws -> Any? {
+        let (d, code) = try await fetchMac(path, body, get: get, wait: wait)
+        let json = try? JSONSerialization.jsonObject(with: d)
+        guard code == 200 else {
+            let m = ((json as? J)?["error"] as? String) ?? "HTTP \(code)"
+            if m == "DSH host unavailable" { upstream = "disconnected"; throw Fail(String(localized: "DSH is closed or restarting on your Mac. Try again in a moment.")) }
+            throw Fail(gatewayText(code, m), status: code)
+        }
+        return json
+    }
+    /// One request to the paired Mac (the address fallback of `call`): the answer's bytes and HTTP status. A 401 forgets the
+    /// pairing (revoked or expired).
+    private func fetchMac(_ path: String, _ body: Any?, get: Bool = false, wait: TimeInterval? = nil) async throws -> (Data, Int) {
         guard let p = pairing else { throw Fail(String(localized: "Not paired")) }
         let all = addrs(p.host, p.ts)
         let list = wait == nil ? all : [all.first { $0.1 == route } ?? all[0]]
@@ -2470,14 +2569,9 @@ final class Pinner: NSObject, URLSessionTaskDelegate {
         guard let (d, resp) = got else { throw Fail("Unreachable") }
         // The user may have switched Macs while this request ran: its answer must not touch the Mac now on screen.
         guard activeFp == p.fp else { throw CancellationError() }
-        let code = (resp as? HTTPURLResponse)?.statusCode ?? 0, json = try? JSONSerialization.jsonObject(with: d)
+        let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
         if code == 401 { forget(String(localized: "This iPhone was revoked or its token expired. Pair again."), fp: p.fp) }
-        guard code == 200 else {
-            let m = ((json as? J)?["error"] as? String) ?? "HTTP \(code)"
-            if m == "DSH host unavailable" { upstream = "disconnected"; throw Fail(String(localized: "DSH is closed or restarting on your Mac. Try again in a moment.")) }
-            throw Fail(gatewayText(code, m), status: code)
-        }
-        return json
+        return (d, code)
     }
 
     func rpc(_ method: String, _ args: J = [:]) async throws -> Any? {
@@ -3541,8 +3635,9 @@ final class Pinner: NSObject, URLSessionTaskDelegate {
             let content = (d["message"] as? J)?["content"]
             let r = (content as? [J] ?? []).filter { $0["type"] as? String == "reasoning" }.compactMap { $0["text"] as? String }.joined(separator: "\n")
             if !r.isEmpty { transcript.append(Line(kind: .reasoning, text: r)) }
-            let t = contentText(content)
-            if !t.isEmpty { transcript.append(Line(kind: .assistant, text: t, seq: e["seq"] as? Int, time: (e["time"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue / 1000) }, interrupted: d["interrupted"] as? Bool == true)) }
+            let t = contentText(dropRepeatedText(content))
+            // `joined` stays on every text block: the Host's reply-image route counts the images of textBlocks(content).
+            if !t.isEmpty { transcript.append(Line(kind: .assistant, text: t, seq: e["seq"] as? Int, time: (e["time"] as? NSNumber).map { Date(timeIntervalSince1970: $0.doubleValue / 1000) }, joined: queueEditText(content), interrupted: d["interrupted"] as? Bool == true)) }
             if let u = d["usage"] as? J { usage = u }
         case "command/run": transcript.append(Line(kind: .command, text: "/\(d["name"] as? String ?? "") \(d["args"] as? String ?? "")".trimmingCharacters(in: .whitespaces)))
         case "command/done": if let t = d["text"] as? String, !t.isEmpty { transcript.append(Line(kind: d["kind"] as? String == "error" ? .error : .result, text: t)) }
@@ -3889,6 +3984,40 @@ final class Pinner: NSObject, URLSessionTaskDelegate {
               let b = v["data"] as? String, let d = Data(base64Encoded: b), let i = UIImage(data: d) else { return nil }
         imageCache.setObject(i, forKey: id as NSString)
         return i
+    }
+
+    /// Image `index` of the Damon reply `seq` (`replyImages` of its text), from the Mac's `reply-image` route: the phone names
+    /// the reply and the index, never a path; the Mac reads the reply and checks the file. nil when the Mac has no route,
+    /// refuses the image or the bytes are no picture: the card keeps the alt text. Only a lasting refusal (`lastingRefusal`:
+    /// 404, 413, 415, or bytes that are no picture) is kept until the app starts again; a short-lived answer (429, 5xx) is
+    /// asked again when the view shows again.
+    func replyImage(_ sid: String, seq: Int, index: Int) async -> UIImage? {
+        guard plus.contains("reply-image"), let fp = activeFp else { return nil }
+        let key = "\(fp)|\(sid)|\(seq)|\(index)" as NSString
+        if let i = imageCache.object(forKey: key) { return i }
+        guard !refusedImages.contains(key as String) else { return nil }
+        var c = URLComponents(); c.path = "/plus/reply-image"
+        c.queryItems = [URLQueryItem(name: "sessionId", value: sid), URLQueryItem(name: "seq", value: String(seq)), URLQueryItem(name: "i", value: String(index))]
+        // `wait`: the gateway relays two images at a time and the third waits without a byte (review 5), so the 5 s first
+        // try of the address fallback would give up on it; the address that worked last waits up to 60 s.
+        guard let (d, code) = try? await fetchMac(c.percentEncodedPath + "?" + (c.percentEncodedQuery ?? ""), nil, get: true, wait: 60) else { return nil }
+        // ImageIO decodes off the main actor (review 3): a 20 MB image must not stop the chat's scrolling.
+        let decoded = code == 200 ? await Task.detached(priority: .userInitiated) { downsampled(d) }.value : nil
+        guard code == 200, let i = decoded else { if lastingRefusal(code) { refusedImages.insert(key as String) }; return nil }
+        imageCache.setObject(i, forKey: key)
+        return i
+    }
+    /// The reply images with a lasting refusal (`lastingRefusal`): not asked again until the app starts again.
+    private var refusedImages = Set<String>()
+    /// Screenshot test: the pictures that the Mac would give for the images of reply `seq` of the open chat (by index); the
+    /// reply's other images count as refused.
+    func setReplyImagesForTest(seq: Int, _ given: [Int: Data]) {
+        guard let sid = current else { return }
+        let fp = activeFp ?? "test"; activeFp = fp
+        for n in 0..<8 {
+            let key = "\(fp)|\(sid)|\(seq)|\(n)"
+            if let d = given[n], let i = downsampled(d) { imageCache.setObject(i, forKey: key as NSString) } else { refusedImages.insert(key) }
+        }
     }
 
     /// Queue edits like desktop's QueueDock: action is ["kind": "edit", "content": …] / ["kind": "remove"] / ["kind": "steer"].

@@ -14,13 +14,13 @@
 //   in the chat's next step (the owner, 2026-11-13: blocks of 1092 to 1439 characters showed no button).
 import assert from 'node:assert/strict'; import { readFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises'; import { tmpdir } from 'node:os'; import { join } from 'node:path';
-import { APPROVE_PATH, APPROVE_SECTION, apply as hostApply, APPROVAL_DUR as HOST_DUR, APPROVAL_HOLD as HOST_HOLD, APPROVAL_LIVE_WORD as HOST_LIVE, APPROVAL_MAX as HOST_MAX, APPROVAL_REVOKE as HOST_REVOKE, APPROVAL_REVOKE_LIVE as HOST_REVOKE_LIVE, APPROVAL_SCOPE_OFF as HOST_SCOPE, DEPLOY_ASK as HOST_ASK, DEPLOY_LINE as HOST_LINE, approveLongNote, approveRuleNote, approveSection, deployProductsOf, installApproveButton, isDeployLine } from '../index.js';
+import { APPROVE_PATH, APPROVE_SECTION, apply as hostApply, APPROVAL_HOLD as HOST_HOLD, APPROVAL_LIVE_WORD as HOST_LIVE, APPROVAL_MAX as HOST_MAX, APPROVAL_STOP as HOST_STOP, APPROVAL_SCOPE_OFF as HOST_SCOPE, DEPLOY_ASK as HOST_ASK, DEPLOY_LINE as HOST_LINE, approveLongNote, approveRuleNote, approveSection, deployProductsOf, installApproveButton, isDeployLine } from '../index.js';
 const src = readFileSync(new URL('../client.js', import.meta.url), 'utf8');
 const mem = new Map(); globalThis.localStorage = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)) };
 let mod; globalThis.window = { __ModuleLoader__: { load: (m) => { mod = m; } } };
 const ANCHOR = '/** Feature switches, in Settings order.';
 assert.ok(src.includes(ANCHOR));
-eval(src.replace(ANCHOR, `globalThis.__ap = { parseApprovals, parseOptions, ApproveButtons, OptionPicks, createOptionPicks, createRollbackCheck, chatOffer, APPROVAL_MAX, onayMarks, markOnayBlocks, ONAY_CSS, OnayCodeBlocks, createCardOffers, CardChoices, StatusPanel, createTodos, APPROVAL_HOLD, APPROVAL_DUR, APPROVAL_REVOKE, APPROVAL_REVOKE_LIVE, APPROVAL_SCOPE_OFF, APPROVAL_LIVE_WORD, DEPLOY_ASK, DEPLOY_LINE, setDeployProducts };\n    ${ANCHOR}`));
+eval(src.replace(ANCHOR, `globalThis.__ap = { parseApprovals, parseOptions, ApproveButtons, OptionPicks, createOptionPicks, createRollbackCheck, chatOffer, APPROVAL_MAX, onayMarks, markOnayBlocks, ONAY_CSS, OnayCodeBlocks, createCardOffers, CardChoices, StatusPanel, createTodos, APPROVAL_CHARS, APPROVAL_HOLD, APPROVAL_STOP, APPROVAL_SCOPE_OFF, APPROVAL_LIVE_WORD, DEPLOY_ASK, DEPLOY_LINE, setDeployProducts };\n    ${ANCHOR}`));
 let cur;
 const React = { Fragment: 'F', createElement: (t, p, ...c) => ({ t, p: p ?? {}, c }),
   useState: (v) => { const i = cur.si++; const s = cur.state; if (!(i in s)) s[i] = typeof v === 'function' ? v() : v; // React's lazy initial state
@@ -93,8 +93,8 @@ const LIVE = [
   'Onaylıyorum: 2.19 sunucusuna Z aktarımı yap.', 'Onaylıyorum: Z-share klasörüne kopyala.', 'Onaylıyorum: Z: sürücüsüne yaz.',
   'Onaylıyorum: dosyaları paylaşıma kopyala.', 'Onaylıyorum: canlı sunucuyu yeniden başlat.', 'Onaylıyorum: CANLI ortama al.',
   'Approve: restart the live server.', 'Onaylıyorum: production ayarını değiştir.', 'Onaylıyorum: prod ortamına geç.',
-  'Onaylıyorum: üretim veritabanına bağlan.', 'Onaylıyorum: 192.168.2.19 üzerinde servisi durdur.', 'Onaylıyorum: 2,19 sunucusunu güncelle.',
-  'Onaylıyorum: ssh promes-219 ile betiği çalıştır.', 'Onaylıyorum: promes 219 sunucusunu yeniden başlat.', 'Onaylıyorum: port 5100 servisini durdur.',
+  'Onaylıyorum: üretim veritabanına bağlan.', 'Onaylıyorum: 2,19 sunucusunu güncelle.',
+  'Onaylıyorum: ssh promes-219 ile betiği çalıştır.', 'Onaylıyorum: promes 219 sunucusunu yeniden başlat.',
   'Onaylıyorum: :5100 portunu aç.', 'Onaylıyorum: live database kaydını sil.', 'Onaylıyorum: canlı DB tablosunu güncelle.',
   'Onaylıyorum: inkool_live tablosunu oku.', 'Onaylıyorum: PRS veritabanına yaz.', 'Onaylıyorum: npm publish çalıştır.',
   'Onaylıyorum: GitHub release v1.26.0 oluştur.', 'Onaylıyorum: release notlarını yayımla.', 'Onaylıyorum: yeni sürümü yayınla.',
@@ -120,63 +120,63 @@ for (const s of SAFE) assert.deepEqual(sentences(block(s)), [s], `test or branch
 // --- Auto review's deploy gate (2026-11-16): a hold or stop word, or a loose "CANLI DEPLOY" line, gets no button ---
 const GOOD = ["Onaylıyorum: PR Addon S01 dalı ve geçici klasörü silinsin (main'e alındı, canlı değil).", 'CANLI DEPLOY PROSOLOCAL 15c101d7 ŞİMDİ',
   'Onaylıyorum: CANLI DEPLOY PROSOLOCAL 15c101d7 ŞİMDİ.', 'canli deploy promes 54e0a07e saat 21.10', 'CANLI DEPLOY PROSO 0123456789abcdef0123456789abcdef01234567 SAAT 09:30',
-  'Onaylıyorum: deploy ayrı onayla, yalnız yerel.', 'Onaylıyorum: canlı sunucuyu yeniden başlat.', 'Onaylıyorum: durdurulan servis yeniden açılsın.',
-  // Review 1: a hold word in a block without a deploy or live word is a task, not a hold.
-  'Onaylıyorum: GYP/EKS/SRV dalı silinsin (genişletmeden vazgeçildi).', "Onaylıyorum: erteleme raporu düzeltmesi main'e alınsın.",
-  'Onaylıyorum: zamanlanmış görevi durdur (yalnız test sunucusu).', "Onaylıyorum: Stop butonu düzeltmesi main'e alınsın.", 'Onaylıyorum: "Hayır" seçeneği eklensin.',
-  'Onaylıyorum: dur kontrolü eklensin.', "Onaylıyorum: Canlı deploy ayrı onayla; Promes main'e alınsın.", "Onaylıyorum: Promes iptal ekranı main'e alınsın.",
-  // Review 2: the real form names the not-live scope ("canlı değil", "deploy ayrı onayla"); dur/durdur without a condition.
-  "Onaylıyorum: sipariş iptal ekranı main'e alınsın (canlı değil).", "Onaylıyorum: erteleme raporu düzeltmesi main'e alınsın (canlı değil).",
-  "Onaylıyorum: Stop butonu düzeltmesi main'e alınsın, canlı değil.", 'Onaylıyorum: GYP/EKS/SRV dalı silinsin (genişletmeden vazgeçildi, canlı değil).',
-  'Onaylıyorum: test sunucusunda servisi durdur (canlı değil).', "Onaylıyorum: iptal ekranı main'e alınsın, deploy ayrı onayla.",
-  'Onaylıyorum: canlı deploy Promes için ayrı onayla, şimdi yalnız main.', 'Onaylıyorum: zamanlanmış görevi yarın sabaha kadar durdur.',
-  "Onaylıyorum: runner'ı iş bitene kadar durdur.", 'Onaylıyorum: servisleri birer birer durdur.', 'Onaylıyorum: tüm runnerlar durdur',
-  'Onaylıyorum: arka plandaki işler durdur.',
+  'Onaylıyorum: deploy ayrı onayla, yalnız yerel.', 'Onaylıyorum: canlı sunucuyu yeniden başlat.',
+  "Onaylıyorum: Canlı deploy ayrı onayla; Promes main'e alınsın.", 'Onaylıyorum: canlı deploy Promes için ayrı onayla, şimdi yalnız main.',
   // Any product word in the strict line: the gate refuses a product that it does not know with its own message.
   'CANLI DEPLOY ProsoCockpit 15c101d7 ŞİMDİ', 'CANLI DEPLOY demo-app 15c101d7 SAAT 18:00',
-  // Review 3: "canlı deploy ayrı onayla" is a scope; a condition word is not a place name; a deploy without "canlı" or a
-  // later live deploy is no deploy approval.
-  "Onaylıyorum: sipariş iptal ekranı main'e alınsın, canlı deploy ayrı onayla.", "Onaylıyorum: fatura iptali düzeltmesi main'e alınsın; canlı deploy ayrı onay ister.",
-  'Onaylıyorum: Bursa sayımını durdur.', 'Onaylıyorum: arsa satışını durdur.', 'Onaylıyorum: kursa kaydı durdur.',
+  // Review 3: a deploy without "canlı" or a later live deploy is no deploy approval.
   "Onaylıyorum: abc1234 commit'ini test sunucusuna deploy et (canlı değil).", "Onaylıyorum: feature/x dalı (abc1234) staging'e deploy edilsin.",
   "Onaylıyorum: Promes main'e alınsın; canlı deploy yarın saat 22:00'de ayrı onaylanacak.", 'Onaylıyorum: prosolocal 15c101d7 deploy edilsin.'];
 for (const s of GOOD) assert.deepEqual(sentences(block(s)), [s], `the gate accepts it: ${s}`);
 const HELD = [
-  ["Onaylıyorum: 2.19 deploy ayarı değişsin (CANLI sunucu ayarı, kod deploy'u yok).", "deploy'u yok"], ['Onaylıyorum: kurulum yapılsın, hata varsa dur.', 'varsa dur'], ['Onaylıyorum: kurulum yapılsın, gerekirse dur ve bildir.', 'gerekirse dur'],
-  ['Onaylıyorum: canlı servisi kur, sorun çıkarsa durdur.', 'çıkarsa durdur'], ['Onaylıyorum: canlı işler bitene kadar bekle.', 'bekle'], ['Onaylıyorum: canlı görevi iptal et.', 'iptal'],
+  ["Onaylıyorum: 2.19 deploy ayarı değişsin (CANLI sunucu ayarı, kod deploy'u yok).", "deploy'u yok"], ['Onaylıyorum: kurulum yapılsın, hata varsa dur.', 'dur'], ['Onaylıyorum: kurulum yapılsın, gerekirse dur ve bildir.', 'dur'],
+  ['Onaylıyorum: canlı servisi kur, sorun çıkarsa durdur.', 'durdur'], ['Onaylıyorum: canlı işler bitene kadar bekle.', 'bekle'], ['Onaylıyorum: canlı görevi iptal et.', 'iptal'],
   ['Onaylıyorum: canlıya dokunma, yalnız test.', 'canlıya dokunma'], ['Onaylıyorum: deploy şimdi olmaz, dalı push et.', 'deploy şimdi olmaz'], ['Approve: stop the deploy runner.', 'stop'],
-  ['Onaylıyorum: servisi kur, hata çıkarsa hemen durdur.', 'çıkarsa hemen durdur'], ['Onaylıyorum: hata görürsen durdur.', 'görürsen durdur'],
-  ['Onaylıyorum: sayfa açılmazsa durdur.', 'açılmazsa durdur'], ['Onaylıyorum: kur, gerekiyorsa dur.', 'gerekiyorsa dur'],
+  ['Onaylıyorum: servisi kur, hata çıkarsa hemen durdur.', 'durdur'], ['Onaylıyorum: hata görürsen durdur.', 'durdur'],
+  ['Onaylıyorum: sayfa açılmazsa durdur.', 'durdur'], ['Onaylıyorum: kur, gerekiyorsa dur.', 'dur'],
   ["Onaylıyorum: ayar değişsin (canlı değil, kod deploy'u yok).", "deploy'u yok"],
-  ['Onaylıyorum: kur, hata açıksa dur.', 'açıksa dur'], ['Onaylıyorum: kur, dosya eksikse dur.', 'eksikse dur'], ['Onaylıyorum: test bozuksa dur.', 'bozuksa dur'],
-  ['Onaylıyorum: sorun çıkmışsa durdur.', 'çıkmışsa durdur'], ['Onaylıyorum: sağlık kontrolü başarısızsa durdur.', 'başarısızsa durdur'],
+  ['Onaylıyorum: kur, hata açıksa dur.', 'dur'], ['Onaylıyorum: kur, dosya eksikse dur.', 'dur'], ['Onaylıyorum: test bozuksa dur.', 'dur'],
+  ['Onaylıyorum: sorun çıkmışsa durdur.', 'durdur'], ['Onaylıyorum: sağlık kontrolü başarısızsa durdur.', 'durdur'],
+  // 2026-11-11 to 2026-11-30: the deploy gate's HOLD list in a live block ("onay… kaldır…" since 2026-11-30).
+  ['Onaylıyorum: canlı deploy için onayımı kaldırıyorum.', 'onayımı kaldırıyorum'], ['Onaylıyorum: canlı sunucu için testleri bekleyin.', 'bekleyin'],
   // 2026-11-18 12:15: Auto review's STOP list read "denemesin" in a clicked block without a live word as a possible revoke
-  // and denied a push. Its clear negative forms count in every block (also "onayı geri al", and "etme" or "yapma" at the
-  // end of a clause); a word of the fixed APPROVAL_REVOKE_LIVE list at the end of a clause only in a live block.
+  // and denied a push. Since 2026-11-28 each word of that list counts in every block, at any place.
   ['Onaylıyorum: acme-sync dalı push edilsin, reddedilen adımları yeniden denemesin.', 'denemesin'],
   ['Onaylıyorum: testler çalışsın, ajan merge yapmasın.', 'yapmasın'], ['Onaylıyorum: canlı ayar değişsin, mail gönderme.', 'gönderme'],
-  ['Onaylıyorum: testler çalışsın, önceki onayımı geri alıyorum.', 'onayımı geri alıyorum'], ['Onaylıyorum: canlı ayar değişsin, veri kaybı yok.', 'yok'],
+  ['Onaylıyorum: testler çalışsın, önceki onayımı geri alıyorum.', 'geri alıyorum'], ['Onaylıyorum: canlı ayar değişsin, veri kaybı yok.', 'yok'],
   ['Onaylıyorum: canlı sunucu ayarı eski haliyle kalsın.', 'kalsın'], ['Onaylıyorum: canlı ayar değişsin, eski servisi bırak.', 'bırak'],
-  // Review of 41228c7: a clear stop at the end of a sentence in a not-live block, a -mA stop before a comma or a
-  // semicolon in a live block, and the revoke forms of "onay".
+  // Review of 41228c7: a stop at the end of a sentence, before a comma or a semicolon, and the revoke forms of "onay".
   ["Onaylıyorum (canlı değil): main'e alınsın, push etme.", 'etme'], ['Onaylıyorum: PR açılsın, merge etme.', 'etme'],
   ['Onaylıyorum (canlı değil): testler çalışsın, merge yapma.', 'yapma'],
   ['Onaylıyorum: canlı servis güncellensin, eski servisi silme, yedek al.', 'silme'], ['Onaylıyorum: canlı ayar değişsin; eski servisi silme; yedek al.', 'silme'],
-  ['Onaylıyorum: testler çalışsın, onayımı geri çektim.', 'onayımı geri çektim'], ['Onaylıyorum: testler çalışsın, onayı geri al.', 'onayı geri al'],
-  // Review of c4a1d89: ")" and "…" end a clause; "etme" or "yapma" before "," or ";" in any block; the fixed live list
-  // has durdurma, "geri alma" and "geri çekme".
+  ['Onaylıyorum: testler çalışsın, onayımı geri çektim.', 'geri çektim'], ['Onaylıyorum: testler çalışsın, onayı geri al.', 'geri al'],
+  // Review of c4a1d89: ")" and "…" after the word; "etme" or "yapma" before "," or ";"; durdurma, "geri alma" and
+  // "geri çekme".
   ["Onaylıyorum (canlı değil): main'e alınsın (push etme).", 'etme'], ['Onaylıyorum: canlı servis güncellensin (eski servisi silme).', 'silme'],
   ['Onaylıyorum: canlı servis güncellensin, eski servisi silme…', 'silme'], ['Onaylıyorum: PR açılsın, merge etme, testleri çalıştır.', 'etme'],
   ['Onaylıyorum (canlı değil): testler çalışsın; merge yapma; rapor yazılsın.', 'yapma'],
   ['Onaylıyorum: canlı servis güncellensin, eski servisi durdurma.', 'durdurma'], ['Onaylıyorum: canlı servis güncellensin, sorun çıkarsa geri alma.', 'geri alma'],
   ['Onaylıyorum: canlı servis güncellensin, eski sürümü geri çekme.', 'geri çekme'],
-  // Review of 85fe27f: "—" and "–" end a clause too.
+  // Review of 85fe27f: a stop before "—" or "…".
   ["Onaylıyorum (canlı değil): main'e alınsın, push etme — yalnız yerel test.", 'etme'], ['Onaylıyorum: canlı servis güncellensin, eski servisi silme — yedek al.', 'silme'],
   ["Onaylıyorum (canlı değil): main'e alınsın, push etme…", 'etme'],
 ];
-// A -mA noun, a list item, "geri al" as a task, "-masın diye", and "kalsın" or "yok" in a block without a live word keep
-// the button (they had it before the revoke list; reviews of 2026-11-19).
-const NOUNS = ["Onaylıyorum (canlı değil): Tur geri alma düzeltmesi main'e alınsın.", "Onaylıyorum (canlı değil): yeniden başlatma uyarısı düzeltmesi main'e alınsın.",
+// 2026-11-28 12:49: "silme koruması" in a clicked block denied the next task. Auto review's approval ledger marks every
+// typed message with a word of its STOP list "NOT VERIFIED, POSSIBLE REVOKE", in any block and at any place (a noun, a
+// feature name, a task, a list item, before ":" or "?" or in quote marks). So each block with such a word gets no button
+// and one note that names a word (these blocks had the button before APPROVAL_STOP).
+const STOPPED = ['Onaylıyorum: 192.168.2.19 üzerinde servisi durdur.', 'Onaylıyorum: port 5100 servisini durdur.', 'Onaylıyorum: durdurulan servis yeniden açılsın.',
+  'Onaylıyorum: GYP/EKS/SRV dalı silinsin (genişletmeden vazgeçildi).', "Onaylıyorum: erteleme raporu düzeltmesi main'e alınsın.",
+  'Onaylıyorum: zamanlanmış görevi durdur (yalnız test sunucusu).', "Onaylıyorum: Stop butonu düzeltmesi main'e alınsın.", 'Onaylıyorum: "Hayır" seçeneği eklensin.',
+  'Onaylıyorum: dur kontrolü eklensin.', "Onaylıyorum: Promes iptal ekranı main'e alınsın.",
+  "Onaylıyorum: sipariş iptal ekranı main'e alınsın (canlı değil).", "Onaylıyorum: erteleme raporu düzeltmesi main'e alınsın (canlı değil).",
+  "Onaylıyorum: Stop butonu düzeltmesi main'e alınsın, canlı değil.", 'Onaylıyorum: GYP/EKS/SRV dalı silinsin (genişletmeden vazgeçildi, canlı değil).',
+  'Onaylıyorum: test sunucusunda servisi durdur (canlı değil).', "Onaylıyorum: iptal ekranı main'e alınsın, deploy ayrı onayla.",
+  'Onaylıyorum: zamanlanmış görevi yarın sabaha kadar durdur.', "Onaylıyorum: runner'ı iş bitene kadar durdur.", 'Onaylıyorum: servisleri birer birer durdur.',
+  'Onaylıyorum: tüm runnerlar durdur', 'Onaylıyorum: arka plandaki işler durdur.',
+  "Onaylıyorum: sipariş iptal ekranı main'e alınsın, canlı deploy ayrı onayla.", "Onaylıyorum: fatura iptali düzeltmesi main'e alınsın; canlı deploy ayrı onay ister.",
+  'Onaylıyorum: Bursa sayımını durdur.', 'Onaylıyorum: arsa satışını durdur.', 'Onaylıyorum: kursa kaydı durdur.',
+  "Onaylıyorum (canlı değil): Tur geri alma düzeltmesi main'e alınsın.", "Onaylıyorum (canlı değil): yeniden başlatma uyarısı düzeltmesi main'e alınsın.",
   "Onaylıyorum (canlı değil): eski yedek silme betiği main'e alınsın.", "Onaylıyorum (canlı değil): mail gönderme düzeltmesi main'e alınsın.",
   'Onaylıyorum (canlı değil): sürüm etiketi atma adımı eklensin.', 'Onaylıyorum (canlı değil): hatalı commit geri alınsın ve push edilsin.',
   'Onaylıyorum (canlı değil): dal silinsin, geçici klasör kalsın.', 'Onaylıyorum: dal push edilsin, açık iş yok.',
@@ -184,25 +184,39 @@ const NOUNS = ["Onaylıyorum (canlı değil): Tur geri alma düzeltmesi main'e a
   "Onaylıyorum (canlı değil): Tur geri alma, yeniden başlatma uyarısı ve mail gönderme düzeltmeleri main'e alınsın.",
   "Onaylıyorum (canlı değil): şu düzeltmeler main'e alınsın: yedek silme, mail gönderme.", 'Onaylıyorum (canlı değil): PR taslak olarak bırak.',
   'Onaylıyorum (canlı değil): veri kaybı olmasın diye önce yedek alınsın.',
-  // "geri al" after "Onaylıyorum" or "onay"/"onaylar" is a task, not a revoke (review of 41228c7).
   "Onaylıyorum geri alma düzeltmesi main'e alınsın.", "Onaylıyorum (canlı değil): onay geri alma düzeltmesi main'e alınsın.",
   'Onaylıyorum (canlı değil): onaylar geri alınınca liste yenilensin.',
-  // The noun "geri alma" after "onayı"/"onayımı" is a feature, not a revoke (review of c4a1d89).
-  "Onaylıyorum (canlı değil): onayı geri alma düzeltmesi main'e alınsın.", 'Onaylıyorum (canlı değil): onayımı geri alma özelliği eklensin.'];
-for (const s of NOUNS) { assert.deepEqual(sentences(block(s)), [s], `a noun or a task keeps the button: ${s}`); assert.equal(approveRuleNote(s), undefined, `no note: ${s}`); }
-// "canlı … yok" is in the gate's HOLD list (APPROVAL_HOLD), also before the revoke list: no button.
-assert.deepEqual(sentences(block("Onaylıyorum (canlı değil): README düzeltmesi main'e alınsın, canlı etkisi yok.")), [], 'the HOLD list as before');
-// Known limit (ponytail note at APPROVAL_REVOKE): a noun list with "etme" before a comma loses the button.
-assert.equal(sentences(block("Onaylıyorum (canlı değil): commit etme, push etme düzeltmeleri main'e alınsın.")).length, 0, 'the documented trade-off');
-// Known limit (ponytail note at APPROVAL_REVOKE_LIVE): in a live block a feature name or a fact before "," or ")" loses
-// the button. ":", "?" and quote marks are not clause ends.
+  "Onaylıyorum (canlı değil): onayı geri alma düzeltmesi main'e alınsın.", 'Onaylıyorum (canlı değil): onayımı geri alma özelliği eklensin.',
+  'Onaylıyorum: canlı ayar değişsin, merge etme: ayrı onayla.', 'Onaylıyorum: canlı ayar değişsin, merge etme?', 'Onaylıyorum: canlı ayarda "silme" adımı eklensin.',
+  'Onaylıyorum: “silme” koruması main\'e alınsın.', 'Onaylıyorum: STOP butonu düzeltmesi main\'e alınsın.', 'Onaylıyorum: dalı main\'e al,\n  iptal  ekranı da.'];
+for (const s of STOPPED) {
+  assert.deepEqual(sentences(block(s)), [], `a word of Auto review's STOP list gets no button: ${s}`);
+  const word = /has "([^"]+)", which Auto review reads as a hold or stop word/.exec(approveRuleNote(s) ?? '')?.[1];
+  assert.ok(word !== undefined && s.toLocaleLowerCase('tr').replace(/\s+/g, ' ').includes(word.toLocaleLowerCase('tr').replace(/\s+/g, ' ')), `the note names a word of the block: ${s}`);
+}
+// The gate is not wider than the STOP list: a block without one of its words keeps the button, also a plain merge and
+// push. A word that only starts with a STOP word does not count ("durum", "bekleme", "etmek", "stopwatch", "kurmaca").
+const NO_STOP = ["Onaylıyorum (canlı değil): fix/x dalı main'e merge edilsin ve origin'e push edilsin.", "Approve: merge feature/x into main and push main.",
+  "Onaylıyorum (canlı değil): durum raporu düzeltmesi main'e alınsın.", "Onaylıyorum (canlı değil): bekleme listesi ekranı main'e alınsın.",
+  'Onaylıyorum (canlı değil): test etmek için yeni dal açılsın.', "Approve: the stopwatch fix goes into main (not live).", "Onaylıyorum (canlı değil): kurmaca veri testi main'e alınsın."];
+for (const s of NO_STOP) {
+  assert.deepEqual(sentences(block(s)), [s], `no STOP word: the button shows: ${s}`);
+  assert.equal(approveRuleNote(s), undefined, `no note: ${s}`);
+}
+// A HOLD word that is not in the STOP list: no button in a live block, the button in a block without a live word (after
+// the not-live phrases are taken out). The ponytail note at approveRuleNote names this limit.
+assert.deepEqual(sentences(block('Onaylıyorum: canlı deploy için testleri bekleyin.')), [], 'the HOLD list in a live block');
+assert.match(approveRuleNote('Onaylıyorum: canlı deploy için testleri bekleyin.'), /has "bekleyin"/);
+for (const s of ["Onaylıyorum (canlı değil): dal push edilsin, testleri bekleyin.", "Onaylıyorum: dal main'e alınsın, deploy ayrı onayla, testleri bekleyin."]) {
+  assert.deepEqual(sentences(block(s)), [s], `a HOLD word without a live word keeps the button: ${s}`);
+  assert.equal(approveRuleNote(s), undefined, `no note: ${s}`);
+}
+assert.equal(sentences(block("Onaylıyorum (canlı değil): commit etme, push etme düzeltmeleri main'e alınsın.")).length, 0, 'a noun list with "etme"');
 for (const s of ['Onaylıyorum: Tur geri alma, Onayla düğmesi düzeltmeleri Composer Plus canlı kopyasına kopyalansın.', 'Onaylıyorum: canlı servis güncellensin (veri kaybı yok).'])
-  assert.equal(sentences(block(s)).length, 0, `the documented live trade-off: ${s}`);
-for (const s of ['Onaylıyorum: canlı ayar değişsin, merge etme: ayrı onayla.', 'Onaylıyorum: canlı ayar değişsin, merge etme?', 'Onaylıyorum: canlı ayarda "silme" adımı eklensin.'])
-  assert.deepEqual(sentences(block(s)), [s], `not a clause end: ${s}`);
+  assert.equal(sentences(block(s)).length, 0, `a live block with a STOP word: ${s}`);
 for (const [s, word] of HELD) {
   assert.deepEqual(sentences(block(s)), [], `a hold word gets no button: ${s}`);
-  assert.match(approveRuleNote(s), new RegExp(`has "${word}", which Auto review reads as a hold or stop word.*keep its scope \\(for example "canlı değil"\\) and remove only the hold word, or write the scope with positive words, for example "canlı değil", "yalnız yerel", "yalnız main", "deploy ayrı onayla"\\.$`), `the note names the word: ${s}`);
+  assert.match(approveRuleNote(s), new RegExp(`has "${word}", which Auto review reads as a hold or stop word.*keep its scope \\(for example "canlı değil"\\) and remove or replace the hold word \\(name a feature with other words\\), or write the scope with positive words, for example "canlı değil", "yalnız yerel", "yalnız main", "deploy ayrı onayla"\\.$`), `the note names the word: ${s}`);
   assert.doesNotMatch(approveRuleNote(s), /remove the live or deploy words/, 'the note keeps the scope words');
 }
 for (const s of ["CANLI DEPLOY PROSOLOCAL 15c101d7 ŞİMDİ: 2.19'a betikle yedekli deploy, CalVer etiketi ve rapor kontrolü.", 'CANLI DEPLOY PROSOLOCAL 1234567 ŞİMDİ',
@@ -215,11 +229,182 @@ for (const s of GOOD) assert.equal(approveRuleNote(s), undefined, `no note: ${s}
 // The client's expressions are the Host's (one source: the Auto review plugin).
 // The prompt rule and the notes name no product or person of the owner (a public package).
 for (const text of [APPROVE_SECTION, approveRuleNote('Onaylıyorum: canlı görevi iptal et.'), approveRuleNote('CANLI DEPLOY X 15c101d7')]) assert.doesNotMatch(text, /Furkan|\/Users\/|aiproxy|review-guard|Promes|Proso/i);
-for (const [name, host] of Object.entries({ APPROVAL_HOLD: HOST_HOLD, APPROVAL_DUR: HOST_DUR, APPROVAL_REVOKE: HOST_REVOKE, APPROVAL_REVOKE_LIVE: HOST_REVOKE_LIVE, APPROVAL_SCOPE_OFF: HOST_SCOPE, APPROVAL_LIVE_WORD: HOST_LIVE, DEPLOY_ASK: HOST_ASK, DEPLOY_LINE: HOST_LINE })) assert.equal(String(globalThis.__ap[name]), String(host), `${name}: the client and the Host agree`);
-// The revoke forms are the Auto review plugin's STOP list without dur, bekle, iptal, ertele, vazgeç, hayır, stop and
-// cancel (those count only in a live block): the documented exceptions keep the button ("Stop butonu", "erteleme
-// raporu", "vazgeçildi" are in GOOD above).
-assert.equal(approveRuleNote("Onaylıyorum: Stop butonu düzeltmesi main'e alınsın."), undefined, 'an exception: no note');
+for (const [name, host] of Object.entries({ APPROVAL_HOLD: HOST_HOLD, APPROVAL_STOP: HOST_STOP, APPROVAL_SCOPE_OFF: HOST_SCOPE, APPROVAL_LIVE_WORD: HOST_LIVE, DEPLOY_ASK: HOST_ASK, DEPLOY_LINE: HOST_LINE })) assert.equal(String(globalThis.__ap[name]), String(host), `${name}: the client and the Host agree`);
+
+// The gate is not wider than Auto review's lists (2026-11-30). 1. The Host, client and Tether copies of STOP and HOLD are
+// the plugin's. 2. Over random blocks, the button shows exactly when the block has no word of the STOP list, no HOLD word
+// in a live block and no loose deploy line, and the Host's note says the same. AUTO_REVIEW_PLUGIN=<the Auto review
+// plugin's index.js> reads the plugin's own lists (read only); npm test has an empty HOME, so it uses the Host's copies.
+{
+  let plugin = { STOP: HOST_STOP, HOLD: HOST_HOLD };
+  if (process.env.AUTO_REVIEW_PLUGIN) {
+    const text = readFileSync(process.env.AUTO_REVIEW_PLUGIN, 'utf8');
+    const raw = (name) => { const m = new RegExp('^const ' + name + ' = String\\.raw`([^`]*)`;$', 'm').exec(text); assert.ok(m, `the plugin has ${name}`); return m[1]; };
+    const stop = /^const STOP = \/(.*)\/u;$/m.exec(text), hold = /^const HOLD = new RegExp\(String\.raw`(.*)`, 'u'\);$/m.exec(text);
+    assert.ok(stop && hold, 'the plugin has STOP and HOLD');
+    const holdSource = hold[1].replaceAll('${NEGATED}', raw('NEGATED')).replaceAll('${DEPLOY_NOUN}', raw('DEPLOY_NOUN'));
+    assert.ok(!holdSource.includes('${'), 'HOLD has no other part');
+    plugin = { STOP: new RegExp(stop[1], 'u'), HOLD: new RegExp(holdSource, 'u') };
+    console.log(`approve-button: STOP and HOLD compared with ${process.env.AUTO_REVIEW_PLUGIN}`);
+  }
+  const core = readFileSync(new URL('../tether/ios/Sources/Core.swift', import.meta.url), 'utf8');
+  const swift = (name) => new RegExp(`let ${name} = try! NSRegularExpression\\(pattern: #"(.*)"#\\)`).exec(core)?.[1];
+  for (const [list, copies] of Object.entries({ STOP: [HOST_STOP, globalThis.__ap.APPROVAL_STOP, swift('approvalStop')], HOLD: [HOST_HOLD, globalThis.__ap.APPROVAL_HOLD, swift('approvalHold')] })) {
+    const [host, client, tether] = copies;
+    assert.equal(String(host), String(plugin[list]), `index.js: the plugin's ${list}`);
+    assert.equal(String(client), String(plugin[list]), `client.js: the plugin's ${list}`);
+    assert.equal(tether, plugin[list].source, `Core.swift: the plugin's ${list}`);
+  }
+  const fold = (s) => s.normalize('NFC').toLocaleLowerCase('tr').replace(/ı/g, 'i').replace(/ş/g, 's').replace(/[^\S\n]/g, ' ').trim();
+  const lower = (s) => [s.toLocaleLowerCase('tr'), s.toLowerCase()];
+  const button = (body) => {
+    if (lower(body.normalize('NFC').trim().replace(/\s+/g, ' ')).some((t) => plugin.STOP.test(t))) return false;
+    const scope = fold(body).replace(HOST_SCOPE, ' ');
+    if (HOST_LIVE.test(scope) && lower(body).some((t) => plugin.HOLD.test(t))) return false;
+    return !HOST_ASK.test(scope) || isDeployLine(fold(body));
+  };
+  const WORDS = ['Onaylıyorum:', 'Approve:', 'dal', "main'e", 'alınsın', 'push', 'merge', 'edilsin', 'test', 'fix/x', 'ekranı', 'raporu', '(', ')', ',', '.', ':', '?', '"',
+    // STOP words and forms, also in upper case
+    'dur', 'Durdur', 'DURUN', 'durduruldu', 'bekle', 'bekleyelim', 'iptali', 'İPTAL', 'yapma', 'etme', 'kurma', 'yayınlama', 'gönderme', 'silme', 'atma', 'başlatma',
+    'denemesin', 'olmasın', 'gitmeyin', 'ertelendi', 'vazgeçildi', 'geri alınsın', 'geri çek', 'bırak', 'hayır', 'kalsın', 'yok', 'gerek yok', 'onay vermedim',
+    'onaylamıyorum', 'Stop', 'cancel', 'do not', "don't",
+    // the plugin's text form: a phrase split by white space or a line end, NFD letters, upper case that only the plain
+    // lower case reads (the Turkish lower case of "IPTAL" is "ıptal")
+    'geri', 'al', 'alınsın', 'çek', 'gerek', 'do', 'not', 'onay', 'vermedim', 'gönderme'.normalize('NFD'), 'vazgeçildi'.normalize('NFD'), 'IPTAL', 'SILME', 'GERI AL',
+    // near misses: the button stays
+    'durum', 'duru', 'bekleme', 'etmek', 'stopwatch', 'kurmaca', 'yoklama', 'bırakıldı', 'silmek', 'onaylıyorum', 'onay verdim',
+    // HOLD words that are not in STOP, live words, scope phrases, deploy line parts
+    'bekleyin', 'beklesin', 'onayımı kaldırıyorum', 'onaylamadım', 'şimdi olmaz', 'deploy şimdi olmaz', 'canlıya dokunma', 'askıya al',
+    'canlı', 'CANLI', 'deploy', 'yayın', 'canlı değil', 'deploy ayrı onayla', 'yalnız yerel', 'CANLI DEPLOY PROMES', 'abc1234', '15c101d7', 'ŞİMDİ', 'SAAT 21:10'];
+  const GAPS = [' ', ' ', ' ', '  ', '\n', ' \t'];
+  let seed = 20261130; // mulberry32: the same blocks in each run
+  const rand = (n) => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) % n; };
+  const seen = { button: 0, stop: 0, liveHold: 0, quietHold: 0 };
+  for (let i = 0; i < 4000; i++) {
+    let body = WORDS[rand(WORDS.length)];
+    for (let k = rand(10); k > 0; k--) body += GAPS[rand(GAPS.length)] + WORDS[rand(WORDS.length)];
+    const want = button(body);
+    assert.deepEqual(sentences(block(body)), want ? [body] : [], `the button follows the plugin's lists: ${JSON.stringify(body)}`);
+    assert.equal(approveRuleNote(body) === undefined, want, `the Host's note agrees: ${JSON.stringify(body)}`);
+    const flat = body.trim().replace(/\s+/g, ' ');
+    if (want) seen.button++;
+    if (lower(flat).some((t) => plugin.STOP.test(t))) seen.stop++;
+    else if (lower(body).some((t) => plugin.HOLD.test(t))) seen[HOST_LIVE.test(fold(body).replace(HOST_SCOPE, ' ')) ? 'liveHold' : 'quietHold']++;
+  }
+  for (const [kind, n] of Object.entries(seen)) assert.ok(n >= 50, `the random blocks cover ${kind}: ${n}`);
+  // The text form, also in fixed blocks (each has a STOP word only after NFC, white space as one space or plain lower case).
+  for (const body of ['Onaylıyorum: hatalı commit geri\nalınsın.', 'Onaylıyorum: hatalı commit geri  alınsın.', `Onaylıyorum: mail ${'gönderme'.normalize('NFD')} adımı eklensin.`,
+    "Onaylıyorum: IPTAL ekranı main'e alınsın.", "Onaylıyorum: SILME koruması main'e alınsın.", 'Approve: do\nnot merge.']) {
+    assert.equal(button(body), false, `the plugin reads a STOP word: ${JSON.stringify(body)}`);
+    assert.deepEqual(sentences(block(body)), [], `no button: ${JSON.stringify(body)}`);
+    assert.notEqual(approveRuleNote(body), undefined, `a note: ${JSON.stringify(body)}`);
+  }
+}
+
+
+// --- Advice for a block that keeps its button (error review of 2026-11-27). Both blocks pass the gate's checks, so the
+// button stays; the Host's note asks for a better block. ---
+// An SQL step that is not read-only (10:25: Auto review denied the agent's database write after the approval).
+const SQL_NOTE = 'Composer Plus → Approve button: your last `onay` block names an SQL step that is not read-only. Auto review always denies an agent\'s database write, also with the user\'s approval. Remove the step from the block and give it to the user as a "Senden" step, with the reason in one sentence.';
+for (const s of ["Onaylıyorum: E2E Operatör hesabı promes-test'te tek satır SQL ile aktif edilip testler çalışsın (canlı değil).", 'Onaylıyorum: test veritabanında sql ile iki satır silinsin.',
+  "Onaylıyorum: test kaydı SQL'le düzeltilsin.", 'Onaylıyorum: stok SQL üzerinden güncellensin (canlı değil).',
+  // Review 4 (P2): only a write verb near SQL counts, also a word that starts like a read ("okul").
+  'Onaylıyorum: SQL ile okul kaydı silinsin.', 'Onaylıyorum: SQL ile yeni satır INSERT edilsin.', 'Onaylıyorum: SQL ile kullanıcı pasife alınsın.',
+  // Review 5 (P4): grup, ekip and kayıp are nouns, not converbs; a participle before the last word does not hide its verb.
+  'Onaylıyorum: SQL ile grup kodu güncellensin.', 'Onaylıyorum: SQL ile ekip kaydı silinsin.', 'Onaylıyorum: SQL ile silinen satırlar geri eklensin.',
+  // Review 6 (P3): an active participle and -ken write; (P4) more -Ip/-Up nouns.
+  'Onaylıyorum: SQL ile stok güncelleyen sorgu çalıştırılsın.', 'Onaylıyorum: SQL ile kayıtları silen sorgu çalışsın.',
+  'Onaylıyorum: SQL ile eksik kayıtları ekleyen betik çalıştırılsın.', 'Onaylıyorum: SQL ile hesabı aktifleştiren sorgu çalıştırılsın.',
+  'Onaylıyorum: SQL ile kayıtlar güncellenirken log tutulsun.', 'Onaylıyorum: SQL ile backup tablosu silinsin.',
+  'Onaylıyorum: SQL ile lookup tablosuna kayıt eklensin.', 'Onaylıyorum: SQL ile sahip alanı güncellensin.',
+  // Review 7 (P3): "aktif eden/ederek"; (P4) more write verbs, "takip", a finite verb before "ve".
+  'Onaylıyorum: SQL ile hesabı aktif eden sorgu çalıştırılsın.', 'Onaylıyorum: SQL ile hesap aktif ederek test başlatılsın.',
+  'Onaylıyorum: SQL ile log tablosu temizlensin.', 'Onaylıyorum: SQL ile eski kayıtlar kaldırılsın.', 'Onaylıyorum: SQL ile sayaç sıfırlansın.',
+  'Onaylıyorum: SQL ile geçici tablo truncate edilsin.', 'Onaylıyorum: SQL ile eski tablo drop edilsin.',
+  'Onaylıyorum: SQL ile takip numarası güncellensin.', 'Onaylıyorum: SQL ile kayıtlar silinecek ve rapor yazılacak.',
+  // Review 8 (P4): -mAdAn before "önce" is "before"; a suffix with no apostrophe after a write word.
+  'Onaylıyorum: SQL ile kaydı silmeden önce yedek alınsın.', 'Onaylıyorum: SQL ile kayıtlar updatelensin.', 'Onaylıyorum: SQL ile INSERTler çalıştırılsın.']) {
+  assert.deepEqual(sentences(block(s)), [s], `the button stays: ${s}`);
+  assert.equal(approveRuleNote(s), SQL_NOTE, `an SQL write: ${s}`);
+}
+for (const s of ["Onaylıyorum: promes-test'te salt okunur SQL ile hesap durumu okunsun.", 'Onaylıyorum: SQL SELECT ile sayım alınsın.', "Onaylıyorum: tablo SQL ile okunarak rapor yazılsın.",
+  'Onaylıyorum: SQL ile yalnız okuma yapılsın.', "Onaylıyorum: MySQL sürücüsü güncellensin (canlı değil).", "Onaylıyorum: SQLite dosyası yedeklensin.",
+  // Review 1 (P2): a code change that only names SQL is no step done with SQL.
+  "Onaylıyorum: perf/sap-okuma-sql-yazma-akisi dalı push edilsin (canlı değil).", "Onaylıyorum: yeni SQL dosyasına iki sütun eklensin (canlı değil).",
+  "Onaylıyorum: doğrudan SQL ile okuyan hotfix main'e alınsın (canlı değil).", "Onaylıyorum: SQL sorgusu düzeltmesi main'e alınsın (canlı değil).",
+  "Onaylıyorum: fix/sql-timeout dalı main'e alınsın (canlı değil).",
+  // Review 2 (P3): a code target in the block.
+  "Onaylıyorum: doğrudan SQL ile yazan hotfix main'e alınsın (canlı değil).", "Onaylıyorum: SQL ile çalışan stok raporu düzeltmesi main'e alınsın.",
+  // Review 3 (P2): read-only verbs; (P4) a code target in Turkish upper case ("MAIN" → "maın", "COMMIT" → "commıt").
+  'Onaylıyorum: SQL ile sipariş sayısı sorgulansın.', 'Onaylıyorum: SQL ile hesap durumu kontrol edilsin.', 'Onaylıyorum: SQL ile son 10 kayıt listelensin.',
+  'Onaylıyorum: SQL ile iki tablo karşılaştırılsın.', "Onaylıyorum: SQL ile yazan hotfix MAIN'e alınsın.", 'Onaylıyorum: SQL ile yazan düzeltme COMMIT edilsin.',
+  // Review 4 (P2): a read in other words; a write verb only after a read converb or away from SQL.
+  'Onaylıyorum: SQL ile hesap durumu doğrulansın.', 'Onaylıyorum: SQL ile stok farkı incelensin.', 'Onaylıyorum: SQL ile veri çekilsin.',
+  'Onaylıyorum: SQL ile aktif kayıtlar sayılsın.', 'Onaylıyorum: SQL ile mail ekleri sayılsın, rapor dosyaya yazılsın.',
+  // Review 4 (P3): more code target forms.
+  "Onaylıyorum: SQL ile kayıt güncelleyen fix/x dalını main'e al.", "Onaylıyorum: SQL ile stok yazan düzeltme main'e birleştirilsin (canlı değil).",
+  'Onaylıyorum: SQL ile stok güncelleyen fix/stok dalını test et (canlı değil).',
+  // Review 5 (P3): a participle (-An, -mIş) before another word names the rows of a read.
+  'Onaylıyorum: SQL ile dün eklenen kayıtlar sayılsın.', 'Onaylıyorum: SQL ile silinmiş kayıtlar listelensin.',
+  'Onaylıyorum: SQL ile güncellenen satırlar kontrol edilsin.', 'Onaylıyorum: SQL ile yazılmış rapor sorgusu çalıştırılsın.',
+  // Review 7 (P3): "without" (-mAdAn); (P4) more row-naming forms, nouns and column names.
+  'Onaylıyorum: SQL ile hiçbir kaydı değiştirmeden stok sayımı okunsun.', 'Onaylıyorum: SQL ile silinecek kayıtlar listelensin.',
+  'Onaylıyorum: SQL ile güncellenmeyen kayıtlar sayılsın.', 'Onaylıyorum: SQL ile kaydın silindiği tarih bulunsun.',
+  'Onaylıyorum: SQL ile dün eklenenler sayılsın.', 'Onaylıyorum: SQL ile son güncelleme tarihi okunsun.',
+  'Onaylıyorum: SQL ile eklenti ayarları okunsun.', 'Onaylıyorum: SQL ile yazışma kayıtları sayılsın.',
+  'Onaylıyorum: SQL ile updated_at alanı okunsun.', 'Onaylıyorum: SQL ile deleted_at dolu kayıtlar sayılsın.',
+  'Onaylıyorum: SQL ile eklentiden gelen kayıtlar sayılsın.', 'Onaylıyorum: SQL ile yazıcıdan gelen kayıtlar sayılsın.',
+  // Review 8 (P3): a participle before "ve" names the rows too.
+  'Onaylıyorum: SQL ile dün eklenen ve silinen kayıtlar sayılsın.', 'Onaylıyorum: SQL ile güncellenen ve silinen satırlar listelensin.',
+  // Review 9 (P4): a name that starts with a write word (SAP's UpdateDate, dropdown); "son/ilk …-mAdAn önce" is a time.
+  'Onaylıyorum: SQL ile OITM UpdateDate alanı okunsun.', 'Onaylıyorum: SQL ile dropdown seçenekleri okunsun.',
+  'Onaylıyorum: SQL ile son güncellemeden önce eklenen kayıtlar sayılsın.'])
+  assert.equal(approveRuleNote(s), undefined, `read only or not SQL: ${s}`);
+// A Composer Plus live copy without a release (the owner's rule, 2026-11-27 10:49).
+const COPY_NOTE = 'Composer Plus → Approve button: your last `onay` block names the Composer Plus live copy but no release. The owner\'s rule (2026-11-27): each Composer Plus live copy update also gets a release (GitHub release and npm publish). Add the release to the same block, or write in one sentence why it is not possible.';
+for (const s of ['Onaylıyorum: Composer Plus canlı kopyası main ee06f990 ile güncellensin.', "Onaylıyorum: ComposerPlus dalı main'e alınsın ve canlı kopyaya kopyalansın.",
+  // Review 2 (P3): "sonra" is no exclusion.
+  'Onaylıyorum: Composer Plus canlı kopyası sonra güncellensin.',
+  // Review 4: a commit-like number with two dots only is no version.
+  'Onaylıyorum: Composer Plus canlı kopyası 1.34 ile güncellensin.',
+  // Review 6 (P4): "npm test" is no release.
+  'Onaylıyorum: Composer Plus canlı kopyası main 2c2056c9 ile güncellensin (npm test geçti).',
+  // Review 7 (P4): other npm commands are no release either.
+  'Onaylıyorum: Composer Plus canlı kopyası main 2c2056c9 ile güncellensin (npm run test:all geçti).',
+  'Onaylıyorum: Composer Plus canlı kopyası npm ci sonrası güncellensin.', 'Onaylıyorum: Composer Plus canlı kopyası npm pack --dry-run sonrası güncellensin.']) {
+  assert.deepEqual(sentences(block(s)), [s], `the button stays: ${s}`);
+  assert.equal(approveRuleNote(s), COPY_NOTE, `a live copy without a release: ${s}`);
+}
+for (const s of ['Onaylıyorum: Composer Plus canlı kopyası güncellensin ve 1.34.0 release yapılsın.', 'Onaylıyorum: Composer Plus canlı kopyası ve sürüm 1.34.0 (GitHub, npm) yayınlansın.',
+  "Onaylıyorum: Composer Plus dalı main'e alınsın (canlı kopya değil).", "Onaylıyorum: Composer Plus dalı main'e alınsın, canlı kopya ayrı onayla.",
+  'Onaylıyorum: Tether canlı kopyası güncellensin.', "Onaylıyorum: Composer Plus dalı main'e alınsın (canlı değil).",
+  // Review 1 (P3): the block keeps the live copy out.
+  "Onaylıyorum: Composer Plus dalı main'e alınsın, canlı kopya hariç.", "Onaylıyorum: Composer Plus düzeltmesi canlı kopyaya dokunmadan main'e alınsın.",
+  "Onaylıyorum: Composer Plus dalı main'e alınsın (canlı kopya sonra ayrı onayla).", "Onaylıyorum: Composer Plus dalı main'e alınsın (canlı değil, canlı kopya ayrı).",
+  // Review 2 (P3): "yayımla…/yayınla…" is the release.
+  'Onaylıyorum: Composer Plus 1.34.0 yayımlansın ve canlı kopyası güncellensin.', 'Onaylıyorum: Composer Plus yayınlansın, canlı kopya güncellensin.',
+  // Review 3 (P4): a backup or a check of the live copy is no update.
+  'Onaylıyorum: Composer Plus canlı kopyasının yedeği alınsın.', 'Onaylıyorum: Composer Plus canlı kopyası live-copy-check ile denetlensin.',
+  'Onaylıyorum: Composer Plus canlı kopyalarının yedeği alınsın.',
+  // Review 4 (P3): a version number is the release.
+  "Onaylıyorum: Composer Plus canlı kopyası 1.34.0'a güncellensin.", 'Onaylıyorum: Composer Plus canlı kopyası v1.34.0 ile güncellensin.',
+  // Review 8 (P4): "npm package" names the release.
+  'Onaylıyorum: Composer Plus npm package ve canlı kopya güncellensin.'])
+  assert.equal(approveRuleNote(s), undefined, `a release, not live, or not Composer Plus: ${s}`);
+// Review 5 (P4): a date, an IP address, a commit SHA or a thousands number is no version number; a real version still is.
+// All wrong rows at once.
+assert.deepEqual(['Onaylıyorum: Composer Plus canlı kopyası 30.11.2026 tarihinde güncellensin.',
+  'Onaylıyorum: Composer Plus canlı kopyası 1.000.000 satırlık log ile güncellensin.',
+  'Onaylıyorum: Composer Plus canlı kopyası 1.12.2026 günü güncellensin.', 'Onaylıyorum: Composer Plus canlı kopyası 2026-11-30 günü güncellensin.',
+  'Onaylıyorum: Composer Plus canlı kopyası 192.168.2.245 makinesinde güncellensin.', 'Onaylıyorum: Composer Plus canlı kopyası 10.0.0.1 üzerinde güncellensin.',
+  "Onaylıyorum: 30.11.2026'da Composer Plus canlı kopyası 192.168.2.19 üzerinde main 8ca1ed48 ile güncellensin."].filter((s) => approveRuleNote(s) !== COPY_NOTE), [],
+  'a date, an IP or a SHA is no release');
+assert.deepEqual(['Onaylıyorum: Composer Plus canlı kopyası 30.11.2026 tarihinde v0.2.3-alpha.1 ile güncellensin.',
+  'Onaylıyorum: Composer Plus canlı kopyası 192.168.2.245 üzerinde 1.35.0 ile güncellensin.',
+  'Onaylıyorum: Composer Plus canlı kopyası 2026-11-30 günü güncellensin: 1.35.0.', 'Onaylıyorum: Composer Plus canlı kopyası 0.2.2-rc.5 ile güncellensin.'
+].filter((s) => approveRuleNote(s) !== undefined), [], 'a version next to a date or an IP is the release');
+// A hold word still wins: its note comes first.
+assert.match(approveRuleNote('Onaylıyorum: Composer Plus canlı kopyası güncellensin, SQL ile kayıt iptal edilsin.'), /has "iptal/, 'the hold word note first');
 
 // --- deployProducts (2026-11-18: a strict line with a product that the gate does not know got a button twice; the gate
 // knows only its own products). Empty: any product word. Set: only those names, in the note and in the prompt rule. Made-up names only. ---
@@ -455,7 +640,7 @@ newest.unmount(); older.unmount(); third.unmount(); live.unmount();
   assert.ok(layout.at(-1).every((m) => m[2] === 'text'), 'a stack: the sentence stays in the reply as gray text');
   // The card: a fake store with one "Onay:" item; the card shows the sentence in full and one Onayla.
   const store = { of: () => Object.freeze({ items: [{ id: 'a1', text: 'Onay: montaj testi main', owner: 'user', created: Date.now() - 14 * 60000 }], tasks: [], projects: [], summary: null, outage: null, at: Date.now(), busy: false, error: null, errorKind: null, refreshing: false, ask: null, shown: false }),
-    subscribe: () => () => {}, load() {}, schedule() {} };
+    subscribe: () => () => {}, load() {}, schedule() {}, away() {} };
   const cardProps = { sessionId: 'D', host: {}, store, openSession: () => {}, locale: () => 'en', t, composer: () => true, notify: () => {}, offers, picks: cardPicks };
   const stack = mount(StatusPanel, cardProps);
   const onayCard = (tree) => { const all = []; const walk = (n) => { if (Array.isArray(n)) return n.forEach(walk); if (n === null || typeof n !== 'object') return; if (n.p?.['data-card'] === 'onay' && n.p.role === 'region') all.push(n); (n.c ?? []).forEach(walk); }; walk(tree); return all[0]; };
@@ -697,6 +882,39 @@ newest.unmount(); older.unmount(); third.unmount(); live.unmount();
       assert.deepEqual(cardSent.slice(choiceFrom), [['D', 'Option 2: Bana sorsun']], '2 picks option 2 once (Option picks\' path)');
     } finally { Date.now = realNow4; }
   }
+  // → while dsh's İşlem akışı tab shows (fix/process-flow-tab-switch, review 2): the option buttons are in the Sohbet view,
+  // so → clicks dsh's first view tab (Sohbet) and focuses the option button when it comes, for at most 600 ms. With the
+  // reply cards over a hidden chat, only a card's button counts. `at`: when the button comes (ms after →).
+  {
+    const later = (ms) => new Promise((r) => setTimeout(r, ms));
+    const run = async ({ shownChat, at = 80 }) => {
+      let view = 'trajectory'; let drawn = false; const log = [];
+      const btn = (name) => ({ focus: () => log.push(`focus ${name}`), scrollIntoView() {} });
+      const card = btn('card'); const own = btn('chat');
+      const slot = { querySelector: (q) => (q === '[data-chat-flow]' && view === 'chat' ? {} : null) };
+      const tab = { click: () => { log.push('tab'); view = 'chat'; } };
+      const host = {
+        // The chat's own button: at once with the Sohbet view while the cards hide it, after a moment while the chat shows.
+        querySelector: (q) => (q === '[data-conversation-scroll] [data-slot="conversation.view"]' ? slot
+          : q === '[data-composer-plus-reply-feed] .cp-rc-opt' ? (drawn && !shownChat ? card : null)
+          : q === '[data-composer-plus-option-picks] button' ? (view === 'chat' && (drawn || !shownChat) ? own : null) : null),
+        closest: (q) => (q === '[data-phase]' ? { querySelector: (s) => (s === '[data-conversation-tabs] [role="tab"]' ? tab : null) } : null) };
+      const flag = (v) => ({ subscribe: () => () => {}, getSnapshot: () => v, set() {} });
+      const panel = mount(StatusPanel, { ...cardProps, host, replyFlag: flag(true), chatShown: flag(shownChat) });
+      const canvasBtns = () => find(panel.render(), (n) => n.p?.['data-composer-plus-canvas-open'] === '').length;
+      assert.equal(canvasBtns(), 0, 'İşlem akışı: no canvas button (the canvas would cover that view)');
+      const arrow = find(find(panel.render(), (n) => n.p?.['data-card'] === 'karar')[0], (n) => n.p?.['data-act'] === 'main')[0];
+      assert.ok(arrow, '→ of the choice card');
+      arrow.p.onClick(); await later(40); const early = [...log];
+      await later(at - 40); drawn = true; await later(80);
+      assert.equal(canvasBtns(), 1, 'Sohbet: the canvas button again');
+      panel.unmount(); return { early, log };
+    };
+    assert.deepEqual(await run({ shownChat: false }), { early: ['tab'], log: ['tab', 'focus card'] }, 'the cards hide the chat: Sohbet, then the card\'s button when it comes (not the chat\'s hidden one)');
+    assert.deepEqual(await run({ shownChat: true }), { early: ['tab'], log: ['tab', 'focus chat'] }, 'the chat shows: Sohbet, then the chat\'s own button when it comes');
+    assert.deepEqual(await run({ shownChat: false, at: 400 }), { early: ['tab'], log: ['tab', 'focus card'] }, 'a button at 400 ms: inside the 600 ms budget, it takes the focus');
+    assert.deepEqual(await run({ shownChat: false, at: 800 }), { early: ['tab'], log: ['tab'] }, 'a button at 800 ms: the wait ended at 600 ms, nothing takes the focus later');
+  }
   choices.unmount(); assert.equal(offers.choiceOf('D'), undefined, 'unmount: the choice goes');
   view = chat(user(700, 'u'), tail(70, 710, `Ready.\n\n${block(CARD)}`)); dock.render(); await flush(); dock.render(); await flush();
   tree = stack.render();
@@ -772,7 +990,12 @@ try {
   assert.doesNotMatch(APPROVE_SECTION, /put all of them in one sentence/, 'no rule that makes the block longer than the limit');
   assert.doesNotMatch(APPROVE_SECTION, /Show the `onay` block once|do not repeat the block/, 'no rule that hides a pending approval');
   assert.match(APPROVE_SECTION, /name the targets and the live or not-live scope, without file lines or script names/, 'a short sentence');
-  assert.match(APPROVE_SECTION, /Do not put a word in the block that Auto review reads as a hold or stop \(for example dur, bekle, iptal, hayır, "deploy yok", a -masın\/-mesin form such as "denemesin", "onayı geri al", "etme" or "yapma" at the end of a clause such as "merge etme\." or "\(push etme\)", or in a live block "silme", "durdurma", "geri alma", "bırak", "kalsın" or "yok" at the end of a clause\): such a block shows only as code, so name the scope with positive words \("canlı değil", "yalnız yerel", "deploy ayrı onayla"\)\./, 'the hold-word rule');
+  assert.match(APPROVE_SECTION, /Do not put a word in the block that Auto review reads as a hold or stop, at any place in the block, also in a name or a list item \(for example dur, durdur, bekle, iptal, ertele, vazgeç, hayır, stop, cancel, etme, yapma, silme, gönderme, atma, kurma, başlatma, bırak, kalsın, yok, "geri al", "geri çek", a -masın\/-mesin or -mayın\/-meyin form such as "denemesin" or "olmasın", "deploy yok"; so also "Stop butonu", "iptal ekranı" or "silme koruması"\): such a block shows only as code, so name the scope with positive words \("canlı değil", "yalnız yerel", "deploy ayrı onayla"\) and a feature with other words\./, 'the hold-word rule');
+  // Each example word of the rule is a word of the STOP list (2026-11-28: the rule names the whole list, at any place).
+  for (const w of ['dur', 'durdur', 'bekle', 'iptal', 'ertele', 'vazgeç', 'hayır', 'stop', 'cancel', 'etme', 'yapma', 'silme', 'gönderme', 'atma', 'kurma', 'başlatma', 'bırak', 'kalsın', 'yok', 'geri al', 'geri çek', 'denemesin', 'olmasın', 'Stop butonu', 'iptal ekranı', 'silme koruması'])
+    assert.deepEqual(sentences(block(`Onaylıyorum (canlı değil): ${w} main'e alınsın.`)), [], `the rule's example "${w}" gets no button`);
+  // The positive scope words of the rule keep the button.
+  assert.deepEqual(sentences(block("Onaylıyorum (canlı değil, yalnız yerel): dal main'e alınsın, deploy ayrı onayla.")), ["Onaylıyorum (canlı değil, yalnız yerel): dal main'e alınsın, deploy ayrı onayla."], 'the scope words keep the button');
   assert.match(APPROVE_SECTION, /A block that starts with "CANLI DEPLOY" holds only the strict line "CANLI DEPLOY <PRODUCT> <commit SHA> ŞİMDİ" or "CANLI DEPLOY <PRODUCT> <commit SHA> SAAT HH:MM", optionally after "Onaylıyorum: ", and nothing after it: another form shows only as code\./, 'the strict deploy line rule');
   // A too long block: one note in the chat's next step that has a message (the owner, 2026-11-13: no button, the owner
   // typed a 1439-character sentence by hand). The note never starts a step itself.
@@ -803,6 +1026,13 @@ try {
   assert.deepEqual(noteOf(await step('c8', [typed])), [], 'once');
   say('c9', 5, block("CANLI DEPLOY PROSOLOCAL 15c101d7 ŞİMDİ: 2.19'a betikle yedekli deploy."));
   assert.match(noteOf(await step('c9', [typed]))[0], /not the strict deploy line/, 'a loose deploy line: one note');
+  // Review 2 (P3): a message with the same text block twice, the block's closing fence at its end without a line break,
+  // reads as one text (the client's answerText, Tether dropRepeatedText): one block of 300 characters, no note. Joined,
+  // the closing fence's line would hold the second copy's first words, so one block of more than 500 characters.
+  { const body = `Onaylıyorum: ${'dal main\'e alınsın, '.repeat(14)}canlı değil.`; assert.ok(body.length > 260 && body.length <= APPROVAL_MAX, `body ${body.length}`);
+    const text = `Hazır.\n\n\`\`\`onay\n${body}\n\`\`\``;
+    on('session/event')({ id: 'c10' }, { type: 'assistant/message', seq: 5, data: { message: { content: [{ type: 'text', text }, { type: 'text', text }] } } });
+    assert.deepEqual(noteOf(await step('c10', [typed])), [], 'two identical text blocks: one block of the right length, no note'); }
   say('c9', 6, block('CANLI DEPLOY PROSOLOCAL 15c101d7 ŞİMDİ')); say('c9', 7, block("Onaylıyorum: dal silinsin (main'e alındı, canlı değil)."));
   assert.deepEqual(noteOf(await step('c9', [typed])), [], 'a block that the gate accepts: no note');
   say('c5', 5, block(LONG_BLOCK), { inheritedEventCount: 6 });

@@ -64,9 +64,9 @@ for (const theme of Object.keys(themes)) {
   const onayFill = resolve(style(theme, '.cp-cs-card[data-card="onay"]')['--cp-co'], vars);
   check('Onayla', resolve(style(theme, '.cp-cs-act[data-primary]').color, vars), onayFill, 4.5);
   // Text on the panel: the list time, counts, time lines, the Kararlar row, states, errors, links.
-  for (const sel of ['.cp-st-time', '.cp-td-count', '.cp-st-sub', '.cp-dc-open', '.cp-dc-open>span[aria-hidden]', '.cp-td-group', '.cp-cs-count', '.cp-cs-new', '[data-state="overdue"]', '[data-state="done"]',
+  for (const sel of ['.cp-st-time', '.cp-td-count', '.cp-st-sub', '.cp-dc-open', '.cp-dc-open>span[aria-hidden]', '.cp-sg-open', '.cp-td-group', '.cp-cs-count', '.cp-cs-new', '[data-state="overdue"]', '[data-state="done"]',
     '[data-state="waiting"]', '[data-state="running"]', '.cp-td-err', '.cp-td-empty', '.cp-st-link', '.cp-st-note', '.cp-st-time[data-refreshing="true"]',
-    '.cp-st-old[data-old="true"]', '.cp-st-old[data-old="true"] .cp-st-link']) {
+    '.cp-st-old[data-old="true"]']) {
     check(sel, resolve(style(theme, sel).color, vars), bg, 4.5);
   }
   // The previous summary waits dimmed by its color, not by opacity (up to 5 min: opacity .4 gave 1.8–3.7:1).
@@ -78,6 +78,8 @@ for (const theme of Object.keys(themes)) {
   const dvars = { ...vars, ...props(DECIDE_CSS, `${theme === 'light' ? 'body:not([data-ds-dark-theme])' : 'body[data-ds-dark-theme]'} ${D}`) };
   const dbg = resolve(props(DECIDE_CSS, D).background, dvars);
   for (const sel of ['.cp-dc-progress', '.cp-dc-x', '.cp-dc-tag', 'h3', '.cp-dc-err', '.cp-dc-btn[data-danger]']) check(`dialog ${sel}`, resolve(props(DECIDE_CSS, `${A} ${sel}`).color, dvars), dbg, 4.5);
+  // The summary window's project link (it is in the Kararlar dialog's element, so it has the dialog's colors).
+  check('summary window .cp-sm-link', resolve(props(DECIDE_CSS, '[data-composer-plus-summary] .cp-sm-link').color, dvars), dbg, 4.5);
   const send = props(DECIDE_CSS, `${A} .cp-dc-btn[data-primary]`);
   check('dialog primary button', resolve(send.color, dvars), resolve(send.background, dvars), 4.5);
   // The Damon reply cards (assistantReplyCards, review 3 of 2026-11-25): the feed is outside the panel, so it sets the

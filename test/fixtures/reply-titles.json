@@ -114,6 +114,84 @@
       "text": "```sh\nnpm test\n```\nTestler geçti.",
       "title": "",
       "forYou": ""
+    },
+    {
+      "name": "an image on the first line: no title",
+      "text": "![İlk görünüm](</a/b c.png>)\n\nMetin burada.",
+      "title": "",
+      "forYou": ""
+    },
+    {
+      "name": "an image after a sentence on the first line: no title",
+      "text": "Ekran görüntüsü: ![a](</a/b.png>)\n\nMetin burada.",
+      "title": "",
+      "forYou": ""
+    },
+    {
+      "name": "an image in a heading: no title",
+      "text": "# Durum ![x](</a/b.png>)\n\nMetin burada.",
+      "title": "",
+      "forYou": ""
+    },
+    {
+      "name": "the first sentence ends inside the alt text",
+      "text": "![Adım 1. Giriş ekranı](</a/b.png>)\n\nMetin burada.",
+      "title": "",
+      "forYou": ""
+    },
+    {
+      "name": "a bold title keeps its title, the image goes to the body",
+      "text": "**Başlık** ![x](</a/b.png>)\n\nMetin.",
+      "title": "Başlık",
+      "forYou": ""
+    },
+    {
+      "name": "a Senden line with an image is no action line",
+      "text": "**Başlık**\n\nSenden: şu ekrana bak ![Ekran](</a/b.png>)\n\nMetin.",
+      "title": "Başlık",
+      "forYou": ""
+    },
+    {
+      "name": "a title after a Senden line with an image",
+      "text": "Senden: bak ![x](</a/b.png>)\n\n**Başlık**\n\nMetin.",
+      "title": "Başlık",
+      "forYou": ""
+    },
+    {
+      "name": "a bold Senden line with an image: the next line is the title",
+      "text": "**Senden:** şu ekrana bak ![x](</a/b.png>)\n\nMetin.",
+      "title": "Metin.",
+      "forYou": ""
+    },
+    {
+      "name": "only the first Senden line counts",
+      "text": "**Rapor hazır.**\n\nSenden: şu ekrana bak ![a](</a/a.png>)\nSenden: sonra raporu onayla.",
+      "title": "Rapor hazır.",
+      "forYou": ""
+    },
+    {
+      "name": "an image in inline code keeps the title",
+      "text": "**Kartlarda `![alt](<yol>)` görüntüleri görünüyor.** Test geçti.",
+      "title": "Kartlarda !alt görüntüleri görünüyor.",
+      "forYou": ""
+    },
+    {
+      "name": "an image in inline code keeps the action line",
+      "text": "**Başlık**\n\nSenden: `![alt](<yol>)` biçimiyle yaz.",
+      "title": "Başlık",
+      "forYou": "!alt biçimiyle yaz."
+    },
+    {
+      "name": "a code span between ! and [ is no image",
+      "text": "Bitti!`npm test`[log](u)",
+      "title": "Bitti!npm testlog",
+      "forYou": ""
+    },
+    {
+      "name": "an escaped backtick opens no code span",
+      "text": "\\`![x](</a/b.png>)\\` sonra",
+      "title": "",
+      "forYou": ""
     }
   ]
 }

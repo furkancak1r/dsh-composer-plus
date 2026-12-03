@@ -548,6 +548,24 @@ final class CoreTests: XCTestCase {
         XCTAssertNil(c.assistantId); XCTAssertFalse(c.showsAssistantWelcome)
     }
 
+    /// Error review of 2026-11-27 (09:51; also 2026-11-16 and 2026-11-23): one assistant message [reasoning, text, text] with
+    /// the same text twice showed the answer twice. The same text block right after itself (after trim) shows once; other
+    /// texts stay. The Mac's client.js answerText (test/reply-cards.test.mjs).
+    @MainActor func testRepeatedTextBlockShowsOnce() {
+        let answer = "**Rapor hazır.** " + String(repeating: "Ayrıntı. ", count: 200)
+        let c = Client()
+        c.apply(["type": "assistant/message", "seq": 3, "data": ["message": ["content": [["type": "reasoning", "text": "hmm"], ["type": "text", "text": answer], ["type": "text", "text": answer]]]]])
+        XCTAssertEqual(c.transcript.filter { $0.kind == .assistant }.map(\.text), [answer])
+        // One table with the Mac (test/fixtures/repeated-text.json: client.js answerText, index.js onceText; review 4).
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../test/fixtures/repeated-text.json")
+        guard let data = try? Data(contentsOf: url), let cases = (try? JSONSerialization.jsonObject(with: data) as? J)?["cases"] as? [J] else { return XCTFail("repeated-text.json") }
+        XCTAssertGreaterThanOrEqual(cases.count, 8)
+        for t in cases {
+            let blocks = (t["blocks"] as? [String] ?? []).map { b -> J in b == "think" ? ["type": "reasoning", "text": "hmm"] : ["type": "text", "text": b] }
+            XCTAssertEqual(contentText(dropRepeatedText(blocks)), (t["kept"] as? [String] ?? []).joined(separator: "\n"), "\(t["blocks"] ?? "")")
+        }
+    }
+
     @MainActor func testReasoningSessionModelAndGroups() {
         let md = transcriptMarkdown([Line(kind: .user, text: "hi"), Line(kind: .tool, text: "ls"), Line(kind: .assistant, text: "hello")], title: "T")
         XCTAssertEqual(md, "# T\n\n## You\n\nhi\n\n## Assistant\n\nhello\n")
@@ -1827,10 +1845,24 @@ final class AgentboxIdeasTests: XCTestCase {
             c.replyMarks["damon"] = ReplyMark(floor: 999, read: [])
             XCTAssertEqual(replyPage(replyCards(botLines(c.transcript))).older, true, "Load earlier shows")
         }
+        // Images (SHOT_STATE=images): a reply with two images that the Mac gives and one that it refuses (its alt text shows).
+        if ProcessInfo.processInfo.environment["SHOT_STATE"] == "images" {
+            c.replaySnapshot(turn(1, "Kart nasıl görünüyor?", "**İki ekran görüntüsü.** Örnek kartın önceki ve sonraki hâli.\n\n![İlk görünüm](<resim/ilk görünüm.png>)\n![Bir tıklamadan sonra](<resim/sonra.png>)\n\n---\n\n**Kapalı klasör.** Mac bu görüntüyü vermez; kart alt metni gösterir.\n\n![Gizli klasördeki görüntü](</Users/demo/Gizli/plan.png>)"))
+            c.replyMarks["damon"] = ReplyMark(floor: 999, read: [])
+            c.plus.insert("reply-image")
+            let shot = { (top: UIColor, band: UIColor) in
+                UIGraphicsImageRenderer(size: CGSize(width: 480, height: 270), format: { let f = UIGraphicsImageRendererFormat(); f.scale = 1; return f }()).image { ctx in
+                    top.setFill(); ctx.fill(CGRect(x: 0, y: 0, width: 480, height: 270)); band.setFill(); ctx.fill(CGRect(x: 0, y: 90, width: 480, height: 90))
+                }.pngData()!
+            }
+            XCTAssertEqual(replyImages(c.transcript.last { $0.kind == .assistant }?.text ?? "").count, 3)
+            c.setReplyImagesForTest(seq: 3, [0: shot(UIColor(red: 0.92, green: 0.94, blue: 0.98, alpha: 1), .systemBlue), 1: shot(UIColor(red: 0.94, green: 0.98, blue: 0.94, alpha: 1), .systemGreen)])
+        }
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
         let w = UIWindow(windowScene: scene)
         defer { w.isHidden = true }
         w.overrideUserInterfaceStyle = .light
+        if ProcessInfo.processInfo.environment["SHOT_STATE"] == "images" { w.frame = CGRect(x: 0, y: 0, width: w.bounds.width, height: 1400) }
         // Load earlier sits above the newest page: a tall window shows the page and the button in one picture.
         if ProcessInfo.processInfo.environment["SHOT_STATE"] == "pages" { w.frame = CGRect(x: 0, y: 0, width: w.bounds.width, height: 2300) }
         w.rootViewController = UIHostingController(rootView: NavigationStack { ConversationView() }.environmentObject(c).environment(\.locale, Locale(identifier: "tr_TR")))
@@ -2029,6 +2061,75 @@ final class AgentboxIdeasTests: XCTestCase {
         for c in cases { XCTAssertEqual(replySections(c["text"] as! String), c["parts"] as? [String], c["name"] as! String) }
     }
 
+    /// Reply images: the same list as index.js `replyImages` (test/fixtures/reply-images.json): the phone asks the Mac for
+    /// image i of it. A line shows its images under its text, not the images in a code span.
+    @MainActor func testReplyImagesMatchTheMac() throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../test/fixtures/reply-images.json")
+        let cases = try XCTUnwrap((try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])?["cases"] as? [[String: Any]])
+        XCTAssertGreaterThan(cases.count, 5)
+        for c in cases {
+            let want = (c["images"] as? [[String: String]] ?? []).map { ReplyImage(alt: $0["alt"]!, dest: $0["dest"]!) }
+            XCTAssertEqual(replyImages(c["text"] as! String), want, c["name"] as! String)
+        }
+        let l = lineImages("Bak: ![a](</x y.png>) ve `![k](/k.png)` sonra ![b](b.gif)")
+        XCTAssertEqual(l.images, [ReplyImage(alt: "a", dest: "/x y.png"), ReplyImage(alt: "b", dest: "b.gif")])
+        XCTAssertEqual(l.rest, "Bak:  ve `![k](/k.png)` sonra ")
+        XCTAssertEqual(lineImages("Düz metin.").images, [])
+        XCTAssertTrue(hasImage("a ![x](y)")); XCTAssertFalse(hasImage("`![x](y)`")); XCTAssertFalse(hasImage("Bitti!`npm test`[log](u)"))
+        // Security review 5: a combining mark after "![" makes "[" and the mark one grapheme; the Mac (UTF-16) still sees
+        // the image, so the phone must too.
+        XCTAssertEqual(lineImages("![\u{301}a](/a.png)").images, [ReplyImage(alt: "\u{301}a", dest: "/a.png")]); XCTAssertTrue(hasImage("![\u{301}a](/a.png)"))
+        // Security review 2: a long run of "![" parses in linear time (it froze the main thread before).
+        let long = "![a](/a.png)\n" + String(repeating: "![", count: 32768), at = Date()
+        XCTAssertEqual(replyImages(long).count, 1); XCTAssertEqual(lineImages(String(repeating: "![", count: 32768)).images.count, 0)
+        XCTAssertLessThan(Date().timeIntervalSince(at), 0.5)
+        // Security review 3: the "only a mark" check of a card line is linear on a long run of spaces.
+        XCTAssertEqual(["", "  ", "-", "> ", "12. ", "3)", " x", "- x", "--"].map(markOnly), [true, true, true, true, true, true, false, false, false])
+        let spaces = String(repeating: " ", count: 20000) + "x", at2 = Date()
+        XCTAssertFalse(markOnly(spaces)); XCTAssertLessThan(Date().timeIntervalSince(at2), 0.5)
+        // Security review 4: a long line of growing backtick runs (code-span regex: 1.24 s for 181k characters) stays fast.
+        let ticks = (1...600).map { String(repeating: "`", count: $0) + "a" }.joined(), at3 = Date()
+        XCTAssertEqual(lineImages(ticks + " ![a](/a.png)").images, [ReplyImage(alt: "a", dest: "/a.png")])
+        XCTAssertTrue(hasImage(ticks + " ![a](/a.png)")); XCTAssertEqual(lineImages(ticks).images, []); XCTAssertFalse(hasImage(ticks))
+        XCTAssertLessThan(Date().timeIntervalSince(at3), 0.5)
+        // An image that dsh split across two text blocks (dsh-llm BlockAssembler keeps each text block of the model as it is):
+        // the Host joins the blocks with nothing (index.js textBlocks), the row text with a line break. Image i is the same.
+        let c = Client()
+        let split: [J] = [["type": "text", "text": "Önce ![a](/a.png) sonra ![b"], ["type": "text", "text": "](/b.png) ve ![c](/c.png)"]]
+        c.replaySnapshot([["type": "turn/start", "seq": 1, "data": J()], ["type": "assistant/message", "seq": 2, "data": ["message": ["content": split]]], ["type": "turn/end", "seq": 3, "data": ["reason": ["kind": "completed"]]]])
+        let row = try XCTUnwrap(c.transcript.last { $0.kind == .assistant })
+        XCTAssertEqual(replyImages(row.text).map(\.dest), ["/a.png", "/c.png"], "the row text breaks image b")
+        XCTAssertEqual(cardImageList(row).map(\.dest), ["/a.png", "/b.png", "/c.png"], "the Host's list: /c.png is image 2")
+        // Review 12: a repeated text block shows once (dropRepeatedText), but the Host counts every block, so the index
+        // of a later image counts the repeated block too.
+        let twice: [J] = [["type": "text", "text": "![x](/x.png)"], ["type": "text", "text": "![x](/x.png)"], ["type": "text", "text": " ![y](/y.png)"]]
+        c.replaySnapshot([["type": "turn/start", "seq": 1, "data": J()], ["type": "assistant/message", "seq": 2, "data": ["message": ["content": twice]]], ["type": "turn/end", "seq": 3, "data": ["reason": ["kind": "completed"]]]])
+        let row2 = try XCTUnwrap(c.transcript.last { $0.kind == .assistant })
+        XCTAssertEqual(row2.text, "![x](/x.png)\n ![y](/y.png)", "the repeated block shows once")
+        XCTAssertEqual(cardImageList(row2).map(\.dest), ["/x.png", "/x.png", "/y.png"], "the Host's list keeps the repeated block")
+        XCTAssertEqual(cardImageList(row2).firstIndex(of: ReplyImage(alt: "y", dest: "/y.png")), 2, "/y.png is image 2 on the Host")
+        // ImageIO: a picture at most 1600 px; bytes that are no picture give none.
+        let big = UIGraphicsImageRenderer(size: CGSize(width: 2400, height: 600), format: { let f = UIGraphicsImageRendererFormat(); f.scale = 1; return f }()).image { ctx in UIColor.systemBlue.setFill(); ctx.fill(CGRect(x: 0, y: 0, width: 2400, height: 600)) }
+        let small = try XCTUnwrap(downsampled(try XCTUnwrap(big.pngData())))
+        XCTAssertEqual(max(small.size.width, small.size.height) * small.scale, 1600)
+        XCTAssertNil(downsampled(Data("<svg/>".utf8)))
+    }
+
+    /// Review 5: the gateway relays two images at a time and the third waits without a byte, so an image request uses only
+    /// the address that worked last with a long wait, never the 5 s first try of the address fallback (a second address).
+    @MainActor func testReplyImageUsesOneAddress() async {
+        let c = Client(), saved = c.pairings, savedFp = c.activeFp, savedPlus = c.plus
+        defer { c.pairings = saved; c.activeFp = savedFp; c.plus = savedPlus; c.lastFail = nil }
+        // Nothing listens on port 9: each address fails at once; lastFail lists the addresses that the request tried.
+        c.pairings = [Pairing(host: "127.0.0.1", port: 9, fp: "i1", token: "t", deviceId: "d", name: "n", expiresAt: "", ts: "127.0.0.2")]
+        c.activeFp = "i1"; c.plus = ["reply-image"]
+        let img = await c.replyImage("damon", seq: 3, index: 0)
+        XCTAssertNil(img)
+        XCTAssertEqual(c.lastFail?.components(separatedBy: "\n").count, 1, "one address: \(c.lastFail ?? "nil")")
+        // Review 8: only the Host's refusals and bytes that are no picture are kept; a rate limit (429) is asked again.
+        XCTAssertEqual([200, 404, 413, 415, 400, 401, 403, 429, 502].filter(lastingRefusal), [200, 404, 413, 415])
+    }
+
     /// Assistant callouts: a quote that starts with a marker is one box (its later quote lines too); [!DETAILS] keeps its
     /// summary; an unknown marker, a marker after text and a plain quote stay quotes.
     func testCallouts() {
@@ -2054,6 +2155,20 @@ final class AgentboxIdeasTests: XCTestCase {
         return e
     }
     private let opts = "Done.\n\n## Options\n1. Merge it\n2. Add a test (recommended)\n   with a fixture"
+
+    /// Review 2 of 2026-11-27: one message with the same text block twice reads as one text in the Approve button and the
+    /// option buttons too (the Mac's answerText): a closing fence at the end of the first copy stays a closing fence.
+    func testRepeatedTextBlockOffersOnce() {
+        let ask = "Onaylıyorum: feature/x dalını origin'e push et."
+        let blk = "Hazır.\n\n```onay\n\(ask)\n```"
+        let twice = { (text: String) -> [J] in
+            var t = self.turn(1, "a", nil)
+            t.insert(["type": "assistant/message", "seq": 3, "data": ["message": ["content": [["type": "text", "text": text], ["type": "text", "text": text]]]]], at: 2)
+            return t
+        }
+        XCTAssertEqual(chatApprovals(twice(blk))?.sentences, [ask], "one closed block")
+        XCTAssertEqual(chatOffer(twice(opts))?.options.map(\.label), ["Merge it", "Add a test"], "one option list")
+    }
 
     /// Which answer offers its options: the newest finished turn still in the chat, not a fork's inherited answer.
     func testChatOffer() {
@@ -2762,6 +2877,35 @@ final class DamonParityTests: XCTestCase {
         }
     }
 
+    /// The summary as cards (Furkan, 2026-11-27: "her proje için ayrı bir kart"): the Status sheet's summary row opens
+    /// SummaryCards, one card per project of the Host's summary in Damon's order (8 made-up projects:
+    /// test/fixtures/summary-projects.json, the same as the Mac's browser test). With SHOT_DIR set (TEST_RUNNER_SHOT_DIR,
+    /// TEST_RUNNER_SHOT_NAME), it writes the sheet in Turkish as a PNG.
+    @MainActor func testSummaryCards() throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../test/fixtures/summary-projects.json")
+        let projects = try XCTUnwrap((try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? J)?["projects"] as? [J])
+        XCTAssertEqual(projects.count, 8)
+        let now = Date(); let ms = NSNumber(value: Int(now.timeIntervalSince1970 * 1000)) // the same day also just after midnight
+        let v = statusView(["summary": ["at": ms, "show": true, "projects": projects]], now: now)
+        let s = try XCTUnwrap(v.summary, "a shown summary of today")
+        XCTAssertEqual(s.projects.map(\.project), projects.map { $0["project"] as! String }, "one card per project, in Damon's order")
+        XCTAssertEqual(s.projects.map(\.text), projects.map { $0["text"] as! String })
+        XCTAssertNil(statusView(["summary": ["at": ms, "projects": projects]], now: now).summary, "a news turn's summary (no show) gives no row and no cards")
+        let strings = uiStrings; defer { uiStrings = strings }
+        uiStrings = uiBundle("tr")
+        XCTAssertTrue(summaryTitle(s.at).hasPrefix("Özet · "), "the Mac's word")
+        guard let dir = ProcessInfo.processInfo.environment["SHOT_DIR"], !dir.isEmpty else { return }
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let w = UIWindow(windowScene: scene); defer { w.isHidden = true }
+        w.overrideUserInterfaceStyle = .light
+        w.rootViewController = UIHostingController(rootView: SummaryCards(at: s.at, projects: s.projects).environment(\.locale, Locale(identifier: "tr_TR")))
+        w.makeKeyAndVisible(); RunLoop.main.run(until: Date().addingTimeInterval(2))
+        let img = UIGraphicsImageRenderer(bounds: w.bounds).image { _ in _ = w.drawHierarchy(in: w.bounds, afterScreenUpdates: true) }
+        try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        let name = ProcessInfo.processInfo.environment["SHOT_NAME"] ?? "tether-ozet-kartlari.png"
+        try XCTUnwrap(img.pngData()).write(to: URL(fileURLWithPath: dir).appendingPathComponent(name))
+    }
+
     /// Screenshots of the card deck (closed and open) with made-up data, in Turkish. They are written only when SHOT_DIR is
     /// set (run with TEST_RUNNER_SHOT_DIR=<dir>); without it the test is skipped.
     @MainActor func testCardDeckScreenshots() throws {
@@ -2905,6 +3049,9 @@ final class PushTextTests: XCTestCase {
                 }
             XCTAssertEqual(damonWords(log, reason: "completed"), t["push"] as? String, "\(steps)")
         }
+        // Item C of 2026-11-27 (review 1): a message with two identical text blocks pushes its text once (test/quiet-replies.test.mjs).
+        let twice = ev("assistant/message", ["message": ["content": [["type": "reasoning", "text": "Look."], ["type": "text", "text": "**Rapor hazır.** Ayrıntı."], ["type": "text", "text": "**Rapor hazır.** Ayrıntı."]]]])
+        XCTAssertEqual(damonWords([ev("turn/start"), twice], reason: "completed"), "**Rapor hazır.** Ayrıntı.")
         // A failed turn: the DSH error alert only. A stopped turn: its words, never a partial text or [quiet].
         let cut = ev("assistant/message", ["interrupted": true, "message": ["content": [["type": "text", "text": "Half a sent"]]]])
         XCTAssertNil(damonWords([ev("turn/start"), ev("assistant/message", ["message": ["content": [["type": "text", "text": "Deploy failed."]]]])], reason: "error"))
