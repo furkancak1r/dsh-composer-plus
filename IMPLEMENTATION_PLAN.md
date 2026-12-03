@@ -7036,3 +7036,109 @@ commit. No push, no merge into main, no live copy, no DSH or AIProxy restart.
   main folder (clean tree, no merge in progress): git pull --ff-only, git merge --no-ff fix/error-review-20261130,
   npm test, git push origin main; read the main CI run. No commit on the branch after the merge. Leave
   ~/Library/Caches/cp-hata-30-11 (Damon asks Furkan about it).
+
+# Kararlar: "Öneri getir" moves to the status panel (branch feat/move-suggestions-button-to-panel, 2026-12-03)
+
+Source: Furkan's typed approval of 2026-12-03 in the Assistant chat (relayed by Damon): "Composer Plus'ta Öneri getir
+düğmesi Kararlar penceresinden çıkıp sağ paneldeki Kararlar satırının altına taşınsın, testler, ekran görüntüsü, ayrı
+review, dal push, CI geçince main'e alınıp push". Furkan's words: "kararların en altında öneri getir var ya onu ben sağ
+panelde kararlar yazan kısmın altına taşımak istiyorum pop-up içinde yer almasın". Not live: no live copy, no DSH
+restart, no release, no npm publish. Base: origin/main f9d6b19052c9349183d65a9f0aefb301b40ca48f (the empty branch was
+fast-forwarded from aaa76aad; tree clean).
+
+## Code today (main f9d6b190)
+- Panel row: client.js:5513-5523 (`notes` section, Kararlar button `${headId}-decide`, class `cp-td-group cp-dc-open`);
+  used in the list (client.js:5666) and on the canvas's Kararlar island (client.js:5717). CSS client.js:3629.
+- Dialog: client.js:4317 `DecisionDialog` (prop `askSuggest`), the row client.js:4507-4534 (button `data-dc="suggest"`,
+  `suggest.row` / `suggest.again`, title `suggest.rowHint`, the lines `suggest.loading` / `late` / `failed`), the cards
+  client.js:4535-4549; call site client.js:5524-5527.
+- Store: client.js:3873 `askSuggest` (POST `{sessionId, action: "suggest"}`, one request per chat); Host index.js:13914
+  `STATUS_SUGGEST_NOTE` (unchanged by this work).
+- Texts: `suggest.*` in client.js en (14109) and zh, locales/<id>.json (tr: locales/tr.json:4555). No new text.
+- Tests: test/decision-dialog.test.mjs part 5 (row in the dialog), test/assistant-todos-client.test.mjs (Kararlar
+  button, askSuggest store), test/browser-card-stack.mjs step 12, test/status-contrast.test.mjs (panel colors).
+- Docs: docs/features.json assistantTodos `how` (13 languages: "Under the cards, **Get suggestions** …") and `llms`;
+  hand-written limits in README.md:324 and README.<id>.md:326 ("**Get suggestions** in the Decisions dialog …");
+  tether/FEATURES.md:119.
+
+## Decisions (smallest change)
+- The panel's `notes` section gets a second row button right after the Kararlar button: `${headId}-suggest`,
+  `data-composer-plus-suggest`, class `cp-td-group cp-sg-open` (the Kararlar row's look; not `cp-dc-open`, which the
+  browser tests use as the Kararlar locator), the same texts (`suggest.row`, `suggest.again` when a card can show,
+  title `suggest.rowHint`), `aria-disabled` + `aria-busy` while a request waits; click → `store.askSuggest(sessionId)`
+  (the same POST, the same Host note). Under it: a live region with `suggest.loading` while it waits (visually hidden
+  when empty), `suggest.late` / `suggest.failed` lines.
+- The dialog has no ask button. It keeps the state lines and the cards (one click sends "Öneri: <title> — <text>" as
+  before); the section shows only when it has a line or a card.
+- The canvas island shows the same `notes` section, so the button is there too.
+- Tether: no Kararlar dialog and no Get suggestions button on the phone; Tether code unchanged; the FEATURES.md row
+  gets one sentence about the move.
+- The Kararlar button still shows when nothing waits (its reason was the dialog's row; not changed: open question).
+
+## Invariants
+- No new request kind, no Host change, no new text key; one request per chat; the same note.
+- The panel folds (data-open false): the rows go with the list, as before.
+
+## Acceptance
+1. The button is right after the Kararlar button in the panel (DOM order and Tab order) and on the canvas island.
+2. The dialog has no `data-dc="suggest"` button in any state; the cards still show and send as before.
+3. A click sends one POST `{sessionId, action: "suggest"}`; while it waits a second click sends nothing.
+4. npm test exit 0; locale and docs checks pass; browser-card-stack (and the panel browser tests) PASS headless with
+   chromiumSandbox true; two screenshots at 1440 px in a git-ignored folder of this worktree.
+
+## Allowed paths
+client.js, test/decision-dialog.test.mjs, test/assistant-todos-client.test.mjs, test/status-contrast.test.mjs,
+test/browser-card-stack.mjs, docs/features.json, generated README*.md feature table, llms.txt, docs/ROUTES.md (only by
+`npm run build:readme`), the hand-written limits line of README.md and README.<id>.md, tether/FEATURES.md,
+IMPLEMENTATION_PLAN.md. Added during the work (pre-existing test breaks, see "Done"): scripts/demo-card-stack.mjs,
+test/browser-assistant-todos.mjs, test/browser-status-refresh.mjs (fake models only).
+
+## Checks
+- `node test/decision-dialog.test.mjs`, `node test/assistant-todos-client.test.mjs`, `node test/status-contrast.test.mjs`
+- `npm test`; `node scripts/build-locales.mjs --check`; `node test/locale.test.mjs`; `node scripts/build-docs.mjs --check`
+- `PLAYWRIGHT=~/Desktop/FurkanPRS/Kodlar/Projeler/test/Mergen/node_modules/playwright SUGGEST_SHOTS=<shots> node
+  test/browser-card-stack.mjs <0.2.2-rc.5 bin> <0.2.0-rc.2 bin> <0.2.1-rc.2 bin>`; browser-status-canvas,
+  browser-assistant-todos, browser-status-refresh on 0.2.2-rc.5.
+
+## Risks
+- Strict Playwright locators on `button.cp-dc-open` (three browser tests): the new button has its own class.
+- The cards come while the dialog is closed: the panel line goes and the label says `suggest.again`; nothing opens
+  the dialog by itself (open question for Furkan, not in the approval).
+
+## Done (2026-12-03, first commit of this branch)
+- client.js: the panel's notes section has the Get suggestions button right after the Kararlar button
+  (`${headId}-suggest`, `data-composer-plus-suggest`, class `cp-td-group cp-sg-open`, `aria-disabled`/`aria-busy` and a
+  spinner while it waits, title `suggest.rowHint`, `suggest.row` / `suggest.again`), a live line `suggest.loading`, and
+  `suggest.late` / `suggest.failed` lines. DecisionDialog lost its `askSuggest` prop and its ask button; it keeps the
+  state lines and the cards (the part shows only with a line or a card). CSS `.cp-sg-open`, `.cp-sg-line`.
+- Red first: test/decision-dialog.test.mjs ("nothing asked: no Get suggestions button in the dialog") and
+  test/assistant-todos-client.test.mjs ("the Get suggestions button is in the panel") failed on the old code; green now.
+- test/status-contrast.test.mjs: `.cp-sg-open` checked (4.5:1 in light, dark, Codex dark).
+- test/browser-card-stack.mjs step 12: under the Kararlar button (DOM next button, same section, below, same left),
+  Tab order, 900 px (flat, no sideways scroll), folded (gone), no button in the dialog, loading line in the panel, the
+  cards in the dialog, one click sends "Öneri: …" once; two 1440 px screenshots first.
+- Pre-existing breaks found and fixed (they came with main a60a995e/f9d6b190, not with this move): the fake models of
+  scripts/demo-card-stack.mjs, test/browser-assistant-todos.mjs and test/browser-status-refresh.mjs read Composer Plus's
+  new guard note ("Task discipline: …", installAssistantProgressGuard) as the user's newest message, so the seed and
+  the DEMO-* messages got no tool calls. The filter now leaves out "Task discipline:" and "Composer Plus: " notes. Two
+  demo options had a word of APPROVAL_STOP ("Bu hafta gönderme", "Hayır"), which todo_list_add refuses since the
+  2026-11-30 error review: now "Gelecek hafta gitsin" and "Gelecek hafta".
+- Docs: docs/features.json assistantTodos `how` (13 languages) and `llms`; `npm run build:readme` (README feature
+  table, llms.txt); the hand-written limits sentence in README.md and the 12 README.<id>.md; tether/FEATURES.md row
+  (Tether unchanged: no Kararlar dialog and no Get suggestions on the phone).
+
+## Screenshots (git-ignored: .agents/ is in .gitignore; keep until Damon says they are no longer needed)
+- .agents/shots/oneri-panel-20261203/oneri-1-panel-1440.png: the right panel, "Öneri getir" under "Kararlar".
+- .agents/shots/oneri-panel-20261203/oneri-2-pencere-1440.png: the open Kararlar dialog, no "Öneri getir".
+- Also written by step 12: oneri-3-yukleniyor.png, oneri-4-kartlar.png, oneri-5-sohbette.png.
+
+## Last checkpoint (2026-12-03 ~10:05)
+- Last passing: `npm test` exit 0; `node scripts/build-locales.mjs --check`, `node test/locale.test.mjs`,
+  `node scripts/build-docs.mjs --check` pass; `PLAYWRIGHT=~/Desktop/FurkanPRS/Kodlar/Projeler/test/Mergen/node_modules/playwright
+  SUGGEST_SHOTS=$PWD/.agents/shots/oneri-panel-20261203 node test/browser-card-stack.mjs <0.2.2-rc.5> <0.2.0-rc.2>
+  <0.2.1-rc.2>`: PASS x3; browser-status-canvas, browser-assistant-todos, browser-status-refresh, browser-summary-cards:
+  PASS on 0.2.2-rc.5. `git status --short assets/features` empty; `git diff --check` clean.
+- Open steps: commit; review-guard (separate subagent); fixes; branch push and CI; fetch, merge origin/main when it
+  moved; local checks; `--no-ff` into main; push main; main CI.
+- Open questions for Furkan (not in the approval): the Kararlar button still shows when nothing waits (its reason was
+  the dialog's row); the dialog does not open by itself when the cards come.

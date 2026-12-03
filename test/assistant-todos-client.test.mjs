@@ -567,6 +567,49 @@ const groupBtn = (tr, g) => find(tr, (n) => n.t === 'button' && n.p['data-group'
   assert.equal(focused.at(-1), 'cp-td-s-assistant', 'the focus goes to the panel title when the button is gone');
   tr = panel();
   assert.equal(find(tr, (n) => n.t === 'section' && n.p['data-group'] === 'notes').length, 1, 'the place stays');
+  // Get suggestions (Furkan, 2026-12-03: "sağ panelde kararlar yazan kısmın altına taşımak istiyorum pop-up içinde yer
+  // almasın"): one button right under the Kararlar button in the panel (the next button of the same section, so the
+  // next Tab stop), with the dialog's old texts; a click asks once through the store (the same POST and Host note); while
+  // the request waits it is aria-disabled and says so; the line under it shows the state; the dialog has no ask button.
+  {
+    const sgBtn = (t2) => find(t2, (n) => n.t === 'button' && /-suggest$/.test(n.p.id ?? ''))[0];
+    const notesOf = (t2) => find(t2, (n) => n.t === 'section' && n.p['data-group'] === 'notes')[0];
+    const buttonsIn = (n) => find(n, (x) => x.t === 'button').map((x) => x.p.id);
+    let b = sgBtn(tr);
+    assert.ok(b, 'the Get suggestions button is in the panel'); assert.equal(b.p.type, 'button'); assert.equal(b.p.id, 'cp-td-s-assistant-suggest');
+    assert.deepEqual(buttonsIn(notesOf(tr)), ['cp-td-s-assistant-decide', 'cp-td-s-assistant-suggest'], 'right under the Kararlar button (the next button: the next Tab stop)');
+    assert.match(text(b), /suggest\.row/, 'its text: suggest.row (Öneri getir)'); assert.equal(b.p.title, 'suggest.rowHint:{"name":"Damon"}', 'the tooltip of the old row');
+    assert.equal(b.p['aria-disabled'], false); assert.equal(b.p['aria-busy'], false);
+    assert.doesNotMatch(b.p.className, /cp-dc-open/, 'not the Kararlar button\'s class');
+    const p0 = posts.length;
+    b.p.onClick(); await tick(); tr = panel(); b = sgBtn(tr);
+    assert.deepEqual(posts.slice(p0), [{ sessionId: 's-assistant', action: 'suggest' }], 'a click sends the same request as the old row: one POST, action suggest');
+    assert.equal(b.p['aria-disabled'], true, 'it waits'); assert.equal(b.p['aria-busy'], true);
+    assert.equal(text(find(tr, (n) => n.p?.['data-suggest-state'] === 'loading')[0]), 'suggest.loading:{"name":"Damon"}', 'the waiting line under it');
+    b.p.onClick(); await tick(); assert.equal(posts.length, p0 + 1, 'no second request while it waits');
+    // The dialog: no ask button, the same cards.
+    decideBtn(tr).p.onClick(); tr = panel();
+    const dlg = dialogOf(tr); assert.equal(dlg.p.askSuggest, undefined, 'the dialog gets no ask handler');
+    assert.equal(dlg.p.sgAsk.state, 'waiting', 'the dialog still gets the request state (its waiting line)');
+    dlg.p.onClose(); await new Promise((r) => setTimeout(r, 5));
+    // The cards come: the button asks for new ones; the cards go to the dialog.
+    suggestCards = { at: sgAskedAt + 1, items: [{ title: 'Ortak test verisi', text: 'Testler aynı veriyi kullansın.', why: 'Tekrar var.', source: 'sohbet' }] }; sgAskedAt = null;
+    await panelProps.store.load('s-assistant'); tr = panel(); b = sgBtn(tr);
+    assert.match(text(b), /suggest\.again/, 'with cards: suggest.again (Yeni öneri getir)'); assert.equal(b.p['aria-disabled'], false);
+    assert.equal(find(tr, (n) => n.p?.['data-suggest-state'] === 'loading').length, 0, 'no waiting line');
+    decideBtn(tr).p.onClick(); tr = panel(); assert.deepEqual(dialogOf(tr).p.suggest, suggestCards, 'the cards go to the dialog');
+    dialogOf(tr).p.onClose(); await new Promise((r) => setTimeout(r, 5));
+    // A refused request: the reason under the button.
+    sgFail = 'the assistant chat is not available'; sgBtn(panel()).p.onClick(); await tick(); sgFail = null; tr = panel();
+    assert.equal(text(find(tr, (n) => n.p?.['data-suggest-state'] === 'error')[0]), 'suggest.failed:{"error":"the assistant chat is not available"}', 'a refused request says why');
+    // Folded: the button goes with the list.
+    find(tr, (n) => n.t === 'button' && n.p.className === 'cp-td-head')[0].p.onClick(); tr = panel();
+    assert.equal(sgBtn(tr), undefined, 'a folded panel: no button'); find(tr, (n) => n.t === 'button' && n.p.className === 'cp-td-head')[0].p.onClick(); tr = panel();
+    // End with a finished request and no cards (the later checks count the panel's alert lines).
+    await panelProps.store.askSuggest('s-assistant'); suggestCards = { at: sgAskedAt + 1, items: [] }; sgAskedAt = null; await panelProps.store.load('s-assistant');
+    assert.equal(panelProps.store.of('s-assistant').sgAsk.state, 'done');
+    suggestCards = undefined; await panelProps.store.load('s-assistant'); tr = panel();
+  }
   // Sorun: "Damon'a sor" writes the card's data into the composer (nothing sent).
   const before = posts.length; composer.draft = '';
   const ask = find(cardsOf(panel(), 'sorun')[0], (n) => n.t === 'button' && n.p['data-act'] === 'main')[0];
@@ -660,6 +703,7 @@ const groupBtn = (tr, g) => find(tr, (n) => n.t === 'button' && n.p['data-group'
   const keys = r.cv.p.islands.flatMap((i) => i.cards.map((c) => c.key));
   for (const k of listKeys) assert.ok(keys.some((x) => x.endsWith(`|${k}`)), `card ${k} on the canvas`);
   assert.ok(keys.includes('onay'), 'the Onay card'); assert.ok(find(r.cvTree, (n) => n.t === 'button' && /-decide$/.test(n.p.id ?? '')).length === 1, 'your notes: the Kararlar button');
+  assert.deepEqual(find(r.cvTree, (n) => n.t === 'button' && /-(decide|suggest)$/.test(n.p.id ?? '')).map((n) => n.p.id), ['cp-td-s-assistant-decide', 'cp-td-s-assistant-suggest'], 'the Kararlar island: Get suggestions under the Kararlar button');
   assert.deepEqual(r.cv.p.hub, { running: 1, waiting: 2 }, 'the hub: what runs, what waits for you (queue and decisions)');
   const cards = find(r.cvTree, (n) => n.p?.['data-cv-key'] !== undefined);
   assert.equal(cards.length, keys.length, 'one canvas card per item');

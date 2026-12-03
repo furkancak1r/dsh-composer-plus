@@ -59,7 +59,8 @@ const fake = createServer((req, res) => {
     const all = msgs.map((m) => textOf(m.content)).join('\n');
     if (/session title/i.test(textOf(msgs.at(-1)?.content))) return say('Demo chat');
     if (/You predict the next message|You complete the message that the user is typing|label a coding task/.test(all)) return say('');
-    const own = msgs.filter((m) => m.role === 'user').map((m) => textOf(m.content)).filter((t) => !/^<|^Current runtime context|^Time sampled/.test(t.trim()));
+    // Composer Plus's guard notes (installAssistantProgressGuard: "Task discipline: …", "Composer Plus: …") are not yours.
+    const own = msgs.filter((m) => m.role === 'user').map((m) => textOf(m.content)).filter((t) => !/^<|^Current runtime context|^Time sampled|^Task discipline:|^Composer Plus: /.test(t.trim()));
     const newest = own.at(-1) ?? '';
     const system = msgs.filter((m) => m.role === 'system').map((m) => textOf(m.content)).join('\n');
     // dsh's runtime context: "Current runtime context…" before 0.2.2-rc.2, a <system-reminder> block ("The following information describes your current session…") in 0.2.2-rc.2.
@@ -67,7 +68,7 @@ const fake = createServer((req, res) => {
     const tools = (parsed.tools ?? []).map((t) => t.function?.name);
     // A tool result after the newest own message: the same turn (dsh adds a new runtime-context message after the result
     // when the list changed, so the last message is not always the tool result).
-    const isOwn = (m) => m.role === 'user' && !/^<|^Current runtime context|^Time sampled/.test(textOf(m.content).trim());
+    const isOwn = (m) => m.role === 'user' && !/^<|^Current runtime context|^Time sampled|^Task discipline:|^Composer Plus: /.test(textOf(m.content).trim());
     const toolMsgs = msgs.slice(msgs.findLastIndex(isOwn) + 1).filter((m) => m.role === 'tool');
     const after = toolMsgs.length > 0;
     const result = after ? textOf(toolMsgs.at(-1).content) : '';
