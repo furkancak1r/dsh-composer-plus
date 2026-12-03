@@ -373,6 +373,11 @@ await check('item 12: one file change call per step in a delegated turn', async 
   assert.equal((await callIn(web, 1, 'str_replace_editor', { command: 'view', path: 'e4.txt' })).kind, 'allow', 'a view is no change');
   assert.equal((await callIn(web, 1, 'read', { file_path: 'e1.txt' })).kind, 'allow', 'a read in the same step');
   assert.equal((await callIn(web, 1, 'bash', { command: 'git diff' })).kind, 'allow', 'a shell call in the same step');
+  // No false deny for the common read and test commands of Damon and branch chats in the same step.
+  for (const command of ['git status --short', 'git log --oneline -5', 'npm test', 'gh run list --branch fix/x', 'node --check index.js']) {
+    assert.equal((await callIn(web, 1, 'bash', { command })).kind, 'allow', `same step: ${command}`);
+  }
+  assert.equal((await callIn(web, 1, 'mcp__dbhub_shared__execute_sql_promestest', { sql: 'SELECT 1' })).kind, 'allow', 'same step: a read-only SQL call');
   stepOf(web, 2);
   assert.equal((await callIn(web, 2, 'read', { file_path: 'e1.txt' })).kind, 'allow', 'a read first');
   assert.equal((await callIn(web, 2, 'edit', edit('e2.txt'))).kind, 'allow', 'the next step: one change again');
