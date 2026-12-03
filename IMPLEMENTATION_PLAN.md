@@ -1,3 +1,69 @@
+# Error review of 2026-12-03: guess words, live-name task line, old approvals (branch fix/error-review-20261203, base origin/main dfe526df)
+
+- Source: the daily error review (Furkan's automation, request of 2026-11-11), run of 2026-12-03; task from Damon.
+  Scope: local commits only. No push, no merge into main, no live copy, no Tether code. No memory_remember.
+- Objective: small deterministic guards for mistakes of the Assistant chat (Damon) and its agents on 2026-12-01..03.
+
+## Goals
+- G1 guess words. Evidence (Damon's answers of 2026-12-03): 16:30 "... yapılabileceğini düşünüyorum." (the cause was
+  wrong) and 14:47 "Numarada fazladan bir \"1\" var gibi duruyor". GUESS_LIST (index.js) has neither form. Add
+  "düşünüyorum", "sanıyorum", "tahmin ediyorum", "gibi duruyor", "gibi görünüyor". Keep the exclusions (code, quotes,
+  `>` lines). Negative rows: a quoted user sentence with "düşünüyorum"; a third-person report ("... düşünüyor").
+- G2 one new TASK_LINES element (exact text from Damon). Evidence: on 2026-12-02 and 2026-12-03 three agents tested a
+  "refuses live names" path by a command with live names; Auto review refused all three. No live name goes into public
+  text (index.js, docs, llms.txt, tests); a test uses a neutral fake name.
+- G3 old pending approvals. Code check first: to-do items store a creation time (`created` in todoList.add and
+  todoItem, index.js), so G3 is possible without a new field. Rule (Damon, 2026-12-03): when the final reply of a turn
+  has the line "<N> onay daha bekliyor" (outside code and quotes), and the oldest owner-user to-do item that starts with
+  "Onay:" is older than 24 hours, and no `onay` block of that reply holds the item's subject (the text after "Onay:" up
+  to the first comma, semicolon or colon, Turkish lower case): a note that names the item text and its age in hours and
+  asks for the approval in the `onay` block, or one line to the user whether it is still needed (todo_list_remove when
+  not). The note comes again at each such reply; that is intended.
+
+## Invariants
+- The existing guess-word exclusions and speed rows stay green. TASK_LINES stays one array; this branch adds one element.
+- A text with the task lines is still at most 8000 characters; the refusal count stays correct.
+- No security gate gets weaker. Tether code is not changed (tether/FEATURES.md gets the Host-only note).
+
+## Allowed files
+index.js, test/assistant-guards.test.mjs, test/assistant-task-guards.test.mjs, docs/features.json and the files that
+`npm run build:readme` writes (llms.txt), tether/FEATURES.md, IMPLEMENTATION_PLAN.md.
+
+## Checks
+- Per goal: the new test rows red on the dfe526df code, green after the fix.
+- `npm test` (exit 0), `node scripts/build-docs.mjs --check`, `git diff --check`.
+
+## Done
+- G1 index.js GUESS_LIST: "sanıyorum", "tahmin ediyorum", "düşünüyorum" (not after -mayı/-meyi + 1-4 spaces: a plan),
+  "gibi duruyor"/"gibi görünüyor" (not after "olduğu"). Tests: test/assistant-guards.test.mjs item 11 (the two real
+  answers of 2026-12-03, each form, Turkish upper case; negative rows: a quoted user sentence, "Merve Hanım ...
+  düşünüyor", "Ali Bey ... sanıyor", a `>` line, inline code, a fence, file names, "eklemeyi düşünüyorum", "olduğu gibi").
+  Limit (ponytail note): "eskisi gibi duruyor" still gets the note.
+- G2 index.js TASK_LINES: one new element (Damon's exact text, no live names). Tests: test/assistant-task-guards.test.mjs
+  item 3 (TASK_LINES equals the four lines; chat_send, chat_new, the 8000 limit with the new room). Measured: the block
+  is 573 characters, room 7425 of 8000.
+- G3 index.js installAssistantGuards gets `{ todos, now }` (apply passes `todos`); at turn/end: oldApproval (the oldest
+  owner-user "Onay:"/"Approval:" item by `created`, older than 24 h) + holdsOldApproval (the turn's final reply has
+  "onay daha bekliyor" outside code/quotes, and no `onay` block holds the subject) → oldApprovalNote (item text, age in
+  hours). No new storage field. Tests: test/assistant-guards.test.mjs item 12 (old item without its subject: note,
+  again on the next such reply; old item named in the block: none; a block with only a newer item: note; fresh item
+  (3 h): none; owner agent / other mark: none; no line, [quiet], line in code or `>`: none; line only before the
+  final reply: none).
+- Docs: docs/features.json (assistant `how` in 13 languages: four lines; `llms`: the new line, the guess words, note 10),
+  `npm run build:readme` (13 READMEs, llms.txt), tether/FEATURES.md (Host only, no Tether code).
+
+## Evidence
+- Red (index.js = dfe526df, only the test files changed): `node test/assistant-guards.test.mjs` → item 11 FAIL
+  (guess: "... yapılabileceğini düşünüyorum."), item 12 FAIL (Expected values to be strictly equal), exit 1;
+  `node test/assistant-task-guards.test.mjs` → item 3 FAIL (the four lines, in this order), exit 1.
+- Green: the same two tests: every item ok, exit 0.
+- `node scripts/build-docs.mjs --check` → "docs check passed (15 files)"; `git diff --check` clean; `npm test` exit 0.
+
+## State
+- Last checkpoint: G1, G2, G3 done; docs regenerated; all checks green (2026-12-03 19:1x).
+- Last passing test command: `npm test` (exit 0) and `node scripts/build-docs.mjs --check` (exit 0).
+- Open: no review round in this task (local commit only); no push, no merge into main, no live copy.
+
 # Issue #10: long pastes become a file attachment (branch fix/issue-10, base origin/main 59bbe5e0, 2026-12-03)
 
 Source: Furkan, 2026-12-03: "https://github.com/furkancak1r/dsh-composer-plus/issues/10 fix". Standing approval: when the

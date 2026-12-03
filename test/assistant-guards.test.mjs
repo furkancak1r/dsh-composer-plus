@@ -37,7 +37,10 @@ const logs = new Map();
 const sessionOf = (id) => ({ id, header: {}, inheritedEventCount: 0, snapshotEvents: () => logs.get(id) ?? [] });
 const assistant = { ready: Promise.resolve(), isOn: () => true, id: () => 'damon', isAssistant: (agent) => agent?.id === 'damon' };
 const installed = typeof host.installAssistantGuards === 'function';
-if (installed) host.installAssistantGuards(ctx, assistant);
+// The to-do list of item 12: chat id → items ({id, text, owner, created}); the clock is fixed.
+const todoItems = new Map(); const clock = Date.UTC(2026, 11, 3, 14, 26);
+const todos = { isOn: () => true, store: { of: (id) => todoItems.get(id) ?? [] } };
+if (installed) host.installAssistantGuards(ctx, assistant, { todos, now: () => clock });
 let seq = 0;
 const push = (id, type, data, extra = {}) => {
   const e = { seq: seq++, type, data, ...extra };
@@ -620,6 +623,66 @@ await check('item 10: an onay block that allows a script for merge conflicts', a
   }
   say('s-web', "```onay\nOnaylıyorum: çakışmalar betikle çözülsün.\n```");
   assert.deepEqual(notesOf(await step('s-web')), [], 'another chat: no note');
+});
+
+// Error review of 2026-12-03: Damon wrote "... yapılabileceğini düşünüyorum." (16:30, the cause was wrong) and "... var gibi
+// duruyor" (14:47); neither form was a guess word.
+await check('item 11: the guess words "düşünüyorum", "sanıyorum", "tahmin ediyorum", "gibi duruyor", "gibi görünüyor"', async () => {
+  await step('damon');
+  for (const [text, words] of [
+    ['Bu yüzden düzeltmenin Şirket bilgileri ekranındaki alanların dağılımıyla yapılabileceğini düşünüyorum.', ['düşünüyorum']],
+    ['Numarada fazladan bir "1" var gibi duruyor', ['gibi duruyor']],
+    ['Sunucu kapandı, sanıyorum.', ['sanıyorum']], ['Süreyi 10 dakika olarak tahmin ediyorum.', ['tahmin ediyorum']],
+    ['Rapor hazır gibi görünüyor.', ['gibi görünüyor']], ['DÜŞÜNÜYORUM ki bu doğru; Gibi  görünüyor.', ['düşünüyorum', 'gibi görünüyor']],
+  ]) assert.deepEqual(host.guessWords(text).words, words, `guess: ${JSON.stringify(text)}`);
+  // The note path: one note for the answer of 16:30.
+  say('damon', 'Bu yüzden düzeltmenin Şirket bilgileri ekranındaki alanların dağılımıyla yapılabileceğini düşünüyorum.');
+  assert.match(notesOf(await step('damon'))[0] ?? '', /guess word\(s\) "düşünüyorum" \(/, 'a note for the answer of 16:30');
+  // Not Damon's guess: a quoted user sentence, a report of what another person thinks, code, a > quote line, other words.
+  for (const text of ['Furkan "bence sebep ekran, öyle düşünüyorum" dedi.', 'Merve Hanım hatanın talebin elle değişmesinden çıktığını düşünüyor.',
+    'Ali Bey bunun yarın biteceğini sanıyor.', '> Bence alanların dağılımı yanlış, düşünüyorum.', 'Komut `gibi duruyor` çıktı.', '```text\ntahmin ediyorum\n```',
+    'Ekran şöyle görünüyor.', 'Tahmin edilen süre 10 dakika.', 'Düşünüyoruz demedim.', 'Dosya düşünüyorum.md ve sanıyorum_notu.txt tamam.',
+    // A plan ("-mayı/-meyi düşünüyorum") and "olduğu gibi" (as it is) are normal sentences.
+    'Raporu yarın eklemeyi düşünüyorum.', 'Dalı bu akşam birleştirmeyi düşünüyorum.', 'Ayar olduğu gibi duruyor.', 'Ekran olduğu gibi görünüyor.'])
+    assert.deepEqual(host.guessWords(text).words, [], `not Damon's guess: ${JSON.stringify(text)}`);
+});
+
+// Error review of 2026-12-03: "<N> onay daha bekliyor: …" 39 times; approvals of 2026-12-01 21:25 waited until the user
+// asked for them on 2026-12-03 17:26.
+await check('item 12: an old approval item behind the "onay daha bekliyor" line', async () => {
+  await step('damon');
+  const H = 3600000;
+  const reply = (text) => { push('damon', 'turn/start', {}); typed('damon', 'durum ne'); say('damon', text); push('damon', 'turn/end', { reason: { kind: 'completed' } }); };
+  const old = { id: 'a1b2c3d4', text: "Onay: Fatura şablonu dalı main'e, canlı değil", owner: 'user', created: clock - 41 * H };
+  const fresh = { id: 'b1b2c3d4', text: 'Onay: Rapor ekranı düzeltmesi; yalnız yerel', owner: 'user', created: clock - 3 * H };
+  const line = '**Rapor ekranı hazır.**\n\n2 onay daha bekliyor: fatura şablonu dalı, rapor ekranı.';
+  const block = (body) => `**Onay gerekiyor.**\n\n\`\`\`onay\n${body}\n\`\`\`\n\n1 onay daha bekliyor: rapor ekranı.`;
+  todoItems.set('damon', [fresh, old]);
+  reply(line);
+  const [note, more] = notesOf(await step('damon'));
+  assert.equal(more, undefined, 'one note');
+  assert.equal(note, `Composer Plus → Assistant: your last answer says that approvals still wait ("onay daha bekliyor"), and the oldest approval item of the user (${JSON.stringify(old.text)}) has waited 41 hours. Put this approval into your next \`onay\` block, or ask the user in one line whether it is still needed and remove the item with todo_list_remove when it is not.`);
+  reply(line);
+  assert.equal(notesOf(await step('damon')).length, 1, 'the next such reply gets the note again');
+  reply(block("Onaylıyorum: Fatura Şablonu dalı main'e alınsın (canlı değil)."));
+  assert.deepEqual(notesOf(await step('damon')), [], 'the onay block names the oldest item: no note');
+  reply(block('Onaylıyorum: rapor ekranı düzeltmesi main\'e alınsın (canlı değil).'));
+  assert.match(notesOf(await step('damon'))[0] ?? '', /"Onay: Fatura şablonu dalı main'e, canlı değil"\) has waited 41 hours/, 'a block that names only a newer item');
+  todoItems.set('damon', [fresh]);
+  reply(line);
+  assert.deepEqual(notesOf(await step('damon')), [], 'a fresh item (3 hours): no note');
+  todoItems.set('damon', [{ ...old, owner: 'agent' }, { ...old, id: 'c1b2c3d4', text: 'Senden: DSH yeniden başlat' }]);
+  reply(line);
+  assert.deepEqual(notesOf(await step('damon')), [], 'an item of owner agent, another mark: no note');
+  todoItems.set('damon', [old]);
+  for (const text of ['**Rapor ekranı hazır.** Senden bir şey gerekmiyor.', '[quiet]', '```text\n2 onay daha bekliyor: fatura\n```', '> 2 onay daha bekliyor: fatura']) {
+    reply(text);
+    assert.deepEqual(notesOf(await step('damon')), [], `no line: ${JSON.stringify(text)}`);
+  }
+  // The final reply of the turn counts: an earlier text of the turn with the line does not.
+  push('damon', 'turn/start', {}); typed('damon', 'durum ne'); say('damon', line); say('damon', 'Tamam, rapor ekranı bitti.'); push('damon', 'turn/end', { reason: { kind: 'completed' } });
+  assert.deepEqual(notesOf(await step('damon')), [], 'the line only before the final reply');
+  todoItems.delete('damon');
 });
 
 for (const [name, state] of checks) console.log(`${name}: ${state}`);
