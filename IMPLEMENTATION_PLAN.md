@@ -57,6 +57,14 @@ tether/FEATURES.md (only a difference note), IMPLEMENTATION_PLAN.md.
 
 ## Last checkpoint
 - 2026-12-01 19:2x: plan written, worktree at aaa76aad.
+- 2026-12-03 (branch chat for Furkan's approval of 2026-12-03, not live): HEAD bcf7062b had G1, G2, G4, G5, G6 and G7
+  committed. G3 is not done. G8 was an uncommitted index.js change (+26 lines) that Auto review refused in an earlier chat.
+  It is saved, not dropped, as `stash@{0}` "01.12 yarim index.js (incelendi)" (stash commit d9fd70c6). The change adds
+  LIVE_WORD, LIVE_LATER, LIVE_STEP_NOTE and the `liveStepLeft(session)` check: true when the newest turn removed a to-do
+  with a reason that names main and a later or separate live step, without an `onay` block and without an owner-user item
+  about the live step. It does not call `liveStepLeft` yet and has no test. This chat continues without it.
+- The open merge of `fix/error-review-20261130` is done: 43cba245 is in origin/main (verified with
+  `git merge-base --is-ancestor`).
 
 # Tether: images in Damon reply cards through a reply-image route (branch feat/tether-card-image-route, 2026-11-27)
 
