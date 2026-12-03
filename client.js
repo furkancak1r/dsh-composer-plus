@@ -536,12 +536,13 @@ window.__ModuleLoader__.load({
      * has a file (dsh attaches it), a draft that starts with `/` (a command can refuse attachments), a subagent chat (dsh
      * refuses generic files there), no upload right, or a dsh without file drafts (then a note says so). A read-only
      * composer (dsh resolves, sends or locks it) gets nothing, as with dsh's own paste.
-     * ponytail: a fixed limit, no setting. Upgrade: a number field in Settings when someone needs another limit. */
+     * ponytail: a fixed limit, no setting, counted in UTF-16 units (an emoji counts as two). Upgrade: a number field in
+     * Settings when someone needs another limit. */
     const LONG_PASTE = 5000;
     const pastedName = (d = new Date()) => { const p = (n, w = 2) => String(n).padStart(w, '0'); return `pasted-text-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}-${p(d.getMilliseconds(), 3)}.txt`; };
     function LongPaste({ sessionId, useSession, useInput, useAccess, inputActions, conversation, notify, t }) {
       const ordinary = useSession((s) => s !== undefined && s.subagent === null);
-      const command = useInput((s) => s?.draft?.startsWith('/') === true);
+      const command = useInput((s) => s?.draft?.trimStart().startsWith('/') === true);
       const uploadDenied = typeof useAccess === 'function' && useAccess('fileUploads/upload') === false;
       const live = React.useRef(null);
       live.current = { sessionId, ordinary, command, uploadDenied, inputActions, conversation, notify, t };
@@ -564,7 +565,7 @@ window.__ModuleLoader__.load({
           let drafts;
           try { drafts = conversation.createDrafts(sessionId, [new File([text], pastedName(), { type: 'text/plain' })], true); } catch { fallback(); return; }
           // Refused only while dsh resolves or sends the draft: dsh's own paste then drops the text too.
-          if (!inputActions.addAttachments(drafts.map((draft) => draft.id))) {
+          if (drafts.length !== 1 || !inputActions.addAttachments(drafts.map((draft) => draft.id))) {
             try { conversation.releaseDraftAttachments?.(drafts); } catch { /* dsh frees it later */ }
             return;
           }

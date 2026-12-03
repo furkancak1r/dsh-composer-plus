@@ -45,7 +45,7 @@ assert.equal(opt.name, 'conversation.input.right');
 const extra = opt.inject('s1');
 const mount = (props = {}) => {
   effects = [];
-  C({ sessionId: 's1', ...extra, useSession: (f) => f({ subagent: null }), useInput: (f) => f({ draft: props.draft ?? '' }), inputActions: { addAttachments: (ids) => { added.push(ids); return addResult; } }, t: (k) => k, ...props });
+  C({ sessionId: 's1', ...extra, useSession: (f) => f({ subagent: null }), useInput: (f) => f({ draft: props.draft ?? '' }), useAccess: () => true, inputActions: { addAttachments: (ids) => { added.push(ids); return addResult; } }, t: (k) => k, ...props });
   return effects[0]();
 };
 const clip = (text, files = []) => ({ getData: (type) => (type === 'text/plain' ? text : ''), items: [...files.map(() => ({ kind: 'file' })), { kind: 'string' }] });
@@ -89,8 +89,13 @@ assert.equal(e.prevented, 0, 'createDrafts fails: normal paste'); assert.deepEqu
 createThrows = false; off();
 assert.equal(listener, null, 'cleanup removes the listener');
 // A draft that starts with `/` (a command or `/plan`): the text stays the command's text.
-off = mount({ draft: '/plan ' });
-e = paste(`${LONG}!`); assert.equal(e.prevented, 0, 'command draft'); assert.deepEqual(created, []); assert.deepEqual(notes, []); off();
+for (const draft of ['/plan ', '  /plan ', '\n/goal ']) {
+  off = mount({ draft });
+  e = paste(`${LONG}!`); assert.equal(e.prevented, 0, `command draft ${JSON.stringify(draft)}`); assert.deepEqual(created, []); assert.deepEqual(notes, []); off();
+}
+// A dsh that gives no draft back: the paste stays with dsh, nothing is swallowed.
+off = mount({ conversation: { ...conversation, createDrafts: () => [] } });
+e = paste(`${LONG}!`); assert.equal(e.prevented, 0, 'no draft back'); assert.deepEqual(added, []); off();
 // A subagent chat (dsh refuses generic files there) and a page without the upload right: the normal paste.
 off = mount({ useSession: (f) => f({ subagent: { address: { mode: 'continuable' } } }) });
 e = paste(`${LONG}!`); assert.equal(e.prevented, 0, 'subagent chat'); assert.deepEqual(created, []); assert.deepEqual(notes, [['info', 'longPaste.fallback']]); off();

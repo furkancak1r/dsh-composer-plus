@@ -57,11 +57,25 @@ Nothing in it asks for secrets, other repos, outside settings or live steps.
 - After the fixes: `node test/long-paste.test.mjs` ok; `npm test` exit 0; locale and docs checks pass; browser-long-paste
   PASS on 0.2.2-rc.5, 0.2.0-rc.2, 0.2.1-rc.2 (no SHOT: the webp did not change).
 
-## State
-- Last checkpoint: review 1 fixes committed, before review 2.
-- Open steps: review 2 (separate subagent) on `git diff origin/main...HEAD`; fixes; fetch/merge origin/main if it
-  moved; push branch; branch CI; merge --no-ff into main; npm test on main; push main; main CI; remove worktree and
-  branch.
+## Review 2 (review-guard-2, separate subagent, sonnet high, on 8e1c3834): P1 0, P2 0, P3 2, P4 2 (clean)
+- All 8 round-1 fixes checked correct. No data loss, cleanup or security finding.
+- P3 the `/` check missed leading whitespace (dsh: `draft.trimStart().startsWith('/')`, InputBar.tsx:385): now
+  `trimStart()`; test rows `'  /plan '`, `'\n/goal '`.
+- P3 the unit test's happy path had no `useAccess`: `mount` now passes `useAccess: () => true`.
+- P4 the limit counts UTF-16 units: noted in the ponytail comment. P4 an empty `createDrafts` result: `drafts.length
+  !== 1` keeps the paste with dsh; test row added.
+- Rule of this task: a round with only P3/P4 is clean; fix them, run the tests, merge without another round.
+- After the fixes: `node test/long-paste.test.mjs` ok; `npm test` exit 0; build-locales --check, locale.test,
+  build-docs --check pass; `git diff --check` clean; browser-long-paste PASS on 0.2.2-rc.5, 0.2.0-rc.2, 0.2.1-rc.2.
+- `git fetch origin` 15:0x: origin/main still 59bbe5e0 = merge base: no merge of origin/main needed.
+
+## State (FINAL CHECKPOINT before the branch push)
+- Branch HEAD: this commit (review 2 fixes and this record). Last passing: the commands above.
+- Screenshot for the report: .agents/shots/long-paste-0.2.2-rc.5.png (git ignores .agents/; removed with the worktree).
+- Open steps: `git push -u origin fix/issue-10`; branch CI must pass on this commit; in the main checkout:
+  `git pull --ff-only origin main`, `git merge --no-ff fix/issue-10`, `npm test`, `git push origin main`; read main's
+  CI; `git worktree remove .worktrees/fix-issue-10` (no --force), `git branch -d fix/issue-10`,
+  `git push origin --delete fix/issue-10`. No commit on the branch after the merge.
 
 
 Source: Furkan, 2026-11-27: "Karar ver: Tether'de kart resimleri için gateway'e telefonun Mac'teki resim dosyasını okuyacağı
