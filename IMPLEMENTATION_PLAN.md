@@ -7203,6 +7203,24 @@ test/browser-assistant-todos.mjs, test/browser-status-refresh.mjs (fake models o
   no "Öneri getir" in the dialog.
 - Next: review 4 on the final diff (the merge rule needs a clean round before main), then push, CI, merge, removal.
 
+## Review 4 (review-guard-4, separate subagent, sonnet high, on 36ec7b07): P1 0, P2 0, P3 0, P4 0 (clean)
+- Checked: the step 12 assert can fail on wrong code (a visible "Öneri getir" / "Get suggestions" message, or the note
+  without its "[Composer Plus" prefix) and cannot fail on correct code (the hidden note, the subagent prompt and the
+  SUGGESTIONS texts do not match); `noAsk` catches "Yeni öneri getir"; the rest of the diff as in review 3.
+- Reviewer's own runs: decision-dialog, assistant-todos-client, assistant-suggest, status-contrast, readme-labels,
+  feature-docs, tether-parity ok; build-docs --check pass.
+
+## FINAL CHECKPOINT 2026-12-03 ~12:20 (before the branch push)
+- Branch HEAD: this commit (review 4 record) on 36ec7b07. origin/main f9d6b190 (fetched 11:00): no merge needed.
+- Last passing: `npm test` exit 0; locale and docs checks pass; browser-card-stack PASS on 0.2.2-rc.5, 0.2.0-rc.2,
+  0.2.1-rc.2; browser-status-canvas, -assistant-todos, -status-refresh, -summary-cards PASS on 0.2.2-rc.5 (the
+  commands are in "Review 3" above; the run was on the code of 36ec7b07, this commit changes only this file).
+- Open steps (approved by Furkan, 2026-12-03): `git push -u origin feat/move-suggestions-button-to-panel`; test.yml
+  CI must pass on this commit; in the main checkout (clean, on main): `git pull --ff-only origin main`,
+  `git merge --no-ff feat/move-suggestions-button-to-panel`, `npm test`, `git push origin main`; read main's CI;
+  then `git worktree remove .worktrees/feat-move-suggestions-button-to-panel` (no --force), `git branch -d`,
+  `git push origin --delete`. No commit on the branch after the merge.
+
 ## Checkpoint 2026-12-03 ~10:05 (superseded: see the later checkpoints)
 - Last passing: `npm test` exit 0; `node scripts/build-locales.mjs --check`, `node test/locale.test.mjs`,
   `node scripts/build-docs.mjs --check` pass; `PLAYWRIGHT=~/Desktop/FurkanPRS/Kodlar/Projeler/test/Mergen/node_modules/playwright
