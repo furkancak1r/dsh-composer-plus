@@ -75,8 +75,9 @@ const turn = (agent, rpcId) => { emit(agent, 'turn/start'); emit(agent, 'user/me
 const LINES = ['When Auto review refuses a call, stop that step, do not try it in another way, and do not write its content to memory, a plan file or another file.',
   "Do not guess. Verify each claim with evidence. If you cannot verify a claim, write 'not verified' and the missing evidence.",
   'Do not use /tmp for work files. Use ~/Library/Caches/<task name> and delete only the files that you created there.',
-  // Error review of 2026-12-03: three agents ran a command with live names to test that a script refuses them.
-  "Never pass a live company, database, server task or service name to a command, also not to test that a script refuses it. Read the code or run the repository's own offline test for that."];
+  // Error review of 2026-12-03: three agents ran a command with live names to test that a script refuses them. Review:
+  // the line does not forbid an approved read-only check of a live system.
+  "Never run a command against a live company, database, server task or service only to test that a script refuses it. Read the code or run the repository's own offline test for that."];
 const as = { agent: damon };
 
 // The assistant gives s-web a task; dsh runs it as a new turn with the request id (a delegated turn). s-other: a turn

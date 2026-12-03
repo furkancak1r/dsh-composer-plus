@@ -633,17 +633,23 @@ await check('item 11: the guess words "düşünüyorum", "sanıyorum", "tahmin e
     ['Bu yüzden düzeltmenin Şirket bilgileri ekranındaki alanların dağılımıyla yapılabileceğini düşünüyorum.', ['düşünüyorum']],
     ['Numarada fazladan bir "1" var gibi duruyor', ['gibi duruyor']],
     ['Sunucu kapandı, sanıyorum.', ['sanıyorum']], ['Süreyi 10 dakika olarak tahmin ediyorum.', ['tahmin ediyorum']],
-    ['Rapor hazır gibi görünüyor.', ['gibi görünüyor']], ['DÜŞÜNÜYORUM ki bu doğru; Gibi  görünüyor.', ['düşünüyorum', 'gibi görünüyor']],
+    ['Rapor bitmiş gibi görünüyor.', ['gibi görünüyor']], ['DÜŞÜNÜYORUM ki bu doğru; servis çalışıyor  Gibi  görünüyor.', ['düşünüyorum', 'gibi görünüyor']],
+    // Review (P3): "gibi duruyor/görünüyor" after "var", "yok" or a verb in -yor, -mış or -acak.
+    ['Kayıt yok gibi duruyor.', ['gibi duruyor']], ['Servis geliyor gibi görünüyor.', ['gibi görünüyor']], ['Dosya bozulmuş gibi duruyor.', ['gibi duruyor']],
+    ['Yarın bitecek gibi görünüyor.', ['gibi görünüyor']], ['Sorunun ayardan çıktığını düşünüyorum.', ['düşünüyorum']],
   ]) assert.deepEqual(host.guessWords(text).words, words, `guess: ${JSON.stringify(text)}`);
   // The note path: one note for the answer of 16:30.
   say('damon', 'Bu yüzden düzeltmenin Şirket bilgileri ekranındaki alanların dağılımıyla yapılabileceğini düşünüyorum.');
   assert.match(notesOf(await step('damon'))[0] ?? '', /guess word\(s\) "düşünüyorum" \(/, 'a note for the answer of 16:30');
   // Not Damon's guess: a quoted user sentence, a report of what another person thinks, code, a > quote line, other words.
-  for (const text of ['Furkan "bence sebep ekran, öyle düşünüyorum" dedi.', 'Merve Hanım hatanın talebin elle değişmesinden çıktığını düşünüyor.',
+  for (const text of ['Furkan "bence sebep ekran, öyle düşünüyorum" dedi.', 'Ayşe Hanım hatanın talebin elle değişmesinden çıktığını düşünüyor.',
     'Ali Bey bunun yarın biteceğini sanıyor.', '> Bence alanların dağılımı yanlış, düşünüyorum.', 'Komut `gibi duruyor` çıktı.', '```text\ntahmin ediyorum\n```',
     'Ekran şöyle görünüyor.', 'Tahmin edilen süre 10 dakika.', 'Düşünüyoruz demedim.', 'Dosya düşünüyorum.md ve sanıyorum_notu.txt tamam.',
     // A plan ("-mayı/-meyi düşünüyorum") and "olduğu gibi" (as it is) are normal sentences.
-    'Raporu yarın eklemeyi düşünüyorum.', 'Dalı bu akşam birleştirmeyi düşünüyorum.', 'Ayar olduğu gibi duruyor.', 'Ekran olduğu gibi görünüyor.'])
+    'Raporu yarın eklemeyi düşünüyorum.', 'Dalı bu akşam birleştirmeyi düşünüyorum.', 'Ayar olduğu gibi duruyor.', 'Ekran olduğu gibi görünüyor.',
+    // Review (P3): a plan with one word between, an object pronoun, and a likeness (not after var, yok or a verb).
+    'Bunu eklemeyi çok düşünüyorum.', 'Bunu yapmayı da düşünüyorum.', 'Sizi düşünüyorum.', 'Bunu düşünüyorum.',
+    'Bu ekran bir tablo gibi duruyor.', 'Kırmızı bir kutu gibi görünüyor.', 'Bıraktığım gibi duruyor.', 'Eskisi gibi duruyor.'])
     assert.deepEqual(host.guessWords(text).words, [], `not Damon's guess: ${JSON.stringify(text)}`);
 });
 
@@ -682,6 +688,44 @@ await check('item 12: an old approval item behind the "onay daha bekliyor" line'
   // The final reply of the turn counts: an earlier text of the turn with the line does not.
   push('damon', 'turn/start', {}); typed('damon', 'durum ne'); say('damon', line); say('damon', 'Tamam, rapor ekranı bitti.'); push('damon', 'turn/end', { reason: { kind: 'completed' } });
   assert.deepEqual(notesOf(await step('damon')), [], 'the line only before the final reply');
+  todoItems.delete('damon');
+});
+
+// Review of the error-review branch (2026-12-03): items 13 to 15, the same old approval item.
+const oldItem = { id: 'a1b2c3d4', text: "Onay: Fatura şablonu dalı main'e, canlı değil", owner: 'user', created: clock - 41 * 3600000 };
+const replyTurn = (text) => { push('damon', 'turn/start', {}); typed('damon', 'durum ne'); say('damon', text); push('damon', 'turn/end', { reason: { kind: 'completed' } }); };
+const onayReply = (body) => `**Onay gerekiyor.**\n\n\`\`\`onay\n${body}\n\`\`\`\n\n1 onay daha bekliyor: rapor ekranı.`;
+await check('item 13: the subject matches by its first two words (5-letter stems)', async () => {
+  await step('damon');
+  todoItems.set('damon', [oldItem]);
+  replyTurn(onayReply("Onaylıyorum: Faturanın şablonu için dal main'e alınsın (canlı değil)."));
+  assert.deepEqual(notesOf(await step('damon')), [], 'other suffixes of the first two words: no note');
+  replyTurn(onayReply("Onaylıyorum: fatura dalı main'e alınsın (canlı değil)."));
+  assert.equal(notesOf(await step('damon')).length, 1, 'only the first word: a note');
+  todoItems.delete('damon');
+});
+await check('item 14: a subject of fewer than 4 characters uses the whole text after "Onay:"', async () => {
+  await step('damon');
+  for (const text of ['Onay: Z: Rapor ekranı canlıya', 'Onay: ;Tether imzası yenilensin']) {
+    todoItems.set('damon', [{ ...oldItem, text }]);
+    replyTurn(onayReply("Onaylıyorum: Yazıcı dalı main'e alınsın (canlı değil)."));
+    assert.equal(notesOf(await step('damon')).length, 1, `a short subject: ${text}`);
+  }
+  todoItems.set('damon', [{ ...oldItem, text: 'Onay: Z: Rapor ekranı canlıya' }]);
+  replyTurn(onayReply('Onaylıyorum: Z rapor ekranı canlıya alınsın.'));
+  assert.deepEqual(notesOf(await step('damon')), [], 'a short subject named in the block: no note');
+  todoItems.delete('damon');
+});
+await check('item 15: a final reply without "daha bekliyor" reads no rollback marker', async () => {
+  await step('damon');
+  todoItems.set('damon', [oldItem]);
+  let reads = 0; const marker = { seq: seq++, type: 'user/message', data: { content: [], source: { kind: 'composer-plus-rollback' } } };
+  Object.defineProperty(marker, 'sourceEventSeqs', { enumerable: true, get: () => { reads += 1; return [marker.seq]; } });
+  logs.get('damon').push(marker); for (const fn of listeners.get('session/event') ?? []) fn(sessionOf('damon'), marker);
+  reads = 0; replyTurn('Tamam, rapor ekranı bitti.');
+  assert.equal(reads, 0, 'a reply without the line: no rollback scan');
+  replyTurn('2 onay daha bekliyor: fatura şablonu dalı, rapor ekranı.');
+  assert.equal(notesOf(await step('damon')).length, 1, 'the line after a marker: a note');
   todoItems.delete('damon');
 });
 

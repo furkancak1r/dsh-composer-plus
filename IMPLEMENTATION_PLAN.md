@@ -36,9 +36,8 @@ index.js, test/assistant-guards.test.mjs, test/assistant-task-guards.test.mjs, d
 ## Done
 - G1 index.js GUESS_LIST: "sanıyorum", "tahmin ediyorum", "düşünüyorum" (not after -mayı/-meyi + 1-4 spaces: a plan),
   "gibi duruyor"/"gibi görünüyor" (not after "olduğu"). Tests: test/assistant-guards.test.mjs item 11 (the two real
-  answers of 2026-12-03, each form, Turkish upper case; negative rows: a quoted user sentence, "Merve Hanım ...
+  answers of 2026-12-03, each form, Turkish upper case; negative rows: a quoted user sentence, "Ayşe Hanım ...
   düşünüyor", "Ali Bey ... sanıyor", a `>` line, inline code, a fence, file names, "eklemeyi düşünüyorum", "olduğu gibi").
-  Limit (ponytail note): "eskisi gibi duruyor" still gets the note.
 - G2 index.js TASK_LINES: one new element (Damon's exact text, no live names). Tests: test/assistant-task-guards.test.mjs
   item 3 (TASK_LINES equals the four lines; chat_send, chat_new, the 8000 limit with the new room). Measured: the block
   is 573 characters, room 7425 of 8000.
@@ -59,10 +58,34 @@ index.js, test/assistant-guards.test.mjs, test/assistant-task-guards.test.mjs, d
 - Green: the same two tests: every item ok, exit 0.
 - `node scripts/build-docs.mjs --check` → "docs check passed (15 files)"; `git diff --check` clean; `npm test` exit 0.
 
+- Commit 86016609 (G1, G2, G3).
+
+## Review 1 (separate subagent, on 86016609): P0 0, P1 0, P2 0; P3/P4 fixed, no second round (Damon's rule)
+1. P3 G1 "düşünüyorum": one optional word between the -mayı/-meyi verb and "düşünüyorum", and not after an object
+   pronoun (beni, seni, onu, bizi, sizi, onları, bunu, şunu, bunları, şunları). Rows: "Bunu eklemeyi çok düşünüyorum.",
+   "Bunu yapmayı da düşünüyorum.", "Sizi düşünüyorum.", "Bunu düşünüyorum." (none); "Sorunun ayardan çıktığını
+   düşünüyorum." (note).
+2. P3 G1 "gibi duruyor/görünüyor" only after "var", "yok" or a verb in -yor, -mış/-miş/-muş/-müş, -acak/-ecek. Rows:
+   "Bu ekran bir tablo gibi duruyor.", "Kırmızı bir kutu gibi görünüyor.", "Bıraktığım gibi duruyor.", "Eskisi gibi
+   duruyor." (none); the 14:47 row, "yok gibi", "geliyor gibi", "bozulmuş gibi", "bitecek gibi", "bitmiş gibi" (note).
+   ponytail comment: a noun that ends like such a verb ("kamış gibi duruyor") still gets the note.
+3. P3 G3 subject: the first two words of the subject, each by its first 5 letters (Turkish lower case), next to each
+   other in the block (stemsOf, subjectStems). Item 13.
+4. P4 G3 a subject shorter than 4 characters: the whole text after "Onay:". Item 14.
+5. P4 G3 cost: the turn's newest answer must have "daha bekliyor" before the rollback markers are read. Item 15 counts
+   the reads of a marker's sourceEventSeqs.
+6. P4 the real person's name in a test row is now the made-up "Ayşe Hanım" (test and this plan).
+7. G2 wording (Damon): TASK_LINES element now "Never run a command against a live company, database, server task or
+   service only to test that a script refuses it. Read the code or run the repository's own offline test for that."
+   (an approved read-only check is not blocked). Docs: 13 `how` texts, `llms`, tether/FEATURES.md; build:readme.
+- Red (index.js = 86016609, only the test files changed): assistant-guards item 11 FAIL ("Bunu eklemeyi çok
+  düşünüyorum."), item 13 FAIL, item 14 FAIL, item 15 FAIL, exit 1; assistant-task-guards item 3 FAIL, exit 1.
+- Green: both tests, every item ok, exit 0. Worst case on 270k-325k characters: 1-9 ms.
+
 ## State
-- Last checkpoint: G1, G2, G3 done; docs regenerated; all checks green (2026-12-03 19:1x).
+- Last checkpoint: review 1 P3/P4 fixed; docs regenerated; all checks green (2026-12-03 19:5x).
 - Last passing test command: `npm test` (exit 0) and `node scripts/build-docs.mjs --check` (exit 0).
-- Open: no review round in this task (local commit only); no push, no merge into main, no live copy.
+- Open: no push, no merge into main, no live copy (not in this task).
 
 # Issue #10: long pastes become a file attachment (branch fix/issue-10, base origin/main 59bbe5e0, 2026-12-03)
 
