@@ -66,6 +66,85 @@ tether/FEATURES.md (only a difference note), IMPLEMENTATION_PLAN.md.
 - The open merge of `fix/error-review-20261130` is done: 43cba245 is in origin/main (verified with
   `git merge-base --is-ancestor`).
 
+# Issue #10: long pastes become a file attachment (branch fix/issue-10, base origin/main 59bbe5e0, 2026-12-03)
+
+Source: Furkan, 2026-12-03: "https://github.com/furkancak1r/dsh-composer-plus/issues/10 fix". Standing approval: when the
+review is clean, push the branch, merge into main (--no-ff), push main, remove the branch and its worktree. Not covered:
+live copy, DSH restart, release, tag, npm publish. Commits say "Refs #10"; no issue comment, the issue stays open.
+
+## The issue (read with gh issue view 10 --comments; no comments)
+"[Feature] turn long pastes into a pill attachment" (DeepCoach): a long log, stack trace or diff pasted into a chat's
+composer puts the whole text in the input box and in the message. Asks: a switch and a threshold, the hook before the
+text reaches the draft, the text written to a file, a pill that one Backspace removes and a click previews, the model
+reads the file only when needed; images, dropped files and short pastes unchanged; a fallback with a note.
+Nothing in it asks for secrets, other repos, outside settings or live steps.
+
+## Cause (verified in dsh source, read-only)
+- Composer Plus had no paste hook: `git grep -n paste client.js` found only the queue editor's file paste (client.js:7461).
+- dsh's editor pastes all plain text into the draft: dsh-client-ui-conversation src/client/input/editor/keymap.ts:282-298
+  (PASTE_COMMAND at COMMAND_PRIORITY_CRITICAL → `handlers.pasteText(text)`, no length limit). Same code in the built
+  lib of 0.2.0-rc.2, 0.2.1-rc.2, 0.2.2-rc.5 and 0.2.3-alpha.3 (grep of lib/client.js).
+
+## Fix (smallest change; ponytail: dsh's own file drafts, no Host route, no new file writer)
+- client.js `LongPaste` (after `KeepFocus`) + `feature('longPaste', ...)` on `conversation.input.right` (order 994):
+  a capture-phase `paste` listener on the composer seat. Plain text > 5,000 characters, no file item in the clipboard,
+  an ordinary chat (`subagent === null`), upload allowed (`useAccess('fileUploads/upload')`): a
+  `pasted-text-YYYYMMDD-HHMMSS.txt` File goes through `conversation.createDrafts(sessionId, [file], true)` and
+  `inputActions.addAttachments(ids)`; then preventDefault + stopPropagation (dsh's editor never sees the text). Any
+  refusal: release the draft, keep the normal paste, notify `longPaste.fallback`.
+- The "pill" is dsh's own file card above the composer (✕ removes it). dsh uploads it like a picked file; the model
+  gets one line with the saved path (dsh-attachment README "Attach any other file to a prompt").
+- Off by default (OFF_BY_DEFAULT): it changes what a paste does. Fixed limit, no number setting (ponytail comment).
+- Docs: docs/features.json entry (13 languages), en/zh in client.js, 11 locales, limits in 13 READMEs, build:locales,
+  build:readme; SHOT_OF/SHOTS + assets/features/longPaste.webp; tether/FEATURES.md row `no` (Tether code not touched);
+  test/toggles.test.mjs feature count 87 → 88.
+- Not done from the issue (reported): a click preview of the pasted text, and a file in the chat's working folder.
+
+## Tests
+- Red: `node test/long-paste.test.mjs` on 59bbe5e0 code → AssertionError "its own switch, off by default".
+- Green: `node test/long-paste.test.mjs` → "long-paste ok" (also in `test:all`).
+- Real dsh (headless, chromiumSandbox true): `PLAYWRIGHT=~/Desktop/FurkanPRS/Kodlar/Projeler/test/Mergen/node_modules/playwright
+  node test/browser-long-paste.mjs <bin>` PASS on 0.2.2-rc.5, 0.2.0-rc.2, 0.2.1-rc.2 (switch off: 6,000 characters in
+  the composer = the bug; switch on: empty composer, one .txt card, the model request names the file and has no pasted
+  text). SHOT=1 wrote only assets/features/longPaste.webp. Report picture: .agents/shots/long-paste-0.2.2-rc.5.png.
+- `npm test` exit 0; build-locales --check, locale.test, build-docs --check pass; `git diff --check` clean.
+
+## Review 1 (review-guard-1, separate subagent, sonnet high, on 6a4d6a9f): P1 0, P2 1, P3 4, P4 3
+- P2 the file card is lost on a page reload (dsh draft attachments are runtime-only, service.ts:317; draft text is
+  kept): fixed in the docs (limits line of 13 READMEs, llms). Not verified in a real reload (reviewer's evidence is
+  dsh source).
+- P3 the fallback note after a refused addAttachments said "pasted as normal text", but dsh's pasteText also returns
+  while busy (view-binding.ts:161-163): no note now; test row changed.
+- P3 no editable check: `!input.isContentEditable` added (dsh: editable = live && !locked && !machineBusy,
+  InputBar.tsx:171); test row added.
+- P3 a long paste after `/plan ` or a command chip would become an attachment: a draft that starts with `/` keeps the
+  normal paste (useInput draft); test row added; docs say so.
+- P3 privacy: docs say the file is uploaded at paste time and stays, also after ✕ or without a send.
+- P4 seat-mismatch assert could not fail: a row with another seat added. P4 llms parenthetical: fixed. P4 same name in
+  one second: milliseconds added to the name (`pasted-text-YYYYMMDD-HHMMSS-mmm.txt`).
+- After the fixes: `node test/long-paste.test.mjs` ok; `npm test` exit 0; locale and docs checks pass; browser-long-paste
+  PASS on 0.2.2-rc.5, 0.2.0-rc.2, 0.2.1-rc.2 (no SHOT: the webp did not change).
+
+## Review 2 (review-guard-2, separate subagent, sonnet high, on 8e1c3834): P1 0, P2 0, P3 2, P4 2 (clean)
+- All 8 round-1 fixes checked correct. No data loss, cleanup or security finding.
+- P3 the `/` check missed leading whitespace (dsh: `draft.trimStart().startsWith('/')`, InputBar.tsx:385): now
+  `trimStart()`; test rows `'  /plan '`, `'\n/goal '`.
+- P3 the unit test's happy path had no `useAccess`: `mount` now passes `useAccess: () => true`.
+- P4 the limit counts UTF-16 units: noted in the ponytail comment. P4 an empty `createDrafts` result: `drafts.length
+  !== 1` keeps the paste with dsh; test row added.
+- Rule of this task: a round with only P3/P4 is clean; fix them, run the tests, merge without another round.
+- After the fixes: `node test/long-paste.test.mjs` ok; `npm test` exit 0; build-locales --check, locale.test,
+  build-docs --check pass; `git diff --check` clean; browser-long-paste PASS on 0.2.2-rc.5, 0.2.0-rc.2, 0.2.1-rc.2.
+- `git fetch origin` 15:0x: origin/main still 59bbe5e0 = merge base: no merge of origin/main needed.
+
+## State (FINAL CHECKPOINT before the branch push)
+- Branch HEAD: this commit (review 2 fixes and this record). Last passing: the commands above.
+- Screenshot for the report: .agents/shots/long-paste-0.2.2-rc.5.png (git ignores .agents/; removed with the worktree).
+- Open steps: `git push -u origin fix/issue-10`; branch CI must pass on this commit; in the main checkout:
+  `git pull --ff-only origin main`, `git merge --no-ff fix/issue-10`, `npm test`, `git push origin main`; read main's
+  CI; `git worktree remove .worktrees/fix-issue-10` (no --force), `git branch -d fix/issue-10`,
+  `git push origin --delete fix/issue-10`. No commit on the branch after the merge.
+
 # Tether: images in Damon reply cards through a reply-image route (branch feat/tether-card-image-route, 2026-11-27)
 
 Source: Furkan, 2026-11-27: "Karar ver: Tether'de kart resimleri için gateway'e telefonun Mac'teki resim dosyasını okuyacağı
@@ -7104,3 +7183,198 @@ commit. No push, no merge into main, no live copy, no DSH or AIProxy restart.
   main folder (clean tree, no merge in progress): git pull --ff-only, git merge --no-ff fix/error-review-20261130,
   npm test, git push origin main; read the main CI run. No commit on the branch after the merge. Leave
   ~/Library/Caches/cp-hata-30-11 (Damon asks Furkan about it).
+
+# Kararlar: "Öneri getir" moves to the status panel (branch feat/move-suggestions-button-to-panel, 2026-12-03)
+
+Source: Furkan's typed approval of 2026-12-03 in the Assistant chat (relayed by Damon): "Composer Plus'ta Öneri getir
+düğmesi Kararlar penceresinden çıkıp sağ paneldeki Kararlar satırının altına taşınsın, testler, ekran görüntüsü, ayrı
+review, dal push, CI geçince main'e alınıp push". Furkan's words: "kararların en altında öneri getir var ya onu ben sağ
+panelde kararlar yazan kısmın altına taşımak istiyorum pop-up içinde yer almasın". Not live: no live copy, no DSH
+restart, no release, no npm publish. Base: origin/main f9d6b19052c9349183d65a9f0aefb301b40ca48f (the empty branch was
+fast-forwarded from aaa76aad; tree clean).
+
+## Code today (main f9d6b190)
+- Panel row: client.js:5513-5523 (`notes` section, Kararlar button `${headId}-decide`, class `cp-td-group cp-dc-open`);
+  used in the list (client.js:5666) and on the canvas's Kararlar island (client.js:5717). CSS client.js:3629.
+- Dialog: client.js:4317 `DecisionDialog` (prop `askSuggest`), the row client.js:4507-4534 (button `data-dc="suggest"`,
+  `suggest.row` / `suggest.again`, title `suggest.rowHint`, the lines `suggest.loading` / `late` / `failed`), the cards
+  client.js:4535-4549; call site client.js:5524-5527.
+- Store: client.js:3873 `askSuggest` (POST `{sessionId, action: "suggest"}`, one request per chat); Host index.js:13914
+  `STATUS_SUGGEST_NOTE` (unchanged by this work).
+- Texts: `suggest.*` in client.js en (14109) and zh, locales/<id>.json (tr: locales/tr.json:4555). No new text.
+- Tests: test/decision-dialog.test.mjs part 5 (row in the dialog), test/assistant-todos-client.test.mjs (Kararlar
+  button, askSuggest store), test/browser-card-stack.mjs step 12, test/status-contrast.test.mjs (panel colors).
+- Docs: docs/features.json assistantTodos `how` (13 languages: "Under the cards, **Get suggestions** …") and `llms`;
+  hand-written limits in README.md:324 and README.<id>.md:326 ("**Get suggestions** in the Decisions dialog …");
+  tether/FEATURES.md:119.
+
+## Decisions (smallest change)
+- The panel's `notes` section gets a second row button right after the Kararlar button: `${headId}-suggest`,
+  `data-composer-plus-suggest`, class `cp-td-group cp-sg-open` (the Kararlar row's look; not `cp-dc-open`, which the
+  browser tests use as the Kararlar locator), the same texts (`suggest.row`, `suggest.again` when a card can show,
+  title `suggest.rowHint`), `aria-disabled` + `aria-busy` while a request waits; click → `store.askSuggest(sessionId)`
+  (the same POST, the same Host note). Under it: a live region with `suggest.loading` while it waits (visually hidden
+  when empty), `suggest.late` / `suggest.failed` lines.
+- The dialog has no ask button. It keeps the state lines and the cards (one click sends "Öneri: <title> — <text>" as
+  before); the section shows only when it has a line or a card.
+- The canvas island shows the same `notes` section, so the button is there too.
+- Tether: no Kararlar dialog and no Get suggestions button on the phone; Tether code unchanged; the FEATURES.md row
+  gets one sentence about the move.
+- The Kararlar button still shows when nothing waits (its reason was the dialog's row; not changed: open question).
+
+## Invariants
+- No new request kind, no Host change, no new text key; one request per chat; the same note.
+- The panel folds (data-open false): the rows go with the list, as before.
+
+## Acceptance
+1. The button is right after the Kararlar button in the panel (DOM order and Tab order) and on the canvas island.
+2. The dialog has no `data-dc="suggest"` button in any state; the cards still show and send as before.
+3. A click sends one POST `{sessionId, action: "suggest"}`; while it waits a second click sends nothing.
+4. npm test exit 0; locale and docs checks pass; browser-card-stack (and the panel browser tests) PASS headless with
+   chromiumSandbox true; two screenshots at 1440 px in a git-ignored folder of this worktree.
+
+## Allowed paths
+client.js, test/decision-dialog.test.mjs, test/assistant-todos-client.test.mjs, test/status-contrast.test.mjs,
+test/browser-card-stack.mjs, docs/features.json, generated README*.md feature table, llms.txt, docs/ROUTES.md (only by
+`npm run build:readme`), the hand-written limits line of README.md and README.<id>.md, tether/FEATURES.md,
+IMPLEMENTATION_PLAN.md. Added during the work (pre-existing test breaks, see "Done"): scripts/demo-card-stack.mjs,
+test/browser-assistant-todos.mjs, test/browser-status-refresh.mjs (fake models only).
+
+## Checks
+- `node test/decision-dialog.test.mjs`, `node test/assistant-todos-client.test.mjs`, `node test/status-contrast.test.mjs`
+- `npm test`; `node scripts/build-locales.mjs --check`; `node test/locale.test.mjs`; `node scripts/build-docs.mjs --check`
+- `PLAYWRIGHT=~/Desktop/FurkanPRS/Kodlar/Projeler/test/Mergen/node_modules/playwright SUGGEST_SHOTS=<shots> node
+  test/browser-card-stack.mjs <0.2.2-rc.5 bin> <0.2.0-rc.2 bin> <0.2.1-rc.2 bin>`; browser-status-canvas,
+  browser-assistant-todos, browser-status-refresh on 0.2.2-rc.5.
+
+## Risks
+- Strict Playwright locators on `button.cp-dc-open` (three browser tests): the new button has its own class.
+- The cards come while the dialog is closed: the panel line goes and the label says `suggest.again`; nothing opens
+  the dialog by itself (open question for Furkan, not in the approval).
+
+## Done (2026-12-03, first commit of this branch)
+- client.js: the panel's notes section has the Get suggestions button right after the Kararlar button
+  (`${headId}-suggest`, `data-composer-plus-suggest`, class `cp-td-group cp-sg-open`, `aria-disabled`/`aria-busy` and a
+  spinner while it waits, title `suggest.rowHint`, `suggest.row` / `suggest.again`), a live line `suggest.loading`, and
+  `suggest.late` / `suggest.failed` lines. DecisionDialog lost its `askSuggest` prop and its ask button; it keeps the
+  state lines and the cards (the part shows only with a line or a card). CSS `.cp-sg-open`, `.cp-sg-line`.
+- Red first: test/decision-dialog.test.mjs ("nothing asked: no Get suggestions button in the dialog") and
+  test/assistant-todos-client.test.mjs ("the Get suggestions button is in the panel") failed on the old code; green now.
+- test/status-contrast.test.mjs: `.cp-sg-open` checked (4.5:1 in light, dark, Codex dark).
+- test/browser-card-stack.mjs step 12: under the Kararlar button (DOM next button, same section, below, same left),
+  Tab order, 900 px (flat, no sideways scroll), folded (gone), no button in the dialog, loading line in the panel, the
+  cards in the dialog, one click sends "Öneri: …" once; two 1440 px screenshots first.
+- Pre-existing breaks found and fixed (they came with main a60a995e/f9d6b190, not with this move): the fake models of
+  scripts/demo-card-stack.mjs, test/browser-assistant-todos.mjs and test/browser-status-refresh.mjs read Composer Plus's
+  new guard note ("Task discipline: …", installAssistantProgressGuard) as the user's newest message, so the seed and
+  the DEMO-* messages got no tool calls. The filter now leaves out "Task discipline:" and "Composer Plus: " notes. Two
+  demo options had a word of APPROVAL_STOP ("Bu hafta gönderme", "Hayır"), which todo_list_add refuses since the
+  2026-11-30 error review: now "Gelecek hafta gitsin" and "Gelecek hafta".
+- Docs: docs/features.json assistantTodos `how` (13 languages) and `llms`; `npm run build:readme` (README feature
+  table, llms.txt); the hand-written limits sentence in README.md and the 12 README.<id>.md; tether/FEATURES.md row
+  (Tether unchanged: no Kararlar dialog and no Get suggestions on the phone).
+
+## Screenshots (git-ignored: .agents/ is in .gitignore; keep until Damon says they are no longer needed)
+- .agents/shots/oneri-panel-20261203/oneri-1-panel-1440.png: the right panel, "Öneri getir" under "Kararlar".
+- .agents/shots/oneri-panel-20261203/oneri-2-pencere-1440.png: the open Kararlar dialog, no "Öneri getir".
+- Also written by step 12: oneri-3-yukleniyor.png, oneri-4-kartlar.png, oneri-5-sohbette.png.
+
+## Review 1 (review-guard-1, separate subagent, sonnet high, on 0486c775): P1 0, P2 0, P3 1, P4 6
+- P3 no signal that the cards came (the dialog is closed now): fixed. The panel's live line shows `suggest.when`
+  ("Hazırlandı: …", an existing key) when the cards of the request came (`data-suggest-state="done"`). Unit and browser
+  asserts added.
+- P4 stale model note text (index.js STATUS_SUGGEST_NOTE): the constant stays (noteKind compares logged notes with it);
+  its comment now names the panel button and why the text stays.
+- P4 stale comments (client.js store doc, DECIDE_CSS comment, two test comments): fixed.
+- P4 no test for `.cp-sg-line:empty`: browser step 12 asserts the empty line is at most 1 px high.
+- P4 hover on the waiting button: `.cp-td-group:hover:not([aria-disabled="true"])`.
+- P4 a late or error line stays in the panel until the next click: not changed (same as Get summary; the line says
+  "Yeniden deneyin").
+- P4 (not verified) other browser fake models may read the "Task discipline:" note as the user's message
+  (browser-assistant-callouts, -card-answer, -chat-tasks, -pending, -stay, -steer, -subagent-models, outage-resume,
+  -welcome): out of scope for this branch; reported to Damon.
+- After the fixes: `npm test` exit 0; browser-card-stack PASS on 0.2.2-rc.5 and 0.2.0-rc.2; build-docs --check pass.
+
+## Review 2 (review-guard-2, separate subagent, sonnet high, on be0f1819): P1 0, P2 0, P3 2, P4 3
+- P3 the live line used a relative time (boardWhen), so it changed each minute: now `clockText` (a clock time).
+- P3 no negative tests for the "came" line: added (nothing asked, error, old cards while a new request waits, done
+  without a card that can show) and a CSS assert for the hover rule.
+- P4 test/assistant-suggest.test.mjs header comment: fixed.
+- P4 STATUS_SUGGEST_NOTE text: kept on purpose (noteKind), no change.
+- P4 a done request whose cards are all blocked ends silently: accepted (same as before the move; a "no cards" line
+  needs a new text key in 13 packs, not in the approval).
+- After the fixes: unit tests ok; `npm test` exit 0. Browser test not run again after review 2 (the change is one
+  formatter call and unit rows; browser step 12 checks only /^Hazırlandı: /).
+
+## CHECKPOINT 2026-12-03 ~10:45 (review 2 fixed; end of this chat at about 150 tool calls)
+- Commits: 0486c775 (change), be0f1819 (review 1 fixes), the next commit (review 2 fixes and this record).
+- Last passing: `npm test` exit 0 (after the review 2 fixes); `node scripts/build-locales.mjs --check`,
+  `node test/locale.test.mjs`, `node scripts/build-docs.mjs --check` pass (after review 1); browser-card-stack PASS on
+  0.2.2-rc.5, 0.2.0-rc.2, 0.2.1-rc.2 (before review 1) and on 0.2.2-rc.5, 0.2.0-rc.2 (after review 1);
+  browser-status-canvas, -assistant-todos, -status-refresh, -summary-cards PASS on 0.2.2-rc.5 (before review 1).
+- Open steps (in order): review round 3 (separate review-guard subagent on f9d6b190..HEAD; the diff is larger than 100
+  lines and 3 files, so repeat until a round has no P1/P2, and per Damon's merge rule the last round before the merge
+  must be clean); optionally browser-card-stack once more on 0.2.2-rc.5; push the branch; wait for test.yml CI on the
+  last commit; git fetch; merge origin/main by hand if it moved (then push and CI again); full local checks; in the
+  main checkout `git merge --no-ff feat/move-suggestions-button-to-panel`; push main; read main's CI. No commit on the
+  branch after the merge. Keep the branch and the worktree. Keep the screenshots.
+- Temporary folders: the browser tests make their demo homes under $TMPDIR (dsh-card-stack-*, dsh-assistant-todos-*,
+  dsh-status-refresh-*); the passed runs removed theirs; the failed runs' kept homes were removed by hand. Other
+  dsh-spill-*, dsh-subprocess-*, dsh-workspace-changes-* folders in $TMPDIR come from npm test or other runs (not
+  checked which).
+
+## Review 3 (review-guard-3, separate subagent, default model, on c8517da5; Furkan's approval of 2026-12-03 in the
+## Assistant chat: "üçüncü review ve düzeltmeler, tarayıcı testleri, dal push, CI geçince main'e alınıp push, sonra dal
+## ve geçici klasörü kaldırılsın"): P1 0, P2 0, P3 0, P4 3
+- origin/main was still f9d6b190 at the start (git fetch, 2026-12-03 11:00): no merge needed.
+- P4 test/browser-card-stack.mjs step 12: "the click sent no chat message" needed `c.mine`, which is false for a real
+  chat message (the guard's "Task discipline:" note comes after it), so the assert could not fail: `c.mine` removed,
+  the regex is now case-insensitive (`/öneri getir|get suggestions/i`).
+- P4 test/decision-dialog.test.mjs `noAsk`: `/Öneri getir/` did not match "Yeni öneri getir": now `/öneri getir/i`.
+- P4 the old "Last checkpoint (~10:05)" heading at the end of this file looked current: renamed "superseded".
+- Checked and correct (reviewer, file:line evidence): Tab order and the accessible name (visible text; icons
+  aria-hidden; aria-disabled/aria-busy while it waits; the UI and the store refuse a second click); narrow (900 px),
+  folded (gone) and the canvas island (same `notes` element); the fake-model filter skips only the guard notes
+  ("Task discipline:", "Composer Plus: "), no assert reads such a text, the hidden notes ("[Composer Plus →") are not
+  touched; docs labels match the language packs (readme-labels).
+- After the fixes (2026-12-03 ~11:20-12:05): `node test/decision-dialog.test.mjs` ok; `npm test` exit 0;
+  `node scripts/build-locales.mjs --check`, `node test/locale.test.mjs`, `node scripts/build-docs.mjs --check` pass;
+  `git diff --check` clean; `PLAYWRIGHT=~/Desktop/FurkanPRS/Kodlar/Projeler/test/Mergen/node_modules/playwright
+  SUGGEST_SHOTS=$PWD/.agents/shots/oneri-panel-final node test/browser-card-stack.mjs
+  ~/ai-maintenance/dsh-composer-plus/dsh/0.2.2-rc.5/node_modules/@deepseek-ai/dsh/lib/bin.js
+  ~/Documents/testdeepseekharness/work/dsh-0.2.0-rc.2/node_modules/@deepseek-ai/dsh/lib/bin.js
+  ~/Documents/testdeepseekharness/work/dsh-0.2.1-rc.2/node_modules/@deepseek-ai/dsh/lib/bin.js`: PASS x3 (step 12 PASS
+  on each); browser-status-canvas, browser-assistant-todos, browser-status-refresh, browser-summary-cards: PASS on
+  0.2.2-rc.5 (all headless, chromiumSandbox true). The two 1440 px pictures of this run (oneri-1-panel-1440.png,
+  oneri-2-pencere-1440.png in .agents/shots/oneri-panel-final) show "Öneri getir" under "Kararlar" in the panel and
+  no "Öneri getir" in the dialog.
+- Next: review 4 on the final diff (the merge rule needs a clean round before main), then push, CI, merge, removal.
+
+## Review 4 (review-guard-4, separate subagent, sonnet high, on 36ec7b07): P1 0, P2 0, P3 0, P4 0 (clean)
+- Checked: the step 12 assert can fail on wrong code (a visible "Öneri getir" / "Get suggestions" message, or the note
+  without its "[Composer Plus" prefix) and cannot fail on correct code (the hidden note, the subagent prompt and the
+  SUGGESTIONS texts do not match); `noAsk` catches "Yeni öneri getir"; the rest of the diff as in review 3.
+- Reviewer's own runs: decision-dialog, assistant-todos-client, assistant-suggest, status-contrast, readme-labels,
+  feature-docs, tether-parity ok; build-docs --check pass.
+
+## FINAL CHECKPOINT 2026-12-03 ~12:20 (before the branch push)
+- Branch HEAD: this commit (review 4 record) on 36ec7b07. origin/main f9d6b190 (fetched 11:00): no merge needed.
+- Last passing: `npm test` exit 0; locale and docs checks pass; browser-card-stack PASS on 0.2.2-rc.5, 0.2.0-rc.2,
+  0.2.1-rc.2; browser-status-canvas, -assistant-todos, -status-refresh, -summary-cards PASS on 0.2.2-rc.5 (the
+  commands are in "Review 3" above; the run was on the code of 36ec7b07, this commit changes only this file).
+- Open steps (approved by Furkan, 2026-12-03): `git push -u origin feat/move-suggestions-button-to-panel`; test.yml
+  CI must pass on this commit; in the main checkout (clean, on main): `git pull --ff-only origin main`,
+  `git merge --no-ff feat/move-suggestions-button-to-panel`, `npm test`, `git push origin main`; read main's CI;
+  then `git worktree remove .worktrees/feat-move-suggestions-button-to-panel` (no --force), `git branch -d`,
+  `git push origin --delete`. No commit on the branch after the merge.
+
+## Checkpoint 2026-12-03 ~10:05 (superseded: see the later checkpoints)
+- Last passing: `npm test` exit 0; `node scripts/build-locales.mjs --check`, `node test/locale.test.mjs`,
+  `node scripts/build-docs.mjs --check` pass; `PLAYWRIGHT=~/Desktop/FurkanPRS/Kodlar/Projeler/test/Mergen/node_modules/playwright
+  SUGGEST_SHOTS=$PWD/.agents/shots/oneri-panel-20261203 node test/browser-card-stack.mjs <0.2.2-rc.5> <0.2.0-rc.2>
+  <0.2.1-rc.2>`: PASS x3; browser-status-canvas, browser-assistant-todos, browser-status-refresh, browser-summary-cards:
+  PASS on 0.2.2-rc.5. `git status --short assets/features` empty; `git diff --check` clean.
+- Open steps: commit; review-guard (separate subagent); fixes; branch push and CI; fetch, merge origin/main when it
+  moved; local checks; `--no-ff` into main; push main; main CI.
+- Open questions for Furkan (not in the approval): the Kararlar button still shows when nothing waits (its reason was
+  the dialog's row); the dialog does not open by itself when the cards come.
