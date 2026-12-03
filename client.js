@@ -533,16 +533,18 @@ window.__ModuleLoader__.load({
      * its ✕ removes it). dsh uploads it like a picked file, and the model gets one line with the saved file's path and
      * reads the file only when it needs it. The listener runs in the capture phase on the composer seat, so dsh's editor
      * (its paste command) does not get the event. The normal paste stays: up to LONG_PASTE characters, a paste that also
-     * has a file (dsh attaches it), a subagent chat (dsh refuses generic files there), no upload right, or when dsh does
-     * not take the file draft (then a note says so).
+     * has a file (dsh attaches it), a draft that starts with `/` (a command can refuse attachments), a subagent chat (dsh
+     * refuses generic files there), no upload right, or a dsh without file drafts (then a note says so). A read-only
+     * composer (dsh resolves, sends or locks it) gets nothing, as with dsh's own paste.
      * ponytail: a fixed limit, no setting. Upgrade: a number field in Settings when someone needs another limit. */
     const LONG_PASTE = 5000;
-    const pastedName = (d = new Date()) => { const p = (n) => String(n).padStart(2, '0'); return `pasted-text-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.txt`; };
-    function LongPaste({ sessionId, useSession, useAccess, inputActions, conversation, notify, t }) {
+    const pastedName = (d = new Date()) => { const p = (n, w = 2) => String(n).padStart(w, '0'); return `pasted-text-${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}-${p(d.getMilliseconds(), 3)}.txt`; };
+    function LongPaste({ sessionId, useSession, useInput, useAccess, inputActions, conversation, notify, t }) {
       const ordinary = useSession((s) => s !== undefined && s.subagent === null);
+      const command = useInput((s) => s?.draft?.startsWith('/') === true);
       const uploadDenied = typeof useAccess === 'function' && useAccess('fileUploads/upload') === false;
       const live = React.useRef(null);
-      live.current = { sessionId, ordinary, uploadDenied, inputActions, conversation, notify, t };
+      live.current = { sessionId, ordinary, command, uploadDenied, inputActions, conversation, notify, t };
       const anchor = React.useRef(null);
       React.useEffect(() => {
         const seat = anchor.current === null ? null : anchor.current.closest('[data-composer-seat]');
@@ -550,19 +552,21 @@ window.__ModuleLoader__.load({
         const onPaste = (event) => {
           if (event.defaultPrevented) return;
           const input = event.target instanceof Element ? event.target.closest('[data-composer-input]') : null;
-          if (input === null || input.closest('[data-composer-seat]') !== seat) return;
+          if (input === null || !input.isContentEditable || input.closest('[data-composer-seat]') !== seat) return;
           const data = event.clipboardData;
           if (data == null || [...(data.items ?? [])].some((item) => item.kind === 'file')) return;
           const text = data.getData('text/plain');
           if (text.length <= LONG_PASTE) return;
-          const { sessionId, ordinary, uploadDenied, inputActions, conversation, notify, t } = live.current;
+          const { sessionId, ordinary, command, uploadDenied, inputActions, conversation, notify, t } = live.current;
+          if (command) return;
           const fallback = () => { notify?.('info', t('longPaste.fallback')); };
           if (!ordinary || uploadDenied || typeof conversation?.createDrafts !== 'function' || typeof inputActions?.addAttachments !== 'function') { fallback(); return; }
           let drafts;
           try { drafts = conversation.createDrafts(sessionId, [new File([text], pastedName(), { type: 'text/plain' })], true); } catch { fallback(); return; }
+          // Refused only while dsh resolves or sends the draft: dsh's own paste then drops the text too.
           if (!inputActions.addAttachments(drafts.map((draft) => draft.id))) {
             try { conversation.releaseDraftAttachments?.(drafts); } catch { /* dsh frees it later */ }
-            fallback(); return;
+            return;
           }
           event.preventDefault();
           event.stopPropagation();

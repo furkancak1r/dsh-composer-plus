@@ -41,9 +41,25 @@ Nothing in it asks for secrets, other repos, outside settings or live steps.
   text). SHOT=1 wrote only assets/features/longPaste.webp. Report picture: .agents/shots/long-paste-0.2.2-rc.5.png.
 - `npm test` exit 0; build-locales --check, locale.test, build-docs --check pass; `git diff --check` clean.
 
+## Review 1 (review-guard-1, separate subagent, sonnet high, on 6a4d6a9f): P1 0, P2 1, P3 4, P4 3
+- P2 the file card is lost on a page reload (dsh draft attachments are runtime-only, service.ts:317; draft text is
+  kept): fixed in the docs (limits line of 13 READMEs, llms). Not verified in a real reload (reviewer's evidence is
+  dsh source).
+- P3 the fallback note after a refused addAttachments said "pasted as normal text", but dsh's pasteText also returns
+  while busy (view-binding.ts:161-163): no note now; test row changed.
+- P3 no editable check: `!input.isContentEditable` added (dsh: editable = live && !locked && !machineBusy,
+  InputBar.tsx:171); test row added.
+- P3 a long paste after `/plan ` or a command chip would become an attachment: a draft that starts with `/` keeps the
+  normal paste (useInput draft); test row added; docs say so.
+- P3 privacy: docs say the file is uploaded at paste time and stays, also after ✕ or without a send.
+- P4 seat-mismatch assert could not fail: a row with another seat added. P4 llms parenthetical: fixed. P4 same name in
+  one second: milliseconds added to the name (`pasted-text-YYYYMMDD-HHMMSS-mmm.txt`).
+- After the fixes: `node test/long-paste.test.mjs` ok; `npm test` exit 0; locale and docs checks pass; browser-long-paste
+  PASS on 0.2.2-rc.5, 0.2.0-rc.2, 0.2.1-rc.2 (no SHOT: the webp did not change).
+
 ## State
-- Last checkpoint: code, docs and tests done, before review 1.
-- Open steps: review-guard (separate subagent) on `git diff origin/main...HEAD`; fixes; fetch/merge origin/main if it
+- Last checkpoint: review 1 fixes committed, before review 2.
+- Open steps: review 2 (separate subagent) on `git diff origin/main...HEAD`; fixes; fetch/merge origin/main if it
   moved; push branch; branch CI; merge --no-ff into main; npm test on main; push main; main CI; remove worktree and
   branch.
 

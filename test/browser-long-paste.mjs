@@ -116,7 +116,7 @@ try {
       await cards(page).first().waitFor({ timeout: 10000 });
       assert.equal(await cards(page).count(), 1, 'one file card');
       const name = await cards(page).first().getAttribute('title');
-      assert.match(name, /^pasted-text-\d{8}-\d{6}\.txt$/, 'the card names the .txt file');
+      assert.match(name, /^pasted-text-\d{8}-\d{6}-\d{3}\.txt$/, 'the card names the .txt file');
       // dsh uploads the file at once; the card shows its type and size when the upload is ready.
       await page.waitForFunction(() => /TXT/.test(document.querySelector('[data-composer-card] [title^="pasted-text-"]')?.innerText ?? ''), null, { timeout: 15000 });
       // A short paste still goes into the composer as text.

@@ -11,7 +11,7 @@ let mod; globalThis.window = { __ModuleLoader__: { load: (m) => { mod = m; } } }
 globalThis.Element = class {};
 let listener = null;
 const seat = { addEventListener: (t, f, c) => { assert.equal(t, 'paste'); assert.equal(c, true, 'capture: before dsh\'s editor'); listener = f; }, removeEventListener: (t, f) => { if (f === listener) listener = null; } };
-const input = Object.assign(new Element(), { closest: (q) => (q === '[data-composer-input]' ? input : seat) });
+const input = Object.assign(new Element(), { isContentEditable: true, closest: (q) => (q === '[data-composer-input]' ? input : seat) });
 const anchorEl = { closest: () => seat };
 let effects = [];
 const React = { useRef: (v) => ({ current: v === null ? anchorEl : v }), useEffect: (f) => effects.push(f), createElement: (t, p) => ({ t, p }) };
@@ -45,7 +45,7 @@ assert.equal(opt.name, 'conversation.input.right');
 const extra = opt.inject('s1');
 const mount = (props = {}) => {
   effects = [];
-  C({ sessionId: 's1', ...extra, useSession: (f) => f({ subagent: null }), inputActions: { addAttachments: (ids) => { added.push(ids); return addResult; } }, t: (k) => k, ...props });
+  C({ sessionId: 's1', ...extra, useSession: (f) => f({ subagent: null }), useInput: (f) => f({ draft: props.draft ?? '' }), inputActions: { addAttachments: (ids) => { added.push(ids); return addResult; } }, t: (k) => k, ...props });
   return effects[0]();
 };
 const clip = (text, files = []) => ({ getData: (type) => (type === 'text/plain' ? text : ''), items: [...files.map(() => ({ kind: 'file' })), { kind: 'string' }] });
@@ -65,7 +65,7 @@ assert.equal(e.prevented, 1, 'a long paste does not reach the draft');
 assert.equal(e.stopped, 1, 'dsh\'s editor does not paste it too');
 assert.equal(created.length, 1); assert.equal(created[0].sessionId, 's1'); assert.equal(created[0].files.length, 1);
 const file = created[0].files[0];
-assert.match(file.name, /^pasted-text-\d{8}-\d{6}\.txt$/, 'a readable .txt name');
+assert.match(file.name, /^pasted-text-\d{8}-\d{6}-\d{3}\.txt$/, 'a readable .txt name');
 assert.match(file.type, /^text\/plain/);
 assert.equal(await file.text(), `${LONG}!`, 'the file holds the pasted text, unchanged');
 assert.deepEqual(added, [['d0']], 'the draft gets the file');
@@ -76,14 +76,21 @@ for (const [what, text, o] of [['5,000 characters', LONG], ['short', 'npm test']
 }
 // Not in this composer, or already handled.
 e = paste(`${LONG}!`, { event: { target: Object.assign(new Element(), { closest: () => null }) } }); assert.equal(e.prevented, 0, 'outside the composer');
+const otherSeat = {}; const other = Object.assign(new Element(), { isContentEditable: true, closest: (q) => (q === '[data-composer-input]' ? other : otherSeat) });
+e = paste(`${LONG}!`, { event: { target: other } }); assert.equal(e.prevented, 0, 'the composer of another seat'); assert.deepEqual(created, []);
+// A read-only composer (dsh resolves, sends or locks it): nothing, as with dsh's own paste.
+input.isContentEditable = false; e = paste(`${LONG}!`); assert.equal(e.prevented, 0, 'read-only composer'); assert.deepEqual(created, []); assert.deepEqual(notes, []); input.isContentEditable = true;
 e = paste(`${LONG}!`, { event: { defaultPrevented: true } }); assert.equal(e.prevented, 0, 'already handled'); assert.deepEqual(created, []);
 // The file cannot be attached: the normal paste, with a note, and no draft is left behind.
 addResult = false; e = paste(`${LONG}!`);
-assert.equal(e.prevented, 0, 'busy composer: normal paste'); assert.deepEqual(released, [['d0']], 'the refused draft is released'); assert.deepEqual(notes, [['info', 'longPaste.fallback']]);
+assert.equal(e.prevented, 0, 'busy composer: left to dsh'); assert.deepEqual(released, [['d0']], 'the refused draft is released'); assert.deepEqual(notes, [], 'no "pasted as text" note: dsh drops a paste while it is busy');
 addResult = true; createThrows = true; e = paste(`${LONG}!`);
 assert.equal(e.prevented, 0, 'createDrafts fails: normal paste'); assert.deepEqual(notes, [['info', 'longPaste.fallback']]);
 createThrows = false; off();
 assert.equal(listener, null, 'cleanup removes the listener');
+// A draft that starts with `/` (a command or `/plan`): the text stays the command's text.
+off = mount({ draft: '/plan ' });
+e = paste(`${LONG}!`); assert.equal(e.prevented, 0, 'command draft'); assert.deepEqual(created, []); assert.deepEqual(notes, []); off();
 // A subagent chat (dsh refuses generic files there) and a page without the upload right: the normal paste.
 off = mount({ useSession: (f) => f({ subagent: { address: { mode: 'continuable' } } }) });
 e = paste(`${LONG}!`); assert.equal(e.prevented, 0, 'subagent chat'); assert.deepEqual(created, []); assert.deepEqual(notes, [['info', 'longPaste.fallback']]); off();
