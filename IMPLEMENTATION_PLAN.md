@@ -200,6 +200,13 @@ Fixed on this branch (no new review round: the round had no P0/P1/P2):
   - Last passing (tree of the review-4 fix commit): `node scripts/build-docs.mjs --check` "docs check passed (15 files)";
     `npm test` exit 0. Open steps: push the branch, branch CI, merge --no-ff into main in .worktrees/main-merge-1202,
     `npm test` on merged main, push main, main CI, remove the temporary worktree. No commit on this branch after the merge.
+  - 896076c8 (review-4 fix and record): pushed; branch CI run 47181225885 success.
+  - Review round 5 (review-guard-r5, separate subagent, on 896076c8): P0 0, P1 0, P2 0, P3 0, P4 0: clean. About 60
+    probe sentences: the "because" forms still give the note, plural nouns give none; lines of 300k-378k characters
+    6-22 ms. A possessive noun before "için" ("Yapılacakları", "Sandığı" için) still gives a note: the reviewer counts
+    it under the listed "geleceği için" limit (no code change).
+  - origin/main still dfe526df (fetched 22:2x): no merge of origin/main needed; main is not checked out in another
+    worktree. Next: this record commit, its branch CI, then the merge into main.
 
 ## Not verified
 - Which agent sent the three edit calls of 2026-12-01 17:50 and 20:09 (a branch chat or a subagent of Damon): not in
