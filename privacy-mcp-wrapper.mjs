@@ -28,85 +28,172 @@ export function transformMcpInbound(msg, vault) {
   return { ...msg, params: nextParams };
 }
 
+const MAX_MCP_LINE_BYTES = 32 * 1024 * 1024;
+
+function mcpBlockError(msg, message, code = -32099) {
+  return {
+    jsonrpc: msg?.jsonrpc || '2.0',
+    id: msg?.id ?? null,
+    error: { code, message },
+  };
+}
+
+function maskMcpBlock(block, vault, { failClosed, forceBusiness, onMutated }) {
+  if (!block || typeof block !== 'object') return { ok: true, block };
+  const maskStr = (s) => {
+    const m = vault.mask(s, { forceBusiness, noSave: true });
+    if (m.mappings.length) onMutated();
+    return m.maskedText;
+  };
+  if (block.type === 'text' && typeof block.text === 'string') {
+    return { ok: true, block: { ...block, text: maskStr(block.text) } };
+  }
+  if (block.type === 'resource' && block.resource && typeof block.resource === 'object') {
+    if (typeof block.resource.blob === 'string' && block.resource.blob.length > 0 && failClosed) {
+      return { ok: false, error: 'Privacy Shield blocked unmasked binary MCP resource blob (fail-closed)' };
+    }
+    const nextResource = { ...block.resource };
+    if (typeof nextResource.text === 'string') nextResource.text = maskStr(nextResource.text);
+    if (typeof nextResource.uri === 'string') nextResource.uri = maskStr(nextResource.uri);
+    return { ok: true, block: { ...block, resource: nextResource } };
+  }
+  if (block.type === 'resource_link') {
+    const next = { ...block };
+    if (typeof next.name === 'string') next.name = maskStr(next.name);
+    if (typeof next.description === 'string') next.description = maskStr(next.description);
+    if (typeof next.uri === 'string') next.uri = maskStr(next.uri);
+    return { ok: true, block: next };
+  }
+  if (failClosed) {
+    return { ok: false, error: `Privacy Shield blocked unmasked MCP ${String(block.type || 'binary')} block (fail-closed)` };
+  }
+  return { ok: true, block };
+}
+
 export function transformMcpOutbound(msg, vault, { failClosed = true, forceBusiness = true } = {}) {
-  if (!msg || typeof msg !== 'object' || !msg.result || typeof msg.result !== 'object') return msg;
-  const res = msg.result;
-  const hasContent = Array.isArray(res.content);
-  const hasStructured = res.structuredContent !== undefined;
-  if (!hasContent && !hasStructured) return msg;
+  if (!msg || typeof msg !== 'object') return msg;
+  const res = msg.result && typeof msg.result === 'object' ? msg.result : null;
+  const hasErr = msg.error && typeof msg.error === 'object';
+  if (!res && !hasErr) return msg;
 
   try {
     vault.load();
-    const nextRes = { ...res };
     let mutated = false;
+    const onMutated = () => { mutated = true; };
+    const maskStr = (s) => {
+      const m = vault.mask(s, { forceBusiness, noSave: true });
+      if (m.mappings.length) mutated = true;
+      return m.maskedText;
+    };
+
+    if (hasErr) {
+      const nextErr = mapStringsDeep(msg.error, maskStr);
+      if (mutated) vault.save();
+      return { ...msg, error: nextErr };
+    }
+
+    const hasContent = Array.isArray(res.content);
+    const hasStructured = res.structuredContent !== undefined;
+    const hasContents = Array.isArray(res.contents);
+    const hasMessages = Array.isArray(res.messages);
+    if (!hasContent && !hasStructured && !hasContents && !hasMessages) return msg;
+
+    const nextRes = { ...res };
 
     if (hasContent) {
       const nextContent = [];
       for (const block of res.content) {
-        if (!block || typeof block !== 'object') {
-          nextContent.push(block);
-          continue;
-        }
-        if (block.type === 'text' && typeof block.text === 'string') {
-          const masked = vault.mask(block.text, { forceBusiness, noSave: true });
-          if (masked.mappings.length) mutated = true;
-          nextContent.push({ ...block, text: masked.maskedText });
-        } else if (block.type === 'image') {
-          if (failClosed) {
-            return {
-              jsonrpc: msg.jsonrpc || '2.0',
-              id: msg.id ?? null,
-              error: {
-                code: -32099,
-                message: 'Privacy Shield blocked unmasked MCP image response (fail-closed)',
-              },
-            };
-          }
-          nextContent.push(block);
-        } else {
-          nextContent.push(block);
-        }
+        const r = maskMcpBlock(block, vault, { failClosed, forceBusiness, onMutated });
+        if (!r.ok) return mcpBlockError(msg, r.error);
+        nextContent.push(r.block);
       }
       nextRes.content = nextContent;
     }
 
     if (hasStructured) {
-      nextRes.structuredContent = mapStringsDeep(res.structuredContent, (s) => {
-        const m = vault.mask(s, { forceBusiness, noSave: true });
-        if (m.mappings.length) mutated = true;
-        return m.maskedText;
-      });
+      nextRes.structuredContent = mapStringsDeep(res.structuredContent, maskStr);
+    }
+
+    // resources/read responses: result.contents[]
+    if (hasContents) {
+      const nextContents = [];
+      for (const item of res.contents) {
+        if (!item || typeof item !== 'object') { nextContents.push(item); continue; }
+        if (typeof item.blob === 'string' && item.blob.length > 0 && failClosed) {
+          return mcpBlockError(msg, 'Privacy Shield blocked unmasked binary MCP resource contents (fail-closed)');
+        }
+        const nextItem = { ...item };
+        if (typeof nextItem.text === 'string') nextItem.text = maskStr(nextItem.text);
+        if (typeof nextItem.uri === 'string') nextItem.uri = maskStr(nextItem.uri);
+        nextContents.push(nextItem);
+      }
+      nextRes.contents = nextContents;
+    }
+
+    // prompts/get responses: result.messages[]
+    if (hasMessages) {
+      const nextMessages = [];
+      for (const m of res.messages) {
+        if (!m || typeof m !== 'object') { nextMessages.push(m); continue; }
+        if (typeof m.content === 'string') {
+          nextMessages.push({ ...m, content: maskStr(m.content) });
+        } else if (Array.isArray(m.content)) {
+          const parts = [];
+          for (const p of m.content) {
+            const r = maskMcpBlock(p, vault, { failClosed, forceBusiness, onMutated });
+            if (!r.ok) return mcpBlockError(msg, r.error);
+            parts.push(r.block);
+          }
+          nextMessages.push({ ...m, content: parts });
+        } else if (m.content && typeof m.content === 'object') {
+          const r = maskMcpBlock(m.content, vault, { failClosed, forceBusiness, onMutated });
+          if (!r.ok) return mcpBlockError(msg, r.error);
+          nextMessages.push({ ...m, content: r.block });
+        } else {
+          nextMessages.push(m);
+        }
+      }
+      nextRes.messages = nextMessages;
     }
 
     if (mutated) vault.save();
     return { ...msg, result: nextRes };
   } catch (err) {
     if (failClosed) {
-      return {
-        jsonrpc: msg.jsonrpc || '2.0',
-        id: msg.id ?? null,
-        error: {
-          code: -32099,
-          message: `Privacy Shield failed closed on MCP response: ${err?.message || err}`,
-        },
-      };
+      return mcpBlockError(msg, `Privacy Shield failed closed on MCP response: ${err?.message || err}`);
     }
     return msg;
   }
 }
 
-function attachLineReader(stream, onLine) {
+function attachLineReader(stream, onLine, onOverflow) {
   let buf = '';
+  let overflowing = false;
   stream.setEncoding('utf8');
   stream.on('data', (chunk) => {
     buf += chunk;
+    if (buf.length > MAX_MCP_LINE_BYTES) {
+      overflowing = true;
+      const nl = buf.lastIndexOf('\n');
+      buf = nl >= 0 ? buf.slice(nl + 1) : '';
+      onOverflow?.();
+      return;
+    }
     let idx = buf.indexOf('\n');
     while (idx !== -1) {
       const line = buf.slice(0, idx).replace(/\r$/, '');
       buf = buf.slice(idx + 1);
-      if (line.trim()) onLine(line);
+      if (overflowing) {
+        overflowing = false;
+      } else if (line.trim()) {
+        onLine(line);
+      }
       idx = buf.indexOf('\n');
     }
+  });
+  stream.on('end', () => {
+    if (!overflowing && buf.trim()) onLine(buf.replace(/\r$/, ''));
+    buf = '';
   });
 }
 
@@ -124,7 +211,15 @@ export function wireMcpProxy({
     try {
       msg = JSON.parse(line);
     } catch {
-      serverIn.write(`${line}\n`);
+      if (failClosed) {
+        clientOut.write(`${JSON.stringify({
+          jsonrpc: '2.0',
+          id: null,
+          error: { code: -32700, message: 'Privacy Shield blocked malformed MCP JSON frame (fail-closed)' },
+        })}\n`);
+      } else {
+        serverIn.write(`${line}\n`);
+      }
       return;
     }
     try {

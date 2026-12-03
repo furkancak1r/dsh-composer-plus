@@ -160,6 +160,11 @@ describe('Privacy shield client half', () => {
       privacyUnmask("Kemal Aydın'ın siparişi PR-882104 için demo@ornek.test adresine KEMAL tarafından iletildi.", pairs),
       "Ahmet Yılmaz'ın siparişi XX11.9988776655 için ali@sirket.com.tr adresine AHMET tarafından iletildi.",
     );
+    // Apostrophe-less Turkish suffixes match privacy.mjs UNMASK_SUFFIX_TAIL verbatim
+    assert.equal(
+      privacyUnmask('Kemalden, Kemalle ve Kemallerden haber var.', [['kemal', 'Ahmet']]),
+      'Ahmetden, Ahmetle ve Ahmetlerden haber var.',
+    );
     // Atomic single-pass: swapping A->B and B->C must not chain A->C.
     assert.equal(privacyUnmask('Alpha ve Beta', [['alpha', 'Beta'], ['beta', 'Gamma']]), 'Beta ve Gamma');
   });
@@ -324,10 +329,92 @@ describe('Privacy shield client half', () => {
     assert.equal(rBlocked.kind, 'error');
     assert.equal(rBlocked.text, 'sidecar down');
     assert.equal(sent.length, 2);
+    failNext = false;
+
+    // 4b. AbortSignal cancels pending preview cleanly
+    const ac = new AbortController();
+    const pendingAbort = shell.deps.defaultSink('ali@firma.com abort', [], 'prompt', ac.signal);
+    await new Promise((r) => setTimeout(r, 10));
+    assert.ok(chats.of('chat-1').preview !== null);
+    ac.abort();
+    const rAborted = await pendingAbort;
+    assert.equal(rAborted.kind, 'error');
+    assert.equal(chats.of('chat-1').preview, null);
+
+    // 4c. Double-submit cancels the earlier pending preview Promise instead of hanging it
+    const firstPending = shell.deps.defaultSink('ali@firma.com first', [], 'prompt');
+    await new Promise((r) => setTimeout(r, 10));
+    const secondPending = shell.deps.defaultSink('ali@firma.com second', [], 'prompt');
+    const rFirst = await firstPending;
+    assert.equal(rFirst.kind, 'error');
+    await new Promise((r) => setTimeout(r, 10));
+    chats.of('chat-1').preview.proceed();
+    const rSecond = await secondPending;
+    assert.equal(rSecond.kind, 'success');
+    assert.equal(sent.length, 3);
 
     // 5. Restore puts exact original sink back
     restorePrivacySink('chat-1');
     assert.equal(shell.deps.defaultSink, original);
+  });
+
+  it('PrivacyDock displays lastBlock.reason and lazily attaches to [data-chat-flow] with clean unmount revert', async () => {
+    const chats = createPrivacyChats(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        on: true,
+        chatOff: false,
+        active: true,
+        failClosed: true,
+        previewBeforeSend: true,
+        count: 1,
+        lastBlock: { at: Date.now(), stage: 'llm/stream', reason: 'OCR sidecar offline; blocked' },
+        vault: { reverse: [['kemal', 'Ahmet']], entries: [] },
+      }),
+    }));
+    await chats.read('s-dock');
+    const privacySwitch = { getSnapshot: () => ({ on: true, failClosed: true, previewBeforeSend: true }), subscribe: () => () => {} };
+    const t = (k) => k;
+
+    // Start with NO [data-chat-flow] mounted yet, then mount it after initial render
+    let mountedFlow = null;
+    const prevQuery = globalThis.document.querySelector;
+    globalThis.document.querySelector = (sel) => (sel === '[data-chat-flow]' ? mountedFlow : null);
+    let sinkInstalls = 0;
+    const m = mount(PrivacyDock, {
+      sessionId: 's-dock',
+      chats,
+      privacySwitch,
+      ensureSink: () => { sinkInstalls++; },
+      restoreSink: () => {},
+      isSubagent: () => false,
+      sessionStatus: null,
+      t,
+    });
+    try {
+      const tree = m.render();
+      const alertNode = findAll(tree, (n) => n.p?.['data-composer-plus-privacy-block'] === '')[0];
+      assert.ok(alertNode, 'block alert is rendered');
+      assert.ok(textOf(alertNode).includes('OCR sidecar offline; blocked'), 'renders Host lastBlock.reason');
+      assert.equal(sinkInstalls, 1);
+
+      // Re-rendering with previewBeforeSend changed MUST NOT re-install/stack the sink
+      m.render();
+      assert.equal(sinkInstalls, 1);
+
+      // Lazily mount [data-chat-flow] after render; interval watch attaches and unmasks it
+      const msgNode = makeText('Kemalden mesaj var');
+      mountedFlow = makeEl('div', { 'data-chat-flow': '' }, [makeEl('p', {}, [msgNode])]);
+      await new Promise((r) => setTimeout(r, 560));
+      assert.equal(msgNode.nodeValue, 'Ahmetden mesaj var');
+
+      // Unmount reverts DOM back to masked text
+      m.unmount();
+      assert.equal(msgNode.nodeValue, 'Kemalden mesaj var');
+    } finally {
+      globalThis.document.querySelector = prevQuery;
+    }
   });
 
   it('syncPrivacyFlowDom unmasks chat flow, skips composer/privacy-bar, and reverts cleanly on rawView or disable', () => {

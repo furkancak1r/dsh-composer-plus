@@ -18,6 +18,21 @@ from pathlib import Path
 from typing import Any
 
 
+_TR_LOWER_MAP = str.maketrans({"I": "ı", "İ": "i", "Ç": "ç", "Ğ": "ğ", "Ö": "ö", "Ş": "ş", "Ü": "ü"})
+_MIME_EXT = {
+    "image/png": ".png",
+    "image/jpeg": ".jpg",
+    "image/jpg": ".jpg",
+    "image/webp": ".webp",
+    "image/gif": ".gif",
+    "image/bmp": ".bmp",
+}
+
+
+def tr_lower(text: str) -> str:
+    return str(text or "").translate(_TR_LOWER_MAP).lower()
+
+
 class PrivacyWorker:
     def __init__(self, model_dir: str | None = None) -> None:
         self.model_dir = Path(model_dir).expanduser() if model_dir else None
@@ -75,10 +90,18 @@ class PrivacyWorker:
             }
         try:
             ner = self._ensure_ner()
+            ocr_ready = False
+            if self._img_cls is not None:
+                try:
+                    import rapidocr_onnxruntime  # noqa: F401
+                    from PIL import Image  # noqa: F401
+                    ocr_ready = True
+                except Exception:
+                    ocr_ready = False
             return {
                 "ok": True,
                 "nerReady": True,
-                "ocrReady": self._img_cls is not None,
+                "ocrReady": ocr_ready,
                 "device": getattr(ner, "device", "cpu"),
                 "modelDir": str(getattr(ner, "model_dir", self.model_dir or "")),
             }
@@ -118,23 +141,41 @@ class PrivacyWorker:
         masker = self._ensure_ocr()
         session = self._session_cls(extra_detectors=[masker.ner])
 
-        # Seed existing chat mappings so image fakes stay consistent with chat history
+        excludes = {
+            tr_lower(e).strip()
+            for e in (params.get("excludes") or [])
+            if isinstance(e, str) and e.strip()
+        }
+        if excludes and hasattr(session, "_excludes"):
+            session._excludes.update(excludes)
+
+        # Seed existing chat mappings with Turkish case folding so image fakes match chat history
         for item in params.get("knownMappings") or []:
             try:
                 lbl = str(item.get("label") or "CUSTOM")
                 orig = str(item.get("original") or "")
                 fake = str(item.get("fake") or "")
-                if orig and fake:
-                    norm_key = f"{lbl}:{''.join(orig.lower().split())}"
+                if orig and fake and tr_lower(orig).strip() not in excludes:
+                    norm_key = f"{lbl}:{''.join(tr_lower(orig).split())}"
                     session._forward[norm_key] = (lbl, orig, fake)
                     session._register_reverse(fake, orig)
-                    session._used_fakes.add(fake.lower())
+                    session._used_fakes.add(tr_lower(fake))
             except Exception:
                 continue
 
+        # Filter out excluded terms from any extra detector spans so excluded text stays visible
+        orig_mask_text = getattr(session, "mask_text", None)
+        if excludes and callable(orig_mask_text):
+            def _filtered_mask_text(text: str, *a: Any, **kw: Any):
+                if tr_lower(text).strip() in excludes:
+                    return text, []
+                return orig_mask_text(text, *a, **kw)
+            session.mask_text = _filtered_mask_text
+
         raw_bytes = base64.b64decode(b64)
+        ext = _MIME_EXT.get(str(params.get("mimeType") or "").lower().split(";")[0].strip(), ".png")
         with tempfile.TemporaryDirectory(prefix="dsh-privacy-img-") as tmpdir:
-            in_path = Path(tmpdir) / "in.img"
+            in_path = Path(tmpdir) / f"in{ext}"
             out_path = Path(tmpdir) / "out.png"
             in_path.write_bytes(raw_bytes)
             with contextlib.redirect_stdout(sys.stderr):
@@ -174,6 +215,13 @@ class PrivacyWorker:
 
 
 def main() -> int:
+    # Reserve real fd 1 for NDJSON JSON-RPC and redirect OS fd 1 -> fd 2 so C/C++ libraries
+    # (PyTorch/ONNXRuntime/RapidOCR/OpenMP) can never corrupt the protocol pipe.
+    proto_fd = os.dup(1)
+    os.dup2(2, 1)
+    sys.stdout = sys.stderr
+    proto_out = os.fdopen(proto_fd, "w", encoding="utf-8", buffering=1)
+
     parser = argparse.ArgumentParser(description="Composer Plus Privacy Shield local worker")
     parser.add_argument("--model-dir", default=os.environ.get("DSH_PRIVACY_MODEL_DIR", ""))
     parser.add_argument("--eager", action="store_true")
@@ -197,8 +245,9 @@ def main() -> int:
             resp = {"id": req_id, "result": result}
         except Exception as exc:
             resp = {"id": req_id, "error": str(exc)}
-        sys.stdout.write(json.dumps(resp, ensure_ascii=False) + "\n")
-        sys.stdout.flush()
+        proto_out.write(json.dumps(resp, ensure_ascii=False) + "\n")
+        proto_out.flush()
+    proto_out.close()
     return 0
 
 

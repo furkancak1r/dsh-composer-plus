@@ -7,12 +7,23 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_WORKER_PATH = path.join(__dirname, 'assets', 'privacy', 'worker.py');
 const MAX_LINE_BYTES = 32 * 1024 * 1024;
 
+const safePath = (p) => {
+  const s = typeof p === 'string' ? p.trim() : '';
+  return s && !s.includes('\0') ? s : '';
+};
+const safeExists = (p) => {
+  const clean = safePath(p);
+  if (!clean) return false;
+  try { return fs.existsSync(clean); } catch { return false; }
+};
+
 export function resolveSidecarPaths({ home = '', pythonBin = '', modelDir = '', workerPath = '' } = {}) {
-  const envPy = process.env.DSH_PRIVACY_PYTHON || '';
-  const envDir = process.env.DSH_PRIVACY_MODEL_DIR || '';
-  const defaultDir = home ? path.join(home, 'storages', 'dsh-composer-plus', 'privacy-engine') : '';
-  const resolvedDir = (modelDir || envDir || (defaultDir && fs.existsSync(defaultDir) ? defaultDir : '')).trim();
-  let resolvedPy = (pythonBin || envPy).trim();
+  const envPy = safePath(process.env.DSH_PRIVACY_PYTHON);
+  const envDir = safePath(process.env.DSH_PRIVACY_MODEL_DIR);
+  const cleanHome = safePath(home);
+  const defaultDir = cleanHome ? path.join(cleanHome, 'storages', 'dsh-composer-plus', 'privacy-engine') : '';
+  const resolvedDir = safePath(modelDir) || envDir || (defaultDir && safeExists(defaultDir) ? defaultDir : '');
+  let resolvedPy = safePath(pythonBin) || envPy;
   if (!resolvedPy && resolvedDir) {
     const candidates = [
       path.join(resolvedDir, '.venv', 'bin', 'python3'),
@@ -20,13 +31,13 @@ export function resolveSidecarPaths({ home = '', pythonBin = '', modelDir = '', 
       path.join(resolvedDir, '.venv', 'Scripts', 'python.exe'),
     ];
     for (const c of candidates) {
-      if (fs.existsSync(c)) {
+      if (safeExists(c)) {
         resolvedPy = c;
         break;
       }
     }
   }
-  const resolvedWorker = (workerPath || DEFAULT_WORKER_PATH).trim();
+  const resolvedWorker = safePath(workerPath) || DEFAULT_WORKER_PATH;
   return { pythonBin: resolvedPy, modelDir: resolvedDir, workerPath: resolvedWorker };
 }
 
@@ -55,10 +66,10 @@ export class PrivacySidecar {
 
   configure(opts = {}) {
     const prev = `${this.pythonBin}|${this.modelDir}|${this.workerPath}|${this.command}`;
-    if (opts.pythonBin !== undefined) this.pythonBin = String(opts.pythonBin || '');
-    if (opts.modelDir !== undefined) this.modelDir = String(opts.modelDir || '');
-    if (opts.workerPath !== undefined) this.workerPath = String(opts.workerPath || DEFAULT_WORKER_PATH);
-    if (opts.command !== undefined) this.command = String(opts.command || '');
+    if (opts.pythonBin !== undefined) this.pythonBin = safePath(opts.pythonBin);
+    if (opts.modelDir !== undefined) this.modelDir = safePath(opts.modelDir);
+    if (opts.workerPath !== undefined) this.workerPath = safePath(opts.workerPath) || DEFAULT_WORKER_PATH;
+    if (opts.command !== undefined) this.command = safePath(opts.command);
     if (opts.args !== undefined) this.args = Array.isArray(opts.args) ? opts.args : null;
     const next = `${this.pythonBin}|${this.modelDir}|${this.workerPath}|${this.command}`;
     if (prev !== next && this._proc) this.dispose();
@@ -74,10 +85,10 @@ export class PrivacySidecar {
       modelDir: this.modelDir,
       workerPath: this.workerPath,
     });
-    if (!pythonBin || !fs.existsSync(pythonBin)) {
+    if (!pythonBin || !safeExists(pythonBin)) {
       return { configured: false, reason: 'Sidecar Python binary not found' };
     }
-    if (!workerPath || !fs.existsSync(workerPath)) {
+    if (!workerPath || !safeExists(workerPath)) {
       return { configured: false, reason: 'Sidecar worker.py not found' };
     }
     const args = ['-u', workerPath];
@@ -126,9 +137,13 @@ export class PrivacySidecar {
     this._proc = child;
 
     child.stdout.setEncoding('utf8');
-    child.stdout.on('data', (chunk) => this._onStdout(chunk));
+    child.stdout.on('data', (chunk) => {
+      if (this._proc !== child) return;
+      this._onStdout(chunk);
+    });
     child.stderr.setEncoding('utf8');
     child.stderr.on('data', (chunk) => {
+      if (this._proc !== child) return;
       for (const line of String(chunk).split(/\r?\n/)) {
         const trimmed = line.trim();
         if (!trimmed) continue;
@@ -137,9 +152,11 @@ export class PrivacySidecar {
       }
     });
     child.on('error', (err) => {
+      if (this._proc !== child) return;
       this._handleExit(`Sidecar spawn error: ${err?.message || err}`);
     });
     child.on('exit', (code, signal) => {
+      if (this._proc !== child) return;
       this._handleExit(`Sidecar exited (code=${code}, signal=${signal})`);
     });
     return { ok: true };
@@ -149,8 +166,8 @@ export class PrivacySidecar {
     this._buf += chunk;
     if (this._buf.length > MAX_LINE_BYTES) {
       this._buf = '';
-      this._handleExit('Sidecar stdout line exceeded maximum size');
-      this.dispose();
+      this._lastError = 'Sidecar stdout line exceeded maximum size';
+      this.dispose(this._lastError);
       return;
     }
     let idx = this._buf.indexOf('\n');
@@ -203,9 +220,11 @@ export class PrivacySidecar {
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this._pending.delete(id);
-        this._healthy = false;
-        this._lastError = `Sidecar timeout on ${method} after ${timeoutMs}ms`;
-        reject(new Error(this._lastError));
+        const errMsg = `Sidecar timeout on ${method} after ${timeoutMs}ms`;
+        // Recycle wedged single-threaded worker so subsequent calls don't queue behind a hung request.
+        this.dispose(errMsg);
+        this._lastError = errMsg;
+        reject(new Error(errMsg));
       }, timeoutMs);
       if (typeof timer.unref === 'function') timer.unref();
       this._pending.set(id, { resolve, reject, timer });
@@ -258,13 +277,14 @@ export class PrivacySidecar {
     return this.health();
   }
 
-  dispose() {
+  dispose(reason = 'Sidecar disposed') {
     const proc = this._proc;
     this._proc = null;
     this._healthy = false;
+    this._buf = '';
     for (const [id, entry] of this._pending.entries()) {
       clearTimeout(entry.timer);
-      entry.reject(new Error('Sidecar disposed'));
+      entry.reject(new Error(reason));
       this._pending.delete(id);
     }
     if (!proc) return;

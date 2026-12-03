@@ -12951,9 +12951,12 @@ a.cpi-btn{text-decoration:none;color:var(--dsw-alias-state-business-primary,#3b6
       }
       return out;
     };
-    const PRIVACY_SUFFIX_TAIL = "(?=(?:['\\u2019](?:ten|tan|den|dan|te|ta|de|da|nin|nın|nun|nün|in|ın|un|ün|ye|ya|yi|yı|yu|yü|le|la|e|a|i|ı|u|ü|"
-      + 'TEN|TAN|DEN|DAN|TE|TA|DE|DA|NİN|NIN|NUN|NÜN|İN|IN|UN|ÜN|YE|YA|Yİ|YI|YU|YÜ|LE|LA|E|A|İ|I|U|Ü))'
-      + '(?![A-Za-zÇĞİÖŞÜçğıöşü])|(?:ler|lar|LER|LAR)(?![A-Za-zÇĞİÖŞÜçğıöşü])|(?![A-Za-zÇĞİÖŞÜçğıöşü]))';
+    const PRIVACY_SUFFIX_TAIL =
+      '(?=$|[^A-Za-zÇĞİÖŞÜçğıöşü]|' +
+      '(?:(?:ler|lar|LER|LAR)?(?:ten|tan|den|dan|te|ta|de|da|nin|nın|nun|nün|' +
+      'in|ın|un|ün|ye|ya|yi|yı|yu|yü|le|la|e|a|i|ı|u|ü|ci|cı|cu|cü|li|lı|lu|lü|' +
+      'TEN|TAN|DEN|DAN|TE|TA|DE|DA|NİN|NIN|NUN|NÜN|İN|IN|UN|ÜN|YE|YA|Yİ|YI|YU|YÜ|LE|LA|E|A|İ|I|U|Ü))' +
+      '(?![A-Za-zÇĞİÖŞÜçğıöşü])|(?:ler|lar|LER|LAR)(?![A-Za-zÇĞİÖŞÜçğıöşü]))';
     function compilePrivacyUnmask(pairs) {
       if (!Array.isArray(pairs) || pairs.length === 0) return null;
       const dedup = new Map();
@@ -13091,13 +13094,15 @@ a.cpi-btn{text-decoration:none;color:var(--dsw-alias-state-business-primary,#3b6
     }
 
     /** Pre-send preview sink wrapper (same restore-safe pattern as installBranchSink). */
-    const privacySinks = new Map(); // sessionId → { deps, original, sink }
+    const privacySinks = new Map(); // sessionId → { deps, original, sink, cancelPending, timers }
     function restorePrivacySink(sessionId) {
       const saved = privacySinks.get(sessionId);
       if (saved === undefined) return;
       privacySinks.delete(sessionId);
       if (saved.deps.defaultSink === saved.sink) saved.deps.defaultSink = saved.original;
       saved.cancelPending?.();
+      for (const timerId of saved.timers ?? []) clearTimeout(timerId);
+      saved.timers?.clear?.();
     }
     function restoreAllPrivacySinks() {
       for (const id of [...privacySinks.keys()]) restorePrivacySink(id);
@@ -13107,7 +13112,14 @@ a.cpi-btn{text-decoration:none;color:var(--dsw-alias-state-business-primary,#3b6
       if (typeof deps?.defaultSink !== 'function' || privacySinks.get(sessionId)?.deps === deps) return;
       restorePrivacySink(sessionId);
       const original = deps.defaultSink;
-      const entry = { deps, original, sink: null, cancelPending: null };
+      const entry = { deps, original, sink: null, cancelPending: null, timers: new Set() };
+      const scheduleRead = () => {
+        const id = setTimeout(() => {
+          entry.timers.delete(id);
+          if (privacySinks.get(sessionId) === entry) chats.read(sessionId);
+        }, 150);
+        entry.timers.add(id);
+      };
       const sink = async (text, attachmentIds, mode, signal, ...rest) => {
         if (privacySinks.get(sessionId)?.sink !== sink) return original(text, attachmentIds, mode, signal, ...rest);
         const sw = privacySwitch?.getSnapshot?.() ?? {};
@@ -13117,9 +13129,10 @@ a.cpi-btn{text-decoration:none;color:var(--dsw-alias-state-business-primary,#3b6
         const failClosed = sw.failClosed !== false && st.failClosed !== false;
         if (!on || st.off || !previewOn || typeof text !== 'string' || text.trim() === '') {
           const out = await original(text, attachmentIds, mode, signal, ...rest);
-          if (on && !st.off) setTimeout(() => { chats.read(sessionId); }, 150);
+          if (on && !st.off) scheduleRead();
           return out;
         }
+        if (signal?.aborted) return { kind: 'error', text: t('privacy.preview.cancelled') };
         let previewRes;
         try {
           previewRes = await chats.preview(sessionId, text);
@@ -13127,6 +13140,7 @@ a.cpi-btn{text-decoration:none;color:var(--dsw-alias-state-business-primary,#3b6
           if (failClosed) return { kind: 'error', text: t('privacy.blocked') };
           return original(text, attachmentIds, mode, signal, ...rest);
         }
+        if (signal?.aborted) return { kind: 'error', text: t('privacy.preview.cancelled') };
         if (previewRes.chatOff === true) return original(text, attachmentIds, mode, signal, ...rest);
         if (previewRes.blocked === true || previewRes.ok === false) {
           if (previewRes.failClosed !== false && failClosed) {
@@ -13137,20 +13151,27 @@ a.cpi-btn{text-decoration:none;color:var(--dsw-alias-state-business-primary,#3b6
         const mappings = Array.isArray(previewRes.mappings) ? previewRes.mappings : [];
         if (mappings.length === 0) {
           const out = await original(text, attachmentIds, mode, signal, ...rest);
-          setTimeout(() => { chats.read(sessionId); }, 150);
+          scheduleRead();
           return out;
         }
-        // Pause send and show compact preview/exclude bar in the dock; resolve when user confirms or cancels.
+        // Cancel any previous pending preview on double-submit so no earlier Promise can hang.
+        entry.cancelPending?.();
+        // Pause send and show compact preview/exclude bar in the dock; resolve when user confirms, cancels, or aborts.
         const decision = await new Promise((resolve) => {
           let settled = false;
+          const onAbort = () => finish('cancel');
           const finish = (choice) => {
             if (settled) return;
             settled = true;
-            entry.cancelPending = null;
+            signal?.removeEventListener?.('abort', onAbort);
+            if (entry.cancelPending === cancelSelf) entry.cancelPending = null;
             chats.closePreview(sessionId);
             resolve(choice);
           };
-          entry.cancelPending = () => finish('cancel');
+          const cancelSelf = () => finish('cancel');
+          entry.cancelPending = cancelSelf;
+          if (signal?.aborted) { finish('cancel'); return; }
+          signal?.addEventListener?.('abort', onAbort, { once: true });
           chats.openPreview(sessionId, {
             text,
             maskedText: previewRes.maskedText ?? text,
@@ -13164,7 +13185,7 @@ a.cpi-btn{text-decoration:none;color:var(--dsw-alias-state-business-primary,#3b6
         });
         if (decision !== 'send') return { kind: 'error', text: t('privacy.preview.cancelled') };
         const out = await original(text, attachmentIds, mode, signal, ...rest);
-        setTimeout(() => { chats.read(sessionId); }, 150);
+        scheduleRead();
         return out;
       };
       entry.sink = sink;
@@ -13265,6 +13286,7 @@ a.cpi-btn{text-decoration:none;color:var(--dsw-alias-state-business-primary,#3b6
         () => sessionStatus?.getSnapshot?.()?.get?.(sessionId)?.running === true,
       );
       const anchorRef = React.useRef(null);
+      const activeFlowRef = React.useRef(null);
       const originalsRef = React.useRef(null);
       if (originalsRef.current === null) originalsRef.current = new WeakMap();
       const wasRunning = React.useRef(running);
@@ -13283,32 +13305,47 @@ a.cpi-btn{text-decoration:none;color:var(--dsw-alias-state-business-primary,#3b6
         if (subagent || !sw.on) { restoreSink?.(sessionId); return undefined; }
         ensureSink?.(sessionId);
         return () => { restoreSink?.(sessionId); };
-      }, [sessionId, subagent, sw.on, state.off, state.previewBeforeSend, sw.previewBeforeSend]);
+      }, [sessionId, subagent, sw.on]);
 
       const reversePairs = state.vault?.reverse;
       const showReal = !state.off && !state.rawView && Array.isArray(reversePairs) && reversePairs.length > 0;
       const matcher = React.useMemo(() => (showReal ? compilePrivacyUnmask(reversePairs) : null), [showReal, reversePairs]);
 
+      // Revert DOM cleanly only when switching chats or unmounting (prevents flashing masked text on matcher updates).
+      React.useEffect(() => () => {
+        const prevFlow = activeFlowRef.current;
+        if (prevFlow) syncPrivacyFlowDom(prevFlow, originalsRef.current, null, false);
+        activeFlowRef.current = null;
+      }, [sessionId]);
+
       // Live DOM + copy unmasking, scoped strictly to this chat's [data-chat-flow] (never document.body).
       React.useEffect(() => {
         const findFlow = () => {
-          const scope = anchorRef.current?.closest?.('[data-conversation-session]');
-          return scope?.querySelector?.('[data-chat-flow]') ?? (typeof document !== 'undefined' ? document.querySelector?.('[data-chat-flow]') : null);
+          const anchor = anchorRef.current;
+          if (anchor) {
+            const scope = anchor.closest?.('[data-conversation-session]');
+            if (scope) return scope.querySelector?.('[data-chat-flow]') ?? null;
+          }
+          return typeof document !== 'undefined' ? document.querySelector?.('[data-chat-flow]') : null;
         };
         const originals = originalsRef.current;
-        let flow = findFlow();
+        if (!showReal || matcher === null) {
+          const target = activeFlowRef.current ?? findFlow();
+          if (target) syncPrivacyFlowDom(target, originals, null, false);
+          return undefined;
+        }
+        let flow = null;
+        let observer = null;
         let applying = false;
         let timer = 0;
         const sweep = () => {
           timer = 0;
-          if (!flow) flow = findFlow();
           if (!flow || applying) return;
           applying = true;
-          try { syncPrivacyFlowDom(flow, originals, matcher, showReal); } finally { applying = false; }
+          try { syncPrivacyFlowDom(flow, originals, matcher, true); } finally { applying = false; }
         };
-        sweep();
         const onCopy = (event) => {
-          if (!showReal || matcher === null || !flow) return;
+          if (!flow) return;
           const sel = typeof window !== 'undefined' ? window.getSelection?.() : null;
           const rawSel = sel?.toString?.() ?? '';
           if (!rawSel) return;
@@ -13321,27 +13358,39 @@ a.cpi-btn{text-decoration:none;color:var(--dsw-alias-state-business-primary,#3b6
             event.preventDefault();
           }
         };
-        let observer = null;
-        const attach = (target) => {
-          if (!target) return;
-          target.addEventListener?.('copy', onCopy);
-          if (showReal && matcher !== null && typeof MutationObserver === 'function') {
+        const detach = (revertOld) => {
+          if (timer !== 0) { clearTimeout(timer); timer = 0; }
+          observer?.disconnect();
+          observer = null;
+          flow?.removeEventListener?.('copy', onCopy);
+          if (revertOld && flow) {
+            applying = true;
+            try { syncPrivacyFlowDom(flow, originals, null, false); } finally { applying = false; }
+          }
+          flow = null;
+        };
+        const watch = () => {
+          const nextFlow = findFlow();
+          if (nextFlow === flow) return;
+          detach(true);
+          flow = nextFlow;
+          activeFlowRef.current = nextFlow;
+          if (!flow) return;
+          flow.addEventListener?.('copy', onCopy);
+          if (typeof MutationObserver === 'function') {
             observer = new MutationObserver(() => {
               if (applying || timer !== 0) return;
               timer = setTimeout(sweep, 120);
             });
-            observer.observe(target, { childList: true, subtree: true, characterData: true });
+            observer.observe(flow, { childList: true, subtree: true, characterData: true });
           }
+          sweep();
         };
-        attach(flow);
+        watch();
+        const rewatch = setInterval(watch, 500);
         return () => {
-          if (timer !== 0) clearTimeout(timer);
-          observer?.disconnect();
-          flow?.removeEventListener?.('copy', onCopy);
-          if (flow) {
-            applying = true;
-            try { syncPrivacyFlowDom(flow, originals, null, false); } finally { applying = false; }
-          }
+          clearInterval(rewatch);
+          detach(false);
         };
       }, [sessionId, matcher, showReal]);
 
@@ -13366,7 +13415,7 @@ a.cpi-btn{text-decoration:none;color:var(--dsw-alias-state-business-primary,#3b6
         anchor,
         React.createElement('style', null, PRIVACY_BAR_CSS),
         blockVisible ? React.createElement('div', { className: 'cp-priv-alert', role: 'alert', 'data-composer-plus-privacy-block': '' },
-          React.createElement('span', null, state.lastBlock.error || t('privacy.blocked')),
+          React.createElement('span', null, state.lastBlock.reason || state.lastBlock.error || t('privacy.blocked')),
           React.createElement('button', { type: 'button', className: 'cp-priv-btn', onClick: () => chats.dismissBlock(sessionId) }, t('privacy.block.dismiss'))) : null,
         preview !== null ? React.createElement('div', { className: 'cp-priv-bar', role: 'region', 'aria-label': t('feature.privacyShield'), 'data-composer-plus-privacy-bar': '' },
           React.createElement('div', { className: 'cp-priv-head' },

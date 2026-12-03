@@ -238,8 +238,76 @@ test('PrivacySidecar JSON-RPC health, detect, maskImage, timeout, and crash reco
     // Restart cleanly
     const h2 = await sc.restart();
     assert.equal(h2.ok, true);
+
+    // Timeout recycles wedged worker automatically -> next request succeeds cleanly
+    await assert.rejects(() => sc.request('hang', {}, 120), /timeout/i);
+    assert.equal(sc.status().running, false, 'wedged sidecar is disposed on timeout');
+    const h3 = await sc.health();
+    assert.equal(h3.ok, true, 'sidecar auto-respawns cleanly after timeout recycle');
+
+    // NUL bytes in pythonBin/modelDir never crash status()/isConfigured()
+    const badSc = new PrivacySidecar({ pythonBin: '/tmp/bad\0python', modelDir: '/tmp/bad\0dir' });
+    assert.equal(badSc.isConfigured(), false);
+    assert.equal(badSc.status().configured, false);
+    badSc.configure({ pythonBin: '/tmp/bad2\0python', modelDir: '/tmp/bad2\0dir' });
+    assert.equal(badSc.isConfigured(), false);
   } finally {
     sc.dispose();
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('Review hardening: labeled person false-positives, full addExclude cleanup, concurrent vault merge, and clean source', () => {
+  // 1. Lowercase prose after "Yetkili:" / "Sorumlu:" MUST NOT be captured as PERSON
+  const v = new PrivacyVault();
+  const prose = 'Yetkili: yeni adres bilgisi bekleniyor. Sorumlu: sistem otomatik yenileniyor.';
+  const resProse = v.mask(prose);
+  assert.equal(resProse.mappings.length, 0);
+  assert.equal(resProse.maskedText, prose);
+
+  // Real capitalized person name after "Yetkili:" IS captured
+  const realPerson = 'Yetkili: Mehmet Demir onay verdi.';
+  const resPerson = v.mask(realPerson);
+  assert.ok(!resPerson.maskedText.includes('Mehmet Demir'));
+
+  // 2. addExclude cleans PERSON_PART, initials, and case-insensitive includes
+  const v2 = new PrivacyVault();
+  v2.addInclude('Ahmet Yılmaz');
+  v2.mask('Sayın Ahmet Yılmaz ve Ahmet onayladı.');
+  assert.ok(v2.snapshot().count > 0);
+  v2.addExclude('Ahmet Yılmaz');
+  const afterEx = v2.mask("Sayın Ahmet Yılmaz, Ahmet ve A. Yılmaz'a bilgi verildi.");
+  assert.ok(afterEx.maskedText.includes('Ahmet Yılmaz'));
+  assert.ok(afterEx.maskedText.includes('Ahmet'));
+  assert.ok(afterEx.maskedText.includes('A. Yılmaz'));
+
+  // 3. Concurrent vault load/save merge across two processes sharing one vault file
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-priv-merge-'));
+  try {
+    const vp = path.join(dir, 'shared.json');
+    const hostV = new PrivacyVault(vp, 'shared');
+    const mcpV = new PrivacyVault(vp, 'shared');
+
+    const mA = hostV.mask('İletişim ali@ornek1.com.tr');
+    const fakeA = mA.mappings[0].fake;
+    mcpV.load();
+    const mB = mcpV.mask('İletişim veli@ornek2.com.tr');
+    const fakeB = mB.mappings[0].fake;
+
+    // Host masks C WITHOUT reloading first — save() merges B from disk before atomic rename!
+    const mC = hostV.mask('İletişim can@ornek3.com.tr');
+    const fakeC = mC.mappings[0].fake;
+
+    const verify = new PrivacyVault(vp, 'shared');
+    assert.equal(verify.unmask(fakeA), 'ali@ornek1.com.tr');
+    assert.equal(verify.unmask(fakeB), 'veli@ornek2.com.tr');
+    assert.equal(verify.unmask(fakeC), 'can@ornek3.com.tr');
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+
+  // 4. Data hygiene: no internal product/DB names in privacy.mjs
+  const src = fs.readFileSync(new URL('../privacy.mjs', import.meta.url), 'utf8');
+  assert.ok(!/promes/i.test(src), 'privacy.mjs must not contain internal app names');
+  assert.ok(!/ztest-/i.test(src), 'privacy.mjs must not contain internal DB prefixes');
 });

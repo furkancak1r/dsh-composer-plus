@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { PRIVACY_PATH, installPrivacy } from '../index.js';
+import { PRIVACY_PATH, installPrivacy, completeTyping } from '../index.js';
 
 function makeMockCtx({ attachments, currentAgent } = {}) {
   const routes = new Map();
@@ -318,11 +318,13 @@ test('installPrivacy: MCP/built-in tools/post-execute, PTC value masking, vault 
     assert.equal(assembled.variables.cwd, home);
     assert.ok(!assembled.variables.note.includes('Mehmet Demir'));
 
-    // 5. llm/stream fail-closed kill-switch blocks raw TCKN & unsealed images WITHOUT calling next()
+    // 5. llm/stream universal egress auto-masking + fail-closed kill-switch
     let nextCalled = 0;
+    const seenOptions = [];
     const runStream = async (options) => {
       const iter = await host.runWaterfall('llm/stream', [options], () => (async function* () {
         nextCalled++;
+        seenOptions.push(structuredClone(options));
         yield { type: 'text-delta', text: 'ok' };
         yield { type: 'finish', reason: { kind: 'stop' } };
       })());
@@ -331,33 +333,69 @@ test('installPrivacy: MCP/built-in tools/post-execute, PTC value masking, vault 
       return chunks;
     };
 
-    const leakChunks = await runStream({
-      messages: [{ role: 'user', content: [{ type: 'text', text: 'Raw TCKN 10000000146 leaked!' }] }],
-    });
-    assert.equal(nextCalled, 0, 'next() MUST NOT be called when raw PII leaks');
-    assert.equal(leakChunks[0].reason.failure.code, 'PRIVACY_BLOCKED');
-
+    // Unsealed images and non-text file attachments are ALWAYS blocked WITHOUT calling next()
     const imgChunks = await runStream({
       messages: [{ role: 'user', content: [{ type: 'image', data: 'UNSEALED', mediaType: 'image/png' }] }],
     });
     assert.equal(nextCalled, 0, 'next() MUST NOT be called for unsealed image');
     assert.equal(imgChunks[0].reason.failure.code, 'PRIVACY_BLOCKED');
 
-    // Properly masked message passes through cleanly
-    const cleanChunks = await runStream({
-      messages: [{ role: 'user', content: [{ type: 'text', text: `Check ${expectedFake} please.` }] }],
+    const imgIdChunks = await runStream({
+      messages: [{ role: 'user', content: [{ type: 'image', attachment: { attachmentId: 'raw-att-9', mediaType: 'image/png' } }] }],
+    });
+    assert.equal(nextCalled, 0, 'next() MUST NOT be called for unsealed attachmentId image');
+    assert.equal(imgIdChunks[0].reason.failure.code, 'PRIVACY_BLOCKED');
+
+    const fileChunks = await runStream({
+      messages: [{ role: 'user', content: [{ type: 'file', data: 'PDF_BYTES', mediaType: 'application/pdf' }] }],
+    });
+    assert.equal(nextCalled, 0, 'next() MUST NOT be called for unmasked file attachment');
+    assert.equal(fileChunks[0].reason.failure.code, 'PRIVACY_BLOCKED');
+
+    // Sessionless helper calls (!sid), options.system, reasoning, tool-call, tool-result auto-mask raw PII before next()
+    const helperChunks = await runStream({
+      system: 'Helper context for ali@ornekfirma.com.tr',
+      messages: [
+        { role: 'user', content: [{ type: 'text', text: 'Raw TCKN 10000000146 and secret sk-proj-abcdefghijklmnopqrstuvwxyz123456' }] },
+        { role: 'assistant', content: [
+          { type: 'reasoning', text: 'Thinking about 10000000146' },
+          { type: 'tool-call', name: 'lookup', arguments: { email: 'ali@ornekfirma.com.tr' } },
+        ] },
+        { role: 'tool', content: [{ type: 'tool-result', content: '{"E_Mail":"ali@ornekfirma.com.tr"}' }] },
+      ],
     });
     assert.equal(nextCalled, 1);
+    assert.equal(helperChunks[0].text, 'ok');
+    const serializedSeen = JSON.stringify(seenOptions[0]);
+    assert.ok(!serializedSeen.includes('10000000146'), 'raw TCKN must never reach next()');
+    assert.ok(!serializedSeen.includes('sk-proj-abcdefghijklmnopqrstuvwxyz123456'), 'raw secret must never reach next()');
+    assert.ok(!serializedSeen.includes('ali@ornekfirma.com.tr'), 'raw email must never reach next()');
+
+    // Properly masked message passes through cleanly
+    const cleanChunks = await runStream({
+      sessionId: 'root-1',
+      messages: [{ role: 'user', content: [{ type: 'text', text: `Check ${expectedFake} please.` }] }],
+    });
+    assert.equal(nextCalled, 2);
     assert.equal(cleanChunks[0].text, 'ok');
 
-    // 6. engineMode: sidecar fail-closed kill-switch blocks llm/stream when sidecar is offline
+    // 6. engineMode: sidecar fail-closed kill-switch blocks llm/stream when sidecar is offline or detect crashes
     sidecar.state.healthy = false;
     await host.callRoute('POST', { engineMode: 'sidecar' });
     const offlineChunks = await runStream({
       messages: [{ role: 'user', content: [{ type: 'text', text: 'Clean message while sidecar offline' }] }],
     });
-    assert.equal(nextCalled, 1, 'next() MUST NOT be called when sidecar is offline in strict sidecar mode');
+    assert.equal(nextCalled, 2, 'next() MUST NOT be called when sidecar is offline in strict sidecar mode');
     assert.equal(offlineChunks[0].reason.failure.code, 'PRIVACY_BLOCKED');
+
+    sidecar.state.healthy = true;
+    sidecar.state.failDetect = true;
+    const crashChunks = await runStream({
+      messages: [{ role: 'user', content: [{ type: 'text', text: 'Message while sidecar detect throws' }] }],
+    });
+    assert.equal(nextCalled, 2, 'next() MUST NOT be called when sidecar detect fails in fail-closed mode');
+    assert.equal(crashChunks[0].reason.failure.code, 'PRIVACY_BLOCKED');
+    sidecar.state.failDetect = false;
     await host.callRoute('POST', { engineMode: 'builtin' });
 
     // 7. Preview, exclude, per-chat off, clearVault via PRIVACY_PATH
@@ -382,6 +420,133 @@ test('installPrivacy: MCP/built-in tools/post-execute, PTC value masking, vault 
     assert.equal(fs.existsSync(vaultFile), true);
     privacy.deleteVault('root-1');
     assert.equal(fs.existsSync(vaultFile), false);
+  } finally {
+    host.dispose();
+    fs.rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test('installPrivacy review hardening: cross-session isolation, prototype safety, vault lockout edge cases, strict route validation, and ephemeral completeTyping', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-priv-host3-'));
+  const sidecar = makeFakeSidecar();
+  const chatOffSession = { id: 'chat-off', header: { id: 'chat-off', cwd: home } };
+  // Active UI chat is chat-off (which we will mark off); other chats MUST stay protected!
+  const host = makeMockCtx({ currentAgent: { id: 'chat-off', session: chatOffSession } });
+  const privacy = installPrivacy(host.ctx, home, undefined, { sidecar });
+  await privacy.ready;
+
+  try {
+    await host.callRoute('POST', { on: true });
+    await host.callRoute('POST', { sessionId: 'chat-off', off: true });
+
+    // 1. Object.prototype keys ('toString', 'constructor') MUST NOT bypass isActiveFor
+    assert.equal(privacy.isActiveFor('toString'), true);
+    assert.equal(privacy.isActiveFor('constructor'), true);
+    assert.equal(privacy.isActiveFor('chat-off'), false);
+    assert.equal(privacy.isActiveFor('chat-on'), true);
+
+    // 2. Cross-session isolation in llm/stream: agents.current() is chat-off, yet chat-on & sessionless helpers stay protected
+    const captured = [];
+    const runStream = async (options) => {
+      const iter = await host.runWaterfall('llm/stream', [options], () => (async function* () {
+        captured.push(structuredClone(options));
+        yield { type: 'text-delta', text: 'ok' };
+        yield { type: 'finish', reason: { kind: 'stop' } };
+      })());
+      for await (const _ of iter) {}
+    };
+    await runStream({
+      sessionId: 'chat-on',
+      messages: [{ role: 'user', content: [{ type: 'text', text: 'TCKN 10000000146 gizli' }] }],
+    });
+    assert.ok(!JSON.stringify(captured[0]).includes('10000000146'), 'chat-on must NOT inherit chat-off from agents.current()');
+
+    await runStream({
+      messages: [{ role: 'user', content: [{ type: 'text', text: 'TCKN 10000000146 background helper' }] }],
+    });
+    assert.ok(!JSON.stringify(captured[1]).includes('10000000146'), 'sessionless helper must NOT inherit chat-off from agents.current()');
+
+    // 3. Vault lockout: parent-dir grep, bare grep in home cwd, glob, apply_patch, and missing cwd with absolute path
+    const parentGrep = await host.runWaterfall(
+      'tools/pre-execute',
+      [{ name: 'grep', arguments: { path: home }, agent: { id: 'chat-on', session: { id: 'chat-on', header: { id: 'chat-on', cwd: home } } } }],
+      async () => ({ kind: 'allow' }),
+    );
+    assert.equal(parentGrep.kind, 'deny');
+
+    const bareGrep = await host.runWaterfall(
+      'tools/pre-execute',
+      [{ name: 'grep', arguments: { pattern: 'secret' }, agent: { id: 'chat-on', session: { id: 'chat-on', header: { id: 'chat-on', cwd: home } } } }],
+      async () => ({ kind: 'allow' }),
+    );
+    assert.equal(bareGrep.kind, 'deny');
+
+    const globVault = await host.runWaterfall(
+      'tools/pre-execute',
+      [{ name: 'glob', arguments: { path: privacy.vaultDir, pattern: '*.json' }, agent: { id: 'chat-on', session: { id: 'chat-on', header: { id: 'chat-on', cwd: home } } } }],
+      async () => ({ kind: 'allow' }),
+    );
+    assert.equal(globVault.kind, 'deny');
+
+    const patchVault = await host.runWaterfall(
+      'tools/pre-execute',
+      [{ name: 'apply_patch', arguments: { patch: '*** Update File: storages/dsh-composer-plus/privacy-vault/chat-on.json' }, agent: { id: 'chat-on', session: { id: 'chat-on', header: { id: 'chat-on', cwd: home } } } }],
+      async () => ({ kind: 'allow' }),
+    );
+    assert.equal(patchVault.kind, 'deny');
+
+    const noCwdRead = await host.runWaterfall(
+      'tools/pre-execute',
+      [{ name: 'read', arguments: { file_path: path.join(privacy.vaultDir, 'chat-on.json') }, agent: { id: 'chat-on', session: { id: 'chat-on', header: { id: 'chat-on' } } } }],
+      async () => ({ kind: 'allow' }),
+    );
+    assert.equal(noCwdRead.kind, 'deny');
+
+    // 4. Strict PRIVACY_PATH validation rejects NUL bytes and bad types with 400
+    assert.equal((await host.callRoute('POST', { sidecarPython: '/bin/py\0bad' })).status, 400);
+    assert.equal((await host.callRoute('POST', { failClosed: 'no' })).status, 400);
+    assert.equal((await host.callRoute('POST', { engineMode: 'magic' })).status, 400);
+
+    // 5. completeTyping masks context + typed via ephemeral vault, unmasks reply, and does NOT pollute persistent vault
+    const countBefore = privacy.vaults.get('chat-on', { reload: true }).snapshot().count;
+    let helperSawPrompt = '';
+    let helperSessionId = '';
+    const completionRes = await completeTyping(
+      {
+        privacy,
+        route: { provider: 'mock', model: 'mock-fast' },
+        sessionQuery: {
+          async observeSession() {
+            return {
+              header: { origin: 'user' },
+              events: [{ type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text: 'Sayın Ahmet Yılmaz kaydını aç.' }] } }],
+            };
+          },
+        },
+        llm: {
+          async prepareCall() {
+            return {
+              config: {},
+              async *stream(opts) {
+                helperSessionId = opts.sessionId;
+                helperSawPrompt = opts.messages[0].content[0].text;
+                // Extract the masked email fake from prompt and echo it back starting with lastWord(safeTyped)
+                const fakeMail = helperSawPrompt.match(/[\w.-]+@[\w.-]+\.test/)?.[0] || 'demo@ornek.test';
+                yield { type: 'text-delta', text: `${fakeMail} adresine (${fakeMail}) gönder` };
+                yield { type: 'finish', reason: { kind: 'stop' } };
+              },
+            };
+          },
+        },
+      },
+      'chat-on',
+      'Maili ahmet@ornekfirma.com.tr',
+    );
+    assert.equal(helperSessionId, 'chat-on');
+    assert.ok(!helperSawPrompt.includes('Ahmet Yılmaz'), 'helper prompt must not contain raw person name');
+    assert.ok(!helperSawPrompt.includes('ahmet@ornekfirma.com.tr'), 'helper prompt must not contain raw email');
+    assert.ok(completionRes.completion.includes('ahmet@ornekfirma.com.tr'), 'helper completion must unmask back to real email');
+    assert.equal(privacy.vaults.get('chat-on', { reload: true }).snapshot().count, countBefore, 'ephemeral helper must NOT pollute persistent vault');
   } finally {
     host.dispose();
     fs.rmSync(home, { recursive: true, force: true });

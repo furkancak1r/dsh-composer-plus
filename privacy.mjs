@@ -352,13 +352,13 @@ const RE_SECRETS = [
 ];
 
 const RE_DB_NAME = /(?:Veritaban[ıiI]|Initial\s+Catalog|Database)\s*[:=]\s*([A-Za-z0-9_-]{3,40})/gi;
-const SAFE_DB_NAMES = new Set(['master', 'tempdb', 'model', 'msdb', 'test', 'demo', 'ztest-ornek', 'postgres', 'sqlite']);
+const SAFE_DB_NAMES = new Set(['master', 'tempdb', 'model', 'msdb', 'test', 'demo', 'db-ornek', 'postgres', 'sqlite']);
 
 // ── Tier B: Context-Activated ERP / SAP / Commercial Detectors ───────────────
 
 const RE_ERP_TRIGGER = new RegExp(
   '(?:' +
-  '\\b(?:SAP|OITM|ORDR|OWOR|OCRD|OINV|OPOR|RDR1|WOR1|INV1|ItemCode|ItemName|CardCode|CardName|DocNum|DocEntry|LicTradNum|TaxIdNum|Dscription|Promes|ZTEST-[A-Z0-9_-]+)\\b' +
+  '\\b(?:SAP|ERP|MES|MRP|OITM|ORDR|OWOR|OCRD|OINV|OPOR|RDR1|WOR1|INV1|ItemCode|ItemName|CardCode|CardName|DocNum|DocEntry|LicTradNum|TaxIdNum|Dscription)\\b' +
   '|\\bSELECT\\b[\\s\\S]{0,120}\\bFROM\\b' +
   '|(?:İş\\s*Emri|Üretim\\s*Emri|Sipariş\\s*No|Stok\\s*Kodu|Ürün\\s*Kodu|Ürün\\s*Tanımı|Malzeme\\s*Kodu|Malzeme\\s*Adı|Cari\\s*Kod|Cari\\s*Ad|Montaj\\s*Rota|Proje\\s*No|Proje\\s*Kodu)' +
   ')',
@@ -386,7 +386,7 @@ const RE_LABELED_CUSTOMER_CODE = /(?:Cari\s*Kodu|Müşteri\s*Kodu|CardCode)\s*[:
 const RE_ERP_ITEM_CODE = /\b[A-Z]{2,4}\d{2,4}\.[A-Z0-9]{4,14}\b/g;
 const RE_ERP_ORDER_CODE = /\b(?:SS\d{5,10}|(?:SO|PO|WO|IE|MO)-\d{4,10})\b/g;
 
-// Structured JSON key -> privacy label (covers SAP B1 / Promes / MSSQL MCP outputs)
+// Structured JSON key -> privacy label (covers SAP B1 / ERP / MSSQL MCP outputs)
 const JSON_FIELD_LABELS = {
   itemcode: 'PRODUCT_CODE',
   urunkodu: 'PRODUCT_CODE',
@@ -557,7 +557,7 @@ function isFakeLikeValue(label, raw) {
   if (label === 'CUSTOMER_CODE' && /^CRI-\d{4,}$/.test(s)) return true;
   if (label === 'ROUTE' && /^ROTA-\d+$/.test(s)) return true;
   if (label === 'SECRET' && /^REDACTED-KEY-\d+$/.test(s)) return true;
-  if (label === 'DB_NAME' && SAFE_DB_NAMES.has(low)) return true;
+  if (label === 'DB_NAME' && (SAFE_DB_NAMES.has(low) || /^db-ornek(?:-\d+)?$/.test(low))) return true;
   return false;
 }
 
@@ -741,9 +741,18 @@ export function detectPii(text, opts = {}) {
   }
 
   for (const m of input.matchAll(RE_LABELED_PERSON)) {
-    const name = m[1];
-    if (!name) continue;
-    const st = m.index + m[0].indexOf(name);
+    const rawName = m[1];
+    if (!rawName) continue;
+    // Take only leading capitalized words that aren't common non-PII words (guards against `'i'` swallowing lowercase prose).
+    const allWords = rawName.trim().split(/\s+/);
+    const kept = [];
+    for (const w of allWords) {
+      if (!w || !isUpperCh(w[0]) || COMMON_NON_PII.has(trLower(w))) break;
+      kept.push(w);
+    }
+    if (kept.length < 2) continue;
+    const name = kept.join(' ');
+    const st = m.index + m[0].indexOf(rawName);
     push(st, st + name.length, 'PERSON', name, 'rule');
   }
 
@@ -930,10 +939,11 @@ export class PrivacyVault {
     this._forward = new Map(); // normKey -> { label, original, fake }
     this._reverse = new Map(); // trLower(fake) -> original
     this._usedFakes = new Set();
-    this._counters = {};
+    this._counters = Object.create(null);
     this._excludes = new Set();
     this._includes = new Set();
     this._mtimeMs = 0;
+    this._size = 0;
     if (this.filePath) this.load();
   }
 
@@ -947,7 +957,7 @@ export class PrivacyVault {
     this._forward.clear();
     this._reverse.clear();
     this._usedFakes.clear();
-    this._counters = { ...(data.counters || {}) };
+    this._counters = Object.assign(Object.create(null), data.counters || {});
     this._excludes = new Set((data.excludes || []).map((e) => trLower(e)));
     this._includes = new Set(data.includes || []);
     for (const [k, entry] of Object.entries(data.forward || {})) {
@@ -985,45 +995,83 @@ export class PrivacyVault {
     if (!this.filePath) return false;
     try {
       const st = fs.statSync(this.filePath);
-      if (st.mtimeMs === this._mtimeMs && this._forward.size + this._reverse.size > 0) return false;
+      if (st.mtimeMs === this._mtimeMs && st.size === this._size && this._forward.size + this._reverse.size > 0) return false;
       const raw = fs.readFileSync(this.filePath, 'utf8');
       const parsed = JSON.parse(raw);
       this._applyState(parsed);
       this._mtimeMs = st.mtimeMs;
+      this._size = st.size;
       return true;
     } catch {
       return false;
     }
   }
 
-  save() {
+  _mergeDiskState(disk) {
+    if (!disk || typeof disk !== 'object') return;
+    for (const ex of disk.excludes || []) {
+      const low = trLower(ex);
+      if (low) this._excludes.add(low);
+    }
+    for (const [k, entry] of Object.entries(disk.forward || {})) {
+      if (!entry?.original || !entry?.fake || this._forward.has(k)) continue;
+      if (this._excludes.has(trLower(entry.original.trim()))) continue;
+      this._forward.set(k, { label: entry.label || 'CUSTOM', original: entry.original, fake: entry.fake });
+      this._usedFakes.add(trLower(entry.fake));
+    }
+    for (const [k, orig] of Object.entries(disk.reverse || {})) {
+      if (!k || !orig || this._reverse.has(k)) continue;
+      if (this._excludes.has(trLower(orig.trim()))) continue;
+      this._reverse.set(k, orig);
+    }
+    for (const f of disk.usedFakes || []) {
+      if (f) this._usedFakes.add(f);
+    }
+    for (const [k, val] of Object.entries(disk.counters || {})) {
+      if (Number.isSafeInteger(val) && val > (this._counters[k] || 0)) this._counters[k] = val;
+    }
+  }
+
+  save({ merge = true } = {}) {
     if (!this.filePath) return;
     const dir = path.dirname(this.filePath);
     fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
     try { fs.chmodSync(dir, 0o700); } catch {}
+    if (merge) {
+      try {
+        const st = fs.statSync(this.filePath);
+        if (st.mtimeMs !== this._mtimeMs || st.size !== this._size) {
+          this._mergeDiskState(JSON.parse(fs.readFileSync(this.filePath, 'utf8')));
+        }
+      } catch {}
+    }
     const tmp = `${this.filePath}.tmp.${process.pid}.${Math.random().toString(36).slice(2, 8)}`;
     const body = JSON.stringify(this.toJSON(), null, 2);
     fs.writeFileSync(tmp, body, { encoding: 'utf8', mode: 0o600 });
     fs.renameSync(tmp, this.filePath);
     try { fs.chmodSync(this.filePath, 0o600); } catch {}
-    try { this._mtimeMs = fs.statSync(this.filePath).mtimeMs; } catch {}
+    try {
+      const st = fs.statSync(this.filePath);
+      this._mtimeMs = st.mtimeMs;
+      this._size = st.size;
+    } catch {}
   }
 
   clear() {
     this._forward.clear();
     this._reverse.clear();
     this._usedFakes.clear();
-    this._counters = {};
+    this._counters = Object.create(null);
     this._excludes.clear();
     this._includes.clear();
-    if (this.filePath) this.save();
+    if (this.filePath) this.save({ merge: false });
   }
 
   deleteFile() {
     this._forward.clear();
     this._reverse.clear();
     this._usedFakes.clear();
-    this._counters = {};
+    this._counters = Object.create(null);
     this._excludes.clear();
     this._includes.clear();
     if (!this.filePath) return;
@@ -1034,15 +1082,37 @@ export class PrivacyVault {
     const norm = trLower(String(term || '').trim());
     if (!norm) return false;
     this._excludes.add(norm);
-    this._includes.delete(term);
-    // Remove matching entries so excluded term is no longer masked or rewritten
+    // Case-insensitive removal from _includes
+    for (const item of [...this._includes]) {
+      if (trLower(item) === norm) this._includes.delete(item);
+    }
+    const normParts = new Set(norm.split(/\s+/).filter((p) => p.length >= 2));
+    const normDigits = norm.replace(/\D/g, '');
+    const removedFakes = new Set();
+    // Remove exact match AND derivative PERSON_PART / ORG / normalized entries
     for (const [k, entry] of [...this._forward.entries()]) {
-      if (trLower(entry.original.trim()) === norm) {
+      const origLow = trLower(entry.original.trim());
+      const origDigits = origLow.replace(/\D/g, '');
+      const isDirect = origLow === norm || (normDigits.length >= 7 && origDigits === normDigits);
+      const isPersonPart = k.startsWith('PERSON_PART:') && normParts.has(origLow);
+      if (isDirect || isPersonPart) {
         this._forward.delete(k);
+        removedFakes.add(trLower(entry.fake));
         this._reverse.delete(trLower(entry.fake));
       }
     }
-    this.save();
+    // Remove derivative reverse entries (initials like "K. Aydın", ORG short names, compact IBAN/card/phone)
+    for (const [fakeLow, orig] of [...this._reverse.entries()]) {
+      const origLow = trLower(orig.trim());
+      const origDigits = origLow.replace(/\D/g, '');
+      const isDirect = origLow === norm || (normDigits.length >= 7 && origDigits === normDigits);
+      const isDerivedPart = normParts.has(origLow) || removedFakes.has(fakeLow);
+      const isInitial = /^[a-zçğıöşü]\.\s+(.+)$/.exec(origLow);
+      if (isDirect || isDerivedPart || (isInitial && normParts.has(isInitial[1]))) {
+        this._reverse.delete(fakeLow);
+      }
+    }
+    this.save({ merge: false });
     return true;
   }
 
@@ -1050,7 +1120,7 @@ export class PrivacyVault {
     const norm = trLower(String(term || '').trim());
     if (!norm) return false;
     const removed = this._excludes.delete(norm);
-    if (removed) this.save();
+    if (removed) this.save({ merge: false });
     return removed;
   }
 
@@ -1059,7 +1129,7 @@ export class PrivacyVault {
     if (raw.length < 2) return false;
     this._excludes.delete(trLower(raw));
     this._includes.add(raw);
-    this.save();
+    this.save({ merge: false });
     return true;
   }
 
@@ -1075,12 +1145,13 @@ export class PrivacyVault {
         }
       }
     }
-    if (removed) this.save();
+    if (removed) this.save({ merge: false });
     return removed;
   }
 
   _nextCount(key) {
-    this._counters[key] = (this._counters[key] || 0) + 1;
+    const cur = Object.hasOwn(this._counters, key) ? this._counters[key] : 0;
+    this._counters[key] = cur + 1;
     return this._counters[key];
   }
 
@@ -1311,7 +1382,7 @@ export class PrivacyVault {
       fake = `CRI-${1000 + this._nextCount('CUSTOMER_CODE')}`;
     } else if (span.label === 'DB_NAME') {
       const idx = this._nextCount('DB_NAME');
-      fake = idx === 1 ? 'ZTEST-ORNEK' : `ZTEST-ORNEK-${idx}`;
+      fake = idx === 1 ? 'DB-ORNEK' : `DB-ORNEK-${idx}`;
     } else if (span.label === 'SECRET') {
       fake = `REDACTED-KEY-${1000 + this._nextCount('SECRET')}`;
     } else if (span.label === 'CUSTOM') {
@@ -1362,6 +1433,7 @@ export class PrivacyVault {
   mask(text, opts = {}) {
     const input = String(text ?? '');
     if (!input) return { maskedText: input, mappings: [], usedBusiness: false };
+    if (this.filePath && !opts.noSave) this.load();
     const excludeList = [...this._excludes, ...(opts.excludes || [])];
     const includeList = [...this._includes, ...(opts.includes || [])];
     const knownFakes = new Set([...this._usedFakes, ...this._reverse.keys()]);
@@ -1452,9 +1524,10 @@ export class PrivacyVault {
 }
 
 export class VaultManager {
-  constructor(vaultDir) {
+  constructor(vaultDir, maxCache = 200) {
     this.vaultDir = vaultDir;
-    this._cache = new Map(); // rootSessionId -> PrivacyVault
+    this.maxCache = maxCache;
+    this._cache = new Map(); // rootSessionId -> PrivacyVault (LRU order)
     this._parentMap = new Map(); // childSessionId -> rootSessionId
   }
 
@@ -1462,6 +1535,10 @@ export class VaultManager {
     if (!childSessionId || !parentSessionId || childSessionId === parentSessionId) return;
     const root = this.resolveRoot(parentSessionId);
     this._parentMap.set(childSessionId, root);
+    if (this._parentMap.size > this.maxCache * 4) {
+      const oldest = this._parentMap.keys().next().value;
+      if (oldest !== undefined) this._parentMap.delete(oldest);
+    }
   }
 
   resolveRoot(sessionId) {
@@ -1485,8 +1562,14 @@ export class VaultManager {
     if (!v) {
       v = new PrivacyVault(this.vaultPath(root), root);
       this._cache.set(root, v);
-    } else if (reload) {
-      v.load();
+      if (this._cache.size > this.maxCache) {
+        const oldest = this._cache.keys().next().value;
+        if (oldest !== undefined) this._cache.delete(oldest);
+      }
+    } else {
+      this._cache.delete(root);
+      this._cache.set(root, v);
+      if (reload) v.load();
     }
     return v;
   }

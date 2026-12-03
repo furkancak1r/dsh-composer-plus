@@ -117,3 +117,84 @@ test('MCP wrapper blocks unmasked images in fail-closed mode and proxies bidirec
   assert.ok(cMsg.result.content[0].text.includes(fake));
   assert.ok(!cMsg.result.content[0].text.includes('Test Şirket'));
 });
+
+test('MCP wrapper masks resources/read, prompts/get, resource_link, error text, and blocks binary blobs + malformed JSON in fail-closed', async () => {
+  const vault = new PrivacyVault();
+
+  // 1. resources/read -> result.contents text masked, binary blob blocked
+  const resRead = transformMcpOutbound({
+    jsonrpc: '2.0',
+    id: 11,
+    result: {
+      contents: [{ uri: 'erp://items/1', text: '{"ItemCode":"XX11.44556677","E_Mail":"satis@ornekfirma.com.tr"}' }],
+    },
+  }, vault, { failClosed: true });
+  assert.ok(!resRead.result.contents[0].text.includes('XX11.44556677'));
+  assert.ok(!resRead.result.contents[0].text.includes('satis@ornekfirma.com.tr'));
+
+  const resBlob = transformMcpOutbound({
+    jsonrpc: '2.0',
+    id: 12,
+    result: {
+      contents: [{ uri: 'erp://pdf/1', blob: 'JVBERi0xLjQ=' }],
+    },
+  }, vault, { failClosed: true });
+  assert.equal(resBlob.error?.code, -32099);
+
+  // 2. prompts/get -> result.messages masked; audio blocked
+  const promptRes = transformMcpOutbound({
+    jsonrpc: '2.0',
+    id: 13,
+    result: {
+      messages: [
+        { role: 'user', content: { type: 'text', text: 'TCKN 10000000146 için kontrol et.' } },
+      ],
+    },
+  }, vault, { failClosed: true });
+  assert.ok(!promptRes.result.messages[0].content.text.includes('10000000146'));
+
+  const audioRes = transformMcpOutbound({
+    jsonrpc: '2.0',
+    id: 14,
+    result: { content: [{ type: 'audio', data: 'RAW_AUDIO', mimeType: 'audio/wav' }] },
+  }, vault, { failClosed: true });
+  assert.equal(audioRes.error?.code, -32099);
+
+  // 3. resource_link and msg.error masked
+  const linkRes = transformMcpOutbound({
+    jsonrpc: '2.0',
+    id: 15,
+    result: {
+      content: [{ type: 'resource_link', name: 'ahmet@ornekfirma.com.tr', description: 'TCKN 10000000146' }],
+    },
+  }, vault, { failClosed: true });
+  assert.ok(!linkRes.result.content[0].name.includes('ahmet@ornekfirma.com.tr'));
+  assert.ok(!linkRes.result.content[0].description.includes('10000000146'));
+
+  const errRes = transformMcpOutbound({
+    jsonrpc: '2.0',
+    id: 16,
+    error: { code: -32000, message: 'Failed for TCKN 10000000146' },
+  }, vault, { failClosed: true });
+  assert.ok(!errRes.error.message.includes('10000000146'));
+
+  // 4. Malformed JSON on clientIn is rejected with -32700 in fail-closed mode (never forwarded raw!)
+  const clientIn = new PassThrough();
+  const clientOut = new PassThrough();
+  const serverIn = new PassThrough();
+  const serverOut = new PassThrough();
+  wireMcpProxy({ clientIn, clientOut, serverIn, serverOut, vault, failClosed: true });
+
+  const serverGot = [];
+  serverIn.setEncoding('utf8');
+  serverIn.on('data', (d) => serverGot.push(d));
+  const clientGot = [];
+  clientOut.setEncoding('utf8');
+  clientOut.on('data', (d) => clientGot.push(d));
+
+  clientIn.write('{not valid json\n');
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(serverGot.join(''), '', 'malformed JSON must NOT be forwarded raw to server');
+  const parseErr = JSON.parse(clientGot.join('').trim());
+  assert.equal(parseErr.error?.code, -32700);
+});
