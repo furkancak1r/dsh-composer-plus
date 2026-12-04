@@ -2944,7 +2944,7 @@
     "privacy.preview.empty": "Aucun élément ne sera masqué.",
     "privacy.preview.exclude": "Exclure",
     "privacy.preview.send": "Envoyer masqué",
-    "privacy.preview.sendPlain": "Envoyer tel quel",
+    "privacy.preview.sendPlain": "Envoyer sans masquage",
     "privacy.preview.cancel": "Annuler",
     "privacy.preview.cancelled": "Envoi annulé.",
     "privacy.blocked": "Bloqué par le Bouclier de confidentialité (mode strict) : rien n’a été envoyé.",

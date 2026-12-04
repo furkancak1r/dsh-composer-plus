@@ -932,17 +932,24 @@ export function hasHardPiiLeak(text, { knownFakes = new Set(), excludes = [] } =
       }
     }
   }
+  const safeIbanRanges = [];
   if (RE_IBAN_HINT.test(input)) {
     for (const m of input.matchAll(RE_IBAN)) {
       const raw = m[0].replace(/ +$/, '');
-      if (isValidIban(raw) && ok(raw) && ok(raw.replace(/\s+/g, ''))) return { label: 'IBAN', sample: `${raw.slice(0, 6)}...` };
+      if (isValidIban(raw)) {
+        if (ok(raw) && ok(raw.replace(/\s+/g, ''))) return { label: 'IBAN', sample: `${raw.slice(0, 6)}...` };
+        safeIbanRanges.push([m.index, m.index + raw.length]);
+      }
     }
   }
+  const inSafeIban = (start, end) => safeIbanRanges.some(([s, e]) => start >= s && end <= e);
   if (RE_DIGITS4_HINT.test(input)) {
     for (const m of input.matchAll(RE_CARD)) {
+      if (inSafeIban(m.index, m.index + m[0].length)) continue;
       if (isValidLuhn(m[0]) && ok(m[0]) && ok(m[0].replace(/[\s-]+/g, ''))) return { label: 'CARD', sample: `${m[0].slice(0, 4)}...` };
     }
     for (const m of input.matchAll(RE_DIGITS_11)) {
+      if (inSafeIban(m.index, m.index + m[0].length)) continue;
       if (isValidTckn(m[0]) && ok(m[0])) return { label: 'TCKN', sample: `${m[0].slice(0, 3)}...` };
     }
   }
