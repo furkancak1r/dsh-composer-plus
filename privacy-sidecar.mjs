@@ -51,6 +51,8 @@ export class PrivacySidecar {
     this.args = Array.isArray(opts.args) ? opts.args : null;
     this.requestTimeoutMs = Number(opts.requestTimeoutMs) || 15000;
     this.imageTimeoutMs = Number(opts.imageTimeoutMs) || 45000;
+    this.idleTimeoutMs = opts.idleTimeoutMs !== undefined ? Math.max(0, Number(opts.idleTimeoutMs) || 0) : 5 * 60 * 1000;
+    this.maxQueue = Number(opts.maxQueue) || 64;
     this.eager = Boolean(opts.eager);
     this._spawn = opts.spawn || spawn;
 
@@ -58,6 +60,8 @@ export class PrivacySidecar {
     this._buf = '';
     this._nextId = 1;
     this._pending = new Map(); // id -> { resolve, reject, timer }
+    this._queue = []; // FIFO queue so timeouts start when dispatched to the worker
+    this._idleTimer = null;
     this._stderr = [];
     this._healthy = false;
     this._lastHealth = null;
@@ -71,8 +75,31 @@ export class PrivacySidecar {
     if (opts.workerPath !== undefined) this.workerPath = safePath(opts.workerPath) || DEFAULT_WORKER_PATH;
     if (opts.command !== undefined) this.command = safePath(opts.command);
     if (opts.args !== undefined) this.args = Array.isArray(opts.args) ? opts.args : null;
+    if (opts.idleTimeoutMs !== undefined) {
+      this.idleTimeoutMs = Math.max(0, Number(opts.idleTimeoutMs) || 0);
+      if (this._proc && this._pending.size === 0 && this._queue.length === 0) this._armIdleTimer();
+    }
     const next = `${this.pythonBin}|${this.modelDir}|${this.workerPath}|${this.command}`;
     if (prev !== next && this._proc) this.dispose();
+  }
+
+  _clearIdleTimer() {
+    if (this._idleTimer !== null) {
+      clearTimeout(this._idleTimer);
+      this._idleTimer = null;
+    }
+  }
+
+  _armIdleTimer() {
+    this._clearIdleTimer();
+    if (!this._proc || this.idleTimeoutMs <= 0 || this._pending.size > 0 || this._queue.length > 0) return;
+    this._idleTimer = setTimeout(() => {
+      this._idleTimer = null;
+      if (this._pending.size === 0 && this._queue.length === 0 && this._proc) {
+        this.dispose('Sidecar idle sleep');
+      }
+    }, this.idleTimeoutMs);
+    if (typeof this._idleTimer.unref === 'function') this._idleTimer.unref();
   }
 
   _resolvedLaunch() {
@@ -126,7 +153,24 @@ export class PrivacySidecar {
 
     this._buf = '';
     this._lastError = '';
-    const env = { ...process.env, PYTHONUNBUFFERED: '1' };
+    // Only what Python needs: no API keys or tokens of the dsh process, no network model downloads,
+    // and capped BLAS/OpenMP/ONNX threads so background NER/OCR never starves macOS UI across 16 active chats.
+    const env = {
+      PYTHONUNBUFFERED: '1',
+      HF_HUB_OFFLINE: '1',
+      TRANSFORMERS_OFFLINE: '1',
+      HF_DATASETS_OFFLINE: '1',
+      OMP_NUM_THREADS: '2',
+      OPENBLAS_NUM_THREADS: '2',
+      MKL_NUM_THREADS: '2',
+      VECLIB_MAXIMUM_THREADS: '2',
+      NUMEXPR_NUM_THREADS: '2',
+      ORT_INTRA_OP_NUM_THREADS: '2',
+      ORT_INTER_OP_NUM_THREADS: '1',
+    };
+    for (const key of ['PATH', 'HOME', 'LANG', 'LC_ALL', 'TMPDIR', 'SYSTEMROOT', 'TEMP', 'TMP']) {
+      if (typeof process.env[key] === 'string') env[key] = process.env[key];
+    }
     if (launch.modelDir) env.DSH_PRIVACY_MODEL_DIR = launch.modelDir;
 
     const child = this._spawn(launch.cmd, launch.args, {
@@ -196,9 +240,11 @@ export class PrivacySidecar {
     } else {
       entry.resolve(msg.result ?? msg);
     }
+    this._drainQueue();
   }
 
   _handleExit(reason) {
+    this._clearIdleTimer();
     this._proc = null;
     this._healthy = false;
     this._lastError = reason;
@@ -207,36 +253,61 @@ export class PrivacySidecar {
       entry.reject(new Error(reason));
       this._pending.delete(id);
     }
+    while (this._queue.length) {
+      this._queue.shift().reject(new Error(reason));
+    }
+  }
+
+  _drainQueue() {
+    if (this._pending.size > 0) return;
+    if (this._queue.length === 0) {
+      this._armIdleTimer();
+      return;
+    }
+    this._clearIdleTimer();
+    const job = this._queue.shift();
+    const started = this.start();
+    if (!started.ok) {
+      job.reject(new Error(started.error || 'Sidecar unavailable'));
+      this._drainQueue();
+      return;
+    }
+    if (!this._proc || !this._proc.stdin || this._proc.stdin.destroyed) {
+      job.reject(new Error('Sidecar stdin unavailable'));
+      this._drainQueue();
+      return;
+    }
+    const id = this._nextId++;
+    const payload = `${JSON.stringify({ id, method: job.method, params: job.params })}\n`;
+    const timer = setTimeout(() => {
+      this._pending.delete(id);
+      const errMsg = `Sidecar timeout on ${job.method} after ${job.timeoutMs}ms`;
+      // Recycle wedged single-threaded worker so subsequent calls don't queue behind a hung request.
+      this.dispose(errMsg);
+      this._lastError = errMsg;
+      job.reject(new Error(errMsg));
+    }, job.timeoutMs);
+    if (typeof timer.unref === 'function') timer.unref();
+    this._pending.set(id, { resolve: job.resolve, reject: job.reject, timer });
+    try {
+      this._proc.stdin.write(payload, 'utf8');
+    } catch (err) {
+      clearTimeout(timer);
+      this._pending.delete(id);
+      this._healthy = false;
+      this._lastError = `Sidecar write failed: ${err?.message || err}`;
+      job.reject(new Error(this._lastError));
+      this._drainQueue();
+    }
   }
 
   request(method, params = {}, timeoutMs = this.requestTimeoutMs) {
-    const started = this.start();
-    if (!started.ok) return Promise.reject(new Error(started.error || 'Sidecar unavailable'));
-    if (!this._proc || !this._proc.stdin || this._proc.stdin.destroyed) {
-      return Promise.reject(new Error('Sidecar stdin unavailable'));
+    if (this._queue.length >= this.maxQueue) {
+      return Promise.reject(new Error('Sidecar request queue is full'));
     }
-    const id = this._nextId++;
-    const payload = `${JSON.stringify({ id, method, params })}\n`;
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => {
-        this._pending.delete(id);
-        const errMsg = `Sidecar timeout on ${method} after ${timeoutMs}ms`;
-        // Recycle wedged single-threaded worker so subsequent calls don't queue behind a hung request.
-        this.dispose(errMsg);
-        this._lastError = errMsg;
-        reject(new Error(errMsg));
-      }, timeoutMs);
-      if (typeof timer.unref === 'function') timer.unref();
-      this._pending.set(id, { resolve, reject, timer });
-      try {
-        this._proc.stdin.write(payload, 'utf8');
-      } catch (err) {
-        clearTimeout(timer);
-        this._pending.delete(id);
-        this._healthy = false;
-        this._lastError = `Sidecar write failed: ${err?.message || err}`;
-        reject(new Error(this._lastError));
-      }
+      this._queue.push({ method, params, timeoutMs, resolve, reject });
+      this._drainQueue();
     });
   }
 
@@ -278,6 +349,7 @@ export class PrivacySidecar {
   }
 
   dispose(reason = 'Sidecar disposed') {
+    this._clearIdleTimer();
     const proc = this._proc;
     this._proc = null;
     this._healthy = false;
@@ -286,6 +358,9 @@ export class PrivacySidecar {
       clearTimeout(entry.timer);
       entry.reject(new Error(reason));
       this._pending.delete(id);
+    }
+    while (this._queue.length) {
+      this._queue.shift().reject(new Error(reason));
     }
     if (!proc) return;
     try { proc.stdin?.end(); } catch {}

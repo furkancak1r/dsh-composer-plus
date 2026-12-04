@@ -10,12 +10,25 @@ from __future__ import annotations
 import argparse
 import base64
 import contextlib
+import gc
 import json
 import os
 import sys
 import tempfile
 from pathlib import Path
 from typing import Any
+
+# Cap BLAS/OpenMP/ONNX thread pools before importing ML libs so OCR/NER never saturates all CPU cores.
+for _env_k, _env_v in (
+    ("OMP_NUM_THREADS", "2"),
+    ("OPENBLAS_NUM_THREADS", "2"),
+    ("MKL_NUM_THREADS", "2"),
+    ("VECLIB_MAXIMUM_THREADS", "2"),
+    ("NUMEXPR_NUM_THREADS", "2"),
+    ("ORT_INTRA_OP_NUM_THREADS", "2"),
+    ("ORT_INTER_OP_NUM_THREADS", "1"),
+):
+    os.environ.setdefault(_env_k, _env_v)
 
 
 _TR_LOWER_MAP = str.maketrans({"I": "ı", "İ": "i", "Ç": "ç", "Ğ": "ğ", "Ö": "ö", "Ş": "ş", "Ü": "ü"})
@@ -66,8 +79,16 @@ class PrivacyWorker:
             return self.ner
         if self._ner_cls is None:
             raise RuntimeError(self._load_error or "NER module not available")
+        # Offline only: a missing local model is an error, never a download (model_dir=None could fetch one).
+        if not self._ft_dir.exists():
+            raise RuntimeError(f"Local NER model folder not found: {self._ft_dir}")
         with contextlib.redirect_stdout(sys.stderr):
-            self.ner = self._ner_cls(model_dir=self._ft_dir if self._ft_dir.exists() else None)
+            try:
+                import torch
+                torch.set_num_threads(2)
+            except Exception:
+                pass
+            self.ner = self._ner_cls(model_dir=self._ft_dir)
         return self.ner
 
     def _ensure_ocr(self):
@@ -174,13 +195,23 @@ class PrivacyWorker:
 
         raw_bytes = base64.b64decode(b64)
         ext = _MIME_EXT.get(str(params.get("mimeType") or "").lower().split(";")[0].strip(), ".png")
-        with tempfile.TemporaryDirectory(prefix="dsh-privacy-img-") as tmpdir:
-            in_path = Path(tmpdir) / f"in{ext}"
-            out_path = Path(tmpdir) / "out.png"
-            in_path.write_bytes(raw_bytes)
-            with contextlib.redirect_stdout(sys.stderr):
-                _, redactions, warnings, elapsed_ms = masker.mask_image(in_path, out_path, session=session)
-            masked_bytes = out_path.read_bytes()
+        try:
+            with tempfile.TemporaryDirectory(prefix="dsh-privacy-img-") as tmpdir:
+                in_path = Path(tmpdir) / f"in{ext}"
+                out_path = Path(tmpdir) / "out.png"
+                in_path.write_bytes(raw_bytes)
+                with contextlib.redirect_stdout(sys.stderr):
+                    _, redactions, warnings, elapsed_ms = masker.mask_image(in_path, out_path, session=session)
+                masked_bytes = out_path.read_bytes()
+        finally:
+            # Release decoded full-resolution screenshot arrays & MPS cache right away so RAM stays flat.
+            gc.collect()
+            try:
+                import torch
+                if hasattr(torch, "mps") and torch.mps.is_available():
+                    torch.mps.empty_cache()
+            except Exception:
+                pass
 
         mappings = [
             {
@@ -215,6 +246,11 @@ class PrivacyWorker:
 
 
 def main() -> int:
+    # Lower OS scheduling priority so interactive macOS UI & dsh always beat background NER/OCR.
+    try:
+        os.nice(10)
+    except OSError:
+        pass
     # Reserve real fd 1 for NDJSON JSON-RPC and redirect OS fd 1 -> fd 2 so C/C++ libraries
     # (PyTorch/ONNXRuntime/RapidOCR/OpenMP) can never corrupt the protocol pipe.
     proto_fd = os.dup(1)

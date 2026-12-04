@@ -417,6 +417,52 @@ describe('Privacy shield client half', () => {
     }
   });
 
+  it('syncPrivacyFlowDom skips unchanged nodes in O(1) and handles 500-message streaming without full-chat rescans', () => {
+    const kids = [];
+    for (let i = 0; i < 500; i++) {
+      kids.push(makeEl('p', {}, [
+        makeText(`Mesaj #${i}: normal teknik metin satırı.`),
+        makeText(i % 5 === 0 ? `Kemal Aydın siparişi PR-${1000 + (i % 10)}` : `Sade satır ${i}`),
+      ]));
+    }
+    const flow = makeEl('div', { 'data-chat-flow': '' }, kids);
+    const originals = new WeakMap();
+    const cleanState = new WeakMap();
+    const baseMatcher = compilePrivacyUnmask([
+      ['kemal aydın', 'Ahmet Yılmaz'],
+      ...Array.from({ length: 10 }, (_, k) => [`PR-${1000 + k}`, `XX11.99000${k}`]),
+    ]);
+    let replaceCalls = 0;
+    const countedMatcher = {
+      replace(txt) {
+        replaceCalls++;
+        return baseMatcher.replace(txt);
+      },
+    };
+
+    // 1. Initial mount sweeps all 1,000 text nodes once
+    syncPrivacyFlowDom(flow, originals, countedMatcher, true, cleanState);
+    assert.equal(replaceCalls, 1000);
+    assert.equal(kids[0].kids[1].nodeValue, 'Ahmet Yılmaz siparişi XX11.990000');
+
+    // 2. Repeated full sweep on unchanged chat runs ZERO regex replacements (O(1) WeakMap skip)
+    replaceCalls = 0;
+    syncPrivacyFlowDom(flow, originals, countedMatcher, true, cleanState);
+    assert.equal(replaceCalls, 0, 'unchanged nodes must skip regex in O(1)');
+
+    // 3. Streaming 200 token updates into ONLY the last text node touches ONLY that 1 node
+    const lastText = kids[499].kids[0];
+    const t0 = performance.now();
+    for (let tok = 0; tok < 200; tok++) {
+      lastText.nodeValue = `Akış cevabı token ${tok}: Kemal Aydın ve PR-1003 hazır.`;
+      syncPrivacyFlowDom(lastText, originals, countedMatcher, true, cleanState);
+    }
+    const streamMs = performance.now() - t0;
+    assert.equal(replaceCalls, 200, 'incremental dirty-node sync touches only the 1 streaming node');
+    assert.equal(lastText.nodeValue, 'Akış cevabı token 199: Ahmet Yılmaz ve XX11.990003 hazır.');
+    assert.ok(streamMs < 150, `200 streaming token unmasks took ${streamMs.toFixed(1)}ms (budget 150ms)`);
+  });
+
   it('syncPrivacyFlowDom unmasks chat flow, skips composer/privacy-bar, and reverts cleanly on rawView or disable', () => {
     const msgText = makeText("Kemal Aydın'ın siparişi PR-882104");
     const composerText = makeText('Kemal Aydın taslak');

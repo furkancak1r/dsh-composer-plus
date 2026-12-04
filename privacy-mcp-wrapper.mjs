@@ -2,7 +2,7 @@
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { PrivacyVault, safeSessionKey } from './privacy.mjs';
+import { PrivacyVault, safeSessionKey, unmaskWithPairs } from './privacy.mjs';
 
 function mapStringsDeep(value, fn) {
   if (typeof value === 'string') return fn(value);
@@ -23,7 +23,11 @@ export function transformMcpInbound(msg, vault) {
   vault.load();
   const nextParams = { ...msg.params };
   if (nextParams.arguments !== undefined) {
-    nextParams.arguments = mapStringsDeep(nextParams.arguments, (s) => vault.unmask(s));
+    // ponytail: only whole fakes with a digit or several words (codes, mails, IBANs, full names) go back to real values
+    // in arguments; a one-word fake ("Kara", "Ocak") is also an ordinary word, and an SQL write must not get a real
+    // surname from it. Limit: a query on a first name alone keeps the fake.
+    const pairs = vault.snapshot().reverse.filter(([fake]) => /\d|\s/.test(String(fake).trim()));
+    nextParams.arguments = mapStringsDeep(nextParams.arguments, (s) => unmaskWithPairs(s, pairs));
   }
   return { ...msg, params: nextParams };
 }

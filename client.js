@@ -12970,9 +12970,10 @@ a.cpi-btn{text-decoration:none;color:var(--dsw-alias-state-business-primary,#3b6
       const branches = [];
       const lookup = new Map();
       for (const [fakeLow, orig] of items) {
-        const ci = privacyTrCiRegex(fakeLow);
         const isAlphaWord = /^[a-zçğıöşü]+$/.test(fakeLow);
         const isAlphaPhrase = /^[a-zçğıöşü ]+$/.test(fakeLow);
+        // Same rule as privacy.mjs unmaskWithPairs: a word fake ("kara") is a name only with a capital first letter.
+        const ci = isAlphaWord || isAlphaPhrase ? privacyTrUpper(fakeLow[0]).replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + privacyTrCiRegex(fakeLow.slice(1)) : privacyTrCiRegex(fakeLow);
         lookup.set(fakeLow, { orig, applyCase: isAlphaWord || isAlphaPhrase });
         if (isAlphaWord) branches.push(`(?<![A-Za-zÇĞİÖŞÜçğıöşü])${ci}${PRIVACY_SUFFIX_TAIL}`);
         else branches.push(`(?<![A-Za-z0-9ÇĞİÖŞÜçğıöşü])${ci}(?![A-Za-z0-9ÇĞİÖŞÜçğıöşü])`);
@@ -13203,6 +13204,7 @@ a.cpi-btn{text-decoration:none;color:var(--dsw-alias-state-business-primary,#3b6
     }
     function walkPrivacyTextNodes(root, fn) {
       if (!root) return;
+      if (root.nodeType === 3) { fn(root); return; }
       if (typeof document !== 'undefined' && typeof document.createTreeWalker === 'function') {
         const walker = document.createTreeWalker(root, 4);
         for (let n = walker.nextNode(); n !== null; n = walker.nextNode()) fn(n);
@@ -13216,28 +13218,36 @@ a.cpi-btn{text-decoration:none;color:var(--dsw-alias-state-business-primary,#3b6
       };
       visit(root);
     }
-    /** Apply or revert live DOM unmasking on a chat flow element using a WeakMap of original masked strings. */
-    function syncPrivacyFlowDom(flow, originals, matcher, showReal) {
+    /** Apply or revert live DOM unmasking on a chat flow (or dirty subtree/Text node) with O(1) skip for unchanged nodes. */
+    function syncPrivacyFlowDom(flow, originals, matcher, showReal, cleanState = null) {
       if (!flow) return;
       walkPrivacyTextNodes(flow, (node) => {
         if (privacySkipElement(node.parentElement)) return;
         const rec = originals.get(node);
         const cur = String(node.nodeValue ?? '');
         if (!showReal || matcher === null) {
+          cleanState?.delete(node);
           if (rec !== undefined && cur === rec.unmasked) {
             node.nodeValue = rec.raw;
             originals.delete(node);
           }
           return;
         }
+        if (rec !== undefined && cur === rec.unmasked && rec.matcher === matcher) return;
+        const clean = cleanState?.get(node);
+        if (clean !== undefined && clean.matcher === matcher && clean.text === cur) return;
         const base = rec !== undefined && cur === rec.unmasked ? rec.raw : cur;
         const next = matcher.replace(base);
         if (next !== base) {
-          originals.set(node, { raw: base, unmasked: next });
+          cleanState?.delete(node);
+          originals.set(node, { raw: base, unmasked: next, matcher });
           if (cur !== next) node.nodeValue = next;
-        } else if (rec !== undefined && cur === rec.unmasked) {
-          node.nodeValue = base;
-          originals.delete(node);
+        } else {
+          if (rec !== undefined && cur === rec.unmasked) {
+            node.nodeValue = base;
+            originals.delete(node);
+          }
+          cleanState?.set(node, { matcher, text: base });
         }
       });
     }
@@ -13289,6 +13299,8 @@ a.cpi-btn{text-decoration:none;color:var(--dsw-alias-state-business-primary,#3b6
       const activeFlowRef = React.useRef(null);
       const originalsRef = React.useRef(null);
       if (originalsRef.current === null) originalsRef.current = new WeakMap();
+      const cleanStateRef = React.useRef(null);
+      if (cleanStateRef.current === null) cleanStateRef.current = new WeakMap();
       const wasRunning = React.useRef(running);
       const subagent = isSubagent?.(sessionId) === true;
 
@@ -13309,16 +13321,19 @@ a.cpi-btn{text-decoration:none;color:var(--dsw-alias-state-business-primary,#3b6
 
       const reversePairs = state.vault?.reverse;
       const showReal = !state.off && !state.rawView && Array.isArray(reversePairs) && reversePairs.length > 0;
-      const matcher = React.useMemo(() => (showReal ? compilePrivacyUnmask(reversePairs) : null), [showReal, reversePairs]);
+      // Stable content signature so chats.read() refreshes with identical pairs never recompile the RegExp or rescan DOM.
+      const reverseKey = showReal ? reversePairs.map(([f, o]) => `${f}\0${o}`).join('\u0001') : '';
+      const matcher = React.useMemo(() => (showReal ? compilePrivacyUnmask(reversePairs) : null), [showReal, reverseKey]);
 
       // Revert DOM cleanly only when switching chats or unmounting (prevents flashing masked text on matcher updates).
       React.useEffect(() => () => {
         const prevFlow = activeFlowRef.current;
-        if (prevFlow) syncPrivacyFlowDom(prevFlow, originalsRef.current, null, false);
+        if (prevFlow) syncPrivacyFlowDom(prevFlow, originalsRef.current, null, false, cleanStateRef.current);
         activeFlowRef.current = null;
       }, [sessionId]);
 
       // Live DOM + copy unmasking, scoped strictly to this chat's [data-chat-flow] (never document.body).
+      // Streaming mutations walk only the dirty nodes at most once per 250 ms (matching dsh's other chat observers).
       React.useEffect(() => {
         const findFlow = () => {
           const anchor = anchorRef.current;
@@ -13329,20 +13344,34 @@ a.cpi-btn{text-decoration:none;color:var(--dsw-alias-state-business-primary,#3b6
           return typeof document !== 'undefined' ? document.querySelector?.('[data-chat-flow]') : null;
         };
         const originals = originalsRef.current;
+        const cleanState = cleanStateRef.current;
         if (!showReal || matcher === null) {
           const target = activeFlowRef.current ?? findFlow();
-          if (target) syncPrivacyFlowDom(target, originals, null, false);
+          if (target) syncPrivacyFlowDom(target, originals, null, false, cleanState);
           return undefined;
         }
         let flow = null;
         let observer = null;
         let applying = false;
         let timer = 0;
+        let rewatch = 0;
+        const dirty = new Set();
         const sweep = () => {
           timer = 0;
+          dirty.clear();
           if (!flow || applying) return;
           applying = true;
-          try { syncPrivacyFlowDom(flow, originals, matcher, true); } finally { applying = false; }
+          try { syncPrivacyFlowDom(flow, originals, matcher, true, cleanState); } finally { applying = false; }
+        };
+        const flushDirty = () => {
+          timer = 0;
+          if (!flow || applying || dirty.size === 0) { dirty.clear(); return; }
+          const targets = dirty.size > 200 ? [flow] : [...dirty];
+          dirty.clear();
+          applying = true;
+          try {
+            for (const target of targets) syncPrivacyFlowDom(target, originals, matcher, true, cleanState);
+          } finally { applying = false; }
         };
         const onCopy = (event) => {
           if (!flow) return;
@@ -13360,36 +13389,52 @@ a.cpi-btn{text-decoration:none;color:var(--dsw-alias-state-business-primary,#3b6
         };
         const detach = (revertOld) => {
           if (timer !== 0) { clearTimeout(timer); timer = 0; }
+          dirty.clear();
           observer?.disconnect();
           observer = null;
           flow?.removeEventListener?.('copy', onCopy);
           if (revertOld && flow) {
             applying = true;
-            try { syncPrivacyFlowDom(flow, originals, null, false); } finally { applying = false; }
+            try { syncPrivacyFlowDom(flow, originals, null, false, cleanState); } finally { applying = false; }
           }
           flow = null;
         };
+        const scheduleWatch = (ms) => {
+          if (rewatch !== 0) clearTimeout(rewatch);
+          rewatch = setTimeout(() => { rewatch = 0; watch(); }, ms);
+        };
         const watch = () => {
+          if (flow !== null && flow.isConnected === true) { scheduleWatch(1000); return; }
           const nextFlow = findFlow();
-          if (nextFlow === flow) return;
+          if (nextFlow === flow) { scheduleWatch(flow === null ? 250 : 1000); return; }
           detach(true);
           flow = nextFlow;
           activeFlowRef.current = nextFlow;
-          if (!flow) return;
+          if (!flow) { scheduleWatch(250); return; }
           flow.addEventListener?.('copy', onCopy);
           if (typeof MutationObserver === 'function') {
-            observer = new MutationObserver(() => {
-              if (applying || timer !== 0) return;
-              timer = setTimeout(sweep, 120);
+            observer = new MutationObserver((records) => {
+              if (applying) return;
+              if (Array.isArray(records) && records.length > 0) {
+                for (const r of records) {
+                  if (r.type === 'characterData' && r.target) dirty.add(r.target);
+                  else if (r.addedNodes) {
+                    for (const n of r.addedNodes) if (n) dirty.add(n);
+                  }
+                }
+              } else if (flow) {
+                dirty.add(flow);
+              }
+              if (dirty.size > 0 && timer === 0) timer = setTimeout(flushDirty, 250);
             });
             observer.observe(flow, { childList: true, subtree: true, characterData: true });
           }
           sweep();
+          scheduleWatch(1000);
         };
         watch();
-        const rewatch = setInterval(watch, 500);
         return () => {
-          clearInterval(rewatch);
+          if (rewatch !== 0) clearTimeout(rewatch);
           detach(false);
         };
       }, [sessionId, matcher, showReal]);

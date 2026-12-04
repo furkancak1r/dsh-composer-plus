@@ -298,7 +298,8 @@ export const COMMON_NON_PII = new Set([
 ]);
 
 const RE_IBAN = /\b(?:TR|DE|NL|GB|FR|IT|ES|AT|CH|BE|PL|BG|RO|GR|CZ|HU|SE|DK)\d{2}(?:[ ]?[A-Z0-9]){12,28}\b/g;
-const RE_EMAIL = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g;
+// Bounded parts (RFC 5321 sizes): an unbounded local part made long dotted text (minified code, logs) quadratic.
+const RE_EMAIL = /\b[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,24}\b/g;
 const RE_PHONE = /(?<!\d)(?:\+90|0090|0)[\s.-]*\(?[2-5]\d{2}\)?[\s.-]*\d{3}[\s.-]*\d{2}[\s.-]*\d{2}(?!\d)/g;
 const RE_PHONE_LABELED = /\b(?:Tel|Telefon|Cep|GSM|Mob|Phone)\s*[:.]?\s*([2-5]\d{2}[\s.-]*\d{3}[\s.-]*\d{2}[\s.-]*\d{2})(?!\d)/gi;
 const RE_CARD = /(?<!\d)(?:\d{4}[\s-]?){3}\d{4}(?!\d)/g;
@@ -670,8 +671,8 @@ export function detectPii(text, opts = {}) {
     if (isValidIban(raw)) push(m.index, m.index + raw.length, 'IBAN', raw);
   }
 
-  for (const m of input.matchAll(RE_EMAIL)) {
-    push(m.index, m.index + m[0].length, 'EMAIL', m[0]);
+  if (input.includes('@')) {
+    for (const m of input.matchAll(RE_EMAIL)) push(m.index, m.index + m[0].length, 'EMAIL', m[0]);
   }
 
   for (const m of input.matchAll(RE_PHONE)) {
@@ -859,8 +860,8 @@ const UNMASK_SUFFIX_TAIL =
   'TEN|TAN|DEN|DAN|TE|TA|DE|DA|NİN|NIN|NUN|NÜN|İN|IN|UN|ÜN|YE|YA|Yİ|YI|YU|YÜ|LE|LA|E|A|İ|I|U|Ü))' +
   '(?![A-Za-zÇĞİÖŞÜçğıöşü])|(?:ler|lar|LER|LAR)(?![A-Za-zÇĞİÖŞÜçğıöşü]))';
 
-export function unmaskWithPairs(text, pairs) {
-  if (!text || !Array.isArray(pairs) || !pairs.length) return text;
+function compileUnmaskPairs(pairs) {
+  if (!Array.isArray(pairs) || !pairs.length) return null;
   const dedup = new Map();
   for (const [fake, orig] of pairs) {
     if (!fake || !orig) continue;
@@ -869,14 +870,15 @@ export function unmaskWithPairs(text, pairs) {
     if (!dedup.has(key)) dedup.set(key, String(orig));
   }
   const items = [...dedup.entries()].sort((a, b) => b[0].length - a[0].length);
-  if (!items.length) return text;
+  if (!items.length) return null;
 
   const branches = [];
   const lookup = new Map();
   for (const [fakeLow, orig] of items) {
-    const ci = trCiRegex(fakeLow);
     const isAlphaWord = /^[a-zçğıöşü]+$/.test(fakeLow);
     const isAlphaPhrase = /^[a-zçğıöşü ]+$/.test(fakeLow);
+    // A name fake is also a word ("kara", "merve"): only a capital first letter is the name, so "kara liste" stays.
+    const ci = isAlphaWord || isAlphaPhrase ? escapeRegex(trUpper(fakeLow[0])) + trCiRegex(fakeLow.slice(1)) : trCiRegex(fakeLow);
     lookup.set(fakeLow, { orig, applyCase: isAlphaWord || isAlphaPhrase });
     if (isAlphaWord) {
       branches.push(`${L_BEFORE}${ci}${UNMASK_SUFFIX_TAIL}`);
@@ -885,42 +887,69 @@ export function unmaskWithPairs(text, pairs) {
     }
   }
   const master = new RegExp(branches.join('|'), 'g');
-  return String(text).replace(master, (matched) => {
-    const entry = lookup.get(trLower(matched));
-    if (!entry) return matched;
-    return entry.applyCase ? matchCase(matched, entry.orig) : entry.orig;
-  });
+  return (text) => {
+    if (!text) return text;
+    master.lastIndex = 0;
+    return String(text).replace(master, (matched) => {
+      const entry = lookup.get(trLower(matched));
+      if (!entry) return matched;
+      return entry.applyCase ? matchCase(matched, entry.orig) : entry.orig;
+    });
+  };
+}
+
+export function unmaskWithPairs(text, pairs) {
+  if (!text || !Array.isArray(pairs) || !pairs.length) return text;
+  const fn = compileUnmaskPairs(pairs);
+  return fn ? fn(text) : text;
 }
 
 // ── Fast Last-Line Leak Guard (for llm/stream fail-closed kill-switch) ──────
 
+const RE_SECRETS_HINT = /-----BEGIN |sk-|gh[pousr]_|github_pat_|xox[baprs]-|AKIA|AIza|Bearer\s/;
+const RE_IBAN_HINT = /\b[A-Z]{2}\d{2}/;
+const RE_DIGITS4_HINT = /\d{4}/;
+
 export function hasHardPiiLeak(text, { knownFakes = new Set(), excludes = [] } = {}) {
   const input = String(text || '');
   if (!input) return null;
-  const ex = new Set(excludes.map((e) => trLower(String(e || '').trim())).filter(Boolean));
+  let ex = null;
   const ok = (val) => {
     const low = trLower(String(val).trim());
-    return !knownFakes.has(low) && !ex.has(low);
+    if (knownFakes.has(low)) return false;
+    if (excludes.length) {
+      if (ex === null) ex = new Set(excludes.map((e) => trLower(String(e || '').trim())).filter(Boolean));
+      if (ex.has(low)) return false;
+    }
+    return true;
   };
-  for (const rx of RE_SECRETS) {
-    rx.lastIndex = 0;
-    for (const m of input.matchAll(rx)) {
-      const v = m[1] || m[0];
-      if (!isFakeLikeValue('SECRET', v) && ok(v)) return { label: 'SECRET', sample: `${v.slice(0, 6)}...` };
+  if (RE_SECRETS_HINT.test(input)) {
+    for (const rx of RE_SECRETS) {
+      rx.lastIndex = 0;
+      for (const m of input.matchAll(rx)) {
+        const v = m[1] || m[0];
+        if (!isFakeLikeValue('SECRET', v) && ok(v)) return { label: 'SECRET', sample: `${v.slice(0, 6)}...` };
+      }
     }
   }
-  for (const m of input.matchAll(RE_IBAN)) {
-    const raw = m[0].replace(/ +$/, '');
-    if (isValidIban(raw) && ok(raw) && ok(raw.replace(/\s+/g, ''))) return { label: 'IBAN', sample: `${raw.slice(0, 6)}...` };
+  if (RE_IBAN_HINT.test(input)) {
+    for (const m of input.matchAll(RE_IBAN)) {
+      const raw = m[0].replace(/ +$/, '');
+      if (isValidIban(raw) && ok(raw) && ok(raw.replace(/\s+/g, ''))) return { label: 'IBAN', sample: `${raw.slice(0, 6)}...` };
+    }
   }
-  for (const m of input.matchAll(RE_CARD)) {
-    if (isValidLuhn(m[0]) && ok(m[0]) && ok(m[0].replace(/[\s-]+/g, ''))) return { label: 'CARD', sample: `${m[0].slice(0, 4)}...` };
+  if (RE_DIGITS4_HINT.test(input)) {
+    for (const m of input.matchAll(RE_CARD)) {
+      if (isValidLuhn(m[0]) && ok(m[0]) && ok(m[0].replace(/[\s-]+/g, ''))) return { label: 'CARD', sample: `${m[0].slice(0, 4)}...` };
+    }
+    for (const m of input.matchAll(RE_DIGITS_11)) {
+      if (isValidTckn(m[0]) && ok(m[0])) return { label: 'TCKN', sample: `${m[0].slice(0, 3)}...` };
+    }
   }
-  for (const m of input.matchAll(RE_DIGITS_11)) {
-    if (isValidTckn(m[0]) && ok(m[0])) return { label: 'TCKN', sample: `${m[0].slice(0, 3)}...` };
-  }
-  for (const m of input.matchAll(RE_EMAIL)) {
-    if (!isFakeLikeValue('EMAIL', m[0]) && ok(m[0])) return { label: 'EMAIL', sample: '***@***' };
+  if (input.includes('@')) {
+    for (const m of input.matchAll(RE_EMAIL)) {
+      if (!isFakeLikeValue('EMAIL', m[0]) && ok(m[0])) return { label: 'EMAIL', sample: '***@***' };
+    }
   }
   return null;
 }
@@ -942,9 +971,19 @@ export class PrivacyVault {
     this._counters = Object.create(null);
     this._excludes = new Set();
     this._includes = new Set();
+    this._seals = new Set(); // keys of images that the shield masked (kept over a dsh restart)
     this._mtimeMs = 0;
     this._size = 0;
+    this._rev = 0;
+    this._repeatCache = null;
+    this._unmaskCache = null;
     if (this.filePath) this.load();
+  }
+
+  _bump() {
+    this._rev += 1;
+    this._repeatCache = null;
+    this._unmaskCache = null;
   }
 
   static fromState(state) {
@@ -960,6 +999,7 @@ export class PrivacyVault {
     this._counters = Object.assign(Object.create(null), data.counters || {});
     this._excludes = new Set((data.excludes || []).map((e) => trLower(e)));
     this._includes = new Set(data.includes || []);
+    this._seals = new Set(Array.isArray(data.seals) ? data.seals.filter((s) => typeof s === 'string') : []);
     for (const [k, entry] of Object.entries(data.forward || {})) {
       if (entry && entry.original && entry.fake) {
         this._forward.set(k, { label: entry.label || 'CUSTOM', original: entry.original, fake: entry.fake });
@@ -971,6 +1011,7 @@ export class PrivacyVault {
     for (const f of data.usedFakes || []) {
       if (f) this._usedFakes.add(f);
     }
+    this._bump();
   }
 
   toJSON() {
@@ -984,6 +1025,7 @@ export class PrivacyVault {
       counters: { ...this._counters },
       excludes: [...this._excludes],
       includes: [...this._includes],
+      seals: [...this._seals].slice(-4000),
     };
   }
 
@@ -1027,9 +1069,13 @@ export class PrivacyVault {
     for (const f of disk.usedFakes || []) {
       if (f) this._usedFakes.add(f);
     }
+    for (const s of Array.isArray(disk.seals) ? disk.seals : []) {
+      if (typeof s === 'string') this._seals.add(s);
+    }
     for (const [k, val] of Object.entries(disk.counters || {})) {
       if (Number.isSafeInteger(val) && val > (this._counters[k] || 0)) this._counters[k] = val;
     }
+    this._bump();
   }
 
   save({ merge = true } = {}) {
@@ -1057,6 +1103,17 @@ export class PrivacyVault {
     } catch {}
   }
 
+  addSeal(key) {
+    if (typeof key !== 'string' || key === '' || this._seals.has(key)) return;
+    this._seals.add(key);
+    this._bump();
+    this.save();
+  }
+
+  hasSeal(key) {
+    return typeof key === 'string' && this._seals.has(key);
+  }
+
   clear() {
     this._forward.clear();
     this._reverse.clear();
@@ -1064,6 +1121,8 @@ export class PrivacyVault {
     this._counters = Object.create(null);
     this._excludes.clear();
     this._includes.clear();
+    this._seals.clear();
+    this._bump();
     if (this.filePath) this.save({ merge: false });
   }
 
@@ -1074,6 +1133,8 @@ export class PrivacyVault {
     this._counters = Object.create(null);
     this._excludes.clear();
     this._includes.clear();
+    this._seals.clear();
+    this._bump();
     if (!this.filePath) return;
     try { fs.rmSync(this.filePath, { force: true }); } catch {}
   }
@@ -1112,6 +1173,7 @@ export class PrivacyVault {
         this._reverse.delete(fakeLow);
       }
     }
+    this._bump();
     this.save({ merge: false });
     return true;
   }
@@ -1120,7 +1182,7 @@ export class PrivacyVault {
     const norm = trLower(String(term || '').trim());
     if (!norm) return false;
     const removed = this._excludes.delete(norm);
-    if (removed) this.save({ merge: false });
+    if (removed) { this._bump(); this.save({ merge: false }); }
     return removed;
   }
 
@@ -1129,6 +1191,7 @@ export class PrivacyVault {
     if (raw.length < 2) return false;
     this._excludes.delete(trLower(raw));
     this._includes.add(raw);
+    this._bump();
     this.save({ merge: false });
     return true;
   }
@@ -1145,7 +1208,7 @@ export class PrivacyVault {
         }
       }
     }
-    if (removed) this.save({ merge: false });
+    if (removed) { this._bump(); this.save({ merge: false }); }
     return removed;
   }
 
@@ -1197,6 +1260,7 @@ export class PrivacyVault {
         }
       }
     }
+    this._bump();
   }
 
   _collides(candLow, forbidden) {
@@ -1394,38 +1458,67 @@ export class PrivacyVault {
     this._forward.set(normKey, { label: span.label, original: span.text, fake });
     this._registerReverse(fake, span.text);
     this._usedFakes.add(trLower(fake));
+    this._bump();
     return fake;
   }
 
   _knownRepeatSpans(text, excludeSet) {
-    const spans = [];
-    const suffixPat =
-      "(?:['’]([a-zçğıöşüA-ZÇĞİÖŞÜ]+)|((?:ten|tan|den|dan|te|ta|de|da|nin|nın|nun|nün|in|ın|un|ün|ye|ya|yi|yı|yu|yü|le|la)(?![A-Za-zÇĞİÖŞÜçğıöşü])))";
-    for (const [key, entry] of this._forward.entries()) {
-      const isPersonPart = key.startsWith('PERSON_PART:');
-      const isBusinessRepeat = [
-        'PRODUCT_CODE', 'PRODUCT_DESC', 'ORDER_NO', 'WORK_ORDER', 'PROJECT', 'CUSTOMER_CODE', 'ORG',
-      ].includes(entry.label);
-      if (!isPersonPart && !isBusinessRepeat) continue;
-      const orig = entry.original;
-      const low = trLower(orig);
-      if (low.length < (entry.label === 'PRODUCT_DESC' ? 5 : 3) || excludeSet.has(low)) continue;
-      const ci = trCiRegex(low);
-      const rx = isPersonPart
-        ? new RegExp(`${L_BEFORE}(${ci})(?=${suffixPat}|$|[^A-Za-zÇĞİÖŞÜçğıöşü])`, 'g')
-        : new RegExp(`(?<![A-Za-z0-9ÇĞİÖŞÜçğıöşü])(${ci})(?![A-Za-z0-9ÇĞİÖŞÜçğıöşü])`, 'g');
-      for (const m of text.matchAll(rx)) {
-        const tail = text.slice(m.index + m[1].length, m.index + m[1].length + 8);
-        const mSuf = tail.match(/^['’]([a-zçğıöşüA-ZÇĞİÖŞÜ]+)/);
-        spans.push({
-          start: m.index,
-          end: m.index + m[1].length,
-          label: isPersonPart ? 'PERSON' : entry.label,
-          text: m[1],
-          source: 'session',
-          suffix: mSuf ? mSuf[1] : '',
-        });
+    if (!this._forward.size || !text) return [];
+    const exKey = excludeSet.size ? [...excludeSet].sort().join('\0') : '';
+    let cache = this._repeatCache;
+    if (!cache || cache.rev !== this._rev || cache.exKey !== exKey) {
+      const suffixPat =
+        "(?:['’]([a-zçğıöşüA-ZÇĞİÖŞÜ]+)|((?:ten|tan|den|dan|te|ta|de|da|nin|nın|nun|nün|in|ın|un|ün|ye|ya|yi|yı|yu|yü|le|la)(?![A-Za-zÇĞİÖŞÜçğıöşü])))";
+      const items = [];
+      const metaByLow = new Map();
+      for (const [key, entry] of this._forward.entries()) {
+        const isPersonPart = key.startsWith('PERSON_PART:');
+        const isBusinessRepeat =
+          entry.label === 'PRODUCT_CODE' ||
+          entry.label === 'PRODUCT_DESC' ||
+          entry.label === 'ORDER_NO' ||
+          entry.label === 'WORK_ORDER' ||
+          entry.label === 'PROJECT' ||
+          entry.label === 'CUSTOMER_CODE' ||
+          entry.label === 'ORG';
+        if (!isPersonPart && !isBusinessRepeat) continue;
+        const low = trLower(entry.original);
+        if (low.length < (entry.label === 'PRODUCT_DESC' ? 5 : 3) || excludeSet.has(low)) continue;
+        if (metaByLow.has(low)) continue;
+        metaByLow.set(low, { isPersonPart, label: isPersonPart ? 'PERSON' : entry.label });
+        items.push({ low, isPersonPart });
       }
+      if (!items.length) {
+        cache = { rev: this._rev, exKey, rx: null, metaByLow: null };
+      } else {
+        items.sort((a, b) => b.low.length - a.low.length);
+        const branches = items.map(({ low, isPersonPart }) => {
+          const ci = trCiRegex(low);
+          return isPersonPart
+            ? `${L_BEFORE}${ci}(?=${suffixPat}|$|[^A-Za-zÇĞİÖŞÜçğıöşü])`
+            : `(?<![A-Za-z0-9ÇĞİÖŞÜçğıöşü])${ci}(?![A-Za-z0-9ÇĞİÖŞÜçğıöşü])`;
+        });
+        cache = { rev: this._rev, exKey, rx: new RegExp(branches.join('|'), 'g'), metaByLow };
+      }
+      this._repeatCache = cache;
+    }
+    if (!cache.rx) return [];
+    const spans = [];
+    cache.rx.lastIndex = 0;
+    for (const m of text.matchAll(cache.rx)) {
+      const matched = m[0];
+      const meta = cache.metaByLow.get(trLower(matched));
+      if (!meta) continue;
+      const tail = text.slice(m.index + matched.length, m.index + matched.length + 8);
+      const mSuf = tail.match(/^['’]([a-zçğıöşüA-ZÇĞİÖŞÜ]+)/);
+      spans.push({
+        start: m.index,
+        end: m.index + matched.length,
+        label: meta.label,
+        text: matched,
+        source: 'session',
+        suffix: mSuf ? mSuf[1] : '',
+      });
     }
     return spans;
   }
@@ -1433,7 +1526,7 @@ export class PrivacyVault {
   mask(text, opts = {}) {
     const input = String(text ?? '');
     if (!input) return { maskedText: input, mappings: [], usedBusiness: false };
-    if (this.filePath && !opts.noSave) this.load();
+    if (this.filePath && !opts.noSave && !opts.skipReload) this.load();
     const excludeList = [...this._excludes, ...(opts.excludes || [])];
     const includeList = [...this._includes, ...(opts.includes || [])];
     const knownFakes = new Set([...this._usedFakes, ...this._reverse.keys()]);
@@ -1494,7 +1587,10 @@ export class PrivacyVault {
 
   unmask(text) {
     if (!text || !this._reverse.size) return text;
-    return unmaskWithPairs(text, [...this._reverse.entries()]);
+    if (!this._unmaskCache || this._unmaskCache.rev !== this._rev) {
+      this._unmaskCache = { rev: this._rev, fn: compileUnmaskPairs([...this._reverse.entries()]) };
+    }
+    return this._unmaskCache.fn ? this._unmaskCache.fn(text) : text;
   }
 
   hasHardLeak(text) {

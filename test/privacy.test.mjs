@@ -251,10 +251,45 @@ test('PrivacySidecar JSON-RPC health, detect, maskImage, timeout, and crash reco
     assert.equal(badSc.status().configured, false);
     badSc.configure({ pythonBin: '/tmp/bad2\0python', modelDir: '/tmp/bad2\0dir' });
     assert.equal(badSc.isConfigured(), false);
+
+    // Idle auto-sleep frees the Python process after idleTimeoutMs and auto-respawns cleanly on next call
+    sc.configure({ idleTimeoutMs: 120 });
+    await new Promise((r) => setTimeout(r, 220));
+    assert.equal(sc.status().running, false, 'idle sidecar auto-sleeps to release RAM');
+    const h4 = await sc.health();
+    assert.equal(h4.ok, true, 'sidecar auto-respawns cleanly after idle sleep');
+
+    // Serialized queue: 6 concurrent requests run cleanly without starving or colliding
+    sc.configure({ idleTimeoutMs: 0 });
+    const burst = await Promise.all(Array.from({ length: 6 }, (_, i) => sc.detect(`Merhaba Caner #${i}`)));
+    assert.equal(burst.length, 6);
+    assert.ok(burst.every((spans) => spans.length === 1 && spans[0].text === 'Caner'));
   } finally {
     sc.dispose();
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('16-chat scale performance: cached single-pass repeat/unmask and fast hard-leak check stay sub-200ms', () => {
+  const vaults = Array.from({ length: 16 }, (_, i) => {
+    const v = new PrivacyVault(null, `perf-${i}`);
+    for (let k = 0; k < 25; k++) {
+      v.mask(`SAP Ürün Kodu: XX${10 + i}.${100000 + k}, Sipariş No: SS${900000 + i * 100 + k}, Sayın Ahmet Yılmaz ${k}`, { noSave: true });
+    }
+    return v;
+  });
+
+  const t0 = performance.now();
+  for (let round = 0; round < 5; round++) {
+    for (let i = 0; i < vaults.length; i++) {
+      const sample = `Normal teknik yanıt #${round}: modül performans kontrolü tamamlandı, XX${10 + i}.100005 ve Ahmet durumu iyi.`;
+      const m = vaults[i].mask(sample, { noSave: true });
+      assert.equal(vaults[i].hasHardLeak(m.maskedText), null);
+      assert.ok(vaults[i].unmask(m.maskedText).includes(`XX${10 + i}.100005`));
+    }
+  }
+  const elapsedMs = performance.now() - t0;
+  assert.ok(elapsedMs < 800, `16-chat x 5 rounds with 25 entries each took ${elapsedMs.toFixed(1)}ms (budget 800ms)`);
 });
 
 test('Review hardening: labeled person false-positives, full addExclude cleanup, concurrent vault merge, and clean source', () => {

@@ -239,13 +239,20 @@ test('installPrivacy: MCP/built-in tools/post-execute, PTC value masking, vault 
     );
     assert.equal(denyGrep.kind, 'deny');
 
-    // Normal project file is allowed
+    // Normal project file and ancestor HOME grep are allowed while Privacy Shield is OFF and no vault exists
     const allowRes = await host.runWaterfall(
       'tools/pre-execute',
       [{ name: 'read', arguments: { file_path: path.join(home, 'README.md') }, agent: { id: 'root-1', session: rootSession } }],
       async () => ({ kind: 'allow' }),
     );
     assert.equal(allowRes.kind, 'allow');
+
+    const allowOffAncestorGrep = await host.runWaterfall(
+      'tools/pre-execute',
+      [{ name: 'grep', arguments: { path: home }, agent: { id: 'root-1', session: rootSession } }],
+      async () => ({ kind: 'allow' }),
+    );
+    assert.equal(allowOffAncestorGrep.kind, 'allow');
 
     // Enable privacyShield
     await host.callRoute('POST', { on: true });
@@ -333,7 +340,7 @@ test('installPrivacy: MCP/built-in tools/post-execute, PTC value masking, vault 
       return chunks;
     };
 
-    // Unsealed images and non-text file attachments are ALWAYS blocked WITHOUT calling next()
+    // Unsealed images and non-text binary attachments (document/audio/video) are ALWAYS blocked WITHOUT calling next()
     const imgChunks = await runStream({
       messages: [{ role: 'user', content: [{ type: 'image', data: 'UNSEALED', mediaType: 'image/png' }] }],
     });
@@ -346,55 +353,64 @@ test('installPrivacy: MCP/built-in tools/post-execute, PTC value masking, vault 
     assert.equal(nextCalled, 0, 'next() MUST NOT be called for unsealed attachmentId image');
     assert.equal(imgIdChunks[0].reason.failure.code, 'PRIVACY_BLOCKED');
 
-    const fileChunks = await runStream({
-      messages: [{ role: 'user', content: [{ type: 'file', data: 'PDF_BYTES', mediaType: 'application/pdf' }] }],
+    const docChunks = await runStream({
+      messages: [{ role: 'user', content: [{ type: 'document', data: 'PDF_BYTES', mediaType: 'application/pdf' }] }],
     });
-    assert.equal(nextCalled, 0, 'next() MUST NOT be called for unmasked file attachment');
-    assert.equal(fileChunks[0].reason.failure.code, 'PRIVACY_BLOCKED');
+    assert.equal(nextCalled, 0, 'next() MUST NOT be called for unmasked document attachment');
+    assert.equal(docChunks[0].reason.failure.code, 'PRIVACY_BLOCKED');
 
-    // Sessionless helper calls (!sid), options.system, reasoning, tool-call, tool-result auto-mask raw PII before next()
-    const helperChunks = await runStream({
+    // Check-only llm/stream kill-switch blocks raw TCKN/secret/email in system, reasoning, tool-call, or tool-result
+    const sysLeak = await runStream({
       system: 'Helper context for ali@ornekfirma.com.tr',
-      messages: [
-        { role: 'user', content: [{ type: 'text', text: 'Raw TCKN 10000000146 and secret sk-proj-abcdefghijklmnopqrstuvwxyz123456' }] },
-        { role: 'assistant', content: [
-          { type: 'reasoning', text: 'Thinking about 10000000146' },
-          { type: 'tool-call', name: 'lookup', arguments: { email: 'ali@ornekfirma.com.tr' } },
-        ] },
-        { role: 'tool', content: [{ type: 'tool-result', content: '{"E_Mail":"ali@ornekfirma.com.tr"}' }] },
-      ],
+      messages: [{ role: 'user', content: [{ type: 'text', text: 'clean' }] }],
     });
-    assert.equal(nextCalled, 1);
-    assert.equal(helperChunks[0].text, 'ok');
-    const serializedSeen = JSON.stringify(seenOptions[0]);
-    assert.ok(!serializedSeen.includes('10000000146'), 'raw TCKN must never reach next()');
-    assert.ok(!serializedSeen.includes('sk-proj-abcdefghijklmnopqrstuvwxyz123456'), 'raw secret must never reach next()');
-    assert.ok(!serializedSeen.includes('ali@ornekfirma.com.tr'), 'raw email must never reach next()');
+    assert.equal(nextCalled, 0, 'raw email in system prompt MUST be blocked');
+    assert.equal(sysLeak[0].reason.failure.code, 'PRIVACY_BLOCKED');
 
-    // Properly masked message passes through cleanly
+    const msgLeak = await runStream({
+      messages: [{ role: 'user', content: [{ type: 'text', text: 'Raw TCKN 10000000146 leaked!' }] }],
+    });
+    assert.equal(nextCalled, 0, 'raw TCKN in user message MUST be blocked');
+    assert.equal(msgLeak[0].reason.failure.code, 'PRIVACY_BLOCKED');
+
+    const toolLeak = await runStream({
+      messages: [{ role: 'assistant', content: [{ type: 'tool-call', name: 'lookup', arguments: { email: 'ali@ornekfirma.com.tr' } }] }],
+    });
+    assert.equal(nextCalled, 0, 'raw email in tool-call MUST be blocked');
+    assert.equal(toolLeak[0].reason.failure.code, 'PRIVACY_BLOCKED');
+
+    // Properly masked message passes through cleanly (and dsh FileBlock handle passes since bytes are never sent)
     const cleanChunks = await runStream({
       sessionId: 'root-1',
-      messages: [{ role: 'user', content: [{ type: 'text', text: `Check ${expectedFake} please.` }] }],
+      messages: [{ role: 'user', content: [
+        { type: 'text', text: `Check ${expectedFake} please.` },
+        { type: 'file', name: 'notes.txt', path: '/tmp/notes.txt', size: 120 },
+      ] }],
     });
-    assert.equal(nextCalled, 2);
+    assert.equal(nextCalled, 1);
     assert.equal(cleanChunks[0].text, 'ok');
 
-    // 6. engineMode: sidecar fail-closed kill-switch blocks llm/stream when sidecar is offline or detect crashes
+    // 6. engineMode: sidecar fail-closed kill-switch blocks llm/stream when sidecar is offline
     sidecar.state.healthy = false;
     await host.callRoute('POST', { engineMode: 'sidecar' });
     const offlineChunks = await runStream({
       messages: [{ role: 'user', content: [{ type: 'text', text: 'Clean message while sidecar offline' }] }],
     });
-    assert.equal(nextCalled, 2, 'next() MUST NOT be called when sidecar is offline in strict sidecar mode');
+    assert.equal(nextCalled, 1, 'next() MUST NOT be called when sidecar is offline in strict sidecar mode');
     assert.equal(offlineChunks[0].reason.failure.code, 'PRIVACY_BLOCKED');
 
+    // Sidecar detect crash in agent/pre-step fails closed with { kind: 'reject' }
     sidecar.state.healthy = true;
     sidecar.state.failDetect = true;
-    const crashChunks = await runStream({
-      messages: [{ role: 'user', content: [{ type: 'text', text: 'Message while sidecar detect throws' }] }],
-    });
-    assert.equal(nextCalled, 2, 'next() MUST NOT be called when sidecar detect fails in fail-closed mode');
-    assert.equal(crashChunks[0].reason.failure.code, 'PRIVACY_BLOCKED');
+    const crashStep = await host.runWaterfall(
+      'agent/pre-step',
+      [{ agent: { id: 'root-1', session: rootSession }, messages: [], turn: 5, step: 1 }],
+      async () => ({
+        kind: 'enter',
+        messages: [{ id: 'm-crash', role: 'user', content: [{ type: 'text', text: 'Message while sidecar detect throws' }] }],
+      }),
+    );
+    assert.deepEqual(crashStep, { kind: 'reject' });
     sidecar.state.failDetect = false;
     await host.callRoute('POST', { engineMode: 'builtin' });
 
@@ -453,18 +469,22 @@ test('installPrivacy review hardening: cross-session isolation, prototype safety
         yield { type: 'text-delta', text: 'ok' };
         yield { type: 'finish', reason: { kind: 'stop' } };
       })());
-      for await (const _ of iter) {}
+      const out = [];
+      for await (const c of iter) out.push(c);
+      return out;
     };
-    await runStream({
+    const rChatOn = await runStream({
       sessionId: 'chat-on',
       messages: [{ role: 'user', content: [{ type: 'text', text: 'TCKN 10000000146 gizli' }] }],
     });
-    assert.ok(!JSON.stringify(captured[0]).includes('10000000146'), 'chat-on must NOT inherit chat-off from agents.current()');
+    assert.equal(rChatOn[0].reason.failure.code, 'PRIVACY_BLOCKED', 'chat-on must NOT inherit chat-off from agents.current()');
+    assert.equal(captured.length, 0);
 
-    await runStream({
+    const rHelper = await runStream({
       messages: [{ role: 'user', content: [{ type: 'text', text: 'TCKN 10000000146 background helper' }] }],
     });
-    assert.ok(!JSON.stringify(captured[1]).includes('10000000146'), 'sessionless helper must NOT inherit chat-off from agents.current()');
+    assert.equal(rHelper[0].reason.failure.code, 'PRIVACY_BLOCKED', 'sessionless helper must NOT inherit chat-off from agents.current()');
+    assert.equal(captured.length, 0);
 
     // 3. Vault lockout: parent-dir grep, bare grep in home cwd, glob, apply_patch, and missing cwd with absolute path
     const parentGrep = await host.runWaterfall(
@@ -547,6 +567,52 @@ test('installPrivacy review hardening: cross-session isolation, prototype safety
     assert.ok(!helperSawPrompt.includes('ahmet@ornekfirma.com.tr'), 'helper prompt must not contain raw email');
     assert.ok(completionRes.completion.includes('ahmet@ornekfirma.com.tr'), 'helper completion must unmask back to real email');
     assert.equal(privacy.vaults.get('chat-on', { reload: true }).snapshot().count, countBefore, 'ephemeral helper must NOT pollute persistent vault');
+
+    // 6. 16 simultaneous active chats x 40 deeply-frozen messages x 5 rounds: stays fast & zero stale-cache leaks
+    const deepFreeze = (obj) => {
+      if (obj && typeof obj === 'object' && !Object.isFrozen(obj)) {
+        Object.freeze(obj);
+        for (const v of Object.values(obj)) deepFreeze(v);
+      }
+      return obj;
+    };
+    const chatHistories = Array.from({ length: 16 }, (_, ci) => {
+      const sid = `parallel-chat-${ci}`;
+      const msgs = Array.from({ length: 40 }, (_, mi) => deepFreeze({
+        role: mi % 2 === 0 ? 'user' : 'assistant',
+        content: [{ type: 'text', text: `Sohbet ${ci} adım ${mi}: PRD-100${mi} incelendi, teknik metrikler normal, 240 satır kod okundu.` }],
+      }));
+      return { sid, msgs };
+    });
+
+    const tStart = performance.now();
+    let maxStepMs = 0;
+    for (let round = 0; round < 5; round++) {
+      await Promise.all(chatHistories.map(async ({ sid, msgs }) => {
+        const s0 = performance.now();
+        const chunks = await runStream({
+          sessionId: sid,
+          system: `System prompt for ${sid}: workspace active.`,
+          messages: msgs,
+        });
+        const dt = performance.now() - s0;
+        if (dt > maxStepMs) maxStepMs = dt;
+        assert.equal(chunks[0].text, 'ok');
+      }));
+    }
+    const totalMs = performance.now() - tStart;
+    assert.ok(totalMs < 600, `16 concurrent 40-msg chats x 5 rounds took ${totalMs.toFixed(1)}ms (budget 600ms)`);
+    assert.ok(maxStepMs < 150, `max single llm/stream step took ${maxStepMs.toFixed(1)}ms (budget 150ms)`);
+
+    // Injecting raw TCKN as turn 41 MUST still be caught immediately (cache never hides new leaks)
+    const injected = await runStream({
+      sessionId: 'parallel-chat-0',
+      messages: [
+        ...chatHistories[0].msgs,
+        deepFreeze({ role: 'user', content: [{ type: 'text', text: 'Yeni satır TCKN 10000000146 sızıntı!' }] }),
+      ],
+    });
+    assert.equal(injected[0].reason.failure.code, 'PRIVACY_BLOCKED');
   } finally {
     host.dispose();
     fs.rmSync(home, { recursive: true, force: true });

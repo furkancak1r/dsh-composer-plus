@@ -3808,7 +3808,8 @@ export async function completeTyping({ llm, sessionQuery, route, privacy }, sess
   let finish;
   const space = /\s$/.test(safeTyped) ? ' (a space follows it, so your new words start a new word)' : '';
   const prompt = `${context === '' ? 'Recent conversation: (none, a new chat)' : `Recent conversation:\n\n${context}`}\n\nThe user typed so far (between the markers):\n<<<${safeTyped}>>>\n\nThe last word of the typed text${space}:\n<<<${lastWord(safeTyped)}>>>\n\nYour answer:`;
-  for await (const chunk of call.stream({ ...call.config, ...(eph !== null ? { sessionId } : {}), system: COMPLETE_SYSTEM, signal: callSignal, messages: [{ role: 'user', content: [{ type: 'text', text: prompt }] }] })) {
+  const request = { ...call.config, ...(eph !== null ? { sessionId } : {}), system: COMPLETE_SYSTEM, signal: callSignal, messages: [{ role: 'user', content: [{ type: 'text', text: prompt }] }] };
+  for await (const chunk of call.stream(eph?.mark?.(request) ?? request)) {
     if (chunk.type === 'text-delta') text += chunk.text;
     else if (chunk.type === 'finish') finish = chunk.reason;
   }
@@ -4047,7 +4048,8 @@ export async function improvePrompt({ llm, sessionQuery, subprocess, pickRoute, 
   let out = '';
   let finish;
   const ask = goal === undefined ? 'Rewrite the draft as one improved prompt.' : 'Rewrite the draft as one goal objective with a checkable completion condition.';
-  for await (const chunk of call.stream({ ...call.config, ...(eph !== null ? { sessionId } : {}), system: goal === undefined ? IMPROVE_SYSTEM : IMPROVE_GOAL_SYSTEM, signal: callSignal, messages: [{ role: 'user', content: [{ type: 'text', text: `${input}\n\n${ask}` }] }] })) {
+  const request = { ...call.config, ...(eph !== null ? { sessionId } : {}), system: goal === undefined ? IMPROVE_SYSTEM : IMPROVE_GOAL_SYSTEM, signal: callSignal, messages: [{ role: 'user', content: [{ type: 'text', text: `${input}\n\n${ask}` }] }] };
+  for await (const chunk of call.stream(eph?.mark?.(request) ?? request)) {
     if (chunk.type === 'text-delta') out += chunk.text;
     else if (chunk.type === 'finish') finish = chunk.reason;
   }
@@ -14181,6 +14183,10 @@ export function installPrivacy(ctx, home, file = join(home, 'storages', 'dsh-com
   const vaults = new VaultManager(vaultDir);
   const sidecar = opts.sidecar ?? new PrivacySidecar({ home });
   const sealedImages = new Set();
+  const premasked = new WeakMap(); // helper request options -> the ephemeral vault clone that masked it
+  const cleanMsgCache = new WeakMap(); // deeply frozen history message -> `${rootId}:${vault._rev}`
+  const cleanTextCache = new Set(); // bounded SHA-256 keys of verified-clean texts (never stores plaintext)
+  const CLEAN_TEXT_CACHE_MAX = 4000;
   const lastBlocks = new Map(); // rootSessionId -> { at, stage, reason }
   let settings = {
     on: false, failClosed: true, engineMode: 'builtin', sidecarPython: '', sidecarDir: '',
@@ -14188,9 +14194,12 @@ export function installPrivacy(ctx, home, file = join(home, 'storages', 'dsh-com
   };
   let fiber;
 
-  const sealKey = (key) => {
+  // A sealed image is one that the shield masked. The key also goes into the chat's vault, so a dsh restart does not make
+  // every masked image of a chat's history "unsealed" (Strict mode would block that chat for good).
+  const sealKey = (key, vault) => {
     if (!key) return;
     sealedImages.add(key);
+    vault?.addSeal?.(key);
     if (sealedImages.size > PRIVACY_SEAL_MAX) {
       const first = sealedImages.values().next().value;
       if (first !== undefined) sealedImages.delete(first);
@@ -14201,14 +14210,14 @@ export function installPrivacy(ctx, home, file = join(home, 'storages', 'dsh-com
     const id = att?.attachmentId ?? att?.id;
     return typeof id === 'string' && id !== '' ? `att:${id}` : '';
   };
-  const isImageSealed = (part) => {
+  const isImageSealed = (part, vault) => {
     if (!part || typeof part !== 'object') return false;
+    // dsh sends an offloaded image as a text note (name and path), never its bytes (dsh-llm types.ts ImageBlock.offloaded).
+    if (part.offloaded === true) return true;
+    const known = (key) => key !== '' && (sealedImages.has(key) || vault?.hasSeal?.(key) === true);
     // If an attachment reference is present, it MUST be sealed by its own attachment key (never bypassed via inline data).
-    if (part.attachment) {
-      const key = attachmentSealKey(part.attachment);
-      return key !== '' && sealedImages.has(key);
-    }
-    if (typeof part.data === 'string' && part.data !== '' && sealedImages.has(`b64:${hashBase64(part.data)}`)) return true;
+    if (part.attachment) return known(attachmentSealKey(part.attachment));
+    if (typeof part.data === 'string' && part.data !== '' && known(`b64:${hashBase64(part.data)}`)) return true;
     return false;
   };
   const recordBlock = (rootId, stage, reason) => {
@@ -14276,13 +14285,16 @@ export function installPrivacy(ctx, home, file = join(home, 'storages', 'dsh-com
     return {
       mask: (text, maskOpts = {}) => maskWithVault(clone, rootId, text, { ...maskOpts, noSave: true }),
       unmask: (text) => clone.unmask(text),
+      /** The request that the helper sends: llm/stream's Strict check knows the clone's fakes (a draft's fake IBAN). */
+      mark: (options) => { premasked.set(options, clone); return options; },
     };
   };
 
   const maskImagePart = async (sessionOrId, part, signal, stage = 'image') => {
-    if (!isActiveFor(sessionOrId) || isImageSealed(part)) return { ok: true, part };
+    if (!isActiveFor(sessionOrId)) return { ok: true, part };
     const rootId = resolveSession(sessionOrId);
     const vault = vaults.get(rootId, { reload: true });
+    if (isImageSealed(part, vault)) return { ok: true, part };
     const attachments = get('attachments');
 
     let base64 = '';
@@ -14344,7 +14356,7 @@ export function installPrivacy(ctx, home, file = join(home, 'storages', 'dsh-com
           const msg = 'Privacy Shield (fail-closed): saved masked image has no attachment id.';
           if (settings.failClosed) { recordBlock(rootId, stage, msg); return { ok: false, blocked: true, error: msg }; }
         }
-        sealKey(key);
+        sealKey(key, vault);
         const { data: _oldData, ...rest } = part;
         return { ok: true, part: { ...rest, attachment: savedRef } };
       }
@@ -14356,7 +14368,7 @@ export function installPrivacy(ctx, home, file = join(home, 'storages', 'dsh-com
         const nextPart = Array.isArray(admitted) ? admitted[0] : admitted?.content?.[0];
         const key = attachmentSealKey(nextPart?.attachment);
         if (nextPart && key) {
-          sealKey(key);
+          sealKey(key, vault);
           return { ok: true, part: nextPart };
         }
       }
@@ -14367,7 +14379,7 @@ export function installPrivacy(ctx, home, file = join(home, 'storages', 'dsh-com
     }
     // Inline base64 fallback: strip any raw `attachment` ref so unmasked original can never leak alongside `data`.
     const { attachment: _droppedAttachment, ...restPart } = part;
-    sealKey(`b64:${hashBase64(maskedImg.maskedBase64)}`);
+    sealKey(`b64:${hashBase64(maskedImg.maskedBase64)}`, vault);
     return { ok: true, part: { ...restPart, data: maskedImg.maskedBase64, mediaType: maskedImg.mimeType || 'image/png' } };
   };
 
@@ -14398,34 +14410,9 @@ export function installPrivacy(ctx, home, file = join(home, 'storages', 'dsh-com
     return { ok: true, value: out };
   };
 
-  const maskValueWithVault = async (vault, rootId, val, maskOpts, seen = new WeakSet()) => {
-    if (typeof val === 'string') {
-      const r = await maskWithVault(vault, rootId, val, maskOpts);
-      if (!r.ok) return { ok: false, error: r.error };
-      return { ok: true, value: r.maskedText };
-    }
-    if (!val || typeof val !== 'object') return { ok: true, value: val };
-    if (seen.has(val)) return { ok: true, value: '[Circular]' };
-    seen.add(val);
-    if (Array.isArray(val)) {
-      const out = [];
-      for (const item of val) {
-        const r = await maskValueWithVault(vault, rootId, item, maskOpts, seen);
-        if (!r.ok) return r;
-        out.push(r.value);
-      }
-      return { ok: true, value: out };
-    }
-    const out = {};
-    for (const [k, v] of Object.entries(val)) {
-      const r = await maskValueWithVault(vault, rootId, v, maskOpts, seen);
-      if (!r.ok) return r;
-      out[k] = r.value;
-    }
-    return { ok: true, value: out };
-  };
-
-  const maskParts = async (sessionOrId, parts, { signal, forceBusiness = false, stage = 'parts' } = {}) => {
+  /** `imageNote`: a blocked image becomes this text part (the user's message and the rest of the tool result stay); else a
+   * blocked image blocks the whole list. */
+  const maskParts = async (sessionOrId, parts, { signal, forceBusiness = false, stage = 'parts', imageNote = false } = {}) => {
     const rootId = resolveSession(sessionOrId);
     const out = [];
     for (const part of parts) {
@@ -14436,9 +14423,13 @@ export function installPrivacy(ctx, home, file = join(home, 'storages', 'dsh-com
         out.push(r.maskedText === part.text ? part : { ...part, text: r.maskedText });
       } else if (part.type === 'image') {
         const r = await maskImagePart(sessionOrId, part, signal, stage);
-        if (!r.ok) return { ok: false, error: r.error };
-        out.push(r.part);
-      } else if (settings.failClosed && (part.type === 'file' || part.type === 'document' || part.type === 'audio' || part.type === 'video' || part.attachment || part.blob || part.data)) {
+        if (!r.ok && !imageNote) return { ok: false, error: r.error };
+        out.push(r.ok ? r.part : { type: 'text', text: `[${r.error} The image was left out.]` });
+      } else if (part.type === 'file') {
+        // dsh never sends a file's bytes to a provider: it sends a handle (name, size, saved path; dsh-llm types.ts
+        // FileBlock). A tool call that reads the file gets its result masked in tools/post-execute.
+        out.push(part);
+      } else if (settings.failClosed && (part.type === 'document' || part.type === 'audio' || part.type === 'video' || part.attachment || part.blob || part.data)) {
         const msg = `Privacy Shield (fail-closed): unmasked ${String(part.type || 'binary')} attachment blocked.`;
         recordBlock(rootId, stage, msg);
         return { ok: false, error: msg };
@@ -14462,100 +14453,44 @@ export function installPrivacy(ctx, home, file = join(home, 'storages', 'dsh-com
     };
 
     if (settings.failClosed && settings.engineMode === 'sidecar' && !sidecar.status().healthy) {
-      const probe = await sidecar.health(3000);
+      const probe = await sidecar.health(12000);
       if (!probe.ok) {
         yield failStream(`Privacy Shield (fail-closed): local sidecar engine is unavailable (${probe.error || 'offline'}). Nothing was sent.`);
         return;
       }
     }
 
-    // Use the session's vault when known, else an ephemeral vault for sessionless helper/background LLM calls.
-    const vault = rootId ? vaults.get(rootId, { reload: true }) : new PrivacyVault();
-    const maskOpts = { stage: 'llm/stream', noSave: !rootId };
-
-    // 1. Universal egress masking pass across options.system and ALL message roles (idempotent for already-masked chats;
-    //    automatically protects helper/background LLM calls and legacy unmasked history).
-    if (options && typeof options === 'object') {
-      if (typeof options.system === 'string' && options.system !== '') {
-        const r = await maskWithVault(vault, rootId, options.system, maskOpts);
-        if (!r.ok) { yield failStream(r.error); return; }
-        options.system = r.maskedText;
-      } else if (Array.isArray(options.system)) {
-        for (let i = 0; i < options.system.length; i++) {
-          const b = options.system[i];
-          if (b?.type === 'text' && typeof b.text === 'string' && b.text !== '') {
-            const r = await maskWithVault(vault, rootId, b.text, maskOpts);
-            if (!r.ok) { yield failStream(r.error); return; }
-            if (r.maskedText !== b.text) options.system[i] = { ...b, text: r.maskedText };
+    // Check only, no change (review 1, P1): dsh freezes an agent-loop request (dsh-agent-loop agent.ts: deepFreeze and
+    // Object.freeze) and dispatches the object that it holds, so a write here throws or is lost. Masking happens before:
+    // agent/pre-step, tools/post-execute, system-prompt/assemble and the helper calls (predict, complete, improve). A call
+    // of no chat (memory review, board labels, handoff note) is not masked: nothing could restore the real values in its
+    // answer. In Strict mode, a request that still holds hard personal data or an unmasked image is blocked.
+    if (!settings.failClosed) { yield* next(); return; }
+    // The vault on disk is read only when it changed (stat). Frozen history messages and verified-clean text hashes are
+    // cached per vault revision so 14-16 active long chats skip redundant history rescans on every LLM step.
+    const vault = premasked.get(options) ?? (rootId ? vaults.get(rootId, { reload: true }) : undefined);
+    const scopeKey = `${rootId || '_'}:${vault?._rev ?? 0}`;
+    {
+      let knownFakes = null;
+      let excludes = null;
+      const checkHard = (txt) => {
+        if (typeof txt !== 'string' || txt === '') return null;
+        const ck = `${scopeKey}:${txt.length}:${hashBase64(txt)}`;
+        if (cleanTextCache.has(ck)) return null;
+        if (knownFakes === null) {
+          knownFakes = new Set(vault ? [...vault._usedFakes, ...vault._reverse.keys()] : []);
+          excludes = vault ? [...vault._excludes] : [];
+        }
+        const leak = hasHardPiiLeak(txt, { knownFakes, excludes });
+        if (leak === null) {
+          cleanTextCache.add(ck);
+          if (cleanTextCache.size > CLEAN_TEXT_CACHE_MAX) {
+            const oldest = cleanTextCache.values().next().value;
+            if (oldest !== undefined) cleanTextCache.delete(oldest);
           }
         }
-      }
-
-      if (Array.isArray(options.messages)) {
-        for (let mi = 0; mi < options.messages.length; mi++) {
-          const m = options.messages[mi];
-          if (!m || typeof m !== 'object') continue;
-          if (typeof m.content === 'string' && m.content !== '') {
-            const r = await maskWithVault(vault, rootId, m.content, maskOpts);
-            if (!r.ok) { yield failStream(r.error); return; }
-            if (r.maskedText !== m.content) options.messages[mi] = { ...m, content: r.maskedText };
-          } else if (Array.isArray(m.content)) {
-            let changed = false;
-            const nextParts = [];
-            for (const p of m.content) {
-              if (!p || typeof p !== 'object') { nextParts.push(p); continue; }
-              if ((p.type === 'text' || p.type === 'reasoning') && typeof p.text === 'string' && p.text !== '') {
-                const r = await maskWithVault(vault, rootId, p.text, maskOpts);
-                if (!r.ok) { yield failStream(r.error); return; }
-                if (r.maskedText !== p.text) {
-                  changed = true;
-                  const nextBlock = { ...p, text: r.maskedText };
-                  if (p.type === 'reasoning' && 'signature' in nextBlock) delete nextBlock.signature;
-                  nextParts.push(nextBlock);
-                } else {
-                  nextParts.push(p);
-                }
-              } else if ((p.type === 'tool-call' || p.type === 'tool_use') && (p.arguments !== undefined || p.input !== undefined)) {
-                const nextP = { ...p };
-                if (p.arguments !== undefined) {
-                  const r = await maskValueWithVault(vault, rootId, p.arguments, maskOpts);
-                  if (!r.ok) { yield failStream(r.error); return; }
-                  nextP.arguments = r.value;
-                  changed = true;
-                }
-                if (p.input !== undefined) {
-                  const r = await maskValueWithVault(vault, rootId, p.input, maskOpts);
-                  if (!r.ok) { yield failStream(r.error); return; }
-                  nextP.input = r.value;
-                  changed = true;
-                }
-                nextParts.push(nextP);
-              } else if ((p.type === 'tool-result' || p.type === 'tool_result') && (p.content !== undefined || p.output !== undefined || p.result !== undefined)) {
-                const nextP = { ...p };
-                for (const field of ['content', 'output', 'result']) {
-                  if (p[field] !== undefined) {
-                    const r = await maskValueWithVault(vault, rootId, p[field], { ...maskOpts, forceBusiness: true });
-                    if (!r.ok) { yield failStream(r.error); return; }
-                    nextP[field] = r.value;
-                    changed = true;
-                  }
-                }
-                nextParts.push(nextP);
-              } else {
-                nextParts.push(p);
-              }
-            }
-            if (changed) options.messages[mi] = { ...m, content: nextParts };
-          }
-        }
-      }
-    }
-
-    // 2. Final defense-in-depth fail-closed kill-switch: verify NO unsealed images/files or raw hard PII remain anywhere.
-    if (settings.failClosed) {
-      const knownFakes = new Set([...vault._usedFakes, ...vault._reverse.keys()]);
-      const excludes = [...vault._excludes];
-      const checkHard = (txt) => (typeof txt === 'string' && txt ? hasHardPiiLeak(txt, { knownFakes, excludes }) : null);
+        return leak;
+      };
 
       if (typeof options?.system === 'string') {
         const leak = checkHard(options.system);
@@ -14571,15 +14506,22 @@ export function installPrivacy(ctx, home, file = join(home, 'storages', 'dsh-com
 
       const msgs = Array.isArray(options?.messages) ? options.messages : [];
       for (const m of msgs) {
+        const frozenMsg = Boolean(m && typeof m === 'object' && Object.isFrozen(m) && (!Array.isArray(m.content) || Object.isFrozen(m.content)));
+        if (frozenMsg && cleanMsgCache.get(m) === scopeKey) continue;
         const parts = Array.isArray(m?.content) ? m.content : typeof m?.content === 'string' ? [{ type: 'text', text: m.content }] : [];
+        let allPartsFrozen = frozenMsg;
         for (const p of parts) {
           if (!p || typeof p !== 'object') continue;
+          if (allPartsFrozen && !Object.isFrozen(p)) allPartsFrozen = false;
           if (p.type === 'image') {
-            if (!isImageSealed(p)) {
+            allPartsFrozen = false;
+            if (!isImageSealed(p, vault)) {
               yield failStream('Privacy Shield (fail-closed): unmasked image blocked before cloud request.');
               return;
             }
-          } else if (p.type === 'file' || p.type === 'document' || p.type === 'audio' || p.type === 'video' || p.attachment || p.blob) {
+          } else if (p.type === 'file') {
+            // A handle only (name, size, saved path): dsh never sends a file's bytes (dsh-llm types.ts FileBlock).
+          } else if (p.type === 'document' || p.type === 'audio' || p.type === 'video' || p.attachment || p.blob) {
             yield failStream(`Privacy Shield (fail-closed): unmasked ${String(p.type || 'binary')} attachment blocked before cloud request.`);
             return;
           } else if (p.type === 'text' || p.type === 'reasoning') {
@@ -14604,6 +14546,7 @@ export function installPrivacy(ctx, home, file = join(home, 'storages', 'dsh-com
             }
           }
         }
+        if (allPartsFrozen) cleanMsgCache.set(m, scopeKey);
       }
     }
     yield* next();
@@ -14741,8 +14684,9 @@ export function installPrivacy(ctx, home, file = join(home, 'storages', 'dsh-com
     const touchesVault = (p) => {
       if (p === undefined) return false;
       if (p === root || relativeInside(root, p) !== undefined) return true;
-      // Block folder scans (grep / glob) on an ancestor directory that contains the vault (e.g. dsh home).
-      if (isFolderScan && relativeInside(p, root) !== undefined) return true;
+      // Block folder scans (grep / glob) on an ancestor directory (e.g. HOME or dsh home) only when Privacy Shield
+      // is on or a vault folder exists on disk, so default-off chats keep exact main behavior.
+      if (isFolderScan && (settings.on || existsSync(vaultDir)) && relativeInside(p, root) !== undefined) return true;
       return false;
     };
 
@@ -14773,7 +14717,11 @@ export function installPrivacy(ctx, home, file = join(home, 'storages', 'dsh-com
 
   const applySettings = (next) => {
     settings = { ...next, off: cleanOffMap(next.off) };
-    sidecar.configure({ pythonBin: settings.sidecarPython, modelDir: settings.sidecarDir });
+    sidecar.configure({
+      pythonBin: settings.sidecarPython,
+      modelDir: settings.sidecarDir,
+      idleTimeoutMs: settings.engineMode === 'sidecar' ? 15 * 60 * 1000 : 5 * 60 * 1000,
+    });
     if (settings.on && fiber === undefined) {
       fiber = typeof ctx.inject === 'function'
         ? ctx.inject([], (sub) => mountHooks(sub))
