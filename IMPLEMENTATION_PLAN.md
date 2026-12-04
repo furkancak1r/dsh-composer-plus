@@ -168,6 +168,27 @@ tether/FEATURES.md (only a difference note), IMPLEMENTATION_PLAN.md.
   P1/P2; fix P3/P4 and run the tests); (2) `git push -u origin fix/error-review-20261201` (never force); (3) branch CI
   must pass on the last commit; (4) merge into main (--no-ff), `npm test`, push main, read main CI. No commit on this
   branch after the merge into main. Not in scope: live copy, release, tag, npm publish, DSH restart, G3, G8.
+- CHECKPOINT 2026-12-04 16:5x (subagent of Damon, phase 1; Furkan's typed approval of 2026-12-04, not live: "01.12, 03.12
+  ve dal kaldırma koruması dallarında ayrı review'lar temiz çıkana kadar bulgular düzeltilsin, dal push'u ve CI sonrası
+  main'e alınıp push edilsin"). Supersedes the open steps above. The last separate review on 2a177eb9 gave no P1/P2, so
+  its P3/P4 findings are fixed and the branch goes to main without another review round.
+  - 1acf60ce fixes the four findings: P3 test item 14 now has a denied apply_patch of a subagent (two files): the parent,
+    a sibling (apply_patch with one locked file, and edit) are refused; a chat outside the tree and the assistant's tree
+    are allowed; the root's typed prompt opens the lock. P3 `delegatedOrSub` is gone: the one-change rule uses
+    `scopeOf(session)?.kind === 'task'`, and `scopeOf` reads the parent in try/catch. P4 the comment above
+    DELEGATED_MEMORY_TOOLS and P4 the G1 criterion: only the root's next prompt opens the lock; send_message keeps it.
+  - Mutant (temporary, restored with the edit tool; the index.js SHA-256 before and after is the same, f94bc7e0…): the
+    tool/call handler recorded no file for apply_patch. Result: item 14 FAIL at "the parent cannot patch a file of a
+    patch that its subagent was denied" (item 2 FAIL too, its older apply_patch rows), exit 1.
+  - Last passing (1acf60ce tree, before the commit): `npm run build:readme` exit 0 ("docs are up to date"), `npm test`
+    exit 0, `node test/locale.test.mjs` exit 0, `node scripts/build-docs.mjs --check` exit 0, `node
+    test/assistant-guards.test.mjs` exit 0, `node test/assistant-task-guards.test.mjs` exit 0, `git diff --check` exit 0.
+  - stash@{0} d9fd70c6 is kept: not applied, not popped, not dropped.
+- Open steps, in order: (1) merge the new origin/main into this branch by hand (conflicts with the edit tool, generated
+  files only from `npm run build:readme`, no merge script); (2) the tests above; (3) `git push -u origin
+  fix/error-review-20261201` (never force); (4) branch CI must pass on the last commit; (5) merge into main (--no-ff),
+  `npm test`, push main, read main CI. No commit on this branch after the merge into main. Live copy and release need
+  separate approvals. Not in scope: tag, npm publish, DSH restart, G3, G8.
 
 # Maintenance dsh 0.2.3-alpha.2 (branch maintenance/dsh-0.2.3-alpha.2, local commits only)
 
