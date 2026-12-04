@@ -5241,8 +5241,8 @@ export async function protectedHit(patterns, name, args, cwd) {
   }
   return undefined;
 }
-/** The file paths that one tool call can open: `apply_patch` gives each path of its patch (each one a write), another
- * file tool its one path argument. `[]` for a tool that names no file. */
+/** The [tool, arguments] pairs that the file checks read for one tool call: `apply_patch` gives one `write` pair for each
+ * path of its patch (`[]` when the patch names no path); any other tool gives its own name and arguments, unchanged. */
 export function toolFiles(name, args) {
   if (name === 'apply_patch') return (patchPaths(args?.input) ?? []).map((file_path) => ['write', { file_path }]);
   return [[name, args]];
