@@ -485,8 +485,19 @@ await check('item 14: the guards of the subagents', async () => {
   assert.deepEqual(await edit(web, join(repo, 'a.txt')), { kind: 'deny', reason: lock }, 'the parent cannot change the file that its subagent was denied');
   assert.deepEqual(await edit(webGrandkid, 'a.txt'), { kind: 'deny', reason: lock }, 'another subagent of the tree cannot change it');
   assert.equal((await edit(otherKid, 'a.txt')).kind, 'allow', 'a chat outside the tree');
+  // Separate review (P3): a denied apply_patch of a subagent locks each file of its patch for the whole tree.
+  const patch = (...fs) => ({ input: `*** Begin Patch\n${fs.map((f) => `*** Update File: ${f}\n@@\n-a\n+b`).join('\n')}\n*** End Patch` });
+  const applyPatch = (agent, ...fs) => pre({ name: 'apply_patch', agent, arguments: patch(...fs) });
+  emit(webKid, 'tool/call', { name: 'apply_patch', callId: 'kp1', arguments: JSON.stringify(patch('p1.txt', 'p2.txt')) });
+  emit(webKid, 'tool/result', { message: { role: 'tool', toolCallId: 'kp1', source: { kind: 'tool', callId: 'kp1' }, isError: true, content: [{ type: 'text', text: 'Error: Auto review denied this tool call and it did not run.' }] } });
+  assert.deepEqual(await applyPatch(web, join(repo, 'p2.txt')), { kind: 'deny', reason: lock }, 'the parent cannot patch a file of a patch that its subagent was denied');
+  assert.deepEqual(await applyPatch(webGrandkid, 'q.txt', 'p1.txt'), { kind: 'deny', reason: lock }, 'another subagent of the tree: a patch with one locked file');
+  assert.deepEqual(await edit(webGrandkid, 'p1.txt'), { kind: 'deny', reason: lock }, 'another subagent of the tree: an edit of a patched file');
+  assert.equal((await applyPatch(otherKid, 'p1.txt')).kind, 'allow', 'apply_patch in a chat outside the tree');
+  assert.equal((await applyPatch(damonKid, 'p1.txt')).kind, 'allow', "apply_patch in the assistant's tree");
   emit(web, 'user/message', { content: [{ type: 'text', text: 'devam' }], source: { kind: 'user', rpcId: randomUUID(), clientTimeZone: 'Europe/Istanbul' } });
   assert.equal((await edit(webKid, 'a.txt')).kind, 'allow', 'a message that the user typed in the delegated chat opens the lock');
+  assert.equal((await applyPatch(webKid, 'p1.txt')).kind, 'allow', 'and the lock of the denied patch');
   assert.equal((await edit(web, 'a.txt')).kind, 'allow', 'for the whole tree');
   // The reverse: a denial of the parent locks the file for its subagents; the assistant's next chat_send opens it.
   deny(web, 'w1', 'b.txt');

@@ -23,8 +23,8 @@ tether/FEATURES.md (only a difference note), IMPLEMENTATION_PLAN.md.
 ## Goals and acceptance criteria
 - G1 Delegated guards for subagents: the file lock after an Auto review denial also covers a subagent whose parent chain
   (header.parentSession) reaches the assistant chat or a delegated chat; scratch-script and memory refusals cover
-  subagents of a delegated chat only (not the assistant's own subagents). A new parent message (send_message) or a user
-  prompt clears the lock. Test: assistant-task-guards item 12 (red on aaa76aad).
+  subagents of a delegated chat only (not the assistant's own subagents). Only the root's next prompt (typed by the user,
+  or the assistant's chat_send) clears the lock of the tree; send_message keeps it. Test: item 14.
 - G2 Branch names in onay blocks: a branch-like token (fix/, feat/, chore/, refactor/, docs/, maintenance/,
   ai-maintenance/, release/, hotfix/) that no known project has holds a note. Test with the 2026-12-01 case
   (fix/error-review-20251125 → note; fix/error-review-20261125 → none).

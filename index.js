@@ -13074,8 +13074,9 @@ export function installAssistantGuards(ctx, assistant) {
  * Error review of 2026-12-01: a subagent of a delegated chat changed a denied file 9 more times, and a subagent of the
  * assistant chat changed a denied file again. A subagent whose parent chain (header.parentSession) reaches a delegated
  * turn gets every guard; one that reaches the assistant chat gets only the file lock (it builds files in ~/Library/Caches
- * and may save memory). A message from its parent (send_message) opens its lock, as a new prompt does for a chat. The
- * one file change per step rule (error review of 2026-12-02) follows a subagent to its parent's task too.
+ * and may save memory). Only the root's next prompt (typed by the user, or the assistant's chat_send) opens the lock of
+ * its tree; send_message does not. The one file change per step rule (error review of 2026-12-02) follows a subagent to
+ * its parent's task too.
  * ponytail: the chain stops at a parent that is not live (dsh unloaded it), and a background subagent whose delegated
  * parent's task turn ended is not checked either. Upgrade: keep the task scope with the subagent at its start. */
 export const DELEGATED_MEMORY_TOOLS = ['memory_remember', 'memory_forget'];
@@ -13186,7 +13187,7 @@ export function installDelegatedGuards(ctx, delegated, taskPrompt = () => false,
     while (header?.origin === 'subagent' && isText(header.parentSession) && !seen.has(header.parentSession)) {
       const id = header.parentSession; seen.add(id);
       if (id === assistantId()) return { kind: 'assistant', root: id };
-      const parent = get('agents')?.get?.(id)?.session;
+      let parent; try { parent = get('agents')?.get?.(id)?.session; } catch { return undefined; }
       if (parent === undefined) return undefined;
       if (delegated(parent)) return { kind: 'task', root: id };
       header = parent.header;
@@ -13235,23 +13236,12 @@ export function installDelegatedGuards(ctx, delegated, taskPrompt = () => false,
       if (AUTO_DENIED.test(textBlocks(d?.message?.content))) locks.set(call.root, [...(locks.get(call.root) ?? []), ...call.files].slice(-50));
     }
   });
-  /** True for a delegated turn and for a subagent (also a nested one) of a chat whose turn is delegated. */
-  const delegatedOrSub = (agent) => {
-    let at = agent; const seen = new Set();
-    while (at?.session !== undefined && !seen.has(at.id)) {
-      seen.add(at.id);
-      if (delegated(at.session)) return true;
-      if (at.session.header?.origin !== 'subagent') return false;
-      try { at = get('agents')?.get?.(at.session.header.parentSession); } catch { return false; }
-    }
-    return false;
-  };
   ctx.on('tools/pre-execute', async (exec, next) => {
     const decision = await next();
     if (decision?.kind !== 'allow' && decision?.kind !== 'ask') return decision;
     const name = exec.name; const session = exec.agent?.session; const args = argsOf(exec.arguments);
     // One file change call per step (error review of 2026-12-02), in a delegated turn and its subagents.
-    if (fileChange(name, args) && isText(exec.callId) && delegatedOrSub(exec.agent)) {
+    if (fileChange(name, args) && isText(exec.callId) && scopeOf(session)?.kind === 'task') {
       let events; try { events = session?.snapshotEvents?.() ?? []; } catch { events = []; }
       const from = Number.isSafeInteger(session?.inheritedEventCount) && session.inheritedEventCount > 0 ? session.inheritedEventCount : 0;
       if (secondChange(events, from, exec.callId)) return { kind: 'deny', reason: DELEGATED_ONE_CHANGE };
