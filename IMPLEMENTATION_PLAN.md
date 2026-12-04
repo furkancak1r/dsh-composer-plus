@@ -161,6 +161,32 @@ findings, tests, plan commit; and "Composer Plus 03.12 dalında Damon llms metni
 - Not verified: whether main f37a1af0 changes docs/features.json, index.js or the tests of this branch (no fetch in this
   task).
 
+## Checkpoint 2026-12-04 16:1x: review of b3f6900c fixed, origin/main f37a1af0 merged (Furkan's approval of 2026-12-04,
+not live: fix the small findings, merge main by hand, tests and plan commit). No push, no merge into main.
+- 2c1c0b68: fixes of the review of b3f6900c.
+  1. P3 GUESS_LIST: "düşünüyorum" also counts after "öyle/böyle/şöyle" (third look-behind alternative
+     `(?<![\p{L}\p{N}])(?:öyle|böyle|şöyle)\s{1,4}`). Item 13 rows: "Bence sorun ayarda, öyle düşünüyorum." and "Ben de
+     öyle düşünüyorum." (flag). The GUESS_LIST of b3f6900c did not match these two rows, the new one does.
+  2. P4 the -DIğInI/-AcAğInI look-behind reads only the ending: a noun in -tık/-dik ("Kodun mantığını düşünüyorum.") and
+     an embedded question ("Ne yapacağımı düşünüyorum.") also get the note. No code; the limit is in the ponytail comment
+     of index.js and in the English assistant `llms` text of docs/features.json; `npm run build:readme` wrote llms.txt.
+  3. P4 test/assistant-guards.test.mjs item 14: the rows with the to-do list off run in `try { … } finally { todosOn =
+     true; }`.
+  - tether/FEATURES.md: not changed. Its 2026-12-03 row names only the guess words, not the belief-form rule, so it is
+    still correct. Tether code not changed.
+- e38a6c04: merge of origin/main f37a1af0 (`git merge --no-ff --no-commit`, merge base 311aa7f0). One conflict, in
+  IMPLEMENTATION_PLAN.md: both sides put one new section on top of the same base file. Resolved by hand (three edits that
+  removed the three marker lines and kept a blank line): this branch's section first, then main's whole file. Checked:
+  the result is identical to the first 163 lines of stage 2 followed by stage 3. Git merged README*.md, llms.txt,
+  docs/features.json, index.js, test/assistant-task-guards.test.mjs and tether/FEATURES.md with no conflict;
+  `npm run build:readme` on the merged tree printed "docs are up to date" (no generated file changed).
+- Last passing (merged tree, before the merge commit): `npm run build:readme` exit 0; `npm test` exit 0;
+  `node test/locale.test.mjs` exit 0 (11 languages × 6576 strings); `node scripts/build-docs.mjs --check` exit 0 ("docs
+  check passed (15 files)"); `node test/assistant-guards.test.mjs` exit 0; `node test/assistant-task-guards.test.mjs`
+  exit 0; `git diff --check` exit 0.
+- Open steps: separate review (review-guard, separate subagent) of `git diff origin/main...HEAD`; fix its findings and
+  run the tests again; branch push (after a clean review); branch CI on the last commit; merge into main and push main.
+
 # Maintenance dsh 0.2.3-alpha.2 (branch maintenance/dsh-0.2.3-alpha.2, local commits only)
 
 Report: /Users/furkancakir/ai-maintenance/dsh-composer-plus/reports/2026-11-25/result.md (Phase 5).
