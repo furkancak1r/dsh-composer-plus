@@ -7695,3 +7695,13 @@ test/browser-assistant-todos.mjs, test/browser-status-refresh.mjs (fake models o
 - Risk/checkpoint: main already contains all requested changes, so no branch merge is needed. Active Damon requests prevent desktop restart; copy is for next application launch. Start with version/notes preparation and read-only review.
 
 - Checkpoint: package version and install notes in all 13 READMEs are 1.36.0; 13-language release-notes validation, generated docs/locales checks, git diff check, npm pack dry-run (133 files; required runtime files included, iOS sources excluded), and final Node 26 npm test passed. Registry exact-version preflight returned 404 for 1.36.0. Code review is still pending; no push/release yet.
+
+
+## Verified release fix phase — stale sidecar interpreter recovery
+
+- Review found P2: removing manual Python fields exposes an existing installer behavior that retains a broken custom Python path after creating a healthy new venv. Publication remains blocked until fixed and re-reviewed.
+- Objective/invariant: the existing single installer must select and persist the interpreter it just installed and health-checked, preserving Strict protection on failure.
+- Parent owns privacy-sidecar.mjs, index.js and focused privacy tests, plan and release-note truthfulness; read-only review worker verifies final fix. No new dependency or UI choice.
+- Checks: focused installer/Host regression including broken legacy Python, full npm test after runtime changes, fresh review of final diff; then push/CI/release/npm/live-copy/Obsidian steps resume.
+
+- Checkpoint: installer now configures the new venv interpreter/model directory before health verification and Host persists those paths only after success. Missing-legacy-Python regression and Host persistence checks passed (15 focused tests). Final Node 26 npm test passed; fresh read-only review of v1.35.1..716af055 plus the fix reported no verified finding. Publication can resume.

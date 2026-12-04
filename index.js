@@ -14932,7 +14932,7 @@ export function installPrivacy(ctx, home, file = join(home, 'storages', 'dsh-com
           if (body.action === 'installSidecar') {
             const install = await sidecar.install();
             if (install.ok) {
-              const updated = await store.change((s) => ({ ...s, engineMode: 'sidecar' }));
+              const updated = await store.change((s) => ({ ...s, engineMode: 'sidecar', sidecarPython: install.pythonBin, sidecarDir: install.modelDir }));
               applySettings(updated);
             }
             return json({ ...publicView(), health: install.health ?? null, install, ok: install.ok, ...(install.error ? { error: install.error } : {}) });

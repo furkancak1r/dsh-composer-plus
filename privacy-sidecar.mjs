@@ -264,12 +264,13 @@ export class PrivacySidecar {
         }
 
         this._installPhase = 'verify';
+        this.configure({ pythonBin: venvPy, modelDir: baseDir });
         const health = await this.health(45000);
         if (!health.ok) {
           throw new Error(health.error || 'Sidecar installed but health check failed');
         }
         this._installPhase = '';
-        return { ok: true, venvDir, pythonBin: venvPy, health };
+        return { ok: true, venvDir, pythonBin: venvPy, modelDir: baseDir, health };
       } catch (err) {
         const msg = err?.message || String(err);
         this._lastError = msg;

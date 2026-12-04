@@ -122,7 +122,7 @@ function makeFakeSidecar({ configured = true, healthy = true, failDetect = false
       };
     },
     async restart() { state.healthy = true; return this.health(); },
-    async install() { state.configured = true; state.healthy = true; const health = await this.health(); return { ok: true, health }; },
+    async install() { state.configured = true; state.healthy = true; const health = await this.health(); return { ok: true, pythonBin: '/tmp/installed-privacy/bin/python3', modelDir: '/tmp/installed-privacy', health }; },
     dispose() { state.disposed = true; },
   };
 }
@@ -740,7 +740,11 @@ test('privacy selects an installed engine automatically and persists fail-closed
     await host.callRoute('POST', { on: true });
     assert.equal((await host.callRoute('GET')).body.engineMode, 'builtin');
     assert.equal((await privacy.maskText('auto-chat', 'Contact alex@acme-example.com')).ok, true);
+    await host.callRoute('POST', { sidecarPython: '/missing/old-python' });
     const install = await host.callRoute('POST', { action: 'installSidecar' });
+    const saved = JSON.parse(fs.readFileSync(path.join(home, 'storages/dsh-composer-plus/privacy.json')));
+    assert.equal(saved.sidecarPython, '/tmp/installed-privacy/bin/python3', 'installer replaces and persists obsolete interpreter');
+    assert.equal(saved.sidecarDir, '/tmp/installed-privacy');
     assert.equal(install.body.engineMode, 'sidecar', 'install immediately enables the engine');
     assert.equal(JSON.parse(fs.readFileSync(path.join(home, 'storages/dsh-composer-plus/privacy.json'))).engineMode, 'sidecar');
     const text = await privacy.maskText('auto-chat', 'Caner Demir joined the meeting');

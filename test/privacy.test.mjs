@@ -413,3 +413,30 @@ test('Review hardening: labeled person false-positives, full addExclude cleanup,
   }
   assert.equal(hasHardPiiLeak(cardInsideIban)?.label, 'CARD', 'the same digits outside an IBAN must still be blocked');
 });
+
+
+test('sidecar installer health-checks the new interpreter instead of a stale custom Python', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-privacy-recover-'));
+  const modelDir = path.join(home, 'engine');
+  const venvPy = path.join(modelDir, '.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python3');
+  const sidecar = new PrivacySidecar({
+    home, pythonBin: path.join(home, 'missing-python'), modelDir,
+    findUv: () => '/synthetic/uv',
+    runAsync: async () => {
+      fs.mkdirSync(path.dirname(venvPy), { recursive: true });
+      fs.writeFileSync(venvPy, 'synthetic interpreter fixture');
+      return { ok: true, tail: [] };
+    },
+  });
+  sidecar.health = async () => {
+    assert.equal(sidecar._resolvedLaunch().cmd, venvPy, 'verify launches the freshly installed interpreter');
+    assert.equal(sidecar._resolvedLaunch().modelDir, modelDir);
+    return { ok: true, nerReady: true, ocrReady: true };
+  };
+  try {
+    const result = await sidecar.install();
+    assert.equal(result.ok, true, result.error);
+    assert.equal(result.pythonBin, venvPy);
+    assert.equal(result.modelDir, modelDir);
+  } finally { sidecar.dispose(); fs.rmSync(home, { recursive: true, force: true }); }
+});
