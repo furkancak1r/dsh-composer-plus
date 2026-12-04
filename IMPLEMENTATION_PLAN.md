@@ -87,6 +87,23 @@ index.js, test/assistant-guards.test.mjs, test/assistant-task-guards.test.mjs, d
 - Last passing test command: `npm test` (exit 0) and `node scripts/build-docs.mjs --check` (exit 0).
 - Open: no push, no merge into main, no live copy (not in this task).
 
+## Checkpoint 2026-12-04 10:3x (Furkan's approval of 2026-12-04: task line in all languages, tests, review, branch
+push, CI, merge into main, push main; not live). STOPPED at step 2, decision needed.
+- Uncommitted (not in this commit): index.js and test/assistant-task-guards.test.mjs (first TASK_LINES element now
+  "... and do not try it in another way, also not with a read-only command for the same goal. ..."), docs/features.json
+  (assistant `llms` and `how` en, zh, tr, es, pt-BR have the new clause).
+- Languages: 13 doc languages (en, zh + the 11 of `LANGUAGES` in scripts/build-locales.mjs: tr, es, pt-BR, fr, de, ru,
+  ja, ko, id, vi, hi). New clause in 5 (en, zh, tr, es, pt-BR); old text in 8 (fr, de, ru, ja, ko, id, vi, hi).
+  locales/*.json (11 files) do not have this text (no match for chat_send, merge_main, 'not verified', /tmp).
+- Blocker: the translations are only in docs/features.json (assistant `how`). No repository command writes that file:
+  `build:readme` (scripts/build-docs.mjs) reads it and writes the 13 READMEs, llms.txt and docs/ROUTES.md;
+  `build:locales` writes client.js. The task says: do not edit docs/features.json by hand. Not done: the 8 languages,
+  build:readme, commit, fetch/merge of origin/main (e2ded82b, 19 commits ahead), review, push, merge.
+- Checks on the working tree: `node test/assistant-task-guards.test.mjs` exit 0; `node scripts/build-docs.mjs --check`
+  exit 1 (stale: README.md, README.zh.md, README.tr.md, README.es.md, README.pt-BR.md, llms.txt); `npm test` not run.
+- Also open: tether/FEATURES.md has no note for the changed first task line (Host only, no Tether code).
+- Next step after the decision: change the 8 `how` texts, `npm run build:readme`, `npm test`, commit; then steps 4-6.
+
 # Issue #10: long pastes become a file attachment (branch fix/issue-10, base origin/main 59bbe5e0, 2026-12-03)
 
 Source: Furkan, 2026-12-03: "https://github.com/furkancak1r/dsh-composer-plus/issues/10 fix". Standing approval: when the
