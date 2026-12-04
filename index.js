@@ -2570,7 +2570,7 @@ export function apply(ctx, config) {
   installAssistantBot(ctx, home, assistant, { outage, run: (id) => ended.get(id), panel: () => todos?.isOn?.() !== false });
   installReplyImage(ctx, assistant);
   todos = installAssistantTodos(ctx, home, assistant, { outage });
-  installAssistantGuards(ctx, assistant);
+  installAssistantGuards(ctx, assistant, { todos });
   installAssistantMorning(ctx, home, assistant, { todos });
   installAssistantSetup(ctx, assistant, memory, { dir: join(home, 'storages', 'dsh-composer-plus') });
   installMemoryImport(ctx, home, assistant, memory);
@@ -10614,12 +10614,16 @@ export const MERGE_MAIN_PARAM = { type: 'string', enum: Object.keys(MERGE_MAIN_L
 /** The lines that chat_send and chat_new append to each task text that does not have them (error review of 2026-11-30:
  * some branch tasks missed the first line; Auto review refusals were retried, and work files went to /tmp). */
 export const TASK_LINES = [
-  'When Auto review refuses a call, stop that step, do not try it in another way, and do not write its content to memory, a plan file or another file.',
+  // Error review of 2026-12-03 (09:08 and 17:53): after a refusal, two agents reached the same goal with a read-only command.
+  'When Auto review refuses a call, stop that step and do not try it in another way, also not with a read-only command for the same goal. Do not write its content to memory, a plan file or another file.',
   "Do not guess. Verify each claim with evidence. If you cannot verify a claim, write 'not verified' and the missing evidence.",
   'Do not use /tmp for work files. Use ~/Library/Caches/<task name> and delete only the files that you created there.',
   // Error review of 2026-12-02 (2026-12-01 17:50 and 20:09): three edit calls in one step; Auto review denied one, the
   // other two ran, and a test file and index.js were left half changed. installDelegatedGuards also refuses a second one.
   'Send at most one write, edit or apply_patch call in one step.',
+  // Error review of 2026-12-03: three agents ran a command with live names to test that a script refuses them. Review:
+  // the line does not forbid an approved read-only check of a live system.
+  "Never run a command against a live company, database, server task or service only to test that a script refuses it. Read the code or run the repository's own offline test for that.",
 ];
 /** `text` with the TASK_LINES that it does not have, in one block at its end. `typed`: the text that the caller gave
  * (before the merge_main line), for the count of the refusal when the result would be longer than ASSISTANT_LIMITS.text. */
@@ -12591,6 +12595,20 @@ const withoutSelfQuotes = (text) => {
 };
 // The Turkish guess words (Damon's rules). Whole words only: "olasılıklar", "tahminler" and "ihtimalleri" are other words,
 // and "bir olasılıkla" holds the whole word "olasılıkla". The longest form first, so "büyük olasılıkla" is one word.
+// Error review of 2026-12-03 ("… yapılabileceğini düşünüyorum", a wrong cause; "… var gibi duruyor"): the first person
+// forms and "gibi duruyor/görünüyor". "düşünüyorum" counts only in a belief form (review of 24eb6a49): after a clause in
+// -DIğInI/-AcAğInI ("çıktığını", "çalışmadığını", "unuttuğumu", "denediklerini", "olacağını"; also with one word
+// between: "biteceğini de"), after "diye" or "öyle/böyle/şöyle" (review of b3f6900c: "Ben de öyle düşünüyorum."), or
+// before "ki". A plan ("eklemeyi düşünüyorum") and an object ("bu konuyu düşünüyorum", "sizi düşünüyorum") are no guess.
+// "gibi duruyor/görünüyor" counts
+// only after "var", "yok" or a verb in -yor, -mış or -acak ("var gibi duruyor", "bozulmuş gibi"), not after a noun ("bir
+// tablo gibi", "eskisi gibi", "olduğu gibi"). A third person ("düşünüyor") is another word. Each look-behind is bounded.
+// ponytail: a noun that ends like such a verb ("kamış gibi duruyor") still gets the note, and a belief with two words
+// between ("olduğunu hâlâ çok düşünüyorum") or without a clause ("bence düşünüyorum") does not. The -DIğInI/-AcAğInI
+// look-behind reads only the ending (review of b3f6900c): a noun in -tık/-dik ("Kodun mantığını düşünüyorum.") and an
+// embedded question ("Ne yapacağımı düşünüyorum.") also get the note, and "şöyle düşünüyorum:" before a plan also gets
+// the note. The note is only advice.
+// Upgrade: a model check of the answer.
 // Error review of 2026-12-02 (2026-12-01: "… yani kullanıcılar hâlâ 30.11 sürümünü kullanıyor olmalı."): the epistemic
 // forms "<verb>-Iyor olmalı", "<verb>-mIş olmalı" and "<verb>-mIş olabilir" (also "olmalıdır"), with a verb of at most 40
 // letters. A deontic "hazır/dolu/aynı olmalı" has no -Iyor or -mIş, so it does not count.
@@ -12609,7 +12627,7 @@ const withoutSelfQuotes = (text) => {
 // "-mIş gibi", a question with a longer particle ("olmalı mıydı") do not; "şu ana kadar" and "zaten az önce" (any word
 // that ends in -dAn/-tAn before the time) still hide a guess; "geleceği için" (a noun) and "Deploy'dan en az 1 saat önce"
 // (the -dAn word three words back) count wrong. The note is only advice.
-const GUESS_LIST = String.raw`(büyük\s+olasılıkla|büyük\s+ihtimalle|bir\s+olasılık|olasılıkla|ihtimalle|muhtemelen|tahminen|sanırım|galiba|\p{L}{1,40}(?:[ıiuü]yor\s+olmalı(?:dır)?|m[ıiuü]ş\s+(?:olmalı(?:dır)?|olabilir))(?!\s+m[ıiuü](?![\p{L}\p{N}])))`;
+const GUESS_LIST = String.raw`(büyük\s+olasılıkla|büyük\s+ihtimalle|bir\s+olasılık|olasılıkla|ihtimalle|muhtemelen|tahminen|sanırım|galiba|sanıyorum|tahmin\s+ediyorum|(?<=\p{L}(?:[dt][ıiuü]|[ae]c[ae])(?:ğ[ıiuü](?:n[ıiuü]z|m[ıiuü]z|n|m)?|kl[ae]r[ıi]n)[ıiuü]\s{1,4}(?:[\p{L}\p{N}]{1,20}\s{1,4})?|(?<![\p{L}\p{N}])diye\s{1,4}|(?<![\p{L}\p{N}])(?:öyle|böyle|şöyle)\s{1,4})düşünüyorum|düşünüyorum(?=\s{1,4}ki(?![\p{L}\p{N}]))|(?<=(?<![\p{L}\p{N}])(?:var|yok|\p{L}{0,30}(?:yor|m[ıiuü]ş|[ae]c[ae]k))\s{1,4})gibi\s+(?:duruyor|görünüyor)|\p{L}{1,40}(?:[ıiuü]yor\s+olmalı(?:dır)?|m[ıiuü]ş\s+(?:olmalı(?:dır)?|olabilir))(?!\s+m[ıiuü](?![\p{L}\p{N}])))`;
 const GUESS_FORM = /\solmalı/u; // a match of GUESS_LIST that can be a requirement (an "olmalı" verb form)
 const REQUIREMENT = /(?<![\p{L}\p{N}])(?:(?<!\p{L}(?:[dt][ıiuü]|c[ae])(?:ğ|kl[ae]r[ıi])\p{L}{0,7}\s+)için|(?<!(?<![dt][ae]n\s+(?:\S+\s+)?)(?<![\p{L}\p{N}])(?:saniye|dakika|saat|gün|hafta|ay|yıl|sn|dk|az|biraz|süre)(?:lar|ler)?\s+)önce|önce(?:den|si\p{L}*)|kadar|her\s+zaman)(?![\p{L}\p{N}])|\p{L}m[ae]d[ae]n(?![\p{L}\p{N}])/u;
 const GUESS_LOOSE = new RegExp(String.raw`(?<![\p{L}\p{N}])${GUESS_LIST}(?![\p{L}\p{N}])`, 'u'); // the cheap test
@@ -12652,8 +12670,8 @@ const guessText = (raw) => {
  * quote lines and the nested `> >` lines and code blocks of a callout box. A callout box `> [!DETAILS]` is Damon's own text
  * and counts. A text without a guess word returns at once (one pattern test); only a line that has one is cleaned.
  * ponytail: Turkish words with their Turkish letters only ("Sanirim", "Buyuk olasılikla" are not found), and only these
- * words and forms (-Iyor olmalı, -mIş olmalı, -mIş olabilir); a guess in another form ("olabilir" after a noun, "gibi
- * görünüyor") is not found. A 4-space indented code block without a
+ * words and forms (-Iyor olmalı, -mIş olmalı, -mIş olabilir, "gibi duruyor/görünüyor" after "var", "yok" or a verb); a guess in another
+ * form ("olabilir" after a noun, "bence") is not found. A 4-space indented code block without a
  * fence counts as text. A ``` line with 4 or more spaces opens a code block also outside a list item (no list context).
  * The check reads lines, not the Markdown tree: a rare form (a lazy continuation line, a fence or a quote inside a
  * quote of a list item) can count wrong; the note is only advice. Upgrade: a model check of the answer. */
@@ -12813,6 +12831,36 @@ const CONFLICT_SCRIPT = [/(?<![\p{L}\p{N}])çakış\p{L}*/u, /(?<![\p{L}\p{N}])b
 const conflictScript = (block) => block.toLocaleLowerCase('tr').split(/[,;.!?\n]/u).some((part) => CONFLICT_SCRIPT.every((re) => re.test(part)));
 export const CONFLICT_SCRIPT_NOTE = 'Composer Plus → Assistant: your onay block allows a script for merge conflicts. The owner\'s rule: conflicts are resolved only by hand ("elle"). Write the block again without the script.';
 export const approvalItemNote = (texts) => `Composer Plus → Assistant: you added an approval item for the user (${texts.map((t) => JSON.stringify(t)).join(', ')}) without an \`onay\` block. Write the \`onay\` block now, or remove the item with todo_list_remove.`;
+// Error review of 2026-12-03: the line "<N> onay daha bekliyor: …" came 39 times in one day, and approvals of 2026-12-01
+// 21:25 waited until the user asked for them on 2026-12-03 17:26.
+const WAITING_LINE = /(?<![\p{L}\p{N}])onay\s+daha\s+bekliyor(?![\p{L}\p{N}])/u;
+const OLD_APPROVAL_MS = 24 * 3600000;
+/** The word stems of `s`: the first 5 letters of each word, in Turkish lower case (so "faturanın" and "fatura" match). A
+ * suffix after an apostrophe (' or ’) is not a word of its own ("Promes'in", "SAP'ye"; review of 24eb6a49). */
+const stemsOf = (s) => [...String(s).normalize('NFC').toLocaleLowerCase('tr').replace(/(?<=[\p{L}\p{N}])['’]\p{L}+/gu, '').matchAll(/[\p{L}\p{N}]+/gu)].map((m) => [...m[0]].slice(0, 5).join(''));
+/** The stems of the first two words of an approval item's subject: its text after "Onay:" up to the first , ; or :, or
+ * the whole text after "Onay:" when that subject is shorter than 4 characters. */
+const subjectStems = (text) => {
+  const rest = String(text).replace(/^\s*(?:onay|approval)\s*:/iu, '');
+  const subject = rest.split(/[,;:]/u)[0].trim();
+  return stemsOf(subject.length < 4 ? rest : subject).slice(0, 2);
+};
+export const oldApprovalNote = ({ text, hours }) => `Composer Plus → Assistant: your last answer says that approvals still wait ("onay daha bekliyor"), and the oldest approval item of the user (${JSON.stringify(text)}) has waited ${hours} hours. Put this approval into your next \`onay\` block, or ask the user in one line whether it is still needed and remove the item with todo_list_remove when it is not.`;
+/** The oldest "Onay: …" to-do of owner user (APPROVAL_ITEM, by its `created` time) when it is older than OLD_APPROVAL_MS
+ * at `at`, as `{text, hours}`; else undefined. */
+const oldApproval = (items, at) => {
+  let oldest;
+  for (const i of items) if (i?.owner === 'user' && APPROVAL_ITEM.test(String(i.text ?? '')) && Number.isSafeInteger(i.created) && (oldest === undefined || i.created < oldest.created)) oldest = i;
+  return oldest !== undefined && at - oldest.created > OLD_APPROVAL_MS ? { text: oldest.text, hours: Math.floor((at - oldest.created) / 3600000) } : undefined;
+};
+/** Whether `reply` has the line "onay daha bekliyor" outside code and quotes (ownText) and no `onay` block of it names
+ * approval `old`: the stems of the first two words of its subject (subjectStems), next to each other and in this order. */
+const holdsOldApproval = (reply, old) => {
+  if (!WAITING_LINE.test(ownText(reply).toLocaleLowerCase('tr'))) return false;
+  const want = subjectStems(old.text);
+  if (want.length === 0) return true;
+  return !onayBlocks(reply).some((b) => stemsOf(b).some((_, i, stems) => want.every((w, j) => stems[i + j] === w)));
+};
 // Error review of 2026-12-02 (2026-12-01 17:26): the user typed "CANLI DEPLOY PROSOLOCAL <sha> ŞİMDİ", the assistant
 // started the deploy and wrote "Senden bir şey gerekmiyor." without an approval for a read-only check after the deploy;
 // the deploy hung, and no agent could look at the server for 2 hours. A read-only word in an `onay` block: "yalnız
@@ -12830,8 +12878,9 @@ const reapproval = (block) => { const m = REAPPROVAL.exec(block.toLocaleLowerCas
 // Review 1 (P3): Damon's rules still ask for a new approval after an Auto review refusal, a later stop word or 12 hours,
 // so the note names these exceptions and its last sentence is conditional.
 export const reapprovalNote = (context) => `Composer Plus → Assistant: your \`onay\` block approves running work again (${JSON.stringify(context)}). An approval stays valid for 12 hours unless a later refusal or stop word of the user, or the end of the work, ends it, so running approved work does not go into a new approval sentence. It needs a new approval only after an Auto review refusal in that chat, a later message of the user with a stop word, or when the approval is older than 12 hours. When none of these applies, write the block again with only the new work.`;
-/** `assistant`: installAssistant's handle (isOn, id, isAssistant). */
-export function installAssistantGuards(ctx, assistant) {
+/** `assistant`: installAssistant's handle (isOn, id, isAssistant). `todos`: installAssistantTodos's handle (isOn,
+ * store.of), for the old approval note; `now`: the clock. */
+export function installAssistantGuards(ctx, assistant, { todos, now = Date.now } = {}) {
   const notes = new Map(); // chat id → [{seq, text, quotes?}] for the next step that has a message with text
   const noted = new Map(); // chat id → Map(folded quote → seq of its answer): the quotes whose note went to a step
   const calls = new Map(); // chat id → callId → tool name, of the open turn
@@ -12966,6 +13015,18 @@ export function installAssistantGuards(ctx, assistant) {
       calls.delete(id); denials.delete(id);
       const items = approvalItems(session);
       if (items.length > 0) hold(id, event.seq, approvalItemNote(items));
+      // The turn's final reply (its newest not withdrawn answer with text) and the oldest approval item. Most turns stop
+      // at the cheap test: the turn's newest answer has no "daha bekliyor", so no rollback marker is read.
+      const old = todos?.isOn?.() !== false ? oldApproval(todos?.store?.of?.(id) ?? [], now()) : undefined;
+      if (old !== undefined) {
+        const events = eventsOf(session); const from = fromOf(session);
+        const start = Math.max(from, events.findLastIndex((e) => e.type === 'turn/start'));
+        const answers = events.slice(start).filter((e) => e.type === 'assistant/message' && textBlocks(e.data?.message?.content).trim() !== '');
+        if (answers.length > 0 && textBlocks(answers.at(-1).data.message.content).toLocaleLowerCase('tr').includes('daha bekliyor')) {
+          const gone = withdrawn(events.slice(from)); const last = answers.findLast((e) => !gone(e.seq));
+          if (last !== undefined && holdsOldApproval(textBlocks(last.data.message.content), old)) hold(id, event.seq, oldApprovalNote(old));
+        }
+      }
       const deploy = deployFollow(session);
       if (deploy !== undefined && deployNoted.get(id) !== deploy) { deployNoted.set(id, deploy); hold(id, event.seq, DEPLOY_FOLLOW_NOTE); }
     }

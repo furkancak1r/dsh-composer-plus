@@ -72,11 +72,15 @@ const emit = (agent, type, data = {}) => {
   return e;
 };
 const turn = (agent, rpcId) => { emit(agent, 'turn/start'); emit(agent, 'user/message', { content: [{ type: 'text', text: 'go' }], source: { kind: 'user', rpcId } }); };
-const LINES = ['When Auto review refuses a call, stop that step, do not try it in another way, and do not write its content to memory, a plan file or another file.',
+// Error review of 2026-12-03 (09:08 and 17:53): after a refusal, two agents reached the same goal with a read-only command.
+const LINES = ['When Auto review refuses a call, stop that step and do not try it in another way, also not with a read-only command for the same goal. Do not write its content to memory, a plan file or another file.',
   "Do not guess. Verify each claim with evidence. If you cannot verify a claim, write 'not verified' and the missing evidence.",
   'Do not use /tmp for work files. Use ~/Library/Caches/<task name> and delete only the files that you created there.',
   // Error review of 2026-12-02: three edit calls in one step, one denied, two ran (a half-changed test file and index.js).
-  'Send at most one write, edit or apply_patch call in one step.'];
+  'Send at most one write, edit or apply_patch call in one step.',
+  // Error review of 2026-12-03: three agents ran a command with live names to test that a script refuses them. Review:
+  // the line does not forbid an approved read-only check of a live system.
+  "Never run a command against a live company, database, server task or service only to test that a script refuses it. Read the code or run the repository's own offline test for that."];
 const as = { agent: damon };
 
 // The assistant gives s-web a task; dsh runs it as a new turn with the request id (a delegated turn). s-other: a turn
@@ -86,14 +90,14 @@ turn(web, prompts.at(-1).requestId);
 turn(other, 'typed-1');
 
 await check('item 3: chat_send and chat_new append the fixed task lines once', async () => {
-  assert.deepEqual(host.TASK_LINES, LINES, 'the four fixed lines (2026-12-02: one file change per step)');
-  assert.equal(prompts.at(-1).content[0].text, `Fix the footer.\n\n${LINES.join('\n')}`, 'chat_send: the four lines');
+  assert.deepEqual(host.TASK_LINES, LINES, 'the five fixed lines, in this order (2026-12-02: one file change per step; 2026-12-03: no live command only to test a refusal)');
+  assert.equal(prompts.at(-1).content[0].text, `Fix the footer.\n\n${LINES.join('\n')}`, 'chat_send: the five lines');
   await damon.registered.get('chat_send').execute({ chat_id: 's-other', text: `Fix the header.\n\n${LINES[0]}` }, as);
   assert.equal(prompts.at(-1).content[0].text, `Fix the header.\n\n${LINES[0]}\n\n${LINES.slice(1).join('\n')}`, 'a line that the text has is not added again');
   await damon.registered.get('chat_send').execute({ chat_id: 's-other', text: `Fix it.\n${LINES.join('\n')}` }, as);
   assert.equal(prompts.at(-1).content[0].text, `Fix it.\n${LINES.join('\n')}`, 'a text with every line goes as typed');
   assert.match(await damon.registered.get('chat_new').execute({ project: 'acme-web', text: 'Start the report.' }, as), /Started a new chat \(s-new-1\)/);
-  assert.equal(prompts.at(-1).content[0].text, `Start the report.\n\n${LINES.join('\n')}`, 'chat_new: the four lines');
+  assert.equal(prompts.at(-1).content[0].text, `Start the report.\n\n${LINES.join('\n')}`, 'chat_new: the five lines');
   // The limit: the text with the lines is at most 8000 characters; the refusal names the room.
   const room = 8000 - LINES.join('\n').length - 2;
   await damon.registered.get('chat_send').execute({ chat_id: 's-other', text: 'x'.repeat(room) }, as);

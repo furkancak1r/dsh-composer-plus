@@ -26,6 +26,10 @@
 //     then has an `onay` block for a read-only check: one note at the turn end (health address, one onay block).
 // 12. (Error review of 2026-12-02.) An `onay` block that approves running work again ("aynı kapsamla sürsün", "süren …
 //     sürsün"): one note (an approval lasts 12 hours).
+// 13. (Error review of 2026-12-03.) The guess words "düşünüyorum", "sanıyorum", "tahmin ediyorum", "gibi duruyor/görünüyor"
+//     (one list with the forms of 5b).
+// 14-17. (Error review of 2026-12-03.) The final reply says "onay daha bekliyor" while the oldest "Onay:" item of the user
+//     is older than 24 hours and no `onay` block of the reply names it: one note.
 // Each item prints its own line, so a red run shows which item fails.
 import assert from 'node:assert/strict';
 import './temp-home.mjs';
@@ -43,7 +47,11 @@ const inherited = new Map(); // chat id → the count of events copied from a pa
 const sessionOf = (id) => ({ id, header: {}, inheritedEventCount: inherited.get(id) ?? 0, snapshotEvents: () => logs.get(id) ?? [] });
 const assistant = { ready: Promise.resolve(), isOn: () => true, id: () => 'damon', isAssistant: (agent) => agent?.id === 'damon' };
 const installed = typeof host.installAssistantGuards === 'function';
-if (installed) host.installAssistantGuards(ctx, assistant);
+// The to-do list of items 14 to 17: chat id → items ({id, text, owner, created}); the clock is fixed.
+const todoItems = new Map(); const clock = Date.UTC(2026, 11, 3, 14, 26);
+let todosOn = true; // the switch of the to-do list (item 14 turns it off once)
+const todos = { isOn: () => todosOn, store: { of: (id) => todoItems.get(id) ?? [] } };
+if (installed) host.installAssistantGuards(ctx, assistant, { todos, now: () => clock });
 let seq = 0;
 const push = (id, type, data, extra = {}) => {
   const e = { seq: seq++, type, data, ...extra };
@@ -627,6 +635,140 @@ await check('item 10: an onay block that allows a script for merge conflicts', a
   }
   say('s-web', "```onay\nOnaylıyorum: çakışmalar betikle çözülsün.\n```");
   assert.deepEqual(notesOf(await step('s-web')), [], 'another chat: no note');
+});
+
+// Error review of 2026-12-03: Damon wrote "... yapılabileceğini düşünüyorum." (16:30, the cause was wrong) and "... var gibi
+// duruyor" (14:47); neither form was a guess word.
+await check('item 13: the guess words "düşünüyorum", "sanıyorum", "tahmin ediyorum", "gibi duruyor", "gibi görünüyor"', async () => {
+  await step('damon');
+  for (const [text, words] of [
+    ['Bu yüzden düzeltmenin Şirket bilgileri ekranındaki alanların dağılımıyla yapılabileceğini düşünüyorum.', ['düşünüyorum']],
+    ['Numarada fazladan bir "1" var gibi duruyor', ['gibi duruyor']],
+    ['Sunucu kapandı, sanıyorum.', ['sanıyorum']], ['Süreyi 10 dakika olarak tahmin ediyorum.', ['tahmin ediyorum']],
+    ['Rapor bitmiş gibi görünüyor.', ['gibi görünüyor']], ['DÜŞÜNÜYORUM ki bu doğru; servis çalışıyor  Gibi  görünüyor.', ['düşünüyorum', 'gibi görünüyor']],
+    // Review (P3): "gibi duruyor/görünüyor" after "var", "yok" or a verb in -yor, -mış or -acak.
+    ['Kayıt yok gibi duruyor.', ['gibi duruyor']], ['Servis geliyor gibi görünüyor.', ['gibi görünüyor']], ['Dosya bozulmuş gibi duruyor.', ['gibi duruyor']],
+    ['Yarın bitecek gibi görünüyor.', ['gibi görünüyor']], ['Sorunun ayardan çıktığını düşünüyorum.', ['düşünüyorum']],
+    // The merge with origin/main (2026-12-04): one list with the forms of item 5b; each side still counts.
+    ['Servis çalışıyor olmalı, sanıyorum; bağlantı kopmuş olabilir ama kayıt var gibi duruyor.', ['çalışıyor olmalı', 'sanıyorum', 'kopmuş olabilir', 'gibi duruyor']],
+    // Review of 24eb6a49 (P3): "düşünüyorum" counts after a -DIğInI/-AcAğInI clause (also after a -mayı/-meyi word and
+    // with one word between), after "diye" and before "ki".
+    ['Servisi yeniden başlatmayı unuttuğunu düşünüyorum.', ['düşünüyorum']], ['Ayarı değiştirmeyi unuttuğumu düşünüyorum.', ['düşünüyorum']],
+    ['Servisin hâlâ çalışmadığını düşünüyorum.', ['düşünüyorum']], ['Kaydı silmeyi denediklerini düşünüyorum.', ['düşünüyorum']],
+    ['Testlerin yarın biteceğini de düşünüyorum.', ['düşünüyorum']], ['Sorun ayardan çıkıyor diye düşünüyorum.', ['düşünüyorum']],
+    // Review of b3f6900c (P3): after "öyle/böyle/şöyle" (24eb6a49 found these).
+    ['Bence sorun ayarda, öyle düşünüyorum.', ['düşünüyorum']], ['Ben de öyle düşünüyorum.', ['düşünüyorum']],
+  ]) assert.deepEqual(host.guessWords(text).words, words, `guess: ${JSON.stringify(text)}`);
+  // The note path: one note for the answer of 16:30.
+  say('damon', 'Bu yüzden düzeltmenin Şirket bilgileri ekranındaki alanların dağılımıyla yapılabileceğini düşünüyorum.');
+  assert.match(notesOf(await step('damon'))[0] ?? '', /guess word\(s\) "düşünüyorum" \(/, 'a note for the answer of 16:30');
+  // Not Damon's guess: a quoted user sentence, a report of what another person thinks, code, a > quote line, other words.
+  for (const text of ['Furkan "bence sebep ekran, öyle düşünüyorum" dedi.', 'Ayşe Hanım hatanın talebin elle değişmesinden çıktığını düşünüyor.',
+    'Ali Bey bunun yarın biteceğini sanıyor.', '> Bence alanların dağılımı yanlış, düşünüyorum.', 'Komut `gibi duruyor` çıktı.', '```text\ntahmin ediyorum\n```',
+    'Ekran şöyle görünüyor.', 'Tahmin edilen süre 10 dakika.', 'Düşünüyoruz demedim.', 'Dosya düşünüyorum.md ve sanıyorum_notu.txt tamam.',
+    // A plan ("-mayı/-meyi düşünüyorum") and "olduğu gibi" (as it is) are normal sentences.
+    'Raporu yarın eklemeyi düşünüyorum.', 'Dalı bu akşam birleştirmeyi düşünüyorum.', 'Ayar olduğu gibi duruyor.', 'Ekran olduğu gibi görünüyor.',
+    // Review (P3): a plan with one word between, an object pronoun, and a likeness (not after var, yok or a verb).
+    'Bunu eklemeyi çok düşünüyorum.', 'Bunu yapmayı da düşünüyorum.', 'Sizi düşünüyorum.', 'Bunu düşünüyorum.',
+    'Bu ekran bir tablo gibi duruyor.', 'Kırmızı bir kutu gibi görünüyor.', 'Bıraktığım gibi duruyor.', 'Eskisi gibi duruyor.',
+    // Review of 24eb6a49 (P3): "düşünüyorum" with a noun object or another complement is no belief.
+    'Bu konuyu düşünüyorum.', 'Yarınki toplantıyı düşünüyorum.', 'Seçenekleri biraz daha düşünüyorum.', 'Bu konuda düşünüyorum.',
+    'Yeni ekranın düzenini düşünüyorum.', 'Kaydı silmeyi düşünüyorum.',
+    // Review of 4df038ca (P3): "diye" needs a left word boundary ("hediye" is no "diye").
+    'Ona bir hediye düşünüyorum.'])
+    assert.deepEqual(host.guessWords(text).words, [], `not Damon's guess: ${JSON.stringify(text)}`);
+});
+
+// Error review of 2026-12-03: "<N> onay daha bekliyor: …" 39 times; approvals of 2026-12-01 21:25 waited until the user
+// asked for them on 2026-12-03 17:26.
+await check('item 14: an old approval item behind the "onay daha bekliyor" line', async () => {
+  await step('damon');
+  const H = 3600000;
+  const reply = (text) => { push('damon', 'turn/start', {}); typed('damon', 'durum ne'); say('damon', text); push('damon', 'turn/end', { reason: { kind: 'completed' } }); };
+  const old = { id: 'a1b2c3d4', text: "Onay: Fatura şablonu dalı main'e, canlı değil", owner: 'user', created: clock - 41 * H };
+  const fresh = { id: 'b1b2c3d4', text: 'Onay: Rapor ekranı düzeltmesi; yalnız yerel', owner: 'user', created: clock - 3 * H };
+  const line = '**Rapor ekranı hazır.**\n\n2 onay daha bekliyor: fatura şablonu dalı, rapor ekranı.';
+  const block = (body) => `**Onay gerekiyor.**\n\n\`\`\`onay\n${body}\n\`\`\`\n\n1 onay daha bekliyor: rapor ekranı.`;
+  todoItems.set('damon', [fresh, old]);
+  reply(line);
+  const [note, more] = notesOf(await step('damon'));
+  assert.equal(more, undefined, 'one note');
+  assert.equal(note, `Composer Plus → Assistant: your last answer says that approvals still wait ("onay daha bekliyor"), and the oldest approval item of the user (${JSON.stringify(old.text)}) has waited 41 hours. Put this approval into your next \`onay\` block, or ask the user in one line whether it is still needed and remove the item with todo_list_remove when it is not.`);
+  reply(line);
+  assert.equal(notesOf(await step('damon')).length, 1, 'the next such reply gets the note again');
+  todosOn = false;
+  try { reply(line); assert.deepEqual(notesOf(await step('damon')), [], 'the to-do list is off: no note'); } finally { todosOn = true; }
+  reply(line);
+  assert.equal(notesOf(await step('damon')).length, 1, 'the to-do list is on again: the note');
+  reply(block("Onaylıyorum: Fatura Şablonu dalı main'e alınsın (canlı değil)."));
+  assert.deepEqual(notesOf(await step('damon')), [], 'the onay block names the oldest item: no note');
+  reply(block('Onaylıyorum: rapor ekranı düzeltmesi main\'e alınsın (canlı değil).'));
+  assert.match(notesOf(await step('damon'))[0] ?? '', /"Onay: Fatura şablonu dalı main'e, canlı değil"\) has waited 41 hours/, 'a block that names only a newer item');
+  todoItems.set('damon', [fresh]);
+  reply(line);
+  assert.deepEqual(notesOf(await step('damon')), [], 'a fresh item (3 hours): no note');
+  todoItems.set('damon', [{ ...old, owner: 'agent' }, { ...old, id: 'c1b2c3d4', text: 'Senden: DSH yeniden başlat' }]);
+  reply(line);
+  assert.deepEqual(notesOf(await step('damon')), [], 'an item of owner agent, another mark: no note');
+  todoItems.set('damon', [old]);
+  for (const text of ['**Rapor ekranı hazır.** Senden bir şey gerekmiyor.', '[quiet]', '```text\n2 onay daha bekliyor: fatura\n```', '> 2 onay daha bekliyor: fatura']) {
+    reply(text);
+    assert.deepEqual(notesOf(await step('damon')), [], `no line: ${JSON.stringify(text)}`);
+  }
+  // The final reply of the turn counts: an earlier text of the turn with the line does not.
+  push('damon', 'turn/start', {}); typed('damon', 'durum ne'); say('damon', line); say('damon', 'Tamam, rapor ekranı bitti.'); push('damon', 'turn/end', { reason: { kind: 'completed' } });
+  assert.deepEqual(notesOf(await step('damon')), [], 'the line only before the final reply');
+  todoItems.delete('damon');
+});
+
+// Review of the error-review branch (2026-12-03): items 15 to 17, the same old approval item.
+const oldItem = { id: 'a1b2c3d4', text: "Onay: Fatura şablonu dalı main'e, canlı değil", owner: 'user', created: clock - 41 * 3600000 };
+const replyTurn = (text) => { push('damon', 'turn/start', {}); typed('damon', 'durum ne'); say('damon', text); push('damon', 'turn/end', { reason: { kind: 'completed' } }); };
+const onayReply = (body) => `**Onay gerekiyor.**\n\n\`\`\`onay\n${body}\n\`\`\`\n\n1 onay daha bekliyor: rapor ekranı.`;
+await check('item 15: the subject matches by its first two words (5-letter stems)', async () => {
+  await step('damon');
+  todoItems.set('damon', [oldItem]);
+  replyTurn(onayReply("Onaylıyorum: Faturanın şablonu için dal main'e alınsın (canlı değil)."));
+  assert.deepEqual(notesOf(await step('damon')), [], 'other suffixes of the first two words: no note');
+  replyTurn(onayReply("Onaylıyorum: fatura dalı main'e alınsın (canlı değil)."));
+  assert.equal(notesOf(await step('damon')).length, 1, 'only the first word: a note');
+  // Review of 24eb6a49 (P2): a suffix after an apostrophe (' or ’) is not a word of its own ("Promes'in", "SAP'ye").
+  for (const [text, body] of [["Onay: Promes'in kurtarma görevi, canlı değil", "Onaylıyorum: Promes kurtarma görevi dalı main'e alınsın (canlı değil)."],
+    ["Onay: SAP'ye fiyat listesi aktarımı", 'Onaylıyorum: SAP fiyat listesi aktarımı yapılsın (canlı değil).'],
+    ['Onay: Promes’in kurtarma görevi', 'Onaylıyorum: Promes kurtarma görevi main’e alınsın (canlı değil).'],
+    ['Onay: SAP fiyat listesi aktarımı', 'Onaylıyorum: SAP’ye fiyat listesi aktarılsın (canlı değil).']]) {
+    todoItems.set('damon', [{ ...oldItem, text }]);
+    replyTurn(onayReply(body));
+    assert.deepEqual(notesOf(await step('damon')), [], `an apostrophe suffix: ${text} / ${body}`);
+  }
+  todoItems.set('damon', [{ ...oldItem, text: "Onay: SAP'ye fiyat listesi aktarımı" }]);
+  replyTurn(onayReply('Onaylıyorum: SAP raporu main’e alınsın (canlı değil).'));
+  assert.equal(notesOf(await step('damon')).length, 1, 'another second word after the apostrophe fix: a note');
+  todoItems.delete('damon');
+});
+await check('item 16: a subject of fewer than 4 characters uses the whole text after "Onay:"', async () => {
+  await step('damon');
+  for (const text of ['Onay: Z: Rapor ekranı canlıya', 'Onay: ;Tether imzası yenilensin']) {
+    todoItems.set('damon', [{ ...oldItem, text }]);
+    replyTurn(onayReply("Onaylıyorum: Yazıcı dalı main'e alınsın (canlı değil)."));
+    assert.equal(notesOf(await step('damon')).length, 1, `a short subject: ${text}`);
+  }
+  todoItems.set('damon', [{ ...oldItem, text: 'Onay: Z: Rapor ekranı canlıya' }]);
+  replyTurn(onayReply('Onaylıyorum: Z rapor ekranı canlıya alınsın.'));
+  assert.deepEqual(notesOf(await step('damon')), [], 'a short subject named in the block: no note');
+  todoItems.delete('damon');
+});
+await check('item 17: a final reply without "daha bekliyor" reads no rollback marker', async () => {
+  await step('damon');
+  todoItems.set('damon', [oldItem]);
+  let reads = 0; const marker = { seq: seq++, type: 'user/message', data: { content: [], source: { kind: 'composer-plus-rollback' } } };
+  Object.defineProperty(marker, 'sourceEventSeqs', { enumerable: true, get: () => { reads += 1; return [marker.seq]; } });
+  logs.get('damon').push(marker); for (const fn of listeners.get('session/event') ?? []) fn(sessionOf('damon'), marker);
+  reads = 0; replyTurn('Tamam, rapor ekranı bitti.');
+  assert.equal(reads, 0, 'a reply without the line: no rollback scan');
+  replyTurn('2 onay daha bekliyor: fatura şablonu dalı, rapor ekranı.');
+  assert.equal(notesOf(await step('damon')).length, 1, 'the line after a marker: a note');
+  todoItems.delete('damon');
 });
 
 // Error review of 2026-12-02 (2026-12-01): "… yani kullanıcılar hâlâ 30.11 sürümünü kullanıyor olmalı." was a guess that
