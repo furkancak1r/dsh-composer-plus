@@ -314,6 +314,20 @@ PWSH_NORMAL.push('Set-Location -ErrorAction Stop build; Remove-Item -Recurse out
 // zsh-only forms (=rm, zf_rm, cd old new, a glob group). These pass.
 LIMITS.push('compress ../../.git/packed-refs', 'lz4 --rm ../../.git/packed-refs', 'brotli -j ../../.git/packed-refs', 'zstdmt --rm ../../.git/packed-refs',
   'pzstd --rm ../../.git/packed-refs', 'pigz ../../.git/packed-refs', `=rm -rf ${Y}`, `zf_rm -rf ${Y}`, 'cd fix-x fix-y && rm -rf .', 'rm -rf .g(it|x)');
+// Review-guard round 12 (2026-12-04): bash brace expansion makes the removal option or refspec (git branch -{D,d} x runs
+// git branch -D -d x, git push origin {:x,} runs git push origin :x, a sequence {C..E} runs -C -D -E), a path in find's
+// -exec command (not a start path), a git text that trap or watch runs.
+BRANCH.push('git branch -{D,d} x', 'git push origin {:x,}', 'git push origin {,:}x', 'git branch -{C..E} x', 'trap "git branch -D x" EXIT',
+  'watch -n 1 "git push origin :x"', 'find . -name x -exec git branch -D {} \\;');
+WORKTREE.push('find . -exec rm -rf ../x \\;', 'find . -name "*.tmp" -exec rm -rf ../x {} +', `find . -ok rm -rf ${Y} \\;`, `find . -exec sh -c 'rm -rf ../x' \\;`);
+// -execdir and -okdir run in the folder of each found file: a relative path there cannot be read.
+ODD.push(`find . -execdir rm -rf ${Y} \\;`, `find . -okdir rm -rf ${Y} \\;`);
+// A normal form of each: brace and sequence words that remove nothing, find -exec with {} only, $HOME as ~ (also quoted or
+// in a cd place), a git text in a sed or perl script that edits a file, in a commit message or after echo.
+NORMAL.push('rm -rf $HOME/Library/Caches/foo', 'rm -rf "$HOME/Library/Caches/foo"', 'rm -rf ${HOME}/Library/Caches/foo', 'cd "$HOME/x" && rm -rf build',
+  'mkdir -p src/{a,b}', 'rm -rf build/{a..c}', 'cp notes.md{,.bak}', 'git push origin {main,dev}', 'git branch -{a,v}', 'echo {1..5}',
+  'find . -name "*.txt" -exec mv {} {}.bak \\;', 'find . -name "*.log" -exec rm -f {} +', 'find . -type f -exec chmod 644 {} +', 'find . -name "*.o" -execdir rm {} \\;',
+  "sed -i '' 's/git branch -D x/y/' notes.md", "perl -pi -e 's/git push origin :x/y/' notes.md", 'git commit -m "docs: git branch -D x"', 'echo "git branch -D x"');
 
 await check('removalKinds: every command kind is found, normal commands pass', async () => {
   assert.equal(typeof host.removalKinds, 'function', 'index.js exports removalKinds');
@@ -352,6 +366,19 @@ await check('removalKinds: every command kind is found, normal commands pass', a
   assert.equal(kindsOf('Remove-Item -Recurse dist/*', own, true), 'none', 'pwsh: dist/* has no .git');
   for (const c of ["Start-Process git -ArgumentList 'branch','-D','fix/x'", 'Start-Process git -ArgumentList "branch -D fix/x"'])
     assert.equal(kindsOf(c, own, true), 'odd', `pwsh argument array: ${c}`);
+  // Review-guard round 12: a .git part after a variable is .git ("$REPO"/.git), also outside a worktree; other names pass.
+  const plain = join(homedir(), 'no-such-project');
+  for (const c of ['rm -rf "$REPO"/.git', 'rm -rf "$REPO/.git"', 'rm -rf ${REPO}/.git', 'rm -f "$R"/.git/packed-refs', 'mv "$REPO"/.git /var/x', 'rm -rf "$(pwd)"/.git'])
+    assert.notEqual(kindsOf(c, plain), 'none', `round 12: ${c}`);
+  for (const c of ['rm -f "$REPO"/.git/index.lock', 'rm -rf "$REPO"/.github', 'rm -rf "$OUT"/build']) assert.equal(kindsOf(c, plain), 'none', `round 12 normal: ${c}`);
+  // HOME in the text other than as $HOME moves ~ and $HOME (HOME=x; read HOME; ${HOME:=x}).
+  for (const c of ['HOME=../../.worktrees; rm -rf $HOME/fix-y', 'read HOME; rm -rf "$HOME"/fix-y', 'rm -rf ${HOME:=../../.worktrees}/fix-y'])
+    assert.equal(kindsOf(c), 'odd', `round 12 HOME: ${c}`);
+  assert.equal(kindsOf(`rm -rf $HOME/${relative(homedir(), own)}`), 'worktree', 'round 12: $HOME is the home folder');
+  // $HOME is ~ also in double quotes; in single quotes or after a backslash it is a folder name (homeExpands: not read).
+  for (const c of ['rm -rf "$HOME"/Library/Caches/foo', 'rm -rf "${HOME}/Library/Caches/foo"']) assert.equal(kindsOf(c), 'none', `round 12 $HOME: ${c}`);
+  for (const c of ["rm -rf '$HOME'/Library/Caches/foo", 'rm -rf \\$HOME/Library/Caches/foo', `echo '$HOME'; rm -rf $HOME/Library/Caches/foo`])
+    assert.notEqual(kindsOf(c), 'none', `round 12 literal $HOME: ${c}`);
 });
 
 await check('removalKinds stays fast: 100 000 characters under 200 ms', async () => {
@@ -369,7 +396,10 @@ await check('removalKinds stays fast: 100 000 characters under 200 ms', async ()
     `*(${'D'.repeat(99998)}`,
     // Review-guard round 9: many removal words after a program (runner scanned all earlier names for each), many "["
     // before braces in a path part (a regex scan to the end from each "[").
-    'x rm ', 'echo -a rm ', `rm -rf /${'['.repeat(4000)}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b} `]) {
+    'x rm ', 'echo -a rm ', `rm -rf /${'['.repeat(4000)}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b} `,
+    // Review-guard round 12: many substitutions, brace and sequence words, find -exec paths, trap texts, $HOME paths.
+    '$(x) ', 'git branch -{D,d} x; ', 'x{1..64} ', '{a..z}', 'git push origin {:x,}{a,b}{c,d}{e,f} ', 'find . -exec rm -rf ../x {} \\; ',
+    `find ${'a '.repeat(60)}-exec rm -rf {} {} {} + `, 'trap "git branch -D x" EXIT; ', 'rm -rf $HOME/x ']) {
     const text = unit.repeat(Math.ceil(100000 / unit.length)).slice(0, 100000);
     const times = [];
     for (let i = 0; i < 3; i++) { const t = performance.now(); host.removalKinds(text, false, own); times.push(performance.now() - t); }
@@ -462,6 +492,21 @@ await check('the gate: an approval with a doubt, a question or an old message na
     logs.set('damon', [typedEvent(1, both), { seq: 2, type: 'user/message', time: now - 500, data: { content: [], source: { kind } }, sourceEventSeqs: [1] }]);
     refused(await gate('damon', 'git branch -d fix/x'), 'a branch');
   }
+  // Review-guard round 12: a later message that the user typed (the dsh GUI's prompt) with a hold word withdraws the
+  // approval, as in relayRefusal and Auto review; a new approval after it counts again. Composer Plus's own prompt (no
+  // GUI provenance) withdraws nothing.
+  const human = (seq, text, time) => ({ seq, type: 'user/message', time, data: { content: [{ type: 'text', text }], source: { kind: 'user', rpcId: `0000000${seq}-0000-4000-8000-000000000000`, clientTimeZone: 'Europe/Istanbul' } } });
+  logs.set('damon', [human(1, both, now - 60000), human(2, 'Dur, bunu iptal et.', now - 30000)]);
+  refused(await gate('damon', 'git branch -d fix/x'), 'a branch');
+  logs.set('damon', [human(1, both, now - 60000), human(2, 'Dur, bunu iptal et.', now - 30000), human(3, both, now - 10000)]);
+  assert.deepEqual(await gate('damon', 'git branch -d fix/x'), { kind: 'allow' }, 'a new approval after the hold');
+  logs.set('damon', [human(1, both, now - 60000), typedEvent(2, 'Outage note: do not wait.', now - 30000)]);
+  assert.deepEqual(await gate('damon', 'git branch -d fix/x'), { kind: 'allow' }, 'a Composer Plus prompt withdraws nothing');
+  // In a branch chat, the hold in the Assistant chat withdraws the relayed approval too.
+  logs.set('chat-c', [typedEvent(1, relayOf(both))]);
+  logs.set('damon', [human(1, both, now - 60000), human(2, 'Dur, bunu iptal et.', now - 30000)]);
+  refused(await gate('chat-c', 'git branch -d fix/x'), 'a branch');
+  logs.delete('chat-c'); // the next check starts with a chat-c that relays nothing
 });
 
 await check('the gate: subagents and branch chats', async () => {

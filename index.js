@@ -5827,36 +5827,121 @@ const argTexts = (words) => {
 const firstProgram = (progs, names, data) => { let min = Infinity; for (const p of progs) if (p < min && !data.has(names[p])) min = p; return min; };
 const commandTexts = (words) => {
   const names = words.map(commandName);
-  const k = firstProgram(programAt(words, names, 0, { dirs: [] }), names, TEXT_DATA);
-  return words.filter((w, i) => i > k && /\s/.test(w) && RM_TEXT.test(w)).map((w) => [w, false]);
+  const progs = programAt(words, names, 0, { dirs: [] });
+  const k = firstProgram(progs, names, TEXT_DATA);
+  // Review 12: also a git or gh text with a removal word (trap "git branch -D x" EXIT, watch -n 1 "git push origin :x").
+  // A sed or perl script with such a text edits a file (sed -i '' 's/git branch -D x/…/' notes.md): it counts only after
+  // another program.
+  const g = firstProgram(progs, names, GIT_TEXT_DATA);
+  return words.filter((w, i) => /\s/.test(w) && ((i > k && RM_TEXT.test(w)) || (i > g && GIT_TEXT.test(w) && REMOVAL_HINT.test(w)))).map((w) => [w, false]);
 };
-/** The innermost brace group with a comma of `s` as [open, close], or undefined ({} and {x} have none). Linear. */
-const braceGroup = (s) => {
+const GIT_TEXT = /(?:^|[\s/;&|(])(?:git(?:-[a-z-]+)?|gh)(?=[\s;&|)]|$)/i;
+const GIT_TEXT_DATA = new Set([...TEXT_DATA, 'sed', 'gsed', 'perl']);
+// A bash sequence expression (man bash, Brace Expansion): {1..5}, {05..10..2}, {a..e}.
+const SEQ = /^(?:(-?\d+)\.\.(-?\d+)|([A-Za-z])\.\.([A-Za-z]))(?:\.\.(-?\d+))?$/;
+/** The forms of a sequence expression (`inner` without its braces), or undefined when there are more than `max`. */
+const seqAlts = (inner, max) => {
+  const m = SEQ.exec(inner);
+  const [from, to] = m[1] !== undefined ? [Number(m[1]), Number(m[2])] : [m[3].charCodeAt(0), m[4].charCodeAt(0)];
+  const step = Math.abs(Number(m[5] ?? 1)) || 1;
+  if (Math.abs(to - from) / step >= max) return undefined;
+  // A start or end with a leading zero gives each form the same width ({01..10}).
+  const width = m[1] !== undefined && (/^-?0\d/.test(m[1]) || /^-?0\d/.test(m[2])) ? Math.max(m[1].length, m[2].length) : 0;
+  const out = [];
+  for (let v = from; from <= to ? v <= to : v >= to; v += from <= to ? step : -step) out.push(m[1] !== undefined ? String(v).padStart(width, '0') : String.fromCharCode(v));
+  return out;
+};
+/** The innermost brace group with a comma (with `seq`: or a sequence expression) of `s` as [open, close], or undefined
+ * ({} and {x} have none). Linear. */
+const braceGroup = (s, seq = false) => {
   let open = -1;
   for (let i = 0; i < s.length; i++) {
     if (s[i] === '{') open = i;
-    else if (s[i] === '}' && open >= 0) { if (s.slice(open + 1, i).includes(',')) return [open, i]; open = -1; }
+    else if (s[i] === '}' && open >= 0) { const inner = s.slice(open + 1, i); if (inner.includes(',') || (seq && SEQ.test(inner))) return [open, i]; open = -1; }
   }
   return undefined;
 };
-/** The words of a path word after brace expansion ({a,b}/x → a/x, b/x; nested: the innermost group first), at most 64;
- * undefined when there are more, or when the word is longer than 4096 characters. */
-const braceAlts = (word) => {
+/** The words of a path word after brace expansion ({a,b}/x → a/x, b/x; nested: the innermost group first), at most `max`;
+ * undefined when there are more, or when the word is longer than 4096 characters. `seq`: also sequence expressions. */
+const braceAlts = (word, max = 64, seq = false) => {
   if (word.length > 4096) return undefined;
   let out = [word];
   for (let round = 0; round < 8; round++) {
     const next = []; let changed = false;
     for (const s of out) {
-      const g = braceGroup(s);
+      const g = braceGroup(s, seq);
       if (g === undefined) { next.push(s); continue; }
       changed = true;
-      for (const alt of s.slice(g[0] + 1, g[1]).split(',')) next.push(s.slice(0, g[0]) + alt + s.slice(g[1] + 1));
+      const inner = s.slice(g[0] + 1, g[1]);
+      const alts = inner.includes(',') ? inner.split(',') : seqAlts(inner, max);
+      if (alts === undefined) return undefined;
+      for (const alt of alts) next.push(s.slice(0, g[0]) + alt + s.slice(g[1] + 1));
+      if (next.length > max) return undefined;
     }
-    if (next.length > 64) return undefined;
     out = next;
     if (!changed) return out;
   }
   return undefined;
+};
+/** The words of a sh command after brace expansion (man bash, Brace Expansion; review 12: git branch -{D,d} x runs git
+ * branch -D -d x, git push origin {:x,} runs git push origin :x), or undefined when no word has a brace with a comma or
+ * a sequence ({C..E}). An empty form is no word. A word with more than 64 forms stays, and the command cannot be read
+ * (seen.odd). `room.chars`: the characters that the forms can still have (less than 0: undefined, the caller fails
+ * closed; linear). ponytail: a quoted word is expanded too (the shell keeps it as it is): that can only add words; a
+ * word with white space (a quoted text) stays. */
+const braceWords = (words, seen, room) => {
+  const brace = (w) => /\{[^{}]*(?:,|\.\.)/.test(w) && !/\s/.test(w);
+  if (!words.some(brace)) return undefined;
+  const out = [];
+  for (const w of words) {
+    const alts = brace(w) ? braceAlts(w, 64, true) : [w];
+    if (alts === undefined) seen.odd = true;
+    for (const a of alts ?? [w]) {
+      if ((room.chars -= a.length + 1) < 0) return undefined;
+      if (a !== '') out.push(a);
+    }
+  }
+  return out;
+};
+/** find's start paths (`.` when it has none) and its expression words, from the words after find (`rest`): its options
+ * before the start paths (BSD -H -L -P -E -X -d -s -x, -f <path>; GNU -D <x>, -O<n>), then the start paths up to the
+ * first expression word (-name, !, (, …), so {} is no path. */
+const findParts = (rest) => {
+  const starts = [];
+  let x = 0;
+  for (; x < rest.length; x++) {
+    if (/^-[HLPEXdsx]+$/.test(rest[x]) || /^-O\d*$/.test(rest[x])) continue;
+    if (rest[x] === '-f') { starts.push(rest[x + 1] ?? ''); x += 1; continue; }
+    if (rest[x] === '-D') { x += 1; continue; }
+    if (rest[x] === '--') x += 1; // the end of the options (man find: the getopt "--")
+    break;
+  }
+  for (; x < rest.length && !/^[-!(]/.test(rest[x]); x++) starts.push(rest[x]);
+  return { starts: starts.length > 0 ? starts : ['.'], expr: rest.slice(x) };
+};
+/** The commands that find runs with -exec, -execdir, -ok or -okdir (review 12: find . -exec rm -rf ../x \; removes ../x):
+ * the words of `expr` (find's words after its start paths) up to ";", or up to "+" after {} (man find). A {} in a word
+ * becomes a path below each start path (`<start>/{}`): the found file is a start path or below it, and removalKinds
+ * reads each start path itself as a path of find. -execdir and -okdir run in the folder of the found file (a start path
+ * or any folder below it), so there a relative word after the first one that does not come from {} cannot be read
+ * (`$FIND_DIR/…`); `dir` marks these commands. `room.words`: the words that the commands can still have (less than 0:
+ * undefined, the caller fails closed; linear). */
+const findRuns = (expr, starts, room) => {
+  const out = [];
+  for (let k = 0; k < expr.length; k++) {
+    const m = /^-(?:exec|ok)(dir)?$/.exec(expr[k]);
+    if (m === null) continue;
+    const dir = m[1] !== undefined; const words = [];
+    for (k += 1; k < expr.length && expr[k] !== ';' && !(expr[k] === '+' && expr[k - 1] === '{}'); k++) {
+      const w = expr[k];
+      const ws = w.includes('{}') ? starts.map((s) => w.replaceAll('{}', `${s}/{}`))
+        : dir && words.length > 0 && !/^[-/~]|\s/.test(w) ? [`$FIND_DIR/${w}`] : [w];
+      if ((room.words -= ws.length) < 0) return undefined;
+      words.push(...ws);
+    }
+    if (words.length > 0) out.push({ words, dir });
+  }
+  return out;
 };
 const userName = () => { try { return userInfo().username; } catch { return undefined; } };
 const FLAGS = /^-[A-Za-z0-9]+$/; // a short option group: -d, -fd, -Dr, -4d (git push -4, -6)
@@ -5880,6 +5965,21 @@ const placeOf = (word, base) => {
   const m = /^~([^/]*)(.*)$/s.exec(s);
   if (m === null) return posix.resolve(base, s);
   return m[1] === '' || m[1] === userName() ? posix.resolve(base, `${homedir().replace(/\\/g, '/')}${m[2]}`) : undefined;
+};
+/** True when the shell expands each $HOME and ${HOME} of the sh text `text` (review 12: rm -rf $HOME/x is rm -rf ~/x):
+ * none is in single quotes or after a backslash, where it is a folder name that shellCommands gives as the same word.
+ * Linear. ponytail: a $HOME…-like name there ($HOMEDIR) also gives false; that only makes the gate refuse more often. */
+const homeExpands = (text) => {
+  const at = (i) => text.startsWith('$HOME', i) || text.startsWith('${HOME', i);
+  let quote = null;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quote === "'") { if (c === "'") quote = null; else if (at(i)) return false; continue; }
+    if (c === '\\') { if (at(i + 1)) return false; i += 1; continue; }
+    if (c === '"') quote = quote === '"' ? null : '"';
+    else if (c === "'" && quote === null) quote = "'";
+  }
+  return true;
 };
 /** The kinds `{branch, worktree}` that removing `place` can remove. Each path (`deep` false: a file only, rm without -r):
  * a .git part as the last part or before a glob (both kinds), before refs or packed-refs (a branch) or before worktrees
@@ -5961,7 +6061,31 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
   // commands too (also nested), at most 16 texts and twice the text length plus 4096 characters (more: odd; linear).
   // `at[n]`: the place of command n in the text (a command from one word has the place of that word's command).
   const at = commands.map((_, i) => i);
+  // Review 12: bash brace expansion (git branch -{D,d} x runs git branch -D -d x) and find's -exec commands make more
+  // commands; `room` limits their characters and words (less than 0: odd; linear).
+  const room = { chars: 4 * command.length + 65536, words: 2 * command.length + 4096 };
+  const expanded = new Set(); // the commands that braceWords made (never expanded again)
   for (let n = 0, added = 0, budget = 2 * command.length + 4096; n < commands.length && !sure; n++) {
+    // The expanded words are one more command: the words as written stay a command too, so an unread brace (a program
+    // word, a git subcommand) still counts. pwsh has no brace expansion.
+    if (!pwsh && !expanded.has(n)) {
+      const b = braceWords(commands[n], seen, room);
+      if (room.chars < 0) { sure = true; break; }
+      if (b !== undefined) { expanded.add(commands.length); commands.push(b); at.push(at[n]); }
+    }
+    // The commands that find runs (-exec rm -rf ../x \;): find where a program stands, or after a program that is not a
+    // data program (echo find … passes).
+    const fw = commands[n]; const fn = fw.some((w) => /find$/i.test(w)) ? fw.map(commandName) : [];
+    const fp = fn.includes('find') ? new Set(programAt(fw, fn, 0, { dirs: [] })) : new Set();
+    const fa = fp.size > 0 ? firstProgram(fp, fn, DATA_PROGRAMS) : Infinity;
+    const f = fp.size > 0 ? fn.findIndex((nm, k) => nm === 'find' && (fp.has(k) || k > fa)) : -1;
+    if (f >= 0) {
+      const rest = []; for (let k = f + 1; k < fw.length; k++) { const m = seen.lit ? null : REDIRECT.exec(fw[k]); if (m === null) rest.push(fw[k]); else if (m[1] === '') k += 1; }
+      const { starts, expr } = findParts(rest);
+      const runs = findRuns(expr, starts, room);
+      if (runs === undefined) { sure = true; break; }
+      for (const run of runs) { commands.push(run.words); at.push(at[n]); }
+    }
     for (const [t, ps] of [...argTexts(commands[n]), ...commandTexts(commands[n])]) {
       budget -= t.length;
       if (++added > 16 || budget < 0) { sure = true; break; }
@@ -5981,7 +6105,13 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
   const shellText = commands.map((words) => words.join(' ')).join('\n');
   const inText = (re) => re.test(command) || re.test(shellText);
   const cdpath = inText(/CDPATH|cdable_vars/i);
-  const home = inText(/\bHOME\b/);
+  // Review 12: a plain read of HOME ($HOME, ${HOME}) does not move it; any other HOME in the text does (HOME=x, read HOME,
+  // ${HOME:=x}). Without such a HOME, a path or cd place that starts with $HOME or ${HOME} is read as ~ (rm -rf
+  // $HOME/Library/Caches/x).
+  // A $HOME in single quotes or after a backslash is a folder name: then (and in pwsh) no $HOME is read.
+  const home = inText(/(?<!\$|\$\{)\bHOME\b|\$\{HOME(?!\})/);
+  const homeRead = !home && !pwsh && homeExpands(command);
+  const homeWord = (w) => (homeRead ? w.replace(/^\$(?:HOME|\{HOME\})(?=\/|$)/, '~') : w);
   let last = base; // the folder of the last cd: env -C and sudo -D change only the folder of their own program
   for (const [n, words] of commands.entries()) {
     // env -C and sudo -D (also --chdir) run their program in another folder: a cd place too.
@@ -5993,7 +6123,8 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
     const pa = ps ? moveParts(words.slice(k + 1), true) : undefined;
     const arg = k < 0 ? undefined : ps ? (pa === undefined ? '' : pa.sources[0] ?? '~') : words.slice(k + 1).find((w) => w === '-' || !w.startsWith('-')) ?? '~';
     const tos = k < 0 ? info.dirs : [arg, ...info.dirs];
-    for (const [i, to] of tos.entries()) {
+    for (const [i, word] of tos.entries()) {
+      const to = homeWord(word);
       const moved = (k >= 0 && i === 0 && (to === '-' || (cdpath && !/^[/~]/.test(to)))) || (home && to.startsWith('~'));
       const place = unread(to) || bases.length > 20 || moved ? undefined : placeOf(to, base);
       // From the chat's folder and from the place of the cd before (cd a; cd ../..).
@@ -6053,8 +6184,18 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
     if (w === '') return; // an empty word is no path (sed -i "" …; rm "" removes nothing)
     const alts = braceAlts(w);
     if (alts === undefined) { unsure(); return; }
-    for (const a of alts) {
-      if (unread(a)) { unsure(); continue; }
+    for (const raw of alts) {
+      const a = homeWord(raw);
+      if (unread(a)) {
+        unsure();
+        // Review 12: the parts after the last part that cannot be read ("$REPO"/.git) are a path below any folder.
+        if ((chars -= a.length) < 0) { sure = true; return; }
+        const ps = a.split(/[/\\]/); const u = ps.findLastIndex((p) => p.includes('$') || p.includes(SUBST));
+        const kinds = placeKinds(`/${ps.slice(u + 1).join('/')}`, undefined, [], dots, () => undefined, deep);
+        if (kinds.branch) hit(words, 'branch');
+        if (kinds.worktree) hit(words, 'worktree');
+        continue;
+      }
       // At or after a cd place that cannot be read, a relative path cannot be read either; a .git or .worktrees part in
       // it still counts (cd "$REPO" && rm -rf .git).
       if (at[n] >= cdAt && !/^[/~]/.test(a)) {
@@ -6291,19 +6432,8 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
       const rest = []; for (let k = r + 1; k < words.length; k++) { const m = seen.lit ? null : REDIRECT.exec(words[k]); if (m === null) rest.push(words[k]); else if (m[1] === '') k += 1; }
       const restNames = rest.map(commandName);
       const isFind = names[r] === 'find';
-      // find: its options before the start paths (BSD -H -L -P -E -X -d -s -x, -f <path>; GNU -D <x>, -O<n>), then the
-      // start paths up to the first expression word (-name, !, (, …), so {} is no path.
-      const starts = [];
-      let x = 0;
-      for (; isFind && x < rest.length; x++) {
-        if (/^-[HLPEXdsx]+$/.test(rest[x]) || /^-O\d*$/.test(rest[x])) continue;
-        if (rest[x] === '-f') { starts.push(rest[x + 1] ?? ''); x += 1; continue; }
-        if (rest[x] === '-D') { x += 1; continue; }
-        if (rest[x] === '--') x += 1; // the end of the options (man find: the getopt "--")
-        break;
-      }
-      for (; isFind && x < rest.length && !/^[-!(]/.test(rest[x]); x++) starts.push(rest[x]);
-      let args = isFind ? (starts.length > 0 ? starts : ['.']) : rest.filter((w) => !w.startsWith('-'));
+      // find: its start paths (findParts), so {} is no path. The commands of its -exec are read as commands (findRuns).
+      let args = isFind ? findParts(rest).starts : rest.filter((w) => !w.startsWith('-'));
       // A move removes its sources only; its destination gets a file, so it counts like a cp target (a ref file below
       // .git): mv build/x . passes. An option that moveParts does not know keeps every path a source.
       // mv is /bin/mv also in pwsh on macOS and Linux (Move-Item on Windows): its Unix options first.
@@ -6343,7 +6473,11 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
  * command that removalKinds cannot read (`odd`, for example `git $SUB -d x`) can remove both kinds, so installRemovalGuard
  * lets it run only when the approvals name both the branch and the worktree. */
 export function removalApprovals(assistant, chat, now = Date.now()) {
-  const typed = typedTexts(assistant?.events, assistant?.inherited, now - RELAY_WINDOW_MS);
+  // Review 12: as in relayRefusal (and Auto review), a later message that the user typed (humanPrompt) with a stop word
+  // (APPROVAL_STOP) withdraws each earlier approval; a stop word in the approval itself is read by approvalKinds.
+  const all = typedMessages(assistant?.events, assistant?.inherited, now);
+  const stop = all.findLastIndex((t) => t.human && stopWordOf(t.text) !== undefined);
+  const typed = (stop < 0 ? all : all.slice(stop)).map((t) => t.text);
   const named = { branch: false, worktree: false };
   if (chat === undefined) { for (const t of typed) addKinds(named, approvalKinds(t)); return named; }
   // A relayed quote names a kind only when the quote and the whole typed message both name it: a short quote
@@ -11458,6 +11592,28 @@ export function relayRefusal(text, events, inherited = 0, now = Date.now(), zone
   const relays = [...String(text ?? '').matchAll(RELAY_QUOTE)].map((m) => ({ quote: relayFold(m[1]), clock: RELAY_CLOCK.exec(/\(exact text([^()\n]*)\)/i.exec(m[0])?.[1] ?? '') }))
     .filter((r) => r.quote !== '');
   if (relays.length === 0) return undefined;
+  const typed = typedMessages(events, inherited, now);
+  const clock = new Intl.DateTimeFormat('en-GB', { ...(zone === undefined ? {} : { timeZone: zone }), hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  for (const { quote, clock: said } of relays) {
+    const at = typed.findLastIndex((t) => t.text.includes(quote));
+    if (at < 0) return `Composer Plus → Assistant: the quoted approval "${cutEnd(quote, 200)}" is not in a message that the user typed in this chat in the last 12 hours. Relay only a sentence that the user typed, word for word. An Approve button sentence counts only after the user clicked it: then it is the user's message. Do not send this text in another way; ask the user when the approval is still needed.`;
+    if (said !== null) {
+      const real = clock.format(typed[at].time);
+      const near = (time) => { const [h, m] = clock.format(time).split(':').map(Number); const off = Math.abs(Number(said[1]) * 60 + Number(said[2]) - (h * 60 + m)) % 1440; return Math.min(off, 1440 - off) <= RELAY_CLOCK_SLACK; };
+      const written = `${said[1].padStart(2, '0')}:${said[2]}`;
+      // Review 6: the time of any typed message with the quote passes (the same sentence typed at 12:40 and at 13:05).
+      if (!typed.some((t) => t.text.includes(quote) && near(t.time))) return `Composer Plus → Assistant: The time in the approval header (${written}) is not the time of the typed message (${real}). Write the time of the typed message, or leave the time out.`;
+    }
+    // Only messages that Auto review counts as typed by the human (review 1: an English outage note of Composer Plus has
+    // "do not", and Auto review never sees it as a later message).
+    const later = typed.slice(at + 1).filter((t) => t.human).map((t) => ({ time: t.time, word: stopWordOf(t.text) })).findLast((t) => t.word !== undefined);
+    if (later !== undefined) return `Composer Plus → Assistant: Auto review marks this approval NOT VERIFIED, POSSIBLE REVOKE: the later message at ${clock.format(later.time)} has the stop word "${later.word}". Ask the user for a new approval sentence that names this work (an onay block), then relay that sentence.`;
+  }
+  return undefined;
+}
+/** The messages that the user typed in a chat (`events`, its log) in the RELAY_WINDOW_MS before `now`, oldest first:
+ * `{time, text (relayFold), human (humanPrompt)}`. relayRefusal and the removal gate (removalApprovals) read the same list. */
+const typedMessages = (events, inherited, now) => {
   const all = Array.isArray(events) ? events : [];
   const start = Number.isSafeInteger(inherited) && inherited > 0 ? inherited : 0;
   const own = all.slice(start);
@@ -11480,27 +11636,10 @@ export function relayRefusal(text, events, inherited = 0, now = Date.now(), zone
   const logged = recent.filter((e) => e?.type === 'user/message' && typedPrompt(e.data) && !gone(e.seq));
   const ids = new Set(logged.map((e) => e.data.source.rpcId));
   // Review 4: a message without a time is left out, as in Auto review (it never throws in clock.format).
-  const typed = [...logged.map((e) => entry(e.data, e.time)),
+  return [...logged.map((e) => entry(e.data, e.time)),
     ...[...queues.values()].flat().filter(({ item, own: mine }) => mine && typedPrompt(item) && !ids.has(item.source.rpcId)).map(({ item }) => entry(item, Infinity))]
     .filter((t) => Number.isFinite(t.time) && t.time >= now - RELAY_WINDOW_MS).sort((a, b) => a.time - b.time);
-  const clock = new Intl.DateTimeFormat('en-GB', { ...(zone === undefined ? {} : { timeZone: zone }), hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-  for (const { quote, clock: said } of relays) {
-    const at = typed.findLastIndex((t) => t.text.includes(quote));
-    if (at < 0) return `Composer Plus → Assistant: the quoted approval "${cutEnd(quote, 200)}" is not in a message that the user typed in this chat in the last 12 hours. Relay only a sentence that the user typed, word for word. An Approve button sentence counts only after the user clicked it: then it is the user's message. Do not send this text in another way; ask the user when the approval is still needed.`;
-    if (said !== null) {
-      const real = clock.format(typed[at].time);
-      const near = (time) => { const [h, m] = clock.format(time).split(':').map(Number); const off = Math.abs(Number(said[1]) * 60 + Number(said[2]) - (h * 60 + m)) % 1440; return Math.min(off, 1440 - off) <= RELAY_CLOCK_SLACK; };
-      const written = `${said[1].padStart(2, '0')}:${said[2]}`;
-      // Review 6: the time of any typed message with the quote passes (the same sentence typed at 12:40 and at 13:05).
-      if (!typed.some((t) => t.text.includes(quote) && near(t.time))) return `Composer Plus → Assistant: The time in the approval header (${written}) is not the time of the typed message (${real}). Write the time of the typed message, or leave the time out.`;
-    }
-    // Only messages that Auto review counts as typed by the human (review 1: an English outage note of Composer Plus has
-    // "do not", and Auto review never sees it as a later message).
-    const later = typed.slice(at + 1).filter((t) => t.human).map((t) => ({ time: t.time, word: stopWordOf(t.text) })).findLast((t) => t.word !== undefined);
-    if (later !== undefined) return `Composer Plus → Assistant: Auto review marks this approval NOT VERIFIED, POSSIBLE REVOKE: the later message at ${clock.format(later.time)} has the stop word "${later.word}". Ask the user for a new approval sentence that names this work (an onay block), then relay that sentence.`;
-  }
-  return undefined;
-}
+};
 /** A prompt that the local Auto review plugin counts as typed by the human (its `typedByHuman`): the dsh GUI's prompt (a
  * lower-case UUID with clientTimeZone) or Tether's (an upper-case Swift UUID). Composer Plus's own server prompts (an
  * outage note, a to-do handover, chat_send) have neither. ponytail: provenance by format, as in that plugin. */
