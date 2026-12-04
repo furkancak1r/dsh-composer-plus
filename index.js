@@ -10546,7 +10546,9 @@ export const MERGE_MAIN_LINES = {
   // and both chats left the merge unfinished; a third ran tests and `git commit` in one command (denied as a whole).
   // 2026-11-30: a branch that never ran CI was merged and main CI failed at once; five branches got a plan commit after
   // the merge, so `git branch -d` refused them.
-  after_review: 'Before any merge or push into main: run review-guard on the final diff and fix every finding. When the round had a P0, P1 or P2 finding, run review-guard again. Merge only when the newest round has no P0, P1 or P2 finding, its P3/P4 findings are fixed, and the tests pass after the fixes. When the repository has a GitHub Actions workflow that runs on push, push the branch first and wait until that run passes (gh run watch) before the merge into main; when it fails, fix it on the branch and do not merge. Commit every plan and state record on the branch before the merge into main. After the merge, make no commit on the branch: report the merge result instead, so the branch has no commit that main lacks. When a merge of origin/main into the branch has conflicts, resolve each conflict by hand with the edit tool and combine the changes of both sides. Regenerate generated files only with the repo\'s own build command. Write no merge script. Run each git commit as its own command. When Auto review denies a step during a merge, stop and report: do not abort the merge.',
+  // 2026-12-02: a Promes branch chat ran review rounds 5 to 9 (2026-12-01 21:57-22:34) for P4 text items of its plan only
+  // (mostly the plan's own line numbers), and each fix changed the plan again.
+  after_review: 'Before any merge or push into main: run review-guard on the final diff and fix every finding. When the round had a P0, P1 or P2 finding, run review-guard again. Merge only when the newest round has no P0, P1 or P2 finding, its P3/P4 findings are fixed, and the tests pass after the fixes. After a round without P0, P1 or P2, fix its P3/P4 findings, run the tests, then do the merge steps below. Do not start a new review round only for P3/P4 fixes or for plan and state record changes. In IMPLEMENTATION_PLAN.md, do not cite line numbers of the plan file itself. When the repository has a GitHub Actions workflow that runs on push, push the branch first and wait until that run passes (gh run watch) before the merge into main; when it fails, fix it on the branch and do not merge. Commit every plan and state record on the branch before the merge into main. After the merge, make no commit on the branch: report the merge result instead, so the branch has no commit that main lacks. When a merge of origin/main into the branch has conflicts, resolve each conflict by hand with the edit tool and combine the changes of both sides. Regenerate generated files only with the repo\'s own build command. Write no merge script. Run each git commit as its own command. When Auto review denies a step during a merge, stop and report: do not abort the merge.',
 };
 export const MERGE_MAIN_PARAM = { type: 'string', enum: Object.keys(MERGE_MAIN_LINES),
   description: 'When the text mentions a merge or push into main: "none" if the task must not merge into main, "after_review" if it must (this needs a review-guard skill). Each adds one fixed line to the text; do not add a merge step that the user did not ask for.' };
@@ -10556,6 +10558,9 @@ export const TASK_LINES = [
   'When Auto review refuses a call, stop that step, do not try it in another way, and do not write its content to memory, a plan file or another file.',
   "Do not guess. Verify each claim with evidence. If you cannot verify a claim, write 'not verified' and the missing evidence.",
   'Do not use /tmp for work files. Use ~/Library/Caches/<task name> and delete only the files that you created there.',
+  // Error review of 2026-12-02 (2026-12-01 17:50 and 20:09): three edit calls in one step; Auto review denied one, the
+  // other two ran, and a test file and index.js were left half changed. installDelegatedGuards also refuses a second one.
+  'Send at most one write, edit or apply_patch call in one step.',
 ];
 /** `text` with the TASK_LINES that it does not have, in one block at its end. `typed`: the text that the caller gave
  * (before the merge_main line), for the count of the refusal when the result would be longer than ASSISTANT_LIMITS.text. */
@@ -12527,7 +12532,27 @@ const withoutSelfQuotes = (text) => {
 };
 // The Turkish guess words (Damon's rules). Whole words only: "olasılıklar", "tahminler" and "ihtimalleri" are other words,
 // and "bir olasılıkla" holds the whole word "olasılıkla". The longest form first, so "büyük olasılıkla" is one word.
-const GUESS_LIST = String.raw`(büyük\s+olasılıkla|büyük\s+ihtimalle|bir\s+olasılık|olasılıkla|ihtimalle|muhtemelen|tahminen|sanırım|galiba)`;
+// Error review of 2026-12-02 (2026-12-01: "… yani kullanıcılar hâlâ 30.11 sürümünü kullanıyor olmalı."): the epistemic
+// forms "<verb>-Iyor olmalı", "<verb>-mIş olmalı" and "<verb>-mIş olabilir" (also "olmalıdır"), with a verb of at most 40
+// letters. A deontic "hazır/dolu/aynı olmalı" has no -Iyor or -mIş, so it does not count.
+// Review 1 (P3): a requirement with a verb is no guess ("Deploy için testler geçmiş olmalı.", "Main'e almadan önce review
+// temiz geçmiş olmalı.", "Yarın sabaha kadar yedek alınmış olmalı.", "İzleyici her zaman çalışıyor olmalı.", a "Senden:"
+// line): guessWords skips a verb form whose clause has REQUIREMENT before it, or whose line is a "Senden:" line.
+// Review 2 (P3): only an "olmalı" form can be a requirement ("-mIş olabilir" never is); "için" after -DIğI ("olmadığı
+// için") means "because", and "önce" after a time word ("10 dakika önce") means "ago": these do not hide a guess.
+// Review 2 (P4): a question ("alınmış olmalı mı?") is no guess, and "öncesi" ("Merge öncesi") is a requirement word.
+// The question check is only on the verb forms; the older guess words keep their behavior.
+// Review 3: "because" also after -DIğIm, -DIklArI, -AcAğI ("baktığım", "olmadıkları", "çalışmayacağı" için; not a word
+// that starts with "diğ", "Diğerleri için", and no plural noun, "Yapılacaklar için": review 4); "ago" also after az,
+// biraz, süre, sn, dk; "-DAn <time> önce" ("Deploy'dan 10 dakika önce") is "before" again, and "öncesinde" is a
+// requirement word.
+// ponytail: a requirement in other words ("geçmiş olmalı ki deploy başlasın", "sonrası") still counts; "-Iyor olabilir",
+// "-mIş gibi", a question with a longer particle ("olmalı mıydı") do not; "şu ana kadar" and "zaten az önce" (any word
+// that ends in -dAn/-tAn before the time) still hide a guess; "geleceği için" (a noun) and "Deploy'dan en az 1 saat önce"
+// (the -dAn word three words back) count wrong. The note is only advice.
+const GUESS_LIST = String.raw`(büyük\s+olasılıkla|büyük\s+ihtimalle|bir\s+olasılık|olasılıkla|ihtimalle|muhtemelen|tahminen|sanırım|galiba|\p{L}{1,40}(?:[ıiuü]yor\s+olmalı(?:dır)?|m[ıiuü]ş\s+(?:olmalı(?:dır)?|olabilir))(?!\s+m[ıiuü](?![\p{L}\p{N}])))`;
+const GUESS_FORM = /\solmalı/u; // a match of GUESS_LIST that can be a requirement (an "olmalı" verb form)
+const REQUIREMENT = /(?<![\p{L}\p{N}])(?:(?<!\p{L}(?:[dt][ıiuü]|c[ae])(?:ğ|kl[ae]r[ıi])\p{L}{0,7}\s+)için|(?<!(?<![dt][ae]n\s+(?:\S+\s+)?)(?<![\p{L}\p{N}])(?:saniye|dakika|saat|gün|hafta|ay|yıl|sn|dk|az|biraz|süre)(?:lar|ler)?\s+)önce|önce(?:den|si\p{L}*)|kadar|her\s+zaman)(?![\p{L}\p{N}])|\p{L}m[ae]d[ae]n(?![\p{L}\p{N}])/u;
 const GUESS_LOOSE = new RegExp(String.raw`(?<![\p{L}\p{N}])${GUESS_LIST}(?![\p{L}\p{N}])`, 'u'); // the cheap test
 // The same, not joined by . _ / - to another token (a file name, a slug, a path: "muhtemelen.md", "büyük-olasılıkla-x").
 const GUESS_WORDS = new RegExp(String.raw`(?<![\p{L}\p{N}])(?<![\p{L}\p{N}_][._/-])${GUESS_LIST}(?![\p{L}\p{N}])(?![._/-][\p{L}\p{N}_])`, 'gu');
@@ -12568,7 +12593,8 @@ const guessText = (raw) => {
  * quote lines and the nested `> >` lines and code blocks of a callout box. A callout box `> [!DETAILS]` is Damon's own text
  * and counts. A text without a guess word returns at once (one pattern test); only a line that has one is cleaned.
  * ponytail: Turkish words with their Turkish letters only ("Sanirim", "Buyuk olasılikla" are not found), and only these
- * words; a guess in another form ("olabilir", "gibi görünüyor") is not found. A 4-space indented code block without a
+ * words and forms (-Iyor olmalı, -mIş olmalı, -mIş olabilir); a guess in another form ("olabilir" after a noun, "gibi
+ * görünüyor") is not found. A 4-space indented code block without a
  * fence counts as text. A ``` line with 4 or more spaces opens a code block also outside a list item (no list context).
  * The check reads lines, not the Markdown tree: a rare form (a lazy continuation line, a fence or a quote inside a
  * quote of a list item) can count wrong; the note is only advice. Upgrade: a model check of the answer. */
@@ -12580,7 +12606,15 @@ export function guessWords(text) {
     if (!GUESS_LOOSE.test(line.toLocaleLowerCase('tr'))) continue;
     const clean = line.replace(/`[^`\n]*`/g, blankOut).replace(/\]\((?:\\.|[^()\n\\]|\((?:\\.|[^()\n\\]|\((?:\\.|[^()\n\\])*\))*\))*\)/g, blankOut).replace(/https?:\/\/[^\s<>)\]]*/gi, blankOut).replace(GUESS_QUOTED, blankOut);
     // toLocaleLowerCase('tr') keeps the length (İ → i, I → ı), so a place in the lower case text is a place in `clean`.
-    for (const m of clean.toLocaleLowerCase('tr').matchAll(GUESS_WORDS)) {
+    const low = clean.toLocaleLowerCase('tr'); let cut = 0; let scanned = 0; let senden;
+    for (const m of low.matchAll(GUESS_WORDS)) {
+      if (GUESS_FORM.test(m[1])) {
+        // A requirement, not a guess (review 1): a "Senden:" line, or a clause (from the last , ; : . ! ? and at most 200
+        // characters back) with "için", "önce(den)", -madan/-meden, "kadar" or "her zaman" before the verb form.
+        for (; scanned < m.index; scanned++) if (',;:.!?'.includes(low[scanned])) cut = scanned + 1;
+        senden ??= SENDEN_LINE.test(low);
+        if (senden || REQUIREMENT.test(low.slice(Math.max(cut, m.index - 200), m.index))) continue;
+      }
       context ??= clean.slice(m.index, m.index + 40).replace(/\s+/g, ' ').trim();
       const word = m[1].replace(/\s+/g, ' ');
       if (!words.includes(word)) words.push(word);
@@ -12720,6 +12754,23 @@ const CONFLICT_SCRIPT = [/(?<![\p{L}\p{N}])çakış\p{L}*/u, /(?<![\p{L}\p{N}])b
 const conflictScript = (block) => block.toLocaleLowerCase('tr').split(/[,;.!?\n]/u).some((part) => CONFLICT_SCRIPT.every((re) => re.test(part)));
 export const CONFLICT_SCRIPT_NOTE = 'Composer Plus → Assistant: your onay block allows a script for merge conflicts. The owner\'s rule: conflicts are resolved only by hand ("elle"). Write the block again without the script.';
 export const approvalItemNote = (texts) => `Composer Plus → Assistant: you added an approval item for the user (${texts.map((t) => JSON.stringify(t)).join(', ')}) without an \`onay\` block. Write the \`onay\` block now, or remove the item with todo_list_remove.`;
+// Error review of 2026-12-02 (2026-12-01 17:26): the user typed "CANLI DEPLOY PROSOLOCAL <sha> ŞİMDİ", the assistant
+// started the deploy and wrote "Senden bir şey gerekmiyor." without an approval for a read-only check after the deploy;
+// the deploy hung, and no agent could look at the server for 2 hours. A read-only word in an `onay` block: "yalnız
+// oku…" ("yalnızca okuyarak"), "sadece oku…" or "salt oku…" ("salt okunur", "salt-okunur", "salt okuma"; review 1). No
+// product and no URL: the code has no health address per product.
+const READ_ONLY_BLOCK = /(?:yalnız(?:ca)?|sadece)\s+oku|salt[\s-]+oku/u;
+export const DEPLOY_FOLLOW_NOTE = 'Composer Plus → Assistant: the user\'s newest message is a live deploy line, and your answers since then have no `onay` block for a read-only check after the deploy. (1) Right after the deploy ends, hangs or loses the connection, read the product\'s live health address from this Mac (the health URL of the product\'s runbook, with its commitSha) and report the live commit SHA. (2) Add one `onay` block for the read-only server check after the deploy (the deploy log, the process list), with the words "yalnız okuma", so that an agent can look at the server when the deploy hangs.';
+// Error review of 2026-12-02 (2026-12-01): onay blocks approved running work again ("süren üç iş aynı kapsamla sürsün")
+// after the false claim that Auto review compares each step only with the newest approval. The local Auto review policy
+// keeps an approval for 720 minutes, until a later revoke or stop word or the end of its work, and never denies only
+// because the approval is not the newest human message. "aynı kapsamla sürsün", or "süren" and "sürsün" in one clause.
+const REAPPROVAL = /(?<![\p{L}\p{N}])(?:aynı\s+kapsamla\s+sürsün|süren\s[^.,;!?\n]{0,80}?(?<![\p{L}\p{N}])sürsün)(?![\p{L}\p{N}])/u;
+/** The words of `block` (an `onay` body) that approve running work again, or undefined. */
+const reapproval = (block) => { const m = REAPPROVAL.exec(block.toLocaleLowerCase('tr')); return m === null ? undefined : block.slice(m.index, m.index + m[0].length).replace(/\s+/g, ' '); };
+// Review 1 (P3): Damon's rules still ask for a new approval after an Auto review refusal, a later stop word or 12 hours,
+// so the note names these exceptions and its last sentence is conditional.
+export const reapprovalNote = (context) => `Composer Plus → Assistant: your \`onay\` block approves running work again (${JSON.stringify(context)}). An approval stays valid for 12 hours unless a later refusal or stop word of the user, or the end of the work, ends it, so running approved work does not go into a new approval sentence. It needs a new approval only after an Auto review refusal in that chat, a later message of the user with a stop word, or when the approval is older than 12 hours. When none of these applies, write the block again with only the new work.`;
 /** `assistant`: installAssistant's handle (isOn, id, isAssistant). */
 export function installAssistantGuards(ctx, assistant) {
   const notes = new Map(); // chat id → [{seq, text, quotes?}] for the next step that has a message with text
@@ -12803,6 +12854,22 @@ export function installAssistantGuards(ctx, assistant) {
     }
     return undefined;
   };
+  /** The seq of the user's newest typed message (not withdrawn, not a fork's copy) when it is the strict live deploy line
+   * (isDeployLine, any product) and no answer after it has an `onay` block with a read-only word; else undefined. Only
+   * a turn that has such a message is folded (most turns: one scan for the newest typed message). */
+  const deployFollow = (session) => {
+    const events = eventsOf(session); const from = fromOf(session);
+    const at = events.findLastIndex((e, i) => i >= from && e.type === 'user/message' && typedPrompt(e.data));
+    if (at < 0 || !isDeployLine(foldDeploy(textBlocks(events[at].data?.content)))) return undefined;
+    const gone = withdrawn(events.slice(from));
+    if (gone(events[at].seq)) return undefined; // ponytail: a withdrawn newest line hides an older one (rare)
+    // Review 1 (P4): dsh logs each note of a step as a user/message of the guard source, so after a DSH restart (empty
+    // deployNoted) a logged note after the line keeps it once.
+    const done = events.slice(at + 1).some((e) => !gone(e.seq) && ((e.type === 'assistant/message' && onayBlocks(textBlocks(e.data?.message?.content)).some((b) => READ_ONLY_BLOCK.test(b.toLocaleLowerCase('tr'))))
+      || (e.type === 'user/message' && e.data?.source?.kind === GUARD_SOURCE && textBlocks(e.data?.content).includes(DEPLOY_FOLLOW_NOTE))));
+    return done ? undefined : events[at].seq;
+  };
+  const deployNoted = new Map(); // chat id → seq of the deploy line whose note went out (once per deploy message)
   const reported = new Set(); // the ids of the agent reports that got the "Not verified" note (the newest 200)
   ctx.on('session/event', (session, event) => {
     const id = session?.id;
@@ -12832,11 +12899,16 @@ export function installAssistantGuards(ctx, assistant) {
       const step = handsOnStep(text);
       if (step !== undefined) hold(id, event.seq, handsOnNote(step));
       if (text.toLocaleLowerCase('tr').includes('hazır') && READY_CLAIM.test(ownText(text).toLocaleLowerCase('tr')) && newestCheck(session) !== 'READY') hold(id, event.seq, READY_NOTE);
-      if (onayBlocks(text).some(conflictScript)) hold(id, event.seq, CONFLICT_SCRIPT_NOTE);
+      const blocks = onayBlocks(text);
+      if (blocks.some(conflictScript)) hold(id, event.seq, CONFLICT_SCRIPT_NOTE);
+      const again = blocks.map(reapproval).find((m) => m !== undefined);
+      if (again !== undefined) hold(id, event.seq, reapprovalNote(again));
     } else if (event.type === 'turn/end') {
       calls.delete(id); denials.delete(id);
       const items = approvalItems(session);
       if (items.length > 0) hold(id, event.seq, approvalItemNote(items));
+      const deploy = deployFollow(session);
+      if (deploy !== undefined && deployNoted.get(id) !== deploy) { deployNoted.set(id, deploy); hold(id, event.seq, DEPLOY_FOLLOW_NOTE); }
     }
   });
   ctx.on('agent/pre-step', async (payload, next) => {
@@ -12859,7 +12931,7 @@ export function installAssistantGuards(ctx, assistant) {
     if (reports.length > 0) texts.push(NOT_VERIFIED_NOTE);
     return texts.length === 0 ? decision : { ...decision, messages: [...decision.messages, ...texts.map(guardMessage)] };
   });
-  ctx.effect?.(() => () => { notes.clear(); noted.clear(); calls.clear(); denials.clear(); reported.clear(); }, 'dsh-composer-plus: assistant reply guards');
+  ctx.effect?.(() => () => { notes.clear(); noted.clear(); calls.clear(); denials.clear(); reported.clear(); deployNoted.clear(); }, 'dsh-composer-plus: assistant reply guards');
   installAssistantProgressGuard(ctx, assistant);
 }
 
@@ -12867,10 +12939,32 @@ export function installAssistantGuards(ctx, assistant) {
  * chat_send message). Error review of 2026-11-30: such chats wrote "Open item" state notes to memory, changed a file again
  * with other edits after Auto review denied its change, and ran probe scripts from ~/Library/Caches. The assistant chat,
  * the user's own turns and other chats are not changed. Each refusal is a Composer Plus denial before Auto review runs.
- * ponytail: a subagent of such a chat is not checked (its own chat id has no task). */
+ * ponytail: the other guards do not check a subagent of such a chat (its own chat id has no task); only the one file
+ * change per step rule (error review of 2026-12-02) follows a subagent to its parent's task. */
 export const DELEGATED_MEMORY_TOOLS = ['memory_remember', 'memory_forget'];
 export const DELEGATED_LOCK = `Auto review denied a change of this file in this turn. Stop this step, do not change the file in another way, and do not write the denied content to memory, a plan file or another file. Report the denial and its reason to ${ASSISTANT_NAME}.`;
 export const DELEGATED_SCRIPT = "Run no script outside the repository in this chat: write the probe as a test in the repo's own test files and run the repo's test command.";
+// Error review of 2026-12-02 (2026-12-01 17:50 and 20:09): an agent sent three edit calls in one step; Auto review denied
+// one and the other two ran, so a test file and index.js were left half changed.
+export const DELEGATED_ONE_CHANGE = `Only one write, edit or apply_patch call runs in one step, and this step already has one. Send the next file change in a new step, after the result of the first. When Auto review denied the first change, stop that step and report the denial and its reason to ${ASSISTANT_NAME}.`;
+const FILE_CHANGE_TOOLS = new Set(['write', 'edit', 'apply_patch', 'str_replace_editor']);
+const fileChange = (name, args) => FILE_CHANGE_TOOLS.has(name) && !(name === 'str_replace_editor' && args?.command === 'view');
+/** True when the step of call `callId` (its tool/call event: turn and step) has an earlier file change call. dsh runs a
+ * file change call alone (its tools have no isConcurrencySafe, so the scheduler runs them as exclusive calls) and logs
+ * its tool/call event before tools/pre-execute (dsh 0.2.0-0.2.3). The scan goes back to the step's assistant message.
+ * A call that is not in the log, or an event without turn and step (an older shape), gives false. */
+const secondChange = (events, from, callId) => {
+  let i = events.length - 1;
+  for (; i >= from; i--) { const e = events[i]; if (e?.type === 'assistant/message') return false; if (e?.type === 'tool/call' && e.data?.callId === callId) break; }
+  const own = events[i]?.data;
+  if (i < from || !Number.isSafeInteger(own?.turn) || !Number.isSafeInteger(own?.step)) return false;
+  for (let j = i - 1; j >= from; j--) {
+    const e = events[j];
+    if (e?.type === 'assistant/message') return false;
+    if (e?.type === 'tool/call' && e.data?.turn === own.turn && e.data?.step === own.step && fileChange(e.data?.name, argsOf(e.data?.arguments))) return true;
+  }
+  return false;
+};
 /** The commands that run a script file (their first word that is not an option is the script) and the words before a
  * command that do not change it (env, sudo …, VAR=value). */
 const SCRIPT_RUNNERS = /^(?:node|nodejs|python[\d.]*|bash|sh|zsh|dash|ksh|fish|tsx|ts-node|bun|deno|ruby|perl|php|pwsh|powershell|osascript|source|\.)$/;
@@ -12977,10 +13071,27 @@ export function installDelegatedGuards(ctx, delegated, taskPrompt = () => false)
       if (AUTO_DENIED.test(textBlocks(d?.message?.content))) locks.set(id, [...(locks.get(id) ?? []), call].slice(-50));
     }
   });
+  /** True for a delegated turn and for a subagent (also a nested one) of a chat whose turn is delegated. */
+  const delegatedOrSub = (agent) => {
+    let at = agent; const seen = new Set();
+    while (at?.session !== undefined && !seen.has(at.id)) {
+      seen.add(at.id);
+      if (delegated(at.session)) return true;
+      if (at.session.header?.origin !== 'subagent') return false;
+      try { at = get('agents')?.get?.(at.session.header.parentSession); } catch { return false; }
+    }
+    return false;
+  };
   ctx.on('tools/pre-execute', async (exec, next) => {
     const decision = await next();
     if (decision?.kind !== 'allow' && decision?.kind !== 'ask') return decision;
     const name = exec.name; const session = exec.agent?.session; const args = argsOf(exec.arguments);
+    // One file change call per step (error review of 2026-12-02), in a delegated turn and its subagents.
+    if (fileChange(name, args) && isText(exec.callId) && delegatedOrSub(exec.agent)) {
+      let events; try { events = session?.snapshotEvents?.() ?? []; } catch { events = []; }
+      const from = Number.isSafeInteger(session?.inheritedEventCount) && session.inheritedEventCount > 0 ? session.inheritedEventCount : 0;
+      if (secondChange(events, from, exec.callId)) return { kind: 'deny', reason: DELEGATED_ONE_CHANGE };
+    }
     const raw = fileOf(name, args);
     const watched = DELEGATED_MEMORY_TOOLS.includes(name) || name === 'bash' || name === 'pwsh' || (typeof raw === 'string' && raw !== '' && locks.has(session?.id));
     if (!watched || !delegated(session)) return decision;
