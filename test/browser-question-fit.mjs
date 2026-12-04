@@ -103,7 +103,7 @@ function measure() {
     atOnce, unreadable, styles: document.querySelectorAll('style[data-composer-plus-question-fit]').length };
 }
 
-const browser = await chromium.launch({ channel: 'chrome' });
+const browser = await chromium.launch({ channel: 'chrome', chromiumSandbox: true });
 const results = [];
 try {
   for (const bin of process.argv.slice(2)) {

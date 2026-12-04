@@ -28,8 +28,11 @@ const until = async (fn, what, ms = 30000) => {
 const RUNNING = ['Satınalma sorguları (acme-web)', 'Montaj testi dalı', 'Hava durumu CLI güncellemesi'];
 const TODOS = ['Maccy 2.8.0 belleğini birkaç gün sonra yeniden ölç', 'Her cuma 10:00–12:00 rapor hatırlatması', "Akşam AIProxy boşken yeni main'i kur",
   'Yedek klasörünü haftalık kontrol et', 'Stok raporu şablonunu güncelle', 'Fatura şablonunu gözden geçir'];
+// A fixed noon (the context's time zone) for the fixture and the page clock: the stack shows a done task only on its day
+// (Bugün bitti), so a "now − 70 min" fixture failed between 00:00 and 01:10.
+const NOW = Date.parse('2026-11-24T12:00:00+03:00');
 const fixture = () => {
-  const now = Date.now(); const min = 60000;
+  const now = NOW; const min = 60000;
   const items = [
     { id: 'f0000001', text: RUNNING[0], owner: 'agent', created: now - 15 * min },
     ...TODOS.map((text, i) => ({ id: `f00000${10 + i}`, text, owner: 'agent', created: now - (300 - i * 40) * min })),
@@ -56,6 +59,7 @@ try {
       demo = await startDemo(bin, where, 3330 + index);
       await seed(demo.url, { model });
       context = await browser.newContext({ locale: 'tr-TR', timezoneId: 'Europe/Istanbul', viewport: { width: 1280, height: 1100 }, deviceScaleFactor: 2, colorScheme: SCHEME === 'light' ? 'light' : 'dark' });
+      await context.clock.install({ time: NOW }); // the page's clock starts at NOW and runs on
       await context.addInitScript(() => { if (localStorage.getItem('dsh-composer-plus.features') === null) localStorage.setItem('dsh-composer-plus.features', '{"autoUpdate":false,"worktreeChats":false,"nextPrediction":false}'); });
       // The Damon chat's status answer: the fixture (the item texts and task states are made up).
       await context.route(/\/api\/composer-plus\.assistant-todos\?/, (route) => {

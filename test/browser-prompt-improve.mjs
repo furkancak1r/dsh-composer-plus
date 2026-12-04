@@ -39,10 +39,13 @@ const fake = createServer((req, res) => {
     const kind = /You improve a prompt that a user wrote/.test(all) ? 'improve' : /You complete the message that the user is typing/.test(all) ? 'complete'
       : /next message that the user will type/.test(all) ? 'predict' : /session title/i.test(all) ? 'title' : 'chat';
     const last = parsed.messages.at(-1)?.content;
-    seen.push({ kind, model: parsed.model, input: typeof last === 'string' ? last : JSON.stringify(last) });
+    // dsh 0.2.3+ (dsh-llm-pi-ai textBlocks) sends a user message as text blocks, not one flattened string.
+    const blocks = Array.isArray(last) && last.every((p) => typeof p?.text === 'string') ? last.map((p) => p.text).join('') : undefined;
+    const input = typeof last === 'string' ? last : blocks ?? JSON.stringify(last);
+    seen.push({ kind, model: parsed.model, input });
     if (kind === 'improve' && slow !== null) await slow;
     // Complete while typing: the grey suggestion starts with the typed last word (the Host's rule 3).
-    const text = kind === 'complete' ? `${/<<<([^>]*)>>>/.exec(String(last).split('The last word')[1] ?? '')?.[1] ?? ''} and the footer`
+    const text = kind === 'complete' ? `${/<<<([^>]*)>>>/.exec(input.split('The last word')[1] ?? '')?.[1] ?? ''} and the footer`
       : kind === 'improve' ? IMPROVED + (parsed.model === 'nano' ? ' (nano)' : '')
       : kind === 'predict' ? '' : kind === 'title' ? 'Header work' : 'Done: the logout button is in src/components/Header.tsx.';
     const chunk = (delta, finish) => `data: ${JSON.stringify({ id: 'x', object: 'chat.completion.chunk', created: 1, model: parsed.model, choices: [{ index: 0, delta, finish_reason: finish ?? null }], ...(finish ? { usage: { prompt_tokens: 50, completion_tokens: 10, total_tokens: 60 } } : {}) })}\n\n`;

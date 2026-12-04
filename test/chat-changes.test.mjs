@@ -60,6 +60,10 @@ try {
     ];
     assert.deepEqual(chatWrites(events, cwd), ['/p/app/lib/b.js', '/p/app/d.js', '/p/app/sub/g.js', '/p/app/a.js']);
     assert.deepEqual(chatWrites([], cwd), []);
+    // dsh 0.2.3-alpha.3: apply_patch is on by default; each file of a patch counts (Add, Delete, Update, Move to).
+    const patch = ['*** Begin Patch', '*** Add File: n.js', '+x', '*** Update File: /p/app/a.js', '*** Move to: m.js', '@@', '-x', '+y', '*** Delete File: old.js', '*** End Patch'].join('\n');
+    assert.deepEqual(chatWrites([...write('apply_patch', { input: patch }, { raw: true }), ...write('apply_patch', { input: '*** Begin Patch\n*** Add File: e.js\n+x\n*** End Patch' }, { error: true })], cwd),
+      ['/p/app/n.js', '/p/app/a.js', '/p/app/m.js', '/p/app/old.js'], 'apply_patch files; a failed patch counts none');
   }
 
   // 2. A repository with two chats; the rollback store took one snapshot per chat before its first message.

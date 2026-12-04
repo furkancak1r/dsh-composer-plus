@@ -76,7 +76,7 @@ async function demoRepo(dir) {
   await writeFile(join(dir, 'README.md'), '# shop\n\nDemo project with guest checkout.\n');
 }
 
-const browser = await chromium.launch({ channel: 'chrome' });
+const browser = await chromium.launch({ channel: 'chrome', chromiumSandbox: true });
 try {
   for (const [index, bin] of process.argv.slice(2).entries()) {
     const home = await realpath(await mkdtemp(join(tmpdir(), 'dsh-tree-')));

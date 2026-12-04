@@ -12,6 +12,7 @@ import { spawn } from 'node:child_process';
 import { mkdtemp, mkdir, writeFile, symlink, rm, realpath } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const require = createRequire(import.meta.url);
@@ -38,7 +39,7 @@ const fake = createServer((req, res) => {
 await new Promise((r) => fake.once('listening', r));
 const fakePort = fake.address().port;
 
-const browser = await chromium.launch({ channel: 'chrome' });
+const browser = await chromium.launch({ channel: 'chrome', chromiumSandbox: true });
 try {
   for (const bin of process.argv.slice(2)) {
     const home = await realpath(await mkdtemp(join(tmpdir(), 'dsh-recent-done-')));
@@ -144,8 +145,12 @@ try {
       await doneDot.waitFor({ state: 'attached', timeout: 30000 });
       await until(async () => (await unread()).includes(chatId), 'Tether: unread again after a background finish');
       await page.reload(); await page.locator('[data-composer-input]').waitFor();
-      await until(async () => !(await unread()).includes(chatId), 'Tether: no dot after the reload, so read');
-      assert.equal(await doneDot.count(), 0, 'dsh shows no dot after a reload');
+      // dsh 0.2.3+ keeps its read state on the Host (dsh-client-ui-session-status: reading records "survive a browser
+      // refresh"), so the dot stays after a reload; older dsh starts with no dots. Tether follows dsh's dot either way.
+      const kept = !/^0\.2\.[0-2]\b/.test(JSON.parse(readFileSync(join(bin, '../../package.json'), 'utf8')).version);
+      await chat.waitFor(); await pause(1500);
+      assert.equal(await doneDot.count(), kept ? 1 : 0, `dsh shows ${kept ? 'its dot' : 'no dot'} after a reload`);
+      await until(async () => (await unread()).includes(chatId) === kept, `Tether: ${kept ? 'still unread' : 'no dot after the reload, so read'}`);
       // A turn that finishes while its chat is open: no dot in dsh, none on the Host.
       await chat.click(); await send('Third');
       const done = page.getByText('Done.', { exact: true });

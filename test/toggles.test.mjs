@@ -111,4 +111,58 @@ plan.p.onChange(true);assert.deepEqual(calls,[['planToggle',true]]);
       bind:(ns)=>(k)=>dicts.get(`${ns}/tr`)?.[k]??dicts.get(`${ns}/en`)?.[k]??k};};
   a=boot(reading(false));r=row(a);assert.equal(r.c[2].p.checked,true,'0.2.1 in Turkish: our own pack text is not dsh\'s feature');assert.equal(noteOf(r),undefined,'no note on 0.2.1 in Turkish');a.unload();
   a=boot(reading(true));assert.equal(row(a).c[2].p.checked,false,'0.2.2 in Turkish: dsh\'s own text is found');a.unload(); }
+// Project search in a new chat: dsh 0.2.3+ has its own search box in that menu (workspace / picker.search). Detected → off by
+// default with the note (only dsh's search shows); switched on → stays on; not detected (older dsh) → on, as before.
+{ const pick=(a)=>{const st=a.settings.inject().hooks.composerPlusToggles;return a.Settings({useComposerPlusToggles:f=>f(st.getSnapshot()),setFeature:()=>{},t:k=>k}).c.slice(5).find(r=>r.p.key==='projectPicker');};
+  const ws=(has)=>({register:()=>()=>{},bind:(ns)=>(k)=>(has&&ns==='workspace'&&k==='picker.search'?'Search workspaces':k)});
+  mem.delete('dsh-composer-plus.features');
+  let a=boot(ws(true));let r=pick(a);assert.equal(r.c[2].p.checked,false,'dsh search box: off by default');
+  assert.equal(r.c[1].c.find(c=>c?.p?.role==='note')?.p['data-composer-plus-native'],'native','the native note');
+  a.settings.inject().setFeature('projectPicker',true);a.unload();a=boot(ws(true));assert.equal(pick(a).c[2].p.checked,true,'switched on: stays on');a.unload();
+  mem.delete('dsh-composer-plus.features');a=boot(ws(false));r=pick(a);assert.equal(r.c[2].p.checked,true,'older dsh: on, as before');assert.equal(r.c[1].c.find(c=>c?.p?.role==='note'),undefined);a.unload(); }
+// Running subagents in the chat header: dsh 0.2.3+ shows its subagents in its own Session panel (Furkan, 2026-11-30: B).
+// The version is dsh's boot manifest `release.version`; a prerelease of 0.2.3 counts as 0.2.3. There: off by default with
+// the Session panel note and no header entry. 0.2.2, a dsh without a version (0.2.0) or with an unknown text: on, as before.
+// A stored choice wins over each default.
+{ const sub=(version)=>{if(version===undefined)delete globalThis.__DSH_BOOT__;else globalThis.__DSH_BOOT__={rev:'x',release:{version}};
+    const a=boot();const st=a.settings.inject().hooks.composerPlusToggles;
+    const r=a.Settings({useComposerPlusToggles:f=>f(st.getSnapshot()),setFeature:()=>{},t:k=>k}).c.slice(5).find(x=>x.p.key==='subagentRunning');
+    const out={on:r.c[2].p.checked,note:r.c[1].c.find(c=>c?.p?.role==='note'),slot:a.ids().includes('subagent-catalog'),a};return out;};
+  mem.delete('dsh-composer-plus.features');
+  for (const v of ['0.2.3','0.2.3-alpha.1','0.2.3-alpha.2','0.2.3-rc.1','0.2.3+build.5','0.2.10','0.3.0','1.0.0-beta.1']) {
+    const r=sub(v);assert.equal(r.on,false,`${v}: off by default`);assert.equal(r.slot,false,`${v}: no header entry`);
+    assert.equal(r.note?.p['data-composer-plus-native'],'sessionPanel',`${v}: the Session panel note`);assert.equal(r.note?.c[0],'settings.sessionPanelNote');r.a.unload(); }
+  for (const v of ['0.2.2','0.2.2-rc.5','0.2.1-rc.2','0.2.0',undefined,'','dev']) {
+    const r=sub(v);assert.equal(r.on,true,`${String(v)}: on, as before`);assert.equal(r.slot,true,`${String(v)}: header entry`);assert.equal(r.note,undefined,`${String(v)}: no note`);r.a.unload(); }
+  mem.set('dsh-composer-plus.features','{"subagentRunning":true}');let r=sub('0.2.3-alpha.2');assert.equal(r.on,true,'stored on: stays on in 0.2.3');assert.equal(r.slot,true);r.a.unload();
+  mem.set('dsh-composer-plus.features','{"subagentRunning":false}');r=sub('0.2.2-rc.5');assert.equal(r.on,false,'stored off: stays off in 0.2.2');assert.equal(r.slot,false);r.a.unload();
+  mem.delete('dsh-composer-plus.features');r=sub('0.2.3-alpha.2');r.a.settings.inject().setFeature('subagentRunning',true);
+  assert.equal(JSON.parse(mem.get('dsh-composer-plus.features')).subagentRunning,true,'the switch stores the on choice');assert.ok(r.a.ids().includes('subagent-catalog'),'switched on: the entry comes');r.a.unload();
+  r=sub('0.2.3-alpha.2');assert.equal(r.on,true,'switched on in 0.2.3: stays on after a reload');r.a.unload();
+  delete globalThis.__DSH_BOOT__;mem.delete('dsh-composer-plus.features'); }
+// A feature that reads uiSession gets two Cordis scopes: with 'uiSession.sessionStatus' (dsh 0.2.3+ starts it only when that
+// service is there) and without it (older dsh, where sessionStatus is a plain field). Setup runs once on each dsh and never
+// on a scope whose getter throws (dsh 0.2.3+ without the name); switching the feature off disposes both scopes.
+{ mem.delete('dsh-composer-plus.features');
+  const calls=[];const disposed=[];let settings;
+  plugin.apply({slots:{inject:(name,f)=>{const off=f();return()=>off();},entries:()=>[],register:(o)=>{if(o.id==='composer-plus')settings=o;return()=>{};}},
+    configForms:{get:()=>({})},effect:()=>{},locale:{register:()=>()=>{},bind:()=>(k)=>k},
+    inject:(deps,cb)=>{const id=deps.join();calls.push({id,cb});return{dispose:()=>disposed.push(id)};}});
+  const A='workspaces,uiSession,sessions,uiSession.sessionStatus',B='workspaces,uiSession,sessions';
+  const [a,b]=[A,B].map((id)=>calls.filter((c)=>c.id===id));
+  assert.equal(a.length,1,'activeProjectsFirst: one scope with the status service');assert.equal(b.length,1,'and one without it');
+  const runs=(scope,uiSession)=>{let n=0;scope.cb({uiSession,workspaces:{},sessions:{list:{}},effect:()=>{n+=1;}});return n;};
+  const service={getSnapshot:()=>new Map(),subscribe:()=>()=>{},mark:async()=>{}};
+  const field={getSnapshot:()=>new Map(),subscribe:()=>()=>{}};
+  const throwing={get sessionStatus(){throw Error('cannot get property "uiSession.sessionStatus" without inject');}};
+  assert.equal(runs(a[0],{sessionStatus:service})+runs(b[0],throwing),1,'(a) dsh 0.2.3+: setup once, in the scope with the service');
+  assert.equal(runs(b[0],{sessionStatus:field}),1,'(b) older dsh: setup once, in the scope without it');
+  assert.equal(runs(b[0],{sessionStatus:service}),0,'the scope without the name leaves a 0.2.3 service to the other scope');
+  assert.equal(runs(b[0],throwing),0,'(c) the getter throws: no setup');
+  assert.equal(runs(a[0],{sessionStatus:field}),1,'a later status service without mark(): the scope with the name still runs');
+  settings.inject().setFeature('activeProjectsFirst',false);
+  assert.deepEqual(disposed.filter((id)=>id===A||id===B).sort(),[A,B].sort(),'switched off: both scopes are disposed'); }
+// dsh 0.2.3+ loads the plugin after the status service's package (upgrade guide v0.2.2-rc.2/session-status-package): its
+// name is in package.json dsh.client.inject. An older dsh skips a name that it does not have.
+assert.ok(JSON.parse(readFileSync(new URL('../package.json',import.meta.url),'utf8')).dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-session-status'),'package.json: the session status package is in dsh.client.inject');
 console.log('toggle checks passed');

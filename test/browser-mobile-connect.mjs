@@ -54,7 +54,7 @@ const phone = (pairing, method, path, body, token) => new Promise((ok, bad) => {
 });
 
 for (const port of [PORT, ADMIN]) if (await listening(port)) throw Error(`port ${port} is in use: set MOBILE_PORT / MOBILE_ADMIN_PORT to free ports`);
-const browser = await chromium.launch({ channel: 'chrome' });
+const browser = await chromium.launch({ channel: 'chrome', chromiumSandbox: true });
 try {
   for (const [index, bin] of process.argv.slice(2).entries()) {
     const home = await realpath(await mkdtemp(join(tmpdir(), 'dsh-mobile-')));
