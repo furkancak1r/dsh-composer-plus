@@ -79,7 +79,8 @@ const emit = (agent, type, data = {}) => {
   return e;
 };
 const turn = (agent, rpcId) => { emit(agent, 'turn/start'); emit(agent, 'user/message', { content: [{ type: 'text', text: 'go' }], source: { kind: 'user', rpcId } }); };
-const LINES = ['When Auto review refuses a call, stop that step, do not try it in another way, and do not write its content to memory, a plan file or another file.',
+// Error review of 2026-12-03 (09:08 and 17:53): after a refusal, two agents reached the same goal with a read-only command.
+const LINES = ['When Auto review refuses a call, stop that step and do not try it in another way, also not with a read-only command for the same goal. Do not write its content to memory, a plan file or another file.',
   "Do not guess. Verify each claim with evidence. If you cannot verify a claim, write 'not verified' and the missing evidence.",
   // Error review of 2026-12-01 (G6a): a test log written to ~/Library/Caches was denied as a forbidden trial.
   'Do not use /tmp for work files. Keep work files in ~/Library/Caches/<task name>, run no script from there, and delete only the files that you created there. Read test output in the terminal: do not write it to a log file.',
@@ -88,7 +89,10 @@ const LINES = ['When Auto review refuses a call, stop that step, do not try it i
   // G6b: an agent tried `|| true` on a test gate, another removed vault guard rows.
   "Never weaken a safety gate (a test gate, a vault guard, a permission check) in its code, not even for a moment for a mutant test, unless the user's approval names that temporary change. Prove a test with a test input or a test copy.",
   // G6c: three commits with `git add -A` were denied (15:46 twice, 16:48).
-  'Commit only with an explicit file list after `git branch --show-current` shows the task branch. Do not use `git add -A` or `git add .`.'];
+  'Commit only with an explicit file list after `git branch --show-current` shows the task branch. Do not use `git add -A` or `git add .`.',
+  // Error review of 2026-12-03: three agents ran a command with live names to test that a script refuses them. Review:
+  // the line does not forbid an approved read-only check of a live system.
+  "Never run a command against a live company, database, server task or service only to test that a script refuses it. Read the code or run the repository's own offline test for that."];
 const as = { agent: damon };
 
 // The assistant gives s-web a task; dsh runs it as a new turn with the request id (a delegated turn). s-other: a turn
@@ -98,7 +102,7 @@ turn(web, prompts.at(-1).requestId);
 turn(other, 'typed-1');
 
 await check('item 3: chat_send and chat_new append the fixed task lines once', async () => {
-  assert.deepEqual(host.TASK_LINES, LINES, 'the six fixed lines (2026-12-01 and 2026-12-02)');
+  assert.deepEqual(host.TASK_LINES, LINES, 'the seven fixed lines, in this order (2026-12-02: one file change per step; 2026-12-01: safety gate, explicit file list; 2026-12-03: no live command only to test a refusal)');
   assert.equal(prompts.at(-1).content[0].text, `Fix the footer.\n\n${LINES.join('\n')}`, 'chat_send: the fixed lines');
   await damon.registered.get('chat_send').execute({ chat_id: 's-other', text: `Fix the header.\n\n${LINES[0]}` }, as);
   assert.equal(prompts.at(-1).content[0].text, `Fix the header.\n\n${LINES[0]}\n\n${LINES.slice(1).join('\n')}`, 'a line that the text has is not added again');

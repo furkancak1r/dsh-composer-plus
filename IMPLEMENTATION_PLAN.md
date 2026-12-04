@@ -189,6 +189,224 @@ tether/FEATURES.md (only a difference note), IMPLEMENTATION_PLAN.md.
   fix/error-review-20261201` (never force); (4) branch CI must pass on the last commit; (5) merge into main (--no-ff),
   `npm test`, push main, read main CI. No commit on this branch after the merge into main. Live copy and release need
   separate approvals. Not in scope: tag, npm publish, DSH restart, G3, G8.
+- STOP 2026-12-04 17:2x (subagent cp-0112-main): `git merge --no-ff --no-commit origin/main` (836be1f2, merge base
+  f37a1af0) is in progress, not committed, not aborted. 20 conflicted files. Resolved by hand with the edit tool (not
+  staged): index.js TASK_LINES (seven lines: the branch's two, then main's live-command line), test/assistant-task-guards
+  (seven LINES, messages), test/assistant-guards (both blocks; the branch's branch-name check is now item 18),
+  tether/FEATURES.md (one Reply guards row: main's 2026-12-03 sentence, then the 2026-12-01 sentence with seven lines),
+  this plan (this section, then main's whole file). OPEN: docs/features.json `assistant` (llms and 13 `how` texts, 15
+  lines per side, 147K and 131K characters): too large for the edit tool; the method needs Damon's decision. Then
+  `npm run build:readme` for the 13 READMEs and llms.txt, the checks, the merge commit, the plan commit.
+
+# Error review of 2026-12-03: guess words, live-name task line, old approvals (branch fix/error-review-20261203, base origin/main dfe526df)
+
+- Source: the daily error review (Furkan's automation, request of 2026-11-11), run of 2026-12-03; task from Damon.
+  Scope: local commits only. No push, no merge into main, no live copy, no Tether code. No memory_remember.
+- Objective: small deterministic guards for mistakes of the Assistant chat (Damon) and its agents on 2026-12-01..03.
+
+## Goals
+- G1 guess words. Evidence (Damon's answers of 2026-12-03): 16:30 "... yapılabileceğini düşünüyorum." (the cause was
+  wrong) and 14:47 "Numarada fazladan bir \"1\" var gibi duruyor". GUESS_LIST (index.js) has neither form. Add
+  "düşünüyorum", "sanıyorum", "tahmin ediyorum", "gibi duruyor", "gibi görünüyor". Keep the exclusions (code, quotes,
+  `>` lines). Negative rows: a quoted user sentence with "düşünüyorum"; a third-person report ("... düşünüyor").
+- G2 one new TASK_LINES element (exact text from Damon). Evidence: on 2026-12-02 and 2026-12-03 three agents tested a
+  "refuses live names" path by a command with live names; Auto review refused all three. No live name goes into public
+  text (index.js, docs, llms.txt, tests); a test uses a neutral fake name.
+- G3 old pending approvals. Code check first: to-do items store a creation time (`created` in todoList.add and
+  todoItem, index.js), so G3 is possible without a new field. Rule (Damon, 2026-12-03): when the final reply of a turn
+  has the line "<N> onay daha bekliyor" (outside code and quotes), and the oldest owner-user to-do item that starts with
+  "Onay:" is older than 24 hours, and no `onay` block of that reply holds the item's subject (the text after "Onay:" up
+  to the first comma, semicolon or colon, Turkish lower case): a note that names the item text and its age in hours and
+  asks for the approval in the `onay` block, or one line to the user whether it is still needed (todo_list_remove when
+  not). The note comes again at each such reply; that is intended.
+
+## Invariants
+- The existing guess-word exclusions and speed rows stay green. TASK_LINES stays one array; this branch adds one element.
+- A text with the task lines is still at most 8000 characters; the refusal count stays correct.
+- No security gate gets weaker. Tether code is not changed (tether/FEATURES.md gets the Host-only note).
+
+## Allowed files
+index.js, test/assistant-guards.test.mjs, test/assistant-task-guards.test.mjs, docs/features.json and the files that
+`npm run build:readme` writes (llms.txt), tether/FEATURES.md, IMPLEMENTATION_PLAN.md.
+
+## Checks
+- Per goal: the new test rows red on the dfe526df code, green after the fix.
+- `npm test` (exit 0), `node scripts/build-docs.mjs --check`, `git diff --check`.
+
+## Done
+- G1 index.js GUESS_LIST: "sanıyorum", "tahmin ediyorum", "düşünüyorum" (not after -mayı/-meyi + 1-4 spaces: a plan),
+  "gibi duruyor"/"gibi görünüyor" (not after "olduğu"). Tests: test/assistant-guards.test.mjs item 13 (the two real
+  answers of 2026-12-03, each form, Turkish upper case; negative rows: a quoted user sentence, "Ayşe Hanım ...
+  düşünüyor", "Ali Bey ... sanıyor", a `>` line, inline code, a fence, file names, "eklemeyi düşünüyorum", "olduğu gibi").
+- G2 index.js TASK_LINES: one new element (Damon's exact text, no live names). Tests: test/assistant-task-guards.test.mjs
+  item 3 (TASK_LINES equals the four lines; chat_send, chat_new, the 8000 limit with the new room). Measured: the block
+  is 573 characters, room 7425 of 8000.
+- G3 index.js installAssistantGuards gets `{ todos, now }` (apply passes `todos`); at turn/end: oldApproval (the oldest
+  owner-user "Onay:"/"Approval:" item by `created`, older than 24 h) + holdsOldApproval (the turn's final reply has
+  "onay daha bekliyor" outside code/quotes, and no `onay` block holds the subject) → oldApprovalNote (item text, age in
+  hours). No new storage field. Tests: test/assistant-guards.test.mjs item 14 (old item without its subject: note,
+  again on the next such reply; old item named in the block: none; a block with only a newer item: note; fresh item
+  (3 h): none; owner agent / other mark: none; no line, [quiet], line in code or `>`: none; line only before the
+  final reply: none).
+- Docs: docs/features.json (assistant `how` in 13 languages: four lines; `llms`: the new line, the guess words, note 10),
+  `npm run build:readme` (13 READMEs, llms.txt), tether/FEATURES.md (Host only, no Tether code).
+
+## Evidence
+- Red (index.js = dfe526df, only the test files changed): `node test/assistant-guards.test.mjs` → item 13 FAIL
+  (guess: "... yapılabileceğini düşünüyorum."), item 14 FAIL (Expected values to be strictly equal), exit 1;
+  `node test/assistant-task-guards.test.mjs` → item 3 FAIL (the four lines, in this order), exit 1.
+- Green: the same two tests: every item ok, exit 0.
+- `node scripts/build-docs.mjs --check` → "docs check passed (15 files)"; `git diff --check` clean; `npm test` exit 0.
+
+- Commit 86016609 (G1, G2, G3).
+
+## Review 1 (separate subagent, on 86016609): P0 0, P1 0, P2 0; P3/P4 fixed, no second round (Damon's rule)
+1. P3 G1 "düşünüyorum": one optional word between the -mayı/-meyi verb and "düşünüyorum", and not after an object
+   pronoun (beni, seni, onu, bizi, sizi, onları, bunu, şunu, bunları, şunları). Rows: "Bunu eklemeyi çok düşünüyorum.",
+   "Bunu yapmayı da düşünüyorum.", "Sizi düşünüyorum.", "Bunu düşünüyorum." (none); "Sorunun ayardan çıktığını
+   düşünüyorum." (note).
+2. P3 G1 "gibi duruyor/görünüyor" only after "var", "yok" or a verb in -yor, -mış/-miş/-muş/-müş, -acak/-ecek. Rows:
+   "Bu ekran bir tablo gibi duruyor.", "Kırmızı bir kutu gibi görünüyor.", "Bıraktığım gibi duruyor.", "Eskisi gibi
+   duruyor." (none); the 14:47 row, "yok gibi", "geliyor gibi", "bozulmuş gibi", "bitecek gibi", "bitmiş gibi" (note).
+   ponytail comment: a noun that ends like such a verb ("kamış gibi duruyor") still gets the note.
+3. P3 G3 subject: the first two words of the subject, each by its first 5 letters (Turkish lower case), next to each
+   other in the block (stemsOf, subjectStems). Item 15.
+4. P4 G3 a subject shorter than 4 characters: the whole text after "Onay:". Item 16.
+5. P4 G3 cost: the turn's newest answer must have "daha bekliyor" before the rollback markers are read. Item 17 counts
+   the reads of a marker's sourceEventSeqs.
+6. P4 the real person's name in a test row is now the made-up "Ayşe Hanım" (test and this plan).
+7. G2 wording (Damon): TASK_LINES element now "Never run a command against a live company, database, server task or
+   service only to test that a script refuses it. Read the code or run the repository's own offline test for that."
+   (an approved read-only check is not blocked). Docs: 13 `how` texts, `llms`, tether/FEATURES.md; build:readme.
+- Red (index.js = 86016609, only the test files changed): assistant-guards item 13 FAIL ("Bunu eklemeyi çok
+  düşünüyorum."), item 15 FAIL, item 16 FAIL, item 17 FAIL, exit 1; assistant-task-guards item 3 FAIL, exit 1.
+- Green: both tests, every item ok, exit 0. Worst case on 270k-325k characters: 1-9 ms.
+
+## State (2026-12-03; see the newest checkpoint below)
+- Last checkpoint: review 1 P3/P4 fixed; docs regenerated; all checks green (2026-12-03 19:5x).
+- Last passing test command: `npm test` (exit 0) and `node scripts/build-docs.mjs --check` (exit 0).
+- Open: no push, no merge into main, no live copy (not in this task).
+
+## Checkpoint 2026-12-04 10:3x (Furkan's approval of 2026-12-04: task line in all languages, tests, review, branch
+push, CI, merge into main, push main; not live). STOPPED at step 2, decision needed.
+- Uncommitted (not in this commit): index.js and test/assistant-task-guards.test.mjs (first TASK_LINES element now
+  "... and do not try it in another way, also not with a read-only command for the same goal. ..."), docs/features.json
+  (assistant `llms` and `how` en, zh, tr, es, pt-BR have the new clause).
+- Languages: 13 doc languages (en, zh + the 11 of `LANGUAGES` in scripts/build-locales.mjs: tr, es, pt-BR, fr, de, ru,
+  ja, ko, id, vi, hi). New clause in 5 (en, zh, tr, es, pt-BR); old text in 8 (fr, de, ru, ja, ko, id, vi, hi).
+  locales/*.json (11 files) do not have this text (no match for chat_send, merge_main, 'not verified', /tmp).
+- Blocker: the translations are only in docs/features.json (assistant `how`). No repository command writes that file:
+  `build:readme` (scripts/build-docs.mjs) reads it and writes the 13 READMEs, llms.txt and docs/ROUTES.md;
+  `build:locales` writes client.js. The task says: do not edit docs/features.json by hand. Not done: the 8 languages,
+  build:readme, commit, fetch/merge of origin/main (e2ded82b, 19 commits ahead), review, push, merge.
+- Checks on the working tree: `node test/assistant-task-guards.test.mjs` exit 0; `node scripts/build-docs.mjs --check`
+  exit 1 (stale: README.md, README.zh.md, README.tr.md, README.es.md, README.pt-BR.md, llms.txt); `npm test` not run.
+- Also open: tether/FEATURES.md has no note for the changed first task line (Host only, no Tether code).
+- Next step after the decision: change the 8 `how` texts, `npm run build:readme`, `npm test`, commit; then steps 4-6.
+
+## Step 2-3 done 2026-12-04 10:4x (Damon relayed: docs/features.json is the source file, edit the one phrase by hand)
+- docs/features.json assistant `how`: the clause added in fr, de, ru, ja, ko, id, vi, hi (one edit each), same meaning
+  as en "(also not with a read-only command for the same goal)": fr "pas même avec une commande en lecture seule pour
+  le même but", de "auch nicht mit einem schreibgeschützten Befehl für dasselbe Ziel", ru "даже командой только для
+  чтения ради той же цели", ja "同じ目的のための読み取り専用のコマンドでも試さず", ko "같은 목적의 읽기 전용 명령으로도
+  시도하지 말고", id "juga tidak dengan perintah hanya-baca untuk tujuan yang sama", vi "kể cả bằng một lệnh chỉ đọc cho
+  cùng mục đích", hi "उसी लक्ष्य के लिए सिर्फ़ पढ़ने वाली कमांड से भी नहीं". Read-only terms are the ones that the
+  file already uses in each language.
+- `npm run build:readme` wrote the 13 READMEs and llms.txt (docs/ROUTES.md unchanged). Check: each of the 13 `how`
+  texts and each README has its clause once; llms.txt has the English line once.
+- tether/FEATURES.md Reply guards row: the changed first task line (Host only, no Tether code).
+- Last passing: `npm test` exit 0; `node scripts/build-docs.mjs --check` "docs check passed (15 files)";
+  `git diff --check` clean.
+- Next: fetch, merge origin/main (e2ded82b) by hand, tests, review-guard, push, CI, merge into main.
+
+## Checkpoint 2026-12-04 13:5x (Furkan's approval of 2026-12-04, not live: merge current main by hand; separate review
+fixes; tests, plan commit, branch push and CI, then main). This chat did only the merge and this record. No push.
+- 4d9a1013: merge of origin/main e2ded82b (20 conflicts resolved by hand; the ko, id, vi and hi `how` texts of the Damon
+  entry got the five-line count and the two rule sentences; `npm run build:readme`; `npm test` exit 0).
+- 1a66efc7: merge of origin/main 311aa7f0 (`git fetch origin` showed origin/main still 311aa7f0). One conflict, in this
+  file only; both sides kept by hand (three marker lines removed, no other line changed). In docs/features.json main
+  changed only the privacyShield entry and its routes; the Damon entry is identical to 4d9a1013 (13 languages).
+- Last passing: `npm test` exit 0; `node test/locale.test.mjs` exit 0; `node scripts/build-docs.mjs --check` exit 0
+  ("docs check passed (15 files)").
+- Open steps: separate review (review-guard, separate subagent) of `git diff origin/main...HEAD`; fix its findings; run
+  the tests again; push the branch (named in Furkan's approval of 2026-12-04, after the review); branch CI; merge into main and push.
+
+## Checkpoint 2026-12-04 15:2x: review of 24eb6a49 fixed (Furkan's approvals of 2026-12-04, not live: fix the review
+findings, tests, plan commit; and "Composer Plus 03.12 dalında Damon llms metni ve README"). No push, no merge.
+1. P2 stemsOf: a suffix after an apostrophe (' or ’) is removed before the word split
+   (`.replace(/(?<=[\p{L}\p{N}])['’]\p{L}+/gu, '')`). Item 15 rows: "Promes'in kurtarma görevi" and "SAP'ye fiyat
+   listesi aktarımı" (item) against "Promes kurtarma görevi" and "SAP fiyat listesi" (block): no note; the same with ’
+   ("Promes’in", "SAP’ye" in the block); "SAP'ye fiyat …" against "SAP raporu": a note. Red before the fix (item 15
+   FAIL on "Promes'in"), green after.
+2. P3 GUESS_LIST "düşünüyorum": a construction match. It counts only after a clause in -DIğInI/-AcAğInI (also
+   -DIğImI, -DIklArInI; one word between allowed), after "diye", or before "ki". Item 13 rows that flag: "unuttuğunu",
+   "Ayarı değiştirmeyi unuttuğumu", "çalışmadığını", "Kaydı silmeyi denediklerini", "biteceğini de", "… diye
+   düşünüyorum"; rows that do not: "Bu konuyu", "Yarınki toplantıyı", "Seçenekleri biraz daha", "Bu konuda", "Yeni
+   ekranın düzenini", "Kaydı silmeyi" düşünüyorum (and the older plan/pronoun rows). Red before the fix (item 13 FAIL
+   on the first new flag row, "… unuttuğunu düşünüyorum."; the run stops at the first failed row), green after.
+   docs/features.json assistant `llms`: the "düşünüyorum" parenthetical describes the new rule (Furkan's second
+   approval); `npm run build:readme`.
+3. P4 docs/features.json assistant `how` id and hi: restored the wording of 37e6433a where the merge 4d9a1013 changed it
+   without need (id "hanya-baca", "layanan produksi", "skrip", "repositori itu sendiri"; hi "सिर्फ़ पढ़ने वाली", the
+   live-names sentence). Word diff to 37e6433a now: only the five-line count and main's one-change-per-step sentence.
+   `npm run build:readme` wrote README.id.md, README.hi.md, llms.txt.
+4. P4 this plan: item numbers 11→13, 12→14, 13-15→15-17 (checked against the item names in
+   `git show 37e6433a:test/assistant-guards.test.mjs` and the current file).
+5. P4 test/assistant-guards.test.mjs: `todos.isOn` reads `todosOn`; item 14 rows: list off → no note; on again → note.
+- Last passing: `npm test` exit 0; `node test/locale.test.mjs` exit 0; `node scripts/build-docs.mjs --check` exit 0
+  ("docs check passed (15 files)"); `node test/assistant-guards.test.mjs` exit 0; `git diff --check` clean.
+- Open steps: separate review (review-guard, separate subagent) of `git diff origin/main...HEAD`; branch push; branch
+  CI; merge into main f37a1af05181f84f4e11aaf80a30827727502a56 or newer (not in the local repository: a fetch comes
+  first) and push main.
+- Not verified: whether main f37a1af0 changes docs/features.json, index.js or the tests of this branch (no fetch in this
+  task).
+
+## Checkpoint 2026-12-04 16:1x: review of b3f6900c fixed, origin/main f37a1af0 merged (Furkan's approval of 2026-12-04,
+not live: fix the small findings, merge main by hand, tests and plan commit). No push, no merge into main.
+- 2c1c0b68: fixes of the review of b3f6900c.
+  1. P3 GUESS_LIST: "düşünüyorum" also counts after "öyle/böyle/şöyle" (third look-behind alternative
+     `(?<![\p{L}\p{N}])(?:öyle|böyle|şöyle)\s{1,4}`). Item 13 rows: "Bence sorun ayarda, öyle düşünüyorum." and "Ben de
+     öyle düşünüyorum." (flag). The GUESS_LIST of b3f6900c did not match these two rows, the new one does.
+  2. P4 the -DIğInI/-AcAğInI look-behind reads only the ending: a noun in -tık/-dik ("Kodun mantığını düşünüyorum.") and
+     an embedded question ("Ne yapacağımı düşünüyorum.") also get the note. No code; the limit is in the ponytail comment
+     of index.js and in the English assistant `llms` text of docs/features.json; `npm run build:readme` wrote llms.txt.
+  3. P4 test/assistant-guards.test.mjs item 14: the rows with the to-do list off run in `try { … } finally { todosOn =
+     true; }`.
+  - tether/FEATURES.md: not changed. Its 2026-12-03 row names only the guess words, not the belief-form rule, so it is
+    still correct. Tether code not changed.
+- e38a6c04: merge of origin/main f37a1af0 (`git merge --no-ff --no-commit`, merge base 311aa7f0). One conflict, in
+  IMPLEMENTATION_PLAN.md: both sides put one new section on top of the same base file. Resolved by hand (three edits that
+  removed the three marker lines and kept a blank line): this branch's section first, then main's whole file. Checked:
+  the result is identical to the first 163 lines of stage 2 followed by stage 3. Git merged README*.md, llms.txt,
+  docs/features.json, index.js, test/assistant-task-guards.test.mjs and tether/FEATURES.md with no conflict;
+  `npm run build:readme` on the merged tree printed "docs are up to date" (no generated file changed).
+- Last passing (merged tree, before the merge commit): `npm run build:readme` exit 0; `npm test` exit 0;
+  `node test/locale.test.mjs` exit 0 (11 languages × 6576 strings); `node scripts/build-docs.mjs --check` exit 0 ("docs
+  check passed (15 files)"); `node test/assistant-guards.test.mjs` exit 0; `node test/assistant-task-guards.test.mjs`
+  exit 0; `git diff --check` exit 0.
+- Open steps: separate review (review-guard, separate subagent) of `git diff origin/main...HEAD`; fix its findings and
+  run the tests again; branch push (after a clean review); branch CI on the last commit; merge into main and push main.
+
+## Checkpoint 2026-12-04 16:4x: review of 4df038ca fixed, last commit before the branch push (Furkan's approval of
+2026-12-04, not live: "03.12 dalında küçük bulgular düzeltilsin ... dal push'u ve CI sonrası main'e alınıp push edilsin")
+- The separate review of 4df038ca gave no P1 and no P2. Its P3/P4 findings are fixed; no second review round (rule: a
+  round with no P1/P2 gets its P3/P4 fixed, the tests run, then the merge).
+- 81b5a7ef: fixes of the review of 4df038ca.
+  1. P3 test/assistant-guards.test.mjs item 13: "Ona bir hediye düşünüyorum." is a row that must not flag (the left word
+     boundary `(?<![\p{L}\p{N}])` before "diye" in GUESS_LIST). Checked before the edit with a node one-liner (no file):
+     the current GUESS_LIST gives no word; the same list without that boundary gives "düşünüyorum".
+  2. P4 index.js ponytail comment of the guess-word rule: "şöyle düşünüyorum:" before a plan also gets the note.
+  3. P4 index.js guessWords JSDoc: "gibi duruyor/görünüyor" after "var", "yok" or a verb.
+  4. P4 this plan: the heading of the 2026-12-03 State section names its date and points to the newest checkpoint.
+  - Tether code and tether/FEATURES.md not changed (comment and test changes only).
+- No merge: `git fetch origin main` showed origin/main still f37a1af05181f84f4e11aaf80a30827727502a56 (already merged
+  in e38a6c04).
+- Last passing (81b5a7ef tree): `npm run build:readme` exit 0 ("docs are up to date"); `npm test` exit 0;
+  `node test/locale.test.mjs` exit 0 (11 languages × 6576 strings); `node scripts/build-docs.mjs --check` exit 0 ("docs
+  check passed (15 files)"); `node test/assistant-guards.test.mjs` exit 0; `node test/assistant-task-guards.test.mjs`
+  exit 0; `git diff --check` exit 0.
+- Open steps: branch push and branch CI on this plan commit; merge into main (`--no-ff`), the checks on main, push main;
+  main CI. No commit on this branch after this one. The live copy and a release each need a separate approval.
 
 # Maintenance dsh 0.2.3-alpha.2 (branch maintenance/dsh-0.2.3-alpha.2, local commits only)
 
