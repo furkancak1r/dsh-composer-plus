@@ -1051,15 +1051,18 @@ await check('item 19: a denied chat_send or send_message, and a subagent limit',
 await check('item 20: main is ahead of the live copy (live-copy-check)', async () => {
   // 2026-12-04 16:55 and 16:58: a subagent's notice said "MIXED"; Damon replied only [quiet] (third day behind main).
   const msg = (id, kind, text) => ({ id, role: 'user', source: { kind, senderSessionId: 'c1' }, content: [{ type: 'text', text: 'Background subagent c1 finished.' }, { type: 'text', text }] });
-  const mixed = msg('a1', 'subagent-settled', 'Merged into main.\nnode scripts/live-copy-check.mjs printed MIXED (the live copy does not have main).');
+  // The script's own lines (scripts/live-copy-check.mjs): a line that is exactly MIXED, or MATCH <sha> <subject> (N commits behind main).
+  const mixed = msg('a1', 'subagent-settled', 'Merged into main.\nlive-copy-check.mjs output:\nclient.js none\nMIXED');
   const [note, more] = notesOf(await step('damon', [mixed]));
   assert.equal(more, undefined, 'one note');
-  assert.match(note ?? '', /^Composer Plus main is ahead of the live copy \(live-copy-check\)\. In this turn's reply, ask Furkan for the live copy approval with the main SHA \(and a screenshot when the change is visible\)\. Do not reply only \[quiet\]\.$/);
+  assert.equal(note, host.LIVE_BEHIND_NOTE);
+  assert.match(note, /^This report says that scripts\/live-copy-check\.mjs printed MIXED or 'N commits behind main' \(the Composer Plus live copy is behind main\)\. If the live copy is not yet approved, ask Furkan in this turn's reply for the live copy approval with the main SHA \(and a screenshot when the change is visible\)\. Do not reply only \[quiet\]\.$/);
   assert.deepEqual(notesOf(await step('damon', [mixed])), [], 'the same message: once');
-  assert.equal(notesOf(await step('damon', [msg('a2', 'agent-message', 'The live copy is 3 commits behind main.')])).length, 1, 'an agent message, "N commits behind main"');
-  for (const [i, text] of ['MATCH 287cf2ec (newest main commit)', 'The mixed results were fine.', 'Tests passed.'].entries()) assert.deepEqual(notesOf(await step('damon', [msg(`a-no${i}`, 'subagent-settled', text)])), [], `no note: ${text}`);
+  assert.equal(notesOf(await step('damon', [msg('a2', 'agent-message', 'MATCH abc1234 Subject (3 commits behind main)')])).length, 1, 'a real MATCH line, 3 commits behind');
+  assert.equal(notesOf(await step('damon', [msg('a2b', 'agent-message', 'MATCH abc1234 Subject (1 commit behind main)')])).length, 1, '1 commit behind');
+  for (const [i, text] of ['MATCH 287cf2ec Subject (newest main commit)', 'MATCH abc1234 Subject (0 commits behind main)', '0 commits behind main', 'The live copy is 3 commits behind main.', 'The MIXED mode of the dialog', '`MIXED` means the live files differ', 'The mixed results were fine.', 'Tests passed.'].entries()) assert.deepEqual(notesOf(await step('damon', [msg(`a-no${i}`, 'subagent-settled', text)])), [], `no note: ${text}`);
   assert.deepEqual(notesOf(await step('damon', [msg('a3', 'user', 'MIXED')])), [], 'only an agent report counts');
-  assert.deepEqual(notesOf(await step('s-web', [msg('a4', 'subagent-settled', 'live-copy-check printed MIXED')])), [], 'another chat: no note');
+  assert.deepEqual(notesOf(await step('s-web', [msg('a4', 'subagent-settled', 'client.js none\nMIXED')])), [], 'another chat: no note');
 });
 
 for (const [name, state] of checks) console.log(`${name}: ${state}`);
