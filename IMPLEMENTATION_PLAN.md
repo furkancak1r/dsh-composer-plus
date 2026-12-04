@@ -104,6 +104,21 @@ push, CI, merge into main, push main; not live). STOPPED at step 2, decision nee
 - Also open: tether/FEATURES.md has no note for the changed first task line (Host only, no Tether code).
 - Next step after the decision: change the 8 `how` texts, `npm run build:readme`, `npm test`, commit; then steps 4-6.
 
+## Step 2-3 done 2026-12-04 10:4x (Damon relayed: docs/features.json is the source file, edit the one phrase by hand)
+- docs/features.json assistant `how`: the clause added in fr, de, ru, ja, ko, id, vi, hi (one edit each), same meaning
+  as en "(also not with a read-only command for the same goal)": fr "pas même avec une commande en lecture seule pour
+  le même but", de "auch nicht mit einem schreibgeschützten Befehl für dasselbe Ziel", ru "даже командой только для
+  чтения ради той же цели", ja "同じ目的のための読み取り専用のコマンドでも試さず", ko "같은 목적의 읽기 전용 명령으로도
+  시도하지 말고", id "juga tidak dengan perintah hanya-baca untuk tujuan yang sama", vi "kể cả bằng một lệnh chỉ đọc cho
+  cùng mục đích", hi "उसी लक्ष्य के लिए सिर्फ़ पढ़ने वाली कमांड से भी नहीं". Read-only terms are the ones that the
+  file already uses in each language.
+- `npm run build:readme` wrote the 13 READMEs and llms.txt (docs/ROUTES.md unchanged). Check: each of the 13 `how`
+  texts and each README has its clause once; llms.txt has the English line once.
+- tether/FEATURES.md Reply guards row: the changed first task line (Host only, no Tether code).
+- Last passing: `npm test` exit 0; `node scripts/build-docs.mjs --check` "docs check passed (15 files)";
+  `git diff --check` clean.
+- Next: fetch, merge origin/main (e2ded82b) by hand, tests, review-guard, push, CI, merge into main.
+
 # Issue #10: long pastes become a file attachment (branch fix/issue-10, base origin/main 59bbe5e0, 2026-12-03)
 
 Source: Furkan, 2026-12-03: "https://github.com/furkancak1r/dsh-composer-plus/issues/10 fix". Standing approval: when the
