@@ -10575,8 +10575,10 @@ export const TASK_LINES = [
   "Never weaken a safety gate (a test gate, a vault guard, a permission check) in its code, not even for a moment for a mutant test, unless the user's approval names that temporary change. Prove a test with a test input or a test copy.",
   'Commit only with an explicit file list after `git branch --show-current` shows the task branch. Do not use `git add -A` or `git add .`.',
 ];
-/** The lines that each subagent and subagent_fork prompt of the assistant chat must have (error review of 2026-12-01). */
-export const SUBAGENT_LINES = [...TASK_LINES, 'In the assistant folder and in the memory vault, run grep and glob only in a subfolder, never at the folder root; never read a folder named Gizli or Private.'];
+/** The lines that each subagent and subagent_fork prompt of the assistant chat must have (error review of 2026-12-01).
+ * Separate review (P2-1): the assistant's own subagents may build files and run scratch scripts in ~/Library/Caches
+ * (installDelegatedGuards), so their third line has no "run no script from there"; branch tasks keep the full line. */
+export const SUBAGENT_LINES = [...TASK_LINES.slice(0, 2), TASK_LINES[2].replace(', run no script from there,', ''), ...TASK_LINES.slice(3), 'In the assistant folder and in the memory vault, run grep and glob only in a subfolder, never at the folder root; never read a folder named Gizli or Private.'];
 /** `text` with the TASK_LINES that it does not have, in one block at its end. `typed`: the text that the caller gave
  * (before the merge_main line), for the count of the refusal when the result would be longer than ASSISTANT_LIMITS.text. */
 export const withTaskLines = (text, typed = text) => {
@@ -12778,20 +12780,26 @@ const conflictScript = (block) => block.toLocaleLowerCase('tr').split(/[,;.!?\n]
 export const CONFLICT_SCRIPT_NOTE = 'Composer Plus → Assistant: your onay block allows a script for merge conflicts. The owner\'s rule: conflicts are resolved only by hand ("elle"). Write the block again without the script.';
 // Error review of 2026-12-01 (D#88131, D#88219): onay blocks named "fix/error-review-20251125" for the branch
 // fix/error-review-20261125; the user clicked one, chat_new failed and Auto review denied a call. A branch-like token of an
-// onay block (BRANCH_TOKEN: a usual prefix and a name; not after a letter, digit, "_", ".", "/" or "-", so origin/fix/x
-// and ai-maintenance/x read once) must be a branch that Composer Plus can see.
-// ponytail: a token that ends in a file extension (docs/features.json) is a path, and a token with "yeni", "new" or
-// "create" in the 30 characters before it, or with a creation verb (açıl…, oluştur…, create…) after it in the same clause
-// (up to the next , ; . ! ? or line end; review-guard-1 F2: "fix/issue-11 dalı açılsın"), may name a branch that does not
-// exist yet: neither is checked. A folder path such as docs/user still counts.
-const BRANCH_TOKEN = /(?<![\p{L}\p{N}_./-])(?:ai-maintenance|maintenance|fix|feat|chore|refactor|docs|release|hotfix)\/[A-Za-z0-9._/-]*[A-Za-z0-9]/gu;
-const NEW_BEFORE = /(?<![\p{L}\p{N}])(?:yeni|new|create)(?![\p{L}\p{N}])/u;
-const CREATE_AFTER = /(?<![\p{L}\p{N}])(?:açıl|oluştur|create)/u;
-/** The branch-like tokens of the `onay` blocks of `text`, each once. */
-export const onayBranches = (text) => [...new Set(onayBlocks(text).flatMap((block) => [...block.matchAll(BRANCH_TOKEN)]
-  .filter((m) => !NEW_BEFORE.test(block.slice(Math.max(0, m.index - 30), m.index).toLocaleLowerCase('tr'))
-    && !CREATE_AFTER.test(block.slice(m.index + m[0].length).split(/[,;.!?\n]/u)[0].toLocaleLowerCase('tr')))
-  .map((m) => m[0]).filter((t) => !/\.[A-Za-z][A-Za-z0-9]{0,5}$/.test(t))))];
+// onay block (BRANCH_TOKEN: a usual prefix and a name, with an optional "origin/" before it; not after a letter, digit,
+// "_", ".", "/" or "-", so origin/fix/x and ai-maintenance/x read once, as fix/x and ai-maintenance/x) must be a branch
+// that Composer Plus can see.
+// ponytail: a token that ends in a file extension (docs/features.json) is a path, and a token that names a branch that
+// does not exist yet is not checked: "yeni dal", "new branch" or "create" right before it (NEW_BEFORE), or a creation verb
+// right after it (CREATE_AFTER: "fix/x dalı açılsın", "feat/x oluşturulsun", "fix/x branch is created"; review-guard-1
+// F2). A past form ("dalı açıldı", "oluşturulmuş") names a branch that exists, so it is checked. Separate review (P3-2):
+// "yeni"/"create" for another object ("yeni review turuyla", "create a chat on") and a verb later in the clause ("dalı
+// push edilsin ve PR açılsın") do not count. Only "origin/" counts as a remote prefix (upstream/fix/x reads no token). A
+// folder path such as docs/user still counts. Each look reads at most 60 characters next to the token (review P4-6: a
+// look at the whole rest of the block was quadratic).
+const BRANCH_TOKEN = /(?<![\p{L}\p{N}_./-])(?:origin\/)?((?:ai-maintenance|maintenance|fix|feat|chore|refactor|docs|release|hotfix)\/[A-Za-z0-9._/-]*[A-Za-z0-9])/gu;
+const QUOTE = '[\\s"\'`’”]*'; // spaces and quote marks around the name ("`fix/x` dalı")
+const NEW_BEFORE = new RegExp(String.raw`(?<![\p{L}\p{N}])(?:yeni\s+(?:bir\s+)?dal\p{L}*|new\s+branch|create(?:\s+(?:a\s+)?(?:new\s+)?branch)?)${QUOTE}$`, 'u');
+const CREATE_AFTER = new RegExp(String.raw`^${QUOTE}(?:(?:dalı\s+)?(?:açıl|oluştur)(?!\p{L}*(?:[dt][ıiuü]|m[ıiuü]ş)(?!\p{L}))|(?:branch\s+)?(?:is\s+|will\s+be\s+)?created(?!\p{L}))`, 'u');
+/** The branch-like tokens of the `onay` blocks of `text` (or of the given `blocks`), each once, without "origin/". */
+export const onayBranches = (text, blocks = onayBlocks(text)) => [...new Set(blocks.flatMap((block) => [...block.matchAll(BRANCH_TOKEN)]
+  .filter((m) => { const end = m.index + m[0].length;
+    return !NEW_BEFORE.test(block.slice(Math.max(0, m.index - 60), m.index).toLocaleLowerCase('tr')) && !CREATE_AFTER.test(block.slice(end, end + 60).toLocaleLowerCase('tr')); })
+  .map((m) => m[1]).filter((t) => !/\.[A-Za-z][A-Za-z0-9]{0,5}$/.test(t))))];
 export const unknownBranchNote = (names) => `Composer Plus → Assistant: your onay block names branch ${names.join(', ')}, which is not a known branch. Check the name with git branch and write the block again.`;
 /** The names of `names` that no dsh project has as its title (a branch project of chat_new) and no git repository of a
  * dsh project has as a local or remote branch (`git for-each-ref`, read-only). [] when no repository could be read: no
@@ -12962,7 +12970,7 @@ export function installAssistantGuards(ctx, assistant) {
       if (blocks.some(conflictScript)) hold(id, event.seq, CONFLICT_SCRIPT_NOTE);
       const again = blocks.map(reapproval).find((m) => m !== undefined);
       if (again !== undefined) hold(id, event.seq, reapprovalNote(again));
-      const branches = onayBranches(text);
+      const branches = onayBranches(text, blocks);
       if (branches.length > 0) {
         const check = unknownBranches(ctx, branches).then((names) => { if (names.length > 0) hold(id, event.seq, unknownBranchNote(names)); }, () => {});
         pending.set(id, Promise.all([pending.get(id), check]));
@@ -13110,17 +13118,19 @@ export function scratchScript(command, base, folder, pwsh = false) {
  * for a prompt of the assistant's chat_send (its request id). `assistantId()`: the assistant chat's id while it is on. */
 export function installDelegatedGuards(ctx, delegated, taskPrompt = () => false, assistantId = () => undefined) {
   const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
-  /** 'task': a delegated turn, or a subagent below one (every guard); 'assistant': a subagent below the assistant chat
-   * (only the file lock); undefined: not guarded. The parent chain stops at a loop or at a parent that is not live. */
+  /** `{kind, root}`. kind 'task': a delegated turn, or a subagent below one (every guard); 'assistant': a subagent below
+   * the assistant chat (only the file lock). root: the id of that delegated chat or of the assistant chat; it keeps the
+   * file lock of its whole tree (separate review P3-4). undefined: not guarded. The parent chain stops at a loop or at a
+   * parent that is not live. */
   const scopeOf = (session) => {
-    if (delegated(session)) return 'task';
+    if (delegated(session)) return { kind: 'task', root: session.id };
     const seen = new Set([session?.id]); let header = session?.header;
     while (header?.origin === 'subagent' && isText(header.parentSession) && !seen.has(header.parentSession)) {
       const id = header.parentSession; seen.add(id);
-      if (id === assistantId()) return 'assistant';
+      if (id === assistantId()) return { kind: 'assistant', root: id };
       const parent = get('agents')?.get?.(id)?.session;
       if (parent === undefined) return undefined;
-      if (delegated(parent)) return 'task';
+      if (delegated(parent)) return { kind: 'task', root: id };
       header = parent.header;
     }
     return undefined;
@@ -13133,31 +13143,32 @@ export function installDelegatedGuards(ctx, delegated, taskPrompt = () => false,
     if (!isAbsolute(path) && (typeof cwd !== 'string' || !isAbsolute(cwd))) return undefined;
     return (isAbsolute(cwd ?? '') ? await toolTarget(cwd, path) : undefined) ?? resolve(cwd ?? '/', path);
   };
-  const calls = new Map(); // chat id → callId → {cwd, raw} of the file changes of a delegated turn that wait for a result
-  // chat id → [{cwd, raw}] of the files whose change Auto review denied since the chat's newest prompt. The way out: the
-  // chat's next prompt from the user (humanPrompt) or from the assistant's next chat_send (its approval card, or Auto
-  // review in the Auto mode; the assistant relays the user's new approval sentence that names the work). A Composer Plus
-  // server prompt (the outage note) keeps it.
+  const calls = new Map(); // chat id → callId → {cwd, raw, root} of the file changes of a guarded chat that wait for a result
+  // root id (scopeOf) → [{cwd, raw}] of the files whose change Auto review denied in that tree (the delegated chat or the
+  // assistant chat and all its subagents) since the root's newest prompt. Separate review P3-4: the lock of the root
+  // covers every chat of the tree, so a parent or a sibling cannot change a file that its subagent was denied (and the
+  // reverse). The way out: the root's next prompt from the user (humanPrompt) or, for a delegated chat, from the
+  // assistant's next chat_send (its approval card, or Auto review in the Auto mode; the assistant relays the user's new
+  // approval sentence that names the work). A message of another agent (send_message, also the assistant's) and a
+  // Composer Plus server prompt (the outage note, review 2) keep it. The assistant chat itself is not locked.
   // ponytail: any chat_send opens the lock, also one without a new approval; Auto review then judges the change again.
   const locks = new Map();
   ctx.on('session/event', (session, event) => {
     const id = session?.id; const d = event?.data;
     if (!isText(id) || !(event?.seq >= (Number.isSafeInteger(session?.inheritedEventCount) ? session.inheritedEventCount : 0))) return;
-    // Review 2: a Composer Plus server prompt (the outage resume note) does not open the lock.
-    // A subagent: also a message of its parent (send_message, dsh-subagent createAgentMessage: kind 'agent-message' with
-    // the sender's session id).
-    const fromParent = d?.source?.kind === 'agent-message' && isText(d.source.senderSessionId) && d.source.senderSessionId === session?.header?.parentSession;
-    if (event.type === 'user/message' && (fromParent || (typedPrompt(d) && (humanPrompt(d.source) || taskPrompt(session, d.source.rpcId))))) { locks.delete(id); calls.delete(id); return; }
+    // Only a prompt of the root itself opens the lock of its tree (locks has root ids only).
+    if (event.type === 'user/message' && typedPrompt(d) && (humanPrompt(d.source) || taskPrompt(session, d.source.rpcId))) { locks.delete(id); calls.delete(id); return; }
     if (event.type === 'tool/call') {
       const raw = fileOf(d?.name, argsOf(d?.arguments));
-      if (typeof raw !== 'string' || raw === '' || scopeOf(session) === undefined) return;
+      const scope = typeof raw === 'string' && raw !== '' ? scopeOf(session) : undefined;
+      if (scope === undefined) return;
       if (!calls.has(id)) calls.set(id, new Map());
-      calls.get(id).set(d.callId, { cwd: cwdOf(session), raw });
+      calls.get(id).set(d.callId, { cwd: cwdOf(session), raw, root: scope.root });
     } else if (event.type === 'tool/result') {
       const callId = d?.message?.source?.callId ?? d?.message?.toolCallId; const call = calls.get(id)?.get(callId);
       if (call === undefined) return;
       calls.get(id).delete(callId);
-      if (AUTO_DENIED.test(textBlocks(d?.message?.content))) locks.set(id, [...(locks.get(id) ?? []), call].slice(-50));
+      if (AUTO_DENIED.test(textBlocks(d?.message?.content))) locks.set(call.root, [...(locks.get(call.root) ?? []), { cwd: call.cwd, raw: call.raw }].slice(-50));
     }
   });
   /** True for a delegated turn and for a subagent (also a nested one) of a chat whose turn is delegated. */
@@ -13182,20 +13193,20 @@ export function installDelegatedGuards(ctx, delegated, taskPrompt = () => false,
       if (secondChange(events, from, exec.callId)) return { kind: 'deny', reason: DELEGATED_ONE_CHANGE };
     }
     const raw = fileOf(name, args);
-    const watched = DELEGATED_MEMORY_TOOLS.includes(name) || name === 'bash' || name === 'pwsh' || (typeof raw === 'string' && raw !== '' && locks.has(session?.id));
+    const watched = DELEGATED_MEMORY_TOOLS.includes(name) || name === 'bash' || name === 'pwsh' || (typeof raw === 'string' && raw !== '' && locks.size > 0);
     const scope = watched ? scopeOf(session) : undefined;
     if (scope === undefined) return decision;
-    if (DELEGATED_MEMORY_TOOLS.includes(name)) return scope !== 'task' ? decision : { kind: 'deny', reason: `${name} is not available in a chat that ${ASSISTANT_NAME} started or gave a task to: write the state in IMPLEMENTATION_PLAN.md and report it to ${ASSISTANT_NAME}.` };
+    if (DELEGATED_MEMORY_TOOLS.includes(name)) return scope.kind !== 'task' ? decision : { kind: 'deny', reason: `${name} is not available in a chat that ${ASSISTANT_NAME} started or gave a task to: write the state in IMPLEMENTATION_PLAN.md and report it to ${ASSISTANT_NAME}.` };
     const cwd = cwdOf(session);
     if (name === 'bash' || name === 'pwsh') {
-      if (scope !== 'task') return decision;
+      if (scope.kind !== 'task') return decision;
       const base = typeof args?.workdir === 'string' && args.workdir !== '' ? resolve(cwd ?? '/', homeWord(args.workdir)) : cwd;
       // The project folder (the header), not the working directory: a chat that moved into a cache folder is not exempt there (review 2).
       return scratchScript(args?.command, base, session?.header?.cwd, name === 'pwsh') === undefined ? decision : { kind: 'deny', reason: DELEGATED_SCRIPT };
     }
     const target = await where(cwd, raw);
     if (target === undefined) return decision;
-    for (const lock of locks.get(session.id) ?? []) if (await where(lock.cwd, lock.raw) === target) return { kind: 'deny', reason: DELEGATED_LOCK };
+    for (const lock of locks.get(scope.root) ?? []) if (await where(lock.cwd, lock.raw) === target) return { kind: 'deny', reason: DELEGATED_LOCK };
     return decision;
   });
   ctx.effect?.(() => () => { calls.clear(); locks.clear(); }, 'dsh-composer-plus: delegated turn guards');

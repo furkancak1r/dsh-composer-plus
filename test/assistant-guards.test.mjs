@@ -26,10 +26,11 @@
 //     then has an `onay` block for a read-only check: one note at the turn end (health address, one onay block).
 // 12. (Error review of 2026-12-02.) An `onay` block that approves running work again ("aynı kapsamla sürsün", "süren …
 //     sürsün"): one note (an approval lasts 12 hours).
+// 13. (Error review of 2026-12-01.) An `onay` block with a branch name (fix/, feat/ …, also after "origin/") that no
+//     project and no git repository of a project has: one note. A real branch, a remote branch, a branch project, a file
+//     path, a new branch (a creation word right before or a creation verb right after the name), text outside the block
+//     and other chats: none.
 // Each item prints its own line, so a red run shows which item fails.
-// 11. (Error review of 2026-12-01.) An `onay` block with a branch name (fix/, feat/ …) that no project and no git
-//     repository of a project has: one note. A real branch, a remote branch, a branch project, a file path, a new branch,
-//     text outside the block and other chats: none.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -638,7 +639,7 @@ await check('item 10: an onay block that allows a script for merge conflicts', a
 
 // Error review of 2026-12-01 (D#88131, D#88219): onay blocks named fix/error-review-20251125 for the branch
 // fix/error-review-20261125; the user clicked one and chat_new failed.
-await check('item 11: an onay block that names a branch that no project has', async () => {
+await check('item 13: an onay block that names a branch that no project has', async () => {
   await step('damon');
   const root = mkdtempSync(join(tmpdir(), 'cp-guards-branch-'));
   try {
@@ -672,6 +673,23 @@ await check('item 11: an onay block that names a branch that no project has', as
     }
     say('damon', block("Onaylıyorum: fix/error-review-20251125 dalı main'e alınsın, fix/issue-14 dalı açılsın."));
     assert.deepEqual(notesOf(await step('damon')), [NOTE('fix/error-review-20251125')], 'a creation verb of another clause: still a note');
+    // Separate review (P3-2): "yeni"/"create" for another object, a creation verb later in the clause or a past form do not
+    // make the name new. P3-3: a name after "origin/" is checked too (as the branch name without "origin/").
+    for (const body of ['Onaylıyorum: fix/error-review-20251125 dalı push edilsin ve PR açılsın.',
+      'Onaylıyorum (canlı değil): fix/error-review-20251125 dalında yeni sohbet açılsın.',
+      'Onaylıyorum (canlı değil): fix/error-review-20251125 dalı için sohbet açılsın.',
+      'Onaylıyorum: yeni review turuyla fix/error-review-20251125 dalı main e alınsın.',
+      'Approve: create a chat on fix/error-review-20251125 (not live).',
+      'Onaylıyorum: fix/error-review-20251125 dalı açıldı, main e alınsın.',
+      'Onaylıyorum: origin/fix/error-review-20251125 dalı silinsin.']) {
+      say('damon', block(body));
+      assert.deepEqual(notesOf(await step('damon')), [NOTE('fix/error-review-20251125')], `a note: ${body}`);
+    }
+    assert.deepEqual(host.onayBranches(block('Onaylıyorum: `fix/new-a` dalı açılsın, yeni dal `fix/new-b` ve origin/fix/x ile fix/x.')), ['fix/x'], 'quotes around a new name; origin/fix/x and fix/x read once');
+    // Review P4-6: a long block stays fast (each look reads at most 60 characters next to the name).
+    { const long = block(Array.from({ length: 20000 }, (_, i) => `fix/a${i} ve`).join(' '));
+      const t = performance.now(); assert.equal(host.onayBranches(long).length, 20000);
+      assert.ok(performance.now() - t < 1000, `a block of 20,000 names is fast (${Math.round(performance.now() - t)} ms)`); }
     say('damon', 'fix/error-review-20251125 dalını kontrol ediyorum.');
     assert.deepEqual(notesOf(await step('damon')), [], 'outside an onay block: no check');
     say('s-web', block('Onaylıyorum: fix/error-review-20251125 dalı silinsin.'));

@@ -12,9 +12,13 @@
 //    other chats pass.
 // 9. todo_list_add refuses an option label with a stop word.
 // 10. The after_review merge line asks for the plan commit before the merge and for no commit on the branch after it.
-// 12. (Error review of 2026-12-01.) The file lock also covers the subagents of a delegated chat and of the assistant chat;
-//     the memory and script refusals cover only the subagents of a delegated chat. A message from the parent opens the lock.
+// 11. The real approval sentences of 2026-11-30 (table).
+// 12. (Error review of 2026-12-02.) One file change call per step in a delegated turn and its subagents.
 // 13. The assistant's subagent and subagent_fork prompts must have the task lines and the vault line.
+// 14. (Error review of 2026-12-01.) The file lock also covers the subagents of a delegated chat and of the assistant chat,
+//     for the whole tree (the parent, the siblings); the memory and script refusals cover only the subagents of a
+//     delegated chat. Only the root's next prompt (typed by the user, or the assistant's chat_send) opens the lock, not a
+//     message of another agent (separate review P3-4).
 import assert from 'node:assert/strict';
 import './temp-home.mjs'; // before index.js: apply() must not get the real DSH_HOME
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -441,7 +445,10 @@ await check('item 12: one file change call per step in a delegated turn', async 
 // denied it, and a subagent of the assistant changed index.js again 6 minutes after a denial. The file lock covers a
 // subagent whose parent chain reaches the assistant chat or a delegated chat; the memory and script refusals cover only
 // the subagents of a delegated chat (the assistant's own subagents build files in ~/Library/Caches).
-await check('item 12: the guards of the subagents', async () => {
+// Separate review (P3-4): the lock belongs to the tree (the delegated chat or the assistant chat and all its subagents),
+// so the parent and the siblings cannot change a file that a subagent was denied; a message of another agent
+// (send_message, also the parent's or the assistant's) does not open it.
+await check('item 14: the guards of the subagents', async () => {
   const lock = 'Auto review denied a change of this file in this turn. Stop this step, do not change the file in another way, and do not write the denied content to memory, a plan file or another file. Report the denial and its reason to Damon.';
   const kid = (id, parentSession) => newAgent(id, { cwd: repo, origin: 'subagent', parentSession });
   const webKid = kid('s-web-kid', 's-web'); const webGrandkid = kid('s-web-kid-2', 's-web-kid'); const damonKid = kid('s-damon-kid', 's-damon');
@@ -465,18 +472,37 @@ await check('item 12: the guards of the subagents', async () => {
   assert.equal((await edit(webKid, 'b.txt')).kind, 'allow', 'another file');
   fromAgent(webKid, 's-other');
   assert.equal((await edit(webKid, 'a.txt')).kind, 'deny', 'a message from another agent keeps the lock');
+  // P3-4: a message from its parent (send_message) keeps the lock, and the parent and the other chats of the tree cannot
+  // change the file (path A: the parent edits it; path B: the parent's message opened the lock).
   fromAgent(webKid, 's-web');
-  assert.equal((await edit(webKid, 'a.txt')).kind, 'allow', 'a message from its parent (send_message) opens the lock');
-  deny(webKid, 'k2', 'a.txt');
-  emit(webKid, 'user/message', { content: [{ type: 'text', text: 'devam' }], source: { kind: 'user', rpcId: randomUUID(), clientTimeZone: 'Europe/Istanbul' } });
-  assert.equal((await edit(webKid, 'a.txt')).kind, 'allow', 'a message that the user typed opens the lock');
+  assert.deepEqual(await edit(webKid, 'a.txt'), { kind: 'deny', reason: lock }, 'a message from its parent (send_message) keeps the lock');
+  assert.deepEqual(await edit(web, join(repo, 'a.txt')), { kind: 'deny', reason: lock }, 'the parent cannot change the file that its subagent was denied');
+  assert.deepEqual(await edit(webGrandkid, 'a.txt'), { kind: 'deny', reason: lock }, 'another subagent of the tree cannot change it');
+  assert.equal((await edit(otherKid, 'a.txt')).kind, 'allow', 'a chat outside the tree');
+  emit(web, 'user/message', { content: [{ type: 'text', text: 'devam' }], source: { kind: 'user', rpcId: randomUUID(), clientTimeZone: 'Europe/Istanbul' } });
+  assert.equal((await edit(webKid, 'a.txt')).kind, 'allow', 'a message that the user typed in the delegated chat opens the lock');
+  assert.equal((await edit(web, 'a.txt')).kind, 'allow', 'for the whole tree');
+  // The reverse: a denial of the parent locks the file for its subagents; the assistant's next chat_send opens it.
+  deny(web, 'w1', 'b.txt');
+  assert.deepEqual(await edit(webKid, 'b.txt'), { kind: 'deny', reason: lock }, 'a subagent cannot change the file that its parent was denied');
+  await damon.registered.get('chat_send').execute({ chat_id: 's-web', text: 'Next step.' }, as);
+  turn(web, prompts.at(-1).requestId);
+  assert.equal((await edit(webKid, 'b.txt')).kind, 'allow', "the assistant's next chat_send opens the lock of the tree");
   // A subagent of the assistant chat: only the file lock.
   assert.equal((await memory(damonKid)).kind, 'allow', "the assistant's subagent keeps memory_remember");
   assert.equal((await pre({ name: 'bash', agent: damonKid, arguments: { command: 'python3 ~/Library/Caches/cp-report/build.py' } })).kind, 'allow', "the assistant's subagent builds files in ~/Library/Caches");
   deny(damonKid, 'd2', 'a.txt');
   assert.deepEqual(await edit(damonKid, 'a.txt'), { kind: 'deny', reason: lock }, "the assistant's subagent: the denied file is locked");
+  // P3-4 (the owner's rule: after a refusal, only a new approval that the user types): the assistant's send_message keeps
+  // the lock of all its subagents; the assistant chat itself is not locked; the user's next typed message there opens it.
   fromAgent(damonKid, 's-damon');
-  assert.equal((await edit(damonKid, 'a.txt')).kind, 'allow', 'a message from the assistant opens the lock');
+  assert.deepEqual(await edit(damonKid, 'a.txt'), { kind: 'deny', reason: lock }, 'a message from the assistant (send_message) keeps the lock');
+  const damonKid2 = kid('s-damon-kid-2', 's-damon');
+  assert.deepEqual(await edit(damonKid2, 'a.txt'), { kind: 'deny', reason: lock }, 'another subagent of the assistant cannot change it');
+  assert.equal((await edit(damon, join(repo, 'a.txt'))).kind, 'allow', 'the assistant chat itself is not locked');
+  emit(damon, 'user/message', { content: [{ type: 'text', text: 'devam' }], source: { kind: 'user', rpcId: randomUUID(), clientTimeZone: 'Europe/Istanbul' } });
+  assert.equal((await edit(damonKid, 'a.txt')).kind, 'allow', "the user's next typed message in the assistant chat opens the lock");
+  assert.equal((await edit(damonKid2, 'a.txt')).kind, 'allow', 'for every subagent of the assistant');
   // Not guarded: a subagent of a chat that the user typed in, a parent that is not live, a loop in the headers.
   for (const agent of [otherKid, lost, loop]) {
     assert.equal((await memory(agent)).kind, 'allow', `${agent.id}: memory_remember`);
@@ -491,19 +517,26 @@ await check('item 12: the guards of the subagents', async () => {
 // assistant's subagent and subagent_fork calls without the fixed lines are refused with the missing lines.
 await check('item 13: the fixed lines in the subagent prompts of the assistant', async () => {
   const VAULT = 'In the assistant folder and in the memory vault, run grep and glob only in a subfolder, never at the folder root; never read a folder named Gizli or Private.';
-  assert.deepEqual(host.SUBAGENT_LINES, [...LINES, VAULT], 'the task lines and the vault line');
+  // Separate review (P2-1): the assistant's own subagents build files and run scratch scripts in ~/Library/Caches (item 14,
+  // the subagent guards), so their third line keeps the /tmp rule and the terminal rule without "run no script from
+  // there". Branch tasks (chat_send, chat_new) keep the full line (item 3).
+  const CACHES = 'Do not use /tmp for work files. Keep work files in ~/Library/Caches/<task name> and delete only the files that you created there. Read test output in the terminal: do not write it to a log file.';
+  const SUB = [LINES[0], LINES[1], CACHES, ...LINES.slice(3), VAULT];
+  assert.deepEqual(host.SUBAGENT_LINES, SUB, 'the task lines (the third without the script rule) and the vault line');
+  assert.ok(!host.SUBAGENT_LINES.join('\n').includes('run no script'), 'no script rule for the assistant\'s own subagents');
+  assert.ok(host.TASK_LINES[2].includes('run no script from there'), 'branch tasks keep the script rule');
   // review-guard-1 (F3): the public package names no folder or gate of one user.
   for (const word of ['~/Damon', 'Belgeler', 'Günlük', 'Hafıza', 'ZTEST']) assert.ok(!host.SUBAGENT_LINES.join('\n').includes(word), `no ${word}`);
   const prompt = sections.get('composer-plus:assistant')?.text({ agent: damon }) ?? '';
-  assert.ok(prompt.includes(`End each subagent and subagent_fork prompt with these lines, word for word (a prompt without them is refused):\n${[...LINES, VAULT].join('\n')}\n`), 'the assistant section lists the lines');
+  assert.ok(prompt.includes(`End each subagent and subagent_fork prompt with these lines, word for word (a prompt without them is refused):\n${SUB.join('\n')}\n`), 'the assistant section lists the lines');
   const call = (name, prompt, agent = damon) => pre({ name, agent, arguments: { description: 'Rapor', prompt } });
   for (const name of ['subagent', 'subagent_fork']) {
     const d = await call(name, 'Find the newest invoice in Documents/.');
     assert.equal(d.kind, 'deny', `${name}: a prompt without the lines`);
-    for (const line of [...LINES, VAULT]) assert.ok(d.reason.includes(line), `${name}: the reason lists ${line.slice(0, 30)}`);
+    for (const line of SUB) assert.ok(d.reason.includes(line), `${name}: the reason lists ${line.slice(0, 30)}`);
     const part = await call(name, `Find it.\n${LINES[1]}`);
     assert.ok(!part.reason.includes(LINES[1]) && part.reason.includes(LINES[0]), `${name}: only the missing lines`);
-    assert.equal((await call(name, `Find it.\n\n${[...LINES, VAULT].join('\n')}`)).kind, 'allow', `${name}: a prompt with every line`);
+    assert.equal((await call(name, `Find it.\n\n${SUB.join('\n')}`)).kind, 'allow', `${name}: a prompt with every line`);
   }
   // Not checked: a subagent of the assistant (its own subagent call), another chat, another tool.
   const damonKid = agents.get('s-damon-kid') ?? newAgent('s-damon-kid', { cwd: repo, origin: 'subagent', parentSession: 's-damon' });

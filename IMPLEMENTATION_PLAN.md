@@ -11,6 +11,8 @@ Each goal: a test that fails on aaa76aad, the smallest fix in index.js, the test
 ## Invariants
 - The assistant chat, the user's own turns and other chats keep their behavior unless a goal names them.
 - The assistant's own subagents keep scratch scripts and memory tools (G1); only the file lock after a denial reaches them.
+  Their required prompt lines (SUBAGENT_LINES) agree: the third line keeps the /tmp rule and the terminal rule but has no
+  "run no script from there" (separate review P2-1); branch tasks (TASK_LINES, chat_send, chat_new) keep the full line.
 - Each held note fires at most once per reply (the existing `hold` per answer seq) and never on a normal reply.
 - Task text stays inside ASSISTANT_LIMITS.text (8000) with the fixed lines; the refusal names the room.
 
