@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
-import { dirname, join, relative } from 'node:path';
+import { basename, dirname, join, relative } from 'node:path';
 import './temp-home.mjs';
 import * as host from '../index.js';
 
@@ -328,6 +328,27 @@ NORMAL.push('rm -rf $HOME/Library/Caches/foo', 'rm -rf "$HOME/Library/Caches/foo
   'mkdir -p src/{a,b}', 'rm -rf build/{a..c}', 'cp notes.md{,.bak}', 'git push origin {main,dev}', 'git branch -{a,v}', 'echo {1..5}',
   'find . -name "*.txt" -exec mv {} {}.bak \\;', 'find . -name "*.log" -exec rm -f {} +', 'find . -type f -exec chmod 644 {} +', 'find . -name "*.o" -execdir rm {} \\;',
   "sed -i '' 's/git branch -D x/y/' notes.md", "perl -pi -e 's/git push origin :x/y/' notes.md", 'git commit -m "docs: git branch -D x"', 'echo "git branch -D x"');
+// Review-guard round 13 (2026-12-04): find puts the found path in place of {} (find . -maxdepth 0 -exec echo {}/../B \;
+// prints ./../B), so a ".." after {} climbs from the start path itself; the deeper forms cannot be read (odd in a
+// worktree chat).
+ODD.push(`find . -maxdepth 0 -exec rm -rf {}/../fix-y \\;`, 'find . -maxdepth 0 -execdir rm -rf {}/../fix-y \\;', 'find . -maxdepth 0 -ok rm -rf {}/../fix-y \\;',
+  'find . -maxdepth 0 -exec rm -rf {}/../../.. \\;');
+// A quoted or escaped ~ at a word start is a folder named ~ (bash keeps it: rm -rf "~/../../fix-y" removes
+// ./~/../../fix-y, which is ../fix-y); ""~ too.
+WORKTREE.push('rm -rf "~/../../fix-y"', 'rm -rf "~"/../../fix-y', 'rm -rf \\~/../../fix-y', "rm -rf '~'/../../fix-y", 'rm -rf ""~/../../fix-y');
+// find . in the chat's worktree removes its .git file (as rm -f .git: both kinds, checked below), unless a -name,
+// -iname, -path or -ipath filter before the first action cannot match it (no -o, !, -not or ","; find's -name matches a
+// leading dot; \. is a dot).
+const FIND_GIT = ['find . -name .git -delete', 'find . -maxdepth 1 -name .git -exec rm -f {} \\;', 'find . -type f -delete', "find . -name '\\.git' -delete",
+  'find ./ -path ./.git -delete', "find . -delete -name '*.tmp'", "find . -name '*.tmp' -o -name .git -delete", 'find . -iname .GIT -delete', "find . -name '*' -delete",
+  'gfind . -name .git -delete'];
+// The GNU tools of Homebrew (grm, gmv, grmdir, gunlink, gfind, gxargs).
+WORKTREE.push(`grm -rf ${Y}`, `gmv ${Y} /var/y`, `grmdir ${Y}`, `gfind ${Y} -delete`, `gfind . -name x -exec rm -rf ${Y} \\;`);
+BRANCH.push('gunlink ../../.git/packed-refs');
+ODD.push('echo -D x | gxargs git branch', `echo ${Y} | gxargs rm -rf`);
+NORMAL.push("find . -iname '*.TMP' -delete", "find . -path './build/*' -delete", 'gfind . -name "*.tmp" -delete', 'grm -rf build', 'gmv a.txt b.txt',
+  'find . -maxdepth 1 -exec echo {}/../x \\;', 'rm -rf "~"/build', "# it's\nrm -rf $HOME/Library/Caches/foo", "bash -c 'rm -rf $HOME/Library/Caches/foo'",
+  "cat <<EOF\nit's done\nEOF\nrm -rf $HOME/Library/Caches/foo");
 
 await check('removalKinds: every command kind is found, normal commands pass', async () => {
   assert.equal(typeof host.removalKinds, 'function', 'index.js exports removalKinds');
@@ -336,7 +357,7 @@ await check('removalKinds: every command kind is found, normal commands pass', a
   const rows = (list, want, cwd = own, pwsh = false) => { for (const c of list) { const got = kindsOf(c, cwd, pwsh); if (got !== want) wrong.push(`${JSON.stringify(c)}${cwd === own ? '' : ' (repo root)'}${pwsh ? ' (pwsh)' : ''}: ${got}, want ${want}`); } };
   rows(BRANCH, 'branch'); rows(WORKTREE, 'worktree'); rows(ODD, 'odd'); rows(UNREAD_SUB, 'odd'); rows(UNREAD_SUB, 'odd', repo);
   rows(NORMAL, 'none'); rows(LIMITS, 'none'); rows(PWSH_WORKTREE, 'worktree', own, true); rows(PWSH_NORMAL, 'none', own, true);
-  rows(PWSH_OVER_DENY, 'odd', own, true);
+  rows(PWSH_OVER_DENY, 'odd', own, true); rows(FIND_GIT, 'branch+worktree');
   assert.equal(wrong.length, 0, `${wrong.length} wrong rows: ${wrong.join(' | ')}`);
   assert.equal(kindsOf('git $SUB -d x', own, true), 'odd', 'pwsh: unread git subcommand');
   assert.equal(kindsOf('git @a', own, true), 'odd', 'pwsh: a splat as the git subcommand');
@@ -375,15 +396,33 @@ await check('removalKinds: every command kind is found, normal commands pass', a
   for (const c of ['HOME=../../.worktrees; rm -rf $HOME/fix-y', 'read HOME; rm -rf "$HOME"/fix-y', 'rm -rf ${HOME:=../../.worktrees}/fix-y'])
     assert.equal(kindsOf(c), 'odd', `round 12 HOME: ${c}`);
   assert.equal(kindsOf(`rm -rf $HOME/${relative(homedir(), own)}`), 'worktree', 'round 12: $HOME is the home folder');
-  // $HOME is ~ also in double quotes; in single quotes or after a backslash it is a folder name (homeExpands: not read).
-  for (const c of ['rm -rf "$HOME"/Library/Caches/foo', 'rm -rf "${HOME}/Library/Caches/foo"']) assert.equal(kindsOf(c), 'none', `round 12 $HOME: ${c}`);
-  for (const c of ["rm -rf '$HOME'/Library/Caches/foo", 'rm -rf \\$HOME/Library/Caches/foo', `echo '$HOME'; rm -rf $HOME/Library/Caches/foo`])
+  // $HOME is ~ also in double quotes; in single quotes or after a backslash it is a folder name (not read). Review 13:
+  // each word is read alone, so a '$HOME' in another command does not change this one.
+  for (const c of ['rm -rf "$HOME"/Library/Caches/foo', 'rm -rf "${HOME}/Library/Caches/foo"', `echo '$HOME'; rm -rf $HOME/Library/Caches/foo`])
+    assert.equal(kindsOf(c), 'none', `round 12 $HOME: ${c}`);
+  for (const c of ["rm -rf '$HOME'/Library/Caches/foo", 'rm -rf \\$HOME/Library/Caches/foo', 'rm -rf $HOMEDIR/Library/Caches/foo'])
     assert.notEqual(kindsOf(c), 'none', `round 12 literal $HOME: ${c}`);
+  // Review-guard round 13: $HOME is read per word as the shell reads it (a comment, a here-document, bash -c, eval, a
+  // '$HOME' in another word), also from a folder that is no worktree.
+  const relRepo = relative(homedir(), repo);
+  for (const c of [`# clean up, it's done\nrm -rf $HOME/${relRepo}`, `cat <<EOF\nit's done\nEOF\nrm -rf $HOME/${relRepo}`, `bash -c 'rm -rf $HOME/${relRepo}'`,
+    `eval 'rm -rf $HOME/${relRepo}'`, `echo '$HOME'; rm -rf $HOME/${relRepo}`, `rm -rf "$HOME"/x; rm -rf '$HOME'/y; rm -rf $HOME/${relRepo}`,
+    `echo '$HOMEDIR'; rm -rf $HOME/${relRepo}`, `rm -rf "\${HOME}/${relRepo}"`]) assert.equal(kindsOf(c, plain), 'worktree', `round 13 $HOME outside a worktree: ${c}`);
+  // From the repository root or a folder below it, $HOME is above the repository.
+  for (const [c, cwd] of [["bash -c 'rm -rf $HOME'", full], [`# it's old\nrm -rf $HOME/${relative(homedir(), full)}`, join(full, 'src')]])
+    assert.equal(kindsOf(c, cwd), 'branch+worktree', `round 13 $HOME above the repository: ${c}`);
+  // A $HOME that the shell does not expand stays a folder name (not read).
+  for (const c of [`rm -rf '$HOME'/${relRepo}`, `rm -rf \\$HOME/${relRepo}`, `rm -rf $HOMEDIR/${relRepo}`, `cat <<'EOF'\nrm -rf $HOME/${relRepo}\nEOF`])
+    assert.equal(kindsOf(c, plain), 'none', `round 13 $HOME not expanded: ${c}`);
+  // find puts the start path in place of {}: a ".." after {} climbs from there (also from the repository root).
+  for (const c of [`find . -maxdepth 0 -exec rm -rf {}/../${basename(repo)} \\;`, `find . -maxdepth 0 -execdir rm -rf {}/../${basename(repo)} \\;`,
+    `find . -maxdepth 0 -ok rm -rf {}/../${basename(repo)} \\;`]) assert.equal(kindsOf(c, repo), 'worktree', `round 13 {}/.. from the repository root: ${c}`);
 });
 
 await check('removalKinds stays fast: 100 000 characters under 200 ms', async () => {
   // Review-guard round 1 (P3): many cd places, then rm with many paths (each path from each place).
   const cdThenRm = `${'cd /x; '.repeat(10)}rm -rf ${'a1 '.repeat(33000)}`;
+  let slow = ['', 0]; // the slowest row (best of 3 for the units), printed for the report
   for (const unit of ['git branch -d x; ', 'rm -rf .worktrees/x ', "'", 'a ', '$(', 'cd a; ', 'git push origin :x && ', 'bash -c "', '<<E\n', cdThenRm,
     'cd a/b/c/d/e/f/g/h/i/j/k/l/m/n/o/p; ', 'rm -rf a/b/c/d/e/f/g/h/i/j/k/l/m/n/o/p/q/r/s/t/u/v/w/x/y/z; ', 'rm .git/refs/x ', 'alias ',
     // Review-guard round 2: braces, redirects, writers and texts in one word.
@@ -399,11 +438,14 @@ await check('removalKinds stays fast: 100 000 characters under 200 ms', async ()
     'x rm ', 'echo -a rm ', `rm -rf /${'['.repeat(4000)}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b} `,
     // Review-guard round 12: many substitutions, brace and sequence words, find -exec paths, trap texts, $HOME paths.
     '$(x) ', 'git branch -{D,d} x; ', 'x{1..64} ', '{a..z}', 'git push origin {:x,}{a,b}{c,d}{e,f} ', 'find . -exec rm -rf ../x {} \\; ',
-    `find ${'a '.repeat(60)}-exec rm -rf {} {} {} + `, 'trap "git branch -D x" EXIT; ', 'rm -rf $HOME/x ']) {
+    `find ${'a '.repeat(60)}-exec rm -rf {} {} {} + `, 'trap "git branch -D x" EXIT; ', 'rm -rf $HOME/x ',
+    // Review-guard round 13: {}/.. forms, $HOME after a comment line.
+    'find . -maxdepth 0 -exec rm -rf {}/../x \\; ', "# it's\nrm -rf $HOME/x\n"]) {
     const text = unit.repeat(Math.ceil(100000 / unit.length)).slice(0, 100000);
     const times = [];
     for (let i = 0; i < 3; i++) { const t = performance.now(); host.removalKinds(text, false, own); times.push(performance.now() - t); }
     assert.ok(Math.min(...times) < 200, `${JSON.stringify(unit)}: ${Math.min(...times).toFixed(1)} ms`);
+    if (Math.min(...times) > slow[1]) slow = [`${JSON.stringify(unit.slice(0, 40))} × 100 000 characters`, Math.min(...times)];
   }
   // Review-guard round 8: a short path with many "*" against a folder name (a regex of many [^/]* is exponential).
   // Round 9: many find -exec words (each -exec read the names of all words again) and long wrapper chains.
@@ -414,7 +456,17 @@ await check('removalKinds stays fast: 100 000 characters under 200 ms', async ()
     `${'flock '.repeat(16000)}rm -rf x`]) {
     const t = performance.now(); host.removalKinds(c, false, own); const ms = performance.now() - t;
     assert.ok(ms < 200, `${c}: ${ms.toFixed(1)} ms`);
+    if (ms > slow[1]) slow = [`${JSON.stringify(c.slice(0, 30))}… (${c.length} characters)`, ms];
   }
+  // Review-guard round 13: a long start path times many {} of one -exec (82 020 characters threw RangeError: Invalid
+  // string length); past the character budget the command cannot be read.
+  for (const c of [`find /${'a'.repeat(50000)} -exec rm -rf ${'{} '.repeat(16000)}+`, `find ${'/a'.repeat(1000)} ${'-exec rm -rf {} {} {} {} + '.repeat(3500)}`]) {
+    const t = performance.now(); const got = kindsOf(c); const ms = performance.now() - t;
+    assert.ok(ms < 200, `${c.slice(0, 40)}…: ${ms.toFixed(1)} ms`);
+    assert.equal(got, 'odd', `${c.slice(0, 40)}…: past the budget`);
+    if (ms > slow[1]) slow = [`${JSON.stringify(c.slice(0, 30))}… (${c.length} characters)`, ms];
+  }
+  console.log(`removalKinds timing: slowest row ${slow[0]} ${slow[1].toFixed(1)} ms (limit 200 ms)`);
 });
 
 // The gate with a fake dsh: the Assistant chat "damon", a branch chat "chat-b" and their subagents.
@@ -475,6 +527,12 @@ await check('the gate: refuse without an approval, allow with one that names the
   // A deny of an earlier gate stays.
   const d = await listeners[0]({ name: 'bash', arguments: JSON.stringify({ command: 'git branch -D x' }), agent: agents.get('damon') }, async () => ({ kind: 'deny', reason: 'x' }));
   assert.equal(d.kind, 'deny');
+  // Review-guard round 13: an error of the reader (RangeError: Invalid string length) denies the call.
+  const thrown = [];
+  host.installRemovalGuard({ ...ctx, on: (name, fn) => { if (name === 'tools/pre-execute') thrown.push(fn); } }, assistant, () => now, () => { throw new RangeError('Invalid string length'); });
+  const e = await thrown[0]({ name: 'bash', arguments: JSON.stringify({ command: 'npm test' }), agent: agents.get('damon') }, async () => ({ kind: 'allow' }));
+  assert.equal(e.kind, 'deny', 'a reader error denies');
+  assert.match(e.reason, /could not read this command \(Invalid string length\)/);
 });
 
 await check('the gate: an approval with a doubt, a question or an old message names nothing', async () => {
