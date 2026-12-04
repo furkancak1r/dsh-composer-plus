@@ -58,6 +58,7 @@ const NOTE = 'Composer Plus → Approve button: your last `onay` block had';
 const ANSWER = (sentence) => `The login fix is ready on its branch. Pushing it needs your approval:\n\n\`\`\`onay\n${sentence}\n\`\`\`\n`;
 const textOf = (c) => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((p) => (typeof p?.text === 'string' ? p.text : '')).join('') : '');
 const RULE = '# Approve button (Composer Plus)';
+const RETIRED = 'The earlier instructions from composer-plus:approve-button no longer apply.';
 // Fake OpenAI-compatible model: "approve:<n>" and "live" answer with an `onay` block; the rest answers "Done.". Every chat
 // request is kept (`calls`): its last user text and whether the system prompt had the rule.
 const calls = [];
@@ -77,7 +78,9 @@ const fake = createServer((req, res) => {
     if (/You predict the next message|You complete the message that the user is typing|next message that the user will type/.test(all)) return say('');
     const users = msgs.filter((m) => m.role === 'user').map((m) => textOf(m.content)).filter((u) => !/runtime context|Time sampled while preparing|^<system-reminder>/i.test(u));
     const last = users.at(-1) ?? '';
-    calls.push({ last, rule: all.includes(RULE), notes: all.split(NOTE).length - 1, users });
+    // dsh 0.2.3+ keeps an existing chat's first system message and withdraws a disposed section with a notice (upgrade guide
+    // v0.2.2-rc.5/system-prompt-integrations): the rule text stays in that message, and `retired` is the withdrawal.
+    calls.push({ last, rule: all.includes(RULE), retired: all.includes(RETIRED), notes: all.split(NOTE).length - 1, users });
     const n = last.match(/^approve:(\d+)$/)?.[1];
     if (n) return say(ANSWER(SENTENCE(n)));
     if (last === 'toolong') return say(ANSWER(TOO_LONG));
@@ -225,7 +228,8 @@ try {
       assert.deepEqual(await route({ on: false }), { on: false });
       await page.reload(); await input.waitFor(); await pause(1000);
       await typeSend('approve:3'); await page.getByText(SENTENCE(3), { exact: true }).first().waitFor({ state: 'attached', timeout: 20000 }); await pause(2500);
-      assert.equal(calls.find((c) => c.last === 'approve:3')?.rule, false, 'off: the request has no rule');
+      const off = calls.find((c) => c.last === 'approve:3');
+      assert.ok(off?.rule === false || off?.retired === true, `off: the request has no rule, or dsh withdrew it: ${JSON.stringify(off)}`);
       assert.equal(await approve.count(), 0, 'off: no button');
       assert.equal(await page.locator('[data-composer-plus-onay]').count(), 0, 'off: dsh\'s code blocks as they are');
       assert.deepEqual(await route({ on: true }), { on: true });

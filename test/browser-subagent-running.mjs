@@ -6,8 +6,12 @@
 // 2. When the two running subagents end, the counter says "0 subagents running".
 // 3. Switched off: dsh's own counter ("3 subagents") is back and its list has no total line and dsh's start order; on
 //    again: running count, and dsh's order with the running subagents first.
+// dsh 0.2.3+ (it ships dsh-client-ui-session-panel) has no header counter: dsh's Session panel shows "2 in progress". There
+// the feature is off by default (no stored choice), its Settings row has the Session panel note, and switched on it adds
+// nothing and throws nothing (Furkan, 2026-11-30: B).
 // PLAYWRIGHT=/path/to/playwright node test/browser-subagent-running.mjs /path/to/dsh/lib/bin.js [...]
 // SHOT=1 also writes assets/features/subagentRunning.webp (English UI, demo project). KEEP=1 keeps the temp home.
+// NOTE_SHOT=<file.png> keeps a picture of the Settings row with the note (dsh 0.2.3+ only).
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:http';
@@ -72,6 +76,7 @@ try {
     const home = await realpath(await mkdtemp(join(tmpdir(), 'dsh-sar-')));
     // dsh 0.2.2-rc.2 and later ship Agent Team: each new chat is a team chat here (its task board shows in the list).
     const team = existsSync(join(dirname(bin), '../../dsh-agent-team/package.json'));
+    const sessionPanel = existsSync(join(dirname(bin), '../../dsh-client-ui-session-panel/package.json'));
     const profile = join(home, 'profiles/web');
     await mkdir(join(profile, 'node_modules'), { recursive: true });
     await symlink(repo, join(profile, 'node_modules/dsh-composer-plus'));
@@ -120,6 +125,60 @@ ${team ? '- id: agent-team\n  config: { defaultEnabled: true }\n' : ''}`);
       const input = page.locator('[data-composer-input]'); await input.waitFor({ timeout: 20000 });
       await input.click(); await page.keyboard.type('Check the order rules'); await page.keyboard.press('Enter');
       await page.getByText('Started the work.').first().waitFor({ timeout: 30000 });
+      // Settings → Composer Plus: the switch state and the row's note (the nearest ancestor of the switch with a note,
+      // before one holds two switches or notes). `close` false keeps Settings open.
+      const openRow = async () => {
+        const direct = page.getByRole('button', { name: 'Settings', exact: true });
+        if (await direct.isVisible()) await direct.click();
+        else { await page.getByRole('button', { name: 'Account menu', exact: true }).click(); await page.getByRole('menuitem', { name: /^Settings/ }).click(); }
+        await page.getByText('Composer Plus', { exact: true }).click();
+        const sw = page.locator('[data-composer-plus-settings]').getByRole('switch', { name: 'Running subagents in the chat header', exact: true }); await sw.waitFor({ timeout: 10000 });
+        const note = await sw.evaluate((el) => {
+          for (let p = el.parentElement; p !== null; p = p.parentElement) {
+            if (p.querySelectorAll('[role="switch"]').length > 1 || p.querySelectorAll('[data-composer-plus-native]').length > 1) return null;
+            const n = p.querySelector('[data-composer-plus-native]'); if (n !== null) return `${n.getAttribute('data-composer-plus-native')}: ${n.textContent}`;
+          }
+          return null;
+        });
+        return { sw, note };
+      };
+      const closeSettings = async () => {
+        const overlay = page.locator('[class*="_overlay"]').filter({ has: page.locator('[data-composer-plus-settings]') });
+        const close = overlay.getByRole('button', { name: /^Close$/ });
+        if (await close.count()) await close.first().click(); else await page.keyboard.press('Escape');
+        await overlay.waitFor({ state: 'detached' }); await pause(600);
+      };
+      const stored = () => page.evaluate(() => JSON.parse(localStorage.getItem('dsh-composer-plus.features') ?? '{}').subagentRunning);
+      if (sessionPanel) {
+        // dsh 0.2.3+: dsh's Session panel shows the running subagents itself ("2 in progress"); no header counter.
+        // dsh docks its panel only when the chat is wide enough (1280 px with the left sidebar open is not).
+        await page.setViewportSize({ width: 1440, height: 900 }); await pause(500);
+        const section = page.locator('[data-session-panel-section="subagents"]');
+        if (!(await section.first().isVisible())) { const show = page.getByRole('button', { name: 'Show session panel' }); if (await show.count()) await show.first().click(); }
+        await section.first().waitFor({ timeout: 10000 });
+        await page.waitForFunction(() => /2 in progress/.test(document.querySelector('[data-session-panel-section="subagents"]')?.textContent ?? ''), null, { timeout: 30000 });
+        assert.equal(await page.locator('[data-composer-plus-subagent-running]').count(), 0, '0.2.3: Composer Plus draws no counter');
+        assert.equal(await stored(), undefined, '0.2.3: off by default, not by a stored choice');
+        const { sw, note } = await openRow();
+        assert.equal(await sw.isChecked(), false, '0.2.3: the switch is off');
+        assert.match(note ?? '', /^sessionPanel: .*shows this itself in the Session panel/, `0.2.3: the Session panel note on this row ("${note}")`);
+        if (process.env.NOTE_SHOT) {
+          await sw.evaluate((el) => el.scrollIntoView({ block: 'center' })); await pause(300);
+          const box = await sw.evaluate((el) => { let p = el.parentElement; while (p.parentElement !== null && p.parentElement.querySelectorAll('[role="switch"]').length === 1) p = p.parentElement; const r = p.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; });
+          await page.screenshot({ path: process.env.NOTE_SHOT, clip: { x: Math.max(0, box.x - 8), y: Math.max(0, box.y - 8), width: box.width + 16, height: box.height + 16 } });
+        }
+        // Switched on by hand: stored, kept after a reload, and still nothing to shadow (no throw).
+        await sw.click(); await closeSettings();
+        assert.equal(await stored(), true, '0.2.3: the on choice is stored');
+        await page.reload(); await input.waitFor({ timeout: 20000 });
+        const again = await openRow(); assert.equal(await again.sw.isChecked(), true, '0.2.3: switched on, stays on after a reload'); await closeSettings();
+        assert.equal(await page.locator('[data-composer-plus-subagent-running]').count(), 0, '0.2.3 switched on: no header counter to change');
+        release();
+        assert.deepEqual(errors, [], 'no browser exceptions');
+        passed = true;
+        results.push(`PASS ${bin}: dsh's Session panel shows "2 in progress"; Composer Plus off by default with the note "${note}"; switched on: stored and kept after a reload, nothing drawn, no page errors`);
+        continue;
+      }
       // dsh's counter button: aria-haspopup "tree" before 0.2.2-rc.2, "dialog" (in `[data-subagent-action]`) in 0.2.2-rc.2.
       const COUNTER = '[aria-haspopup="tree"], [data-subagent-action] > button[aria-haspopup="dialog"], [data-subagent-action] button[aria-haspopup="dialog"]';
       const counter = page.locator(COUNTER).first();
@@ -160,16 +219,10 @@ ${team ? '- id: agent-team\n  config: { defaultEnabled: true }\n' : ''}`);
 
       // 3. Switched off: dsh's own counter (total) and no line; on again: the running count.
       const setSwitch = async (on) => {
-        const direct = page.getByRole('button', { name: 'Settings', exact: true });
-        if (await direct.isVisible()) await direct.click();
-        else { await page.getByRole('button', { name: 'Account menu', exact: true }).click(); await page.getByRole('menuitem', { name: /^Settings/ }).click(); }
-        await page.getByText('Composer Plus', { exact: true }).click();
-        const sw = page.locator('[data-composer-plus-settings]').getByRole('switch', { name: 'Running subagents in the chat header', exact: true }); await sw.waitFor({ timeout: 10000 });
+        const { sw, note } = await openRow();
+        assert.equal(note, null, 'older dsh: no note on this row');
         if ((await sw.isChecked()) !== on) await sw.click();
-        const overlay = page.locator('[class*="_overlay"]').filter({ has: page.locator('[data-composer-plus-settings]') });
-        const close = overlay.getByRole('button', { name: /^Close$/ });
-        if (await close.count()) await close.first().click(); else await page.keyboard.press('Escape');
-        await overlay.waitFor({ state: 'detached' }); await pause(600);
+        await closeSettings();
       };
       await setSwitch(false);
       await waitText(/^3 subagents$/, 'switched off: dsh\'s own counter (the total)');

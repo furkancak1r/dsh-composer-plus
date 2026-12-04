@@ -57,8 +57,9 @@ export const SUMMARY = JSON.parse(readFileSync(new URL('../test/fixtures/summary
 const textOf = (c) => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((p) => (typeof p?.text === 'string' ? p.text : '')).join('') : '');
 const now = () => Date.now();
 
-/** The fake OpenAI-compatible model. `calls` keeps the newest user text of each chat request. */
-export async function fakeModel(calls = [], lang = 'tr') {
+/** The fake OpenAI-compatible model. `calls` keeps the newest user text of each chat request; `onRequest(body)` gets each
+ * whole chat request (test/browser-privacy-off.mjs reads what the model got). */
+export async function fakeModel(calls = [], lang = 'tr', { onRequest } = {}) {
   const S = SAMPLES[lang] ?? SAMPLES.tr;
   // `background`: dsh's subagent tool has run_in_background (dsh 0.2.2). Older dsh waits for each subagent in the turn,
   // so a child that keeps running would hold Damon's turn (no answer, no `onay` block): its children end at once there.
@@ -67,6 +68,7 @@ export async function fakeModel(calls = [], lang = 'tr') {
     let body = ''; req.on('data', (c) => { body += c; }); req.on('end', () => {
       if (!req.url.includes('chat/completions')) { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"data":[{"id":"demo"}]}'); return; }
       const parsed = JSON.parse(body); const msgs = parsed.messages ?? [];
+      onRequest?.(parsed);
       // A subagent child whose prompt starts with "DEMO-FAIL:" gets a provider error (HTTP 400): its task fails.
       if (msgs.some((m) => m.role === 'user' && /^DEMO-FAIL:/.test(textOf(m.content).trim()))) {
         res.writeHead(400, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: { message: 'Provider rejected the request (HTTP 400)', type: 'invalid_request_error' } })); return;
@@ -153,11 +155,25 @@ export async function fakeModel(calls = [], lang = 'tr') {
       const fresh = damonStep ? /^DEMO-DECISION-NEW (.+)$/.exec(newest.trim()) : null;
       if (fresh !== null) return step === 0 ? tools([['todo_list_add', { text: fresh[1], owner: 'user', options: ['Evet (Önerilen)', 'Gelecek hafta'] }]]) : say('[quiet]');
       if (/^(Karar|Not tamam|Decision|Note done):/.test(newest.trim())) return say('[quiet]');
+      // test/browser-panel-cap.mjs: "DEMO-MANY" starts 20 more tasks that end at once (dsh runs at most 8 at a time), two per
+      // step: a long dsh Session panel. Then it answers with the `onay` block again (Onayla comes back).
+      if (damonStep && newest.trim() === 'DEMO-MANY') {
+        if (step < 20) return tools([0, 1].map((k) => ['subagent', { description: `Ek iş ${step + k + 1}`, prompt: `DEMO-DONE second: task ${step + k + 1}.`, ...bg }]));
+        return say(`${S.ready}\n\n\`\`\`onay\n${S.approval}\n\`\`\`\n`);
+      }
       // A suggestion card's message (step 12): a short reply (the chat after the click shows the message and this reply).
       if (damonStep && /^(Öneri|Suggestion):/.test(newest.trim())) return say(lang === 'en' ? '**Noted.** I will plan this suggestion.' : '**Not aldım.** Bu öneriyi planlıyorum.');
       // Damon reply cards (test/browser-status-canvas.mjs): "DEMO-REPLY-CARD" gets one answer with a bold title, a Senden
       // line, a closed details section, an `onay` block and an option list (one card with Onayla and option buttons).
       if (damonStep && newest.trim() === 'DEMO-REPLY-CARD') return say(S.card);
+      // test/browser-privacy-off.mjs: "DEMO-TOOLS <folder> <root>" reads notes-demo.md of the folder with dsh's read and
+      // glob, and greps <root> (the ones this dsh has), then gets one short reply.
+      const toolRun = damonStep ? /^DEMO-TOOLS (\/\S+) (\/\S+)$/.exec(newest.trim()) : null;
+      if (toolRun !== null) {
+        const have = new Set((parsed.tools ?? []).map((t) => t.function?.name));
+        const list = [['read', { file_path: `${toolRun[1]}/notes-demo.md` }], ['grep', { pattern: 'Ahmet', path: toolRun[2] }], ['glob', { pattern: '*.md', path: toolRun[1] }]].filter(([name]) => have.has(name));
+        return step === 0 && list.length > 0 ? tools(list) : say(lang === 'en' ? '**Tools done.** The demo read one file.' : '**Araçlar bitti.** Örnek bir dosya okundu.');
+      }
       // test/browser-reply-pages.mjs: "DEMO-REPLY <n>" gets a short made-up update (one card each).
       const update = damonStep ? /^DEMO-REPLY (\d{1,3})$/.exec(newest.trim()) : null;
       if (update !== null) return say(lang === 'en' ? `**Update ${update[1]}: the sample task is done.** Step ${update[1]} of the acme-web demo is complete; nothing real ran.`
@@ -197,12 +213,13 @@ export async function fakeModel(calls = [], lang = 'tr') {
   return server;
 }
 
-/** A throwaway dsh home with Composer Plus (this repo, linked), the fake model, made-up projects and Damon on. */
-export async function demoHome(modelPort) {
+/** A throwaway dsh home with Composer Plus (this repo, linked; `plugin`: another copy, for example main's files), the fake
+ * model, made-up projects and Damon on. */
+export async function demoHome(modelPort, { plugin = repo } = {}) {
   const home = await realpath(await mkdtemp(join(tmpdir(), 'dsh-card-stack-')));
   const dshHome = join(home, '.dsh'); const profile = join(dshHome, 'profiles/web');
   await mkdir(join(profile, 'node_modules'), { recursive: true });
-  await symlink(repo, join(profile, 'node_modules/dsh-composer-plus'));
+  await symlink(plugin, join(profile, 'node_modules/dsh-composer-plus'));
   await writeFile(join(profile, 'package.json'), JSON.stringify({ name: 'card-stack-demo', private: true, dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-composer-plus'] } } }));
   await writeFile(join(profile, 'cordis.yml'), '[]\n');
   await writeFile(join(profile, 'cordis.patch.yml'), `- id: ui-settings-general

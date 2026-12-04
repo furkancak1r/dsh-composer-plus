@@ -48,7 +48,7 @@ function recordFocus(features) {
     .observe(document, { subtree: true, attributes: true, attributeFilter: ['contenteditable', 'data-phase'] });
 }
 
-const browser = await chromium.launch({ channel: 'chrome' });
+const browser = await chromium.launch({ channel: 'chrome', chromiumSandbox: true });
 try {
   for (const [index, bin] of process.argv.slice(2).entries()) {
     const home = await realpath(await mkdtemp(join(tmpdir(), 'dsh-focus-')));

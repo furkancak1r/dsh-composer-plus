@@ -48,7 +48,7 @@ const fake = createServer((req, res) => {
     const lastUser = msgs.findLastIndex((m) => m.role === 'user' && textOf(m.content) === newest);
     const results = msgs.slice(lastUser + 1).filter((m) => m.role === 'tool').map((m) => textOf(m.content));
     const tools = (parsed.tools ?? []).map((t) => t.function?.name);
-    const child = /^CHILD (\w+)/.exec(newest.trim())?.[1];
+    const child = /^(?:Agent \S+ sent a message: )?CHILD (\w+)/.exec(newest.trim())?.[1]; // dsh 0.2.3+ relays the task as an agent message
     if (child) { children.push({ chat: child, model: parsed.model }); return say(`child ${child} done`); }
     const chat = /^MODELS (\w+)/.exec(newest.trim())?.[1];
     // A request without tools (memory review, a title) is not the chat's turn.
@@ -183,7 +183,10 @@ try {
       await send(page, 'MODELS acme'); await allowUntil(page, 'Models checked acme.');
       await pause(2000);
       assert.equal(policies(acmeId), 0, 'another old chat keeps dsh\'s rule: no policy');
-      assert.equal(children.some((c) => c.chat === 'acme' && c.model === 'demo-small'), false, `another old chat cannot choose demo-small (${JSON.stringify(children)})`);
+      // dsh 0.2.3+ reads the current setting at each call in every chat and ignores a recorded policy (upgrade guide
+      // subagent-model-selection-live-setting): there, the old acme-web chat can choose demo-small too.
+      const live = !/^0\.2\.[0-2]\b/.test(version);
+      assert.equal(children.some((c) => c.chat === 'acme' && c.model === 'demo-small'), live, `another old chat ${live ? 'follows the current setting' : 'cannot choose demo-small'} (${JSON.stringify(children)})`);
       await quit();
       // 3. One more start: the event is not written again.
       page = await start(true);

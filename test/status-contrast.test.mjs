@@ -9,9 +9,9 @@ let mod; globalThis.window = { __ModuleLoader__: { load: (m) => { mod = m; } } }
 const ANCHOR = '/** Feature switches, in Settings order.';
 const src = readFileSync(new URL('../client.js', import.meta.url), 'utf8');
 assert.ok(src.includes(ANCHOR));
-eval(src.replace(ANCHOR, `globalThis.__css = { TODOS_CSS, CODEX_THEME_CSS, DECIDE_CSS, REPLY_CSS };\n    ${ANCHOR}`));
+eval(src.replace(ANCHOR, `globalThis.__css = { TODOS_CSS, CODEX_THEME_CSS, DECIDE_CSS, REPLY_CSS, PRIVACY_BAR_CSS };\n    ${ANCHOR}`));
 mod.factory((n) => (n === 'react' ? { createElement: () => null } : {}));
-const { TODOS_CSS, CODEX_THEME_CSS, DECIDE_CSS, REPLY_CSS } = globalThis.__css;
+const { TODOS_CSS, CODEX_THEME_CSS, DECIDE_CSS, REPLY_CSS, PRIVACY_BAR_CSS } = globalThis.__css;
 
 // dsh's theme colors, copied from dsh-client-ui-theme design-platform.css (the same in 0.2.0-rc.2, 0.2.1-rc.2 and
 // 0.2.2-rc.5; checked 2026-11-25: copy them again when dsh changes a token). dsh
@@ -55,6 +55,8 @@ const results = [];
 for (const theme of Object.keys(themes)) {
   const vars = themes[theme]; const bg = panelBg(theme);
   const check = (what, fg, back, need) => { const r = ratio(fg, back); results.push(`${theme} ${what} ${r.toFixed(2)}`); assert.ok(r >= need, `${theme}: ${what} ${fg} on ${back} is ${r.toFixed(2)}:1, needs ${need}:1`); };
+  const privacySend = props(PRIVACY_BAR_CSS, '.cp-priv-btn-primary');
+  check('Privacy Send masked', resolve(privacySend.color, vars), resolve(privacySend.background, vars), 4.5);
   // The Kararlar count pill (the first fix): its number on its own fill.
   const pill = style(theme, '.cp-dc-badge');
   check('Kararlar count pill', resolve(pill.color, vars), resolve(pill.background, vars), 4.5);

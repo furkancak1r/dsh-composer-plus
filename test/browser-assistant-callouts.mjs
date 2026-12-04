@@ -34,6 +34,9 @@ const until = async (fn, what, ms = 30000) => {
 };
 const textOf = (c) => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((p) => (typeof p?.text === 'string' ? p.text : '')).join('') : '');
 const RULE = '# Assistant callouts (Composer Plus)';
+// dsh 0.2.3+ keeps a chat's first system message and withdraws a disposed section with this notice (upgrade guide
+// v0.2.2-rc.5/system-prompt-integrations), so the rule text can stay in that message after the switch goes off.
+const RETIRED = 'The earlier instructions from composer-plus:assistant-callouts no longer apply.';
 const SENTENCE = 'Approve: push the branch feature/login-fix of acme-web to origin.';
 const ANSWER = [
   '**The login fix is ready, one test still fails.**',
@@ -107,7 +110,7 @@ const fake = createServer((req, res) => {
     const own = msgs.filter((m) => m.role === 'user').map((m) => textOf(m.content)).filter((t) => !/^<|^Current runtime context|^Time sampled/.test(t.trim()));
     const last = own.at(-1) ?? '';
     const system = msgs.filter((m) => m.role === 'system').map((m) => textOf(m.content)).join('\n');
-    calls.push({ last, rule: system.includes(RULE) || all.includes(RULE) });
+    calls.push({ last, rule: system.includes(RULE) || all.includes(RULE), retired: all.includes(RETIRED) });
     if (/^boxes/.test(last.trim())) return say(ANSWER);
     if (/^stream/.test(last.trim())) {
       const parts = ['**Streamed answer.**\n\n> [!DETAILS] Long log\n> - line 1\n', ...Array.from({ length: 12 }, (_, i) => `> - line ${i + 2}\n`), '\nDone streaming.'];
@@ -222,9 +225,11 @@ try {
       assert.equal(await page.locator('blockquote:not([data-cp-callout])').filter({ hasText: 'Just a quote.' }).count(), 1, 'a plain quote stays plain');
       const colors = await Promise.all(KINDS.slice(0, 6).map((k) => box(k).evaluate((el) => getComputedStyle(el).borderLeftColor)));
       assert.equal(new Set(colors).size, 6, `each box has its own color: ${colors}`);
-      const approve = page.locator('[data-composer-plus-approve] button');
+      // Since the Damon card stack (30f4e02), the Approve button of the assistant chat is in its Onay card, not under the reply.
+      const approve = page.locator('[data-card="onay"][role="region"] [data-composer-plus-approve="card"]');
       await approve.waitFor({ timeout: 20000 });
-      assert.match((await approve.innerText()).replace(/\s+/g, ' '), new RegExp(`Approve ${SENTENCE.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`), 'the onay block keeps its button');
+      assert.equal(await approve.count(), 1, 'the onay block keeps its button (in the Onay card)');
+      assert.ok((await page.locator('[data-card="onay"][role="region"]').innerText()).includes(SENTENCE), 'the Onay card shows the sentence');
       note('1-2: the section in the request; seven boxes with labels and colors; the onay button stays');
 
       // 3. The details section: closed, a button with the summary; click, Enter and Space.
@@ -304,7 +309,8 @@ try {
       assert.equal(await page.locator('button.cp-co-toggle').count(), 0, 'off: no details buttons');
       assert.ok(await page.locator('blockquote').filter({ hasText: '[!PROBLEM]' }).count() >= 1, 'off: the markers are back in the text');
       await send('boxes 3'); await until(() => calls.find((c) => c.last.startsWith('boxes 3')), 'request'); await idle();
-      assert.equal(calls.find((c) => c.last.startsWith('boxes 3')).rule, false, 'off: no section');
+      const off = calls.find((c) => c.last.startsWith('boxes 3'));
+      assert.ok(off.rule === false || off.retired === true, `off: no section, or dsh withdrew it: ${JSON.stringify(off)}`);
       await settings(); await sw.click(); await until(async () => (await sw.getAttribute('aria-checked')) === 'true', 'switched on'); await back();
       await assistantRow().click(); await box('details').waitFor({ timeout: 20000 });
       note('7b: off removes the boxes and the section; on brings them back');
