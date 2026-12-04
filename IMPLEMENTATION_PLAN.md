@@ -44,7 +44,9 @@ tether/FEATURES.md (only a difference note), IMPLEMENTATION_PLAN.md.
 ## Expert questions
 1. What a top expert adds: no false positive on normal replies (negative rows in each test); each note once per reply; the
    lock follows only real Auto review denials (AUTO_DENIED text), not Composer Plus refusals; the parent chain has a loop
-   guard; G2 reads git only read-only and caches per reply, with a time bound.
+   guard; G2 reads git only read-only (one `git for-each-ref` per project repository), with a 5 s time bound.
+   (Separate review P4-8: G3 and G8 are not in this merge. G3 has no commit on this branch; G8 is only the kept stash
+   d9fd70c6, not applied. Both stay open for a later branch.)
 2. Raw source: index.js and the existing tests (assistant-task-guards, assistant-guards, resume-restart, assistant).
 3. Method: red test, fix, green test, full `npm test` at the end.
 4. Outside proof: new tests fail on aaa76aad and pass on the branch; full `npm test` exit 0.
@@ -134,6 +136,38 @@ tether/FEATURES.md (only a difference note), IMPLEMENTATION_PLAN.md.
   P1/P2; fix P3/P4 and run the tests); (2) `git push -u origin fix/error-review-20261201` (never force); (3) branch CI
   must pass on the last commit; (4) merge into main (--no-ff), `npm test`, push main, read main CI. No commit on this
   branch after the merge into main. Not in scope: live copy, release, tag, npm publish, DSH restart.
+- CHECKPOINT 2026-12-04 15:4x (subagent of Damon; Furkan's typed approval of 2026-12-04, not live: "Composer Plus 01.12
+  dalında Damon özelliği metinleri bütün dillerde düzeltilsin, README üretimi, testler, güncel main elle birleştirilsin,
+  plan commit'i"). Supersedes the open steps above.
+  - bda41e43: the separate review fixes P2-1 (SUBAGENT_LINES: the third line without "run no script from there"), P3-2
+    (branch-name creation words only right before or right after the name), P3-3 (`origin/` prefix), P3-4 (the file lock
+    belongs to the tree: a delegated chat or the assistant chat and all its subagents; only the root's next prompt opens
+    it, typed by the user or the assistant's chat_send; send_message never opens it; the assistant chat itself is not
+    locked), P4-6 (each look reads at most 60 characters), P4-7 (test item numbers). docs/features.json, Damon feature:
+    `how` in all 13 languages and `llms` (the P3-4 lock rules, the P2-1 subagent third line, item (12) with origin/ and
+    the creation words); READMEs and llms.txt from `npm run build:readme`.
+  - P4-8: the Expert questions item no longer says "caches per reply"; G3 and G8 are not in this merge (see there).
+  - 0a6bcbe3: merge of origin/main f37a1af0 (parents bda41e43, f37a1af0), fetched with `git fetch origin main` at the
+    start of this step (local main was still 311aa7f0). No merge script. Two conflicts, each resolved by hand with the
+    edit tool:
+    - index.js `installDelegatedGuards`, five hunks: main's apply_patch support (`filesOf` = every file of a call through
+      `toolFiles`, a lock per file) combined with the branch's tree lock (`scopeOf`, lock key `scope.root`, kind
+      'task'/'assistant'). `calls` now keeps `{root, files}`; a denial adds every file of the call to `locks` of the
+      root; pre-execute checks each file against `locks.get(scope.root)`. The old single-path `fileOf` is gone.
+    - This plan: this section first, then main's "Maintenance dsh 0.2.3-alpha.2" section, then the older sections
+      (checked with node: the top equals the branch's section, the rest equals main's whole file).
+    - Auto-merged: docs/features.json (main did not change the assistant entry; the merged assistant entry equals the
+      branch's, every other feature, header and routes equal main's: checked with node), test files, tether/FEATURES.md,
+      locales. READMEs, llms.txt and docs/ROUTES.md from `npm run build:readme` ("docs are up to date").
+  - stash@{0} d9fd70c6 is kept: not applied, not popped, not dropped.
+- Last passing (0a6bcbe3 tree, before the commit): `npm run build:readme` exit 0, `npm test` exit 0,
+  `node test/locale.test.mjs` exit 0, `node scripts/build-docs.mjs --check` exit 0 ("docs check passed (15 files)"),
+  `node test/assistant-guards.test.mjs` exit 0, `node test/assistant-task-guards.test.mjs` exit 0 (item 2 includes
+  main's apply_patch lock rows, item 14 the tree lock rows).
+- Open steps, in order: (1) separate review (Damon runs it on `git diff origin/main...HEAD`; repeat while a round has
+  P1/P2; fix P3/P4 and run the tests); (2) `git push -u origin fix/error-review-20261201` (never force); (3) branch CI
+  must pass on the last commit; (4) merge into main (--no-ff), `npm test`, push main, read main CI. No commit on this
+  branch after the merge into main. Not in scope: live copy, release, tag, npm publish, DSH restart, G3, G8.
 
 # Maintenance dsh 0.2.3-alpha.2 (branch maintenance/dsh-0.2.3-alpha.2, local commits only)
 
