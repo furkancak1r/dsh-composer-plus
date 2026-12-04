@@ -9,9 +9,9 @@ let mod; globalThis.window = { __ModuleLoader__: { load: (m) => { mod = m; } } }
 const ANCHOR = '/** Feature switches, in Settings order.';
 const src = readFileSync(new URL('../client.js', import.meta.url), 'utf8');
 assert.ok(src.includes(ANCHOR));
-eval(src.replace(ANCHOR, `globalThis.__css = { TODOS_CSS, CODEX_THEME_CSS, DECIDE_CSS, REPLY_CSS };\n    ${ANCHOR}`));
+eval(src.replace(ANCHOR, `globalThis.__css = { TODOS_CSS, CODEX_THEME_CSS, DECIDE_CSS, REPLY_CSS, PRIVACY_BAR_CSS };\n    ${ANCHOR}`));
 mod.factory((n) => (n === 'react' ? { createElement: () => null } : {}));
-const { TODOS_CSS, CODEX_THEME_CSS, DECIDE_CSS, REPLY_CSS } = globalThis.__css;
+const { TODOS_CSS, CODEX_THEME_CSS, DECIDE_CSS, REPLY_CSS, PRIVACY_BAR_CSS } = globalThis.__css;
 
 // dsh's theme colors, copied from dsh-client-ui-theme design-platform.css (the same in 0.2.0-rc.2, 0.2.1-rc.2 and
 // 0.2.2-rc.5; checked 2026-11-25: copy them again when dsh changes a token). dsh
@@ -55,6 +55,8 @@ const results = [];
 for (const theme of Object.keys(themes)) {
   const vars = themes[theme]; const bg = panelBg(theme);
   const check = (what, fg, back, need) => { const r = ratio(fg, back); results.push(`${theme} ${what} ${r.toFixed(2)}`); assert.ok(r >= need, `${theme}: ${what} ${fg} on ${back} is ${r.toFixed(2)}:1, needs ${need}:1`); };
+  const privacySend = props(PRIVACY_BAR_CSS, '.cp-priv-btn-primary');
+  check('Privacy Send masked', resolve(privacySend.color, vars), resolve(privacySend.background, vars), 4.5);
   // The Kararlar count pill (the first fix): its number on its own fill.
   const pill = style(theme, '.cp-dc-badge');
   check('Kararlar count pill', resolve(pill.color, vars), resolve(pill.background, vars), 4.5);
@@ -64,9 +66,9 @@ for (const theme of Object.keys(themes)) {
   const onayFill = resolve(style(theme, '.cp-cs-card[data-card="onay"]')['--cp-co'], vars);
   check('Onayla', resolve(style(theme, '.cp-cs-act[data-primary]').color, vars), onayFill, 4.5);
   // Text on the panel: the list time, counts, time lines, the Kararlar row, states, errors, links.
-  for (const sel of ['.cp-st-time', '.cp-td-count', '.cp-st-sub', '.cp-dc-open', '.cp-dc-open>span[aria-hidden]', '.cp-td-group', '.cp-cs-count', '.cp-cs-new', '[data-state="overdue"]', '[data-state="done"]',
+  for (const sel of ['.cp-st-time', '.cp-td-count', '.cp-st-sub', '.cp-dc-open', '.cp-dc-open>span[aria-hidden]', '.cp-sg-open', '.cp-td-group', '.cp-cs-count', '.cp-cs-new', '[data-state="overdue"]', '[data-state="done"]',
     '[data-state="waiting"]', '[data-state="running"]', '.cp-td-err', '.cp-td-empty', '.cp-st-link', '.cp-st-note', '.cp-st-time[data-refreshing="true"]',
-    '.cp-st-old[data-old="true"]', '.cp-st-old[data-old="true"] .cp-st-link']) {
+    '.cp-st-old[data-old="true"]']) {
     check(sel, resolve(style(theme, sel).color, vars), bg, 4.5);
   }
   // The previous summary waits dimmed by its color, not by opacity (up to 5 min: opacity .4 gave 1.8–3.7:1).
@@ -78,6 +80,8 @@ for (const theme of Object.keys(themes)) {
   const dvars = { ...vars, ...props(DECIDE_CSS, `${theme === 'light' ? 'body:not([data-ds-dark-theme])' : 'body[data-ds-dark-theme]'} ${D}`) };
   const dbg = resolve(props(DECIDE_CSS, D).background, dvars);
   for (const sel of ['.cp-dc-progress', '.cp-dc-x', '.cp-dc-tag', 'h3', '.cp-dc-err', '.cp-dc-btn[data-danger]']) check(`dialog ${sel}`, resolve(props(DECIDE_CSS, `${A} ${sel}`).color, dvars), dbg, 4.5);
+  // The summary window's project link (it is in the Kararlar dialog's element, so it has the dialog's colors).
+  check('summary window .cp-sm-link', resolve(props(DECIDE_CSS, '[data-composer-plus-summary] .cp-sm-link').color, dvars), dbg, 4.5);
   const send = props(DECIDE_CSS, `${A} .cp-dc-btn[data-primary]`);
   check('dialog primary button', resolve(send.color, dvars), resolve(send.background, dvars), 4.5);
   // The Damon reply cards (assistantReplyCards, review 3 of 2026-11-25): the feed is outside the panel, so it sets the

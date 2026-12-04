@@ -59,6 +59,13 @@ try {
   }
   writeFileSync(join(live, 'client.js'), liveClient);
   assert.equal(run().status, 0);
+  writeFileSync(join(live, 'package.json'), JSON.stringify({ name: 'dsh-composer-plus' }));
+  writeFileSync(join(live, 'client.js'), liveClient.replace(LIVE_ID, "id: 'dsh-composer-plus'"));
+  assert.equal(run().status, 0, 'a normal npm installation keeps the published id');
+  writeFileSync(join(live, 'client.js'), liveClient.replace(LIVE_ID, "id: 'WRONG'"));
+  assert.equal(run().status, 1, 'npm mode still refuses another client id');
+  unlinkSync(join(live, 'package.json'));
+  writeFileSync(join(live, 'client.js'), liveClient);
   writeFileSync(join(live, 'client.js'), readFileSync(join(live, 'client.js'), 'utf8').replace('const n = 2;', 'const n = 22;'));
   r = run();
   assert.equal(r.status, 1, 'a change outside line 12 is MIXED');

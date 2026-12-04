@@ -1,8 +1,10 @@
 // Tether's Approve button and assistant name, the same as the Mac (CI has no Swift: this checks the shared table and the
 // contract in the source; the behavior has XCTests in tether/ios/Tests, testApprovalBlocksMatchTheMac and testApproveClient).
 // - test/fixtures/approval-blocks.json is client.js parseApprovals: one table for both apps.
-// - Tether's expressions are client.js APPROVAL_CHARS, APPROVAL_HOLD, APPROVAL_DUR, APPROVAL_REVOKE, APPROVAL_REVOKE_LIVE,
-//   APPROVAL_SCOPE_OFF, APPROVAL_LIVE_WORD, DEPLOY_ASK and DEPLOY_LINE (JS `[^]` written as `[\s\S]`), and approvalMax is APPROVAL_MAX.
+// - Tether's expressions are client.js APPROVAL_CHARS, APPROVAL_HOLD, APPROVAL_STOP, APPROVAL_SCOPE_OFF,
+//   APPROVAL_LIVE_WORD, DEPLOY_ASK and DEPLOY_LINE (JS `[^]` written as `[\s\S]`), and approvalMax is APPROVAL_MAX.
+//   The narrower lists of 2026-11-16/19 are gone from both (APPROVAL_STOP has their words). passesGate reads
+//   APPROVAL_STOP on the same flat text (NFC, trimmed, white space as one space).
 // - A tap asks once and sends the exact sentence through the composer's send (session/prompt, your message).
 // - The assistant is Damon on the phone too (one name: index.js and client.js ASSISTANT_NAME).
 // - The gateway's /me gives the Composer Plus language that the Host knows (`lang`), so the phone's words follow it.
@@ -14,7 +16,7 @@ const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 const src = read('client.js'), core = read('tether/ios/Sources/Core.swift'), ui = read('tether/ios/Sources/UI.swift');
 let mod; globalThis.window = { __ModuleLoader__: { load: (m) => { mod = m; } } };
 const ANCHOR = '/** Feature switches, in Settings order.';
-eval(src.replace(ANCHOR, `globalThis.__ta = { parseApprovals, APPROVAL_MAX, APPROVAL_CHARS, APPROVAL_HOLD, APPROVAL_DUR, APPROVAL_REVOKE, APPROVAL_REVOKE_LIVE, APPROVAL_SCOPE_OFF, APPROVAL_LIVE_WORD, DEPLOY_ASK, DEPLOY_LINE };\n    ${ANCHOR}`));
+eval(src.replace(ANCHOR, `globalThis.__ta = { parseApprovals, APPROVAL_MAX, APPROVAL_CHARS, APPROVAL_HOLD, APPROVAL_STOP, APPROVAL_SCOPE_OFF, APPROVAL_LIVE_WORD, DEPLOY_ASK, DEPLOY_LINE };\n    ${ANCHOR}`));
 mod.factory((n) => (n === 'react' ? { createElement: () => null } : {}));
 const js = globalThis.__ta;
 
@@ -25,10 +27,18 @@ assert.ok(cases.length >= 100 && cases.some((c) => c.sentences.length === 0) && 
 
 // The same expressions and limit in Tether.
 const swiftRe = (name) => { const m = core.match(new RegExp(`let ${name} = try! NSRegularExpression\\(pattern: #"(.*)"#\\)`)); assert.ok(m, `Core.swift has ${name}`); return m[1]; };
-for (const [name, sw] of [['APPROVAL_CHARS', 'approvalChars'], ['APPROVAL_HOLD', 'approvalHold'], ['APPROVAL_DUR', 'approvalDur'], ['APPROVAL_REVOKE', 'approvalRevoke'], ['APPROVAL_REVOKE_LIVE', 'approvalRevokeLive'], ['APPROVAL_SCOPE_OFF', 'approvalScopeOff'],
+for (const [name, sw] of [['APPROVAL_CHARS', 'approvalChars'], ['APPROVAL_HOLD', 'approvalHold'], ['APPROVAL_STOP', 'approvalStop'], ['APPROVAL_SCOPE_OFF', 'approvalScopeOff'],
   ['APPROVAL_LIVE_WORD', 'approvalLiveWord'], ['DEPLOY_ASK', 'deployAsk'], ['DEPLOY_LINE', 'deployLine']]) {
   assert.equal(swiftRe(sw), js[name].source.replaceAll('[^]', '[\\s\\S]'), `Tether's ${sw} = client.js ${name}`);
 }
+const host = read('index.js');
+for (const gone of ['approvalDur', 'approvalRevoke', 'approvalRevokeLive', 'APPROVAL_DUR', 'APPROVAL_REVOKE']) assert.ok(!core.includes(gone) && !src.includes(gone) && !host.includes(gone), `no ${gone} left`);
+// passesGate: the STOP list, then the HOLD list only in a live block, then the deploy line (the same order as the Mac).
+assert.ok(core.includes('if hits(approvalLiveWord, scope) && held(approvalHold) { return false }\n    return !hits(deployAsk, scope) || wholeMatch(deployLine, folded) != nil'), 'Tether: the live HOLD check and the deploy line');
+assert.ok(src.includes('if (APPROVAL_LIVE_WORD.test(scope) && held(APPROVAL_HOLD)) return false;\n      return !DEPLOY_ASK.test(scope) || isDeployLine(folded);'), 'client.js: the live HOLD check and the deploy line');
+// The STOP list counts first, on the flat text, in Turkish and plain lower case (client.js passesGate).
+assert.ok(src.includes("const flat = text.normalize('NFC').trim().replace(/\\s+/g, ' ');\n      if (APPROVAL_STOP.test(flat.toLocaleLowerCase('tr')) || APPROVAL_STOP.test(flat.toLowerCase())) return false;"), 'client.js: the STOP list first');
+assert.ok(core.includes('let flat = text.precomposedStringWithCanonicalMapping.trimmingCharacters(in: jsTrim).replacingOccurrences(of: #"\\s+"#, with: " ", options: .regularExpression)\n    if hits(approvalStop, flat.lowercased(with: tr)) || hits(approvalStop, flat.lowercased()) { return false }'), 'Tether: the same STOP check first');
 assert.ok(core.includes(`let approvalMax = ${js.APPROVAL_MAX}\n`), 'the same length limit');
 
 // The send payload: the exact sentence, as your message (the composer's prompt), behind the option guard; a tap asks first.

@@ -59,7 +59,8 @@
       { "steps": [["__Kopya bitti.__ Dosya masaüstünde.", "ok"], ["[quiet]", null]], "shown": ["__Kopya bitti.__ Dosya masaüstünde."] },
       { "steps": [["Bitti: **mail gitti**.", "ok"], ["[quiet]", null]], "shown": [] },
       { "steps": [["** Kalın değil**", "ok"], ["[quiet]", null]], "shown": [] },
-      { "steps": [["**Mail gönderildi.** Ali'ye gitti.", "ok"], ["**Mail gönderildi.** Ali'ye gitti, rapor ekte.", null]], "shown": ["**Mail gönderildi.** Ali'ye gitti, rapor ekte."] }
+      { "steps": [["**Mail gönderildi.** Ali'ye gitti.", "ok"], ["**Mail gönderildi.** Ali'ye gitti, rapor ekte.", null]], "shown": ["**Mail gönderildi.** Ali'ye gitti, rapor ekte."] },
+      { "steps": [["Senden: şu ekrana bak ![Ekran](</a/b.png>)", "ok"], ["[quiet]", null]], "shown": ["Senden: şu ekrana bak ![Ekran](</a/b.png>)"] }
     ]
   }
 }

@@ -1814,7 +1814,7 @@ struct LineView: View {
                 let head = card ? replyHead(part ?? line.text) : ReplyHead(body: optionButtons ? dropOptionList(line.text) : line.text)
                 if card { cardHead(title: head.title, forYou: head.forYou, unread: unread) }
                 // Assistant callouts: only in the assistant chat, as on the Mac.
-                if !head.body.isEmpty { Markdown(text: head.body, callouts: c.current != nil && c.current == c.assistantId, calloutLang: c.macLang, onayButtons: onayButtons).frame(maxWidth: .infinity, alignment: .leading) }
+                if !head.body.isEmpty { Markdown(text: head.body, callouts: c.current != nil && c.current == c.assistantId, calloutLang: c.macLang, onayButtons: onayButtons, images: cardImages).frame(maxWidth: .infinity, alignment: .leading) }
                 // A card's option list: the buttons under it, or (an older card) the options as a plain list (the Mac's card).
                 if card, !optionButtons, !head.options.isEmpty {
                     VStack(alignment: .leading, spacing: 4) { ForEach(head.options, id: \.n) { o in Text(verbatim: "\(o.n). \(o.label)") } }
@@ -1885,6 +1885,11 @@ struct LineView: View {
                 }
             }
         }
+    }
+    /// A Damon card's images: the Mac's `reply-image` route gives image i of this reply's text (`replyImages`).
+    private var cardImages: CardImages? {
+        guard card, line.kind == .assistant, let sid = c.current, let seq = line.seq else { return nil }
+        return CardImages(sid: sid, seq: seq, all: cardImageList(line))
     }
     /// The message links in a user row (Copy message link).
     private var links: [(range: Range<String.Index>, sessionId: String, seq: Int)] { line.kind == .user ? parseMessageLink(line.text) : [] }
@@ -2133,6 +2138,8 @@ struct Markdown: View {
     var calloutLang: String? = nil
     /// Approve button: the sentences whose button shows under this answer (their block is hidden: the button holds them).
     var onayButtons: Set<String> = []
+    /// A Damon reply card: its Markdown images show as pictures from the Mac (else Apple's Markdown shows the alt text).
+    var images: CardImages? = nil
     var body: some View {
         // As on the Mac: a button-worthy `onay` sentence shows once, as plain gray text when it has no button now; a block
         // that never gets a button stays a code block.
@@ -2148,9 +2155,9 @@ struct Markdown: View {
                     VStack(alignment: .leading, spacing: 6) {
                         ForEach(Array((callouts ? mdCallouts(mdParts(b.text)) : mdParts(b.text).map(MdBlock.part)).enumerated()), id: \.offset) { _, p in
                             switch p {
-                            case .part(.line(let l)): MdLineView(line: mdLine(l))
+                            case .part(.line(let l)): MdRow(raw: l, images: images)
                             case .part(.table(let rows)): MdTable(rows: rows)
-                            case .callout(let kind, let title, let lines): CalloutBox(kind: kind, title: title, lines: lines, label: calloutLabel(kind, macLang: calloutLang))
+                            case .callout(let kind, let title, let lines): CalloutBox(kind: kind, title: title, lines: lines, label: calloutLabel(kind, macLang: calloutLang), images: images)
                             }
                         }
                     }.textSelection(.enabled)
@@ -2163,6 +2170,7 @@ struct Markdown: View {
 /// One Assistant callout: a colored box with its label, or `[!DETAILS]` as a closed section that opens with a tap.
 struct CalloutBox: View {
     let kind: String, title: String, lines: [String], label: String
+    var images: CardImages? = nil
     @State private var open = false
     private var color: Color {
         switch kind {
@@ -2176,7 +2184,7 @@ struct CalloutBox: View {
         }
     }
     var body: some View {
-        let content = VStack(alignment: .leading, spacing: 4) { ForEach(Array(lines.enumerated()), id: \.offset) { _, l in MdLineView(line: mdLine(l)) } }
+        let content = VStack(alignment: .leading, spacing: 4) { ForEach(Array(lines.enumerated()), id: \.offset) { _, l in MdRow(raw: l, images: images) } }
         if kind == "details" {
             DisclosureGroup(isExpanded: $open) { content.padding(.top, 4) } label: { Text(verbatim: title.isEmpty ? label : title).bold() }
                 .padding(.horizontal, 12).padding(.vertical, 8)
@@ -2217,6 +2225,57 @@ struct CodeBlock: View {
 }
 
 func mdInline(_ s: String) -> Text { Text((try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(s)) }
+
+/// A line that is only a list or quote mark (and spaces) after its images leave it. One `\s*` per side of the mark: two
+/// next to each other were quadratic on a long run of spaces (security review 3).
+func markOnly(_ s: String) -> Bool { s.range(of: #"^\s*(?:(?:[-*+>]|\d{1,9}[.)])\s*)?$"#, options: .regularExpression) != nil }
+
+/// The reply of a Damon card whose images the Mac gives (`Client.replyImage`): the chat, the reply's seq and its images.
+struct CardImages: Equatable { let sid: String, seq: Int, all: [ReplyImage] }
+
+/// One prose line. In a Damon card (`images`), its Markdown images show under the rest of the line (the line without them);
+/// elsewhere Apple's Markdown shows their alt text, as before.
+struct MdRow: View {
+    let raw: String
+    var images: CardImages? = nil
+    var body: some View {
+        let split = images == nil ? (rest: raw, images: [ReplyImage]()) : lineImages(raw)
+        if let images, !split.images.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                // A line of only images (and a list or quote mark) shows no empty text row.
+                if !markOnly(split.rest) { MdLineView(line: mdLine(split.rest)) }
+                ForEach(Array(split.images.enumerated()), id: \.offset) { _, i in ReplyImageView(src: images, image: i) }
+            }
+        } else { MdLineView(line: mdLine(raw)) }
+    }
+}
+
+/// An image of a Damon reply: the Mac's picture (tap: full screen), or its alt text while it loads and when the Mac
+/// refuses it (only files that the reply names, inside the Damon folder, no Gizli or hidden name; see `reply-image`). A
+/// web image stays its alt text: the phone asks no other server.
+struct ReplyImageView: View {
+    @EnvironmentObject var c: Client
+    let src: CardImages, image: ReplyImage
+    @State private var img: UIImage?
+    @State private var full = false
+    var body: some View {
+        Group {
+            if let img {
+                Image(uiImage: img).resizable().scaledToFit().frame(maxHeight: 320)
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .onTapGesture { full = true }
+                    .accessibilityLabel(image.alt.isEmpty ? Text("Image") : Text(verbatim: image.alt)).accessibilityAddTraits(.isButton)
+            } else if !image.alt.isEmpty { Text(verbatim: image.alt).italic().foregroundStyle(.secondary) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .task(id: "\(src.sid)|\(src.seq)|\(image.dest)") {
+            img = nil
+            guard let i = src.all.firstIndex(of: image), image.dest.range(of: #"^[A-Za-z][A-Za-z\d+.-]*:"#, options: .regularExpression) == nil else { return }
+            img = await c.replyImage(src.sid, seq: src.seq, index: i)
+        }
+        .fullScreenCover(isPresented: $full) { if let img { ImageViewer(img: img) { full = false } } }
+    }
+}
 
 /// GitHub-style table: first row is the header; short rows are padded with empty cells.
 struct MdTable: View {
@@ -4616,6 +4675,7 @@ struct StatusSheet: View {
     @State private var view: StatusView?
     @State private var failed: String?
     @State private var historyOpen = false
+    @State private var summaryOpen = false
     @State private var openProjects = Set<String>()
     @State private var git: [String: Result<(branch: String?, commits: [(hash: String, at: Date?, subject: String)]), Error>] = [:]
     /// The newest read wins (a poll and a pull to refresh can overlap), as in the web panel.
@@ -4636,6 +4696,9 @@ struct StatusSheet: View {
                 if let at = view?.at { ToolbarItem(placement: .principal) { VStack(spacing: 0) { Text(String(localized: "status.title", defaultValue: "Status", bundle: uiStrings)).font(.headline); Text(String(localized: "status.updated", defaultValue: "List \(at.formatted(date: .omitted, time: .shortened))", bundle: uiStrings)).font(.caption2).foregroundStyle(.secondary) } } }
             }
             .task { await load() }
+            .sheet(isPresented: $summaryOpen) { if let s = view?.summary { SummaryCards(at: s.at, projects: s.projects) } }
+            // The summary went (a read on the next day): the cards close (the Mac's window closes too), no empty sheet.
+            .onChange(of: view?.summary == nil) { _, gone in if gone { summaryOpen = false } }
             // While a task runs, read again every 5 s (the web panel's STATUS_POLL_MS); while the Mac translates the result
             // lines, every 3 s (the web panel's STATUS_GAP_MS) until it says that it is done. A failed read ends it.
             .task(id: view.map { $0.live.contains { $0.state == "running" } || $0.translating } ?? false) {
@@ -4650,11 +4713,18 @@ struct StatusSheet: View {
     }
     @ViewBuilder private func content(_ v: StatusView) -> some View {
         if let s = v.summary {
+            // The Mac's summary row (Furkan, 2026-11-27: "özet de kartlar gibi olsun … her proje için ayrı bir kart"): the
+            // project names; a tap opens the summary as one card per project. Only a tap opens it.
             Section {
-                ForEach(Array(s.projects.enumerated()), id: \.offset) { _, p in
-                    VStack(alignment: .leading, spacing: 2) { Text(verbatim: p.project).font(.subheadline.weight(.semibold)); Text(verbatim: p.text).font(.subheadline) }
+                Button { summaryOpen = true } label: {
+                    HStack {
+                        Text(verbatim: s.projects.map(\.project).joined(separator: " · ")).font(.subheadline).foregroundStyle(.primary).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
+                        Image(systemName: "rectangle.grid.1x2").foregroundStyle(.secondary).accessibilityHidden(true)
+                    }
+                    .contentShape(Rectangle())
                 }
-            } header: { Text(verbatim: String(localized: "status.summary", defaultValue: "Summary", bundle: uiStrings) + " · " + s.at.formatted(date: .omitted, time: .shortened)) }
+                .accessibilityHint(Text(String(localized: "status.openSummary", defaultValue: "Open the summary as cards", bundle: uiStrings)))
+            } header: { Text(verbatim: summaryTitle(s.at)) }
         }
         Section {
             if v.groups.isEmpty { Text("No items. Tell \(assistantName) a task that you have in mind.").foregroundStyle(.secondary) }
@@ -4776,6 +4846,36 @@ struct StatusSheet: View {
     private func loadGit(_ project: String) async {
         do { let g = try await c.loadStatusProject(sessionId, project); git[project] = .success(g) }
         catch is CancellationError {} catch { git[project] = .failure(error) }
+    }
+}
+/// "Özet · 09:30": the summary's title with the time when Damon wrote it (the Mac's `status.summary` and clock).
+func summaryTitle(_ at: Date) -> String { String(localized: "status.summary", defaultValue: "Summary", bundle: uiStrings) + " · " + at.formatted(date: .omitted, time: .shortened) }
+/// The summary as cards (the Mac's summary window, client.js SummaryDialog): one card per project, the project name as its
+/// title and its text as its body, in Damon's order. × (or a swipe down) closes it. The texts can be selected.
+struct SummaryCards: View {
+    @Environment(\.dismiss) private var dismiss
+    let at: Date
+    let projects: [(project: String, text: String)]
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                LazyVStack(spacing: 12) {
+                    ForEach(Array(projects.enumerated()), id: \.offset) { _, p in
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(verbatim: p.project).font(.headline)
+                            Text(verbatim: p.text).font(.subheadline)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(14)
+                        .background(RoundedRectangle(cornerRadius: 12).strokeBorder(Color.secondary.opacity(0.35), lineWidth: 0.5))
+                        .textSelection(.enabled).accessibilityElement(children: .combine)
+                    }
+                }
+                .padding(16)
+            }
+            .navigationTitle(summaryTitle(at)).navigationBarTitleDisplayMode(.inline)
+            // The × of the Mac window, as an icon (Furkan: icon buttons only); a swipe down closes it too.
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button { dismiss() } label: { Image(systemName: "xmark") }.accessibilityLabel("Close") } }
+        }
     }
 }
 // END StatusSheet

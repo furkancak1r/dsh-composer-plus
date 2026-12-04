@@ -256,6 +256,1174 @@ Report: /Users/furkancakir/ai-maintenance/dsh-composer-plus/reports/2026-11-25/r
   3. six-features step 2: get the browser evidence (chat nodes and anchor rows after the chip click on alpha.2). No code change.
   4. subagent-running: Furkan chooses A/B/C.
 
+# Privacy button contrast (2026-12-04)
+
+Send masked used a theme-dependent background with fixed white text, becoming
+white on white in Codex dark. The preview and OCR-install primary buttons now use
+the paired label-primary / label-primary-foreground theme tokens.
+Existing contrast regression covers the preview in light, dark and Codex themes;
+privacy-client, codex-theme, shots, syntax and diff checks pass. Real preview on
+isolated DSH 0.2.0-rc.2 and 0.2.1-rc.2 measures 18.90, 18.08 and 15.06:1 respectively
+(minimum 4.5:1). Only privacyShield.webp was regenerated, with English demo data.
+No UI strings, behavior, provider or profile changes. Install complete main files
+with a full backup and require live-copy-check MATCH; no remote release.
+
+# Damon helper session isolation (2026-12-04)
+
+Objective: finish the interrupted Antigravity fix for Damon failing with AIProxy
+409 session_busy while privacy-enabled composer helpers run beside its main turn.
+
+Invariants: preserve AIProxy's session lock and pending-pin checks; keep privacy
+fail-closed, per-chat opt-out, ephemeral draft vaults and normal chat IDs intact.
+No provider, credential, profile, UI or signed application changes. AIProxy stays running;
+DSH restart was explicitly authorized by the owner in this chat on 2026-12-04.
+
+Allowed paths: helper/privacy sections of index.js, privacy.mjs,
+test/privacy-host.test.mjs, test/privacy.test.mjs and this checkpoint.
+
+Phase 1 complete: helpers link their privacy vault through a WeakMap without
+overriding the wire sessionId. Known or excluded valid IBAN ranges no longer
+trigger nested CARD/TCKN detections; unrelated cards and unknown IBANs still block.
+The regression fixtures use generated valid IBANs with a verified Luhn overlap.
+
+Acceptance / checks (all passed): npm test; node --test test/privacy.test.mjs
+test/privacy-host.test.mjs; node --check index.js; node --check privacy.mjs;
+git diff --check. browser-privacy-off.mjs passed on isolated 0.2.0-rc.2 and
+0.2.1-rc.2 hosts with a fake model. The two updated regressions fail against
+the previous main sources (wire sessionId and nested CARD respectively).
+Read-only review found no actionable defect. Live AIProxy health is ok,
+active=0 and queued=0; the existing title-isolation overlay is present.
+
+Phase 2 complete: full live-plugin backup at
+~/Documents/testdeepseekharness/backup-before-helper-session-fix-20261204-094619.
+Installed 131 complete runtime files from the tested local main tree, preserving
+the live package identity and cordis.patch.yml; all bytes verified. The live copy
+check reports MATCH on newest main. No remote push or release.
+
+The owner explicitly authorized restarting unused DSH. Normal quit and TERM did
+not stop the old processes, so only the old DSH main/host were terminated and DSH
+reopened. New main/host PIDs 96034/96048 started at 09:47 TRT. AIProxy PID 913 stayed
+running. A separate synthetic aiproxy-light request returned HTTP 200/completed
+and exactly DSH_OK; no real chat data was used for that check.
+
+Risk / last checkpoint: no message was sent into the owner's real Damon chat;
+its next normal message remains the end-to-end check of the restarted session.
+
+# Privacy shield / Gizlilik Kalkanı (branch feat/privacy-shield, base origin/main dfe526df, 2026-12-03)
+
+Source: Furkan's approval, relayed by Damon (2026-12-03, not live): finish the five Composer Plus code branches, push
+them and merge them into main; screenshots come from a headless test (another chat); live copy and release SHA need a
+separate approval. This chat does only feat/privacy-shield. Not in this chat: live copy, tags, GitHub release, npm,
+screenshots, DSH restart, Tether code.
+
+## State at start (verified 2026-12-03 17:51)
+- Main checkout R is on feat/privacy-shield, HEAD 8b1d8da0 (2026-12-03 17:00), clean, 0 behind and 2 ahead of
+  origin/main dfe526df; no remote branch. `git fetch origin` 17:52: origin/main still dfe526df (no merge needed).
+- Commits: 891993e2 (the feature), 8b1d8da0 (security tightening and regression tests). No review record was found.
+- `git diff --stat origin/main...HEAD`: 41 files, +6118/-52. New: privacy.mjs (1586 lines), privacy-sidecar.mjs (300),
+  privacy-mcp-wrapper.mjs (315), assets/privacy/worker.py (255), assets/features/privacyShield.webp, 4 test files
+  (privacy, privacy-host, privacy-client, privacy-mcp-wrapper). Changed: client.js +739, index.js +895 (installPrivacy,
+  PRIVACY_PATH, masking in predict/complete/improve, vault removal on chat delete), 11 locales, 13 READMEs (+2 each),
+  docs/features.json (entry and route), docs/ROUTES.md, llms.txt, package.json (files, test:all), tether/FEATURES.md
+  (row `no`), test/toggles.test.mjs (88 → 89 rows).
+- What it shows: Settings → Composer Plus → Privacy shield (off by default) with Strict mode, tool/MCP, system prompt
+  and preview options, engine (built-in or local sidecar), Python path and engine folder. When on: a header label
+  ("Privacy on · N", per-chat switch) and "What AI saw" in the chat header, and a pre-send preview bar with Exclude,
+  Cancel and Send masked in the composer dock (conversation.input.dock).
+- `npm test` exit 0 at 8b1d8da0 (privacy suites: 21 tests pass).
+
+## Objective
+Finish the branch as security code: review rounds until one round has no P1/P2, a headless test that shows the Damon
+chat with the feature off looks and acts as on main, push, branch CI green, `--no-ff` merge into main, main CI green.
+
+## Invariants
+- Off by default: Host privacy.json `on: false`, client OFF_BY_DEFAULT. Off means no masking hook, no llm/stream
+  wrapper, no sidecar process, no client dock, header control or send wrapper, and no other effect on the Damon chat
+  or on tool calls.
+- The privacy code opens no port and sends no request. The sidecar is a stdio child process of the Host.
+- Vault files are owner-only (0700/0600) and go when the chat is deleted; agent file tools cannot read them.
+- No package, Python module or model is installed in this chat. Tether code is not changed.
+
+## Review checklist (each round, review-guard in a separate subagent, default model)
+1. What data leaves the Mac, with the feature off and on.
+2. What the sidecar, the MCP wrapper and worker.py run, with which rights and environment.
+3. Off really means no effect on the Damon chat and on tool calls.
+4. The feature does not slow the Damon chat.
+5. Who can call the Host route (Tether gateway PLUS, Remote computers `via`), and whether the sidecar can be reached
+   by another local process.
+6. After a merge of origin/main: the guards and tests of the other branches stay.
+
+## Acceptance
+- A review round with no P1/P2, its P3/P4 fixed, tests run after the fixes.
+- `npm test` exit 0; `node test/browser-privacy-off.mjs` PASS (headless, chromiumSandbox true).
+- GitHub CI passes on the last branch commit and on the main merge commit;
+  `git merge-base --is-ancestor feat/privacy-shield origin/main` is true.
+
+## Phases
+1. Plan (this section). 2. Off-state headless test. 3. Review rounds and fixes. 4. Commit plan and state, push the
+branch, CI. 5. Merge into main (temporary worktree .worktrees/main-merge-privacy), tests, push, main CI.
+
+## Allowed paths
+privacy.mjs, privacy-sidecar.mjs, privacy-mcp-wrapper.mjs, assets/privacy/worker.py, the privacy parts of index.js and
+client.js, test/privacy*.test.mjs, test/browser-privacy-off.mjs, scripts/demo-card-stack.mjs (additive option only),
+locales/*.json, README hand-written parts, docs/features.json and the generated files (only `npm run build:readme`,
+`npm run build:locales`), tether/FEATURES.md, package.json (test:all), IMPLEMENTATION_PLAN.md.
+
+## Decisions and risks
+- Sidecar mode needs Python modules that the repository does not ship (worker.py imports masker, ner_modernbert and
+  image_masker from the engine folder; OCR needs rapidocr_onnxruntime and PIL; NER needs a ModernBERT-TR model).
+  Nothing is installed here; this is reported. Built-in mode needs no package.
+
+## Checkpoints
+- 2026-12-03 17:51 start state above; `npm test` exit 0 at 8b1d8da0.
+- 2026-12-04 08:02 review-1 fixes (check-only `llm/stream`, persistent vault image seals, `FileBlock` handle pass-through, default-off ancestor grep/glob pass-through, updated 13 README Limits, `test/browser-privacy-off.mjs`) + 16-chat scale optimizations (single-pass repeat/unmask cache, `llm/stream` frozen message & SHA-256 clean cache, sidecar 2-thread cap / `nice(10)` / FIFO queue / idle auto-sleep, incremental 250ms DOM unmasking) ready for `origin/main` merge, `main` release `1.35.0`, and live desktop copy update (off by default).
+
+# Error review of 2026-12-02: guess forms, deploy follow-up, re-approval, one file change per step, P4 rounds (branch fix/error-review-20261202, base origin/main f9d6b190)
+
+Source: the daily error review of 2026-12-02 (Furkan's automation of 2026-11-11). Scope: local commits on this branch
+only. No push, no merge into main, no live copy, no release. Tether code is not changed (tether/FEATURES.md row only).
+
+## Objective
+Five small deterministic guards in index.js, each with a red test row first, then the fix, then the green row.
+
+## Goals
+- G1 Guess forms: guessWords also finds the epistemic forms "<verb>-Iyor olmalı", "<verb>-mIş olmalı" and
+  "<verb>-mIş olabilir" (2026-12-01: "… hâlâ 30.11 sürümünü kullanıyor olmalı."). The deontic forms ("hazır olmalı",
+  "dolu olmalı", "aynı olmalı") stay free. Same exclusions as the other guess words (code, quotes, `>` quote lines).
+- G2 Deploy follow-up: when the user's newest typed message is the strict CANLI DEPLOY line (isDeployLine) and no answer
+  since then has an `onay` block with a read-only word ("yalnız oku…", "salt okun…"), the turn end holds a note: (1)
+  right after the deploy ends, hangs or loses the connection, read the product's live health address from this Mac (the
+  runbook's health URL, its commitSha) and report the live SHA; (2) add one `onay` block for the read-only server check
+  (deploy log, process list). Generic for every product: no URL (the code has no per-product health table). Once per
+  deploy message.
+- G3 Re-approval of running work: an `onay` block with "aynı kapsamla sürsün" or "süren … sürsün" gets a note: an
+  approval stays valid for 12 hours unless a later stop word or revoke of the user or the end of the work ends it, so
+  running approved work does not go into a new approval sentence.
+- G4 Parallel file edits: (a) TASK_LINES gets "Send at most one write, edit or apply_patch call in one step." (b) In a
+  delegated turn (Damon's chat_new / chat_send task) and its subagents, a second write, edit, apply_patch or
+  str_replace_editor (not view) call of the same assistant step is refused (a Composer Plus denial).
+- G5 Endless P4 review rounds: the after_review merge line gets "After a round without P0, P1 or P2, fix its P3/P4
+  findings, run the tests and merge. Do not start a new review round only for P3/P4 fixes or for plan and state record
+  changes. In IMPLEMENTATION_PLAN.md, do not cite line numbers of the plan file itself." Every other sentence stays.
+
+## Invariants
+- The assistant chat, the user's own turns and other chats keep their behavior (each new note or refusal has negative
+  rows). A note is advice in the next step (the existing hold/note path of installAssistantGuards); it never blocks a
+  tool call. Only G4(b) refuses a call, and only in a delegated turn or its subagents.
+- Rule 9 (withdrawn messages) and rule 10 (fork copies) hold for the new checks.
+- Generated files only from `node scripts/build-docs.mjs` / `npm run build:readme`.
+
+## Allowed files
+index.js, test/assistant-guards.test.mjs, test/assistant-task-guards.test.mjs, test/assistant.test.mjs,
+docs/features.json, llms.txt and the README feature tables (generated), README*.md limits (only when a limit sentence
+changes), tether/FEATURES.md, IMPLEMENTATION_PLAN.md.
+
+## Checks
+- Red first: `node test/assistant-guards.test.mjs`, `node test/assistant-task-guards.test.mjs`,
+  `node test/assistant.test.mjs` with the new rows on the base code (the branch before the fix = origin/main f9d6b190).
+- Green: the same three files, `node scripts/build-docs.mjs --check`, then the full `npm test` (exit code recorded).
+
+## Depth (answers)
+1. An expert would also check false positives on Damon's normal answers: each guard gets negative rows (deontic
+   "olmalı", a deploy line in a quote, a normal onay block, a running-work sentence outside an onay block, a single
+   edit per step, the assistant chat and a user turn).
+2. Raw sources: index.js guards (guessWords, installAssistantGuards, installDelegatedGuards, TASK_LINES,
+   MERGE_MAIN_LINES), their tests, and dsh's own tool scheduler code (dsh-tools / dsh-agent-loop of the four local dsh
+   versions) for G4(b); the live Auto review policy text (read only) for G3.
+3. Methods: red test rows first, the repo's own test runner (`npm test`, single test files with node).
+4. Outside proof: the new rows fail on the base code and pass on the branch; full `npm test` exit 0.
+
+## G4(b) evidence (dsh code, read only)
+- Each assistant step runs its tool calls through one scheduler. A call whose tool has no `isConcurrencySafe() === true`
+  is "exclusive" and runs alone: the scheduler appends its `tool/call` event, runs `tools/pre-execute`, dispatches it
+  and commits its `tool/result` before it starts the next call.
+  - 0.2.0-rc.2 and 0.2.1-rc.2: dsh-agent-loop/lib/index.js `executeToolCalls` / `startCall` (appendToolCall, then
+    prepare: lines 578-582; the two versions are the same in lines 500-700).
+  - 0.2.2-rc.5: dsh-tools/lib/pipeline.js `startCall` (settlement.start, then pipeline.prepare: lines 104-108;
+    `tools/pre-execute` waterfall at line 386).
+  - 0.2.3-alpha.3: dsh-tools/lib/shared-B6s8-yfD.js `runGroup` / `startCall` (lines 954-958), `executionMode`
+    (lines 1282-1287: only an exact `true` is parallel).
+- dsh-tool-fs (0.2.3-alpha.3) gives `isConcurrencySafe: () => true` to read (and the image read), not to write, edit
+  or apply_patch: so file changes are exclusive.
+- The `tool/call` event has `turn`, `step` and `callId` (all four versions). So the pre-execute hook can find its own
+  call in the chat log by callId and see an earlier file-change call of the same turn and step. Deterministic and
+  testable with a fake log. Implemented (not only the task line).
+
+## Red / green proof
+- Red (new rows on the base code f9d6b190, 2026-12-02 20:2x): `node test/assistant-guards.test.mjs`: item 5 FAIL
+  ("kopmuş olabilir" not found), 5b FAIL ("kullanıyor olmalı" not found), 11 FAIL (no DEPLOY_FOLLOW_NOTE), 12 FAIL (no
+  reapprovalNote); `node test/assistant-task-guards.test.mjs`: item 3 FAIL (three lines, not four), items 4 and 10 FAIL
+  (no P3/P4 sentence), item 12 FAIL (no DELEGATED_ONE_CHANGE). Every other item ok.
+- Green (after the fix, 2026-12-02 20:4x): both files every item ok; `node test/assistant.test.mjs`,
+  assistant-branch-chat, assistant-send-result, assistant-progress, tether-parity, feature-docs, readme: exit 0;
+  `npm run build:readme`, `node scripts/build-docs.mjs --check`: "docs check passed (15 files)"; `npm test` exit 0.
+
+## Done
+- G1: GUESS_LIST + `\p{L}{1,40}(?:[ıiuü]yor\s+olmalı(?:dır)?|m[ıiuü]ş\s+(?:olmalı(?:dır)?|olabilir))`; rows item 5 (the
+  note of 2026-11-26 now also names "kopmuş olabilir") and 5b (9 positive, 13 negative rows: deontic olmalı, code,
+  quotes, `>` lines; READY_CLAIM "Test ortamı hazır olmalı." gives no note; long-text time rows).
+- G2: DEPLOY_FOLLOW_NOTE at the turn end, once per deploy message (deployNoted). Text after the lead's change: read the
+  live health address from this Mac (runbook's health URL, commitSha), report the live SHA; one onay block for the
+  read-only server check (deploy log, process list). No product, no URL (the code has no per-product health table:
+  `grep health/ready|healthUrl index.js` finds only the AIProxy outage health URL). Rows: 2 positive, 2 read-only
+  blocks, a block without a read-only word, words outside a block, 4 non-strict lines, a later typed message, both
+  rollback kinds, another chat.
+- G3: reapprovalNote for an onay block with "aynı kapsamla sürsün" or "süren … sürsün" in one clause (80 characters).
+  Rows: 3 positive (also upper case), 5 negative, another chat.
+- G4(a): TASK_LINES has the fourth line; test LINES, docs (llms quotes all four lines; `how` in 13 languages says four
+  lines and names the rule).
+- G4(b): installDelegatedGuards refuses a second write/edit/apply_patch/str_replace_editor (not view) call of the same
+  turn and step in a delegated turn and its (nested) subagents (DELEGATED_ONE_CHANGE). Rows: 2nd, 3rd, apply_patch,
+  str_replace_editor refused; view, read, bash allowed; next step allowed; sibling of a denied change refused; subagent
+  refused; user turn, its subagent and the assistant chat allowed; old event shape and unlogged call allowed; 50k-event
+  log fast.
+- G5: after_review line has the three sentences after "… pass after the fixes."; test (task-guards items 4 and 10),
+  docs/features.json llms and llms.txt (build:readme).
+- tether/FEATURES.md: Reply guards row names the 2026-12-02 changes (Host only, no phone change).
+
+## Review round 1 (separate review, f9d6b190...cc8e480b): P0 0, P1 0, P2 0, P3 3, P4 4
+Fixed on this branch (no new review round: the round had no P0/P1/P2):
+- P3 G1: a requirement with a verb got a guess note. guessWords skips a verb form ("-Iyor olmalı", "-mIş olmalı/olabilir")
+  on a "Senden:" line or when its clause (from the last , ; : . ! ?, at most 200 characters back) has "için",
+  "önce(den)", -madan/-meden, "kadar" or "her zaman" before it. Rows: the 5 sentences of the review + 2 more (no note);
+  "kullanıyor olmalı", "kopmuş olabilir" and "Deploy için baktım, servis hâlâ çalışıyor olmalı." still notes; time row.
+- P3 G3: reapprovalNote names the exceptions (an Auto review refusal in that chat, a later message of the user with a
+  stop word, older than 12 hours) and its last sentence is conditional. Row: the stop-word case.
+- P3 G4(b) evidence: see "Event order" below; the real isolated dsh run is an open step (Not verified).
+- P4 READ_ONLY_BLOCK = /(?:yalnız(?:ca)?|sadece)\s+oku|salt[\s-]+oku/u; rows "salt okuma ile", "sadece okuyarak",
+  "salt-okunur".
+- P4 G2 after a DSH restart: deployFollow also stops at a logged guard note (user/message, source
+  composer-plus-assistant-guard) with DEPLOY_FOLLOW_NOTE after the deploy line. dsh logs the messages of a step: 0.2.0-rc.2
+  dsh-agent-loop index.js line 1061, 0.2.3-alpha.3 line 877. Row: a logged note keeps it once.
+- P4 the ponytail comment of installDelegatedGuards: the other guards do not check a subagent; the one-change rule does.
+- P4 G5: "… run the tests, then do the merge steps below." (not "and merge"), so it cannot read as a merge before CI.
+  Test, docs/features.json, llms.txt (`npm run build:readme`).
+- Red before the fixes (rows on cc8e480b code): item 5b FAIL ("Deploy için testler geçmiş olmalı."), item 11 FAIL (the
+  logged note), item 12 FAIL (no exception text), items 4 and 10 FAIL (old sentence). Green after the fixes.
+
+## Event order (G4(b); the reviewer's source evidence, line numbers checked again 2026-12-02 22:2x with sed)
+- 0.2.0-rc.2 and 0.2.1-rc.2: dsh-agent-loop/lib/index.js line 580 `callSeqs[index] = appendToolCall(session, turn,
+  step, call.block);`, line 582 `const prepared = await ctx.tools[TOOL_RUNTIME_SCHEDULER].prepare(call.exec);`.
+- 0.2.2-rc.1 and 0.2.2-rc.5: dsh-tools/lib/pipeline.js line 106 `callSeqs[index] = settlement.start(call.block);`,
+  line 108 `const prepared = await pipeline.prepare(call.exec);` (prepare runs the tools/pre-execute waterfall).
+- So the tool/call event (with turn and step) is in the log before tools/pre-execute of that call.
+
+## Last checkpoint
+- 2026-12-02 20:0x: plan written; worktree on origin/main f9d6b190; next: red test rows.
+- 2026-12-02 20:4x: G1-G5 done; last passing: `npm test` exit 0. Open: the separate review (not by this agent), then
+  Damon's merge steps. No push, no merge in this task.
+- 2026-12-02 22:3x: review round 1 fixes done. Last passing: `node scripts/build-docs.mjs --check` ("docs check passed
+  (15 files)", exit 0) and `npm test` exit 0 on the tree of the review-fix commit. Open: the real isolated dsh run of G4(b) (Not verified, Furkan decides
+  with the merge approval); then Damon's merge steps. No push, no merge in this task.
+- 2026-12-03 (Furkan's approval of 2026-12-03, not live: finish, push and merge the five Composer Plus code branches):
+  - HEAD 68bb3187 checked: clean, 10 behind and 2 ahead of origin/main dfe526df.
+  - Merge of origin/main dfe526df: c5edf352. One conflict, in this file only; both texts kept by hand (no line of
+    either side removed). The branch diff of every other file is the same before and after the merge (code lines not
+    changed); every file of origin/main's change (Long paste as file, Öneri getir in the panel) is kept.
+    `node scripts/build-docs.mjs --check` "docs check passed (15 files)"; `npm test` exit 0.
+  - 265a325c: test rows for no false deny of G4(b) in the same step as a file change: git status, git log, npm test,
+    gh run list, node --check, a read-only SQL call.
+  - Review round 2 (review-guard-r2, separate subagent, on `git diff origin/main...HEAD`, HEAD 265a325c): P0 0, P1 0,
+    P2 0, P3 2, P4 2. Merge c5edf352 lost nothing (checked per file both ways). No false deny of G4(b) found.
+    - P3 (fixed): no fork test for G4(b) and G2 (rule 10). Rows added: a fork whose copied events end with an edit of
+      the same turn and step (allowed; its own second edit refused), and a fork whose copy ends with the deploy line (no
+      note). Both rows are red with inheritedEventCount 0 and green with the real count.
+    - P4 (fixed): this state record.
+    - P3 and P4 on the G1 guess forms (OPEN, Damon decides: they change when the guess note shows in the Damon chat):
+      - P3: the requirement skip also hides real guesses: "-mIş olabilir" is never a requirement; "için" after
+        -DIğI ("olmadığı için") means "because"; "önce" after a time word ("10 dakika önce") means "ago". The reviewer ran
+        guessWords: "Canlıya geçiş başlamadığı için kullanıcılar hâlâ eski sürümü kullanıyor olmalı.", "Log dosyası
+        olmadığı için servis çökmüş olabilir.", "Deploy 10 dakika önce bitmiş olmalı.", "Şu ana kadar deploy bitmiş
+        olmalı.", "Deploy için testler geçmiş olabilir." and "Senden: SAP tarafında alan açılmış olabilir, kontrol eder
+        misin?" each give no guess word. Smallest fix (reviewer): skip only "olmalı(dır)" matches; in REQUIREMENT, no
+        "için" after `[dt][ıiuü]ğ[ıiuü]\s+` and no "önce" after dakika|saat|gün|hafta|ay|yıl; these sentences as rows.
+        Effect: more guess notes in the Damon chat.
+      - P4: "Bu dal main e alınmış olmalı mı?" (a question) and "Merge öncesi testler geçmiş olmalı." give a guess
+        word. Smallest fix (reviewer): `(?!\s+m[ıiuü](?![\p{L}\p{N}]))` after `olmalı(?:dır)?` and `olabilir`; optional
+        `öncesi|sonrası` in REQUIREMENT; rows. Effect: fewer guess notes in the Damon chat.
+  - Not reviewed by round 2 (the reviewer's list): the meaning of the 13 translated `how` texts (only checked that each
+    language changed); full `npm test` and build-docs --check (run by the lead instead); the real dsh run of G4(b).
+  - Last passing (2026-12-03 19:1x, tree of the round-2 fix commit): `node test/assistant-guards.test.mjs`,
+    `node test/assistant-task-guards.test.mjs` exit 0; `npm test` exit 0.
+  - Open steps: Damon decides the two G1 findings; then fix them (if approved), `npm test`, one more review-guard round
+    on the final diff (the owner's last rule: merge only after a clean round), branch push and CI, merge into main.
+  - Branch pushed (2ee3826f); branch CI run 47147718644 success on 2ee3826f.
+- 2026-12-03 20:5x (Furkan's approval of 2026-12-03, not live: fix the two G1 findings; push; after tests, review and
+  CI, merge into main and push):
+  - 5a6c3792: the two G1 findings of review 2 fixed as the reviewer's smallest fix: GUESS_FORM is only "olmalı";
+    REQUIREMENT has no "için" after -DIğI and no "önce" after a time word; "öncesi" counts; the verb forms do not count
+    before a question particle (mı/mi/mu/mü). Red first on 2ee3826f: 11 new rows failed (6 guesses not found, 5 false
+    notes); 2 guard rows were green before and after. llms text: docs/features.json + `npm run build:readme`.
+    `npm test` exit 0.
+  - Review round 3 (review-guard-r3, separate subagent, on 5a6c3792): P0 0, P1 0, P2 0, P3 1, P4 3, all in G1; the five
+    sentences of the owner behave as asked; no catastrophic backtracking (300k-424k character lines, 5-23 ms); fork
+    rows go through the real hooks. Fixed in the next commit (rows in item 5b):
+    - P3: "az önce", "biraz önce", "bir süre önce", "10 dk önce" hid a guess: az, biraz, süre, sn, dk added.
+    - P4: "baktığım için", "çalışmayacağı için" hid a guess: the "because" lookbehind now covers -DIğI with person
+      endings, -DIklArI and -AcAğI (a word that starts with "diğ", "Diğerleri için", stays a requirement).
+    - P4: "Deploy'dan 10 dakika önce … alınmış olmalı." became a false note in 5a6c3792: a word with -dAn/-tAn up to
+      two words before the time word makes "önce" a requirement again.
+    - P4: "öncesinde" is a requirement word (`önce(?:den|si\p{L}*)`).
+    - Probe (node -e, DSH_HOME below .agents/, removed): 13 sentences as expected; 200k-400k character lines 10-19 ms.
+  - Review 3 had no P1/P2: its P3/P4 are fixed, the tests run, and the merge follows (task rule step 3).
+  - Not verified: the 13 translated `how` texts (not changed by the G1 fixes; only `llms` names these rules).
+  - cdff1613 (review-3 fixes and this record): `npm test` exit 0; pushed; branch CI run 47176118259 success.
+  - Review round 4 (review-guard-r4, separate subagent, on cdff1613, the owner's final round before the merge): P0 0,
+    P1 0, P2 0, P3 0, P4 1. The five owner sentences behave as asked (49 probe sentences); guessWords linear on 0.4-4.2 MB
+    lines; G4(b) no false deny for git status, git log, npm test, gh run list, node --check, read-only SQL; fork rows pass.
+    - P4 (fixed in the next commit): the "because" lookbehind `kl[ae]r` also matched plural nouns ("Yapılacaklar için",
+      "Silinecekler için", "Artıklar için"), a false note that cdff1613 added. Now `kl[ae]r[ıi]` (possessive needed).
+      Rows in item 5b (red before the fix: "Yapılacaklar için onay alınmış olmalı."). Probe: "olmadıkları",
+      "yapamadıkları", "çalışmayacakları", "başlamadığı" için still give the note. The ponytail line names two more
+      phrases from the reviewer ("geleceği için", "Deploy'dan en az 1 saat önce").
+  - Round 4 has no P0-P3; its P4 is fixed; the tests run; merge into main follows (task rule step 3).
+  - Last passing (tree of the review-4 fix commit): `node scripts/build-docs.mjs --check` "docs check passed (15 files)";
+    `npm test` exit 0. Open steps: push the branch, branch CI, merge --no-ff into main in .worktrees/main-merge-1202,
+    `npm test` on merged main, push main, main CI, remove the temporary worktree. No commit on this branch after the merge.
+  - 896076c8 (review-4 fix and record): pushed; branch CI run 47181225885 success.
+  - Review round 5 (review-guard-r5, separate subagent, on 896076c8): P0 0, P1 0, P2 0, P3 0, P4 0: clean. About 60
+    probe sentences: the "because" forms still give the note, plural nouns give none; lines of 300k-378k characters
+    6-22 ms. A possessive noun before "için" ("Yapılacakları", "Sandığı" için) still gives a note: the reviewer counts
+    it under the listed "geleceği için" limit (no code change).
+  - origin/main still dfe526df (fetched 22:2x): no merge of origin/main needed; main is not checked out in another
+    worktree. Next: this record commit, its branch CI, then the merge into main.
+
+## Not verified
+- Which agent sent the three edit calls of 2026-12-01 17:50 and 20:09 (a branch chat or a subagent of Damon): not in
+  this repository; the task text gives it. G4(b) covers delegated turns and their subagents, not Damon's own subagents.
+- TASK_LINES reach only chat_send and chat_new texts (index.js withTaskLines call sites: chat_send, chat_new and the
+  approval card). A subagent task that Damon writes does not get them; the task text said "every branch task and
+  subagent task". Not changed here.
+- That dsh calls the `session/event` observers before the next call's pre-execute: G4(b) does not need it (it reads
+  `session.snapshotEvents()` in pre-execute).
+- G4(b) on a real dsh: checked only with a fake log in test/assistant-task-guards.test.mjs (event shapes copied from the
+  dsh code above). No run on a real isolated dsh 0.2.0-rc.2 / 0.2.1-rc.2 / 0.2.2-rc.5 / 0.2.3-alpha.3.
+  OPEN STEP: AGENTS.md rule 5 says "When the feature touches dsh's markup or its agent lifecycle, also check it in a
+  real isolated dsh on 0.2.0-rc.2 and 0.2.1-rc.2." G4(b) reads the agent's tool-call order, so this rule applies. This
+  task did not start a dsh instance (the lead's instruction). Furkan decides this run with the merge approval.
+  2026-12-03: G4(b) on a real isolated dsh: not verified (Damon's instruction: no real dsh run). Missing evidence: a run
+  on 0.2.0-rc.2 and 0.2.1-rc.2 where a delegated chat sends two edit calls in one step and the second one is refused.
+- That the deploy subagent of 2026-12-01 hung for the reason in the task text: not in this repository.
+- G2: whether every product's runbook has a health URL with a commitSha: only ProsoLocal's is named by the lead (step 6
+  of its runbook); PROMES and PROSO not checked.
+
+# Issue #10: long pastes become a file attachment (branch fix/issue-10, base origin/main 59bbe5e0, 2026-12-03)
+
+Source: Furkan, 2026-12-03: "https://github.com/furkancak1r/dsh-composer-plus/issues/10 fix". Standing approval: when the
+review is clean, push the branch, merge into main (--no-ff), push main, remove the branch and its worktree. Not covered:
+live copy, DSH restart, release, tag, npm publish. Commits say "Refs #10"; no issue comment, the issue stays open.
+
+## The issue (read with gh issue view 10 --comments; no comments)
+"[Feature] turn long pastes into a pill attachment" (DeepCoach): a long log, stack trace or diff pasted into a chat's
+composer puts the whole text in the input box and in the message. Asks: a switch and a threshold, the hook before the
+text reaches the draft, the text written to a file, a pill that one Backspace removes and a click previews, the model
+reads the file only when needed; images, dropped files and short pastes unchanged; a fallback with a note.
+Nothing in it asks for secrets, other repos, outside settings or live steps.
+
+## Cause (verified in dsh source, read-only)
+- Composer Plus had no paste hook: `git grep -n paste client.js` found only the queue editor's file paste (client.js:7461).
+- dsh's editor pastes all plain text into the draft: dsh-client-ui-conversation src/client/input/editor/keymap.ts:282-298
+  (PASTE_COMMAND at COMMAND_PRIORITY_CRITICAL → `handlers.pasteText(text)`, no length limit). Same code in the built
+  lib of 0.2.0-rc.2, 0.2.1-rc.2, 0.2.2-rc.5 and 0.2.3-alpha.3 (grep of lib/client.js).
+
+## Fix (smallest change; ponytail: dsh's own file drafts, no Host route, no new file writer)
+- client.js `LongPaste` (after `KeepFocus`) + `feature('longPaste', ...)` on `conversation.input.right` (order 994):
+  a capture-phase `paste` listener on the composer seat. Plain text > 5,000 characters, no file item in the clipboard,
+  an ordinary chat (`subagent === null`), upload allowed (`useAccess('fileUploads/upload')`): a
+  `pasted-text-YYYYMMDD-HHMMSS.txt` File goes through `conversation.createDrafts(sessionId, [file], true)` and
+  `inputActions.addAttachments(ids)`; then preventDefault + stopPropagation (dsh's editor never sees the text). Any
+  refusal: release the draft, keep the normal paste, notify `longPaste.fallback`.
+- The "pill" is dsh's own file card above the composer (✕ removes it). dsh uploads it like a picked file; the model
+  gets one line with the saved path (dsh-attachment README "Attach any other file to a prompt").
+- Off by default (OFF_BY_DEFAULT): it changes what a paste does. Fixed limit, no number setting (ponytail comment).
+- Docs: docs/features.json entry (13 languages), en/zh in client.js, 11 locales, limits in 13 READMEs, build:locales,
+  build:readme; SHOT_OF/SHOTS + assets/features/longPaste.webp; tether/FEATURES.md row `no` (Tether code not touched);
+  test/toggles.test.mjs feature count 87 → 88.
+- Not done from the issue (reported): a click preview of the pasted text, and a file in the chat's working folder.
+
+## Tests
+- Red: `node test/long-paste.test.mjs` on 59bbe5e0 code → AssertionError "its own switch, off by default".
+- Green: `node test/long-paste.test.mjs` → "long-paste ok" (also in `test:all`).
+- Real dsh (headless, chromiumSandbox true): `PLAYWRIGHT=~/Desktop/FurkanPRS/Kodlar/Projeler/test/Mergen/node_modules/playwright
+  node test/browser-long-paste.mjs <bin>` PASS on 0.2.2-rc.5, 0.2.0-rc.2, 0.2.1-rc.2 (switch off: 6,000 characters in
+  the composer = the bug; switch on: empty composer, one .txt card, the model request names the file and has no pasted
+  text). SHOT=1 wrote only assets/features/longPaste.webp. Report picture: .agents/shots/long-paste-0.2.2-rc.5.png.
+- `npm test` exit 0; build-locales --check, locale.test, build-docs --check pass; `git diff --check` clean.
+
+## Review 1 (review-guard-1, separate subagent, sonnet high, on 6a4d6a9f): P1 0, P2 1, P3 4, P4 3
+- P2 the file card is lost on a page reload (dsh draft attachments are runtime-only, service.ts:317; draft text is
+  kept): fixed in the docs (limits line of 13 READMEs, llms). Not verified in a real reload (reviewer's evidence is
+  dsh source).
+- P3 the fallback note after a refused addAttachments said "pasted as normal text", but dsh's pasteText also returns
+  while busy (view-binding.ts:161-163): no note now; test row changed.
+- P3 no editable check: `!input.isContentEditable` added (dsh: editable = live && !locked && !machineBusy,
+  InputBar.tsx:171); test row added.
+- P3 a long paste after `/plan ` or a command chip would become an attachment: a draft that starts with `/` keeps the
+  normal paste (useInput draft); test row added; docs say so.
+- P3 privacy: docs say the file is uploaded at paste time and stays, also after ✕ or without a send.
+- P4 seat-mismatch assert could not fail: a row with another seat added. P4 llms parenthetical: fixed. P4 same name in
+  one second: milliseconds added to the name (`pasted-text-YYYYMMDD-HHMMSS-mmm.txt`).
+- After the fixes: `node test/long-paste.test.mjs` ok; `npm test` exit 0; locale and docs checks pass; browser-long-paste
+  PASS on 0.2.2-rc.5, 0.2.0-rc.2, 0.2.1-rc.2 (no SHOT: the webp did not change).
+
+## Review 2 (review-guard-2, separate subagent, sonnet high, on 8e1c3834): P1 0, P2 0, P3 2, P4 2 (clean)
+- All 8 round-1 fixes checked correct. No data loss, cleanup or security finding.
+- P3 the `/` check missed leading whitespace (dsh: `draft.trimStart().startsWith('/')`, InputBar.tsx:385): now
+  `trimStart()`; test rows `'  /plan '`, `'\n/goal '`.
+- P3 the unit test's happy path had no `useAccess`: `mount` now passes `useAccess: () => true`.
+- P4 the limit counts UTF-16 units: noted in the ponytail comment. P4 an empty `createDrafts` result: `drafts.length
+  !== 1` keeps the paste with dsh; test row added.
+- Rule of this task: a round with only P3/P4 is clean; fix them, run the tests, merge without another round.
+- After the fixes: `node test/long-paste.test.mjs` ok; `npm test` exit 0; build-locales --check, locale.test,
+  build-docs --check pass; `git diff --check` clean; browser-long-paste PASS on 0.2.2-rc.5, 0.2.0-rc.2, 0.2.1-rc.2.
+- `git fetch origin` 15:0x: origin/main still 59bbe5e0 = merge base: no merge of origin/main needed.
+
+## State (FINAL CHECKPOINT before the branch push)
+- Branch HEAD: this commit (review 2 fixes and this record). Last passing: the commands above.
+- Screenshot for the report: .agents/shots/long-paste-0.2.2-rc.5.png (git ignores .agents/; removed with the worktree).
+- Open steps: `git push -u origin fix/issue-10`; branch CI must pass on this commit; in the main checkout:
+  `git pull --ff-only origin main`, `git merge --no-ff fix/issue-10`, `npm test`, `git push origin main`; read main's
+  CI; `git worktree remove .worktrees/fix-issue-10` (no --force), `git branch -d fix/issue-10`,
+  `git push origin --delete fix/issue-10`. No commit on the branch after the merge.
+
+# Tether: images in Damon reply cards through a reply-image route (branch feat/tether-card-image-route, 2026-11-27)
+
+Source: Furkan, 2026-11-27: "Karar ver: Tether'de kart resimleri için gateway'e telefonun Mac'teki resim dosyasını okuyacağı
+yeni bir yol açılsın mı? → Açılsın, yalnız resim dosyaları için güvenlik review'ıyla". Base: origin/main 4b3a3d25.
+Scope: Host route (index.js), gateway PLUS (tether/gateway/server.mjs), Tether app, docs, tests. Merge into main and push
+after clean reviews. No live copy, no release, no npm publish, no DSH restart, no iPhone install.
+
+## Objective
+Tether's Damon reply cards show the Markdown images of a reply (as the Mac card does since 4b3a3d25), with the alt text when
+the Mac refuses the image or it does not load.
+
+## Verified facts (code read on 4b3a3d25)
+- Mac card renderer: client.js `replyImageUrl` (4558-4569): decode once, drop ?query/#fragment, png/jpg/jpeg/webp/gif only,
+  no control char, no URL scheme, relative path joined to the chat's cwd, `//` refused; then dsh `/api/file`, which has no
+  root list and no type check (dsh-api-session-controller media-references: "Paths and MIME types do not restrict access").
+  Its byte limit is `attachments.imageLimits.maxImageBytes`: 20 MiB default on 0.2.0-rc.2 and 0.2.1-rc.2, 50 MiB on
+  0.2.2-rc.5 (dsh-attachment-local DEFAULT_MAX_IMAGE_BYTES).
+- Gateway auth: `onRequest` → `auth(req)` (Bearer token, sha256 vs devices.json tokenHash, expiry) → 401 + fail counter;
+  then `/plus/<name>` → `plus()`: only `PLUS` names and methods, query passed as it is to `/api/composer-plus.<name>`.
+- AGENTS.md rule 6: a Host route that reads project files reads only regular files inside the chat's folder (realpath,
+  O_NOFOLLOW | O_NONBLOCK, symlink-out and FIFO tests). Rule 8: a new phone route goes into PLUS and the phone calls it only
+  when `c.plus.contains(...)`. Rules 9/10: no withdrawn reply, no fork-inherited reply.
+- Tether: Damon cards = `LineView` (card) → `Markdown` → `MdLineView` → `mdInline` (alt text only today).
+
+## Design (decisions)
+1. Route `GET /api/composer-plus.reply-image?sessionId=&seq=&i=` in the Host (index.js `installReplyImage`), reached from
+   the phone only through the gateway's existing `/plus/<name>` path: `reply-image` in PLUS with GET only. No new
+   listener, no new auth code: the same `auth(req)` and the same TLS transport as every PLUS route.
+2. The phone names the reply, never a path: chat id, the reply's event seq, image index i (0-based, order of the shared
+   regex `REPLY_IMAGE`, one table `test/fixtures/reply-images.json` for the Host and Tether). The Host reads the reply's text
+   from the chat log (sessionQuery) and takes the destination from it.
+3. Safer than asked, same size: only the assistant (Damon) chat (`assistant.id()`), only an `assistant/message` event, not
+   withdrawn (rule 9, both marker kinds), not fork-inherited (rule 10).
+4. Allowed root = the real path of the chat's folder (rule 6; the header cwd: a working-directory change does not widen
+   it, security review 1; `dirOf` only resolves a relative destination). The Mac renderer has no root
+   list (dsh /api/file reads any path); the phone gets less. For Damon the folder is ~/Assistant (real ~/Damon), so images
+   in Damon/Belgeler show.
+5. Path rules as client.js replyImageUrl, then: no `.`/`..`/hidden segment and no Gizli segment in the written path; real
+   path inside the root, no hidden segment below the root, no Gizli segment anywhere; secret name refused on the written
+   and the real name, also without the image extension (`secretFile`, plus `.p8`); real name must have an image extension.
+6. File: open real path with macOS O_NOFOLLOW_ANY (no symlink in any name; security review 1) | O_NONBLOCK, fstat: regular file, nlink 1 (a hard link cannot carry a Gizli file
+   in), size <= REPLY_IMAGE_MAX = 20 MiB (dsh's lower default, 0.2.0/0.2.1) checked before any read; read at most size
+   bytes; magic bytes must be the type of the real extension (png, jpeg, gif, webp); answer content-type from that type,
+   `nosniff`, `no-store`, CSP sandbox. SVG never (extension and magic).
+7. Errors: short words only, never a path, nothing logged: every refused file is `404 not found` (security review 1: no
+   exists/refused leak); only a file that passes every path rule can get `415 not an image` or `413 too large`.
+8. Tether: `Client.replyImage(sid, seq, index)` (only when `plus` has `reply-image`), `fetchMac` (the address fallback of
+   `call`), ImageIO downsample to 1600 px off the main actor (review 3), cache per Mac; a 4xx answer is remembered (no
+   second ask). `MdRow` + `ReplyImageView` show the images of a line under its
+   text in a Damon card; while it loads and after a refusal the alt text shows. Remote http(s) images stay alt text on the
+   phone (no request to the internet from the phone).
+9. Title rule port (FEATURES.md gap): Tether `replyHead` gets the Mac's `hasImage` rule (image line is no title, Senden
+   line with image stays in the body, DETAILS summary with image goes to its text); image cases go into
+   test/fixtures/reply-titles.json.
+
+## Acceptance criteria
+- Each refusal has a unit test: no auth, wrong (unpaired/revoked) device, path not referenced by a reply, `..`, symlink into a
+  Gizli folder, hidden segment, non-image content with image extension, SVG, oversize, missing; plus symlink out of the
+  folder, FIFO, secret names, hard link, withdrawn and inherited reply, other chat. Fixtures only in a new temporary folder
+  (`realpath(mkdtemp(tmpdir()))`, made at run time, removed at the end; since review 10), never in the repository and never
+  a real Gizli folder.
+- `npm test` exit 0; iOS tests 0 failures; real-dsh browser test (route on a real dsh) PASS on 0.2.0-rc.2, 0.2.1-rc.2,
+  0.2.2-rc.5 (headless, chromiumSandbox: true).
+- Review-guard and security review (separate subagents, default model) until a round has no P1/P2; P3/P4 of the last round
+  fixed; review-guard clean before the merge.
+
+## Allowed paths
+index.js, tether/gateway/server.mjs, tether/ios/Sources/*.swift, tether/ios/Tests/Tests.swift, tether/FEATURES.md,
+tether/README.md, docs/features.json (+ generated README blocks, llms.txt, docs/ROUTES.md), README*.md limits sentence,
+test/*.mjs, test/fixtures/*.json, package.json (test:all), .gitignore, IMPLEMENTATION_PLAN.md.
+
+## Checks
+- `npm test` (do not set TMPDIR inside the repo).
+- iOS: `cd tether/ios && xcodebuild -project DSHMobile.xcodeproj -scheme DSHMobile -destination 'platform=iOS Simulator,id=A5766181-4A27-457E-81C2-DFDE4A0F018F' -derivedDataPath ../build/DerivedData test CODE_SIGNING_ALLOWED=NO`
+- Browser: `TMPDIR=$PWD/build/t PLAYWRIGHT=$HOME/Desktop/FurkanPRS/Kodlar/Projeler/test/Mergen/node_modules/playwright node test/browser-reply-images.mjs <3 bins>` (bins: see the 2026-11-26 20:55 checkpoint of the images section below).
+- Screenshots: SHOT_STATE=images of testDamonChatScreen (made-up data), into
+  /Users/furkancakir/Damon/Belgeler/Composer Plus/tether-resim-20261127/ with the merge short SHA in the name.
+
+## Risks
+- Index drift (closed 2026-11-27 18:5x): dsh keeps each text block of the model as it is (dsh-llm BlockAssembler, one
+  block per stream index; pi-ai contentIndex maps 1:1), and nothing in dsh forbids an image across two blocks. The Host
+  joins the blocks with "" (`textBlocks`); the phone now counts in `Line.joined` (the same join), not in `Line.text`
+  ("\n"). Tests: reply-image.test.mjs (seq 20) and testReplyImagesMatchTheMac (the old row text lost image 1).
+- TOCTOU on a folder in the middle of the path between realpath and open: closed on macOS by O_NOFOLLOW_ANY (Mobile
+  connect is macOS only; other platforms keep O_NOFOLLOW, which guards only the last name).
+- Images outside the Damon folder show as alt text on the phone (by design, rule 6).
+
+## Last checkpoint
+- 2026-11-27 09:4x: plan written; implementation starts. Last passing on base: npm test exit 0 at 4b3a3d25 (main's record).
+- 2026-11-27 10:3x: implementation done (phase 1). Host: index.js `installReplyImage` / `readReplyImage` / `replyImagePath`
+  / `replyImages` / `imageType`; gateway: `reply-image` in PLUS (GET) and `nosniff` on PLUS answers; Tether: `replyImages`,
+  `lineImages`, `hasImage`, `downsampled`, `Client.replyImage` (via `fetchMac`, the address fallback of `call`), `MdRow`,
+  `ReplyImageView`; `replyHead` ports the Mac's image title rule (13 shared cases in reply-titles.json).
+  - Last passing: `npm test` exit 0; iOS tests 129, 0 failures (2 skipped); `TMPDIR=$PWD/build/t PLAYWRIGHT=… node
+    test/browser-reply-images.mjs <3 bins>` PASS on 0.2.0-rc.2, 0.2.1-rc.2, 0.2.2-rc.5 (step 0: the route on real dsh).
+  - Screenshot state: SHOT_STATE=images of testDamonChatScreen (try image in tether/build/agent-device/, not committed).
+  - Open: review-guard + security review (separate subagents, default model) until no P1/P2; fixes; fetch/merge origin/main;
+    merge into main --no-ff; push; CI; screenshots of the merge commit into tether-resim-20261127/.
+- 2026-11-27 12:3x: review round 1 (head 12965299). review-guard-r1: P1 0, P2 0, P3 1 (image list class differed: JS `\s`
+  vs Swift; now `[^\x00-\x20\x7f()<>]` on both, 2 table cases), P4 3 (FIFO test ends and measures time; 13 `how` texts
+  said "no Host route"; FEATURES.md row). security-r1 (security-audit): P1 0, P2 0, P3 2 (a parent folder swapped for a
+  symlink after the checks: open with macOS O_NOFOLLOW_ANY 0x20000000; the root followed working-directory/change: root =
+  header cwd), P4 1 (refused vs not found leaked whether a Gizli file exists: one 404 word). All fixed in 45edb1bc; red on
+  the old code (checked with a copy of the old index.js; Auto review denied a call that ended with `git checkout --` of the
+  test file: that call did not run, nothing was lost).
+  - Merge of origin/main 189fc00c (fix/hide-quiet-only-turns ee06f990 + fix/error-review-20261126) in bbac2713: conflicts
+    in the plan (both sections kept), docs/features.json and tether/FEATURES.md (main's quiet-turn text + this branch's
+    reply-image text), llms.txt and README blocks rebuilt.
+  - Last passing (bbac2713): `npm test` exit 0; iOS 131 tests, 0 failures (2 skipped); browser-reply-images and
+    browser-reply-pages PASS on 0.2.0-rc.2, 0.2.1-rc.2, 0.2.2-rc.5.
+  - Next: review round 2 (both reviews, separate subagents, default model) on origin/main...HEAD.
+- 2026-11-27 14:2x: review round 2 (head 934fce94). review-guard-r2: P1 0, P2 0, P3 1 (Tether `asksYou` read only `forYou`,
+  so a Senden line with an image next to a tool call was hidden in a quiet turn: `ReplyHead.asks`, shared case in
+  quiet-replies.json `hushed`, red in Swift on the old code), P4 1 (the `..` test used `join`, which removed the `..`).
+  security-r2: P1 0, P2 0, P3 0, P4 1 (a long run of `![` was quadratic and froze Tether's main thread: alt class
+  `[^[\]\n]*` on both sides, 2 table cases, Swift time check; 128k characters parse in 1 ms). Round-1 fixes confirmed.
+  Fixed in 9192be1c. Last passing (9192be1c): `npm test` exit 0; iOS 131/0; browser-reply-images PASS x3.
+- 2026-11-27 15:2x: review round 3 (head 9192be1c). review-guard-r3: P1 0, P2 0, P3 0, P4 2 (Tether decoded the image on
+  the main actor: `Task.detached` for `downsampled`; this plan was stale: design 4, 6, 7, 8 and the checkpoint). Fixed in
+  the next commit; quiet-replies.json is back in main's compact format with only the new case. security-r3: P1 0, P2 0,
+  P3 0, P4 4 (the same main-actor decode; MdRow's "mark only" regex was quadratic on spaces: `markOnly`, Swift time check,
+  red 5.96 s on the old regex; `secretImage` removed only one image extension: `id_rsa.png.png` now refused; no limit on
+  parallel reads: `slots(2)` queue in installReplyImage, no 503, every image still comes). All red on the old code.
+  - Last passing (round 3 fixes): `npm test` exit 0; iOS 131/0. Next: review round 4 (both).
+  - de6ed866: round-3 fixes. f2619a36: merge of origin/main cd1ff110 (fix/hide-quiet-turn-chat-rows, release 1.33.0);
+    conflicts in this plan and tether/FEATURES.md, both sides kept (this branch's Images row + main's "In-between lines"
+    row). Last passing on f2619a36: `npm test` exit 0; iOS 131/0; browser-reply-images and browser-reply-pages PASS on
+    0.2.0-rc.2, 0.2.1-rc.2, 0.2.2-rc.5.
+- 2026-11-27 17:2x: review round 4 (head f2619a36). review-guard-r4: P1 0, P2 0, P3 0, P4 1 (this checkpoint did not
+  record the merge): fixed here. security-r4 (security-audit): P1 0, P2 0, P3 0, P4 3; all 6 owner requirements met.
+  Round 4 has no P1/P2 in either review: the security review loop is done. Its P4s are OPEN (step 1 below).
+- CHECKPOINT 2026-11-27 18:1x (about 200 tool calls in this chat: handover; Damon continues in a new chat).
+  Branch feat/tether-card-image-route, head = this plan commit (code = f2619a36). Worktree kept.
+  - Last passing (f2619a36): `npm test` exit 0; iOS `cd tether/ios && xcodebuild -project DSHMobile.xcodeproj -scheme
+    DSHMobile -destination 'platform=iOS Simulator,id=A5766181-4A27-457E-81C2-DFDE4A0F018F' -derivedDataPath
+    ../build/DerivedData test CODE_SIGNING_ALLOWED=NO` 131 tests, 0 failures; `TMPDIR=$PWD/build/t
+    PLAYWRIGHT=$HOME/Desktop/FurkanPRS/Kodlar/Projeler/test/Mergen/node_modules/playwright node test/browser-reply-images.mjs
+    <3 bins>` and browser-reply-pages PASS on 0.2.0-rc.2, 0.2.1-rc.2, 0.2.2-rc.5 (bins: the 2026-11-26 20:55 checkpoint).
+  - Two Auto review denies in this chat (both did not run, nothing lost): a red check that ended with `git checkout --` of
+    test/reply-image.test.mjs, and a `cp` of the HEAD copy over test/fixtures/quiet-replies.json. Lesson: do a red check on
+    a copy (old index.js beside the repo modules) or a temporary text swap restored from a build/ backup, never git checkout.
+  - Open steps, in order:
+    1. Fix the round-4 security P4s (each with a test that is red on f2619a36):
+       a. index.js `readReplyImage`: first `if (Buffer.byteLength(basename(path)) > 255) return gone;` (APFS NAME_MAX).
+          `secretImage`'s `(?:\.(?:png|jpe?g|webp|gif))+$` is quadratic: a name `a` + `.png`x20000 + `_.png` (80 KB) blocked
+          the Host event loop 458 ms (160 KB: 1825 ms). Test: that name answers 404 in well under 100 ms.
+       b. Tether Core.swift `lineImages` and `hasImage`: return at once when the text has no "![" ; for a line over about
+          10,000 UTF-16 units skip the code-span regex (`codeSpanRE` grows faster than linear: 181k chars 1.29 s on the main
+          thread); mark it `ponytail:` with the limit. Swift time test like the round-2 one.
+       c. Gateway server.mjs `plus()`: for `reply-image` only, at most 2 relays at a time (stdlib queue; a slot is free
+          after the relay ends AND `res` 'close'), because each answer holds up to 20 MiB in the Host process (16 answers:
+          +640 MiB). Gateway test: hold the mock dsh answers (`m.imageHold` array), 3 requests -> only 2 reach dsh until
+          one ends, then the third; all 200.
+    2. npm test, iOS tests, browser-reply-images x3.
+    3. review-guard round 5 (separate subagent, default model) on `git diff origin/main...HEAD`; fix every finding; run
+       review-guard again until a round is clean (owner rule before any merge into main).
+    4. `git fetch`; if origin/main moved, merge it (keep both sides; `npm run build:readme` for generated blocks); tests.
+    5. Main worktree (/Users/furkancakir/Desktop/FurkanPRS/Kodlar/Projeler/test/dsh-composer-plus): fast-forward main to
+       origin/main, `git merge --no-ff feat/tether-card-image-route`, `npm test`, `git push origin main` (rejected: fetch,
+       merge, test, push again). Check the CI run of the merge commit (`gh run list --branch main`, `gh run watch`).
+    6. Screenshots of the merge commit (headless simulator test, no app to the front): boot the simulator
+       (`xcrun simctl boot A5766181-4A27-457E-81C2-DFDE4A0F018F`), then `TEST_RUNNER_SHOT_DIR="/Users/furkancakir/Damon/
+       Belgeler/Composer Plus/tether-resim-20261127" TEST_RUNNER_SHOT_NAME=tether-resim-<short sha>.png
+       TEST_RUNNER_SHOT_STATE=images xcodebuild ... test-without-building -only-testing:DSHMobileTests/AgentboxIdeasTests/
+       testDamonChatScreen`. The `images` state shows both cards: two images that the Mac gives, and a card whose image the
+       Mac refuses (alt text "Gizli klasördeki görüntü"). If two files are wanted, add a second state (for example
+       `images-refused`) that shows only the refused card. Never delete or replace a file under Damon/Belgeler.
+    7. Keep the branch and its worktree. No live copy, no release, no npm publish, no DSH restart, no iPhone install.
+- 2026-11-27 19:1x (new chat): step 1 done (round-4 security P4s), each red on the old code (checked on copies, no git
+  checkout): (a) `readReplyImage` refuses a name over 255 UTF-16 units first (APFS limit measured: 255 units; old code
+  1774 ms on a 160 kB name, new < 100 ms); (b) Tether `lineImages`/`hasImage` return at once without "![" and skip the
+  code-span regex on a line over 10,000 units (`codeSpans`, ponytail note; old 4.63 s, new 0.014 s on 600 growing
+  backtick runs); (c) gateway `plus()` relays at most 2 reply-image answers at a time (a slot frees after the relay and
+  the answer's 'close'; a phone that gives up while it waits never reaches dsh). Old gateway: all 3 reached dsh at once.
+  - Deepening: an image split across two text blocks: possible in dsh's format (see Risks); fixed with `Line.joined`.
+    Memory peak, 8 images of 20 MiB at once, phone -> gateway -> mock dsh -> Host route in one process: new gateway RSS
+    +277..289 MiB, old gateway +543..547 MiB; all 8 answers 200 with all bytes.
+  - Last passing: `npm test` exit 0; iOS 131 tests, 0 failures (2 skipped); browser-reply-images and browser-reply-pages
+    PASS on 0.2.0-rc.2, 0.2.1-rc.2, 0.2.2-rc.5. Next: steps 3-7 above (review round 5 = review-guard + security).
+- CHECKPOINT 2026-11-27 21:2x (about 145 tool calls: handover; Damon continues in a new chat). Review round 5 on 591bdd87:
+  - review-guard-r5: P1 0, P2 0, P3 1 (the gateway's third image waits without a byte; the phone's 5 s first-address try
+    gave up on it): fixed in f7be8d33 (`fetchMac(..., wait: 60)`, testReplyImageUsesOneAddress). Its red check (a
+    temporary in-place edit of Core.swift) was DENIED by Auto review: not verified red.
+  - security-r5: P1 0, P2 0 in this diff, P3 1, P4 1; plus P2 1 in older origin/main code. All 6 owner requirements hold.
+    - F2 (P2, older gateway code): `new URL('//', base)` threw before the token check (onRequest: unhandled rejection;
+      onUpgrade: uncaught) and dsh's fail-loud handler exits the Host. FIXED in the next commit: `urlOf(req)` (400, or
+      404 for an upgrade), also in the relay and the admin page; gateway test red on the old code (ERR_INVALID_URL).
+    - F3 (P4): Swift `contains("![")` compares graphemes ("![\u{301}" missed). `hasImage` FIXED (`.literal`). The same
+      edit in `lineImages` (Core.swift, `guard line.contains("![")`) was DENIED by Auto review: OPEN.
+    - F1 (P3): a phone that stops reading keeps its image slot for good (Node server.timeout 0). Fix (tested by
+      security-r5 on a copy): in `plus()` after the slot, `const cut = setTimeout(() => res.destroy(), imageDeadline)
+      .unref(); res.once('close', () => { clearTimeout(cut); done() })`, `imageDeadline = opts.imageDeadlineMs ?? 120e3`
+      (not `res.setTimeout`: an idle timeout cut slow readers). The edit was DENIED by Auto review: OPEN, needs Furkan's
+      written approval in the chat.
+    - Not verified (security-r5): a queued image holds a phone connection up to 60 s; URLSession allows 6 connections
+      per host by default (SDK NSURLSession.h); many images could delay other phone calls. 20000x20000 PNG thumbnail on
+      the Mac: 2.4 s, 72 MB off the main thread; iPhone not measured.
+  - Last passing (working tree of the next commit): `npm test` exit 0; iOS 132 tests, 0 failures (2 skipped); gateway
+    `--test-name-pattern='no URL|reply-image'` 3/3. Browser tests last PASS x3 on 591bdd87 (route code unchanged since).
+  - Open steps, in order: (1) with Furkan's approval: F1 deadline + its gateway test (a reader that stops: the third
+    image gets 200 after the deadline; use a short `imageDeadlineMs` in the test), F3 `lineImages` `.literal`;
+    (2) npm test, iOS, browser-reply-images and -pages x3; (3) review round 6 (review-guard + security, separate
+    subagents, default model) until clean; (4) steps 4-7 of the 18:1x checkpoint (fetch/merge, main --no-ff, push, CI,
+    screenshots: Mac card with images via `SHOTS=<dir> TAG=-<sha>` of browser-reply-images, Tether SHOT_STATE=images,
+    folder /Users/furkancakir/Damon/Belgeler/Composer Plus/tether-kart-resim-20261127/), then delete the temp files.
+  - Temp files of this branch's chats to delete at the end: tether/build/agent-device/ (try image), build/t/ (browser
+    TMPDIR). This chat's ~/Library/Caches/cp-tether-img-20261127/ is deleted.
+- 2026-11-28 12:5x (new chat; Furkan's written approval in the Assistant chat names both fixes): F1 and F3 done.
+  - F1: `plus()` sends a reply image in 64 KiB parts (`pipeline`) with `res.setTimeout(imageStallMs ?? 60e3)`: a phone
+    that makes no progress for 60 s (as the phone's own URLRequest idle wait, SDK NSURLRequest.h) loses the image and
+    its slot; a slow phone that keeps reading keeps it. Chosen over a fixed 120 s total (owner's deepening: a total cuts
+    a valid 20 MiB image on a slow link). Measured first (probe on copies): an idle timer with ONE large `res.end`
+    cut a steady 4 MiB/s reader at 0.6 s (TLS gives no progress events), so the parts are needed. Test "a phone that
+    stops reading frees its place; a slow, steady one gets the whole image" (stall 300 ms; 20 MiB at 8 MiB/s): red on
+    5958a5b0's server.mjs (copy: "no answer in 8000 ms"), red on the idle-timer-only variant (slow reader cut at
+    9.7 MiB), green on the new code. Probe: phones that abort while dsh reads the image free both slots, no uncaught.
+  - F3: `lineImages` uses `range(of: "![", options: .literal)`. Test in testReplyImagesMatchTheMac (`"![\u{301}a](/a.png)"`):
+    red on a copy with 5958a5b0's Core.swift, green now.
+  - urlOf (`GET //` 400 before the token check) is on the branch with its test (5958a5b0); origin/main has no `urlOf`.
+  - Last passing: `npm test` exit 0; iOS 132 tests, 2 skipped, 0 failures (simulator A5766181); browser-reply-images and
+    browser-reply-pages PASS on 0.2.0-rc.2, 0.2.1-rc.2, 0.2.2-rc.5 (TMPDIR=~/Library/Caches/cp-tether-img-20261128/t).
+  - Next: review round 6 (review-guard + security-audit, separate subagents, default model), then steps 4-7.
+- 2026-11-28 15:1x: review round 6 on 0d4743b6. review-guard-r6: P1 0, P2 0, P3 0, P4 1 (route doc said "written and
+  real path" stay inside; the code checks the real path). security-r6: P1 0, P2 0, P3 1 (R6-1: an image request
+  pipelined behind an unread answer has no socket, so no timer frees its slot), P4 1 (R6-2: bytes that come in also reset
+  the idle timer). All fixed in 49430469: `if (!res.socket) return req.socket.destroy()` before the slot; a total limit
+  `imageStall + bytes / imageRate` (16 KiB/s); doc text. Tests red on 0d4743b6 and with each fix removed (copies).
+  - The merge of origin/main 4ec02493 stopped then: Auto review denied a word-merge script for the docs and a
+    `git merge --abort` (data loss).
+- CHECKPOINT 2026-11-30 09:2x (Furkan's written approval, Assistant chat 2026-11-30: "Tether main çakışmaları elle ya da
+  betikle çözülsün … review temizse main'e push"):
+  - 6c645434: merge of origin/main 4ec02493, both sides kept: Core.swift `Line` has `joined` (branch) and `interrupted`
+    (main); package.json test:all both tests; quiet-replies.json `hushed` main's 5 rows + the image row;
+    docs/features.json assistantReplyCards llms and tether/FEATURES.md assistantReplyCards row: main's line + the branch's
+    reply-image edits (exact string edits, checked: merged-vs-main = branch-vs-base); READMEs and llms.txt by
+    build:readme; this plan: both sections. 078e2002: merge of origin/main 8ca1ed48, no conflict.
+  - Last passing (078e2002): `npm test` exit 0; iOS 134 tests, 2 skipped, 0 failures (simulator A5766181,
+    testDamonQuietTurnScreen passed); browser-reply-images and browser-reply-pages PASS on 0.2.0-rc.2, 0.2.1-rc.2,
+    0.2.2-rc.5. `GET //` test: red on a copy of origin/main's server.mjs (ERR_INVALID_URL), green on the branch.
+  - review-guard-r7 (078e2002): P1 0, P2 0, P3 0, P4 2. (1) A reply-image request whose phone went stayed open to dsh,
+    so its slot stayed taken until dsh answered: fixed in server.mjs (`gone` AbortController also for reply-image; the
+    route changes nothing, tether/AGENTS.md allows the abort); tether-gateway 40/40 pass. Its new gateway test (hold two
+    Host answers, abort both phones, the third reaches dsh) was DENIED by Auto review (the reviewer text says the work is
+    authorized, but the call did not run): OPEN. (2) This checkpoint: done here.
+  - Open steps: the review-7 test (needs a new approval that names the test edit), npm test, review-guard round 8 on the
+    final diff, merge --no-ff into main (main worktree), npm test, push main, CI. Keep the branch, the worktree and
+    ~/Library/Caches/cp-tether-img-20261128.
+- 2026-11-30 09:5x (Furkan's written approval, Assistant chat 2026-11-30: "Tether resim dalına telefon giderse görüntü
+  yerinin boşaldığını deneyen gateway testi eklensin, review temizse main'e push"): review-7 test added in
+  test/tether-gateway.test.mjs ("a phone that gives up before the Mac answers stops dsh's request and frees its place").
+  Two phones hold both slots, dsh has not answered, both phones abort: dsh's two requests close, and the next image
+  reaches dsh before dsh answers. Then dsh answers the two old requests late (nobody reads them; the gateway still has
+  exactly two slots: three new images, two reach dsh, all 200), and an answer that comes in the same moment as an abort
+  (again exactly two slots). `/me` still answers (no crash).
+  - Red on a copy with 4e7ed7cc^'s server.mjs (~/Library/Caches/tether-card-image/red-4e7ed7cc-parent): "dsh's requests
+    close with the phones'" (still open); with that line removed: "the next image gets a place before dsh answers"
+    (waits). Green on 4e7ed7cc's server.mjs; 30/30 repeats green (Node 26.7.0 and 24.21.0).
+  - Gateway tests 41/41 on Node 26.7.0 and on Node 24.21.0 (DSH's own runtime:
+    /Applications/DeepSeek Harness.app/Contents/Resources/runtime/primary-runtime/dependencies/node/bin/node).
+  - Last passing (this commit): `npm test` exit 0; iOS 134 tests, 2 skipped, 0 failures (simulator A5766181);
+    browser-reply-images and browser-reply-pages PASS on 0.2.0-rc.2, 0.2.1-rc.2, 0.2.2-rc.5
+    (TMPDIR=~/Library/Caches/tether-card-image/t). Logs in ~/Library/Caches/tether-card-image/.
+  - Open steps: review-guard round 8 (separate subagent) on `git diff origin/main...HEAD` until a round has no P1/P2,
+    then a clean review-guard round; fetch/merge origin/main if it moved; merge --no-ff into main (main worktree),
+    npm test, push main, CI.
+- 2026-11-30 11:4x: review-guard-r8 (1aa9b202): P1 0, P2 0, P3 0, P4 2. Slot accounting in `plus()`, the new test, the
+  Host route's security and the repo rules checked with no defect. Both P4s fixed in the next commit:
+  (1) index.js `installReplyImage`: a request that dsh aborted while it waited for a read place (dsh-client-connection
+  `bridge` aborts `request.signal` on the connection's close; checked in 0.2.0-rc.2, 0.2.1-rc.2, 0.2.2-rc.5) reads no
+  file. Test in reply-image.test.mjs: red on a copy with 1aa9b202's index.js (200 !== 404), green now.
+  (2) Core.swift `lastingRefusal`: only 200 (no picture), 404, 413 and 415 keep an image refused until the app starts
+  again; a 429 of the gateway's rate limit is asked again. Check in testReplyImageUsesOneAddress.
+  - Last passing (round-8 fixes): `npm test` exit 0; iOS 134 tests, 2 skipped, 0 failures; browser-reply-images and
+    browser-reply-pages PASS on 0.2.0-rc.2, 0.2.1-rc.2, 0.2.2-rc.5.
+  - Next: review-guard round 9 (separate subagent) on the final diff; merge only after a clean round.
+- 2026-11-30 12:2x: review-guard-r9 (5ddc7f9f): P1 0, P2 0, P4 2, both fixed in 35906012.
+- MERGE RECORD 2026-11-30 (Furkan's written approval, Assistant chat 2026-11-30, names this last conflict): merge of
+  origin/main 221bbac3 (feat/summary-project-cards) into this branch at 35906012, base 8ca1ed48. 17 conflicts, each
+  resolved by hand with both sides kept, no merge script:
+  - package.json `test:all`: the branch's reply-image.test.mjs and main's summary-dialog.test.mjs.
+  - tether/FEATURES.md: main's assistantTodos row and its new "Summary as project cards" gap row; the branch's
+    assistantReplyCards row and its "Images in reply cards" gap row (Done).
+  - README.md and the 12 README.<id>.md: the branch's hand-written Assistant reply cards limit line; llms.txt and the
+    generated feature table of the 13 READMEs come from `npm run build:readme` on the merged docs/features.json
+    (`node scripts/build-docs.mjs --check` and `node scripts/build-locales.mjs --check` pass).
+  - This plan: this section first, then main's sections.
+- 2026-11-30 13:0x, tests on the merge b7c5a1db: `npm test` exit 0 (the first run failed once in assistant-guards item 5,
+  a 120 ms timing check, while other work ran; 3 single runs and the next full run passed; the branch does not change
+  guessWords); gateway tests 41/41 on Node 26.7.0 and 24.21.0; iOS 135 tests, 2 skipped, 0 failures (main added
+  testSummaryCards); browser-reply-images and browser-reply-pages PASS on 0.2.0-rc.2, 0.2.1-rc.2, 0.2.2-rc.5.
+  The image slot test ("a phone that gives up before the Mac answers ...") of b7c5a1db is red on a copy with 4e7ed7cc^'s
+  gateway ("dsh's requests close with the phones'": still open) and green on b7c5a1db: the merge kept the fix.
+- review-guard-r10 (b7c5a1db): P1 0, P2 0, P3 0, P4 1 (the merge lost or doubled nothing). P4 fixed in the next commit:
+  reply-image.test.mjs makes its fixtures in `mkdtemp(tmpdir())`, not in test/ (a killed run left a folder that git
+  could commit). `npm test` exit 0. Next: review-guard round 11, then merge --no-ff into main, push, CI.
+- review-guard-r11 (15bf8eb5): P1 0, P2 0, P3 0, P4 2, both fixed in the next commit: the acceptance line names the
+  temporary folder; reply-image.test.mjs reads through a symlinked chat folder (as ~/Assistant -> ~/Damon): the linked
+  and the real path read, a hidden folder below it and a file outside stay 404. `npm test` exit 0. Next: review-guard
+  round 12 on the new head; merge only after a clean round.
+- MERGE RECORD 2 (2026-11-30, same approval): origin/main moved to 96a031d2 (fix/error-review-20261127). Merge of
+  96a031d2 into this branch at 19ad1bc2, base 221bbac3. 5 conflicts, each resolved by hand with both sides kept, no
+  merge script:
+  - tether/ios/Sources/Core.swift (`draw`, assistant/message): main's `contentText(dropRepeatedText(content))` for the
+    text and the branch's `joined: queueEditText(content)` (all text blocks, as the Host's reply-image route counts
+    images with textBlocks).
+  - docs/features.json assistantReplyCards `llms`: main's repeated-text sentence and the branch's reply-image sentences
+    (word diff: merged vs main = branch's edits only, merged vs branch = main's edits only; no other field differs).
+  - tether/FEATURES.md assistantReplyCards row: main's repeated-text sentence and the branch's Images sentences.
+  - llms.txt: `npm run build:readme` from the merged docs/features.json; `build-docs --check` and
+    `build-locales --check` pass.
+  - This plan: this section first, then main's new section.
+- 2026-11-30 15:0x, tests on the merge 200440c8: `npm test` exit 0; gateway tests 41/41 on Node 26.7.0 and 24.21.0;
+  iOS 137 tests, 2 skipped, 0 failures (main's testRepeatedTextBlockShowsOnce and the branch's image tests pass);
+  browser-reply-images and browser-reply-pages PASS on 0.2.0-rc.2, 0.2.1-rc.2, 0.2.2-rc.5. The image slot test is red
+  on a copy with 4e7ed7cc^'s gateway ("still open") and green on 200440c8. Next: review-guard round 12 on
+  `git diff origin/main...HEAD`; merge --no-ff into main only after a clean round.
+- review-guard-r12 (2cc285c5): P1 0, P2 0, P3 0, P4 2 (merge 200440c8 lost and doubled nothing; the image index still
+  names the Host's image with a repeated block). Fixed in the next commit: the `Line.joined` comment says that only the
+  Host counts every block (the Mac card and `text` drop a repeated one); testReplyImagesMatchTheMac has a message with a
+  repeated block (text shows it once, the image list keeps it, /y.png is image 2). iOS 137 tests, 2 skipped, 0 failures;
+  `npm test` exit 0. Next: review-guard round 13 on the new head.
+- review-guard-r13 (ae074255): P1 0, P2 0, P3 0, P4 0: clean.
+- MERGE RECORD 3 (2026-11-30, same approval): origin/main moved to 10f95dff (fix/error-review-20261128: Approve
+  button STOP list). Merge of 10f95dff into this branch at ae074255, base 96a031d2: no conflict (main changed the
+  approve-button gate in index.js and Core.swift, the branch the image route; no overlapping hunk). README limit lines,
+  llms.txt and docs/features.json merged by git; `build-docs --check` and `build-locales --check` pass.
+- CHECKPOINT 2026-11-30 17:0x, tests on the merge 6c24c98f (last passing): `npm test` exit 0; gateway 41/41 on Node
+  26.7.0 and 24.21.0; iOS 137 tests, 2 skipped, 0 failures (simulator A5766181); browser-reply-images and
+  browser-reply-pages PASS on 0.2.0-rc.2, 0.2.1-rc.2, 0.2.2-rc.5 (TMPDIR=~/Library/Caches/tether-card-image/m-10f9/t).
+  The image slot test is red on a copy with 4e7ed7cc^'s gateway ("still open") and green on 6c24c98f. The branch's
+  diff against main (without this plan) is the same as the one that review 13 found clean. Next: fetch, merge --no-ff
+  into main (main checkout), npm test, push main, CI. Not live: no live copy, no release, no npm, no iPhone install.
+- HANDOVER 2026-11-30 17:0x (about 150 tool calls in this chat):
+  - Done: main 69493c18 = `merge --no-ff` of this branch (58f7b8a9) into origin/main 10f95dff; its tree equals the
+    branch's; `npm test` exit 0 in the main checkout; pushed (10f95dff..69493c18).
+  - CI FAILED: run 46434811505 (test.yml, ubuntu) on 69493c18. Only failing test: test/tether-gateway.test.mjs "reply-image:
+    a phone that stops reading frees its place; a slow, steady one gets the whole image", line 608 `it took many times
+    the stall limit` (Date.now() - at > 6 * 300 was false; the 20 MiB image itself came whole, line 607 passed). The test
+    passes on this Mac (Node 26.7.0 and 24.21.0, many runs). Every CI run before on main passed (10f95dff, 96a031d2, ...).
+  - (Superseded by CI FIX below: the cause is verified there, and its open steps replace these.) Cause, NOT verified:
+    the slow reader pauses `b.length / rate * 1000` ms after each chunk (8 MiB/s, about 2 ms per 16 KiB chunk); Node
+    timers round such short waits, so on CI the 20 MiB can come in under 1.8 s.
+  - (Superseded) Proposed fix (test only, line 598): pace the reader by the total bytes, not per chunk.
+  - (Superseded) Open steps: the fix, gateway tests on Node 26 and 24, `npm test`, review-guard, merge into main, push, CI.
+  - Last passing (branch 58f7b8a9 = main 69493c18 tree, on this Mac): `npm test` exit 0; gateway 41/41 on Node 26.7.0
+    and 24.21.0; iOS 137 tests, 2 skipped, 0 failures; browser-reply-images and browser-reply-pages PASS on 0.2.0-rc.2,
+    0.2.1-rc.2, 0.2.2-rc.5.
+- CI FIX 2026-11-30 17:xx (new chat): the cause of CI 46434811505 is VERIFIED; test-only fix, no gateway change.
+  - Evidence: (1) diagnostic commit 38b7021f printed the slow reader's numbers; its CI run 46438728568 (ubuntu-26.04,
+    Node 24.22.3) failed the same way: `read 1734 ms; parts 1600 (7..16384 bytes); pauses asked 2500 ms, got 1704 ms`.
+    This Mac (Node 26.7.0 and 24.21.0): read 1962..2008 ms, pauses got 1880..1923 ms, so it passed only by 160..210 ms.
+    (2) Node v24 lib/internal/timers.js `insert`: `msecs = MathTrunc(msecs)` ("Truncate so that accuracy of
+    sub-millisecond timers is not assumed"): the 1.95 ms wait of one 16 KiB part (src/crypto/crypto_tls.h
+    `kClearOutChunkSize = 16384`) is a 1 ms timer. 1600 waits x ~1.06 ms = 1.70 s on CI, under the 1.8 s assert.
+  - Not a gateway bug: the gateway sent every byte (status 200, n = 20 MiB); only the reader read faster than its rate.
+  - Fix (test/tether-gateway.test.mjs): the reader paces by its total bytes: `start` at the first part, resume at
+    `start + n / rate * 1000` (a wait of 0..2 ms per part, far under the 300 ms stall limit), so the read takes at least
+    2.5 s. The assert `> 6 * 300` stays. The test now runs as three rows (stallRows), named "...: gateway",
+    "...: mutant: no idle timer" and "...: mutant: fixed deadline". The mutants: `imageStallMs: 0` (no idle timer: the
+    phones that stopped keep both places; must fail at "the next image comes") and `imageRate: 30 << 20` (a total
+    deadline of 300 + 667 ms cuts the slow phone; must fail at "a slow phone that keeps reading").
+  - f8c69d4b (mutant deadline 300 + 500 ms): `node test/tether-gateway.test.mjs` 20/20 runs on Node 26.7.0 and 10/10 on
+    Node 24.21.0 (each 43 pass, 0 fail); `npm test` exit 0; branch CI 46446454665 passed (gateway 43/43).
+  - review-guard round 1 (f8c69d4b): P1 0, P2 0, P3 0, P4 2, both fixed in the next commit: (1) the fixed-deadline
+    mutant needs the fast reader to finish inside the deadline: 300 + 667 ms (was 300 + 500 ms) gives it more room;
+    on CI the fast read with setup took about 550 ms (inferred from run 46446454665: 3346 ms row - 300 ms stall - 2.5 s
+    slow read). (2) The superseded handover lines are marked, and the row names are written here.
+  - Last passing (round-1 fixes, 300 + 667 ms): `node test/tether-gateway.test.mjs` 20/20 runs on Node 26.7.0 and 10/10
+    on Node 24.21.0 (each 43 pass, 0 fail); `npm test` exit 0.
+  - Open steps: review-guard round 2 (separate subagent) until a round is clean; fetch/merge origin/main if it moved;
+    merge --no-ff into main (main checkout), npm test, push main, `gh run watch` until green.
+  - Not verified: why CI timers come back faster (about 1.06 ms per 1 ms timer) than this Mac's (about 1.2 ms); the
+    numbers are measured, the scheduler cause is not.
+
+# Error review of 2026-11-27 (branch fix/error-review-20261127, base origin/main cd1ff110)
+
+Objective: Furkan's daily task (2026-11-11): "her günün sonunda hangi hataları yaptın ve nasıl önlenebilirdi kalıcı olarak
+onların düzeltmesini yapmanı istiyorum". Seven fixes, each narrow, each with a test that is red on origin/main and green here.
+Standing approval: push the branch, merge into main and push main after a clean review-guard (Damon runs it in another
+agent). Not in scope: live copy, release, tag, npm publish, DSH restart, other repositories.
+
+## Items (all done in code and tests)
+- A. Merge gate line (index.js MERGE_MAIN_LINES.after_review) follows Damon's review rule: a round with a P1 or P2 finding
+  gets another round; merge when the newest round has no P1/P2, its P3/P4 findings are fixed and the tests pass. The small
+  work case stays one round (the line asks for a second round only after a P1/P2). Docs: docs/features.json, llms.txt.
+  Test: test/assistant.test.mjs ("the merge line of the review rule").
+- B. Hidden note (installAssistantGuards): an answer that refers to the code or onay block of the previous answer
+  (blockRef, BLOCK_REF) while that answer has no such fence (previousHasBlock). Test: assistant-guards item 6.
+- C. One message with two identical text blocks shows once: client.js answerText (reply cards and the checks that read the
+  text), Tether dropRepeatedText (chat lines). fix/duplicate-reply-cards (2bc30fcb) does not have this rule (checked its
+  diff). dsh's own chat rows still draw each block (ponytail note). Tests: test/reply-cards.test.mjs, iOS
+  CoreTests.testRepeatedTextBlockShowsOnce.
+- D. approveRuleNote → approveAdvice: an onay block with an SQL step that is not read-only. Test: approve-button.
+- E. Hidden note: the last "Senden:" line gives a hands-on step (HANDS_ON) and the answer gives no reason why an agent
+  cannot (AGENT_CANNOT). Test: assistant-guards item 7.
+- F. Hidden note: a subagent-settled notice or an agent-message with a "Not verified"/"Doğrulanmadı" line, once per report
+  (dsh 0.2.2-rc.5 dsh-subagent createSettlementMessage gives the closing text in the notice). Test: assistant-guards item 8.
+- G. approveAdvice: an onay block that names the Composer Plus live copy without release/sürüm/npm. Test: approve-button.
+
+## Checks
+- Red on origin/main: a detached copy of origin/main with the four new test files: assistant-guards items 6-8 FAIL,
+  approve-button, reply-cards and assistant exit 1. Mutations (each rule removed alone in that copy): all red.
+- Green: node test/assistant-guards.test.mjs, approve-button, reply-cards, assistant; npm test (see last checkpoint).
+
+## Review 1 (on 51333eef: P1 0, P2 2, P3 5, P4 1; all fixed)
+- D: only a step done with SQL ("SQL ile", "SQL'le", "SQL üzerinden"); any word that starts with "oku" is read only; five
+  code-change blocks that only name SQL are negative tests. B: no bare "blok"; fences inside a callout or a list item
+  count; no note on an answer that gives the block itself. G: "değil", "hariç", "dokunmadan", "sonra", "ayrı" in the next
+  three words keep the live copy out. E: more reasons (yapamaz, çalıştıramaz, erişemez, erişimi yok, AUTO REVİEW case,
+  Sorgu Yöneticisi). A: "P0, P1 or P2". F: an empty "Not verified" part gets no note. Push words (damonPushWords, Tether
+  damonWords) read two identical text blocks once.
+- Red: the new tests on 51333eef fail (assistant-guards items 6-8, approve-button, assistant, quiet-replies); each fix put
+  back alone fails its test. Green: npm test exit 0, build-docs --check exit 0, iOS 131 tests 0 failures.
+
+## Review 2 (on 1c6aa118: P0 0, P1 0, P2 1, P3 5, P4 3; all fixed)
+- E: a step with "gönder…" or "DSH'yi yeniden başlat…" is the user's (USER_STEP). B: a block word before "yoktu", "yok",
+  "vermedim", "vermemiştim", "değil" is no reference; only a fence whose info string is not onay is a code block. G:
+  "sonra" is no exclusion; "yayımla…/yayınla…" is the release. D: a block with a code target (main'e alın…, push, merge,
+  commit, dalı) gets no SQL note. The Host's onay note (onceText) and Tether's chatApprovals and chatOffer read two
+  identical text blocks once. F: (none), N/A, "Nothing to report.", "- None found." and an empty section before a heading
+  are empty; NOTHING is linear (50k marks: before 6-12 s, now under 100 ms).
+- Red: the new tests on 1c6aa118 fail; each fix put back alone fails its test (iOS too).
+- iOS: the iOS 26.5 simulators (iPhone 17, iPhone 17e) refuse to launch the app since ~21:54 ("Busy: Application failed
+  preflight checks"), also with test-without-building and without parallel tests; build-for-testing succeeds. The suite
+  ran on "Tether iOS27" (3853EB79…, iOS 27.2): 132 tests, 0 failures, 2 skipped.
+
+## Review 3 (on 18bebf8e: P0 0, P1 0, P2 1, P3 2, P4 4; all fixed in code and tests)
+- D: "sorgula", "listele", "kontrol edil", "karşılaştır" count as read only (P2); code target in Turkish upper case
+  (ma[iı]n, comm[iı]t). E: USER_STEP also takes any Outlook step and "DSH… yeniden/kapat…"; the suffix after "dsh" is at
+  most 8 characters (an open `\S*` took 3 s on 150,000 characters). C: the Host's runTexts (quietRun, runReply) uses
+  onceText and the client's quietStep uses answerText, so two `[quiet]` blocks are quiet. F: NOTHING reads only the line
+  start; "of", "but", "except" after the word make a claim. G: the release note needs "güncelle…", "kopyala…" (not
+  "kopyaları") or "eşitle…". B: "kullanmadım", "olmadığı", "bulunmuyordu", "eksikti" are negations.
+- Red: the new tests on 18bebf8e fail (approve-button, assistant-guards, quiet-replies); 12 mutations (each fix put back
+  alone) fail. Green: npm test exit 0, build-docs --check exit 0. No Swift change.
+- Not done: docs/features.json `llms` text and llms.txt for these rules. Auto review denied the edit of
+  docs/features.json with `npm run build:readme`; the docs still describe the rules of review 2.
+
+## Review 4 (on d0703027: P0 0, P1 0, P2 1, P3 5, P4 4; all fixed except the docs item)
+- D: the SQL note only with a write verb in the words right after "SQL ile/…" (sqlWrite: at most 6 words, up to a
+  punctuation mark, "ve" or the first converb; aktif/pasif only as a change of state; INSERT in Turkish lower case); the
+  read-verb list is gone. Code target: "main'e al…/birleş…", "dalı/dalını". G: a version number (1.34.0, v1.34.0) is the
+  release. B: a block word whose rest of sentence (at most 120 characters) has a negative form (NEGATED: yok, değil,
+  eksik but not eksiksiz, -madı/-medi, -mamış/-memiş, -mıyor) is no reference. E: token, anahtar are reasons; USER_STEP
+  takes up to two words between "dsh…" and yeniden/tekrar/restart/kapat. F: HİÇBİRİ counts. handsOnStep reads the last
+  "Senden:" line once (100k lines: 3.6 s before). onceText moved above the damonPushWords comment.
+- C parity: test/fixtures/repeated-text.json, read by test/reply-cards.test.mjs (answerText), test/quiet-replies.test.mjs
+  (onceText: runReply, quietRun; client quietStep) and iOS CoreTests.testRepeatedTextBlockShowsOnce (dropRepeatedText).
+- Red: approve-button and assistant-guards fail on d0703027; 15 mutations fail (also answerText, onceText and, on iOS,
+  dropRepeatedText with the table). Green: npm test 0, build-docs --check 0, iOS 132 tests 0 failures on "Tether iOS27"
+  (the first full run had 1 failure in testPutShowsNewText, "the keyboard stays open", a UI timing test that this branch
+  does not touch; it passed alone and in a full rerun).
+
+## 2026-11-30 (Furkan's approval of 2026-11-30: commit, review, merge into main when clean)
+- Review 4 fixes committed (58ba86c0) after `npm test` exit 0.
+- Docs: the `llms` texts of `assistant` (B negation, E user steps and reasons, F empty forms), `approveButton` (SQL write
+  verb, code target forms, live copy update verbs, version number) and `assistantReplyCards` (readers of the text once,
+  the shared table) now describe the code; `npm run build:readme`, `build-docs --check` exit 0.
+
+## 2026-11-30 merge and review 5
+- Merge c5749129: origin/main 8ca1ed48, 4 conflicts resolved by hand with the edit tool (tether/FEATURES.md and
+  docs/features.json: the assistantReplyCards row and llms text keep both sides; Core.swift: dropRepeatedText with the
+  interrupted flag; llms.txt from `npm run build:readme`). `npm test` exit 0 on c5749129 (a first run failed once in
+  test/unread.test.mjs:106, a timing test that the merge does not touch; 5 runs alone and the full rerun passed).
+- Review 5 (separate subagent, on c5749129: P0 0, P1 0, P2 0, P3 2, P4 3; the merge resolution lost nothing):
+  - Fixed: lastReply reads two identical text blocks once (onceText); a participle (-An, -mIş) before another word in
+    an SQL step does not count as a write; grup, ekip, kayıp, kulüp end no SQL step; this plan record.
+  - Version number rule (P4, after Furkan's typed approval of 2026-11-30): a version is three parts of at most 3 digits
+    and not two parts of exactly 3 digits, so a date (30.11.2026, 1.12.2026), an IP address (192.168.2.245, 10.0.0.1)
+    and a thousands number (1.000.000) are no release; 1.34.0, v0.2.3-alpha.1, 0.2.2-rc.5 still are. Tether has no copy
+    of this rule. Test rows in test/approve-button.test.mjs: red on the old rule (5 of 7 wrong rows), green now.
+  - Committed 2c2056c9 after `npm test` exit 0.
+
+## Review 6 (separate subagent, on 2c2056c9: P0 0, P1 0, P2 0, P3 1, P4 2; all fixed; merge c5749129 lost nothing)
+- P3: the participle rule of review 5 also hid active participles that write ("SQL ile stok güncelleyen sorgu
+  çalıştırılsın"). Now only a passive participle (-nAn, -IlAn, -mIş) before another word is left out; active ones and
+  -ken count.
+- P4: "npm test" is no release. A time with seconds, a section number and a version of another product still count as
+  the release (ponytail note).
+- P4: sahip, kalıp, group, backup, lookup, setup end no SQL step; other -Ip/-Up nouns still do (ponytail note).
+- Red: the new rows fail with the old rules put back (checked in place, then restored); green now.
+- Committed d1fac547 after `npm test` exit 0.
+
+## Review 7 (separate subagent, on d1fac547: P0 0, P1 0, P2 0, P3 2, P4 4; all fixed)
+- P3: -mAdAn ("değiştirmeden") names no write again; "aktif eden/ederek" is a write (`e[dt]`).
+- P4: before another word of the step, -nAcAk, -nAnlAr…, -mAyAn and -DIğI name the rows (the step is cut at "ve" first,
+  so "kayıtlar silinecek ve rapor yazılacak" is a write); temizle, kaldır, sıfırla, truncate, drop are writes; the nouns
+  yazı, yazışma, yazıcı, eklenti, "güncelleme tarihi" and names such as updated_at are no write; "takip" ends no step;
+  "npm run/ci/install/pack" is no release.
+- Red: the new rows fail on d1fac547 (first: "SQL ile hesabı aktif eden sorgu çalıştırılsın"); green now.
+- Committed 889688f0 after `npm test` exit 0.
+
+## Review 8 (separate subagent, on 889688f0: P0 0, P1 0, P2 0, P3 1, P4 3; all fixed; each was a case 889688f0 made worse)
+- P3: a participle before "ve" names the rows again ("eklenen ve silinen kayıtlar sayılsın"); only -nAcAk needs another
+  word of the step after it.
+- P4: -mAdAn before "önce" is a write ("kaydı silmeden önce yedek alınsın"); "updatelensin", "ınsertler" are writes
+  again (only a snake_case name or a digit after the word is refused); "npm package" is a release again (`pack(?!age)`).
+- Accepted limits (reviewer's list, no priority): "last_update", "aktif etiketler", "yazılar", "güncellemeler",
+  "silinecekler", participles joined by a comma, "npm i".
+- Red: the new rows fail with the 889688f0 code lines put back (first: "kaydı silmeden önce yedek alınsın"); green now.
+- Committed 5eb3af38 after `npm test` exit 0.
+
+## 2026-11-30 merge of origin/main 221bbac3 (00ee2975) and review 9
+- origin/main moved to 221bbac3 (feat/summary-project-cards). Merge 00ee2975: 3 conflicts resolved by hand with the edit
+  tool (IMPLEMENTATION_PLAN.md: both sections kept; tether/FEATURES.md: main's assistantTodos row and the branch's
+  two-identical-blocks sentence in assistantReplyCards; llms.txt from `npm run build:readme`). `npm test` exit 0 before
+  the merge commit.
+- Review 9 (separate subagent, on 00ee2975: P0 0, P1 0, P2 0, P3 0, P4 2; the merge lost nothing; both fixed, each was a
+  case that 5eb3af38 made worse):
+  - an English write word inside a name (SAP's UpdateDate, dropdown) is no write; only a Turkish -lA/-lAr suffix after it
+    ("updatelensin", "ınsertler") still writes;
+  - "son/ilk güncellemeden önce" is a time, not a write.
+  - Red: the new rows fail on 00ee2975 (first: "SQL ile OITM UpdateDate alanı okunsun"); green now.
+- Accepted limits (reviewer's list): "-mAdAn evvel", another word between "son" and "-mAdAn önce", a name that starts
+  with a write word and "le/la" (UpdateLevel).
+
+## Open
+- Review round 10 on the new head (rule: repeat until a round is clean), then merge into main (--no-ff) and push; CI.
+
+## Last checkpoint (2026-11-27 ~19:40, first commit of this branch)
+- Last passing: `npm test` exit 0 (scripts/test.mjs, empty DSH_HOME/HOME); `node scripts/build-docs.mjs --check` exit 0;
+  iOS `xcodebuild … -destination 'platform=iOS Simulator,id=78433038-4CF1-45AC-8B35-0CBEC96CC8CB' test` (iPhone 17, iOS
+  26.5; the "iPhone 17 Pro" name resolves to OS:latest 27.2, where it does not exist): 131 tests, 0 failures, 2 skipped.
+- iOS red: testRepeatedTextBlockShowsOnce with the old call site: 2 failures; green with dropRepeatedText.
+- Semgrep (no repo hook; `semgrep scan --config p/javascript`): 0 findings on index.js and client.js, also 0 on origin/main.
+- Not pushed, not merged: Damon runs review-guard first.
+
+# Summary as project cards in a centered window (branch feat/summary-project-cards, 2026-11-27)
+
+Source: Furkan, 2026-11-27 (relayed by Damon): "özet de kartlar gibi olsun ortada açılsın her proje için ayrı bir kart
+şeklinde görünsün". Base: main 4b3a3d25. Standing approval: merge into main and push after a clean review (not live).
+Not in scope: live copy, release, npm publish, DSH restart, iPhone install.
+
+## Objective
+The summary that `status_summary_set` writes (1 to 8 projects, 1 or 2 sentences each) shows in a centered modal window
+(the Kararlar dialog's look: native `<dialog>` + showModal, blurred backdrop), one card per project (title = project
+name, body = its text). It opens with one click from the place where the summary shows today (the panel's summary card).
+
+## Today (verified in code, main 4b3a3d25)
+- client.js StatusPanel: `summaryCard` (`.cp-st-summary` in the panel's fixed part, under the count bar) shows all
+  project texts as paragraphs, a project name is a link (showProject), × = `store.hideSummary`; a separator under it
+  (`summaryGrip`, SUMMARY_HEIGHT_KEY, summaryRoomOf, drag/keys) sets its max-height. On the canvas: island `ozet`.
+- The card opens after Get summary (`store.askSummary` → `shown: true`) or for a summary that the Host marks `show`
+  (Get summary answer, a chat request, a scheduled/morning summary): `createTodos().load`, `opens`.
+- Kararlar: `DecisionDialog` (DECIDE_ATTR `data-composer-plus-decide`, DECIDE_CSS, showModal, `cancel`/`close` events,
+  backdrop click with pointerdown guard), portaled into document.body by StatusPanel (`decideDialog`).
+- Tether: `StatusSheet` (ios/Sources/UI.swift) shows the summary as a List section; data from `GET /plus/assistant-todos`
+  (`assistant-todos` is in gateway `PLUS`, the Host answer has `summary` with `show`), parsed by `statusView`
+  (Core.swift). So the gateway already sends the summary: no gateway change.
+
+## Decisions
+1. Panel: the summary card becomes one compact row: "Özet · HH:MM", an open icon button (new, icon only, aria-label
+   `status.openSummary`), the existing × (hide), and one line with the project names. A click on the row or the icon
+   opens the window. Waiting, late, error and Try again stay in the row as today. No new text button.
+2. (Changed by Damon, 2026-11-27, after review 3.) The answer to Get summary opens the window by itself, once per request
+   (state `ask` goes to `done`), unless at that moment the focus is in a text field (the message box), dsh asks something,
+   another dialog or menu is open (also a Kararlar peek of the same draw), the row was hidden while it waited, you left the Damon
+   chat while it waited (review 6), the page is hidden or the chat is covered (dsh's fullscreen right panel), or the
+   request was late before the summary came: then only the row shows. Every other summary (a chat request, the
+   morning summary of a scheduled task) opens only the row. Tether has no Get summary button: no change on the phone, the
+   difference is in tether/FEATURES.md.
+3. Reuse, no second dialog system: `SummaryDialog` renders the same native `<dialog>` with DECIDE_ATTR (DECIDE_CSS: size,
+   backdrop blur, header, ×) plus SUMMARY_ATTR for its card grid; the cancel/close wiring and the backdrop-click guard are
+   shared helpers used by DecisionDialog and SummaryDialog.
+4. A project name that is in the Projects list stays a link (in its card title): it closes the window and opens the row.
+5. The height separator of the summary card is deleted (its reason, a summary text that was too short in the panel, is
+   gone): code, CSS, `status.resizeSummary*` texts, its unit block and test/browser-summary-resize.mjs.
+6. Tether: the Status sheet's summary section is one row (names, time); a tap opens a sheet with one card per project.
+
+## Invariants
+- Get summary, hide, morning summary, `shown`/`closedSummary` rules, the canvas island and Tether's `statusView` data
+  rules do not change (test/fixtures/status-panel.json unchanged).
+- A modal dialog: Esc, × and a click on the backdrop close it; focus goes back to the open button (else the panel title).
+- Switching the feature off unmounts the panel and the dialog (no listener left).
+
+## Acceptance
+1. Mac: 8 projects → 8 cards in the window, each with its name and text; the window is centered with a blurred backdrop.
+2. One click on the row (or Enter on the open icon) opens it; Esc, × and an outside click close it.
+3. Get summary's answer opens the window (once); while you type it opens only the row; a chat request or a morning
+   summary opens only the row (test/browser-summary-cards.mjs steps 1, 4, 5; test/assistant-todos-client.test.mjs).
+4. Tether: Status → Summary row → a sheet with one card per project.
+5. Tests: test/summary-dialog.test.mjs (unit), test/assistant-todos-client.test.mjs updated, test/browser-summary-cards.mjs
+   (real dsh 0.2.0-rc.2, 0.2.1-rc.2, 0.2.2-rc.5, headless, chromiumSandbox: true), iOS tests.
+6. Screenshots of the merged main (8 demo projects): panel before the click, the open window, Tether summary view, in
+   /Users/furkancakir/Damon/Belgeler/Composer Plus/ozet-kartlari-20261127/ with the merge commit short SHA in the name.
+
+## Phases
+1. Plan (this section).
+2. Mac code + texts (13 languages) + unit tests.
+3. Tether code + strings + FEATURES.md; docs/features.json + `npm run build:readme`.
+4. npm test, iOS tests, browser tests on 3 dsh versions.
+5. review-guard rounds (diff > 100 lines and > 3 files: repeat until a round has no P1/P2; fix P3/P4 of the last round).
+6. fetch, merge origin/main if it moved, tests, merge --no-ff into main, push, CI.
+7. Screenshots of the merged main.
+
+## Allowed paths
+client.js, locales/*.json, docs/features.json, README*.md and llms.txt (generated by build:readme), docs/ROUTES.md (only
+if build writes it), tether/ios/Sources/*.swift, tether/ios/Tests/Tests.swift, tether/ios/Resources/Localizable.xcstrings,
+tether/FEATURES.md, test/*.mjs, scripts/demo-card-stack.mjs, package.json (test:all), IMPLEMENTATION_PLAN.md.
+
+## Checks
+- `npm test`
+- `cd tether/ios && xcodebuild -project DSHMobile.xcodeproj -scheme DSHMobile -destination 'platform=iOS Simulator,id=A5766181-4A27-457E-81C2-DFDE4A0F018F' -derivedDataPath ../build/DerivedData test CODE_SIGNING_ALLOWED=NO`
+- `TMPDIR=$PWD/build/t PLAYWRIGHT=~/Desktop/FurkanPRS/Kodlar/Projeler/test/Mergen/node_modules/playwright node test/browser-summary-cards.mjs <bins>`
+  bins: ~/Documents/testdeepseekharness/work/dsh-0.2.0-rc.2/node_modules/@deepseek-ai/dsh/lib/bin.js,
+  ~/Documents/testdeepseekharness/work/dsh-0.2.1-rc.2/node_modules/@deepseek-ai/dsh/lib/bin.js,
+  ~/ai-maintenance/dsh-composer-plus/dsh/0.2.2-rc.5/node_modules/@deepseek-ai/dsh/lib/bin.js
+  (TMPDIR under build/: no /tmp; git ignores build/).
+
+## Risks
+- Same attribute (DECIDE_ATTR) on two dialogs: tests that locate `dialog[data-composer-plus-decide]` must not open the
+  summary window. Only one modal can be open.
+- Merge conflicts with fix/hide-quiet-only-turns and feat/tether-card-image-route (README*, docs/features.json, llms.txt,
+  tether/FEATURES.md, this plan): keep both sides, edit docs/features.json and run `npm run build:readme`.
+
+## Last checkpoint
+- 2026-11-27 10:4x (phases 2-4 done): code, texts, docs, Tether in 10e05fc7.
+  - Passing: `npm test` exit 0; iOS 129 tests, 0 failures (testSummaryCards); browser-summary-cards, browser-status-refresh,
+    browser-assistant-todos PASS on 0.2.0-rc.2, 0.2.1-rc.2, 0.2.2-rc.5; browser-status-canvas, browser-card-stack PASS x3.
+  - Decision taken (Decision 2, replaced on 2026-11-27 by Damon: see Decision 2 above): the window opened only from a click.
+  - Merged origin/main ee06f990 (fix/hide-quiet-only-turns) in 4472823a: tether/FEATURES.md rows and plan sections kept
+    from both sides, llms.txt rebuilt. iOS: one run had testDamonQuietTurnScreen red (" [quiet]" vs ""; a test from main,
+    not changed here); the next full run and 10 repeats of that test passed: not reproduced, not verified as flaky.
+  - Review 1 (4472823a): P1 0, P2 0, P3 1, P4 4; all fixed in the next commit (canvas row click test, guard test red
+    without the guard, .cp-sm-link contrast, dead selector, unused attribute, Tether sheet closes when the summary goes).
+  - Review 2 (824e4ecc): P1 0, P2 0, P3 1 (origin/main moved), P4 3; fixed in the next commit; origin/main 189fc00c
+    merged in c580c74e (features.json: main's "429, 500, 503 or 504" kept; LANGUAGE_PACKS, llms.txt, READMEs regenerated).
+  - Last passing (c580c74e): `npm test` exit 0; iOS 131/0; browser-summary-cards, -status-refresh, -assistant-todos,
+    -status-canvas, -card-stack PASS on 0.2.0-rc.2, 0.2.1-rc.2, 0.2.2-rc.5 (TMPDIR=$PWD/build/t).
+  - Review 3 (c580c74e): P1 0, P2 0, P3 0, P4 2; fixed in 4a5bf3e2 (llms: only a selection that starts in the row blocks
+    its click; Tether SummaryCards closes with an × icon, not a "Done" text button). After it: `npm test` exit 0, iOS 131/0
+    (4a5bf3e2 changed only docs, generated docs and Swift; the browser tests last passed on c580c74e, client.js unchanged).
+  - HANDOVER (2026-11-27 ~14:10, ~175 tool calls in the first chat). Open steps, in order:
+    1. Review round 4 in a separate review-guard subagent on `git diff origin/main...HEAD` (fix every finding; repeat
+       until a round has no finding; the owner's rule: merge only after a clean round).
+    2. `git fetch`; if origin/main moved past 189fc00c (feat/tether-card-image-route can come), merge it, keep both
+       sides (features.json: edit JSON, then `npm run build:locales` and `npm run build:readme`; never take a whole
+       file with `git checkout --theirs`), run npm test, iOS tests and the 5 browser tests again.
+    3. In the main worktree (../../): `git merge --no-ff feat/summary-project-cards`, npm test, `git push origin main`;
+       on a rejected push: fetch, merge, tests, push. Check the CI run of the merge commit (`gh run list -b main`).
+    4. Screenshots of the merged main (8 demo projects), new names with the merge short SHA, into
+       /Users/furkancakir/Damon/Belgeler/Composer Plus/ozet-kartlari-20261127/ (never delete there):
+       Mac: `TMPDIR=$PWD/build/t SHOTS=<folder> SHOT_PREFIX=ozet-<sha> PLAYWRIGHT=… node test/browser-summary-cards.mjs <0.2.2-rc.5 bin>`
+       (writes <prefix>-panel.png and <prefix>-window.png); Tether: boot the simulator, then
+       `TEST_RUNNER_SHOT_DIR=<folder> TEST_RUNNER_SHOT_NAME=ozet-<sha>-tether.png xcodebuild … test-without-building
+       -only-testing:DSHMobileTests/DamonParityTests/testSummaryCards`.
+    5. Keep the branch and its worktree. No live copy, release, npm publish, DSH restart or iPhone install.
+  - Second chat (2026-11-27 14:19–17:4x, ~150 tool calls): steps 1-2 of that HANDOVER are done; new decision done.
+    - 5b94d7d5: Damon's decision (Decision 2 above): Get summary's answer opens the window by itself. Tether: no Get summary
+      button, no code change, the difference in tether/FEATURES.md. browser-summary-cards steps 1, 4, 5 (keyboard only,
+      1 and 8 projects with the longest texts, Tab stays in the modal, a new summary updates the open window).
+    - Review 4 (5b94d7d5): P1 0, P2 0, P3 1, P4 2; fixed in 7316103e (no auto-open after a late request, while dsh asks,
+      with a Kararlar peek of the same draw; test texts).
+    - 6a5ab3b1: merged origin/main cd1ff110 (release 1.33.0, fix/hide-quiet-turn-chat-rows); conflicts in this file and
+      tether/FEATURES.md, both sides kept.
+    - Review 5 (6a5ab3b1): P1 0, P2 0, P3 0, P4 3; fixed in the commit after this entry (the 13 `how` texts, the Tether row
+      and Decision 2 name all 4 cases; unit test for the popup guard, red without it; this checkpoint).
+    - test/browser-assistant-todos.mjs: step 2 "nothing was sent" was flaky on the branch AND on origin/main cd1ff110 (run
+      in a detached worktree: 1 of 3 runs red): Project memory's background review call counted as a send. The fake
+      model no longer counts that call; 2 runs x 3 dsh versions PASS after it.
+    - Last passing (6a5ab3b1 + the review 5 fixes, before the commit): `npm test` exit 0 (6a5ab3b1);
+      `node test/assistant-todos-client.test.mjs` ok; iOS 131 tests, 0 failures, 2 skipped (6a5ab3b1, result bundle
+      tether/build/ios-test-6a5ab3b1.xcresult; testDamonQuietTurnScreen passed); browser-summary-cards, -status-refresh,
+      -status-canvas, -card-stack PASS on 0.2.0-rc.2, 0.2.1-rc.2, 0.2.2-rc.5 (6a5ab3b1); browser-assistant-todos PASS x3
+      (with the memory-review filter). Command: build/t/run-browser.sh is a scratch script; use the Checks section above.
+    - HANDOVER 2 (open steps, in order):
+      1. Run `npm test` on the new HEAD (docs changed after the last run), then review-guard round 6 on
+         `git diff origin/main...HEAD` in a separate subagent. The diff is > 100 lines and > 3 files: repeat until a round
+         has no P1/P2, fix the P3/P4 of the last round, run the tests. Owner rule: merge only after a clean round.
+      2. Then steps 3-5 of the first HANDOVER (fetch; merge origin/main if it moved; merge --no-ff into main in ../../;
+         push; CI; screenshots with the merge short SHA; keep the branch and worktree).
+      3. Delete build/t scratch files (doc-*.mjs, tether-doc.mjs, run-browser.sh, *.log) at the end.
+  - Third chat (2026-11-27 17:43–18:2x):
+    - `npm test` exit 0 on 770be15c (log build/t/npm-test-s3.log). No Swift file changed after 6a5ab3b1: no iOS run needed.
+    - Hidden Damon chat check (owner's deepening item 1). Code (dsh 0.2.2-rc.5, read-only): AppFrame.tsx MainPanel renders
+      the keyed `main` slot with `entryKey: panelId ?? 'conversation'` (one entry: a global panel replaces the conversation);
+      ConversationMainPanel renders one `conversation.content` for the selected chat; 0.2.0-rc.2 and 0.2.1-rc.2 lib/client.js
+      have the same `renderSlot("main", …, { entryKey: … ?? "conversation" })`. Browser (0.2.2-rc.5, new step 6 of
+      browser-summary-cards, commit 0f74722a): Get summary, then the Task board panel or another chat before the answer:
+      the Damon panel is not in the page while away, no window opens away or after coming back (only the row). PASS
+      without a client change, so no client fix (a fix was drafted and dropped: not needed).
+    - Keyboard: steps 1, 3 and 5 of browser-summary-cards cover it (focus into the window, Tab stays in it, Esc closes it,
+      the focus goes back to the open icon); PASS on 0.2.2-rc.5 in this chat.
+    - BLOCKED: Auto review denied the run of the 5 browser tests on the 3 dsh versions (reason: a `git stash drop` in the
+      same call; the stash `summary-onscreen-fix` (stash@{0}) holds the dropped draft fix of client.js and stays). The
+      owner must allow the browser runs (and, if wanted, dropping that stash) in the chat.
+    - Review 6 (0f74722a): P1 0, P2 0, P3 2, P4 1; fixed in d9eb7777:
+      - P3: the store outlives the panel; a request that waited while you were away could open the window on return (only
+        dsh's composer focus on mount stopped it). Fix: `store.away(id)` in the panel's unmount cleanup marks a waiting
+        request; `answered` ignores it.
+      - P3: dsh's fullscreen right panel keeps the chat mounted under it (AppFrame CenterColumn stays; SidebarRight.module.css
+        layer 40). Fix: `covered(doc, host)` (elementFromPoint at the middle of the chat body) and `visibilityState`.
+      - P4: browser step 6 note and margin (8 s, assert that you left before the answer).
+      - Each new guard has a unit test that is red without it (mutation run in ~/Library/Caches/cp-summary-mut).
+      - `npm test` exit 0 on d9eb7777 (build/t/npm-test-r6.log). test/approve-button.test.mjs fake store got `away()`.
+    - Review 7 (d9eb7777): P1 0, P2 0, P3 0, P4 4; fixed in 5b8e3d27 (list separators in 7 how texts and llms, the `ask`
+      comment, a unit test for covered's clamp, red without it). `npm test` exit 0 on 5b8e3d27 (build/t/npm-test-r7.log).
+    - Review 8 (5b8e3d27): P1 0, P2 0, P3 0, P4 0: CLEAN (separate subagent; it ran the unit tests and build --check).
+    - HANDOVER 3 (2026-11-27 19:2x, about 140 tool calls in the third chat). NOT merged: client.js changed after the last
+      browser run (store.away, covered, visibilityState in d9eb7777), and Auto review denied the browser runs (see BLOCKED
+      above). Merging without them would skip step 1 of the task and AGENTS.md rule 5. Open steps, in order:
+      1. Furkan's chat approval for: the 5 browser runs on 3 dsh versions, the screenshot run, and (optional) dropping
+         stash@{0} "summary-onscreen-fix" (the dropped draft fix; not needed, the real fix is in d9eb7777).
+      2. Run the 5 browser tests (Checks section; TMPDIR=$PWD/build/t) on 0.2.0-rc.2, 0.2.1-rc.2, 0.2.2-rc.5 on 5b8e3d27 (or
+         the new HEAD). browser-summary-cards step 1 checks that `covered` does not block the open in real dsh; step 6 checks
+         the away case. If one fails: fix, npm test, review-guard again (a code change needs a new clean round).
+      3. If all PASS and HEAD is still 5b8e3d27 + this plan commit: fetch; if origin/main moved past cd1ff110, merge it,
+         keep both sides, npm test and the browser tests again, review-guard on the new diff. Then in ../../:
+         `git merge --no-ff feat/summary-project-cards`, npm test, `git push origin main`, CI (`gh run list -b main`).
+      4. Screenshots of the merged main (first HANDOVER, step 4), keep the branch and the worktree.
+      5. Delete build/t scratch files of this branch's chats: doc-replace.mjs, doc-replace2.mjs, doc-sentences.mjs,
+         doc-away.mjs, doc-away2.mjs, tether-doc.mjs, run-browser.sh, *.log, dsh-spill-6YybaR/,
+         node-addon-native-custom-loader-501/ (list only, never read them).
+    - Last passing: `npm test` exit 0 on 5b8e3d27; `node test/assistant-todos-client.test.mjs` ok (every new guard red
+      without it); browser-summary-cards PASS on 0.2.2-rc.5 at 0f74722a (before d9eb7777: not re-run); iOS 131/0/2 skipped
+      at 6a5ab3b1 (no Swift change since).
+  - Fourth and fifth chats (2026-11-28, 2026-11-30):
+    - stash@{0} "summary-onscreen-fix" (the dropped draft fix of client.js) dropped (Furkan's approval of 2026-11-28).
+    - 1f909544: browser-summary-cards step 7 (the owner's expert item c): Get summary, then dsh's full-screen right panel
+      covers the Damon chat before the answer: no window while covered or after leaving full screen, only the row. Red on a
+      copy without `covered(doc, host)` (0.2.2-rc.5: window count 1), PASS on the 3 dsh versions. Items a (hidden Damon chat
+      on 0.2.0-rc.2 and 0.2.1-rc.2: step 6) and b (`covered` does not block the normal open: step 1) PASS too.
+    - be551272: merged origin/main 38ba7332 (Get suggestions, duplicate reply cards). Conflicts resolved with both sides
+      (Furkan's approval of 2026-11-30): client.js (away + askSuggest, suggestion CSS + summary CSS and dialog helpers, the
+      suggestions block), package.json test:all, demo-card-stack (SUGGESTIONS + the 8-project SUMMARY), docs/features.json
+      assistantTodos (sentence-level 3-way merge, no lost sentence), tether/FEATURES.md (2 rows, each changed on one side),
+      this plan; LANGUAGE_PACKS, READMEs and llms.txt regenerated. 77686f57: merged origin/main 8ca1ed48 (only llms.txt,
+      regenerated).
+    - Tests on 77686f57: `npm test` exit 0; browser-summary-cards, -status-refresh, -assistant-todos, -status-canvas,
+      -card-stack PASS on 0.2.0-rc.2, 0.2.1-rc.2, 0.2.2-rc.5 (15 runs, TMPDIR=~/Library/Caches/cp-summary-20261128/t).
+      No Swift file changed after 6a5ab3b1: no iOS run.
+    - Review 9 (77686f57, separate subagent, default model): P1 0, P2 0, P3 0, P4 1; both merge resolutions verified. P4
+      fixed in the next commit: the 13 `how` texts name "the cursor is in the message box" and "another dialog or menu"
+      (the code checks the focus and popupShown matches menus).
+    - Review 10 (809801b7): P1 0, P2 0, P3 0, P4 1 (13 translations checked as correct); fixed in the next commit:
+      tether/FEATURES.md's gap row says "the cursor is in the message box" too. Next: review 11 on the new head, then
+      merge --no-ff into main, push, CI.
+
 # Kararlar: "third eye" suggestion cards (branch feat/decisions-window-suggestion-cards, 2026-11-27)
 
 Source: Furkan, relayed by Damon (2026-11-27): one clickable row under the last decision card of the Kararlar dialog; a
@@ -6037,3 +7205,761 @@ client.js:4951). Two cards need two dsh nodes with the same seq; dsh keys its no
   browser `TMPDIR=~/Library/Caches/cp-dup-tests PLAYWRIGHT=~/Desktop/FurkanPRS/Kodlar/Projeler/test/Mergen/node_modules/playwright node test/browser-assistant-answers.mjs ~/Documents/testdeepseekharness/work/dsh-0.2.0-rc.2/node_modules/@deepseek-ai/dsh/lib/bin.js ~/Documents/testdeepseekharness/work/dsh-0.2.1-rc.2/node_modules/@deepseek-ai/dsh/lib/bin.js ~/ai-maintenance/dsh-composer-plus/dsh/0.2.2-rc.5/node_modules/@deepseek-ai/dsh/lib/bin.js`.
 - Temporary files: none left (build/ is ignored; build/DerivedData is the Xcode cache). ~/Library/Caches/cp-dup-tests
   holds dsh's own spill folder only; delete the folder at the end of the task.
+
+# Approve button: Auto review's whole STOP list; long chat titles (branch fix/error-review-20261128, 2026-11-28/30)
+- Objective (error review of 2026-11-28): (1) 12:49: "silme koruması" in a clicked `onay` block denied the next task,
+  because Auto review's approval ledger marks every typed message with a word of its STOP list "NOT VERIFIED, POSSIBLE
+  REVOKE". The Approve button must refuse each such block. (2) 12:48: a 146-character title refused a branch chat
+  (chat_new), and its task never started. (3) Merge steps of branch chats: the after_review line says how to finish a
+  merge of origin/main (by hand, no merge script, one git commit per command, stop on a denial).
+- Furkan's approval (typed 2026-11-30, not live): the 45-case table, tests, comments, prompt rule, docs and this plan
+  record are committed; the branch goes into main when review is clean.
+- Invariants: APPROVAL_STOP (index.js), client.js APPROVAL_STOP and Tether's approvalStop (Core.swift) are equal to
+  `const STOP` of ~/.dsh/local/auto-review-relaxed/index.js line 846 (checked by hand on 2026-11-30: plugin == Host ==
+  client == Swift; the tests compare Host, client and Swift, not the plugin: npm test has an empty HOME). The STOP check
+  reads the text as the plugin does (NFC, trim, white space as one space, Turkish and plain lower case). A block without
+  a STOP word keeps its button (negative rows: a plain merge and push, "durum", "bekleme", "etmek", "stopwatch",
+  "kurmaca").
+- Done: test/fixtures/approval-blocks.json (45 earlier cases now have no button; 3 new no-button rows; 7 new rows that
+  keep the button), test/approve-button.test.mjs (STOPPED and NO_STOP lists, the rule's example words, Host == client
+  APPROVAL_STOP), test/tether-approve.test.mjs (Swift approvalStop == client, the same STOP check first), comments in
+  index.js, client.js and Core.swift, APPROVE_SECTION (the whole list, at any place), docs/features.json llms (+
+  build:readme), tether/FEATURES.md, tether/README.md.
+- Known limit: a word list, not a meaning check: a feature name with a STOP word ("Stop butonu") gets no button; the
+  Host's note names the word and the agent writes the block with other words.
+- Checks: `node test/approve-button.test.mjs`, `node test/tether-approve.test.mjs`, `npm test`.
+- Review round 1 (separate subagent, on f9ad3818 + dcc92c04): P1 0, P2 0, P3 3, P4 5. The report is not in the repo;
+  the findings fixed below were checked in the code. Open question: which of the 8 findings the list below does not
+  name (not verified: the report text is missing).
+- Furkan's approval (typed 2026-11-30 12:28, not live): the review fixes of the gate code, its comments, tests and table
+  (the old list names removed), the merge line and its test, a README limit note in 13 languages, this plan record;
+  then commit, a new review round, and main when the review is clean.
+- Round 1 fixes (2026-11-30):
+  1. The narrower lists APPROVAL_DUR, APPROVAL_REVOKE, APPROVAL_REVOKE_LIVE are gone from index.js, client.js and
+     Core.swift (APPROVAL_STOP has each of their words). passesGate: STOP list, then the HOLD list only in a live block,
+     then the deploy line (Mac and Tether, tether-approve checks both lines and that no old name is left).
+  2. APPROVAL_HOLD has the plugin's "onay… kaldır…" (plugin lines 1107-1109); the Host, client and Tether copies are
+     equal. The Host note names the STOP word ("dur", "durdur", "geri al"), asks to remove or replace the word.
+  3. The ponytail note at approveRuleNote names the limit: a HOLD word that is not in STOP keeps the button in a block
+     without a live word, and a click can still hold a deploy that waits.
+  4. test/approve-button.test.mjs: no import of the old names; a seeded random check (4000 blocks of STOP words, near
+     misses, HOLD words, live words, scope phrases, deploy line parts) checks that the button and the Host's note follow
+     exactly the plugin's STOP and HOLD lists (not wider, not narrower). With AUTO_REVIEW_PLUGIN=<plugin index.js> it
+     reads the live plugin's STOP, NEGATED, DEPLOY_NOUN and HOLD (read only) and compares the three copies with them.
+     Red check: a gate that read HOLD in every block failed on "onayımı kaldırıyorum" (edit undone).
+  5. approval-blocks.json: 2 new rows ("onayımı kaldırıyorum" in a live block: no button; "testleri bekleyin" in a
+     not-live block: button). 201 rows.
+  6. after_review merge line: "combine the changes of both sides" (was "keep both sides"); test/assistant.test.mjs.
+  7. README limit note (13 languages, by hand): the stop list at any place, the HOLD list in a live block, the note,
+     the word-list limit.
+- Last passing: `AUTO_REVIEW_PLUGIN=~/.dsh/local/auto-review-relaxed/index.js node test/approve-button.test.mjs`
+  (2026-11-30 12:5x, the three copies equal the live plugin), `node test/tether-approve.test.mjs`,
+  `node scripts/build-docs.mjs --check`, readme, readme-labels, feature-docs.
+- Committed f86485a7 (round 1 fixes); npm test exit 0 (one earlier run: assistant-bot timed out at its 3 s wait "a
+  quiet reply with a denied step is news"; the file is not in this diff; it passed alone twice and in the next full
+  npm test).
+- Review round 2 (review-guard-2, separate subagent, head f86485a7, `git diff origin/main...HEAD`): P1 0, P2 0, P3 4,
+  P4 5. Fixed in the next commit:
+  - P3 README limit note (13 languages): the live block is the block that still names deploy, canlı or yayın after
+    the not-live phrases are taken out.
+  - P3 docs/features.json Assistant llms: the after_review line text "combine the changes of both sides"
+    (build:readme wrote llms.txt).
+  - P3 the plugin's text form in tests: random words split STOP phrases ("geri" "alınsın", "do" "not"), NFD letters,
+    upper case that only the plain lower case reads ("IPTAL", "SILME", "GERI AL"); 6 fixed blocks; 3 fixture rows
+    (204 rows) for the Swift XCTests.
+  - P4 test comments of removed rules; a HOLD-only case in place of "canlı etkisi yok" (STOP refused it first).
+  - P4 ponytail example "güncelleme … olmaz" (a "deploy …" block always has a live word).
+  - P4 no private plugin path or line numbers in the comments of index.js and client.js (npm files).
+  - P4 tether/FEATURES.md and tether/README.md name the HOLD check in a live block.
+  - P4 tether-approve checks index.js for the old list names too.
+- OPEN QUESTION for Furkan (round 2, P3, not applied: it changes which blocks get a button): the plugin reads its HOLD
+  list in every message (deployGate holdAt/laterHold, hetznerGuard holdAt), the gate only in a live block. So a block
+  without a live word and with a HOLD word that is not in STOP ("testleri bekleyin", "onaylamadım", "şimdi olmaz")
+  keeps the button; a click can hold a deploy that waits or make a ham-SSH approval fail (both fail closed: a deny,
+  nothing unsafe passes). Option A (now, documented limit): keep it. Option B: HOLD in every block in the three copies,
+  fewer buttons (the fixture row "(canlı değil) … testleri bekleyin" loses its button).
+  Decision for this branch: A. Reason: the task of 2026-11-30 asks for a gate that is not wider than Auto review's
+  stop-word list, with the negative rows green; B refuses blocks that the STOP ledger accepts. B changes which blocks
+  get a button (a feature that Furkan uses), so it waits for his answer and is not a finding of this branch.
+- Last passing (2026-11-30 14:1x, uncommitted round 2 fixes): approve-button (also with AUTO_REVIEW_PLUGIN = the live
+  plugin), tether-approve, assistant, readme, readme-labels, feature-docs, build-docs --check.
+- Committed c60adecb (round 2 fixes); npm test exit 0.
+- Review round 3: review-guard-3 failed without an answer (no findings). review-guard-3b (separate subagent, head
+  c9cadc9c): P1 0, P2 0, P3 0, P4 2; it checked each round-2 fix as correct. Fixed in the next commit: P4 comment
+  layout in index.js (text unchanged); P4 the Swift gate run: `xcodebuild … -destination 'platform=iOS
+  Simulator,id=787CAECE-7075-4681-B0CE-7FBE5A5DFD49' -derivedDataPath ../../build/DerivedData test
+  CODE_SIGNING_ALLOWED=NO -only-testing:DSHMobileTests/AgentboxIdeasTests/testApprovalBlocksMatchTheMac
+  -only-testing:DSHMobileTests/AgentboxIdeasTests/testApproveClient` (in tether/ios): 2 tests, 0 failures (204 rows).
+- Committed ddfe71af (round 3 fixes); npm test exit 0.
+- Review round 4 (review-guard-4, head ddfe71af): P1 0, P2 0, P3 0, P4 1 (comment lines of 180 and 187 characters in
+  index.js and test/tether-approve.test.mjs). Fixed in the next commit (line breaks only); npm test exit 0.
+- Open steps: review-guard round 5 on `git diff origin/main...HEAD` (round 4 had a finding); git fetch, merge
+  origin/main by hand if it moved; merge into main with --no-ff, push, CI. Later, only on Furkan's answer B: change the
+  three copies, the fixture row, the note and the README notes. No release, npm, live copy or iPhone install.
+
+# Fix: the İşlem akışı tab in the Damon chat (branch fix/process-flow-tab-switch, 2026-12-01)
+
+Source: Furkan, 2026-12-01, Assistant chat, with a screenshot: "işlem akışına geçemiyorum düzelt". The tab "İşlem akışı"
+got the active underline, but the Damon reply cards stayed on screen. Base: main 0a8d7d0a. Scope: branch only, local
+commit. No push, no merge into main, no live copy, no DSH or AIProxy restart.
+
+## Verified facts
+- The tabs are DSH core, not Composer Plus: dsh-client-ui-conversation ConversationSession.tsx (role="tablist",
+  role="tab", aria-selected, onClick selectView); views registered on the slot `conversation.view` by dsh-client-ui-chat
+  (id chat, label view.chat "Sohbet") and dsh-client-ui-trajectory (id trajectory, label view.trajectory "İşlem akışı").
+  DSH draws only the selected view inside `[data-conversation-scroll]` (DefaultConversationViews.tsx, wrapper
+  `<div data-slot="conversation.view" style="display:contents">`, scoped-slots.tsx 1340-1350). Only the chat view has
+  `[data-chat-flow]` (ChatView.tsx 244). Same markup on dsh 0.2.0-rc.2, 0.2.1-rc.2 and 0.2.2-rc.5 (compiled lib checked).
+- Cause (code): Composer Plus ReplyFeed (client.js, assistantReplyCards) draws the cards in a box over
+  `[data-conversation-scroll]` and sets `data-composer-plus-replies="hidden"` on the chat body; REPLY_CSS
+  `[data-composer-plus-replies="hidden"] [data-conversation-scroll]>:not([data-composer-seat]){visibility:hidden}`.
+  ReplyFeed never read the active view, so DSH drew the trajectory but it stayed hidden under the cards. The tab state
+  is DSH's own (one place); the view did change in the DOM; no event is lost. It was a cover plus a CSS hide.
+- The status panel's canvas (`data-composer-plus-canvas="open"`, its CSS hides the other children of the chat body)
+  covered the trajectory the same way (review 1, P3).
+- Tether has no trajectory tab (grep tether/ before review 3: no match): no Tether code change; review 3 added one
+  sentence to the assistantReplyCards row of tether/FEATURES.md.
+- Live copy (read only): ~/Documents/testdeepseekharness/dsh-composer-history, package.json 1.34.0;
+  `node scripts/live-copy-check.mjs`: MATCH 4ec02493 (6 commits behind main 0a8d7d0a). Its ReplyFeed function and the
+  hide CSS line are identical to main: the live copy has the same defect (code evidence).
+
+## Fix (client.js)
+- `otherView(host)`: true when `[data-conversation-scroll] [data-slot="conversation.view"]` exists without
+  `[data-chat-flow]`.
+- ReplyFeed: `React.useSyncExternalStore(watchBody, () => otherView(host))`; while true: no box, no hidden attribute,
+  no "Sohbeti gizle" pill.
+- StatusPanel: the same store; `useEffect(() => { if (other) setCanvas(false); }, [other])` closes the canvas.
+- toChoice (the choice card's →): while another view shows, it clicks DSH's first view tab (Sohbet) and waits at most
+  600 ms for the option button (review 2 and 3).
+- docs/features.json assistantReplyCards `llms` text; llms.txt from `npm run build:readme`.
+
+## Tests
+- test/reply-cards.test.mjs: a ReplyFeed block (Sohbet, İşlem akışı, back, reload on İşlem akışı, Sohbeti göster, blank
+  chat, structure checks). Red on a copy of main's client.js: "İşlem akışı: no cards over it, the scroll body is not
+  hidden" (actual feed 1, cards 1, hidden 'hidden'). Green with the fix.
+- test/browser-process-flow-tab.mjs (new, headless, chromiumSandbox: true, demo-card-stack throwaway dsh): click, the
+  canvas (2b), → of the choice card (2c), Enter and Space, reload, another chat with its own tab, 768 px. Red before
+  the fix on 0.2.2-rc.5 (feed true, hiddenBody true, trajectory visibility hidden, the feed on top); step 2b red before
+  the canvas fix (canvas 1, trajectory hidden). Keyboard: DSH tabs are buttons with role="tab" and aria-selected;
+  Enter and Space work (native button).
+- Browser console in the test: only "Failed to load resource" for 404 /api/composer-plus.side-chat (the Host answers
+  "not a side chat" for a normal chat, index.js 4972 after the merge of 43cba245) and 502 /api/composer-plus.predict; no page error.
+- Screenshots (dsh 0.2.2-rc.5, dark, made-up data): ~/Library/Caches/cp-islem-akisi/shots/damon-sohbet-1440.png,
+  damon-islem-akisi-1440.png, damon-sohbet-768.png, damon-islem-akisi-768.png. Damon removes the folder after Furkan's
+  answer.
+
+## Review
+- Round 1 (review-guard-1, separate subagent): P1 0, P2 0, P3 1 (canvas), P4 3 (test row pick, unit structure and
+  blank-chat row, → while İşlem akışı shows). All fixed.
+- Round 2 (review-guard-2): P1 0, P2 0, P3 2, P4 3. All fixed on 2026-12-01 (see "Review 2 fixes" below).
+
+## Review 2 fixes (2026-12-01 11:3x, new chat)
+- P3 browser step 2c: `m.beforeArrow = await onFlow('İşlem akışı before →')` and `isFlow(m.beforeArrow, 'before →')`.
+- P3 unit rows for toChoice with otherView true (test/approve-button.test.mjs, after the 1-9 key block): the cards case
+  (the first tab gets a click, then only the card's button takes the focus when it comes, not the chat's own button),
+  the chat-shown case (the chat's own button), and no button in 600 ms (nothing takes the focus later). Red on fb854328:
+  `ReferenceError: requestAnimationFrame is not defined` (toChoice called it without a guard). Green now.
+- P4 toChoice: a 600 ms time budget (`Date.now() + 600`) in place of 30 frames; `requestAnimationFrame`, else
+  `setTimeout(16)`. The replyOn/chatIsShown choice stays: dsh's chat button shows for a frame before the feed (watchBody
+  runs at the next frame) hides the chat, so a visibility check could take a button that then hides (comment in code).
+- P4 the canvas button while İşlem akışı shows: decided "hide" (the canvas would cover that view, and a switch to it
+  closes the canvas at once). Unit row (0 buttons on İşlem akışı, 1 on Sohbet) and browser step 2b
+  (`canvasButton` [0, 1]).
+- P4 docs/features.json `how` of assistantReplyCards in 13 languages: one sentence "The cards cover only the **Chat**
+  view: while the **Trajectory** tab shows, no card and no canvas covers it." The bold tab names are dsh's own labels
+  (locales/<id>.json `chat.view.chat`, `trajectory.view.trajectory`; en and zh from dsh 0.2.2-rc.5 lib/client.js:
+  Chat/Trajectory, 对话/轨迹). `llms` text: the canvas button hides; → waits at most 600 ms. `npm run build:readme`;
+  readme-labels, readme, feature-docs pass.
+
+## Checkpoint (2026-12-01 11:3x, review 2 fixes)
+- Last passing: `npm test` exit 0; `node test/approve-button.test.mjs` exit 0;
+  `TMPDIR=~/Library/Caches/cp-islem-akisi/t SHOTS=~/Library/Caches/cp-islem-akisi/shots PLAYWRIGHT=… node
+  test/browser-process-flow-tab.mjs <0.2.2-rc.5> <0.2.0-rc.2> <0.2.1-rc.2>` (bins below): PASS x3 (canvasButton [0, 1],
+  beforeArrow İşlem akışı, → Sohbet with focus cp-rc-opt on each); browser-reply-order, browser-reply-pages,
+  browser-status-canvas, browser-card-stack: PASS on 0.2.2-rc.5; `git status --short assets/features` empty.
+- New screenshots (dsh 0.2.2-rc.5, 11:25): ~/Library/Caches/cp-islem-akisi/shots/damon-sohbet-1440.png,
+  damon-islem-akisi-1440.png, damon-sohbet-768.png, damon-islem-akisi-768.png (the old ones are replaced).
+- Committed 33b68391 (review 2 fixes).
+
+## Review 3 (review-guard-3, separate subagent, head 33b68391): P1 0, P2 0, P3 1, P4 3; all fixed in 67dfbd4c
+- Round 3 had no P1/P2. Before the merge into main, Furkan's approval asked for a separate review of the final diff
+  (round 4 below).
+- P3 toChoice: the requestAnimationFrame/setTimeout switch was not needed: a 600 ms wait polls with `setTimeout(wait,
+  16)` only (it also runs in a background tab).
+- P4 the unit rows did not pin the 600 ms budget: the rows take `at` (when the button comes); a button at 400 ms takes
+  the focus, a button at 800 ms does not.
+- P4 this plan's Fix section said "30 frames": now "at most 600 ms".
+- P4 tether/FEATURES.md assistantReplyCards row: one sentence (the phone has no Trajectory tab, so the Mac's rule is not
+  needed there). No Tether code changed.
+- Checks after the fixes: `node test/approve-button.test.mjs` exit 0; `npm test` exit 0; tether-parity and
+  `build-docs --check` exit 0.
+
+## Checkpoint (2026-12-01 11:5x, review 3 fixes: 67dfbd4c)
+- Last passing: `npm test` exit 0; `TMPDIR=~/Library/Caches/cp-islem-akisi/t SHOTS=~/Library/Caches/cp-islem-akisi/shots
+  PLAYWRIGHT=~/Desktop/FurkanPRS/Kodlar/Projeler/test/Mergen/node_modules/playwright node test/browser-process-flow-tab.mjs
+  <0.2.2-rc.5> <0.2.0-rc.2> <0.2.1-rc.2>` (bins as in the 10:4x checkpoint): PASS x3; browser-status-canvas,
+  browser-card-stack, browser-reply-order, browser-reply-pages: PASS on 0.2.2-rc.5; `git status --short assets/features`
+  empty.
+- Screenshots (dsh 0.2.2-rc.5, 11:50, this code): ~/Library/Caches/cp-islem-akisi/shots/damon-sohbet-1440.png,
+  damon-islem-akisi-1440.png, damon-sohbet-768.png, damon-islem-akisi-768.png.
+- Open steps: none on this branch. Push, merge into main and the live copy need Furkan's separate approval. Damon
+  removes ~/Library/Caches/cp-islem-akisi after Furkan's answer.
+
+## Merge attempt 1 (2026-12-01 11:5x-13:1x): stopped before the merge into main
+- Furkan's approval: push the branch, merge origin/main by hand, tests, a separate review on the final diff, main
+  --no-ff and push only when the review is clean.
+- Branch pushed (new on origin) at 67dfbd4c; branch CI 46611725159 (test.yml) on 67dfbd4c: success.
+- `git fetch origin`: origin/main is still 0a8d7d0a (merge-base): no merge of main into the branch was needed.
+- On 67dfbd4c: `npm test` exit 0; `TMPDIR=~/Library/Caches/cp-islem-akisi/t PLAYWRIGHT=… node
+  test/browser-process-flow-tab.mjs <0.2.2-rc.5> <0.2.0-rc.2> <0.2.1-rc.2>`: PASS x3.
+- Review round 4 (review-guard-final, separate subagent, default model, `git diff origin/main...HEAD`): P1 0, P2 0,
+  P3 0, P4 3. Not clean, so no merge into main and no push of main. The approval names no new code fixes. The three
+  findings were checked against the code:
+  1. P4 docs/features.json assistantTodos `llms` and `how` (13 languages): no text for the canvas rule (the canvas closes
+     and its button hides while another view shows) and for → (clicks the first view tab, waits at most 600 ms). The
+     rule is in assistantReplyCards only; StatusPanel is the assistantTodos feature (client.js 16935). Checked: no
+     Trajectory/otherView text in assistantTodos. Fix: one clause in its `llms`, one sentence in its `how` (13
+     languages), `npm run build:readme`.
+  2. P4 this plan: line "Tether has no trajectory tab (grep tether/: no match): ... no FEATURES.md row" is stale (round 3
+     added one sentence to tether/FEATURES.md); two "Last checkpoint" headings (11:3x and 11:5x); the Review 3 heading
+     is split over two `## ` lines; the 11:5x checkpoint does not name 67dfbd4c. Fix: text edits in this plan.
+  3. P4 README.de.md (source docs/features.json assistantReplyCards `how.de`): **Trajektorie** is the label of
+     locales/de.json, but dsh 0.2.2-rc.5 has its own German label `view.trajectory` "Ausführungsverlauf"
+     (dsh-client-ui-trajectory lib/client.js), and dsh's own pack wins for German (reviewer: client.js 6054). The same
+     term is already in README.de.md before this branch. Reviewer: no fix needed in this branch; optional later:
+     locales/de.json `trajectory.view.trajectory` = "Ausführungsverlauf", build:locales, build:readme.
+- Open steps (need Furkan's approval that names these fixes): fix findings 1 and 2 (and 3 if wanted), `npm test`,
+  `build-docs --check`, review round 5 on the final diff until clean, then this record, push the branch, merge --no-ff
+  into main (main checkout, fast-forward local main to origin/main first), push main, read main's CI.
+- Not verified (reviewer): German tab label on screen; the → tab click in an embedded, side or floating chat; timing of
+  the 400 ms unit row on a loaded CI machine.
+
+## Review 4 fixes (2026-12-01 13:2x; Furkan's approval names the three P4 fixes)
+1. docs/features.json assistantTodos: `how` in 13 languages (after the canvas sentence: while dsh's Trajectory tab shows,
+   the canvas closes and its button hides, and → of the choice card goes back to Chat first) and `llms` (the canvas
+   rule with otherView; → clicks the first view tab and waits at most 600 ms). `npm run build:readme`.
+2. This plan: the Tether line, one "Last checkpoint" heading (the others are "Checkpoint"), the Review 3 heading on one
+   line, 67dfbd4c named.
+3. German tab label: dsh 0.2.2-rc.5 dsh-client-ui-trajectory lib/client.js has `de={"view.trajectory":
+   "Ausführungsverlauf"}`, and dsh-client-locale 0.2.2-rc.5 adds `de` itself (`[de, Deutsch]`). dsh 0.2.0-rc.2 and
+   0.2.1-rc.2 have only zh and en for this key (their German UI comes from our pack). locales/de.json
+   `trajectory.view.trajectory` is now "Ausführungsverlauf" (so both paths show one word), `npm run build:locales`
+   (client.js LANGUAGE_PACKS), and the two German `how` texts (assistantChatView, assistantReplyCards) use it.
+   The other German trajectory texts of the pack kept "Trajektorie" here; review 5 changed them (below).
+- Checks: `node test/readme-labels.test.mjs` (11796 labels), `node test/locale.test.mjs` exit 0. Committed ebcdf160.
+
+## Merge of origin/main 43cba245 (2026-12-01 13:2x-13:3x; Furkan's approval names this method)
+- The first `git merge origin/main` stopped on one 300 kB conflict block in docs/features.json (assistantTodos: both
+  sides only added text); `git merge --abort` (the tree was clean at ebcdf160).
+- 89a50ff6: the 15 assistantTodos additions taken out with the edit tool (the assistantTodos lines = 0a8d7d0a),
+  `npm run build:readme`.
+- 504a116a: `git merge origin/main` 43cba245. docs/features.json merged by git. IMPLEMENTATION_PLAN.md: both sections
+  kept (the 3 marker lines removed with the edit tool). README*.md and llms.txt: `npm run build:readme` from the merged
+  docs/features.json; `build-docs --check` and `build-locales --check` pass.
+- c1dcea05: the same 15 additions put back with the edit tool (word diff: the same words that 89a50ff6 took out),
+  `npm run build:readme`; readme-labels 11796 labels.
+- On c1dcea05: `npm test` exit 0; `TMPDIR=$PWD/build/t PLAYWRIGHT=… node test/browser-process-flow-tab.mjs <0.2.2-rc.5>
+  <0.2.0-rc.2> <0.2.1-rc.2>`: PASS x3.
+
+## Review 5 (review-guard-5, c1dcea05 against origin/main 43cba245): P1 0, P2 0, P3 0, P4 3; all fixed in 2027c1c8
+- The merge lost nothing from main or from the branch (reviewer: hash and word-diff checks per file); c1dcea05 exactly
+  reverses 89a50ff6.
+- P4 this plan: the 13:2x checkpoint was stale (the merge steps were done): this section and the checkpoint below.
+- P4 assistantTodos `how.ru`: "сначала возвращает к **Чат**" was wrong Russian; now "сначала переключает на вкладку
+  **Чат**". `npm run build:readme`.
+- P4 locales/de.json: the other German trajectory texts (dsh 0.2.0-rc.2 and 0.2.1-rc.2 take them from our pack) now
+  say "Ausführungsverlauf" too: `toolbar.aria`, `toolbar.search`, `history.loadingTrajectory`, `timeline.aria`
+  (dsh 0.2.2-rc.5's own German uses "Ausführungsverlauf" in these keys). `npm run build:locales`.
+- Checks on 2027c1c8: readme-labels (11796 labels), locale, `build-docs --check` exit 0; `npm test` exit 0.
+
+## Review 6 (review-guard-6, 2027c1c8 against origin/main 43cba245): P1 0, P2 0, P3 0, P4 3; all fixed in the next commit
+- P4 locales/de.json `settings.developerTools.description`: it is the switch that shows the Trajectory tab (dsh
+  0.2.2-rc.5 dsh-client-ui-conversation `viewTabs` skips the trajectory tab while `developerTools.enabled` is off), so
+  it now says "Zeigt Ausführungsverlauf, Code-Diffs und alle Agent-Voreinstellungen" (dsh 0.2.2-rc.5's own German:
+  "Zeigt Ausführungsverlauf, Codeunterschiede und alle Agentenvoreinstellungen an"; the Turkish pack names İşlem akışı
+  too). `npm run build:locales`.
+- P4 this plan: the Review 5 heading on one line.
+- P4 this plan: the checkpoint below (2027c1c8 committed, its checks, the commit of this record before the push).
+
+## Review 7 (review-guard-7, 3b83bb2c against origin/main 43cba245): P1 0, P2 0, P3 0, P4 1; fixed in the next commit
+- P4 this plan: the checkpoint heading said 15:0x, but 3b83bb2c was committed at 14:54. Now 14:5x.
+- Reviewer: no "Trajektorie" or other second German name for the view is left (locales/de.json, README.de.md, the
+  German `how` texts, client.js). Not counted (already on main): tr `creationRecommendations.pageHint` says "Yörünge".
+
+## Review 8 (review-guard-8, 63ae136a against origin/main 43cba245): P1 0, P2 0, P3 0, P4 1; fixed in the next commit
+- P4 this plan: the Tests section named index.js 4968 for "not a side chat"; the merge of 43cba245 moved it to 4972.
+
+## Review 9 (review-guard-9, ee9d685f against origin/main 43cba245): P1 0, P2 0, P3 0, P4 0: clean
+
+## Last checkpoint (2026-12-01 14:5x, review 6 and 7 fixes)
+- Last passing: `npm test` exit 0 on 3b83bb2c; browser-process-flow-tab PASS x3 on c1dcea05 (client.js logic unchanged
+  since: 2027c1c8 and 3b83bb2c change only texts and the generated LANGUAGE_PACKS).
+- Open steps: review round 9 (separate subagent) until a round is clean (a clean round adds only its result line to
+  this record, in one commit before the push); push the branch
+  (Furkan's approval of 2026-12-01); branch CI on the last commit; if origin/main moved, stop and report; main
+  checkout: `git status --short` clean, `git merge --no-ff fix/process-flow-tab-switch`, `npm test`,
+  `git push origin main`, main CI. No commit on the branch after the main merge.
+
+## Checkpoint (2026-12-01 10:4x)
+- Last passing: `npm test` exit 0 (one earlier full run had a red backup-host cancel-timing check; this branch does not
+  touch index.js, backup.mjs or that test; it passed 3 of 3 alone and in the next full run);
+  `TMPDIR=~/Library/Caches/cp-islem-akisi/t SHOTS=~/Library/Caches/cp-islem-akisi/shots
+  PLAYWRIGHT=~/Desktop/FurkanPRS/Kodlar/Projeler/test/Mergen/node_modules/playwright node test/browser-process-flow-tab.mjs
+  ~/ai-maintenance/dsh-composer-plus/dsh/0.2.2-rc.5/node_modules/@deepseek-ai/dsh/lib/bin.js
+  ~/Documents/testdeepseekharness/work/dsh-0.2.0-rc.2/node_modules/@deepseek-ai/dsh/lib/bin.js
+  ~/Documents/testdeepseekharness/work/dsh-0.2.1-rc.2/node_modules/@deepseek-ai/dsh/lib/bin.js`: PASS x3;
+  browser-reply-order, browser-reply-pages, browser-status-canvas, browser-card-stack: PASS on 0.2.2-rc.5.
+- Open steps at 10:4x (all done at 11:3x, see "Review 2 fixes"):
+  1. P3 browser step 2c: assert the onFlow result before the → click (`isFlow(pre, 'before →')`).
+  2. P3 a unit row for toChoice with otherView true (the first tab gets a click, the option button gets the focus when
+     it comes; the cards case and the chat-shown case); guard requestAnimationFrame (else setTimeout).
+  3. P4 toChoice: a time budget (about 600 ms) and one visible-button check in place of the replyOn/chatIsShown branch.
+  4. P4 the canvas button while İşlem akışı shows: hide it or keep it (decide, then a browser step).
+  5. P4 docs/features.json `how` of assistantReplyCards in 13 languages: the cards show only in the Sohbet tab; then
+     `npm run build:readme` (readme-labels checks bold labels).
+  Then: the unit tests, npm test, browser-process-flow-tab on the 3 dsh versions, the 4 card browser tests, commit.
+- Not in scope: push, merge into main, live copy, release, DSH restart. They need Furkan's separate approval.
+
+## Not verified
+- That step 2c (→ while İşlem akışı shows) was red on main's toChoice: it ran first against the new code.
+- The cause of the 502 of /api/composer-plus.predict in the demo (the fake model answers "" to prediction prompts).
+- The defect in Furkan's live app itself: only code evidence (same ReplyFeed and CSS in the live copy); the live app was
+  not opened.
+
+# Error review of 2026-11-30: Damon and branch-chat guards (branch fix/error-review-20261130, base origin/main 0a8d7d0a)
+- Source: ~/Damon/Günlük/Hata-incelemesi/2026-11-30.md (Hata 1, 2, 3, 4, 6, 9, 10, 12).
+- Furkan's approval (typed 2026-11-30 in the Assistant chat, not live): "Composer Plus 30.11 korumaları tamamlansın, onlar
+  ... review temizse main'e push edilsin", with tests and a separate review. No live copy, release or npm publish.
+- Damon's rules for this task: push the branch first and wait for its CI before the merge into main; commit this plan
+  before the merge; no commit on the branch after the merge; no memory_remember.
+- Guards (index.js):
+  1. Relay pre-check (relayRefusal): for the newest typed message with the quote, a header time more than 2 minutes off
+     is refused; a later typed message with an APPROVAL_STOP word refuses the relay ("NOT VERIFIED, POSSIBLE REVOKE",
+     with its time and word) until the user types a new approval sentence. A stop word in the matched message passes.
+  2. Decision card: todo_list_add refuses an item with options whose text or option has an APPROVAL_STOP word.
+  3. Delegated turn (installDelegatedGuards; the request_secret test): memory_remember/memory_forget refused, memory
+     section line "keep the state in IMPLEMENTATION_PLAN.md"; file lock after an Auto review denial of write/edit/
+     str_replace_editor, opened by the chat's next typed prompt; no script from ~/Library/Caches or temp folders.
+     The assistant chat, the user's own turns and other chats are not changed.
+  4. TASK_LINES: chat_send and chat_new append three fixed lines (not to the answer of a question card); the branch of
+     chat_new is named from the typed text (startOnBranch `naming`), not from the lines.
+  5. after_review line: branch CI before the merge, plan commit before it, no branch commit after it.
+  6. Notes in the assistant chat: "test ortamı … hazır" without a READY check; an onay block with "çakış…" and "betik…".
+- Docs: docs/features.json (assistant, assistantTodos) + llms.txt (build:readme); tether/FEATURES.md (Host only).
+- Tests: test/assistant-task-guards.test.mjs (new, in test:all; item 11: real approval sentences of 2026-11-30, allow
+  and deny rows), test/assistant-guards.test.mjs items 9-10, test/assistant.test.mjs (5a, 5b), branch-chat and
+  send-result expectations (task lines; card answer without lines).
+- Red before the fix (tree with the uncommitted tests, 2026-11-30 22:3x): assistant-task-guards items 1, 2, 3, 7, 9,
+  4+10 FAIL; assistant-guards items 9, 10 FAIL; assistant.test stops at the card text (line 533).
+- Green after the fix: `npm test` exit 0 on 161413d9 (2026-11-30 23:5x). Commit 161413d9.
+- Review round 1 (review-guard-r1, separate subagent, default model, `git diff 0a8d7d0a...HEAD` at 161413d9): P0 0,
+  P1 0, P2 1, P3 4, P4 1. All fixed in the next commit:
+  - P2 scratchScript read inline code (node -e, bash -c, python -c) in a scratch workdir as a script: INLINE_CODE per
+    runner stops the search; rows with the cache folder as workdir.
+  - P3 relay stop word counted Composer Plus server prompts (English outage note "do not"): only prompts that Auto
+    review's typedByHuman counts (GUI UUID + clientTimeZone, or a Swift UUID); rows for the outage note and Tether.
+  - P3 scratchScript missed source/., $TMPDIR, sudo -u value: added; RUNNER_VALUE for bash -o, node -r, python -W.
+  - P3 "hazır" note: no note for "hazır mı", "hazır olunca/olduğunda/olursa/olacak/olmalı"; READY read from task news
+    and chat_read JSON too.
+  - P3 tests for rules 10, 12, 13: fork row, symlinked folder and `..` rows for the lock, bash -c -x/-o pipefail and
+    pwsh -c/-co/--command//c/-cwa rows.
+  - P4 conflict-script note only when both words are in one clause.
+  - Not changed (out of the approved scope): the memory review after each turn still reads delegated chats (review 1
+    "Not checked"); the guard covers the memory tools and the prompt line that the report names.
+- Last passing: `npm test` exit 0 after the round 1 fixes (2026-12-01 01:2x).
+- 2026-12-01 01:3x: commit 527a4b65 (round 1 fixes). The branch was pushed once at 527a4b65 (before Damon's correction)
+  and its CI 46527309621 passed. Damon's correction (2026-12-01 01:49): no new branch push until a review-guard round on
+  the final diff has no P1/P2; then push the branch, wait for CI on the last commit, merge --no-ff into main, push main.
+- Review round 2 (review-guard-r2, head 527a4b65): running.
+- Review round 2 (review-guard-r2, separate subagent, default model, head 527a4b65): P0 0, P1 0, P2 0, P3 2, P4 4; it
+  checked each round-1 fix as correct. Fixed in the next commit:
+  - P3 the file lock opened on any prompt with an rpcId (also the outage resume note): now only a human prompt
+    (humanPrompt) or a prompt of the assistant's chat_send (its request id, rpcOf of the task); row "the outage note
+    keeps the lock".
+  - P3 the scratch-script exemption used the working directory: now the project folder (session.header.cwd); row with
+    the working directory in a cache folder.
+  - P4 subcommands and option values were read as scripts (bun install, deno test, pwsh -ExecutionPolicy Bypass,
+    ruby/perl -I lib): a script word needs a / or an extension; RUNNER_VALUE for ruby/perl -I/-r/-M and pwsh options.
+  - P4 cd inside $( … ) or bash -c: documented as a limit (ponytail note, docs).
+  - P4 READY_CLAIM: no note for "hazır olma…" (olmadı, olmayabilir, olmayacak, olmalı); rows.
+  - P4 rule 13 rows: quoted and escaped paths, eval, a here-document, $( ), each with a deny and an allow row.
+  - Round 2 "Not verified" items: workingDirectory.get after a working_directory cd (the test uses a fake); the header
+    time of a message that waited in the queue (Auto review uses sentAt, relayRefusal the logged time).
+
+## CHECKPOINT 2026-12-01 02:3x (about 150 tool calls in this chat; Damon continues in a new chat)
+- Branch fix/error-review-20261130, worktree .worktrees/fix-error-review-20261130. Commits on 0a8d7d0a: 161413d9
+  (guards), 527a4b65 (round 1 fixes), and the next commit (round 2 fixes + this checkpoint).
+- origin/main was 0a8d7d0a at 2026-12-01 00:0x (git fetch): no merge of origin/main was needed then.
+- The branch is on origin at 527a4b65 (pushed before Damon's correction); branch CI 46527309621 passed on 527a4b65.
+  The round 2 fix commit is NOT pushed (Damon: push only after a review round with no P1/P2 on the final diff).
+- Last passing: `npm test` exit 0 after the round 2 fixes (2026-12-01 02:2x); single files:
+  `node test/assistant-task-guards.test.mjs`, `node test/assistant-guards.test.mjs`, `node test/assistant.test.mjs`,
+  `node test/assistant-branch-chat.test.mjs`, `node test/assistant-send-result.test.mjs`.
+- Open steps:
+  1. review-guard round 3 (separate subagent, default model) on `git diff 0a8d7d0a...HEAD`. The rule before main:
+     the newest round must be clean (fix every finding, run review-guard again).
+  2. git fetch; when origin/main moved, merge origin/main into the branch by hand (edit tool, build:readme for llms.txt,
+     no merge script, git commit alone; on an Auto review denial stop, no merge --abort); npm test.
+  3. Commit this plan record before the merge. Push the branch, wait for its CI on the last commit (gh run watch).
+  4. In the main worktree: fast-forward local main to origin/main, `git merge --no-ff fix/error-review-20261130`,
+     npm test, push main, read the main CI run (read only). Red CI: report, merge nothing more.
+  5. After the merge: no commit on the branch. Keep the branch and its worktree.
+  6. Delete ~/Library/Caches/cp-hata-30-11 (this task's scratch folder: test logs only) at the end.
+- Not in scope: live copy, GitHub release, npm publish. Tether code not changed (tether/FEATURES.md row only).
+
+## Review round 3 (review-guard-r3, separate subagent, default model, head 2986f716; 2026-12-01 03:4x)
+- Pre-check of the new chat: branch fix/error-review-20261130, tree clean, HEAD 2986f716, `npm test` exit 0.
+- Result: P0 0, P1 0, P2 0, P3 3, P4 2. Each code item got a red test row first (assistant-task-guards items 7, 9, 11
+  FAIL), then the fix (all items ok):
+  - P3 relayRefusal: a stop word about another subject ("tamam, sorun yok") also refuses a relay. Not changed, by
+    decision: Ö54 of the error review (Damon's rule) asks for a new approval after any stop word, and Auto review denied
+    10 relays after such words on 2026-11-30. Row "a stop word about another subject" documents it; comment and docs say it.
+  - P3 todo_list_add checked only items with options: now also a text that the Kararlar dialog shows as a decision
+    without options (decisionText = client.js DECISION_TEXT after foldLive). Rows: "Karar ver: … kalsın mı?", upper
+    case, "Decide: … do not", "… için karar ver: …"; allow rows: a plain note, "Kararı ver diye …".
+  - P3 docs: the `how` texts (13 languages) and the README limits did not name the task lines, the delegated-turn guards
+    and the relay rule: added (subagent docs-r3), llms updated.
+  - P4 relayRefusal read only logged messages: now also a typed prompt that still waits in the inbox, and a prompt's time
+    is the time it entered the inbox (as Auto review's typedIn/sentAt). Rows: queued later "bekle" (deny), queued before
+    the approval, taken out of the queue, queued outage note (allow).
+  - P4 insidePath duplicated `inside` (index.js): removed, `inside` used.
+  - Review "Not verified" item: `timeout 60 node /tmp/p.mjs` was not found: `timeout` is a wrapper now (its -s/-k value
+    and its duration skipped); deny and allow rows.
+- Docs of the round-3 fix: the `how` texts and README limits in 13 languages. Furkan's typed approvals of 2026-12-01
+  covered docs/features.json, README.de.md and README.ru.md (the README.ru.md line was added by Damon's subagent).
+- Commit 1a9da650 (round 3 fixes, code + tests + docs).
+
+## CHECKPOINT 2026-12-01 08:4x (after commit 1a9da650)
+- Last passing: `npm run build:readme`; `node scripts/build-docs.mjs --check` (15 files), `node test/readme.test.mjs`,
+  `node test/readme-labels.test.mjs`, `node test/feature-docs.test.mjs`, `node test/routes.test.mjs`: pass; `npm test`
+  exit 0 on the tree of 1a9da650 (2026-12-01 08:4x).
+- The branch is on origin at 527a4b65 only; 2986f716 and 1a9da650 are not pushed.
+- Open steps:
+  1. Review round 4 (separate subagent, default model) on `git diff origin/main...HEAD`; repeat until a round has no
+     P1/P2; fix P3/P4 (test row first), npm test, commit after each round.
+  2. git fetch; merge origin/main by hand when it moved (git merge alone, edit tool, build:readme, git commit alone; on an
+     Auto review denial stop, no merge --abort); npm test; plan commit.
+  3. Push the branch; wait for its CI on the last commit.
+  4. Main folder: clean tree and no merge in progress → git pull --ff-only, git merge --no-ff, npm test, git push origin
+     main; read the main CI run. No commit on the branch after the merge.
+  5. Delete ~/Library/Caches/cp-hata-30-11 (check the path with ls -d first).
+
+## Review round 4 (review-guard-r4, separate subagent, default model, head 7e27c00b; 2026-12-01 09:2x)
+- origin/main is 0a8d7d0a (git fetch 2026-12-01 08:5x): no merge needed then.
+- Result: P0 0, P1 0, P2 1, P3 2, P4 1. Red test rows first (item 9 TypeError, item 11 "Invalid time value"), then:
+  - P2 todo_list_add threw a TypeError for a decision text without options (1a9da650 read args.options): the check now
+    runs on the item as todoList.add keeps it, inside store.change, before the write (a refusal writes nothing).
+  - P3 relayRefusal threw a RangeError for a message without a time: such a message is left out (as Auto review).
+  - P3 "Karar  ver" (two spaces or a line break) passed: the stored text (white space folded) is checked.
+  - P4 a queued prompt moved in the queue got a new 12-hour window: the first inbox time counts (sentAt).
+  - Review "Not verified" items with rows: a fork's inbox is folded from the copied splices, only the chat's own prompts
+    count (rule 10); options for a same-key item check the stored text ("Plan: vazgeç" + "Plan: vazgec").
+  - Not changed: the user docs (how) name a decision text as one that starts with "Decide"/"Karar ver", as the badge
+    sentence before this branch did; llms names "karar ver:" anywhere too.
+- Commit 16269f90. Furkan's typed approvals of 2026-12-01 named the round-4 code fixes and the plan records.
+
+## CHECKPOINT 2026-12-01 09:4x (after commit 16269f90)
+- Last passing: `node scripts/build-docs.mjs --check` (15 files) and `npm test` exit 0 on the tree of 16269f90.
+- The branch is on origin at 527a4b65 only; later commits are not pushed. origin/main 0a8d7d0a.
+- Open steps: review round 5 (round 4 had a P2) until a round has no P1/P2; plan commit; branch push and its CI; git
+  fetch and a merge of origin/main when it moved; npm test; main merge --no-ff, push, main CI. Leave
+  ~/Library/Caches/cp-hata-30-11 (Damon asks Furkan about it).
+
+## Review round 5 (review-guard-r5, separate subagent, default model, head 4bfcbbec; 2026-12-01 10:1x)
+- Result: P0 0, P1 0, P2 0, P3 0, P4 1. It checked the round-4 code as correct (decision() inside store.change, the
+  inbox fold, the 12-hour window, the item 11 table).
+- P4 the memory section of a delegated turn said "do not call memory_remember" and still had two lines that ask for
+  memory_remember (replace/forget, topic): fixed in 853e52a9 (Damon's subagent, Furkan's typed approval of 2026-12-01):
+  the two lines show only when `saves = subagent || !delegated`. Rows: no such line in the delegated chat; another chat
+  and the assistant chat keep both lines. The test row was red before the fix (item 1 FAIL).
+- Last passing: `node test/assistant-task-guards.test.mjs` 7/7 ok on 853e52a9 (2026-12-01 10:2x, this chat); `npm test`
+  exit 0 on 853e52a9 (Damon's subagent report, with build-locales and build-docs --check).
+
+## CHECKPOINT 2026-12-01 10:2x (after 853e52a9)
+- Open steps: review round 6 on the final diff (separate subagent, default model; security change: repeat until a round
+  has no P1/P2; new code fixes need a new approval); branch push and its CI; git fetch and a merge of origin/main when it
+  moved; npm test; main merge --no-ff, push, main CI. No commit on the branch after the merge.
+
+## Review round 6 (review-guard-r6, separate subagent, default model, head a14a5426; 2026-12-01 11:1x)
+- Result: P0 0, P1 0, P2 0, P3 0, P4 1. It checked 853e52a9 as correct (the memory lines per chat kind; keptMemorySection:
+  a chat that is not delegated keeps byte-identical rule lines, so its prompt cache holds).
+- P4 (open, not fixed: the approval of 2026-12-01 10:2x names no new code fix): relayRefusal checks the header time only
+  against the newest typed message with the quote (index.js about line 10615). When the user typed the same sentence at
+  12:40 and again at 13:05, a relay "at 12:40" is refused ("12:40 is not 13:05"), and Auto review does not check the
+  header time. Fix idea: accept the time when any typed message with the quote is within RELAY_CLOCK_SLACK; keep the
+  stop-word check from the newest match. The assistant can recover: the reason says to write the right time or none.
+- Last passing: `node test/assistant-task-guards.test.mjs` 7/7 ok on 853e52a9; `npm test` exit 0 on 853e52a9 (Damon's
+  subagent report).
+
+## CHECKPOINT 2026-12-01 11:1x (after review round 6)
+- HEAD is this plan commit on 853e52a9. The branch is on origin at 527a4b65 only. origin/main 0a8d7d0a at 08:5x.
+- Open steps: Furkan decides on the round-6 P4 (fix it with a test row, then one more review round, or merge with it as a
+  documented limit); then branch push and its CI; git fetch and a merge of origin/main when it moved; npm test; main merge
+  --no-ff, push, main CI. No commit on the branch after the merge.
+
+## Review 6 P4 fixed (2026-12-01 11:4x, Furkan's approval of 2026-12-01, Damon's subagent)
+- Fix: relayRefusal accepts the header time when any typed message with the quote (12-hour window) is within
+  RELAY_CLOCK_SLACK; a time of no such message is refused. The stop-word check still starts at the newest match.
+  docs/features.json (assistant llms) says the same; llms.txt from `npm run build:readme`.
+- Test rows (test/assistant-task-guards.test.mjs, item 11; the row loop now names every red row): the same sentence at
+  21:40 and 22:05 with "at 21:40" (red before the fix) and "at 22:05"; a time of no message with the quote; the time of a
+  message with another text; "at 21:40" with a stop word after 22:05 (red before the fix: time refusal, now the revoke).
+- Last passing: `node test/assistant-task-guards.test.mjs` 7/7 ok; `npm test` exit 0 (build-locales --check and
+  build-docs --check included).
+- Open steps: review round 7 (separate subagent), then the steps of the checkpoint above.
+
+## Review round 7 (review-guard-r7, separate subagent, default model, head c321f00d; 2026-12-01 11:5x): clean
+- Result: no verified findings (P0-P4 0), with focus on 853e52a9..c321f00d. It checked: a header time passes only for a
+  real typed time of a message with the quote; the stop-word check still starts at the newest match; no new throw path
+  (finite times only, midnight wrap); Auto review reads no header time, so the rule cannot widen what it accepts; the
+  llms sentence matches the code.
+- Note, not a defect: two older lead-in lines still say "the newest typed message" for the header time (this plan's line
+  6619 and the lead-in of the relayRefusal comment); the bullet below each lead-in gives the new rule. Not changed (no
+  code fix named in the approval).
+- origin/main 0a8d7d0a (git fetch 2026-12-01 11:3x): no merge of origin/main needed.
+- Last passing: `npm test` exit 0 on c321f00d (2026-12-01 11:5x, this chat).
+
+## CHECKPOINT 2026-12-01 11:5x (review clean; before the branch push)
+- Open steps: push the branch and wait for its CI on the last commit; git fetch, merge origin/main when it moved; in the
+  main folder (clean tree, no merge in progress): git pull --ff-only, git merge --no-ff fix/error-review-20261130,
+  npm test, git push origin main; read the main CI run. No commit on the branch after the merge. Leave
+  ~/Library/Caches/cp-hata-30-11 (Damon asks Furkan about it).
+
+# Kararlar: "Öneri getir" moves to the status panel (branch feat/move-suggestions-button-to-panel, 2026-12-03)
+
+Source: Furkan's typed approval of 2026-12-03 in the Assistant chat (relayed by Damon): "Composer Plus'ta Öneri getir
+düğmesi Kararlar penceresinden çıkıp sağ paneldeki Kararlar satırının altına taşınsın, testler, ekran görüntüsü, ayrı
+review, dal push, CI geçince main'e alınıp push". Furkan's words: "kararların en altında öneri getir var ya onu ben sağ
+panelde kararlar yazan kısmın altına taşımak istiyorum pop-up içinde yer almasın". Not live: no live copy, no DSH
+restart, no release, no npm publish. Base: origin/main f9d6b19052c9349183d65a9f0aefb301b40ca48f (the empty branch was
+fast-forwarded from aaa76aad; tree clean).
+
+## Code today (main f9d6b190)
+- Panel row: client.js:5513-5523 (`notes` section, Kararlar button `${headId}-decide`, class `cp-td-group cp-dc-open`);
+  used in the list (client.js:5666) and on the canvas's Kararlar island (client.js:5717). CSS client.js:3629.
+- Dialog: client.js:4317 `DecisionDialog` (prop `askSuggest`), the row client.js:4507-4534 (button `data-dc="suggest"`,
+  `suggest.row` / `suggest.again`, title `suggest.rowHint`, the lines `suggest.loading` / `late` / `failed`), the cards
+  client.js:4535-4549; call site client.js:5524-5527.
+- Store: client.js:3873 `askSuggest` (POST `{sessionId, action: "suggest"}`, one request per chat); Host index.js:13914
+  `STATUS_SUGGEST_NOTE` (unchanged by this work).
+- Texts: `suggest.*` in client.js en (14109) and zh, locales/<id>.json (tr: locales/tr.json:4555). No new text.
+- Tests: test/decision-dialog.test.mjs part 5 (row in the dialog), test/assistant-todos-client.test.mjs (Kararlar
+  button, askSuggest store), test/browser-card-stack.mjs step 12, test/status-contrast.test.mjs (panel colors).
+- Docs: docs/features.json assistantTodos `how` (13 languages: "Under the cards, **Get suggestions** …") and `llms`;
+  hand-written limits in README.md:324 and README.<id>.md:326 ("**Get suggestions** in the Decisions dialog …");
+  tether/FEATURES.md:119.
+
+## Decisions (smallest change)
+- The panel's `notes` section gets a second row button right after the Kararlar button: `${headId}-suggest`,
+  `data-composer-plus-suggest`, class `cp-td-group cp-sg-open` (the Kararlar row's look; not `cp-dc-open`, which the
+  browser tests use as the Kararlar locator), the same texts (`suggest.row`, `suggest.again` when a card can show,
+  title `suggest.rowHint`), `aria-disabled` + `aria-busy` while a request waits; click → `store.askSuggest(sessionId)`
+  (the same POST, the same Host note). Under it: a live region with `suggest.loading` while it waits (visually hidden
+  when empty), `suggest.late` / `suggest.failed` lines.
+- The dialog has no ask button. It keeps the state lines and the cards (one click sends "Öneri: <title> — <text>" as
+  before); the section shows only when it has a line or a card.
+- The canvas island shows the same `notes` section, so the button is there too.
+- Tether: no Kararlar dialog and no Get suggestions button on the phone; Tether code unchanged; the FEATURES.md row
+  gets one sentence about the move.
+- The Kararlar button still shows when nothing waits (its reason was the dialog's row; not changed: open question).
+
+## Invariants
+- No new request kind, no Host change, no new text key; one request per chat; the same note.
+- The panel folds (data-open false): the rows go with the list, as before.
+
+## Acceptance
+1. The button is right after the Kararlar button in the panel (DOM order and Tab order) and on the canvas island.
+2. The dialog has no `data-dc="suggest"` button in any state; the cards still show and send as before.
+3. A click sends one POST `{sessionId, action: "suggest"}`; while it waits a second click sends nothing.
+4. npm test exit 0; locale and docs checks pass; browser-card-stack (and the panel browser tests) PASS headless with
+   chromiumSandbox true; two screenshots at 1440 px in a git-ignored folder of this worktree.
+
+## Allowed paths
+client.js, test/decision-dialog.test.mjs, test/assistant-todos-client.test.mjs, test/status-contrast.test.mjs,
+test/browser-card-stack.mjs, docs/features.json, generated README*.md feature table, llms.txt, docs/ROUTES.md (only by
+`npm run build:readme`), the hand-written limits line of README.md and README.<id>.md, tether/FEATURES.md,
+IMPLEMENTATION_PLAN.md. Added during the work (pre-existing test breaks, see "Done"): scripts/demo-card-stack.mjs,
+test/browser-assistant-todos.mjs, test/browser-status-refresh.mjs (fake models only).
+
+## Checks
+- `node test/decision-dialog.test.mjs`, `node test/assistant-todos-client.test.mjs`, `node test/status-contrast.test.mjs`
+- `npm test`; `node scripts/build-locales.mjs --check`; `node test/locale.test.mjs`; `node scripts/build-docs.mjs --check`
+- `PLAYWRIGHT=~/Desktop/FurkanPRS/Kodlar/Projeler/test/Mergen/node_modules/playwright SUGGEST_SHOTS=<shots> node
+  test/browser-card-stack.mjs <0.2.2-rc.5 bin> <0.2.0-rc.2 bin> <0.2.1-rc.2 bin>`; browser-status-canvas,
+  browser-assistant-todos, browser-status-refresh on 0.2.2-rc.5.
+
+## Risks
+- Strict Playwright locators on `button.cp-dc-open` (three browser tests): the new button has its own class.
+- The cards come while the dialog is closed: the panel line goes and the label says `suggest.again`; nothing opens
+  the dialog by itself (open question for Furkan, not in the approval).
+
+## Done (2026-12-03, first commit of this branch)
+- client.js: the panel's notes section has the Get suggestions button right after the Kararlar button
+  (`${headId}-suggest`, `data-composer-plus-suggest`, class `cp-td-group cp-sg-open`, `aria-disabled`/`aria-busy` and a
+  spinner while it waits, title `suggest.rowHint`, `suggest.row` / `suggest.again`), a live line `suggest.loading`, and
+  `suggest.late` / `suggest.failed` lines. DecisionDialog lost its `askSuggest` prop and its ask button; it keeps the
+  state lines and the cards (the part shows only with a line or a card). CSS `.cp-sg-open`, `.cp-sg-line`.
+- Red first: test/decision-dialog.test.mjs ("nothing asked: no Get suggestions button in the dialog") and
+  test/assistant-todos-client.test.mjs ("the Get suggestions button is in the panel") failed on the old code; green now.
+- test/status-contrast.test.mjs: `.cp-sg-open` checked (4.5:1 in light, dark, Codex dark).
+- test/browser-card-stack.mjs step 12: under the Kararlar button (DOM next button, same section, below, same left),
+  Tab order, 900 px (flat, no sideways scroll), folded (gone), no button in the dialog, loading line in the panel, the
+  cards in the dialog, one click sends "Öneri: …" once; two 1440 px screenshots first.
+- Pre-existing breaks found and fixed (they came with main a60a995e/f9d6b190, not with this move): the fake models of
+  scripts/demo-card-stack.mjs, test/browser-assistant-todos.mjs and test/browser-status-refresh.mjs read Composer Plus's
+  new guard note ("Task discipline: …", installAssistantProgressGuard) as the user's newest message, so the seed and
+  the DEMO-* messages got no tool calls. The filter now leaves out "Task discipline:" and "Composer Plus: " notes. Two
+  demo options had a word of APPROVAL_STOP ("Bu hafta gönderme", "Hayır"), which todo_list_add refuses since the
+  2026-11-30 error review: now "Gelecek hafta gitsin" and "Gelecek hafta".
+- Docs: docs/features.json assistantTodos `how` (13 languages) and `llms`; `npm run build:readme` (README feature
+  table, llms.txt); the hand-written limits sentence in README.md and the 12 README.<id>.md; tether/FEATURES.md row
+  (Tether unchanged: no Kararlar dialog and no Get suggestions on the phone).
+
+## Screenshots (git-ignored: .agents/ is in .gitignore; keep until Damon says they are no longer needed)
+- .agents/shots/oneri-panel-20261203/oneri-1-panel-1440.png: the right panel, "Öneri getir" under "Kararlar".
+- .agents/shots/oneri-panel-20261203/oneri-2-pencere-1440.png: the open Kararlar dialog, no "Öneri getir".
+- Also written by step 12: oneri-3-yukleniyor.png, oneri-4-kartlar.png, oneri-5-sohbette.png.
+
+## Review 1 (review-guard-1, separate subagent, sonnet high, on 0486c775): P1 0, P2 0, P3 1, P4 6
+- P3 no signal that the cards came (the dialog is closed now): fixed. The panel's live line shows `suggest.when`
+  ("Hazırlandı: …", an existing key) when the cards of the request came (`data-suggest-state="done"`). Unit and browser
+  asserts added.
+- P4 stale model note text (index.js STATUS_SUGGEST_NOTE): the constant stays (noteKind compares logged notes with it);
+  its comment now names the panel button and why the text stays.
+- P4 stale comments (client.js store doc, DECIDE_CSS comment, two test comments): fixed.
+- P4 no test for `.cp-sg-line:empty`: browser step 12 asserts the empty line is at most 1 px high.
+- P4 hover on the waiting button: `.cp-td-group:hover:not([aria-disabled="true"])`.
+- P4 a late or error line stays in the panel until the next click: not changed (same as Get summary; the line says
+  "Yeniden deneyin").
+- P4 (not verified) other browser fake models may read the "Task discipline:" note as the user's message
+  (browser-assistant-callouts, -card-answer, -chat-tasks, -pending, -stay, -steer, -subagent-models, outage-resume,
+  -welcome): out of scope for this branch; reported to Damon.
+- After the fixes: `npm test` exit 0; browser-card-stack PASS on 0.2.2-rc.5 and 0.2.0-rc.2; build-docs --check pass.
+
+## Review 2 (review-guard-2, separate subagent, sonnet high, on be0f1819): P1 0, P2 0, P3 2, P4 3
+- P3 the live line used a relative time (boardWhen), so it changed each minute: now `clockText` (a clock time).
+- P3 no negative tests for the "came" line: added (nothing asked, error, old cards while a new request waits, done
+  without a card that can show) and a CSS assert for the hover rule.
+- P4 test/assistant-suggest.test.mjs header comment: fixed.
+- P4 STATUS_SUGGEST_NOTE text: kept on purpose (noteKind), no change.
+- P4 a done request whose cards are all blocked ends silently: accepted (same as before the move; a "no cards" line
+  needs a new text key in 13 packs, not in the approval).
+- After the fixes: unit tests ok; `npm test` exit 0. Browser test not run again after review 2 (the change is one
+  formatter call and unit rows; browser step 12 checks only /^Hazırlandı: /).
+
+## CHECKPOINT 2026-12-03 ~10:45 (review 2 fixed; end of this chat at about 150 tool calls)
+- Commits: 0486c775 (change), be0f1819 (review 1 fixes), the next commit (review 2 fixes and this record).
+- Last passing: `npm test` exit 0 (after the review 2 fixes); `node scripts/build-locales.mjs --check`,
+  `node test/locale.test.mjs`, `node scripts/build-docs.mjs --check` pass (after review 1); browser-card-stack PASS on
+  0.2.2-rc.5, 0.2.0-rc.2, 0.2.1-rc.2 (before review 1) and on 0.2.2-rc.5, 0.2.0-rc.2 (after review 1);
+  browser-status-canvas, -assistant-todos, -status-refresh, -summary-cards PASS on 0.2.2-rc.5 (before review 1).
+- Open steps (in order): review round 3 (separate review-guard subagent on f9d6b190..HEAD; the diff is larger than 100
+  lines and 3 files, so repeat until a round has no P1/P2, and per Damon's merge rule the last round before the merge
+  must be clean); optionally browser-card-stack once more on 0.2.2-rc.5; push the branch; wait for test.yml CI on the
+  last commit; git fetch; merge origin/main by hand if it moved (then push and CI again); full local checks; in the
+  main checkout `git merge --no-ff feat/move-suggestions-button-to-panel`; push main; read main's CI. No commit on the
+  branch after the merge. Keep the branch and the worktree. Keep the screenshots.
+- Temporary folders: the browser tests make their demo homes under $TMPDIR (dsh-card-stack-*, dsh-assistant-todos-*,
+  dsh-status-refresh-*); the passed runs removed theirs; the failed runs' kept homes were removed by hand. Other
+  dsh-spill-*, dsh-subprocess-*, dsh-workspace-changes-* folders in $TMPDIR come from npm test or other runs (not
+  checked which).
+
+## Review 3 (review-guard-3, separate subagent, default model, on c8517da5; Furkan's approval of 2026-12-03 in the
+## Assistant chat: "üçüncü review ve düzeltmeler, tarayıcı testleri, dal push, CI geçince main'e alınıp push, sonra dal
+## ve geçici klasörü kaldırılsın"): P1 0, P2 0, P3 0, P4 3
+- origin/main was still f9d6b190 at the start (git fetch, 2026-12-03 11:00): no merge needed.
+- P4 test/browser-card-stack.mjs step 12: "the click sent no chat message" needed `c.mine`, which is false for a real
+  chat message (the guard's "Task discipline:" note comes after it), so the assert could not fail: `c.mine` removed,
+  the regex is now case-insensitive (`/öneri getir|get suggestions/i`).
+- P4 test/decision-dialog.test.mjs `noAsk`: `/Öneri getir/` did not match "Yeni öneri getir": now `/öneri getir/i`.
+- P4 the old "Last checkpoint (~10:05)" heading at the end of this file looked current: renamed "superseded".
+- Checked and correct (reviewer, file:line evidence): Tab order and the accessible name (visible text; icons
+  aria-hidden; aria-disabled/aria-busy while it waits; the UI and the store refuse a second click); narrow (900 px),
+  folded (gone) and the canvas island (same `notes` element); the fake-model filter skips only the guard notes
+  ("Task discipline:", "Composer Plus: "), no assert reads such a text, the hidden notes ("[Composer Plus →") are not
+  touched; docs labels match the language packs (readme-labels).
+- After the fixes (2026-12-03 ~11:20-12:05): `node test/decision-dialog.test.mjs` ok; `npm test` exit 0;
+  `node scripts/build-locales.mjs --check`, `node test/locale.test.mjs`, `node scripts/build-docs.mjs --check` pass;
+  `git diff --check` clean; `PLAYWRIGHT=~/Desktop/FurkanPRS/Kodlar/Projeler/test/Mergen/node_modules/playwright
+  SUGGEST_SHOTS=$PWD/.agents/shots/oneri-panel-final node test/browser-card-stack.mjs
+  ~/ai-maintenance/dsh-composer-plus/dsh/0.2.2-rc.5/node_modules/@deepseek-ai/dsh/lib/bin.js
+  ~/Documents/testdeepseekharness/work/dsh-0.2.0-rc.2/node_modules/@deepseek-ai/dsh/lib/bin.js
+  ~/Documents/testdeepseekharness/work/dsh-0.2.1-rc.2/node_modules/@deepseek-ai/dsh/lib/bin.js`: PASS x3 (step 12 PASS
+  on each); browser-status-canvas, browser-assistant-todos, browser-status-refresh, browser-summary-cards: PASS on
+  0.2.2-rc.5 (all headless, chromiumSandbox true). The two 1440 px pictures of this run (oneri-1-panel-1440.png,
+  oneri-2-pencere-1440.png in .agents/shots/oneri-panel-final) show "Öneri getir" under "Kararlar" in the panel and
+  no "Öneri getir" in the dialog.
+- Next: review 4 on the final diff (the merge rule needs a clean round before main), then push, CI, merge, removal.
+
+## Review 4 (review-guard-4, separate subagent, sonnet high, on 36ec7b07): P1 0, P2 0, P3 0, P4 0 (clean)
+- Checked: the step 12 assert can fail on wrong code (a visible "Öneri getir" / "Get suggestions" message, or the note
+  without its "[Composer Plus" prefix) and cannot fail on correct code (the hidden note, the subagent prompt and the
+  SUGGESTIONS texts do not match); `noAsk` catches "Yeni öneri getir"; the rest of the diff as in review 3.
+- Reviewer's own runs: decision-dialog, assistant-todos-client, assistant-suggest, status-contrast, readme-labels,
+  feature-docs, tether-parity ok; build-docs --check pass.
+
+## FINAL CHECKPOINT 2026-12-03 ~12:20 (before the branch push)
+- Branch HEAD: this commit (review 4 record) on 36ec7b07. origin/main f9d6b190 (fetched 11:00): no merge needed.
+- Last passing: `npm test` exit 0; locale and docs checks pass; browser-card-stack PASS on 0.2.2-rc.5, 0.2.0-rc.2,
+  0.2.1-rc.2; browser-status-canvas, -assistant-todos, -status-refresh, -summary-cards PASS on 0.2.2-rc.5 (the
+  commands are in "Review 3" above; the run was on the code of 36ec7b07, this commit changes only this file).
+- Open steps (approved by Furkan, 2026-12-03): `git push -u origin feat/move-suggestions-button-to-panel`; test.yml
+  CI must pass on this commit; in the main checkout (clean, on main): `git pull --ff-only origin main`,
+  `git merge --no-ff feat/move-suggestions-button-to-panel`, `npm test`, `git push origin main`; read main's CI;
+  then `git worktree remove .worktrees/feat-move-suggestions-button-to-panel` (no --force), `git branch -d`,
+  `git push origin --delete`. No commit on the branch after the merge.
+
+## Checkpoint 2026-12-03 ~10:05 (superseded: see the later checkpoints)
+- Last passing: `npm test` exit 0; `node scripts/build-locales.mjs --check`, `node test/locale.test.mjs`,
+  `node scripts/build-docs.mjs --check` pass; `PLAYWRIGHT=~/Desktop/FurkanPRS/Kodlar/Projeler/test/Mergen/node_modules/playwright
+  SUGGEST_SHOTS=$PWD/.agents/shots/oneri-panel-20261203 node test/browser-card-stack.mjs <0.2.2-rc.5> <0.2.0-rc.2>
+  <0.2.1-rc.2>`: PASS x3; browser-status-canvas, browser-assistant-todos, browser-status-refresh, browser-summary-cards:
+  PASS on 0.2.2-rc.5. `git status --short assets/features` empty; `git diff --check` clean.
+- Open steps: commit; review-guard (separate subagent); fixes; branch push and CI; fetch, merge origin/main when it
+  moved; local checks; `--no-ff` into main; push main; main CI.
+- Open questions for Furkan (not in the approval): the Kararlar button still shows when nothing waits (its reason was
+  the dialog's row); the dialog does not open by itself when the cards come.
+
+
+## Checkpoint 2026-12-04 — automatic Privacy shield engine
+
+- Objective: remove manual engine/Python/model-path decisions from Settings; automatically use installed local NER/OCR, keeping builtin text masking when no engine has been installed.
+- Invariants: feature remains off by default; existing protection toggles remain; an installed-engine failure does not silently downgrade Strict protection. Legacy configuration API remains compatible.
+- Completed: removed engine/path/save/check controls; auto-select and persist installed sidecar at startup and after installation; probe configured engine on Settings reads; hide installer when healthy. Updated client/host regressions and Privacy documentation in all 13 languages.
+- Validation: Node 26 full `npm test` passed; isolated real UI checks passed on DSH 0.2.0-rc.2 and 0.2.1-rc.2 with absent and installed engines. Installed cases reported NER + OCR ready and persisted sidecar selection; absent cases showed exactly one installer. Only `assets/features/privacyShield.webp` refreshed using English synthetic demo settings.
+- Local delivery: commit on main, back up and copy complete runtime files from that commit, verify live-copy MATCH; activate only when no live DSH turn is running. No remote push or release.
+
+
+## Verified phase 2026-12-04 — explicit unmasked send
+
+- Objective: replace preview Cancel with Send unmasked; send the exact user-approved text without masking. Record Promes/abkant as non-sensitive chat exclusions using the existing supported action, rather than weakening person detection globally.
+- Invariants: internal abort/double-submit/feature disposal still cancel; explicit approval applies only to that exact text in that chat, not other text, system prompts or attachments. Reuse persisted vault seals with a separate hashed text namespace; Strict validation honors only matching approvals. Never disable the shield globally.
+- Ownership: parent edits client.js/index.js and client/host regressions, this plan and Privacy screenshot. Documentation worker edits only locales/*.json, README*.md, docs/features.json, llms.txt and docs/ROUTES.md. No worker edits client.js or runs build:locales.
+- Acceptance: raw button authorizes on Host before original sink dispatch, failed/aborted authorization never sends; exact approved text passes both masking and final Strict checks; changed text and other chats remain protected; restart retains exact-text approval and unmasked images stay blocked.
+- Checks: targeted client/host tests, locale/doc generators and checks, full npm test with Node 26; isolated real UI on DSH 0.2.0-rc.2 and 0.2.1-rc.2 with synthetic inputs, verify fake model receives raw text. Refresh only privacyShield.webp.
+- Delivery: commit local main; full backed-up runtime copy and MATCH check. Restart only if no active DSH request. No remote push/release.
+
+- Checkpoint: targeted client/host regressions (13 tests), Node 26 full `npm test`, locale/docs generation checks, screenshot check and syntax/diff checks passed. Real isolated DSH 0.2.0-rc.2 and 0.2.1-rc.2 both showed Send unmasked (no Cancel) and delivered the original synthetic email text to the fake model. Only Privacy screenshot changed.
+- Live configuration: existing per-chat exclusions now contain promes and abkant for the configured Damon session; a separate real NER probe preserved both and still masked a synthetic email. No global detector exemptions added.
+- Delivery checkpoint: back up and copy complete runtime files from this local main commit; do not interrupt the active Damon turn for activation. No remote publish.
+
+
+## Release phase 2026-12-04 — 1.36.0
+
+- Objective: publish the four verified local main commits as a minor release (new explicit Send unmasked action and automatic installed-engine selection), then reconcile the Obsidian project record with verified results. Main is clean and four commits ahead of origin/main, with no remote divergence after fetch.
+- Invariants: no history rewriting, provider changes or DSH interruption; release notes translated in all 13 languages; GitHub assets active.txt and installed.txt included; npm published only by the existing trusted-publishing workflow.
+- Ownership: parent package.json, README version references, plan and local installation; release-notes worker only release-notes.json; review worker read-only v1.35.1..HEAD code/tests; Obsidian project note parent only after publication facts are verified.
+- Acceptance/checks: clean review, Node 26 full npm test and docs checks, push main without force, successful GitHub test workflow at exact SHA, GitHub release with matching English notes and both count assets, successful release workflow, exact npm version and GitHub latest verified. Backed-up whole-runtime live copy must MATCH final main. Obsidian update must state actual release/npm/live activation status, never an intended result.
+- Risk/checkpoint: main already contains all requested changes, so no branch merge is needed. Active Damon requests prevent desktop restart; copy is for next application launch. Start with version/notes preparation and read-only review.
+
+- Checkpoint: package version and install notes in all 13 READMEs are 1.36.0; 13-language release-notes validation, generated docs/locales checks, git diff check, npm pack dry-run (133 files; required runtime files included, iOS sources excluded), and final Node 26 npm test passed. Registry exact-version preflight returned 404 for 1.36.0. Code review is still pending; no push/release yet.
+
+
+## Verified release fix phase — stale sidecar interpreter recovery
+
+- Review found P2: removing manual Python fields exposes an existing installer behavior that retains a broken custom Python path after creating a healthy new venv. Publication remains blocked until fixed and re-reviewed.
+- Objective/invariant: the existing single installer must select and persist the interpreter it just installed and health-checked, preserving Strict protection on failure.
+- Parent owns privacy-sidecar.mjs, index.js and focused privacy tests, plan and release-note truthfulness; read-only review worker verifies final fix. No new dependency or UI choice.
+- Checks: focused installer/Host regression including broken legacy Python, full npm test after runtime changes, fresh review of final diff; then push/CI/release/npm/live-copy/Obsidian steps resume.
+
+- Checkpoint: installer now configures the new venv interpreter/model directory before health verification and Host persists those paths only after success. Missing-legacy-Python regression and Host persistence checks passed (15 focused tests). Final Node 26 npm test passed; fresh read-only review of v1.35.1..716af055 plus the fix reported no verified finding. Publication can resume.

@@ -8,6 +8,7 @@
 // 3 Sürüyor (2 tasks and 1 item of Damon), 2 Bugün bitti, 2 notes of yours. The tasks are subagents of the Damon chat
 // that the fake model starts; their children end or keep running by their prompt words.
 import { createServer } from 'node:http';
+import { readFileSync } from 'node:fs';
 import { spawn, execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, mkdir, writeFile, symlink, realpath, rm } from 'node:fs/promises';
@@ -37,7 +38,8 @@ const SAMPLES = {
 };
 /** Kararlar demo: decision notes (made up), with the options that Damon gives (the recommended one first). */
 export const DECISIONS = [
-  ['Karar ver: haftalık stok raporu hangi şablonla gitsin?', ['Kısa şablon (Önerilen)', 'Uzun şablon', 'Bu hafta gönderme']],
+  // No word of the Approve button's stop list (APPROVAL_STOP: "gönderme" …): todo_list_add refuses such an option.
+  ['Karar ver: haftalık stok raporu hangi şablonla gitsin?', ['Kısa şablon (Önerilen)', 'Uzun şablon', 'Gelecek hafta gitsin']],
   ['Karar ver: acme-web gece yedeği hangi saatte alınsın?', ['02:00 (Önerilen)', '05:00', 'Hafta sonu tek sefer']],
   ['Karar ver: test sunucusundaki eski loglar silinsin mi?', ['30 günden eskiler silinsin (Önerilen)', 'Arşive taşınsın']],
   ['Karar ver: hava durumu CLI sürüm notu Türkçe mi İngilizce mi?', null],
@@ -49,17 +51,15 @@ export const SUGGESTIONS = [
   { project: 'weather-cli', title: 'Testleri her push\'ta çalıştır', text: 'Testler şu an elle çalışıyor. Her push\'ta CI çalıştırsın.', why: 'Kırık bir sürüm iki gün fark edilmedi.', source: 'Belgeler/Projeler/weather-cli.md' },
   { title: 'Yeni proje: ortak log görüntüleyici', text: 'Üç sunucunun loglarını tek sayfada, tarihe göre gösteren küçük bir araç.', why: 'Her sorunda üç sunucuya ayrı ayrı bağlanıyorsun.', source: 'Bu sohbet', unverified: true },
 ];
-/** A long summary (made up) for Get summary: more than the default height of the summary card shows. */
-export const SUMMARY = [
-  { project: 'acme-web', text: 'Ürün filtresi düzeltmesi bu sabah canlıya alındı. Tasarım dalının review\'ı sürüyor; temiz çıkınca main\'e alınacak, dallar silinecek, sonra canlı deploy için onay istenecek.' },
-  { project: 'weather-cli', text: 'Hava durumu CLI güncellemesi testte. Yeni şehir listesi eklendi; eski önbellek dosyaları temizlenecek ve sürüm notu yazılacak.' },
-  { project: 'acme-web', text: 'Gece denetimi hatası incelendi: zaman aşımı test sunucusunun yavaşlığından. Süre 60 saniyeye çıkarıldı, yarın sabah yeniden denenecek.' },
-];
+/** The summary (made up) for Get summary: 8 projects, the most that status_summary_set takes (the summary window shows one
+ * card per project: test/browser-summary-cards.mjs). Tether's testSummaryCards reads the same file. */
+export const SUMMARY = JSON.parse(readFileSync(new URL('../test/fixtures/summary-projects.json', import.meta.url), 'utf8')).projects;
 const textOf = (c) => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((p) => (typeof p?.text === 'string' ? p.text : '')).join('') : '');
 const now = () => Date.now();
 
-/** The fake OpenAI-compatible model. `calls` keeps the newest user text of each chat request. */
-export async function fakeModel(calls = [], lang = 'tr') {
+/** The fake OpenAI-compatible model. `calls` keeps the newest user text of each chat request; `onRequest(body)` gets each
+ * whole chat request (test/browser-privacy-off.mjs reads what the model got). */
+export async function fakeModel(calls = [], lang = 'tr', { onRequest } = {}) {
   const S = SAMPLES[lang] ?? SAMPLES.tr;
   // `background`: dsh's subagent tool has run_in_background (dsh 0.2.2). Older dsh waits for each subagent in the turn,
   // so a child that keeps running would hold Damon's turn (no answer, no `onay` block): its children end at once there.
@@ -68,6 +68,7 @@ export async function fakeModel(calls = [], lang = 'tr') {
     let body = ''; req.on('data', (c) => { body += c; }); req.on('end', () => {
       if (!req.url.includes('chat/completions')) { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"data":[{"id":"demo"}]}'); return; }
       const parsed = JSON.parse(body); const msgs = parsed.messages ?? [];
+      onRequest?.(parsed);
       // A subagent child whose prompt starts with "DEMO-FAIL:" gets a provider error (HTTP 400): its task fails.
       if (msgs.some((m) => m.role === 'user' && /^DEMO-FAIL:/.test(textOf(m.content).trim()))) {
         res.writeHead(400, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: { message: 'Provider rejected the request (HTTP 400)', type: 'invalid_request_error' } })); return;
@@ -81,7 +82,8 @@ export async function fakeModel(calls = [], lang = 'tr') {
       if (/You predict the next message|You complete the message that the user is typing|label a coding task|next message that the user will type/.test(all)) return say('');
       // dsh's notice of a finished subagent is a user message that is not yours; it can come into a running turn.
       const NOTICE = /^Background subagent .* (finished|failed|was stopped|ran out|declined|ended)|^\[Composer Plus → Assistant news\]/;
-      const isOwn = (m) => m.role === 'user' && !/^<|^Current runtime context|^Time sampled|^\[Composer Plus/.test(textOf(m.content).trim()) && !NOTICE.test(textOf(m.content).trim());
+      // Composer Plus's guard notes (installAssistantProgressGuard: "Task discipline: …", "Composer Plus: …") are not yours.
+      const isOwn = (m) => m.role === 'user' && !/^<|^Current runtime context|^Time sampled|^\[Composer Plus|^Task discipline:|^Composer Plus: /.test(textOf(m.content).trim()) && !NOTICE.test(textOf(m.content).trim());
       const own = msgs.findLastIndex(isOwn);
       const newest = textOf(msgs[own]?.content ?? '');
       const after = msgs.slice(own + 1);
@@ -111,9 +113,20 @@ export async function fakeModel(calls = [], lang = 'tr') {
         if (server.hold > 0) { setTimeout(start, server.hold); return undefined; }
         return start();
       }
-      // Get summary's hidden note (test/browser-summary-resize.mjs): a long made-up summary, then [quiet].
+      // Get summary's hidden note (test/browser-summary-cards.mjs): the made-up summary of 8 projects (after
+      // `server.state.summaryDelay` ms), then [quiet].
       const asked = msgs.findLastIndex((m) => m.role === 'user' && textOf(m.content).includes('The user clicked "Get summary"'));
-      if (damonStep && asked > own) return msgs.slice(asked).some((m) => m.role === 'tool') ? say('[quiet]') : tools([['status_summary_set', { projects: SUMMARY }]]);
+      if (damonStep && asked > own) {
+        if (msgs.slice(asked).some((m) => m.role === 'tool')) return say('[quiet]');
+        const t = setTimeout(() => tools([['status_summary_set', { projects: SUMMARY }]]), state.summaryDelay ?? 0); res.on('close', () => clearTimeout(t)); return undefined;
+      }
+      // "DEMO-SUMMARY-LONG <n>" (a summary that you ask for in the chat): n made-up projects with the longest name and text
+      // that status_summary_set takes (120 and 600 characters).
+      const long = damonStep ? /^DEMO-SUMMARY-LONG ([1-8])$/.exec(newest.trim()) : null;
+      if (long !== null) {
+        return step === 0 ? tools([['status_summary_set', { projects: Array.from({ length: Number(long[1]) }, (_, i) => ({
+          project: `${i + 1}-uzun-proje-adi-`.padEnd(120, 'x'), text: `${i + 1}. proje: ${'Örnek uzun özet cümlesi, gerçek bir iş yapılmadı. '.repeat(12)}`.slice(0, 600) })) }]]) : say('[quiet]');
+      }
       if (newest.trim() === S.seed && !damonStep) return say('');
       if (newest.trim() === S.seed) {
         const [a1, a2, p1, f1, w1, why, r1, n1, n2] = S.items; const [d1, d2, l1, l2] = S.tasks;
@@ -140,7 +153,7 @@ export async function fakeModel(calls = [], lang = 'tr') {
       if (damonStep && newest.trim() === 'DEMO-DECISIONS') return step === 0 ? tools(DECISIONS.map(([text, options]) => ['todo_list_add', { text, owner: 'user', ...(options ? { options } : {}) }])) : say('[quiet]');
       // "DEMO-DECISION-NEW <text>" adds one more decision (the dialog opens by itself for it: browser-card-stack step 11).
       const fresh = damonStep ? /^DEMO-DECISION-NEW (.+)$/.exec(newest.trim()) : null;
-      if (fresh !== null) return step === 0 ? tools([['todo_list_add', { text: fresh[1], owner: 'user', options: ['Evet (Önerilen)', 'Hayır'] }]]) : say('[quiet]');
+      if (fresh !== null) return step === 0 ? tools([['todo_list_add', { text: fresh[1], owner: 'user', options: ['Evet (Önerilen)', 'Gelecek hafta'] }]]) : say('[quiet]');
       if (/^(Karar|Not tamam|Decision|Note done):/.test(newest.trim())) return say('[quiet]');
       // test/browser-panel-cap.mjs: "DEMO-MANY" starts 20 more tasks that end at once (dsh runs at most 8 at a time), two per
       // step: a long dsh Session panel. Then it answers with the `onay` block again (Onayla comes back).
@@ -153,6 +166,14 @@ export async function fakeModel(calls = [], lang = 'tr') {
       // Damon reply cards (test/browser-status-canvas.mjs): "DEMO-REPLY-CARD" gets one answer with a bold title, a Senden
       // line, a closed details section, an `onay` block and an option list (one card with Onayla and option buttons).
       if (damonStep && newest.trim() === 'DEMO-REPLY-CARD') return say(S.card);
+      // test/browser-privacy-off.mjs: "DEMO-TOOLS <folder> <root>" reads notes-demo.md of the folder with dsh's read and
+      // glob, and greps <root> (the ones this dsh has), then gets one short reply.
+      const toolRun = damonStep ? /^DEMO-TOOLS (\/\S+) (\/\S+)$/.exec(newest.trim()) : null;
+      if (toolRun !== null) {
+        const have = new Set((parsed.tools ?? []).map((t) => t.function?.name));
+        const list = [['read', { file_path: `${toolRun[1]}/notes-demo.md` }], ['grep', { pattern: 'Ahmet', path: toolRun[2] }], ['glob', { pattern: '*.md', path: toolRun[1] }]].filter(([name]) => have.has(name));
+        return step === 0 && list.length > 0 ? tools(list) : say(lang === 'en' ? '**Tools done.** The demo read one file.' : '**Araçlar bitti.** Örnek bir dosya okundu.');
+      }
       // test/browser-reply-pages.mjs: "DEMO-REPLY <n>" gets a short made-up update (one card each).
       const update = damonStep ? /^DEMO-REPLY (\d{1,3})$/.exec(newest.trim()) : null;
       if (update !== null) return say(lang === 'en' ? `**Update ${update[1]}: the sample task is done.** Step ${update[1]} of the acme-web demo is complete; nothing real ran.`
@@ -192,12 +213,13 @@ export async function fakeModel(calls = [], lang = 'tr') {
   return server;
 }
 
-/** A throwaway dsh home with Composer Plus (this repo, linked), the fake model, made-up projects and Damon on. */
-export async function demoHome(modelPort) {
+/** A throwaway dsh home with Composer Plus (this repo, linked; `plugin`: another copy, for example main's files), the fake
+ * model, made-up projects and Damon on. */
+export async function demoHome(modelPort, { plugin = repo } = {}) {
   const home = await realpath(await mkdtemp(join(tmpdir(), 'dsh-card-stack-')));
   const dshHome = join(home, '.dsh'); const profile = join(dshHome, 'profiles/web');
   await mkdir(join(profile, 'node_modules'), { recursive: true });
-  await symlink(repo, join(profile, 'node_modules/dsh-composer-plus'));
+  await symlink(plugin, join(profile, 'node_modules/dsh-composer-plus'));
   await writeFile(join(profile, 'package.json'), JSON.stringify({ name: 'card-stack-demo', private: true, dsh: { profile: { bundles: ['@deepseek-ai/dsh-base', '@deepseek-ai/dsh-web-app', 'dsh-composer-plus'] } } }));
   await writeFile(join(profile, 'cordis.yml'), '[]\n');
   await writeFile(join(profile, 'cordis.patch.yml'), `- id: ui-settings-general

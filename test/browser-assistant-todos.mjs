@@ -12,7 +12,7 @@
 //    dialog, and after Esc it is in the panel (the button is gone: the panel title).
 // 5. Reload: the list is still there (Host file). Another chat has no stack and no to-do tools.
 // 6. Switch off in Settings: no stack, no tools, no context; on again: the stack is back. No page errors.
-// 7. Status: "Morning summary please" → status_summary_set; the summary card shows today's summary, a project name opens
+// 7. Status: "Morning summary please" → status_summary_set; the summary row names today's projects, its window shows the text, a project name opens
 //    its row in the Projects section (chats, git branch and commits of the made-up repository). "Research Rome" → a
 //    background subagent: a Running card shows it, then it is a Done today card with its result, without Refresh.
 //    Refresh updates the list time. Typing 30 keys does not draw the stack.
@@ -59,7 +59,8 @@ const fake = createServer((req, res) => {
     const all = msgs.map((m) => textOf(m.content)).join('\n');
     if (/session title/i.test(textOf(msgs.at(-1)?.content))) return say('Demo chat');
     if (/You predict the next message|You complete the message that the user is typing|label a coding task/.test(all)) return say('');
-    const own = msgs.filter((m) => m.role === 'user').map((m) => textOf(m.content)).filter((t) => !/^<|^Current runtime context|^Time sampled/.test(t.trim()));
+    // Composer Plus's guard notes (installAssistantProgressGuard: "Task discipline: …", "Composer Plus: …") are not yours.
+    const own = msgs.filter((m) => m.role === 'user').map((m) => textOf(m.content)).filter((t) => !/^<|^Current runtime context|^Time sampled|^Task discipline:|^Composer Plus: /.test(t.trim()));
     const newest = own.at(-1) ?? '';
     const system = msgs.filter((m) => m.role === 'system').map((m) => textOf(m.content)).join('\n');
     // dsh's runtime context: "Current runtime context…" before 0.2.2-rc.2, a <system-reminder> block ("The following information describes your current session…") in 0.2.2-rc.2.
@@ -67,7 +68,7 @@ const fake = createServer((req, res) => {
     const tools = (parsed.tools ?? []).map((t) => t.function?.name);
     // A tool result after the newest own message: the same turn (dsh adds a new runtime-context message after the result
     // when the list changed, so the last message is not always the tool result).
-    const isOwn = (m) => m.role === 'user' && !/^<|^Current runtime context|^Time sampled/.test(textOf(m.content).trim());
+    const isOwn = (m) => m.role === 'user' && !/^<|^Current runtime context|^Time sampled|^Task discipline:|^Composer Plus: /.test(textOf(m.content).trim());
     const toolMsgs = msgs.slice(msgs.findLastIndex(isOwn) + 1).filter((m) => m.role === 'tool');
     const after = toolMsgs.length > 0;
     const result = after ? textOf(toolMsgs.at(-1).content) : '';
@@ -75,7 +76,9 @@ const fake = createServer((req, res) => {
     // v0.2.2-rc.5/system-prompt-integrations), so the section text can stay in that message after the switch goes off. The
     // notice is a later message (a <system-reminder> user message for a model without mid-chat system messages).
     const retired = all.includes('The earlier instructions from composer-plus:assistant-todos no longer apply.');
-    calls.push({ newest, system, context, tools, after, result, retired });
+    // Project memory's review is a background call after a turn, not a message of the user: "nothing was sent" does not
+    // count it (it came at random times and made the check flaky, also on main cd1ff110).
+    if (!/^You keep the long-term memory/.test(system)) calls.push({ newest, system, context, tools, after, result, retired });
     if (/Remember: buy milk/.test(newest) && !after) return tool('todo_list_add', { text: 'Buy milk', owner: 'user' });
     if (/Remember: call the bank/.test(newest) && !after) return tool('todo_list_add', { text: 'Call the bank', owner: 'user' });
     if (/^Do this for me: Call the bank$/.test(newest.trim()) && !after) return tool('todo_list_add', { text: 'Call the bank', owner: 'agent' });
@@ -324,11 +327,15 @@ try {
       await send('Morning summary please');
       const card = panel.locator('.cp-st-summary');
       await card.waitFor({ timeout: 30000 });
-      assert.match(await card.innerText(), /Login page is done; tests pass\./);
+      assert.match(await card.innerText(), /acme-web/, 'the summary row names the project');
       assert.match(await card.locator('h3').innerText(), /^Summary · \d/, 'a neutral title at any hour, not "Morning summary"');
+      // The text is in the summary window (a click on the row): one card per project.
+      await card.locator('.cp-st-old').click();
+      const win = page.locator('dialog[data-composer-plus-summary]'); await win.waitFor({ timeout: 5000 });
+      assert.match(await win.locator('.cp-sm-card').innerText(), /acme-web\s+Login page is done; tests pass\./);
       assert.match((await until(() => calls.find((c) => /Morning summary please/.test(c.newest) && c.after), 'summary result')).result, /summary of 1 projects/);
       // The other chat of acme-web (step 5) changed today: its project row; the summary's link opens it.
-      await card.getByRole('button', { name: 'acme-web', exact: true }).click();
+      await win.getByRole('button', { name: 'acme-web', exact: true }).click(); await win.waitFor({ state: 'detached', timeout: 3000 });
       const row = panel.locator('section[aria-labelledby$="-projects-h"] .cp-st-row').filter({ hasText: 'acme-web' });
       await until(async () => (await row.getAttribute('aria-expanded')) === 'true', 'the project row opens in the Projects section');
       const detail = panel.locator('.cp-st-detail');
