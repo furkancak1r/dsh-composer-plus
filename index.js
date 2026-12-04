@@ -12840,6 +12840,9 @@ export const deniedNote = (denials) => {
 };
 // Error review of 2026-12-04 (12:07): after a denied send_message Damon wrote that the subagent's work had not happened.
 export const SENT_DENIED = ' A denied chat_send or send_message was not delivered: the target did not get it, and the denial did not change its state. Check list_agents or chats_list before you write what it is doing.';
+// ponytail: the word MIXED (live-copy-check's own output, upper case) or "N commits behind main" in an agent report.
+const LIVE_BEHIND = /\bMIXED\b|\b\d+\s+commits?\s+behind\s+main\b/;
+export const LIVE_BEHIND_NOTE = "Composer Plus main is ahead of the live copy (live-copy-check). In this turn's reply, ask Furkan for the live copy approval with the main SHA (and a screenshot when the change is visible). Do not reply only [quiet].";
 // Error review of 2026-12-04 (15:15-15:23): six calls returned this text while 8 children ran. One note per turn.
 const LIMIT_RESULT = /^Error: subagent limit reached/;
 export const LIMIT_NOTE = 'Composer Plus → Assistant: the subagent limit is reached. Do not call subagent again in this turn until a child finishes: end the turn (list_agents shows the children) and tell Furkan in one line which work waits.';
@@ -13132,6 +13135,12 @@ export function installAssistantGuards(ctx, assistant, { todos, now = Date.now }
       && notVerifiedReport((Array.isArray(m.content) ? m.content : []).filter((b) => b?.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n')));
     for (const m of reports) { reported.add(m.id ?? m); if (reported.size > 200) reported.delete(reported.values().next().value); }
     if (reports.length > 0) texts.push(NOT_VERIFIED_NOTE);
+    // Error review of 2026-12-04 (16:55, 16:58): a report said live-copy-check printed MIXED and Damon replied [quiet]. One
+    // note per such report (by id, like `reported`: dsh passes the whole history to each step).
+    const behind = decision.messages.filter((m) => REPORT_SOURCES.includes(m?.source?.kind) && !reported.has(`live:${m.id ?? ''}`) && m?.id !== undefined
+      && LIVE_BEHIND.test((Array.isArray(m.content) ? m.content : []).filter((b) => b?.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n')));
+    for (const m of behind) { reported.add(`live:${m.id}`); if (reported.size > 400) reported.delete(reported.values().next().value); }
+    if (behind.length > 0) texts.push(LIVE_BEHIND_NOTE);
     return texts.length === 0 ? decision : { ...decision, messages: [...decision.messages, ...texts.map(guardMessage)] };
   });
   ctx.effect?.(() => () => { notes.clear(); noted.clear(); calls.clear(); denials.clear(); limited.clear(); reported.clear(); deployNoted.clear(); pending.clear(); }, 'dsh-composer-plus: assistant reply guards');

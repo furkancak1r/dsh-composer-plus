@@ -6,6 +6,7 @@ Local commit only: no push, no merge into main, no live copy, no release, no DSH
 - G3 done (about 12 lines, same `session/event` and `agent/pre-step` hooks as the denial note): one note per turn after a `subagent` or `send_message` result that starts with "Error: subagent limit reached" (2026-12-04 15:15-15:23). Test: item 19.
 - Checks: `npm test` exit 0, `node scripts/build-docs.mjs --check` exit 0, `git diff --check` exit 0.
 - Review 1 fixes: LIMIT_NOTE no longer names wait_agent (Damon cannot call it); SENT_DENIED reworded (check list_agents or chats_list); both notes' tool names are tested with assistantFreeTool; 409 added to the stale lists; `subagent_fork` counts for the limit note.
+- G4 done (about 9 lines in `agent/pre-step`, no new hook): an agent report (subagent-settled or agent-message) with "MIXED" or "N commits behind main" gets one note per report: main is ahead of the live copy, ask Furkan for the live copy approval with the main SHA. Evidence: 2026-12-04 16:55 and 16:58, Damon replied only [quiet]. Test: item 20 in `test/assistant-guards.test.mjs` (red before, green after).
 - Open: docs (13 READMEs, docs/features.json lines 413 and 1073, llms.txt, client.js lines 14436 and 15727, locales) do not yet name 409 session_busy and the two new notes; needs Furkan's approval for the docs edit.
 - Last checkpoint: all three items done and checked; review 1 fixes done; commits on the branch.
 
