@@ -23,7 +23,7 @@
  * - Backup: archives of the dsh home in <dsh home>/backups (secrets masked, their copies in a local vault), automatic
  *   backups, session log check and repair, and a rescue console in the backup folder for a restore while dsh is closed.
  */
-import { closeSync, constants, existsSync, fstatSync, lstatSync, openSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { closeSync, constants, existsSync, fstatSync, lstatSync, opendirSync, openSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { appendFile, chmod, copyFile, cp, lstat, mkdir, mkdtemp, open, readdir, readFile, readlink, realpath, rename, rm, rmdir, stat, symlink, unlink, writeFile } from 'node:fs/promises';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { homedir, platform as osPlatform, release as osRelease, tmpdir, userInfo } from 'node:os';
@@ -5352,9 +5352,17 @@ const SUBST = '\u0000'; // with `seen`, shellCommands adds it to a word that hol
 // With `seen` (sh only), shellCommands writes HOME_MARK for a $HOME or ${HOME} that the shell expands (not in '…' or
 // after a backslash), and TILDE_MARK before a ~ at a word start that the shell keeps ("~", \~, ""~). removalKinds reads
 // a leading HOME_MARK as ~ and a leading TILDE_MARK~ as ./~ (review 13). HOME_MARK has a "$": where it stays, the word
-// cannot be read.
+// cannot be read. Review 14: PWD_MARK for a $PWD, ${PWD} or $(pwd) that the shell expands (read as ~+, the current
+// folder), and TOP_MARK for a substitution whose last command has a TOP_OPTION (git rev-parse --show-toplevel: a
+// repository folder).
 const HOME_MARK = '$\u0001';
 const TILDE_MARK = '\u0002';
+const PWD_MARK = '$\u0003';
+const TOP_MARK = `${SUBST}\u0004`;
+const PWD_TEXT = /\$(?:\{PWD\}|PWD(?!\w)|\(\s*pwd(?:\s+-[LP])?\s*\))/y;
+const HOME_PS = /\$(?:\{(?:env:)?home\}|(?:env:)?home(?![\w:]))/iy; // pwsh: $HOME, $env:HOME, ${HOME}, ${env:HOME}
+// git rev-parse options that print a repository's top folder, its .git folder or the way up to the top folder.
+const TOP_OPTION = /--(?:show-(?:toplevel|superproject-working-tree|cdup)|(?:absolute-)?git-(?:common-)?dir)(?![\w-])/;
 const SHELL_NAMES = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish', 'su', 'pwsh', 'powershell']);
 const EVAL_NAMES = new Set(['eval', 'iex', 'invoke-expression']);
 /** `[{rule, mode: 'block'|'ask'}]` with single spaces; of two rules with the same words (any case) the first stays. Strict (a
@@ -5454,8 +5462,17 @@ export function shellCommands(text, pwsh = false, depth = 0, hereText = false, s
   // stays when bash -c or eval reads its word again (the outer shell expanded it); a TILDE_MARK goes (the inner shell
   // expands that ~). `homeAt`: the length of the $HOME or ${HOME} at `i`, else 0.
   const marks = seen !== undefined && !pwsh;
-  const homeAt = (i) => (!marks || text[i] !== '$' ? 0 : text.startsWith('${HOME}', i) ? 7 : text.startsWith('$HOME', i) && !/\w/.test(text[i + 5] ?? '') ? 5 : 0);
+  // Review 14: pwsh too ($HOME, $env:HOME, ${HOME}, ${env:HOME}; any case; not in '…' or after a backtick).
+  const homeAt = (i) => {
+    if (seen === undefined || text[i] !== '$') return 0;
+    if (pwsh) { HOME_PS.lastIndex = i; return HOME_PS.test(text) ? HOME_PS.lastIndex - i : 0; }
+    return text.startsWith('${HOME}', i) ? 7 : text.startsWith('$HOME', i) && !/\w/.test(text[i + 5] ?? '') ? 5 : 0;
+  };
   const tilde = (c) => (marks && c === '~' && word === '' ? `${TILDE_MARK}~` : c);
+  // Review 14: $PWD, ${PWD} and $(pwd) as the shell expands them (as $HOME), and a ~ prefix that a quote or an escape
+  // ends before its first unquoted "/" (~"/x", ~\/x: bash expands no tilde-prefix with a quoted character).
+  const pwdAt = (i) => { if (!marks || text[i] !== '$') return 0; PWD_TEXT.lastIndex = i; return PWD_TEXT.test(text) ? PWD_TEXT.lastIndex - i : 0; };
+  const keepTilde = () => { if (marks && /^~[^/]*$/.test(word)) word = TILDE_MARK + word; };
   // `seen.lit`: a quoted word looks like a redirect ("2>x" is a path), so removalKinds keeps such words as paths.
   const endWord = () => { if (has) { if (lit && seen !== undefined && REDIRECT.test(word)) seen.lit = true; words.push(word); word = ''; has = false; } lit = false; };
   const endCommand = () => {
@@ -5469,7 +5486,10 @@ export function shellCommands(text, pwsh = false, depth = 0, hereText = false, s
     words = [];
   };
   const open = (c) => { stack.push({ words, word, quote, close, parens, top, lit }); words = []; word = ''; has = false; quote = null; close = c; parens = 0; top = false; };
-  const shut = () => { endCommand(); ({ words, word, quote, close, parens, top, lit } = stack.pop()); has = true; if (seen !== undefined) word += SUBST; };
+  const shut = () => {
+    const root = seen !== undefined && [...words, word].some((w) => TOP_OPTION.test(w)); // $(git rev-parse --show-toplevel)
+    endCommand(); ({ words, word, quote, close, parens, top, lit } = stack.pop()); has = true; if (seen !== undefined) word += root ? TOP_MARK : SUBST;
+  };
   const hereStart = (j) => {
     let dash = false;
     if (text[j] === '-') { dash = true; j += 1; }
@@ -5537,14 +5557,24 @@ export function shellCommands(text, pwsh = false, depth = 0, hereText = false, s
       }
       if (c === '"' && quote === '"') { if (pwsh && text[i + 1] === '"') { word += '"'; i += 1; } else quote = null; continue; }
       if (quote === '"' && homeAt(i) > 0) { i += homeAt(i) - 1; word += HOME_MARK; continue; }
+      if (quote === '"' && pwdAt(i) > 0) { i += pwdAt(i) - 1; word += PWD_MARK; continue; }
       if (c === '$' && text[i + 1] === '(') { open(')'); i += 1; continue; }
       if (c === '`' && !pwsh) { open('`'); continue; }
       word += quote === '"' ? tilde(c) : c;
       continue;
     }
-    if (c === esc && i + 1 < text.length) { i += 1; if (text[i] !== '\n') { word += tilde(text[i]); has = true; lit = true; } continue; }
-    if (c === "'" || c === '"') { quote = c; has = true; lit = true; continue; }
+    if (c === esc && i + 1 < text.length) { i += 1; if (text[i] !== '\n') { keepTilde(); word += tilde(text[i]); has = true; lit = true; } continue; }
+    // Review 14 (sh): $'…' (ANSI-C) and $"…" (locale) are quotes: $'rm' is rm. A $'…' with a backslash escape
+    // (\x72) cannot be read: its text gets SUBST.
+    if (!pwsh && c === '$' && (text[i + 1] === "'" || text[i + 1] === '"')) {
+      let j = i + 2; let back = false;
+      if (text[i + 1] === "'") for (; j < text.length && text[j] !== "'"; j++) if (text[j] === '\\') { back = true; j += 1; }
+      if (!back || j >= text.length) continue; // only the "$" goes: the quote is read next
+      keepTilde(); word += `${seen !== undefined ? SUBST : ''}${text.slice(i + 2, j)}`; has = true; lit = true; i = j; continue;
+    }
+    if (c === "'" || c === '"') { keepTilde(); quote = c; has = true; lit = true; continue; }
     if (homeAt(i) > 0) { i += homeAt(i) - 1; word += HOME_MARK; has = true; continue; }
+    if (pwdAt(i) > 0) { i += pwdAt(i) - 1; word += PWD_MARK; has = true; continue; }
     if (c === '$' && text[i + 1] === '(') { open(')'); i += 1; continue; }
     if (c === '`' && !pwsh) { if (close === '`') shut(); else open('`'); continue; }
     if (c === ' ' || c === '\t' || c === '\r') { endWord(); continue; }
@@ -5661,7 +5691,8 @@ export function installBlockedCommands(ctx, home, file = join(home, 'storages', 
  * branch, removes a remote branch or ref, or removes a worktree is refused unless the user named that removal in an
  * approval (removalApprovals). The command is read as the shell reads it (shellCommands) and fails closed. A git or gh
  * subcommand that cannot be read (Furkan's decision, 2026-11-30: `git $SUB -d x`) counts as both kinds always; another
- * part that cannot be read counts as both kinds when the text has a removal word (REMOVAL_HINT).
+ * part that cannot be read counts as both kinds when the text has a removal word (REMOVAL_HINT) or, since review 14, a
+ * removal program name (RM_TEXT).
  * ponytail: the command text only. A program that cannot be read (`eval "$CMD"`, `$GIT $SUB -d x`) in a text without a
  * removal word, an alias defined before (git config alias.x, a config file, a shell alias), a symlink to a .git or
  * .worktrees folder, a script file, another interpreter (python -c), a remote shell (ssh host '…'), an obfuscated text
@@ -5769,8 +5800,9 @@ const sevenZip = (o) => o.includes('-sdel');
 const SOURCE_REMOVERS = new Map([['zip', (o) => o.some((w) => /^-[A-Za-z0-9]*m/.test(w) || /^--mo/.test(w))], ['tar', (o) => o.some((w) => /^--rem/.test(w))],
   ['7z', sevenZip], ['7za', sevenZip], ['7zz', sevenZip], ['gzip', keeps], ['bzip2', keeps], ['xz', keeps], ['lzma', keeps], ['zstd', (o) => o.includes('--rm')]]);
 // A text in one word that can run a removal (watch 'rm -rf x', npx -c 'rm x', zip -TT 'rm x'): a removal program name as
-// a word of it. Linear: a fixed word list after one start class.
-const RM_TEXT = new RegExp(`(?:^|[\\s/;&|(])(?:${[...RM_NAMES, ...MOVE_NAMES, ...SOURCE_REMOVERS.keys()].join('|')})(?:@\\S*)?(?=[\\s;&|)]|$)`, 'i');
+// a word of it. Review 14: a part that cannot be read (a pipe into a shell, $(…) as the text of eval) counts with such
+// a name (or rsync) too. Linear: a fixed word list after one start class.
+const RM_TEXT = new RegExp(`(?:^|[\\s/;&|(])(?:${[...RM_NAMES, ...MOVE_NAMES, ...SOURCE_REMOVERS.keys(), 'rsync'].join('|')})(?:@\\S*)?(?=[\\s;&|)]|$)`, 'i');
 // The data programs of a text rule: npm, pnpm, yarn and bun run a text with exec -c (npm exec -c 'rm x').
 const TEXT_DATA = new Set([...DATA_PROGRAMS].filter((p) => !/^(?:npm|pnpm|yarn|bun)$/.test(p)));
 /** The indexes of the words that can be the program after the wrappers from `k` (sudo -u demo npm …: npm): the program,
@@ -6041,9 +6073,10 @@ const findParts = (rest) => {
  * or any folder below it), so there a relative word after the first one that does not come from {} cannot be read
  * (`$FIND_DIR/…`); `dir` marks these commands. Review 13: find puts the found path in place of {} (find . -maxdepth 0
  * -exec echo {}/../B \; prints ./../B), so a word with a ".." part after {} also gets the form with each start path in
- * place of {} (".." climbs from the start path) and a form that cannot be read (from a deeper file). `room.words` and
- * `room.chars`: the words and characters that the commands can still have (less than 0: undefined, the caller fails
- * closed; a long start path times many {} stays linear). */
+ * place of {} (".." climbs from the start path) and a form that cannot be read (from a deeper file). Review 14: a word
+ * with white space of -execdir or -okdir (sh -c 'rm -rf ../x') is a text that runs after `cd "$FIND_DIR"` (a cd place
+ * that cannot be read). `room.words` and `room.chars`: the words and characters that the commands can still have (less
+ * than 0: undefined, the caller fails closed; a long start path times many {} stays linear). */
 const findRuns = (expr, starts, room) => {
   const out = [];
   for (let k = 0; k < expr.length; k++) {
@@ -6053,7 +6086,8 @@ const findRuns = (expr, starts, room) => {
     for (k += 1; k < expr.length && expr[k] !== ';' && !(expr[k] === '+' && expr[k - 1] === '{}'); k++) {
       const w = expr[k];
       const at = w.indexOf('{}');
-      const ws = at < 0 ? [dir && words.length > 0 && !/^[-/~]|\s/.test(w) ? `$FIND_DIR/${w}` : w] : starts.map((s) => w.replaceAll('{}', `${s}/{}`));
+      const inDir = dir && words.length > 0;
+      const ws = at < 0 ? [inDir && /\s/.test(w) ? `cd "$FIND_DIR" && ${w}` : inDir && !/^[-/~]/.test(w) ? `$FIND_DIR/${w}` : w] : starts.map((s) => w.replaceAll('{}', `${s}/{}`));
       if (at >= 0 && w.slice(at + 2).split('/').includes('..')) ws.push(...starts.map((s) => w.replaceAll('{}', s)), `$FIND_DIR/${w}`);
       room.words -= ws.length;
       for (const x of ws) room.chars -= x.length + 1;
@@ -6066,14 +6100,20 @@ const findRuns = (expr, starts, room) => {
 };
 /** find from "." keeps "." itself, but in a worktree it reaches the worktree's .git file (review 13). True only when a
  * -name, -iname, -path, -ipath or -wholename filter before the first action (-delete, -exec, -ok, …) cannot match the
- * .git of `start`, with no -o, -or, !, -not or "," before that action. find's patterns match a leading dot (-name '*'
- * matches .git); \x is x, a […] class counts as ? and the case is ignored (they can only match more often). Linear. */
+ * .git of `start`, with no -o, -or or "," anywhere (review 14: an action after -o runs for the files that the first
+ * filter left out). Without them each filter must match, so a negated filter (! or -not and the filter after it) is
+ * passed over (find . -name '*.tmp' -not -path './node_modules/*' -delete); ! ( … ) is false. find's patterns match a
+ * leading dot (-name '*' matches .git); \x is x, a […] class counts as ? and the case is ignored (they can only match
+ * more often).
+ * ponytail: no branches of -o are read, so find . -path ./node_modules -prune -o -name '*.tmp' -delete is a known
+ * false refusal (use -not -path, or find with other start paths). Linear. */
 const findSkipsGit = (expr, start) => {
+  if (expr.some((w) => /^(?:-o|-or|,)$/.test(w))) return false;
   let skip = false;
   for (let k = 0; k < expr.length; k++) {
     const w = expr[k];
     if (/^-(?:delete|exec|execdir|ok|okdir)$/.test(w)) return skip;
-    if (/^(?:-o|-or|!|-not|,)$/.test(w)) return false;
+    if (w === '!' || w === '-not') { const n = expr[k + 1] ?? ''; if (n === '(') return false; if (/^-i?(?:name|path|wholename)$/.test(n)) k += 2; continue; }
     const m = /^-i?(name|path|wholename)$/.exec(w);
     if (m === null) continue;
     const p = classAny((expr[++k] ?? '').replace(/\\(.)/gs, '$1').toLowerCase());
@@ -6083,6 +6123,8 @@ const findSkipsGit = (expr, start) => {
   return skip;
 };
 const userName = () => { try { return userInfo().username; } catch { return undefined; } };
+// A relative path that goes above its start folder (../x, a/../../x; {}/../x stays in it). Review 14.
+const climbs = (rel) => /^\.\.(?:\/|$)/.test(posix.normalize(rel.replace(/\\/g, '/') || '.'));
 const FLAGS = /^-[A-Za-z0-9]+$/; // a short option group: -d, -fd, -Dr, -4d (git push -4, -6)
 const unread = (w) => w === '' || w.includes('$') || w.includes(SUBST);
 // A command or subcommand word that the shell can change before the program reads it: also a glob or a brace (br{a,}nch)
@@ -6098,11 +6140,13 @@ const canBe = (part, name, dots) => {
   return [...part.matchAll(/(?:^|[{,])\.(.?)/g)].some(([, c]) => c === '' || /[*?[{,}]/.test(c) || c.toLowerCase() === name[1]);
 };
 const worktreeOf = (dir) => { const parts = dir.split('/'); const k = parts.findIndex((p) => /^\.worktrees$/i.test(p)); return k >= 0 && parts[k + 1] ? parts.slice(0, k + 2).join('/') : undefined; };
-// The place of a path word from `base`; undefined for ~name of another user, ~+ and ~- (not known here).
+// The place of a path word from `base`: ~+ is `base` (bash: $PWD, review 14); undefined for ~name of another user and
+// ~- (OLDPWD: not known here).
 const placeOf = (word, base) => {
   const s = word.replace(/\\/g, '/');
   const m = /^~([^/]*)(.*)$/s.exec(s);
   if (m === null) return posix.resolve(base, s);
+  if (m[1] === '+') return posix.resolve(base, `.${m[2]}`);
   return m[1] === '' || m[1] === userName() ? posix.resolve(base, `${homedir().replace(/\\/g, '/')}${m[2]}`) : undefined;
 };
 /** The kinds `{branch, worktree}` that removing `place` can remove. Each path (`deep` false: a file only, rm without -r):
@@ -6110,8 +6154,11 @@ const placeOf = (word, base) => {
  * (git's admin folder of a worktree). `deep`: also a .worktrees part (below `own`, the chat's own worktree folder, only in
  * the part below it); `own` or a folder above it; a folder at or above a repository root of `roots` (`{dir, git, wt}`:
  * a folder with a .git folder removes branches, one with a .worktrees folder removes worktrees); a folder that holds a
- * .worktrees folder now (`has(dir, name)`). */
-const placeKinds = (place, own, roots, dots, has, deep) => {
+ * .worktrees folder now (`has(dir, name)`). Review 14: a folder that is a repository (a .git folder or file: both
+ * kinds) or that has one as a subfolder (`kids(dir)`: its subfolder names, one level); with a glob in the last part,
+ * each folder that the glob matches. ponytail: a repository two or more levels below the removed folder (or below a
+ * folder that a glob matches) is not read; the llms text says so. Upgrade: a bounded walk of more levels. */
+const placeKinds = (place, own, roots, dots, has, deep, kids = () => []) => {
   const below = own !== undefined && place.startsWith(`${own}/`);
   const parts = (below ? place.slice(own.length + 1) : place).split('/');
   const out = { branch: false, worktree: false };
@@ -6131,17 +6178,28 @@ const placeKinds = (place, own, roots, dots, has, deep) => {
   // only with a "." or "[" there, or with dotglob). Any case: macOS and Windows folders.
   // wildMatch is linear (a regex of many [^/]* is exponential: rm -rf ~/******x). A brace is expanded first (at most 64
   // forms, else it matches); a […] class counts as ? (it can only match more often: fail closed).
-  const partMatch = (p, n) => {
-    if (!/[*?[{]/.test(p)) return p.toLowerCase() === n.toLowerCase();
-    if (n.startsWith('.') && !dots && !/(?:^|[{,])[.[]/.test(p)) return false;
-    const alts = p.includes('{') ? braceAlts(p) : [p];
-    return alts === undefined || alts.some((a) => wildMatch(classAny(a.toLowerCase()), n.toLowerCase()));
+  // `matcher(p)` makes the forms of `p` once (review 14: placeKinds matches one glob against each subfolder name).
+  const matcher = (p) => {
+    if (!/[*?[{]/.test(p)) { const l = p.toLowerCase(); return (n) => l === n.toLowerCase(); }
+    const dot = dots || /(?:^|[{,])[.[]/.test(p);
+    const alts = (p.includes('{') ? braceAlts(p) : [p])?.map((a) => classAny(a.toLowerCase()));
+    return (n) => (dot || !n.startsWith('.')) && (alts === undefined || alts.some((a) => wildMatch(a, n.toLowerCase())));
   };
+  const partMatch = (p, n) => matcher(p)(n);
   const p = place.split('/');
   const above = (dir) => { const d = dir.split('/'); return p.length <= d.length && p.every((x, k) => (x === '' && k === p.length - 1) || partMatch(x, d[k])); };
   if (own !== undefined && above(own)) out.worktree = true;
   for (const r of roots) if (above(r.dir)) { out.branch ||= r.git; out.worktree ||= r.wt; }
-  if (!/[*?[{]/.test(place) && has(place, '.worktrees') !== undefined) out.worktree = true; // another repository with worktrees
+  const glob = /[*?[{]/; const at = (d, k) => `${d === '/' ? '' : d}/${k}`;
+  const repo = (d) => { if (has(d, '.git') !== undefined) { out.branch = true; out.worktree = true; } };
+  if (!glob.test(place)) {
+    if (has(place, '.worktrees') !== undefined) out.worktree = true; // another repository with worktrees
+    repo(place);
+    for (const k of kids(place)) repo(at(place, k));
+  } else if (!glob.test(p.slice(0, -1).join('/'))) {
+    const dir = p.slice(0, -1).join('/') || '/'; const match = matcher(p[p.length - 1]);
+    for (const k of kids(dir)) if (match(k)) repo(at(dir, k));
+  }
   return out;
 };
 /** The removals of a shell command: `{branch, worktree, odd, command}`. `branch`: git branch with d, D, m or M in a short
@@ -6170,8 +6228,10 @@ const placeKinds = (place, own, roots, dots, has, deep) => {
  * another part that cannot be read (seen.odd, a variable or substitution where the command stands or after a wrapper or
  * as an argument of a removal command, an HTTP method that cannot be read, a shell that reads its standard input, pwsh
  * -EncodedCommand); or a removal path that cannot be read (also a relative one after a cd place that cannot be read, or
- * paths from xargs) and a REMOVAL_HINT or a `cwd` in a worktree. Linear: at most 8 git or gh words, 20 cd places, 200
- * paths of one removal command and 2000 stat calls per text are read (more: odd). */
+ * paths from xargs) and a REMOVAL_HINT or a `cwd` in a worktree. Review 14: also with a removal program name (RM_TEXT)
+ * for seen.odd; a removal path that climbs above a folder that cannot be read, or $(git rev-parse --show-toplevel) as a
+ * removal path, always. Linear: at most 8 git or gh words, 20 cd places, 200 paths of one removal command and 2000
+ * stat calls and folder entries per text are read (more: odd). */
 export function removalKinds(command, pwsh = false, cwd = undefined) {
   const out = { branch: false, worktree: false, odd: false, command: '' };
   if (typeof command !== 'string') return out;
@@ -6234,9 +6294,16 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
   // $HOME/Library/Caches/x).
   // Review 13: shellCommands marks each $HOME that the shell expands (HOME_MARK; not in '…', after a backslash or in
   // pwsh), per word, and each ~ at a word start that the shell keeps ("~", \~: TILDE_MARK, read as ./~).
-  const home = inText(/(?<!\$|\$\{)\bHOME\b|\$\{HOME(?!\})/);
-  const homeWord = (w) => (w.startsWith(TILDE_MARK) ? `./${w.slice(1)}`
-    : !home && w.startsWith(HOME_MARK) && (w.length === HOME_MARK.length || w[HOME_MARK.length] === '/') ? `~${w.slice(HOME_MARK.length)}` : w);
+  // Review 14: pwsh $env:HOME and ${env:HOME} are reads too; a pwsh assignment ($HOME = x, $env:HOME = x) moves HOME.
+  // $PWD, ${PWD} and $(pwd) (PWD_MARK) are read as ~+, the current folder, unless the text has another PWD (PWD=x).
+  const home = inText(/(?<!\$|\$\{|\$env:|\$\{env:)\bHOME\b|\$\{(?:env:)?HOME(?!\})/) || (pwsh && inText(/\$\{?(?:env:)?home\}?\s*=/i));
+  const pwd = inText(/(?<!\$|\$\{)\bPWD\b|\$\{PWD(?!\})/);
+  const markWord = (w, mark, to) => (w.startsWith(mark) && (w.length === mark.length || '/\\'.includes(w[mark.length])) ? `${to}${w.slice(mark.length)}` : w);
+  const homeWord = (w) => {
+    if (w.startsWith(TILDE_MARK)) return `./${w.slice(1)}`;
+    const v = pwd ? w : markWord(w, PWD_MARK, '~+');
+    return home ? v : markWord(v, HOME_MARK, '~');
+  };
   let last = base; // the folder of the last cd: env -C and sudo -D change only the folder of their own program
   for (const [n, words] of commands.entries()) {
     // env -C and sudo -D (also --chdir) run their program in another folder: a cd place too.
@@ -6265,15 +6332,39 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
   // A glob matches dot names (.git, .worktrees) in pwsh and with bash dotglob (also GLOBIGNORE), zsh globdots or a glob
   // qualifier with D (*(D), case-sensitive).
   const dots = pwsh || inText(/dotglob|globignore|glob_?dots/i) || /[*?\]]\([^()\sD]*D[^()\s]*\)/.test(command);
-  // One stat per path, at most 2000 per command text (more: a path that cannot be read; linear time).
-  const stats = new Map();
+  // One stat per path, at most 2000 stats and folder entries per command text (more: a path that cannot be read; linear
+  // time).
+  const stats = new Map(); let budget = 2000;
   const has = (dir, name) => {
     const p = `${dir === '/' ? '' : dir}/${name}`;
     if (!stats.has(p)) {
-      if (stats.size >= 2000) { paths = true; return undefined; }
+      if (--budget < 0) { paths = true; return undefined; }
       let s; try { s = statSync(p, { throwIfNoEntry: false }); } catch { s = undefined; } stats.set(p, s);
     }
     return stats.get(p);
+  };
+  // Review 14: the subfolders of a folder (one level: placeKinds reads their .git with `has`, which counts each one),
+  // each folder opened once and only when it is one; a file entry counts in the same budget, and a folder with more
+  // entries than the budget cannot be read (rm -rf node_modules with about 1 000 packages stays inside it).
+  const lists = new Map();
+  const kids = (dir) => {
+    if (!lists.has(dir)) {
+      const names = []; let files = 0;
+      if (has(dir, '.')?.isDirectory() === true) {
+        try {
+          const d = opendirSync(dir);
+          try {
+            for (let e = d.readSync(); e !== null; e = d.readSync()) {
+              if (e.isDirectory()) names.push(e.name); else files += 1;
+              if (names.length + files > budget) { paths = true; break; }
+            }
+          } finally { d.closeSync(); }
+        } catch { /* a folder that cannot be read */ }
+      }
+      budget -= files;
+      lists.set(dir, names);
+    }
+    return lists.get(dir);
   };
   // The repositories at or above each place where the command runs: a folder with a .git folder (its branches) or with a
   // .worktrees folder (its worktrees). Only for a command with a removal path.
@@ -6306,6 +6397,13 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
     // An emptied file (a redirect or a writer) can remove only a ref file below .git: its target that cannot be read
     // counts only with a ref word (fileHint). A removal path (rm, unlink, …) that cannot be read always counts.
     const unsure = () => { if (!emptied || fileHint) paths = true; };
+    // Review 12: the parts after part `u` that cannot be read ("$REPO"/.git; review 14: also ~-/.git, ~other/.git) are
+    // a path below any folder.
+    const after = (ps, u) => {
+      const kinds = placeKinds(`/${ps.slice(u + 1).join('/')}`, undefined, [], dots, () => undefined, deep);
+      if (kinds.branch) hit(words, 'branch');
+      if (kinds.worktree) hit(words, 'worktree');
+    };
     if (w === '') return; // an empty word is no path (sed -i "" …; rm "" removes nothing)
     const alts = braceAlts(w);
     if (alts === undefined) { unsure(); return; }
@@ -6313,18 +6411,24 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
       const a = homeWord(raw);
       if (unread(a)) {
         unsure();
-        // Review 12: the parts after the last part that cannot be read ("$REPO"/.git) are a path below any folder.
         if ((chars -= a.length) < 0) { sure = true; return; }
-        const ps = a.split(/[/\\]/); const u = ps.findLastIndex((p) => p.includes('$') || p.includes(SUBST));
-        const kinds = placeKinds(`/${ps.slice(u + 1).join('/')}`, undefined, [], dots, () => undefined, deep);
-        if (kinds.branch) hit(words, 'branch');
-        if (kinds.worktree) hit(words, 'worktree');
+        const ps = a.split(/[/\\]/);
+        // Review 14: $(git rev-parse --show-toplevel) (TOP_MARK) is a repository root: removing it, or a folder above
+        // it (.., or a part that cannot be read after it), cannot be read and can remove both kinds.
+        const top = ps.findIndex((p) => p.includes(TOP_MARK)); const down = ps.slice(top + 1).filter((p) => p !== '' && p !== '.');
+        if (top >= 0 && !emptied && (down.length === 0 || down.some((p) => p === '..' || unread(p)))) { sure = true; return; }
+        const u = ps.findLastIndex((p) => p.includes('$') || p.includes(SUBST));
+        if (!emptied && climbs(ps.slice(u + 1).join('/'))) { sure = true; return; } // "$X"/../..: any folder
+        after(ps, u);
         continue;
       }
-      // At or after a cd place that cannot be read, a relative path cannot be read either; a .git or .worktrees part in
-      // it still counts (cd "$REPO" && rm -rf .git).
-      if (at[n] >= cdAt && !/^[/~]/.test(a)) {
+      // At or after a cd place that cannot be read, a relative path (also ~+) cannot be read either; a .git or .worktrees
+      // part in it still counts (cd "$REPO" && rm -rf .git).
+      if (at[n] >= cdAt && !/^(?:\/|~(?!\+))/.test(a)) {
         if ((chars -= a.length) < 0) { sure = true; return; }
+        // Review 14: a path that climbs above that place (cd "$X" && rm -rf ../..; find -execdir sh -c 'rm -rf ../x')
+        // can be any folder, also a repository root.
+        if (!emptied && climbs(a.replace(/^~\+/, '.'))) { sure = true; return; }
         unsure();
         if (a.split(/[/\\]/).some((p) => canBe(p, '.git', dots) || (deep && canBe(p, '.worktrees', dots)))) { hit(words, 'branch'); if (deep) hit(words, 'worktree'); }
         continue;
@@ -6335,8 +6439,8 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
         // worktree keeps it; find's reach into ./.git is read apart (findSkipsGit).
         if (self && /^\.\/?$/.test(a) && b === own) continue;
         const place = home && a.startsWith('~') ? undefined : placeOf(a, b); // HOME=x; rm -rf ~/y
-        if (place === undefined) { paths = true; break; }
-        const kinds = placeKinds(place, own, deep ? rootsOf() : [], dots, has, deep);
+        if (place === undefined) { paths = true; after(a.split(/[/\\]/), 0); break; } // ~-/.git, ~other/.git
+        const kinds = placeKinds(place, own, deep ? rootsOf() : [], dots, has, deep, kids);
         if (kinds.branch) hit(words, 'branch');
         if (kinds.worktree) hit(words, 'worktree');
       }
@@ -6595,7 +6699,8 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
       }
     }
   }
-  out.odd = sure || (seen.odd && hint) || (paths && (own !== undefined || hint));
+  // Review 14: a part that cannot be read counts also with a removal program name (echo 'rm -rf ../..' | sh).
+  out.odd = sure || (seen.odd && (hint || RM_TEXT.test(command) || RM_TEXT.test(shellText))) || (paths && (own !== undefined || hint));
   return out;
 }
 /** The removal kinds that the user approved for a chat: `assistant` and `chat` are `{events, inherited}` of the Assistant

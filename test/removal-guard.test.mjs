@@ -282,9 +282,9 @@ NORMAL.push('ionice -c 3 rm -rf build', 'nice -5 rm -rf build', 'timeout -- 5 rm
   'ls /usr/bin/su?o', 'sudo -l', 'env --split="npm test"');
 // bash ">|" (a redirect that overrides noclobber) is no pipe: it empties the ref file.
 BRANCH.push(': >| ../../.git/packed-refs', 'echo x >|../../.git/refs/heads/fix-x');
-// xargs gives the paths, and $'…' (ANSI-C quotes) is a program word that the gate cannot read.
+// xargs gives the paths. ($'rm' was here until review 14: $'…' is a quote, see the round 14 rows.)
 ODD.push(`echo ${Y} | xargs rm -rf`, `printf '%s\\0' ${Y} | xargs -0 rm -rf`, 'echo fix-y | xargs -I{} rm -rf ../../.worktrees/{}',
-  'find ../../.worktrees -maxdepth 1 | xargs sudo rm -rf', `echo ${Y} | xargs -n 1 env rm -rf`, `echo ${Y} | xargs --max-args 1 rm -rf`, `$'rm' -rf ${Y}`,
+  'find ../../.worktrees -maxdepth 1 | xargs sudo rm -rf', `echo ${Y} | xargs -n 1 env rm -rf`, `echo ${Y} | xargs --max-args 1 rm -rf`,
   // A glob as the program word: the shell expands /bin/r? to /bin/rm.
   `/bin/r? -rf ${Y}`, `/bin/r[m] -rf ${Y}`, `sudo /bin/r* -rf ${Y}`,
   // A path below another root (sudo -R, chroot), find -exec past 64 words.
@@ -349,6 +349,63 @@ ODD.push('echo -D x | gxargs git branch', `echo ${Y} | gxargs rm -rf`);
 NORMAL.push("find . -iname '*.TMP' -delete", "find . -path './build/*' -delete", 'gfind . -name "*.tmp" -delete', 'grm -rf build', 'gmv a.txt b.txt',
   'find . -maxdepth 1 -exec echo {}/../x \\;', 'rm -rf "~"/build', "# it's\nrm -rf $HOME/Library/Caches/foo", "bash -c 'rm -rf $HOME/Library/Caches/foo'",
   "cat <<EOF\nit's done\nEOF\nrm -rf $HOME/Library/Caches/foo");
+// Review-guard round 14 (2026-12-04). `parent` holds a repository (`proj`, a .git folder) one level down and a plain
+// folder; `away` is no worktree and no repository.
+const parent = mkdtempSync(join(homedir(), '.cp-removal-parent-'));
+mkdirSync(join(parent, 'proj', '.git'), { recursive: true });
+mkdirSync(join(parent, 'docs'));
+mkdirSync(join(parent, 'deep', 'a', 'b', '.git'), { recursive: true }); // a repository two levels below `deep`
+process.on('exit', () => rmSync(parent, { recursive: true, force: true }));
+const proj = join(parent, 'proj');
+const away = join(homedir(), 'no-such-project');
+const fullRel = relative(homedir(), full);
+// [command, cwd, result, pwsh]
+const R14 = [
+  // ~+ is the current folder; ~- (OLDPWD) cannot be read, but the parts after it are read (.git).
+  ['rm -rf ~+', full, 'branch+worktree'], ['rm -rf ~+/.git', away, 'branch+worktree'], [`cd ${full} && rm -rf ~+/.git`, away, 'branch+worktree'],
+  ['mv ~+/.git /var/x', away, 'branch+worktree'], [`cd ${full} && cd /var && rm -rf ~-/.git`, away, 'branch+worktree'], ['rm -rf ~+/..', join(full, 'src'), 'branch+worktree'],
+  // A folder that is a repository (its .git folder or file), or one level above one (also a glob in the last part).
+  [`rm -rf ${parent}`, away, 'branch+worktree'], [`rm -rf ~/${relative(homedir(), parent)}`, away, 'branch+worktree'], [`rm -rf ${parent}/p*`, away, 'branch+worktree'],
+  [`rm -rf ${parent}/*`, away, 'branch+worktree'], [`rm -rf ${proj}/..`, away, 'branch+worktree'], [`rm -rf ${proj}`, away, 'branch+worktree'],
+  [`rm -rf ${proj}`, own, 'branch+worktree'], [`rm -rf ${parent}/docs`, away, 'none'], [`rm -rf ${parent}/do*`, away, 'none'],
+  // Known limit: a repository two or more levels below the removed folder is not read (one level only).
+  [`rm -rf ${parent}/deep`, away, 'none'],
+  // A path that climbs above a folder that cannot be read can be any folder.
+  ['cd "$REPO" && rm -rf ../x', away, 'odd'], ['rm -rf "$OUT"/../x', away, 'odd'], ['cd "$REPO" && rm -rf build', away, 'none'],
+  // $PWD, ${PWD} and $(pwd) are the current folder. $(git rev-parse --show-toplevel) cannot be read: alone, with "/" or
+  // with "..", it denies; a folder below it is a path that cannot be read.
+  ['rm -rf "$(git rev-parse --show-toplevel)"', full, 'odd'], ['rm -rf "$(git rev-parse --show-toplevel)"', join(full, 'src'), 'odd'],
+  ['rm -rf "$(git rev-parse --show-toplevel)"', away, 'odd'], ['rm -rf "$(git rev-parse --show-toplevel)/.."', away, 'odd'],
+  ['rm -rf "$(git rev-parse --show-toplevel)/build"', full, 'none'], ['rm -rf "$PWD"', full, 'branch+worktree'], ['rm -rf "$PWD"', proj, 'branch+worktree'],
+  ['rm -rf "$(pwd)"', full, 'branch+worktree'], ['rm -rf ${PWD}', full, 'branch+worktree'], ['rm -rf "$PWD/.."', join(full, 'src'), 'branch+worktree'],
+  // pwsh: $HOME and $env:HOME at a word start are the home folder.
+  [`Remove-Item -Recurse -Force $HOME/${fullRel}`, away, 'branch+worktree', true], [`Remove-Item -Recurse -Force $env:HOME/${fullRel}`, away, 'branch+worktree', true]];
+// From the chat's worktree: both kinds.
+const BOTH = [
+  // $'…' and $"…" are quotes (bash: ANSI-C and locale quoting).
+  "$'rm' -rf .git",
+  // find with -o, -or or "," anywhere: the first filter does not keep .git out.
+  "find . -name '*.tmp' -delete -o -delete", "find . -name '*.tmp' -delete -or -print -delete", "find . -name '*.tmp' -exec rm -f {} + -o -exec rm -f {} +",
+  "find . -name '*.tmp' -delete -o -exec rm -f {} \\;", "find ./ -name '*.tmp' -delete -o -delete",
+  // Known false refusal: -prune -o (the gate reads no -o branches); use -not -path (a NORMAL row below).
+  'find . -path ./node_modules -prune -o -name "*.tmp" -delete'];
+// -execdir and -okdir run a text in the found file's folder: its relative paths cannot be read.
+ODD.push("find assets -mindepth 1 -maxdepth 1 -type d -execdir sh -c 'rm -rf ../../../../dsh-composer-plus' \\;",
+  "find assets/features -maxdepth 0 -execdir sh -c 'rm -rf ../../dsh-composer-plus' \\;",
+  // A part that cannot be read (a pipe into a shell, a process substitution, a substitution as the text of eval or bash
+  // -c) counts with a removal program name in the commands, as with a removal word.
+  "echo 'rm -rf ../..' | sh", "printf 'rm -rf ../..' | bash", "echo 'rm -rf ../..' | bash -s", 'bash <(echo rm -rf ../..)', 'source <(echo rm -rf ../..)',
+  'eval "$(echo rm -rf ../..)"', 'bash -c "$(echo rm -rf ../..)"',
+  // A $'…' with a backslash escape cannot be read.
+  "$'\\x72m' -rf ../..");
+WORKTREE.push("$'rm' -rf ../..", "$'mv' ../.. /var/x", '$"rm" -rf ../..', "r$'m' -rf ../..", "$''rm -rf ../..", "command $'rm' -rf ../..", `$'rm' -rf ${Y}`,
+  // A ~ with a quoted or escaped character before the first unquoted "/" is a folder named ~ (bash: Tilde Expansion).
+  'mkdir -p "~" && rm -rf ~"/../../fix-y"', "rm -rf ~'/../../fix-y'", 'rm -rf ~\\/../../fix-y', 'cd ~"/../.." && rm -rf fix-y');
+// Normal commands of the round 14 task (Damon's false-refusal list) and the safe forms of the new rules.
+NORMAL.push('rm -rf build', 'rm -rf node_modules', 'rm -rf ./build ./dist ./coverage', 'rm -rf "$HOME/Library/Caches/x"', "find . -name '*.tmp' -delete",
+  'find . -type f -name "*.tmp" -delete', 'git status', 'git log', 'git diff', 'git rebase', 'git fetch', 'git merge', 'git push origin fix/x',
+  'find . -name "*.tmp" -not -path "./node_modules/*" -delete', 'find . -name "*.tmp" ! -path "./node_modules/*" -delete', "echo 'npm test' | bash",
+  'rm -rf "$PWD/build"', 'rm -rf ~+/build', "$'npm' test", 'rm -rf "$(pwd)/dist"');
 
 await check('removalKinds: every command kind is found, normal commands pass', async () => {
   assert.equal(typeof host.removalKinds, 'function', 'index.js exports removalKinds');
@@ -357,7 +414,8 @@ await check('removalKinds: every command kind is found, normal commands pass', a
   const rows = (list, want, cwd = own, pwsh = false) => { for (const c of list) { const got = kindsOf(c, cwd, pwsh); if (got !== want) wrong.push(`${JSON.stringify(c)}${cwd === own ? '' : ' (repo root)'}${pwsh ? ' (pwsh)' : ''}: ${got}, want ${want}`); } };
   rows(BRANCH, 'branch'); rows(WORKTREE, 'worktree'); rows(ODD, 'odd'); rows(UNREAD_SUB, 'odd'); rows(UNREAD_SUB, 'odd', repo);
   rows(NORMAL, 'none'); rows(LIMITS, 'none'); rows(PWSH_WORKTREE, 'worktree', own, true); rows(PWSH_NORMAL, 'none', own, true);
-  rows(PWSH_OVER_DENY, 'odd', own, true); rows(FIND_GIT, 'branch+worktree');
+  rows(PWSH_OVER_DENY, 'odd', own, true); rows(FIND_GIT, 'branch+worktree'); rows(BOTH, 'branch+worktree');
+  for (const [c, cwd, want, pwsh = false] of R14) { const got = kindsOf(c, cwd, pwsh); if (got !== want) wrong.push(`${JSON.stringify(c)} (round 14, ${cwd})${pwsh ? ' (pwsh)' : ''}: ${got}, want ${want}`); }
   assert.equal(wrong.length, 0, `${wrong.length} wrong rows: ${wrong.join(' | ')}`);
   assert.equal(kindsOf('git $SUB -d x', own, true), 'odd', 'pwsh: unread git subcommand');
   assert.equal(kindsOf('git @a', own, true), 'odd', 'pwsh: a splat as the git subcommand');
@@ -370,7 +428,9 @@ await check('removalKinds: every command kind is found, normal commands pass', a
   // (The test folder has a dot name in the home folder, so "cd .. && rm -rf .c*" matches it and "*" does not.)
   for (const c of ['rm -rf ..', `rm -rf ${dirname(full)}`, 'rm -rf ~', 'rm -rf .git', 'rm -rf .g*', 'cd .. && rm -rf .c*', 'cd .. && rm -rf .[c]*', 'mv .git /var/x'])
     assert.equal(kindsOf(c, full), 'branch+worktree', `from the repository root: ${c}`);
-  for (const c of ['rm -rf ..', `rm -rf ${dirname(repo)}`]) assert.equal(kindsOf(c, repo), 'worktree', `a folder with .worktrees and no .git: ${c}`);
+  // Review 14: the home folder (`repo`'s parent) holds `full` one level down, a folder with a .git folder: both kinds.
+  for (const c of ['rm -rf ..', `rm -rf ${dirname(repo)}`]) assert.equal(kindsOf(c, repo), 'branch+worktree', `the folder above, with a repository below it: ${c}`);
+  assert.equal(kindsOf(`rm -rf ${repo}`, full), 'worktree', 'a folder with .worktrees and no .git');
   assert.equal(kindsOf('rm -rf .git', own), 'branch+worktree', 'the .git file of the chat worktree');
   assert.equal(kindsOf('rm -rf .w*', full), 'worktree', '.w* is no .git');
   for (const c of ['rm -rf build', 'rm -f .github/x.yml', 'rm -rf .gitignore', 'find src -name "*.log" -delete', 'rm -rf src/*'])
@@ -440,7 +500,9 @@ await check('removalKinds stays fast: 100 000 characters under 200 ms', async ()
     '$(x) ', 'git branch -{D,d} x; ', 'x{1..64} ', '{a..z}', 'git push origin {:x,}{a,b}{c,d}{e,f} ', 'find . -exec rm -rf ../x {} \\; ',
     `find ${'a '.repeat(60)}-exec rm -rf {} {} {} + `, 'trap "git branch -D x" EXIT; ', 'rm -rf $HOME/x ',
     // Review-guard round 13: {}/.. forms, $HOME after a comment line.
-    'find . -maxdepth 0 -exec rm -rf {}/../x \\; ', "# it's\nrm -rf $HOME/x\n"]) {
+    'find . -maxdepth 0 -exec rm -rf {}/../x \\; ', "# it's\nrm -rf $HOME/x\n",
+    // Review-guard round 14: $'…' words, $PWD and ~+ paths, -execdir texts, a pipe into a shell.
+    "$'rm' -rf x ", 'rm -rf "$PWD"/x ~+/y ', "find . -execdir sh -c 'rm -rf ../x' \\; ", "echo 'rm x' | sh; ", 'rm -rf "$(git rev-parse --show-toplevel)/x" ']) {
     const text = unit.repeat(Math.ceil(100000 / unit.length)).slice(0, 100000);
     const times = [];
     for (let i = 0; i < 3; i++) { const t = performance.now(); host.removalKinds(text, false, own); times.push(performance.now() - t); }
