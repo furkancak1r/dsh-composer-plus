@@ -2405,7 +2405,7 @@
       "feature": "privacyShield",
       "request": {
         "GET": "No query: global Privacy shield settings and sidecar status (`{on, failClosed, engineMode, sidecarPython, sidecarDir, maskTools, maskSystemPrompt, previewBeforeSend, sidecar}`). `?health=1` probes the local sidecar. `?sessionId=<id>` (`&vault=1` includes reverse mappings, entries, includes and excludes) returns that chat's privacy status, masked count and last fail-closed block.",
-        "POST": "Global settings (`{on?, failClosed?, engineMode?, sidecarPython?, sidecarDir?, maskTools?, maskSystemPrompt?, previewBeforeSend?}`), per-chat toggle (`{sessionId, off}`), or actions: `{action: \"restartSidecar\"}`, `{action: \"preview\", sessionId, text}`, `{action: \"exclude\"|\"removeExclude\"|\"include\"|\"removeInclude\", sessionId, term}`, `{action: \"unmask\", sessionId, text}`, `{action: \"clearVault\", sessionId}`. Settings only; not exposed through Tether."
+        "POST": "Global settings (`{on?, failClosed?, engineMode?, sidecarPython?, sidecarDir?, maskTools?, maskSystemPrompt?, previewBeforeSend?}`), per-chat toggle (`{sessionId, off}`), or actions: `{action: \"installSidecar\"}`, `{action: \"restartSidecar\"}`, `{action: \"preview\", sessionId, text}`, `{action: \"exclude\"|\"removeExclude\"|\"include\"|\"removeInclude\", sessionId, term}`, `{action: \"unmask\", sessionId, text}`, `{action: \"clearVault\", sessionId}`. Settings only; not exposed through Tether."
       }
     }
   ]

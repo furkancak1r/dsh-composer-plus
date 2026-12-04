@@ -22,7 +22,7 @@ import {
   PrivacyVault,
   VaultManager,
 } from '../privacy.mjs';
-import { PrivacySidecar } from '../privacy-sidecar.mjs';
+import { PrivacySidecar, SIDECAR_PACKAGES } from '../privacy-sidecar.mjs';
 
 test('Turkish case folding and 12 sound classes', () => {
   assert.equal(trLower('İSTANBUL IĞDIR'), 'istanbul ığdır');
@@ -264,6 +264,60 @@ test('PrivacySidecar JSON-RPC health, detect, maskImage, timeout, and crash reco
     const burst = await Promise.all(Array.from({ length: 6 }, (_, i) => sc.detect(`Merhaba Caner #${i}`)));
     assert.equal(burst.length, 6);
     assert.ok(burst.every((spans) => spans.length === 1 && spans[0].text === 'Caner'));
+
+    // One-click install(): uses uv when available, never leaks API keys in env, deduplicates concurrent calls
+    const homeInstall = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-priv-inst-'));
+    try {
+      const ran = [];
+      process.env.OPENAI_API_KEY = 'sk-test-must-never-leak-to-pip';
+      const instSc = new PrivacySidecar({
+        home: homeInstall,
+        command: process.execPath,
+        args: [mockWorker],
+        findUv: () => '/usr/local/bin/uv',
+        findPython: () => null,
+        runAsync: async (cmd, args, opts) => {
+          ran.push({ cmd, args, env: opts?.env });
+          return { ok: true, tail: [] };
+        },
+      });
+      const [r1, r2] = await Promise.all([instSc.install(), instSc.install()]);
+      assert.equal(r1.ok, true);
+      assert.equal(r2.ok, true);
+      assert.equal(ran.length, 2, 'concurrent install() calls share one install run (venv + pip install)');
+      assert.equal(ran[0].cmd, '/usr/local/bin/uv');
+      assert.equal(ran[0].args[0], 'venv');
+      assert.deepEqual(ran[1].args.slice(-SIDECAR_PACKAGES.length), [...SIDECAR_PACKAGES]);
+      assert.equal(ran[1].env.OPENAI_API_KEY, undefined, 'installer child env never leaks API keys');
+      instSc.dispose();
+
+      // Fallback to python3 -m venv + pip when uv is absent; errors cleanly if neither exists
+      const ranPip = [];
+      const pipSc = new PrivacySidecar({
+        home: homeInstall,
+        command: process.execPath,
+        args: [mockWorker],
+        findUv: () => null,
+        findPython: () => ({ cmd: '/usr/bin/python3', prefix: [] }),
+        runAsync: async (cmd, args) => {
+          ranPip.push([cmd, args]);
+          return { ok: true, tail: [] };
+        },
+      });
+      const rPip = await pipSc.install({ targetDir: path.join(homeInstall, 'eng2') });
+      assert.equal(rPip.ok, true);
+      assert.equal(ranPip[0][0], '/usr/bin/python3');
+      assert.ok(ranPip[1][1].includes('pip'));
+      pipSc.dispose();
+
+      const noPySc = new PrivacySidecar({ home: homeInstall, findUv: () => null, findPython: () => null });
+      const rFail = await noPySc.install({ targetDir: path.join(homeInstall, 'eng3') });
+      assert.equal(rFail.ok, false);
+      assert.match(rFail.error, /Python 3\.9\+|uv/i);
+    } finally {
+      delete process.env.OPENAI_API_KEY;
+      fs.rmSync(homeInstall, { recursive: true, force: true });
+    }
   } finally {
     sc.dispose();
     fs.rmSync(dir, { recursive: true, force: true });

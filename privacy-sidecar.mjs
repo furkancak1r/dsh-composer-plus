@@ -1,11 +1,14 @@
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 export const DEFAULT_WORKER_PATH = path.join(__dirname, 'assets', 'privacy', 'worker.py');
+export const SIDECAR_PACKAGES = Object.freeze(['rapidocr', 'onnxruntime', 'pillow', 'opencv-python-headless']);
 const MAX_LINE_BYTES = 32 * 1024 * 1024;
+const INSTALL_TIMEOUT_MS = 5 * 60 * 1000;
 
 const safePath = (p) => {
   const s = typeof p === 'string' ? p.trim() : '';
@@ -16,6 +19,81 @@ const safeExists = (p) => {
   if (!clean) return false;
   try { return fs.existsSync(clean); } catch { return false; }
 };
+
+function cleanInstallEnv() {
+  const env = { PIP_DISABLE_PIP_VERSION_CHECK: '1', PIP_NO_INPUT: '1' };
+  for (const key of [
+    'PATH', 'HOME', 'LANG', 'LC_ALL', 'TMPDIR', 'USERPROFILE', 'LOCALAPPDATA', 'APPDATA',
+    'SYSTEMROOT', 'TEMP', 'TMP', 'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY',
+  ]) {
+    if (typeof process.env[key] === 'string') env[key] = process.env[key];
+  }
+  return env;
+}
+
+export function findUv({ exec = execFileSync } = {}) {
+  const home = os.homedir();
+  const candidates = process.platform === 'win32'
+    ? ['uv.exe', 'uv', path.join(home, '.local', 'bin', 'uv.exe'), path.join(home, '.cargo', 'bin', 'uv.exe')]
+    : ['/opt/homebrew/bin/uv', '/usr/local/bin/uv', path.join(home, '.local', 'bin', 'uv'), path.join(home, '.cargo', 'bin', 'uv'), 'uv'];
+  for (const cmd of candidates) {
+    try {
+      exec(cmd, ['--version'], { stdio: ['ignore', 'pipe', 'pipe'], timeout: 4000 });
+      return cmd;
+    } catch {}
+  }
+  return null;
+}
+
+export function findSystemPython({ exec = execFileSync } = {}) {
+  const candidates = process.platform === 'win32'
+    ? [['py', ['-3']], ['python', []], ['python3', []]]
+    : [['/opt/homebrew/bin/python3', []], ['/usr/local/bin/python3', []], ['python3', []], ['python', []]];
+  for (const [cmd, prefix] of candidates) {
+    try {
+      const out = String(exec(cmd, [...prefix, '--version'], { stdio: ['ignore', 'pipe', 'pipe'], timeout: 4000, encoding: 'utf8' })).trim();
+      const m = /Python\s+(\d+)\.(\d+)/i.exec(out);
+      if (m && (Number(m[1]) > 3 || (Number(m[1]) === 3 && Number(m[2]) >= 9))) {
+        return { cmd, prefix };
+      }
+    } catch {}
+  }
+  return null;
+}
+
+function defaultRunAsync(cmd, args, { env, timeoutMs = INSTALL_TIMEOUT_MS } = {}) {
+  return new Promise((resolve, reject) => {
+    const child = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'], env, windowsHide: true });
+    const tail = [];
+    const pushLines = (buf) => {
+      for (const line of String(buf).split(/\r?\n/)) {
+        const t = line.trim();
+        if (!t) continue;
+        tail.push(t);
+        if (tail.length > 25) tail.shift();
+      }
+    };
+    child.stdout?.on('data', pushLines);
+    child.stderr?.on('data', pushLines);
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      try { child.kill('SIGTERM'); } catch {}
+      reject(new Error(`Install step timed out after ${Math.round(timeoutMs / 1000)}s`));
+    }, timeoutMs);
+    if (typeof timer.unref === 'function') timer.unref();
+    child.on('error', (err) => {
+      clearTimeout(timer);
+      reject(err);
+    });
+    child.on('exit', (code) => {
+      clearTimeout(timer);
+      if (timedOut) return;
+      if (code === 0) resolve({ ok: true, tail });
+      else reject(new Error(`${path.basename(cmd)} failed (code ${code}): ${tail.slice(-3).join(' | ') || 'no output'}`));
+    });
+  });
+}
 
 export function resolveSidecarPaths({ home = '', pythonBin = '', modelDir = '', workerPath = '' } = {}) {
   const envPy = safePath(process.env.DSH_PRIVACY_PYTHON);
@@ -55,6 +133,9 @@ export class PrivacySidecar {
     this.maxQueue = Number(opts.maxQueue) || 64;
     this.eager = Boolean(opts.eager);
     this._spawn = opts.spawn || spawn;
+    this._runAsync = opts.runAsync || defaultRunAsync;
+    this._findUv = opts.findUv || findUv;
+    this._findPython = opts.findPython || findSystemPython;
 
     this._proc = null;
     this._buf = '';
@@ -62,6 +143,8 @@ export class PrivacySidecar {
     this._pending = new Map(); // id -> { resolve, reject, timer }
     this._queue = []; // FIFO queue so timeouts start when dispatched to the worker
     this._idleTimer = null;
+    this._installing = null;
+    this._installPhase = '';
     this._stderr = [];
     this._healthy = false;
     this._lastHealth = null;
@@ -134,10 +217,70 @@ export class PrivacySidecar {
       configured: launch.configured,
       running: Boolean(this._proc && this._proc.exitCode === null && !this._proc.killed),
       healthy: this._healthy,
+      installing: Boolean(this._installing),
+      installPhase: this._installPhase,
       lastHealth: this._lastHealth,
       lastError: this._lastError || (!launch.configured ? launch.reason : ''),
       stderrTail: this._stderr.slice(-5).join('\n'),
     };
+  }
+
+  /** One-click isolated venv installer for the offline RapidOCR + Pillow sidecar (never touches system Python). */
+  install({ targetDir, packages = SIDECAR_PACKAGES } = {}) {
+    if (this._installing) return this._installing;
+    const baseDir = safePath(targetDir) || safePath(this.modelDir) || (safePath(this.home) ? path.join(safePath(this.home), 'storages', 'dsh-composer-plus', 'privacy-engine') : '');
+    if (!baseDir) {
+      return Promise.resolve({ ok: false, error: 'Cannot determine target folder for privacy sidecar install.' });
+    }
+    const run = (async () => {
+      const env = cleanInstallEnv();
+      const venvDir = path.join(baseDir, '.venv');
+      const venvPy = process.platform === 'win32'
+        ? path.join(venvDir, 'Scripts', 'python.exe')
+        : path.join(venvDir, 'bin', 'python3');
+      try {
+        this.dispose('Preparing sidecar install');
+        this._lastError = '';
+        this._installPhase = 'venv';
+        fs.mkdirSync(baseDir, { recursive: true, mode: 0o700 });
+
+        const uv = this._findUv();
+        if (uv) {
+          if (!safeExists(venvPy)) {
+            await this._runAsync(uv, ['venv', venvDir], { env });
+          }
+          this._installPhase = 'packages';
+          await this._runAsync(uv, ['pip', 'install', '--python', venvPy, ...packages], { env });
+        } else {
+          const py = this._findPython();
+          if (!py) {
+            throw new Error('Python 3.9+ or uv was not found on this machine. Install Python 3 or uv first.');
+          }
+          if (!safeExists(venvPy)) {
+            await this._runAsync(py.cmd, [...py.prefix, '-m', 'venv', venvDir], { env });
+          }
+          this._installPhase = 'packages';
+          await this._runAsync(venvPy, ['-m', 'pip', 'install', '--disable-pip-version-check', '--no-input', ...packages], { env });
+        }
+
+        this._installPhase = 'verify';
+        const health = await this.health(45000);
+        if (!health.ok) {
+          throw new Error(health.error || 'Sidecar installed but health check failed');
+        }
+        this._installPhase = '';
+        return { ok: true, venvDir, pythonBin: venvPy, health };
+      } catch (err) {
+        const msg = err?.message || String(err);
+        this._lastError = msg;
+        this._installPhase = '';
+        return { ok: false, error: msg };
+      } finally {
+        this._installing = null;
+      }
+    })();
+    this._installing = run;
+    return run;
   }
 
   start() {

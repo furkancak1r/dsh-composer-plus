@@ -187,8 +187,12 @@ describe('Privacy shield client half', () => {
       getSnapshot: () => snap,
       post: async (body) => {
         posts.push(body);
+        if (body.action === 'installSidecar') {
+          snap = { ...snap, sidecar: { configured: true, healthy: true }, health: { ok: true, nerReady: false, ocrReady: true } };
+          return { ...snap, ok: true };
+        }
         if (body.action === 'restartSidecar') {
-          snap = { ...snap, sidecar: { configured: true, healthy: true }, health: { ok: true } };
+          snap = { ...snap, sidecar: { configured: true, healthy: true }, health: { ok: true, nerReady: true, ocrReady: true } };
           return snap;
         }
         snap = { ...snap, ...body };
@@ -198,6 +202,16 @@ describe('Privacy shield client half', () => {
     const t = (k, p = {}) => (p.error ? `${k}:${p.error}` : k);
     const m = mount(PrivacyPanel, { store, t });
     let tree = m.render();
+
+    // Unconfigured builtin mode shows calm notInstalled hint (never raw Python error) + 1-click Install button
+    assert.ok(textOf(tree).includes('privacy.panel.notInstalled'));
+    const installBtn = findAll(tree, (n) => n.p?.['data-composer-plus-privacy-install'] === '')[0];
+    assert.ok(installBtn, 'Install OCR sidecar button is rendered');
+    installBtn.p.onClick();
+    await new Promise((r) => setTimeout(r, 0));
+    assert.deepEqual(posts.at(-1), { action: 'installSidecar' });
+    tree = m.render();
+    assert.ok(textOf(tree).includes('privacy.panel.sidecarReadyOcr'));
 
     const failCb = findAll(tree, (n) => n.p?.['data-composer-plus-privacy-failclosed'] === '')[0];
     assert.equal(failCb.p.checked, true);

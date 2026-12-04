@@ -14914,6 +14914,10 @@ export function installPrivacy(ctx, home, file = join(home, 'storages', 'dsh-com
             const health = await sidecar.restart();
             return json({ ...publicView(), health });
           }
+          if (body.action === 'installSidecar') {
+            const install = await sidecar.install();
+            return json({ ...publicView(), health: install.health ?? null, install, ok: install.ok, ...(install.error ? { error: install.error } : {}) });
+          }
           if (!isText(body.sessionId, 128)) return json({ error: 'bad request' }, 400);
           const rootId = resolveSession(body.sessionId);
           const vault = vaults.get(rootId, { reload: true });
