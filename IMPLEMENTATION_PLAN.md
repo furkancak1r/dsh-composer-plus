@@ -108,6 +108,30 @@ tether/FEATURES.md (only a difference note), IMPLEMENTATION_PLAN.md.
   (`gh run list --branch fix/error-review-20261201`, `gh run watch`); (6) task steps 7a-7d (temporary worktree
   .worktrees/main-merge-1201, `git merge --ff-only origin/main`, `git merge --no-ff fix/error-review-20261201`,
   `npm test`, `git push origin main`, `git worktree remove` without --force); main CI.
+- The review-guard-1 fixes F1-F4 are in commit f9a92ba6 (its commit message names them).
+- CHECKPOINT 2026-12-04 (subagent of Damon, phase 1; Furkan's typed approvals of 2026-12-04, not live: conflicts by
+  hand, for the feature file main's side first and then the branch changes by hand in every language; test, separate
+  review, branch push and CI, then merge into main and push). Two merges of origin/main, no merge script:
+  - 5b9a4e35 (parents f9a92ba6, e2ded82b). docs/features.json: `git checkout --theirs` (checked with cmp against
+    MERGE_HEAD), then the branch changes by hand with the edit tool: `assistant.llms` (the longer Caches line, the two new
+    task lines, the push/CI sentence "Push the branch only after the newest review round meets the merge rule above, …",
+    the branch-name note as item (12), the Subagents paragraph; main's "the other guards do not check a subagent" limit
+    is gone because the branch guards subagents) and the 13 `how` texts (six fixed lines, plus the three branch line
+    texts after main's one-change-per-step text). test/assistant-guards.test.mjs: the last `>>>>>>> origin/main` line
+    removed; items 11 (branch name), 5b, 11 (deploy) and 12 kept. test/assistant-task-guards.test.mjs item 4: the push
+    sentence now says "meets the merge rule above" (as the merged after_review text in index.js), and the 2026-12-02
+    check ends with "plan file itself. Push the branch only". tether/FEATURES.md: the Reply guards row keeps main's
+    2026-12-02 sentence and adds the 2026-12-01 sentence with six task lines (no Tether code change). This plan: both
+    sides kept. READMEs, llms.txt and docs/ROUTES.md only from `npm run build:readme`.
+  - b886c5f4 (parents 5b9a4e35, 311aa7f0). Only this plan conflicted (both sides kept). Main changed only privacyShield
+    and routes in docs/features.json; the assistant entry stays the branch's (checked with node).
+  - stash@{0} d9fd70c6 is kept: not applied, not popped, not dropped.
+- Last passing (b886c5f4 tree): `npm test` exit 0; it includes `node scripts/build-docs.mjs --check` ("docs check passed
+  (15 files)"), "items 4 and 10: the after_review merge line: ok" and "assistant-guards checks passed".
+- Open steps, in order: (1) separate review (Damon runs it on `git diff origin/main...HEAD`; repeat while a round has
+  P1/P2; fix P3/P4 and run the tests); (2) `git push -u origin fix/error-review-20261201` (never force); (3) branch CI
+  must pass on the last commit; (4) merge into main (--no-ff), `npm test`, push main, read main CI. No commit on this
+  branch after the merge into main. Not in scope: live copy, release, tag, npm publish, DSH restart.
 
 # Privacy button contrast (2026-12-04)
 
