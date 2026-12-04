@@ -1,3 +1,72 @@
+# Privacy shield / Gizlilik Kalkanı (branch feat/privacy-shield, base origin/main dfe526df, 2026-12-03)
+
+Source: Furkan's approval, relayed by Damon (2026-12-03, not live): finish the five Composer Plus code branches, push
+them and merge them into main; screenshots come from a headless test (another chat); live copy and release SHA need a
+separate approval. This chat does only feat/privacy-shield. Not in this chat: live copy, tags, GitHub release, npm,
+screenshots, DSH restart, Tether code.
+
+## State at start (verified 2026-12-03 17:51)
+- Main checkout R is on feat/privacy-shield, HEAD 8b1d8da0 (2026-12-03 17:00), clean, 0 behind and 2 ahead of
+  origin/main dfe526df; no remote branch. `git fetch origin` 17:52: origin/main still dfe526df (no merge needed).
+- Commits: 891993e2 (the feature), 8b1d8da0 (security tightening and regression tests). No review record was found.
+- `git diff --stat origin/main...HEAD`: 41 files, +6118/-52. New: privacy.mjs (1586 lines), privacy-sidecar.mjs (300),
+  privacy-mcp-wrapper.mjs (315), assets/privacy/worker.py (255), assets/features/privacyShield.webp, 4 test files
+  (privacy, privacy-host, privacy-client, privacy-mcp-wrapper). Changed: client.js +739, index.js +895 (installPrivacy,
+  PRIVACY_PATH, masking in predict/complete/improve, vault removal on chat delete), 11 locales, 13 READMEs (+2 each),
+  docs/features.json (entry and route), docs/ROUTES.md, llms.txt, package.json (files, test:all), tether/FEATURES.md
+  (row `no`), test/toggles.test.mjs (88 → 89 rows).
+- What it shows: Settings → Composer Plus → Privacy shield (off by default) with Strict mode, tool/MCP, system prompt
+  and preview options, engine (built-in or local sidecar), Python path and engine folder. When on: a header label
+  ("Privacy on · N", per-chat switch) and "What AI saw" in the chat header, and a pre-send preview bar with Exclude,
+  Cancel and Send masked in the composer dock (conversation.input.dock).
+- `npm test` exit 0 at 8b1d8da0 (privacy suites: 21 tests pass).
+
+## Objective
+Finish the branch as security code: review rounds until one round has no P1/P2, a headless test that shows the Damon
+chat with the feature off looks and acts as on main, push, branch CI green, `--no-ff` merge into main, main CI green.
+
+## Invariants
+- Off by default: Host privacy.json `on: false`, client OFF_BY_DEFAULT. Off means no masking hook, no llm/stream
+  wrapper, no sidecar process, no client dock, header control or send wrapper, and no other effect on the Damon chat
+  or on tool calls.
+- The privacy code opens no port and sends no request. The sidecar is a stdio child process of the Host.
+- Vault files are owner-only (0700/0600) and go when the chat is deleted; agent file tools cannot read them.
+- No package, Python module or model is installed in this chat. Tether code is not changed.
+
+## Review checklist (each round, review-guard in a separate subagent, default model)
+1. What data leaves the Mac, with the feature off and on.
+2. What the sidecar, the MCP wrapper and worker.py run, with which rights and environment.
+3. Off really means no effect on the Damon chat and on tool calls.
+4. The feature does not slow the Damon chat.
+5. Who can call the Host route (Tether gateway PLUS, Remote computers `via`), and whether the sidecar can be reached
+   by another local process.
+6. After a merge of origin/main: the guards and tests of the other branches stay.
+
+## Acceptance
+- A review round with no P1/P2, its P3/P4 fixed, tests run after the fixes.
+- `npm test` exit 0; `node test/browser-privacy-off.mjs` PASS (headless, chromiumSandbox true).
+- GitHub CI passes on the last branch commit and on the main merge commit;
+  `git merge-base --is-ancestor feat/privacy-shield origin/main` is true.
+
+## Phases
+1. Plan (this section). 2. Off-state headless test. 3. Review rounds and fixes. 4. Commit plan and state, push the
+branch, CI. 5. Merge into main (temporary worktree .worktrees/main-merge-privacy), tests, push, main CI.
+
+## Allowed paths
+privacy.mjs, privacy-sidecar.mjs, privacy-mcp-wrapper.mjs, assets/privacy/worker.py, the privacy parts of index.js and
+client.js, test/privacy*.test.mjs, test/browser-privacy-off.mjs, scripts/demo-card-stack.mjs (additive option only),
+locales/*.json, README hand-written parts, docs/features.json and the generated files (only `npm run build:readme`,
+`npm run build:locales`), tether/FEATURES.md, package.json (test:all), IMPLEMENTATION_PLAN.md.
+
+## Decisions and risks
+- Sidecar mode needs Python modules that the repository does not ship (worker.py imports masker, ner_modernbert and
+  image_masker from the engine folder; OCR needs rapidocr_onnxruntime and PIL; NER needs a ModernBERT-TR model).
+  Nothing is installed here; this is reported. Built-in mode needs no package.
+
+## Checkpoints
+- 2026-12-03 17:51 start state above; `npm test` exit 0 at 8b1d8da0.
+- 2026-12-04 08:02 review-1 fixes (check-only `llm/stream`, persistent vault image seals, `FileBlock` handle pass-through, default-off ancestor grep/glob pass-through, updated 13 README Limits, `test/browser-privacy-off.mjs`) + 16-chat scale optimizations (single-pass repeat/unmask cache, `llm/stream` frozen message & SHA-256 clean cache, sidecar 2-thread cap / `nice(10)` / FIFO queue / idle auto-sleep, incremental 250ms DOM unmasking) ready for `origin/main` merge, `main` release `1.35.0`, and live desktop copy update (off by default).
+
 # Error review of 2026-12-02: guess forms, deploy follow-up, re-approval, one file change per step, P4 rounds (branch fix/error-review-20261202, base origin/main f9d6b190)
 
 Source: the daily error review of 2026-12-02 (Furkan's automation of 2026-11-11). Scope: local commits on this branch

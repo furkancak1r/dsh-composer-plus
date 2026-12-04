@@ -32,6 +32,8 @@ import { createGateway, createRelay, macName, normFp, parseComputerLink } from '
 import { request as httpsRequest } from 'node:https';
 import { fileURLToPath } from 'node:url';
 import * as backups from './backup.mjs';
+import { PrivacyVault, VaultManager, hasHardPiiLeak, trLower } from './privacy.mjs';
+import { PrivacySidecar } from './privacy-sidecar.mjs';
 
 export const name = 'dsh-composer-plus';
 export const inject = ['connection', 'subprocess', 'sessionQuery', 'sessionController'];
@@ -82,10 +84,11 @@ export const CONTEXT_PATH = '/api/composer-plus.context';
 export const PLANNED_PATH = '/api/composer-plus.planned-steps';
 export const ADVISOR_PATH = '/api/composer-plus.advisor';
 export const TURKISH_SKILL_PATH = '/api/composer-plus.turkish-skill';
+export const PRIVACY_PATH = '/api/composer-plus.privacy';
 /** Tether's green dots: at most this many unread chat ids are kept (the oldest goes first). */
 export const UNREAD_MAX = 1000;
 /** Feature screenshots shipped in assets/features/<id>.webp; only these ids are served (no path input). */
-export const SHOTS = ['codexTheme', 'changesPanel', 'featureIdeas', 'projectStatus', 'recentProjects', 'collapseProjects', 'statusOrder', 'notifications', 'idleSwitch', 'nextWaiting', 'optionPicks', 'approveButton', 'allowForChat', 'rejectNote', 'secretInput', 'quoteReply', 'previewQuote', 'sideChat', 'diffComments', 'continueButton', 'resumeAfterRestart', 'outageResume', 'inputHistory', 'planToggle', 'keepFocus', 'longPaste', 'questionFit', 'headerFit', 'subagentRunning', 'windowSize',
+export const SHOTS = ['codexTheme', 'changesPanel', 'featureIdeas', 'projectStatus', 'recentProjects', 'collapseProjects', 'statusOrder', 'notifications', 'idleSwitch', 'nextWaiting', 'optionPicks', 'approveButton', 'allowForChat', 'rejectNote', 'secretInput', 'privacyShield', 'quoteReply', 'previewQuote', 'sideChat', 'diffComments', 'continueButton', 'resumeAfterRestart', 'outageResume', 'inputHistory', 'planToggle', 'keepFocus', 'longPaste', 'questionFit', 'headerFit', 'subagentRunning', 'windowSize',
   'queueReorder', 'mobileConnect', 'remoteComputers', 'copyDeeplink', 'copyProjectPath', 'projectPicker', 'nextPrediction', 'typingCompletion', 'promptImprove', 'exportMarkdown', 'language', 'autoUpdate', 'featureFilter', 'categoryFilter', 'contentSearch', 'turnRollback', 'deleteChat', 'projectName', 'markProjectRead', 'queueEdit', 'copyMessageLink', 'findInChat', 'sessionBranch', 'worktreeChats', 'branchTree', 'defaultWorkspace', 'goalCheck', 'projectMemory',
   'backup', 'autoBackup', 'sessionDoctor', 'rescueConsole', 'stopSendFirst', 'protectedFiles', 'blockedCommands', 'handoffChat', 'contextBreakdown', 'taskBoard', 'assistant', 'assistantApart', 'assistantChatView', 'assistantCallouts', 'assistantFree', 'assistantNotify', 'assistantTodos', 'assistantReplyCards', 'plannedSteps', 'advisor', 'turkishSkill', 'untangleCodebase', 'memoryHistory', 'memoryExport', 'memorySource', 'memoryCopy', 'memoryStale', 'memoryPerChat', 'memorySuggest', 'issueReport'];
 const PACKAGE = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
@@ -2478,15 +2481,16 @@ export function apply(ctx, config) {
   installContentSearch(ctx, home);
   installActiveCount(ctx, home);
   installRollback(ctx, home, snapshots);
-  installDeleteChat(ctx, home, snapshots);
+  const privacy = installPrivacy(ctx, home);
+  installDeleteChat(ctx, home, snapshots, privacy);
   // One queue change (a move or an edit) per chat at a time.
   const queueBusy = new Set();
   installQueueMove(ctx, queueBusy);
   installQueueEdit(ctx, queueBusy);
   installSendFirst(ctx, home);
   installBranches(ctx, home);
-  installPredict(ctx, home);
-  installComplete(ctx, home);
+  installPredict(ctx, home, privacy);
+  installComplete(ctx, home, privacy);
   installGoalCheck(ctx, home);
   installExport(ctx);
   installWorktrees(ctx, home);
@@ -2497,7 +2501,7 @@ export function apply(ctx, config) {
   const delegated = (session) => assistant.isOn() && taskTurn(assistant.tasks.get(session?.id), session);
   const memory = installMemory(ctx, home, undefined, { firstStart, delegated });
   installDelegatedGuards(ctx, delegated, (session, rpcId) => assistant.isOn() && rpcOf(assistant.tasks.get(session?.id)).includes(rpcId));
-  installImprove(ctx, home, memory);
+  installImprove(ctx, home, memory, privacy);
   installProtectedFiles(ctx, home);
   installBlockedCommands(ctx, home);
   installHandoff(ctx, home);
@@ -2985,7 +2989,7 @@ function installRollback(ctx, home, store) {
  * jobs, subagents, schedules), waits for it to be idle, flushes its log, takes the log's write lock when no agent of this
  * dsh holds it, and moves its folder and its subagents' folders to the Trash. The id stays archived, so a folder that is
  * put back comes back as an archived chat at the next start. */
-function installDeleteChat(ctx, home, snapshots) {
+function installDeleteChat(ctx, home, snapshots, privacy) {
   const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
   const busy = new Set();
   ctx.connection.fetch.register({
@@ -3028,7 +3032,7 @@ function installDeleteChat(ctx, home, snapshots) {
         }
         // The lock descriptors stay open while their folders move (same disk) and close in `finally`.
         const result = await moveToTrash(folders, { home, subprocess: ctx.subprocess, signal: request.signal, platform });
-        for (const h of members) snapshots?.forget(h.id).catch(() => {});
+        for (const h of members) { snapshots?.forget(h.id).catch(() => {}); privacy?.deleteVault?.(h.id); }
         return json({ deleted: true, to: result.to, chats: family.size });
       } catch (error) { return json({ error: String(error?.message ?? error) }, Number.isInteger(error?.status) ? error.status : 500); }
       finally { for (const lock of locks) await lock.close().catch(() => {}); busy.delete(id); }
@@ -3591,7 +3595,7 @@ async function routeOf(ctx, get, ...saved) {
 }
 
 /** One model call: the next user message of this chat, after the turn that ended at `afterSeq`. */
-export async function predictNext({ llm, sessionQuery, route }, sessionId, afterSeq, signal) {
+export async function predictNext({ llm, sessionQuery, route, privacy }, sessionId, afterSeq, signal) {
   const observation = await sessionQuery.observeSession(sessionId, { signal, projectionMode: 'none' });
   let transcript, origin;
   try {
@@ -3602,6 +3606,12 @@ export async function predictNext({ llm, sessionQuery, route }, sessionId, after
   } finally { observation[Symbol.dispose]?.(); }
   if (origin === 'subagent') throw Object.assign(new Error('not for a subagent chat'), { status: 409 });
   if (transcript === undefined) return { text: '', afterSeq };
+  const eph = privacy?.isActiveFor?.(sessionId) ? privacy.ephemeral(sessionId) : null;
+  if (eph !== null) {
+    const masked = await eph.mask(transcript, { stage: 'predict' });
+    if (!masked.ok) throw Object.assign(new Error(masked.error || 'Privacy Shield blocked prediction (fail-closed)'), { status: 503 });
+    transcript = masked.maskedText;
+  }
   const timeout = AbortSignal.timeout(PREDICT_TIMEOUT_MS);
   const callSignal = signal === undefined ? timeout : AbortSignal.any([signal, timeout]);
   const call = await llm.prepareCall(route, callSignal, (controls, model) => {
@@ -3612,16 +3622,17 @@ export async function predictNext({ llm, sessionQuery, route }, sessionId, after
   });
   let text = '';
   let finish;
-  for await (const chunk of call.stream({ ...call.config, system: PREDICT_SYSTEM, signal: callSignal,
+  for await (const chunk of call.stream({ ...call.config, ...(eph !== null ? { sessionId } : {}), system: PREDICT_SYSTEM, signal: callSignal,
     messages: [{ role: 'user', content: [{ type: 'text', text: `Recent conversation:\n\n${transcript}\n\nThe user's next message:` }] }] })) {
     if (chunk.type === 'text-delta') text += chunk.text;
     else if (chunk.type === 'finish') finish = chunk.reason;
   }
   if (finish?.kind === 'error' || finish?.kind === 'aborted') throw new Error(finish.failure?.message || `the model call ended: ${finish.kind}`);
-  return { text: cleanPrediction(text), afterSeq, model: route.model };
+  const cleaned = cleanPrediction(text);
+  return { text: eph !== null ? eph.unmask(cleaned) : cleaned, afterSeq, model: route.model };
 }
 
-function installPredict(ctx, home) {
+function installPredict(ctx, home, privacy) {
   const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
   const store = predictStore(join(home, 'storages', 'dsh-composer-plus', 'predict.json'));
   const running = new Map(); // sessionId → { afterSeq, promise }: one call per chat; the same turn shares it
@@ -3672,7 +3683,7 @@ function installPredict(ctx, home) {
       if (same !== undefined) return json({ error: 'a prediction for this chat is still running' }, 409);
       // Shared by every request for this turn (two tabs, the phone): no request's signal may cancel it. The call has its own
       // timeout, so it always ends.
-      const promise = predictNext({ llm, sessionQuery: ctx.sessionQuery, route }, body.sessionId, body.afterSeq).then((result) => {
+      const promise = predictNext({ llm, sessionQuery: ctx.sessionQuery, route, privacy }, body.sessionId, body.afterSeq).then((result) => {
         done.delete(body.sessionId);
         done.set(body.sessionId, { key, result });
         if (done.size > PREDICT_CACHE) done.delete(done.keys().next().value);
@@ -3769,11 +3780,23 @@ export function cleanCompletion(typed, raw) {
 }
 
 /** One model call: the rest of `typed` for the chat `sessionId`. */
-export async function completeTyping({ llm, sessionQuery, route }, sessionId, typed, signal) {
+export async function completeTyping({ llm, sessionQuery, route, privacy }, sessionId, typed, signal) {
   const observation = await sessionQuery.observeSession(sessionId, { signal, projectionMode: 'none' });
   let context, origin;
   try { origin = observation.header?.origin; context = completeContext(observation.events ?? []); } finally { observation[Symbol.dispose]?.(); }
   if (origin === 'subagent') throw Object.assign(new Error('not for a subagent chat'), { status: 409 });
+  const eph = privacy?.isActiveFor?.(sessionId) ? privacy.ephemeral(sessionId) : null;
+  let safeTyped = typed;
+  if (eph !== null) {
+    if (context !== '') {
+      const mCtx = await eph.mask(context, { stage: 'complete' });
+      if (!mCtx.ok) throw Object.assign(new Error(mCtx.error || 'Privacy Shield blocked completion context (fail-closed)'), { status: 503 });
+      context = mCtx.maskedText;
+    }
+    const mTyped = await eph.mask(typed, { stage: 'complete' });
+    if (!mTyped.ok) throw Object.assign(new Error(mTyped.error || 'Privacy Shield blocked completion draft (fail-closed)'), { status: 503 });
+    safeTyped = mTyped.maskedText;
+  }
   const timeout = AbortSignal.timeout(COMPLETE_TIMEOUT_MS);
   const callSignal = signal === undefined ? timeout : AbortSignal.any([signal, timeout]);
   const call = await llm.prepareCall(route, callSignal, (controls, model) => {
@@ -3783,17 +3806,19 @@ export async function completeTyping({ llm, sessionQuery, route }, sessionId, ty
   });
   let text = '';
   let finish;
-  const space = /\s$/.test(typed) ? ' (a space follows it, so your new words start a new word)' : '';
-  const prompt = `${context === '' ? 'Recent conversation: (none, a new chat)' : `Recent conversation:\n\n${context}`}\n\nThe user typed so far (between the markers):\n<<<${typed}>>>\n\nThe last word of the typed text${space}:\n<<<${lastWord(typed)}>>>\n\nYour answer:`;
-  for await (const chunk of call.stream({ ...call.config, system: COMPLETE_SYSTEM, signal: callSignal, messages: [{ role: 'user', content: [{ type: 'text', text: prompt }] }] })) {
+  const space = /\s$/.test(safeTyped) ? ' (a space follows it, so your new words start a new word)' : '';
+  const prompt = `${context === '' ? 'Recent conversation: (none, a new chat)' : `Recent conversation:\n\n${context}`}\n\nThe user typed so far (between the markers):\n<<<${safeTyped}>>>\n\nThe last word of the typed text${space}:\n<<<${lastWord(safeTyped)}>>>\n\nYour answer:`;
+  const request = { ...call.config, ...(eph !== null ? { sessionId } : {}), system: COMPLETE_SYSTEM, signal: callSignal, messages: [{ role: 'user', content: [{ type: 'text', text: prompt }] }] };
+  for await (const chunk of call.stream(eph?.mark?.(request) ?? request)) {
     if (chunk.type === 'text-delta') text += chunk.text;
     else if (chunk.type === 'finish') finish = chunk.reason;
   }
   if (finish?.kind === 'error' || finish?.kind === 'aborted') throw new Error(finish.failure?.message || `the model call ended: ${finish.kind}`);
-  return { text: typed, completion: cleanCompletion(typed, text), model: route.model };
+  const cleaned = cleanCompletion(safeTyped, text);
+  return { text: typed, completion: eph !== null ? eph.unmask(cleaned) : cleaned, model: route.model };
 }
 
-function installComplete(ctx, home) {
+function installComplete(ctx, home, privacy) {
   const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
   const store = completeStore(join(home, 'storages', 'dsh-composer-plus', 'complete.json'));
   // Without its own model, the prediction's (Settings → Next message prediction → Model).
@@ -3829,7 +3854,9 @@ function installComplete(ctx, home) {
       running.set(body.sessionId, mine);
       // The request's own signal also stops it: the browser aborts a fetch that a newer keystroke replaced.
       const signal = request.signal === undefined ? mine.signal : AbortSignal.any([mine.signal, request.signal]);
-      try { return json(await completeTyping({ llm, sessionQuery: ctx.sessionQuery, route }, body.sessionId, body.text, signal)); }
+      try {
+        return json(await completeTyping({ llm, sessionQuery: ctx.sessionQuery, route, privacy }, body.sessionId, body.text, signal));
+      }
       catch (error) {
         if (mine.signal.aborted) return json({ error: 'a newer completion replaced this one' }, 409);
         return json({ error: String(error?.message ?? error) }, Number.isInteger(error?.status) ? error.status : 502);
@@ -3988,7 +4015,7 @@ export function cleanImproved(raw) {
 }
 /** One model call: the improved form of `text` for the chat `sessionId`. `pickRoute(chatModel)` chooses the model. A chat
  * that has no log yet (a blank chat) is improved without chat or project context. */
-export async function improvePrompt({ llm, sessionQuery, subprocess, pickRoute, memory }, sessionId, text, signal) {
+export async function improvePrompt({ llm, sessionQuery, subprocess, pickRoute, memory, privacy }, sessionId, text, signal) {
   let events = [];
   let cwd, origin;
   try {
@@ -4004,7 +4031,13 @@ export async function improvePrompt({ llm, sessionQuery, subprocess, pickRoute, 
   // No memory notes (memory off, unreadable): the rewrite goes on without them, as before.
   let notes = '';
   try { notes = await improveMemory(memory, sessionId, folder, goal?.objective ?? text); } catch { /* not read: no notes */ }
-  const input = await improveContext(events, folder, goal?.objective ?? text, { subprocess, signal, memory: notes });
+  let input = await improveContext(events, folder, goal?.objective ?? text, { subprocess, signal, memory: notes });
+  const eph = privacy?.isActiveFor?.(sessionId) ? privacy.ephemeral(sessionId) : null;
+  if (eph !== null) {
+    const maskedInput = await eph.mask(input, { preserveStrings: folder ? [folder] : [], stage: 'improve' });
+    if (!maskedInput.ok) throw Object.assign(new Error(maskedInput.error || 'Privacy Shield blocked prompt improvement (fail-closed)'), { status: 503 });
+    input = maskedInput.maskedText;
+  }
   const timeout = AbortSignal.timeout(IMPROVE_TIMEOUT_MS);
   const callSignal = signal === undefined ? timeout : AbortSignal.any([signal, timeout]);
   const call = await llm.prepareCall(route, callSignal, (controls, model) => {
@@ -4015,20 +4048,22 @@ export async function improvePrompt({ llm, sessionQuery, subprocess, pickRoute, 
   let out = '';
   let finish;
   const ask = goal === undefined ? 'Rewrite the draft as one improved prompt.' : 'Rewrite the draft as one goal objective with a checkable completion condition.';
-  for await (const chunk of call.stream({ ...call.config, system: goal === undefined ? IMPROVE_SYSTEM : IMPROVE_GOAL_SYSTEM, signal: callSignal, messages: [{ role: 'user', content: [{ type: 'text', text: `${input}\n\n${ask}` }] }] })) {
+  const request = { ...call.config, ...(eph !== null ? { sessionId } : {}), system: goal === undefined ? IMPROVE_SYSTEM : IMPROVE_GOAL_SYSTEM, signal: callSignal, messages: [{ role: 'user', content: [{ type: 'text', text: `${input}\n\n${ask}` }] }] };
+  for await (const chunk of call.stream(eph?.mark?.(request) ?? request)) {
     if (chunk.type === 'text-delta') out += chunk.text;
     else if (chunk.type === 'finish') finish = chunk.reason;
   }
   if (finish?.kind === 'error' || finish?.kind === 'aborted') throw new Error(finish.failure?.message || `the model call ended: ${finish.kind}`);
   // A cut-off answer is half a prompt: it must not replace the draft.
   if (finish?.kind === 'max-tokens') throw Object.assign(new Error('the answer was cut off at the token limit; try a shorter message or another model'), { status: 502 });
-  if (goal === undefined) return { text, improved: cleanImproved(out), model: route.model };
+  const restore = (s) => (eph !== null ? eph.unmask(s) : s);
+  if (goal === undefined) return { text, improved: restore(cleanImproved(out)), model: route.model };
   // A model that wrote the command again: it goes, so the draft never starts with `/goal /goal`.
-  const objective = cleanImproved(out).replace(/^\/goal(?:\s+edit)?(?:\s+|$)/i, '').trim();
+  const objective = restore(cleanImproved(out).replace(/^\/goal(?:\s+edit)?(?:\s+|$)/i, '').trim());
   if (objective === '') throw Object.assign(new Error('the model gave no text'), { status: 502 });
   return { text, improved: `${goal.prefix}${objective}`, model: route.model };
 }
-function installImprove(ctx, home, memory) {
+function installImprove(ctx, home, memory, privacy) {
   const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
   const store = settingsStore(join(home, 'storages', 'dsh-composer-plus', 'improve.json'), savedModel);
   // sessionId → AbortController: one improvement per chat. A newer ask stops the older call: the desktop app does not pass
@@ -4057,7 +4092,7 @@ function installImprove(ctx, home, memory) {
       try {
         const { model } = await store.read();
         const pickRoute = (chat) => routeOf(ctx, get, model, chat);
-        return json(await improvePrompt({ llm, sessionQuery: ctx.sessionQuery, subprocess: ctx.subprocess, pickRoute, memory }, body.sessionId, body.text, signal));
+        return json(await improvePrompt({ llm, sessionQuery: ctx.sessionQuery, subprocess: ctx.subprocess, pickRoute, memory, privacy }, body.sessionId, body.text, signal));
       } catch (error) {
         if (mine.signal.aborted) return json({ error: 'a newer improvement replaced this one' }, 409);
         return json({ error: String(error?.message ?? error) }, Number.isInteger(error?.status) ? error.status : 502);
@@ -14223,4 +14258,760 @@ function summaryStore(file) {
     return done;
   };
   return { ready, set, of: (id) => chats.get(id) };
+}
+
+/** Privacy Shield (Host half): local reversible Turkish pseudonymization and fail-closed egress guard across user turns,
+ * MCP/built-in tool results, system prompt assembly, helper calls (Improve prompt / Complete while typing), and llm/stream.
+ * Off by default (`privacy.json`). Vaults live owner-only under `<home>/storages/dsh-composer-plus/privacy-vault/`. */
+export const PRIVACY_CHATS_MAX = 500;
+export const PRIVACY_SEAL_MAX = 4000;
+const safePrivacyPath = (v) => (isText(v, 1024) && !v.includes('\0') ? v.trim() : '');
+const cleanOffMap = (raw) => {
+  const out = Object.create(null);
+  if (plainObject(raw)) {
+    for (const [id, at] of Object.entries(raw)) {
+      if (isText(id, 128) && Number.isFinite(at)) out[id] = at;
+    }
+  }
+  return out;
+};
+export const privacyStore = (file) => settingsStore(file, (v) => ({
+  on: v?.on === true,
+  failClosed: v?.failClosed !== false,
+  engineMode: v?.engineMode === 'sidecar' ? 'sidecar' : 'builtin',
+  sidecarPython: safePrivacyPath(v?.sidecarPython),
+  sidecarDir: safePrivacyPath(v?.sidecarDir),
+  maskTools: v?.maskTools !== false,
+  maskSystemPrompt: v?.maskSystemPrompt !== false,
+  previewBeforeSend: v?.previewBeforeSend !== false,
+  off: cleanOffMap(v?.off),
+}));
+
+export function installPrivacy(ctx, home, file = join(home, 'storages', 'dsh-composer-plus', 'privacy.json'), opts = {}) {
+  const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
+  const store = privacyStore(file);
+  const vaultDir = join(home, 'storages', 'dsh-composer-plus', 'privacy-vault');
+  const vaults = new VaultManager(vaultDir);
+  const sidecar = opts.sidecar ?? new PrivacySidecar({ home });
+  const sealedImages = new Set();
+  const premasked = new WeakMap(); // helper request options -> the ephemeral vault clone that masked it
+  const cleanMsgCache = new WeakMap(); // deeply frozen history message -> `${rootId}:${vault._rev}`
+  const cleanTextCache = new Set(); // bounded SHA-256 keys of verified-clean texts (never stores plaintext)
+  const CLEAN_TEXT_CACHE_MAX = 4000;
+  const lastBlocks = new Map(); // rootSessionId -> { at, stage, reason }
+  let settings = {
+    on: false, failClosed: true, engineMode: 'builtin', sidecarPython: '', sidecarDir: '',
+    maskTools: true, maskSystemPrompt: true, previewBeforeSend: true, off: Object.create(null),
+  };
+  let fiber;
+
+  // A sealed image is one that the shield masked. The key also goes into the chat's vault, so a dsh restart does not make
+  // every masked image of a chat's history "unsealed" (Strict mode would block that chat for good).
+  const sealKey = (key, vault) => {
+    if (!key) return;
+    sealedImages.add(key);
+    vault?.addSeal?.(key);
+    if (sealedImages.size > PRIVACY_SEAL_MAX) {
+      const first = sealedImages.values().next().value;
+      if (first !== undefined) sealedImages.delete(first);
+    }
+  };
+  const hashBase64 = (b64) => createHash('sha256').update(String(b64)).digest('hex');
+  const attachmentSealKey = (att) => {
+    const id = att?.attachmentId ?? att?.id;
+    return typeof id === 'string' && id !== '' ? `att:${id}` : '';
+  };
+  const isImageSealed = (part, vault) => {
+    if (!part || typeof part !== 'object') return false;
+    // dsh sends an offloaded image as a text note (name and path), never its bytes (dsh-llm types.ts ImageBlock.offloaded).
+    if (part.offloaded === true) return true;
+    const known = (key) => key !== '' && (sealedImages.has(key) || vault?.hasSeal?.(key) === true);
+    // If an attachment reference is present, it MUST be sealed by its own attachment key (never bypassed via inline data).
+    if (part.attachment) return known(attachmentSealKey(part.attachment));
+    if (typeof part.data === 'string' && part.data !== '' && known(`b64:${hashBase64(part.data)}`)) return true;
+    return false;
+  };
+  const recordBlock = (rootId, stage, reason) => {
+    if (!rootId) return;
+    lastBlocks.delete(rootId);
+    lastBlocks.set(rootId, { at: Date.now(), stage, reason });
+    if (lastBlocks.size > PRIVACY_CHATS_MAX) {
+      const oldest = lastBlocks.keys().next().value;
+      if (oldest !== undefined) lastBlocks.delete(oldest);
+    }
+  };
+  const resolveSession = (sessionOrId) => {
+    if (!sessionOrId) return 'default';
+    if (typeof sessionOrId === 'object') {
+      const id = sessionOrId.id || sessionOrId.header?.id || 'default';
+      const parent = sessionOrId.header?.parentSession;
+      if (parent && id !== parent) vaults.linkChild(id, parent);
+      return vaults.resolveRoot(id);
+    }
+    return vaults.resolveRoot(String(sessionOrId));
+  };
+  const isChatOff = (rootId) => Object.hasOwn(settings.off, rootId);
+  const isActiveFor = (sessionOrId) => {
+    if (!settings.on) return false;
+    const rootId = resolveSession(sessionOrId);
+    return !isChatOff(rootId);
+  };
+
+  const maskWithVault = async (vault, rootId, text, maskOpts = {}) => {
+    const input = String(text ?? '');
+    if (!input) return { ok: true, maskedText: input, mappings: [], usedBusiness: false, active: true };
+    let extraSpans = [];
+    if (settings.engineMode === 'sidecar') {
+      try {
+        extraSpans = await sidecar.detect(input);
+      } catch (err) {
+        const msg = `Privacy Shield sidecar error: ${err?.message || err}`;
+        if (settings.failClosed) {
+          recordBlock(rootId, maskOpts.stage || 'mask', msg);
+          return { ok: false, blocked: true, error: msg, maskedText: '', mappings: [], active: true };
+        }
+      }
+    }
+    const res = maskOpts.preview
+      ? vault.preview(input, { ...maskOpts, extraSpans })
+      : vault.mask(input, { ...maskOpts, extraSpans });
+    return { ok: true, ...res, active: true };
+  };
+
+  const maskText = async (sessionOrId, text, maskOpts = {}) => {
+    const input = String(text ?? '');
+    if (!input || !isActiveFor(sessionOrId)) {
+      return { ok: true, maskedText: input, mappings: [], usedBusiness: false, active: false };
+    }
+    const rootId = resolveSession(sessionOrId);
+    const vault = vaults.get(rootId, { reload: true });
+    return maskWithVault(vault, rootId, input, maskOpts);
+  };
+
+  /** Ephemeral clone of a session's vault for composer helpers (predict / complete / improve) so partial drafts
+   * never pollute the persistent chat vault while still unmasking the helper's reply consistently. */
+  const ephemeral = (sessionOrId) => {
+    const rootId = resolveSession(sessionOrId);
+    const clone = vaults.get(rootId, { reload: true }).clone();
+    return {
+      mask: (text, maskOpts = {}) => maskWithVault(clone, rootId, text, { ...maskOpts, noSave: true }),
+      unmask: (text) => clone.unmask(text),
+      /** The request that the helper sends: llm/stream's Strict check knows the clone's fakes (a draft's fake IBAN). */
+      mark: (options) => { premasked.set(options, clone); return options; },
+    };
+  };
+
+  const maskImagePart = async (sessionOrId, part, signal, stage = 'image') => {
+    if (!isActiveFor(sessionOrId)) return { ok: true, part };
+    const rootId = resolveSession(sessionOrId);
+    const vault = vaults.get(rootId, { reload: true });
+    if (isImageSealed(part, vault)) return { ok: true, part };
+    const attachments = get('attachments');
+
+    let base64 = '';
+    let mimeType = part.mediaType || part.mimeType || 'image/png';
+    try {
+      if (part.attachment && attachments?.readImage) {
+        const stored = await attachments.readImage(part.attachment, signal);
+        base64 = Buffer.from(stored.data).toString('base64');
+        mimeType = stored.attachment?.mediaType || part.attachment.mediaType || mimeType;
+      } else if (typeof part.data === 'string' && part.data) {
+        base64 = part.data;
+      } else {
+        throw new Error('Cannot read image bytes for privacy masking');
+      }
+    } catch (err) {
+      const msg = `Privacy Shield failed to read image: ${err?.message || err}`;
+      if (settings.failClosed) { recordBlock(rootId, stage, msg); return { ok: false, blocked: true, error: msg }; }
+      return { ok: true, part };
+    }
+
+    if (!sidecar.isConfigured()) {
+      const msg = 'Privacy Shield (fail-closed): local OCR sidecar is not configured; image blocked.';
+      if (settings.failClosed) { recordBlock(rootId, stage, msg); return { ok: false, blocked: true, error: msg }; }
+      return { ok: true, part };
+    }
+
+    let maskedImg;
+    try {
+      const snap = vault.snapshot();
+      maskedImg = await sidecar.maskImage({
+        base64,
+        mimeType,
+        knownMappings: snap.entries,
+        excludes: snap.excludes,
+      });
+    } catch (err) {
+      const msg = `Privacy Shield (fail-closed): image OCR masking failed (${err?.message || err}); image blocked.`;
+      if (settings.failClosed) { recordBlock(rootId, stage, msg); return { ok: false, blocked: true, error: msg }; }
+      return { ok: true, part };
+    }
+
+    if (Array.isArray(maskedImg.mappings) && maskedImg.mappings.length) {
+      for (const m of maskedImg.mappings) {
+        vault.registerExternalMapping(m.label || 'CUSTOM', m.original, m.fake);
+      }
+      vault.save();
+    }
+
+    try {
+      if (part.attachment && attachments?.saveImage) {
+        const bytes = Buffer.from(maskedImg.maskedBase64, 'base64');
+        const savedRef = await attachments.saveImage({
+          data: new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength),
+          mediaType: 'image/png',
+          name: part.attachment.name,
+        });
+        const key = attachmentSealKey(savedRef);
+        if (!key) {
+          const msg = 'Privacy Shield (fail-closed): saved masked image has no attachment id.';
+          if (settings.failClosed) { recordBlock(rootId, stage, msg); return { ok: false, blocked: true, error: msg }; }
+        }
+        sealKey(key, vault);
+        const { data: _oldData, ...rest } = part;
+        return { ok: true, part: { ...rest, attachment: savedRef } };
+      }
+      if (part.attachment && attachments?.admitPromptContent) {
+        const admitted = await attachments.admitPromptContent(
+          [{ type: 'image', mediaType: 'image/png', data: maskedImg.maskedBase64, name: part.attachment.name }],
+          { sessionId: rootId, signal },
+        );
+        const nextPart = Array.isArray(admitted) ? admitted[0] : admitted?.content?.[0];
+        const key = attachmentSealKey(nextPart?.attachment);
+        if (nextPart && key) {
+          sealKey(key, vault);
+          return { ok: true, part: nextPart };
+        }
+      }
+    } catch (err) {
+      const msg = `Privacy Shield (fail-closed): failed to persist masked image (${err?.message || err}); image blocked.`;
+      if (settings.failClosed) { recordBlock(rootId, stage, msg); return { ok: false, blocked: true, error: msg }; }
+      return { ok: true, part };
+    }
+    // Inline base64 fallback: strip any raw `attachment` ref so unmasked original can never leak alongside `data`.
+    const { attachment: _droppedAttachment, ...restPart } = part;
+    sealKey(`b64:${hashBase64(maskedImg.maskedBase64)}`, vault);
+    return { ok: true, part: { ...restPart, data: maskedImg.maskedBase64, mediaType: maskedImg.mimeType || 'image/png' } };
+  };
+
+  const maskValueDeep = async (sessionOrId, val, maskOpts, seen = new WeakSet()) => {
+    if (typeof val === 'string') {
+      const r = await maskText(sessionOrId, val, maskOpts);
+      if (!r.ok) return { ok: false, error: r.error };
+      return { ok: true, value: r.maskedText };
+    }
+    if (!val || typeof val !== 'object') return { ok: true, value: val };
+    if (seen.has(val)) return { ok: true, value: '[Circular]' };
+    seen.add(val);
+    if (Array.isArray(val)) {
+      const out = [];
+      for (const item of val) {
+        const r = await maskValueDeep(sessionOrId, item, maskOpts, seen);
+        if (!r.ok) return r;
+        out.push(r.value);
+      }
+      return { ok: true, value: out };
+    }
+    const out = {};
+    for (const [k, v] of Object.entries(val)) {
+      const r = await maskValueDeep(sessionOrId, v, maskOpts, seen);
+      if (!r.ok) return r;
+      out[k] = r.value;
+    }
+    return { ok: true, value: out };
+  };
+
+  /** `imageNote`: a blocked image becomes this text part (the user's message and the rest of the tool result stay); else a
+   * blocked image blocks the whole list. */
+  const maskParts = async (sessionOrId, parts, { signal, forceBusiness = false, stage = 'parts', imageNote = false } = {}) => {
+    const rootId = resolveSession(sessionOrId);
+    const out = [];
+    for (const part of parts) {
+      if (!part || typeof part !== 'object') { out.push(part); continue; }
+      if (part.type === 'text' && typeof part.text === 'string') {
+        const r = await maskText(sessionOrId, part.text, { forceBusiness, stage });
+        if (!r.ok) return { ok: false, error: r.error };
+        out.push(r.maskedText === part.text ? part : { ...part, text: r.maskedText });
+      } else if (part.type === 'image') {
+        const r = await maskImagePart(sessionOrId, part, signal, stage);
+        if (!r.ok && !imageNote) return { ok: false, error: r.error };
+        out.push(r.ok ? r.part : { type: 'text', text: `[${r.error} The image was left out.]` });
+      } else if (part.type === 'file') {
+        // dsh never sends a file's bytes to a provider: it sends a handle (name, size, saved path; dsh-llm types.ts
+        // FileBlock). A tool call that reads the file gets its result masked in tools/post-execute.
+        out.push(part);
+      } else if (settings.failClosed && (part.type === 'document' || part.type === 'audio' || part.type === 'video' || part.attachment || part.blob || part.data)) {
+        const msg = `Privacy Shield (fail-closed): unmasked ${String(part.type || 'binary')} attachment blocked.`;
+        recordBlock(rootId, stage, msg);
+        return { ok: false, error: msg };
+      } else {
+        out.push(part);
+      }
+    }
+    return { ok: true, parts: out };
+  };
+
+  const privacyStream = (options, next) => (async function* () {
+    if (!settings.on) { yield* next(); return; }
+    // Use explicit request sessionId first; NEVER fall back to agents.current() (which may belong to another chat with chatOff).
+    const sid = options?.sessionId ?? options?.metadata?.sessionId;
+    if (sid && !isActiveFor(sid)) { yield* next(); return; }
+    const rootId = sid ? resolveSession(sid) : undefined;
+
+    const failStream = (msg) => {
+      recordBlock(rootId, 'llm/stream', msg);
+      return { type: 'finish', reason: { kind: 'error', failure: { code: 'PRIVACY_BLOCKED', message: msg } } };
+    };
+
+    if (settings.failClosed && settings.engineMode === 'sidecar' && !sidecar.status().healthy) {
+      const probe = await sidecar.health(12000);
+      if (!probe.ok) {
+        yield failStream(`Privacy Shield (fail-closed): local sidecar engine is unavailable (${probe.error || 'offline'}). Nothing was sent.`);
+        return;
+      }
+    }
+
+    // Check only, no change (review 1, P1): dsh freezes an agent-loop request (dsh-agent-loop agent.ts: deepFreeze and
+    // Object.freeze) and dispatches the object that it holds, so a write here throws or is lost. Masking happens before:
+    // agent/pre-step, tools/post-execute, system-prompt/assemble and the helper calls (predict, complete, improve). A call
+    // of no chat (memory review, board labels, handoff note) is not masked: nothing could restore the real values in its
+    // answer. In Strict mode, a request that still holds hard personal data or an unmasked image is blocked.
+    if (!settings.failClosed) { yield* next(); return; }
+    // The vault on disk is read only when it changed (stat). Frozen history messages and verified-clean text hashes are
+    // cached per vault revision so 14-16 active long chats skip redundant history rescans on every LLM step.
+    const vault = premasked.get(options) ?? (rootId ? vaults.get(rootId, { reload: true }) : undefined);
+    const scopeKey = `${rootId || '_'}:${vault?._rev ?? 0}`;
+    {
+      let knownFakes = null;
+      let excludes = null;
+      const checkHard = (txt) => {
+        if (typeof txt !== 'string' || txt === '') return null;
+        const ck = `${scopeKey}:${txt.length}:${hashBase64(txt)}`;
+        if (cleanTextCache.has(ck)) return null;
+        if (knownFakes === null) {
+          knownFakes = new Set(vault ? [...vault._usedFakes, ...vault._reverse.keys()] : []);
+          excludes = vault ? [...vault._excludes] : [];
+        }
+        const leak = hasHardPiiLeak(txt, { knownFakes, excludes });
+        if (leak === null) {
+          cleanTextCache.add(ck);
+          if (cleanTextCache.size > CLEAN_TEXT_CACHE_MAX) {
+            const oldest = cleanTextCache.values().next().value;
+            if (oldest !== undefined) cleanTextCache.delete(oldest);
+          }
+        }
+        return leak;
+      };
+
+      if (typeof options?.system === 'string') {
+        const leak = checkHard(options.system);
+        if (leak) { yield failStream(`Privacy Shield (fail-closed): unmasked ${leak.label} in system prompt blocked before cloud request.`); return; }
+      } else if (Array.isArray(options?.system)) {
+        for (const b of options.system) {
+          if (b?.type === 'text') {
+            const leak = checkHard(b.text);
+            if (leak) { yield failStream(`Privacy Shield (fail-closed): unmasked ${leak.label} in system prompt blocked before cloud request.`); return; }
+          }
+        }
+      }
+
+      const msgs = Array.isArray(options?.messages) ? options.messages : [];
+      for (const m of msgs) {
+        const frozenMsg = Boolean(m && typeof m === 'object' && Object.isFrozen(m) && (!Array.isArray(m.content) || Object.isFrozen(m.content)));
+        if (frozenMsg && cleanMsgCache.get(m) === scopeKey) continue;
+        const parts = Array.isArray(m?.content) ? m.content : typeof m?.content === 'string' ? [{ type: 'text', text: m.content }] : [];
+        let allPartsFrozen = frozenMsg;
+        for (const p of parts) {
+          if (!p || typeof p !== 'object') continue;
+          if (allPartsFrozen && !Object.isFrozen(p)) allPartsFrozen = false;
+          if (p.type === 'image') {
+            allPartsFrozen = false;
+            if (!isImageSealed(p, vault)) {
+              yield failStream('Privacy Shield (fail-closed): unmasked image blocked before cloud request.');
+              return;
+            }
+          } else if (p.type === 'file') {
+            // A handle only (name, size, saved path): dsh never sends a file's bytes (dsh-llm types.ts FileBlock).
+          } else if (p.type === 'document' || p.type === 'audio' || p.type === 'video' || p.attachment || p.blob) {
+            yield failStream(`Privacy Shield (fail-closed): unmasked ${String(p.type || 'binary')} attachment blocked before cloud request.`);
+            return;
+          } else if (p.type === 'text' || p.type === 'reasoning') {
+            const leak = checkHard(p.text);
+            if (leak) {
+              yield failStream(`Privacy Shield (fail-closed): unmasked ${leak.label} blocked before cloud request.`);
+              return;
+            }
+          } else if (p.type === 'tool-call' || p.type === 'tool_use') {
+            const serialized = typeof p.arguments === 'string' ? p.arguments : JSON.stringify(p.arguments ?? p.input ?? '');
+            const leak = checkHard(serialized);
+            if (leak) {
+              yield failStream(`Privacy Shield (fail-closed): unmasked ${leak.label} in tool call blocked before cloud request.`);
+              return;
+            }
+          } else if (p.type === 'tool-result' || p.type === 'tool_result') {
+            const serialized = JSON.stringify(p.content ?? p.output ?? p.result ?? '');
+            const leak = checkHard(serialized);
+            if (leak) {
+              yield failStream(`Privacy Shield (fail-closed): unmasked ${leak.label} in tool result blocked before cloud request.`);
+              return;
+            }
+          }
+        }
+        if (allPartsFrozen) cleanMsgCache.set(m, scopeKey);
+      }
+    }
+    yield* next();
+  })();
+
+  const mountHooks = (sub) => {
+    const offs = [];
+    const on = (evt, fn) => { const off = sub.on?.(evt, fn); if (typeof off === 'function') offs.push(off); };
+
+    on('agent/pre-step', async (payload, next) => {
+      const decision = await next();
+      if (decision?.kind !== 'enter' || !Array.isArray(decision.messages)) return decision;
+      const session = payload?.agent?.session;
+      if (!isActiveFor(session)) return decision;
+      const maskedMsgs = [];
+      for (const msg of decision.messages) {
+        if (!msg) { maskedMsgs.push(msg); continue; }
+        if (typeof msg.content === 'string') {
+          const res = await maskText(session, msg.content, { stage: 'agent/pre-step' });
+          if (!res.ok) return { kind: 'reject' };
+          maskedMsgs.push(res.maskedText === msg.content ? msg : { ...msg, content: res.maskedText });
+          continue;
+        }
+        if (!Array.isArray(msg.content)) { maskedMsgs.push(msg); continue; }
+        const res = await maskParts(session, msg.content, { signal: payload?.signal, stage: 'agent/pre-step' });
+        if (!res.ok) return { kind: 'reject' };
+        maskedMsgs.push({ ...msg, content: res.parts });
+      }
+      return { ...decision, messages: maskedMsgs };
+    });
+
+    on('tools/post-execute', async (exec, result, next) => {
+      const decision = await next();
+      if (!settings.maskTools || decision?.kind !== 'accept') return decision;
+      const session = exec?.agent?.session;
+      if (!isActiveFor(session)) return decision;
+      const toolName = String(exec?.name || '');
+      const isMcp = toolName.startsWith('mcp__') || toolName.includes('__') || exec?.source === 'mcp';
+
+      const nextDecision = { ...decision };
+      if (decision.value !== undefined && !result?.isError) {
+        const res = await maskValueDeep(session, decision.value, { forceBusiness: isMcp, stage: 'tools/post-execute' });
+        if (!res.ok) return { kind: 'block', feedback: res.error || 'Privacy Shield blocked tool output (fail-closed).' };
+        nextDecision.value = res.value;
+        if (decision.content === undefined) return nextDecision;
+      }
+
+      const rawContent = decision.content ?? result?.content;
+      if (Array.isArray(rawContent)) {
+        const res = await maskParts(session, rawContent, { signal: exec?.signal, forceBusiness: isMcp, stage: 'tools/post-execute' });
+        if (!res.ok) return { kind: 'block', feedback: res.error || 'Privacy Shield blocked tool output (fail-closed).' };
+        nextDecision.content = res.parts;
+        return nextDecision;
+      }
+      if (typeof rawContent === 'string') {
+        const res = await maskText(session, rawContent, { forceBusiness: isMcp, stage: 'tools/post-execute' });
+        if (!res.ok) return { kind: 'block', feedback: res.error || 'Privacy Shield blocked tool output (fail-closed).' };
+        nextDecision.content = res.maskedText;
+        return nextDecision;
+      }
+      return nextDecision;
+    });
+
+    on('system-prompt/assemble', async (assembly, context, next) => {
+      const out = await next();
+      if (!settings.maskSystemPrompt || !out) return out;
+      const session = context?.session ?? context?.agent?.session;
+      if (session && !isActiveFor(session)) return out;
+      const target = session ?? 'default';
+      let cwd = session?.header?.cwd;
+      try { cwd = get('workingDirectory')?.get?.(session) ?? cwd; } catch {}
+      const preserveStrings = [cwd, home].filter((s) => typeof s === 'string' && s.length >= 3);
+
+      if (Array.isArray(out.sections)) {
+        for (const sec of out.sections) {
+          if (!sec || sec.complete === true || typeof sec.text !== 'string' || !sec.text) continue;
+          const r = await maskText(target, sec.text, { preserveStrings, stage: 'system-prompt/assemble' });
+          if (!r.ok) throw new Error(r.error || 'Privacy Shield blocked system prompt (fail-closed)');
+          sec.text = r.maskedText;
+        }
+      }
+      if (Array.isArray(out.contexts)) {
+        for (const c of out.contexts) {
+          if (!c || typeof c.text !== 'string' || !c.text) continue;
+          const r = await maskText(target, c.text, { preserveStrings, stage: 'system-prompt/assemble' });
+          if (!r.ok) throw new Error(r.error || 'Privacy Shield blocked dynamic context (fail-closed)');
+          c.text = r.maskedText;
+        }
+      }
+      if (out.variables && typeof out.variables === 'object') {
+        const PATH_VARS = new Set(['cwd', 'workspace', 'workingDirectory', 'working_directory', 'home', 'projectPath']);
+        for (const [k, v] of Object.entries(out.variables)) {
+          if (PATH_VARS.has(k) || typeof v !== 'string' || !v) continue;
+          const r = await maskText(target, v, { preserveStrings, stage: 'system-prompt/assemble' });
+          if (!r.ok) throw new Error(r.error || 'Privacy Shield blocked prompt variable (fail-closed)');
+          out.variables[k] = r.maskedText;
+        }
+      }
+      return out;
+    });
+
+    on('llm/stream', (options, next) => privacyStream(options, next));
+    return { dispose: () => { for (const off of offs) off(); } };
+  };
+
+  // Always lock out agent file tools (including ~/, glob, parent-dir grep, apply_patch) from the privacy vault folder.
+  const expandTilde = (p) => {
+    if (p === '~') return homedir();
+    if (p.startsWith('~/') || p.startsWith('~\\')) return join(homedir(), p.slice(2));
+    return p;
+  };
+  ctx.on?.('tools/pre-execute', async (exec, next) => {
+    const decision = await next();
+    if (decision?.kind !== 'allow' && decision?.kind !== 'ask') return decision;
+    const name = exec?.name;
+    const args = argsOf(exec.arguments);
+    if (name === 'apply_patch') {
+      const patchText = String(args?.patch ?? args?.input ?? '');
+      if (patchText.includes('privacy-vault')) {
+        return { kind: 'deny', reason: 'This folder holds the Privacy Shield mapping vault. Agent file tools cannot read or modify it.' };
+      }
+      return decision;
+    }
+    const isFolderScan = name === 'grep' || name === 'glob';
+    let key = PROTECT_READS[name] ?? PROTECT_WRITES[name];
+    if (name === 'str_replace_editor' || name === 'glob') key = 'path';
+    if (key === undefined) return decision;
+
+    const session = exec.agent?.session;
+    let cwd;
+    try { cwd = get('workingDirectory')?.get?.(session); } catch { cwd = undefined; }
+    cwd ??= session?.header?.cwd;
+    const hasCwd = typeof cwd === 'string' && isAbsolute(cwd);
+    const root = (await toolTarget(home, vaultDir)) ?? resolve(vaultDir);
+    const touchesVault = (p) => {
+      if (p === undefined) return false;
+      if (p === root || relativeInside(root, p) !== undefined) return true;
+      // Block folder scans (grep / glob) on an ancestor directory (e.g. HOME or dsh home) only when Privacy Shield
+      // is on or a vault folder exists on disk, so default-off chats keep exact main behavior.
+      if (isFolderScan && (settings.on || existsSync(vaultDir)) && relativeInside(p, root) !== undefined) return true;
+      return false;
+    };
+
+    const rawArg = args?.[key];
+    const raw = typeof rawArg === 'string' && rawArg !== '' ? expandTilde(rawArg) : '';
+    if (raw === '') {
+      if (!isFolderScan) return decision;
+      const base = hasCwd ? ((await toolTarget(cwd, '.')) ?? resolve(cwd)) : undefined;
+      const pattern = typeof args?.pattern === 'string' ? args.pattern : '';
+      if (touchesVault(base) || pattern.includes('privacy-vault')) {
+        return { kind: 'deny', reason: 'This folder holds the Privacy Shield mapping vault. Agent file tools cannot read or modify it.' };
+      }
+      return decision;
+    }
+
+    const baseDir = hasCwd ? cwd : (isAbsolute(raw) ? dirname(raw) : undefined);
+    if (baseDir === undefined) return decision;
+    const candidate = isAbsolute(raw) ? resolve(raw) : resolve(baseDir, raw);
+    const real = await toolTarget(baseDir, raw);
+    if (!touchesVault(real) && !touchesVault(candidate)) return decision;
+    return { kind: 'deny', reason: 'This folder holds the Privacy Shield mapping vault. Agent file tools cannot read or modify it.' };
+  });
+
+  ctx.on?.('agent/created', ({ agent } = {}) => {
+    const parent = agent?.session?.header?.parentSession;
+    if (agent?.session?.id && parent) vaults.linkChild(agent.session.id, parent);
+  });
+
+  const applySettings = (next) => {
+    settings = { ...next, off: cleanOffMap(next.off) };
+    sidecar.configure({
+      pythonBin: settings.sidecarPython,
+      modelDir: settings.sidecarDir,
+      idleTimeoutMs: settings.engineMode === 'sidecar' ? 15 * 60 * 1000 : 5 * 60 * 1000,
+    });
+    if (settings.on && fiber === undefined) {
+      fiber = typeof ctx.inject === 'function'
+        ? ctx.inject([], (sub) => mountHooks(sub))
+        : mountHooks(ctx);
+      if (settings.engineMode === 'sidecar' && sidecar.isConfigured()) {
+        sidecar.health(5000).catch(() => {});
+      }
+    } else if (!settings.on) {
+      fiber?.dispose?.();
+      fiber = undefined;
+      sidecar.dispose();
+    }
+  };
+
+  const ready = store.read().then(applySettings, () => applySettings(settings));
+  ctx.effect?.(() => () => {
+    settings = { ...settings, on: false };
+    fiber?.dispose?.();
+    fiber = undefined;
+    sidecar.dispose();
+  }, 'dsh-composer-plus: privacy shield');
+
+  const publicView = () => ({
+    on: settings.on,
+    failClosed: settings.failClosed,
+    engineMode: settings.engineMode,
+    sidecarPython: settings.sidecarPython,
+    sidecarDir: settings.sidecarDir,
+    maskTools: settings.maskTools,
+    maskSystemPrompt: settings.maskSystemPrompt,
+    previewBeforeSend: settings.previewBeforeSend,
+    sidecar: sidecar.status(),
+  });
+
+  const chatView = (sessionId, includeVault = false) => {
+    const rootId = resolveSession(sessionId);
+    const chatOff = isChatOff(rootId);
+    const vault = vaults.get(rootId, { reload: true });
+    const snap = vault.snapshot();
+    return {
+      on: settings.on,
+      chatOff,
+      active: settings.on && !chatOff,
+      failClosed: settings.failClosed,
+      engineMode: settings.engineMode,
+      previewBeforeSend: settings.previewBeforeSend,
+      count: snap.count,
+      lastBlock: lastBlocks.get(rootId) ?? null,
+      sidecar: sidecar.status(),
+      ...(includeVault ? { vault: snap } : {}),
+    };
+  };
+
+  ctx.connection.fetch.register({
+    path: PRIVACY_PATH, methods: ['GET', 'POST'], requestBody: 'buffered',
+    fetch: async (request) => {
+      await ready;
+      try {
+        if (request.method === 'GET') {
+          const q = new URL(request.url).searchParams;
+          const sid = q.get('sessionId');
+          if (sid !== null) {
+            if (!isText(sid, 128)) return json({ error: 'bad request' }, 400);
+            return json(chatView(sid, q.get('vault') === '1'));
+          }
+          if (q.get('health') === '1') {
+            const health = sidecar.isConfigured() ? await sidecar.health(5000) : { ok: false, error: 'Sidecar not configured' };
+            return json({ ...publicView(), health });
+          }
+          return json(publicView());
+        }
+
+        let body;
+        try { body = await request.json(); } catch { return json({ error: 'bad request' }, 400); }
+        if (!plainObject(body)) return json({ error: 'bad request' }, 400);
+
+        if (typeof body.action === 'string') {
+          if (body.action === 'restartSidecar') {
+            const health = await sidecar.restart();
+            return json({ ...publicView(), health });
+          }
+          if (!isText(body.sessionId, 128)) return json({ error: 'bad request' }, 400);
+          const rootId = resolveSession(body.sessionId);
+          const vault = vaults.get(rootId, { reload: true });
+          if (body.action === 'preview') {
+            if (typeof body.text !== 'string' || body.text.length > 200000) return json({ error: 'bad request' }, 400);
+            const res = await maskText(rootId, body.text, { preview: true, stage: 'preview' });
+            return json({ ...res, failClosed: settings.failClosed, chatOff: isChatOff(rootId) });
+          }
+          if (body.action === 'exclude' && isText(body.term, 200)) {
+            vault.addExclude(body.term);
+            return json(chatView(rootId, true));
+          }
+          if (body.action === 'removeExclude' && isText(body.term, 200)) {
+            vault.removeExclude(body.term);
+            return json(chatView(rootId, true));
+          }
+          if (body.action === 'include' && isText(body.term, 200)) {
+            vault.addInclude(body.term);
+            return json(chatView(rootId, true));
+          }
+          if (body.action === 'removeInclude' && isText(body.term, 200)) {
+            vault.removeInclude(body.term);
+            return json(chatView(rootId, true));
+          }
+          if (body.action === 'unmask' && typeof body.text === 'string' && body.text.length <= 200000) {
+            return json({ text: vault.unmask(body.text) });
+          }
+          if (body.action === 'clearVault') {
+            vault.clear();
+            lastBlocks.delete(rootId);
+            return json(chatView(rootId, true));
+          }
+          return json({ error: 'bad request' }, 400);
+        }
+
+        // Per-chat toggle: { sessionId, off }
+        if (body.sessionId !== undefined) {
+          if (!isText(body.sessionId, 128) || typeof body.off !== 'boolean') return json({ error: 'bad request' }, 400);
+          const rootId = resolveSession(body.sessionId);
+          const updated = await store.change((s) => {
+            const off = cleanOffMap(s.off);
+            if (body.off) off[rootId] = Date.now();
+            else delete off[rootId];
+            const ids = Object.keys(off).sort((a, b) => off[b] - off[a]);
+            const trimmed = Object.create(null);
+            for (const id of ids.slice(0, PRIVACY_CHATS_MAX)) trimmed[id] = off[id];
+            return { ...s, off: trimmed };
+          });
+          applySettings(updated);
+          return json(chatView(rootId, true));
+        }
+
+        // Global settings update (strict type & NUL-byte validation)
+        const allowed = new Set(['on', 'failClosed', 'engineMode', 'sidecarPython', 'sidecarDir', 'maskTools', 'maskSystemPrompt', 'previewBeforeSend']);
+        const keys = Object.keys(body);
+        if (!keys.length || keys.some((k) => !allowed.has(k))) return json({ error: 'bad request' }, 400);
+        const boolKeys = ['on', 'failClosed', 'maskTools', 'maskSystemPrompt', 'previewBeforeSend'];
+        for (const k of boolKeys) {
+          if (k in body && typeof body[k] !== 'boolean') return json({ error: `bad ${k}` }, 400);
+        }
+        if ('engineMode' in body && body.engineMode !== 'builtin' && body.engineMode !== 'sidecar') {
+          return json({ error: 'bad engineMode' }, 400);
+        }
+        for (const k of ['sidecarPython', 'sidecarDir']) {
+          if (k in body && (typeof body[k] !== 'string' || body[k].length > 1024 || body[k].includes('\0'))) {
+            return json({ error: `bad ${k}` }, 400);
+          }
+        }
+        const updated = await store.change((s) => {
+          const next = { ...s };
+          if ('on' in body) next.on = body.on;
+          if ('failClosed' in body) next.failClosed = body.failClosed;
+          if ('engineMode' in body) next.engineMode = body.engineMode;
+          if ('sidecarPython' in body) next.sidecarPython = body.sidecarPython.trim();
+          if ('sidecarDir' in body) next.sidecarDir = body.sidecarDir.trim();
+          if ('maskTools' in body) next.maskTools = body.maskTools;
+          if ('maskSystemPrompt' in body) next.maskSystemPrompt = body.maskSystemPrompt;
+          if ('previewBeforeSend' in body) next.previewBeforeSend = body.previewBeforeSend;
+          return next;
+        });
+        applySettings(updated);
+        return json(publicView());
+      } catch (error) {
+        return json({ error: String(error?.message ?? error) }, Number.isInteger(error?.status) ? error.status : 500);
+      }
+    },
+  });
+
+  return {
+    ready,
+    store,
+    vaults,
+    sidecar,
+    vaultDir,
+    isActiveFor,
+    maskText,
+    ephemeral,
+    unmask: (sessionOrId, text) => vaults.get(resolveSession(sessionOrId), { reload: true }).unmask(text),
+    deleteVault: (sessionId) => { vaults.delete(sessionId); lastBlocks.delete(sessionId); },
+  };
 }
