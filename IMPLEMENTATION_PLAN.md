@@ -189,14 +189,46 @@ tether/FEATURES.md (only a difference note), IMPLEMENTATION_PLAN.md.
   fix/error-review-20261201` (never force); (4) branch CI must pass on the last commit; (5) merge into main (--no-ff),
   `npm test`, push main, read main CI. No commit on this branch after the merge into main. Live copy and release need
   separate approvals. Not in scope: tag, npm publish, DSH restart, G3, G8.
-- STOP 2026-12-04 17:2x (subagent cp-0112-main): `git merge --no-ff --no-commit origin/main` (836be1f2, merge base
-  f37a1af0) is in progress, not committed, not aborted. 20 conflicted files. Resolved by hand with the edit tool (not
-  staged): index.js TASK_LINES (seven lines: the branch's two, then main's live-command line), test/assistant-task-guards
-  (seven LINES, messages), test/assistant-guards (both blocks; the branch's branch-name check is now item 18),
-  tether/FEATURES.md (one Reply guards row: main's 2026-12-03 sentence, then the 2026-12-01 sentence with seven lines),
-  this plan (this section, then main's whole file). OPEN: docs/features.json `assistant` (llms and 13 `how` texts, 15
-  lines per side, 147K and 131K characters): too large for the edit tool; the method needs Damon's decision. Then
-  `npm run build:readme` for the 13 READMEs and llms.txt, the checks, the merge commit, the plan commit.
+- CHECKPOINT 2026-12-04 17:5x (subagent cp-0112-main; Furkan's typed approval of 2026-12-04, not live: "Composer Plus
+  01.12 dalında özellik listesi dosyası main'deki hâliyle alınıp dalın değişiklikleri 13 dilde ve llms metninde elle
+  yeniden eklensin, README'ler yeniden üretilsin, testler, birleştirme ve plan commit'i, ayrı review, dal push'u ve CI
+  sonrası main'e alınıp push edilsin"). Supersedes the open steps above.
+  - 2b344d38: merge of origin/main 836be1f2 (parents 8efc678b, 836be1f2; merge base f37a1af0). `git fetch origin`
+    showed origin/main 836be1f2 (0 commits after it). 20 conflicted files, each resolved by hand with the edit tool, no
+    merge script, no abort:
+    - index.js TASK_LINES, seven lines in this order: (1) Auto review refusal, with main's "also not with a read-only
+      command for the same goal"; (2) do not guess; (3) the branch's longer /tmp line ("run no script from there", "Read
+      test output in the terminal"); (4) one write, edit or apply_patch call per step; (5) the branch's safety-gate line;
+      (6) the branch's explicit-file-list commit line; (7) main's live-command line (error review of 2026-12-03).
+      SUBAGENT_LINES follows (`TASK_LINES.slice(3)`).
+    - test/assistant-task-guards.test.mjs: LINES has the same seven lines; the item 3 messages say "seven fixed lines".
+    - test/assistant-guards.test.mjs: both sides kept; main's items 13-17 keep their numbers; the branch's branch-name
+      check (item 13 on this branch) is now item 18 (header comment and check name).
+    - tether/FEATURES.md (docs only, no Tether code): one Reply guards row: main's 2026-12-03 sentence, then the
+      2026-12-01 sentence with "seven fixed task lines"; "these branches".
+    - This plan: this section first, then main's whole file (checked with node).
+    - docs/features.json: `git checkout --theirs docs/features.json` (main's file, checked equal to MERGE_HEAD), then
+      the branch changes again by hand in the `assistant` entry, one edit per step: `llms` (the longer third line, the
+      two branch task lines after the one-change line and before main's 2026-12-03 line, the push sentence, the
+      branch-name note as item (13) after main's item (12) "onay daha bekliyor", the Subagents paragraph) and the 13
+      `how` texts (seven lines, the subagent guards, the tree lock, the subagent prompt check, the branch-name note).
+      Checks: `JSON.parse` passes; every feature, header and route except `assistant` equals main; a word diff of each
+      of the 15 texts against the branch shows only main's additions and the count word; a clause check (each clause
+      of the branch and of main, after the count word is set to seven, is in the merged text or is a clause that the
+      other side replaced) and no "six"/"five" count word left in the 15 texts.
+    - READMEs (13), llms.txt: only `npm run build:readme` (no conflict marker left; the text outside the generated
+      region equals main; docs/ROUTES.md equals main).
+  - stash@{0} d9fd70c6 is kept: not applied, not popped, not dropped.
+- Last passing (2b344d38 tree, before the commit): `npm run build:readme` exit 0 ("docs are up to date"), `npm test`
+  exit 0, `node test/locale.test.mjs` exit 0, `node scripts/build-docs.mjs --check` exit 0 ("docs check passed (15
+  files)"), `node test/assistant-guards.test.mjs` exit 0, `node test/assistant-task-guards.test.mjs` exit 0, `git diff
+  --cached --check` exit 0.
+- Open steps, in order: (1) separate review (Damon runs it in another agent on `git diff origin/main...HEAD`; if a round
+  has P1/P2, fix and review again; P3/P4: fix, run the tests, no new round); (2) `git push origin
+  fix/error-review-20261201` (never force) and branch CI must pass on the last commit; (3) in the main checkout:
+  `git merge --ff-only origin/main`, `git merge --no-ff fix/error-review-20261201`, the checks, `git push origin main`,
+  main CI; (4) `node scripts/live-copy-check.mjs` (read only). No commit on this branch after the merge into main.
+  Live copy and release need separate approvals. Not in scope: tag, npm publish, DSH restart, G3, G8.
 
 # Error review of 2026-12-03: guess words, live-name task line, old approvals (branch fix/error-review-20261203, base origin/main dfe526df)
 
