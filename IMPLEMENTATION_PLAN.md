@@ -187,6 +187,27 @@ not live: fix the small findings, merge main by hand, tests and plan commit). No
 - Open steps: separate review (review-guard, separate subagent) of `git diff origin/main...HEAD`; fix its findings and
   run the tests again; branch push (after a clean review); branch CI on the last commit; merge into main and push main.
 
+## Checkpoint 2026-12-04 16:4x: review of 4df038ca fixed, last commit before the branch push (Furkan's approval of
+2026-12-04, not live: "03.12 dalında küçük bulgular düzeltilsin ... dal push'u ve CI sonrası main'e alınıp push edilsin")
+- The separate review of 4df038ca gave no P1 and no P2. Its P3/P4 findings are fixed; no second review round (rule: a
+  round with no P1/P2 gets its P3/P4 fixed, the tests run, then the merge).
+- 81b5a7ef: fixes of the review of 4df038ca.
+  1. P3 test/assistant-guards.test.mjs item 13: "Ona bir hediye düşünüyorum." is a row that must not flag (the left word
+     boundary `(?<![\p{L}\p{N}])` before "diye" in GUESS_LIST). Checked before the edit with a node one-liner (no file):
+     the current GUESS_LIST gives no word; the same list without that boundary gives "düşünüyorum".
+  2. P4 index.js ponytail comment of the guess-word rule: "şöyle düşünüyorum:" before a plan also gets the note.
+  3. P4 index.js guessWords JSDoc: "gibi duruyor/görünüyor" after "var", "yok" or a verb.
+  4. P4 this plan: the heading of the 2026-12-03 State section names its date and points to the newest checkpoint.
+  - Tether code and tether/FEATURES.md not changed (comment and test changes only).
+- No merge: `git fetch origin main` showed origin/main still f37a1af05181f84f4e11aaf80a30827727502a56 (already merged
+  in e38a6c04).
+- Last passing (81b5a7ef tree): `npm run build:readme` exit 0 ("docs are up to date"); `npm test` exit 0;
+  `node test/locale.test.mjs` exit 0 (11 languages × 6576 strings); `node scripts/build-docs.mjs --check` exit 0 ("docs
+  check passed (15 files)"); `node test/assistant-guards.test.mjs` exit 0; `node test/assistant-task-guards.test.mjs`
+  exit 0; `git diff --check` exit 0.
+- Open steps: branch push and branch CI on this plan commit; merge into main (`--no-ff`), the checks on main, push main;
+  main CI. No commit on this branch after this one. The live copy and a release each need a separate approval.
+
 # Maintenance dsh 0.2.3-alpha.2 (branch maintenance/dsh-0.2.3-alpha.2, local commits only)
 
 Report: /Users/furkancakir/ai-maintenance/dsh-composer-plus/reports/2026-11-25/result.md (Phase 5).
