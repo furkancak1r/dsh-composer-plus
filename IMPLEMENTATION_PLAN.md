@@ -652,6 +652,36 @@ and changes an approval check: expect the second form.
   texts (GIT_TEXT), removalApprovals uses typedMessages with a stop word cut, braceWords and findRuns are defined but
   not used.
 
+## Last checkpoint (2026-12-04 16:3x, review round 13 fixed, origin/main merged; Damon's subagent cp-removal-merge16)
+- Approval (Furkan, Assistant chat, 2026-12-04, relayed, not live): "Onaylıyorum (canlı değil): Composer Plus dal
+  kaldırma koruması dalında Damon açıklama satırının main'den gelen eski kopyasının kalan parçası ve dört çakışma
+  işareti satırı kaldırılsın; sonra README'ler yeniden üretilsin, plan dosyası birleştirilsin, testler çalışsın,
+  birleştirme ve plan commit'i yapılsın, ajanın .r13 dosyaları kaldırılsın". No push, no merge into main.
+- Review round 13 fixes: commit f20fa98b ("Removal guard: review 13 fixes (find {}/.., $HOME and ~ per word, find .
+  reaches .git, find budget and reader errors, GNU tool names)"; index.js, test/removal-guard.test.mjs,
+  docs/features.json, llms.txt). The round 13 findings are not written in this plan (that commit did not change it).
+- Merge of origin/main f37a1af0: local merge commit 0e35ae92 (parents f20fa98b and f37a1af0; default message).
+  Conflicts, all resolved by hand with the edit tool (no merge script):
+  - package.json: main's file; `test:all` is main's list plus `node test/removal-guard.test.mjs` right after
+    `node test/assistant-guards.test.mjs`. Checked with node: all other keys equal main.
+  - docs/features.json: the merged assistant `llms` line (main's five changes, also the DELEGATED_ONE_CHANGE text,
+    and the branch's removal-guard text) stays. Removed: the `<<<<<<< HEAD` line, the `=======` line, the rest of main's
+    old copy of that line (2563 characters, an exact suffix of main's line) and the `>>>>>>> origin/main` line.
+    Checked with node: valid JSON; only the assistant `llms` line differs from main; every sentence that main or the
+    branch added to that text after the merge base dfe526df is in it (length 44213 = branch 41376 + main's +2837).
+  - llms.txt: not edited by hand; made again with `npm run build:readme` (it differs from main only in the assistant
+    line). The build changed no README.
+  - IMPLEMENTATION_PLAN.md: the three marker lines removed (`=======` became one blank line). Result: the branch
+    section followed by main's whole file (diff against `git show` output: no difference).
+- Last passing checks (2026-12-04 16:2x, on the staged merge, before the merge commit), all exit 0:
+  `npm run build:readme` ("docs are up to date"), `npm test`, `node test/locale.test.mjs`,
+  `node scripts/build-docs.mjs --check`, `node test/removal-guard.test.mjs`, `node test/assistant-guards.test.mjs`,
+  `node test/assistant-task-guards.test.mjs`, `git diff --cached --check`.
+- Scratch files .r13-* of an earlier agent (13 files) are removed after this plan commit.
+- Open steps: (1) a separate review round 14 on `git diff origin/main...HEAD` (Damon starts it in another subagent)
+  until a round has no P1/P2; (2) branch push (needs Furkan's approval that names it); (3) CI of the branch push;
+  (4) --no-ff into main, push main, main CI. Not live: no live copy, release or npm.
+
 ## Last checkpoint (2026-12-04 12:5x, review round 12 fixed; Damon's subagent cp-removal-home, phase 1)
 - Approval (Furkan, Assistant chat, 2026-12-04, relayed, not live): "Onaylıyorum (canlı değil): … Damon'ın alt ajanları
   Composer Plus 01.12, 03.12 ve bakım dallarında özellik dosyasının bütün dil metinlerine dal değişikliklerini elle
