@@ -656,6 +656,8 @@ await check('item 13: the guess words "düşünüyorum", "sanıyorum", "tahmin e
     ['Servisi yeniden başlatmayı unuttuğunu düşünüyorum.', ['düşünüyorum']], ['Ayarı değiştirmeyi unuttuğumu düşünüyorum.', ['düşünüyorum']],
     ['Servisin hâlâ çalışmadığını düşünüyorum.', ['düşünüyorum']], ['Kaydı silmeyi denediklerini düşünüyorum.', ['düşünüyorum']],
     ['Testlerin yarın biteceğini de düşünüyorum.', ['düşünüyorum']], ['Sorun ayardan çıkıyor diye düşünüyorum.', ['düşünüyorum']],
+    // Review of b3f6900c (P3): after "öyle/böyle/şöyle" (24eb6a49 found these).
+    ['Bence sorun ayarda, öyle düşünüyorum.', ['düşünüyorum']], ['Ben de öyle düşünüyorum.', ['düşünüyorum']],
   ]) assert.deepEqual(host.guessWords(text).words, words, `guess: ${JSON.stringify(text)}`);
   // The note path: one note for the answer of 16:30.
   say('damon', 'Bu yüzden düzeltmenin Şirket bilgileri ekranındaki alanların dağılımıyla yapılabileceğini düşünüyorum.');
@@ -692,9 +694,9 @@ await check('item 14: an old approval item behind the "onay daha bekliyor" line'
   assert.equal(note, `Composer Plus → Assistant: your last answer says that approvals still wait ("onay daha bekliyor"), and the oldest approval item of the user (${JSON.stringify(old.text)}) has waited 41 hours. Put this approval into your next \`onay\` block, or ask the user in one line whether it is still needed and remove the item with todo_list_remove when it is not.`);
   reply(line);
   assert.equal(notesOf(await step('damon')).length, 1, 'the next such reply gets the note again');
-  todosOn = false; reply(line);
-  assert.deepEqual(notesOf(await step('damon')), [], 'the to-do list is off: no note');
-  todosOn = true; reply(line);
+  todosOn = false;
+  try { reply(line); assert.deepEqual(notesOf(await step('damon')), [], 'the to-do list is off: no note'); } finally { todosOn = true; }
+  reply(line);
   assert.equal(notesOf(await step('damon')).length, 1, 'the to-do list is on again: the note');
   reply(block("Onaylıyorum: Fatura Şablonu dalı main'e alınsın (canlı değil)."));
   assert.deepEqual(notesOf(await step('damon')), [], 'the onay block names the oldest item: no note');

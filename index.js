@@ -12540,12 +12540,15 @@ const withoutSelfQuotes = (text) => {
 // Error review of 2026-12-03 ("… yapılabileceğini düşünüyorum", a wrong cause; "… var gibi duruyor"): the first person
 // forms and "gibi duruyor/görünüyor". "düşünüyorum" counts only in a belief form (review of 24eb6a49): after a clause in
 // -DIğInI/-AcAğInI ("çıktığını", "çalışmadığını", "unuttuğumu", "denediklerini", "olacağını"; also with one word
-// between: "biteceğini de"), after "diye", or before "ki". A plan ("eklemeyi düşünüyorum") and an object ("bu konuyu
-// düşünüyorum", "sizi düşünüyorum") are no guess. "gibi duruyor/görünüyor" counts
+// between: "biteceğini de"), after "diye" or "öyle/böyle/şöyle" (review of b3f6900c: "Ben de öyle düşünüyorum."), or
+// before "ki". A plan ("eklemeyi düşünüyorum") and an object ("bu konuyu düşünüyorum", "sizi düşünüyorum") are no guess.
+// "gibi duruyor/görünüyor" counts
 // only after "var", "yok" or a verb in -yor, -mış or -acak ("var gibi duruyor", "bozulmuş gibi"), not after a noun ("bir
 // tablo gibi", "eskisi gibi", "olduğu gibi"). A third person ("düşünüyor") is another word. Each look-behind is bounded.
 // ponytail: a noun that ends like such a verb ("kamış gibi duruyor") still gets the note, and a belief with two words
-// between ("olduğunu hâlâ çok düşünüyorum") or without a clause ("bence düşünüyorum") does not; the note is only advice.
+// between ("olduğunu hâlâ çok düşünüyorum") or without a clause ("bence düşünüyorum") does not. The -DIğInI/-AcAğInI
+// look-behind reads only the ending (review of b3f6900c): a noun in -tık/-dik ("Kodun mantığını düşünüyorum.") and an
+// embedded question ("Ne yapacağımı düşünüyorum.") also get the note. The note is only advice.
 // Upgrade: a model check of the answer.
 // Error review of 2026-12-02 (2026-12-01: "… yani kullanıcılar hâlâ 30.11 sürümünü kullanıyor olmalı."): the epistemic
 // forms "<verb>-Iyor olmalı", "<verb>-mIş olmalı" and "<verb>-mIş olabilir" (also "olmalıdır"), with a verb of at most 40
@@ -12565,7 +12568,7 @@ const withoutSelfQuotes = (text) => {
 // "-mIş gibi", a question with a longer particle ("olmalı mıydı") do not; "şu ana kadar" and "zaten az önce" (any word
 // that ends in -dAn/-tAn before the time) still hide a guess; "geleceği için" (a noun) and "Deploy'dan en az 1 saat önce"
 // (the -dAn word three words back) count wrong. The note is only advice.
-const GUESS_LIST = String.raw`(büyük\s+olasılıkla|büyük\s+ihtimalle|bir\s+olasılık|olasılıkla|ihtimalle|muhtemelen|tahminen|sanırım|galiba|sanıyorum|tahmin\s+ediyorum|(?<=\p{L}(?:[dt][ıiuü]|[ae]c[ae])(?:ğ[ıiuü](?:n[ıiuü]z|m[ıiuü]z|n|m)?|kl[ae]r[ıi]n)[ıiuü]\s{1,4}(?:[\p{L}\p{N}]{1,20}\s{1,4})?|(?<![\p{L}\p{N}])diye\s{1,4})düşünüyorum|düşünüyorum(?=\s{1,4}ki(?![\p{L}\p{N}]))|(?<=(?<![\p{L}\p{N}])(?:var|yok|\p{L}{0,30}(?:yor|m[ıiuü]ş|[ae]c[ae]k))\s{1,4})gibi\s+(?:duruyor|görünüyor)|\p{L}{1,40}(?:[ıiuü]yor\s+olmalı(?:dır)?|m[ıiuü]ş\s+(?:olmalı(?:dır)?|olabilir))(?!\s+m[ıiuü](?![\p{L}\p{N}])))`;
+const GUESS_LIST = String.raw`(büyük\s+olasılıkla|büyük\s+ihtimalle|bir\s+olasılık|olasılıkla|ihtimalle|muhtemelen|tahminen|sanırım|galiba|sanıyorum|tahmin\s+ediyorum|(?<=\p{L}(?:[dt][ıiuü]|[ae]c[ae])(?:ğ[ıiuü](?:n[ıiuü]z|m[ıiuü]z|n|m)?|kl[ae]r[ıi]n)[ıiuü]\s{1,4}(?:[\p{L}\p{N}]{1,20}\s{1,4})?|(?<![\p{L}\p{N}])diye\s{1,4}|(?<![\p{L}\p{N}])(?:öyle|böyle|şöyle)\s{1,4})düşünüyorum|düşünüyorum(?=\s{1,4}ki(?![\p{L}\p{N}]))|(?<=(?<![\p{L}\p{N}])(?:var|yok|\p{L}{0,30}(?:yor|m[ıiuü]ş|[ae]c[ae]k))\s{1,4})gibi\s+(?:duruyor|görünüyor)|\p{L}{1,40}(?:[ıiuü]yor\s+olmalı(?:dır)?|m[ıiuü]ş\s+(?:olmalı(?:dır)?|olabilir))(?!\s+m[ıiuü](?![\p{L}\p{N}])))`;
 const GUESS_FORM = /\solmalı/u; // a match of GUESS_LIST that can be a requirement (an "olmalı" verb form)
 const REQUIREMENT = /(?<![\p{L}\p{N}])(?:(?<!\p{L}(?:[dt][ıiuü]|c[ae])(?:ğ|kl[ae]r[ıi])\p{L}{0,7}\s+)için|(?<!(?<![dt][ae]n\s+(?:\S+\s+)?)(?<![\p{L}\p{N}])(?:saniye|dakika|saat|gün|hafta|ay|yıl|sn|dk|az|biraz|süre)(?:lar|ler)?\s+)önce|önce(?:den|si\p{L}*)|kadar|her\s+zaman)(?![\p{L}\p{N}])|\p{L}m[ae]d[ae]n(?![\p{L}\p{N}])/u;
 const GUESS_LOOSE = new RegExp(String.raw`(?<![\p{L}\p{N}])${GUESS_LIST}(?![\p{L}\p{N}])`, 'u'); // the cheap test
