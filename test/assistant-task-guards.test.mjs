@@ -76,6 +76,8 @@ const turn = (agent, rpcId) => { emit(agent, 'turn/start'); emit(agent, 'user/me
 const LINES = ['When Auto review refuses a call, stop that step and do not try it in another way, also not with a read-only command for the same goal. Do not write its content to memory, a plan file or another file.',
   "Do not guess. Verify each claim with evidence. If you cannot verify a claim, write 'not verified' and the missing evidence.",
   'Do not use /tmp for work files. Use ~/Library/Caches/<task name> and delete only the files that you created there.',
+  // Error review of 2026-12-02: three edit calls in one step, one denied, two ran (a half-changed test file and index.js).
+  'Send at most one write, edit or apply_patch call in one step.',
   // Error review of 2026-12-03: three agents ran a command with live names to test that a script refuses them. Review:
   // the line does not forbid an approved read-only check of a live system.
   "Never run a command against a live company, database, server task or service only to test that a script refuses it. Read the code or run the repository's own offline test for that."];
@@ -88,14 +90,14 @@ turn(web, prompts.at(-1).requestId);
 turn(other, 'typed-1');
 
 await check('item 3: chat_send and chat_new append the fixed task lines once', async () => {
-  assert.deepEqual(host.TASK_LINES, LINES, 'the four lines, in this order');
-  assert.equal(prompts.at(-1).content[0].text, `Fix the footer.\n\n${LINES.join('\n')}`, 'chat_send: the four lines');
+  assert.deepEqual(host.TASK_LINES, LINES, 'the five fixed lines, in this order (2026-12-02: one file change per step; 2026-12-03: no live command only to test a refusal)');
+  assert.equal(prompts.at(-1).content[0].text, `Fix the footer.\n\n${LINES.join('\n')}`, 'chat_send: the five lines');
   await damon.registered.get('chat_send').execute({ chat_id: 's-other', text: `Fix the header.\n\n${LINES[0]}` }, as);
   assert.equal(prompts.at(-1).content[0].text, `Fix the header.\n\n${LINES[0]}\n\n${LINES.slice(1).join('\n')}`, 'a line that the text has is not added again');
   await damon.registered.get('chat_send').execute({ chat_id: 's-other', text: `Fix it.\n${LINES.join('\n')}` }, as);
   assert.equal(prompts.at(-1).content[0].text, `Fix it.\n${LINES.join('\n')}`, 'a text with every line goes as typed');
   assert.match(await damon.registered.get('chat_new').execute({ project: 'acme-web', text: 'Start the report.' }, as), /Started a new chat \(s-new-1\)/);
-  assert.equal(prompts.at(-1).content[0].text, `Start the report.\n\n${LINES.join('\n')}`, 'chat_new: the four lines');
+  assert.equal(prompts.at(-1).content[0].text, `Start the report.\n\n${LINES.join('\n')}`, 'chat_new: the five lines');
   // The limit: the text with the lines is at most 8000 characters; the refusal names the room.
   const room = 8000 - LINES.join('\n').length - 2;
   await damon.registered.get('chat_send').execute({ chat_id: 's-other', text: 'x'.repeat(room) }, as);
@@ -334,9 +336,87 @@ await check('items 4 and 10: the after_review merge line', async () => {
   const line = host.MERGE_MAIN_LINES.after_review;
   assert.ok(line.includes('When the repository has a GitHub Actions workflow that runs on push, push the branch first and wait until that run passes (gh run watch) before the merge into main; when it fails, fix it on the branch and do not merge.'), 'item 4: the branch CI run');
   assert.ok(line.includes('Commit every plan and state record on the branch before the merge into main. After the merge, make no commit on the branch: report the merge result instead, so the branch has no commit that main lacks.'), 'item 10: no commit after the merge');
+  // Error review of 2026-12-02: a Promes branch chat ran review rounds 5 to 9 for P4 plan text items only.
+  assert.ok(line.includes('Merge only when the newest round has no P0, P1 or P2 finding, its P3/P4 findings are fixed, and the tests pass after the fixes. After a round without P0, P1 or P2, fix its P3/P4 findings, run the tests, then do the merge steps below. Do not start a new review round only for P3/P4 fixes or for plan and state record changes. In IMPLEMENTATION_PLAN.md, do not cite line numbers of the plan file itself. When the repository'), 'item 5 of 2026-12-02: no new round for P3/P4 fixes');
   const docs = JSON.parse(readFileSync(new URL('../docs/features.json', import.meta.url), 'utf8')).features.find((f) => f.id === 'assistant').llms;
   assert.ok(docs.includes(line), 'docs/features.json quotes the whole line');
   assert.ok(readFileSync(new URL('../llms.txt', import.meta.url), 'utf8').includes(line), 'llms.txt too (npm run build:readme)');
+  for (const task of LINES) assert.ok(docs.includes(JSON.stringify(task).slice(1, -1)), `docs/features.json quotes the task line: ${task}`);
+});
+
+// Error review of 2026-12-02 (2026-12-01 17:50 and 20:09): an agent sent three edit calls in one step; Auto review denied
+// one and the other two ran, so a test file and index.js were left half changed. In a delegated turn and its subagents,
+// a second file change call of the same assistant step is refused (dsh runs a file change call alone: its tool/call event,
+// with turn and step, is in the log before its pre-execute).
+await check('item 12: one file change call per step in a delegated turn', async () => {
+  const want = host.DELEGATED_ONE_CHANGE;
+  assert.equal(typeof want, 'string', 'index.js exports DELEGATED_ONE_CHANGE');
+  assert.doesNotMatch(`Error: ${want}`, /^Error: Auto review (?:denied this tool call|rejected tool ")/, 'not an Auto review denial');
+  await damon.registered.get('chat_send').execute({ chat_id: 's-web', text: 'Edit three files.' }, as);
+  turn(web, prompts.at(-1).requestId);
+  const sub = newAgent('s-web-sub', { cwd: repo, origin: 'subagent', parentSession: 's-web' });
+  const userSub = newAgent('s-other-sub', { cwd: repo, origin: 'subagent', parentSession: 's-other' });
+  let n = 0;
+  /** One call of `agent` in step `st` of turn 7: its tool/call event first (as dsh logs it), then the pre-execute chain. */
+  const callIn = async (agent, st, name, args, result) => {
+    const callId = `g4-${n++}`;
+    emit(agent, 'tool/call', { turn: 7, step: st, callId, name, arguments: JSON.stringify(args) });
+    const d = await pre({ name, agent, callId, arguments: args });
+    const text = d.kind === 'deny' ? `Error: ${d.reason}` : result ?? 'ok';
+    emit(agent, 'tool/result', { turn: 7, step: st, message: { role: 'tool', toolCallId: callId, source: { kind: 'tool', callId }, isError: d.kind === 'deny' || /^Error:/.test(text), content: [{ type: 'text', text }] } });
+    return d;
+  };
+  const stepOf = (agent, st) => emit(agent, 'assistant/message', { turn: 7, step: st, message: { content: [{ type: 'text', text: '' }] } });
+  const edit = (f) => ({ file_path: f, old_string: 'x', new_string: 'y' });
+  stepOf(web, 1);
+  assert.equal((await callIn(web, 1, 'edit', edit('e1.txt'))).kind, 'allow', 'the first change of the step');
+  assert.deepEqual(await callIn(web, 1, 'edit', edit('e2.txt')), { kind: 'deny', reason: want }, 'a second edit in the same step');
+  assert.deepEqual(await callIn(web, 1, 'write', { file_path: 'e3.txt', content: 'z' }), { kind: 'deny', reason: want }, 'a third call (write)');
+  assert.deepEqual(await callIn(web, 1, 'apply_patch', { patch: '*** Begin Patch' }), { kind: 'deny', reason: want }, 'apply_patch');
+  assert.deepEqual(await callIn(web, 1, 'str_replace_editor', { command: 'str_replace', path: 'e4.txt' }), { kind: 'deny', reason: want }, 'str_replace_editor');
+  assert.equal((await callIn(web, 1, 'str_replace_editor', { command: 'view', path: 'e4.txt' })).kind, 'allow', 'a view is no change');
+  assert.equal((await callIn(web, 1, 'read', { file_path: 'e1.txt' })).kind, 'allow', 'a read in the same step');
+  assert.equal((await callIn(web, 1, 'bash', { command: 'git diff' })).kind, 'allow', 'a shell call in the same step');
+  // No false deny for the common read and test commands of Damon and branch chats in the same step.
+  for (const command of ['git status --short', 'git log --oneline -5', 'npm test', 'gh run list --branch fix/x', 'node --check index.js']) {
+    assert.equal((await callIn(web, 1, 'bash', { command })).kind, 'allow', `same step: ${command}`);
+  }
+  assert.equal((await callIn(web, 1, 'mcp__dbhub_shared__execute_sql_promestest', { sql: 'SELECT 1' })).kind, 'allow', 'same step: a read-only SQL call');
+  stepOf(web, 2);
+  assert.equal((await callIn(web, 2, 'read', { file_path: 'e1.txt' })).kind, 'allow', 'a read first');
+  assert.equal((await callIn(web, 2, 'edit', edit('e2.txt'))).kind, 'allow', 'the next step: one change again');
+  // 2026-12-01: the first change was denied by Auto review; its siblings did not wait.
+  stepOf(web, 3);
+  assert.equal((await callIn(web, 3, 'edit', edit('e5.txt'), 'Error: Auto review denied this tool call and it did not run.')).kind, 'allow', 'the denied first call');
+  assert.deepEqual(await callIn(web, 3, 'edit', edit('index.js')), { kind: 'deny', reason: want }, 'a sibling of a denied change');
+  // A subagent of the delegated chat: the same rule.
+  stepOf(sub, 1);
+  assert.equal((await callIn(sub, 1, 'edit', edit('s1.txt'))).kind, 'allow', 'subagent: the first change');
+  assert.deepEqual(await callIn(sub, 1, 'edit', edit('s2.txt')), { kind: 'deny', reason: want }, 'subagent: a second change');
+  // Rule 10 (review 2, P3): a fork's copied events end with a change of the same turn and step; they do not count.
+  const fork = newAgent('s-fork-12', { cwd: repo });
+  fork.events.push({ seq: 0, type: 'tool/call', data: { turn: 7, step: 1, callId: 'parent-1', name: 'edit', arguments: '{}' } },
+    { seq: 1, type: 'tool/result', data: { turn: 7, step: 1, message: { role: 'tool', toolCallId: 'parent-1', source: { kind: 'tool', callId: 'parent-1' }, isError: false, content: [{ type: 'text', text: 'ok' }] } } });
+  fork.session.inheritedEventCount = fork.events.length;
+  await damon.registered.get('chat_send').execute({ chat_id: 's-fork-12', text: 'Go on in the fork.' }, as);
+  turn(fork, prompts.at(-1).requestId);
+  assert.equal((await callIn(fork, 1, 'edit', edit('k1.txt'))).kind, 'allow', 'a fork: the copied change of its parent does not count');
+  assert.deepEqual(await callIn(fork, 1, 'edit', edit('k2.txt')), { kind: 'deny', reason: want }, 'a fork: its own second change');
+  // Not changed: a turn that the user typed, its subagent and the assistant chat.
+  for (const agent of [other, userSub, damon]) {
+    stepOf(agent, 1);
+    for (const f of ['u1.txt', 'u2.txt', 'u3.txt']) assert.equal((await callIn(agent, 1, 'edit', edit(join(repo, f)))).kind, 'allow', `${agent.id}: ${f}`);
+  }
+  // A call without turn and step in its event (an older log shape) and a call that is not in the log: not refused.
+  emit(web, 'tool/call', { callId: 'old-1', name: 'edit', arguments: '{}' });
+  emit(web, 'tool/call', { callId: 'old-2', name: 'edit', arguments: '{}' });
+  assert.equal((await pre({ name: 'edit', agent: web, callId: 'old-2', arguments: edit('o.txt') })).kind, 'allow', 'no turn and step');
+  assert.equal((await pre({ name: 'edit', agent: web, callId: 'not-logged', arguments: edit('o.txt') })).kind, 'allow', 'no event');
+  // A long log stays fast: the scan stops at the step's assistant message.
+  for (let i = 0; i < 50000; i++) web.events.push({ seq: web.events.length, type: 'tool/call', data: { turn: 6, step: 1, callId: `f${i}`, name: 'edit', arguments: '{}' } });
+  stepOf(web, 4);
+  { const t = performance.now(); assert.equal((await callIn(web, 4, 'edit', edit('e6.txt'))).kind, 'allow', 'a long log');
+    assert.ok(performance.now() - t < 200, `a long log is fast (${Math.round(performance.now() - t)} ms)`); }
 });
 
 for (const d of disposers) { try { d?.(); } catch { /* unloaded */ } }

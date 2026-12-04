@@ -119,6 +119,304 @@ push, CI, merge into main, push main; not live). STOPPED at step 2, decision nee
   `git diff --check` clean.
 - Next: fetch, merge origin/main (e2ded82b) by hand, tests, review-guard, push, CI, merge into main.
 
+# Privacy shield / Gizlilik Kalkanı (branch feat/privacy-shield, base origin/main dfe526df, 2026-12-03)
+
+Source: Furkan's approval, relayed by Damon (2026-12-03, not live): finish the five Composer Plus code branches, push
+them and merge them into main; screenshots come from a headless test (another chat); live copy and release SHA need a
+separate approval. This chat does only feat/privacy-shield. Not in this chat: live copy, tags, GitHub release, npm,
+screenshots, DSH restart, Tether code.
+
+## State at start (verified 2026-12-03 17:51)
+- Main checkout R is on feat/privacy-shield, HEAD 8b1d8da0 (2026-12-03 17:00), clean, 0 behind and 2 ahead of
+  origin/main dfe526df; no remote branch. `git fetch origin` 17:52: origin/main still dfe526df (no merge needed).
+- Commits: 891993e2 (the feature), 8b1d8da0 (security tightening and regression tests). No review record was found.
+- `git diff --stat origin/main...HEAD`: 41 files, +6118/-52. New: privacy.mjs (1586 lines), privacy-sidecar.mjs (300),
+  privacy-mcp-wrapper.mjs (315), assets/privacy/worker.py (255), assets/features/privacyShield.webp, 4 test files
+  (privacy, privacy-host, privacy-client, privacy-mcp-wrapper). Changed: client.js +739, index.js +895 (installPrivacy,
+  PRIVACY_PATH, masking in predict/complete/improve, vault removal on chat delete), 11 locales, 13 READMEs (+2 each),
+  docs/features.json (entry and route), docs/ROUTES.md, llms.txt, package.json (files, test:all), tether/FEATURES.md
+  (row `no`), test/toggles.test.mjs (88 → 89 rows).
+- What it shows: Settings → Composer Plus → Privacy shield (off by default) with Strict mode, tool/MCP, system prompt
+  and preview options, engine (built-in or local sidecar), Python path and engine folder. When on: a header label
+  ("Privacy on · N", per-chat switch) and "What AI saw" in the chat header, and a pre-send preview bar with Exclude,
+  Cancel and Send masked in the composer dock (conversation.input.dock).
+- `npm test` exit 0 at 8b1d8da0 (privacy suites: 21 tests pass).
+
+## Objective
+Finish the branch as security code: review rounds until one round has no P1/P2, a headless test that shows the Damon
+chat with the feature off looks and acts as on main, push, branch CI green, `--no-ff` merge into main, main CI green.
+
+## Invariants
+- Off by default: Host privacy.json `on: false`, client OFF_BY_DEFAULT. Off means no masking hook, no llm/stream
+  wrapper, no sidecar process, no client dock, header control or send wrapper, and no other effect on the Damon chat
+  or on tool calls.
+- The privacy code opens no port and sends no request. The sidecar is a stdio child process of the Host.
+- Vault files are owner-only (0700/0600) and go when the chat is deleted; agent file tools cannot read them.
+- No package, Python module or model is installed in this chat. Tether code is not changed.
+
+## Review checklist (each round, review-guard in a separate subagent, default model)
+1. What data leaves the Mac, with the feature off and on.
+2. What the sidecar, the MCP wrapper and worker.py run, with which rights and environment.
+3. Off really means no effect on the Damon chat and on tool calls.
+4. The feature does not slow the Damon chat.
+5. Who can call the Host route (Tether gateway PLUS, Remote computers `via`), and whether the sidecar can be reached
+   by another local process.
+6. After a merge of origin/main: the guards and tests of the other branches stay.
+
+## Acceptance
+- A review round with no P1/P2, its P3/P4 fixed, tests run after the fixes.
+- `npm test` exit 0; `node test/browser-privacy-off.mjs` PASS (headless, chromiumSandbox true).
+- GitHub CI passes on the last branch commit and on the main merge commit;
+  `git merge-base --is-ancestor feat/privacy-shield origin/main` is true.
+
+## Phases
+1. Plan (this section). 2. Off-state headless test. 3. Review rounds and fixes. 4. Commit plan and state, push the
+branch, CI. 5. Merge into main (temporary worktree .worktrees/main-merge-privacy), tests, push, main CI.
+
+## Allowed paths
+privacy.mjs, privacy-sidecar.mjs, privacy-mcp-wrapper.mjs, assets/privacy/worker.py, the privacy parts of index.js and
+client.js, test/privacy*.test.mjs, test/browser-privacy-off.mjs, scripts/demo-card-stack.mjs (additive option only),
+locales/*.json, README hand-written parts, docs/features.json and the generated files (only `npm run build:readme`,
+`npm run build:locales`), tether/FEATURES.md, package.json (test:all), IMPLEMENTATION_PLAN.md.
+
+## Decisions and risks
+- Sidecar mode needs Python modules that the repository does not ship (worker.py imports masker, ner_modernbert and
+  image_masker from the engine folder; OCR needs rapidocr_onnxruntime and PIL; NER needs a ModernBERT-TR model).
+  Nothing is installed here; this is reported. Built-in mode needs no package.
+
+## Checkpoints
+- 2026-12-03 17:51 start state above; `npm test` exit 0 at 8b1d8da0.
+- 2026-12-04 08:02 review-1 fixes (check-only `llm/stream`, persistent vault image seals, `FileBlock` handle pass-through, default-off ancestor grep/glob pass-through, updated 13 README Limits, `test/browser-privacy-off.mjs`) + 16-chat scale optimizations (single-pass repeat/unmask cache, `llm/stream` frozen message & SHA-256 clean cache, sidecar 2-thread cap / `nice(10)` / FIFO queue / idle auto-sleep, incremental 250ms DOM unmasking) ready for `origin/main` merge, `main` release `1.35.0`, and live desktop copy update (off by default).
+
+# Error review of 2026-12-02: guess forms, deploy follow-up, re-approval, one file change per step, P4 rounds (branch fix/error-review-20261202, base origin/main f9d6b190)
+
+Source: the daily error review of 2026-12-02 (Furkan's automation of 2026-11-11). Scope: local commits on this branch
+only. No push, no merge into main, no live copy, no release. Tether code is not changed (tether/FEATURES.md row only).
+
+## Objective
+Five small deterministic guards in index.js, each with a red test row first, then the fix, then the green row.
+
+## Goals
+- G1 Guess forms: guessWords also finds the epistemic forms "<verb>-Iyor olmalı", "<verb>-mIş olmalı" and
+  "<verb>-mIş olabilir" (2026-12-01: "… hâlâ 30.11 sürümünü kullanıyor olmalı."). The deontic forms ("hazır olmalı",
+  "dolu olmalı", "aynı olmalı") stay free. Same exclusions as the other guess words (code, quotes, `>` quote lines).
+- G2 Deploy follow-up: when the user's newest typed message is the strict CANLI DEPLOY line (isDeployLine) and no answer
+  since then has an `onay` block with a read-only word ("yalnız oku…", "salt okun…"), the turn end holds a note: (1)
+  right after the deploy ends, hangs or loses the connection, read the product's live health address from this Mac (the
+  runbook's health URL, its commitSha) and report the live SHA; (2) add one `onay` block for the read-only server check
+  (deploy log, process list). Generic for every product: no URL (the code has no per-product health table). Once per
+  deploy message.
+- G3 Re-approval of running work: an `onay` block with "aynı kapsamla sürsün" or "süren … sürsün" gets a note: an
+  approval stays valid for 12 hours unless a later stop word or revoke of the user or the end of the work ends it, so
+  running approved work does not go into a new approval sentence.
+- G4 Parallel file edits: (a) TASK_LINES gets "Send at most one write, edit or apply_patch call in one step." (b) In a
+  delegated turn (Damon's chat_new / chat_send task) and its subagents, a second write, edit, apply_patch or
+  str_replace_editor (not view) call of the same assistant step is refused (a Composer Plus denial).
+- G5 Endless P4 review rounds: the after_review merge line gets "After a round without P0, P1 or P2, fix its P3/P4
+  findings, run the tests and merge. Do not start a new review round only for P3/P4 fixes or for plan and state record
+  changes. In IMPLEMENTATION_PLAN.md, do not cite line numbers of the plan file itself." Every other sentence stays.
+
+## Invariants
+- The assistant chat, the user's own turns and other chats keep their behavior (each new note or refusal has negative
+  rows). A note is advice in the next step (the existing hold/note path of installAssistantGuards); it never blocks a
+  tool call. Only G4(b) refuses a call, and only in a delegated turn or its subagents.
+- Rule 9 (withdrawn messages) and rule 10 (fork copies) hold for the new checks.
+- Generated files only from `node scripts/build-docs.mjs` / `npm run build:readme`.
+
+## Allowed files
+index.js, test/assistant-guards.test.mjs, test/assistant-task-guards.test.mjs, test/assistant.test.mjs,
+docs/features.json, llms.txt and the README feature tables (generated), README*.md limits (only when a limit sentence
+changes), tether/FEATURES.md, IMPLEMENTATION_PLAN.md.
+
+## Checks
+- Red first: `node test/assistant-guards.test.mjs`, `node test/assistant-task-guards.test.mjs`,
+  `node test/assistant.test.mjs` with the new rows on the base code (the branch before the fix = origin/main f9d6b190).
+- Green: the same three files, `node scripts/build-docs.mjs --check`, then the full `npm test` (exit code recorded).
+
+## Depth (answers)
+1. An expert would also check false positives on Damon's normal answers: each guard gets negative rows (deontic
+   "olmalı", a deploy line in a quote, a normal onay block, a running-work sentence outside an onay block, a single
+   edit per step, the assistant chat and a user turn).
+2. Raw sources: index.js guards (guessWords, installAssistantGuards, installDelegatedGuards, TASK_LINES,
+   MERGE_MAIN_LINES), their tests, and dsh's own tool scheduler code (dsh-tools / dsh-agent-loop of the four local dsh
+   versions) for G4(b); the live Auto review policy text (read only) for G3.
+3. Methods: red test rows first, the repo's own test runner (`npm test`, single test files with node).
+4. Outside proof: the new rows fail on the base code and pass on the branch; full `npm test` exit 0.
+
+## G4(b) evidence (dsh code, read only)
+- Each assistant step runs its tool calls through one scheduler. A call whose tool has no `isConcurrencySafe() === true`
+  is "exclusive" and runs alone: the scheduler appends its `tool/call` event, runs `tools/pre-execute`, dispatches it
+  and commits its `tool/result` before it starts the next call.
+  - 0.2.0-rc.2 and 0.2.1-rc.2: dsh-agent-loop/lib/index.js `executeToolCalls` / `startCall` (appendToolCall, then
+    prepare: lines 578-582; the two versions are the same in lines 500-700).
+  - 0.2.2-rc.5: dsh-tools/lib/pipeline.js `startCall` (settlement.start, then pipeline.prepare: lines 104-108;
+    `tools/pre-execute` waterfall at line 386).
+  - 0.2.3-alpha.3: dsh-tools/lib/shared-B6s8-yfD.js `runGroup` / `startCall` (lines 954-958), `executionMode`
+    (lines 1282-1287: only an exact `true` is parallel).
+- dsh-tool-fs (0.2.3-alpha.3) gives `isConcurrencySafe: () => true` to read (and the image read), not to write, edit
+  or apply_patch: so file changes are exclusive.
+- The `tool/call` event has `turn`, `step` and `callId` (all four versions). So the pre-execute hook can find its own
+  call in the chat log by callId and see an earlier file-change call of the same turn and step. Deterministic and
+  testable with a fake log. Implemented (not only the task line).
+
+## Red / green proof
+- Red (new rows on the base code f9d6b190, 2026-12-02 20:2x): `node test/assistant-guards.test.mjs`: item 5 FAIL
+  ("kopmuş olabilir" not found), 5b FAIL ("kullanıyor olmalı" not found), 11 FAIL (no DEPLOY_FOLLOW_NOTE), 12 FAIL (no
+  reapprovalNote); `node test/assistant-task-guards.test.mjs`: item 3 FAIL (three lines, not four), items 4 and 10 FAIL
+  (no P3/P4 sentence), item 12 FAIL (no DELEGATED_ONE_CHANGE). Every other item ok.
+- Green (after the fix, 2026-12-02 20:4x): both files every item ok; `node test/assistant.test.mjs`,
+  assistant-branch-chat, assistant-send-result, assistant-progress, tether-parity, feature-docs, readme: exit 0;
+  `npm run build:readme`, `node scripts/build-docs.mjs --check`: "docs check passed (15 files)"; `npm test` exit 0.
+
+## Done
+- G1: GUESS_LIST + `\p{L}{1,40}(?:[ıiuü]yor\s+olmalı(?:dır)?|m[ıiuü]ş\s+(?:olmalı(?:dır)?|olabilir))`; rows item 5 (the
+  note of 2026-11-26 now also names "kopmuş olabilir") and 5b (9 positive, 13 negative rows: deontic olmalı, code,
+  quotes, `>` lines; READY_CLAIM "Test ortamı hazır olmalı." gives no note; long-text time rows).
+- G2: DEPLOY_FOLLOW_NOTE at the turn end, once per deploy message (deployNoted). Text after the lead's change: read the
+  live health address from this Mac (runbook's health URL, commitSha), report the live SHA; one onay block for the
+  read-only server check (deploy log, process list). No product, no URL (the code has no per-product health table:
+  `grep health/ready|healthUrl index.js` finds only the AIProxy outage health URL). Rows: 2 positive, 2 read-only
+  blocks, a block without a read-only word, words outside a block, 4 non-strict lines, a later typed message, both
+  rollback kinds, another chat.
+- G3: reapprovalNote for an onay block with "aynı kapsamla sürsün" or "süren … sürsün" in one clause (80 characters).
+  Rows: 3 positive (also upper case), 5 negative, another chat.
+- G4(a): TASK_LINES has the fourth line; test LINES, docs (llms quotes all four lines; `how` in 13 languages says four
+  lines and names the rule).
+- G4(b): installDelegatedGuards refuses a second write/edit/apply_patch/str_replace_editor (not view) call of the same
+  turn and step in a delegated turn and its (nested) subagents (DELEGATED_ONE_CHANGE). Rows: 2nd, 3rd, apply_patch,
+  str_replace_editor refused; view, read, bash allowed; next step allowed; sibling of a denied change refused; subagent
+  refused; user turn, its subagent and the assistant chat allowed; old event shape and unlogged call allowed; 50k-event
+  log fast.
+- G5: after_review line has the three sentences after "… pass after the fixes."; test (task-guards items 4 and 10),
+  docs/features.json llms and llms.txt (build:readme).
+- tether/FEATURES.md: Reply guards row names the 2026-12-02 changes (Host only, no phone change).
+
+## Review round 1 (separate review, f9d6b190...cc8e480b): P0 0, P1 0, P2 0, P3 3, P4 4
+Fixed on this branch (no new review round: the round had no P0/P1/P2):
+- P3 G1: a requirement with a verb got a guess note. guessWords skips a verb form ("-Iyor olmalı", "-mIş olmalı/olabilir")
+  on a "Senden:" line or when its clause (from the last , ; : . ! ?, at most 200 characters back) has "için",
+  "önce(den)", -madan/-meden, "kadar" or "her zaman" before it. Rows: the 5 sentences of the review + 2 more (no note);
+  "kullanıyor olmalı", "kopmuş olabilir" and "Deploy için baktım, servis hâlâ çalışıyor olmalı." still notes; time row.
+- P3 G3: reapprovalNote names the exceptions (an Auto review refusal in that chat, a later message of the user with a
+  stop word, older than 12 hours) and its last sentence is conditional. Row: the stop-word case.
+- P3 G4(b) evidence: see "Event order" below; the real isolated dsh run is an open step (Not verified).
+- P4 READ_ONLY_BLOCK = /(?:yalnız(?:ca)?|sadece)\s+oku|salt[\s-]+oku/u; rows "salt okuma ile", "sadece okuyarak",
+  "salt-okunur".
+- P4 G2 after a DSH restart: deployFollow also stops at a logged guard note (user/message, source
+  composer-plus-assistant-guard) with DEPLOY_FOLLOW_NOTE after the deploy line. dsh logs the messages of a step: 0.2.0-rc.2
+  dsh-agent-loop index.js line 1061, 0.2.3-alpha.3 line 877. Row: a logged note keeps it once.
+- P4 the ponytail comment of installDelegatedGuards: the other guards do not check a subagent; the one-change rule does.
+- P4 G5: "… run the tests, then do the merge steps below." (not "and merge"), so it cannot read as a merge before CI.
+  Test, docs/features.json, llms.txt (`npm run build:readme`).
+- Red before the fixes (rows on cc8e480b code): item 5b FAIL ("Deploy için testler geçmiş olmalı."), item 11 FAIL (the
+  logged note), item 12 FAIL (no exception text), items 4 and 10 FAIL (old sentence). Green after the fixes.
+
+## Event order (G4(b); the reviewer's source evidence, line numbers checked again 2026-12-02 22:2x with sed)
+- 0.2.0-rc.2 and 0.2.1-rc.2: dsh-agent-loop/lib/index.js line 580 `callSeqs[index] = appendToolCall(session, turn,
+  step, call.block);`, line 582 `const prepared = await ctx.tools[TOOL_RUNTIME_SCHEDULER].prepare(call.exec);`.
+- 0.2.2-rc.1 and 0.2.2-rc.5: dsh-tools/lib/pipeline.js line 106 `callSeqs[index] = settlement.start(call.block);`,
+  line 108 `const prepared = await pipeline.prepare(call.exec);` (prepare runs the tools/pre-execute waterfall).
+- So the tool/call event (with turn and step) is in the log before tools/pre-execute of that call.
+
+## Last checkpoint
+- 2026-12-02 20:0x: plan written; worktree on origin/main f9d6b190; next: red test rows.
+- 2026-12-02 20:4x: G1-G5 done; last passing: `npm test` exit 0. Open: the separate review (not by this agent), then
+  Damon's merge steps. No push, no merge in this task.
+- 2026-12-02 22:3x: review round 1 fixes done. Last passing: `node scripts/build-docs.mjs --check` ("docs check passed
+  (15 files)", exit 0) and `npm test` exit 0 on the tree of the review-fix commit. Open: the real isolated dsh run of G4(b) (Not verified, Furkan decides
+  with the merge approval); then Damon's merge steps. No push, no merge in this task.
+- 2026-12-03 (Furkan's approval of 2026-12-03, not live: finish, push and merge the five Composer Plus code branches):
+  - HEAD 68bb3187 checked: clean, 10 behind and 2 ahead of origin/main dfe526df.
+  - Merge of origin/main dfe526df: c5edf352. One conflict, in this file only; both texts kept by hand (no line of
+    either side removed). The branch diff of every other file is the same before and after the merge (code lines not
+    changed); every file of origin/main's change (Long paste as file, Öneri getir in the panel) is kept.
+    `node scripts/build-docs.mjs --check` "docs check passed (15 files)"; `npm test` exit 0.
+  - 265a325c: test rows for no false deny of G4(b) in the same step as a file change: git status, git log, npm test,
+    gh run list, node --check, a read-only SQL call.
+  - Review round 2 (review-guard-r2, separate subagent, on `git diff origin/main...HEAD`, HEAD 265a325c): P0 0, P1 0,
+    P2 0, P3 2, P4 2. Merge c5edf352 lost nothing (checked per file both ways). No false deny of G4(b) found.
+    - P3 (fixed): no fork test for G4(b) and G2 (rule 10). Rows added: a fork whose copied events end with an edit of
+      the same turn and step (allowed; its own second edit refused), and a fork whose copy ends with the deploy line (no
+      note). Both rows are red with inheritedEventCount 0 and green with the real count.
+    - P4 (fixed): this state record.
+    - P3 and P4 on the G1 guess forms (OPEN, Damon decides: they change when the guess note shows in the Damon chat):
+      - P3: the requirement skip also hides real guesses: "-mIş olabilir" is never a requirement; "için" after
+        -DIğI ("olmadığı için") means "because"; "önce" after a time word ("10 dakika önce") means "ago". The reviewer ran
+        guessWords: "Canlıya geçiş başlamadığı için kullanıcılar hâlâ eski sürümü kullanıyor olmalı.", "Log dosyası
+        olmadığı için servis çökmüş olabilir.", "Deploy 10 dakika önce bitmiş olmalı.", "Şu ana kadar deploy bitmiş
+        olmalı.", "Deploy için testler geçmiş olabilir." and "Senden: SAP tarafında alan açılmış olabilir, kontrol eder
+        misin?" each give no guess word. Smallest fix (reviewer): skip only "olmalı(dır)" matches; in REQUIREMENT, no
+        "için" after `[dt][ıiuü]ğ[ıiuü]\s+` and no "önce" after dakika|saat|gün|hafta|ay|yıl; these sentences as rows.
+        Effect: more guess notes in the Damon chat.
+      - P4: "Bu dal main e alınmış olmalı mı?" (a question) and "Merge öncesi testler geçmiş olmalı." give a guess
+        word. Smallest fix (reviewer): `(?!\s+m[ıiuü](?![\p{L}\p{N}]))` after `olmalı(?:dır)?` and `olabilir`; optional
+        `öncesi|sonrası` in REQUIREMENT; rows. Effect: fewer guess notes in the Damon chat.
+  - Not reviewed by round 2 (the reviewer's list): the meaning of the 13 translated `how` texts (only checked that each
+    language changed); full `npm test` and build-docs --check (run by the lead instead); the real dsh run of G4(b).
+  - Last passing (2026-12-03 19:1x, tree of the round-2 fix commit): `node test/assistant-guards.test.mjs`,
+    `node test/assistant-task-guards.test.mjs` exit 0; `npm test` exit 0.
+  - Open steps: Damon decides the two G1 findings; then fix them (if approved), `npm test`, one more review-guard round
+    on the final diff (the owner's last rule: merge only after a clean round), branch push and CI, merge into main.
+  - Branch pushed (2ee3826f); branch CI run 47147718644 success on 2ee3826f.
+- 2026-12-03 20:5x (Furkan's approval of 2026-12-03, not live: fix the two G1 findings; push; after tests, review and
+  CI, merge into main and push):
+  - 5a6c3792: the two G1 findings of review 2 fixed as the reviewer's smallest fix: GUESS_FORM is only "olmalı";
+    REQUIREMENT has no "için" after -DIğI and no "önce" after a time word; "öncesi" counts; the verb forms do not count
+    before a question particle (mı/mi/mu/mü). Red first on 2ee3826f: 11 new rows failed (6 guesses not found, 5 false
+    notes); 2 guard rows were green before and after. llms text: docs/features.json + `npm run build:readme`.
+    `npm test` exit 0.
+  - Review round 3 (review-guard-r3, separate subagent, on 5a6c3792): P0 0, P1 0, P2 0, P3 1, P4 3, all in G1; the five
+    sentences of the owner behave as asked; no catastrophic backtracking (300k-424k character lines, 5-23 ms); fork
+    rows go through the real hooks. Fixed in the next commit (rows in item 5b):
+    - P3: "az önce", "biraz önce", "bir süre önce", "10 dk önce" hid a guess: az, biraz, süre, sn, dk added.
+    - P4: "baktığım için", "çalışmayacağı için" hid a guess: the "because" lookbehind now covers -DIğI with person
+      endings, -DIklArI and -AcAğI (a word that starts with "diğ", "Diğerleri için", stays a requirement).
+    - P4: "Deploy'dan 10 dakika önce … alınmış olmalı." became a false note in 5a6c3792: a word with -dAn/-tAn up to
+      two words before the time word makes "önce" a requirement again.
+    - P4: "öncesinde" is a requirement word (`önce(?:den|si\p{L}*)`).
+    - Probe (node -e, DSH_HOME below .agents/, removed): 13 sentences as expected; 200k-400k character lines 10-19 ms.
+  - Review 3 had no P1/P2: its P3/P4 are fixed, the tests run, and the merge follows (task rule step 3).
+  - Not verified: the 13 translated `how` texts (not changed by the G1 fixes; only `llms` names these rules).
+  - cdff1613 (review-3 fixes and this record): `npm test` exit 0; pushed; branch CI run 47176118259 success.
+  - Review round 4 (review-guard-r4, separate subagent, on cdff1613, the owner's final round before the merge): P0 0,
+    P1 0, P2 0, P3 0, P4 1. The five owner sentences behave as asked (49 probe sentences); guessWords linear on 0.4-4.2 MB
+    lines; G4(b) no false deny for git status, git log, npm test, gh run list, node --check, read-only SQL; fork rows pass.
+    - P4 (fixed in the next commit): the "because" lookbehind `kl[ae]r` also matched plural nouns ("Yapılacaklar için",
+      "Silinecekler için", "Artıklar için"), a false note that cdff1613 added. Now `kl[ae]r[ıi]` (possessive needed).
+      Rows in item 5b (red before the fix: "Yapılacaklar için onay alınmış olmalı."). Probe: "olmadıkları",
+      "yapamadıkları", "çalışmayacakları", "başlamadığı" için still give the note. The ponytail line names two more
+      phrases from the reviewer ("geleceği için", "Deploy'dan en az 1 saat önce").
+  - Round 4 has no P0-P3; its P4 is fixed; the tests run; merge into main follows (task rule step 3).
+  - Last passing (tree of the review-4 fix commit): `node scripts/build-docs.mjs --check` "docs check passed (15 files)";
+    `npm test` exit 0. Open steps: push the branch, branch CI, merge --no-ff into main in .worktrees/main-merge-1202,
+    `npm test` on merged main, push main, main CI, remove the temporary worktree. No commit on this branch after the merge.
+  - 896076c8 (review-4 fix and record): pushed; branch CI run 47181225885 success.
+  - Review round 5 (review-guard-r5, separate subagent, on 896076c8): P0 0, P1 0, P2 0, P3 0, P4 0: clean. About 60
+    probe sentences: the "because" forms still give the note, plural nouns give none; lines of 300k-378k characters
+    6-22 ms. A possessive noun before "için" ("Yapılacakları", "Sandığı" için) still gives a note: the reviewer counts
+    it under the listed "geleceği için" limit (no code change).
+  - origin/main still dfe526df (fetched 22:2x): no merge of origin/main needed; main is not checked out in another
+    worktree. Next: this record commit, its branch CI, then the merge into main.
+
+## Not verified
+- Which agent sent the three edit calls of 2026-12-01 17:50 and 20:09 (a branch chat or a subagent of Damon): not in
+  this repository; the task text gives it. G4(b) covers delegated turns and their subagents, not Damon's own subagents.
+- TASK_LINES reach only chat_send and chat_new texts (index.js withTaskLines call sites: chat_send, chat_new and the
+  approval card). A subagent task that Damon writes does not get them; the task text said "every branch task and
+  subagent task". Not changed here.
+- That dsh calls the `session/event` observers before the next call's pre-execute: G4(b) does not need it (it reads
+  `session.snapshotEvents()` in pre-execute).
+- G4(b) on a real dsh: checked only with a fake log in test/assistant-task-guards.test.mjs (event shapes copied from the
+  dsh code above). No run on a real isolated dsh 0.2.0-rc.2 / 0.2.1-rc.2 / 0.2.2-rc.5 / 0.2.3-alpha.3.
+  OPEN STEP: AGENTS.md rule 5 says "When the feature touches dsh's markup or its agent lifecycle, also check it in a
+  real isolated dsh on 0.2.0-rc.2 and 0.2.1-rc.2." G4(b) reads the agent's tool-call order, so this rule applies. This
+  task did not start a dsh instance (the lead's instruction). Furkan decides this run with the merge approval.
+  2026-12-03: G4(b) on a real isolated dsh: not verified (Damon's instruction: no real dsh run). Missing evidence: a run
+  on 0.2.0-rc.2 and 0.2.1-rc.2 where a delegated chat sends two edit calls in one step and the second one is refused.
+- That the deploy subagent of 2026-12-01 hung for the reason in the task text: not in this repository.
+- G2: whether every product's runbook has a health URL with a commitSha: only ProsoLocal's is named by the lead (step 6
+  of its runbook); PROMES and PROSO not checked.
+
 # Issue #10: long pastes become a file attachment (branch fix/issue-10, base origin/main 59bbe5e0, 2026-12-03)
 
 Source: Furkan, 2026-12-03: "https://github.com/furkancak1r/dsh-composer-plus/issues/10 fix". Standing approval: when the
@@ -198,6 +496,7 @@ Nothing in it asks for secrets, other repos, outside settings or live steps.
   CI; `git worktree remove .worktrees/fix-issue-10` (no --force), `git branch -d fix/issue-10`,
   `git push origin --delete fix/issue-10`. No commit on the branch after the merge.
 
+# Tether: images in Damon reply cards through a reply-image route (branch feat/tether-card-image-route, 2026-11-27)
 
 Source: Furkan, 2026-11-27: "Karar ver: Tether'de kart resimleri için gateway'e telefonun Mac'teki resim dosyasını okuyacağı
 yeni bir yol açılsın mı? → Açılsın, yalnız resim dosyaları için güvenlik review'ıyla". Base: origin/main 4b3a3d25.
