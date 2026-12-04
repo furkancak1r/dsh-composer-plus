@@ -3338,7 +3338,7 @@ export function outageWatch({ health, resume, log = () => {}, now = Date.now, ti
   const sent = new Map(); // chat id → times of its automatic messages in the last hour
   const recent = (id) => (sent.get(id) ?? []).filter((at) => now() - at < timing.hour);
   const leave = (ids, why) => { for (const id of ids) try { left(id, why); } catch (error) { log(`outage left ${id}: ${error?.message ?? error}`); } };
-  // 429/500/503 upstream_rejected and 504 upstream_timeout: chat id → the token of its newest refusal. A newer failure
+  // 429/500/503 upstream_rejected, 504 upstream_timeout and 409 session_busy: chat id → the token of its newest refusal. A newer failure
   // of the chat replaces or removes the token, so the older timer does nothing.
   const waiting = new Map();
   const timers = new Set(); // the pending tries (for settled())
@@ -3390,7 +3390,7 @@ export function outageWatch({ health, resume, log = () => {}, now = Date.now, ti
       if (closed) return;
       // The newest failure of a chat wins: a refusal takes it out of the outage, an outage out of the wait.
       if (kind === 'rejected') {
-        // 429/500/503 upstream_rejected and 504 upstream_timeout: AIProxy runs, so no health check: one try timing.retry
+        // 429/500/503 upstream_rejected, 504 upstream_timeout and 409 session_busy: AIProxy runs, so no health check: one try timing.retry
         // ms after the newest refusal.
         current?.chats.delete(id);
         const token = { seq }; waiting.set(id, token);
@@ -3398,7 +3398,7 @@ export function outageWatch({ health, resume, log = () => {}, now = Date.now, ti
           if (closed || waiting.get(id) !== token) return;
           waiting.delete(id);
           if (!active()) { leave([id], 'off'); return; }
-          log(`AIProxy refused (429/500/503/504), tried again: ${id} ${await tryOne(id, seq)}`);
+          log(`AIProxy refused (429/500/503/504/409), tried again: ${id} ${await tryOne(id, seq)}`);
         }).catch((error) => log(`outage retry failed: ${error?.message ?? error}`)).finally(() => timers.delete(timer));
         timers.add(timer);
         return;
@@ -12839,10 +12839,10 @@ export const deniedNote = (denials) => {
   return `Composer Plus → Assistant: Auto review denied a call of this turn (${[...new Set(denials.map((d) => d.name))].join(', ')}).${reasons.length === 0 ? '' : ` Reviewer reason: ${reasons.map((r) => JSON.stringify(cutEnd(r, 300))).join('; ')}.`} Write one short line for the user with the denied action and the reason that the result or this note gives (do not guess a reason), in the turn's last reply (not next to a tool call). Do not reply only [quiet].${denials.some((d) => d.name === 'chat_send' || d.name === 'send_message') ? SENT_DENIED : ''}`;
 };
 // Error review of 2026-12-04 (12:07): after a denied send_message Damon wrote that the subagent's work had not happened.
-const SENT_DENIED = ' A denied chat_send or send_message was not delivered; the chat or agent keeps doing its earlier task. Do not write that its work stopped or did not happen: read its next result first.';
+export const SENT_DENIED = ' A denied chat_send or send_message was not delivered: the target did not get it, and the denial did not change its state. Check list_agents or chats_list before you write what it is doing.';
 // Error review of 2026-12-04 (15:15-15:23): six calls returned this text while 8 children ran. One note per turn.
 const LIMIT_RESULT = /^Error: subagent limit reached/;
-export const LIMIT_NOTE = 'Composer Plus → Assistant: the subagent limit is reached. Do not call subagent again in this turn until a child finishes: use wait_agent or end the turn, and tell Furkan in one line which work waits.';
+export const LIMIT_NOTE = 'Composer Plus → Assistant: the subagent limit is reached. Do not call subagent again in this turn until a child finishes: end the turn (list_agents shows the children) and tell Furkan in one line which work waits.';
 // Error review of 2026-11-30 (16:35; also 2026-11-26 and 2026-11-27): "Promes test ortamı hazır, …" while the newest
 // readiness check of the chat said NOT READY. The claim: "test ortamı", then in the same sentence (at most 40 characters)
 // "hazır" without "değil" after it, in the answer's own text (ownText: not code, quotes or `>` quote lines).
@@ -13068,7 +13068,7 @@ export function installAssistantGuards(ctx, assistant, { todos, now = Date.now }
       calls.get(id).set(d?.callId, String(d?.name ?? 'a tool'));
     } else if (event.type === 'tool/result' && AUTO_DENIED.test(textBlocks(d?.message?.content))) {
       denials.set(id, [...(denials.get(id) ?? []), { name: calls.get(id)?.get(d?.message?.source?.callId ?? d?.message?.toolCallId) ?? 'a tool', reason: d?.error?.reason }]);
-    } else if (event.type === 'tool/result' && LIMIT_RESULT.test(textBlocks(d?.message?.content)) && ['subagent', 'send_message'].includes(calls.get(id)?.get(d?.message?.source?.callId ?? d?.message?.toolCallId)) && !limited.has(id)) {
+    } else if (event.type === 'tool/result' && LIMIT_RESULT.test(textBlocks(d?.message?.content)) && ['subagent', 'subagent_fork', 'send_message'].includes(calls.get(id)?.get(d?.message?.source?.callId ?? d?.message?.toolCallId)) && !limited.has(id)) {
       limited.set(id, false); // false: the note waits for the next step
     } else if (event.type === 'assistant/message') {
       const missing = missingQuotes(id, session, event);
@@ -14034,7 +14034,7 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
       if (busy !== undefined) { tasks.unshift({ ...row, started: turnOf(log, row.started), state: busy }); continue; }
       // Issue #5: the bot keeps a task whose turn dsh's quit or an AIProxy outage stopped (and one whose chat is gone), so
       // the chat's next turn end is still news. The chat does not run: failed when its last turn ended with an error (an
-      // AIProxy outage, 429, 500, 503 or 504), else stopped, with the time of its last turn (its live log; else its saved
+      // AIProxy outage, 429, 500, 503, 504 or 409), else stopped, with the time of its last turn (its live log; else its saved
       // log, read once until its next turn; else dsh's list time, its last prompt), and gone the next day.
       const item = listed.find((s) => s?.sessionId === id);
       const timesOf = (events) => ({ last: events.at(-1)?.time, turn: events.findLast((e) => e?.type === 'turn/start')?.time,

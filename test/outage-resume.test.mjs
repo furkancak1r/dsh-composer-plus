@@ -79,7 +79,7 @@ for (const [id, text] of Object.entries(OUTAGE_NOTES)) assert.ok(text.length > 2
 
 // --- outageWatch with a fake clock ---
 const T = { ...OUTAGE, window: 60, poll: 1, settle: 10, giveUp: 1000, hour: 3600, retry: 100 };
-assert.ok(OUTAGE.retry >= 120000 && OUTAGE.retry <= 300000, 'the wait after a 429/500/503/504 is 2 to 5 minutes');
+assert.ok(OUTAGE.retry >= 120000 && OUTAGE.retry <= 300000, 'the wait after a 429/500/503/504/409 is 2 to 5 minutes');
 function rig({ healthy = () => true, resume, timing = T } = {}) {
   let clock = 0; const checks = []; const resumed = []; const left = [];
   const w = outageWatch({ now: () => clock, timing, sleep: async (ms) => { clock += ms; await null; },

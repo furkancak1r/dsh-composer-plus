@@ -1001,7 +1001,10 @@ await check('item 12: an onay block that approves running work again', async () 
 });
 
 await check('item 19: a denied chat_send or send_message, and a subagent limit', async () => {
-  const SENT = /A denied chat_send or send_message was not delivered; the chat or agent keeps doing its earlier task\. Do not write that its work stopped or did not happen: read its next result first\.$/;
+  const SENT = /A denied chat_send or send_message was not delivered: the target did not get it, and the denial did not change its state\. Check list_agents or chats_list before you write what it is doing\.$/;
+  // Review 1 (P2): the assistant cannot call wait_agent, so each tool that a note names must be free for it.
+  for (const text of [host.LIMIT_NOTE, host.SENT_DENIED]) for (const named of text.match(/\b[a-z]+_[a-z_]+\b/g) ?? []) assert.ok(host.assistantFreeTool(named), `the note names ${named}, which the assistant cannot call`);
+  assert.doesNotMatch(host.LIMIT_NOTE, /wait_agent/, 'no wait_agent');
   const denied = (name, callId) => {
     push('damon', 'tool/call', { name, callId, arguments: '{}' });
     push('damon', 'tool/result', result(callId, 'Error: Auto review denied this tool call and it did not run.', true));
@@ -1025,7 +1028,7 @@ await check('item 19: a denied chat_send or send_message, and a subagent limit',
   limited('subagent', 'l1'); limited('send_message', 'l2');
   const [limit, more] = notesOf(await step('damon', []));
   assert.equal(more, undefined, 'one note');
-  assert.match(limit ?? '', /Do not call subagent again in this turn until a child finishes: use wait_agent or end the turn, and tell Furkan in one line which work waits\.$/);
+  assert.match(limit ?? '', /Do not call subagent again in this turn until a child finishes: end the turn \(list_agents shows the children\) and tell Furkan in one line which work waits\.$/);
   limited('subagent', 'l3');
   assert.deepEqual(notesOf(await step('damon', [])), [], 'one note per turn');
   push('damon', 'turn/end', { reason: { kind: 'completed' } });
@@ -1039,6 +1042,10 @@ await check('item 19: a denied chat_send or send_message, and a subagent limit',
   push('s-web', 'tool/call', { name: 'subagent', callId: 'w9', arguments: '{}' });
   push('s-web', 'tool/result', result('w9', LIMIT, true));
   assert.deepEqual(notesOf(await step('s-web', [])), [], 'another chat: no note');
+  push('damon', 'turn/end', { reason: { kind: 'completed' } });
+  push('damon', 'turn/start', {});
+  limited('subagent_fork', 'l6');
+  assert.equal(notesOf(await step('damon', [])).length, 1, 'subagent_fork: a note');
 });
 
 for (const [name, state] of checks) console.log(`${name}: ${state}`);
