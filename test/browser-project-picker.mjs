@@ -1,5 +1,6 @@
 // Isolated real-app check of "Project search in a new chat": dsh's new chat project menu gets a search box, shows the
 // projects A–Z, filters them, picks with Enter, a click and the keys, and keeps dsh's own "Add workspace…" footer.
+// dsh 0.2.3+ has its own search box there: then the feature is off by default and only dsh's search shows.
 // No model, never the normal DSH_HOME.
 // PLAYWRIGHT=/path/to/playwright node test/browser-project-picker.mjs /path/to/dsh/lib/bin.js [...]
 // SHOT=1 also writes assets/features/projectPicker.webp (English UI, demo projects only). TR_SHOT=<dir> keeps a Turkish picture.
@@ -21,7 +22,7 @@ const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 // Saved in a mixed order, like a list that grew over time. "weather-cli" is dsh's default project here.
 const NAMES = ['weather-cli', 'docs-site', 'acme-web', 'Zeta-tools', 'billing-api', 'mobile-app', 'design-system', 'analytics', 'cli-utils', 'game-jam'];
 const AZ = [...NAMES].sort((a, b) => a.localeCompare(b, 'en', { sensitivity: 'base' }));
-const browser = await chromium.launch({ channel: 'chrome' });
+const browser = await chromium.launch({ channel: 'chrome', chromiumSandbox: true });
 try {
   for (const bin of process.argv.slice(2)) {
     const home = await realpath(await mkdtemp(join(tmpdir(), 'dsh-picker-')));
@@ -81,6 +82,40 @@ try {
 
       const page = await open('en-US');
       let chip = await newChat(page, 'New session');
+      // dsh 0.2.3+ has its own search box in this menu (Furkan, 2026-11-25: only dsh's search there): the feature is off by
+      // default (a native note in Settings), the menu has dsh's box and no Composer Plus box, and dsh's search picks.
+      await chip.click();
+      const dshMenu = page.locator('body > [data-menu-popup]').last();
+      const dshBox = dshMenu.getByRole('searchbox', { name: 'Search workspaces' }).or(dshMenu.getByRole('textbox', { name: 'Search workspaces' }));
+      if (await dshBox.first().waitFor({ timeout: 5000 }).then(() => true, () => false)) {
+        assert.equal(await page.locator('[data-composer-plus-project-search]').count(), 0, 'dsh\'s own search: no Composer Plus box');
+        assert.equal(JSON.parse(await page.evaluate(() => localStorage.getItem('dsh-composer-plus.features'))).projectPicker, undefined, 'off by default, not by a stored choice');
+        await page.keyboard.type('billing');
+        await dshMenu.getByRole('menuitem', { name: 'billing-api', exact: true }).click();
+        await page.waitForFunction(() => document.querySelector('[class*="_heroWorkspaceRow"] > button[class*="_workspace"]')?.textContent.includes('billing-api'));
+        assert.equal(await page.locator('[data-composer-plus-project-search]').count(), 0);
+        // The menu alone does not prove "off" (review 1): the Settings row must be unchecked and carry the native note.
+        const settings = page.getByRole('button', { name: 'Settings', exact: true });
+        if (await settings.isVisible()) await settings.click();
+        else { await page.getByRole('button', { name: 'Account menu', exact: true }).click(); await page.getByRole('menuitem', { name: /^Settings/ }).click(); }
+        await page.getByText('Composer Plus', { exact: true }).click();
+        const sw = page.locator('[data-composer-plus-settings]').getByRole('switch', { name: 'Project search in a new chat' }); await sw.waitFor({ timeout: 10000 });
+        assert.equal(await sw.isChecked(), false, 'Settings: the switch is off');
+        // The note of this row: the nearest ancestor of the switch that holds a note, before one holds two switches or notes.
+        const note = await sw.evaluate((el) => {
+          for (let p = el.parentElement; p !== null; p = p.parentElement) {
+            if (p.querySelectorAll('[role="switch"]').length > 1 || p.querySelectorAll('[data-composer-plus-native]').length > 1) return null;
+            const n = p.querySelector('[data-composer-plus-native="native"]'); if (n !== null) return n.textContent;
+          }
+          return null;
+        });
+        assert.match(note ?? '', /built in/, 'Settings: the native note on this row');
+        assert.deepEqual(errors, [], 'no browser exceptions');
+        passed = true;
+        console.log(`PASS ${bin}: dsh's own workspace search; Composer Plus adds no box, its switch is off with the native note, dsh's search picks, no page errors`);
+        continue;
+      }
+      await page.keyboard.press('Escape'); await pause(200);
       await openPicker(page, chip);
       assert.equal(await page.evaluate(() => document.activeElement?.getAttribute('aria-label')), 'Search projects', 'the box has the focus');
       const order = await shown(page);

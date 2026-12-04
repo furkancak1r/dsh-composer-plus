@@ -122,6 +122,11 @@ try {
   assert.equal((await gate('read', { file_path: `link/../secrets/${path.split('/').at(-1)}` })).kind, 'deny', '.. after a symlinked folder');
   assert.equal((await gate('read', { file_path: 'README.md' })).kind, 'allow', 'other files are not touched');
   assert.equal((await gate('bash', { command: `cat ${path}` })).kind, 'allow', 'shell is not a file tool (the docs say so)');
+  // dsh 0.2.3-alpha.3 turns apply_patch on by default: each path of its patch counts.
+  const patch = (...lines) => ({ input: ['*** Begin Patch', ...lines, '*** End Patch'].join('\n') });
+  assert.equal((await gate('apply_patch', patch('*** Add File: README.md', '+x', `*** Update File: ${path}`, '@@', '-a', '+b'))).kind, 'deny', 'apply_patch: the secret file');
+  assert.equal((await gate('apply_patch', patch('*** Update File: README.md', `*** Move to: ${join(folder, 'copy')}`, '@@', '-a', '+b'))).kind, 'deny', 'apply_patch: Move to into the folder');
+  assert.equal((await gate('apply_patch', patch('*** Add File: notes.md', '+x'))).kind, 'allow', 'apply_patch: other files');
   const denied = { kind: 'deny', reason: 'x' };
   assert.equal(await pre({ name: 'read', arguments: { file_path: path }, agent: agent('S') }, async () => denied), denied, 'an earlier deny stays');
 

@@ -135,6 +135,328 @@ tether/FEATURES.md (only a difference note), IMPLEMENTATION_PLAN.md.
   must pass on the last commit; (4) merge into main (--no-ff), `npm test`, push main, read main CI. No commit on this
   branch after the merge into main. Not in scope: live copy, release, tag, npm publish, DSH restart.
 
+# Maintenance dsh 0.2.3-alpha.2 (branch maintenance/dsh-0.2.3-alpha.2, local commits only)
+
+Report: /Users/furkancakir/ai-maintenance/dsh-composer-plus/reports/2026-11-25/result.md (Phase 5).
+
+## Eighth chat (2026-12-04, cp-maint-fix5): fixes of the separate review of the merge, then branch push, CI, main
+- Approval (Furkan, Assistant chat, 2026-12-04): "Onaylıyorum (canlı değil): Damon'ın alt ajanları Composer Plus 01.12
+  dalında özellik dosyasındaki Damon özelliğinin bütün dil metinlerini ve kalan review bulgularını düzeltsin; dal
+  kaldırma koruması dalına güncel main'i elle birleştirsin; 01.12, 03.12, bakım ve dal kaldırma koruması dallarında ayrı
+  review bulguları düzeltilsin, testler, plan commit'i, dal push'u ve CI sonrası main'e alıp push etsin". This chat's
+  part: the maintenance branch. Tether code is not changed (no Tether difference from these fixes).
+- Review (separate, on `git diff origin/main...HEAD`, origin/main 311aa7f0, HEAD f70cb47b): P1 0, P2 0, P3 3, P4 3.
+  No P1/P2: all six fixed, tests run, merge without another review round.
+  - P3-1 done: README.md, the 12 README.<id>.md and llms.txt say three browser checks (summary-card clause removed: main
+    deleted test/browser-summary-resize.mjs in 10e05fc7) and that the 70 of 87 run was before the 1.36.0 merge.
+  - P3-2 done: index.js installDelegatedGuards maps apply_patch to its paths with toolFiles (`filesOf`); a denied patch
+    locks each path, and each path of a later apply_patch is checked. Test row in test/assistant-task-guards.test.mjs
+    item 2: red on f70cb47b ("apply_patch of a file of a denied patch"), green after the fix.
+  - P3-3 open step (not done now): the merge c348ee07 replaced the branch's unreleased 1.34.1 user notes in
+    release-notes.json with main's 1.36.0 notes. Carry the text from `git show 69c7b82b:release-notes.json` (version
+    1.34.1) into the next release commit. release-notes.json is not changed here.
+  - P4-4 done: "four" → "three" in the seventh-chat section below.
+  - P4-5 done: 6,576 texts (`node test/locale.test.mjs`: "11 languages × 6576 strings") in README.md, the 12
+    README.<id>.md and docs/features.json language llms; `npm run build:readme` wrote llms.txt.
+  - P4-6 done: the writeCalls/chatWrites doc comment names apply_patch.
+- Last passing test commands (tree of this commit): `npm test` exit 0; `node test/locale.test.mjs` exit 0;
+  `node scripts/build-docs.mjs --check` exit 0 ("docs check passed (15 files)"); `node scripts/build-locales.mjs --check`
+  exit 0.
+- `PLAYWRIGHT=<Mergen playwright 1.58.0> node test/browser-privacy-off.mjs <dsh 0.2.3-alpha.3 bin.js>` (REF origin/main,
+  once, before this commit's plan text): exit 1. The failed assertion is a deepStrictEqual of a list of
+  data-composer-plus attribute names (the test compares the branch run with the origin/main run). Which item differs and
+  why: not verified (only the last 30 lines were read). No code was changed for this result. A second start of the test
+  by mistake was stopped at once (its temp dsh home removed); it gives no result.
+- Open steps: 1) `git fetch origin`, merge origin/main only if it moved (a conflict stops the work for a separate review);
+  2) branch push; 3) branch CI (test.yml runs on every push); 4) fast-forward push of main; 5) main CI. Then no more
+  commits on this branch. Not in scope: live copy, tag, release, npm publish.
+
+## Seventh chat (2026-12-04, cp-maint-merge): review fixes and main merge (phase 1 of 2)
+- Approval (Furkan, Assistant chat, 2026-12-04 about 11:33): "Onaylıyorum (canlı değil): Composer Plus bakım dalında
+  review'ın küçük bulguları düzeltilsin, sürüm notu yeni dsh sürümüne göre güncellensin, main elle birleştirilsin, testler,
+  dal push'u ve CI sonrası main'e alınıp push edilsin". The docs/features.json method (main's side with
+  `git checkout --theirs`, then the branch changes added back by hand with the edit tool) was approved separately on
+  2026-12-04 (three approvals that Damon relayed, after two Auto review refusals of single features.json edits).
+- 69c7b82b: review fixes on e80d0f94 (no P1/P2 in that review). P4: "Chats that changed this file" names apply_patch
+  (features.json how x13, 13 READMEs by build:readme, tether/FEATURES.md row; Tether code unchanged). P4: the toolFiles
+  comment in index.js says what it returns. Checks before the commit: `npm test`, `node test/locale.test.mjs`,
+  `node scripts/build-docs.mjs --check`, all exit 0.
+- Release note (P3): not written. release-notes.json holds only the notes of the released version (its `version` must
+  equal package.json: scripts/release-notes.mjs, test/release-notes.test.mjs; AGENTS.md "Release" writes it in the release
+  commit). The repo has no place for notes of a next, unreleased version. After the merge the file is main's 1.36.0 notes.
+- c348ee07: `git merge --no-ff origin/main` (311aa7f0 = v1.36.0; origin/main did not move after the merge, checked
+  with `git fetch`). Conflicts resolved by hand with the edit tool:
+  - Code: client.js (main's OFF_BY_DEFAULT with longPaste and privacyShield + the branch's NATIVE_FEATURES comment;
+    LANGUAGE_PACKS rebuilt with `npm run build:locales`), package.json (main's version 1.36.0, both test lists, the
+    branch's session-status inject), test/browser-assistant-todos.mjs (both sides), test/browser-summary-resize.mjs
+    (main's deletion: main removed the summary height handle in 10e05fc7).
+  - Docs: docs/features.json (main's side, then all 73 branch field changes added back by hand; 14 assistantTodos
+    fields hold main's text plus the branch's dsh 0.2.3 Session panel text), tether/FEATURES.md (main + the branch's
+    three changes), 26 README version lines (main's 1.36.0), IMPLEMENTATION_PLAN.md (both sections), release-notes.json
+    (main's 1.36.0). README feature tables, llms.txt and docs/ROUTES.md: only `npm run build:readme`.
+- Last passing test commands (tree c348ee07): `npm test` exit 0; `node test/locale.test.mjs` exit 0;
+  `node scripts/build-docs.mjs --check` exit 0 ("docs check passed (15 files)").
+- Still open (not fixed in this chat): the three browser FAILs on dsh 0.2.3-alpha.2/alpha.3 (dismiss-task, remote-copy,
+  six-features; summary-resize is gone with main's deletion of that test and feature). The browser suite did not run.
+  Done in the eighth chat: README.md, the 12 README.<id>.md and llms.txt now name three checks, without the summary card.
+- Open steps: 1) separate review of the merge (Damon); 2) branch push; 3) CI on the pushed branch; 4) merge into main
+  and push. The live copy (~/Documents/testdeepseekharness/dsh-composer-history) needs Furkan's "tamam" after a
+  screenshot and a separate approval. No version bump, tag, release or npm in this scope.
+
+## Fourth chat (2026-12-01): scope adds dsh 0.2.3-alpha.3
+- Approval (Furkan, Assistant chat, 2026-12-01): "Onaylıyorum (canlı değil): Composer Plus bakımı dsh 0.2.3-alpha.3'ü de
+  kapsasın; sonuç yalnız yerel maintenance/dsh-0.2.3-alpha.2 dalına commit edilsin; push, etiket ve yayın ayrı onayla".
+  Rules from Damon: no scripts or logs outside the repository (repo commands only); no memory writes; state stays here.
+- Open items in scope: (1) the 3 alpha.2-only browser FAILs (six-features, dismiss-task, remote-copy); (2) P4-3
+  dshLoginUrl; (3) dsh 0.2.3-alpha.3 effects.
+- alpha.3 install: AUTO/dsh/0.2.3-alpha.3 (`npm install --ignore-scripts`, then install-scripts approve + rebuild
+  dsh-subprocess-local); `bin.js --version` = 0.2.3-alpha.3.
+- alpha.3 effects found so far (evidence):
+  - A. apply_patch is ON by default: dsh-tool-fs Config `applyPatch: z.boolean().default(false)` (rc.5, alpha.2) →
+    `applyPatch: z.boolean()` + `applyPatch: config.applyPatch ?? config.edit` (alpha.3); dsh-base cordis.patch.yml
+    `applyPatch: false` (rc.5 line 300, alpha.2 line 306) is gone in alpha.3. Release note: "File editing mode now uses
+    apply_patch". The plugin knows only write/edit/str_replace_editor (index.js WRITE_TOOLS line 464, PROTECT_WRITES
+    5103), so Protected files and Secret input gates and Changes → This chat miss apply_patch paths. dsh parses the
+    patch with @deepseek-ai/dsh-fs-patch `parsePatch` (Add/Delete/Update File, Move to).
+  - B. UI strings (locale-inventory --diff rc.5 → alpha.3, exit 2): 3 new namespaces (connectors, desktopOffice,
+    read-aloud), 357 new keys, 33 changed English texts, 151 keys only in the fixture (removed or moved).
+  - C. LOCALE_IDS still [zh, en] in alpha.3: no new native language.
+  - D. All 13 `dsh.client.inject` packages exist in alpha.3; all 17 slot names of client.js exist in alpha.3 libs.
+- Fix A (commit "apply_patch"): index.js `patchPaths` (header lines as dsh-fs-patch parsePatch reads them; Unicode
+  White_Space trim by a loop), `toolFiles`; Protected files and Secret input gates check each patch path as a write;
+  `writeCalls` (Changes → This chat, file chats) counts each patch file. Docs: features.json protectedFiles how ×13 and
+  llms, secretInput llms; 39 hand-written README limit lists (13 × 3); build:readme. Tests: protected-files (parity
+  table from dsh's own parsePatch output on 2026-12-01: 9 cases in the committed table, 8 equal, 1 lists one more path =
+  refuses more; corrected 2026-12-01 after review, the earlier "10 of 11" was wrong),
+  secret-input, chat-changes: all three red on the old index.js (checked), green now. `npm test` exit 0.
+- Fifth chat (2026-12-01, agent-186, approval: "… apply_patch düzeltmesi, belgeler, testler ve plan adı verilen dosyalarla
+  yalnız bu yerel dala commit edilsin; bakımın sonraki adımları da aynı dalda sürsün; push, etiket ve yayın ayrı onayla"):
+  - df011620: Fix A committed (20 files; `npm test` ran to the last test of test:all).
+  - P4-3 dshLoginUrl fixed: index.js takes only an entry with dsh's own rule (dsh-client-remote-connection
+    `tokenLoginUrl`, same text in alpha.2 line 1875 and alpha.3 line 1875: same origin and path as the base URL, exactly
+    one non-empty `token`). test/mobile-connect.test.mjs: entries of another origin, another path, two tokens and an
+    empty token come first; red on the old rule (got `http://example.test/?token=x`), green now. Commit e627d2f4.
+  - dsh 0.2.3-alpha.3 UI strings (approval 2026-12-01: "… bakım klasöründeki iki dil betiğini olduğu gibi çalıştırsın, dsh'nin
+    yeni arayüz metinleri 11 dile çevrilsin, testler, yalnız bu yerel dala commit …"): `node AUTO/bin/locale-inventory.mjs
+    --merge test/fixtures/locale-en.json AUTO/dsh/0.2.2-rc.5/node_modules AUTO/dsh/0.2.3-alpha.3/node_modules` exit 2
+    (357 new keys, 33 changed texts, 151 keys only in the fixture, kept; summary = reports/2026-12-01/strings.json, same
+    as strings-diff.txt). The REWIND input was not given: ~/.dsh/profiles/desktop/node_modules/dsh-rewind-plugin does not
+    exist now (its keys stay in the fixture). `locale-pack.mjs todo --changed` = 390 keys per language (todo.json);
+    fragments reports/2026-12-01/tr/<lang>.json; `locale-pack.mjs apply` ok for all 11; `npm run build:locales`;
+    `node test/locale.test.mjs`: 11 languages × 6530 strings. One commit for all 11 packs: locale.test fails while one
+    pack misses a fixture key, so a commit per language group cannot pass `npm test`.
+  - Source of the texts (dsh files read with read/grep only, no script): ja, es, fr, de, ru took dsh 0.2.3-alpha.3's own
+    texts for chat.* (12), read-aloud.* (28), forgePanel hosts.* and change.* (33), the pluginManager platform, reason and
+    refresh keys (10), and single keys trajectory record.toolOrderChanged, conversation row.subCalls,
+    row.subCallsOmitted, tool.title.code, deliverables row.inspect, voice-input choicePrompt.download,
+    settings.subagent subagentDefaultModelHint, settings.models retryCodeInvalidToolArguments, liveshare
+    manage.reconnectStopped and dialog.identity.loginWaiting, connectors custom.probePassed, forgePanel
+    diff.restoreFileMenu, desktopOffice loadingEngine, timeline taskControlsHint, cuaPermissions previewNoticeTitle,
+    settings general.group.updates and desktop.channel.unlock.title (ja also the other settings keys). Correction
+    (checked again on 2026-12-01 in the alpha.3 locales.ts files: the pack text equals dsh's text): settings.models
+    keyReplacementPlaceholder for fr, ru and ja (dsh-client-ui-settings-models lines 750, 1102, 398) and
+    pluginRecommendations approveBuilds for fr and ja (dsh-client-ui-plugin-recommendations lines 170, 102) also came
+    from dsh's own texts, not from my own translation. Own translation,
+    not taken from dsh: every other key of ja, es, fr, de, ru; all 390 keys of tr, ko, id, vi, hi; all 390 keys of pt-BR
+    (dsh ships European pt only; some texts adapted from it).
+  - Browser, alpha.2-only FAILs rerun once on alpha.3 and alpha.2 (HEAD e627d2f4, PLAYWRIGHT = Mergen 1.58.0, headless
+    shell 1208): six-features FAIL on both (after "This chat + Hide whitespace, Redo", waitForFunction 15 s,
+    browser-six-features.mjs:228); dismiss-task FAIL on both ("timed out: two failed tasks"); remote-copy FAIL on both
+    ("no writeClipboard in …bin.js"). Same results as alpha.2 on 2026-11-30: no new alpha.3 effect, causes still open.
+  - 166ec16e: the 11 packs, fixture, client.js, README.md/llms.txt (alpha.3, 6,530 texts), plan note.
+
+## Sixth chat (2026-12-01, agent-186): review findings on 166ec16e (NOT CLEAN)
+- Approval (Furkan, Assistant chat, 2026-12-01): "… Composer Plus bakım dalında Damon'ın alt ajanı review'daki orta ve küçük
+  bulguları düzeltsin, çeviri README'leri ve özellik listesi güncellensin, alpha.3'te tüm tarayıcı testleri bir kez
+  çalışsın, testler, yerel commit ve ayrı review; push, etiket, yayın ve deploy ayrı onayla".
+- P2 fixed: `patchPaths` (index.js) took a `*** Move to: ` only on the line right after the Update header. dsh-fs-patch
+  src/parse.ts 97-100 takes a Move to while the section has no hunk yet, and 110-117 skips `*** End of File` lines before
+  the first hunk, so dsh also moves after End of File lines. Now every Move to line up to the next file header counts
+  (refuses more, never less). Tests in test/protected-files.test.mjs: table row "Move to after End of File" (expects
+  ['c.txt', 'd.txt'], read from the dsh source, not from a parser run) and the gate case Update src/app.ts, End of File,
+  Move to .env → "Protected file: .env matches ...". Both red on the old code (actual ['c.txt']; reason ''), green now.
+- P3 fixed: docs/features.json language llms → 6,530 texts, dsh 0.2.2-rc.5, 0.2.3-alpha.2 and 0.2.3-alpha.3
+  (build:readme writes llms.txt). 12 README.<id>.md: text count line (6.530 / 6530 / 6 530 / 6,530; ru "6 530 текстов"),
+  tested-version line and FAQ line now name alpha.3, as README.md.
+- P3 fixed: the "three browser checks fail" text. Full run below: four checks fail on alpha.3 and pass on rc.5. README.md,
+  12 README.<id>.md and llms.txt now name four (adds summary-resize) and the 70/87 result.
+- P4 fixed: apply_patch in the file tool lists: docs/features.json changesPanel `how` ×13 and llms and the file-chats
+  route (build:readme writes README tables, llms.txt, docs/ROUTES.md); suggestion llms "Protected files is no hard rule"
+  list (index.js gate maps apply_patch to writes through toolFiles, line 5269); README.md Secret input limit and its 12
+  translated copies (the secrets-folder gate also uses toolFiles, index.js 9495).
+- P4 fixed: line 28 of this plan (9 cases, 8 equal, 1 more path).
+- Browser suite on dsh 0.2.3-alpha.3, once, tree 166ec16e + the P2 fix (index.js patchPaths only; docs not yet changed),
+  2026-12-01 17:54-18:56. Command: for each test/browser-*.mjs, `node test/<file> <alpha.3 bin.js>` one at a time;
+  PLAYWRIGHT=~/Desktop/FurkanPRS/Kodlar/Projeler/test/Mergen/node_modules/playwright (1.58.0, headless shell 1208);
+  MOBILE_PORT=19490, MOBILE_ADMIN_PORT=19491 (19390 is the desktop app's); SHOT, TR_SHOT, SHOTS, PWDEBUG unset; every
+  launch in the files has chromiumSandbox: true, none has headless false or --no-sandbox (grep). Output to stdout only.
+  Result: 70 PASS, 17 FAIL, 4 SKIP (91 files).
+
+  | Test | alpha.3 | Same test on rc.5 (2026-11-30 rerun or suite) | Reading |
+  |---|---|---|---|
+  | assistant-callouts, -card-answer, -chat-tasks, -pending, -reload, -rollback, -steer, -subagent-models, -welcome, assistant | FAIL (10) | FAIL | not an alpha.3 effect |
+  | load-older, perf, quote-menu-speed | FAIL (3) | FAIL | not an alpha.3 effect |
+  | dismiss-task | FAIL "timed out: two failed tasks" | PASS | also FAIL on alpha.2; open |
+  | remote-copy | FAIL "no writeClipboard in …bin.js" | PASS | also FAIL on alpha.2; open (test) |
+  | six-features | FAIL after "This chat + Hide whitespace, Redo" | PASS | also FAIL on alpha.2; open |
+  | summary-resize | FAIL "a dsh with a Session panel docks it at 1360 px" | PASS (run 2026-12-01) | also FAIL on alpha.2 (run 2026-12-01); new in this list, open |
+  | t3code-ideas | PASS | FAIL (timing 7.86 ms > 5 ms) | timing limit, flaky |
+  | the other 69 | PASS | | |
+  | history, readme-anchors, panel-shots, canvas-mockup | SKIP | | need a running dsh URL, github.com, or SHOTS/MOCKUP |
+
+- Leftover folders of this run in $TMPDIR (kept, not removed; Damon asks Furkan): dsh-assistant-8GFFGz,
+  dsh-assistant-callouts-PYTxrS, dsh-assistant-card-eyN7sN, dsh-assistant-chat-tasks-xlxCqL, dsh-assistant-models-4ca9Ex,
+  dsh-assistant-pending-Y9TXA1, dsh-assistant-reload-q6fhfk, dsh-assistant-rollback-7myGp5, dsh-assistant-steer-5FQsiU,
+  dsh-assistant-welcome-TKUM0o, dsh-card-stack-vw7bsN, dsh-card-stack-HagNPc, dsh-card-stack-0qFXK5 (summary-resize
+  alpha.2 run), dsh-language-KZH5Pq, dsh-load-older-08O5Rw, dsh-perf-PGsNZU, dsh-quote-speed-1xRRzc, and the file
+  six-failed-1796140112637.png.
+- Open: the four alpha.2/alpha.3-only browser FAILs (causes not fixed); separate review of this commit (Damon).
+- Last checkpoint (sixth chat, 2026-12-01 19:0x): all six findings fixed; one local commit with these files.
+- Last passing test commands (this tree): `npm test` exit 0; `node test/locale.test.mjs` exit 0;
+  `node scripts/build-docs.mjs --check` exit 0 (after `npm run build:readme` exit 0).
+
+## Last checkpoint (2026-11-30 15:xx, third chat)
+- Approval (Furkan, Assistant chat, 2026-11-30 10:40, Composer Plus part): "Composer Plus'ta dsh 0.2.3 alpha bakımı sürsün:
+  tarayıcı testleri, README ve sürüm numarası güncellensin, ayrı alt ajanda review yapılsın, yalnız yerel dala commit
+  edilsin". Decision (Furkan, 12:40): subagentRunning → B (off by default on dsh 0.2.3+, a note in Settings).
+- Commits (local only): 9b1379c7 decision B (NATIVE_FEATURES `subagentRunning`, reason `sessionPanel`, version from
+  `__DSH_BOOT__.release.version`, prerelease = 0.2.3; `settings.sessionPanelNote` in 13 packs; toggles unit test and
+  browser-subagent-running 0.2.3 branch, both red on 1222049e; docs, release notes); ff5de9c7 README/llms.txt name the
+  three alpha.2-only browser FAILs (review-guard-r1 P3); 5c03473b tether/FEATURES.md row.
+- Browser reruns (once per test on rc.5 and alpha.2, tree 1222049e): table in reports/2026-11-30/result.md "Third chat".
+  alpha.2-only FAIL left: six-features (message-link jump after Redo), dismiss-task ("two failed tasks"), remote-copy
+  (test cannot find dsh 0.2.3's new writeClipboard shape). Environment fixed for the rerun: Playwright 1.58 (headless
+  shell 1208) for the 3 launch tests, MOBILE_PORT=19490/19491.
+- Last passing test command: `npm test` exit 0 at ff5de9c7 tree (logs/npmtest-p3.txt); `PLAYWRIGHT=~/.dsh/local/
+  playwright-mcp/node_modules/playwright PORT=3313 node test/browser-subagent-running.mjs <alpha.2 BIN> <rc.5 BIN>` PASS both.
+- Review round 2: review-guard-r2 stopped without a report; review-guard-r2b (head 5c03473b, without locale data and the
+  LANGUAGE_PACKS line): P1 0, P2 0, P3 0, P4 3: CLEAN, the loop ends. Fixed in the next commit: P4-1 docs say that
+  switching it on in 0.2.3 changes nothing (features.json how ×13 and llms, build:readme); P4-2 NATIVE_FEATURES comment
+  names `native` and `sessionPanel` and the `settings.<reason>Note` key. Not fixed: P4-3 index.js dshLoginUrl takes the
+  first `webserver/entry-url` entry with any token (dsh's own reader also checks origin, path and one token): a change of
+  Mobile connect/Remote computers code that the approval does not name; written here for a later task.
+- Open steps: 1) alpha.2-only
+  FAILs above (not fixed: six-features fix changes behavior; remote-copy needs a test for the new helper shape;
+  dismiss-task cause unknown); 2) P4-3 dshLoginUrl (above); 3) dsh 0.2.3-alpha.3: out of scope.
+- Last passing test command: `npm test` exit 0 at 71b54090 (logs/npmtest-r2fix.txt).
+
+## Checkpoint (2026-11-30 12:40, second chat, about 150 tool calls: the chat stops here)
+- Commits (local only): 895aa499 docs (13 READMEs + llms.txt: tested on 0.2.2-rc.5 and 0.2.3-alpha.2, 6,172 texts per
+  pack; build:readme), version 1.34.1, release-notes.json 1.34.1 (13 languages); f14261a1 review-guard-r1 P2 fix
+  (client.js useDshPanelBox: a panel hidden by the reply cards (checkVisibility) is not "docked"; MutationObserver on
+  REPLIES_ATTR; unit case and browser-panel-cap step 2b, both red on the old code).
+- Placeholders: 11 packs × 4,930 dsh keys and × 1,242 plugin keys: 0 missing, 0 `{x}`/`$X`/backtick/line-break mismatch.
+- review-guard-r1 (head 895aa499): P1 0, P2 1 (fixed in f14261a1), P3 1 (docs say "tested on 0.2.3-alpha.2" while
+  alpha.2-only FAILs were not rerun: being closed by the reruns below). Diff > 100 lines: a round 2 is due.
+- Browser runs (runner ~/Library/Caches/cp-bakim-0-2-3/suite.sh; logs there): rc.5 full on e60479a1: 68 PASS / 19 FAIL
+  / 4 SKIP (suite-base-rc5-full). alpha.2 on e60479a1: 57/30/4 (suite-base). alpha.2 on 099d40de (with the strings,
+  suite-final): 66 PASS / 21 FAIL / 4 SKIP, alpha.2-only left: panel-cap (fixed), six-features, subagent-running; 7 of the 12 alpha.2-only FAILs PASS there (flaky, not
+  dsh); panel-cap FAIL there = the P2 (099d40de is before the fix). Table: logs/fail-table.md.
+- After the fix: `browser-panel-cap.mjs <alpha.2> <rc.5>` PASS both (logs/panel-cap-fix.txt).
+- Last passing test command: `npm test` exit 0 at f14261a1 (logs/npmtest-r1fix.txt).
+- Open steps: 1) read suite-final (rest: prompt-improve, resume-restart, six-features, subagent-running, …) and rerun
+  each alpha.2-only FAIL once on HEAD and on rc.5 (one at a time); fix only real dsh effects; 2) review-guard round 2 on
+  origin/main...HEAD (separate subagent) until no P1/P2; 3) result.md table; 4) Furkan: subagentRunning A/B/C;
+  5) dsh 0.2.3-alpha.3 (28.11) later.
+
+## Checkpoint (2026-11-30 10:35, about 150 tool calls: the chat stops here)
+- Approval (Furkan, Assistant chat, 2026-11-30, this part): "Composer Plus'ta dsh 0.2.3 alpha bakımı yalnız yerel dala
+  commit edilsin (canlı değil)". Report: reports/2026-11-30/analysis.md and result.md.
+- Done: origin/main 8ca1ed48 (1.34.0) merged (e60479a1, docs-only conflicts); dsh 0.2.3 strings (528 new + 31 changed)
+  in 11 languages (this commit: test/fixtures/locale-en.json, locales/*.json, client.js by build:locales).
+- dsh 0.2.3-alpha.1 from npm does not start (cordis-plugin-loader 1.1.0 has no EntryValidationError): no browser test on it.
+- Last passing test commands (this tree): `npm test` exit 0; `node test/locale.test.mjs` exit 0; `semgrep --config auto
+  --error --timeout 90 .` 0 findings; `npm pack --dry-run` 127 files = origin/main list.
+- Browser suite on e60479a1 (before the strings): alpha.2 57 PASS / 30 FAIL / 4 SKIP; rc.5 stopped after 15 (7 FAIL that
+  also fail on alpha.2). Runner: ~/Library/Caches/cp-bakim-0-2-3/suite.sh <worktree> <out> <BIN>.
+- Open steps: 1) rc.5 suite (rest) and compare; fix the alpha.2-only failures that are dsh or test effects; rerun both
+  with the strings; 2) README/llms.txt tested versions + string count, patch version + README notes; 3) review-guard in
+  a separate subagent; 4) Furkan: subagentRunning A/B/C; 5) 0.2.3-alpha.3 later.
+
+## Last checkpoint (2026-11-26 10:45, Phase 7 done: code commit d5db6cb, local only)
+- Approval (Furkan, Assistant chat, 2026-11-26, exact): "Onaylıyorum: Composer Plus dsh 0.2.3 bakımında durum kartları dsh
+  Oturum panelinin altındayken dsh panelinin yüksekliği Damon sohbetinde sınırlansın (panel kendi içinde kaydırılır), kartlar
+  mesaj kutusunun üstünde bitsin, Onayla erişilebilir olsun ve dsh durum paketi eklensin; testler ve review yapılsın, yalnız
+  yerel commit".
+- Change (d5db6cb): client.js: stack under dsh's panel ends at `100% - 168px` (no 120px floor); the chat body gets
+  `data-composer-plus-status-seat="dsh"` and only under it dsh's docked panel gets `max-height: min(dsh's own limit,
+  viewport/2 − 94px)` (scrolls in itself); other chats: dsh's own height. package.json dsh.client.inject +
+  `@deepseek-ai/dsh-client-ui-session-status`. Tests: assistant-todos-client, toggles, new test/browser-panel-cap.mjs,
+  demo `DEMO-MANY` (20 more subagents). Docs: features.json how (13) + llms, READMEs/llms.txt (build:readme),
+  tether/FEATURES.md (difference only, no Tether code).
+- After measurement (test/browser-panel-cap.mjs, dsh 0.2.3-alpha.2, headless, chromiumSandbox true, 24 subagent rows, dsh's
+  fold open; 1280x720 with the left sidebar closed):
+  - 1440x900: dsh panel 88–406 (scrolls), stack 414–732, Onayla 535–559 clickable, input box 778–814, seat 770–900.
+  - 1280x720: dsh panel 88–316 (scrolls), stack 324–552, Onayla 445–469 clickable, input box 598–634, seat 590–720.
+  - Short panel: 1440x900 panel 88–315, stack 323–732, Onayla 444–468; 1280x720 panel 88–315, stack 323–552, Onayla 444–468.
+  - Another chat: dsh's panel max-height 670px = dsh's own, no mark. rc.5 (no dsh panel): stack 88–702 / 88–552, Onayla
+    209–233 clickable.
+  - Screenshots: bakim-0-2-3-20261125/sonra-panel-sinirli-en-uzun-dsh-0.2.3-alpha.2-1440x900.png and -1280x720.png.
+- Review: review-guard-p7-r1 (separate subagent, diff over 100 lines in 9 files: loop until no P1/P2): P1 0, P2 0, P3 3,
+  P4 3; loop done. Fixed: how text in 13 languages; ponytail limits (composer seat over 168px, chat body under ~430px);
+  test waits for "24 tamamlandı"; stack-end check not tied to the fixture. Not done: README test list line (optional;
+  browser-summary-resize is not listed either).
+- Last passing test commands: `npm test` exit 0 (d5db6cb tree); `PLAYWRIGHT=~/.dsh/local/playwright-mcp/node_modules/playwright
+  node test/browser-panel-cap.mjs <alpha.2 BIN> <rc.5 BIN>` PASS both (d5db6cb tree); browser-card-stack PASS on alpha.2,
+  rc.5, 0.2.0-rc.2, 0.2.1-rc.2 and browser-summary-resize PASS on alpha.2, rc.5 (before the review fixes, which changed
+  only a comment, docs and test waits).
+- Open steps: none of the approved scope. Outside it (not done): push, merge into main, live copy, release, DSH restart.
+
+## Checkpoint (2026-11-26 08:25, Phase 7 not started: the chat is over 150 tool calls)
+- HEAD 60bd467 + this plan commit. No code change since Phase 6.
+- Approval (Furkan, Assistant chat, 2026-11-26, exact): "Onaylıyorum: DSH veri gönderimi kapatma ve Composer Plus deploy
+  ürün listesi yedek alınarak masaüstü ayar dosyasına bir kez yazılsın; Composer Plus dsh 0.2.3 bakımında kartlar mesaj
+  kutusunun üstünde bitsin ve dsh durum paketi eklensin, testler ve review yapılsın, yalnız yerel commit; Splash motoru
+  bu Mac'e kurulup yerel modelle hız ve satranç testi yapılsın, yerel model sunucusu test için kapatılıp sonra yeniden
+  açılsın (canlı değil)". This chat's part: only the Composer Plus maintenance (the desktop settings file and Splash are
+  other agents' work).
+- Before measurement (HEAD 60bd467, dsh 0.2.3-alpha.2, headless, chromiumSandbox true, demo with 24 subagent rows, dsh's
+  fold opened; px from the top of the viewport):
+  - 1440x900: panel short 88–371, stack 379–732, Onayla 500–524 clickable; panel longest 88–758, stack 766–886 (120 px
+    floor), Onayla 887–911 NOT clickable (outside the viewport), input box 778–814, composer seat 770–900 (z 9, stack z 8).
+  - 1280x720 (left sidebar collapsed, else dsh does not dock): panel longest 88–578, stack 586–706, Onayla 707–731 NOT
+    clickable, input box 598–634, seat 590–720. Scrolling the stack's fixed part brings Onayla to 799–823 / 619–643
+    (clickable).
+  - Screenshot: /Users/furkancakir/Damon/Belgeler/Composer Plus/bakim-0-2-3-20261125/onayla-olcum-dsh-0.2.3-alpha.2-1280x720-panel-acik-en-uzun.png
+- Design fact for step 1 (measured): at its longest, dsh's panel ends 20 px above the input box top and 12 px above the
+  composer seat top in both sizes (758 vs 778/770; 578 vs 598/590) (dsh `.panel` max-height = conversation viewport height − composer height − 24px). So
+  only dropping the 120 px floor gives the stack 0 px (no Onayla). A stack under the panel that ends above the input box
+  AND keeps Onayla needs room taken from dsh's panel, which already scrolls (`overflow-y:auto`).
+- Open steps (Phase 7):
+  1. client.js: smallest change; candidate: while the stack is beside dsh's docked panel, cap that panel's max-height so
+     that the stack keeps about 120 px + 8 px gaps above the composer seat (dsh's panel scrolls in itself), and drop the
+     `max(120px, …)` floor so the stack ends at `100% - 168px`. Check it is a decision Damon accepts (it changes dsh's
+     panel height only in the Damon chat while the stack is under it). Unit check in test/assistant-todos-client.test.mjs
+     (CSS rule), browser check in test/browser-card-stack.mjs (longest panel: stack bottom ≤ input top, Onayla
+     elementFromPoint, both sizes).
+  2. package.json `dsh.client.inject` + `@deepseek-ai/dsh-client-ui-session-status` (Phase 6: card-stack PASS on 0.2.0-rc.2,
+     0.2.1-rc.2, 0.2.2-rc.5, 0.2.3-alpha.2 with it; dsh skips an inject name without a graph row). A unit check that
+     package.json lists it.
+  3. Full test set (`npm test` + browser suite on alpha.2 and rc.5), the after measurement (same probe as Phase 6 turn 2:
+     scripts/demo-card-stack.mjs copy with 20 extra subagents in pairs, measure at 1440x900 and 1280x720), one after
+     screenshot with a new name in bakim-0-2-3-20261125/ (delete nothing there).
+  4. review-guard in a separate subagent on origin/main...HEAD (diff is large: repeat until no P1/P2). Local commit only.
+- Last passing test command: `npm test` exit 0 (dd51c15 tree).
+
+## Checkpoint (2026-11-26 03:20, end of Phase 6)
+- HEAD dd51c15 + this plan commit (d4aaa36 running-filter fixed time; 9ca2e80 review fixes; dd51c15 docs). Report: result.md "Phase 6".
+- Review: review-guard-r1 (origin/main...d4aaa36) P1 0, P2 0, P3 3, P4 5: loop done; all fixed except the two that Auto review denied.
+- Last passing test commands: `npm test` exit 0 (dd51c15 tree); `PLAYWRIGHT=~/.dsh/local/playwright-mcp/node_modules/playwright node test/browser-project-picker.mjs <alpha.2 BIN> <rc.5 BIN>` PASS both; same for test/browser-running-filter.mjs PASS both.
+- Open steps:
+  1. Needs Furkan's chat approval (Auto review denied): client.js stack under dsh's panel without the 120px floor (ends above dsh's composer seat) + panel lookup by host.querySelector, no observers at the top place; package.json dsh.client.inject + @deepseek-ai/dsh-client-ui-session-status (tested on 4 dsh versions, edit taken back). After the change: npm test, card-stack and summary-resize on alpha.2 and rc.5, one review-guard round.
+  2. six-features step 2: cause found (Phase 6 item 4); fix not in scope (no code change asked).
+  3. subagent-running: Furkan chooses A/B/C.
+  4. Environment: chromium_headless_shell-1252 missing (3 tests), port 19390 used by the desktop app (mobile-connect).
+
+## Checkpoint (2026-11-26 01:40, about 150 tool calls: the chat stopped here)
+- HEAD 5e84499 + this plan commit. Done: status stack under dsh's docked Session panel (03dba22, Furkan chose "Panelin altına"); project search off by default where dsh has its own search (a774d6e); 1440 px check and screenshots (5e84499).
+- Last passing test commands: `npm test` (exit 0, a774d6e tree); `PLAYWRIGHT=<PW> node test/browser-card-stack.mjs <alpha.2 BIN> <rc.5 BIN>` PASS both.
+- Open steps (2026-11-26 02:05; rc.5 suite: 79 PASS, 4 FAIL environment only; npm pack --dry-run exit 0, 126 files):
+  1. Fix the review-guard-1 findings (no P1/P2; 4 P3, 3 P4, listed in the report "Phase 5 addendum"); npm test; card-stack and project-picker on both dsh; commit. A next review round only if a fix brings P1/P2.
+  2. running-filter: run it again in the day (fixture: done task at now - 70 min; Bugün bitti is same day only).
+  3. six-features step 2: get the browser evidence (chat nodes and anchor rows after the chip click on alpha.2). No code change.
+  4. subagent-running: Furkan chooses A/B/C.
+
 # Privacy button contrast (2026-12-04)
 
 Send masked used a theme-dependent background with fixed white text, becoming

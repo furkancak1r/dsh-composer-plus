@@ -72,9 +72,13 @@ const fake = createServer((req, res) => {
     const toolMsgs = msgs.slice(msgs.findLastIndex(isOwn) + 1).filter((m) => m.role === 'tool');
     const after = toolMsgs.length > 0;
     const result = after ? textOf(toolMsgs.at(-1).content) : '';
+    // dsh 0.2.3+ keeps a chat's first system message and withdraws a disposed section with a notice (upgrade guide
+    // v0.2.2-rc.5/system-prompt-integrations), so the section text can stay in that message after the switch goes off. The
+    // notice is a later message (a <system-reminder> user message for a model without mid-chat system messages).
+    const retired = all.includes('The earlier instructions from composer-plus:assistant-todos no longer apply.');
     // Project memory's review is a background call after a turn, not a message of the user: "nothing was sent" does not
     // count it (it came at random times and made the check flaky, also on main cd1ff110).
-    if (!/^You keep the long-term memory/.test(system)) calls.push({ newest, system, context, tools, after, result });
+    if (!/^You keep the long-term memory/.test(system)) calls.push({ newest, system, context, tools, after, result, retired });
     if (/Remember: buy milk/.test(newest) && !after) return tool('todo_list_add', { text: 'Buy milk', owner: 'user' });
     if (/Remember: call the bank/.test(newest) && !after) return tool('todo_list_add', { text: 'Call the bank', owner: 'user' });
     if (/^Do this for me: Call the bank$/.test(newest.trim()) && !after) return tool('todo_list_add', { text: 'Call the bank', owner: 'agent' });
@@ -89,7 +93,7 @@ const fake = createServer((req, res) => {
       const bg = (parsed.tools ?? []).find((t) => t.function?.name === 'subagent')?.function?.parameters?.properties?.run_in_background !== undefined;
       return tool('subagent', { description: 'Rome flights', prompt: 'CHILD: find flights to Rome', ...(bg ? { run_in_background: true } : {}) });
     }
-    if (/^CHILD: find flights/.test(newest.trim())) { const wait = () => (gate.open ? say('Flights found: 3 options\nDetails follow') : setTimeout(wait, 200)); return wait(); }
+    if (/^(?:Agent \S+ sent a message: )?CHILD: find flights/.test(newest.trim())) /* dsh 0.2.3+ relays the task as an agent message */ { const wait = () => (gate.open ? say('Flights found: 3 options\nDetails follow') : setTimeout(wait, 200)); return wait(); }
     const fill = [{ text: 'Pay rent', owner: 'user' }, { text: 'Book flights', owner: 'agent' }, { text: 'Call mom', owner: 'user' }, { text: 'Draft the report', owner: 'agent' }];
     if (/^Fill the list$/.test(newest.trim()) && toolMsgs.length < fill.length) return tool('todo_list_add', fill[toolMsgs.length]);
     if (after) return say(`Tool said: ${result.slice(0, 80)}`);
@@ -311,7 +315,7 @@ try {
       const offMark = calls.length; await send('Remember: buy milk');
       await until(async () => calls.length > offMark, 'a call after off');
       const off = calls[offMark];
-      assert.ok(!off.tools.includes('todo_list_add'), 'tools gone'); assert.doesNotMatch(off.system, /Assistant to-do list \(Composer Plus\)/, 'section gone');
+      assert.ok(!off.tools.includes('todo_list_add'), 'tools gone'); if (!off.retired) assert.doesNotMatch(off.system, /Assistant to-do list \(Composer Plus\)/, 'section gone, or dsh withdrew it');
       assert.doesNotMatch(off.context, /Assistant to-do list/, 'context gone');
       await settings(); await sw.click(); await until(async () => (await sw.getAttribute('aria-checked')) === 'true', 'switch on'); await back();
       await assistantRow().click();

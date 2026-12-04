@@ -18,7 +18,7 @@ const { chromium } = require(process.env.PLAYWRIGHT);
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const NAMES = ['acme-web', 'docs-site', 'billing-api', 'weather-cli'];
-const browser = await chromium.launch({ channel: 'chrome' });
+const browser = await chromium.launch({ channel: 'chrome', chromiumSandbox: true });
 try {
   for (const bin of process.argv.slice(2)) {
     const home = await realpath(await mkdtemp(join(tmpdir(), 'dsh-defws-')));
@@ -71,7 +71,8 @@ try {
         await page.locator(`[data-row-key="workspace:${ids[name]}"]`).hover();
         await page.getByRole('button', { name: `New session in ${name}`, exact: true }).click();
       };
-      const pick = async (name) => { await chip.click(); await page.locator('body > [role="menu"]').last().getByRole('menuitem', { name, exact: true }).click(); };
+      // dsh 0.2.3+ gives the new chat's project menu a search box: its popup is then `[data-menu-popup]`, and role="menu" moves to the rows.
+      const pick = async (name) => { await chip.click(); await page.locator('body > [role="menu"], body > [data-menu-popup]').last().getByRole('menuitem', { name, exact: true }).click(); };
       const host = (path, body) => page.evaluate(async ([p, b]) => { const r = await fetch(p, b === undefined ? undefined : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) }); return r.json(); }, [path, body]);
 
       // 1. No choice: the general folder, made and added as a project. Not acme-web (dsh's most recent project).

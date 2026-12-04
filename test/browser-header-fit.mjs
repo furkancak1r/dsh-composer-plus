@@ -176,7 +176,9 @@ try {
       const { version } = JSON.parse(await readFile(join(bin, '../../package.json'), 'utf8'));
       const oldDsh = /^0\.2\.([01]\b|2-(alpha|rc\.1\b))/.test(version); // before 0.2.2-rc.2
       const jobsLabel = oldDsh ? /^\d+ background jobs? running$/ : /^\d+ background jobs?$/;
-      await page.getByRole('button', { name: jobsLabel }).waitFor({ timeout: 20000 });
+      // dsh 0.2.3+ shows subagents and background jobs in its Session panel (upgrade guide session-panel-entries), not in
+      // the header: the header keeps the panel's toggle.
+      await page.getByRole('button', { name: jobsLabel }).or(page.locator('[data-session-panel-section="background-jobs"]')).first().waitFor({ timeout: 20000 });
       await pause(1000);
       const fitOn = (on) => page.evaluate((v) => { for (const st of document.querySelectorAll('style[data-composer-plus-header-fit]')) st.disabled = !v; }, on);
       const at = async (width, name = `w${width}`) => {

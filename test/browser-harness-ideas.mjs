@@ -96,7 +96,7 @@ const shot = async (page, home, name, loc, pad = 12, from = undefined) => {
   console.log(`  shot: assets/features/${name}.webp ${(await stat(out)).size} bytes`);
 };
 
-const browser = await chromium.launch({ channel: 'chrome', headless: true });
+const browser = await chromium.launch({ channel: 'chrome', headless: true, chromiumSandbox: true });
 try {
   for (const bin of process.argv.slice(2)) {
     seen.length = 0; results.clear();

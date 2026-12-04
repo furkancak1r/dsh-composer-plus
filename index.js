@@ -465,7 +465,36 @@ export async function fileDiff(subprocess, cwd, mode, path, signal, commit, opts
 
 /** The file tools whose successful calls count as "written by this chat", and the argument that names the file. */
 const WRITE_TOOLS = { write: 'file_path', edit: 'file_path', str_replace_editor: 'path' };
-/** Changes → This chat: the absolute paths that dsh's file tools (write, edit, str_replace_editor) wrote in this chat, in
+/** Unicode White_Space at the ends of `text`, as dsh-fs-patch trims (JavaScript's trim keeps U+0085 and removes U+FEFF).
+ * A loop, not a regular expression: a long run of inner spaces cannot make it slow. */
+const WHITE = /\p{White_Space}/u;
+function patchTrim(text, start = true) {
+  let a = 0; let b = text.length;
+  while (start && a < b && WHITE.test(text[a])) a += 1;
+  while (b > a && WHITE.test(text[b - 1])) b -= 1;
+  return text.slice(a, b);
+}
+const PATCH_HEADS = ['*** Add File: ', '*** Delete File: ', '*** Update File: '];
+/** The file paths of an `apply_patch` call (dsh 0.2.3-alpha.3 and later turn the tool on by default): each `*** Add File: `,
+ * `*** Delete File: `, `*** Update File: ` path and each `*** Move to: ` path in an Update section, read as dsh-fs-patch
+ * `parsePatch` reads them. Undefined when `input` is not text.
+ * ponytail: header lines only, no full parse. dsh takes one Move to before the first hunk (also after `*** End of File`
+ * lines); this takes every Move to line up to the next file header, and a line that dsh reads as patch content or refuses
+ * as malformed can add a path that dsh never opens (a gate then refuses too much, never too little). */
+export function patchPaths(input) {
+  if (typeof input !== 'string') return undefined;
+  const paths = [];
+  let update = false;
+  for (const raw of input.split(/\r?\n/)) {
+    const line = patchTrim(raw);
+    const head = PATCH_HEADS.find((h) => line.startsWith(h));
+    const move = patchTrim(raw, false);
+    if (head !== undefined) { paths.push(line.slice(head.length)); update = head === '*** Update File: '; }
+    else if (update && move.startsWith('*** Move to: ')) paths.push(move.slice('*** Move to: '.length));
+  }
+  return paths.filter((p) => p !== '');
+}
+/** Changes → This chat: the absolute paths that dsh's file tools (write, edit, str_replace_editor, apply_patch) wrote in this chat, in
  * every turn, from its log: a call counts when its result is not an error. Relative paths resolve against the chat's
  * folder at that time (`working-directory/change`). ponytail: shell commands are not counted (their paths are unknown);
  * the Uncommitted view shows those. At most MAX_FILES paths, the newest kept. */
@@ -480,24 +509,26 @@ export function chatWrites(events, cwd) {
 export function writeCalls(events, cwd, from = 0) {
   let dir = cwd;
   let request;
-  const calls = new Map(); // callId → { file, seq, time, request }
+  const calls = new Map(); // callId → [{ file, seq, time, request }] (apply_patch: one per file)
   const out = [];
   for (const [i, e] of events.entries()) {
     if (e.type === 'working-directory/change' && typeof e.data?.cwd === 'string' && isAbsolute(e.data.cwd)) dir = e.data.cwd;
     if (i < from) continue;
     if (e.type === 'user/message' && e.data?.source?.kind === 'user') request = e.seq;
-    else if (e.type === 'tool/call' && Object.hasOwn(WRITE_TOOLS, e.data?.name)) {
+    else if (e.type === 'tool/call' && (Object.hasOwn(WRITE_TOOLS, e.data?.name) || e.data?.name === 'apply_patch')) {
       let args = e.data.arguments;
       if (typeof args === 'string') { try { args = JSON.parse(args); } catch { args = undefined; } }
-      const file = args?.[WRITE_TOOLS[e.data.name]];
       if (e.data.name === 'str_replace_editor' && args?.command === 'view') continue;
-      if (isText(file, 4096) && typeof dir === 'string') calls.set(e.data.callId, { file: resolve(dir, file), seq: e.seq, time: e.time, request });
+      // ponytail: a patch whose result is not an error counts each of its files, also one operation that failed alone.
+      const files = e.data.name === 'apply_patch' ? patchPaths(args?.input) ?? [] : [args?.[WRITE_TOOLS[e.data.name]]];
+      const found = typeof dir === 'string' ? files.filter((f) => isText(f, 4096)).map((f) => ({ file: resolve(dir, f), seq: e.seq, time: e.time, request })) : [];
+      if (found.length > 0) calls.set(e.data.callId, found);
     } else if (e.type === 'tool/result') {
       const callId = e.data?.message?.source?.callId;
       const call = calls.get(callId);
       if (call === undefined) continue;
       calls.delete(callId);
-      if (e.data.message.isError !== true) out.push(call);
+      if (e.data.message.isError !== true) out.push(...call);
     }
   }
   return out;
@@ -877,6 +908,24 @@ export function unreadStore(file) {
     /** Resolves when every change so far is on disk. */
     flush: () => queue,
   };
+}
+
+/** dsh's login URL (launch token) on loopback, for Tether's gateway and Remote computers. dsh 0.2.3 (upgrade guide
+ * v0.2.2-rc.2/connection-page-peer; 0.2.2-rc.5 still has the old method) moved it out of Connection: the token plugin
+ * adds it to `webserver/entry-url`, which dsh emits with the WebServer as `this`. Older dsh: `ctx.connection.authenticatedUrl`. */
+export function dshLoginUrl(ctx, webCtx) {
+  const base = `http://127.0.0.1:${webCtx.webServer.port}`;
+  if (typeof ctx.connection?.authenticatedUrl === 'function') return ctx.connection.authenticatedUrl(base);
+  const entries = [], root = new URL(`${base}/`);
+  webCtx.emit(webCtx.webServer, 'webserver/entry-url', root.href, entries);
+  // The same rule as dsh's own reader (dsh-client-remote-connection tokenLoginUrl): same origin and path, one non-empty token.
+  const url = entries.map((e) => e?.url).find((u) => {
+    if (typeof u !== 'string' || !URL.canParse(u)) return false;
+    const { origin, pathname, searchParams } = new URL(u);
+    return origin === root.origin && pathname === root.pathname && searchParams.getAll('token').length === 1 && Boolean(searchParams.get('token'));
+  });
+  if (url === undefined) throw new Error('no dsh login URL');
+  return url;
 }
 
 /** Mobile connect: one gateway at a time. Start and stop calls run in order, so a fast toggle never leaves two gateways or a
@@ -2356,9 +2405,10 @@ export function apply(ctx, config) {
     return { chat: isText(chat, 4096) ? chat : undefined, project: projectOf(cwd, list), ...damon };
   };
   ctx.inject?.(['webServer'], (webCtx) => {
+    const upstreamUrl = () => dshLoginUrl(ctx, webCtx);
     const gateway = mobileGateway({
       dir: process.env.DSH_MOBILE_DIR || join(home, 'storages', 'dsh-composer-plus', 'mobile'),
-      upstreamUrl: () => ctx.connection.authenticatedUrl(`http://127.0.0.1:${webCtx.webServer.port}`),
+      upstreamUrl,
       about: chatAbout,
       lang: () => reportedLanguage(home),
     });
@@ -2367,13 +2417,13 @@ export function apply(ctx, config) {
       mobileRead.then(() => { if (mobileOn && mobile === gateway) gateway.start(); });
       return () => { if (mobile === gateway) mobile = undefined; gateway.close(); };
     }, 'dsh-composer-plus: mobile connect');
-    startComputers(webCtx);
+    startComputers(webCtx, upstreamUrl);
   });
-  function startComputers(webCtx) {
+  function startComputers(webCtx, upstreamUrl) {
     const service = computersService({
       file: join(home, 'storages', 'dsh-composer-plus', 'computers.json'),
       dir: process.env.DSH_COMPUTERS_DIR || join(home, 'storages', 'dsh-composer-plus', 'computers'),
-      upstreamUrl: () => ctx.connection.authenticatedUrl(`http://127.0.0.1:${webCtx.webServer.port}`),
+      upstreamUrl,
       macName: macName(),
       port: Number(process.env.DSH_COMPUTERS_PORT || 19392),
       pageOrigins: () => [`${webCtx.webServer.protocol === 'https:' ? 'https' : 'http'}://127.0.0.1:${webCtx.webServer.port}`],
@@ -5232,6 +5282,12 @@ export async function protectedHit(patterns, name, args, cwd) {
   }
   return undefined;
 }
+/** The [tool, arguments] pairs that the file checks read for one tool call: `apply_patch` gives one `write` pair for each
+ * path of its patch (`[]` when the patch names no path); any other tool gives its own name and arguments, unchanged. */
+export function toolFiles(name, args) {
+  if (name === 'apply_patch') return (patchPaths(args?.input) ?? []).map((file_path) => ['write', { file_path }]);
+  return [[name, args]];
+}
 export function installProtectedFiles(ctx, home, file = join(home, 'storages', 'dsh-composer-plus', 'protected-files.json')) {
   const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
   const store = protectedStore(file);
@@ -5244,13 +5300,14 @@ export function installProtectedFiles(ctx, home, file = join(home, 'storages', '
     await read;
     if (!settings.on || settings.patterns.length === 0) return decision;
     const name = exec.name;
-    if (PROTECT_READS[name] === undefined && PROTECT_WRITES[name] === undefined && name !== 'str_replace_editor') return decision;
+    if (PROTECT_READS[name] === undefined && PROTECT_WRITES[name] === undefined && name !== 'str_replace_editor' && name !== 'apply_patch') return decision;
     const session = exec.agent?.session;
     const wd = get('workingDirectory');
     let cwd;
     try { cwd = wd?.get?.(session); } catch { cwd = undefined; }
     cwd ??= session?.header?.cwd;
-    const hit = await protectedHit(settings.patterns, name, argsOf(exec.arguments), cwd);
+    let hit;
+    for (const [tool, args] of toolFiles(name, argsOf(exec.arguments))) if ((hit = await protectedHit(settings.patterns, tool, args, cwd)) !== undefined) break;
     if (hit === undefined) return decision;
     return { kind: 'deny', reason: `Protected file: ${hit.path} matches "${hit.pattern}" in Composer Plus → Protected files. Do not read or change this file with another tool or command. If the task needs it, ask the user.` };
   });
@@ -9487,11 +9544,11 @@ export function installSecrets(ctx, home, dir = join(home, 'storages', 'dsh-comp
   ctx.on('tools/pre-execute', async (exec, next) => {
     const decision = await next();
     if (decision?.kind !== 'allow' && decision?.kind !== 'ask') return decision;
-    const name = exec.name;
-    let key = PROTECT_READS[name] ?? PROTECT_WRITES[name];
-    if (name === 'str_replace_editor') key = 'path';
-    const raw = key === undefined ? undefined : argsOf(exec.arguments)?.[key];
-    if (typeof raw !== 'string' || raw === '') return decision;
+    const raws = toolFiles(exec.name, argsOf(exec.arguments)).map(([name, args]) => {
+      const key = name === 'str_replace_editor' ? 'path' : PROTECT_READS[name] ?? PROTECT_WRITES[name];
+      return key === undefined ? undefined : args?.[key];
+    }).filter((raw) => typeof raw === 'string' && raw !== '');
+    if (raws.length === 0) return decision;
     const session = exec.agent?.session;
     let cwd;
     try { cwd = get('workingDirectory')?.get?.(session); } catch { cwd = undefined; }
@@ -9499,9 +9556,10 @@ export function installSecrets(ctx, home, dir = join(home, 'storages', 'dsh-comp
     if (typeof cwd !== 'string' || !isAbsolute(cwd)) return decision;
     let root = folder;
     try { root = await realpath(folder); } catch { /* not made yet: nothing to read */ }
-    const real = await toolTarget(cwd, raw);
     const inside = (p) => p !== undefined && relativeInside(root, p) !== undefined;
-    if (!inside(real) && !inside(resolve(cwd, raw))) return decision;
+    let hit = false;
+    for (const raw of raws) if ((hit = inside(resolve(cwd, raw)) || inside(await toolTarget(cwd, raw)))) break;
+    if (!hit) return decision;
     return { kind: 'deny', reason: 'This file holds a secret from Composer Plus → Secret input. Use it only as input in a shell command; do not open it with a file tool.' };
   });
   // A chat's files go when its turn ends (any end: done, stopped, failed).
@@ -13136,14 +13194,19 @@ export function installDelegatedGuards(ctx, delegated, taskPrompt = () => false,
     return undefined;
   };
   const cwdOf = (session) => { let cwd; try { cwd = get('workingDirectory')?.get?.(session); } catch { cwd = undefined; } return cwd ?? session?.header?.cwd; };
-  /** The file that a call changes: the path argument of write, edit and str_replace_editor (not its view). */
-  const fileOf = (name, args) => (PROTECT_WRITES[name] !== undefined ? args?.[PROTECT_WRITES[name]] : name === 'str_replace_editor' && args?.command !== 'view' ? args?.path : undefined);
+  /** The files that a call changes: the path argument of write, edit and str_replace_editor (not its view), and each path
+   * of an apply_patch patch (toolFiles). */
+  const filesOf = (name, args) => toolFiles(name, args)
+    .map(([n, a]) => (PROTECT_WRITES[n] !== undefined ? a?.[PROTECT_WRITES[n]] : n === 'str_replace_editor' && a?.command !== 'view' ? a?.path : undefined))
+    .filter((raw) => typeof raw === 'string' && raw !== '');
   const where = async (cwd, raw) => {
     const path = raw === '~' || raw.startsWith('~/') ? `${homedir()}${raw.slice(1)}` : raw;
     if (!isAbsolute(path) && (typeof cwd !== 'string' || !isAbsolute(cwd))) return undefined;
     return (isAbsolute(cwd ?? '') ? await toolTarget(cwd, path) : undefined) ?? resolve(cwd ?? '/', path);
   };
-  const calls = new Map(); // chat id → callId → {cwd, raw, root} of the file changes of a guarded chat that wait for a result
+  // chat id → callId → {root, files: [{cwd, raw}]} of the file changes of a guarded chat that wait for a result (each
+  // path of an apply_patch patch is one file).
+  const calls = new Map();
   // root id (scopeOf) → [{cwd, raw}] of the files whose change Auto review denied in that tree (the delegated chat or the
   // assistant chat and all its subagents) since the root's newest prompt. Separate review P3-4: the lock of the root
   // covers every chat of the tree, so a parent or a sibling cannot change a file that its subagent was denied (and the
@@ -13159,16 +13222,17 @@ export function installDelegatedGuards(ctx, delegated, taskPrompt = () => false,
     // Only a prompt of the root itself opens the lock of its tree (locks has root ids only).
     if (event.type === 'user/message' && typedPrompt(d) && (humanPrompt(d.source) || taskPrompt(session, d.source.rpcId))) { locks.delete(id); calls.delete(id); return; }
     if (event.type === 'tool/call') {
-      const raw = fileOf(d?.name, argsOf(d?.arguments));
-      const scope = typeof raw === 'string' && raw !== '' ? scopeOf(session) : undefined;
+      const raws = filesOf(d?.name, argsOf(d?.arguments));
+      const scope = raws.length > 0 ? scopeOf(session) : undefined;
       if (scope === undefined) return;
       if (!calls.has(id)) calls.set(id, new Map());
-      calls.get(id).set(d.callId, { cwd: cwdOf(session), raw, root: scope.root });
+      const cwd = cwdOf(session);
+      calls.get(id).set(d.callId, { root: scope.root, files: raws.map((raw) => ({ cwd, raw })) });
     } else if (event.type === 'tool/result') {
       const callId = d?.message?.source?.callId ?? d?.message?.toolCallId; const call = calls.get(id)?.get(callId);
       if (call === undefined) return;
       calls.get(id).delete(callId);
-      if (AUTO_DENIED.test(textBlocks(d?.message?.content))) locks.set(call.root, [...(locks.get(call.root) ?? []), { cwd: call.cwd, raw: call.raw }].slice(-50));
+      if (AUTO_DENIED.test(textBlocks(d?.message?.content))) locks.set(call.root, [...(locks.get(call.root) ?? []), ...call.files].slice(-50));
     }
   });
   /** True for a delegated turn and for a subagent (also a nested one) of a chat whose turn is delegated. */
@@ -13192,8 +13256,8 @@ export function installDelegatedGuards(ctx, delegated, taskPrompt = () => false,
       const from = Number.isSafeInteger(session?.inheritedEventCount) && session.inheritedEventCount > 0 ? session.inheritedEventCount : 0;
       if (secondChange(events, from, exec.callId)) return { kind: 'deny', reason: DELEGATED_ONE_CHANGE };
     }
-    const raw = fileOf(name, args);
-    const watched = DELEGATED_MEMORY_TOOLS.includes(name) || name === 'bash' || name === 'pwsh' || (typeof raw === 'string' && raw !== '' && locks.size > 0);
+    const raws = filesOf(name, args);
+    const watched = DELEGATED_MEMORY_TOOLS.includes(name) || name === 'bash' || name === 'pwsh' || (raws.length > 0 && locks.size > 0);
     const scope = watched ? scopeOf(session) : undefined;
     if (scope === undefined) return decision;
     if (DELEGATED_MEMORY_TOOLS.includes(name)) return scope.kind !== 'task' ? decision : { kind: 'deny', reason: `${name} is not available in a chat that ${ASSISTANT_NAME} started or gave a task to: write the state in IMPLEMENTATION_PLAN.md and report it to ${ASSISTANT_NAME}.` };
@@ -13204,9 +13268,11 @@ export function installDelegatedGuards(ctx, delegated, taskPrompt = () => false,
       // The project folder (the header), not the working directory: a chat that moved into a cache folder is not exempt there (review 2).
       return scratchScript(args?.command, base, session?.header?.cwd, name === 'pwsh') === undefined ? decision : { kind: 'deny', reason: DELEGATED_SCRIPT };
     }
-    const target = await where(cwd, raw);
-    if (target === undefined) return decision;
-    for (const lock of locks.get(scope.root) ?? []) if (await where(lock.cwd, lock.raw) === target) return { kind: 'deny', reason: DELEGATED_LOCK };
+    for (const raw of raws) {
+      const target = await where(cwd, raw);
+      if (target === undefined) continue;
+      for (const lock of locks.get(scope.root) ?? []) if (await where(lock.cwd, lock.raw) === target) return { kind: 'deny', reason: DELEGATED_LOCK };
+    }
     return decision;
   });
   ctx.effect?.(() => () => { calls.clear(); locks.clear(); }, 'dsh-composer-plus: delegated turn guards');

@@ -155,6 +155,12 @@ export async function fakeModel(calls = [], lang = 'tr', { onRequest } = {}) {
       const fresh = damonStep ? /^DEMO-DECISION-NEW (.+)$/.exec(newest.trim()) : null;
       if (fresh !== null) return step === 0 ? tools([['todo_list_add', { text: fresh[1], owner: 'user', options: ['Evet (Önerilen)', 'Gelecek hafta'] }]]) : say('[quiet]');
       if (/^(Karar|Not tamam|Decision|Note done):/.test(newest.trim())) return say('[quiet]');
+      // test/browser-panel-cap.mjs: "DEMO-MANY" starts 20 more tasks that end at once (dsh runs at most 8 at a time), two per
+      // step: a long dsh Session panel. Then it answers with the `onay` block again (Onayla comes back).
+      if (damonStep && newest.trim() === 'DEMO-MANY') {
+        if (step < 20) return tools([0, 1].map((k) => ['subagent', { description: `Ek iş ${step + k + 1}`, prompt: `DEMO-DONE second: task ${step + k + 1}.`, ...bg }]));
+        return say(`${S.ready}\n\n\`\`\`onay\n${S.approval}\n\`\`\`\n`);
+      }
       // A suggestion card's message (step 12): a short reply (the chat after the click shows the message and this reply).
       if (damonStep && /^(Öneri|Suggestion):/.test(newest.trim())) return say(lang === 'en' ? '**Noted.** I will plan this suggestion.' : '**Not aldım.** Bu öneriyi planlıyorum.');
       // Damon reply cards (test/browser-status-canvas.mjs): "DEMO-REPLY-CARD" gets one answer with a bold title, a Senden

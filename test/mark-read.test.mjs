@@ -34,6 +34,16 @@ assert.deepEqual([...ui.completionUnread], ['b1'], 'another project\'s dot stays
 assert.equal(api.markRead(['a1']), false); assert.equal(published, 1, 'nothing to clear: no republish');
 // An unknown dsh: no API, so no item.
 assert.equal(markReadApi({}), undefined); assert.equal(markReadApi({ completionUnread: new Set() }), undefined); assert.equal(markReadApi(undefined), undefined);
+// dsh 0.2.3+: the dot is a Host reading record; the status service's `mark(id, false)` clears it.
+const marks = [];
+const snap = new Map([['a1', { completionUnread: true }], ['a2', { completionUnread: false }], ['b1', { completionUnread: true }]]);
+const api3 = markReadApi({ sessionStatus: { getSnapshot: () => snap, mark: async (id, unread) => { marks.push([id, unread]); } } });
+assert.deepEqual(api3.unreadOf(['a1', 'a2', 'a3']), ['a1']);
+assert.equal(api3.markRead(['a1', 'a2', 'a3']), true); assert.deepEqual(marks, [['a1', false]], 'only a chat with a dot is marked read');
+assert.equal(api3.markRead(['a2']), false); assert.equal(marks.length, 1, 'nothing to clear: no call');
+assert.equal(markReadApi({ get sessionStatus() { throw Error('cannot get property "uiSession.sessionStatus" without inject'); } }), undefined, 'not injected: no item');
+const refused = markReadApi({ sessionStatus: { getSnapshot: () => snap, mark: () => Promise.reject(Error('Reading state is unavailable.')) } });
+assert.equal(refused.markRead(['b1']), true, 'a refused mark (Host records not ready) does not throw');
 
 // 2. The item in an open project menu (the "…" press set the target).
 const items = [{ workspaceId: 'w1', sessionIds: ['b1', 'b2'] }, { workspaceId: 'w2', sessionIds: ['c1'] }];

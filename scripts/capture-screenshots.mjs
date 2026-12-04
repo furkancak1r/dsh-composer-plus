@@ -102,7 +102,7 @@ await writeFile(join(home, 'storages/workspace.json'), JSON.stringify({
 
 const child = spawn(process.execPath, [bin, '--profile', 'web', '--port', '3189', '--no-open'], { cwd: join(home, 'projects', projects[0]), env: { ...process.env, DSH_HOME: home, DEMO_KEY: 'demo', npm_config_cache: join(tmpdir(), 'npm-cache') }, stdio: ['ignore', 'pipe', 'pipe'] });
 let log = ''; child.stdout.on('data', (d) => { log += d; }); child.stderr.on('data', (d) => { log += d; });
-const browser = await chromium.launch({ channel: 'chrome' });
+const browser = await chromium.launch({ channel: 'chrome', chromiumSandbox: true });
 const errors = [];
 try {
   for (let i = 0; i < 160 && !log.match(/http:\/\/[^\s]*token=[^\s]*/); i++) { if (child.exitCode !== null) throw Error(log); await pause(250); }
