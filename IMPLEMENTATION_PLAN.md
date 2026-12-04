@@ -82,7 +82,7 @@ index.js, test/assistant-guards.test.mjs, test/assistant-task-guards.test.mjs, d
   düşünüyorum."), item 15 FAIL, item 16 FAIL, item 17 FAIL, exit 1; assistant-task-guards item 3 FAIL, exit 1.
 - Green: both tests, every item ok, exit 0. Worst case on 270k-325k characters: 1-9 ms.
 
-## State
+## State (2026-12-03; see the newest checkpoint below)
 - Last checkpoint: review 1 P3/P4 fixed; docs regenerated; all checks green (2026-12-03 19:5x).
 - Last passing test command: `npm test` (exit 0) and `node scripts/build-docs.mjs --check` (exit 0).
 - Open: no push, no merge into main, no live copy (not in this task).

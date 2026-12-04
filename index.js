@@ -12606,7 +12606,8 @@ const withoutSelfQuotes = (text) => {
 // ponytail: a noun that ends like such a verb ("kamış gibi duruyor") still gets the note, and a belief with two words
 // between ("olduğunu hâlâ çok düşünüyorum") or without a clause ("bence düşünüyorum") does not. The -DIğInI/-AcAğInI
 // look-behind reads only the ending (review of b3f6900c): a noun in -tık/-dik ("Kodun mantığını düşünüyorum.") and an
-// embedded question ("Ne yapacağımı düşünüyorum.") also get the note. The note is only advice.
+// embedded question ("Ne yapacağımı düşünüyorum.") also get the note, and "şöyle düşünüyorum:" before a plan also gets
+// the note. The note is only advice.
 // Upgrade: a model check of the answer.
 // Error review of 2026-12-02 (2026-12-01: "… yani kullanıcılar hâlâ 30.11 sürümünü kullanıyor olmalı."): the epistemic
 // forms "<verb>-Iyor olmalı", "<verb>-mIş olmalı" and "<verb>-mIş olabilir" (also "olmalıdır"), with a verb of at most 40
@@ -12669,7 +12670,7 @@ const guessText = (raw) => {
  * quote lines and the nested `> >` lines and code blocks of a callout box. A callout box `> [!DETAILS]` is Damon's own text
  * and counts. A text without a guess word returns at once (one pattern test); only a line that has one is cleaned.
  * ponytail: Turkish words with their Turkish letters only ("Sanirim", "Buyuk olasılikla" are not found), and only these
- * words and forms (-Iyor olmalı, -mIş olmalı, -mIş olabilir, "gibi duruyor/görünüyor" after a verb); a guess in another
+ * words and forms (-Iyor olmalı, -mIş olmalı, -mIş olabilir, "gibi duruyor/görünüyor" after "var", "yok" or a verb); a guess in another
  * form ("olabilir" after a noun, "bence") is not found. A 4-space indented code block without a
  * fence counts as text. A ``` line with 4 or more spaces opens a code block also outside a list item (no list context).
  * The check reads lines, not the Markdown tree: a rare form (a lazy continuation line, a fence or a quote inside a

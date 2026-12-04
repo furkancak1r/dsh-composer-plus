@@ -673,7 +673,9 @@ await check('item 13: the guess words "düşünüyorum", "sanıyorum", "tahmin e
     'Bu ekran bir tablo gibi duruyor.', 'Kırmızı bir kutu gibi görünüyor.', 'Bıraktığım gibi duruyor.', 'Eskisi gibi duruyor.',
     // Review of 24eb6a49 (P3): "düşünüyorum" with a noun object or another complement is no belief.
     'Bu konuyu düşünüyorum.', 'Yarınki toplantıyı düşünüyorum.', 'Seçenekleri biraz daha düşünüyorum.', 'Bu konuda düşünüyorum.',
-    'Yeni ekranın düzenini düşünüyorum.', 'Kaydı silmeyi düşünüyorum.'])
+    'Yeni ekranın düzenini düşünüyorum.', 'Kaydı silmeyi düşünüyorum.',
+    // Review of 4df038ca (P3): "diye" needs a left word boundary ("hediye" is no "diye").
+    'Ona bir hediye düşünüyorum.'])
     assert.deepEqual(host.guessWords(text).words, [], `not Damon's guess: ${JSON.stringify(text)}`);
 });
 
