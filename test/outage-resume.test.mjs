@@ -1,7 +1,8 @@
 // Resume after an AIProxy outage (Host half), with fakes only (no real AIProxy, no real dsh):
 // - outageError: AIProxy's 499 request_cancelled and "Connection error." trigger; AIProxy's 429, 500 and 503 upstream_rejected
-//   and 504 upstream_timeout (the provider refused the request or did not answer in time) are 'rejected'; a user stop, a
-//   denied approval and other errors (409, a 500 or 504 with another code, a 499 or 429 with another code) do not.
+//   and 504 upstream_timeout (the provider refused the request or did not answer in time) and 409 session_busy are
+//   'rejected'; a user stop, a denied approval and other errors (another 409 code, a 500 or 504 with another code, a 499
+//   or 429 with another code) do not.
 // - outageWatch: failures within the window are one outage; it waits for a failed health check (or a Connection error)
 //   and then for the settle time of good checks; a 499 while AIProxy stays up continues nothing;
 //   one message per chat per outage, at most perHour per hour; a chat that moved on gets nothing; `left(id, why)` gets
@@ -40,6 +41,9 @@ assert.equal(outageError({ kind: 'error', error: { message: C500, code: 'SERVER'
 assert.equal(outageError({ kind: 'error', error: { message: C504, code: 'SERVER' } }), 'rejected', '504');
 assert.equal(outageError(err('500: {"code":"upstream_rejected","message":"x"}')), 'rejected', '500, the openai-completions form');
 assert.equal(outageError(err('504: {"code":"upstream_timeout","message":"x"}')), 'rejected', '504, the openai-completions form');
+// Live log of 2026-12-04 (09:13): the turn of the Damon chat ended at once; the next turn came 32 minutes later.
+assert.equal(outageError(err('aiproxy API error (409): {"code":"session_busy","message":"Claude sohbetinde başka istek çalışıyor."}')), 'rejected', '409 session_busy');
+assert.equal(outageError(err('409: {"code":"session_busy","message":"x"}')), 'rejected', '409 session_busy, the openai-completions form');
 for (const [reason, why] of [
   [{ kind: 'aborted', reason: { kind: 'user' } }, 'a user stop'],
   [{ kind: 'aborted', reason: { kind: 'disposed' } }, 'dsh quit'],
@@ -54,7 +58,8 @@ for (const [reason, why] of [
   [err('aiproxy API error (502): {"code":"upstream_rejected","message":"x"}'), 'upstream_rejected with 502'],
   [err('aiproxy API error (400): {"code":"upstream_rejected","message":"x"}'), 'upstream_rejected with 400'],
   [err('aiproxy API error (502): {"code":"internal_error","message":"upstream_rejected 429"}'), 'the words in another error'],
-  [err('aiproxy API error (409): {"code":"session_mismatch","message":"x"}'), '409'],
+  [err('aiproxy API error (409): {"code":"session_mismatch","message":"x"}'), 'a 409 with another code'],
+  [err('aiproxy API error (400): {"code":"session_busy","message":"x"}'), 'session_busy with 400'],
   [err('aiproxy API error (499): {"code":"client_gone","message":"x"}'), 'a 499 with another code'],
   [err('aiproxy API error (500): {"code":"internal_error","message":"request_cancelled 499"}'), 'the words in another error'],
   [err('4990: {"code":"request_cancelled"}'), 'another status'],

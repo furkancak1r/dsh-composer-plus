@@ -1000,6 +1000,47 @@ await check('item 12: an onay block that approves running work again', async () 
   assert.deepEqual(notesOf(await step('s-web')), [], 'another chat: no note');
 });
 
+await check('item 19: a denied chat_send or send_message, and a subagent limit', async () => {
+  const SENT = /A denied chat_send or send_message was not delivered; the chat or agent keeps doing its earlier task\. Do not write that its work stopped or did not happen: read its next result first\.$/;
+  const denied = (name, callId) => {
+    push('damon', 'tool/call', { name, callId, arguments: '{}' });
+    push('damon', 'tool/result', result(callId, 'Error: Auto review denied this tool call and it did not run.', true));
+  };
+  // 2026-12-04 12:05: a denied send_message to a running subagent; Damon wrote that the work had not happened.
+  push('damon', 'turn/start', {});
+  denied('send_message', 'g1');
+  assert.match(notesOf(await step('damon', []))[0] ?? '', SENT, 'send_message');
+  denied('chat_send', 'g2');
+  assert.match(notesOf(await step('damon', []))[0] ?? '', SENT, 'chat_send');
+  denied('bash', 'g3');
+  assert.doesNotMatch(notesOf(await step('damon', []))[0] ?? '', /not delivered/, 'another tool: the note is unchanged');
+  push('damon', 'turn/end', { reason: { kind: 'completed' } });
+  // 2026-12-04 15:15-15:23: six calls returned "subagent limit reached" while 8 children ran. One note per turn.
+  const LIMIT = 'Error: subagent limit reached (active child limit: 8); wait for an existing child to finish or complete this work with the current agents';
+  const limited = (name, callId) => {
+    push('damon', 'tool/call', { name, callId, arguments: '{}' });
+    push('damon', 'tool/result', result(callId, LIMIT, true));
+  };
+  push('damon', 'turn/start', {});
+  limited('subagent', 'l1'); limited('send_message', 'l2');
+  const [limit, more] = notesOf(await step('damon', []));
+  assert.equal(more, undefined, 'one note');
+  assert.match(limit ?? '', /Do not call subagent again in this turn until a child finishes: use wait_agent or end the turn, and tell Furkan in one line which work waits\.$/);
+  limited('subagent', 'l3');
+  assert.deepEqual(notesOf(await step('damon', [])), [], 'one note per turn');
+  push('damon', 'turn/end', { reason: { kind: 'completed' } });
+  push('damon', 'turn/start', {});
+  push('damon', 'tool/call', { name: 'bash', callId: 'l4', arguments: '{}' });
+  push('damon', 'tool/result', result('l4', LIMIT, true));
+  assert.deepEqual(notesOf(await step('damon', [])), [], 'another tool: no note');
+  limited('subagent', 'l5');
+  assert.equal(notesOf(await step('damon', [])).length, 1, 'a new turn: a new note');
+  push('s-web', 'turn/start', {});
+  push('s-web', 'tool/call', { name: 'subagent', callId: 'w9', arguments: '{}' });
+  push('s-web', 'tool/result', result('w9', LIMIT, true));
+  assert.deepEqual(notesOf(await step('s-web', [])), [], 'another chat: no note');
+});
+
 for (const [name, state] of checks) console.log(`${name}: ${state}`);
 assert.ok(checks.every(([, state]) => state === 'ok'), 'every item passes');
 console.log('assistant-guards checks passed');

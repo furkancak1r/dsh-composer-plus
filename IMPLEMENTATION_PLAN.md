@@ -1,3 +1,12 @@
+# Error review 2026-12-04 (branch fix/error-review-20261204, base origin/main aaa13581)
+
+Local commit only: no push, no merge into main, no live copy, no release, no DSH restart, no Tether change.
+- G1 done: `outageError` returns 'rejected' for 409 `session_busy` (before the answer starts; no other 409 code, no 400). Evidence: Damon chat 2026-12-04 09:13, 32 minutes without an answer. Test: `test/outage-resume.test.mjs` (red before, green after).
+- G2 done: `deniedNote` adds one sentence when `chat_send` or `send_message` was denied (evidence: 2026-12-04 12:07). Test: item 19 in `test/assistant-guards.test.mjs` (red before, green after).
+- G3 done (about 12 lines, same `session/event` and `agent/pre-step` hooks as the denial note): one note per turn after a `subagent` or `send_message` result that starts with "Error: subagent limit reached" (2026-12-04 15:15-15:23). Test: item 19.
+- Checks: `npm test` exit 0, `node scripts/build-docs.mjs --check` exit 0, `git diff --check` exit 0.
+- Last checkpoint: all three items done and checked; one local commit on the branch.
+
 # Error review of 2026-12-01 (branch fix/error-review-20261201, base origin/main aaa76aad)
 
 Source: Furkan's daily task (2026-11-11): "her günün sonunda hangi hataları yaptın ve nasıl önlenebilirdi kalıcı olarak
