@@ -7684,3 +7684,14 @@ test/browser-assistant-todos.mjs, test/browser-status-refresh.mjs (fake models o
 - Checkpoint: targeted client/host regressions (13 tests), Node 26 full `npm test`, locale/docs generation checks, screenshot check and syntax/diff checks passed. Real isolated DSH 0.2.0-rc.2 and 0.2.1-rc.2 both showed Send unmasked (no Cancel) and delivered the original synthetic email text to the fake model. Only Privacy screenshot changed.
 - Live configuration: existing per-chat exclusions now contain promes and abkant for the configured Damon session; a separate real NER probe preserved both and still masked a synthetic email. No global detector exemptions added.
 - Delivery checkpoint: back up and copy complete runtime files from this local main commit; do not interrupt the active Damon turn for activation. No remote publish.
+
+
+## Release phase 2026-12-04 — 1.36.0
+
+- Objective: publish the four verified local main commits as a minor release (new explicit Send unmasked action and automatic installed-engine selection), then reconcile the Obsidian project record with verified results. Main is clean and four commits ahead of origin/main, with no remote divergence after fetch.
+- Invariants: no history rewriting, provider changes or DSH interruption; release notes translated in all 13 languages; GitHub assets active.txt and installed.txt included; npm published only by the existing trusted-publishing workflow.
+- Ownership: parent package.json, README version references, plan and local installation; release-notes worker only release-notes.json; review worker read-only v1.35.1..HEAD code/tests; Obsidian project note parent only after publication facts are verified.
+- Acceptance/checks: clean review, Node 26 full npm test and docs checks, push main without force, successful GitHub test workflow at exact SHA, GitHub release with matching English notes and both count assets, successful release workflow, exact npm version and GitHub latest verified. Backed-up whole-runtime live copy must MATCH final main. Obsidian update must state actual release/npm/live activation status, never an intended result.
+- Risk/checkpoint: main already contains all requested changes, so no branch merge is needed. Active Damon requests prevent desktop restart; copy is for next application launch. Start with version/notes preparation and read-only review.
+
+- Checkpoint: package version and install notes in all 13 READMEs are 1.36.0; 13-language release-notes validation, generated docs/locales checks, git diff check, npm pack dry-run (133 files; required runtime files included, iOS sources excluded), and final Node 26 npm test passed. Registry exact-version preflight returned 404 for 1.36.0. Code review is still pending; no push/release yet.
