@@ -494,7 +494,7 @@ export function patchPaths(input) {
   }
   return paths.filter((p) => p !== '');
 }
-/** Changes → This chat: the absolute paths that dsh's file tools (write, edit, str_replace_editor) wrote in this chat, in
+/** Changes → This chat: the absolute paths that dsh's file tools (write, edit, str_replace_editor, apply_patch) wrote in this chat, in
  * every turn, from its log: a call counts when its result is not an error. Relative paths resolve against the chat's
  * folder at that time (`working-directory/change`). ponytail: shell commands are not counted (their paths are unknown);
  * the Uncommitted view shows those. At most MAX_FILES paths, the newest kept. */
@@ -13099,14 +13099,17 @@ export function scratchScript(command, base, folder, pwsh = false) {
 export function installDelegatedGuards(ctx, delegated, taskPrompt = () => false) {
   const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
   const cwdOf = (session) => { let cwd; try { cwd = get('workingDirectory')?.get?.(session); } catch { cwd = undefined; } return cwd ?? session?.header?.cwd; };
-  /** The file that a call changes: the path argument of write, edit and str_replace_editor (not its view). */
-  const fileOf = (name, args) => (PROTECT_WRITES[name] !== undefined ? args?.[PROTECT_WRITES[name]] : name === 'str_replace_editor' && args?.command !== 'view' ? args?.path : undefined);
+  /** The files that a call changes: the path argument of write, edit and str_replace_editor (not its view), and each path
+   * of an apply_patch patch (toolFiles). */
+  const filesOf = (name, args) => toolFiles(name, args)
+    .map(([n, a]) => (PROTECT_WRITES[n] !== undefined ? a?.[PROTECT_WRITES[n]] : n === 'str_replace_editor' && a?.command !== 'view' ? a?.path : undefined))
+    .filter((raw) => typeof raw === 'string' && raw !== '');
   const where = async (cwd, raw) => {
     const path = raw === '~' || raw.startsWith('~/') ? `${homedir()}${raw.slice(1)}` : raw;
     if (!isAbsolute(path) && (typeof cwd !== 'string' || !isAbsolute(cwd))) return undefined;
     return (isAbsolute(cwd ?? '') ? await toolTarget(cwd, path) : undefined) ?? resolve(cwd ?? '/', path);
   };
-  const calls = new Map(); // chat id → callId → {cwd, raw} of the file changes of a delegated turn that wait for a result
+  const calls = new Map(); // chat id → callId → [{cwd, raw}] of the file changes of a delegated turn that wait for a result
   // chat id → [{cwd, raw}] of the files whose change Auto review denied since the chat's newest prompt. The way out: the
   // chat's next prompt from the user (humanPrompt) or from the assistant's next chat_send (its approval card, or Auto
   // review in the Auto mode; the assistant relays the user's new approval sentence that names the work). A Composer Plus
@@ -13119,15 +13122,16 @@ export function installDelegatedGuards(ctx, delegated, taskPrompt = () => false)
     // Review 2: a Composer Plus server prompt (the outage resume note) does not open the lock.
     if (event.type === 'user/message' && typedPrompt(d) && (humanPrompt(d.source) || taskPrompt(session, d.source.rpcId))) { locks.delete(id); calls.delete(id); return; }
     if (event.type === 'tool/call') {
-      const raw = fileOf(d?.name, argsOf(d?.arguments));
-      if (typeof raw !== 'string' || raw === '' || !delegated(session)) return;
+      const raws = filesOf(d?.name, argsOf(d?.arguments));
+      if (raws.length === 0 || !delegated(session)) return;
       if (!calls.has(id)) calls.set(id, new Map());
-      calls.get(id).set(d.callId, { cwd: cwdOf(session), raw });
+      const cwd = cwdOf(session);
+      calls.get(id).set(d.callId, raws.map((raw) => ({ cwd, raw })));
     } else if (event.type === 'tool/result') {
       const callId = d?.message?.source?.callId ?? d?.message?.toolCallId; const call = calls.get(id)?.get(callId);
       if (call === undefined) return;
       calls.get(id).delete(callId);
-      if (AUTO_DENIED.test(textBlocks(d?.message?.content))) locks.set(id, [...(locks.get(id) ?? []), call].slice(-50));
+      if (AUTO_DENIED.test(textBlocks(d?.message?.content))) locks.set(id, [...(locks.get(id) ?? []), ...call].slice(-50));
     }
   });
   /** True for a delegated turn and for a subagent (also a nested one) of a chat whose turn is delegated. */
@@ -13151,8 +13155,8 @@ export function installDelegatedGuards(ctx, delegated, taskPrompt = () => false)
       const from = Number.isSafeInteger(session?.inheritedEventCount) && session.inheritedEventCount > 0 ? session.inheritedEventCount : 0;
       if (secondChange(events, from, exec.callId)) return { kind: 'deny', reason: DELEGATED_ONE_CHANGE };
     }
-    const raw = fileOf(name, args);
-    const watched = DELEGATED_MEMORY_TOOLS.includes(name) || name === 'bash' || name === 'pwsh' || (typeof raw === 'string' && raw !== '' && locks.has(session?.id));
+    const raws = filesOf(name, args);
+    const watched = DELEGATED_MEMORY_TOOLS.includes(name) || name === 'bash' || name === 'pwsh' || (raws.length > 0 && locks.has(session?.id));
     if (!watched || !delegated(session)) return decision;
     if (DELEGATED_MEMORY_TOOLS.includes(name)) return { kind: 'deny', reason: `${name} is not available in a chat that ${ASSISTANT_NAME} started or gave a task to: write the state in IMPLEMENTATION_PLAN.md and report it to ${ASSISTANT_NAME}.` };
     const cwd = cwdOf(session);
@@ -13161,9 +13165,11 @@ export function installDelegatedGuards(ctx, delegated, taskPrompt = () => false)
       // The project folder (the header), not the working directory: a chat that moved into a cache folder is not exempt there (review 2).
       return scratchScript(args?.command, base, session?.header?.cwd, name === 'pwsh') === undefined ? decision : { kind: 'deny', reason: DELEGATED_SCRIPT };
     }
-    const target = await where(cwd, raw);
-    if (target === undefined) return decision;
-    for (const lock of locks.get(session.id) ?? []) if (await where(lock.cwd, lock.raw) === target) return { kind: 'deny', reason: DELEGATED_LOCK };
+    for (const raw of raws) {
+      const target = await where(cwd, raw);
+      if (target === undefined) continue;
+      for (const lock of locks.get(session.id) ?? []) if (await where(lock.cwd, lock.raw) === target) return { kind: 'deny', reason: DELEGATED_LOCK };
+    }
     return decision;
   });
   ctx.effect?.(() => () => { calls.clear(); locks.clear(); }, 'dsh-composer-plus: delegated turn guards');

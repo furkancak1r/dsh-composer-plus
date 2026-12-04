@@ -155,6 +155,12 @@ await check('item 2: no second change of a file that Auto review denied in this 
   assert.equal((await edit(web, 'c.txt', 'write')).kind, 'allow', '`..` after a symlinked folder is not repo/c.txt');
   deny(web, 'e5', 'write', { file_path: 'link/../d.txt', content: 'x' });
   assert.equal((await edit(web, join(repo, 'real', 'd.txt'), 'write')).kind, 'deny', '`..` after a symlinked folder: a new file');
+  // Review of 2026-12-04 (P3): a denied apply_patch locks each file of its patch; apply_patch and edit of that file are refused.
+  const patch = (file) => ({ input: `*** Begin Patch\n*** Update File: ${file}\n@@\n-a\n+b\n*** End Patch` });
+  deny(web, 'e6', 'apply_patch', patch('p.txt'));
+  assert.deepEqual(await pre({ name: 'apply_patch', agent: web, arguments: patch(join(repo, 'p.txt')) }), { kind: 'deny', reason: want }, 'apply_patch of a file of a denied patch');
+  assert.equal((await edit(web, 'p.txt')).kind, 'deny', 'edit of a file of a denied patch');
+  assert.equal((await pre({ name: 'apply_patch', agent: web, arguments: patch('q.txt') })).kind, 'allow', 'apply_patch of another file');
   // Rule 10: a fork copies its parent's events (inheritedEventCount); a denial in the copy locks nothing in the fork.
   // The copy is replayed while the fork runs a task turn, so only the inherited-event check keeps it out.
   const fork = newAgent('s-fork', { cwd: repo });

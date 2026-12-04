@@ -2,6 +2,38 @@
 
 Report: /Users/furkancakir/ai-maintenance/dsh-composer-plus/reports/2026-11-25/result.md (Phase 5).
 
+## Eighth chat (2026-12-04, cp-maint-fix5): fixes of the separate review of the merge, then branch push, CI, main
+- Approval (Furkan, Assistant chat, 2026-12-04): "Onaylıyorum (canlı değil): Damon'ın alt ajanları Composer Plus 01.12
+  dalında özellik dosyasındaki Damon özelliğinin bütün dil metinlerini ve kalan review bulgularını düzeltsin; dal
+  kaldırma koruması dalına güncel main'i elle birleştirsin; 01.12, 03.12, bakım ve dal kaldırma koruması dallarında ayrı
+  review bulguları düzeltilsin, testler, plan commit'i, dal push'u ve CI sonrası main'e alıp push etsin". This chat's
+  part: the maintenance branch. Tether code is not changed (no Tether difference from these fixes).
+- Review (separate, on `git diff origin/main...HEAD`, origin/main 311aa7f0, HEAD f70cb47b): P1 0, P2 0, P3 3, P4 3.
+  No P1/P2: all six fixed, tests run, merge without another review round.
+  - P3-1 done: README.md, the 12 README.<id>.md and llms.txt say three browser checks (summary-card clause removed: main
+    deleted test/browser-summary-resize.mjs in 10e05fc7) and that the 70 of 87 run was before the 1.36.0 merge.
+  - P3-2 done: index.js installDelegatedGuards maps apply_patch to its paths with toolFiles (`filesOf`); a denied patch
+    locks each path, and each path of a later apply_patch is checked. Test row in test/assistant-task-guards.test.mjs
+    item 2: red on f70cb47b ("apply_patch of a file of a denied patch"), green after the fix.
+  - P3-3 open step (not done now): the merge c348ee07 replaced the branch's unreleased 1.34.1 user notes in
+    release-notes.json with main's 1.36.0 notes. Carry the text from `git show 69c7b82b:release-notes.json` (version
+    1.34.1) into the next release commit. release-notes.json is not changed here.
+  - P4-4 done: "four" → "three" in the seventh-chat section below.
+  - P4-5 done: 6,576 texts (`node test/locale.test.mjs`: "11 languages × 6576 strings") in README.md, the 12
+    README.<id>.md and docs/features.json language llms; `npm run build:readme` wrote llms.txt.
+  - P4-6 done: the writeCalls/chatWrites doc comment names apply_patch.
+- Last passing test commands (tree of this commit): `npm test` exit 0; `node test/locale.test.mjs` exit 0;
+  `node scripts/build-docs.mjs --check` exit 0 ("docs check passed (15 files)"); `node scripts/build-locales.mjs --check`
+  exit 0.
+- `PLAYWRIGHT=<Mergen playwright 1.58.0> node test/browser-privacy-off.mjs <dsh 0.2.3-alpha.3 bin.js>` (REF origin/main,
+  once, before this commit's plan text): exit 1. The failed assertion is a deepStrictEqual of a list of
+  data-composer-plus attribute names (the test compares the branch run with the origin/main run). Which item differs and
+  why: not verified (only the last 30 lines were read). No code was changed for this result. A second start of the test
+  by mistake was stopped at once (its temp dsh home removed); it gives no result.
+- Open steps: 1) `git fetch origin`, merge origin/main only if it moved (a conflict stops the work for a separate review);
+  2) branch push; 3) branch CI (test.yml runs on every push); 4) fast-forward push of main; 5) main CI. Then no more
+  commits on this branch. Not in scope: live copy, tag, release, npm publish.
+
 ## Seventh chat (2026-12-04, cp-maint-merge): review fixes and main merge (phase 1 of 2)
 - Approval (Furkan, Assistant chat, 2026-12-04 about 11:33): "Onaylıyorum (canlı değil): Composer Plus bakım dalında
   review'ın küçük bulguları düzeltilsin, sürüm notu yeni dsh sürümüne göre güncellensin, main elle birleştirilsin, testler,
@@ -27,8 +59,9 @@ Report: /Users/furkancakir/ai-maintenance/dsh-composer-plus/reports/2026-11-25/r
     (main's 1.36.0). README feature tables, llms.txt and docs/ROUTES.md: only `npm run build:readme`.
 - Last passing test commands (tree c348ee07): `npm test` exit 0; `node test/locale.test.mjs` exit 0;
   `node scripts/build-docs.mjs --check` exit 0 ("docs check passed (15 files)").
-- Still open (not fixed in this chat): the four browser FAILs on dsh 0.2.3-alpha.2/alpha.3 (dismiss-task, remote-copy,
+- Still open (not fixed in this chat): the three browser FAILs on dsh 0.2.3-alpha.2/alpha.3 (dismiss-task, remote-copy,
   six-features; summary-resize is gone with main's deletion of that test and feature). The browser suite did not run.
+  Done in the eighth chat: README.md, the 12 README.<id>.md and llms.txt now name three checks, without the summary card.
 - Open steps: 1) separate review of the merge (Damon); 2) branch push; 3) CI on the pushed branch; 4) merge into main
   and push. The live copy (~/Documents/testdeepseekharness/dsh-composer-history) needs Furkan's "tamam" after a
   screenshot and a separate approval. No version bump, tag, release or npm in this scope.
