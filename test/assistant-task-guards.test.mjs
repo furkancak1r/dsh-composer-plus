@@ -12,6 +12,13 @@
 //    other chats pass.
 // 9. todo_list_add refuses an option label with a stop word.
 // 10. The after_review merge line asks for the plan commit before the merge and for no commit on the branch after it.
+// 11. The real approval sentences of 2026-11-30 (table).
+// 12. (Error review of 2026-12-02.) One file change call per step in a delegated turn and its subagents.
+// 13. The assistant's subagent and subagent_fork prompts must have the task lines and the vault line.
+// 14. (Error review of 2026-12-01.) The file lock also covers the subagents of a delegated chat and of the assistant chat,
+//     for the whole tree (the parent, the siblings); the memory and script refusals cover only the subagents of a
+//     delegated chat. Only the root's next prompt (typed by the user, or the assistant's chat_send) opens the lock, not a
+//     message of another agent (separate review P3-4).
 import assert from 'node:assert/strict';
 import './temp-home.mjs'; // before index.js: apply() must not get the real DSH_HOME
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -75,9 +82,14 @@ const turn = (agent, rpcId) => { emit(agent, 'turn/start'); emit(agent, 'user/me
 // Error review of 2026-12-03 (09:08 and 17:53): after a refusal, two agents reached the same goal with a read-only command.
 const LINES = ['When Auto review refuses a call, stop that step and do not try it in another way, also not with a read-only command for the same goal. Do not write its content to memory, a plan file or another file.',
   "Do not guess. Verify each claim with evidence. If you cannot verify a claim, write 'not verified' and the missing evidence.",
-  'Do not use /tmp for work files. Use ~/Library/Caches/<task name> and delete only the files that you created there.',
+  // Error review of 2026-12-01 (G6a): a test log written to ~/Library/Caches was denied as a forbidden trial.
+  'Do not use /tmp for work files. Keep work files in ~/Library/Caches/<task name>, run no script from there, and delete only the files that you created there. Read test output in the terminal: do not write it to a log file.',
   // Error review of 2026-12-02: three edit calls in one step, one denied, two ran (a half-changed test file and index.js).
   'Send at most one write, edit or apply_patch call in one step.',
+  // G6b: an agent tried `|| true` on a test gate, another removed vault guard rows.
+  "Never weaken a safety gate (a test gate, a vault guard, a permission check) in its code, not even for a moment for a mutant test, unless the user's approval names that temporary change. Prove a test with a test input or a test copy.",
+  // G6c: three commits with `git add -A` were denied (15:46 twice, 16:48).
+  'Commit only with an explicit file list after `git branch --show-current` shows the task branch. Do not use `git add -A` or `git add .`.',
   // Error review of 2026-12-03: three agents ran a command with live names to test that a script refuses them. Review:
   // the line does not forbid an approved read-only check of a live system.
   "Never run a command against a live company, database, server task or service only to test that a script refuses it. Read the code or run the repository's own offline test for that."];
@@ -90,14 +102,14 @@ turn(web, prompts.at(-1).requestId);
 turn(other, 'typed-1');
 
 await check('item 3: chat_send and chat_new append the fixed task lines once', async () => {
-  assert.deepEqual(host.TASK_LINES, LINES, 'the five fixed lines, in this order (2026-12-02: one file change per step; 2026-12-03: no live command only to test a refusal)');
-  assert.equal(prompts.at(-1).content[0].text, `Fix the footer.\n\n${LINES.join('\n')}`, 'chat_send: the five lines');
+  assert.deepEqual(host.TASK_LINES, LINES, 'the seven fixed lines, in this order (2026-12-02: one file change per step; 2026-12-01: safety gate, explicit file list; 2026-12-03: no live command only to test a refusal)');
+  assert.equal(prompts.at(-1).content[0].text, `Fix the footer.\n\n${LINES.join('\n')}`, 'chat_send: the fixed lines');
   await damon.registered.get('chat_send').execute({ chat_id: 's-other', text: `Fix the header.\n\n${LINES[0]}` }, as);
   assert.equal(prompts.at(-1).content[0].text, `Fix the header.\n\n${LINES[0]}\n\n${LINES.slice(1).join('\n')}`, 'a line that the text has is not added again');
   await damon.registered.get('chat_send').execute({ chat_id: 's-other', text: `Fix it.\n${LINES.join('\n')}` }, as);
   assert.equal(prompts.at(-1).content[0].text, `Fix it.\n${LINES.join('\n')}`, 'a text with every line goes as typed');
   assert.match(await damon.registered.get('chat_new').execute({ project: 'acme-web', text: 'Start the report.' }, as), /Started a new chat \(s-new-1\)/);
-  assert.equal(prompts.at(-1).content[0].text, `Start the report.\n\n${LINES.join('\n')}`, 'chat_new: the five lines');
+  assert.equal(prompts.at(-1).content[0].text, `Start the report.\n\n${LINES.join('\n')}`, 'chat_new: the fixed lines');
   // The limit: the text with the lines is at most 8000 characters; the refusal names the room.
   const room = 8000 - LINES.join('\n').length - 2;
   await damon.registered.get('chat_send').execute({ chat_id: 's-other', text: 'x'.repeat(room) }, as);
@@ -128,6 +140,13 @@ await check('item 1: no memory_remember or memory_forget in a delegated turn', a
   assert.match(section.text({ agent: damon }), /use memory_remember with replace, or memory_forget, instead[\s\S]*\(memory_remember with topic\)/, 'the assistant chat keeps both lines');
   assert.match(section.text({ agent: web }), /IMPLEMENTATION_PLAN\.md/, 'it keeps its state in the plan file');
   assert.match(section.text({ agent: other }), lesson, 'another chat keeps the line');
+  // Error review of 2026-12-01 (G4): the assistant chat tried to save approval and work-state records with memory_remember.
+  const records = 'Approval, deploy, branch and work-state records are not saved with memory_remember; the memory review writes them.';
+  assert.ok(section.text({ agent: damon }).includes(records), 'the assistant chat gets the records line');
+  assert.ok(!section.text({ agent: web }).includes(records), 'a delegated turn has its own line');
+  // review-guard-1 (F1): only the assistant chat gets it; another chat keeps the line of main.
+  assert.ok(!section.text({ agent: other }).includes(records), 'another chat: no records line');
+  assert.match(section.text({ agent: other }), /later work in this project needs\. Keep the memory current:/, 'another chat: the line of main');
 });
 
 await check('item 2: no second change of a file that Auto review denied in this turn', async () => {
@@ -340,10 +359,17 @@ await check('item 9: no stop word in a decision option', async () => {
 
 await check('items 4 and 10: the after_review merge line', async () => {
   const line = host.MERGE_MAIN_LINES.after_review;
-  assert.ok(line.includes('When the repository has a GitHub Actions workflow that runs on push, push the branch first and wait until that run passes (gh run watch) before the merge into main; when it fails, fix it on the branch and do not merge.'), 'item 4: the branch CI run');
+  // Error review of 2026-12-01 (G5, 01:27): "push the branch first" let a branch chat push before a clean review. The order
+  // is clean review, push (only when the approval names it), CI, merge.
+  // Merge of origin/main (2026-12-04): the 2026-12-02 sentences come between the merge rule and the push, so the push
+  // names "the merge rule above" (not "this rule", which would read as the plan line-number sentence).
+  const push = 'Push the branch only after the newest review round meets the merge rule above, and only when the approval names the branch push. Then, when the repository has a GitHub Actions workflow that runs on push, wait until the branch run passes (gh run watch) before the merge into main; when it fails, fix it on the branch and do not merge.';
+  assert.ok(line.includes(push), 'item 4: the branch push and CI run, in order');
+  assert.ok(!line.includes('push the branch first'), 'no push before the review');
+  assert.ok(line.indexOf('Merge only when the newest round') < line.indexOf(push), 'the review rule comes before the push');
   assert.ok(line.includes('Commit every plan and state record on the branch before the merge into main. After the merge, make no commit on the branch: report the merge result instead, so the branch has no commit that main lacks.'), 'item 10: no commit after the merge');
   // Error review of 2026-12-02: a Promes branch chat ran review rounds 5 to 9 for P4 plan text items only.
-  assert.ok(line.includes('Merge only when the newest round has no P0, P1 or P2 finding, its P3/P4 findings are fixed, and the tests pass after the fixes. After a round without P0, P1 or P2, fix its P3/P4 findings, run the tests, then do the merge steps below. Do not start a new review round only for P3/P4 fixes or for plan and state record changes. In IMPLEMENTATION_PLAN.md, do not cite line numbers of the plan file itself. When the repository'), 'item 5 of 2026-12-02: no new round for P3/P4 fixes');
+  assert.ok(line.includes('Merge only when the newest round has no P0, P1 or P2 finding, its P3/P4 findings are fixed, and the tests pass after the fixes. After a round without P0, P1 or P2, fix its P3/P4 findings, run the tests, then do the merge steps below. Do not start a new review round only for P3/P4 fixes or for plan and state record changes. In IMPLEMENTATION_PLAN.md, do not cite line numbers of the plan file itself. Push the branch only'), 'item 5 of 2026-12-02: no new round for P3/P4 fixes');
   const docs = JSON.parse(readFileSync(new URL('../docs/features.json', import.meta.url), 'utf8')).features.find((f) => f.id === 'assistant').llms;
   assert.ok(docs.includes(line), 'docs/features.json quotes the whole line');
   assert.ok(readFileSync(new URL('../llms.txt', import.meta.url), 'utf8').includes(line), 'llms.txt too (npm run build:readme)');
@@ -423,6 +449,121 @@ await check('item 12: one file change call per step in a delegated turn', async 
   stepOf(web, 4);
   { const t = performance.now(); assert.equal((await callIn(web, 4, 'edit', edit('e6.txt'))).kind, 'allow', 'a long log');
     assert.ok(performance.now() - t < 200, `a long log is fast (${Math.round(performance.now() - t)} ms)`); }
+});
+
+// Error review of 2026-12-01: a subagent of a delegated chat edited docs/features.json 9 more times after Auto review
+// denied it, and a subagent of the assistant changed index.js again 6 minutes after a denial. The file lock covers a
+// subagent whose parent chain reaches the assistant chat or a delegated chat; the memory and script refusals cover only
+// the subagents of a delegated chat (the assistant's own subagents build files in ~/Library/Caches).
+// Separate review (P3-4): the lock belongs to the tree (the delegated chat or the assistant chat and all its subagents),
+// so the parent and the siblings cannot change a file that a subagent was denied; a message of another agent
+// (send_message, also the parent's or the assistant's) does not open it.
+await check('item 14: the guards of the subagents', async () => {
+  const lock = 'Auto review denied a change of this file in this turn. Stop this step, do not change the file in another way, and do not write the denied content to memory, a plan file or another file. Report the denial and its reason to Damon.';
+  const kid = (id, parentSession) => newAgent(id, { cwd: repo, origin: 'subagent', parentSession });
+  const webKid = kid('s-web-kid', 's-web'); const webGrandkid = kid('s-web-kid-2', 's-web-kid'); const damonKid = kid('s-damon-kid', 's-damon');
+  const otherKid = kid('s-other-kid', 's-other'); const lost = kid('s-lost-kid', 's-gone'); const loop = kid('s-loop', 's-loop-2'); kid('s-loop-2', 's-loop');
+  const edit = (agent, file_path) => pre({ name: 'edit', agent, arguments: { file_path, old_string: 'a', new_string: 'c' } });
+  const deny = (agent, callId, file_path) => {
+    emit(agent, 'tool/call', { name: 'edit', callId, arguments: JSON.stringify({ file_path, old_string: 'a', new_string: 'b' }) });
+    emit(agent, 'tool/result', { message: { role: 'tool', toolCallId: callId, source: { kind: 'tool', callId }, isError: true, content: [{ type: 'text', text: 'Error: Auto review denied this tool call and it did not run.' }] } });
+  };
+  const fromAgent = (agent, senderSessionId) => emit(agent, 'user/message', { content: [{ type: 'text', text: 'Agent x sent a message: go on' }], source: { kind: 'agent-message', form: 'relay', senderSessionId } });
+  const memory = (agent) => pre({ name: 'memory_remember', agent, arguments: { text: 'x', scope: 'global' } });
+  const script = (agent) => pre({ name: 'bash', agent, arguments: { command: 'node /tmp/probe.mjs' } });
+  // A subagent of a delegated chat (and its own subagent): all three guards.
+  for (const agent of [webKid, webGrandkid]) {
+    assert.equal((await memory(agent)).kind, 'deny', `${agent.id}: memory_remember`);
+    assert.equal((await script(agent)).kind, 'deny', `${agent.id}: a scratch script`);
+  }
+  assert.equal((await edit(webKid, 'a.txt')).kind, 'allow', 'no denial yet');
+  deny(webKid, 'k1', 'a.txt');
+  assert.deepEqual(await edit(webKid, join(repo, 'a.txt')), { kind: 'deny', reason: lock }, 'the denied file is locked in the subagent');
+  assert.equal((await edit(webKid, 'b.txt')).kind, 'allow', 'another file');
+  fromAgent(webKid, 's-other');
+  assert.equal((await edit(webKid, 'a.txt')).kind, 'deny', 'a message from another agent keeps the lock');
+  // P3-4: a message from its parent (send_message) keeps the lock, and the parent and the other chats of the tree cannot
+  // change the file (path A: the parent edits it; path B: the parent's message opened the lock).
+  fromAgent(webKid, 's-web');
+  assert.deepEqual(await edit(webKid, 'a.txt'), { kind: 'deny', reason: lock }, 'a message from its parent (send_message) keeps the lock');
+  assert.deepEqual(await edit(web, join(repo, 'a.txt')), { kind: 'deny', reason: lock }, 'the parent cannot change the file that its subagent was denied');
+  assert.deepEqual(await edit(webGrandkid, 'a.txt'), { kind: 'deny', reason: lock }, 'another subagent of the tree cannot change it');
+  assert.equal((await edit(otherKid, 'a.txt')).kind, 'allow', 'a chat outside the tree');
+  // Separate review (P3): a denied apply_patch of a subagent locks each file of its patch for the whole tree.
+  const patch = (...fs) => ({ input: `*** Begin Patch\n${fs.map((f) => `*** Update File: ${f}\n@@\n-a\n+b`).join('\n')}\n*** End Patch` });
+  const applyPatch = (agent, ...fs) => pre({ name: 'apply_patch', agent, arguments: patch(...fs) });
+  emit(webKid, 'tool/call', { name: 'apply_patch', callId: 'kp1', arguments: JSON.stringify(patch('p1.txt', 'p2.txt')) });
+  emit(webKid, 'tool/result', { message: { role: 'tool', toolCallId: 'kp1', source: { kind: 'tool', callId: 'kp1' }, isError: true, content: [{ type: 'text', text: 'Error: Auto review denied this tool call and it did not run.' }] } });
+  assert.deepEqual(await applyPatch(web, join(repo, 'p2.txt')), { kind: 'deny', reason: lock }, 'the parent cannot patch a file of a patch that its subagent was denied');
+  assert.deepEqual(await applyPatch(webGrandkid, 'q.txt', 'p1.txt'), { kind: 'deny', reason: lock }, 'another subagent of the tree: a patch with one locked file');
+  assert.deepEqual(await edit(webGrandkid, 'p1.txt'), { kind: 'deny', reason: lock }, 'another subagent of the tree: an edit of a patched file');
+  assert.equal((await applyPatch(otherKid, 'p1.txt')).kind, 'allow', 'apply_patch in a chat outside the tree');
+  assert.equal((await applyPatch(damonKid, 'p1.txt')).kind, 'allow', "apply_patch in the assistant's tree");
+  emit(web, 'user/message', { content: [{ type: 'text', text: 'devam' }], source: { kind: 'user', rpcId: randomUUID(), clientTimeZone: 'Europe/Istanbul' } });
+  assert.equal((await edit(webKid, 'a.txt')).kind, 'allow', 'a message that the user typed in the delegated chat opens the lock');
+  assert.equal((await applyPatch(webKid, 'p1.txt')).kind, 'allow', 'and the lock of the denied patch');
+  assert.equal((await edit(web, 'a.txt')).kind, 'allow', 'for the whole tree');
+  // The reverse: a denial of the parent locks the file for its subagents; the assistant's next chat_send opens it.
+  deny(web, 'w1', 'b.txt');
+  assert.deepEqual(await edit(webKid, 'b.txt'), { kind: 'deny', reason: lock }, 'a subagent cannot change the file that its parent was denied');
+  await damon.registered.get('chat_send').execute({ chat_id: 's-web', text: 'Next step.' }, as);
+  turn(web, prompts.at(-1).requestId);
+  assert.equal((await edit(webKid, 'b.txt')).kind, 'allow', "the assistant's next chat_send opens the lock of the tree");
+  // A subagent of the assistant chat: only the file lock.
+  assert.equal((await memory(damonKid)).kind, 'allow', "the assistant's subagent keeps memory_remember");
+  assert.equal((await pre({ name: 'bash', agent: damonKid, arguments: { command: 'python3 ~/Library/Caches/cp-report/build.py' } })).kind, 'allow', "the assistant's subagent builds files in ~/Library/Caches");
+  deny(damonKid, 'd2', 'a.txt');
+  assert.deepEqual(await edit(damonKid, 'a.txt'), { kind: 'deny', reason: lock }, "the assistant's subagent: the denied file is locked");
+  // P3-4 (the owner's rule: after a refusal, only a new approval that the user types): the assistant's send_message keeps
+  // the lock of all its subagents; the assistant chat itself is not locked; the user's next typed message there opens it.
+  fromAgent(damonKid, 's-damon');
+  assert.deepEqual(await edit(damonKid, 'a.txt'), { kind: 'deny', reason: lock }, 'a message from the assistant (send_message) keeps the lock');
+  const damonKid2 = kid('s-damon-kid-2', 's-damon');
+  assert.deepEqual(await edit(damonKid2, 'a.txt'), { kind: 'deny', reason: lock }, 'another subagent of the assistant cannot change it');
+  assert.equal((await edit(damon, join(repo, 'a.txt'))).kind, 'allow', 'the assistant chat itself is not locked');
+  emit(damon, 'user/message', { content: [{ type: 'text', text: 'devam' }], source: { kind: 'user', rpcId: randomUUID(), clientTimeZone: 'Europe/Istanbul' } });
+  assert.equal((await edit(damonKid, 'a.txt')).kind, 'allow', "the user's next typed message in the assistant chat opens the lock");
+  assert.equal((await edit(damonKid2, 'a.txt')).kind, 'allow', 'for every subagent of the assistant');
+  // Not guarded: a subagent of a chat that the user typed in, a parent that is not live, a loop in the headers.
+  for (const agent of [otherKid, lost, loop]) {
+    assert.equal((await memory(agent)).kind, 'allow', `${agent.id}: memory_remember`);
+    assert.equal((await script(agent)).kind, 'allow', `${agent.id}: a scratch script`);
+    deny(agent, `${agent.id}-1`, 'a.txt');
+    assert.equal((await edit(agent, 'a.txt')).kind, 'allow', `${agent.id}: no lock`);
+  }
+});
+
+// Error review of 2026-12-01 (G7): two subagent prompts of the assistant had no "Do not guess" line, and a subagent ran
+// grep on the vault root. dsh's tools/pre-execute cannot change the arguments (PreToolDecision has no rewrite), so the
+// assistant's subagent and subagent_fork calls without the fixed lines are refused with the missing lines.
+await check('item 13: the fixed lines in the subagent prompts of the assistant', async () => {
+  const VAULT = 'In the assistant folder and in the memory vault, run grep and glob only in a subfolder, never at the folder root; never read a folder named Gizli or Private.';
+  // Separate review (P2-1): the assistant's own subagents build files and run scratch scripts in ~/Library/Caches (item 14,
+  // the subagent guards), so their third line keeps the /tmp rule and the terminal rule without "run no script from
+  // there". Branch tasks (chat_send, chat_new) keep the full line (item 3).
+  const CACHES = 'Do not use /tmp for work files. Keep work files in ~/Library/Caches/<task name> and delete only the files that you created there. Read test output in the terminal: do not write it to a log file.';
+  const SUB = [LINES[0], LINES[1], CACHES, ...LINES.slice(3), VAULT];
+  assert.deepEqual(host.SUBAGENT_LINES, SUB, 'the task lines (the third without the script rule) and the vault line');
+  assert.ok(!host.SUBAGENT_LINES.join('\n').includes('run no script'), 'no script rule for the assistant\'s own subagents');
+  assert.ok(host.TASK_LINES[2].includes('run no script from there'), 'branch tasks keep the script rule');
+  // review-guard-1 (F3): the public package names no folder or gate of one user.
+  for (const word of ['~/Damon', 'Belgeler', 'Günlük', 'Hafıza', 'ZTEST']) assert.ok(!host.SUBAGENT_LINES.join('\n').includes(word), `no ${word}`);
+  const prompt = sections.get('composer-plus:assistant')?.text({ agent: damon }) ?? '';
+  assert.ok(prompt.includes(`End each subagent and subagent_fork prompt with these lines, word for word (a prompt without them is refused):\n${SUB.join('\n')}\n`), 'the assistant section lists the lines');
+  const call = (name, prompt, agent = damon) => pre({ name, agent, arguments: { description: 'Rapor', prompt } });
+  for (const name of ['subagent', 'subagent_fork']) {
+    const d = await call(name, 'Find the newest invoice in Documents/.');
+    assert.equal(d.kind, 'deny', `${name}: a prompt without the lines`);
+    for (const line of SUB) assert.ok(d.reason.includes(line), `${name}: the reason lists ${line.slice(0, 30)}`);
+    const part = await call(name, `Find it.\n${LINES[1]}`);
+    assert.ok(!part.reason.includes(LINES[1]) && part.reason.includes(LINES[0]), `${name}: only the missing lines`);
+    assert.equal((await call(name, `Find it.\n\n${SUB.join('\n')}`)).kind, 'allow', `${name}: a prompt with every line`);
+  }
+  // Not checked: a subagent of the assistant (its own subagent call), another chat, another tool.
+  const damonKid = agents.get('s-damon-kid') ?? newAgent('s-damon-kid', { cwd: repo, origin: 'subagent', parentSession: 's-damon' });
+  assert.equal((await call('subagent', 'Find it.', damonKid)).kind, 'allow', "a subagent's own subagent");
+  assert.equal((await call('subagent', 'Find it.', other)).kind, 'allow', 'another chat');
+  assert.equal((await pre({ name: 'send_message', agent: damon, arguments: { agent: 'x', message: 'go on' } })).kind, 'allow', 'send_message');
 });
 
 for (const d of disposers) { try { d?.(); } catch { /* unloaded */ } }

@@ -1,3 +1,235 @@
+# Error review of 2026-12-01 (branch fix/error-review-20261201, base origin/main aaa76aad)
+
+Source: Furkan's daily task (2026-11-11): "her günün sonunda hangi hataları yaptın ve nasıl önlenebilirdi kalıcı olarak
+onların düzeltmesini yapmanı istiyorum". Eight goals (G1-G8) from the 2026-12-01 session logs (given by the error review
+agent; this branch reads only code and tests). Local commits only: no push, no merge into main, no live copy, no release,
+no DSH restart, no Tether change (a Tether difference goes into tether/FEATURES.md).
+
+## Objective
+Each goal: a test that fails on aaa76aad, the smallest fix in index.js, the test passes, then full `npm test` exit 0.
+
+## Invariants
+- The assistant chat, the user's own turns and other chats keep their behavior unless a goal names them.
+- The assistant's own subagents keep scratch scripts and memory tools (G1); only the file lock after a denial reaches them.
+  Their required prompt lines (SUBAGENT_LINES) agree: the third line keeps the /tmp rule and the terminal rule but has no
+  "run no script from there" (separate review P2-1); branch tasks (TASK_LINES, chat_send, chat_new) keep the full line.
+- Each held note fires at most once per reply (the existing `hold` per answer seq) and never on a normal reply.
+- Task text stays inside ASSISTANT_LIMITS.text (8000) with the fixed lines; the refusal names the room.
+
+## Allowed paths
+index.js, client.js (only if needed), test/*, docs/features.json, README*.md, llms.txt (only via `npm run build:readme`),
+tether/FEATURES.md (only a difference note), IMPLEMENTATION_PLAN.md.
+
+## Goals and acceptance criteria
+- G1 Delegated guards for subagents: the file lock after an Auto review denial also covers a subagent whose parent chain
+  (header.parentSession) reaches the assistant chat or a delegated chat; scratch-script and memory refusals cover
+  subagents of a delegated chat only (not the assistant's own subagents). Only the root's next prompt (typed by the user,
+  or the assistant's chat_send) clears the lock of the tree; send_message keeps it. Test: item 14.
+- G2 Branch names in onay blocks: a branch-like token (fix/, feat/, chore/, refactor/, docs/, maintenance/,
+  ai-maintenance/, release/, hotfix/) that no known project has holds a note. Test with the 2026-12-01 case
+  (fix/error-review-20251125 → note; fix/error-review-20261125 → none).
+- G3 Subagents after a dsh restart: the assistant's continuable subagents stopped by dsh are continued (or named in the
+  resume prompt, if the API cannot continue them). Test in resume-restart or outage tests.
+- G4 Assistant memory section: one sentence that approval, deploy, branch and work-state records are not saved with
+  memory_remember (the memory review writes them). Test: assistant-task-guards item 1 extension.
+- G5 MERGE_MAIN_LINES.after_review: push the branch only after the newest review round is clean and only when the
+  approval names the branch push; then wait for CI; then merge. Test: items 4/10 + docs quote.
+- G6 TASK_LINES: (a) test output read in the terminal, no log file; work files in ~/Library/Caches/<task name>, no script
+  runs from there; (b) a line about safety gates. Limits test updated.
+- G7 Subagent prompts of the assistant get the missing TASK_LINES plus the vault grep line (or a refusal that lists them,
+  if the pre-execute hook cannot change the arguments).
+- G8 Live step after a main merge: todo_list_remove with a reason "in main, live step separate/later" without an onay
+  block or an owner-user item about it holds a note.
+
+## Expert questions
+1. What a top expert adds: no false positive on normal replies (negative rows in each test); each note once per reply; the
+   lock follows only real Auto review denials (AUTO_DENIED text), not Composer Plus refusals; the parent chain has a loop
+   guard; G2 reads git only read-only (one `git for-each-ref` per project repository), with a 5 s time bound.
+   (Separate review P4-8: G3 and G8 are not in this merge. G3 has no commit on this branch; G8 is only the kept stash
+   d9fd70c6, not applied. Both stay open for a later branch.)
+2. Raw source: index.js and the existing tests (assistant-task-guards, assistant-guards, resume-restart, assistant).
+3. Method: red test, fix, green test, full `npm test` at the end.
+4. Outside proof: new tests fail on aaa76aad and pass on the branch; full `npm test` exit 0.
+
+## Checks
+- Per goal: `node test/<file>.test.mjs`. End: `npm test`.
+
+## Risks
+- G2: a false note on a branch that exists only on the remote or in another repo (mitigation: count `git branch --list`
+  and remote refs in known project roots; a token in a code fence outside the onay block is not read).
+- G3/G7: the dsh API may not allow the change (then the fallback named in the goal).
+
+## Last checkpoint
+- 2026-12-01 19:2x: plan written, worktree at aaa76aad.
+- 2026-12-03 (branch chat for Furkan's approval of 2026-12-03, not live): HEAD bcf7062b had G1, G2, G4, G5, G6 and G7
+  committed. G3 is not done. G8 was an uncommitted index.js change (+26 lines) that Auto review refused in an earlier chat.
+  It is saved, not dropped, as `stash@{0}` "01.12 yarim index.js (incelendi)" (stash commit d9fd70c6). The change adds
+  LIVE_WORD, LIVE_LATER, LIVE_STEP_NOTE and the `liveStepLeft(session)` check: true when the newest turn removed a to-do
+  with a reason that names main and a later or separate live step, without an `onay` block and without an owner-user item
+  about the live step. It does not call `liveStepLeft` yet and has no test. This chat continues without it.
+- The open merge of `fix/error-review-20261130` is done: 43cba245 is in origin/main (verified with
+  `git merge-base --is-ancestor`).
+- CHECKPOINT 2026-12-03 21:5x (new branch chat; Furkan's typed approval of 2026-12-03, not live: conflicts by hand,
+  branch push, tests, review and CI, then merge into main and push). Merge of origin/main dfe526df into this branch is
+  commit 4095e578 (parents a036d728, dfe526df). Four conflicts, each resolved by hand with the edit tool, no merge script:
+  - index.js, end of `installAssistantGuards`: both lines kept, in this order: the branch's cleanup
+    `ctx.effect?.(() => () => { …; pending.clear(); }, …)` (from bcf7062b, `git show bcf7062b` adds `pending`) and main's
+    `installAssistantProgressGuard(ctx, assistant);` (from a60a995e). The stash d9fd70c6 has no `pending`
+    (`git stash show -p 'stash@{0}' | grep -c pending` → 0). review-guard-1: `installAssistantProgressGuard` is
+    byte-identical to main's, and the cleanup clears every map.
+  - docs/features.json `assistant.llms`: the branch's edit plus main's appended "Progress guard: …" sentences (checked:
+    the merged file = main's file with llms = the branch's llms + main's new tail). llms.txt from `npm run build:readme`.
+  - This plan: this section first, then main's "Issue #10" section, then the older sections.
+  - stash@{0} "01.12 yarim index.js (incelendi)" (d9fd70c6) is kept: not applied, not popped, not dropped.
+- Last passing (4095e578): `npm test` exit 0 (it runs `test:all`, which includes `node scripts/build-docs.mjs --check`:
+  "docs check passed (15 files)").
+- review-guard-1 (separate subagent, `git diff origin/main...HEAD`: 7 files, 316+/23-): P1 0, P2 0, P3 3, P4 2.
+  - F1 P3 index.js:7076 `memorySection`: the G4 records line reaches every normal chat, not only Damon (invariant above;
+    G4 says "Assistant memory section"). Fix: only for the assistant chat, plus a test row for another chat. Damon keeps
+    the line.
+  - F2 P3 index.js:12714-12716: an onay block that names a branch that does not exist yet, without "yeni"/"new" in the 30
+    characters before it (for example "fix/issue-11 dalı açılsın"), gets the "not a known branch" note
+    (`git for-each-ref` of a missing ref exits 0 with no output: checked). Proposed fix: also skip a token that a creation
+    verb (açıl…, oluştur…, create) follows in the same clause. OWNER FEATURE (hidden note of the Damon chat).
+  - F3 P3 index.js:10534 (and TASK_LINES, index.js:10530): SUBAGENT_LINES name the owner's folders (~/Damon, Belgeler/,
+    Günlük/, Hafıza/, Gizli/), and TASK_LINES name "ZTEST gate, vault guard", in the public package (origin/main has no
+    `~/Damon`: count 0). Proposed fix: generic words ("a subfolder of the assistant folder; never a folder named Gizli or
+    Private", as `privateDirs`, index.js:11402). OWNER FEATURE (the required line of each Damon subagent prompt changes).
+  - F4 P4 docs: `llms` still says "a subagent of such a chat is not checked" (G1 checks them now); the 13 `how` texts say
+    "three fixed English lines" (TASK_LINES has five); G2 and G7 have no doc text. Fix after F2/F3 (the docs quote
+    those lines): docs/features.json, then `npm run build:readme`.
+  - F5 P4: this plan had no merge record: done in this checkpoint.
+  - Not verified (reviewer): the order of the two 'agent/pre-step' hooks (their texts differ, so no doubled note);
+    whether dsh runs tools/post-execute after a pre-execute deny; a branch check that ends after a rollback can hold a
+    note for a withdrawn answer (about 5 s, no test); the AGENTS.md rule 5 check in a real dsh (0.2.0-rc.2, 0.2.1-rc.2)
+    for G1 did not run.
+- STOP: F2 and F3 change the Damon chat, so the task rule says to report to Damon first. No code changed after
+  review-guard-1. Nothing is pushed, nothing is merged into main.
+- Open steps, in order: (1) Furkan's decision on F2 and F3; (2) fix F1, F2 and F3 (as decided) and F4, with test rows in
+  test/assistant-task-guards.test.mjs and test/assistant-guards.test.mjs; (3) `npm test`; (4) review-guard round 2 on
+  `git diff origin/main...HEAD` (task rule: run review-guard again before a merge into main; merge only when clean);
+  (5) commit this plan; `git push -u origin fix/error-review-20261201` (never force); branch CI
+  (`gh run list --branch fix/error-review-20261201`, `gh run watch`); (6) task steps 7a-7d (temporary worktree
+  .worktrees/main-merge-1201, `git merge --ff-only origin/main`, `git merge --no-ff fix/error-review-20261201`,
+  `npm test`, `git push origin main`, `git worktree remove` without --force); main CI.
+- The review-guard-1 fixes F1-F4 are in commit f9a92ba6 (its commit message names them).
+- CHECKPOINT 2026-12-04 (subagent of Damon, phase 1; Furkan's typed approvals of 2026-12-04, not live: conflicts by
+  hand, for the feature file main's side first and then the branch changes by hand in every language; test, separate
+  review, branch push and CI, then merge into main and push). Two merges of origin/main, no merge script:
+  - 5b9a4e35 (parents f9a92ba6, e2ded82b). docs/features.json: `git checkout --theirs` (checked with cmp against
+    MERGE_HEAD), then the branch changes by hand with the edit tool: `assistant.llms` (the longer Caches line, the two new
+    task lines, the push/CI sentence "Push the branch only after the newest review round meets the merge rule above, …",
+    the branch-name note as item (12), the Subagents paragraph; main's "the other guards do not check a subagent" limit
+    is gone because the branch guards subagents) and the 13 `how` texts (six fixed lines, plus the three branch line
+    texts after main's one-change-per-step text). test/assistant-guards.test.mjs: the last `>>>>>>> origin/main` line
+    removed; items 11 (branch name), 5b, 11 (deploy) and 12 kept. test/assistant-task-guards.test.mjs item 4: the push
+    sentence now says "meets the merge rule above" (as the merged after_review text in index.js), and the 2026-12-02
+    check ends with "plan file itself. Push the branch only". tether/FEATURES.md: the Reply guards row keeps main's
+    2026-12-02 sentence and adds the 2026-12-01 sentence with six task lines (no Tether code change). This plan: both
+    sides kept. READMEs, llms.txt and docs/ROUTES.md only from `npm run build:readme`.
+  - b886c5f4 (parents 5b9a4e35, 311aa7f0). Only this plan conflicted (both sides kept). Main changed only privacyShield
+    and routes in docs/features.json; the assistant entry stays the branch's (checked with node).
+  - stash@{0} d9fd70c6 is kept: not applied, not popped, not dropped.
+- Last passing (b886c5f4 tree): `npm test` exit 0; it includes `node scripts/build-docs.mjs --check` ("docs check passed
+  (15 files)"), "items 4 and 10: the after_review merge line: ok" and "assistant-guards checks passed".
+- Open steps, in order: (1) separate review (Damon runs it on `git diff origin/main...HEAD`; repeat while a round has
+  P1/P2; fix P3/P4 and run the tests); (2) `git push -u origin fix/error-review-20261201` (never force); (3) branch CI
+  must pass on the last commit; (4) merge into main (--no-ff), `npm test`, push main, read main CI. No commit on this
+  branch after the merge into main. Not in scope: live copy, release, tag, npm publish, DSH restart.
+- CHECKPOINT 2026-12-04 15:4x (subagent of Damon; Furkan's typed approval of 2026-12-04, not live: "Composer Plus 01.12
+  dalında Damon özelliği metinleri bütün dillerde düzeltilsin, README üretimi, testler, güncel main elle birleştirilsin,
+  plan commit'i"). Supersedes the open steps above.
+  - bda41e43: the separate review fixes P2-1 (SUBAGENT_LINES: the third line without "run no script from there"), P3-2
+    (branch-name creation words only right before or right after the name), P3-3 (`origin/` prefix), P3-4 (the file lock
+    belongs to the tree: a delegated chat or the assistant chat and all its subagents; only the root's next prompt opens
+    it, typed by the user or the assistant's chat_send; send_message never opens it; the assistant chat itself is not
+    locked), P4-6 (each look reads at most 60 characters), P4-7 (test item numbers). docs/features.json, Damon feature:
+    `how` in all 13 languages and `llms` (the P3-4 lock rules, the P2-1 subagent third line, item (12) with origin/ and
+    the creation words); READMEs and llms.txt from `npm run build:readme`.
+  - P4-8: the Expert questions item no longer says "caches per reply"; G3 and G8 are not in this merge (see there).
+  - 0a6bcbe3: merge of origin/main f37a1af0 (parents bda41e43, f37a1af0), fetched with `git fetch origin main` at the
+    start of this step (local main was still 311aa7f0). No merge script. Two conflicts, each resolved by hand with the
+    edit tool:
+    - index.js `installDelegatedGuards`, five hunks: main's apply_patch support (`filesOf` = every file of a call through
+      `toolFiles`, a lock per file) combined with the branch's tree lock (`scopeOf`, lock key `scope.root`, kind
+      'task'/'assistant'). `calls` now keeps `{root, files}`; a denial adds every file of the call to `locks` of the
+      root; pre-execute checks each file against `locks.get(scope.root)`. The old single-path `fileOf` is gone.
+    - This plan: this section first, then main's "Maintenance dsh 0.2.3-alpha.2" section, then the older sections
+      (checked with node: the top equals the branch's section, the rest equals main's whole file).
+    - Auto-merged: docs/features.json (main did not change the assistant entry; the merged assistant entry equals the
+      branch's, every other feature, header and routes equal main's: checked with node), test files, tether/FEATURES.md,
+      locales. READMEs, llms.txt and docs/ROUTES.md from `npm run build:readme` ("docs are up to date").
+  - stash@{0} d9fd70c6 is kept: not applied, not popped, not dropped.
+- Last passing (0a6bcbe3 tree, before the commit): `npm run build:readme` exit 0, `npm test` exit 0,
+  `node test/locale.test.mjs` exit 0, `node scripts/build-docs.mjs --check` exit 0 ("docs check passed (15 files)"),
+  `node test/assistant-guards.test.mjs` exit 0, `node test/assistant-task-guards.test.mjs` exit 0 (item 2 includes
+  main's apply_patch lock rows, item 14 the tree lock rows).
+- Open steps, in order: (1) separate review (Damon runs it on `git diff origin/main...HEAD`; repeat while a round has
+  P1/P2; fix P3/P4 and run the tests); (2) `git push -u origin fix/error-review-20261201` (never force); (3) branch CI
+  must pass on the last commit; (4) merge into main (--no-ff), `npm test`, push main, read main CI. No commit on this
+  branch after the merge into main. Not in scope: live copy, release, tag, npm publish, DSH restart, G3, G8.
+- CHECKPOINT 2026-12-04 16:5x (subagent of Damon, phase 1; Furkan's typed approval of 2026-12-04, not live: "01.12, 03.12
+  ve dal kaldırma koruması dallarında ayrı review'lar temiz çıkana kadar bulgular düzeltilsin, dal push'u ve CI sonrası
+  main'e alınıp push edilsin"). Supersedes the open steps above. The last separate review on 2a177eb9 gave no P1/P2, so
+  its P3/P4 findings are fixed and the branch goes to main without another review round.
+  - 1acf60ce fixes the four findings: P3 test item 14 now has a denied apply_patch of a subagent (two files): the parent,
+    a sibling (apply_patch with one locked file, and edit) are refused; a chat outside the tree and the assistant's tree
+    are allowed; the root's typed prompt opens the lock. P3 `delegatedOrSub` is gone: the one-change rule uses
+    `scopeOf(session)?.kind === 'task'`, and `scopeOf` reads the parent in try/catch. P4 the comment above
+    DELEGATED_MEMORY_TOOLS and P4 the G1 criterion: only the root's next prompt opens the lock; send_message keeps it.
+  - Mutant (temporary, restored with the edit tool; the index.js SHA-256 before and after is the same, f94bc7e0…): the
+    tool/call handler recorded no file for apply_patch. Result: item 14 FAIL at "the parent cannot patch a file of a
+    patch that its subagent was denied" (item 2 FAIL too, its older apply_patch rows), exit 1.
+  - Last passing (1acf60ce tree, before the commit): `npm run build:readme` exit 0 ("docs are up to date"), `npm test`
+    exit 0, `node test/locale.test.mjs` exit 0, `node scripts/build-docs.mjs --check` exit 0, `node
+    test/assistant-guards.test.mjs` exit 0, `node test/assistant-task-guards.test.mjs` exit 0, `git diff --check` exit 0.
+  - stash@{0} d9fd70c6 is kept: not applied, not popped, not dropped.
+- Open steps, in order: (1) merge the new origin/main into this branch by hand (conflicts with the edit tool, generated
+  files only from `npm run build:readme`, no merge script); (2) the tests above; (3) `git push -u origin
+  fix/error-review-20261201` (never force); (4) branch CI must pass on the last commit; (5) merge into main (--no-ff),
+  `npm test`, push main, read main CI. No commit on this branch after the merge into main. Live copy and release need
+  separate approvals. Not in scope: tag, npm publish, DSH restart, G3, G8.
+- CHECKPOINT 2026-12-04 17:5x (subagent cp-0112-main; Furkan's typed approval of 2026-12-04, not live: "Composer Plus
+  01.12 dalında özellik listesi dosyası main'deki hâliyle alınıp dalın değişiklikleri 13 dilde ve llms metninde elle
+  yeniden eklensin, README'ler yeniden üretilsin, testler, birleştirme ve plan commit'i, ayrı review, dal push'u ve CI
+  sonrası main'e alınıp push edilsin"). Supersedes the open steps above.
+  - 2b344d38: merge of origin/main 836be1f2 (parents 8efc678b, 836be1f2; merge base f37a1af0). `git fetch origin`
+    showed origin/main 836be1f2 (0 commits after it). 20 conflicted files, each resolved by hand with the edit tool, no
+    merge script, no abort:
+    - index.js TASK_LINES, seven lines in this order: (1) Auto review refusal, with main's "also not with a read-only
+      command for the same goal"; (2) do not guess; (3) the branch's longer /tmp line ("run no script from there", "Read
+      test output in the terminal"); (4) one write, edit or apply_patch call per step; (5) the branch's safety-gate line;
+      (6) the branch's explicit-file-list commit line; (7) main's live-command line (error review of 2026-12-03).
+      SUBAGENT_LINES follows (`TASK_LINES.slice(3)`).
+    - test/assistant-task-guards.test.mjs: LINES has the same seven lines; the item 3 messages say "seven fixed lines".
+    - test/assistant-guards.test.mjs: both sides kept; main's items 13-17 keep their numbers; the branch's branch-name
+      check (item 13 on this branch) is now item 18 (header comment and check name).
+    - tether/FEATURES.md (docs only, no Tether code): one Reply guards row: main's 2026-12-03 sentence, then the
+      2026-12-01 sentence with "seven fixed task lines"; "these branches".
+    - This plan: this section first, then main's whole file (checked with node).
+    - docs/features.json: `git checkout --theirs docs/features.json` (main's file, checked equal to MERGE_HEAD), then
+      the branch changes again by hand in the `assistant` entry, one edit per step: `llms` (the longer third line, the
+      two branch task lines after the one-change line and before main's 2026-12-03 line, the push sentence, the
+      branch-name note as item (13) after main's item (12) "onay daha bekliyor", the Subagents paragraph) and the 13
+      `how` texts (seven lines, the subagent guards, the tree lock, the subagent prompt check, the branch-name note).
+      Checks: `JSON.parse` passes; every feature, header and route except `assistant` equals main; a word diff of each
+      of the 15 texts against the branch shows only main's additions and the count word; a clause check (each clause
+      of the branch and of main, after the count word is set to seven, is in the merged text or is a clause that the
+      other side replaced) and no "six"/"five" count word left in the 15 texts.
+    - READMEs (13), llms.txt: only `npm run build:readme` (no conflict marker left; the text outside the generated
+      region equals main; docs/ROUTES.md equals main).
+  - stash@{0} d9fd70c6 is kept: not applied, not popped, not dropped.
+- Last passing (2b344d38 tree, before the commit): `npm run build:readme` exit 0 ("docs are up to date"), `npm test`
+  exit 0, `node test/locale.test.mjs` exit 0, `node scripts/build-docs.mjs --check` exit 0 ("docs check passed (15
+  files)"), `node test/assistant-guards.test.mjs` exit 0, `node test/assistant-task-guards.test.mjs` exit 0, `git diff
+  --cached --check` exit 0.
+- Open steps, in order: (1) separate review (Damon runs it in another agent on `git diff origin/main...HEAD`; if a round
+  has P1/P2, fix and review again; P3/P4: fix, run the tests, no new round); (2) `git push origin
+  fix/error-review-20261201` (never force) and branch CI must pass on the last commit; (3) in the main checkout:
+  `git merge --ff-only origin/main`, `git merge --no-ff fix/error-review-20261201`, the checks, `git push origin main`,
+  main CI; (4) `node scripts/live-copy-check.mjs` (read only). No commit on this branch after the merge into main.
+  Live copy and release need separate approvals. Not in scope: tag, npm publish, DSH restart, G3, G8.
+
 # Error review of 2026-12-03: guess words, live-name task line, old approvals (branch fix/error-review-20261203, base origin/main dfe526df)
 
 - Source: the daily error review (Furkan's automation, request of 2026-11-11), run of 2026-12-03; task from Damon.
