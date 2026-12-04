@@ -2944,7 +2944,7 @@
     "privacy.preview.empty": "अभी कोई आइटम मास्क नहीं होगा।",
     "privacy.preview.exclude": "बाहर रखें",
     "privacy.preview.send": "मास्क करके भेजें",
-    "privacy.preview.sendPlain": "जैसा है वैसा भेजें",
+    "privacy.preview.sendPlain": "बिना मास्क किए भेजें",
     "privacy.preview.cancel": "रद्द करें",
     "privacy.preview.cancelled": "भेजना रद्द किया गया।",
     "privacy.blocked": "गोपनीयता कवच द्वारा रोका गया (सख्त मोड): कुछ भी नहीं भेजा गया।",

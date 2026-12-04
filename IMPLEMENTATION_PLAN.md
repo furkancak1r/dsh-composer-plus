@@ -109,6 +109,59 @@ tether/FEATURES.md (only a difference note), IMPLEMENTATION_PLAN.md.
   .worktrees/main-merge-1201, `git merge --ff-only origin/main`, `git merge --no-ff fix/error-review-20261201`,
   `npm test`, `git push origin main`, `git worktree remove` without --force); main CI.
 
+# Privacy button contrast (2026-12-04)
+
+Send masked used a theme-dependent background with fixed white text, becoming
+white on white in Codex dark. The preview and OCR-install primary buttons now use
+the paired label-primary / label-primary-foreground theme tokens.
+Existing contrast regression covers the preview in light, dark and Codex themes;
+privacy-client, codex-theme, shots, syntax and diff checks pass. Real preview on
+isolated DSH 0.2.0-rc.2 and 0.2.1-rc.2 measures 18.90, 18.08 and 15.06:1 respectively
+(minimum 4.5:1). Only privacyShield.webp was regenerated, with English demo data.
+No UI strings, behavior, provider or profile changes. Install complete main files
+with a full backup and require live-copy-check MATCH; no remote release.
+
+# Damon helper session isolation (2026-12-04)
+
+Objective: finish the interrupted Antigravity fix for Damon failing with AIProxy
+409 session_busy while privacy-enabled composer helpers run beside its main turn.
+
+Invariants: preserve AIProxy's session lock and pending-pin checks; keep privacy
+fail-closed, per-chat opt-out, ephemeral draft vaults and normal chat IDs intact.
+No provider, credential, profile, UI or signed application changes. AIProxy stays running;
+DSH restart was explicitly authorized by the owner in this chat on 2026-12-04.
+
+Allowed paths: helper/privacy sections of index.js, privacy.mjs,
+test/privacy-host.test.mjs, test/privacy.test.mjs and this checkpoint.
+
+Phase 1 complete: helpers link their privacy vault through a WeakMap without
+overriding the wire sessionId. Known or excluded valid IBAN ranges no longer
+trigger nested CARD/TCKN detections; unrelated cards and unknown IBANs still block.
+The regression fixtures use generated valid IBANs with a verified Luhn overlap.
+
+Acceptance / checks (all passed): npm test; node --test test/privacy.test.mjs
+test/privacy-host.test.mjs; node --check index.js; node --check privacy.mjs;
+git diff --check. browser-privacy-off.mjs passed on isolated 0.2.0-rc.2 and
+0.2.1-rc.2 hosts with a fake model. The two updated regressions fail against
+the previous main sources (wire sessionId and nested CARD respectively).
+Read-only review found no actionable defect. Live AIProxy health is ok,
+active=0 and queued=0; the existing title-isolation overlay is present.
+
+Phase 2 complete: full live-plugin backup at
+~/Documents/testdeepseekharness/backup-before-helper-session-fix-20261204-094619.
+Installed 131 complete runtime files from the tested local main tree, preserving
+the live package identity and cordis.patch.yml; all bytes verified. The live copy
+check reports MATCH on newest main. No remote push or release.
+
+The owner explicitly authorized restarting unused DSH. Normal quit and TERM did
+not stop the old processes, so only the old DSH main/host were terminated and DSH
+reopened. New main/host PIDs 96034/96048 started at 09:47 TRT. AIProxy PID 913 stayed
+running. A separate synthetic aiproxy-light request returned HTTP 200/completed
+and exactly DSH_OK; no real chat data was used for that check.
+
+Risk / last checkpoint: no message was sent into the owner's real Damon chat;
+its next normal message remains the end-to-end check of the restarted session.
+
 # Privacy shield / Gizlilik Kalkanı (branch feat/privacy-shield, base origin/main dfe526df, 2026-12-03)
 
 Source: Furkan's approval, relayed by Damon (2026-12-03, not live): finish the five Composer Plus code branches, push
@@ -7719,3 +7772,47 @@ test/browser-assistant-todos.mjs, test/browser-status-refresh.mjs (fake models o
   moved; local checks; `--no-ff` into main; push main; main CI.
 - Open questions for Furkan (not in the approval): the Kararlar button still shows when nothing waits (its reason was
   the dialog's row); the dialog does not open by itself when the cards come.
+
+
+## Checkpoint 2026-12-04 — automatic Privacy shield engine
+
+- Objective: remove manual engine/Python/model-path decisions from Settings; automatically use installed local NER/OCR, keeping builtin text masking when no engine has been installed.
+- Invariants: feature remains off by default; existing protection toggles remain; an installed-engine failure does not silently downgrade Strict protection. Legacy configuration API remains compatible.
+- Completed: removed engine/path/save/check controls; auto-select and persist installed sidecar at startup and after installation; probe configured engine on Settings reads; hide installer when healthy. Updated client/host regressions and Privacy documentation in all 13 languages.
+- Validation: Node 26 full `npm test` passed; isolated real UI checks passed on DSH 0.2.0-rc.2 and 0.2.1-rc.2 with absent and installed engines. Installed cases reported NER + OCR ready and persisted sidecar selection; absent cases showed exactly one installer. Only `assets/features/privacyShield.webp` refreshed using English synthetic demo settings.
+- Local delivery: commit on main, back up and copy complete runtime files from that commit, verify live-copy MATCH; activate only when no live DSH turn is running. No remote push or release.
+
+
+## Verified phase 2026-12-04 — explicit unmasked send
+
+- Objective: replace preview Cancel with Send unmasked; send the exact user-approved text without masking. Record Promes/abkant as non-sensitive chat exclusions using the existing supported action, rather than weakening person detection globally.
+- Invariants: internal abort/double-submit/feature disposal still cancel; explicit approval applies only to that exact text in that chat, not other text, system prompts or attachments. Reuse persisted vault seals with a separate hashed text namespace; Strict validation honors only matching approvals. Never disable the shield globally.
+- Ownership: parent edits client.js/index.js and client/host regressions, this plan and Privacy screenshot. Documentation worker edits only locales/*.json, README*.md, docs/features.json, llms.txt and docs/ROUTES.md. No worker edits client.js or runs build:locales.
+- Acceptance: raw button authorizes on Host before original sink dispatch, failed/aborted authorization never sends; exact approved text passes both masking and final Strict checks; changed text and other chats remain protected; restart retains exact-text approval and unmasked images stay blocked.
+- Checks: targeted client/host tests, locale/doc generators and checks, full npm test with Node 26; isolated real UI on DSH 0.2.0-rc.2 and 0.2.1-rc.2 with synthetic inputs, verify fake model receives raw text. Refresh only privacyShield.webp.
+- Delivery: commit local main; full backed-up runtime copy and MATCH check. Restart only if no active DSH request. No remote push/release.
+
+- Checkpoint: targeted client/host regressions (13 tests), Node 26 full `npm test`, locale/docs generation checks, screenshot check and syntax/diff checks passed. Real isolated DSH 0.2.0-rc.2 and 0.2.1-rc.2 both showed Send unmasked (no Cancel) and delivered the original synthetic email text to the fake model. Only Privacy screenshot changed.
+- Live configuration: existing per-chat exclusions now contain promes and abkant for the configured Damon session; a separate real NER probe preserved both and still masked a synthetic email. No global detector exemptions added.
+- Delivery checkpoint: back up and copy complete runtime files from this local main commit; do not interrupt the active Damon turn for activation. No remote publish.
+
+
+## Release phase 2026-12-04 — 1.36.0
+
+- Objective: publish the four verified local main commits as a minor release (new explicit Send unmasked action and automatic installed-engine selection), then reconcile the Obsidian project record with verified results. Main is clean and four commits ahead of origin/main, with no remote divergence after fetch.
+- Invariants: no history rewriting, provider changes or DSH interruption; release notes translated in all 13 languages; GitHub assets active.txt and installed.txt included; npm published only by the existing trusted-publishing workflow.
+- Ownership: parent package.json, README version references, plan and local installation; release-notes worker only release-notes.json; review worker read-only v1.35.1..HEAD code/tests; Obsidian project note parent only after publication facts are verified.
+- Acceptance/checks: clean review, Node 26 full npm test and docs checks, push main without force, successful GitHub test workflow at exact SHA, GitHub release with matching English notes and both count assets, successful release workflow, exact npm version and GitHub latest verified. Backed-up whole-runtime live copy must MATCH final main. Obsidian update must state actual release/npm/live activation status, never an intended result.
+- Risk/checkpoint: main already contains all requested changes, so no branch merge is needed. Active Damon requests prevent desktop restart; copy is for next application launch. Start with version/notes preparation and read-only review.
+
+- Checkpoint: package version and install notes in all 13 READMEs are 1.36.0; 13-language release-notes validation, generated docs/locales checks, git diff check, npm pack dry-run (133 files; required runtime files included, iOS sources excluded), and final Node 26 npm test passed. Registry exact-version preflight returned 404 for 1.36.0. Code review is still pending; no push/release yet.
+
+
+## Verified release fix phase — stale sidecar interpreter recovery
+
+- Review found P2: removing manual Python fields exposes an existing installer behavior that retains a broken custom Python path after creating a healthy new venv. Publication remains blocked until fixed and re-reviewed.
+- Objective/invariant: the existing single installer must select and persist the interpreter it just installed and health-checked, preserving Strict protection on failure.
+- Parent owns privacy-sidecar.mjs, index.js and focused privacy tests, plan and release-note truthfulness; read-only review worker verifies final fix. No new dependency or UI choice.
+- Checks: focused installer/Host regression including broken legacy Python, full npm test after runtime changes, fresh review of final diff; then push/CI/release/npm/live-copy/Obsidian steps resume.
+
+- Checkpoint: installer now configures the new venv interpreter/model directory before health verification and Host persists those paths only after success. Missing-legacy-Python regression and Host persistence checks passed (15 focused tests). Final Node 26 npm test passed; fresh read-only review of v1.35.1..716af055 plus the fix reported no verified finding. Publication can resume.

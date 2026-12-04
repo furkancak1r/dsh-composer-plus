@@ -399,4 +399,44 @@ test('Review hardening: labeled person false-positives, full addExclude cleanup,
   const src = fs.readFileSync(new URL('../privacy.mjs', import.meta.url), 'utf8');
   assert.ok(!/promes/i.test(src), 'privacy.mjs must not contain internal app names');
   assert.ok(!/ztest-/i.test(src), 'privacy.mjs must not contain internal DB prefixes');
+
+  // 5. Verified fake IBAN whose inner 16 digits pass Luhn must NEVER trip CARD in Strict mode, while real card outside still blocks
+  const cardInsideIban = '0009 9010 0000 0000';
+  assert.ok(isValidLuhn(cardInsideIban), 'fixture must reproduce the overlapping card detector');
+  for (let n = 0; n < 20; n++) {
+    const iban = generateFakeIban(n);
+    assert.ok(isValidIban(iban));
+    const knownFakes = new Set([trLower(iban)]);
+    assert.equal(hasHardPiiLeak(`IBAN: ${iban}`, { knownFakes }), null, `known fake IBAN #${n} must not false-positive as CARD/TCKN`);
+    assert.equal(hasHardPiiLeak(`IBAN: ${iban}`)?.label, 'IBAN', 'an unknown IBAN must still be blocked');
+    assert.equal(hasHardPiiLeak(`IBAN: ${iban}; Kart: 4532 0151 1283 0366`, { knownFakes })?.label, 'CARD', 'a card outside the safe IBAN range must still be blocked');
+  }
+  assert.equal(hasHardPiiLeak(cardInsideIban)?.label, 'CARD', 'the same digits outside an IBAN must still be blocked');
+});
+
+
+test('sidecar installer health-checks the new interpreter instead of a stale custom Python', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-privacy-recover-'));
+  const modelDir = path.join(home, 'engine');
+  const venvPy = path.join(modelDir, '.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python3');
+  const sidecar = new PrivacySidecar({
+    home, pythonBin: path.join(home, 'missing-python'), modelDir,
+    findUv: () => '/synthetic/uv',
+    runAsync: async () => {
+      fs.mkdirSync(path.dirname(venvPy), { recursive: true });
+      fs.writeFileSync(venvPy, 'synthetic interpreter fixture');
+      return { ok: true, tail: [] };
+    },
+  });
+  sidecar.health = async () => {
+    assert.equal(sidecar._resolvedLaunch().cmd, venvPy, 'verify launches the freshly installed interpreter');
+    assert.equal(sidecar._resolvedLaunch().modelDir, modelDir);
+    return { ok: true, nerReady: true, ocrReady: true };
+  };
+  try {
+    const result = await sidecar.install();
+    assert.equal(result.ok, true, result.error);
+    assert.equal(result.pythonBin, venvPy);
+    assert.equal(result.modelDir, modelDir);
+  } finally { sidecar.dispose(); fs.rmSync(home, { recursive: true, force: true }); }
 });

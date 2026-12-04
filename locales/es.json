@@ -2944,7 +2944,7 @@
     "privacy.preview.empty": "Ahora no se enmascarará ningún elemento.",
     "privacy.preview.exclude": "Excluir",
     "privacy.preview.send": "Enviar enmascarado",
-    "privacy.preview.sendPlain": "Enviar tal cual",
+    "privacy.preview.sendPlain": "Enviar sin enmascarar",
     "privacy.preview.cancel": "Cancelar",
     "privacy.preview.cancelled": "Envío cancelado.",
     "privacy.blocked": "Bloqueado por Escudo de privacidad (modo estricto): no se envió nada.",

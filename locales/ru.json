@@ -2944,7 +2944,7 @@
     "privacy.preview.empty": "Сейчас нет элементов для маскирования.",
     "privacy.preview.exclude": "Исключить",
     "privacy.preview.send": "Отправить с маской",
-    "privacy.preview.sendPlain": "Отправить как есть",
+    "privacy.preview.sendPlain": "Отправить без маскировки",
     "privacy.preview.cancel": "Отмена",
     "privacy.preview.cancelled": "Отправка отменена.",
     "privacy.blocked": "Заблокировано Щитом конфиденциальности (строгий режим): ничего не отправлено.",

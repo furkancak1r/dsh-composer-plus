@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { PRIVACY_PATH, installPrivacy, completeTyping } from '../index.js';
+import { PRIVACY_PATH, installPrivacy, predictNext, completeTyping, improvePrompt } from '../index.js';
 
 function makeMockCtx({ attachments, currentAgent } = {}) {
   const routes = new Map();
@@ -122,7 +122,7 @@ function makeFakeSidecar({ configured = true, healthy = true, failDetect = false
       };
     },
     async restart() { state.healthy = true; return this.health(); },
-    async install() { state.configured = true; state.healthy = true; const health = await this.health(); return { ok: true, health }; },
+    async install() { state.configured = true; state.healthy = true; const health = await this.health(); return { ok: true, pythonBin: '/tmp/installed-privacy/bin/python3', modelDir: '/tmp/installed-privacy', health }; },
     dispose() { state.disposed = true; },
   };
 }
@@ -535,10 +535,23 @@ test('installPrivacy review hardening: cross-session isolation, prototype safety
     assert.equal(instRes.body.sidecar.configured, true);
     assert.equal(instRes.body.health.ok, true);
 
-    // 5. completeTyping masks context + typed via ephemeral vault, unmasks reply, and does NOT pollute persistent vault
+    // 5. Helpers (completeTyping, predictNext, improvePrompt) mask via ephemeral vault, unmask reply, pass through
+    // llm/stream Strict mode via WeakMap WITHOUT setting opts.sessionId (never collides with AIProxy 409 session_busy),
+    // and never pollute the persistent vault.
     const countBefore = privacy.vaults.get('chat-on', { reload: true }).snapshot().count;
     let helperSawPrompt = '';
-    let helperSessionId = '';
+    let helperSessionId = 'sentinel';
+    const wrapStreamThroughHook = (handler) => ({
+      config: {},
+      stream(opts) {
+        return {
+          async *[Symbol.asyncIterator]() {
+            const iter = await host.runWaterfall('llm/stream', [opts], () => handler(opts));
+            for await (const chunk of iter) yield chunk;
+          },
+        };
+      },
+    });
     const completionRes = await completeTyping(
       {
         privacy,
@@ -553,28 +566,118 @@ test('installPrivacy review hardening: cross-session isolation, prototype safety
         },
         llm: {
           async prepareCall() {
-            return {
-              config: {},
-              async *stream(opts) {
-                helperSessionId = opts.sessionId;
-                helperSawPrompt = opts.messages[0].content[0].text;
-                // Extract the masked email fake from prompt and echo it back starting with lastWord(safeTyped)
-                const fakeMail = helperSawPrompt.match(/[\w.-]+@[\w.-]+\.test/)?.[0] || 'demo@ornek.test';
-                yield { type: 'text-delta', text: `${fakeMail} adresine (${fakeMail}) gönder` };
-                yield { type: 'finish', reason: { kind: 'stop' } };
-              },
-            };
+            return wrapStreamThroughHook(async function* (opts) {
+              helperSessionId = opts.sessionId;
+              helperSawPrompt = opts.messages[0].content[0].text;
+              const fakeMail = helperSawPrompt.match(/[\w.-]+@[\w.-]+\.test/)?.[0] || 'demo@ornek.test';
+              yield { type: 'text-delta', text: `${fakeMail} adresine (${fakeMail}) gönder` };
+              yield { type: 'finish', reason: { kind: 'stop' } };
+            });
           },
         },
       },
       'chat-on',
       'Maili ahmet@ornekfirma.com.tr',
     );
-    assert.equal(helperSessionId, 'chat-on');
+    assert.equal(helperSessionId, undefined, 'completeTyping MUST NOT set sessionId on LLM request (prevents AIProxy 409 session_busy)');
     assert.ok(!helperSawPrompt.includes('Ahmet Yılmaz'), 'helper prompt must not contain raw person name');
     assert.ok(!helperSawPrompt.includes('ahmet@ornekfirma.com.tr'), 'helper prompt must not contain raw email');
     assert.ok(completionRes.completion.includes('ahmet@ornekfirma.com.tr'), 'helper completion must unmask back to real email');
     assert.equal(privacy.vaults.get('chat-on', { reload: true }).snapshot().count, countBefore, 'ephemeral helper must NOT pollute persistent vault');
+
+    // predictNext: passes llm/stream Strict mode for ephemeral fakes without setting sessionId
+    let predictSessionId = 'sentinel';
+    let predictSawPrompt = '';
+    const predictRes = await predictNext(
+      {
+        privacy,
+        route: { provider: 'mock', model: 'mock-fast' },
+        sessionQuery: {
+          async observeSession() {
+            return {
+              header: { origin: 'user' },
+              events: [
+                { seq: 1, type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text: 'IBAN TR33 0006 1005 1978 6457 8413 26 için dekont hazır mı?' }] } },
+                { seq: 2, type: 'assistant/message', data: { message: { role: 'assistant', content: [{ type: 'text', text: 'Hazır, gönderebilirsiniz.' }] } } },
+                { seq: 3, type: 'turn/end', data: { reason: { kind: 'completed' } } },
+              ],
+            };
+          },
+        },
+        llm: {
+          async prepareCall() {
+            return wrapStreamThroughHook(async function* (opts) {
+              predictSessionId = opts.sessionId;
+              predictSawPrompt = opts.messages[0].content[0].text;
+              const fakeIban = predictSawPrompt.match(/TR\d{2}(?:\s?\d{4}){5}\s?\d{2}/)?.[0] || 'TR00';
+              yield { type: 'text-delta', text: `${fakeIban} dekontunu kontrol et` };
+              yield { type: 'finish', reason: { kind: 'stop' } };
+            });
+          },
+        },
+      },
+      'chat-on',
+      3,
+    );
+    assert.equal(predictSessionId, undefined, 'predictNext MUST NOT set sessionId on LLM request');
+    assert.ok(!predictSawPrompt.includes('1978 6457'), 'predictNext must mask IBAN before sending');
+    assert.ok(predictRes.text.includes('TR33 0006 1005 1978 6457 8413 26'), 'predictNext must unmask IBAN in suggestion');
+
+    // improvePrompt: passes llm/stream Strict mode for ephemeral fakes without setting sessionId
+    let improveSessionId = 'sentinel';
+    let improveSawPrompt = '';
+    const improveRes = await improvePrompt(
+      {
+        privacy,
+        pickRoute: async () => ({ provider: 'mock', model: 'mock-fast' }),
+        sessionQuery: {
+          async observeSession() {
+            return { header: { origin: 'user', cwd: home }, events: [] };
+          },
+        },
+        llm: {
+          async prepareCall() {
+            return wrapStreamThroughHook(async function* (opts) {
+              improveSessionId = opts.sessionId;
+              improveSawPrompt = opts.messages[0].content[0].text;
+              const fakeMail = improveSawPrompt.match(/[\w.-]+@[\w.-]+\.test/)?.[0] || 'demo@ornek.test';
+              yield { type: 'text-delta', text: `Send status update to ${fakeMail}` };
+              yield { type: 'finish', reason: { kind: 'stop' } };
+            });
+          },
+        },
+      },
+      'chat-on',
+      'ali@ornekfirma.com.tr adresine durum yaz',
+    );
+    assert.equal(improveSessionId, undefined, 'improvePrompt MUST NOT set sessionId on LLM request');
+    assert.ok(!improveSawPrompt.includes('ali@ornekfirma.com.tr'), 'improvePrompt must mask email before sending');
+    assert.ok(improveRes.improved.includes('ali@ornekfirma.com.tr'), 'improvePrompt must unmask email in reply');
+
+    // chat-off helper call: bypasses Strict mode via WeakMap markHelper WITHOUT setting sessionId
+    let chatOffSessionId = 'sentinel';
+    const chatOffRes = await completeTyping(
+      {
+        privacy,
+        route: { provider: 'mock', model: 'mock-fast' },
+        sessionQuery: {
+          async observeSession() { return { header: { origin: 'user' }, events: [] }; },
+        },
+        llm: {
+          async prepareCall() {
+            return wrapStreamThroughHook(async function* (opts) {
+              chatOffSessionId = opts.sessionId;
+              yield { type: 'text-delta', text: 'ali@ornekfirma.com.tr için gönder' };
+              yield { type: 'finish', reason: { kind: 'stop' } };
+            });
+          },
+        },
+      },
+      'chat-off',
+      'Mail ali@ornekfirma.com.tr',
+    );
+    assert.equal(chatOffSessionId, undefined, 'chat-off helper MUST NOT set sessionId');
+    assert.ok(chatOffRes.completion.includes('için gönder'));
 
     // 6. 16 simultaneous active chats x 40 deeply-frozen messages x 5 rounds: stays fast & zero stale-cache leaks
     const deepFreeze = (obj) => {
@@ -625,4 +728,81 @@ test('installPrivacy review hardening: cross-session isolation, prototype safety
     host.dispose();
     fs.rmSync(home, { recursive: true, force: true });
   }
+});
+
+test('privacy selects an installed engine automatically and persists fail-closed protection', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-privacy-auto-'));
+  const sidecar = makeFakeSidecar({ configured: false });
+  const host = makeMockCtx();
+  const privacy = installPrivacy(host.ctx, home, undefined, { sidecar });
+  await privacy.ready;
+  try {
+    await host.callRoute('POST', { on: true });
+    assert.equal((await host.callRoute('GET')).body.engineMode, 'builtin');
+    assert.equal((await privacy.maskText('auto-chat', 'Contact alex@acme-example.com')).ok, true);
+    await host.callRoute('POST', { sidecarPython: '/missing/old-python' });
+    const install = await host.callRoute('POST', { action: 'installSidecar' });
+    const saved = JSON.parse(fs.readFileSync(path.join(home, 'storages/dsh-composer-plus/privacy.json')));
+    assert.equal(saved.sidecarPython, '/tmp/installed-privacy/bin/python3', 'installer replaces and persists obsolete interpreter');
+    assert.equal(saved.sidecarDir, '/tmp/installed-privacy');
+    assert.equal(install.body.engineMode, 'sidecar', 'install immediately enables the engine');
+    assert.equal(JSON.parse(fs.readFileSync(path.join(home, 'storages/dsh-composer-plus/privacy.json'))).engineMode, 'sidecar');
+    const text = await privacy.maskText('auto-chat', 'Caner Demir joined the meeting');
+    assert.ok(text.ok && !text.maskedText.includes('Caner Demir'), 'automatic mode actually uses NER');
+    sidecar.state.configured = false;
+    sidecar.state.failDetect = true;
+    assert.equal((await privacy.maskText('auto-chat', 'Caner Demir joined again')).blocked, true, 'lost installed engine must not silently downgrade');
+  } finally { host.dispose(); fs.rmSync(home, { recursive: true, force: true }); }
+
+  const migratedHome = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-privacy-auto-existing-'));
+  const file = path.join(migratedHome, 'privacy.json');
+  fs.writeFileSync(file, JSON.stringify({ on: true, engineMode: 'builtin' }));
+  const migratedSidecar = makeFakeSidecar();
+  const migratedHost = makeMockCtx();
+  const migrated = installPrivacy(migratedHost.ctx, migratedHome, file, { sidecar: migratedSidecar });
+  await migrated.ready;
+  try {
+    assert.equal((await migratedHost.callRoute('GET')).body.engineMode, 'sidecar');
+    assert.equal(JSON.parse(fs.readFileSync(file)).engineMode, 'sidecar', 'existing builtin preference upgrades automatically');
+    const text = await migrated.maskText('migrated-chat', 'Caner Demir joined the meeting');
+    assert.ok(text.ok && !text.maskedText.includes('Caner Demir'));
+  } finally { migratedHost.dispose(); fs.rmSync(migratedHome, { recursive: true, force: true }); }
+});
+
+
+test('Send unmasked approves only exact user text in one chat, persists, and retains Strict attachment checks', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-privacy-plain-'));
+  const raw = 'Contact alex@acme-example.com about the demo.';
+  let host = makeMockCtx();
+  let privacy = installPrivacy(host.ctx, home, undefined, { sidecar: makeFakeSidecar({ configured: false }) });
+  const step = async (sessionId, text, role = 'user') => host.runWaterfall('agent/pre-step', [{ agent: { session: { id: sessionId } } }], async () => ({ kind: 'enter', messages: [{ role, content: [{ type: 'text', text }] }] }));
+  const stream = async (sessionId, content, system = '') => {
+    const chunks = [];
+    const iter = await host.runWaterfall('llm/stream', [{ sessionId, system, messages: [{ role: 'user', content }] }], () => (async function* () { yield { type: 'text-delta', text: 'OK' }; })());
+    for await (const chunk of iter) chunks.push(chunk);
+    return chunks;
+  };
+  try {
+    await privacy.ready;
+    await host.callRoute('POST', { on: true });
+    assert.notEqual((await step('plain-chat', raw)).messages[0].content[0].text, raw);
+    for (const text of ['', '   ', 42, 'x'.repeat(200001)]) assert.equal((await host.callRoute('POST', { action: 'sendPlain', sessionId: 'plain-chat', text })).status, 400);
+    assert.equal((await host.callRoute('POST', { action: 'sendPlain', sessionId: 'plain-chat', text: raw })).status, 200);
+    assert.equal((await step('plain-chat', raw)).messages[0].content[0].text, raw);
+    assert.notEqual((await step('other-chat', raw)).messages[0].content[0].text, raw, 'other chat stays protected');
+    assert.notEqual((await step('plain-chat', raw + ' Another sentence.')).messages[0].content[0].text, raw + ' Another sentence.', 'approval is not a term-wide exemption');
+    assert.notEqual((await step('plain-chat', raw, 'assistant')).messages[0].content[0].text, raw, 'only user text is approved');
+    assert.notEqual((await privacy.maskText('plain-chat', raw)).maskedText, raw, 'helper/tool/system paths stay protected');
+    const parts = [{ type: 'text', text: raw }];
+    assert.equal((await stream('plain-chat', parts))[0].text, 'OK', 'final Strict check permits approved user text');
+    assert.equal((await stream('other-chat', parts))[0].reason.failure.code, 'PRIVACY_BLOCKED');
+    assert.equal((await stream('plain-chat', parts, raw))[0].reason.failure.code, 'PRIVACY_BLOCKED', 'same raw system text is not approved');
+    assert.equal((await stream('plain-chat', [...parts, { type: 'image', data: 'RAW', mimeType: 'image/png' }]))[0].reason.failure.code, 'PRIVACY_BLOCKED', 'text approval never approves attachments');
+    host.dispose();
+    host = makeMockCtx();
+    privacy = installPrivacy(host.ctx, home, undefined, { sidecar: makeFakeSidecar({ configured: false }) });
+    await privacy.ready;
+    assert.equal((await step('plain-chat', raw)).messages[0].content[0].text, raw, 'approval survives restart for unchanged history');
+    assert.equal((await stream('plain-chat', parts))[0].text, 'OK');
+  } finally { host.dispose(); fs.rmSync(home, { recursive: true, force: true }); }
 });

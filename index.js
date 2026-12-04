@@ -3622,8 +3622,9 @@ export async function predictNext({ llm, sessionQuery, route, privacy }, session
   });
   let text = '';
   let finish;
-  for await (const chunk of call.stream({ ...call.config, ...(eph !== null ? { sessionId } : {}), system: PREDICT_SYSTEM, signal: callSignal,
-    messages: [{ role: 'user', content: [{ type: 'text', text: `Recent conversation:\n\n${transcript}\n\nThe user's next message:` }] }] })) {
+  const request = { ...call.config, system: PREDICT_SYSTEM, signal: callSignal,
+    messages: [{ role: 'user', content: [{ type: 'text', text: `Recent conversation:\n\n${transcript}\n\nThe user's next message:` }] }] };
+  for await (const chunk of call.stream(eph !== null ? eph.mark(request) : (privacy?.markHelper?.(sessionId, request) ?? request))) {
     if (chunk.type === 'text-delta') text += chunk.text;
     else if (chunk.type === 'finish') finish = chunk.reason;
   }
@@ -3808,8 +3809,8 @@ export async function completeTyping({ llm, sessionQuery, route, privacy }, sess
   let finish;
   const space = /\s$/.test(safeTyped) ? ' (a space follows it, so your new words start a new word)' : '';
   const prompt = `${context === '' ? 'Recent conversation: (none, a new chat)' : `Recent conversation:\n\n${context}`}\n\nThe user typed so far (between the markers):\n<<<${safeTyped}>>>\n\nThe last word of the typed text${space}:\n<<<${lastWord(safeTyped)}>>>\n\nYour answer:`;
-  const request = { ...call.config, ...(eph !== null ? { sessionId } : {}), system: COMPLETE_SYSTEM, signal: callSignal, messages: [{ role: 'user', content: [{ type: 'text', text: prompt }] }] };
-  for await (const chunk of call.stream(eph?.mark?.(request) ?? request)) {
+  const request = { ...call.config, system: COMPLETE_SYSTEM, signal: callSignal, messages: [{ role: 'user', content: [{ type: 'text', text: prompt }] }] };
+  for await (const chunk of call.stream(eph !== null ? eph.mark(request) : (privacy?.markHelper?.(sessionId, request) ?? request))) {
     if (chunk.type === 'text-delta') text += chunk.text;
     else if (chunk.type === 'finish') finish = chunk.reason;
   }
@@ -4048,8 +4049,8 @@ export async function improvePrompt({ llm, sessionQuery, subprocess, pickRoute, 
   let out = '';
   let finish;
   const ask = goal === undefined ? 'Rewrite the draft as one improved prompt.' : 'Rewrite the draft as one goal objective with a checkable completion condition.';
-  const request = { ...call.config, ...(eph !== null ? { sessionId } : {}), system: goal === undefined ? IMPROVE_SYSTEM : IMPROVE_GOAL_SYSTEM, signal: callSignal, messages: [{ role: 'user', content: [{ type: 'text', text: `${input}\n\n${ask}` }] }] };
-  for await (const chunk of call.stream(eph?.mark?.(request) ?? request)) {
+  const request = { ...call.config, system: goal === undefined ? IMPROVE_SYSTEM : IMPROVE_GOAL_SYSTEM, signal: callSignal, messages: [{ role: 'user', content: [{ type: 'text', text: `${input}\n\n${ask}` }] }] };
+  for await (const chunk of call.stream(eph !== null ? eph.mark(request) : (privacy?.markHelper?.(sessionId, request) ?? request))) {
     if (chunk.type === 'text-delta') out += chunk.text;
     else if (chunk.type === 'finish') finish = chunk.reason;
   }
@@ -14384,7 +14385,7 @@ export function installPrivacy(ctx, home, file = join(home, 'storages', 'dsh-com
   const vaults = new VaultManager(vaultDir);
   const sidecar = opts.sidecar ?? new PrivacySidecar({ home });
   const sealedImages = new Set();
-  const premasked = new WeakMap(); // helper request options -> the ephemeral vault clone that masked it
+  const premasked = new WeakMap(); // helper request options -> { rootId, vault } (never sets options.sessionId)
   const cleanMsgCache = new WeakMap(); // deeply frozen history message -> `${rootId}:${vault._rev}`
   const cleanTextCache = new Set(); // bounded SHA-256 keys of verified-clean texts (never stores plaintext)
   const CLEAN_TEXT_CACHE_MAX = 4000;
@@ -14407,6 +14408,7 @@ export function installPrivacy(ctx, home, file = join(home, 'storages', 'dsh-com
     }
   };
   const hashBase64 = (b64) => createHash('sha256').update(String(b64)).digest('hex');
+  const plainTextKey = (text) => `plain-text:${hashBase64(text)}`;
   const attachmentSealKey = (att) => {
     const id = att?.attachmentId ?? att?.id;
     return typeof id === 'string' && id !== '' ? `att:${id}` : '';
@@ -14449,7 +14451,7 @@ export function installPrivacy(ctx, home, file = join(home, 'storages', 'dsh-com
 
   const maskWithVault = async (vault, rootId, text, maskOpts = {}) => {
     const input = String(text ?? '');
-    if (!input) return { ok: true, maskedText: input, mappings: [], usedBusiness: false, active: true };
+    if (!input || ((maskOpts.preview || maskOpts.allowPlainText) && vault.hasSeal(plainTextKey(input)))) return { ok: true, maskedText: input, mappings: [], usedBusiness: false, active: true };
     let extraSpans = [];
     if (settings.engineMode === 'sidecar') {
       try {
@@ -14486,9 +14488,14 @@ export function installPrivacy(ctx, home, file = join(home, 'storages', 'dsh-com
     return {
       mask: (text, maskOpts = {}) => maskWithVault(clone, rootId, text, { ...maskOpts, noSave: true }),
       unmask: (text) => clone.unmask(text),
-      /** The request that the helper sends: llm/stream's Strict check knows the clone's fakes (a draft's fake IBAN). */
-      mark: (options) => { premasked.set(options, clone); return options; },
+      /** The request that the helper sends: llm/stream's Strict check knows the clone's fakes without setting sessionId. */
+      mark: (options) => { premasked.set(options, { rootId, vault: clone }); return options; },
     };
+  };
+  /** Link a helper request to its chat for llm/stream without setting options.sessionId (avoids AIProxy 409 session_busy). */
+  const markHelper = (sessionOrId, options) => {
+    premasked.set(options, { rootId: resolveSession(sessionOrId), vault: null });
+    return options;
   };
 
   const maskImagePart = async (sessionOrId, part, signal, stage = 'image') => {
@@ -14613,13 +14620,13 @@ export function installPrivacy(ctx, home, file = join(home, 'storages', 'dsh-com
 
   /** `imageNote`: a blocked image becomes this text part (the user's message and the rest of the tool result stay); else a
    * blocked image blocks the whole list. */
-  const maskParts = async (sessionOrId, parts, { signal, forceBusiness = false, stage = 'parts', imageNote = false } = {}) => {
+  const maskParts = async (sessionOrId, parts, { signal, forceBusiness = false, stage = 'parts', imageNote = false, allowPlainText = false } = {}) => {
     const rootId = resolveSession(sessionOrId);
     const out = [];
     for (const part of parts) {
       if (!part || typeof part !== 'object') { out.push(part); continue; }
       if (part.type === 'text' && typeof part.text === 'string') {
-        const r = await maskText(sessionOrId, part.text, { forceBusiness, stage });
+        const r = await maskText(sessionOrId, part.text, { forceBusiness, stage, allowPlainText });
         if (!r.ok) return { ok: false, error: r.error };
         out.push(r.maskedText === part.text ? part : { ...part, text: r.maskedText });
       } else if (part.type === 'image') {
@@ -14643,8 +14650,9 @@ export function installPrivacy(ctx, home, file = join(home, 'storages', 'dsh-com
 
   const privacyStream = (options, next) => (async function* () {
     if (!settings.on) { yield* next(); return; }
-    // Use explicit request sessionId first; NEVER fall back to agents.current() (which may belong to another chat with chatOff).
-    const sid = options?.sessionId ?? options?.metadata?.sessionId;
+    const helper = premasked.get(options);
+    // Use WeakMap-linked helper rootId or explicit request sessionId first; NEVER fall back to agents.current().
+    const sid = helper?.rootId ?? options?.sessionId ?? options?.metadata?.sessionId;
     if (sid && !isActiveFor(sid)) { yield* next(); return; }
     const rootId = sid ? resolveSession(sid) : undefined;
 
@@ -14669,13 +14677,13 @@ export function installPrivacy(ctx, home, file = join(home, 'storages', 'dsh-com
     if (!settings.failClosed) { yield* next(); return; }
     // The vault on disk is read only when it changed (stat). Frozen history messages and verified-clean text hashes are
     // cached per vault revision so 14-16 active long chats skip redundant history rescans on every LLM step.
-    const vault = premasked.get(options) ?? (rootId ? vaults.get(rootId, { reload: true }) : undefined);
+    const vault = helper?.vault ?? (rootId ? vaults.get(rootId, { reload: true }) : undefined);
     const scopeKey = `${rootId || '_'}:${vault?._rev ?? 0}`;
     {
       let knownFakes = null;
       let excludes = null;
-      const checkHard = (txt) => {
-        if (typeof txt !== 'string' || txt === '') return null;
+      const checkHard = (txt, allowPlainText = false) => {
+        if (typeof txt !== 'string' || txt === '' || (allowPlainText && vault?.hasSeal(plainTextKey(txt)))) return null;
         const ck = `${scopeKey}:${txt.length}:${hashBase64(txt)}`;
         if (cleanTextCache.has(ck)) return null;
         if (knownFakes === null) {
@@ -14726,7 +14734,7 @@ export function installPrivacy(ctx, home, file = join(home, 'storages', 'dsh-com
             yield failStream(`Privacy Shield (fail-closed): unmasked ${String(p.type || 'binary')} attachment blocked before cloud request.`);
             return;
           } else if (p.type === 'text' || p.type === 'reasoning') {
-            const leak = checkHard(p.text);
+            const leak = checkHard(p.text, m.role === 'user' && p.type === 'text');
             if (leak) {
               yield failStream(`Privacy Shield (fail-closed): unmasked ${leak.label} blocked before cloud request.`);
               return;
@@ -14766,13 +14774,13 @@ export function installPrivacy(ctx, home, file = join(home, 'storages', 'dsh-com
       for (const msg of decision.messages) {
         if (!msg) { maskedMsgs.push(msg); continue; }
         if (typeof msg.content === 'string') {
-          const res = await maskText(session, msg.content, { stage: 'agent/pre-step' });
+          const res = await maskText(session, msg.content, { stage: 'agent/pre-step', allowPlainText: msg.role === 'user' });
           if (!res.ok) return { kind: 'reject' };
           maskedMsgs.push(res.maskedText === msg.content ? msg : { ...msg, content: res.maskedText });
           continue;
         }
         if (!Array.isArray(msg.content)) { maskedMsgs.push(msg); continue; }
-        const res = await maskParts(session, msg.content, { signal: payload?.signal, stage: 'agent/pre-step' });
+        const res = await maskParts(session, msg.content, { signal: payload?.signal, stage: 'agent/pre-step', allowPlainText: msg.role === 'user' });
         if (!res.ok) return { kind: 'reject' };
         maskedMsgs.push({ ...msg, content: res.parts });
       }
@@ -14921,8 +14929,10 @@ export function installPrivacy(ctx, home, file = join(home, 'storages', 'dsh-com
     sidecar.configure({
       pythonBin: settings.sidecarPython,
       modelDir: settings.sidecarDir,
-      idleTimeoutMs: settings.engineMode === 'sidecar' ? 15 * 60 * 1000 : 5 * 60 * 1000,
+      idleTimeoutMs: 15 * 60 * 1000,
     });
+    // Installed protection is automatic; retain sidecar mode if its files later disappear (fail closed).
+    if (sidecar.isConfigured()) settings.engineMode = 'sidecar';
     if (settings.on && fiber === undefined) {
       fiber = typeof ctx.inject === 'function'
         ? ctx.inject([], (sub) => mountHooks(sub))
@@ -14937,7 +14947,12 @@ export function installPrivacy(ctx, home, file = join(home, 'storages', 'dsh-com
     }
   };
 
-  const ready = store.read().then(applySettings, () => applySettings(settings));
+  const ready = store.read().then(async (next) => {
+    applySettings(next);
+    if (settings.engineMode !== next.engineMode) {
+      await store.change((s) => ({ ...s, engineMode: settings.engineMode }));
+    }
+  }, () => applySettings(settings));
   ctx.effect?.(() => () => {
     settings = { ...settings, on: false };
     fiber?.dispose?.();
@@ -14988,7 +15003,7 @@ export function installPrivacy(ctx, home, file = join(home, 'storages', 'dsh-com
             if (!isText(sid, 128)) return json({ error: 'bad request' }, 400);
             return json(chatView(sid, q.get('vault') === '1'));
           }
-          if (q.get('health') === '1') {
+          if (q.get('health') === '1' || (settings.on && sidecar.isConfigured() && !sidecar.status().healthy)) {
             const health = sidecar.isConfigured() ? await sidecar.health(5000) : { ok: false, error: 'Sidecar not configured' };
             return json({ ...publicView(), health });
           }
@@ -15006,11 +15021,21 @@ export function installPrivacy(ctx, home, file = join(home, 'storages', 'dsh-com
           }
           if (body.action === 'installSidecar') {
             const install = await sidecar.install();
+            if (install.ok) {
+              const updated = await store.change((s) => ({ ...s, engineMode: 'sidecar', sidecarPython: install.pythonBin, sidecarDir: install.modelDir }));
+              applySettings(updated);
+            }
             return json({ ...publicView(), health: install.health ?? null, install, ok: install.ok, ...(install.error ? { error: install.error } : {}) });
           }
           if (!isText(body.sessionId, 128)) return json({ error: 'bad request' }, 400);
           const rootId = resolveSession(body.sessionId);
           const vault = vaults.get(rootId, { reload: true });
+          if (body.action === 'sendPlain') {
+            if (typeof body.text !== 'string' || body.text.trim() === '' || body.text.length > 200000) return json({ error: 'bad request' }, 400);
+            // Explicit consent covers this exact text in this chat; attachments and other text stay protected.
+            vault.addSeal(plainTextKey(body.text));
+            return json({ ok: true });
+          }
           if (body.action === 'preview') {
             if (typeof body.text !== 'string' || body.text.length > 200000) return json({ error: 'bad request' }, 400);
             const res = await maskText(rootId, body.text, { preview: true, stage: 'preview' });
@@ -15105,6 +15130,7 @@ export function installPrivacy(ctx, home, file = join(home, 'storages', 'dsh-com
     isActiveFor,
     maskText,
     ephemeral,
+    markHelper,
     unmask: (sessionOrId, text) => vaults.get(resolveSession(sessionOrId), { reload: true }).unmask(text),
     deleteVault: (sessionId) => { vaults.delete(sessionId); lastBlocks.delete(sessionId); },
   };

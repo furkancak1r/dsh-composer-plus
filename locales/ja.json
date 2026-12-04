@@ -2944,7 +2944,7 @@
     "privacy.preview.empty": "マスク対象の項目はありません。",
     "privacy.preview.exclude": "除外",
     "privacy.preview.send": "マスクして送信",
-    "privacy.preview.sendPlain": "そのまま送信",
+    "privacy.preview.sendPlain": "マスクせずに送信",
     "privacy.preview.cancel": "キャンセル",
     "privacy.preview.cancelled": "送信をキャンセルしました。",
     "privacy.blocked": "プライバシーシールドにより遮断されました（厳格モード）：何も送信されていません。",
