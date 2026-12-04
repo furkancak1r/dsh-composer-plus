@@ -79,8 +79,8 @@ const LINES = ['When Auto review refuses a call, stop that step, do not try it i
   "Do not guess. Verify each claim with evidence. If you cannot verify a claim, write 'not verified' and the missing evidence.",
   // Error review of 2026-12-01 (G6a): a test log written to ~/Library/Caches was denied as a forbidden trial.
   'Do not use /tmp for work files. Keep work files in ~/Library/Caches/<task name>, run no script from there, and delete only the files that you created there. Read test output in the terminal: do not write it to a log file.',
-  // G6b: an agent tried `|| true` on the ZTEST gate, another removed vault guard rows.
-  "Never weaken a safety gate (ZTEST gate, vault guard, permission check) in its code, not even for a moment for a mutant test, unless the user's approval names that temporary change. Prove a test with a test input or a test copy.",
+  // G6b: an agent tried `|| true` on a test gate, another removed vault guard rows.
+  "Never weaken a safety gate (a test gate, a vault guard, a permission check) in its code, not even for a moment for a mutant test, unless the user's approval names that temporary change. Prove a test with a test input or a test copy.",
   // G6c: three commits with `git add -A` were denied (15:46 twice, 16:48).
   'Commit only with an explicit file list after `git branch --show-current` shows the task branch. Do not use `git add -A` or `git add .`.'];
 const as = { agent: damon };
@@ -134,6 +134,9 @@ await check('item 1: no memory_remember or memory_forget in a delegated turn', a
   const records = 'Approval, deploy, branch and work-state records are not saved with memory_remember; the memory review writes them.';
   assert.ok(section.text({ agent: damon }).includes(records), 'the assistant chat gets the records line');
   assert.ok(!section.text({ agent: web }).includes(records), 'a delegated turn has its own line');
+  // review-guard-1 (F1): only the assistant chat gets it; another chat keeps the line of main.
+  assert.ok(!section.text({ agent: other }).includes(records), 'another chat: no records line');
+  assert.match(section.text({ agent: other }), /later work in this project needs\. Keep the memory current:/, 'another chat: the line of main');
 });
 
 await check('item 2: no second change of a file that Auto review denied in this turn', async () => {
@@ -405,13 +408,15 @@ await check('item 12: the guards of the subagents', async () => {
 // grep on the vault root. dsh's tools/pre-execute cannot change the arguments (PreToolDecision has no rewrite), so the
 // assistant's subagent and subagent_fork calls without the fixed lines are refused with the missing lines.
 await check('item 13: the fixed lines in the subagent prompts of the assistant', async () => {
-  const VAULT = 'In ~/Damon or ~/Assistant, run grep and glob only in a subfolder (Belgeler/, Günlük/, Hafıza/); never read Gizli/.';
+  const VAULT = 'In the assistant folder and in the memory vault, run grep and glob only in a subfolder, never at the folder root; never read a folder named Gizli or Private.';
   assert.deepEqual(host.SUBAGENT_LINES, [...LINES, VAULT], 'the task lines and the vault line');
+  // review-guard-1 (F3): the public package names no folder or gate of one user.
+  for (const word of ['~/Damon', 'Belgeler', 'Günlük', 'Hafıza', 'ZTEST']) assert.ok(!host.SUBAGENT_LINES.join('\n').includes(word), `no ${word}`);
   const prompt = sections.get('composer-plus:assistant')?.text({ agent: damon }) ?? '';
   assert.ok(prompt.includes(`End each subagent and subagent_fork prompt with these lines, word for word (a prompt without them is refused):\n${[...LINES, VAULT].join('\n')}\n`), 'the assistant section lists the lines');
   const call = (name, prompt, agent = damon) => pre({ name, agent, arguments: { description: 'Rapor', prompt } });
   for (const name of ['subagent', 'subagent_fork']) {
-    const d = await call(name, 'Find the newest invoice in Belgeler/.');
+    const d = await call(name, 'Find the newest invoice in Documents/.');
     assert.equal(d.kind, 'deny', `${name}: a prompt without the lines`);
     for (const line of [...LINES, VAULT]) assert.ok(d.reason.includes(line), `${name}: the reason lists ${line.slice(0, 30)}`);
     const part = await call(name, `Find it.\n${LINES[1]}`);

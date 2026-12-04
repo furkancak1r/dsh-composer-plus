@@ -656,10 +656,15 @@ await check('item 11: an onay block that names a branch that no project has', as
     for (const body of ["Onaylıyorum (canlı değil): fix/error-review-20261125 dalı review temizse main'e alınsın.",
       'Onaylıyorum: feat/remote-only dalı main\'e alınsın.', 'Onaylıyorum: fix/worktree-project sohbetine devam edilsin.',
       'Onaylıyorum: docs/features.json ve README güncellensin (canlı değil).', 'Onaylıyorum: yeni dal fix/error-review-20261201 açılsın.',
-      'Onaylıyorum: origin/fix/error-review-20261125 dalı silinsin.']) {
+      'Onaylıyorum: origin/fix/error-review-20261125 dalı silinsin.',
+      // review-guard-1 (F2): a creation verb after the name in the same clause names a branch that does not exist yet.
+      "Onaylıyorum (canlı değil): fix/issue-11 dalı açılsın, sonra main'e alınsın.", 'Onaylıyorum: feat/x-report dalı oluşturulsun.',
+      'Approve: create fix/issue-12 from main (not live).', 'Approve: fix/issue-13 branch is created from main.']) {
       say('damon', block(body));
       assert.deepEqual(notesOf(await step('damon')), [], `no note: ${body}`);
     }
+    say('damon', block("Onaylıyorum: fix/error-review-20251125 dalı main'e alınsın, fix/issue-14 dalı açılsın."));
+    assert.deepEqual(notesOf(await step('damon')), [NOTE('fix/error-review-20251125')], 'a creation verb of another clause: still a note');
     say('damon', 'fix/error-review-20251125 dalını kontrol ediyorum.');
     assert.deepEqual(notesOf(await step('damon')), [], 'outside an onay block: no check');
     say('s-web', block('Onaylıyorum: fix/error-review-20251125 dalı silinsin.'));
