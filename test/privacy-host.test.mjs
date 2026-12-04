@@ -122,6 +122,7 @@ function makeFakeSidecar({ configured = true, healthy = true, failDetect = false
       };
     },
     async restart() { state.healthy = true; return this.health(); },
+    async install() { state.configured = true; state.healthy = true; const health = await this.health(); return { ok: true, health }; },
     dispose() { state.disposed = true; },
   };
 }
@@ -522,10 +523,17 @@ test('installPrivacy review hardening: cross-session isolation, prototype safety
     );
     assert.equal(noCwdRead.kind, 'deny');
 
-    // 4. Strict PRIVACY_PATH validation rejects NUL bytes and bad types with 400
+    // 4. Strict PRIVACY_PATH validation rejects NUL bytes and bad types with 400; installSidecar runs installer
     assert.equal((await host.callRoute('POST', { sidecarPython: '/bin/py\0bad' })).status, 400);
     assert.equal((await host.callRoute('POST', { failClosed: 'no' })).status, 400);
     assert.equal((await host.callRoute('POST', { engineMode: 'magic' })).status, 400);
+    sidecar.state.configured = false;
+    sidecar.state.healthy = false;
+    const instRes = await host.callRoute('POST', { action: 'installSidecar' });
+    assert.equal(instRes.status, 200);
+    assert.equal(instRes.body.ok, true);
+    assert.equal(instRes.body.sidecar.configured, true);
+    assert.equal(instRes.body.health.ok, true);
 
     // 5. completeTyping masks context + typed via ephemeral vault, unmasks reply, and does NOT pollute persistent vault
     const countBefore = privacy.vaults.get('chat-on', { reload: true }).snapshot().count;
