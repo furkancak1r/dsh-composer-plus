@@ -13263,7 +13263,7 @@ a.cpi-btn{text-decoration:none;color:var(--dsw-alias-state-business-primary,#3b6
       + '.cp-priv-actions{display:flex;align-items:center;gap:6px;justify-content:flex-end}'
       + '.cp-priv-btn{height:24px;padding:0 10px;border-radius:6px;border:.5px solid var(--dsw-alias-border-l2);background:transparent;'
       + 'color:var(--dsw-alias-label-primary,inherit);font:inherit;font-size:12px;cursor:pointer}'
-      + '.cp-priv-btn-primary{border-color:transparent;background:var(--dsw-alias-state-business-primary,#3b6cf6);color:#fff}'
+      + '.cp-priv-btn-primary{border-color:transparent;background:var(--dsw-alias-label-primary,#0f1115);color:var(--dsw-alias-label-primary-foreground,#fff)}'
       + '.cp-priv-alert{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:4px 0 6px;padding:6px 10px;border-radius:var(--dsw-radius-md,8px);'
       + 'border:.5px solid var(--dsw-alias-state-error-label,#d92d20);color:var(--dsw-alias-state-error-label,#d92d20);font-size:12px;line-height:17px}';
 
@@ -13534,7 +13534,7 @@ a.cpi-btn{text-decoration:none;color:var(--dsw-alias-state-business-primary,#3b6
         border: '.5px solid var(--dsw-alias-border-l2)', borderRadius: 6, padding: '2px 6px' };
       const btnStyle = { font: 'inherit', fontSize: 12, height: 24, padding: '0 8px', borderRadius: 6, border: '.5px solid var(--dsw-alias-border-l2)',
         background: 'transparent', color: 'var(--dsw-alias-label-primary, inherit)', cursor: 'pointer' };
-      const primaryBtnStyle = { ...btnStyle, borderColor: 'transparent', background: 'var(--dsw-alias-state-business-primary,#3b6cf6)', color: '#fff' };
+      const primaryBtnStyle = { ...btnStyle, borderColor: 'transparent', background: 'var(--dsw-alias-label-primary,#0f1115)', color: 'var(--dsw-alias-label-primary-foreground,#fff)' };
       const segBtn = (id, label) => React.createElement('button', { key: id, type: 'button', 'aria-pressed': engineMode === id, disabled: busy,
         'data-composer-plus-privacy-engine': id, onClick: () => setEngine(id),
         style: { ...btnStyle, ...(engineMode === id ? { background: 'var(--dsw-alias-interactive-bg-hover, rgba(127,127,127,.16))', fontWeight: 500 } : {}) } }, label);

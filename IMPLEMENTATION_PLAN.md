@@ -1,3 +1,15 @@
+# Privacy button contrast (2026-12-04)
+
+Send masked used a theme-dependent background with fixed white text, becoming
+white on white in Codex dark. The preview and OCR-install primary buttons now use
+the paired label-primary / label-primary-foreground theme tokens.
+Existing contrast regression covers the preview in light, dark and Codex themes;
+privacy-client, codex-theme, shots, syntax and diff checks pass. Real preview on
+isolated DSH 0.2.0-rc.2 and 0.2.1-rc.2 measures 18.90, 18.08 and 15.06:1 respectively
+(minimum 4.5:1). Only privacyShield.webp was regenerated, with English demo data.
+No UI strings, behavior, provider or profile changes. Install complete main files
+with a full backup and require live-copy-check MATCH; no remote release.
+
 # Damon helper session isolation (2026-12-04)
 
 Objective: finish the interrupted Antigravity fix for Damon failing with AIProxy
