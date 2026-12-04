@@ -7661,3 +7661,12 @@ test/browser-assistant-todos.mjs, test/browser-status-refresh.mjs (fake models o
   moved; local checks; `--no-ff` into main; push main; main CI.
 - Open questions for Furkan (not in the approval): the Kararlar button still shows when nothing waits (its reason was
   the dialog's row); the dialog does not open by itself when the cards come.
+
+
+## Checkpoint 2026-12-04 — automatic Privacy shield engine
+
+- Objective: remove manual engine/Python/model-path decisions from Settings; automatically use installed local NER/OCR, keeping builtin text masking when no engine has been installed.
+- Invariants: feature remains off by default; existing protection toggles remain; an installed-engine failure does not silently downgrade Strict protection. Legacy configuration API remains compatible.
+- Completed: removed engine/path/save/check controls; auto-select and persist installed sidecar at startup and after installation; probe configured engine on Settings reads; hide installer when healthy. Updated client/host regressions and Privacy documentation in all 13 languages.
+- Validation: Node 26 full `npm test` passed; isolated real UI checks passed on DSH 0.2.0-rc.2 and 0.2.1-rc.2 with absent and installed engines. Installed cases reported NER + OCR ready and persisted sidecar selection; absent cases showed exactly one installer. Only `assets/features/privacyShield.webp` refreshed using English synthetic demo settings.
+- Local delivery: commit on main, back up and copy complete runtime files from that commit, verify live-copy MATCH; activate only when no live DSH turn is running. No remote push or release.

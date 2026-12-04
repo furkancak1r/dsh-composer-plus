@@ -169,7 +169,7 @@ describe('Privacy shield client half', () => {
     assert.equal(privacyUnmask('Alpha ve Beta', [['alpha', 'Beta'], ['beta', 'Gamma']]), 'Beta ve Gamma');
   });
 
-  it('PrivacyPanel toggles strict mode, engine mode, saves sidecar paths and checks sidecar', async () => {
+  it('PrivacyPanel keeps protection toggles and one installer without manual engine or path choices', async () => {
     const posts = [];
     let snap = {
       on: true,
@@ -218,23 +218,10 @@ describe('Privacy shield client half', () => {
     failCb.p.onChange();
     assert.deepEqual(posts.at(-1), { failClosed: false });
 
-    const sidecarBtn = findAll(tree, (n) => n.p?.['data-composer-plus-privacy-engine'] === 'sidecar')[0];
-    sidecarBtn.p.onClick();
-    assert.deepEqual(posts.at(-1), { engineMode: 'sidecar' });
-
-    const pyInput = findAll(tree, (n) => n.p?.['data-composer-plus-privacy-python'] === '')[0];
-    pyInput.p.onChange({ target: { value: '/opt/venv/bin/python3' } });
-    tree = m.render();
-    const saveBtn = findAll(tree, (n) => n.p?.['data-composer-plus-privacy-save'] === '')[0];
-    saveBtn.p.onClick();
-    assert.deepEqual(posts.at(-1), { sidecarPython: '/opt/venv/bin/python3', sidecarDir: '' });
-
-    const checkBtn = findAll(tree, (n) => n.p?.['data-composer-plus-privacy-check'] === '')[0];
-    checkBtn.p.onClick();
-    await new Promise((r) => setTimeout(r, 0));
-    assert.deepEqual(posts.at(-1), { action: 'restartSidecar' });
-    tree = m.render();
-    assert.ok(textOf(tree).includes('privacy.panel.sidecarReady'));
+    for (const attr of ['engine', 'python', 'dir', 'save', 'check']) {
+      assert.equal(findAll(tree, (n) => n.p?.[`data-composer-plus-privacy-${attr}`] !== undefined).length, 0, `${attr} is automatic, not a user choice`);
+    }
+    assert.equal(findAll(tree, (n) => n.p?.['data-composer-plus-privacy-install'] !== undefined).length, 0, 'healthy installed protection needs no setup button');
     m.unmount();
   });
 

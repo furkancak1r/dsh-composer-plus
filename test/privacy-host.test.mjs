@@ -729,3 +729,38 @@ test('installPrivacy review hardening: cross-session isolation, prototype safety
     fs.rmSync(home, { recursive: true, force: true });
   }
 });
+
+test('privacy selects an installed engine automatically and persists fail-closed protection', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-privacy-auto-'));
+  const sidecar = makeFakeSidecar({ configured: false });
+  const host = makeMockCtx();
+  const privacy = installPrivacy(host.ctx, home, undefined, { sidecar });
+  await privacy.ready;
+  try {
+    await host.callRoute('POST', { on: true });
+    assert.equal((await host.callRoute('GET')).body.engineMode, 'builtin');
+    assert.equal((await privacy.maskText('auto-chat', 'Contact alex@acme-example.com')).ok, true);
+    const install = await host.callRoute('POST', { action: 'installSidecar' });
+    assert.equal(install.body.engineMode, 'sidecar', 'install immediately enables the engine');
+    assert.equal(JSON.parse(fs.readFileSync(path.join(home, 'storages/dsh-composer-plus/privacy.json'))).engineMode, 'sidecar');
+    const text = await privacy.maskText('auto-chat', 'Caner Demir joined the meeting');
+    assert.ok(text.ok && !text.maskedText.includes('Caner Demir'), 'automatic mode actually uses NER');
+    sidecar.state.configured = false;
+    sidecar.state.failDetect = true;
+    assert.equal((await privacy.maskText('auto-chat', 'Caner Demir joined again')).blocked, true, 'lost installed engine must not silently downgrade');
+  } finally { host.dispose(); fs.rmSync(home, { recursive: true, force: true }); }
+
+  const migratedHome = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-privacy-auto-existing-'));
+  const file = path.join(migratedHome, 'privacy.json');
+  fs.writeFileSync(file, JSON.stringify({ on: true, engineMode: 'builtin' }));
+  const migratedSidecar = makeFakeSidecar();
+  const migratedHost = makeMockCtx();
+  const migrated = installPrivacy(migratedHost.ctx, migratedHome, file, { sidecar: migratedSidecar });
+  await migrated.ready;
+  try {
+    assert.equal((await migratedHost.callRoute('GET')).body.engineMode, 'sidecar');
+    assert.equal(JSON.parse(fs.readFileSync(file)).engineMode, 'sidecar', 'existing builtin preference upgrades automatically');
+    const text = await migrated.maskText('migrated-chat', 'Caner Demir joined the meeting');
+    assert.ok(text.ok && !text.maskedText.includes('Caner Demir'));
+  } finally { migratedHost.dispose(); fs.rmSync(migratedHome, { recursive: true, force: true }); }
+});

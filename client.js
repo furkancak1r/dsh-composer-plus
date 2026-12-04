@@ -13478,11 +13478,9 @@ a.cpi-btn{text-decoration:none;color:var(--dsw-alias-state-business-primary,#3b6
               onClick: () => preview.proceed?.() }, uniqueChips.length > 0 ? t('privacy.preview.send') : t('privacy.preview.sendPlain')))) : null);
     }
 
-    /** Settings → Privacy shield sub-panel: Strict fail-closed mode, tool/prompt/preview toggles, and local sidecar config. */
+    /** Settings → Privacy shield sub-panel: Strict fail-closed mode, tool/prompt/preview toggles, and automatic local protection. */
     function PrivacyPanel({ store, t }) {
       const state = React.useSyncExternalStore(store.subscribe, store.getSnapshot);
-      const [pyDraft, setPyDraft] = React.useState(null);
-      const [dirDraft, setDirDraft] = React.useState(null);
       const [healthNote, setHealthNote] = React.useState(null);
       const [installing, setInstalling] = React.useState(false);
       const sidecarInfo = state.sidecar;
@@ -13491,27 +13489,8 @@ a.cpi-btn{text-decoration:none;color:var(--dsw-alias-state-business-primary,#3b6
       const maskTools = state.maskTools !== false;
       const maskSystemPrompt = state.maskSystemPrompt !== false;
       const previewBeforeSend = state.previewBeforeSend !== false;
-      const engineMode = state.engineMode === 'sidecar' ? 'sidecar' : 'builtin';
-      const pyVal = pyDraft ?? (state.sidecarPython ?? '');
-      const dirVal = dirDraft ?? (state.sidecarDir ?? '');
       const toggle = (key, cur) => { if (!busy) store.post({ [key]: !cur }, { [key]: !cur, busy: true }); };
-      const setEngine = (mode) => { if (!busy && mode !== engineMode) store.post({ engineMode: mode }, { engineMode: mode, busy: true }); };
-      const savePaths = () => {
-        if (busy) return;
-        store.post({ sidecarPython: pyVal.trim(), sidecarDir: dirVal.trim() }, { busy: true }).then((s) => {
-          if (s?.error === undefined) { setPyDraft(null); setDirDraft(null); }
-        });
-      };
       const readyLabel = (h) => (h?.nerReady ? t('privacy.panel.sidecarReady') : t('privacy.panel.sidecarReadyOcr'));
-      const checkSidecar = () => {
-        if (busy) return;
-        setHealthNote(null);
-        store.post({ action: 'restartSidecar' }, { busy: true }).then((s) => {
-          const h = s?.health ?? s?.sidecar;
-          if (h?.ok === true || h?.healthy === true) setHealthNote({ ok: true, text: readyLabel(h) });
-          else setHealthNote({ ok: false, text: t('privacy.panel.sidecarError', { error: h?.error || s?.error || 'offline' }) });
-        });
-      };
       const installSidecar = () => {
         if (busy) return;
         setInstalling(true);
@@ -13530,14 +13509,9 @@ a.cpi-btn{text-decoration:none;color:var(--dsw-alias-state-business-primary,#3b6
         });
       };
       const optStyle = { display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--dsw-alias-label-primary, inherit)', cursor: 'pointer' };
-      const inputStyle = { font: 'inherit', fontSize: 12, width: 220, color: 'var(--dsw-alias-label-primary)', background: 'var(--dsw-alias-bg-l1,transparent)',
-        border: '.5px solid var(--dsw-alias-border-l2)', borderRadius: 6, padding: '2px 6px' };
       const btnStyle = { font: 'inherit', fontSize: 12, height: 24, padding: '0 8px', borderRadius: 6, border: '.5px solid var(--dsw-alias-border-l2)',
         background: 'transparent', color: 'var(--dsw-alias-label-primary, inherit)', cursor: 'pointer' };
       const primaryBtnStyle = { ...btnStyle, borderColor: 'transparent', background: 'var(--dsw-alias-label-primary,#0f1115)', color: 'var(--dsw-alias-label-primary-foreground,#fff)' };
-      const segBtn = (id, label) => React.createElement('button', { key: id, type: 'button', 'aria-pressed': engineMode === id, disabled: busy,
-        'data-composer-plus-privacy-engine': id, onClick: () => setEngine(id),
-        style: { ...btnStyle, ...(engineMode === id ? { background: 'var(--dsw-alias-interactive-bg-hover, rgba(127,127,127,.16))', fontWeight: 500 } : {}) } }, label);
       const isInstalling = installing || sidecarInfo?.installing === true;
       let statusTone = 'muted';
       let statusText = null;
@@ -13551,7 +13525,7 @@ a.cpi-btn{text-decoration:none;color:var(--dsw-alias-state-business-primary,#3b6
         statusTone = 'ok';
         statusText = readyLabel(sidecarInfo.lastHealth);
       } else if (!sidecarInfo?.configured) {
-        statusTone = engineMode === 'sidecar' ? 'warn' : 'muted';
+        statusTone = 'muted';
         statusText = t('privacy.panel.notInstalled');
       } else if (sidecarInfo?.lastError) {
         statusTone = 'warn';
@@ -13576,20 +13550,9 @@ a.cpi-btn{text-decoration:none;color:var(--dsw-alias-state-business-primary,#3b6
           React.createElement('label', { style: optStyle },
             React.createElement('input', { type: 'checkbox', checked: previewBeforeSend, disabled: busy, 'data-composer-plus-privacy-preview': '', onChange: () => toggle('previewBeforeSend', previewBeforeSend) }),
             t('privacy.panel.preview'))),
-        React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' } },
-          React.createElement('span', { style: { fontSize: 12, color: 'var(--dsw-alias-label-secondary)' } }, t('privacy.panel.engine')),
-          segBtn('builtin', t('privacy.panel.engineBuiltin')),
-          segBtn('sidecar', t('privacy.panel.engineSidecar')),
-          React.createElement('button', { type: 'button', disabled: busy, style: !sidecarInfo?.configured ? primaryBtnStyle : btnStyle,
-            'data-composer-plus-privacy-install': '', onClick: installSidecar }, t('privacy.panel.installSidecar')),
-          React.createElement('button', { type: 'button', disabled: busy, style: btnStyle, 'data-composer-plus-privacy-check': '', onClick: checkSidecar }, t('privacy.panel.restartSidecar'))),
-        React.createElement('div', { style: { display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' } },
-          React.createElement('input', { value: pyVal, disabled: busy, placeholder: t('privacy.panel.pythonPlaceholder'), 'aria-label': t('privacy.panel.python'), style: inputStyle,
-            'data-composer-plus-privacy-python': '', onChange: (e) => setPyDraft(e.target.value) }),
-          React.createElement('input', { value: dirVal, disabled: busy, placeholder: t('privacy.panel.modelDirPlaceholder'), 'aria-label': t('privacy.panel.modelDir'), style: inputStyle,
-            'data-composer-plus-privacy-dir': '', onChange: (e) => setDirDraft(e.target.value) }),
-          React.createElement('button', { type: 'button', disabled: busy || (pyVal === (state.sidecarPython ?? '') && dirVal === (state.sidecarDir ?? '')), style: btnStyle,
-            'data-composer-plus-privacy-save': '', onClick: savePaths }, t('privacy.panel.save'))),
+        !sidecarInfo?.healthy ? React.createElement('div', null,
+          React.createElement('button', { type: 'button', disabled: busy, style: primaryBtnStyle,
+            'data-composer-plus-privacy-install': '', onClick: installSidecar }, t('privacy.panel.installSidecar'))) : null,
         statusText !== null ? React.createElement('div', { role: 'status', style: { fontSize: 11, color: statusColor } }, statusText) : null);
     }
 

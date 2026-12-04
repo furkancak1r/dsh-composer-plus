@@ -14838,8 +14838,10 @@ export function installPrivacy(ctx, home, file = join(home, 'storages', 'dsh-com
     sidecar.configure({
       pythonBin: settings.sidecarPython,
       modelDir: settings.sidecarDir,
-      idleTimeoutMs: settings.engineMode === 'sidecar' ? 15 * 60 * 1000 : 5 * 60 * 1000,
+      idleTimeoutMs: 15 * 60 * 1000,
     });
+    // Installed protection is automatic; retain sidecar mode if its files later disappear (fail closed).
+    if (sidecar.isConfigured()) settings.engineMode = 'sidecar';
     if (settings.on && fiber === undefined) {
       fiber = typeof ctx.inject === 'function'
         ? ctx.inject([], (sub) => mountHooks(sub))
@@ -14854,7 +14856,12 @@ export function installPrivacy(ctx, home, file = join(home, 'storages', 'dsh-com
     }
   };
 
-  const ready = store.read().then(applySettings, () => applySettings(settings));
+  const ready = store.read().then(async (next) => {
+    applySettings(next);
+    if (settings.engineMode !== next.engineMode) {
+      await store.change((s) => ({ ...s, engineMode: settings.engineMode }));
+    }
+  }, () => applySettings(settings));
   ctx.effect?.(() => () => {
     settings = { ...settings, on: false };
     fiber?.dispose?.();
@@ -14905,7 +14912,7 @@ export function installPrivacy(ctx, home, file = join(home, 'storages', 'dsh-com
             if (!isText(sid, 128)) return json({ error: 'bad request' }, 400);
             return json(chatView(sid, q.get('vault') === '1'));
           }
-          if (q.get('health') === '1') {
+          if (q.get('health') === '1' || (settings.on && sidecar.isConfigured() && !sidecar.status().healthy)) {
             const health = sidecar.isConfigured() ? await sidecar.health(5000) : { ok: false, error: 'Sidecar not configured' };
             return json({ ...publicView(), health });
           }
@@ -14923,6 +14930,10 @@ export function installPrivacy(ctx, home, file = join(home, 'storages', 'dsh-com
           }
           if (body.action === 'installSidecar') {
             const install = await sidecar.install();
+            if (install.ok) {
+              const updated = await store.change((s) => ({ ...s, engineMode: 'sidecar' }));
+              applySettings(updated);
+            }
             return json({ ...publicView(), health: install.health ?? null, install, ok: install.ok, ...(install.error ? { error: install.error } : {}) });
           }
           if (!isText(body.sessionId, 128)) return json({ error: 'bad request' }, 400);
