@@ -1061,6 +1061,22 @@ await check('item 20: main is ahead of the live copy (live-copy-check)', async (
   assert.equal(notesOf(await step('damon', [msg('a2', 'agent-message', 'MATCH abc1234 Subject (3 commits behind main)')])).length, 1, 'a real MATCH line, 3 commits behind');
   assert.equal(notesOf(await step('damon', [msg('a2b', 'agent-message', 'MATCH abc1234 Subject (1 commit behind main)')])).length, 1, '1 commit behind');
   for (const [i, text] of ['MATCH 287cf2ec Subject (newest main commit)', 'MATCH abc1234 Subject (0 commits behind main)', '0 commits behind main', 'The live copy is 3 commits behind main.', 'The MIXED mode of the dialog', '`MIXED` means the live files differ', 'The mixed results were fine.', 'Tests passed.'].entries()) assert.deepEqual(notesOf(await step('damon', [msg(`a-no${i}`, 'subagent-settled', text)])), [], `no note: ${text}`);
+  // Review of G4 (P3): a message without an id is keyed by the object; the same object gives no second note.
+  const noId = { role: 'user', source: { kind: 'subagent-settled', senderSessionId: 'c1' }, content: [{ type: 'text', text: 'client.js none\nMIXED' }] };
+  assert.equal(notesOf(await step('damon', [noId])).length, 1, 'no id: one note');
+  assert.deepEqual(notesOf(await step('damon', [noId])), [], 'no id, the same object: once');
+  assert.equal(notesOf(await step('damon', [{ ...noId, content: [{ type: 'text', text: 'MIXED' }] }])).length, 1, 'no id, another object: its own note (not keyed by undefined)');
+  // The seen set keeps the newest 200: the first of 201 ids is forgotten and gets a note again.
+  const many = Array.from({ length: 201 }, (_, i) => msg(`b${i}`, 'subagent-settled', 'MIXED'));
+  assert.equal(notesOf(await step('damon', many)).length, 1, '201 reports in one step: one note');
+  assert.equal(notesOf(await step('damon', [many[0]])).length, 1, 'the bound: the oldest id gets a note again');
+  assert.deepEqual(notesOf(await step('damon', [many[200]])), [], 'the newest id is still known');
+  // Line anchors: MIXED must be the whole line; a CRLF line counts.
+  assert.deepEqual(notesOf(await step('damon', [msg('c1', 'subagent-settled', 'Status: MIXED')])), [], 'no note: Status: MIXED');
+  assert.equal(notesOf(await step('damon', [msg('c2', 'subagent-settled', 'x\r\nMIXED\r\n')])).length, 1, 'a CRLF line');
+  assert.equal(notesOf(await step('damon', [msg('c2b', 'subagent-settled', 'x\nMIXED \t \ny')])).length, 1, 'trailing spaces and a tab after MIXED');
+  // Documented limit: quoted script output in a fenced block counts too.
+  assert.equal(notesOf(await step('damon', [msg('c3', 'subagent-settled', 'Output:\n```\nMIXED\n```')])).length, 1, 'a fenced block with the line: a note');
   assert.deepEqual(notesOf(await step('damon', [msg('a3', 'user', 'MIXED')])), [], 'only an agent report counts');
   assert.deepEqual(notesOf(await step('s-web', [msg('a4', 'subagent-settled', 'client.js none\nMIXED')])), [], 'another chat: no note');
 });

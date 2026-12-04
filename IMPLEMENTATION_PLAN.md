@@ -7,8 +7,11 @@ Local commit only: no push, no merge into main, no live copy, no release, no DSH
 - Checks: `npm test` exit 0, `node scripts/build-docs.mjs --check` exit 0, `git diff --check` exit 0.
 - Review 1 fixes: LIMIT_NOTE no longer names wait_agent (Damon cannot call it); SENT_DENIED reworded (check list_agents or chats_list); both notes' tool names are tested with assistantFreeTool; 409 added to the stale lists; `subagent_fork` counts for the limit note.
 - G4 done (about 9 lines in `agent/pre-step`, no new hook): an agent report (subagent-settled or agent-message) that has a line exactly `MIXED` or `MATCH <sha> <subject> (N commits behind main)` (N of 1 or more; live-copy-check's own lines) gets one note per report (own seen set `liveNoted`, bound 200). The note only says what the report says and asks for the live copy approval if it is not yet approved. Evidence: 2026-12-04 16:55 and 16:58, Damon replied only [quiet]. Test: item 20 in `test/assistant-guards.test.mjs` (red before, green after).
+- Review rounds: round 1 gave one P2 (fixed: LIMIT_NOTE tools), P3/P4 fixed. Round 2: no P1/P2, P3/P4 fixed (409 end-to-end row, comments). G4 round: one P2 (fixed: line-anchored match, own `liveNoted` set, note wording). G4 fix round: no P1/P2; its P3/P4 are test rows only (no-id message, bound of 200, `Status: MIXED`, CRLF, trailing blanks, fenced block). A quick mutation run in a disposable copy shows that each of these four mutations turns item 20 red: key by `m.id` only, no bound line, no `^` anchor, no `[ \t\r]*`. The folder was deleted.
 - Open: docs (13 READMEs, docs/features.json lines 413 and 1073, llms.txt, client.js lines 14436 and 15727, locales) do not yet name 409 session_busy and the two new notes; needs Furkan's approval for the docs edit.
-- Last checkpoint: all three items done and checked; review 1 fixes done; commits on the branch.
+- Open: push, merge into main and live copy of this branch need Furkan's approval (not done).
+- Last passing test command: `npm test` (exit 0), also `node test/assistant-guards.test.mjs` and `node test/outage-resume.test.mjs`.
+- Last checkpoint: G1-G4 done, review fixes done, G4 test rows added; local commits on the branch only.
 
 # Error review of 2026-12-01 (branch fix/error-review-20261201, base origin/main aaa76aad)
 
