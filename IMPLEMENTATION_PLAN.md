@@ -119,6 +119,18 @@ push, CI, merge into main, push main; not live). STOPPED at step 2, decision nee
   `git diff --check` clean.
 - Next: fetch, merge origin/main (e2ded82b) by hand, tests, review-guard, push, CI, merge into main.
 
+## Checkpoint 2026-12-04 13:5x (Furkan's approval of 2026-12-04, not live: merge current main by hand; separate review
+fixes; tests, plan commit, branch push and CI, then main). This chat did only the merge and this record. No push.
+- 4d9a1013: merge of origin/main e2ded82b (20 conflicts resolved by hand; the ko, id, vi and hi `how` texts of the Damon
+  entry got the five-line count and the two rule sentences; `npm run build:readme`; `npm test` exit 0).
+- 1a66efc7: merge of origin/main 311aa7f0 (`git fetch origin` showed origin/main still 311aa7f0). One conflict, in this
+  file only; both sides kept by hand (three marker lines removed, no other line changed). In docs/features.json main
+  changed only the privacyShield entry and its routes; the Damon entry is identical to 4d9a1013 (13 languages).
+- Last passing: `npm test` exit 0; `node test/locale.test.mjs` exit 0; `node scripts/build-docs.mjs --check` exit 0
+  ("docs check passed (15 files)").
+- Open steps: separate review (review-guard, separate subagent) of `git diff origin/main...HEAD`; fix its findings; run
+  the tests again; push the branch (named in Furkan's approval of 2026-12-04, after the review); branch CI; merge into main and push.
+
 # Privacy button contrast (2026-12-04)
 
 Send masked used a theme-dependent background with fixed white text, becoming
