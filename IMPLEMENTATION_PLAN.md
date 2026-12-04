@@ -634,6 +634,50 @@ and changes an approval check: expect the second form.
   decisions (the holes above are refused, the false refusals above pass).
 - Temporary copy .r11-head-index.js (HEAD's index.js for one old/new compare, inside this worktree) is removed.
 
+## Merge of origin/main dfe526df (2b8067da, 2026-12-03 21:28)
+- Local merge commit 2b8067da (parents 32ac460a and dfe526df). Conflicts (commit message): IMPLEMENTATION_PLAN.md,
+  docs/features.json, index.js, llms.txt, package.json. Tests passed on 2b8067da (Damon's task text of 2026-12-04; the
+  test log of that merge is not in this worktree: not verified here). Not pushed.
+- origin/main is e2ded82b now (git rev-parse, 2026-12-04 10:0x): 19 commits after dfe526df. A new merge is step 4.
+
+## Review round 12 (review-guard-r12, separate subagent, on 2b8067da; findings from Damon's task text of 2026-12-04)
+- P1: (1) brace expansion passes the gate: `git branch -{D,d} x`, `git push origin {:x,}` (the shell makes -D -d and
+  :x); (2) `find … -exec rm -rf ../x \;` (a path in the -exec command, not a start path); (3) `trap "git branch -D x"
+  EXIT` (a quoted command text of trap).
+- P2: (4) a later typed message of the user with a hold or revoke word ("Dur, … iptal") does not withdraw an earlier
+  approval (relayRefusal and Auto review do); (5) `"$REPO"/.git` (a quoted variable before /.git) is not read as .git.
+- P3: (6) a path below $HOME/Library/Caches gives a false refusal; (7) a command of 100 000 characters takes more than
+  200 ms (the form is not in the task text: not verified which form; step 2 measures the forms of this round).
+- State at the start of this chat: an uncommitted, untested half fix in index.js (+58/-21): commandTexts reads git/gh
+  texts (GIT_TEXT), removalApprovals uses typedMessages with a stop word cut, braceWords and findRuns are defined but
+  not used.
+
+## Last checkpoint (2026-12-04 12:5x, review round 12 fixed; Damon's subagent cp-removal-home, phase 1)
+- Approval (Furkan, Assistant chat, 2026-12-04, relayed, not live): "Onaylıyorum (canlı değil): … Damon'ın alt ajanları
+  Composer Plus 01.12, 03.12 ve bakım dallarında özellik dosyasının bütün dil metinlerine dal değişikliklerini elle
+  eklesin, dal kaldırma korumasına $HOME yardımcısını eklesin; test, ayrı review, dal push'u ve CI sonrası main'e alıp
+  push etsin". This phase: the helper, the tests, local commits only (no fetch, merge or push).
+- Start: the uncommitted half fix of the chat before (index.js calls homeExpands, not defined): `node
+  test/removal-guard.test.mjs` exit 1, all 6 checks "FAIL: homeExpands is not defined".
+- index.js: `homeExpands(text)` next to placeOf (the ~ handling): true when no $HOME or ${HOME} of the sh text is in
+  single quotes or after a backslash (there it is a folder name). Then `homeWord` reads a path or cd place that starts
+  with $HOME or ${HOME} (also in double quotes) as ~. No new dependency. Perl stays data in GIT_TEXT_DATA.
+- Red after the helper: only "the gate: subagents and branch chats" ("Expected values to be strictly equal"; the test
+  prints no line number). The round 12 rows of the check before leave chat-c with a relay of `both`, and this check
+  expects refusals for chat-c. Fix: the check before removes chat-c at its end (test only); then all 6 checks are ok. The rows for `git branch -{D,d} x`, `git push origin {:x,}`, `{C..E}`, `find . -exec rm -rf ../x \;`,
+  `-ok`, `-execdir`, `-okdir` needed no other change: green with the code of the chat before.
+- New test rows: "$HOME"/… and "${HOME}/…" are none; '$HOME'/…, \$HOME/… and `echo '$HOME'; rm -rf $HOME/…` are not none.
+- Commit d6dc3b1e (index.js, test/removal-guard.test.mjs). Tether: no copy of this gate (tether/FEATURES.md, "Reply
+  guards, error review 2026-11-25" row), no Tether file changed.
+- Last passing test command: `npm test` exit 0 (2026-12-04 12:5x, on d6dc3b1e's files); `node test/removal-guard.test.mjs`
+  exit 0 (6 of 6 ok, also "removalKinds stays fast: 100 000 characters under 200 ms"). `node --check index.js` exit 0,
+  `git diff --check` clean. One timing run of the round 12 units (this Mac, 100 000 characters, not a test row): slowest
+  `find a a … -exec rm -rf {} {} {} +` 163.0 ms, `$(x) ` 66.5 ms, `rm -rf $HOME/x ` 17.6 ms.
+- Open steps: (1) merge origin/main into the branch (origin/main was e2ded82b on 2026-12-04 10:0x; conflicts by hand
+  with the edit tool, generated files only with npm run build:readme); (2) a separate review on `git diff
+  origin/main...HEAD` (Damon starts it in another subagent) until a round has no P1/P2; (3) branch push; (4) CI of the
+  branch push; (5) --no-ff into main, push main, main CI. Not live: no live copy, release or npm.
+
 ## Last checkpoint (2026-12-01 19:1x, review round 11 fixed; a separate review next)
 - HEAD: 6dde054c + the round 11 commit (index.js, test/removal-guard.test.mjs, this plan). Last passing test command:
   `npm test` exit 0 (19:0x); `node test/removal-guard.test.mjs` exit 0.
