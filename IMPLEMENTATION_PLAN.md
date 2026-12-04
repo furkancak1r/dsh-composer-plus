@@ -7670,3 +7670,17 @@ test/browser-assistant-todos.mjs, test/browser-status-refresh.mjs (fake models o
 - Completed: removed engine/path/save/check controls; auto-select and persist installed sidecar at startup and after installation; probe configured engine on Settings reads; hide installer when healthy. Updated client/host regressions and Privacy documentation in all 13 languages.
 - Validation: Node 26 full `npm test` passed; isolated real UI checks passed on DSH 0.2.0-rc.2 and 0.2.1-rc.2 with absent and installed engines. Installed cases reported NER + OCR ready and persisted sidecar selection; absent cases showed exactly one installer. Only `assets/features/privacyShield.webp` refreshed using English synthetic demo settings.
 - Local delivery: commit on main, back up and copy complete runtime files from that commit, verify live-copy MATCH; activate only when no live DSH turn is running. No remote push or release.
+
+
+## Verified phase 2026-12-04 — explicit unmasked send
+
+- Objective: replace preview Cancel with Send unmasked; send the exact user-approved text without masking. Record Promes/abkant as non-sensitive chat exclusions using the existing supported action, rather than weakening person detection globally.
+- Invariants: internal abort/double-submit/feature disposal still cancel; explicit approval applies only to that exact text in that chat, not other text, system prompts or attachments. Reuse persisted vault seals with a separate hashed text namespace; Strict validation honors only matching approvals. Never disable the shield globally.
+- Ownership: parent edits client.js/index.js and client/host regressions, this plan and Privacy screenshot. Documentation worker edits only locales/*.json, README*.md, docs/features.json, llms.txt and docs/ROUTES.md. No worker edits client.js or runs build:locales.
+- Acceptance: raw button authorizes on Host before original sink dispatch, failed/aborted authorization never sends; exact approved text passes both masking and final Strict checks; changed text and other chats remain protected; restart retains exact-text approval and unmasked images stay blocked.
+- Checks: targeted client/host tests, locale/doc generators and checks, full npm test with Node 26; isolated real UI on DSH 0.2.0-rc.2 and 0.2.1-rc.2 with synthetic inputs, verify fake model receives raw text. Refresh only privacyShield.webp.
+- Delivery: commit local main; full backed-up runtime copy and MATCH check. Restart only if no active DSH request. No remote push/release.
+
+- Checkpoint: targeted client/host regressions (13 tests), Node 26 full `npm test`, locale/docs generation checks, screenshot check and syntax/diff checks passed. Real isolated DSH 0.2.0-rc.2 and 0.2.1-rc.2 both showed Send unmasked (no Cancel) and delivered the original synthetic email text to the fake model. Only Privacy screenshot changed.
+- Live configuration: existing per-chat exclusions now contain promes and abkant for the configured Damon session; a separate real NER probe preserved both and still masked a synthetic email. No global detector exemptions added.
+- Delivery checkpoint: back up and copy complete runtime files from this local main commit; do not interrupt the active Damon turn for activation. No remote publish.

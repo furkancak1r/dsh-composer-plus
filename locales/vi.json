@@ -2944,7 +2944,7 @@
     "privacy.preview.empty": "Không có mục nào cần che lúc này.",
     "privacy.preview.exclude": "Loại trừ",
     "privacy.preview.send": "Gửi bản đã che",
-    "privacy.preview.sendPlain": "Gửi nguyên bản",
+    "privacy.preview.sendPlain": "Gửi không che",
     "privacy.preview.cancel": "Hủy",
     "privacy.preview.cancelled": "Đã hủy gửi.",
     "privacy.blocked": "Đã bị Lá chắn quyền riêng tư chặn (chế độ nghiêm ngặt): không gửi dữ liệu nào.",

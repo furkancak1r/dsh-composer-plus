@@ -2944,7 +2944,7 @@
     "privacy.preview.empty": "지금은 마스킹할 항목이 없습니다.",
     "privacy.preview.exclude": "제외",
     "privacy.preview.send": "마스킹하여 보내기",
-    "privacy.preview.sendPlain": "그대로 보내기",
+    "privacy.preview.sendPlain": "마스킹 없이 보내기",
     "privacy.preview.cancel": "취소",
     "privacy.preview.cancelled": "전송이 취소되었습니다.",
     "privacy.blocked": "개인정보 보호막에 의해 차단됨(엄격 모드): 아무것도 전송되지 않았습니다.",

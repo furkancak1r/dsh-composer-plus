@@ -272,10 +272,19 @@ describe('Privacy shield client half', () => {
 
   it('pre-send preview sink passes clean text, pauses with 1-click exclude, blocks on fail-closed, and restores cleanly', async () => {
     const excludes = new Set();
+    const authorized = [];
+    let plainFailure = false;
+    let onPlain = () => {};
     let failNext = false;
     const chats = createPrivacyChats(async (init, query = '') => {
       const body = init?.body ? JSON.parse(init.body) : undefined;
       if (failNext) return { ok: true, status: 200, json: async () => ({ ok: false, blocked: true, failClosed: true, error: 'sidecar down' }) };
+      if (body?.action === 'sendPlain') {
+        onPlain();
+        if (plainFailure) return { ok: false, status: 500, json: async () => ({ error: 'authorization failed' }) };
+        authorized.push(body);
+        return { ok: true, status: 200, json: async () => ({ ok: true }) };
+      }
       if (body?.action === 'exclude') {
         excludes.add(body.term.toLowerCase());
         return { ok: true, status: 200, json: async () => ({ on: true, chatOff: false, active: true, failClosed: true, count: 0, vault: { reverse: [], excludes: [...excludes] } }) };
@@ -354,6 +363,31 @@ describe('Privacy shield client half', () => {
     assert.equal(rSecond.kind, 'success');
     assert.equal(sent.length, 3);
 
+    // The explicit raw action authorizes before dispatch and preserves all original sink arguments.
+    const pendingPlain = shell.deps.defaultSink('ali@firma.com raw', ['attachment-1'], 'prompt');
+    await new Promise((r) => setTimeout(r, 10));
+    chats.of('chat-1').preview.sendPlain();
+    assert.equal((await pendingPlain).kind, 'success');
+    assert.deepEqual(authorized.at(-1), { action: 'sendPlain', sessionId: 'chat-1', text: 'ali@firma.com raw' });
+    assert.deepEqual(sent.at(-1).slice(0, 3), ['ali@firma.com raw', ['attachment-1'], 'prompt']);
+    assert.equal(sent.length, 4);
+
+    plainFailure = true;
+    const pendingFailure = shell.deps.defaultSink('ali@firma.com failed', [], 'prompt');
+    await new Promise((r) => setTimeout(r, 10));
+    chats.of('chat-1').preview.sendPlain();
+    assert.equal((await pendingFailure).kind, 'error');
+    assert.equal(sent.length, 4, 'failed authorization never dispatches');
+    plainFailure = false;
+
+    const duringApproval = new AbortController();
+    onPlain = () => duringApproval.abort();
+    const pendingLateAbort = shell.deps.defaultSink('ali@firma.com late abort', [], 'prompt', duringApproval.signal);
+    await new Promise((r) => setTimeout(r, 10));
+    chats.of('chat-1').preview.sendPlain();
+    assert.equal((await pendingLateAbort).kind, 'error');
+    assert.equal(sent.length, 4, 'abort while authorizing never dispatches');
+
     // 5. Restore puts exact original sink back
     restorePrivacySink('chat-1');
     assert.equal(shell.deps.defaultSink, original);
@@ -403,6 +437,16 @@ describe('Privacy shield client half', () => {
       // Re-rendering with previewBeforeSend changed MUST NOT re-install/stack the sink
       m.render();
       assert.equal(sinkInstalls, 1);
+
+      let rawClicks = 0;
+      chats.openPreview('s-dock', { text: 'alex@acme-example.com', mappings: [{ label: 'EMAIL', original: 'alex@acme-example.com', fake: 'demo@ornek.test' }], sendPlain: () => rawClicks++ });
+      const previewTree = m.render();
+      const rawButton = findAll(previewTree, (n) => n.p?.['data-composer-plus-privacy-send-plain'] === '')[0];
+      assert.equal(textOf(rawButton), 'privacy.preview.sendPlain');
+      assert.equal(findAll(previewTree, (n) => n.p?.['data-composer-plus-privacy-cancel'] !== undefined).length, 0);
+      rawButton.p.onClick();
+      assert.equal(rawClicks, 1);
+      chats.closePreview('s-dock');
 
       // Lazily mount [data-chat-flow] after render; interval watch attaches and unmasks it
       const msgNode = makeText('Kemalden mesaj var');

@@ -2944,7 +2944,7 @@
     "privacy.preview.empty": "Jetzt wird nichts maskiert.",
     "privacy.preview.exclude": "Ausschließen",
     "privacy.preview.send": "Maskiert senden",
-    "privacy.preview.sendPlain": "Unverändert senden",
+    "privacy.preview.sendPlain": "Unmaskiert senden",
     "privacy.preview.cancel": "Abbrechen",
     "privacy.preview.cancelled": "Senden abgebrochen.",
     "privacy.blocked": "Vom Datenschutzschild blockiert (strikter Modus): nichts wurde gesendet.",

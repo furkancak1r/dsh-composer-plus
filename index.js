@@ -14318,6 +14318,7 @@ export function installPrivacy(ctx, home, file = join(home, 'storages', 'dsh-com
     }
   };
   const hashBase64 = (b64) => createHash('sha256').update(String(b64)).digest('hex');
+  const plainTextKey = (text) => `plain-text:${hashBase64(text)}`;
   const attachmentSealKey = (att) => {
     const id = att?.attachmentId ?? att?.id;
     return typeof id === 'string' && id !== '' ? `att:${id}` : '';
@@ -14360,7 +14361,7 @@ export function installPrivacy(ctx, home, file = join(home, 'storages', 'dsh-com
 
   const maskWithVault = async (vault, rootId, text, maskOpts = {}) => {
     const input = String(text ?? '');
-    if (!input) return { ok: true, maskedText: input, mappings: [], usedBusiness: false, active: true };
+    if (!input || ((maskOpts.preview || maskOpts.allowPlainText) && vault.hasSeal(plainTextKey(input)))) return { ok: true, maskedText: input, mappings: [], usedBusiness: false, active: true };
     let extraSpans = [];
     if (settings.engineMode === 'sidecar') {
       try {
@@ -14529,13 +14530,13 @@ export function installPrivacy(ctx, home, file = join(home, 'storages', 'dsh-com
 
   /** `imageNote`: a blocked image becomes this text part (the user's message and the rest of the tool result stay); else a
    * blocked image blocks the whole list. */
-  const maskParts = async (sessionOrId, parts, { signal, forceBusiness = false, stage = 'parts', imageNote = false } = {}) => {
+  const maskParts = async (sessionOrId, parts, { signal, forceBusiness = false, stage = 'parts', imageNote = false, allowPlainText = false } = {}) => {
     const rootId = resolveSession(sessionOrId);
     const out = [];
     for (const part of parts) {
       if (!part || typeof part !== 'object') { out.push(part); continue; }
       if (part.type === 'text' && typeof part.text === 'string') {
-        const r = await maskText(sessionOrId, part.text, { forceBusiness, stage });
+        const r = await maskText(sessionOrId, part.text, { forceBusiness, stage, allowPlainText });
         if (!r.ok) return { ok: false, error: r.error };
         out.push(r.maskedText === part.text ? part : { ...part, text: r.maskedText });
       } else if (part.type === 'image') {
@@ -14591,8 +14592,8 @@ export function installPrivacy(ctx, home, file = join(home, 'storages', 'dsh-com
     {
       let knownFakes = null;
       let excludes = null;
-      const checkHard = (txt) => {
-        if (typeof txt !== 'string' || txt === '') return null;
+      const checkHard = (txt, allowPlainText = false) => {
+        if (typeof txt !== 'string' || txt === '' || (allowPlainText && vault?.hasSeal(plainTextKey(txt)))) return null;
         const ck = `${scopeKey}:${txt.length}:${hashBase64(txt)}`;
         if (cleanTextCache.has(ck)) return null;
         if (knownFakes === null) {
@@ -14643,7 +14644,7 @@ export function installPrivacy(ctx, home, file = join(home, 'storages', 'dsh-com
             yield failStream(`Privacy Shield (fail-closed): unmasked ${String(p.type || 'binary')} attachment blocked before cloud request.`);
             return;
           } else if (p.type === 'text' || p.type === 'reasoning') {
-            const leak = checkHard(p.text);
+            const leak = checkHard(p.text, m.role === 'user' && p.type === 'text');
             if (leak) {
               yield failStream(`Privacy Shield (fail-closed): unmasked ${leak.label} blocked before cloud request.`);
               return;
@@ -14683,13 +14684,13 @@ export function installPrivacy(ctx, home, file = join(home, 'storages', 'dsh-com
       for (const msg of decision.messages) {
         if (!msg) { maskedMsgs.push(msg); continue; }
         if (typeof msg.content === 'string') {
-          const res = await maskText(session, msg.content, { stage: 'agent/pre-step' });
+          const res = await maskText(session, msg.content, { stage: 'agent/pre-step', allowPlainText: msg.role === 'user' });
           if (!res.ok) return { kind: 'reject' };
           maskedMsgs.push(res.maskedText === msg.content ? msg : { ...msg, content: res.maskedText });
           continue;
         }
         if (!Array.isArray(msg.content)) { maskedMsgs.push(msg); continue; }
-        const res = await maskParts(session, msg.content, { signal: payload?.signal, stage: 'agent/pre-step' });
+        const res = await maskParts(session, msg.content, { signal: payload?.signal, stage: 'agent/pre-step', allowPlainText: msg.role === 'user' });
         if (!res.ok) return { kind: 'reject' };
         maskedMsgs.push({ ...msg, content: res.parts });
       }
@@ -14939,6 +14940,12 @@ export function installPrivacy(ctx, home, file = join(home, 'storages', 'dsh-com
           if (!isText(body.sessionId, 128)) return json({ error: 'bad request' }, 400);
           const rootId = resolveSession(body.sessionId);
           const vault = vaults.get(rootId, { reload: true });
+          if (body.action === 'sendPlain') {
+            if (typeof body.text !== 'string' || body.text.trim() === '' || body.text.length > 200000) return json({ error: 'bad request' }, 400);
+            // Explicit consent covers this exact text in this chat; attachments and other text stay protected.
+            vault.addSeal(plainTextKey(body.text));
+            return json({ ok: true });
+          }
           if (body.action === 'preview') {
             if (typeof body.text !== 'string' || body.text.length > 200000) return json({ error: 'bad request' }, 400);
             const res = await maskText(rootId, body.text, { preview: true, stage: 'preview' });

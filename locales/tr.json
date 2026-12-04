@@ -4608,7 +4608,7 @@
     "privacy.preview.empty": "Şu an maskelenecek öğe yok.",
     "privacy.preview.exclude": "Hariç tut",
     "privacy.preview.send": "Maskeli gönder",
-    "privacy.preview.sendPlain": "Olduğu gibi gönder",
+    "privacy.preview.sendPlain": "Maskesiz gönder",
     "privacy.preview.cancel": "İptal",
     "privacy.preview.cancelled": "Gönderim iptal edildi.",
     "privacy.blocked": "Gizlilik kalkanı tarafından engellendi (katı mod): hiçbir şey gönderilmedi.",

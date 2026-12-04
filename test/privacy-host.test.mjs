@@ -764,3 +764,41 @@ test('privacy selects an installed engine automatically and persists fail-closed
     assert.ok(text.ok && !text.maskedText.includes('Caner Demir'));
   } finally { migratedHost.dispose(); fs.rmSync(migratedHome, { recursive: true, force: true }); }
 });
+
+
+test('Send unmasked approves only exact user text in one chat, persists, and retains Strict attachment checks', async () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-privacy-plain-'));
+  const raw = 'Contact alex@acme-example.com about the demo.';
+  let host = makeMockCtx();
+  let privacy = installPrivacy(host.ctx, home, undefined, { sidecar: makeFakeSidecar({ configured: false }) });
+  const step = async (sessionId, text, role = 'user') => host.runWaterfall('agent/pre-step', [{ agent: { session: { id: sessionId } } }], async () => ({ kind: 'enter', messages: [{ role, content: [{ type: 'text', text }] }] }));
+  const stream = async (sessionId, content, system = '') => {
+    const chunks = [];
+    const iter = await host.runWaterfall('llm/stream', [{ sessionId, system, messages: [{ role: 'user', content }] }], () => (async function* () { yield { type: 'text-delta', text: 'OK' }; })());
+    for await (const chunk of iter) chunks.push(chunk);
+    return chunks;
+  };
+  try {
+    await privacy.ready;
+    await host.callRoute('POST', { on: true });
+    assert.notEqual((await step('plain-chat', raw)).messages[0].content[0].text, raw);
+    for (const text of ['', '   ', 42, 'x'.repeat(200001)]) assert.equal((await host.callRoute('POST', { action: 'sendPlain', sessionId: 'plain-chat', text })).status, 400);
+    assert.equal((await host.callRoute('POST', { action: 'sendPlain', sessionId: 'plain-chat', text: raw })).status, 200);
+    assert.equal((await step('plain-chat', raw)).messages[0].content[0].text, raw);
+    assert.notEqual((await step('other-chat', raw)).messages[0].content[0].text, raw, 'other chat stays protected');
+    assert.notEqual((await step('plain-chat', raw + ' Another sentence.')).messages[0].content[0].text, raw + ' Another sentence.', 'approval is not a term-wide exemption');
+    assert.notEqual((await step('plain-chat', raw, 'assistant')).messages[0].content[0].text, raw, 'only user text is approved');
+    assert.notEqual((await privacy.maskText('plain-chat', raw)).maskedText, raw, 'helper/tool/system paths stay protected');
+    const parts = [{ type: 'text', text: raw }];
+    assert.equal((await stream('plain-chat', parts))[0].text, 'OK', 'final Strict check permits approved user text');
+    assert.equal((await stream('other-chat', parts))[0].reason.failure.code, 'PRIVACY_BLOCKED');
+    assert.equal((await stream('plain-chat', parts, raw))[0].reason.failure.code, 'PRIVACY_BLOCKED', 'same raw system text is not approved');
+    assert.equal((await stream('plain-chat', [...parts, { type: 'image', data: 'RAW', mimeType: 'image/png' }]))[0].reason.failure.code, 'PRIVACY_BLOCKED', 'text approval never approves attachments');
+    host.dispose();
+    host = makeMockCtx();
+    privacy = installPrivacy(host.ctx, home, undefined, { sidecar: makeFakeSidecar({ configured: false }) });
+    await privacy.ready;
+    assert.equal((await step('plain-chat', raw)).messages[0].content[0].text, raw, 'approval survives restart for unchanged history');
+    assert.equal((await stream('plain-chat', parts))[0].text, 'OK');
+  } finally { host.dispose(); fs.rmSync(home, { recursive: true, force: true }); }
+});

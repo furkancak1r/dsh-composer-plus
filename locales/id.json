@@ -2944,7 +2944,7 @@
     "privacy.preview.empty": "Tidak ada item yang akan disamarkan sekarang.",
     "privacy.preview.exclude": "Kecualikan",
     "privacy.preview.send": "Kirim tersamar",
-    "privacy.preview.sendPlain": "Kirim apa adanya",
+    "privacy.preview.sendPlain": "Kirim tanpa penyamaran",
     "privacy.preview.cancel": "Batal",
     "privacy.preview.cancelled": "Pengiriman dibatalkan.",
     "privacy.blocked": "Diblokir oleh Perisai privasi (mode ketat): tidak ada yang dikirim.",
