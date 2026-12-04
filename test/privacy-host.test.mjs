@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { PRIVACY_PATH, installPrivacy, completeTyping } from '../index.js';
+import { PRIVACY_PATH, installPrivacy, predictNext, completeTyping, improvePrompt } from '../index.js';
 
 function makeMockCtx({ attachments, currentAgent } = {}) {
   const routes = new Map();
@@ -535,10 +535,23 @@ test('installPrivacy review hardening: cross-session isolation, prototype safety
     assert.equal(instRes.body.sidecar.configured, true);
     assert.equal(instRes.body.health.ok, true);
 
-    // 5. completeTyping masks context + typed via ephemeral vault, unmasks reply, and does NOT pollute persistent vault
+    // 5. Helpers (completeTyping, predictNext, improvePrompt) mask via ephemeral vault, unmask reply, pass through
+    // llm/stream Strict mode via WeakMap WITHOUT setting opts.sessionId (never collides with AIProxy 409 session_busy),
+    // and never pollute the persistent vault.
     const countBefore = privacy.vaults.get('chat-on', { reload: true }).snapshot().count;
     let helperSawPrompt = '';
-    let helperSessionId = '';
+    let helperSessionId = 'sentinel';
+    const wrapStreamThroughHook = (handler) => ({
+      config: {},
+      stream(opts) {
+        return {
+          async *[Symbol.asyncIterator]() {
+            const iter = await host.runWaterfall('llm/stream', [opts], () => handler(opts));
+            for await (const chunk of iter) yield chunk;
+          },
+        };
+      },
+    });
     const completionRes = await completeTyping(
       {
         privacy,
@@ -553,28 +566,118 @@ test('installPrivacy review hardening: cross-session isolation, prototype safety
         },
         llm: {
           async prepareCall() {
-            return {
-              config: {},
-              async *stream(opts) {
-                helperSessionId = opts.sessionId;
-                helperSawPrompt = opts.messages[0].content[0].text;
-                // Extract the masked email fake from prompt and echo it back starting with lastWord(safeTyped)
-                const fakeMail = helperSawPrompt.match(/[\w.-]+@[\w.-]+\.test/)?.[0] || 'demo@ornek.test';
-                yield { type: 'text-delta', text: `${fakeMail} adresine (${fakeMail}) gönder` };
-                yield { type: 'finish', reason: { kind: 'stop' } };
-              },
-            };
+            return wrapStreamThroughHook(async function* (opts) {
+              helperSessionId = opts.sessionId;
+              helperSawPrompt = opts.messages[0].content[0].text;
+              const fakeMail = helperSawPrompt.match(/[\w.-]+@[\w.-]+\.test/)?.[0] || 'demo@ornek.test';
+              yield { type: 'text-delta', text: `${fakeMail} adresine (${fakeMail}) gönder` };
+              yield { type: 'finish', reason: { kind: 'stop' } };
+            });
           },
         },
       },
       'chat-on',
       'Maili ahmet@ornekfirma.com.tr',
     );
-    assert.equal(helperSessionId, 'chat-on');
+    assert.equal(helperSessionId, undefined, 'completeTyping MUST NOT set sessionId on LLM request (prevents AIProxy 409 session_busy)');
     assert.ok(!helperSawPrompt.includes('Ahmet Yılmaz'), 'helper prompt must not contain raw person name');
     assert.ok(!helperSawPrompt.includes('ahmet@ornekfirma.com.tr'), 'helper prompt must not contain raw email');
     assert.ok(completionRes.completion.includes('ahmet@ornekfirma.com.tr'), 'helper completion must unmask back to real email');
     assert.equal(privacy.vaults.get('chat-on', { reload: true }).snapshot().count, countBefore, 'ephemeral helper must NOT pollute persistent vault');
+
+    // predictNext: passes llm/stream Strict mode for ephemeral fakes without setting sessionId
+    let predictSessionId = 'sentinel';
+    let predictSawPrompt = '';
+    const predictRes = await predictNext(
+      {
+        privacy,
+        route: { provider: 'mock', model: 'mock-fast' },
+        sessionQuery: {
+          async observeSession() {
+            return {
+              header: { origin: 'user' },
+              events: [
+                { seq: 1, type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text: 'IBAN TR33 0006 1005 1978 6457 8413 26 için dekont hazır mı?' }] } },
+                { seq: 2, type: 'assistant/message', data: { message: { role: 'assistant', content: [{ type: 'text', text: 'Hazır, gönderebilirsiniz.' }] } } },
+                { seq: 3, type: 'turn/end', data: { reason: { kind: 'completed' } } },
+              ],
+            };
+          },
+        },
+        llm: {
+          async prepareCall() {
+            return wrapStreamThroughHook(async function* (opts) {
+              predictSessionId = opts.sessionId;
+              predictSawPrompt = opts.messages[0].content[0].text;
+              const fakeIban = predictSawPrompt.match(/TR\d{2}(?:\s?\d{4}){5}\s?\d{2}/)?.[0] || 'TR00';
+              yield { type: 'text-delta', text: `${fakeIban} dekontunu kontrol et` };
+              yield { type: 'finish', reason: { kind: 'stop' } };
+            });
+          },
+        },
+      },
+      'chat-on',
+      3,
+    );
+    assert.equal(predictSessionId, undefined, 'predictNext MUST NOT set sessionId on LLM request');
+    assert.ok(!predictSawPrompt.includes('1978 6457'), 'predictNext must mask IBAN before sending');
+    assert.ok(predictRes.text.includes('TR33 0006 1005 1978 6457 8413 26'), 'predictNext must unmask IBAN in suggestion');
+
+    // improvePrompt: passes llm/stream Strict mode for ephemeral fakes without setting sessionId
+    let improveSessionId = 'sentinel';
+    let improveSawPrompt = '';
+    const improveRes = await improvePrompt(
+      {
+        privacy,
+        pickRoute: async () => ({ provider: 'mock', model: 'mock-fast' }),
+        sessionQuery: {
+          async observeSession() {
+            return { header: { origin: 'user', cwd: home }, events: [] };
+          },
+        },
+        llm: {
+          async prepareCall() {
+            return wrapStreamThroughHook(async function* (opts) {
+              improveSessionId = opts.sessionId;
+              improveSawPrompt = opts.messages[0].content[0].text;
+              const fakeMail = improveSawPrompt.match(/[\w.-]+@[\w.-]+\.test/)?.[0] || 'demo@ornek.test';
+              yield { type: 'text-delta', text: `Send status update to ${fakeMail}` };
+              yield { type: 'finish', reason: { kind: 'stop' } };
+            });
+          },
+        },
+      },
+      'chat-on',
+      'ali@ornekfirma.com.tr adresine durum yaz',
+    );
+    assert.equal(improveSessionId, undefined, 'improvePrompt MUST NOT set sessionId on LLM request');
+    assert.ok(!improveSawPrompt.includes('ali@ornekfirma.com.tr'), 'improvePrompt must mask email before sending');
+    assert.ok(improveRes.improved.includes('ali@ornekfirma.com.tr'), 'improvePrompt must unmask email in reply');
+
+    // chat-off helper call: bypasses Strict mode via WeakMap markHelper WITHOUT setting sessionId
+    let chatOffSessionId = 'sentinel';
+    const chatOffRes = await completeTyping(
+      {
+        privacy,
+        route: { provider: 'mock', model: 'mock-fast' },
+        sessionQuery: {
+          async observeSession() { return { header: { origin: 'user' }, events: [] }; },
+        },
+        llm: {
+          async prepareCall() {
+            return wrapStreamThroughHook(async function* (opts) {
+              chatOffSessionId = opts.sessionId;
+              yield { type: 'text-delta', text: 'ali@ornekfirma.com.tr için gönder' };
+              yield { type: 'finish', reason: { kind: 'stop' } };
+            });
+          },
+        },
+      },
+      'chat-off',
+      'Mail ali@ornekfirma.com.tr',
+    );
+    assert.equal(chatOffSessionId, undefined, 'chat-off helper MUST NOT set sessionId');
+    assert.ok(chatOffRes.completion.includes('için gönder'));
 
     // 6. 16 simultaneous active chats x 40 deeply-frozen messages x 5 rounds: stays fast & zero stale-cache leaks
     const deepFreeze = (obj) => {

@@ -1,3 +1,44 @@
+# Damon helper session isolation (2026-12-04)
+
+Objective: finish the interrupted Antigravity fix for Damon failing with AIProxy
+409 session_busy while privacy-enabled composer helpers run beside its main turn.
+
+Invariants: preserve AIProxy's session lock and pending-pin checks; keep privacy
+fail-closed, per-chat opt-out, ephemeral draft vaults and normal chat IDs intact.
+No provider, credential, profile, UI or signed application changes. AIProxy stays running;
+DSH restart was explicitly authorized by the owner in this chat on 2026-12-04.
+
+Allowed paths: helper/privacy sections of index.js, privacy.mjs,
+test/privacy-host.test.mjs, test/privacy.test.mjs and this checkpoint.
+
+Phase 1 complete: helpers link their privacy vault through a WeakMap without
+overriding the wire sessionId. Known or excluded valid IBAN ranges no longer
+trigger nested CARD/TCKN detections; unrelated cards and unknown IBANs still block.
+The regression fixtures use generated valid IBANs with a verified Luhn overlap.
+
+Acceptance / checks (all passed): npm test; node --test test/privacy.test.mjs
+test/privacy-host.test.mjs; node --check index.js; node --check privacy.mjs;
+git diff --check. browser-privacy-off.mjs passed on isolated 0.2.0-rc.2 and
+0.2.1-rc.2 hosts with a fake model. The two updated regressions fail against
+the previous main sources (wire sessionId and nested CARD respectively).
+Read-only review found no actionable defect. Live AIProxy health is ok,
+active=0 and queued=0; the existing title-isolation overlay is present.
+
+Phase 2 complete: full live-plugin backup at
+~/Documents/testdeepseekharness/backup-before-helper-session-fix-20261204-094619.
+Installed 131 complete runtime files from the tested local main tree, preserving
+the live package identity and cordis.patch.yml; all bytes verified. The live copy
+check reports MATCH on newest main. No remote push or release.
+
+The owner explicitly authorized restarting unused DSH. Normal quit and TERM did
+not stop the old processes, so only the old DSH main/host were terminated and DSH
+reopened. New main/host PIDs 96034/96048 started at 09:47 TRT. AIProxy PID 913 stayed
+running. A separate synthetic aiproxy-light request returned HTTP 200/completed
+and exactly DSH_OK; no real chat data was used for that check.
+
+Risk / last checkpoint: no message was sent into the owner's real Damon chat;
+its next normal message remains the end-to-end check of the restarted session.
+
 # Privacy shield / Gizlilik Kalkanı (branch feat/privacy-shield, base origin/main dfe526df, 2026-12-03)
 
 Source: Furkan's approval, relayed by Damon (2026-12-03, not live): finish the five Composer Plus code branches, push

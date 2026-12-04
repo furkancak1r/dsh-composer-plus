@@ -3622,8 +3622,9 @@ export async function predictNext({ llm, sessionQuery, route, privacy }, session
   });
   let text = '';
   let finish;
-  for await (const chunk of call.stream({ ...call.config, ...(eph !== null ? { sessionId } : {}), system: PREDICT_SYSTEM, signal: callSignal,
-    messages: [{ role: 'user', content: [{ type: 'text', text: `Recent conversation:\n\n${transcript}\n\nThe user's next message:` }] }] })) {
+  const request = { ...call.config, system: PREDICT_SYSTEM, signal: callSignal,
+    messages: [{ role: 'user', content: [{ type: 'text', text: `Recent conversation:\n\n${transcript}\n\nThe user's next message:` }] }] };
+  for await (const chunk of call.stream(eph !== null ? eph.mark(request) : (privacy?.markHelper?.(sessionId, request) ?? request))) {
     if (chunk.type === 'text-delta') text += chunk.text;
     else if (chunk.type === 'finish') finish = chunk.reason;
   }
@@ -3808,8 +3809,8 @@ export async function completeTyping({ llm, sessionQuery, route, privacy }, sess
   let finish;
   const space = /\s$/.test(safeTyped) ? ' (a space follows it, so your new words start a new word)' : '';
   const prompt = `${context === '' ? 'Recent conversation: (none, a new chat)' : `Recent conversation:\n\n${context}`}\n\nThe user typed so far (between the markers):\n<<<${safeTyped}>>>\n\nThe last word of the typed text${space}:\n<<<${lastWord(safeTyped)}>>>\n\nYour answer:`;
-  const request = { ...call.config, ...(eph !== null ? { sessionId } : {}), system: COMPLETE_SYSTEM, signal: callSignal, messages: [{ role: 'user', content: [{ type: 'text', text: prompt }] }] };
-  for await (const chunk of call.stream(eph?.mark?.(request) ?? request)) {
+  const request = { ...call.config, system: COMPLETE_SYSTEM, signal: callSignal, messages: [{ role: 'user', content: [{ type: 'text', text: prompt }] }] };
+  for await (const chunk of call.stream(eph !== null ? eph.mark(request) : (privacy?.markHelper?.(sessionId, request) ?? request))) {
     if (chunk.type === 'text-delta') text += chunk.text;
     else if (chunk.type === 'finish') finish = chunk.reason;
   }
@@ -4048,8 +4049,8 @@ export async function improvePrompt({ llm, sessionQuery, subprocess, pickRoute, 
   let out = '';
   let finish;
   const ask = goal === undefined ? 'Rewrite the draft as one improved prompt.' : 'Rewrite the draft as one goal objective with a checkable completion condition.';
-  const request = { ...call.config, ...(eph !== null ? { sessionId } : {}), system: goal === undefined ? IMPROVE_SYSTEM : IMPROVE_GOAL_SYSTEM, signal: callSignal, messages: [{ role: 'user', content: [{ type: 'text', text: `${input}\n\n${ask}` }] }] };
-  for await (const chunk of call.stream(eph?.mark?.(request) ?? request)) {
+  const request = { ...call.config, system: goal === undefined ? IMPROVE_SYSTEM : IMPROVE_GOAL_SYSTEM, signal: callSignal, messages: [{ role: 'user', content: [{ type: 'text', text: `${input}\n\n${ask}` }] }] };
+  for await (const chunk of call.stream(eph !== null ? eph.mark(request) : (privacy?.markHelper?.(sessionId, request) ?? request))) {
     if (chunk.type === 'text-delta') out += chunk.text;
     else if (chunk.type === 'finish') finish = chunk.reason;
   }
@@ -14294,7 +14295,7 @@ export function installPrivacy(ctx, home, file = join(home, 'storages', 'dsh-com
   const vaults = new VaultManager(vaultDir);
   const sidecar = opts.sidecar ?? new PrivacySidecar({ home });
   const sealedImages = new Set();
-  const premasked = new WeakMap(); // helper request options -> the ephemeral vault clone that masked it
+  const premasked = new WeakMap(); // helper request options -> { rootId, vault } (never sets options.sessionId)
   const cleanMsgCache = new WeakMap(); // deeply frozen history message -> `${rootId}:${vault._rev}`
   const cleanTextCache = new Set(); // bounded SHA-256 keys of verified-clean texts (never stores plaintext)
   const CLEAN_TEXT_CACHE_MAX = 4000;
@@ -14396,9 +14397,14 @@ export function installPrivacy(ctx, home, file = join(home, 'storages', 'dsh-com
     return {
       mask: (text, maskOpts = {}) => maskWithVault(clone, rootId, text, { ...maskOpts, noSave: true }),
       unmask: (text) => clone.unmask(text),
-      /** The request that the helper sends: llm/stream's Strict check knows the clone's fakes (a draft's fake IBAN). */
-      mark: (options) => { premasked.set(options, clone); return options; },
+      /** The request that the helper sends: llm/stream's Strict check knows the clone's fakes without setting sessionId. */
+      mark: (options) => { premasked.set(options, { rootId, vault: clone }); return options; },
     };
+  };
+  /** Link a helper request to its chat for llm/stream without setting options.sessionId (avoids AIProxy 409 session_busy). */
+  const markHelper = (sessionOrId, options) => {
+    premasked.set(options, { rootId: resolveSession(sessionOrId), vault: null });
+    return options;
   };
 
   const maskImagePart = async (sessionOrId, part, signal, stage = 'image') => {
@@ -14553,8 +14559,9 @@ export function installPrivacy(ctx, home, file = join(home, 'storages', 'dsh-com
 
   const privacyStream = (options, next) => (async function* () {
     if (!settings.on) { yield* next(); return; }
-    // Use explicit request sessionId first; NEVER fall back to agents.current() (which may belong to another chat with chatOff).
-    const sid = options?.sessionId ?? options?.metadata?.sessionId;
+    const helper = premasked.get(options);
+    // Use WeakMap-linked helper rootId or explicit request sessionId first; NEVER fall back to agents.current().
+    const sid = helper?.rootId ?? options?.sessionId ?? options?.metadata?.sessionId;
     if (sid && !isActiveFor(sid)) { yield* next(); return; }
     const rootId = sid ? resolveSession(sid) : undefined;
 
@@ -14579,7 +14586,7 @@ export function installPrivacy(ctx, home, file = join(home, 'storages', 'dsh-com
     if (!settings.failClosed) { yield* next(); return; }
     // The vault on disk is read only when it changed (stat). Frozen history messages and verified-clean text hashes are
     // cached per vault revision so 14-16 active long chats skip redundant history rescans on every LLM step.
-    const vault = premasked.get(options) ?? (rootId ? vaults.get(rootId, { reload: true }) : undefined);
+    const vault = helper?.vault ?? (rootId ? vaults.get(rootId, { reload: true }) : undefined);
     const scopeKey = `${rootId || '_'}:${vault?._rev ?? 0}`;
     {
       let knownFakes = null;
@@ -15015,6 +15022,7 @@ export function installPrivacy(ctx, home, file = join(home, 'storages', 'dsh-com
     isActiveFor,
     maskText,
     ephemeral,
+    markHelper,
     unmask: (sessionOrId, text) => vaults.get(resolveSession(sessionOrId), { reload: true }).unmask(text),
     deleteVault: (sessionId) => { vaults.delete(sessionId); lastBlocks.delete(sessionId); },
   };
