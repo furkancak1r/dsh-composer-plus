@@ -652,6 +652,76 @@ and changes an approval check: expect the second form.
   texts (GIT_TEXT), removalApprovals uses typedMessages with a stop word cut, braceWords and findRuns are defined but
   not used.
 
+## Review round 13 (separate subagent; fixed in f20fa98b, parent 56dc4cd3, 2026-12-04 15:49)
+- Written afterwards (round 14 chat), from commit f20fa98b and its test rows only: the round 13 report is not in this
+  worktree, so the reviewed HEAD and the P1-P4 counts of round 13 are not verified.
+- Findings (from the f20fa98b test rows and code comments): find puts the found path in place of {} (find . -maxdepth 0
+  -exec rm -rf {}/../fix-y \; removes ../fix-y); $HOME was read for the whole text, not per word (a comment, a
+  here-document, bash -c, eval or a '$HOME' in another word changed it); a quoted or escaped ~ at a word start ("~/x",
+  \~/x, ""~) is a folder named ~; find . in the chat's worktree reaches its .git file (as rm -f .git) unless a filter
+  cannot match it; a long start path times many {} threw RangeError: Invalid string length (a reader error now denies);
+  the GNU tool names of Homebrew (grm, gmv, grmdir, gunlink, gfind, gxargs).
+- Rows: ODD {}/.. forms; WORKTREE quoted ~ rows; FIND_GIT (10 rows, both kinds); GNU names; NORMAL rows for $HOME after
+  a comment, a here-document and bash -c. Red/green: the round 13 run is not recorded (not verified). Check in the
+  round 14 chat: test/removal-guard.test.mjs of f20fa98b with the index.js of f20fa98b (both loaded in memory) exit 0,
+  6 of 6 checks ok, slowest timing row 99.1 ms ("cd /x; …" × 100 000 characters).
+
+## Review round 14 (separate subagent, on 687016a9; findings from Damon's task text of 2026-12-04): P1 6, P2 2, P3 2, P4 1 — fixed in c272dbbc
+- Approval (Furkan, Assistant chat, 2026-12-04, relayed, not live): "Onaylıyorum (canlı değil): Composer Plus 03.12
+  dalında küçük bulgular düzeltilsin, main elle birleştirilsin, testler ve plan commit'i yapılsın; 01.12, 03.12 ve dal
+  kaldırma koruması dallarında ayrı review'lar temiz çıkana kadar bulgular düzeltilsin, dal push'u ve CI sonrası main'e
+  alınıp push edilsin; …". A newer approval of 2026-12-04 ("… Composer Plus 01.12 ve dal kaldırma koruması dallarında
+  bulgular düzeltilsin, review temiz çıkınca dal push'u, main ve push; …") keeps the same scope. This chat: phase 1 only
+  (fixes, tests, two local commits); no push, fetch or merge.
+- Findings and fixes (index.js, Damon's subagent cp-removal-fix14):
+  1. P1 ~+ and ~-: placeOf reads ~+ as the current folder; ~- and ~user of another user go through the same check as a
+     part that cannot be read (the parts after it: ~-/.git counts).
+  2. P1 a folder above a repository, or a repository itself (rm -rf <T>, <T>/*, <R>/.., <T>/AiConverterPro): placeKinds
+     counts a folder with a .git folder or file (both kinds) and reads one level of subfolders (`kids`, opendirSync)
+     inside the 2000 budget, which now counts stats and folder entries; with a glob in the last part, each folder that
+     it matches. Known limit: a repository two or more levels below (llms text, ponytail note, test row `deep`).
+  3. P1 -execdir texts: findRuns reads a word with white space of -execdir/-okdir as `cd "$FIND_DIR" && <text>`; a
+     relative path that climbs above a cd place that cannot be read (or "$X"/../x) is sure (odd). Both rows in ODD.
+  4. P1 a pipe into a shell or a substitution as a text, with no removal word: out.odd = sure || (seen.odd && (hint ||
+     RM_TEXT.test(command) || RM_TEXT.test(shellText))) || …; RM_TEXT is the existing list (RM_NAMES, MOVE_NAMES,
+     SOURCE_REMOVERS) plus rsync.
+  5. P1 $'…' and $"…": shellCommands drops the "$" before the quote (sh); a $'…' with a backslash gets SUBST. The old
+     ODD row `$'rm' -rf ../../.worktrees/fix-y` is a WORKTREE row now.
+  6. P1 $PWD, ${PWD}, $(pwd): PWD_MARK, read as ~+ (not with PWD=… in the text); a substitution with a rev-parse option
+     that prints a repository folder (--show-toplevel, --git-dir, …: TOP_MARK) as a removal path alone or with ..
+     after it is sure (deny); a folder below it stays a path that cannot be read.
+  7. P2 find -o, -or, ",": findSkipsGit returns false when one is anywhere in the expression; ! and -not before a
+     filter are passed over (find . -name '*.tmp' -not -path './node_modules/*' -delete passes).
+  8. P2 quoted ~ prefix: keepTilde() at a quote, an escape or $'…' start: ~"/x", ~'/x', ~\/x are ./~/x.
+  9. P3 -prune -o: kept as a known false refusal (BOTH row), written in the llms text with the safe form (-not -path,
+     a NORMAL row: none).
+  10. P3 pwsh $HOME and $env:HOME (also ${HOME}, ${env:HOME}) at a word start are ~; a pwsh assignment of HOME moves it.
+  11. P4 this section and the round 13 section above.
+- Red: test/removal-guard.test.mjs (new rows) with HEAD 687016a9's index.js loaded in memory: exit 1, "55 wrong rows"
+  (every new row of findings 1-8 and 10, and the safe forms -not -path, ! -path, "$PWD/build", ~+/build, "$(pwd)/dist").
+  Not recorded: a red run of the round 14 rows of finding 9 (it was already a deny on 687016a9).
+- Green (2026-12-04 20:5x, on c272dbbc's files), each exit 0: `npm run build:readme` (wrote llms.txt), `npm test`,
+  `node test/removal-guard.test.mjs` (6 of 6 ok), `node test/assistant-guards.test.mjs`, `node
+  test/assistant-task-guards.test.mjs`, `node test/locale.test.mjs`, `node scripts/build-docs.mjs --check`, `git diff
+  --check`, `node --check index.js`.
+- The task's rows in the real folders (read-only removalKinds calls): every P1/P2/P3 row now gives branch+worktree,
+  worktree or odd as wanted; the false-deny list (rm -rf build, node_modules, ./build ./dist ./coverage,
+  "$HOME/Library/Caches/x", the two find -delete rows, git status/log/diff/rebase/fetch/merge/branch -vv/worktree
+  list/push origin fix/x) gives none in W. bash 5.3.20 on this Mac (echo only): ~"/x" and ~\/x stay ~/x, ~+ is $PWD,
+  ~- is $OLDPWD, $'rm', r$'m', $"rm" and $''rm are rm.
+- Timing: slowest test row "cd /x; …" × 100 000 characters 100.5-102.6 ms (limit 200 ms); slowest probe of the task rows
+  `rm -rf <T>` from D 6.6 ms; `rm -rf node_modules` in a project with 1 012 packages 8.4 ms first call, 1.3 ms after.
+- Known limits (llms text and here): a repository two or more folder levels below a removed folder; the false refusal
+  of find … -prune -o … -delete in the chat's worktree (use -not -path).
+- Tether: no copy of this gate (tether/FEATURES.md, "Reply guards, error review 2026-11-25" row); no Tether file changed.
+
+## Last checkpoint (2026-12-04 21:0x, review round 14 fixed; Damon's subagent cp-removal-fix14)
+- HEAD: c272dbbc (round 14 fixes and tests) + this plan commit. Last passing test command: `npm test` exit 0 (2026-12-04
+  20:5x); `node test/removal-guard.test.mjs` exit 0.
+- Open steps: (1) a separate review round 15 on `git diff origin/main...HEAD` (Damon starts it in another subagent);
+  fix and repeat until a round has no P1/P2; (2) branch push; (3) CI of the branch push; (4) --no-ff into main; (5)
+  push main; (6) main CI. Not live: no live copy, release or npm.
+
 ## Last checkpoint (2026-12-04 16:3x, review round 13 fixed, origin/main merged; Damon's subagent cp-removal-merge16)
 - Approval (Furkan, Assistant chat, 2026-12-04, relayed, not live): "Onaylıyorum (canlı değil): Composer Plus dal
   kaldırma koruması dalında Damon açıklama satırının main'den gelen eski kopyasının kalan parçası ve dört çakışma
