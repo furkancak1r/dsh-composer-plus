@@ -37,6 +37,7 @@ assert.equal(outageError(err('429: {"code":"upstream_rejected","message":"x"}'))
 // Live logs of 2026-11-26: 500 upstream_rejected and 504 upstream_timeout ended four branch chats and one root chat.
 const C500 = 'aiproxy API error (500): {"code":"upstream_rejected","message":"Sağlayıcı isteği reddetti (HTTP 500)."}';
 const C504 = 'aiproxy API error (504): {"code":"upstream_timeout","message":"Sağlayıcı yanıt zaman aşımı."}';
+const C409 = 'aiproxy API error (409): {"code":"session_busy","message":"Claude sohbetinde başka istek çalışıyor."}';
 assert.equal(outageError({ kind: 'error', error: { message: C500, code: 'SERVER' } }), 'rejected', '500');
 assert.equal(outageError({ kind: 'error', error: { message: C504, code: 'SERVER' } }), 'rejected', '504');
 assert.equal(outageError(err('500: {"code":"upstream_rejected","message":"x"}')), 'rejected', '500, the openai-completions form');
@@ -346,15 +347,16 @@ try {
   // health check (it would say no here), each chat gets one message after the fixed wait, so dsh starts its queued
   // messages too. A chat that you stopped gets nothing.
   clock += T.hour; downUntil = Infinity;
-  const h1 = chat('h1'); const h2 = chat('h2'); const h3 = chat('h3'); const h4 = chat('h4'); const h5 = chat('h5'); const t0 = clock;
+  const h1 = chat('h1'); const h2 = chat('h2'); const h3 = chat('h3'); const h4 = chat('h4'); const h5 = chat('h5'); const h6 = chat('h6'); const t0 = clock;
   end(h1, { kind: 'error', error: { message: C429, code: 'RATE_LIMIT' } });
   end(h2, { kind: 'error', error: { message: C503, code: 'SERVER' } });
   end(h3, { kind: 'aborted', reason: { kind: 'user' } });
   end(h4, { kind: 'error', error: { message: C500, code: 'SERVER' } });
   end(h5, { kind: 'error', error: { message: C504, code: 'SERVER' } });
+  end(h6, { kind: 'error', error: { message: C409, code: 'SERVER' } }); // 2026-12-04 09:13: the Damon chat, 409 session_busy
   assert.deepEqual(prompts, [], 'nothing at once');
   await handle.watch.settled();
-  assert.deepEqual(prompts.map((p) => [p.sessionId, p.mode, p.content[0].text]), [['h1', 'queue', OUTAGE_NOTES.tr], ['h2', 'queue', OUTAGE_NOTES.tr], ['h4', 'queue', OUTAGE_NOTES.tr], ['h5', 'queue', OUTAGE_NOTES.tr]],
+  assert.deepEqual(prompts.map((p) => [p.sessionId, p.mode, p.content[0].text]), [['h1', 'queue', OUTAGE_NOTES.tr], ['h2', 'queue', OUTAGE_NOTES.tr], ['h4', 'queue', OUTAGE_NOTES.tr], ['h5', 'queue', OUTAGE_NOTES.tr], ['h6', 'queue', OUTAGE_NOTES.tr]],
     'each refused chat gets one message; the chat that you stopped gets none');
   assert.ok(clock - t0 >= T.retry, 'after the wait');
   assert.equal(handle.takes(h1.session, { kind: 'error', error: { message: C429 } }), true, 'the Assistant keeps such a task until the try');

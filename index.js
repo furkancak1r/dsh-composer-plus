@@ -3472,7 +3472,7 @@ export function installOutageResume(ctx, home, { file = join(home, 'storages', '
     const kind = outageError(event.data?.reason);
     if (kind === undefined || !onAIProxy(session)) return;
     if (isRootChat(session)) { watch.fail(session.id, event.seq, kind); return; }
-    if (kind === 'rejected') return; // the provider refused it: the outage line would be false for the parent
+    if (kind === 'rejected') return; // AIProxy or the provider refused it (also 409 session_busy): the outage line would be false for the parent
     children.delete(session.id); children.add(session.id); // newest last: the oldest goes first over the cap
     if (children.size > timing.children) children.delete(children.values().next().value);
   });

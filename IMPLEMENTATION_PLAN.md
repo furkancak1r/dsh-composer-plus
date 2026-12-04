@@ -6,7 +6,7 @@ Local commit only: no push, no merge into main, no live copy, no release, no DSH
 - G3 done (about 12 lines, same `session/event` and `agent/pre-step` hooks as the denial note): one note per turn after a `subagent` or `send_message` result that starts with "Error: subagent limit reached" (2026-12-04 15:15-15:23). Test: item 19.
 - Checks: `npm test` exit 0, `node scripts/build-docs.mjs --check` exit 0, `git diff --check` exit 0.
 - Review 1 fixes: LIMIT_NOTE no longer names wait_agent (Damon cannot call it); SENT_DENIED reworded (check list_agents or chats_list); both notes' tool names are tested with assistantFreeTool; 409 added to the stale lists; `subagent_fork` counts for the limit note.
-- Open: docs (13 READMEs, docs/features.json, llms.txt, client.js, locales) do not yet name 409 session_busy and the two new notes; needs Furkan's approval for the docs edit.
+- Open: docs (13 READMEs, docs/features.json lines 413 and 1073, llms.txt, client.js lines 14436 and 15727, locales) do not yet name 409 session_busy and the two new notes; needs Furkan's approval for the docs edit.
 - Last checkpoint: all three items done and checked; review 1 fixes done; commits on the branch.
 
 # Error review of 2026-12-01 (branch fix/error-review-20261201, base origin/main aaa76aad)
