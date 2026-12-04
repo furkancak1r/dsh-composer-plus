@@ -2,6 +2,37 @@
 
 Report: /Users/furkancakir/ai-maintenance/dsh-composer-plus/reports/2026-11-25/result.md (Phase 5).
 
+## Seventh chat (2026-12-04, cp-maint-merge): review fixes and main merge (phase 1 of 2)
+- Approval (Furkan, Assistant chat, 2026-12-04 about 11:33): "Onaylıyorum (canlı değil): Composer Plus bakım dalında
+  review'ın küçük bulguları düzeltilsin, sürüm notu yeni dsh sürümüne göre güncellensin, main elle birleştirilsin, testler,
+  dal push'u ve CI sonrası main'e alınıp push edilsin". The docs/features.json method (main's side with
+  `git checkout --theirs`, then the branch changes added back by hand with the edit tool) was approved separately on
+  2026-12-04 (three approvals that Damon relayed, after two Auto review refusals of single features.json edits).
+- 69c7b82b: review fixes on e80d0f94 (no P1/P2 in that review). P4: "Chats that changed this file" names apply_patch
+  (features.json how x13, 13 READMEs by build:readme, tether/FEATURES.md row; Tether code unchanged). P4: the toolFiles
+  comment in index.js says what it returns. Checks before the commit: `npm test`, `node test/locale.test.mjs`,
+  `node scripts/build-docs.mjs --check`, all exit 0.
+- Release note (P3): not written. release-notes.json holds only the notes of the released version (its `version` must
+  equal package.json: scripts/release-notes.mjs, test/release-notes.test.mjs; AGENTS.md "Release" writes it in the release
+  commit). The repo has no place for notes of a next, unreleased version. After the merge the file is main's 1.36.0 notes.
+- c348ee07: `git merge --no-ff origin/main` (311aa7f0 = v1.36.0; origin/main did not move after the merge, checked
+  with `git fetch`). Conflicts resolved by hand with the edit tool:
+  - Code: client.js (main's OFF_BY_DEFAULT with longPaste and privacyShield + the branch's NATIVE_FEATURES comment;
+    LANGUAGE_PACKS rebuilt with `npm run build:locales`), package.json (main's version 1.36.0, both test lists, the
+    branch's session-status inject), test/browser-assistant-todos.mjs (both sides), test/browser-summary-resize.mjs
+    (main's deletion: main removed the summary height handle in 10e05fc7).
+  - Docs: docs/features.json (main's side, then all 73 branch field changes added back by hand; 14 assistantTodos
+    fields hold main's text plus the branch's dsh 0.2.3 Session panel text), tether/FEATURES.md (main + the branch's
+    three changes), 26 README version lines (main's 1.36.0), IMPLEMENTATION_PLAN.md (both sections), release-notes.json
+    (main's 1.36.0). README feature tables, llms.txt and docs/ROUTES.md: only `npm run build:readme`.
+- Last passing test commands (tree c348ee07): `npm test` exit 0; `node test/locale.test.mjs` exit 0;
+  `node scripts/build-docs.mjs --check` exit 0 ("docs check passed (15 files)").
+- Still open (not fixed in this chat): the four browser FAILs on dsh 0.2.3-alpha.2/alpha.3 (dismiss-task, remote-copy,
+  six-features; summary-resize is gone with main's deletion of that test and feature). The browser suite did not run.
+- Open steps: 1) separate review of the merge (Damon); 2) branch push; 3) CI on the pushed branch; 4) merge into main
+  and push. The live copy (~/Documents/testdeepseekharness/dsh-composer-history) needs Furkan's "tamam" after a
+  screenshot and a separate approval. No version bump, tag, release or npm in this scope.
+
 ## Fourth chat (2026-12-01): scope adds dsh 0.2.3-alpha.3
 - Approval (Furkan, Assistant chat, 2026-12-01): "Onaylıyorum (canlı değil): Composer Plus bakımı dsh 0.2.3-alpha.3'ü de
   kapsasın; sonuç yalnız yerel maintenance/dsh-0.2.3-alpha.2 dalına commit edilsin; push, etiket ve yayın ayrı onayla".
