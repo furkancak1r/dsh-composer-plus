@@ -35,7 +35,7 @@ index.js, test/assistant-guards.test.mjs, test/assistant-task-guards.test.mjs, d
 
 ## Done
 - G1 index.js GUESS_LIST: "sanıyorum", "tahmin ediyorum", "düşünüyorum" (not after -mayı/-meyi + 1-4 spaces: a plan),
-  "gibi duruyor"/"gibi görünüyor" (not after "olduğu"). Tests: test/assistant-guards.test.mjs item 11 (the two real
+  "gibi duruyor"/"gibi görünüyor" (not after "olduğu"). Tests: test/assistant-guards.test.mjs item 13 (the two real
   answers of 2026-12-03, each form, Turkish upper case; negative rows: a quoted user sentence, "Ayşe Hanım ...
   düşünüyor", "Ali Bey ... sanıyor", a `>` line, inline code, a fence, file names, "eklemeyi düşünüyorum", "olduğu gibi").
 - G2 index.js TASK_LINES: one new element (Damon's exact text, no live names). Tests: test/assistant-task-guards.test.mjs
@@ -44,7 +44,7 @@ index.js, test/assistant-guards.test.mjs, test/assistant-task-guards.test.mjs, d
 - G3 index.js installAssistantGuards gets `{ todos, now }` (apply passes `todos`); at turn/end: oldApproval (the oldest
   owner-user "Onay:"/"Approval:" item by `created`, older than 24 h) + holdsOldApproval (the turn's final reply has
   "onay daha bekliyor" outside code/quotes, and no `onay` block holds the subject) → oldApprovalNote (item text, age in
-  hours). No new storage field. Tests: test/assistant-guards.test.mjs item 12 (old item without its subject: note,
+  hours). No new storage field. Tests: test/assistant-guards.test.mjs item 14 (old item without its subject: note,
   again on the next such reply; old item named in the block: none; a block with only a newer item: note; fresh item
   (3 h): none; owner agent / other mark: none; no line, [quiet], line in code or `>`: none; line only before the
   final reply: none).
@@ -52,8 +52,8 @@ index.js, test/assistant-guards.test.mjs, test/assistant-task-guards.test.mjs, d
   `npm run build:readme` (13 READMEs, llms.txt), tether/FEATURES.md (Host only, no Tether code).
 
 ## Evidence
-- Red (index.js = dfe526df, only the test files changed): `node test/assistant-guards.test.mjs` → item 11 FAIL
-  (guess: "... yapılabileceğini düşünüyorum."), item 12 FAIL (Expected values to be strictly equal), exit 1;
+- Red (index.js = dfe526df, only the test files changed): `node test/assistant-guards.test.mjs` → item 13 FAIL
+  (guess: "... yapılabileceğini düşünüyorum."), item 14 FAIL (Expected values to be strictly equal), exit 1;
   `node test/assistant-task-guards.test.mjs` → item 3 FAIL (the four lines, in this order), exit 1.
 - Green: the same two tests: every item ok, exit 0.
 - `node scripts/build-docs.mjs --check` → "docs check passed (15 files)"; `git diff --check` clean; `npm test` exit 0.
@@ -70,16 +70,16 @@ index.js, test/assistant-guards.test.mjs, test/assistant-task-guards.test.mjs, d
    duruyor." (none); the 14:47 row, "yok gibi", "geliyor gibi", "bozulmuş gibi", "bitecek gibi", "bitmiş gibi" (note).
    ponytail comment: a noun that ends like such a verb ("kamış gibi duruyor") still gets the note.
 3. P3 G3 subject: the first two words of the subject, each by its first 5 letters (Turkish lower case), next to each
-   other in the block (stemsOf, subjectStems). Item 13.
-4. P4 G3 a subject shorter than 4 characters: the whole text after "Onay:". Item 14.
-5. P4 G3 cost: the turn's newest answer must have "daha bekliyor" before the rollback markers are read. Item 15 counts
+   other in the block (stemsOf, subjectStems). Item 15.
+4. P4 G3 a subject shorter than 4 characters: the whole text after "Onay:". Item 16.
+5. P4 G3 cost: the turn's newest answer must have "daha bekliyor" before the rollback markers are read. Item 17 counts
    the reads of a marker's sourceEventSeqs.
 6. P4 the real person's name in a test row is now the made-up "Ayşe Hanım" (test and this plan).
 7. G2 wording (Damon): TASK_LINES element now "Never run a command against a live company, database, server task or
    service only to test that a script refuses it. Read the code or run the repository's own offline test for that."
    (an approved read-only check is not blocked). Docs: 13 `how` texts, `llms`, tether/FEATURES.md; build:readme.
-- Red (index.js = 86016609, only the test files changed): assistant-guards item 11 FAIL ("Bunu eklemeyi çok
-  düşünüyorum."), item 13 FAIL, item 14 FAIL, item 15 FAIL, exit 1; assistant-task-guards item 3 FAIL, exit 1.
+- Red (index.js = 86016609, only the test files changed): assistant-guards item 13 FAIL ("Bunu eklemeyi çok
+  düşünüyorum."), item 15 FAIL, item 16 FAIL, item 17 FAIL, exit 1; assistant-task-guards item 3 FAIL, exit 1.
 - Green: both tests, every item ok, exit 0. Worst case on 270k-325k characters: 1-9 ms.
 
 ## State
@@ -130,6 +130,36 @@ fixes; tests, plan commit, branch push and CI, then main). This chat did only th
   ("docs check passed (15 files)").
 - Open steps: separate review (review-guard, separate subagent) of `git diff origin/main...HEAD`; fix its findings; run
   the tests again; push the branch (named in Furkan's approval of 2026-12-04, after the review); branch CI; merge into main and push.
+
+## Checkpoint 2026-12-04 15:2x: review of 24eb6a49 fixed (Furkan's approvals of 2026-12-04, not live: fix the review
+findings, tests, plan commit; and "Composer Plus 03.12 dalında Damon llms metni ve README"). No push, no merge.
+1. P2 stemsOf: a suffix after an apostrophe (' or ’) is removed before the word split
+   (`.replace(/(?<=[\p{L}\p{N}])['’]\p{L}+/gu, '')`). Item 15 rows: "Promes'in kurtarma görevi" and "SAP'ye fiyat
+   listesi aktarımı" (item) against "Promes kurtarma görevi" and "SAP fiyat listesi" (block): no note; the same with ’
+   ("Promes’in", "SAP’ye" in the block); "SAP'ye fiyat …" against "SAP raporu": a note. Red before the fix (item 15
+   FAIL on "Promes'in"), green after.
+2. P3 GUESS_LIST "düşünüyorum": a construction match. It counts only after a clause in -DIğInI/-AcAğInI (also
+   -DIğImI, -DIklArInI; one word between allowed), after "diye", or before "ki". Item 13 rows that flag: "unuttuğunu",
+   "Ayarı değiştirmeyi unuttuğumu", "çalışmadığını", "Kaydı silmeyi denediklerini", "biteceğini de", "… diye
+   düşünüyorum"; rows that do not: "Bu konuyu", "Yarınki toplantıyı", "Seçenekleri biraz daha", "Bu konuda", "Yeni
+   ekranın düzenini", "Kaydı silmeyi" düşünüyorum (and the older plan/pronoun rows). Red before the fix (item 13 FAIL
+   on the first new flag row, "… unuttuğunu düşünüyorum."; the run stops at the first failed row), green after.
+   docs/features.json assistant `llms`: the "düşünüyorum" parenthetical describes the new rule (Furkan's second
+   approval); `npm run build:readme`.
+3. P4 docs/features.json assistant `how` id and hi: restored the wording of 37e6433a where the merge 4d9a1013 changed it
+   without need (id "hanya-baca", "layanan produksi", "skrip", "repositori itu sendiri"; hi "सिर्फ़ पढ़ने वाली", the
+   live-names sentence). Word diff to 37e6433a now: only the five-line count and main's one-change-per-step sentence.
+   `npm run build:readme` wrote README.id.md, README.hi.md, llms.txt.
+4. P4 this plan: item numbers 11→13, 12→14, 13-15→15-17 (checked against the item names in
+   `git show 37e6433a:test/assistant-guards.test.mjs` and the current file).
+5. P4 test/assistant-guards.test.mjs: `todos.isOn` reads `todosOn`; item 14 rows: list off → no note; on again → note.
+- Last passing: `npm test` exit 0; `node test/locale.test.mjs` exit 0; `node scripts/build-docs.mjs --check` exit 0
+  ("docs check passed (15 files)"); `node test/assistant-guards.test.mjs` exit 0; `git diff --check` clean.
+- Open steps: separate review (review-guard, separate subagent) of `git diff origin/main...HEAD`; branch push; branch
+  CI; merge into main f37a1af05181f84f4e11aaf80a30827727502a56 or newer (not in the local repository: a fetch comes
+  first) and push main.
+- Not verified: whether main f37a1af0 changes docs/features.json, index.js or the tests of this branch (no fetch in this
+  task).
 
 # Privacy button contrast (2026-12-04)
 

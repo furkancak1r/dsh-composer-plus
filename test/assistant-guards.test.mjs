@@ -49,7 +49,8 @@ const assistant = { ready: Promise.resolve(), isOn: () => true, id: () => 'damon
 const installed = typeof host.installAssistantGuards === 'function';
 // The to-do list of items 14 to 17: chat id → items ({id, text, owner, created}); the clock is fixed.
 const todoItems = new Map(); const clock = Date.UTC(2026, 11, 3, 14, 26);
-const todos = { isOn: () => true, store: { of: (id) => todoItems.get(id) ?? [] } };
+let todosOn = true; // the switch of the to-do list (item 14 turns it off once)
+const todos = { isOn: () => todosOn, store: { of: (id) => todoItems.get(id) ?? [] } };
 if (installed) host.installAssistantGuards(ctx, assistant, { todos, now: () => clock });
 let seq = 0;
 const push = (id, type, data, extra = {}) => {
@@ -650,6 +651,11 @@ await check('item 13: the guess words "düşünüyorum", "sanıyorum", "tahmin e
     ['Yarın bitecek gibi görünüyor.', ['gibi görünüyor']], ['Sorunun ayardan çıktığını düşünüyorum.', ['düşünüyorum']],
     // The merge with origin/main (2026-12-04): one list with the forms of item 5b; each side still counts.
     ['Servis çalışıyor olmalı, sanıyorum; bağlantı kopmuş olabilir ama kayıt var gibi duruyor.', ['çalışıyor olmalı', 'sanıyorum', 'kopmuş olabilir', 'gibi duruyor']],
+    // Review of 24eb6a49 (P3): "düşünüyorum" counts after a -DIğInI/-AcAğInI clause (also after a -mayı/-meyi word and
+    // with one word between), after "diye" and before "ki".
+    ['Servisi yeniden başlatmayı unuttuğunu düşünüyorum.', ['düşünüyorum']], ['Ayarı değiştirmeyi unuttuğumu düşünüyorum.', ['düşünüyorum']],
+    ['Servisin hâlâ çalışmadığını düşünüyorum.', ['düşünüyorum']], ['Kaydı silmeyi denediklerini düşünüyorum.', ['düşünüyorum']],
+    ['Testlerin yarın biteceğini de düşünüyorum.', ['düşünüyorum']], ['Sorun ayardan çıkıyor diye düşünüyorum.', ['düşünüyorum']],
   ]) assert.deepEqual(host.guessWords(text).words, words, `guess: ${JSON.stringify(text)}`);
   // The note path: one note for the answer of 16:30.
   say('damon', 'Bu yüzden düzeltmenin Şirket bilgileri ekranındaki alanların dağılımıyla yapılabileceğini düşünüyorum.');
@@ -662,7 +668,10 @@ await check('item 13: the guess words "düşünüyorum", "sanıyorum", "tahmin e
     'Raporu yarın eklemeyi düşünüyorum.', 'Dalı bu akşam birleştirmeyi düşünüyorum.', 'Ayar olduğu gibi duruyor.', 'Ekran olduğu gibi görünüyor.',
     // Review (P3): a plan with one word between, an object pronoun, and a likeness (not after var, yok or a verb).
     'Bunu eklemeyi çok düşünüyorum.', 'Bunu yapmayı da düşünüyorum.', 'Sizi düşünüyorum.', 'Bunu düşünüyorum.',
-    'Bu ekran bir tablo gibi duruyor.', 'Kırmızı bir kutu gibi görünüyor.', 'Bıraktığım gibi duruyor.', 'Eskisi gibi duruyor.'])
+    'Bu ekran bir tablo gibi duruyor.', 'Kırmızı bir kutu gibi görünüyor.', 'Bıraktığım gibi duruyor.', 'Eskisi gibi duruyor.',
+    // Review of 24eb6a49 (P3): "düşünüyorum" with a noun object or another complement is no belief.
+    'Bu konuyu düşünüyorum.', 'Yarınki toplantıyı düşünüyorum.', 'Seçenekleri biraz daha düşünüyorum.', 'Bu konuda düşünüyorum.',
+    'Yeni ekranın düzenini düşünüyorum.', 'Kaydı silmeyi düşünüyorum.'])
     assert.deepEqual(host.guessWords(text).words, [], `not Damon's guess: ${JSON.stringify(text)}`);
 });
 
@@ -683,6 +692,10 @@ await check('item 14: an old approval item behind the "onay daha bekliyor" line'
   assert.equal(note, `Composer Plus → Assistant: your last answer says that approvals still wait ("onay daha bekliyor"), and the oldest approval item of the user (${JSON.stringify(old.text)}) has waited 41 hours. Put this approval into your next \`onay\` block, or ask the user in one line whether it is still needed and remove the item with todo_list_remove when it is not.`);
   reply(line);
   assert.equal(notesOf(await step('damon')).length, 1, 'the next such reply gets the note again');
+  todosOn = false; reply(line);
+  assert.deepEqual(notesOf(await step('damon')), [], 'the to-do list is off: no note');
+  todosOn = true; reply(line);
+  assert.equal(notesOf(await step('damon')).length, 1, 'the to-do list is on again: the note');
   reply(block("Onaylıyorum: Fatura Şablonu dalı main'e alınsın (canlı değil)."));
   assert.deepEqual(notesOf(await step('damon')), [], 'the onay block names the oldest item: no note');
   reply(block('Onaylıyorum: rapor ekranı düzeltmesi main\'e alınsın (canlı değil).'));
@@ -715,6 +728,18 @@ await check('item 15: the subject matches by its first two words (5-letter stems
   assert.deepEqual(notesOf(await step('damon')), [], 'other suffixes of the first two words: no note');
   replyTurn(onayReply("Onaylıyorum: fatura dalı main'e alınsın (canlı değil)."));
   assert.equal(notesOf(await step('damon')).length, 1, 'only the first word: a note');
+  // Review of 24eb6a49 (P2): a suffix after an apostrophe (' or ’) is not a word of its own ("Promes'in", "SAP'ye").
+  for (const [text, body] of [["Onay: Promes'in kurtarma görevi, canlı değil", "Onaylıyorum: Promes kurtarma görevi dalı main'e alınsın (canlı değil)."],
+    ["Onay: SAP'ye fiyat listesi aktarımı", 'Onaylıyorum: SAP fiyat listesi aktarımı yapılsın (canlı değil).'],
+    ['Onay: Promes’in kurtarma görevi', 'Onaylıyorum: Promes kurtarma görevi main’e alınsın (canlı değil).'],
+    ['Onay: SAP fiyat listesi aktarımı', 'Onaylıyorum: SAP’ye fiyat listesi aktarılsın (canlı değil).']]) {
+    todoItems.set('damon', [{ ...oldItem, text }]);
+    replyTurn(onayReply(body));
+    assert.deepEqual(notesOf(await step('damon')), [], `an apostrophe suffix: ${text} / ${body}`);
+  }
+  todoItems.set('damon', [{ ...oldItem, text: "Onay: SAP'ye fiyat listesi aktarımı" }]);
+  replyTurn(onayReply('Onaylıyorum: SAP raporu main’e alınsın (canlı değil).'));
+  assert.equal(notesOf(await step('damon')).length, 1, 'another second word after the apostrophe fix: a note');
   todoItems.delete('damon');
 });
 await check('item 16: a subject of fewer than 4 characters uses the whole text after "Onay:"', async () => {
