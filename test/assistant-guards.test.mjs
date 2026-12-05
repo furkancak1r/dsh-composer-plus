@@ -279,6 +279,27 @@ await check('item 4b: an approval item named in the "onay daha bekliyor" line', 
   assert.deepEqual(notesOf(await step('damon')), [], 'the item waits in the line: no note');
   newsTurn(`**Onay gerekiyor.**\n\n\`\`\`onay\nCANLI DEPLOY PROSOLOCAL 2fda73ae0123456789abcdef0123456789abcdef ŞİMDİ\n\`\`\`\n\n${line}`);
   assert.deepEqual(notesOf(await step('damon')), [], 'a reply with only the deploy block and the line: no note');
+  // Damon's real replies list the names below the line (2026-12-04 20:05 and 23:26, 2026-12-05 07:31). The deploy block
+  // waits from an earlier reply (an onay block in the same reply already gives no note: approvalItems).
+  const real = [
+    '2 onay daha bekliyor:\n- Promes kurtarma, kasa koruması ve diğer yerel işler (Prosogutma canlı sitesini okuma adımı da bunun içinde)\n- Günlük hata incelemesinin Composer Plus ve ProsoLocal dalları',
+    '3 onay daha bekliyor:\n- yerel işler\n- günlük hata incelemesi dalları\n- Promes yükleyicisi',
+    '5 onay daha bekliyor:\n1. Dal kaldırma koruması\n2. Yerel işler\n3. Günlük hata incelemesi dalları\n4. Promes yükleyicisi\n5. Promes gece dalları',
+  ];
+  for (const [shape, item] of [[0, 'Onay: Promes kurtarma görevi, canlı değil'], [0, 'Onay: Günlük hata incelemesi dalları'], [1, 'Onay: Promes yükleyicisi'],
+    [1, 'Onay: Günlük hata incelemesi dalları main\'e'], [2, 'Onay: Dal kaldırma koruması'], [2, 'Onay: Promes gece dalları']]) {
+    newsTurn(`**Deploy onayı yukarıda.**\n\n${real[shape]}`, item);
+    assert.deepEqual(notesOf(await step('damon')), [], `real shape ${shape + 1}: the list names ${item}`);
+  }
+  for (const shape of [0, 1, 2]) {
+    newsTurn(`**Rapor hazır.**\n\n${real[shape]}`, 'Onay: Tether imzası yenilensin');
+    assert.match(notesOf(await step('damon'))[0] ?? '', /"Onay: Tether imzası yenilensin"\) without an `onay` block/, `real shape ${shape + 1}: the list does not name the item`);
+  }
+  // The list ends at the first other line, and after 10 lines.
+  newsTurn('1 onay daha bekliyor:\n- yerel işler\n\nPromes yükleyicisi de sırada.', 'Onay: Promes yükleyicisi');
+  assert.match(notesOf(await step('damon'))[0] ?? '', /"Onay: Promes yükleyicisi"/, 'a name after the list: the note');
+  newsTurn(`11 onay daha bekliyor:\n${Array.from({ length: 10 }, (_, i) => `- iş ${i + 1}`).join('\n')}\n- Promes yükleyicisi`, 'Onay: Promes yükleyicisi');
+  assert.match(notesOf(await step('damon'))[0] ?? '', /"Onay: Promes yükleyicisi"/, 'the 11th list line is not read: the note');
   for (const reply of ['**Rapor hazır.**\n\nSenden bir şey gerekmiyor.', `**Rapor hazır.**\n\n\`\`\`text\n${line}\n\`\`\``, `**Rapor hazır.**\n\n> ${line}`]) {
     newsTurn(reply);
     assert.match(notesOf(await step('damon'))[0] ?? '', /"Onay: Promes test ortamı kurulumu"\) without an `onay` block/, `no line outside code and quotes: the note (${JSON.stringify(reply.slice(-30))})`);

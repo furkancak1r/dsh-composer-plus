@@ -13147,13 +13147,19 @@ export function installAssistantGuards(ctx, assistant, { todos, now = Date.now }
         return last === undefined ? undefined : textBlocks(last.data.message.content);
       };
       // Error review of 2026-12-05: the approvals that do not fit in the one block wait in the line "N onay daha
-      // bekliyor: …" (outside code and quotes) of the final reply. An item that this line names (the stems of the first
-      // two words of its subject, next to each other: subjectStems) gets no note (review round 1, P3).
-      // ponytail: only the line that has the words counts; names on the lines below it are not read.
+      // bekliyor: …" (outside code and quotes) of the final reply, with the names on that line or in the list right after
+      // it ("- …", "* …", "1. …"; up to the first other line, at most 10 lines; Damon's replies of 2026-12-04 20:05 and
+      // 23:26 and 2026-12-05 07:31). An item that one of these lines names (the stems of the first two words of its
+      // subject, next to each other in one line: subjectStems) gets no note (review round 1, P3).
       let items = approvalItems(session);
       if (items.length > 0) {
-        const waiting = ownText(waitingReply() ?? '').split('\n').filter((l) => WAITING_LINE.test(l.toLocaleLowerCase('tr'))).flatMap((l) => stemsOf(l));
-        items = items.filter((t) => { const want = subjectStems(t); return want.length === 0 || !waiting.some((_, i) => want.every((w, j) => waiting[i + j] === w)); });
+        const lines = ownText(waitingReply() ?? '').split('\n'); const named = [];
+        lines.forEach((l, i) => {
+          if (!WAITING_LINE.test(l.toLocaleLowerCase('tr'))) return;
+          named.push(stemsOf(l));
+          for (let k = i + 1; k <= i + 10 && k < lines.length && /^\s*(?:[-*]|\d{1,9}\.)\s/u.test(lines[k]); k++) named.push(stemsOf(lines[k]));
+        });
+        items = items.filter((t) => { const want = subjectStems(t); return want.length === 0 || !named.some((s) => s.some((_, i) => want.every((w, j) => s[i + j] === w))); });
       }
       if (items.length > 0) hold(id, event.seq, approvalItemNote(items));
       // The oldest approval item behind the final reply's "onay daha bekliyor" line.
