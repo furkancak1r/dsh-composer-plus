@@ -10735,7 +10735,7 @@ export function relayRefusal(text, events, inherited = 0, now = Date.now(), zone
   for (const { quote, clock: said } of relays) {
     const at = typed.findLastIndex((t) => t.text.includes(quote));
     if (at < 0) return `Composer Plus → Assistant: the quoted approval "${cutEnd(quote, 200)}" is not in a message that the user typed in this chat in the last 12 hours. Relay only a sentence that the user typed, word for word. An Approve button sentence counts only after the user clicked it: then it is the user's message. Do not send this text in another way; ask the user when the approval is still needed.`;
-    typedAt?.push(typed[at].time); // for relayAgeNote
+    typedAt?.push({ time: typed[at].time, quote }); // for relayAgeNote
     if (said !== null) {
       const real = clock.format(typed[at].time);
       const near = (time) => { const [h, m] = clock.format(time).split(':').map(Number); const off = Math.abs(Number(said[1]) * 60 + Number(said[2]) - (h * 60 + m)) % 1440; return Math.min(off, 1440 - off) <= RELAY_CLOCK_SLACK; };
@@ -10751,15 +10751,17 @@ export function relayRefusal(text, events, inherited = 0, now = Date.now(), zone
   return undefined;
 }
 /** Error review of 2026-12-05: a long subagent started at 04:45 on an approval typed at 17:46 the day before; Auto review
- * stopped accepting it at 05:46 and denied a step at 07:29, so the work stayed half done. `typedAt`: the times of the
- * typed messages that relayRefusal found for the quotes. When the oldest is more than RELAY_NOTE_AGE_MS old: the note
- * (never a refusal), else undefined. */
+ * stopped accepting it at 05:46 and denied a step at 07:29, so the work stayed half done. `typedAt`: [{time, quote}] of
+ * the typed messages that relayRefusal found for the quotes. When the oldest is more than RELAY_NOTE_AGE_MS old:
+ * `{key, text}` (key: its typed time in ms and its quote, one note per approval; never a refusal), else undefined. The
+ * note comes after the call, so it acts on the task that the call started (review round 1, P3). */
 export const RELAY_NOTE_AGE_MS = 8 * 3600000;
 export function relayAgeNote(typedAt, now = Date.now(), zone) {
-  const old = Math.min(...typedAt);
-  if (!(now - old > RELAY_NOTE_AGE_MS)) return undefined;
+  const old = typedAt.reduce((a, b) => (b.time < a.time ? b : a), typedAt[0] ?? { time: Infinity });
+  if (!(now - old.time > RELAY_NOTE_AGE_MS)) return undefined;
   const clock = new Intl.DateTimeFormat('en-GB', { ...(zone === undefined ? {} : { timeZone: zone }), hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-  return `Composer Plus → Assistant: the user typed this approval at ${clock.format(old)}. Auto review stops accepting it at ${clock.format(old + RELAY_WINDOW_MS)} (12 hours after it was typed). A long task can stop halfway with uncommitted work. Ask the user for a new approval before you start a task that can run past that time.`;
+  const end = clock.format(old.time + RELAY_WINDOW_MS);
+  return { key: `${old.time}\n${old.quote}`, text: `Composer Plus → Assistant: the user typed this approval at ${clock.format(old.time)}, and Auto review stops accepting it at ${end} (12 hours after it was typed). The task that this call started uses that approval: ask the user now for a new approval and relay it to the task, or tell the task to commit its work before ${end}. A task that runs past that time can stop halfway with uncommitted work.` };
 }
 /** A prompt that the local Auto review plugin counts as typed by the human (its `typedByHuman`): the dsh GUI's prompt (a
  * lower-case UUID with clientTimeZone) or Tether's (an upper-case Swift UUID). Composer Plus's own server prompts (an
@@ -11235,13 +11237,13 @@ export function installAssistant(ctx, home, { dir = join(home, 'storages', 'dsh-
   // this one (prepend), allows the call, or turns it into its own "Auto review denied tool" ask, which the Auto review
   // answerer can reject without a card. An ask from here would always be a card. A preset that cannot be read keeps the card.
   // The preset is read before the inner gates run, so a switch to Auto while they wait never skips both checks.
-  const aged = new Set(); // the relayAgeNote texts that went out (the newest 50): one note per approval
-  const ageWait = new Map(); // callId → the relayAgeNote of a call that did not end yet (the newest 50)
+  const aged = new Set(); // the relayAgeNote keys whose note went out (the newest 50): one note per approval
+  const ageWait = new Map(); // callId → the relayAgeNote key of a call that did not end yet (the newest 50)
   // A denied call drops its deferred note (dsh-tools adds it only to a dispatched result), so a note counts as sent only
   // after a result without an error. ponytail: a tool error also keeps the note open, so it can come once more.
   ctx.on('tools/post-execute', async (exec, result, next) => {
-    const note = ageWait.get(exec?.callId);
-    if (note !== undefined) { ageWait.delete(exec.callId); if (result?.isError !== true) { aged.add(note); if (aged.size > 50) aged.delete(aged.values().next().value); } }
+    const key = ageWait.get(exec?.callId);
+    if (key !== undefined) { ageWait.delete(exec.callId); if (result?.isError !== true) { aged.add(key); if (aged.size > 50) aged.delete(aged.values().next().value); } }
     return next();
   });
   ctx.on('tools/pre-execute', async (exec, next) => {
@@ -11255,10 +11257,10 @@ export function installAssistant(ctx, home, { dir = join(home, 'storages', 'dsh-
       const reason = relayRefusal(argsOf(exec.arguments)?.[field], events, exec.agent.session?.inheritedEventCount, Date.now(), zone, typedAt);
       if (reason !== undefined) return { kind: 'deny', reason };
       // An old approval: a note in the step after the call's result (dsh-tools exec.deferContext, dsh 0.2.0 and later),
-      // once per approval (the note names the typed time).
+      // once per approval: not when a note of it went out or waits in a call of the same step (review round 1, P4).
       const note = relayAgeNote(typedAt, Date.now(), zone);
-      if (note !== undefined && !aged.has(note) && isText(exec.callId) && typeof exec.deferContext === 'function') {
-        exec.deferContext(guardMessage(note)); ageWait.set(exec.callId, note);
+      if (note !== undefined && !aged.has(note.key) && ![...ageWait.values()].includes(note.key) && isText(exec.callId) && typeof exec.deferContext === 'function') {
+        exec.deferContext(guardMessage(note.text)); ageWait.set(exec.callId, note.key);
         if (ageWait.size > 50) ageWait.delete(ageWait.keys().next().value);
       }
     }
@@ -12844,21 +12846,17 @@ const NOTHING = /^[\s*_:.()\-–—]*(?:(?:none(?:\s+found)?|n\/a|nothing(?:\s+t
 /** True when an agent's report has a "Not verified" part (NOT_VERIFIED) that is not empty (NOTHING).
  * ponytail: only these two words at a line start; "unverified", "kanıt yok" and a "Not verified" in the middle of a line
  * do not count. Upgrade: a field of its own in the report form. */
-export const notVerifiedReport = (text) => {
-  const lines = blankFences(String(text ?? '')).split('\n');
-  return lines.some((line, i) => {
-    const m = NOT_VERIFIED.exec(line); if (m === null) return false;
-    let next = line.slice(m[0].length).replace(/^[*_]*\s*:?[*_]*/u, '');
-    for (let j = i + 1; next.trim() === '' && j < lines.length; j++) next = lines[j];
-    return !/^\s*#{1,6}\s/u.test(next) && !NOTHING.test(next.replace(/^\s*(?:[-*+]|\d{1,9}[.)])\s+/u, ''));
-  });
-};
+export const notVerifiedReport = (text) => notVerifiedPart(text) !== '';
 export const NOT_VERIFIED_NOTE = "Composer Plus → Assistant: this agent report has a 'Not verified' part. Do not write its items to the user as facts or causes: verify them first, or write 'doğrulanmadı'.";
 // Error review of 2026-12-05: the note went with 29 of 30 reports in a day, and an item of a "Not verified" part (a
 // robocopy "Extras 234" count) still went to the user as "Deploy removed 234 files". The note quotes the part.
-/** The first part of `text` that notVerifiedReport counts: the rest of its line and, after a heading or an empty rest,
- * the next lines up to the next heading; trimmed, joined by spaces and cut at 400 characters. '' when there is none.
- * ponytail: a part that no heading ends runs to the end of the report (the 400-character cut holds). */
+/** The first part of `text` that is a "Not verified" part (NOT_VERIFIED) and not empty (NOTHING): the rest of its line
+ * and, after a heading label or an empty rest, the next lines up to the next heading; after a label that is no heading
+ * (bold, plain or a list item), also up to the first empty line, bold line or label line (PART_END) after text (review
+ * round 1, P3: a bold "Next steps" or a "Verified: …" line is no part of it). Trimmed, joined by spaces and cut at 400
+ * characters; '' when there is none. ponytail: a plain item line such as "Port: open?" ends a part that has no heading. */
+const HEADING = /^\s*#{1,6}\s/u;
+const PART_END = /^[ \t]*(?:\*\*|__)\S|^[ \t]*\p{Lu}[\p{L}\p{N} '’-]{0,40}:(?:\s|$)/u;
 export const notVerifiedPart = (text) => {
   const lines = blankFences(String(text ?? '')).split('\n');
   for (let i = 0; i < lines.length; i++) {
@@ -12866,9 +12864,14 @@ export const notVerifiedPart = (text) => {
     const rest = lines[i].slice(m[0].length).replace(/^[*_]*\s*:?[*_]*/u, '');
     let next = rest;
     for (let j = i + 1; next.trim() === '' && j < lines.length; j++) next = lines[j];
-    if (/^\s*#{1,6}\s/u.test(next) || NOTHING.test(next.replace(/^\s*(?:[-*+]|\d{1,9}[.)])\s+/u, ''))) continue;
-    const part = [rest];
-    if (rest.trim() === '' || /^\s*#/u.test(lines[i])) for (let k = i + 1; k < lines.length && !/^\s*#{1,6}\s/u.test(lines[k]); k++) part.push(lines[k]);
+    if (HEADING.test(next) || NOTHING.test(next.replace(/^\s*(?:[-*+]|\d{1,9}[.)])\s+/u, ''))) continue;
+    const part = [rest]; const heading = /^\s*#/u.test(lines[i]); let had = rest.trim() !== '';
+    if (!had || heading) {
+      for (let k = i + 1; k < lines.length && !HEADING.test(lines[k]); k++) {
+        if (!heading && had && (lines[k].trim() === '' || PART_END.test(lines[k]))) break;
+        part.push(lines[k]); had ||= lines[k].trim() !== '';
+      }
+    }
     return cutEnd(part.map((l) => l.trim()).filter((l) => l !== '').join(' '), 400);
   }
   return '';
@@ -13143,10 +13146,16 @@ export function installAssistantGuards(ctx, assistant, { todos, now = Date.now }
         const gone = withdrawn(events.slice(from)); const last = answers.findLast((e) => !gone(e.seq));
         return last === undefined ? undefined : textBlocks(last.data.message.content);
       };
-      const items = approvalItems(session);
       // Error review of 2026-12-05: the approvals that do not fit in the one block wait in the line "N onay daha
-      // bekliyor: …" (outside code and quotes) of the final reply; such items get no note.
-      if (items.length > 0 && !WAITING_LINE.test(ownText(waitingReply() ?? '').toLocaleLowerCase('tr'))) hold(id, event.seq, approvalItemNote(items));
+      // bekliyor: …" (outside code and quotes) of the final reply. An item that this line names (the stems of the first
+      // two words of its subject, next to each other: subjectStems) gets no note (review round 1, P3).
+      // ponytail: only the line that has the words counts; names on the lines below it are not read.
+      let items = approvalItems(session);
+      if (items.length > 0) {
+        const waiting = ownText(waitingReply() ?? '').split('\n').filter((l) => WAITING_LINE.test(l.toLocaleLowerCase('tr'))).flatMap((l) => stemsOf(l));
+        items = items.filter((t) => { const want = subjectStems(t); return want.length === 0 || !waiting.some((_, i) => want.every((w, j) => waiting[i + j] === w)); });
+      }
+      if (items.length > 0) hold(id, event.seq, approvalItemNote(items));
       // The oldest approval item behind the final reply's "onay daha bekliyor" line.
       const old = todos?.isOn?.() !== false ? oldApproval(todos?.store?.of?.(id) ?? [], now()) : undefined;
       const reply = old === undefined ? undefined : waitingReply();
@@ -13199,6 +13208,8 @@ export const DELEGATED_SCRIPT = "Run no script outside the repository in this ch
 // Error review of 2026-12-02 (2026-12-01 17:50 and 20:09): an agent sent three edit calls in one step; Auto review denied
 // one and the other two ran, so a test file and index.js were left half changed.
 export const DELEGATED_ONE_CHANGE = `Only one write, edit or apply_patch call runs in one step, and this step already has one. Send the next file change in a new step, after the result of the first. When Auto review denied the first change, stop that step and report the denial and its reason to ${ASSISTANT_NAME}.`;
+/** The same rule for a subagent outside the assistant's tree and the delegated chats (while the Assistant is on). */
+export const ONE_CHANGE = DELEGATED_ONE_CHANGE.replace(ASSISTANT_NAME, 'your parent agent');
 const FILE_CHANGE_TOOLS = new Set(['write', 'edit', 'apply_patch', 'str_replace_editor']);
 const fileChange = (name, args) => FILE_CHANGE_TOOLS.has(name) && !(name === 'str_replace_editor' && args?.command === 'view');
 /** True when the step of call `callId` (its tool/call event: turn and step) has an earlier file change call. dsh runs a
@@ -13354,12 +13365,15 @@ export function installDelegatedGuards(ctx, delegated, taskPrompt = () => false,
     const decision = await next();
     if (decision?.kind !== 'allow' && decision?.kind !== 'ask') return decision;
     const name = exec.name; const session = exec.agent?.session; const args = argsOf(exec.arguments);
-    // One file change call per step (error review of 2026-12-02), in a delegated turn and in every subagent (error review
-    // of 2026-12-05: a subagent of the assistant chat sent six edits in one step, one of an automation seven).
-    if (fileChange(name, args) && isText(exec.callId) && (session?.header?.origin === 'subagent' || scopeOf(session)?.kind === 'task')) {
+    // One file change call per step (error review of 2026-12-02), in a delegated turn and, while the Assistant is on, in
+    // every subagent (error review of 2026-12-05: a subagent of the assistant chat sent six edits in one step, one of an
+    // automation seven). A subagent outside the assistant's tree and the delegated chats gets ONE_CHANGE, which names no
+    // assistant (review round 1, P2).
+    const own = fileChange(name, args) && isText(exec.callId) ? scopeOf(session) : undefined;
+    if (own !== undefined || (fileChange(name, args) && isText(exec.callId) && session?.header?.origin === 'subagent' && assistantId() !== undefined)) {
       let events; try { events = session?.snapshotEvents?.() ?? []; } catch { events = []; }
       const from = Number.isSafeInteger(session?.inheritedEventCount) && session.inheritedEventCount > 0 ? session.inheritedEventCount : 0;
-      if (secondChange(events, from, exec.callId)) return { kind: 'deny', reason: DELEGATED_ONE_CHANGE };
+      if (secondChange(events, from, exec.callId)) return { kind: 'deny', reason: own === undefined ? ONE_CHANGE : DELEGATED_ONE_CHANGE };
     }
     const raws = filesOf(name, args);
     const watched = DELEGATED_MEMORY_TOOLS.includes(name) || name === 'bash' || name === 'pwsh' || (raws.length > 0 && locks.size > 0);

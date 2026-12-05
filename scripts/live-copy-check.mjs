@@ -45,12 +45,13 @@ try {
 if (!log.length) fail('live-copy-check: no commits on main');
 
 const files = ['client.js', 'index.js', 'backup.mjs', 'release-notes.json', 'tether/gateway/server.mjs', 'tether/gateway/admin.html', 'tether/gateway/qr.swift'];
+// The live file `buf` is equal to `file` in `commit`. A file that the live folder does not have (null) equals nothing.
+const same = (commit, file, buf) => { const repoBuf = buf && show(commit, file); return !!repoBuf && buf.equals(file === 'client.js' ? asLive(repoBuf) : repoBuf); };
 const rows = files.map((file) => {
   const path = join(opts.live, file);
   const buf = existsSync(path) ? readFileSync(path) : null;
-  // equal[i]: the live file is equal to the file in commit log[i]. A file that the live folder does not have equals nothing.
-  const equal = log.map((c) => { const repoBuf = buf && show(c.full, file); return !!repoBuf && buf.equals(file === 'client.js' ? asLive(repoBuf) : repoBuf); });
-  return { file, equal, missing: !buf };
+  // equal[i]: the live file is equal to the file in commit log[i].
+  return { file, buf, equal: log.map((c) => same(c.full, file, buf)), missing: !buf };
 });
 // One commit for all files: the newest commit where each file is equal.
 const at = log.findIndex((_, i) => rows.every((r) => r.equal[i]));
@@ -61,9 +62,9 @@ const tagged = () => {
   try { tags = git('tag', '--merged', 'main', '--sort=-creatordate', '--format=%(refname:short)').toString('utf8').split('\n').filter(Boolean).slice(0, 20); } catch { return undefined; }
   for (const tag of tags) {
     let full; try { full = git('rev-parse', `${tag}^{commit}`).toString('utf8').trim(); } catch { continue; }
-    const equal = files.every((file) => { const path = join(opts.live, file); const buf = existsSync(path) ? readFileSync(path) : null; const repoBuf = buf && show(full, file); return !!repoBuf && buf.equals(file === 'client.js' ? asLive(repoBuf) : repoBuf); });
-    if (!equal) continue;
-    const n = Number(git('rev-list', '--count', `${full}..main`).toString('utf8').trim());
+    if (!rows.every((r) => same(full, r.file, r.buf))) continue;
+    // First-parent commits, as the first-parent MATCH line counts them (review round 1, P4).
+    const n = Number(git('rev-list', '--count', '--first-parent', `${full}..main`).toString('utf8').trim());
     return `MATCH ${git('rev-parse', '--short', full).toString('utf8').trim()} ${tag} (${n ? `${n} commit${n > 1 ? 's' : ''} behind main` : 'newest main commit'})`;
   }
   return undefined;

@@ -258,15 +258,22 @@ await check('item 4b: an approval item named in the "onay daha bekliyor" line', 
   say('damon', '**Deploy hazır.**\n\n```onay\nCANLI DEPLOY PROSOLOCAL 2fda73ae0123456789abcdef0123456789abcdef ŞİMDİ\n```');
   push('damon', 'turn/end', { reason: { kind: 'completed' } });
   assert.deepEqual(notesOf(await step('damon')), [], 'the deploy block turn');
-  const newsTurn = (reply) => {
+  const newsTurn = (reply, item = 'Onay: Promes test ortamı kurulumu') => {
     push('damon', 'turn/start', {});
     push('damon', 'user/message', { content: [{ type: 'text', text: 'news' }], source: { kind: 'composer-plus-assistant-news' } });
     const callId = `w${seq}`;
-    push('damon', 'tool/call', { name: 'todo_list_add', callId, arguments: JSON.stringify({ text: 'Onay: Promes test ortamı kurulumu', owner: 'user' }) });
-    push('damon', 'tool/result', result(callId, 'Added 9a8b7c6d (owner user): "Onay: Promes test ortamı kurulumu"'));
+    push('damon', 'tool/call', { name: 'todo_list_add', callId, arguments: JSON.stringify({ text: item, owner: 'user' }) });
+    push('damon', 'tool/result', result(callId, `Added 9a8b7c6d (owner user): ${JSON.stringify(item)}`));
     say('damon', reply);
     push('damon', 'turn/end', { reason: { kind: 'completed' } });
   };
+  // Review round 1 (P3): the line must name the new item (the stems of the first two words of its subject).
+  newsTurn('**Rapor hazır.**\n\n1 onay daha bekliyor: Tether imzası.', 'Onay: Promes deploy');
+  assert.match(notesOf(await step('damon'))[0] ?? '', /"Onay: Promes deploy"\) without an `onay` block/, 'the reviewer\'s row: the line names Tether imzası, the item is Promes deploy');
+  newsTurn('**Rapor hazır.**\n\n1 onay daha bekliyor: Tether imzası.');
+  assert.match(notesOf(await step('damon'))[0] ?? '', /"Onay: Promes test ortamı kurulumu"\) without an `onay` block/, 'the line names only another approval: the note');
+  newsTurn('**Rapor hazır.**\n\n1 onay daha bekliyor: Promes deploy.');
+  assert.match(notesOf(await step('damon'))[0] ?? '', /"Onay: Promes test ortamı kurulumu"/, 'only the first word of the subject: the note');
   const line = '2 onay daha bekliyor: Promes test ortamı, Tether imzası.';
   newsTurn(`**Rapor hazır.**\n\n${line}\n\nSenden bir şey gerekmiyor.`);
   assert.deepEqual(notesOf(await step('damon')), [], 'the item waits in the line: no note');
@@ -588,6 +595,16 @@ await check('item 8: an agent report with a "Not verified" part', async () => {
   assert.equal(host.notVerifiedPart('**Doğrulanmadı:** port 8443 açık.\nBaşka satır.'), 'port 8443 açık.', 'the rest of a line that is no heading');
   assert.equal(host.notVerifiedPart(`## Not verified\n${'x'.repeat(500)}`), `${'x'.repeat(400)}…`, 'cut at 400 characters');
   assert.equal(host.notVerifiedPart('## Not verified\nNone.\n\nNot verified: the cause.'), 'the cause.', 'an empty part is skipped');
+  // Review round 1 (P3): a label that is no heading ends at the first empty line, bold line or label line after text.
+  for (const [text, want] of [['**Not verified**\n- the port is open\n\n**Next steps**\n- Run npm test (all 200 tests passed)', '- the port is open'],
+    ['Not verified:\nthe cause…\n\nVerified: all tests pass, exit 0.', 'the cause…'],
+    ['- Not verified:\n  - a\n  - b\n\nSummary: merged.', '- a - b'],
+    ['**Not verified:**\n- the disk\n**Verified:** the port.', '- the disk'],
+    ['Not verified:\n\n- the cause\n- the time\nDone: yes.', '- the cause - the time']]) {
+    assert.equal(host.notVerifiedPart(text), want, `ends at its section: ${JSON.stringify(text)}`);
+  }
+  // A heading label still runs to the next heading, over empty lines and bold lines.
+  assert.equal(host.notVerifiedPart('## Not verified\n- a\n\n**Why:** b\n\n## Next\n- c'), '- a **Why:** b');
   const two = notesOf(await step('damon', [notice('n5', 'Not verified: the port.'), relay('r5', '### NOT VERIFIED\n- the disk')]));
   assert.deepEqual(two, [`${FIRST} The 'Not verified' part: "the port."; "- the disk".`], 'two reports in one step: one note with both parts');
   assert.equal(notesOf(await step('damon', [relay('r1', 'Done.\n\n**Doğrulanmadı:** the cause of the timeout.')])).length, 1, 'an agent message, in Turkish');
