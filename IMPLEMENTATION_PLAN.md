@@ -12,24 +12,31 @@ Five small guard fixes (G1-G5), each with a test row that fails on main's code a
 - G3 keeps the first sentence of NOT_VERIFIED_NOTE word for word.
 - G4 keeps the output lines and the exit codes (0 MATCH, 1 MIXED, 2 error).
 
-## Acceptance criteria and result
-- G1 done (index.js `relayRefusal` gets an optional `typedAt` list; `relayAgeNote`, `RELAY_NOTE_AGE_MS` = 8 hours): a relay
-  in send_message, subagent, subagent_fork, chat_send or chat_new whose newest typed message with the quote is more than
-  8 hours old gets one note through dsh-tools `exec.deferContext` (the note joins the step after the call's result). A
-  denied call drops the note (dsh adds deferred contexts only to a dispatched result), so a note counts as sent only after
-  a result without an error (`tools/post-execute`). Test: assistant-task-guards item 15.
-- G2 done: the DELEGATED_ONE_CHANGE deny also covers a session with `header.origin === 'subagent'` (any parent, also a
-  parent that is not live). Test: assistant-task-guards item 12 (the assistant's subagent, an automation's subagent, a
-  user chat's subagent; a read in the same step passes; the next step passes).
-- G3 done: `notVerifiedPart` + `notVerifiedNote`: the note quotes the first non-empty "Not verified" part of each report
-  (joined lines up to the next heading, cut at 400 characters with "…"). Test: assistant-guards item 8.
+## Acceptance criteria and result (current behavior after review rounds 1 and 2)
+- G1 done (index.js `relayRefusal` fills an optional `typedAt` list with `{time, quote}`; `relayAgeNote`,
+  `RELAY_NOTE_AGE_MS` = 8 hours): a relay in send_message, subagent, subagent_fork, chat_send or chat_new whose newest
+  typed message with the quote is more than 8 hours old gets one note through dsh-tools `exec.deferContext` (the note
+  joins the step after the call's result). The note acts on the task that the call started (ask for a new approval and
+  relay it, or commit before HH:MM). One note per approval (key: typed time in ms and quote), also for two relays in
+  one step. A denied call or a post-execute `block` drops the note, so a note counts as sent only after the final
+  post-execute decision accepts a result without an error. Test: assistant-task-guards item 15.
+- G2 done: the one-change deny covers a delegated turn and its subagents (DELEGATED_ONE_CHANGE, as before) and, only
+  while the Assistant is on, every session with `header.origin === 'subagent'`. A subagent outside the assistant's tree
+  and the delegated chats gets ONE_CHANGE ("… to your parent agent."). With the Assistant off, such a subagent gets no
+  deny. Test: assistant-task-guards item 12.
+- G3 done: `notVerifiedPart` + `notVerifiedNote`; `notVerifiedReport` is `notVerifiedPart(text) !== ''`. The note quotes
+  the first non-empty "Not verified" part of each report, cut at 400 characters with "…". A heading label runs to the
+  next heading. A label that is not a heading (bold, plain, list item) also ends at the first empty line, bold line or
+  "Word:" label line after text. A label with only a qualifier after it ("(inferences):", "(assumptions)", ", items
+  below:") reads the items below it. Test: assistant-guards item 8.
 - G4 done: scripts/live-copy-check.mjs: when no first-parent commit matches, the commits of the newest 20 tags of
   `git tag --merged main --sort=-creatordate`; output `MATCH <short> <tag> (<N> commits behind main)` with N from
-  `git rev-list --count <commit>..main`. Test: live-copy-check item 7 (a tag off the first-parent line; a tag that main
-  lacks stays MIXED).
-- G5 done (scope addition from the error review): the turn/end approval item note is not given when the final reply has
-  the line "onay daha bekliyor" outside code and quotes (WAITING_LINE on ownText, the reply that the old-approval check
-  reads). Test: assistant-guards item 4b.
+  `git rev-list --count --first-parent <commit>..main`. One `same()` helper reuses the live buffers. Test:
+  live-copy-check item 7 (a tag off the first-parent line; a tag that main lacks stays MIXED).
+- G5 done (scope addition from the error review): the turn/end approval item note is not given for an item that the
+  final reply's "onay daha bekliyor" line (outside code and quotes) or the list right below it ("-", "*", "N."; up to
+  the first other line, at most 10 lines) names (`namesItem`: three subject stems next to each other; two only where the
+  name ends at a comma, a semicolon, a parenthesis or the line end). Test: assistant-guards item 4b.
 
 ## Files
 index.js, scripts/live-copy-check.mjs, test/assistant-guards.test.mjs, test/assistant-task-guards.test.mjs,
@@ -50,14 +57,15 @@ test/live-copy-check.test.mjs, tether/FEATURES.md (one difference line in the Re
   relay refusal texts.
 - G4 uses the tag name as the subject (the task allows "subject or tag").
 - G5 reuses WAITING_LINE and ownText; the final-reply read is shared with the old-approval check (one helper).
-- No docs change: build-docs --check passed without one.
+- Docs: docs/features.json, llms.txt and the READMEs are not changed on this branch (build-docs --check passes); their
+  now-false or missing text is the open docs item below and needs Furkan's approval by name. tether/FEATURES.md has one
+  difference line, corrected in review round 2 (accurate for the current code).
 
 ## Risks
 - G1: the note depends on dsh's `deferContext`; a dsh without it gives no note (no error). Not tested in a real dsh.
-- G2: a subagent of a top-level user chat now gets the deny too (the task names "every session whose header.origin is
-  'subagent'").
-- G5: a reply with the waiting line silences the note also for an item that the line does not name (the line is the
-  rules' own place for pending approvals).
+- G2: while the Assistant is on, a subagent of a top-level user chat gets the deny too (with ONE_CHANGE).
+- G5: an item worded otherwise than its name in the waiting list still gets the note; 5-letter stems can still match two
+  different words with the same start (for example "ProsoLocal" and "Prosogutma" where the name ends).
 
 ## Overlap with fix/error-review-20261204 (942c064d, not merged)
 - Both change `installAssistantGuards`: 20261204 edits the `turn/end` line `calls.delete(id); denials.delete(id);` (adds
@@ -106,7 +114,7 @@ texts; this round does not change them. The exact text that is now false or inco
 - docs/features.json:953 (also llms.txt:54): "(3) a turn that added a to-do \"Onay: …\" or \"Approval: …\" of owner user
   (todo_list_add result) with no onay block in an answer of that turn after the user's newest message gets a note at the
   next step that has a message with text: write the onay block or remove the item;". Now: not when the final reply's
-  "onay daha bekliyor" line names the item.
+  "onay daha bekliyor" line or the list right below it names the item.
 - docs/features.json:953 (also llms.txt:54): "(7) … gets one note in the step that reads it, once per report: do not write
   its items as facts or causes, verify them or write \"doğrulanmadı\"." Missing: the note quotes the report's "Not
   verified" part (at most 400 characters).
@@ -124,11 +132,30 @@ texts; this round does not change them. The exact text that is now false or inco
   Green: item 4b ok; `npm test` exit 0; `node scripts/build-docs.mjs --check` exit 0; `git diff --check main...HEAD`
   exit 0.
 
+## Review round 2 (separate review of 4bc909c6: no P1/P2, 3 P3, 2 P4), fixed in fdc52b12
+- P3 fixed (G3): a label with only a qualifier after it (punctuation, a parenthetical, a short text that ends with ":")
+  reads like an empty rest, so the items below it are the part (QUALIFIER). Test: item 8, the reviewer's three inputs.
+- P3 fixed (G5): `namesItem`: three subject stems next to each other always match; two stems (or all stems of a shorter
+  subject) match only where the name ends (a comma, a semicolon, a parenthesis or the line end). Test: item 4b, the two
+  collision rows ("Onay: Composer Plus canlı kopya güncellemesi", "Onay: Prosogutma canlı deploy" with real shape 1:
+  the note); the earlier rows stay green.
+- P3 fixed: tether/FEATURES.md line 123 names the Assistant-on scope, the neutral reason and the list below the line.
+- P4 fixed (G1): the post-execute listener awaits `next()` and marks the key sent only when the final decision is not
+  `block` and the result has no error. Test: item 15 (a later listener blocks the result once: the next relay gets the
+  note again; after an accepted result: no third note).
+- P4 fixed: the acceptance criteria, decisions and risks above describe the current behavior.
+- Red (4bc909c6 index.js copied into the worktree; put back, same sha1): item 4b FAIL "real shape 1, a collision: Onay:
+  Composer Plus canlı kopya güncellemesi"; item 8 FAIL "ends at its section: \"Not verified (inferences):…\""; item 15
+  FAIL "a blocked result dropped the note: the next relay gets it".
+- Green: the guard test files exit 0; `npm test` exit 0; `node scripts/build-docs.mjs --check` exit 0;
+  `git diff --check main...HEAD` exit 0; `node scripts/live-copy-check.mjs`: `MATCH 311aa7f0 v1.36.0 (40 commits behind
+  main)`, exit 0.
+
 ## Last checkpoint
-- Review round 1 had 1 P2; all 9 findings fixed (5305ec07); the waiting-list fix is in ebeca14d. Last passing test
-  command: `npm test` (exit 0).
-- Open: review round 2 of the diff; the docs item above (needs Furkan's approval by name); the main merge needs
-  Furkan's approval; a real-dsh check of G1's deferred note.
+- Review round 2 had no P1/P2; its P3/P4 findings are fixed (fdc52b12); tests passed. No further review round. Last
+  passing test command: `npm test` (exit 0).
+- Open: the docs item above (needs Furkan's approval by name); the main merge and the push need Furkan's approval; a
+  real-dsh check of G1's deferred note.
 
 # Error review of 2026-12-01 (branch fix/error-review-20261201, base origin/main aaa76aad)
 
