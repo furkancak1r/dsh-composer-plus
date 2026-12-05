@@ -14,7 +14,7 @@ import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
-import { APPROVE_SECTION, ASSISTANT_ASK, ASSISTANT_PATH, ASSISTANT_PRESET, ASSISTANT_SWITCH_PATH, ASSISTANT_TOOLS, MERGE_MAIN_LINES, MERGE_REFUSAL, TASK_LINES, assistantRead, codeChanged, mentionsMergeMain, installAssistant, waitingOf, withTaskLines } from '../index.js';
+import { APPROVE_SECTION, ASSISTANT_ASK, ASSISTANT_PATH, ASSISTANT_PRESET, ASSISTANT_SWITCH_PATH, ASSISTANT_TOOLS, MERGE_MAIN_LINES, MERGE_REFUSAL, SUBAGENT_LINES, TASK_LINES, assistantRead, codeChanged, mentionsMergeMain, installAssistant, waitingOf, withTaskLines } from '../index.js';
 
 const tick = async () => { for (let i = 0; i < 30; i++) await new Promise((r) => setImmediate(r)); };
 
@@ -641,7 +641,9 @@ assert.equal((await reviewed('allow', { name: 'chat_send', agent: assistant, arg
   // The assistant's own subagents get the same check (2026-11-23: a send_message relayed an approval "from your first
   // task" without its text). These tools stay free: no card. A subagent of the assistant is not checked.
   for (const [name, field] of [['send_message', 'message'], ['subagent', 'prompt'], ['subagent_fork', 'prompt']]) {
-    const relay = (text, agent = assistant) => pre({ name, agent, arguments: { agent: 'helper', description: 'Görev', [field]: text } }, async () => ({ kind: 'allow' }));
+    // Error review of 2026-12-01: a subagent prompt of the assistant carries the fixed lines (SUBAGENT_LINES).
+    const lines = field === 'prompt' ? `\n\n${SUBAGENT_LINES.join('\n')}` : '';
+    const relay = (text, agent = assistant) => pre({ name, agent, arguments: { agent: 'helper', description: 'Görev', [field]: `${text}${lines}` } }, async () => ({ kind: 'allow' }));
     const head = 'Ayşe\'s approval (exact text, typed by Ayşe in the Assistant chat on 2026-11-24): ';
     assert.deepEqual(await relay(`Task.\n${head}"Onaylıyorum: PR Addon dalı silinsin (canlı değil)."`), { kind: 'allow' }, `${name}: an exact quote passes, without a card`);
     const changed = await relay(`Task.\n${head}"Onaylıyorum: PR Addon dalı silinsin."`);
