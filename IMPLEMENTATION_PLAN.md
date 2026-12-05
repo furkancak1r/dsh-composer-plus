@@ -1,3 +1,80 @@
+# Error review of 2026-12-05 (branch fix/error-review-20261205, base main aaa13581)
+
+Local commits only: no push, no fetch, no merge into main, no live copy change, no DSH restart, no Tether code change.
+
+## Objective
+Five small guard fixes (G1-G5), each with a test row that fails on main's code and passes on the branch; then `npm test`,
+`node scripts/build-docs.mjs --check` and `git diff --check main...HEAD` exit 0.
+
+## Invariants
+- The top-level assistant chat and top-level user chats keep their behavior (no one-change deny there).
+- G1 is a note, never a refusal; it uses RELAY_WINDOW_MS (12 hours) for the end time; one note per approval.
+- G3 keeps the first sentence of NOT_VERIFIED_NOTE word for word.
+- G4 keeps the output lines and the exit codes (0 MATCH, 1 MIXED, 2 error).
+
+## Acceptance criteria and result
+- G1 done (index.js `relayRefusal` gets an optional `typedAt` list; `relayAgeNote`, `RELAY_NOTE_AGE_MS` = 8 hours): a relay
+  in send_message, subagent, subagent_fork, chat_send or chat_new whose newest typed message with the quote is more than
+  8 hours old gets one note through dsh-tools `exec.deferContext` (the note joins the step after the call's result). A
+  denied call drops the note (dsh adds deferred contexts only to a dispatched result), so a note counts as sent only after
+  a result without an error (`tools/post-execute`). Test: assistant-task-guards item 15.
+- G2 done: the DELEGATED_ONE_CHANGE deny also covers a session with `header.origin === 'subagent'` (any parent, also a
+  parent that is not live). Test: assistant-task-guards item 12 (the assistant's subagent, an automation's subagent, a
+  user chat's subagent; a read in the same step passes; the next step passes).
+- G3 done: `notVerifiedPart` + `notVerifiedNote`: the note quotes the first non-empty "Not verified" part of each report
+  (joined lines up to the next heading, cut at 400 characters with "…"). Test: assistant-guards item 8.
+- G4 done: scripts/live-copy-check.mjs: when no first-parent commit matches, the commits of the newest 20 tags of
+  `git tag --merged main --sort=-creatordate`; output `MATCH <short> <tag> (<N> commits behind main)` with N from
+  `git rev-list --count <commit>..main`. Test: live-copy-check item 7 (a tag off the first-parent line; a tag that main
+  lacks stays MIXED).
+- G5 done (scope addition from the error review): the turn/end approval item note is not given when the final reply has
+  the line "onay daha bekliyor" outside code and quotes (WAITING_LINE on ownText, the reply that the old-approval check
+  reads). Test: assistant-guards item 4b.
+
+## Files
+index.js, scripts/live-copy-check.mjs, test/assistant-guards.test.mjs, test/assistant-task-guards.test.mjs,
+test/live-copy-check.test.mjs, tether/FEATURES.md (one difference line in the Reply guards row), IMPLEMENTATION_PLAN.md.
+
+## Checks (2026-12-05, in the worktree)
+- Red (main's index.js and scripts/live-copy-check.mjs copied into the worktree, the branch tests; files put back after,
+  same sha1): assistant-guards item 4b FAIL, item 8 FAIL; assistant-task-guards item 12 FAIL ("s-damon-sub-12: a second
+  change"), item 15 FAIL ("index.js exports relayAgeNote"); live-copy-check FAIL (exit 1 instead of 0 in item 7).
+- Green: the three test files exit 0; `npm test` exit 0; `node scripts/build-docs.mjs --check` exit 0 ("docs check passed
+  (15 files)"); `git diff --check main...HEAD` exit 0.
+- `node scripts/live-copy-check.mjs`: in R (main) before: client.js none, index.js none, five files aaa13581, MIXED,
+  exit 1; in the worktree after: `MATCH 311aa7f0 v1.36.0 (75 commits behind main)`, exit 0.
+
+## Decisions
+- G1 uses `exec.deferContext` (present in dsh-tools of 0.2.0-rc.2, 0.2.1-rc.2, 0.2.2-rc.3, 0.2.2-rc.5 and 0.2.3-alpha.3;
+  the agent loop puts the result's additionalContexts into the next step) instead of a refusal. No change to the
+  relay refusal texts.
+- G4 uses the tag name as the subject (the task allows "subject or tag").
+- G5 reuses WAITING_LINE and ownText; the final-reply read is shared with the old-approval check (one helper).
+- No docs change: build-docs --check passed without one.
+
+## Risks
+- G1: the note depends on dsh's `deferContext`; a dsh without it gives no note (no error). Not tested in a real dsh.
+- G2: a subagent of a top-level user chat now gets the deny too (the task names "every session whose header.origin is
+  'subagent'").
+- G5: a reply with the waiting line silences the note also for an item that the line does not name (the line is the
+  rules' own place for pending approvals).
+
+## Overlap with fix/error-review-20261204 (942c064d, not merged)
+- Both change `installAssistantGuards`: 20261204 edits the `turn/end` line `calls.delete(id); denials.delete(id);` (adds
+  `limited.delete(id)`), right above the G5 change (`approvalItems` / `waitingReply`): a conflict near those lines.
+- Both change the `agent/pre-step` handler: 20261204 adds the LIMIT_NOTE and LIVE_BEHIND lines around
+  `if (reports.length > 0) texts.push(NOT_VERIFIED_NOTE);`, which G3 changes to `notVerifiedNote(...)`: a conflict there.
+- 20261204 adds lines after `deniedNote`, near NOT_VERIFIED_NOTE; G3 adds `notVerifiedPart` right after
+  NOT_VERIFIED_NOTE (different lines, close by).
+- test/assistant-guards.test.mjs: 20261204 appends rows at the end (after item 12); this branch adds item 4b after item 4
+  and changes item 8.
+- 20261204's LIVE_BEHIND reads `MATCH … (N commits behind main)`: a tag match of G4 has the same form, so it still fires.
+
+## Last checkpoint
+- G1-G5 done and committed (72e96a75); plan commit next. Last passing test command: `npm test` (exit 0).
+- Open: a separate review of the diff (by the reviewer that Damon starts); docs (docs/features.json, llms.txt, READMEs)
+  do not name the new notes (build-docs --check does not need it); a real-dsh check of G1's deferred note.
+
 # Error review of 2026-12-01 (branch fix/error-review-20261201, base origin/main aaa76aad)
 
 Source: Furkan's daily task (2026-11-11): "her günün sonunda hangi hataları yaptın ve nasıl önlenebilirdi kalıcı olarak
