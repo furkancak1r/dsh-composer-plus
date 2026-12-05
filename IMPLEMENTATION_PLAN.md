@@ -114,9 +114,19 @@ texts; this round does not change them. The exact text that is now false or inco
   in one step (a second one in the same step is refused)". Still true for task chats; it does not name the subagent scope.
 - Missing everywhere: G1 (a note when a relayed approval is older than 8 hours) and G4 (live-copy-check tag match).
 
+## Waiting list below the line (ebeca14d, before review round 2)
+- Damon's real replies list the pending approvals below "N onay daha bekliyor:" (2026-12-04 20:05 and 23:26,
+  2026-12-05 07:31). The G5 check now reads the names on the waiting line and on the list lines right after it ("-",
+  "*" or "N." after optional spaces; up to the first other line, at most 10 lines), with the same subject-stem match.
+- Test: item 4b, the three real shapes (an item that the list names: no note; "Onay: Tether imzası yenilensin", which no
+  list names: the note), a name after the list ends and an 11th list line (the note).
+- Red (1a966a84 index.js): item 4b FAIL "real shape 1: the list names Onay: Promes kurtarma görevi, canlı değil".
+  Green: item 4b ok; `npm test` exit 0; `node scripts/build-docs.mjs --check` exit 0; `git diff --check main...HEAD`
+  exit 0.
+
 ## Last checkpoint
-- Review round 1 had 1 P2; all 9 findings fixed (5305ec07); this plan commit follows. Last passing test command:
-  `npm test` (exit 0).
+- Review round 1 had 1 P2; all 9 findings fixed (5305ec07); the waiting-list fix is in ebeca14d. Last passing test
+  command: `npm test` (exit 0).
 - Open: review round 2 of the diff; the docs item above (needs Furkan's approval by name); the main merge needs
   Furkan's approval; a real-dsh check of G1's deferred note.
 
