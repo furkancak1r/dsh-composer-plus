@@ -657,6 +657,21 @@ await check('item 15: a note for a relayed approval older than 8 hours', async (
   const r2 = await send('send_message', { agent: 'other-worker', message: relay(E) });
   assert.deepEqual([r1.notes, r2.notes], [[want(tE)], []], 'the second call of the same step: no second note');
   await post(r1.exec, false); await post(r2.exec, false);
+  // Review round 2 (P4): a later post-execute listener blocks the result (Privacy Shield, fail-closed): dsh drops the
+  // deferred note, so the next relay of the approval gets it. A listener added after the Host's runs inside its next().
+  const F = 'Onaylıyorum: fatura şablonu dalı main\'e alınsın (canlı değil)';
+  const tF = typedAt(F, 9 * H);
+  let blockOnce = true;
+  handlers.get('tools/post-execute').push(async (exec, result, next) => (blockOnce ? (blockOnce = false, { kind: 'block', feedback: 'Privacy Shield blocked tool output (fail-closed).' }) : next()));
+  r = await send('send_message', { agent: 'worker', message: relay(F) });
+  assert.deepEqual(r.notes, [want(tF)], 'the first relay: the note');
+  assert.equal((await post(r.exec, false)).kind, 'block', 'the result is blocked');
+  r = await send('send_message', { agent: 'worker', message: relay(F) });
+  assert.deepEqual(r.notes, [want(tF)], 'a blocked result dropped the note: the next relay gets it');
+  assert.equal((await post(r.exec, false)).kind, 'accept');
+  handlers.get('tools/post-execute').pop();
+  r = await send('send_message', { agent: 'worker', message: relay(F) });
+  assert.deepEqual(r.notes, [], 'after an accepted result: no third note');
   r = await send('send_message', { agent: 'x', message: relay(A) }, web);
   assert.deepEqual(r.notes, [], 'another chat: no note');
 });

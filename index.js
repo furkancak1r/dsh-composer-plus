@@ -11239,12 +11239,17 @@ export function installAssistant(ctx, home, { dir = join(home, 'storages', 'dsh-
   // The preset is read before the inner gates run, so a switch to Auto while they wait never skips both checks.
   const aged = new Set(); // the relayAgeNote keys whose note went out (the newest 50): one note per approval
   const ageWait = new Map(); // callId → the relayAgeNote key of a call that did not end yet (the newest 50)
-  // A denied call drops its deferred note (dsh-tools adds it only to a dispatched result), so a note counts as sent only
-  // after a result without an error. ponytail: a tool error also keeps the note open, so it can come once more.
+  // A denied call drops its deferred note (dsh-tools adds it only to a dispatched result), and so does a later
+  // post-execute `block` (dsh-tools postExecute; Privacy Shield blocks a result it cannot mask), so a note counts as sent
+  // only after the final decision accepts a result without an error (review round 2, P4).
+  // ponytail: a tool error also keeps the note open, so it can come once more; a final result that skips post-execute
+  // (dsh-tools `final-result`: a pipeline failure) keeps its key in ageWait until 50 newer calls push it out, and the
+  // same approval gets no note until then.
   ctx.on('tools/post-execute', async (exec, result, next) => {
+    const decision = await next();
     const key = ageWait.get(exec?.callId);
-    if (key !== undefined) { ageWait.delete(exec.callId); if (result?.isError !== true) { aged.add(key); if (aged.size > 50) aged.delete(aged.values().next().value); } }
-    return next();
+    if (key !== undefined) { ageWait.delete(exec.callId); if (result?.isError !== true && decision?.kind !== 'block') { aged.add(key); if (aged.size > 50) aged.delete(aged.values().next().value); } }
+    return decision;
   });
   ctx.on('tools/pre-execute', async (exec, next) => {
     // A relayed approval must be one that the user typed here (relayRefusal), before any card or review. The assistant's
@@ -12857,11 +12862,17 @@ export const NOT_VERIFIED_NOTE = "Composer Plus → Assistant: this agent report
  * characters; '' when there is none. ponytail: a plain item line such as "Port: open?" ends a part that has no heading. */
 const HEADING = /^\s*#{1,6}\s/u;
 const PART_END = /^[ \t]*(?:\*\*|__)\S|^[ \t]*\p{Lu}[\p{L}\p{N} '’-]{0,40}:(?:\s|$)/u;
+// Review round 2 (P3): a rest that is only a qualifier reads as an empty rest, so the items below it are the part:
+// punctuation only, a parenthetical ("(inferences):", "(assumptions)") or a short text that ends with ":" (", items below:").
+// An empty part ("(none)", NOTHING) stays as it is, so it is still skipped.
+// ponytail: a short claim that ends with ":" ("the port is open:") also reads as a label, and the lines below it are quoted.
+const QUALIFIER = /^(?:[^\p{L}\p{N}]*|\s*\([^()\n]{0,80}\)[^\p{L}\p{N}]*|.{0,80}:\s*)$/u;
 export const notVerifiedPart = (text) => {
   const lines = blankFences(String(text ?? '')).split('\n');
   for (let i = 0; i < lines.length; i++) {
     const m = NOT_VERIFIED.exec(lines[i]); if (m === null) continue;
-    const rest = lines[i].slice(m[0].length).replace(/^[*_]*\s*:?[*_]*/u, '');
+    const label = lines[i].slice(m[0].length).replace(/^[*_]*\s*:?[*_]*/u, '');
+    const rest = !NOTHING.test(label) && QUALIFIER.test(label) ? '' : label;
     let next = rest;
     for (let j = i + 1; next.trim() === '' && j < lines.length; j++) next = lines[j];
     if (HEADING.test(next) || NOTHING.test(next.replace(/^\s*(?:[-*+]|\d{1,9}[.)])\s+/u, ''))) continue;
@@ -12955,12 +12966,30 @@ const OLD_APPROVAL_MS = 24 * 3600000;
 /** The word stems of `s`: the first 5 letters of each word, in Turkish lower case (so "faturanın" and "fatura" match). A
  * suffix after an apostrophe (' or ’) is not a word of its own ("Promes'in", "SAP'ye"; review of 24eb6a49). */
 const stemsOf = (s) => [...String(s).normalize('NFC').toLocaleLowerCase('tr').replace(/(?<=[\p{L}\p{N}])['’]\p{L}+/gu, '').matchAll(/[\p{L}\p{N}]+/gu)].map((m) => [...m[0]].slice(0, 5).join(''));
-/** The stems of the first two words of an approval item's subject: its text after "Onay:" up to the first , ; or :, or
- * the whole text after "Onay:" when that subject is shorter than 4 characters. */
-const subjectStems = (text) => {
+/** The stems of the first `count` words of an approval item's subject: its text after "Onay:" up to the first , ; or :,
+ * or the whole text after "Onay:" when that subject is shorter than 4 characters. */
+const subjectStems = (text, count = 2) => {
   const rest = String(text).replace(/^\s*(?:onay|approval)\s*:/iu, '');
   const subject = rest.split(/[,;:]/u)[0].trim();
-  return stemsOf(subject.length < 4 ? rest : subject).slice(0, 2);
+  return stemsOf(subject.length < 4 ? rest : subject).slice(0, count);
+};
+/** Whether `line` names approval item `text`: the stems of the first three words of its subject (subjectStems) next to
+ * each other in this order; or, when fewer match (only the first two, or all of a subject of one or two words), only
+ * when the name ends there in the line: a comma, a semicolon, a parenthesis or the line end (review round 2, P3:
+ * "Composer Plus ve ProsoLocal dalları" does not name "Composer Plus canlı kopya", and "(Prosogutma canlı sitesini …"
+ * does not name "Prosogutma canlı deploy"). ponytail: 5-letter stems, so "Onay: ProsoLocal" and a line "- Prosogutma"
+ * still match. */
+const namesItem = (line, text) => {
+  const want = subjectStems(text, 3);
+  if (want.length === 0) return true;
+  const s = String(line).normalize('NFC').toLocaleLowerCase('tr').replace(/(?<=[\p{L}\p{N}])['’]\p{L}+/gu, (m) => ' '.repeat(m.length));
+  const words = [...s.matchAll(/[\p{L}\p{N}]+/gu)]; const stem = (w) => [...w[0]].slice(0, 5).join('');
+  return words.some((_, i) => {
+    let n = 0; while (n < want.length && words[i + n] !== undefined && stem(words[i + n]) === want[n]) n++;
+    if (n === 3) return true;
+    if (n < Math.min(2, want.length)) return false;
+    const last = words[i + n - 1]; return /^\s*(?:[,;()]|[.!?]*\s*$)/u.test(s.slice(last.index + last[0].length));
+  });
 };
 export const oldApprovalNote = ({ text, hours }) => `Composer Plus → Assistant: your last answer says that approvals still wait ("onay daha bekliyor"), and the oldest approval item of the user (${JSON.stringify(text)}) has waited ${hours} hours. Put this approval into your next \`onay\` block, or ask the user in one line whether it is still needed and remove the item with todo_list_remove when it is not.`;
 /** The oldest "Onay: …" to-do of owner user (APPROVAL_ITEM, by its `created` time) when it is older than OLD_APPROVAL_MS
@@ -13149,17 +13178,16 @@ export function installAssistantGuards(ctx, assistant, { todos, now = Date.now }
       // Error review of 2026-12-05: the approvals that do not fit in the one block wait in the line "N onay daha
       // bekliyor: …" (outside code and quotes) of the final reply, with the names on that line or in the list right after
       // it ("- …", "* …", "1. …"; up to the first other line, at most 10 lines; Damon's replies of 2026-12-04 20:05 and
-      // 23:26 and 2026-12-05 07:31). An item that one of these lines names (the stems of the first two words of its
-      // subject, next to each other in one line: subjectStems) gets no note (review round 1, P3).
+      // 23:26 and 2026-12-05 07:31). An item that one of these lines names (namesItem) gets no note (review rounds 1-2).
       let items = approvalItems(session);
       if (items.length > 0) {
         const lines = ownText(waitingReply() ?? '').split('\n'); const named = [];
         lines.forEach((l, i) => {
           if (!WAITING_LINE.test(l.toLocaleLowerCase('tr'))) return;
-          named.push(stemsOf(l));
-          for (let k = i + 1; k <= i + 10 && k < lines.length && /^\s*(?:[-*]|\d{1,9}\.)\s/u.test(lines[k]); k++) named.push(stemsOf(lines[k]));
+          named.push(l);
+          for (let k = i + 1; k <= i + 10 && k < lines.length && /^\s*(?:[-*]|\d{1,9}\.)\s/u.test(lines[k]); k++) named.push(lines[k]);
         });
-        items = items.filter((t) => { const want = subjectStems(t); return want.length === 0 || !named.some((s) => s.some((_, i) => want.every((w, j) => s[i + j] === w))); });
+        items = items.filter((t) => !named.some((l) => namesItem(l, t)));
       }
       if (items.length > 0) hold(id, event.seq, approvalItemNote(items));
       // The oldest approval item behind the final reply's "onay daha bekliyor" line.

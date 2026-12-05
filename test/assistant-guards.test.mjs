@@ -295,6 +295,13 @@ await check('item 4b: an approval item named in the "onay daha bekliyor" line', 
     newsTurn(`**Rapor hazır.**\n\n${real[shape]}`, 'Onay: Tether imzası yenilensin');
     assert.match(notesOf(await step('damon'))[0] ?? '', /"Onay: Tether imzası yenilensin"\) without an `onay` block/, `real shape ${shape + 1}: the list does not name the item`);
   }
+  // Review round 2 (P3): two stems match only where the name ends (a comma, a parenthesis or the line end); three stems
+  // always match. "Composer Plus ve ProsoLocal dalları" does not name "Composer Plus canlı kopya", and "(Prosogutma canlı
+  // sitesini …" does not name "Prosogutma canlı deploy" (ProsoLocal and Prosogutma share the stem "proso").
+  for (const item of ['Onay: Composer Plus canlı kopya güncellemesi', 'Onay: Prosogutma canlı deploy']) {
+    newsTurn(`**Deploy onayı yukarıda.**\n\n${real[0]}`, item);
+    assert.match(notesOf(await step('damon'))[0] ?? '', new RegExp(`"${item}"\\) without an \`onay\` block`), `real shape 1, a collision: ${item}`);
+  }
   // The list ends at the first other line, and after 10 lines.
   newsTurn('1 onay daha bekliyor:\n- yerel işler\n\nPromes yükleyicisi de sırada.', 'Onay: Promes yükleyicisi');
   assert.match(notesOf(await step('damon'))[0] ?? '', /"Onay: Promes yükleyicisi"/, 'a name after the list: the note');
@@ -621,7 +628,12 @@ await check('item 8: an agent report with a "Not verified" part', async () => {
     ['Not verified:\nthe cause…\n\nVerified: all tests pass, exit 0.', 'the cause…'],
     ['- Not verified:\n  - a\n  - b\n\nSummary: merged.', '- a - b'],
     ['**Not verified:**\n- the disk\n**Verified:** the port.', '- the disk'],
-    ['Not verified:\n\n- the cause\n- the time\nDone: yes.', '- the cause - the time']]) {
+    ['Not verified:\n\n- the cause\n- the time\nDone: yes.', '- the cause - the time'],
+    // Review round 2 (P3): a label with only a qualifier after it: the items below it are the part.
+    ['Not verified (inferences):\n- the cause is the proxy\n- the port', '- the cause is the proxy - the port'],
+    ['**Not verified** (assumptions)\n- the disk is full\n- the cron runs', '- the disk is full - the cron runs'],
+    ['Not verified, items below:\n- the cause\n- the time', '- the cause - the time'],
+    ['Not verified: the port is closed by the firewall.', 'the port is closed by the firewall.']]) {
     assert.equal(host.notVerifiedPart(text), want, `ends at its section: ${JSON.stringify(text)}`);
   }
   // A heading label still runs to the next heading, over empty lines and bold lines.
