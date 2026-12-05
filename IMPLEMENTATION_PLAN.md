@@ -697,8 +697,10 @@ and changes an approval check: expect the second form.
      a NORMAL row: none).
   10. P3 pwsh $HOME and $env:HOME (also ${HOME}, ${env:HOME}) at a word start are ~; a pwsh assignment of HOME moves it.
   11. P4 this section and the round 13 section above.
-- Red: test/removal-guard.test.mjs (new rows) with HEAD 687016a9's index.js loaded in memory: exit 1, "55 wrong rows"
+- Red: test/removal-guard.test.mjs (new rows) with HEAD 687016a9's index.js loaded in memory: exit 1, "57 wrong rows"
   (every new row of findings 1-8 and 10, and the safe forms -not -path, ! -path, "$PWD/build", ~+/build, "$(pwd)/dist").
+  Corrected in round 15 (the first record said 55): rerun on 2026-12-05 with c272dbbc's test file and 687016a9's index.js
+  given by a load hook (git show, in memory): "FAIL: 57 wrong rows", exit 1.
   Not recorded: a red run of the round 14 rows of finding 9 (it was already a deny on 687016a9).
 - Green (2026-12-04 20:5x, on c272dbbc's files), each exit 0: `npm run build:readme` (wrote llms.txt), `npm test`,
   `node test/removal-guard.test.mjs` (6 of 6 ok), `node test/assistant-guards.test.mjs`, `node
@@ -714,6 +716,106 @@ and changes an approval check: expect the second form.
 - Known limits (llms text and here): a repository two or more folder levels below a removed folder; the false refusal
   of find … -prune -o … -delete in the chat's worktree (use -not -path).
 - Tether: no copy of this gate (tether/FEATURES.md, "Reply guards, error review 2026-11-25" row); no Tether file changed.
+
+## Review round 15 (separate subagent, on 449e6426; findings from Damon's task text of 2026-12-04): P1 4, P2 3, P3 4, P4 1 — fixed in 4f0c6992
+- Approval (Furkan, Assistant chat, 2026-12-04, relayed, not live): "Onaylıyorum: … (canlı değil) Prosogutma güvenlik,
+  Composer Plus 01.12 ve dal kaldırma koruması dallarında bulgular düzeltilsin, review temiz çıkınca dal push'u, main ve
+  push; …". This chat (Damon's subagent cp-removal-fix15): phase 1 only (fixes, tests, the hand merge of local
+  origin/main, local commits); no push, fetch or merge into main.
+- Each reviewer row was run again in memory (removalKinds, real folders R, R/assets, W, ~/no-such-project, ~/Damon)
+  before the fix: every row gave the result that the reviewer wrote.
+- Findings and fixes (index.js):
+  1. P1 relative cd after an unread cd: a relative cd at or after an unread cd place is unread too (not added to
+     `bases`); when it climbs, `upAt` is set and each later relative recursive removal path is `sure`. Also `rm -rf ~+`
+     after an unread cd is `sure` (rm refuses "." only for ".").
+  2. P1 budget: past the budget (now 4000 stats and folder entries) the text is `sure` (fail closed), also inside
+     `kids`; `pathHit` stops once `sure`. Cost: a folder with about 2000 subfolders or more denies from every folder
+     (/System/Library/PrivateFrameworks has 2473 entries on this Mac: odd from W and from ~/no-such-project; old: odd
+     from W, none from ~/no-such-project). The budget went from 2000 to 4000 so that a folder of 2000-4000 entries
+     without subfolders still passes; node_modules of ProsoLocal (890 entries): none, 1.0-8.2 ms.
+  3. P1 unread recursive paths: `loose()` — a recursive removal path whose parts after the last unread part are empty,
+     "." or climb is `sure` (`pwd`, "$(/bin/pwd)", "$DIR", "$(cd .. && pwd)", "$(dirname "$PWD")", "$PWD" with PWD in
+     the text); a ${…} expansion is one unread part ("${PWD%/*}"); TOP_MARK when any command of the substitution has a
+     TOP_OPTION (`topHit`, so `|| pwd` counts); TOP_OPTION adds --git-path. A rev-parse substitution with an unread part
+     after it ("$(git rev-parse --git-path x)/$X/y") was already `sure` (round 14) and stays so.
+  4. P1 ~0, ~+0, ~-0, ~-: HERE (/^~(?:\+0*|0+)/) reads ~0 and ~+0 as ~+ (HOME does not move them: `HOME=/x npm test;
+     rm -rf "$PWD"` is read as ~+ now: both kinds from R); ~-, ~-0 and ~N alone or with only ".." after them are `sure`
+     (`loose` on the parts after the prefix); with a folder after them (~-/build) they stay an unread path.
+  5. P2 glob before the last part: placeKinds returns `any` (denies) for a glob in a part before the last one (outside
+     the chat's own worktree); the onlyDots check does not stat a folder with a glob in it (test/*/* with dotglob).
+  6. P2 RM_TEXT only for a part that runs a text: `seen.text` is set for a substitution where the program stands (also
+     after a wrapper), the value of env -S, source of a substitution or of stdin, a shell that reads stdin, eval or
+     bash -c of a variable or substitution (rereads), and a text past BLOCK_DEPTH. A variable as the program or after a
+     wrapper keeps REMOVAL_HINT only. NORMAL rows (W and the repository root): the six reviewer rows.
+  7. P2 zsh tilde: rereads returns the shell name; shellCommands takes `zsh` and then sets no TILDE_MARK for ~"/x",
+     ~'/x', ~\/x and ""~/x (zsh 5.9: `zsh -f -c 'echo ~"/x" ""~/x'` prints the home path twice; "~/x" and \~/x stay).
+  8. P3 pwsh HOME any case: the HOME regex gets the `i` flag for pwsh (Set-Item Env:Home …).
+  9. P3 a repository in the chat's own worktree: placeKinds reads the removed folder itself (a .git folder or file, one
+     stat) below `own` (rm -rf sub/proj: both kinds); its subfolders are not read there (a known limit in the llms text).
+  10. P3 bare repository: a folder with a HEAD file and a refs folder counts (the removed folder; a subfolder only with
+     a name that ends in .git, so node_modules keeps one stat per package).
+  11. P3 entry budget: `budget -= names.length + files` (each entry counts, also one that the glob does not match);
+     timing rows from ~/no-such-project: 675 case forms of a 2100-subfolder folder with zz* (odd, past the budget) and
+     675 times the same path (none: read once, only 200 paths of one command).
+  12. P4 the round 14 red count above (57).
+- Red (2026-12-05 01:4x, test file with the round 15 rows, index.js of 449e6426): `node test/removal-guard.test.mjs`
+  exit 1, "45 wrong rows" (findings 1-8, 9, 10 and the six NORMAL rows of 6 from W and from the repository root), the
+  timing row (the 675 case forms were not "odd") and the gate row ("normal: env PATH=$PATH:/opt/x npm run build &&
+  rm -rf dist"). The final rows on 449e6426's index.js (load hook): 46 wrong rows, the same timing and gate rows, exit 1.
+- Green on 4f0c6992's files (2026-12-05 02:5x-03:0x), each exit 0: `node test/removal-guard.test.mjs` (6 of 6 ok),
+  `npm test`, `node test/assistant-guards.test.mjs`, `node test/assistant-task-guards.test.mjs`, `node
+  test/locale.test.mjs`, `node test/blocked-commands.test.mjs`, `npm run build:readme` (wrote llms.txt), `node
+  scripts/build-docs.mjs --check`, `node --check index.js`, `git diff --check`.
+- The reviewer's rows in the real folders after the fix: 1a-1c odd from R, AWAY and ~/Damon; 2 odd from AWAY, ~/Damon
+  and W (110 ms first call from AWAY, then 1.3-3.9 ms); 3a-3h odd; 3i branch+worktree; 4a/4b branch+worktree; 4c/4d
+  odd; 5a/5b odd; 6a-6f none from W and R; 7a/7b branch+worktree; 8 odd; ~/x.git none (no such folder on this Mac).
+  Kept: `rm -rf ~+`, "$PWD", "$(pwd)" from R both kinds; backtick show-toplevel odd; `echo 'rm -rf ../..' | sh` odd;
+  `$'r''m' -rf ../..` both; `$'\162m'` odd; find -o both; `-not -path` none in W; bash ~"/x" none; pwsh $HOME/… both;
+  R and its parent both kinds from AWAY.
+- Normal commands in W after the fix (all none): git status, git branch -vv, git worktree list, npm test, rm -rf build,
+  rm -rf node_modules, rm -rf dist, rm -rf build node_modules dist, find . -name '*.tmp' -not -path './node_modules/*'
+  -delete, ls, ls -la, cat README.md, git log --oneline -3, git diff, npm run build:readme.
+- New false denies (from W, in the chat's own worktree): none in the normal list above. New denies outside the chat's
+  worktree (fail closed, with their safe forms):
+  - a folder with about 2000 subfolders or more (rm -rf /System/Library/PrivateFrameworks …): no safe form; remove the
+    subfolders in smaller groups, or ask the user.
+  - rm -rf "$X", `pwd`, "$(pwd)" with PWD set in the text, "${PWD%/*}": write a folder below it that the gate can read
+    (rm -rf "$OUT/build"), or ~+/build, "$PWD/build".
+  - cd "$X" && cd .. && rm -rf y: cd to the folder by a readable path.
+  - a glob before the last part (rm -rf ~/projects/*/build): list the folders by name.
+  - rm -rf ~-, ~-0: write the folder by name.
+- Timing: slowest test row "$(" × 100 000 characters 63.7-71.7 ms (limit 200 ms). One probe on the final code from
+  ~/no-such-project, 3 runs each (a 2100-subfolder folder below W, so these paths also have ".worktrees" in them):
+  675 case forms 4.9-13.3 ms, 675 same paths 14.0-15.7 ms; `rm -rf /System/Library/PrivateFrameworks …/Projeler/test`
+  93.0 ms on the first call (cold folder reads), then 2.0-2.9 ms.
+- Merge of local origin/main aaa13581 (merge commit ea323711, parents 4f0c6992 and aaa13581), conflicts resolved by
+  hand with the edit tool (no merge script):
+  - index.js (apply): main's `installAssistantGuards(ctx, assistant, { todos })` and the branch's
+    `installRemovalGuard(ctx, assistant)` after it. installAssistantGuards takes `{ todos, now }` on main.
+  - docs/features.json: main's file (git checkout --theirs; the branch changed only line 953), then the branch's three
+    changes of that line added again with edit: the removal-guard paragraph (12 232 characters, copied from 4f0c6992),
+    the codeChanged restart sentence (625 characters) and the self-quote form "(after "önceki …" also …)" (119
+    characters). Checked with node: valid JSON; only line 953 differs from main; its length 53 111 = main 40 226 + the
+    branch's +12 885; each branch fragment is in it.
+  - llms.txt and the READMEs: made with `npm run build:readme` only (llms.txt differs from main in that line).
+  - IMPLEMENTATION_PLAN.md: the three marker lines removed (`=======` became one blank line). Checked with node: the
+    file is the branch section followed by main's whole file.
+- Checks after the merge (2026-12-05 03:1x, on ea323711), each exit 0: `git diff --check origin/main...HEAD`, `node
+  --check index.js`, `node test/removal-guard.test.mjs`, `node test/assistant-guards.test.mjs`, `node
+  test/assistant-task-guards.test.mjs`, `node test/locale.test.mjs`, `npm run build:readme` ("docs are up to date"),
+  `node scripts/build-docs.mjs --check`, `npm test`.
+- Tether: no copy of this gate (`git grep` of removalKinds, placeKinds, installRemovalGuard, shellCommands and
+  removalApprovals under tether/: no match); no Tether file changed.
+- Temporary files: .codex/cp-r15/ (git-ignored; a load hook for the old index.js and a test folder) is removed after
+  this plan commit.
+
+## Last checkpoint (2026-12-05 03:2x, review round 15 fixed, origin/main aaa13581 merged; Damon's subagent cp-removal-fix15)
+- HEAD: ea323711 (merge of aaa13581) + this plan commit; 4f0c6992 has the round 15 fixes.
+- Last passing test command: `npm test` exit 0 (2026-12-05 03:16, on ea323711); `node test/removal-guard.test.mjs`
+  exit 0.
+- Open steps: (1) a separate review round 16 on `git diff origin/main...HEAD` (Damon starts it in another subagent);
+  fix and repeat until a round has no P1/P2; (2) branch push; (3) CI of the branch push; (4) --no-ff into main; (5)
+  push main; (6) main CI. Not live: no live copy, release or npm.
 
 ## Last checkpoint (2026-12-04 21:0x, review round 14 fixed; Damon's subagent cp-removal-fix14)
 - HEAD: c272dbbc (round 14 fixes and tests) + this plan commit. Last passing test command: `npm test` exit 0 (2026-12-04
