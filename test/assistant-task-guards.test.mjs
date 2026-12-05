@@ -434,8 +434,20 @@ await check('item 12: one file change call per step in a delegated turn', async 
   turn(fork, prompts.at(-1).requestId);
   assert.equal((await callIn(fork, 1, 'edit', edit('k1.txt'))).kind, 'allow', 'a fork: the copied change of its parent does not count');
   assert.deepEqual(await callIn(fork, 1, 'edit', edit('k2.txt')), { kind: 'deny', reason: want }, 'a fork: its own second change');
-  // Not changed: a turn that the user typed, its subagent and the assistant chat.
-  for (const agent of [other, userSub, damon]) {
+  // Error review of 2026-12-05: every subagent gets the rule (a subagent of the assistant chat sent six edits in one step,
+  // a subagent of an automation seven), also one of a chat that the user typed in, or one whose parent is not live.
+  const damonSub = newAgent('s-damon-sub-12', { cwd: repo, origin: 'subagent', parentSession: 's-damon' });
+  const autoSub = newAgent('s-auto-sub-12', { cwd: repo, origin: 'subagent', parentSession: 's-automation-gone' });
+  for (const agent of [damonSub, autoSub, userSub]) {
+    stepOf(agent, 1);
+    assert.equal((await callIn(agent, 1, 'edit', edit('d1.txt'))).kind, 'allow', `${agent.id}: the first change`);
+    assert.equal((await callIn(agent, 1, 'read', { file_path: 'd1.txt' })).kind, 'allow', `${agent.id}: a read in the same step`);
+    assert.deepEqual(await callIn(agent, 1, 'edit', edit('d2.txt')), { kind: 'deny', reason: want }, `${agent.id}: a second change`);
+    stepOf(agent, 2);
+    assert.equal((await callIn(agent, 2, 'edit', edit('d2.txt'))).kind, 'allow', `${agent.id}: the next step`);
+  }
+  // Not changed: a turn that the user typed (a top-level chat) and the assistant chat.
+  for (const agent of [other, damon]) {
     stepOf(agent, 1);
     for (const f of ['u1.txt', 'u2.txt', 'u3.txt']) assert.equal((await callIn(agent, 1, 'edit', edit(join(repo, f)))).kind, 'allow', `${agent.id}: ${f}`);
   }
@@ -564,6 +576,58 @@ await check('item 13: the fixed lines in the subagent prompts of the assistant',
   assert.equal((await call('subagent', 'Find it.', damonKid)).kind, 'allow', "a subagent's own subagent");
   assert.equal((await call('subagent', 'Find it.', other)).kind, 'allow', 'another chat');
   assert.equal((await pre({ name: 'send_message', agent: damon, arguments: { agent: 'x', message: 'go on' } })).kind, 'allow', 'send_message');
+});
+
+// Error review of 2026-12-05: a long subagent started at 04:45 on an approval typed at 17:46 the day before; Auto review
+// accepts a typed approval for 12 hours, so it denied a step at 07:29 and the work stayed half done. A relay of an
+// approval older than 8 hours gets a note (never a refusal) in the step after the call, once per approval.
+await check('item 15: a note for a relayed approval older than 8 hours', async () => {
+  const H = 3600000;
+  const hhmm = (t) => new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(t);
+  const want = (t) => `Composer Plus → Assistant: the user typed this approval at ${hhmm(t)}. Auto review stops accepting it at ${hhmm(t + 12 * H)} (12 hours after it was typed). A long task can stop halfway with uncommitted work. Ask the user for a new approval before you start a task that can run past that time.`;
+  assert.equal(typeof host.relayAgeNote, 'function', 'index.js exports relayAgeNote');
+  const now = Date.now();
+  assert.equal(host.relayAgeNote([now - 8 * H], now), undefined, 'exactly 8 hours: no note');
+  assert.equal(host.relayAgeNote([now - 8 * H - 60000, now - H], now), want(now - 8 * H - 60000), 'the oldest quote counts');
+  const typedAt = (text, ago) => { damon.events.push({ seq: damon.events.length, type: 'user/message', time: Date.now() - ago, data: { content: [{ type: 'text', text }], source: { kind: 'user', rpcId: randomUUID(), clientTimeZone: 'Europe/Istanbul' } } }); return Date.now() - ago; };
+  const relay = (sentence) => `Do the step.\nFurkan's approval (exact text, typed by Furkan in the Assistant chat on 2026-12-04): "${sentence}"`;
+  const post = (exec, isError) => { const hs = handlers.get('tools/post-execute') ?? []; const run = (i) => (i >= hs.length ? Promise.resolve({ kind: 'accept' }) : Promise.resolve(hs[i](exec, { content: [{ type: 'text', text: isError ? 'Error: no' : 'ok' }], isError }, () => run(i + 1)))); return run(0); };
+  let n = 0;
+  const send = async (name, args, agent = damon) => {
+    const deferred = []; const exec = { name, agent, callId: `age-${n++}`, arguments: args, deferContext: (m) => deferred.push(m) };
+    return { exec, decision: await pre(exec), notes: deferred.map((m) => m.content[0].text) };
+  };
+  const A = 'Onaylıyorum: Composer Plus dalında dört koruma düzeltmesi yapılsın, yalnız yerel commit (canlı değil)';
+  const tA = typedAt(A, 9 * H);
+  let r = await send('send_message', { agent: 'worker', message: relay(A) });
+  assert.equal(r.decision.kind, 'allow', 'an old approval is not refused');
+  assert.deepEqual(r.notes, [want(tA)], 'send_message: the note with the typed time and the end of the 12 hours');
+  await post(r.exec, false);
+  r = await send('send_message', { agent: 'worker', message: relay(A) });
+  assert.deepEqual(r.notes, [], 'the same approval again: no second note');
+  const B = 'Onaylıyorum: Promes test ortamı dalında hazırlık kontrolü düzeltilsin (canlı değil)';
+  const tB = typedAt(B, 10 * H);
+  r = await send('subagent', { description: 'İş', prompt: `${relay(B)}\n\n${host.SUBAGENT_LINES.join('\n')}` });
+  assert.equal(r.decision.kind, 'allow', 'subagent: allowed');
+  assert.deepEqual(r.notes, [want(tB)], 'subagent: the note');
+  await post(r.exec, true);
+  r = await send('subagent_fork', { description: 'İş', prompt: `${relay(B)}\n\n${host.SUBAGENT_LINES.join('\n')}` });
+  assert.deepEqual(r.notes, [want(tB)], 'a denied call dropped the note: the next call gets it');
+  await post(r.exec, false);
+  r = await send('chat_send', { chat_id: 's-web', text: relay(B) });
+  assert.deepEqual(r.notes, [], 'chat_send: the same approval, no second note');
+  const C = 'Onaylıyorum: Tether imzası yenilensin (canlı değil)';
+  typedAt(C, H);
+  r = await send('chat_new', { project: 'acme-web', text: relay(C) });
+  assert.deepEqual(r.notes, [], 'a fresh approval (1 hour): no note');
+  const D = 'Onaylıyorum: rapor ekranı dalı main\'e alınsın (canlı değil)';
+  const tD = typedAt(D, 11 * H);
+  r = await send('chat_new', { project: 'acme-web', text: relay(D) });
+  assert.deepEqual(r.notes, [want(tD)], 'chat_new: the note');
+  r = await send('send_message', { agent: 'worker', message: 'Go on with the tests.' });
+  assert.deepEqual(r.notes, [], 'no relay: no note');
+  r = await send('send_message', { agent: 'x', message: relay(A) }, web);
+  assert.deepEqual(r.notes, [], 'another chat: no note');
 });
 
 for (const d of disposers) { try { d?.(); } catch { /* unloaded */ } }

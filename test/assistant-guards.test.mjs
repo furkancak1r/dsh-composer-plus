@@ -249,6 +249,35 @@ await check('item 4: an approval to-do for the user without an onay block', asyn
   assert.match(notesOf(await step('damon'))[0] ?? '', /"Onay: B canlıya deploy"/, 'a news turn without a block: a note');
 });
 
+// Error review of 2026-12-05 (2026-12-04 23:26, 2026-12-05 07:31): a CANLI DEPLOY block waited (one block at a time, and
+// it holds only the deploy line), the next reply named the other approvals in "N onay daha bekliyor: …", and the note
+// still fired, so Damon removed the user's pending approval items.
+await check('item 4b: an approval item named in the "onay daha bekliyor" line', async () => {
+  await step('damon');
+  push('damon', 'turn/start', {}); typed('damon', 'ProsoLocal deploy onayını iste');
+  say('damon', '**Deploy hazır.**\n\n```onay\nCANLI DEPLOY PROSOLOCAL 2fda73ae0123456789abcdef0123456789abcdef ŞİMDİ\n```');
+  push('damon', 'turn/end', { reason: { kind: 'completed' } });
+  assert.deepEqual(notesOf(await step('damon')), [], 'the deploy block turn');
+  const newsTurn = (reply) => {
+    push('damon', 'turn/start', {});
+    push('damon', 'user/message', { content: [{ type: 'text', text: 'news' }], source: { kind: 'composer-plus-assistant-news' } });
+    const callId = `w${seq}`;
+    push('damon', 'tool/call', { name: 'todo_list_add', callId, arguments: JSON.stringify({ text: 'Onay: Promes test ortamı kurulumu', owner: 'user' }) });
+    push('damon', 'tool/result', result(callId, 'Added 9a8b7c6d (owner user): "Onay: Promes test ortamı kurulumu"'));
+    say('damon', reply);
+    push('damon', 'turn/end', { reason: { kind: 'completed' } });
+  };
+  const line = '2 onay daha bekliyor: Promes test ortamı, Tether imzası.';
+  newsTurn(`**Rapor hazır.**\n\n${line}\n\nSenden bir şey gerekmiyor.`);
+  assert.deepEqual(notesOf(await step('damon')), [], 'the item waits in the line: no note');
+  newsTurn(`**Onay gerekiyor.**\n\n\`\`\`onay\nCANLI DEPLOY PROSOLOCAL 2fda73ae0123456789abcdef0123456789abcdef ŞİMDİ\n\`\`\`\n\n${line}`);
+  assert.deepEqual(notesOf(await step('damon')), [], 'a reply with only the deploy block and the line: no note');
+  for (const reply of ['**Rapor hazır.**\n\nSenden bir şey gerekmiyor.', `**Rapor hazır.**\n\n\`\`\`text\n${line}\n\`\`\``, `**Rapor hazır.**\n\n> ${line}`]) {
+    newsTurn(reply);
+    assert.match(notesOf(await step('damon'))[0] ?? '', /"Onay: Promes test ortamı kurulumu"\) without an `onay` block/, `no line outside code and quotes: the note (${JSON.stringify(reply.slice(-30))})`);
+  }
+});
+
 await check('item 5: a guess word in an answer', async () => {
   await step('damon'); // drain a note of an earlier item
   // 2026-11-26: the two real answers.
@@ -550,8 +579,17 @@ await check('item 8: an agent report with a "Not verified" part', async () => {
   const report = notice('n1', '## Result\nThe client stopped at req 8.\n\n## Not verified\n- That req 8 was a repetition loop: its text is not available.');
   const [note, more] = notesOf(await step('damon', [report]));
   assert.equal(more, undefined, 'one note');
-  assert.equal(note, "Composer Plus → Assistant: this agent report has a 'Not verified' part. Do not write its items to the user as facts or causes: verify them first, or write 'doğrulanmadı'.");
+  // Error review of 2026-12-05: the note quotes the report's own "Not verified" part (the first sentence stays).
+  const FIRST = "Composer Plus → Assistant: this agent report has a 'Not verified' part. Do not write its items to the user as facts or causes: verify them first, or write 'doğrulanmadı'.";
+  assert.equal(note, `${FIRST} The 'Not verified' part: "- That req 8 was a repetition loop: its text is not available.".`);
   assert.deepEqual(notesOf(await step('damon', [report])), [], 'once per report');
+  // 2026-12-04: "Deploy removed 234 files" came from an item of this part; the next heading ends the part.
+  assert.equal(host.notVerifiedPart('## Result\nDeploy ran.\n\n## Not verified\n- Robocopy "Extras 234" means 234 removed files.\n- The log time.\n\n## Next\n- Run it.'), '- Robocopy "Extras 234" means 234 removed files. - The log time.');
+  assert.equal(host.notVerifiedPart('**Doğrulanmadı:** port 8443 açık.\nBaşka satır.'), 'port 8443 açık.', 'the rest of a line that is no heading');
+  assert.equal(host.notVerifiedPart(`## Not verified\n${'x'.repeat(500)}`), `${'x'.repeat(400)}…`, 'cut at 400 characters');
+  assert.equal(host.notVerifiedPart('## Not verified\nNone.\n\nNot verified: the cause.'), 'the cause.', 'an empty part is skipped');
+  const two = notesOf(await step('damon', [notice('n5', 'Not verified: the port.'), relay('r5', '### NOT VERIFIED\n- the disk')]));
+  assert.deepEqual(two, [`${FIRST} The 'Not verified' part: "the port."; "- the disk".`], 'two reports in one step: one note with both parts');
   assert.equal(notesOf(await step('damon', [relay('r1', 'Done.\n\n**Doğrulanmadı:** the cause of the timeout.')])).length, 1, 'an agent message, in Turkish');
   assert.equal(notesOf(await step('damon', [notice('n2', 'Not verified: the port.'), relay('r2', '### NOT VERIFIED\n- x')])).length, 1, 'two reports in one step: one note');
   assert.equal(notesOf(await step('damon', [notice('n4', '## Not verified\nNone of the logs show the cause.')])).length, 1, '"None of …" is a claim, not an empty part');

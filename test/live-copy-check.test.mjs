@@ -107,6 +107,29 @@ try {
   assert.equal(r.status, 1);
   assert.match(r.stdout, /^backup\.mjs none \(missing in the live folder\)$/m);
 
+  // 7. (Error review of 2026-12-05.) The live copy is a release tag that main has, but not on its first-parent line (as
+  // v1.36.0 = 311aa7f0): MATCH with the tag name and the count of main's commits after it. A tag that main lacks: MIXED.
+  git('checkout', '-q', '-b', 'release');
+  writeFileSync(join(repo, 'index.js'), 'export const n = 9;\n'); git('add', '.'); git('commit', '-m', 'release work');
+  git('tag', '-a', 'v9.9.9', '-m', 'v9.9.9');
+  git('checkout', '-q', 'main');
+  writeFileSync(join(repo, 'release-notes.json'), '{"c":3}\n'); git('add', '.'); git('commit', '-m', 'main notes');
+  git('merge', '--no-ff', '-m', 'merge release', 'release');
+  copyAll('v9.9.9');
+  before = snapshot();
+  r = run();
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.equal(r.stdout.trim(), `MATCH ${short('v9.9.9^{commit}')} v9.9.9 (2 commits behind main)`);
+  assert.equal(snapshot(), before, 'the live folder is not written');
+  git('checkout', '-q', '-b', 'loose');
+  writeFileSync(join(repo, 'index.js'), 'export const n = 10;\n'); git('add', '.'); git('commit', '-m', 'loose work'); git('tag', 'v0.0.1-loose');
+  git('checkout', '-q', 'main');
+  copyAll('v0.0.1-loose');
+  r = run();
+  assert.equal(r.status, 1, 'a tag that main does not have');
+  assert.match(r.stdout, /^index\.js none$/m);
+  assert.match(r.stdout, /^MIXED$/m);
+
   // 6. Bad argument, no live folder or no git repo: exit 2.
   assert.equal(spawnSync(process.execPath, [script, '--commits', 'x'], { encoding: 'utf8' }).status, 2);
   assert.equal(spawnSync(process.execPath, [script, '--nope', '1'], { encoding: 'utf8' }).status, 2);

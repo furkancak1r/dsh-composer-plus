@@ -1,7 +1,8 @@
 // Live copy check (read only): does the live copy of the plugin match ONE commit of main?
 // Usage: node scripts/live-copy-check.mjs [--live <folder>] [--commits <n>] [--repo <folder>]
 // It compares client.js, index.js, backup.mjs, release-notes.json and tether/gateway/{server.mjs,admin.html,qr.swift}
-// with `git show <commit>:<file>` for the newest n first-parent commits of the local main. A file that the live folder
+// with `git show <commit>:<file>` for the newest n first-parent commits of the local main, and when none matches, with the
+// commits of the newest 20 tags merged into main (`MATCH <short sha> <tag> (…)`). A file that the live folder
 // does not have is `none`, so the result is MIXED. The live client.js keeps
 // its own line 12 (LIVE_ID): line 12 of the commit becomes LIVE_ID before the compare, so another line 12 matches nothing.
 // Output: `MATCH <short sha> <subject> (newest main commit | n commits behind main)`, exit 0; else one line per file
@@ -53,7 +54,23 @@ const rows = files.map((file) => {
 });
 // One commit for all files: the newest commit where each file is equal.
 const at = log.findIndex((_, i) => rows.every((r) => r.equal[i]));
+// Error review of 2026-12-05: the live copy was the release v1.36.0, a commit of main that is not on its first-parent
+// line, and the script said `none`. No first-parent match: the commits of the newest 20 tags merged into main.
+const tagged = () => {
+  let tags = [];
+  try { tags = git('tag', '--merged', 'main', '--sort=-creatordate', '--format=%(refname:short)').toString('utf8').split('\n').filter(Boolean).slice(0, 20); } catch { return undefined; }
+  for (const tag of tags) {
+    let full; try { full = git('rev-parse', `${tag}^{commit}`).toString('utf8').trim(); } catch { continue; }
+    const equal = files.every((file) => { const path = join(opts.live, file); const buf = existsSync(path) ? readFileSync(path) : null; const repoBuf = buf && show(full, file); return !!repoBuf && buf.equals(file === 'client.js' ? asLive(repoBuf) : repoBuf); });
+    if (!equal) continue;
+    const n = Number(git('rev-list', '--count', `${full}..main`).toString('utf8').trim());
+    return `MATCH ${git('rev-parse', '--short', full).toString('utf8').trim()} ${tag} (${n ? `${n} commit${n > 1 ? 's' : ''} behind main` : 'newest main commit'})`;
+  }
+  return undefined;
+};
+const tagMatch = at >= 0 ? undefined : tagged();
 if (at >= 0) console.log(`MATCH ${log[at].short} ${log[at].subject} (${at ? `${at} commit${at > 1 ? 's' : ''} behind main` : 'newest main commit'})`);
+else if (tagMatch !== undefined) console.log(tagMatch);
 else {
   for (const r of rows) {
     if (r.missing && !r.equal.includes(false)) continue; // no checked commit has this file either
