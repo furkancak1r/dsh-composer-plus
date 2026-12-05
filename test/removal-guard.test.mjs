@@ -4,7 +4,7 @@
 // read. Each command kind has a refuse row and an allow row (an approval that names the kind). Normal commands pass.
 // Each part prints its own line, so a red run shows which part fails.
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
 import { basename, dirname, join, relative } from 'node:path';
 import './temp-home.mjs';
@@ -406,6 +406,63 @@ NORMAL.push('rm -rf build', 'rm -rf node_modules', 'rm -rf ./build ./dist ./cove
   'find . -type f -name "*.tmp" -delete', 'git status', 'git log', 'git diff', 'git rebase', 'git fetch', 'git merge', 'git push origin fix/x',
   'find . -name "*.tmp" -not -path "./node_modules/*" -delete', 'find . -name "*.tmp" ! -path "./node_modules/*" -delete', "echo 'npm test' | bash",
   'rm -rf "$PWD/build"', 'rm -rf ~+/build', "$'npm' test", 'rm -rf "$(pwd)/dist"');
+// Review-guard round 15 (2026-12-04). `wide` has 2100 subfolders: its entries and their .git checks pass the budget
+// of 4000 (in a folder with a name of ten letters, for case forms); `bare` holds a bare repository (HEAD and refs, named
+// x.git) and a plain folder; `nested` is another worktree folder with a repository below it (sub/proj).
+const big = mkdtempSync(join(homedir(), '.cp-removal-big-'));
+const wide = join(big, 'abcdefghij');
+for (let i = 0; i < 2100; i++) mkdirSync(join(wide, `d${i}`), { recursive: true });
+process.on('exit', () => rmSync(big, { recursive: true, force: true }));
+const bare = mkdtempSync(join(homedir(), '.cp-removal-bare-'));
+mkdirSync(join(bare, 'x.git', 'refs', 'heads'), { recursive: true });
+writeFileSync(join(bare, 'x.git', 'HEAD'), 'ref: refs/heads/main\n');
+mkdirSync(join(bare, 'plain'));
+process.on('exit', () => rmSync(bare, { recursive: true, force: true }));
+const nested = join(repo, '.worktrees', 'fix-n');
+mkdirSync(join(nested, 'sub', 'proj', '.git'), { recursive: true });
+const src = join(full, 'src');
+// 6. A part that cannot be read and that runs no text (a variable as the program or after a wrapper, source of a
+// variable file): a removal program name in the text does not count (it did in round 14).
+const R15_NORMAL = ['env PATH=$PATH:/opt/x npm run build && rm -rf dist', '"$NODE" build.mjs && rm -rf dist', 'time "$NODE" build.mjs && tar -czf out.tgz build',
+  'sudo -u "$USER" npm ci && rm -rf build', 'source "$HOME/.nvm/nvm.sh" && rm -rf node_modules', 'env NODE_OPTIONS=$OPTS npm test && git commit -m "move docs, find typo"'];
+NORMAL.push(...R15_NORMAL);
+// A substitution as the program (or after a wrapper) runs its output: a removal program name in the text still counts.
+ODD.push('"$(echo rm)" -rf ../..', 'sudo "$(echo rm)" -rf ../..', 'env -S "$(echo rm -rf ../..)"');
+// [command, cwd, result, pwsh]
+const R15 = [
+  // 1. A relative cd after a cd that cannot be read starts from that place: after a cd there that climbs, a relative
+  // removal path can be any folder.
+  ['cd "$X" && cd .. && rm -rf proj', away, 'odd'], ['cd "$X"; cd ../..; rm -rf y', full, 'odd'], ['cd "$X" && rm -rf ~+', away, 'odd'],
+  ["find src -maxdepth 0 -execdir sh -c 'cd ../.. && rm -rf proj' \\;", full, 'odd'], ['cd "$X" && cd build && rm -rf out', away, 'none'],
+  // 2. More folder entries than the budget: the command cannot be read (fail closed), also for the paths after it.
+  [`rm -rf ${wide} ${parent}`, away, 'odd'], [`rm -rf ${wide}`, away, 'odd'],
+  // 3. A recursive removal path with nothing that can be read after its last unread part (or only ".."); a substitution
+  // with a rev-parse option that prints a repository folder in any of its commands (also --git-path).
+  ['rm -rf `pwd`', full, 'odd'], ['rm -rf "$(/bin/pwd)"', full, 'odd'], ['rm -rf "${PWD%/*}"', src, 'odd'], ['rm -rf "$(cd .. && pwd)"', src, 'odd'],
+  ['rm -rf "$(dirname "$PWD")"', src, 'odd'], ['rm -rf "$(git rev-parse --show-toplevel || pwd)"', full, 'odd'], ['rm -rf "$(git rev-parse --git-path .)"', full, 'odd'],
+  ['echo "PWD is $PWD"; rm -rf "$PWD"', full, 'odd'], ['HOME=/x npm test; rm -rf "$PWD"', full, 'branch+worktree'], ['rm -rf "$DIR"', away, 'odd'],
+  ['rm -rf "$(git rev-parse --show-toplevel || true)/$X/build"', away, 'odd'], ['rm -rf "$(git rev-parse --git-path x)/$X/y"', away, 'odd'], ['rm -rf "$OUT/build"', away, 'none'],
+  // 4. ~0 and ~+0 are the current folder (bash: dirs +0); ~-0 and ~- cannot be read, alone they deny.
+  ['rm -rf ~0', full, 'branch+worktree'], ['rm -rf ~+0', full, 'branch+worktree'], ['rm -rf ~-0', full, 'odd'], ['cd /var && rm -rf ~-', full, 'odd'],
+  ['rm -rf ~0/build', full, 'none'], ['rm -rf ~-/build', away, 'none'],
+  // 5. A glob in a part before the last one; with dotglob a glob part after a glob part can be .git.
+  [`rm -rf ${dirname(parent)}/${basename(parent).slice(0, 12)}*/proj`, away, 'odd'], [`shopt -s dotglob; rm -rf ${parent}/*/*`, away, 'odd'],
+  [`shopt -s dotglob; rm -f ${parent}/*/*`, away, 'branch+worktree'], [`rm -rf ${parent}/docs/b*`, away, 'none'],
+  // 7. zsh expands ~"/x", ~'/x' and ""~/x (bash keeps them as a folder named ~).
+  [`zsh -c 'rm -rf ~"/${fullRel}"'`, away, 'branch+worktree'], [`zsh -c "rm -rf ~'/${fullRel}'"`, away, 'branch+worktree'],
+  [`zsh -c 'rm -rf ""~/${fullRel}'`, away, 'branch+worktree'], [`zsh <<'EOF'\nrm -rf ~"/${fullRel}"\nEOF`, away, 'odd'],
+  [`bash -c 'rm -rf ~"/${fullRel}"'`, away, 'none'], [`zsh -c 'rm -rf "~/${fullRel}"'`, away, 'none'],
+  // 6. eval or bash -c of a variable runs a text: a removal program name counts.
+  ['eval "$CMD"; rm -rf build', own, 'odd'], ['bash -c "$CMD" && rm -rf build', own, 'odd'],
+  // 8. pwsh: HOME in any case moves ~ and $env:HOME.
+  ['Set-Item Env:Home ../../.worktrees; Remove-Item -Recurse -Force $env:HOME/fix-y', own, 'odd', true],
+  // 9. Inside the chat's own worktree, a removed folder that is a repository (its subfolders are not read).
+  ['rm -rf sub/proj', nested, 'branch+worktree'], ['rm -rf sub', nested, 'none'],
+  // 10. A bare repository (HEAD and refs): the removed folder, or a direct subfolder with a name that ends in .git.
+  [`rm -rf ${bare}/x.git`, away, 'branch+worktree'], [`rm -rf ${bare}`, away, 'branch+worktree'], [`rm -rf ${bare}/x*`, away, 'branch+worktree'],
+  [`rm -rf ${bare}/plain`, away, 'none'],
+  // 6. From the repository root too.
+  ...R15_NORMAL.map((c) => [c, full, 'none'])];
 
 await check('removalKinds: every command kind is found, normal commands pass', async () => {
   assert.equal(typeof host.removalKinds, 'function', 'index.js exports removalKinds');
@@ -416,6 +473,7 @@ await check('removalKinds: every command kind is found, normal commands pass', a
   rows(NORMAL, 'none'); rows(LIMITS, 'none'); rows(PWSH_WORKTREE, 'worktree', own, true); rows(PWSH_NORMAL, 'none', own, true);
   rows(PWSH_OVER_DENY, 'odd', own, true); rows(FIND_GIT, 'branch+worktree'); rows(BOTH, 'branch+worktree');
   for (const [c, cwd, want, pwsh = false] of R14) { const got = kindsOf(c, cwd, pwsh); if (got !== want) wrong.push(`${JSON.stringify(c)} (round 14, ${cwd})${pwsh ? ' (pwsh)' : ''}: ${got}, want ${want}`); }
+  for (const [c, cwd, want, pwsh = false] of R15) { const got = kindsOf(c, cwd, pwsh); if (got !== want) wrong.push(`${JSON.stringify(c)} (round 15, ${cwd})${pwsh ? ' (pwsh)' : ''}: ${got}, want ${want}`); }
   assert.equal(wrong.length, 0, `${wrong.length} wrong rows: ${wrong.join(' | ')}`);
   assert.equal(kindsOf('git $SUB -d x', own, true), 'odd', 'pwsh: unread git subcommand');
   assert.equal(kindsOf('git @a', own, true), 'odd', 'pwsh: a splat as the git subcommand');
@@ -527,6 +585,16 @@ await check('removalKinds stays fast: 100 000 characters under 200 ms', async ()
     assert.ok(ms < 200, `${c.slice(0, 40)}…: ${ms.toFixed(1)} ms`);
     assert.equal(got, 'odd', `${c.slice(0, 40)}…: past the budget`);
     if (ms > slow[1]) slow = [`${JSON.stringify(c.slice(0, 30))}… (${c.length} characters)`, ms];
+  }
+  // Review-guard round 15: many glob paths in a folder with 2100 entries, each with another case form of the folder name
+  // (one folder on macOS, so each form reads it again: past the budget, odd), and the same path many times (read once;
+  // only 200 paths of one command are read: none, from a folder that is no worktree).
+  const forms = Array.from({ length: 675 }, (_, i) => [...'abcdefghij'].map((ch, b) => ((i >> b) & 1 ? ch.toUpperCase() : ch)).join(''));
+  for (const [c, want] of [[`rm -rf ${forms.map((f) => `${big}/${f}/zz*`).join(' ')}`, 'odd'], [`rm -rf ${forms.map(() => `${wide}/zz*`).join(' ')}`, 'none']]) {
+    const t = performance.now(); const got = kindsOf(c, away); const ms = performance.now() - t;
+    assert.ok(ms < 200, `${c.slice(0, 40)}… from ${away}: ${ms.toFixed(1)} ms`);
+    assert.equal(got, want, `${c.slice(0, 40)}…: ${want}`);
+    if (ms > slow[1]) slow = [`${JSON.stringify(c.slice(0, 30))}… (${c.length} characters, from a folder that is no worktree)`, ms];
   }
   console.log(`removalKinds timing: slowest row ${slow[0]} ${slow[1].toFixed(1)} ms (limit 200 ms)`);
 });
