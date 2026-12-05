@@ -70,10 +70,55 @@ test/live-copy-check.test.mjs, tether/FEATURES.md (one difference line in the Re
   and changes item 8.
 - 20261204's LIVE_BEHIND reads `MATCH … (N commits behind main)`: a tag match of G4 has the same form, so it still fires.
 
+## Review round 1 (separate review of 2238e456: 1 P2, 5 P3, 3 P4), fixed in 5305ec07
+- P2 fixed: the one-change deny for any subagent (G2) runs only while the Assistant is on (`assistantId() !== undefined`,
+  AGENTS.md rule 1). A subagent outside the assistant's tree and the delegated chats gets `ONE_CHANGE` ("… report the
+  denial and its reason to your parent agent."); a delegated-task or assistant-tree subagent keeps DELEGATED_ONE_CHANGE.
+  Test: assistant-task-guards item 12 (Assistant off: no deny; Assistant on: user-chat subagent gets ONE_CHANGE).
+  This replaces the round-0 risk "a subagent of a top-level user chat now gets the deny too": now only while the
+  Assistant is on, with the neutral reason.
+- P3 fixed (G5): an approval item gets no note only when the waiting line names its subject (subjectStems: the stems of
+  the first two words, next to each other). Test: item 4b (line "Tether imzası", item "Onay: Promes deploy": the note).
+  This replaces the round-0 risk about G5.
+- P3 fixed (G3): after a label that is no markdown heading (bold, plain, list item), the quoted part also ends at the
+  first empty line, bold line or label line ("Word:") after text. The reviewer's three inputs are test rows (item 8).
+- P3 fixed (G1): the note text acts on the running task ("The task that this call started uses that approval: ask the
+  user now for a new approval and relay it to the task, or tell the task to commit its work before HH:MM.").
+- P3 fixed: `notVerifiedReport` is `notVerifiedPart(text) !== ''` (one detection loop). Item 8 rows stay green.
+- P4 fixed (G1): no second note when ageWait already holds the approval's key (two relays in one step); the key is the
+  typed time in ms plus the quote.
+- P4 fixed (G4): the tag match counts `git rev-list --count --first-parent <commit>..main` (live copy: 40, was 75).
+- P4 fixed (G4): one `same(commit, file, buf)` helper; the tag loop reuses the live buffers of `rows`.
+- Red (round-1 code of 2238e456 copied into the worktree, round-2 tests; files put back, same sha1): item 4b FAIL ("the
+  reviewer's row: …"), item 8 FAIL ("ends at its section: …"), item 12 FAIL, item 15 FAIL ("the oldest quote counts"),
+  live-copy-check FAIL ("3 commits behind main" for expected 2). Assistant-off row on the round-1 code: deny with
+  "… to Damon."; on the branch: allow.
+- Green: the three test files exit 0; `npm test` exit 0; `node scripts/build-docs.mjs --check` exit 0;
+  `git diff --check main...HEAD` exit 0; `node scripts/live-copy-check.mjs`: `MATCH 311aa7f0 v1.36.0 (40 commits behind
+  main)`, exit 0.
+
+## Open item: docs that are now false or incomplete (review round 1, P2 item 2; not changed: needs Furkan's approval)
+docs/features.json and the files that `npm run build:readme` makes from it (llms.txt, the README tables) are language
+texts; this round does not change them. The exact text that is now false or incomplete:
+- docs/features.json:953 (also llms.txt:54): "in such a turn and in its subagents (also nested), a second write, edit,
+  apply_patch or str_replace_editor (not view) call of the same assistant step is refused (DELEGATED_ONE_CHANGE; …".
+  Now: also in every other subagent while the Assistant is on, with ONE_CHANGE outside the assistant's tree.
+- docs/features.json:953 (also llms.txt:54): "(3) a turn that added a to-do \"Onay: …\" or \"Approval: …\" of owner user
+  (todo_list_add result) with no onay block in an answer of that turn after the user's newest message gets a note at the
+  next step that has a message with text: write the onay block or remove the item;". Now: not when the final reply's
+  "onay daha bekliyor" line names the item.
+- docs/features.json:953 (also llms.txt:54): "(7) … gets one note in the step that reads it, once per report: do not write
+  its items as facts or causes, verify them or write \"doğrulanmadı\"." Missing: the note quotes the report's "Not
+  verified" part (at most 400 characters).
+- docs/features.json:955 (also README.md:82 and the translated READMEs): "send at most one write, edit or apply_patch call
+  in one step (a second one in the same step is refused)". Still true for task chats; it does not name the subagent scope.
+- Missing everywhere: G1 (a note when a relayed approval is older than 8 hours) and G4 (live-copy-check tag match).
+
 ## Last checkpoint
-- G1-G5 done and committed (72e96a75); plan commit next. Last passing test command: `npm test` (exit 0).
-- Open: a separate review of the diff (by the reviewer that Damon starts); docs (docs/features.json, llms.txt, READMEs)
-  do not name the new notes (build-docs --check does not need it); a real-dsh check of G1's deferred note.
+- Review round 1 had 1 P2; all 9 findings fixed (5305ec07); this plan commit follows. Last passing test command:
+  `npm test` (exit 0).
+- Open: review round 2 of the diff; the docs item above (needs Furkan's approval by name); the main merge needs
+  Furkan's approval; a real-dsh check of G1's deferred note.
 
 # Error review of 2026-12-01 (branch fix/error-review-20261201, base origin/main aaa76aad)
 
