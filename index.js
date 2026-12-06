@@ -12961,11 +12961,14 @@ async function unknownBranches(ctx, names) {
 export const approvalItemNote = (texts) => `Composer Plus → Assistant: you added an approval item for the user (${texts.map((t) => JSON.stringify(t)).join(', ')}) without an \`onay\` block. Write the \`onay\` block now, or remove the item with todo_list_remove.`;
 // Error review of 2026-12-03: the line "<N> onay daha bekliyor: …" came 39 times in one day, and approvals of 2026-12-01
 // 21:25 waited until the user asked for them on 2026-12-03 17:26. Error review of 2026-12-06: Damon also wrote "7 onay
-// bekliyor:" (no "daha"), so the line matches with and without "daha".
-const WAITING_LINE = /(?<![\p{L}\p{N}])onay\s+(?:daha\s+)?bekliyor(?![\p{L}\p{N}])/u;
-/** A waiting reason (of an item of owner agent) that names an approval: a word that starts with "onay" or "approval"
- * ("onayı", "onaylar"; not inside another word: "sonay", "disapproval"). */
-const APPROVAL_REASON = /(?<![\p{L}\p{N}])(?:onay|approval)/iu;
+// bekliyor:" (no "daha"). Review of that branch (P3-1): "onay bekliyor" alone is an ordinary sentence ("Ödeme onay
+// bekliyor."), so the line is "onay daha bekliyor" or a number before "onay bekliyor".
+const WAITING_LINE = /(?<![\p{L}\p{N}])(?:onay\s+daha|\d+\s+onay)\s+bekliyor(?![\p{L}\p{N}])/u;
+/** A waiting reason (of an item of owner agent) in which an approval still waits: a word that starts with "onay" or
+ * "approval" ("onayı", "onaylar"; not inside another word: "sonay", "disapproval"), or "canlı deploy" (the approval
+ * line). Not a reason where the approval is given: "onaylandı", "onayladı", "onaysız", "approval granted" (review,
+ * P3-3). [ıi]: the i flag does not fold the dotless ı of "CANLI". */
+const APPROVAL_REASON = /(?<![\p{L}\p{N}])(?:onay(?!lan|lad|s[ıi]z)|approval(?! granted)|canl[ıi]\s+deploy)/iu;
 const OLD_APPROVAL_MS = 24 * 3600000;
 /** The word stems of `s`: the first 5 letters of each word, in Turkish lower case (so "faturanın" and "fatura" match). A
  * suffix after an apostrophe (' or ’) is not a word of its own ("Promes'in", "SAP'ye"; review of 24eb6a49). */
@@ -13002,6 +13005,9 @@ export const oldApprovalNote = ({ text, hours }) => `Composer Plus → Assistant
 const oldApproval = (items, at) => {
   let oldest;
   for (const i of items) {
+    // ponytail: the age of an agent item is the time of its FIRST wait (todoList.add keeps `since` when only the reason
+    // changes), so an item that waited for a test and now waits for an approval is aged from the first wait. Upgrade:
+    // a `since` that todoList.add resets when the reason changes (not done: it changes the store).
     const since = i?.owner === 'user' && APPROVAL_ITEM.test(String(i.text ?? '')) ? i.created
       : i?.owner === 'agent' && APPROVAL_REASON.test(String(i.waiting?.reason ?? '')) ? i.waiting.since : undefined;
     if (Number.isSafeInteger(since) && (oldest === undefined || since < oldest.since)) oldest = { text: i.text, since };

@@ -30,6 +30,10 @@
 //     (one list with the forms of 5b).
 // 14-17. (Error review of 2026-12-03.) The final reply says "onay daha bekliyor" while the oldest "Onay:" item of the user
 //     is older than 24 hours and no `onay` block of the reply names it: one note.
+// 14b-14d. (Error review of 2026-12-06.) The same note for an item of owner agent whose waiting reason names an approval
+//     that still waits (age from `waiting.since`), and for the line "<N> onay bekliyor" (no "daha"). 14c: "onay bekliyor"
+//     without a number is an ordinary sentence: no note. 14d: a reason where the approval is given (onaylandı, onayladı,
+//     onaysız, approval granted) or that names no approval: no note; "canlı deploy" counts. Item 4b also covers the new line.
 // 18. (Error review of 2026-12-01; item 13 on its branch, renumbered in the merge with origin/main.) An `onay` block with a
 //     branch name (fix/, feat/ …, also after "origin/") that no project and no git repository of a project has: one note.
 //     A real branch, a remote branch, a branch project, a file path, a new branch (a creation word right before or a
@@ -311,6 +315,11 @@ await check('item 4b: an approval item named in the "onay daha bekliyor" line', 
     newsTurn(reply);
     assert.match(notesOf(await step('damon'))[0] ?? '', /"Onay: Promes test ortamı kurulumu"\) without an `onay` block/, `no line outside code and quotes: the note (${JSON.stringify(reply.slice(-30))})`);
   }
+  // Review of the 2026-12-06 branch (P3-2): the line "<N> onay bekliyor:" (no "daha") with a list works like the old line.
+  newsTurn('**Rapor hazır.**\n\n2 onay bekliyor:\n- Promes test ortamı kurulumu\n- Tether imzası');
+  assert.deepEqual(notesOf(await step('damon')), [], '"2 onay bekliyor:" with a list that names the item: no note');
+  newsTurn('**Rapor hazır.**\n\n2 onay bekliyor:\n- Promes yükleyicisi\n- Tether imzası');
+  assert.match(notesOf(await step('damon'))[0] ?? '', /"Onay: Promes test ortamı kurulumu"\) without an `onay` block/, '"2 onay bekliyor:" with a list that names another item: the note');
 });
 
 await check('item 5: a guess word in an answer', async () => {
@@ -918,7 +927,7 @@ await check('item 16: a subject of fewer than 4 characters uses the whole text a
   assert.deepEqual(notesOf(await step('damon')), [], 'a short subject named in the block: no note');
   todoItems.delete('damon');
 });
-await check('item 17: a final reply without "daha bekliyor" reads no rollback marker', async () => {
+await check('item 17: a final reply without "bekliyor" reads no rollback marker', async () => {
   await step('damon');
   todoItems.set('damon', [oldItem]);
   let reads = 0; const marker = { seq: seq++, type: 'user/message', data: { content: [], source: { kind: 'composer-plus-rollback' } } };
@@ -998,6 +1007,47 @@ await check('item 14b: an agent item that waits for an approval, behind the "ona
   todoItems.set('damon', [{ ...userItem, created: clock - 3 * H }, agentItem(5)]);
   replyTurn(reply7);
   assert.deepEqual(notesOf(await step('damon')), [], 'two fresh items: no note');
+  todoItems.delete('damon');
+});
+
+// Review of the 2026-12-06 branch (P3-1): "onay bekliyor" in an ordinary sentence is no waiting line. The line is
+// "onay daha bekliyor" or "<N> onay bekliyor" (Damon's replies: "6 onay daha bekliyor:", "7 onay bekliyor:").
+await check('item 14c: "onay bekliyor" is a waiting line only after a number', async () => {
+  await step('damon');
+  const H = 3600000;
+  todoItems.set('damon', [
+    { id: 'd1b2c3d4', text: 'Hata incelemesi 05.12: Composer Plus dalı', owner: 'agent', created: clock - 60 * H, waiting: { reason: 'Onay bekleniyor', since: clock - 30 * H } },
+    { id: 'a1b2c3d4', text: "Onay: Fatura şablonu dalı main'e, canlı değil", owner: 'user', created: clock - 41 * H }]);
+  for (const text of ["**Bitti.** Furkan'ın onay bekliyor mu?", '**Bitti.**\n\nÖdeme onay bekliyor.', '**Bitti.** Bu işlem onay bekliyor.', 'Sipariş onay bekliyor, yarın bakılır.',
+    'Rapor onay bekliyor mu diye sordu.', 'Taslak onay bekliyor']) {
+    replyTurn(text);
+    assert.deepEqual(notesOf(await step('damon')), [], `an ordinary sentence: ${JSON.stringify(text)}`);
+  }
+  for (const text of ['**Bitti.**\n\n7 onay bekliyor:\n- Dal kaldırma koruması', '6 onay daha bekliyor:\n- Dal kaldırma koruması', '**Bitti.**\n\n12  onay bekliyor: dal kaldırma koruması', '1 onay bekliyor.']) {
+    replyTurn(text);
+    assert.equal(notesOf(await step('damon')).length, 1, `a waiting line: ${JSON.stringify(text)}`);
+  }
+  todoItems.delete('damon');
+});
+// Review of the 2026-12-06 branch (P3-3): a waiting reason where the approval is already given is no approval that
+// waits. Damon's real reasons of 2026-12-05 / 06 are the rows that count.
+await check('item 14d: a waiting reason counts only when an approval still waits', async () => {
+  await step('damon');
+  const H = 3600000;
+  const withReason = (reason) => [{ id: 'd1b2c3d4', text: 'Hata incelemesi 05.12: Composer Plus dalı', owner: 'agent', created: clock - 60 * H, waiting: { reason, since: clock - 30 * H } }];
+  for (const reason of ['Furkan onayladı, test bekleniyor', 'Onaylandı; deploy bekleniyor', 'Approval granted, waiting for CI', 'Onaysız dal bekleniyor', 'ONAYLANDI, CI bekleniyor',
+    "PRS deneme koşusunun çıktısı Furkan'dan bekleniyor"]) {
+    todoItems.set('damon', withReason(reason));
+    replyTurn('**Bitti.**\n\n7 onay bekliyor:\n- Dal kaldırma koruması');
+    assert.deepEqual(notesOf(await step('damon')), [], `no approval waits: ${reason}`);
+  }
+  for (const reason of ['CANLI DEPLOY satırı bekleniyor', 'canlı deploy satırı bekleniyor', '2.19 deneme, main ve CI onayı bekleniyor', 'Onay bekleniyor (CANLI DEPLOY butonundan sonra blokta istenecek)',
+    'Sohbet sınırı doldu; yeni sohbet için onay bekleniyor', 'Veri taşıma ve Google kararı, canlı siteyi okuma onayı bekleniyor',
+    'Auto review index.js düzenlemesini reddetti; yeni onay bekleniyor', 'Onaylar toplanıyor']) {
+    todoItems.set('damon', withReason(reason));
+    replyTurn('**Bitti.**\n\n7 onay bekliyor:\n- Dal kaldırma koruması');
+    assert.equal(notesOf(await step('damon')).length, 1, `an approval waits: ${reason}`);
+  }
   todoItems.delete('damon');
 });
 
