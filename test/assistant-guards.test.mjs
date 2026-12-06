@@ -853,7 +853,7 @@ await check('item 14: an old approval item behind the "onay daha bekliyor" line'
   reply(line);
   const [note, more] = notesOf(await step('damon'));
   assert.equal(more, undefined, 'one note');
-  assert.equal(note, `Composer Plus → Assistant: your last answer says that approvals still wait ("onay daha bekliyor"), and the oldest approval item of the user (${JSON.stringify(old.text)}) has waited 41 hours. Put this approval into your next \`onay\` block, or ask the user in one line whether it is still needed and remove the item with todo_list_remove when it is not.`);
+  assert.equal(note, `Composer Plus → Assistant: your last answer says that approvals still wait ("onay daha bekliyor" or "onay bekliyor"), and the oldest approval that waits for the user (${JSON.stringify(old.text)}) has waited 41 hours. Put this approval into your next \`onay\` block, or ask the user in one line whether it is still needed and remove the item with todo_list_remove when it is not.`);
   reply(line);
   assert.equal(notesOf(await step('damon')).length, 1, 'the next such reply gets the note again');
   todosOn = false;
@@ -928,6 +928,76 @@ await check('item 17: a final reply without "daha bekliyor" reads no rollback ma
   assert.equal(reads, 0, 'a reply without the line: no rollback scan');
   replyTurn('2 onay daha bekliyor: fatura şablonu dalı, rapor ekranı.');
   assert.equal(notesOf(await step('damon')).length, 1, 'the line after a marker: a note');
+  todoItems.delete('damon');
+});
+
+// Error review of 2026-12-06 (Damon's chat, 2026-12-05 21:52 to 2026-12-06 03:28): Damon kept its pending approvals as
+// items of owner "agent" with a `waiting` reason, and its final replies said "7 onay bekliyor:" (no "daha"), so the
+// old-approval note did not see eight items that waited 15 to 50 hours. The item's age starts at `waiting.since`.
+const oldNote = (text, hours) => `Composer Plus → Assistant: your last answer says that approvals still wait ("onay daha bekliyor" or "onay bekliyor"), and the oldest approval that waits for the user (${JSON.stringify(text)}) has waited ${hours} hours. Put this approval into your next \`onay\` block, or ask the user in one line whether it is still needed and remove the item with todo_list_remove when it is not.`;
+await check('item 14b: an agent item that waits for an approval, behind the "onay bekliyor" line', async () => {
+  await step('damon');
+  const H = 3600000;
+  const subject = "Hata incelemesi 05.12: Composer Plus 05.12 dalı ve ProsoLocal tarih biçimi dalı main'e, 05.12 kural önerileri (canlı değil)";
+  // created is 60 hours ago on purpose: the age of an agent item starts at waiting.since, not at created.
+  const agentItem = (hours, reason = 'Onay bekleniyor (CANLI DEPLOY butonundan sonra blokta istenecek)') => ({ id: 'd1b2c3d4', text: subject, owner: 'agent', created: clock - 60 * H, waiting: { reason, since: clock - hours * H } });
+  const reply7 = '**Bitti.**\n\n7 onay bekliyor:\n- Dal kaldırma koruması';
+  todoItems.set('damon', [agentItem(25)]);
+  replyTurn(reply7);
+  let notes = notesOf(await step('damon'));
+  assert.equal(notes.length, 1, 'one note');
+  assert.equal(notes[0], oldNote(subject, 25), 'the item text and 25 hours');
+  replyTurn('**Bitti.**\n\n7 onay daha bekliyor:\n- Dal kaldırma koruması');
+  assert.equal(notesOf(await step('damon')).length, 1, 'the old line "onay daha bekliyor" still counts for an agent item');
+  todoItems.set('damon', [agentItem(23)]);
+  replyTurn(reply7);
+  assert.deepEqual(notesOf(await step('damon')), [], 'waiting 23 hours (created 60 hours ago): no note, the age is waiting.since');
+  // The waiting reason must name an approval: a word that starts with "onay" or "approval", not inside another word.
+  for (const reason of ["PRS deneme koşusunun çıktısı Furkan'dan bekleniyor", 'Sonay Hanım yanıtı bekleniyor', 'Furkan dosyayı verecek', 'disapproval notu']) {
+    todoItems.set('damon', [agentItem(30, reason)]);
+    replyTurn(reply7);
+    assert.deepEqual(notesOf(await step('damon')), [], `no approval word: ${reason}`);
+  }
+  for (const reason of ["Onayı Furkan'dan bekleniyor", 'Onaylar toplanıyor', 'Approval needed', 'ONAY BEKLENİYOR', 'Canlı deploy butonundan sonra blokta onay istenecek']) {
+    todoItems.set('damon', [agentItem(30, reason)]);
+    replyTurn(reply7);
+    assert.equal(notesOf(await step('damon')).length, 1, `an approval word: ${reason}`);
+  }
+  // An agent item without a waiting reason is no approval, also with the mark "Onay:" in its text.
+  todoItems.set('damon', [{ ...agentItem(30), waiting: undefined }, { ...agentItem(30), id: 'e1b2c3d4', text: 'Onay: Başka iş', waiting: undefined }]);
+  replyTurn(reply7);
+  assert.deepEqual(notesOf(await step('damon')), [], 'no waiting reason: no note');
+  // An `onay` block of the reply that names the first two words of the subject: no note.
+  todoItems.set('damon', [agentItem(30)]);
+  replyTurn(`**Onay gerekiyor.**\n\n\`\`\`onay\nOnaylıyorum: Hata incelemesi dalları main'e alınsın (canlı değil).\n\`\`\`\n\n7 onay bekliyor:\n- Dal kaldırma koruması`);
+  assert.deepEqual(notesOf(await step('damon')), [], 'the onay block names the item: no note');
+  replyTurn(`**Onay gerekiyor.**\n\n\`\`\`onay\nOnaylıyorum: Tether imzası yenilensin (canlı değil).\n\`\`\`\n\n7 onay bekliyor:\n- Dal kaldırma koruması`);
+  assert.equal(notesOf(await step('damon')).length, 1, 'a block that names another approval: a note');
+  // The line only in a fenced code block or a > quote line: no note.
+  for (const text of ['**Bitti.**\n\n```text\n7 onay bekliyor:\n- Dal kaldırma koruması\n```', '**Bitti.**\n\n> 7 onay bekliyor:\n> - Dal kaldırma koruması', '**Bitti.** Senden bir şey gerekmiyor.']) {
+    replyTurn(text);
+    assert.deepEqual(notesOf(await step('damon')), [], `no line outside code and quotes: ${JSON.stringify(text)}`);
+  }
+  // A withdrawn final reply is ignored, in both rollback kinds.
+  for (const kind of ['composer-plus-rollback', 'dsh-rewind']) {
+    push('damon', 'turn/start', {}); typed('damon', 'durum ne'); say('damon', '**Hazır.**'); const gone = say('damon', reply7);
+    push('damon', 'user/message', { content: [], source: { kind } }, { sourceEventSeqs: [gone.seq] }); push('damon', 'turn/end', { reason: { kind: 'completed' } });
+    assert.deepEqual(notesOf(await step('damon')), [], `${kind}: a withdrawn reply gets no note`);
+  }
+  // The to-do list is off: no note.
+  todosOn = false;
+  try { replyTurn(reply7); assert.deepEqual(notesOf(await step('damon')), [], 'the to-do list is off: no note'); } finally { todosOn = true; }
+  // Both kinds: the oldest one counts, by waiting.since for an agent item and by created for a user item.
+  const userItem = { id: 'a1b2c3d4', text: "Onay: Fatura şablonu dalı main'e, canlı değil", owner: 'user', created: clock - 41 * H };
+  todoItems.set('damon', [userItem, agentItem(50)]);
+  replyTurn(reply7);
+  assert.deepEqual(notesOf(await step('damon')), [oldNote(subject, 50)], 'the agent item (50 hours) is older than the user item (41 hours)');
+  todoItems.set('damon', [userItem, agentItem(30)]);
+  replyTurn(reply7);
+  assert.deepEqual(notesOf(await step('damon')), [oldNote(userItem.text, 41)], 'the user item (41 hours) is older than the agent item (30 hours)');
+  todoItems.set('damon', [{ ...userItem, created: clock - 3 * H }, agentItem(5)]);
+  replyTurn(reply7);
+  assert.deepEqual(notesOf(await step('damon')), [], 'two fresh items: no note');
   todoItems.delete('damon');
 });
 

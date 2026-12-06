@@ -12960,8 +12960,12 @@ async function unknownBranches(ctx, names) {
 }
 export const approvalItemNote = (texts) => `Composer Plus → Assistant: you added an approval item for the user (${texts.map((t) => JSON.stringify(t)).join(', ')}) without an \`onay\` block. Write the \`onay\` block now, or remove the item with todo_list_remove.`;
 // Error review of 2026-12-03: the line "<N> onay daha bekliyor: …" came 39 times in one day, and approvals of 2026-12-01
-// 21:25 waited until the user asked for them on 2026-12-03 17:26.
-const WAITING_LINE = /(?<![\p{L}\p{N}])onay\s+daha\s+bekliyor(?![\p{L}\p{N}])/u;
+// 21:25 waited until the user asked for them on 2026-12-03 17:26. Error review of 2026-12-06: Damon also wrote "7 onay
+// bekliyor:" (no "daha"), so the line matches with and without "daha".
+const WAITING_LINE = /(?<![\p{L}\p{N}])onay\s+(?:daha\s+)?bekliyor(?![\p{L}\p{N}])/u;
+/** A waiting reason (of an item of owner agent) that names an approval: a word that starts with "onay" or "approval"
+ * ("onayı", "onaylar"; not inside another word: "sonay", "disapproval"). */
+const APPROVAL_REASON = /(?<![\p{L}\p{N}])(?:onay|approval)/iu;
 const OLD_APPROVAL_MS = 24 * 3600000;
 /** The word stems of `s`: the first 5 letters of each word, in Turkish lower case (so "faturanın" and "fatura" match). A
  * suffix after an apostrophe (' or ’) is not a word of its own ("Promes'in", "SAP'ye"; review of 24eb6a49). */
@@ -12991,13 +12995,18 @@ const namesItem = (line, text) => {
     const last = words[i + n - 1]; return /^\s*(?:[,;()]|[.!?]*\s*$)/u.test(s.slice(last.index + last[0].length));
   });
 };
-export const oldApprovalNote = ({ text, hours }) => `Composer Plus → Assistant: your last answer says that approvals still wait ("onay daha bekliyor"), and the oldest approval item of the user (${JSON.stringify(text)}) has waited ${hours} hours. Put this approval into your next \`onay\` block, or ask the user in one line whether it is still needed and remove the item with todo_list_remove when it is not.`;
-/** The oldest "Onay: …" to-do of owner user (APPROVAL_ITEM, by its `created` time) when it is older than OLD_APPROVAL_MS
- * at `at`, as `{text, hours}`; else undefined. */
+export const oldApprovalNote = ({ text, hours }) => `Composer Plus → Assistant: your last answer says that approvals still wait ("onay daha bekliyor" or "onay bekliyor"), and the oldest approval that waits for the user (${JSON.stringify(text)}) has waited ${hours} hours. Put this approval into your next \`onay\` block, or ask the user in one line whether it is still needed and remove the item with todo_list_remove when it is not.`;
+/** The oldest approval that waits for the user when it is older than OLD_APPROVAL_MS at `at`, as `{text, hours}`; else
+ * undefined. Two kinds: an "Onay: …" to-do of owner user (APPROVAL_ITEM; its age starts at `created`) and a to-do of owner
+ * agent whose `waiting.reason` names an approval (APPROVAL_REASON; its age starts at `waiting.since`). */
 const oldApproval = (items, at) => {
   let oldest;
-  for (const i of items) if (i?.owner === 'user' && APPROVAL_ITEM.test(String(i.text ?? '')) && Number.isSafeInteger(i.created) && (oldest === undefined || i.created < oldest.created)) oldest = i;
-  return oldest !== undefined && at - oldest.created > OLD_APPROVAL_MS ? { text: oldest.text, hours: Math.floor((at - oldest.created) / 3600000) } : undefined;
+  for (const i of items) {
+    const since = i?.owner === 'user' && APPROVAL_ITEM.test(String(i.text ?? '')) ? i.created
+      : i?.owner === 'agent' && APPROVAL_REASON.test(String(i.waiting?.reason ?? '')) ? i.waiting.since : undefined;
+    if (Number.isSafeInteger(since) && (oldest === undefined || since < oldest.since)) oldest = { text: i.text, since };
+  }
+  return oldest !== undefined && at - oldest.since > OLD_APPROVAL_MS ? { text: oldest.text, hours: Math.floor((at - oldest.since) / 3600000) } : undefined;
 };
 /** Whether `reply` has the line "onay daha bekliyor" outside code and quotes (ownText) and no `onay` block of it names
  * approval `old`: the stems of the first two words of its subject (subjectStems), next to each other and in this order. */
@@ -13166,12 +13175,13 @@ export function installAssistantGuards(ctx, assistant, { todos, now = Date.now }
     } else if (event.type === 'turn/end') {
       calls.delete(id); denials.delete(id);
       // The text of the turn's final reply (its newest not withdrawn answer with text) when the turn's newest answer has
-      // "daha bekliyor", else undefined. Most turns stop at this cheap test, so no rollback marker is read.
+      // "bekliyor" ("onay bekliyor", "onay daha bekliyor"), else undefined. Most turns stop at this cheap test, so no
+      // rollback marker is read.
       const waitingReply = () => {
         const events = eventsOf(session); const from = fromOf(session);
         const start = Math.max(from, events.findLastIndex((e) => e.type === 'turn/start'));
         const answers = events.slice(start).filter((e) => e.type === 'assistant/message' && textBlocks(e.data?.message?.content).trim() !== '');
-        if (answers.length === 0 || !textBlocks(answers.at(-1).data.message.content).toLocaleLowerCase('tr').includes('daha bekliyor')) return undefined;
+        if (answers.length === 0 || !textBlocks(answers.at(-1).data.message.content).toLocaleLowerCase('tr').includes('bekliyor')) return undefined;
         const gone = withdrawn(events.slice(from)); const last = answers.findLast((e) => !gone(e.seq));
         return last === undefined ? undefined : textBlocks(last.data.message.content);
       };
@@ -13190,7 +13200,8 @@ export function installAssistantGuards(ctx, assistant, { todos, now = Date.now }
         items = items.filter((t) => !named.some((l) => namesItem(l, t)));
       }
       if (items.length > 0) hold(id, event.seq, approvalItemNote(items));
-      // The oldest approval item behind the final reply's "onay daha bekliyor" line.
+      // The oldest approval (an item of the user, or an item of the agent that waits for one) behind the final reply's
+      // "onay (daha) bekliyor" line.
       const old = todos?.isOn?.() !== false ? oldApproval(todos?.store?.of?.(id) ?? [], now()) : undefined;
       const reply = old === undefined ? undefined : waitingReply();
       if (reply !== undefined && holdsOldApproval(reply, old)) hold(id, event.seq, oldApprovalNote(old));
