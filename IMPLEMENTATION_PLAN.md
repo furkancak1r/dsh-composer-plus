@@ -8662,7 +8662,7 @@ test/browser-assistant-todos.mjs, test/browser-status-refresh.mjs (fake models o
   - Neither docs/features.json nor llms.txt has a sentence for the 2026-12-05 guards (the "Onay:" item note is not given when the final reply's "onay daha bekliyor" line, or the list right below it, names the item; the 4b filter). Checked: no match for "error review of 2026-12-05", "list right below" or "names that item" in either file.
 - Known limits (P3-4, P4-3, written here, not fixed):
   - The age of an agent item starts at its first wait (`waiting.since` stays when only the reason changes; `todoList.add`, index.js, is not changed).
-  - P4-3: no change made. The review's P4-3 text was not in the task message I received, so what it said is not verified here; it is recorded as a known limit by the lead's instruction.
+  - P4-3 (review round 1, index.js holdsOldApproval): only the oldest approval is checked, and the `onay` block must repeat the first two words of that item's text. Agent item texts are long descriptions, so with several old items the note can come again until the block starts with the oldest item's words. Inherited design; no change now.
   - A waiting reason with an approval that is only implied, without "onay", "approval" or "canlı deploy" (for example "main birleştirme bekleniyor"), does not count.
   - "onay bekliyor" without a number and without "daha" is not a waiting line (by P3-1).
 - Last passing test command: `npm test` (exit 0) on the worktree before commit 0eed6abd.
