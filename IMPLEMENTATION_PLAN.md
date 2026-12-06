@@ -8628,3 +8628,23 @@ test/browser-assistant-todos.mjs, test/browser-status-refresh.mjs (fake models o
 - Checks: focused installer/Host regression including broken legacy Python, full npm test after runtime changes, fresh review of final diff; then push/CI/release/npm/live-copy/Obsidian steps resume.
 
 - Checkpoint: installer now configures the new venv interpreter/model directory before health verification and Host persists those paths only after success. Missing-legacy-Python regression and Host persistence checks passed (15 focused tests). Final Node 26 npm test passed; fresh read-only review of v1.35.1..716af055 plus the fix reported no verified finding. Publication can resume.
+
+## 2026-12-06 — Error review: old-approval note also for agent items that wait for an approval
+
+- Goal: Damon kept pending approvals as to-do items of owner "agent" with a `waiting` reason and wrote "7 onay bekliyor:" (no "daha") with no `onay` block. Eight such items waited 15 to 50 hours (Damon chat, 2026-12-05 21:52 to 2026-12-06 03:28). The old-approval guard of 2026-12-03 saw only owner-user "Onay:" items and the line "onay daha bekliyor".
+- Base: local branch fix/error-review-20261205 (98a4e08d). Branch fix/error-review-20261206 in worktree .worktrees/fix-error-review-20261206. Local commits only; no push, no merge, no live copy change.
+- Change (index.js, test/assistant-guards.test.mjs, tether/FEATURES.md):
+  1. `oldApproval` also counts an item of owner agent whose `waiting.reason` has a word that starts with "onay" or "approval" (`APPROVAL_REASON`, not inside another word). Its age starts at `waiting.since`. The user rule (age from `created`) stays. The oldest of both kinds counts when older than 24 hours.
+  2. `WAITING_LINE` matches "onay bekliyor" and "onay daha bekliyor". The cheap test in the turn/end hook (`waitingReply`) tests "bekliyor". The ownText rule (not in code, quotes or a > line) stays. The other user of WAITING_LINE (the approval-item note filter, item 4b) keeps its tests green.
+  3. `oldApprovalNote` text is true for both kinds: "the oldest approval that waits for the user".
+  4. tether/FEATURES.md lists this guard: one sentence added to the Reply guards row (no Tether code change).
+- Acceptance criteria: agent item, reason "Onay bekleniyor", 25 hours, reply "7 onay bekliyor:" without `onay` block: one note with item text and "25 hours"; 23 hours: none; reason without approval word, 30 hours: none; `onay` block that names the first two words of the subject: none; line only in a fenced block or a > line: none; withdrawn final reply (both rollback kinds): none; to-do list off: none; user "Onay:" rows 14-17 and 4b: still pass.
+- Red (unchanged code, new test rows only): `node test/assistant-guards.test.mjs` exit 1; "item 14b: an agent item that waits for an approval, behind the "onay bekliyor" line: FAIL: one note"; all other 19 rows ok.
+- Green (after code change): the same command exit 0, 20 rows ok including item 14b, items 14-17 and item 4b. Row 14 expected note text updated to the new note text (change 3). `npm test` exit 0; `node scripts/build-docs.mjs --check` exit 0 ("docs check passed (15 files)"); `git diff --check` exit 0.
+- Last passing test command: `npm test` (exit 0, run on the worktree before the code commit 97c351a0).
+- Docs sentences that become wrong (open items; docs/features.json, README, llms.txt are not edited in this branch):
+  - docs/features.json:953 (llms field, item "(12) (error review of 2026-12-03)"): says the line "… onay daha bekliyor" and "the oldest to-do "Onay: …" or "Approval: …" of owner user (by its saved creation time)"; the note text and the "onay bekliyor" line and agent items with an approval waiting reason are missing.
+  - llms.txt:54: the same sentence (12), generated from the same text.
+  - README files: no sentence found with "daha bekliyor" (grep of README*.md, locales, docs).
+- Not changed on purpose: Tether code, main, fix/error-review-20261205, the live plugin copy.
+- Checkpoint: phase done. Code and tests are committed (97c351a0); this plan is committed after it. Open steps: independent review-guard on the final diff, then the docs sentences above, then Damon's decision on main.
