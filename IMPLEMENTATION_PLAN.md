@@ -8647,4 +8647,23 @@ test/browser-assistant-todos.mjs, test/browser-status-refresh.mjs (fake models o
   - llms.txt:54: the same sentence (12), generated from the same text.
   - README files: no sentence found with "daha bekliyor" (grep of README*.md, locales, docs).
 - Not changed on purpose: Tether code, main, fix/error-review-20261205, the live plugin copy.
-- Checkpoint: phase done. Code and tests are committed (97c351a0); this plan is committed after it. Open steps: independent review-guard on the final diff, then the docs sentences above, then Damon's decision on main.
+- Review round 1 (separate review of 98a4e08d..e3b6dd66): P0 0, P1 0, P2 0, P3 4, P4 3. Fixes in commit 0eed6abd (no new review round):
+  - P3-1 `WAITING_LINE` is now `(?:onay\s+daha|\d+\s+onay)\s+bekliyor`: "onay daha bekliyor" or a number before "onay bekliyor". Ordinary sentences ("Furkan'ın onay bekliyor mu?", "Ödeme onay bekliyor.") give no note. The cheap test in the turn/end hook still tests "bekliyor" (a superset; the exact test is WAITING_LINE).
+  - P3-2 item 4b: two rows. "2 onay bekliyor:" with a list that names the added "Onay:" item: no approval-item note; the same line that names another item: the note.
+  - P3-3 `APPROVAL_REASON` is now `onay(?!lan|lad|s[ıi]z)`, `approval(?! granted)` or `canl[ıi]\s+deploy`, with the left word boundary and the i flag. "onaylandı", "onayladı", "onaysız", "approval granted" do not count; "onayı", "onaylar", "CANLI DEPLOY satırı bekleniyor" count. The regex was run on its own with "ONAYSIZ", "ONAYLANDI", "canlı deploy", "Canlı Deploy", "sonay", "disapproval": all as expected.
+  - P3-4 no change in `todoList.add`. A `ponytail:` comment at the age line in `oldApproval` states the limit: `waiting.since` keeps the first wait time when only the reason changes, so an item that waited for a test and now waits for an approval is aged from its first wait.
+  - P4-1 header comment of test/assistant-guards.test.mjs has items 14b-14d; the title of item 17 is now "a final reply without "bekliyor" reads no rollback marker" (the cheap test looks for "bekliyor").
+  - P4-2 no edit of docs/features.json or llms.txt (open items below).
+  - P4-3 no change (known limit below).
+- Red (new rows 14c and 14d on the index.js of commit 97c351a0, loaded with a Node module hook that replaces index.js by `git show 97c351a0:index.js`; the worktree was not changed): `node test/assistant-guards.test.mjs` exit 1; "item 14c: ... FAIL: an ordinary sentence: "**Bitti.** Furkan'ın onay bekliyor mu?""; "item 14d: ... FAIL: no approval waits: Furkan onayladı, test bekleniyor". The two new rows in item 4b passed on the old code too (they are guard rows for the new line; not red).
+- Green (after 0eed6abd): `node test/assistant-guards.test.mjs` exit 0, all rows ok including 14, 14b, 14c, 14d, 4b, 15, 16, 17. `npm test` exit 0; `node scripts/build-docs.mjs --check` exit 0 ("docs check passed (15 files)"); `git diff --check` exit 0.
+- Docs sentences that are wrong or missing (open items; docs/features.json, llms.txt, README are not edited in this branch):
+  - docs/features.json:953 and llms.txt:54, sentence "(12) (error review of 2026-12-03)": says the line "… onay daha bekliyor" and the oldest to-do "Onay: …" / "Approval: …" of owner user by its saved creation time. Now wrong or incomplete: the line is also "<N> onay bekliyor"; an agent item whose waiting reason names an approval that still waits (age from `waiting.since`) counts; the note text says "the oldest approval that waits for the user".
+  - Neither docs/features.json nor llms.txt has a sentence for the 2026-12-05 guards (the "Onay:" item note is not given when the final reply's "onay daha bekliyor" line, or the list right below it, names the item; the 4b filter). Checked: no match for "error review of 2026-12-05", "list right below" or "names that item" in either file.
+- Known limits (P3-4, P4-3, written here, not fixed):
+  - The age of an agent item starts at its first wait (`waiting.since` stays when only the reason changes; `todoList.add`, index.js, is not changed).
+  - P4-3: no change made. The review's P4-3 text was not in the task message I received, so what it said is not verified here; it is recorded as a known limit by the lead's instruction.
+  - A waiting reason with an approval that is only implied, without "onay", "approval" or "canlı deploy" (for example "main birleştirme bekleniyor"), does not count.
+  - "onay bekliyor" without a number and without "daha" is not a waiting line (by P3-1).
+- Last passing test command: `npm test` (exit 0) on the worktree before commit 0eed6abd.
+- Checkpoint: review round 1 fixes done and committed (0eed6abd); this plan is committed after it. Open steps: the docs sentences above, then Damon's decision on main.
