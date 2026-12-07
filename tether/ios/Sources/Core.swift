@@ -1464,6 +1464,11 @@ func quietTurn(reply: String, reason: String?) -> Bool {
 func quietReply(_ text: String) -> Bool {
     text.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare("[quiet]") == .orderedSame
 }
+/// The chat's lines as the phone shows them: the Assistant chat's messages only (`botLines`) when asked, and never an
+/// assistant reply that is only `[quiet]` (the Mac's views hide it too, with or without that setting).
+func shownLines(_ t: [Line], messagesOnly: Bool) -> [Line] {
+    (messagesOnly ? botLines(t) : t).filter { !($0.kind == .assistant && quietReply($0.text)) }
+}
 /// Damon's reply while it streams (2026-11-27): true while its text (spaces trimmed, any case) can still become only
 /// `[quiet]`, so the live row does not show `[quiet]` before botLines hides the reply. The Mac's cards show no streaming text.
 func quietStart(_ text: String) -> Bool { "[quiet]".hasPrefix(text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()) }
@@ -3735,8 +3740,11 @@ final class Pinner: NSObject, URLSessionTaskDelegate {
                 // ponytail: the buzz stays for a turn whose alert another rule (Damon only, the hours) drops.
                 let bot = current != nil && current == botId
                 let words: String? = bot ? damonWords(events, reason: kind) : kind == "error" ? nil : { let r = lastReply(transcript); return quietTurn(reply: r, reason: kind) ? nil : quietReply(r) ? "" : r }()
-                if let words { notify(String(localized: "Turn finished"), words, session: current) }
-                if words != nil { UINotificationFeedbackGenerator().notificationOccurred(.success) }
+                // An empty text (a turn that only said [quiet] and stopped) says nothing: no alert, no buzz.
+                if let words, !words.isEmpty {
+                    notify(String(localized: "Turn finished"), words, session: current)
+                    UINotificationFeedbackGenerator().notificationOccurred(.success)
+                }
             }
             running = false
             turnStartedAt = nil
