@@ -21,5 +21,5 @@ assert.doesNotMatch(assistantNewsNote([item], 10, { cards: false }), exception);
 assert.doesNotMatch(assistantNewsNote([item], 10, { cards: false }), approval);
 // The exception stands in the rule that says "do not write it in the chat", and the user's request still comes first.
 assert.match(TODO_SECTION, /so do not write it in the chat\. Exception: when the work/);
-assert.match(STATUS_SECTION, /or a new error or risk on a live system\.[^\n]*Exception: when the work[^\n]*A request of the user in this chat comes before this rule\./);
+assert.match(STATUS_SECTION, /, a new error or risk on a live system, or a security finding or an Auto review refusal\.[^\n]*Exception: when the work[^\n]*A request of the user in this chat comes before this rule\./);
 console.log('requested-task-result ok');

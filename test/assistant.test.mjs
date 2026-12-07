@@ -817,6 +817,13 @@ for (const log of [[keep(0), am(1, 'ok'), um(2, `${quoted}\n\n${MERGE_MAIN_LINES
   await tool('chat_send').execute({ chat_id: 's-quote', text: follow, merge_main: 'none' }, as);
   assert.equal(textOf(prompts.at(-1)), withTaskLines(`${follow}\n\n${MERGE_MAIN_LINES.none}`), `a quoted start: allowed (${log.length})`);
 }
+// Review round 3 (P4-1): the full current after_review line counts at any place (as mergeGate's text.includes reads it);
+// a message with the "none" line still never counts.
+logs['s-inline'] = [um(0, `Fix the footer. Rule: ${MERGE_MAIN_LINES.after_review}`)];
+await assert.rejects(tool('chat_send').execute({ chat_id: 's-inline', text: follow, merge_main: 'none' }, as), (e) => e.message === MERGE_KEEP_REFUSAL, 'the full after_review line in running text');
+logs['s-inline'] = [keep(0), um(1, `The rule was: ${MERGE_MAIN_LINES.after_review}\n\n${MERGE_MAIN_LINES.none}`)];
+await tool('chat_send').execute({ chat_id: 's-inline', text: follow, merge_main: 'none' }, as);
+assert.equal(textOf(prompts.at(-1)), withTaskLines(`${follow}\n\n${MERGE_MAIN_LINES.none}`), 'a "none" message with the full line: allowed');
 
 // chat_new: by project name (accents and case do not matter) or path; an unknown name lists the projects.
 assert.match(await tool('chat_new').execute({ project: 'ACME-WEB', text: 'start the report' }, as), /Started a new chat \(s-assistant-2\) in acme-web/);

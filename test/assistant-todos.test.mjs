@@ -211,7 +211,7 @@ assert.match(TODO_SECTION, /Each step that the user must do gets an item of owne
 assert.match(TODO_SECTION, /An error or a risk on a live system gets an item of owner "agent" that starts with "Sorun:"/);
 assert.match(TODO_SECTION, /a task that ended shows in the Done today card, so do not write it in the chat/);
 assert.doesNotMatch(TODO_SECTION, /tell the user in one line/, 'no chat line for a finished task');
-assert.match(STATUS_SECTION, /News rule[^\n]*do not write it in the chat\. Update the to-do list[^\n]*reply with only `\[quiet\]`[^\n]*Write one line in the chat only when the news brings a new approval[^\n]*or a new error or risk on a live system/);
+assert.match(STATUS_SECTION, /News rule[^\n]*do not write it in the chat\. Update the to-do list[^\n]*reply with only `\[quiet\]`[^\n]*Write one line in the chat only when the news brings a new approval[^\n]*, a new error or risk on a live system, or a security finding or an Auto review refusal\./);
 assert.match(STATUS_SECTION, /its Approve button is in this card, not under your answer/);
 // Phase 2: the decision queue's choice is Option picks' list (a bold "Seçenekler:" line and a numbered list).
 assert.match(STATUS_SECTION, /decision queue[^\n]*bold line "Seçenekler:" \(English: "Options:"\) and a numbered list of 2 to 9 short items/);

@@ -196,6 +196,15 @@ try {
     'KRİTİK ve YÜKSEK bulgu yok; ORTA: CSRF koruması eksik.', '(ORTA) eksik kontrol', '**Bulgu (ORTA):** x', 'Bu turda bir ORTA risk var.']) assert.equal(newsFinding(t), true, `a finding: ${t}`);
   for (const t of ['KRİTİK: yok, YÜKSEK: yok, ORTA: yok', '- KRİTİK: yok', '**KRİTİK**: yok', 'KRİTİK bulgu: yok', 'KRİTİK/YÜKSEK bulgu yok.', 'ORTA ya da daha yüksek bulgu yok.',
     '| KRİTİK | 0 |', '**KRİTİK:** 0', 'KRİTİK (0)', '### KRİTİK bulgular\nYok.', "Bu turda Auto review'ın reddettiği bir çağrı yok."]) assert.equal(newsFinding(t), false, `no finding: ${t}`);
+  // Review round 3: a count before a negated list (P2-1), "0" and "yok" inside a word group (P3-1), ASCII spellings
+  // (P3-2), passive refusals (P3-3).
+  for (const t of ['Bulgular: 2 ORTA, KRİTİK yok.', 'Sonuç: 1 ORTA, YÜKSEK/KRİTİK bulgu yok.', '1 YÜKSEK ve KRİTİK yok', '12 ORTA ve KRİTİK: 0',
+    'YÜKSEK: 0.0.0.0 adresinde dinliyor.', 'KRİTİK: 0-day açığı var.', 'ORTA: yok sayılan hata kodu loglanmıyor.', 'YUKSEK: yetki kontrolu eksik.', 'KRITIK: XSS.',
+    'Komut Auto review tarafından reddedildi.', 'The call was denied by Auto review.', 'The step was rejected by Auto review.']) assert.equal(newsFinding(t), true, `a finding: ${t}`);
+  for (const t of ['KRITIK, YUKSEK ya da DUSUK bulgu yok.', 'KRITIK: 0, YUKSEK: 0', '0 ORTA, KRİTİK yok.', 'KRİTİK: 0, YÜKSEK: 0.', 'Auto review tarafından reddedilmedi.']) assert.equal(newsFinding(t), false, `no finding: ${t}`);
+  // Known limits (the ponytail comment of newsFinding): a miss for a finding text that starts with 0, false hits after a count.
+  assert.equal(newsFinding('ORTA: 0 uzunluklu parola kabul ediliyor.'), false, 'known miss');
+  for (const t of ['2 KRİTİK yok', 'Toplam 0 ORTA bulgu.', 'KRİTİK seviyede sorun görülmedi']) assert.equal(newsFinding(t), true, `known false hit: ${t}`);
   // P4-D: an item with a finding allows chat_read for its chat; without a finding the plain note still forbids other tools.
   const { assistantNewsNote } = await import('../index.js');
   const plain = { id: 'a', title: 'A', project: 'p', at: 1, kind: 'finished', reply: 'ORTA: x' };
@@ -205,7 +214,8 @@ try {
   assert.match(assistantNewsNote([plain]), /Do not call other tools for this\.$/, 'no finding flag: no other tools');
   assert.match(assistantNewsNote([{ ...plain, finding: true, task: true }]), /each delegated task and each line with a finding\./);
   // P3-C: a long line stays fast (round 2: "bir ORTA" + 40000 spaces + "y" took 601 ms).
-  for (const long of [`bir ORTA${' '.repeat(40000)}y`, 'ORTA, '.repeat(7000), `KRİTİK${' bulgu'.repeat(7000)}`, 'AB, '.repeat(10000)]) {
+  // Round 3: the count lookbehind ("1 ORTA, " repeated) and "0.0" stay fast too.
+  for (const long of [`bir ORTA${' '.repeat(40000)}y`, 'ORTA, '.repeat(7000), `KRİTİK${' bulgu'.repeat(7000)}`, 'AB, '.repeat(10000), '1 ORTA, '.repeat(6000), 'ORTA: 0.0'.repeat(5000)]) {
     const t0 = performance.now(); newsFinding(long);
     assert.ok(performance.now() - t0 < 50, `a ${long.length}-character line in under 50 ms`);
   }
