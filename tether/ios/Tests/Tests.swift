@@ -3097,17 +3097,12 @@ final class PushTextTests: XCTestCase {
         XCTAssertEqual(damonWords([ev("turn/start"), ev("assistant/message", ["message": ["content": [["type": "text", "text": "[quiet]"]]]])], reason: "aborted"), "")
     }
     /// The local alert: your name for the Mac, the project, no Damon title twice, plain text.
-    @MainActor func testAlertWords() {
-        let c = Client(), saved = c.pairings, savedFp = c.activeFp
-        defer { c.pairings = saved; c.activeFp = savedFp; c.sessions = []; c.workspaces = [] }
-        c.pairings = [Pairing(host: "192.168.1.2", port: 19390, fp: "aw1", token: "t", deviceId: "d", name: "n", expiresAt: "", mac: "Furkan MacBook Pro", label: "ev")]
-        c.activeFp = "aw1"
-        c.workspaces = [Workspace(["workspaceId": "w", "path": "/u/Assistant", "title": "Damon"])!]
-        c.sessions = [Sess(["sessionId": "d1", "cwd": "/u/Assistant", "projections": ["values": ["title": "Damon"]]])!, Sess(["sessionId": "w1", "cwd": "/u/dev/acme-web", "projections": ["values": ["title": "Fix login"]]])!]
-        let d = c.alertWords("**Bitti:** [PR #12](https://x) alındı.", session: "d1")
-        XCTAssertEqual(d.subtitle, "ev · Damon"); XCTAssertEqual(d.body, "Bitti: PR #12 alındı.")
-        let w = c.alertWords("`npm test` geçti", session: "w1")
-        XCTAssertEqual(w.subtitle, "ev · acme-web"); XCTAssertEqual(w.body, "Fix login\nnpm test geçti")
+    /// The alert's title is what happened; the event's own word only when the detail is empty.
+    func testAlertTitle() {
+        XCTAssertEqual(alertTitle("Turn finished", "**Bitti:** [PR #12](https://x) alındı."), "Bitti: PR #12 alındı.")
+        XCTAssertEqual(alertTitle("Approval needed", "`npm test`"), "npm test")
+        XCTAssertEqual(alertTitle("Turn finished", "  \n "), "Turn finished")
+        XCTAssertEqual(alertTitle("DSH error", "> [!PROBLEM] Canlı derleme hata verdi."), "Canlı derleme hata verdi.")
     }
 }
 

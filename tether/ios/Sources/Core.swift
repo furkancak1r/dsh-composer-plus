@@ -1547,6 +1547,12 @@ func pushText(_ text: String, approval: String) -> String {
     }
     return onay ? approval : ""
 }
+/// A notification's title: what happened (`pushText`), else the event's own word. One rule with the Mac's gateway push,
+/// which also shows no Mac or project line (Furkan, 2026-12-07).
+func alertTitle(_ event: String, _ detail: String) -> String {
+    let text = pushText(detail, approval: String(localized: "cards.onay", defaultValue: "Approval waits", bundle: uiStrings))
+    return text.isEmpty ? event : text
+}
 
 /// One row of the chat as DSH desktop shows it.
 enum ChatRow: Identifiable {
@@ -4167,17 +4173,8 @@ final class Pinner: NSObject, URLSessionTaskDelegate {
     private func notify(_ title: String, _ detail: String, session sid: String?) {
         // The Mac pushes the same alerts through APNs (also while Tether is closed): no second, local one.
         guard shouldNotify(), damonAllows(sid), !pushOn, UIApplication.shared.applicationState != .active else { return }
-        let c = UNMutableNotificationContent(); c.title = title; c.sound = .default
-        (c.subtitle, c.body) = alertWords(detail, session: sid)
+        let c = UNMutableNotificationContent(); c.title = alertTitle(title, detail); c.sound = .default
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: c, trigger: nil))
-    }
-    /// The same words as the Mac's push: Mac · project above, the chat's title (not when it is the project's name, as
-    /// Damon's) and the detail as plain text (pushText) below.
-    func alertWords(_ detail: String, session sid: String?) -> (subtitle: String, body: String) {
-        let s = sessions.first { $0.id == sid }, project = s.map { projectName($0.cwd, workspaces) }
-        let subtitle = [pairing?.title, project].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
-        let text = pushText(detail, approval: String(localized: "cards.onay", defaultValue: "Approval waits", bundle: uiStrings))
-        return (subtitle, [s?.title == project ? nil : s?.title, text].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n"))
     }
 
     // MARK: Bonjour: _dshmobile._tcp with TXT fp=<sha256>, resolved to an IPv4 address.

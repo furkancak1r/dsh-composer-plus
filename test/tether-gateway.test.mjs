@@ -1097,7 +1097,7 @@ test('push: a closed Tether gets approval, question, error and turn alerts throu
     t.dsh.push({ type: 'waterfall', event: 'approval/request', eventId: 'p1', agentId: 'a', request: { toolName: 'bash' } })
     await waitFor(() => got.length === 1)
     assert.equal(got[0].path, '/3/device/' + dev); assert.equal(got[0].topic, 'com.furkancakir.dshmobile'); assert.equal(got[0].type, 'alert')
-    assert.deepEqual(got[0].body.aps.alert, { title: 'Approval needed', subtitle: 'Studio Mac · recipe-box', body: 'Login page\nbash' })
+    assert.deepEqual(got[0].body.aps.alert, { title: 'bash' })
     assert.equal(t.dsh.results.length, 0, 'not answered "next" at once: the phone can still answer it')
     // The provider token: ES256, signed with the .p8 key, with the key id and the team id.
     const [h, c, s] = got[0].auth.replace(/^bearer /, '').split('.')
@@ -1117,16 +1117,16 @@ test('push: a closed Tether gets approval, question, error and turn alerts throu
     // dsh's events come over a socket, Turn finished from the Host at once: compare without the order (APNs keeps none).
     const byTitle = (a, b) => a.title.localeCompare(b.title)
     assert.deepEqual(got.slice(1).map(g => g.body.aps.alert).sort(byTitle), [
-      { title: 'DSH error', subtitle: 'Studio Mac', body: 'Search\nProvider failed' },
-      { title: 'DSH has a question', subtitle: 'Studio Mac · recipe-box', body: 'Login page\nWhich branch?' },
-      { title: 'Turn finished', subtitle: 'Studio Mac · recipe-box', body: 'Login page\nFixed the login.' }]) // the first line (pushText)
-    // An unknown chat, a failing lookup and a long reply: the Mac name stays, the body is cut, the push still goes out.
+      { title: 'Fixed the login.' }, // the first line (pushText)
+      { title: 'Provider failed' },
+      { title: 'Which branch?' }])
+    // An unknown chat and a long reply: no Mac name any more, the title is cut, the push still goes out.
     t.gw.push('Turn finished', '界'.repeat(5000), 'boom') // 3 bytes per character in UTF-8
     t.gw.push('Turn finished', 'done', 'gone-chat')
     await waitFor(() => got.length === 6)
-    const last = got.slice(4).map(g => g.body.aps.alert).sort((a, b) => a.body.length - b.body.length)
-    assert.deepEqual(last[0], { title: 'Turn finished', subtitle: 'Studio Mac', body: 'done' })
-    assert.equal(last[1].subtitle, 'Studio Mac'); assert.equal(last[1].body, '界'.repeat(600), 'a long reply is cut')
+    const last = got.slice(4).map(g => g.body.aps.alert).sort((a, b) => a.title.length - b.title.length)
+    assert.deepEqual(last[0], { title: 'done' })
+    assert.equal(last[1].title, '界'.repeat(160), 'a long reply is cut')
     assert.ok(got.every(g => Buffer.byteLength(JSON.stringify(g.body)) < 4096), 'under the APNs payload limit')
 
     // Outside the hours (an empty window of one minute that is never now): nothing.
@@ -1162,7 +1162,7 @@ test('push: a closed Tether gets approval, question, error and turn alerts throu
   }
 })
 
-test('push: Notifications only from Damon, the phone\'s Mac name, plain text and Turkish titles (2026-11-24)', async () => {
+test('push: Notifications only from Damon, plain text and the title is what happened (2026-11-24, 2026-12-07)', async () => {
   const { createSecureServer } = await import('node:http2')
   const { generateKeyPairSync } = await import('node:crypto')
   const { execFileSync } = await import('node:child_process')
@@ -1201,8 +1201,8 @@ test('push: Notifications only from Damon, the phone\'s Mac name, plain text and
     await waitFor(() => got.length === 4)
     await sleep(100)
     const byTitle0 = (x, y) => x.title.localeCompare(y.title)
-    assert.deepEqual(to(tokA).sort(byTitle0), [{ title: 'Onay gerekli', subtitle: 'ev · Damon', body: 'Audit\nmcp__aiproxy__bash' }, { title: 'Tur tamamlandı', subtitle: 'ev · Damon', body: 'Bitti: PR #12 main\'e alındı.' }], 'Damon only: the branch chat and the subagent\'s error give no push; the phone\'s Mac name; plain text; Damon\'s title not twice')
-    assert.deepEqual(to(tokB).sort(byTitle0), [{ title: 'Onay gerekli', subtitle: 'Furkan MacBook Pro · Damon', body: 'Audit\nmcp__aiproxy__bash' }, { title: 'Tur tamamlandı', subtitle: 'Furkan MacBook Pro · Damon', body: 'Bitti: PR #12 main\'e alındı.' }], 'an older Tether: Damon only too, the Mac\'s own name')
+    assert.deepEqual(to(tokA).sort(byTitle0), [{ title: 'Bitti: PR #12 main\'e alındı.' }, { title: 'mcp__aiproxy__bash' }], 'Damon only: the branch chat and the subagent\'s error give no push; plain text; the title is what happened')
+    assert.deepEqual(to(tokB).sort(byTitle0), [{ title: 'Bitti: PR #12 main\'e alındı.' }, { title: 'mcp__aiproxy__bash' }], 'an older Tether: Damon only too, no Mac name')
     // Switched off on A: every chat; a chat on a Mac without a Damon chat (damon undefined) always pushes.
     await set(a, { on: true, token: tokA, sandbox: true, hours: null, damonOnly: false, mac: 'ev' })
     got.length = 0
@@ -1211,14 +1211,14 @@ test('push: Notifications only from Damon, the phone\'s Mac name, plain text and
     t.gw.push('DSH error', 'Subagent failed', 'k1')
     await waitFor(() => got.length === 4)
     await sleep(100)
-    const byTitle = (x, y) => x.title.localeCompare(y.title) || x.body.localeCompare(y.body)
-    assert.deepEqual(to(tokA).sort(byTitle), [{ title: 'DSH hatası', subtitle: 'ev · Damon', body: 'Audit\nSubagent failed' }, { title: 'DSH hatası', subtitle: 'ev · acme-web', body: 'Old chat\nProvider failed' }, { title: 'Onay gerekli', subtitle: 'ev · acme-web', body: 'Fix login\nbash' }])
-    assert.deepEqual(to(tokB), [{ title: 'DSH hatası', subtitle: 'Furkan MacBook Pro · acme-web', body: 'Old chat\nProvider failed' }])
+    const byTitle = (x, y) => x.title.localeCompare(y.title)
+    assert.deepEqual(to(tokA).sort(byTitle), [{ title: 'bash' }, { title: 'Provider failed' }, { title: 'Subagent failed' }].sort(byTitle))
+    assert.deepEqual(to(tokB), [{ title: 'Provider failed' }])
     // An approval block in Damon's reply; English when the Mac's language is not Turkish.
     lang = 'en'; got.length = 0
     t.gw.push('Turn finished', '```onay\nOnaylıyorum: acme-web main\'e alınsın, canlı değil.\n```', 'd1')
     await waitFor(() => got.length === 2)
-    assert.deepEqual(to(tokA), [{ title: 'Turn finished', subtitle: 'ev · Damon', body: 'Approval waits' }])
+    assert.deepEqual(to(tokA), [{ title: 'Approval waits' }])
     // The name and the switch stay with the pairing (devices.json), and the Mac page shows no token.
     const saved = JSON.parse(readFileSync(join(t.dir, 'devices.json'), 'utf8'))
     assert.deepEqual(saved.map(d => [d.push.mac, d.push.damonOnly]), [['ev', false], [undefined, undefined]])
