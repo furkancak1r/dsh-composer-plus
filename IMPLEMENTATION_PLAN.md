@@ -1,3 +1,164 @@
+# Error review of 2026-12-05 (branch fix/error-review-20261205, base main aaa13581)
+
+Local commits only: no push, no fetch, no merge into main, no live copy change, no DSH restart, no Tether code change.
+
+## Objective
+Five small guard fixes (G1-G5), each with a test row that fails on main's code and passes on the branch; then `npm test`,
+`node scripts/build-docs.mjs --check` and `git diff --check main...HEAD` exit 0.
+
+## Invariants
+- The top-level assistant chat and top-level user chats keep their behavior (no one-change deny there).
+- G1 is a note, never a refusal; it uses RELAY_WINDOW_MS (12 hours) for the end time; one note per approval.
+- G3 keeps the first sentence of NOT_VERIFIED_NOTE word for word.
+- G4 keeps the output lines and the exit codes (0 MATCH, 1 MIXED, 2 error).
+
+## Acceptance criteria and result (current behavior after review rounds 1 and 2)
+- G1 done (index.js `relayRefusal` fills an optional `typedAt` list with `{time, quote}`; `relayAgeNote`,
+  `RELAY_NOTE_AGE_MS` = 8 hours): a relay in send_message, subagent, subagent_fork, chat_send or chat_new whose newest
+  typed message with the quote is more than 8 hours old gets one note through dsh-tools `exec.deferContext` (the note
+  joins the step after the call's result). The note acts on the task that the call started (ask for a new approval and
+  relay it, or commit before HH:MM). One note per approval (key: typed time in ms and quote), also for two relays in
+  one step. A denied call or a post-execute `block` drops the note, so a note counts as sent only after the final
+  post-execute decision accepts a result without an error. Test: assistant-task-guards item 15.
+- G2 done: the one-change deny covers a delegated turn and its subagents (DELEGATED_ONE_CHANGE, as before) and, only
+  while the Assistant is on, every session with `header.origin === 'subagent'`. A subagent outside the assistant's tree
+  and the delegated chats gets ONE_CHANGE ("… to your parent agent."). With the Assistant off, such a subagent gets no
+  deny. Test: assistant-task-guards item 12.
+- G3 done: `notVerifiedPart` + `notVerifiedNote`; `notVerifiedReport` is `notVerifiedPart(text) !== ''`. The note quotes
+  the first non-empty "Not verified" part of each report, cut at 400 characters with "…". A heading label runs to the
+  next heading. A label that is not a heading (bold, plain, list item) also ends at the first empty line, bold line or
+  "Word:" label line after text. A label with only a qualifier after it ("(inferences):", "(assumptions)", ", items
+  below:") reads the items below it. Test: assistant-guards item 8.
+- G4 done: scripts/live-copy-check.mjs: when no first-parent commit matches, the commits of the newest 20 tags of
+  `git tag --merged main --sort=-creatordate`; output `MATCH <short> <tag> (<N> commits behind main)` with N from
+  `git rev-list --count --first-parent <commit>..main`. One `same()` helper reuses the live buffers. Test:
+  live-copy-check item 7 (a tag off the first-parent line; a tag that main lacks stays MIXED).
+- G5 done (scope addition from the error review): the turn/end approval item note is not given for an item that the
+  final reply's "onay daha bekliyor" line (outside code and quotes) or the list right below it ("-", "*", "N."; up to
+  the first other line, at most 10 lines) names (`namesItem`: three subject stems next to each other; two only where the
+  name ends at a comma, a semicolon, a parenthesis or the line end). Test: assistant-guards item 4b.
+
+## Files
+index.js, scripts/live-copy-check.mjs, test/assistant-guards.test.mjs, test/assistant-task-guards.test.mjs,
+test/live-copy-check.test.mjs, tether/FEATURES.md (one difference line in the Reply guards row), IMPLEMENTATION_PLAN.md.
+
+## Checks (2026-12-05, in the worktree)
+- Red (main's index.js and scripts/live-copy-check.mjs copied into the worktree, the branch tests; files put back after,
+  same sha1): assistant-guards item 4b FAIL, item 8 FAIL; assistant-task-guards item 12 FAIL ("s-damon-sub-12: a second
+  change"), item 15 FAIL ("index.js exports relayAgeNote"); live-copy-check FAIL (exit 1 instead of 0 in item 7).
+- Green: the three test files exit 0; `npm test` exit 0; `node scripts/build-docs.mjs --check` exit 0 ("docs check passed
+  (15 files)"); `git diff --check main...HEAD` exit 0.
+- `node scripts/live-copy-check.mjs`: in R (main) before: client.js none, index.js none, five files aaa13581, MIXED,
+  exit 1; in the worktree after: `MATCH 311aa7f0 v1.36.0 (75 commits behind main)`, exit 0.
+
+## Decisions
+- G1 uses `exec.deferContext` (present in dsh-tools of 0.2.0-rc.2, 0.2.1-rc.2, 0.2.2-rc.3, 0.2.2-rc.5 and 0.2.3-alpha.3;
+  the agent loop puts the result's additionalContexts into the next step) instead of a refusal. No change to the
+  relay refusal texts.
+- G4 uses the tag name as the subject (the task allows "subject or tag").
+- G5 reuses WAITING_LINE and ownText; the final-reply read is shared with the old-approval check (one helper).
+- Docs: docs/features.json, llms.txt and the READMEs are not changed on this branch (build-docs --check passes); their
+  now-false or missing text is the open docs item below and needs Furkan's approval by name. tether/FEATURES.md has one
+  difference line, corrected in review round 2 (accurate for the current code).
+
+## Risks
+- G1: the note depends on dsh's `deferContext`; a dsh without it gives no note (no error). Not tested in a real dsh.
+- G2: while the Assistant is on, a subagent of a top-level user chat gets the deny too (with ONE_CHANGE).
+- G5: an item worded otherwise than its name in the waiting list still gets the note; 5-letter stems can still match two
+  different words with the same start (for example "ProsoLocal" and "Prosogutma" where the name ends).
+
+## Overlap with fix/error-review-20261204 (942c064d, not merged)
+- Both change `installAssistantGuards`: 20261204 edits the `turn/end` line `calls.delete(id); denials.delete(id);` (adds
+  `limited.delete(id)`), right above the G5 change (`approvalItems` / `waitingReply`): a conflict near those lines.
+- Both change the `agent/pre-step` handler: 20261204 adds the LIMIT_NOTE and LIVE_BEHIND lines around
+  `if (reports.length > 0) texts.push(NOT_VERIFIED_NOTE);`, which G3 changes to `notVerifiedNote(...)`: a conflict there.
+- 20261204 adds lines after `deniedNote`, near NOT_VERIFIED_NOTE; G3 adds `notVerifiedPart` right after
+  NOT_VERIFIED_NOTE (different lines, close by).
+- test/assistant-guards.test.mjs: 20261204 appends rows at the end (after item 12); this branch adds item 4b after item 4
+  and changes item 8.
+- 20261204's LIVE_BEHIND reads `MATCH … (N commits behind main)`: a tag match of G4 has the same form, so it still fires.
+
+## Review round 1 (separate review of 2238e456: 1 P2, 5 P3, 3 P4), fixed in 5305ec07
+- P2 fixed: the one-change deny for any subagent (G2) runs only while the Assistant is on (`assistantId() !== undefined`,
+  AGENTS.md rule 1). A subagent outside the assistant's tree and the delegated chats gets `ONE_CHANGE` ("… report the
+  denial and its reason to your parent agent."); a delegated-task or assistant-tree subagent keeps DELEGATED_ONE_CHANGE.
+  Test: assistant-task-guards item 12 (Assistant off: no deny; Assistant on: user-chat subagent gets ONE_CHANGE).
+  This replaces the round-0 risk "a subagent of a top-level user chat now gets the deny too": now only while the
+  Assistant is on, with the neutral reason.
+- P3 fixed (G5): an approval item gets no note only when the waiting line names its subject (subjectStems: the stems of
+  the first two words, next to each other). Test: item 4b (line "Tether imzası", item "Onay: Promes deploy": the note).
+  This replaces the round-0 risk about G5.
+- P3 fixed (G3): after a label that is no markdown heading (bold, plain, list item), the quoted part also ends at the
+  first empty line, bold line or label line ("Word:") after text. The reviewer's three inputs are test rows (item 8).
+- P3 fixed (G1): the note text acts on the running task ("The task that this call started uses that approval: ask the
+  user now for a new approval and relay it to the task, or tell the task to commit its work before HH:MM.").
+- P3 fixed: `notVerifiedReport` is `notVerifiedPart(text) !== ''` (one detection loop). Item 8 rows stay green.
+- P4 fixed (G1): no second note when ageWait already holds the approval's key (two relays in one step); the key is the
+  typed time in ms plus the quote.
+- P4 fixed (G4): the tag match counts `git rev-list --count --first-parent <commit>..main` (live copy: 40, was 75).
+- P4 fixed (G4): one `same(commit, file, buf)` helper; the tag loop reuses the live buffers of `rows`.
+- Red (round-1 code of 2238e456 copied into the worktree, round-2 tests; files put back, same sha1): item 4b FAIL ("the
+  reviewer's row: …"), item 8 FAIL ("ends at its section: …"), item 12 FAIL, item 15 FAIL ("the oldest quote counts"),
+  live-copy-check FAIL ("3 commits behind main" for expected 2). Assistant-off row on the round-1 code: deny with
+  "… to Damon."; on the branch: allow.
+- Green: the three test files exit 0; `npm test` exit 0; `node scripts/build-docs.mjs --check` exit 0;
+  `git diff --check main...HEAD` exit 0; `node scripts/live-copy-check.mjs`: `MATCH 311aa7f0 v1.36.0 (40 commits behind
+  main)`, exit 0.
+
+## Open item: docs that are now false or incomplete (review round 1, P2 item 2; not changed: needs Furkan's approval)
+Superseded: closed by the docs commit 37343eff (see the 2026-12-06 section, "Docs").
+docs/features.json and the files that `npm run build:readme` makes from it (llms.txt, the README tables) are language
+texts; this round does not change them. The exact text that is now false or incomplete:
+- docs/features.json:953 (also llms.txt:54): "in such a turn and in its subagents (also nested), a second write, edit,
+  apply_patch or str_replace_editor (not view) call of the same assistant step is refused (DELEGATED_ONE_CHANGE; …".
+  Now: also in every other subagent while the Assistant is on, with ONE_CHANGE outside the assistant's tree.
+- docs/features.json:953 (also llms.txt:54): "(3) a turn that added a to-do \"Onay: …\" or \"Approval: …\" of owner user
+  (todo_list_add result) with no onay block in an answer of that turn after the user's newest message gets a note at the
+  next step that has a message with text: write the onay block or remove the item;". Now: not when the final reply's
+  "onay daha bekliyor" line or the list right below it names the item.
+- docs/features.json:953 (also llms.txt:54): "(7) … gets one note in the step that reads it, once per report: do not write
+  its items as facts or causes, verify them or write \"doğrulanmadı\"." Missing: the note quotes the report's "Not
+  verified" part (at most 400 characters).
+- docs/features.json:955 (also README.md:82 and the translated READMEs): "send at most one write, edit or apply_patch call
+  in one step (a second one in the same step is refused)". Still true for task chats; it does not name the subagent scope.
+- Missing everywhere: G1 (a note when a relayed approval is older than 8 hours) and G4 (live-copy-check tag match).
+
+## Waiting list below the line (ebeca14d, before review round 2)
+- Damon's real replies list the pending approvals below "N onay daha bekliyor:" (2026-12-04 20:05 and 23:26,
+  2026-12-05 07:31). The G5 check now reads the names on the waiting line and on the list lines right after it ("-",
+  "*" or "N." after optional spaces; up to the first other line, at most 10 lines), with the same subject-stem match.
+- Test: item 4b, the three real shapes (an item that the list names: no note; "Onay: Tether imzası yenilensin", which no
+  list names: the note), a name after the list ends and an 11th list line (the note).
+- Red (1a966a84 index.js): item 4b FAIL "real shape 1: the list names Onay: Promes kurtarma görevi, canlı değil".
+  Green: item 4b ok; `npm test` exit 0; `node scripts/build-docs.mjs --check` exit 0; `git diff --check main...HEAD`
+  exit 0.
+
+## Review round 2 (separate review of 4bc909c6: no P1/P2, 3 P3, 2 P4), fixed in fdc52b12
+- P3 fixed (G3): a label with only a qualifier after it (punctuation, a parenthetical, a short text that ends with ":")
+  reads like an empty rest, so the items below it are the part (QUALIFIER). Test: item 8, the reviewer's three inputs.
+- P3 fixed (G5): `namesItem`: three subject stems next to each other always match; two stems (or all stems of a shorter
+  subject) match only where the name ends (a comma, a semicolon, a parenthesis or the line end). Test: item 4b, the two
+  collision rows ("Onay: Composer Plus canlı kopya güncellemesi", "Onay: Prosogutma canlı deploy" with real shape 1:
+  the note); the earlier rows stay green.
+- P3 fixed: tether/FEATURES.md line 123 names the Assistant-on scope, the neutral reason and the list below the line.
+- P4 fixed (G1): the post-execute listener awaits `next()` and marks the key sent only when the final decision is not
+  `block` and the result has no error. Test: item 15 (a later listener blocks the result once: the next relay gets the
+  note again; after an accepted result: no third note).
+- P4 fixed: the acceptance criteria, decisions and risks above describe the current behavior.
+- Red (4bc909c6 index.js copied into the worktree; put back, same sha1): item 4b FAIL "real shape 1, a collision: Onay:
+  Composer Plus canlı kopya güncellemesi"; item 8 FAIL "ends at its section: \"Not verified (inferences):…\""; item 15
+  FAIL "a blocked result dropped the note: the next relay gets it".
+- Green: the guard test files exit 0; `npm test` exit 0; `node scripts/build-docs.mjs --check` exit 0;
+  `git diff --check main...HEAD` exit 0; `node scripts/live-copy-check.mjs`: `MATCH 311aa7f0 v1.36.0 (40 commits behind
+  main)`, exit 0.
+
+## Last checkpoint
+Superseded: the newest checkpoint is at the end of the 2026-12-06 section ("Merge chat 2").
+- Review round 2 had no P1/P2; its P3/P4 findings are fixed (fdc52b12); tests passed. No further review round. Last
+  passing test command: `npm test` (exit 0).
+- Open: the docs item above (needs Furkan's approval by name); the main merge and the push need Furkan's approval; a
+  real-dsh check of G1's deferred note.
+
 # Start-up cleanup: dead host files and old Turn rollback stores (branch feat/startup-cleanup-dead-hosts-snapshots, base origin/main aaa13581, 2026-12-07)
 
 Source: Furkan's typed approval of 2026-12-07 (not live): "Composer Plus açılışta ölü çalışma kayıtlarını ve 14 günden
@@ -8791,3 +8952,94 @@ test/browser-assistant-todos.mjs, test/browser-status-refresh.mjs (fake models o
 - Checks: focused installer/Host regression including broken legacy Python, full npm test after runtime changes, fresh review of final diff; then push/CI/release/npm/live-copy/Obsidian steps resume.
 
 - Checkpoint: installer now configures the new venv interpreter/model directory before health verification and Host persists those paths only after success. Missing-legacy-Python regression and Host persistence checks passed (15 focused tests). Final Node 26 npm test passed; fresh read-only review of v1.35.1..716af055 plus the fix reported no verified finding. Publication can resume.
+
+## 2026-12-06 — Error review: old-approval note also for agent items that wait for an approval
+
+- Goal: Damon kept pending approvals as to-do items of owner "agent" with a `waiting` reason and wrote "7 onay bekliyor:" (no "daha") with no `onay` block. Eight such items waited 15 to 50 hours (Damon chat, 2026-12-05 21:52 to 2026-12-06 03:28). The old-approval guard of 2026-12-03 saw only owner-user "Onay:" items and the line "onay daha bekliyor".
+- Base: local branch fix/error-review-20261205 (98a4e08d). Branch fix/error-review-20261206 in worktree .worktrees/fix-error-review-20261206. Local commits only; no push, no merge, no live copy change.
+- Change (index.js, test/assistant-guards.test.mjs, tether/FEATURES.md):
+  1. `oldApproval` also counts an item of owner agent whose `waiting.reason` has a word that starts with "onay" or "approval" (`APPROVAL_REASON`, not inside another word). Its age starts at `waiting.since`. The user rule (age from `created`) stays. The oldest of both kinds counts when older than 24 hours.
+  2. `WAITING_LINE` matches "onay bekliyor" and "onay daha bekliyor". The cheap test in the turn/end hook (`waitingReply`) tests "bekliyor". The ownText rule (not in code, quotes or a > line) stays. The other user of WAITING_LINE (the approval-item note filter, item 4b) keeps its tests green.
+  3. `oldApprovalNote` text is true for both kinds: "the oldest approval that waits for the user".
+  4. tether/FEATURES.md lists this guard: one sentence added to the Reply guards row (no Tether code change).
+- Acceptance criteria: agent item, reason "Onay bekleniyor", 25 hours, reply "7 onay bekliyor:" without `onay` block: one note with item text and "25 hours"; 23 hours: none; reason without approval word, 30 hours: none; `onay` block that names the first two words of the subject: none; line only in a fenced block or a > line: none; withdrawn final reply (both rollback kinds): none; to-do list off: none; user "Onay:" rows 14-17 and 4b: still pass.
+- Red (unchanged code, new test rows only): `node test/assistant-guards.test.mjs` exit 1; "item 14b: an agent item that waits for an approval, behind the "onay bekliyor" line: FAIL: one note"; all other 19 rows ok.
+- Green (after code change): the same command exit 0, 20 rows ok including item 14b, items 14-17 and item 4b. Row 14 expected note text updated to the new note text (change 3). `npm test` exit 0; `node scripts/build-docs.mjs --check` exit 0 ("docs check passed (15 files)"); `git diff --check` exit 0.
+- Last passing test command: `npm test` (exit 0, run on the worktree before the code commit 97c351a0).
+- Docs sentences that become wrong (open items; docs/features.json, README, llms.txt are not edited in this branch):
+  - docs/features.json:953 (llms field, item "(12) (error review of 2026-12-03)"): says the line "… onay daha bekliyor" and "the oldest to-do "Onay: …" or "Approval: …" of owner user (by its saved creation time)"; the note text and the "onay bekliyor" line and agent items with an approval waiting reason are missing.
+  - llms.txt:54: the same sentence (12), generated from the same text.
+  - README files: no sentence found with "daha bekliyor" (grep of README*.md, locales, docs).
+- Not changed on purpose: Tether code, main, fix/error-review-20261205, the live plugin copy.
+- Review round 1 (separate review of 98a4e08d..e3b6dd66): P0 0, P1 0, P2 0, P3 4, P4 3. Fixes in commit 0eed6abd (no new review round):
+  - P3-1 `WAITING_LINE` is now `(?:onay\s+daha|\d+\s+onay)\s+bekliyor`: "onay daha bekliyor" or a number before "onay bekliyor". Ordinary sentences ("Furkan'ın onay bekliyor mu?", "Ödeme onay bekliyor.") give no note. The cheap test in the turn/end hook still tests "bekliyor" (a superset; the exact test is WAITING_LINE).
+  - P3-2 item 4b: two rows. "2 onay bekliyor:" with a list that names the added "Onay:" item: no approval-item note; the same line that names another item: the note.
+  - P3-3 `APPROVAL_REASON` is now `onay(?!lan|lad|s[ıi]z)`, `approval(?! granted)` or `canl[ıi]\s+deploy`, with the left word boundary and the i flag. "onaylandı", "onayladı", "onaysız", "approval granted" do not count; "onayı", "onaylar", "CANLI DEPLOY satırı bekleniyor" count. The regex was run on its own with "ONAYSIZ", "ONAYLANDI", "canlı deploy", "Canlı Deploy", "sonay", "disapproval": all as expected.
+  - P3-4 no change in `todoList.add`. A `ponytail:` comment at the age line in `oldApproval` states the limit: `waiting.since` keeps the first wait time when only the reason changes, so an item that waited for a test and now waits for an approval is aged from its first wait.
+  - P4-1 header comment of test/assistant-guards.test.mjs has items 14b-14d; the title of item 17 is now "a final reply without "bekliyor" reads no rollback marker" (the cheap test looks for "bekliyor").
+  - P4-2 no edit of docs/features.json or llms.txt (open items below).
+  - P4-3 no change (known limit below).
+- Red (new rows 14c and 14d on the index.js of commit 97c351a0, loaded with a Node module hook that replaces index.js by `git show 97c351a0:index.js`; the worktree was not changed): `node test/assistant-guards.test.mjs` exit 1; "item 14c: ... FAIL: an ordinary sentence: "**Bitti.** Furkan'ın onay bekliyor mu?""; "item 14d: ... FAIL: no approval waits: Furkan onayladı, test bekleniyor". The two new rows in item 4b passed on the old code too (they are guard rows for the new line; not red).
+- Green (after 0eed6abd): `node test/assistant-guards.test.mjs` exit 0, all rows ok including 14, 14b, 14c, 14d, 4b, 15, 16, 17. `npm test` exit 0; `node scripts/build-docs.mjs --check` exit 0 ("docs check passed (15 files)"); `git diff --check` exit 0.
+- Docs sentences that are wrong or missing (open items; docs/features.json, llms.txt, README are not edited in this branch):
+  - docs/features.json:953 and llms.txt:54, sentence "(12) (error review of 2026-12-03)": says the line "… onay daha bekliyor" and the oldest to-do "Onay: …" / "Approval: …" of owner user by its saved creation time. Now wrong or incomplete: the line is also "<N> onay bekliyor"; an agent item whose waiting reason names an approval that still waits (age from `waiting.since`) counts; the note text says "the oldest approval that waits for the user".
+  - Neither docs/features.json nor llms.txt has a sentence for the 2026-12-05 guards (the "Onay:" item note is not given when the final reply's "onay daha bekliyor" line, or the list right below it, names the item; the 4b filter). Checked: no match for "error review of 2026-12-05", "list right below" or "names that item" in either file.
+- Known limits (P3-4, P4-3, written here, not fixed):
+  - The age of an agent item starts at its first wait (`waiting.since` stays when only the reason changes; `todoList.add`, index.js, is not changed).
+  - P4-3 (review round 1, index.js holdsOldApproval): only the oldest approval is checked, and the `onay` block must repeat the first two words of that item's text. Agent item texts are long descriptions, so with several old items the note can come again until the block starts with the oldest item's words. Inherited design; no change now.
+  - A waiting reason with an approval that is only implied, without "onay", "approval" or "canlı deploy" (for example "main birleştirme bekleniyor"), does not count.
+  - "onay bekliyor" without a number and without "daha" is not a waiting line (by P3-1).
+- Last passing test command: `npm test` (exit 0) on the worktree before commit 0eed6abd.
+- Checkpoint: review round 1 fixes done and committed (0eed6abd); this plan is committed after it. Open steps: the docs sentences above, then Damon's decision on main.
+
+## 2026-12-07 — Docs of the 2026-12-05 and 2026-12-06 notes, review, merge (Furkan's approval of 2026-12-07, not live)
+
+- Approval (typed by Furkan in the Assistant chat on 2026-12-07, relayed by Damon): new notes in the feature file, README and llms texts in every language, tests, separate review, branch push, CI, main and push. Not live: no live copy, release, tag, npm or DSH restart.
+- Start: HEAD 0be22a2d, clean, main = origin/main = aaa13581 (git fetch origin, 2026-12-07). fix/error-review-20261205 (98a4e08d) is in this branch and is not pushed or merged alone.
+- Docs (commit 37343eff, from the raw diff of index.js, scripts/live-copy-check.mjs and the tests):
+  - `how` of feature "assistant", all 13 languages: one new passage before "The turns that you typed and other chats are not changed" (now "Apart from this, …"): the one-change rule for every subagent while the Assistant is on (ONE_CHANGE: parent agent), the relay note after 8 hours (12-hour end time, once per approval), the quoted "Not verified" part (400 characters), the "2 onay bekliyor" / "onay daha bekliyor" line with the oldest approval older than 24 hours (user "Onay:" items from creation, agent items with an approval waiting reason from the start of the wait; only while the status panel is on), and no "Onay:" item note when the line or the list below it names the item.
+  - `llms` of feature "assistant", five places: the relay age note after the relay rules; item (3) with the 2026-12-05 waiting-line filter; item (7) with the quoted part; item (12) with WAITING_LINE, APPROVAL_REASON and `waiting.since`; the one-change rule for subagents after DELEGATED_ONE_CHANGE.
+  - tether/FEATURES.md: the 2026-12-06 sentence says "<N> onay bekliyor" (a number before it), not "onay bekliyor" alone.
+  - `npm run build:readme` wrote the 13 README tables and llms.txt. The hand-written README limits and FAQ do not name these guards (grep "daha bekliyor" found no README line), so no hand edit.
+  - Not documented on purpose: G4 (live-copy-check tag match). It is a maintainer script for the release steps in AGENTS.md, not a feature of the app, and no docs/features.json entry names the script. Open question: Damon decides whether AGENTS.md's live-copy line gets "or `MATCH <sha> <tag> (…)`".
+  - client.js and the locales: no change needed (the notes are Host-only texts in English to the model; no UI text changed).
+- Review round 1 (separate review-guard subagent of main...37343eff): P0 0, P1 0, P2 0, P3 2, P4 3. Fixed in 03b9297d (no new round, by the rule):
+  - P3 index.js `notVerifiedPart`: a qualifier with text ("(the live server was not reachable)", "the port is open:") and no item line below it (end of text, a heading or a PART_END label line next) is the part itself; before, such a report got no note or the next label line was quoted. Six rows in item 8. Red: the six rows on HEAD 37343eff's index.js (loaded with a Node module hook from `git show HEAD:index.js`; worktree not changed): 6 FAIL ("" four times, "Verified: all 200 tests pass, exit 0.", "Summary: merged."). Green: `node test/assistant-guards.test.mjs` exit 0.
+  - P3 docs zh, tr, hi: "more than 8 hours ago" (超过 8 小时之前, 8 saatten daha uzun süre önce, 8 घंटे से ज़्यादा पहले).
+  - P4 docs `how`, 13 languages: an "Approval:" item for you (owner user), not any "Approval:" item.
+  - P4 docs `llms`: with the Assistant off, no session gets the one-change refusal (delegated() needs the Assistant on).
+  - P4 this plan: this section closes the open docs item above.
+- Checks after 03b9297d: `npm test` exit 0; `node scripts/build-docs.mjs --check` exit 0 ("docs check passed (15 files)"); `git diff --check` exit 0.
+- Last passing test command: `npm test` (exit 0) on the worktree before commit 03b9297d.
+- Open: the real-dsh check of the relay age note (exec.deferContext) is not in the approval and was not run. Next steps: branch push, branch CI, main merge, npm test, main push, main CI.
+- Branch push (2026-12-07): `git push -u origin fix/error-review-20261206` at 6eec6778, exit 0. Branch CI: run 47778766018 (test, push) on 6eec6778, `gh run watch --exit-status` exit 0, conclusion success.
+- main moved: `git fetch origin` showed origin/main = main = e7536a4e (Merge branch 'fix/tether-ui-batch', commit f8d235a3: Tether UI, test/reply-image.test.mjs, tether/gateway/server.mjs and `installReplyImage` in index.js). Merge of origin/main into the branch: 0bc2c7b1, no conflict (git auto-merged index.js: main's `installReplyImage(ctx)` and this branch's guards are both in the file; `node --check index.js` ok). No code line conflicted, so no new review round.
+- STOP before the main merge: `npm test` on 0bc2c7b1 exit 1. Each of the 180 commands of `test:all` run alone (empty DSH_HOME and HOME in a git-ignored scratch folder, removed after): only two fail, both Tether source checks from main's commit f8d235a3, not from this branch:
+  - test/tether-assistant-tab.test.mjs (its line with `line.3.horizontal` "Main menu"): UI.swift now has no Main menu button in the Damon toolbar ("The Main menu is a right swipe from the left edge now (Furkan, 2026-12-07); its button is gone.").
+  - test/tether-notify-per-mac.test.mjs ("perMacKeys has the notification keys"): Core.swift's perMacKeys now has "route" too.
+  - Evidence that main is red without this branch: main's own CI run 47778898043 (test, push, e7536a4e) failed at test/tether-assistant-tab.test.mjs. `git diff origin/main HEAD -- tether/ios test/tether-assistant-tab.test.mjs` is empty (this branch does not change these files).
+- Not done, by the rules: no change of Tether code or Tether tests (Damon's rule: agents do not touch Tether code), no main merge, no main push. Waiting for Damon: who fixes main's two red Tether tests (the owner of fix/tether-ui-batch), and then this branch merges main again, runs `npm test`, and continues with the main merge.
+- Last passing test command: `npm test` (exit 0) on 03b9297d. On 0bc2c7b1: 178 of 180 `test:all` commands exit 0, the two Tether checks above exit 1.
+- Merge chat (2026-12-07, Furkan's approval of 2026-12-07, not live: "Composer Plus 04.12 ve 05.12-06.12 dalları ayrı klasörde main'e alınsın, dal push'u, CI ve push"; work only in this worktree, never in the main folder):
+  - Step 0: `git fetch origin`; status clean; HEAD 7aa022bf. origin/main 59b2e1ed (moved after a508fee9: 38f399f1 feat/tether-minimal-ui, f5685ad1 fix/tether-menu-consistency, ebb1a74d fix/tether-push-titles, aabcbad0, 59b2e1ed). These commits change only Tether code, Tether tests, tether/FEATURES.md, tether/README.md and this plan. The 04.12 branch (origin c8199db0) is not in origin/main.
+  - Step 1: merge of origin/main 59b2e1ed into the branch, local commit 8a65ea2, no conflict. Both sides changed only IMPLEMENTATION_PLAN.md and tether/FEATURES.md; git merged both. tether/FEATURES.md has main's new assistant row and its "Where the chat screen's actions went" section, and this branch's 2026-12-05/2026-12-06 sentences in the Reply guards row. Each other merged file equals origin/main. main did not change index.js after e7536a4e, so the guard code is this branch's. No code line conflicted: step 3 needs no review round.
+  - STOP at step 2: `npm test` on 8a65ea2 exit 1 at test/tether-status.test.mjs ("the Status sheet: Damon chat title menu"). The test expects `if damon, c.plus.contains("assistant-todos") { Button { showStatus = true } label: { Label(String(localized: "status.title"` in ConversationView. Since 87758fd7 (feat/tether-minimal-ui), UI.swift has the Status entry as a `row(...) { showStatus = true }` of the new Chat sheet.
+  - Evidence that main is red without this branch: main CI run 47791955228 (59b2e1ed) failed at the same assertion. The test's inputs (client.js, tether/ios, tether/gateway, test/fixtures/status-panel.json, the test file) equal origin/main. The `test:all` commands before it passed in the `npm test` run; the 128 commands after it, run alone with an empty DSH_HOME and HOME, all exit 0.
+  - Not done, by the task rules (Tether tests and Tether code: main's version, no change): no Tether test fix, no review round, no branch push (step 2 must be green first, and branch CI would fail on main's red test), no main merge, no main push.
+  - Open: a fix of test/tether-status.test.mjs on main (a separate approval and branch, as test/align-tether-ui-tests). Then in this worktree: `git fetch origin`, merge origin/main again (step 1), `npm test`, then steps 3 to 5.
+  - Last passing test command: `npm test` (exit 0) on 03b9297d. On 8a65ea2: every `test:all` command exits 0 except test/tether-status.test.mjs.
+- Merge chat 2 (2026-12-07, Furkan's approval of 2026-12-07, not live: "Composer Plus 04.12, 05.12-06.12 ve açılış temizliği dalları ayrı klasörde main'e alınsın, çakışmalar elle, testler, ayrı review, dal push'u, CI, main ve push"):
+  - Step 0: status clean, HEAD aafcd515; origin/main 4db859c6 (the tether-status test fix), main CI 47826814061 success. The 04.12 branch (origin c8199db0) is not in origin/main.
+  - Step 1a: merge of origin/main 4db859c6: 2abacf26. Conflict only in this plan (both sides added a section at the top): both sections kept by hand. index.js auto-merged: main's Turn finished push line (`if (words)`) and its comment; this branch's guard lines unchanged. Tether code and tests equal origin/main. `npm test` exit 0 on 2abacf26.
+  - Review round 1 of this chat (separate review-guard subagent, default model, on `git diff origin/main...HEAD` at 2abacf26): P0 0, P1 0, P2 0, P3 3, P4 3. It checked that both sides of the merge stay in index.js and that each new test (assistant-guards 4b, 8, 14b-14d; assistant-task-guards 12, 15; live-copy-check 7) runs and is in `test:all`.
+  - Step 1b: origin/main moved to 2f89aef4 (start-up cleanup: index.js +85 lines, test/turn-rollback.test.mjs) while the review ran. Merge: 5ced4045. Conflict only in this plan again (both sections kept by hand). index.js auto-merged: main's +85 lines and this branch's +160/-36 lines both unchanged. test/turn-rollback.test.mjs equals origin/main.
+  - Fixes of review round 1 (no new round: the round had no P0/P1/P2):
+    - P3-1 `APPROVAL_REASON`: `onay(?!land[ıi]|lad[ıi]|s[ıi]z)`, so "onaylanması", "onaylanmasını" and "onaylanacak" still count; "onaylandı", "Onaylandığı", "onayladı", "onaysız" do not. Rows in assistant-guards item 14d. docs/features.json `llms` (English) phrase updated; `npm run build:readme` wrote llms.txt.
+    - P3-2 `namesItem`: the name may end before `:`, `–` or `—` too. Rows in item 4b; the collision rows still give the note.
+    - P3-3 and P4-4 (the approval-item note at turn end): the waiting line and list tests read ownText; the names come from the raw reply line at the same index, so a name in quotes or `code` counts. Empty lines right after the waiting line do not end the list. Rows in item 4b, plus a row that a waiting line in a `>` quote still does not count.
+    - P4-5 scripts/live-copy-check.mjs: the two git calls of the tag match are in a `try`; a git error is exit 2.
+    - P4-6 this plan: this checkpoint; the old docs item and the old "Last checkpoint" of the 2026-12-05 section are marked superseded.
+    - Red/green evidence for P3-1 and P3-2: node probes of the old and new regexes (old false, new true for the new rows; false for the collision and "approval given" rows with both).
+  - Checks after the fixes: `node test/assistant-guards.test.mjs` exit 0; `npm test` exit 0; `node scripts/build-docs.mjs --check` exit 0 ("docs check passed (15 files)"); `git diff --check` exit 0.
+  - Last passing test command: `npm test` (exit 0) on the worktree with the fixes (before this commit).
+  - Open steps: branch push `git push origin fix/error-review-20261206`, branch CI (`gh run watch`), then in this worktree `git fetch origin` (repeat the merge if main moved), `git checkout --detach origin/main`, `git merge --no-ff fix/error-review-20261206`, `npm test`, `git push origin HEAD:main`, main CI. Still open and not approved: the real-DSH check of the 8-hour relay note (G1).
