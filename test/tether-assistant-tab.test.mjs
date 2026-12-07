@@ -34,12 +34,17 @@ assert.deepEqual(PLUS.get('assistant'), ['GET']);
 // The Sessions toolbar has no Assistant button now: the tab is the way in.
 assert.doesNotMatch(body(ui, 'struct SessionsView: View'), /openAssistant/);
 
-// Damon's chat has no Back (2026-11-18): Main menu (☰) goes to Sessions, and the Mac switch next to it opens the
-// other Mac's Damon chat (`openDamon`: switchMac, then the Damon tab). The other chats keep Back. XCTest: testOpenDamonOnOtherMac.
+// Damon's chat has no Back (2026-11-18): the Mac switch opens the other Mac's Damon chat (`openDamon`: switchMac, then
+// the Damon tab). The other chats keep Back. XCTest: testOpenDamonOnOtherMac. Since 2026-12-07 (f8d235a3) the Main menu
+// (to Sessions) is a right swipe from the left edge and an accessibility action, not a ☰ button. XCTest: `menuSwipe`.
 const conv = ui.slice(ui.indexOf('struct ConversationView: View'), ui.indexOf('\n}\n', ui.indexOf('struct ConversationView: View')));
 assert.match(conv, /private var damon: Bool \{ c\.current != nil && c\.current == c\.assistantId \}/);
 assert.match(conv, /\.navigationBarBackButtonHidden\(damon\)/);
-assert.match(conv, /if damon \{\s*ToolbarItemGroup\(placement: \.topBarLeading\) \{\s*Button \{ c\.path = \[\] \} label: \{ Image\(systemName: "line\.3\.horizontal"\) \}\.accessibilityLabel\("Main menu"\)\s*MacPicker\(damon: true\)/);
+assert.match(conv, /if damon \{\s*ToolbarItemGroup\(placement: \.topBarLeading\) \{\s*(\/\/[^\n]*\s*)*MacPicker\(damon: true\)\s*\}/);
+assert.doesNotMatch(conv, /Image\(systemName: "line\.3\.horizontal"\)/, 'no Main menu button');
+assert.match(conv, /\.simultaneousGesture\(menuSwipeGesture\)/);
+assert.match(conv, /\.accessibilityAction\(named: Text\("Main menu"\)\) \{ if damon \{ c\.path = \[\] \} \}/);
+assert.match(conv, /if damon, menuSwipe\(start: v\.startLocation, translation: v\.translation\) \{ c\.path = \[\] \}/);
 assert.match(tab, /MacPicker\(damon: true\)/, 'the Damon tab (Not connected, Assistant off) switches Macs the same way');
 assert.match(ui, /private func pick\(_ fp: String\) \{ if damon \{ c\.openDamon\(on: fp\) \} else \{ c\.switchMac\(fp\) \} \}/);
 assert.match(body(core, 'func openDamon('), /guard fp != activeFp, pairings\.contains\(where: \{ \$0\.fp == fp \}\) else \{ return \}\s*switchMac\(fp\)\s*tab = \.assistant/);
