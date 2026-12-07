@@ -39,12 +39,23 @@ assert.match(core, /guard plus\.contains\("assistant-todos"\)/, 'only when the M
 assert.match(core, /if let l = macLang \{ q\["lang"\] = l \}/, 'the tasks\' result lines in the Mac\'s language');
 assert.match(ui, /private var damon: Bool \{ c\.current != nil && c\.current == c\.assistantId \}/);
 // Furkan (2026-11-24): the cards covered the Damon chat. The chat screen shows no card deck; the Approve button is under
-// the reply as in every chat (ApproveButtons, test/tether-approve.test.mjs), and the Status sheet opens from the title menu.
+// the reply as in every chat (ApproveButtons, test/tether-approve.test.mjs). Since feat/tether-minimal-ui (2026-12-07) the
+// Status sheet opens from the Chat menu (the top bar's … button), which took the place of the title menu.
 const conv = ui.slice(ui.indexOf('struct ConversationView: View'), ui.indexOf('struct ApproveButtons: View'));
 assert.doesNotMatch(conv, /CardDeck\(/, 'no card deck on the chat screen');
-assert.doesNotMatch(conv, /damonChat/, 'the Damon chat keeps the Approve button under the reply');
+// The old `damonChat` gate took the approval from the Damon chat's rows (`damonChatShown` is Show the chat's stored key).
+assert.doesNotMatch(conv, /\bdamonChat\b/, 'the Damon chat keeps the Approve button under the reply');
+assert.doesNotMatch(conv, /approval: [^,)\n]*\? nil : approval\b/, 'no chat drops the approval of its rows');
 assert.match(conv, /default: lineRow\(row, findIndex, hits\.count, approval: approval, read: read\)/, 'every chat passes the approval to its rows');
-assert.match(conv, /if damon, c\.plus\.contains\("assistant-todos"\) \{ Button \{ showStatus = true \} label: \{ Label\(String\(localized: "status\.title"/, 'the Status sheet: Damon chat title menu');
+// Damon chat → Chat menu (…) → Status. The … button is outside the `if damon` toolbar branch, so the Damon chat has it too.
+assert.match(conv, /\} else \{ ToolbarItem\(placement: \.topBarTrailing\) \{ ConnBadge\(\) \} \}\n(?:\s*\/\/.*\n)*\s*ToolbarItem\(placement: \.topBarTrailing\) \{\n\s*Button \{ chatMenu = true \} label: \{ Image\(systemName: "ellipsis\.circle"\) \}\.accessibilityLabel\(Text\("Chat menu"\)\)\n\s*\}/, 'the Chat menu button: in every chat, VoiceOver label "Chat menu"');
+assert.match(conv, /\.sheet\(isPresented: \$chatMenu\) \{ chatMenuSheet \}/, 'the button opens the Chat menu');
+const menu = conv.slice(conv.indexOf('private var chatMenuSheet: some View'), conv.indexOf('private func row('));
+assert.match(menu, /if damon, c\.plus\.contains\("assistant-todos"\) \{ row\(LocalizedStringKey\(String\(localized: "status\.title", defaultValue: "Status", bundle: uiStrings\)\), "checklist"\) \{ showStatus = true \} \}/, 'the Status sheet: Damon chat Chat menu, in the Mac\'s language');
+// A menu row closes the Chat menu first (a sheet over a sheet would not open); VoiceOver reads the row's title (Status).
+assert.match(conv, /private func row\([^\n]*\{\n\s*Button\(role: role\) \{\n\s*chatMenu = false\n\s*DispatchQueue\.main\.asyncAfter\(deadline: \.now\(\) \+ [\d.]+\) \{ action\(\) \}\n\s*\} label: \{ Label\(title, systemImage: icon\)/, 'a Chat menu row closes the menu, then opens its sheet');
+assert.equal(conv.split('showStatus = true').length - 1, 1, 'Status opens only from the Chat menu');
+assert.doesNotMatch(conv, /ToolbarTitleMenu/, 'the old title menu (and its Status button) is gone');
 assert.match(conv, /\.sheet\(isPresented: \$showStatus\) \{ if let id = c\.current \{ StatusSheet\(sessionId: id\) \} \}/);
 
 // Data stays data: the sheet shows the Mac's texts verbatim (no Markdown, no localization lookup).

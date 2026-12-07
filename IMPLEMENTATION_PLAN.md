@@ -1,3 +1,67 @@
+# Tether Status test follows the Chat menu (branch test/tether-status-chat-menu, base origin/main c7932617, 2026-12-07)
+
+- Approval (Furkan, typed in the Assistant chat on 2026-12-07, not live): "Composer Plus main'deki Tether Status testi
+  yeni dalda düzeltilsin, testler, ayrı review, dal push'u, CI, main ve push". No live copy, no release, no npm, no
+  install on a phone. After the main push, Damon continues the 04.12 and 05.12-06.12 branches in their own chats.
+
+## Objective
+`node test/tether-status.test.mjs` passes on the new Tether UI and still checks that the Damon chat opens the Status
+sheet; `git diff --check` and `node scripts/build-docs.mjs --check` exit 0; separate review; branch CI, main CI.
+
+## Invariants
+- Only test/tether-status.test.mjs and this plan change. No Tether code, gateway, index.js or client.js change.
+- Each check that still applies stays. A moved element gets a new selector. A lost behavior is reported, not hidden.
+- tether/FEATURES.md changes only if a repo check needs it (none does: tether-parity checks only the rows).
+
+## Failures (recorded before the fix)
+- Base moved twice during the chat: 4bbad11d, then c7932617 (fix/tether-chat-shown-marks and fix/ci-routes-doc). The
+  branch had no own commit, so it was fast-forwarded to c7932617.
+- On 59b2e1ed (main CI run 47791955228): `the Status sheet: Damon chat title menu` (tether-status.test.mjs:47).
+  Cause: 87758fd7 (feat/tether-minimal-ui) replaced the title menu (`ToolbarTitleMenu`, 25 items) with one Chat sheet
+  behind the `…` button (`chatMenuSheet`, `row(...)` helper). The Status row moved into the sheet's Tools group with
+  the same gate (`damon`, `assistant-todos`) and the same action (`showStatus = true`). Kind: moved element.
+- On 4bbad11d and c7932617 the test stops earlier, at tether-status.test.mjs:45 (`doesNotMatch(conv, /damonChat/)`).
+  Cause: 7e21ce12 (fix/tether-card-mode-status) adds `@AppStorage("damonChatShown") private var chatShown` (Show the
+  chat toggle). The check is about the old `damonChat` property (deleted in 0b6977c6), which kept the approval from the
+  Damon chat's rows. Every row still gets `approval: approval` (check of line 46 holds). Kind: name collision, no lost
+  behavior.
+
+## Out of scope (not changed here; reported to Damon)
+`npm test` on c7932617 has 3 more red checks (main CI run 47803515219 on c7932617 stops at the first):
+- test/tether-assistant-tab.test.mjs:76 `let folder = damon ? assistantName : ...` (7e21ce12 deleted `statusLine`).
+- test/tether-notify-per-mac.test.mjs:82 local Turn finished regex (1c4cda0c changed the `words` line).
+- test/reply-cards.test.mjs:408 `if damon, l.kind == .assistant` (b319e934 added `!chatShown`).
+Branch CI and main CI cannot pass while these stay red. A fix needs its own approval.
+
+## Allowed paths
+test/tether-status.test.mjs, IMPLEMENTATION_PLAN.md.
+
+## Checks
+`node test/tether-status.test.mjs`, `npm test`, `node scripts/build-docs.mjs --check`, `git diff --check`; in-memory
+mutants of UI.swift (`node --import data:` hook on `fs.readFileSync`, no file written).
+
+## Changes
+- `doesNotMatch(conv, /damonChat/)` is now `/\bdamonChat\b/`: it still finds the old gate, not `damonChatShown`. New
+  check: no row gets `approval: <cond> ? nil : approval`.
+- The title menu check is now the Chat menu path: the `…` button (outside the `if damon` toolbar branch, so in every chat,
+  VoiceOver label `Text("Chat menu")`), `.sheet(isPresented: $chatMenu) { chatMenuSheet }`, the Status row in
+  `chatMenuSheet` (gate `damon` and `assistant-todos`, title `status.title` through `uiStrings`, action
+  `showStatus = true`), and `row(...)` (closes the menu, then runs the action; `Label(title, ...)` gives VoiceOver the
+  row's title). `showStatus = true` shows only once and `ToolbarTitleMenu` is gone. The StatusSheet sheet check stays.
+- Mutation test, in memory (a `fs.readFileSync` override, no file written): 18 mutants of UI.swift, 18 caught (no label,
+  other label, button only outside Damon, button opens nothing, no Status row, row outside Damon, no `assistant-todos`
+  gate, row opens another sheet, plain "Status" title, row keeps the menu open, row runs no action, row without Label,
+  old title menu back in two places, old Status button back, Status sheet gone, Damon drops the approval, old
+  `damonChat` gate back). The clean file passes.
+
+## Last checkpoint
+- Before the first commit (HEAD c7932617 + this change): `node test/tether-status.test.mjs` exit 0;
+  `node scripts/build-docs.mjs --check` exit 0 ("docs check passed (15 files)"); `git diff --check` exit 0. Every
+  `test:all` command run one by one with an empty DSH_HOME/HOME: 180 commands, 3 red, all out of scope (see above);
+  `npm test` itself stops at the first one (tether-assistant-tab:76), so it is not exit 0.
+- Open steps: separate review-guard round; fetch and merge origin/main if it moved; branch push; branch CI; main merge
+  only when branch CI is green (blocked by the 3 out-of-scope tests until they are fixed with their own approval).
+
 # Error review of 2026-12-01 (branch fix/error-review-20261201, base origin/main aaa76aad)
 
 Source: Furkan's daily task (2026-11-11): "her günün sonunda hangi hataları yaptın ve nasıl önlenebilirdi kalıcı olarak
