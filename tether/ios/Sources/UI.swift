@@ -599,7 +599,7 @@ struct ConversationView: View {
     /// The chat's actions sheet (the single … button of the top bar).
     @State private var chatMenu = false
     /// The Damon chat: cards only (the Mac's default, its chat hidden behind them) or the whole chat (Show the chat).
-    @AppStorage("damonChatShown") private var chatShown = false
+    @AppStorage("showDamonChat") private var chatShown = false
     /// The composer's model/permissions/preset/plan/improve sheet.
     @State private var controls = false
     /// The Activity sheet: the bars above the composer that do not show now.
