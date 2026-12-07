@@ -144,14 +144,36 @@ mutants of UI.swift (`node --import data:` hook on `fs.readFileSync`, no file wr
   check finds `chatMenu = false` before `asyncAfter(... + N)` with N > 0, and the `Label(title, ...)` apart).
 - Mutation test after the fixes (in memory, no file written): 38 defect mutants, 38 caught (every reviewer survivor is
   included); 5 harmless edits pass (`barCount >= 2`, `.background(.bar)`, another closure variable name, a haptic call
-  before `chatMenu = false`, another icon and default text). Survivors: none.
+  before `chatMenu = false`, another icon and default text). Survivors: none of these 38 (review round 2 below tried
+  other mutants and found 4 survivors).
+- Commit b1c3a9af (round 1 fixes and the checkpoint below).
 
-## Newest checkpoint (2026-12-07 15:4x, round 1 fixes of the second chat step)
-- On the 38beff73 tree plus the round 1 fixes: `npm test` exit 0 (all 180 `test:all` commands);
-  `node scripts/build-docs.mjs --check` exit 0 ("docs check passed (15 files)"); `git diff --check` exit 0.
-  Last passing test command: `npm test`.
-- Open steps: review-guard round 2 (separate subagent) on `git diff origin/main...HEAD`, until a round has no P1/P2;
-  `git fetch origin` (merge origin/main by hand if it moved); branch push; branch CI green; then in this worktree
+## Review round 2 of the second chat step (review-guard, separate subagent, on b1c3a9af): P0 0, P1 0, P2 0, P3 2, P4 3
+- No lost behavior; the reviewer's own mutants: 30, 28 caught; 5 harmless edits pass. Survivors: `!damon` in the
+  Approve gate of `lineContent` (caught by test/tether-approve.test.mjs, not a hole), `.toolbar(.hidden)`, an
+  `approval` that is nil for Damon through `c.current == c.assistantId`, `contextIsHot` forced to `false`.
+- P3: the top bar check missed `.toolbar(.hidden)` with no `for:` and `.toolbarVisibility(.hidden, for: .automatic)`.
+  Fixed: every `.toolbar(...)`/`.toolbarVisibility(...)` in the view body must hide only the tab bar (or show a bar).
+- P3: the `let approval` check found only the word `damon`. Fixed: exactly one `let approval =`, and its definition
+  is pinned (only a non-empty composer hides it, then `c.approvalOffer.flatMap {`).
+- P4: `contextIsHot` could be forced off. Fixed: `private var contextIsHot: Bool { contextHot(contextShareNow) }`.
+- P4: "Survivors: none" was true only for the author's mutant set. Fixed (wording above).
+- P4: the inset regex lists the inset's exact contents (a new bar above the composer fails it). Kept on purpose: it is
+  the tight check that round 1 asked for; a new bar is a UI change that updates this test. No change.
+- Mutants of the round 2 fixes (in memory): 10 defect mutants, 10 caught (`.toolbar(.hidden)`,
+  `.toolbarVisibility(.hidden, for: .automatic)`, `.toolbar(.hidden, for: .navigationBar)`,
+  `.toolbar(damon ? .hidden : .visible, …)`, `.navigationBarHidden(damon)`,
+  `.toolbarVisibility(.hidden, for: .navigationBar)`, the approval alias, an always-nil approval, `contextIsHot`
+  `false`, `contextHot(0)`); 2 harmless edits pass (`.toolbar(.visible, for: .navigationBar)`,
+  `.toolbarVisibility(.hidden, for: .tabBar)`). Survivors: none of these 10.
+- No P1/P2, so the review loop ends here (P3/P4 fixed without another round).
+
+## Newest checkpoint (2026-12-07 15:5x, round 2 fixes of the second chat step, last commit before the branch push)
+- On b1c3a9af (round 1 fixes): `npm test` exit 0 (all 180 `test:all` commands); docs check and `git diff --check`
+  exit 0.
+- On the b1c3a9af tree plus the round 2 fixes (this commit): `npm test` exit 0; `node scripts/build-docs.mjs --check`
+  exit 0 ("docs check passed (15 files)"); `git diff --check` exit 0. Last passing test command: `npm test`.
+- Open steps: `git fetch origin` (merge origin/main by hand if it moved); branch push; branch CI green; then in this worktree
   `git checkout --detach origin/main`, `git merge --no-ff test/tether-status-chat-menu`, `npm test`,
   `git push origin HEAD:main`; main CI (read only).
 

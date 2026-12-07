@@ -81,6 +81,7 @@ assert.match(inset, /^\.safeAreaInset\(edge: \.bottom, spacing: 0\) \{\n\s*VStac
 assert.equal(conv.split('.safeAreaInset(edge: .bottom').length - 1, 1, 'one bottom inset: the bars and the composer');
 // The line's context warning moved to Model and tools (7e21ce12): the warning and Compact context show there when hot.
 assert.match(conv, /if contextIsHot \{\n\s*VStack\(alignment: \.leading, spacing: 6\) \{\n\s*Text\("Context is almost full\.[^\n]*\n\s*if c\.commands\.contains\(where: \{ \$0\.name == "compact" \}\) && !c\.running \{\n\s*Button \{ controls = false; c\.run \{ try await c\.execute\("\/compact"\) \} \}/, 'the context warning and Compact context in Model and tools');
+assert.match(conv, /private var contextIsHot: Bool \{ contextHot\(contextShareNow\) \}/, 'the warning shows when the context is almost full');
 
 // The RPCs that only the Agents screen used are not allowed now; the chat's goal, preset, permission and command RPCs
 // stay. Each RPC that Tether calls by name is in the allowlist.

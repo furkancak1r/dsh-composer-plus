@@ -47,6 +47,9 @@ assert.doesNotMatch(conv, /CardDeck\(/, 'no card deck on the chat screen');
 // `showDamonChat`, must not trip this check).
 assert.doesNotMatch(conv, /\bdamonChat\b/, 'the Damon chat keeps the Approve button under the reply');
 assert.doesNotMatch(conv, /approval: [^,)\n]*\? nil : approval\b|let approval = [^\n]*\bdamon\b/, 'no chat drops the approval of its rows');
+// The one `approval` depends only on the composer and the chat's offer, never on which chat is open.
+assert.equal(conv.split('let approval =').length - 1, 1, 'one approval for the rows');
+assert.match(conv, /let approval = !\(text\.isEmpty && images\.isEmpty && files\.isEmpty\) \? nil : c\.approvalOffer\.flatMap \{/, 'the approval: only the empty composer hides it');
 assert.match(conv, /default: lineRow\(row, findIndex, hits\.count, approval: approval, read: read\)/, 'every chat passes the approval to its rows');
 // lineRow gives the approval to each way of drawing a line: the reply cards and the failed-turn card (card mode), and
 // the plain row (every other chat, and the Damon chat with Show the chat on); lineContent draws ApproveButtons.
@@ -64,7 +67,10 @@ const button = bar.search(/Button \{ chatMenu = true \} label: \{[^\n]*\.accessi
 const depth = (s) => [...s.replace(/\/\/[^\n]*|"(?:[^"\\\n]|\\.)*"/g, '')].reduce((d, ch) => d + (ch === '{') - (ch === '}'), 0);
 assert.ok(button > 0 && depth(bar.slice(0, button)) === 2, 'the Chat menu button: in every chat, VoiceOver label "Chat menu"');
 const body = conv.slice(conv.indexOf('var body: some View {'), conv.indexOf('private func endEdit()'));
-assert.doesNotMatch(body, /\.(?:toolbar|toolbarVisibility)\([^)\n]*for: [^)\n]*\.navigationBar|\.navigationBarHidden\(/, 'no modifier hides the top bar and its … button');
+// `.toolbar(.hidden)` with no `for:` hides the top bar too: only the tab bar may be hidden (or a bar made visible).
+const bars = [...body.matchAll(/\.(?:toolbar|toolbarVisibility)\(([^)\n]*)\)/g)].map((m) => m[1]);
+assert.deepEqual(bars.filter((a) => !/^[^,]*, for: \.tabBar$|^\.visible\b/.test(a)), [], 'no modifier hides the top bar and its … button');
+assert.doesNotMatch(body, /\.navigationBarHidden\(/, 'no modifier hides the top bar and its … button');
 assert.match(conv, /\.sheet\(isPresented: \$chatMenu\) \{ chatMenuSheet \}/, 'the button opens the Chat menu');
 const menu = conv.slice(conv.indexOf('private var chatMenuSheet: some View'), conv.indexOf('private func row('));
 const rows = menu.search(/NavigationStack \{\s*List \{\s*if let id = c\.current \{/);
