@@ -1,3 +1,69 @@
+# Error review of 2026-12-07 (branch fix/error-review-20261207, base main f94ccc7b)
+
+Source: Furkan's daily error review task (2026-11-11), goals given by the lead agent. Local commits only: no push, no
+merge into main, no live copy, no DSH restart. Tether code is not changed (a Host-only note in tether/FEATURES.md).
+Scope note of the lead: docs/features.json, README files and llms*.txt are not changed in this branch.
+
+## Objective
+- G1: chat_send refuses merge_main "none" to a chat whose task asked for the merge after review, unless the text has
+  the line "The user withdrew the merge into main." (MERGE_KEEP_REFUSAL, mergeKept).
+- G2: the vault grep line moves from SUBAGENT_LINES to TASK_LINES; three new TASK_LINES (pid-only process stop, no read
+  of a sessions folder, only a plain SELECT on a live database).
+- G3: an `onay` block with "bütün dillerde", "tüm dillerde", "her dilde" or "all languages" that does not name each of
+  the 13 language codes gets an Approve button note (approveAdvice).
+- G4: Assistant news: a full last reply with a finding level (ORTA, YÜKSEK, KRİTİK at a line start or after "**", on a
+  line without "yok") or an Auto review refusal adds ASSISTANT_NEWS_FINDING to the note.
+
+## Decisions
+- G1 reads the chat log (chatTranscript, rolled-back messages left out, a fork's copy of its parent counts), not the
+  task record: the bot drops the chat_new record at the chat's first turn end. Only the fixed merge_main lines count.
+- G3 uses Object.keys(OUTAGE_NOTES) for the 13 codes (scripts/ is not in the npm package); a test checks that they equal
+  DOC_LANGUAGES. The tr lower case is folded (ı → i), so "DILLERDE", "ID" and "HI" match.
+- G4 computes the flag from the full reply at the turn end (delegated task and automation paths), not from the cut line.
+- Diff of code and tests: 114 insertions, 18 deletions (6 files), under the cap of about 150 lines, so G3 and G4 are in.
+
+## Checks (2026-12-07)
+- Red first: assistant.test (missing MERGE_KEEP_REFUSAL export), assistant-task-guards items 3, 4, 13, approve-button
+  (all languages), assistant-pending-ask (finding sentence: false !== true) failed before the code change.
+- Pass: `node test/assistant.test.mjs`, `node test/assistant-pending-ask.test.mjs`, `node test/approve-button.test.mjs`,
+  `node test/ui-lag.test.mjs`, `node test/live-copy-check.test.mjs`, `node test/tether-parity.test.mjs`,
+  `node test/tether-notify-per-mac.test.mjs`, `node scripts/build-locales.mjs --check`,
+  `node scripts/build-docs.mjs --check` (15 files), `git diff --check`.
+- `npm test`: every test before assistant-task-guards in test:all passed; assistant-task-guards fails only at items 4
+  and 10, "docs/features.json quotes the task line" for the three new lines (open step 1). The test is not weakened.
+
+## Last checkpoint
+- Commit edf1db99397d726eb2dd22ebe20db850348f2c66 (code, tests, tether/FEATURES.md note).
+- Last passing test command: `node test/assistant-pending-ask.test.mjs` (and the list in Checks).
+
+## Open steps (docs; not done in this branch by the lead's scope note)
+In docs/features.json, write each inner quote mark as \". Then run `npm run build:readme` and `npm test`.
+1. docs/features.json, feature `assistant`, `llms`: after `Read the code or run the repository's own offline test for
+   that."` insert (this makes assistant-task-guards item 4 pass):
+   `; error review of 2026-12-07: "In the assistant folder and in the memory vault, run grep and glob only in a subfolder, never at the folder root; never read a folder named Gizli or Private.", "Stop a process only by the pid that you saved when you started it (kill <pid>). Never stop a process by its name or a pattern (pkill, killall).", "Never read, list, measure or count files under a sessions folder (~/.dsh/sessions, ~/.codex/sessions, or the .dsh/sessions folder of a test home).", "On a live database, run only a plain SELECT: no SELECT ... INTO, no temporary table, no write."`
+2. Same `llms`, after `without that skill or a skill registry, no refusal. ` insert:
+   `chat_send with merge_main "none" to a chat whose newest user message with a merge_main line has the after_review line (its log; rolled-back messages left out, a fork's copy of its parent counts) is refused (409, MERGE_KEEP_REFUSAL: set "after_review" to keep the merge) unless the text has the line "The user withdrew the merge into main." (error review of 2026-12-07: a follow-up with "none" stopped the merge of a branch chat). `
+3. Same `llms`, the SUBAGENT_LINES part: replace
+   `branch tasks keep the whole line) and the line "In the assistant folder and in the memory vault, run grep and glob only in a subfolder, never at the folder root; never read a folder named Gizli or Private." word for word is refused`
+   with `branch tasks keep the whole line; since the error review of 2026-12-07 the vault line is one of the task lines) word for word is refused`.
+4. Feature `assistant`, `how`, all 13 languages: "seven fixed English lines" becomes "eleven fixed English lines"; in
+   `how.en`, after `read the code or run the repository's own offline test` insert
+   `; in the assistant folder and in the memory vault, run grep and glob only in a subfolder, and never read a folder named Gizli or Private; stop a process only by the pid that it saved at the start, never by a name or a pattern (pkill, killall); never read, list, measure or count files under a sessions folder; on a live database, run only a plain SELECT (no SELECT ... INTO, no temporary table, no write)`
+   and the same text, translated, in the 12 other languages.
+5. README.md (the hand-written Assistant paragraph, outside the generated block) and the same paragraph of each
+   README.<id>.md: after "It checks only the text of that one message, not earlier messages to the same chat." add
+   `Exception: chat_send with merge_main "none" to a chat whose task asked for the merge after review is refused, unless the text has the line "The user withdrew the merge into main."` (translated in each README.<id>.md).
+6. Feature `approveButton`, `llms`: after `each live copy update also gets a release)` insert
+   `, or has "bütün dillerde", "tüm dillerde", "her dilde" or "all languages" (any case, ı folded to i) without each of the 13 language codes (en, zh, tr, es, pt-BR, fr, de, ru, ja, ko, id, vi, hi: the keys of OUTAGE_NOTES, equal to DOC_LANGUAGES) (error review of 2026-12-07: Auto review checks each language by name)`.
+7. Feature `assistantNotify`, `llms`: after `without such an item the note is unchanged` insert
+   `; when the full last reply of a shown finished item (not the cut line) has a finding level ORTA, YÜKSEK or KRİTİK at a line start or after "**", on a line without the word "yok", or "Auto review denied", "Auto review reddetti" or "Auto review refused", the note ends with ASSISTANT_NEWS_FINDING ("This news has a security finding or an Auto review refusal: do not reply with only [quiet]. Write one short line with the finding or the refusal and its reason."), after ASSISTANT_NEWS_APPROVAL when both apply (error review of 2026-12-07)`.
+
+## Not verified
+- The session evidence of the lead (merge_main event, approval and refusal seqs): the session logs are not read.
+- That real dsh logs chat_send and chat_new prompts as user messages that chatTranscript counts (evidence: test fakes
+  and the humanPrompt comment only). No real dsh run and no browser test (test/browser-assistant-steer.mjs) ran.
+- A merge request typed in other words (not the fixed merge_main lines) is not seen by G1 (known limit).
+
 # Error review of 2026-12-01 (branch fix/error-review-20261201, base origin/main aaa76aad)
 
 Source: Furkan's daily task (2026-11-11): "her günün sonunda hangi hataları yaptın ve nasıl önlenebilirdi kalıcı olarak
