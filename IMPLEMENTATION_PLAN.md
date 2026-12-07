@@ -910,6 +910,61 @@ and changes an approval check: expect the second form.
 - P4 F11: in pathHit, `unsure()` after `if (!emptied) { sure = true; return; }` can be `if (fileHint) paths = true;`.
 - JSDoc: correct after F1/F2 (pipe, program word) and F3 (the env -C comment of `backAt`).
 
+## Review 17 rule: a variable, a pipe or a folder change makes a removal step odd (Furkan's decision of 2026-12-07)
+- Approval (Furkan, relayed, not live): "Onaylıyorum: Composer Plus dal kaldırma korumasında değişken, boru ya da cd
+  içeren kaldırma komutu hep onay istesin, llms'teki eski kural cümleleri düzeltilsin, testler, review, yerel commit;
+  …". This chat: this part only, local commits only (no push, merge, live copy or release).
+- The rule (index.js `removalKinds`, `VAR_TEXT`, `DIR_NAMES`, `seen.pipe` of `shellCommands`). A removal step (the
+  simple rule above: rm, rmdir, unlink, trash, rimraf, mv, Remove-Item and their aliases with a target or where a
+  program stands, find -delete, find -exec with a removal program, mv or an archiver, and a program word that cannot be
+  read with an argument) is `odd` when the same command text has:
+  1. a variable or a substitution anywhere: `$NAME`, `${…}`, `$(…)`, `$1`, `$@`, backticks, `%NAME%`, `$env:NAME`,
+     pwsh `@name`; also `$HOME`, `$PWD`, one in single quotes, after a backslash or in a comment (fail closed; the raw
+     text and the commands as the shell reads them are tested);
+  2. a pipe: an unquoted `|` or `|&` (also in a text that bash -c reads); `||` and `>|` are no pipe;
+  3. a folder change: cd, pushd, popd, chdir, Set-Location, sl, Push-Location, Pop-Location where a program stands
+     (also after builtin or command, and after the removal).
+  The rest of the simple rule stays. Review 16's `lastAt`/`backAt` is deleted (F3).
+- Round 17 findings: F1 fixed (find -exec with a program word that cannot be read; fd with a removal program, a shell,
+  a wrapper or a program word that cannot be read after -x/-X/--exec/--exec-batch, also --exec=rm and -xrm: odd);
+  F2 fixed (pipe rule); F3 fixed (backAt deleted, and each cd makes the step odd); F4 fixed (one scan from the first fd,
+  timing rows); F5 fixed (`endsWith` instead of /[<>]$/ at each "("; timing rows of 10 000-70 000 characters); F6 kept
+  fail closed (now required by the rule: the program word is a variable); F7: -Path:dist and -LiteralPath:dist are read
+  as targets (fixed), -Confirm:$false stays odd ($false is a variable: known limit); F8 fixed (not verified with a real
+  fd: fd is not installed here); F9: rm --help and mv --version before the first target pass (fixed), case patterns
+  (`case $c in mv|rm)`) and [[ … =~ (rm|mv) ]] stay odd (a variable and a pipe), gzip "$LOG" outside a worktree stays
+  odd (open, P3); F10 rows added (R17 in test/removal-guard.test.mjs); F11 fixed.
+- Known limits (new false denies; each needs an approval that names both kinds; from the R17_ODD rows of
+  test/removal-guard.test.mjs, which passed or named one kind before):
+  1. `$HOME`, `${HOME}`, `$PWD`, `$(pwd)` in a removal step: rm -rf "$HOME/Library/Caches/x", rm -rf "$PWD/build",
+     rm -rf "$(pwd)/dist", pwsh Remove-Item … $HOME/x or $env:HOME/x. Safe form: rm -rf ~/Library/Caches/x, rm -rf
+     build, ~+/build.
+  2. A variable elsewhere in the same text: "$NODE" build.mjs && rm -rf dist, env PATH=$PATH:/opt/x npm run build &&
+     rm -rf dist, sudo -u "$USER" npm ci && rm -rf build, source "$HOME/.nvm/nvm.sh" && rm -rf node_modules, rm -rf
+     dist/* && echo "$(pwd)", mv build/x "$OUT", echo '$X'; rm -rf build, npm test; echo $?; rm -rf build, date
+     +%Y%m%d && rm -rf build (%Y% looks like %NAME%), Remove-Item … -Confirm:$false. Safe form: the removal as its own
+     command with literal paths.
+  3. A pipe: rm -rf build | cat, a removal step with npm test 2>&1 | tee log, Get-Item x | Remove-Item, case $c in
+     mv|rm). Safe form: separate commands.
+  4. A folder change: cd build && rm -rf out, (cd build && rm -rf out), cd "$HOME/x" && rm -rf build, Set-Location
+     build; Remove-Item -Recurse out, rm -rf build; cd /var. Safe form: a path from the chat's folder (rm -rf
+     build/out) or the call's workdir.
+  5. A program word that cannot be read with an argument, also with no removal word: "$NODE" build.mjs, "$RM" -rf
+     build, $CC -o out main.c, "$JAVA_HOME/bin/java" -jar x.jar. Safe form: a literal program name (node build.mjs).
+  6. fd -x/-X with a shell or a wrapper (fd -e md -x sh -c 'wc -l {}'). Safe form: find … -exec with a program that
+     removes nothing.
+- Not changed (open, outside Furkan's list): env -C, sudo -D, git -C and find -execdir are no folder change for this
+  rule (they stay cd places of the path reading). The refusal text (`removalRefusal`) names "a pipe into a shell" but
+  not a pipe or a cd: a new user-facing sentence needs its own approval.
+- llms: the assistant entry's `llms` in docs/features.json (English only) has the corrected sentences (a)-(d) above;
+  llms.txt from `npm run build:readme`; no other language text. Tether: no copy of this guard (not touched).
+- Checks (2026-12-07 17:4x-18:0x): `node --check index.js` ok; `node test/removal-guard.test.mjs` exit 0 (slowest
+  timing row 111.6 ms, limit 200 ms); `node scripts/build-docs.mjs --check` ok. `npm test` exit 1 at
+  test/tether-assistant-tab.test.mjs (the first red command; it stops test:all). Each of the 181 test:all commands
+  alone: 178 pass; tether-assistant-tab and tether-notify-per-mac fail (pre-existing, red on the merge base 00bc2ddc,
+  fixed by another chat on main); removal-guard failed only with HOME inside this worktree (its fixtures are then below
+  the chat's own worktree) and passes with HOME in ~/Library/Caches (as `npm test` gives it).
+
 ## Last checkpoint (2026-12-07 13:3x, review round 17 not fixed; about 150 tool calls: the chat stops here)
 - HEAD: 6316aaa5 (merge of origin/main 00bc2ddc) + this plan commit; bc5468c9 has the simple rule. Branch not pushed.
 - Last passing test command: `npm test` exit 0 at 12:08 on bc5468c9 (before the merge). After the merge, 179 of 181

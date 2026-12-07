@@ -526,14 +526,70 @@ const NOW_ODD = new Set(['find -H ../../.worktrees -exec rm -rf {} +', 'find ../
   'find . -name "*.o" -execdir rm {} \\;', '$GIT $SUB -d x', 'find . -maxdepth 1 -name .git -exec rm -f {} \\;', "find . -name '*.tmp' -exec rm -f {} + -o -exec rm -f {} +",
   "find . -name '*.tmp' -delete -o -exec rm -f {} \\;", `cd ${full} && cd /var && rm -rf ~-/.git`, 'cd "$REPO" && rm -rf build', 'rm -rf "$(git rev-parse --show-toplevel)/build"',
   'cd "$X" && cd build && rm -rf out', 'rm -rf "$OUT/build"', 'rm -rf ~-/build', 'rm -rf "$OUT"/*.log']);
+// Review 17 (Furkan's decision, 2026-12-07): a removal step in a text with a variable or a substitution, a pipe or a
+// folder change (cd, pushd, popd, chdir, Set-Location, sl) is odd, also with definite targets ("$PWD", $HOME, a "$NODE"
+// program word). These rows passed or named one kind before; the safe forms are in IMPLEMENTATION_PLAN.md.
+const R17_ODD = new Set(['cd .. && rm -rf fix-y', 'cd ../.. && rm -rf .worktrees/fix-y', `yes | rm -rf ${Y}`, `rm -rf ${Y} | cat`, '( cd ../.. && rm -rf .worktrees/fix-y )',
+  `echo $(rm -rf ${Y})`, `X="$(rm -rf ${Y})"`, `echo \`rm -rf ${Y}\``, `echo "$(sudo rm -rf ${Y})"`, 'cd src; cd lib; env -C /var/x true; cd ../../..; rm -rf fix-x',
+  'cd src; cd lib; sudo -D /var/x true; cd ../../..; rm -rf fix-x', 'cd ~"/../.." && rm -rf fix-y', 'rm -rf dist/* && echo "$(pwd)"', 'rm -rf dist && cd "$OUT" && ls',
+  'env -S "rm -rf build" && cd "$OUT" && ls', 'mv build/x "$OUT"', 'rm -rf build | cat', '(cd build && rm -rf out)', 'echo "$(rm -rf build)"',
+  'rm -rf $HOME/Library/Caches/foo', 'rm -rf "$HOME/Library/Caches/foo"', 'rm -rf ${HOME}/Library/Caches/foo', 'cd "$HOME/x" && rm -rf build',
+  "# it's\nrm -rf $HOME/Library/Caches/foo", "bash -c 'rm -rf $HOME/Library/Caches/foo'", "cat <<EOF\nit's done\nEOF\nrm -rf $HOME/Library/Caches/foo",
+  'rm -rf "$HOME/Library/Caches/x"', 'rm -rf "$PWD/build"', 'rm -rf "$(pwd)/dist"', ...R15_NORMAL.slice(0, 5), 'cd fix-x fix-y && rm -rf .',
+  'Set-Location -ErrorAction Stop ..; Remove-Item -Recurse fix-x', 'Set-Location -Path:..; Remove-Item -Recurse fix-x', 'Set-Location -ErrorAction Stop build; Remove-Item -Recurse out',
+  `cd ${full} && rm -rf ~+/.git`, 'rm -rf "$PWD"', 'rm -rf "$(pwd)"', 'rm -rf ${PWD}', 'rm -rf "$PWD/.."', `Remove-Item -Recurse -Force $HOME/${fullRel}`,
+  `Remove-Item -Recurse -Force $env:HOME/${fullRel}`, 'HOME=/x npm test; rm -rf "$PWD"', '"$NODE" build.mjs', `cd "$X" && cd ~ && rm -rf ${fullRel}`,
+  `cd "$X"; cd ${homedir()}; rm -rf ${fullRel}`, '"$RM" -rf build']);
+const flip = new Set([...NOW_ODD, ...R17_ODD]);
 const found = new Set();
-for (const list of [WORKTREE, NORMAL, FIND_GIT, BOTH, LIMITS]) {
-  const odd = list.filter((c) => NOW_ODD.has(c));
-  for (const c of odd) found.add(c);
-  ODD.push(...odd); list.splice(0, list.length, ...list.filter((c) => !NOW_ODD.has(c)));
+for (const [lists, to] of [[[WORKTREE, NORMAL, FIND_GIT, BOTH, LIMITS], ODD], [[PWSH_WORKTREE, PWSH_NORMAL], PWSH_OVER_DENY]]) {
+  for (const list of lists) {
+    const odd = list.filter((c) => flip.has(c));
+    for (const c of odd) found.add(c);
+    to.push(...odd); list.splice(0, list.length, ...list.filter((c) => !flip.has(c)));
+  }
 }
-for (const row of [...R14, ...R15, ...R16]) if (NOW_ODD.has(row[0])) { row[2] = 'odd'; found.add(row[0]); }
-assert.equal(found.size, NOW_ODD.size, 'each NOW_ODD row is in a list');
+for (const row of [...R14, ...R15, ...R16]) if (flip.has(row[0])) { row[2] = 'odd'; found.add(row[0]); }
+assert.equal(found.size, flip.size, 'each NOW_ODD and R17_ODD row is in a list');
+// Review-guard round 17 (F1-F9) and each part of the review 17 rule. [command, cwd, result, pwsh]
+const R17 = [
+  // F1, F8: find or fd runs a program word that cannot be read, or fd runs a removal program (--exec=, -xrm, fdfind).
+  ['find . -maxdepth 1 -name .git -exec "$RM" -f {} \\;', own, 'odd'], [`find ${full} -maxdepth 1 -name .git -exec "$RM" -rf {} +`, away, 'odd'],
+  [`find ${full} -maxdepth 1 -name .git -exec "\${RM:-rm}" -rf {} +`, away, 'odd'], [`fd -H . ${full} -X "$RM" -rf`, away, 'odd'], [`fd -H . ${full} --exec=rm -rf`, away, 'odd'],
+  [`fd -H . ${full} -xrm -rf`, away, 'odd'], [`fd -H . ${full} --exec-batch rm -rf`, away, 'odd'], [`fdfind -H . ${full} -X rm -rf`, away, 'odd'],
+  [`fd -H . ${full} -x sh -c 'echo {}'`, away, 'odd'], ['fd -e md -x wc -l', own, 'none'], ['fd -e md', own, 'none'],
+  // F2: a pwsh pipe into Remove-Item with a parameter value.
+  [`Get-Item ${full} | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue`, away, 'odd', true], [`Get-Item ${full} | ri -Recurse -Force -ea 0`, away, 'odd', true],
+  [`Get-ChildItem ${full} -Force -Filter .git | Remove-Item -Recurse -Force`, away, 'odd', true],
+  // F3: a later cd in a subshell, after ||, after popd or in another program does not make a cd place definite again.
+  ...['cd "$X"; (cd /); rm -rf proj', 'cd "$X" || cd /; rm -rf proj', 'pushd "$X"; popd; rm -rf proj', 'cd "$X"; env -C / true; rm -rf proj',
+    'cd "$X"; sudo -D / true; rm -rf proj', 'cd "$X"; bash -c "cd /"; rm -rf proj'].map((c) => [c, own, 'odd']),
+  // F6: a program word that cannot be read, with an argument.
+  ...['"$NODE" build.mjs "$OUT"', '$CC -o "$OUT" main.c', 'echo build | xargs "$RM" -rf'].map((c) => [c, own, 'odd']),
+  // The rule with definite targets: a variable or a substitution anywhere in the text (also in a quote or a comment: fail
+  // closed), a pipe ("|", "|&", also in a text that bash -c reads) or a folder change (also after the removal).
+  ...['echo $X; rm -rf build', 'echo ${X}; rm -rf build', 'echo $(date); rm -rf build', 'echo `date`; rm -rf build', 'rm -rf build "$1"', 'rm -rf build $@',
+    'echo %TEMP% && rm -rf build', "echo '$X'; rm -rf build", 'rm -rf build # $X', 'mv a.txt "$OUT"/', 'rm -rf build && "$NODE" x.mjs',
+    'ls | rm -rf build', 'rm -rf build |& cat', 'rm -rf build 2>&1 | tee log', "bash -c 'ls | cat'; rm -rf build",
+    'cd /var && rm -rf build', 'cd && rm -rf build', 'pushd /var && rm -rf build', 'popd && rm -rf build', 'chdir /var && rm -rf build', 'builtin cd /var; rm -rf build',
+    'command cd /var; rm -rf build', 'rm -rf build; cd /var', 'find . -name "*.tmp" -delete; cd ..', 'rmdir "$D"', 'unlink "$F"', 'trash "$F"', 'npx rimraf "$D"'].map((c) => [c, own, 'odd']),
+  ...['$env:X; Remove-Item -Recurse build', 'Remove-Item -Recurse build @params', 'Remove-Item -Recurse build -Confirm:$false', 'Set-Location /var; Remove-Item -Recurse build',
+    'sl /var; ri -r build', 'Push-Location /var; Remove-Item -Recurse build', 'Pop-Location; Remove-Item -Recurse build', 'Get-Item build | Remove-Item -Recurse',
+    'cd /var; Remove-Item -Recurse build', 'Move-Item a.txt $env:TEMP', '& $RM -Recurse build'].map((c) => [c, own, 'odd', true]),
+  // Definite targets without these parts still pass (and the parts without a removal step).
+  ...['rm -rf build', 'rm -rf ~/Library/Caches/foo', 'rm -f notes.md', 'rm notes.md', "find . -name '*.tmp' -delete", 'cp a trash', 'find . -name "*.txt" -exec mv {} {}.bak \\;',
+    'find . -name "*.log" -exec gzip {} +', 'rm -rf build && npm test', 'npm test || rm -rf build', 'rm -rf build >| out.log', 'cd /var && ls', 'ls | grep x', 'echo $HOME',
+    'rm --help', 'mv --version', 'git status', 'npm test'].map((c) => [c, own, 'none']),
+  // F9: --help before the first target removes nothing; after "--" or after a target (BSD rm) it is a target.
+  ['rm -rf --help ../../.worktrees/fix-y', own, 'none'], ['rm -rf ../../.worktrees/fix-y --help', own, 'worktree'], ['rm -rf -- --help ../../.worktrees/fix-y', own, 'worktree'],
+  ...['Remove-Item -Path:dist -Recurse', 'Remove-Item -LiteralPath:dist -Recurse', 'Remove-Item -Recurse -Force dist', 'Set-Location /var; Get-ChildItem', '$x = 1; Write-Output $x',
+    '$LASTEXITCODE -ne 0', 'Get-ChildItem | Select-Object Name'].map((c) => [c, own, 'none', true]),
+  ['Remove-Item -Path:../../.worktrees/fix-y -Recurse', own, 'worktree', true]];
+await check('removalKinds: review 17 (a variable, a pipe or a folder change makes a removal step odd)', async () => {
+  const wrong = [];
+  for (const [c, cwd, want, pwsh = false] of R17) { const got = kindsOf(c, cwd, pwsh); if (got !== want) wrong.push(`${JSON.stringify(c)} (${cwd})${pwsh ? ' (pwsh)' : ''}: ${got}, want ${want}`); }
+  assert.equal(wrong.length, 0, `${wrong.length} wrong rows: ${wrong.join(' | ')}`);
+});
 
 await check('removalKinds: every command kind is found, normal commands pass', async () => {
   assert.equal(typeof host.removalKinds, 'function', 'index.js exports removalKinds');
@@ -556,8 +612,10 @@ await check('removalKinds: every command kind is found, normal commands pass', a
   assert.equal(kindsOf('rm -rf "$TMP/x"', join(homedir(), 'no-such-project')), 'odd', 'the simple rule: an unread path outside a worktree too');
   // Review-guard round 1: from the repository root, a folder above it removes its .git (branches) and its worktrees.
   // (The test folder has a dot name in the home folder, so "cd .. && rm -rf .c*" matches it and "*" does not.)
-  for (const c of ['rm -rf ..', `rm -rf ${dirname(full)}`, 'rm -rf ~', 'rm -rf .git', 'rm -rf .g*', 'cd .. && rm -rf .c*', 'cd .. && rm -rf .[c]*', 'mv .git /var/x'])
+  for (const c of ['rm -rf ..', `rm -rf ${dirname(full)}`, 'rm -rf ~', 'rm -rf .git', 'rm -rf .g*', 'rm -rf ../.c*', 'rm -rf ../.[c]*', 'mv .git /var/x'])
     assert.equal(kindsOf(c, full), 'branch+worktree', `from the repository root: ${c}`);
+  // Review 17: with a cd, the removal step is odd.
+  for (const c of ['cd .. && rm -rf .c*', 'cd .. && rm -rf .[c]*']) assert.equal(kindsOf(c, full), 'odd', `review 17, a cd: ${c}`);
   // Review 14: the home folder (`repo`'s parent) holds `full` one level down, a folder with a .git folder: both kinds.
   for (const c of ['rm -rf ..', `rm -rf ${dirname(repo)}`]) assert.equal(kindsOf(c, repo), 'branch+worktree', `the folder above, with a repository below it: ${c}`);
   assert.equal(kindsOf(`rm -rf ${repo}`, full), 'worktree', 'a folder with .worktrees and no .git');
@@ -586,22 +644,17 @@ await check('removalKinds: every command kind is found, normal commands pass', a
   // HOME in the text other than as $HOME moves ~ and $HOME (HOME=x; read HOME; ${HOME:=x}).
   for (const c of ['HOME=../../.worktrees; rm -rf $HOME/fix-y', 'read HOME; rm -rf "$HOME"/fix-y', 'rm -rf ${HOME:=../../.worktrees}/fix-y'])
     assert.equal(kindsOf(c), 'odd', `round 12 HOME: ${c}`);
-  assert.equal(kindsOf(`rm -rf $HOME/${relative(homedir(), own)}`), 'worktree', 'round 12: $HOME is the home folder');
-  // $HOME is ~ also in double quotes; in single quotes or after a backslash it is a folder name (not read). Review 13:
-  // each word is read alone, so a '$HOME' in another command does not change this one.
-  for (const c of ['rm -rf "$HOME"/Library/Caches/foo', 'rm -rf "${HOME}/Library/Caches/foo"', `echo '$HOME'; rm -rf $HOME/Library/Caches/foo`])
-    assert.equal(kindsOf(c), 'none', `round 12 $HOME: ${c}`);
-  for (const c of ["rm -rf '$HOME'/Library/Caches/foo", 'rm -rf \\$HOME/Library/Caches/foo', 'rm -rf $HOMEDIR/Library/Caches/foo'])
-    assert.notEqual(kindsOf(c), 'none', `round 12 literal $HOME: ${c}`);
-  // Review-guard round 13: $HOME is read per word as the shell reads it (a comment, a here-document, bash -c, eval, a
-  // '$HOME' in another word), also from a folder that is no worktree.
+  // Review 17: $HOME is a variable, so a removal step with it is odd (the round 12 and 13 rows read it as ~: worktree,
+  // none or both kinds). ~ is the safe form (rm -rf ~/Library/Caches/foo: none).
   const relRepo = relative(homedir(), repo);
-  for (const c of [`# clean up, it's done\nrm -rf $HOME/${relRepo}`, `cat <<EOF\nit's done\nEOF\nrm -rf $HOME/${relRepo}`, `bash -c 'rm -rf $HOME/${relRepo}'`,
-    `eval 'rm -rf $HOME/${relRepo}'`, `echo '$HOME'; rm -rf $HOME/${relRepo}`, `rm -rf "$HOME"/x; rm -rf $HOME/${relRepo}`,
-    `echo '$HOMEDIR'; rm -rf $HOME/${relRepo}`, `rm -rf "\${HOME}/${relRepo}"`]) assert.equal(kindsOf(c, plain), 'worktree', `round 13 $HOME outside a worktree: ${c}`);
-  // From the repository root or a folder below it, $HOME is above the repository.
-  for (const [c, cwd] of [["bash -c 'rm -rf $HOME'", full], [`# it's old\nrm -rf $HOME/${relative(homedir(), full)}`, join(full, 'src')]])
-    assert.equal(kindsOf(c, cwd), 'branch+worktree', `round 13 $HOME above the repository: ${c}`);
+  for (const [c, cwd] of [[`rm -rf $HOME/${relative(homedir(), own)}`, own], ['rm -rf "$HOME"/Library/Caches/foo', own], ['rm -rf "${HOME}/Library/Caches/foo"', own],
+    [`echo '$HOME'; rm -rf $HOME/Library/Caches/foo`, own], ["rm -rf '$HOME'/Library/Caches/foo", own], ['rm -rf \\$HOME/Library/Caches/foo', own],
+    ['rm -rf $HOMEDIR/Library/Caches/foo', own], [`# clean up, it's done\nrm -rf $HOME/${relRepo}`, plain], [`cat <<EOF\nit's done\nEOF\nrm -rf $HOME/${relRepo}`, plain],
+    [`bash -c 'rm -rf $HOME/${relRepo}'`, plain], [`eval 'rm -rf $HOME/${relRepo}'`, plain], [`echo '$HOMEDIR'; rm -rf $HOME/${relRepo}`, plain],
+    [`rm -rf "\${HOME}/${relRepo}"`, plain], ["bash -c 'rm -rf $HOME'", full], [`# it's old\nrm -rf $HOME/${relative(homedir(), full)}`, join(full, 'src')]])
+    assert.equal(kindsOf(c, cwd), 'odd', `review 17 $HOME: ${c}`);
+  for (const c of ['rm -rf ~/Library/Caches/foo', `echo '$HOME'`, 'echo "$HOME"']) assert.equal(kindsOf(c), 'none', `review 17, the safe form: ${c}`);
+  assert.equal(kindsOf(`rm -rf ~/${relRepo}`, plain), 'worktree', 'review 17: ~ is the home folder');
   // A $HOME that the shell does not expand is a folder name with "$": the simple rule cannot read it (odd, a known false
   // deny); $HOMEDIR is a variable. In a quoted here-document it is data.
   for (const c of [`rm -rf '$HOME'/${relRepo}`, `rm -rf \\$HOME/${relRepo}`, `rm -rf $HOMEDIR/${relRepo}`, `rm -rf "$HOME"/x; rm -rf '$HOME'/y`])
@@ -638,7 +691,9 @@ await check('removalKinds stays fast: 100 000 characters under 200 ms', async ()
     // Review-guard round 14: $'…' words, $PWD and ~+ paths, -execdir texts, a pipe into a shell.
     "$'rm' -rf x ", 'rm -rf "$PWD"/x ~+/y ', "find . -execdir sh -c 'rm -rf ../x' \\; ", "echo 'rm x' | sh; ", 'rm -rf "$(git rev-parse --show-toplevel)/x" ',
     // Review-guard round 16: glob groups, pwsh values in "(", variables as programs, cd places after an unread one.
-    'rm -rf ~/@(a) ', 'Remove-Item @("x") ', '$C "$D" -c ', 'cd "$X"; cd ~; rm -rf y; ']) {
+    'rm -rf ~/@(a) ', 'Remove-Item @("x") ', '$C "$D" -c ', 'cd "$X"; cd ~; rm -rf y; ',
+    // Review-guard round 17 (F4, F5): many fd words before rm, fd -x options, long words before a glob group.
+    'fd ', 'fd -x rm ', 'fd --exec=a ', `echo ${'a'.repeat(10000)}(x)`, `echo ${'a'.repeat(30000)}(x)`, `echo ${'a'.repeat(70000)}(x)`, 'a(x)', '| rm -rf x ']) {
     const text = unit.repeat(Math.ceil(100000 / unit.length)).slice(0, 100000);
     const times = [];
     for (let i = 0; i < 3; i++) { const t = performance.now(); host.removalKinds(text, false, own); times.push(performance.now() - t); }
@@ -651,7 +706,7 @@ await check('removalKinds stays fast: 100 000 characters under 200 ms', async ()
     `find . ${'-exec '.repeat(16000)}`, `find . ${'-exec sudo -n '.repeat(7000)}`, `${'sudo -n '.repeat(12000)}rm -rf x`, `${'env -C a '.repeat(10000)}ls`,
     // Many glob program words (each a different name), a long glob program word, many find -exec with a glob program.
     Array.from({ length: 12000 }, (_, i) => `x${i}*; `).join(''), `${'*a'.repeat(50000)}`, `find . ${'-exec r? '.repeat(12000)}`,
-    `${'flock '.repeat(16000)}rm -rf x`]) {
+    `${'flock '.repeat(16000)}rm -rf x`, `${'fd '.repeat(33330)}rm x`]) {
     const t = performance.now(); host.removalKinds(c, false, own); const ms = performance.now() - t;
     assert.ok(ms < 200, `${c}: ${ms.toFixed(1)} ms`);
     if (ms > slow[1]) slow = [`${JSON.stringify(c.slice(0, 30))}… (${c.length} characters)`, ms];
