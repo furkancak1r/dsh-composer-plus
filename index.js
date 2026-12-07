@@ -5597,7 +5597,9 @@ export function shellCommands(text, pwsh = false, depth = 0, hereText = false, s
     // in $(, <(, >(, a name() function, an array x=(…) or a keyword at a command start (if(…), !(…)); in pwsh also a "("
     // or "@(" argument after the command word. Its text is read as commands; the word gets GROUP_MARK (it cannot be read).
     // Not inside $(( … )): a*(b+1) is arithmetic there.
-    if (c === '(' && seen !== undefined && group !== 'arith' && (has ? !word.endsWith('<') && !word.endsWith('>') && text[i + 1] !== ')' && !/^[A-Za-z_]\w*(?:\[[^\]]*\])?\+?=$/.test(word) && !(words.length === 0 && GROUP_KEYWORDS.test(word))
+    // ponytail: review 18 (G4), the assignment test reads at most 256 characters of the word (one long word with many
+    // groups was quadratic). A longer assignment x=(…) counts as a glob group: its text is read as commands (fail closed).
+    if (c === '(' && seen !== undefined && group !== 'arith' && (has ? !word.endsWith('<') && !word.endsWith('>') && text[i + 1] !== ')' && !(word.length <= 256 && /^[A-Za-z_]\w*(?:\[[^\]]*\])?\+?=$/.test(word)) && !(words.length === 0 && GROUP_KEYWORDS.test(word))
       : pwsh && words.length > 0 && !GROUP_KEYWORDS.test(words[words.length - 1]))) { open(')', true); continue; }
     if (c === '(') { endCommand(); parens += 1; continue; }
     if (c === ')') { if (parens > 0) { parens -= 1; endCommand(); } else if (close === ')') shut(); else endCommand(); continue; }
@@ -5717,11 +5719,14 @@ const REMOVAL_HINT = /branch|worktree|push|send-pack|update-ref|refs|merge|delet
 const CD_NAMES = new Set(['cd', 'pushd', 'chdir', 'set-location', 'sl', 'push-location']);
 // Review 17 (Furkan's decision, 2026-12-07): a removal step is ambiguous (odd) in a text with a variable or a
 // substitution ($NAME, ${…}, $(…), $1, $@, `…`, %NAME%, pwsh $env:NAME), a pipe (seen.pipe) or a folder change (a
-// DIR_NAMES word). Linear: one start class per position.
-const VAR_TEXT = /\$[\w{(@*#?!$-]|`|%[A-Za-z_]\w*%/;
+// DIR_NAMES word). Linear: one start class per position. Review 18 (G6): also cmd's delayed expansion !NAME!.
+const VAR_TEXT = /\$[\w{(@*#?!$-]|`|%[A-Za-z_]\w*%|![A-Za-z_]\w*!/;
 const DIR_NAMES = new Set([...CD_NAMES, 'popd', 'pop-location']);
+// Review 18 (G2, G3, G8): a folder change name as a word anywhere in the text (a trap or here-string text, cmd and pwsh
+// cd.. and cd\, & (Get-Command Set-Location)). Fail closed; linear.
+const DIR_TEXT = /(?:^|[\s;&|(){}`'"\\@,=])(?:(?:cd|chdir|pushd|popd|sl|set-location|push-location|pop-location)(?![\w.-])|cd(?:\.\.|\\))/i;
 // A pwsh word after a variable that makes an expression, not a call: an assignment or an operator (about_Operators).
-const PS_EXPR = /^(?:[-+*/%]?=|in|-[ci]?(?:eq|ne|gt|ge|lt|le|(?:not)?(?:like|match|contains|in)|replace|split|join|is|isnot|as|and|or|xor|not|band|bor|bxor|shl|shr|f))$/i;
+const PS_EXPR = /^(?:[-+*/%]?=|[-+*/%]|\?\??|\.\.|in|-[ci]?(?:eq|ne|gt|ge|lt|le|(?:not)?(?:like|match|contains|in)|replace|split|join|is|isnot|as|and|or|xor|not|band|bor|bxor|shl|shr|f))$/i;
 // Review 13: also the GNU tools of Homebrew on macOS (grm, gmv, grmdir, gunlink, gfind; gxargs is in WRAP_OPTS).
 const RM_NAMES = new Set(['rm', 'unlink', 'rimraf', 'trash', 'mv', 'rmdir', 'remove-item', 'ri', 'rd', 'del', 'erase', 'move-item', 'mi', 'rename-item', 'rni', 'find',
   'grm', 'gunlink', 'gmv', 'grmdir', 'gfind']);
@@ -6776,9 +6781,11 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
       // Review 17 (F7): in pwsh the value of -Name:value is a target too (-Path:dist, -LiteralPath:dist; fail closed).
       let args = isFind ? fparts.starts : rest.flatMap((w) => (!w.startsWith('-') ? [w] : pwsh && /^-[a-z]+:./is.test(w) ? [w.slice(w.indexOf(':') + 1)] : []));
       // Review 17 (F9): --help or --version before the first target and "--" prints a text and removes nothing (GNU), or
-      // is an option that BSD rm and mv refuse before they remove anything.
+      // is an option that BSD rm and mv refuse before they remove anything. Review 18 (G1): for a move only as its first
+      // word (mv -t --help x moves x into the folder --help). The step still counts for the rule below (ls | xargs rm --help).
       const lead = rest.findIndex((w) => !w.startsWith('-') || w === '--');
-      if (!pwsh && !isFind && (lead < 0 ? rest : rest.slice(0, lead)).some((w) => w === '--help' || w === '--version')) continue;
+      const info2 = (w) => w === '--help' || w === '--version';
+      if (!pwsh && !isFind && (MOVE_NAMES.has(names[r]) ? info2(rest[0]) : (lead < 0 ? rest : rest.slice(0, lead)).some(info2))) { step = true; continue; }
       // A move removes its sources only; its destination gets a file, so it counts like a cp target (a ref file below
       // .git): mv build/x . passes. An option that moveParts does not know keeps every path a source.
       // mv is /bin/mv also in pwsh on macOS and Linux (Move-Item on Windows): its Unix options first.
@@ -6828,7 +6835,7 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
   // (VAR_TEXT, in the text or in the commands as the shell reads them: eval 'echo $'X; also one in '…' or after an escape:
   // fail closed), a pipe or a folder change (DIR_NAMES) is ambiguous.
   // pwsh @name (splatting) is a variable too.
-  if (step && (seen.pipe === true || dirs || VAR_TEXT.test(command) || VAR_TEXT.test(shellText) || (pwsh && /(?:^|[\s,;(])@[A-Za-z_?]/.test(command)))) sure = true;
+  if (step && (seen.pipe === true || dirs || DIR_TEXT.test(command) || DIR_TEXT.test(shellText) || VAR_TEXT.test(command) || VAR_TEXT.test(shellText) || (pwsh && /(?:^|[\s,;(])@[A-Za-z_?]/.test(command)))) sure = true;
   out.odd = sure || seen.over === true || (seen.odd && (hint || (seen.text === true && (RM_TEXT.test(command) || RM_TEXT.test(shellText))))) || (paths && (own !== undefined || hint));
   return out;
 }

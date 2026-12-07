@@ -584,7 +584,22 @@ const R17 = [
   ['rm -rf --help ../../.worktrees/fix-y', own, 'none'], ['rm -rf ../../.worktrees/fix-y --help', own, 'worktree'], ['rm -rf -- --help ../../.worktrees/fix-y', own, 'worktree'],
   ...['Remove-Item -Path:dist -Recurse', 'Remove-Item -LiteralPath:dist -Recurse', 'Remove-Item -Recurse -Force dist', 'Set-Location /var; Get-ChildItem', '$x = 1; Write-Output $x',
     '$LASTEXITCODE -ne 0', 'Get-ChildItem | Select-Object Name'].map((c) => [c, own, 'none', true]),
-  ['Remove-Item -Path:../../.worktrees/fix-y -Recurse', own, 'worktree', true]];
+  ['Remove-Item -Path:../../.worktrees/fix-y -Recurse', own, 'worktree', true],
+  // Review 18 (G1): --help as the value of a mv option is the destination folder; mv --help alone moves nothing.
+  ...['mv -t --help ../fix-y', 'gmv -t --help ../fix-y', 'mv --target-directory --help ../fix-y', 'mv -S --help ../../.worktrees/fix-y /var/y', 'mv -bS --help ../fix-y /var/y',
+    'sudo mv -t --help ../fix-y', 'mv -t --version ../fix-y'].map((c) => [c, own, 'worktree']),
+  ['mv --help ../fix-y', own, 'none'], ['ls | xargs mv -t --help', own, 'odd'], ['ls | xargs rm --help', own, 'odd'],
+  // G2, G3, G8: a folder change in a trap, here-string or cmd text, cmd and pwsh cd.. and cd\, a command object.
+  ...['trap "cd .." DEBUG; rm -rf fix-y', 'trap -- "pushd .." DEBUG; rmdir fix-y', 'trap "cd .." ERR; false; rm -rf fix-y', '. /dev/stdin <<< "cd .."; rm -rf fix-y',
+    'source /dev/stdin <<< "cd .."; rm -rf fix-y', 'cmd /c "cd.. && rd /s /q fix-y"'].map((c) => [c, own, 'odd']),
+  ...['cd..; Remove-Item -Recurse fix-y', 'cd..; rm -r fix-y', 'cd\\; ri -r Users', 'cmd /c "cd.. && rd /s /q fix-y"', '& (Get-Command Set-Location) ..; Remove-Item -Recurse fix-y',
+    // G6: cmd's delayed expansion !NAME!.
+    'cmd /v:on /c "set X=..\\fix-y&& rd /s /q !X!"'].map((c) => [c, own, 'odd', true]),
+  // G7: a pwsh expression after a variable is no removal step; a word that only has "cd" in it is no folder change.
+  ...['$a + 1', '$i * 2', '$x ?? "d"', '$r = $a - 1', '1..3 | % { $_ }'].map((c) => [c, own, 'none', true]),
+  ...['rm -rf ./cd-tools', 'rm -rf src/cd', 'rm -rf abcd'].map((c) => [c, own, 'none']),
+  // Known limits 7 and 8 of the plan (false denies, fail closed): a pwsh backtick, a folder change word as data.
+  ['Write-Host "done`n"; Remove-Item -Recurse build', own, 'odd', true], ...['echo "cd .." && rm -rf build', 'git commit -m "fix cd"; rm -rf build'].map((c) => [c, own, 'odd'])];
 await check('removalKinds: review 17 (a variable, a pipe or a folder change makes a removal step odd)', async () => {
   const wrong = [];
   for (const [c, cwd, want, pwsh = false] of R17) { const got = kindsOf(c, cwd, pwsh); if (got !== want) wrong.push(`${JSON.stringify(c)} (${cwd})${pwsh ? ' (pwsh)' : ''}: ${got}, want ${want}`); }
@@ -706,7 +721,9 @@ await check('removalKinds stays fast: 100 000 characters under 200 ms', async ()
     `find . ${'-exec '.repeat(16000)}`, `find . ${'-exec sudo -n '.repeat(7000)}`, `${'sudo -n '.repeat(12000)}rm -rf x`, `${'env -C a '.repeat(10000)}ls`,
     // Many glob program words (each a different name), a long glob program word, many find -exec with a glob program.
     Array.from({ length: 12000 }, (_, i) => `x${i}*; `).join(''), `${'*a'.repeat(50000)}`, `find . ${'-exec r? '.repeat(12000)}`,
-    `${'flock '.repeat(16000)}rm -rf x`, `${'fd '.repeat(33330)}rm x`]) {
+    `${'flock '.repeat(16000)}rm -rf x`, `${'fd '.repeat(33330)}rm x`,
+    // Review-guard round 18 (G4): one long word with many glob groups (the assignment test read the whole word each time).
+    `echo ${'a'.repeat(50000)}${'(x)'.repeat(16665)}`, `x=${'a'.repeat(50000)}${'(x)'.repeat(16665)}`]) {
     const t = performance.now(); host.removalKinds(c, false, own); const ms = performance.now() - t;
     assert.ok(ms < 200, `${c}: ${ms.toFixed(1)} ms`);
     if (ms > slow[1]) slow = [`${JSON.stringify(c.slice(0, 30))}… (${c.length} characters)`, ms];

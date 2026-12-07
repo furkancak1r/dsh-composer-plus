@@ -953,6 +953,19 @@ and changes an approval check: expect the second form.
      build, $CC -o out main.c, "$JAVA_HOME/bin/java" -jar x.jar. Safe form: a literal program name (node build.mjs).
   6. fd -x/-X with a shell or a wrapper (fd -e md -x sh -c 'wc -l {}'). Safe form: find … -exec with a program that
      removes nothing.
+  7. (Review 18, G5) A pwsh backtick (the escape and line-continuation character) counts as a substitution: Write-Host
+     "done`n"; Remove-Item -Recurse build, or Remove-Item -Recurse -Force build ` + a new line + -ErrorAction Stop.
+     Safe form: one line without backtick escapes.
+  8. (Review 18, G2, G3, G8) A folder change name as a word anywhere in the text (DIR_TEXT): also in a quote, a trap
+     text, a here-string or as data (echo "cd .." && rm -rf build, git commit -m "fix cd"; rm -rf build). Safe form:
+     separate commands.
+- Review 18 (review-guard-r18, separate subagent, default model, on a38645fa, 2026-12-07 17:5x-19:1x): P0 0, P1 3,
+  P2 3, P3 3, P4 1. G1 fixed (--help/--version skip for a move only as its first word; mv -t --help x is a move into
+  the folder --help; the skip still marks a step, so ls | xargs rm --help is odd); G2, G3, G8 fixed (DIR_TEXT: a folder
+  change word anywhere in the raw text or the commands as the shell reads them, also cd.. and cd\); G4 fixed (the
+  assignment test at each "(" reads at most 256 characters: a longer x=(…) word counts as a glob group, fail closed;
+  timing rows of one long word with 16 665 groups); G5 known limit 7; G6 fixed (VAR_TEXT also has cmd !NAME!); G7
+  fixed (PS_EXPR has + - * / % ? ?? ..); G9 rows added (R17 list); G10 fixed (llms: "a wrapper").
 - Not changed (open, outside Furkan's list): env -C, sudo -D, git -C and find -execdir are no folder change for this
   rule (they stay cd places of the path reading). The refusal text (`removalRefusal`) names "a pipe into a shell" but
   not a pipe or a cd: a new user-facing sentence needs its own approval.
