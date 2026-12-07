@@ -73,6 +73,25 @@ mutants of UI.swift (`node --import data:` hook on `fs.readFileSync`, no file wr
 - Open steps: separate review-guard round; fetch and merge origin/main if it moved; branch push; branch CI; main merge
   only when branch CI is green (blocked by the 3 out-of-scope tests until they are fixed with their own approval).
 
+## Checkpoint 2026-12-07 14:1x: stopped before the main merge (branch CI red on out-of-scope tests)
+- Round 1 fixes committed as 47914861. After them: `node test/tether-status.test.mjs` exit 0,
+  `node scripts/build-docs.mjs --check` exit 0, `git diff --check` exit 0; every `test:all` command one by one with an
+  empty DSH_HOME/HOME: 180 commands, 3 red (the same 3 out-of-scope tests). Last passing test command:
+  `node test/tether-status.test.mjs` exit 0 on the 47914861 tree. `npm test` is not exit 0 (it stops at
+  tether-assistant-tab:76).
+- `git fetch origin` before the push: origin/main still c7932617 (in the branch, no merge needed).
+- Branch pushed: origin/test/tether-status-chat-menu = 47914861. Branch CI run 47807670523 (workflow test, push):
+  failure at test/tether-assistant-tab.test.mjs:76 (`let folder = damon ? assistantName : ...`), the same failure as main
+  CI run 47803515219 on c7932617. CI stops at the first red command, so it did not reach tether-status (not verified
+  on CI).
+- Not merged into main and main not pushed: the rule is "when branch CI fails, fix it on the branch and do not merge",
+  and the 3 red tests are outside this branch's allowed paths.
+- Open steps (each needs Furkan's approval for the wider scope): fix tether-assistant-tab:76 (7e21ce12 deleted
+  `statusLine`), tether-notify-per-mac:82 (1c4cda0c changed the `words` line) and reply-cards:408 (b319e934 added
+  `!chatShown`) on this branch or another branch; then tests, a separate review, branch push, branch CI green, then
+  `git checkout --detach origin/main` in this worktree, `git merge --no-ff test/tether-status-chat-menu`, `npm test`,
+  `git push origin HEAD:main`, main CI (read only). This plan commit is local only (not pushed).
+
 # Error review of 2026-12-01 (branch fix/error-review-20261201, base origin/main aaa76aad)
 
 Source: Furkan's daily task (2026-11-11): "her günün sonunda hangi hataları yaptın ve nasıl önlenebilirdi kalıcı olarak
