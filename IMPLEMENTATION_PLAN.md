@@ -9,7 +9,9 @@
 sheet; `git diff --check` and `node scripts/build-docs.mjs --check` exit 0; separate review; branch CI, main CI.
 
 ## Invariants
-- Only test/tether-status.test.mjs and this plan change. No Tether code, gateway, index.js or client.js change.
+- Only test files and this plan change: test/tether-status.test.mjs; since the second chat step (Furkan's approval for
+  the three red Tether tests) also test/reply-cards.test.mjs and test/tether-assistant-tab.test.mjs. No Tether code,
+  gateway, index.js or client.js change.
 - Each check that still applies stays. A moved element gets a new selector. A lost behavior is reported, not hidden.
 - tether/FEATURES.md changes only if a repo check needs it (none does: tether-parity checks only the rows).
 
@@ -26,7 +28,7 @@ sheet; `git diff --check` and `node scripts/build-docs.mjs --check` exit 0; sepa
   Damon chat's rows. Every row still gets `approval: approval` (check of line 46 holds). Kind: name collision, no lost
   behavior.
 
-## Out of scope (not changed here; reported to Damon)
+## Out of scope in the first chat step (superseded by "Second chat step": main's 7b02551d fixed them)
 `npm test` on c7932617 has 3 more red checks (main CI run 47803515219 on c7932617 stops at the first):
 - test/tether-assistant-tab.test.mjs:76 `let folder = damon ? assistantName : ...` (7e21ce12 deleted `statusLine`).
 - test/tether-notify-per-mac.test.mjs:82 local Turn finished regex (1c4cda0c changed the `words` line).
@@ -34,7 +36,8 @@ sheet; `git diff --check` and `node scripts/build-docs.mjs --check` exit 0; sepa
 Branch CI and main CI cannot pass while these stay red. A fix needs its own approval.
 
 ## Allowed paths
-test/tether-status.test.mjs, IMPLEMENTATION_PLAN.md.
+test/tether-status.test.mjs, IMPLEMENTATION_PLAN.md; since the second chat step also test/reply-cards.test.mjs,
+test/tether-assistant-tab.test.mjs and test/tether-notify-per-mac.test.mjs (the last one not changed).
 
 ## Checks
 `node test/tether-status.test.mjs`, `npm test`, `node scripts/build-docs.mjs --check`, `git diff --check`; in-memory
@@ -65,7 +68,7 @@ mutants of UI.swift (`node --import data:` hook on `fs.readFileSync`, no file wr
   could be unreachable (`if false`); P4: zero delay; P4: nil approval at the variable; P4: icon and default text pinned;
   P4: this plan said "18 of 18" without the survivors. All fixed. No new round (no P0/P1/P2; Damon's rule).
 
-## Last checkpoint
+## First checkpoint (superseded by the newest checkpoint at the end of "Second chat step")
 - Before the first commit (HEAD c7932617 + this change): `node test/tether-status.test.mjs` exit 0;
   `node scripts/build-docs.mjs --check` exit 0 ("docs check passed (15 files)"); `git diff --check` exit 0. Every
   `test:all` command run one by one with an empty DSH_HOME/HOME: 180 commands, 3 red, all out of scope (see above);
@@ -73,7 +76,7 @@ mutants of UI.swift (`node --import data:` hook on `fs.readFileSync`, no file wr
 - Open steps: separate review-guard round; fetch and merge origin/main if it moved; branch push; branch CI; main merge
   only when branch CI is green (blocked by the 3 out-of-scope tests until they are fixed with their own approval).
 
-## Checkpoint 2026-12-07 14:1x: stopped before the main merge (branch CI red on out-of-scope tests)
+## Checkpoint 2026-12-07 14:1x: stopped before the main merge (superseded by "Second chat step")
 - Round 1 fixes committed as 47914861. After them: `node test/tether-status.test.mjs` exit 0,
   `node scripts/build-docs.mjs --check` exit 0, `git diff --check` exit 0; every `test:all` command one by one with an
   empty DSH_HOME/HOME: 180 commands, 3 red (the same 3 out-of-scope tests). Last passing test command:
@@ -100,8 +103,9 @@ mutants of UI.swift (`node --import data:` hook on `fs.readFileSync`, no file wr
   to `showDamonChat`; 06d40aa0 adds the Damon lines cache. Main CI run 47814154987 on f94ccc7b: success.
 - Merge of origin/main into the branch: 4e8e42d1. One conflict, test/tether-status.test.mjs, resolved by hand with the
   edit tool: main's one-line Status row check (7b02551d) is covered by the branch's Chat menu checks (same row, gate,
-  title and action; icon and default text free), so the branch side stays; the `damonChat` comment now names
-  `chatShown`. `npm test` on 4e8e42d1: exit 0.
+  title and action; icon and default text free), so the branch side stays (the merge message says "kept inside" the
+  branch's checks: the same row, gate, title and action are checked there). The `damonChat` comment named `chatShown`
+  in the merge and names the stored key `showDamonChat` since the round 1 fixes. `npm test` on 4e8e42d1: exit 0.
 - Cause of each red test (all three are stale tests; the product changes were intended, no Tether defect):
   - tether-assistant-tab (old check `let folder = damon ? assistantName : ...`): 7e21ce12 deleted `statusLine`, the
     line under the composer (Furkan, 2026-12-07: "token sayısı vs kaldır"); its context warning and Compact context moved
@@ -119,7 +123,37 @@ mutants of UI.swift (`node --import data:` hook on `fs.readFileSync`, no file wr
     Model and tools has the context warning and Compact context when `contextIsHot`.
 - Mutation test after the additions (in memory): 15 defect mutants of the three tests, 15 caught (4 notify, 6 reply-cards,
   5 assistant-tab); 1 harmless edit (another comment above firstBar) passes. Status test on the merged code: 17 defect
-  mutants, 17 caught; the old key `damonChatShown` (harmless) passes.
+  mutants, 17 caught; the old key `damonChatShown` (harmless) passes. Survivors at that point: none of these 32, but
+  review round 1 below found more.
+- Commit 38beff73 (the added checks). `npm test` was not run on 38beff73 itself; see the newest checkpoint.
+
+## Review round 1 of the second chat step (review-guard, separate subagent, on 38beff73): P0 0, P1 0, P2 1, P3 4, P4 4
+- No Tether defect: the Approve button shows in Show the chat, and Status opens from the Damon chat's Chat menu.
+- P2: the approval of the rows in `lineRow` was not pinned (a `nil` approval in a card branch or in the plain row
+  survived). Fixed: every `lineContent(l, approval: X` in `lineRow` must be `approval` (3 calls), and the plain row
+  `else { lineContent(l, approval: approval) }` is checked.
+- P3: the end of the bottom inset was open (a line after `composer`, or a second `.safeAreaInset(edge: .bottom`).
+  Fixed: the inset regex ends at `}.background(...)` and `}`; exactly one bottom inset.
+- P3: `damonLines` could ignore Show the chat. Fixed: its `chatShown: !damon || chatShown` call is checked.
+- P3: the plan's invariants and allowed paths named only the Status test. Fixed.
+- P3: the old plan sections contradicted the new state and `npm test` was not recorded on the new HEAD. Fixed: the old
+  checkpoints are marked superseded; the newest checkpoint records `npm test`.
+- P4 (4): survivors not listed with the mutant counts; the comment named `damonChatShown`; the `barCount` and
+  `.background` regex was too tight; the `.onChange` closure variable was pinned; the row function pinned the line
+  order. All fixed (survivors listed here; comment names `showDamonChat`; `[^\n]*` in place of exact text; the row
+  check finds `chatMenu = false` before `asyncAfter(... + N)` with N > 0, and the `Label(title, ...)` apart).
+- Mutation test after the fixes (in memory, no file written): 38 defect mutants, 38 caught (every reviewer survivor is
+  included); 5 harmless edits pass (`barCount >= 2`, `.background(.bar)`, another closure variable name, a haptic call
+  before `chatMenu = false`, another icon and default text). Survivors: none.
+
+## Newest checkpoint (2026-12-07 15:4x, round 1 fixes of the second chat step)
+- On the 38beff73 tree plus the round 1 fixes: `npm test` exit 0 (all 180 `test:all` commands);
+  `node scripts/build-docs.mjs --check` exit 0 ("docs check passed (15 files)"); `git diff --check` exit 0.
+  Last passing test command: `npm test`.
+- Open steps: review-guard round 2 (separate subagent) on `git diff origin/main...HEAD`, until a round has no P1/P2;
+  `git fetch origin` (merge origin/main by hand if it moved); branch push; branch CI green; then in this worktree
+  `git checkout --detach origin/main`, `git merge --no-ff test/tether-status-chat-menu`, `npm test`,
+  `git push origin HEAD:main`; main CI (read only).
 
 # Error review of 2026-12-01 (branch fix/error-review-20261201, base origin/main aaa76aad)
 

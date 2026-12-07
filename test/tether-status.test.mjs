@@ -43,11 +43,19 @@ assert.match(ui, /private var damon: Bool \{ c\.current != nil && c\.current == 
 // Status sheet opens from the Chat menu (the top bar's … button), which took the place of the title menu.
 const conv = ui.slice(ui.indexOf('struct ConversationView: View'), ui.indexOf('struct ApproveButtons: View'));
 assert.doesNotMatch(conv, /CardDeck\(/, 'no card deck on the chat screen');
-// The old `damonChat` gate took the approval from the Damon chat's rows (Show the chat stores `chatShown`; a key such as
-// `damonChatShown` must not trip this check).
+// The old `damonChat` gate took the approval from the Damon chat's rows (a whole word: Show the chat's stored key, now
+// `showDamonChat`, must not trip this check).
 assert.doesNotMatch(conv, /\bdamonChat\b/, 'the Damon chat keeps the Approve button under the reply');
 assert.doesNotMatch(conv, /approval: [^,)\n]*\? nil : approval\b|let approval = [^\n]*\bdamon\b/, 'no chat drops the approval of its rows');
 assert.match(conv, /default: lineRow\(row, findIndex, hits\.count, approval: approval, read: read\)/, 'every chat passes the approval to its rows');
+// lineRow gives the approval to each way of drawing a line: the reply cards and the failed-turn card (card mode), and
+// the plain row (every other chat, and the Damon chat with Show the chat on); lineContent draws ApproveButtons.
+const lineRow = conv.slice(conv.indexOf('@ViewBuilder private func lineRow('), conv.indexOf('case .turn(let l, let foldable):'));
+const contents = [...lineRow.matchAll(/lineContent\(l, approval: ([^,)]+)/g)].map((m) => m[1]);
+assert.deepEqual(contents, ['approval', 'approval', 'approval'], 'the reply cards, the error card and the plain row keep the approval');
+assert.match(lineRow, /\n\s*else \{ lineContent\(l, approval: approval\) \}\n/, 'Show the chat: the plain row keeps the approval');
+// Show the chat (`chatShown`) gives the Damon chat its whole chat; card mode shows the cards only (damonShownLines).
+assert.match(conv, /private var damonLines: \[Line\] \{ linesCache\.lines\(c\.transcript, version: c\.transcriptVersion, messagesOnly: messagesOnly, chatShown: !damon \|\| chatShown\) \}/, 'Show the chat passes the toggle to the Damon lines');
 // Damon chat → Chat menu (…) → Status. The … button is a direct item of the top bar, not inside the `if damon { … } else
 // { … }` branch, so the Damon chat has it too; no modifier hides the top bar.
 const bar = conv.slice(conv.indexOf('.toolbar {'), conv.indexOf('.sheet(isPresented: $chatMenu)'));
@@ -64,8 +72,11 @@ const status = menu.search(/if damon, c\.plus\.contains\("assistant-todos"\) \{ 
 assert.ok(rows > 0 && status > rows, 'the Status sheet: Damon chat Chat menu (a row of the open chat), in the Mac\'s language');
 // A menu row closes the Chat menu first, then runs its action after a delay (a sheet over a sheet would not open);
 // VoiceOver reads the row's title (Status).
-const delay = conv.match(/private func row\([^\n]*\{\n\s*Button\(role: role\) \{\n\s*chatMenu = false\n\s*DispatchQueue\.main\.asyncAfter\(deadline: \.now\(\) \+ ([\d.]+)\) \{ action\(\) \}\n\s*\} label: \{ Label\(title, systemImage: icon\)/);
-assert.ok(delay && Number(delay[1]) > 0, 'a Chat menu row closes the menu, then opens its sheet');
+const rowFn = conv.slice(conv.indexOf('private func row('), conv.indexOf('private func findBar('));
+const tap = rowFn.slice(rowFn.indexOf('Button(role: role) {'), rowFn.indexOf('} label:'));
+const close = tap.search(/\n\s*chatMenu = false\n/), later = tap.match(/DispatchQueue\.main\.asyncAfter\(deadline: \.now\(\) \+ ([\d.]+)\) \{ action\(\) \}/);
+assert.ok(close > 0 && later && later.index > close && Number(later[1]) > 0, 'a Chat menu row closes the menu, then opens its sheet');
+assert.match(rowFn, /\} label: \{ Label\(title, systemImage: icon\)/, 'the row\'s title is its label (VoiceOver)');
 assert.equal(conv.split('showStatus = true').length - 1, 1, 'Status opens only from the Chat menu');
 assert.doesNotMatch(conv, /ToolbarTitleMenu/, 'the old title menu (and its Status button) is gone');
 assert.match(conv, /\.sheet\(isPresented: \$showStatus\) \{ if let id = c\.current \{ StatusSheet\(sessionId: id\) \} \}/);

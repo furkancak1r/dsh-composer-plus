@@ -416,7 +416,8 @@ const chatOf = (nodes) => ({ nodes: new Map(nodes.map((n) => [n.key, n])) });
   assert.match(ui, /replyPage\(cards, floor: replyFloor, unread: \{ replyUnread\(mark, \$0\) \}\)/, 'Tether: the Damon chat pages its cards');
   // Show the chat (b319e934): no cards, no card page (Load earlier then loads the chat's history) and no card marks.
   assert.match(ui, /let page = damon && !chatShown && finding == nil \? replyPage\(cards,/, 'Tether: Show the chat has no card page');
-  assert.match(ui, /\.onChange\(of: damon && !c\.loadingChat && !chatShown \? c\.lastSeq : nil, initial: true\) \{ _, top in if let top, let sid = c\.current \{ c\.startReplyMarks\(sid, top: top\) \} \}/, 'Tether: Show the chat starts no card marks');
+  assert.match(ui, /\.onChange\(of: damon && !c\.loadingChat && !chatShown \? c\.lastSeq : nil, initial: true\) \{[^\n]*c\.startReplyMarks\(sid, top: /, 'Tether: Show the chat starts no card marks');
+  assert.equal(ui.split('c.startReplyMarks(').length - 1, 1, 'Tether: card marks start only there');
   assert.match(core, /max cap: Int = \.max\) -> ReplyPage/, 'Tether: no 40 cap by default'); assert.match(ui, /let cards = damon && !chatShown \? cardCache\.cards\(all\)/, 'Tether: the cards of the shown rows (review 3)');
   assert.match(ui, /let more = page\.map \{ p in firstCardSeq\(rows\)\.map \{ replyPage\(cards, floor: \$0\) \} \?\? p \}/, 'Tether: Load earlier counts from the oldest card that shows (review 5)');
   assert.match(ui, /\.simultaneousGesture\(TapGesture\(\)\.onEnded \{ readCard\(id, read\) \}\)/, 'Tether: a tap reads the card');
