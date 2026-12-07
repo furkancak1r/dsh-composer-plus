@@ -106,6 +106,7 @@ test/live-copy-check.test.mjs, tether/FEATURES.md (one difference line in the Re
   main)`, exit 0.
 
 ## Open item: docs that are now false or incomplete (review round 1, P2 item 2; not changed: needs Furkan's approval)
+Superseded: closed by the docs commit 37343eff (see the 2026-12-06 section, "Docs").
 docs/features.json and the files that `npm run build:readme` makes from it (llms.txt, the README tables) are language
 texts; this round does not change them. The exact text that is now false or incomplete:
 - docs/features.json:953 (also llms.txt:54): "in such a turn and in its subagents (also nested), a second write, edit,
@@ -152,6 +153,7 @@ texts; this round does not change them. The exact text that is now false or inco
   main)`, exit 0.
 
 ## Last checkpoint
+Superseded: the newest checkpoint is at the end of the 2026-12-06 section ("Merge chat 2").
 - Review round 2 had no P1/P2; its P3/P4 findings are fixed (fdc52b12); tests passed. No further review round. Last
   passing test command: `npm test` (exit 0).
 - Open: the docs item above (needs Furkan's approval by name); the main merge and the push need Furkan's approval; a
@@ -9026,3 +9028,18 @@ test/browser-assistant-todos.mjs, test/browser-status-refresh.mjs (fake models o
   - Not done, by the task rules (Tether tests and Tether code: main's version, no change): no Tether test fix, no review round, no branch push (step 2 must be green first, and branch CI would fail on main's red test), no main merge, no main push.
   - Open: a fix of test/tether-status.test.mjs on main (a separate approval and branch, as test/align-tether-ui-tests). Then in this worktree: `git fetch origin`, merge origin/main again (step 1), `npm test`, then steps 3 to 5.
   - Last passing test command: `npm test` (exit 0) on 03b9297d. On 8a65ea2: every `test:all` command exits 0 except test/tether-status.test.mjs.
+- Merge chat 2 (2026-12-07, Furkan's approval of 2026-12-07, not live: "Composer Plus 04.12, 05.12-06.12 ve açılış temizliği dalları ayrı klasörde main'e alınsın, çakışmalar elle, testler, ayrı review, dal push'u, CI, main ve push"):
+  - Step 0: status clean, HEAD aafcd515; origin/main 4db859c6 (the tether-status test fix), main CI 47826814061 success. The 04.12 branch (origin c8199db0) is not in origin/main.
+  - Step 1a: merge of origin/main 4db859c6: 2abacf26. Conflict only in this plan (both sides added a section at the top): both sections kept by hand. index.js auto-merged: main's Turn finished push line (`if (words)`) and its comment; this branch's guard lines unchanged. Tether code and tests equal origin/main. `npm test` exit 0 on 2abacf26.
+  - Review round 1 of this chat (separate review-guard subagent, default model, on `git diff origin/main...HEAD` at 2abacf26): P0 0, P1 0, P2 0, P3 3, P4 3. It checked that both sides of the merge stay in index.js and that each new test (assistant-guards 4b, 8, 14b-14d; assistant-task-guards 12, 15; live-copy-check 7) runs and is in `test:all`.
+  - Step 1b: origin/main moved to 2f89aef4 (start-up cleanup: index.js +85 lines, test/turn-rollback.test.mjs) while the review ran. Merge: 5ced4045. Conflict only in this plan again (both sections kept by hand). index.js auto-merged: main's +85 lines and this branch's +160/-36 lines both unchanged. test/turn-rollback.test.mjs equals origin/main.
+  - Fixes of review round 1 (no new round: the round had no P0/P1/P2):
+    - P3-1 `APPROVAL_REASON`: `onay(?!land[ıi]|lad[ıi]|s[ıi]z)`, so "onaylanması", "onaylanmasını" and "onaylanacak" still count; "onaylandı", "Onaylandığı", "onayladı", "onaysız" do not. Rows in assistant-guards item 14d. docs/features.json `llms` (English) phrase updated; `npm run build:readme` wrote llms.txt.
+    - P3-2 `namesItem`: the name may end before `:`, `–` or `—` too. Rows in item 4b; the collision rows still give the note.
+    - P3-3 and P4-4 (the approval-item note at turn end): the waiting line and list tests read ownText; the names come from the raw reply line at the same index, so a name in quotes or `code` counts. Empty lines right after the waiting line do not end the list. Rows in item 4b, plus a row that a waiting line in a `>` quote still does not count.
+    - P4-5 scripts/live-copy-check.mjs: the two git calls of the tag match are in a `try`; a git error is exit 2.
+    - P4-6 this plan: this checkpoint; the old docs item and the old "Last checkpoint" of the 2026-12-05 section are marked superseded.
+    - Red/green evidence for P3-1 and P3-2: node probes of the old and new regexes (old false, new true for the new rows; false for the collision and "approval given" rows with both).
+  - Checks after the fixes: `node test/assistant-guards.test.mjs` exit 0; `npm test` exit 0; `node scripts/build-docs.mjs --check` exit 0 ("docs check passed (15 files)"); `git diff --check` exit 0.
+  - Last passing test command: `npm test` (exit 0) on the worktree with the fixes (before this commit).
+  - Open steps: branch push `git push origin fix/error-review-20261206`, branch CI (`gh run watch`), then in this worktree `git fetch origin` (repeat the merge if main moved), `git checkout --detach origin/main`, `git merge --no-ff fix/error-review-20261206`, `npm test`, `git push origin HEAD:main`, main CI. Still open and not approved: the real-DSH check of the 8-hour relay note (G1).

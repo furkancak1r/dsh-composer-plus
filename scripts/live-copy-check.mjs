@@ -63,9 +63,12 @@ const tagged = () => {
   for (const tag of tags) {
     let full; try { full = git('rev-parse', `${tag}^{commit}`).toString('utf8').trim(); } catch { continue; }
     if (!rows.every((r) => same(full, r.file, r.buf))) continue;
-    // First-parent commits, as the first-parent MATCH line counts them (review round 1, P4).
-    const n = Number(git('rev-list', '--count', '--first-parent', `${full}..main`).toString('utf8').trim());
-    return `MATCH ${git('rev-parse', '--short', full).toString('utf8').trim()} ${tag} (${n ? `${n} commit${n > 1 ? 's' : ''} behind main` : 'newest main commit'})`;
+    // First-parent commits, as the first-parent MATCH line counts them (review round 1, P4). A git error is exit 2, not
+    // MIXED (review of the merge, P4-5).
+    try {
+      const n = Number(git('rev-list', '--count', '--first-parent', `${full}..main`).toString('utf8').trim());
+      return `MATCH ${git('rev-parse', '--short', full).toString('utf8').trim()} ${tag} (${n ? `${n} commit${n > 1 ? 's' : ''} behind main` : 'newest main commit'})`;
+    } catch (error) { fail(`live-copy-check: ${error.message.trim()}`); }
   }
   return undefined;
 };

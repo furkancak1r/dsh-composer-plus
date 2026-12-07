@@ -320,6 +320,19 @@ await check('item 4b: an approval item named in the "onay daha bekliyor" line', 
   assert.deepEqual(notesOf(await step('damon')), [], '"2 onay bekliyor:" with a list that names the item: no note');
   newsTurn('**Rapor hazır.**\n\n2 onay bekliyor:\n- Promes yükleyicisi\n- Tether imzası');
   assert.match(notesOf(await step('damon'))[0] ?? '', /"Onay: Promes test ortamı kurulumu"\) without an `onay` block/, '"2 onay bekliyor:" with a list that names another item: the note');
+  // Review of the merge (P3-2, P3-3, P4-4): a name before a colon or a dash, a name in quotes or `code`, and a list after
+  // an empty line name the item; the collision rows above still give the note.
+  for (const [reply, item] of [['2 onay daha bekliyor:\n- Promes yükleyicisi: canlı değil\n- Tether imzası', 'Onay: Promes yükleyicisi'],
+    ['2 onay daha bekliyor:\n- Promes yükleyicisi — yerel commit\n- Tether imzası', 'Onay: Promes yükleyicisi'],
+    ['2 onay daha bekliyor:\n- Promes yükleyicisi – yerel commit\n- Tether imzası', 'Onay: Promes yükleyicisi'],
+    ['2 onay daha bekliyor: "Promes test ortamı", "Tether imzası".', 'Onay: Promes test ortamı kurulumu'],
+    ["1 onay daha bekliyor:\n- `fix/error-review-20261206` main'e alınsın", "Onay: fix/error-review-20261206 main'e alınsın"],
+    ['2 onay daha bekliyor:\n\n- Promes yükleyicisi\n- Tether imzası', 'Onay: Promes yükleyicisi']]) {
+    newsTurn(`**Rapor hazır.**\n\n${reply}`, item);
+    assert.deepEqual(notesOf(await step('damon')), [], `the line or its list names ${item}: ${JSON.stringify(reply)}`);
+  }
+  newsTurn('**Rapor hazır.**\n\n> 2 onay daha bekliyor: "Promes test ortamı", "Tether imzası".');
+  assert.match(notesOf(await step('damon'))[0] ?? '', /"Onay: Promes test ortamı kurulumu"\) without an `onay` block/, 'a waiting line in a quote still does not count');
 });
 
 await check('item 5: a guess word in an answer', async () => {
@@ -1043,6 +1056,7 @@ await check('item 14d: a waiting reason counts only when an approval still waits
   const H = 3600000;
   const withReason = (reason) => [{ id: 'd1b2c3d4', text: 'Hata incelemesi 05.12: Composer Plus dalı', owner: 'agent', created: clock - 60 * H, waiting: { reason, since: clock - 30 * H } }];
   for (const reason of ['Furkan onayladı, test bekleniyor', 'Onaylandı; deploy bekleniyor', 'Approval granted, waiting for CI', 'Onaysız dal bekleniyor', 'ONAYLANDI, CI bekleniyor',
+    'Onaylandığı için CI bekleniyor',
     "PRS deneme koşusunun çıktısı Furkan'dan bekleniyor"]) {
     todoItems.set('damon', withReason(reason));
     replyTurn('**Bitti.**\n\n7 onay bekliyor:\n- Dal kaldırma koruması');
@@ -1050,7 +1064,9 @@ await check('item 14d: a waiting reason counts only when an approval still waits
   }
   for (const reason of ['CANLI DEPLOY satırı bekleniyor', 'canlı deploy satırı bekleniyor', '2.19 deneme, main ve CI onayı bekleniyor', 'Onay bekleniyor (CANLI DEPLOY butonundan sonra blokta istenecek)',
     'Sohbet sınırı doldu; yeni sohbet için onay bekleniyor', 'Veri taşıma ve Google kararı, canlı siteyi okuma onayı bekleniyor',
-    'Auto review index.js düzenlemesini reddetti; yeni onay bekleniyor', 'Onaylar toplanıyor']) {
+    'Auto review index.js düzenlemesini reddetti; yeni onay bekleniyor', 'Onaylar toplanıyor',
+    // Review of the merge (P3-1): a future or passive form still waits.
+    'Onaylanması bekleniyor', 'Furkan onaylanmasını bekliyor', 'main birleştirmesi onaylanacak']) {
     todoItems.set('damon', withReason(reason));
     replyTurn('**Bitti.**\n\n7 onay bekliyor:\n- Dal kaldırma koruması');
     assert.equal(notesOf(await step('damon')).length, 1, `an approval waits: ${reason}`);

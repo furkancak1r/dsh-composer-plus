@@ -13056,8 +13056,9 @@ const WAITING_LINE = /(?<![\p{L}\p{N}])(?:onay\s+daha|\d+\s+onay)\s+bekliyor(?![
 /** A waiting reason (of an item of owner agent) in which an approval still waits: a word that starts with "onay" or
  * "approval" ("onayı", "onaylar"; not inside another word: "sonay", "disapproval"), or "canlı deploy" (the approval
  * line). Not a reason where the approval is given: "onaylandı", "onayladı", "onaysız", "approval granted" (review,
- * P3-3). [ıi]: the i flag does not fold the dotless ı of "CANLI". */
-const APPROVAL_REASON = /(?<![\p{L}\p{N}])(?:onay(?!lan|lad|s[ıi]z)|approval(?! granted)|canl[ıi]\s+deploy)/iu;
+ * P3-3). A future or passive form still waits: "onaylanması", "onaylanacak" (review of the merge, P3-1). [ıi]: the i flag
+ * does not fold the dotless ı of "CANLI". */
+const APPROVAL_REASON = /(?<![\p{L}\p{N}])(?:onay(?!land[ıi]|lad[ıi]|s[ıi]z)|approval(?! granted)|canl[ıi]\s+deploy)/iu;
 const OLD_APPROVAL_MS = 24 * 3600000;
 /** The word stems of `s`: the first 5 letters of each word, in Turkish lower case (so "faturanın" and "fatura" match). A
  * suffix after an apostrophe (' or ’) is not a word of its own ("Promes'in", "SAP'ye"; review of 24eb6a49). */
@@ -13071,10 +13072,11 @@ const subjectStems = (text, count = 2) => {
 };
 /** Whether `line` names approval item `text`: the stems of the first three words of its subject (subjectStems) next to
  * each other in this order; or, when fewer match (only the first two, or all of a subject of one or two words), only
- * when the name ends there in the line: a comma, a semicolon, a parenthesis or the line end (review round 2, P3:
- * "Composer Plus ve ProsoLocal dalları" does not name "Composer Plus canlı kopya", and "(Prosogutma canlı sitesini …"
- * does not name "Prosogutma canlı deploy"). ponytail: 5-letter stems, so "Onay: ProsoLocal" and a line "- Prosogutma"
- * still match. */
+ * when the name ends there in the line: a comma, a semicolon, a colon, a dash (– or —), a parenthesis or the line end
+ * (review round 2, P3: "Composer Plus ve ProsoLocal dalları" does not name "Composer Plus canlı kopya", and "(Prosogutma
+ * canlı sitesini …" does not name "Prosogutma canlı deploy"; review of the merge, P3-2: "- Promes yükleyicisi: canlı
+ * değil" names "Promes yükleyicisi"). ponytail: 5-letter stems, so "Onay: ProsoLocal" and a line "- Prosogutma" still
+ * match. */
 const namesItem = (line, text) => {
   const want = subjectStems(text, 3);
   if (want.length === 0) return true;
@@ -13084,7 +13086,7 @@ const namesItem = (line, text) => {
     let n = 0; while (n < want.length && words[i + n] !== undefined && stem(words[i + n]) === want[n]) n++;
     if (n === 3) return true;
     if (n < Math.min(2, want.length)) return false;
-    const last = words[i + n - 1]; return /^\s*(?:[,;()]|[.!?]*\s*$)/u.test(s.slice(last.index + last[0].length));
+    const last = words[i + n - 1]; return /^\s*(?:[,;:()–—]|[.!?]*\s*$)/u.test(s.slice(last.index + last[0].length));
   });
 };
 export const oldApprovalNote = ({ text, hours }) => `Composer Plus → Assistant: your last answer says that approvals still wait ("onay daha bekliyor" or "onay bekliyor"), and the oldest approval that waits for the user (${JSON.stringify(text)}) has waited ${hours} hours. Put this approval into your next \`onay\` block, or ask the user in one line whether it is still needed and remove the item with todo_list_remove when it is not.`;
@@ -13286,11 +13288,15 @@ export function installAssistantGuards(ctx, assistant, { todos, now = Date.now }
       // 23:26 and 2026-12-05 07:31). An item that one of these lines names (namesItem) gets no note (review rounds 1-2).
       let items = approvalItems(session);
       if (items.length > 0) {
-        const lines = ownText(waitingReply() ?? '').split('\n'); const named = [];
+        // The line tests read ownText (no code, no quotes); the names come from the reply's own line at the same place
+        // (guessText keeps one line per line), so a name in quotes or `code` counts. Empty lines right after the waiting
+        // line do not end its list (review of the merge, P3-3 and P4-4).
+        const said = String(waitingReply() ?? '').normalize('NFC'); const raw = said.split('\n'); const lines = ownText(said).split('\n'); const named = [];
         lines.forEach((l, i) => {
           if (!WAITING_LINE.test(l.toLocaleLowerCase('tr'))) return;
-          named.push(l);
-          for (let k = i + 1; k <= i + 10 && k < lines.length && /^\s*(?:[-*]|\d{1,9}\.)\s/u.test(lines[k]); k++) named.push(lines[k]);
+          named.push(raw[i]);
+          let k = i + 1; while (k < raw.length && raw[k].trim() === '') k++;
+          for (const end = k + 10; k < end && k < lines.length && /^\s*(?:[-*]|\d{1,9}\.)\s/u.test(lines[k]); k++) named.push(raw[k]);
         });
         items = items.filter((t) => !named.some((l) => namesItem(l, t)));
       }
