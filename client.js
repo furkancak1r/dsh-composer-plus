@@ -5915,7 +5915,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       const size = () => { const el = viewRef.current; return { w: el?.clientWidth ?? box.w, h: el?.clientHeight ?? box.h }; };
       const home = () => { const { w, h } = size(); setView(canvasHome(w, h)); };
       // After each draw: measure the islands and the viewport, go to the hub at the first open, and draw the lines.
-      const measured = React.useRef('');
+      const measured = React.useRef(''); const drawn = React.useRef({ svg: null, out: '' });
       React.useLayoutEffect(() => {
         // A drag that only moves the world changes no height, size or line: no two layouts per pointer move. A zoom level
         // or a card that changes during the drag (a pinch, the wheel, new data) is measured; the drag's end draws again.
@@ -5945,7 +5945,9 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
             out += path(canvasEdge(now, card?.offsetParent ? now.y + card.offsetTop + card.offsetHeight / 2 : undefined), 'run');
           }
         }
-        if (svg.innerHTML !== out) svg.innerHTML = out;
+        // The last drawn text, not svg.innerHTML: the browser writes `<path …></path>` for the `<path …/>` above, so that
+        // test never matched; each draw (every status read) made the lines again and started their animation again.
+        if (drawn.current.svg !== svg || drawn.current.out !== out) { svg.innerHTML = out; drawn.current = { svg, out }; }
       });
       // A reply card's image (dsh's <img loading="lazy">) loads or fails after the measure above: draw again, so that the
       // islands and the lines take its height (review 3 of the card images). `load` and `error` do not bubble: capture.

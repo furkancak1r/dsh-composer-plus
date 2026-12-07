@@ -7,7 +7,8 @@ testler, review, yerel commit". Local commits only: no push, no merge into main,
 ## Invariants
 - The SUBAGENT_LINES guard (index.js, the Assistant subagent prompt check) stays as it is: the fixture adds the lines.
 - No session log is read (also not the demo dsh's log in its temp folder). No .env, dbhub.toml, reviews.log, cordis.patch.yml.
-- Screenshots go to <main repo>/.codex/shots-20261207/ (ignored by .gitignore `.codex/`), never into a commit.
+- Screenshots go to <main repo>/.codex/shots-20261207/ (Phase A) and <main repo>/.codex/shots-idle-cpu/ (Phase B), both
+  ignored by .gitignore `.codex/`, never into a commit.
 - The look of a running task, the approval card and the reduce-motion rules stay.
 
 ## Phase A: demo test (done, see the checkpoint)
@@ -18,15 +19,52 @@ testler, review, yerel commit". Local commits only: no push, no merge into main,
    `git branch --merged main`; `git worktree remove` exit 0, `git branch -d` exit 0 ("was aaa13581").
 4. test/browser-subagent-running.mjs: the made-up project is now a git repository of its own (init + one commit).
 
-## Phase B: idle CPU (open)
-5. test/browser-idle-cpu.mjs: headless, chromiumSandbox true; Damon chat idle, status panel with cards, no approval card;
-   30 s of CDP Performance metrics (TaskDuration, ScriptDuration, RecalcStyleDuration, LayoutDuration), the
-   requestAnimationFrame callback count and document.getAnimations(); again with prefers-reduced-motion: reduce.
-6. Fix the smallest cause; measure again; the test asserts the new idle limit.
-7. Before and after screenshots (idle, one running task) in the same shots folder.
-8. npm test and the browser tests; commit.
-9. One review-guard round in a separate subagent if the final diff is small (≤ ~100 lines, ≤ 3 files, no migration,
-   permission, security, SAP write or live deploy); else rounds until no P1/P2. Fix P3/P4, test, local commit.
+## Phase B: idle CPU (done, see the checkpoint)
+Approval (Furkan, relayed by Damon on 2026-12-07): "Onaylıyorum (canlı değil): Composer Plus boştaki işlemci yükü işi
+yeni sohbette sürsün; ölçüm, düzeltme, önce/sonra ekran görüntüsü, testler, ayrı review, yalnız yerel commit".
+Screenshots of this phase: <main repo>/.codex/shots-idle-cpu/ (ignored by `.codex/`).
+5. test/browser-idle-cpu.mjs (new, a diagnostic, not in test:all): headless Chrome, chromiumSandbox true, the demo dsh of
+   scripts/demo-card-stack.mjs (temp HOME and DSH_HOME, fake model; its DEMO-RUN children keep running). Views: the Damon
+   chat as it opens (`damon`), Sürüyor unfolded (`running`), the canvas (`canvas`); each 30 s idle with motion and with
+   prefers-reduced-motion: reduce. It reads the CPU time of all browser processes (SystemInfo.getProcessInfo), the
+   renderer's metrics (Performance.getMetrics), rAF calls by caller, DOM changes by host and the running animations.
+   It fails on page errors and when the canvas lines are drawn again with the same content (`linesRedrawn`).
+6. Cause and fix: see "Evidence (Phase B)". Fix in client.js StatusCanvas only.
+7. Screenshots: idle-{damon,running,canvas}-{motion,reduced-motion}-0.2.2-rc.5-{before,after}.png.
+8. npm test and the two Phase A browser tests on 0.2.2-rc.5, 0.2.0-rc.2, 0.2.1-rc.2.
+9. One review-guard round in a separate subagent (small diff: 3 files, no migration, permission, security, SAP write or
+   live deploy). Fix P3/P4, test, local commit.
+
+## Evidence (Phase B)
+Method: `TMPDIR=~/Library/Caches/<scratch>/tmp PLAYWRIGHT=<Mergen playwright> node test/browser-idle-cpu.mjs <bin> <bin> <bin>`
+on dsh 0.2.2-rc.5 (three runs in one call), 30 s per view. Medians of the three runs, ms of CPU per 30 s idle
+(browser = all Chrome processes / renderer = the page's process), before → after the fix:
+
+| View | browser before | browser after | renderer before | renderer after |
+|---|---|---|---|---|
+| damon, motion | 7053 | 6572 | 3522 | 3398 |
+| damon, reduced motion | 389 | 378 | 267 | 252 |
+| running, motion | 6014 | 5372 | 3348 | 2990 |
+| running, reduced motion | 65 | 73 | 25 | 23 |
+| canvas, motion | 8301 | 7470 | 4120 | 3850 |
+| canvas, reduced motion | 316 | 96 | 215 | 57 |
+
+- The runs change much (the same view gave 4692–8210 ms after the fix): only the canvas row with reduced motion changed
+  more than the noise. There, per 30 s: SVG line rebuilds 7 → 0, rAF calls 14 → 0, style recalcs 21 → 14.
+- Cause in Composer Plus (verified): StatusCanvas drew its lines with `if (svg.innerHTML !== out) svg.innerHTML = out`,
+  where `out` has `<path …/>`. The browser gives back `<path …></path>`, so the test never matched: each draw of the
+  canvas (every status read, about every 4–5 s) made the SVG again, and the new paths started `cp-cv-flow` again.
+  Reproduced before the fix: the new `linesRedrawn` check failed (2 in 10 s, canvas view). After the fix (the last drawn
+  text and svg in a ref): 0 in all views, three runs.
+- The big cost with motion is not Composer Plus: two dsh StateDot "ongoing" spinners (`_dsh-state-dot-spin`,
+  `_dsh-state-dot-dash`) in the Damon row and in dsh's subagent counter in the chat header run while a task runs. They
+  give about 60 style recalcs and layouts per second (styleCount ≈ 1800 per 30 s in every motion view, 0 with reduced
+  motion). Earlier attribution runs (style rule that pauses CSS animations, 15 s): all paused 60 ms, only the Damon dot
+  1404 ms, only the counter spinner 3750 ms, only cp-cs-run 955 ms (styleCount 79: cheap). These spinners are dsh's own
+  components: not changed here (a product decision for Furkan; a report to dsh).
+- `cp-cv-flow` (stroke-dashoffset, canvas only) still runs while a task runs and the canvas is open: a visible feature,
+  kept.
+- Tether: no such loop (RunningSpinner is a Core Animation layer); the difference is in tether/FEATURES.md, canvas row.
 
 ## Evidence (Phase A)
 - Before the fix: `PLAYWRIGHT=<Mergen playwright> node test/browser-card-stack.mjs <0.2.2-rc.5 bin>` failed with
@@ -52,7 +90,22 @@ testler, review, yerel commit". Local commits only: no push, no merge into main,
 - Phase A done (2026-12-07 11:4x). Last passing commands: `npm test` exit 0;
   `PLAYWRIGHT=~/Desktop/FurkanPRS/Kodlar/Projeler/test/Mergen/node_modules/playwright node test/browser-card-stack.mjs <bin>`
   and `… node test/browser-subagent-running.mjs <bin>` PASS on 0.2.2-rc.5, 0.2.0-rc.2, 0.2.1-rc.2.
-- Open: Phase B steps 5-9.
+- Phase B done (2026-12-07 14:2x): client.js StatusCanvas draws its lines only when they change; test/browser-idle-cpu.mjs
+  (diagnostic); tether/FEATURES.md note. review-guard (separate subagent, one round, small diff): no P0/P1/P2; four P4
+  fixed in the test (Sürüyor opened only when closed, unused `calls` and `background` removed, PROFILE path removed).
+- Last passing commands (after the P4 fixes): `npm test` exit 0;
+  `TMPDIR=~/Library/Caches/<scratch>/tmp IDLE_S=10 PLAYWRIGHT=<Mergen playwright> node test/browser-idle-cpu.mjs <0.2.2-rc.5 bin>`;
+  `… node test/browser-status-canvas.mjs <bin>` on 0.2.2-rc.5, 0.2.0-rc.2, 0.2.1-rc.2. Before the P4 fixes (client.js
+  unchanged since): `… node test/browser-card-stack.mjs <bin>` and `… node test/browser-subagent-running.mjs <bin>` PASS
+  on 0.2.2-rc.5, 0.2.0-rc.2, 0.2.1-rc.2.
+- Open (not approved here): a decision on dsh's StateDot spinners (dsh's own components; a report to dsh), push, merge.
+
+## Not verified (Phase B)
+- The numbers come from headless Chrome, not from the desktop app (Electron): they show relative cost only.
+- dsh 0.2.3-alpha.3: the idle test's seed fails there (the DEMO-RUN children end as "done"); the cause is not known.
+- dsh before 0.2.2: the idle test cannot keep the tasks running there (seed times out); not measured.
+- The "covered" label of the canvas path.run animations: elementFromPoint at the middle of a curved SVG path can miss it.
+- Whether `steps()` timing would cut the per-frame work of `cp-cv-flow`: a probe outside the repo was refused, not run.
 
 # Error review of 2026-12-01 (branch fix/error-review-20261201, base origin/main aaa76aad)
 

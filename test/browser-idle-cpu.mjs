@@ -1,0 +1,149 @@
+// Idle CPU of the Composer Plus client on each dsh given (scripts/demo-card-stack.mjs: a throwaway DSH_HOME and HOME, a
+// fake model on 127.0.0.1, made-up projects and items). Headless, with Chromium's sandbox. Never the user's dsh home.
+// The Damon chat with the sample data (the status panel with its cards; on dsh 0.2.2+ two tasks keep running) and nothing
+// to do. Views (VIEWS=damon,running,canvas): the chat as it opens, Sürüyor unfolded, the canvas. For IDLE_S seconds
+// (default 30) in each view it reads:
+// - browserCpuMs: the CPU time of all browser processes (CDP SystemInfo.getProcessInfo; compositor and GPU work too);
+// - the renderer's CPU time and work (CDP Performance.getMetrics: ProcessTime, TaskDuration, ScriptDuration,
+//   RecalcStyleDuration, LayoutDuration, RecalcStyleCount, LayoutCount);
+// - the requestAnimationFrame calls of the page, grouped by the caller's source line;
+// - the DOM changes (MutationObserver), grouped by host and change;
+// - the animations that run (document.getAnimations()).
+// Then the same with prefers-reduced-motion: reduce. It prints one `RESULT {...}` line per view. The CPU numbers are a
+// diagnostic (headless Chrome, not the desktop app; they change much from run to run): the test fails only on page errors
+// and when the canvas draws its lines again while nothing changes (`linesRedrawn`).
+// PAUSE=<css selector> pauses the CSS animations in the matching elements, ONLY=<css selector> all others.
+// SHOTS=<folder> [TAG=<text>] writes idle-<view>-<dsh>[-TAG].png (the window) at the start of each idle window.
+// PLAYWRIGHT=/path/to/playwright node test/browser-idle-cpu.mjs /path/to/dsh/lib/bin.js [...]
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { readFileSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
+import { join } from 'node:path';
+import { fakeModel, demoHome, startDemo, seed } from '../scripts/demo-card-stack.mjs';
+const require = createRequire(import.meta.url);
+if (!process.env.PLAYWRIGHT || process.argv.length < 3) throw Error('Set PLAYWRIGHT and pass one or more dsh CLI entry paths');
+const { chromium } = require(process.env.PLAYWRIGHT);
+const IDLE_S = Number(process.env.IDLE_S || 30);
+const TAG = process.env.TAG ? `-${process.env.TAG}` : '';
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Counts each requestAnimationFrame call of the page by its caller (the first stack line outside this wrapper). */
+const countFrames = () => {
+  const raf = window.requestAnimationFrame.bind(window);
+  const s = { on: false, n: 0, by: {}, dom: 0, domBy: {}, lines: null, sameLines: 0 };
+  window.__cpIdle = s;
+  // DOM changes while idle, by the nearest Composer Plus or dsh host (a redraw that writes the same content again counts).
+  new MutationObserver((records) => {
+    if (!s.on) return;
+    // The canvas lines drawn again with the same content: work that changes nothing (and restarts their animation).
+    const lines = records.find((r) => r.type === 'childList' && r.target.classList?.contains('cp-cv-lines'))?.target;
+    if (lines !== undefined) { if (lines.innerHTML === s.lines) s.sameLines += 1; s.lines = lines.innerHTML; }
+    for (const r of records) {
+      const el = r.target.nodeType === 1 ? r.target : r.target.parentElement;
+      const host = el?.closest?.('[data-composer-plus-todos], [data-composer-plus-reply-feed], [data-chat-flow], [data-row-key], nav, header') ?? null;
+      const key = host === null ? el?.tagName?.toLowerCase() ?? '?' : `${host.tagName.toLowerCase()}${host.hasAttribute('data-composer-plus-todos') ? '[todos]' : host.hasAttribute('data-composer-plus-reply-feed') ? '[reply-feed]' : host.hasAttribute('data-chat-flow') ? '[chat-flow]' : ''}${el?.closest?.('.cp-cv-lines') ? ' svg.cp-cv-lines' : ''}`;
+      const what = `${r.type}${r.attributeName ? `:${r.attributeName}` : ''} ${el?.tagName?.toLowerCase() ?? '?'}.${String(el?.className?.baseVal ?? el?.className ?? '').split(' ')[0]}`;
+      s.dom += 1; s.domBy[`${key} ${what}`] = (s.domBy[`${key} ${what}`] ?? 0) + 1;
+    }
+  }).observe(document, { childList: true, subtree: true, attributes: true, characterData: true });
+  window.requestAnimationFrame = (cb) => {
+    if (s.on) {
+      s.n += 1;
+      const line = (new Error().stack ?? '').split('\n').slice(2).find((l) => !/requestAnimationFrame/.test(l)) ?? '?';
+      const at = line.trim().replace(/\?[^:)]*/, '').replace(/^at /, '').replace(/https?:\/\/[^/]+/, '');
+      s.by[at] = (s.by[at] ?? 0) + 1;
+    }
+    return raf(cb);
+  };
+};
+/** The animations that run now: animation name, the target's tag and first class, its iterations. */
+const runningAnimations = (page) => page.evaluate(() => document.getAnimations().filter((a) => a.playState === 'running').map((a) => {
+  const el = a.effect?.target; const cls = typeof el?.className === 'string' ? el.className : el?.className?.baseVal ?? '';
+  // The nearest ancestor that names the place: a sidebar row, a Composer Plus host, a labelled element.
+  const place = el?.closest?.('[data-row-key], [data-composer-plus-todos], [data-chat-node-key], [id^="dsh-session-panel"], [aria-label], [data-tool]');
+  const where = place == null ? '' : ` in ${place.tagName.toLowerCase()}${[...place.attributes].filter((x) => /^(data-row-key|data-composer-plus-todos|data-chat-node-key|id|aria-label|data-tool)$/.test(x.name)).map((x) => `[${x.name}="${x.value.slice(0, 60)}"]`).join('')}`;
+  // Can the user see it? Hidden (visibility, display, opacity 0), out of the window, or under another element.
+  const r = el?.getBoundingClientRect?.(); const host = el?.closest?.(':not(svg *)') ?? el;
+  const seen = el?.checkVisibility?.({ visibilityProperty: true, opacityProperty: true }) === false ? 'hidden'
+    : r === undefined || r.width === 0 || r.bottom < 0 || r.top > innerHeight || r.right < 0 || r.left > innerWidth ? 'out of view'
+      : host?.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) === false ? 'covered' : 'shown';
+  return `${a.animationName ?? a.constructor.name} on ${el?.tagName?.toLowerCase() ?? '?'}.${cls.split(' ')[0]}${where} ×${a.effect?.getTiming?.().iterations} (${seen})`;
+}));
+// dsh 0.2.2-rc.5 and later start each subagent as a managed run that returns at once (no run_in_background field), so
+// the fake model ends its DEMO-RUN children at once. Here they keep running, as in a real Damon chat: the panel's
+// Sürüyor cards and dsh's own rows of running chats. (dsh before 0.2.2 waits for each child: the seed times out there.)
+const model = await fakeModel();
+Object.defineProperty(model.state, 'background', { get: () => undefined, set: () => {} });
+const browser = await chromium.launch({ channel: 'chrome', headless: true, chromiumSandbox: true });
+const browserCdp = await browser.newBrowserCDPSession();
+/** CPU time (ms) of every process of the browser (the page's renderer, GPU, browser, utility): compositor and GPU work
+ * of an animation is not in the renderer's ProcessTime. */
+const browserCpu = async () => Math.round((await browserCdp.send('SystemInfo.getProcessInfo')).processInfo.reduce((a, p) => a + p.cpuTime, 0) * 1000);
+try {
+  for (const [index, bin] of process.argv.slice(2).entries()) {
+    const version = JSON.parse(readFileSync(join(bin, '../../package.json'), 'utf8')).version;
+    console.log(`dsh ${version}`);
+    const where = await demoHome(model.address().port);
+    let demo; let context; let passed = false; const errors = [];
+    try {
+      demo = await startDemo(bin, where, 3960 + index);
+      await seed(demo.url, { model });
+      context = await browser.newContext({ locale: 'tr-TR', timezoneId: 'Europe/Istanbul', viewport: { width: 1360, height: 820 }, colorScheme: 'light' });
+      await context.addInitScript(() => { if (localStorage.getItem('dsh-composer-plus.features') === null) localStorage.setItem('dsh-composer-plus.features', '{"autoUpdate":false,"worktreeChats":false,"nextPrediction":false}'); });
+      await context.addInitScript(countFrames);
+      const page = await context.newPage(); page.on('pageerror', (e) => errors.push(String(e)));
+      await page.goto(demo.url);
+      for (const name of [/^(Continue|Devam)$/, /^(Configure later|Daha sonra yapılandır)$/]) {
+        const b = page.getByRole('button', { name });
+        if (await b.waitFor({ timeout: 2000 }).then(() => true, () => false)) { await b.click(); await b.waitFor({ state: 'hidden' }).catch(() => {}); }
+      }
+      await page.keyboard.press('Escape');
+      await page.locator('button[aria-label="Damon"]').click();
+      const stack = page.locator('[data-composer-plus-todos]');
+      await stack.locator('[data-composer-plus-approve="card"]').waitFor({ timeout: 30000 });
+      // Move the pointer away from every button: no hover style changes in the idle window.
+      await page.mouse.move(2, 2);
+      const cdp = await context.newCDPSession(page);
+      await cdp.send('Performance.enable');
+      const metrics = async () => Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map((m) => [m.name, m.value]));
+      // The views: the Damon chat as it opens; the same with Sürüyor unfolded (the running task cards); the canvas.
+      const views = { damon: async () => {}, running: async () => { const head = stack.locator('button.cp-td-group[data-group="suruyor"]'); if ((await head.getAttribute('aria-expanded')) !== 'true') await head.click(); },
+        canvas: async () => { await stack.locator('[data-composer-plus-canvas-open]').click(); await page.locator('[data-composer-plus-todos][data-canvas] .cp-cv-view').waitFor({ timeout: 5000 }); } };
+      for (const [name, open] of Object.entries(views).filter(([n]) => (process.env.VIEWS ?? 'damon,running,canvas').split(',').includes(n))) for (const motion of ['no-preference', 'reduce']) {
+        await page.emulateMedia({ reducedMotion: motion });
+        if (motion === 'no-preference') { await open(); await page.mouse.move(2, 2); }
+        await pause(3000); // the panel's first reads and the page's own start work end
+        // Which animation costs what: PAUSE=<css selector> pauses the CSS animations in the matching elements, ONLY=<css
+        // selector> pauses every other one (a style rule: it also holds for elements drawn again later).
+        for (const [key, rule] of [['PAUSE', (s) => `:is(${s}), :is(${s}) *`], ['ONLY', (s) => `*:not(:is(${s}), :is(${s}) *)`]]) {
+          if (process.env[key]) await page.addStyleTag({ content: `${rule(process.env[key])}{animation-play-state:paused!important}` });
+        }
+        const view = `${name}-${motion === 'reduce' ? 'reduced-motion' : 'motion'}`;
+        if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, `idle-${view}-${version}${TAG}.png`) });
+        const animations = await runningAnimations(page);
+        await page.evaluate(() => { const s = window.__cpIdle; s.on = true; s.n = 0; s.by = {}; s.dom = 0; s.domBy = {}; s.lines = document.querySelector('.cp-cv-lines')?.innerHTML ?? null; s.sameLines = 0; });
+        const before = await metrics(); const cpu0 = await browserCpu();
+        await pause(IDLE_S * 1000);
+        const after = await metrics(); const cpu1 = await browserCpu();
+        const frames = await page.evaluate(() => { const s = window.__cpIdle; s.on = false; return { n: s.n, by: Object.entries(s.by).sort((a, b) => b[1] - a[1]).slice(0, 6), dom: s.dom, domBy: Object.entries(s.domBy).sort((a, b) => b[1] - a[1]).slice(0, 6), sameLines: s.sameLines }; });
+        const ms = (key) => Math.round((after[key] - before[key]) * 1000);
+        const result = { dsh: version, view, idleS: IDLE_S, browserCpuMs: cpu1 - cpu0, rendererCpuMs: ms('ProcessTime'), taskMs: ms('TaskDuration'), scriptMs: ms('ScriptDuration'),
+          styleMs: ms('RecalcStyleDuration'), layoutMs: ms('LayoutDuration'), styleCount: after.RecalcStyleCount - before.RecalcStyleCount, layoutCount: after.LayoutCount - before.LayoutCount,
+          rafCalls: frames.n, rafBy: frames.by, domChanges: frames.dom, domBy: frames.domBy, linesRedrawn: frames.sameLines, animations };
+        console.log(`RESULT ${JSON.stringify(result)}`);
+        assert.equal(frames.sameLines, 0, `${view}: the canvas lines are drawn again with the same content while idle`);
+      }
+      assert.deepEqual(errors, [], 'no page errors');
+      passed = true;
+      console.log(`PASS ${bin}`);
+    } catch (error) {
+      console.error(`kept for inspection: ${where.home}; page errors: ${JSON.stringify(errors)}`);
+      throw error;
+    } finally {
+      await context?.close();
+      demo?.child.kill('SIGTERM'); await new Promise((resolve) => { if (!demo || demo.child.exitCode !== null) resolve(); else { demo.child.once('exit', resolve); setTimeout(resolve, 5000); } });
+      if (passed) await rm(where.home, { recursive: true, force: true });
+    }
+  }
+} finally { await browser.close(); model.close(); }
