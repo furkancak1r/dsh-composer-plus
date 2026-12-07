@@ -13,9 +13,11 @@ Furkan's approvals of 2026-12-07 (not live): docs in all languages, tests, a sep
 - git fetch origin at 10:35 on 2026-12-07: origin/main still aaa13581. Branch push d414989e, branch CI run 47778792628 passed.
 - Before the merge, origin/main had moved to e7536a4e (merge of fix/tether-ui-batch, f8d235a3). Merged into the branch with no conflict. main's own CI run 47778898043 on e7536a4e failed: two source tests were not updated for f8d235a3. Fixed on this branch, test files only (no Tether code change): `test/tether-assistant-tab.test.mjs` (the Damon chat's Main menu is now a right swipe from the left edge and an accessibility action, no ☰ button) and `test/tether-notify-per-mac.test.mjs` (`perMacKeys` also has "route").
 - Review round 2 (separate review-guard subagent, on the merge and the two test fixes): no P0/P1/P2; the merge keeps both sides (same patch-ids). Its one P4 is fixed (the XCTest name in the assistant-tab test comment). Known, outside this branch's scope: tether/FEATURES.md and a UI.swift doc comment still name the ☰ Main menu (stale since f8d235a3 on main).
-- Open: branch push, CI, merge into main (--no-ff in the main checkout), npm test, push main, read the main CI run.
-- Last passing test command: `npm test` (exit 0) after the merge of e7536a4e and the two test fixes.
-- Last checkpoint: docs, review round 1 fixes, merge of origin/main e7536a4e and the two test fixes done; commits on the branch only.
+- Branch push d7d50680, branch CI run 47782390095 passed.
+- Merge into main not done (11:40 on 2026-12-07): the pre-merge check failed. The main checkout R is on `feat/tether-minimal-ui` (not main) with an uncommitted change in tether/ios/Sources/UI.swift (another chat's work; not touched). Also origin/main moved again to 00bc2ddc (fix/tether-wait-pill-opening and feat/tether-quick-chat-tab: Tether only; tether/FEATURES.md is changed on both sides, so step 6 can conflict there).
+- Open: when R is on main, clean and has no merge in progress: git fetch origin; merge origin/main into the branch by hand (combine both sides of tether/FEATURES.md); npm test; commit; push the branch; gh run watch; recheck R; merge --no-ff in R; npm test; git push origin main; read the main CI run once. No branch commit after the merge.
+- Last passing test command: `npm test` (exit 0) at d7d50680, also `node scripts/build-docs.mjs --check` and `git diff --check`.
+- Last checkpoint: docs, review rounds 1 and 2 (no P0/P1/P2; P3/P4 fixed), merge of origin/main e7536a4e, the two test fixes, branch push and branch CI done; merge into main open.
 
 # Error review of 2026-12-01 (branch fix/error-review-20261201, base origin/main aaa76aad)
 
