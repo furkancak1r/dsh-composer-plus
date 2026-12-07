@@ -145,29 +145,47 @@ try {
           assert.ok(animations.some((a) => /state-dot-spin\S* .*\(shown\)$/.test(a)), `${view}: a running spinner turns and is shown`);
           assert.deepEqual(animations.filter((a) => /state-dot-dash/.test(a)), [], `${view}: the spinner's arc does not change length`);
           assert.ok(result.styleCount < IDLE_S * 20, `${view}: ${result.styleCount} style passes in ${IDLE_S} s (less than 20 per second)`);
-        }
+        } else assert.deepEqual(animations.filter((a) => /state-dot/.test(a)), [], `${view}: with reduced motion, no running spinner moves`);
       }
-      // SHOT=1 (the last dsh given): the Settings row of Light running spinners in an English window; the clip shows only
-      // the row, not the demo data → assets/features/lightSpinners.webp (needs cwebp). With SHOTS, its PNG stays there too.
-      if (process.env.SHOT && index === process.argv.length - 3) {
+      // The last dsh given: the Settings switch of Light running spinners in an English window, with the Damon chat open
+      // behind it. Off: no Composer Plus style is left and dsh's own arc animation runs again; on again: the arc is still.
+      // SHOT=1: the row's picture; the clip shows only the row, not the demo data → assets/features/lightSpinners.webp
+      // (needs cwebp). With SHOTS, its PNG stays there too.
+      if (index === process.argv.length - 3) {
         const en = await browser.newContext({ locale: 'en-US', viewport: { width: 1280, height: 820 }, deviceScaleFactor: 2 });
         try {
           await en.addInitScript(() => { localStorage.setItem('dsh-composer-plus.features', '{"autoUpdate":false,"worktreeChats":false,"nextPrediction":false}'); });
           const p = await en.newPage(); p.on('pageerror', (e) => errors.push(String(e))); await p.goto(demo.url);
           for (const name of [/^Continue$/, /^Configure later$/]) { const b = p.getByRole('button', { name }); if (await b.waitFor({ timeout: 2000 }).then(() => true, () => false)) await b.click(); }
           await p.keyboard.press('Escape');
+          await p.locator('button[aria-label="Damon"]').click(); await p.locator('[data-composer-plus-todos]').waitFor({ timeout: 30000 });
           const direct = p.getByRole('button', { name: 'Settings', exact: true });
           if (await direct.isVisible()) await direct.click(); else { await p.getByRole('button', { name: 'Account menu', exact: true }).click(); await p.getByRole('menuitem', { name: /^Settings/ }).click(); }
           await p.getByText('Composer Plus', { exact: true }).click();
           const sw = p.locator('[data-composer-plus-settings]').getByRole('switch', { name: 'Light running spinners', exact: true }); await sw.waitFor();
           assert.equal(await sw.getAttribute('aria-checked'), 'true', 'Light running spinners is on by default');
           const row = sw.locator('xpath=..');
-          // The row's thumbnail is this picture itself: hide it in the picture.
-          await row.locator('[data-composer-plus-shot]').evaluate((el) => { el.style.visibility = 'hidden'; });
-          await row.scrollIntoViewIfNeeded(); await p.mouse.move(5, 815); await pause(400);
-          const box = await row.boundingBox(); const clip = { x: box.x - 12, y: box.y - 4, width: box.width + 24, height: box.height + 8 };
-          const png = join(process.env.SHOTS ?? where.home, `settings-lightSpinners-${version}${TAG}.png`); await p.screenshot({ path: png, clip });
-          execFileSync('cwebp', ['-quiet', '-q', '78', '-resize', String(Math.round(clip.width * 1.25)), '0', png, '-o', fileURLToPath(new URL('../assets/features/lightSpinners.webp', import.meta.url))]);
+          if (process.env.SHOT) {
+            // The row's thumbnail is this picture itself: hide it in the picture.
+            await row.locator('[data-composer-plus-shot]').evaluate((el) => { el.style.visibility = 'hidden'; });
+            await row.scrollIntoViewIfNeeded(); await p.mouse.move(5, 815); await pause(400);
+            const box = await row.boundingBox(); const clip = { x: box.x - 12, y: box.y - 4, width: box.width + 24, height: box.height + 8 };
+            const png = join(process.env.SHOTS ?? where.home, `settings-lightSpinners-${version}${TAG}.png`); await p.screenshot({ path: png, clip });
+            execFileSync('cwebp', ['-quiet', '-q', '78', '-resize', String(Math.round(clip.width * 1.25)), '0', png, '-o', fileURLToPath(new URL('../assets/features/lightSpinners.webp', import.meta.url))]);
+          }
+          // The arcs of dsh's running spinners: the animation that their style gives, the count of arc animations that run
+          // (a spinner in a hidden part runs none) and the Composer Plus style elements.
+          const arcs = () => p.evaluate(() => { const all = [...document.querySelectorAll('svg[data-state="ongoing"] > g > circle:last-child')];
+            return { styles: document.querySelectorAll('style[data-composer-plus-light-spinners]').length, arcs: all.map((c) => getComputedStyle(c).animationName),
+              running: all.flatMap((c) => c.getAnimations()).filter((a) => a.playState === 'running').length }; });
+          const on = await arcs();
+          assert.ok(on.arcs.length > 0 && on.styles === 1 && on.arcs.every((a) => a === 'none') && on.running === 0, `on: one style, the arcs are still ${JSON.stringify(on)}`);
+          await sw.click(); await pause(300);
+          const off = await arcs();
+          assert.equal(await sw.getAttribute('aria-checked'), 'false');
+          assert.ok(off.styles === 0 && off.arcs.length === on.arcs.length && off.arcs.every((a) => /state-dot-dash/.test(a)) && off.running > 0, `off: no style left, dsh's own arc animation runs ${JSON.stringify(off)}`);
+          await sw.click(); await pause(300);
+          assert.deepEqual(await arcs(), on, 'on again: as before');
         } finally { await en.close(); }
       }
       assert.deepEqual(errors, [], 'no page errors');

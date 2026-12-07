@@ -30,15 +30,53 @@ Done, in the commit "feat: Light running spinners":
 Passing: node test/light-spinners.test.mjs, feature-docs, tether-parity, category-filter, readme-labels, locale,
 codex-theme, scripts/build-locales.mjs --check, scripts/build-docs.mjs --check, git diff --check; browser-idle-cpu 3×30 s PASS.
 
+## Checkpoint 2026-12-07 18:3x (new chat; Furkan's typed approval of 2026-12-07, not live: "Composer Plus boştaki işlemci
+yükü dalında dönen simgeler işi yeni sohbette sürsün: tam testler, ayrı review, yalnız yerel commit")
+- `npm test` first run: red only in test/toggles.test.mjs (`90 !== 89`, then `76 !== 75`): the counts of the feature rows
+  and of the switches that are on. Fixed (89→90 in three places, 75→76 and the new switch named in the message). Then
+  `npm test` exit 0 ("shots checks passed (90 images)", "feature docs: 90 features", "tether parity: 90 features").
+- test/browser-idle-cpu.mjs: with reduced motion, no running `state-dot` animation; a new step on the last dsh given
+  (English Settings, Damon chat open): on → one style, every arc's computed animation-name `none`, no arc animation runs;
+  off → no style, every arc `dsh-state-dot-dash`, some run; on again → as on. SHOT=1 is now inside that step.
+- review-guard round 1 (separate subagent): P1 0, P2 1, P3 1, P4 2. No finding removes a feature.
+  - P2 rule 5 check on 0.2.0-rc.2 and 0.2.1-rc.2 missing → test/browser-subagent-running.mjs checks the arcs (on: `none`;
+    off: `state-dot-dash`, arc and turn start together; on again: `none`). PASS on 0.2.0-rc.2, 0.2.1-rc.2, 0.2.2-rc.5.
+  - P4 switch-off on 0.2.0-rc.2: the arc starts at the click, out of step with the turn. Red first: the new check failed
+    on 0.2.0-rc.2 (`[[0,5467.2],…]`), passed on 0.2.2-rc.5. Fix: client.js `feature('lightSpinners')` disposer sets
+    `startTime = 0` on the animations of each `svg[data-state="ongoing"]` after it removes the style. Then PASS on all 3.
+  - P3 docs: dsh 0.2.3-alpha.4 draws the icon with spans and compositor transforms (StateDot.module.css/StateDot.tsx of
+    alpha.4 against alpha.3, read with diff): the selector matches nothing there, so the switch has no effect. A README
+    Limits bullet was REFUSED by Auto review (it asked for Furkan's approval of the README text). Not done.
+  - P4 the unused `CSS` env line in test/browser-idle-cpu.mjs: its removal was REFUSED by Auto review. Not done.
+- Measured again (0.2.2-rc.5, IDLE_S=10, switch on): damon styleCount 47, running 81, reduced motion 0; LIGHT_SPINNERS=0:
+  damon styleCount 600 and FAIL "the spinner's arc does not change length" (the red check).
+
+- review-guard round 2 (separate subagent, `git diff 3be53eaa`): P1 0, P2 0, P3 0, P4 3. Round 1 P2 and P4-4 fixed
+  without new defects; 90/76 counts correct. Per the rule: P4 fixed, tests run, no third round.
+  - P4-a done: the disposer uses the style's selector (`svg[data-state="ongoing"][viewBox="0 0 24 24"]`).
+  - P4-b done: browser-subagent-running checks at least one spinner with two animations, all start times equal, and
+    at least one arc on again.
+  - P4-c done in browser-subagent-running.mjs (header). In test/browser-idle-cpu.mjs: REFUSED by Auto review ("a change
+    of this file in this turn"); the header comment there does not name the reduced-motion and Settings checks. Not done.
+  - Round 2 says round 1 P3 (the alpha.4 README limit) is still needed.
+
+## Last passing commands (2026-12-07 18:5x, final client.js)
+- `TMPDIR=~/Library/Caches/spinner-cpu/tmp npm test` exit 0 ("shots checks passed (90 images)", "feature docs: 90
+  features", "docs check passed (15 files)"); `git diff --check` exit 0.
+- `TMPDIR=~/Library/Caches/spinner-cpu/tmp PLAYWRIGHT=~/Desktop/FurkanPRS/Kodlar/Projeler/test/Mergen/node_modules/playwright
+  node test/browser-subagent-running.mjs <0.2.0-rc.2 bin> <0.2.1-rc.2 bin> <0.2.2-rc.5 bin>` PASS ×3.
+- `… IDLE_S=10 VIEWS=damon,running … node test/browser-idle-cpu.mjs <0.2.2-rc.5 bin>` PASS (styleCount per 10 s: damon
+  39, running 81, reduced motion 0 and 0).
+- Bins: ~/Documents/testdeepseekharness/work/dsh-0.2.{0,1}-rc.2/node_modules/@deepseek-ai/dsh/lib/bin.js,
+  ~/ai-maintenance/dsh-composer-plus/dsh/0.2.2-rc.5/node_modules/@deepseek-ai/dsh/lib/bin.js.
+
 ## Open steps (next chat)
-1. Done: `SHOT=1 SHOTS=$PWD/.codex/shots-spinner TAG=after IDLE_S=5 VIEWS=damon ... node test/browser-idle-cpu.mjs $B` PASS;
-   assets/features/lightSpinners.webp 5718 bytes, the only change in assets/features; Settings PNG checked:
-   .codex/shots-spinner/settings-lightSpinners-0.2.2-rc.5-after.png (English row, switch on, thumbnail hidden).
-2. Full `npm test` (shots.test needs the webp), `node scripts/build-docs.mjs --check`, `git diff --check`.
-3. review-guard in a separate subagent on `git diff aaa13581...HEAD` limited to Phase C (diff > 100 lines): repeat until a
-   round has no P1/P2, then fix that round's P3/P4, test, commit.
-4. Turkish report: numbers, shot paths, review result, commit; list the added language sentences (en/zh/11 locales).
-Not verified: the Electron desktop app, a hidden tab, dsh 0.2.0/0.2.1/0.2.3 markup (0.2.3-alpha.3 src is the same).
+1. Furkan's decision (Auto review refused all three without it): the README Limits sentence that the switch has no
+   effect on dsh 0.2.3-alpha.4 and later (13 READMEs + llms, `npm run build:readme`); the removal of the unused `CSS`
+   line in test/browser-idle-cpu.mjs; the header comment of that file.
+2. Not in scope: push, main, live copy, release.
+Not verified: the Electron desktop app, a hidden tab, dsh 0.2.3-alpha.1–3 in a browser (alpha.3 source has the SVG
+markup), dsh 0.2.1-rc.2 StateDot source (only in dist; the browser check passed there).
 
 # Demo test and idle CPU (branch fix/demo-test-idle-cpu, base aaa13581, 2026-12-07)
 

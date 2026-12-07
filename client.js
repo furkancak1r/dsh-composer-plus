@@ -14246,7 +14246,12 @@ a.cpi-btn{text-decoration:none;color:var(--dsw-alias-state-business-primary,#3b6
         feature('questionFit', () => [installQuestionFit(globalThis.document)]);
         feature('headerFit', () => [installHeaderFit(globalThis.document, 'headerFit')]);
         feature('codexTheme', () => [installStyle(globalThis.document, 'data-composer-plus-codex-theme', CODEX_THEME_CSS)]);
-        feature('lightSpinners', () => [installStyle(globalThis.document, 'data-composer-plus-light-spinners', LIGHT_SPINNERS_CSS)]);
+        feature('lightSpinners', () => {
+          const off = installStyle(globalThis.document, 'data-composer-plus-light-spinners', LIGHT_SPINNERS_CSS);
+          // Off: dsh's arc animation starts again now. dsh starts each spinner's animations at time 0, so the arc grows in
+          // step with the turn; dsh 0.2.0 does that only when the spinner mounts, so do it here too.
+          return [off && (() => { off(); for (const svg of globalThis.document.querySelectorAll?.('svg[data-state="ongoing"][viewBox="0 0 24 24"]') ?? []) for (const a of svg.getAnimations?.({ subtree: true }) ?? []) a.startTime = 0; })];
+        });
         // Running subagents in the header: dsh's own counter, shadowed (SubagentRunningCount). Without slots.entries
         // dsh's component cannot be found, so dsh's counter stays.
         const shippedSubagentCount = () => ctx.slots.entries(SUBAGENT_SLOT).find((e) => e.options?.id === 'subagent-catalog' && e.component !== SubagentRunningCount);
