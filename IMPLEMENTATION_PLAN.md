@@ -92,6 +92,35 @@ mutants of UI.swift (`node --import data:` hook on `fs.readFileSync`, no file wr
   `git checkout --detach origin/main` in this worktree, `git merge --no-ff test/tether-status-chat-menu`, `npm test`,
   `git push origin HEAD:main`, main CI (read only). This plan commit is local only (not pushed).
 
+## Second chat step (2026-12-07 15:xx): the three red Tether tests
+- Approval (Furkan, typed in the Assistant chat on 2026-12-07, not live): "Composer Plus'ta main'de kırmızı üç Tether
+  testi düzeltilsin, testler, ayrı review, dal push'u, CI, main ve push".
+- `git fetch origin`: origin/main f94ccc7b. Main already has 7b02551d (Furkan, "test(tether): follow the shown-chat mode,
+  the title-only push and the removed status line"), which fixes the three red tests and renames the Show the chat key
+  to `showDamonChat`; 06d40aa0 adds the Damon lines cache. Main CI run 47814154987 on f94ccc7b: success.
+- Merge of origin/main into the branch: 4e8e42d1. One conflict, test/tether-status.test.mjs, resolved by hand with the
+  edit tool: main's one-line Status row check (7b02551d) is covered by the branch's Chat menu checks (same row, gate,
+  title and action; icon and default text free), so the branch side stays; the `damonChat` comment now names
+  `chatShown`. `npm test` on 4e8e42d1: exit 0.
+- Cause of each red test (all three are stale tests; the product changes were intended, no Tether defect):
+  - tether-assistant-tab (old check `let folder = damon ? assistantName : ...`): 7e21ce12 deleted `statusLine`, the
+    line under the composer (Furkan, 2026-12-07: "token sayısı vs kaldır"); its context warning and Compact context moved
+    to the Model and tools sheet.
+  - tether-notify-per-mac (old check `if let words { notify(...) }`): 1c4cda0c sends no alert and no buzz for an empty
+    text (`if let words, !words.isEmpty { notify; buzz }`).
+  - reply-cards (old check `if damon, l.kind == .assistant`): b319e934 draws no cards, no card marks and no card page
+    while Show the chat is on (`!chatShown`).
+- Mutants of main's fixes (in memory, no file written) showed gaps: 4 survivors (Show the chat still pages cards, Show
+  the chat still starts card marks, a folder line back under the composer under another name, the context warning gone
+  from Model and tools). Added checks (test files only):
+  - reply-cards: `let page = damon && !chatShown && finding == nil ? replyPage(...)` and the
+    `.onChange(of: damon && !c.loadingChat && !chatShown ? c.lastSeq : nil)` that calls `startReplyMarks`.
+  - tether-assistant-tab: the bottom inset ends with `composer` (firstBar, activityLine, composer; nothing under it), and
+    Model and tools has the context warning and Compact context when `contextIsHot`.
+- Mutation test after the additions (in memory): 15 defect mutants of the three tests, 15 caught (4 notify, 6 reply-cards,
+  5 assistant-tab); 1 harmless edit (another comment above firstBar) passes. Status test on the merged code: 17 defect
+  mutants, 17 caught; the old key `damonChatShown` (harmless) passes.
+
 # Error review of 2026-12-01 (branch fix/error-review-20261201, base origin/main aaa76aad)
 
 Source: Furkan's daily task (2026-11-11): "her günün sonunda hangi hataları yaptın ve nasıl önlenebilirdi kalıcı olarak
