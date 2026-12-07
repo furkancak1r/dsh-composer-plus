@@ -753,16 +753,16 @@ struct ConversationView: View {
                 // One row list and one search per render: the find tint of each row reads `findIndex`.
                 // Assistant messages only: the assistant chat shows no thinking, tool or turn rows.
                 // Card mode (the Mac's default): the chat stays behind the cards; Show the chat brings it back.
-                let lines = damon && !chatShown ? cardModeLines(damonLines) : damonLines
+                let lines = damonShownLines(c.transcript, messagesOnly: messagesOnly, chatShown: !damon || chatShown)
                 let all = chatRows(lines, open: openTurns, running: c.running)
                 // Damon reply cards (Mac assistantReplyCards): this phone's read marks, and Load earlier (`replyPage`): the
                 // cards of the newest 8 replies and every unread card first, 8 older replies per tap. No 40 cap: the chat
                 // and the cards are one list here, so older replies come from dsh's history (Client.loadOlder).
                 // While the find bar is open, every loaded row shows, so each hit can be reached.
                 // The cards of the shown rows only: a folded turn's hidden texts are no cards (no New, no count, no cut).
-                let cards = damon ? cardCache.cards(all) : []
+                let cards = damon && !chatShown ? cardCache.cards(all) : []
                 let mark = damon ? c.current.flatMap { c.replyMarks[$0] } : nil
-                let page = damon && finding == nil ? replyPage(cards, floor: replyFloor, unread: { replyUnread(mark, $0) }) : nil
+                let page = damon && !chatShown && finding == nil ? replyPage(cards, floor: replyFloor, unread: { replyUnread(mark, $0) }) : nil
                 let rows = page.map { rowsFrom(all, cut: $0.cut) } ?? all
                 // Load earlier counts from the oldest card that shows: a finished turn keeps its rows together, so the
                 // rows can start below the page's cut (`rowsFrom`).
@@ -850,7 +850,7 @@ struct ConversationView: View {
                 }
                 .onChange(of: c.current) { finding = nil; replyFloor = nil; scrollAfterPage = nil }
                 // The first view of the Damon chat: its older replies count as read (the Mac's rule).
-                .onChange(of: damon && !c.loadingChat ? c.lastSeq : nil, initial: true) { _, top in if let top, let sid = c.current { c.startReplyMarks(sid, top: top) } }
+                .onChange(of: damon && !c.loadingChat && !chatShown ? c.lastSeq : nil, initial: true) { _, top in if let top, let sid = c.current { c.startReplyMarks(sid, top: top) } }
                 // An unread card holds the page's cut: it stays on screen after you read it.
                 .onChange(of: page?.held == true ? page?.cut : nil, initial: true) { _, cut in if let cut { replyFloor = cut } }
                 // Load earlier, Open message above the page: the scroll runs after the body that has the new page's rows
@@ -1048,7 +1048,7 @@ struct ConversationView: View {
                 // newest at the bottom, where the chat opens and follows). A New card has a blue edge and the New label; the
                 // newest New card has a shadow; a tap on it or on one of its buttons reads it.
                 // A text that a stop cut is a plain row with its Stopped mark, as dsh's chat draws it (no card: 2026-11-27).
-                if damon, l.kind == .assistant, !l.interrupted {
+                if damon, !chatShown, l.kind == .assistant, !l.interrupted {
                     let parts = replySections(l.text)
                     let ids = isCardLine(l) ? l.seq.map { replyCardIDs(seq: $0, parts: parts.count) } : nil // a `[quiet]` reply is never New
                     VStack(alignment: .leading, spacing: 14) {
@@ -1056,7 +1056,7 @@ struct ConversationView: View {
                             replyCard(ids?[i], read) { new in lineContent(l, approval: approval, part: part, last: i == parts.count - 1, unread: new) }
                         }
                     }
-                } else if damon, l.kind == .error {
+                } else if damon, !chatShown, l.kind == .error {
                     replyCard(l.seq.map { ReplyCardID(seq: $0, id: "\($0)") }, read) { new in lineContent(l, approval: approval, part: "", unread: new) }
                 }
                 else { lineContent(l, approval: approval) }
