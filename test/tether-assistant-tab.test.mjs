@@ -69,11 +69,19 @@ assert.match(conv, /func send\(\) \{[^]*?put\(""\); images = \[\]/);
 // and every other app write go through put too; only the first read of the draft writes `text` itself.
 assert.match(conv, /Button \{ put\(p\.text, focus: true\); c\.prediction = nil \}/);
 assert.deepEqual([...conv.matchAll(/(?:\{ |; |^\s*)text (?:=|\+=) /gm)].length, 2, 'text is written only in onAppear and in put');
-// Damon's words: the empty field says Ask Damon and the line under the composer says Damon, not the folder (~/Assistant).
+// Damon's words: the empty field says Ask Damon (the assistant is named Damon, not "Assistant").
 assert.match(conv, /damon \? "Ask Damon" : "Ask DeepSeek"/);
 assert.match(core, /let assistantName = "Damon"\n/, 'the key "Ask Damon" names the fixed assistant name');
 assert.match(conv, /if let p = c\.prediction, [^\n]*, improving == nil \{/, 'no guess row while Improve prompt runs');
-assert.match(conv, /let folder = damon \? assistantName : c\.currentSess\.map/);
+// The line under the composer is gone (Furkan, 2026-12-07): no folder, model or token text stays there. The composer is
+// the last view of the bottom inset, so no line (and no folder name in place of Damon) can come back under it.
+assert.doesNotMatch(conv, /statusLine/);
+const inset = conv.slice(conv.indexOf('.safeAreaInset(edge: .bottom, spacing: 0) {'));
+assert.match(inset, /^\.safeAreaInset\(edge: \.bottom, spacing: 0\) \{\n\s*VStack\(spacing: 0\) \{\n(?:\s*\/\/[^\n]*\n)*\s*firstBar\n\s*if barCount[^\n]*\{ activityLine\(barCount\) \}\n\s*composer\n\s*\}\.background\([^\n]*\)\n\s*\}\n/, 'nothing under the composer: the inset ends after its VStack');
+assert.equal(conv.split('.safeAreaInset(edge: .bottom').length - 1, 1, 'one bottom inset: the bars and the composer');
+// The line's context warning moved to Model and tools (7e21ce12): the warning and Compact context show there when hot.
+assert.match(conv, /if contextIsHot \{\n\s*VStack\(alignment: \.leading, spacing: 6\) \{\n\s*Text\("Context is almost full\.[^\n]*\n\s*if c\.commands\.contains\(where: \{ \$0\.name == "compact" \}\) && !c\.running \{\n\s*Button \{ controls = false; c\.run \{ try await c\.execute\("\/compact"\) \} \}/, 'the context warning and Compact context in Model and tools');
+assert.match(conv, /private var contextIsHot: Bool \{ contextHot\(contextShareNow\) \}/, 'the warning shows when the context is almost full');
 
 // The RPCs that only the Agents screen used are not allowed now; the chat's goal, preset, permission and command RPCs
 // stay. Each RPC that Tether calls by name is in the allowlist.
