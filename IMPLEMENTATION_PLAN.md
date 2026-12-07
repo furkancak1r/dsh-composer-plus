@@ -57,7 +57,18 @@ When Composer Plus loads, once and in the background, it removes:
 - Review round 2 (review-guard subagent on a0e0fbb9, full diff from aaa13581): no P0/P1/P2/P3; the round 1 P2 fix is
   correct and complete. One P4 fixed: the unused `now` option of startupCleanup and the unused defaults of `sweep`
   went (sweep uses Date.now()). No new round for P3/P4 fixes (task rule).
-- Open: full tests, commit, merge of origin/main, tests, branch push, CI, main merge, main push, main CI.
+- Commit 7cc7f658: `npm test` exit 0 (last fully green test command, before the merge of origin/main).
+- Merge of origin/main c7932617 into the branch: commit 9fcdcecc, no conflicts (30 main commits, all Tether/docs).
+- After the merge `npm test` is red. Each part of `test:all` run alone (empty DSH_HOME and HOME): 4 red tests, all
+  others green: test/tether-assistant-tab.test.mjs, test/tether-notify-per-mac.test.mjs, test/tether-status.test.mjs,
+  test/reply-cards.test.mjs. The same 4 are red on origin/main c7932617 in a temporary worktree and green on the old
+  base aaa13581. The branch diff against origin/main touches only IMPLEMENTATION_PLAN.md, index.js and
+  test/turn-rollback.test.mjs, and none of the 4 tests reads the changed code paths. Main CI (test.yml) is red on
+  c7932617 (run 47803515219) and on the main runs since 59b2e1ed, with the same tether-assistant-tab failure.
+- Blocked: the task forbids Tether changes, and the rule is no merge into main without a green branch CI. These 4
+  tests belong to the Tether changes in main (7e21ce12, 59b2e1ed, b319e934 and others). Not pushed, not merged.
+- Open: a green origin/main (owner of the Tether work), then git fetch origin, merge origin/main, `npm test`, branch
+  push, branch CI, main merge, main push, main CI. Or a new approval that names the update of these 4 Tether tests.
 
 # Error review of 2026-12-01 (branch fix/error-review-20261201, base origin/main aaa76aad)
 
