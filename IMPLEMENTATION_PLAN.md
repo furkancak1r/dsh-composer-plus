@@ -157,6 +157,84 @@ texts; this round does not change them. The exact text that is now false or inco
 - Open: the docs item above (needs Furkan's approval by name); the main merge and the push need Furkan's approval; a
   real-dsh check of G1's deferred note.
 
+# Start-up cleanup: dead host files and old Turn rollback stores (branch feat/startup-cleanup-dead-hosts-snapshots, base origin/main aaa13581, 2026-12-07)
+
+Source: Furkan's typed approval of 2026-12-07 (not live): "Composer Plus açılışta ölü çalışma kayıtlarını ve 14 günden
+eski sohbet anlık görüntülerini temizlesin, testler, ayrı review, dal push'u, CI, main ve push". No live copy, no release,
+no Tether change, no docs/features.json, README or llms change. Another agent removes the existing files on this Mac.
+
+## Objective
+When Composer Plus loads, once and in the background, it removes:
+1. `<home>/storages/dsh-composer-plus/running/host-<pid>.json` when the pid has no live process (written by installBackup's
+   effect, `mkdir(dirname(marker))…writeFile(marker…)`; removed by its disposer `rm(marker…)`).
+2. Each Turn rollback store `<home>/cache/composer-plus/rollback/<chat>.git` whose newest write is older than 14 days
+   (`snapshotStore`; the existing per-store prune keeps SNAPSHOT_MAX refs and does not remove whole stores).
+
+## Invariants
+- A host file goes only when `process.kill(pid, 0)` throws ESRCH and the pid is not `process.pid`. EPERM or any other
+  answer counts as alive.
+- The newest write of a store is the newest mtime of any file or folder in it (lstat, symlinks not followed).
+- The store of an open chat (a live agent of this dsh), of a chat that Resume after restart continues, of a chat with a
+  queued snapshot task, or of the assistant chat is never removed. The check runs just before each removal. The store is
+  then first renamed (one atomic step, to `<name>.sweep-<random>.git`) and only then deleted, so a snapshot that starts
+  during the delete makes a new store instead of writing into a half-deleted one. A leftover `.sweep-` folder (a quit
+  during the delete) is old and goes at a later start.
+- While another dsh process runs on this home (a live host file that is not ours), its open chats are unknown here: no
+  store is removed.
+- Only regular files (host files) and real folders named `*.git` (stores) directly inside the two folders are removed. A
+  folder that is a symlink is not used; a symlink entry is skipped; each path is resolved and must stay in its folder.
+- The cleanup starts after dsh's ready signal (as Resume after restart), runs once, catches and logs each error, and
+  never stops or delays apply().
+
+## Acceptance criteria (tests in test/turn-rollback.test.mjs)
+- dead pid file removed; own pid file and live pid files kept (a child process, pid 1).
+- 15-day store removed; 13-day store kept; a 15-day store with one new file kept; open chat and assistant chat stores kept.
+- a symlink entry (store or host file) and its outside target kept; a symlinked rollback folder: nothing removed.
+- a live other dsh: no store removed.
+- an error (agents service throws) is logged, the load finishes, and the other items are still cleaned.
+- full `npm test` exit 0.
+
+## Checks
+- `npm test` (full suite, empty DSH_HOME and HOME).
+- Separate review-guard round(s) on the final diff (step 3 rule of the task).
+- Branch CI (test.yml on push) green, then merge into main, push, main CI read.
+
+## Last checkpoint
+- Tests (test/turn-rollback.test.mjs part 5) were red before the code (missing export), green after.
+- Code: index.js `STORE_MAX_AGE_MS`, `snapshotStore().sweep`, `startupCleanup`, `installStartupCleanup` (called last in
+  apply()). Commit 42c13898.
+- Review round 1 (review-guard subagent on 42c13898): 1 P2, 1 P3, 2 P4, no P0/P1.
+  - P2 fixed: resume.json is read at the load, not at the sweep (Resume after restart's wake() empties it at the ready
+    signal, before its chats are live). New test: a chat listed at the load keeps its 15-day store after the file is
+    emptied. Red before the fix, green after.
+  - P4 fixed: `ponytail:` notes for the chatView race and for a reused pid of a stale host file.
+  - P3 not fixed (owner scope): the task forbids edits of docs/features.json, the READMEs and llms, and no check needs
+    them. Proposed text for the owner (README.md, Turn rollback privacy line, after "…until new messages)."): "At a start,
+    Composer Plus also removes the store of a chat that is not open when nothing wrote to it for 14 days." FAQ "Chat and
+    files is greyed out", added reason: "or nothing wrote to the chat's store for 14 days, so a start removed it". Both in
+    the 13 languages and the llms entry, then `npm run build:readme`.
+- Review round 2 (review-guard subagent on a0e0fbb9, full diff from aaa13581): no P0/P1/P2/P3; the round 1 P2 fix is
+  correct and complete. One P4 fixed: the unused `now` option of startupCleanup and the unused defaults of `sweep`
+  went (sweep uses Date.now()). No new round for P3/P4 fixes (task rule).
+- Commit 7cc7f658: `npm test` exit 0 (last fully green test command, before the merge of origin/main).
+- Merge of origin/main c7932617 into the branch: commit 9fcdcecc, no conflicts (30 main commits, all Tether/docs).
+- After the merge `npm test` is red. Each part of `test:all` run alone (empty DSH_HOME and HOME): 4 red tests, all
+  others green: test/tether-assistant-tab.test.mjs, test/tether-notify-per-mac.test.mjs, test/tether-status.test.mjs,
+  test/reply-cards.test.mjs. The same 4 are red on origin/main c7932617 in a temporary worktree and green on the old
+  base aaa13581. The branch diff against origin/main touches only IMPLEMENTATION_PLAN.md, index.js and
+  test/turn-rollback.test.mjs, and none of the 4 tests reads the changed code paths. Main CI (test.yml) is red on
+  c7932617 (run 47803515219) and on the main runs since 59b2e1ed, with the same tether-assistant-tab failure.
+- (Superseded) Blocked: the task forbade Tether changes, and the rule is no merge into main without a green branch CI.
+  These 4 tests belonged to the Tether changes in main. Main fixed them in 4db859c6 (main CI run 47826814061 success).
+- 2026-12-07, Furkan's approval of the main merge (not live): merge of origin/main 4db859c6 into the branch, commit
+  db2f3592. One conflict, IMPLEMENTATION_PLAN.md only (both sections kept, by hand). No code conflict: main changed no
+  index.js line since the last merge, so the cleanup code and its keep set (open chats, resume chats, Assistant chat)
+  are the branch's own code; the part 5 tests of these cases pass on the merged tree.
+- No new review round: no code line conflicted and no code changed (review round 2 stands).
+- Last passing test command: `npm test` exit 0 on db2f3592.
+- Open: branch push, branch CI, then main merge (--no-ff, detached on origin/main in this folder), `npm test`, push
+  main, main CI. No branch commit after the main merge.
+
 # Tether Status test follows the Chat menu (branch test/tether-status-chat-menu, base origin/main c7932617, 2026-12-07)
 
 - Approval (Furkan, typed in the Assistant chat on 2026-12-07, not live): "Composer Plus main'deki Tether Status testi
