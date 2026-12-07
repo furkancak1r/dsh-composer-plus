@@ -54,7 +54,7 @@ Every route is on dsh's authenticated `/api` channel. "Tether" tells whether the
 | `/api/composer-plus.protected-files` | POST | `{patterns: [{pattern, mode: all\|write}]}` saves the list; `{on}` (Settings only). | protectedFiles | no |
 | `/api/composer-plus.blocked-commands` | GET | The switch and the rules. | blockedCommands | no |
 | `/api/composer-plus.blocked-commands` | POST | `{rules: [{rule, mode: block\|ask}]}` saves the list; `{on}` (Settings only). | blockedCommands | no |
-| `/api/composer-plus.board` | GET | `{on}`: the switch. | taskBoard | no |
+| `/api/composer-plus.board` | GET | `{on}`: the switch. | taskBoard | yes |
 | `/api/composer-plus.board` | POST | `{on}`. Settings only. | taskBoard | no |
 | `/api/composer-plus.board-chats` | GET | `[?rev=N]` the record of the board's chats: `{rev, chats: {<sessionId>: {prompt, tags, at}}, hidden: [sessionId]}` (`{rev, same}` when nothing changed). 409 while the switch is off. | taskBoard | yes |
 | `/api/composer-plus.board-chats` | POST | `{sessionId}`: New task opened this dsh chat; it goes on the record with an empty prompt (`{rev, sessionId}`; 404 for a chat that dsh does not have). Its first message of its own becomes the prompt (also when it came before this call), and one model call then writes the tags. `{hide: [sessionId]}` (1 to 5,000): × and Clear all take these finished chats off the board (merged into the Host's list, kept after a restart; a chat that runs now is not added; a chat that runs later leaves the list). `{unhide: [sessionId]}` (1 to 5,000): Undo and Put back take them off the list again (an id that is not on it writes nothing). Both answer `{rev, hidden}`. No chat changes in dsh. | taskBoard | yes |
