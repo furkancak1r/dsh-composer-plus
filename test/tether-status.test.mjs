@@ -43,7 +43,8 @@ assert.match(ui, /private var damon: Bool \{ c\.current != nil && c\.current == 
 // Status sheet opens from the Chat menu (the top bar's … button), which took the place of the title menu.
 const conv = ui.slice(ui.indexOf('struct ConversationView: View'), ui.indexOf('struct ApproveButtons: View'));
 assert.doesNotMatch(conv, /CardDeck\(/, 'no card deck on the chat screen');
-// The old `damonChat` gate took the approval from the Damon chat's rows (`damonChatShown` is Show the chat's stored key).
+// The old `damonChat` gate took the approval from the Damon chat's rows (Show the chat stores `chatShown`; a key such as
+// `damonChatShown` must not trip this check).
 assert.doesNotMatch(conv, /\bdamonChat\b/, 'the Damon chat keeps the Approve button under the reply');
 assert.doesNotMatch(conv, /approval: [^,)\n]*\? nil : approval\b|let approval = [^\n]*\bdamon\b/, 'no chat drops the approval of its rows');
 assert.match(conv, /default: lineRow\(row, findIndex, hits\.count, approval: approval, read: read\)/, 'every chat passes the approval to its rows');

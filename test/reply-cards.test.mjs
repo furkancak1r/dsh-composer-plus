@@ -405,8 +405,8 @@ const chatOf = (nodes) => ({ nodes: new Map(nodes.map((n) => [n.key, n])) });
   for (const c of cases) { const p = replyParts(c.text); assert.deepEqual([p.title, p.forYou], [c.title, c.forYou], c.name); }
   const core = read('tether/ios/Sources/Core.swift'), ui = read('tether/ios/Sources/UI.swift');
   assert.match(core, /func replyHead\(_ text: String\) -> ReplyHead/, 'the Swift port');
-  assert.match(ui, /if damon, l\.kind == \.assistant, !l\.interrupted \{\s*let parts = replySections\(l\.text\)/, 'Tether: the Damon chat draws one card per topic of a reply, not for a text that a stop cut');
-  assert.match(ui, /\} else if damon, l\.kind == \.error \{\n\s*replyCard\(/, 'Tether: a failed turn is a card');
+  assert.match(ui, /if damon, !chatShown, l\.kind == \.assistant, !l\.interrupted \{\s*let parts = replySections\(l\.text\)/, 'Tether: the Damon chat draws one card per topic of a reply, not for a text that a stop cut');
+  assert.match(ui, /\} else if damon, !chatShown, l\.kind == \.error \{\n\s*replyCard\(/, 'Tether: a failed turn is a card');
   assert.match(core, /func replySections\(_ text: String\) -> \[String\]/, 'Tether: the split port (testReplySectionsMatchTheMac)');
   assert.match(ui, /let options = last && l\.kind == \.assistant && c\.optionOffer/, 'Tether: the options under the last topic');
   assert.match(ui, /if card \{ cardHead\(title: head\.title, forYou: head\.forYou, unread: unread\) \}/, 'Tether: the card shows the title and the For you line');
@@ -414,7 +414,7 @@ const chatOf = (nodes) => ({ nodes: new Map(nodes.map((n) => [n.key, n])) });
   // Load earlier (replyPage, 8 replies per tap) use the ports of the shared table above.
   assert.match(core, /func markReplies\(_ m: ReplyMark/, 'Tether: the read port'); assert.match(core, /func replyPage\(_ cards: \[ReplyCardID\]/, 'Tether: the page port');
   assert.match(ui, /replyPage\(cards, floor: replyFloor, unread: \{ replyUnread\(mark, \$0\) \}\)/, 'Tether: the Damon chat pages its cards');
-  assert.match(core, /max cap: Int = \.max\) -> ReplyPage/, 'Tether: no 40 cap by default'); assert.match(ui, /let cards = damon \? cardCache\.cards\(all\)/, 'Tether: the cards of the shown rows (review 3)');
+  assert.match(core, /max cap: Int = \.max\) -> ReplyPage/, 'Tether: no 40 cap by default'); assert.match(ui, /let cards = damon && !chatShown \? cardCache\.cards\(all\)/, 'Tether: the cards of the shown rows (review 3)');
   assert.match(ui, /let more = page\.map \{ p in firstCardSeq\(rows\)\.map \{ replyPage\(cards, floor: \$0\) \} \?\? p \}/, 'Tether: Load earlier counts from the oldest card that shows (review 5)');
   assert.match(ui, /\.simultaneousGesture\(TapGesture\(\)\.onEnded \{ readCard\(id, read\) \}\)/, 'Tether: a tap reads the card');
   // Review 6 (2026-11-27): Mark all as read reads up to the newest card, as the Mac's readAll (a denial card that comes when
