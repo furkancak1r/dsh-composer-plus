@@ -12841,13 +12841,15 @@ export const deniedNote = (denials) => {
 // Error review of 2026-12-04 (12:07): after a denied send_message Damon wrote that the subagent's work had not happened.
 export const SENT_DENIED = ' A denied chat_send or send_message was not delivered: the target did not get it, and the denial did not change its state. Check list_agents or chats_list before you write what it is doing.';
 // ponytail: matches only the script's own output lines (scripts/live-copy-check.mjs: a line that is exactly `MIXED`, or
-// `MATCH <sha> <subject> (N commits behind main)` with N of 1 or more; it never prints 0). A paraphrase, or a relay that
-// breaks the line, is not found. Upgrade: a field of its own in the report form.
-const LIVE_BEHIND = /^MIXED[ \t\r]*$|^MATCH \S+ .*\([1-9]\d* commits? behind main\)[ \t\r]*$/m;
-export const LIVE_BEHIND_NOTE = "This report says that scripts/live-copy-check.mjs printed MIXED or 'N commits behind main' (the Composer Plus live copy is behind main). If the live copy is not yet approved, ask Furkan in this turn's reply for the live copy approval with the main SHA (and a screenshot when the change is visible). Do not reply only [quiet].";
+// `MATCH <sha> <subject> (newest main commit | N commits behind main)` with N of 1 or more; it never prints 0). A
+// paraphrase, or a relay that breaks the line, is not found. Upgrade: a field of its own in the report form.
+const LIVE_LINE = /^(?:MIXED|MATCH \S+ .*\((?:newest main commit|[1-9]\d* commits? behind main)\))[ \t\r]*$/gm;
+// Only the last such line counts: a live copy report quotes the check before the copy (behind) and after it (newest).
+const liveBehind = (text) => { const last = text.match(LIVE_LINE)?.at(-1); return last !== undefined && !/\(newest main commit\)[ \t\r]*$/.test(last); };
+export const LIVE_BEHIND_NOTE = "Composer Plus → Assistant: this report says that scripts/live-copy-check.mjs printed MIXED or 'N commits behind main' (the Composer Plus live copy is behind main). If the live copy is not yet approved, ask the user in this turn's reply for the live copy approval with the main SHA (and a screenshot when the change is visible). Do not reply only [quiet].";
 // Error review of 2026-12-04 (15:15-15:23): six calls returned this text while 8 children ran. One note per turn.
 const LIMIT_RESULT = /^Error: subagent limit reached/;
-export const LIMIT_NOTE = 'Composer Plus → Assistant: the subagent limit is reached. Do not call subagent again in this turn until a child finishes: end the turn (list_agents shows the children) and tell Furkan in one line which work waits.';
+export const LIMIT_NOTE = 'Composer Plus → Assistant: the subagent limit is reached. Do not call subagent again in this turn until a child finishes: end the turn (list_agents shows the children) and tell the user in one line which work waits.';
 // Error review of 2026-11-30 (16:35; also 2026-11-26 and 2026-11-27): "Promes test ortamı hazır, …" while the newest
 // readiness check of the chat said NOT READY. The claim: "test ortamı", then in the same sentence (at most 40 characters)
 // "hazır" without "değil" after it, in the answer's own text (ownText: not code, quotes or `>` quote lines).
@@ -13139,9 +13141,9 @@ export function installAssistantGuards(ctx, assistant, { todos, now = Date.now }
     for (const m of reports) { reported.add(m.id ?? m); if (reported.size > 200) reported.delete(reported.values().next().value); }
     if (reports.length > 0) texts.push(NOT_VERIFIED_NOTE);
     // Error review of 2026-12-04 (16:55, 16:58): a report said live-copy-check printed MIXED and Damon replied [quiet]. One
-    // note per such report (own set `liveNoted`: dsh passes the whole history to each step).
+    // note per such report (own set `liveNoted`: a guard against a second note for the same message).
     const behind = decision.messages.filter((m) => REPORT_SOURCES.includes(m?.source?.kind) && !liveNoted.has(m.id ?? m)
-      && LIVE_BEHIND.test((Array.isArray(m.content) ? m.content : []).filter((b) => b?.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n')));
+      && liveBehind((Array.isArray(m.content) ? m.content : []).filter((b) => b?.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n')));
     for (const m of behind) { liveNoted.add(m.id ?? m); if (liveNoted.size > 200) liveNoted.delete(liveNoted.values().next().value); }
     if (behind.length > 0) texts.push(LIVE_BEHIND_NOTE);
     return texts.length === 0 ? decision : { ...decision, messages: [...decision.messages, ...texts.map(guardMessage)] };
