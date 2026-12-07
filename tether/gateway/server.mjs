@@ -677,10 +677,10 @@ export function createGateway(opts = {}) {
   const apns = computer ? {} : opts.apns ? { push: apnsSender(opts.apns, { origin: opts.apns.origin }) } : loadApns(join(dir, 'apns.json'))
   const pushTo = () => apns.push ? devices.filter(d => d.push?.on === true && typeof d.push.token === 'string') : []
   const pushFails = new Map() // device id → { reason, at } of its last failed push (memory only)
-  /** One alert to each phone that wants this Mac's notifications now (switched on, inside its hours). The subtitle names
-   * this Mac (the name that the phone gave it, else the Mac's own name) and the chat's project; the body is the chat's
-   * title (not when it is the project's name, as Damon's), then `detail` (the reply, tool, question or error) as plain text.
-   * `opts.about(sessionId)` gives `{ chat, project, damon }` (the Host half); without it the subtitle is the Mac name only.
+  /** One alert to each phone that wants this Mac's notifications now (switched on, inside its hours). The title is what
+   * happened (the reply, tool, question or error as plain text, `pushText`); the event's own word is only the fallback
+   * when the detail is empty. No Mac or project line: iOS shows the app's name itself (Furkan, 2026-12-07).
+   * `opts.about(sessionId)` gives `{ chat, project, damon }` (the Host half).
    * `damon`: the chat is Damon's (or one of its subagents: `subagent`), false for another chat, undefined while this Mac
    * has no Damon chat. A phone with Notifications only from Damon (on unless it sent false) gets nothing for another chat,
    * and no DSH error of Damon's subagent: Damon reports those (2026-11-24: a task's push, then Damon's push about it). */
@@ -691,16 +691,14 @@ export function createGateway(opts = {}) {
     try { if (typeof sessionId === 'string') about = opts.about?.(sessionId) ?? {} } catch {}
     if (about.damon === false || (about.subagent === true && title === 'DSH error')) to = to.filter(d => d.push.damonOnly === false)
     if (to.length === 0) return
-    const some = s => typeof s === 'string' && s.trim() !== ''
-    // ponytail: 160 + 600 characters keep the payload under APNs' 4 KB also for 3-byte (CJK) text.
+    // ponytail: 160 characters keep the payload under APNs' 4 KB also for 3-byte (CJK) text.
     const cut = (s, n) => [...s].slice(0, n).join('') // by code point: an emoji is not split in half
     let lang; try { lang = opts.lang?.() } catch {}
     const words = /^tr(?:-|$)/i.test(lang ?? '') ? PUSH_WORDS.tr : {}
-    const body = cut([about.chat !== about.project ? about.chat : undefined, pushText(detail, words['Approval waits'])].filter(some).join('\n'), 600)
+    const alertTitle = cut(pushText(detail, words['Approval waits']) || (words[title] ?? title), 160)
     for (const d of to) {
       const token = d.push.token
-      const subtitle = cut([d.push.mac ?? mac, about.project].filter(some).join(' · '), 160)
-      apns.push.send(token, d.push.sandbox === true, { aps: { alert: { title: words[title] ?? title, subtitle, body }, sound: 'default' } }).then(r => {
+      apns.push.send(token, d.push.sandbox === true, { aps: { alert: { title: alertTitle }, sound: 'default' } }).then(r => {
         // The Mac page shows why the last push to this phone failed (no secret in it: APNs' reason or the HTTP status).
         if (r.status === 200) pushFails.delete(d.id); else pushFails.set(d.id, { reason: String(r.reason || (r.status ? 'HTTP ' + r.status : 'no answer')).slice(0, 100), at: new Date().toISOString() })
         // The app left the iPhone (or the token is not for this app): forget the token; the phone sends a new one.
