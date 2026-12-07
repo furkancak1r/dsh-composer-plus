@@ -52,11 +52,14 @@ final class CoreTests: XCTestCase {
         XCTAssertTrue(offersTailscale(onWiFi: false, hasTailnet: false))
         XCTAssertTrue(offersTailscale(onWiFi: true, hasTailnet: true))
         XCTAssertFalse(offersTailscale(onWiFi: true, hasTailnet: false))
-        // the first-connect probe fails fast, also on its last address; other calls keep the system time-out there
-        XCTAssertEqual(requestTimeout(last: false, probing: false), 5)
-        XCTAssertEqual(requestTimeout(last: false, probing: true), 5)
-        XCTAssertEqual(requestTimeout(last: true, probing: true), 10)
-        XCTAssertNil(requestTimeout(last: true, probing: false))
+        // a fallback address gets 5 s; the last one keeps the system time-out
+        XCTAssertEqual(requestTimeout(last: false), 5)
+        XCTAssertNil(requestTimeout(last: true))
+        // the route that answered last is kept for the next launch; a probe runs only when nothing is saved
+        XCTAssertEqual(Client.savedRoute(Client.routeValue(.tailscale)), .tailscale)
+        XCTAssertEqual(Client.savedRoute(Client.routeValue(.lan)), .lan)
+        XCTAssertNil(Client.savedRoute(Client.routeValue(nil)))
+        XCTAssertNil(Client.savedRoute("garbage"))
         // a hung first connect gets the hint; a fresh one and a live link stay quiet
         XCTAssertFalse(showsLostHint(.connecting, slow: false))
         XCTAssertTrue(showsLostHint(.connecting, slow: true))
@@ -274,6 +277,7 @@ final class CoreTests: XCTestCase {
         let small = dir.appendingPathComponent("a.txt"), big = dir.appendingPathComponent("big.bin")
         try Data("ok".utf8).write(to: small)
         try Data(count: Attachment.maxBytes + 1).write(to: big)
+        XCTAssertEqual(Attachment.maxBytes, 50 << 20, "dsh 0.2.2's own image limit")
         XCTAssertEqual(try Attachment.load(small).name, "a.txt")
         XCTAssertThrowsError(try Attachment.load(big))
     }
@@ -1567,6 +1571,17 @@ final class CoreTests: XCTestCase {
         XCTAssertFalse(scrollFollow(from: .decelerating, to: .idle, gap: 300, follow: true), "your scroll stops up in the chat: stay")
         XCTAssertFalse(scrollFollow(from: .animating, to: .idle, gap: 0, follow: false), "an app scroll (Find, Open message) keeps it off")
         XCTAssertTrue(scrollFollow(from: .animating, to: .idle, gap: 900, follow: true), "an app scroll keeps it on")
+        // a just-opened chat keeps following until it really sits at the end
+        XCTAssertTrue(openingFollows(gap: 300))
+        XCTAssertFalse(openingFollows(gap: 1))
+        XCTAssertFalse(openingFollows(gap: 0))
+        XCTAssertFalse(openingFollows(gap: -20), "a short chat is at its end")
+        // a right swipe from the left edge is the Main menu...
+        XCTAssertTrue(menuSwipe(start: CGPoint(x: 5, y: 300), translation: CGSize(width: 120, height: 10)))
+        XCTAssertFalse(menuSwipe(start: CGPoint(x: 60, y: 300), translation: CGSize(width: 120, height: 10)), "not from the edge")
+        XCTAssertFalse(menuSwipe(start: CGPoint(x: 5, y: 300), translation: CGSize(width: 40, height: 10)), "too short")
+        XCTAssertFalse(menuSwipe(start: CGPoint(x: 5, y: 300), translation: CGSize(width: 120, height: 200)), "a diagonal scroll")
+        XCTAssertFalse(menuSwipe(start: CGPoint(x: 5, y: 300), translation: CGSize(width: -120, height: 10)), "left")
     }
 }
 
