@@ -10,14 +10,17 @@
 // - the DOM changes (MutationObserver), grouped by host and change;
 // - the animations that run (document.getAnimations()).
 // Then the same with prefers-reduced-motion: reduce. It prints one `RESULT {...}` line per view. The CPU numbers are a
-// diagnostic (headless Chrome, not the desktop app; they change much from run to run): the test fails only on page errors
-// and when the canvas draws its lines again while nothing changes (`linesRedrawn`).
+// diagnostic (headless Chrome, not the desktop app; they change much from run to run): the test fails only on page errors,
+// when the canvas draws its lines again while nothing changes (`linesRedrawn`), and when dsh's running spinner is not
+// shown, still changes its arc's length or makes 20 or more style passes per second (Light running spinners).
 // PAUSE=<css selector> pauses the CSS animations in the matching elements, ONLY=<css selector> all others.
 // SHOTS=<folder> [TAG=<text>] writes idle-<view>-<dsh>[-TAG].png (the window) at the start of each idle window.
 // PLAYWRIGHT=/path/to/playwright node test/browser-idle-cpu.mjs /path/to/dsh/lib/bin.js [...]
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fakeModel, demoHome, startDemo, seed } from '../scripts/demo-card-stack.mjs';
@@ -90,7 +93,9 @@ try {
       demo = await startDemo(bin, where, 3960 + index);
       await seed(demo.url, { model });
       context = await browser.newContext({ locale: 'tr-TR', timezoneId: 'Europe/Istanbul', viewport: { width: 1360, height: 820 }, colorScheme: 'light' });
-      await context.addInitScript(() => { if (localStorage.getItem('dsh-composer-plus.features') === null) localStorage.setItem('dsh-composer-plus.features', '{"autoUpdate":false,"worktreeChats":false,"nextPrediction":false}'); });
+      // LIGHT_SPINNERS=0 switches Light running spinners off: dsh's own spinner (the spinner checks then fail).
+      const features = JSON.stringify({ autoUpdate: false, worktreeChats: false, nextPrediction: false, ...(process.env.LIGHT_SPINNERS === '0' ? { lightSpinners: false } : {}) });
+      await context.addInitScript((f) => { if (localStorage.getItem('dsh-composer-plus.features') === null) localStorage.setItem('dsh-composer-plus.features', f); }, features);
       await context.addInitScript(countFrames);
       const page = await context.newPage(); page.on('pageerror', (e) => errors.push(String(e)));
       await page.goto(demo.url);
@@ -119,6 +124,7 @@ try {
         for (const [key, rule] of [['PAUSE', (s) => `:is(${s}), :is(${s}) *`], ['ONLY', (s) => `*:not(:is(${s}), :is(${s}) *)`]]) {
           if (process.env[key]) await page.addStyleTag({ content: `${rule(process.env[key])}{animation-play-state:paused!important}` });
         }
+        if (process.env.CSS) await page.addStyleTag({ content: process.env.CSS }); // a trial style
         const view = `${name}-${motion === 'reduce' ? 'reduced-motion' : 'motion'}`;
         if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, `idle-${view}-${version}${TAG}.png`) });
         const animations = await runningAnimations(page);
@@ -133,6 +139,36 @@ try {
           rafCalls: frames.n, rafBy: frames.by, domChanges: frames.dom, domBy: frames.domBy, linesRedrawn: frames.sameLines, animations };
         console.log(`RESULT ${JSON.stringify(result)}`);
         assert.equal(frames.sameLines, 0, `${view}: the canvas lines are drawn again with the same content while idle`);
+        // Light running spinners: dsh's running spinner still turns and is shown, but its arc does not change length, so
+        // the page is not styled and laid out again at each frame (dsh's own arc: about 60 times per second).
+        if (motion === 'no-preference') {
+          assert.ok(animations.some((a) => /state-dot-spin\S* .*\(shown\)$/.test(a)), `${view}: a running spinner turns and is shown`);
+          assert.deepEqual(animations.filter((a) => /state-dot-dash/.test(a)), [], `${view}: the spinner's arc does not change length`);
+          assert.ok(result.styleCount < IDLE_S * 20, `${view}: ${result.styleCount} style passes in ${IDLE_S} s (less than 20 per second)`);
+        }
+      }
+      // SHOT=1 (the last dsh given): the Settings row of Light running spinners in an English window; the clip shows only
+      // the row, not the demo data → assets/features/lightSpinners.webp (needs cwebp). With SHOTS, its PNG stays there too.
+      if (process.env.SHOT && index === process.argv.length - 3) {
+        const en = await browser.newContext({ locale: 'en-US', viewport: { width: 1280, height: 820 }, deviceScaleFactor: 2 });
+        try {
+          await en.addInitScript(() => { localStorage.setItem('dsh-composer-plus.features', '{"autoUpdate":false,"worktreeChats":false,"nextPrediction":false}'); });
+          const p = await en.newPage(); p.on('pageerror', (e) => errors.push(String(e))); await p.goto(demo.url);
+          for (const name of [/^Continue$/, /^Configure later$/]) { const b = p.getByRole('button', { name }); if (await b.waitFor({ timeout: 2000 }).then(() => true, () => false)) await b.click(); }
+          await p.keyboard.press('Escape');
+          const direct = p.getByRole('button', { name: 'Settings', exact: true });
+          if (await direct.isVisible()) await direct.click(); else { await p.getByRole('button', { name: 'Account menu', exact: true }).click(); await p.getByRole('menuitem', { name: /^Settings/ }).click(); }
+          await p.getByText('Composer Plus', { exact: true }).click();
+          const sw = p.locator('[data-composer-plus-settings]').getByRole('switch', { name: 'Light running spinners', exact: true }); await sw.waitFor();
+          assert.equal(await sw.getAttribute('aria-checked'), 'true', 'Light running spinners is on by default');
+          const row = sw.locator('xpath=..');
+          // The row's thumbnail is this picture itself: hide it in the picture.
+          await row.locator('[data-composer-plus-shot]').evaluate((el) => { el.style.visibility = 'hidden'; });
+          await row.scrollIntoViewIfNeeded(); await p.mouse.move(5, 815); await pause(400);
+          const box = await row.boundingBox(); const clip = { x: box.x - 12, y: box.y - 4, width: box.width + 24, height: box.height + 8 };
+          const png = join(process.env.SHOTS ?? where.home, `settings-lightSpinners-${version}${TAG}.png`); await p.screenshot({ path: png, clip });
+          execFileSync('cwebp', ['-quiet', '-q', '78', '-resize', String(Math.round(clip.width * 1.25)), '0', png, '-o', fileURLToPath(new URL('../assets/features/lightSpinners.webp', import.meta.url))]);
+        } finally { await en.close(); }
       }
       assert.deepEqual(errors, [], 'no page errors');
       passed = true;

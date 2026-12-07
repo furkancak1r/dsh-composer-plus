@@ -1932,6 +1932,8 @@
     "feature.windowSize.description": "La app de escritorio se abre con el tamaño y la posición que tenía su ventana la última vez, no con el tamaño pequeño por defecto. Solo en la app de escritorio.",
     "feature.codexTheme": "Tema oscuro Codex",
     "feature.codexTheme.description": "Desactivado de forma predeterminada. Mientras dsh usa su paleta oscura, los colores pasan a un tema oscuro neutro y sencillo, como el de Codex: superficies antracita, texto y acentos blanco roto, sin azul. El diseño, los tamaños y los textos no cambian. Desactívalo para recuperar los colores propios de dsh.",
+    "feature.lightSpinners": "Indicadores de ejecución ligeros",
+    "feature.lightSpinners.description": "Los indicadores de ejecución de dsh siguen girando, pero su arco ya no crece ni se encoge. Mientras se ejecuta una tarea, una ventana abierta usa menos CPU.",
     "feature.queueReorder": "Arrastrar y soltar en la cola",
     "feature.queueReorder.description": "Reordena los mensajes en cola arrastrándolos por su asa.",
     "feature.copyDeeplink": "Copiar enlace de sesión",

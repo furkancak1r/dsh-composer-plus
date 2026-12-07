@@ -1,3 +1,45 @@
+# Phase C: light running spinners (branch fix/demo-test-idle-cpu, 2026-12-07)
+
+Approval (Furkan, typed, relayed by Damon, 2026-12-07, not live, this part only): "boştaki işlemci yükü dalında DSH'nin
+dönen simgelerinin yükü Composer Plus ile azaltılsın, yeni sohbette ölçüm, testler, headless ekran görüntüsü, ayrı review,
+yalnız yerel commit". Furkan's scope decision (clicked): "Tüm DSH simgeleri, Ayarlar'da yeni anahtarla". Extra: no Tether
+change (note in tether/FEATURES.md), list each added language sentence in the report, Settings shot in .codex/shots-spinner/.
+Out of scope: push, main, live copy, release, DSH restart, DSH files, the user's Chrome, the running DSH Web GUI.
+
+## Cause and fix
+- dsh StateDot "ongoing" spinner: `<svg data-state="ongoing" viewBox="0 0 24 24"><g spin><circle track/><circle arc/></g></svg>`.
+  The arc animates stroke-dasharray/dashoffset (dsh-state-dot-dash): one style + layout pass per frame on the main thread.
+- New switch `lightSpinners` (on by default, category app): one style keeps the arc still in dsh's own reduced-motion shape
+  (`animation:none; stroke-dasharray:18 150; stroke-dashoffset:-3`). dsh's rotation of the `<g>` stays: the icon still turns.
+
+## Numbers (headless Chrome, dsh 0.2.2-rc.5, demo Damon chat with 2 running subagents, 30 s idle, median of 3 runs)
+| View | Browser CPU ms before → after | Style/layout passes before → after |
+|---|---|---|
+| damon (motion) | 5429 → 3687 (3421/3687/3819) | 1801 → 125 (125/143/121) |
+| running (motion) | 6240 → 3956 (4844/3956/1499) | 1802 → 235 (234/236/235) |
+| reduced motion | ~355 / ~147 → ~239 / ~70 | 0 → 0 (dsh already stops both animations) |
+Red check: LIGHT_SPINNERS=0 IDLE_S=10 VIEWS=damon → fails ("the spinner's arc does not change length"), 607 passes in 10 s.
+
+## Checkpoint (2026-12-07 17:13)
+Done, in the commit "feat: Light running spinners":
+- client.js (FEATURES, CATEGORIES app, SHOT_OF, LIGHT_SPINNERS_CSS, feature(), en/zh texts), index.js SHOTS.
+- locales (11), docs/features.json (13 how + llms), README tables + llms.txt (build:readme), tether/FEATURES.md row.
+- test/light-spinners.test.mjs (in test:all); test/browser-idle-cpu.mjs: spinner checks (shown, no dash animation,
+  < 20 style passes per second), LIGHT_SPINNERS=0 for the red check, SHOT=1 Settings row → assets/features/lightSpinners.webp.
+- Shots (gitignored): .codex/shots-spinner/idle-{damon,running}-{motion,reduced-motion}-0.2.2-rc.5-{before,after}.png.
+Passing: node test/light-spinners.test.mjs, feature-docs, tether-parity, category-filter, readme-labels, locale,
+codex-theme, scripts/build-locales.mjs --check, scripts/build-docs.mjs --check, git diff --check; browser-idle-cpu 3×30 s PASS.
+
+## Open steps (next chat)
+1. Done: `SHOT=1 SHOTS=$PWD/.codex/shots-spinner TAG=after IDLE_S=5 VIEWS=damon ... node test/browser-idle-cpu.mjs $B` PASS;
+   assets/features/lightSpinners.webp 5718 bytes, the only change in assets/features; Settings PNG checked:
+   .codex/shots-spinner/settings-lightSpinners-0.2.2-rc.5-after.png (English row, switch on, thumbnail hidden).
+2. Full `npm test` (shots.test needs the webp), `node scripts/build-docs.mjs --check`, `git diff --check`.
+3. review-guard in a separate subagent on `git diff aaa13581...HEAD` limited to Phase C (diff > 100 lines): repeat until a
+   round has no P1/P2, then fix that round's P3/P4, test, commit.
+4. Turkish report: numbers, shot paths, review result, commit; list the added language sentences (en/zh/11 locales).
+Not verified: the Electron desktop app, a hidden tab, dsh 0.2.0/0.2.1/0.2.3 markup (0.2.3-alpha.3 src is the same).
+
 # Demo test and idle CPU (branch fix/demo-test-idle-cpu, base aaa13581, 2026-12-07)
 
 Approval (Furkan, typed in the Assistant chat on 2026-12-07, this part only): "Composer Plus demo testi ve boştaki
