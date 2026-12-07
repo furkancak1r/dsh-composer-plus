@@ -1462,6 +1462,11 @@ func quietTurn(reply: String, reason: String?) -> Bool {
 /// The Damon chat in card mode (the Mac's chat hidden behind its reply cards): only cards stay; your own messages and
 /// the turn and step rows go. The Mac's "Show the chat" toggle shows them all instead (`chatShown` in the view).
 func cardModeLines(_ t: [Line]) -> [Line] { t.filter { isCardLine($0) } }
+/// The Damon chat's lines: cards only while the chat is hidden (card mode), the whole chat when it is shown.
+func damonShownLines(_ t: [Line], messagesOnly: Bool, chatShown: Bool) -> [Line] {
+    let lines = shownLines(t, messagesOnly: messagesOnly)
+    return chatShown ? lines : cardModeLines(lines)
+}
 /// A reply that is only `[quiet]` (spaces trimmed, any case): the views hide it (index.js quietReply, client.js quietText;
 /// one table: test/fixtures/quiet-replies.json).
 func quietReply(_ text: String) -> Bool {

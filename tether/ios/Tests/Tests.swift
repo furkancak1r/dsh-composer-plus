@@ -3138,6 +3138,9 @@ final class QuietReplyTests: XCTestCase {
         let turn = Line(kind: .turn, text: "Completed in 5s")
         XCTAssertEqual(cardModeLines([user, answer, quiet, tool, turn]).map(\.text), ["Merhaba."])
         XCTAssertEqual(cardModeLines([Line(kind: .error, text: "boom")]).map(\.text), ["boom"], "an error is a card")
+        // Show the chat: everything comes back (and so no card mark is drawn).
+        XCTAssertEqual(damonShownLines([user, answer, quiet, tool, turn], messagesOnly: false, chatShown: true).map(\.text), ["selam", "Merhaba.", "read x", "Completed in 5s"])
+        XCTAssertEqual(damonShownLines([user, answer], messagesOnly: false, chatShown: false).map(\.text), ["Merhaba."])
     }
     /// A turn that ends with only `[quiet]`: a text sent with a tool call shows only after the turn's first Auto review
     /// denial or when it is a result line (client.js hushedShown; one table: quiet-replies.json `hushed`, also read by test/reply-cards.test.mjs).
