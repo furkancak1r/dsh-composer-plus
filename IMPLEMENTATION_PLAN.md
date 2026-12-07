@@ -978,7 +978,24 @@ and changes an approval check: expect the second form.
   fixed by another chat on main); removal-guard failed only with HOME inside this worktree (its fixtures are then below
   the chat's own worktree) and passes with HOME in ~/Library/Caches (as `npm test` gives it).
 
-## Last checkpoint (2026-12-07 13:3x, review round 17 not fixed; about 150 tool calls: the chat stops here)
+## Last checkpoint (2026-12-07 19:4x, review round 18 fixed; about 160 tool calls: the chat stops here)
+- HEAD: 18d25464 (review 18 fixes) on a38645fa (review 17 rule) on 41c6a8c3. Local commits only: no push, merge, live
+  copy, release or npm. Tether not touched.
+- Last passing test command: `HOME=~/Library/Caches/<own folder>/home node test/removal-guard.test.mjs` exit 0 on
+  18d25464 (slowest timing row 68.3 ms, limit 200 ms); `node scripts/build-docs.mjs --check` ok. `npm test` exit 1 at
+  test/tether-assistant-tab.test.mjs (first red command, pre-existing on the merge base 00bc2ddc). Each of the 181
+  test:all commands alone with an empty DSH_HOME and HOME: 179 pass, tether-assistant-tab and tether-notify-per-mac fail
+  (pre-existing).
+- Review counts (review-guard, separate subagent, default model): round 17 (on bc5468c9/6316aaa5) P1 3; round 18 (on
+  a38645fa) P1 3, P2 3, P3 3, P4 1, all fixed or written as known limits 7-8 in 18d25464. Round 19 is not started.
+  Rule: three rounds in a row with P1 stop the loop, so when round 19 has a P1, stop and report (do not fix).
+- Open steps: (1) review round 19 in a separate subagent (default model) on `git diff origin/main...HEAD` (local ref,
+  no fetch); (2) when it has no P1/P2: fix its P3/P4, run the checks above, commit, end; (3) open items outside this
+  approval: the refusal text names no pipe or cd (a new user-facing sentence needs its own approval), env -C/sudo -D/
+  git -C/-execdir are no folder change for the rule, gzip "$LOG" outside a worktree stays odd, F8 not verified with a
+  real fd, G3/G6/G8 not verified with a real pwsh or cmd; (4) main's red Tether tests block the branch CI.
+
+## Checkpoint (2026-12-07 13:3x, review round 17 not fixed; about 150 tool calls: the chat stops here)
 - HEAD: 6316aaa5 (merge of origin/main 00bc2ddc) + this plan commit; bc5468c9 has the simple rule. Branch not pushed.
 - Last passing test command: `npm test` exit 0 at 12:08 on bc5468c9 (before the merge). After the merge, 179 of 181
   test:all commands pass; the 2 Tether tests fail on origin/main too (see above). `node test/removal-guard.test.mjs`
