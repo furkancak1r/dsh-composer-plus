@@ -3129,6 +3129,16 @@ final class QuietReplyTests: XCTestCase {
         }
         XCTAssertEqual(shownLines([Line(kind: .user, text: "[quiet]")], messagesOnly: false).count, 1, "a user's own text stays")
     }
+    /// Card mode: the Mac's chat hidden behind its cards - only cards stay, your messages and the turn/step rows go.
+    func testCardModeLines() {
+        let user = Line(kind: .user, text: "selam")
+        let answer = Line(kind: .assistant, text: "Merhaba.")
+        let quiet = Line(kind: .assistant, text: "[quiet]")
+        let tool = Line(kind: .tool, text: "read x", tool: "read")
+        let turn = Line(kind: .turn, text: "Completed in 5s")
+        XCTAssertEqual(cardModeLines([user, answer, quiet, tool, turn]).map(\.text), ["Merhaba."])
+        XCTAssertEqual(cardModeLines([Line(kind: .error, text: "boom")]).map(\.text), ["boom"], "an error is a card")
+    }
     /// A turn that ends with only `[quiet]`: a text sent with a tool call shows only after the turn's first Auto review
     /// denial or when it is a result line (client.js hushedShown; one table: quiet-replies.json `hushed`, also read by test/reply-cards.test.mjs).
     func testHushedTurnsMatchTheMac() throws {
