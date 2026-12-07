@@ -2545,6 +2545,8 @@ struct SessionsView: View {
     @State private var creating = false
     @State private var renaming: Sess?
     @AppStorage("sessionProject") private var project = ""
+    /// The searchable project filter (the menu lists every project otherwise).
+    @State private var pickingProject = false
     @State private var newTitle = ""
     @State private var deleting: Sess?
     var body: some View {
@@ -2669,9 +2671,8 @@ struct SessionsView: View {
                         let active = c.workspaces.first { $0.id == project }
                         Menu {
                             if !c.workspaces.isEmpty {
-                                Picker("Project", selection: $project) {
-                                    Text("All projects").tag("")
-                                    ForEach(c.workspaces) { Text($0.title).tag($0.id) }
+                                Button { pickingProject = true } label: {
+                                    Label(active?.title ?? String(localized: "All projects"), systemImage: "folder")
                                 }
                             }
                             // dsh's Group by (this iPhone only)
@@ -2690,6 +2691,7 @@ struct SessionsView: View {
                 ToolbarItem(placement: .topBarTrailing) { Button { creating = true } label: { Image(systemName: "square.and.pencil") }.accessibilityLabel("New session") }
             }
             .sheet(isPresented: $creating) { NewSessionSheet() }
+            .sheet(isPresented: $pickingProject) { ProjectFilterSheet(projects: c.workspaces, project: $project) }
             .alert("Rename session", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
                 TextField("Title", text: $newTitle)
                 Button("Save") { if let s = renaming { let t = newTitle; c.run { try await c.rename(s.id, t) } } }
@@ -2768,6 +2770,45 @@ struct SessionsView: View {
     func pinLabel(_ s: Sess) -> String { c.pinned.contains(s.id) ? String(localized: "Unpin") : String(localized: "Pin") }
     func archiveLabel(_ s: Sess) -> String { c.archived.contains(s.id) ? String(localized: "Unarchive") : String(localized: "Archive") }
     func open(_ id: String) { c.open(id) }
+}
+
+/// The project filter of Sessions as a searchable list (the menu itself cannot hold a search field, and there can be
+/// many projects). A row picks one project, the first row goes back to all.
+struct ProjectFilterSheet: View {
+    let projects: [Workspace]
+    @Binding var project: String
+    @Environment(\.dismiss) private var dismiss
+    @State private var q = ""
+    var body: some View {
+        let shown = pickerProjects(projects, query: q) // A–Z, as in Composer Plus on the Mac
+        NavigationStack {
+            List {
+                Button { project = ""; dismiss() } label: {
+                    HStack { Label("All projects", systemImage: "tray.full"); Spacer(); if project.isEmpty { Image(systemName: "checkmark").foregroundStyle(Color.accentColor) } }
+                        .foregroundStyle(.primary)
+                }
+                Section {
+                    ForEach(shown) { w in
+                        Button { project = w.id; dismiss() } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(verbatim: w.title)
+                                    Text(verbatim: w.path).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                }
+                                Spacer()
+                                if project == w.id { Image(systemName: "checkmark").foregroundStyle(Color.accentColor) }
+                            }.contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                } header: { Text("Projects") }
+                if shown.isEmpty { ContentUnavailableView.search(text: q) }
+            }
+            .searchable(text: $q, prompt: "Search projects")
+            .navigationTitle("Project").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+        }
+    }
 }
 
 /// Pick a DSH project (workspace), a folder of a past session, or type a path. Search filters both lists.
