@@ -586,6 +586,8 @@ struct ConversationView: View {
     /// The chat follows its end: each new row, the keyboard and the cards over the composer keep the last message in
     /// view. A drag up stops it (reading is not moved); ↓, Send, another chat or a drag back to the end start it again.
     @State private var follow = true
+    /// A chat that just opened keeps following until it really sits at its end (see `openingFollows`).
+    @State private var settling = false
     @State private var creating = false
     /// Queue edit: the queued message whose editor is open.
     @State private var editing: J?
@@ -664,7 +666,7 @@ struct ConversationView: View {
                 // one tap opens the other Mac's Damon chat; the Damon tab says when that Mac is not connected.
                 if damon {
                     ToolbarItemGroup(placement: .topBarLeading) {
-                        Button { c.path = [] } label: { Image(systemName: "line.3.horizontal") }.accessibilityLabel("Main menu")
+                        // The Main menu is a right swipe from the left edge now (Furkan, 2026-12-07); its button is gone.
                         MacPicker(damon: true)
                     }
                 } else { ToolbarItem(placement: .topBarTrailing) { ConnBadge() } }
@@ -834,14 +836,16 @@ struct ConversationView: View {
                 }
                 // tapping the transcript closes the keyboard; simultaneous so links/selection keep working
                 .simultaneousGesture(TapGesture().onEnded { focused = false })
+                // Main menu by a right swipe from the left edge (the Damon chat's button is gone, Furkan 2026-12-07).
+                .simultaneousGesture(menuSwipeGesture)
+                .accessibilityAction(named: Text("Main menu")) { if damon { c.path = [] } }
                 .defaultScrollAnchor(.bottom)
-                .onScrollPhaseChange { old, new, ctx in
-                    let f = scrollFollow(from: old, to: new, gap: bottomGap(ctx.geometry), follow: follow)
-                    if f != follow { follow = f }
-                }
+                .onScrollPhaseChange { old, new, ctx in phaseChanged(old, new, gap: bottomGap(ctx.geometry)) }
                 // After layout (not in onChange, where the new row is not laid out yet): every change of the content, the
                 // keyboard or the cards over the composer moves the end, and a following chat goes there.
-                .onScrollGeometryChange(for: CGFloat.self, of: maxOffset) { _, _ in if follow { proxy.scrollTo("end", anchor: .bottom) } }
+                .onScrollGeometryChange(for: CGFloat.self, of: bottomGap) { _, gap in geometryChanged(gap, proxy) }
+                // A settle that never finds its end (a lazy list that keeps growing) gives following back after 3 s.
+                .task(id: settling) { await settleForAWhile() }
                 .overlay {
                     if c.transcript.isEmpty && !c.outgoing.contains(where: { $0.session == c.current }) {
                         // The chat's messages are on the way: a spinner, not the "new chat" screen.
@@ -895,11 +899,33 @@ struct ConversationView: View {
                     }.background(.background)
                 }
                 .onChange(of: c.running, initial: true) { turnStart = c.running ? (turnStart ?? .now) : nil }
-                .onChange(of: c.current) { openTurns = []; follow = true; proxy.scrollTo("end", anchor: .bottom) }
+                .onChange(of: c.current) { openTurns = []; follow = true; settling = true; proxy.scrollTo("end", anchor: .bottom) }
                 .task(id: c.jump) { await jump(proxy) }
                 .task(id: c.plus.contains("secret-answer") ? c.secretWaiting : nil) { await c.watchSecret() }
                 .task(id: marked) { if marked != nil { try? await Task.sleep(for: .seconds(2)); if !Task.isCancelled { withAnimation { marked = nil } } } }
         }
+    }
+
+    /// Main menu by a right swipe from the left edge: the action of the button that the Damon chat had.
+    private var menuSwipeGesture: some Gesture {
+        DragGesture(minimumDistance: 20).onEnded { v in
+            if damon, menuSwipe(start: v.startLocation, translation: v.translation) { c.path = [] }
+        }
+    }
+    /// A chat that just opened keeps following until it really sits at its end; a drag's own phases come after.
+    private func phaseChanged(_ old: ScrollPhase, _ new: ScrollPhase, gap: CGFloat) {
+        if settling { return }
+        let f = scrollFollow(from: old, to: new, gap: gap, follow: follow)
+        if f != follow { follow = f }
+    }
+    private func geometryChanged(_ gap: CGFloat, _ proxy: ScrollViewProxy) {
+        if follow { proxy.scrollTo("end", anchor: .bottom) }
+        if settling, !openingFollows(gap: gap) { settling = false }
+    }
+    private func settleForAWhile() async {
+        guard settling else { return }
+        try? await Task.sleep(for: .seconds(3))
+        if !Task.isCancelled { settling = false }
     }
 
     /// The find bar above the chat: the field, "n / total" (matches, counted in the rows), ↑ ↓ (wrap around) and Done.
@@ -1370,7 +1396,7 @@ struct ConversationView: View {
             }
             // while a turn runs, sending queues the next turn like desktop's default busy-Enter; the queue dock's "Send now" steers
             // While the Mac makes the branch, the field takes no text (the sent message is on its way).
-            TextField(c.branching ? "Creating branch…" : c.newBranch ? "First message on a new branch…" : c.running ? "Queue a message…" : damon ? "Ask Damon" : "Ask DeepSeek", text: $text, axis: .vertical).lineLimit(1...6).focused($focused).padding(.horizontal, 4).disabled(c.branching)
+            TextField(c.branching ? "Creating branch…" : c.newBranch ? "First message on a new branch…" : c.running ? "Queue a message…" : damon ? "Ask Damon" : "Ask DeepSeek", text: $text, axis: .vertical).lineLimit(1...6).focused($focused).padding(.horizontal, 4).padding(.vertical, 8).disabled(c.branching)
                 // A new field after each text that the app writes (`put`): the field shows that text, not the old one.
                 .id(field)
             HStack(spacing: 10) {
@@ -1886,9 +1912,10 @@ struct LineView: View {
             }
         }
     }
-    /// A Damon card's images: the Mac's `reply-image` route gives image i of this reply's text (`replyImages`).
+    /// The Mac's images of an assistant line: `reply-image` gives image i of its text (`replyImages`). Every assistant
+    /// line, not only a Damon card (Furkan, 2026-12-07: an image showed on the Mac but not in Tether).
     private var cardImages: CardImages? {
-        guard card, line.kind == .assistant, let sid = c.current, let seq = line.seq else { return nil }
+        guard line.kind == .assistant, let sid = c.current, let seq = line.seq else { return nil }
         return CardImages(sid: sid, seq: seq, all: cardImageList(line))
     }
     /// The message links in a user row (Copy message link).
@@ -1961,6 +1988,13 @@ func scrollFollow(from old: ScrollPhase, to new: ScrollPhase, gap: CGFloat, foll
     default: follow
     }
 }
+/// A chat that just opened keeps following until it really sits at its end: a lazy list's first scroll to "end" can
+/// overshoot (rows are estimated), and then the messages sit above the screen. 1 pt: a rounded offset is still the end.
+func openingFollows(gap: CGFloat) -> Bool { gap > 1 }
+/// A right swipe that starts at the left edge: the Damon chat's Main menu (the button it had is gone).
+func menuSwipe(start: CGPoint, translation: CGSize) -> Bool {
+    start.x < 24 && translation.width > 60 && translation.width > abs(translation.height) * 1.5
+}
 
 /// Thinking and tool calls in a row, folded into one line as in DSH desktop: "Read files and searched code" with an
 /// icon and a chevron; tap to see each step. The step that runs now says what it does and stays folded too.
@@ -1972,37 +2006,43 @@ struct StepsView: View {
     /// After a tap closes the group, with the header's id: the chat keeps the header on screen.
     var closed: ((AnyHashable) -> Void)? = nil
     @State private var open = false
-    var body: some View {
+    @ViewBuilder var body: some View {
+        if live {
+            // A live group is a plain row, not a pinned Section: its header text changes with every tool call, and a
+            // pinned header that changes could flash the whole chat blank (Furkan, 2026-12-07). A finished group keeps
+            // the pinned header, so the header stays on screen over a long thinking text.
+            VStack(alignment: .leading, spacing: 10) { header; steps }
+        } else {
+            Section { steps } header: { header }
+        }
+    }
+    private var header: some View {
         let (title, kind) = stepsTitle(lines, live: live)
-        let id = anchor ?? AnyHashable(lines[0].id)
-        // A Section of the chat's LazyVStack (pinned section headers): while the group is open, its header stays at the
-        // top of the screen over a long thinking text, so one tap closes it from where you read.
-        Section {
-            if open {
-                VStack(alignment: .leading, spacing: 10) {
-                    ForEach(lines) { l in LineView(line: l, live: live && l.id == lines.last?.id && l.kind == .reasoning) }
-                }
-                .padding(.leading, 10).overlay(alignment: .leading) { Rectangle().fill(Color(.separator)).frame(width: 1) }
+        return Button {
+            let closing = open
+            withAnimation(.snappy) { open.toggle() }
+            if closing { closed?(anchor ?? AnyHashable(lines[0].id)) }
+        } label: {
+            HStack(spacing: 6) {
+                if live { RunningSpinner(size: 13) } else { Image(systemName: stepIcon(kind)).frame(width: 14) }
+                Text(title).lineLimit(1)
+                Image(systemName: "chevron.down").font(.caption2.weight(.semibold)).rotationEffect(.degrees(open ? 180 : 0))
+                Spacer(minLength: 0)
             }
-        } header: {
-            Button {
-                let closing = open
-                withAnimation(.snappy) { open.toggle() }
-                if closing { closed?(id) }
-            } label: {
-                HStack(spacing: 6) {
-                    if live { RunningSpinner(size: 13) } else { Image(systemName: stepIcon(kind)).frame(width: 14) }
-                    Text(title).lineLimit(1)
-                    Image(systemName: "chevron.down").font(.caption2.weight(.semibold)).rotationEffect(.degrees(open ? 180 : 0))
-                    Spacer(minLength: 0)
-                }
-                .font(.footnote).foregroundStyle(Color.secondary).contentShape(Rectangle())
+            .font(.footnote).foregroundStyle(Color.secondary).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(Text(open ? "Expanded" : "Collapsed"))
+        // Opaque while pinned: the steps scroll under it.
+        .padding(.vertical, 4).background(Color(.systemBackground))
+        .id(anchor ?? AnyHashable(lines[0].id))
+    }
+    @ViewBuilder private var steps: some View {
+        if open {
+            VStack(alignment: .leading, spacing: 10) {
+                ForEach(lines) { l in LineView(line: l, live: live && l.id == lines.last?.id && l.kind == .reasoning) }
             }
-            .buttonStyle(.plain)
-            .accessibilityValue(Text(open ? "Expanded" : "Collapsed"))
-            // Opaque while pinned: the steps scroll under it.
-            .padding(.vertical, 4).background(Color(.systemBackground))
-            .id(id)
+            .padding(.leading, 10).overlay(alignment: .leading) { Rectangle().fill(Color(.separator)).frame(width: 1) }
         }
     }
     private func stepIcon(_ k: String) -> String {
