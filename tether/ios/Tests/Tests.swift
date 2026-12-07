@@ -1134,6 +1134,10 @@ final class CoreTests: XCTestCase {
         // the turn in flight: no summary yet, its last steps run
         let live = Array(t[0...5])
         XCTAssertEqual(shape(chatRows(live, open: [], running: true)), ["fix it", "steps 1", "Looking.", "steps 3 live"])
+        // LiveTail draws no second live header when the chat's own last row is the running step group.
+        XCTAssertTrue(hasLiveSteps(chatRows(live, open: [], running: true)))
+        XCTAssertFalse(hasLiveSteps(chatRows(t, open: [], running: false)))
+        XCTAssertFalse(hasLiveSteps([]))
         XCTAssertEqual(stepsTitle([Line(kind: .tool, text: "bash npm test", tool: "bash")], live: true).title, "Running commands · npm test")
         // a failed or stopped turn does not fold
         let stop = turnLine(reason: "interrupted", start: nil, end: nil)

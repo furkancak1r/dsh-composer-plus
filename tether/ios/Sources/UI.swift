@@ -685,7 +685,7 @@ struct ConversationView: View {
                 } else { ToolbarItem(placement: .topBarTrailing) { ConnBadge() } }
                 // One button for every chat action: the grouped sheet (the title menu had 25 items).
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { chatMenu = true } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("Chat menu")
+                    Button { chatMenu = true } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel(Text("Chat menu"))
                 }
             }
             .sheet(isPresented: $chatMenu) { chatMenuSheet }
@@ -779,7 +779,7 @@ struct ConversationView: View {
                 }
                 ScrollView {
                     // Pinned section headers: an open step group (StepsView) keeps its header at the top of the screen.
-                    LazyVStack(alignment: .leading, spacing: 14, pinnedViews: .sectionHeaders) {
+                    LazyVStack(alignment: .leading, spacing: 14) {
                         if c.hasOlder || more?.older == true {
                             Button {
                                 if let more { loadEarlierCards(more, proxy) } else {
@@ -805,7 +805,7 @@ struct ConversationView: View {
                         // A message on its way to the Mac: shown at once, faded, until the Mac's copy replaces it.
                         ForEach(c.outgoing.filter { $0.session == c.current }) { o in OutgoingView(o: o) }
                         // The streaming reply: the only views that a token redraws.
-                        LiveTail(text: c.live, turnStart: turnStart) { keepHeader(proxy, $0) }
+                        LiveTail(text: c.live, turnStart: turnStart, showsReasoning: !hasLiveSteps(rows)) { keepHeader(proxy, $0) }
                         Color.clear.frame(height: 1).id("end")
                     }.padding(.horizontal, 16).padding(.vertical, 12)
                 }
@@ -906,8 +906,8 @@ struct ConversationView: View {
                 if let id = c.current {
                     Section {
                         row("Rename", "pencil") { newTitle = c.currentSess?.title ?? ""; renaming = true }
-                        row(c.goal == nil ? String(localized: "Set goal…") : String(localized: "Edit goal…"), "target") { editGoal() }
-                        row(c.pinned.contains(id) ? String(localized: "Unpin") : String(localized: "Pin"), "pin") { c.run { try await c.togglePin(id) } }
+                        row(c.goal == nil ? "Set goal…" : "Edit goal…", "target") { editGoal() }
+                        row(c.pinned.contains(id) ? "Unpin" : "Pin", "pin") { c.run { try await c.togglePin(id) } }
                         row("Fork", "arrow.triangle.branch") { c.run { try await c.fork(id) } }
                         if let p = c.currentSess?.parent { row("Open parent session", "arrow.turn.left.up") { c.open(p) } }
                         let waiting = c.nextWaiting().count
@@ -917,7 +917,7 @@ struct ConversationView: View {
                     } header: { if !macSubtitle.isEmpty { Label(macSubtitle, systemImage: "laptopcomputer") } }
                     Section {
                         row("Find in chat", "magnifyingglass") { finding = finding ?? ""; findAt = 0; findFocused = true }
-                        if damon, c.plus.contains("assistant-todos") { row(String(localized: "status.title", defaultValue: "Status", bundle: uiStrings), "checklist") { showStatus = true } }
+                        if damon, c.plus.contains("assistant-todos") { row(LocalizedStringKey(String(localized: "status.title", defaultValue: "Status", bundle: uiStrings)), "checklist") { showStatus = true } }
                         if c.plus.contains("changes") { row("Changes", "plusminus") { showChanges = true } }
                         if c.plus.contains("ideas") { row("Feature ideas", "lightbulb") { showIdeas = true } }
                         if c.plus.contains("memory-edit") { row("Project memory", "brain") { showMemory = true } }
@@ -936,11 +936,11 @@ struct ConversationView: View {
                         if c.transcript.contains(where: { $0.kind == .assistant }) {
                             let md = transcriptMarkdown(c.transcript, title: c.currentSess?.title ?? String(localized: "Conversation"))
                             row("Copy conversation", "doc.on.doc") { UIPasteboard.general.string = md; UINotificationFeedbackGenerator().notificationOccurred(.success) }
-                            ShareLink(item: md) { Label("Share conversation", systemImage: "square.and.arrow.up") }
+                            ShareLink(item: md) { Label("Share conversation", systemImage: "square.and.arrow.up").foregroundStyle(.primary) }
                         }
                     }
                     Section {
-                        row(c.archived.contains(id) ? String(localized: "Unarchive") : String(localized: "Archive"), "archivebox") { let was = c.archived.contains(id); c.run { try await c.toggleArchive(id); if !was { c.path = [] } } }
+                        row(c.archived.contains(id) ? "Unarchive" : "Archive", "archivebox") { let was = c.archived.contains(id); c.run { try await c.toggleArchive(id); if !was { c.path = [] } } }
                         if c.plus.contains("delete-chat"), c.currentSess?.parent == nil { row("Delete…", "trash", role: .destructive) { deleting = true } }
                     }
                 }
@@ -949,12 +949,13 @@ struct ConversationView: View {
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { chatMenu = false } } }
         }
     }
-    /// A row of the chat menu: it closes the sheet, then runs the action (a sheet over a sheet would not open).
-    private func row(_ title: String, _ icon: String, role: ButtonRole? = nil, _ action: @escaping () -> Void) -> some View {
+    /// A row of the chat menu: it closes the sheet, then runs the action (a sheet over a sheet would not open). The
+    /// title is a LocalizedStringKey, so the row follows the Mac's language like the rest of the screen.
+    private func row(_ title: LocalizedStringKey, _ icon: String, role: ButtonRole? = nil, _ action: @escaping () -> Void) -> some View {
         Button(role: role) {
             chatMenu = false
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { action() }
-        } label: { Label(title, systemImage: icon) }
+        } label: { Label(title, systemImage: icon).foregroundStyle(role == nil ? Color.primary : Color.red) }
     }
 
     /// The find bar above the chat: the field, "n / total" (matches, counted in the rows), ↑ ↓ (wrap around) and Done.
@@ -1267,30 +1268,32 @@ struct ConversationView: View {
         }
         .presentationDetents([.medium, .large])
     }
+    /// Under the composer: the folder, and the context warning only when it matters. No model (its chip is above) and
+    /// no token counts (Furkan, 2026-12-07: "token sayısı vs kaldır, orayı da sadeleştir").
     var statusLine: some View {
         // live while streaming; the session list's projected figure covers logs whose request/context fell outside the snapshot window
         let share = contextShare(c.usage, window: c.contextWindow) ?? c.currentSess?.context
-        let ctx = share.map { "ctx \(Int(($0 * 100).rounded()))%" }
         let hot = contextHot(share)
         let canCompact = c.commands.contains { $0.name == "compact" } && !c.running
-        // project folder first, like the desktop status bar, so the cwd stays visible once the transcript fills up
+        // project folder, like the desktop status bar, so the cwd stays visible once the transcript fills up
         let folder = damon ? assistantName : c.currentSess.map { ($0.cwd as NSString).lastPathComponent } // Damon's folder is ~/Assistant
-        let parts = [folder, c.shownModel, ctx, c.usage.map(usageText)].compactMap { $0 }.filter { !$0.isEmpty }
-        return Text(parts.joined(separator: " · ")).font(.caption2.monospacedDigit()).foregroundStyle(hot ? AnyShapeStyle(.orange) : AnyShapeStyle(.tertiary)).lineLimit(1).padding(.horizontal).padding(.bottom, 4)
-            .contentShape(Rectangle())
-            .onTapGesture { if c.usage != nil || hot { showUsage = true } }
-            .accessibilityHint(c.usage != nil || hot ? "Shows token details" : "")
-            .popover(isPresented: $showUsage) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text([folder, c.shownModel, ctx].compactMap { $0 }.joined(separator: " · ")).font(.footnote.weight(.semibold))
-                    if let u = c.usage { Text(usageDetail(u)).font(.footnote.monospacedDigit()).foregroundStyle(.secondary) }
-                    if hot { Text("Context is almost full. Compacting summarizes older turns so the session can continue.").font(.footnote).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true) }
-                    if canCompact {
-                        Button { showUsage = false; c.run { try await c.execute("/compact") } } label: { Label("Compact context", systemImage: "arrow.down.right.and.arrow.up.left") }
-                            .buttonStyle(.bordered).controlSize(.small).padding(.top, 2)
-                    }
-                }.padding().presentationCompactAdaptation(.popover)
-            }
+        return HStack(spacing: 4) {
+            if let folder, !folder.isEmpty { Text(verbatim: folder).lineLimit(1) }
+            if hot, let share { Text(verbatim: "· \(Int((share * 100).rounded()))%").foregroundStyle(.orange) }
+        }
+        .font(.caption2.monospacedDigit()).foregroundStyle(.tertiary).lineLimit(1).padding(.horizontal).padding(.bottom, 4)
+        .contentShape(Rectangle())
+        .onTapGesture { if hot { showUsage = true } }
+        .accessibilityHint(hot ? "Shows token details" : "")
+        .popover(isPresented: $showUsage) {
+            VStack(alignment: .leading, spacing: 6) {
+                if hot { Text("Context is almost full. Compacting summarizes older turns so the session can continue.").font(.footnote).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true) }
+                if canCompact {
+                    Button { showUsage = false; c.run { try await c.execute("/compact") } } label: { Label("Compact context", systemImage: "arrow.down.right.and.arrow.up.left") }
+                        .buttonStyle(.bordered).controlSize(.small).padding(.top, 2)
+                }
+            }.padding().presentationCompactAdaptation(.popover)
+        }
     }
 
     var suggestions: [Cmd] {
@@ -1552,15 +1555,15 @@ struct ConversationView: View {
         let plan = planOn(c.currentSess?.plan) || text.range(of: #"^/plan(?=$|\s)"#, options: .regularExpression) != nil
         Button { controls = true } label: {
             HStack(spacing: 4) {
-                Text(c.shownModel ?? String(localized: "Model")).lineLimit(1)
+                if let m = c.shownModel { Text(verbatim: m) } else { Text("Model") }
                 if plan { Circle().fill(Color.accentColor).frame(width: 5, height: 5) }
-            }
+            }.lineLimit(1)
             .font(.footnote.weight(.medium)).foregroundStyle(plan ? Color.accentColor : Color.secondary)
             .padding(.horizontal, 10).frame(height: 32).frame(maxWidth: 150)
             .background(plan ? Color.accentColor.opacity(0.15) : Color(.tertiarySystemFill), in: Capsule())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Model and tools")
+        .accessibilityLabel(Text("Model and tools"))
     }
     /// Plan mode (Composer Plus plan toggle): in plan mode, tap leaves it; else it adds or drops a leading `/plan`.
     @ViewBuilder private var planButton: some View {
@@ -2057,9 +2060,11 @@ struct LiveTail: View {
     @ObservedObject var text: LiveText
     /// Fallback when the turn/start event carried no time.
     let turnStart: Date?
+    /// False while the chat's own rows already show the running step group (`hasLiveSteps`): no second header.
+    var showsReasoning = true
     let closed: (AnyHashable) -> Void
     var body: some View {
-        if !text.reasoning.isEmpty { StepsView(lines: [Line(kind: .reasoning, text: text.reasoning)], live: true, anchor: "live-thinking", closed: closed) }
+        if showsReasoning, !text.reasoning.isEmpty { StepsView(lines: [Line(kind: .reasoning, text: text.reasoning)], live: true, anchor: "live-thinking", closed: closed) }
         let streaming = c.liveReply(text.streaming)
         if !streaming.isEmpty { LineView(line: Line(kind: .assistant, text: streaming), live: true) }
         // upload/send progress first, so a large file never looks like a dead Send button
@@ -2077,6 +2082,12 @@ struct LiveTail: View {
 
 /// How far the chat is from its end, in points (0 at the end). `contentOffset` counts from the top inset.
 func bottomGap(_ g: ScrollGeometry) -> CGFloat { maxOffset(g) - g.contentOffset.y }
+/// The transcript already draws the running step group (its live header says what runs): LiveTail must not draw a
+/// second "Analyzing the request" row for the same work.
+func hasLiveSteps(_ rows: [ChatRow]) -> Bool {
+    guard case .steps(_, let live)? = rows.last else { return false }
+    return live
+}
 /// The offset at the end of the content: the last row sits just above the bottom inset (the composer).
 func maxOffset(_ g: ScrollGeometry) -> CGFloat { g.contentSize.height + g.contentInsets.bottom - g.containerSize.height }
 /// Follow the end or not after a scroll phase change: your drag stops it; when your scroll comes to rest near the end
@@ -2106,15 +2117,10 @@ struct StepsView: View {
     /// After a tap closes the group, with the header's id: the chat keeps the header on screen.
     var closed: ((AnyHashable) -> Void)? = nil
     @State private var open = false
-    @ViewBuilder var body: some View {
-        if live {
-            // A live group is a plain row, not a pinned Section: its header text changes with every tool call, and a
-            // pinned header that changes could flash the whole chat blank (Furkan, 2026-12-07). A finished group keeps
-            // the pinned header, so the header stays on screen over a long thinking text.
-            VStack(alignment: .leading, spacing: 10) { header; steps }
-        } else {
-            Section { steps } header: { header }
-        }
+    var body: some View {
+        // A plain row, never a pinned Section: a pinned header that changes with a tool call could flash the chat
+        // blank (Furkan, 2026-12-07), and a group that turns from live to done would change its view type.
+        VStack(alignment: .leading, spacing: 10) { header; steps }
     }
     private var header: some View {
         let (title, kind) = stepsTitle(lines, live: live)
