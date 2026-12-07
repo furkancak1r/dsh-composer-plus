@@ -333,6 +333,17 @@ auto.events = [{ seq: 0, type: 'turn/start' }, sched(1, '[SCHEDULE REMINDER] aud
 turn(auto, 'completed', 5000);
 await pause(80); await bot.flush();
 assert.deepEqual([bot.pending(), steers.length], [[], base + 1], 'an allowed step keeps a quiet turn quiet');
+// Error review of 2026-12-07: an automation reply with a finding level ends the note with the finding sentence; the
+// automation note above ("Audit done: 0 findings.") has none.
+const { ASSISTANT_NEWS_FINDING } = await import('../index.js');
+assert.ok(!autoNote.includes(ASSISTANT_NEWS_FINDING), 'no finding sentence without a finding');
+clock += 200000;
+auto.events = [{ seq: 0, type: 'turn/start' }, sched(1, '[SCHEDULE REMINDER] audit'), am(2, 'Audit bitti.\n- ORTA: rate limit eksik.')];
+turn(auto, 'completed', 5000);
+await until(() => steers.length === base + 2, 'the automation finding');
+const findingNote = (await listeners.get('agent/pre-step')[0]({ agent: assistantAgent }, async () => ({ kind: 'enter', messages: [assistantAgent.queued, steers.at(-1)[1]] }))).messages[0].content[0].text;
+assert.ok(findingNote.endsWith(` ${ASSISTANT_NEWS_FINDING}`), 'an automation finding gives the finding sentence');
+base += 1;
 // the checks below count from here
 auto.events = [{ seq: 0, type: 'turn/start' }, sched(1, '[SCHEDULE REMINDER] audit'), am(2, `${QUIET_NEWS_MARKER}\nAudit: 0 findings.`)];
 // A failed automation turn and a wait of an automation are news; a fork of an automation (its own first prompt is yours) is not.

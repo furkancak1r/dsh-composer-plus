@@ -10313,11 +10313,12 @@ const approveAdvice = (low) => {
   // Error review of 2026-12-07: approvals with "bütün dillerde"; Auto review denied the German and the Vietnamese docs
   // edits, because it checks each language by name. The 13 languages are the keys of OUTAGE_NOTES (scripts/ is not in
   // the npm package; test/approve-button.test.mjs checks that they equal DOC_LANGUAGES). ponytail: a block that names each
-  // code passes; a list of language names in words ("Almanca") gets the note too.
+  // code passes; a list of language names in words ("Almanca") gets the note too. Only a Composer Plus block (its docs
+  // have the 13 languages), as the live copy note.
   const fold = low.replace(/ı/g, 'i'); // the tr lower case of "DILLERDE", "ID" and "HI" has a dotless ı
-  const all = /(?<![\p{L}\p{N}])(?:bütün dillerde|tüm dillerde|her dilde|all languages)(?![\p{L}\p{N}])/u.exec(fold)?.[0];
+  const all = /composer\s*plus/u.test(low) ? /(?<![\p{L}\p{N}])(?:(?:bütün|tüm) dillerde\p{L}*|her dilde\p{L}*|all languages)(?![\p{L}\p{N}])/u.exec(fold)?.[0] : undefined;
   const langs = Object.keys(OUTAGE_NOTES);
-  if (all !== undefined && !langs.every((id) => new RegExp(`(?<![\\p{L}\\p{N}-])${id}(?![\\p{L}\\p{N}-])`, 'iu').test(fold))) return `Composer Plus → Approve button: your last \`onay\` block has "${all}" but does not name each language. Auto review checks each language by name, so write the codes in the block: ${langs.join(', ')}.`;
+  if (all !== undefined && !langs.every((id) => new RegExp(`(?<![\\p{L}\\p{N}-])${id}(?![\\p{L}\\p{N}-])`, 'iu').test(fold))) return `Composer Plus → Approve button: your last \`onay\` block has "${all}" but does not name each language. Auto review checks each language by name, so name each language in the block with its name and code, for example "Almanca (de)": ${langs.join(', ')}.`;
   return undefined;
 };
 /** The prompt rule; `products` (deployProductsOf) takes the place of <PRODUCT> in the strict deploy line. */
@@ -10669,16 +10670,20 @@ export const withTaskLines = (text, typed = text) => {
   return `${text}\n\n${block}`;
 };
 export const MERGE_REFUSAL = 'This task mentions a merge or push into main. Set merge_main to "none" if the task must not merge, or to "after_review" if it must merge. Do not add a merge step that the user did not ask for.';
-/** The line (on its own line) that lets chat_send set merge_main "none" for a chat whose task keeps the merge (mergeKept). */
+/** The lines (each on its own line) that let chat_send set merge_main "none" for a chat whose task keeps the merge (mergeKept). */
 export const MERGE_WITHDRAWN = 'The user withdrew the merge into main.';
-export const MERGE_KEEP_REFUSAL = `The task of this chat asks for the merge into main after review, and merge_main "none" would forbid it. Set merge_main to "after_review" to keep the merge. Add the line "${MERGE_WITHDRAWN}" only when the user withdrew the merge in this chat.`;
-/** True when the newest user message of a chat's log (`events`) that has a merge_main line has the after_review line
+export const MERGE_DONE = 'The merge into main is already done.';
+export const MERGE_KEEP_REFUSAL = `The task of this chat asks for the merge into main after review, and merge_main "none" would forbid it. Set merge_main to "after_review" to keep the merge. Add the line "${MERGE_WITHDRAWN}" only when the user withdrew the merge (in the assistant chat or in that chat), or the line "${MERGE_DONE}" only when the merge into main is done.`;
+/** The start that every after_review line has had since the first one (a3c6262d, 2026-11-13); the rest of the line changed
+ * (4a8d4362, 69c7b82b, 836be1f2, ab7295ce), and a chat keeps the line of its first task. */
+export const MERGE_KEEP_START = 'Before any merge or push into main: run review-guard on the final diff';
+/** True when the newest user message of a chat's log (`events`) that has a merge_main line has an after_review line
  * (error review of 2026-12-07: a follow-up with "none" told a branch chat not to merge, against its first task). Messages
  * that a rollback withdrew do not count (rule 9); a fork's copy of its parent counts, because the fork's model reads it.
- * ponytail: the log, not the task record: the bot drops the record of chat_new at the chat's first turn end. Only the
- * fixed lines count, so a merge request in other words (a task typed by the user) is not seen. */
-export const mergeKept = (events) => chatTranscript(events, Infinity).messages
-  .findLast((m) => m.role === 'user' && Object.values(MERGE_MAIN_LINES).some((line) => m.text.includes(line)))?.text.includes(MERGE_MAIN_LINES.after_review) === true;
+ * An event without data is skipped. ponytail: the log, not the task record: the bot drops the record of chat_new at the
+ * chat's first turn end. Only the fixed lines count, so a merge request in other words (a task typed by the user) is not seen. */
+export const mergeKept = (events) => chatTranscript(events.filter((e) => e?.data != null), Infinity).messages
+  .findLast((m) => m.role === 'user' && (m.text.includes(MERGE_MAIN_LINES.none) || m.text.includes(MERGE_KEEP_START)))?.text.includes(MERGE_KEEP_START) === true;
 /** A relayed approval in a chat_send or chat_new text, in the shape of the relay header of a local Auto review plugin
  * (2026-11-16): "<Name>'s <0-2 words> approval (exact text …): "<quote>"", the quote on the same line or the next one,
  * closed at the line end (to the last quote mark of that line: real approvals have inner quotes). Group 1 is the quote.
@@ -10968,19 +10973,19 @@ export function installAssistant(ctx, home, { dir = join(home, 'storages', 'dsh-
   const projectFor = (id, cwd, list) => list.find((w) => Array.isArray(w.sessionIds) && w.sessionIds.includes(id))?.title ?? projectOf(cwd, list);
   const archived = () => { try { return new Set(get('workspaceRegistry')?.archivedSessionIds ?? []); } catch { return new Set(); } };
   const titleOf = async (id) => { try { return (await ctx.sessionQuery.readTitle?.(id))?.title; } catch { return undefined; } };
-  /** A chat that a changing tool may touch: it exists, it is not a subagent chat and not the assistant itself. `kept`:
-   * mergeKept of its log. */
+  /** A chat that a changing tool may touch: it exists, it is not a subagent chat and not the assistant itself. `events`:
+   * its log (chat_send reads mergeKept of it). */
   const target = async (raw, signal) => {
     const id = String(raw ?? '').trim();
     if (!isText(id, 128)) throw refused('chat_id is the id of a chat from chats_list.');
     if (id === assistantId) throw refused('This is the assistant chat itself. Name another chat.');
-    let header, kept;
+    let header, events;
     try {
       const observation = await ctx.sessionQuery.observeSession(id, { signal, projectionMode: 'none' });
-      try { header = observation.header; kept = mergeKept(observation.events ?? []); } finally { observation[Symbol.dispose]?.(); }
+      try { header = observation.header; events = observation.events ?? []; } finally { observation[Symbol.dispose]?.(); }
     } catch { throw refused(`No chat has the id ${id}. Use chats_list.`, 404); }
     if (header?.origin === 'subagent') throw refused('This is a subagent chat. Name its root chat.');
-    return { id, header, kept };
+    return { id, header, events };
   };
   const signalOf = (exec) => AbortSignal.any([exec?.signal ?? new AbortController().signal, AbortSignal.timeout(STOP_WAIT_MS)]);
   /** A skill named review-guard for the target folder: dsh's own skill lookup (as its skill tool: the assistant agent's
@@ -11080,9 +11085,9 @@ export function installAssistant(ctx, home, { dir = join(home, 'storages', 'dsh-
       async execute(args, exec) {
         const typed = String(args?.text ?? '').trim();
         if (!isText(typed, ASSISTANT_LIMITS.text)) throw refused(`text is 1 to ${ASSISTANT_LIMITS.text} characters.`);
-        const { id, header, kept } = await target(args?.chat_id, signalOf(exec));
+        const { id, header, events } = await target(args?.chat_id, signalOf(exec));
         if (archived().has(id)) throw refused('This chat is archived. Ask the user to unarchive it first.');
-        if (kept && args?.merge_main === 'none' && !typed.split(/\r?\n/).some((l) => l.trim() === MERGE_WITHDRAWN)) throw refused(MERGE_KEEP_REFUSAL);
+        if (args?.merge_main === 'none' && !typed.split(/\r?\n/).some((l) => l.trim() === MERGE_WITHDRAWN || l.trim() === MERGE_DONE) && mergeKept(events)) throw refused(MERGE_KEEP_REFUSAL);
         const merged = await mergeGate(typed, args?.merge_main, header?.cwd, exec);
         // The fixed task lines go with a task, not with the answer of a question card (each question gets the text).
         const text = cards.open(get('agents')?.get?.(id)) ? merged : withTaskLines(merged, typed);
@@ -11991,11 +11996,18 @@ const WAIT_WORDS = { approval: 'waits for your approval', ask_user_question: 'wa
 export const ASSISTANT_NEWS_APPROVAL = 'This news brings a new approval for the user: do not reply with only `[quiet]`, also at night or when the user may be away. Write one short line for it. When the `onay` block cannot take it (500 characters), write one line outside the block with the number of approvals that still wait. When the same approval is already in your last `onay` block, one short line without a new block is enough.';
 /** Error review of 2026-12-07: the assistant answered news with a finding of level ORTA with only `[quiet]`. Added to the
  * note when the full last reply of a shown item (not the cut line) has a finding level or an Auto review refusal.
- * ponytail: a line with the word "yok" does not count ("KRİTİK, YÜKSEK ya da TAKILDI bulgu yok"), so "KRİTİK yok, ORTA 1"
- * in one line is missed, and a refusal that is only in a tool result (askOf's [denied] line) does not count. */
+ * A level counts at a line start after list, heading, table, bracket or bold marks, after "**", "[" or "|", or with a
+ * count ("1 YÜKSEK", "ORTA: 2"). A negated list of upper-case words ("KRİTİK, YÜKSEK ya da TAKILDI bulgu yok", "**ORTA**
+ * seviye bulgu bulunmadı") and a level with the count 0 ("KRİTİK: 0") are taken out first.
+ * ponytail: only these Turkish level words; a level in running text ("bir ORTA risk") and a refusal that is only in a
+ * tool result (askOf's [denied] line) do not count. */
 export const ASSISTANT_NEWS_FINDING = 'This news has a security finding or an Auto review refusal: do not reply with only `[quiet]`. Write one short line with the finding or the refusal and its reason.';
-export const newsFinding = (text) => /Auto review (?:denied|reddetti|refused)/iu.test(text) || text.split('\n')
-  .some((l) => /(?:^|\*\*)\s*(?:ORTA|YÜKSEK|KR[İI]T[İI]K)(?![\p{L}\p{N}])/u.test(l) && !/(?<![\p{L}\p{N}])yok(?![\p{L}\p{N}])/iu.test(l));
+const LEVEL = String.raw`(?:ORTA|YÜKSEK|KR[İI]T[İI]K)(?![\p{L}\p{N}])`;
+// At most 8 words before the last one: an unbounded list made a long line of "AB, AB, …" quadratic (20000 characters: 257 ms).
+const NO_FINDING = new RegExp(String.raw`(?<![\p{L}\p{N}])(?:\p{Lu}+(?:\*\*)?(?:\s*,\s*|\s+(?:ya da|veya|ve)\s+)(?:\*\*)?){0,8}\p{Lu}+(?:\*\*)?(?:(?:\s+(?:seviye|düzey|bulgu)\p{L}*)*\s+(?:yok|bulunmadı|bulunamadı)|\s*:\s*0)(?![\p{L}\p{N}])`, 'gu');
+const FINDING_AT = new RegExp(String.raw`(?:^(?:[\s>#*+\-|\[]|\d+[.)])*|(?:\*\*|\[|\|)\s*|(?<![\p{L}\p{N}])[1-9]\d*\s+)${LEVEL}|(?<![\p{L}\p{N}])${LEVEL}\s*:?\s*[1-9]`, 'u');
+export const newsFinding = (text) => /Auto review (?:denied|refused|rejected)|Auto review\b[^\n]{0,40}reddetti/iu.test(text)
+  || text.split('\n').some((l) => FINDING_AT.test(l.replace(NO_FINDING, ' ')));
 /** The note for the assistant: one line per chat (newest first, at most `max`), marked as data. */
 /** `cards`: the status panel (Assistant to-do list) is on, so its cards show the news; else the chat says it. */
 export function assistantNewsNote(items, max = ASSISTANT_NEWS.max, { cards = true } = {}) {

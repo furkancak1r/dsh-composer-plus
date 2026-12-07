@@ -176,12 +176,20 @@ try {
   // Error review of 2026-12-07: a finding level in the full reply (here after the cut) gives the finding sentence; "bulgu yok" gives none.
   const FINDING = 'This news has a security finding or an Auto review refusal: do not reply with only `[quiet]`. Write one short line with the finding or the refusal and its reason.';
   for (const [id, text, has] of [['s-orta', `${'Long report line. '.repeat(200)}\n**ORTA bulgu 1, P2:** onay metninde dil adları eksik.\nSenden: dalı incele.`, true],
-    ['s-none', 'Review bitti. KRİTİK, YÜKSEK ya da TAKILDI bulgu yok.\nSenden bir şey gerekmiyor.', false]]) {
+    ['s-none', 'Review bitti.\nKRİTİK, YÜKSEK ya da TAKILDI bulgu yok.\nSenden bir şey gerekmiyor.', false],
+    ['s-none-bold', 'Review bitti.\n**KRİTİK, YÜKSEK ya da TAKILDI bulgu yok.**\nSenden bir şey gerekmiyor.', false]]) {
     clock += 1000; tasks.set(id, { title: id, project: 'acme' }); const before = steers.length;
     emit('session/event', newAgent(id, { cwd: '/demo/acme' }, [ev('turn/start', {}), um('review it'), am(text)]).session, { type: 'turn/end', data: { reason: { kind: 'completed' } } });
     await until(() => steers.length === before + 1, `the ${id} note`);
     assert.equal((await told()).includes(FINDING), has, `the finding sentence: ${id}`);
   }
+  // Review of 2026-12-07 (P2-1): the forms of a finding level and of a refusal, and the negated lists.
+  const { newsFinding } = await import('../index.js');
+  for (const t of ['**YÜKSEK**: Yetki kontrolü yok.', 'ORTA: CSRF koruması yok.', '- ORTA: rate limit eksik.', '1. YÜKSEK: SQL injection riski.', '### KRİTİK bulgular',
+    '| ORTA | index.js:12 | eksik kontrol |', '[ORTA] eksik kontrol', 'Bulgular: 1 YÜKSEK, 2 ORTA.', 'Auto review rejected tool "bash": rm', 'Auto review bu adımı reddetti.',
+    'Auto review denied the call.', 'KRİTİK yok, ORTA 1', `Özet:\n${'satır\n'.repeat(3)}ORTA: 2`]) assert.equal(newsFinding(t), true, `a finding: ${t}`);
+  for (const t of ['KRİTİK: 0, YÜKSEK: 0, ORTA: 0', 'KRİTİK bulgu bulunmadı.', '**ORTA** seviye bulgu bulunmadı.', 'Sorun yok.', 'KRİTİK, YÜKSEK ya da TAKILDI bulgu yok.',
+    '**KRİTİK, YÜKSEK ya da TAKILDI bulgu yok.**', 'ORTA yok', 'Bulgu yok', 'Ortam hazır, ORTAK alan.']) assert.equal(newsFinding(t), false, `no finding: ${t}`);
 } finally {
   await rm(home, { recursive: true, force: true });
 }

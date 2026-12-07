@@ -6,21 +6,33 @@ Scope note of the lead: docs/features.json, README files and llms*.txt are not c
 
 ## Objective
 - G1: chat_send refuses merge_main "none" to a chat whose task asked for the merge after review, unless the text has
-  the line "The user withdrew the merge into main." (MERGE_KEEP_REFUSAL, mergeKept).
+  the line "The user withdrew the merge into main." or "The merge into main is already done." (MERGE_KEEP_REFUSAL,
+  MERGE_WITHDRAWN, MERGE_DONE, mergeKept).
 - G2: the vault grep line moves from SUBAGENT_LINES to TASK_LINES; three new TASK_LINES (pid-only process stop, no read
   of a sessions folder, only a plain SELECT on a live database).
-- G3: an `onay` block with "bütün dillerde", "tüm dillerde", "her dilde" or "all languages" that does not name each of
-  the 13 language codes gets an Approve button note (approveAdvice).
-- G4: Assistant news: a full last reply with a finding level (ORTA, YÜKSEK, KRİTİK at a line start or after "**", on a
-  line without "yok") or an Auto review refusal adds ASSISTANT_NEWS_FINDING to the note.
+- G3: an `onay` block that names Composer Plus and has "bütün dillerde…", "tüm dillerde…", "her dilde…" or "all
+  languages" without each of the 13 language codes gets an Approve button note (approveAdvice).
+- G4: Assistant news: a full last reply with a finding level (ORTA, YÜKSEK, KRİTİK) or an Auto review refusal adds
+  ASSISTANT_NEWS_FINDING to the note (newsFinding).
 
 ## Decisions
-- G1 reads the chat log (chatTranscript, rolled-back messages left out, a fork's copy of its parent counts), not the
-  task record: the bot drops the chat_new record at the chat's first turn end. Only the fixed merge_main lines count.
+- G1 reads the chat log (chatTranscript, rolled-back messages and events without data left out, a fork's copy of its
+  parent counts), not the task record: the bot drops the chat_new record at the chat's first turn end. Only the fixed
+  merge_main lines count. An after_review line of any version counts by its fixed start MERGE_KEEP_START ("Before any
+  merge or push into main: run review-guard on the final diff"): `git show` of a3c6262d (the first after_review line),
+  4a8d4362, 69c7b82b, 836be1f2, ab7295ce and HEAD shows this start in each version, and the "none" line does not have
+  it. The log is read only in chat_send, after the 404 catch of target(), so chat_stop and chat_archive do not use it.
 - G3 uses Object.keys(OUTAGE_NOTES) for the 13 codes (scripts/ is not in the npm package); a test checks that they equal
-  DOC_LANGUAGES. The tr lower case is folded (ı → i), so "DILLERDE", "ID" and "HI" match.
+  DOC_LANGUAGES. The tr lower case is folded (ı → i), so "DILLERDE", "ID" and "HI" match. Only a block that names
+  Composer Plus (as the live copy note). The note asks for each language by name and code ("Almanca (de)").
 - G4 computes the flag from the full reply at the turn end (delegated task and automation paths), not from the cut line.
-- Diff of code and tests: 114 insertions, 18 deletions (6 files), under the cap of about 150 lines, so G3 and G4 are in.
+  A level counts at a line start after list, heading, table, bracket or bold marks, after "**", "[" or "|", or with a
+  count ("1 YÜKSEK", "ORTA: 2"). A negated list of upper-case words ("KRİTİK, YÜKSEK ya da TAKILDI bulgu yok", "…
+  bulunmadı") and a level with the count 0 are taken out first. Refusals: "Auto review denied/refused/rejected" and
+  "Auto review … reddetti" (at most 40 characters between). The negated list has at most 9 words: without the bound, a
+  line of 20000 characters ("AB, AB, …") took 257 ms; with it, 2 ms (node, this Mac).
+- Diff of code and tests against main after the review fixes: 156 insertions, 18 deletions (7 files). The lead asked for
+  the review fixes, so the cap of about 150 lines is passed by a few lines.
 
 ## Checks (2026-12-07)
 - Red first: assistant.test (missing MERGE_KEEP_REFUSAL export), assistant-task-guards items 3, 4, 13, approve-button
@@ -31,10 +43,20 @@ Scope note of the lead: docs/features.json, README files and llms*.txt are not c
   `node scripts/build-docs.mjs --check` (15 files), `git diff --check`.
 - `npm test`: every test before assistant-task-guards in test:all passed; assistant-task-guards fails only at items 4
   and 10, "docs/features.json quotes the task line" for the three new lines (open step 1). The test is not weakened.
+- Separate review-guard round (lead, on edf1db99 and 0f7abe7f): no P1, three P2, three P3, three P4. All are fixed in
+  the next commit: P2-1 newsFinding forms and negated lists; P2-2 G3 only for Composer Plus, note names each language
+  by name and code; P2-3 older after_review lines; P3-1 the done line; P3-2 the "yok" rule at a line start and in
+  bold, and an automation-turn case (test/assistant-bot.test.mjs); P3-3 open steps 8 and 9; P4-1 the log is read only
+  in chat_send, events without data are skipped; P4-2 the refusal text; P4-3 suffixed forms ("tüm dillerdeki").
+- After the review fixes, pass: `node test/assistant.test.mjs`, `node test/assistant-pending-ask.test.mjs`,
+  `node test/assistant-bot.test.mjs`, `node test/approve-button.test.mjs`, `node scripts/build-locales.mjs --check`,
+  `node scripts/build-docs.mjs --check`, `git diff --check`. `node test/assistant-task-guards.test.mjs` fails only at
+  "items 4 and 10" (the docs quote check, open step 1).
 
 ## Last checkpoint
-- Commit edf1db99397d726eb2dd22ebe20db850348f2c66 (code, tests, tether/FEATURES.md note).
-- Last passing test command: `node test/assistant-pending-ask.test.mjs` (and the list in Checks).
+- Commit edf1db99397d726eb2dd22ebe20db850348f2c66 (code, tests, tether/FEATURES.md note); the review fixes are in the
+  commit that comes after 0f7abe7f (this plan section is in it).
+- Last passing test command: `node test/assistant-bot.test.mjs` (and the list in Checks).
 
 ## Open steps (docs; not done in this branch by the lead's scope note)
 In docs/features.json, write each inner quote mark as \". Then run `npm run build:readme` and `npm test`.
@@ -42,7 +64,7 @@ In docs/features.json, write each inner quote mark as \". Then run `npm run buil
    that."` insert (this makes assistant-task-guards item 4 pass):
    `; error review of 2026-12-07: "In the assistant folder and in the memory vault, run grep and glob only in a subfolder, never at the folder root; never read a folder named Gizli or Private.", "Stop a process only by the pid that you saved when you started it (kill <pid>). Never stop a process by its name or a pattern (pkill, killall).", "Never read, list, measure or count files under a sessions folder (~/.dsh/sessions, ~/.codex/sessions, or the .dsh/sessions folder of a test home).", "On a live database, run only a plain SELECT: no SELECT ... INTO, no temporary table, no write."`
 2. Same `llms`, after `without that skill or a skill registry, no refusal. ` insert:
-   `chat_send with merge_main "none" to a chat whose newest user message with a merge_main line has the after_review line (its log; rolled-back messages left out, a fork's copy of its parent counts) is refused (409, MERGE_KEEP_REFUSAL: set "after_review" to keep the merge) unless the text has the line "The user withdrew the merge into main." (error review of 2026-12-07: a follow-up with "none" stopped the merge of a branch chat). `
+   `chat_send with merge_main "none" to a chat whose newest user message with a merge_main line has an after_review line (any version: its start "Before any merge or push into main: run review-guard on the final diff"; its log, rolled-back messages left out, a fork's copy of its parent counts) is refused (409, MERGE_KEEP_REFUSAL: set "after_review" to keep the merge) unless the text has the line "The user withdrew the merge into main." or "The merge into main is already done." (error review of 2026-12-07: a follow-up with "none" stopped the merge of a branch chat). `
 3. Same `llms`, the SUBAGENT_LINES part: replace
    `branch tasks keep the whole line) and the line "In the assistant folder and in the memory vault, run grep and glob only in a subfolder, never at the folder root; never read a folder named Gizli or Private." word for word is refused`
    with `branch tasks keep the whole line; since the error review of 2026-12-07 the vault line is one of the task lines) word for word is refused`.
@@ -52,11 +74,20 @@ In docs/features.json, write each inner quote mark as \". Then run `npm run buil
    and the same text, translated, in the 12 other languages.
 5. README.md (the hand-written Assistant paragraph, outside the generated block) and the same paragraph of each
    README.<id>.md: after "It checks only the text of that one message, not earlier messages to the same chat." add
-   `Exception: chat_send with merge_main "none" to a chat whose task asked for the merge after review is refused, unless the text has the line "The user withdrew the merge into main."` (translated in each README.<id>.md).
+   `Exception: chat_send with merge_main "none" to a chat whose task asked for the merge after review is refused, unless the text has the line "The user withdrew the merge into main." or "The merge into main is already done."` (translated in each README.<id>.md).
 6. Feature `approveButton`, `llms`: after `each live copy update also gets a release)` insert
-   `, or has "bütün dillerde", "tüm dillerde", "her dilde" or "all languages" (any case, ı folded to i) without each of the 13 language codes (en, zh, tr, es, pt-BR, fr, de, ru, ja, ko, id, vi, hi: the keys of OUTAGE_NOTES, equal to DOC_LANGUAGES) (error review of 2026-12-07: Auto review checks each language by name)`.
+   `, or names Composer Plus and has "bütün dillerde", "tüm dillerde", "her dilde" (also with a suffix, "tüm dillerdeki", "her dildeki") or "all languages" (any case, ı folded to i) without each of the 13 language codes (en, zh, tr, es, pt-BR, fr, de, ru, ja, ko, id, vi, hi: the keys of OUTAGE_NOTES, equal to DOC_LANGUAGES); the note asks for each language by its name and code, for example "Almanca (de)" (error review of 2026-12-07: Auto review checks each language by name)`.
 7. Feature `assistantNotify`, `llms`: after `without such an item the note is unchanged` insert
-   `; when the full last reply of a shown finished item (not the cut line) has a finding level ORTA, YÜKSEK or KRİTİK at a line start or after "**", on a line without the word "yok", or "Auto review denied", "Auto review reddetti" or "Auto review refused", the note ends with ASSISTANT_NEWS_FINDING ("This news has a security finding or an Auto review refusal: do not reply with only [quiet]. Write one short line with the finding or the refusal and its reason."), after ASSISTANT_NEWS_APPROVAL when both apply (error review of 2026-12-07)`.
+   `; when the full last reply of a shown finished item (not the cut line) has a finding level ORTA, YÜKSEK or KRİTİK at a line start (also after list, heading, table, bracket or bold marks), after "**", "[" or "|", or with a count ("1 YÜKSEK", "ORTA: 2"), or "Auto review denied", "Auto review refused", "Auto review rejected" or "Auto review … reddetti", the note ends with ASSISTANT_NEWS_FINDING ("This news has a security finding or an Auto review refusal: do not reply with only [quiet]. Write one short line with the finding or the refusal and its reason."), after ASSISTANT_NEWS_APPROVAL when both apply; a negated list of levels ("KRİTİK, YÜKSEK ya da TAKILDI bulgu yok", "KRİTİK bulgu bulunmadı") and a level with the count 0 ("KRİTİK: 0") do not count (error review of 2026-12-07)`.
+8. Feature `assistant`, `how`, all 13 languages: the sentence about Damon's subagent prompts says they need "the seven
+   task lines (the third without "run no script from there") and a line that keeps grep and glob to a subfolder in the
+   assistant folder and the memory vault". In `how.en` it becomes
+   `the eleven task lines (the third without "run no script from there"; one of them keeps grep and glob to a subfolder in the assistant folder and the memory vault)`,
+   and the same text, translated, in the 12 other languages.
+9. Feature `assistantNotify`, `how`, all 13 languages: "it writes a chat line only for a new approval or a new error or
+   risk on a live system (one short line per topic)". In `how.en` it becomes
+   `it writes a chat line only for a new approval, a new error or risk on a live system, or a finding of level ORTA, YÜKSEK or KRİTİK or an Auto review refusal in a chat's last reply (one short line per topic)`,
+   and the same text, translated, in the 12 other languages.
 
 ## Not verified
 - The session evidence of the lead (merge_main event, approval and refusal seqs): the session logs are not read.

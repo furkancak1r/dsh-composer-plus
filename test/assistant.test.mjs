@@ -13,7 +13,7 @@ import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
-import { APPROVE_SECTION, ASSISTANT_ASK, ASSISTANT_PATH, ASSISTANT_PRESET, ASSISTANT_SWITCH_PATH, ASSISTANT_TOOLS, MERGE_KEEP_REFUSAL, MERGE_MAIN_LINES, MERGE_REFUSAL, SUBAGENT_LINES, TASK_LINES, assistantRead, codeChanged, mentionsMergeMain, installAssistant, waitingOf, withTaskLines } from '../index.js';
+import { APPROVE_SECTION, ASSISTANT_ASK, ASSISTANT_PATH, ASSISTANT_PRESET, ASSISTANT_SWITCH_PATH, ASSISTANT_TOOLS, MERGE_DONE, MERGE_KEEP_REFUSAL, MERGE_KEEP_START, MERGE_MAIN_LINES, MERGE_REFUSAL, SUBAGENT_LINES, TASK_LINES, assistantRead, codeChanged, mentionsMergeMain, installAssistant, waitingOf, withTaskLines } from '../index.js';
 
 const tick = async () => { for (let i = 0; i < 30; i++) await new Promise((r) => setImmediate(r)); };
 
@@ -800,6 +800,15 @@ for (const kind of ['composer-plus-rollback', 'dsh-rewind']) {
 }
 logs['s-fork'] = Object.assign([keep(0), am(1, 'ok'), um(2, 'Own message.')], { inherited: 2 });
 await assert.rejects(tool('chat_send').execute({ chat_id: 's-fork', text: follow, merge_main: 'none' }, as), (e) => e.message === MERGE_KEEP_REFUSAL, 'a fork of an after_review chat');
+// Review of 2026-12-07: an older after_review line (69c7b82b, 2026-12-04) counts too (P2-3); an event without data is
+// skipped (P4-1); after the merge, "none" passes with the done line (P3-1); the refusal names both lines.
+const OLD_KEEP = 'Before any merge or push into main: run review-guard on the final diff, fix every finding, run review-guard again, and merge only when it is clean.';
+assert.ok(OLD_KEEP.startsWith(MERGE_KEEP_START) && MERGE_MAIN_LINES.after_review.startsWith(MERGE_KEEP_START) && !MERGE_MAIN_LINES.none.includes(MERGE_KEEP_START), 'the fixed start');
+logs['s-old'] = [{ seq: 0, type: 'user/message' }, um(1, `Fix the footer.\n\n${OLD_KEEP}`), am(2, 'ok')];
+await assert.rejects(tool('chat_send').execute({ chat_id: 's-old', text: follow, merge_main: 'none' }, as), (e) => e.message === MERGE_KEEP_REFUSAL, 'an old after_review line');
+await tool('chat_send').execute({ chat_id: 's-old', text: `Delete the branch folder.\n${MERGE_DONE}`, merge_main: 'none' }, as);
+assert.match(textOf(prompts.at(-1)), /^Delete the branch folder\.\nThe merge into main is already done\.\n\nDo not merge or push into main in this task\./, 'none with the done line');
+assert.ok(MERGE_KEEP_REFUSAL.includes(`"${MERGE_DONE}"`) && MERGE_KEEP_REFUSAL.includes('(in the assistant chat or in that chat)'), 'the refusal names both lines');
 
 // chat_new: by project name (accents and case do not matter) or path; an unknown name lists the projects.
 assert.match(await tool('chat_new').execute({ project: 'ACME-WEB', text: 'start the report' }, as), /Started a new chat \(s-assistant-2\) in acme-web/);
