@@ -2100,10 +2100,10 @@ export function snapshotStore({ subprocess, dir, timeoutMs = SNAPSHOT_TIMEOUT_MS
      * ponytail: a snapshot that starts between that check and the rename (an old chat opened in that moment) can fail
      * once, logged; the next message makes a new store. Changes → This chat (chatView, outside the queue) of an old chat
      * opened during the sweep can fail once too; it answers "no snapshot" when asked again. */
-    sweep: async (maxAgeMs, open, log = () => {}, now = Date.now()) => {
+    sweep: async (maxAgeMs, open, log) => {
       const real = await realDir(dir);
       if (real === undefined) return 0;
-      const cutoff = now - maxAgeMs;
+      const cutoff = Date.now() - maxAgeMs;
       const newer = async (path) => {
         const s = await lstat(path);
         if (s.mtimeMs >= cutoff) return true;
@@ -2135,7 +2135,7 @@ const pidGone = (pid) => { try { process.kill(pid, 0); return false; } catch (er
 /** Start-up cleanup. A host file (`running/host-<pid>.json`, a regular file) goes when its pid has no process and is not
  * this process. The Turn rollback stores (`store.sweep`) are left alone while another dsh runs on this home: its open
  * chats are unknown here. Each error is logged; the result is logged only when something went. */
-export async function startupCleanup({ home, store, open, log = () => {}, now = Date.now }) {
+export async function startupCleanup({ home, store, open, log = () => {} }) {
   let hosts = 0; let stores = 0; let other;
   try {
     const real = await realDir(join(home, ...backups.HOST_DIR));
@@ -2150,7 +2150,7 @@ export async function startupCleanup({ home, store, open, log = () => {}, now = 
   } catch (error) { log(`start-up cleanup: host files: ${error?.message ?? error}`); }
   if (other !== undefined) log(`start-up cleanup: another dsh (process ${other}) runs on this home; no Turn rollback store is removed`);
   else {
-    try { stores = await store.sweep(STORE_MAX_AGE_MS, open, log, now()); } catch (error) { log(`start-up cleanup: Turn rollback stores: ${error?.message ?? error}`); }
+    try { stores = await store.sweep(STORE_MAX_AGE_MS, open, log); } catch (error) { log(`start-up cleanup: Turn rollback stores: ${error?.message ?? error}`); }
   }
   if (hosts + stores > 0) log(`start-up cleanup removed ${hosts} dead host files and ${stores} old Turn rollback stores`);
 }

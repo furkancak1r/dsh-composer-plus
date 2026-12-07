@@ -54,7 +54,10 @@ When Composer Plus loads, once and in the background, it removes:
     Composer Plus also removes the store of a chat that is not open when nothing wrote to it for 14 days." FAQ "Chat and
     files is greyed out", added reason: "or nothing wrote to the chat's store for 14 days, so a start removed it". Both in
     the 13 languages and the llms entry, then `npm run build:readme`.
-- Open: full tests, commit, review round 2, merge of origin/main, branch push, CI, main merge, main push, main CI.
+- Review round 2 (review-guard subagent on a0e0fbb9, full diff from aaa13581): no P0/P1/P2/P3; the round 1 P2 fix is
+  correct and complete. One P4 fixed: the unused `now` option of startupCleanup and the unused defaults of `sweep`
+  went (sweep uses Date.now()). No new round for P3/P4 fixes (task rule).
+- Open: full tests, commit, merge of origin/main, tests, branch push, CI, main merge, main push, main CI.
 
 # Error review of 2026-12-01 (branch fix/error-review-20261201, base origin/main aaa76aad)
 
