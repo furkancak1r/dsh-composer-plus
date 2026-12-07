@@ -642,7 +642,14 @@ await check('item 8: an agent report with a "Not verified" part', async () => {
     ['Not verified (inferences):\n- the cause is the proxy\n- the port', '- the cause is the proxy - the port'],
     ['**Not verified** (assumptions)\n- the disk is full\n- the cron runs', '- the disk is full - the cron runs'],
     ['Not verified, items below:\n- the cause\n- the time', '- the cause - the time'],
-    ['Not verified: the port is closed by the firewall.', 'the port is closed by the firewall.']]) {
+    ['Not verified: the port is closed by the firewall.', 'the port is closed by the firewall.'],
+    // Review of 2026-12-07 (P3): a qualifier with text and no item line below it is the part itself.
+    ['Done.\n\nNot verified (the live server was not reachable)', '(the live server was not reachable)'],
+    ['**Doğrulanmadı** (sunucuya bağlanılamadı)', '(sunucuya bağlanılamadı)'],
+    ['**Not verified:** the deploy removed files on the server:', 'the deploy removed files on the server:'],
+    ['Not verified (no login to the server)\nVerified: all 200 tests pass, exit 0.', '(no login to the server)'],
+    ['**Not verified:** the port is open:\n\nSummary: merged.', 'the port is open:'],
+    ['Not verified (the server was down)\n## Next\n- Run it.', '(the server was down)']]) {
     assert.equal(host.notVerifiedPart(text), want, `ends at its section: ${JSON.stringify(text)}`);
   }
   // A heading label still runs to the next heading, over empty lines and bold lines.

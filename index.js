@@ -12865,16 +12865,21 @@ const PART_END = /^[ \t]*(?:\*\*|__)\S|^[ \t]*\p{Lu}[\p{L}\p{N} '’-]{0,40}:(?:
 // Review round 2 (P3): a rest that is only a qualifier reads as an empty rest, so the items below it are the part:
 // punctuation only, a parenthetical ("(inferences):", "(assumptions)") or a short text that ends with ":" (", items below:").
 // An empty part ("(none)", NOTHING) stays as it is, so it is still skipped.
-// ponytail: a short claim that ends with ":" ("the port is open:") also reads as a label, and the lines below it are quoted.
+// ponytail: a short claim that ends with ":" ("the port is open:") also reads as a label, and the item lines below it are
+// quoted; with no item line below it, the claim itself is the part.
 const QUALIFIER = /^(?:[^\p{L}\p{N}]*|\s*\([^()\n]{0,80}\)[^\p{L}\p{N}]*|.{0,80}:\s*)$/u;
 export const notVerifiedPart = (text) => {
   const lines = blankFences(String(text ?? '')).split('\n');
   for (let i = 0; i < lines.length; i++) {
     const m = NOT_VERIFIED.exec(lines[i]); if (m === null) continue;
     const label = lines[i].slice(m[0].length).replace(/^[*_]*\s*:?[*_]*/u, '');
-    const rest = !NOTHING.test(label) && QUALIFIER.test(label) ? '' : label;
+    const qualified = !NOTHING.test(label) && QUALIFIER.test(label);
+    let rest = qualified ? '' : label;
     let next = rest;
     for (let j = i + 1; next.trim() === '' && j < lines.length; j++) next = lines[j];
+    // Review of 2026-12-07 (P3): a qualifier with text ("(the server was not reachable)", "the port is open:") is the part
+    // itself when no item line comes after it: the text ends, or a heading or a label line (PART_END) comes next.
+    if (qualified && /[\p{L}\p{N}]/u.test(label) && (next.trim() === '' || HEADING.test(next) || PART_END.test(next))) next = rest = label;
     if (HEADING.test(next) || NOTHING.test(next.replace(/^\s*(?:[-*+]|\d{1,9}[.)])\s+/u, ''))) continue;
     const part = [rest]; const heading = /^\s*#/u.test(lines[i]); let had = rest.trim() !== '';
     if (!had || heading) {
