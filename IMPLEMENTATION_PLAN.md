@@ -8469,3 +8469,97 @@ test/browser-assistant-todos.mjs, test/browser-status-refresh.mjs (fake models o
 - Checks: focused installer/Host regression including broken legacy Python, full npm test after runtime changes, fresh review of final diff; then push/CI/release/npm/live-copy/Obsidian steps resume.
 
 - Checkpoint: installer now configures the new venv interpreter/model directory before health verification and Host persists those paths only after success. Missing-legacy-Python regression and Host persistence checks passed (15 focused tests). Final Node 26 npm test passed; fresh read-only review of v1.35.1..716af055 plus the fix reported no verified finding. Publication can resume.
+
+
+## Branch feat/damon-chat-renew-button (2026-12-07): New Damon chat button
+
+- Approval (Furkan, typed, relayed by Damon, 2026-12-07, not live): a status-panel button that renews the Damon chat
+  (to-dos, summary and scheduled tasks move); tests, a separate review, screenshots, branch push, CI, main and push.
+  No live copy, no release (both need Furkan's "tamam" after the screenshots).
+- Objective: the Damon chat log only grows. One click makes a new Damon chat that continues the work, and the old chat
+  is archived.
+- Feature: part of `assistantTodos` (the status panel). No new FEATURES id, switch or screenshot asset.
+
+### Host design: `POST /api/composer-plus.assistant-renew` `{sessionId}`
+- Refuse (no write) with 409: Assistant or the status panel off; `sessionId` is not the current Damon chat (a second
+  click after a done renew); a renew runs; the Damon chat or one of its subagents runs (checked before and after the
+  note); dsh 0.2.0/0.2.1 schedule service (no `edit`) with an active task for the Damon chat.
+- Steps, in this order:
+  1. `handoffNote` (the chat's model) writes the note. Nothing is written before this.
+  2. `assistant.create()` (the create half of `open()`): a new chat in ~/Assistant, preset, title Damon.
+  3. Copy the memory off switch (`memory-chats.json`), when the old chat has it.
+  4. Move the to-do list (`assistant-todos.json`) and the status summary (`assistant-summary.json`). The closed cards
+     (`assistant-dismissed.json`, today's keys only) are dropped, as the design says: no write. A delegated chat's
+     card that was closed today can show again in the new chat; the old keys leave the file at the next day's write.
+  5. Move each active schedule task with target `{kind: 'session', sessionId: old}`: one `edit` update of the target
+     and of the prompt (each old id in the prompt becomes the new id), with `expectedUpdatedAt`, actor = the new chat.
+  6. Switch `assistant.json` and the live Damon id (`sync()`).
+  7. Archive the old chat without `stopActivity` (stopActivity would delete its tasks).
+  8. Send `handoffMessage(note, sessionLink(old))` to the new chat (`mode: 'queue'`).
+- All or none: when a step fails, undo each done step in reverse order through the same stores (they keep memory and
+  file together): unarchive the old chat, switch back, edit each moved task back, put back the summary, the to-dos,
+  the closed cards and the memory switch, and archive the new chat (it is idle: no message was sent). The answer is the
+  error and "This chat stays the Damon chat".
+- Answer: `{sessionId: <new>, schedules: [{id, title, target: <true when the target moved>, prompt: <true when the
+  prompt changed>}]}`. An active task with another target (for example `new`) whose prompt names the old id gets only
+  the prompt change.
+
+### Decisions (with reasons)
+- D1: the archive (step 7) comes before the first message (step 8). The design said message, then archive. Reason: a
+  sent message starts a turn in the new chat that cannot be undone, and an archive can fail (dsh's activity check).
+  This order keeps all or none.
+- D2: delegated chats (`assistant-tasks.json`) stay as they are. The bot reads `assistant.id()` at each delivery, so
+  their news go to the new chat (test).
+- D3: the in-memory state of the old chat (open summary/suggestion requests, Get suggestions cards) does not move.
+- D4: the client shows no list of the moved tasks. The Host answer has it (Tether or a later UI can show it).
+- D5: `assistant-morning.json` keeps the old `sessionId`. On dsh 0.2.2+ it is only the actor of a later delete. On
+  dsh 0.2.0/0.2.1 the renew is refused while the morning task is active (it targets the old chat).
+
+### Not moved (open questions for Furkan, not guessed)
+- Privacy shield per-chat exclusions of the Damon chat (for example "promes", "abkant"), Allow for this chat grants,
+  `board-chats.json`, `session-branches.json`. After a renew, the new chat does not have them.
+
+### Strings (new keys, namespace dsh-composer-plus)
+- `renew.button`, `renew.title`, `renew.description`, `renew.confirm`, `renew.pending`, `renew.failed`.
+- en and zh in client.js; the 11 files in `locales/` (tr es pt-BR fr de ru ja ko id vi hi); then `npm run build:locales`.
+- Cancel uses the existing `deleteChat.cancel`.
+- docs/features.json: one sentence at the end of the `assistantTodos` `how` text in 13 languages, one in `llms`, and a
+  `routes` entry `assistant-renew`; then `npm run build:readme`.
+- tether/FEATURES.md: a row in "Assistant chat: gaps" (no Tether code change).
+
+### Acceptance criteria and checks
+- Unit (new `test/assistant-renew.test.mjs`, in `test:all`; fixtures only): refuse while the Damon chat or its
+  subagent runs; a failure in the last step and in a middle step leave every store, the schedules and the Damon id as
+  before, and the new chat archived; a second click gets 409 and makes no chat; schedule prompts that name the old id
+  get the new id, and the answer lists them; news of a delegated chat go to the new chat.
+- Client: the button opens a confirm dialog; one renew at a time from each entry point (button, Enter, double click).
+- Browser: a new `test/browser-assistant-renew.mjs` (headless, `chromiumSandbox: true`) on a throwaway dsh;
+  screenshots of the button and the dialog in `.codex/shots-renew/` (not committed).
+- `npm test`, `node scripts/build-locales.mjs --check`, `node scripts/build-docs.mjs --check`.
+- Allowed paths: index.js, client.js, locales/*.json, docs/features.json and its generated files, README*.md and
+  llms.txt (generated part only), docs/ROUTES.md, test/, package.json (`test:all`), tether/FEATURES.md, this file.
+- Risks: dsh's archive check refuses because of a background job of the old chat (then the renew is undone and the
+  error shows); the model call for the note fails (nothing is written).
+
+### Last checkpoint
+- 2026-12-07 ~12:10: plan written. No code changed yet. Next: the red unit test.
+- 2026-12-07 (checkpoint at about 170 tool calls, work in progress commit):
+  - Done: Host `installAssistantRenew` and route; `open()` split into `create()`, `save()`, `use()`; todos
+    `summaries` and memory `chatOff` exports; client `createRenew`, `RenewDialog` and the button in the list header
+    and the canvas bar; en, zh and the 11 locale packs (`npm run build:locales` ran); `test:all` has the two new tests;
+    docs/features.json has the `assistant-renew` route and the en `how` sentence of `assistantTodos`.
+  - Last passing commands: `node test/assistant-renew.test.mjs`, `node test/assistant-renew-client.test.mjs`,
+    `node scripts/build-locales.mjs --check`, `node test/locale.test.mjs`, and the related tests assistant,
+    assistant-todos, memory-per-chat, handoff, assistant-bot and assistant-morning.
+  - Known red: `test/routes.test.mjs` (docs/ROUTES.md is not generated yet). `npm test` was not run.
+  - Open steps:
+    1. docs/features.json: the `assistantTodos` `how` sentence in zh and the 11 languages (bold labels = each pack's
+       `renew.button` and `status.refresh`) and one `llms` sentence; then `npm run build:readme`,
+       `node scripts/build-docs.mjs --check`, and the routes, readme-labels, feature-docs and readme tests.
+    2. tether/FEATURES.md: the row in "Assistant chat: gaps".
+    3. `test/browser-assistant-renew.mjs` (headless, `chromiumSandbox: true`, a fake model for the note): button,
+       dialog, confirm, new chat, archive; screenshots to `.codex/shots-renew/`. Run on 0.2.2-rc.5 or 0.2.3-alpha.3,
+       and on 0.2.0-rc.2 and 0.2.1-rc.2.
+    4. Full `npm test`, plan update, commit.
+    5. review-guard in a separate subagent (rounds while P0–P2 remain), then fetch, merge origin/main by hand, test,
+       branch push, CI, main merge in the detached worktree, push main, read main's CI.
