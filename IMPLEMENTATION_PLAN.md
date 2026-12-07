@@ -1,3 +1,59 @@
+# Demo test and idle CPU (branch fix/demo-test-idle-cpu, base aaa13581, 2026-12-07)
+
+Approval (Furkan, typed in the Assistant chat on 2026-12-07, this part only): "Composer Plus demo testi ve boştaki
+işlemci yükü dalı yeni sohbette sürsün, testin açtığı dal ve klasör kaldırılsın, ölçüm, düzeltme, ekran görüntüsü,
+testler, review, yerel commit". Local commits only: no push, no merge into main, no live copy, no Tether change.
+
+## Invariants
+- The SUBAGENT_LINES guard (index.js, the Assistant subagent prompt check) stays as it is: the fixture adds the lines.
+- No session log is read (also not the demo dsh's log in its temp folder). No .env, dbhub.toml, reviews.log, cordis.patch.yml.
+- Screenshots go to <main repo>/.codex/shots-20261207/ (ignored by .gitignore `.codex/`), never into a commit.
+- The look of a running task, the approval card and the reduce-motion rules stay.
+
+## Phase A: demo test (done, see the checkpoint)
+1. scripts/demo-card-stack.mjs: the fake model appends SUBAGENT_LINES (imported from ../index.js) to each subagent and
+   subagent_fork prompt that it sends.
+2. Card stack screenshots: .codex/shots-20261207/0.2.2-rc.5-{side-1360,top-1360,top-900,side-cards-1360,side-1440}.png.
+3. Main checkout: .worktrees/feat-check-the-order-rules was clean (`status --short --ignored` empty) and the branch was in
+   `git branch --merged main`; `git worktree remove` exit 0, `git branch -d` exit 0 ("was aaa13581").
+4. test/browser-subagent-running.mjs: the made-up project is now a git repository of its own (init + one commit).
+
+## Phase B: idle CPU (open)
+5. test/browser-idle-cpu.mjs: headless, chromiumSandbox true; Damon chat idle, status panel with cards, no approval card;
+   30 s of CDP Performance metrics (TaskDuration, ScriptDuration, RecalcStyleDuration, LayoutDuration), the
+   requestAnimationFrame callback count and document.getAnimations(); again with prefers-reduced-motion: reduce.
+6. Fix the smallest cause; measure again; the test asserts the new idle limit.
+7. Before and after screenshots (idle, one running task) in the same shots folder.
+8. npm test and the browser tests; commit.
+9. One review-guard round in a separate subagent if the final diff is small (≤ ~100 lines, ≤ 3 files, no migration,
+   permission, security, SAP write or live deploy); else rounds until no P1/P2. Fix P3/P4, test, local commit.
+
+## Evidence (Phase A)
+- Before the fix: `PLAYWRIGHT=<Mergen playwright> node test/browser-card-stack.mjs <0.2.2-rc.5 bin>` failed with
+  `the sample data did not come: {"items":8,"tasks":[]}` (scripts/demo-card-stack.mjs, seed()).
+- Code: index.js `tools/pre-execute` denies a subagent or subagent_fork call of the Assistant chat whose prompt lacks a
+  SUBAGENT_LINES line. The fake model's prompts ("DEMO-DONE …", "DEMO-RUN …") had none.
+- After the fix: the same command PASS on 0.2.2-rc.5, 0.2.0-rc.2 and 0.2.1-rc.2 (all 12 steps). So the missing lines were
+  the cause on these three versions.
+- The branch: `fallbackBranch('Check the order rules')` gives `feat/check-the-order-rules` (run with node). Branch per chat
+  is on by default (worktrees.json, index.js) and test/browser-subagent-running.mjs types that text in a project folder
+  with no git repository of its own, under TMPDIR. Reproduced: with TMPDIR inside a throwaway repo in
+  ~/Library/Caches/cp-demo-idle-cpu/repro, the test made `feat/check-the-order-rules` and `.worktrees/feat-check-the-order-rules`
+  in that repo. After the fix, the same run left only `main` there. The test still PASS on 0.2.2-rc.5, 0.2.0-rc.2, 0.2.1-rc.2.
+- `npm test` exit 0 after the Phase A changes.
+
+## Not verified
+- Which run made the branch in the main checkout at 08:49:03: the reflog says "Created from HEAD" at aaa13581, and a
+  screenshot of the 0.2.3-alpha.3 Session panel note of this test is in .codex/shots-20261207 with the time 08:49:06,
+  but the TMPDIR of that run is not known.
+- Whether the card stack test passes on dsh 0.2.3-alpha.*: not run in this phase.
+
+## Last checkpoint
+- Phase A done (2026-12-07 11:4x). Last passing commands: `npm test` exit 0;
+  `PLAYWRIGHT=~/Desktop/FurkanPRS/Kodlar/Projeler/test/Mergen/node_modules/playwright node test/browser-card-stack.mjs <bin>`
+  and `… node test/browser-subagent-running.mjs <bin>` PASS on 0.2.2-rc.5, 0.2.0-rc.2, 0.2.1-rc.2.
+- Open: Phase B steps 5-9.
+
 # Error review of 2026-12-01 (branch fix/error-review-20261201, base origin/main aaa76aad)
 
 Source: Furkan's daily task (2026-11-11): "her günün sonunda hangi hataları yaptın ve nasıl önlenebilirdi kalıcı olarak

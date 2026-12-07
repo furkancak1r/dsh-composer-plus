@@ -105,6 +105,11 @@ try {
 ${team ? '- id: agent-team\n  config: { defaultEnabled: true }\n' : ''}`);
     const project = join(home, 'projects', 'acme-web'); await mkdir(project, { recursive: true });
     await writeFile(join(project, 'README.md'), '# acme-web\n');
+    // The project is a git repository of its own: Branch per chat (on by default) starts the typed message on a new branch
+    // of the project's repository. Without one, a TMPDIR inside a checkout gave that checkout the branch and worktree
+    // feat/check-the-order-rules (reproduced 2026-12-07); now they stay in this temp home.
+    const gitEnv = { ...process.env, GIT_AUTHOR_NAME: 'demo', GIT_AUTHOR_EMAIL: 'demo@example.com', GIT_COMMITTER_NAME: 'demo', GIT_COMMITTER_EMAIL: 'demo@example.com' };
+    for (const args of [['init', '-q', '-b', 'main'], ['add', '.'], ['commit', '-q', '-m', 'Start acme-web']]) execFileSync('git', args, { cwd: project, env: gitEnv });
     const wid = randomUUID(); const now = new Date().toISOString();
     await mkdir(join(home, 'storages'), { recursive: true });
     await writeFile(join(home, 'storages/workspace.json'), JSON.stringify({ unit: { name: 'workspace', version: 2 },
