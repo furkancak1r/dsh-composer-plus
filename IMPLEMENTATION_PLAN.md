@@ -856,6 +856,72 @@ and changes an approval check: expect the second form.
 - Daily commands (probed, none from both places): git status, npm test, rm notes.md, rm -f notes.md, rm -rf build, rm
   -rf "$HOME/Library/Caches/x", find … -delete, cp a trash, find -exec mv, find -exec gzip, "$NODE" build.mjs && rm -rf
   dist. Each probe took at most 3.6 ms.
+- Steps done (2026-12-07): (1) rule in index.js, JSDoc and tests, commit bc5468c9 (`npm test` exit 0 at 12:08, load
+  average 10; two earlier runs at load 30-39 were red once in privacy.test.mjs, sidecar idle timing, and once in
+  removal-guard, then green); (2) .codex/cp-r16/ (one file, probe.mjs, untracked, ignored by .gitignore:14) removed and
+  checked absent; (3) `git fetch origin`: origin/main 00bc2ddc (6 new commits, Tether and reply-image only); (4) merge
+  6316aaa5 with no conflicts; docs/features.json did not change on main, so no language texts to combine.
+- After the merge: 179 of 181 test:all commands pass. test/tether-assistant-tab.test.mjs and
+  test/tether-notify-per-mac.test.mjs fail; both read only tether/ios sources that equal origin/main, and their
+  assertions fail on the origin/main files too (Core.swift perMacKeys has "route"; UI.swift has no AssistantTab item).
+  Main CI is red on 00bc2ddc and e7536a4e (runs 47781577891, 47778898043). Not fixed here: Tether is outside this branch.
+- User-facing sentences of this guard that are false now (the assistant entry's `llms` in docs/features.json, so
+  llms.txt; the READMEs have no text of this guard): (a) "safe forms: a folder below it that can be read (rm -rf
+  "$OUT/build"), ~+/build or "$PWD/build"" ("$OUT/build" is odd now); (b) find "-exec rm (its start paths …; {} is a path
+  below each start path …)" (find -exec rm is odd now); (c) "a removal path with a variable or from xargs, a relative path
+  after a cd with a variable …" count "when the text … have a removal word" (now always); (d) Known limits "a program that
+  cannot be read in a text without a removal word (eval "$CMD", $GIT $SUB -d x)" ($GIT $SUB -d x is odd now). The task
+  allows no new user-facing sentence: this stops the work before step 6 (branch push, CI, main).
+
+## Review round 17 (review-guard-r17, separate subagent, default model, on bc5468c9 / HEAD 6316aaa5, 2026-12-07 12:2x-13:2x): P0 0, P1 3, P2 5, P3 2, P4 1 — NOT fixed (checkpoint)
+- The reviewer ran `node test/removal-guard.test.mjs`: exit 0 (72.1 ms); the suite does not catch these. Lead re-probed
+  F1, F2, F3, F4, F6 and F7 read-only at 13:28 (results below match). W = this worktree, A = ~/no-such-project, R = the
+  main checkout (a real .git folder).
+- P1 F1: find/fd -exec with an unread program word gives none: `find . -maxdepth 1 -name .git -exec "$RM" -f {} \;`
+  from W, `find R -maxdepth 1 -name .git -exec "$RM" -rf {} +` from A, `fd … R -X "$RM" -rf`. Fix: in the find -exec
+  reduce add `|| unread(rest[p])` to the `sure` test; read fd -x/-X/--exec/--exec-batch outside `if (r >= 0)` (the word
+  after it unread or a removal name: sure).
+- P1 F2: pwsh pipe into Remove-Item with a parameter value gives none: `Get-Item R | Remove-Item -Recurse -Force
+  -ErrorAction SilentlyContinue` (also `ri … -ea 0`, `-Exclude x`, `Get-ChildItem R -Force -Filter .git | Remove-Item …`);
+  without the value it is odd. Cause: `args` takes the value as a target. Fix: for pwsh removal names take the targets
+  from `moveParts(rest, true)` (it knows the common parameters and -Path:/-LiteralPath:).
+- P1 F3 (regression of review 16 `backAt`): `cd "$X"; (cd /); rm -rf proj`, `cd "$X" || cd /; rm -rf proj`, pushd/popd,
+  a failed cd, `env -C / true`, `sudo -D / true`, `bash -c "cd /"` give none from W (old: odd). Fix: delete `lastAt`,
+  `backAt` and the two `at[n] < backAt` tests; the R16 row 5 rows become odd; update the comments.
+- P2 F4: `"fd " × 33 330 + " rm x"` takes 5.1 s (limit 200 ms): `fdExec` slices for each fd word. Fix: one scan from the
+  first fd/fdfind before r.
+- P2 F5: `"echo " + "a" × 10 000-70 000 + "(x)"` repeated to 100 000 characters: 289-719 ms (old 43.8 ms). Cause: the glob
+  group check of shellCommands (near the GROUP_MARK code) tests the whole word with /[<>]$/ and an assignment regex at
+  each "(". Fix: endsWith('<'/'>') and a per-word "still an assignment name" flag.
+- P2 F6: unread program word with an unread or "." argument is odd: `"$NODE" build.mjs "$OUT"`, `--out "$OUT"`,
+  `"$PYTHON" -m pytest "$TEST_DIR"`, `$CC -o "$OUT" main.c`, `"$JAVA_HOME/bin/java" -jar "$JAR"`, and from R `"$NODE" .`.
+  The rule wants `"$RM" -rf ~/x` odd, so a narrower test would open that again. Proposed (lead): keep it fail closed
+  and add it to the known limits (safe form: a literal program name: node build.mjs "$OUT"); owner to confirm.
+- P2 F7: pwsh `Remove-Item dist -Recurse -Force -Confirm:$false` (odd; `-Confirm:$false` is an unread option) and
+  `Remove-Item -Path:dist -Recurse` / `-LiteralPath:dist` (odd; no target). Fix: `-Name:$true`/`-Name:$false` are
+  definite; take the value of -Path:/-LiteralPath: (moveParts, as F2).
+- P2 F8: `fd -H . R --exec=rm -rf` and `fd -H . R -xrm -rf` give none from A. Fix: the fd option regex also takes
+  `--exec=…`, `--exec-batch=…` and `-x…`/`-X…` with an attached value. Not verified: fd is not installed here.
+- P3 F9: new odd for non-removal forms: `rm --help`, `mv --version`, `case $c in mv|rm) echo x;; esac`, `[[ $f =~
+  x(rm|mv) ]] && echo y`, `gzip "$LOG"`, `xz "$F"`, `bzip2 "$F"`, `zstd --rm "$F"`. Fix: --help/--version pass; no
+  "no target" rule in case patterns or [[ … ]]; archivers with an unread target keep the old `paths` result.
+- P3 F10: test rows for F1-F8 (find -exec "$RM" and "${RM:-rm}", fd --exec/--exec-batch/fdfind, pwsh pipe with
+  -ErrorAction/-ea, the F3 cd forms, a timing row for many fd words and for a long word with groups).
+- P4 F11: in pathHit, `unsure()` after `if (!emptied) { sure = true; return; }` can be `if (fileHint) paths = true;`.
+- JSDoc: correct after F1/F2 (pipe, program word) and F3 (the env -C comment of `backAt`).
+
+## Last checkpoint (2026-12-07 13:3x, review round 17 not fixed; about 150 tool calls: the chat stops here)
+- HEAD: 6316aaa5 (merge of origin/main 00bc2ddc) + this plan commit; bc5468c9 has the simple rule. Branch not pushed.
+- Last passing test command: `npm test` exit 0 at 12:08 on bc5468c9 (before the merge). After the merge, 179 of 181
+  test:all commands pass; the 2 Tether tests fail on origin/main too (see above). `node test/removal-guard.test.mjs`
+  exit 0 (reviewer, on HEAD).
+- Open steps: (1) fix F1-F11 on the branch (one edit per step), add their rows, run `node --check index.js`, `node
+  test/removal-guard.test.mjs`, `npm test`; commit; (2) a new review round in a separate subagent (round 17 had P1; if
+  the next round has P1 too, stop and report); (3) the owner's approval for the false llms sentences (a)-(d) above
+  (docs/features.json `llms` of the assistant entry, then `npm run build:readme`); (4) main's red Tether tests
+  (tether-assistant-tab, tether-notify-per-mac) make the branch CI red: they must be fixed on main or by their branch
+  first (Damon's rule: no merge with a red branch CI); (5) then branch push, CI, --no-ff merge, push main, main CI.
+- .codex/cp-r16/ is removed (checked absent). No live copy, release or npm.
 - Findings and the rows that test them (test/removal-guard.test.mjs, round 16 rows): (1) rm -rf with 200 paths and a
   repository; (2) Get-Item x | Remove-Item from outside the worktree; (3) fd … -X rm -rf; (4) cd "$(git rev-parse
   --show-toplevel)" && rm -rf dist in the worktree stays `odd` (rule 2: a known false deny); (5) find … | xargs -I{} sh
