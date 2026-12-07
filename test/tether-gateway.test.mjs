@@ -338,6 +338,12 @@ test('composer-plus routes: allowlisted methods pass with the query or body; swi
     const n = t.dsh.plus.length
     assert.equal((await call(t.gw, 'POST', '/plus/branches', { on: false }, auth)).status, 403, 'the branch switch is the Mac\'s')
     assert.equal(t.dsh.plus.length, n, 'refused before it reaches dsh')
+    // Task board switch: the phone reads it (the chat menu hides the board when it is off on the Mac); POST stays there.
+    r = await call(t.gw, 'GET', '/plus/board', undefined, auth)
+    assert.equal(t.dsh.plus.at(-1).url, '/api/composer-plus.board')
+    const bn = t.dsh.plus.length
+    assert.equal((await call(t.gw, 'POST', '/plus/board', { on: false }, auth)).status, 403, 'the board switch is the Mac\'s')
+    assert.equal(t.dsh.plus.length, bn, 'refused before it reaches dsh')
     // Next message prediction: the phone may ask for a prediction; the switch, the model choice and the catalog stay on the Mac.
     r = await call(t.gw, 'POST', '/plus/predict', { sessionId: 's', afterSeq: 9 }, auth)
     assert.deepEqual(JSON.parse(t.dsh.plus.at(-1).body), { sessionId: 's', afterSeq: 9 })

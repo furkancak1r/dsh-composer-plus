@@ -8856,6 +8856,23 @@
         }
       }
     },
+    "Show the chat": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show the chat"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sohbeti göster"
+          }
+        }
+      }
+    },
     "Show the command": {
       "extractionState": "manual",
       "localizations": {

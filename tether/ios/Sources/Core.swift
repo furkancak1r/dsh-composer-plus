@@ -126,6 +126,12 @@ func sessionsPlaceholder(loaded: Bool, count: Int, state: Client.Conn) -> Sessio
 
 /// Session title as typed: trimmed, nil when blank (a blank title would leave an unnamed row).
 func cleanTitle(_ s: String) -> String? { let t = s.trimmingCharacters(in: .whitespacesAndNewlines); return t.isEmpty ? nil : t }
+/// The model chip's short name: the model before its effort ("qwen4-heretic-iq2m · xhigh" → "qwen4-heretic-iq2m"),
+/// at most 14 characters. The full name is on the Model and tools page.
+func shortModel(_ shown: String?) -> String? {
+    guard let s = shown?.components(separatedBy: " · ").first?.trimmingCharacters(in: .whitespaces), !s.isEmpty else { return nil }
+    return s.count <= 14 ? s : String(s.prefix(13)) + "…"
+}
 
 /// Sidebar accordion: `raw` is newline-joined titles the user toggled; Archived starts folded, others open.
 /// shortcut: keyed by title, two workspaces with the same title fold together; key by workspace id if that matters.
@@ -1299,6 +1305,17 @@ final class ReplyCardCache {
         key = k; value = replyCards(rows); return value
     }
 }
+/// `damonShownLines` of the same transcript, kept: a streaming token redraws the chat without scanning the whole log
+/// again (it can be tens of MB). The version counts every change of the transcript (also an output set in place), so a
+/// stale list can never show; the flags are the settings that change the list.
+final class DamonLinesCache {
+    private var key: (Int, Bool, Bool)?, value: [Line] = []
+    func lines(_ t: [Line], version: Int, messagesOnly: Bool, chatShown: Bool) -> [Line] {
+        let k = (version, messagesOnly, chatShown)
+        if let key, key == k { return value }
+        key = k; value = damonShownLines(t, messagesOnly: messagesOnly, chatShown: chatShown); return value
+    }
+}
 /// Load earlier: the rows from the first card at or after seq `cut`, with the rows just before it (its question and
 /// steps, back to the previous card). A finished turn keeps its rows together from its summary row: an opened turn
 /// (Assistant messages only off) shows its earlier texts as cards too, and its summary row must stay to fold it again.
@@ -1459,10 +1476,23 @@ func quietTurn(reply: String, reason: String?) -> Bool {
     guard reason == "completed" else { return false }
     return reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || quietReply(reply)
 }
+/// The Damon chat in card mode (the Mac's chat hidden behind its reply cards): only cards stay; your own messages and
+/// the turn and step rows go. The Mac's "Show the chat" toggle shows them all instead (`chatShown` in the view).
+func cardModeLines(_ t: [Line]) -> [Line] { t.filter { isCardLine($0) } }
+/// The Damon chat's lines: cards only while the chat is hidden (card mode), the whole chat when it is shown.
+func damonShownLines(_ t: [Line], messagesOnly: Bool, chatShown: Bool) -> [Line] {
+    let lines = shownLines(t, messagesOnly: messagesOnly)
+    return chatShown ? lines : cardModeLines(lines)
+}
 /// A reply that is only `[quiet]` (spaces trimmed, any case): the views hide it (index.js quietReply, client.js quietText;
 /// one table: test/fixtures/quiet-replies.json).
 func quietReply(_ text: String) -> Bool {
     text.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare("[quiet]") == .orderedSame
+}
+/// The chat's lines as the phone shows them: the Assistant chat's messages only (`botLines`) when asked, and never an
+/// assistant reply that is only `[quiet]` (the Mac's views hide it too, with or without that setting).
+func shownLines(_ t: [Line], messagesOnly: Bool) -> [Line] {
+    (messagesOnly ? botLines(t) : t).filter { !($0.kind == .assistant && quietReply($0.text)) }
 }
 /// Damon's reply while it streams (2026-11-27): true while its text (spaces trimmed, any case) can still become only
 /// `[quiet]`, so the live row does not show `[quiet]` before botLines hides the reply. The Mac's cards show no streaming text.
@@ -2212,7 +2242,9 @@ final class Pinner: NSObject, URLSessionTaskDelegate {
     @Published var current: String?
     /// Branch badge (Composer Plus): the git branch of each chat's folder at its last turn, as the Mac recorded it.
     @Published var branches: [String: String] = [:]
-    @Published var transcript: [Line] = []
+    @Published var transcript: [Line] = [] { didSet { transcriptVersion &+= 1 } }
+    /// Counts every change of `transcript` (also an output set in place): the key of `DamonLinesCache`.
+    private(set) var transcriptVersion = 0
     /// The reply and the thinking while they stream. Not on Client: a token then redraws only the views that show the
     /// text, not every view of the app (Sessions too, as the stream stays open after Back).
     let live = LiveText()
@@ -2252,6 +2284,9 @@ final class Pinner: NSObject, URLSessionTaskDelegate {
     private var predicted: String? // "sid:seq" asked already: one model call per finished turn
     /// Composer Plus routes on this Mac (`/me` → plus). An older gateway or plugin has none: those features hide.
     @Published var plus: Set<String> = []
+    /// The Mac's Task board switch, read with each connection (`GET /plus/board`): the chat menu hides the board when
+    /// it is off there. nil: not known (an older gateway) - the row shows.
+    @Published private(set) var boardOn: Bool?
     /// `plus` is the answer of the Mac on screen (its `/me` came): only then does a missing route mean "no route".
     @Published private(set) var plusKnown = false
     /// Turn rollback: dsh-rewind-plugin owns rollback, or the switch is off on the Mac (then no ↶).
@@ -3214,7 +3249,7 @@ final class Pinner: NSObject, URLSessionTaskDelegate {
         ws?.cancel(with: .goingAway, reason: nil); ws = nil; followId = nil
         urlSession?.invalidateAndCancel(); urlSession = nil // pooled TLS sockets belong to the old Mac's pin
         sessions = []; sessionsLoaded = false; transcript = []; clearLive(); running = false; prompts = []; branches = [:]; boardTask = nil; boardBack = false
-        current = nil; path = []; goal = nil; state = .off; upstream = ""; route = nil; lastFail = nil; attempt = 0; probing = false
+        current = nil; path = []; goal = nil; state = .off; upstream = ""; route = nil; lastFail = nil; attempt = 0; probing = false; boardOn = nil
         outgoing = []; loadingChat = false; editingQueued = nil
         workspaces = []; pinned = []; archived = []; commands = []; catalog = []; presets = []; perms = []
         usage = nil; model = nil; defaultModel = nil; inbox = [:]; liveTodos = nil; contextWindow = nil; turnStartedAt = nil; hasOlder = false
@@ -3409,6 +3444,8 @@ final class Pinner: NSObject, URLSessionTaskDelegate {
         if let t = me["tailscale"] as? String, isTailnet(t), t != pairing?.ts { pairing?.ts = t } // learned without re-pairing
         if let m = (me["mac"] as? String).flatMap(macLabel), m != pairing?.mac { pairing?.mac = m } // a gateway that reports its name
         plus = Set(me["plus"] as? [String] ?? []); plusKnown = true
+        // The Task board's switch: read only (the phone cannot change it); the menu hides the board when it is off.
+        if plus.contains("board") { boardOn = (try? await plusCall("board"))?["on"] as? Bool }
         if macLang != me["lang"] as? String { macLang = me["lang"] as? String }
         // Each /me (each connection) asks iOS for the token again and sends this Mac the settings: a failed first try, or a
         // Mac that lost the token (APNs said 410), heals on the next connection.
@@ -3730,8 +3767,11 @@ final class Pinner: NSObject, URLSessionTaskDelegate {
                 // ponytail: the buzz stays for a turn whose alert another rule (Damon only, the hours) drops.
                 let bot = current != nil && current == botId
                 let words: String? = bot ? damonWords(events, reason: kind) : kind == "error" ? nil : { let r = lastReply(transcript); return quietTurn(reply: r, reason: kind) ? nil : quietReply(r) ? "" : r }()
-                if let words { notify(String(localized: "Turn finished"), words, session: current) }
-                if words != nil { UINotificationFeedbackGenerator().notificationOccurred(.success) }
+                // An empty text (a turn that only said [quiet] and stopped) says nothing: no alert, no buzz.
+                if let words, !words.isEmpty {
+                    notify(String(localized: "Turn finished"), words, session: current)
+                    UINotificationFeedbackGenerator().notificationOccurred(.success)
+                }
             }
             running = false
             turnStartedAt = nil
@@ -4856,6 +4896,10 @@ func boardProjectOf(_ session: String, workspaces: [Workspace]) -> String {
     }
     return w.id
 }
+
+/// The Task board row of the chat menu: the Mac has the route and its board switch is not off (unknown shows it, an
+/// older gateway has no switch route to read).
+func showsBoardRow(plus: Set<String>, on: Bool?) -> Bool { plus.contains("board-chats") && on != false }
 
 /// Task board on the phone: the Mac's record of the board's chats (the tags) and the chats taken off the board. The columns
 /// come from the phone's own chat list (`boardColumns`); New task is `Client.boardNewTask`.
