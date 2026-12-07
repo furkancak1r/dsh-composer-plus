@@ -65,10 +65,16 @@ When Composer Plus loads, once and in the background, it removes:
   base aaa13581. The branch diff against origin/main touches only IMPLEMENTATION_PLAN.md, index.js and
   test/turn-rollback.test.mjs, and none of the 4 tests reads the changed code paths. Main CI (test.yml) is red on
   c7932617 (run 47803515219) and on the main runs since 59b2e1ed, with the same tether-assistant-tab failure.
-- Blocked: the task forbids Tether changes, and the rule is no merge into main without a green branch CI. These 4
-  tests belong to the Tether changes in main (7e21ce12, 59b2e1ed, b319e934 and others). Not pushed, not merged.
-- Open: a green origin/main (owner of the Tether work), then git fetch origin, merge origin/main, `npm test`, branch
-  push, branch CI, main merge, main push, main CI. Or a new approval that names the update of these 4 Tether tests.
+- (Superseded) Blocked: the task forbade Tether changes, and the rule is no merge into main without a green branch CI.
+  These 4 tests belonged to the Tether changes in main. Main fixed them in 4db859c6 (main CI run 47826814061 success).
+- 2026-12-07, Furkan's approval of the main merge (not live): merge of origin/main 4db859c6 into the branch, commit
+  db2f3592. One conflict, IMPLEMENTATION_PLAN.md only (both sections kept, by hand). No code conflict: main changed no
+  index.js line since the last merge, so the cleanup code and its keep set (open chats, resume chats, Assistant chat)
+  are the branch's own code; the part 5 tests of these cases pass on the merged tree.
+- No new review round: no code line conflicted and no code changed (review round 2 stands).
+- Last passing test command: `npm test` exit 0 on db2f3592.
+- Open: branch push, branch CI, then main merge (--no-ff, detached on origin/main in this folder), `npm test`, push
+  main, main CI. No branch commit after the main merge.
 
 # Tether Status test follows the Chat menu (branch test/tether-status-chat-menu, base origin/main c7932617, 2026-12-07)
 
