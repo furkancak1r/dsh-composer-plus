@@ -1768,6 +1768,8 @@ export const ROLLBACK_SOURCE = 'composer-plus-rollback';
 const ROLLBACK_TEXT = '(empty message)';
 /** Snapshots kept per chat: the newest user messages that a rollback can still bring the files back to. */
 export const SNAPSHOT_MAX = 50;
+/** Start-up cleanup: a chat's store that nothing wrote for this long goes (its chat not open). */
+export const STORE_MAX_AGE_MS = 14 * 24 * 3600000;
 const SNAPSHOT_TIMEOUT_MS = 30000;
 /** A tool call waits at most this long for its chat's snapshot (a FIFO named .gitignore makes git wait until its time-out). */
 const TOOL_WAIT_MS = 10000;
@@ -2091,7 +2093,85 @@ export function snapshotStore({ subprocess, dir, timeoutMs = SNAPSHOT_TIMEOUT_MS
       } finally { await rm(scratch, { recursive: true, force: true }); }
     },
     forget: (id) => enqueue(id, () => rm(storeOf(id), { recursive: true, force: true })),
+    /** Start-up cleanup: remove each store (a real `<chat>.git` folder directly in `dir`, never a symlink) whose newest
+     * write (the mtime of each entry, lstat: links are not followed) is older than `maxAgeMs`. `open()` gives the chat ids
+     * that keep their store; it is asked again before each removal, and a store with a queued task stays. When `open()`
+     * fails, the sweep stops. Answers the count removed.
+     * ponytail: a snapshot that starts between that check and the rename (an old chat opened in that moment) can fail
+     * once, logged; the next message makes a new store. */
+    sweep: async (maxAgeMs, open, log = () => {}, now = Date.now()) => {
+      const real = await realDir(dir);
+      if (real === undefined) return 0;
+      const cutoff = now - maxAgeMs;
+      const newer = async (path) => {
+        const s = await lstat(path);
+        if (s.mtimeMs >= cutoff) return true;
+        if (s.isDirectory()) for (const name of await readdir(path)) if (await newer(join(path, name))) return true;
+        return false;
+      };
+      let removed = 0;
+      for (const name of await readdir(real)) {
+        const path = join(real, name);
+        try { if (!name.endsWith('.git') || !(await lstat(path)).isDirectory() || await newer(path)) continue; }
+        catch (error) { log(`start-up cleanup: ${name}: ${error?.message ?? error}`); continue; }
+        const keep = new Set([...(await open()), ...queues.keys()].filter((id) => isText(id)).map((id) => `${safeSegment(id)}.git`));
+        if (keep.has(name)) continue;
+        // Renamed first (one step): a snapshot that starts meanwhile makes a new store, never writes into a half-deleted
+        // one. safeSegment() never gives a '.', so the new name is no chat's store; a quit leaves it for a later start.
+        const gone = join(real, `${name.slice(0, -4)}.sweep-${randomUUID().slice(0, 8)}.git`);
+        try { await rename(path, gone); await rm(gone, { recursive: true, force: true }); removed += 1; } catch (error) { log(`start-up cleanup: ${name}: ${error?.message ?? error}`); }
+      }
+      return removed;
+    },
   };
+}
+
+/** The real path of folder `p` when it is a folder and not a symlink; undefined otherwise (also when it is missing). */
+const realDir = async (p) => ((await lstat(p).catch(() => undefined))?.isDirectory() ? realpath(p) : undefined);
+/** True only when no process has this pid (ESRCH). EPERM is a live process of another user. */
+const pidGone = (pid) => { try { process.kill(pid, 0); return false; } catch (error) { return error?.code === 'ESRCH'; } };
+
+/** Start-up cleanup. A host file (`running/host-<pid>.json`, a regular file) goes when its pid has no process and is not
+ * this process. The Turn rollback stores (`store.sweep`) are left alone while another dsh runs on this home: its open
+ * chats are unknown here. Each error is logged; the result is logged only when something went. */
+export async function startupCleanup({ home, store, open, log = () => {}, now = Date.now }) {
+  let hosts = 0; let stores = 0; let other;
+  try {
+    const real = await realDir(join(home, ...backups.HOST_DIR));
+    for (const name of real === undefined ? [] : await readdir(real)) {
+      const pid = Number(/^host-(\d+)\.json$/.exec(name)?.[1]);
+      if (!Number.isSafeInteger(pid) || pid <= 0 || pid === process.pid) continue;
+      if (!pidGone(pid)) { other ??= pid; continue; }
+      try { if ((await lstat(join(real, name))).isFile()) { await rm(join(real, name)); hosts += 1; } } catch (error) { log(`start-up cleanup: ${name}: ${error?.message ?? error}`); }
+    }
+  } catch (error) { log(`start-up cleanup: host files: ${error?.message ?? error}`); }
+  if (other !== undefined) log(`start-up cleanup: another dsh (process ${other}) runs on this home; no Turn rollback store is removed`);
+  else {
+    try { stores = await store.sweep(STORE_MAX_AGE_MS, open, log, now()); } catch (error) { log(`start-up cleanup: Turn rollback stores: ${error?.message ?? error}`); }
+  }
+  if (hosts + stores > 0) log(`start-up cleanup removed ${hosts} dead host files and ${stores} old Turn rollback stores`);
+}
+
+/** Runs startupCleanup once, in the background, after dsh's ready signal (a profile without it: 3 s after the load). Open
+ * chats, the chats that Resume after restart continues and the assistant chat keep their stores. */
+function installStartupCleanup(ctx, home, store, assistant) {
+  const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
+  const open = async () => {
+    const agents = get('agents');
+    // Unknown open chats (no agents list): the sweep stops.
+    const live = typeof agents?.list === 'function' ? agents.list() : typeof agents?.roots === 'function' ? agents.roots() : undefined;
+    if (!Array.isArray(live)) throw new Error('the open chats are unknown');
+    const resume = await resumeStore(join(home, 'storages', 'dsh-composer-plus', 'resume.json')).read();
+    await assistant.ready.catch(() => {});
+    return [...live.map((a) => a?.id), ...resume.sessions.map((s) => s.id), assistant.id()];
+  };
+  ctx.effect?.(() => {
+    let done = false;
+    const run = () => { if (!done) { done = true; startupCleanup({ home, store, open, log: (text) => ctx.logger?.warn?.(`dsh-composer-plus: ${text}`) }).catch(() => {}); } };
+    const ready = get('appReady');
+    const cancel = ready?.onReady !== undefined ? ready.onReady(run) : (() => { const t = setTimeout(run, 3000); t.unref?.(); return () => clearTimeout(t); })();
+    return () => { done = true; cancel?.(); };
+  }, 'dsh-composer-plus: start-up cleanup');
 }
 
 /** Write snapshot bytes back into the chat folder. A target counts only when its real parent folder is inside the folder's
@@ -2576,6 +2656,7 @@ export function apply(ctx, config) {
   installMemoryImport(ctx, home, assistant, memory);
   installSecrets(ctx, home, undefined, delegated);
   installBackup(ctx, home);
+  installStartupCleanup(ctx, home, snapshots, assistant);
 }
 
 /** Branch badge: the git branch of each top-level chat's folder at its newest turn edge, at most this many chats. */

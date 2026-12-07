@@ -1,3 +1,51 @@
+# Start-up cleanup: dead host files and old Turn rollback stores (branch feat/startup-cleanup-dead-hosts-snapshots, base origin/main aaa13581, 2026-12-07)
+
+Source: Furkan's typed approval of 2026-12-07 (not live): "Composer Plus açılışta ölü çalışma kayıtlarını ve 14 günden
+eski sohbet anlık görüntülerini temizlesin, testler, ayrı review, dal push'u, CI, main ve push". No live copy, no release,
+no Tether change, no docs/features.json, README or llms change. Another agent removes the existing files on this Mac.
+
+## Objective
+When Composer Plus loads, once and in the background, it removes:
+1. `<home>/storages/dsh-composer-plus/running/host-<pid>.json` when the pid has no live process (written by installBackup's
+   effect, `mkdir(dirname(marker))…writeFile(marker…)`; removed by its disposer `rm(marker…)`).
+2. Each Turn rollback store `<home>/cache/composer-plus/rollback/<chat>.git` whose newest write is older than 14 days
+   (`snapshotStore`; the existing per-store prune keeps SNAPSHOT_MAX refs and does not remove whole stores).
+
+## Invariants
+- A host file goes only when `process.kill(pid, 0)` throws ESRCH and the pid is not `process.pid`. EPERM or any other
+  answer counts as alive.
+- The newest write of a store is the newest mtime of any file or folder in it (lstat, symlinks not followed).
+- The store of an open chat (a live agent of this dsh), of a chat that Resume after restart continues, of a chat with a
+  queued snapshot task, or of the assistant chat is never removed. The check runs just before each removal. The store is
+  then first renamed (one atomic step, to `<name>.sweep-<random>.git`) and only then deleted, so a snapshot that starts
+  during the delete makes a new store instead of writing into a half-deleted one. A leftover `.sweep-` folder (a quit
+  during the delete) is old and goes at a later start.
+- While another dsh process runs on this home (a live host file that is not ours), its open chats are unknown here: no
+  store is removed.
+- Only regular files (host files) and real folders named `*.git` (stores) directly inside the two folders are removed. A
+  folder that is a symlink is not used; a symlink entry is skipped; each path is resolved and must stay in its folder.
+- The cleanup starts after dsh's ready signal (as Resume after restart), runs once, catches and logs each error, and
+  never stops or delays apply().
+
+## Acceptance criteria (tests in test/turn-rollback.test.mjs)
+- dead pid file removed; own pid file and live pid files kept (a child process, pid 1).
+- 15-day store removed; 13-day store kept; a 15-day store with one new file kept; open chat and assistant chat stores kept.
+- a symlink entry (store or host file) and its outside target kept; a symlinked rollback folder: nothing removed.
+- a live other dsh: no store removed.
+- an error (agents service throws) is logged, the load finishes, and the other items are still cleaned.
+- full `npm test` exit 0.
+
+## Checks
+- `npm test` (full suite, empty DSH_HOME and HOME).
+- Separate review-guard round(s) on the final diff (step 3 rule of the task).
+- Branch CI (test.yml on push) green, then merge into main, push, main CI read.
+
+## Last checkpoint
+- Tests (test/turn-rollback.test.mjs part 5) were red before the code (missing export), green after.
+- Code: index.js `STORE_MAX_AGE_MS`, `snapshotStore().sweep`, `startupCleanup`, `installStartupCleanup` (called last in
+  apply()). Last passing test command: `npm test` (exit 0, 2026-12-07).
+- Open: separate review, merge of origin/main, branch push, CI, main merge, main push, main CI.
+
 # Error review of 2026-12-01 (branch fix/error-review-20261201, base origin/main aaa76aad)
 
 Source: Furkan's daily task (2026-11-11): "her günün sonunda hangi hataları yaptın ve nasıl önlenebilirdi kalıcı olarak
