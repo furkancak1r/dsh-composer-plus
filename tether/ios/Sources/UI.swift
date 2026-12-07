@@ -100,9 +100,15 @@ struct Root: View {
             if c.pairing == nil { PairView() } else {
                 // Assistant apart from chats: the assistant chat's row is not in Sessions, so its tab says when it waits for you or has a new reply.
                 let bot = c.assistantApart ? assistantMark(c.botId, sessions: c.sessions, busy: [], waiting: c.waitingChats, finished: c.finished) : nil
+                // With the Assistant off on the Mac, the middle tab starts a quick chat instead (Furkan, 2026-12-07).
+                let damonTab = c.assistantTab
                 TabView(selection: $c.tab) {
                     SessionsView().tabItem { Label("Sessions", systemImage: "bubble.left.and.bubble.right") }.badge(c.finished.count).tag(Client.Tab.sessions)
-                    AssistantTab().tabItem { Label(assistantName, systemImage: "sparkles") }.badge(bot == nil ? 0 : 1).tag(Client.Tab.assistant)
+                    Group {
+                        if damonTab { AssistantTab() } else { QuickChatTab() }
+                    }
+                    .tabItem { Label(damonTab ? assistantName : String(localized: "Quick chat"), systemImage: damonTab ? "sparkles" : "bolt.bubble") }
+                    .badge(damonTab && bot != nil ? 1 : 0).tag(Client.Tab.assistant)
                     SettingsView().tabItem { Label("Settings", systemImage: "gear") }.tag(Client.Tab.settings)
                 }
                 // a new view tree per Mac: no scroll position, search text or sheet of one Mac stays on screen for another
@@ -124,7 +130,8 @@ struct Root: View {
         .overlay(alignment: .top) {
           VStack(spacing: 6) {
             if let e = c.error {
-                Label(e, systemImage: "exclamationmark.circle.fill").font(.footnote).foregroundStyle(.primary)
+                Label(toastText(e), systemImage: "exclamationmark.circle.fill").font(.footnote).foregroundStyle(.primary)
+                    .lineLimit(2).multilineTextAlignment(.leading)
                     .padding(.horizontal, 14).padding(.vertical, 10)
                     .background(.regularMaterial, in: Capsule()).shadow(color: .black.opacity(0.12), radius: 8, y: 2)
                     .padding(.horizontal, 16).padding(.top, 6)
@@ -146,7 +153,7 @@ struct Root: View {
 struct WaitPill: View {
     @EnvironmentObject var c: Client
     var body: some View {
-        if c.waitShown {
+        if waitPillShown(c.waitShown, c.state) {
             HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Waiting for your Mac…") }
                 .font(.footnote).foregroundStyle(.secondary)
                 .padding(.horizontal, 14).padding(.vertical, 8)
@@ -589,6 +596,12 @@ struct ConversationView: View {
     /// A chat that just opened keeps following until it really sits at its end (see `openingFollows`).
     @State private var settling = false
     @State private var creating = false
+    /// The chat's actions sheet (the single … button of the top bar).
+    @State private var chatMenu = false
+    /// The composer's model/permissions/preset/plan/improve sheet.
+    @State private var controls = false
+    /// The Activity sheet: the bars above the composer that do not show now.
+    @State private var activity = false
     /// Queue edit: the queued message whose editor is open.
     @State private var editing: J?
     @State private var showTodos = false
@@ -670,50 +683,12 @@ struct ConversationView: View {
                         MacPicker(damon: true)
                     }
                 } else { ToolbarItem(placement: .topBarTrailing) { ConnBadge() } }
-                ToolbarItem(placement: .topBarTrailing) { Button { creating = true } label: { Image(systemName: "square.and.pencil") }.accessibilityLabel("New session") }
-                // desktop's session menu: tap the title for rename / fork / pin / archive
-                ToolbarTitleMenu {
-                    if !macSubtitle.isEmpty { Label(macSubtitle, systemImage: "laptopcomputer") }
-                    if let id = c.current {
-                        if let p = c.currentSess?.parent { Button { c.open(p) } label: { Label("Open parent session", systemImage: "arrow.turn.left.up") } }
-                        // Next waiting chat (Composer Plus): the chat that waits for you longest, orange before green.
-                        let waiting = c.nextWaiting().count
-                        if waiting > 0 { Button { c.openNextWaiting() } label: { Label("Next waiting chat (\(waiting))", systemImage: "arrow.forward.circle") } }
-                        Button { newTitle = c.currentSess?.title ?? ""; renaming = true } label: { Label("Rename", systemImage: "pencil") }
-                        Button { editGoal() } label: { Label(c.goal == nil ? String(localized: "Set goal…") : String(localized: "Edit goal…"), systemImage: "target") }
-                        Button { c.run { try await c.fork(id) } } label: { Label("Fork", systemImage: "arrow.triangle.branch") }
-                        Button { c.run { try await c.togglePin(id) } } label: { Label(c.pinned.contains(id) ? String(localized: "Unpin") : String(localized: "Pin"), systemImage: "pin") }
-                        // Composer Plus (on the Mac): shown only when the Mac's plugin has the route
-                        if let g = c.grants[id], !g.isEmpty {
-                            Button { c.run { try await c.revokeGrants(id) } } label: { Label("\(g.count) tool(s) allowed · Revoke", systemImage: "checkmark.shield") }
-                        }
-                        Button { finding = finding ?? ""; findAt = 0; findFocused = true } label: { Label("Find in chat", systemImage: "magnifyingglass") }
-                        if damon, c.plus.contains("assistant-todos") { Button { showStatus = true } label: { Label(String(localized: "status.title", defaultValue: "Status", bundle: uiStrings), systemImage: "checklist") } }
-                        if c.plus.contains("changes") { Button { showChanges = true } label: { Label("Changes", systemImage: "plusminus") } }
-                        if c.plus.contains("ideas") { Button { showIdeas = true } label: { Label("Feature ideas", systemImage: "lightbulb") } }
-                        if c.plus.contains("memory-edit") { Button { showMemory = true } label: { Label("Project memory", systemImage: "brain") } }
-                        if let off = c.memoryChatOff {
-                            Toggle(isOn: Binding(get: { !off }, set: { on in Task { await c.setMemoryChat(!on) } })) { Label("Use project memory", systemImage: "brain.head.profile") }
-                                .disabled(c.memoryChatBusy)
-                        }
-                        if c.plus.contains("memory-suggest"), c.memorySuggestable { Button { showSuggest = true } label: { Label("Suggest for memory", systemImage: "sparkles") } }
-                        if c.plus.contains("context") { Button { showContext = true } label: { Label("Context", systemImage: "chart.bar.doc.horizontal") } }
-                        if c.plus.contains("board-chats") { Button { showBoard = true } label: { Label("Task board", systemImage: "rectangle.split.3x1") } }
-                        if c.plus.contains("handoff"), c.currentSess?.parent == nil { Button { showHandoff = true } label: { Label("Continue in a new chat", systemImage: "arrow.right.doc.on.clipboard") } }
-                        if c.plus.contains("side-chat"), c.currentSess?.parent == nil { Button { showSide = true } label: { Label("Side chat…", systemImage: "bubble.left.and.bubble.right") } }
-                        Button { UIPasteboard.general.string = sessionLink(id); UINotificationFeedbackGenerator().notificationOccurred(.success) } label: { Label("Copy session link", systemImage: "link") }
-                        if c.transcript.contains(where: { $0.kind == .assistant }) {
-                            Button {
-                                UIPasteboard.general.string = transcriptMarkdown(c.transcript, title: c.currentSess?.title ?? String(localized: "Conversation"))
-                                UINotificationFeedbackGenerator().notificationOccurred(.success)
-                            } label: { Label("Copy conversation", systemImage: "doc.on.doc") }
-                            ShareLink(item: transcriptMarkdown(c.transcript, title: c.currentSess?.title ?? String(localized: "Conversation"))) { Label("Share conversation", systemImage: "square.and.arrow.up") }
-                        }
-                        Button(role: .destructive) { let was = c.archived.contains(id); c.run { try await c.toggleArchive(id); if !was { c.path = [] } } } label: { Label(c.archived.contains(id) ? String(localized: "Unarchive") : String(localized: "Archive"), systemImage: "archivebox") }
-                        if c.plus.contains("delete-chat"), c.currentSess?.parent == nil { Button(role: .destructive) { deleting = true } label: { Label("Delete…", systemImage: "trash") } }
-                    }
+                // One button for every chat action: the grouped sheet (the title menu had 25 items).
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { chatMenu = true } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel(Text("Chat menu"))
                 }
             }
+            .sheet(isPresented: $chatMenu) { chatMenuSheet }
             .sheet(isPresented: $creating) { NewSessionSheet() }
             .sheet(isPresented: $showChanges) { if let id = c.current { ChangesSheet(sessionId: id, map: c.plus.contains("graph")) } }
             .sheet(isPresented: $showIdeas) { if let id = c.current { IdeasSheet(sessionId: id) } }
@@ -804,7 +779,7 @@ struct ConversationView: View {
                 }
                 ScrollView {
                     // Pinned section headers: an open step group (StepsView) keeps its header at the top of the screen.
-                    LazyVStack(alignment: .leading, spacing: 14, pinnedViews: .sectionHeaders) {
+                    LazyVStack(alignment: .leading, spacing: 14) {
                         if c.hasOlder || more?.older == true {
                             Button {
                                 if let more { loadEarlierCards(more, proxy) } else {
@@ -830,7 +805,7 @@ struct ConversationView: View {
                         // A message on its way to the Mac: shown at once, faded, until the Mac's copy replaces it.
                         ForEach(c.outgoing.filter { $0.session == c.current }) { o in OutgoingView(o: o) }
                         // The streaming reply: the only views that a token redraws.
-                        LiveTail(text: c.live, turnStart: turnStart) { keepHeader(proxy, $0) }
+                        LiveTail(text: c.live, turnStart: turnStart, showsReasoning: !hasLiveSteps(rows)) { keepHeader(proxy, $0) }
                         Color.clear.frame(height: 1).id("end")
                     }.padding(.horizontal, 16).padding(.vertical, 12)
                 }
@@ -887,13 +862,9 @@ struct ConversationView: View {
                 // composer pinned via safeAreaInset so keyboard/tab switches never leave it floating mid-screen
                 .safeAreaInset(edge: .bottom, spacing: 0) {
                     VStack(spacing: 0) {
-                        if let g = c.goal { goalCard(g) }
-                        if c.shownTodos.contains(where: { $0.status != "completed" }) { todoCard }
-                        if !c.queued.isEmpty { queueDock }
-                        if let m = c.redoSeq, c.plus.contains("rollback") { redoBar(m) }
-                        if let a = c.secretAsk, a.sessionId == c.current { secretBar(a) }
-                        if let p = c.sideParent, let id = c.current { sideBar(id, parent: p) }
-                        if !suggestions.isEmpty { suggestionList }
+                        // One bar at a time (most important first); the rest are a tap away in Activity (Furkan, 2026-12-07).
+                        firstBar
+                        if barCount > 1 { activityLine(barCount) }
                         composer
                         statusLine
                     }.background(.background)
@@ -926,6 +897,65 @@ struct ConversationView: View {
         guard settling else { return }
         try? await Task.sleep(for: .seconds(3))
         if !Task.isCancelled { settling = false }
+    }
+
+    /// The chat's actions in one grouped sheet: the top bar keeps a single … button (Furkan, 2026-12-07).
+    @ViewBuilder private var chatMenuSheet: some View {
+        NavigationStack {
+            List {
+                if let id = c.current {
+                    Section {
+                        row("Rename", "pencil") { newTitle = c.currentSess?.title ?? ""; renaming = true }
+                        row(c.goal == nil ? "Set goal…" : "Edit goal…", "target") { editGoal() }
+                        row(c.pinned.contains(id) ? "Unpin" : "Pin", "pin") { c.run { try await c.togglePin(id) } }
+                        row("Fork", "arrow.triangle.branch") { c.run { try await c.fork(id) } }
+                        if let p = c.currentSess?.parent { row("Open parent session", "arrow.turn.left.up") { c.open(p) } }
+                        let waiting = c.nextWaiting().count
+                        if waiting > 0 { row("Next waiting chat (\(waiting))", "arrow.forward.circle") { c.openNextWaiting() } }
+                        // Composer Plus (on the Mac): shown only when the Mac's plugin has the route
+                        if let g = c.grants[id], !g.isEmpty { row("\(g.count) tool(s) allowed · Revoke", "checkmark.shield") { c.run { try await c.revokeGrants(id) } } }
+                    } header: { if !macSubtitle.isEmpty { Label(macSubtitle, systemImage: "laptopcomputer") } }
+                    Section {
+                        row("Find in chat", "magnifyingglass") { finding = finding ?? ""; findAt = 0; findFocused = true }
+                        if damon, c.plus.contains("assistant-todos") { row(LocalizedStringKey(String(localized: "status.title", defaultValue: "Status", bundle: uiStrings)), "checklist") { showStatus = true } }
+                        if c.plus.contains("changes") { row("Changes", "plusminus") { showChanges = true } }
+                        if c.plus.contains("ideas") { row("Feature ideas", "lightbulb") { showIdeas = true } }
+                        if c.plus.contains("memory-edit") { row("Project memory", "brain") { showMemory = true } }
+                        if let off = c.memoryChatOff {
+                            Toggle(isOn: Binding(get: { !off }, set: { on in Task { await c.setMemoryChat(!on) } })) { Label("Use project memory", systemImage: "brain.head.profile") }
+                                .disabled(c.memoryChatBusy)
+                        }
+                        if c.plus.contains("memory-suggest"), c.memorySuggestable { row("Suggest for memory", "sparkles") { showSuggest = true } }
+                        if c.plus.contains("context") { row("Context", "chart.bar.doc.horizontal") { showContext = true } }
+                        if c.plus.contains("board-chats") { row("Task board", "rectangle.split.3x1") { showBoard = true } }
+                        if c.plus.contains("handoff"), c.currentSess?.parent == nil { row("Continue in a new chat", "arrow.right.doc.on.clipboard") { showHandoff = true } }
+                        if c.plus.contains("side-chat"), c.currentSess?.parent == nil { row("Side chat…", "bubble.left.and.bubble.right") { showSide = true } }
+                    }
+                    Section {
+                        row("Copy session link", "link") { UIPasteboard.general.string = sessionLink(id); UINotificationFeedbackGenerator().notificationOccurred(.success) }
+                        if c.transcript.contains(where: { $0.kind == .assistant }) {
+                            let md = transcriptMarkdown(c.transcript, title: c.currentSess?.title ?? String(localized: "Conversation"))
+                            row("Copy conversation", "doc.on.doc") { UIPasteboard.general.string = md; UINotificationFeedbackGenerator().notificationOccurred(.success) }
+                            ShareLink(item: md) { Label("Share conversation", systemImage: "square.and.arrow.up").foregroundStyle(.primary) }
+                        }
+                    }
+                    Section {
+                        row(c.archived.contains(id) ? "Unarchive" : "Archive", "archivebox") { let was = c.archived.contains(id); c.run { try await c.toggleArchive(id); if !was { c.path = [] } } }
+                        if c.plus.contains("delete-chat"), c.currentSess?.parent == nil { row("Delete…", "trash", role: .destructive) { deleting = true } }
+                    }
+                }
+            }
+            .navigationTitle("Chat").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { chatMenu = false } } }
+        }
+    }
+    /// A row of the chat menu: it closes the sheet, then runs the action (a sheet over a sheet would not open). The
+    /// title is a LocalizedStringKey, so the row follows the Mac's language like the rest of the screen.
+    private func row(_ title: LocalizedStringKey, _ icon: String, role: ButtonRole? = nil, _ action: @escaping () -> Void) -> some View {
+        Button(role: role) {
+            chatMenu = false
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { action() }
+        } label: { Label(title, systemImage: icon).foregroundStyle(role == nil ? Color.primary : Color.red) }
     }
 
     /// The find bar above the chat: the field, "n / total" (matches, counted in the rows), ↑ ↓ (wrap around) and Done.
@@ -1191,30 +1221,79 @@ struct ConversationView: View {
     }
 
     /// Model · context % · token usage, like the desktop status bar.
+    private var hasSecret: Bool { if let a = c.secretAsk { return a.sessionId == c.current }; return false }
+    /// How many bars wait above the composer (secret, queue, goal, to-dos, redo, side chat, suggestions).
+    private var barCount: Int {
+        (hasSecret ? 1 : 0) + (!c.queued.isEmpty ? 1 : 0) + (c.goal != nil ? 1 : 0)
+            + (c.shownTodos.contains { $0.status != "completed" } ? 1 : 0) + (c.redoSeq != nil && c.plus.contains("rollback") ? 1 : 0)
+            + (c.sideParent != nil && c.current != nil ? 1 : 0) + (suggestions.isEmpty ? 0 : 1)
+    }
+    /// The most important bar: an open secret first (the turn waits for it), then queue, goal, to-dos, redo, side chat, suggestions.
+    @ViewBuilder private var firstBar: some View {
+        if hasSecret, let a = c.secretAsk { secretBar(a) }
+        else if !c.queued.isEmpty { queueDock }
+        else if let g = c.goal { goalCard(g) }
+        else if c.shownTodos.contains(where: { $0.status != "completed" }) { todoCard }
+        else if let m = c.redoSeq, c.plus.contains("rollback") { redoBar(m) }
+        else if let p = c.sideParent, let id = c.current { sideBar(id, parent: p) }
+        else if !suggestions.isEmpty { suggestionList }
+    }
+    private func activityLine(_ n: Int) -> some View {
+        Button { activity = true } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "chevron.up").font(.caption2)
+                Text("Activity (\(n))")
+                Spacer(minLength: 0)
+            }
+            .font(.caption).foregroundStyle(.secondary)
+            .padding(.horizontal, 14).padding(.vertical, 4)
+            .contentShape(Rectangle())
+        }.buttonStyle(.plain)
+    }
+    @ViewBuilder private var activitySheet: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 8) {
+                    if hasSecret, let a = c.secretAsk { secretBar(a) }
+                    if !c.queued.isEmpty { queueDock }
+                    if let g = c.goal { goalCard(g) }
+                    if c.shownTodos.contains(where: { $0.status != "completed" }) { todoCard }
+                    if let m = c.redoSeq, c.plus.contains("rollback") { redoBar(m) }
+                    if let p = c.sideParent, let id = c.current { sideBar(id, parent: p) }
+                    if !suggestions.isEmpty { suggestionList }
+                }.padding(.vertical, 8)
+            }
+            .navigationTitle("Activity").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { activity = false } } }
+        }
+        .presentationDetents([.medium, .large])
+    }
+    /// Under the composer: the folder, and the context warning only when it matters. No model (its chip is above) and
+    /// no token counts (Furkan, 2026-12-07: "token sayısı vs kaldır, orayı da sadeleştir").
     var statusLine: some View {
         // live while streaming; the session list's projected figure covers logs whose request/context fell outside the snapshot window
         let share = contextShare(c.usage, window: c.contextWindow) ?? c.currentSess?.context
-        let ctx = share.map { "ctx \(Int(($0 * 100).rounded()))%" }
         let hot = contextHot(share)
         let canCompact = c.commands.contains { $0.name == "compact" } && !c.running
-        // project folder first, like the desktop status bar, so the cwd stays visible once the transcript fills up
+        // project folder, like the desktop status bar, so the cwd stays visible once the transcript fills up
         let folder = damon ? assistantName : c.currentSess.map { ($0.cwd as NSString).lastPathComponent } // Damon's folder is ~/Assistant
-        let parts = [folder, c.shownModel, ctx, c.usage.map(usageText)].compactMap { $0 }.filter { !$0.isEmpty }
-        return Text(parts.joined(separator: " · ")).font(.caption2.monospacedDigit()).foregroundStyle(hot ? AnyShapeStyle(.orange) : AnyShapeStyle(.tertiary)).lineLimit(1).padding(.horizontal).padding(.bottom, 4)
-            .contentShape(Rectangle())
-            .onTapGesture { if c.usage != nil || hot { showUsage = true } }
-            .accessibilityHint(c.usage != nil || hot ? "Shows token details" : "")
-            .popover(isPresented: $showUsage) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text([folder, c.shownModel, ctx].compactMap { $0 }.joined(separator: " · ")).font(.footnote.weight(.semibold))
-                    if let u = c.usage { Text(usageDetail(u)).font(.footnote.monospacedDigit()).foregroundStyle(.secondary) }
-                    if hot { Text("Context is almost full. Compacting summarizes older turns so the session can continue.").font(.footnote).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true) }
-                    if canCompact {
-                        Button { showUsage = false; c.run { try await c.execute("/compact") } } label: { Label("Compact context", systemImage: "arrow.down.right.and.arrow.up.left") }
-                            .buttonStyle(.bordered).controlSize(.small).padding(.top, 2)
-                    }
-                }.padding().presentationCompactAdaptation(.popover)
-            }
+        return HStack(spacing: 4) {
+            if let folder, !folder.isEmpty { Text(verbatim: folder).lineLimit(1) }
+            if hot, let share { Text(verbatim: "· \(Int((share * 100).rounded()))%").foregroundStyle(.orange) }
+        }
+        .font(.caption2.monospacedDigit()).foregroundStyle(.tertiary).lineLimit(1).padding(.horizontal).padding(.bottom, 4)
+        .contentShape(Rectangle())
+        .onTapGesture { if hot { showUsage = true } }
+        .accessibilityHint(hot ? "Shows token details" : "")
+        .popover(isPresented: $showUsage) {
+            VStack(alignment: .leading, spacing: 6) {
+                if hot { Text("Context is almost full. Compacting summarizes older turns so the session can continue.").font(.footnote).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true) }
+                if canCompact {
+                    Button { showUsage = false; c.run { try await c.execute("/compact") } } label: { Label("Compact context", systemImage: "arrow.down.right.and.arrow.up.left") }
+                        .buttonStyle(.bordered).controlSize(.small).padding(.top, 2)
+                }
+            }.padding().presentationCompactAdaptation(.popover)
+        }
     }
 
     var suggestions: [Cmd] {
@@ -1434,12 +1513,8 @@ struct ConversationView: View {
                         for url in try res.get() { files.append(try Attachment.load(url)) }
                     }
                 }
-                ModelMenu()
-                PermMenu()
-                PresetMenu()
-                planButton
+                controlsChip
                 Spacer(minLength: 0)
-                improveButton
                 if c.running && canSend { roundButton("arrow.up", action: send).accessibilityLabel("Queue") }
                 if c.running { roundButton("stop.fill") { c.run { try await c.stop() } }.accessibilityLabel("Stop") }
                 // One-click Continue (Composer Plus): after a stopped, failed or cut-off turn, an empty composer resumes it
@@ -1457,10 +1532,38 @@ struct ConversationView: View {
                 picks = []
             }
         }
+        .sheet(isPresented: $controls) {
+            NavigationStack {
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack(spacing: 10) { ModelMenu(); PermMenu(); PresetMenu(); planButton; Spacer(minLength: 0); improveButton }
+                    Spacer(minLength: 0)
+                }
+                .padding(16)
+                .navigationTitle("Model and tools").navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { controls = false } } }
+            }
+            .presentationDetents([.height(180)])
+        }
+        .sheet(isPresented: $activity) { activitySheet }
     }
 
     private var showContinue: Bool {
         c.plus.contains("continue") && c.continueSeq != nil && !canSend && !c.branching && c.currentSess?.parent == nil
+    }
+    /// The composer's secondary controls in one chip: model, permissions, preset, plan and Improve prompt.
+    @ViewBuilder private var controlsChip: some View {
+        let plan = planOn(c.currentSess?.plan) || text.range(of: #"^/plan(?=$|\s)"#, options: .regularExpression) != nil
+        Button { controls = true } label: {
+            HStack(spacing: 4) {
+                if let m = c.shownModel { Text(verbatim: m) } else { Text("Model") }
+                if plan { Circle().fill(Color.accentColor).frame(width: 5, height: 5) }
+            }.lineLimit(1)
+            .font(.footnote.weight(.medium)).foregroundStyle(plan ? Color.accentColor : Color.secondary)
+            .padding(.horizontal, 10).frame(height: 32).frame(maxWidth: 150)
+            .background(plan ? Color.accentColor.opacity(0.15) : Color(.tertiarySystemFill), in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text("Model and tools"))
     }
     /// Plan mode (Composer Plus plan toggle): in plan mode, tap leaves it; else it adds or drops a leading `/plan`.
     @ViewBuilder private var planButton: some View {
@@ -1957,9 +2060,11 @@ struct LiveTail: View {
     @ObservedObject var text: LiveText
     /// Fallback when the turn/start event carried no time.
     let turnStart: Date?
+    /// False while the chat's own rows already show the running step group (`hasLiveSteps`): no second header.
+    var showsReasoning = true
     let closed: (AnyHashable) -> Void
     var body: some View {
-        if !text.reasoning.isEmpty { StepsView(lines: [Line(kind: .reasoning, text: text.reasoning)], live: true, anchor: "live-thinking", closed: closed) }
+        if showsReasoning, !text.reasoning.isEmpty { StepsView(lines: [Line(kind: .reasoning, text: text.reasoning)], live: true, anchor: "live-thinking", closed: closed) }
         let streaming = c.liveReply(text.streaming)
         if !streaming.isEmpty { LineView(line: Line(kind: .assistant, text: streaming), live: true) }
         // upload/send progress first, so a large file never looks like a dead Send button
@@ -1977,6 +2082,12 @@ struct LiveTail: View {
 
 /// How far the chat is from its end, in points (0 at the end). `contentOffset` counts from the top inset.
 func bottomGap(_ g: ScrollGeometry) -> CGFloat { maxOffset(g) - g.contentOffset.y }
+/// The transcript already draws the running step group (its live header says what runs): LiveTail must not draw a
+/// second "Analyzing the request" row for the same work.
+func hasLiveSteps(_ rows: [ChatRow]) -> Bool {
+    guard case .steps(_, let live)? = rows.last else { return false }
+    return live
+}
 /// The offset at the end of the content: the last row sits just above the bottom inset (the composer).
 func maxOffset(_ g: ScrollGeometry) -> CGFloat { g.contentSize.height + g.contentInsets.bottom - g.containerSize.height }
 /// Follow the end or not after a scroll phase change: your drag stops it; when your scroll comes to rest near the end
@@ -2006,15 +2117,10 @@ struct StepsView: View {
     /// After a tap closes the group, with the header's id: the chat keeps the header on screen.
     var closed: ((AnyHashable) -> Void)? = nil
     @State private var open = false
-    @ViewBuilder var body: some View {
-        if live {
-            // A live group is a plain row, not a pinned Section: its header text changes with every tool call, and a
-            // pinned header that changes could flash the whole chat blank (Furkan, 2026-12-07). A finished group keeps
-            // the pinned header, so the header stays on screen over a long thinking text.
-            VStack(alignment: .leading, spacing: 10) { header; steps }
-        } else {
-            Section { steps } header: { header }
-        }
+    var body: some View {
+        // A plain row, never a pinned Section: a pinned header that changes with a tool call could flash the chat
+        // blank (Furkan, 2026-12-07), and a group that turns from live to done would change its view type.
+        VStack(alignment: .leading, spacing: 10) { header; steps }
     }
     private var header: some View {
         let (title, kind) = stepsTitle(lines, live: live)
@@ -2752,6 +2858,40 @@ struct NewSessionSheet: View {
 /// The Assistant tab, in the slot of the old Agents tab; Tether opens on it. It asks the Mac for its one assistant chat
 /// (`openAssistant`: `GET /plus/assistant`, the route of the desktop's Assistant row, which makes the chat when there is
 /// none) and opens it on the Sessions stack, so one chat view serves every chat. The chat has no Back: Main menu (☰) leads
+/// The middle tab when the Mac's Assistant is off: a quick chat in the Mac's default workspace, instead of the
+/// Assistant's "switch it on" screen (Furkan, 2026-12-07). The chat opens in Sessions when it starts.
+struct QuickChatTab: View {
+    @EnvironmentObject var c: Client
+    @State private var text = ""
+    @FocusState private var focused: Bool
+    private var canStart: Bool { c.state == .connected && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 12) {
+                TextField("Message", text: $text, axis: .vertical).lineLimit(3...8).focused($focused)
+                    .padding(10).background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                Text("Default workspace (Mac settings)").font(.footnote).foregroundStyle(.secondary)
+                Button {
+                    let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !t.isEmpty else { return }
+                    c.run {
+                        try await c.createQuick()
+                        try await c.prompt(t, images: [])
+                        text = ""
+                    }
+                } label: { Label("Start new chat", systemImage: "arrow.up.circle.fill").frame(maxWidth: .infinity) }
+                    .buttonStyle(.borderedProminent).disabled(!canStart)
+                Spacer()
+            }
+            .padding(16)
+            .navigationTitle("Quick chat")
+            .toolbar { ToolbarItem(placement: .topBarLeading) { MacPicker() } }
+        }
+        .onAppear { focused = true }
+    }
+}
+
+/// The Assistant tab: opens the one assistant chat and shows it. The chat has no Back in Damon: Main menu goes
 /// to Sessions, and the Mac switch opens the other Mac's Damon chat (`openDamon`); this tab opens the assistant again. It says why when the Mac is not connected or its Assistant is off.
 struct AssistantTab: View {
     @EnvironmentObject var c: Client
@@ -2792,7 +2932,8 @@ struct AssistantTab: View {
     private func open() {
         guard c.tab == .assistant, c.state == .connected, c.plus.contains("assistant") else { return }
         failed = nil
-        c.run {
+        // The tab shows its own "Opening Damon…" spinner: no second "Waiting for your Mac…" pill at the top (Furkan, 2026-12-07).
+        c.run(waits: false) {
             do { try await c.openAssistant() } catch is CancellationError {} catch { failed = userText(error) }
         }
     }
@@ -2806,6 +2947,8 @@ struct SettingsView: View {
     @State private var host = ""
     @State private var port = ""
     @State private var confirmUnpair = false
+    @State private var showConnection = false
+    @State private var showThisPhone = false
     @State private var removing: Pairing?
     @State private var lockKind = AppLock.kind
     @State private var reportingIssue = false
@@ -2852,17 +2995,19 @@ struct SettingsView: View {
                     }
                     Button { c.addingMac = true } label: { Label("Add a Mac…", systemImage: "plus") }
                 } header: { Text("Macs") } footer: { Text("Pair as many Macs as you like. Only the Mac on screen is connected; switch with the name at the top left (with two Macs, one tap switches). To give a Mac your own name, tap the pencil, or press and hold the name at the top left.") }
-                Section("Connection") {
-                    LabeledContent("Status") { HStack { ConnBadge(); Text(LocalizedStringKey(c.state.rawValue)) } }
-                    LabeledContent("DSH on Mac", value: c.upstream.isEmpty ? "—" : c.upstreamText ?? String(localized: "Running"))
-                    if let p = c.pairing {
-                        LabeledContent("Local network", value: "\(p.host):\(p.port)").textSelection(.enabled)
-                        LabeledContent("Tailscale", value: p.ts.map { "\($0):\(p.port)" } ?? "—").textSelection(.enabled)
-                        LabeledContent("Route", value: c.route == .lan ? String(localized: "Local network") : c.route == .tailscale ? "Tailscale" : "—")
-                        if c.state != .connected, let f = c.lastFail { Text(f).font(.caption).foregroundStyle(.secondary).textSelection(.enabled) }
-                        LabeledContent("Certificate", value: String(p.fp.prefix(16)) + "…").font(.caption.monospaced())
-                    }
-                    Button("Reconnect") { c.reconnect() }
+                Section {
+                    DisclosureGroup(isExpanded: $showConnection) {
+                        LabeledContent("Status") { HStack { ConnBadge(); Text(LocalizedStringKey(c.state.rawValue)) } }
+                        LabeledContent("DSH on Mac", value: c.upstream.isEmpty ? "—" : c.upstreamText ?? String(localized: "Running"))
+                        if let p = c.pairing {
+                            LabeledContent("Local network", value: "\(p.host):\(p.port)").textSelection(.enabled)
+                            LabeledContent("Tailscale", value: p.ts.map { "\($0):\(p.port)" } ?? "—").textSelection(.enabled)
+                            LabeledContent("Route", value: c.route == .lan ? String(localized: "Local network") : c.route == .tailscale ? "Tailscale" : "—")
+                            if c.state != .connected, let f = c.lastFail { Text(f).font(.caption).foregroundStyle(.secondary).textSelection(.enabled) }
+                            LabeledContent("Certificate", value: String(p.fp.prefix(16)) + "…").font(.caption.monospaced())
+                        }
+                        Button("Reconnect") { c.reconnect() }
+                    } label: { Label("Connection", systemImage: "network") }
                 }
                 if c.pairing != nil {
                     Section {
@@ -2943,16 +3088,18 @@ struct SettingsView: View {
                     } header: { Text("Composer Plus") } footer: { Text("Describe a bug or an idea in your own words. The AI on your Mac writes an English GitHub issue, and you check it before it opens.") }
                 }
                 if let p = c.pairing {
-                    Section("This iPhone") {
-                        LabeledContent("Name", value: p.name)
-                        let exp = try? Date(p.expiresAt, strategy: .iso8601)
-                        LabeledContent("Token expires") {
-                            // Warn a week ahead so the user re-pairs at home instead of losing access while away.
-                            Text(exp?.formatted(date: .abbreviated, time: .shortened) ?? p.expiresAt)
-                                .foregroundStyle(exp.map { $0.timeIntervalSinceNow < 7 * 86400 } == true ? .orange : .secondary)
-                        }
-                        LabeledContent("App version", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?")
-                        Button("Unpair", role: .destructive) { confirmUnpair = true }
+                    Section {
+                        DisclosureGroup(isExpanded: $showThisPhone) {
+                            LabeledContent("Name", value: p.name)
+                            let exp = try? Date(p.expiresAt, strategy: .iso8601)
+                            LabeledContent("Token expires") {
+                                // Warn a week ahead so the user re-pairs at home instead of losing access while away.
+                                Text(exp?.formatted(date: .abbreviated, time: .shortened) ?? p.expiresAt)
+                                    .foregroundStyle(exp.map { $0.timeIntervalSinceNow < 7 * 86400 } == true ? .orange : .secondary)
+                            }
+                            LabeledContent("App version", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?")
+                            Button("Unpair", role: .destructive) { confirmUnpair = true }
+                        } label: { Label("This iPhone", systemImage: "iphone") }
                     }
                 }
             }

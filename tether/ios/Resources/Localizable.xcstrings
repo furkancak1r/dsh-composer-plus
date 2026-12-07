@@ -723,6 +723,23 @@
         }
       }
     },
+    "A saved chat couldn't be read. Open it again; if it stays broken, tell Damon.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A saved chat couldn't be read. Open it again; if it stays broken, tell Damon."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kayıtlı bir sohbet okunamadı. Yeniden açın; sorun sürerse Damon’a söyleyin."
+          }
+        }
+      }
+    },
     "AGENTS.md already has these notes.": {
       "extractionState": "manual",
       "localizations": {
@@ -889,6 +906,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mac ekle…"
+          }
+        }
+      }
+    },
+    "Activity": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activity"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Etkinlik"
+          }
+        }
+      }
+    },
+    "Activity (%lld)": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activity (%lld)"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Etkinlik (%lld)"
           }
         }
       }
@@ -1964,6 +2015,23 @@
         }
       }
     },
+    "Chat": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chat"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sohbet"
+          }
+        }
+      }
+    },
     "Chat and files": {
       "extractionState": "manual",
       "localizations": {
@@ -1977,6 +2045,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sohbet ve dosyalar"
+          }
+        }
+      }
+    },
+    "Chat menu": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chat menu"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sohbet menüsü"
           }
         }
       }
@@ -5112,6 +5197,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Model"
+          }
+        }
+      }
+    },
+    "Model and tools": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Model and tools"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Model ve araçlar"
           }
         }
       }

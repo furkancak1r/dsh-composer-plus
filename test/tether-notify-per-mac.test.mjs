@@ -38,8 +38,9 @@ const split = body('static func splitNotify(');
 assert.match(split, /notifyPerMac/, 'a flag makes the split run once');
 assert.ok(split.indexOf('removeObject') > split.indexOf('macKey(') && split.lastIndexOf('notifyPerMac') > split.indexOf('removeObject'), 'copy, then remove, then set the flag');
 
-// Unpair and re-pair remove the Mac's notification keys with its other per-Mac keys.
-assert.match(core, /static let perMacKeys = \["seenSessions", "finished", "drafts", "replyRead"\] \+ notifyKeys/, 'perMacKeys has the notification keys');
+// Unpair and re-pair remove the Mac's notification keys with its other per-Mac keys (since 2026-12-07 also `route`, the
+// address that answered last for this Mac).
+assert.match(core, /static let perMacKeys = \["seenSessions", "finished", "drafts", "replyRead", "route"\] \+ notifyKeys/, 'perMacKeys has the notification keys');
 assert.doesNotMatch(core, /for k in \["seenSessions"/, 'no second list of per-Mac keys');
 assert.ok([...core.matchAll(/for k in (?:Client|Self)\.perMacKeys/g)].length >= 2, 'adopt and forget use perMacKeys');
 
@@ -72,13 +73,11 @@ const gw = read('tether/gateway/server.mjs'), host = read('index.js');
 assert.match(gw, /path === '\/push'\) return setPush\(req, res, dev\)/, 'POST /push stores the phone\'s settings with its pairing');
 assert.match(gw, /pushAll\('Approval needed', v\.request\?\.toolName, v\.agentId\)/); assert.match(gw, /pushAll\('DSH has a question', [^\n]*, v\.agentId\)/); assert.match(gw, /pushAll\('DSH error', v\.args\[1\], v\.args\[0\]\)/);
 assert.match(host, /mobile\?\.push\('Turn finished', words, agent\.id\)/, 'the Host half pushes Turn finished with the reply (pushWords) when a root chat stops');
-// Each alert names its Mac and project (subtitle) and the chat (body), on the Mac's push and on the phone's own one.
-assert.match(gw, /alert: \{ title: words\[title\] \?\? title, subtitle, body \}/, 'the push has a subtitle');
+// The title is what happened (no Mac/project subtitle, no chat body), on the Mac's push and on the phone's own one.
+assert.match(gw, /alert: \{ title: alertTitle \}/, 'the push title is what happened, with no subtitle or body');
 assert.match(host, /about: chatAbout,/, 'the Host half names the chat and its project for the gateway');
-assert.match(body('private func notify('), /\(c\.subtitle, c\.body\) = alertWords\(detail, session: sid\)/, 'the local alert uses alertWords');
-const words = body('func alertWords(');
-assert.match(words, /\[pairing\?\.title, project\]/, 'the local alert: Mac (your name for it) · project');
-assert.match(words, /pushText\(detail, approval:[\s\S]*\[s\?\.title == project \? nil : s\?\.title, text\]/, 'the local alert: the chat title (not the project name twice), then the plain text');
+assert.match(body('private func notify('), /c\.title = alertTitle\(title, detail\)/, 'the local alert uses alertTitle');
+assert.match(body('func alertTitle('), /pushText\(detail, approval:[\s\S]*text\.isEmpty \? event : text/, 'the local alert: what happened, else the event word');
 // The rules themselves: QuietReplyTests (iOS) on test/fixtures/quiet-replies.json; here only that the turn end uses them.
 assert.match(core, /let kind = reason\?\["kind"\] as\? String\n(?:\s*\/\/.*\n)*\s*let bot = current != nil && current == botId\n\s*let words: String\? = bot \? damonWords\(events, reason: kind\) : kind == "error" \? nil : [^\n]*quietTurn\(reply: r, reason: kind\)[^\n]*\n\s*if let words \{ notify\(String\(localized: "Turn finished"\), words, session: current\) \}\n\s*if words != nil \{ UINotificationFeedbackGenerator\(\)\.notificationOccurred\(\.success\) \}/, 'the local Turn finished: Damon\'s words (damonWords), other chats their reply; a quiet Damon turn gives no alert and no buzz');
 // A failed turn of the open chat (review 2026-11-24): it gives no Turn finished alert, so its DSH error alert must come
