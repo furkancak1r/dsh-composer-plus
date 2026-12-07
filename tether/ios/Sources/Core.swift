@@ -126,6 +126,12 @@ func sessionsPlaceholder(loaded: Bool, count: Int, state: Client.Conn) -> Sessio
 
 /// Session title as typed: trimmed, nil when blank (a blank title would leave an unnamed row).
 func cleanTitle(_ s: String) -> String? { let t = s.trimmingCharacters(in: .whitespacesAndNewlines); return t.isEmpty ? nil : t }
+/// The model chip's short name: the model before its effort ("qwen4-heretic-iq2m · xhigh" → "qwen4-heretic-iq2m"),
+/// at most 14 characters. The full name is on the Model and tools page.
+func shortModel(_ shown: String?) -> String? {
+    guard let s = shown?.components(separatedBy: " · ").first?.trimmingCharacters(in: .whitespaces), !s.isEmpty else { return nil }
+    return s.count <= 14 ? s : String(s.prefix(13)) + "…"
+}
 
 /// Sidebar accordion: `raw` is newline-joined titles the user toggled; Archived starts folded, others open.
 /// shortcut: keyed by title, two workspaces with the same title fold together; key by workspace id if that matters.
@@ -1299,6 +1305,17 @@ final class ReplyCardCache {
         key = k; value = replyCards(rows); return value
     }
 }
+/// `damonShownLines` of the same transcript, kept: a streaming token redraws the chat without scanning the whole log
+/// again (it can be tens of MB). The version counts every change of the transcript (also an output set in place), so a
+/// stale list can never show; the flags are the settings that change the list.
+final class DamonLinesCache {
+    private var key: (Int, Bool, Bool)?, value: [Line] = []
+    func lines(_ t: [Line], version: Int, messagesOnly: Bool, chatShown: Bool) -> [Line] {
+        let k = (version, messagesOnly, chatShown)
+        if let key, key == k { return value }
+        key = k; value = damonShownLines(t, messagesOnly: messagesOnly, chatShown: chatShown); return value
+    }
+}
 /// Load earlier: the rows from the first card at or after seq `cut`, with the rows just before it (its question and
 /// steps, back to the previous card). A finished turn keeps its rows together from its summary row: an opened turn
 /// (Assistant messages only off) shows its earlier texts as cards too, and its summary row must stay to fold it again.
@@ -2225,7 +2242,9 @@ final class Pinner: NSObject, URLSessionTaskDelegate {
     @Published var current: String?
     /// Branch badge (Composer Plus): the git branch of each chat's folder at its last turn, as the Mac recorded it.
     @Published var branches: [String: String] = [:]
-    @Published var transcript: [Line] = []
+    @Published var transcript: [Line] = [] { didSet { transcriptVersion &+= 1 } }
+    /// Counts every change of `transcript` (also an output set in place): the key of `DamonLinesCache`.
+    private(set) var transcriptVersion = 0
     /// The reply and the thinking while they stream. Not on Client: a token then redraws only the views that show the
     /// text, not every view of the app (Sessions too, as the stream stays open after Back).
     let live = LiveText()

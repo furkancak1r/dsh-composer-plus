@@ -619,6 +619,8 @@ struct ConversationView: View {
     @State private var scrollAfterPage: (id: UUID, anchor: UnitPoint, focus: UUID?)?
     /// The cards of the shown rows, kept while the rows stay the same (a keystroke draws the chat again).
     @State private var cardCache = ReplyCardCache()
+    /// The Damon chat's lines, kept while the transcript stays the same (a streaming token draws the chat again).
+    @State private var linesCache = DamonLinesCache()
     /// VoiceOver: after the last Load earlier, the newest card that it added (the Mac moves the keyboard focus there).
     @AccessibilityFocusState private var replyFocus: UUID?
     /// Finished turns the user opened. A new chat starts with every finished turn folded, as DSH desktop does.
@@ -753,7 +755,7 @@ struct ConversationView: View {
                 // One row list and one search per render: the find tint of each row reads `findIndex`.
                 // Assistant messages only: the assistant chat shows no thinking, tool or turn rows.
                 // Card mode (the Mac's default): the chat stays behind the cards; Show the chat brings it back.
-                let lines = damonShownLines(c.transcript, messagesOnly: messagesOnly, chatShown: !damon || chatShown)
+                let lines = damonLines
                 let all = chatRows(lines, open: openTurns, running: c.running)
                 // Damon reply cards (Mac assistantReplyCards): this phone's read marks, and Load earlier (`replyPage`): the
                 // cards of the newest 8 replies and every unread card first, 8 older replies per tap. No 40 cap: the chat
@@ -992,7 +994,7 @@ struct ConversationView: View {
     }
 
     /// The Damon chat's rows: only your messages, the replies and errors while Assistant messages only is on.
-    private var damonLines: [Line] { shownLines(c.transcript, messagesOnly: messagesOnly) }
+    private var damonLines: [Line] { linesCache.lines(c.transcript, version: c.transcriptVersion, messagesOnly: messagesOnly, chatShown: !damon || chatShown) }
     private var messagesOnly: Bool { c.assistantMessagesOnly && c.current != nil && c.current == c.botId }
 
     /// Damon reply cards: "N unread" and Mark all as read (the Mac's feed header), above the chat while a card is New.
@@ -1545,7 +1547,7 @@ struct ConversationView: View {
         let plan = planOn(c.currentSess?.plan) || text.range(of: #"^/plan(?=$|\s)"#, options: .regularExpression) != nil
         Button { controls = true } label: {
             HStack(spacing: 4) {
-                if let m = c.shownModel { Text(verbatim: m) } else { Text("Model") }
+                if let m = shortModel(c.shownModel) { Text(verbatim: m) } else { Text("Model") }
                 if plan { Circle().fill(Color.accentColor).frame(width: 5, height: 5) }
                 if contextIsHot { Circle().fill(Color.orange).frame(width: 5, height: 5) }
             }.lineLimit(1)
@@ -4190,6 +4192,8 @@ struct MemorySheet: View {
     /// "all", "global" or a project id.
     @State private var pick = "all"
     @State private var picked = false
+    /// The searchable Show sheet (all notes, global memory, one project).
+    @State private var picking = false
     @State private var filter = ""
     @State private var text = ""
     @State private var copySearch = ""
@@ -4203,6 +4207,12 @@ struct MemorySheet: View {
         pick == "all" ? m.projects + [m.global] : pick == "global" ? [m.global] : m.projects.filter { $0.id == pick }
     }
     private var total: Int { m.projects.reduce(0) { $0 + $1.count } + m.global.count }
+    /// The Show row's choice with its count (the labels of the old Picker).
+    private var scopeName: String {
+        if pick == "all" { return String(localized: "All notes (\(total))") }
+        if pick == "global" { return String(localized: "Global memory (\(m.global.count))") }
+        return m.projects.first { $0.id == pick }.map { "\($0.name) (\($0.count))" } ?? String(localized: "All notes (\(total))")
+    }
     private func shown(_ n: MemoryNote) -> Bool {
         let words = filter.lowercased().split(separator: " ")
         return words.allSatisfy { n.text.lowercased().contains($0) }
@@ -4211,10 +4221,9 @@ struct MemorySheet: View {
         NavigationStack {
             List {
                 Section {
-                    Picker("Show", selection: $pick) {
-                        Text("All notes (\(total))").tag("all")
-                        Text("Global memory (\(m.global.count))").tag("global")
-                        ForEach(m.projects) { p in Text("\(p.name) (\(p.count))").tag(p.id) }
+                    // A button, not a Picker menu: the project list can be long and a menu has no search (2026-12-07).
+                    Button { picking = true } label: {
+                        HStack { Text("Show"); Spacer(); Text(scopeName).foregroundStyle(.secondary) }
                     }
                     .disabled(m.busy != nil)
                     .onChange(of: pick) { _, p in
@@ -4373,10 +4382,47 @@ struct MemorySheet: View {
                 if !picked, let p = m.projects.first(where: { $0.path == cwd }) { pick = p.id; if c.plus.contains("memory-stale") { await m.checkStale(p.id) } }
                 picked = true
             }
+            .sheet(isPresented: $picking) { MemoryScopeSheet(projects: m.projects, global: m.global.count, total: total, pick: $pick) }
         }
     }
     /// Return and the button both go through the editor, which refuses a second ask while one runs.
     private func send() { let t = text; Task { await m.ask(pick == "all" ? nil : pick, t) } }
+}
+
+/// The Show choice of Project memory, searchable: all notes, the global memory or one project (the old Picker menu had
+/// no search, and the project list can be long).
+struct MemoryScopeSheet: View {
+    let projects: [MemoryGroup]
+    let global: Int
+    let total: Int
+    @Binding var pick: String
+    @Environment(\.dismiss) private var dismiss
+    @State private var q = ""
+    var body: some View {
+        let shown = q.isEmpty ? projects : projects.filter { searchHit(q, $0.name) }
+        NavigationStack {
+            List {
+                row("all", String(localized: "All notes (\(total))"), "tray.full")
+                row("global", String(localized: "Global memory (\(global))"), "globe")
+                Section {
+                    ForEach(shown) { p in row(p.id, "\(p.name) (\(p.count))", "folder") }
+                } header: { Text("Projects") }
+                if shown.isEmpty { ContentUnavailableView.search(text: q) }
+            }
+            .searchable(text: $q, prompt: "Search projects")
+            .navigationTitle("Show").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+        }
+    }
+    private func row(_ id: String, _ title: String, _ icon: String) -> some View {
+        Button { pick = id; dismiss() } label: {
+            HStack {
+                Label(title, systemImage: icon).foregroundStyle(.primary)
+                Spacer()
+                if pick == id { Image(systemName: "checkmark").foregroundStyle(Color.accentColor) }
+            }
+        }
+    }
 }
 
 /// Who changed the memory after a version (the journal actor).
