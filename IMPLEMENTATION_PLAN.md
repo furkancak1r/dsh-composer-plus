@@ -809,6 +809,59 @@ and changes an approval check: expect the second form.
 - Temporary files: .codex/cp-r15/ (git-ignored; a load hook for the old index.js and a test folder) is removed after
   this plan commit.
 
+## Simple rule for removal steps (Furkan's decision of 2026-12-07, after the Auto review refusal of the round 16 edit)
+- Approval (Furkan, typed in the Assistant chat on 2026-12-07, relayed, not live): "Onaylıyorum (canlı değil): Composer
+  Plus dal kaldırma korumasında belirsiz kaldırma komutunu reddeden basit kurala geçilsin, geçici deneme klasörü
+  kaldırılsın; … iki dalda dil metinleri elle birleşsin, testler, ayrı review, dal push'u, CI, main ve push; …". This
+  chat: this branch only. No live copy, release or npm publish. Tether has no copy of this guard (not touched).
+- State at the start (checked 2026-12-07 09:4x): HEAD 3c16eed5, origin/main aaa13581, uncommitted round 16 work in
+  index.js and test/removal-guard.test.mjs; `node test/removal-guard.test.mjs` exit 1 with 7 wrong rows (findings 1-5
+  below, as the round 16 rows wrote them).
+- The rule. A removal step is rm, rmdir, unlink, trash, rimraf, find -delete or find -exec with a removal program,
+  Remove-Item and its aliases, and mv and Move-Item for their sources (each also after a wrapper, xargs or a package
+  runner). It passes only when each of its targets is a definite path. These make the step `odd` (both kinds, it needs
+  an approval that names both):
+  1. a target or an option word that cannot be read: a variable, a substitution, a glob group, more than 64 brace forms;
+     a ~- or ~user path; HOME moved in the text;
+  2. a relative target after a cd place that cannot be read, unless a readable absolute cd place comes after that one;
+  3. more than 200 targets;
+  4. no target (the targets come from a pipe: Get-Item x | Remove-Item, fd … -X rm -rf);
+  5. targets from another program: xargs before the step, fd/fdfind with -x, -X, --exec or --exec-batch before it, and
+     find -exec/-execdir/-ok/-okdir with a removal program, a glob program or a shell whose words name one;
+  6. a path below another root (sudo -R, chroot).
+  A program word that cannot be read ("$RM" -rf x) is a removal step too: it is `odd` when an argument cannot be read or
+  when an argument path can remove a branch or a worktree. find -delete, find -exec mv and find -exec with an archiver
+  that removes its sources read the start paths, as before. The git removals (git branch -d/-D, git worktree
+  remove/prune, git update-ref -d) are found by their words, as before, also with a target that cannot be read. A command
+  without a removal step keeps its result (eval "$CMD" alone stays `none`, as before: seen.text needs a removal word).
+  xargs before a shell (xargs -I{} sh -c {}, xargs sh -c) reads its text from the input only when the -c text is missing
+  or has no white space; a readable text (xargs -I{} sh -c 'wc -l {}') is read as commands. $HOME, ~, ~+ and "$PWD/…"
+  stay definite paths.
+- Known limits (new false denies of the simple rule; each needs an approval that names both kinds; probed read-only
+  with removalKinds from ~/no-such-project and from this worktree, 2026-12-07 11:5x):
+  1. find -exec rm (find . -name "*.tmp" -exec rm {} \;, -exec rm -rf {} +, -execdir rm {} \;): safe form find … -delete
+     (none).
+  2. find … | xargs rm -f and any xargs before rm: safe form find … -delete.
+  3. A cd place that cannot be read before a relative removal (cd "$REPO" && rm -rf build, cd "$(git rev-parse
+     --show-toplevel)" && rm -rf dist, also in the chat's own worktree): safe form a readable cd path (cd /usr && rm -rf
+     build: none) or a literal path.
+  4. A removal target with a variable other than $HOME/$PWD ("$OUT/build", "$TMP/x", "$TMPDIR/cp-x", "$REPO"/.github, a
+     literal '$HOME'/x or \$HOME/x, ~-/build): safe form a literal path, or $HOME, ~, ~+ or "$PWD/…" (all none).
+  5. More than 200 targets in one removal command: remove them in groups of at most 200.
+  No longer a limit: $GIT $SUB -d x is `odd` now (fail closed).
+- Red / green: before the rule, `node test/removal-guard.test.mjs` exit 1 with 7 wrong rows (above). After it, 28 old
+  allow-rows were wrong by design; they are now `odd` rows (NOW_ODD, 27 rows, and the single round 12-16 asserts). Last
+  run 2026-12-07 11:47: exit 0, "removal-guard checks passed"; slowest timing row "$(" × 100 000 characters 193.2 ms
+  (limit 200 ms) at load average 53; a rerun at 11:48 gave 107.8 ms ("find . -exec r? -exec r? -exec"…).
+- Daily commands (probed, none from both places): git status, npm test, rm notes.md, rm -f notes.md, rm -rf build, rm
+  -rf "$HOME/Library/Caches/x", find … -delete, cp a trash, find -exec mv, find -exec gzip, "$NODE" build.mjs && rm -rf
+  dist. Each probe took at most 3.6 ms.
+- Findings and the rows that test them (test/removal-guard.test.mjs, round 16 rows): (1) rm -rf with 200 paths and a
+  repository; (2) Get-Item x | Remove-Item from outside the worktree; (3) fd … -X rm -rf; (4) cd "$(git rev-parse
+  --show-toplevel)" && rm -rf dist in the worktree stays `odd` (rule 2: a known false deny); (5) find … | xargs -I{} sh
+  -c 'wc -l {}' gives none; (6) rm -{r,f}{r,f}… x with more than 64 brace forms; and F=-rf; rm $F x, "$RM" -rf x, echo x
+  | xargs rm -rf, each outside and inside the worktree.
+
 ## Last checkpoint (2026-12-05 03:2x, review round 15 fixed, origin/main aaa13581 merged; Damon's subagent cp-removal-fix15)
 - HEAD: ea323711 (merge of aaa13581) + this plan commit; 4f0c6992 has the round 15 fixes.
 - Last passing test command: `npm test` exit 0 (2026-12-05 03:16, on ea323711); `node test/removal-guard.test.mjs`
