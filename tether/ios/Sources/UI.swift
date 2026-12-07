@@ -921,8 +921,8 @@ struct ConversationView: View {
                         if c.plus.contains("ideas") { row("Feature ideas", "lightbulb") { showIdeas = true } }
                         if c.plus.contains("memory-edit") { row("Project memory", "brain") { showMemory = true } }
                         if let off = c.memoryChatOff {
-                            Toggle(isOn: Binding(get: { !off }, set: { on in Task { await c.setMemoryChat(!on) } })) { Label("Use project memory", systemImage: "brain.head.profile") }
-                                .disabled(c.memoryChatBusy)
+                            Toggle(isOn: Binding(get: { !off }, set: { on in Task { await c.setMemoryChat(!on) } })) { Label("Use project memory", systemImage: "brain.head.profile").foregroundStyle(.primary) }
+                                .tint(.green).disabled(c.memoryChatBusy)
                         }
                         if c.plus.contains("memory-suggest"), c.memorySuggestable { row("Suggest for memory", "sparkles") { showSuggest = true } }
                         if c.plus.contains("context") { row("Context", "chart.bar.doc.horizontal") { showContext = true } }
@@ -987,7 +987,7 @@ struct ConversationView: View {
     }
 
     /// The Damon chat's rows: only your messages, the replies and errors while Assistant messages only is on.
-    private var damonLines: [Line] { messagesOnly ? botLines(c.transcript) : c.transcript }
+    private var damonLines: [Line] { shownLines(c.transcript, messagesOnly: messagesOnly) }
     private var messagesOnly: Bool { c.assistantMessagesOnly && c.current != nil && c.current == c.botId }
 
     /// Damon reply cards: "N unread" and Mark all as read (the Mac's feed header), above the chat while a card is New.

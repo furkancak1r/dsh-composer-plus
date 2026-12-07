@@ -2505,7 +2505,8 @@ export function apply(ctx, config) {
       // (empty or `[quiet]`) gives no push; its green dot stays, except after a quiet run of the assistant chat.
       if (!silent || run.dot) changeUnread([agent.id], []);
       const words = pushWords(events, run?.from);
-      if (words !== undefined) mobile?.push('Turn finished', words, agent.id);
+      // An empty text (a stopped turn that only said [quiet]) gives no push: the alert would have no words at all.
+      if (words) mobile?.push('Turn finished', words, agent.id);
     } else runs.delete(agent.id);
   });
   ctx.connection.fetch.register({
@@ -12139,8 +12140,8 @@ export function damonPushWords(events, from = 0) {
 const DAMON_PROMPTS = [...TURN_PROMPTS, 'subagent-settled', 'agent-message', 'composer-plus-status-summary', CONTINUE_SOURCE, 'composer-plus-resume'];
 /** The words of a chat's Turn finished push at its running → idle edge, or undefined for no push. `from`: where the
  * assistant chat's run started (undefined for another chat): damonPushWords. Else the last reply of the newest turn, no
- * push for a completed turn with nothing to say (quietTurn); a `[quiet]` reply is never the words (a stopped turn pushes
- * with no text: the gateway then shows the chat's title). A failed turn gives no Turn finished push: dsh relays its error
+ * push for a completed turn with nothing to say (quietTurn); a `[quiet]` reply is never the words (a stopped turn with
+ * no text gives no push either). A failed turn gives no Turn finished push: dsh relays its error
  * (agent/error → api-session/error), and the gateway pushes that as DSH error, so one failure is one push. */
 export function pushWords(events, from) {
   if (from !== undefined) return damonPushWords(events, from);

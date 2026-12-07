@@ -3121,9 +3121,13 @@ final class QuietReplyTests: XCTestCase {
         for c in cases {
             let text = c["text"] as? String ?? ""
             XCTAssertEqual(quietReply(text), c["quiet"] as? Bool, text)
-            // The chat view uses the same rule: a quiet reply goes, any other reply stays.
-            XCTAssertEqual(botLines([Line(kind: .assistant, text: text)]).count, (c["quiet"] as? Bool == true) ? 0 : 1, text)
+            // The chat view uses the same rule: a quiet reply goes, any other reply stays - with or without
+            // "Assistant messages only" (the setting was off when a [quiet] card showed, 2026-12-07).
+            let one = [Line(kind: .assistant, text: text)]
+            XCTAssertEqual(botLines(one).count, (c["quiet"] as? Bool == true) ? 0 : 1, text)
+            XCTAssertEqual(shownLines(one, messagesOnly: false).count, (c["quiet"] as? Bool == true) ? 0 : 1, text)
         }
+        XCTAssertEqual(shownLines([Line(kind: .user, text: "[quiet]")], messagesOnly: false).count, 1, "a user's own text stays")
     }
     /// A turn that ends with only `[quiet]`: a text sent with a tool call shows only after the turn's first Auto review
     /// denial or when it is a result line (client.js hushedShown; one table: quiet-replies.json `hushed`, also read by test/reply-cards.test.mjs).
