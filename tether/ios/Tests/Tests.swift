@@ -2644,6 +2644,13 @@ final class BranchStateTests: XCTestCase {
 /// Done; archived and subagent chats left out; a Branch per chat folder counts as its repository; no Todo, no Hide
 /// finished), the tags from the Mac, × and Clear all (one hide at a time, an older read dropped), and one start at a time.
 @MainActor final class TaskBoardTests: XCTestCase {
+    /// The board row follows the Mac's switch: hidden when it is off there, shown when unknown (an older gateway).
+    func testShowsBoardRow() {
+        XCTAssertTrue(showsBoardRow(plus: ["board-chats"], on: nil), "an older gateway: no switch to read")
+        XCTAssertTrue(showsBoardRow(plus: ["board-chats"], on: true))
+        XCTAssertFalse(showsBoardRow(plus: ["board-chats"], on: false), "off on the Mac: no row")
+        XCTAssertFalse(showsBoardRow(plus: [], on: true), "no board route")
+    }
     func sess(_ id: String, running: Bool = false, parent: String? = nil, updated: Double = 0) -> Sess {
         var j: J = ["sessionId": id, "running": running, "updatedAt": updated * 1000, "projections": ["values": ["title": "Chat \(id)"]]]
         if let parent { j["parentSessionId"] = parent; j["origin"] = "subagent" }
