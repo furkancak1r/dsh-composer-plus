@@ -289,6 +289,11 @@ test/tether-assistant-tab.test.mjs, test/tether-notify-per-mac.test.mjs, IMPLEME
   also checks that `assistantTab` calls `assistantTabAvailable` (fixed).
 - After the round 1 fixes: both tests exit 0, `npm test` exit 0, `node scripts/build-docs.mjs --check` exit 0,
   `git diff --check` exit 0. No new review round (only P3/P4 and plan changes).
+- Checkpoint before the main merge: `git fetch origin`: origin/main is still 00bc2ddc and is in the branch (no merge
+  needed). Branch pushed; branch CI run 47786093717 (workflow test) success on 7e183b69. Last passing test command:
+  `npm test` exit 0 on the 7e183b69 tree. Open steps: this plan commit's branch CI, then the main checkout must be clean,
+  `git merge --no-ff test/align-tether-ui-tests` on main, `git push origin main`, main CI (read only). No commit on this
+  branch after the merge.
 
 # Error review of 2026-12-03: guess words, live-name task line, old approvals (branch fix/error-review-20261203, base origin/main dfe526df)
 
