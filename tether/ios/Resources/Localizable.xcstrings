@@ -83,19 +83,19 @@
         }
       }
     },
-    "%@ is larger than 10 MB": {
+    "%@ is larger than 50 MB": {
       "extractionState": "manual",
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ is larger than 10 MB"
+            "value": "%@ is larger than 50 MB"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ dosyası 10 MB’tan büyük"
+            "value": "%@ dosyası 50 MB’tan büyük"
           }
         }
       }
@@ -719,6 +719,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Çalışan tur önce durdurulur. Sohbet günlüğü yeniden yazılmaz: geri alınan kısım, görünmeyen bir işaretle gizlenir."
+          }
+        }
+      }
+    },
+    "A saved chat couldn't be read. Open it again; if it stays broken, tell Damon.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A saved chat couldn't be read. Open it again; if it stays broken, tell Damon."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kayıtlı bir sohbet okunamadı. Yeniden açın; sorun sürerse Damon’a söyleyin."
           }
         }
       }

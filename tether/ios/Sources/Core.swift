@@ -49,6 +49,16 @@ func gatewayText(_ code: Int, _ m: String) -> String {
     if code == 404, m == "no such branch" { return String(localized: "This branch no longer exists.") }
     return m
 }
+/// The toast's words: a corrupt stored session gets one plain sentence, and any other long technical message from the
+/// Mac (paths, stack text) is cut to `limit` characters. The details stay in the Mac's log.
+func toastText(_ raw: String, limit: Int = 140) -> String {
+    let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    if s.localizedCaseInsensitiveContains("corrupt"), s.localizedCaseInsensitiveContains("session") {
+        return String(localized: "A saved chat couldn't be read. Open it again; if it stays broken, tell Damon.")
+    }
+    guard s.count > limit else { return s }
+    return s.prefix(limit).trimmingCharacters(in: .whitespacesAndNewlines) + "…"
+}
 
 /// What the banner tells the user when the Mac is unreachable. On Wi‑Fi with a tailnet address we still
 /// point at Tailscale: "same Wi‑Fi" is wrong advice on office/café Wi‑Fi.
@@ -78,14 +88,15 @@ let tailscaleStoreURL = URL(string: "https://apps.apple.com/app/id1470499037")!
 func shouldAutoTailscale(onWiFi: Bool, hasTailnet: Bool, auto: Bool, ready: Bool, tried: Bool) -> Bool {
     !onWiFi && hasTailnet && auto && ready && !tried
 }
-/// Request time-out per address: 5 s while a fallback address is left; 10 s for the last one of the first-connect probe
-/// (an unreachable Mac then shows as offline after about 15 s, not after the system's 60 s); else the system's.
-func requestTimeout(last: Bool, probing: Bool) -> TimeInterval? { !last ? 5 : probing ? 10 : nil }
+/// Request time-out per address: 5 s while a fallback address is left; the last one keeps the system's time-out.
+func requestTimeout(last: Bool) -> TimeInterval? { last ? nil : 5 }
 /// Whether an unreachable Mac gets the Tailscale button: off Wi‑Fi always, and on any Wi‑Fi when the Mac has a tailnet
 /// address (office Wi‑Fi to the home Mac needs the tunnel too; Tether cannot tell the home Wi‑Fi from another one).
 func offersTailscale(onWiFi: Bool, hasTailnet: Bool) -> Bool { !onWiFi || hasTailnet }
 /// Whether the banner explains the lost link: never when connected; a first connect only once it has hung (slow).
 func showsLostHint(_ s: Client.Conn, slow: Bool) -> Bool { s == .off || s == .reconnecting || (s == .connecting && slow) }
+/// The top "Waiting for your Mac…" pill only on a connected link: while it connects, the screen already says so.
+func waitPillShown(_ shown: Bool, _ state: Client.Conn) -> Bool { shown && state == .connected }
 /// After the socket closed: a link that worked (iOS closes it in the background, a Wi‑Fi blip) gets a quiet retry that
 /// shows "Connecting…" with a spinner. Only a connect that failed counts as an attempt and shows the offline view.
 func afterDrop(live: Bool, attempt: Int) -> (attempt: Int, state: Client.Conn) { live ? (0, .connecting) : (attempt + 1, .reconnecting) }
@@ -517,15 +528,16 @@ struct Pairing: Codable, Identifiable {
 /// A picked file waiting to be uploaded with the next prompt.
 struct Attachment: Identifiable {
     let id = UUID(); let name: String; let data: Data
-    /// base64 grows ~33%, so 10 MB stays under the gateway's 16 MB body cap.
-    static let maxBytes = 10 << 20
+    /// The largest file the chat may send: dsh 0.2.2's own image limit (50 MiB, the higher side of REPLY_IMAGE_MAX in
+    /// index.js). base64 grows ~33%, so the gateway's body cap (server.mjs MAX_BODY) is 96 MB.
+    static let maxBytes = 50 << 20
     static func load(_ url: URL) throws -> Attachment {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-        guard size <= maxBytes else { throw Fail(String(localized: "\(url.lastPathComponent) is larger than 10 MB")) }
+        guard size <= maxBytes else { throw Fail(String(localized: "\(url.lastPathComponent) is larger than 50 MB")) }
         let d = try Data(contentsOf: url)
-        guard d.count <= maxBytes else { throw Fail(String(localized: "\(url.lastPathComponent) is larger than 10 MB")) }
+        guard d.count <= maxBytes else { throw Fail(String(localized: "\(url.lastPathComponent) is larger than 50 MB")) }
         return Attachment(name: url.lastPathComponent, data: d)
     }
 }
@@ -2139,6 +2151,7 @@ final class Pinner: NSObject, URLSessionTaskDelegate {
         pairings = list; legacyFp = legacy
         let saved = UserDefaults.standard.string(forKey: "activeMac")
         activeFp = list.contains { $0.fp == saved } ? saved : list.first?.fp
+        route = Client.savedRoute(UserDefaults.standard.string(forKey: macKey("route", activeFp, legacy: legacy)))
         finished = Set(UserDefaults.standard.stringArray(forKey: macKey("finished", activeFp, legacy: legacy)) ?? [])
         replyMarks = Client.loadReplyMarks(macKey("replyRead", activeFp, legacy: legacy))
         Client.splitNotify(.standard, macs: list.map(\.fp), legacy: legacy)
@@ -2245,6 +2258,10 @@ final class Pinner: NSObject, URLSessionTaskDelegate {
     @Published var prompts: [Prompt] = []
     @Published var found: [String: Found] = [:]
     enum Route { case lan, tailscale }
+    /// The route that answered last for a Mac, kept across launches (a stale one costs one 5 s fallback, then the next
+    /// answer saves the right one). A probe runs only when nothing is saved.
+    nonisolated static func savedRoute(_ raw: String?) -> Route? { raw == "tailscale" ? .tailscale : raw == "lan" ? .lan : nil }
+    nonisolated static func routeValue(_ r: Route?) -> String? { r.map { $0 == .tailscale ? "tailscale" : "lan" } }
     @Published var route: Route?
     @Published var onWiFi = true
     /// Why the last attempt failed, per address; shown in Settings so a dead route is visible instead of guessed.
@@ -2274,7 +2291,7 @@ final class Pinner: NSObject, URLSessionTaskDelegate {
     static let notifyKeys = [notifyKey, hoursKey, fromKey, toKey, damonOnlyKey]
     /// Every UserDefaults key that belongs to one Mac: unpairing (and a new certificate for the same Mac) removes them.
     /// `seenSessions` is no longer written (older builds guessed dots from it); it stays here so that unpairing removes it.
-    static let perMacKeys = ["seenSessions", "finished", "drafts", "replyRead"] + notifyKeys
+    static let perMacKeys = ["seenSessions", "finished", "drafts", "replyRead", "route"] + notifyKeys
     /// The values of the Mac on screen; `loadNotify` reads them when the Mac changes.
     @Published private(set) var notifyOn = false
     /// The iOS permission ask runs: the switch waits, so a second tap cannot start a second ask.
@@ -2553,14 +2570,14 @@ final class Pinner: NSObject, URLSessionTaskDelegate {
             // the new Mac's requests.
             guard activeFp == p.fp else { throw CancellationError() }
             var r = URLRequest(url: URL(string: "https://\(host):\(p.port)\(path)")!)
-            if let wait { r.timeoutInterval = wait } else if let t = requestTimeout(last: n == list.count - 1, probing: probing) { r.timeoutInterval = t }
+            if let wait { r.timeoutInterval = wait } else if let t = requestTimeout(last: n == list.count - 1) { r.timeoutInterval = t }
             r.setValue("Bearer \(p.token)", forHTTPHeaderField: "Authorization")
             if let body, !get {
                 r.httpMethod = "POST"; r.setValue("application/json", forHTTPHeaderField: "Content-Type")
                 r.httpBody = try JSONSerialization.data(withJSONObject: body)
             }
             // Only a change is written: every Client write redraws every view that observes it.
-            do { got = try await http(p.fp).data(for: r); if activeFp == p.fp { if route != rt { route = rt }; if lastFail != nil { lastFail = nil } }; break }
+            do { got = try await http(p.fp).data(for: r); if activeFp == p.fp { rememberRoute(rt); if lastFail != nil { lastFail = nil } }; break }
             catch let e as URLError {
                 fails.append("\(rt == .lan ? "LAN" : "Tailscale") \(host): \(failText(e))")
                 if n == list.count - 1 { if activeFp == p.fp { lastFail = fails.joined(separator: "\n") }; throw e }
@@ -3174,6 +3191,7 @@ final class Pinner: NSObject, URLSessionTaskDelegate {
         activeFp = fp
         finished = Set(UserDefaults.standard.stringArray(forKey: key("finished")) ?? [])
         replyMarks = Client.loadReplyMarks(key("replyRead"))
+        route = Client.savedRoute(UserDefaults.standard.string(forKey: key("route")))
         loadNotify()
         connect()
     }
@@ -3254,9 +3272,11 @@ final class Pinner: NSObject, URLSessionTaskDelegate {
         }
         let host = (route ?? .lan) == .tailscale ? (p.ts ?? p.host) : p.host
         var r = URLRequest(url: URL(string: "wss://\(host):\(p.port)/api/remote.mux")!)
+        // A saved route can be stale (another network): a handshake that does not answer in 8 s fails, so drop() probes again.
+        r.timeoutInterval = 8
         r.setValue("Bearer \(p.token)", forHTTPHeaderField: "Authorization")
         let t = http(p.fp).webSocketTask(with: r)
-        t.maximumMessageSize = 16 << 20
+        t.maximumMessageSize = 96 << 20 // a 50 MiB file: base64 (~33% more) plus the JSON around it (server.mjs MAX_BODY)
         ws = t; state = attempt == 0 ? .connecting : .reconnecting
         t.resume(); listen(t)
         send(["type": "open", "streamId": "ev", "endpoint": "$events", "payload": ["args": J()]])
@@ -3341,9 +3361,41 @@ final class Pinner: NSObject, URLSessionTaskDelegate {
         openTailscale()
     }
 
+    /// Keep the address that answered last for this Mac: the next launch tries it first and probes only if it fails.
+    private func rememberRoute(_ rt: Route) {
+        guard route != rt else { return }
+        route = rt
+        guard let fp = activeFp else { return }
+        UserDefaults.standard.set(Client.routeValue(rt), forKey: macKey("route", fp, legacy: legacyFp))
+    }
+
+    /// `/me` over every address at once: the first answer wins and becomes the route. A probe, not a fallback request:
+    /// the addresses do not wait for each other (LAN 5 s, then Tailscale 10 s kept the phone on "Connecting…" ~15 s).
+    private func raceMe() async -> J? {
+        guard let p = pairing else { return nil }
+        let all = addrs(p.host, p.ts), s = http(p.fp)
+        let win: (Int, Data)? = await withTaskGroup(of: (Int, Data)?.self) { group in
+            for (i, (host, _)) in all.enumerated() {
+                group.addTask {
+                    guard let u = URL(string: "https://\(host):\(p.port)/me") else { return nil }
+                    var r = URLRequest(url: u); r.timeoutInterval = 5
+                    r.setValue("Bearer \(p.token)", forHTTPHeaderField: "Authorization")
+                    guard let (d, _) = try? await s.data(for: r) else { return nil }
+                    return (i, d)
+                }
+            }
+            for await v in group { if let v { group.cancelAll(); return v } }
+            return nil
+        }
+        guard let (i, d) = win else { return nil }
+        rememberRoute(all[i].1)
+        return try? JSONSerialization.jsonObject(with: d) as? J
+    }
+
     func refreshMe() async {
         let mac = activeFp
-        let me = try? await call("/me", nil) as? J
+        // A first connect with two addresses races them; every other call keeps the 5 s fallback order.
+        let me: J? = probing ? await raceMe() : (try? await call("/me", nil) as? J)
         guard activeFp == mac else { return } // another Mac is on screen now
         guard let me else { upstream = ""; return } // Mac itself unreachable: don't blame DSH
         upstream = me["upstream"] as? String ?? ""
@@ -3820,6 +3872,10 @@ final class Pinner: NSObject, URLSessionTaskDelegate {
         guard tab == .assistant else { return }
         open(id)
     }
+    /// The middle tab is Damon only when the Mac on screen has the Assistant route; with it off (or an older
+    /// Composer Plus) the tab is Quick chat instead. Unknown (no /me yet, or offline) keeps Damon: no flicker on open.
+    var assistantTab: Bool { Self.assistantTabAvailable(plusKnown: plusKnown, plus: plus) }
+    nonisolated static func assistantTabAvailable(plusKnown: Bool, plus: Set<String>) -> Bool { !plusKnown || plus.contains("assistant") }
     /// True for the empty screen of the assistant chat (its first open): it shows the assistant's welcome, not the
     /// coding starters. The phone's own Mac must still have the Assistant (an off switch removes its route).
     var showsAssistantWelcome: Bool { Self.assistantWelcome(current: current, assistant: assistantId, plus: plus) }
