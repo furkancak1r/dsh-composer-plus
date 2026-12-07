@@ -65,6 +65,15 @@ final class CoreTests: XCTestCase {
         XCTAssertTrue(showsLostHint(.connecting, slow: true))
         XCTAssertFalse(showsLostHint(.connected, slow: true))
         XCTAssertTrue(showsLostHint(.reconnecting, slow: false))
+        // the middle tab: Damon only when the Mac has the Assistant route (unknown keeps it, no flicker on open)
+        XCTAssertTrue(Client.assistantTabAvailable(plusKnown: false, plus: []))
+        XCTAssertTrue(Client.assistantTabAvailable(plusKnown: true, plus: ["assistant"]))
+        XCTAssertFalse(Client.assistantTabAvailable(plusKnown: true, plus: []))
+        // the top wait pill only on a live link: while it connects, the screen already says it
+        XCTAssertTrue(waitPillShown(true, .connected))
+        XCTAssertFalse(waitPillShown(true, .connecting))
+        XCTAssertFalse(waitPillShown(true, .reconnecting))
+        XCTAssertFalse(waitPillShown(false, .connected))
         for ok in ["10.0.0.1", "172.16.4.2", "172.31.255.255", "192.168.1.44", "169.254.10.3"] { XCTAssertTrue(isLANv4(ok), ok) }
         for bad in ["8.8.8.8", "172.32.0.1", "192.169.0.1", "127.0.0.1", "0.0.0.0", "10.0.0", "10.0.0.256", "evil.com", "10.0.0.1.nip.io", "::1", " 10.0.0.1", "１0.0.0.1"] {
             XCTAssertFalse(isLANv4(bad), bad)
@@ -280,6 +289,16 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(Attachment.maxBytes, 50 << 20, "dsh 0.2.2's own image limit")
         XCTAssertEqual(try Attachment.load(small).name, "a.txt")
         XCTAssertThrowsError(try Attachment.load(big))
+    }
+
+    /// A long technical message from the Mac becomes a short toast; a corrupt stored session gets one plain sentence.
+    func testToastText() {
+        XCTAssertEqual(toastText("  short message  "), "short message")
+        let corrupt = "stored session \"session-x\" is corrupt: corrupt Zstandard session log; header frame failed validation (raw log: /Users/x/.dsh/sessions/session-x/session.v4.jsonl.zstd)"
+        XCTAssertEqual(toastText(corrupt), String(localized: "A saved chat couldn't be read. Open it again; if it stays broken, tell Damon."))
+        let long = String(repeating: "a", count: 300)
+        XCTAssertEqual(toastText(long).count, 141, "140 characters and the ellipsis")
+        XCTAssertTrue(toastText(long).hasSuffix("…"))
     }
 
     /// Reject with note: the steer goes to the approval's own chat, trimmed and cut to the limit; nothing for an empty
@@ -1115,6 +1134,10 @@ final class CoreTests: XCTestCase {
         // the turn in flight: no summary yet, its last steps run
         let live = Array(t[0...5])
         XCTAssertEqual(shape(chatRows(live, open: [], running: true)), ["fix it", "steps 1", "Looking.", "steps 3 live"])
+        // LiveTail draws no second live header when the chat's own last row is the running step group.
+        XCTAssertTrue(hasLiveSteps(chatRows(live, open: [], running: true)))
+        XCTAssertFalse(hasLiveSteps(chatRows(t, open: [], running: false)))
+        XCTAssertFalse(hasLiveSteps([]))
         XCTAssertEqual(stepsTitle([Line(kind: .tool, text: "bash npm test", tool: "bash")], live: true).title, "Running commands · npm test")
         // a failed or stopped turn does not fold
         let stop = turnLine(reason: "interrupted", start: nil, end: nil)
@@ -3074,17 +3097,12 @@ final class PushTextTests: XCTestCase {
         XCTAssertEqual(damonWords([ev("turn/start"), ev("assistant/message", ["message": ["content": [["type": "text", "text": "[quiet]"]]]])], reason: "aborted"), "")
     }
     /// The local alert: your name for the Mac, the project, no Damon title twice, plain text.
-    @MainActor func testAlertWords() {
-        let c = Client(), saved = c.pairings, savedFp = c.activeFp
-        defer { c.pairings = saved; c.activeFp = savedFp; c.sessions = []; c.workspaces = [] }
-        c.pairings = [Pairing(host: "192.168.1.2", port: 19390, fp: "aw1", token: "t", deviceId: "d", name: "n", expiresAt: "", mac: "Furkan MacBook Pro", label: "ev")]
-        c.activeFp = "aw1"
-        c.workspaces = [Workspace(["workspaceId": "w", "path": "/u/Assistant", "title": "Damon"])!]
-        c.sessions = [Sess(["sessionId": "d1", "cwd": "/u/Assistant", "projections": ["values": ["title": "Damon"]]])!, Sess(["sessionId": "w1", "cwd": "/u/dev/acme-web", "projections": ["values": ["title": "Fix login"]]])!]
-        let d = c.alertWords("**Bitti:** [PR #12](https://x) alındı.", session: "d1")
-        XCTAssertEqual(d.subtitle, "ev · Damon"); XCTAssertEqual(d.body, "Bitti: PR #12 alındı.")
-        let w = c.alertWords("`npm test` geçti", session: "w1")
-        XCTAssertEqual(w.subtitle, "ev · acme-web"); XCTAssertEqual(w.body, "Fix login\nnpm test geçti")
+    /// The alert's title is what happened; the event's own word only when the detail is empty.
+    func testAlertTitle() {
+        XCTAssertEqual(alertTitle("Turn finished", "**Bitti:** [PR #12](https://x) alındı."), "Bitti: PR #12 alındı.")
+        XCTAssertEqual(alertTitle("Approval needed", "`npm test`"), "npm test")
+        XCTAssertEqual(alertTitle("Turn finished", "  \n "), "Turn finished")
+        XCTAssertEqual(alertTitle("DSH error", "> [!PROBLEM] Canlı derleme hata verdi."), "Canlı derleme hata verdi.")
     }
 }
 
