@@ -10787,7 +10787,7 @@ const RELAY_FIELDS = Object.freeze({ __proto__: null, chat_send: 'text', chat_ne
  *   ponytail: only typed messages count as later messages (also an Approve button click, a Kararlar answer and a typed
  *   prompt that still waits in the inbox); dsh question-card answers are not read here, and Auto review in the other
  *   chat stays the gate. */
-export function relayRefusal(text, events, inherited = 0, now = Date.now(), zone) {
+export function relayRefusal(text, events, inherited = 0, now = Date.now(), zone, typedAt) {
   if (looseRelay(String(text ?? ''))) return 'Composer Plus → Assistant: this text relays an approval, but not in the form that Auto review reads as a relayed approval, so Auto review in the other chat denies its step. Write the approval in this form (put the sentence on one line, word for word, and nothing after the closing quote): <Name>\'s approval (exact text, typed by <Name> in the Assistant chat on YYYY-MM-DD): "<sentence>". The time is optional. When the text relays no approval (for example a task that names an approval or a deploy line), write it without "exact text" on the line of "approval", "approved" or "deploy line" and on the next line, for example "the same text"; relay a request as <Name>\'s request (exact text, YYYY-MM-DD): "<sentence>".';
   const fold = (s) => String(s ?? '').normalize('NFC').replace(/\s+/g, ' ').trim();
   const relays = [...String(text ?? '').matchAll(RELAY_QUOTE)].map((m) => ({ quote: fold(m[1]), clock: RELAY_CLOCK.exec(/\(exact text([^()\n]*)\)/i.exec(m[0])?.[1] ?? '') }))
@@ -10822,6 +10822,7 @@ export function relayRefusal(text, events, inherited = 0, now = Date.now(), zone
   for (const { quote, clock: said } of relays) {
     const at = typed.findLastIndex((t) => t.text.includes(quote));
     if (at < 0) return `Composer Plus → Assistant: the quoted approval "${cutEnd(quote, 200)}" is not in a message that the user typed in this chat in the last 12 hours. Relay only a sentence that the user typed, word for word. An Approve button sentence counts only after the user clicked it: then it is the user's message. Do not send this text in another way; ask the user when the approval is still needed.`;
+    typedAt?.push({ time: typed[at].time, quote }); // for relayAgeNote
     if (said !== null) {
       const real = clock.format(typed[at].time);
       const near = (time) => { const [h, m] = clock.format(time).split(':').map(Number); const off = Math.abs(Number(said[1]) * 60 + Number(said[2]) - (h * 60 + m)) % 1440; return Math.min(off, 1440 - off) <= RELAY_CLOCK_SLACK; };
@@ -10835,6 +10836,19 @@ export function relayRefusal(text, events, inherited = 0, now = Date.now(), zone
     if (later !== undefined) return `Composer Plus → Assistant: Auto review marks this approval NOT VERIFIED, POSSIBLE REVOKE: the later message at ${clock.format(later.time)} has the stop word "${later.word}". Ask the user for a new approval sentence that names this work (an onay block), then relay that sentence.`;
   }
   return undefined;
+}
+/** Error review of 2026-12-05: a long subagent started at 04:45 on an approval typed at 17:46 the day before; Auto review
+ * stopped accepting it at 05:46 and denied a step at 07:29, so the work stayed half done. `typedAt`: [{time, quote}] of
+ * the typed messages that relayRefusal found for the quotes. When the oldest is more than RELAY_NOTE_AGE_MS old:
+ * `{key, text}` (key: its typed time in ms and its quote, one note per approval; never a refusal), else undefined. The
+ * note comes after the call, so it acts on the task that the call started (review round 1, P3). */
+export const RELAY_NOTE_AGE_MS = 8 * 3600000;
+export function relayAgeNote(typedAt, now = Date.now(), zone) {
+  const old = typedAt.reduce((a, b) => (b.time < a.time ? b : a), typedAt[0] ?? { time: Infinity });
+  if (!(now - old.time > RELAY_NOTE_AGE_MS)) return undefined;
+  const clock = new Intl.DateTimeFormat('en-GB', { ...(zone === undefined ? {} : { timeZone: zone }), hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  const end = clock.format(old.time + RELAY_WINDOW_MS);
+  return { key: `${old.time}\n${old.quote}`, text: `Composer Plus → Assistant: the user typed this approval at ${clock.format(old.time)}, and Auto review stops accepting it at ${end} (12 hours after it was typed). The task that this call started uses that approval: ask the user now for a new approval and relay it to the task, or tell the task to commit its work before ${end}. A task that runs past that time can stop halfway with uncommitted work.` };
 }
 /** A prompt that the local Auto review plugin counts as typed by the human (its `typedByHuman`): the dsh GUI's prompt (a
  * lower-case UUID with clientTimeZone) or Tether's (an upper-case Swift UUID). Composer Plus's own server prompts (an
@@ -11310,6 +11324,20 @@ export function installAssistant(ctx, home, { dir = join(home, 'storages', 'dsh-
   // this one (prepend), allows the call, or turns it into its own "Auto review denied tool" ask, which the Auto review
   // answerer can reject without a card. An ask from here would always be a card. A preset that cannot be read keeps the card.
   // The preset is read before the inner gates run, so a switch to Auto while they wait never skips both checks.
+  const aged = new Set(); // the relayAgeNote keys whose note went out (the newest 50): one note per approval
+  const ageWait = new Map(); // callId → the relayAgeNote key of a call that did not end yet (the newest 50)
+  // A denied call drops its deferred note (dsh-tools adds it only to a dispatched result), and so does a later
+  // post-execute `block` (dsh-tools postExecute; Privacy Shield blocks a result it cannot mask), so a note counts as sent
+  // only after the final decision accepts a result without an error (review round 2, P4).
+  // ponytail: a tool error also keeps the note open, so it can come once more; a final result that skips post-execute
+  // (dsh-tools `final-result`: a pipeline failure) keeps its key in ageWait until 50 newer calls push it out, and the
+  // same approval gets no note until then.
+  ctx.on('tools/post-execute', async (exec, result, next) => {
+    const decision = await next();
+    const key = ageWait.get(exec?.callId);
+    if (key !== undefined) { ageWait.delete(exec.callId); if (result?.isError !== true && decision?.kind !== 'block') { aged.add(key); if (aged.size > 50) aged.delete(aged.values().next().value); } }
+    return decision;
+  });
   ctx.on('tools/pre-execute', async (exec, next) => {
     // A relayed approval must be one that the user typed here (relayRefusal), before any card or review. The assistant's
     // own subagents get the same check (2026-11-23: a send_message relayed an approval "from your first task" without its
@@ -11317,8 +11345,16 @@ export function installAssistant(ctx, home, { dir = join(home, 'storages', 'dsh-
     const field = isAssistant(exec.agent) ? RELAY_FIELDS[exec.name] : undefined;
     if (field !== undefined) {
       let events = []; try { events = exec.agent.session?.snapshotEvents?.() ?? []; } catch { /* no log: every quote is refused */ }
-      const reason = relayRefusal(argsOf(exec.arguments)?.[field], events, exec.agent.session?.inheritedEventCount, Date.now(), zone);
+      const typedAt = [];
+      const reason = relayRefusal(argsOf(exec.arguments)?.[field], events, exec.agent.session?.inheritedEventCount, Date.now(), zone, typedAt);
       if (reason !== undefined) return { kind: 'deny', reason };
+      // An old approval: a note in the step after the call's result (dsh-tools exec.deferContext, dsh 0.2.0 and later),
+      // once per approval: not when a note of it went out or waits in a call of the same step (review round 1, P4).
+      const note = relayAgeNote(typedAt, Date.now(), zone);
+      if (note !== undefined && !aged.has(note.key) && ![...ageWait.values()].includes(note.key) && isText(exec.callId) && typeof exec.deferContext === 'function') {
+        exec.deferContext(guardMessage(note.text)); ageWait.set(exec.callId, note.key);
+        if (ageWait.size > 50) ageWait.delete(ageWait.keys().next().value);
+      }
     }
     // Error review of 2026-12-01: subagent prompts of the assistant had no "Do not guess" line, and a subagent ran grep on
     // the vault root. dsh's pre-execute decision cannot change the arguments (dsh-tools PreToolDecision: "Input rewriting
@@ -12900,16 +12936,48 @@ const NOTHING = /^[\s*_:.()\-–—]*(?:(?:none(?:\s+found)?|n\/a|nothing(?:\s+t
 /** True when an agent's report has a "Not verified" part (NOT_VERIFIED) that is not empty (NOTHING).
  * ponytail: only these two words at a line start; "unverified", "kanıt yok" and a "Not verified" in the middle of a line
  * do not count. Upgrade: a field of its own in the report form. */
-export const notVerifiedReport = (text) => {
-  const lines = blankFences(String(text ?? '')).split('\n');
-  return lines.some((line, i) => {
-    const m = NOT_VERIFIED.exec(line); if (m === null) return false;
-    let next = line.slice(m[0].length).replace(/^[*_]*\s*:?[*_]*/u, '');
-    for (let j = i + 1; next.trim() === '' && j < lines.length; j++) next = lines[j];
-    return !/^\s*#{1,6}\s/u.test(next) && !NOTHING.test(next.replace(/^\s*(?:[-*+]|\d{1,9}[.)])\s+/u, ''));
-  });
-};
+export const notVerifiedReport = (text) => notVerifiedPart(text) !== '';
 export const NOT_VERIFIED_NOTE = "Composer Plus → Assistant: this agent report has a 'Not verified' part. Do not write its items to the user as facts or causes: verify them first, or write 'doğrulanmadı'.";
+// Error review of 2026-12-05: the note went with 29 of 30 reports in a day, and an item of a "Not verified" part (a
+// robocopy "Extras 234" count) still went to the user as "Deploy removed 234 files". The note quotes the part.
+/** The first part of `text` that is a "Not verified" part (NOT_VERIFIED) and not empty (NOTHING): the rest of its line
+ * and, after a heading label or an empty rest, the next lines up to the next heading; after a label that is no heading
+ * (bold, plain or a list item), also up to the first empty line, bold line or label line (PART_END) after text (review
+ * round 1, P3: a bold "Next steps" or a "Verified: …" line is no part of it). Trimmed, joined by spaces and cut at 400
+ * characters; '' when there is none. ponytail: a plain item line such as "Port: open?" ends a part that has no heading. */
+const HEADING = /^\s*#{1,6}\s/u;
+const PART_END = /^[ \t]*(?:\*\*|__)\S|^[ \t]*\p{Lu}[\p{L}\p{N} '’-]{0,40}:(?:\s|$)/u;
+// Review round 2 (P3): a rest that is only a qualifier reads as an empty rest, so the items below it are the part:
+// punctuation only, a parenthetical ("(inferences):", "(assumptions)") or a short text that ends with ":" (", items below:").
+// An empty part ("(none)", NOTHING) stays as it is, so it is still skipped.
+// ponytail: a short claim that ends with ":" ("the port is open:") also reads as a label, and the item lines below it are
+// quoted; with no item line below it, the claim itself is the part.
+const QUALIFIER = /^(?:[^\p{L}\p{N}]*|\s*\([^()\n]{0,80}\)[^\p{L}\p{N}]*|.{0,80}:\s*)$/u;
+export const notVerifiedPart = (text) => {
+  const lines = blankFences(String(text ?? '')).split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    const m = NOT_VERIFIED.exec(lines[i]); if (m === null) continue;
+    const label = lines[i].slice(m[0].length).replace(/^[*_]*\s*:?[*_]*/u, '');
+    const qualified = !NOTHING.test(label) && QUALIFIER.test(label);
+    let rest = qualified ? '' : label;
+    let next = rest;
+    for (let j = i + 1; next.trim() === '' && j < lines.length; j++) next = lines[j];
+    // Review of 2026-12-07 (P3): a qualifier with text ("(the server was not reachable)", "the port is open:") is the part
+    // itself when no item line comes after it: the text ends, or a heading or a label line (PART_END) comes next.
+    if (qualified && /[\p{L}\p{N}]/u.test(label) && (next.trim() === '' || HEADING.test(next) || PART_END.test(next))) next = rest = label;
+    if (HEADING.test(next) || NOTHING.test(next.replace(/^\s*(?:[-*+]|\d{1,9}[.)])\s+/u, ''))) continue;
+    const part = [rest]; const heading = /^\s*#/u.test(lines[i]); let had = rest.trim() !== '';
+    if (!had || heading) {
+      for (let k = i + 1; k < lines.length && !HEADING.test(lines[k]); k++) {
+        if (!heading && had && (lines[k].trim() === '' || PART_END.test(lines[k]))) break;
+        part.push(lines[k]); had ||= lines[k].trim() !== '';
+      }
+    }
+    return cutEnd(part.map((l) => l.trim()).filter((l) => l !== '').join(' '), 400);
+  }
+  return '';
+};
+export const notVerifiedNote = (parts) => `${NOT_VERIFIED_NOTE} The 'Not verified' part: ${parts.map((p) => JSON.stringify(p)).join('; ')}.`;
 const REPORT_SOURCES = ['subagent-settled', 'agent-message']; // dsh's notice of a settled subagent and an agent's message
 // The text blocks of a message or tool result, joined by line breaks (the relay's prefix is its own text block).
 const reportText = (content) => (Array.isArray(content) ? content : []).filter((b) => b?.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n');
@@ -12997,26 +13065,61 @@ async function unknownBranches(ctx, names) {
 }
 export const approvalItemNote = (texts) => `Composer Plus → Assistant: you added an approval item for the user (${texts.map((t) => JSON.stringify(t)).join(', ')}) without an \`onay\` block. Write the \`onay\` block now, or remove the item with todo_list_remove.`;
 // Error review of 2026-12-03: the line "<N> onay daha bekliyor: …" came 39 times in one day, and approvals of 2026-12-01
-// 21:25 waited until the user asked for them on 2026-12-03 17:26.
-const WAITING_LINE = /(?<![\p{L}\p{N}])onay\s+daha\s+bekliyor(?![\p{L}\p{N}])/u;
+// 21:25 waited until the user asked for them on 2026-12-03 17:26. Error review of 2026-12-06: Damon also wrote "7 onay
+// bekliyor:" (no "daha"). Review of that branch (P3-1): "onay bekliyor" alone is an ordinary sentence ("Ödeme onay
+// bekliyor."), so the line is "onay daha bekliyor" or a number before "onay bekliyor".
+const WAITING_LINE = /(?<![\p{L}\p{N}])(?:onay\s+daha|\d+\s+onay)\s+bekliyor(?![\p{L}\p{N}])/u;
+/** A waiting reason (of an item of owner agent) in which an approval still waits: a word that starts with "onay" or
+ * "approval" ("onayı", "onaylar"; not inside another word: "sonay", "disapproval"), or "canlı deploy" (the approval
+ * line). Not a reason where the approval is given: "onaylandı", "onayladı", "onaysız", "approval granted" (review,
+ * P3-3). A future or passive form still waits: "onaylanması", "onaylanacak" (review of the merge, P3-1). [ıi]: the i flag
+ * does not fold the dotless ı of "CANLI". */
+const APPROVAL_REASON = /(?<![\p{L}\p{N}])(?:onay(?!land[ıi]|lad[ıi]|s[ıi]z)|approval(?! granted)|canl[ıi]\s+deploy)/iu;
 const OLD_APPROVAL_MS = 24 * 3600000;
 /** The word stems of `s`: the first 5 letters of each word, in Turkish lower case (so "faturanın" and "fatura" match). A
  * suffix after an apostrophe (' or ’) is not a word of its own ("Promes'in", "SAP'ye"; review of 24eb6a49). */
 const stemsOf = (s) => [...String(s).normalize('NFC').toLocaleLowerCase('tr').replace(/(?<=[\p{L}\p{N}])['’]\p{L}+/gu, '').matchAll(/[\p{L}\p{N}]+/gu)].map((m) => [...m[0]].slice(0, 5).join(''));
-/** The stems of the first two words of an approval item's subject: its text after "Onay:" up to the first , ; or :, or
- * the whole text after "Onay:" when that subject is shorter than 4 characters. */
-const subjectStems = (text) => {
+/** The stems of the first `count` words of an approval item's subject: its text after "Onay:" up to the first , ; or :,
+ * or the whole text after "Onay:" when that subject is shorter than 4 characters. */
+const subjectStems = (text, count = 2) => {
   const rest = String(text).replace(/^\s*(?:onay|approval)\s*:/iu, '');
   const subject = rest.split(/[,;:]/u)[0].trim();
-  return stemsOf(subject.length < 4 ? rest : subject).slice(0, 2);
+  return stemsOf(subject.length < 4 ? rest : subject).slice(0, count);
 };
-export const oldApprovalNote = ({ text, hours }) => `Composer Plus → Assistant: your last answer says that approvals still wait ("onay daha bekliyor"), and the oldest approval item of the user (${JSON.stringify(text)}) has waited ${hours} hours. Put this approval into your next \`onay\` block, or ask the user in one line whether it is still needed and remove the item with todo_list_remove when it is not.`;
-/** The oldest "Onay: …" to-do of owner user (APPROVAL_ITEM, by its `created` time) when it is older than OLD_APPROVAL_MS
- * at `at`, as `{text, hours}`; else undefined. */
+/** Whether `line` names approval item `text`: the stems of the first three words of its subject (subjectStems) next to
+ * each other in this order; or, when fewer match (only the first two, or all of a subject of one or two words), only
+ * when the name ends there in the line: a comma, a semicolon, a colon, a dash (– or —), a parenthesis or the line end
+ * (review round 2, P3: "Composer Plus ve ProsoLocal dalları" does not name "Composer Plus canlı kopya", and "(Prosogutma
+ * canlı sitesini …" does not name "Prosogutma canlı deploy"; review of the merge, P3-2: "- Promes yükleyicisi: canlı
+ * değil" names "Promes yükleyicisi"). ponytail: 5-letter stems, so "Onay: ProsoLocal" and a line "- Prosogutma" still
+ * match. */
+const namesItem = (line, text) => {
+  const want = subjectStems(text, 3);
+  if (want.length === 0) return true;
+  const s = String(line).normalize('NFC').toLocaleLowerCase('tr').replace(/(?<=[\p{L}\p{N}])['’]\p{L}+/gu, (m) => ' '.repeat(m.length));
+  const words = [...s.matchAll(/[\p{L}\p{N}]+/gu)]; const stem = (w) => [...w[0]].slice(0, 5).join('');
+  return words.some((_, i) => {
+    let n = 0; while (n < want.length && words[i + n] !== undefined && stem(words[i + n]) === want[n]) n++;
+    if (n === 3) return true;
+    if (n < Math.min(2, want.length)) return false;
+    const last = words[i + n - 1]; return /^\s*(?:[,;:()–—]|[.!?]*\s*$)/u.test(s.slice(last.index + last[0].length));
+  });
+};
+export const oldApprovalNote = ({ text, hours }) => `Composer Plus → Assistant: your last answer says that approvals still wait ("onay daha bekliyor" or "onay bekliyor"), and the oldest approval that waits for the user (${JSON.stringify(text)}) has waited ${hours} hours. Put this approval into your next \`onay\` block, or ask the user in one line whether it is still needed and remove the item with todo_list_remove when it is not.`;
+/** The oldest approval that waits for the user when it is older than OLD_APPROVAL_MS at `at`, as `{text, hours}`; else
+ * undefined. Two kinds: an "Onay: …" to-do of owner user (APPROVAL_ITEM; its age starts at `created`) and a to-do of owner
+ * agent whose `waiting.reason` names an approval (APPROVAL_REASON; its age starts at `waiting.since`). */
 const oldApproval = (items, at) => {
   let oldest;
-  for (const i of items) if (i?.owner === 'user' && APPROVAL_ITEM.test(String(i.text ?? '')) && Number.isSafeInteger(i.created) && (oldest === undefined || i.created < oldest.created)) oldest = i;
-  return oldest !== undefined && at - oldest.created > OLD_APPROVAL_MS ? { text: oldest.text, hours: Math.floor((at - oldest.created) / 3600000) } : undefined;
+  for (const i of items) {
+    // ponytail: the age of an agent item is the time of its FIRST wait (todoList.add keeps `since` when only the reason
+    // changes), so an item that waited for a test and now waits for an approval is aged from the first wait. Upgrade:
+    // a `since` that todoList.add resets when the reason changes (not done: it changes the store).
+    const since = i?.owner === 'user' && APPROVAL_ITEM.test(String(i.text ?? '')) ? i.created
+      : i?.owner === 'agent' && APPROVAL_REASON.test(String(i.waiting?.reason ?? '')) ? i.waiting.since : undefined;
+    if (Number.isSafeInteger(since) && (oldest === undefined || since < oldest.since)) oldest = { text: i.text, since };
+  }
+  return oldest !== undefined && at - oldest.since > OLD_APPROVAL_MS ? { text: oldest.text, hours: Math.floor((at - oldest.since) / 3600000) } : undefined;
 };
 /** Whether `reply` has the line "onay daha bekliyor" outside code and quotes (ownText) and no `onay` block of it names
  * approval `old`: the stems of the first two words of its subject (subjectStems), next to each other and in this order. */
@@ -13188,20 +13291,41 @@ export function installAssistantGuards(ctx, assistant, { todos, now = Date.now }
       }
     } else if (event.type === 'turn/end') {
       calls.delete(id); denials.delete(id); limited.delete(id);
-      const items = approvalItems(session);
-      if (items.length > 0) hold(id, event.seq, approvalItemNote(items));
-      // The turn's final reply (its newest not withdrawn answer with text) and the oldest approval item. Most turns stop
-      // at the cheap test: the turn's newest answer has no "daha bekliyor", so no rollback marker is read.
-      const old = todos?.isOn?.() !== false ? oldApproval(todos?.store?.of?.(id) ?? [], now()) : undefined;
-      if (old !== undefined) {
+      // The text of the turn's final reply (its newest not withdrawn answer with text) when the turn's newest answer has
+      // "bekliyor" ("onay bekliyor", "onay daha bekliyor"), else undefined. Most turns stop at this cheap test, so no
+      // rollback marker is read.
+      const waitingReply = () => {
         const events = eventsOf(session); const from = fromOf(session);
         const start = Math.max(from, events.findLastIndex((e) => e.type === 'turn/start'));
         const answers = events.slice(start).filter((e) => e.type === 'assistant/message' && textBlocks(e.data?.message?.content).trim() !== '');
-        if (answers.length > 0 && textBlocks(answers.at(-1).data.message.content).toLocaleLowerCase('tr').includes('daha bekliyor')) {
-          const gone = withdrawn(events.slice(from)); const last = answers.findLast((e) => !gone(e.seq));
-          if (last !== undefined && holdsOldApproval(textBlocks(last.data.message.content), old)) hold(id, event.seq, oldApprovalNote(old));
-        }
+        if (answers.length === 0 || !textBlocks(answers.at(-1).data.message.content).toLocaleLowerCase('tr').includes('bekliyor')) return undefined;
+        const gone = withdrawn(events.slice(from)); const last = answers.findLast((e) => !gone(e.seq));
+        return last === undefined ? undefined : textBlocks(last.data.message.content);
+      };
+      // Error review of 2026-12-05: the approvals that do not fit in the one block wait in the line "N onay daha
+      // bekliyor: …" (outside code and quotes) of the final reply, with the names on that line or in the list right after
+      // it ("- …", "* …", "1. …"; up to the first other line, at most 10 lines; Damon's replies of 2026-12-04 20:05 and
+      // 23:26 and 2026-12-05 07:31). An item that one of these lines names (namesItem) gets no note (review rounds 1-2).
+      let items = approvalItems(session);
+      if (items.length > 0) {
+        // The line tests read ownText (no code, no quotes); the names come from the reply's own line at the same place
+        // (guessText keeps one line per line), so a name in quotes or `code` counts. Empty lines right after the waiting
+        // line do not end its list (review of the merge, P3-3 and P4-4).
+        const said = String(waitingReply() ?? '').normalize('NFC'); const raw = said.split('\n'); const lines = ownText(said).split('\n'); const named = [];
+        lines.forEach((l, i) => {
+          if (!WAITING_LINE.test(l.toLocaleLowerCase('tr'))) return;
+          named.push(raw[i]);
+          let k = i + 1; while (k < raw.length && raw[k].trim() === '') k++;
+          for (const end = k + 10; k < end && k < lines.length && /^\s*(?:[-*]|\d{1,9}\.)\s/u.test(lines[k]); k++) named.push(raw[k]);
+        });
+        items = items.filter((t) => !named.some((l) => namesItem(l, t)));
       }
+      if (items.length > 0) hold(id, event.seq, approvalItemNote(items));
+      // The oldest approval (an item of the user, or an item of the agent that waits for one) behind the final reply's
+      // "onay (daha) bekliyor" line.
+      const old = todos?.isOn?.() !== false ? oldApproval(todos?.store?.of?.(id) ?? [], now()) : undefined;
+      const reply = old === undefined ? undefined : waitingReply();
+      if (reply !== undefined && holdsOldApproval(reply, old)) hold(id, event.seq, oldApprovalNote(old));
       const deploy = deployFollow(session);
       if (deploy !== undefined && deployNoted.get(id) !== deploy) { deployNoted.set(id, deploy); hold(id, event.seq, DEPLOY_FOLLOW_NOTE); }
     }
@@ -13226,7 +13350,7 @@ export function installAssistantGuards(ctx, assistant, { todos, now = Date.now }
     const reports = decision.messages.filter((m) => REPORT_SOURCES.includes(m?.source?.kind) && !reported.has(m.id ?? m)
       && notVerifiedReport(reportText(m.content)));
     for (const m of reports) { reported.add(m.id ?? m); if (reported.size > 200) reported.delete(reported.values().next().value); }
-    if (reports.length > 0) texts.push(NOT_VERIFIED_NOTE);
+    if (reports.length > 0) texts.push(notVerifiedNote(reports.map((m) => notVerifiedPart(reportText(m.content)))));
     // Error review of 2026-12-04 (16:55, 16:58): a report said live-copy-check printed MIXED and Damon replied [quiet]. One
     // note per such report (own set `liveNoted`: a guard against a second note for the same message).
     const behind = decision.messages.filter((m) => REPORT_SOURCES.includes(m?.source?.kind) && !liveNoted.has(m.id ?? m)
@@ -13257,6 +13381,8 @@ export const DELEGATED_SCRIPT = "Run no script outside the repository in this ch
 // Error review of 2026-12-02 (2026-12-01 17:50 and 20:09): an agent sent three edit calls in one step; Auto review denied
 // one and the other two ran, so a test file and index.js were left half changed.
 export const DELEGATED_ONE_CHANGE = `Only one write, edit or apply_patch call runs in one step, and this step already has one. Send the next file change in a new step, after the result of the first. When Auto review denied the first change, stop that step and report the denial and its reason to ${ASSISTANT_NAME}.`;
+/** The same rule for a subagent outside the assistant's tree and the delegated chats (while the Assistant is on). */
+export const ONE_CHANGE = DELEGATED_ONE_CHANGE.replace(ASSISTANT_NAME, 'your parent agent');
 const FILE_CHANGE_TOOLS = new Set(['write', 'edit', 'apply_patch', 'str_replace_editor']);
 const fileChange = (name, args) => FILE_CHANGE_TOOLS.has(name) && !(name === 'str_replace_editor' && args?.command === 'view');
 /** True when the step of call `callId` (its tool/call event: turn and step) has an earlier file change call. dsh runs a
@@ -13412,11 +13538,15 @@ export function installDelegatedGuards(ctx, delegated, taskPrompt = () => false,
     const decision = await next();
     if (decision?.kind !== 'allow' && decision?.kind !== 'ask') return decision;
     const name = exec.name; const session = exec.agent?.session; const args = argsOf(exec.arguments);
-    // One file change call per step (error review of 2026-12-02), in a delegated turn and its subagents.
-    if (fileChange(name, args) && isText(exec.callId) && scopeOf(session)?.kind === 'task') {
+    // One file change call per step (error review of 2026-12-02), in a delegated turn and, while the Assistant is on, in
+    // every subagent (error review of 2026-12-05: a subagent of the assistant chat sent six edits in one step, one of an
+    // automation seven). A subagent outside the assistant's tree and the delegated chats gets ONE_CHANGE, which names no
+    // assistant (review round 1, P2).
+    const own = fileChange(name, args) && isText(exec.callId) ? scopeOf(session) : undefined;
+    if (own !== undefined || (fileChange(name, args) && isText(exec.callId) && session?.header?.origin === 'subagent' && assistantId() !== undefined)) {
       let events; try { events = session?.snapshotEvents?.() ?? []; } catch { events = []; }
       const from = Number.isSafeInteger(session?.inheritedEventCount) && session.inheritedEventCount > 0 ? session.inheritedEventCount : 0;
-      if (secondChange(events, from, exec.callId)) return { kind: 'deny', reason: DELEGATED_ONE_CHANGE };
+      if (secondChange(events, from, exec.callId)) return { kind: 'deny', reason: own === undefined ? ONE_CHANGE : DELEGATED_ONE_CHANGE };
     }
     const raws = filesOf(name, args);
     const watched = DELEGATED_MEMORY_TOOLS.includes(name) || name === 'bash' || name === 'pwsh' || (raws.length > 0 && locks.size > 0);
