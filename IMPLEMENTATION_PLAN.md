@@ -48,11 +48,22 @@ mutants of UI.swift (`node --import data:` hook on `fs.readFileSync`, no file wr
   `chatMenuSheet` (gate `damon` and `assistant-todos`, title `status.title` through `uiStrings`, action
   `showStatus = true`), and `row(...)` (closes the menu, then runs the action; `Label(title, ...)` gives VoiceOver the
   row's title). `showStatus = true` shows only once and `ToolbarTitleMenu` is gone. The StatusSheet sheet check stays.
-- Mutation test, in memory (a `fs.readFileSync` override, no file written): 18 mutants of UI.swift, 18 caught (no label,
-  other label, button only outside Damon, button opens nothing, no Status row, row outside Damon, no `assistant-todos`
-  gate, row opens another sheet, plain "Status" title, row keeps the menu open, row runs no action, row without Label,
-  old title menu back in two places, old Status button back, Status sheet gone, Damon drops the approval, old
-  `damonChat` gate back). The clean file passes.
+- Mutation test of 7135e298, in memory (a `fs.readFileSync` override, no file written): 18 mutants, 18 caught. Review
+  round 1 found 5 more that survived (top bar hidden for Damon, empty menu by `if false`, zero delay, nil approval at
+  the `let approval` variable; plus brittle exact-line regexes). Fixed in the round 1 commit (see below).
+- Round 1 fixes: the … button check is a brace-depth check (a direct item of `.toolbar {`, not in the `if damon` / `else`
+  branch) with the label, so a `.tint` or another toolbar item does not break it; no `.toolbar(…, for: .navigationBar)`
+  or `.navigationBarHidden(` in the view body; the Status row comes after `NavigationStack { List { if let id =
+  c.current {` (icon and default text free); the row delay must be > 0; `let approval = … damon …` is refused too.
+- Mutation test after the fixes, in memory: 24 defect mutants, 24 caught (the 18 above, the 5 survivors of round 1,
+  `.navigationBarHidden(damon)`); 4 harmless edits (other icon, other delay, `.tint` on the button, another toolbar
+  item before it) pass. The clean file passes.
+
+## Review
+- Round 1 (review-guard, separate subagent, on 7135e298): P0 0, P1 0, P2 0, P3 2, P4 4. No Tether defect: the Status
+  sheet still opens from the Damon chat. P3: brittle button regex and the top bar could be hidden; P3: the Status row
+  could be unreachable (`if false`); P4: zero delay; P4: nil approval at the variable; P4: icon and default text pinned;
+  P4: this plan said "18 of 18" without the survivors. All fixed. No new round (no P0/P1/P2; Damon's rule).
 
 ## Last checkpoint
 - Before the first commit (HEAD c7932617 + this change): `node test/tether-status.test.mjs` exit 0;

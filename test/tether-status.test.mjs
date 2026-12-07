@@ -45,15 +45,26 @@ const conv = ui.slice(ui.indexOf('struct ConversationView: View'), ui.indexOf('s
 assert.doesNotMatch(conv, /CardDeck\(/, 'no card deck on the chat screen');
 // The old `damonChat` gate took the approval from the Damon chat's rows (`damonChatShown` is Show the chat's stored key).
 assert.doesNotMatch(conv, /\bdamonChat\b/, 'the Damon chat keeps the Approve button under the reply');
-assert.doesNotMatch(conv, /approval: [^,)\n]*\? nil : approval\b/, 'no chat drops the approval of its rows');
+assert.doesNotMatch(conv, /approval: [^,)\n]*\? nil : approval\b|let approval = [^\n]*\bdamon\b/, 'no chat drops the approval of its rows');
 assert.match(conv, /default: lineRow\(row, findIndex, hits\.count, approval: approval, read: read\)/, 'every chat passes the approval to its rows');
-// Damon chat → Chat menu (…) → Status. The … button is outside the `if damon` toolbar branch, so the Damon chat has it too.
-assert.match(conv, /\} else \{ ToolbarItem\(placement: \.topBarTrailing\) \{ ConnBadge\(\) \} \}\n(?:\s*\/\/.*\n)*\s*ToolbarItem\(placement: \.topBarTrailing\) \{\n\s*Button \{ chatMenu = true \} label: \{ Image\(systemName: "ellipsis\.circle"\) \}\.accessibilityLabel\(Text\("Chat menu"\)\)\n\s*\}/, 'the Chat menu button: in every chat, VoiceOver label "Chat menu"');
+// Damon chat → Chat menu (…) → Status. The … button is a direct item of the top bar, not inside the `if damon { … } else
+// { … }` branch, so the Damon chat has it too; no modifier hides the top bar.
+const bar = conv.slice(conv.indexOf('.toolbar {'), conv.indexOf('.sheet(isPresented: $chatMenu)'));
+const button = bar.search(/Button \{ chatMenu = true \} label: \{[^\n]*\.accessibilityLabel\(Text\("Chat menu"\)\)/);
+// Brace depth before a place (comments and strings left out): `.toolbar { ToolbarItem(…) {` is 2; inside an `if` it is more.
+const depth = (s) => [...s.replace(/\/\/[^\n]*|"(?:[^"\\\n]|\\.)*"/g, '')].reduce((d, ch) => d + (ch === '{') - (ch === '}'), 0);
+assert.ok(button > 0 && depth(bar.slice(0, button)) === 2, 'the Chat menu button: in every chat, VoiceOver label "Chat menu"');
+const body = conv.slice(conv.indexOf('var body: some View {'), conv.indexOf('private func endEdit()'));
+assert.doesNotMatch(body, /\.(?:toolbar|toolbarVisibility)\([^)\n]*for: [^)\n]*\.navigationBar|\.navigationBarHidden\(/, 'no modifier hides the top bar and its … button');
 assert.match(conv, /\.sheet\(isPresented: \$chatMenu\) \{ chatMenuSheet \}/, 'the button opens the Chat menu');
 const menu = conv.slice(conv.indexOf('private var chatMenuSheet: some View'), conv.indexOf('private func row('));
-assert.match(menu, /if damon, c\.plus\.contains\("assistant-todos"\) \{ row\(LocalizedStringKey\(String\(localized: "status\.title", defaultValue: "Status", bundle: uiStrings\)\), "checklist"\) \{ showStatus = true \} \}/, 'the Status sheet: Damon chat Chat menu, in the Mac\'s language');
-// A menu row closes the Chat menu first (a sheet over a sheet would not open); VoiceOver reads the row's title (Status).
-assert.match(conv, /private func row\([^\n]*\{\n\s*Button\(role: role\) \{\n\s*chatMenu = false\n\s*DispatchQueue\.main\.asyncAfter\(deadline: \.now\(\) \+ [\d.]+\) \{ action\(\) \}\n\s*\} label: \{ Label\(title, systemImage: icon\)/, 'a Chat menu row closes the menu, then opens its sheet');
+const rows = menu.search(/NavigationStack \{\s*List \{\s*if let id = c\.current \{/);
+const status = menu.search(/if damon, c\.plus\.contains\("assistant-todos"\) \{ row\(LocalizedStringKey\(String\(localized: "status\.title", defaultValue: "[^"]+", bundle: uiStrings\)\), "[^"]+"\) \{ showStatus = true \} \}/);
+assert.ok(rows > 0 && status > rows, 'the Status sheet: Damon chat Chat menu (a row of the open chat), in the Mac\'s language');
+// A menu row closes the Chat menu first, then runs its action after a delay (a sheet over a sheet would not open);
+// VoiceOver reads the row's title (Status).
+const delay = conv.match(/private func row\([^\n]*\{\n\s*Button\(role: role\) \{\n\s*chatMenu = false\n\s*DispatchQueue\.main\.asyncAfter\(deadline: \.now\(\) \+ ([\d.]+)\) \{ action\(\) \}\n\s*\} label: \{ Label\(title, systemImage: icon\)/);
+assert.ok(delay && Number(delay[1]) > 0, 'a Chat menu row closes the menu, then opens its sheet');
 assert.equal(conv.split('showStatus = true').length - 1, 1, 'Status opens only from the Chat menu');
 assert.doesNotMatch(conv, /ToolbarTitleMenu/, 'the old title menu (and its Status button) is gone');
 assert.match(conv, /\.sheet\(isPresented: \$showStatus\) \{ if let id = c\.current \{ StatusSheet\(sessionId: id\) \} \}/);
