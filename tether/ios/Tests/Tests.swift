@@ -65,6 +65,15 @@ final class CoreTests: XCTestCase {
         XCTAssertTrue(showsLostHint(.connecting, slow: true))
         XCTAssertFalse(showsLostHint(.connected, slow: true))
         XCTAssertTrue(showsLostHint(.reconnecting, slow: false))
+        // the middle tab: Damon only when the Mac has the Assistant route (unknown keeps it, no flicker on open)
+        XCTAssertTrue(Client.assistantTabAvailable(plusKnown: false, plus: []))
+        XCTAssertTrue(Client.assistantTabAvailable(plusKnown: true, plus: ["assistant"]))
+        XCTAssertFalse(Client.assistantTabAvailable(plusKnown: true, plus: []))
+        // the top wait pill only on a live link: while it connects, the screen already says it
+        XCTAssertTrue(waitPillShown(true, .connected))
+        XCTAssertFalse(waitPillShown(true, .connecting))
+        XCTAssertFalse(waitPillShown(true, .reconnecting))
+        XCTAssertFalse(waitPillShown(false, .connected))
         for ok in ["10.0.0.1", "172.16.4.2", "172.31.255.255", "192.168.1.44", "169.254.10.3"] { XCTAssertTrue(isLANv4(ok), ok) }
         for bad in ["8.8.8.8", "172.32.0.1", "192.169.0.1", "127.0.0.1", "0.0.0.0", "10.0.0", "10.0.0.256", "evil.com", "10.0.0.1.nip.io", "::1", " 10.0.0.1", "１0.0.0.1"] {
             XCTAssertFalse(isLANv4(bad), bad)
@@ -280,6 +289,16 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(Attachment.maxBytes, 50 << 20, "dsh 0.2.2's own image limit")
         XCTAssertEqual(try Attachment.load(small).name, "a.txt")
         XCTAssertThrowsError(try Attachment.load(big))
+    }
+
+    /// A long technical message from the Mac becomes a short toast; a corrupt stored session gets one plain sentence.
+    func testToastText() {
+        XCTAssertEqual(toastText("  short message  "), "short message")
+        let corrupt = "stored session \"session-x\" is corrupt: corrupt Zstandard session log; header frame failed validation (raw log: /Users/x/.dsh/sessions/session-x/session.v4.jsonl.zstd)"
+        XCTAssertEqual(toastText(corrupt), String(localized: "A saved chat couldn't be read. Open it again; if it stays broken, tell Damon."))
+        let long = String(repeating: "a", count: 300)
+        XCTAssertEqual(toastText(long).count, 141, "140 characters and the ellipsis")
+        XCTAssertTrue(toastText(long).hasSuffix("…"))
     }
 
     /// Reject with note: the steer goes to the approval's own chat, trimmed and cut to the limit; nothing for an empty
