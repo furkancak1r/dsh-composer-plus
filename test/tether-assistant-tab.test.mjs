@@ -36,7 +36,7 @@ assert.doesNotMatch(body(ui, 'struct SessionsView: View'), /openAssistant/);
 
 // Damon's chat has no Back (2026-11-18): the Mac switch opens the other Mac's Damon chat (`openDamon`: switchMac, then
 // the Damon tab). The other chats keep Back. XCTest: testOpenDamonOnOtherMac. Since 2026-12-07 (f8d235a3) the Main menu
-// (to Sessions) is a right swipe from the left edge and an accessibility action, not a ☰ button. XCTest: `menuSwipe`.
+// (to Sessions) is a right swipe from the left edge and an accessibility action, not a ☰ button. XCTest: testScrollFollow (`menuSwipe`).
 const conv = ui.slice(ui.indexOf('struct ConversationView: View'), ui.indexOf('\n}\n', ui.indexOf('struct ConversationView: View')));
 assert.match(conv, /private var damon: Bool \{ c\.current != nil && c\.current == c\.assistantId \}/);
 assert.match(conv, /\.navigationBarBackButtonHidden\(damon\)/);
