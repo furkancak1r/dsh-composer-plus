@@ -60,6 +60,11 @@ final class CoreTests: XCTestCase {
         XCTAssertEqual(Client.savedRoute(Client.routeValue(.lan)), .lan)
         XCTAssertNil(Client.savedRoute(Client.routeValue(nil)))
         XCTAssertNil(Client.savedRoute("garbage"))
+        // the model chip: the model before its effort, short
+        XCTAssertEqual(shortModel("qwen4-heretic-iq2m · xhigh"), "qwen4-heretic…")
+        XCTAssertEqual(shortModel("gpt-5"), "gpt-5")
+        XCTAssertNil(shortModel(""))
+        XCTAssertNil(shortModel(nil))
         // a hung first connect gets the hint; a fresh one and a live link stay quiet
         XCTAssertFalse(showsLostHint(.connecting, slow: false))
         XCTAssertTrue(showsLostHint(.connecting, slow: true))
@@ -301,6 +306,16 @@ final class CoreTests: XCTestCase {
         XCTAssertTrue(toastText(long).hasSuffix("…"))
     }
 
+    /// The Damon chat's lines are kept for one transcript version: a streaming token redraws the chat without a scan.
+    func testDamonLinesCache() {
+        let cache = DamonLinesCache()
+        let u = Line(kind: .user, text: "selam"), a = Line(kind: .assistant, text: "Merhaba.")
+        XCTAssertEqual(cache.lines([u, a], version: 1, messagesOnly: false, chatShown: true).map(\.text), ["selam", "Merhaba."])
+        XCTAssertEqual(cache.lines([u, a], version: 1, messagesOnly: false, chatShown: false).map(\.text), ["Merhaba."], "the cards only: a new key")
+        XCTAssertEqual(cache.lines([u], version: 1, messagesOnly: false, chatShown: false).map(\.text), ["Merhaba."], "the same version is the same transcript: the kept answer")
+        XCTAssertEqual(cache.lines([u], version: 2, messagesOnly: false, chatShown: false).map(\.text), [], "a new version recomputes")
+    }
+
     /// Reject with note: the steer goes to the approval's own chat, trimmed and cut to the limit; nothing for an empty
     /// note, a question or an approval without a chat.
     @MainActor func testRejectNoteRequest() {
@@ -442,9 +457,14 @@ final class CoreTests: XCTestCase {
         old.becomeFirstResponder(); old.insertText("fix teh"); spin(0.5)
         XCTAssertEqual(c.draft(sid), "fix teh")
         c.setDraft("Fix the login bug", sid); c.draftPushed += 1; spin(1)
-        let new = try XCTUnwrap(field(w))
+        // A busy simulator can take longer than 1 s to make the field and move the focus: wait for it, not a fixed sleep.
+        let deadline = Date().addingTimeInterval(3)
+        var made = field(w)
+        while (made == nil || made === old) && Date() < deadline { spin(0.1); made = field(w) }
+        let new = try XCTUnwrap(made)
         XCTAssertFalse(new === old, "the field is made again")
         XCTAssertEqual(new.text, "Fix the login bug", "the field shows the new text before Send")
+        while !new.isFirstResponder && Date() < deadline { spin(0.1) }
         XCTAssertTrue(new.isFirstResponder, "the keyboard stays open")
         new.resignFirstResponder(); spin(0.3)
     }

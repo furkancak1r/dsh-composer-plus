@@ -69,11 +69,12 @@ assert.match(conv, /func send\(\) \{[^]*?put\(""\); images = \[\]/);
 // and every other app write go through put too; only the first read of the draft writes `text` itself.
 assert.match(conv, /Button \{ put\(p\.text, focus: true\); c\.prediction = nil \}/);
 assert.deepEqual([...conv.matchAll(/(?:\{ |; |^\s*)text (?:=|\+=) /gm)].length, 2, 'text is written only in onAppear and in put');
-// Damon's words: the empty field says Ask Damon and the line under the composer says Damon, not the folder (~/Assistant).
+// Damon's words: the empty field says Ask Damon (the assistant is named Damon, not "Assistant").
 assert.match(conv, /damon \? "Ask Damon" : "Ask DeepSeek"/);
 assert.match(core, /let assistantName = "Damon"\n/, 'the key "Ask Damon" names the fixed assistant name');
 assert.match(conv, /if let p = c\.prediction, [^\n]*, improving == nil \{/, 'no guess row while Improve prompt runs');
-assert.match(conv, /let folder = damon \? assistantName : c\.currentSess\.map/);
+// The line under the composer is gone (Furkan, 2026-12-07): no folder, model or token text stays there.
+assert.doesNotMatch(conv, /statusLine/);
 
 // The RPCs that only the Agents screen used are not allowed now; the chat's goal, preset, permission and command RPCs
 // stay. Each RPC that Tether calls by name is in the allowlist.
