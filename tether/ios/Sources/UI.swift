@@ -598,6 +598,8 @@ struct ConversationView: View {
     @State private var creating = false
     /// The chat's actions sheet (the single … button of the top bar).
     @State private var chatMenu = false
+    /// The Damon chat: cards only (the Mac's default, its chat hidden behind them) or the whole chat (Show the chat).
+    @AppStorage("damonChatShown") private var chatShown = false
     /// The composer's model/permissions/preset/plan/improve sheet.
     @State private var controls = false
     /// The Activity sheet: the bars above the composer that do not show now.
@@ -621,7 +623,6 @@ struct ConversationView: View {
     @AccessibilityFocusState private var replyFocus: UUID?
     /// Finished turns the user opened. A new chat starts with every finished turn folded, as DSH desktop does.
     @State private var openTurns = Set<UUID>()
-    @State private var showUsage = false
     @State private var showChanges = false
     @State private var showIdeas = false
     @State private var showMemory = false
@@ -751,7 +752,8 @@ struct ConversationView: View {
         ScrollViewReader { proxy in
                 // One row list and one search per render: the find tint of each row reads `findIndex`.
                 // Assistant messages only: the assistant chat shows no thinking, tool or turn rows.
-                let lines = damonLines
+                // Card mode (the Mac's default): the chat stays behind the cards; Show the chat brings it back.
+                let lines = damon && !chatShown ? cardModeLines(damonLines) : damonLines
                 let all = chatRows(lines, open: openTurns, running: c.running)
                 // Damon reply cards (Mac assistantReplyCards): this phone's read marks, and Load earlier (`replyPage`): the
                 // cards of the newest 8 replies and every unread card first, 8 older replies per tap. No 40 cap: the chat
@@ -866,7 +868,6 @@ struct ConversationView: View {
                         firstBar
                         if barCount > 1 { activityLine(barCount) }
                         composer
-                        statusLine
                     }.background(.background)
                 }
                 .onChange(of: c.running, initial: true) { turnStart = c.running ? (turnStart ?? .now) : nil }
@@ -905,6 +906,10 @@ struct ConversationView: View {
             List {
                 if let id = c.current {
                     Section {
+                        if damon {
+                            // The Mac's Show the chat / Hide the chat (its stored choice is per browser; here per iPhone).
+                            Toggle(isOn: $chatShown) { Label("Show the chat", systemImage: "bubble.left.and.text.bubble.right").foregroundStyle(.primary) }
+                        }
                         row("Rename", "pencil") { newTitle = c.currentSess?.title ?? ""; renaming = true }
                         row(c.pinned.contains(id) ? "Unpin" : "Pin", "pin") { c.run { try await c.togglePin(id) } }
                         row("Fork", "arrow.triangle.branch") { c.run { try await c.fork(id) } }
@@ -1267,34 +1272,6 @@ struct ConversationView: View {
         }
         .presentationDetents([.medium, .large])
     }
-    /// Under the composer: the folder, and the context warning only when it matters. No model (its chip is above) and
-    /// no token counts (Furkan, 2026-12-07: "token sayısı vs kaldır, orayı da sadeleştir").
-    var statusLine: some View {
-        // live while streaming; the session list's projected figure covers logs whose request/context fell outside the snapshot window
-        let share = contextShare(c.usage, window: c.contextWindow) ?? c.currentSess?.context
-        let hot = contextHot(share)
-        let canCompact = c.commands.contains { $0.name == "compact" } && !c.running
-        // project folder, like the desktop status bar, so the cwd stays visible once the transcript fills up
-        let folder = damon ? assistantName : c.currentSess.map { ($0.cwd as NSString).lastPathComponent } // Damon's folder is ~/Assistant
-        return HStack(spacing: 4) {
-            if let folder, !folder.isEmpty { Text(verbatim: folder).lineLimit(1) }
-            if hot, let share { Text(verbatim: "· \(Int((share * 100).rounded()))%").foregroundStyle(.orange) }
-        }
-        .font(.caption2.monospacedDigit()).foregroundStyle(.tertiary).lineLimit(1).padding(.horizontal).padding(.bottom, 4)
-        .contentShape(Rectangle())
-        .onTapGesture { if hot { showUsage = true } }
-        .accessibilityHint(hot ? "Shows token details" : "")
-        .popover(isPresented: $showUsage) {
-            VStack(alignment: .leading, spacing: 6) {
-                if hot { Text("Context is almost full. Compacting summarizes older turns so the session can continue.").font(.footnote).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true) }
-                if canCompact {
-                    Button { showUsage = false; c.run { try await c.execute("/compact") } } label: { Label("Compact context", systemImage: "arrow.down.right.and.arrow.up.left") }
-                        .buttonStyle(.bordered).controlSize(.small).padding(.top, 2)
-                }
-            }.padding().presentationCompactAdaptation(.popover)
-        }
-    }
-
     var suggestions: [Cmd] {
         guard text.hasPrefix("/"), !text.contains(" ") else { return [] }
         let q = text.dropFirst().lowercased()
@@ -1535,13 +1512,23 @@ struct ConversationView: View {
             NavigationStack {
                 VStack(alignment: .leading, spacing: 14) {
                     HStack(spacing: 10) { ModelMenu(); PermMenu(); PresetMenu(); planButton; Spacer(minLength: 0); improveButton }
+                    // The context warning lives here now (the line under the composer is gone, Furkan 2026-12-07).
+                    if contextIsHot {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Context is almost full. Compacting summarizes older turns so the session can continue.").font(.footnote).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                            if c.commands.contains(where: { $0.name == "compact" }) && !c.running {
+                                Button { controls = false; c.run { try await c.execute("/compact") } } label: { Label("Compact context", systemImage: "arrow.down.right.and.arrow.up.left") }
+                                    .buttonStyle(.bordered).controlSize(.small)
+                            }
+                        }
+                    }
                     Spacer(minLength: 0)
                 }
                 .padding(16)
                 .navigationTitle("Model and tools").navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { controls = false } } }
             }
-            .presentationDetents([.height(180)])
+            .presentationDetents([.height(contextIsHot ? 300 : 180)])
         }
         .sheet(isPresented: $activity) { activitySheet }
     }
@@ -1549,6 +1536,10 @@ struct ConversationView: View {
     private var showContinue: Bool {
         c.plus.contains("continue") && c.continueSeq != nil && !canSend && !c.branching && c.currentSess?.parent == nil
     }
+    /// How full the context is (live usage, else the session list's figure) and whether it is nearly full.
+    private var contextShareNow: Double? { contextShare(c.usage, window: c.contextWindow) ?? c.currentSess?.context }
+    private var contextIsHot: Bool { contextHot(contextShareNow) }
+
     /// The composer's secondary controls in one chip: model, permissions, preset, plan and Improve prompt.
     @ViewBuilder private var controlsChip: some View {
         let plan = planOn(c.currentSess?.plan) || text.range(of: #"^/plan(?=$|\s)"#, options: .regularExpression) != nil
@@ -1556,6 +1547,7 @@ struct ConversationView: View {
             HStack(spacing: 4) {
                 if let m = c.shownModel { Text(verbatim: m) } else { Text("Model") }
                 if plan { Circle().fill(Color.accentColor).frame(width: 5, height: 5) }
+                if contextIsHot { Circle().fill(Color.orange).frame(width: 5, height: 5) }
             }.lineLimit(1)
             .font(.footnote.weight(.medium)).foregroundStyle(plan ? Color.accentColor : Color.secondary)
             .padding(.horizontal, 10).frame(height: 32).frame(maxWidth: 150)
