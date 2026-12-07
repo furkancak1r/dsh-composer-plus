@@ -205,6 +205,15 @@ try {
   // Known limits (the ponytail comment of newsFinding): a miss for a finding text that starts with 0, false hits after a count.
   assert.equal(newsFinding('ORTA: 0 uzunluklu parola kabul ediliyor.'), false, 'known miss');
   for (const t of ['2 KRİTİK yok', 'Toplam 0 ORTA bulgu.', 'KRİTİK seviyede sorun görülmedi']) assert.equal(newsFinding(t), true, `known false hit: ${t}`);
+  // Review round 4: the count stays on its own line (P3-a); bold marks around a count (P3-b); "yok sayılan" in any case
+  // and "yok edilen" do not end a list (P3-1 remainder).
+  for (const t of ['Testler 7/7\nKRİTİK, YÜKSEK ya da TAKILDI bulgu yok.', 'Dal: fix/error-review-20261207\nKRİTİK, YÜKSEK ya da TAKILDI bulgu yok.',
+    'Testler: 52/52\nKRİTİK: 0\nYÜKSEK: 0\nORTA: 0', 'Saat 23:43\n\nKRİTİK, YÜKSEK ya da TAKILDI bulgu yok.']) assert.equal(newsFinding(t), false, `no finding: ${JSON.stringify(t)}`);
+  for (const t of ['2 **ORTA**, KRİTİK yok.', 'Bulgular: **2** ORTA, KRİTİK yok.', 'ORTA: YOK SAYILAN hata kodu loglanmıyor.', 'ORTA: yok edilen kayıt loglanmıyor.',
+    'YÜKSEK: Yok etme izni herkese açık.']) assert.equal(newsFinding(t), true, `a finding: ${t}`);
+  // Known limits of round 4: a word between the count and the level; a negated refusal sentence counts as a refusal.
+  assert.equal(newsFinding('Bulgular: 2 adet ORTA, KRİTİK yok.'), false, 'known miss');
+  for (const t of ['No call was denied by Auto review.', 'Auto review denied no call.']) assert.equal(newsFinding(t), true, `known false hit: ${t}`);
   // P4-D: an item with a finding allows chat_read for its chat; without a finding the plain note still forbids other tools.
   const { assistantNewsNote } = await import('../index.js');
   const plain = { id: 'a', title: 'A', project: 'p', at: 1, kind: 'finished', reply: 'ORTA: x' };

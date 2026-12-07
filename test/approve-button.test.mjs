@@ -417,6 +417,12 @@ for (const s of ['Onaylıyorum: Composer Plus docs/features.json metni bütün d
 assert.match(approveRuleNote('Onaylıyorum: Composer Plus metni tüm dillere çevrilsin.'), /has "tüm dillere"/, 'the note quotes the words');
 assert.match(approveRuleNote('Onaylıyorum: Composer Plus metni tüm diller için güncellensin.'), /has "tüm diller için"/, 'the note quotes "için"');
 assert.equal(approveRuleNote('Onaylıyorum: Composer Plus metni her dilekçe için güncellensin.'), undefined, '"her dilekçe" is no language word');
+// Review round 4 (P3-d): "13 dilde", "on üç dile", "tüm dillerin", "bütün diller ve"; (P4-b) "her dile getirdiği" is no language word.
+for (const s of ['Onaylıyorum: Composer Plus dalın değişiklikleri 13 dilde ve llms metninde elle eklensin (canlı değil).', 'Onaylıyorum: Composer Plus tüm dillerin README dosyalarında düzeltilsin.',
+  'Onaylıyorum: Composer Plus bütün diller ve llms için güncellensin.', 'Onaylıyorum: Composer Plus metni 13 dile çevrilsin.', 'Onaylıyorum: Composer Plus metni on üç dilde güncellensin.',
+  'Onaylıyorum: Composer Plus metni ON ÜÇ DILE çevrilsin.']) assert.match(approveRuleNote(s) ?? '', LANG_NOTE, `all languages: ${s}`);
+for (const s of ['Onaylıyorum: Composer Plus metni, Furkan\'ın her dile getirdiği istekle güncellensin.', 'Onaylıyorum: Composer Plus 113 dilde değil, yalnız tr metni güncellensin.',
+  'Onaylıyorum: Composer Plus metni 2.13 dilde güncellensin.']) assert.equal(approveRuleNote(s), undefined, `no language note: ${s}`);
 for (const s of ['Onaylıyorum: Composer Plus docs/features.json metni güncellensin (canlı değil).', 'Onaylıyorum: Composer Plus bütün dillerde (en, zh, tr, es, pt-BR, fr, de, ru, ja, ko, id, vi, hi) güncellensin.', 'Onaylıyorum: Composer Plus BÜTÜN DILLERDE (EN, ZH, TR, ES, PT-BR, FR, DE, RU, JA, KO, ID, VI, HI) güncellensin.',
   'Onaylıyorum: Prosogutma sitesi bütün dillerde güncellensin (canlı değil).']) assert.equal(approveRuleNote(s), undefined, `no language note: ${s}`);
 assert.deepEqual(Object.keys((await import('../index.js')).OUTAGE_NOTES), (await import('../scripts/build-docs.mjs')).DOC_LANGUAGES, 'the note names the languages of the docs');

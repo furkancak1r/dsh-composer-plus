@@ -44,9 +44,11 @@ assert.doesNotMatch(note, /when a task that the user asked for is done/, 'a fini
 // that the user asked for is done) and does not ask for `[quiet]`.
 {
   const off = assistantNewsNote([{ id: 'a', title: 'T', project: 'p', at: 1, kind: 'finished', task: true }], 10, { cards: false });
-  assert.match(off, /Write to the user only when the user must act, when a task that the user asked for is done, when a task failed or is blocked, or when a live system has an error or a risk/);
+  assert.match(off, /Write to the user only when the user must act, when a task that the user asked for is done, when a task failed or is blocked, when a live system has an error or a risk, or when the news has a security finding or an Auto review refusal: one short line per topic/);
   assert.doesNotMatch(off, /\[quiet\]|cards of the status panel/, 'panel off: no [quiet], no cards');
 }
+// Review round 4 (P3-c): with the status panel off, the News rule of the prompt names a finding or a refusal too.
+assert.match(ASSISTANT_SECTION.split('\n').find((l) => l.startsWith('- News rule')), /Else write to the user only when [^.]*, when a live system has an error or a risk, or when the news has a security finding or an Auto review refusal\./);
 assert.doesNotMatch(note, /a few lines|Tell the user each line/, 'no reply per news line');
 assert.ok(note.indexOf('"New"') < note.indexOf('"Mid"'), 'newest first');
 assert.match(note, /"New" \(project "q", chat b\): waits for your approval/);

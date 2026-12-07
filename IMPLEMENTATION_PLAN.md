@@ -51,6 +51,17 @@ Scope note of the lead: docs/features.json, README files and llms*.txt are not c
 - G1 review round 3: the full current after_review line counts at any place in a message (as mergeGate's
   text.includes); the line-start rule stays only for MERGE_KEEP_START of the old versions. A "none" message never counts.
 - G3 review round 3: "tüm/bütün diller için" and "her dile" get the note too.
+- Review round 4 (lead, on 139f8d7d): no P1 and no P2. Its P3/P4 findings are fixed in the next commit, and no further
+  review round follows (Damon's small-findings rule: a round without P1/P2 needs only its P3/P4 fixes and the tests).
+  - G4: the count lookbehind is `[1-9]\p{N}{0,5}\**[ \t]{1,3}\**` (the reviewer's fix: one line only, bold marks
+    allowed), so a count on the line before ("Testler 7/7\nKRİTİK, … bulgu yok.") does not keep a level. "yok" does not
+    end a list before "say", "ed", "etm" or "ett" in lower or upper case. Known limits (tests and ponytail comment):
+    "Bulgular: 2 adet ORTA, KRİTİK yok." is a miss; "No call was denied by Auto review." and "Auto review denied no
+    call." are false hits.
+  - Panel off: the news note's `cards: false` text and the ASSISTANT_SECTION News rule "Else …" list end with "or when
+    the news has a security finding or an Auto review refusal" (open step 13).
+  - G3: "13 dilde/dile", "on üç dilde/dile" (not after "." or ","), "tüm/bütün dillerin", "tüm/bütün diller ve"; "her
+    dile getir…" gets no note.
 - Diff of code and tests against main after the review fixes: 156 insertions, 18 deletions (7 files). The lead asked for
   the review fixes, so the cap of about 150 lines is passed by a few lines. After review round 2 (index.js and test/
   only): 196 insertions, 18 deletions (6 files); most of the growth is test rows that the lead asked for.
@@ -103,11 +114,23 @@ Scope note of the lead: docs/features.json, README files and llms*.txt are not c
   `node test/live-copy-check.test.mjs`, `node scripts/build-locales.mjs --check`, `node scripts/build-docs.mjs --check`
   (15 files), `git diff --check`. `node test/assistant-task-guards.test.mjs` and the full `npm test` fail only at "items
   4 and 10" (one FAIL line, open step 1); every `npm test` step before it passed, and steps 179 and 180 ran by hand.
+- Review round 4 (lead, on 139f8d7d): no P1, no P2; P3-a, P3-b, the P3-1 remainder ("YOK SAYILAN", "yok edilen"),
+  P3-c, P3-d, P4-a and P4-b are fixed in the next commit, each with test rows; the old rows stay.
+- Red proof before the code change (new rows on 139f8d7d code): newsFinding gave true for the 4 new "no finding" rows
+  and false for the 5 new "finding" rows; approveRuleNote gave no note for the 6 new G3 rows and a note for "her dile
+  getirdiği"; assistant-bot failed at the panel-off close text.
+- Time (node, this Mac) after round 4: "ORTA, " × 70000 (420000 characters) 13.2 ms; "**2** ORTA, " × 40000 0.4 ms;
+  "ORTA yok say " × 40000 1.5 ms.
+- After the round 4 fixes, pass: the same list as round 3 (assistant, assistant-pending-ask, assistant-bot,
+  approve-button, assistant-todos, requested-task-result, assistant-branch-chat, ui-lag, live-copy-check,
+  build-locales --check, build-docs --check (15 files), `git diff --check`). assistant-task-guards fails only at
+  "items 4 and 10" (one FAIL line, open step 1).
 
 ## Last checkpoint
 - Commit edf1db99397d726eb2dd22ebe20db850348f2c66 (code, tests, tether/FEATURES.md note); review fixes in
-  ce6193870efaf05a4c7a37a1cf8764364f8ebd71; round 2 fixes in 0d04a23e5d77767817c36e6ac9a6789b092b512d; the round 3
-  fixes are in the commit after 0d04a23e (this text is in it).
+  ce6193870efaf05a4c7a37a1cf8764364f8ebd71; round 2 fixes in 0d04a23e5d77767817c36e6ac9a6789b092b512d; round 3 fixes in
+  139f8d7dd119ff8776713f2f7b8020105f24244f; the round 4 fixes are in the commit after 139f8d7d (this text is in it).
+  Round 4 had no P1/P2, so no further review round follows; the branch waits for the lead (open docs steps 1 to 13).
 - Last passing test command: `node test/assistant-pending-ask.test.mjs` (and the list in Checks).
 
 ## Open steps (docs; not done in this branch by the lead's scope note)
@@ -128,9 +151,9 @@ In docs/features.json, write each inner quote mark as \". Then run `npm run buil
    README.<id>.md: after "It checks only the text of that one message, not earlier messages to the same chat." add
    `Exception: chat_send with merge_main "none" to a chat whose task asked for the merge after review is refused, unless the text has the line "The user withdrew the merge into main." or "The merge into main is already done."` (translated in each README.<id>.md).
 6. Feature `approveButton`, `llms`: after `each live copy update also gets a release)` insert
-   `, or names Composer Plus and has "bütün dillerde", "tüm dillerde", "bütün dillere", "tüm dillere", "bütün diller için", "tüm diller için", "her dilde", "her dile" (also with a suffix, "tüm dillerdeki", "her dildeki", and any spaces between the words) or "all languages" (any case, ı folded to i) without each of the 13 language codes (en, zh, tr, es, pt-BR, fr, de, ru, ja, ko, id, vi, hi: the keys of OUTAGE_NOTES, equal to DOC_LANGUAGES); the note asks for each language by its name and code, for example "Almanca (de)" (error review of 2026-12-07: Auto review checks each language by name)`.
+   `, or names Composer Plus and has "bütün dillerde", "tüm dillerde", "bütün dillere", "tüm dillere", "bütün/tüm dillerin", "bütün diller için", "tüm diller için", "bütün/tüm diller ve", "13 dilde", "13 dile", "on üç dilde/dile", "her dilde", "her dile" (not "her dile getir…") (also with a suffix, "tüm dillerdeki", "her dildeki", and any spaces between the words) or "all languages" (any case, ı folded to i) without each of the 13 language codes (en, zh, tr, es, pt-BR, fr, de, ru, ja, ko, id, vi, hi: the keys of OUTAGE_NOTES, equal to DOC_LANGUAGES); the note asks for each language by its name and code, for example "Almanca (de)" (error review of 2026-12-07: Auto review checks each language by name)`.
 7. Feature `assistantNotify`, `llms`: after `without such an item the note is unchanged` insert
-   `; when the full last reply of a shown finished item (not the cut line) has an upper-case finding level ORTA, YÜKSEK or KRİTİK (also YUKSEK, KRITIK) at any place, or "Auto review denied", "Auto review refused", "Auto review rejected", "denied/refused/rejected by Auto review" or "Auto review … reddetti/reddedildi" (a whole word), the note ends with ASSISTANT_NEWS_FINDING ("This news has a security finding or an Auto review refusal: do not reply with only [quiet]. Write one short line with the finding or the refusal and its reason."), after ASSISTANT_NEWS_APPROVAL when both apply, and allows chat_read for that chat; a list of only level words (also DÜŞÜK, DUSUK and TAKILDI) followed by "yok" (not "yok say…"), "bulunmadı", "bulunamadı" or the count 0 (not "0.0", "0,5" or "0-day") does not count ("KRİTİK, YÜKSEK ya da TAKILDI bulgu yok", "KRİTİK/YÜKSEK bulgu yok", "**KRİTİK:** 0", "| KRİTİK | 0 |"), except after a count ("2 ORTA, KRİTİK yok" counts) (error review of 2026-12-07)`.
+   `; when the full last reply of a shown finished item (not the cut line) has an upper-case finding level ORTA, YÜKSEK or KRİTİK (also YUKSEK, KRITIK) at any place, or "Auto review denied", "Auto review refused", "Auto review rejected", "denied/refused/rejected by Auto review" or "Auto review … reddetti/reddedildi" (a whole word), the note ends with ASSISTANT_NEWS_FINDING ("This news has a security finding or an Auto review refusal: do not reply with only [quiet]. Write one short line with the finding or the refusal and its reason."), after ASSISTANT_NEWS_APPROVAL when both apply, and allows chat_read for that chat; a list of only level words (also DÜŞÜK, DUSUK and TAKILDI) followed by "yok" (not "yok say…", "yok ed…", "yok etm…" or "yok ett…", any case), "bulunmadı", "bulunamadı" or the count 0 (not "0.0", "0,5" or "0-day") does not count ("KRİTİK, YÜKSEK ya da TAKILDI bulgu yok", "KRİTİK/YÜKSEK bulgu yok", "**KRİTİK:** 0", "| KRİTİK | 0 |"), except after a count on the same line ("2 ORTA, KRİTİK yok" and "**2** ORTA, KRİTİK yok" count) (error review of 2026-12-07)`.
 8. Feature `assistant`, `how`, all 13 languages: the sentence about Damon's subagent prompts says they need "the seven
    task lines (the third without "run no script from there") and a line that keeps grep and glob to a subfolder in the
    assistant folder and the memory vault". In `how.en` it becomes
@@ -157,6 +180,19 @@ In docs/features.json, write each inner quote mark as \". Then run `npm run buil
     exception. Replace `to reply with only [quiet] unless the news brings a new approval (with its onay block) or a new error or risk on a live system,`
     with `to reply with only [quiet] unless the news brings a new approval (with its onay block), a new error or risk on a live system, or a security finding or an Auto review refusal,`.
     README.md (lines generated from `how.en`) changes only through `npm run build:readme` after steps 9 and 10.
+13. Review round 4 (P3-c): with the status panel off, the news note's `cards: false` text and the ASSISTANT_SECTION
+    News rule ("Else write to the user only when …") now end their lists with "…, when a live system has an error or a
+    risk, or when the news has a security finding or an Auto review refusal".
+    - Feature `assistantNotify`, `how`, all 13 languages: in `how.en`, replace
+      `While the status panel is off, it writes one short line per topic when you must act, when a task that you asked for is done, fails or is blocked, or when a live system has an error or a risk.`
+      with `While the status panel is off, it writes one short line per topic when you must act, when a task that you asked for is done, fails or is blocked, when a live system has an error or a risk, or when the news has a security finding or an Auto review refusal.`,
+      and the same text, translated, in the 12 other languages.
+    - Feature `assistantNotify`, `llms`: replace
+      `the note keeps the earlier rule: one short line per topic when the user must act, when a task that the user asked for is done, failed or is blocked, or when a live system has an error or a risk, else nothing in the chat`
+      with `the note keeps the earlier rule: one short line per topic when the user must act, when a task that the user asked for is done, failed or is blocked, when a live system has an error or a risk, or when the news has a security finding or an Auto review refusal, else nothing in the chat`.
+    - Feature `assistant`, `llms`: replace
+      `(write to the user only when a task that the user asked for is done, the user must do a step, a task failed or is blocked, or a live system has an error or a risk;`
+      with `(write to the user only when a task that the user asked for is done, the user must do a step, a task failed or is blocked, a live system has an error or a risk, or the news has a security finding or an Auto review refusal;`.
 
 ## Not verified
 - The session evidence of the lead (merge_main event, approval and refusal seqs): the session logs are not read.
