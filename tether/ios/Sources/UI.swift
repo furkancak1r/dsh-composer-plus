@@ -2833,7 +2833,8 @@ struct AssistantTab: View {
     private func open() {
         guard c.tab == .assistant, c.state == .connected, c.plus.contains("assistant") else { return }
         failed = nil
-        c.run {
+        // The tab shows its own "Opening Damon…" spinner: no second "Waiting for your Mac…" pill at the top (Furkan, 2026-12-07).
+        c.run(waits: false) {
             do { try await c.openAssistant() } catch is CancellationError {} catch { failed = userText(error) }
         }
     }
