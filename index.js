@@ -2568,7 +2568,7 @@ export function apply(ctx, config) {
   // The news note follows the status panel's switch (its cards show the news while it is on).
   let todos;
   installAssistantBot(ctx, home, assistant, { outage, run: (id) => ended.get(id), panel: () => todos?.isOn?.() !== false });
-  installReplyImage(ctx, assistant);
+  installReplyImage(ctx);
   todos = installAssistantTodos(ctx, home, assistant, { outage });
   installAssistantGuards(ctx, assistant, { todos });
   installAssistantMorning(ctx, home, assistant, { todos });
@@ -11878,8 +11878,8 @@ export async function readReplyImage(path, cwd, max = REPLY_IMAGE_MAX) {
     return type === undefined || type !== named ? no(415, 'not an image') : { bytes, type };
   } catch { return gone; } finally { await file?.close().catch(() => {}); }
 }
-/** GET ?sessionId=&seq=&i=: image `i` of the assistant chat's reply `seq` (Tether's reply cards, `reply-image` in PLUS). */
-export function installReplyImage(ctx, assistant) {
+/** GET ?sessionId=&seq=&i=: image `i` of a chat's reply `seq` (Tether's reply rows and cards, `reply-image` in PLUS). */
+export function installReplyImage(ctx) {
   // Two file reads at a time: each holds up to 20 MiB in the Host (security review 3: 16 parallel reads peaked at 740 MiB).
   const reading = slots(2);
   ctx.connection.fetch.register({
@@ -11889,8 +11889,6 @@ export function installReplyImage(ctx, assistant) {
       const q = new URL(request.url).searchParams;
       const sessionId = q.get('sessionId'); const seq = q.get('seq'); const at = q.get('i');
       if (!isText(sessionId) || !/^\d{1,15}$/.test(seq ?? '') || !/^\d{1,3}$/.test(at ?? '')) return no(400, 'bad request');
-      await assistant.ready;
-      if (!assistant.isOn() || sessionId !== assistant.id()) return no(404, 'not found');
       let events; let cwd; let from;
       try {
         const o = await ctx.sessionQuery.observeSession(sessionId, { signal: request.signal, projectionMode: 'none' });
