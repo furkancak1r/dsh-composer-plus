@@ -536,11 +536,20 @@ try {
       assert.ok(warnings.some((t) => /start-up cleanup: Turn rollback stores: the open chats are unknown/.test(t)), warnings.join('\n'));
       for (const k of Object.keys(s)) assert.ok(existsSync(s[k]), `open chats unknown: the ${k} store stays`);
       warnings.length = 0;
-      boot({ list: () => [{ id: 'chat-open' }] }).ready();
+      // A chat that Resume after restart continues: resume.json lists it at the load; its wake() empties the file before
+      // the sweep, and the chat is not live yet. Its store stays.
+      s.resumed = storeAt(rollbackOf(home), 'chat-resumed.git', 15);
+      const resumeFile = join(home, 'storages', 'dsh-composer-plus', 'resume.json');
+      writeFileSync(resumeFile, JSON.stringify({ on: true, sessions: [{ id: 'chat-resumed', at: 1 }] }));
+      const second = boot({ list: () => [{ id: 'chat-open' }] });
+      await tick(50);
+      writeFileSync(resumeFile, JSON.stringify({ on: true, sessions: [] }));
+      second.ready();
       await until(() => warnings.some((t) => /start-up cleanup removed/.test(t)), 'the second cleanup');
       assert.deepEqual(warnings.filter((t) => /start-up cleanup|agents broke/.test(t)), ['dsh-composer-plus: start-up cleanup removed 0 dead host files and 1 old Turn rollback stores']);
       assert.equal(existsSync(s.old), false);
       assert.ok(existsSync(s.open) && existsSync(s.assistant), 'the open chat\'s and the assistant chat\'s stores stay');
+      assert.ok(existsSync(s.resumed), 'the store of a chat that Resume after restart continues stays');
     }
   }
   console.log('turn-rollback: ok');

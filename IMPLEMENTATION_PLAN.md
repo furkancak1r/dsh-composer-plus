@@ -43,8 +43,18 @@ When Composer Plus loads, once and in the background, it removes:
 ## Last checkpoint
 - Tests (test/turn-rollback.test.mjs part 5) were red before the code (missing export), green after.
 - Code: index.js `STORE_MAX_AGE_MS`, `snapshotStore().sweep`, `startupCleanup`, `installStartupCleanup` (called last in
-  apply()). Last passing test command: `npm test` (exit 0, 2026-12-07).
-- Open: separate review, merge of origin/main, branch push, CI, main merge, main push, main CI.
+  apply()). Commit 42c13898.
+- Review round 1 (review-guard subagent on 42c13898): 1 P2, 1 P3, 2 P4, no P0/P1.
+  - P2 fixed: resume.json is read at the load, not at the sweep (Resume after restart's wake() empties it at the ready
+    signal, before its chats are live). New test: a chat listed at the load keeps its 15-day store after the file is
+    emptied. Red before the fix, green after.
+  - P4 fixed: `ponytail:` notes for the chatView race and for a reused pid of a stale host file.
+  - P3 not fixed (owner scope): the task forbids edits of docs/features.json, the READMEs and llms, and no check needs
+    them. Proposed text for the owner (README.md, Turn rollback privacy line, after "…until new messages)."): "At a start,
+    Composer Plus also removes the store of a chat that is not open when nothing wrote to it for 14 days." FAQ "Chat and
+    files is greyed out", added reason: "or nothing wrote to the chat's store for 14 days, so a start removed it". Both in
+    the 13 languages and the llms entry, then `npm run build:readme`.
+- Open: full tests, commit, review round 2, merge of origin/main, branch push, CI, main merge, main push, main CI.
 
 # Error review of 2026-12-01 (branch fix/error-review-20261201, base origin/main aaa76aad)
 

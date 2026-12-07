@@ -2098,7 +2098,8 @@ export function snapshotStore({ subprocess, dir, timeoutMs = SNAPSHOT_TIMEOUT_MS
      * that keep their store; it is asked again before each removal, and a store with a queued task stays. When `open()`
      * fails, the sweep stops. Answers the count removed.
      * ponytail: a snapshot that starts between that check and the rename (an old chat opened in that moment) can fail
-     * once, logged; the next message makes a new store. */
+     * once, logged; the next message makes a new store. Changes → This chat (chatView, outside the queue) of an old chat
+     * opened during the sweep can fail once too; it answers "no snapshot" when asked again. */
     sweep: async (maxAgeMs, open, log = () => {}, now = Date.now()) => {
       const real = await realDir(dir);
       if (real === undefined) return 0;
@@ -2141,6 +2142,8 @@ export async function startupCleanup({ home, store, open, log = () => {}, now = 
     for (const name of real === undefined ? [] : await readdir(real)) {
       const pid = Number(/^host-(\d+)\.json$/.exec(name)?.[1]);
       if (!Number.isSafeInteger(pid) || pid <= 0 || pid === process.pid) continue;
+      // ponytail: a stale file whose pid another program reuses stays, and no store goes while that program runs. Upgrade:
+      // compare the file's `at` with the process start time.
       if (!pidGone(pid)) { other ??= pid; continue; }
       try { if ((await lstat(join(real, name))).isFile()) { await rm(join(real, name)); hosts += 1; } } catch (error) { log(`start-up cleanup: ${name}: ${error?.message ?? error}`); }
     }
@@ -2156,14 +2159,15 @@ export async function startupCleanup({ home, store, open, log = () => {}, now = 
  * chats, the chats that Resume after restart continues and the assistant chat keep their stores. */
 function installStartupCleanup(ctx, home, store, assistant) {
   const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
+  // Read at the load: Resume after restart's wake() empties the file at dsh's ready signal, before its chats are live.
+  const resumed = resumeStore(join(home, 'storages', 'dsh-composer-plus', 'resume.json')).read();
   const open = async () => {
     const agents = get('agents');
     // Unknown open chats (no agents list): the sweep stops.
     const live = typeof agents?.list === 'function' ? agents.list() : typeof agents?.roots === 'function' ? agents.roots() : undefined;
     if (!Array.isArray(live)) throw new Error('the open chats are unknown');
-    const resume = await resumeStore(join(home, 'storages', 'dsh-composer-plus', 'resume.json')).read();
     await assistant.ready.catch(() => {});
-    return [...live.map((a) => a?.id), ...resume.sessions.map((s) => s.id), assistant.id()];
+    return [...live.map((a) => a?.id), ...(await resumed).sessions.map((s) => s.id), assistant.id()];
   };
   ctx.effect?.(() => {
     let done = false;
