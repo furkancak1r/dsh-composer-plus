@@ -16,6 +16,7 @@ const root = body(ui, 'TabView(selection: $c.tab)');
 assert.deepEqual([...root.matchAll(/\.tag\(Client\.Tab\.(\w+)\)/g)].map((m) => m[1]), ['sessions', 'assistant', 'settings']);
 assert.match(root, /SessionsView\(\)\.tabItem \{ Label\("Sessions"[^\n]*\.tag\(Client\.Tab\.sessions\)\n\s*Group \{\s*if damonTab \{ AssistantTab\(\) \} else \{ QuickChatTab\(\) \}\s*\}\s*\.tabItem \{ Label\(damonTab \? assistantName : String\(localized: "Quick chat"\)[^\n]*\n[^\n]*\.tag\(Client\.Tab\.assistant\)\n\s*SettingsView\(\)\.tabItem \{ Label\("Settings"[^\n]*\.tag\(Client\.Tab\.settings\)/);
 assert.match(ui, /let damonTab = c\.assistantTab\n/);
+assert.match(core, /var assistantTab: Bool \{ Self\.assistantTabAvailable\(plusKnown: plusKnown, plus: plus\) \}/);
 assert.match(core, /nonisolated static func assistantTabAvailable\(plusKnown: Bool, plus: Set<String>\) -> Bool \{ !plusKnown \|\| plus\.contains\("assistant"\) \}/);
 assert.doesNotMatch(ui, /AgentsView|Label\("Agents"|navigationTitle\("Agents"\)/, 'no Agents tab or screen');
 // Tether opens on the Assistant: at each start and after each pairing. The tab is not saved, so no old saved value (the

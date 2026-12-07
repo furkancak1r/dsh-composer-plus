@@ -282,6 +282,15 @@ test/tether-assistant-tab.test.mjs, test/tether-notify-per-mac.test.mjs, IMPLEME
   check passed (15 files)"), `git diff --check` exit 0. tether/FEATURES.md not changed (no repo check needs it).
 - Open steps: separate review-guard round, hand merge of origin/main if it moved, tests, branch push, branch CI, main
   merge (main checkout must be clean), main push, main CI.
+- Review round 1 (review-guard, separate subagent, on f0076b43): no P0/P1/P2. P3: the 2026-12-03 heading below was
+  deleted by this commit (put back); P3: tether/FEATURES.md `assistant` row and a UI.swift doc comment still name the ☰
+  button (outside this branch's allowed paths: reported to Damon, no change here); P3: the Damon chat reaches Sessions
+  only by the edge swipe and the VoiceOver action (owner's choice, behavior kept, not a test defect); P4: the test now
+  also checks that `assistantTab` calls `assistantTabAvailable` (fixed).
+- After the round 1 fixes: both tests exit 0, `npm test` exit 0, `node scripts/build-docs.mjs --check` exit 0,
+  `git diff --check` exit 0. No new review round (only P3/P4 and plan changes).
+
+# Error review of 2026-12-03: guess words, live-name task line, old approvals (branch fix/error-review-20261203, base origin/main dfe526df)
 
 - Source: the daily error review (Furkan's automation, request of 2026-11-11), run of 2026-12-03; task from Damon.
   Scope: local commits only. No push, no merge into main, no live copy, no Tether code. No memory_remember.
