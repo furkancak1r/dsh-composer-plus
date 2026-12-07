@@ -154,7 +154,7 @@ rmSync(root, { recursive: true, force: true });
 // The handler pushes Turn finished only when quietTurn says the turn has something to say (apply() builds the real gateway,
 // so the gate is read from the source: the push line and the quiet value that it reads).
 const host = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
-assert.match(host, /const words = pushWords\(events, run\?\.from\);\s*if \(words !== undefined\) mobile\?\.push\('Turn finished', words, agent\.id\);/, 'the Host pushes the words of pushWords (test/tether-push-words.test.mjs)');
+assert.match(host, /const words = pushWords\(events, run\?\.from\);[\s\S]*?if \(words\) mobile\?\.push\('Turn finished', words, agent\.id\);/, 'the Host pushes the words of pushWords (test/tether-push-words.test.mjs); an empty text pushes nothing');
 assert.equal(host.match(/mobile\?\.push\('Turn finished'/g)?.length, 1, 'one Turn finished push in the Host');
 
 // 3b. The status panel: a task whose last reply is only `[quiet]` shows no result line; a real reply shows its first line.

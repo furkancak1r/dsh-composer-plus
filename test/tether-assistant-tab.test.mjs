@@ -10,9 +10,14 @@ const body = (src, head) => { const i = src.indexOf(head); assert.ok(i >= 0, `so
 
 // The tab bar: Sessions, Damon (the assistant, in the slot of the old Agents tab), Settings, in this order. No Agents tab
 // or screen. The assistant's tab has its fixed name (`assistantName`, the Host's ASSISTANT_NAME: test/tether-approve.test.mjs).
+// Since 2026-12-07 the middle tab is Quick chat when the Mac on screen has no `assistant` route (Assistant off, or an
+// older Composer Plus); unknown routes keep Damon (`assistantTabAvailable`, XCTest in testLANOnly).
 const root = body(ui, 'TabView(selection: $c.tab)');
-const order = [...root.matchAll(/(\w+)\(\)\.tabItem \{ Label\(("\w+"|assistantName)[^\n]*\.tag\(Client\.Tab\.(\w+)\)/g)].map((m) => m.slice(1));
-assert.deepEqual(order, [['SessionsView', '"Sessions"', 'sessions'], ['AssistantTab', 'assistantName', 'assistant'], ['SettingsView', '"Settings"', 'settings']]);
+assert.deepEqual([...root.matchAll(/\.tag\(Client\.Tab\.(\w+)\)/g)].map((m) => m[1]), ['sessions', 'assistant', 'settings']);
+assert.match(root, /SessionsView\(\)\.tabItem \{ Label\("Sessions"[^\n]*\.tag\(Client\.Tab\.sessions\)\n\s*Group \{\s*if damonTab \{ AssistantTab\(\) \} else \{ QuickChatTab\(\) \}\s*\}\s*\.tabItem \{ Label\(damonTab \? assistantName : String\(localized: "Quick chat"\)[^\n]*\n[^\n]*\.tag\(Client\.Tab\.assistant\)\n\s*SettingsView\(\)\.tabItem \{ Label\("Settings"[^\n]*\.tag\(Client\.Tab\.settings\)/);
+assert.match(ui, /let damonTab = c\.assistantTab\n/);
+assert.match(core, /var assistantTab: Bool \{ Self\.assistantTabAvailable\(plusKnown: plusKnown, plus: plus\) \}/);
+assert.match(core, /nonisolated static func assistantTabAvailable\(plusKnown: Bool, plus: Set<String>\) -> Bool \{ !plusKnown \|\| plus\.contains\("assistant"\) \}/);
 assert.doesNotMatch(ui, /AgentsView|Label\("Agents"|navigationTitle\("Agents"\)/, 'no Agents tab or screen');
 // Tether opens on the Assistant: at each start and after each pairing. The tab is not saved, so no old saved value (the
 // Agents tab) can open a removed screen.
@@ -34,12 +39,17 @@ assert.deepEqual(PLUS.get('assistant'), ['GET']);
 // The Sessions toolbar has no Assistant button now: the tab is the way in.
 assert.doesNotMatch(body(ui, 'struct SessionsView: View'), /openAssistant/);
 
-// Damon's chat has no Back (2026-11-18): Main menu (☰) goes to Sessions, and the Mac switch next to it opens the
+// Damon's chat has no Back (2026-11-18): Main menu goes to Sessions, and the Mac switch at the top left opens the
 // other Mac's Damon chat (`openDamon`: switchMac, then the Damon tab). The other chats keep Back. XCTest: testOpenDamonOnOtherMac.
+// Since 2026-12-07 Main menu is a right swipe from the left edge (`menuSwipe`, XCTest in testScrollFollow) and a VoiceOver
+// action, both only in the Damon chat; the ☰ button is gone.
 const conv = ui.slice(ui.indexOf('struct ConversationView: View'), ui.indexOf('\n}\n', ui.indexOf('struct ConversationView: View')));
 assert.match(conv, /private var damon: Bool \{ c\.current != nil && c\.current == c\.assistantId \}/);
 assert.match(conv, /\.navigationBarBackButtonHidden\(damon\)/);
-assert.match(conv, /if damon \{\s*ToolbarItemGroup\(placement: \.topBarLeading\) \{\s*Button \{ c\.path = \[\] \} label: \{ Image\(systemName: "line\.3\.horizontal"\) \}\.accessibilityLabel\("Main menu"\)\s*MacPicker\(damon: true\)/);
+assert.match(conv, /if damon \{\s*ToolbarItemGroup\(placement: \.topBarLeading\) \{\s*(?:\/\/[^\n]*\n\s*)*MacPicker\(damon: true\)\s*\}/);
+assert.match(conv, /\.simultaneousGesture\(menuSwipeGesture\)\n\s*\.accessibilityAction\(named: Text\("Main menu"\)\) \{ if damon \{ c\.path = \[\] \} \}/);
+assert.match(conv, /DragGesture\(minimumDistance: 20\)\.onEnded \{ v in\s*if damon, menuSwipe\(start: v\.startLocation, translation: v\.translation\) \{ c\.path = \[\] \}/);
+assert.match(ui, /func menuSwipe\(start: CGPoint, translation: CGSize\) -> Bool \{\s*start\.x < 24 && translation\.width > 60 && translation\.width > abs\(translation\.height\) \* 1\.5\s*\}/);
 assert.match(tab, /MacPicker\(damon: true\)/, 'the Damon tab (Not connected, Assistant off) switches Macs the same way');
 assert.match(ui, /private func pick\(_ fp: String\) \{ if damon \{ c\.openDamon\(on: fp\) \} else \{ c\.switchMac\(fp\) \} \}/);
 assert.match(body(core, 'func openDamon('), /guard fp != activeFp, pairings\.contains\(where: \{ \$0\.fp == fp \}\) else \{ return \}\s*switchMac\(fp\)\s*tab = \.assistant/);

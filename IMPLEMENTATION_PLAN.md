@@ -291,6 +291,71 @@ tether/FEATURES.md (only a difference note), IMPLEMENTATION_PLAN.md.
   main CI; (4) `node scripts/live-copy-check.mjs` (read only). No commit on this branch after the merge into main.
   Live copy and release need separate approvals. Not in scope: tag, npm publish, DSH restart, G3, G8.
 
+# Tether tests follow the new Tether UI (branch test/align-tether-ui-tests, base origin/main 00bc2ddc, 2026-12-07)
+
+- Approval (Furkan, typed in the Assistant chat on 2026-12-07, not live): "Composer Plus main'de düşen iki Tether testi
+  yeni dalda Tether arayüzüne göre düzeltilsin, testler, ayrı review, dal push'u, CI, main ve push". The 05.12-06.12
+  merge is a separate chat after the main push. No live copy, no release, no install on a phone.
+
+## Objective
+`node test/tether-assistant-tab.test.mjs` and `node test/tether-notify-per-mac.test.mjs` pass on the new Tether UI; full
+`npm test` and `node scripts/build-docs.mjs --check` exit 0; branch CI and main CI green.
+
+## Invariants
+- Only these two test files change (plus this plan). No Tether code, no gateway, no index.js/client.js change.
+- Each check that still applies to the new UI stays. A renamed or moved element gets a new selector, a changed text a new
+  text. A lost behavior is not hidden: stop and report it.
+- tether/FEATURES.md changes only if a repo check needs it.
+
+## Failures on 00bc2ddc (recorded before the fix)
+1. tether-assistant-tab, tab order assertion: actual `[SessionsView, SettingsView]`, expected Sessions, AssistantTab,
+   Settings. Cause: f0a2f7c3 (feat/tether-quick-chat-tab, merged 6f5211fa) wraps the middle tab in
+   `Group { if damonTab { AssistantTab() } else { QuickChatTab() } }` with the label `damonTab ? assistantName :
+   "Quick chat"` and the same tag `.assistant`. `damonTab` is `Client.assistantTabAvailable` (unknown routes or an
+   `assistant` route: Damon). Intended change (FEATURES.md `assistant` row, XCTest in Tests.swift). Kind: moved element.
+2. tether-assistant-tab, Damon toolbar assertion (main CI run 47778898043 on e7536a4e stops here): the regex wants the
+   ☰ `Button { c.path = [] }` with `accessibilityLabel("Main menu")` before `MacPicker(damon: true)`. Cause: f8d235a3
+   (fix/tether-ui-batch, merged e7536a4e) removed the button (Furkan, 2026-12-07) and moved the action to a right swipe
+   from the left edge (`menuSwipeGesture` → `menuSwipe(...)` → `c.path = []`, only in Damon) and a VoiceOver action
+   `accessibilityAction(named: Text("Main menu"))`. The behavior (Damon chat → Sessions) stays. Kind: moved element.
+3. tether-notify-per-mac, perMacKeys assertion: f8d235a3 adds `"route"` (the saved LAN/Tailscale route per Mac) to
+   `perMacKeys`; `notifyKeys` are still in it. Kind: changed list, no lost behavior.
+
+## Allowed paths
+test/tether-assistant-tab.test.mjs, test/tether-notify-per-mac.test.mjs, IMPLEMENTATION_PLAN.md.
+
+## Checks
+`node test/tether-assistant-tab.test.mjs`, `node test/tether-notify-per-mac.test.mjs`, `npm test`,
+`node scripts/build-docs.mjs --check`, `git diff --check`.
+
+## Changes
+- tether-assistant-tab: the tab order check reads the three tags (sessions, assistant, settings) and the middle tab's
+  `Group { if damonTab { AssistantTab() } else { QuickChatTab() } }` with its two labels; `damonTab = c.assistantTab` and
+  the `assistantTabAvailable` rule are checked. The Damon toolbar check keeps "MacPicker at the top left, no Back" and now
+  checks the swipe (`menuSwipeGesture`, only in Damon, `c.path = []`), the `menuSwipe` edge rule and the VoiceOver action
+  "Main menu". All other checks are unchanged.
+- tether-notify-per-mac: the perMacKeys list has `"route"`; `+ notifyKeys` stays checked.
+- In-memory mutants of UI.swift (no file written): no VoiceOver action, swipe not only in Damon, no swipe gesture, no
+  Quick chat branch, a wide edge (240), a toolbar button back next to MacPicker: each one fails the new regexes.
+
+## Last checkpoint
+- Before the first commit: both tests exit 0, `npm test` exit 0, `node scripts/build-docs.mjs --check` exit 0 ("docs
+  check passed (15 files)"), `git diff --check` exit 0. tether/FEATURES.md not changed (no repo check needs it).
+- Open steps: separate review-guard round, hand merge of origin/main if it moved, tests, branch push, branch CI, main
+  merge (main checkout must be clean), main push, main CI.
+- Review round 1 (review-guard, separate subagent, on f0076b43): no P0/P1/P2. P3: the 2026-12-03 heading below was
+  deleted by this commit (put back); P3: tether/FEATURES.md `assistant` row and a UI.swift doc comment still name the ☰
+  button (outside this branch's allowed paths: reported to Damon, no change here); P3: the Damon chat reaches Sessions
+  only by the edge swipe and the VoiceOver action (owner's choice, behavior kept, not a test defect); P4: the test now
+  also checks that `assistantTab` calls `assistantTabAvailable` (fixed).
+- After the round 1 fixes: both tests exit 0, `npm test` exit 0, `node scripts/build-docs.mjs --check` exit 0,
+  `git diff --check` exit 0. No new review round (only P3/P4 and plan changes).
+- Checkpoint before the main merge: `git fetch origin`: origin/main is still 00bc2ddc and is in the branch (no merge
+  needed). Branch pushed; branch CI run 47786093717 (workflow test) success on 7e183b69. Last passing test command:
+  `npm test` exit 0 on the 7e183b69 tree. Open steps: this plan commit's branch CI, then the main checkout must be clean,
+  `git merge --no-ff test/align-tether-ui-tests` on main, `git push origin main`, main CI (read only). No commit on this
+  branch after the merge.
+
 # Error review of 2026-12-03: guess words, live-name task line, old approvals (branch fix/error-review-20261203, base origin/main dfe526df)
 
 - Source: the daily error review (Furkan's automation, request of 2026-11-11), run of 2026-12-03; task from Damon.

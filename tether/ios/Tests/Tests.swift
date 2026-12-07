@@ -52,16 +52,28 @@ final class CoreTests: XCTestCase {
         XCTAssertTrue(offersTailscale(onWiFi: false, hasTailnet: false))
         XCTAssertTrue(offersTailscale(onWiFi: true, hasTailnet: true))
         XCTAssertFalse(offersTailscale(onWiFi: true, hasTailnet: false))
-        // the first-connect probe fails fast, also on its last address; other calls keep the system time-out there
-        XCTAssertEqual(requestTimeout(last: false, probing: false), 5)
-        XCTAssertEqual(requestTimeout(last: false, probing: true), 5)
-        XCTAssertEqual(requestTimeout(last: true, probing: true), 10)
-        XCTAssertNil(requestTimeout(last: true, probing: false))
+        // a fallback address gets 5 s; the last one keeps the system time-out
+        XCTAssertEqual(requestTimeout(last: false), 5)
+        XCTAssertNil(requestTimeout(last: true))
+        // the route that answered last is kept for the next launch; a probe runs only when nothing is saved
+        XCTAssertEqual(Client.savedRoute(Client.routeValue(.tailscale)), .tailscale)
+        XCTAssertEqual(Client.savedRoute(Client.routeValue(.lan)), .lan)
+        XCTAssertNil(Client.savedRoute(Client.routeValue(nil)))
+        XCTAssertNil(Client.savedRoute("garbage"))
         // a hung first connect gets the hint; a fresh one and a live link stay quiet
         XCTAssertFalse(showsLostHint(.connecting, slow: false))
         XCTAssertTrue(showsLostHint(.connecting, slow: true))
         XCTAssertFalse(showsLostHint(.connected, slow: true))
         XCTAssertTrue(showsLostHint(.reconnecting, slow: false))
+        // the middle tab: Damon only when the Mac has the Assistant route (unknown keeps it, no flicker on open)
+        XCTAssertTrue(Client.assistantTabAvailable(plusKnown: false, plus: []))
+        XCTAssertTrue(Client.assistantTabAvailable(plusKnown: true, plus: ["assistant"]))
+        XCTAssertFalse(Client.assistantTabAvailable(plusKnown: true, plus: []))
+        // the top wait pill only on a live link: while it connects, the screen already says it
+        XCTAssertTrue(waitPillShown(true, .connected))
+        XCTAssertFalse(waitPillShown(true, .connecting))
+        XCTAssertFalse(waitPillShown(true, .reconnecting))
+        XCTAssertFalse(waitPillShown(false, .connected))
         for ok in ["10.0.0.1", "172.16.4.2", "172.31.255.255", "192.168.1.44", "169.254.10.3"] { XCTAssertTrue(isLANv4(ok), ok) }
         for bad in ["8.8.8.8", "172.32.0.1", "192.169.0.1", "127.0.0.1", "0.0.0.0", "10.0.0", "10.0.0.256", "evil.com", "10.0.0.1.nip.io", "::1", " 10.0.0.1", "１0.0.0.1"] {
             XCTAssertFalse(isLANv4(bad), bad)
@@ -274,8 +286,19 @@ final class CoreTests: XCTestCase {
         let small = dir.appendingPathComponent("a.txt"), big = dir.appendingPathComponent("big.bin")
         try Data("ok".utf8).write(to: small)
         try Data(count: Attachment.maxBytes + 1).write(to: big)
+        XCTAssertEqual(Attachment.maxBytes, 50 << 20, "dsh 0.2.2's own image limit")
         XCTAssertEqual(try Attachment.load(small).name, "a.txt")
         XCTAssertThrowsError(try Attachment.load(big))
+    }
+
+    /// A long technical message from the Mac becomes a short toast; a corrupt stored session gets one plain sentence.
+    func testToastText() {
+        XCTAssertEqual(toastText("  short message  "), "short message")
+        let corrupt = "stored session \"session-x\" is corrupt: corrupt Zstandard session log; header frame failed validation (raw log: /Users/x/.dsh/sessions/session-x/session.v4.jsonl.zstd)"
+        XCTAssertEqual(toastText(corrupt), String(localized: "A saved chat couldn't be read. Open it again; if it stays broken, tell Damon."))
+        let long = String(repeating: "a", count: 300)
+        XCTAssertEqual(toastText(long).count, 141, "140 characters and the ellipsis")
+        XCTAssertTrue(toastText(long).hasSuffix("…"))
     }
 
     /// Reject with note: the steer goes to the approval's own chat, trimmed and cut to the limit; nothing for an empty
@@ -1111,6 +1134,10 @@ final class CoreTests: XCTestCase {
         // the turn in flight: no summary yet, its last steps run
         let live = Array(t[0...5])
         XCTAssertEqual(shape(chatRows(live, open: [], running: true)), ["fix it", "steps 1", "Looking.", "steps 3 live"])
+        // LiveTail draws no second live header when the chat's own last row is the running step group.
+        XCTAssertTrue(hasLiveSteps(chatRows(live, open: [], running: true)))
+        XCTAssertFalse(hasLiveSteps(chatRows(t, open: [], running: false)))
+        XCTAssertFalse(hasLiveSteps([]))
         XCTAssertEqual(stepsTitle([Line(kind: .tool, text: "bash npm test", tool: "bash")], live: true).title, "Running commands · npm test")
         // a failed or stopped turn does not fold
         let stop = turnLine(reason: "interrupted", start: nil, end: nil)
@@ -1567,6 +1594,17 @@ final class CoreTests: XCTestCase {
         XCTAssertFalse(scrollFollow(from: .decelerating, to: .idle, gap: 300, follow: true), "your scroll stops up in the chat: stay")
         XCTAssertFalse(scrollFollow(from: .animating, to: .idle, gap: 0, follow: false), "an app scroll (Find, Open message) keeps it off")
         XCTAssertTrue(scrollFollow(from: .animating, to: .idle, gap: 900, follow: true), "an app scroll keeps it on")
+        // a just-opened chat keeps following until it really sits at the end
+        XCTAssertTrue(openingFollows(gap: 300))
+        XCTAssertFalse(openingFollows(gap: 1))
+        XCTAssertFalse(openingFollows(gap: 0))
+        XCTAssertFalse(openingFollows(gap: -20), "a short chat is at its end")
+        // a right swipe from the left edge is the Main menu...
+        XCTAssertTrue(menuSwipe(start: CGPoint(x: 5, y: 300), translation: CGSize(width: 120, height: 10)))
+        XCTAssertFalse(menuSwipe(start: CGPoint(x: 60, y: 300), translation: CGSize(width: 120, height: 10)), "not from the edge")
+        XCTAssertFalse(menuSwipe(start: CGPoint(x: 5, y: 300), translation: CGSize(width: 40, height: 10)), "too short")
+        XCTAssertFalse(menuSwipe(start: CGPoint(x: 5, y: 300), translation: CGSize(width: 120, height: 200)), "a diagonal scroll")
+        XCTAssertFalse(menuSwipe(start: CGPoint(x: 5, y: 300), translation: CGSize(width: -120, height: 10)), "left")
     }
 }
 
@@ -2606,6 +2644,13 @@ final class BranchStateTests: XCTestCase {
 /// Done; archived and subagent chats left out; a Branch per chat folder counts as its repository; no Todo, no Hide
 /// finished), the tags from the Mac, × and Clear all (one hide at a time, an older read dropped), and one start at a time.
 @MainActor final class TaskBoardTests: XCTestCase {
+    /// The board row follows the Mac's switch: hidden when it is off there, shown when unknown (an older gateway).
+    func testShowsBoardRow() {
+        XCTAssertTrue(showsBoardRow(plus: ["board-chats"], on: nil), "an older gateway: no switch to read")
+        XCTAssertTrue(showsBoardRow(plus: ["board-chats"], on: true))
+        XCTAssertFalse(showsBoardRow(plus: ["board-chats"], on: false), "off on the Mac: no row")
+        XCTAssertFalse(showsBoardRow(plus: [], on: true), "no board route")
+    }
     func sess(_ id: String, running: Bool = false, parent: String? = nil, updated: Double = 0) -> Sess {
         var j: J = ["sessionId": id, "running": running, "updatedAt": updated * 1000, "projections": ["values": ["title": "Chat \(id)"]]]
         if let parent { j["parentSessionId"] = parent; j["origin"] = "subagent" }
@@ -3059,17 +3104,12 @@ final class PushTextTests: XCTestCase {
         XCTAssertEqual(damonWords([ev("turn/start"), ev("assistant/message", ["message": ["content": [["type": "text", "text": "[quiet]"]]]])], reason: "aborted"), "")
     }
     /// The local alert: your name for the Mac, the project, no Damon title twice, plain text.
-    @MainActor func testAlertWords() {
-        let c = Client(), saved = c.pairings, savedFp = c.activeFp
-        defer { c.pairings = saved; c.activeFp = savedFp; c.sessions = []; c.workspaces = [] }
-        c.pairings = [Pairing(host: "192.168.1.2", port: 19390, fp: "aw1", token: "t", deviceId: "d", name: "n", expiresAt: "", mac: "Furkan MacBook Pro", label: "ev")]
-        c.activeFp = "aw1"
-        c.workspaces = [Workspace(["workspaceId": "w", "path": "/u/Assistant", "title": "Damon"])!]
-        c.sessions = [Sess(["sessionId": "d1", "cwd": "/u/Assistant", "projections": ["values": ["title": "Damon"]]])!, Sess(["sessionId": "w1", "cwd": "/u/dev/acme-web", "projections": ["values": ["title": "Fix login"]]])!]
-        let d = c.alertWords("**Bitti:** [PR #12](https://x) alındı.", session: "d1")
-        XCTAssertEqual(d.subtitle, "ev · Damon"); XCTAssertEqual(d.body, "Bitti: PR #12 alındı.")
-        let w = c.alertWords("`npm test` geçti", session: "w1")
-        XCTAssertEqual(w.subtitle, "ev · acme-web"); XCTAssertEqual(w.body, "Fix login\nnpm test geçti")
+    /// The alert's title is what happened; the event's own word only when the detail is empty.
+    func testAlertTitle() {
+        XCTAssertEqual(alertTitle("Turn finished", "**Bitti:** [PR #12](https://x) alındı."), "Bitti: PR #12 alındı.")
+        XCTAssertEqual(alertTitle("Approval needed", "`npm test`"), "npm test")
+        XCTAssertEqual(alertTitle("Turn finished", "  \n "), "Turn finished")
+        XCTAssertEqual(alertTitle("DSH error", "> [!PROBLEM] Canlı derleme hata verdi."), "Canlı derleme hata verdi.")
     }
 }
 
@@ -3081,9 +3121,26 @@ final class QuietReplyTests: XCTestCase {
         for c in cases {
             let text = c["text"] as? String ?? ""
             XCTAssertEqual(quietReply(text), c["quiet"] as? Bool, text)
-            // The chat view uses the same rule: a quiet reply goes, any other reply stays.
-            XCTAssertEqual(botLines([Line(kind: .assistant, text: text)]).count, (c["quiet"] as? Bool == true) ? 0 : 1, text)
+            // The chat view uses the same rule: a quiet reply goes, any other reply stays - with or without
+            // "Assistant messages only" (the setting was off when a [quiet] card showed, 2026-12-07).
+            let one = [Line(kind: .assistant, text: text)]
+            XCTAssertEqual(botLines(one).count, (c["quiet"] as? Bool == true) ? 0 : 1, text)
+            XCTAssertEqual(shownLines(one, messagesOnly: false).count, (c["quiet"] as? Bool == true) ? 0 : 1, text)
         }
+        XCTAssertEqual(shownLines([Line(kind: .user, text: "[quiet]")], messagesOnly: false).count, 1, "a user's own text stays")
+    }
+    /// Card mode: the Mac's chat hidden behind its cards - only cards stay, your messages and the turn/step rows go.
+    func testCardModeLines() {
+        let user = Line(kind: .user, text: "selam")
+        let answer = Line(kind: .assistant, text: "Merhaba.")
+        let quiet = Line(kind: .assistant, text: "[quiet]")
+        let tool = Line(kind: .tool, text: "read x", tool: "read")
+        let turn = Line(kind: .turn, text: "Completed in 5s")
+        XCTAssertEqual(cardModeLines([user, answer, quiet, tool, turn]).map(\.text), ["Merhaba."])
+        XCTAssertEqual(cardModeLines([Line(kind: .error, text: "boom")]).map(\.text), ["boom"], "an error is a card")
+        // Show the chat: everything comes back (and so no card mark is drawn).
+        XCTAssertEqual(damonShownLines([user, answer, quiet, tool, turn], messagesOnly: false, chatShown: true).map(\.text), ["selam", "Merhaba.", "read x", "Completed in 5s"])
+        XCTAssertEqual(damonShownLines([user, answer], messagesOnly: false, chatShown: false).map(\.text), ["Merhaba."])
     }
     /// A turn that ends with only `[quiet]`: a text sent with a tool call shows only after the turn's first Auto review
     /// denial or when it is a result line (client.js hushedShown; one table: quiet-replies.json `hushed`, also read by test/reply-cards.test.mjs).
