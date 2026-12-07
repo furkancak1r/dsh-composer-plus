@@ -8667,3 +8667,24 @@ test/browser-assistant-todos.mjs, test/browser-status-refresh.mjs (fake models o
   - "onay bekliyor" without a number and without "daha" is not a waiting line (by P3-1).
 - Last passing test command: `npm test` (exit 0) on the worktree before commit 0eed6abd.
 - Checkpoint: review round 1 fixes done and committed (0eed6abd); this plan is committed after it. Open steps: the docs sentences above, then Damon's decision on main.
+
+## 2026-12-07 — Docs of the 2026-12-05 and 2026-12-06 notes, review, merge (Furkan's approval of 2026-12-07, not live)
+
+- Approval (typed by Furkan in the Assistant chat on 2026-12-07, relayed by Damon): new notes in the feature file, README and llms texts in every language, tests, separate review, branch push, CI, main and push. Not live: no live copy, release, tag, npm or DSH restart.
+- Start: HEAD 0be22a2d, clean, main = origin/main = aaa13581 (git fetch origin, 2026-12-07). fix/error-review-20261205 (98a4e08d) is in this branch and is not pushed or merged alone.
+- Docs (commit 37343eff, from the raw diff of index.js, scripts/live-copy-check.mjs and the tests):
+  - `how` of feature "assistant", all 13 languages: one new passage before "The turns that you typed and other chats are not changed" (now "Apart from this, …"): the one-change rule for every subagent while the Assistant is on (ONE_CHANGE: parent agent), the relay note after 8 hours (12-hour end time, once per approval), the quoted "Not verified" part (400 characters), the "2 onay bekliyor" / "onay daha bekliyor" line with the oldest approval older than 24 hours (user "Onay:" items from creation, agent items with an approval waiting reason from the start of the wait; only while the status panel is on), and no "Onay:" item note when the line or the list below it names the item.
+  - `llms` of feature "assistant", five places: the relay age note after the relay rules; item (3) with the 2026-12-05 waiting-line filter; item (7) with the quoted part; item (12) with WAITING_LINE, APPROVAL_REASON and `waiting.since`; the one-change rule for subagents after DELEGATED_ONE_CHANGE.
+  - tether/FEATURES.md: the 2026-12-06 sentence says "<N> onay bekliyor" (a number before it), not "onay bekliyor" alone.
+  - `npm run build:readme` wrote the 13 README tables and llms.txt. The hand-written README limits and FAQ do not name these guards (grep "daha bekliyor" found no README line), so no hand edit.
+  - Not documented on purpose: G4 (live-copy-check tag match). It is a maintainer script for the release steps in AGENTS.md, not a feature of the app, and no docs/features.json entry names the script. Open question: Damon decides whether AGENTS.md's live-copy line gets "or `MATCH <sha> <tag> (…)`".
+  - client.js and the locales: no change needed (the notes are Host-only texts in English to the model; no UI text changed).
+- Review round 1 (separate review-guard subagent of main...37343eff): P0 0, P1 0, P2 0, P3 2, P4 3. Fixed in 03b9297d (no new round, by the rule):
+  - P3 index.js `notVerifiedPart`: a qualifier with text ("(the live server was not reachable)", "the port is open:") and no item line below it (end of text, a heading or a PART_END label line next) is the part itself; before, such a report got no note or the next label line was quoted. Six rows in item 8. Red: the six rows on HEAD 37343eff's index.js (loaded with a Node module hook from `git show HEAD:index.js`; worktree not changed): 6 FAIL ("" four times, "Verified: all 200 tests pass, exit 0.", "Summary: merged."). Green: `node test/assistant-guards.test.mjs` exit 0.
+  - P3 docs zh, tr, hi: "more than 8 hours ago" (超过 8 小时之前, 8 saatten daha uzun süre önce, 8 घंटे से ज़्यादा पहले).
+  - P4 docs `how`, 13 languages: an "Approval:" item for you (owner user), not any "Approval:" item.
+  - P4 docs `llms`: with the Assistant off, no session gets the one-change refusal (delegated() needs the Assistant on).
+  - P4 this plan: this section closes the open docs item above.
+- Checks after 03b9297d: `npm test` exit 0; `node scripts/build-docs.mjs --check` exit 0 ("docs check passed (15 files)"); `git diff --check` exit 0.
+- Last passing test command: `npm test` (exit 0) on the worktree before commit 03b9297d.
+- Open: the real-dsh check of the relay age note (exec.deferContext) is not in the approval and was not run. Next steps: branch push, branch CI, main merge, npm test, main push, main CI.
