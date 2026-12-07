@@ -173,6 +173,15 @@ try {
   assert.match(cutNote, /Open for the user: "\[approval sentence\] Onaylıyorum: v1\.2\.3 yayınla\."/);
   assert.ok(cutNote.endsWith(ASSISTANT_NEWS_APPROVAL), 'the bot path: a new approval sentence closes the note');
   assert.ok(!doneNote.includes(ASSISTANT_NEWS_APPROVAL), 'the bot path: a reply that holds its sentence whole gives no approval sentence');
+  // Error review of 2026-12-07: a finding level in the full reply (here after the cut) gives the finding sentence; "bulgu yok" gives none.
+  const FINDING = 'This news has a security finding or an Auto review refusal: do not reply with only `[quiet]`. Write one short line with the finding or the refusal and its reason.';
+  for (const [id, text, has] of [['s-orta', `${'Long report line. '.repeat(200)}\n**ORTA bulgu 1, P2:** onay metninde dil adları eksik.\nSenden: dalı incele.`, true],
+    ['s-none', 'Review bitti. KRİTİK, YÜKSEK ya da TAKILDI bulgu yok.\nSenden bir şey gerekmiyor.', false]]) {
+    clock += 1000; tasks.set(id, { title: id, project: 'acme' }); const before = steers.length;
+    emit('session/event', newAgent(id, { cwd: '/demo/acme' }, [ev('turn/start', {}), um('review it'), am(text)]).session, { type: 'turn/end', data: { reason: { kind: 'completed' } } });
+    await until(() => steers.length === before + 1, `the ${id} note`);
+    assert.equal((await told()).includes(FINDING), has, `the finding sentence: ${id}`);
+  }
 } finally {
   await rm(home, { recursive: true, force: true });
 }
