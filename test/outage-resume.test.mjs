@@ -61,6 +61,7 @@ for (const [reason, why] of [
   [err('aiproxy API error (502): {"code":"internal_error","message":"upstream_rejected 429"}'), 'the words in another error'],
   [err('aiproxy API error (409): {"code":"session_mismatch","message":"x"}'), 'a 409 with another code'],
   [err('aiproxy API error (400): {"code":"session_busy","message":"x"}'), 'session_busy with 400'],
+  [err('session_busy: x'), 'session_busy after the answer starts (the stream form)'],
   [err('aiproxy API error (499): {"code":"client_gone","message":"x"}'), 'a 499 with another code'],
   [err('aiproxy API error (500): {"code":"internal_error","message":"request_cancelled 499"}'), 'the words in another error'],
   [err('4990: {"code":"request_cancelled"}'), 'another status'],
@@ -155,8 +156,8 @@ function rig({ healthy = () => true, resume, timing = T } = {}) {
   assert.deepEqual(r.left, [['moved', 'moved'], ['boom', 'failed']], 'each chat that is not continued is left, with why');
 }
 {
-  // 429/500/503 upstream_rejected or 504 upstream_timeout: AIProxy runs, the provider refused the request or timed out.
-  // No health check: one try after `retry`.
+  // 429/500/503 upstream_rejected, 504 upstream_timeout or 409 session_busy: AIProxy runs, the provider refused the
+  // request or timed out. No health check: one try after `retry`.
   const r = rig();
   r.w.fail('a', 5, 'rejected'); r.w.fail('b', 7, 'rejected');
   await r.w.settled();
@@ -343,7 +344,7 @@ try {
   assert.deepEqual(prompts, [], 'moved on, running or archived: no message');
   b.status = 'idle'; archived.length = 0;
 
-  // The provider refused the request (429/500/503 upstream_rejected or 504 upstream_timeout) while AIProxy runs: no
+  // The provider refused the request (429/500/503 upstream_rejected, 504 upstream_timeout or 409 session_busy) while AIProxy runs: no
   // health check (it would say no here), each chat gets one message after the fixed wait, so dsh starts its queued
   // messages too. A chat that you stopped gets nothing.
   clock += T.hour; downUntil = Infinity;

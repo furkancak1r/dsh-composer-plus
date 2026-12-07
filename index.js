@@ -12911,6 +12911,8 @@ export const notVerifiedReport = (text) => {
 };
 export const NOT_VERIFIED_NOTE = "Composer Plus → Assistant: this agent report has a 'Not verified' part. Do not write its items to the user as facts or causes: verify them first, or write 'doğrulanmadı'.";
 const REPORT_SOURCES = ['subagent-settled', 'agent-message']; // dsh's notice of a settled subagent and an agent's message
+// The text blocks of a message or tool result, joined by line breaks (the relay's prefix is its own text block).
+const reportText = (content) => (Array.isArray(content) ? content : []).filter((b) => b?.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n');
 // dsh's own denial (dsh-experimental-auto-review `denied()`, dsh-tools `Error: ${reason}`) or the auto-review-agent-first
 // plugin's text; the same rule as client.js AUTO_DENIED and Tether's autoDenied (test/fixtures/quiet-replies.json `hushed`).
 const AUTO_DENIED = /^Error: Auto review (?:denied this tool call|rejected tool ")/;
@@ -12926,7 +12928,8 @@ export const deniedNote = (denials) => {
 export const SENT_DENIED = ' A denied chat_send or send_message was not delivered: the target did not get it, and the denial did not change its state. Check list_agents or chats_list before you write what it is doing.';
 // ponytail: matches only the script's own output lines (scripts/live-copy-check.mjs: a line that is exactly `MIXED`, or
 // `MATCH <sha> <subject> (newest main commit | N commits behind main)` with N of 1 or more; it never prints 0). A
-// paraphrase, or a relay that breaks the line, is not found. Upgrade: a field of its own in the report form.
+// paraphrase, or a relay that breaks the line, is not found. Only REPORT_SOURCES are read: task news (NEWS_SOURCE, a
+// JSON text whose line breaks are the two characters "\n") gets no note. Upgrade: a field of its own in the report form.
 const LIVE_LINE = /^(?:MIXED|MATCH \S+ .*\((?:newest main commit|[1-9]\d* commits? behind main)\))[ \t\r]*$/gm;
 // Only the last such line counts: a live copy report quotes the check before the copy (behind) and after it (newest).
 const liveBehind = (text) => { const last = text.match(LIVE_LINE)?.at(-1); return last !== undefined && !/\(newest main commit\)[ \t\r]*$/.test(last); };
@@ -13121,7 +13124,7 @@ export function installAssistantGuards(ctx, assistant, { todos, now = Date.now }
       const e = own[i];
       if (gone(e.seq)) continue;
       const content = e.type === 'tool/result' ? e.data?.message?.content : e.type === 'user/message' && [...REPORT_SOURCES, NEWS_SOURCE].includes(e.data?.source?.kind) ? e.data?.content : undefined;
-      const found = Array.isArray(content) ? readyLine(content.filter((b) => b?.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n')) : undefined;
+      const found = Array.isArray(content) ? readyLine(reportText(content)) : undefined;
       if (found !== undefined) return found;
     }
     return undefined;
@@ -13221,13 +13224,13 @@ export function installAssistantGuards(ctx, assistant, { todos, now = Date.now }
     // An agent's report with a "Not verified" part: one note in the step that reads it (the relay's prefix is its own
     // text block, so the blocks are joined by line breaks).
     const reports = decision.messages.filter((m) => REPORT_SOURCES.includes(m?.source?.kind) && !reported.has(m.id ?? m)
-      && notVerifiedReport((Array.isArray(m.content) ? m.content : []).filter((b) => b?.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n')));
+      && notVerifiedReport(reportText(m.content)));
     for (const m of reports) { reported.add(m.id ?? m); if (reported.size > 200) reported.delete(reported.values().next().value); }
     if (reports.length > 0) texts.push(NOT_VERIFIED_NOTE);
     // Error review of 2026-12-04 (16:55, 16:58): a report said live-copy-check printed MIXED and Damon replied [quiet]. One
     // note per such report (own set `liveNoted`: a guard against a second note for the same message).
     const behind = decision.messages.filter((m) => REPORT_SOURCES.includes(m?.source?.kind) && !liveNoted.has(m.id ?? m)
-      && liveBehind((Array.isArray(m.content) ? m.content : []).filter((b) => b?.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n')));
+      && liveBehind(reportText(m.content)));
     for (const m of behind) { liveNoted.add(m.id ?? m); if (liveNoted.size > 200) liveNoted.delete(liveNoted.values().next().value); }
     if (behind.length > 0) texts.push(LIVE_BEHIND_NOTE);
     return texts.length === 0 ? decision : { ...decision, messages: [...decision.messages, ...texts.map(guardMessage)] };

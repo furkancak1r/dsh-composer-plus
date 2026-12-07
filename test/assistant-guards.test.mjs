@@ -34,6 +34,10 @@
 //     branch name (fix/, feat/ …, also after "origin/") that no project and no git repository of a project has: one note.
 //     A real branch, a remote branch, a branch project, a file path, a new branch (a creation word right before or a
 //     creation verb right after the name), text outside the block and other chats: none.
+// 19. (Error review of 2026-12-04.) The denial note says that a denied chat_send or send_message was not delivered; a
+//     subagent, subagent_fork or send_message result "Error: subagent limit reached": one note per turn.
+// 20. (Error review of 2026-12-04.) A subagent notice or agent message whose last live-copy-check line is MIXED or
+//     "MATCH … (N commits behind main)": one note per report. "(newest main commit)" last, a paraphrase: none.
 // Each item prints its own line, so a red run shows which item fails.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
@@ -1046,6 +1050,10 @@ await check('item 19: a denied chat_send or send_message, and a subagent limit',
   push('damon', 'turn/start', {});
   limited('subagent_fork', 'l6');
   assert.equal(notesOf(await step('damon', [])).length, 1, 'subagent_fork: a note');
+  push('damon', 'turn/end', { reason: { kind: 'completed' } });
+  push('damon', 'turn/start', {});
+  limited('send_message', 'l7');
+  assert.equal(notesOf(await step('damon', [])).length, 1, 'send_message alone: a note');
 });
 
 await check('item 20: main is ahead of the live copy (live-copy-check)', async () => {
