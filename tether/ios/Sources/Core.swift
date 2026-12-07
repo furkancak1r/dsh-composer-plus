@@ -49,6 +49,16 @@ func gatewayText(_ code: Int, _ m: String) -> String {
     if code == 404, m == "no such branch" { return String(localized: "This branch no longer exists.") }
     return m
 }
+/// The toast's words: a corrupt stored session gets one plain sentence, and any other long technical message from the
+/// Mac (paths, stack text) is cut to `limit` characters. The details stay in the Mac's log.
+func toastText(_ raw: String, limit: Int = 140) -> String {
+    let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    if s.localizedCaseInsensitiveContains("corrupt"), s.localizedCaseInsensitiveContains("session") {
+        return String(localized: "A saved chat couldn't be read. Open it again; if it stays broken, tell Damon.")
+    }
+    guard s.count > limit else { return s }
+    return s.prefix(limit).trimmingCharacters(in: .whitespacesAndNewlines) + "…"
+}
 
 /// What the banner tells the user when the Mac is unreachable. On Wi‑Fi with a tailnet address we still
 /// point at Tailscale: "same Wi‑Fi" is wrong advice on office/café Wi‑Fi.
@@ -85,6 +95,8 @@ func requestTimeout(last: Bool) -> TimeInterval? { last ? nil : 5 }
 func offersTailscale(onWiFi: Bool, hasTailnet: Bool) -> Bool { !onWiFi || hasTailnet }
 /// Whether the banner explains the lost link: never when connected; a first connect only once it has hung (slow).
 func showsLostHint(_ s: Client.Conn, slow: Bool) -> Bool { s == .off || s == .reconnecting || (s == .connecting && slow) }
+/// The top "Waiting for your Mac…" pill only on a connected link: while it connects, the screen already says so.
+func waitPillShown(_ shown: Bool, _ state: Client.Conn) -> Bool { shown && state == .connected }
 /// After the socket closed: a link that worked (iOS closes it in the background, a Wi‑Fi blip) gets a quiet retry that
 /// shows "Connecting…" with a spinner. Only a connect that failed counts as an attempt and shows the offline view.
 func afterDrop(live: Bool, attempt: Int) -> (attempt: Int, state: Client.Conn) { live ? (0, .connecting) : (attempt + 1, .reconnecting) }
@@ -3860,6 +3872,10 @@ final class Pinner: NSObject, URLSessionTaskDelegate {
         guard tab == .assistant else { return }
         open(id)
     }
+    /// The middle tab is Damon only when the Mac on screen has the Assistant route; with it off (or an older
+    /// Composer Plus) the tab is Quick chat instead. Unknown (no /me yet, or offline) keeps Damon: no flicker on open.
+    var assistantTab: Bool { Self.assistantTabAvailable(plusKnown: plusKnown, plus: plus) }
+    nonisolated static func assistantTabAvailable(plusKnown: Bool, plus: Set<String>) -> Bool { !plusKnown || plus.contains("assistant") }
     /// True for the empty screen of the assistant chat (its first open): it shows the assistant's welcome, not the
     /// coding starters. The phone's own Mac must still have the Assistant (an off switch removes its route).
     var showsAssistantWelcome: Bool { Self.assistantWelcome(current: current, assistant: assistantId, plus: plus) }

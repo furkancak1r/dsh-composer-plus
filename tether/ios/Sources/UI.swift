@@ -100,9 +100,15 @@ struct Root: View {
             if c.pairing == nil { PairView() } else {
                 // Assistant apart from chats: the assistant chat's row is not in Sessions, so its tab says when it waits for you or has a new reply.
                 let bot = c.assistantApart ? assistantMark(c.botId, sessions: c.sessions, busy: [], waiting: c.waitingChats, finished: c.finished) : nil
+                // With the Assistant off on the Mac, the middle tab starts a quick chat instead (Furkan, 2026-12-07).
+                let damonTab = c.assistantTab
                 TabView(selection: $c.tab) {
                     SessionsView().tabItem { Label("Sessions", systemImage: "bubble.left.and.bubble.right") }.badge(c.finished.count).tag(Client.Tab.sessions)
-                    AssistantTab().tabItem { Label(assistantName, systemImage: "sparkles") }.badge(bot == nil ? 0 : 1).tag(Client.Tab.assistant)
+                    Group {
+                        if damonTab { AssistantTab() } else { QuickChatTab() }
+                    }
+                    .tabItem { Label(damonTab ? assistantName : String(localized: "Quick chat"), systemImage: damonTab ? "sparkles" : "bolt.bubble") }
+                    .badge(damonTab && bot != nil ? 1 : 0).tag(Client.Tab.assistant)
                     SettingsView().tabItem { Label("Settings", systemImage: "gear") }.tag(Client.Tab.settings)
                 }
                 // a new view tree per Mac: no scroll position, search text or sheet of one Mac stays on screen for another
@@ -124,7 +130,8 @@ struct Root: View {
         .overlay(alignment: .top) {
           VStack(spacing: 6) {
             if let e = c.error {
-                Label(e, systemImage: "exclamationmark.circle.fill").font(.footnote).foregroundStyle(.primary)
+                Label(toastText(e), systemImage: "exclamationmark.circle.fill").font(.footnote).foregroundStyle(.primary)
+                    .lineLimit(2).multilineTextAlignment(.leading)
                     .padding(.horizontal, 14).padding(.vertical, 10)
                     .background(.regularMaterial, in: Capsule()).shadow(color: .black.opacity(0.12), radius: 8, y: 2)
                     .padding(.horizontal, 16).padding(.top, 6)
@@ -146,7 +153,7 @@ struct Root: View {
 struct WaitPill: View {
     @EnvironmentObject var c: Client
     var body: some View {
-        if c.waitShown {
+        if waitPillShown(c.waitShown, c.state) {
             HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Waiting for your Mac…") }
                 .font(.footnote).foregroundStyle(.secondary)
                 .padding(.horizontal, 14).padding(.vertical, 8)
@@ -2752,6 +2759,40 @@ struct NewSessionSheet: View {
 /// The Assistant tab, in the slot of the old Agents tab; Tether opens on it. It asks the Mac for its one assistant chat
 /// (`openAssistant`: `GET /plus/assistant`, the route of the desktop's Assistant row, which makes the chat when there is
 /// none) and opens it on the Sessions stack, so one chat view serves every chat. The chat has no Back: Main menu (☰) leads
+/// The middle tab when the Mac's Assistant is off: a quick chat in the Mac's default workspace, instead of the
+/// Assistant's "switch it on" screen (Furkan, 2026-12-07). The chat opens in Sessions when it starts.
+struct QuickChatTab: View {
+    @EnvironmentObject var c: Client
+    @State private var text = ""
+    @FocusState private var focused: Bool
+    private var canStart: Bool { c.state == .connected && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: 12) {
+                TextField("Message", text: $text, axis: .vertical).lineLimit(3...8).focused($focused)
+                    .padding(10).background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                Text("Default workspace (Mac settings)").font(.footnote).foregroundStyle(.secondary)
+                Button {
+                    let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard !t.isEmpty else { return }
+                    c.run {
+                        try await c.createQuick()
+                        try await c.prompt(t, images: [])
+                        text = ""
+                    }
+                } label: { Label("Start new chat", systemImage: "arrow.up.circle.fill").frame(maxWidth: .infinity) }
+                    .buttonStyle(.borderedProminent).disabled(!canStart)
+                Spacer()
+            }
+            .padding(16)
+            .navigationTitle("Quick chat")
+            .toolbar { ToolbarItem(placement: .topBarLeading) { MacPicker() } }
+        }
+        .onAppear { focused = true }
+    }
+}
+
+/// The Assistant tab: opens the one assistant chat and shows it. The chat has no Back in Damon: Main menu goes
 /// to Sessions, and the Mac switch opens the other Mac's Damon chat (`openDamon`); this tab opens the assistant again. It says why when the Mac is not connected or its Assistant is off.
 struct AssistantTab: View {
     @EnvironmentObject var c: Client

@@ -723,6 +723,23 @@
         }
       }
     },
+    "A saved chat couldn't be read. Open it again; if it stays broken, tell Damon.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A saved chat couldn't be read. Open it again; if it stays broken, tell Damon."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kayıtlı bir sohbet okunamadı. Yeniden açın; sorun sürerse Damon’a söyleyin."
+          }
+        }
+      }
+    },
     "AGENTS.md already has these notes.": {
       "extractionState": "manual",
       "localizations": {
