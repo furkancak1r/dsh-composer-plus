@@ -598,6 +598,8 @@ struct ConversationView: View {
     @State private var creating = false
     /// The chat's actions sheet (the single … button of the top bar).
     @State private var chatMenu = false
+    /// The Damon chat: cards only (the Mac's default, its chat hidden behind them) or the whole chat (Show the chat).
+    @AppStorage("showDamonChat") private var chatShown = false
     /// The composer's model/permissions/preset/plan/improve sheet.
     @State private var controls = false
     /// The Activity sheet: the bars above the composer that do not show now.
@@ -617,11 +619,12 @@ struct ConversationView: View {
     @State private var scrollAfterPage: (id: UUID, anchor: UnitPoint, focus: UUID?)?
     /// The cards of the shown rows, kept while the rows stay the same (a keystroke draws the chat again).
     @State private var cardCache = ReplyCardCache()
+    /// The Damon chat's lines, kept while the transcript stays the same (a streaming token draws the chat again).
+    @State private var linesCache = DamonLinesCache()
     /// VoiceOver: after the last Load earlier, the newest card that it added (the Mac moves the keyboard focus there).
     @AccessibilityFocusState private var replyFocus: UUID?
     /// Finished turns the user opened. A new chat starts with every finished turn folded, as DSH desktop does.
     @State private var openTurns = Set<UUID>()
-    @State private var showUsage = false
     @State private var showChanges = false
     @State private var showIdeas = false
     @State private var showMemory = false
@@ -751,6 +754,7 @@ struct ConversationView: View {
         ScrollViewReader { proxy in
                 // One row list and one search per render: the find tint of each row reads `findIndex`.
                 // Assistant messages only: the assistant chat shows no thinking, tool or turn rows.
+                // Card mode (the Mac's default): the chat stays behind the cards; Show the chat brings it back.
                 let lines = damonLines
                 let all = chatRows(lines, open: openTurns, running: c.running)
                 // Damon reply cards (Mac assistantReplyCards): this phone's read marks, and Load earlier (`replyPage`): the
@@ -758,9 +762,9 @@ struct ConversationView: View {
                 // and the cards are one list here, so older replies come from dsh's history (Client.loadOlder).
                 // While the find bar is open, every loaded row shows, so each hit can be reached.
                 // The cards of the shown rows only: a folded turn's hidden texts are no cards (no New, no count, no cut).
-                let cards = damon ? cardCache.cards(all) : []
+                let cards = damon && !chatShown ? cardCache.cards(all) : []
                 let mark = damon ? c.current.flatMap { c.replyMarks[$0] } : nil
-                let page = damon && finding == nil ? replyPage(cards, floor: replyFloor, unread: { replyUnread(mark, $0) }) : nil
+                let page = damon && !chatShown && finding == nil ? replyPage(cards, floor: replyFloor, unread: { replyUnread(mark, $0) }) : nil
                 let rows = page.map { rowsFrom(all, cut: $0.cut) } ?? all
                 // Load earlier counts from the oldest card that shows: a finished turn keeps its rows together, so the
                 // rows can start below the page's cut (`rowsFrom`).
@@ -848,7 +852,7 @@ struct ConversationView: View {
                 }
                 .onChange(of: c.current) { finding = nil; replyFloor = nil; scrollAfterPage = nil }
                 // The first view of the Damon chat: its older replies count as read (the Mac's rule).
-                .onChange(of: damon && !c.loadingChat ? c.lastSeq : nil, initial: true) { _, top in if let top, let sid = c.current { c.startReplyMarks(sid, top: top) } }
+                .onChange(of: damon && !c.loadingChat && !chatShown ? c.lastSeq : nil, initial: true) { _, top in if let top, let sid = c.current { c.startReplyMarks(sid, top: top) } }
                 // An unread card holds the page's cut: it stays on screen after you read it.
                 .onChange(of: page?.held == true ? page?.cut : nil, initial: true) { _, cut in if let cut { replyFloor = cut } }
                 // Load earlier, Open message above the page: the scroll runs after the body that has the new page's rows
@@ -866,7 +870,6 @@ struct ConversationView: View {
                         firstBar
                         if barCount > 1 { activityLine(barCount) }
                         composer
-                        statusLine
                     }.background(.background)
                 }
                 .onChange(of: c.running, initial: true) { turnStart = c.running ? (turnStart ?? .now) : nil }
@@ -905,8 +908,11 @@ struct ConversationView: View {
             List {
                 if let id = c.current {
                     Section {
+                        if damon {
+                            // The Mac's Show the chat / Hide the chat (its stored choice is per browser; here per iPhone).
+                            Toggle(isOn: $chatShown) { Label("Show the chat", systemImage: "bubble.left.and.text.bubble.right").foregroundStyle(.primary) }
+                        }
                         row("Rename", "pencil") { newTitle = c.currentSess?.title ?? ""; renaming = true }
-                        row(c.goal == nil ? "Set goal…" : "Edit goal…", "target") { editGoal() }
                         row(c.pinned.contains(id) ? "Unpin" : "Pin", "pin") { c.run { try await c.togglePin(id) } }
                         row("Fork", "arrow.triangle.branch") { c.run { try await c.fork(id) } }
                         if let p = c.currentSess?.parent { row("Open parent session", "arrow.turn.left.up") { c.open(p) } }
@@ -922,12 +928,12 @@ struct ConversationView: View {
                         if c.plus.contains("ideas") { row("Feature ideas", "lightbulb") { showIdeas = true } }
                         if c.plus.contains("memory-edit") { row("Project memory", "brain") { showMemory = true } }
                         if let off = c.memoryChatOff {
-                            Toggle(isOn: Binding(get: { !off }, set: { on in Task { await c.setMemoryChat(!on) } })) { Label("Use project memory", systemImage: "brain.head.profile") }
-                                .disabled(c.memoryChatBusy)
+                            Toggle(isOn: Binding(get: { !off }, set: { on in Task { await c.setMemoryChat(!on) } })) { Label("Use project memory", systemImage: "brain.head.profile").foregroundStyle(.primary) }
+                                .tint(.green).disabled(c.memoryChatBusy)
                         }
                         if c.plus.contains("memory-suggest"), c.memorySuggestable { row("Suggest for memory", "sparkles") { showSuggest = true } }
                         if c.plus.contains("context") { row("Context", "chart.bar.doc.horizontal") { showContext = true } }
-                        if c.plus.contains("board-chats") { row("Task board", "rectangle.split.3x1") { showBoard = true } }
+                        if showsBoardRow(plus: c.plus, on: c.boardOn) { row("Task board", "rectangle.split.3x1") { showBoard = true } }
                         if c.plus.contains("handoff"), c.currentSess?.parent == nil { row("Continue in a new chat", "arrow.right.doc.on.clipboard") { showHandoff = true } }
                         if c.plus.contains("side-chat"), c.currentSess?.parent == nil { row("Side chat…", "bubble.left.and.bubble.right") { showSide = true } }
                     }
@@ -988,7 +994,7 @@ struct ConversationView: View {
     }
 
     /// The Damon chat's rows: only your messages, the replies and errors while Assistant messages only is on.
-    private var damonLines: [Line] { messagesOnly ? botLines(c.transcript) : c.transcript }
+    private var damonLines: [Line] { linesCache.lines(c.transcript, version: c.transcriptVersion, messagesOnly: messagesOnly, chatShown: !damon || chatShown) }
     private var messagesOnly: Bool { c.assistantMessagesOnly && c.current != nil && c.current == c.botId }
 
     /// Damon reply cards: "N unread" and Mark all as read (the Mac's feed header), above the chat while a card is New.
@@ -1044,7 +1050,7 @@ struct ConversationView: View {
                 // newest at the bottom, where the chat opens and follows). A New card has a blue edge and the New label; the
                 // newest New card has a shadow; a tap on it or on one of its buttons reads it.
                 // A text that a stop cut is a plain row with its Stopped mark, as dsh's chat draws it (no card: 2026-11-27).
-                if damon, l.kind == .assistant, !l.interrupted {
+                if damon, !chatShown, l.kind == .assistant, !l.interrupted {
                     let parts = replySections(l.text)
                     let ids = isCardLine(l) ? l.seq.map { replyCardIDs(seq: $0, parts: parts.count) } : nil // a `[quiet]` reply is never New
                     VStack(alignment: .leading, spacing: 14) {
@@ -1052,7 +1058,7 @@ struct ConversationView: View {
                             replyCard(ids?[i], read) { new in lineContent(l, approval: approval, part: part, last: i == parts.count - 1, unread: new) }
                         }
                     }
-                } else if damon, l.kind == .error {
+                } else if damon, !chatShown, l.kind == .error {
                     replyCard(l.seq.map { ReplyCardID(seq: $0, id: "\($0)") }, read) { new in lineContent(l, approval: approval, part: "", unread: new) }
                 }
                 else { lineContent(l, approval: approval) }
@@ -1268,34 +1274,6 @@ struct ConversationView: View {
         }
         .presentationDetents([.medium, .large])
     }
-    /// Under the composer: the folder, and the context warning only when it matters. No model (its chip is above) and
-    /// no token counts (Furkan, 2026-12-07: "token sayısı vs kaldır, orayı da sadeleştir").
-    var statusLine: some View {
-        // live while streaming; the session list's projected figure covers logs whose request/context fell outside the snapshot window
-        let share = contextShare(c.usage, window: c.contextWindow) ?? c.currentSess?.context
-        let hot = contextHot(share)
-        let canCompact = c.commands.contains { $0.name == "compact" } && !c.running
-        // project folder, like the desktop status bar, so the cwd stays visible once the transcript fills up
-        let folder = damon ? assistantName : c.currentSess.map { ($0.cwd as NSString).lastPathComponent } // Damon's folder is ~/Assistant
-        return HStack(spacing: 4) {
-            if let folder, !folder.isEmpty { Text(verbatim: folder).lineLimit(1) }
-            if hot, let share { Text(verbatim: "· \(Int((share * 100).rounded()))%").foregroundStyle(.orange) }
-        }
-        .font(.caption2.monospacedDigit()).foregroundStyle(.tertiary).lineLimit(1).padding(.horizontal).padding(.bottom, 4)
-        .contentShape(Rectangle())
-        .onTapGesture { if hot { showUsage = true } }
-        .accessibilityHint(hot ? "Shows token details" : "")
-        .popover(isPresented: $showUsage) {
-            VStack(alignment: .leading, spacing: 6) {
-                if hot { Text("Context is almost full. Compacting summarizes older turns so the session can continue.").font(.footnote).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true) }
-                if canCompact {
-                    Button { showUsage = false; c.run { try await c.execute("/compact") } } label: { Label("Compact context", systemImage: "arrow.down.right.and.arrow.up.left") }
-                        .buttonStyle(.bordered).controlSize(.small).padding(.top, 2)
-                }
-            }.padding().presentationCompactAdaptation(.popover)
-        }
-    }
-
     var suggestions: [Cmd] {
         guard text.hasPrefix("/"), !text.contains(" ") else { return [] }
         let q = text.dropFirst().lowercased()
@@ -1536,13 +1514,23 @@ struct ConversationView: View {
             NavigationStack {
                 VStack(alignment: .leading, spacing: 14) {
                     HStack(spacing: 10) { ModelMenu(); PermMenu(); PresetMenu(); planButton; Spacer(minLength: 0); improveButton }
+                    // The context warning lives here now (the line under the composer is gone, Furkan 2026-12-07).
+                    if contextIsHot {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Context is almost full. Compacting summarizes older turns so the session can continue.").font(.footnote).foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+                            if c.commands.contains(where: { $0.name == "compact" }) && !c.running {
+                                Button { controls = false; c.run { try await c.execute("/compact") } } label: { Label("Compact context", systemImage: "arrow.down.right.and.arrow.up.left") }
+                                    .buttonStyle(.bordered).controlSize(.small)
+                            }
+                        }
+                    }
                     Spacer(minLength: 0)
                 }
                 .padding(16)
                 .navigationTitle("Model and tools").navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { controls = false } } }
             }
-            .presentationDetents([.height(180)])
+            .presentationDetents([.height(contextIsHot ? 300 : 180)])
         }
         .sheet(isPresented: $activity) { activitySheet }
     }
@@ -1550,13 +1538,18 @@ struct ConversationView: View {
     private var showContinue: Bool {
         c.plus.contains("continue") && c.continueSeq != nil && !canSend && !c.branching && c.currentSess?.parent == nil
     }
+    /// How full the context is (live usage, else the session list's figure) and whether it is nearly full.
+    private var contextShareNow: Double? { contextShare(c.usage, window: c.contextWindow) ?? c.currentSess?.context }
+    private var contextIsHot: Bool { contextHot(contextShareNow) }
+
     /// The composer's secondary controls in one chip: model, permissions, preset, plan and Improve prompt.
     @ViewBuilder private var controlsChip: some View {
         let plan = planOn(c.currentSess?.plan) || text.range(of: #"^/plan(?=$|\s)"#, options: .regularExpression) != nil
         Button { controls = true } label: {
             HStack(spacing: 4) {
-                if let m = c.shownModel { Text(verbatim: m) } else { Text("Model") }
+                if let m = shortModel(c.shownModel) { Text(verbatim: m) } else { Text("Model") }
                 if plan { Circle().fill(Color.accentColor).frame(width: 5, height: 5) }
+                if contextIsHot { Circle().fill(Color.orange).frame(width: 5, height: 5) }
             }.lineLimit(1)
             .font(.footnote.weight(.medium)).foregroundStyle(plan ? Color.accentColor : Color.secondary)
             .padding(.horizontal, 10).frame(height: 32).frame(maxWidth: 150)
@@ -2554,6 +2547,8 @@ struct SessionsView: View {
     @State private var creating = false
     @State private var renaming: Sess?
     @AppStorage("sessionProject") private var project = ""
+    /// The searchable project filter (the menu lists every project otherwise).
+    @State private var pickingProject = false
     @State private var newTitle = ""
     @State private var deleting: Sess?
     var body: some View {
@@ -2678,9 +2673,8 @@ struct SessionsView: View {
                         let active = c.workspaces.first { $0.id == project }
                         Menu {
                             if !c.workspaces.isEmpty {
-                                Picker("Project", selection: $project) {
-                                    Text("All projects").tag("")
-                                    ForEach(c.workspaces) { Text($0.title).tag($0.id) }
+                                Button { pickingProject = true } label: {
+                                    Label(active?.title ?? String(localized: "All projects"), systemImage: "folder")
                                 }
                             }
                             // dsh's Group by (this iPhone only)
@@ -2699,6 +2693,7 @@ struct SessionsView: View {
                 ToolbarItem(placement: .topBarTrailing) { Button { creating = true } label: { Image(systemName: "square.and.pencil") }.accessibilityLabel("New session") }
             }
             .sheet(isPresented: $creating) { NewSessionSheet() }
+            .sheet(isPresented: $pickingProject) { ProjectFilterSheet(projects: c.workspaces, project: $project) }
             .alert("Rename session", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
                 TextField("Title", text: $newTitle)
                 Button("Save") { if let s = renaming { let t = newTitle; c.run { try await c.rename(s.id, t) } } }
@@ -2777,6 +2772,45 @@ struct SessionsView: View {
     func pinLabel(_ s: Sess) -> String { c.pinned.contains(s.id) ? String(localized: "Unpin") : String(localized: "Pin") }
     func archiveLabel(_ s: Sess) -> String { c.archived.contains(s.id) ? String(localized: "Unarchive") : String(localized: "Archive") }
     func open(_ id: String) { c.open(id) }
+}
+
+/// The project filter of Sessions as a searchable list (the menu itself cannot hold a search field, and there can be
+/// many projects). A row picks one project, the first row goes back to all.
+struct ProjectFilterSheet: View {
+    let projects: [Workspace]
+    @Binding var project: String
+    @Environment(\.dismiss) private var dismiss
+    @State private var q = ""
+    var body: some View {
+        let shown = pickerProjects(projects, query: q) // A–Z, as in Composer Plus on the Mac
+        NavigationStack {
+            List {
+                Button { project = ""; dismiss() } label: {
+                    HStack { Label("All projects", systemImage: "tray.full"); Spacer(); if project.isEmpty { Image(systemName: "checkmark").foregroundStyle(Color.accentColor) } }
+                        .foregroundStyle(.primary)
+                }
+                Section {
+                    ForEach(shown) { w in
+                        Button { project = w.id; dismiss() } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(verbatim: w.title)
+                                    Text(verbatim: w.path).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                }
+                                Spacer()
+                                if project == w.id { Image(systemName: "checkmark").foregroundStyle(Color.accentColor) }
+                            }.contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                } header: { Text("Projects") }
+                if shown.isEmpty { ContentUnavailableView.search(text: q) }
+            }
+            .searchable(text: $q, prompt: "Search projects")
+            .navigationTitle("Project").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+        }
+    }
 }
 
 /// Pick a DSH project (workspace), a folder of a past session, or type a path. Search filters both lists.
@@ -4158,6 +4192,8 @@ struct MemorySheet: View {
     /// "all", "global" or a project id.
     @State private var pick = "all"
     @State private var picked = false
+    /// The searchable Show sheet (all notes, global memory, one project).
+    @State private var picking = false
     @State private var filter = ""
     @State private var text = ""
     @State private var copySearch = ""
@@ -4171,6 +4207,12 @@ struct MemorySheet: View {
         pick == "all" ? m.projects + [m.global] : pick == "global" ? [m.global] : m.projects.filter { $0.id == pick }
     }
     private var total: Int { m.projects.reduce(0) { $0 + $1.count } + m.global.count }
+    /// The Show row's choice with its count (the labels of the old Picker).
+    private var scopeName: String {
+        if pick == "all" { return String(localized: "All notes (\(total))") }
+        if pick == "global" { return String(localized: "Global memory (\(m.global.count))") }
+        return m.projects.first { $0.id == pick }.map { "\($0.name) (\($0.count))" } ?? String(localized: "All notes (\(total))")
+    }
     private func shown(_ n: MemoryNote) -> Bool {
         let words = filter.lowercased().split(separator: " ")
         return words.allSatisfy { n.text.lowercased().contains($0) }
@@ -4179,10 +4221,9 @@ struct MemorySheet: View {
         NavigationStack {
             List {
                 Section {
-                    Picker("Show", selection: $pick) {
-                        Text("All notes (\(total))").tag("all")
-                        Text("Global memory (\(m.global.count))").tag("global")
-                        ForEach(m.projects) { p in Text("\(p.name) (\(p.count))").tag(p.id) }
+                    // A button, not a Picker menu: the project list can be long and a menu has no search (2026-12-07).
+                    Button { picking = true } label: {
+                        HStack { Text("Show"); Spacer(); Text(scopeName).foregroundStyle(.secondary) }
                     }
                     .disabled(m.busy != nil)
                     .onChange(of: pick) { _, p in
@@ -4341,10 +4382,47 @@ struct MemorySheet: View {
                 if !picked, let p = m.projects.first(where: { $0.path == cwd }) { pick = p.id; if c.plus.contains("memory-stale") { await m.checkStale(p.id) } }
                 picked = true
             }
+            .sheet(isPresented: $picking) { MemoryScopeSheet(projects: m.projects, global: m.global.count, total: total, pick: $pick) }
         }
     }
     /// Return and the button both go through the editor, which refuses a second ask while one runs.
     private func send() { let t = text; Task { await m.ask(pick == "all" ? nil : pick, t) } }
+}
+
+/// The Show choice of Project memory, searchable: all notes, the global memory or one project (the old Picker menu had
+/// no search, and the project list can be long).
+struct MemoryScopeSheet: View {
+    let projects: [MemoryGroup]
+    let global: Int
+    let total: Int
+    @Binding var pick: String
+    @Environment(\.dismiss) private var dismiss
+    @State private var q = ""
+    var body: some View {
+        let shown = q.isEmpty ? projects : projects.filter { searchHit(q, $0.name) }
+        NavigationStack {
+            List {
+                row("all", String(localized: "All notes (\(total))"), "tray.full")
+                row("global", String(localized: "Global memory (\(global))"), "globe")
+                Section {
+                    ForEach(shown) { p in row(p.id, "\(p.name) (\(p.count))", "folder") }
+                } header: { Text("Projects") }
+                if shown.isEmpty { ContentUnavailableView.search(text: q) }
+            }
+            .searchable(text: $q, prompt: "Search projects")
+            .navigationTitle("Show").navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
+        }
+    }
+    private func row(_ id: String, _ title: String, _ icon: String) -> some View {
+        Button { pick = id; dismiss() } label: {
+            HStack {
+                Label(title, systemImage: icon).foregroundStyle(.primary)
+                Spacer()
+                if pick == id { Image(systemName: "checkmark").foregroundStyle(Color.accentColor) }
+            }
+        }
+    }
 }
 
 /// Who changed the memory after a version (the journal actor).
