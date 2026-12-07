@@ -906,7 +906,6 @@ struct ConversationView: View {
                 if let id = c.current {
                     Section {
                         row("Rename", "pencil") { newTitle = c.currentSess?.title ?? ""; renaming = true }
-                        row(c.goal == nil ? "Set goal…" : "Edit goal…", "target") { editGoal() }
                         row(c.pinned.contains(id) ? "Unpin" : "Pin", "pin") { c.run { try await c.togglePin(id) } }
                         row("Fork", "arrow.triangle.branch") { c.run { try await c.fork(id) } }
                         if let p = c.currentSess?.parent { row("Open parent session", "arrow.turn.left.up") { c.open(p) } }
@@ -927,7 +926,7 @@ struct ConversationView: View {
                         }
                         if c.plus.contains("memory-suggest"), c.memorySuggestable { row("Suggest for memory", "sparkles") { showSuggest = true } }
                         if c.plus.contains("context") { row("Context", "chart.bar.doc.horizontal") { showContext = true } }
-                        if c.plus.contains("board-chats") { row("Task board", "rectangle.split.3x1") { showBoard = true } }
+                        if showsBoardRow(plus: c.plus, on: c.boardOn) { row("Task board", "rectangle.split.3x1") { showBoard = true } }
                         if c.plus.contains("handoff"), c.currentSess?.parent == nil { row("Continue in a new chat", "arrow.right.doc.on.clipboard") { showHandoff = true } }
                         if c.plus.contains("side-chat"), c.currentSess?.parent == nil { row("Side chat…", "bubble.left.and.bubble.right") { showSide = true } }
                     }

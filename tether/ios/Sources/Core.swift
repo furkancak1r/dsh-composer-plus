@@ -2252,6 +2252,9 @@ final class Pinner: NSObject, URLSessionTaskDelegate {
     private var predicted: String? // "sid:seq" asked already: one model call per finished turn
     /// Composer Plus routes on this Mac (`/me` → plus). An older gateway or plugin has none: those features hide.
     @Published var plus: Set<String> = []
+    /// The Mac's Task board switch, read with each connection (`GET /plus/board`): the chat menu hides the board when
+    /// it is off there. nil: not known (an older gateway) - the row shows.
+    @Published private(set) var boardOn: Bool?
     /// `plus` is the answer of the Mac on screen (its `/me` came): only then does a missing route mean "no route".
     @Published private(set) var plusKnown = false
     /// Turn rollback: dsh-rewind-plugin owns rollback, or the switch is off on the Mac (then no ↶).
@@ -3214,7 +3217,7 @@ final class Pinner: NSObject, URLSessionTaskDelegate {
         ws?.cancel(with: .goingAway, reason: nil); ws = nil; followId = nil
         urlSession?.invalidateAndCancel(); urlSession = nil // pooled TLS sockets belong to the old Mac's pin
         sessions = []; sessionsLoaded = false; transcript = []; clearLive(); running = false; prompts = []; branches = [:]; boardTask = nil; boardBack = false
-        current = nil; path = []; goal = nil; state = .off; upstream = ""; route = nil; lastFail = nil; attempt = 0; probing = false
+        current = nil; path = []; goal = nil; state = .off; upstream = ""; route = nil; lastFail = nil; attempt = 0; probing = false; boardOn = nil
         outgoing = []; loadingChat = false; editingQueued = nil
         workspaces = []; pinned = []; archived = []; commands = []; catalog = []; presets = []; perms = []
         usage = nil; model = nil; defaultModel = nil; inbox = [:]; liveTodos = nil; contextWindow = nil; turnStartedAt = nil; hasOlder = false
@@ -3409,6 +3412,8 @@ final class Pinner: NSObject, URLSessionTaskDelegate {
         if let t = me["tailscale"] as? String, isTailnet(t), t != pairing?.ts { pairing?.ts = t } // learned without re-pairing
         if let m = (me["mac"] as? String).flatMap(macLabel), m != pairing?.mac { pairing?.mac = m } // a gateway that reports its name
         plus = Set(me["plus"] as? [String] ?? []); plusKnown = true
+        // The Task board's switch: read only (the phone cannot change it); the menu hides the board when it is off.
+        if plus.contains("board") { boardOn = (try? await plusCall("board"))?["on"] as? Bool }
         if macLang != me["lang"] as? String { macLang = me["lang"] as? String }
         // Each /me (each connection) asks iOS for the token again and sends this Mac the settings: a failed first try, or a
         // Mac that lost the token (APNs said 410), heals on the next connection.
@@ -4856,6 +4861,10 @@ func boardProjectOf(_ session: String, workspaces: [Workspace]) -> String {
     }
     return w.id
 }
+
+/// The Task board row of the chat menu: the Mac has the route and its board switch is not off (unknown shows it, an
+/// older gateway has no switch route to read).
+func showsBoardRow(plus: Set<String>, on: Bool?) -> Bool { plus.contains("board-chats") && on != false }
 
 /// Task board on the phone: the Mac's record of the board's chats (the tags) and the chats taken off the board. The columns
 /// come from the phone's own chat list (`boardColumns`); New task is `Client.boardNewTask`.
