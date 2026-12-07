@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const TOKEN_TTL = 30 * 864e5
-const MAX_BODY = 16 << 20
+const MAX_BODY = 96 << 20
 /** Access log: at most this many entries on disk; the same attempt again within LOG_MERGE_MS counts up one entry. */
 export const LOG_MAX = 200
 const LOG_MERGE_MS = 60e3

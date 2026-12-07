@@ -133,13 +133,13 @@ try {
   assert.equal((await readReplyImage(join(root, 'disari', 'dis.png'), linked)).status, 404, 'outside a symlinked chat folder');
 
   // The route: the phone names a reply and an image index; the Host reads the reply's text from the chat log.
-  const routes = new Map(); const chats = new Map(); let on = true; let gate;
+  const routes = new Map(); const chats = new Map(); let gate;
   const ctx = { connection: { fetch: { register: (r) => routes.set(r.path, r) } }, sessionQuery: { observeSession: async (id) => {
     await gate;
     const s = chats.get(id); if (s === undefined) throw new Error('unknown session');
     return { header: s.header, events: s.events, inheritedEventCount: s.inherited ?? 0, [Symbol.dispose]() {} };
   } } };
-  installReplyImage(ctx, { ready: Promise.resolve(), isOn: () => on, id: () => 'damon' });
+  installReplyImage(ctx);
   const say = (seq, text) => ({ seq, type: 'assistant/message', data: { message: { role: 'assistant', content: [{ type: 'text', text }] } } });
   const reply = `**Ekran.** Bak:\n\n![İlk](resim/ok.png) ![Gizli](<${join(root, 'Gizli', 'sir.png')}>)\n\n![Svg](resim/cizim.svg) ![Yok](resim/yok.png) ![Web](https://example.com/a.png)`;
   chats.set('damon', { header: { cwd: chat }, events: [{ seq: 1, type: 'user/message', data: { source: { kind: 'user' }, content: [{ type: 'text', text: '![x](resim/ok.png)' }] } }, say(2, reply), say(3, 'Görüntü yok.'), say(4, '![b](resim/ok.gif)'),
@@ -167,7 +167,8 @@ try {
   await status({ sessionId: 'damon', seq: '4', i: '0' }, 404, 'a reply that Turn rollback withdrew');
   await status({ sessionId: 'damon', seq: '6', i: '0' }, 404, 'a reply that dsh-rewind-plugin withdrew');
   assert.equal((await get({ sessionId: 'damon', seq: '8', i: '0' })).type, 'image/jpeg', 'a reply after the withdrawn ones');
-  await status({ sessionId: 'other', seq: '2', i: '0' }, 404, 'another chat than Damon\'s');
+  const other = await get({ sessionId: 'other', seq: '2', i: '0' });
+  assert.deepEqual([other.status, other.type], [200, 'image/png'], 'another chat than Damon\'s: its own reply image');
   await status({ sessionId: 'nope', seq: '2', i: '0' }, 404, 'an unknown chat');
   for (const q of [{ seq: '2', i: '0' }, { sessionId: 'damon', i: '0' }, { sessionId: 'damon', seq: '2' }, { sessionId: 'damon', seq: '-1', i: '0' }, { sessionId: 'damon', seq: '2', i: '1e3' }, { sessionId: 'damon', seq: '2', i: '../0' }]) {
     await status(q, 400, `bad request: ${JSON.stringify(q)}`);
@@ -204,7 +205,5 @@ try {
   left.abort(); gate = undefined; open();
   assert.equal((await asked).status, 404, 'no file read for a request that dsh stopped');
   assert.equal((await get({ sessionId: 'damon', seq: '30', i: '2' })).status, 200, 'the next request reads its image');
-  on = false;
-  await status({ sessionId: 'damon', seq: '2', i: '0' }, 404, 'Assistant switched off');
   console.log('reply-image: ok');
 } finally { await rm(root, { recursive: true, force: true }); }
