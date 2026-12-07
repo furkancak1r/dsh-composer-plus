@@ -3366,8 +3366,9 @@ function installResume(ctx, home) {
  * most one message per chat per outage and OUTAGE.perHour per hour, so no loop can start. A chat that moved on (a new
  * turn) or runs gets nothing. Subagents cannot get a message from the Host: the "failed" notice to their parent gets one
  * line that names the outage. On by default (the owner's choice, 2026-11-11), the switch in `outage-resume.json`.
- * AIProxy's 429, 500 and 503 `upstream_rejected` and 504 `upstream_timeout` (the provider refused the request or did not
- * answer in time; AIProxy runs, so no health check) wait OUTAGE.retry ms, then the chat gets the same message once, in
+ * AIProxy's 429, 500 and 503 `upstream_rejected`, 504 `upstream_timeout` (the provider refused the request or did not
+ * answer in time) and 409 `session_busy` (another request runs in the same Claude chat; the Damon chat of 2026-12-04
+ * waited 32 minutes); AIProxy runs, so no health check: they wait OUTAGE.retry ms, then the chat gets the same message once, in
  * the same hourly limit. dsh starts the next queued message only after a turn that did not fail, so this message also
  * lets the queued messages of the chat run (2026-11-13). */
 export const OUTAGE_PATH = '/api/composer-plus.outage-resume';
@@ -3393,7 +3394,7 @@ export const OUTAGE_NOTES = {
 };
 export const outageNote = (lang) => [String(lang ?? ''), String(lang ?? '').split('-')[0]].map((id) => (Object.hasOwn(OUTAGE_NOTES, id) ? OUTAGE_NOTES[id] : undefined)).find(Boolean) ?? OUTAGE_NOTES.en;
 /** 'cancelled' (AIProxy's 499 request_cancelled), 'connection' (the transport's "Connection error."), 'rejected' (AIProxy's
- * 429, 500 or 503 upstream_rejected, or 504 upstream_timeout) or undefined for every other turn end: a user stop
+ * 429, 500 or 503 upstream_rejected, 504 upstream_timeout, or 409 session_busy) or undefined for every other turn end: a user stop
  * (`aborted`), a denied approval, any other error. */
 export function outageError(reason) {
   if (reason?.kind !== 'error') return undefined;
@@ -3403,9 +3404,9 @@ export function outageError(reason) {
   // edildi.` (responses, `response.failed`) or its bare message (completions).
   if (/(^|\()499\)?: \{.*"code"\s*:\s*"request_cancelled"/.test(message) || /^request_cancelled: /.test(message) || message.trim() === 'İstek iptal edildi.') return 'cancelled';
   // ponytail: only the form before the answer starts (all 60 refusals in the logs of 2026-11-13; the 500 and 504 of
-  // 2026-11-26 have the same form). A refusal after the first streamed byte ends the answer and is not tried again here.
+  // 2026-11-26 have the same form; the 409 session_busy of 2026-12-04 too). A refusal after the first streamed byte ends the answer and is not tried again here.
   // Only these code and status pairs: no 400, no other code.
-  if (/(^|\()((429|500|503)\)?: \{.*"code"\s*:\s*"upstream_rejected"|504\)?: \{.*"code"\s*:\s*"upstream_timeout")/.test(message)) return 'rejected';
+  if (/(^|\()((429|500|503)\)?: \{.*"code"\s*:\s*"upstream_rejected"|504\)?: \{.*"code"\s*:\s*"upstream_timeout"|409\)?: \{.*"code"\s*:\s*"session_busy")/.test(message)) return 'rejected';
   return message.trim() === 'Connection error.' ? 'connection' : undefined;
 }
 /** The line that a parent agent gets after dsh's notice of a subagent that failed in an outage. */
@@ -3423,7 +3424,7 @@ export function outageWatch({ health, resume, log = () => {}, now = Date.now, ti
   const sent = new Map(); // chat id → times of its automatic messages in the last hour
   const recent = (id) => (sent.get(id) ?? []).filter((at) => now() - at < timing.hour);
   const leave = (ids, why) => { for (const id of ids) try { left(id, why); } catch (error) { log(`outage left ${id}: ${error?.message ?? error}`); } };
-  // 429/500/503 upstream_rejected and 504 upstream_timeout: chat id → the token of its newest refusal. A newer failure
+  // 429/500/503 upstream_rejected, 504 upstream_timeout and 409 session_busy: chat id → the token of its newest refusal. A newer failure
   // of the chat replaces or removes the token, so the older timer does nothing.
   const waiting = new Map();
   const timers = new Set(); // the pending tries (for settled())
@@ -3475,7 +3476,7 @@ export function outageWatch({ health, resume, log = () => {}, now = Date.now, ti
       if (closed) return;
       // The newest failure of a chat wins: a refusal takes it out of the outage, an outage out of the wait.
       if (kind === 'rejected') {
-        // 429/500/503 upstream_rejected and 504 upstream_timeout: AIProxy runs, so no health check: one try timing.retry
+        // 429/500/503 upstream_rejected, 504 upstream_timeout and 409 session_busy: AIProxy runs, so no health check: one try timing.retry
         // ms after the newest refusal.
         current?.chats.delete(id);
         const token = { seq }; waiting.set(id, token);
@@ -3483,7 +3484,7 @@ export function outageWatch({ health, resume, log = () => {}, now = Date.now, ti
           if (closed || waiting.get(id) !== token) return;
           waiting.delete(id);
           if (!active()) { leave([id], 'off'); return; }
-          log(`AIProxy refused (429/500/503/504), tried again: ${id} ${await tryOne(id, seq)}`);
+          log(`AIProxy refused (429/500/503/504/409), tried again: ${id} ${await tryOne(id, seq)}`);
         }).catch((error) => log(`outage retry failed: ${error?.message ?? error}`)).finally(() => timers.delete(timer));
         timers.add(timer);
         return;
@@ -3557,7 +3558,7 @@ export function installOutageResume(ctx, home, { file = join(home, 'storages', '
     const kind = outageError(event.data?.reason);
     if (kind === undefined || !onAIProxy(session)) return;
     if (isRootChat(session)) { watch.fail(session.id, event.seq, kind); return; }
-    if (kind === 'rejected') return; // the provider refused it: the outage line would be false for the parent
+    if (kind === 'rejected') return; // AIProxy or the provider refused it (also 409 session_busy): the outage line would be false for the parent
     children.delete(session.id); children.add(session.id); // newest last: the oldest goes first over the cap
     if (children.size > timing.children) children.delete(children.values().next().value);
   });
@@ -12978,6 +12979,8 @@ export const notVerifiedPart = (text) => {
 };
 export const notVerifiedNote = (parts) => `${NOT_VERIFIED_NOTE} The 'Not verified' part: ${parts.map((p) => JSON.stringify(p)).join('; ')}.`;
 const REPORT_SOURCES = ['subagent-settled', 'agent-message']; // dsh's notice of a settled subagent and an agent's message
+// The text blocks of a message or tool result, joined by line breaks (the relay's prefix is its own text block).
+const reportText = (content) => (Array.isArray(content) ? content : []).filter((b) => b?.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n');
 // dsh's own denial (dsh-experimental-auto-review `denied()`, dsh-tools `Error: ${reason}`) or the auto-review-agent-first
 // plugin's text; the same rule as client.js AUTO_DENIED and Tether's autoDenied (test/fixtures/quiet-replies.json `hushed`).
 const AUTO_DENIED = /^Error: Auto review (?:denied this tool call|rejected tool ")/;
@@ -12987,8 +12990,21 @@ export const quoteNote = (quotes) => `Composer Plus → Assistant: your last ans
  * tool/result event's `data.error.reason` (dsh-tools: `error: result.error.info`, dsh 0.2.0-0.2.2), so the note carries it. */
 export const deniedNote = (denials) => {
   const reasons = [...new Set(denials.map((d) => d.reason).filter((r) => typeof r === 'string' && r.trim() !== ''))];
-  return `Composer Plus → Assistant: Auto review denied a call of this turn (${[...new Set(denials.map((d) => d.name))].join(', ')}).${reasons.length === 0 ? '' : ` Reviewer reason: ${reasons.map((r) => JSON.stringify(cutEnd(r, 300))).join('; ')}.`} Write one short line for the user with the denied action and the reason that the result or this note gives (do not guess a reason), in the turn's last reply (not next to a tool call). Do not reply only [quiet].`;
+  return `Composer Plus → Assistant: Auto review denied a call of this turn (${[...new Set(denials.map((d) => d.name))].join(', ')}).${reasons.length === 0 ? '' : ` Reviewer reason: ${reasons.map((r) => JSON.stringify(cutEnd(r, 300))).join('; ')}.`} Write one short line for the user with the denied action and the reason that the result or this note gives (do not guess a reason), in the turn's last reply (not next to a tool call). Do not reply only [quiet].${denials.some((d) => d.name === 'chat_send' || d.name === 'send_message') ? SENT_DENIED : ''}`;
 };
+// Error review of 2026-12-04 (12:07): after a denied send_message Damon wrote that the subagent's work had not happened.
+export const SENT_DENIED = ' A denied chat_send or send_message was not delivered: the target did not get it, and the denial did not change its state. Check list_agents or chats_list before you write what it is doing.';
+// ponytail: matches only the script's own output lines (scripts/live-copy-check.mjs: a line that is exactly `MIXED`, or
+// `MATCH <sha> <subject> (newest main commit | N commits behind main)` with N of 1 or more; it never prints 0). A
+// paraphrase, or a relay that breaks the line, is not found. Only REPORT_SOURCES are read: task news (NEWS_SOURCE, a
+// JSON text whose line breaks are the two characters "\n") gets no note. Upgrade: a field of its own in the report form.
+const LIVE_LINE = /^(?:MIXED|MATCH \S+ .*\((?:newest main commit|[1-9]\d* commits? behind main)\))[ \t\r]*$/gm;
+// Only the last such line counts: a live copy report quotes the check before the copy (behind) and after it (newest).
+const liveBehind = (text) => { const last = text.match(LIVE_LINE)?.at(-1); return last !== undefined && !/\(newest main commit\)[ \t\r]*$/.test(last); };
+export const LIVE_BEHIND_NOTE = "Composer Plus → Assistant: this report says that scripts/live-copy-check.mjs printed MIXED or 'N commits behind main' (the Composer Plus live copy is behind main). If the live copy is not yet approved, ask the user in this turn's reply for the live copy approval with the main SHA (and a screenshot when the change is visible). Do not reply only [quiet].";
+// Error review of 2026-12-04 (15:15-15:23): six calls returned this text while 8 children ran. One note per turn.
+const LIMIT_RESULT = /^Error: subagent limit reached/;
+export const LIMIT_NOTE = 'Composer Plus → Assistant: the subagent limit is reached. Do not call subagent again in this turn until a child finishes: end the turn (list_agents shows the children) and tell the user in one line which work waits.';
 // Error review of 2026-11-30 (16:35; also 2026-11-26 and 2026-11-27): "Promes test ortamı hazır, …" while the newest
 // readiness check of the chat said NOT READY. The claim: "test ortamı", then in the same sentence (at most 40 characters)
 // "hazır" without "değil" after it, in the answer's own text (ownText: not code, quotes or `>` quote lines).
@@ -13138,6 +13154,7 @@ export function installAssistantGuards(ctx, assistant, { todos, now = Date.now }
   const calls = new Map(); // chat id → callId → tool name, of the open turn
   const denials = new Map(); // chat id → [{ name, reason? }] of the open turn's denials that no step was told yet
   const pending = new Map(); // chat id → the branch checks (onayBranches) that still run
+  const limited = new Map(); // chat id → true once the open turn's "subagent limit reached" note went to a step
   const eventsOf = (session) => { try { return session?.snapshotEvents?.() ?? []; } catch { return []; } };
   const fromOf = (session) => (Number.isSafeInteger(session?.inheritedEventCount) && session.inheritedEventCount > 0 ? session.inheritedEventCount : 0);
   // ponytail: the newest 5 notes; a guess note can push out an older note when five answers come before one step.
@@ -13210,7 +13227,7 @@ export function installAssistantGuards(ctx, assistant, { todos, now = Date.now }
       const e = own[i];
       if (gone(e.seq)) continue;
       const content = e.type === 'tool/result' ? e.data?.message?.content : e.type === 'user/message' && [...REPORT_SOURCES, NEWS_SOURCE].includes(e.data?.source?.kind) ? e.data?.content : undefined;
-      const found = Array.isArray(content) ? readyLine(content.filter((b) => b?.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n')) : undefined;
+      const found = Array.isArray(content) ? readyLine(reportText(content)) : undefined;
       if (found !== undefined) return found;
     }
     return undefined;
@@ -13232,6 +13249,7 @@ export function installAssistantGuards(ctx, assistant, { todos, now = Date.now }
   };
   const deployNoted = new Map(); // chat id → seq of the deploy line whose note went out (once per deploy message)
   const reported = new Set(); // the ids of the agent reports that got the "Not verified" note (the newest 200)
+  const liveNoted = new Set(); // the ids of the agent reports that got the live-copy note (the newest 200)
   ctx.on('session/event', (session, event) => {
     const id = session?.id;
     if (!assistant.isOn() || !isText(id) || id !== assistant.id()) return;
@@ -13243,11 +13261,13 @@ export function installAssistantGuards(ctx, assistant, { todos, now = Date.now }
       return;
     }
     if (!(event?.seq >= fromOf(session))) return; // a fork's copy is not its own (rule 10)
-    if (event.type === 'turn/start') { calls.set(id, new Map()); denials.delete(id); } else if (event.type === 'tool/call') {
+    if (event.type === 'turn/start') { calls.set(id, new Map()); denials.delete(id); limited.delete(id); } else if (event.type === 'tool/call') {
       if (!calls.has(id)) calls.set(id, new Map());
       calls.get(id).set(d?.callId, String(d?.name ?? 'a tool'));
     } else if (event.type === 'tool/result' && AUTO_DENIED.test(textBlocks(d?.message?.content))) {
       denials.set(id, [...(denials.get(id) ?? []), { name: calls.get(id)?.get(d?.message?.source?.callId ?? d?.message?.toolCallId) ?? 'a tool', reason: d?.error?.reason }]);
+    } else if (event.type === 'tool/result' && LIMIT_RESULT.test(textBlocks(d?.message?.content)) && ['subagent', 'subagent_fork', 'send_message'].includes(calls.get(id)?.get(d?.message?.source?.callId ?? d?.message?.toolCallId)) && !limited.has(id)) {
+      limited.set(id, false); // false: the note waits for the next step
     } else if (event.type === 'assistant/message') {
       const missing = missingQuotes(id, session, event);
       if (missing.length > 0) hold(id, event.seq, quoteNote(missing.map((q) => q.quote)), missing.map((q) => q.fold));
@@ -13270,7 +13290,7 @@ export function installAssistantGuards(ctx, assistant, { todos, now = Date.now }
         pending.set(id, Promise.all([pending.get(id), check]));
       }
     } else if (event.type === 'turn/end') {
-      calls.delete(id); denials.delete(id);
+      calls.delete(id); denials.delete(id); limited.delete(id);
       // The text of the turn's final reply (its newest not withdrawn answer with text) when the turn's newest answer has
       // "bekliyor" ("onay bekliyor", "onay daha bekliyor"), else undefined. Most turns stop at this cheap test, so no
       // rollback marker is read.
@@ -13324,15 +13344,22 @@ export function installAssistantGuards(ctx, assistant, { todos, now = Date.now }
       noted.set(id, told); notes.delete(id);
     }
     if (denials.has(id)) { texts.push(deniedNote(denials.get(id))); denials.delete(id); }
+    if (limited.get(id) === false) { texts.push(LIMIT_NOTE); limited.set(id, true); }
     // An agent's report with a "Not verified" part: one note in the step that reads it (the relay's prefix is its own
     // text block, so the blocks are joined by line breaks).
-    const reportText = (m) => (Array.isArray(m.content) ? m.content : []).filter((b) => b?.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n');
-    const reports = decision.messages.filter((m) => REPORT_SOURCES.includes(m?.source?.kind) && !reported.has(m.id ?? m) && notVerifiedReport(reportText(m)));
+    const reports = decision.messages.filter((m) => REPORT_SOURCES.includes(m?.source?.kind) && !reported.has(m.id ?? m)
+      && notVerifiedReport(reportText(m.content)));
     for (const m of reports) { reported.add(m.id ?? m); if (reported.size > 200) reported.delete(reported.values().next().value); }
-    if (reports.length > 0) texts.push(notVerifiedNote(reports.map((m) => notVerifiedPart(reportText(m)))));
+    if (reports.length > 0) texts.push(notVerifiedNote(reports.map((m) => notVerifiedPart(reportText(m.content)))));
+    // Error review of 2026-12-04 (16:55, 16:58): a report said live-copy-check printed MIXED and Damon replied [quiet]. One
+    // note per such report (own set `liveNoted`: a guard against a second note for the same message).
+    const behind = decision.messages.filter((m) => REPORT_SOURCES.includes(m?.source?.kind) && !liveNoted.has(m.id ?? m)
+      && liveBehind(reportText(m.content)));
+    for (const m of behind) { liveNoted.add(m.id ?? m); if (liveNoted.size > 200) liveNoted.delete(liveNoted.values().next().value); }
+    if (behind.length > 0) texts.push(LIVE_BEHIND_NOTE);
     return texts.length === 0 ? decision : { ...decision, messages: [...decision.messages, ...texts.map(guardMessage)] };
   });
-  ctx.effect?.(() => () => { notes.clear(); noted.clear(); calls.clear(); denials.clear(); reported.clear(); deployNoted.clear(); pending.clear(); }, 'dsh-composer-plus: assistant reply guards');
+  ctx.effect?.(() => () => { notes.clear(); noted.clear(); calls.clear(); denials.clear(); limited.clear(); reported.clear(); liveNoted.clear(); deployNoted.clear(); pending.clear(); }, 'dsh-composer-plus: assistant reply guards');
   installAssistantProgressGuard(ctx, assistant);
 }
 
@@ -14238,7 +14265,7 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
       if (busy !== undefined) { tasks.unshift({ ...row, started: turnOf(log, row.started), state: busy }); continue; }
       // Issue #5: the bot keeps a task whose turn dsh's quit or an AIProxy outage stopped (and one whose chat is gone), so
       // the chat's next turn end is still news. The chat does not run: failed when its last turn ended with an error (an
-      // AIProxy outage, 429, 500, 503 or 504), else stopped, with the time of its last turn (its live log; else its saved
+      // AIProxy outage, 429, 500, 503, 504 or 409), else stopped, with the time of its last turn (its live log; else its saved
       // log, read once until its next turn; else dsh's list time, its last prompt), and gone the next day.
       const item = listed.find((s) => s?.sessionId === id);
       const timesOf = (events) => ({ last: events.at(-1)?.time, turn: events.findLast((e) => e?.type === 'turn/start')?.time,

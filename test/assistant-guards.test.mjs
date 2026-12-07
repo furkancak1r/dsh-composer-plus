@@ -38,6 +38,10 @@
 //     branch name (fix/, feat/ …, also after "origin/") that no project and no git repository of a project has: one note.
 //     A real branch, a remote branch, a branch project, a file path, a new branch (a creation word right before or a
 //     creation verb right after the name), text outside the block and other chats: none.
+// 19. (Error review of 2026-12-04.) The denial note says that a denied chat_send or send_message was not delivered; a
+//     subagent, subagent_fork or send_message result "Error: subagent limit reached": one note per turn.
+// 20. (Error review of 2026-12-04.) A subagent notice or agent message whose last live-copy-check line is MIXED or
+//     "MATCH … (N commits behind main)": one note per report. "(newest main commit)" last, a paraphrase: none.
 // Each item prints its own line, so a red run shows which item fails.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
@@ -1229,6 +1233,94 @@ await check('item 12: an onay block that approves running work again', async () 
   }
   say('s-web', '```onay\nOnaylıyorum: süren işler aynı kapsamla sürsün.\n```');
   assert.deepEqual(notesOf(await step('s-web')), [], 'another chat: no note');
+});
+
+await check('item 19: a denied chat_send or send_message, and a subagent limit', async () => {
+  const SENT = /A denied chat_send or send_message was not delivered: the target did not get it, and the denial did not change its state\. Check list_agents or chats_list before you write what it is doing\.$/;
+  // Review 1 (P2): the assistant cannot call wait_agent, so each tool that a note names must be free for it.
+  for (const text of [host.LIMIT_NOTE, host.SENT_DENIED]) for (const named of text.match(/\b[a-z]+_[a-z_]+\b/g) ?? []) assert.ok(host.assistantFreeTool(named), `the note names ${named}, which the assistant cannot call`);
+  assert.doesNotMatch(host.LIMIT_NOTE, /wait_agent/, 'no wait_agent');
+  const denied = (name, callId) => {
+    push('damon', 'tool/call', { name, callId, arguments: '{}' });
+    push('damon', 'tool/result', result(callId, 'Error: Auto review denied this tool call and it did not run.', true));
+  };
+  // 2026-12-04 12:05: a denied send_message to a running subagent; Damon wrote that the work had not happened.
+  push('damon', 'turn/start', {});
+  denied('send_message', 'g1');
+  assert.match(notesOf(await step('damon', []))[0] ?? '', SENT, 'send_message');
+  denied('chat_send', 'g2');
+  assert.match(notesOf(await step('damon', []))[0] ?? '', SENT, 'chat_send');
+  denied('bash', 'g3');
+  assert.doesNotMatch(notesOf(await step('damon', []))[0] ?? '', /not delivered/, 'another tool: the note is unchanged');
+  push('damon', 'turn/end', { reason: { kind: 'completed' } });
+  // 2026-12-04 15:15-15:23: six calls returned "subagent limit reached" while 8 children ran. One note per turn.
+  const LIMIT = 'Error: subagent limit reached (active child limit: 8); wait for an existing child to finish or complete this work with the current agents';
+  const limited = (name, callId) => {
+    push('damon', 'tool/call', { name, callId, arguments: '{}' });
+    push('damon', 'tool/result', result(callId, LIMIT, true));
+  };
+  push('damon', 'turn/start', {});
+  limited('subagent', 'l1'); limited('send_message', 'l2');
+  const [limit, more] = notesOf(await step('damon', []));
+  assert.equal(more, undefined, 'one note');
+  assert.match(limit ?? '', /Do not call subagent again in this turn until a child finishes: end the turn \(list_agents shows the children\) and tell the user in one line which work waits\.$/);
+  limited('subagent', 'l3');
+  assert.deepEqual(notesOf(await step('damon', [])), [], 'one note per turn');
+  push('damon', 'turn/end', { reason: { kind: 'completed' } });
+  push('damon', 'turn/start', {});
+  push('damon', 'tool/call', { name: 'bash', callId: 'l4', arguments: '{}' });
+  push('damon', 'tool/result', result('l4', LIMIT, true));
+  assert.deepEqual(notesOf(await step('damon', [])), [], 'another tool: no note');
+  limited('subagent', 'l5');
+  assert.equal(notesOf(await step('damon', [])).length, 1, 'a new turn: a new note');
+  push('s-web', 'turn/start', {});
+  push('s-web', 'tool/call', { name: 'subagent', callId: 'w9', arguments: '{}' });
+  push('s-web', 'tool/result', result('w9', LIMIT, true));
+  assert.deepEqual(notesOf(await step('s-web', [])), [], 'another chat: no note');
+  push('damon', 'turn/end', { reason: { kind: 'completed' } });
+  push('damon', 'turn/start', {});
+  limited('subagent_fork', 'l6');
+  assert.equal(notesOf(await step('damon', [])).length, 1, 'subagent_fork: a note');
+  push('damon', 'turn/end', { reason: { kind: 'completed' } });
+  push('damon', 'turn/start', {});
+  limited('send_message', 'l7');
+  assert.equal(notesOf(await step('damon', [])).length, 1, 'send_message alone: a note');
+});
+
+await check('item 20: main is ahead of the live copy (live-copy-check)', async () => {
+  // 2026-12-04 16:55 and 16:58: a subagent's notice said "MIXED"; Damon replied only [quiet] (third day behind main).
+  const msg = (id, kind, text) => ({ id, role: 'user', source: { kind, senderSessionId: 'c1' }, content: [{ type: 'text', text: 'Background subagent c1 finished.' }, { type: 'text', text }] });
+  // The script's own lines (scripts/live-copy-check.mjs): a line that is exactly MIXED, or MATCH <sha> <subject> (N commits behind main).
+  const mixed = msg('a1', 'subagent-settled', 'Merged into main.\nlive-copy-check.mjs output:\nclient.js none\nMIXED');
+  const [note, more] = notesOf(await step('damon', [mixed]));
+  assert.equal(more, undefined, 'one note');
+  assert.equal(note, host.LIVE_BEHIND_NOTE);
+  assert.match(note, /^Composer Plus → Assistant: this report says that scripts\/live-copy-check\.mjs printed MIXED or 'N commits behind main' \(the Composer Plus live copy is behind main\)\. If the live copy is not yet approved, ask the user in this turn's reply for the live copy approval with the main SHA \(and a screenshot when the change is visible\)\. Do not reply only \[quiet\]\.$/);
+  assert.deepEqual(notesOf(await step('damon', [mixed])), [], 'the same message: once');
+  // Review round 1 of the docs (P3): a copy report quotes the check before (behind) and after (newest); only the last line counts.
+  for (const [i, text] of ['Before:\nMATCH abc1234 Old (3 commits behind main)\nAfter:\nMATCH 287cf2ec New (newest main commit)', 'client.js none\nMIXED\nAfter the copy:\nMATCH 287cf2ec New (newest main commit)'].entries()) assert.deepEqual(notesOf(await step('damon', [msg(`a-copied${i}`, 'subagent-settled', text)])), [], `no note after a good copy: ${text}`);
+  assert.equal(notesOf(await step('damon', [msg('a-stale', 'subagent-settled', 'MATCH 287cf2ec New (newest main commit)\nmain moved on:\nMATCH 287cf2ec New (2 commits behind main)')])).length, 1, 'the last line is behind: a note');
+  assert.equal(notesOf(await step('damon', [msg('a2', 'agent-message', 'MATCH abc1234 Subject (3 commits behind main)')])).length, 1, 'a real MATCH line, 3 commits behind');
+  assert.equal(notesOf(await step('damon', [msg('a2b', 'agent-message', 'MATCH abc1234 Subject (1 commit behind main)')])).length, 1, '1 commit behind');
+  for (const [i, text] of ['MATCH 287cf2ec Subject (newest main commit)', 'MATCH abc1234 Subject (0 commits behind main)', '0 commits behind main', 'The live copy is 3 commits behind main.', 'The MIXED mode of the dialog', '`MIXED` means the live files differ', 'The mixed results were fine.', 'Tests passed.'].entries()) assert.deepEqual(notesOf(await step('damon', [msg(`a-no${i}`, 'subagent-settled', text)])), [], `no note: ${text}`);
+  // Review of G4 (P3): a message without an id is keyed by the object; the same object gives no second note.
+  const noId = { role: 'user', source: { kind: 'subagent-settled', senderSessionId: 'c1' }, content: [{ type: 'text', text: 'client.js none\nMIXED' }] };
+  assert.equal(notesOf(await step('damon', [noId])).length, 1, 'no id: one note');
+  assert.deepEqual(notesOf(await step('damon', [noId])), [], 'no id, the same object: once');
+  assert.equal(notesOf(await step('damon', [{ ...noId, content: [{ type: 'text', text: 'MIXED' }] }])).length, 1, 'no id, another object: its own note (not keyed by undefined)');
+  // The seen set keeps the newest 200: the first of 201 ids is forgotten and gets a note again.
+  const many = Array.from({ length: 201 }, (_, i) => msg(`b${i}`, 'subagent-settled', 'MIXED'));
+  assert.equal(notesOf(await step('damon', many)).length, 1, '201 reports in one step: one note');
+  assert.equal(notesOf(await step('damon', [many[0]])).length, 1, 'the bound: the oldest id gets a note again');
+  assert.deepEqual(notesOf(await step('damon', [many[200]])), [], 'the newest id is still known');
+  // Line anchors: MIXED must be the whole line; a CRLF line counts.
+  assert.deepEqual(notesOf(await step('damon', [msg('c1', 'subagent-settled', 'Status: MIXED')])), [], 'no note: Status: MIXED');
+  assert.equal(notesOf(await step('damon', [msg('c2', 'subagent-settled', 'x\r\nMIXED\r\n')])).length, 1, 'a CRLF line');
+  assert.equal(notesOf(await step('damon', [msg('c2b', 'subagent-settled', 'x\nMIXED \t \ny')])).length, 1, 'trailing spaces and a tab after MIXED');
+  // Documented limit: quoted script output in a fenced block counts too.
+  assert.equal(notesOf(await step('damon', [msg('c3', 'subagent-settled', 'Output:\n```\nMIXED\n```')])).length, 1, 'a fenced block with the line: a note');
+  assert.deepEqual(notesOf(await step('damon', [msg('a3', 'user', 'MIXED')])), [], 'only an agent report counts');
+  assert.deepEqual(notesOf(await step('s-web', [msg('a4', 'subagent-settled', 'client.js none\nMIXED')])), [], 'another chat: no note');
 });
 
 for (const [name, state] of checks) console.log(`${name}: ${state}`);
