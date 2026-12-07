@@ -407,7 +407,11 @@ assert.deepEqual(['Onaylıyorum: Composer Plus canlı kopyası 30.11.2026 tarihi
 // because it checks each language by name. A block that names each language, or that is not about Composer Plus, gets no note.
 const LANG_NOTE = /^Composer Plus → Approve button: your last `onay` block has "[^"]+" but does not name each language\. .*its name and code, for example "Almanca \(de\)": en, zh, tr, es, pt-BR, fr, de, ru, ja, ko, id, vi, hi\.$/;
 for (const s of ['Onaylıyorum: Composer Plus docs/features.json metni bütün dillerde güncellensin (canlı değil).', 'Onaylıyorum: Composer Plus TÜM DILLERDE çeviri düzeltilsin.', 'Onaylıyorum: Composer Plus README her dilde düzeltilsin.', 'Approve: fix the Composer Plus text in All Languages.',
-  'Onaylıyorum: Composer Plus tüm dillerdeki README düzeltilsin.', 'Onaylıyorum: ComposerPlus her dildeki metin düzeltilsin.']) assert.match(approveRuleNote(s) ?? '', LANG_NOTE, `all languages: ${s}`);
+  'Onaylıyorum: Composer Plus tüm dillerdeki README düzeltilsin.', 'Onaylıyorum: ComposerPlus her dildeki metin düzeltilsin.',
+  // Review round 2 (P4-C): more than one space between the words, and "dillere".
+  'Onaylıyorum: Composer Plus metni tüm  dillerde güncellensin.', 'Onaylıyorum: Composer Plus metni tüm dillere çevrilsin.', 'Onaylıyorum: Composer Plus metni bütün dillere çevrilsin.',
+  'Approve: fix the Composer Plus text in all  languages.']) assert.match(approveRuleNote(s) ?? '', LANG_NOTE, `all languages: ${s}`);
+assert.match(approveRuleNote('Onaylıyorum: Composer Plus metni tüm dillere çevrilsin.'), /has "tüm dillere"/, 'the note quotes the words');
 for (const s of ['Onaylıyorum: Composer Plus docs/features.json metni güncellensin (canlı değil).', 'Onaylıyorum: Composer Plus bütün dillerde (en, zh, tr, es, pt-BR, fr, de, ru, ja, ko, id, vi, hi) güncellensin.', 'Onaylıyorum: Composer Plus BÜTÜN DILLERDE (EN, ZH, TR, ES, PT-BR, FR, DE, RU, JA, KO, ID, VI, HI) güncellensin.',
   'Onaylıyorum: Prosogutma sitesi bütün dillerde güncellensin (canlı değil).']) assert.equal(approveRuleNote(s), undefined, `no language note: ${s}`);
 assert.deepEqual(Object.keys((await import('../index.js')).OUTAGE_NOTES), (await import('../scripts/build-docs.mjs')).DOC_LANGUAGES, 'the note names the languages of the docs');

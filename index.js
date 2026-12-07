@@ -10316,7 +10316,7 @@ const approveAdvice = (low) => {
   // code passes; a list of language names in words ("Almanca") gets the note too. Only a Composer Plus block (its docs
   // have the 13 languages), as the live copy note.
   const fold = low.replace(/ı/g, 'i'); // the tr lower case of "DILLERDE", "ID" and "HI" has a dotless ı
-  const all = /composer\s*plus/u.test(low) ? /(?<![\p{L}\p{N}])(?:(?:bütün|tüm) dillerde\p{L}*|her dilde\p{L}*|all languages)(?![\p{L}\p{N}])/u.exec(fold)?.[0] : undefined;
+  const all = /composer\s*plus/u.test(low) ? /(?<![\p{L}\p{N}])(?:(?:bütün|tüm)\s+diller(?:de|e)\p{L}*|her\s+dilde\p{L}*|all\s+languages)(?![\p{L}\p{N}])/u.exec(fold)?.[0] : undefined;
   const langs = Object.keys(OUTAGE_NOTES);
   if (all !== undefined && !langs.every((id) => new RegExp(`(?<![\\p{L}\\p{N}-])${id}(?![\\p{L}\\p{N}-])`, 'iu').test(fold))) return `Composer Plus → Approve button: your last \`onay\` block has "${all}" but does not name each language. Auto review checks each language by name, so name each language in the block with its name and code, for example "Almanca (de)": ${langs.join(', ')}.`;
   return undefined;
@@ -10680,10 +10680,15 @@ export const MERGE_KEEP_START = 'Before any merge or push into main: run review-
 /** True when the newest user message of a chat's log (`events`) that has a merge_main line has an after_review line
  * (error review of 2026-12-07: a follow-up with "none" told a branch chat not to merge, against its first task). Messages
  * that a rollback withdrew do not count (rule 9); a fork's copy of its parent counts, because the fork's model reads it.
- * An event without data is skipped. ponytail: the log, not the task record: the bot drops the record of chat_new at the
- * chat's first turn end. Only the fixed lines count, so a merge request in other words (a task typed by the user) is not seen. */
-export const mergeKept = (events) => chatTranscript(events.filter((e) => e?.data != null), Infinity).messages
-  .findLast((m) => m.role === 'user' && (m.text.includes(MERGE_MAIN_LINES.none) || m.text.includes(MERGE_KEEP_START)))?.text.includes(MERGE_KEEP_START) === true;
+ * An event without data is skipped. The "none" line wins, and the after_review start counts only at a line start (review
+ * round 2: a "none" message that quoted the start in running text counted as after_review). ponytail: the log, not the
+ * task record: the bot drops the record of chat_new at the chat's first turn end. Only the fixed lines count, so a merge
+ * request in other words (a task typed by the user) is not seen. */
+export const mergeKept = (events) => {
+  const last = chatTranscript(events.filter((e) => e?.data != null), Infinity).messages.findLast((m) => m.role === 'user'
+    && (m.text.includes(MERGE_MAIN_LINES.none) || m.text.split('\n').some((l) => l.trimStart().startsWith(MERGE_KEEP_START))));
+  return last !== undefined && !last.text.includes(MERGE_MAIN_LINES.none);
+};
 /** A relayed approval in a chat_send or chat_new text, in the shape of the relay header of a local Auto review plugin
  * (2026-11-16): "<Name>'s <0-2 words> approval (exact text …): "<quote>"", the quote on the same line or the next one,
  * closed at the line end (to the last quote mark of that line: real approvals have inner quotes). Group 1 is the quote.
@@ -11996,18 +12001,21 @@ const WAIT_WORDS = { approval: 'waits for your approval', ask_user_question: 'wa
 export const ASSISTANT_NEWS_APPROVAL = 'This news brings a new approval for the user: do not reply with only `[quiet]`, also at night or when the user may be away. Write one short line for it. When the `onay` block cannot take it (500 characters), write one line outside the block with the number of approvals that still wait. When the same approval is already in your last `onay` block, one short line without a new block is enough.';
 /** Error review of 2026-12-07: the assistant answered news with a finding of level ORTA with only `[quiet]`. Added to the
  * note when the full last reply of a shown item (not the cut line) has a finding level or an Auto review refusal.
- * A level counts at a line start after list, heading, table, bracket or bold marks, after "**", "[" or "|", or with a
- * count ("1 YÜKSEK", "ORTA: 2"). A negated list of upper-case words ("KRİTİK, YÜKSEK ya da TAKILDI bulgu yok", "**ORTA**
- * seviye bulgu bulunmadı") and a level with the count 0 ("KRİTİK: 0") are taken out first.
- * ponytail: only these Turkish level words; a level in running text ("bir ORTA risk") and a refusal that is only in a
- * tool result (askOf's [denied] line) do not count. */
+ * Review round 2: a simple rule with few misses (a false hit adds only this sentence). Each upper-case ORTA, YÜKSEK or
+ * KRİTİK counts, at any place. Taken out first: a list of only level words (also DÜŞÜK and TAKILDI) with "yok",
+ * "bulunmadı", "bulunamadı" or the count 0 after it ("KRİTİK, YÜKSEK ya da TAKILDI bulgu yok", "KRİTİK/YÜKSEK bulgu yok",
+ * "ORTA ya da daha yüksek bulgu yok", "**KRİTİK:** 0", "| KRİTİK | 0 |", "KRİTİK (0)"), also on the next line ("###
+ * KRİTİK bulgular\nYok."). A refusal: "Auto review denied/refused/rejected" or "Auto review … reddetti" as a whole word.
+ * ponytail: only these Turkish level words; a "no finding" line in other words ("KRİTİK seviyede sorun görülmedi")
+ * counts as a finding, and a refusal that is only in a tool result (askOf's [denied] line) does not count. */
 export const ASSISTANT_NEWS_FINDING = 'This news has a security finding or an Auto review refusal: do not reply with only `[quiet]`. Write one short line with the finding or the refusal and its reason.';
-const LEVEL = String.raw`(?:ORTA|YÜKSEK|KR[İI]T[İI]K)(?![\p{L}\p{N}])`;
-// At most 8 words before the last one: an unbounded list made a long line of "AB, AB, …" quadratic (20000 characters: 257 ms).
-const NO_FINDING = new RegExp(String.raw`(?<![\p{L}\p{N}])(?:\p{Lu}+(?:\*\*)?(?:\s*,\s*|\s+(?:ya da|veya|ve)\s+)(?:\*\*)?){0,8}\p{Lu}+(?:\*\*)?(?:(?:\s+(?:seviye|düzey|bulgu)\p{L}*)*\s+(?:yok|bulunmadı|bulunamadı)|\s*:\s*0)(?![\p{L}\p{N}])`, 'gu');
-const FINDING_AT = new RegExp(String.raw`(?:^(?:[\s>#*+\-|\[]|\d+[.)])*|(?:\*\*|\[|\|)\s*|(?<![\p{L}\p{N}])[1-9]\d*\s+)${LEVEL}|(?<![\p{L}\p{N}])${LEVEL}\s*:?\s*[1-9]`, 'u');
-export const newsFinding = (text) => /Auto review (?:denied|refused|rejected)|Auto review\b[^\n]{0,40}reddetti/iu.test(text)
-  || text.split('\n').some((l) => FINDING_AT.test(l.replace(NO_FINDING, ' ')));
+const LEVEL_WORD = '(?:ORTA|YÜKSEK|KR[İI]T[İI]K|DÜŞÜK|TAKILDI)';
+// A match starts only at a level word, the list has at most 9 words, and the gap before "yok" or 0 has at most 6
+// characters: a long line stays linear (round 2: "bir ORTA" + 40000 spaces + "y" took 601 ms with `\s*:?\s*`).
+const NO_FINDING = new RegExp(String.raw`(?<![\p{L}\p{N}])(?:${LEVEL_WORD}\**(?:\s*[,/]\s*|\s+(?:ya da|veya|ve)\s+)\**){0,8}${LEVEL_WORD}\**(?:\s+(?:ya da|veya|ve) (?:daha yüksek|üstü|üzeri))?(?:\s+(?:seviye|düzey|bulgu)\p{L}*)*[\s*:|(]{0,6}(?:[Yy]ok|YOK|bulunmadı|bulunamadı|0)(?![\p{L}\p{N}])`, 'gu');
+const FINDING_LEVEL = /(?<![\p{L}\p{N}])(?:ORTA|YÜKSEK|KR[İI]T[İI]K)(?![\p{L}\p{N}])/u;
+export const newsFinding = (text) => /Auto review (?:denied|refused|rejected)|Auto review\b[^\n]{0,40}reddetti(?!\p{L})/iu.test(text)
+  || FINDING_LEVEL.test(text.replace(NO_FINDING, ' '));
 /** The note for the assistant: one line per chat (newest first, at most `max`), marked as data. */
 /** `cards`: the status panel (Assistant to-do list) is on, so its cards show the news; else the chat says it. */
 export function assistantNewsNote(items, max = ASSISTANT_NEWS.max, { cards = true } = {}) {
@@ -12020,7 +12028,8 @@ export function assistantNewsNote(items, max = ASSISTANT_NEWS.max, { cards = tru
     return `- ${JSON.stringify(n.title)} (project ${JSON.stringify(n.project)}, chat ${n.id}${task}): ${what}`;
   });
   const more = items.length > shown.length ? `\n- And ${items.length - shown.length} more chats changed (chats_list shows them).` : '';
-  const results = [shown.some((n) => n.task) && 'delegated task', shown.some((n) => n.automation) && 'automation'].filter(Boolean);
+  // A line with a finding may need its chat too (review round 2: the note asked for a line with the finding's reason).
+  const results = [shown.some((n) => n.task) && 'delegated task', shown.some((n) => n.automation) && 'automation', shown.some((n) => n.finding) && 'line with a finding'].filter(Boolean);
   // Damon card stack (2026-11-19): with the status panel, news is `[quiet]` unless it brings a new approval or a new
   // live-system error or risk; without it, the earlier rule (one line per topic when the user must act or a task ends).
   const close = (cards ? 'Update the to-do list (todo_list_add, todo_list_remove): the cards of the status panel show this news, so do not write it in the chat. Do not write a status summary for this news (status_summary_set is only for the user\'s request). Reply with only `[quiet]` and write no other text in this turn, also not next to a tool call, unless the news brings a new approval (with its `onay` block) or a new error or risk on a live system: then write one short line per topic, in the user\'s language, with the topic name and not internal IDs (without these tools: one line for all of this news). Exception: when the work that ended is a task that the user asked for in this chat, it is not news. Write its result in its own reply. The first line of that reply is the result in bold. Do not add the result to a reply about another topic, and do not reply with only `[quiet]`. A sub-step, an interim report or a review round that you started is still news. When the same turn also has a new approval or a live risk, put its line after the bold result line. Do not write an unchanged `onay` block again: the Approval card keeps it until the user\'s next message.'

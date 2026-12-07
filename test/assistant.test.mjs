@@ -809,6 +809,14 @@ await assert.rejects(tool('chat_send').execute({ chat_id: 's-old', text: follow,
 await tool('chat_send').execute({ chat_id: 's-old', text: `Delete the branch folder.\n${MERGE_DONE}`, merge_main: 'none' }, as);
 assert.match(textOf(prompts.at(-1)), /^Delete the branch folder\.\nThe merge into main is already done\.\n\nDo not merge or push into main in this task\./, 'none with the done line');
 assert.ok(MERGE_KEEP_REFUSAL.includes(`"${MERGE_DONE}"`) && MERGE_KEEP_REFUSAL.includes('(in the assistant chat or in that chat)'), 'the refusal names both lines');
+// Review round 2 (P2-A): a "none" message that quotes the after_review start in running text does not keep the merge
+// (the "none" line wins), and the start counts only at a line start.
+const quoted = `The old rule "${MERGE_KEEP_START}" no longer applies.`;
+for (const log of [[keep(0), am(1, 'ok'), um(2, `${quoted}\n\n${MERGE_MAIN_LINES.none}`)], [um(0, `Fix the header. ${quoted}`)]]) {
+  logs['s-quote'] = log;
+  await tool('chat_send').execute({ chat_id: 's-quote', text: follow, merge_main: 'none' }, as);
+  assert.equal(textOf(prompts.at(-1)), withTaskLines(`${follow}\n\n${MERGE_MAIN_LINES.none}`), `a quoted start: allowed (${log.length})`);
+}
 
 // chat_new: by project name (accents and case do not matter) or path; an unknown name lists the projects.
 assert.match(await tool('chat_new').execute({ project: 'ACME-WEB', text: 'start the report' }, as), /Started a new chat \(s-assistant-2\) in acme-web/);

@@ -22,6 +22,9 @@ Scope note of the lead: docs/features.json, README files and llms*.txt are not c
   merge or push into main: run review-guard on the final diff"): `git show` of a3c6262d (the first after_review line),
   4a8d4362, 69c7b82b, 836be1f2, ab7295ce and HEAD shows this start in each version, and the "none" line does not have
   it. The log is read only in chat_send, after the 404 catch of target(), so chat_stop and chat_archive do not use it.
+  Review round 2: a message with the "none" line never keeps the merge (the "none" line wins), and the start counts only
+  at a line start (spaces before it allowed), so a quote of the start in running text does not count. The "none" line
+  text is the same since a3c6262d (`git log -S`).
 - G3 uses Object.keys(OUTAGE_NOTES) for the 13 codes (scripts/ is not in the npm package); a test checks that they equal
   DOC_LANGUAGES. The tr lower case is folded (ı → i), so "DILLERDE", "ID" and "HI" match. Only a block that names
   Composer Plus (as the live copy note). The note asks for each language by name and code ("Almanca (de)").
@@ -31,8 +34,16 @@ Scope note of the lead: docs/features.json, README files and llms*.txt are not c
   bulunmadı") and a level with the count 0 are taken out first. Refusals: "Auto review denied/refused/rejected" and
   "Auto review … reddetti" (at most 40 characters between). The negated list has at most 9 words: without the bound, a
   line of 20000 characters ("AB, AB, …") took 257 ms; with it, 2 ms (node, this Mac).
+  Review round 2 replaced this with a simpler rule (the lead: few misses, a false hit only adds one note line): each
+  upper-case ORTA, YÜKSEK or KRİTİK counts at any place, after a "no finding" part is taken out. That part is a list of
+  only level words (ORTA, YÜKSEK, KRİTİK, DÜŞÜK, TAKILDI; joined by ",", "/", "ve", "veya", "ya da"; bold marks
+  allowed), an optional "ya da daha yüksek", "seviye/düzey/bulgu…" words, at most 6 characters of spaces, "*", ":", "|"
+  or "(", then "yok", "Yok", "YOK", "bulunmadı", "bulunamadı" or 0 as a whole word. It runs on the whole text, so
+  "### KRİTİK bulgular\nYok." is taken out too. The refusal word "reddetti" must end the word ("reddettiği" does not
+  count). A news item with a finding allows chat_read for its chat in the note.
 - Diff of code and tests against main after the review fixes: 156 insertions, 18 deletions (7 files). The lead asked for
-  the review fixes, so the cap of about 150 lines is passed by a few lines.
+  the review fixes, so the cap of about 150 lines is passed by a few lines. After review round 2 (index.js and test/
+  only): 196 insertions, 18 deletions (6 files); most of the growth is test rows that the lead asked for.
 
 ## Checks (2026-12-07)
 - Red first: assistant.test (missing MERGE_KEEP_REFUSAL export), assistant-task-guards items 3, 4, 13, approve-button
@@ -52,11 +63,25 @@ Scope note of the lead: docs/features.json, README files and llms*.txt are not c
   `node test/assistant-bot.test.mjs`, `node test/approve-button.test.mjs`, `node scripts/build-locales.mjs --check`,
   `node scripts/build-docs.mjs --check`, `git diff --check`. `node test/assistant-task-guards.test.mjs` fails only at
   "items 4 and 10" (the docs quote check, open step 1).
+- Review round 2 (lead, on ce619387): no P1, one P2, four P3, four P4. All are fixed in the next commit: P2-A mergeKept
+  (the "none" line wins; the start only at a line start); P3-A/P3-B/P4-B newsFinding (the simple rule in Decisions);
+  P3-C linear time; P3-D open step 10; P4-A tether/FEATURES.md row 123 (the done line, "tüm dillere", the news finding
+  note, Host only); P4-C G3 `\s+` and "dillere"; P4-D chat_read for an item with a finding (open step 11).
+  Every input of the round is a test row; the old rows stay.
+- Red proof against ce619387 (old code copied inline in node, not in a file): the old mergeKept gives true for both new
+  G1 inputs; the old newsFinding misses 9 of 9 new "finding" rows and 11 of 11 new "no finding" rows, and takes 713 ms
+  for "bir ORTA" + 40000 spaces + "y" (new: under 1 ms); the old G3 regex misses all 4 new rows.
+- After the round 2 fixes, pass: `node test/assistant.test.mjs`, `node test/assistant-pending-ask.test.mjs`,
+  `node test/assistant-bot.test.mjs`, `node test/approve-button.test.mjs`, `node test/assistant-branch-chat.test.mjs`,
+  `node test/ui-lag.test.mjs`, `node test/live-copy-check.test.mjs`, `node scripts/build-locales.mjs --check`,
+  `node scripts/build-docs.mjs --check` (15 files), `git diff --check`. `node test/assistant-task-guards.test.mjs` and
+  the full `npm test` fail only at "items 4 and 10" (one FAIL line: the docs quote check, open step 1). `npm test`
+  stops there (step 178 of 180 of the `&&` chain), so steps 179 and 180 (ui-lag, live-copy-check) ran by hand.
 
 ## Last checkpoint
-- Commit edf1db99397d726eb2dd22ebe20db850348f2c66 (code, tests, tether/FEATURES.md note); the review fixes are in the
-  commit that comes after 0f7abe7f (this plan section is in it).
-- Last passing test command: `node test/assistant-bot.test.mjs` (and the list in Checks).
+- Commit edf1db99397d726eb2dd22ebe20db850348f2c66 (code, tests, tether/FEATURES.md note); review fixes in
+  ce6193870efaf05a4c7a37a1cf8764364f8ebd71; the round 2 fixes are in the commit after ce619387 (this text is in it).
+- Last passing test command: `node test/assistant-pending-ask.test.mjs` (and the list in Checks).
 
 ## Open steps (docs; not done in this branch by the lead's scope note)
 In docs/features.json, write each inner quote mark as \". Then run `npm run build:readme` and `npm test`.
@@ -64,7 +89,7 @@ In docs/features.json, write each inner quote mark as \". Then run `npm run buil
    that."` insert (this makes assistant-task-guards item 4 pass):
    `; error review of 2026-12-07: "In the assistant folder and in the memory vault, run grep and glob only in a subfolder, never at the folder root; never read a folder named Gizli or Private.", "Stop a process only by the pid that you saved when you started it (kill <pid>). Never stop a process by its name or a pattern (pkill, killall).", "Never read, list, measure or count files under a sessions folder (~/.dsh/sessions, ~/.codex/sessions, or the .dsh/sessions folder of a test home).", "On a live database, run only a plain SELECT: no SELECT ... INTO, no temporary table, no write."`
 2. Same `llms`, after `without that skill or a skill registry, no refusal. ` insert:
-   `chat_send with merge_main "none" to a chat whose newest user message with a merge_main line has an after_review line (any version: its start "Before any merge or push into main: run review-guard on the final diff"; its log, rolled-back messages left out, a fork's copy of its parent counts) is refused (409, MERGE_KEEP_REFUSAL: set "after_review" to keep the merge) unless the text has the line "The user withdrew the merge into main." or "The merge into main is already done." (error review of 2026-12-07: a follow-up with "none" stopped the merge of a branch chat). `
+   `chat_send with merge_main "none" to a chat whose newest user message with a merge_main line has an after_review line and no "none" line (any version of the after_review line: a line that starts with "Before any merge or push into main: run review-guard on the final diff", not a quote of it in running text; its log, rolled-back messages left out, a fork's copy of its parent counts) is refused (409, MERGE_KEEP_REFUSAL: set "after_review" to keep the merge) unless the text has the line "The user withdrew the merge into main." or "The merge into main is already done." (error review of 2026-12-07: a follow-up with "none" stopped the merge of a branch chat). `
 3. Same `llms`, the SUBAGENT_LINES part: replace
    `branch tasks keep the whole line) and the line "In the assistant folder and in the memory vault, run grep and glob only in a subfolder, never at the folder root; never read a folder named Gizli or Private." word for word is refused`
    with `branch tasks keep the whole line; since the error review of 2026-12-07 the vault line is one of the task lines) word for word is refused`.
@@ -76,9 +101,9 @@ In docs/features.json, write each inner quote mark as \". Then run `npm run buil
    README.<id>.md: after "It checks only the text of that one message, not earlier messages to the same chat." add
    `Exception: chat_send with merge_main "none" to a chat whose task asked for the merge after review is refused, unless the text has the line "The user withdrew the merge into main." or "The merge into main is already done."` (translated in each README.<id>.md).
 6. Feature `approveButton`, `llms`: after `each live copy update also gets a release)` insert
-   `, or names Composer Plus and has "bütün dillerde", "tüm dillerde", "her dilde" (also with a suffix, "tüm dillerdeki", "her dildeki") or "all languages" (any case, ı folded to i) without each of the 13 language codes (en, zh, tr, es, pt-BR, fr, de, ru, ja, ko, id, vi, hi: the keys of OUTAGE_NOTES, equal to DOC_LANGUAGES); the note asks for each language by its name and code, for example "Almanca (de)" (error review of 2026-12-07: Auto review checks each language by name)`.
+   `, or names Composer Plus and has "bütün dillerde", "tüm dillerde", "bütün dillere", "tüm dillere", "her dilde" (also with a suffix, "tüm dillerdeki", "her dildeki", and any spaces between the words) or "all languages" (any case, ı folded to i) without each of the 13 language codes (en, zh, tr, es, pt-BR, fr, de, ru, ja, ko, id, vi, hi: the keys of OUTAGE_NOTES, equal to DOC_LANGUAGES); the note asks for each language by its name and code, for example "Almanca (de)" (error review of 2026-12-07: Auto review checks each language by name)`.
 7. Feature `assistantNotify`, `llms`: after `without such an item the note is unchanged` insert
-   `; when the full last reply of a shown finished item (not the cut line) has a finding level ORTA, YÜKSEK or KRİTİK at a line start (also after list, heading, table, bracket or bold marks), after "**", "[" or "|", or with a count ("1 YÜKSEK", "ORTA: 2"), or "Auto review denied", "Auto review refused", "Auto review rejected" or "Auto review … reddetti", the note ends with ASSISTANT_NEWS_FINDING ("This news has a security finding or an Auto review refusal: do not reply with only [quiet]. Write one short line with the finding or the refusal and its reason."), after ASSISTANT_NEWS_APPROVAL when both apply; a negated list of levels ("KRİTİK, YÜKSEK ya da TAKILDI bulgu yok", "KRİTİK bulgu bulunmadı") and a level with the count 0 ("KRİTİK: 0") do not count (error review of 2026-12-07)`.
+   `; when the full last reply of a shown finished item (not the cut line) has an upper-case finding level ORTA, YÜKSEK or KRİTİK at any place, or "Auto review denied", "Auto review refused", "Auto review rejected" or "Auto review … reddetti" (a whole word), the note ends with ASSISTANT_NEWS_FINDING ("This news has a security finding or an Auto review refusal: do not reply with only [quiet]. Write one short line with the finding or the refusal and its reason."), after ASSISTANT_NEWS_APPROVAL when both apply, and allows chat_read for that chat; a list of only level words (also DÜŞÜK and TAKILDI) followed by "yok", "bulunmadı", "bulunamadı" or the count 0 ("KRİTİK, YÜKSEK ya da TAKILDI bulgu yok", "KRİTİK/YÜKSEK bulgu yok", "**KRİTİK:** 0", "| KRİTİK | 0 |") does not count (error review of 2026-12-07)`.
 8. Feature `assistant`, `how`, all 13 languages: the sentence about Damon's subagent prompts says they need "the seven
    task lines (the third without "run no script from there") and a line that keeps grep and glob to a subfolder in the
    assistant folder and the memory vault". In `how.en` it becomes
@@ -88,12 +113,28 @@ In docs/features.json, write each inner quote mark as \". Then run `npm run buil
    risk on a live system (one short line per topic)". In `how.en` it becomes
    `it writes a chat line only for a new approval, a new error or risk on a live system, or a finding of level ORTA, YÜKSEK or KRİTİK or an Auto review refusal in a chat's last reply (one short line per topic)`,
    and the same text, translated, in the 12 other languages.
+10. Feature `assistantTodos` (review round 2, P3-D): it has the same quiet rule.
+    - `how`, all 13 languages: "it writes a chat line only for a new approval or a new error or risk on a live system."
+      In `how.en` it becomes
+      `it writes a chat line only for a new approval, a new error or risk on a live system, or a finding of level ORTA, YÜKSEK or KRİTİK or an Auto review refusal in a chat's last reply.`,
+      and the same text, translated, in the 12 other languages.
+    - `llms`: after `and write one line only for a new approval (with its onay block) or a new error or risk on a live system` insert
+      ` (and, from the news note's ASSISTANT_NEWS_FINDING, for a finding of level ORTA, YÜKSEK or KRİTİK or an Auto review refusal in a chat's last reply; error review of 2026-12-07)`.
+    - Not changed in this branch: the News rule of STATUS_SECTION in index.js still names only a new approval or a live
+      error or risk; only the news note's ASSISTANT_NEWS_FINDING sentence asks for the finding line. The lead did not ask
+      for a change there.
+11. Feature `assistantNotify`, `llms` (review round 2, P4-D): replace `(chat_read only for a delegated task or an automation)`
+    with `(chat_read only for a delegated task, an automation or an item with a finding)`.
 
 ## Not verified
 - The session evidence of the lead (merge_main event, approval and refusal seqs): the session logs are not read.
 - That real dsh logs chat_send and chat_new prompts as user messages that chatTranscript counts (evidence: test fakes
   and the humanPrompt comment only). No real dsh run and no browser test (test/browser-assistant-steer.mjs) ran.
 - A merge request typed in other words (not the fixed merge_main lines) is not seen by G1 (known limit).
+- G4 after round 2 (known limits, by the lead's choice of a simple rule): a "no finding" line in other words ("KRİTİK
+  seviyede sorun görülmedi") counts as a finding (false hit: one more note line); a refusal only in a tool result does
+  not count. The false-hit rate on real Damon news is not measured (no session logs read).
+- The 50 ms time test is measured on this Mac only (node v26.14.0).
 
 # Error review of 2026-12-01 (branch fix/error-review-20261201, base origin/main aaa76aad)
 

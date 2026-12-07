@@ -190,6 +190,25 @@ try {
     'Auto review denied the call.', 'KRİTİK yok, ORTA 1', `Özet:\n${'satır\n'.repeat(3)}ORTA: 2`]) assert.equal(newsFinding(t), true, `a finding: ${t}`);
   for (const t of ['KRİTİK: 0, YÜKSEK: 0, ORTA: 0', 'KRİTİK bulgu bulunmadı.', '**ORTA** seviye bulgu bulunmadı.', 'Sorun yok.', 'KRİTİK, YÜKSEK ya da TAKILDI bulgu yok.',
     '**KRİTİK, YÜKSEK ya da TAKILDI bulgu yok.**', 'ORTA yok', 'Bulgu yok', 'Ortam hazır, ORTAK alan.']) assert.equal(newsFinding(t), false, `no finding: ${t}`);
+  // Review round 2 (P3-A, P3-B, P4-B): a negated list has only level words; a level in running text or after "(" counts;
+  // more "no finding" forms; a refusal word is a whole word.
+  for (const t of ['ORTA, CSRF yok.', 'YÜKSEK, API yok.', '**YÜKSEK**, XSS yok.', 'ORTA ve SQL yok', 'KRİTİK yok, ORTA: rate limit eksik.',
+    'KRİTİK ve YÜKSEK bulgu yok; ORTA: CSRF koruması eksik.', '(ORTA) eksik kontrol', '**Bulgu (ORTA):** x', 'Bu turda bir ORTA risk var.']) assert.equal(newsFinding(t), true, `a finding: ${t}`);
+  for (const t of ['KRİTİK: yok, YÜKSEK: yok, ORTA: yok', '- KRİTİK: yok', '**KRİTİK**: yok', 'KRİTİK bulgu: yok', 'KRİTİK/YÜKSEK bulgu yok.', 'ORTA ya da daha yüksek bulgu yok.',
+    '| KRİTİK | 0 |', '**KRİTİK:** 0', 'KRİTİK (0)', '### KRİTİK bulgular\nYok.', "Bu turda Auto review'ın reddettiği bir çağrı yok."]) assert.equal(newsFinding(t), false, `no finding: ${t}`);
+  // P4-D: an item with a finding allows chat_read for its chat; without a finding the plain note still forbids other tools.
+  const { assistantNewsNote } = await import('../index.js');
+  const plain = { id: 'a', title: 'A', project: 'p', at: 1, kind: 'finished', reply: 'ORTA: x' };
+  const withFinding = assistantNewsNote([{ ...plain, finding: true }]);
+  assert.match(withFinding, /Call chat_read only to read more of the chat of each line with a finding\. /);
+  assert.ok(!withFinding.includes('Do not call other tools') && withFinding.endsWith(FINDING), 'a finding: chat_read, then the finding sentence');
+  assert.match(assistantNewsNote([plain]), /Do not call other tools for this\.$/, 'no finding flag: no other tools');
+  assert.match(assistantNewsNote([{ ...plain, finding: true, task: true }]), /each delegated task and each line with a finding\./);
+  // P3-C: a long line stays fast (round 2: "bir ORTA" + 40000 spaces + "y" took 601 ms).
+  for (const long of [`bir ORTA${' '.repeat(40000)}y`, 'ORTA, '.repeat(7000), `KRİTİK${' bulgu'.repeat(7000)}`, 'AB, '.repeat(10000)]) {
+    const t0 = performance.now(); newsFinding(long);
+    assert.ok(performance.now() - t0 < 50, `a ${long.length}-character line in under 50 ms`);
+  }
 } finally {
   await rm(home, { recursive: true, force: true });
 }
