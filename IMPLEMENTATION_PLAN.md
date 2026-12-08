@@ -70,13 +70,42 @@ yükü dalında dönen simgeler işi yeni sohbette sürsün: tam testler, ayrı 
 - Bins: ~/Documents/testdeepseekharness/work/dsh-0.2.{0,1}-rc.2/node_modules/@deepseek-ai/dsh/lib/bin.js,
   ~/ai-maintenance/dsh-composer-plus/dsh/0.2.2-rc.5/node_modules/@deepseek-ai/dsh/lib/bin.js.
 
+## Checkpoint 2026-12-08 10:0x (new chat; Furkan's typed approval of 2026-12-08, not live: "Composer Plus dönen
+simgeler dalında sınır cümlesi İngilizce, Çince, Türkçe, İspanyolca, Portekizce (Brezilya), Fransızca, Almanca, Rusça,
+Japonca, Korece, Endonezce, Vietnamca ve Hintçe belgelere eklensin ve test temizliği yapılsın, testler, ayrı review,
+yerel commit"). The three steps that Auto review refused on 2026-12-07 are done:
+- Version fact, from dsh source (not build output), ~/ai-maintenance/dsh-composer-plus/dsh/<v>/node_modules/@deepseek-ai/
+  dsh-client-ui-primitives/src/client/StateDot.{tsx,module.css}: 0.2.3-alpha.3 draws `<svg data-state="ongoing"
+  viewBox="0 0 24 24"><g><circle/><circle/></g></svg>` with `dsh-state-dot-dash` (the switch's selector matches);
+  0.2.3-alpha.4 draws `<span data-state="ongoing">` with span track/rotor/clip/arc and transform animations, no svg and
+  no `stroke-dasharray` in any alpha.4 `@deepseek-ai/*/src` (the selector matches nothing).
+- docs/features.json `lightSpinners`: one sentence at the end of the 13 `how` texts and of `llms` (en: "On dsh
+  0.2.3-alpha.4 this switch has no effect, because that dsh version draws its turning icon in a different way."). It
+  names alpha.4 only (only alpha.4 was read). `npm run build:readme`: the 13 READMEs and llms.txt change by one line
+  each (checked with node: the new file = the old file with only that sentence added). No other feature changed.
+- test/browser-idle-cpu.mjs: the unused `process.env.CSS` line removed (no other use in the repository); the header
+  comment names every check (reduced motion, the Settings switch on the last dsh, LIGHT_SPINNERS=0, SHOT=1) and says
+  that the spinner checks fail on dsh 0.2.3-alpha.4 (no SVG arc there).
+- review-guard round 1 (separate subagent, claude-sonnet-5-5 high, `git diff aaa13581`): P1 0, P2 0, P3 0, P4 3. All 13
+  translations say the same as the English sentence. P4 fixed, tests run, no second round (the rule): P4-1 this plan;
+  P4-2 the header no longer says "fails only"; P4-3 the header names the alpha.4 limit of the spinner checks.
+- Last passing commands (2026-12-08): `TMPDIR=~/Library/Caches/spinner-limits/tmp npm run build:readme` exit 0 (wrote
+  13 READMEs and llms.txt); `TMPDIR=~/Library/Caches/spinner-limits/tmp npm test` exit 0 after the P4 fixes ("docs check
+  passed (15 files)", "light-spinners checks passed", "shots checks passed (90 images)", "readme checks passed (13
+  files)", "feature docs: 90 features"; tether-assistant-tab and tether-notify-per-mac green too); `node --check
+  test/browser-idle-cpu.mjs` and `git diff --check` exit 0. Before the P4 comment edit (code unchanged since):
+  `TMPDIR=… IDLE_S=10 VIEWS=damon,running PLAYWRIGHT=~/Desktop/FurkanPRS/Kodlar/Projeler/test/Mergen/node_modules/playwright
+  node test/browser-idle-cpu.mjs <0.2.2-rc.5 bin>` PASS (headless, chromiumSandbox true; styleCount per 10 s: damon 45,
+  running 81, reduced motion 0 and 0; only `state-dot-spin` runs; `git status --short assets/features` empty).
+
 ## Open steps (next chat)
-1. Furkan's decision (Auto review refused all three without it): the README Limits sentence that the switch has no
-   effect on dsh 0.2.3-alpha.4 and later (13 READMEs + llms, `npm run build:readme`); the removal of the unused `CSS`
-   line in test/browser-idle-cpu.mjs; the header comment of that file.
+1. A removal-guard review runs in another chat (not this branch's work).
 2. Not in scope: push, main, live copy, release.
 Not verified: the Electron desktop app, a hidden tab, dsh 0.2.3-alpha.1–3 in a browser (alpha.3 source has the SVG
-markup), dsh 0.2.1-rc.2 StateDot source (only in dist; the browser check passed there).
+markup), dsh 0.2.1-rc.2 StateDot source (only in dist; the browser check passed there). 2026-12-08: the StateDot source
+of 0.2.2-rc.5, 0.2.3-alpha.1 and 0.2.3-alpha.2 is not installed (no dsh-client-ui-primitives package folder there); the
+switch on 0.2.2-rc.5 is shown only by the browser test. dsh 0.2.3-alpha.4 was not run in a browser: the limit sentence
+rests on its source.
 
 # Demo test and idle CPU (branch fix/demo-test-idle-cpu, base aaa13581, 2026-12-07)
 

@@ -10,11 +10,19 @@
 // - the DOM changes (MutationObserver), grouped by host and change;
 // - the animations that run (document.getAnimations()).
 // Then the same with prefers-reduced-motion: reduce. It prints one `RESULT {...}` line per view. The CPU numbers are a
-// diagnostic (headless Chrome, not the desktop app; they change much from run to run): the test fails only on page errors,
-// when the canvas draws its lines again while nothing changes (`linesRedrawn`), and when dsh's running spinner is not
-// shown, still changes its arc's length or makes 20 or more style passes per second (Light running spinners).
+// diagnostic (headless Chrome, not the desktop app; they change much from run to run). Besides any error (for example a
+// timeout), the test fails:
+// - on page errors, and when the canvas draws its lines again while nothing changes (`linesRedrawn`);
+// - with motion, when dsh's running spinner is not shown, still changes its arc's length or makes 20 or more style passes
+//   per second (Light running spinners); with reduced motion, when a running spinner moves;
+// - on the last dsh given (English Settings, the Damon chat open behind it), when the Light running spinners switch is not
+//   on by default, or when off and on again do not remove and add its style and dsh's own arc animation.
+// The spinner checks need dsh's SVG spinner: dsh 0.2.3-alpha.4 draws its spinner with spans (no SVG arc), so they fail there.
+// LIGHT_SPINNERS=0 starts with the switch off (a red check: the spinner checks then fail). SHOT=1 writes the switch's
+// Settings row to assets/features/lightSpinners.webp (needs cwebp).
 // PAUSE=<css selector> pauses the CSS animations in the matching elements, ONLY=<css selector> all others.
-// SHOTS=<folder> [TAG=<text>] writes idle-<view>-<dsh>[-TAG].png (the window) at the start of each idle window.
+// SHOTS=<folder> [TAG=<text>] writes idle-<view>-<dsh>[-TAG].png (the window) at the start of each idle window, and with
+// SHOT=1 the PNG of the Settings row.
 // PLAYWRIGHT=/path/to/playwright node test/browser-idle-cpu.mjs /path/to/dsh/lib/bin.js [...]
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -124,7 +132,6 @@ try {
         for (const [key, rule] of [['PAUSE', (s) => `:is(${s}), :is(${s}) *`], ['ONLY', (s) => `*:not(:is(${s}), :is(${s}) *)`]]) {
           if (process.env[key]) await page.addStyleTag({ content: `${rule(process.env[key])}{animation-play-state:paused!important}` });
         }
-        if (process.env.CSS) await page.addStyleTag({ content: process.env.CSS }); // a trial style
         const view = `${name}-${motion === 'reduce' ? 'reduced-motion' : 'motion'}`;
         if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, `idle-${view}-${version}${TAG}.png`) });
         const animations = await runningAnimations(page);
