@@ -32,6 +32,8 @@ import { createGateway, createRelay, macName, normFp, parseComputerLink } from '
 import { request as httpsRequest } from 'node:https';
 import { fileURLToPath } from 'node:url';
 import * as backups from './backup.mjs';
+import { installPdos } from './src/pdos/routes/host-routes.mjs';
+import { switchStore } from './src/pdos/store/switch-store.mjs';
 import { PrivacyVault, VaultManager, hasHardPiiLeak, trLower } from './privacy.mjs';
 import { PrivacySidecar } from './privacy-sidecar.mjs';
 
@@ -90,7 +92,7 @@ export const UNREAD_MAX = 1000;
 /** Feature screenshots shipped in assets/features/<id>.webp; only these ids are served (no path input). */
 export const SHOTS = ['codexTheme', 'changesPanel', 'featureIdeas', 'projectStatus', 'recentProjects', 'collapseProjects', 'statusOrder', 'notifications', 'idleSwitch', 'nextWaiting', 'optionPicks', 'approveButton', 'allowForChat', 'rejectNote', 'secretInput', 'privacyShield', 'quoteReply', 'previewQuote', 'sideChat', 'diffComments', 'continueButton', 'resumeAfterRestart', 'outageResume', 'inputHistory', 'planToggle', 'keepFocus', 'longPaste', 'questionFit', 'headerFit', 'subagentRunning', 'windowSize',
   'queueReorder', 'mobileConnect', 'remoteComputers', 'copyDeeplink', 'copyProjectPath', 'projectPicker', 'nextPrediction', 'typingCompletion', 'promptImprove', 'exportMarkdown', 'language', 'autoUpdate', 'featureFilter', 'categoryFilter', 'contentSearch', 'turnRollback', 'deleteChat', 'projectName', 'markProjectRead', 'queueEdit', 'copyMessageLink', 'findInChat', 'sessionBranch', 'worktreeChats', 'branchTree', 'defaultWorkspace', 'goalCheck', 'projectMemory',
-  'backup', 'autoBackup', 'sessionDoctor', 'rescueConsole', 'stopSendFirst', 'protectedFiles', 'blockedCommands', 'handoffChat', 'contextBreakdown', 'taskBoard', 'assistant', 'assistantApart', 'assistantChatView', 'assistantCallouts', 'assistantFree', 'assistantNotify', 'assistantTodos', 'assistantReplyCards', 'plannedSteps', 'advisor', 'turkishSkill', 'untangleCodebase', 'memoryHistory', 'memoryExport', 'memorySource', 'memoryCopy', 'memoryStale', 'memoryPerChat', 'memorySuggest', 'issueReport'];
+  'backup', 'autoBackup', 'sessionDoctor', 'rescueConsole', 'stopSendFirst', 'protectedFiles', 'blockedCommands', 'handoffChat', 'contextBreakdown', 'taskBoard', 'pdos', 'assistant', 'assistantApart', 'assistantChatView', 'assistantCallouts', 'assistantFree', 'assistantNotify', 'assistantTodos', 'assistantReplyCards', 'plannedSteps', 'advisor', 'turkishSkill', 'untangleCodebase', 'memoryHistory', 'memoryExport', 'memorySource', 'memoryCopy', 'memoryStale', 'memoryPerChat', 'memorySuggest', 'issueReport'];
 const PACKAGE = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
 const NPM_NAME = 'dsh-composer-plus';
 const RELEASES_URL = 'https://api.github.com/repos/furkancak1r/dsh-composer-plus/releases/latest';
@@ -859,17 +861,7 @@ function installActiveCount(ctx, home) {
 
 /** A Host switch (Mobile connect, Content search): `{ on }` in an owner-only JSON file. A missing or unreadable file, or
  * any value other than the opposite of `fallback`, reads as `fallback`. */
-export function mobileSwitch(file, fallback = false) {
-  return {
-    read: async () => { try { const on = JSON.parse(await readFile(file, 'utf8'))?.on; return fallback ? on !== false : on === true; } catch { return fallback; } },
-    write: async (on) => {
-      await mkdir(dirname(file), { recursive: true });
-      const tmp = `${file}.${process.pid}.tmp`;
-      await writeFile(tmp, JSON.stringify({ on }), { mode: 0o600 });
-      await rename(tmp, file);
-    },
-  };
-}
+export const mobileSwitch = switchStore;
 
 /** Tether's green dots: `{ ids }` (root chats whose turn ended and that no device opened yet) in one owner-only JSON file.
  * The list lives in memory; each change is saved in order and replaces the file atomically. A missing or broken file is
@@ -2644,6 +2636,7 @@ export function apply(ctx, config) {
   installSideChat(ctx, home);
   installContext(ctx);
   installBoard(ctx, home);
+  installPdos(ctx, home);
   installPlannedSteps(ctx, home);
   installAdvisor(ctx, home);
   installTurkishSkill(ctx, home);

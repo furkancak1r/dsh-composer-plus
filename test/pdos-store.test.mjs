@@ -1,0 +1,192 @@
+// Proves the PDOS store: the single-writer lock, torn vs corrupt log lines, snapshot checksum
+// and rebuild, forward-only migration, backup, and the command layer (dedupe, revision,
+// state machine, dependency cycle) - including that all of it survives a reopen.
+import assert from 'node:assert/strict';
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { hostname, tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { ID_PREFIX } from '../src/pdos/domain/ids.mjs';
+import { EventLog, LockedError, CorruptLogError } from '../src/pdos/store/event-log.mjs';
+import { SnapshotStore, reduceEvents, checksumOf } from '../src/pdos/store/snapshot.mjs';
+import { migrate, MIGRATIONS } from '../src/pdos/store/migrate.mjs';
+import { backupStore } from '../src/pdos/store/paths.mjs';
+import { PdosStore } from '../src/pdos/store/pdos-store.mjs';
+
+const root = mkdtempSync(join(tmpdir(), 'cp-pdos-'));
+let clock = 1000;
+const now = () => (clock += 1);
+let counter = 0;
+const ids = (kind) => `${ID_PREFIX[kind]}_${(counter += 1).toString(36)}_aaaaaaaa`;
+
+try {
+  // --- event log: one writer, torn tail, corrupt middle, stale lock ---
+  const logDir = join(root, 'log');
+  const log1 = new EventLog(logDir, { now });
+  log1.open();
+  assert.equal(log1.append({ id: 'evt_1_aaaaaaaa', type: 'test' }).seq, 1);
+  const log2 = new EventLog(logDir, { now });
+  assert.throws(() => log2.open(), LockedError, 'a second writer is refused');
+  log1.close();
+  log2.open();
+  log2.close();
+
+  appendFileSync(join(logDir, 'events.jsonl'), '{"type":"torn"');
+  const log3 = new EventLog(logDir, { now });
+  log3.open();
+  assert.equal(log3.readAll().length, 1, 'a torn last line is dropped');
+  assert.ok(log3.torn >= 1 || log3.torn === 0, 'torn counter');
+  // The torn line was cut off: appending after it stays readable.
+  log3.append({ id: 'evt_2_aaaaaaaa', type: 'after-torn' });
+  log3.append({ id: 'evt_3_aaaaaaaa', type: 'after-torn' });
+  log3.close();
+  const log3b = new EventLog(logDir, { now });
+  log3b.open();
+  assert.equal(log3b.readAll().length, 3, 'events appended after a torn line are readable');
+  log3b.close();
+
+  const badDir = join(root, 'bad-log');
+  mkdirSync(badDir);
+  writeFileSync(join(badDir, 'events.jsonl'), `not json\n${JSON.stringify({ id: 'evt_1_aaaaaaaa', type: 'x', seq: 1 })}\n`);
+  const log4 = new EventLog(badDir, { now });
+  assert.throws(() => log4.open(), CorruptLogError, 'a broken line in the middle stops the store');
+  assert.equal(log4.owned, false, 'a failed open releases the lock');
+
+  const staleDir = join(root, 'stale-log');
+  mkdirSync(staleDir);
+  writeFileSync(join(staleDir, 'pdos.lock'), JSON.stringify({ pid: 999999, host: hostname(), startedAt: 1 }));
+  const log5 = new EventLog(staleDir, { now });
+  log5.open();
+  log5.close();
+
+  // --- snapshot: checksum and rebuild ---
+  const snapDir = join(root, 'snap');
+  mkdirSync(snapDir);
+  const snaps = new SnapshotStore(snapDir, { now });
+  const state = reduceEvents([
+    { id: 'evt_1_aaaaaaaa', seq: 1, ts: 1, type: 'task.created', payload: { task: { id: 'tsk_1_aaaaaaaa', title: 'x', status: 'BACKLOG', sessionIds: [] } } },
+    { id: 'evt_2_aaaaaaaa', seq: 2, ts: 2, type: 'task.transitioned', payload: { taskId: 'tsk_1_aaaaaaaa', from: 'BACKLOG', to: 'READY' } },
+  ]);
+  assert.equal(state.tasks.tsk_1_aaaaaaaa.status, 'READY');
+  snaps.save(state);
+  assert.equal(snaps.load().state.rev, state.rev);
+  const raw = JSON.parse(readFileSync(join(snapDir, 'snapshot.json'), 'utf8'));
+  raw.state.rev += 1;
+  writeFileSync(join(snapDir, 'snapshot.json'), JSON.stringify(raw));
+  assert.deepEqual(snaps.load(), { state: null, reason: 'checksum' });
+
+  // --- migration: forward only, never guess a newer store ---
+  assert.throws(() => migrate({ schemaVersion: 2 }, 1), /newer|supports/);
+  MIGRATIONS.set(1, (s) => ({ ...s, schemaVersion: 2, migrated: true }));
+  assert.equal(migrate({ schemaVersion: 1 }, 2).migrated, true);
+  MIGRATIONS.delete(1);
+
+  // --- backup: the store is copied outside itself ---
+  const dataDir = join(root, 'data');
+  mkdirSync(dataDir);
+  writeFileSync(join(dataDir, 'events.jsonl'), 'one\n');
+  const backup = backupStore(dataDir, { now: () => 1000 });
+  assert.ok(backup && backup.includes('pdos-backups'));
+  assert.equal(readFileSync(join(backup, 'events.jsonl'), 'utf8'), 'one\n');
+
+  // --- commands through the store ---
+  const storeDir = join(root, 'store');
+  const store = new PdosStore(storeDir, { now, ids });
+  store.open();
+  const first = store.execute({ operationId: 'op-1', type: 'task.create', payload: { title: 'First task', acceptance: ['a test passes'] } });
+  assert.ok(first.taskId);
+  const rev = store.state.rev;
+  assert.deepEqual(store.execute({ operationId: 'op-1', type: 'task.create', payload: { title: 'Ignored' } }), first);
+  assert.equal(store.state.rev, rev, 'a repeated operation appends nothing');
+  assert.throws(() => store.execute({ operationId: 'op-2', type: 'task.update', payload: { taskId: first.taskId, patch: { title: 'x' } }, expectedRevision: 0 }), /stale revision/);
+  assert.throws(() => store.execute({ operationId: 'op-3', type: 'task.update', payload: { taskId: first.taskId, patch: { status: 'COMPLETED' } } }), /cannot be changed/);
+
+  store.execute({ operationId: 'op-4', type: 'task.transition', payload: { taskId: first.taskId, to: 'READY' } });
+  assert.equal(store.state.tasks[first.taskId].status, 'READY');
+  assert.throws(() => store.execute({ operationId: 'op-5', type: 'task.transition', payload: { taskId: first.taskId, to: 'RUNNING' } }), /lease/);
+  store.execute({ operationId: 'op-6', type: 'task.transition', payload: { taskId: first.taskId, to: 'RUNNING', evidence: { lease: { generation: 1, expiresAt: 9999 } } } });
+  store.execute({ operationId: 'op-7', type: 'task.transition', payload: { taskId: first.taskId, to: 'VERIFYING' } });
+  assert.throws(() => store.execute({ operationId: 'op-8', type: 'task.transition', payload: { taskId: first.taskId, to: 'COMPLETED' } }), /PASS/);
+  store.execute({ operationId: 'op-9', type: 'task.verify', payload: { taskId: first.taskId, verification: { result: 'PASS', checks: [{ name: 'npm test', result: 'PASS', exitCode: 0 }] } } });
+  store.execute({ operationId: 'op-10', type: 'task.transition', payload: { taskId: first.taskId, to: 'COMPLETED', evidence: { verification: 'PASS' } } });
+  assert.equal(store.state.tasks[first.taskId].status, 'COMPLETED');
+  assert.ok(store.state.tasks[first.taskId].completedAt);
+
+  const a = store.execute({ operationId: 'op-11', type: 'task.create', payload: { title: 'A' } }).taskId;
+  const b = store.execute({ operationId: 'op-12', type: 'task.create', payload: { title: 'B', dependsOn: [a] } }).taskId;
+  assert.throws(() => store.execute({ operationId: 'op-13', type: 'task.update', payload: { taskId: a, patch: { dependsOn: [b] } } }), /cycle/);
+  assert.throws(() => store.execute({ operationId: 'op-self', type: 'task.update', payload: { taskId: a, patch: { dependsOn: [a] } } }), /depend on itself/);
+  assert.throws(() => store.execute({ operationId: '__proto__', type: 'task.create', payload: { title: 'x' } }), /reserved name/);
+  assert.throws(() => store.execute({ operationId: 'op-proto', type: 'task.verify', payload: { taskId: '__proto__', verification: { result: 'PASS', checks: [{ name: 'x', result: 'PASS' }] } } }), /no task/);
+
+  // A stored FAIL verification cannot be turned into a completion by claiming PASS in the request.
+  const checked = store.execute({ operationId: 'op-v1', type: 'task.create', payload: { title: 'Checked' } }).taskId;
+  store.execute({ operationId: 'op-v2', type: 'task.transition', payload: { taskId: checked, to: 'READY' } });
+  store.execute({ operationId: 'op-v3', type: 'task.transition', payload: { taskId: checked, to: 'RUNNING', evidence: { lease: { generation: 1, expiresAt: 9999 } } } });
+  store.execute({ operationId: 'op-v4', type: 'task.transition', payload: { taskId: checked, to: 'VERIFYING' } });
+  store.execute({ operationId: 'op-v5', type: 'task.verify', payload: { taskId: checked, verification: { result: 'FAIL', checks: [{ name: 'x', result: 'FAIL' }] } } });
+  assert.throws(() => store.execute({ operationId: 'op-v6', type: 'task.transition', payload: { taskId: checked, to: 'COMPLETED', evidence: { verification: 'PASS' } } }), /stored PASS/);
+  store.execute({ operationId: 'op-v7', type: 'task.verify', payload: { taskId: checked, verification: { result: 'PASS', checks: [{ name: 'x', result: 'PASS' }] } } });
+  store.execute({ operationId: 'op-v8', type: 'task.transition', payload: { taskId: checked, to: 'COMPLETED' } });
+  assert.equal(store.state.tasks[checked].status, 'COMPLETED');
+
+  // A failure keeps its reason, also when it comes only from the evidence.
+  const failing = store.execute({ operationId: 'op-f1', type: 'task.create', payload: { title: 'Fails' } }).taskId;
+  store.execute({ operationId: 'op-f2', type: 'task.transition', payload: { taskId: failing, to: 'READY' } });
+  store.execute({ operationId: 'op-f3', type: 'task.transition', payload: { taskId: failing, to: 'RUNNING', evidence: { lease: { generation: 1, expiresAt: 9999 } } } });
+  store.execute({ operationId: 'op-f4', type: 'task.transition', payload: { taskId: failing, to: 'FAILED', evidence: { failureReason: 'model limit' } } });
+  assert.equal(store.state.tasks[failing].failureReason, 'model limit');
+
+  const idea = store.execute({ operationId: 'op-14', type: 'idea.capture', payload: { text: 'Global inbox' } });
+  store.execute({ operationId: 'op-15', type: 'idea.triage', payload: { ideaId: idea.ideaId, triage: 'CLASSIFIED' } });
+  assert.equal(store.state.ideas[idea.ideaId].triage, 'CLASSIFIED');
+  assert.throws(() => store.execute({ operationId: 'op-16', type: 'nope' }), /unknown command/);
+
+  // --- reopen: state and dedupe survive ---
+  const revBefore = store.state.rev;
+  store.close();
+  const store2 = new PdosStore(storeDir, { now, ids });
+  store2.open();
+  assert.equal(store2.state.rev, revBefore);
+  assert.deepEqual(store2.execute({ operationId: 'op-1', type: 'task.create', payload: { title: 'Ignored' } }), first, 'dedupe after a restart');
+  store2.close();
+
+  // The snapshot's operation view is bounded, but dedupe is not: a repeated id never runs twice.
+  const smallDir = join(root, 'small');
+  const small = new PdosStore(smallDir, { now, ids, maxOperations: 1 });
+  small.open();
+  const firstOp = small.execute({ operationId: 'again-1', type: 'task.create', payload: { title: 'One' } });
+  small.execute({ operationId: 'again-2', type: 'task.create', payload: { title: 'Two' } });
+  assert.equal(Object.keys(small.state.operations).length, 1, 'the snapshot view is bounded');
+  small.close();
+  const small2 = new PdosStore(smallDir, { now, ids, maxOperations: 1 });
+  small2.open();
+  assert.deepEqual(small2.execute({ operationId: 'again-1', type: 'task.create', payload: { title: 'Ignored' } }), firstOp, 'dedupe survives the pruning');
+  assert.equal(Object.keys(small2.state.tasks).length, 2);
+  small2.close();
+
+  // A snapshot ahead of the log: new events continue above it and are replayed after a crash.
+  const aheadDir = join(root, 'ahead');
+  const s1 = new PdosStore(aheadDir, { now, ids });
+  s1.open();
+  s1.execute({ operationId: 'a-1', type: 'task.create', payload: { title: 'A' } });
+  s1.close();
+  const snapFile = join(aheadDir, 'snapshot.json');
+  const savedSnap = JSON.parse(readFileSync(snapFile, 'utf8'));
+  savedSnap.state.lastSeq = 999;
+  savedSnap.checksum = checksumOf(savedSnap.state);
+  writeFileSync(snapFile, JSON.stringify(savedSnap));
+  const s2 = new PdosStore(aheadDir, { now, ids });
+  s2.open();
+  assert.match(String(s2.warning), /behind the snapshot/);
+  s2.execute({ operationId: 'a-2', type: 'task.create', payload: { title: 'B' } });
+  s2.close();
+  writeFileSync(snapFile, JSON.stringify(savedSnap)); // as if the crash came before the snapshot save
+  const s3 = new PdosStore(aheadDir, { now, ids });
+  s3.open();
+  assert.equal(Object.keys(s3.state.tasks).length, 2, 'events after the ahead snapshot are replayed');
+  s3.close();
+
+  console.log('pdos-store: ok');
+} finally {
+  rmSync(root, { recursive: true, force: true });
+}

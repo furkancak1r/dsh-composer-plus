@@ -1,3 +1,118 @@
+# PDOS Phase 0: discovery, gap analysis and implementation plan (branch feat-pdos-foundation, base origin/main 988101be, 2026-12-08)
+
+Furkan's instruction of 2026-12-08: start this work on a separate branch and never interfere with live processes. Read-only on everything live; no commit/push of product code, no live copy change, no DSH restart, no Tether build.
+
+## Objective
+Turn the master prompt ("Composer Plus next generation personal development OS") into an evidence-based Phase 0 plan: current state, gap analysis, architecture proposal, ADRs, UX proposal, backlog, migration/rollback and validation plan - without rewriting what works.
+
+## Invariants
+- The existing features, 70 Host routes, 13 languages, Tether and all security gates keep their behaviour; no existing store is moved or rewritten.
+- Every claim is read from the repo or the local dsh source, or is marked unverified.
+- No new network port, no new database, no new app (ADR-001, ADR-002, ADR-008).
+- Work stays in this worktree; the main checkout and live desktop copy are not touched.
+
+## Findings (short)
+- The plugin is already a broad human-AI workspace: Damon chat with status panel/decisions/cards, task board over live chats, layered project memory, idea deck, approvals/grants, privacy shield, Tether phone access, 180-command test suite.
+- The master prompt's requirements mapped in `docs/pdos/02-gap-analysis.md`: 83 rows, 5 IMPLEMENTED, 53 PARTIAL, 24 NOT, 1 UNVERIFIED (3 process instructions are N/A). The core missing thing is a persistent work model (task identity + state machine + event log) and a deterministic orchestrator over it.
+- dsh already provides the primitives to build on (`dsh-subagent`, `dsh-schedule`, `dsh-storage`, goal/todo tools, session persistence, atomic write). No new runtime is needed.
+- The 2026 ecosystem converges on agent workspaces with worktree-per-task, MCP for tools, A2A only for independent agents, ACP for editor-to-agent, and durable execution with at-least-once steps + idempotency.
+
+## Deliverables (docs/pdos/)
+00-research, 01-current-state, 02-gap-analysis, 03-architecture-proposal, 04-adrs (10 ADRs, Proposed), 05-ux-proposal, 06-implementation-backlog (E1-E10), 07-migration-rollback, 08-validation-plan, README index.
+
+## Recommended first increment (needs approval)
+P1 Task core: `src/pdos/` modules (event log + snapshot + task/state/DAG + command layer), board shadow read and dual write behind an off-by-default `pdos` switch, task detail sheet, Today tab (read-only), docs rows, screenshot, Tether parity row. Exit: board unchanged with the switch off; a task survives chat deletion and has a timeline; `npm test` green; separate review with no P0/P1.
+
+## Checks
+- `npm test` exit 0 in this worktree (2026-12-08, all 180 test:all commands, no duration recorded).
+- `node scripts/build-docs.mjs --check` -> "docs check passed (15 files)"; `node scripts/build-locales.mjs --check` -> exit 0 (2026-12-08).
+- Worktree status: `IMPLEMENTATION_PLAN.md` modified, `docs/pdos/` added; no other file changed.
+- Only documentation files added in this phase.
+
+## Open
+- Owner approval of the ADRs and of the first increment (P1 Task core).
+- Open UX questions in 05-ux-proposal section 9 (Today placement, approvals in the decision queue, Tether share extension, first language review).
+- Not researched yet: hands-on comparison of the ~40 named external tools, enterprise orchestrators, PKM app feature sets, LSP/DAP/OTel details, local embedding/FTS5 benchmarks (see 00-research section 8).
+
+## Review
+- Round 1 (separate review subagent, on docs/pdos): P0 0, P1 3, P2 7, P3 11, P4 1. All fixed: `src/` packaging note and E1.1, verification through dsh's gate chain (03 §7, E4.2), rollback keeps the live store and backups moved out of it (07, 03 §9), requirement recount (83 rows: 5 IMPLEMENTED / 53 PARTIAL / 24 NOT / 1 UNVERIFIED), current-state contradiction removed, R39.1 PARTIAL, event payload/rebuild/compaction rule and E1.6 tests, ADR-002 storageDomain evaluation, missing scenario tasks (E3.2, E3.3, E3.13, E6.2, E10.7), registration rule in 06, count fixes, locales wording, first-increment scope, E8.4 priority, OFF_BY_DEFAULT in E2.6, `pdos-engine` GET-only status, R42 split, ADR-007 wording, `Execution.root`, metrics "Recorded by", accessibility acceptance, E10.2 and the compatibility matrix.
+- Round 2 (separate review subagent): 19 of the 22 findings confirmed addressed; 3 partial and 5 new (N1 P2 backup self-copy, N2 P3 gateway/Host matrix, N3 P3 Host-kept switch, N4 P4 unowned route, N5 P4 phase wording). All fixed: backups copy only named files or the PDOS store (never the storage folder into itself), the matrix separates Host+gateway from the iPhone app, `pdos` is the Host-kept switch with `pdos-tasks` for commands, E7.12 owns `pdos-projects`, and P4 names E7.2.
+- No P0/P1 open.
+
+## Last checkpoint
+2026-12-08: Phase 0 documents written in the worktree, two independent review rounds (no P0/P1 open), no product code changed, no commit made, ADRs proposed; waiting for the owner's approval before P1.
+
+# P1 Task core - first chat step (branch feat-pdos-foundation, base origin/main 988101be, 2026-12-08)
+
+Furkan approved the ADRs and the P1 scope ("ok"). This step delivers the whole P1 increment: the tested core, the Today UI, the feature registration and its docs.
+
+## Objective
+E1.1-E1.8 and E2.1-E2.8: the PDOS domain, the durable store, the command layer, the Host routes, the board shadow read and dual write, the Today strip and task sheet behind an off-by-default switch, and the full registration (switch, texts, docs, screenshot, Tether parity, browser check).
+
+## Done
+New modules (the core):
+- `src/pdos/domain/ids.mjs` - prefixed stable ids (`tsk_...`), shape check, kind lookup.
+- `src/pdos/domain/state.mjs` - the 17 task states, the explicit edge table, `canTransition` (COMPLETED needs PASS evidence or a named manual acceptance; RUNNING needs a lease; FAILED needs a reason).
+- `src/pdos/domain/dag.mjs` - cycle detection, unknown dependencies, ready set, dependency waves, critical path (Kahn, no library).
+- `src/pdos/domain/records.mjs` - validation and normalisation of task/project/idea/execution with size limits and enums.
+- `src/pdos/store/event-log.mjs` - append-only JSONL, fsync per append, single-writer lock with stale takeover, torn last line dropped, broken middle line stops the store.
+- `src/pdos/store/snapshot.mjs` - pure reducer over events, deterministic checksum, atomic owner-only snapshot, rebuild from the log.
+- `src/pdos/store/migrate.mjs` - forward-only migration registry; a store from a newer plugin is refused.
+- `src/pdos/store/paths.mjs` - the store folder and a backup that stays outside the live store.
+- `src/pdos/store/pdos-store.mjs` - lock + snapshot + replay + operation-id dedupe (rebuilt from `correlationId` after a restart) + revision check + command dispatch.
+- `src/pdos/engine/commands.mjs` - the typed commands (`task.create/update/transition/linkSession/verify/cancel`, `idea.capture/triage`, `project.upsert`) with validation, DAG cycle refusal and the state machine.
+- `src/pdos/routes/host-routes.mjs` - the four route groups (`pdos` GET/POST `{on}`, `pdos-tasks` GET/POST, `pdos-task` GET, `pdos-engine` GET), board shadow import (once per session id), 409 while off, 503 when another writer holds the store.
+- `index.js` - imports `installPdos` and calls it after the task board; `SHOTS` has `pdos`; `src/` is in `files` (`npm pack --dry-run` lists every module).
+- `client.js` - `createPdos` (read store, per-read sequence numbers), `PdosToday` (Today strip above the board columns, J/K/Enter, Esc, accessible rows), `PdosTaskSheet` (state, acceptance, chats, evidence, timeline), the Today shot in `SHOT_OF`, the `pdos` switch in `FEATURES`/`CATEGORIES`/`OFF_BY_DEFAULT`, the toggles map, the `setFeature` dispatch and `feature('pdos', ...)`.
+- Texts in `en`+`zh` and all 11 `locales/<id>.json` (`build:locales` embedded them); one `docs/features.json` feature row in 13 languages and the four route rows; 13 READMEs, `llms.txt` and `docs/ROUTES.md` regenerated; `tether/FEATURES.md` row added.
+- `assets/features/pdos.webp` (3.7 kB) from a throwaway dsh with English UI and made-up tasks; `test/browser-pdos.mjs` is the check that made it (three groups, counts, sheet, Esc).
+
+## Checks
+- `node test/pdos-domain.test.mjs` -> `pdos-domain: ok`.
+- `node test/pdos-store.test.mjs` -> `pdos-store: ok` (lock, torn/corrupt log, checksum, migration, backup, dedupe, revision, transitions, cycle, reopen).
+- `node test/pdos-routes.test.mjs` -> `pdos-routes: ok` (switch file 0600, default off, board import once, command dedupe, detail, 409/404/503).
+- `PLAYWRIGHT=… SHOT=1 node test/browser-pdos.mjs <dsh bin>` -> `browser-pdos: ok` on dsh 0.2.0-rc.2, shot written.
+- `build-docs --check`, `build-locales --check`, `shots` (90 images), `routes` (124 methods), `feature-docs` (90 features in 13 READMEs), `readme`, `readme-labels`, `meta`, `locale`, `toggles` -> all pass.
+- Full `npm test`: exit 0 on 2026-12-08, three times - before the review fixes, after them, and after the remaining P2/P3 fixes (the `&&` chain reached `live-copy-check` each time, all 184 `test:all` commands, `pdos-client` included).
+
+## Registration summary
+`pdos` is a Host-kept switch (`pdos` GET/POST `{on}`, `createMobile(PDOS_ROUTE)`), off by default (`OFF_BY_DEFAULT` and the Host default), with a Settings screenshot, 13-language texts, docs and a Tether row. Switching it off uninstalls the feature (the store listener and the Today UI, which reads the switch) and leaves every other feature as it was.
+
+## Remaining (next steps, with approval)
+1. An independent review of this branch (review-guard style, separate subagent), and its P0-P3 fixes.
+2. Commit and push the branch only when the owner approves (no commit was made).
+3. Tether capture and task actions are later phases (E7.9-E7.12), as is the orchestrator (P2).
+
+## Review round 1 (separate subagent, on the P1 diff): P0 0, P1 4, P2 9, P3 13, P4 8
+Fixed in this step (each with a test where it is code):
+- P1-1: a torn last line is truncated on open (it would swallow later appends); test appends after a torn line and reopens.
+- P1-2: operation-id dedupe now reads an unpruned in-memory map rebuilt from the whole log (the snapshot view stays bounded at 500); test with `maxOperations: 1` and a reopen.
+- P1-3: a fresh store opens with an empty state, not null (GET answered 500 before); route test with an empty store.
+- P1-4: COMPLETED reads the stored verification (PASS, or MANUAL with a named acceptance), not a claimed one; test FAIL -> COMPLETED refused.
+- P2-1: a FAILED task keeps the reason that came only from the evidence; test.
+- P2-2: after keeping an ahead snapshot, new events continue above it and replay after a crash; test.
+- P2-3: a backup runs before a schema migration.
+- P2-4/P2-9: the board import is bounded (25 per call) and repeats every 30 s while the switch is on, so new board chats become tasks without blocking the Host.
+- P2-5: imported tasks are moved to READY, so they appear in Today and can be opened.
+- P2-6: the key listener is not added while the feature is off.
+- P3-1/P3-2/P3-3: separate failure fields per read, rows read through a ref, counts from all tasks.
+- P3-4: the sheet shows the state name plainly (no missing translation key).
+- P3-5: the sheet restores focus and traps Tab.
+- P3-6/P3-7: a self-dependency is a CommandError, reserved names are refused, lookups use own properties; tests.
+- P3-8: the lock file carries a token and is released only by its owner.
+- P3-10: a corrupt snapshot is kept aside as `.broken-<time>` and the state is rebuilt with a warning.
+- P3-12: a lease must have an integer generation and a finite expiry.
+- P4-3/P4-4: `?rev` parsed only when present; the detail id must be a task id and an own property.
+- P4-6: verification only on RUNNING/VERIFYING/WAITING_USER and with a valid `at`.
+- P4-7 (part): a task's project and parent must exist.
+- P4-8: the route text documents the full shapes and the error codes.
+Open (recorded, not done): P2-8 (browser check run on dsh 0.2.0-rc.2 only; 0.2.1-rc.2 is not installed here), P3-11 (the FAQ entry: the Limits paragraph is in all 13 READMEs, the FAQ sections are not uniform across languages), P4-5 (the store lock exists also while the switch is off).
+
+Closed in the follow-up step: P2-7 (test/pdos-client.test.mjs in test:all: groups, sheet, close, switch off, the only write is the switch), P3-9 (iterative findCycle/criticalPath + a 10k chain test), P3-11 Limits, P3-13 (status/limit/before filter + nextBefore cursor, documented), P4-1 (pdosDir used by the routes, unused exports removed), P4-2 (shared switchStore).
+
+## Last checkpoint
+2026-12-08: P1 implemented end to end in the worktree (core, routes, UI, registration, docs, shot, browser check); no commit.
+
 # Error review 2026-12-04 (branch fix/error-review-20261204, base origin/main aaa13581)
 
 Furkan's approvals of 2026-12-07 (not live): docs in all languages, tests, a separate review, branch push, CI, merge into main and push main. No live copy, no release, no npm publish, no DSH restart, no Tether code change.
