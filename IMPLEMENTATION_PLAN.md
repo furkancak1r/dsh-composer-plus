@@ -113,6 +113,34 @@ Closed in the follow-up step: P2-7 (test/pdos-client.test.mjs in test:all: group
 ## Last checkpoint
 2026-12-08: P1 implemented end to end in the worktree (core, routes, UI, registration, docs, shot, browser check); no commit.
 
+# P2 Orchestrator - first chat step (branch feat-pdos-foundation, base origin/main 988101be, 2026-12-08)
+
+## Objective
+The deterministic engine core as pure tested modules: leases with fencing, the reconciler decision, the recovery decision table and the retry policy (E3.1, E3.2 partly, E3.6 decision, E3.7).
+
+## Done
+- `src/pdos/engine/leases.mjs` - a lease grows its generation on each owner change; `leaseValid` (integer generation, finite expiry), `fences` (an old generation cannot write).
+- `src/pdos/engine/reconciler.mjs` - `planTick(state, {now, concurrencyLimit, autonomyOf, ownerId, maxActions})`: recover an expired lease first, then verify ended turns, then start ready tasks in priority order while a slot is free; every wait carries its reason. Pure and deterministic.
+- `src/pdos/engine/recovery.mjs` - the decision table for an expired lease: reattach (session live) > verify (turn committed) > unknown (an external action may have run) > verify (workspace changed) > retry.
+- `src/pdos/engine/retry.mjs` - exponential backoff with jitter in the upper half, capped; `retryAllowed` checks both the attempt limit and the time budget.
+- `test/pdos-engine.test.mjs` (in `test:all`) - lease fencing, the reconciliation rules, a 300-random-state property (bounded starts, no task started twice), the recovery matrix order, retry bounds.
+
+## Safety design
+- Autonomy below 3 never starts work: the engine proposes and the user starts. The default level is 2, so the engine cannot start model turns without a click (AGENTS rule 1).
+- An expired lease is settled before anything new starts: never start beside a possibly live run.
+- A recovery decision never guesses an outcome: `unknown` comes before a retry when an external action may have run.
+
+## Not done yet (the rest of P2)
+- E3.3 the dsh execution adapter (start/observe/cancel a real session), E3.5 checkpoint writer, E3.10/E3.11 operation ledger and UNKNOWN query, E3.12 crash-point tests, E4 the verification engine, E5 Damon tools.
+- The reconciler is not wired to a timer or to the store yet: it stays a pure function until the adapter exists.
+
+## Checks
+- `node test/pdos-engine.test.mjs` -> `pdos-engine: ok`.
+- Full `npm test`: exit 0 on 2026-12-08 (185 `test:all` commands, `pdos-engine` included).
+
+## Last checkpoint
+2026-12-08: deterministic engine core done and tested; adapter, verification and Damon tools are the next P2 step; no commit for this step yet.
+
 # Error review 2026-12-04 (branch fix/error-review-20261204, base origin/main aaa13581)
 
 Furkan's approvals of 2026-12-07 (not live): docs in all languages, tests, a separate review, branch push, CI, merge into main and push main. No live copy, no release, no npm publish, no DSH restart, no Tether code change.
