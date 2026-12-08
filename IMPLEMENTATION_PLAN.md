@@ -2,7 +2,9 @@
 
 Source: Furkan's daily error review task (2026-11-11), goals given by the lead agent. Local commits only: no push, no
 merge into main, no live copy, no DSH restart. Tether code is not changed (a Host-only note in tether/FEATURES.md).
-Scope note of the lead: docs/features.json, README files and llms*.txt are not changed in this branch.
+Scope note of the lead (2026-12-07): docs/features.json, README files and llms*.txt were not changed in the first
+commits. Since Furkan's typed approvals of 2026-12-08 (not live), this branch also has the doc texts in 13 languages
+and the exception sentence in the hand-written Assistant paragraph of the 13 READMEs (see Last checkpoint).
 
 ## Objective
 - G1: chat_send refuses merge_main "none" to a chat whose task asked for the merge after review, unless the text has
@@ -130,10 +132,32 @@ Scope note of the lead: docs/features.json, README files and llms*.txt are not c
 - Commit edf1db99397d726eb2dd22ebe20db850348f2c66 (code, tests, tether/FEATURES.md note); review fixes in
   ce6193870efaf05a4c7a37a1cf8764364f8ebd71; round 2 fixes in 0d04a23e5d77767817c36e6ac9a6789b092b512d; round 3 fixes in
   139f8d7dd119ff8776713f2f7b8020105f24244f; the round 4 fixes are in the commit after 139f8d7d (this text is in it).
-  Round 4 had no P1/P2, so no further review round follows; the branch waits for the lead (open docs steps 1 to 13).
-- Last passing test command: `node test/assistant-pending-ask.test.mjs` (and the list in Checks).
+  Round 4 had no P1/P2, so no further review round followed.
+- 2026-12-08 (lead; Furkan's typed approvals of 2026-12-08, not live: doc texts in 13 languages, the README exception
+  sentence, this plan record, tests, separate review, local commit; no push, no merge into main):
+  - Docs steps 1-13 below are done. docs/features.json has the new `llms` texts and all 13 `how` languages.
+    `npm run build:readme` regenerated the 13 README tables and llms.txt; a second run gave no new diff.
+  - The exception sentence is in the hand-written Assistant paragraph of all 13 READMEs (en, zh, tr, es, pt-BR, fr, de,
+    ru, ja, ko, id, vi, hi), outside the GENERATED FEATURES block. Each README has the two English lines once.
+  - Separate review, two rounds (review-guard subagents, on `git diff f94ccc7b` with the working tree): no P1/P2 in
+    either round. Round 1: 1 P3, 2 P4 (the P4 about this plan's state is fixed here). Round 2: 3 P4; the README.id.md
+    and README.hi.md wording P4s are fixed; the Tether row P4 is open (no approval for Tether files).
+- Last passing test command: `npm test` exit 0 (2026-12-08, tree of the local commit that has this text, before this
+  plan edit); `node scripts/build-docs.mjs --check` "docs check passed (15 files)"; `git diff --check` exit 0.
+- Open steps (each needs its own approval):
+  - newsFinding fix (round 1 P3, code change): index.js `newsFinding`, the "yok" follower check near the "any case"
+    comment: a "yok" before a title-case word ("ORTA: Yok Sayılan …", "ORTA: yok Sayılan …", "YÜKSEK: Yok Edilen …")
+    ends the "no finding" list, so the function returns false for a real finding. Fix: make the follower check
+    case-insensitive (`(?![ \t]+(?:[Ss][Aa][Yy]|[Ee][Dd]|[Ee][Tt][MmTt]))`) and add these three rows (must be true) to
+    test/assistant-pending-ask.test.mjs. Until then the "any case" claim in the index.js comment,
+    `assistantNotify.llms` and llms.txt is false for a title-case word.
+  - Tether row (round 2 P4, docs): tether/FEATURES.md, the "Reply guards" row, 2026-12-07 part: name all the "all
+    languages" phrases of index.js `approveAdvice` (also "bütün dillere", "bütün diller için", "tüm/bütün dillerin",
+    "tüm/bütün diller ve", "13 dilde/dile", "on üç dilde/dile") and that the `onay` block must name Composer Plus.
+  - assistant.how sentence (round 1 P4, optional, docs): `assistant.how` (13 languages) does not name the chat_send
+    merge_main "none" refusal. Add one short sentence in the 13 languages, then `npm run build:readme`.
 
-## Open steps (docs; not done in this branch by the lead's scope note)
+## Docs steps (record; state on 2026-12-08: see Last checkpoint)
 In docs/features.json, write each inner quote mark as \". Then run `npm run build:readme` and `npm test`.
 1. docs/features.json, feature `assistant`, `llms`: after `Read the code or run the repository's own offline test for
    that."` insert (this makes assistant-task-guards item 4 pass):
