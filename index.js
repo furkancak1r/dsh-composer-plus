@@ -5540,8 +5540,16 @@ export function parseRules(list, strict = true) {
 }
 /** Saved settings `{on, rules}`: on with no rules when there is no file. */
 export const blockedStore = (file) => settingsStore(file, (v) => ({ on: v?.on !== false, rules: parseRules(v?.rules, false) ?? [] }));
-/** A command word as a name: its last path part, lower case, without `.exe`, `.cmd`, `.bat` or `.com`. */
-const commandName = (word) => word.slice(Math.max(word.lastIndexOf('/'), word.lastIndexOf('\\')) + 1).toLowerCase().replace(/\.(exe|cmd|bat|com)$/, '');
+/** A command word as a name: its last path part, lower case, without `.exe`, `.cmd`, `.bat` or `.com`.
+ *  A basename longer than 64 characters matches no program name the callers compare against (the longest
+ *  is 'invoke-expression'), so it reads as '' instead of lower-casing a long word per call: a long word
+ *  in many groups (`a(x)a(x)…`) stays linear (the removal guard runs in the Host's event loop). */
+const commandName = (word) => {
+  const tail = word.length > 72 ? word.slice(-72) : word;
+  const cut = Math.max(tail.lastIndexOf('/'), tail.lastIndexOf('\\'));
+  const base = cut < 0 ? tail : tail.slice(cut + 1);
+  return base.length > 64 ? '' : base.toLowerCase().replace(/\.(exe|cmd|bat|com)$/, '');
+};
 /** `*` any characters (also `/`), `?` one; both texts in lower case. A `*` of the rule is checked first, so it also matches
  * a `*` in the text (`rm *` matches `rm *.log`). The last-star method: at most |p|·|s| steps, never exponential (the gate
  * runs in the Host's event loop). ponytail: a rule like `*a*a*a…` (200 characters) against a very long word costs |p|·|s|;
@@ -5572,7 +5580,7 @@ function rereads(words) {
   const take = (script, ps) => { if (script !== undefined && script !== '') out.push([script, ps, zsh]); shell = null; };
   for (let k = 0; k < words.length; k++) {
     const word = words[k];
-    const w = word.toLowerCase();
+    const w = word.length > 72 ? word.slice(0, 72).toLowerCase() : word.toLowerCase(); // the checks below read the head; the name reads the tail (commandName)
     if (shell === 'sh') {
       if (skip > 0) { skip -= 1; continue; }
       if (w === '--' || w === '-') { if (c) { take(words[k + 1], false); k += 1; } continue; }
@@ -5585,7 +5593,7 @@ function rereads(words) {
       if (key !== w && key !== '' && 'command'.startsWith(key)) { take(words.slice(k + 1).join(' '), true); break; }
       if (key === 'cwa' || key === 'commandwithargs') { take(words[k + 1], true); k += 1; continue; }
     }
-    const name = commandName(w);
+    const name = commandName(word);
     if (EVAL_NAMES.has(name)) { if (k + 1 < words.length) out.push([words.slice(k + 1).join(' '), name !== 'eval']); break; }
     if (SHELL_NAMES.has(name)) { shell = name === 'pwsh' || name === 'powershell' ? 'ps' : 'sh'; c = false; skip = 0; zsh = name === 'zsh'; }
   }

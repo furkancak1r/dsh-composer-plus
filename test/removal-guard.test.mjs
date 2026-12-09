@@ -684,6 +684,7 @@ await check('removalKinds: every command kind is found, normal commands pass', a
 await check('removalKinds stays fast: 100 000 characters under 500 ms', async () => {
   // Limit 500 ms (was 200 ms): the same code measured 236 ms on a shared CI runner and over 300 ms on a loaded
   // machine, while a quadratic blowup is measured in seconds; 500 ms keeps the guard against blowups only.
+  // commandName/rereads now scan only a bounded tail/head of long words (the 'a(x)…' unit went 320→150 ms).
   // Review-guard round 1 (P3): many cd places, then rm with many paths (each path from each place).
   const cdThenRm = `${'cd /x; '.repeat(10)}rm -rf ${'a1 '.repeat(33000)}`;
   let slow = ['', 0]; // the slowest row (best of 3 for the units), printed for the report
