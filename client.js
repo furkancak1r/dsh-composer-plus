@@ -4884,6 +4884,11 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
         actError == null ? null : React.createElement('p', { className: 'cp-dc-err', role: 'alert' }, t('todos.failed', { error: actError })),
         card, rest));
     }
+    // The suggestions window's own layout on DECIDE_CSS: the header and the status lines stay put, only the cards
+    // scroll (their own box, so a scroll does not repaint the header or the blurred backdrop behind it).
+    const SUGGEST_CSS = `dialog[${SUGGEST_ATTR}][open]{display:flex;flex-direction:column}`
+      + `[${SUGGEST_ATTR}] .cp-dc-in{overflow:visible;max-height:none;flex:1;min-height:0}`
+      + `[${SUGGEST_ATTR}] .cp-sg-scroll{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-gutter:stable}`;
     /** The suggestions window (Furkan, 2026-12-09: independent of Kararlar): the newest Get suggestions cards in
      * their own modal dialog (DECIDE_CSS, like SummaryDialog). The panel opens it by itself when the asked cards
      * arrive (unless a dsh question waits, another dialog is open, you are typing, or you left the Damon chat:
@@ -4932,6 +4937,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       const titleId = `cp-sg-${sessionId}-title`;
       return React.createElement('dialog', { ref, [DECIDE_ATTR]: '', [SUGGEST_ATTR]: '', role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': titleId, ...backdropClose(ref, down, () => close.current()) },
         React.createElement('style', null, DECIDE_CSS),
+        React.createElement('style', null, SUGGEST_CSS),
         React.createElement('div', { className: 'cp-dc-in' },
           React.createElement('div', { className: 'cp-dc-top' },
             React.createElement('h2', { id: titleId, tabIndex: -1, 'data-dc-focus': '' }, t('suggest.title')),
@@ -4942,7 +4948,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
           sgLine('cp-dc-ok', 'status', sgWait ? t('suggest.loading', { name: ASSISTANT_NAME }) : '', { 'data-dc-suggest-state': sgWait ? 'loading' : '' }),
           sgAsk?.state === 'late' ? sgLine('cp-dc-err', 'alert', t('suggest.late'), { 'data-dc-suggest-state': 'late' })
             : sgAsk?.state === 'error' ? sgLine('cp-dc-err', 'alert', t('suggest.failed', { error: sgAsk.error }), { 'data-dc-suggest-state': 'error' }) : null,
-          sgItems.length === 0 ? null : React.createElement('ul', { className: 'cp-dc-opts', role: 'list', 'aria-labelledby': `${titleId}` }, sgItems.map((s) => {
+          React.createElement('div', { className: 'cp-sg-scroll' }, sgItems.length === 0 ? null : React.createElement('ul', { className: 'cp-dc-opts', role: 'list', 'aria-labelledby': `${titleId}` }, sgItems.map((s) => {
           const sent = sgSent.has(s.key);
           return React.createElement('li', { key: s.key },
           React.createElement('button', { type: 'button', className: 'cp-dc-sg', 'data-suggestion': s.key, 'aria-disabled': sent, title: t('suggest.send', { title: one(s.item.title) }), onClick: () => { if (!sent) sendSuggestion(s); } },
@@ -4954,7 +4960,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
           React.createElement('span', null, s.item.text),
           React.createElement('span', { className: 'cp-dc-sg-meta' }, t('suggest.why', { why: s.item.why })),
           React.createElement('span', { className: 'cp-dc-sg-meta' }, t('suggest.source', { source: s.item.source }))));
-          }))));
+          })))));
     }
 
     /** The summary window (Furkan, 2026-11-27: "özet de kartlar gibi olsun ortada açılsın her proje için ayrı bir kart

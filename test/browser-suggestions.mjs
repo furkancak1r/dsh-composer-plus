@@ -178,6 +178,13 @@ try {
       const cardTexts = await sgDialog.locator('[data-suggestion]').allInnerTexts();
       assert.equal(cardTexts.length, 2, 'both cards show');
       assert.match(cardTexts[0], /Tests in CI/); assert.match(cardTexts[1], /not verified|unverified/i);
+      const scrollBox = sgDialog.locator('.cp-sg-scroll');
+      assert.equal(await scrollBox.count(), 1, 'the cards scroll in their own box, under the fixed header');
+      const headBefore = await sgDialog.locator('h2').first().boundingBox();
+      await scrollBox.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+      await pause(300);
+      const headAfter = await sgDialog.locator('h2').first().boundingBox();
+      assert.deepEqual([headAfter.x, headAfter.y], [headBefore.x, headBefore.y], 'the header stays put while the cards scroll');
       await page.mouse.move(10, 10); await shot('1-window', sgDialog);
       note('2: the window opened by itself with the cards');
 
