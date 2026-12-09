@@ -14,13 +14,9 @@ import {
   AUTONOMY_LEVELS,
   normalizeTask,
   normalizeMemory,
-  normalizeGoal,
-  normalizeSpec,
   normalizeDeployment,
   validateIdea,
   validateMemory,
-  validateGoal,
-  validateSpec,
   validateDeployment,
   validateProject,
   validateTask,
@@ -38,7 +34,7 @@ export class CommandError extends Error {
 }
 
 const TASK_PATCH_FIELDS = new Set([
-  'title', 'description', 'priority', 'acceptance', 'dependsOn', 'projectId', 'goalId', 'parentId',
+  'title', 'description', 'priority', 'acceptance', 'dependsOn', 'projectId', 'parentId',
   'assignedAgent', 'executionPolicy', 'budget', 'gitRepository', 'gitBranch', 'gitWorktree',
 ]);
 
@@ -122,8 +118,6 @@ export function resultOfEvent(event) {
     case 'idea.triaged': return { ideaId: p.ideaId, triage: p.triage };
     case 'memory.put': return { memoryId: p.memory.id };
     case 'memory.removed': return { memoryId: p.memoryId };
-    case 'goal.upsert': return { goalId: p.goal.id, revision: p.goal.revision };
-    case 'spec.upsert': return { specId: p.spec.id, version: p.spec.version };
     case 'deployment.upsert': return { deploymentId: p.deployment.id };
     case 'pattern.learned': return { patternId: p.pattern?.id };
     case 'pattern.run': return { patternId: p.patternId, runs: p.stats?.runs ?? 0, passes: p.stats?.passes ?? 0, status: p.status };
@@ -159,7 +153,6 @@ export const COMMANDS = {
       title: payload.title,
       description: payload.description,
       projectId: payload.projectId,
-      goalId: payload.goalId,
       parentId: payload.parentId,
       priority: payload.priority,
       acceptance: payload.acceptance,
@@ -175,7 +168,6 @@ export const COMMANDS = {
     checkTask(task);
     if (task.projectId !== null && !Object.hasOwn(state.projects, task.projectId)) throw new CommandError(`no project ${task.projectId}`, 'NOT_FOUND');
     if (task.parentId !== null && !Object.hasOwn(state.tasks, task.parentId)) throw new CommandError(`no parent task ${task.parentId}`, 'NOT_FOUND');
-    checkRefExists(state.goals, task.goalId, 'goal');
     if (task.dependsOn.length) checkDepends(state.tasks, task.id, task.dependsOn);
     return { events: [{ type: 'task.created', payload: { task } }], result: { taskId: task.id } };
   },
@@ -191,7 +183,6 @@ export const COMMANDS = {
     const merged = { ...task, ...patch, updatedAt: now };
     checkTask(merged);
     if (patch.projectId !== undefined) checkRefExists(state.projects, patch.projectId, 'project');
-    if (patch.goalId !== undefined) checkRefExists(state.goals, patch.goalId, 'goal');
     if (patch.parentId !== undefined) checkParent(state, task.id, patch.parentId);
     if (patch.dependsOn !== undefined) checkDepends(state.tasks, task.id, patch.dependsOn);
     return { events: [{ type: 'task.updated', payload: { taskId: task.id, patch } }], result: { taskId: task.id } };
@@ -327,38 +318,6 @@ export const COMMANDS = {
   'memory.remove'(state, payload) {
     if (!state.memories?.[payload.memoryId]) throw new CommandError(`no memory ${payload.memoryId}`, 'NOT_FOUND');
     return { events: [{ type: 'memory.removed', payload: { memoryId: payload.memoryId } }], result: { memoryId: payload.memoryId } };
-  },
-
-  'goal.upsert'(state, payload, { ids, now }) {
-    const input = payload.goal;
-    if (!input || typeof input !== 'object') throw new CommandError('goal is required');
-    const existing = input.id ? state.goals?.[input.id] : undefined;
-    if (input.id && !existing) throw new CommandError(`no goal ${input.id}`, 'NOT_FOUND');
-    if (input.projectId != null && !Object.hasOwn(state.projects, input.projectId)) {
-      throw new CommandError(`no project ${input.projectId}`, 'NOT_FOUND');
-    }
-    const goal = normalizeGoal(
-      { ...input, id: existing?.id ?? ids('goal'), revision: existing ? existing.revision + 1 : 1, createdAt: existing?.createdAt },
-      now,
-    );
-    const check = validateGoal(goal);
-    if (!check.ok) throw new CommandError(check.errors.join('; '));
-    return { events: [{ type: 'goal.upsert', payload: { goal } }], result: { goalId: goal.id, revision: goal.revision } };
-  },
-
-  'spec.upsert'(state, payload, { ids, now }) {
-    const input = payload.spec;
-    if (!input || typeof input !== 'object') throw new CommandError('spec is required');
-    const existing = input.id ? state.specs?.[input.id] : undefined;
-    if (input.id && !existing) throw new CommandError(`no spec ${input.id}`, 'NOT_FOUND');
-    checkRefExists(state.goals, input.goalId, 'goal');
-    const spec = normalizeSpec(
-      { ...input, id: existing?.id ?? ids('spec'), version: existing ? existing.version + 1 : 1, createdAt: existing?.createdAt },
-      now,
-    );
-    const check = validateSpec(spec);
-    if (!check.ok) throw new CommandError(check.errors.join('; '));
-    return { events: [{ type: 'spec.upsert', payload: { spec } }], result: { specId: spec.id, version: spec.version } };
   },
 
   'deployment.upsert'(state, payload, { ids, now }) {

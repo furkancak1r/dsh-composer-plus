@@ -21,8 +21,6 @@ export function emptyState() {
     assistantSessions: {},
     featureHistory: {},
     featureLater: {},
-    goals: {},
-    specs: {},
     deployments: {},
     patterns: {},
     executions: {},
@@ -64,8 +62,6 @@ export function applyEvent(state, event) {
   if (!state.assistantSessions) state.assistantSessions = {}; // additive: same for assistant sessions
   if (!state.featureHistory) state.featureHistory = {}; // additive: same for feature-idea history
   if (!state.featureLater) state.featureLater = {}; // additive: same for feature-idea later lists
-  if (!state.goals) state.goals = {}; // additive: same for goals
-  if (!state.specs) state.specs = {}; // additive: same for specs
   if (!state.deployments) state.deployments = {}; // additive: same for deployments
   if (!state.patterns) state.patterns = {}; // additive: same for learned patterns
   state.lastEventId = event.id;
@@ -163,12 +159,6 @@ export function applyEvent(state, event) {
       if (state.featureLater[p.directory]) {
         state.featureLater[p.directory] = state.featureLater[p.directory].filter((entry) => entry.title !== p.title);
       }
-      break;
-    case 'goal.upsert':
-      put(state.goals, p.goal.id, p.goal);
-      break;
-    case 'spec.upsert':
-      put(state.specs, p.spec.id, p.spec);
       break;
     case 'deployment.upsert':
       put(state.deployments, p.deployment.id, p.deployment);

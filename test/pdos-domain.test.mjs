@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { makeId, isId } from '../src/pdos/domain/ids.mjs';
 import { canTransition, nextStates } from '../src/pdos/domain/state.mjs';
 import { findCycle, unknownDependencies, readyTasks, dependencyWaves, criticalPath } from '../src/pdos/domain/dag.mjs';
-import { validateTask, normalizeTask, validateProject, validateIdea, validateGoal, validateSpec, validateDeployment, validatePattern, normalizePattern, patternSignature } from '../src/pdos/domain/records.mjs';
+import { validateTask, normalizeTask, validateProject, validateIdea, validateDeployment, validatePattern, normalizePattern, patternSignature } from '../src/pdos/domain/records.mjs';
 import { attentionQueue } from '../src/pdos/engine/attention.mjs';
 import { resolveModel } from '../src/pdos/engine/routing.mjs';
 
@@ -131,18 +131,6 @@ assert.equal(validateIdea({ ...idea, triage: 'MAYBE' }).ok, false);
   assert.equal(resolveModel(state, { ...base, executionPolicy: { privacy: 'local' } }, { localProviders: ['cloud'] }).model?.id, 'big');
   assert.equal(validateProject({ ...project, routing: { model: { providerID: 'x' } } }).ok, false);
   assert.equal(validateProject({ ...project, routing: { model: { providerID: 'x', id: 'y' }, localOnly: true } }).ok, true);
-}
-
-// --- goals and specs (versioned scope) ---
-{
-  const goal = { id: makeId('goal'), projectId: project.id, title: 'Ship', purpose: 'Done right', status: 'OPEN', revision: 1, createdAt: 1, updatedAt: 1 };
-  assert.deepEqual(validateGoal(goal), { ok: true, errors: [] });
-  assert.equal(validateGoal({ ...goal, status: 'MAYBE' }).ok, false);
-  const spec = { id: makeId('spec'), goalId: goal.id, version: 1, requirements: [{ id: 'R1', ears: 'When x, the system shall y', priority: 'P0' }], nonFunctional: [], risks: [], outOfScope: [], estimatedCost: null, createdAt: 1, updatedAt: 1 };
-  assert.deepEqual(validateSpec(spec), { ok: true, errors: [] });
-  assert.equal(validateSpec({ ...spec, requirements: [] }).ok, false);
-  assert.equal(validateSpec({ ...spec, requirements: [{ id: 'R1', ears: '', priority: 'P0' }] }).ok, false);
-  assert.equal(validateSpec({ ...spec, requirements: [{ id: 'R1', ears: 'x', priority: 'P9' }] }).ok, false);
 }
 
 // --- deployments ---

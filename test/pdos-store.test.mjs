@@ -115,7 +115,6 @@ try {
   const b = store.execute({ operationId: 'op-12', type: 'task.create', payload: { title: 'B', dependsOn: [a] } }).taskId;
   assert.throws(() => store.execute({ operationId: 'op-13', type: 'task.update', payload: { taskId: a, patch: { dependsOn: [b] } } }), /cycle/);
   assert.throws(() => store.execute({ operationId: 'op-self', type: 'task.update', payload: { taskId: a, patch: { dependsOn: [a] } } }), /depend on itself/);
-  assert.throws(() => store.execute({ operationId: 'op-ghost-goal', type: 'task.create', payload: { title: 'Ghost goal', goalId: ids('goal') } }), /no goal/, 'a ghost goal is refused at create');
   assert.throws(() => store.execute({ operationId: 'op-ghost-proj', type: 'task.update', payload: { taskId: a, patch: { projectId: ids('project') } } }), /no project/, 'a ghost project is refused at update');
   const parentTask = store.execute({ operationId: 'op-parent-1', type: 'task.create', payload: { title: 'Parent' } }).taskId;
   const childTask = store.execute({ operationId: 'op-parent-2', type: 'task.create', payload: { title: 'Child', parentId: parentTask } }).taskId;
@@ -212,21 +211,6 @@ try {
   assert.equal(store.state.memories[mem1.memoryId], undefined);
   assert.throws(() => store.execute({ operationId: 'op-mem-6', type: 'memory.remove', payload: { memoryId: mem1.memoryId } }), /no memory/);
 
-  // Goals and specs: versioned scope (an update is a new version, never an edit).
-  const goal1 = store.execute({ operationId: 'op-goal-1', type: 'goal.upsert', payload: { goal: { title: 'Ship PDOS', purpose: 'Complete the platform' } } });
-  assert.match(goal1.goalId, /^gol_/);
-  assert.equal(goal1.revision, 1);
-  const spec1 = store.execute({ operationId: 'op-spec-1', type: 'spec.upsert', payload: { spec: { goalId: goal1.goalId, requirements: [{ id: 'R1', ears: 'When a task passed verification, the system shall allow completion', priority: 'P0' }] } } });
-  assert.equal(spec1.version, 1);
-  const spec2 = store.execute({ operationId: 'op-spec-2', type: 'spec.upsert', payload: { spec: { id: spec1.specId, goalId: goal1.goalId, requirements: [{ id: 'R1', ears: 'Updated requirement', priority: 'P1' }] } } });
-  assert.equal(spec2.version, 2);
-  assert.equal(store.state.specs[spec1.specId].requirements[0].ears, 'Updated requirement');
-  assert.throws(() => store.execute({ operationId: 'op-spec-3', type: 'spec.upsert', payload: { spec: { goalId: goal1.goalId, requirements: [] } } }), /requirements/);
-  assert.throws(() => store.execute({ operationId: 'op-spec-4', type: 'spec.upsert', payload: { spec: { goalId: goal1.goalId, requirements: 'x' } } }), /requirements/, 'a non-array requirements is a validation error, not a crash');
-  assert.throws(() => store.execute({ operationId: 'op-spec-5', type: 'spec.upsert', payload: { spec: { goalId: ids('goal'), requirements: [{ id: 'R1', ears: 'x' }] } } }), /no goal/, 'a spec for a ghost goal is refused');
-  const goal2 = store.execute({ operationId: 'op-goal-2', type: 'goal.upsert', payload: { goal: { id: goal1.goalId, title: 'Ship PDOS', status: 'ACHIEVED' } } });
-  assert.equal(goal2.revision, 2);
-
   // Deployments: upsert creates, then updates status in place.
   const specProject = store.execute({ operationId: 'op-dep-proj', type: 'project.upsert', payload: { project: { name: 'DepProj', roots: ['/tmp/x'] } } });
   const specProjectId = specProject.projectId;
@@ -283,7 +267,6 @@ try {
   store2.open();
   assert.equal(store2.state.rev, revBefore);
   assert.deepEqual(store2.execute({ operationId: 'op-1', type: 'task.create', payload: { title: 'Ignored' } }), first, 'dedupe after a restart');
-  assert.deepEqual(store2.execute({ operationId: 'op-goal-2', type: 'goal.upsert', payload: { goal: { id: goal1.goalId, title: 'Ignored' } } }), goal2, 'goal revision survives replay dedupe');
   store2.close();
 
   // The snapshot's operation view is bounded, but dedupe is not: a repeated id never runs twice.

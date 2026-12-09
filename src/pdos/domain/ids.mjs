@@ -4,8 +4,6 @@ import { randomBytes } from 'node:crypto';
 
 export const ID_PREFIX = {
   project: 'prj',
-  goal: 'gol',
-  spec: 'spc',
   task: 'tsk',
   execution: 'exe',
   event: 'evt',
