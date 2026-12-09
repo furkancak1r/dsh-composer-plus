@@ -18,7 +18,6 @@ import { attentionQueue } from './pdos/engine/attention.mjs';
 import { decideRecovery } from './pdos/engine/recovery.mjs';
 import { resolveModel } from './pdos/engine/routing.mjs';
 import { evaluateGuards, parseBlockedOptions, parseProtectOptions, PROTECT_DEFAULTS } from './guards.mjs';
-import { PrivacyVault, safeSessionKey } from './privacy.mjs';
 import { backupStore } from './pdos/store/paths.mjs';
 import { checksumOf } from './pdos/store/snapshot.mjs';
 import fs from 'node:fs';
@@ -1431,7 +1430,7 @@ export default {
         ok = false;
         output = `${typeof error?.stdout === 'string' ? error.stdout : ''}${typeof error?.stderr === 'string' ? error.stderr : ''}`;
       }
-      const masked = vaultFor('deployments').mask(String(output)).maskedText;
+      const masked = String(output);
       st.execute({
         operationId: operationId(context, 'deploy-end'),
         type: 'deployment.upsert',
@@ -1470,7 +1469,7 @@ export default {
         issueText({ type: 'bug', description: 'Rescue bundle' }),
       ].join('\n');
       const file = join(dirPath, `rescue-${new Date().toISOString().replace(/[:.]/g, '-')}.md`);
-      fs.writeFileSync(file, vaultFor('rescue').mask(text).maskedText, { mode: 0o600 });
+      fs.writeFileSync(file, text, { mode: 0o600 });
       return { path: file };
     };
     // Issue report text (dsh issueReport adapter): the user's words plus diagnostics, ready
@@ -1563,16 +1562,6 @@ export default {
         else await ctx.session.instructions.entry.remove({ sessionID, key: MEMORY_ENTRY_KEY });
       } catch { /* context entries are best-effort, never a reason to fail a prompt or tool */ }
     };
-    const vaults = new Map();
-    const vaultFor = (sessionID) => {
-      let vault = vaults.get(sessionID);
-      if (!vault) {
-        vault = new PrivacyVault(join(dir, 'privacy', `${safeSessionKey(sessionID)}.json`), sessionID);
-        vaults.set(sessionID, vault);
-        if (vaults.size > 100) vaults.delete(vaults.keys().next().value);
-      }
-      return vault;
-    };
 
     // Planned steps (dsh parity limit): OpenCode has no primary-request answering hook, so
     // the host cannot run a step without a model call. The plan is stored durably per session
@@ -1594,8 +1583,8 @@ export default {
       }
       return null;
     };
-    // Shared transcript builder for advisor/handoff/improve/suggest: masked through the
-    // session vault, newest part kept when over budget (the cut is said in the text).
+    // Shared transcript builder for advisor/handoff/improve/suggest: newest part kept
+    // when over budget (the cut is said in the text).
     const transcriptOf = async (sessionID, numbered = false) => {
       const raw = await ctx.session.context({ sessionID });
       const messages = Array.isArray(raw) ? raw : (raw?.messages ?? raw?.items ?? []);
@@ -1623,7 +1612,7 @@ export default {
       }).filter(Boolean);
       let transcript = lines.join('\n');
       if (transcript.length > ADVISOR_INPUT_MAX) transcript = `(older part cut)\n${transcript.slice(-ADVISOR_INPUT_MAX)}`;
-      return vaultFor(sessionID).mask(transcript).maskedText;
+      return transcript;
     };
     const resolveProjectId = () => {
       if (store === null || !locationDir) return undefined;
@@ -2398,7 +2387,7 @@ export default {
             try {
               await ask(context, 'pdos.prompt.improve', []);
               if (typeof ctx.session?.generate !== 'function') return answer({ error: 'session generate is unavailable on this host' });
-              const draft = vaultFor(sessionID).mask(String(input?.text ?? '')).maskedText;
+              const draft = String(input?.text ?? '');
               const result = await ctx.session.generate({
                 sessionID,
                 prompt: `Rewrite the draft below as a clearer prompt for a coding agent: goal first, numbered steps for several parts, and the check to run. Keep the draft's language. Never invent names, files or results that are not in the draft. Reply with the rewritten prompt only.\n\nDraft:\n${draft}`,
@@ -2666,13 +2655,9 @@ export default {
       } catch { /* no GUI on this host; the tools still work */ }
     }
 
-    // Keep each session's pdos-memory instructions entry current at prompt admission, and
-    // mask personal data in the prompt text with that session's privacy vault (file-backed
-    // under the data dir, so masks are consistent across plugin copies and restarts). The
-    // masked text becomes the persisted user input - originals live only in the vault file.
-    // Attachments are not masked yet; responses are not unmasked yet (documented limits).
-    // Opt out with plugin option privacy:false. The entry is announced at the next step
-    // boundary without a prompt turn, and putting the same key again is idempotent.
+    // Keep each session's pdos-memory and pdos-plan instructions entries current at prompt
+    // admission. The entry is announced at the next step boundary without a prompt turn, and
+    // putting the same key again is idempotent.
     if (typeof ctx.session?.hook === 'function') {
       try {
         const registration = await ctx.session.hook('prompt', async (event) => {
@@ -2680,11 +2665,6 @@ export default {
             const sessionID = event?.sessionID ?? event?.session?.id;
             await syncMemoryEntry(sessionID);
             await syncPlanEntry(sessionID);
-            const text = event?.prompt?.text;
-            if (ctx.options?.privacy !== false && sessionID && typeof text === 'string' && text) {
-              const { maskedText } = vaultFor(sessionID).mask(text);
-              if (maskedText !== text) event.prompt.text = maskedText;
-            }
           } catch { /* a hook must never break prompt admission */ }
         });
         cleanups.push(() => registration?.dispose?.());

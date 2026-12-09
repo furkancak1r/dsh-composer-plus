@@ -147,12 +147,6 @@ try {
   for (const file of filesA) {
     assert.equal(stripGoalSpec(file, readFileSync(join(coreB, file), 'utf8')), readFileSync(join(coreA, file), 'utf8'), `vendored core drifted: ${file}`);
   }
-  // privacy.mjs ships in the dsh package from the repo root; the OpenCode copy must not drift.
-  assert.equal(
-    readFileSync(join(here, '..', 'opencode', 'src', 'privacy.mjs'), 'utf8'),
-    readFileSync(join(here, '..', 'privacy.mjs'), 'utf8'),
-    'vendored privacy.mjs drifted from the repo root copy',
-  );
   // The untangle-codebase skill ships byte-identical with its LICENSE (MIT, © 2026 Maze).
   assert.equal(
     readFileSync(join(here, '..', 'opencode', 'src', 'skills', 'untangle-codebase', 'SKILL.md'), 'utf8'),
@@ -384,21 +378,20 @@ try {
   await promptHooks.find((hook) => hook.name === 'prompt').fn({ sessionID: 'ses_abc' });
   assert.match(entryPuts.filter((entry) => entry.key === 'pdos-memory').at(-1).value, /Via tool/);
 
-  // The same hook masks personal data in the prompt text before admission (vault-backed).
+  // The same hook leaves prompt text untouched (no masking layer on OpenCode).
   const maskEvent = { sessionID: 'ses_abc', prompt: { text: 'Mail ahmet.yilmaz@gmail.com kart 4111 1111 1111 1111' } };
   await promptHooks.find((hook) => hook.name === 'prompt').fn(maskEvent);
-  assert.ok(!maskEvent.prompt.text.includes('ahmet.yilmaz@gmail.com'), `email masked: ${maskEvent.prompt.text}`);
-  assert.ok(!maskEvent.prompt.text.includes('4111'), `card masked: ${maskEvent.prompt.text}`);
-  assert.ok(existsSync(join(root, 'privacy', 'ses_abc.json')), 'the vault persisted under the data dir');
+  assert.equal(maskEvent.prompt.text, 'Mail ahmet.yilmaz@gmail.com kart 4111 1111 1111 1111', 'prompt text is not masked');
+  assert.ok(!existsSync(join(root, 'privacy', 'ses_abc.json')), 'no privacy vault is written');
 
-  // Handoff + prompt improve go through session.generate with masked text.
+  // Handoff + prompt improve go through session.generate with the raw transcript.
   const handoffResult = await tool('handoff').execute({}, { ...session, id: 'call-handoff' });
   assert.match(handoffResult.content, /HANDOFF-TEXT/);
   assert.match(sessionGenCalls.at(-1).prompt, /Open issues/);
-  assert.ok(!sessionGenCalls.at(-1).prompt.includes('ahmet.yilmaz@gmail.com'), 'handoff transcript masked');
+  assert.ok(sessionGenCalls.at(-1).prompt.includes('ahmet.yilmaz@gmail.com'), 'handoff transcript is raw');
   const improveResult = await tool('prompt_improve').execute({ text: 'draft fix mail a@b.com please' }, { ...session, id: 'call-improve' });
   assert.match(improveResult.content, /IMPROVED-TEXT/);
-  assert.ok(!sessionGenCalls.at(-1).prompt.includes('a@b.com'), 'improve draft masked');
+  assert.ok(sessionGenCalls.at(-1).prompt.includes('a@b.com'), 'improve draft is raw');
 
   // The untangle-codebase skill registered once (later setups see it via editor.get and skip).
   const untangleSkills = skills.filter((skill) => skill.id === 'untangle-codebase');
@@ -496,7 +489,7 @@ try {
   const adv1 = await advisorTool.execute({}, { sessionID: 'ses_adv', id: 'call-adv-1' });
   assert.match(adv1.content, /Advice from test\/advisor-model \(use 1 of 3/);
   assert.match(adv1.content, /Use approach B/);
-  assert.ok(!genCalls[0].prompt.includes('ahmet.yilmaz@gmail.com'), 'transcript masked before the advisor call');
+  assert.ok(genCalls[0].prompt.includes('ahmet.yilmaz@gmail.com'), 'transcript raw before the advisor call');
   assert.match(JSON.parse((await advisorTool.execute({}, { sessionID: 'ses_child', id: 'call-adv-child' })).content).error, /subagent/);
   await advisorTool.execute({}, { sessionID: 'ses_adv', id: 'call-adv-2' });
   await advisorTool.execute({}, { sessionID: 'ses_adv', id: 'call-adv-3' });
