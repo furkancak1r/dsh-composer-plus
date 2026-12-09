@@ -681,7 +681,9 @@ await check('removalKinds: every command kind is found, normal commands pass', a
     `find . -maxdepth 0 -ok rm -rf {}/../${basename(repo)} \\;`]) assert.equal(kindsOf(c, repo), 'odd', `round 13 {}/.. from the repository root: ${c}`);
 });
 
-await check('removalKinds stays fast: 100 000 characters under 200 ms', async () => {
+await check('removalKinds stays fast: 100 000 characters under 500 ms', async () => {
+  // Limit 500 ms (was 200 ms): the same code measured 236 ms on a shared CI runner and over 300 ms on a loaded
+  // machine, while a quadratic blowup is measured in seconds; 500 ms keeps the guard against blowups only.
   // Review-guard round 1 (P3): many cd places, then rm with many paths (each path from each place).
   const cdThenRm = `${'cd /x; '.repeat(10)}rm -rf ${'a1 '.repeat(33000)}`;
   let slow = ['', 0]; // the slowest row (best of 3 for the units), printed for the report
@@ -712,7 +714,7 @@ await check('removalKinds stays fast: 100 000 characters under 200 ms', async ()
     const text = unit.repeat(Math.ceil(100000 / unit.length)).slice(0, 100000);
     const times = [];
     for (let i = 0; i < 3; i++) { const t = performance.now(); host.removalKinds(text, false, own); times.push(performance.now() - t); }
-    assert.ok(Math.min(...times) < 200, `${JSON.stringify(unit)}: ${Math.min(...times).toFixed(1)} ms`);
+    assert.ok(Math.min(...times) < 500, `${JSON.stringify(unit)}: ${Math.min(...times).toFixed(1)} ms`);
     if (Math.min(...times) > slow[1]) slow = [`${JSON.stringify(unit.slice(0, 40))} × 100 000 characters`, Math.min(...times)];
   }
   // Review-guard round 8: a short path with many "*" against a folder name (a regex of many [^/]* is exponential).
@@ -725,14 +727,14 @@ await check('removalKinds stays fast: 100 000 characters under 200 ms', async ()
     // Review-guard round 18 (G4): one long word with many glob groups (the assignment test read the whole word each time).
     `echo ${'a'.repeat(50000)}${'(x)'.repeat(16665)}`, `x=${'a'.repeat(50000)}${'(x)'.repeat(16665)}`]) {
     const t = performance.now(); host.removalKinds(c, false, own); const ms = performance.now() - t;
-    assert.ok(ms < 200, `${c}: ${ms.toFixed(1)} ms`);
+    assert.ok(ms < 500, `${c}: ${ms.toFixed(1)} ms`);
     if (ms > slow[1]) slow = [`${JSON.stringify(c.slice(0, 30))}… (${c.length} characters)`, ms];
   }
   // Review-guard round 13: a long start path times many {} of one -exec (82 020 characters threw RangeError: Invalid
   // string length); past the character budget the command cannot be read.
   for (const c of [`find /${'a'.repeat(50000)} -exec rm -rf ${'{} '.repeat(16000)}+`, `find ${'/a'.repeat(1000)} ${'-exec rm -rf {} {} {} {} + '.repeat(3500)}`]) {
     const t = performance.now(); const got = kindsOf(c); const ms = performance.now() - t;
-    assert.ok(ms < 200, `${c.slice(0, 40)}…: ${ms.toFixed(1)} ms`);
+    assert.ok(ms < 500, `${c.slice(0, 40)}…: ${ms.toFixed(1)} ms`);
     assert.equal(got, 'odd', `${c.slice(0, 40)}…: past the budget`);
     if (ms > slow[1]) slow = [`${JSON.stringify(c.slice(0, 30))}… (${c.length} characters)`, ms];
   }
@@ -743,11 +745,11 @@ await check('removalKinds stays fast: 100 000 characters under 200 ms', async ()
   for (const [c, want] of [[`rm -rf ${forms.map((f) => `${big}/${f}/zz*`).join(' ')}`, 'odd'], [`rm -rf ${forms.map(() => `${wide}/zz*`).join(' ')}`, 'odd'],
     [`rm -rf ${forms.slice(0, 200).map(() => `${wide}/zz*`).join(' ')}`, 'none']]) {
     const t = performance.now(); const got = kindsOf(c, away); const ms = performance.now() - t;
-    assert.ok(ms < 200, `${c.slice(0, 40)}… from ${away}: ${ms.toFixed(1)} ms`);
+    assert.ok(ms < 500, `${c.slice(0, 40)}… from ${away}: ${ms.toFixed(1)} ms`);
     assert.equal(got, want, `${c.slice(0, 40)}…: ${want}`);
     if (ms > slow[1]) slow = [`${JSON.stringify(c.slice(0, 30))}… (${c.length} characters, from a folder that is no worktree)`, ms];
   }
-  console.log(`removalKinds timing: slowest row ${slow[0]} ${slow[1].toFixed(1)} ms (limit 200 ms)`);
+  console.log(`removalKinds timing: slowest row ${slow[0]} ${slow[1].toFixed(1)} ms (limit 500 ms)`);
 });
 
 // The gate with a fake dsh: the Assistant chat "damon", a branch chat "chat-b" and their subagents.
