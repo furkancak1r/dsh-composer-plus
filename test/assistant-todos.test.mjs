@@ -8,7 +8,8 @@ import assert from 'node:assert/strict';
 import { chmod, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ASSISTANT_FREE_SECTION, ASSISTANT_TODOS_PATH, ASSISTANT_TOOLS, STATUS_SECTION, TODO_LIMITS, TODO_NUDGE, TODO_SECTION, TODO_TOOLS, TODO_USER_SOFT_LIMIT, TODO_WORK_TOOLS, assistantFreeTool, installAssistant, installAssistantTodos, todoContext, todoList, todoStore } from '../index.js';
+import { ASSISTANT_FREE_SECTION, ASSISTANT_TODOS_PATH, ASSISTANT_TOOLS, STATUS_SECTION, TODO_LIMITS, TODO_NUDGE, TODO_SECTION, TODO_TOOLS, TODO_USER_SOFT_LIMIT, TODO_WORK_TOOLS, assistantFreeTool, installAssistant, installAssistantTodos, syncDamonTodoToPdos, syncPdosCompletedToDamon, syncPdosTaskToDamon, todoContext, todoList, todoStore } from '../index.js';
+import { PdosStore } from '../src/pdos/store/pdos-store.mjs';
 
 // The list logic.
 let r = todoList.add([], { text: '  Prosolocal\'i   internete açmak ' }, { id: 'aaaaaaaa', now: 5 });
@@ -167,7 +168,8 @@ const assistantAgent = newAgent('s-a');
 const otherAgent = newAgent('s-other');
 const assistant = installAssistant(ctx, home, { folder: join(home, 'Assistant'), zone: 'UTC' });
 await assistant.ready;
-const todos = installAssistantTodos(ctx, home, assistant);
+const todoEvents = [];
+const todos = installAssistantTodos(ctx, home, assistant, { onTodoChange: (event) => { todoEvents.push(event); } });
 await todos.ready;
 const call = async (method, body, query = '') => {
   const res = await routes.get(ASSISTANT_TODOS_PATH).fetch(new Request(`http://x${ASSISTANT_TODOS_PATH}${query}`, { method, ...(body === undefined ? {} : { body: typeof body === 'string' ? body : JSON.stringify(body) }) }));
@@ -262,6 +264,7 @@ await assert.rejects(tool('todo_list_add').execute({ text: 'x' }, { agent: sub }
 assert.match(await tool('todo_list_add').execute({ text: 'Prosolocal\'i internete açmak' }, { agent: assistantAgent }), /^Added [0-9a-f]{8} \(owner user\)/);
 assert.match(await tool('todo_list_add').execute({ text: 'Ece Hanım ile Excel doldurmak', owner: 'user' }, { agent: assistantAgent }), /^Added/);
 assert.match(await tool('todo_list_add').execute({ text: 'Rapor yaz', owner: 'agent' }, { agent: assistantAgent }), /owner agent/);
+assert.ok(todoEvents.some((e) => e.action === 'add' && e.item.text === 'Rapor yaz' && e.chatId === 's-a'), 'the PDOS sync hears the add');
 assert.match(await tool('todo_list_add').execute({ text: 'rapor YAZ' }, { agent: assistantAgent }), /^Already on the list: .*owner agent/, 'F-03: no owner keeps the owner');
 assert.match(await tool('todo_list_add').execute({ text: 'rapor YAZ', owner: 'user' }, { agent: assistantAgent }), /^Already on the list: .*owner user/);
 // Waiting: the tool sets and clears it; the GET answer and the context carry it.
@@ -307,6 +310,7 @@ assert.equal(ctxEntry.text({ agent: otherAgent }), '', 'another chat gets no con
   await assert.rejects(tool('todo_list_add').execute({ text: 'x'.repeat(501) }, { agent: assistantAgent }), (e) => e.status === 400);
   assert.equal(ctxEntry.text({ agent: assistantAgent }), atStart, 'a refused add: no change');
   await tool('todo_list_remove').execute({ id: extra.id, reason: 'completed' }, { agent: assistantAgent });
+  assert.ok(todoEvents.some((e) => e.action === 'remove' && e.item.text === 'Bir madde daha' && e.reason === 'completed'), 'the PDOS sync hears the completed removal');
   assert.equal(ctxEntry.text({ agent: assistantAgent }), atStart, 'an own remove in the running turn: no change either');
   await tool('todo_list_add').execute({ text: 'Sonraki tur maddesi' }, { agent: assistantAgent });
   event({ type: 'turn/end', data: { reason: { kind: 'completed' } } });
@@ -394,5 +398,34 @@ await later.ready; assert.equal(later.isOn(), false, 'an explicit off stays off'
 assert.deepEqual((await call('POST', { on: true })).body, { on: true });
 assert.deepEqual([...assistantAgent.registered.keys()].sort(), [...ASSISTANT_TOOLS, ...TODO_TOOLS].sort());
 assert.equal((await call('GET', undefined, '?sessionId=s-a')).body.items.length, 1, 'the list is back');
+
+// Damon ↔ PDOS sync helpers: a Damon item becomes a PDOS task (once), its completed removal
+// completes the task, and a manual PDOS task appears on the Damon list until it completes.
+{
+  const pdosStore = new PdosStore(join(home, 'sync-pdos'));
+  pdosStore.open();
+  const pdos = { store: () => pdosStore, isOn: () => true };
+  const syncTodosStore = todoStore(join(home, 'sync-todos.json'));
+  await syncTodosStore.ready;
+  const fakeTodos = {
+    syncAdd: async (chatId, text, owner) => (await syncTodosStore.change(chatId, (l) => todoList.add(l, { text, owner }))).item,
+    syncRemove: async (chatId, itemId) => { await syncTodosStore.change(chatId, (l) => todoList.remove(l, itemId)); },
+  };
+  await syncDamonTodoToPdos(pdos, { action: 'add', chatId: 's-a', item: { id: 'abcd1234', text: 'Eşlenecek iş', owner: 'agent' } }, null);
+  const synced = Object.values(pdosStore.state.tasks).find((t) => t.title === 'Eşlenecek iş');
+  assert.ok(synced, 'the Damon item became a PDOS task');
+  assert.match(synced.description, /\[damon-todo:abcd1234\]/, 'the link marker is stored');
+  await syncDamonTodoToPdos(pdos, { action: 'add', chatId: 's-a', item: { id: 'abcd1234', text: 'Eşlenecek iş', owner: 'agent' } }, null);
+  assert.equal(Object.values(pdosStore.state.tasks).filter((t) => t.title === 'Eşlenecek iş').length, 1, 'a repeated sync does not duplicate');
+  await syncDamonTodoToPdos(pdos, { action: 'remove', chatId: 's-a', item: { id: 'abcd1234', text: 'Eşlenecek iş' }, reason: 'completed' }, null);
+  assert.equal(pdosStore.state.tasks[synced.id].status, 'COMPLETED', 'the completed removal completes the PDOS task');
+  const manualId = pdosStore.execute({ operationId: 'manual-sync-1', type: 'task.create', payload: { title: 'PDOS görevi' } }).taskId;
+  await syncPdosTaskToDamon(fakeTodos, 's-a', pdosStore.state.tasks[manualId], pdos, null);
+  assert.deepEqual(syncTodosStore.of('s-a').map((i) => i.text), ['PDOS görevi'], 'the manual PDOS task is on the Damon list');
+  assert.match(pdosStore.state.tasks[manualId].description, /\[damon-todo:/, 'the link marker was written back');
+  await syncPdosCompletedToDamon(fakeTodos, 's-a', pdosStore.state.tasks[manualId], null);
+  assert.deepEqual(syncTodosStore.of('s-a'), [], 'the completed PDOS task left the Damon list');
+  pdosStore.close();
+}
 await rm(home, { recursive: true, force: true }); await rm(brokenDir, { recursive: true, force: true });
 console.log('assistant-todos: ok');

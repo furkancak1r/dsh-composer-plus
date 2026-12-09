@@ -35,7 +35,7 @@ const plainObject = (value) => Boolean(value) && typeof value === 'object' && !A
  * and nothing is written. A store that another process locked (or a corrupt one) leaves the
  * routes answering 503 with the reason instead of crashing the Host.
  */
-export function installPdos(ctx, home, dir = join(home, 'storages', 'dsh-composer-plus')) {
+export function installPdos(ctx, home, dir = join(home, 'storages', 'dsh-composer-plus'), { onTaskCreated, onTaskCompleted } = {}) {
   let store = null;
   let storeProblem = null;
   // Lazy: the store (its directory and writer lock) is only opened once the switch is on,
@@ -194,6 +194,19 @@ export function installPdos(ctx, home, dir = join(home, 'storages', 'dsh-compose
           payload: body.payload ?? {},
           expectedRevision: body.expectedRevision,
         });
+        // Damon sync hooks: a manually created task appears on the Damon list, a completed
+        // one leaves it. Board imports and Damon-originated sync writes never echo back.
+        try {
+          if (body.type === 'task.create' && result?.taskId
+            && !body.operationId.startsWith('board-import:') && !body.operationId.startsWith('damon-todo:')) {
+            await onTaskCreated?.(store.state.tasks[result.taskId]);
+          }
+          if (body.type === 'task.transition' && body.payload?.to === 'COMPLETED') {
+            await onTaskCompleted?.(store.state.tasks[body.payload?.taskId]);
+          }
+        } catch (error) {
+          ctx.logger?.warn?.(`dsh-composer-plus: PDOS → Damon sync failed: ${String(error?.message ?? error).slice(0, 300)}`);
+        }
         return json({ ok: true, rev: store.state.rev, result });
       } catch (error) {
         if (error instanceof CommandError) {
@@ -240,4 +253,6 @@ export function installPdos(ctx, home, dir = join(home, 'storages', 'dsh-compose
       });
     },
   });
+
+  return { store: () => store, isOn: () => on };
 }

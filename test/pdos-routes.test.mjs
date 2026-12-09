@@ -144,6 +144,34 @@ try {
   assert.equal((await call(three.routes, PDOS_ENGINE_PATH)).body.available, true);
   three.effects.forEach((off) => off?.());
 
+  // Damon sync callbacks: manual creates/completions report; board imports and
+  // Damon-originated sync writes do not echo back.
+  const createdTitles = [];
+  const completedIds = [];
+  const syncCtx = fakeCtx();
+  const syncHome = join(root, 'sync-home');
+  const syncDir = join(syncHome, 'storages', 'dsh-composer-plus');
+  mkdirSync(syncDir, { recursive: true });
+  writeFileSync(join(syncDir, 'board-chats.json'), JSON.stringify({ rev: 1, chats: { ses_sync: { prompt: 'Board işi', tags: [], at: 1 } }, hidden: {} }));
+  installPdos(syncCtx.ctx, syncHome, undefined, {
+    onTaskCreated: (t) => createdTitles.push(t.title),
+    onTaskCompleted: (t) => completedIds.push(t.id),
+  });
+  await call(syncCtx.routes, PDOS_PATH, { body: { on: true } });
+  assert.deepEqual(createdTitles, [], 'the board import does not report to the Damon sync');
+  const manual = await call(syncCtx.routes, PDOS_TASKS_PATH, { body: { operationId: 'manual-1', type: 'task.create', payload: { title: 'Elle görev' } } });
+  assert.deepEqual(createdTitles, ['Elle görev'], 'a manual create reports to the Damon sync');
+  await call(syncCtx.routes, PDOS_TASKS_PATH, { body: { operationId: 'damon-todo:abcd1234', type: 'task.create', payload: { title: 'Sync görevi' } } });
+  assert.deepEqual(createdTitles, ['Elle görev'], 'a sync-originated create does not echo');
+  const mid = manual.body.result.taskId;
+  await call(syncCtx.routes, PDOS_TASKS_PATH, { body: { operationId: 'manual-2', type: 'task.transition', payload: { taskId: mid, to: 'READY' } } });
+  await call(syncCtx.routes, PDOS_TASKS_PATH, { body: { operationId: 'manual-3', type: 'task.transition', payload: { taskId: mid, to: 'RUNNING', evidence: { lease: { generation: 1, expiresAt: Date.now() + 60000 } } } } });
+  await call(syncCtx.routes, PDOS_TASKS_PATH, { body: { operationId: 'manual-4', type: 'task.transition', payload: { taskId: mid, to: 'VERIFYING' } } });
+  await call(syncCtx.routes, PDOS_TASKS_PATH, { body: { operationId: 'manual-5', type: 'task.verify', payload: { taskId: mid, verification: { result: 'PASS', checks: [{ name: 'x', result: 'PASS' }] } } } });
+  await call(syncCtx.routes, PDOS_TASKS_PATH, { body: { operationId: 'manual-6', type: 'task.transition', payload: { taskId: mid, to: 'COMPLETED' } } });
+  assert.deepEqual(completedIds, [mid], 'a manual completion reports to the Damon sync');
+  syncCtx.effects.forEach((off) => off?.());
+
   console.log('pdos-routes: ok');
 } finally {
   rmSync(root, { recursive: true, force: true });
