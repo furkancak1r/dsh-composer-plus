@@ -748,6 +748,26 @@
       }
     },
     {
+      "id": "goalContinue",
+      "shot": "goalContinue",
+      "llms": "Off by default (Host switch; it never starts a turn on its own). When a /goal round ends and the goal stays active but unarmed, the Host re-arms it so dsh starts the next round; nothing starts while a turn runs, paused, cleared or completed goals are left alone, and rounds with no new events stop after a few tries. Kept by the Host in goal-continue.json.",
+      "how": {
+        "en": "Turn on **Goal continue** in Settings → Composer Plus. When a goal round ends and the goal is still active but not armed, the goal is armed again right away so dsh starts the next round. Nothing starts while a turn runs, and a paused, cleared or completed goal is left alone. Rounds that produce no new events stop after a few tries. Off until switched on.",
+        "zh": "在设置 → Composer Plus 中打开 **目标继续**。 当一个目标回合结束且目标仍处于活动状态但未被触发时，立即重新触发该目标，使 dsh 启动下一回合。回合运行期间不会启动任何内容，暂停、清除或完成的目标不会被干扰。没有新事件的回合尝试几次后会停止。默认关闭，开启后生效。",
+        "tr": "Ayarlar → Composer Plus bölümünden **Hedef devamı** özelliğini açın. Bir hedef turu bittiğinde hedef hâlâ etkin ama silahlı değilse, hedef hemen yeniden silahlı hâle getirilir ve dsh bir sonraki turu başlatır. Tur çalışırken hiçbir şey başlamaz; duraklatılan, temizlenen veya tamamlanan hedefe dokunulmaz. Yeni olay üretmeyen turlar birkaç denemeden sonra durur. Açılana kadar kapalıdır.",
+        "es": "Activa **Continuación de objetivo** en Ajustes → Composer Plus. Cuando termina una ronda de objetivo y el objetivo sigue activo pero no armado, se vuelve a armar enseguida para que dsh inicie la siguiente ronda. No se inicia nada mientras hay un turno en curso y un objetivo pausado, borrado o completado se deja en paz. Las rondas sin eventos nuevos se detienen tras unos intentos. Desactivado hasta que se activa.",
+        "pt-BR": "Ative **Continuação de meta** em Configurações → Composer Plus. Quando uma rodada de meta termina e a meta ainda está ativa mas não armada, ela é armada novamente na hora para o dsh iniciar a próxima rodada. Nada começa enquanto um turno está em execução, e uma meta pausada, limpa ou concluída é deixada em paz. Rodadas sem novos eventos param após algumas tentativas. Desligado até ser ativado.",
+        "fr": "Activez **Relance d’objectif** dans Réglages → Composer Plus. Quand un tour d’objectif se termine et que l’objectif est toujours actif mais non armé, il est réarmé aussitôt pour que dsh démarre le tour suivant. Rien ne démarre pendant un tour en cours, et un objectif en pause, effacé ou terminé est laissé tranquille. Les tours sans nouveaux événements s’arrêtent après quelques essais. Désactivé jusqu’à activation.",
+        "de": "Schalten Sie **Ziel fortsetzen** in Einstellungen → Composer Plus ein. Wenn eine Zielrunde endet und das Ziel weiterhin aktiv, aber nicht scharf ist, wird es sofort wieder scharf geschaltet, damit dsh die nächste Runde startet. Während eines Laufs startet nichts, und ein pausiertes, gelöschtes oder abgeschlossenes Ziel bleibt unberührt. Runden ohne neue Ereignisse stoppen nach wenigen Versuchen. Aus, bis es eingeschaltet wird.",
+        "ru": "Включите **Продолжение цели** в Настройки → Composer Plus. Когда раунд цели заканчивается, а цель всё ещё активна, но не взведена, она сразу взводится снова, чтобы dsh начал следующий раунд. Пока идёт ход, ничего не запускается, а приостановленную, очищенную или завершённую цель не трогают. Раунды без новых событий останавливаются после нескольких попыток. Выключено до включения.",
+        "ja": "設定 → Composer Plus で **ゴールの継続** をオンにします。 ゴールラウンドが終了し、ゴールがまだアクティブで準備されていない場合、すぐに再準備され、dsh が次のラウンドを開始します。ターン実行中は何も開始されず、一時停止・クリア・完了したゴールには触れません。新しいイベントを生まないラウンドは数回の試行後に停止します。オンにするまで無効です。",
+        "ko": "설정 → Composer Plus에서 **목표 계속**을 켜세요. 목표 라운드가 끝나고 목표가 여전히 활성 상태이지만 준비되지 않았으면 즉시 다시 준비되어 dsh가 다음 라운드를 시작합니다. 턴이 실행 중일 때는 아무것도 시작되지 않으며, 일시 중지·삭제·완료된 목표는 건드리지 않습니다. 새 이벤트를 만들지 않는 라운드는 몇 번의 시도 후 중지됩니다. 켤 때까지 꺼져 있습니다.",
+        "id": "Aktifkan **Lanjutan tujuan** di Pengaturan → Composer Plus. Ketika ronde tujuan berakhir dan tujuan masih aktif tetapi tidak dipersenjatai, tujuan dipersenjatai lagi segera agar dsh memulai ronde berikutnya. Tidak ada yang dimulai saat giliran berjalan, dan tujuan yang dijeda, dihapus, atau selesai dibiarkan saja. Ronde tanpa peristiwa baru berhenti setelah beberapa percobaan. Mati sampai diaktifkan.",
+        "vi": "Bật **Tiếp tục mục tiêu** trong Cài đặt → Composer Plus. Khi một vòng mục tiêu kết thúc và mục tiêu vẫn đang hoạt động nhưng chưa được kích hoạt, mục tiêu được kích hoạt lại ngay để dsh bắt đầu vòng tiếp theo. Không có gì bắt đầu khi một lượt đang chạy, và mục tiêu bị tạm dừng, xóa hoặc hoàn thành sẽ không bị đụng đến. Các vòng không tạo sự kiện mới sẽ dừng sau vài lần thử. Tắt cho đến khi bật.",
+        "hi": "सेटिंग → Composer Plus में **लक्ष्य जारी रखें** चालू करें। जब कोई लक्ष्य चक्र समाप्त होता है और लक्ष्य अभी भी सक्रिय है लेकिन तैयार नहीं है, तो वह तुरंत फिर से तैयार हो जाता है ताकि dsh अगला चक्र शुरू करे। जब कोई टर्न चल रहा हो तो कुछ शुरू नहीं होता, और रुके हुए, साफ़ किए गए या पूर्ण लक्ष्य को नहीं छुआ जाता। बिना नए ईवेंट वाले चक्र कुछ प्रयासों के बाद रुक जाते हैं। चालू करने तक बंद।"
+      }
+    },
+    {
       "id": "handoffChat",
       "shot": "handoffChat",
       "llms": "On by default (a model call only on a click). A chat's … menu (or right-click) → Continue in a new chat…: one call to the chat's own model writes a handoff note from the chat's own events (a fork's copied events and steps withdrawn by Turn rollback or dsh-rewind left out; tool calls and the end of their results are evidence) with the sections Task, Outputs, Completed, Decisions, Open issues, Next action. The note opens in an editable dialog (Write again, Start new chat, Cmd/Ctrl+Enter); Start new chat makes a new chat in the same project (its sidebar group) whose first message is the note plus a `dsh-session:` link to the old chat (dsh attaches it as read-only context), and opens it; when the message cannot be sent, the new chat is archived (all or none). A newer note stops the older call, so a closed dialog never locks the chat; a start is refused while a note runs and runs to its end (Host 409 for a second one). Nothing is written to the project. Tether: chat title menu → Continue in a new chat.",
@@ -2401,6 +2421,14 @@
       }
     },
         {
+      "name": "goal-continue",
+      "feature": "goalContinue",
+      "request": {
+        "GET": "the Host-kept switch settings: `{on, ...}`",
+        "POST": "`{on}`: turn Goal continue on or off (the Host saves it; the client reads it with createMobile)"
+      }
+    },
+    {
       "name": "pdos",
       "feature": "pdos",
       "request": {

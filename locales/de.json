@@ -1990,6 +1990,8 @@
     "improve.modelChat": "Wie das Modell des Chats",
     "improve.modelGone": "dsh listet {model} nicht mehr; das Modell des Chats wird verwendet.",
     "feature.goalCheck": "Zielprüfung",
+    "feature.goalContinue": "Ziel fortsetzen",
+    "feature.goalContinue.description": "Wenn eine Zielrunde endet und das Ziel weiterhin aktiv, aber nicht scharf ist, wird es sofort wieder scharf geschaltet, damit dsh die nächste Runde startet. Während eines Laufs startet nichts, und ein pausiertes, gelöschtes oder abgeschlossenes Ziel bleibt unberührt. Runden ohne neue Ereignisse stoppen nach wenigen Versuchen. Aus, bis es eingeschaltet wird.",
     "feature.goalCheck.description": "Wenn der Agent ein /goal in einem automatischen Durchlauf als abgeschlossen markiert, schließt sich das Ziel erst nach zwei Prüfungen: dem Testbefehl des Projekts (gefunden in package.json, Makefile, Cargo.toml, go.mod oder pytest; er läuft nicht noch einmal, wenn der neueste eigene Schritt des Agenten ein erfolgreicher Lauf dieses Tests war) und einem unabhängigen Modellaufruf, der das Ziel, den Chat und git status liest. Schlägt eine Prüfung fehl, bleibt das Ziel aktiv und der Agent liest den Grund. Eine Zeile unter dem Ziel zeigt das Ergebnis; dort kannst du deinen eigenen Testbefehl und ein Zeit- oder Token-Budget festlegen. Ein Modellaufruf pro Abschluss. Die unabhängige Prüfung antwortet mit einer Nachweistabelle: Jeder Teil des Ziels ist bestätigt, falsch oder ungeklärt, mit seinem Nachweis und der Korrektur. Ein Token-Budget zählt auch die Subagents des Chats.",
     "goalCheck.label": "Zielprüfung",
     "goalCheck.test": "Test: {command}",

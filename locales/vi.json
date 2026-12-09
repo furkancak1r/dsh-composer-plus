@@ -1990,6 +1990,8 @@
     "improve.modelChat": "Giống mô hình của cuộc trò chuyện",
     "improve.modelGone": "dsh không còn liệt kê {model}; mô hình của cuộc trò chuyện được dùng.",
     "feature.goalCheck": "Kiểm tra mục tiêu",
+    "feature.goalContinue": "Tiếp tục mục tiêu",
+    "feature.goalContinue.description": "Khi một vòng mục tiêu kết thúc và mục tiêu vẫn đang hoạt động nhưng chưa được kích hoạt, mục tiêu được kích hoạt lại ngay để dsh bắt đầu vòng tiếp theo. Không có gì bắt đầu khi một lượt đang chạy, và mục tiêu bị tạm dừng, xóa hoặc hoàn thành sẽ không bị đụng đến. Các vòng không tạo sự kiện mới sẽ dừng sau vài lần thử. Tắt cho đến khi bật.",
     "feature.goalCheck.description": "Khi tác tử đánh dấu một /goal là hoàn tất trong một vòng tự động, mục tiêu chỉ đóng sau hai bước kiểm tra: lệnh kiểm thử của dự án (tìm trong package.json, Makefile, Cargo.toml, go.mod hoặc pytest; không chạy lại khi bước mới nhất của chính tác tử là một lần chạy đạt của bài kiểm thử đó) và một lần gọi mô hình độc lập để đọc mục tiêu, cuộc trò chuyện và git status. Nếu một bước kiểm tra không đạt, mục tiêu vẫn đang hoạt động và tác tử đọc lý do. Một dòng bên dưới mục tiêu hiện kết quả; tại đó bạn có thể đặt lệnh kiểm thử của riêng mình và ngân sách thời gian hoặc token. Mỗi lần hoàn tất tốn một lần gọi mô hình. Bước kiểm tra độc lập trả lời bằng một bảng bằng chứng: mỗi phần của mục tiêu được đánh dấu là đã xác minh, sai hoặc chưa giải quyết, kèm bằng chứng và cách sửa. Ngân sách token cũng tính cả các subagent của cuộc trò chuyện.",
     "goalCheck.label": "Kiểm tra mục tiêu",
     "goalCheck.test": "Kiểm thử: {command}",

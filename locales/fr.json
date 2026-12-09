@@ -1990,6 +1990,8 @@
     "improve.modelChat": "Comme le modèle de la discussion",
     "improve.modelGone": "dsh ne liste plus {model} ; le modèle de la discussion est utilisé.",
     "feature.goalCheck": "Vérification de l’objectif",
+    "feature.goalContinue": "Relance d’objectif",
+    "feature.goalContinue.description": "Quand un tour d’objectif se termine et que l’objectif est toujours actif mais non armé, il est réarmé aussitôt pour que dsh démarre le tour suivant. Rien ne démarre pendant un tour en cours, et un objectif en pause, effacé ou terminé est laissé tranquille. Les tours sans nouveaux événements s’arrêtent après quelques essais. Désactivé jusqu’à activation.",
     "feature.goalCheck.description": "Quand l’agent marque un /goal comme terminé lors d’une itération automatique, l’objectif ne se ferme qu’après deux vérifications : la commande de test du projet (trouvée dans package.json, Makefile, Cargo.toml, go.mod ou pytest ; pas relancée quand la dernière étape de l’agent lui-même était une exécution réussie de ce test) et un appel indépendant au modèle qui lit l’objectif, la discussion et git status. Si une vérification échoue, l’objectif reste actif et l’agent lit pourquoi. Une ligne sous l’objectif affiche le résultat ; vous pouvez y définir votre propre commande de test et un budget de temps ou de tokens. Un appel au modèle par achèvement. La vérification indépendante répond par un tableau de preuves : chaque partie de l’objectif est vérifiée, incorrecte ou non résolue, avec sa preuve et la correction. Un budget de tokens compte aussi les sous-agents de la discussion.",
     "goalCheck.label": "Vérification de l’objectif",
     "goalCheck.test": "Test : {command}",
