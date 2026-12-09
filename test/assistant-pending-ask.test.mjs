@@ -173,6 +173,61 @@ try {
   assert.match(cutNote, /Open for the user: "\[approval sentence\] Onaylıyorum: v1\.2\.3 yayınla\."/);
   assert.ok(cutNote.endsWith(ASSISTANT_NEWS_APPROVAL), 'the bot path: a new approval sentence closes the note');
   assert.ok(!doneNote.includes(ASSISTANT_NEWS_APPROVAL), 'the bot path: a reply that holds its sentence whole gives no approval sentence');
+  // Error review of 2026-12-07: a finding level in the full reply (here after the cut) gives the finding sentence; "bulgu yok" gives none.
+  const FINDING = 'This news has a security finding or an Auto review refusal: do not reply with only `[quiet]`. Write one short line with the finding or the refusal and its reason.';
+  for (const [id, text, has] of [['s-orta', `${'Long report line. '.repeat(200)}\n**ORTA bulgu 1, P2:** onay metninde dil adları eksik.\nSenden: dalı incele.`, true],
+    ['s-none', 'Review bitti.\nKRİTİK, YÜKSEK ya da TAKILDI bulgu yok.\nSenden bir şey gerekmiyor.', false],
+    ['s-none-bold', 'Review bitti.\n**KRİTİK, YÜKSEK ya da TAKILDI bulgu yok.**\nSenden bir şey gerekmiyor.', false]]) {
+    clock += 1000; tasks.set(id, { title: id, project: 'acme' }); const before = steers.length;
+    emit('session/event', newAgent(id, { cwd: '/demo/acme' }, [ev('turn/start', {}), um('review it'), am(text)]).session, { type: 'turn/end', data: { reason: { kind: 'completed' } } });
+    await until(() => steers.length === before + 1, `the ${id} note`);
+    assert.equal((await told()).includes(FINDING), has, `the finding sentence: ${id}`);
+  }
+  // Review of 2026-12-07 (P2-1): the forms of a finding level and of a refusal, and the negated lists.
+  const { newsFinding } = await import('../index.js');
+  for (const t of ['**YÜKSEK**: Yetki kontrolü yok.', 'ORTA: CSRF koruması yok.', '- ORTA: rate limit eksik.', '1. YÜKSEK: SQL injection riski.', '### KRİTİK bulgular',
+    '| ORTA | index.js:12 | eksik kontrol |', '[ORTA] eksik kontrol', 'Bulgular: 1 YÜKSEK, 2 ORTA.', 'Auto review rejected tool "bash": rm', 'Auto review bu adımı reddetti.',
+    'Auto review denied the call.', 'KRİTİK yok, ORTA 1', `Özet:\n${'satır\n'.repeat(3)}ORTA: 2`]) assert.equal(newsFinding(t), true, `a finding: ${t}`);
+  for (const t of ['KRİTİK: 0, YÜKSEK: 0, ORTA: 0', 'KRİTİK bulgu bulunmadı.', '**ORTA** seviye bulgu bulunmadı.', 'Sorun yok.', 'KRİTİK, YÜKSEK ya da TAKILDI bulgu yok.',
+    '**KRİTİK, YÜKSEK ya da TAKILDI bulgu yok.**', 'ORTA yok', 'Bulgu yok', 'Ortam hazır, ORTAK alan.']) assert.equal(newsFinding(t), false, `no finding: ${t}`);
+  // Review round 2 (P3-A, P3-B, P4-B): a negated list has only level words; a level in running text or after "(" counts;
+  // more "no finding" forms; a refusal word is a whole word.
+  for (const t of ['ORTA, CSRF yok.', 'YÜKSEK, API yok.', '**YÜKSEK**, XSS yok.', 'ORTA ve SQL yok', 'KRİTİK yok, ORTA: rate limit eksik.',
+    'KRİTİK ve YÜKSEK bulgu yok; ORTA: CSRF koruması eksik.', '(ORTA) eksik kontrol', '**Bulgu (ORTA):** x', 'Bu turda bir ORTA risk var.']) assert.equal(newsFinding(t), true, `a finding: ${t}`);
+  for (const t of ['KRİTİK: yok, YÜKSEK: yok, ORTA: yok', '- KRİTİK: yok', '**KRİTİK**: yok', 'KRİTİK bulgu: yok', 'KRİTİK/YÜKSEK bulgu yok.', 'ORTA ya da daha yüksek bulgu yok.',
+    '| KRİTİK | 0 |', '**KRİTİK:** 0', 'KRİTİK (0)', '### KRİTİK bulgular\nYok.', "Bu turda Auto review'ın reddettiği bir çağrı yok."]) assert.equal(newsFinding(t), false, `no finding: ${t}`);
+  // Review round 3: a count before a negated list (P2-1), "0" and "yok" inside a word group (P3-1), ASCII spellings
+  // (P3-2), passive refusals (P3-3).
+  for (const t of ['Bulgular: 2 ORTA, KRİTİK yok.', 'Sonuç: 1 ORTA, YÜKSEK/KRİTİK bulgu yok.', '1 YÜKSEK ve KRİTİK yok', '12 ORTA ve KRİTİK: 0',
+    'YÜKSEK: 0.0.0.0 adresinde dinliyor.', 'KRİTİK: 0-day açığı var.', 'ORTA: yok sayılan hata kodu loglanmıyor.', 'YUKSEK: yetki kontrolu eksik.', 'KRITIK: XSS.',
+    'Komut Auto review tarafından reddedildi.', 'The call was denied by Auto review.', 'The step was rejected by Auto review.']) assert.equal(newsFinding(t), true, `a finding: ${t}`);
+  for (const t of ['KRITIK, YUKSEK ya da DUSUK bulgu yok.', 'KRITIK: 0, YUKSEK: 0', '0 ORTA, KRİTİK yok.', 'KRİTİK: 0, YÜKSEK: 0.', 'Auto review tarafından reddedilmedi.']) assert.equal(newsFinding(t), false, `no finding: ${t}`);
+  // Known limits (the ponytail comment of newsFinding): a miss for a finding text that starts with 0, false hits after a count.
+  assert.equal(newsFinding('ORTA: 0 uzunluklu parola kabul ediliyor.'), false, 'known miss');
+  for (const t of ['2 KRİTİK yok', 'Toplam 0 ORTA bulgu.', 'KRİTİK seviyede sorun görülmedi']) assert.equal(newsFinding(t), true, `known false hit: ${t}`);
+  // Review round 4: the count stays on its own line (P3-a); bold marks around a count (P3-b); "yok sayılan" in any case
+  // and "yok edilen" do not end a list (P3-1 remainder).
+  for (const t of ['Testler 7/7\nKRİTİK, YÜKSEK ya da TAKILDI bulgu yok.', 'Dal: fix/error-review-20261207\nKRİTİK, YÜKSEK ya da TAKILDI bulgu yok.',
+    'Testler: 52/52\nKRİTİK: 0\nYÜKSEK: 0\nORTA: 0', 'Saat 23:43\n\nKRİTİK, YÜKSEK ya da TAKILDI bulgu yok.']) assert.equal(newsFinding(t), false, `no finding: ${JSON.stringify(t)}`);
+  for (const t of ['2 **ORTA**, KRİTİK yok.', 'Bulgular: **2** ORTA, KRİTİK yok.', 'ORTA: YOK SAYILAN hata kodu loglanmıyor.', 'ORTA: yok edilen kayıt loglanmıyor.',
+    'YÜKSEK: Yok etme izni herkese açık.']) assert.equal(newsFinding(t), true, `a finding: ${t}`);
+  // Known limits of round 4: a word between the count and the level; a negated refusal sentence counts as a refusal.
+  assert.equal(newsFinding('Bulgular: 2 adet ORTA, KRİTİK yok.'), false, 'known miss');
+  for (const t of ['No call was denied by Auto review.', 'Auto review denied no call.']) assert.equal(newsFinding(t), true, `known false hit: ${t}`);
+  // P4-D: an item with a finding allows chat_read for its chat; without a finding the plain note still forbids other tools.
+  const { assistantNewsNote } = await import('../index.js');
+  const plain = { id: 'a', title: 'A', project: 'p', at: 1, kind: 'finished', reply: 'ORTA: x' };
+  const withFinding = assistantNewsNote([{ ...plain, finding: true }]);
+  assert.match(withFinding, /Call chat_read only to read more of the chat of each line with a finding\. /);
+  assert.ok(!withFinding.includes('Do not call other tools') && withFinding.endsWith(FINDING), 'a finding: chat_read, then the finding sentence');
+  assert.match(assistantNewsNote([plain]), /Do not call other tools for this\.$/, 'no finding flag: no other tools');
+  assert.match(assistantNewsNote([{ ...plain, finding: true, task: true }]), /each delegated task and each line with a finding\./);
+  // P3-C: a long line stays fast (round 2: "bir ORTA" + 40000 spaces + "y" took 601 ms).
+  // Round 3: the count lookbehind ("1 ORTA, " repeated) and "0.0" stay fast too.
+  for (const long of [`bir ORTA${' '.repeat(40000)}y`, 'ORTA, '.repeat(7000), `KRİTİK${' bulgu'.repeat(7000)}`, 'AB, '.repeat(10000), '1 ORTA, '.repeat(6000), 'ORTA: 0.0'.repeat(5000)]) {
+    const t0 = performance.now(); newsFinding(long);
+    assert.ok(performance.now() - t0 < 50, `a ${long.length}-character line in under 50 ms`);
+  }
 } finally {
   await rm(home, { recursive: true, force: true });
 }

@@ -38,15 +38,17 @@ assert.match(note, /Do not call other tools/);
 // Quiet news: the panel and the list first; a chat line only when the user must act or a requested task ends.
 assert.match(note, /Update the to-do list \(todo_list_add, todo_list_remove\): the cards of the status panel show this news, so do not write it in the chat\. Do not write a status summary for this news/, 'news updates the list (the cards), not the summary (the panel shows a summary only after Get summary)');
 // Damon card stack: news is `[quiet]` unless it brings a new approval or a new live error or risk.
-assert.match(note, /Reply with only `\[quiet\]` and write no other text in this turn, also not next to a tool call, unless the news brings a new approval \(with its `onay` block\) or a new error or risk on a live system: then write one short line per topic, in the user's language, with the topic name and not internal IDs/);
+assert.match(note, /Reply with only `\[quiet\]` and write no other text in this turn, also not next to a tool call, unless the news brings a new approval \(with its `onay` block\), a new error or risk on a live system, or a security finding or an Auto review refusal: then write one short line per topic, in the user's language, with the topic name and not internal IDs/);
 assert.doesNotMatch(note, /when a task that the user asked for is done/, 'a finished task is a card, not a chat line');
 // Review 1 (P2): with the status panel off there are no cards, so the note keeps the earlier rule (a chat line when a task
 // that the user asked for is done) and does not ask for `[quiet]`.
 {
   const off = assistantNewsNote([{ id: 'a', title: 'T', project: 'p', at: 1, kind: 'finished', task: true }], 10, { cards: false });
-  assert.match(off, /Write to the user only when the user must act, when a task that the user asked for is done, when a task failed or is blocked, or when a live system has an error or a risk/);
+  assert.match(off, /Write to the user only when the user must act, when a task that the user asked for is done, when a task failed or is blocked, when a live system has an error or a risk, or when the news has a security finding or an Auto review refusal: one short line per topic/);
   assert.doesNotMatch(off, /\[quiet\]|cards of the status panel/, 'panel off: no [quiet], no cards');
 }
+// Review round 4 (P3-c): with the status panel off, the News rule of the prompt names a finding or a refusal too.
+assert.match(ASSISTANT_SECTION.split('\n').find((l) => l.startsWith('- News rule')), /Else write to the user only when [^.]*, when a live system has an error or a risk, or when the news has a security finding or an Auto review refusal\./);
 assert.doesNotMatch(note, /a few lines|Tell the user each line/, 'no reply per news line');
 assert.ok(note.indexOf('"New"') < note.indexOf('"Mid"'), 'newest first');
 assert.match(note, /"New" \(project "q", chat b\): waits for your approval/);
@@ -333,6 +335,17 @@ auto.events = [{ seq: 0, type: 'turn/start' }, sched(1, '[SCHEDULE REMINDER] aud
 turn(auto, 'completed', 5000);
 await pause(80); await bot.flush();
 assert.deepEqual([bot.pending(), steers.length], [[], base + 1], 'an allowed step keeps a quiet turn quiet');
+// Error review of 2026-12-07: an automation reply with a finding level ends the note with the finding sentence; the
+// automation note above ("Audit done: 0 findings.") has none.
+const { ASSISTANT_NEWS_FINDING } = await import('../index.js');
+assert.ok(!autoNote.includes(ASSISTANT_NEWS_FINDING), 'no finding sentence without a finding');
+clock += 200000;
+auto.events = [{ seq: 0, type: 'turn/start' }, sched(1, '[SCHEDULE REMINDER] audit'), am(2, 'Audit bitti.\n- ORTA: rate limit eksik.')];
+turn(auto, 'completed', 5000);
+await until(() => steers.length === base + 2, 'the automation finding');
+const findingNote = (await listeners.get('agent/pre-step')[0]({ agent: assistantAgent }, async () => ({ kind: 'enter', messages: [assistantAgent.queued, steers.at(-1)[1]] }))).messages[0].content[0].text;
+assert.ok(findingNote.endsWith(` ${ASSISTANT_NEWS_FINDING}`), 'an automation finding gives the finding sentence');
+base += 1;
 // the checks below count from here
 auto.events = [{ seq: 0, type: 'turn/start' }, sched(1, '[SCHEDULE REMINDER] audit'), am(2, `${QUIET_NEWS_MARKER}\nAudit: 0 findings.`)];
 // A failed automation turn and a wait of an automation are news; a fork of an automation (its own first prompt is yours) is not.

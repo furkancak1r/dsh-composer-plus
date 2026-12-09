@@ -13,7 +13,7 @@ import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
-import { APPROVE_SECTION, ASSISTANT_ASK, ASSISTANT_PATH, ASSISTANT_PRESET, ASSISTANT_SWITCH_PATH, ASSISTANT_TOOLS, MERGE_MAIN_LINES, MERGE_REFUSAL, SUBAGENT_LINES, TASK_LINES, assistantRead, codeChanged, mentionsMergeMain, installAssistant, waitingOf, withTaskLines } from '../index.js';
+import { APPROVE_SECTION, ASSISTANT_ASK, ASSISTANT_PATH, ASSISTANT_PRESET, ASSISTANT_SWITCH_PATH, ASSISTANT_TOOLS, MERGE_DONE, MERGE_KEEP_REFUSAL, MERGE_KEEP_START, MERGE_MAIN_LINES, MERGE_REFUSAL, SUBAGENT_LINES, TASK_LINES, assistantRead, codeChanged, mentionsMergeMain, installAssistant, waitingOf, withTaskLines } from '../index.js';
 
 const tick = async () => { for (let i = 0; i < 30; i++) await new Promise((r) => setImmediate(r)); };
 
@@ -373,7 +373,8 @@ const ctx = {
   inject: (deps, setup) => { assert.deepEqual(deps, ['systemPrompt']); fibers += 1; const mine = []; setup({ systemPrompt: { section: (s) => { sections.set(s.name, s); mine.push(s.name); } } }); return { dispose: () => { fibers -= 1; for (const n of mine) sections.delete(n); } }; },
   connection: { fetch: { register: (route) => { assert.ok(!routes.has(route.path), `${route.path} registered once`); routes.set(route.path, route); return async () => { routes.delete(route.path); }; } } },
   sessionQuery: {
-    observeSession: async (id) => { if (!logs[id] && !agents.has(id)) throw new Error('unknown session'); return { header: agents.get(id)?.session.header ?? { cwd: '/demo' }, events: logs[id] ?? [], inheritedEventCount: 0, [Symbol.dispose]() {} }; },
+    // `inherited` of a log: a fork's copy of its parent (dsh's inheritedEventCount).
+    observeSession: async (id) => { if (!logs[id] && !agents.has(id)) throw new Error('unknown session'); return { header: agents.get(id)?.session.header ?? { cwd: '/demo' }, events: logs[id] ?? [], inheritedEventCount: logs[id]?.inherited ?? 0, [Symbol.dispose]() {} }; },
     readTitle: async (id) => ({ title: { 's-web': 'Login page', 's-cli': 'Weather', 's-run': 'Deploy' }[id] ?? 'Assistant' }),
   },
   sessionController: {
@@ -769,6 +770,60 @@ await assert.rejects(tool('chat_send').execute({ chat_id: 's-web', text: merge, 
 await tool('chat_send').execute({ chat_id: 's-web', text: merge, merge_main: 'none' }, as);
 assert.equal(textOf(prompts.at(-1)), withTaskLines(`${merge}\n\n${MERGE_MAIN_LINES.none}`), 'none without the skill');
 skills = { list: async () => [{ name: 'review-guard' }] }; // for chat_new below
+
+// Error review of 2026-12-07 (10:59): a follow-up with merge_main "none" to a branch chat whose first task asked for the
+// merge after review; the chat obeyed the "none" line and did not merge. chat_send reads the chat's log: the task record
+// of chat_new is dropped at the chat's first turn end. The newest message with a merge_main line decides.
+const keep = (seq) => um(seq, `Fix the footer. Then /merge-main.\n\n${MERGE_MAIN_LINES.after_review}`);
+const withdrawn = 'Stop before the merge.\nThe user withdrew the merge into main.';
+const follow = 'Go on. The review rule, the merge and push steps and all other rules of your task stay the same.';
+logs['s-merge'] = [keep(0), am(1, 'Working on it.')]; logs['s-plain'] = [um(0, 'Fix the header.'), am(1, 'done')];
+const sentBefore = prompts.length;
+await assert.rejects(tool('chat_send').execute({ chat_id: 's-merge', text: follow, merge_main: 'none' }, as), (e) => e.message === MERGE_KEEP_REFUSAL && e.status === 409, 'none to an after_review chat: refused');
+await assert.rejects(tool('chat_send').execute({ chat_id: 's-merge', text: `${follow} The user withdrew the merge into main?`, merge_main: 'none' }, as), (e) => e.message === MERGE_KEEP_REFUSAL, 'the withdrawal must be its own line');
+assert.equal(prompts.length, sentBefore, 'nothing sent');
+assert.match(MERGE_KEEP_REFUSAL, /"after_review" to keep the merge.*"The user withdrew the merge into main\." only when the user withdrew the merge/);
+for (const [chat, text, value, why] of [['s-merge', follow, 'after_review', 'after_review keeps the merge'], ['s-merge', withdrawn, 'none', 'none with the withdrawal line'], ['s-plain', follow, 'none', 'none to a chat without a merge task']]) {
+  await tool('chat_send').execute({ chat_id: chat, text, merge_main: value }, as);
+  assert.equal(textOf(prompts.at(-1)), withTaskLines(`${text}\n\n${MERGE_MAIN_LINES[value]}`), `${why}: allowed`);
+}
+// After the withdrawal message, a later "none" passes; a later after_review message needs the line again.
+logs['s-merge'].push(um(2, `${withdrawn}\n\n${MERGE_MAIN_LINES.none}`));
+await tool('chat_send').execute({ chat_id: 's-merge', text: follow, merge_main: 'none' }, as);
+logs['s-merge'].push(keep(3));
+await assert.rejects(tool('chat_send').execute({ chat_id: 's-merge', text: follow, merge_main: 'none' }, as), (e) => e.message === MERGE_KEEP_REFUSAL, 'a newer after_review message');
+// A message that a rollback withdrew (both marker kinds) does not count; a fork's copy of its parent counts (the chat's
+// model reads it).
+for (const kind of ['composer-plus-rollback', 'dsh-rewind']) {
+  logs['s-rolled'] = [um(0, 'Fix the header.'), keep(1), um(2, 'marker', kind, { sourceEventSeqs: [1] })];
+  await tool('chat_send').execute({ chat_id: 's-rolled', text: follow, merge_main: 'none' }, as);
+}
+logs['s-fork'] = Object.assign([keep(0), am(1, 'ok'), um(2, 'Own message.')], { inherited: 2 });
+await assert.rejects(tool('chat_send').execute({ chat_id: 's-fork', text: follow, merge_main: 'none' }, as), (e) => e.message === MERGE_KEEP_REFUSAL, 'a fork of an after_review chat');
+// Review of 2026-12-07: an older after_review line (69c7b82b, 2026-12-04) counts too (P2-3); an event without data is
+// skipped (P4-1); after the merge, "none" passes with the done line (P3-1); the refusal names both lines.
+const OLD_KEEP = 'Before any merge or push into main: run review-guard on the final diff, fix every finding, run review-guard again, and merge only when it is clean.';
+assert.ok(OLD_KEEP.startsWith(MERGE_KEEP_START) && MERGE_MAIN_LINES.after_review.startsWith(MERGE_KEEP_START) && !MERGE_MAIN_LINES.none.includes(MERGE_KEEP_START), 'the fixed start');
+logs['s-old'] = [{ seq: 0, type: 'user/message' }, um(1, `Fix the footer.\n\n${OLD_KEEP}`), am(2, 'ok')];
+await assert.rejects(tool('chat_send').execute({ chat_id: 's-old', text: follow, merge_main: 'none' }, as), (e) => e.message === MERGE_KEEP_REFUSAL, 'an old after_review line');
+await tool('chat_send').execute({ chat_id: 's-old', text: `Delete the branch folder.\n${MERGE_DONE}`, merge_main: 'none' }, as);
+assert.match(textOf(prompts.at(-1)), /^Delete the branch folder\.\nThe merge into main is already done\.\n\nDo not merge or push into main in this task\./, 'none with the done line');
+assert.ok(MERGE_KEEP_REFUSAL.includes(`"${MERGE_DONE}"`) && MERGE_KEEP_REFUSAL.includes('(in the assistant chat or in that chat)'), 'the refusal names both lines');
+// Review round 2 (P2-A): a "none" message that quotes the after_review start in running text does not keep the merge
+// (the "none" line wins), and the start counts only at a line start.
+const quoted = `The old rule "${MERGE_KEEP_START}" no longer applies.`;
+for (const log of [[keep(0), am(1, 'ok'), um(2, `${quoted}\n\n${MERGE_MAIN_LINES.none}`)], [um(0, `Fix the header. ${quoted}`)]]) {
+  logs['s-quote'] = log;
+  await tool('chat_send').execute({ chat_id: 's-quote', text: follow, merge_main: 'none' }, as);
+  assert.equal(textOf(prompts.at(-1)), withTaskLines(`${follow}\n\n${MERGE_MAIN_LINES.none}`), `a quoted start: allowed (${log.length})`);
+}
+// Review round 3 (P4-1): the full current after_review line counts at any place (as mergeGate's text.includes reads it);
+// a message with the "none" line still never counts.
+logs['s-inline'] = [um(0, `Fix the footer. Rule: ${MERGE_MAIN_LINES.after_review}`)];
+await assert.rejects(tool('chat_send').execute({ chat_id: 's-inline', text: follow, merge_main: 'none' }, as), (e) => e.message === MERGE_KEEP_REFUSAL, 'the full after_review line in running text');
+logs['s-inline'] = [keep(0), um(1, `The rule was: ${MERGE_MAIN_LINES.after_review}\n\n${MERGE_MAIN_LINES.none}`)];
+await tool('chat_send').execute({ chat_id: 's-inline', text: follow, merge_main: 'none' }, as);
+assert.equal(textOf(prompts.at(-1)), withTaskLines(`${follow}\n\n${MERGE_MAIN_LINES.none}`), 'a "none" message with the full line: allowed');
 
 // chat_new: by project name (accents and case do not matter) or path; an unknown name lists the projects.
 assert.match(await tool('chat_new').execute({ project: 'ACME-WEB', text: 'start the report' }, as), /Started a new chat \(s-assistant-2\) in acme-web/);

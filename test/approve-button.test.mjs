@@ -403,6 +403,29 @@ assert.deepEqual(['Onaylıyorum: Composer Plus canlı kopyası 30.11.2026 tarihi
   'Onaylıyorum: Composer Plus canlı kopyası 192.168.2.245 üzerinde 1.35.0 ile güncellensin.',
   'Onaylıyorum: Composer Plus canlı kopyası 2026-11-30 günü güncellensin: 1.35.0.', 'Onaylıyorum: Composer Plus canlı kopyası 0.2.2-rc.5 ile güncellensin.'
 ].filter((s) => approveRuleNote(s) !== undefined), [], 'a version next to a date or an IP is the release');
+// Error review of 2026-12-07: "bütün dillerde" in an approval; Auto review denied the German and the Vietnamese edits,
+// because it checks each language by name. A block that names each language, or that is not about Composer Plus, gets no note.
+const LANG_NOTE = /^Composer Plus → Approve button: your last `onay` block has "[^"]+" but does not name each language\. .*its name and code, for example "Almanca \(de\)": en, zh, tr, es, pt-BR, fr, de, ru, ja, ko, id, vi, hi\.$/;
+for (const s of ['Onaylıyorum: Composer Plus docs/features.json metni bütün dillerde güncellensin (canlı değil).', 'Onaylıyorum: Composer Plus TÜM DILLERDE çeviri düzeltilsin.', 'Onaylıyorum: Composer Plus README her dilde düzeltilsin.', 'Approve: fix the Composer Plus text in All Languages.',
+  'Onaylıyorum: Composer Plus tüm dillerdeki README düzeltilsin.', 'Onaylıyorum: ComposerPlus her dildeki metin düzeltilsin.',
+  // Review round 2 (P4-C): more than one space between the words, and "dillere".
+  'Onaylıyorum: Composer Plus metni tüm  dillerde güncellensin.', 'Onaylıyorum: Composer Plus metni tüm dillere çevrilsin.', 'Onaylıyorum: Composer Plus metni bütün dillere çevrilsin.',
+  'Approve: fix the Composer Plus text in all  languages.',
+  // Review round 3 (P4-2): "tüm/bütün diller için" and "her dile".
+  'Onaylıyorum: Composer Plus metni tüm diller için güncellensin.', 'Onaylıyorum: Composer Plus metni bütün  diller için güncellensin.', 'Onaylıyorum: Composer Plus metni her dile çevrilsin.',
+  'Onaylıyorum: Composer Plus TÜM DILLER IÇIN güncellensin.']) assert.match(approveRuleNote(s) ?? '', LANG_NOTE, `all languages: ${s}`);
+assert.match(approveRuleNote('Onaylıyorum: Composer Plus metni tüm dillere çevrilsin.'), /has "tüm dillere"/, 'the note quotes the words');
+assert.match(approveRuleNote('Onaylıyorum: Composer Plus metni tüm diller için güncellensin.'), /has "tüm diller için"/, 'the note quotes "için"');
+assert.equal(approveRuleNote('Onaylıyorum: Composer Plus metni her dilekçe için güncellensin.'), undefined, '"her dilekçe" is no language word');
+// Review round 4 (P3-d): "13 dilde", "on üç dile", "tüm dillerin", "bütün diller ve"; (P4-b) "her dile getirdiği" is no language word.
+for (const s of ['Onaylıyorum: Composer Plus dalın değişiklikleri 13 dilde ve llms metninde elle eklensin (canlı değil).', 'Onaylıyorum: Composer Plus tüm dillerin README dosyalarında düzeltilsin.',
+  'Onaylıyorum: Composer Plus bütün diller ve llms için güncellensin.', 'Onaylıyorum: Composer Plus metni 13 dile çevrilsin.', 'Onaylıyorum: Composer Plus metni on üç dilde güncellensin.',
+  'Onaylıyorum: Composer Plus metni ON ÜÇ DILE çevrilsin.']) assert.match(approveRuleNote(s) ?? '', LANG_NOTE, `all languages: ${s}`);
+for (const s of ['Onaylıyorum: Composer Plus metni, Furkan\'ın her dile getirdiği istekle güncellensin.', 'Onaylıyorum: Composer Plus 113 dilde değil, yalnız tr metni güncellensin.',
+  'Onaylıyorum: Composer Plus metni 2.13 dilde güncellensin.']) assert.equal(approveRuleNote(s), undefined, `no language note: ${s}`);
+for (const s of ['Onaylıyorum: Composer Plus docs/features.json metni güncellensin (canlı değil).', 'Onaylıyorum: Composer Plus bütün dillerde (en, zh, tr, es, pt-BR, fr, de, ru, ja, ko, id, vi, hi) güncellensin.', 'Onaylıyorum: Composer Plus BÜTÜN DILLERDE (EN, ZH, TR, ES, PT-BR, FR, DE, RU, JA, KO, ID, VI, HI) güncellensin.',
+  'Onaylıyorum: Prosogutma sitesi bütün dillerde güncellensin (canlı değil).']) assert.equal(approveRuleNote(s), undefined, `no language note: ${s}`);
+assert.deepEqual(Object.keys((await import('../index.js')).OUTAGE_NOTES), (await import('../scripts/build-docs.mjs')).DOC_LANGUAGES, 'the note names the languages of the docs');
 // A hold word still wins: its note comes first.
 assert.match(approveRuleNote('Onaylıyorum: Composer Plus canlı kopyası güncellensin, SQL ile kayıt iptal edilsin.'), /has "iptal/, 'the hold word note first');
 

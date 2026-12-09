@@ -92,7 +92,14 @@ const LINES = ['When Auto review refuses a call, stop that step and do not try i
   'Commit only with an explicit file list after `git branch --show-current` shows the task branch. Do not use `git add -A` or `git add .`.',
   // Error review of 2026-12-03: three agents ran a command with live names to test that a script refuses them. Review:
   // the line does not forbid an approved read-only check of a live system.
-  "Never run a command against a live company, database, server task or service only to test that a script refuses it. Read the code or run the repository's own offline test for that."];
+  "Never run a command against a live company, database, server task or service only to test that a script refuses it. Read the code or run the repository's own offline test for that.",
+  // Error review of 2026-12-07: Auto review refused these calls in branch chats and in the assistant's subagents: grep at
+  // the vault root (the vault line was only in SUBAGENT_LINES), pkill -f by name, du on a sessions folder, and
+  // SELECT ... INTO #temp on a live database.
+  'In the assistant folder and in the memory vault, run grep and glob only in a subfolder, never at the folder root; never read a folder named Gizli or Private.',
+  'Stop a process only by the pid that you saved when you started it (kill <pid>). Never stop a process by its name or a pattern (pkill, killall).',
+  'Never read, list, measure or count files under a sessions folder (~/.dsh/sessions, ~/.codex/sessions, or the .dsh/sessions folder of a test home).',
+  'On a live database, run only a plain SELECT: no SELECT ... INTO, no temporary table, no write.'];
 const as = { agent: damon };
 
 // The assistant gives s-web a task; dsh runs it as a new turn with the request id (a delegated turn). s-other: a turn
@@ -102,7 +109,9 @@ turn(web, prompts.at(-1).requestId);
 turn(other, 'typed-1');
 
 await check('item 3: chat_send and chat_new append the fixed task lines once', async () => {
-  assert.deepEqual(host.TASK_LINES, LINES, 'the seven fixed lines, in this order (2026-12-02: one file change per step; 2026-12-01: safety gate, explicit file list; 2026-12-03: no live command only to test a refusal)');
+  assert.deepEqual(host.TASK_LINES, LINES, 'the eleven fixed lines, in this order (2026-12-02: one file change per step; 2026-12-01: safety gate, explicit file list; 2026-12-03: no live command only to test a refusal; 2026-12-07: vault, pid, sessions folder, plain SELECT)');
+  // The lines are in a public npm package: no name, folder or gate of one user.
+  for (const word of ['~/Damon', '~/Assistant', 'Belgeler', 'Günlük', 'Hafıza', 'ZTEST', 'furkan', 'Furkan', 'Proso', 'Promes']) assert.ok(!LINES.join('\n').includes(word), `no ${word}`);
   assert.equal(prompts.at(-1).content[0].text, `Fix the footer.\n\n${LINES.join('\n')}`, 'chat_send: the fixed lines');
   await damon.registered.get('chat_send').execute({ chat_id: 's-other', text: `Fix the header.\n\n${LINES[0]}` }, as);
   assert.equal(prompts.at(-1).content[0].text, `Fix the header.\n\n${LINES[0]}\n\n${LINES.slice(1).join('\n')}`, 'a line that the text has is not added again');
@@ -575,8 +584,11 @@ await check('item 13: the fixed lines in the subagent prompts of the assistant',
   // the subagent guards), so their third line keeps the /tmp rule and the terminal rule without "run no script from
   // there". Branch tasks (chat_send, chat_new) keep the full line (item 3).
   const CACHES = 'Do not use /tmp for work files. Keep work files in ~/Library/Caches/<task name> and delete only the files that you created there. Read test output in the terminal: do not write it to a log file.';
-  const SUB = [LINES[0], LINES[1], CACHES, ...LINES.slice(3), VAULT];
-  assert.deepEqual(host.SUBAGENT_LINES, SUB, 'the task lines (the third without the script rule) and the vault line');
+  // Error review of 2026-12-07: the vault line moved into TASK_LINES (branch chats get it too); it is in SUBAGENT_LINES once.
+  const SUB = [LINES[0], LINES[1], CACHES, ...LINES.slice(3)];
+  assert.ok(LINES.includes(VAULT), 'the vault line is a task line');
+  assert.equal(host.SUBAGENT_LINES.filter((l) => l === VAULT).length, 1, 'the vault line once in SUBAGENT_LINES');
+  assert.deepEqual(host.SUBAGENT_LINES, SUB, 'the task lines (the third without the script rule), with the vault line');
   assert.ok(!host.SUBAGENT_LINES.join('\n').includes('run no script'), 'no script rule for the assistant\'s own subagents');
   assert.ok(host.TASK_LINES[2].includes('run no script from there'), 'branch tasks keep the script rule');
   // review-guard-1 (F3): the public package names no folder or gate of one user.
