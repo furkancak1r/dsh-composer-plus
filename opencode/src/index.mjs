@@ -28,9 +28,14 @@ export function instanceIdOf(dir) {
   return createHash('sha256').update(dir).digest('hex').slice(0, 16);
 }
 
-// One store per data dir in this process: OpenCode may set up the plugin more than once
-// (windows, locations), and a second PdosStore on the same dir would fail on the writer lock.
-const stores = new Map(); // dir -> { store, refs }
+// One store per data dir in this process: OpenCode sets the plugin up more than once
+// (windows, locations) and loads a fresh module copy for each setup, so a module-local Map
+// would not be shared and every setup after the first would fail on the writer lock (seen live:
+// one process, three "loading plugin" entries, tools answering "locked by pid <own pid>").
+// The registry therefore lives on globalThis under a Symbol.for key, which every copy in this
+// realm shares. If a host ever isolates realms, the extra setups simply report the store as
+// unavailable instead of double-opening it.
+const stores = (globalThis[Symbol.for('composer-plus.pdos.stores')] ??= new Map()); // dir -> { store, refs }
 
 function acquireStore(dir) {
   const existing = stores.get(dir);
@@ -83,6 +88,42 @@ const INPUT = {
   },
 };
 
+// The RPC contract between the server part and the GUI part (opencode/src/gui.cjs carries a
+// structurally identical copy; test/opencode-pdos.test.mjs fails when they drift). A plain
+// object token works: the host registers and calls by its id and method schemas, as verified
+// live against OpenCode 2.4.6 (`ctx.rpc.register` + `ctx.client.rpc(...).list(...)`).
+export const PDOS_RPC = {
+  id: PLUGIN_ID,
+  methods: {
+    list: {
+      input: { type: 'object', properties: { status: { type: 'string' }, limit: { type: 'number' } }, additionalProperties: false },
+      output: {
+        type: 'object',
+        properties: {
+          rev: { type: 'number' },
+          tasks: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                id: { type: 'string' },
+                title: { type: 'string' },
+                status: { type: 'string' },
+                sessions: { type: 'array', items: { type: 'string' } },
+              },
+              required: ['id', 'title', 'status', 'sessions'],
+              additionalProperties: false,
+            },
+          },
+        },
+        required: ['rev', 'tasks'],
+        additionalProperties: false,
+      },
+    },
+  },
+  events: {},
+};
+
 export default {
   id: PLUGIN_ID,
 
@@ -117,6 +158,15 @@ export default {
     const answer = (value) => ({ content: JSON.stringify(value) });
     const refusal = (error) => ({ content: `Refused: ${error instanceof CommandError ? `${error.code}: ${error.message}` : String(error?.message ?? error)}` });
     const unavailable = () => answer({ error: 'the PDOS store is unavailable', reason: problem });
+    const listTasks = (input) => {
+      const limit = Math.min(Number.isSafeInteger(input?.limit) ? input.limit : 20, TASK_PAGE);
+      const tasks = Object.values(store.state.tasks)
+        .filter((task) => input?.status === undefined || task.status === input.status)
+        .sort((a, b) => b.updatedAt - a.updatedAt)
+        .slice(0, limit)
+        .map((task) => ({ id: task.id, title: task.title, status: task.status, sessions: (task.sessionRefs ?? []).map((ref) => `${ref.platform}:${ref.instanceId}:${ref.sessionId}`) }));
+      return { rev: store.state.rev, tasks };
+    };
 
     if (ctx?.tool?.transform !== undefined) {
       const registration = await ctx.tool.transform((editor) => {
@@ -151,13 +201,7 @@ export default {
             if (store === null) return unavailable();
             try {
               await ask(context, 'pdos.task.list', []);
-              const limit = Math.min(Number.isSafeInteger(input?.limit) ? input.limit : 20, TASK_PAGE);
-              const tasks = Object.values(store.state.tasks)
-                .filter((task) => input?.status === undefined || task.status === input.status)
-                .sort((a, b) => b.updatedAt - a.updatedAt)
-                .slice(0, limit)
-                .map((task) => ({ id: task.id, title: task.title, status: task.status, sessions: (task.sessionRefs ?? []).map((ref) => `${ref.platform}:${ref.instanceId}:${ref.sessionId}`) }));
-              return answer({ rev: store.state.rev, tasks });
+              return answer(listTasks(input));
             } catch (error) {
               return refusal(error);
             }
@@ -180,6 +224,20 @@ export default {
         });
       });
       cleanups.push(() => registration?.dispose?.());
+    }
+
+    // The GUI panel reads tasks through this RPC. Older hosts without ctx.rpc keep the tools;
+    // a failed registration must not take the tools down with it.
+    if (ctx?.rpc?.register !== undefined) {
+      try {
+        const registration = await ctx.rpc.register(PDOS_RPC, {
+          list: async (input) => {
+            if (store === null) throw new Error(problem ?? 'the PDOS store is unavailable');
+            return listTasks(input);
+          },
+        });
+        cleanups.push(() => registration?.dispose?.());
+      } catch { /* no GUI on this host; the tools still work */ }
     }
 
     return () => {
