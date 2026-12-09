@@ -2652,6 +2652,7 @@ export function apply(ctx, config) {
   todos = installAssistantTodos(ctx, home, assistant, { outage, onTodoChange: (event) => syncDamonTodoToPdos(pdosHandle, event, ctx.logger) });
   installAssistantGuards(ctx, assistant, { todos });
   installAssistantMorning(ctx, home, assistant, { todos });
+  installAssistantRenew(ctx, assistant, { todos, memory });
   installAssistantSetup(ctx, assistant, memory, { dir: join(home, 'storages', 'dsh-composer-plus') });
   installMemoryImport(ctx, home, assistant, memory);
   installSecrets(ctx, home, undefined, delegated);
@@ -8412,6 +8413,22 @@ export function installMemory(ctx, home, dir = join(home, 'storages', 'dsh-compo
    * the switch. POST `{sessionId, off}`: this chat's setting, saved at once; the next model request of that chat follows it
    * (no section, no memory tools, no review). A subagent chat follows its root chat. */
   let chatsChanging = chatsReady;
+  /** One chat's setting: `time` (the time it was switched off) or undefined (on). One change at a time, in order: the
+   * file and the live list end on the newest change. Also New Damon chat's copy and its undo (`chatOff`). */
+  const setOff = (id, time) => {
+    const change = chatsChanging.then(async () => {
+      const next = new Map(offChats);
+      if (time !== undefined) next.set(id, time); else next.delete(id);
+      while (next.size > MEMORY_CHATS_MAX) next.delete([...next].sort((a, b) => a[1] - b[1])[0][0]);
+      await chatsFile.change(() => ({ off: Object.fromEntries(next) }));
+      // The chat's next request follows it: `sectionFor` checks this list before the frozen section (switched on again,
+      // the same frozen text comes back, so the provider's cache still holds).
+      offChats = next;
+      syncRestrictions();
+    });
+    chatsChanging = change.catch(() => {});
+    return change;
+  };
   const switchBody = (body) => plainObject(body) && Object.keys(body).join() === 'on' && typeof body.on === 'boolean';
   ctx.connection.fetch.register({
     path: MEMORY_CHAT_PATH, methods: ['GET', 'POST'], requestBody: 'buffered',
@@ -8435,19 +8452,7 @@ export function installMemory(ctx, home, dir = join(home, 'storages', 'dsh-compo
         if (!plainObject(body) || Object.keys(body).sort().join() !== 'off,sessionId' || !isText(body.sessionId, 128) || typeof body.off !== 'boolean') return json({ error: 'bad request' }, 400);
         if (!perChatOn) return json({ error: 'Do not use memory in this chat is switched off in Settings' }, 409);
         const id = rootOf(body.sessionId);
-        // One change at a time, in order: the file and the live list end on the newest click.
-        const change = chatsChanging.then(async () => {
-          const next = new Map(offChats);
-          if (body.off) next.set(id, Date.now()); else next.delete(id);
-          while (next.size > MEMORY_CHATS_MAX) next.delete([...next].sort((a, b) => a[1] - b[1])[0][0]);
-          await chatsFile.change(() => ({ off: Object.fromEntries(next) }));
-          // The chat's next request follows it: `sectionFor` checks this list before the frozen section (switched on again,
-          // the same frozen text comes back, so the provider's cache still holds).
-          offChats = next;
-          syncRestrictions();
-        });
-        chatsChanging = change.catch(() => {});
-        await change;
+        await setOff(id, body.off ? Date.now() : undefined);
         return json({ on: perChatOn, memory: on, sessionId: body.sessionId, off: offChats.has(id) });
       } catch (error) { return json({ error: String(error?.message ?? error) }, Number.isInteger(error?.status) ? error.status : 500); }
     },
@@ -8802,7 +8807,7 @@ export function installMemory(ctx, home, dir = join(home, 'storages', 'dsh-compo
       } catch (error) { return json({ error: String(error?.message ?? error) }, Number.isInteger(error?.status) ? error.status : 500); }
     },
   });
-  return { store, history, ready, historyReady, review, sectionFor, tools, state: answer, setup, refusal };
+  return { store, history, ready, historyReady, review, sectionFor, tools, state: answer, setup, refusal, chatOff: { of: (id) => offChats.get(id), set: setOff } };
 }
 
 /** Backup (dsh-backup's work, see backup.mjs): the archives in one folder, `backups` in the dsh home (not archived; a
@@ -11510,11 +11515,28 @@ export function installAssistant(ctx, home, { dir = join(home, 'storages', 'dsh-
       return (await persistence.list()).some((s) => s?.header?.id === id);
     } catch { return true; }
   };
-  /** The assistant chat: the saved one (unarchived when needed), else a new chat in ~/Assistant with the narrowest preset.
+  /** A new chat in ~/Assistant with the narrowest preset, titled ASSISTANT_NAME. It is not the assistant chat until `use`. */
+  const create = async () => {
+    const registry = get('workspaceRegistry');
+    await mkdir(folder, { recursive: true }); // the user may have removed it: the chat's folder must exist
+    if (registry?.create === undefined) throw refused('This dsh has no projects, so the assistant chat cannot start.');
+    const workspace = await registry.create(folder, ASSISTANT_TITLE);
+    await retitle();
+    const { sessionId } = await ctx.sessionController.create({ workspaceId: workspace.id });
+    const found = await ctx.sessionController.resolveAgent(sessionId);
+    if (!('error' in found)) {
+      const presets = get('permissionPresets');
+      try { if (presets?.names?.includes?.(ASSISTANT_PRESET)) presets.set(found.agent.session, ASSISTANT_PRESET); } catch (error) { log(`permission preset: ${error?.message ?? error}`); }
+    }
+    await Promise.resolve(ctx.sessionController.rename?.({ sessionId, title: ASSISTANT_NAME })).catch(() => {});
+    return sessionId;
+  };
+  const save = async (id) => { await saved.change(() => ({ sessionId: id })); assistantId = id; sync(); return id; };
+  /** The assistant chat: the saved one (unarchived when needed), else a new one (create).
    * One open at a time: a second call while one runs gets the same answer. */
   const open = async () => {
     const registry = get('workspaceRegistry');
-    await mkdir(folder, { recursive: true }); // the user may have removed it: the chat's folder must exist
+    await mkdir(folder, { recursive: true });
     const id = (await saved.read()).sessionId;
     if (isText(id) && await stored(id)) {
       if (archived().has(id)) await registry?.unarchiveSession?.(id);
@@ -11522,22 +11544,17 @@ export function installAssistant(ctx, home, { dir = join(home, 'storages', 'dsh-
       if (!('error' in found)) { assistantId = id; sync(); return id; }
       if (found.error?.code !== 'session/not-found') throw Object.assign(new Error(found.error?.message ?? 'the assistant chat is busy'), { status: 409 });
     }
-    if (registry?.create === undefined) throw refused('This dsh has no projects, so the assistant chat cannot start.');
-    const workspace = await registry.create(folder, ASSISTANT_TITLE);
-    await retitle();
-    const { sessionId } = await ctx.sessionController.create({ workspaceId: workspace.id });
-    await saved.change(() => ({ sessionId }));
-    assistantId = sessionId;
-    const found = await ctx.sessionController.resolveAgent(sessionId);
-    if (!('error' in found)) {
-      const presets = get('permissionPresets');
-      try { if (presets?.names?.includes?.(ASSISTANT_PRESET)) presets.set(found.agent.session, ASSISTANT_PRESET); } catch (error) { log(`permission preset: ${error?.message ?? error}`); }
-    }
-    await Promise.resolve(ctx.sessionController.rename?.({ sessionId, title: ASSISTANT_NAME })).catch(() => {});
-    sync();
-    return sessionId;
+    return save(await create());
   };
   const ensure = () => (opening ??= open().finally(() => { opening = undefined; }));
+  /** Make `id` the assistant chat (New Damon chat and its undo). It starts after an open that runs, and an open that
+   * starts meanwhile gets its answer, so an open never puts back the id that it read before. */
+  const use = async (id) => {
+    while (opening !== undefined) await opening.catch(() => {});
+    const mine = save(id);
+    opening = mine.finally(() => { opening = undefined; });
+    return opening;
+  };
   const route = {
     path: ASSISTANT_PATH, methods: ['GET'], requestBody: 'buffered',
     /** GET: `{sessionId}` of the assistant chat; a missing or deleted chat is made again. */
@@ -11595,7 +11612,7 @@ export function installAssistant(ctx, home, { dir = join(home, 'storages', 'dsh-
     extra.add(more); remount();
     return { remount, off: () => { extra.delete(more); remount(); } };
   };
-  return { ready, tools, ensure, isOn: () => on, id: () => assistantId, isAssistant, tasks, endedTasks, addTools, folder, rootOf, onSwitch: (fn) => { switched.add(fn); } };
+  return { ready, tools, ensure, create, use, isOn: () => on, id: () => assistantId, isAssistant, tasks, endedTasks, addTools, folder, rootOf, onSwitch: (fn) => { switched.add(fn); } };
 }
 
 /* Memory import (part of Assistant onboarding): with or without Obsidian, the onboarding shows a ready prompt that the user can
@@ -14715,6 +14732,7 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
   return {
     ready,
     store,
+    summaries,
     tools,
     isOn: () => on,
     onSwitch: (fn) => { switched.add(fn); },
@@ -14817,6 +14835,104 @@ export function installAssistantMorning(ctx, home, assistant, { dir = join(home,
     },
   });
   return { change, read: store.read };
+}
+
+/* New Damon chat (a button of Assistant status panel): the Damon chat's log only grows, so one click makes a new Damon
+ * chat that continues the work. POST `{sessionId}` of the Damon chat. The chat's model writes the handoff note first
+ * (nothing is written before it); then a new chat in ~/Assistant gets the per-chat memory off switch (a copy), the to-do
+ * list and the status summary; each active scheduled task for the old chat gets the new chat as its target, and the old
+ * id in an active task's prompt becomes the new id; the new chat becomes the Damon chat; the old chat is archived without
+ * stopActivity (that would delete its scheduled tasks); the note goes to the new chat last (a sent message starts a turn
+ * that cannot be undone). All or none: a failed step puts back each done step, in reverse order, and archives the new chat.
+ * Not moved: today's closed cards (assistant-dismissed.json), the in-memory requests of the old chat, Privacy shield
+ * exclusions and Allow for this chat grants. The delegated chats (assistant-tasks.json) stay: the bot sends their news to
+ * the Damon chat of the moment (`assistant.id()`). */
+export const ASSISTANT_RENEW_PATH = '/api/composer-plus.assistant-renew';
+const RENEW_BUSY = 'Damon is working. Try again when its turn and its subagents end.';
+export function installAssistantRenew(ctx, assistant, { todos, memory } = {}) {
+  const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
+  /** The Damon chat or one of its subagents runs a turn. */
+  const busy = (id) => (get('agents')?.list?.() ?? []).some((a) => a?.status === 'running' && isText(a.id) && assistant.rootOf(a.id) === id);
+  let running = false;
+  const renew = async (old, signal) => {
+    if (busy(old)) throw refused(RENEW_BUSY);
+    const registry = get('workspaceRegistry');
+    if (typeof registry?.archiveSession !== 'function') throw refused('This dsh cannot archive a chat.');
+    const llm = get('llm');
+    if (llm?.prepareCall === undefined) throw refused('this dsh profile cannot call a model');
+    // The tasks to change: dsh 0.2.2+ has `target`; 0.2.0 and 0.2.1 have `sessionId` and no edit of a task.
+    const service = get('schedule');
+    const moves = [];
+    for (const t of (typeof service?.catalog === 'function' ? await service.catalog() : undefined) ?? []) {
+      const to = t?.target === undefined ? t?.sessionId : t.target?.kind === 'session' ? t.target.sessionId : undefined;
+      const target = to === old; const prompt = typeof t?.prompt === 'string' && t.prompt.includes(old);
+      if (t?.status === 'active' && isText(t.id, 200) && (target || prompt)) moves.push({ t, target, prompt });
+    }
+    if (moves.length > 0 && typeof service.edit !== 'function') throw refused('This dsh cannot move scheduled tasks to another chat (dsh 0.2.2 and later can). Move or delete the active tasks of the Damon chat on the Automation tasks page first.');
+    const { note } = await handoffNote({ llm, sessionQuery: ctx.sessionQuery, pickRoute: (chat) => routeOf(ctx, get, chat) }, old, signal);
+    // The note took time: the Damon chat may have changed or started a turn meanwhile.
+    if (assistant.id() !== old) throw refused('This chat is not the Damon chat now. Open Damon again.');
+    if (busy(old)) throw refused(RENEW_BUSY);
+    const undo = []; // [what, run] of each done step
+    let fresh;
+    try {
+      fresh = await assistant.create();
+      const offAt = memory?.chatOff?.of(old);
+      if (offAt !== undefined) { await memory.chatOff.set(fresh, offAt); undo.push(['the memory switch', () => memory.chatOff.set(fresh, undefined)]); }
+      const list = todos.store.of(old);
+      if (list.length > 0) {
+        await todos.store.change(fresh, () => ({ list })); undo.push(['the new to-do list', () => todos.store.change(fresh, () => ({ list: [] }))]);
+        await todos.store.change(old, () => ({ list: [] })); undo.push(['the to-do list', () => todos.store.change(old, () => ({ list }))]);
+      }
+      const summary = todos.summaries.of(old);
+      if (summary !== undefined) {
+        await todos.summaries.set(fresh, summary); undo.push(['the new summary', () => todos.summaries.set(fresh, undefined)]);
+        await todos.summaries.set(old, undefined); undo.push(['the summary', () => todos.summaries.set(old, summary)]);
+      }
+      const schedules = [];
+      for (const { t, target, prompt } of moves) {
+        const title = cutEnd(String(t.title ?? t.id), 80);
+        const edit = async (patch, expectedUpdatedAt) => {
+          const answer = await service.edit({ id: t.id, action: 'update', patch, expectedUpdatedAt }, fresh);
+          if (answer?.code !== undefined || answer?.deleted === true) throw new Error(`the scheduled task "${title}" did not change (${answer.code ?? 'deleted'})`);
+          return answer;
+        };
+        // The new chat is the actor: dsh tells the other chats of the task (the old one), not the new chat.
+        const done = await edit({ ...(target ? { target: { kind: 'session', sessionId: fresh } } : {}), ...(prompt ? { prompt: t.prompt.replaceAll(old, fresh) } : {}) }, t.updatedAt ?? null);
+        undo.push([`the scheduled task "${title}"`, () => edit({ ...(target ? { target: t.target } : {}), ...(prompt ? { prompt: t.prompt } : {}) }, done.updatedAt ?? null)]);
+        schedules.push({ id: t.id, title: String(t.title ?? ''), target, prompt });
+      }
+      await assistant.use(fresh); undo.push(['the Damon chat', () => assistant.use(old)]);
+      await registry.archiveSession(old); undo.push(['the archive of this chat', () => registry.unarchiveSession?.(old)]);
+      // dsh's prompt() needs a signal (it calls signal.throwIfAborted()).
+      await ctx.sessionController.prompt({ requestId: randomUUID(), sessionId: fresh, mode: 'queue', content: [{ type: 'text', text: handoffMessage(note, sessionLink(old)) }] }, AbortSignal.timeout(STOP_WAIT_MS));
+      return { sessionId: fresh, schedules };
+    } catch (error) {
+      const left = [];
+      for (const [what, run] of undo.reverse()) { try { await run(); } catch { left.push(what); } }
+      // The new chat got no message, so it is idle: dsh archives it without a stop.
+      const kept = fresh !== undefined && !(await Promise.resolve(registry.archiveSession(fresh)).then(() => true, () => false));
+      const state = assistant.id() === old ? 'This chat stays the Damon chat.' : 'The new chat is the Damon chat now.';
+      throw Object.assign(new Error(`${error?.message ?? error}. ${state}${left.length > 0 ? ` Not put back: ${left.join(', ')}.` : ''}${kept ? ` The new chat ${fresh} stays.` : ''}`),
+        { status: Number.isInteger(error?.status) ? error.status : 500 });
+    }
+  };
+  ctx.connection.fetch.register({
+    path: ASSISTANT_RENEW_PATH, methods: ['POST'], requestBody: 'buffered',
+    /** POST `{sessionId}` of the Damon chat: `{sessionId: <new chat>, schedules: [{id, title, target, prompt}]}`. */
+    fetch: async (request) => {
+      let body;
+      try { body = await request.json(); } catch { return json({ error: 'bad request' }, 400); }
+      if (!plainObject(body) || Object.keys(body).join() !== 'sessionId' || !isText(body.sessionId, 128)) return json({ error: 'bad request' }, 400);
+      if (!assistant.isOn() || todos?.isOn?.() !== true) return json({ error: 'Assistant or its status panel is off' }, 409);
+      if (running) return json({ error: 'A new Damon chat is already being made.' }, 409);
+      if (body.sessionId !== assistant.id()) return json({ error: 'This chat is not the Damon chat now. Open Damon again.' }, 409);
+      running = true;
+      try { return json(await renew(body.sessionId, request.signal)); }
+      catch (error) { return json({ error: String(error?.message ?? error) }, Number.isInteger(error?.status) ? error.status : 500); }
+      finally { running = false; }
+    },
+  });
 }
 
 /* Assistant status panel (part of Assistant to-do list): next to the to-do list, the panel shows the summary that the

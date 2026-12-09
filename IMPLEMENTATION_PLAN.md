@@ -9770,3 +9770,111 @@ on dsh 0.2.2-rc.5 (three runs in one call), 30 s per view. Medians of the three 
 - dsh before 0.2.2: the idle test cannot keep the tasks running there (seed times out); not measured.
 - The "covered" label of the canvas path.run animations: elementFromPoint at the middle of a curved SVG path can miss it.
 - Whether `steps()` timing would cut the per-frame work of `cp-cv-flow`: a probe outside the repo was refused, not run.
+
+## Merged plan section: New Damon chat (branch feat/damon-chat-renew-button)
+
+## Branch feat/damon-chat-renew-button (2026-12-07): New Damon chat button
+- Approval (Furkan, typed, relayed by Damon, 2026-12-07, not live): a status-panel button that renews the Damon chat
+  (to-dos, summary and scheduled tasks move); tests, a separate review, screenshots, branch push, CI, main and push.
+  No live copy, no release (both need Furkan's "tamam" after the screenshots).
+- Objective: the Damon chat log only grows. One click makes a new Damon chat that continues the work, and the old chat
+  is archived.
+- Feature: part of `assistantTodos` (the status panel). No new FEATURES id, switch or screenshot asset.
+### Host design: `POST /api/composer-plus.assistant-renew` `{sessionId}`
+- Refuse (no write) with 409: Assistant or the status panel off; `sessionId` is not the current Damon chat (a second
+  click after a done renew); a renew runs; the Damon chat or one of its subagents runs (checked before and after the
+  note); dsh 0.2.0/0.2.1 schedule service (no `edit`) with an active task for the Damon chat.
+- Steps, in this order:
+  1. `handoffNote` (the chat's model) writes the note. Nothing is written before this.
+  2. `assistant.create()` (the create half of `open()`): a new chat in ~/Assistant, preset, title Damon.
+  3. Copy the memory off switch (`memory-chats.json`), when the old chat has it.
+  4. Move the to-do list (`assistant-todos.json`) and the status summary (`assistant-summary.json`). The closed cards
+     (`assistant-dismissed.json`, today's keys only) are dropped, as the design says: no write. A delegated chat's
+     card that was closed today can show again in the new chat; the old keys leave the file at the next day's write.
+  5. Move each active schedule task with target `{kind: 'session', sessionId: old}`: one `edit` update of the target
+     and of the prompt (each old id in the prompt becomes the new id), with `expectedUpdatedAt`, actor = the new chat.
+  6. Switch `assistant.json` and the live Damon id (`sync()`).
+  7. Archive the old chat without `stopActivity` (stopActivity would delete its tasks).
+  8. Send `handoffMessage(note, sessionLink(old))` to the new chat (`mode: 'queue'`).
+- All or none: when a step fails, undo each done step in reverse order through the same stores (they keep memory and
+  file together): unarchive the old chat, switch back, edit each moved task back, put back the summary, the to-dos,
+  the closed cards and the memory switch, and archive the new chat (it is idle: no message was sent). The answer is the
+  error and "This chat stays the Damon chat".
+- Answer: `{sessionId: <new>, schedules: [{id, title, target: <true when the target moved>, prompt: <true when the
+  prompt changed>}]}`. An active task with another target (for example `new`) whose prompt names the old id gets only
+  the prompt change.
+### Decisions (with reasons)
+- D1: the archive (step 7) comes before the first message (step 8). The design said message, then archive. Reason: a
+  sent message starts a turn in the new chat that cannot be undone, and an archive can fail (dsh's activity check).
+  This order keeps all or none.
+- D2: delegated chats (`assistant-tasks.json`) stay as they are. The bot reads `assistant.id()` at each delivery, so
+  their news go to the new chat (test).
+- D3: the in-memory state of the old chat (open summary/suggestion requests, Get suggestions cards) does not move.
+- D4: the client shows no list of the moved tasks. The Host answer has it (Tether or a later UI can show it).
+- D5: `assistant-morning.json` keeps the old `sessionId`. On dsh 0.2.2+ it is only the actor of a later delete. On
+  dsh 0.2.0/0.2.1 the renew is refused while the morning task is active (it targets the old chat).
+### Not moved (open questions for Furkan, not guessed)
+- Privacy shield per-chat exclusions of the Damon chat (for example "promes", "abkant"), Allow for this chat grants,
+  `board-chats.json`, `session-branches.json`. After a renew, the new chat does not have them.
+### Strings (new keys, namespace dsh-composer-plus)
+- `renew.button`, `renew.title`, `renew.description`, `renew.confirm`, `renew.pending`, `renew.failed`.
+- en and zh in client.js; the 11 files in `locales/` (tr es pt-BR fr de ru ja ko id vi hi); then `npm run build:locales`.
+- Cancel uses the existing `deleteChat.cancel`.
+- docs/features.json: one sentence at the end of the `assistantTodos` `how` text in 13 languages, one in `llms`, and a
+  `routes` entry `assistant-renew`; then `npm run build:readme`.
+- tether/FEATURES.md: a row in "Assistant chat: gaps" (no Tether code change).
+### Acceptance criteria and checks
+- Unit (new `test/assistant-renew.test.mjs`, in `test:all`; fixtures only): refuse while the Damon chat or its
+  subagent runs; a failure in the last step and in a middle step leave every store, the schedules and the Damon id as
+  before, and the new chat archived; a second click gets 409 and makes no chat; schedule prompts that name the old id
+  get the new id, and the answer lists them; news of a delegated chat go to the new chat.
+- Client: the button opens a confirm dialog; one renew at a time from each entry point (button, Enter, double click).
+- Browser: a new `test/browser-assistant-renew.mjs` (headless, `chromiumSandbox: true`) on a throwaway dsh;
+  screenshots of the button and the dialog in `.codex/shots-renew/` (not committed).
+- `npm test`, `node scripts/build-locales.mjs --check`, `node scripts/build-docs.mjs --check`.
+- Allowed paths: index.js, client.js, locales/*.json, docs/features.json and its generated files, README*.md and
+  llms.txt (generated part only), docs/ROUTES.md, test/, package.json (`test:all`), tether/FEATURES.md, this file.
+- Risks: dsh's archive check refuses because of a background job of the old chat (then the renew is undone and the
+  error shows); the model call for the note fails (nothing is written).
+- 2026-12-07 ~12:10: plan written. No code changed yet. Next: the red unit test.
+- 2026-12-07 (checkpoint at about 170 tool calls, work in progress commit):
+  - Done: Host `installAssistantRenew` and route; `open()` split into `create()`, `save()`, `use()`; todos
+    `summaries` and memory `chatOff` exports; client `createRenew`, `RenewDialog` and the button in the list header
+    and the canvas bar; en, zh and the 11 locale packs (`npm run build:locales` ran); `test:all` has the two new tests;
+    docs/features.json has the `assistant-renew` route and the en `how` sentence of `assistantTodos`.
+  - Last passing commands: `node test/assistant-renew.test.mjs`, `node test/assistant-renew-client.test.mjs`,
+    `node scripts/build-locales.mjs --check`, `node test/locale.test.mjs`, and the related tests assistant,
+    assistant-todos, memory-per-chat, handoff, assistant-bot and assistant-morning.
+  - Known red: `test/routes.test.mjs` (docs/ROUTES.md is not generated yet). `npm test` was not run.
+  - Open steps:
+    1. docs/features.json: the `assistantTodos` `how` sentence in zh and the 11 languages (bold labels = each pack's
+       `renew.button` and `status.refresh`) and one `llms` sentence; then `npm run build:readme`,
+       `node scripts/build-docs.mjs --check`, and the routes, readme-labels, feature-docs and readme tests.
+    2. tether/FEATURES.md: the row in "Assistant chat: gaps".
+    3. `test/browser-assistant-renew.mjs` (headless, `chromiumSandbox: true`, a fake model for the note): button,
+       dialog, confirm, new chat, archive; screenshots to `.codex/shots-renew/`. Run on 0.2.2-rc.5 or 0.2.3-alpha.3,
+       and on 0.2.0-rc.2 and 0.2.1-rc.2.
+    4. Full `npm test`, plan update, commit.
+    5. review-guard in a separate subagent (rounds while P0–P2 remain), then fetch, merge origin/main by hand, test,
+       branch push, CI, main merge in the detached worktree, push main, read main's CI.
+### Second chat (2026-12-07 ~13:20; Furkan's approval of 2026-12-07, not live: remaining language texts, Tether row,
+### browser test and screenshots, separate review, branch push, CI, main and push)
+- Verified at start: worktree branch feat/damon-chat-renew-button, HEAD 5ecb0363, clean; origin/main 59b2e1ed; merge
+  base e7536a4e; R not touched; stash@{0} kept.
+- New strings of this chat (file: `docs/features.json`, feature `assistantTodos`; each one sentence group added at the
+  end of its language's text; bold labels = that pack's `renew.button` and `status.refresh`):
+  - `how.zh`: "**新的 Damon 对话**按钮（**刷新**旁边的一个图标，画布上也有）会先询问，然后开始一个继续工作的新 Damon 对话：对话的模型为未完成的工作写一份说明，此对话的待办清单、摘要和计划任务会移到新对话（任务文字中此对话的 ID 会变成新 ID），新对话把这份说明作为第一条消息，此对话会被归档。Damon 或它的某个子代理正在工作时，以及在 dsh 0.2.0 和 0.2.1 上有活动的计划任务指向此对话时，会拒绝此操作。某一步失败时，什么都不会移动，此对话仍是 Damon 对话。"
+  - `how.tr`: "**Yeni Damon sohbeti** düğmesi (**Yenile** düğmesinin yanında bir simge, tuvalde de var) önce sorar, sonra işi sürdüren yeni bir Damon sohbeti başlatır: sohbetin modeli açık işler için bir not yazar, bu sohbetin yapılacaklar listesi, özeti ve zamanlanmış görevleri yeni sohbete taşınır (bir görevin metnindeki bu sohbetin kimliği yeni kimlik olur), yeni sohbet notu ilk mesajı olarak alır ve bu sohbet arşivlenir. Damon ya da alt ajanlarından biri çalışırken ve dsh 0.2.0 ile 0.2.1'de etkin bir zamanlanmış görev bu sohbeti anarken yeni sohbet açılmaz. Bir adım başarısız olursa hiçbir şey taşınmaz ve bu sohbet Damon sohbeti olarak kalır."
+  - `how.es`: "El botón **Nuevo chat de Damon** (un icono junto a **Actualizar**, también en el lienzo) pregunta primero y luego empieza un nuevo chat de Damon que continúa el trabajo: el modelo del chat escribe una nota sobre el trabajo abierto, la lista de tareas, el resumen y las tareas programadas de este chat pasan al nuevo chat (el id de este chat en el texto de una tarea pasa a ser el nuevo id), el nuevo chat recibe la nota como su primer mensaje y este chat se archiva. Se rechaza mientras Damon o uno de sus subagentes trabaja, y en dsh 0.2.0 y 0.2.1 mientras una tarea programada activa nombra este chat. Cuando un paso falla, nada se mueve y este chat sigue siendo el chat de Damon."
+  - `how.pt-BR`: "O botão **Novo chat do Damon** (um ícone ao lado de **Atualizar**, também na tela) pergunta antes e depois inicia um novo chat do Damon que continua o trabalho: o modelo do chat escreve uma nota sobre o trabalho em aberto, a lista de tarefas, o resumo e as tarefas agendadas deste chat vão para o novo chat (o id deste chat no texto de uma tarefa passa a ser o novo id), o novo chat recebe a nota como primeira mensagem e este chat é arquivado. Ele é recusado enquanto o Damon ou um dos seus subagentes trabalha e, no dsh 0.2.0 e 0.2.1, enquanto uma tarefa agendada ativa cita este chat. Quando uma etapa falha, nada muda de lugar e este chat continua sendo o chat do Damon."
+  - `how.fr`: "Le bouton **Nouvelle discussion Damon** (une icône à côté de **Actualiser**, aussi sur le canevas) demande d’abord, puis démarre une nouvelle discussion Damon qui continue le travail : le modèle de la discussion écrit une note sur le travail en cours, la liste de tâches, le résumé et les tâches planifiées de cette discussion passent dans la nouvelle discussion (l’id de cette discussion dans le texte d’une tâche devient le nouvel id), la nouvelle discussion reçoit la note comme premier message, et cette discussion est archivée. Il est refusé tant que Damon ou l’un de ses sous-agents travaille, et sous dsh 0.2.0 et 0.2.1 tant qu’une tâche planifiée active nomme cette discussion. Quand une étape échoue, rien ne bouge et cette discussion reste la discussion Damon."
+  - `how.de`: "Die Schaltfläche **Neuer Damon-Chat** (ein Symbol neben **Aktualisieren**, auch auf der Leinwand) fragt zuerst und startet dann einen neuen Damon-Chat, der die Arbeit fortsetzt: Das Modell des Chats schreibt eine Notiz zur offenen Arbeit, die Aufgabenliste, die Übersicht und die geplanten Aufgaben dieses Chats ziehen in den neuen Chat um (die ID dieses Chats im Text einer Aufgabe wird die neue ID), der neue Chat bekommt die Notiz als erste Nachricht, und dieser Chat wird archiviert. Sie wird abgelehnt, solange Damon oder einer seiner Subagenten arbeitet, und unter dsh 0.2.0 und 0.2.1, solange eine aktive geplante Aufgabe diesen Chat nennt. Wenn ein Schritt fehlschlägt, zieht nichts um, und dieser Chat bleibt der Damon-Chat."
+  - `how.ru`: "Кнопка **Новый чат Damon** (значок рядом с **Обновить**, есть и на холсте) сначала спрашивает, затем начинает новый чат Damon, который продолжает работу: модель чата пишет заметку об открытой работе, список дел, сводка и запланированные задачи этого чата переходят в новый чат (id этого чата в тексте задачи становится новым id), новый чат получает заметку первым сообщением, а этот чат архивируется. Запрос отклоняется, пока Damon или один из его субагентов работает, а в dsh 0.2.0 и 0.2.1 — пока активная запланированная задача указывает на этот чат. Если шаг не удаётся, ничего не переносится, и этот чат остаётся чатом Damon."
+  - `how.ja`: "**新しい Damon チャット**ボタン（**更新**の隣のアイコン、キャンバスにもあります）は、まず確認してから、作業を引き継ぐ新しい Damon チャットを始めます。チャットのモデルが進行中の作業のメモを書き、このチャットの ToDo リスト、まとめ、スケジュールされたタスクが新しいチャットに移り（タスクのテキストにあるこのチャットの ID は新しい ID になります）、新しいチャットはそのメモを最初のメッセージとして受け取り、このチャットはアーカイブされます。Damon かそのサブエージェントが作業している間と、dsh 0.2.0 と 0.2.1 で有効なスケジュールされたタスクがこのチャットを指している間は、拒否されます。途中の手順が失敗すると何も移らず、このチャットが Damon チャットのままです。"
+  - `how.ko`: "**새 Damon 채팅** 버튼(**새로 고침** 옆의 아이콘, 캔버스에도 있음)은 먼저 확인한 다음 작업을 이어 가는 새 Damon 채팅을 시작합니다. 채팅의 모델이 진행 중인 작업에 대한 메모를 쓰고, 이 채팅의 할 일 목록, 요약, 예약된 작업이 새 채팅으로 옮겨지며(작업 텍스트에 있는 이 채팅의 ID는 새 ID가 됩니다), 새 채팅은 그 메모를 첫 메시지로 받고, 이 채팅은 보관됩니다. Damon이나 그 하위 에이전트 중 하나가 작업하는 동안, 그리고 dsh 0.2.0과 0.2.1에서 활성 예약 작업이 이 채팅을 가리키는 동안에는 거부됩니다. 한 단계가 실패하면 아무것도 옮겨지지 않고 이 채팅이 Damon 채팅으로 남습니다."
+  - `how.id`: "Tombol **Obrolan Damon baru** (ikon di samping **Muat ulang**, juga ada di kanvas) bertanya dulu, lalu memulai obrolan Damon baru yang melanjutkan pekerjaan: model obrolan menulis catatan tentang pekerjaan yang masih terbuka, daftar tugas, ringkasan, dan tugas terjadwal obrolan ini pindah ke obrolan baru (id obrolan ini di teks sebuah tugas menjadi id baru), obrolan baru menerima catatan itu sebagai pesan pertamanya, dan obrolan ini diarsipkan. Permintaan ini ditolak selama Damon atau salah satu subagennya bekerja, dan di dsh 0.2.0 dan 0.2.1 selama tugas terjadwal yang aktif menyebut obrolan ini. Jika satu langkah gagal, tidak ada yang pindah dan obrolan ini tetap menjadi obrolan Damon."
+  - `how.vi`: "Nút **Cuộc trò chuyện Damon mới** (một biểu tượng cạnh **Làm mới**, cũng có trên bảng vẽ) hỏi trước, rồi bắt đầu một cuộc trò chuyện Damon mới để tiếp tục công việc: mô hình của cuộc trò chuyện viết một ghi chú về công việc đang mở, danh sách việc cần làm, bản tóm tắt và các tác vụ đã lên lịch của cuộc trò chuyện này chuyển sang cuộc trò chuyện mới (id của cuộc trò chuyện này trong văn bản của một tác vụ trở thành id mới), cuộc trò chuyện mới nhận ghi chú làm tin nhắn đầu tiên, và cuộc trò chuyện này được lưu trữ. Yêu cầu bị từ chối khi Damon hoặc một tác tử con của nó đang làm việc, và trên dsh 0.2.0 và 0.2.1 khi một tác vụ đã lên lịch đang hoạt động nhắc tới cuộc trò chuyện này. Khi một bước thất bại, không có gì được chuyển và cuộc trò chuyện này vẫn là cuộc trò chuyện Damon."
+  - `how.hi`: "**नई Damon चैट** बटन (**रीफ़्रेश करें** के बगल में एक आइकन, कैनवास पर भी) पहले पूछता है, फिर काम को आगे बढ़ाने वाली एक नई Damon चैट शुरू करता है: चैट का मॉडल खुले काम के बारे में एक नोट लिखता है, इस चैट की टू-डू सूची, सार और शेड्यूल किए गए टास्क नई चैट में चले जाते हैं (किसी टास्क के टेक्स्ट में इस चैट की ID नई ID बन जाती है), नई चैट को वह नोट पहले संदेश के रूप में मिलता है, और यह चैट आर्काइव हो जाती है। जब Damon या उसका कोई सबएजेंट काम कर रहा हो, और dsh 0.2.0 और 0.2.1 पर जब कोई सक्रिय शेड्यूल किया गया टास्क इस चैट का नाम लेता हो, तब यह अनुरोध अस्वीकार होता है। कोई चरण विफल होने पर कुछ भी नहीं जाता और यह चैट Damon चैट बनी रहती है।"
+  - `llms` (English, llms.txt): "New Damon chat (renew.button: an icon button [data-composer-plus-renew] next to Refresh in the panel header and in the canvas bar) opens a confirm dialog (renew.title, renew.description, Cancel = deleteChat.cancel, renew.confirm; Esc and Cancel close it); confirm POSTs /api/composer-plus.assistant-renew {sessionId}: the chat's model writes a handoff note, a new ~/Assistant chat becomes the Damon chat and gets the to-do list, the status summary and the per-chat memory off switch, each active scheduled task of the old chat gets the new chat as its target (dsh 0.2.2+ schedule edit; the old id in a task prompt becomes the new id), the old chat is archived without stopActivity and the note is queued to the new chat; 409 while Damon or its subagent runs; a failed step undoes each done step and the dialog shows renew.failed with the reason."
+- `tether/FEATURES.md`: one row in "Assistant chat: gaps" (English): New Damon chat is Mac only for now; the phone
+  follows the new Damon chat through `GET /plus/assistant`; `assistant-renew` is not in `PLUS`; no Tether code change.
