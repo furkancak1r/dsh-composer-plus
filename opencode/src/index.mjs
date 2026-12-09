@@ -25,6 +25,31 @@ export function instanceIdOf(dir) {
   return createHash('sha256').update(dir).digest('hex').slice(0, 16);
 }
 
+// One store per data dir in this process: OpenCode may set up the plugin more than once
+// (windows, locations), and a second PdosStore on the same dir would fail on the writer lock.
+const stores = new Map(); // dir -> { store, refs }
+
+function acquireStore(dir) {
+  const existing = stores.get(dir);
+  if (existing) {
+    existing.refs += 1;
+    return { store: existing.store, release: () => releaseStore(dir) };
+  }
+  const store = new PdosStore(join(dir, 'pdos'));
+  store.open();
+  stores.set(dir, { store, refs: 1 });
+  return { store, release: () => releaseStore(dir) };
+}
+
+function releaseStore(dir) {
+  const entry = stores.get(dir);
+  if (!entry) return;
+  entry.refs -= 1;
+  if (entry.refs > 0) return;
+  stores.delete(dir);
+  entry.store.close();
+}
+
 const INPUT = {
   create: {
     type: 'object',
@@ -63,14 +88,15 @@ export default {
     const dir = dataDirOf(ctx);
     const instanceId = instanceIdOf(dir);
     let store = null;
+    let release = null;
     let problem = null;
     try {
-      store = new PdosStore(join(dir, 'pdos'));
-      store.open();
-      cleanups.push(() => store.close());
+      ({ store, release } = acquireStore(dir));
+      cleanups.push(() => release());
     } catch (error) {
       // A locked or corrupt store must not crash OpenCode: the tools report the reason instead.
       problem = String(error?.message ?? error).slice(0, 300);
+      store = null; // a half-open store would throw a TypeError in the tools
     }
 
     const assertPermission = ctx?.permission?.assert?.bind(ctx.permission);

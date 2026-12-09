@@ -31,6 +31,12 @@ Phase A (audit + architecture docs + ADRs) and Phase B (adapter contracts, capab
 - Phase E: feature-by-feature coverage of the matrix.
 - Phase F: hardening and release readiness.
 
+## Live OpenCode install (2026-12-09)
+- The owner asked to install it in OpenCode. `~/.config/opencode/opencode.jsonc` now lists the worktree's `opencode/` folder in `plugin` (a backup is `opencode.jsonc.bak-pdos-20261209`); `opencode plugin add` accepts only npm/Git sources, so the local path is the documented mechanism.
+- The live runtime loaded the plugin (the `task_create`, `task_list`, `task_transition` tools appeared in the session). The first real call found a bug that the mock could not: on a failed store open, `setup` kept a half-open store and `task_list` threw a TypeError. Fixed: the store is set to null and the tools answer `{error: 'the PDOS store is unavailable', reason}`; the mock test covers it.
+- A second finding: OpenCode can set up a plugin more than once in one process, and a second `PdosStore` on the same dir fails on the writer lock. Fixed with one shared store per data dir and reference counting; the mock test covers two setups and a partial unload.
+- The running session's store is still held by the first instance (its lock file belongs to a live pid), so the live tools answer "unavailable" until OpenCode restarts. After a restart the stale lock is taken over if the pid is gone.
+
 ## Checks
 - `node test/pdos-platform.test.mjs` -> `pdos-platform: ok`.
 - `node test/opencode-pdos.test.mjs` -> `opencode-pdos: ok` (mock OpenCode context).

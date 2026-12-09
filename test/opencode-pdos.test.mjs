@@ -8,6 +8,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import plugin, { PLUGIN_ID, dataDirOf, instanceIdOf } from '../opencode/src/index.mjs';
+import { PdosStore } from '../src/pdos/store/pdos-store.mjs';
 
 const root = mkdtempSync(join(tmpdir(), 'cp-opencode-'));
 const session = { sessionID: 'ses_abc', id: 'call-1', agent: 'build', messageID: 'msg_1' };
@@ -58,6 +59,28 @@ try {
   // An older OpenCode without the tool API: no tool, a clean unload.
   const oldDispose = await plugin.setup({ options: { dataDir: join(root, 'old') } });
   await oldDispose();
+
+  // A store locked by someone outside the plugin: the tools report the reason instead of throwing.
+  const holderDir = join(root, 'locked');
+  const holder = new PdosStore(join(holderDir, 'pdos'));
+  holder.open();
+  const lockedCtx = { ...ctx, options: { dataDir: holderDir }, tool: { transform: async (fn) => { tools.length = 0; fn(editor(tools)); return { dispose() {} }; } } };
+  const lockedDispose = await plugin.setup(lockedCtx);
+  const locked = JSON.parse((await tool('task_list').execute({}, session)).content);
+  assert.equal(locked.error, 'the PDOS store is unavailable');
+  assert.match(String(locked.reason), /locked/);
+  holder.close();
+  await lockedDispose();
+
+  // Two setups on one dir share the store (OpenCode may set up a plugin more than once),
+  // and the lock is released only when the last one unloads.
+  const sharedCtx = { ...ctx, options: { dataDir: join(root, 'shared') }, tool: { transform: async (fn) => { tools.length = 0; fn(editor(tools)); return { dispose() {} }; } } };
+  const firstSetup = await plugin.setup(sharedCtx);
+  const secondSetup = await plugin.setup(sharedCtx);
+  assert.equal(JSON.parse((await tool('task_list').execute({}, session)).content).error, undefined, 'the second setup reuses the open store');
+  await firstSetup();
+  assert.equal(JSON.parse((await tool('task_list').execute({}, session)).content).error, undefined, 'the store stays open while one setup holds it');
+  await secondSetup();
 
   // The store persisted: a second load sees the same task.
   const second = await plugin.setup({ ...ctx, tool: { transform: async (fn) => { tools.length = 0; fn(editor(tools)); return { dispose() {} }; } } });
