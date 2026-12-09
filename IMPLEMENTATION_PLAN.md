@@ -9577,3 +9577,196 @@ In docs/features.json, write each inner quote mark as \". Then run `npm run buil
   "Toplam 0 ORTA bulgu." are false hits. That the model follows the new exception of both quiet rules is not tested
   with a real model.
 - The 50 ms time test is measured on this Mac only (node v26.14.0).
+
+## Merged plan section: demo/idle-CPU (branch fix/demo-test-idle-cpu)
+
+# Phase C: light running spinners (branch fix/demo-test-idle-cpu, 2026-12-07)
+Approval (Furkan, typed, relayed by Damon, 2026-12-07, not live, this part only): "boştaki işlemci yükü dalında DSH'nin
+dönen simgelerinin yükü Composer Plus ile azaltılsın, yeni sohbette ölçüm, testler, headless ekran görüntüsü, ayrı review,
+yalnız yerel commit". Furkan's scope decision (clicked): "Tüm DSH simgeleri, Ayarlar'da yeni anahtarla". Extra: no Tether
+change (note in tether/FEATURES.md), list each added language sentence in the report, Settings shot in .codex/shots-spinner/.
+Out of scope: push, main, live copy, release, DSH restart, DSH files, the user's Chrome, the running DSH Web GUI.
+## Cause and fix
+- dsh StateDot "ongoing" spinner: `<svg data-state="ongoing" viewBox="0 0 24 24"><g spin><circle track/><circle arc/></g></svg>`.
+  The arc animates stroke-dasharray/dashoffset (dsh-state-dot-dash): one style + layout pass per frame on the main thread.
+- New switch `lightSpinners` (on by default, category app): one style keeps the arc still in dsh's own reduced-motion shape
+  (`animation:none; stroke-dasharray:18 150; stroke-dashoffset:-3`). dsh's rotation of the `<g>` stays: the icon still turns.
+## Numbers (headless Chrome, dsh 0.2.2-rc.5, demo Damon chat with 2 running subagents, 30 s idle, median of 3 runs)
+| View | Browser CPU ms before → after | Style/layout passes before → after |
+| damon (motion) | 5429 → 3687 (3421/3687/3819) | 1801 → 125 (125/143/121) |
+| running (motion) | 6240 → 3956 (4844/3956/1499) | 1802 → 235 (234/236/235) |
+| reduced motion | ~355 / ~147 → ~239 / ~70 | 0 → 0 (dsh already stops both animations) |
+Red check: LIGHT_SPINNERS=0 IDLE_S=10 VIEWS=damon → fails ("the spinner's arc does not change length"), 607 passes in 10 s.
+## Checkpoint (2026-12-07 17:13)
+Done, in the commit "feat: Light running spinners":
+- client.js (FEATURES, CATEGORIES app, SHOT_OF, LIGHT_SPINNERS_CSS, feature(), en/zh texts), index.js SHOTS.
+- locales (11), docs/features.json (13 how + llms), README tables + llms.txt (build:readme), tether/FEATURES.md row.
+- test/light-spinners.test.mjs (in test:all); test/browser-idle-cpu.mjs: spinner checks (shown, no dash animation,
+  < 20 style passes per second), LIGHT_SPINNERS=0 for the red check, SHOT=1 Settings row → assets/features/lightSpinners.webp.
+- Shots (gitignored): .codex/shots-spinner/idle-{damon,running}-{motion,reduced-motion}-0.2.2-rc.5-{before,after}.png.
+Passing: node test/light-spinners.test.mjs, feature-docs, tether-parity, category-filter, readme-labels, locale,
+codex-theme, scripts/build-locales.mjs --check, scripts/build-docs.mjs --check, git diff --check; browser-idle-cpu 3×30 s PASS.
+## Checkpoint 2026-12-07 18:3x (new chat; Furkan's typed approval of 2026-12-07, not live: "Composer Plus boştaki işlemci
+yükü dalında dönen simgeler işi yeni sohbette sürsün: tam testler, ayrı review, yalnız yerel commit")
+- `npm test` first run: red only in test/toggles.test.mjs (`90 !== 89`, then `76 !== 75`): the counts of the feature rows
+  and of the switches that are on. Fixed (89→90 in three places, 75→76 and the new switch named in the message). Then
+  `npm test` exit 0 ("shots checks passed (90 images)", "feature docs: 90 features", "tether parity: 90 features").
+- test/browser-idle-cpu.mjs: with reduced motion, no running `state-dot` animation; a new step on the last dsh given
+  (English Settings, Damon chat open): on → one style, every arc's computed animation-name `none`, no arc animation runs;
+  off → no style, every arc `dsh-state-dot-dash`, some run; on again → as on. SHOT=1 is now inside that step.
+- review-guard round 1 (separate subagent): P1 0, P2 1, P3 1, P4 2. No finding removes a feature.
+  - P2 rule 5 check on 0.2.0-rc.2 and 0.2.1-rc.2 missing → test/browser-subagent-running.mjs checks the arcs (on: `none`;
+    off: `state-dot-dash`, arc and turn start together; on again: `none`). PASS on 0.2.0-rc.2, 0.2.1-rc.2, 0.2.2-rc.5.
+  - P4 switch-off on 0.2.0-rc.2: the arc starts at the click, out of step with the turn. Red first: the new check failed
+    on 0.2.0-rc.2 (`[[0,5467.2],…]`), passed on 0.2.2-rc.5. Fix: client.js `feature('lightSpinners')` disposer sets
+    `startTime = 0` on the animations of each `svg[data-state="ongoing"]` after it removes the style. Then PASS on all 3.
+  - P3 docs: dsh 0.2.3-alpha.4 draws the icon with spans and compositor transforms (StateDot.module.css/StateDot.tsx of
+    alpha.4 against alpha.3, read with diff): the selector matches nothing there, so the switch has no effect. A README
+    Limits bullet was REFUSED by Auto review (it asked for Furkan's approval of the README text). Not done.
+  - P4 the unused `CSS` env line in test/browser-idle-cpu.mjs: its removal was REFUSED by Auto review. Not done.
+- Measured again (0.2.2-rc.5, IDLE_S=10, switch on): damon styleCount 47, running 81, reduced motion 0; LIGHT_SPINNERS=0:
+  damon styleCount 600 and FAIL "the spinner's arc does not change length" (the red check).
+- review-guard round 2 (separate subagent, `git diff 3be53eaa`): P1 0, P2 0, P3 0, P4 3. Round 1 P2 and P4-4 fixed
+  without new defects; 90/76 counts correct. Per the rule: P4 fixed, tests run, no third round.
+  - P4-a done: the disposer uses the style's selector (`svg[data-state="ongoing"][viewBox="0 0 24 24"]`).
+  - P4-b done: browser-subagent-running checks at least one spinner with two animations, all start times equal, and
+    at least one arc on again.
+  - P4-c done in browser-subagent-running.mjs (header). In test/browser-idle-cpu.mjs: REFUSED by Auto review ("a change
+    of this file in this turn"); the header comment there does not name the reduced-motion and Settings checks. Not done.
+  - Round 2 says round 1 P3 (the alpha.4 README limit) is still needed.
+## Last passing commands (2026-12-07 18:5x, final client.js)
+- `TMPDIR=~/Library/Caches/spinner-cpu/tmp npm test` exit 0 ("shots checks passed (90 images)", "feature docs: 90
+  features", "docs check passed (15 files)"); `git diff --check` exit 0.
+- `TMPDIR=~/Library/Caches/spinner-cpu/tmp PLAYWRIGHT=~/Desktop/FurkanPRS/Kodlar/Projeler/test/Mergen/node_modules/playwright
+  node test/browser-subagent-running.mjs <0.2.0-rc.2 bin> <0.2.1-rc.2 bin> <0.2.2-rc.5 bin>` PASS ×3.
+- `… IDLE_S=10 VIEWS=damon,running … node test/browser-idle-cpu.mjs <0.2.2-rc.5 bin>` PASS (styleCount per 10 s: damon
+  39, running 81, reduced motion 0 and 0).
+- Bins: ~/Documents/testdeepseekharness/work/dsh-0.2.{0,1}-rc.2/node_modules/@deepseek-ai/dsh/lib/bin.js,
+## Checkpoint 2026-12-08 10:0x (new chat; Furkan's typed approval of 2026-12-08, not live: "Composer Plus dönen
+simgeler dalında sınır cümlesi İngilizce, Çince, Türkçe, İspanyolca, Portekizce (Brezilya), Fransızca, Almanca, Rusça,
+Japonca, Korece, Endonezce, Vietnamca ve Hintçe belgelere eklensin ve test temizliği yapılsın, testler, ayrı review,
+yerel commit"). The three steps that Auto review refused on 2026-12-07 are done:
+- Version fact, from dsh source (not build output), ~/ai-maintenance/dsh-composer-plus/dsh/<v>/node_modules/@deepseek-ai/
+  dsh-client-ui-primitives/src/client/StateDot.{tsx,module.css}: 0.2.3-alpha.3 draws `<svg data-state="ongoing"
+  viewBox="0 0 24 24"><g><circle/><circle/></g></svg>` with `dsh-state-dot-dash` (the switch's selector matches);
+  0.2.3-alpha.4 draws `<span data-state="ongoing">` with span track/rotor/clip/arc and transform animations, no svg and
+  no `stroke-dasharray` in any alpha.4 `@deepseek-ai/*/src` (the selector matches nothing).
+- docs/features.json `lightSpinners`: one sentence at the end of the 13 `how` texts and of `llms` (en: "On dsh
+  0.2.3-alpha.4 this switch has no effect, because that dsh version draws its turning icon in a different way."). It
+  names alpha.4 only (only alpha.4 was read). `npm run build:readme`: the 13 READMEs and llms.txt change by one line
+  each (checked with node: the new file = the old file with only that sentence added). No other feature changed.
+- test/browser-idle-cpu.mjs: the unused `process.env.CSS` line removed (no other use in the repository); the header
+  comment names every check (reduced motion, the Settings switch on the last dsh, LIGHT_SPINNERS=0, SHOT=1) and says
+  that the spinner checks fail on dsh 0.2.3-alpha.4 (no SVG arc there).
+- review-guard round 1 (separate subagent, claude-sonnet-5-5 high, `git diff aaa13581`): P1 0, P2 0, P3 0, P4 3. All 13
+  translations say the same as the English sentence. P4 fixed, tests run, no second round (the rule): P4-1 this plan;
+  P4-2 the header no longer says "fails only"; P4-3 the header names the alpha.4 limit of the spinner checks.
+- Last passing commands (2026-12-08): `TMPDIR=~/Library/Caches/spinner-limits/tmp npm run build:readme` exit 0 (wrote
+  13 READMEs and llms.txt); `TMPDIR=~/Library/Caches/spinner-limits/tmp npm test` exit 0 after the P4 fixes ("docs check
+  passed (15 files)", "light-spinners checks passed", "shots checks passed (90 images)", "readme checks passed (13
+  files)", "feature docs: 90 features"; tether-assistant-tab and tether-notify-per-mac green too); `node --check
+  test/browser-idle-cpu.mjs` and `git diff --check` exit 0. Before the P4 comment edit (code unchanged since):
+  `TMPDIR=… IDLE_S=10 VIEWS=damon,running PLAYWRIGHT=~/Desktop/FurkanPRS/Kodlar/Projeler/test/Mergen/node_modules/playwright
+  node test/browser-idle-cpu.mjs <0.2.2-rc.5 bin>` PASS (headless, chromiumSandbox true; styleCount per 10 s: damon 45,
+  running 81, reduced motion 0 and 0; only `state-dot-spin` runs; `git status --short assets/features` empty).
+## Open steps (next chat)
+1. A removal-guard review runs in another chat (not this branch's work).
+2. Not in scope: push, main, live copy, release.
+Not verified: the Electron desktop app, a hidden tab, dsh 0.2.3-alpha.1–3 in a browser (alpha.3 source has the SVG
+markup), dsh 0.2.1-rc.2 StateDot source (only in dist; the browser check passed there). 2026-12-08: the StateDot source
+of 0.2.2-rc.5, 0.2.3-alpha.1 and 0.2.3-alpha.2 is not installed (no dsh-client-ui-primitives package folder there); the
+switch on 0.2.2-rc.5 is shown only by the browser test. dsh 0.2.3-alpha.4 was not run in a browser: the limit sentence
+rests on its source.
+# Demo test and idle CPU (branch fix/demo-test-idle-cpu, base aaa13581, 2026-12-07)
+Approval (Furkan, typed in the Assistant chat on 2026-12-07, this part only): "Composer Plus demo testi ve boştaki
+işlemci yükü dalı yeni sohbette sürsün, testin açtığı dal ve klasör kaldırılsın, ölçüm, düzeltme, ekran görüntüsü,
+testler, review, yerel commit". Local commits only: no push, no merge into main, no live copy, no Tether change.
+- The SUBAGENT_LINES guard (index.js, the Assistant subagent prompt check) stays as it is: the fixture adds the lines.
+- No session log is read (also not the demo dsh's log in its temp folder). No .env, dbhub.toml, reviews.log, cordis.patch.yml.
+- Screenshots go to <main repo>/.codex/shots-20261207/ (Phase A) and <main repo>/.codex/shots-idle-cpu/ (Phase B), both
+  ignored by .gitignore `.codex/`, never into a commit.
+- The look of a running task, the approval card and the reduce-motion rules stay.
+## Phase A: demo test (done, see the checkpoint)
+1. scripts/demo-card-stack.mjs: the fake model appends SUBAGENT_LINES (imported from ../index.js) to each subagent and
+   subagent_fork prompt that it sends.
+2. Card stack screenshots: .codex/shots-20261207/0.2.2-rc.5-{side-1360,top-1360,top-900,side-cards-1360,side-1440}.png.
+3. Main checkout: .worktrees/feat-check-the-order-rules was clean (`status --short --ignored` empty) and the branch was in
+   `git branch --merged main`; `git worktree remove` exit 0, `git branch -d` exit 0 ("was aaa13581").
+4. test/browser-subagent-running.mjs: the made-up project is now a git repository of its own (init + one commit).
+## Phase B: idle CPU (done, see the checkpoint)
+Approval (Furkan, relayed by Damon on 2026-12-07): "Onaylıyorum (canlı değil): Composer Plus boştaki işlemci yükü işi
+yeni sohbette sürsün; ölçüm, düzeltme, önce/sonra ekran görüntüsü, testler, ayrı review, yalnız yerel commit".
+Screenshots of this phase: <main repo>/.codex/shots-idle-cpu/ (ignored by `.codex/`).
+5. test/browser-idle-cpu.mjs (new, a diagnostic, not in test:all): headless Chrome, chromiumSandbox true, the demo dsh of
+   scripts/demo-card-stack.mjs (temp HOME and DSH_HOME, fake model; its DEMO-RUN children keep running). Views: the Damon
+   chat as it opens (`damon`), Sürüyor unfolded (`running`), the canvas (`canvas`); each 30 s idle with motion and with
+   prefers-reduced-motion: reduce. It reads the CPU time of all browser processes (SystemInfo.getProcessInfo), the
+   renderer's metrics (Performance.getMetrics), rAF calls by caller, DOM changes by host and the running animations.
+   It fails on page errors and when the canvas lines are drawn again with the same content (`linesRedrawn`).
+6. Cause and fix: see "Evidence (Phase B)". Fix in client.js StatusCanvas only.
+7. Screenshots: idle-{damon,running,canvas}-{motion,reduced-motion}-0.2.2-rc.5-{before,after}.png.
+8. npm test and the two Phase A browser tests on 0.2.2-rc.5, 0.2.0-rc.2, 0.2.1-rc.2.
+9. One review-guard round in a separate subagent (small diff: 3 files, no migration, permission, security, SAP write or
+   live deploy). Fix P3/P4, test, local commit.
+## Evidence (Phase B)
+Method: `TMPDIR=~/Library/Caches/<scratch>/tmp PLAYWRIGHT=<Mergen playwright> node test/browser-idle-cpu.mjs <bin> <bin> <bin>`
+on dsh 0.2.2-rc.5 (three runs in one call), 30 s per view. Medians of the three runs, ms of CPU per 30 s idle
+(browser = all Chrome processes / renderer = the page's process), before → after the fix:
+| View | browser before | browser after | renderer before | renderer after |
+| damon, motion | 7053 | 6572 | 3522 | 3398 |
+| damon, reduced motion | 389 | 378 | 267 | 252 |
+| running, motion | 6014 | 5372 | 3348 | 2990 |
+| running, reduced motion | 65 | 73 | 25 | 23 |
+| canvas, motion | 8301 | 7470 | 4120 | 3850 |
+| canvas, reduced motion | 316 | 96 | 215 | 57 |
+- The runs change much (the same view gave 4692–8210 ms after the fix): only the canvas row with reduced motion changed
+  more than the noise. There, per 30 s: SVG line rebuilds 7 → 0, rAF calls 14 → 0, style recalcs 21 → 14.
+- Cause in Composer Plus (verified): StatusCanvas drew its lines with `if (svg.innerHTML !== out) svg.innerHTML = out`,
+  where `out` has `<path …/>`. The browser gives back `<path …></path>`, so the test never matched: each draw of the
+  canvas (every status read, about every 4–5 s) made the SVG again, and the new paths started `cp-cv-flow` again.
+  Reproduced before the fix: the new `linesRedrawn` check failed (2 in 10 s, canvas view). After the fix (the last drawn
+  text and svg in a ref): 0 in all views, three runs.
+- The big cost with motion is not Composer Plus: two dsh StateDot "ongoing" spinners (`_dsh-state-dot-spin`,
+  `_dsh-state-dot-dash`) in the Damon row and in dsh's subagent counter in the chat header run while a task runs. They
+  give about 60 style recalcs and layouts per second (styleCount ≈ 1800 per 30 s in every motion view, 0 with reduced
+  motion). Earlier attribution runs (style rule that pauses CSS animations, 15 s): all paused 60 ms, only the Damon dot
+  1404 ms, only the counter spinner 3750 ms, only cp-cs-run 955 ms (styleCount 79: cheap). These spinners are dsh's own
+  components: not changed here (a product decision for Furkan; a report to dsh).
+- `cp-cv-flow` (stroke-dashoffset, canvas only) still runs while a task runs and the canvas is open: a visible feature,
+  kept.
+- Tether: no such loop (RunningSpinner is a Core Animation layer); the difference is in tether/FEATURES.md, canvas row.
+## Evidence (Phase A)
+- Before the fix: `PLAYWRIGHT=<Mergen playwright> node test/browser-card-stack.mjs <0.2.2-rc.5 bin>` failed with
+  `the sample data did not come: {"items":8,"tasks":[]}` (scripts/demo-card-stack.mjs, seed()).
+- Code: index.js `tools/pre-execute` denies a subagent or subagent_fork call of the Assistant chat whose prompt lacks a
+  SUBAGENT_LINES line. The fake model's prompts ("DEMO-DONE …", "DEMO-RUN …") had none.
+- After the fix: the same command PASS on 0.2.2-rc.5, 0.2.0-rc.2 and 0.2.1-rc.2 (all 12 steps). So the missing lines were
+  the cause on these three versions.
+- The branch: `fallbackBranch('Check the order rules')` gives `feat/check-the-order-rules` (run with node). Branch per chat
+  is on by default (worktrees.json, index.js) and test/browser-subagent-running.mjs types that text in a project folder
+  with no git repository of its own, under TMPDIR. Reproduced: with TMPDIR inside a throwaway repo in
+  ~/Library/Caches/cp-demo-idle-cpu/repro, the test made `feat/check-the-order-rules` and `.worktrees/feat-check-the-order-rules`
+  in that repo. After the fix, the same run left only `main` there. The test still PASS on 0.2.2-rc.5, 0.2.0-rc.2, 0.2.1-rc.2.
+- `npm test` exit 0 after the Phase A changes.
+- Which run made the branch in the main checkout at 08:49:03: the reflog says "Created from HEAD" at aaa13581, and a
+  screenshot of the 0.2.3-alpha.3 Session panel note of this test is in .codex/shots-20261207 with the time 08:49:06,
+  but the TMPDIR of that run is not known.
+- Whether the card stack test passes on dsh 0.2.3-alpha.*: not run in this phase.
+- Phase A done (2026-12-07 11:4x). Last passing commands: `npm test` exit 0;
+  `PLAYWRIGHT=~/Desktop/FurkanPRS/Kodlar/Projeler/test/Mergen/node_modules/playwright node test/browser-card-stack.mjs <bin>`
+  and `… node test/browser-subagent-running.mjs <bin>` PASS on 0.2.2-rc.5, 0.2.0-rc.2, 0.2.1-rc.2.
+- Phase B done (2026-12-07 14:2x): client.js StatusCanvas draws its lines only when they change; test/browser-idle-cpu.mjs
+  (diagnostic); tether/FEATURES.md note. review-guard (separate subagent, one round, small diff): no P0/P1/P2; four P4
+  fixed in the test (Sürüyor opened only when closed, unused `calls` and `background` removed, PROFILE path removed).
+- Last passing commands (after the P4 fixes): `npm test` exit 0;
+  `TMPDIR=~/Library/Caches/<scratch>/tmp IDLE_S=10 PLAYWRIGHT=<Mergen playwright> node test/browser-idle-cpu.mjs <0.2.2-rc.5 bin>`;
+  `… node test/browser-status-canvas.mjs <bin>` on 0.2.2-rc.5, 0.2.0-rc.2, 0.2.1-rc.2. Before the P4 fixes (client.js
+  unchanged since): `… node test/browser-card-stack.mjs <bin>` and `… node test/browser-subagent-running.mjs <bin>` PASS
+  on 0.2.2-rc.5, 0.2.0-rc.2, 0.2.1-rc.2.
+- Open (not approved here): a decision on dsh's StateDot spinners (dsh's own components; a report to dsh), push, merge.
+## Not verified (Phase B)
+- The numbers come from headless Chrome, not from the desktop app (Electron): they show relative cost only.
+- dsh 0.2.3-alpha.3: the idle test's seed fails there (the DEMO-RUN children end as "done"); the cause is not known.
+- dsh before 0.2.2: the idle test cannot keep the tasks running there (seed times out); not measured.
+- The "covered" label of the canvas path.run animations: elementFromPoint at the middle of a curved SVG path can miss it.
+- Whether `steps()` timing would cut the per-frame work of `cp-cv-flow`: a probe outside the repo was refused, not run.

@@ -15,6 +15,7 @@ import { mkdtemp, mkdir, writeFile, symlink, realpath, rm } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { SUBAGENT_LINES } from '../index.js';
 
 const repo = fileURLToPath(new URL('..', import.meta.url));
 export const APPROVAL = "Onaylıyorum (canlı değil): montaj testi dalı main'e alınsın ve servis betiği test servisinde denensin.";
@@ -76,7 +77,10 @@ export async function fakeModel(calls = [], lang = 'tr', { onRequest } = {}) {
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       const send = (delta, finish) => res.write(`data: ${JSON.stringify({ id: 'x', object: 'chat.completion.chunk', created: 1, model: parsed.model, choices: [{ index: 0, delta, finish_reason: finish ?? null }], ...(finish ? { usage: { prompt_tokens: 50, completion_tokens: 10, total_tokens: 60 } } : {}) })}\n\n`);
       const say = (t) => { send({ role: 'assistant', content: t }); send({}, 'stop'); res.end('data: [DONE]\n\n'); };
-      const tools = (list) => { send({ role: 'assistant', tool_calls: list.map(([name, args], index) => ({ index, id: `call_${randomUUID().slice(0, 8)}`, type: 'function', function: { name, arguments: JSON.stringify(args) } })) }); send({}, 'tool_calls'); res.end('data: [DONE]\n\n'); };
+      // A subagent prompt of the Damon chat must end with the fixed lines (index.js SUBAGENT_LINES): the Host refuses it
+      // without them. The child still sees its DEMO-… word first.
+      const lined = (name, args) => (name === 'subagent' || name === 'subagent_fork' ? { ...args, prompt: `${args.prompt}\n\n${SUBAGENT_LINES.join('\n')}` } : args);
+      const tools = (list) => { send({ role: 'assistant', tool_calls: list.map(([name, args], index) => ({ index, id: `call_${randomUUID().slice(0, 8)}`, type: 'function', function: { name, arguments: JSON.stringify(lined(name, args)) } })) }); send({}, 'tool_calls'); res.end('data: [DONE]\n\n'); };
       const all = msgs.map((m) => textOf(m.content)).join('\n');
       if (/session title/i.test(textOf(msgs.at(-1)?.content))) return say('Demo chat');
       if (/You predict the next message|You complete the message that the user is typing|label a coding task|next message that the user will type/.test(all)) return say('');

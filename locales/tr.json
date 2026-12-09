@@ -3671,6 +3671,8 @@
     "feature.windowSize.description": "Masaüstü uygulaması, varsayılan küçük boyutla değil, penceresinin son kullandığınız boyutu ve yeriyle açılır. Yalnız masaüstü uygulamasında.",
     "feature.codexTheme": "Codex koyu tema",
     "feature.codexTheme.description": "Varsayılan olarak kapalı. dsh koyu paletini kullanırken renkler Codex gibi sade, nötr bir koyu temaya geçer: antrasit yüzeyler, kırık beyaz metin ve vurgular, mavi yok. Yerleşim, boyutlar ve metinler aynı kalır. Kapatırsanız dsh’in kendi renkleri geri gelir.",
+    "feature.lightSpinners": "Hafif çalışma simgeleri",
+    "feature.lightSpinners.description": "dsh’nin çalışma simgeleri dönmeye devam eder, ama yayları artık uzayıp kısalmaz. Bir iş çalışırken açık pencere daha az işlemci kullanır.",
     "feature.queueReorder": "Kuyrukta sürükle bırak",
     "feature.queueReorder.description": "Tutamacı sürükleyerek sıradaki mesajların yerini değiştirin.",
     "feature.copyDeeplink": "Oturum bağlantısını kopyala",

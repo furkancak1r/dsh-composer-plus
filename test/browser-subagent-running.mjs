@@ -2,7 +2,8 @@
 // made-up project, headless). The chat starts three subagents: one finishes, two keep running.
 // 1. On (default): dsh's header counter says "2 subagents running" (not the total, 3). A click opens dsh's list: its first
 //    line is "Subagents in total: 3", then dsh's three rows: the two running first, then the finished one (issue #7).
-//    Closed, the line goes.
+//    Closed, the line goes. Light running spinners (dsh before 0.2.3): the arcs of dsh's running spinners are still;
+//    switched off, dsh's own arc animation is back in step with the turn; on again, still.
 // 2. When the two running subagents end, the counter says "0 subagents running".
 // 3. Switched off: dsh's own counter ("3 subagents") is back and its list has no total line and dsh's start order; on
 //    again: running count, and dsh's order with the running subagents first.
@@ -105,6 +106,11 @@ try {
 ${team ? '- id: agent-team\n  config: { defaultEnabled: true }\n' : ''}`);
     const project = join(home, 'projects', 'acme-web'); await mkdir(project, { recursive: true });
     await writeFile(join(project, 'README.md'), '# acme-web\n');
+    // The project is a git repository of its own: Branch per chat (on by default) starts the typed message on a new branch
+    // of the project's repository. Without one, a TMPDIR inside a checkout gave that checkout the branch and worktree
+    // feat/check-the-order-rules (reproduced 2026-12-07); now they stay in this temp home.
+    const gitEnv = { ...process.env, GIT_AUTHOR_NAME: 'demo', GIT_AUTHOR_EMAIL: 'demo@example.com', GIT_COMMITTER_NAME: 'demo', GIT_COMMITTER_EMAIL: 'demo@example.com' };
+    for (const args of [['init', '-q', '-b', 'main'], ['add', '.'], ['commit', '-q', '-m', 'Start acme-web']]) execFileSync('git', args, { cwd: project, env: gitEnv });
     const wid = randomUUID(); const now = new Date().toISOString();
     await mkdir(join(home, 'storages'), { recursive: true });
     await writeFile(join(home, 'storages/workspace.json'), JSON.stringify({ unit: { name: 'workspace', version: 2 },
@@ -189,6 +195,22 @@ ${team ? '- id: agent-team\n  config: { defaultEnabled: true }\n' : ''}`);
       // 1. Two of three run: the header shows 2; the list's first line shows the total 3.
       const shown = await waitText(/^2 subagents running$/, 'the header shows the running subagents');
       assert.ok(await page.locator('[data-composer-plus-subagent-running="2"]').count() === 1, 'our entry drew dsh\'s counter');
+      // Light running spinners (on by default): the arc of each dsh running spinner is still; switched off, dsh's own arc
+      // animation comes back; on again, still. The animation name that each arc's style gives:
+      const arcs = () => page.evaluate(() => [...document.querySelectorAll('svg[data-state="ongoing"] > g > circle:last-child')].map((c) => getComputedStyle(c).animationName));
+      const spinnerSwitch = page.locator('[data-composer-plus-settings]').getByRole('switch', { name: 'Light running spinners', exact: true });
+      const arcsOn = await arcs();
+      assert.ok(arcsOn.length > 0 && arcsOn.every((a) => a === 'none'), `Light running spinners: the arcs are still (${arcsOn})`);
+      await openRow(); await spinnerSwitch.click(); await pause(300);
+      const arcsOff = await arcs();
+      assert.ok(arcsOff.length > 0 && arcsOff.every((a) => /state-dot-dash/.test(a)), `Light running spinners off: dsh's own arc animation (${arcsOff})`);
+      // dsh starts the turn and the arc of each spinner at the same time (one 1.5 s period): off, they are in step again.
+      const starts = await page.evaluate(() => [...document.querySelectorAll('svg[data-state="ongoing"]')].map((s) => s.getAnimations({ subtree: true }).map((a) => a.startTime)));
+      assert.ok(starts.some((t) => t.length === 2) && starts.every((t) => t.every((x) => x === t[0])), `Light running spinners off: the arc and the turn start together (${JSON.stringify(starts)})`);
+      await spinnerSwitch.click(); await pause(300);
+      const arcsAgain = await arcs();
+      assert.ok(arcsAgain.length > 0 && arcsAgain.every((a) => a === 'none'), `Light running spinners on again: the arcs are still (${arcsAgain})`);
+      await closeSettings();
       await counter.click();
       const tree = page.getByRole('tree', { name: 'Subagent sessions' }); await tree.waitFor({ timeout: 10000 });
       await totalLine.waitFor({ timeout: 10000 });
