@@ -1990,6 +1990,8 @@
     "improve.modelChat": "Igual ao modelo do chat",
     "improve.modelGone": "O dsh não lista mais {model}; o modelo do chat é usado.",
     "feature.goalCheck": "Verificação da meta",
+    "feature.goalContinue": "Continuação de meta",
+    "feature.goalContinue.description": "Quando uma rodada de meta termina e a meta ainda está ativa mas não armada, ela é armada novamente na hora para o dsh iniciar a próxima rodada. Nada começa enquanto um turno está em execução, e uma meta pausada, limpa ou concluída é deixada em paz. Rodadas sem novos eventos param após algumas tentativas. Desligado até ser ativado.",
     "feature.goalCheck.description": "Quando o agente marca uma /goal como concluída em uma rodada automática, a meta só é fechada depois de duas verificações: o comando de teste do projeto (encontrado em package.json, Makefile, Cargo.toml, go.mod ou pytest; não é executado de novo quando o passo mais recente do próprio agente foi uma execução bem-sucedida dele) e uma chamada independente ao modelo que lê a meta, o chat e o git status. Se uma verificação falhar, a meta continua ativa e o agente lê o motivo. Uma linha abaixo da meta mostra o resultado; ali você pode definir o seu próprio comando de teste e um orçamento de tempo ou de tokens. Uma chamada ao modelo por conclusão. A verificação independente responde com uma tabela de evidências: cada parte da meta fica verificada, incorreta ou não resolvida, com a evidência e a correção. Um orçamento de tokens também conta os subagentes do chat.",
     "goalCheck.label": "Verificação da meta",
     "goalCheck.test": "Teste: {command}",

@@ -1990,6 +1990,8 @@
     "improve.modelChat": "Sama dengan model obrolan",
     "improve.modelGone": "dsh tidak lagi menampilkan {model}; model obrolan dipakai.",
     "feature.goalCheck": "Pemeriksaan tujuan",
+    "feature.goalContinue": "Lanjutan tujuan",
+    "feature.goalContinue.description": "Ketika ronde tujuan berakhir dan tujuan masih aktif tetapi tidak dipersenjatai, tujuan dipersenjatai lagi segera agar dsh memulai ronde berikutnya. Tidak ada yang dimulai saat giliran berjalan, dan tujuan yang dijeda, dihapus, atau selesai dibiarkan saja. Ronde tanpa peristiwa baru berhenti setelah beberapa percobaan. Mati sampai diaktifkan.",
     "feature.goalCheck.description": "Saat agen menandai /goal sebagai selesai dalam putaran otomatis, tujuan baru ditutup setelah dua pemeriksaan: perintah pengujian proyek (ditemukan di package.json, Makefile, Cargo.toml, go.mod, atau pytest; tidak dijalankan lagi jika langkah terbaru agen sendiri adalah menjalankan pengujian itu dengan hasil lulus) dan satu panggilan model independen yang membaca tujuan, obrolan, dan git status. Jika satu pemeriksaan gagal, tujuan tetap aktif dan agen membaca alasannya. Satu baris di bawah tujuan menampilkan hasilnya; di sana Anda dapat mengatur perintah pengujian sendiri dan anggaran waktu atau token. Satu panggilan model per penyelesaian. Pemeriksaan independen menjawab dengan tabel bukti: setiap bagian tujuan ditandai terverifikasi, salah, atau belum terselesaikan, beserta bukti dan perbaikannya. Anggaran token juga menghitung subagen obrolan.",
     "goalCheck.label": "Pemeriksaan tujuan",
     "goalCheck.test": "Pengujian: {command}",

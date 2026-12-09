@@ -3729,6 +3729,8 @@
     "improve.modelChat": "Sohbetin modeliyle aynı",
     "improve.modelGone": "dsh artık {model} modelini listelemiyor; sohbetin modeli kullanılır.",
     "feature.goalCheck": "Hedef kontrolü",
+    "feature.goalContinue": "Hedef devamı",
+    "feature.goalContinue.description": "Bir hedef turu bittiğinde hedef hâlâ etkin ama silahlı değilse, hedef hemen yeniden silahlı hâle getirilir ve dsh bir sonraki turu başlatır. Tur çalışırken hiçbir şey başlamaz; duraklatılan, temizlenen veya tamamlanan hedefe dokunulmaz. Yeni olay üretmeyen turlar birkaç denemeden sonra durur. Açılana kadar kapalıdır.",
     "feature.goalCheck.description": "Ajan otomatik bir turda bir /goal hedefini tamamlandı olarak işaretlediğinde hedef yalnızca iki kontrolden sonra kapanır: projenin test komutu (package.json, Makefile, Cargo.toml, go.mod veya pytest içinde bulunur; ajanın kendi en yeni adımı bu testin başarılı bir çalıştırmasıysa yeniden çalışmaz) ve hedefi, sohbeti ve git status çıktısını okuyan bağımsız bir model çağrısı. Bir kontrol başarısız olursa hedef etkin kalır ve ajan nedenini okur. Hedefin altındaki bir satır sonucu gösterir; orada kendi test komutunuzu ve bir süre ya da token bütçesi belirleyebilirsiniz. Her tamamlama için bir model çağrısı yapar. Bağımsız kontrol bir kanıt tablosuyla yanıt verir: hedefin her bölümü, kanıtı ve düzeltmesiyle birlikte doğrulandı, yanlış veya çözülmedi olarak işaretlenir. Token bütçesi, sohbetin alt ajanlarını da sayar.",
     "goalCheck.label": "Hedef kontrolü",
     "goalCheck.test": "Test: {command}",

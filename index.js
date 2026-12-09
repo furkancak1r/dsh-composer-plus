@@ -26,7 +26,7 @@
 import { closeSync, constants, existsSync, fstatSync, lstatSync, openSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { appendFile, chmod, copyFile, cp, lstat, mkdir, mkdtemp, open, readdir, readFile, readlink, realpath, rename, rm, rmdir, stat, symlink, unlink, writeFile } from 'node:fs/promises';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { homedir, platform as osPlatform, release as osRelease, tmpdir, userInfo } from 'node:os';
+import { cpus, homedir, loadavg, platform as osPlatform, release as osRelease, tmpdir, userInfo } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { createGateway, createRelay, macName, normFp, parseComputerLink } from './tether/gateway/server.mjs';
 import { request as httpsRequest } from 'node:https';
@@ -68,6 +68,7 @@ export const WORKTREES_SWEEP_MS = 30000;
 export const DEFAULT_WORKSPACE_PATH = '/api/composer-plus.default-workspace';
 export const NEW_SESSION_WORKSPACE_PATH = '/api/composer-plus.new-session-workspace';
 export const GOAL_CHECK_PATH = '/api/composer-plus.goal-check';
+export const GOAL_CONTINUE_PATH = '/api/composer-plus.goal-continue';
 export const SEND_FIRST_PATH = '/api/composer-plus.send-first';
 export const MEMORY_PATH = '/api/composer-plus.memory';
 export const MEMORY_EDIT_PATH = '/api/composer-plus.memory-edit';
@@ -88,7 +89,7 @@ export const TURKISH_SKILL_PATH = '/api/composer-plus.turkish-skill';
 export const UNREAD_MAX = 1000;
 /** Feature screenshots shipped in assets/features/<id>.webp; only these ids are served (no path input). */
 export const SHOTS = ['codexTheme', 'changesPanel', 'featureIdeas', 'projectStatus', 'recentProjects', 'collapseProjects', 'statusOrder', 'notifications', 'idleSwitch', 'nextWaiting', 'optionPicks', 'approveButton', 'allowForChat', 'rejectNote', 'secretInput', 'quoteReply', 'previewQuote', 'sideChat', 'diffComments', 'continueButton', 'resumeAfterRestart', 'outageResume', 'inputHistory', 'planToggle', 'keepFocus', 'longPaste', 'questionFit', 'headerFit', 'subagentRunning', 'windowSize',
-  'queueReorder', 'mobileConnect', 'remoteComputers', 'copyDeeplink', 'copyProjectPath', 'projectPicker', 'nextPrediction', 'typingCompletion', 'promptImprove', 'exportMarkdown', 'language', 'autoUpdate', 'featureFilter', 'categoryFilter', 'contentSearch', 'turnRollback', 'deleteChat', 'projectName', 'markProjectRead', 'queueEdit', 'copyMessageLink', 'findInChat', 'sessionBranch', 'worktreeChats', 'branchTree', 'defaultWorkspace', 'goalCheck', 'projectMemory',
+  'queueReorder', 'mobileConnect', 'remoteComputers', 'copyDeeplink', 'copyProjectPath', 'projectPicker', 'nextPrediction', 'typingCompletion', 'promptImprove', 'exportMarkdown', 'language', 'autoUpdate', 'featureFilter', 'categoryFilter', 'contentSearch', 'turnRollback', 'deleteChat', 'projectName', 'markProjectRead', 'queueEdit', 'copyMessageLink', 'findInChat', 'sessionBranch', 'worktreeChats', 'branchTree', 'defaultWorkspace', 'goalCheck', 'goalContinue', 'projectMemory',
   'backup', 'autoBackup', 'sessionDoctor', 'rescueConsole', 'stopSendFirst', 'protectedFiles', 'blockedCommands', 'handoffChat', 'contextBreakdown', 'taskBoard', 'pdos', 'assistant', 'assistantApart', 'assistantChatView', 'assistantCallouts', 'assistantFree', 'assistantNotify', 'assistantTodos', 'assistantReplyCards', 'plannedSteps', 'advisor', 'turkishSkill', 'untangleCodebase', 'memoryHistory', 'memoryExport', 'memorySource', 'memoryCopy', 'memoryStale', 'memoryPerChat', 'memorySuggest', 'issueReport'];
 const PACKAGE = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
 const NPM_NAME = 'dsh-composer-plus';
@@ -2615,6 +2616,7 @@ export function apply(ctx, config) {
   installPredict(ctx, home);
   installComplete(ctx, home);
   installGoalCheck(ctx, home);
+  installGoalContinue(ctx, home);
   installExport(ctx);
   installWorktrees(ctx, home);
   installBranchTree(ctx, home);
@@ -4775,6 +4777,103 @@ export function chatTranscript(events, max = EXPORT_MAX) {
 
 /** Export as Markdown: `GET ?sessionId` answers `{ project, messages, truncated }` from the chat's own log. Read-only; it
  * reads no project file. The browser makes the Markdown and copies or saves it. */
+
+export const GOAL_CONTINUE_MAX = 500; // chats kept in goal-continue.json, newest change first
+export const GOAL_CONTINUE_STUCK_MAX = 3; // resumes with no new events before this feature stops trying
+
+/** Saved settings for goal continuation: `{on, sessions: {[sessionId]: {rounds, lastSeq, stuck, at}}}`.
+ * Off unless saved on (the feature starts model turns without a click). */
+export const goalContinueStore = (file) => settingsStore(file, (v) => ({
+  on: v?.on === true,
+  sessions: plainObject(v?.sessions) ? Object.fromEntries(Object.entries(v.sessions).filter(([id, e]) => isText(id) && plainObject(e))) : {},
+}));
+const trimGoalContinueEntries = (sessions) => {
+  const entries = Object.entries(sessions);
+  return entries.length <= GOAL_CONTINUE_MAX ? sessions : Object.fromEntries(entries.sort((a, b) => (b[1].at ?? 0) - (a[1].at ?? 0)).slice(0, GOAL_CONTINUE_MAX));
+};
+
+/** Event-based goal continuation: at each idle edge of a top-level chat whose goal is active but not armed,
+ * re-arm the goal (dsh's goal driver then starts the next round itself - no timer, no parallel turn: the resume
+ * only fires from the idle edge, once per idle edge, and never while a turn runs). Guards: stuck rounds (no new
+ * events after a resume) stop after GOAL_CONTINUE_STUCK_MAX tries; a loaded machine delays one retry by 30 s.
+ * A paused/cleared/completed goal is left alone (the user's /goal commands decide). */
+export function installGoalContinue(ctx, home, file = join(home, 'storages', 'dsh-composer-plus', 'goal-continue.json')) {
+  const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
+  const store = goalContinueStore(file);
+  const inFlight = new Set();
+  const timers = new Map();
+  ctx.effect?.(() => () => { for (const t of timers.values()) clearTimeout(t); timers.clear(); }, 'dsh-composer-plus: goal continue');
+  const save = (id, mutate) => store.change((s) => {
+    const sessions = { ...s.sessions };
+    const next = mutate(sessions[id]);
+    if (next === undefined) delete sessions[id]; else sessions[id] = { ...next, at: Date.now() };
+    return { ...s, sessions: trimGoalContinueEntries(sessions) };
+  });
+  const rootSession = (agent) => agent?.session !== undefined && agent.session.header?.origin !== 'subagent';
+  const busy = () => { try { return loadavg()[0] > Math.max(1, cpus().length) * 2.5; } catch { return false; } };
+  const resumeRound = async (agent) => {
+    const id = agent.id;
+    if (inFlight.has(id)) return;
+    const settings = await store.read();
+    if (!settings.on) return;
+    const goals = get('goals');
+    const goal = goals?.get?.(agent);
+    if (goal?.phase !== 'active' || goal.activation === 'armed') return;
+    const events = agent.session.snapshotEvents?.() ?? [];
+    const seq = events.at(-1)?.seq ?? -1;
+    const entry = settings.sessions[id];
+    const stuck = entry?.lastSeq === seq ? (entry.stuck ?? 0) + 1 : 0;
+    if (stuck >= GOAL_CONTINUE_STUCK_MAX) {
+      await save(id, (e) => ({ ...e, stuck })).catch(() => {});
+      ctx.logger?.warn?.(`dsh-composer-plus: goal continue stopped for ${id}: ${stuck} resumes without new events`);
+      return;
+    }
+    if (busy()) {
+      if (!timers.has(id)) {
+        const t = setTimeout(() => { timers.delete(id); resumeRound(agent).catch(() => {}); }, 30000);
+        t.unref?.();
+        timers.set(id, t);
+      }
+      return;
+    }
+    inFlight.add(id);
+    try {
+      goals.resume(agent, { id: goal.id, revision: goal.revision });
+      await save(id, (e) => ({ rounds: (e?.rounds ?? 0) + 1, lastSeq: seq, stuck }));
+    } catch (error) {
+      await save(id, (e) => ({ ...e, stuck: stuck + 1 })).catch(() => {});
+      ctx.logger?.warn?.(`dsh-composer-plus: goal continue resume failed: ${error?.message ?? error}`);
+    } finally {
+      inFlight.delete(id);
+    }
+  };
+  ctx.on('agent/status', ({ agent, status }) => {
+    if (status === 'idle' && rootSession(agent)) resumeRound(agent).catch((error) => ctx.logger?.warn?.(`dsh-composer-plus: goal continue: ${error?.message ?? error}`));
+  });
+  ctx.connection.fetch.register({
+    path: GOAL_CONTINUE_PATH, methods: ['GET', 'POST'], requestBody: 'buffered',
+    fetch: async (request) => {
+      try {
+        if (request.method === 'GET') {
+          const { sessions: _, ...settings } = await store.read();
+          return json(settings);
+        }
+        let body;
+        try { body = await request.json(); } catch { return json({ error: 'bad request' }, 400); }
+        if (!plainObject(body)) return json({ error: 'bad request' }, 400);
+        const keys = Object.keys(body).sort().join(',');
+        if (keys === 'on' && typeof body.on === 'boolean') {
+          const { sessions: _, ...settings } = await store.change((s) => ({ ...s, on: body.on }));
+          return json(settings);
+        }
+        return json({ error: 'bad request' }, 400);
+      } catch (error) {
+        return json({ error: String(error?.message ?? error) }, 500);
+      }
+    },
+  });
+}
+
 function installExport(ctx) {
   ctx.connection.fetch.register({
     path: EXPORT_PATH, methods: ['GET'], requestBody: 'buffered',
