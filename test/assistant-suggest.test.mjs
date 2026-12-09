@@ -182,6 +182,10 @@ try {
   assert.deepEqual(r.body.suggest, { at: NOW + 60000, items: [
     { project: 'Promes', title: 'E2E testlerini CI\'a al', text: 'Testler her push\'ta koşsun.', why: 'Elle koşmak unutuluyor.', source: 'Hafıza: promes.md' },
     { title: 'Ortak log görüntüleyici', text: 'Sunucu loglarını tek sayfada göster.', why: 'Her sorunda üç sunucuya bağlanıyorsun.', source: 'sohbet', unverified: true }] });
+  // The cards are saved to disk like summaries, so a dsh restart does not lose them.
+  const savedSug = JSON.parse(readFileSync(join(home, 'storages', 'dsh-composer-plus', 'assistant-suggestions.json'), 'utf8'));
+  assert.deepEqual(savedSug.chats['s-a'].items.map((i) => i.title), ['E2E testlerini CI\'a al', 'Ortak log görüntüleyici'], 'cards are saved to disk');
+  assert.equal(savedSug.chats['s-a'].at, NOW + 60000, 'saved with their time');
   // Another chat gets no suggestions.
   assert.equal((await fetchRoute(undefined, '?sessionId=s-web')).body.suggest, undefined);
 

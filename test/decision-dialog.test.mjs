@@ -26,7 +26,7 @@ let mod; globalThis.window = { __ModuleLoader__: { load: (m) => { mod = m; } } }
 const ANCHOR = '/** Feature switches, in Settings order.';
 const src = read('client.js');
 assert.ok(src.includes(ANCHOR));
-eval(src.replace(ANCHOR, `globalThis.__dc = { decisionQueue, isDecision, decisionOption, DecisionDialog, DecidePeek, canPeek, decideSeen, createOptionPicks, DECIDE_CSS, DECIDE_PEEK_QUIET_MS, suggestionMessage, suggestBlocked };\n    ${ANCHOR}`));
+eval(src.replace(ANCHOR, `globalThis.__dc = { decisionQueue, isDecision, decisionOption, DecisionDialog, DecidePeek, canPeek, decideSeen, createOptionPicks, SuggestionsDialog, DECIDE_CSS, DECIDE_PEEK_QUIET_MS, suggestionMessage, suggestBlocked };\n    ${ANCHOR}`));
 
 // A hook runtime: state, refs and layout effects (with deps) by call order.
 let hooks = []; let hi = 0; let pending = [];
@@ -424,7 +424,7 @@ for (const h of hooks) h?.off?.(); assert.equal(dialog.open, false); assert.equa
 // 2026-12-03 ("pop-up içinde yer almasın"): the ask button is in the status panel under the Kararlar button
 // (test/assistant-todos-client.test.mjs), never in the dialog.
 {
-  const { suggestionMessage, suggestBlocked } = globalThis.__dc;
+  const { suggestionMessage, suggestBlocked, SuggestionsDialog } = globalThis.__dc;
   assert.equal(suggestionMessage({ title: 'Ortak test verisi', text: 'Testler aynı veriyi kullansın.' }, t), 'Öneri: Ortak test verisi — Testler aynı veriyi kullansın.');
   for (const bad of [{ title: 'Onaylıyorum: canlıya al', text: 'x' }, { title: 'x', text: 'ONAYLIYORUM' }, { title: 'CANLI DEPLOY PROMES abc1234 ŞİMDİ', text: 'x' },
     { title: 'Karar: rapor', text: 'x' }, { title: 'x', text: 'Bir.\nKarar: rapor → uzun' }, { title: 'x', text: 'y', why: 'İzin veriyorum' }, { title: 'x', text: 'y', source: 'Onay\u200Blıyorum' },
@@ -437,14 +437,14 @@ for (const h of hooks) h?.off?.(); assert.equal(dialog.open, false); assert.equa
   hooks = []; decide = { answered: new Map(), drafts: new Map(), later: [], error: null, suggested: new Set() };
   let sg = null; let sgAsk = null;
   const d5 = { ...dialog, open: true, addEventListener() {}, removeEventListener() {} };
-  const draw = () => { hi = 0; pending = []; tree = DecisionDialog({ sessionId: 's-s', notes: [], decide, setDecide, picks, remove, t, lang: 'tr', onClose: () => {}, suggest: sg, sgAsk }); tree.p.ref.current = d5; for (const f of pending) f(); return tree; };
+  const draw = () => { hi = 0; pending = []; tree = SuggestionsDialog({ sessionId: 's-s', suggest: sg, sgAsk, decide, setDecide, picks, t, lang: 'tr', onClose: () => {} }); tree.p.ref.current = d5; for (const f of pending) f(); return tree; };
   // No ask button and no "Öneri getir" text in the dialog, in any state.
   const noAsk = (what) => {
     assert.equal(btn('suggest'), undefined, `${what}: no Get suggestions button in the dialog`);
     assert.doesNotMatch(text(tree), /öneri getir/i, `${what}: the dialog does not say "Öneri getir" or "Yeni öneri getir"`);
   };
   draw();
-  assert.ok(find(tree, (n) => n.p?.className === 'cp-dc-empty').length === 1, 'nothing waits: "Hepsi bitti"');
+  assert.equal(find(tree, (n) => n.p?.['data-suggestion'] !== undefined).length, 0, 'nothing asked: no cards in the window');
   noAsk('nothing asked'); assert.equal(find(tree, (n) => n.p?.['data-dc-suggest'] !== undefined).length, 0, 'nothing asked, no card: no suggestions part');
   sgAsk = { state: 'waiting', asked: 1 }; draw(); noAsk('waiting');
   assert.match(text(find(tree, (n) => n.p?.['data-dc-suggest-state'] === 'loading')[0]), /Damon öneri hazırlıyor/, 'the loading line');
@@ -468,14 +468,14 @@ for (const h of hooks) h?.off?.(); assert.equal(dialog.open, false); assert.equa
   const n5 = sent.length; clock += 1000; cards5()[0].p.onClick(); await flush(); assert.equal(sent.length, n5, 'a sent card does not send again');
   // A failed send: the card can be sent again, and the reason shows.
   failSend = 'the chat is closed'; clock += 1000; cards5()[1].p.onClick(); await flush(); draw(); failSend = null;
-  assert.equal(cards5()[1].p['aria-disabled'], false, 'a failed send: the card can go again'); assert.equal(decide.error, 'Gönderilemedi: the chat is closed');
+  assert.equal(cards5()[1].p['aria-disabled'], false, 'a failed send: the card can go again'); assert.match(text(find(tree, (n) => n.p?.role === 'alert')[0]), /Gönderilemedi: the chat is closed/, 'a failed send shows its reason in the window');
   assert.ok(sent.slice(saved[2]).every(([, m]) => /^Öneri: /.test(m)), 'every sent text is a suggestion');
   // With a decision on screen, the suggestion cards come after the card area; still no ask button.
   {
     hooks = []; hi = 0; pending = [];
-    const withCard = DecisionDialog({ sessionId: 's-s', notes: [{ id: 'q1', text: 'Karar ver: x', options: ['A', 'B'] }], decide, setDecide, picks, remove, t, lang: 'tr', onClose: () => {}, suggest: sg, sgAsk });
-    const order = find(withCard, (n) => n.p?.['data-decision'] !== undefined || n.p?.['data-dc-suggest'] !== undefined).map((n) => (n.p['data-decision'] !== undefined ? 'card' : 'suggestions'));
-    assert.deepEqual(order, ['card', 'suggestions'], 'the suggestion cards are under the decision card');
+    const withCard = DecisionDialog({ sessionId: 's-s', notes: [{ id: 'q1', text: 'Karar ver: x', options: ['A', 'B'] }], decide, setDecide, picks, remove, t, lang: 'tr', onClose: () => {} });
+    assert.equal(find(withCard, (n) => n.p?.['data-decision'] !== undefined).length, 1, 'the decision card still shows');
+    assert.equal(find(withCard, (n) => n.p?.['data-suggestion'] !== undefined || n.p?.['data-dc-suggest-state'] !== undefined).length, 0, 'no suggestions part in the Kararlar dialog any more (their own window)');
     assert.equal(find(withCard, (n) => n.t === 'button' && n.p['data-dc'] === 'suggest').length, 0, 'no ask button with a decision on screen');
   }
   [hooks, decide] = saved;

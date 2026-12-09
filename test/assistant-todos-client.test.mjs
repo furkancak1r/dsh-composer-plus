@@ -623,7 +623,7 @@ const groupBtn = (tr, g) => find(tr, (n) => n.t === 'button' && n.p['data-group'
     // The dialog: no ask button, the same cards.
     decideBtn(tr).p.onClick(); tr = panel();
     const dlg = dialogOf(tr); assert.equal(dlg.p.askSuggest, undefined, 'the dialog gets no ask handler');
-    assert.equal(dlg.p.sgAsk.state, 'waiting', 'the dialog still gets the request state (its waiting line)');
+    assert.equal(dlg.p.sgAsk, undefined, 'the Kararlar dialog no longer gets the suggestion request'); assert.equal(dlg.p.suggest, undefined, 'nor the cards (their own window)');
     dlg.p.onClose(); await new Promise((r) => setTimeout(r, 5));
     // The cards come: the button asks for new ones; the cards go to the dialog.
     suggestCards = { at: sgAskedAt + 1, items: [{ title: 'Ortak test verisi', text: 'Testler aynı veriyi kullansın.', why: 'Tekrar var.', source: 'sohbet' }] }; sgAskedAt = null;
@@ -632,9 +632,14 @@ const groupBtn = (tr, g) => find(tr, (n) => n.t === 'button' && n.p['data-group'
     assert.equal(find(tr, (n) => n.p?.['data-suggest-state'] === 'loading').length, 0, 'no waiting line');
     // Review 1: the end of the wait is not silent (the dialog is closed): the live line says when the cards were written.
     assert.match(text(find(tr, (n) => n.p?.['data-suggest-state'] === 'done')[0]), /^suggest\.when:\{"when":"/, 'the cards came: the live line says so');
-    decideBtn(tr).p.onClick(); tr = panel(); assert.deepEqual(dialogOf(tr).p.suggest, suggestCards, 'the cards go to the dialog');
-    dialogOf(tr).p.onClose(); await new Promise((r) => setTimeout(r, 5));
+    assert.equal(find(tr, (n) => n.p?.['data-suggest-count'] !== undefined)[0]?.c[0], '1', 'unseen cards: the badge counts them');
+    b.p.onClick(); await tick(); tr = panel();
+    const sgDlg = () => find(tr, (n) => n.t?.name === 'SuggestionsDialog')[0];
+    assert.deepEqual(sgDlg().p.suggest, suggestCards, 'with cards: the button opens their own window');
+    assert.equal(find(tr, (n) => n.p?.['data-suggest-count'] !== undefined).length, 0, 'opened: the badge clears');
+    sgDlg().p.onClose(); await new Promise((r) => setTimeout(r, 5)); tr = panel();
     // A refused request: the reason under the button.
+    suggestCards = undefined; sgAskedAt = null; await panelProps.store.load('s-assistant'); tr = panel();
     sgFail = 'the assistant chat is not available'; sgBtn(panel()).p.onClick(); await tick(); sgFail = null; tr = panel();
     assert.equal(text(find(tr, (n) => n.p?.['data-suggest-state'] === 'error')[0]), 'suggest.failed:{"error":"the assistant chat is not available"}', 'a refused request says why');
     assert.equal(doneLine(tr).length, 0, 'an error: no "came" line');
