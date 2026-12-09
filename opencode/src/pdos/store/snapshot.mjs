@@ -23,6 +23,7 @@ export function emptyState() {
     featureLater: {},
     goals: {},
     specs: {},
+    deployments: {},
     executions: {},
     operations: {},
   };
@@ -64,6 +65,7 @@ export function applyEvent(state, event) {
   if (!state.featureLater) state.featureLater = {}; // additive: same for feature-idea later lists
   if (!state.goals) state.goals = {}; // additive: same for goals
   if (!state.specs) state.specs = {}; // additive: same for specs
+  if (!state.deployments) state.deployments = {}; // additive: same for deployments
   state.lastEventId = event.id;
   state.lastSeq = Math.max(state.lastSeq ?? 0, event.seq ?? 0);
   state.rev += 1;
@@ -165,6 +167,9 @@ export function applyEvent(state, event) {
       break;
     case 'spec.upsert':
       put(state.specs, p.spec.id, p.spec);
+      break;
+    case 'deployment.upsert':
+      put(state.deployments, p.deployment.id, p.deployment);
       break;
     case 'execution.started':
       put(state.executions, p.execution.id, p.execution);

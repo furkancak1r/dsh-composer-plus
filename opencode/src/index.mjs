@@ -211,6 +211,17 @@ const PLAN_STEP = {
   required: ['id', 'after', 'when', 'tool', 'arguments'],
   additionalProperties: false,
 };
+const FINDING_ITEM = {
+  type: 'object',
+  properties: {
+    kind: { type: 'string' },
+    severity: { type: 'string' },
+    title: { type: 'string' },
+    detail: { type: 'string' },
+  },
+  required: ['kind', 'severity', 'title', 'detail'],
+  additionalProperties: false,
+};
 const ATTENTION_ITEM = {
   type: 'object',
   properties: {
@@ -244,6 +255,21 @@ const MEMORY_ITEM = {
 // structurally identical copy; test/opencode-pdos.test.mjs fails when they drift). A plain
 // object token works: the host registers and calls by its id and method schemas, as verified
 // live against OpenCode 2.4.6 (`ctx.rpc.register` + `ctx.client.rpc(...).list(...)`).
+const DEPLOYMENT_ITEM = {
+  type: 'object',
+  properties: {
+    id: { type: 'string' },
+    projectId: { type: 'string' },
+    environment: { type: 'string' },
+    ref: { type: ['string', 'null'] },
+    status: { type: 'string' },
+    url: { type: ['string', 'null'] },
+    createdAt: { type: 'number' },
+    updatedAt: { type: 'number' },
+  },
+  required: ['id', 'projectId', 'environment', 'ref', 'status', 'url', 'createdAt', 'updatedAt'],
+  additionalProperties: false,
+};
 const SPEC_ITEM = {
   type: 'object',
   properties: {
@@ -439,6 +465,35 @@ export const PDOS_RPC = {
         additionalProperties: false,
       },
     },
+    memoryHistory: {
+      input: { type: 'object', properties: { memoryId: { type: 'string' } }, required: ['memoryId'], additionalProperties: false },
+      output: {
+        type: 'object',
+        properties: {
+          memoryId: { type: 'string' },
+          entries: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                type: { type: 'string' },
+                at: { type: 'number' },
+                scope: { type: ['string', 'null'] },
+                text: { type: ['string', 'null'] },
+              },
+              required: ['type', 'at', 'scope', 'text'],
+              additionalProperties: false,
+            },
+          },
+        },
+        required: ['memoryId', 'entries'],
+        additionalProperties: false,
+      },
+    },
+    memoryExport: {
+      input: { type: 'object', additionalProperties: false },
+      output: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'], additionalProperties: false },
+    },
     memoryList: {
       input: { type: 'object', properties: { scope: { type: 'string' } }, additionalProperties: false },
       output: {
@@ -605,6 +660,112 @@ export const PDOS_RPC = {
         additionalProperties: false,
       },
       output: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'], additionalProperties: false },
+    },
+    deploymentRun: {
+      input: {
+        type: 'object',
+        properties: {
+          projectId: { type: 'string' },
+          environment: { type: 'string' },
+          ref: { type: 'string' },
+        },
+        required: ['projectId', 'environment'],
+        additionalProperties: false,
+      },
+      output: {
+        type: 'object',
+        properties: {
+          deploymentId: { type: 'string' },
+          ok: { type: 'boolean' },
+          outputTail: { type: 'string' },
+        },
+        required: ['deploymentId', 'ok', 'outputTail'],
+        additionalProperties: false,
+      },
+    },
+    deploymentsList: {
+      input: { type: 'object', properties: { projectId: { type: 'string' } }, additionalProperties: false },
+      output: {
+        type: 'object',
+        properties: {
+          rev: { type: 'number' },
+          deployments: { type: 'array', items: DEPLOYMENT_ITEM },
+        },
+        required: ['rev', 'deployments'],
+        additionalProperties: false,
+      },
+    },
+    deploymentUpsert: {
+      input: {
+        type: 'object',
+        properties: {
+          projectId: { type: 'string' },
+          environment: { type: 'string' },
+          ref: { type: 'string' },
+          status: { type: 'string' },
+          url: { type: 'string' },
+        },
+        required: ['projectId', 'environment'],
+        additionalProperties: false,
+      },
+      output: { type: 'object', properties: { deploymentId: { type: 'string' } }, required: ['deploymentId'], additionalProperties: false },
+    },
+    rescueBundle: {
+      input: { type: 'object', properties: { directory: { type: 'string' } }, additionalProperties: false },
+      output: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'], additionalProperties: false },
+    },
+    ciStatus: {
+      input: { type: 'object', properties: { directory: { type: 'string' } }, additionalProperties: false },
+      output: {
+        type: 'object',
+        properties: {
+          directory: { type: 'string' },
+          available: { type: 'boolean' },
+          reason: { type: ['string', 'null'] },
+          runs: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                name: { type: 'string' },
+                status: { type: 'string' },
+                conclusion: { type: 'string' },
+                url: { type: 'string' },
+                createdAt: { type: 'string' },
+              },
+              required: ['name', 'status', 'conclusion', 'url', 'createdAt'],
+              additionalProperties: false,
+            },
+          },
+        },
+        required: ['directory', 'available', 'reason', 'runs'],
+        additionalProperties: false,
+      },
+    },
+    maintenanceScan: {
+      input: { type: 'object', properties: { directory: { type: 'string' } }, additionalProperties: false },
+      output: {
+        type: 'object',
+        properties: {
+          directory: { type: 'string' },
+          findings: { type: 'array', items: FINDING_ITEM },
+        },
+        required: ['directory', 'findings'],
+        additionalProperties: false,
+      },
+    },
+    maintenanceTasks: {
+      input: { type: 'object', properties: { directory: { type: 'string' } }, additionalProperties: false },
+      output: {
+        type: 'object',
+        properties: {
+          created: { type: 'array', items: { type: 'string' } },
+          skipped: { type: 'array', items: { type: 'string' } },
+          findings: { type: 'array', items: FINDING_ITEM },
+        },
+        required: ['created', 'skipped', 'findings'],
+        additionalProperties: false,
+      },
     },
     mergeReadiness: {
       input: { type: 'object', properties: { directory: { type: 'string' }, sessionId: { type: 'string' } }, additionalProperties: false },
@@ -815,11 +976,12 @@ export const PDOS_RPC = {
           executions: { type: 'number' },
           snapshotOk: { type: 'boolean' },
           attention: { type: 'number' },
+          staleMemories: { type: 'number' },
           expiredLeases: { type: 'number' },
           instanceId: { type: 'string' },
           platform: { type: 'string' },
         },
-        required: ['rev', 'tasks', 'projects', 'ideas', 'memories', 'executions', 'snapshotOk', 'attention', 'expiredLeases', 'instanceId', 'platform'],
+        required: ['rev', 'tasks', 'projects', 'ideas', 'memories', 'executions', 'snapshotOk', 'attention', 'staleMemories', 'expiredLeases', 'instanceId', 'platform'],
         additionalProperties: false,
       },
     },
@@ -1075,6 +1237,7 @@ export default {
       const now = Date.now();
       const expiredLeases = Object.values(state.executions ?? {})
         .filter((entry) => !entry.endedAt && !(entry.lease?.expiresAt > now)).length;
+      const staleMemories = Object.values(state.memories ?? {}).filter((m) => typeof m.staleAt === 'number' && m.staleAt <= now).length;
       return {
         rev: state.rev,
         tasks: Object.keys(state.tasks).length,
@@ -1084,6 +1247,7 @@ export default {
         executions: Object.keys(state.executions ?? {}).length,
         snapshotOk,
         attention: attentionQueue(state, now).attention.length,
+        staleMemories,
         expiredLeases,
         instanceId,
         platform: 'opencode',
@@ -1133,6 +1297,174 @@ export default {
       } catch { /* gh missing, no PR, or no auth: ci stays unavailable with its reason */ }
       return { directory: dir, available: true, reason: null, branch, changedFiles: lines.length, files, ahead, behind, lastCommit, ci };
     };
+    // CI status (Phase 6 adapter, read-only): recent GitHub Actions runs for the directory's
+    // repo via the gh CLI. Any failure (no gh, no auth, no remote) degrades to unavailable.
+    const ciStatusOf = (directory) => {
+      const dir = typeof directory === 'string' && directory ? directory : locationDir;
+      if (!dir) return { directory: '', available: false, reason: 'no directory', runs: [] };
+      try {
+        const raw = execFileSync('gh', ['run', 'list', '--json', 'name,status,conclusion,url,createdAt', '--limit', '10'], { cwd: dir, timeout: 15000, encoding: 'utf8' });
+        const parsed = JSON.parse(raw);
+        if (!Array.isArray(parsed)) throw new Error('unexpected gh output');
+        return {
+          directory: dir,
+          available: true,
+          reason: null,
+          runs: parsed.slice(0, 10).map((run) => ({
+            name: typeof run?.name === 'string' ? run.name : '',
+            status: typeof run?.status === 'string' ? run.status : '',
+            conclusion: typeof run?.conclusion === 'string' ? run.conclusion : '',
+            url: typeof run?.url === 'string' ? run.url : '',
+            createdAt: typeof run?.createdAt === 'string' ? run.createdAt : '',
+          })),
+        };
+      } catch {
+        return { directory: dir, available: false, reason: 'gh unavailable', runs: [] };
+      }
+    };
+    // Maintenance scan (read-only): git dirt/behind, outdated npm deps, TODO debt and a
+    // missing README - findings only; creating tasks from them is a separate opt-in call.
+    const maintenanceScanOf = (directory) => {
+      const dir = typeof directory === 'string' && directory ? directory : locationDir;
+      const findings = [];
+      if (!dir) return { directory: '', findings };
+      const readiness = mergeReadinessOf(dir);
+      if (readiness.available) {
+        if (readiness.changedFiles > 0) findings.push({ kind: 'git-dirty', severity: 'warn', title: `Uncommitted changes (${readiness.changedFiles} files)`, detail: readiness.files.slice(0, 5).join(', ') });
+        if (readiness.behind > 0) findings.push({ kind: 'git-behind', severity: 'warn', title: `Branch is behind upstream by ${readiness.behind}`, detail: readiness.branch ?? '' });
+      }
+      if (fs.existsSync(join(dir, 'package.json'))) {
+        try {
+          let raw = '';
+          try {
+            raw = execFileSync('npm', ['outdated', '--json'], { cwd: dir, timeout: 20000, encoding: 'utf8' });
+          } catch (error) {
+            raw = typeof error?.stdout === 'string' ? error.stdout : '';
+          }
+          const outdated = raw ? JSON.parse(raw) : {};
+          const names = Object.keys(outdated ?? {});
+          if (names.length) findings.push({ kind: 'deps-outdated', severity: 'warn', title: `${names.length} outdated dependencies`, detail: names.slice(0, 5).join(', ') });
+        } catch { /* npm unavailable: no finding */ }
+      }
+      let markers = 0;
+      let scanned = 0;
+      const skipDirs = new Set(['node_modules', '.git', 'dist', 'build', '.opencode']);
+      const stack = [dir];
+      while (stack.length && scanned < 200) {
+        const current = stack.pop();
+        let entries = [];
+        try { entries = fs.readdirSync(current, { withFileTypes: true }); } catch { continue; }
+        for (const entry of entries) {
+          if (entry.isDirectory()) {
+            if (!skipDirs.has(entry.name) && !entry.name.startsWith('.')) stack.push(join(current, entry.name));
+          } else if (entry.isFile() && /\.(js|mjs|cjs|ts|tsx|py|md)$/.test(entry.name)) {
+            scanned += 1;
+            try {
+              const text = fs.readFileSync(join(current, entry.name), 'utf8').slice(0, 262144);
+              markers += (text.match(/\b(TODO|FIXME|HACK)\b/g) ?? []).length;
+            } catch { /* unreadable file: skip */ }
+            if (scanned >= 200) break;
+          }
+        }
+      }
+      if (markers > 20) findings.push({ kind: 'todo-debt', severity: 'warn', title: `TODO/FIXME debt (${markers} markers)`, detail: `Scanned ${scanned} files` });
+      else if (markers > 0) findings.push({ kind: 'todo-debt', severity: 'info', title: `TODO/FIXME markers (${markers})`, detail: `Scanned ${scanned} files` });
+      if (!fs.existsSync(join(dir, 'README.md')) && !fs.existsSync(join(dir, 'readme.md'))) {
+        findings.push({ kind: 'no-readme', severity: 'warn', title: 'No README.md', detail: dir });
+      }
+      return { directory: dir, findings };
+    };
+    const maintenanceTasksOf = (directory) => {
+      const scan = maintenanceScanOf(directory);
+      const st = requireStore();
+      const openTitles = new Set(Object.values(st.state.tasks).filter((t) => !['COMPLETED', 'CANCELLED', 'ARCHIVED'].includes(t.status)).map((t) => t.title));
+      const created = [];
+      const skipped = [];
+      for (const finding of scan.findings.filter((entry) => entry.severity === 'warn')) {
+        const title = `[maintenance] ${finding.title}`;
+        if (openTitles.has(title)) { skipped.push(title); continue; }
+        const result = st.execute({
+          operationId: `oc:maint:${randomUUID()}`,
+          type: 'task.create',
+          payload: { title, description: finding.detail, acceptance: ['Finding addressed or dismissed with a recorded reason'] },
+        });
+        created.push(result.taskId);
+        openTitles.add(title);
+      }
+      return { created, skipped, findings: scan.findings };
+    };
+    // Deploy execution adapter: runs ONLY the operator-configured argv for the environment
+    // (plugin option deployCommands: { staging: ["npm","run","deploy:staging"] }) - never a
+    // command supplied by the caller. The run is recorded before and after: PENDING at
+    // start, then SUCCEEDED/FAILED with a masked output tail.
+    const runDeployment = async (input, context) => {
+      const projectId = String(input?.projectId ?? '');
+      const environment = String(input?.environment ?? '');
+      const command = ctx.options?.deployCommands?.[environment];
+      if (!Array.isArray(command) || !command.length || command.some((arg) => typeof arg !== 'string')) {
+        throw new Error(`no deploy command configured for ${environment} (plugin option deployCommands)`);
+      }
+      const st = requireStore();
+      const project = st.state.projects?.[projectId];
+      if (!project) throw new Error(`no project ${projectId}`);
+      const cwd = project.roots?.[0];
+      if (!cwd) throw new Error('the project has no root to deploy from');
+      await ask(context, 'pdos.deployment.run', [environment, cwd]);
+      const started = st.execute({
+        operationId: operationId(context, 'deploy'),
+        type: 'deployment.upsert',
+        payload: { deployment: { projectId, environment, ref: input?.ref, status: 'PENDING' } },
+      });
+      let output = '';
+      let ok = true;
+      try {
+        output = execFileSync(command[0], command.slice(1), { cwd, timeout: 120000, encoding: 'utf8', maxBuffer: 1024 * 1024 });
+      } catch (error) {
+        ok = false;
+        output = `${typeof error?.stdout === 'string' ? error.stdout : ''}${typeof error?.stderr === 'string' ? error.stderr : ''}`;
+      }
+      const masked = vaultFor('deployments').mask(String(output)).maskedText;
+      st.execute({
+        operationId: operationId(context, 'deploy-end'),
+        type: 'deployment.upsert',
+        payload: {
+          deployment: {
+            id: started.deploymentId,
+            projectId,
+            environment,
+            ref: input?.ref ?? st.state.deployments[started.deploymentId]?.ref ?? null,
+            status: ok ? 'SUCCEEDED' : 'FAILED',
+          },
+        },
+      });
+      return { deploymentId: started.deploymentId, ok, outputTail: masked.slice(-2000) };
+    };
+    // Rescue bundle (sessionDoctor/rescueConsole adapter): one masked markdown file with
+    // doctor + merge readiness + maintenance findings + issue text, for support handoff.
+    const rescueBundleOf = (directory) => {
+      const dirPath = join(dir, 'rescue');
+      fs.mkdirSync(dirPath, { recursive: true, mode: 0o700 });
+      const text = [
+        '# PDOS rescue bundle',
+        '',
+        `Created: ${new Date().toISOString()}`,
+        '',
+        '## Doctor',
+        JSON.stringify(doctorReport(), null, 2),
+        '',
+        '## Merge readiness',
+        JSON.stringify(mergeReadinessOf(directory), null, 2),
+        '',
+        '## Maintenance findings',
+        JSON.stringify(maintenanceScanOf(directory).findings, null, 2),
+        '',
+        '## Issue text',
+        issueText({ type: 'bug', description: 'Rescue bundle' }),
+      ].join('\n');
+      const file = join(dirPath, `rescue-${new Date().toISOString().replace(/[:.]/g, '-')}.md`);
+      fs.writeFileSync(file, vaultFor('rescue').mask(text).maskedText, { mode: 0o600 });
+      return { path: file };
+    };
     // Issue report text (dsh issueReport adapter): the user's words plus diagnostics, ready
     // to paste into an issue. No network and no file access beyond the store snapshot check.
     const issueText = (input) => {
@@ -1165,6 +1497,29 @@ export default {
         ...(input?.attention === true ? { attention: true } : {}),
       });
       return { ok: true };
+    };
+    const memoryHistoryOf = (memoryId) => {
+      const entries = [];
+      for (const event of requireStore().log.readAll()) {
+        if (event.type === 'memory.put' && event.payload?.memory?.id === memoryId) {
+          entries.push({ type: event.type, at: event.ts, scope: event.payload.memory.scope ?? null, text: event.payload.memory.text ?? null });
+        } else if (event.type === 'memory.removed' && event.payload?.memoryId === memoryId) {
+          entries.push({ type: event.type, at: event.ts, scope: null, text: null });
+        }
+      }
+      return { memoryId, entries };
+    };
+    const memoryExportText = () => {
+      const memories = listMemories({}).memories;
+      const lines = ['# PDOS memories', ''];
+      for (const scope of ['global', 'project', 'chat']) {
+        const own = memories.filter((memory) => memory.scope === scope);
+        if (!own.length) continue;
+        lines.push(`## ${scope}`, '');
+        for (const memory of own) lines.push(`- ${memory.text} _(source: ${memory.source}${memory.staleAt ? `, stale: ${new Date(memory.staleAt).toISOString()}` : ''})_`);
+        lines.push('');
+      }
+      return lines.join('\n');
     };
     // Context packet: global memories, this session's chat memories, and memories of the
     // project this plugin instance's location belongs to (matched by project roots against
@@ -1634,6 +1989,39 @@ export default {
           },
         });
         editor.add({
+          name: 'memory_history',
+          description: 'Show the event history of one memory note (puts and removal, oldest first).',
+          input: {
+            type: 'object',
+            properties: { memoryId: { type: 'string' } },
+            required: ['memoryId'],
+            additionalProperties: false,
+          },
+          execute: async (input, context) => {
+            if (store === null) return unavailable();
+            try {
+              await ask(context, 'pdos.memory.history', [String(input?.memoryId ?? '')]);
+              return answer(memoryHistoryOf(String(input?.memoryId ?? '')));
+            } catch (error) {
+              return refusal(error);
+            }
+          },
+        });
+        editor.add({
+          name: 'memory_export',
+          description: 'Export all PDOS memories as markdown grouped by scope.',
+          input: { type: 'object', properties: {}, additionalProperties: false },
+          execute: async (_input, context) => {
+            if (store === null) return unavailable();
+            try {
+              await ask(context, 'pdos.memory.export', []);
+              return { content: memoryExportText() };
+            } catch (error) {
+              return refusal(error);
+            }
+          },
+        });
+        editor.add({
           name: 'memory_suggest',
           description: 'Suggest memory notes worth keeping from this chat (asks the session model; saves nothing - accept a suggestion with memory_put). Call only when the user asks for memory suggestions.',
           input: { type: 'object', properties: {}, additionalProperties: false },
@@ -1788,6 +2176,95 @@ export default {
           },
         });
         editor.add({
+          name: 'deployment_run',
+          description: 'Run the configured deploy command for a project environment (plugin option deployCommands) and record the outcome. Tracking only runs operator-configured argv.',
+          input: {
+            type: 'object',
+            properties: {
+              projectId: { type: 'string' },
+              environment: { type: 'string' },
+              ref: { type: 'string' },
+            },
+            required: ['projectId', 'environment'],
+            additionalProperties: false,
+          },
+          execute: async (input, context) => {
+            if (store === null) return unavailable();
+            try {
+              return answer(await runDeployment(input, context));
+            } catch (error) {
+              return refusal(error);
+            }
+          },
+        });
+        editor.add({
+          name: 'deployment_upsert',
+          description: 'Record or update a deployment of a project (environment, ref, status, url). Tracking only - it deploys nothing itself.',
+          input: {
+            type: 'object',
+            properties: {
+              projectId: { type: 'string' },
+              environment: { type: 'string' },
+              ref: { type: 'string' },
+              status: { type: 'string', description: 'PENDING, ACTIVE, SUCCEEDED, FAILED or ROLLED_BACK' },
+              url: { type: 'string' },
+            },
+            required: ['projectId', 'environment'],
+            additionalProperties: false,
+          },
+          execute: async (input, context) => {
+            if (store === null) return unavailable();
+            try {
+              const result = await writeCommand(context, 'pdos.deployment.upsert', [String(input?.projectId ?? ''), String(input?.environment ?? '')], 'deployment.upsert', {
+                deployment: {
+                  projectId: input?.projectId,
+                  environment: input?.environment,
+                  ref: input?.ref,
+                  status: input?.status,
+                  url: input?.url,
+                },
+              });
+              return answer(result);
+            } catch (error) {
+              return refusal(error);
+            }
+          },
+        });
+        editor.add({
+          name: 'ci_status',
+          description: 'Report recent GitHub Actions runs for a directory (read-only via gh; unavailable without gh auth).',
+          input: {
+            type: 'object',
+            properties: { directory: { type: 'string' } },
+            additionalProperties: false,
+          },
+          execute: async (input, context) => {
+            try {
+              await ask(context, 'pdos.ci.read', []);
+              return answer(ciStatusOf(input?.directory));
+            } catch (error) {
+              return refusal(error);
+            }
+          },
+        });
+        editor.add({
+          name: 'maintenance_scan',
+          description: 'Scan a directory for maintenance findings (uncommitted changes, behind upstream, outdated npm deps, TODO debt, missing README). Read-only.',
+          input: {
+            type: 'object',
+            properties: { directory: { type: 'string' } },
+            additionalProperties: false,
+          },
+          execute: async (input, context) => {
+            try {
+              await ask(context, 'pdos.maintenance.scan', []);
+              return answer(maintenanceScanOf(input?.directory));
+            } catch (error) {
+              return refusal(error);
+            }
+          },
+        });
+        editor.add({
           name: 'merge_readiness',
           description: 'Report merge readiness for a directory: branch, changed files, ahead/behind, last commit, and PR check counts when gh is available.',
           input: {
@@ -1799,6 +2276,24 @@ export default {
             try {
               await ask(context, 'pdos.merge.readiness', []);
               return answer(mergeReadinessOf(input?.directory));
+            } catch (error) {
+              return refusal(error);
+            }
+          },
+        });
+        editor.add({
+          name: 'rescue_console',
+          description: 'Write a masked rescue bundle (doctor, merge readiness, maintenance findings, issue text) to a file and return its path.',
+          input: {
+            type: 'object',
+            properties: { directory: { type: 'string' } },
+            additionalProperties: false,
+          },
+          execute: async (input, context) => {
+            try {
+              await ask(context, 'pdos.rescue', []);
+              requireStore();
+              return answer(rescueBundleOf(input?.directory));
             } catch (error) {
               return refusal(error);
             }
@@ -1971,6 +2466,15 @@ export default {
             await ask(context, 'pdos.memory.suggest', []);
             return { suggestions: await suggestMemories(sessionID) };
           },
+          memoryHistory: async (input, context) => {
+            await ask(context, 'pdos.memory.history', [String(input?.memoryId ?? '')]);
+            return memoryHistoryOf(String(input?.memoryId ?? ''));
+          },
+          memoryExport: async (_input, context) => {
+            await ask(context, 'pdos.memory.export', []);
+            requireStore();
+            return { text: memoryExportText() };
+          },
           memoryList: async (input) => { requireStore(); return listMemories(input); },
           memoryPut: async (input, context) => {
             const result = await rpcWrite(context, 'pdos.memory.put', [String(input?.scope ?? ''), String(input?.text ?? '').slice(0, 80)], 'memory.put', {
@@ -1995,6 +2499,46 @@ export default {
             const state = requireStore().state;
             const queue = attentionQueue(state, Date.now());
             return { rev: state.rev, attention: queue.attention, ready: queue.ready };
+          },
+          deploymentRun: async (input, context) => runDeployment(input, context),
+          deploymentsList: async (input) => {
+            const state = requireStore().state;
+            const deployments = Object.values(state.deployments ?? {})
+              .filter((entry) => input?.projectId === undefined || entry.projectId === input.projectId)
+              .sort((a, b) => b.updatedAt - a.updatedAt)
+              .slice(0, 50)
+              .map((entry) => ({
+                id: entry.id, projectId: entry.projectId, environment: entry.environment,
+                ref: entry.ref ?? null, status: entry.status, url: entry.url ?? null,
+                createdAt: entry.createdAt, updatedAt: entry.updatedAt,
+              }));
+            return { rev: state.rev, deployments };
+          },
+          deploymentUpsert: async (input, context) => rpcWrite(context, 'pdos.deployment.upsert', [String(input?.projectId ?? ''), String(input?.environment ?? '')], 'deployment.upsert', {
+            deployment: {
+              projectId: input?.projectId,
+              environment: input?.environment,
+              ref: input?.ref,
+              status: input?.status,
+              url: input?.url,
+            },
+          }),
+          rescueBundle: async (input, context) => {
+            await ask(context, 'pdos.rescue', []);
+            requireStore();
+            return rescueBundleOf(input?.directory);
+          },
+          ciStatus: async (input, context) => {
+            await ask(context, 'pdos.ci.read', []);
+            return ciStatusOf(input?.directory);
+          },
+          maintenanceScan: async (input, context) => {
+            await ask(context, 'pdos.maintenance.scan', []);
+            return maintenanceScanOf(input?.directory);
+          },
+          maintenanceTasks: async (input, context) => {
+            await ask(context, 'pdos.maintenance.tasks', []);
+            return maintenanceTasksOf(input?.directory);
           },
           mergeReadiness: async (input, context) => {
             await ask(context, 'pdos.merge.readiness', []);
@@ -2346,6 +2890,19 @@ export default {
       if (store === null || ticking) return;
       ticking = true;
       try {
+        // Auto-backup (opt-in via options.autoBackup): at most one backup per interval per
+        // data dir across all plugin copies (process-wide registry, like the store itself).
+        const autoBackup = ctx.options?.autoBackup;
+        if (autoBackup === true || (autoBackup && typeof autoBackup === 'object')) {
+          const intervalMs = (typeof autoBackup === 'object' && Number.isFinite(autoBackup.intervalHours) ? autoBackup.intervalHours : 24) * 3600_000;
+          const lastBackupAt = (globalThis[Symbol.for('composer-plus.pdos.lastBackup')] ??= new Map());
+          if (Date.now() - (lastBackupAt.get(dir) ?? 0) >= intervalMs) {
+            try {
+              backupStore(join(dir, 'pdos'));
+              lastBackupAt.set(dir, Date.now());
+            } catch { /* the next tick retries */ }
+          }
+        }
         const actions = planTick(store.state, {
           now: Date.now(),
           ownerId: `opencode:${instanceId}`,

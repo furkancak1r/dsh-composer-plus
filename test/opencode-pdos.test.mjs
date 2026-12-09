@@ -5,10 +5,10 @@
 // OpenCode without the tool API loads and unloads without a tool (nothing is simulated).
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import Module, { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import plugin, { PLUGIN_ID, PDOS_RPC, dataDirOf, instanceIdOf } from '../opencode/src/index.mjs';
 import { PdosStore } from '../src/pdos/store/pdos-store.mjs';
@@ -126,7 +126,7 @@ try {
 
   const dispose = await plugin.setup(ctx);
   assert.equal(plugin.id, PLUGIN_ID);
-  assert.deepEqual(tools.map((t) => t.name).sort(), ['assistant_notify', 'backup_create', 'context_breakdown', 'goal_upsert', 'handoff', 'idea_capture', 'issue_report', 'memory_put', 'memory_suggest', 'merge_readiness', 'model_route', 'plan_next_steps', 'project_upsert', 'prompt_improve', 'session_doctor', 'spec_upsert', 'task_create', 'task_list', 'task_transition', 'task_verify', 'usage_report']);
+  assert.deepEqual(tools.map((t) => t.name).sort(), ['assistant_notify', 'backup_create', 'ci_status', 'context_breakdown', 'deployment_run', 'deployment_upsert', 'goal_upsert', 'handoff', 'idea_capture', 'issue_report', 'maintenance_scan', 'memory_export', 'memory_history', 'memory_put', 'memory_suggest', 'merge_readiness', 'model_route', 'plan_next_steps', 'project_upsert', 'prompt_improve', 'rescue_console', 'session_doctor', 'spec_upsert', 'task_create', 'task_list', 'task_transition', 'task_verify', 'usage_report']);
   assert.equal(dataDirOf(ctx), root);
   assert.equal(instanceIdOf(root), instanceIdOf(root), 'the instance id is stable');
 
@@ -207,6 +207,28 @@ try {
   assert.ok((await rpcImpl.projectsList({}, {})).projects.some((p) => p.name === 'Portfolio Proj' && p.autonomy === 3));
   assert.match(JSON.parse((await tool('project_upsert').execute({ name: 'Tool Proj', roots: [root] }, { ...session, id: 'call-proj' })).content).projectId, /^prj_/);
   assert.ok((await rpcImpl.doctor({}, {})).projects >= 2, 'doctor counts projects');
+  const rpcDeployment = await rpcImpl.deploymentUpsert({ projectId: rpcProject.projectId, environment: 'staging', ref: 'abc123' }, {});
+  assert.match(rpcDeployment.deploymentId, /^dep_/);
+  assert.ok((await rpcImpl.deploymentsList({ projectId: rpcProject.projectId }, {})).deployments.some((d) => d.environment === 'staging' && d.status === 'PENDING'));
+  assert.match(JSON.parse((await tool('deployment_upsert').execute({ projectId: rpcProject.projectId, environment: 'production', ref: 'v1', status: 'ACTIVE' }, { ...session, id: 'call-dep' })).content).deploymentId, /^dep_/);
+
+  // Deploy execution: only operator-configured argv runs; the outcome lands on the record.
+  const deployDispose = await plugin.setup({
+    ...ctx,
+    options: { dataDir: join(root, 'deployplace'), deployCommands: { staging: ['true'], broken: ['false'] } },
+  });
+  const deployImpl = rpcRegistrations.at(-1).impl;
+  const deployProject = await deployImpl.projectUpsert({ name: 'Deploy Proj', roots: [root] }, {});
+  const runOk = await deployImpl.deploymentRun({ projectId: deployProject.projectId, environment: 'staging', ref: 'v1' }, {});
+  assert.equal(runOk.ok, true);
+  const runBad = await deployImpl.deploymentRun({ projectId: deployProject.projectId, environment: 'broken' }, {});
+  assert.equal(runBad.ok, false);
+  await assert.rejects(() => deployImpl.deploymentRun({ projectId: deployProject.projectId, environment: 'qa' }, {}), /no deploy command configured/);
+  const depList = await deployImpl.deploymentsList({ projectId: deployProject.projectId }, {});
+  assert.deepEqual(depList.deployments.map((d) => d.status).sort(), ['FAILED', 'SUCCEEDED']);
+  const deployTool = tools.filter((t) => t.name === 'deployment_run').at(-1);
+  assert.equal(JSON.parse((await deployTool.execute({ projectId: deployProject.projectId, environment: 'staging' }, { ...session, id: 'call-deprun' })).content).ok, true);
+  await deployDispose();
   const rpcGoal = await rpcImpl.goalUpsert({ title: 'Spec goal', projectId: rpcProject.projectId }, {});
   assert.match(rpcGoal.goalId, /^gol_/);
   assert.equal(rpcGoal.revision, 1);
@@ -240,9 +262,50 @@ try {
   assert.equal(mr2.changedFiles, 1);
   assert.deepEqual(mr2.files, ['b.txt']);
   assert.equal(JSON.parse((await tool('merge_readiness').execute({ directory: repoDir }, { ...session, id: 'call-merge' })).content).available, true);
+
+  // Maintenance scan over the same fixture; opt-in tasks dedupe on the second run.
+  writeFileSync(join(repoDir, 'code.js'), '// TODO one\n// FIXME two\n'.repeat(12));
+  writeFileSync(join(repoDir, 'package.json'), '{"name":"fix","version":"1.0.0"}\n');
+  const scan = await rpcImpl.maintenanceScan({ directory: repoDir }, {});
+  const scanKinds = scan.findings.map((finding) => finding.kind);
+  assert.ok(scanKinds.includes('git-dirty'));
+  assert.ok(scanKinds.includes('todo-debt'));
+  assert.ok(scanKinds.includes('no-readme'));
+  const maint1 = await rpcImpl.maintenanceTasks({ directory: repoDir }, {});
+  assert.ok(maint1.created.length >= 2, `maintenance tasks created: ${JSON.stringify(maint1)}`);
+  const maint2 = await rpcImpl.maintenanceTasks({ directory: repoDir }, {});
+  assert.equal(maint2.created.length, 0);
+  assert.ok(maint2.skipped.length >= 2);
+  assert.ok(JSON.parse((await tool('maintenance_scan').execute({ directory: repoDir }, { ...session, id: 'call-maint' })).content).findings.some((f) => f.kind === 'todo-debt'));
+
+  // CI status parses gh run list output (fake gh on PATH keeps this hermetic).
+  const fakeBin = join(root, 'fakebin');
+  mkdirSync(fakeBin);
+  writeFileSync(join(fakeBin, 'gh'), "#!/bin/sh\ncat <<'JSON'\n[{\"name\":\"CI\",\"status\":\"completed\",\"conclusion\":\"success\",\"url\":\"https://example.invalid/runs/1\",\"createdAt\":\"2026-12-09T00:00:00Z\"},{\"name\":\"Deploy\",\"status\":\"in_progress\",\"conclusion\":\"\",\"url\":\"https://example.invalid/runs/2\",\"createdAt\":\"2026-12-09T01:00:00Z\"}]\nJSON\n");
+  chmodSync(join(fakeBin, 'gh'), 0o755);
+  const previousPath = process.env.PATH;
+  process.env.PATH = `${fakeBin}${delimiter}${previousPath ?? ''}`;
+  try {
+    const ci = await rpcImpl.ciStatus({ directory: repoDir }, {});
+    assert.equal(ci.available, true);
+    assert.equal(ci.runs.length, 2);
+    assert.equal(ci.runs[0].conclusion, 'success');
+    assert.equal(ci.runs[1].status, 'in_progress');
+    assert.equal(JSON.parse((await tool('ci_status').execute({ directory: repoDir }, { ...session, id: 'call-ci' })).content).available, true);
+  } finally {
+    process.env.PATH = previousPath;
+  }
   const suggestResult = JSON.parse((await tool('memory_suggest').execute({}, { ...session, id: 'call-suggest' })).content);
   assert.deepEqual(suggestResult.suggestions, [{ text: 'Use pnpm', why: 'stated twice', global: true }]);
   assert.deepEqual((await rpcImpl.memorySuggest({ sessionId: 'ses_abc' }, {})).suggestions.length, 1);
+  const histMemory = await rpcImpl.memoryPut({ scope: 'global', text: 'History note', staleAt: 1 }, {});
+  const hist = await rpcImpl.memoryHistory({ memoryId: histMemory.memoryId }, {});
+  assert.equal(hist.entries.length, 1);
+  assert.equal(hist.entries[0].text, 'History note');
+  assert.match((await rpcImpl.memoryExport({}, {})).text, /History note/);
+  assert.ok((await rpcImpl.doctor({}, {})).staleMemories >= 1, 'doctor counts stale memories');
+  assert.match(JSON.parse((await tool('memory_history').execute({ memoryId: histMemory.memoryId }, { ...session, id: 'call-hist' })).content).entries[0].type, /memory\.put/);
+  assert.match((await tool('memory_export').execute({}, { ...session, id: 'call-exp' })).content, /PDOS memories/);
 
   // Feature ideas: summary-driven suggestions, history excludes repeats, later list works.
   writeFileSync(join(root, 'README.md'), '# Proj\nA test project.');
@@ -453,6 +516,17 @@ try {
   assert.equal(JSON.parse((await breakdownTool.execute({}, { sessionID: 'ses_ctx', id: 'call-ctx' })).content).totalItems, 5);
   await breakdownDispose();
 
+  // Auto-backup on the immediate tick (opt-in) + a masked rescue bundle file.
+  const autoDir = join(root, 'autobackup-place');
+  const autoDispose = await plugin.setup({ ...ctx, options: { dataDir: autoDir, autoBackup: { intervalHours: 1 } } });
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  await autoDispose();
+  assert.ok(readdirSync(join(autoDir, 'pdos-backups')).length >= 1, 'auto-backup wrote a timestamped copy');
+  const rescue = await rpcImpl.rescueBundle({ directory: repoDir }, {});
+  assert.ok(existsSync(rescue.path));
+  assert.match(readFileSync(rescue.path, 'utf8'), /PDOS rescue bundle/);
+  assert.match(JSON.parse((await tool('rescue_console').execute({ directory: repoDir }, { ...session, id: 'call-rescue' })).content).path, /rescue-/);
+
   // The shared state machine: READY works, COMPLETED needs evidence.
   assert.match((await tool('task_transition').execute({ taskId: created.taskId, to: 'READY' }, { ...session, id: 'call-2' })).content, /READY/);
   assert.match((await tool('task_transition').execute({ taskId: created.taskId, to: 'COMPLETED' }, { ...session, id: 'call-3' })).content, /Refused: INVALID_TRANSITION/);
@@ -516,7 +590,7 @@ try {
   // The store persisted: a second load sees the same task.
   const second = await plugin.setup({ ...ctx, tool: { transform: async (fn) => { tools.length = 0; fn(editor(tools)); return { dispose() {} }; } } });
   const persisted = JSON.parse((await tool('task_list').execute({}, session)).content);
-  assert.equal(persisted.tasks.length, 3, 'the tasks survived the unload');
+  assert.equal(persisted.tasks.length, 6, 'the tasks survived the unload');
   await second();
 
   // Project-scope memories join the packet only in a location belonging to that project.
@@ -657,6 +731,7 @@ try {
     const guiMemories = [];
     const guiLater = [];
     const guiProjects = [];
+    const guiDeployments = [{ id: 'dep_1', projectId: 'prj_1', environment: 'staging', ref: 'abc123', status: 'ACTIVE', url: null, createdAt: 1, updatedAt: 1 }];
     let mergeShouldFail = false;
     guiBundle.default.setup({
       id: PLUGIN_ID,
@@ -686,6 +761,8 @@ try {
           memoryRemove: async ({ memoryId }) => { const i = guiMemories.findIndex((m) => m.id === memoryId); if (i >= 0) guiMemories.splice(i, 1); return { memoryId }; },
           memorySuggest: async () => ({ suggestions: [{ text: 'Use pnpm', why: 'stated twice', global: true }] }),
           projectsList: async () => ({ rev: 1, projects: [...guiProjects] }),
+          deploymentsList: async () => ({ rev: 1, deployments: [...guiDeployments] }),
+          deploymentUpsert: async ({ projectId, environment, ref, status }) => { const d = { id: `dep_${guiDeployments.length + 1}`, projectId, environment, ref: ref ?? null, status: status ?? 'PENDING', url: null, createdAt: 1, updatedAt: 1 }; guiDeployments.push(d); return { deploymentId: d.id }; },
           projectUpsert: async ({ name, roots }) => { const p = { id: `prj_${guiProjects.length + 1}`, name, status: 'IDEA', autonomy: 2, roots: roots ?? [] }; guiProjects.push(p); return { projectId: p.id }; },
           planGet: async () => ({ sessionId: 'ses_abc', steps: [{ id: 'build', after: 'root', when: 'always', tool: 'bash', arguments: { command: 'npm run build' } }] }),
           featureIdeas: async () => ({ directory: '/work/x', features: [{ title: 'Dark mode', why: 'users ask' }] }),
@@ -767,6 +844,13 @@ try {
     await flush();
     assert.ok(guiProjects.some((p) => p.name === 'Panel Proj'), 'panel adds a project');
     assert.ok(collect(sessionPanel).some((node) => node.textContent?.includes('Panel Proj')), 'project listed in panel');
+    const envInputEl = collect(sessionPanel).find((node) => node.tag === 'input' && node.placeholder === 'Environment');
+    envInputEl.value = 'production';
+    collect(sessionPanel).find((node) => node.tag === 'input' && node.placeholder === 'Ref (optional)').value = 'v9';
+    collect(sessionPanel).find((node) => node.tag === 'button' && node.textContent === 'Record deployment').onclick();
+    await flush();
+    assert.ok(guiDeployments.some((d) => d.environment === 'production' && d.ref === 'v9'), 'panel records a deployment');
+    assert.ok(collect(sessionPanel).some((node) => node.textContent?.includes('staging')), 'deployments listed for the matched project');
     const settingsElement = contributions[3].item.render({});
     await flush();
     const settingsTexts = collect(settingsElement).map((node) => node.textContent).filter(Boolean);

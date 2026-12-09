@@ -11,6 +11,7 @@ export const ID_PREFIX = {
   event: 'evt',
   idea: 'ida',
   memory: 'mem',
+  deployment: 'dep',
   verification: 'ver',
 };
 

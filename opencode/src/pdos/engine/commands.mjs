@@ -16,10 +16,12 @@ import {
   normalizeMemory,
   normalizeGoal,
   normalizeSpec,
+  normalizeDeployment,
   validateIdea,
   validateMemory,
   validateGoal,
   validateSpec,
+  validateDeployment,
   validateProject,
   validateTask,
 } from '../domain/records.mjs';
@@ -93,6 +95,7 @@ export function resultOfEvent(event) {
     case 'memory.removed': return { memoryId: p.memoryId };
     case 'goal.upsert': return { goalId: p.goal.id };
     case 'spec.upsert': return { specId: p.spec.id, version: p.spec.version };
+    case 'deployment.upsert': return { deploymentId: p.deployment.id };
     default: return null;
   }
 }
@@ -312,6 +315,23 @@ export const COMMANDS = {
     const check = validateSpec(spec);
     if (!check.ok) throw new CommandError(check.errors.join('; '));
     return { events: [{ type: 'spec.upsert', payload: { spec } }], result: { specId: spec.id, version: spec.version } };
+  },
+
+  'deployment.upsert'(state, payload, { ids, now }) {
+    const input = payload.deployment;
+    if (!input || typeof input !== 'object') throw new CommandError('deployment is required');
+    const existing = input.id ? state.deployments?.[input.id] : undefined;
+    if (input.id && !existing) throw new CommandError(`no deployment ${input.id}`, 'NOT_FOUND');
+    if (!Object.hasOwn(state.projects, input.projectId)) {
+      throw new CommandError(`no project ${input.projectId}`, 'NOT_FOUND');
+    }
+    const deployment = normalizeDeployment(
+      { ...input, id: existing?.id ?? ids('deployment'), status: input.status ?? existing?.status ?? 'PENDING', createdAt: existing?.createdAt },
+      now,
+    );
+    const check = validateDeployment(deployment);
+    if (!check.ok) throw new CommandError(check.errors.join('; '));
+    return { events: [{ type: 'deployment.upsert', payload: { deployment } }], result: { deploymentId: deployment.id } };
   },
 };
 

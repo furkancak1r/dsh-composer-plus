@@ -165,6 +165,16 @@ try {
   const goal2 = store.execute({ operationId: 'op-goal-2', type: 'goal.upsert', payload: { goal: { id: goal1.goalId, title: 'Ship PDOS', status: 'ACHIEVED' } } });
   assert.equal(goal2.revision, 2);
 
+  // Deployments: upsert creates, then updates status in place.
+  const specProject = store.execute({ operationId: 'op-dep-proj', type: 'project.upsert', payload: { project: { name: 'DepProj', roots: ['/tmp/x'] } } });
+  const specProjectId = specProject.projectId;
+  const dep1 = store.execute({ operationId: 'op-dep-1', type: 'deployment.upsert', payload: { deployment: { projectId: specProjectId, environment: 'staging', ref: 'abc123' } } });
+  assert.equal(store.state.deployments[dep1.deploymentId].status, 'PENDING');
+  const dep2 = store.execute({ operationId: 'op-dep-2', type: 'deployment.upsert', payload: { deployment: { id: dep1.deploymentId, projectId: specProjectId, environment: 'staging', status: 'ACTIVE' } } });
+  assert.equal(dep2.deploymentId, dep1.deploymentId);
+  assert.equal(store.state.deployments[dep1.deploymentId].status, 'ACTIVE');
+  assert.throws(() => store.execute({ operationId: 'op-dep-3', type: 'deployment.upsert', payload: { deployment: { projectId: 'prj_missing', environment: 'staging' } } }), /no project/);
+
   // appendEvent: host adapters record executions the command layer does not build.
   const execTask = store.execute({ operationId: 'op-exec-task', type: 'task.create', payload: { title: 'Exec task' } });
   const executionId = ids('execution');

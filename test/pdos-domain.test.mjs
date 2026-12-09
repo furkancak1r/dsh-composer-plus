@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { makeId, isId } from '../src/pdos/domain/ids.mjs';
 import { canTransition, nextStates } from '../src/pdos/domain/state.mjs';
 import { findCycle, unknownDependencies, readyTasks, dependencyWaves, criticalPath } from '../src/pdos/domain/dag.mjs';
-import { validateTask, normalizeTask, validateProject, validateIdea, validateGoal, validateSpec } from '../src/pdos/domain/records.mjs';
+import { validateTask, normalizeTask, validateProject, validateIdea, validateGoal, validateSpec, validateDeployment } from '../src/pdos/domain/records.mjs';
 import { attentionQueue } from '../src/pdos/engine/attention.mjs';
 import { resolveModel } from '../src/pdos/engine/routing.mjs';
 
@@ -137,6 +137,14 @@ assert.equal(validateIdea({ ...idea, triage: 'MAYBE' }).ok, false);
   assert.equal(validateSpec({ ...spec, requirements: [] }).ok, false);
   assert.equal(validateSpec({ ...spec, requirements: [{ id: 'R1', ears: '', priority: 'P0' }] }).ok, false);
   assert.equal(validateSpec({ ...spec, requirements: [{ id: 'R1', ears: 'x', priority: 'P9' }] }).ok, false);
+}
+
+// --- deployments ---
+{
+  const deployment = { id: makeId('deployment'), projectId: project.id, environment: 'staging', ref: 'abc123', status: 'ACTIVE', url: null, createdAt: 1, updatedAt: 1 };
+  assert.deepEqual(validateDeployment(deployment), { ok: true, errors: [] });
+  assert.equal(validateDeployment({ ...deployment, status: 'DONE' }).ok, false);
+  assert.equal(validateDeployment({ ...deployment, projectId: 'nope' }).ok, false);
 }
 
 

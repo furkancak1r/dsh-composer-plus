@@ -63,6 +63,17 @@ const PLAN_STEP = {
   required: ['id', 'after', 'when', 'tool', 'arguments'],
   additionalProperties: false,
 };
+const FINDING_ITEM = {
+  type: 'object',
+  properties: {
+    kind: { type: 'string' },
+    severity: { type: 'string' },
+    title: { type: 'string' },
+    detail: { type: 'string' },
+  },
+  required: ['kind', 'severity', 'title', 'detail'],
+  additionalProperties: false,
+};
 const ATTENTION_ITEM = {
   type: 'object',
   properties: {
@@ -92,6 +103,21 @@ const MEMORY_ITEM = {
   additionalProperties: false,
 };
 
+const DEPLOYMENT_ITEM = {
+  type: 'object',
+  properties: {
+    id: { type: 'string' },
+    projectId: { type: 'string' },
+    environment: { type: 'string' },
+    ref: { type: ['string', 'null'] },
+    status: { type: 'string' },
+    url: { type: ['string', 'null'] },
+    createdAt: { type: 'number' },
+    updatedAt: { type: 'number' },
+  },
+  required: ['id', 'projectId', 'environment', 'ref', 'status', 'url', 'createdAt', 'updatedAt'],
+  additionalProperties: false,
+};
 const SPEC_ITEM = {
   type: 'object',
   properties: {
@@ -287,6 +313,35 @@ const PDOS_RPC = {
         additionalProperties: false,
       },
     },
+    memoryHistory: {
+      input: { type: 'object', properties: { memoryId: { type: 'string' } }, required: ['memoryId'], additionalProperties: false },
+      output: {
+        type: 'object',
+        properties: {
+          memoryId: { type: 'string' },
+          entries: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                type: { type: 'string' },
+                at: { type: 'number' },
+                scope: { type: ['string', 'null'] },
+                text: { type: ['string', 'null'] },
+              },
+              required: ['type', 'at', 'scope', 'text'],
+              additionalProperties: false,
+            },
+          },
+        },
+        required: ['memoryId', 'entries'],
+        additionalProperties: false,
+      },
+    },
+    memoryExport: {
+      input: { type: 'object', additionalProperties: false },
+      output: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'], additionalProperties: false },
+    },
     memoryList: {
       input: { type: 'object', properties: { scope: { type: 'string' } }, additionalProperties: false },
       output: {
@@ -453,6 +508,112 @@ const PDOS_RPC = {
         additionalProperties: false,
       },
       output: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'], additionalProperties: false },
+    },
+    deploymentRun: {
+      input: {
+        type: 'object',
+        properties: {
+          projectId: { type: 'string' },
+          environment: { type: 'string' },
+          ref: { type: 'string' },
+        },
+        required: ['projectId', 'environment'],
+        additionalProperties: false,
+      },
+      output: {
+        type: 'object',
+        properties: {
+          deploymentId: { type: 'string' },
+          ok: { type: 'boolean' },
+          outputTail: { type: 'string' },
+        },
+        required: ['deploymentId', 'ok', 'outputTail'],
+        additionalProperties: false,
+      },
+    },
+    deploymentsList: {
+      input: { type: 'object', properties: { projectId: { type: 'string' } }, additionalProperties: false },
+      output: {
+        type: 'object',
+        properties: {
+          rev: { type: 'number' },
+          deployments: { type: 'array', items: DEPLOYMENT_ITEM },
+        },
+        required: ['rev', 'deployments'],
+        additionalProperties: false,
+      },
+    },
+    deploymentUpsert: {
+      input: {
+        type: 'object',
+        properties: {
+          projectId: { type: 'string' },
+          environment: { type: 'string' },
+          ref: { type: 'string' },
+          status: { type: 'string' },
+          url: { type: 'string' },
+        },
+        required: ['projectId', 'environment'],
+        additionalProperties: false,
+      },
+      output: { type: 'object', properties: { deploymentId: { type: 'string' } }, required: ['deploymentId'], additionalProperties: false },
+    },
+    rescueBundle: {
+      input: { type: 'object', properties: { directory: { type: 'string' } }, additionalProperties: false },
+      output: { type: 'object', properties: { path: { type: 'string' } }, required: ['path'], additionalProperties: false },
+    },
+    ciStatus: {
+      input: { type: 'object', properties: { directory: { type: 'string' } }, additionalProperties: false },
+      output: {
+        type: 'object',
+        properties: {
+          directory: { type: 'string' },
+          available: { type: 'boolean' },
+          reason: { type: ['string', 'null'] },
+          runs: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                name: { type: 'string' },
+                status: { type: 'string' },
+                conclusion: { type: 'string' },
+                url: { type: 'string' },
+                createdAt: { type: 'string' },
+              },
+              required: ['name', 'status', 'conclusion', 'url', 'createdAt'],
+              additionalProperties: false,
+            },
+          },
+        },
+        required: ['directory', 'available', 'reason', 'runs'],
+        additionalProperties: false,
+      },
+    },
+    maintenanceScan: {
+      input: { type: 'object', properties: { directory: { type: 'string' } }, additionalProperties: false },
+      output: {
+        type: 'object',
+        properties: {
+          directory: { type: 'string' },
+          findings: { type: 'array', items: FINDING_ITEM },
+        },
+        required: ['directory', 'findings'],
+        additionalProperties: false,
+      },
+    },
+    maintenanceTasks: {
+      input: { type: 'object', properties: { directory: { type: 'string' } }, additionalProperties: false },
+      output: {
+        type: 'object',
+        properties: {
+          created: { type: 'array', items: { type: 'string' } },
+          skipped: { type: 'array', items: { type: 'string' } },
+          findings: { type: 'array', items: FINDING_ITEM },
+        },
+        required: ['created', 'skipped', 'findings'],
+        additionalProperties: false,
+      },
     },
     mergeReadiness: {
       input: { type: 'object', properties: { directory: { type: 'string' }, sessionId: { type: 'string' } }, additionalProperties: false },
@@ -663,11 +824,12 @@ const PDOS_RPC = {
           executions: { type: 'number' },
           snapshotOk: { type: 'boolean' },
           attention: { type: 'number' },
+          staleMemories: { type: 'number' },
           expiredLeases: { type: 'number' },
           instanceId: { type: 'string' },
           platform: { type: 'string' },
         },
-        required: ['rev', 'tasks', 'projects', 'ideas', 'memories', 'executions', 'snapshotOk', 'attention', 'expiredLeases', 'instanceId', 'platform'],
+        required: ['rev', 'tasks', 'projects', 'ideas', 'memories', 'executions', 'snapshotOk', 'attention', 'staleMemories', 'expiredLeases', 'instanceId', 'platform'],
         additionalProperties: false,
       },
     },
@@ -863,6 +1025,23 @@ function renderPanel(ctx, props) {
   const changesBox = el('div');
   root.appendChild(changesBox);
 
+  const deploymentsHeading = el('div', 'Deployments');
+  deploymentsHeading.style.fontWeight = '600';
+  deploymentsHeading.style.marginTop = '16px';
+  root.appendChild(deploymentsHeading);
+  const deployRow = el('div');
+  const envInput = el('input');
+  envInput.placeholder = 'Environment';
+  deployRow.appendChild(envInput);
+  const refInput = el('input');
+  refInput.placeholder = 'Ref (optional)';
+  deployRow.appendChild(refInput);
+  const deployButton = el('button', 'Record deployment');
+  deployRow.appendChild(deployButton);
+  root.appendChild(deployRow);
+  const deploymentsBox = el('div');
+  root.appendChild(deploymentsBox);
+
   const featureHeading = el('div', 'Feature ideas');
   featureHeading.style.fontWeight = '600';
   featureHeading.style.marginTop = '16px';
@@ -892,8 +1071,14 @@ function renderPanel(ctx, props) {
     errorLine.textContent = error ? `Unavailable: ${error?.message ?? error}` : '';
   };
 
+  const projectForSession = (projects) => {
+    const directory = props?.session?.directory;
+    if (!directory) return null;
+    return (projects ?? []).find((project) => (project.roots ?? []).some((root) => root === directory || directory.startsWith(`${root}/`))) ?? null;
+  };
+
   const refresh = async () => {
-    const settled = await Promise.allSettled([rpc().list({ limit: 50 }), rpc().ideas({}), rpc().memoryList({}), rpc().today({}), rpc().projectsList({}), rpc().mergeReadiness({ directory: props?.session?.directory ?? '' })]);
+    const settled = await Promise.allSettled([rpc().list({ limit: 50 }), rpc().ideas({}), rpc().memoryList({}), rpc().today({}), rpc().projectsList({}), rpc().mergeReadiness({ directory: props?.session?.directory ?? '' }), rpc().deploymentsList({})]);
     const failed = settled.find((entry) => entry.status === 'rejected');
     showError(failed ? failed.reason : null);
     const value = (index) => (settled[index].status === 'fulfilled' ? settled[index].value : undefined);
@@ -903,6 +1088,7 @@ function renderPanel(ctx, props) {
     renderMemories(value(2)?.memories ?? []);
     renderProjects(value(4)?.projects ?? []);
     renderChanges(value(5));
+    renderDeployments(value(6)?.deployments ?? [], value(4)?.projects ?? []);
     await renderPlanSteps();
     await renderLater();
   };
@@ -1038,6 +1224,39 @@ function renderPanel(ctx, props) {
     for (const file of report.files ?? []) changesBox.appendChild(el('div', file));
     if (report.lastCommit) changesBox.appendChild(el('div', report.lastCommit));
   }
+
+  function renderDeployments(deployments, projects) {
+    clear(deploymentsBox);
+    const project = projectForSession(projects);
+    if (!project) {
+      deploymentsBox.appendChild(el('div', 'No project matches this directory.'));
+      return;
+    }
+    const own = deployments.filter((entry) => entry.projectId === project.id);
+    if (!own.length) {
+      deploymentsBox.appendChild(el('div', 'No deployments recorded.'));
+      return;
+    }
+    for (const entry of own) {
+      deploymentsBox.appendChild(el('div', `${entry.environment} · ${entry.status}${entry.ref ? ` · ${entry.ref}` : ''}`));
+    }
+  }
+
+  deployButton.onclick = () => {
+    const environment = String(envInput.value ?? '').trim();
+    if (!environment) return;
+    act(async () => {
+      const { projects } = await rpc().projectsList({});
+      const project = projectForSession(projects ?? []);
+      if (!project) throw new Error('no project matches this directory - add one above');
+      const ref = String(refInput.value ?? '').trim();
+      await rpc().deploymentUpsert({ projectId: project.id, environment, ...(ref ? { ref } : {}) });
+      envInput.value = '';
+      refInput.value = '';
+      const refreshed = await rpc().deploymentsList({});
+      renderDeployments(refreshed?.deployments ?? [], projects ?? []);
+    });
+  };
 
   function renderProjects(projects) {
     clear(projectsBox);

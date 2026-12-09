@@ -24,6 +24,7 @@ export const IDEA_SOURCES = ['damon', 'shortcut', 'tether', 'board', 'project', 
 export const MEMORY_SCOPES = ['global', 'project', 'chat'];
 export const MEMORY_SOURCES = ['manual', 'suggested', 'import', 'other'];
 export const GOAL_STATUSES = ['OPEN', 'ACHIEVED', 'DROPPED'];
+export const DEPLOYMENT_STATUSES = ['PENDING', 'ACTIVE', 'SUCCEEDED', 'FAILED', 'ROLLED_BACK'];
 export const PRIORITIES = ['P0', 'P1', 'P2', 'P3'];
 export const AUTONOMY_LEVELS = [0, 1, 2, 3, 4, 5];
 
@@ -300,6 +301,34 @@ export function validateSpec(spec) {
   }
   timestamp(errors, 'createdAt', spec.createdAt, { required: true });
   timestamp(errors, 'updatedAt', spec.updatedAt, { required: true });
+  return { ok: errors.length === 0, errors };
+}
+
+/** A deployment tracking record (read-only adapter data: who deployed what, where, outcome). */
+export function normalizeDeployment(input, now) {
+  return {
+    id: input.id,
+    projectId: input.projectId,
+    environment: input.environment,
+    ref: input.ref ?? null,
+    status: input.status ?? 'PENDING',
+    url: input.url ?? null,
+    createdAt: input.createdAt ?? now,
+    updatedAt: now,
+  };
+}
+
+export function validateDeployment(deployment) {
+  const errors = [];
+  if (!deployment || typeof deployment !== 'object') return { ok: false, errors: ['deployment must be an object'] };
+  if (!isId('deployment', deployment.id)) errors.push('id is not a deployment id');
+  if (!isId('project', deployment.projectId)) errors.push('projectId is not a project id');
+  text(errors, 'environment', deployment.environment, 100, { required: true });
+  oneOf(errors, 'status', deployment.status, DEPLOYMENT_STATUSES, { required: true });
+  text(errors, 'ref', deployment.ref, 500);
+  text(errors, 'url', deployment.url, 2000);
+  timestamp(errors, 'createdAt', deployment.createdAt, { required: true });
+  timestamp(errors, 'updatedAt', deployment.updatedAt, { required: true });
   return { ok: errors.length === 0, errors };
 }
 
