@@ -1,0 +1,185 @@
+// Validation and normalisation of the PDOS records. One place decides what a valid record is:
+// the store, the routes and the tools all call these functions, so a bad record cannot enter
+// the event log through a side door.
+import { isId } from './ids.mjs';
+import { isTaskState } from './state.mjs';
+import { isSessionRef } from './refs.mjs';
+
+export const LIMITS = {
+  title: 300,
+  description: 20000,
+  acceptanceItem: 500,
+  acceptanceCount: 50,
+  dependsOn: 100,
+  sessionIds: 100,
+  roots: 20,
+  ideaText: 10000,
+  short: 200,
+};
+
+export const PROJECT_STATUSES = ['IDEA', 'EXPLORATION', 'PLANNED', 'ACTIVE', 'MAINTENANCE', 'PAUSED', 'COMPLETED', 'ARCHIVED'];
+export const IDEA_TRIAGE = ['NEW', 'CLASSIFIED', 'LINKED', 'ACCEPTED', 'DEFERRED', 'ARCHIVED'];
+export const IDEA_SOURCES = ['damon', 'shortcut', 'tether', 'board', 'project', 'file', 'link', 'other'];
+export const PRIORITIES = ['P0', 'P1', 'P2', 'P3'];
+export const AUTONOMY_LEVELS = [0, 1, 2, 3, 4, 5];
+
+function text(errors, field, value, max, { required = false } = {}) {
+  if (value === undefined || value === null) {
+    if (required) errors.push(`${field} is required`);
+    return;
+  }
+  if (typeof value !== 'string') errors.push(`${field} must be a string`);
+  else if (required && value.trim() === '') errors.push(`${field} must not be empty`);
+  else if (value.length > max) errors.push(`${field} is longer than ${max}`);
+}
+
+function oneOf(errors, field, value, allowed, { required = false } = {}) {
+  if (value === undefined || value === null) {
+    if (required) errors.push(`${field} is required`);
+    return;
+  }
+  if (!allowed.includes(value)) errors.push(`${field} must be one of ${allowed.join(', ')}`);
+}
+
+function idList(errors, field, value, kind, max) {
+  if (value === undefined) return;
+  if (!Array.isArray(value)) return errors.push(`${field} must be an array`);
+  if (value.length > max) errors.push(`${field} has more than ${max} items`);
+  value.forEach((item, i) => {
+    if (!isId(kind, item)) errors.push(`${field}[${i}] is not a ${kind} id`);
+  });
+}
+
+function timestamp(errors, field, value, { required = false } = {}) {
+  if (value === undefined || value === null) {
+    if (required) errors.push(`${field} is required`);
+    return;
+  }
+  if (!Number.isFinite(value) || value <= 0) errors.push(`${field} must be a positive timestamp`);
+}
+
+/** Validate a task. Returns { ok, errors }. */
+export function validateTask(task) {
+  const errors = [];
+  if (!task || typeof task !== 'object') return { ok: false, errors: ['task must be an object'] };
+  if (!isId('task', task.id)) errors.push('id is not a task id');
+  text(errors, 'title', task.title, LIMITS.title, { required: true });
+  text(errors, 'description', task.description, LIMITS.description);
+  if (task.status !== undefined && !isTaskState(task.status)) errors.push(`status is not a task state: ${task.status}`);
+  oneOf(errors, 'priority', task.priority, PRIORITIES);
+  idList(errors, 'dependsOn', task.dependsOn, 'task', LIMITS.dependsOn);
+  if (task.status === undefined) errors.push('status is required');
+  else if (!isTaskState(task.status)) errors.push(`status is not a task state: ${task.status}`);
+  if (task.sessionIds !== undefined) {
+    if (!Array.isArray(task.sessionIds)) errors.push('sessionIds must be an array');
+    else if (task.sessionIds.length > LIMITS.sessionIds) errors.push(`sessionIds has more than ${LIMITS.sessionIds} items`);
+    else task.sessionIds.forEach((s, i) => {
+      if (typeof s !== 'string' || !s.startsWith('ses')) errors.push(`sessionIds[${i}] is not a session id`);
+    });
+  }
+  if (task.acceptance !== undefined) {
+    if (!Array.isArray(task.acceptance)) errors.push('acceptance must be an array');
+    else {
+      if (task.acceptance.length > LIMITS.acceptanceCount) errors.push(`acceptance has more than ${LIMITS.acceptanceCount} items`);
+      task.acceptance.forEach((item, i) => {
+        if (typeof item !== 'string' || item.length === 0 || item.length > LIMITS.acceptanceItem) {
+          errors.push(`acceptance[${i}] must be a non-empty string of at most ${LIMITS.acceptanceItem}`);
+        }
+      });
+    }
+  }
+  if (task.sessionRefs !== undefined) {
+    if (!Array.isArray(task.sessionRefs)) errors.push('sessionRefs must be an array');
+    else if (task.sessionRefs.length > LIMITS.sessionIds) errors.push(`sessionRefs has more than ${LIMITS.sessionIds} items`);
+    else task.sessionRefs.forEach((ref, i) => { if (!isSessionRef(ref)) errors.push(`sessionRefs[${i}] is not a session reference`); });
+  }
+  for (const field of ['projectId', 'goalId', 'parentId']) {
+    if (task[field] !== undefined && task[field] !== null) {
+      const kind = field === 'projectId' ? 'project' : field === 'goalId' ? 'goal' : 'task';
+      if (!isId(kind, task[field])) errors.push(`${field} is not a ${kind} id`);
+    }
+  }
+  timestamp(errors, 'createdAt', task.createdAt, { required: true });
+  timestamp(errors, 'updatedAt', task.updatedAt, { required: true });
+  timestamp(errors, 'startedAt', task.startedAt);
+  timestamp(errors, 'completedAt', task.completedAt);
+  if (task.status === 'COMPLETED' && !task.completedAt) errors.push('a COMPLETED task needs completedAt');
+  if (task.status === 'FAILED' && !task.failureReason) errors.push('a FAILED task needs failureReason');
+  return { ok: errors.length === 0, errors };
+}
+
+/** A task with defaults for the optional fields. Does not validate. */
+export function normalizeTask(input, now = Date.now()) {
+  return {
+    id: input.id,
+    projectId: input.projectId ?? null,
+    goalId: input.goalId ?? null,
+    parentId: input.parentId ?? null,
+    title: input.title,
+    description: input.description ?? '',
+    status: input.status ?? 'BACKLOG',
+    priority: input.priority ?? 'P2',
+    acceptance: input.acceptance ?? [],
+    dependsOn: input.dependsOn ?? [],
+    sessionIds: input.sessionIds ?? [],
+    sessionRefs: input.sessionRefs ?? [],
+    assignedAgent: input.assignedAgent ?? null,
+    executionPolicy: input.executionPolicy ?? null,
+    budget: input.budget ?? null,
+    gitRepository: input.gitRepository ?? null,
+    gitBranch: input.gitBranch ?? null,
+    gitWorktree: input.gitWorktree ?? null,
+    createdAt: input.createdAt ?? now,
+    updatedAt: input.updatedAt ?? now,
+    startedAt: input.startedAt ?? null,
+    completedAt: input.completedAt ?? null,
+    failureReason: input.failureReason ?? null,
+    verificationResult: input.verificationResult ?? null,
+    revision: input.revision ?? 1,
+  };
+}
+
+export function validateProject(project) {
+  const errors = [];
+  if (!project || typeof project !== 'object') return { ok: false, errors: ['project must be an object'] };
+  if (!isId('project', project.id)) errors.push('id is not a project id');
+  text(errors, 'name', project.name, LIMITS.title, { required: true });
+  oneOf(errors, 'status', project.status, PROJECT_STATUSES, { required: true });
+  oneOf(errors, 'autonomy', project.autonomy, AUTONOMY_LEVELS);
+  if (project.roots !== undefined) {
+    if (!Array.isArray(project.roots) || project.roots.length === 0) errors.push('roots must be a non-empty array');
+    else if (project.roots.length > LIMITS.roots) errors.push(`roots has more than ${LIMITS.roots} items`);
+    else project.roots.forEach((root, i) => {
+      if (typeof root !== 'string' || !root.startsWith('/')) errors.push(`roots[${i}] must be an absolute path`);
+    });
+  }
+  timestamp(errors, 'createdAt', project.createdAt, { required: true });
+  timestamp(errors, 'updatedAt', project.updatedAt, { required: true });
+  return { ok: errors.length === 0, errors };
+}
+
+export function validateIdea(idea) {
+  const errors = [];
+  if (!idea || typeof idea !== 'object') return { ok: false, errors: ['idea must be an object'] };
+  if (!isId('idea', idea.id)) errors.push('id is not an idea id');
+  text(errors, 'text', idea.text, LIMITS.ideaText, { required: true });
+  oneOf(errors, 'source', idea.source, IDEA_SOURCES, { required: true });
+  oneOf(errors, 'triage', idea.triage, IDEA_TRIAGE, { required: true });
+  if (idea.projectId != null && !isId('project', idea.projectId)) errors.push('projectId is not a project id');
+  timestamp(errors, 'createdAt', idea.createdAt, { required: true });
+  return { ok: errors.length === 0, errors };
+}
+
+export function validateExecution(execution) {
+  const errors = [];
+  if (!execution || typeof execution !== 'object') return { ok: false, errors: ['execution must be an object'] };
+  if (!isId('execution', execution.id)) errors.push('id is not an execution id');
+  if (!isId('task', execution.taskId)) errors.push('taskId is not a task id');
+  if (typeof execution.root !== 'string' || !execution.root.startsWith('/')) errors.push('root must be an absolute path');
+  if (typeof execution.workerId !== 'string' || execution.workerId.length === 0) errors.push('workerId is required');
+  if (!Number.isInteger(execution.attempt) || execution.attempt < 1) errors.push('attempt must be a positive integer');
+  if (!execution.lease || !Number.isInteger(execution.lease.generation) || !Number.isFinite(execution.lease.expiresAt)) {
+    errors.push('lease with a generation and an expiry is required');
+  }
+  return { ok: errors.length === 0, errors };
+}

@@ -1,0 +1,223 @@
+// Host routes of the PDOS feature. They live on dsh's authenticated /api channel like every
+// other Composer Plus route; nothing here opens a port or starts model turns.
+//
+//   pdos        GET/POST {on}   the Host-kept switch (the client reads it with createMobile)
+//   pdos-tasks  GET ?rev=N      the task list (or {same:true}); POST a typed command
+//   pdos-task   GET ?id=        one task with its events and executions
+//   pdos-engine GET             store health and counters (not a second switch)
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { switchStore } from '../store/switch-store.mjs';
+import { pdosDir } from '../store/paths.mjs';
+import { CommandError } from '../engine/commands.mjs';
+import { isId } from '../domain/ids.mjs';
+import { PdosStore } from '../store/pdos-store.mjs';
+
+export const PDOS_PATH = '/api/composer-plus.pdos';
+export const PDOS_TASKS_PATH = '/api/composer-plus.pdos-tasks';
+export const PDOS_TASK_PATH = '/api/composer-plus.pdos-task';
+export const PDOS_ENGINE_PATH = '/api/composer-plus.pdos-engine';
+
+const TASK_PAGE = 200;
+const EVENT_PAGE = 500;
+const IMPORT_BATCH = 25;
+const BOARD_IMPORT_MS = 30000;
+
+const json = (value, status = 200) => new Response(JSON.stringify(value), {
+  status,
+  headers: { 'content-type': 'application/json' },
+});
+
+const plainObject = (value) => Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+
+/**
+ * Register the PDOS routes. Off by default: while the switch is off the data routes answer 409
+ * and nothing is written. A store that another process locked (or a corrupt one) leaves the
+ * routes answering 503 with the reason instead of crashing the Host.
+ */
+export function installPdos(ctx, home, dir = join(home, 'storages', 'dsh-composer-plus')) {
+  let store = null;
+  let storeProblem = null;
+  try {
+    store = new PdosStore(pdosDir(home));
+    store.open();
+  } catch (error) {
+    storeProblem = String(error?.message ?? error).slice(0, 300);
+    store = null;
+    ctx.logger?.warn?.(`dsh-composer-plus: PDOS store unavailable: ${storeProblem}`);
+  }
+
+  const sw = switchStore(join(dir, 'pdos-switch.json'), false);
+  let on = false;
+
+  /** Shadow read and dual write of the board: each board chat becomes one task, once (operation id per
+   * session), and it is moved to READY so that it is visible in Today. Bounded per call so the Host event
+   * loop is never blocked by a big board; a timer repeats it while the switch is on. */
+  const importBoard = () => {
+    if (store === null) return 0;
+    let chats = {};
+    try { chats = JSON.parse(readFileSync(join(dir, 'board-chats.json'), 'utf8'))?.chats ?? {}; } catch { return 0; }
+    const bySession = new Map();
+    for (const task of Object.values(store.state.tasks)) for (const s of task.sessionIds) bySession.set(s, task.id);
+    let made = 0;
+    for (const [sessionId, record] of Object.entries(chats)) {
+      if (!sessionId.startsWith('ses')) continue;
+      const prompt = typeof record?.prompt === 'string' ? record.prompt : '';
+      let taskId = bySession.get(sessionId);
+      if (taskId === undefined) {
+        if (made >= IMPORT_BATCH) break;
+        try {
+          taskId = store.execute({
+            operationId: `board-import:${sessionId}`,
+            type: 'task.create',
+            actor: 'engine',
+            payload: {
+              title: (prompt.split('\n')[0].trim() || 'Board chat').slice(0, 300),
+              description: prompt.slice(0, 20000),
+              sessionIds: [sessionId],
+            },
+          }).taskId;
+          bySession.set(sessionId, taskId);
+          made += 1;
+        } catch (error) {
+          ctx.logger?.warn?.(`dsh-composer-plus: PDOS board import failed for ${sessionId}: ${String(error?.message ?? error).slice(0, 300)}`);
+          continue;
+        }
+      }
+      // A board chat is work that can be picked up: READY makes it visible in Today. Done once per session.
+      if (!store.hasOperation(`board-import-ready:${sessionId}`) && store.state.tasks[taskId]?.status === 'BACKLOG') {
+        try {
+          store.execute({ operationId: `board-import-ready:${sessionId}`, type: 'task.transition', actor: 'engine', payload: { taskId, to: 'READY' } });
+        } catch (error) {
+          ctx.logger?.warn?.(`dsh-composer-plus: PDOS board ready failed for ${sessionId}: ${String(error?.message ?? error).slice(0, 300)}`);
+        }
+      }
+    }
+    return made;
+  };
+
+  const ready = sw.read().then((value) => {
+    on = value;
+    if (on) importBoard();
+  }, () => {});
+  let switching = ready;
+
+  ctx.effect?.(() => () => { store?.close(); }, 'dsh-composer-plus: PDOS');
+  // Dual write of the board: while the switch is on, new board chats become tasks without blocking the Host.
+  ctx.effect?.(() => {
+    const timer = setInterval(() => { if (on) importBoard(); }, BOARD_IMPORT_MS);
+    timer.unref?.();
+    return () => clearInterval(timer);
+  }, 'dsh-composer-plus: PDOS board import');
+
+  ctx.connection.fetch.register({
+    path: PDOS_PATH, methods: ['GET', 'POST'], requestBody: 'buffered',
+    fetch: async (request) => {
+      await ready;
+      if (request.method === 'POST') {
+        let body;
+        try { body = await request.json(); } catch { return json({ error: 'bad request' }, 400); }
+        if (!plainObject(body) || Object.keys(body).join() !== 'on' || typeof body.on !== 'boolean') return json({ error: 'bad request' }, 400);
+        try {
+          const change = switching.then(async () => {
+            await sw.write(body.on);
+            on = body.on;
+            if (body.on) importBoard();
+          });
+          switching = change.catch(() => {});
+          await change;
+        } catch (error) {
+          return json({ error: String(error?.message ?? error) }, 500);
+        }
+      }
+      return json({ on });
+    },
+  });
+
+  ctx.connection.fetch.register({
+    path: PDOS_TASKS_PATH, methods: ['GET', 'POST'], requestBody: 'buffered',
+    fetch: async (request) => {
+      await ready;
+      if (store === null) return json({ error: 'the PDOS store is unavailable', reason: storeProblem }, 503);
+      if (!on) return json({ on: false, error: 'PDOS is off' }, 409);
+      if (request.method === 'GET') {
+        const params = new URL(request.url).searchParams;
+        const revParam = params.get('rev');
+        const rev = revParam === null ? null : Number(revParam);
+        if (rev !== null && Number.isSafeInteger(rev) && rev === store.state.rev) return json({ on: true, rev, same: true });
+        const status = params.get('status');
+        const before = Number(params.get('before'));
+        const limitParam = Number(params.get('limit'));
+        const limit = Number.isSafeInteger(limitParam) && limitParam > 0 ? Math.min(limitParam, TASK_PAGE) : TASK_PAGE;
+        let tasks = Object.values(store.state.tasks).sort((a, b) => b.updatedAt - a.updatedAt);
+        if (typeof status === 'string' && status !== '') tasks = tasks.filter((task) => task.status === status);
+        if (Number.isFinite(before) && before > 0) tasks = tasks.filter((task) => task.updatedAt < before);
+        const page = tasks.slice(0, limit);
+        return json({
+          on: true,
+          rev: store.state.rev,
+          tasks: page,
+          projects: Object.values(store.state.projects),
+          counts: store.state.counters,
+          nextBefore: tasks.length > limit ? page[page.length - 1].updatedAt : null,
+        });
+      }
+      let body;
+      try { body = await request.json(); } catch { return json({ error: 'bad request' }, 400); }
+      if (!plainObject(body) || typeof body.operationId !== 'string' || typeof body.type !== 'string'
+        || (body.payload !== undefined && !plainObject(body.payload))
+        || (body.expectedRevision !== undefined && !Number.isSafeInteger(body.expectedRevision))) {
+        return json({ error: 'bad request' }, 400);
+      }
+      try {
+        const result = store.execute({
+          operationId: body.operationId,
+          type: body.type,
+          payload: body.payload ?? {},
+          expectedRevision: body.expectedRevision,
+        });
+        return json({ ok: true, rev: store.state.rev, result });
+      } catch (error) {
+        if (error instanceof CommandError) {
+          const status = error.code === 'NOT_FOUND' ? 404 : error.code === 'CONFLICT' ? 409 : 400;
+          return json({ error: error.message, code: error.code }, status);
+        }
+        return json({ error: String(error?.message ?? error) }, 500);
+      }
+    },
+  });
+
+  ctx.connection.fetch.register({
+    path: PDOS_TASK_PATH, methods: ['GET'], requestBody: 'buffered',
+    fetch: async (request) => {
+      await ready;
+      if (store === null) return json({ error: 'the PDOS store is unavailable', reason: storeProblem }, 503);
+      if (!on) return json({ on: false, error: 'PDOS is off' }, 409);
+      const id = new URL(request.url).searchParams.get('id');
+      if (id === null || !isId('task', id) || !Object.hasOwn(store.state.tasks, id)) return json({ error: 'no such task' }, 404);
+      const task = store.state.tasks[id];
+      // ponytail: the whole log is read per detail request; fine for a task store of this size,
+      // and an index over events is the measured next step (E10.4).
+      const events = store.log.readAll()
+        .filter((event) => event.payload?.taskId === id || event.payload?.task?.id === id)
+        .slice(-EVENT_PAGE);
+      const executions = Object.values(store.state.executions).filter((execution) => execution.taskId === id);
+      return json({ task, events, executions });
+    },
+  });
+
+  ctx.connection.fetch.register({
+    path: PDOS_ENGINE_PATH, methods: ['GET'], requestBody: 'buffered',
+    fetch: async () => {
+      await ready;
+      return json({
+        on,
+        available: store !== null,
+        problem: storeProblem,
+        warning: store?.warning ?? null,
+        rev: store?.state?.rev ?? 0,
+        counts: store?.state?.counters ?? {},
+      });
+    },
+  });
+}

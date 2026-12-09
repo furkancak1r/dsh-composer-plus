@@ -1,12 +1,15 @@
 // OpenCode server part of Composer Plus / PDOS.
 // The OpenCode runtime calls the default export's setup(ctx) and runs the returned cleanup on
 // unload. Only capabilities that ctx actually provides are used: nothing is assumed and
-// nothing is simulated. The shared PDOS core (../../src/pdos) owns the state.
+// nothing is simulated. The shared PDOS core owns the state. ./pdos is a vendored copy of the
+// repo's src/pdos (npm pack neither follows a symlink to it nor includes files outside this
+// package); test/opencode-pdos.test.mjs fails when the copy drifts from src/pdos.
+// ponytail: a real copy instead of a build step; if the core grows large, generate it at pack time.
 import { createHash, randomUUID } from 'node:crypto';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { PdosStore } from '../../src/pdos/store/pdos-store.mjs';
-import { CommandError } from '../../src/pdos/engine/commands.mjs';
+import { PdosStore } from './pdos/store/pdos-store.mjs';
+import { CommandError } from './pdos/engine/commands.mjs';
 
 export const PLUGIN_ID = 'composer-plus.pdos';
 const TASK_PAGE = 50;

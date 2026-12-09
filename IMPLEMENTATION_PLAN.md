@@ -36,6 +36,8 @@ Phase A (audit + architecture docs + ADRs) and Phase B (adapter contracts, capab
 - The live runtime loaded the plugin (the `task_create`, `task_list`, `task_transition` tools appeared in the session). The first real call found a bug that the mock could not: on a failed store open, `setup` kept a half-open store and `task_list` threw a TypeError. Fixed: the store is set to null and the tools answer `{error: 'the PDOS store is unavailable', reason}`; the mock test covers it.
 - A second finding: OpenCode can set up a plugin more than once in one process, and a second `PdosStore` on the same dir fails on the writer lock. Fixed with one shared store per data dir and reference counting; the mock test covers two setups and a partial unload.
 - The running session's store is still held by the first instance (its lock file belongs to a live pid), so the live tools answer "unavailable" until OpenCode restarts. After a restart the stale lock is taken over if the pid is gone.
+- CI run 48238141766 for commit `549b1dc1` completed with success (verified 2026-12-09).
+- Package fix (2026-12-09): `opencode-composer-plus` now ships its own PDOS core. `npm pack` neither followed a symlink to the repo's `src/pdos` nor includes files outside `opencode/`, so `opencode/src/pdos` is a vendored byte-identical copy of `src/pdos` and `test/opencode-pdos.test.mjs` fails on any drift. Verified: `npm pack --dry-run` in `opencode/` lists all 21 core files (24 files total), and a tarball extracted to an empty temp dir creates and lists a task linked to its session with no repo `src/` present.
 
 ## Checks
 - `node test/pdos-platform.test.mjs` -> `pdos-platform: ok`.

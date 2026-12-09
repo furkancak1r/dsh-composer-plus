@@ -4,9 +4,10 @@
 // tool call, refuses an invalid transition, and disposes everything on unload. An older
 // OpenCode without the tool API loads and unloads without a tool (nothing is simulated).
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import plugin, { PLUGIN_ID, dataDirOf, instanceIdOf } from '../opencode/src/index.mjs';
 import { PdosStore } from '../src/pdos/store/pdos-store.mjs';
 
@@ -26,7 +27,21 @@ const ctx = {
   permission: { assert: async (input) => { asked.push(input); } },
 };
 
+const treeOf = (dir, base = dir) => readdirSync(dir, { withFileTypes: true })
+  .flatMap((entry) => (entry.isDirectory() ? treeOf(join(dir, entry.name), base) : [join(dir, entry.name).slice(base.length + 1)]));
+
 try {
+  // The vendored core in opencode/src/pdos must stay byte-identical to src/pdos: npm pack ships
+  // only this package, and a drifted copy would run different code on OpenCode than on dsh.
+  const here = dirname(fileURLToPath(import.meta.url));
+  const coreA = join(here, '..', 'src', 'pdos');
+  const coreB = join(here, '..', 'opencode', 'src', 'pdos');
+  const filesA = treeOf(coreA).sort();
+  assert.deepEqual(treeOf(coreB).sort(), filesA, 'the vendored PDOS core has the same files as src/pdos');
+  for (const file of filesA) {
+    assert.equal(readFileSync(join(coreB, file), 'utf8'), readFileSync(join(coreA, file), 'utf8'), `vendored core drifted: ${file}`);
+  }
+
   const dispose = await plugin.setup(ctx);
   assert.equal(plugin.id, PLUGIN_ID);
   assert.deepEqual(tools.map((t) => t.name).sort(), ['task_create', 'task_list', 'task_transition']);

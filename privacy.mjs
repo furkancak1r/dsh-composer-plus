@@ -825,6 +825,7 @@ export function detectPii(text, opts = {}) {
       const term = String(rawTerm || '').trim();
       if (term.length < 2) continue;
       const ci = trCiRegex(trLower(term));
+      // nosemgrep: javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp -- ci is a fully escaped literal from trCiRegex (single-char classes, no quantifiers), so no ReDoS backtracking is possible.
       const rx = new RegExp(`(?<![A-Za-z0-9ÇĞİÖŞÜçğıöşü])(${ci})(?![A-Za-z0-9ÇĞİÖŞÜçğıöşü])`, 'g');
       for (const m of input.matchAll(rx)) {
         push(m.index, m.index + m[1].length, 'CUSTOM', m[1], 'include');
