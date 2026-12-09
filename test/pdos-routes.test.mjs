@@ -57,7 +57,7 @@ try {
       ses_one: { prompt: 'Fix the parser\nmore text', tags: ['bug'], at: 1 },
       ses_two: { prompt: '', tags: [], at: 2 },
     },
-    hidden: {},
+    hidden: { ses_two: 12345 },
   }));
 
   const one = fakeCtx();
@@ -126,7 +126,20 @@ try {
   assert.equal(seen.length, 3, 'every task is reached through the cursor');
   const backlog = (await call(routes, PDOS_TASKS_PATH, { query: '?status=BACKLOG' })).body;
   assert.ok(backlog.tasks.every((task) => task.status === 'BACKLOG'));
-  assert.equal((await call(routes, PDOS_TASKS_PATH, { query: '?status=READY' })).body.tasks.length, 2, 'the two imported board tasks are READY');
+  assert.equal((await call(routes, PDOS_TASKS_PATH, { query: '?status=READY' })).body.tasks.length, 1, 'only the visible board task is READY');
+  assert.equal((await call(routes, PDOS_TASKS_PATH, { query: '?status=BACKLOG' })).body.tasks.some((t) => t.sessionIds[0] === 'ses_two'), true, 'the hidden board chat task is parked in BACKLOG');
+  // Unhide: the parked task revives to READY on the next import (switch toggle re-runs it).
+  writeFileSync(join(dir, 'board-chats.json'), JSON.stringify({
+    rev: 4,
+    chats: {
+      ses_one: { prompt: 'Fix the parser\nmore text', tags: ['bug'], at: 1 },
+      ses_two: { prompt: '', tags: [], at: 2 },
+    },
+    hidden: {},
+  }));
+  await call(routes, PDOS_PATH, { body: { on: false } });
+  await call(routes, PDOS_PATH, { body: { on: true } });
+  assert.equal((await call(routes, PDOS_TASKS_PATH, { query: '?status=READY' })).body.tasks.length, 2, 'the unhidden board task revives to READY');
 
   // A second writer in the same home: the routes answer 503 instead of crashing the Host.
   const two = fakeCtx();
@@ -148,6 +161,7 @@ try {
   // Damon-originated sync writes do not echo back.
   const createdTitles = [];
   const completedIds = [];
+  const updatedStates = [];
   const syncCtx = fakeCtx();
   const syncHome = join(root, 'sync-home');
   const syncDir = join(syncHome, 'storages', 'dsh-composer-plus');
@@ -156,6 +170,7 @@ try {
   installPdos(syncCtx.ctx, syncHome, undefined, {
     onTaskCreated: (t) => createdTitles.push(t.title),
     onTaskCompleted: (t) => completedIds.push(t.id),
+    onTaskUpdated: (t) => updatedStates.push(`${t.id}:${t.status}`),
   });
   await call(syncCtx.routes, PDOS_PATH, { body: { on: true } });
   assert.deepEqual(createdTitles, [], 'the board import does not report to the Damon sync');
@@ -170,6 +185,7 @@ try {
   await call(syncCtx.routes, PDOS_TASKS_PATH, { body: { operationId: 'manual-5', type: 'task.verify', payload: { taskId: mid, verification: { result: 'PASS', checks: [{ name: 'x', result: 'PASS' }] } } } });
   await call(syncCtx.routes, PDOS_TASKS_PATH, { body: { operationId: 'manual-6', type: 'task.transition', payload: { taskId: mid, to: 'COMPLETED' } } });
   assert.deepEqual(completedIds, [mid], 'a manual completion reports to the Damon sync');
+  assert.ok(updatedStates.includes(`${mid}:READY`), 'a manual transition reports as an update');
   syncCtx.effects.forEach((off) => off?.());
 
   // Pattern actions ride the engine route: refused while off, typed commands while on.

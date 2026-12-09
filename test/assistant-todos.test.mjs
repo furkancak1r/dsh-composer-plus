@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { chmod, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ASSISTANT_FREE_SECTION, ASSISTANT_TODOS_PATH, ASSISTANT_TOOLS, STATUS_SECTION, TODO_LIMITS, TODO_NUDGE, TODO_SECTION, TODO_TOOLS, TODO_USER_SOFT_LIMIT, TODO_WORK_TOOLS, assistantFreeTool, installAssistant, installAssistantTodos, syncDamonTodoToPdos, syncPdosCompletedToDamon, syncPdosTaskToDamon, todoContext, todoList, todoStore } from '../index.js';
+import { ASSISTANT_FREE_SECTION, ASSISTANT_TODOS_PATH, ASSISTANT_TOOLS, STATUS_SECTION, TODO_LIMITS, TODO_NUDGE, TODO_SECTION, TODO_TOOLS, TODO_USER_SOFT_LIMIT, TODO_WORK_TOOLS, assistantFreeTool, installAssistant, installAssistantTodos, syncDamonTodoToPdos, syncPdosCompletedToDamon, syncPdosTaskToDamon, syncPdosTaskUpdatedToDamon, todoContext, todoList, todoStore } from '../index.js';
 import { PdosStore } from '../src/pdos/store/pdos-store.mjs';
 
 // The list logic.
@@ -305,6 +305,7 @@ assert.equal(ctxEntry.text({ agent: otherAgent }), '', 'another chat gets no con
   const extra = todos.store.of('s-a').find((i) => i.text === 'Bir madde daha');
   assert.match(await tool('todo_list_add').execute({ text: 'Bir madde daha', waiting: 'needs the folder path' }, { agent: assistantAgent }), /waiting for the user/);
   assert.equal(ctxEntry.text({ agent: assistantAgent }), atStart, 'an own waiting change: the result tells it, the context stays');
+  assert.ok(todoEvents.some((e) => e.action === 'update' && e.item.text === 'Bir madde daha' && e.item.waiting?.reason === 'needs the folder path'), 'the PDOS sync hears the waiting update');
   await tool('todo_list_add').execute({ text: 'Bir madde daha', waiting: '' }, { agent: assistantAgent });
   assert.equal(ctxEntry.text({ agent: assistantAgent }), atStart, 'waiting "" too');
   await assert.rejects(tool('todo_list_add').execute({ text: 'x'.repeat(501) }, { agent: assistantAgent }), (e) => e.status === 400);
@@ -408,7 +409,7 @@ assert.equal((await call('GET', undefined, '?sessionId=s-a')).body.items.length,
   const syncTodosStore = todoStore(join(home, 'sync-todos.json'));
   await syncTodosStore.ready;
   const fakeTodos = {
-    syncAdd: async (chatId, text, owner) => (await syncTodosStore.change(chatId, (l) => todoList.add(l, { text, owner }))).item,
+    syncAdd: async (chatId, text, owner, waiting) => (await syncTodosStore.change(chatId, (l) => todoList.add(l, { text, owner, ...(waiting !== undefined ? { waiting } : {}) }))).item,
     syncRemove: async (chatId, itemId) => { await syncTodosStore.change(chatId, (l) => todoList.remove(l, itemId)); },
   };
   await syncDamonTodoToPdos(pdos, { action: 'add', chatId: 's-a', item: { id: 'abcd1234', text: 'Eşlenecek iş', owner: 'agent' } }, null);
@@ -417,12 +418,26 @@ assert.equal((await call('GET', undefined, '?sessionId=s-a')).body.items.length,
   assert.match(synced.description, /\[damon-todo:abcd1234\]/, 'the link marker is stored');
   await syncDamonTodoToPdos(pdos, { action: 'add', chatId: 's-a', item: { id: 'abcd1234', text: 'Eşlenecek iş', owner: 'agent' } }, null);
   assert.equal(Object.values(pdosStore.state.tasks).filter((t) => t.title === 'Eşlenecek iş').length, 1, 'a repeated sync does not duplicate');
+  await syncDamonTodoToPdos(pdos, { action: 'update', chatId: 's-a', item: { id: 'abcd1234', text: 'Eşlenecek iş', owner: 'agent', waiting: { reason: 'onay bekliyor' }, options: ['A', 'B'] } }, null);
+  assert.equal(pdosStore.state.tasks[synced.id].status, 'WAITING_USER', 'waiting walks the task to WAITING_USER');
+  assert.equal(pdosStore.state.tasks[synced.id].assignedAgent, 'assistant', 'owner agent maps to assignedAgent');
+  assert.match(pdosStore.state.tasks[synced.id].description, /Karar seçenekleri:\n- A\n- B/, 'decision options reach the task description');
+  await syncDamonTodoToPdos(pdos, { action: 'update', chatId: 's-a', item: { id: 'abcd1234', text: 'Eşlenecek iş', owner: 'agent' } }, null);
+  assert.equal(pdosStore.state.tasks[synced.id].status, 'RUNNING', 'clearing waiting resumes the task');
   await syncDamonTodoToPdos(pdos, { action: 'remove', chatId: 's-a', item: { id: 'abcd1234', text: 'Eşlenecek iş' }, reason: 'completed' }, null);
   assert.equal(pdosStore.state.tasks[synced.id].status, 'COMPLETED', 'the completed removal completes the PDOS task');
   const manualId = pdosStore.execute({ operationId: 'manual-sync-1', type: 'task.create', payload: { title: 'PDOS görevi' } }).taskId;
   await syncPdosTaskToDamon(fakeTodos, 's-a', pdosStore.state.tasks[manualId], pdos, null);
   assert.deepEqual(syncTodosStore.of('s-a').map((i) => i.text), ['PDOS görevi'], 'the manual PDOS task is on the Damon list');
   assert.match(pdosStore.state.tasks[manualId].description, /\[damon-todo:/, 'the link marker was written back');
+  pdosStore.execute({ operationId: 'manual-sync-r', type: 'task.transition', payload: { taskId: manualId, to: 'READY' } });
+  pdosStore.execute({ operationId: 'manual-sync-run', type: 'task.transition', payload: { taskId: manualId, to: 'RUNNING', evidence: { lease: { generation: 1, expiresAt: Date.now() + 60000 } } } });
+  pdosStore.execute({ operationId: 'manual-sync-wait', type: 'task.transition', payload: { taskId: manualId, to: 'WAITING_USER', reason: 'dosya yolu gerekli' } });
+  await syncPdosTaskUpdatedToDamon(fakeTodos, 's-a', pdosStore.state.tasks[manualId], pdos, null);
+  assert.equal(syncTodosStore.of('s-a')[0].waiting?.reason, 'dosya yolu gerekli', 'WAITING_USER marks the Damon item waiting');
+  pdosStore.execute({ operationId: 'manual-sync-back', type: 'task.transition', payload: { taskId: manualId, to: 'RUNNING', evidence: { lease: { generation: 2, expiresAt: Date.now() + 60000 } } } });
+  await syncPdosTaskUpdatedToDamon(fakeTodos, 's-a', pdosStore.state.tasks[manualId], pdos, null);
+  assert.equal(syncTodosStore.of('s-a')[0].waiting, undefined, 'leaving WAITING_USER clears the Damon waiting state');
   await syncPdosCompletedToDamon(fakeTodos, 's-a', pdosStore.state.tasks[manualId], null);
   assert.deepEqual(syncTodosStore.of('s-a'), [], 'the completed PDOS task left the Damon list');
   pdosStore.close();

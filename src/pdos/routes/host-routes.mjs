@@ -39,7 +39,7 @@ const plainObject = (value) => Boolean(value) && typeof value === 'object' && !A
  * and nothing is written. A store that another process locked (or a corrupt one) leaves the
  * routes answering 503 with the reason instead of crashing the Host.
  */
-export function installPdos(ctx, home, dir = join(home, 'storages', 'dsh-composer-plus'), { onTaskCreated, onTaskCompleted } = {}) {
+export function installPdos(ctx, home, dir = join(home, 'storages', 'dsh-composer-plus'), { onTaskCreated, onTaskCompleted, onTaskUpdated } = {}) {
   let store = null;
   let storeProblem = null;
   // Lazy: the store (its directory and writer lock) is only opened once the switch is on,
@@ -67,7 +67,12 @@ export function installPdos(ctx, home, dir = join(home, 'storages', 'dsh-compose
   const importBoard = () => {
     if (store === null) return 0;
     let chats = {};
-    try { chats = JSON.parse(readFileSync(join(dir, 'board-chats.json'), 'utf8'))?.chats ?? {}; } catch { return 0; }
+    let hidden = {};
+    try {
+      const parsed = JSON.parse(readFileSync(join(dir, 'board-chats.json'), 'utf8'));
+      chats = parsed?.chats ?? {};
+      hidden = plainObject(parsed?.hidden) ? parsed.hidden : {};
+    } catch { return 0; }
     const bySession = new Map();
     for (const task of Object.values(store.state.tasks)) for (const s of task.sessionIds) bySession.set(s, task.id);
     let made = 0;
@@ -96,12 +101,42 @@ export function installPdos(ctx, home, dir = join(home, 'storages', 'dsh-compose
         }
       }
       // A board chat is work that can be picked up: READY makes it visible in Today. Done once per session.
-      if (!store.hasOperation(`board-import-ready:${sessionId}`) && store.state.tasks[taskId]?.status === 'BACKLOG') {
+      // Hidden on the board (× / Clear all): park its task back to BACKLOG (reversible — the chat
+      // reappearing revives it to READY); a task in any other state is left alone.
+      if (hidden[sessionId] !== undefined) {
+        if (store.state.tasks[taskId]?.status === 'READY') {
+          try {
+            store.execute({ operationId: `board-hide:${sessionId}:${hidden[sessionId]}`, type: 'task.transition', actor: 'engine', payload: { taskId, to: 'BACKLOG' } });
+          } catch (error) {
+            ctx.logger?.warn?.(`dsh-composer-plus: PDOS board hide failed for ${sessionId}: ${String(error?.message ?? error).slice(0, 300)}`);
+          }
+        }
+      } else if (!store.hasOperation(`board-import-ready:${sessionId}`) && store.state.tasks[taskId]?.status === 'BACKLOG') {
         try {
           store.execute({ operationId: `board-import-ready:${sessionId}`, type: 'task.transition', actor: 'engine', payload: { taskId, to: 'READY' } });
         } catch (error) {
           ctx.logger?.warn?.(`dsh-composer-plus: PDOS board ready failed for ${sessionId}: ${String(error?.message ?? error).slice(0, 300)}`);
         }
+      } else if (store.state.tasks[taskId]?.status === 'BACKLOG') {
+        const reviveOp = `board-revive:${sessionId}:${store.state.tasks[taskId].updatedAt}`;
+        if (!store.hasOperation(reviveOp)) {
+          try {
+            store.execute({ operationId: reviveOp, type: 'task.transition', actor: 'engine', payload: { taskId, to: 'READY' } });
+          } catch (error) {
+            ctx.logger?.warn?.(`dsh-composer-plus: PDOS board revive failed for ${sessionId}: ${String(error?.message ?? error).slice(0, 300)}`);
+          }
+        }
+      }
+    }
+    // Hidden chats that are no longer board chats at all: park their linked task the same way.
+    for (const [sessionId, hiddenAt] of Object.entries(hidden)) {
+      if (!sessionId.startsWith('ses') || Object.hasOwn(chats, sessionId)) continue;
+      const taskId = bySession.get(sessionId);
+      if (!taskId || store.state.tasks[taskId]?.status !== 'READY') continue;
+      try {
+        store.execute({ operationId: `board-hide:${sessionId}:${hiddenAt}`, type: 'task.transition', actor: 'engine', payload: { taskId, to: 'BACKLOG' } });
+      } catch (error) {
+        ctx.logger?.warn?.(`dsh-composer-plus: PDOS board hide failed for ${sessionId}: ${String(error?.message ?? error).slice(0, 300)}`);
       }
     }
     return made;
@@ -308,6 +343,8 @@ export function installPdos(ctx, home, dir = join(home, 'storages', 'dsh-compose
           }
           if (body.type === 'task.transition' && body.payload?.to === 'COMPLETED') {
             await onTaskCompleted?.(store.state.tasks[body.payload?.taskId]);
+          } else if (body.type === 'task.transition' || body.type === 'task.update') {
+            await onTaskUpdated?.(store.state.tasks[body.payload?.taskId]);
           }
         } catch (error) {
           ctx.logger?.warn?.(`dsh-composer-plus: PDOS → Damon sync failed: ${String(error?.message ?? error).slice(0, 300)}`);
