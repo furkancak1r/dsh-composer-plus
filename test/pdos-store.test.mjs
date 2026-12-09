@@ -141,6 +141,13 @@ try {
   assert.equal(store.state.ideas[idea.ideaId].triage, 'CLASSIFIED');
   assert.throws(() => store.execute({ operationId: 'op-16', type: 'nope' }), /unknown command/);
 
+  // The same session id on two platforms is two references, and a repeat is refused.
+  const phoneTask = store.execute({ operationId: 'op-ref1', type: 'task.create', payload: { title: 'Phone task' } }).taskId;
+  store.execute({ operationId: 'op-ref2', type: 'task.linkSessionRef', payload: { taskId: phoneTask, platform: 'opencode', instanceId: 'inst-1', sessionId: 'ses_abc' } });
+  assert.throws(() => store.execute({ operationId: 'op-ref3', type: 'task.linkSessionRef', payload: { taskId: phoneTask, platform: 'opencode', instanceId: 'inst-1', sessionId: 'ses_abc' } }), /already linked/);
+  store.execute({ operationId: 'op-ref4', type: 'task.linkSessionRef', payload: { taskId: phoneTask, platform: 'dsh', instanceId: 'inst-1', sessionId: 'ses_abc' } });
+  assert.equal(store.state.tasks[phoneTask].sessionRefs.length, 2, 'the same session id on two platforms is two references');
+
   // --- reopen: state and dedupe survive ---
   const revBefore = store.state.rev;
   store.close();

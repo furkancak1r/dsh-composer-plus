@@ -84,6 +84,14 @@ export function applyEvent(state, event) {
       if (task && !task.sessionIds.includes(p.sessionId)) task.sessionIds.push(p.sessionId);
       break;
     }
+    case 'task.refLinked': {
+      const task = state.tasks[p.taskId];
+      const ref = p.ref;
+      if (task && ref && !(task.sessionRefs ?? []).some((r) => r.platform === ref.platform && r.instanceId === ref.instanceId && r.sessionId === ref.sessionId)) {
+        task.sessionRefs = [...(task.sessionRefs ?? []), ref];
+      }
+      break;
+    }
     case 'task.verified': {
       const task = state.tasks[p.taskId];
       if (task) task.verificationResult = p.verification;

@@ -3,6 +3,7 @@
 // the event log through a side door.
 import { isId } from './ids.mjs';
 import { isTaskState } from './state.mjs';
+import { isSessionRef } from './refs.mjs';
 
 export const LIMITS = {
   title: 300,
@@ -87,6 +88,11 @@ export function validateTask(task) {
       });
     }
   }
+  if (task.sessionRefs !== undefined) {
+    if (!Array.isArray(task.sessionRefs)) errors.push('sessionRefs must be an array');
+    else if (task.sessionRefs.length > LIMITS.sessionIds) errors.push(`sessionRefs has more than ${LIMITS.sessionIds} items`);
+    else task.sessionRefs.forEach((ref, i) => { if (!isSessionRef(ref)) errors.push(`sessionRefs[${i}] is not a session reference`); });
+  }
   for (const field of ['projectId', 'goalId', 'parentId']) {
     if (task[field] !== undefined && task[field] !== null) {
       const kind = field === 'projectId' ? 'project' : field === 'goalId' ? 'goal' : 'task';
@@ -116,6 +122,7 @@ export function normalizeTask(input, now = Date.now()) {
     acceptance: input.acceptance ?? [],
     dependsOn: input.dependsOn ?? [],
     sessionIds: input.sessionIds ?? [],
+    sessionRefs: input.sessionRefs ?? [],
     assignedAgent: input.assignedAgent ?? null,
     executionPolicy: input.executionPolicy ?? null,
     budget: input.budget ?? null,

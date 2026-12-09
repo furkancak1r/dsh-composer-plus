@@ -181,3 +181,76 @@ Branch `feat/pdos-foundation`, base `origin/main` @ `988101be`, 2026-12-08. Stat
 **Consequences.** Checks are declared per task (risk-based, not all checks for every task); expensive checks are opt-in; a failed check is shown, never hidden.
 
 **Evidence.** `02-gap-analysis.md` R23.1-R23.3, R07.6.
+
+---
+
+# Multi-platform amendments (2026-12-08)
+
+The owner's multi-platform architecture prompt extends the ADR set. Each amendment keeps the original decision's history and changes only what is named. Status of every item below: **Proposed** (owner approval pending). Details: `docs/platforms/`.
+
+## ADR-001 (amended): a platform-independent modular monolith
+
+The modular monolith is no longer DSH-only: it runs inside each supported host platform (DeepSeek Harness first, OpenCode next) as one in-process plugin with shared core modules. The no-new-infrastructure principle stands: no microservice, external database, broker, daemon, cloud dependency or new auth system. The dsh entry points (`index.js`, `client.js`) stay compatible; the OpenCode parts are a separate package over the same `src/pdos` core.
+
+## ADR-005 (amended): native platform primitives first
+
+The mandatory dsh primitives become "each adapter prefers its host platform's existing services": dsh uses dsh-subagent/schedule/storage; OpenCode uses `ctx.session`, `ctx.tool`, `ctx.event`, `ctx.permission`, `ctx.storage`, `ctx.worktree`, `ctx.vcs`. The PDOS core keeps only what no platform provides (task identity, state machine, event log, leases, verification, attention).
+
+## ADR-006 (amended): a formal platform adapter architecture
+
+The execution adapter proposal becomes the platform adapter architecture: small capability objects under `src/pdos/adapters/contracts/` implemented per platform (`dsh/`, `opencode/`). Additional platforms are future extension points, not targets now. Implemented in Phase B: the contract, the descriptors, the resolver and the reference tests.
+
+## ADR-007 (amended): client technologies per platform
+
+The DeepSeek client stays exactly as it is (one `client.js` module, no build step). OpenCode uses its own official GUI stack (SolidJS + Vite through `@opencode/plugin/gui/vite`) for its `./gui-experimental` part. No shared UI component crosses those frameworks; only logic is shared.
+
+## ADR-008 (amended): authenticated native channels on every platform
+
+The "no new network surface" rule extends to OpenCode: PDOS calls go through the plugin context and the typed RPC, never a new listener. Tether's gateway remains the dsh-only remote channel.
+
+## ADR-009 (unchanged): board migration guarantees
+
+The field-ownership and shadow/dual-write rules stay as they are. The multi-platform work does not create a second authoritative store for a fact: one logical schema, separate physical stores per platform.
+
+## ADR-011: native-first feature resolution
+
+**Context.** Both platforms already have many capabilities; reimplementing them would duplicate controls, shortcuts, notifications and background work.
+**Decision.** A feature is implemented only after `resolveFeature` classifies it (`docs/platforms/adapter-contracts.md`). Order: native > shared > adapter > experimental > unsupported. `NATIVE` and `NOT_REQUIRED` are never reimplemented.
+**Alternatives.** Porting every Composer Plus feature uniformly (rejected: functional parity is not implementation parity).
+**Consequences.** Each feature row in the matrix carries evidence and a `verified` mark; an unverified native claim is researched before code, not assumed.
+**Evidence.** `src/pdos/capabilities/resolve.mjs`, `test/pdos-platform.test.mjs`.
+
+## ADR-012: explicit platform capability discovery
+
+**Context.** OpenCode's plugin API moved between the docs and the locally installed SDK (1.18.27 lacks services the docs describe). Version checks would lie.
+**Decision.** Adapters declare capabilities with `cap(mode, detail, {verified})`; the runtime probes the actual API at setup; a missing capability turns only its feature off with a visible note. No silent `undefined`.
+**Consequences.** `compatibility.md` records the checked version per claim; experimental APIs are off by default.
+
+## ADR-013: platform-scoped identifiers
+
+**Context.** A session id alone can collide between two Macs or two platforms.
+**Decision.** `SessionReference { platform, instanceId, sessionId, workspaceId? }`, keyed by `platform:instance:session`; legacy bare ids migrate with their context and the old field is untouched.
+**Consequences.** Existing task/project/goal/execution ids do not change; a legacy id without context is an error, never a guess.
+
+## ADR-014: package distribution
+
+**Decision.** One repository, separate platform packages: `dsh-composer-plus` (existing exports) and `opencode-composer-plus` (OpenCode plugin parts). Shared source modules internally; no complex monorepo toolchain without a demonstrated need. Each package declares its own compatibility; `opencode-composer-plus` ships no Tether; neither requires the other's dependencies. Validated with `npm pack --dry-run`.
+
+## ADR-015: shared business logic boundaries
+
+**Decision.** Share algorithms, schemas, validation, prompt templates and domain state (PDOS, memory, ideas, goal check, board logic, assistant logic, prompt improvement, advisor, usage, git analysis, recovery, privacy, backup, localisation). Do not share UI components across incompatible frameworks. Extract incrementally, tests before and after.
+
+## ADR-016: cross-platform storage semantics
+
+**Decision.** Same logical schema, separate physical stores per platform/installation; no silent merge. Existing dsh locations stay unless an approved, backed-up migration. OpenCode uses a platform-native location. A shared store, if ever introduced, keeps the single-writer lock, fencing, platform-qualified refs, crash recovery and a documented owner - and no coordinating daemon.
+
+## ADR-017: experimental API compatibility
+
+**Decision.** An experimental official API (OpenCode GUI today) is used only behind an `experimental` capability, off by default where it changes the UX, with a declared supported version range, safe failure and diagnostics. Stable APIs are preferred even when the experimental one is nicer.
+**Consequences.** GUI panels may lag behind server features; the TUI/server path is the fallback.
+
+## ADR-018: Tether isolation
+
+**Decision.** Tether remains the DeepSeek-only mobile experience: no port to OpenCode, no second iOS app, no second mobile gateway. Its code stays in the dsh boundary (`tether/`, dsh mobile routes, `PLUS`). OpenCode uses its own mobile app; a PDOS feature that cannot appear there is documented, not replaced.
+
+

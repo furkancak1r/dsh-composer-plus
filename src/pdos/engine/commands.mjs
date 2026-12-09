@@ -4,6 +4,7 @@
 import { isId } from '../domain/ids.mjs';
 import { canTransition } from '../domain/state.mjs';
 import { findCycle } from '../domain/dag.mjs';
+import { makeSessionRef } from '../domain/refs.mjs';
 import {
   IDEA_SOURCES,
   IDEA_TRIAGE,
@@ -78,6 +79,7 @@ export function resultOfEvent(event) {
     case 'task.updated': return { taskId: p.taskId };
     case 'task.transitioned': return { taskId: p.taskId, from: p.from, to: p.to };
     case 'task.sessionLinked': return { taskId: p.taskId, sessionId: p.sessionId };
+    case 'task.refLinked': return { taskId: p.taskId, ref: p.ref };
     case 'task.verified': return { taskId: p.taskId, result: p.verification.result };
     case 'idea.captured': return { ideaId: p.idea.id };
     case 'idea.triaged': return { ideaId: p.ideaId, triage: p.triage };
@@ -176,6 +178,22 @@ export const COMMANDS = {
     if (task.sessionIds.includes(payload.sessionId)) throw new CommandError('the session is already linked');
     if (task.sessionIds.length >= LIMITS.sessionIds) throw new CommandError('the task has too many sessions');
     return { events: [{ type: 'task.sessionLinked', payload: { taskId: task.id, sessionId: payload.sessionId } }], result: { taskId: task.id, sessionId: payload.sessionId } };
+  },
+
+  'task.linkSessionRef'(state, payload) {
+    const task = taskOf(state, payload.taskId);
+    let ref;
+    try {
+      ref = makeSessionRef({ platform: payload.platform, instanceId: payload.instanceId, sessionId: payload.sessionId, workspaceId: payload.workspaceId });
+    } catch (error) {
+      throw new CommandError(String(error?.message ?? error));
+    }
+    const refs = task.sessionRefs ?? [];
+    if (refs.some((r) => r.platform === ref.platform && r.instanceId === ref.instanceId && r.sessionId === ref.sessionId)) {
+      throw new CommandError('the session is already linked');
+    }
+    if (refs.length >= LIMITS.sessionIds) throw new CommandError('the task has too many sessions');
+    return { events: [{ type: 'task.refLinked', payload: { taskId: task.id, ref } }], result: { taskId: task.id, ref } };
   },
 
   'task.verify'(state, payload, { now }) {

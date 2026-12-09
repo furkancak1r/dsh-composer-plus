@@ -1,0 +1,71 @@
+// Proves the OpenCode server part of PDOS with a mock OpenCode context: the plugin registers its
+// three tools through the native tool transform, asks the native permission before each action,
+// creates a task linked to the session as a platform-qualified reference, dedupes a repeated
+// tool call, refuses an invalid transition, and disposes everything on unload. An older
+// OpenCode without the tool API loads and unloads without a tool (nothing is simulated).
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import plugin, { PLUGIN_ID, dataDirOf, instanceIdOf } from '../opencode/src/index.mjs';
+
+const root = mkdtempSync(join(tmpdir(), 'cp-opencode-'));
+const session = { sessionID: 'ses_abc', id: 'call-1', agent: 'build', messageID: 'msg_1' };
+const tools = [];
+const asked = [];
+let disposed = 0;
+const editor = (list) => ({
+  namespace: () => {},
+  add: (tool) => list.push(tool),
+  update() {}, remove() {}, list() { return []; }, get() {},
+});
+const ctx = {
+  options: { dataDir: root },
+  tool: { transform: async (fn) => { fn(editor(tools)); return { dispose: () => { disposed += 1; } }; } },
+  permission: { assert: async (input) => { asked.push(input); } },
+};
+
+try {
+  const dispose = await plugin.setup(ctx);
+  assert.equal(plugin.id, PLUGIN_ID);
+  assert.deepEqual(tools.map((t) => t.name).sort(), ['task_create', 'task_list', 'task_transition']);
+  assert.equal(dataDirOf(ctx), root);
+  assert.equal(instanceIdOf(root), instanceIdOf(root), 'the instance id is stable');
+
+  const tool = (name) => tools.find((t) => t.name === name);
+  const created = JSON.parse((await tool('task_create').execute({ title: 'First task', acceptance: ['a test passes'] }, session)).content);
+  assert.match(created.taskId, /^tsk_/);
+  assert.deepEqual(asked.at(-1), {
+    sessionID: 'ses_abc', agent: 'build', source: { type: 'tool', messageID: 'msg_1', id: 'call-1' }, action: 'pdos.task.create', resources: ['First task'],
+  });
+
+  // The same call id twice: one task (operation id).
+  const again = JSON.parse((await tool('task_create').execute({ title: 'Other' }, session)).content);
+  assert.equal(again.taskId, created.taskId);
+
+  // Linked to the session as a platform-qualified reference.
+  const list = JSON.parse((await tool('task_list').execute({}, session)).content);
+  assert.equal(list.tasks.length, 1);
+  assert.equal(list.tasks[0].sessions[0], `opencode:${instanceIdOf(root)}:ses_abc`);
+
+  // The shared state machine: READY works, COMPLETED needs evidence.
+  assert.match((await tool('task_transition').execute({ taskId: created.taskId, to: 'READY' }, { ...session, id: 'call-2' })).content, /READY/);
+  assert.match((await tool('task_transition').execute({ taskId: created.taskId, to: 'COMPLETED' }, { ...session, id: 'call-3' })).content, /Refused: INVALID_TRANSITION/);
+
+  await dispose();
+  assert.equal(disposed, 1, 'the tool registration is disposed');
+
+  // An older OpenCode without the tool API: no tool, a clean unload.
+  const oldDispose = await plugin.setup({ options: { dataDir: join(root, 'old') } });
+  await oldDispose();
+
+  // The store persisted: a second load sees the same task.
+  const second = await plugin.setup({ ...ctx, tool: { transform: async (fn) => { tools.length = 0; fn(editor(tools)); return { dispose() {} }; } } });
+  const persisted = JSON.parse((await tool('task_list').execute({}, session)).content);
+  assert.equal(persisted.tasks.length, 1, 'the task survived the unload');
+  await second();
+
+  console.log('opencode-pdos: ok');
+} finally {
+  rmSync(root, { recursive: true, force: true });
+}

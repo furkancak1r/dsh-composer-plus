@@ -1,3 +1,44 @@
+# Multi-platform architecture: Phase A+B (branch feat-pdos-foundation, base origin/main 988101be, 2026-12-08)
+
+Furkan's multi-platform prompt: one PDOS domain shared by DeepSeek Harness and OpenCode, native-first, no Tether port, no new infrastructure, no OpenCode fork. No merge into main, no npm publish, no release.
+
+## Objective
+Phase A (audit + architecture docs + ADRs) and Phase B (adapter contracts, capability resolution, platform-qualified references, contract tests) without changing dsh behaviour.
+
+## Invariants
+- Existing dsh features, routes, storage and security gates keep their behaviour; the full suite stays green.
+- Tether stays DeepSeek-only; no new mobile app, gateway or port.
+- Native platform functionality wins; nothing is claimed without evidence (`U` marks unverified).
+- No OpenCode fork and no undocumented patch.
+
+## Done
+- `docs/platforms/` (12 files): README, architecture, feature-matrix (91 rows + 13 PDOS rows), adapter-contracts, native-capabilities, dsh-integration, opencode-integration, compatibility, migration, security, testing, implementation-backlog.
+- `docs/pdos/04-adrs.md`: amendments to ADR-001/005/006/007/008 and new ADR-011 (native-first), ADR-012 (capability discovery), ADR-013 (platform-scoped ids), ADR-014 (packaging), ADR-015 (shared logic), ADR-016 (storage semantics), ADR-017 (experimental APIs), ADR-018 (Tether isolation).
+- `src/pdos/adapters/contracts/platform.mjs` - the capability contract (`cap`, `definePlatform`, `assertAdapter`, `supports`, `capabilityOf`).
+- `src/pdos/capabilities/resolve.mjs` - native > shared > adapter > experimental > unsupported, with permissions/limitations/compatibility.
+- `src/pdos/domain/refs.mjs` - `SessionReference` keyed by `platform:instance:session`, legacy id migration without touching the old field.
+- `src/pdos/adapters/dsh/platform.mjs`, `src/pdos/adapters/opencode/platform.mjs` - evidence-based descriptors with a `verified` flag; no cross-import.
+- `test/pdos-platform.test.mjs` (in `test:all`) - descriptors, resolver precedence, reference collisions across Macs/platforms, legacy migration, adapter isolation.
+
+## Research facts (OpenCode)
+- CLI v2.3.0; local SDK `@opencode-ai/plugin` 1.18.27; official docs read from opencode.ai (server, GUI pages).
+- Server plugin API is strong (sessions, tools, events, permissions, storage, worktrees, VCS, models, agents, commands, hooks, RPC); the GUI API is explicitly experimental; mobile capability is unverified.
+- The local SDK is older than the documented API: capability probes are mandatory (ADR-012).
+
+## Not done yet (next increments)
+- Phase C (partly done): the server part exists in `opencode/` and passes its mock test. Still open: verify it in a live OpenCode (C1), publish-ready packaging with the shared core included (C2), the real end-to-end lifecycle (C6) and a live cleanup test (C7).
+- Phase D: GUI panel, settings page, TUI commands, RPC.
+- Phase E: feature-by-feature coverage of the matrix.
+- Phase F: hardening and release readiness.
+
+## Checks
+- `node test/pdos-platform.test.mjs` -> `pdos-platform: ok`.
+- `node test/opencode-pdos.test.mjs` -> `opencode-pdos: ok` (mock OpenCode context).
+- Full `npm test`: exit 0 on 2026-12-08 (187 `test:all` commands, `pdos-platform` and `opencode-pdos` included).
+
+## Last checkpoint
+2026-12-08: Phase A and B done (docs, ADRs, contracts, resolver, refs, tests); the OpenCode server MVP exists in `opencode/` and passes its mock test; the live OpenCode check, the GUI/TUI parts and the full matrix coverage are the next increments; no commit of this step.
+
 # PDOS Phase 0: discovery, gap analysis and implementation plan (branch feat-pdos-foundation, base origin/main 988101be, 2026-12-08)
 
 Furkan's instruction of 2026-12-08: start this work on a separate branch and never interfere with live processes. Read-only on everything live; no commit/push of product code, no live copy change, no DSH restart, no Tether build.
