@@ -13,7 +13,9 @@ import {
   PROJECT_STATUSES,
   AUTONOMY_LEVELS,
   normalizeTask,
+  normalizeMemory,
   validateIdea,
+  validateMemory,
   validateProject,
   validateTask,
 } from '../domain/records.mjs';
@@ -83,6 +85,8 @@ export function resultOfEvent(event) {
     case 'task.verified': return { taskId: p.taskId, result: p.verification.result };
     case 'idea.captured': return { ideaId: p.idea.id };
     case 'idea.triaged': return { ideaId: p.ideaId, triage: p.triage };
+    case 'memory.put': return { memoryId: p.memory.id };
+    case 'memory.removed': return { memoryId: p.memoryId };
     default: return null;
   }
 }
@@ -248,6 +252,28 @@ export const COMMANDS = {
       payload: { ideaId: idea.id, triage: payload.triage, projectId: payload.projectId, links: payload.links, duplicateOf: payload.duplicateOf, at: now },
     };
     return { events: [event], result: { ideaId: idea.id, triage: payload.triage } };
+  },
+
+  'memory.put'(state, payload, { ids, now }) {
+    const input = payload.memory;
+    if (!input || typeof input !== 'object') throw new CommandError('memory is required');
+    const existing = input.id ? state.memories?.[input.id] : undefined;
+    if (input.id && !existing) throw new CommandError(`no memory ${input.id}`, 'NOT_FOUND');
+    const memory = normalizeMemory(
+      { ...input, id: existing?.id ?? ids('memory'), createdAt: existing?.createdAt },
+      now,
+    );
+    const check = validateMemory(memory);
+    if (!check.ok) throw new CommandError(check.errors.join('; '));
+    if (memory.projectId !== null && !Object.hasOwn(state.projects, memory.projectId)) {
+      throw new CommandError(`no project ${memory.projectId}`, 'NOT_FOUND');
+    }
+    return { events: [{ type: 'memory.put', payload: { memory } }], result: { memoryId: memory.id } };
+  },
+
+  'memory.remove'(state, payload) {
+    if (!state.memories?.[payload.memoryId]) throw new CommandError(`no memory ${payload.memoryId}`, 'NOT_FOUND');
+    return { events: [{ type: 'memory.removed', payload: { memoryId: payload.memoryId } }], result: { memoryId: payload.memoryId } };
   },
 };
 

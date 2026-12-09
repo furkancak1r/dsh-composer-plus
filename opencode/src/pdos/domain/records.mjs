@@ -14,12 +14,15 @@ export const LIMITS = {
   sessionIds: 100,
   roots: 20,
   ideaText: 10000,
+  memoryText: 10000,
   short: 200,
 };
 
 export const PROJECT_STATUSES = ['IDEA', 'EXPLORATION', 'PLANNED', 'ACTIVE', 'MAINTENANCE', 'PAUSED', 'COMPLETED', 'ARCHIVED'];
 export const IDEA_TRIAGE = ['NEW', 'CLASSIFIED', 'LINKED', 'ACCEPTED', 'DEFERRED', 'ARCHIVED'];
 export const IDEA_SOURCES = ['damon', 'shortcut', 'tether', 'board', 'project', 'file', 'link', 'other'];
+export const MEMORY_SCOPES = ['global', 'project', 'chat'];
+export const MEMORY_SOURCES = ['manual', 'suggested', 'import', 'other'];
 export const PRIORITIES = ['P0', 'P1', 'P2', 'P3'];
 export const AUTONOMY_LEVELS = [0, 1, 2, 3, 4, 5];
 
@@ -167,6 +170,42 @@ export function validateIdea(idea) {
   oneOf(errors, 'triage', idea.triage, IDEA_TRIAGE, { required: true });
   if (idea.projectId != null && !isId('project', idea.projectId)) errors.push('projectId is not a project id');
   timestamp(errors, 'createdAt', idea.createdAt, { required: true });
+  return { ok: errors.length === 0, errors };
+}
+
+/** A memory note: global, per project, or per chat (mirrors the dsh project-memory scopes). */
+export function normalizeMemory(input, now) {
+  return {
+    id: input.id,
+    scope: input.scope,
+    projectId: input.projectId ?? null,
+    sessionId: input.sessionId ?? null,
+    text: input.text,
+    source: input.source ?? 'manual',
+    staleAt: input.staleAt ?? null,
+    createdAt: input.createdAt ?? now,
+    updatedAt: now,
+  };
+}
+
+export function validateMemory(memory) {
+  const errors = [];
+  if (!memory || typeof memory !== 'object') return { ok: false, errors: ['memory must be an object'] };
+  if (!isId('memory', memory.id)) errors.push('id is not a memory id');
+  oneOf(errors, 'scope', memory.scope, MEMORY_SCOPES, { required: true });
+  text(errors, 'text', memory.text, LIMITS.memoryText, { required: true });
+  oneOf(errors, 'source', memory.source, MEMORY_SOURCES, { required: true });
+  if (memory.scope === 'project' && !isId('project', memory.projectId)) errors.push('projectId is required for project-scope memory');
+  if (memory.scope === 'chat' && (typeof memory.sessionId !== 'string' || !memory.sessionId.startsWith('ses'))) {
+    errors.push('sessionId is required for chat-scope memory');
+  }
+  if (memory.projectId != null && !isId('project', memory.projectId)) errors.push('projectId is not a project id');
+  if (memory.sessionId != null && (typeof memory.sessionId !== 'string' || !memory.sessionId.startsWith('ses'))) {
+    errors.push('sessionId is not a session id');
+  }
+  timestamp(errors, 'createdAt', memory.createdAt, { required: true });
+  timestamp(errors, 'updatedAt', memory.updatedAt, { required: true });
+  timestamp(errors, 'staleAt', memory.staleAt);
   return { ok: errors.length === 0, errors };
 }
 

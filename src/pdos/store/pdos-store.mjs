@@ -126,6 +126,20 @@ export class PdosStore {
     return result;
   }
 
+  /**
+   * Append one event the typed commands do not build (host adapters own these: execution
+   * records, checkpoints). Same durability path as execute: log append, apply, snapshot.
+   * The caller validates the payload shape; the reducer applies it like any other event.
+   */
+  appendEvent({ type, payload = {}, correlationId = null, actor = 'user' } = {}) {
+    if (this.mode !== 'ready') throw new CommandError(`the store is not writable: ${this.mode}`, 'NOT_WRITABLE');
+    if (typeof type !== 'string' || !type) throw new CommandError('appendEvent needs an event type', 'INVALID');
+    const event = this.log.append({ id: this.ids('event'), ts: this.now(), actor, correlationId, type, payload });
+    applyEvent(this.state, event);
+    this.snapshots.save(this.state);
+    return event;
+  }
+
   close() {
     this.log.close();
     this.mode = 'closed';

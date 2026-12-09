@@ -6,7 +6,8 @@
   "license": "MIT",
   "exports": {
     ".": "./src/index.mjs",
-    "./gui-experimental": "./src/gui.cjs"
+    "./gui-experimental": "./src/gui.cjs",
+    "./tui": "./src/tui.ts"
   },
   "files": [
     "src",

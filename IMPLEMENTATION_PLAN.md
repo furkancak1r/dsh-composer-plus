@@ -31,6 +31,22 @@ Phase A (audit + architecture docs + ADRs) and Phase B (adapter contracts, capab
 - Phase E: feature-by-feature coverage of the matrix.
 - Phase F: hardening and release readiness.
 
+## Active goal (2026-12-09, owner)
+"dsh'da başka bir sürü seçenek mevcut, sadece görevler listesi değil; kalan her şeyi tamamla, Damon gibi bir yapı istiyorum OpenCode için."
+(The `goal_*` tools are not loaded in this session — `goal.ts` fails to load — so the goal is tracked here.)
+Remaining, in dependency order:
+- [x] C1 capability table from live probes (server ctx, GUI main/window, RPC) written into `docs/platforms/native-capabilities.md` + matrix `V` marks.
+- [x] C4 remainder: `idea_capture` tool (+ `task_verify` for the run/verify/complete demo).
+- [x] C6 live demo: create -> link -> ready -> running (lease evidence attached by server) -> verified -> completed in a real OpenCode (2026-12-09, task `tsk_mxfroolr_a8078f7e`); executor-started sessions + execution records still pending.
+- [x] C7 live cleanup check: disabling the plugin removes tools, hooks and listeners (verified live both directions 2026-12-09: config removal dropped all PDOS tools from the catalog, restore brought them back; mock dispose covers panel/RPC/hk simultaneously).
+- [ ] D1 panel completion: task detail + transition/verify actions + create (increment done 2026-12-09 incl. idea inbox + Today/attention section in panel; live window re-check pending), then full Today/attention semantics.
+- [x] D2 SettingsPage with PDOS status/switch notes (2026-12-09 increment; live window re-check pending).
+- [ ] D3 TUI commands: task list, task create, attention summary — implemented 2026-12-09 as `opencode/src/tui.ts` (keymap palette/slash commands over RPC + host dialogs, mock-tested; `./tui` export beside the server part for automatic loading). Live terminal check pending: a PTY probe disrupted the session and was not repeated; verify by opening the CLI TUI and running `/pdos-tasks`.
+- [x] D4 RPC expansion: get/create/transition/verify/ideas (2026-12-09, plain structural token, mock + live registration).
+- [ ] Damon-like assistant layer on OpenCode: memory core done 2026-12-09 (`memory.put/remove`, scopes global/project/chat, snapshot reducer, RPC + `memory_put` tool, live-verified); context packet surfacing done (prompt hook syncs a `pdos-memory` instructions entry per session incl. project-scope filtering by location roots, live+mock verified); assistant panel tab done increment (lazily created native assistant session, mock-verified, live window check pending); `assistantFree`/notify per matrix.
+- [ ] E rows (SHARED/ADAPTER/EXPERIMENTAL only) + PDOS core Phase 4-6 (attention, portfolio, routing, usage, spec workflow, CI status); executor tick done 2026-12-09 (planTick consumer: lease recovery via decideRecovery + autonomy>=3 session starts with execution records; mock-verified, live start pending a seeded autonomy>=3 project); protectedFiles+blockedCommands done 2026-12-09 (`opencode/src/guards.mjs` ported matchers, evaluate hook, defaults .env*/*.pem/*.key, options `protectedPatterns`/`blockedRules`; live deny verified on a `.env*` write).
+- [ ] F hardening/release readiness (owner authorization required to publish).
+
 ## Live OpenCode install (2026-12-09)
 - The owner asked to install it in OpenCode. `~/.config/opencode/opencode.jsonc` now lists the worktree's `opencode/` folder in `plugin` (a backup is `opencode.jsonc.bak-pdos-20261209`); `opencode plugin add` accepts only npm/Git sources, so the local path is the documented mechanism.
 - The live runtime loaded the plugin (the `task_create`, `task_list`, `task_transition` tools appeared in the session). The first real call found a bug that the mock could not: on a failed store open, `setup` kept a half-open store and `task_list` threw a TypeError. Fixed: the store is set to null and the tools answer `{error: 'the PDOS store is unavailable', reason}`; the mock test covers it.

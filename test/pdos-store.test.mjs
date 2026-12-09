@@ -139,6 +139,29 @@ try {
   const idea = store.execute({ operationId: 'op-14', type: 'idea.capture', payload: { text: 'Global inbox' } });
   store.execute({ operationId: 'op-15', type: 'idea.triage', payload: { ideaId: idea.ideaId, triage: 'CLASSIFIED' } });
   assert.equal(store.state.ideas[idea.ideaId].triage, 'CLASSIFIED');
+
+  // Memory: global put, scoped puts are guarded, update keeps the id, remove is final.
+  const mem1 = store.execute({ operationId: 'op-mem-1', type: 'memory.put', payload: { memory: { scope: 'global', text: 'Prefer short answers' } } });
+  assert.equal(store.state.memories[mem1.memoryId].scope, 'global');
+  assert.throws(() => store.execute({ operationId: 'op-mem-2', type: 'memory.put', payload: { memory: { scope: 'project', text: 'x' } } }), /projectId is required/);
+  assert.throws(() => store.execute({ operationId: 'op-mem-3', type: 'memory.put', payload: { memory: { scope: 'chat', text: 'x' } } }), /sessionId is required/);
+  const memUpdate = store.execute({ operationId: 'op-mem-4', type: 'memory.put', payload: { memory: { id: mem1.memoryId, scope: 'global', text: 'Prefer very short answers' } } });
+  assert.equal(memUpdate.memoryId, mem1.memoryId);
+  assert.equal(store.state.memories[mem1.memoryId].text, 'Prefer very short answers');
+  store.execute({ operationId: 'op-mem-5', type: 'memory.remove', payload: { memoryId: mem1.memoryId } });
+  assert.equal(store.state.memories[mem1.memoryId], undefined);
+  assert.throws(() => store.execute({ operationId: 'op-mem-6', type: 'memory.remove', payload: { memoryId: mem1.memoryId } }), /no memory/);
+
+  // appendEvent: host adapters record executions the command layer does not build.
+  const execTask = store.execute({ operationId: 'op-exec-task', type: 'task.create', payload: { title: 'Exec task' } });
+  const executionId = ids('execution');
+  store.appendEvent({
+    type: 'execution.started',
+    payload: { execution: { id: executionId, taskId: execTask.taskId, root: '/tmp/pdos-exec', workerId: 'opencode:test', attempt: 1, lease: { ownerId: 'opencode:test', generation: 1, expiresAt: now + 60000 }, startedAt: now } },
+  });
+  assert.equal(store.state.executions[executionId].taskId, execTask.taskId);
+  store.appendEvent({ type: 'execution.ended', payload: { executionId, reason: 'VERIFYING' } });
+  assert.ok(store.state.executions[executionId].endedAt, 'execution ended is recorded');
   assert.throws(() => store.execute({ operationId: 'op-16', type: 'nope' }), /unknown command/);
 
   // The same session id on two platforms is two references, and a repeat is refused.

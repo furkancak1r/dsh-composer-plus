@@ -16,6 +16,7 @@ export function emptyState() {
     projects: {},
     tasks: {},
     ideas: {},
+    memories: {},
     executions: {},
     operations: {},
   };
@@ -50,6 +51,7 @@ function put(map, id, value) {
  */
 export function applyEvent(state, event) {
   const p = event.payload ?? {};
+  if (!state.memories) state.memories = {}; // additive: snapshots from before memory existed
   state.lastEventId = event.id;
   state.lastSeq = Math.max(state.lastSeq ?? 0, event.seq ?? 0);
   state.rev += 1;
@@ -111,6 +113,12 @@ export function applyEvent(state, event) {
       }
       break;
     }
+    case 'memory.put':
+      put(state.memories, p.memory.id, p.memory);
+      break;
+    case 'memory.removed':
+      delete state.memories[p.memoryId];
+      break;
     case 'execution.started':
       put(state.executions, p.execution.id, p.execution);
       state.counters.executions += 1;

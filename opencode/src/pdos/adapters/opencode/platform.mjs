@@ -1,6 +1,9 @@
 // OpenCode as a PDOS platform. Evidence: the official plugin docs on opencode.ai (server, GUI,
-// TUI, RPC pages, read 2026-12-08) and the locally installed SDK types
-// (@opencode-ai/plugin 1.18.27 in ~/.config/opencode, opencode v2.3.0).
+// TUI, RPC pages, read 2026-12-08), the locally installed SDK types (@opencode-ai/plugin 1.18.27
+// in ~/.config/opencode, opencode v2.3.0), and live probes on 2026-12-09 against the installed
+// desktop app (2.5.0 background serve): server ctx exposes rpc/storage/session/tool/event/
+// permission/worktree, GUI main+window setups ran from a hand-written CJS bundle, and RPC
+// register/client calls worked cross-process with a plain structural token.
 // A capability marked verified:false was NOT checked against a running OpenCode.
 import { definePlatform, cap } from '../contracts/platform.mjs';
 
@@ -24,8 +27,8 @@ export const OPENCODE_PLATFORM = definePlatform({
     turnRollback: cap('native', 'not checked: no native rollback was found in the docs', { verified: false }),
     projectMemory: cap('native', 'not checked: no native project memory was found in the docs', { verified: false }),
     serverPlugin: cap('plugin', 'Plugin.define({ id, setup(ctx) }) with a cleanup function'),
-    guiPanels: cap('experimental', 'GUI plugin API via ./gui-experimental (SolidJS + Vite, may change)'),
-    tui: cap('experimental', 'TUI plugin API via ./tui'),
-    rpc: cap('plugin', 'typed RPC via ./rpc between the server part and the other parts'),
+    guiPanels: cap('experimental', 'GUI plugin API via ./gui-experimental (hand-written CJS bundle verified live 2026-12-09; serve snapshots the GUI feature at load)'),
+    tui: cap('experimental', 'TUI plugin API via ./tui (docs only, not probed live)', { verified: false }),
+    rpc: cap('plugin', 'typed RPC via ctx.rpc.register + client.rpc (plain structural token verified live 2026-12-09)'),
   },
 });

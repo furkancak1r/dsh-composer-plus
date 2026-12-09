@@ -10,6 +10,7 @@ export const ID_PREFIX = {
   execution: 'exe',
   event: 'evt',
   idea: 'ida',
+  memory: 'mem',
   verification: 'ver',
 };
 
