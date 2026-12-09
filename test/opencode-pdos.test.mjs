@@ -4,7 +4,8 @@
 // tool call, refuses an invalid transition, and disposes everything on unload. An older
 // OpenCode without the tool API loads and unloads without a tool (nothing is simulated).
 import assert from 'node:assert/strict';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import Module, { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -42,11 +43,44 @@ const rpc = Object.assign(
 const entryPuts = [];
 const promptHooks = [];
 const permHooks = [];
+const sessionGenCalls = [];
+const skills = [];
 const ctx = {
   options: { dataDir: root },
   location: { directory: root, project: { id: 'oc-test', canonical: root } },
+  skill: {
+    transform: async (fn) => {
+      fn({
+        add: (skill) => skills.push(skill),
+        get: (id) => skills.find((skill) => skill.id === id),
+        list: () => [...skills],
+        update() {}, remove() {},
+      });
+      return { dispose() {} };
+    },
+  },
   rpc,
   session: {
+    context: async () => [{ role: 'user', parts: [{ type: 'text', text: 'hello ahmet.yilmaz@gmail.com' }] }],
+    generate: async (args) => {
+      sessionGenCalls.push(args);
+      if (args.prompt.includes('Suggest up to 8 features')) {
+        return { text: JSON.stringify([
+          { title: 'Dark mode', why: 'users ask' },
+          { title: 'Dark mode', why: 'duplicate' },
+          { title: 'mail a@b.com feature', why: 'secret-ish' },
+        ]) };
+      }
+      if (args.prompt.includes('memory notes worth keeping')) {
+        return { text: JSON.stringify([
+          { text: 'Use pnpm', why: 'stated twice', global: true },
+          { text: 'Via tool', why: 'already saved', global: true },
+          { text: 'mail a@b.com', why: 'secret-ish', global: false },
+          { text: 'Use pnpm', why: 'duplicate', global: true },
+        ]) };
+      }
+      return { text: args.prompt.includes('handoff note') ? 'HANDOFF-TEXT' : 'IMPROVED-TEXT' };
+    },
     hook: async (name, fn) => { promptHooks.push({ name, fn }); return { dispose() {} }; },
     instructions: {
       entry: {
@@ -82,10 +116,17 @@ try {
     readFileSync(join(here, '..', 'privacy.mjs'), 'utf8'),
     'vendored privacy.mjs drifted from the repo root copy',
   );
+  // The untangle-codebase skill ships byte-identical with its LICENSE (MIT, © 2026 Maze).
+  assert.equal(
+    readFileSync(join(here, '..', 'opencode', 'src', 'skills', 'untangle-codebase', 'SKILL.md'), 'utf8'),
+    readFileSync(join(here, '..', 'assets', 'skills', 'untangle-codebase', 'SKILL.md'), 'utf8'),
+    'vendored untangle-codebase SKILL.md drifted',
+  );
+  assert.ok(readFileSync(join(here, '..', 'opencode', 'src', 'skills', 'untangle-codebase', 'LICENSE'), 'utf8').includes('MIT'));
 
   const dispose = await plugin.setup(ctx);
   assert.equal(plugin.id, PLUGIN_ID);
-  assert.deepEqual(tools.map((t) => t.name).sort(), ['backup_create', 'idea_capture', 'memory_put', 'task_create', 'task_list', 'task_transition', 'task_verify']);
+  assert.deepEqual(tools.map((t) => t.name).sort(), ['assistant_notify', 'backup_create', 'context_breakdown', 'goal_upsert', 'handoff', 'idea_capture', 'issue_report', 'memory_put', 'memory_suggest', 'merge_readiness', 'model_route', 'plan_next_steps', 'project_upsert', 'prompt_improve', 'session_doctor', 'spec_upsert', 'task_create', 'task_list', 'task_transition', 'task_verify', 'usage_report']);
   assert.equal(dataDirOf(ctx), root);
   assert.equal(instanceIdOf(root), instanceIdOf(root), 'the instance id is stable');
 
@@ -136,6 +177,21 @@ try {
   const rpcStatus = await rpcImpl.status({}, {});
   assert.equal(rpcStatus.platform, 'opencode');
   assert.ok(rpcStatus.tasks >= 2 && rpcStatus.ideas >= 1, `status counts: ${JSON.stringify(rpcStatus)}`);
+  const rpcToday = await rpcImpl.today({}, {});
+  assert.ok(Array.isArray(rpcToday.attention) && Array.isArray(rpcToday.ready));
+  const rpcDoctor = await rpcImpl.doctor({}, {});
+  assert.equal(rpcDoctor.platform, 'opencode');
+  assert.equal(rpcDoctor.snapshotOk, true);
+  assert.ok(rpcDoctor.tasks >= 2 && rpcDoctor.executions >= 2, `doctor counts: ${JSON.stringify(rpcDoctor)}`);
+  assert.equal(JSON.parse((await tool('session_doctor').execute({}, { ...session, id: 'call-doctor' })).content).snapshotOk, true);
+  const rpcIssue = await rpcImpl.issueReport({ type: 'bug', description: 'Broken panel' }, {});
+  assert.match(rpcIssue.text, /# Composer Plus issue \(bug\)/);
+  assert.match(rpcIssue.text, /Broken panel/);
+  assert.match(rpcIssue.text, /Snapshot checksum: ok/);
+  assert.match((await tool('issue_report').execute({ type: 'question', description: 'How?' }, { ...session, id: 'call-issue' })).content, /# Composer Plus issue \(question\)/);
+  const todayTask = await rpcImpl.create({ title: 'Today task' }, {});
+  await rpcImpl.transition({ taskId: todayTask.taskId, to: 'READY' }, {});
+  assert.ok((await rpcImpl.today({}, {})).ready.some((item) => item.taskId === todayTask.taskId), 'today lists the READY task');
   const rpcMemory = await rpcImpl.memoryPut({ scope: 'global', text: 'Prefer short answers' }, {});
   assert.match(rpcMemory.memoryId, /^mem_/);
   assert.deepEqual((await rpcImpl.memoryList({}, {})).memories.map((m) => [m.scope, m.text]), [['global', 'Prefer short answers']]);
@@ -146,6 +202,72 @@ try {
   assert.match((await tool('task_verify').execute({ taskId: rpcCreated.taskId, result: 'PASS', checks: [{ name: 'c', result: 'PASS' }] }, { ...session, id: 'call-verify' })).content, /Refused/);
   assert.match(JSON.parse((await tool('idea_capture').execute({ text: 'An idea from chat' }, { ...session, id: 'call-idea' })).content).ideaId, /^ida_/);
   assert.match(JSON.parse((await tool('memory_put').execute({ scope: 'global', text: 'Via tool' }, { ...session, id: 'call-memory' })).content).memoryId, /^mem_/);
+  const rpcProject = await rpcImpl.projectUpsert({ name: 'Portfolio Proj', roots: [root], autonomy: 3 }, {});
+  assert.match(rpcProject.projectId, /^prj_/);
+  assert.ok((await rpcImpl.projectsList({}, {})).projects.some((p) => p.name === 'Portfolio Proj' && p.autonomy === 3));
+  assert.match(JSON.parse((await tool('project_upsert').execute({ name: 'Tool Proj', roots: [root] }, { ...session, id: 'call-proj' })).content).projectId, /^prj_/);
+  assert.ok((await rpcImpl.doctor({}, {})).projects >= 2, 'doctor counts projects');
+  const rpcGoal = await rpcImpl.goalUpsert({ title: 'Spec goal', projectId: rpcProject.projectId }, {});
+  assert.match(rpcGoal.goalId, /^gol_/);
+  assert.equal(rpcGoal.revision, 1);
+  const rpcSpec = await rpcImpl.specUpsert({ goalId: rpcGoal.goalId, requirements: [{ id: 'R1', ears: 'When done, tests pass', priority: 'P0' }] }, {});
+  assert.equal(rpcSpec.version, 1);
+  const rpcSpec2 = await rpcImpl.specUpsert({ specId: rpcSpec.specId, goalId: rpcGoal.goalId, requirements: [{ id: 'R1', ears: 'Updated requirement', priority: 'P1' }] }, {});
+  assert.equal(rpcSpec2.version, 2);
+  assert.equal((await rpcImpl.specGet({ specId: rpcSpec.specId }, {})).spec.requirements[0].ears, 'Updated requirement');
+  assert.equal((await rpcImpl.goalGet({ goalId: rpcGoal.goalId }, {})).goal.title, 'Spec goal');
+  assert.match(JSON.parse((await tool('spec_upsert').execute({ goalId: rpcGoal.goalId, requirements: [{ id: 'R2', ears: 'Tool spec', priority: 'P2' }] }, { ...session, id: 'call-spec' })).content).specId, /^spc_/);
+  assert.deepEqual(await rpcImpl.routing({ taskId: created.taskId }, {}), { taskId: created.taskId, model: null, source: 'none', refused: null });
+  assert.deepEqual(JSON.parse((await tool('model_route').execute({ taskId: created.taskId }, { ...session, id: 'call-route' })).content), { taskId: created.taskId, model: null, source: 'none', refused: null });
+
+  // Merge readiness against a real temporary git repository (clean, then dirty).
+  const repoDir = join(root, 'repo-fixture');
+  mkdirSync(repoDir);
+  const git = (...args) => execFileSync('git', ['-C', repoDir, ...args], { encoding: 'utf8' });
+  git('init', '-q');
+  git('config', 'user.email', 't@t');
+  git('config', 'user.name', 'T');
+  writeFileSync(join(repoDir, 'a.txt'), 'one\n');
+  git('add', '.');
+  git('commit', '-q', '-m', 'init');
+  const mr1 = await rpcImpl.mergeReadiness({ directory: repoDir }, {});
+  assert.equal(mr1.available, true);
+  assert.equal(mr1.changedFiles, 0);
+  assert.equal(typeof mr1.branch, 'string');
+  assert.equal(typeof mr1.ci.available, 'boolean');
+  writeFileSync(join(repoDir, 'b.txt'), 'two\n');
+  const mr2 = await rpcImpl.mergeReadiness({ directory: repoDir }, {});
+  assert.equal(mr2.changedFiles, 1);
+  assert.deepEqual(mr2.files, ['b.txt']);
+  assert.equal(JSON.parse((await tool('merge_readiness').execute({ directory: repoDir }, { ...session, id: 'call-merge' })).content).available, true);
+  const suggestResult = JSON.parse((await tool('memory_suggest').execute({}, { ...session, id: 'call-suggest' })).content);
+  assert.deepEqual(suggestResult.suggestions, [{ text: 'Use pnpm', why: 'stated twice', global: true }]);
+  assert.deepEqual((await rpcImpl.memorySuggest({ sessionId: 'ses_abc' }, {})).suggestions.length, 1);
+
+  // Feature ideas: summary-driven suggestions, history excludes repeats, later list works.
+  writeFileSync(join(root, 'README.md'), '# Proj\nA test project.');
+  writeFileSync(join(root, 'package.json'), '{"name":"proj"}');
+  const ideas1 = await rpcImpl.featureIdeas({ sessionId: 'ses_abc', directory: root }, {});
+  assert.deepEqual(ideas1.features, [{ title: 'Dark mode', why: 'users ask' }]);
+  assert.deepEqual((await rpcImpl.featureIdeas({ sessionId: 'ses_abc', directory: root }, {})).features, []);
+  assert.deepEqual(await rpcImpl.featureLaterSave({ directory: root, title: 'Dark mode', why: 'users ask' }, {}), { ok: true });
+  assert.deepEqual((await rpcImpl.featureLaterGet({ directory: root }, {})).ideas, [{ title: 'Dark mode', why: 'users ask' }]);
+  assert.deepEqual(await rpcImpl.featureLaterRemove({ directory: root, title: 'Dark mode' }, {}), { ok: true });
+  assert.deepEqual((await rpcImpl.featureLaterGet({ directory: root }, {})).ideas, []);
+
+  // Planned steps: validated, stored per session, synced into the pdos-plan entry, clearable.
+  const planTool = tool('plan_next_steps');
+  const planResult = JSON.parse((await planTool.execute({ steps: [
+    { id: 'build', after: 'root', when: 'always', tool: 'bash', arguments: { command: 'npm run build' } },
+    { id: 'test', after: 'build', when: 'ok', tool: 'bash', arguments: { command: 'npm test' } },
+  ] }, { ...session, id: 'call-plan' })).content);
+  assert.deepEqual(planResult.saved, ['build', 'test']);
+  assert.equal(entryPuts.at(-1).key, 'pdos-plan');
+  assert.match(entryPuts.at(-1).value, /build/);
+  assert.match((await planTool.execute({ steps: [{ id: 'x', after: 'nope', when: 'ok', tool: 'bash', arguments: {} }] }, { ...session, id: 'call-plan-bad' })).content, /Refused/);
+  assert.deepEqual((await rpcImpl.planGet({ sessionId: 'ses_abc' }, {})).steps.map((s) => s.id), ['build', 'test']);
+  assert.deepEqual(await rpcImpl.planClear({ sessionId: 'ses_abc' }, {}), { ok: true });
+  assert.deepEqual((await rpcImpl.planGet({ sessionId: 'ses_abc' }, {})).steps, []);
 
   // Backup copies the live store outside itself (sync copy: no append can interleave).
   const backupResult = JSON.parse((await tool('backup_create').execute({}, { ...session, id: 'call-backup' })).content);
@@ -155,10 +277,10 @@ try {
 
   // The prompt hook keeps the session's pdos-memory instructions entry current (idempotent put).
   assert.ok(promptHooks.some((hook) => hook.name === 'prompt'));
-  assert.equal(entryPuts.at(-1).key, 'pdos-memory');
-  assert.match(entryPuts.at(-1).value, /Via tool/);
+  assert.equal(entryPuts.filter((entry) => entry.key === 'pdos-memory').at(-1).key, 'pdos-memory');
+  assert.match(entryPuts.filter((entry) => entry.key === 'pdos-memory').at(-1).value, /Via tool/);
   await promptHooks.find((hook) => hook.name === 'prompt').fn({ sessionID: 'ses_abc' });
-  assert.match(entryPuts.at(-1).value, /Via tool/);
+  assert.match(entryPuts.filter((entry) => entry.key === 'pdos-memory').at(-1).value, /Via tool/);
 
   // The same hook masks personal data in the prompt text before admission (vault-backed).
   const maskEvent = { sessionID: 'ses_abc', prompt: { text: 'Mail ahmet.yilmaz@gmail.com kart 4111 1111 1111 1111' } };
@@ -166,6 +288,30 @@ try {
   assert.ok(!maskEvent.prompt.text.includes('ahmet.yilmaz@gmail.com'), `email masked: ${maskEvent.prompt.text}`);
   assert.ok(!maskEvent.prompt.text.includes('4111'), `card masked: ${maskEvent.prompt.text}`);
   assert.ok(existsSync(join(root, 'privacy', 'ses_abc.json')), 'the vault persisted under the data dir');
+
+  // Handoff + prompt improve go through session.generate with masked text.
+  const handoffResult = await tool('handoff').execute({}, { ...session, id: 'call-handoff' });
+  assert.match(handoffResult.content, /HANDOFF-TEXT/);
+  assert.match(sessionGenCalls.at(-1).prompt, /Open issues/);
+  assert.ok(!sessionGenCalls.at(-1).prompt.includes('ahmet.yilmaz@gmail.com'), 'handoff transcript masked');
+  const improveResult = await tool('prompt_improve').execute({ text: 'draft fix mail a@b.com please' }, { ...session, id: 'call-improve' });
+  assert.match(improveResult.content, /IMPROVED-TEXT/);
+  assert.ok(!sessionGenCalls.at(-1).prompt.includes('a@b.com'), 'improve draft masked');
+
+  // The untangle-codebase skill registered once (later setups see it via editor.get and skip).
+  const untangleSkills = skills.filter((skill) => skill.id === 'untangle-codebase');
+  assert.equal(untangleSkills.length, 1);
+  assert.equal(untangleSkills[0].autoinvoke, false);
+  assert.match(untangleSkills[0].content, /Treat this as a goal/);
+  assert.ok(existsSync(untangleSkills[0].path));
+
+  // The Turkish skill registers model-invocable with its references beside it.
+  const turkishSkill = skills.find((skill) => skill.id === 'turkish-anti-ai-skill');
+  assert.ok(turkishSkill, 'turkish skill registered');
+  assert.equal(turkishSkill.autoinvoke, true);
+  assert.match(turkishSkill.content, /Türkçe/);
+  assert.ok(existsSync(turkishSkill.path));
+  assert.ok(existsSync(join(dirname(turkishSkill.path), 'references', 'tdk-ve-noktalama.md')));
 
   // Permission guards: default protected patterns deny secrets, templates pass, blocked
   // rules come from plugin options (separate setup so the main default stays untouched).
@@ -204,6 +350,108 @@ try {
   assert.equal(okEvent.effect, 'allow');
   await guardDispose();
   assert.equal(disposed, disposedBeforeGuard + 1, 'the guard setup disposed its own registration');
+
+  // assistantFree: the registered assistant session is denied long-work actions only.
+  await rpcImpl.assistantRegister({ sessionId: 'ses_assistant' }, {});
+  const freeShell = { sessionID: 'ses_assistant', action: 'shell', resources: ['ls'], effect: 'allow' };
+  await evaluate(freeShell);
+  assert.equal(freeShell.effect, 'deny');
+  assert.match(freeShell.message, /subagent tool in the background/);
+  const freeSub = { sessionID: 'ses_assistant', action: 'subagent', resources: ['general'], effect: 'allow' };
+  await evaluate(freeSub);
+  assert.equal(freeSub.effect, 'allow');
+  const freePdos = { sessionID: 'ses_assistant', action: 'pdos.task.create', resources: ['x'], effect: 'allow' };
+  await evaluate(freePdos);
+  assert.equal(freePdos.effect, 'allow');
+  const contextHook = promptHooks.find((hook) => hook.name === 'context')?.fn;
+  assert.equal(typeof contextHook, 'function');
+  const ctxEvent = { sessionID: 'ses_assistant', system: [] };
+  await contextHook(ctxEvent);
+  assert.match(ctxEvent.system[0].text, /assistantFree/);
+  const otherCtxEvent = { sessionID: 'ses_other', system: [] };
+  await contextHook(otherCtxEvent);
+  assert.equal(otherCtxEvent.system.length, 0);
+
+  // Advisor: registered only with a configured model; masked transcript, limited uses,
+  // and no subagent sessions.
+  const genCalls = [];
+  const pushSends = [];
+  const advisorDispose = await plugin.setup({
+    ...ctx,
+    options: { dataDir: join(root, 'advisorplace'), advisor: { model: { providerID: 'test', id: 'advisor-model' } } },
+    experimental: {
+      generate: { text: async (args) => { genCalls.push(args); return { text: 'Use approach B' }; } },
+      push: { send: async (args) => { pushSends.push(args); } },
+    },
+    session: {
+      ...ctx.session,
+      context: async () => [{ role: 'user', parts: [{ type: 'text', text: 'hello ahmet.yilmaz@gmail.com' }] }],
+      get: async ({ sessionID }) => (sessionID === 'ses_child' ? { id: sessionID, parentID: 'ses_parent' } : { id: sessionID }),
+    },
+  });
+  const advisorTool = tools.filter((t) => t.name === 'advisor').at(-1);
+  assert.ok(advisorTool, 'advisor registered when a model is configured');
+  const adv1 = await advisorTool.execute({}, { sessionID: 'ses_adv', id: 'call-adv-1' });
+  assert.match(adv1.content, /Advice from test\/advisor-model \(use 1 of 3/);
+  assert.match(adv1.content, /Use approach B/);
+  assert.ok(!genCalls[0].prompt.includes('ahmet.yilmaz@gmail.com'), 'transcript masked before the advisor call');
+  assert.match(JSON.parse((await advisorTool.execute({}, { sessionID: 'ses_child', id: 'call-adv-child' })).content).error, /subagent/);
+  await advisorTool.execute({}, { sessionID: 'ses_adv', id: 'call-adv-2' });
+  await advisorTool.execute({}, { sessionID: 'ses_adv', id: 'call-adv-3' });
+  const adv4 = JSON.parse((await advisorTool.execute({}, { sessionID: 'ses_adv', id: 'call-adv-4' })).content);
+  assert.match(adv4.error, /use limit/);
+  assert.equal(genCalls.length, 3);
+  const notifyTool = tools.filter((t) => t.name === 'assistant_notify').at(-1);
+  assert.deepEqual(JSON.parse((await notifyTool.execute({ body: 'Task done' }, { sessionID: 'ses_adv', id: 'call-notify' })).content), { ok: true });
+  assert.equal(pushSends.length, 1);
+  assert.equal(pushSends[0].id, 'pdos-ses_adv');
+  assert.equal(pushSends[0].sessionID, 'ses_adv');
+  assert.equal(pushSends[0].body, 'Task done');
+  await advisorDispose();
+
+  // Usage aggregation sums host step records and ignores everything else.
+  const usageDispose = await plugin.setup({
+    ...ctx,
+    options: { dataDir: join(root, 'usageplace') },
+    session: {
+      ...ctx.session,
+      context: async () => [
+        { type: 'assistant', tokens: { input: 100, output: 20 }, cost: 0.5 },
+        { type: 'assistant', tokens: { input: 50, output: 5, reasoning: 3 }, cost: 0.25 },
+        { type: 'user', text: 'ignore me' },
+      ],
+    },
+  });
+  assert.deepEqual(await rpcRegistrations.at(-1).impl.usage({ sessionId: 'ses_u' }, {}), { sessionId: 'ses_u', steps: 2, inputTokens: 150, outputTokens: 25, cost: 0.75 });
+  const usageTool = tools.filter((t) => t.name === 'usage_report').at(-1);
+  assert.deepEqual(JSON.parse((await usageTool.execute({}, { sessionID: 'ses_u', id: 'call-usage' })).content), { sessionId: 'ses_u', steps: 2, inputTokens: 150, outputTokens: 25, cost: 0.75 });
+  await usageDispose();
+
+  // Context breakdown buckets the same records by item type.
+  const breakdownDispose = await plugin.setup({
+    ...ctx,
+    options: { dataDir: join(root, 'ctxplace') },
+    session: {
+      ...ctx.session,
+      context: async () => [
+        { type: 'assistant', tokens: { input: 100, output: 20 }, cost: 0.5 },
+        { type: 'assistant', tokens: { input: 50, output: 5 }, cost: 0.25 },
+        { type: 'compaction', tokens: { input: 10, output: 2 }, cost: 0.1 },
+        { type: 'user', text: 'hi' },
+        { type: 'system', text: 'sys' },
+      ],
+    },
+  });
+  const breakdown = await rpcRegistrations.at(-1).impl.contextBreakdown({ sessionId: 'ses_ctx' }, {});
+  assert.equal(breakdown.totalItems, 5);
+  assert.equal(breakdown.compactions, 1);
+  assert.equal(breakdown.inputTokens, 160);
+  assert.equal(breakdown.outputTokens, 27);
+  assert.ok(Math.abs(breakdown.cost - 0.85) < 1e-9);
+  assert.deepEqual(breakdown.byType[0], { type: 'assistant', count: 2, inputTokens: 150, outputTokens: 25, cost: 0.75 });
+  const breakdownTool = tools.filter((t) => t.name === 'context_breakdown').at(-1);
+  assert.equal(JSON.parse((await breakdownTool.execute({}, { sessionID: 'ses_ctx', id: 'call-ctx' })).content).totalItems, 5);
+  await breakdownDispose();
 
   // The shared state machine: READY works, COMPLETED needs evidence.
   assert.match((await tool('task_transition').execute({ taskId: created.taskId, to: 'READY' }, { ...session, id: 'call-2' })).content, /READY/);
@@ -268,7 +516,7 @@ try {
   // The store persisted: a second load sees the same task.
   const second = await plugin.setup({ ...ctx, tool: { transform: async (fn) => { tools.length = 0; fn(editor(tools)); return { dispose() {} }; } } });
   const persisted = JSON.parse((await tool('task_list').execute({}, session)).content);
-  assert.equal(persisted.tasks.length, 2, 'the tasks survived the unload');
+  assert.equal(persisted.tasks.length, 3, 'the tasks survived the unload');
   await second();
 
   // Project-scope memories join the packet only in a location belonging to that project.
@@ -283,7 +531,7 @@ try {
     location: { directory: '/work/x/sub', project: { id: 'oc-proj', canonical: '/work/x' } },
   });
   entryPuts.length = 0;
-  await promptHooks.at(-1).fn({ sessionID: 'ses_proj' });
+  await promptHooks.filter((hook) => hook.name === 'prompt').at(-1).fn({ sessionID: 'ses_proj' });
   assert.match(entryPuts.at(-1).value, /Project secret note/);
   await projDispose();
 
@@ -292,7 +540,7 @@ try {
   const tickDir = join(root, 'tickplace');
   const tickSeed = new PdosStore(join(tickDir, 'pdos'));
   tickSeed.open();
-  const tickProj = tickSeed.execute({ operationId: 'tick-proj', type: 'project.upsert', payload: { project: { name: 'TickProj', roots: ['/work/tick'], autonomy: 3 } } });
+  const tickProj = tickSeed.execute({ operationId: 'tick-proj', type: 'project.upsert', payload: { project: { name: 'TickProj', roots: ['/work/tick'], autonomy: 3, routing: { model: { providerID: 'testprov', id: 'routed-model' } } } } });
   const stuck = tickSeed.execute({ operationId: 'tick-stuck', type: 'task.create', payload: { title: 'Stuck', projectId: tickProj.projectId } });
   tickSeed.execute({ operationId: 'tick-stuck-ready', type: 'task.transition', payload: { taskId: stuck.taskId, to: 'READY' } });
   const expiredLease = { ownerId: 'opencode:old', generation: 1, expiresAt: Date.now() - 1000 };
@@ -301,10 +549,13 @@ try {
     type: 'execution.started',
     payload: { execution: { id: tickSeed.ids('execution'), taskId: stuck.taskId, root: '/work/tick', workerId: 'opencode:old', attempt: 1, lease: expiredLease, startedAt: Date.now() - 10000 } },
   });
-  const startable = tickSeed.execute({ operationId: 'tick-ready', type: 'task.create', payload: { title: 'Startable', projectId: tickProj.projectId } });
+  const tickGoal = tickSeed.execute({ operationId: 'tick-goal', type: 'goal.upsert', payload: { goal: { title: 'Tick goal', projectId: tickProj.projectId } } });
+  tickSeed.execute({ operationId: 'tick-spec', type: 'spec.upsert', payload: { spec: { goalId: tickGoal.goalId, requirements: [{ id: 'R1', ears: 'Tick requirement text', priority: 'P0' }] } } });
+  const startable = tickSeed.execute({ operationId: 'tick-ready', type: 'task.create', payload: { title: 'Startable', projectId: tickProj.projectId, goalId: tickGoal.goalId } });
   tickSeed.execute({ operationId: 'tick-ready-go', type: 'task.transition', payload: { taskId: startable.taskId, to: 'READY' } });
   tickSeed.close();
   const tickPrompts = [];
+  const tickSwitches = [];
   const tickDispose = await plugin.setup({
     ...ctx,
     options: { dataDir: tickDir },
@@ -312,6 +563,7 @@ try {
     session: {
       ...ctx.session,
       create: async () => ({ id: 'ses_tick' }),
+      switchModel: async (args) => { tickSwitches.push(args); },
       prompt: async (args) => { tickPrompts.push(args); },
       get: async () => { throw new Error('no such session'); },
     },
@@ -327,6 +579,8 @@ try {
   assert.ok(!started?.endedAt, 'the started execution is open');
   assert.equal(tickPrompts.length, 1);
   assert.match(tickPrompts[0].text, /Startable/);
+  assert.match(tickPrompts[0].text, /Tick requirement text/);
+  assert.deepEqual(tickSwitches, [{ sessionID: 'ses_tick', model: { providerID: 'testprov', id: 'routed-model' } }]);
   tickReader.close();
 
   // The TUI part registers palette/slash commands over a keymap layer; commands call the
@@ -340,6 +594,7 @@ try {
   const tuiCleanup = tuiModule.default.setup({
     client: {
       rpc: () => ({
+        today: async () => ({ rev: 1, attention: [{ taskId: 'tsk_1', title: 'Tui task', status: 'BLOCKED', reason: 'blocked', since: 1 }], ready: [] }),
         list: async () => ({ rev: 1, tasks: [{ id: 'tsk_1', title: 'Tui task', status: 'BLOCKED', sessions: [] }] }),
         create: async ({ title }) => { tuiCreated.push(title); return { taskId: 'tsk_new' }; },
       }),
@@ -400,6 +655,9 @@ try {
     ];
     const guiIdeas = [];
     const guiMemories = [];
+    const guiLater = [];
+    const guiProjects = [];
+    let mergeShouldFail = false;
     guiBundle.default.setup({
       id: PLUGIN_ID,
       t: (key) => key,
@@ -412,6 +670,9 @@ try {
           prompt: async (args) => { prompted.push(args); },
         },
         rpc: () => ({
+          today: async () => ({ rev: 1, attention: [{ taskId: 'tsk_2', title: 'Blocked task', status: 'BLOCKED', reason: 'blocked', since: 1 }], ready: [] }),
+          mergeReadiness: async () => { if (mergeShouldFail) throw new Error('boom'); return { directory: '/work/x', available: true, reason: null, branch: 'main', changedFiles: 1, files: ['src/x.js'], ahead: 0, behind: 0, lastCommit: 'abc1234 init', ci: { available: false, reason: 'gh unavailable', title: null, url: null, total: 0, passed: 0, failed: 0, pending: 0 } }; },
+          assistantRegister: async () => ({ ok: true }),
           list: async () => ({ rev: 1, tasks: guiTasks.map((t) => ({ id: t.id, title: t.title, status: t.status, sessions: t.sessions })) }),
           get: async ({ taskId }) => ({ task: { ...guiTasks.find((t) => t.id === taskId), description: '', priority: 'P2', projectId: null, acceptance: [], createdAt: 1, updatedAt: 1 } }),
           create: async ({ title }) => { const t = { id: `tsk_${guiTasks.length + 1}`, title, status: 'BACKLOG', sessions: [], verificationResult: null }; guiTasks.push(t); return { taskId: t.id }; },
@@ -423,7 +684,16 @@ try {
           memoryList: async () => ({ rev: 1, memories: [...guiMemories] }),
           memoryPut: async ({ scope, text }) => { const m = { id: `mem_${guiMemories.length + 1}`, scope, text, source: 'manual', projectId: null, sessionId: null, staleAt: null, createdAt: 1, updatedAt: 1 }; guiMemories.push(m); return { memoryId: m.id }; },
           memoryRemove: async ({ memoryId }) => { const i = guiMemories.findIndex((m) => m.id === memoryId); if (i >= 0) guiMemories.splice(i, 1); return { memoryId }; },
+          memorySuggest: async () => ({ suggestions: [{ text: 'Use pnpm', why: 'stated twice', global: true }] }),
+          projectsList: async () => ({ rev: 1, projects: [...guiProjects] }),
+          projectUpsert: async ({ name, roots }) => { const p = { id: `prj_${guiProjects.length + 1}`, name, status: 'IDEA', autonomy: 2, roots: roots ?? [] }; guiProjects.push(p); return { projectId: p.id }; },
+          planGet: async () => ({ sessionId: 'ses_abc', steps: [{ id: 'build', after: 'root', when: 'always', tool: 'bash', arguments: { command: 'npm run build' } }] }),
+          featureIdeas: async () => ({ directory: '/work/x', features: [{ title: 'Dark mode', why: 'users ask' }] }),
+          featureLaterGet: async () => ({ directory: '/work/x', ideas: [...guiLater] }),
+          featureLaterSave: async ({ title, why }) => { guiLater.push({ title, why }); return { ok: true }; },
+          featureLaterRemove: async ({ title }) => { const i = guiLater.findIndex((idea) => idea.title === title); if (i >= 0) guiLater.splice(i, 1); return { ok: true }; },
           status: async () => ({ rev: 1, tasks: guiTasks.length, ideas: guiIdeas.length, memories: 0, instanceId: 'test-instance', platform: 'opencode' }),
+          issueReport: async () => ({ text: '# Composer Plus issue (bug)\n\n## Diagnostics' }),
         }),
       },
     });
@@ -468,10 +738,42 @@ try {
     findButton('Delete').onclick();
     await flush();
     assert.ok(!texts().some((text) => text.includes('Panel memory note')), `memory removed: ${texts().join(' | ')}`);
+    const sessionPanel = panel.render({ session: { id: 'ses_abc', directory: '/work/x' } });
+    await flush();
+    const sessionTexts = collect(sessionPanel).map((node) => node.textContent).filter(Boolean);
+    assert.ok(sessionTexts.some((text) => text.includes('build') && text.includes('npm run build')), `planned steps shown: ${sessionTexts.join(' | ')}`);
+    assert.ok(sessionTexts.some((text) => text.includes('src/x.js')), `changes section shown: ${sessionTexts.join(' | ')}`);
+    mergeShouldFail = true;
+    const repainted = panel.render({ session: { id: 'ses_abc', directory: '/work/x' } });
+    await flush();
+    const repaintedTexts = collect(repainted).map((node) => node.textContent).filter(Boolean);
+    assert.ok(repaintedTexts.some((text) => text.includes('Gui task')), `tasks still render when mergeReadiness fails: ${repaintedTexts.join(' | ')}`);
+    assert.ok(repaintedTexts.some((text) => text.includes('Unavailable')), 'the failure is shown, not a blank panel');
+    collect(sessionPanel).find((node) => node.tag === 'button' && node.textContent === 'Suggest from this chat').onclick();
+    await flush();
+    assert.ok(collect(sessionPanel).some((node) => node.textContent?.includes('Use pnpm')), 'suggestion shown in panel');
+    collect(sessionPanel).find((node) => node.tag === 'button' && node.textContent === 'Accept').onclick();
+    await flush();
+    assert.ok(guiMemories.some((memory) => memory.text === 'Use pnpm' && memory.scope === 'global'), 'accepting saves the suggestion');
+    collect(sessionPanel).find((node) => node.tag === 'button' && node.textContent === 'Suggest features').onclick();
+    await flush();
+    assert.ok(collect(sessionPanel).some((node) => node.textContent?.includes('Dark mode')), 'feature suggestion shown');
+    collect(sessionPanel).find((node) => node.tag === 'button' && node.textContent === 'Save').onclick();
+    await flush();
+    assert.ok(guiLater.some((idea) => idea.title === 'Dark mode'), 'saving moves the idea to Later');
+    const projectInputEl = collect(sessionPanel).find((node) => node.tag === 'input' && node.placeholder === 'New project name');
+    projectInputEl.value = 'Panel Proj';
+    collect(sessionPanel).find((node) => node.tag === 'button' && node.textContent === 'Add project').onclick();
+    await flush();
+    assert.ok(guiProjects.some((p) => p.name === 'Panel Proj'), 'panel adds a project');
+    assert.ok(collect(sessionPanel).some((node) => node.textContent?.includes('Panel Proj')), 'project listed in panel');
     const settingsElement = contributions[3].item.render({});
     await flush();
     const settingsTexts = collect(settingsElement).map((node) => node.textContent).filter(Boolean);
     assert.ok(settingsTexts.some((text) => text.includes(`Tasks: ${guiTasks.length}`)), `settings status is shown: ${settingsTexts.join(' | ')}`);
+    collect(settingsElement).find((node) => node.tag === 'button' && node.textContent === 'Prepare issue report').onclick();
+    await flush();
+    assert.ok(collect(settingsElement).some((node) => node.textContent?.includes('# Composer Plus issue (bug)')), 'issue report is prepared in settings');
     const menuItem = contributions[1].item();
     assert.equal(menuItem.menu, 'session.panel');
     menuItem.run();

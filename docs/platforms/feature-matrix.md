@@ -10,10 +10,10 @@ The 90 current feature ids come from `FEATURES` in `client.js`; `language` is th
 
 | Feature | OpenCode path | Class | V | Note |
 |---|---|---|---|---|
-| changesPanel | native diff (`ctx.vcs.diff`) + GUI branch map | NATIVE_EXTENDED | V/U | diff API exists; the branch-map panel is experimental |
+| changesPanel | native diff (`ctx.vcs.diff`) + GUI panel Changes section (branch, changed files, ahead/behind via mergeReadiness RPC; done 2026-12-09) | NATIVE_EXTENDED | V | diff API verified live via merge_readiness |
 | featureIdeas | shared generation/ranking + GUI or TUI render | SHARED | - | UI per platform |
 | contentSearch | native search (GUI/SDK) | NATIVE_EXTENDED | U | check native search first |
-| turnRollback | native rollback if it exists, else adapter | ADAPTER | U | no native rollback found in the docs |
+| turnRollback | native undo (`session.undo` in the 2.5.0 serve binary) | NATIVE | V | no Composer Plus gate needed |
 | deleteChat | `ctx.session.remove` | NATIVE | V | server API |
 | projectName | native composer | NATIVE | U | |
 | projectStatus | native project UI | NATIVE_EXTENDED | U | |
@@ -32,7 +32,7 @@ The 90 current feature ids come from `FEATURES` in `client.js`; `language` is th
 | nextPrediction, typingCompletion, promptImprove | shared prompt logic + model call | SHARED | - | |
 | worktreeChats | native worktrees | NATIVE | V | `ctx.worktree` |
 | optionPicks, quoteReply, previewQuote, sideChat, diffComments, questionFit, headerFit, subagentRunning, copyMessageLink, findInChat | native chat UI | NATIVE | U | |
-| contextBreakdown | native context/compaction + shared analysis | NATIVE_EXTENDED | U | |
+| contextBreakdown | native context/compaction + shared analysis (`context_breakdown` tool/RPC bucketing host context items by type with tokens/cost; done 2026-12-09, live-verified) | NATIVE_EXTENDED | V |
 | goalCheck | shared verification + adapter | SHARED | - | |
 
 ## Assistant, memory and safety (24 ids)

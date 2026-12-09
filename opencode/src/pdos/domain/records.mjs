@@ -23,6 +23,7 @@ export const IDEA_TRIAGE = ['NEW', 'CLASSIFIED', 'LINKED', 'ACCEPTED', 'DEFERRED
 export const IDEA_SOURCES = ['damon', 'shortcut', 'tether', 'board', 'project', 'file', 'link', 'other'];
 export const MEMORY_SCOPES = ['global', 'project', 'chat'];
 export const MEMORY_SOURCES = ['manual', 'suggested', 'import', 'other'];
+export const GOAL_STATUSES = ['OPEN', 'ACHIEVED', 'DROPPED'];
 export const PRIORITIES = ['P0', 'P1', 'P2', 'P3'];
 export const AUTONOMY_LEVELS = [0, 1, 2, 3, 4, 5];
 
@@ -149,6 +150,18 @@ export function validateProject(project) {
   text(errors, 'name', project.name, LIMITS.title, { required: true });
   oneOf(errors, 'status', project.status, PROJECT_STATUSES, { required: true });
   oneOf(errors, 'autonomy', project.autonomy, AUTONOMY_LEVELS);
+  if (project.routing !== undefined && project.routing !== null) {
+    if (typeof project.routing !== 'object' || Array.isArray(project.routing)) errors.push('routing must be an object');
+    else {
+      if (project.routing.localOnly !== undefined && typeof project.routing.localOnly !== 'boolean') errors.push('routing.localOnly must be a boolean');
+      if (project.routing.model !== undefined && project.routing.model !== null) {
+        const model = project.routing.model;
+        if (typeof model !== 'object' || typeof model.providerID !== 'string' || !model.providerID || typeof model.id !== 'string' || !model.id) {
+          errors.push('routing.model needs providerID and id');
+        }
+      }
+    }
+  }
   if (project.roots !== undefined) {
     if (!Array.isArray(project.roots) || project.roots.length === 0) errors.push('roots must be a non-empty array');
     else if (project.roots.length > LIMITS.roots) errors.push(`roots has more than ${LIMITS.roots} items`);
@@ -206,6 +219,87 @@ export function validateMemory(memory) {
   timestamp(errors, 'createdAt', memory.createdAt, { required: true });
   timestamp(errors, 'updatedAt', memory.updatedAt, { required: true });
   timestamp(errors, 'staleAt', memory.staleAt);
+  return { ok: errors.length === 0, errors };
+}
+
+/** A goal: a durable objective a spec and tasks hang from. Free-form status transitions
+ * (OPEN/ACHIEVED/DROPPED) are validated here; the command layer owns revision bumps. */
+export function normalizeGoal(input, now) {
+  return {
+    id: input.id,
+    projectId: input.projectId ?? null,
+    title: input.title,
+    purpose: input.purpose ?? '',
+    status: input.status ?? 'OPEN',
+    revision: input.revision ?? 1,
+    createdAt: input.createdAt ?? now,
+    updatedAt: now,
+  };
+}
+
+export function validateGoal(goal) {
+  const errors = [];
+  if (!goal || typeof goal !== 'object') return { ok: false, errors: ['goal must be an object'] };
+  if (!isId('goal', goal.id)) errors.push('id is not a goal id');
+  text(errors, 'title', goal.title, LIMITS.title, { required: true });
+  text(errors, 'purpose', goal.purpose, LIMITS.description);
+  oneOf(errors, 'status', goal.status, GOAL_STATUSES, { required: true });
+  if (goal.projectId != null && !isId('project', goal.projectId)) errors.push('projectId is not a project id');
+  if (!Number.isInteger(goal.revision) || goal.revision < 1) errors.push('revision must be a positive integer');
+  timestamp(errors, 'createdAt', goal.createdAt, { required: true });
+  timestamp(errors, 'updatedAt', goal.updatedAt, { required: true });
+  return { ok: errors.length === 0, errors };
+}
+
+/** A spec version for a goal. Scope changes are a new version (the upsert command bumps
+ * `version`), never an in-place edit of history - the log keeps every version's event. */
+export function normalizeSpec(input, now) {
+  return {
+    id: input.id,
+    goalId: input.goalId,
+    version: input.version ?? 1,
+    requirements: (input.requirements ?? []).map((r) => ({ id: r.id, ears: r.ears, priority: r.priority ?? 'P2' })),
+    nonFunctional: input.nonFunctional ?? [],
+    risks: input.risks ?? [],
+    outOfScope: input.outOfScope ?? [],
+    estimatedCost: input.estimatedCost ?? null,
+    createdAt: input.createdAt ?? now,
+    updatedAt: now,
+  };
+}
+
+export function validateSpec(spec) {
+  const errors = [];
+  if (!spec || typeof spec !== 'object') return { ok: false, errors: ['spec must be an object'] };
+  if (!isId('spec', spec.id)) errors.push('id is not a spec id');
+  if (!isId('goal', spec.goalId)) errors.push('goalId is not a goal id');
+  if (!Number.isInteger(spec.version) || spec.version < 1) errors.push('version must be a positive integer');
+  if (!Array.isArray(spec.requirements) || spec.requirements.length === 0) errors.push('requirements must be a non-empty array');
+  else if (spec.requirements.length > 50) errors.push('requirements has more than 50 items');
+  else spec.requirements.forEach((r, i) => {
+    if (!r || typeof r !== 'object') { errors.push(`requirements[${i}] must be an object`); return; }
+    text(errors, `requirements[${i}].id`, r.id, LIMITS.short, { required: true });
+    text(errors, `requirements[${i}].ears`, r.ears, 2000, { required: true });
+    oneOf(errors, `requirements[${i}].priority`, r.priority, PRIORITIES);
+  });
+  for (const field of ['nonFunctional', 'risks', 'outOfScope']) {
+    if (spec[field] !== undefined) {
+      if (!Array.isArray(spec[field]) || spec[field].length > 50) errors.push(`${field} must be an array of at most 50 items`);
+      else spec[field].forEach((entry, i) => text(errors, `${field}[${i}]`, entry, 2000));
+    }
+  }
+  if (spec.estimatedCost != null) {
+    const cost = spec.estimatedCost;
+    if (typeof cost !== 'object' || Array.isArray(cost)) errors.push('estimatedCost must be an object');
+    else {
+      text(errors, 'estimatedCost.currency', cost.currency, 10);
+      if (cost.min !== undefined && (!Number.isFinite(cost.min) || cost.min < 0)) errors.push('estimatedCost.min must be a non-negative number');
+      if (cost.max !== undefined && (!Number.isFinite(cost.max) || cost.max < 0)) errors.push('estimatedCost.max must be a non-negative number');
+      text(errors, 'estimatedCost.note', cost.note, 500);
+    }
+  }
+  timestamp(errors, 'createdAt', spec.createdAt, { required: true });
+  timestamp(errors, 'updatedAt', spec.updatedAt, { required: true });
   return { ok: errors.length === 0, errors };
 }
 

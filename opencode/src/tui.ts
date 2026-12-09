@@ -6,8 +6,6 @@ import { PDOS_RPC } from "./index.mjs";
 // The host resolves the TUI runtime itself; this file intentionally imports no SDK package,
 // so the plain { id, setup } definition is what the loader validates.
 
-const ATTENTION = ["WAITING_USER", "WAITING_APPROVAL", "BLOCKED", "VERIFYING", "NEEDS_REVISION"];
-
 export default {
   id: "composer-plus.pdos.tui",
 
@@ -72,11 +70,8 @@ export default {
           slash: { name: "pdos-today" },
           run: async () => {
             try {
-              const result = await rpc().list({ limit: 50 });
-              const tasks = result?.tasks ?? [];
-              const attention = tasks.filter((task: any) => ATTENTION.includes(task.status));
-              const ready = tasks.filter((task: any) => task.status === "READY");
-              const lines = [...attention, ...ready].slice(0, 8).map((task: any) => `${task.title} — ${task.status}`);
+              const result = await rpc().today({});
+              const lines = [...(result?.attention ?? []), ...(result?.ready ?? [])].slice(0, 8).map((item: any) => `${item.title} — ${item.status}`);
               ctx.ui.toast.show({
                 message: lines.length ? `Today:\n${lines.join("\n")}` : "Today: nothing needs attention.",
                 variant: "info",

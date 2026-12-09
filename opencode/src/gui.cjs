@@ -51,6 +51,30 @@ const IDEA_ITEM = {
   required: ['id', 'text', 'source', 'triage', 'createdAt'],
   additionalProperties: false,
 };
+const PLAN_STEP = {
+  type: 'object',
+  properties: {
+    id: { type: 'string' },
+    after: { type: 'string' },
+    when: { type: 'string' },
+    tool: { type: 'string' },
+    arguments: { type: 'object' },
+  },
+  required: ['id', 'after', 'when', 'tool', 'arguments'],
+  additionalProperties: false,
+};
+const ATTENTION_ITEM = {
+  type: 'object',
+  properties: {
+    taskId: { type: 'string' },
+    title: { type: 'string' },
+    status: { type: 'string' },
+    reason: { type: 'string' },
+    since: { type: 'number' },
+  },
+  required: ['taskId', 'title', 'status', 'reason', 'since'],
+  additionalProperties: false,
+};
 const MEMORY_ITEM = {
   type: 'object',
   properties: {
@@ -65,6 +89,62 @@ const MEMORY_ITEM = {
     updatedAt: { type: 'number' },
   },
   required: ['id', 'scope', 'text', 'source', 'projectId', 'sessionId', 'staleAt', 'createdAt', 'updatedAt'],
+  additionalProperties: false,
+};
+
+const SPEC_ITEM = {
+  type: 'object',
+  properties: {
+    id: { type: 'string' },
+    goalId: { type: 'string' },
+    version: { type: 'number' },
+    requirements: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: { id: { type: 'string' }, ears: { type: 'string' }, priority: { type: 'string' } },
+        required: ['id', 'ears', 'priority'],
+        additionalProperties: false,
+      },
+    },
+    nonFunctional: { type: 'array', items: { type: 'string' } },
+    risks: { type: 'array', items: { type: 'string' } },
+    outOfScope: { type: 'array', items: { type: 'string' } },
+    estimatedCost: {
+      type: ['object', 'null'],
+      properties: {
+        currency: { type: 'string' },
+        min: { type: 'number' },
+        max: { type: 'number' },
+        note: { type: 'string' },
+      },
+      additionalProperties: false,
+    },
+    createdAt: { type: 'number' },
+    updatedAt: { type: 'number' },
+  },
+  required: ['id', 'goalId', 'version', 'requirements', 'nonFunctional', 'risks', 'outOfScope', 'estimatedCost', 'createdAt', 'updatedAt'],
+  additionalProperties: false,
+};
+const GOAL_ITEM = {
+  type: 'object',
+  properties: {
+    id: { type: 'string' },
+    projectId: { type: ['string', 'null'] },
+    title: { type: 'string' },
+    purpose: { type: 'string' },
+    status: { type: 'string' },
+    revision: { type: 'number' },
+    createdAt: { type: 'number' },
+    updatedAt: { type: 'number' },
+  },
+  required: ['id', 'projectId', 'title', 'purpose', 'status', 'revision', 'createdAt', 'updatedAt'],
+  additionalProperties: false,
+};
+const REQUIREMENT_INPUT = {
+  type: 'object',
+  properties: { id: { type: 'string' }, ears: { type: 'string' }, priority: { type: 'string' } },
+  required: ['id', 'ears'],
   additionalProperties: false,
 };
 
@@ -184,6 +264,29 @@ const PDOS_RPC = {
         additionalProperties: false,
       },
     },
+    memorySuggest: {
+      input: { type: 'object', properties: { sessionId: { type: 'string' } }, required: ['sessionId'], additionalProperties: false },
+      output: {
+        type: 'object',
+        properties: {
+          suggestions: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                text: { type: 'string' },
+                why: { type: 'string' },
+                global: { type: 'boolean' },
+              },
+              required: ['text', 'why', 'global'],
+              additionalProperties: false,
+            },
+          },
+        },
+        required: ['suggestions'],
+        additionalProperties: false,
+      },
+    },
     memoryList: {
       input: { type: 'object', properties: { scope: { type: 'string' } }, additionalProperties: false },
       output: {
@@ -216,6 +319,358 @@ const PDOS_RPC = {
       input: { type: 'object', properties: { memoryId: { type: 'string' } }, required: ['memoryId'], additionalProperties: false },
       output: { type: 'object', properties: { memoryId: { type: 'string' } }, required: ['memoryId'], additionalProperties: false },
     },
+    today: {
+      input: { type: 'object', additionalProperties: false },
+      output: {
+        type: 'object',
+        properties: {
+          rev: { type: 'number' },
+          attention: { type: 'array', items: ATTENTION_ITEM },
+          ready: { type: 'array', items: ATTENTION_ITEM },
+        },
+        required: ['rev', 'attention', 'ready'],
+        additionalProperties: false,
+      },
+    },
+    planGet: {
+      input: { type: 'object', properties: { sessionId: { type: 'string' } }, required: ['sessionId'], additionalProperties: false },
+      output: {
+        type: 'object',
+        properties: {
+          sessionId: { type: 'string' },
+          steps: { type: 'array', items: PLAN_STEP },
+        },
+        required: ['sessionId', 'steps'],
+        additionalProperties: false,
+      },
+    },
+    planClear: {
+      input: { type: 'object', properties: { sessionId: { type: 'string' } }, required: ['sessionId'], additionalProperties: false },
+      output: { type: 'object', properties: { ok: { type: 'boolean' } }, required: ['ok'], additionalProperties: false },
+    },
+    assistantRegister: {
+      input: { type: 'object', properties: { sessionId: { type: 'string' } }, required: ['sessionId'], additionalProperties: false },
+      output: { type: 'object', properties: { ok: { type: 'boolean' } }, required: ['ok'], additionalProperties: false },
+    },
+    assistantUnregister: {
+      input: { type: 'object', properties: { sessionId: { type: 'string' } }, required: ['sessionId'], additionalProperties: false },
+      output: { type: 'object', properties: { ok: { type: 'boolean' } }, required: ['ok'], additionalProperties: false },
+    },
+    featureIdeas: {
+      input: {
+        type: 'object',
+        properties: {
+          sessionId: { type: 'string' },
+          directory: { type: 'string' },
+          focus: { type: 'string' },
+        },
+        required: ['sessionId'],
+        additionalProperties: false,
+      },
+      output: {
+        type: 'object',
+        properties: {
+          directory: { type: 'string' },
+          features: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: { title: { type: 'string' }, why: { type: 'string' } },
+              required: ['title', 'why'],
+              additionalProperties: false,
+            },
+          },
+        },
+        required: ['directory', 'features'],
+        additionalProperties: false,
+      },
+    },
+    featureLaterGet: {
+      input: { type: 'object', properties: { directory: { type: 'string' } }, required: ['directory'], additionalProperties: false },
+      output: {
+        type: 'object',
+        properties: {
+          directory: { type: 'string' },
+          ideas: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: { title: { type: 'string' }, why: { type: 'string' } },
+              required: ['title', 'why'],
+              additionalProperties: false,
+            },
+          },
+        },
+        required: ['directory', 'ideas'],
+        additionalProperties: false,
+      },
+    },
+    featureLaterSave: {
+      input: {
+        type: 'object',
+        properties: {
+          directory: { type: 'string' },
+          title: { type: 'string' },
+          why: { type: 'string' },
+        },
+        required: ['directory', 'title'],
+        additionalProperties: false,
+      },
+      output: { type: 'object', properties: { ok: { type: 'boolean' } }, required: ['ok'], additionalProperties: false },
+    },
+    featureLaterRemove: {
+      input: {
+        type: 'object',
+        properties: {
+          directory: { type: 'string' },
+          title: { type: 'string' },
+        },
+        required: ['directory', 'title'],
+        additionalProperties: false,
+      },
+      output: { type: 'object', properties: { ok: { type: 'boolean' } }, required: ['ok'], additionalProperties: false },
+    },
+    notify: {
+      input: {
+        type: 'object',
+        properties: {
+          body: { type: 'string' },
+          title: { type: 'string' },
+          attention: { type: 'boolean' },
+        },
+        required: ['body'],
+        additionalProperties: false,
+      },
+      output: { type: 'object', properties: { ok: { type: 'boolean' } }, required: ['ok'], additionalProperties: false },
+    },
+    issueReport: {
+      input: {
+        type: 'object',
+        properties: {
+          type: { type: 'string' },
+          description: { type: 'string' },
+        },
+        additionalProperties: false,
+      },
+      output: { type: 'object', properties: { text: { type: 'string' } }, required: ['text'], additionalProperties: false },
+    },
+    mergeReadiness: {
+      input: { type: 'object', properties: { directory: { type: 'string' }, sessionId: { type: 'string' } }, additionalProperties: false },
+      output: {
+        type: 'object',
+        properties: {
+          directory: { type: 'string' },
+          available: { type: 'boolean' },
+          reason: { type: ['string', 'null'] },
+          branch: { type: ['string', 'null'] },
+          changedFiles: { type: 'number' },
+          files: { type: 'array', items: { type: 'string' } },
+          ahead: { type: 'number' },
+          behind: { type: 'number' },
+          lastCommit: { type: ['string', 'null'] },
+          ci: {
+            type: 'object',
+            properties: {
+              available: { type: 'boolean' },
+              reason: { type: ['string', 'null'] },
+              title: { type: ['string', 'null'] },
+              url: { type: ['string', 'null'] },
+              total: { type: 'number' },
+              passed: { type: 'number' },
+              failed: { type: 'number' },
+              pending: { type: 'number' },
+            },
+            required: ['available', 'reason', 'title', 'url', 'total', 'passed', 'failed', 'pending'],
+            additionalProperties: false,
+          },
+        },
+        required: ['directory', 'available', 'reason', 'branch', 'changedFiles', 'files', 'ahead', 'behind', 'lastCommit', 'ci'],
+        additionalProperties: false,
+      },
+    },
+    goalUpsert: {
+      input: {
+        type: 'object',
+        properties: {
+          title: { type: 'string' },
+          projectId: { type: 'string' },
+          purpose: { type: 'string' },
+          status: { type: 'string' },
+        },
+        required: ['title'],
+        additionalProperties: false,
+      },
+      output: {
+        type: 'object',
+        properties: { goalId: { type: 'string' }, revision: { type: 'number' } },
+        required: ['goalId', 'revision'],
+        additionalProperties: false,
+      },
+    },
+    goalGet: {
+      input: { type: 'object', properties: { goalId: { type: 'string' } }, required: ['goalId'], additionalProperties: false },
+      output: {
+        type: 'object',
+        properties: { goal: { ...GOAL_ITEM, type: ['object', 'null'] } },
+        required: ['goal'],
+        additionalProperties: false,
+      },
+    },
+    specUpsert: {
+      input: {
+        type: 'object',
+        properties: {
+          specId: { type: 'string' },
+          goalId: { type: 'string' },
+          requirements: { type: 'array', items: REQUIREMENT_INPUT },
+          nonFunctional: { type: 'array', items: { type: 'string' } },
+          risks: { type: 'array', items: { type: 'string' } },
+          outOfScope: { type: 'array', items: { type: 'string' } },
+        },
+        required: ['goalId', 'requirements'],
+        additionalProperties: false,
+      },
+      output: {
+        type: 'object',
+        properties: { specId: { type: 'string' }, version: { type: 'number' } },
+        required: ['specId', 'version'],
+        additionalProperties: false,
+      },
+    },
+    specGet: {
+      input: { type: 'object', properties: { specId: { type: 'string' } }, required: ['specId'], additionalProperties: false },
+      output: {
+        type: 'object',
+        properties: { spec: { ...SPEC_ITEM, type: ['object', 'null'] } },
+        required: ['spec'],
+        additionalProperties: false,
+      },
+    },
+    routing: {
+      input: { type: 'object', properties: { taskId: { type: 'string' } }, required: ['taskId'], additionalProperties: false },
+      output: {
+        type: 'object',
+        properties: {
+          taskId: { type: 'string' },
+          model: {
+            type: ['object', 'null'],
+            properties: { providerID: { type: 'string' }, id: { type: 'string' } },
+            required: ['providerID', 'id'],
+            additionalProperties: false,
+          },
+          source: { type: 'string' },
+          refused: { type: ['string', 'null'] },
+        },
+        required: ['taskId', 'model', 'source', 'refused'],
+        additionalProperties: false,
+      },
+    },
+    projectsList: {
+      input: { type: 'object', additionalProperties: false },
+      output: {
+        type: 'object',
+        properties: {
+          rev: { type: 'number' },
+          projects: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                id: { type: 'string' },
+                name: { type: 'string' },
+                status: { type: 'string' },
+                autonomy: { type: 'number' },
+                roots: { type: 'array', items: { type: 'string' } },
+              },
+              required: ['id', 'name', 'status', 'autonomy', 'roots'],
+              additionalProperties: false,
+            },
+          },
+        },
+        required: ['rev', 'projects'],
+        additionalProperties: false,
+      },
+    },
+    projectUpsert: {
+      input: {
+        type: 'object',
+        properties: {
+          name: { type: 'string' },
+          roots: { type: 'array', items: { type: 'string' } },
+          autonomy: { type: 'number' },
+        },
+        required: ['name'],
+        additionalProperties: false,
+      },
+      output: { type: 'object', properties: { projectId: { type: 'string' } }, required: ['projectId'], additionalProperties: false },
+    },
+    contextBreakdown: {
+      input: { type: 'object', properties: { sessionId: { type: 'string' } }, required: ['sessionId'], additionalProperties: false },
+      output: {
+        type: 'object',
+        properties: {
+          sessionId: { type: 'string' },
+          totalItems: { type: 'number' },
+          compactions: { type: 'number' },
+          inputTokens: { type: 'number' },
+          outputTokens: { type: 'number' },
+          cost: { type: 'number' },
+          byType: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                type: { type: 'string' },
+                count: { type: 'number' },
+                inputTokens: { type: 'number' },
+                outputTokens: { type: 'number' },
+                cost: { type: 'number' },
+              },
+              required: ['type', 'count', 'inputTokens', 'outputTokens', 'cost'],
+              additionalProperties: false,
+            },
+          },
+        },
+        required: ['sessionId', 'totalItems', 'compactions', 'inputTokens', 'outputTokens', 'cost', 'byType'],
+        additionalProperties: false,
+      },
+    },
+    usage: {
+      input: { type: 'object', properties: { sessionId: { type: 'string' } }, required: ['sessionId'], additionalProperties: false },
+      output: {
+        type: 'object',
+        properties: {
+          sessionId: { type: 'string' },
+          steps: { type: 'number' },
+          inputTokens: { type: 'number' },
+          outputTokens: { type: 'number' },
+          cost: { type: 'number' },
+        },
+        required: ['sessionId', 'steps', 'inputTokens', 'outputTokens', 'cost'],
+        additionalProperties: false,
+      },
+    },
+    doctor: {
+      input: { type: 'object', additionalProperties: false },
+      output: {
+        type: 'object',
+        properties: {
+          rev: { type: 'number' },
+          tasks: { type: 'number' },
+          projects: { type: 'number' },
+          ideas: { type: 'number' },
+          memories: { type: 'number' },
+          executions: { type: 'number' },
+          snapshotOk: { type: 'boolean' },
+          attention: { type: 'number' },
+          expiredLeases: { type: 'number' },
+          instanceId: { type: 'string' },
+          platform: { type: 'string' },
+        },
+        required: ['rev', 'tasks', 'projects', 'ideas', 'memories', 'executions', 'snapshotOk', 'attention', 'expiredLeases', 'instanceId', 'platform'],
+        additionalProperties: false,
+      },
+    },
     backup: {
       input: { type: 'object', additionalProperties: false },
       output: { type: 'object', properties: { path: { type: ['string', 'null'] } }, required: ['path'], additionalProperties: false },
@@ -227,6 +682,7 @@ const PDOS_RPC = {
         properties: {
           rev: { type: 'number' },
           tasks: { type: 'number' },
+          projects: { type: 'number' },
           ideas: { type: 'number' },
           memories: { type: 'number' },
           instanceId: { type: 'string' },
@@ -276,7 +732,7 @@ function clear(node) {
   else node.textContent = '';
 }
 
-function renderPanel(ctx) {
+function renderPanel(ctx, props) {
   const rpc = () => ctx.client.rpc(PDOS_RPC);
   const root = el('div');
   root.style.padding = '12px';
@@ -340,6 +796,93 @@ function renderPanel(ctx) {
   const memoriesBox = el('div');
   root.appendChild(memoriesBox);
 
+  const suggestButton = el('button', 'Suggest from this chat');
+  suggestButton.style.marginTop = '8px';
+  root.appendChild(suggestButton);
+  const suggestionsBox = el('div');
+  root.appendChild(suggestionsBox);
+  suggestButton.onclick = async () => {
+    const sessionID = props?.session?.id;
+    if (!sessionID) {
+      showError(new Error('open a session first'));
+      return;
+    }
+    try {
+      showError(null);
+      const { suggestions } = await rpc().memorySuggest({ sessionId: sessionID });
+      clear(suggestionsBox);
+      if (!suggestions?.length) {
+        suggestionsBox.appendChild(el('div', 'No memory suggestions.'));
+        return;
+      }
+      for (const suggestion of suggestions) {
+        const row = el('div');
+        row.style.marginTop = '8px';
+        row.appendChild(el('span', `${suggestion.text} — ${suggestion.why}`));
+        const accept = el('button', 'Accept');
+        accept.onclick = () => act(async () => {
+          await rpc().memoryPut({ scope: suggestion.global ? 'global' : 'project', text: suggestion.text });
+          row.textContent = '';
+        });
+        row.appendChild(accept);
+        const reject = el('button', 'Reject');
+        reject.onclick = () => { row.textContent = ''; };
+        row.appendChild(reject);
+        suggestionsBox.appendChild(row);
+      }
+    } catch (error) {
+      showError(error);
+    }
+  };
+
+  const planHeading = el('div', 'Planned steps');
+  planHeading.style.fontWeight = '600';
+  planHeading.style.marginTop = '16px';
+  root.appendChild(planHeading);
+  const planBox = el('div');
+  root.appendChild(planBox);
+
+  const projectsHeading = el('div', 'Projects');
+  projectsHeading.style.fontWeight = '600';
+  projectsHeading.style.marginTop = '16px';
+  root.appendChild(projectsHeading);
+  const projectRow = el('div');
+  const projectInput = el('input');
+  projectInput.placeholder = 'New project name';
+  projectRow.appendChild(projectInput);
+  const projectButton = el('button', 'Add project');
+  projectRow.appendChild(projectButton);
+  root.appendChild(projectRow);
+  const projectsBox = el('div');
+  root.appendChild(projectsBox);
+
+  const changesHeading = el('div', 'Changes');
+  changesHeading.style.fontWeight = '600';
+  changesHeading.style.marginTop = '16px';
+  root.appendChild(changesHeading);
+  const changesBox = el('div');
+  root.appendChild(changesBox);
+
+  const featureHeading = el('div', 'Feature ideas');
+  featureHeading.style.fontWeight = '600';
+  featureHeading.style.marginTop = '16px';
+  root.appendChild(featureHeading);
+  const featureRow = el('div');
+  const focusInput = el('input');
+  focusInput.placeholder = 'Focus topic (optional)';
+  featureRow.appendChild(focusInput);
+  const featureSuggestButton = el('button', 'Suggest features');
+  featureRow.appendChild(featureSuggestButton);
+  root.appendChild(featureRow);
+  const featuresBox = el('div');
+  root.appendChild(featuresBox);
+  const laterHeading = el('div', 'Later');
+  laterHeading.style.fontWeight = '600';
+  laterHeading.style.marginTop = '12px';
+  root.appendChild(laterHeading);
+  const laterBox = el('div');
+  root.appendChild(laterBox);
+
   const note = el('div', 'RUNNING acquires a fresh lease from the server part (generation-fenced).');
   note.style.marginTop = '12px';
   note.style.opacity = '0.7';
@@ -350,16 +893,18 @@ function renderPanel(ctx) {
   };
 
   const refresh = async () => {
-    try {
-      const [taskResult, ideaResult, memoryResult] = await Promise.all([rpc().list({ limit: 50 }), rpc().ideas({}), rpc().memoryList({})]);
-      showError(null);
-      renderToday(taskResult?.tasks ?? []);
-      renderTasks(taskResult?.tasks ?? []);
-      renderIdeas(ideaResult?.ideas ?? []);
-      renderMemories(memoryResult?.memories ?? []);
-    } catch (error) {
-      showError(error);
-    }
+    const settled = await Promise.allSettled([rpc().list({ limit: 50 }), rpc().ideas({}), rpc().memoryList({}), rpc().today({}), rpc().projectsList({}), rpc().mergeReadiness({ directory: props?.session?.directory ?? '' })]);
+    const failed = settled.find((entry) => entry.status === 'rejected');
+    showError(failed ? failed.reason : null);
+    const value = (index) => (settled[index].status === 'fulfilled' ? settled[index].value : undefined);
+    renderToday(value(3));
+    renderTasks(value(0)?.tasks ?? []);
+    renderIdeas(value(1)?.ideas ?? []);
+    renderMemories(value(2)?.memories ?? []);
+    renderProjects(value(4)?.projects ?? []);
+    renderChanges(value(5));
+    await renderPlanSteps();
+    await renderLater();
   };
 
   const act = async (run) => {
@@ -372,18 +917,16 @@ function renderPanel(ctx) {
     }
   };
 
-  const ATTENTION = ['WAITING_USER', 'WAITING_APPROVAL', 'BLOCKED', 'VERIFYING', 'NEEDS_REVISION'];
-
-  function renderToday(tasks) {
+  function renderToday(today) {
     clear(todayBox);
-    const attention = tasks.filter((task) => ATTENTION.includes(task.status));
-    const ready = tasks.filter((task) => task.status === 'READY');
-    const lines = [...attention, ...ready].slice(0, 5);
+    const attention = today?.attention ?? [];
+    const ready = today?.ready ?? [];
+    const lines = [...attention, ...ready].slice(0, 8);
     if (lines.length === 0) {
       todayBox.appendChild(el('div', 'Nothing needs attention.'));
       return;
     }
-    for (const task of lines) todayBox.appendChild(el('div', `${task.title} — ${task.status}`));
+    for (const item of lines) todayBox.appendChild(el('div', `${item.title} — ${item.status}`));
   }
 
   function renderTasks(tasks) {
@@ -463,6 +1006,62 @@ function renderPanel(ctx) {
     }
   }
 
+  async function renderPlanSteps() {
+    clear(planBox);
+    const sessionID = props?.session?.id;
+    if (!sessionID) {
+      planBox.appendChild(el('div', 'Open a session to see its planned steps.'));
+      return;
+    }
+    try {
+      const { steps } = await rpc().planGet({ sessionId: sessionID });
+      if (!steps?.length) {
+        planBox.appendChild(el('div', 'No planned steps for this session.'));
+        return;
+      }
+      for (const step of steps) {
+        planBox.appendChild(el('div', `- [ ] ${step.id} (after ${step.after}, when ${step.when}): ${step.tool} ${JSON.stringify(step.arguments)}`));
+      }
+    } catch (error) {
+      showError(error);
+    }
+  }
+
+  function renderChanges(report) {
+    clear(changesBox);
+    if (!report?.available) {
+      changesBox.appendChild(el('div', `Git: ${report?.reason ?? 'unavailable'}`));
+      return;
+    }
+    const aheadBehind = [report.ahead ? `ahead ${report.ahead}` : '', report.behind ? `behind ${report.behind}` : ''].filter(Boolean).join(', ');
+    changesBox.appendChild(el('div', `${report.branch ?? '(detached)'} · ${report.changedFiles} changed file(s)${aheadBehind ? ` · ${aheadBehind}` : ''}`));
+    for (const file of report.files ?? []) changesBox.appendChild(el('div', file));
+    if (report.lastCommit) changesBox.appendChild(el('div', report.lastCommit));
+  }
+
+  function renderProjects(projects) {
+    clear(projectsBox);
+    if (!projects.length) {
+      projectsBox.appendChild(el('div', 'No projects yet.'));
+      return;
+    }
+    for (const project of projects) {
+      projectsBox.appendChild(el('div', `${project.name} — ${project.status} · autonomy ${project.autonomy}`));
+    }
+  }
+
+  projectButton.onclick = () => {
+    const name = String(projectInput.value ?? '').trim();
+    if (!name) return;
+    const directory = props?.session?.directory;
+    act(async () => {
+      await rpc().projectUpsert({ name, ...(directory ? { roots: [directory] } : {}) });
+      projectInput.value = '';
+      const { projects } = await rpc().projectsList({});
+      renderProjects(projects ?? []);
+    });
+  };
+
   function renderMemories(memories) {
     clear(memoriesBox);
     if (memories.length === 0) {
@@ -479,6 +1078,90 @@ function renderPanel(ctx) {
       memoriesBox.appendChild(row);
     }
   }
+
+  const startIdea = async (idea, plan) => {
+    const created = await ctx.client.session.create({ title: plan ? `Plan: ${idea.title}` : idea.title });
+    const sessionID = created?.id ?? created?.sessionID;
+    if (!sessionID) throw new Error('the new session could not be created');
+    await ctx.client.session.prompt({
+      sessionID,
+      text: plan
+        ? `Plan mode: plan how to implement this feature idea. Do not implement yet; end with a step-by-step plan and the checks to run.\n\n${idea.title}\nWhy: ${idea.why}`
+        : `Implement this feature idea (usual approvals apply):\n\n${idea.title}\nWhy: ${idea.why}`,
+    });
+  };
+
+  async function renderLater() {
+    clear(laterBox);
+    const directory = props?.session?.directory;
+    if (!directory) {
+      laterBox.appendChild(el('div', 'Open a session to see its later ideas.'));
+      return;
+    }
+    try {
+      const { ideas } = await rpc().featureLaterGet({ directory });
+      if (!ideas?.length) {
+        laterBox.appendChild(el('div', 'No saved ideas.'));
+        return;
+      }
+      for (const idea of ideas) {
+        const row = el('div');
+        row.style.marginTop = '8px';
+        row.appendChild(el('span', `${idea.title} — ${idea.why}`));
+        const planButton = el('button', 'Plan');
+        planButton.onclick = () => act(async () => { await startIdea(idea, true); await rpc().featureLaterRemove({ directory, title: idea.title }); await renderLater(); });
+        row.appendChild(planButton);
+        const buildButton = el('button', 'Build');
+        buildButton.onclick = () => act(async () => { await startIdea(idea, false); await rpc().featureLaterRemove({ directory, title: idea.title }); await renderLater(); });
+        row.appendChild(buildButton);
+        const removeButton = el('button', 'Remove');
+        removeButton.onclick = () => act(async () => { await rpc().featureLaterRemove({ directory, title: idea.title }); await renderLater(); });
+        row.appendChild(removeButton);
+        laterBox.appendChild(row);
+      }
+    } catch (error) {
+      showError(error);
+    }
+  }
+
+  featureSuggestButton.onclick = async () => {
+    const sessionID = props?.session?.id;
+    const directory = props?.session?.directory;
+    if (!sessionID || !directory) {
+      showError(new Error('open a session first'));
+      return;
+    }
+    try {
+      showError(null);
+      clear(featuresBox);
+      const focus = String(focusInput.value ?? '').trim();
+      const { features } = await rpc().featureIdeas({ sessionId: sessionID, directory, ...(focus ? { focus } : {}) });
+      if (!features?.length) {
+        featuresBox.appendChild(el('div', 'No feature suggestions right now.'));
+        return;
+      }
+      for (const idea of features) {
+        const row = el('div');
+        row.style.marginTop = '8px';
+        row.appendChild(el('span', `${idea.title} — ${idea.why}`));
+        const saveButton = el('button', 'Save');
+        saveButton.onclick = () => act(async () => { await rpc().featureLaterSave({ directory, title: idea.title, why: idea.why }); row.textContent = ''; await renderLater(); });
+        row.appendChild(saveButton);
+        const planButton = el('button', 'Plan');
+        planButton.onclick = () => act(async () => { await startIdea(idea, true); row.textContent = ''; });
+        row.appendChild(planButton);
+        const buildButton = el('button', 'Build');
+        buildButton.onclick = () => act(async () => { await startIdea(idea, false); row.textContent = ''; });
+        row.appendChild(buildButton);
+        const skipButton = el('button', 'Skip');
+        skipButton.onclick = () => { row.textContent = ''; };
+        row.appendChild(skipButton);
+        featuresBox.appendChild(row);
+      }
+    } catch (error) {
+      showError(error);
+    }
+  };
 
   taskButton.onclick = () => {
     const title = String(taskInput.value ?? '').trim();
@@ -547,6 +1230,9 @@ function renderAssistant(ctx) {
       if (!assistantSessionID) {
         const created = await ctx.client.session.create({ title: 'PDOS Assistant (Damon)' });
         assistantSessionID = created?.id ?? created?.sessionID ?? null;
+        if (assistantSessionID) {
+          try { await ctx.client.rpc(PDOS_RPC).assistantRegister({ sessionId: assistantSessionID }); } catch { /* registration is best-effort */ }
+        }
       }
       if (!assistantSessionID) throw new Error('the assistant session could not be created');
       await ctx.client.session.prompt({ sessionID: assistantSessionID, text });
@@ -573,6 +1259,21 @@ function renderSettings(ctx) {
   limits.style.opacity = '0.8';
   limits.textContent = 'Limits: prompt text is masked for privacy (attachments are not, replies are not unmasked yet); execution records are not written yet (leases fence transitions in the meantime); tasks are stored locally per machine; Tether (iPhone) stays DeepSeek-only; this GUI is experimental.';
   root.appendChild(limits);
+  const reportButton = el('button', 'Prepare issue report');
+  reportButton.style.marginTop = '12px';
+  root.appendChild(reportButton);
+  const reportBox = el('pre', '');
+  reportBox.style.whiteSpace = 'pre-wrap';
+  root.appendChild(reportBox);
+  reportButton.onclick = async () => {
+    try {
+      const { text } = await ctx.client.rpc(PDOS_RPC).issueReport({ type: 'bug', description: '' });
+      reportBox.textContent = text;
+      try { await navigator.clipboard?.writeText(text); } catch { /* clipboard is best-effort */ }
+    } catch (error) {
+      reportBox.textContent = `Unavailable: ${error?.message ?? error}`;
+    }
+  };
   Promise.resolve()
     .then(() => ctx.client.rpc(PDOS_RPC).status({}))
     .then((status) => {
@@ -625,7 +1326,7 @@ exports.default = {
             if (input?.open?.includes('assistant')) tabs.push(assistantTab);
             return tabs;
           },
-          render: (props) => (props?.tab?.id === 'assistant' ? renderAssistant(ctx) : renderPanel(ctx)),
+          render: (props) => (props?.tab?.id === 'assistant' ? renderAssistant(ctx) : renderPanel(ctx, props)),
         });
       }
     } catch { /* panel is best-effort */ }

@@ -4,7 +4,9 @@ import assert from 'node:assert/strict';
 import { makeId, isId } from '../src/pdos/domain/ids.mjs';
 import { canTransition, nextStates } from '../src/pdos/domain/state.mjs';
 import { findCycle, unknownDependencies, readyTasks, dependencyWaves, criticalPath } from '../src/pdos/domain/dag.mjs';
-import { validateTask, normalizeTask, validateProject, validateIdea } from '../src/pdos/domain/records.mjs';
+import { validateTask, normalizeTask, validateProject, validateIdea, validateGoal, validateSpec } from '../src/pdos/domain/records.mjs';
+import { attentionQueue } from '../src/pdos/engine/attention.mjs';
+import { resolveModel } from '../src/pdos/engine/routing.mjs';
 
 // --- ids ---
 const taskId = makeId('task', 1000);
@@ -73,5 +75,69 @@ assert.equal(validateProject({ ...project, autonomy: 9 }).ok, false);
 const idea = { id: makeId('idea'), text: 'A global inbox', source: 'damon', triage: 'NEW', createdAt: 1 };
 assert.deepEqual(validateIdea(idea), { ok: true, errors: [] });
 assert.equal(validateIdea({ ...idea, triage: 'MAYBE' }).ok, false);
+
+// --- attention queue (pure derivation, ordering is contractual) ---
+{
+  const t = (id, status, extra = {}) => ({ id, title: id, status, priority: 'P2', dependsOn: [], createdAt: 1, updatedAt: 1, ...extra });
+  const state = {
+    tasks: {
+      a: t('a', 'WAITING_USER', { updatedAt: 50 }),
+      b: t('b', 'VERIFYING', { updatedAt: 10 }),
+      c: t('c', 'BLOCKED', { updatedAt: 5, dependsOn: ['d'] }),
+      d: t('d', 'BACKLOG'),
+      e: t('e', 'FAILED', { failureReason: 'model limit' }),
+      f: t('f', 'RUNNING'),
+      g: t('g', 'RUNNING'),
+      h: t('h', 'READY', { priority: 'P3', createdAt: 3 }),
+      i: t('i', 'READY', { priority: 'P0', createdAt: 9 }),
+      j: t('j', 'READY', { dependsOn: ['d'] }),
+    },
+    executions: {
+      x1: { id: 'x1', taskId: 'f', attempt: 1, startedAt: 40, lease: { ownerId: 'w', generation: 1, expiresAt: 5000 } },
+      x2: { id: 'x2', taskId: 'g', attempt: 1, startedAt: 20, lease: { ownerId: 'w', generation: 1, expiresAt: 500 } },
+    },
+    projects: {},
+  };
+  const queue = attentionQueue(state, 2000);
+  assert.deepEqual(queue.attention.map((item) => [item.taskId, item.reason]), [
+    ['a', 'waiting for user'],
+    ['b', 'verification pending'],
+    ['e', 'failed: model limit'],
+    ['c', 'waiting for dependencies'],
+    ['g', 'lease expired'],
+  ]);
+  assert.deepEqual(queue.ready.map((item) => item.taskId), ['i', 'h'], 'ready ignores dependency-blocked tasks and orders by priority');
+  assert.throws(() => attentionQueue(state), /now is required/);
+}
+
+// --- model routing (precedence + privacy refusal) ---
+{
+  const proj = { id: 'prj_1', routing: { model: { providerID: 'cloud', id: 'big' } } };
+  const state = { projects: { prj_1: proj }, tasks: {} };
+  const base = { projectId: 'prj_1' };
+  assert.deepEqual(resolveModel(state, base), { model: { providerID: 'cloud', id: 'big' }, source: 'project', refused: null });
+  assert.equal(resolveModel(state, { ...base, executionPolicy: { model: { providerID: 'local', id: 'small' } } }).source, 'task');
+  assert.deepEqual(resolveModel(state, { projectId: null }, { defaultModel: { providerID: 'd', id: 'm' } }).source, 'default');
+  assert.equal(resolveModel(state, { projectId: null }).model, null);
+  const refused = resolveModel(state, { ...base, executionPolicy: { privacy: 'local' } });
+  assert.equal(refused.model, null);
+  assert.match(refused.refused, /not a local provider/);
+  assert.equal(resolveModel(state, { ...base, executionPolicy: { privacy: 'local' } }, { localProviders: ['cloud'] }).model?.id, 'big');
+  assert.equal(validateProject({ ...project, routing: { model: { providerID: 'x' } } }).ok, false);
+  assert.equal(validateProject({ ...project, routing: { model: { providerID: 'x', id: 'y' }, localOnly: true } }).ok, true);
+}
+
+// --- goals and specs (versioned scope) ---
+{
+  const goal = { id: makeId('goal'), projectId: project.id, title: 'Ship', purpose: 'Done right', status: 'OPEN', revision: 1, createdAt: 1, updatedAt: 1 };
+  assert.deepEqual(validateGoal(goal), { ok: true, errors: [] });
+  assert.equal(validateGoal({ ...goal, status: 'MAYBE' }).ok, false);
+  const spec = { id: makeId('spec'), goalId: goal.id, version: 1, requirements: [{ id: 'R1', ears: 'When x, the system shall y', priority: 'P0' }], nonFunctional: [], risks: [], outOfScope: [], estimatedCost: null, createdAt: 1, updatedAt: 1 };
+  assert.deepEqual(validateSpec(spec), { ok: true, errors: [] });
+  assert.equal(validateSpec({ ...spec, requirements: [] }).ok, false);
+  assert.equal(validateSpec({ ...spec, requirements: [{ id: 'R1', ears: '', priority: 'P0' }] }).ok, false);
+  assert.equal(validateSpec({ ...spec, requirements: [{ id: 'R1', ears: 'x', priority: 'P9' }] }).ok, false);
+}
+
 
 console.log('pdos-domain: ok');

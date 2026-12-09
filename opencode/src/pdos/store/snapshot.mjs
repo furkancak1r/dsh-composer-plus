@@ -17,6 +17,12 @@ export function emptyState() {
     tasks: {},
     ideas: {},
     memories: {},
+    plannedSteps: {},
+    assistantSessions: {},
+    featureHistory: {},
+    featureLater: {},
+    goals: {},
+    specs: {},
     executions: {},
     operations: {},
   };
@@ -52,6 +58,12 @@ function put(map, id, value) {
 export function applyEvent(state, event) {
   const p = event.payload ?? {};
   if (!state.memories) state.memories = {}; // additive: snapshots from before memory existed
+  if (!state.plannedSteps) state.plannedSteps = {}; // additive: same for planned steps
+  if (!state.assistantSessions) state.assistantSessions = {}; // additive: same for assistant sessions
+  if (!state.featureHistory) state.featureHistory = {}; // additive: same for feature-idea history
+  if (!state.featureLater) state.featureLater = {}; // additive: same for feature-idea later lists
+  if (!state.goals) state.goals = {}; // additive: same for goals
+  if (!state.specs) state.specs = {}; // additive: same for specs
   state.lastEventId = event.id;
   state.lastSeq = Math.max(state.lastSeq ?? 0, event.seq ?? 0);
   state.rev += 1;
@@ -118,6 +130,41 @@ export function applyEvent(state, event) {
       break;
     case 'memory.removed':
       delete state.memories[p.memoryId];
+      break;
+    case 'plan.set':
+      state.plannedSteps[p.sessionId] = { steps: p.steps, updatedAt: event.ts };
+      break;
+    case 'plan.cleared':
+      delete state.plannedSteps[p.sessionId];
+      break;
+    case 'assistant.registered':
+      state.assistantSessions[p.sessionId] = { registeredAt: event.ts };
+      break;
+    case 'assistant.unregistered':
+      delete state.assistantSessions[p.sessionId];
+      break;
+    case 'idea.history': {
+      const list = (state.featureHistory[p.directory] ??= []);
+      for (const title of p.titles ?? []) if (title && !list.includes(title)) list.push(title);
+      state.featureHistory[p.directory] = list.slice(-200);
+      break;
+    }
+    case 'idea.later': {
+      const list = (state.featureLater[p.directory] ??= []).filter((entry) => entry.title !== p.idea?.title);
+      if (p.idea?.title) list.push({ title: p.idea.title, why: p.idea.why ?? '' });
+      state.featureLater[p.directory] = list.slice(-50);
+      break;
+    }
+    case 'idea.laterRemoved':
+      if (state.featureLater[p.directory]) {
+        state.featureLater[p.directory] = state.featureLater[p.directory].filter((entry) => entry.title !== p.title);
+      }
+      break;
+    case 'goal.upsert':
+      put(state.goals, p.goal.id, p.goal);
+      break;
+    case 'spec.upsert':
+      put(state.specs, p.spec.id, p.spec);
       break;
     case 'execution.started':
       put(state.executions, p.execution.id, p.execution);

@@ -14,8 +14,12 @@ import {
   AUTONOMY_LEVELS,
   normalizeTask,
   normalizeMemory,
+  normalizeGoal,
+  normalizeSpec,
   validateIdea,
   validateMemory,
+  validateGoal,
+  validateSpec,
   validateProject,
   validateTask,
 } from '../domain/records.mjs';
@@ -87,6 +91,8 @@ export function resultOfEvent(event) {
     case 'idea.triaged': return { ideaId: p.ideaId, triage: p.triage };
     case 'memory.put': return { memoryId: p.memory.id };
     case 'memory.removed': return { memoryId: p.memoryId };
+    case 'goal.upsert': return { goalId: p.goal.id };
+    case 'spec.upsert': return { specId: p.spec.id, version: p.spec.version };
     default: return null;
   }
 }
@@ -102,6 +108,7 @@ export const COMMANDS = {
       roots: input.roots ?? [],
       status: input.status ?? 'IDEA',
       autonomy: input.autonomy ?? 2,
+      routing: input.routing ?? null,
       createdAt: input.id ? state.projects[input.id].createdAt : now,
       updatedAt: now,
     };
@@ -274,6 +281,37 @@ export const COMMANDS = {
   'memory.remove'(state, payload) {
     if (!state.memories?.[payload.memoryId]) throw new CommandError(`no memory ${payload.memoryId}`, 'NOT_FOUND');
     return { events: [{ type: 'memory.removed', payload: { memoryId: payload.memoryId } }], result: { memoryId: payload.memoryId } };
+  },
+
+  'goal.upsert'(state, payload, { ids, now }) {
+    const input = payload.goal;
+    if (!input || typeof input !== 'object') throw new CommandError('goal is required');
+    const existing = input.id ? state.goals?.[input.id] : undefined;
+    if (input.id && !existing) throw new CommandError(`no goal ${input.id}`, 'NOT_FOUND');
+    if (input.projectId != null && !Object.hasOwn(state.projects, input.projectId)) {
+      throw new CommandError(`no project ${input.projectId}`, 'NOT_FOUND');
+    }
+    const goal = normalizeGoal(
+      { ...input, id: existing?.id ?? ids('goal'), revision: existing ? existing.revision + 1 : 1, createdAt: existing?.createdAt },
+      now,
+    );
+    const check = validateGoal(goal);
+    if (!check.ok) throw new CommandError(check.errors.join('; '));
+    return { events: [{ type: 'goal.upsert', payload: { goal } }], result: { goalId: goal.id, revision: goal.revision } };
+  },
+
+  'spec.upsert'(state, payload, { ids, now }) {
+    const input = payload.spec;
+    if (!input || typeof input !== 'object') throw new CommandError('spec is required');
+    const existing = input.id ? state.specs?.[input.id] : undefined;
+    if (input.id && !existing) throw new CommandError(`no spec ${input.id}`, 'NOT_FOUND');
+    const spec = normalizeSpec(
+      { ...input, id: existing?.id ?? ids('spec'), version: existing ? existing.version + 1 : 1, createdAt: existing?.createdAt },
+      now,
+    );
+    const check = validateSpec(spec);
+    if (!check.ok) throw new CommandError(check.errors.join('; '));
+    return { events: [{ type: 'spec.upsert', payload: { spec } }], result: { specId: spec.id, version: spec.version } };
   },
 };
 

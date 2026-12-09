@@ -2,7 +2,7 @@
 // and rebuild, forward-only migration, backup, and the command layer (dedupe, revision,
 // state machine, dependency cycle) - including that all of it survives a reopen.
 import assert from 'node:assert/strict';
-import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { ID_PREFIX } from '../src/pdos/domain/ids.mjs';
@@ -152,6 +152,19 @@ try {
   assert.equal(store.state.memories[mem1.memoryId], undefined);
   assert.throws(() => store.execute({ operationId: 'op-mem-6', type: 'memory.remove', payload: { memoryId: mem1.memoryId } }), /no memory/);
 
+  // Goals and specs: versioned scope (an update is a new version, never an edit).
+  const goal1 = store.execute({ operationId: 'op-goal-1', type: 'goal.upsert', payload: { goal: { title: 'Ship PDOS', purpose: 'Complete the platform' } } });
+  assert.match(goal1.goalId, /^gol_/);
+  assert.equal(goal1.revision, 1);
+  const spec1 = store.execute({ operationId: 'op-spec-1', type: 'spec.upsert', payload: { spec: { goalId: goal1.goalId, requirements: [{ id: 'R1', ears: 'When a task passed verification, the system shall allow completion', priority: 'P0' }] } } });
+  assert.equal(spec1.version, 1);
+  const spec2 = store.execute({ operationId: 'op-spec-2', type: 'spec.upsert', payload: { spec: { id: spec1.specId, goalId: goal1.goalId, requirements: [{ id: 'R1', ears: 'Updated requirement', priority: 'P1' }] } } });
+  assert.equal(spec2.version, 2);
+  assert.equal(store.state.specs[spec1.specId].requirements[0].ears, 'Updated requirement');
+  assert.throws(() => store.execute({ operationId: 'op-spec-3', type: 'spec.upsert', payload: { spec: { goalId: goal1.goalId, requirements: [] } } }), /requirements/);
+  const goal2 = store.execute({ operationId: 'op-goal-2', type: 'goal.upsert', payload: { goal: { id: goal1.goalId, title: 'Ship PDOS', status: 'ACHIEVED' } } });
+  assert.equal(goal2.revision, 2);
+
   // appendEvent: host adapters record executions the command layer does not build.
   const execTask = store.execute({ operationId: 'op-exec-task', type: 'task.create', payload: { title: 'Exec task' } });
   const executionId = ids('execution');
@@ -162,6 +175,18 @@ try {
   assert.equal(store.state.executions[executionId].taskId, execTask.taskId);
   store.appendEvent({ type: 'execution.ended', payload: { executionId, reason: 'VERIFYING' } });
   assert.ok(store.state.executions[executionId].endedAt, 'execution ended is recorded');
+
+  // Planned steps: host-appended plan events replace and clear per session.
+  store.appendEvent({ type: 'plan.set', payload: { sessionId: 'ses_plan', steps: [{ id: 'a', after: 'root', when: 'always', tool: 'read', arguments: { path: 'x' } }] } });
+  assert.equal(store.state.plannedSteps.ses_plan.steps[0].id, 'a');
+  store.appendEvent({ type: 'plan.cleared', payload: { sessionId: 'ses_plan' } });
+  assert.equal(store.state.plannedSteps.ses_plan, undefined);
+
+  // Assistant session registry (assistantFree gate reads it from state).
+  store.appendEvent({ type: 'assistant.registered', payload: { sessionId: 'ses_assistant' } });
+  assert.ok(store.state.assistantSessions.ses_assistant);
+  store.appendEvent({ type: 'assistant.unregistered', payload: { sessionId: 'ses_assistant' } });
+  assert.equal(store.state.assistantSessions.ses_assistant, undefined);
   assert.throws(() => store.execute({ operationId: 'op-16', type: 'nope' }), /unknown command/);
 
   // The same session id on two platforms is two references, and a repeat is refused.
@@ -215,6 +240,38 @@ try {
   s3.open();
   assert.equal(Object.keys(s3.state.tasks).length, 2, 'events after the ahead snapshot are replayed');
   s3.close();
+
+  // Crash between log append and snapshot save: an older snapshot is rolled forward by
+  // replaying the rest of the log, including memory and execution events.
+  const crashDir = join(root, 'crash');
+  const c1 = new PdosStore(crashDir, { now, ids });
+  c1.open();
+  const crashTask = c1.execute({ operationId: 'c-1', type: 'task.create', payload: { title: 'Crash task' } });
+  const olderSnapshot = readFileSync(join(crashDir, 'snapshot.json'), 'utf8');
+  const crashMemory = c1.execute({ operationId: 'c-2', type: 'memory.put', payload: { memory: { scope: 'global', text: 'Survives crash' } } });
+  const crashExecutionId = ids('execution');
+  c1.appendEvent({
+    type: 'execution.started',
+    payload: { execution: { id: crashExecutionId, taskId: crashTask.taskId, root: '/tmp/crash', workerId: 'opencode:test', attempt: 1, lease: { ownerId: 'opencode:test', generation: 1, expiresAt: now + 60000 }, startedAt: now } },
+  });
+  c1.close();
+  writeFileSync(join(crashDir, 'snapshot.json'), olderSnapshot); // as if the crash came before the saves
+  const c2 = new PdosStore(crashDir, { now, ids });
+  c2.open();
+  assert.equal(c2.state.memories[crashMemory.memoryId]?.text, 'Survives crash', 'memory replayed after snapshot rollback');
+  assert.equal(c2.state.executions[crashExecutionId]?.taskId, crashTask.taskId, 'execution replayed after snapshot rollback');
+  c2.close();
+
+  // A corrupt snapshot (checksum mismatch) is set aside and rebuilt from the log at open.
+  const corruptSnap = JSON.parse(readFileSync(join(crashDir, 'snapshot.json'), 'utf8'));
+  corruptSnap.state.rev += 1;
+  writeFileSync(join(crashDir, 'snapshot.json'), JSON.stringify(corruptSnap));
+  const c3 = new PdosStore(crashDir, { now, ids });
+  c3.open();
+  assert.match(String(c3.warning), /unreadable.*event log/);
+  assert.equal(c3.state.memories[crashMemory.memoryId]?.text, 'Survives crash', 'state rebuilt from the log');
+  assert.ok(readdirSync(crashDir).some((name) => name.startsWith('snapshot.json.broken-')), 'the corrupt snapshot was kept aside');
+  c3.close();
 
   console.log('pdos-store: ok');
 } finally {
