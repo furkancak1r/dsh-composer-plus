@@ -7,9 +7,13 @@
 //   pdos-engine GET             store health and counters (not a second switch)
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { switchStore } from '../store/switch-store.mjs';
 import { pdosDir } from '../store/paths.mjs';
 import { CommandError } from '../engine/commands.mjs';
+import { takeLease } from '../engine/leases.mjs';
+import { latestExecution } from '../engine/reconciler.mjs';
+import { patternSignature } from '../domain/records.mjs';
 import { isId } from '../domain/ids.mjs';
 import { PdosStore } from '../store/pdos-store.mjs';
 
@@ -101,6 +105,107 @@ export function installPdos(ctx, home, dir = join(home, 'storages', 'dsh-compose
       }
     }
     return made;
+  };
+
+  // Executor v1 (user-initiated only, no timer): start a READY task in a new chat through
+  // the host sessionController. The session is linked and the execution recorded before the
+  // prompt goes out, so a crash in between recovers onto the same chat instead of a second one.
+  const executorPrompt = (task) => {
+    const lines = [`PDOS görevi: ${task.title}`];
+    if (task.description) lines.push('', task.description);
+    const acceptance = task.acceptance ?? [];
+    if (acceptance.length) lines.push('', 'Kabul ölçütleri:', ...acceptance.map((entry) => `- ${typeof entry === 'string' ? entry : entry?.command ?? entry?.name ?? ''}`));
+    const signature = patternSignature(acceptance);
+    const pattern = signature
+      ? Object.values(store?.state?.patterns ?? {}).find((candidate) => candidate.status === 'ACTIVE'
+        && (candidate.projectId ?? null) === (task.projectId ?? null) && candidate.signature === signature)
+      : undefined;
+    if (pattern) lines.push('', 'Önerilen kontroller (öğrenilmiş kalıp):', ...(pattern.checks ?? []).map((check) => `- ${check.command ?? check.name}`));
+    lines.push('', 'Bu görevi tamamla; doğrulama kontrollerini çalıştırıp sonucu görevde kaydet.');
+    return lines.join('\n');
+  };
+
+  const archiveBestEffort = async (sessionId) => {
+    try { await ctx.get?.('workspaceRegistry')?.archiveSession?.(sessionId, { stopActivity: true }); } catch { /* best-effort */ }
+  };
+
+  const startTask = async (body) => {
+    const fail = (status, error, extra = {}) => ({ status, body: { error, ...extra } });
+    if (typeof body.taskId !== 'string' || !body.taskId || typeof body.operationId !== 'string' || !body.operationId) return fail(400, 'bad request');
+    const task = store.state.tasks[body.taskId];
+    if (!task) return fail(404, `no task ${body.taskId}`);
+    if (!['READY', 'PAUSED'].includes(task.status)) return fail(409, `task is ${task.status}, not startable`);
+    const project = task.projectId ? store.state.projects?.[task.projectId] : undefined;
+    if ((project?.autonomy ?? 2) < 3) return fail(403, 'executor: project autonomy is below 3');
+    const running = Object.values(store.state.tasks).filter((entry) => entry.status === 'RUNNING').length;
+    if (task.status !== 'RUNNING' && running >= 2) return fail(409, 'executor: no free slot');
+    if (!ctx.sessionController?.create || !ctx.sessionController?.prompt) return fail(409, 'executor: this dsh cannot start chats');
+    const root = [task.gitWorktree, ...(project?.roots ?? [])].find((entry) => typeof entry === 'string' && entry.startsWith('/'));
+    if (!root) return fail(400, 'executor: task has no project folder');
+    const executions = Object.values(store.state.executions ?? {}).filter((entry) => entry.taskId === task.id);
+    const openExec = executions.filter((entry) => !entry.endedAt).at(-1);
+    let sessionId = openExec?.sessionId;
+    let executionId = openExec?.id;
+    let lease = openExec?.lease;
+    if (!sessionId) {
+      let created;
+      try {
+        const registry = ctx.get?.('workspaceRegistry');
+        const workspace = registry?.list?.().find((entry) => entry.path === root);
+        created = workspace ? await ctx.sessionController.create({ workspaceId: workspace.id }) : await ctx.sessionController.create({ cwd: root });
+      } catch (error) {
+        return fail(502, `executor: chat could not be created: ${error?.message ?? error}`);
+      }
+      sessionId = created?.sessionId ?? created?.id;
+      if (!sessionId) return fail(502, 'executor: chat could not be created');
+      try {
+        const linked = store.execute({ operationId: body.operationId, type: 'task.linkSession', actor: 'engine', payload: { taskId: task.id, sessionId } });
+        if (linked?.sessionId && linked.sessionId !== sessionId) {
+          await archiveBestEffort(sessionId);
+          sessionId = linked.sessionId;
+        }
+      } catch (error) {
+        await archiveBestEffort(sessionId);
+        return fail(500, `executor: session could not be linked: ${error?.message ?? error}`);
+      }
+      lease = takeLease(latestExecution(store.state, task.id)?.lease, 'pdos-executor', Date.now());
+      executionId = store.ids('execution');
+      try {
+        store.appendEvent({
+          type: 'execution.started',
+          actor: 'engine',
+          payload: { execution: { id: executionId, taskId: task.id, root, workerId: 'pdos-executor', attempt: executions.length + 1, lease, startedAt: Date.now(), sessionId } },
+        });
+      } catch (error) {
+        await archiveBestEffort(sessionId);
+        return fail(500, `executor: execution could not be recorded: ${error?.message ?? error}`);
+      }
+    }
+    if (store.state.tasks[task.id].status !== 'RUNNING') {
+      try {
+        store.execute({ operationId: `${body.operationId}:run`, type: 'task.transition', actor: 'engine', payload: { taskId: task.id, to: 'RUNNING', evidence: { lease } } });
+      } catch (error) {
+        try { store.appendEvent({ type: 'execution.ended', actor: 'engine', payload: { executionId, reason: 'start failed' } }); } catch { /* best-effort */ }
+        await archiveBestEffort(sessionId);
+        return fail(500, `executor: task could not be marked running: ${error?.message ?? error}`);
+      }
+    }
+    try {
+      await ctx.sessionController.prompt(
+        { requestId: randomUUID(), sessionId, mode: 'queue', content: [{ type: 'text', text: executorPrompt(store.state.tasks[task.id]) }] },
+        AbortSignal.timeout(120000),
+      );
+    } catch (error) {
+      try { store.appendEvent({ type: 'execution.ended', actor: 'engine', payload: { executionId, reason: 'prompt failed' } }); } catch { /* best-effort */ }
+      try {
+        if (store.state.tasks[task.id].status === 'RUNNING') {
+          store.execute({ operationId: `${body.operationId}:pause`, type: 'task.transition', actor: 'engine', payload: { taskId: task.id, to: 'PAUSED', reason: 'executor prompt failed' } });
+        }
+      } catch { /* best-effort */ }
+      await archiveBestEffort(sessionId);
+      return fail(502, `executor: prompt failed: ${error?.message ?? error}`, { sessionId });
+    }
+    return { status: 200, body: { ok: true, rev: store.state.rev, result: { taskId: task.id, sessionId, executionId, lease } } };
   };
 
   const ready = sw.read().then((value) => {
@@ -261,6 +366,10 @@ export function installPdos(ctx, home, dir = join(home, 'storages', 'dsh-compose
       if (!plainObject(body) || typeof body.action !== 'string') return json({ error: 'bad request' }, 400);
       if (body.action === 'patternList') {
         return json({ on: true, patterns: Object.values(store.state.patterns ?? {}) });
+      }
+      if (body.action === 'taskStart') {
+        const started = await startTask(body);
+        return json(started.body, started.status);
       }
       const TYPES = {
         patternLearn: 'pattern.learn',

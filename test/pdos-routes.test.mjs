@@ -197,7 +197,58 @@ try {
   await call(patCtx.routes, PDOS_ENGINE_PATH, { body: { action: 'patternEnable', operationId: 'pat-enable', patternId: patId } });
   assert.equal((await call(patCtx.routes, PDOS_ENGINE_PATH, { body: { action: 'patternList' } })).body.patterns[0].status, 'ACTIVE');
   assert.equal((await call(patCtx.routes, PDOS_ENGINE_PATH, { body: { action: 'nope', operationId: 'pat-nope' } })).status, 400, 'an unknown pattern action is refused');
+  assert.equal((await call(patCtx.routes, PDOS_ENGINE_PATH, { body: { action: 'nope', operationId: 'pat-nope' } })).status, 400, 'an unknown pattern action is refused');
   patCtx.effects.forEach((off) => off?.());
+
+  // Executor v1: taskStart creates a chat, links it, records the execution, marks RUNNING
+  // and prompts it; guards refuse without autonomy, a slot or a startable task.
+  {
+    const execHome = join(root, 'exec-home');
+    const execRoot = join(execHome, 'work');
+    mkdirSync(execRoot, { recursive: true });
+    const created = [];
+    const prompts = [];
+    const archived = [];
+    let failPrompt = false;
+    const execCtx = fakeCtx();
+    execCtx.ctx.sessionController = {
+      create: async (opts) => { created.push(opts); return { sessionId: 'ses_started1' }; },
+      prompt: async (args) => { prompts.push(args); if (failPrompt) throw new Error('no model'); },
+    };
+    execCtx.ctx.get = (name) => (name === 'workspaceRegistry' ? { list: () => [{ id: 'ws1', path: execRoot }], archiveSession: async (id) => { archived.push(id); } } : undefined);
+    installPdos(execCtx.ctx, execHome);
+    const execRoutes = execCtx.routes;
+    assert.equal((await call(execRoutes, PDOS_ENGINE_PATH, { body: { action: 'taskStart', operationId: 'start-x', taskId: 'tsk_missing' } })).status, 409, 'taskStart is refused while off');
+    await call(execRoutes, PDOS_PATH, { body: { on: true } });
+    const proj = (await call(execRoutes, PDOS_TASKS_PATH, { body: { operationId: 'exec-proj', type: 'project.upsert', payload: { project: { name: 'ExecProj', roots: [execRoot], autonomy: 3 } } } })).body.result;
+    const lowProj = (await call(execRoutes, PDOS_TASKS_PATH, { body: { operationId: 'exec-proj-low', type: 'project.upsert', payload: { project: { name: 'LowProj', roots: [execRoot], autonomy: 2 } } } })).body.result;
+    const startable = (await call(execRoutes, PDOS_TASKS_PATH, { body: { operationId: 'exec-task-1', type: 'task.create', payload: { title: 'Başlatılacak iş', acceptance: ['npm test'], projectId: proj.projectId } } })).body.result.taskId;
+    await call(execRoutes, PDOS_TASKS_PATH, { body: { operationId: 'exec-task-1-r', type: 'task.transition', payload: { taskId: startable, to: 'READY' } } });
+    const lowTask = (await call(execRoutes, PDOS_TASKS_PATH, { body: { operationId: 'exec-task-low', type: 'task.create', payload: { title: 'Düşük özerklik', projectId: lowProj.projectId } } })).body.result.taskId;
+    await call(execRoutes, PDOS_TASKS_PATH, { body: { operationId: 'exec-task-low-r', type: 'task.transition', payload: { taskId: lowTask, to: 'READY' } } });
+    assert.equal((await call(execRoutes, PDOS_ENGINE_PATH, { body: { action: 'taskStart', operationId: 'start-low', taskId: lowTask } })).status, 403, 'autonomy below 3 is refused');
+    const started = await call(execRoutes, PDOS_ENGINE_PATH, { body: { action: 'taskStart', operationId: 'start-1', taskId: startable } });
+    assert.equal(started.status, 200, `taskStart succeeds: ${JSON.stringify(started.body)}`);
+    assert.equal(started.body.result.sessionId, 'ses_started1');
+    assert.deepEqual(created, [{ workspaceId: 'ws1' }], 'the chat starts in the project workspace');
+    assert.match(prompts[0].content[0].text, /Başlatılacak iş/, 'the prompt carries the task');
+    const detail = (await call(execRoutes, PDOS_TASK_PATH, { query: `?id=${startable}` })).body;
+    assert.equal(detail.task.status, 'RUNNING', 'the task is marked running');
+    assert.equal(detail.task.sessionIds.includes('ses_started1'), true, 'the session is linked');
+    assert.equal(detail.executions.length, 1, 'the execution is recorded');
+    assert.equal(detail.executions[0].sessionId, 'ses_started1');
+    assert.equal((await call(execRoutes, PDOS_ENGINE_PATH, { body: { action: 'taskStart', operationId: 'start-again', taskId: startable } })).status, 409, 'a running task cannot start twice');
+    failPrompt = true;
+    const second = (await call(execRoutes, PDOS_TASKS_PATH, { body: { operationId: 'exec-task-2', type: 'task.create', payload: { title: 'Prompt fail işi', projectId: proj.projectId } } })).body.result.taskId;
+    await call(execRoutes, PDOS_TASKS_PATH, { body: { operationId: 'exec-task-2-r', type: 'task.transition', payload: { taskId: second, to: 'READY' } } });
+    const failed = await call(execRoutes, PDOS_ENGINE_PATH, { body: { action: 'taskStart', operationId: 'start-2', taskId: second } });
+    assert.equal(failed.status, 502, 'a prompt failure answers 502');
+    const secondDetail = (await call(execRoutes, PDOS_TASK_PATH, { query: `?id=${second}` })).body;
+    assert.equal(secondDetail.task.status, 'PAUSED', 'a prompt failure pauses the task');
+    assert.equal(secondDetail.executions[0].endedAt !== undefined, true, 'the failed execution is ended');
+    assert.ok(archived.includes('ses_started1'), 'the failed chat is archived');
+    execCtx.effects.forEach((off) => off?.());
+  }
 
   console.log('pdos-routes: ok');
 } finally {

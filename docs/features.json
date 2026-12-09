@@ -2456,7 +2456,7 @@
       "feature": "pdos",
       "request": {
         "GET": "the store status: switch, availability, warning, revision and counters",
-        "POST": "`{action, operationId?, ...}`: a learned-pattern action (`patternLearn`, `patternList`, `patternRecordRun`, `patternEnable`, `patternDisable`); 400 bad body/action/command, 404 unknown record, 409 PDOS off, 503 store unavailable"
+        "POST": "`{action, operationId?, ...}`: a learned-pattern action (`patternLearn`, `patternList`, `patternRecordRun`, `patternEnable`, `patternDisable`) or `taskStart` (executor v1: starts a READY task in a new chat, autonomy>=3, records the execution); 400 bad body/action/command, 404 unknown record, 403 autonomy below 3, 409 PDOS off or no free slot, 502 chat/prompt failure, 503 store unavailable"
       }
     }
   ]
