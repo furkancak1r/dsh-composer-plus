@@ -9296,3 +9296,51 @@ test/browser-assistant-todos.mjs, test/browser-status-refresh.mjs (fake models o
   - Checks after the fixes: `node test/assistant-guards.test.mjs` exit 0; `npm test` exit 0; `node scripts/build-docs.mjs --check` exit 0 ("docs check passed (15 files)"); `git diff --check` exit 0.
   - Last passing test command: `npm test` (exit 0) on the worktree with the fixes (before this commit).
   - Open steps: branch push `git push origin fix/error-review-20261206`, branch CI (`gh run watch`), then in this worktree `git fetch origin` (repeat the merge if main moved), `git checkout --detach origin/main`, `git merge --no-ff fix/error-review-20261206`, `npm test`, `git push origin HEAD:main`, main CI. Still open and not approved: the real-DSH check of the 8-hour relay note (G1).
+
+## Fix plan (2026-12-09): review sonrası açık kalemler F-01..F-06
+
+Bu bölüm bir düzeltme planıdır; ürün kodu değiştirmez. Kapsam kanıtı: `origin/main..feat/pdos-foundation` (`d6100bef` review düzeltmeleri + `6f0a8db6` Damon↔PDOS sync), tam `npm test` exit 0 (mock testler). Doğrulandı: F-01, F-03, F-05 ve F-02'nin "dsh tüketicisi yok" kısmı. Ek kanıt gerekli: F-02 host sohbet-başlatma API'si, F-06 yedek kapsamı. Reddedildi (karar): F-04 Tether kapsamı bu sürümde yok.
+
+### F-01 [P2] Gerçek dsh'de canlı doğrulama yok
+
+- Kanıt: `browser-pdos` `package.json` test:all içinde yok (grep 0); AGENTS kural 5, dsh markup/yaşam döngüsüne dokununca izole gerçek dsh üzerinde 0.2.0-rc.2 ve 0.2.1-rc.2 kontrolü ister.
+- Adımlar: (1) `PLAYWRIGHT=<path> node test/browser-pdos.mjs <dsh-bin>` iki sürümde koş; (2) bulgu yalnız PDOS dosyalarındaysa düzelt, `SHOT=1` yalnız pdos özelliği için koş; (3) F-02/F-03 sonrası aynı kapıyı tekrarla.
+- Kabul: iki sürümde de `browser-pdos: ok`; `git status --short assets/features` yalnız `pdos.webp` gösterir.
+
+### F-02 [P2] dsh tarafında executor yok (planTick tüketicisi yok)
+
+- Kanıt: `planTick` yalnız çekirdekte ve testlerde; `client.js`/`index.js`/`host-routes` içinde tüketicisi yok. RUNNING geçişleri elle/komutla yapılıyor.
+- Adım 0 (spike, en küçük kanıt): host ctx'inden sohbet başlatma API'si var mı izole dsh'de dene (`sessionQuery`/agents host tarafında yalnız okuma görünüyor). Sonucu buraya yaz.
+- API yoksa v1 "öneren executor": `installPdos` içindeki timer deseniyle (BOARD_IMPORT_MS) `planTick` koşulur; `start` aksiyonları Today'de öneri görünür, insan/asistan görevi RUNNING'e geçirir ve `execution.started` kaydı `appendEvent` ile yazılır. API varsa v1 otomatik başlatır (lease generation planTick'ten, tur bitiminde VERIFYING).
+- Korunacaklar: switch kapalıyken timer hiçbir şey başlatmaz; çift başlatma lease+fencing+operation-id ile engellenir; BOARD import davranışı değişmez.
+- Kabul: mock zincir testi start→execution→verify→COMPLETED; canlı autonomy>=3 worked example. Geri dönüş: switch off.
+
+### F-03 [P3] Damon↔PDOS sync kapsam boşlukları
+
+- Kanıt: waiting/owner değişimleri `added=false` döndüğü için `onTodoChange` ateşlenmiyor (yalnız yeni maddede); seçenekler PDOS'a taşınmıyor; board `hidden` listesindeki sohbetin görevi açık kalıyor (`importBoard` yalnız yaratıyor, `index.js:9024` şekli `{chats, hidden}`).
+- Adımlar: (a) waiting: tool, item değişince de `action:'update'` ateşler; sync waiting'i `WAITING_USER`'a (kalkınca `RUNNING`'e) yürütür, ters yönde PDOS `WAITING_USER` Damon maddesine waiting yazar (`syncAdd` waiting parametresi alır). (b) owner: agent ↔ `assignedAgent:'assistant'`, user ↔ null (route update callback'i genişletilir). (c) Karar seçenekleri PDOS açıklamasına `Karar seçenekleri:` bloğu olarak yazılır; Damon'daki cevap completed kaldırdığı için tamamlama yolu aynen çalışır. (d) Board hidden: bağlı görev BACKLOG'a park edilir (`board-hide:<sessionId>`), sohbet yeniden görünürse READY'e döner (`board-revive:<sessionId>`) — iptal değil, geri alınabilir park.
+- Kabul: `assistant-todos` ve `pdos-routes` testlerinde waiting/owner/seçenek/hidden akışları uçtan uca yeşil; yankı yok.
+
+### F-04 [P3] Tether kapsamı — karar: bu sürümde yok
+
+- Kanıt: `tether/FEATURES.md:77` satırı `no` gerekçesiyle kayıtlı (telefon board'un kendisini kullanıyor).
+- Bu plan kod değiştirmez. Faz-2 opsiyonu (ayrı sahip onayı + `tether/AGENTS.md` okunarak): gateway `PLUS`'a salt-okuma `pdos-tasks` GET + Tether Today kartı.
+- Kabul (v1): satır gerekçesi güncel kalır, iş yapılmaz.
+
+### F-05 [P2] OpenCode vendored çekirdek drift'i
+
+- Kanıt: opencode dalı `45bb570b` tabanlı; `d6100bef` çekirdek düzeltmeleri (`commands/leases/reconciler/records/state/dag/refs`) opencode kopyalarına yansımadı. Drift koruması: opencode testinde byte-identical assert'leri (satır 103-123).
+- Adımlar: çekirdek donduktan sonra `src/pdos/**` → `opencode/src/pdos/**` birebir kopyala, kök `privacy.mjs` → `opencode/src/privacy.mjs` birebir; `feat/opencode-composer-plus`'ı yeni pdos HEAD'ine rebase et (vendored çakışması yeniden kopyayla çözülür); push.
+- Kabul: `node test/opencode-pdos.test.mjs` drift assert'leri yeşil; `npm pack --dry-run` dosya listesi aynı/⊆.
+
+### F-06 [P3] Yedek kapsamı denetimi (ek kanıt gerekli)
+
+- Kanıt: `backup.mjs` canlı home'u arşivler (`NOT_ARCHIVED` yalnız cache/dsh-runtimes/backups); PDOS klasörü açıkça listede yok. Lock dosyası arşive girerse bayat pid/token geri yüklenebilir; canlı kopyada torn tail/snapshot-ahead toleransı store açılışında var ama arşiv restore testi yok.
+- Adımlar: (1) backup walk'un `pdos.lock` ve `.stale-*` dosyalarını dışlayıp dışlamadığını testle kanıtla; (2) canlıyken alınmış arşivden restore senaryosu (torn tail + snapshot-ahead açışta toparlanır); (3) dışlama yoksa `backup.mjs` NEVER listesine yalnız lock kalıbı ekle (events/snapshot arşivde kalır).
+- Kabul: restore testi yeşil; lock dosyası arşivde yok.
+
+### Yürütme sırası ve son kapılar
+
+- Sıra: F-03 (küçük, dsh sync) ∥ F-06 denetimi (ayrı dosyalar) → F-02 spike → executor v1 → F-01 iki sürüm browser kapısı → F-05 re-vendor/rebase+push. F-02 ve F-03 `host-routes.mjs`'ye dokunduğu için sıralı; F-05 en son (çekirdek donması).
+- Son kontroller: `node test/pdos-domain.test.mjs`, `pdos-store`, `pdos-engine`, `pdos-platform`, `pdos-routes`, `pdos-client`, `assistant-todos`, tam `npm test`, iki sürümde `browser-pdos`, `git diff --check`.
+- Bu plan main'e merge'ü ve live-copy güncellemesini kapsamaz; onlar AGENTS Release kurallarıyla ayrı onay ister.
