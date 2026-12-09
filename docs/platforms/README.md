@@ -11,7 +11,6 @@ The product stays one thing: Composer Plus and PDOS as a layer that **enhances**
 | [adapter-contracts.md](adapter-contracts.md) | The capability contract, the resolver and platform-qualified references |
 | [native-capabilities.md](native-capabilities.md) | What OpenCode and DeepSeek Harness already provide (evidence) |
 | [dsh-integration.md](dsh-integration.md) | The existing DeepSeek integration, including Tether as a DeepSeek-only boundary |
-| [opencode-integration.md](opencode-integration.md) | The planned OpenCode parts (server, GUI, TUI, RPC) and their status |
 | [compatibility.md](compatibility.md) | Version strategy, capability probes and API drift |
 | [migration.md](migration.md) | Storage per platform, legacy references, no silent merge |
 | [security.md](security.md) | Native authority, PDOS gates, new surfaces and their tests |
