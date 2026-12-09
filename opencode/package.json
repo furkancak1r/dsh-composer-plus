@@ -1,0 +1,23 @@
+{
+  "name": "@furkancak1r/opencode-composer-plus",
+  "version": "0.2.0",
+  "description": "PDOS for OpenCode: persistent tasks, project memory and the attention queue as an OpenCode server plugin. The DeepSeek Harness package is dsh-composer-plus.",
+  "type": "module",
+  "license": "MIT",
+  "exports": {
+    ".": "./src/index.mjs",
+    "./gui-experimental": "./src/gui.cjs",
+    "./tui": "./src/tui.ts"
+  },
+  "files": [
+    "src",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/furkancak1r/dsh-composer-plus.git"
+  }
+}
