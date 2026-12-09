@@ -2,6 +2,7 @@
 // happen next. It starts no work itself; the Host adapter executes the actions. Deterministic:
 // the same state and options give the same list, so a test can prove every rule.
 import { takeLease, leaseValid } from './leases.mjs';
+import { patternSignature } from '../domain/records.mjs';
 
 const PRIORITY = { P0: 0, P1: 1, P2: 2, P3: 3 };
 const AUTONOMY_TO_START = 3; // below it the engine proposes, the user starts
@@ -52,6 +53,14 @@ export function planTick(state, { now, concurrencyLimit = 2, autonomyOf = (task)
   // 3. Ready tasks, in priority order, while a slot is free.
   let free = Math.max(0, concurrencyLimit - running.length);
   for (const task of tasks.filter((t) => t.status === 'READY').sort(order)) {
+    // A learned pattern is only ever a suggestion: it never starts work, raises autonomy
+    // or changes acceptance. Silence is the default when nothing matches.
+    const signature = patternSignature(task.acceptance ?? []);
+    if (signature) {
+      const pattern = Object.values(state.patterns ?? {}).find((candidate) => candidate.status === 'ACTIVE'
+        && (candidate.projectId ?? null) === (task.projectId ?? null) && candidate.signature === signature);
+      if (pattern) actions.push({ action: 'suggest-pattern', taskId: task.id, patternId: pattern.id, reason: 'matching learned pattern' });
+    }
     const blocked = (task.dependsOn ?? []).filter((id) => state.tasks[id]?.status !== 'COMPLETED');
     if (blocked.length > 0) { actions.push({ action: 'wait', taskId: task.id, reason: `waiting for ${blocked.length} dependencies` }); continue; }
     if (free <= 0) { actions.push({ action: 'wait', taskId: task.id, reason: 'no free slot' }); continue; }

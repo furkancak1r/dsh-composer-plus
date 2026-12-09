@@ -172,6 +172,33 @@ try {
   assert.deepEqual(completedIds, [mid], 'a manual completion reports to the Damon sync');
   syncCtx.effects.forEach((off) => off?.());
 
+  // Pattern actions ride the engine route: refused while off, typed commands while on.
+  const patCtx = fakeCtx();
+  const patHome = join(root, 'pat-home');
+  installPdos(patCtx.ctx, patHome);
+  assert.equal((await call(patCtx.routes, PDOS_ENGINE_PATH, { body: { action: 'patternList' } })).status, 409, 'pattern actions are refused while off');
+  await call(patCtx.routes, PDOS_PATH, { body: { on: true } });
+  const patTask = (await call(patCtx.routes, PDOS_TASKS_PATH, { body: { operationId: 'pat-create', type: 'task.create', payload: { title: 'Pattern source' } } })).body.result.taskId;
+  await call(patCtx.routes, PDOS_TASKS_PATH, { body: { operationId: 'pat-r', type: 'task.transition', payload: { taskId: patTask, to: 'READY' } } });
+  await call(patCtx.routes, PDOS_TASKS_PATH, { body: { operationId: 'pat-run', type: 'task.transition', payload: { taskId: patTask, to: 'RUNNING', evidence: { lease: { generation: 1, expiresAt: Date.now() + 60000 } } } } });
+  await call(patCtx.routes, PDOS_TASKS_PATH, { body: { operationId: 'pat-v', type: 'task.transition', payload: { taskId: patTask, to: 'VERIFYING' } } });
+  await call(patCtx.routes, PDOS_TASKS_PATH, { body: { operationId: 'pat-verify', type: 'task.verify', payload: { taskId: patTask, verification: { result: 'PASS', checks: [{ name: 'tests', result: 'PASS', command: 'npm test' }] } } } });
+  await call(patCtx.routes, PDOS_TASKS_PATH, { body: { operationId: 'pat-done', type: 'task.transition', payload: { taskId: patTask, to: 'COMPLETED' } } });
+  const learnedViaRoute = await call(patCtx.routes, PDOS_ENGINE_PATH, { body: { action: 'patternLearn', operationId: 'pat-learn', taskId: patTask } });
+  assert.equal(learnedViaRoute.status, 200, 'patternLearn answers while on');
+  const patId = learnedViaRoute.body.result.patternId;
+  const listed = await call(patCtx.routes, PDOS_ENGINE_PATH, { body: { action: 'patternList' } });
+  assert.equal(listed.body.patterns.length, 1, 'patternList shows the learned pattern');
+  assert.equal(listed.body.patterns[0].signature, 'npm test');
+  const runViaRoute = await call(patCtx.routes, PDOS_ENGINE_PATH, { body: { action: 'patternRecordRun', operationId: 'pat-run-1', patternId: patId, taskId: patTask, passed: true } });
+  assert.equal(runViaRoute.body.result.passes, 1, 'patternRecordRun records the run');
+  await call(patCtx.routes, PDOS_ENGINE_PATH, { body: { action: 'patternDisable', operationId: 'pat-disable', patternId: patId } });
+  assert.equal((await call(patCtx.routes, PDOS_ENGINE_PATH, { body: { action: 'patternList' } })).body.patterns[0].status, 'DISABLED');
+  await call(patCtx.routes, PDOS_ENGINE_PATH, { body: { action: 'patternEnable', operationId: 'pat-enable', patternId: patId } });
+  assert.equal((await call(patCtx.routes, PDOS_ENGINE_PATH, { body: { action: 'patternList' } })).body.patterns[0].status, 'ACTIVE');
+  assert.equal((await call(patCtx.routes, PDOS_ENGINE_PATH, { body: { action: 'nope', operationId: 'pat-nope' } })).status, 400, 'an unknown pattern action is refused');
+  patCtx.effects.forEach((off) => off?.());
+
   console.log('pdos-routes: ok');
 } finally {
   rmSync(root, { recursive: true, force: true });

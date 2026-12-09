@@ -24,6 +24,9 @@ import {
   validateDeployment,
   validateProject,
   validateTask,
+  normalizePattern,
+  validatePattern,
+  patternSignature,
 } from '../domain/records.mjs';
 
 export class CommandError extends Error {
@@ -49,6 +52,11 @@ function taskOf(state, id) {
 function ideaOf(state, id) {
   if (typeof id !== 'string' || !Object.hasOwn(state.ideas, id)) throw new CommandError(`no idea ${id}`, 'NOT_FOUND');
   return state.ideas[id];
+}
+
+function patternOf(state, id) {
+  if (typeof id !== 'string' || !Object.hasOwn(state.patterns ?? {}, id)) throw new CommandError(`no pattern ${id}`, 'NOT_FOUND');
+  return state.patterns[id];
 }
 
 function checkTask(task) {
@@ -117,6 +125,10 @@ export function resultOfEvent(event) {
     case 'goal.upsert': return { goalId: p.goal.id, revision: p.goal.revision };
     case 'spec.upsert': return { specId: p.spec.id, version: p.spec.version };
     case 'deployment.upsert': return { deploymentId: p.deployment.id };
+    case 'pattern.learned': return { patternId: p.pattern.id };
+    case 'pattern.run': return { patternId: p.patternId, runs: p.stats.runs, passes: p.stats.passes, status: p.status };
+    case 'pattern.disabled': return { patternId: p.patternId, status: 'DISABLED' };
+    case 'pattern.enabled': return { patternId: p.patternId, status: 'ACTIVE' };
     default: return null;
   }
 }
@@ -364,6 +376,65 @@ export const COMMANDS = {
     const check = validateDeployment(deployment);
     if (!check.ok) throw new CommandError(check.errors.join('; '));
     return { events: [{ type: 'deployment.upsert', payload: { deployment } }], result: { deploymentId: deployment.id } };
+  },
+
+  // Learned patterns: a completed task's stored PASS checks teach a pattern that later
+  // tasks with the same signature are suggested. Learning never runs anything by itself.
+  'pattern.learn'(state, payload, { ids, now }) {
+    const task = taskOf(state, payload.taskId);
+    if (task.status !== 'COMPLETED') throw new CommandError('only a COMPLETED task teaches a pattern', 'INVALID_TRANSITION');
+    const stored = task.verificationResult;
+    if (stored?.result !== 'PASS') throw new CommandError('only a stored PASS verification teaches a pattern (a MANUAL acceptance does not)', 'INVALID');
+    const checks = (stored.checks ?? []).filter((check) => check.result === 'PASS');
+    const signature = patternSignature(checks);
+    if (!signature) throw new CommandError('the verification has no commands to learn a pattern from');
+    const projectId = task.projectId ?? null;
+    const existing = Object.values(state.patterns ?? {}).find((pattern) => pattern.status === 'ACTIVE'
+      && (pattern.projectId ?? null) === projectId && pattern.signature === signature);
+    if (existing) return { events: [], result: { patternId: existing.id, existing: true } };
+    const pattern = normalizePattern({
+      id: ids('pattern'),
+      projectId,
+      sourceTaskId: task.id,
+      checks,
+      signature,
+      status: 'ACTIVE',
+      stats: { runs: 0, passes: 0, lastRunAt: null },
+      createdAt: now,
+      updatedAt: now,
+    }, now);
+    const check = validatePattern(pattern);
+    if (!check.ok) throw new CommandError(check.errors.join('; '));
+    return { events: [{ type: 'pattern.learned', payload: { pattern } }], result: { patternId: pattern.id } };
+  },
+
+  'pattern.recordRun'(state, payload, { now }) {
+    const pattern = patternOf(state, payload.patternId);
+    if (pattern.status === 'DISABLED') throw new CommandError(`pattern ${pattern.id} is disabled`, 'INVALID');
+    const task = taskOf(state, payload.taskId);
+    if (typeof payload.passed !== 'boolean') throw new CommandError('passed must be a boolean');
+    const stats = {
+      runs: (pattern.stats?.runs ?? 0) + 1,
+      passes: (pattern.stats?.passes ?? 0) + (payload.passed ? 1 : 0),
+      lastRunAt: now,
+    };
+    const autoDisabled = stats.runs >= 3 && stats.passes / stats.runs < 0.25;
+    const status = autoDisabled ? 'DISABLED' : 'ACTIVE';
+    const events = [{ type: 'pattern.run', payload: { patternId: pattern.id, taskId: task.id, passed: payload.passed, stats, status, at: now } }];
+    if (autoDisabled) events.push({ type: 'pattern.disabled', payload: { patternId: pattern.id, reason: 'low pass rate', at: now } });
+    return { events, result: { patternId: pattern.id, runs: stats.runs, passes: stats.passes, status } };
+  },
+
+  'pattern.enable'(state, payload, { now }) {
+    const pattern = patternOf(state, payload.patternId);
+    if (pattern.status === 'ACTIVE') return { events: [], result: { patternId: pattern.id, status: 'ACTIVE' } };
+    return { events: [{ type: 'pattern.enabled', payload: { patternId: pattern.id, at: now } }], result: { patternId: pattern.id, status: 'ACTIVE' } };
+  },
+
+  'pattern.disable'(state, payload, { now }) {
+    const pattern = patternOf(state, payload.patternId);
+    if (pattern.status === 'DISABLED') return { events: [], result: { patternId: pattern.id, status: 'DISABLED' } };
+    return { events: [{ type: 'pattern.disabled', payload: { patternId: pattern.id, reason: 'manual', at: now } }], result: { patternId: pattern.id, status: 'DISABLED' } };
   },
 };
 

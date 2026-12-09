@@ -2455,7 +2455,8 @@
       "name": "pdos-engine",
       "feature": "pdos",
       "request": {
-        "GET": "the store status: switch, availability, warning, revision and counters"
+        "GET": "the store status: switch, availability, warning, revision and counters",
+        "POST": "`{action, operationId?, ...}`: a learned-pattern action (`patternLearn`, `patternList`, `patternRecordRun`, `patternEnable`, `patternDisable`); 400 bad body/action/command, 404 unknown record, 409 PDOS off, 503 store unavailable"
       }
     }
   ]

@@ -135,6 +135,57 @@ try {
   store.execute({ operationId: 'op-v8', type: 'task.transition', payload: { taskId: checked, to: 'COMPLETED' } });
   assert.equal(store.state.tasks[checked].status, 'COMPLETED');
 
+  // Learned patterns: only a stored-PASS completion teaches; the same signature dedupes;
+  // three runs under 25% pass disable the pattern, manual enable brings it back.
+  const completeWith = (op, title, result, checks, completeEvidence) => {
+    const id = store.execute({ operationId: `${op}-c`, type: 'task.create', payload: { title } }).taskId;
+    store.execute({ operationId: `${op}-r`, type: 'task.transition', payload: { taskId: id, to: 'READY' } });
+    store.execute({ operationId: `${op}-run`, type: 'task.transition', payload: { taskId: id, to: 'RUNNING', evidence: { lease: { generation: 1, expiresAt: 9999 } } } });
+    store.execute({ operationId: `${op}-v`, type: 'task.transition', payload: { taskId: id, to: 'VERIFYING' } });
+    store.execute({ operationId: `${op}-verify`, type: 'task.verify', payload: { taskId: id, verification: { result, checks } } });
+    if (result === 'PASS' || result === 'MANUAL') {
+      store.execute({ operationId: `${op}-done`, type: 'task.transition', payload: { taskId: id, to: 'COMPLETED', ...(completeEvidence ? { evidence: completeEvidence } : {}) } });
+    }
+    return id;
+  };
+  const passChecks = [
+    { name: 'tests', result: 'PASS', command: 'npm test' },
+    { name: 'lint', result: 'PASS', command: 'npm run lint' },
+  ];
+  const learnedFrom = completeWith('op-pat1', 'Learn source', 'PASS', passChecks);
+  const learned = store.execute({ operationId: 'op-pat-learn-1', type: 'pattern.learn', payload: { taskId: learnedFrom } });
+  assert.ok(learned.patternId, 'a PASS completion teaches a pattern');
+  assert.equal(store.state.patterns[learned.patternId].signature, 'npm run lint\nnpm test');
+  assert.equal(store.state.patterns[learned.patternId].sourceTaskId, learnedFrom);
+  const learnedAgainFrom = completeWith('op-pat2', 'Learn source two', 'PASS', passChecks);
+  assert.deepEqual(store.execute({ operationId: 'op-pat-learn-2', type: 'pattern.learn', payload: { taskId: learnedAgainFrom } }),
+    { patternId: learned.patternId, existing: true }, 'the same signature returns the existing pattern');
+  assert.equal(Object.keys(store.state.patterns).length, 1, 'no second pattern record');
+  const failTask = completeWith('op-patf', 'Fail source', 'FAIL', [{ name: 'tests', result: 'FAIL', command: 'npm test' }]);
+  assert.throws(() => store.execute({ operationId: 'op-pat-learn-f', type: 'pattern.learn', payload: { taskId: failTask } }), /COMPLETED|PASS/, 'a FAIL verification teaches nothing');
+  const manualTask = completeWith('op-patm', 'Manual source', 'MANUAL', [{ name: 'looked fine', result: 'PASS', command: 'npm test' }], { acceptedBy: 'Furkan' });
+  assert.throws(() => store.execute({ operationId: 'op-pat-learn-m', type: 'pattern.learn', payload: { taskId: manualTask } }), /PASS/, 'a MANUAL acceptance is not a learn source');
+  const openTask = store.execute({ operationId: 'op-pat-open', type: 'task.create', payload: { title: 'Still open' } }).taskId;
+  assert.throws(() => store.execute({ operationId: 'op-pat-learn-o', type: 'pattern.learn', payload: { taskId: openTask } }), /COMPLETED/, 'an open task teaches nothing');
+  for (let i = 1; i <= 3; i += 1) {
+    store.execute({ operationId: `op-pat-run-${i}`, type: 'pattern.recordRun', payload: { patternId: learned.patternId, taskId: learnedAgainFrom, passed: false } });
+  }
+  assert.equal(store.state.patterns[learned.patternId].status, 'DISABLED', '0 of 3 passes disables the pattern');
+  assert.ok(store.log.readAll().some((e) => e.type === 'pattern.disabled' && e.payload.patternId === learned.patternId), 'the auto-disable event is logged');
+  assert.throws(() => store.execute({ operationId: 'op-pat-run-4', type: 'pattern.recordRun', payload: { patternId: learned.patternId, taskId: learnedAgainFrom, passed: true } }), /disabled/, 'a disabled pattern takes no runs');
+  store.execute({ operationId: 'op-pat-enable', type: 'pattern.enable', payload: { patternId: learned.patternId } });
+  assert.equal(store.state.patterns[learned.patternId].status, 'ACTIVE', 'manual enable brings it back');
+  assert.deepEqual(store.state.patterns[learned.patternId].stats, { runs: 3, passes: 0, lastRunAt: store.state.patterns[learned.patternId].stats.lastRunAt }, 'enable keeps the stats');
+  const quarterSource = completeWith('op-patq', 'Quarter source', 'PASS', [{ name: 'make', result: 'PASS', command: 'make check' }]);
+  const quarter = store.execute({ operationId: 'op-pat-learn-q', type: 'pattern.learn', payload: { taskId: quarterSource } });
+  for (const [i, passed] of [true, false, false, false].entries()) {
+    store.execute({ operationId: `op-pat-qrun-${i}`, type: 'pattern.recordRun', payload: { patternId: quarter.patternId, taskId: quarterSource, passed } });
+  }
+  assert.equal(store.state.patterns[quarter.patternId].status, 'ACTIVE', '1 of 4 (25%) does not disable');
+  const replayed = reduceEvents(store.log.readAll());
+  assert.deepEqual(replayed.patterns, store.state.patterns, 'patterns and stats rebuild from the log');
+  assert.equal(replayed.counters.patterns, 2, 'the patterns counter rebuilds too');
+
   // A failure keeps its reason, also when it comes only from the evidence.
   const failing = store.execute({ operationId: 'op-f1', type: 'task.create', payload: { title: 'Fails' } }).taskId;
   store.execute({ operationId: 'op-f2', type: 'task.transition', payload: { taskId: failing, to: 'READY' } });

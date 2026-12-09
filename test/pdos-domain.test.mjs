@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { makeId, isId } from '../src/pdos/domain/ids.mjs';
 import { canTransition, nextStates } from '../src/pdos/domain/state.mjs';
 import { findCycle, unknownDependencies, readyTasks, dependencyWaves, criticalPath } from '../src/pdos/domain/dag.mjs';
-import { validateTask, normalizeTask, validateProject, validateIdea, validateGoal, validateSpec, validateDeployment } from '../src/pdos/domain/records.mjs';
+import { validateTask, normalizeTask, validateProject, validateIdea, validateGoal, validateSpec, validateDeployment, validatePattern, normalizePattern, patternSignature } from '../src/pdos/domain/records.mjs';
 import { attentionQueue } from '../src/pdos/engine/attention.mjs';
 import { resolveModel } from '../src/pdos/engine/routing.mjs';
 
@@ -153,5 +153,26 @@ assert.equal(validateIdea({ ...idea, triage: 'MAYBE' }).ok, false);
   assert.equal(validateDeployment({ ...deployment, projectId: 'nope' }).ok, false);
 }
 
+
+// --- learned patterns: signature, defaults and validation ---
+{
+  const patternChecks = [
+    { name: 'lint', result: 'PASS', command: 'npm run lint' },
+    { name: 'tests', result: 'PASS', command: 'npm test' },
+  ];
+  assert.equal(patternSignature(patternChecks), 'npm run lint\nnpm test', 'the signature is the sorted command union');
+  assert.equal(patternSignature([{ name: 'x', result: 'PASS' }]), '', 'checks without a command contribute nothing');
+  assert.equal(patternSignature(['b', { command: 'a' }, 'b']), 'a\nb', 'acceptance strings and commands share one signature');
+  const pattern = normalizePattern({ id: makeId('pattern', 1000), projectId: null, sourceTaskId: taskId, checks: patternChecks }, 1000);
+  assert.equal(pattern.signature, 'npm run lint\nnpm test');
+  assert.deepEqual(pattern.stats, { runs: 0, passes: 0, lastRunAt: null });
+  assert.equal(pattern.status, 'ACTIVE');
+  assert.deepEqual(validatePattern(pattern), { ok: true, errors: [] });
+  assert.equal(validatePattern({ ...pattern, status: 'OFF' }).ok, false);
+  assert.equal(validatePattern({ ...pattern, signature: '' }).ok, false, 'an empty signature is not a pattern');
+  assert.equal(validatePattern({ ...pattern, stats: { runs: 2, passes: 3, lastRunAt: null } }).ok, false, 'passes cannot exceed runs');
+  assert.equal(validatePattern({ ...pattern, checks: Array(51).fill(patternChecks[0]) }).ok, false, 'checks are bounded at 50');
+  assert.equal(validatePattern({ ...pattern, checks: [{ name: 'x', result: 'FAIL' }] }).ok, false, 'only PASS checks are learned');
+}
 
 console.log('pdos-domain: ok');

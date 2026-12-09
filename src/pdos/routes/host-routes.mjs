@@ -239,18 +239,56 @@ export function installPdos(ctx, home, dir = join(home, 'storages', 'dsh-compose
   });
 
   ctx.connection.fetch.register({
-    path: PDOS_ENGINE_PATH, methods: ['GET'], requestBody: 'buffered',
-    fetch: async () => {
+    path: PDOS_ENGINE_PATH, methods: ['GET', 'POST'], requestBody: 'buffered',
+    fetch: async (request) => {
       await ready;
-      if (on) openStore();
-      return json({
-        on,
-        available: store !== null,
-        problem: storeProblem,
-        warning: store?.warning ?? null,
-        rev: store?.state?.rev ?? 0,
-        counts: store?.state?.counters ?? {},
-      });
+      if (request.method === 'GET') {
+        if (on) openStore();
+        return json({
+          on,
+          available: store !== null,
+          problem: storeProblem,
+          warning: store?.warning ?? null,
+          rev: store?.state?.rev ?? 0,
+          counts: store?.state?.counters ?? {},
+        });
+      }
+      if (!on) return json({ on: false, error: 'PDOS is off' }, 409);
+      openStore();
+      if (store === null) return json({ error: 'the PDOS store is unavailable', reason: storeProblem }, 503);
+      let body;
+      try { body = await request.json(); } catch { return json({ error: 'bad request' }, 400); }
+      if (!plainObject(body) || typeof body.action !== 'string') return json({ error: 'bad request' }, 400);
+      if (body.action === 'patternList') {
+        return json({ on: true, patterns: Object.values(store.state.patterns ?? {}) });
+      }
+      const TYPES = {
+        patternLearn: 'pattern.learn',
+        patternRecordRun: 'pattern.recordRun',
+        patternEnable: 'pattern.enable',
+        patternDisable: 'pattern.disable',
+      };
+      const type = TYPES[body.action];
+      if (!type) return json({ error: 'unknown action' }, 400);
+      if (typeof body.operationId !== 'string' || !body.operationId) return json({ error: 'bad request' }, 400);
+      try {
+        const result = store.execute({
+          operationId: body.operationId,
+          type,
+          payload: {
+            ...(body.taskId !== undefined ? { taskId: body.taskId } : {}),
+            ...(body.patternId !== undefined ? { patternId: body.patternId } : {}),
+            ...(body.passed !== undefined ? { passed: body.passed } : {}),
+          },
+        });
+        return json({ ok: true, rev: store.state.rev, result });
+      } catch (error) {
+        if (error instanceof CommandError) {
+          const status = error.code === 'NOT_FOUND' ? 404 : error.code === 'CONFLICT' ? 409 : 400;
+          return json({ error: error.message, code: error.code }, status);
+        }
+        return json({ error: String(error?.message ?? error) }, 500);
+      }
     },
   });
 

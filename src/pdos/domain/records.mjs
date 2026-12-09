@@ -347,3 +347,74 @@ export function validateExecution(execution) {
   }
   return { ok: errors.length === 0, errors };
 }
+
+// --- Learned patterns: the PASS checks a completed task proved, keyed by their command signature. ---
+
+export const PATTERN_STATUSES = ['ACTIVE', 'DISABLED'];
+
+/** The deterministic signature of a check/acceptance list: the sorted unique command texts
+ *  (a string entry is its own command; an object entry counts only through its `command`). */
+export function patternSignature(entries) {
+  const commands = new Set();
+  for (const entry of entries ?? []) {
+    const command = typeof entry === 'string' ? entry : entry?.command;
+    if (typeof command === 'string' && command.trim() !== '') commands.add(command);
+  }
+  return [...commands].sort().join('\n');
+}
+
+/** A learned pattern with defaults for the optional fields. Does not validate. */
+export function normalizePattern(input, now = Date.now()) {
+  const checks = (Array.isArray(input.checks) ? input.checks : []).map((check) => ({
+    name: check?.name,
+    result: check?.result ?? 'PASS',
+    ...(typeof check?.command === 'string' ? { command: check.command } : {}),
+    ...(Number.isInteger(check?.exitCode) ? { exitCode: check.exitCode } : {}),
+  }));
+  const stats = input.stats ?? {};
+  return {
+    id: input.id,
+    projectId: input.projectId ?? null,
+    sourceTaskId: input.sourceTaskId,
+    checks,
+    signature: input.signature ?? patternSignature(checks),
+    status: input.status ?? 'ACTIVE',
+    stats: {
+      runs: Number.isInteger(stats.runs) ? stats.runs : 0,
+      passes: Number.isInteger(stats.passes) ? stats.passes : 0,
+      lastRunAt: stats.lastRunAt ?? null,
+    },
+    createdAt: input.createdAt ?? now,
+    updatedAt: input.updatedAt ?? now,
+  };
+}
+
+export function validatePattern(pattern) {
+  const errors = [];
+  if (!pattern || typeof pattern !== 'object') return { ok: false, errors: ['pattern must be an object'] };
+  if (!isId('pattern', pattern.id)) errors.push('id is not a pattern id');
+  if (pattern.projectId !== undefined && pattern.projectId !== null && !isId('project', pattern.projectId)) errors.push('projectId is not a project id');
+  if (!isId('task', pattern.sourceTaskId)) errors.push('sourceTaskId is not a task id');
+  if (!Array.isArray(pattern.checks) || pattern.checks.length === 0) errors.push('checks must be a non-empty array');
+  else if (pattern.checks.length > 50) errors.push('checks has more than 50 items');
+  else pattern.checks.forEach((check, i) => {
+    if (!check || typeof check !== 'object') { errors.push(`checks[${i}] must be an object`); return; }
+    text(errors, `checks[${i}].name`, check.name, LIMITS.short, { required: true });
+    if (check.result !== 'PASS') errors.push(`checks[${i}] must be a PASS check`);
+    if (check.command !== undefined && (typeof check.command !== 'string' || check.command.length > 2000)) errors.push(`checks[${i}].command is too long`);
+    if (check.exitCode !== undefined && !Number.isInteger(check.exitCode)) errors.push(`checks[${i}].exitCode must be an integer`);
+  });
+  text(errors, 'signature', pattern.signature, 100000, { required: true });
+  oneOf(errors, 'status', pattern.status, PATTERN_STATUSES, { required: true });
+  const stats = pattern.stats;
+  if (!stats || typeof stats !== 'object') errors.push('stats must be an object');
+  else {
+    if (!Number.isInteger(stats.runs) || stats.runs < 0) errors.push('stats.runs must be a non-negative integer');
+    if (!Number.isInteger(stats.passes) || stats.passes < 0) errors.push('stats.passes must be a non-negative integer');
+    if (Number.isInteger(stats.runs) && Number.isInteger(stats.passes) && stats.passes > stats.runs) errors.push('stats.passes cannot exceed stats.runs');
+    if (stats.lastRunAt !== null && stats.lastRunAt !== undefined && !Number.isFinite(stats.lastRunAt)) errors.push('stats.lastRunAt must be a timestamp or null');
+  }
+  timestamp(errors, 'createdAt', pattern.createdAt, { required: true });
+  timestamp(errors, 'updatedAt', pattern.updatedAt, { required: true });
+  return { ok: errors.length === 0, errors };
+}

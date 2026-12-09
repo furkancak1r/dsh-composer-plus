@@ -9344,3 +9344,9 @@ Bu bölüm bir düzeltme planıdır; ürün kodu değiştirmez. Kapsam kanıtı:
 - Sıra: F-03 (küçük, dsh sync) ∥ F-06 denetimi (ayrı dosyalar) → F-02 spike → executor v1 → F-01 iki sürüm browser kapısı → F-05 re-vendor/rebase+push. F-02 ve F-03 `host-routes.mjs`'ye dokunduğu için sıralı; F-05 en son (çekirdek donması).
 - Son kontroller: `node test/pdos-domain.test.mjs`, `pdos-store`, `pdos-engine`, `pdos-platform`, `pdos-routes`, `pdos-client`, `assistant-todos`, tam `npm test`, iki sürümde `browser-pdos`, `git diff --check`.
 - Bu plan main'e merge'ü ve live-copy güncellemesini kapsamaz; onlar AGENTS Release kurallarıyla ayrı onay ister.
+
+## Checkpoint (2026-12-09): PDOS öğrenilen kalıp katmanı
+
+- Eklendi (`pattern.learn` tek commit'i): `pattern` kaydı (records), `pattern.learn/recordRun/enable/disable` komutları, snapshot reducer + `counters.patterns`, `planTick`'te `suggest-pattern` önerisi (saf, sessizlik varsayılan), pdos-engine rotasında pattern aksiyonları. Öğrenme yalnız COMPLETED + saklı PASS doğrulamadan; aynı proje+imzada ACTIVE kalıp varsa yeni kayıt açılmaz. `recordRun`: runs>=3 ve başarı <%25 ise otomatik DISABLED (+ `pattern.disabled` eventi); manuel enable stats'i sıfırlamaz.
+- Ghost §06 ile farkı: PDOS'ta kalıp yalnızca önerir, kendi başına çalıştırmaz; kontroller mevcut verification kapısından geçer, ham subprocess yok. Telemetri (runs/passes) store'da, model çağrısı yok.
+- Sonraki adım: executor, verification sonucundan `pattern.recordRun` kaydını yazacak (F-02 executor v1 ile birlikte).
