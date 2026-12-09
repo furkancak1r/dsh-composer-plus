@@ -14341,7 +14341,8 @@ export function installAssistantRenew(ctx, assistant, { todos, memory } = {}) {
       }
       await assistant.use(fresh); undo.push(['the Damon chat', () => assistant.use(old)]);
       await registry.archiveSession(old); undo.push(['the archive of this chat', () => registry.unarchiveSession?.(old)]);
-      await ctx.sessionController.prompt({ requestId: randomUUID(), sessionId: fresh, mode: 'queue', content: [{ type: 'text', text: handoffMessage(note, sessionLink(old)) }] });
+      // dsh's prompt() needs a signal (it calls signal.throwIfAborted()).
+      await ctx.sessionController.prompt({ requestId: randomUUID(), sessionId: fresh, mode: 'queue', content: [{ type: 'text', text: handoffMessage(note, sessionLink(old)) }] }, AbortSignal.timeout(STOP_WAIT_MS));
       return { sessionId: fresh, schedules };
     } catch (error) {
       const left = [];

@@ -92,7 +92,8 @@ try {
       create: async ({ workspaceId }) => { created += 1; const id = `s-new-${created}`; newAgent(id); workspaces.find((w) => w.id === workspaceId).sessionIds.push(id); return { sessionId: id }; },
       resolveAgent: async (id) => (agents.has(id) ? { agent: agents.get(id) } : { error: { code: 'session/not-found' } }),
       rename: async (r) => { renames.push(r); },
-      prompt: async (p) => { if (promptFails) throw new Error('the queue refused the message'); prompts.push(p); },
+      // dsh's prompt() calls signal.throwIfAborted(): a call without a signal fails as in a real dsh.
+      prompt: async (p, signal) => { signal.throwIfAborted(); if (promptFails) throw new Error('the queue refused the message'); prompts.push(p); },
     },
   };
   // The memory off switch of a chat (installMemory's chatOff).
