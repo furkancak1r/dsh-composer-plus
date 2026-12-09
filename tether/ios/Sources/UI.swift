@@ -5015,6 +5015,28 @@ struct StatusSheet: View {
                 }
             }
         } header: { Text(String(localized: "todos.title", defaultValue: "To-do", bundle: uiStrings)) } footer: { Text("Tell \(assistantName) in the chat to add, give or remove an item. The list is kept on your Mac.") }
+        if !v.suggestions.isEmpty {
+            // The Mac's Get suggestions cards (their own window there): the newest set, shown as data; a tap writes
+            // the card's text into Damon's message field (asking for new ones stays on the Mac).
+            Section {
+                ForEach(Array(v.suggestions.enumerated()), id: \.offset) { _, s in
+                    Button { sendSuggestion(s) } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 6) {
+                                if let p = s.project { Text(verbatim: p).font(.caption.weight(.semibold)).foregroundStyle(.secondary) }
+                                Text(verbatim: s.title).fontWeight(.semibold)
+                                if s.unverified { Text(String(localized: "status.suggestUnverified", defaultValue: "not verified", bundle: uiStrings)).font(.caption2).foregroundStyle(.orange) }
+                            }
+                            Text(verbatim: s.text)
+                            Text(String(localized: "status.suggestWhy", defaultValue: "Why: \(s.why)", bundle: uiStrings)).font(.caption).foregroundStyle(.secondary)
+                            Text(String(localized: "status.suggestSource", defaultValue: "Source: \(s.source)", bundle: uiStrings)).font(.caption).foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            } header: { Text(String(localized: "status.suggestions", defaultValue: "Suggestions", bundle: uiStrings)) }
+        }
         Section {
             if v.live.isEmpty && v.ended.isEmpty { Text("\(assistantName) has no tasks today.").foregroundStyle(.secondary) }
             ForEach(v.live) { t in taskRow(t, v) }
@@ -5047,6 +5069,13 @@ struct StatusSheet: View {
     /// → (the Mac's Write in the message box; for an item of yours, Give to the assistant): the row's text after the chat's
     /// draft, then the sheet closes and the message field has the focus. Nothing is sent. Borderless: in a List row, only
     /// the arrow takes its tap, not the whole row.
+    /// A suggestion card tap: its text goes into Damon's message field (as the Mac's card sends it; here nothing is
+     /// sent until the user sends), then the sheet closes.
+    private func sendSuggestion(_ s: StatusSuggestion) {
+        let one = { (t: String) in t.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
+        c.writeDraft(String(localized: "status.suggestMessage", defaultValue: "Suggestion: \(one(s.title)) — \(one(s.text))", bundle: uiStrings), sessionId)
+        dismiss()
+    }
     private func writeButton(_ row: StatusRow, name: String, handover: Bool = false) -> some View {
         let label = handover ? String(localized: "todos.handover", defaultValue: "Give to the assistant: \(name)", bundle: uiStrings) : String(localized: "status.insert", defaultValue: "Write in the message box: \(name)", bundle: uiStrings)
         let short = handover ? String(localized: "todos.handoverShort", defaultValue: "Give to the assistant", bundle: uiStrings) : String(localized: "status.insertShort", defaultValue: "Write in the message box", bundle: uiStrings)

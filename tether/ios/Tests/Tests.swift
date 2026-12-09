@@ -2896,6 +2896,16 @@ final class DamonParityTests: XCTestCase {
         }
         // The Mac reads again while it translates the result lines.
         XCTAssertTrue(statusView(["translating": true], now: Date()).translating)
+        // Get suggestions cards: the Host's newest set, kept as data; an item without a title or text is left out.
+        let sg = statusView(["suggest": ["at": 1, "items": [
+            ["project": "acme", "title": "T1", "text": "X1", "why": "W1", "source": "S1", "unverified": true],
+            ["title": "T2", "text": "X2", "why": "W2", "source": "S2"],
+            ["title": "", "text": "X3", "why": "W3", "source": "S3"],
+        ]]], now: Date())
+        XCTAssertEqual(sg.suggestions.count, 2)
+        XCTAssertEqual(sg.suggestions[0].project, "acme"); XCTAssertTrue(sg.suggestions[0].unverified)
+        XCTAssertEqual(sg.suggestions[1].title, "T2"); XCTAssertFalse(sg.suggestions[1].unverified)
+        XCTAssertTrue(statusView([:], now: Date()).suggestions.isEmpty)
     }
 
     /// Damon card stack: the same cards as client.js statusCards (test/fixtures/status-cards.json), with the Mac's marks and

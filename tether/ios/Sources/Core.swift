@@ -5017,6 +5017,8 @@ func showsBoardRow(plus: Set<String>, on: Bool?) -> Bool { plus.contains("board-
 /// An item of the assistant chat's to-do list. `text` and `waiting.reason` are the Mac's data: shown, never read as words
 /// of Tether.
 struct StatusItem: Identifiable { let id, text, owner: String; let waiting: (reason: String, since: Date)?; var created = Date(timeIntervalSince1970: 0) }
+/// One Get suggestions card of the Mac's status panel (the Host cleaned it at `status_suggestions_set`; shown as data).
+struct StatusSuggestion { let project: String?; let title, text, why, source: String; let unverified: Bool }
 struct StatusTask: Identifiable { let id, title, state: String; let started: Date; let ended: Date?; let result: String?; let chat: Bool }
 struct StatusChat: Identifiable { let id, title: String; let updated: Date?; let running: Bool }
 struct StatusProject: Identifiable { let id, title: String; let count: Int; let chats: [StatusChat] }
@@ -5032,6 +5034,7 @@ struct StatusView {
     var outage: (at: Date, resumed: Set<String>, others: Int)?
     var summary: (at: Date, projects: [(project: String, text: String)])?
     var projects: [StatusProject] = []; var lines: [String: String] = [:]
+    var suggestions: [StatusSuggestion] = []
     var at: Date?; var on = true; var translating = false
 }
 /// client.js TODO_OVERDUE_MS (24 h), in seconds.
@@ -5074,6 +5077,13 @@ func statusView(_ o: J, now: Date, cal: Calendar = .current) -> StatusView {
     }
     if let s = o["summary"] as? J, s["show"] as? Bool == true, let at = msDate(s["at"]), let ps = s["projects"] as? [J], cal.isDate(at, inSameDayAs: now) {
         v.summary = (at, ps.compactMap { p in (p["project"] as? String).flatMap { n in (p["text"] as? String).map { (n, $0) } } })
+    }
+    if let sg = o["suggest"] as? J, let items = sg["items"] as? [J] {
+        v.suggestions = items.compactMap { i in
+            guard let title = i["title"] as? String, !title.isEmpty, let text = i["text"] as? String, !text.isEmpty,
+                  let why = i["why"] as? String, let source = i["source"] as? String else { return nil }
+            return StatusSuggestion(project: i["project"] as? String, title: title, text: text, why: why, source: source, unverified: i["unverified"] as? Bool == true)
+        }
     }
     v.projects = (o["projects"] as? [J] ?? []).compactMap { p in
         guard let id = p["id"] as? String else { return nil }
