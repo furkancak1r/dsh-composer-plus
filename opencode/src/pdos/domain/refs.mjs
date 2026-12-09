@@ -6,7 +6,7 @@ export const INSTANCE_PATTERN = /^[A-Za-z0-9._-]{1,200}$/;
 export function isSessionRef(value) {
   return Boolean(value) && typeof value === 'object'
     && typeof value.platform === 'string' && PLATFORM_PATTERN.test(value.platform)
-    && typeof value.instanceId === 'string' && INSTANCE_PATTERN.test(value.instanceId)
+    && typeof value.instanceId === 'string' && INSTANCE_PATTERN.test(value.instanceId) && value.instanceId !== '.' && value.instanceId !== '..'
     && typeof value.sessionId === 'string' && value.sessionId.startsWith('ses') && value.sessionId.length <= 200
     && (value.workspaceId === undefined || (typeof value.workspaceId === 'string' && value.workspaceId.length <= 200));
 }

@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { makeId, isId } from '../src/pdos/domain/ids.mjs';
 import { canTransition, nextStates } from '../src/pdos/domain/state.mjs';
 import { findCycle, unknownDependencies, readyTasks, dependencyWaves, criticalPath } from '../src/pdos/domain/dag.mjs';
-import { validateTask, normalizeTask, validateProject, validateIdea, validateGoal, validateSpec, validateDeployment } from '../src/pdos/domain/records.mjs';
+import { validateTask, normalizeTask, validateProject, validateIdea, validateDeployment, validatePattern, normalizePattern, patternSignature } from '../src/pdos/domain/records.mjs';
 import { attentionQueue } from '../src/pdos/engine/attention.mjs';
 import { resolveModel } from '../src/pdos/engine/routing.mjs';
 
@@ -21,8 +21,10 @@ assert.equal(canTransition('VERIFYING', 'COMPLETED').ok, false, 'a completion ne
 assert.equal(canTransition('VERIFYING', 'COMPLETED', { verification: 'PASS' }).ok, true);
 assert.equal(canTransition('VERIFYING', 'COMPLETED', { verification: 'MANUAL', acceptedBy: 'Furkan' }).ok, true);
 assert.equal(canTransition('VERIFYING', 'COMPLETED', { verification: 'MANUAL' }).ok, false, 'a manual close needs a name');
+assert.equal(canTransition('VERIFYING', 'COMPLETED', { verification: 'MANUAL', acceptedBy: '   ' }).ok, false, 'a blank manual acceptance is no name');
 assert.equal(canTransition('READY', 'RUNNING').ok, false, 'running needs a lease');
 assert.equal(canTransition('READY', 'RUNNING', { lease: { generation: 1, expiresAt: 5 } }).ok, true);
+assert.equal(canTransition('READY', 'RUNNING', { lease: { generation: 1, expiresAt: 5 }, now: 10 }).ok, false, 'an expired lease cannot start a run');
 assert.equal(canTransition('RUNNING', 'FAILED').ok, false, 'a failure needs a reason');
 assert.equal(canTransition('RUNNING', 'FAILED', { failureReason: 'the model limit' }).ok, true);
 assert.equal(canTransition('ARCHIVED', 'READY').ok, false);
@@ -43,6 +45,7 @@ assert.deepEqual(unknownDependencies(graph), []);
 assert.deepEqual(unknownDependencies([{ id: 'a', dependsOn: ['ghost'] }]), [{ task: 'a', dependsOn: 'ghost' }]);
 assert.deepEqual(readyTasks(graph).map((t) => t.id), ['b', 'd'], 'only tasks whose dependencies are done');
 assert.deepEqual(dependencyWaves(graph), [['a', 'd'], ['b'], ['c']]);
+assert.throws(() => dependencyWaves([{ id: 'a', dependsOn: ['ghost'] }]), /unknown dependency/, 'a ghost dependency blocks waves instead of being ignored');
 const timed = [
   { id: 'a', estimatedMs: 10, dependsOn: [] },
   { id: 'b', estimatedMs: 5, dependsOn: ['a'] },
@@ -130,18 +133,6 @@ assert.equal(validateIdea({ ...idea, triage: 'MAYBE' }).ok, false);
   assert.equal(validateProject({ ...project, routing: { model: { providerID: 'x', id: 'y' }, localOnly: true } }).ok, true);
 }
 
-// --- goals and specs (versioned scope) ---
-{
-  const goal = { id: makeId('goal'), projectId: project.id, title: 'Ship', purpose: 'Done right', status: 'OPEN', revision: 1, createdAt: 1, updatedAt: 1 };
-  assert.deepEqual(validateGoal(goal), { ok: true, errors: [] });
-  assert.equal(validateGoal({ ...goal, status: 'MAYBE' }).ok, false);
-  const spec = { id: makeId('spec'), goalId: goal.id, version: 1, requirements: [{ id: 'R1', ears: 'When x, the system shall y', priority: 'P0' }], nonFunctional: [], risks: [], outOfScope: [], estimatedCost: null, createdAt: 1, updatedAt: 1 };
-  assert.deepEqual(validateSpec(spec), { ok: true, errors: [] });
-  assert.equal(validateSpec({ ...spec, requirements: [] }).ok, false);
-  assert.equal(validateSpec({ ...spec, requirements: [{ id: 'R1', ears: '', priority: 'P0' }] }).ok, false);
-  assert.equal(validateSpec({ ...spec, requirements: [{ id: 'R1', ears: 'x', priority: 'P9' }] }).ok, false);
-}
-
 // --- deployments ---
 {
   const deployment = { id: makeId('deployment'), projectId: project.id, environment: 'staging', ref: 'abc123', status: 'ACTIVE', url: null, createdAt: 1, updatedAt: 1 };
@@ -150,5 +141,27 @@ assert.equal(validateIdea({ ...idea, triage: 'MAYBE' }).ok, false);
   assert.equal(validateDeployment({ ...deployment, projectId: 'nope' }).ok, false);
 }
 
+
+// --- learned patterns: signature, defaults and validation ---
+{
+  const patternChecks = [
+    { name: 'lint', result: 'PASS', command: 'npm run lint' },
+    { name: 'tests', result: 'PASS', command: 'npm test' },
+  ];
+  assert.equal(patternSignature(patternChecks), '["npm run lint","npm test"]', 'the signature is the sorted command union');
+  assert.equal(patternSignature([{ name: 'x', result: 'PASS' }]), '', 'checks without a command contribute nothing');
+  assert.equal(patternSignature(['b', { command: 'a' }, 'b']), '["a","b"]', 'acceptance strings and commands share one signature');
+  assert.notEqual(patternSignature(['a\nb']), patternSignature(['a', 'b']), 'a newline inside one command cannot collide with two commands');
+  const pattern = normalizePattern({ id: makeId('pattern', 1000), projectId: null, sourceTaskId: taskId, checks: patternChecks }, 1000);
+  assert.equal(pattern.signature, '["npm run lint","npm test"]');
+  assert.deepEqual(pattern.stats, { runs: 0, passes: 0, lastRunAt: null });
+  assert.equal(pattern.status, 'ACTIVE');
+  assert.deepEqual(validatePattern(pattern), { ok: true, errors: [] });
+  assert.equal(validatePattern({ ...pattern, status: 'OFF' }).ok, false);
+  assert.equal(validatePattern({ ...pattern, signature: '' }).ok, false, 'an empty signature is not a pattern');
+  assert.equal(validatePattern({ ...pattern, stats: { runs: 2, passes: 3, lastRunAt: null } }).ok, false, 'passes cannot exceed runs');
+  assert.equal(validatePattern({ ...pattern, checks: Array(51).fill(patternChecks[0]) }).ok, false, 'checks are bounded at 50');
+  assert.equal(validatePattern({ ...pattern, checks: [{ name: 'x', result: 'FAIL' }] }).ok, false, 'only PASS checks are learned');
+}
 
 console.log('pdos-domain: ok');

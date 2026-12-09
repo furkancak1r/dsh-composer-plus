@@ -67,6 +67,10 @@ write(join(home, 'cache', 'big.db'), 'CACHE');
 write(join(home, 'dsh-runtimes', 'r', 'node'), 'RUNTIME');
 write(join(home, 'skills', 'local', 'SKILL.md'), '# skill');
 write(join(home, 'storages', 'ğüş çay', `${'long-name-'.repeat(12)}.json`), '{"tr":"çay"}');
+write(join(home, 'storages', 'dsh-composer-plus', 'pdos', 'events.jsonl'), '{"seq":1}\n');
+write(join(home, 'storages', 'dsh-composer-plus', 'pdos', 'snapshot.json'), '{"rev":1}');
+write(join(home, 'storages', 'dsh-composer-plus', 'pdos', 'pdos.lock'), '{"pid":424242,"token":"deadbeef"}');
+write(join(home, 'storages', 'dsh-composer-plus', 'pdos', 'pdos.lock.stale-1700000000000-cafebabe'), '{"pid":1}');
 write(join(home, 'big.bin'), Buffer.alloc(3 * 1024 * 1024 + 7, 7));
 symlinkSync(join(outside, 'secret.txt'), join(home, 'skills', 'outside-link'));
 symlinkSync('local', join(home, 'skills', 'inside-link'));
@@ -83,6 +87,8 @@ const listing = execFileSync('tar', ['-tzf', join(dest, first.name)]).toString()
 assert.ok(listing.includes('.dsh/sessions/note.txt') && listing.includes('.dsh/big.bin'), 'system tar reads the archive');
 assert.ok(listing.some((l) => l.includes('ğüş çay/long-name-')), 'a long non-ASCII name (pax)');
 for (const out of ['.dsh/cache/', '.dsh/dsh-runtimes/', '.dsh/profiles/web/node_modules/', '.dsh/.credentials.yaml', '.dsh/mobile-access/tls/server-key.pem']) assert.ok(!listing.some((l) => l.startsWith(out)), out);
+assert.ok(listing.includes('.dsh/storages/dsh-composer-plus/pdos/events.jsonl') && listing.includes('.dsh/storages/dsh-composer-plus/pdos/snapshot.json'), 'the PDOS store files are archived');
+assert.ok(!listing.some((l) => l.includes('pdos.lock')), 'PDOS writer locks stay out of the archive');
 const raw = zlib.gunzipSync(readFileSync(join(dest, first.name)));
 for (const leak of ['OUTSIDE-SECRET', 'CRED-VALUE', 'PEM-VALUE', 'TOKEN-VALUE', 'CACHE', 'RUNTIME']) assert.ok(!raw.includes(leak), `${leak} is not in the archive`);
 assert.ok(raw.includes('maxTokens: 9'), 'the rest of the yml stays');
@@ -275,11 +281,28 @@ if (posix && process.getuid?.() !== 0) {
   assert.equal(readFileSync(join(outside, 'secret.txt'), 'utf8'), 'OUTSIDE-SECRET', 'a link target is never written');
   assert.equal(readFileSync(join(home, 'big.bin')).length, 3 * 1024 * 1024 + 7);
   assert.equal(readFileSync(join(home, 'storages', 'ğüş çay', `${'long-name-'.repeat(12)}.json`), 'utf8'), '{"tr":"çay"}');
+  assert.equal(readFileSync(join(home, 'storages', 'dsh-composer-plus', 'pdos', 'events.jsonl'), 'utf8'), '{"seq":1}\n', 'the PDOS log comes back');
+  assert.equal(existsSync(join(home, 'storages', 'dsh-composer-plus', 'pdos', 'pdos.lock')), false, 'no writer lock is restored');
   if (posix) assert.equal(statSync(join(home, 'sessions', 'note-link.txt')).ino, statSync(join(home, 'sessions', 'note.txt')).ino, 'the hard link is a hard link');
   assert.deepEqual(done.install, [], 'node_modules moved over and the lock file is the same');
   assert.equal(existsSync(join(home, 'skills', 'inside-link', 'node_modules')), false);
   assert.deepEqual(done.vaultMissing, []);
   assert.equal(readdirSync(join(root, 'home')).filter((n) => n.includes('.restore-')).length, 0, 'no staging folder stays');
+}
+// A pre-fix archive that still carries PDOS writer locks: restore skips them, keeps the store files.
+{
+  const lockDest = join(root, 'lock-dest');
+  const lockName = archive(lockDest, [
+    ...tarDir('.dsh/'),
+    ...tarFile('.dsh/storages/dsh-composer-plus/pdos/events.jsonl', '{"seq":9}\n'),
+    ...tarFile('.dsh/storages/dsh-composer-plus/pdos/pdos.lock', '{"pid":424242,"token":"deadbeef"}'),
+    ...tarFile('.dsh/storages/dsh-composer-plus/pdos/pdos.lock.stale-1700000000000-cafebabe', '{"pid":1}'),
+  ]);
+  const lockHome = join(root, 'lock-home', '.dsh');
+  await b.restore({ home: lockHome, dest: lockDest, name: lockName });
+  assert.equal(readFileSync(join(lockHome, 'storages', 'dsh-composer-plus', 'pdos', 'events.jsonl'), 'utf8'), '{"seq":9}\n', 'the PDOS log is restored');
+  assert.equal(existsSync(join(lockHome, 'storages', 'dsh-composer-plus', 'pdos', 'pdos.lock')), false, 'a pre-fix archive lock is not restored');
+  assert.equal(readdirSync(join(lockHome, 'storages', 'dsh-composer-plus', 'pdos')).some((n) => n.startsWith('pdos.lock')), false, 'no stale lock copy returns either');
 }
 // A carried folder (node_modules) whose parent is a symbolic link in the archive is not moved through the link.
 {

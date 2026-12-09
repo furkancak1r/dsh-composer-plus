@@ -115,6 +115,10 @@ try {
   const b = store.execute({ operationId: 'op-12', type: 'task.create', payload: { title: 'B', dependsOn: [a] } }).taskId;
   assert.throws(() => store.execute({ operationId: 'op-13', type: 'task.update', payload: { taskId: a, patch: { dependsOn: [b] } } }), /cycle/);
   assert.throws(() => store.execute({ operationId: 'op-self', type: 'task.update', payload: { taskId: a, patch: { dependsOn: [a] } } }), /depend on itself/);
+  assert.throws(() => store.execute({ operationId: 'op-ghost-proj', type: 'task.update', payload: { taskId: a, patch: { projectId: ids('project') } } }), /no project/, 'a ghost project is refused at update');
+  const parentTask = store.execute({ operationId: 'op-parent-1', type: 'task.create', payload: { title: 'Parent' } }).taskId;
+  const childTask = store.execute({ operationId: 'op-parent-2', type: 'task.create', payload: { title: 'Child', parentId: parentTask } }).taskId;
+  assert.throws(() => store.execute({ operationId: 'op-parent-3', type: 'task.update', payload: { taskId: parentTask, patch: { parentId: childTask } } }), /ancestor/, 'a parent cycle is refused');
   assert.throws(() => store.execute({ operationId: '__proto__', type: 'task.create', payload: { title: 'x' } }), /reserved name/);
   assert.throws(() => store.execute({ operationId: 'op-proto', type: 'task.verify', payload: { taskId: '__proto__', verification: { result: 'PASS', checks: [{ name: 'x', result: 'PASS' }] } } }), /no task/);
 
@@ -125,9 +129,61 @@ try {
   store.execute({ operationId: 'op-v4', type: 'task.transition', payload: { taskId: checked, to: 'VERIFYING' } });
   store.execute({ operationId: 'op-v5', type: 'task.verify', payload: { taskId: checked, verification: { result: 'FAIL', checks: [{ name: 'x', result: 'FAIL' }] } } });
   assert.throws(() => store.execute({ operationId: 'op-v6', type: 'task.transition', payload: { taskId: checked, to: 'COMPLETED', evidence: { verification: 'PASS' } } }), /stored PASS/);
+  assert.throws(() => store.execute({ operationId: 'op-v5b', type: 'task.verify', payload: { taskId: checked, verification: { result: 'PASS', checks: [{ name: 'x', result: 'FAIL' }] } } }), /every check/, 'a PASS result with a FAIL check is refused');
   store.execute({ operationId: 'op-v7', type: 'task.verify', payload: { taskId: checked, verification: { result: 'PASS', checks: [{ name: 'x', result: 'PASS' }] } } });
   store.execute({ operationId: 'op-v8', type: 'task.transition', payload: { taskId: checked, to: 'COMPLETED' } });
   assert.equal(store.state.tasks[checked].status, 'COMPLETED');
+
+  // Learned patterns: only a stored-PASS completion teaches; the same signature dedupes;
+  // three runs under 25% pass disable the pattern, manual enable brings it back.
+  const completeWith = (op, title, result, checks, completeEvidence) => {
+    const id = store.execute({ operationId: `${op}-c`, type: 'task.create', payload: { title } }).taskId;
+    store.execute({ operationId: `${op}-r`, type: 'task.transition', payload: { taskId: id, to: 'READY' } });
+    store.execute({ operationId: `${op}-run`, type: 'task.transition', payload: { taskId: id, to: 'RUNNING', evidence: { lease: { generation: 1, expiresAt: 9999 } } } });
+    store.execute({ operationId: `${op}-v`, type: 'task.transition', payload: { taskId: id, to: 'VERIFYING' } });
+    store.execute({ operationId: `${op}-verify`, type: 'task.verify', payload: { taskId: id, verification: { result, checks } } });
+    if (result === 'PASS' || result === 'MANUAL') {
+      store.execute({ operationId: `${op}-done`, type: 'task.transition', payload: { taskId: id, to: 'COMPLETED', ...(completeEvidence ? { evidence: completeEvidence } : {}) } });
+    }
+    return id;
+  };
+  const passChecks = [
+    { name: 'tests', result: 'PASS', command: 'npm test' },
+    { name: 'lint', result: 'PASS', command: 'npm run lint' },
+  ];
+  const learnedFrom = completeWith('op-pat1', 'Learn source', 'PASS', passChecks);
+  const learned = store.execute({ operationId: 'op-pat-learn-1', type: 'pattern.learn', payload: { taskId: learnedFrom } });
+  assert.ok(learned.patternId, 'a PASS completion teaches a pattern');
+  assert.equal(store.state.patterns[learned.patternId].signature, '["npm run lint","npm test"]');
+  assert.equal(store.state.patterns[learned.patternId].sourceTaskId, learnedFrom);
+  const learnedAgainFrom = completeWith('op-pat2', 'Learn source two', 'PASS', passChecks);
+  assert.deepEqual(store.execute({ operationId: 'op-pat-learn-2', type: 'pattern.learn', payload: { taskId: learnedAgainFrom } }),
+    { patternId: learned.patternId, existing: true }, 'the same signature returns the existing pattern');
+  assert.equal(Object.keys(store.state.patterns).length, 1, 'no second pattern record');
+  const failTask = completeWith('op-patf', 'Fail source', 'FAIL', [{ name: 'tests', result: 'FAIL', command: 'npm test' }]);
+  assert.throws(() => store.execute({ operationId: 'op-pat-learn-f', type: 'pattern.learn', payload: { taskId: failTask } }), /COMPLETED|PASS/, 'a FAIL verification teaches nothing');
+  const manualTask = completeWith('op-patm', 'Manual source', 'MANUAL', [{ name: 'looked fine', result: 'PASS', command: 'npm test' }], { acceptedBy: 'Furkan' });
+  assert.throws(() => store.execute({ operationId: 'op-pat-learn-m', type: 'pattern.learn', payload: { taskId: manualTask } }), /PASS/, 'a MANUAL acceptance is not a learn source');
+  const openTask = store.execute({ operationId: 'op-pat-open', type: 'task.create', payload: { title: 'Still open' } }).taskId;
+  assert.throws(() => store.execute({ operationId: 'op-pat-learn-o', type: 'pattern.learn', payload: { taskId: openTask } }), /COMPLETED/, 'an open task teaches nothing');
+  for (let i = 1; i <= 3; i += 1) {
+    store.execute({ operationId: `op-pat-run-${i}`, type: 'pattern.recordRun', payload: { patternId: learned.patternId, taskId: learnedAgainFrom, passed: false } });
+  }
+  assert.equal(store.state.patterns[learned.patternId].status, 'DISABLED', '0 of 3 passes disables the pattern');
+  assert.ok(store.log.readAll().some((e) => e.type === 'pattern.disabled' && e.payload.patternId === learned.patternId), 'the auto-disable event is logged');
+  assert.throws(() => store.execute({ operationId: 'op-pat-run-4', type: 'pattern.recordRun', payload: { patternId: learned.patternId, taskId: learnedAgainFrom, passed: true } }), /disabled/, 'a disabled pattern takes no runs');
+  store.execute({ operationId: 'op-pat-enable', type: 'pattern.enable', payload: { patternId: learned.patternId } });
+  assert.equal(store.state.patterns[learned.patternId].status, 'ACTIVE', 'manual enable brings it back');
+  assert.deepEqual(store.state.patterns[learned.patternId].stats, { runs: 3, passes: 0, lastRunAt: store.state.patterns[learned.patternId].stats.lastRunAt }, 'enable keeps the stats');
+  const quarterSource = completeWith('op-patq', 'Quarter source', 'PASS', [{ name: 'make', result: 'PASS', command: 'make check' }]);
+  const quarter = store.execute({ operationId: 'op-pat-learn-q', type: 'pattern.learn', payload: { taskId: quarterSource } });
+  for (const [i, passed] of [true, false, false, false].entries()) {
+    store.execute({ operationId: `op-pat-qrun-${i}`, type: 'pattern.recordRun', payload: { patternId: quarter.patternId, taskId: quarterSource, passed } });
+  }
+  assert.equal(store.state.patterns[quarter.patternId].status, 'ACTIVE', '1 of 4 (25%) does not disable');
+  const replayed = reduceEvents(store.log.readAll());
+  assert.deepEqual(replayed.patterns, store.state.patterns, 'patterns and stats rebuild from the log');
+  assert.equal(replayed.counters.patterns, 2, 'the patterns counter rebuilds too');
 
   // A failure keeps its reason, also when it comes only from the evidence.
   const failing = store.execute({ operationId: 'op-f1', type: 'task.create', payload: { title: 'Fails' } }).taskId;
@@ -137,6 +193,9 @@ try {
   assert.equal(store.state.tasks[failing].failureReason, 'model limit');
 
   const idea = store.execute({ operationId: 'op-14', type: 'idea.capture', payload: { text: 'Global inbox' } });
+  assert.throws(() => store.execute({ operationId: 'op-14b', type: 'idea.capture', payload: { text: 'Ghost', projectId: ids('project') } }), /no project/, 'an idea for a ghost project is refused');
+  assert.throws(() => store.execute({ operationId: 'op-14c', type: 'idea.triage', payload: { ideaId: idea.ideaId, triage: 'CLASSIFIED', projectId: 'toString' } }), /no project/, 'an inherited property name is not a project');
+  assert.throws(() => store.execute({ operationId: 'op-14d', type: 'idea.triage', payload: { ideaId: idea.ideaId, triage: 'CLASSIFIED', duplicateOf: idea.ideaId } }), /itself/, 'an idea cannot duplicate itself');
   store.execute({ operationId: 'op-15', type: 'idea.triage', payload: { ideaId: idea.ideaId, triage: 'CLASSIFIED' } });
   assert.equal(store.state.ideas[idea.ideaId].triage, 'CLASSIFIED');
 
@@ -151,19 +210,6 @@ try {
   store.execute({ operationId: 'op-mem-5', type: 'memory.remove', payload: { memoryId: mem1.memoryId } });
   assert.equal(store.state.memories[mem1.memoryId], undefined);
   assert.throws(() => store.execute({ operationId: 'op-mem-6', type: 'memory.remove', payload: { memoryId: mem1.memoryId } }), /no memory/);
-
-  // Goals and specs: versioned scope (an update is a new version, never an edit).
-  const goal1 = store.execute({ operationId: 'op-goal-1', type: 'goal.upsert', payload: { goal: { title: 'Ship PDOS', purpose: 'Complete the platform' } } });
-  assert.match(goal1.goalId, /^gol_/);
-  assert.equal(goal1.revision, 1);
-  const spec1 = store.execute({ operationId: 'op-spec-1', type: 'spec.upsert', payload: { spec: { goalId: goal1.goalId, requirements: [{ id: 'R1', ears: 'When a task passed verification, the system shall allow completion', priority: 'P0' }] } } });
-  assert.equal(spec1.version, 1);
-  const spec2 = store.execute({ operationId: 'op-spec-2', type: 'spec.upsert', payload: { spec: { id: spec1.specId, goalId: goal1.goalId, requirements: [{ id: 'R1', ears: 'Updated requirement', priority: 'P1' }] } } });
-  assert.equal(spec2.version, 2);
-  assert.equal(store.state.specs[spec1.specId].requirements[0].ears, 'Updated requirement');
-  assert.throws(() => store.execute({ operationId: 'op-spec-3', type: 'spec.upsert', payload: { spec: { goalId: goal1.goalId, requirements: [] } } }), /requirements/);
-  const goal2 = store.execute({ operationId: 'op-goal-2', type: 'goal.upsert', payload: { goal: { id: goal1.goalId, title: 'Ship PDOS', status: 'ACHIEVED' } } });
-  assert.equal(goal2.revision, 2);
 
   // Deployments: upsert creates, then updates status in place.
   const specProject = store.execute({ operationId: 'op-dep-proj', type: 'project.upsert', payload: { project: { name: 'DepProj', roots: ['/tmp/x'] } } });
@@ -180,11 +226,19 @@ try {
   const executionId = ids('execution');
   store.appendEvent({
     type: 'execution.started',
-    payload: { execution: { id: executionId, taskId: execTask.taskId, root: '/tmp/pdos-exec', workerId: 'opencode:test', attempt: 1, lease: { ownerId: 'opencode:test', generation: 1, expiresAt: now + 60000 }, startedAt: now } },
+    payload: { execution: { id: executionId, taskId: execTask.taskId, root: '/tmp/pdos-exec', workerId: 'opencode:test', attempt: 1, lease: { ownerId: 'opencode:test', generation: 1, expiresAt: now() + 60000 }, startedAt: now } },
   });
   assert.equal(store.state.executions[executionId].taskId, execTask.taskId);
   store.appendEvent({ type: 'execution.ended', payload: { executionId, reason: 'VERIFYING' } });
   assert.ok(store.state.executions[executionId].endedAt, 'execution ended is recorded');
+  // A malformed execution event is refused before anything reaches the log (a poisoned
+  // log would fail every later replay); the store still opens cleanly afterwards.
+  assert.throws(() => store.appendEvent({ type: 'execution.started', payload: {} }), /invalid/, 'malformed execution.started is refused');
+  assert.throws(
+    () => store.appendEvent({ type: 'execution.started', payload: { execution: { id: ids('execution'), taskId: ids('task'), root: '/tmp/pdos-exec', workerId: 'opencode:test', attempt: 1, lease: { ownerId: 'opencode:test', generation: 1, expiresAt: now() + 60000 }, startedAt: now } } }),
+    /names no task/,
+    'an execution for a ghost task is refused',
+  );
 
   // Planned steps: host-appended plan events replace and clear per session.
   store.appendEvent({ type: 'plan.set', payload: { sessionId: 'ses_plan', steps: [{ id: 'a', after: 'root', when: 'always', tool: 'read', arguments: { path: 'x' } }] } });
@@ -233,7 +287,7 @@ try {
   const aheadDir = join(root, 'ahead');
   const s1 = new PdosStore(aheadDir, { now, ids });
   s1.open();
-  s1.execute({ operationId: 'a-1', type: 'task.create', payload: { title: 'A' } });
+  const a1 = s1.execute({ operationId: 'a-1', type: 'task.create', payload: { title: 'A' } });
   s1.close();
   const snapFile = join(aheadDir, 'snapshot.json');
   const savedSnap = JSON.parse(readFileSync(snapFile, 'utf8'));
@@ -243,12 +297,15 @@ try {
   const s2 = new PdosStore(aheadDir, { now, ids });
   s2.open();
   assert.match(String(s2.warning), /behind the snapshot/);
-  s2.execute({ operationId: 'a-2', type: 'task.create', payload: { title: 'B' } });
+  const a2 = s2.execute({ operationId: 'a-2', type: 'task.create', payload: { title: 'B' } });
   s2.close();
   writeFileSync(snapFile, JSON.stringify(savedSnap)); // as if the crash came before the snapshot save
   const s3 = new PdosStore(aheadDir, { now, ids });
   s3.open();
   assert.equal(Object.keys(s3.state.tasks).length, 2, 'events after the ahead snapshot are replayed');
+  assert.deepEqual(s3.execute({ operationId: 'a-1', type: 'task.create', payload: { title: 'Ignored' } }), a1, 'snapshot-only operation stays deduped');
+  assert.deepEqual(s3.execute({ operationId: 'a-2', type: 'task.create', payload: { title: 'Ignored' } }), a2, 'replayed operation stays deduped');
+  assert.equal(Object.keys(s3.state.tasks).length, 2, 'retries created nothing');
   s3.close();
 
   // Crash between log append and snapshot save: an older snapshot is rolled forward by
@@ -262,7 +319,7 @@ try {
   const crashExecutionId = ids('execution');
   c1.appendEvent({
     type: 'execution.started',
-    payload: { execution: { id: crashExecutionId, taskId: crashTask.taskId, root: '/tmp/crash', workerId: 'opencode:test', attempt: 1, lease: { ownerId: 'opencode:test', generation: 1, expiresAt: now + 60000 }, startedAt: now } },
+    payload: { execution: { id: crashExecutionId, taskId: crashTask.taskId, root: '/tmp/crash', workerId: 'opencode:test', attempt: 1, lease: { ownerId: 'opencode:test', generation: 1, expiresAt: now() + 60000 }, startedAt: now } },
   });
   c1.close();
   writeFileSync(join(crashDir, 'snapshot.json'), olderSnapshot); // as if the crash came before the saves

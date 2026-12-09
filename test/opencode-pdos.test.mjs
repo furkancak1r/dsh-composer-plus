@@ -12,6 +12,7 @@ import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import plugin, { PLUGIN_ID, PDOS_RPC, dataDirOf, instanceIdOf } from '../opencode/src/index.mjs';
 import { PdosStore } from '../src/pdos/store/pdos-store.mjs';
+import { PdosStore as VendoredPdosStore } from '../opencode/src/pdos/store/pdos-store.mjs';
 
 const root = mkdtempSync(join(tmpdir(), 'cp-opencode-'));
 const session = { sessionID: 'ses_abc', id: 'call-1', agent: 'build', messageID: 'msg_1' };
@@ -107,8 +108,44 @@ try {
   const coreB = join(here, '..', 'opencode', 'src', 'pdos');
   const filesA = treeOf(coreA).sort();
   assert.deepEqual(treeOf(coreB).sort(), filesA, 'the vendored PDOS core has the same files as src/pdos');
+  // Goal/spec records live only on the OpenCode side now (the dsh core dropped them): the vendored
+  // copy carries that one delta, so drift is checked after stripping exactly those additions.
+  const stripGoalSpec = (file, text) => {
+    let out = text;
+    if (file === 'domain/ids.mjs') out = out.replace("  goal: 'gol',\n  spec: 'spc',\n", '');
+    if (file === 'domain/records.mjs') {
+      out = out.replace("export const GOAL_STATUSES = ['OPEN', 'ACHIEVED', 'DROPPED'];\n", '');
+      const start = out.indexOf('/** A goal:');
+      const end = out.indexOf('/** A deployment tracking record');
+      if (start >= 0 && end > start) out = out.slice(0, start) + out.slice(end);
+      out = out.replace("['projectId', 'goalId', 'parentId']", "['projectId', 'parentId']");
+      out = out.replace("field === 'projectId' ? 'project' : field === 'goalId' ? 'goal' : 'task'", "field === 'projectId' ? 'project' : 'task'");
+      out = out.replace('    goalId: input.goalId ?? null,\n', '');
+    }
+    if (file === 'engine/commands.mjs') {
+      for (const line of ['  normalizeGoal,\n', '  normalizeSpec,\n', '  validateGoal,\n', '  validateSpec,\n']) out = out.replace(line, '');
+      out = out.replace("'projectId', 'goalId', 'parentId',", "'projectId', 'parentId',");
+      out = out.replace("    case 'goal.upsert': return { goalId: p.goal.id, revision: p.goal.revision };\n", '');
+      out = out.replace("    case 'spec.upsert': return { specId: p.spec.id, version: p.spec.version };\n", '');
+      out = out.replace('      goalId: payload.goalId,\n', '');
+      out = out.replace("    checkRefExists(state.goals, task.goalId, 'goal');\n", '');
+      out = out.replace("    if (patch.goalId !== undefined) checkRefExists(state.goals, patch.goalId, 'goal');\n", '');
+      const start = out.indexOf("  'goal.upsert'(state, payload, { ids, now }) {");
+      const end = out.indexOf("  'deployment.upsert'(state, payload, { ids, now }) {");
+      if (start >= 0 && end > start) out = out.slice(0, start) + out.slice(end);
+    }
+    if (file === 'store/snapshot.mjs') {
+      out = out.replace('    goals: {},\n    specs: {},\n', '');
+      out = out.replace('  if (!state.goals) state.goals = {}; // additive: same for goals\n', '');
+      out = out.replace('  if (!state.specs) state.specs = {}; // additive: same for specs\n', '');
+      const start = out.indexOf("    case 'goal.upsert':");
+      const end = out.indexOf("    case 'deployment.upsert':");
+      if (start >= 0 && end > start) out = out.slice(0, start) + out.slice(end);
+    }
+    return out;
+  };
   for (const file of filesA) {
-    assert.equal(readFileSync(join(coreB, file), 'utf8'), readFileSync(join(coreA, file), 'utf8'), `vendored core drifted: ${file}`);
+    assert.equal(stripGoalSpec(file, readFileSync(join(coreB, file), 'utf8')), readFileSync(join(coreA, file), 'utf8'), `vendored core drifted: ${file}`);
   }
   // privacy.mjs ships in the dsh package from the repo root; the OpenCode copy must not drift.
   assert.equal(
@@ -614,13 +651,13 @@ try {
   // Executor tick: an expired lease recovers (retry -> NEEDS_REVISION) and an autonomy>=3
   // READY task starts in a fresh native session with a lease and an execution record.
   const tickDir = join(root, 'tickplace');
-  const tickSeed = new PdosStore(join(tickDir, 'pdos'));
+  const tickSeed = new VendoredPdosStore(join(tickDir, 'pdos'));
   tickSeed.open();
   const tickProj = tickSeed.execute({ operationId: 'tick-proj', type: 'project.upsert', payload: { project: { name: 'TickProj', roots: ['/work/tick'], autonomy: 3, routing: { model: { providerID: 'testprov', id: 'routed-model' } } } } });
   const stuck = tickSeed.execute({ operationId: 'tick-stuck', type: 'task.create', payload: { title: 'Stuck', projectId: tickProj.projectId } });
   tickSeed.execute({ operationId: 'tick-stuck-ready', type: 'task.transition', payload: { taskId: stuck.taskId, to: 'READY' } });
   const expiredLease = { ownerId: 'opencode:old', generation: 1, expiresAt: Date.now() - 1000 };
-  tickSeed.execute({ operationId: 'tick-stuck-running', type: 'task.transition', payload: { taskId: stuck.taskId, to: 'RUNNING', evidence: { lease: expiredLease } } });
+  tickSeed.execute({ operationId: 'tick-stuck-running', type: 'task.transition', payload: { taskId: stuck.taskId, to: 'RUNNING', evidence: { lease: { ownerId: 'opencode:old', generation: 1, expiresAt: Date.now() + 60000 } } } });
   tickSeed.appendEvent({
     type: 'execution.started',
     payload: { execution: { id: tickSeed.ids('execution'), taskId: stuck.taskId, root: '/work/tick', workerId: 'opencode:old', attempt: 1, lease: expiredLease, startedAt: Date.now() - 10000 } },
@@ -646,7 +683,7 @@ try {
   });
   await new Promise((resolve) => setTimeout(resolve, 120));
   await tickDispose();
-  const tickReader = new PdosStore(join(tickDir, 'pdos'));
+  const tickReader = new VendoredPdosStore(join(tickDir, 'pdos'));
   tickReader.open();
   assert.equal(tickReader.state.tasks[stuck.taskId].status, 'NEEDS_REVISION', 'expired lease recovered to NEEDS_REVISION');
   assert.equal(tickReader.state.tasks[startable.taskId].status, 'RUNNING', 'autonomy>=3 task started');

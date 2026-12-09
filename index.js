@@ -2636,7 +2636,11 @@ export function apply(ctx, config) {
   installSideChat(ctx, home);
   installContext(ctx);
   installBoard(ctx, home);
-  installPdos(ctx, home);
+  const pdosHandle = installPdos(ctx, home, undefined, {
+    onTaskCreated: (task) => syncPdosTaskToDamon(todos, assistant.id(), task, pdosHandle, ctx.logger),
+    onTaskCompleted: (task) => syncPdosCompletedToDamon(todos, assistant.id(), task, ctx.logger),
+    onTaskUpdated: (task) => syncPdosTaskUpdatedToDamon(todos, assistant.id(), task, pdosHandle, ctx.logger),
+  });
   installPlannedSteps(ctx, home);
   installAdvisor(ctx, home);
   installTurkishSkill(ctx, home);
@@ -2647,7 +2651,7 @@ export function apply(ctx, config) {
   let todos;
   installAssistantBot(ctx, home, assistant, { outage, run: (id) => ended.get(id), panel: () => todos?.isOn?.() !== false });
   installReplyImage(ctx);
-  todos = installAssistantTodos(ctx, home, assistant, { outage });
+  todos = installAssistantTodos(ctx, home, assistant, { outage, onTodoChange: (event) => syncDamonTodoToPdos(pdosHandle, event, ctx.logger) });
   installAssistantGuards(ctx, assistant, { todos });
   installAssistantMorning(ctx, home, assistant, { todos });
   installAssistantSetup(ctx, assistant, memory, { dir: join(home, 'storages', 'dsh-composer-plus') });
@@ -13892,7 +13896,167 @@ function dismissStore(file) {
 }
 
 /** Assistant to-do list (Host half). `assistant` is the handle of installAssistant. */
-export function installAssistantTodos(ctx, home, assistant, { dir = join(home, 'storages', 'dsh-composer-plus'), now = Date.now, outage } = {}) {
+const DAMON_TODO_MARKER = (itemId) => `[damon-todo:${itemId}]`;
+const damonTodoItemId = (task) => /\[damon-todo:([^\]]+)\]/.exec(task?.description ?? '')?.[1];
+
+/** Walk a linked PDOS task along the state machine to `target` (each step its own operation). */
+function walkPdosTask(store, taskId, target, markerId, mode = target === 'COMPLETED' ? 'complete' : 'cancel') {
+  const completeNext = { IDEA: 'BACKLOG', BACKLOG: 'READY', READY: 'RUNNING', PLANNING: 'READY', WAITING_DEPENDENCY: 'READY', WAITING_RESOURCE: 'READY', BLOCKED: 'READY', RUNNING: 'VERIFYING', PAUSED: 'RUNNING', WAITING_USER: 'RUNNING', WAITING_APPROVAL: 'RUNNING', NEEDS_REVISION: 'READY', FAILED: 'READY', VERIFYING: 'COMPLETED' };
+  const cancelNext = { IDEA: 'BACKLOG', BACKLOG: 'READY', READY: 'CANCELLED', PLANNING: 'CANCELLED', WAITING_DEPENDENCY: 'CANCELLED', WAITING_RESOURCE: 'CANCELLED', RUNNING: 'CANCELLED', PAUSED: 'CANCELLED', WAITING_USER: 'CANCELLED', WAITING_APPROVAL: 'CANCELLED', BLOCKED: 'CANCELLED', VERIFYING: 'NEEDS_REVISION', NEEDS_REVISION: 'CANCELLED', FAILED: 'READY' };
+  const waitNext = { IDEA: 'BACKLOG', BACKLOG: 'READY', READY: 'RUNNING', PLANNING: 'READY', WAITING_DEPENDENCY: 'READY', WAITING_RESOURCE: 'READY', BLOCKED: 'READY', RUNNING: 'WAITING_USER', PAUSED: 'RUNNING', WAITING_APPROVAL: 'RUNNING', WAITING_USER: 'WAITING_USER', NEEDS_REVISION: 'READY', FAILED: 'READY', VERIFYING: 'WAITING_USER' };
+  const next = mode === 'complete' ? completeNext : mode === 'wait' ? waitNext : cancelNext;
+  for (let guard = 0; guard < 8; guard += 1) {
+    const current = store.state.tasks[taskId];
+    if (!current || current.status === target) return;
+    const to = next[current.status];
+    if (to === undefined) return;
+    store.execute({
+      operationId: `damon-todo-step:${markerId}:${to}:${current.updatedAt}`,
+      type: 'task.transition',
+      actor: 'engine',
+      payload: { taskId, to, ...(to === 'RUNNING' ? { evidence: { lease: { generation: 1, expiresAt: Date.now() + 60000 } } } : {}) },
+    });
+  }
+}
+
+/** Rebuilds the sync-owned sections of a linked task's description (marker, decision options,
+ *  waiting line) around whatever else the task says. */
+function damonDescription(description, item, marker) {
+  const kept = [];
+  let inOptions = false;
+  for (const line of String(description ?? '').split('\n')) {
+    if (line === marker) { inOptions = false; continue; }
+    if (line === 'Karar seçenekleri:') { inOptions = true; continue; }
+    if (inOptions && line.startsWith('- ')) continue;
+    inOptions = false;
+    if (line.startsWith('Bekliyor: ')) continue;
+    kept.push(line);
+  }
+  while (kept.length && kept[0] === '') kept.shift();
+  const head = [marker];
+  if (item.options?.length) head.push('Karar seçenekleri:', ...item.options.map((option) => `- ${option}`));
+  if (item.waiting?.reason) head.push(`Bekliyor: ${item.waiting.reason}`);
+  return [...head, ...kept].join('\n').trim();
+}
+
+/** Damon ↔ PDOS sync, Damon → PDOS: an added to-do becomes a PDOS task (once, by operation id);
+ *  a completed removal verifies + completes it, any other removal cancels it. Updates keep
+ *  owner (assignedAgent), waiting (WAITING_USER) and decision options in step. Best-effort:
+ *  a PDOS problem (off, locked, refused) never fails the to-do tool itself. */
+export async function syncDamonTodoToPdos(pdos, event, logger) {
+  try {
+    const store = pdos?.store?.();
+    if (!store || pdos.isOn?.() !== true || !event?.item?.id) return;
+    const marker = DAMON_TODO_MARKER(event.item.id);
+    const findTask = () => Object.values(store.state.tasks).find((t) => typeof t.description === 'string' && t.description.includes(marker));
+    if (event.action === 'add' || event.action === 'update') {
+      let task = findTask();
+      if (!task) {
+        store.execute({
+          operationId: `damon-todo:${event.item.id}`,
+          type: 'task.create',
+          actor: 'engine',
+          payload: {
+            title: String(event.item.text).slice(0, 300),
+            description: damonDescription('', event.item, marker),
+            assignedAgent: event.item.owner === 'agent' ? 'assistant' : null,
+            ...(typeof event.chatId === 'string' && event.chatId.startsWith('ses') ? { sessionIds: [event.chatId] } : {}),
+          },
+        });
+        return;
+      }
+      if (event.action === 'add') return;
+      const desiredAgent = event.item.owner === 'agent' ? 'assistant' : null;
+      if ((task.assignedAgent ?? null) !== desiredAgent) {
+        store.execute({ operationId: `damon-todo-owner:${event.item.id}:${desiredAgent ?? 'user'}`, type: 'task.update', actor: 'engine', payload: { taskId: task.id, patch: { assignedAgent: desiredAgent } } });
+        task = store.state.tasks[task.id];
+      }
+      if (event.item.waiting?.reason) {
+        if (task.status !== 'WAITING_USER') walkPdosTask(store, task.id, 'WAITING_USER', event.item.id, 'wait');
+      } else if (task.status === 'WAITING_USER') {
+        walkPdosTask(store, task.id, 'RUNNING', event.item.id, 'complete');
+      }
+      task = store.state.tasks[task.id];
+      const rebuilt = damonDescription(task.description ?? '', event.item, marker);
+      if (rebuilt !== task.description) {
+        store.execute({ operationId: `damon-todo-desc:${event.item.id}:${task.updatedAt}`, type: 'task.update', actor: 'engine', payload: { taskId: task.id, patch: { description: rebuilt } } });
+      }
+      return;
+    }
+    if (event.action !== 'remove') return;
+    const task = findTask();
+    if (!task || ['COMPLETED', 'CANCELLED', 'ARCHIVED'].includes(task.status)) return;
+    if (/completed|tamamland|bitti/i.test(event.reason ?? '')) {
+      // Verification is only recorded on a running/verifying task: walk there first.
+      walkPdosTask(store, task.id, 'VERIFYING', event.item.id, 'complete');
+      store.execute({
+        operationId: `damon-todo-done:${event.item.id}`,
+        type: 'task.verify',
+        actor: 'engine',
+        payload: { taskId: task.id, verification: { result: 'PASS', checks: [{ name: 'Damon yapılacak maddesi tamamlandı', result: 'PASS' }] } },
+      });
+      walkPdosTask(store, task.id, 'COMPLETED', event.item.id, 'complete');
+    } else {
+      walkPdosTask(store, task.id, 'CANCELLED', event.item.id);
+    }
+  } catch (error) {
+    logger?.warn?.(`dsh-composer-plus: Damon todo → PDOS sync failed: ${String(error?.message ?? error).slice(0, 300)}`);
+  }
+}
+
+/** PDOS → Damon: a manually created PDOS task appears on the Damon list; the link marker is
+ *  written back into the task description so completion can find the item again. */
+export async function syncPdosTaskToDamon(todos, chatId, task, pdos, logger) {
+  try {
+    if (!todos || !chatId || !task?.id) return;
+    const item = await todos.syncAdd(chatId, String(task.title), 'agent');
+    if (!item?.id) return;
+    const store = pdos?.store?.();
+    const marker = DAMON_TODO_MARKER(item.id);
+    const current = store?.state?.tasks?.[task.id];
+    if (store && current && !(typeof current.description === 'string' && current.description.includes(marker))) {
+      store.execute({
+        operationId: `pdos-task-todo:${task.id}`,
+        type: 'task.update',
+        actor: 'engine',
+        payload: { taskId: task.id, patch: { description: `${current.description ?? ''}\n${marker}`.trim() } },
+      });
+    }
+  } catch (error) {
+    logger?.warn?.(`dsh-composer-plus: PDOS task → Damon sync failed: ${String(error?.message ?? error).slice(0, 300)}`);
+  }
+}
+
+/** PDOS → Damon: a completed PDOS task leaves the Damon list. */
+export async function syncPdosCompletedToDamon(todos, chatId, task, logger) {
+  try {
+    const itemId = damonTodoItemId(task);
+    if (!todos || !chatId || !itemId) return;
+    await todos.syncRemove(chatId, itemId);
+  } catch (error) {
+    logger?.warn?.(`dsh-composer-plus: PDOS completion → Damon sync failed: ${String(error?.message ?? error).slice(0, 300)}`);
+  }
+}
+
+/** PDOS → Damon: waiting and ownership follow the task (WAITING_USER marks the item waiting,
+ *  an assignedAgent flips its owner); a task with no linked item joins the list like a create. */
+export async function syncPdosTaskUpdatedToDamon(todos, chatId, task, pdos, logger) {
+  try {
+    if (!todos || !chatId || !task?.id) return;
+    if (['COMPLETED', 'CANCELLED', 'ARCHIVED'].includes(task.status)) return;
+    if (!damonTodoItemId(task)) {
+      await syncPdosTaskToDamon(todos, chatId, task, pdos, logger);
+      return;
+    }
+    const owner = task.status === 'WAITING_USER' ? 'agent' : task.assignedAgent ? 'agent' : 'user';
+    const waiting = task.status === 'WAITING_USER' ? (task.lastTransition?.reason || 'PDOS görevi sizden yanıt bekliyor') : '';
+    await todos.syncAdd(chatId, String(task.title), owner, waiting);
+  } catch (error) {
+    logger?.warn?.(`dsh-composer-plus: PDOS update → Damon sync failed: ${String(error?.message ?? error).slice(0, 300)}`);
+  }
+}
+
+export function installAssistantTodos(ctx, home, assistant, { dir = join(home, 'storages', 'dsh-composer-plus'), now = Date.now, outage, onTodoChange } = {}) {
   const sw = mobileSwitch(join(dir, 'assistant-todos-switch.json'), true);
   const store = todoStore(join(dir, 'assistant-todos.json'));
   const summaries = summaryStore(join(dir, 'assistant-summary.json'));
@@ -13962,6 +14126,11 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
         };
         keepShown(id); // the context keeps the list without this change (todoShown)
         const { list, item, added } = await store.change(id, (current) => decision(todoList.add(current, { text: args?.text, owner: args?.owner ?? undefined, waiting: args?.waiting ?? undefined, options: args?.options ?? undefined })));
+        if (added) {
+          try { await onTodoChange?.({ action: 'add', chatId: id, item }); } catch { /* sync never fails the tool */ }
+        } else {
+          try { await onTodoChange?.({ action: 'update', chatId: id, item }); } catch { /* sync never fails the tool */ }
+        }
         return `${added ? 'Added' : 'Already on the list:'} ${item.id} (owner ${item.owner}${item.waiting === undefined ? '' : ', waiting for the user'}${item.options === undefined ? '' : `, ${item.options.length} options`}): ${JSON.stringify(item.text)}${todoNotes(list, item, added)}`;
       },
     },
@@ -13986,6 +14155,7 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
         keepShown(id);
         const { item } = await store.change(id, (list) => todoList.remove(list, String(args?.id ?? '').trim()));
         if (item === undefined) throw refused(`No item has the id ${JSON.stringify(String(args?.id ?? ''))}. The list in the runtime context is from the start of this turn; the results of your todo_list_add and todo_list_remove calls in this turn show your changes.`, 404);
+        try { await onTodoChange?.({ action: 'remove', chatId: id, item, reason }); } catch { /* sync never fails the tool */ }
         return `Removed ${item.id} (${reason}): ${JSON.stringify(item.text)}`;
       },
     },
@@ -14396,11 +14566,26 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
         const { item } = await store.change(sessionId, (list) => todoList.remove(list, id));
         shown.delete(sessionId); // the user's change: the assistant sees the current list at its next step
         if (item === undefined) return json({ error: 'not found', ...view(sessionId) }, 404);
+        try { await onTodoChange?.({ action: 'remove', chatId: sessionId, item, reason: 'removed by user' }); } catch { /* sync never fails the route */ }
         return json(view(sessionId));
       } catch (error) { return json({ error: String(error?.message ?? error), ...view(sessionId) }, Number.isInteger(error?.status) ? error.status : 500); }
     },
   });
-  return { ready, store, tools, isOn: () => on, onSwitch: (fn) => { switched.add(fn); } };
+  return {
+    ready,
+    store,
+    tools,
+    isOn: () => on,
+    onSwitch: (fn) => { switched.add(fn); },
+    // Programmatic list writes for the PDOS sync (no onTodoChange: syncs never echo back).
+    syncAdd: async (chatId, text, owner, waiting) => {
+      const { item } = await store.change(chatId, (list) => todoList.add(list, { text, owner, ...(waiting !== undefined ? { waiting } : {}) }));
+      return item;
+    },
+    syncRemove: async (chatId, itemId) => {
+      await store.change(chatId, (list) => todoList.remove(list, itemId));
+    },
+  };
 }
 
 /* Morning summary (a setting of Assistant status panel, off by default): one dsh automation task, made through dsh's own

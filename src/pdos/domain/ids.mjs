@@ -4,8 +4,6 @@ import { randomBytes } from 'node:crypto';
 
 export const ID_PREFIX = {
   project: 'prj',
-  goal: 'gol',
-  spec: 'spc',
   task: 'tsk',
   execution: 'exe',
   event: 'evt',
@@ -13,6 +11,7 @@ export const ID_PREFIX = {
   memory: 'mem',
   deployment: 'dep',
   verification: 'ver',
+  pattern: 'pat',
 };
 
 /** Make a new id. The time is injectable so a test can keep its fixtures readable. */

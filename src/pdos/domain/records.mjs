@@ -23,7 +23,6 @@ export const IDEA_TRIAGE = ['NEW', 'CLASSIFIED', 'LINKED', 'ACCEPTED', 'DEFERRED
 export const IDEA_SOURCES = ['damon', 'shortcut', 'tether', 'board', 'project', 'file', 'link', 'other'];
 export const MEMORY_SCOPES = ['global', 'project', 'chat'];
 export const MEMORY_SOURCES = ['manual', 'suggested', 'import', 'other'];
-export const GOAL_STATUSES = ['OPEN', 'ACHIEVED', 'DROPPED'];
 export const DEPLOYMENT_STATUSES = ['PENDING', 'ACTIVE', 'SUCCEEDED', 'FAILED', 'ROLLED_BACK'];
 export const PRIORITIES = ['P0', 'P1', 'P2', 'P3'];
 export const AUTONOMY_LEVELS = [0, 1, 2, 3, 4, 5];
@@ -98,9 +97,9 @@ export function validateTask(task) {
     else if (task.sessionRefs.length > LIMITS.sessionIds) errors.push(`sessionRefs has more than ${LIMITS.sessionIds} items`);
     else task.sessionRefs.forEach((ref, i) => { if (!isSessionRef(ref)) errors.push(`sessionRefs[${i}] is not a session reference`); });
   }
-  for (const field of ['projectId', 'goalId', 'parentId']) {
+  for (const field of ['projectId', 'parentId']) {
     if (task[field] !== undefined && task[field] !== null) {
-      const kind = field === 'projectId' ? 'project' : field === 'goalId' ? 'goal' : 'task';
+      const kind = field === 'projectId' ? 'project' : 'task';
       if (!isId(kind, task[field])) errors.push(`${field} is not a ${kind} id`);
     }
   }
@@ -118,7 +117,6 @@ export function normalizeTask(input, now = Date.now()) {
   return {
     id: input.id,
     projectId: input.projectId ?? null,
-    goalId: input.goalId ?? null,
     parentId: input.parentId ?? null,
     title: input.title,
     description: input.description ?? '',
@@ -223,87 +221,6 @@ export function validateMemory(memory) {
   return { ok: errors.length === 0, errors };
 }
 
-/** A goal: a durable objective a spec and tasks hang from. Free-form status transitions
- * (OPEN/ACHIEVED/DROPPED) are validated here; the command layer owns revision bumps. */
-export function normalizeGoal(input, now) {
-  return {
-    id: input.id,
-    projectId: input.projectId ?? null,
-    title: input.title,
-    purpose: input.purpose ?? '',
-    status: input.status ?? 'OPEN',
-    revision: input.revision ?? 1,
-    createdAt: input.createdAt ?? now,
-    updatedAt: now,
-  };
-}
-
-export function validateGoal(goal) {
-  const errors = [];
-  if (!goal || typeof goal !== 'object') return { ok: false, errors: ['goal must be an object'] };
-  if (!isId('goal', goal.id)) errors.push('id is not a goal id');
-  text(errors, 'title', goal.title, LIMITS.title, { required: true });
-  text(errors, 'purpose', goal.purpose, LIMITS.description);
-  oneOf(errors, 'status', goal.status, GOAL_STATUSES, { required: true });
-  if (goal.projectId != null && !isId('project', goal.projectId)) errors.push('projectId is not a project id');
-  if (!Number.isInteger(goal.revision) || goal.revision < 1) errors.push('revision must be a positive integer');
-  timestamp(errors, 'createdAt', goal.createdAt, { required: true });
-  timestamp(errors, 'updatedAt', goal.updatedAt, { required: true });
-  return { ok: errors.length === 0, errors };
-}
-
-/** A spec version for a goal. Scope changes are a new version (the upsert command bumps
- * `version`), never an in-place edit of history - the log keeps every version's event. */
-export function normalizeSpec(input, now) {
-  return {
-    id: input.id,
-    goalId: input.goalId,
-    version: input.version ?? 1,
-    requirements: (input.requirements ?? []).map((r) => ({ id: r.id, ears: r.ears, priority: r.priority ?? 'P2' })),
-    nonFunctional: input.nonFunctional ?? [],
-    risks: input.risks ?? [],
-    outOfScope: input.outOfScope ?? [],
-    estimatedCost: input.estimatedCost ?? null,
-    createdAt: input.createdAt ?? now,
-    updatedAt: now,
-  };
-}
-
-export function validateSpec(spec) {
-  const errors = [];
-  if (!spec || typeof spec !== 'object') return { ok: false, errors: ['spec must be an object'] };
-  if (!isId('spec', spec.id)) errors.push('id is not a spec id');
-  if (!isId('goal', spec.goalId)) errors.push('goalId is not a goal id');
-  if (!Number.isInteger(spec.version) || spec.version < 1) errors.push('version must be a positive integer');
-  if (!Array.isArray(spec.requirements) || spec.requirements.length === 0) errors.push('requirements must be a non-empty array');
-  else if (spec.requirements.length > 50) errors.push('requirements has more than 50 items');
-  else spec.requirements.forEach((r, i) => {
-    if (!r || typeof r !== 'object') { errors.push(`requirements[${i}] must be an object`); return; }
-    text(errors, `requirements[${i}].id`, r.id, LIMITS.short, { required: true });
-    text(errors, `requirements[${i}].ears`, r.ears, 2000, { required: true });
-    oneOf(errors, `requirements[${i}].priority`, r.priority, PRIORITIES);
-  });
-  for (const field of ['nonFunctional', 'risks', 'outOfScope']) {
-    if (spec[field] !== undefined) {
-      if (!Array.isArray(spec[field]) || spec[field].length > 50) errors.push(`${field} must be an array of at most 50 items`);
-      else spec[field].forEach((entry, i) => text(errors, `${field}[${i}]`, entry, 2000));
-    }
-  }
-  if (spec.estimatedCost != null) {
-    const cost = spec.estimatedCost;
-    if (typeof cost !== 'object' || Array.isArray(cost)) errors.push('estimatedCost must be an object');
-    else {
-      text(errors, 'estimatedCost.currency', cost.currency, 10);
-      if (cost.min !== undefined && (!Number.isFinite(cost.min) || cost.min < 0)) errors.push('estimatedCost.min must be a non-negative number');
-      if (cost.max !== undefined && (!Number.isFinite(cost.max) || cost.max < 0)) errors.push('estimatedCost.max must be a non-negative number');
-      text(errors, 'estimatedCost.note', cost.note, 500);
-    }
-  }
-  timestamp(errors, 'createdAt', spec.createdAt, { required: true });
-  timestamp(errors, 'updatedAt', spec.updatedAt, { required: true });
-  return { ok: errors.length === 0, errors };
-}
-
 /** A deployment tracking record (read-only adapter data: who deployed what, where, outcome). */
 export function normalizeDeployment(input, now) {
   return {
@@ -343,5 +260,78 @@ export function validateExecution(execution) {
   if (!execution.lease || !Number.isInteger(execution.lease.generation) || !Number.isFinite(execution.lease.expiresAt)) {
     errors.push('lease with a generation and an expiry is required');
   }
+  return { ok: errors.length === 0, errors };
+}
+
+// --- Learned patterns: the PASS checks a completed task proved, keyed by their command signature. ---
+
+export const PATTERN_STATUSES = ['ACTIVE', 'DISABLED'];
+
+/** The deterministic signature of a check/acceptance list: the sorted unique command texts
+ *  (a string entry is its own command; an object entry counts only through its `command`),
+ *  encoded as a JSON array so a command containing a newline cannot collide with two commands. */
+export function patternSignature(entries) {
+  const commands = new Set();
+  for (const entry of entries ?? []) {
+    const command = typeof entry === 'string' ? entry : entry?.command;
+    if (typeof command === 'string' && command.trim() !== '') commands.add(command);
+  }
+  if (commands.size === 0) return '';
+  return JSON.stringify([...commands].sort());
+}
+
+/** A learned pattern with defaults for the optional fields. Does not validate. */
+export function normalizePattern(input, now = Date.now()) {
+  const checks = (Array.isArray(input.checks) ? input.checks : []).map((check) => ({
+    name: check?.name,
+    result: check?.result ?? 'PASS',
+    ...(typeof check?.command === 'string' ? { command: check.command } : {}),
+    ...(Number.isInteger(check?.exitCode) ? { exitCode: check.exitCode } : {}),
+  }));
+  const stats = input.stats ?? {};
+  return {
+    id: input.id,
+    projectId: input.projectId ?? null,
+    sourceTaskId: input.sourceTaskId,
+    checks,
+    signature: input.signature ?? patternSignature(checks),
+    status: input.status ?? 'ACTIVE',
+    stats: {
+      runs: Number.isInteger(stats.runs) ? stats.runs : 0,
+      passes: Number.isInteger(stats.passes) ? stats.passes : 0,
+      lastRunAt: stats.lastRunAt ?? null,
+    },
+    createdAt: input.createdAt ?? now,
+    updatedAt: input.updatedAt ?? now,
+  };
+}
+
+export function validatePattern(pattern) {
+  const errors = [];
+  if (!pattern || typeof pattern !== 'object') return { ok: false, errors: ['pattern must be an object'] };
+  if (!isId('pattern', pattern.id)) errors.push('id is not a pattern id');
+  if (pattern.projectId !== undefined && pattern.projectId !== null && !isId('project', pattern.projectId)) errors.push('projectId is not a project id');
+  if (!isId('task', pattern.sourceTaskId)) errors.push('sourceTaskId is not a task id');
+  if (!Array.isArray(pattern.checks) || pattern.checks.length === 0) errors.push('checks must be a non-empty array');
+  else if (pattern.checks.length > 50) errors.push('checks has more than 50 items');
+  else pattern.checks.forEach((check, i) => {
+    if (!check || typeof check !== 'object') { errors.push(`checks[${i}] must be an object`); return; }
+    text(errors, `checks[${i}].name`, check.name, LIMITS.short, { required: true });
+    if (check.result !== 'PASS') errors.push(`checks[${i}] must be a PASS check`);
+    if (check.command !== undefined && (typeof check.command !== 'string' || check.command.length > 2000)) errors.push(`checks[${i}].command is too long`);
+    if (check.exitCode !== undefined && !Number.isInteger(check.exitCode)) errors.push(`checks[${i}].exitCode must be an integer`);
+  });
+  text(errors, 'signature', pattern.signature, 200000, { required: true });
+  oneOf(errors, 'status', pattern.status, PATTERN_STATUSES, { required: true });
+  const stats = pattern.stats;
+  if (!stats || typeof stats !== 'object') errors.push('stats must be an object');
+  else {
+    if (!Number.isInteger(stats.runs) || stats.runs < 0) errors.push('stats.runs must be a non-negative integer');
+    if (!Number.isInteger(stats.passes) || stats.passes < 0) errors.push('stats.passes must be a non-negative integer');
+    if (Number.isInteger(stats.runs) && Number.isInteger(stats.passes) && stats.passes > stats.runs) errors.push('stats.passes cannot exceed stats.runs');
+    if (stats.lastRunAt !== null && stats.lastRunAt !== undefined && !Number.isFinite(stats.lastRunAt)) errors.push('stats.lastRunAt must be a timestamp or null');
+  }
+  timestamp(errors, 'createdAt', pattern.createdAt, { required: true });
+  timestamp(errors, 'updatedAt', pattern.updatedAt, { required: true });
   return { ok: errors.length === 0, errors };
 }

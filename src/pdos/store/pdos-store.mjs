@@ -1,6 +1,7 @@
 // The PDOS store: one writer per dsh home, an event log as the truth, a snapshot as the cache.
 import { makeId } from '../domain/ids.mjs';
 import { COMMANDS, CommandError, resultOfEvent } from '../engine/commands.mjs';
+import { validateExecution } from '../domain/records.mjs';
 import fs from 'node:fs';
 import { EventLog } from './event-log.mjs';
 import { applyEvent, reduceEvents, SnapshotStore, SCHEMA_VERSION } from './snapshot.mjs';
@@ -54,6 +55,10 @@ export class PdosStore {
       this.state = migrate(state, SCHEMA_VERSION); // throws if the store comes from a newer version
       // New events must continue above the snapshot's sequence, also when the log was behind it.
       this.log.seq = Math.max(this.log.seq, this.state.lastSeq ?? 0);
+      // Operations recorded only in the snapshot (the log is behind it) stay deduped too.
+      for (const [op, record] of Object.entries(this.state.operations ?? {})) {
+        if (!this.applied.has(op)) this.applied.set(op, record?.result);
+      }
       this.#recordOperations(events);
     } catch (error) {
       this.log.close(); // never leave the lock behind on a failed open
@@ -134,7 +139,23 @@ export class PdosStore {
   appendEvent({ type, payload = {}, correlationId = null, actor = 'user' } = {}) {
     if (this.mode !== 'ready') throw new CommandError(`the store is not writable: ${this.mode}`, 'NOT_WRITABLE');
     if (typeof type !== 'string' || !type) throw new CommandError('appendEvent needs an event type', 'INVALID');
-    const event = this.log.append({ id: this.ids('event'), ts: this.now(), actor, correlationId, type, payload });
+    if (type === 'execution.started') {
+      const check = validateExecution(payload?.execution);
+      if (!check.ok) throw new CommandError(`execution.started is invalid: ${check.errors.join('; ')}`, 'INVALID');
+      if (!Object.hasOwn(this.state.tasks, payload.execution.taskId)) {
+        throw new CommandError(`execution.started names no task ${payload.execution.taskId}`, 'INVALID');
+      }
+    }
+    // Nothing durable is written before the reducer accepts the event on a copy: a malformed
+    // event must never reach the log, where every later replay would fail on it again.
+    const ts = this.now();
+    const probe = { id: 'evt_probe', seq: this.log.seq + 1, ts, actor, correlationId, type, payload };
+    try {
+      applyEvent(JSON.parse(JSON.stringify(this.state)), probe);
+    } catch (error) {
+      throw new CommandError(`event would not apply: ${error?.message ?? error}`, 'INVALID');
+    }
+    const event = this.log.append({ id: this.ids('event'), ts, actor, correlationId, type, payload });
     applyEvent(this.state, event);
     this.snapshots.save(this.state);
     return event;

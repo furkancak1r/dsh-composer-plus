@@ -41,7 +41,7 @@ export function definePlatform({ id, name, version = 'unknown', capabilities = {
 /** Throws when a descriptor or one of the required capabilities is missing. */
 export function assertAdapter(adapter, required = []) {
   if (!adapter || typeof adapter.capabilities !== 'function') throw new Error('assertAdapter: not a platform descriptor');
-  if (!PLATFORM_PATTERN.test(String(adapter.id))) throw new Error('assertAdapter: bad id');
+  if (typeof adapter.id !== 'string' || !PLATFORM_PATTERN.test(adapter.id)) throw new Error('assertAdapter: bad id');
   const caps = adapter.capabilities();
   const missing = required.filter((name) => caps[name]?.supported !== true);
   if (missing.length) throw new Error(`${adapter.id}: missing capabilities: ${missing.join(', ')}`);

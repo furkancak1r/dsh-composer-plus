@@ -13,6 +13,7 @@ export const ID_PREFIX = {
   memory: 'mem',
   deployment: 'dep',
   verification: 'ver',
+  pattern: 'pat',
 };
 
 /** Make a new id. The time is injectable so a test can keep its fixtures readable. */

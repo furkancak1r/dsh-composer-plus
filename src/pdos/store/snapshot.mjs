@@ -12,7 +12,7 @@ export function emptyState() {
     lastEventId: null,
     lastSeq: 0,
     rev: 0,
-    counters: { events: 0, tasks: 0, executions: 0 },
+    counters: { events: 0, tasks: 0, executions: 0, patterns: 0 },
     projects: {},
     tasks: {},
     ideas: {},
@@ -21,9 +21,8 @@ export function emptyState() {
     assistantSessions: {},
     featureHistory: {},
     featureLater: {},
-    goals: {},
-    specs: {},
     deployments: {},
+    patterns: {},
     executions: {},
     operations: {},
   };
@@ -63,9 +62,8 @@ export function applyEvent(state, event) {
   if (!state.assistantSessions) state.assistantSessions = {}; // additive: same for assistant sessions
   if (!state.featureHistory) state.featureHistory = {}; // additive: same for feature-idea history
   if (!state.featureLater) state.featureLater = {}; // additive: same for feature-idea later lists
-  if (!state.goals) state.goals = {}; // additive: same for goals
-  if (!state.specs) state.specs = {}; // additive: same for specs
   if (!state.deployments) state.deployments = {}; // additive: same for deployments
+  if (!state.patterns) state.patterns = {}; // additive: same for learned patterns
   state.lastEventId = event.id;
   state.lastSeq = Math.max(state.lastSeq ?? 0, event.seq ?? 0);
   state.rev += 1;
@@ -162,15 +160,41 @@ export function applyEvent(state, event) {
         state.featureLater[p.directory] = state.featureLater[p.directory].filter((entry) => entry.title !== p.title);
       }
       break;
-    case 'goal.upsert':
-      put(state.goals, p.goal.id, p.goal);
-      break;
-    case 'spec.upsert':
-      put(state.specs, p.spec.id, p.spec);
-      break;
     case 'deployment.upsert':
       put(state.deployments, p.deployment.id, p.deployment);
       break;
+    case 'pattern.learned':
+      put(state.patterns, p.pattern.id, p.pattern);
+      state.counters.patterns = (state.counters.patterns ?? 0) + 1;
+      break;
+    case 'pattern.run': {
+      const pattern = state.patterns[p.patternId];
+      if (pattern) {
+        pattern.stats = {
+          runs: p.stats?.runs ?? pattern.stats?.runs ?? 0,
+          passes: p.stats?.passes ?? pattern.stats?.passes ?? 0,
+          lastRunAt: p.stats?.lastRunAt ?? event.ts,
+        };
+        pattern.updatedAt = event.ts;
+      }
+      break;
+    }
+    case 'pattern.disabled': {
+      const pattern = state.patterns[p.patternId];
+      if (pattern) {
+        pattern.status = 'DISABLED';
+        pattern.updatedAt = event.ts;
+      }
+      break;
+    }
+    case 'pattern.enabled': {
+      const pattern = state.patterns[p.patternId];
+      if (pattern) {
+        pattern.status = 'ACTIVE';
+        pattern.updatedAt = event.ts;
+      }
+      break;
+    }
     case 'execution.started':
       put(state.executions, p.execution.id, p.execution);
       state.counters.executions += 1;

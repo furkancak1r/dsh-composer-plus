@@ -21,6 +21,7 @@ assertAdapter(OPENCODE_PLATFORM, ['sessions', 'events', 'tools', 'permissions', 
 assert.equal(supports(DSH_PLATFORM, 'mobileAccess'), true, 'Tether is the dsh mobile access');
 assert.equal(capabilityOf(DSH_PLATFORM, 'nonsense').supported, false, 'an undeclared capability is explicitly unsupported');
 assert.throws(() => definePlatform({ id: 'Bad Id', name: 'x' }), /bad id/);
+assert.throws(() => assertAdapter({ capabilities: () => ({ sessions: { supported: true } }) }, ['sessions']), /bad id/, 'a missing id is not a platform id');
 assert.throws(() => definePlatform({ id: 'xx', name: 'x', capabilities: { tools: { supported: true } } }), /cap\(\)/);
 assert.throws(() => cap('magic'), /unknown mode/);
 
@@ -55,6 +56,7 @@ assert.notEqual(refKey(mac1), refKey(mac2), 'the same session id on two Macs is 
 const phone = makeSessionRef({ platform: 'opencode', instanceId: 'mac-1', sessionId: 'ses_abc' });
 assert.notEqual(refKey(mac1), refKey(phone), 'the same id on two platforms is two references');
 assert.throws(() => makeSessionRef({ platform: 'dsh', instanceId: 'mac 1', sessionId: 'ses_abc' }), /invalid/);
+assert.throws(() => makeSessionRef({ platform: 'dsh', instanceId: '..', sessionId: 'ses_abc' }), /invalid/, 'a dot-segment instance id is invalid');
 assert.throws(() => makeSessionRef({ platform: 'dsh', instanceId: 'mac-1', sessionId: 'chat1' }), /invalid/);
 assert.throws(() => normalizeSessionRef('ses_abc'), /legacy/);
 assert.equal(refKey(normalizeSessionRef('ses_abc', { platform: 'dsh', instanceId: 'mac-1' })), refKey(mac1), 'a legacy id migrates with its context');
