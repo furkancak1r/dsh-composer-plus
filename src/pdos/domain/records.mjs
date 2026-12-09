@@ -353,14 +353,16 @@ export function validateExecution(execution) {
 export const PATTERN_STATUSES = ['ACTIVE', 'DISABLED'];
 
 /** The deterministic signature of a check/acceptance list: the sorted unique command texts
- *  (a string entry is its own command; an object entry counts only through its `command`). */
+ *  (a string entry is its own command; an object entry counts only through its `command`),
+ *  encoded as a JSON array so a command containing a newline cannot collide with two commands. */
 export function patternSignature(entries) {
   const commands = new Set();
   for (const entry of entries ?? []) {
     const command = typeof entry === 'string' ? entry : entry?.command;
     if (typeof command === 'string' && command.trim() !== '') commands.add(command);
   }
-  return [...commands].sort().join('\n');
+  if (commands.size === 0) return '';
+  return JSON.stringify([...commands].sort());
 }
 
 /** A learned pattern with defaults for the optional fields. Does not validate. */
@@ -404,7 +406,7 @@ export function validatePattern(pattern) {
     if (check.command !== undefined && (typeof check.command !== 'string' || check.command.length > 2000)) errors.push(`checks[${i}].command is too long`);
     if (check.exitCode !== undefined && !Number.isInteger(check.exitCode)) errors.push(`checks[${i}].exitCode must be an integer`);
   });
-  text(errors, 'signature', pattern.signature, 100000, { required: true });
+  text(errors, 'signature', pattern.signature, 200000, { required: true });
   oneOf(errors, 'status', pattern.status, PATTERN_STATUSES, { required: true });
   const stats = pattern.stats;
   if (!stats || typeof stats !== 'object') errors.push('stats must be an object');

@@ -133,7 +133,7 @@ assert.equal(retryAllowed(1, { spentMs: 60 * 60 * 1000 }), false, 'the time budg
 // --- learned patterns: suggest-pattern is a pure suggestion on READY tasks ---
 {
   const patTask = (acceptance) => ({ id: 'tsk_pat_aaaaaaaa', title: 'pat', status: 'READY', priority: 'P2', createdAt: 1, dependsOn: [], sessionIds: [], acceptance });
-  const activePattern = { id: 'pat_1_aaaaaaaa', projectId: null, signature: 'npm test', status: 'ACTIVE' };
+  const activePattern = { id: 'pat_1_aaaaaaaa', projectId: null, signature: '["npm test"]', status: 'ACTIVE' };
   const matching = { tasks: { tsk_pat_aaaaaaaa: patTask(['npm test']) }, executions: {}, patterns: { pat_1_aaaaaaaa: activePattern } };
   const first = planTick(matching, { now: NOW, autonomyOf: () => 2 });
   const suggestion = first.find((a) => a.action === 'suggest-pattern');

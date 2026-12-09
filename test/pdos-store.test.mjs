@@ -155,7 +155,7 @@ try {
   const learnedFrom = completeWith('op-pat1', 'Learn source', 'PASS', passChecks);
   const learned = store.execute({ operationId: 'op-pat-learn-1', type: 'pattern.learn', payload: { taskId: learnedFrom } });
   assert.ok(learned.patternId, 'a PASS completion teaches a pattern');
-  assert.equal(store.state.patterns[learned.patternId].signature, 'npm run lint\nnpm test');
+  assert.equal(store.state.patterns[learned.patternId].signature, '["npm run lint","npm test"]');
   assert.equal(store.state.patterns[learned.patternId].sourceTaskId, learnedFrom);
   const learnedAgainFrom = completeWith('op-pat2', 'Learn source two', 'PASS', passChecks);
   assert.deepEqual(store.execute({ operationId: 'op-pat-learn-2', type: 'pattern.learn', payload: { taskId: learnedAgainFrom } }),

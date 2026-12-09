@@ -125,8 +125,8 @@ export function resultOfEvent(event) {
     case 'goal.upsert': return { goalId: p.goal.id, revision: p.goal.revision };
     case 'spec.upsert': return { specId: p.spec.id, version: p.spec.version };
     case 'deployment.upsert': return { deploymentId: p.deployment.id };
-    case 'pattern.learned': return { patternId: p.pattern.id };
-    case 'pattern.run': return { patternId: p.patternId, runs: p.stats.runs, passes: p.stats.passes, status: p.status };
+    case 'pattern.learned': return { patternId: p.pattern?.id };
+    case 'pattern.run': return { patternId: p.patternId, runs: p.stats?.runs ?? 0, passes: p.stats?.passes ?? 0, status: p.status };
     case 'pattern.disabled': return { patternId: p.patternId, status: 'DISABLED' };
     case 'pattern.enabled': return { patternId: p.patternId, status: 'ACTIVE' };
     default: return null;

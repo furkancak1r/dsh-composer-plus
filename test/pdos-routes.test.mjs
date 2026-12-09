@@ -189,7 +189,7 @@ try {
   const patId = learnedViaRoute.body.result.patternId;
   const listed = await call(patCtx.routes, PDOS_ENGINE_PATH, { body: { action: 'patternList' } });
   assert.equal(listed.body.patterns.length, 1, 'patternList shows the learned pattern');
-  assert.equal(listed.body.patterns[0].signature, 'npm test');
+  assert.equal(listed.body.patterns[0].signature, '["npm test"]');
   const runViaRoute = await call(patCtx.routes, PDOS_ENGINE_PATH, { body: { action: 'patternRecordRun', operationId: 'pat-run-1', patternId: patId, taskId: patTask, passed: true } });
   assert.equal(runViaRoute.body.result.passes, 1, 'patternRecordRun records the run');
   await call(patCtx.routes, PDOS_ENGINE_PATH, { body: { action: 'patternDisable', operationId: 'pat-disable', patternId: patId } });

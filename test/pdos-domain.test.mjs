@@ -160,11 +160,12 @@ assert.equal(validateIdea({ ...idea, triage: 'MAYBE' }).ok, false);
     { name: 'lint', result: 'PASS', command: 'npm run lint' },
     { name: 'tests', result: 'PASS', command: 'npm test' },
   ];
-  assert.equal(patternSignature(patternChecks), 'npm run lint\nnpm test', 'the signature is the sorted command union');
+  assert.equal(patternSignature(patternChecks), '["npm run lint","npm test"]', 'the signature is the sorted command union');
   assert.equal(patternSignature([{ name: 'x', result: 'PASS' }]), '', 'checks without a command contribute nothing');
-  assert.equal(patternSignature(['b', { command: 'a' }, 'b']), 'a\nb', 'acceptance strings and commands share one signature');
+  assert.equal(patternSignature(['b', { command: 'a' }, 'b']), '["a","b"]', 'acceptance strings and commands share one signature');
+  assert.notEqual(patternSignature(['a\nb']), patternSignature(['a', 'b']), 'a newline inside one command cannot collide with two commands');
   const pattern = normalizePattern({ id: makeId('pattern', 1000), projectId: null, sourceTaskId: taskId, checks: patternChecks }, 1000);
-  assert.equal(pattern.signature, 'npm run lint\nnpm test');
+  assert.equal(pattern.signature, '["npm run lint","npm test"]');
   assert.deepEqual(pattern.stats, { runs: 0, passes: 0, lastRunAt: null });
   assert.equal(pattern.status, 'ACTIVE');
   assert.deepEqual(validatePattern(pattern), { ok: true, errors: [] });
