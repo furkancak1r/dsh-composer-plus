@@ -155,7 +155,9 @@ try {
 
   // RPC writes run the same typed commands: create, transition, guarded verify, ideas.
   const rpcImpl = rpcRegistrations[0].impl;
+  const askedBeforeRpc = asked.length;
   const rpcCreated = await rpcImpl.create({ title: 'Via RPC' }, {});
+  assert.equal(asked.length, askedBeforeRpc, 'RPC calls without a session context skip permission.assert');
   assert.match(rpcCreated.taskId, /^tsk_/);
   const rpcDetail = await rpcImpl.get({ taskId: rpcCreated.taskId }, {});
   assert.equal(rpcDetail.task.title, 'Via RPC');
@@ -712,17 +714,21 @@ try {
       tag,
       style: {},
       children: [],
+      listeners: {},
       textContent: '',
       value: '',
       placeholder: '',
       onclick: null,
       appendChild(child) { this.children.push(child); },
       replaceChildren(...nodes) { this.children = [...nodes]; },
+      addEventListener(type, fn) { this.listeners[type] = fn; },
     }),
   };
   try {
     const layoutOpened = [];
     const prompted = [];
+    const tabOpens = [];
+    const assistantRegistered = [];
     const guiTasks = [
       { id: 'tsk_1', title: 'Gui task', status: 'BACKLOG', sessions: [], verificationResult: null },
       { id: 'tsk_2', title: 'Blocked task', status: 'BLOCKED', sessions: [], verificationResult: null },
@@ -737,7 +743,8 @@ try {
       id: PLUGIN_ID,
       t: (key) => key,
       add: (token, item) => contributions.push({ token, item }),
-      sessions: { current: () => ({ id: 'ses_abc' }) },
+      sessions: { current: () => ({ id: 'ses_abc', server: { id: 'srv1' } }), list: () => [{ id: 'ses_abc', server: { id: 'srv1' } }] },
+      tabs: { open: (args, opts) => tabOpens.push({ args, opts }), list: () => [], focus() {}, move() {}, close() {} },
       layout: { open: (key, session) => layoutOpened.push([key, session.id]), state: () => 'open' },
       client: {
         session: {
@@ -745,9 +752,15 @@ try {
           prompt: async (args) => { prompted.push(args); },
         },
         rpc: () => ({
-          today: async () => ({ rev: 1, attention: [{ taskId: 'tsk_2', title: 'Blocked task', status: 'BLOCKED', reason: 'blocked', since: 1 }], ready: [] }),
+          today: async () => ({
+            rev: 1,
+            attention: [{ taskId: 'tsk_2', title: 'Blocked task', status: 'BLOCKED', reason: 'blocked', since: 1, createdAt: 1 }],
+            ready: [{ taskId: 'tsk_1', title: 'Gui task', status: 'READY', reason: 'ready to start', since: 1, createdAt: 1 }],
+            running: [{ taskId: 'tsk_run', title: 'Running task', status: 'RUNNING', reason: 'running', since: 1, createdAt: 1 }],
+            doneToday: [{ taskId: 'tsk_done', title: 'Done today', status: 'COMPLETED', reason: 'completed', since: 2, createdAt: 1 }],
+          }),
           mergeReadiness: async () => { if (mergeShouldFail) throw new Error('boom'); return { directory: '/work/x', available: true, reason: null, branch: 'main', changedFiles: 1, files: ['src/x.js'], ahead: 0, behind: 0, lastCommit: 'abc1234 init', ci: { available: false, reason: 'gh unavailable', title: null, url: null, total: 0, passed: 0, failed: 0, pending: 0 } }; },
-          assistantRegister: async () => ({ ok: true }),
+          assistantRegister: async ({ sessionId }) => { assistantRegistered.push(sessionId); return { ok: true }; },
           list: async () => ({ rev: 1, tasks: guiTasks.map((t) => ({ id: t.id, title: t.title, status: t.status, sessions: t.sessions })) }),
           get: async ({ taskId }) => ({ task: { ...guiTasks.find((t) => t.id === taskId), description: '', priority: 'P2', projectId: null, acceptance: [], createdAt: 1, updatedAt: 1 } }),
           create: async ({ title }) => { const t = { id: `tsk_${guiTasks.length + 1}`, title, status: 'BACKLOG', sessions: [], verificationResult: null }; guiTasks.push(t); return { taskId: t.id }; },
@@ -777,7 +790,7 @@ try {
     assert.deepEqual(contributions.map((entry) => entry.token), ['PanelToken', 'MenuItemToken', 'MenuItemToken', 'SettingsPageToken']);
     const panel = contributions[0].item;
     assert.deepEqual(panel.list({ open: ['main'] }).map((tab) => tab.id), ['main']);
-    assert.deepEqual(panel.list({ open: ['main', 'assistant'] }).map((tab) => tab.id), ['main', 'assistant']);
+    assert.deepEqual(panel.list({ open: ['main', 'assistant'] }).map((tab) => tab.id), ['main'], 'the assistant is a chat session, not a panel tab');
     assert.deepEqual(panel.list({ open: [] }), []);
     const element = panel.render({});
     const flush = async () => { await new Promise((resolve) => setImmediate(resolve)); await new Promise((resolve) => setImmediate(resolve)); };
@@ -785,34 +798,59 @@ try {
     const texts = () => collect(element).map((node) => node.textContent).filter(Boolean);
     const findButton = (label) => collect(element).find((node) => node.tag === 'button' && node.textContent === label);
     await flush();
-    assert.ok(texts().includes('Gui task') && texts().some((text) => text.includes('BACKLOG')), `the panel lists the RPC task: ${texts().join(' | ')}`);
+    assert.ok(texts().includes('Gui task') && texts().some((text) => text.includes('Bekliyor')), `the panel lists the RPC task: ${texts().join(' | ')}`);
+    assert.equal(element.style.overflowY, 'auto', 'the panel root scrolls');
 
     // Create from the panel input, then transition the first task with its READY button.
-    const titleInput = collect(element).find((node) => node.tag === 'input' && node.placeholder === 'New task title');
+    const titleInput = collect(element).find((node) => node.tag === 'input' && node.placeholder === 'Yeni görev başlığı');
     titleInput.value = 'Panel task';
-    findButton('Add task').onclick();
+    findButton('Görev ekle').onclick();
     await flush();
     assert.ok(texts().some((text) => text.includes('Panel task')), `the created task appears: ${texts().join(' | ')}`);
-    findButton('READY').onclick();
+    findButton('Hazır').onclick();
     await flush();
-    assert.ok(texts().some((text) => text.includes('— READY')), `the transition is shown: ${texts().join(' | ')}`);
-    assert.ok(findButton('RUNNING'), 'READY tasks offer RUNNING (the server attaches a lease)');
+    assert.ok(texts().some((text) => text.includes('— Hazır')), `the transition is shown: ${texts().join(' | ')}`);
+    assert.ok(findButton('Çalışıyor'), 'READY tasks offer RUNNING (the server attaches a lease)');
 
     // Detail toggle loads the task over RPC.
     findButton('Gui task').onclick();
     await flush();
-    assert.ok(texts().some((text) => text.includes('Priority P2')), `the detail is shown: ${texts().join(' | ')}`);
+    assert.ok(texts().some((text) => text.includes('Öncelik P2')), `the detail is shown: ${texts().join(' | ')}`);
 
     // Today surfaces the blocked task; the settings page renders the RPC status.
-    assert.ok(texts().includes('Today') && texts().some((text) => text.includes('Blocked task — BLOCKED')), `today is shown: ${texts().join(' | ')}`);
+    assert.ok(
+      texts().some((text) => text.includes('Bugün'))
+        && texts().some((text) => text.includes('1 sizi bekliyor · 1 çalışıyor'))
+        && texts().some((text) => text === 'Blocked task')
+        && texts().some((text) => text === 'Tıkandı')
+        && texts().some((text) => text === 'Running task')
+        && texts().some((text) => text === 'Done today'),
+      `today is shown: ${texts().join(' | ')}`,
+    );
+
+    // Internal tabs: Bugün starts visible, the nav switches panels, and a Today row jumps
+    // to Görevler while opening that task's detail there.
+    const panelOf = (tabId) => collect(element).find((node) => node.tabId === tabId);
+    assert.equal(panelOf('today').style.display, '', 'Bugün tab starts visible');
+    assert.equal(panelOf('tasks').style.display, 'none', 'Görevler tab starts hidden');
+    findButton('☑ Görevler').onclick();
+    assert.equal(panelOf('tasks').style.display, '', 'nav opens Görevler');
+    assert.equal(panelOf('today').style.display, 'none', 'nav hides Bugün');
+    findButton('◉ Bugün').onclick();
+    assert.equal(panelOf('today').style.display, '', 'nav returns to Bugün');
+    const todayRow = collect(element).find((node) => node.tag === 'button' && node.children?.some((child) => child.textContent === 'Blocked task'));
+    todayRow.onclick();
+    await flush();
+    assert.equal(panelOf('tasks').style.display, '', 'today row switches to Görevler');
+    assert.ok(texts().some((text) => text.includes('tsk_2')), 'today row opens the blocked task detail');
 
     // Memory section: add a global note from the panel, then delete it again.
-    const memoryInputEl = collect(element).find((node) => node.tag === 'input' && node.placeholder === 'New memory (global)');
+    const memoryInputEl = collect(element).find((node) => node.tag === 'input' && node.placeholder === 'Yeni bellek (genel)');
     memoryInputEl.value = 'Panel memory note';
-    findButton('Add memory').onclick();
+    findButton('Bellek ekle').onclick();
     await flush();
-    assert.ok(texts().some((text) => text.includes('Panel memory note — global')), `memory is shown: ${texts().join(' | ')}`);
-    findButton('Delete').onclick();
+    assert.ok(texts().some((text) => text.includes('Panel memory note — genel')), `memory is shown: ${texts().join(' | ')}`);
+    collect(element).find((node) => node.tag === 'button' && node.title === 'Sil').onclick();
     await flush();
     assert.ok(!texts().some((text) => text.includes('Panel memory note')), `memory removed: ${texts().join(' | ')}`);
     const sessionPanel = panel.render({ session: { id: 'ses_abc', directory: '/work/x' } });
@@ -825,37 +863,42 @@ try {
     await flush();
     const repaintedTexts = collect(repainted).map((node) => node.textContent).filter(Boolean);
     assert.ok(repaintedTexts.some((text) => text.includes('Gui task')), `tasks still render when mergeReadiness fails: ${repaintedTexts.join(' | ')}`);
-    assert.ok(repaintedTexts.some((text) => text.includes('Unavailable')), 'the failure is shown, not a blank panel');
-    collect(sessionPanel).find((node) => node.tag === 'button' && node.textContent === 'Suggest from this chat').onclick();
+    assert.ok(repaintedTexts.some((text) => text.includes('Kullanılamıyor')), 'the failure is shown, not a blank panel');
+    collect(sessionPanel).find((node) => node.tag === 'button' && node.textContent === 'Bu sohbetten öner').onclick();
     await flush();
     assert.ok(collect(sessionPanel).some((node) => node.textContent?.includes('Use pnpm')), 'suggestion shown in panel');
-    collect(sessionPanel).find((node) => node.tag === 'button' && node.textContent === 'Accept').onclick();
+    collect(sessionPanel).find((node) => node.tag === 'button' && node.title === 'Kabul et').onclick();
     await flush();
     assert.ok(guiMemories.some((memory) => memory.text === 'Use pnpm' && memory.scope === 'global'), 'accepting saves the suggestion');
-    collect(sessionPanel).find((node) => node.tag === 'button' && node.textContent === 'Suggest features').onclick();
+    // Enter in the feature-focus input runs Öneri al (not the memory suggestion button).
+    const focusEl = collect(sessionPanel).find((node) => node.tag === 'input' && node.placeholder === 'Odak konusu (isteğe bağlı)');
+    focusEl.listeners.keydown({ key: 'Enter', preventDefault() {} });
+    await flush();
+    assert.ok(collect(sessionPanel).some((node) => node.textContent?.includes('Dark mode')), 'Enter in the focus input runs Öneri al');
+    collect(sessionPanel).find((node) => node.tag === 'button' && node.textContent === 'Öneri al').onclick();
     await flush();
     assert.ok(collect(sessionPanel).some((node) => node.textContent?.includes('Dark mode')), 'feature suggestion shown');
-    collect(sessionPanel).find((node) => node.tag === 'button' && node.textContent === 'Save').onclick();
+    collect(sessionPanel).find((node) => node.tag === 'button' && node.title === 'Kaydet').onclick();
     await flush();
     assert.ok(guiLater.some((idea) => idea.title === 'Dark mode'), 'saving moves the idea to Later');
-    const projectInputEl = collect(sessionPanel).find((node) => node.tag === 'input' && node.placeholder === 'New project name');
+    const projectInputEl = collect(sessionPanel).find((node) => node.tag === 'input' && node.placeholder === 'Yeni proje adı');
     projectInputEl.value = 'Panel Proj';
-    collect(sessionPanel).find((node) => node.tag === 'button' && node.textContent === 'Add project').onclick();
+    collect(sessionPanel).find((node) => node.tag === 'button' && node.textContent === 'Proje ekle').onclick();
     await flush();
     assert.ok(guiProjects.some((p) => p.name === 'Panel Proj'), 'panel adds a project');
     assert.ok(collect(sessionPanel).some((node) => node.textContent?.includes('Panel Proj')), 'project listed in panel');
-    const envInputEl = collect(sessionPanel).find((node) => node.tag === 'input' && node.placeholder === 'Environment');
+    const envInputEl = collect(sessionPanel).find((node) => node.tag === 'input' && node.placeholder === 'Ortam');
     envInputEl.value = 'production';
-    collect(sessionPanel).find((node) => node.tag === 'input' && node.placeholder === 'Ref (optional)').value = 'v9';
-    collect(sessionPanel).find((node) => node.tag === 'button' && node.textContent === 'Record deployment').onclick();
+    collect(sessionPanel).find((node) => node.tag === 'input' && node.placeholder === 'Dal, sürüm ya da etiket (isteğe bağlı)').value = 'v9';
+    collect(sessionPanel).find((node) => node.tag === 'button' && node.textContent === 'Dağıtım kaydet').onclick();
     await flush();
     assert.ok(guiDeployments.some((d) => d.environment === 'production' && d.ref === 'v9'), 'panel records a deployment');
     assert.ok(collect(sessionPanel).some((node) => node.textContent?.includes('staging')), 'deployments listed for the matched project');
     const settingsElement = contributions[3].item.render({});
     await flush();
     const settingsTexts = collect(settingsElement).map((node) => node.textContent).filter(Boolean);
-    assert.ok(settingsTexts.some((text) => text.includes(`Tasks: ${guiTasks.length}`)), `settings status is shown: ${settingsTexts.join(' | ')}`);
-    collect(settingsElement).find((node) => node.tag === 'button' && node.textContent === 'Prepare issue report').onclick();
+    assert.ok(settingsTexts.some((text) => text.includes(`Görevler: ${guiTasks.length}`)), `settings status is shown: ${settingsTexts.join(' | ')}`);
+    collect(settingsElement).find((node) => node.tag === 'button' && node.textContent === 'Sorun bildirimi hazırla').onclick();
     await flush();
     assert.ok(collect(settingsElement).some((node) => node.textContent?.includes('# Composer Plus issue (bug)')), 'issue report is prepared in settings');
     const menuItem = contributions[1].item();
@@ -863,18 +906,21 @@ try {
     menuItem.run();
     assert.deepEqual(layoutOpened, [[`${PLUGIN_ID}:main`, 'ses_abc']]);
 
-    // Assistant tab: sends to a lazily created native session; its menu entry opens the tab.
-    const assistantElement = panel.render({ tab: { id: 'assistant' } });
-    const assistantTexts = collect(assistantElement).map((node) => node.textContent).filter(Boolean);
-    assert.ok(assistantTexts.includes('Assistant (Damon)'), `assistant tab is shown: ${assistantTexts.join(' | ')}`);
-    const askInput = collect(assistantElement).find((node) => node.tag === 'input');
-    askInput.value = 'hello damon';
-    collect(assistantElement).find((node) => node.tag === 'button' && node.textContent === 'Send').onclick();
+    // The panel header's assistant icon opens the same native assistant chat as the menu entry.
+    collect(element).find((node) => node.tag === 'button' && node.title === 'Asistanım').onclick();
     await flush();
-    assert.deepEqual(prompted.at(-1), { sessionID: 'ses_assistant', text: 'hello damon' });
+    assert.deepEqual(assistantRegistered, ['ses_assistant']);
+    assert.deepEqual(tabOpens, [{ args: { server: 'srv1', id: 'ses_assistant' }, opts: { focus: true } }]);
+
+    // Assistant menu entry: reuses the native assistant session and opens it focused again.
     const assistantMenuItem = contributions[2].item();
     assistantMenuItem.run();
-    assert.deepEqual(layoutOpened.at(-1), [`${PLUGIN_ID}:assistant`, 'ses_abc']);
+    await flush();
+    assert.deepEqual(assistantRegistered, ['ses_assistant']);
+    assert.deepEqual(tabOpens, [
+      { args: { server: 'srv1', id: 'ses_assistant' }, opts: { focus: true } },
+      { args: { server: 'srv1', id: 'ses_assistant' }, opts: { focus: true } },
+    ]);
   } finally {
     Module._load = originalLoad;
     globalThis.document = previousDocument;

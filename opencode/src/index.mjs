@@ -230,8 +230,9 @@ const ATTENTION_ITEM = {
     status: { type: 'string' },
     reason: { type: 'string' },
     since: { type: 'number' },
+    createdAt: { type: 'number' },
   },
-  required: ['taskId', 'title', 'status', 'reason', 'since'],
+  required: ['taskId', 'title', 'status', 'reason', 'since', 'createdAt'],
   additionalProperties: false,
 };
 const MEMORY_ITEM = {
@@ -534,8 +535,10 @@ export const PDOS_RPC = {
           rev: { type: 'number' },
           attention: { type: 'array', items: ATTENTION_ITEM },
           ready: { type: 'array', items: ATTENTION_ITEM },
+          running: { type: 'array', items: ATTENTION_ITEM },
+          doneToday: { type: 'array', items: ATTENTION_ITEM },
         },
-        required: ['rev', 'attention', 'ready'],
+        required: ['rev', 'attention', 'ready', 'running', 'doneToday'],
         additionalProperties: false,
       },
     },
@@ -1032,6 +1035,11 @@ export default {
     const assertPermission = ctx?.permission?.assert?.bind(ctx.permission);
     const ask = async (context, action, resources) => {
       if (assertPermission === undefined) return; // an older OpenCode: its own tool gate still applies
+      // RPC handlers from the GUI client carry no sessionID (the documented RPC context is
+      // signal/error only); permission.assert would fail schema validation on a missing
+      // Session.ID - and a GUI-originated call is already the user's own action in their UI.
+      // Tool calls always carry a session and keep the full assert.
+      if (typeof context?.sessionID !== 'string' || !context.sessionID.startsWith('ses_')) return;
       await assertPermission({
         sessionID: context?.sessionID,
         agent: context?.agent,
@@ -2498,7 +2506,7 @@ export default {
           today: async () => {
             const state = requireStore().state;
             const queue = attentionQueue(state, Date.now());
-            return { rev: state.rev, attention: queue.attention, ready: queue.ready };
+            return { rev: state.rev, attention: queue.attention, ready: queue.ready, running: queue.running, doneToday: queue.doneToday };
           },
           deploymentRun: async (input, context) => runDeployment(input, context),
           deploymentsList: async (input) => {

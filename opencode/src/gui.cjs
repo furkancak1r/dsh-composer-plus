@@ -1,6 +1,8 @@
 // GUI part of Composer Plus / PDOS for OpenCode Desktop: a side panel with the PDOS tasks
-// (create, detail, transitions, verification) and the idea inbox, plus the + menu entry that
-// opens it. Prebuilt CommonJS by design: the host evaluates this one file in every window
+// (create, detail, transitions, verification), ideas, memory, plans, projects, changes and
+// deployments, plus the + menu entries that open it and the assistant chat session. The
+// assistant is a real native session opened in the main area (like dsh's Damon chat), not a
+// panel tab. Prebuilt CommonJS by design: the host evaluates this one file in every window
 // (setup) and in the main process (main), and `@opencode/plugin/gui` is provided by the host
 // at runtime, so no bundler or GUI framework dependency is needed in this repo. Render
 // returns plain DOM elements; the host mounts JSX.Element values the same way. Everything
@@ -82,8 +84,9 @@ const ATTENTION_ITEM = {
     status: { type: 'string' },
     reason: { type: 'string' },
     since: { type: 'number' },
+    createdAt: { type: 'number' },
   },
-  required: ['taskId', 'title', 'status', 'reason', 'since'],
+  required: ['taskId', 'title', 'status', 'reason', 'since', 'createdAt'],
   additionalProperties: false,
 };
 const MEMORY_ITEM = {
@@ -382,8 +385,10 @@ const PDOS_RPC = {
           rev: { type: 'number' },
           attention: { type: 'array', items: ATTENTION_ITEM },
           ready: { type: 'array', items: ATTENTION_ITEM },
+          running: { type: 'array', items: ATTENTION_ITEM },
+          doneToday: { type: 'array', items: ATTENTION_ITEM },
         },
-        required: ['rev', 'attention', 'ready'],
+        required: ['rev', 'attention', 'ready', 'running', 'doneToday'],
         additionalProperties: false,
       },
     },
@@ -889,84 +894,288 @@ function el(tag, text) {
   return node;
 }
 
+
+// Clickable affordance: host CSS resets bare <button>s to plain text, so every button and
+// input the panel creates gets explicit chrome (border, padding, radius, pointer cursor).
+function btn(label) {
+  const node = el('button', label);
+  node.setAttribute?.('type', 'button');
+  node.style.padding = '4px 10px';
+  node.style.margin = '2px 0';
+  node.style.borderRadius = '6px';
+  node.style.border = '1px solid rgba(127,127,127,0.45)';
+  node.style.background = 'transparent';
+  node.style.color = 'inherit';
+  node.style.cursor = 'pointer';
+  node.style.whiteSpace = 'nowrap';
+  node.style.flex = 'none';
+  node.style.lineHeight = '1.4';
+  node.onmouseenter = () => {
+    node._hoverBg = node.style.background;
+    node.style.background = 'rgba(127,127,127,0.18)';
+  };
+  node.onmouseleave = () => { node.style.background = node._hoverBg ?? 'transparent'; };
+  node.onfocus = () => { node.style.outline = '1px solid rgba(127,127,127,0.85)'; };
+  node.onblur = () => { node.style.outline = ''; };
+  return node;
+}
+
+// Enter in an input triggers its paired button (the panel has no form element).
+function wireEnter(input, button) {
+  if (typeof input?.addEventListener !== 'function') return;
+  input.addEventListener('keydown', (event) => {
+    if (event?.key === 'Enter') {
+      event.preventDefault?.();
+      button?.onclick?.();
+    }
+  });
+}
+
+// Icon-only action button (symbol text + tooltip/aria-label for clarity).
+function iconBtn(symbol, label) {
+  const node = btn(symbol);
+  node.title = label;
+  node.setAttribute?.('aria-label', label);
+  node.style.minWidth = '34px';
+  node.style.flex = 'none';
+  node.style.lineHeight = '1';
+  return node;
+}
+
+function inp(placeholder) {
+  const node = el('input');
+  if (placeholder) {
+    node.placeholder = placeholder;
+    node.setAttribute?.('aria-label', placeholder);
+  }
+  node.style.padding = '5px 8px';
+  node.style.margin = '2px 4px 2px 0';
+  node.style.borderRadius = '6px';
+  node.style.border = '1px solid rgba(127,127,127,0.45)';
+  node.style.background = 'transparent';
+  node.style.color = 'inherit';
+  node.style.flex = '1';
+  node.style.minWidth = '0';
+  return node;
+}
+
 function clear(node) {
   if (typeof node.replaceChildren === 'function') node.replaceChildren();
   else node.textContent = '';
+}
+
+const STATUS_TR = {
+  IDEA: 'Fikir', BACKLOG: 'Bekliyor', READY: 'Hazır', PLANNING: 'Planlanıyor',
+  WAITING_DEPENDENCY: 'Bağımlılık bekliyor', WAITING_RESOURCE: 'Kaynak bekliyor',
+  RUNNING: 'Çalışıyor', PAUSED: 'Duraklatıldı', WAITING_USER: 'Sizden yanıt bekliyor',
+  WAITING_APPROVAL: 'Onay bekliyor', BLOCKED: 'Tıkandı', VERIFYING: 'Doğrulanıyor',
+  NEEDS_REVISION: 'Düzeltme gerekli', COMPLETED: 'Tamamlandı', FAILED: 'Başarısız',
+  CANCELLED: 'İptal edildi', ARCHIVED: 'Arşivlendi',
+};
+const statusTr = (status) => STATUS_TR[status] ?? status;
+const TRIAGE_TR = { NEW: 'Yeni', ACCEPTED: 'Kabul et', DEFERRED: 'Ertele', ARCHIVED: 'Arşivle' };
+const DEPLOY_TR = { PENDING: 'Bekliyor', ACTIVE: 'Aktif', SUCCEEDED: 'Başarılı', FAILED: 'Başarısız', CANCELLED: 'İptal edildi' };
+const SCOPE_TR = { global: 'genel', project: 'proje', chat: 'sohbet' };
+
+function sectionHeading(text, icon) {
+  const node = el('div', icon ? `${icon} ${text}` : text);
+  node.setAttribute?.('role', 'heading');
+  node.setAttribute?.('aria-level', '2');
+  node.style.fontWeight = '600';
+  node.style.fontSize = '13px';
+  node.style.marginTop = '16px';
+  node.style.marginBottom = '6px';
+  return node;
+}
+
+// Muted empty-state line (like dsh's .cpd-empty).
+function emptyLine(text) {
+  const node = el('div', text);
+  node.style.marginTop = '8px';
+  node.style.fontSize = '12px';
+  node.style.opacity = '0.75';
+  return node;
+}
+
+// The assistant session id, created lazily on first open and reused afterwards.
+let assistantSessionID = null;
+
+// Open the assistant as a real chat session in the main area (like dsh's Damon chat):
+// create it once, register it server-side (assistantFree gate), then focus its shell tab.
+async function openAssistantChat(ctx) {
+  if (!assistantSessionID) {
+    const created = await ctx.client.session.create({ title: 'Asistanım' });
+    assistantSessionID = created?.id ?? created?.sessionID ?? null;
+    if (assistantSessionID) {
+      try { await ctx.client.rpc(PDOS_RPC).assistantRegister({ sessionId: assistantSessionID }); } catch { /* registration is best-effort */ }
+    }
+  }
+  if (!assistantSessionID) throw new Error('Asistan oturumu oluşturulamadı');
+  const server = ctx.sessions?.current?.()?.server?.id ?? ctx.sessions?.list?.()?.[0]?.server?.id;
+  if (typeof ctx.tabs?.open === 'function' && server) {
+    ctx.tabs.open({ server: String(server), id: assistantSessionID }, { focus: true });
+    return;
+  }
+  try { ctx.toast?.show?.({ message: 'Asistan oturumu hazır: sohbet listesinden açabilirsiniz.', variant: 'info' }); } catch { /* best-effort */ }
 }
 
 function renderPanel(ctx, props) {
   const rpc = () => ctx.client.rpc(PDOS_RPC);
   const root = el('div');
   root.style.padding = '12px';
+  root.style.height = '100%';
+  root.style.overflowY = 'auto';
+  root.style.boxSizing = 'border-box';
 
-  const heading = el('div', 'PDOS tasks');
-  heading.style.fontWeight = '600';
-  heading.style.marginBottom = '8px';
-  root.appendChild(heading);
+  const headingRow = el('div');
+  headingRow.style.display = 'flex';
+  headingRow.style.alignItems = 'center';
+  headingRow.style.gap = '8px';
+  const mainHeading = sectionHeading('Görevlerim', '☰');
+  mainHeading.style.marginTop = '0';
+  mainHeading.style.marginBottom = '0';
+  mainHeading.style.fontSize = '15px';
+  headingRow.appendChild(mainHeading);
+  const assistantButton = iconBtn('💬', 'Asistanım');
+  assistantButton.style.marginLeft = 'auto';
+  assistantButton.onclick = () => { void openAssistantChat(ctx).catch((error) => showError(error)); };
+  headingRow.appendChild(assistantButton);
+  root.appendChild(headingRow);
 
   const errorLine = el('div', '');
   errorLine.style.color = 'red';
+  errorLine.setAttribute?.('role', 'alert');
   root.appendChild(errorLine);
+  const taskTogglers = new Map();
 
-  const todayHeading = el('div', 'Today');
-  todayHeading.style.fontWeight = '600';
-  todayHeading.style.marginTop = '12px';
-  root.appendChild(todayHeading);
+  // Internal tabs: one host panel tab, segmented nav inside it. switching only toggles the
+  // wrapper display, so every section keeps its data and refresh() fills all of them anyway.
+  const tabPanels = {
+    today: el('div'),
+    tasks: el('div'),
+    ideas: el('div'),
+    projects: el('div'),
+    suggestions: el('div'),
+  };
+  for (const [key, panel] of Object.entries(tabPanels)) {
+    panel.tabId = key;
+    panel.setAttribute?.('data-tab', key);
+  }
+  const nav = el('div');
+  nav.style.display = 'flex';
+  nav.style.flexWrap = 'wrap';
+  nav.style.gap = '4px';
+  nav.style.marginTop = '10px';
+  const navButtons = new Map();
+  for (const tab of [
+    { id: 'today', label: '◉ Bugün' },
+    { id: 'tasks', label: '☑ Görevler' },
+    { id: 'ideas', label: '★ Fikirler' },
+    { id: 'projects', label: '⌂ Projeler' },
+    { id: 'suggestions', label: '✦ Öneriler' },
+  ]) {
+    const button = btn(tab.label);
+    button.title = tab.label;
+    button.onclick = () => switchTab(tab.id);
+    navButtons.set(tab.id, button);
+    nav.appendChild(button);
+  }
+  root.appendChild(nav);
+  for (const panel of Object.values(tabPanels)) root.appendChild(panel);
+
+  function switchTab(id) {
+    for (const [key, panel] of Object.entries(tabPanels)) {
+      panel.style.display = key === id ? '' : 'none';
+    }
+    for (const [key, button] of navButtons) {
+      const active = key === id;
+      button.style.fontWeight = active ? '600' : '400';
+      button.style.background = active ? 'rgba(127,127,127,0.22)' : 'transparent';
+      button.style.borderColor = active ? 'rgba(127,127,127,0.9)' : 'rgba(127,127,127,0.45)';
+      button.setAttribute?.('aria-pressed', active ? 'true' : 'false');
+    }
+  }
+  switchTab('today');
+
+  const todayCard = el('div');
+  todayCard.style.border = '1px solid rgba(127,127,127,0.35)';
+  todayCard.style.borderRadius = '10px';
+  todayCard.style.padding = '10px 12px';
+  todayCard.style.marginTop = '12px';
+  todayCard.style.fontSize = '13px';
+  const todayHead = el('div');
+  todayHead.style.display = 'flex';
+  todayHead.style.alignItems = 'center';
+  todayHead.style.gap = '10px';
+  const todayTitle = el('span', '◉ Bugün');
+  todayTitle.style.fontWeight = '600';
+  todayHead.appendChild(todayTitle);
+  const todayCounts = el('span', '');
+  todayCounts.setAttribute?.('role', 'status');
+  todayCounts.style.opacity = '0.75';
+  todayCounts.style.fontSize = '12px';
+  todayHead.appendChild(todayCounts);
+  const refreshButton = iconBtn('⟳', 'Yenile');
+  refreshButton.style.marginLeft = 'auto';
+  todayHead.appendChild(refreshButton);
+  todayCard.appendChild(todayHead);
   const todayBox = el('div');
-  root.appendChild(todayBox);
+  todayCard.appendChild(todayBox);
+  tabPanels.today.appendChild(todayCard);
 
   const newTaskRow = el('div');
-  const taskInput = el('input');
-  taskInput.placeholder = 'New task title';
+  newTaskRow.style.display = 'flex';
+  newTaskRow.style.alignItems = 'center';
+  newTaskRow.style.gap = '4px';
+  const taskInput = inp('Yeni görev başlığı');
   newTaskRow.appendChild(taskInput);
-  const taskButton = el('button', 'Add task');
+  const taskButton = btn('Görev ekle');
   newTaskRow.appendChild(taskButton);
-  root.appendChild(newTaskRow);
+  newTaskRow.style.marginTop = '10px';
+  tabPanels.tasks.appendChild(newTaskRow);
 
   const tasksBox = el('div');
-  root.appendChild(tasksBox);
+  tabPanels.tasks.appendChild(tasksBox);
 
-  const ideasHeading = el('div', 'Ideas');
-  ideasHeading.style.fontWeight = '600';
-  ideasHeading.style.marginTop = '16px';
-  root.appendChild(ideasHeading);
+  tabPanels.ideas.appendChild(sectionHeading('Fikirler', '★'));
 
   const newIdeaRow = el('div');
-  const ideaInput = el('input');
-  ideaInput.placeholder = 'New idea';
+  newIdeaRow.style.display = 'flex';
+  newIdeaRow.style.alignItems = 'center';
+  newIdeaRow.style.gap = '4px';
+  const ideaInput = inp('Yeni fikir');
   newIdeaRow.appendChild(ideaInput);
-  const ideaButton = el('button', 'Add idea');
+  const ideaButton = btn('Fikir ekle');
   newIdeaRow.appendChild(ideaButton);
-  root.appendChild(newIdeaRow);
+  tabPanels.ideas.appendChild(newIdeaRow);
 
   const ideasBox = el('div');
-  root.appendChild(ideasBox);
+  tabPanels.ideas.appendChild(ideasBox);
 
-  const memoryHeading = el('div', 'Memory');
-  memoryHeading.style.fontWeight = '600';
-  memoryHeading.style.marginTop = '16px';
-  root.appendChild(memoryHeading);
+  tabPanels.ideas.appendChild(sectionHeading('Bellek', '✎'));
 
   const newMemoryRow = el('div');
-  const memoryInput = el('input');
-  memoryInput.placeholder = 'New memory (global)';
+  newMemoryRow.style.display = 'flex';
+  newMemoryRow.style.alignItems = 'center';
+  newMemoryRow.style.gap = '4px';
+  const memoryInput = inp('Yeni bellek (genel)');
   newMemoryRow.appendChild(memoryInput);
-  const memoryButton = el('button', 'Add memory');
+  const memoryButton = btn('Bellek ekle');
   newMemoryRow.appendChild(memoryButton);
-  root.appendChild(newMemoryRow);
+  tabPanels.ideas.appendChild(newMemoryRow);
 
   const memoriesBox = el('div');
-  root.appendChild(memoriesBox);
+  tabPanels.ideas.appendChild(memoriesBox);
 
-  const suggestButton = el('button', 'Suggest from this chat');
+  const suggestButton = btn('Bu sohbetten öner');
   suggestButton.style.marginTop = '8px';
-  root.appendChild(suggestButton);
+  tabPanels.ideas.appendChild(suggestButton);
   const suggestionsBox = el('div');
-  root.appendChild(suggestionsBox);
+  tabPanels.ideas.appendChild(suggestionsBox);
   suggestButton.onclick = async () => {
     const sessionID = props?.session?.id;
     if (!sessionID) {
-      showError(new Error('open a session first'));
+      showError(new Error('önce bir oturum açın'));
       return;
     }
     try {
@@ -974,20 +1183,27 @@ function renderPanel(ctx, props) {
       const { suggestions } = await rpc().memorySuggest({ sessionId: sessionID });
       clear(suggestionsBox);
       if (!suggestions?.length) {
-        suggestionsBox.appendChild(el('div', 'No memory suggestions.'));
+        suggestionsBox.appendChild(emptyLine('Bellek önerisi yok.'));
         return;
       }
       for (const suggestion of suggestions) {
         const row = el('div');
         row.style.marginTop = '8px';
-        row.appendChild(el('span', `${suggestion.text} — ${suggestion.why}`));
-        const accept = el('button', 'Accept');
+        row.style.display = 'flex';
+        row.style.alignItems = 'center';
+        row.style.gap = '8px';
+        const label = el('span', `${suggestion.text} — ${suggestion.why}`);
+        label.style.flex = '1';
+        label.style.minWidth = '0';
+        label.style.overflowWrap = 'anywhere';
+        row.appendChild(label);
+        const accept = iconBtn('✓', 'Kabul et');
         accept.onclick = () => act(async () => {
           await rpc().memoryPut({ scope: suggestion.global ? 'global' : 'project', text: suggestion.text });
           row.textContent = '';
         });
         row.appendChild(accept);
-        const reject = el('button', 'Reject');
+        const reject = iconBtn('✕', 'Reddet');
         reject.onclick = () => { row.textContent = ''; };
         row.appendChild(reject);
         suggestionsBox.appendChild(row);
@@ -997,78 +1213,68 @@ function renderPanel(ctx, props) {
     }
   };
 
-  const planHeading = el('div', 'Planned steps');
-  planHeading.style.fontWeight = '600';
-  planHeading.style.marginTop = '16px';
-  root.appendChild(planHeading);
+  tabPanels.tasks.appendChild(sectionHeading('Planlanan adımlar', '▶'));
   const planBox = el('div');
-  root.appendChild(planBox);
+  tabPanels.tasks.appendChild(planBox);
 
-  const projectsHeading = el('div', 'Projects');
-  projectsHeading.style.fontWeight = '600';
-  projectsHeading.style.marginTop = '16px';
-  root.appendChild(projectsHeading);
+  tabPanels.projects.appendChild(sectionHeading('Projeler', '⌂'));
   const projectRow = el('div');
-  const projectInput = el('input');
-  projectInput.placeholder = 'New project name';
+  projectRow.style.display = 'flex';
+  projectRow.style.alignItems = 'center';
+  projectRow.style.gap = '4px';
+  const projectInput = inp('Yeni proje adı');
   projectRow.appendChild(projectInput);
-  const projectButton = el('button', 'Add project');
+  const projectButton = btn('Proje ekle');
   projectRow.appendChild(projectButton);
-  root.appendChild(projectRow);
+  tabPanels.projects.appendChild(projectRow);
   const projectsBox = el('div');
-  root.appendChild(projectsBox);
+  tabPanels.projects.appendChild(projectsBox);
 
-  const changesHeading = el('div', 'Changes');
-  changesHeading.style.fontWeight = '600';
-  changesHeading.style.marginTop = '16px';
-  root.appendChild(changesHeading);
+  tabPanels.projects.appendChild(sectionHeading('Değişiklikler', '◆'));
   const changesBox = el('div');
-  root.appendChild(changesBox);
+  tabPanels.projects.appendChild(changesBox);
 
-  const deploymentsHeading = el('div', 'Deployments');
-  deploymentsHeading.style.fontWeight = '600';
-  deploymentsHeading.style.marginTop = '16px';
-  root.appendChild(deploymentsHeading);
+  tabPanels.projects.appendChild(sectionHeading('Dağıtımlar', '⚑'));
   const deployRow = el('div');
-  const envInput = el('input');
-  envInput.placeholder = 'Environment';
+  deployRow.style.display = 'flex';
+  deployRow.style.alignItems = 'center';
+  deployRow.style.gap = '4px';
+  const envInput = inp('Ortam');
+  envInput.style.flex = '1.3';
   deployRow.appendChild(envInput);
-  const refInput = el('input');
-  refInput.placeholder = 'Ref (optional)';
+  const refInput = inp('Dal, sürüm ya da etiket (isteğe bağlı)');
+  refInput.style.flex = '0.9';
   deployRow.appendChild(refInput);
-  const deployButton = el('button', 'Record deployment');
+  const deployButton = btn('Dağıtım kaydet');
   deployRow.appendChild(deployButton);
-  root.appendChild(deployRow);
+  tabPanels.projects.appendChild(deployRow);
   const deploymentsBox = el('div');
-  root.appendChild(deploymentsBox);
+  tabPanels.projects.appendChild(deploymentsBox);
 
-  const featureHeading = el('div', 'Feature ideas');
-  featureHeading.style.fontWeight = '600';
-  featureHeading.style.marginTop = '16px';
-  root.appendChild(featureHeading);
+  tabPanels.suggestions.appendChild(sectionHeading('Özellik fikirleri', '✦'));
   const featureRow = el('div');
-  const focusInput = el('input');
-  focusInput.placeholder = 'Focus topic (optional)';
+  featureRow.style.display = 'flex';
+  featureRow.style.alignItems = 'center';
+  featureRow.style.gap = '4px';
+  const focusInput = inp('Odak konusu (isteğe bağlı)');
   featureRow.appendChild(focusInput);
-  const featureSuggestButton = el('button', 'Suggest features');
+  const featureSuggestButton = btn('Öneri al');
   featureRow.appendChild(featureSuggestButton);
-  root.appendChild(featureRow);
+  tabPanels.suggestions.appendChild(featureRow);
   const featuresBox = el('div');
-  root.appendChild(featuresBox);
-  const laterHeading = el('div', 'Later');
-  laterHeading.style.fontWeight = '600';
-  laterHeading.style.marginTop = '12px';
-  root.appendChild(laterHeading);
+  tabPanels.suggestions.appendChild(featuresBox);
+  tabPanels.suggestions.appendChild(sectionHeading('Sonra', '▽'));
   const laterBox = el('div');
-  root.appendChild(laterBox);
+  tabPanels.suggestions.appendChild(laterBox);
 
-  const note = el('div', 'RUNNING acquires a fresh lease from the server part (generation-fenced).');
-  note.style.marginTop = '12px';
-  note.style.opacity = '0.7';
-  root.appendChild(note);
+  const leaseNote = el('div', 'Çalışan görevler korunur; süresi dolan görevler sistem tarafından kurtarılır.');
+  leaseNote.style.marginTop = '16px';
+  leaseNote.style.fontSize = '12px';
+  leaseNote.style.opacity = '0.75';
+  tabPanels.tasks.appendChild(leaseNote);
 
   const showError = (error) => {
-    errorLine.textContent = error ? `Unavailable: ${error?.message ?? error}` : '';
+    errorLine.textContent = error ? `Kullanılamıyor: ${error?.message ?? error}` : '';
   };
 
   const projectForSession = (projects) => {
@@ -1107,65 +1313,142 @@ function renderPanel(ctx, props) {
     clear(todayBox);
     const attention = today?.attention ?? [];
     const ready = today?.ready ?? [];
-    const lines = [...attention, ...ready].slice(0, 8);
-    if (lines.length === 0) {
-      todayBox.appendChild(el('div', 'Nothing needs attention.'));
+    const running = today?.running ?? [];
+    const doneToday = today?.doneToday ?? [];
+    const runningCount = running.length + attention.filter((item) => item.status === 'VERIFYING').length;
+    todayCounts.textContent = `${attention.length} sizi bekliyor · ${runningCount} çalışıyor`;
+    const groups = [
+      { label: 'Sizi bekliyor', icon: '●', items: attention },
+      { label: 'Hazır', icon: '▶', items: ready },
+      { label: 'Çalışıyor', icon: '◐', items: running },
+      { label: 'Bugün bitti', icon: '✓', items: doneToday },
+    ];
+    if (!groups.some((group) => group.items.length)) {
+      todayBox.appendChild(emptyLine('Sizi bekleyen bir şey yok.'));
       return;
     }
-    for (const item of lines) todayBox.appendChild(el('div', `${item.title} — ${item.status}`));
+    for (const group of groups) {
+      if (!group.items.length) continue;
+      const groupTitle = el('div', `${group.icon} ${group.label}`);
+      groupTitle.style.marginTop = '10px';
+      groupTitle.style.marginBottom = '4px';
+      groupTitle.style.fontSize = '11px';
+      groupTitle.style.fontWeight = '600';
+      groupTitle.style.letterSpacing = '0.04em';
+      groupTitle.style.opacity = '0.75';
+      todayBox.appendChild(groupTitle);
+      for (const item of group.items) {
+        const row = btn('');
+        row.style.display = 'flex';
+        row.style.width = '100%';
+        row.style.alignItems = 'center';
+        row.style.gap = '8px';
+        row.style.margin = '2px 0';
+        row.style.border = 'none';
+        row.style.padding = '5px 8px';
+        row.style.textAlign = 'left';
+        row.style.boxSizing = 'border-box';
+        const title = el('span', item.title);
+        title.style.flex = '1';
+        title.style.minWidth = '0';
+        title.style.overflow = 'hidden';
+        title.style.textOverflow = 'ellipsis';
+        title.style.whiteSpace = 'nowrap';
+        row.appendChild(title);
+        const chip = el('span', statusTr(item.status));
+        chip.style.flex = 'none';
+        chip.style.fontSize = '11px';
+        chip.style.padding = '1px 6px';
+        chip.style.border = '1px solid rgba(127,127,127,0.45)';
+        chip.style.borderRadius = '999px';
+        chip.style.opacity = '0.85';
+        row.appendChild(chip);
+        row.title = `${item.title} — ${statusTr(item.status)}`;
+        row.onclick = () => { switchTab('tasks'); taskTogglers.get(item.taskId)?.(); };
+        todayBox.appendChild(row);
+      }
+    }
   }
 
   function renderTasks(tasks) {
     clear(tasksBox);
+    taskTogglers.clear();
     if (tasks.length === 0) {
-      tasksBox.appendChild(el('div', 'No tasks yet.'));
+      tasksBox.appendChild(emptyLine('Henüz görev yok.'));
       return;
     }
     for (const task of tasks) {
       const row = el('div');
       row.style.marginTop = '10px';
-      const titleButton = el('button', task.title);
+      row.style.border = '1px solid rgba(127,127,127,0.35)';
+      row.style.borderRadius = '10px';
+      row.style.padding = '8px 10px';
+      const titleButton = btn(task.title);
       titleButton.style.fontWeight = '600';
-      row.appendChild(titleButton);
-      row.appendChild(el('span', ` — ${task.status}`));
+      titleButton.style.border = 'none';
+      titleButton.style.padding = '2px 4px';
+      titleButton.style.textAlign = 'left';
+      titleButton.style.flex = '1';
+      titleButton.style.minWidth = '0';
+      titleButton.style.whiteSpace = 'normal';
+      titleButton.style.overflowWrap = 'anywhere';
+      titleButton.title = 'Ayrıntıyı göster/gizle';
+      const headerRow = el('div');
+      headerRow.style.display = 'flex';
+      headerRow.style.alignItems = 'center';
+      headerRow.style.gap = '4px';
+      headerRow.style.flexWrap = 'wrap';
+      headerRow.appendChild(titleButton);
+      headerRow.appendChild(el('span', ` — ${statusTr(task.status)}`));
+      const actionsRow = el('div');
+      actionsRow.style.marginLeft = 'auto';
+      actionsRow.style.display = 'flex';
+      actionsRow.style.flexWrap = 'wrap';
+      headerRow.appendChild(actionsRow);
+      row.appendChild(headerRow);
       const detail = el('div', '');
+      detail.style.marginTop = '6px';
+      detail.style.overflowWrap = 'anywhere';
       titleButton.onclick = async () => {
         if (detail.textContent) {
           detail.textContent = '';
+          titleButton.setAttribute?.('aria-expanded', 'false');
           return;
         }
         try {
           showError(null);
           const { task: full } = await rpc().get({ taskId: task.id });
           const lines = [
-            full.description || '(no description)',
-            `Priority ${full.priority} · Verification ${full.verificationResult ?? 'none'}`,
-            full.acceptance?.length ? `Acceptance: ${full.acceptance.join('; ')}` : 'Acceptance: none',
-            full.sessions?.length ? `Sessions: ${full.sessions.join(', ')}` : 'Sessions: none',
+            full.description || '(açıklama yok)',
+            `Öncelik ${full.priority} · Doğrulama ${full.verificationResult ?? 'yok'}`,
+            full.acceptance?.length ? `Kabul ölçütleri: ${full.acceptance.join('; ')}` : 'Kabul ölçütü yok',
+            full.sessions?.length ? `Oturumlar: ${full.sessions.join(', ')}` : 'Oturum yok',
             full.id,
           ];
           detail.textContent = lines.join('\n');
           detail.style.whiteSpace = 'pre-line';
+          titleButton.setAttribute?.('aria-expanded', 'true');
         } catch (error) {
           showError(error);
         }
       };
+      taskTogglers.set(task.id, titleButton.onclick);
       row.appendChild(detail);
       const actions = [...(ACTIONS[task.status] ?? [])];
       if (task.status === 'VERIFYING' && task.verificationResult === 'PASS') actions.push('COMPLETED');
       for (const to of actions) {
-        const button = el('button', to);
+        const button = btn(statusTr(to));
         button.onclick = () => act(() => rpc().transition({ taskId: task.id, to }));
-        row.appendChild(button);
+        actionsRow.appendChild(button);
       }
       if (VERIFIABLE.includes(task.status)) {
-        const verifyButton = el('button', 'Verify PASS');
+        const verifyButton = btn('Doğrula');
         verifyButton.onclick = () => act(() => rpc().verify({
           taskId: task.id,
           result: 'PASS',
           checks: [{ name: 'panel check', result: 'PASS' }],
         }));
-        row.appendChild(verifyButton);
+        actionsRow.appendChild(verifyButton);
       }
       tasksBox.appendChild(row);
     }
@@ -1174,16 +1457,24 @@ function renderPanel(ctx, props) {
   function renderIdeas(ideas) {
     clear(ideasBox);
     if (ideas.length === 0) {
-      ideasBox.appendChild(el('div', 'No ideas yet.'));
+      ideasBox.appendChild(emptyLine('Henüz fikir yok.'));
       return;
     }
     for (const idea of ideas) {
       const row = el('div');
       row.style.marginTop = '8px';
-      row.appendChild(el('span', `${idea.text} — ${idea.triage}`));
+      row.style.display = 'flex';
+      row.style.alignItems = 'center';
+      row.style.gap = '8px';
+      row.style.flexWrap = 'nowrap';
+      const label = el('span', `${idea.text} — ${TRIAGE_TR[idea.triage] ?? idea.triage}`);
+      label.style.flex = '1';
+      label.style.minWidth = '0';
+      label.style.overflowWrap = 'anywhere';
+      row.appendChild(label);
       if (idea.triage === 'NEW') {
         for (const triage of ['ACCEPTED', 'DEFERRED', 'ARCHIVED']) {
-          const button = el('button', triage);
+          const button = btn(TRIAGE_TR[triage] ?? triage);
           button.onclick = () => act(() => rpc().ideaTriage({ ideaId: idea.id, triage }));
           row.appendChild(button);
         }
@@ -1196,17 +1487,20 @@ function renderPanel(ctx, props) {
     clear(planBox);
     const sessionID = props?.session?.id;
     if (!sessionID) {
-      planBox.appendChild(el('div', 'Open a session to see its planned steps.'));
+      planBox.appendChild(emptyLine('Planlanan adımları görmek için bir oturum açın.'));
       return;
     }
     try {
       const { steps } = await rpc().planGet({ sessionId: sessionID });
       if (!steps?.length) {
-        planBox.appendChild(el('div', 'No planned steps for this session.'));
+        planBox.appendChild(emptyLine('Bu oturum için planlanmış adım yok.'));
         return;
       }
       for (const step of steps) {
-        planBox.appendChild(el('div', `- [ ] ${step.id} (after ${step.after}, when ${step.when}): ${step.tool} ${JSON.stringify(step.arguments)}`));
+        const line = el('div', `- [ ] ${step.id} (sonra ${step.after} · koşul ${step.when}): ${step.tool} ${JSON.stringify(step.arguments)}`);
+        line.style.marginTop = '4px';
+        line.style.overflowWrap = 'anywhere';
+        planBox.appendChild(line);
       }
     } catch (error) {
       showError(error);
@@ -1216,11 +1510,11 @@ function renderPanel(ctx, props) {
   function renderChanges(report) {
     clear(changesBox);
     if (!report?.available) {
-      changesBox.appendChild(el('div', `Git: ${report?.reason ?? 'unavailable'}`));
+      changesBox.appendChild(emptyLine(`Git: ${report?.reason ?? 'kullanılamıyor'}`));
       return;
     }
-    const aheadBehind = [report.ahead ? `ahead ${report.ahead}` : '', report.behind ? `behind ${report.behind}` : ''].filter(Boolean).join(', ');
-    changesBox.appendChild(el('div', `${report.branch ?? '(detached)'} · ${report.changedFiles} changed file(s)${aheadBehind ? ` · ${aheadBehind}` : ''}`));
+    const aheadBehind = [report.ahead ? `${report.ahead} ileride` : '', report.behind ? `${report.behind} geride` : ''].filter(Boolean).join(', ');
+    changesBox.appendChild(el('div', `${report.branch ?? '(ayrık HEAD)'} · ${report.changedFiles} değişen dosya${aheadBehind ? ` · ${aheadBehind}` : ''}`));
     for (const file of report.files ?? []) changesBox.appendChild(el('div', file));
     if (report.lastCommit) changesBox.appendChild(el('div', report.lastCommit));
   }
@@ -1229,26 +1523,26 @@ function renderPanel(ctx, props) {
     clear(deploymentsBox);
     const project = projectForSession(projects);
     if (!project) {
-      deploymentsBox.appendChild(el('div', 'No project matches this directory.'));
+      deploymentsBox.appendChild(emptyLine('Bu dizinle eşleşen proje yok.'));
       return;
     }
     const own = deployments.filter((entry) => entry.projectId === project.id);
     if (!own.length) {
-      deploymentsBox.appendChild(el('div', 'No deployments recorded.'));
+      deploymentsBox.appendChild(emptyLine('Kayıtlı dağıtım yok.'));
       return;
     }
     for (const entry of own) {
-      deploymentsBox.appendChild(el('div', `${entry.environment} · ${entry.status}${entry.ref ? ` · ${entry.ref}` : ''}`));
+      deploymentsBox.appendChild(el('div', `${entry.environment} · ${DEPLOY_TR[entry.status] ?? entry.status}${entry.ref ? ` · ${entry.ref}` : ''}`));
     }
   }
 
   deployButton.onclick = () => {
     const environment = String(envInput.value ?? '').trim();
-    if (!environment) return;
+    if (!environment) { envInput.focus?.(); return; }
     act(async () => {
       const { projects } = await rpc().projectsList({});
       const project = projectForSession(projects ?? []);
-      if (!project) throw new Error('no project matches this directory - add one above');
+      if (!project) throw new Error('bu dizinle eşleşen proje yok - yukarıdan ekleyin');
       const ref = String(refInput.value ?? '').trim();
       await rpc().deploymentUpsert({ projectId: project.id, environment, ...(ref ? { ref } : {}) });
       envInput.value = '';
@@ -1261,17 +1555,17 @@ function renderPanel(ctx, props) {
   function renderProjects(projects) {
     clear(projectsBox);
     if (!projects.length) {
-      projectsBox.appendChild(el('div', 'No projects yet.'));
+      projectsBox.appendChild(emptyLine('Henüz proje yok.'));
       return;
     }
     for (const project of projects) {
-      projectsBox.appendChild(el('div', `${project.name} — ${project.status} · autonomy ${project.autonomy}`));
+      projectsBox.appendChild(el('div', `${project.name} — ${statusTr(project.status)} · otomatik başlatma: ${project.autonomy >= 3 ? 'açık' : 'kapalı'}`));
     }
   }
 
   projectButton.onclick = () => {
     const name = String(projectInput.value ?? '').trim();
-    if (!name) return;
+    if (!name) { projectInput.focus?.(); return; }
     const directory = props?.session?.directory;
     act(async () => {
       await rpc().projectUpsert({ name, ...(directory ? { roots: [directory] } : {}) });
@@ -1284,14 +1578,21 @@ function renderPanel(ctx, props) {
   function renderMemories(memories) {
     clear(memoriesBox);
     if (memories.length === 0) {
-      memoriesBox.appendChild(el('div', 'No memories yet.'));
+      memoriesBox.appendChild(emptyLine('Henüz bellek yok.'));
       return;
     }
     for (const memory of memories) {
       const row = el('div');
       row.style.marginTop = '8px';
-      row.appendChild(el('span', `${memory.text} — ${memory.scope}`));
-      const button = el('button', 'Delete');
+      row.style.display = 'flex';
+      row.style.alignItems = 'center';
+      row.style.gap = '8px';
+      const label = el('span', `${memory.text} — ${SCOPE_TR[memory.scope] ?? memory.scope}`);
+      label.style.flex = '1';
+      label.style.minWidth = '0';
+      label.style.overflowWrap = 'anywhere';
+      row.appendChild(label);
+      const button = iconBtn('✕', 'Sil');
       button.onclick = () => act(() => rpc().memoryRemove({ memoryId: memory.id }));
       row.appendChild(button);
       memoriesBox.appendChild(row);
@@ -1301,7 +1602,7 @@ function renderPanel(ctx, props) {
   const startIdea = async (idea, plan) => {
     const created = await ctx.client.session.create({ title: plan ? `Plan: ${idea.title}` : idea.title });
     const sessionID = created?.id ?? created?.sessionID;
-    if (!sessionID) throw new Error('the new session could not be created');
+    if (!sessionID) throw new Error('yeni oturum oluşturulamadı');
     await ctx.client.session.prompt({
       sessionID,
       text: plan
@@ -1314,26 +1615,34 @@ function renderPanel(ctx, props) {
     clear(laterBox);
     const directory = props?.session?.directory;
     if (!directory) {
-      laterBox.appendChild(el('div', 'Open a session to see its later ideas.'));
+      laterBox.appendChild(emptyLine('Sonraki fikirleri görmek için bir oturum açın.'));
       return;
     }
     try {
       const { ideas } = await rpc().featureLaterGet({ directory });
       if (!ideas?.length) {
-        laterBox.appendChild(el('div', 'No saved ideas.'));
+        laterBox.appendChild(emptyLine('Kayıtlı fikir yok.'));
         return;
       }
       for (const idea of ideas) {
         const row = el('div');
         row.style.marginTop = '8px';
-        row.appendChild(el('span', `${idea.title} — ${idea.why}`));
-        const planButton = el('button', 'Plan');
+        row.style.display = 'flex';
+        row.style.alignItems = 'center';
+        row.style.gap = '8px';
+        row.style.flexWrap = 'nowrap';
+        const label = el('span', `${idea.title} — ${idea.why}`);
+        label.style.flex = '1';
+        label.style.minWidth = '0';
+        label.style.overflowWrap = 'anywhere';
+        row.appendChild(label);
+        const planButton = iconBtn('✎', 'Planla');
         planButton.onclick = () => act(async () => { await startIdea(idea, true); await rpc().featureLaterRemove({ directory, title: idea.title }); await renderLater(); });
         row.appendChild(planButton);
-        const buildButton = el('button', 'Build');
+        const buildButton = iconBtn('▶', 'Yap');
         buildButton.onclick = () => act(async () => { await startIdea(idea, false); await rpc().featureLaterRemove({ directory, title: idea.title }); await renderLater(); });
         row.appendChild(buildButton);
-        const removeButton = el('button', 'Remove');
+        const removeButton = iconBtn('✕', 'Kaldır');
         removeButton.onclick = () => act(async () => { await rpc().featureLaterRemove({ directory, title: idea.title }); await renderLater(); });
         row.appendChild(removeButton);
         laterBox.appendChild(row);
@@ -1347,7 +1656,7 @@ function renderPanel(ctx, props) {
     const sessionID = props?.session?.id;
     const directory = props?.session?.directory;
     if (!sessionID || !directory) {
-      showError(new Error('open a session first'));
+      showError(new Error('önce bir oturum açın'));
       return;
     }
     try {
@@ -1356,23 +1665,31 @@ function renderPanel(ctx, props) {
       const focus = String(focusInput.value ?? '').trim();
       const { features } = await rpc().featureIdeas({ sessionId: sessionID, directory, ...(focus ? { focus } : {}) });
       if (!features?.length) {
-        featuresBox.appendChild(el('div', 'No feature suggestions right now.'));
+        featuresBox.appendChild(emptyLine('Şu an öneri yok.'));
         return;
       }
       for (const idea of features) {
         const row = el('div');
         row.style.marginTop = '8px';
-        row.appendChild(el('span', `${idea.title} — ${idea.why}`));
-        const saveButton = el('button', 'Save');
+        row.style.display = 'flex';
+        row.style.alignItems = 'center';
+        row.style.gap = '8px';
+        row.style.flexWrap = 'nowrap';
+        const label = el('span', `${idea.title} — ${idea.why}`);
+        label.style.flex = '1';
+        label.style.minWidth = '0';
+        label.style.overflowWrap = 'anywhere';
+        row.appendChild(label);
+        const saveButton = iconBtn('★', 'Kaydet');
         saveButton.onclick = () => act(async () => { await rpc().featureLaterSave({ directory, title: idea.title, why: idea.why }); row.textContent = ''; await renderLater(); });
         row.appendChild(saveButton);
-        const planButton = el('button', 'Plan');
+        const planButton = iconBtn('✎', 'Planla');
         planButton.onclick = () => act(async () => { await startIdea(idea, true); row.textContent = ''; });
         row.appendChild(planButton);
-        const buildButton = el('button', 'Build');
+        const buildButton = iconBtn('▶', 'Yap');
         buildButton.onclick = () => act(async () => { await startIdea(idea, false); row.textContent = ''; });
         row.appendChild(buildButton);
-        const skipButton = el('button', 'Skip');
+        const skipButton = iconBtn('✕', 'Geç');
         skipButton.onclick = () => { row.textContent = ''; };
         row.appendChild(skipButton);
         featuresBox.appendChild(row);
@@ -1382,9 +1699,11 @@ function renderPanel(ctx, props) {
     }
   };
 
+  refreshButton.onclick = () => { void refresh(); };
+
   taskButton.onclick = () => {
     const title = String(taskInput.value ?? '').trim();
-    if (!title) return;
+    if (!title) { taskInput.focus?.(); return; }
     act(async () => {
       await rpc().create({ title });
       taskInput.value = '';
@@ -1392,7 +1711,7 @@ function renderPanel(ctx, props) {
   };
   ideaButton.onclick = () => {
     const text = String(ideaInput.value ?? '').trim();
-    if (!text) return;
+    if (!text) { ideaInput.focus?.(); return; }
     act(async () => {
       await rpc().ideaCapture({ text, source: 'other' });
       ideaInput.value = '';
@@ -1400,89 +1719,53 @@ function renderPanel(ctx, props) {
   };
   memoryButton.onclick = () => {
     const text = String(memoryInput.value ?? '').trim();
-    if (!text) return;
+    if (!text) { memoryInput.focus?.(); return; }
     act(async () => {
       await rpc().memoryPut({ scope: 'global', text });
       memoryInput.value = '';
     });
   };
 
+  wireEnter(taskInput, taskButton);
+  wireEnter(ideaInput, ideaButton);
+  wireEnter(memoryInput, memoryButton);
+  wireEnter(projectInput, projectButton);
+  wireEnter(focusInput, featureSuggestButton);
+  wireEnter(envInput, deployButton);
+  wireEnter(refInput, deployButton);
+
   void refresh();
-  return root;
-}
-
-// Damon-like assistant: a logical assistant over native sessions. The panel sends the user's
-// text to a dedicated assistant session (created lazily, reused afterwards); that session has
-// the same PDOS tools and receives the pdos-memory packet through the prompt hook, like any
-// other session in this location. Replies land in the assistant session itself - the panel is
-// the composer, not a second chat runtime. ponytail: one reused assistant session per window
-// module copy; a named/described Damon session registry is future work.
-let assistantSessionID = null;
-
-function renderAssistant(ctx) {
-  const root = el('div');
-  root.style.padding = '12px';
-  const heading = el('div', 'Assistant (Damon)');
-  heading.style.fontWeight = '600';
-  heading.style.marginBottom = '8px';
-  root.appendChild(heading);
-  const intro = el('div', 'Ask about your tasks, ideas and memory. The assistant runs in its own native session with the PDOS tools; open that session to read its replies.');
-  intro.style.opacity = '0.8';
-  root.appendChild(intro);
-  const errorLine = el('div', '');
-  errorLine.style.color = 'red';
-  root.appendChild(errorLine);
-  const row = el('div');
-  const input = el('input');
-  input.placeholder = 'Ask the assistant…';
-  row.appendChild(input);
-  const button = el('button', 'Send');
-  row.appendChild(button);
-  root.appendChild(row);
-  const status = el('div', '');
-  root.appendChild(status);
-  button.onclick = async () => {
-    const text = String(input.value ?? '').trim();
-    if (!text) return;
-    try {
-      errorLine.textContent = '';
-      if (!assistantSessionID) {
-        const created = await ctx.client.session.create({ title: 'PDOS Assistant (Damon)' });
-        assistantSessionID = created?.id ?? created?.sessionID ?? null;
-        if (assistantSessionID) {
-          try { await ctx.client.rpc(PDOS_RPC).assistantRegister({ sessionId: assistantSessionID }); } catch { /* registration is best-effort */ }
-        }
-      }
-      if (!assistantSessionID) throw new Error('the assistant session could not be created');
-      await ctx.client.session.prompt({ sessionID: assistantSessionID, text });
-      input.value = '';
-      status.textContent = 'Sent to the assistant session.';
-    } catch (error) {
-      errorLine.textContent = `Unavailable: ${error?.message ?? error}`;
-    }
-  };
   return root;
 }
 
 function renderSettings(ctx) {
   const root = el('div');
   root.style.padding = '16px';
-  const heading = el('div', 'Composer Plus PDOS');
-  heading.style.fontWeight = '600';
-  heading.style.marginBottom = '8px';
-  root.appendChild(heading);
-  const body = el('div', 'Loading…');
+  root.style.height = '100%';
+  root.style.overflowY = 'auto';
+  root.style.boxSizing = 'border-box';
+  const settingsHeading = sectionHeading('Görevlerim', '☰');
+  settingsHeading.style.marginTop = '0';
+  root.appendChild(settingsHeading);
+  const body = el('div', 'Yükleniyor…');
   root.appendChild(body);
   const limits = el('div');
   limits.style.marginTop = '12px';
   limits.style.opacity = '0.8';
-  limits.textContent = 'Limits: prompt text is masked for privacy (attachments are not, replies are not unmasked yet); execution records are not written yet (leases fence transitions in the meantime); tasks are stored locally per machine; Tether (iPhone) stays DeepSeek-only; this GUI is experimental.';
+  limits.textContent = 'Sınırlar: mesajınızdaki özel bilgiler (e-posta, kart numarası vb.) gönderilmeden önce gizlenir; ekler gizlenmez ve yanıtlar henüz geri açılmıyor. Görevler bu bilgisayarda saklanır. Telefon uygulaması (Tether) yalnızca DeepSeek tarafındadır; bu panel deneyseldir.';
   root.appendChild(limits);
-  const reportButton = el('button', 'Prepare issue report');
+  const reportButton = btn('Sorun bildirimi hazırla');
   reportButton.style.marginTop = '12px';
   root.appendChild(reportButton);
   const reportBox = el('pre', '');
   reportBox.style.whiteSpace = 'pre-wrap';
+  reportBox.style.marginTop = '12px';
+  reportBox.style.padding = '10px';
+  reportBox.style.border = '1px solid rgba(127,127,127,0.35)';
+  reportBox.style.borderRadius = '8px';
+  reportBox.style.maxHeight = '320px';
+  reportBox.style.overflowY = 'auto';
+  reportBox.style.boxSizing = 'border-box';
   root.appendChild(reportBox);
   reportButton.onclick = async () => {
     try {
@@ -1490,22 +1773,22 @@ function renderSettings(ctx) {
       reportBox.textContent = text;
       try { await navigator.clipboard?.writeText(text); } catch { /* clipboard is best-effort */ }
     } catch (error) {
-      reportBox.textContent = `Unavailable: ${error?.message ?? error}`;
+      reportBox.textContent = `Kullanılamıyor: ${error?.message ?? error}`;
     }
   };
   Promise.resolve()
     .then(() => ctx.client.rpc(PDOS_RPC).status({}))
     .then((status) => {
-      body.textContent = `Tasks: ${status.tasks} · Ideas: ${status.ideas} · Memories: ${status.memories ?? 0} · Revision ${status.rev} · ${status.platform} instance ${status.instanceId}`;
+      body.textContent = `Görevler: ${status.tasks} · Fikirler: ${status.ideas} · Bellekler: ${status.memories ?? 0} · Sürüm ${status.rev}`;
     })
     .catch((error) => {
-      body.textContent = `Unavailable: ${error?.message ?? error}`;
+      body.textContent = `Kullanılamıyor: ${error?.message ?? error}`;
     });
   return root;
 }
 
 exports.default = {
-  i18n: { en: { 'panel.title': 'PDOS tasks' } },
+  i18n: { en: { 'panel.title': 'My tasks' }, tr: { 'panel.title': 'Görevlerim' } },
 
   // Window setup: runs in every desktop window. Everything is guarded so a host without the
   // GUI contribution APIs (or without this module) simply contributes nothing.
@@ -1519,33 +1802,23 @@ exports.default = {
     }
     const title = () => {
       try {
-        return ctx.t?.('panel.title') ?? 'PDOS tasks';
+        return ctx.t?.('panel.title') ?? 'Görevlerim';
       } catch {
-        return 'PDOS tasks';
+        return 'Görevlerim';
       }
     };
     const openPanel = () => {
       const session = ctx.sessions?.current?.();
       if (session) ctx.layout?.open?.(`${ctx.id}:main`, session);
     };
-    const openAssistant = () => {
-      const session = ctx.sessions?.current?.();
-      if (session) ctx.layout?.open?.(`${ctx.id}:assistant`, session);
-    };
     try {
       if (gui?.Panel) {
         const mainTab = { id: 'main', get title() { return title(); }, closable: 'compact', fallback: true };
-        const assistantTab = { id: 'assistant', get title() { return 'Assistant'; }, closable: 'compact' };
         ctx.add(gui.Panel, {
           id: 'main',
           region: 'side',
-          list: (input) => {
-            const tabs = [];
-            if (input?.open?.includes('main')) tabs.push(mainTab);
-            if (input?.open?.includes('assistant')) tabs.push(assistantTab);
-            return tabs;
-          },
-          render: (props) => (props?.tab?.id === 'assistant' ? renderAssistant(ctx) : renderPanel(ctx, props)),
+          list: (input) => (input?.open?.includes('main') ? [mainTab] : []),
+          render: (props) => renderPanel(ctx, props),
         });
       }
     } catch { /* panel is best-effort */ }
@@ -1566,17 +1839,13 @@ exports.default = {
     } catch { /* menu entry is best-effort */ }
     try {
       if (gui?.MenuItem) {
-        ctx.add(gui.MenuItem, () => {
-          const session = ctx.sessions?.current?.();
-          return {
-            menu: 'session.panel',
-            id: 'assistant',
-            title: 'PDOS Assistant',
-            icon: 'folder',
-            opened: !!session && ctx.layout?.state?.(`${ctx.id}:assistant`, session) !== 'closed',
-            run: openAssistant,
-          };
-        });
+        ctx.add(gui.MenuItem, () => ({
+          menu: 'session.panel',
+          id: 'assistant',
+          title: 'Asistanım',
+          icon: 'folder',
+          run: () => { void openAssistantChat(ctx).catch(() => {}); },
+        }));
       }
     } catch { /* assistant menu entry is best-effort */ }
     try {
@@ -1584,7 +1853,7 @@ exports.default = {
         ctx.add(gui.SettingsPage, {
           id: 'pdos',
           icon: 'server',
-          get title() { return 'PDOS'; },
+          get title() { return 'Görevlerim'; },
           render: () => renderSettings(ctx),
         });
       }
