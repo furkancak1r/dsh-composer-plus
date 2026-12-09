@@ -1,3 +1,674 @@
+# Multi-platform architecture: Phase A+B (branch feat-pdos-foundation, base origin/main 988101be, 2026-12-08)
+
+Furkan's multi-platform prompt: one PDOS domain shared by DeepSeek Harness and OpenCode, native-first, no Tether port, no new infrastructure, no OpenCode fork. No merge into main, no npm publish, no release.
+
+## Objective
+Phase A (audit + architecture docs + ADRs) and Phase B (adapter contracts, capability resolution, platform-qualified references, contract tests) without changing dsh behaviour.
+
+## Invariants
+- Existing dsh features, routes, storage and security gates keep their behaviour; the full suite stays green.
+- Tether stays DeepSeek-only; no new mobile app, gateway or port.
+- Native platform functionality wins; nothing is claimed without evidence (`U` marks unverified).
+- No OpenCode fork and no undocumented patch.
+
+## Done
+- `docs/platforms/` (12 files): README, architecture, feature-matrix (91 rows + 13 PDOS rows), adapter-contracts, native-capabilities, dsh-integration, opencode-integration, compatibility, migration, security, testing, implementation-backlog.
+- `docs/pdos/04-adrs.md`: amendments to ADR-001/005/006/007/008 and new ADR-011 (native-first), ADR-012 (capability discovery), ADR-013 (platform-scoped ids), ADR-014 (packaging), ADR-015 (shared logic), ADR-016 (storage semantics), ADR-017 (experimental APIs), ADR-018 (Tether isolation).
+- `src/pdos/adapters/contracts/platform.mjs` - the capability contract (`cap`, `definePlatform`, `assertAdapter`, `supports`, `capabilityOf`).
+- `src/pdos/capabilities/resolve.mjs` - native > shared > adapter > experimental > unsupported, with permissions/limitations/compatibility.
+- `src/pdos/domain/refs.mjs` - `SessionReference` keyed by `platform:instance:session`, legacy id migration without touching the old field.
+- `src/pdos/adapters/dsh/platform.mjs`, `src/pdos/adapters/opencode/platform.mjs` - evidence-based descriptors with a `verified` flag; no cross-import.
+- `test/pdos-platform.test.mjs` (in `test:all`) - descriptors, resolver precedence, reference collisions across Macs/platforms, legacy migration, adapter isolation.
+
+## Research facts (OpenCode)
+- CLI v2.3.0; local SDK `@opencode-ai/plugin` 1.18.27; official docs read from opencode.ai (server, GUI pages).
+- Server plugin API is strong (sessions, tools, events, permissions, storage, worktrees, VCS, models, agents, commands, hooks, RPC); the GUI API is explicitly experimental; mobile capability is unverified.
+- The local SDK is older than the documented API: capability probes are mandatory (ADR-012).
+
+## Not done yet (next increments)
+- Phase C (partly done): the server part exists in `opencode/` and passes its mock test. Still open: verify it in a live OpenCode (C1), publish-ready packaging with the shared core included (C2), the real end-to-end lifecycle (C6) and a live cleanup test (C7).
+- Phase D: GUI panel, settings page, TUI commands, RPC.
+- Phase E: feature-by-feature coverage of the matrix.
+- Phase F: hardening and release readiness.
+
+## Active goal (2026-12-09, owner)
+"dsh'da başka bir sürü seçenek mevcut, sadece görevler listesi değil; kalan her şeyi tamamla, Damon gibi bir yapı istiyorum OpenCode için."
+(The `goal_*` tools are not loaded in this session — `goal.ts` fails to load — so the goal is tracked here.)
+Remaining, in dependency order:
+- [x] C1 capability table from live probes (server ctx, GUI main/window, RPC) written into `docs/platforms/native-capabilities.md` + matrix `V` marks.
+- [x] C4 remainder: `idea_capture` tool (+ `task_verify` for the run/verify/complete demo).
+- [x] C6 live demo: create -> link -> ready -> running (lease evidence attached by server) -> verified -> completed in a real OpenCode (2026-12-09, task `tsk_mxfroolr_a8078f7e`); executor-started sessions + execution records still pending.
+- [x] C7 live cleanup check: disabling the plugin removes tools, hooks and listeners (verified live both directions 2026-12-09: config removal dropped all PDOS tools from the catalog, restore brought them back; mock dispose covers panel/RPC/hk simultaneously).
+- [ ] D1 panel completion: task detail + transition/verify actions + create (increment done 2026-12-09 incl. idea inbox + Today/attention section in panel; attention core done 2026-12-09: pure `attentionQueue` + RPC `today`, panel/TUI consume it; live window re-check pending), then full Today/attention semantics.
+- Goal consolidation (2026-12-09, owner request): exactly one harness goal mechanism across OpenCode (the v2 goal plugin + goals.json); the /test/3 project-local `.goal-state.json` loop was paused via its own status field, the legacy Faz 11 goal was paused in goals.json, and OpenCode's native `/goal` was left untouched. Only the main continuous goal remains active.
+- [x] D2 SettingsPage with PDOS status/switch notes (2026-12-09 increment; live window re-check pending).
+- [ ] D3 TUI commands: task list, task create, attention summary — implemented 2026-12-09 as `opencode/src/tui.ts` (keymap palette/slash commands over RPC + host dialogs, mock-tested; `./tui` export beside the server part for automatic loading). Live terminal check pending: a PTY probe disrupted the session and was not repeated; verify by opening the CLI TUI and running `/pdos-tasks`.
+- [x] D4 RPC expansion: get/create/transition/verify/ideas (2026-12-09, plain structural token, mock + live registration).
+- [ ] Damon-like assistant layer on OpenCode: memory core done 2026-12-09 (`memory.put/remove`, scopes global/project/chat, snapshot reducer, RPC + `memory_put` tool, live-verified); context packet surfacing done (prompt hook syncs a `pdos-memory` instructions entry per session incl. project-scope filtering by location roots, live+mock verified); assistant panel tab done increment (lazily created native assistant session, mock-verified, live window check pending); assistantFree done 2026-12-09 (registered assistant sessions: evaluate-hook default-deny outside subagent/pdos/goal/question actions with the background-subagent instruction, context-hook system section for the assistant session only, store-backed registry via RPC, panel registers on session creation; interjection/steer semantics deferred — native delivery already steers; mock-verified with live-probed action names); handoffChat + promptImprove done 2026-12-09 (`handoff`/`prompt_improve` tools via `session.generate` over the vault-masked transcript; live-verified handoff note); memorySuggest done 2026-12-09 (`memory_suggest` tool + RPC + panel Suggest/Accept/Reject: numbered masked transcript, clean-room generate preferred with session-channel fallback, dedupe/secret cleaning, nothing saved until accept; mock-verified — live quota note in the turn report); memoryHistory/memoryExport done 2026-12-09 (event-log history per note, markdown export by scope, doctor stale count; live-verified export); mock-verified — live generate was quota-blocked on the clean-room model and the session channel answers conversationally, so live suggestions return empty until quota/model route allows); featureIdeas done 2026-12-09 (safe project summary reads, suggestion model call with history exclusion, durable history+Later lists in store, panel cards with Save/Plan/Build/Skip; plan-mode start is approximated by prompt instruction since OpenCode has no plan-mode session flag).
+- [ ] E rows (SHARED/ADAPTER/EXPERIMENTAL only) + PDOS core Phase 4-6 (attention, portfolio, routing, usage, spec workflow, CI status); executor tick done 2026-12-09 (planTick consumer: lease recovery via decideRecovery + autonomy>=3 session starts with execution records; mock-verified, live start pending a seeded autonomy>=3 project); protectedFiles+blockedCommands done 2026-12-09 (`opencode/src/guards.mjs` ported matchers, evaluate hook, defaults .env*/*.pem/*.key, options `protectedPatterns`/`blockedRules`; live deny verified on a `.env*` write); privacyShield done 2026-12-09 (vendored `privacy.mjs`, prompt-hook masking with per-session file-backed vaults, live-verified; attachments/unmask pending); backup done 2026-12-09 (`backup_create` tool + RPC, live-verified); sessionDoctor done 2026-12-09 (`session_doctor` tool + `doctor` RPC: counts, snapshot checksum, attention, expired leases; live-verified); advisor done 2026-12-09 (off by default: registered only with `options.advisor.model`, vault-masked transcript, per-session use limit default 3, subagents refused; mock-verified, enable via plugin options); issueReport done 2026-12-09 (`issue_report` tool + RPC + Settings button: diagnostics bundle as paste-ready markdown, no network; live-verified); assistantNotify done 2026-12-09 (`assistant_notify` tool + RPC via `ctx.experimental.push.send`, one stable notification id per session; mock + live-verified); plannedSteps done 2026-12-09 (`plan_next_steps` tool + planGet/planClear RPC, durable per-session plans in the store, `pdos-plan` instructions entry, panel section; host-side no-model execution is impossible on OpenCode — no primary-request answering hook exists (context hook has no result field), so the model runs the steps itself; live-verified save); untangleCodebase done 2026-12-09 (vendored SKILL.md+LICENSE from `assets/skills`, registered via `ctx.skill.transform` user-invocable only, existing same-name skill wins, `untangleCodebase:false` option disables; mock + pack verified, live `/` menu check pending); turkishSkill done 2026-12-09 (vendored snapshot of yucezerey/turkish-anti-ai-skill @2abf2ffb, blob-verified, MIT LICENSE shipped, model-invocable registration, `turkishSkill:false` option disables; live in skill catalog); portfolio done 2026-12-09 (`project_upsert` tool + projectsList/projectUpsert RPC + panel Projects section, doctor counts projects; live-verified upsert); spec workflow done 2026-12-09 (goal/spec records+commands with versioned scope, goal_upsert/spec_upsert tools + RPC, executor prompt includes goal+spec requirements; live-verified). Remaining Phase 4: deploy execution adapters done 2026-12-09 (`deployment_run` tool + RPC: only operator-configured `deployCommands` argv runs, outcome recorded as SUCCEEDED/FAILED with masked output tail; unconfigured environments refused; mock + live-refusal verified); merge readiness + CI done 2026-12-09 (`merge_readiness` tool + RPC: branch, changed files, ahead/behind, last commit via read-only git; PR check counts via `gh pr view` when available, graceful unavailable otherwise; fixture-repo + live verified); maintenance scan done 2026-12-09 (`maintenance_scan` read-only findings + opt-in `maintenanceTasks` creating deduped tasks; live-verified on the main repo); autoBackup + rescueConsole done 2026-12-09 (tick-interval backup opt-in via `options.autoBackup`, masked rescue bundle file via `rescue_console` tool/RPC; mock + live-verified). usage/cost done 2026-12-09 (`usage_report` tool + RPC summing host assistant/compaction item tokens+cost; live-verified on this session: 666 steps); model routing done 2026-12-09 (pure `resolveModel`: task override > project routing > default, privacy-local refusal via provider allowlist; executor tick applies `switchModel` on starts; `model_route` tool + RPC; domain+mock verified, live resolution verified).
+- [ ] F hardening/release readiness (owner authorization required to publish): crash/recovery tests done 2026-12-09 (snapshot rollback replay incl. memory/execution events, corrupt-snapshot rebuild at store level; torn/corrupt/stale-lock already covered); security grep over new surfaces clean (no innerHTML/eval/child_process in plugin code; panel textContent only; vault files and goals.json 0600); compatibility/migration matrix written 2026-12-09 (`docs/platforms/compatibility.md` verified-drift table + migration rules). Remaining: release workflow.
+
+## Live OpenCode install (2026-12-09)
+- The owner asked to install it in OpenCode. `~/.config/opencode/opencode.jsonc` now lists the worktree's `opencode/` folder in `plugin` (a backup is `opencode.jsonc.bak-pdos-20261209`); `opencode plugin add` accepts only npm/Git sources, so the local path is the documented mechanism.
+- The live runtime loaded the plugin (the `task_create`, `task_list`, `task_transition` tools appeared in the session). The first real call found a bug that the mock could not: on a failed store open, `setup` kept a half-open store and `task_list` threw a TypeError. Fixed: the store is set to null and the tools answer `{error: 'the PDOS store is unavailable', reason}`; the mock test covers it.
+- A second finding: OpenCode can set up a plugin more than once in one process, and a second `PdosStore` on the same dir fails on the writer lock. Fixed with one shared store per data dir and reference counting; the mock test covers two setups and a partial unload.
+- The running session's store is still held by the first instance (its lock file belongs to a live pid), so the live tools answer "unavailable" until OpenCode restarts. After a restart the stale lock is taken over if the pid is gone.
+- CI run 48238141766 for commit `549b1dc1` completed with success (verified 2026-12-09).
+- Package fix (2026-12-09): `opencode-composer-plus` now ships its own PDOS core. `npm pack` neither followed a symlink to the repo's `src/pdos` nor includes files outside `opencode/`, so `opencode/src/pdos` is a vendored byte-identical copy of `src/pdos` and `test/opencode-pdos.test.mjs` fails on any drift. Verified: `npm pack --dry-run` in `opencode/` lists all 21 core files (24 files total), and a tarball extracted to an empty temp dir creates and lists a task linked to its session with no repo `src/` present.
+- Live re-check after the owner's restart (2026-12-09, new pid 13202): the tools still answered "locked by pid 13202". The OpenCode log shows the host loading the plugin entrypoint three times in one process, and there is only one `pdos.lock` in the home directory, so each setup runs a fresh module copy on the same data dir and a module-local store registry cannot be shared between copies. Fixed: the registry now lives on `globalThis` under a `Symbol.for` key, shared by every copy in the realm; the mock test simulates a fresh copy with a cache-busted import and covers shared use and release. Verified live the same day: after the edit the host's watcher reloaded the plugin (no restart needed), `task_list` returned `rev 0` with no lock error, `task_create` made task `tsk_mxfq8mrp_f6120bff` linked to the session as `opencode:333f5a18ca004456:<session>`, and `events.jsonl`/`snapshot.json` appeared in the store dir. CI run 48238940027 for `c1bf0f8d` completed with success.
+- GUI/TUI API verification (2026-12-09, probe only, no product code): the installed desktop app (2.4.6) serves a plugin's prebuilt CommonJS `./gui-experimental` bundle (`GET /api/plugin/gui`, string found in app.asar); a throwaway probe package (server part + hand-written CJS GUI bundle with plain `{setup, main}`) was loaded from the user config and its GUI `main` setup ran in the desktop main process, logging ctx keys `id/options/client(rpc,session,server,...)/storage/log/windows/embeds/add/list/provide/t`. A plain-object define shape was accepted by the loader schema even without `@opencode/plugin/gui` (not installed; the local `@opencode-ai/plugin` 1.18.27 has no GUI types). The window-side `setup` did not run before the probe was removed, so its ctx shape and invocation timing are still unverified. Server ctx (same probe, three setups) also exposes `rpc` (function), `storage {get,set,remove,scan}`, `session`, `event.subscribe`, `tool`, `permission.assert`, `worktree` even though the locally installed SDK types lack them. Probe config entry was removed again (backup `opencode.jsonc.bak-pdos-probe-20261209` restored); probe files remain in `/tmp/pdos-gui-probe`.
+- RPC probe-2 (2026-12-09, throwaway): the server registered a plain-object RPC token with `ctx.rpc.register` and self-called it; the GUI `main` called the same token through `ctx.client.rpc(...).ping({})` and got `{"text":"pong"}` across processes. No `@opencode/plugin/rpc` package is needed locally; the token is structural.
+- Minimal GUI panel implemented (uncommitted): server registers `PDOS_RPC` (`composer-plus.pdos`, read-only `list`) when `ctx.rpc.register` exists and disposes it on unload; `opencode/src/gui.cjs` is a hand-written prebuilt CommonJS bundle (no bundler dependency) contributing a side `Panel` and a `session.panel` `MenuItem` launcher, rendering tasks from the RPC into a plain DOM element; `opencode/package.json` exports `./gui-experimental`. Mock test covers registration/disposal, token parity (server vs GUI bundle), and a fake window ctx (contributions, panel list/render via RPC, menu run opens the layout). `npm pack --dry-run` in `opencode/` ships 25 files including `src/gui.cjs`; an extracted tarball requires the bundle cleanly. Live: tools still answer after the watcher reload. Window side verified live after a serve restart (the background serve had loaded the plugin before the GUI export existed, so its GUI feature flag stayed stale through an app restart; killing the serve pid and letting it respawn fixed it): the side-panel + menu shows "PDOS tasks", and the opened panel lists the verification task (`PDOS canli dogrulama testi — BACKLOG`) fetched over RPC (user screenshots 2026-12-09).
+
+## Checks
+- `node test/pdos-platform.test.mjs` -> `pdos-platform: ok`.
+- `node test/opencode-pdos.test.mjs` -> `opencode-pdos: ok` (mock OpenCode context).
+- Full `npm test`: exit 0 on 2026-12-08 (187 `test:all` commands, `pdos-platform` and `opencode-pdos` included).
+
+## Last checkpoint
+2026-12-08: Phase A and B done (docs, ADRs, contracts, resolver, refs, tests); the OpenCode server MVP exists in `opencode/` and passes its mock test; the live OpenCode check, the GUI/TUI parts and the full matrix coverage are the next increments; no commit of this step.
+
+# PDOS Phase 0: discovery, gap analysis and implementation plan (branch feat-pdos-foundation, base origin/main 988101be, 2026-12-08)
+
+Furkan's instruction of 2026-12-08: start this work on a separate branch and never interfere with live processes. Read-only on everything live; no commit/push of product code, no live copy change, no DSH restart, no Tether build.
+
+## Objective
+Turn the master prompt ("Composer Plus next generation personal development OS") into an evidence-based Phase 0 plan: current state, gap analysis, architecture proposal, ADRs, UX proposal, backlog, migration/rollback and validation plan - without rewriting what works.
+
+## Invariants
+- The existing features, 70 Host routes, 13 languages, Tether and all security gates keep their behaviour; no existing store is moved or rewritten.
+- Every claim is read from the repo or the local dsh source, or is marked unverified.
+- No new network port, no new database, no new app (ADR-001, ADR-002, ADR-008).
+- Work stays in this worktree; the main checkout and live desktop copy are not touched.
+
+## Findings (short)
+- The plugin is already a broad human-AI workspace: Damon chat with status panel/decisions/cards, task board over live chats, layered project memory, idea deck, approvals/grants, privacy shield, Tether phone access, 180-command test suite.
+- The master prompt's requirements mapped in `docs/pdos/02-gap-analysis.md`: 83 rows, 5 IMPLEMENTED, 53 PARTIAL, 24 NOT, 1 UNVERIFIED (3 process instructions are N/A). The core missing thing is a persistent work model (task identity + state machine + event log) and a deterministic orchestrator over it.
+- dsh already provides the primitives to build on (`dsh-subagent`, `dsh-schedule`, `dsh-storage`, goal/todo tools, session persistence, atomic write). No new runtime is needed.
+- The 2026 ecosystem converges on agent workspaces with worktree-per-task, MCP for tools, A2A only for independent agents, ACP for editor-to-agent, and durable execution with at-least-once steps + idempotency.
+
+## Deliverables (docs/pdos/)
+00-research, 01-current-state, 02-gap-analysis, 03-architecture-proposal, 04-adrs (10 ADRs, Proposed), 05-ux-proposal, 06-implementation-backlog (E1-E10), 07-migration-rollback, 08-validation-plan, README index.
+
+## Recommended first increment (needs approval)
+P1 Task core: `src/pdos/` modules (event log + snapshot + task/state/DAG + command layer), board shadow read and dual write behind an off-by-default `pdos` switch, task detail sheet, Today tab (read-only), docs rows, screenshot, Tether parity row. Exit: board unchanged with the switch off; a task survives chat deletion and has a timeline; `npm test` green; separate review with no P0/P1.
+
+## Checks
+- `npm test` exit 0 in this worktree (2026-12-08, all 180 test:all commands, no duration recorded).
+- `node scripts/build-docs.mjs --check` -> "docs check passed (15 files)"; `node scripts/build-locales.mjs --check` -> exit 0 (2026-12-08).
+- Worktree status: `IMPLEMENTATION_PLAN.md` modified, `docs/pdos/` added; no other file changed.
+- Only documentation files added in this phase.
+
+## Open
+- Owner approval of the ADRs and of the first increment (P1 Task core).
+- Open UX questions in 05-ux-proposal section 9 (Today placement, approvals in the decision queue, Tether share extension, first language review).
+- Not researched yet: hands-on comparison of the ~40 named external tools, enterprise orchestrators, PKM app feature sets, LSP/DAP/OTel details, local embedding/FTS5 benchmarks (see 00-research section 8).
+
+## Review
+- Round 1 (separate review subagent, on docs/pdos): P0 0, P1 3, P2 7, P3 11, P4 1. All fixed: `src/` packaging note and E1.1, verification through dsh's gate chain (03 §7, E4.2), rollback keeps the live store and backups moved out of it (07, 03 §9), requirement recount (83 rows: 5 IMPLEMENTED / 53 PARTIAL / 24 NOT / 1 UNVERIFIED), current-state contradiction removed, R39.1 PARTIAL, event payload/rebuild/compaction rule and E1.6 tests, ADR-002 storageDomain evaluation, missing scenario tasks (E3.2, E3.3, E3.13, E6.2, E10.7), registration rule in 06, count fixes, locales wording, first-increment scope, E8.4 priority, OFF_BY_DEFAULT in E2.6, `pdos-engine` GET-only status, R42 split, ADR-007 wording, `Execution.root`, metrics "Recorded by", accessibility acceptance, E10.2 and the compatibility matrix.
+- Round 2 (separate review subagent): 19 of the 22 findings confirmed addressed; 3 partial and 5 new (N1 P2 backup self-copy, N2 P3 gateway/Host matrix, N3 P3 Host-kept switch, N4 P4 unowned route, N5 P4 phase wording). All fixed: backups copy only named files or the PDOS store (never the storage folder into itself), the matrix separates Host+gateway from the iPhone app, `pdos` is the Host-kept switch with `pdos-tasks` for commands, E7.12 owns `pdos-projects`, and P4 names E7.2.
+- No P0/P1 open.
+
+## Last checkpoint
+2026-12-08: Phase 0 documents written in the worktree, two independent review rounds (no P0/P1 open), no product code changed, no commit made, ADRs proposed; waiting for the owner's approval before P1.
+
+# P1 Task core - first chat step (branch feat-pdos-foundation, base origin/main 988101be, 2026-12-08)
+
+Furkan approved the ADRs and the P1 scope ("ok"). This step delivers the whole P1 increment: the tested core, the Today UI, the feature registration and its docs.
+
+## Objective
+E1.1-E1.8 and E2.1-E2.8: the PDOS domain, the durable store, the command layer, the Host routes, the board shadow read and dual write, the Today strip and task sheet behind an off-by-default switch, and the full registration (switch, texts, docs, screenshot, Tether parity, browser check).
+
+## Done
+New modules (the core):
+- `src/pdos/domain/ids.mjs` - prefixed stable ids (`tsk_...`), shape check, kind lookup.
+- `src/pdos/domain/state.mjs` - the 17 task states, the explicit edge table, `canTransition` (COMPLETED needs PASS evidence or a named manual acceptance; RUNNING needs a lease; FAILED needs a reason).
+- `src/pdos/domain/dag.mjs` - cycle detection, unknown dependencies, ready set, dependency waves, critical path (Kahn, no library).
+- `src/pdos/domain/records.mjs` - validation and normalisation of task/project/idea/execution with size limits and enums.
+- `src/pdos/store/event-log.mjs` - append-only JSONL, fsync per append, single-writer lock with stale takeover, torn last line dropped, broken middle line stops the store.
+- `src/pdos/store/snapshot.mjs` - pure reducer over events, deterministic checksum, atomic owner-only snapshot, rebuild from the log.
+- `src/pdos/store/migrate.mjs` - forward-only migration registry; a store from a newer plugin is refused.
+- `src/pdos/store/paths.mjs` - the store folder and a backup that stays outside the live store.
+- `src/pdos/store/pdos-store.mjs` - lock + snapshot + replay + operation-id dedupe (rebuilt from `correlationId` after a restart) + revision check + command dispatch.
+- `src/pdos/engine/commands.mjs` - the typed commands (`task.create/update/transition/linkSession/verify/cancel`, `idea.capture/triage`, `project.upsert`) with validation, DAG cycle refusal and the state machine.
+- `src/pdos/routes/host-routes.mjs` - the four route groups (`pdos` GET/POST `{on}`, `pdos-tasks` GET/POST, `pdos-task` GET, `pdos-engine` GET), board shadow import (once per session id), 409 while off, 503 when another writer holds the store.
+- `index.js` - imports `installPdos` and calls it after the task board; `SHOTS` has `pdos`; `src/` is in `files` (`npm pack --dry-run` lists every module).
+- `client.js` - `createPdos` (read store, per-read sequence numbers), `PdosToday` (Today strip above the board columns, J/K/Enter, Esc, accessible rows), `PdosTaskSheet` (state, acceptance, chats, evidence, timeline), the Today shot in `SHOT_OF`, the `pdos` switch in `FEATURES`/`CATEGORIES`/`OFF_BY_DEFAULT`, the toggles map, the `setFeature` dispatch and `feature('pdos', ...)`.
+- Texts in `en`+`zh` and all 11 `locales/<id>.json` (`build:locales` embedded them); one `docs/features.json` feature row in 13 languages and the four route rows; 13 READMEs, `llms.txt` and `docs/ROUTES.md` regenerated; `tether/FEATURES.md` row added.
+- `assets/features/pdos.webp` (3.7 kB) from a throwaway dsh with English UI and made-up tasks; `test/browser-pdos.mjs` is the check that made it (three groups, counts, sheet, Esc).
+
+## Checks
+- `node test/pdos-domain.test.mjs` -> `pdos-domain: ok`.
+- `node test/pdos-store.test.mjs` -> `pdos-store: ok` (lock, torn/corrupt log, checksum, migration, backup, dedupe, revision, transitions, cycle, reopen).
+- `node test/pdos-routes.test.mjs` -> `pdos-routes: ok` (switch file 0600, default off, board import once, command dedupe, detail, 409/404/503).
+- `PLAYWRIGHT=… SHOT=1 node test/browser-pdos.mjs <dsh bin>` -> `browser-pdos: ok` on dsh 0.2.0-rc.2, shot written.
+- `build-docs --check`, `build-locales --check`, `shots` (90 images), `routes` (124 methods), `feature-docs` (90 features in 13 READMEs), `readme`, `readme-labels`, `meta`, `locale`, `toggles` -> all pass.
+- Full `npm test`: exit 0 on 2026-12-08, three times - before the review fixes, after them, and after the remaining P2/P3 fixes (the `&&` chain reached `live-copy-check` each time, all 184 `test:all` commands, `pdos-client` included).
+
+## Registration summary
+`pdos` is a Host-kept switch (`pdos` GET/POST `{on}`, `createMobile(PDOS_ROUTE)`), off by default (`OFF_BY_DEFAULT` and the Host default), with a Settings screenshot, 13-language texts, docs and a Tether row. Switching it off uninstalls the feature (the store listener and the Today UI, which reads the switch) and leaves every other feature as it was.
+
+## Remaining (next steps, with approval)
+1. An independent review of this branch (review-guard style, separate subagent), and its P0-P3 fixes.
+2. Commit and push the branch only when the owner approves (no commit was made).
+3. Tether capture and task actions are later phases (E7.9-E7.12), as is the orchestrator (P2).
+
+## Review round 1 (separate subagent, on the P1 diff): P0 0, P1 4, P2 9, P3 13, P4 8
+Fixed in this step (each with a test where it is code):
+- P1-1: a torn last line is truncated on open (it would swallow later appends); test appends after a torn line and reopens.
+- P1-2: operation-id dedupe now reads an unpruned in-memory map rebuilt from the whole log (the snapshot view stays bounded at 500); test with `maxOperations: 1` and a reopen.
+- P1-3: a fresh store opens with an empty state, not null (GET answered 500 before); route test with an empty store.
+- P1-4: COMPLETED reads the stored verification (PASS, or MANUAL with a named acceptance), not a claimed one; test FAIL -> COMPLETED refused.
+- P2-1: a FAILED task keeps the reason that came only from the evidence; test.
+- P2-2: after keeping an ahead snapshot, new events continue above it and replay after a crash; test.
+- P2-3: a backup runs before a schema migration.
+- P2-4/P2-9: the board import is bounded (25 per call) and repeats every 30 s while the switch is on, so new board chats become tasks without blocking the Host.
+- P2-5: imported tasks are moved to READY, so they appear in Today and can be opened.
+- P2-6: the key listener is not added while the feature is off.
+- P3-1/P3-2/P3-3: separate failure fields per read, rows read through a ref, counts from all tasks.
+- P3-4: the sheet shows the state name plainly (no missing translation key).
+- P3-5: the sheet restores focus and traps Tab.
+- P3-6/P3-7: a self-dependency is a CommandError, reserved names are refused, lookups use own properties; tests.
+- P3-8: the lock file carries a token and is released only by its owner.
+- P3-10: a corrupt snapshot is kept aside as `.broken-<time>` and the state is rebuilt with a warning.
+- P3-12: a lease must have an integer generation and a finite expiry.
+- P4-3/P4-4: `?rev` parsed only when present; the detail id must be a task id and an own property.
+- P4-6: verification only on RUNNING/VERIFYING/WAITING_USER and with a valid `at`.
+- P4-7 (part): a task's project and parent must exist.
+- P4-8: the route text documents the full shapes and the error codes.
+Open (recorded, not done): P2-8 (browser check run on dsh 0.2.0-rc.2 only; 0.2.1-rc.2 is not installed here), P3-11 (the FAQ entry: the Limits paragraph is in all 13 READMEs, the FAQ sections are not uniform across languages), P4-5 (the store lock exists also while the switch is off).
+
+Closed in the follow-up step: P2-7 (test/pdos-client.test.mjs in test:all: groups, sheet, close, switch off, the only write is the switch), P3-9 (iterative findCycle/criticalPath + a 10k chain test), P3-11 Limits, P3-13 (status/limit/before filter + nextBefore cursor, documented), P4-1 (pdosDir used by the routes, unused exports removed), P4-2 (shared switchStore).
+
+## Last checkpoint
+2026-12-08: P1 implemented end to end in the worktree (core, routes, UI, registration, docs, shot, browser check); no commit.
+
+# P2 Orchestrator - first chat step (branch feat-pdos-foundation, base origin/main 988101be, 2026-12-08)
+
+## Objective
+The deterministic engine core as pure tested modules: leases with fencing, the reconciler decision, the recovery decision table and the retry policy (E3.1, E3.2 partly, E3.6 decision, E3.7).
+
+## Done
+- `src/pdos/engine/leases.mjs` - a lease grows its generation on each owner change; `leaseValid` (integer generation, finite expiry), `fences` (an old generation cannot write).
+- `src/pdos/engine/reconciler.mjs` - `planTick(state, {now, concurrencyLimit, autonomyOf, ownerId, maxActions})`: recover an expired lease first, then verify ended turns, then start ready tasks in priority order while a slot is free; every wait carries its reason. Pure and deterministic.
+- `src/pdos/engine/recovery.mjs` - the decision table for an expired lease: reattach (session live) > verify (turn committed) > unknown (an external action may have run) > verify (workspace changed) > retry.
+- `src/pdos/engine/retry.mjs` - exponential backoff with jitter in the upper half, capped; `retryAllowed` checks both the attempt limit and the time budget.
+- `test/pdos-engine.test.mjs` (in `test:all`) - lease fencing, the reconciliation rules, a 300-random-state property (bounded starts, no task started twice), the recovery matrix order, retry bounds.
+
+## Safety design
+- Autonomy below 3 never starts work: the engine proposes and the user starts. The default level is 2, so the engine cannot start model turns without a click (AGENTS rule 1).
+- An expired lease is settled before anything new starts: never start beside a possibly live run.
+- A recovery decision never guesses an outcome: `unknown` comes before a retry when an external action may have run.
+
+## Not done yet (the rest of P2)
+- E3.3 the dsh execution adapter (start/observe/cancel a real session), E3.5 checkpoint writer, E3.10/E3.11 operation ledger and UNKNOWN query, E3.12 crash-point tests, E4 the verification engine, E5 Damon tools.
+- The reconciler is not wired to a timer or to the store yet: it stays a pure function until the adapter exists.
+
+## Checks
+- `node test/pdos-engine.test.mjs` -> `pdos-engine: ok`.
+- Full `npm test`: exit 0 on 2026-12-08 (185 `test:all` commands, `pdos-engine` included).
+
+## Last checkpoint
+2026-12-08: deterministic engine core done and tested; adapter, verification and Damon tools are the next P2 step; no commit for this step yet.
+
+# Error review 2026-12-04 (branch fix/error-review-20261204, base origin/main aaa13581)
+
+Furkan's approvals of 2026-12-07 (not live): docs in all languages, tests, a separate review, branch push, CI, merge into main and push main. No live copy, no release, no npm publish, no DSH restart, no Tether code change.
+- G1 done: `outageError` returns 'rejected' for 409 `session_busy` (before the answer starts; no other 409 code, no 400). Evidence: Damon chat 2026-12-04 09:13, 32 minutes without an answer. Test: `test/outage-resume.test.mjs` (red before, green after).
+- G2 done: `deniedNote` adds one sentence when `chat_send` or `send_message` was denied (evidence: 2026-12-04 12:07). Test: item 19 in `test/assistant-guards.test.mjs` (red before, green after).
+- G3 done (about 12 lines, same `session/event` and `agent/pre-step` hooks as the denial note): one note per turn after a `subagent` or `send_message` result that starts with "Error: subagent limit reached" (2026-12-04 15:15-15:23). Test: item 19.
+- Checks: `npm test` exit 0, `node scripts/build-docs.mjs --check` exit 0, `git diff --check` exit 0.
+- Review 1 fixes: LIMIT_NOTE no longer names wait_agent (Damon cannot call it); SENT_DENIED reworded (check list_agents or chats_list); both notes' tool names are tested with assistantFreeTool; 409 added to the stale lists; `subagent_fork` counts for the limit note.
+- G4 done (about 9 lines in `agent/pre-step`, no new hook): an agent report (subagent-settled or agent-message) that has a line exactly `MIXED` or `MATCH <sha> <subject> (N commits behind main)` (N of 1 or more; live-copy-check's own lines) gets one note per report (own seen set `liveNoted`, bound 200). The note only says what the report says and asks for the live copy approval if it is not yet approved. Evidence: 2026-12-04 16:55 and 16:58, Damon replied only [quiet]. Test: item 20 in `test/assistant-guards.test.mjs` (red before, green after).
+- Review rounds: round 1 gave one P2 (fixed: LIMIT_NOTE tools), P3/P4 fixed. Round 2: no P1/P2, P3/P4 fixed (409 end-to-end row, comments). G4 round: one P2 (fixed: line-anchored match, own `liveNoted` set, note wording). G4 fix round: no P1/P2; its P3/P4 are test rows only (no-id message, bound of 200, `Status: MIXED`, CRLF, trailing blanks, fenced block). A quick mutation run in a disposable copy shows that each of these four mutations turns item 20 red: key by `m.id` only, no bound line, no `^` anchor, no `[ \t\r]*`. The folder was deleted.
+- Docs done (commit 2e1170f2): the llms text of docs/features.json escapes its three quoted phrases (JSON.parse passes); the three notes (denied send, subagent limit, live copy behind main) are in the Damon `how` texts of all 13 languages; 409 `session_busy` is in `feature.outageResume.description` (client.js en and zh by hand, the 11 locales, `npm run build:locales`; only these 13 strings changed); tether/FEATURES.md Reply guards row has the 2026-12-04 part; READMEs and llms.txt by `npm run build:readme`.
+- Docs review round 1 (separate review-guard subagent): no P0/P1/P2. Its P3/P4 are fixed: the live-copy note reads only the last live-copy-check line of a report (a copy report that ends with `(newest main commit)` gets no note; three new rows in item 20); LIMIT_NOTE and LIVE_BEHIND_NOTE say "the user", not the owner's name; LIVE_BEHIND_NOTE starts with `Composer Plus → Assistant:`; the `liveNoted` comment is corrected; the hand-written limits sentence of the 13 READMEs and the assistantTodos llms text name 409.
+- git fetch origin at 10:35 on 2026-12-07: origin/main still aaa13581. Branch push d414989e, branch CI run 47778792628 passed.
+- Before the merge, origin/main had moved to e7536a4e (merge of fix/tether-ui-batch, f8d235a3). Merged into the branch with no conflict. main's own CI run 47778898043 on e7536a4e failed: two source tests were not updated for f8d235a3. Fixed on this branch, test files only (no Tether code change): `test/tether-assistant-tab.test.mjs` (the Damon chat's Main menu is now a right swipe from the left edge and an accessibility action, no ☰ button) and `test/tether-notify-per-mac.test.mjs` (`perMacKeys` also has "route").
+- Review round 2 (separate review-guard subagent, on the merge and the two test fixes): no P0/P1/P2; the merge keeps both sides (same patch-ids). Its one P4 is fixed (the XCTest name in the assistant-tab test comment). Known, outside this branch's scope: tether/FEATURES.md and a UI.swift doc comment still name the ☰ Main menu (stale since f8d235a3 on main).
+- Branch push d7d50680, branch CI run 47782390095 passed.
+- Merge into main not done (11:40 on 2026-12-07): the pre-merge check failed. The main checkout R is on `feat/tether-minimal-ui` (not main) with an uncommitted change in tether/ios/Sources/UI.swift (another chat's work; not touched). Also origin/main moved again to 00bc2ddc (fix/tether-wait-pill-opening and feat/tether-quick-chat-tab: Tether only; tether/FEATURES.md is changed on both sides, so step 6 can conflict there).
+- Furkan's approval of 2026-12-07 ("Composer Plus 04.12 ve 05.12-06.12 dalları ayrı klasörde main'e alınsın, dal push'u, CI ve push"): the merge into main runs in this worktree (detached on origin/main), not in R. R is not touched.
+- Merge a36bf098 (12:45 on 2026-12-07): origin/main 59b2e1ed merged into the branch. Two conflicts, both test files, both solved with main's version (main's fix a508fee9 covers the same change): `test/tether-assistant-tab.test.mjs` (Damon toolbar block) and `test/tether-notify-per-mac.test.mjs` (perMacKeys line). tether/FEATURES.md merged with no conflict: main's text plus the branch's 2026-12-04 part of the Reply guards row (the only line that differs from main). Evidence: `git diff origin/main` lists only the branch's own files (13 READMEs, client.js, docs/features.json, index.js, llms.txt, 11 locales, two tests, the Reply guards row, this plan); Tether code and the Tether tests are equal to origin/main; `git diff HEAD^1` shows no change in the branch's own files.
+- Blocked (12:50 on 2026-12-07): `npm test` exit 1. One of the 180 `test:all` commands fails: `test/tether-status.test.mjs` line 47 (the Status sheet: Damon chat title menu). The file and all Tether code are equal to origin/main. main's own CI run 47791955228 on 59b2e1ed fails on the same assert. Cause: 87758fd7 (feat/tether-minimal-ui, merged 38f399f1) moved the Status entry from a title menu `Button` into a `row(...)` of the new Chat menu; the test was not updated. The approval names no Tether test fix on this branch, and the task says to take main's version of Tether tests. So: no review round, no branch push, no merge into main.
+- Unblocked (16:30 on 2026-12-07): main fixed the test (4db859c6, main CI run 47826814061 success). Furkan's new approval of 2026-12-07: "Composer Plus 04.12, 05.12-06.12 ve açılış temizliği dalları ayrı klasörde main'e alınsın, çakışmalar elle, testler, ayrı review, dal push'u, CI, main ve push" (not live).
+- Merge 47231f73: origin/main 4db859c6 into the branch. One conflict, this plan (both sides added a section at the top): both sections kept, no line removed on either side. index.js merged with no conflict (main's `if (words) mobile?.push('Turn finished', ...)` line and its comment). Tether code and Tether tests equal to main. `npm test` exit 0.
+- Review round 3 (separate review-guard subagent, on `git diff origin/main...HEAD` at 47231f73): no P0/P1/P2. P3: origin/main moved; P3: one expression for a report's text blocks written three times; P4: plan state out of date; P4: the llms text did not say that only the last live-copy line counts; P4: task news (NEWS_SOURCE) gets no live-copy note; P4: no test turn with only a send_message limit, no negative stream-form `session_busy: x` row; P4: stale test comments.
+- Merge d2db9570: origin/main 2f89aef4 (start-up cleanup branch) into the branch. One conflict, this plan (both sections kept, no line removed). index.js merged with no conflict; the branch's index.js hunks are the only difference from main.
+- Round 3 P3/P4 fixes: `reportText` in index.js replaces the three copies; the live-copy ponytail comment names the task-news limit (no behavior change); the llms text says that only the last live-copy-check line counts (`npm run build:readme` wrote llms.txt; no `how` text changed); test rows: send_message limit alone (item 19), `session_busy: x` gives undefined; comments in test/assistant-guards.test.mjs (items 19 and 20) and test/outage-resume.test.mjs (409). No new review round (only P3/P4 fixes).
+- Branch push 34ebb787 (round 3 fixes); branch CI run 47842769970 passed (gh run view, 2026-12-07 17:52).
+- Furkan's approval of 2026-12-07 (Assistant chat, not live): "Onaylıyorum (canlı değil): Composer Plus 04.12 dalına güncel main elle birleştirilsin; kod çakışmaları iki tarafın davranışıyla, özellik dosyasındaki 13 dil metni ve Tether özellik listesi elle birleştirilip dalın 409 meşgul metni, üç Damon notu ve canlı kopya notu korunsun, üretilen dosyalar yeniden üretilsin, testler, ayrı review, dal push'u, CI, main'e alınsın, push ve main CI okunsun".
+- Merge ed2d2e69 (2026-12-07): origin/main b57f69e7 (the 05.12 and 06.12 branches) into the branch, in this worktree (R not touched). Conflicts, each solved by hand with the edit tool:
+  - index.js, assistant `turn/end`: main's code kept (`waitingReply()`, the filter of approval items that the waiting line or its list names, the old-approval note through `waitingReply()`), plus the branch's `limited.delete(id)`.
+  - index.js, `agent/pre-step`: one `reportText` helper (the branch's top-level `reportText(content)`; main's local `reportText(m)` removed, its calls are `reportText(m.content)`); main's `notVerifiedNote(...)` with the quoted part; the branch's LIMIT_NOTE and LIVE_BEHIND_NOTE blocks unchanged.
+  - docs/features.json, `assistant` entry: main's text, then the branch's sentences by hand: in `llms` the denied chat_send/send_message clause after item (2) and items (14) and (15) after item (13); in all 13 `how` texts the "three more hidden notes" sentence (denied send, subagent limit, live copy behind main) before main's closing sentence about typed turns. Checks: `JSON.parse` passes; without the branch's sentences each text equals main's text; each sentence is there once. The 409 `session_busy` texts (outageResume, assistantTodos) merged with no conflict.
+  - tether/FEATURES.md, Reply guards row: main's row plus the branch's 2026-12-04 part at the end. Tether code and Tether tests equal origin/main.
+  - This plan: both sections kept, only the marker lines removed.
+  - 13 READMEs and llms.txt: `npm run build:readme`.
+- Checks on ed2d2e69: `npm test` exit 0; `node scripts/build-docs.mjs --check` ("docs check passed (15 files)") and `node scripts/build-locales.mjs --check` exit 0.
+- Review round 4 (separate review-guard subagent, default model, on `git diff origin/main...HEAD` at ed2d2e69): P0 0, P1 0, P2 0, P3 0, P4 1 (this plan state was out of date; fixed here). It confirmed both sides in the two index.js places and in docs/features.json. Open question: no committed test sends main's 05.12-06.12 notes and this branch's notes in the same step; the reviewer's in-memory check (not committed) gave five notes in one step (guess word, denial with the denied-send sentence, subagent limit, "Not verified" with its quote, live copy behind main). No new review round (only a P4 fix).
+- Last passing test command: `npm test` exit 0 (ed2d2e69, and again with this plan change), also both `--check` commands above.
+- Open: git push origin fix/error-review-20261204; gh run watch (branch CI); git fetch origin (if origin/main moved: merge again by hand, tests, review, push, CI); git checkout --detach origin/main; git merge --no-ff fix/error-review-20261204; npm test; git push origin HEAD:main; read main CI. No branch commit after the merge.
+- Last checkpoint: merge ed2d2e69 done, review round 4 without P0/P1/P2, its P4 fixed, tests green; branch push open.
+
+# Error review of 2026-12-05 (branch fix/error-review-20261205, base main aaa13581)
+
+Local commits only: no push, no fetch, no merge into main, no live copy change, no DSH restart, no Tether code change.
+
+## Objective
+Five small guard fixes (G1-G5), each with a test row that fails on main's code and passes on the branch; then `npm test`,
+`node scripts/build-docs.mjs --check` and `git diff --check main...HEAD` exit 0.
+
+## Invariants
+- The top-level assistant chat and top-level user chats keep their behavior (no one-change deny there).
+- G1 is a note, never a refusal; it uses RELAY_WINDOW_MS (12 hours) for the end time; one note per approval.
+- G3 keeps the first sentence of NOT_VERIFIED_NOTE word for word.
+- G4 keeps the output lines and the exit codes (0 MATCH, 1 MIXED, 2 error).
+
+## Acceptance criteria and result (current behavior after review rounds 1 and 2)
+- G1 done (index.js `relayRefusal` fills an optional `typedAt` list with `{time, quote}`; `relayAgeNote`,
+  `RELAY_NOTE_AGE_MS` = 8 hours): a relay in send_message, subagent, subagent_fork, chat_send or chat_new whose newest
+  typed message with the quote is more than 8 hours old gets one note through dsh-tools `exec.deferContext` (the note
+  joins the step after the call's result). The note acts on the task that the call started (ask for a new approval and
+  relay it, or commit before HH:MM). One note per approval (key: typed time in ms and quote), also for two relays in
+  one step. A denied call or a post-execute `block` drops the note, so a note counts as sent only after the final
+  post-execute decision accepts a result without an error. Test: assistant-task-guards item 15.
+- G2 done: the one-change deny covers a delegated turn and its subagents (DELEGATED_ONE_CHANGE, as before) and, only
+  while the Assistant is on, every session with `header.origin === 'subagent'`. A subagent outside the assistant's tree
+  and the delegated chats gets ONE_CHANGE ("… to your parent agent."). With the Assistant off, such a subagent gets no
+  deny. Test: assistant-task-guards item 12.
+- G3 done: `notVerifiedPart` + `notVerifiedNote`; `notVerifiedReport` is `notVerifiedPart(text) !== ''`. The note quotes
+  the first non-empty "Not verified" part of each report, cut at 400 characters with "…". A heading label runs to the
+  next heading. A label that is not a heading (bold, plain, list item) also ends at the first empty line, bold line or
+  "Word:" label line after text. A label with only a qualifier after it ("(inferences):", "(assumptions)", ", items
+  below:") reads the items below it. Test: assistant-guards item 8.
+- G4 done: scripts/live-copy-check.mjs: when no first-parent commit matches, the commits of the newest 20 tags of
+  `git tag --merged main --sort=-creatordate`; output `MATCH <short> <tag> (<N> commits behind main)` with N from
+  `git rev-list --count --first-parent <commit>..main`. One `same()` helper reuses the live buffers. Test:
+  live-copy-check item 7 (a tag off the first-parent line; a tag that main lacks stays MIXED).
+- G5 done (scope addition from the error review): the turn/end approval item note is not given for an item that the
+  final reply's "onay daha bekliyor" line (outside code and quotes) or the list right below it ("-", "*", "N."; up to
+  the first other line, at most 10 lines) names (`namesItem`: three subject stems next to each other; two only where the
+  name ends at a comma, a semicolon, a parenthesis or the line end). Test: assistant-guards item 4b.
+
+## Files
+index.js, scripts/live-copy-check.mjs, test/assistant-guards.test.mjs, test/assistant-task-guards.test.mjs,
+test/live-copy-check.test.mjs, tether/FEATURES.md (one difference line in the Reply guards row), IMPLEMENTATION_PLAN.md.
+
+## Checks (2026-12-05, in the worktree)
+- Red (main's index.js and scripts/live-copy-check.mjs copied into the worktree, the branch tests; files put back after,
+  same sha1): assistant-guards item 4b FAIL, item 8 FAIL; assistant-task-guards item 12 FAIL ("s-damon-sub-12: a second
+  change"), item 15 FAIL ("index.js exports relayAgeNote"); live-copy-check FAIL (exit 1 instead of 0 in item 7).
+- Green: the three test files exit 0; `npm test` exit 0; `node scripts/build-docs.mjs --check` exit 0 ("docs check passed
+  (15 files)"); `git diff --check main...HEAD` exit 0.
+- `node scripts/live-copy-check.mjs`: in R (main) before: client.js none, index.js none, five files aaa13581, MIXED,
+  exit 1; in the worktree after: `MATCH 311aa7f0 v1.36.0 (75 commits behind main)`, exit 0.
+
+## Decisions
+- G1 uses `exec.deferContext` (present in dsh-tools of 0.2.0-rc.2, 0.2.1-rc.2, 0.2.2-rc.3, 0.2.2-rc.5 and 0.2.3-alpha.3;
+  the agent loop puts the result's additionalContexts into the next step) instead of a refusal. No change to the
+  relay refusal texts.
+- G4 uses the tag name as the subject (the task allows "subject or tag").
+- G5 reuses WAITING_LINE and ownText; the final-reply read is shared with the old-approval check (one helper).
+- Docs: docs/features.json, llms.txt and the READMEs are not changed on this branch (build-docs --check passes); their
+  now-false or missing text is the open docs item below and needs Furkan's approval by name. tether/FEATURES.md has one
+  difference line, corrected in review round 2 (accurate for the current code).
+
+## Risks
+- G1: the note depends on dsh's `deferContext`; a dsh without it gives no note (no error). Not tested in a real dsh.
+- G2: while the Assistant is on, a subagent of a top-level user chat gets the deny too (with ONE_CHANGE).
+- G5: an item worded otherwise than its name in the waiting list still gets the note; 5-letter stems can still match two
+  different words with the same start (for example "ProsoLocal" and "Prosogutma" where the name ends).
+
+## Overlap with fix/error-review-20261204 (942c064d, not merged)
+- Both change `installAssistantGuards`: 20261204 edits the `turn/end` line `calls.delete(id); denials.delete(id);` (adds
+  `limited.delete(id)`), right above the G5 change (`approvalItems` / `waitingReply`): a conflict near those lines.
+- Both change the `agent/pre-step` handler: 20261204 adds the LIMIT_NOTE and LIVE_BEHIND lines around
+  `if (reports.length > 0) texts.push(NOT_VERIFIED_NOTE);`, which G3 changes to `notVerifiedNote(...)`: a conflict there.
+- 20261204 adds lines after `deniedNote`, near NOT_VERIFIED_NOTE; G3 adds `notVerifiedPart` right after
+  NOT_VERIFIED_NOTE (different lines, close by).
+- test/assistant-guards.test.mjs: 20261204 appends rows at the end (after item 12); this branch adds item 4b after item 4
+  and changes item 8.
+- 20261204's LIVE_BEHIND reads `MATCH … (N commits behind main)`: a tag match of G4 has the same form, so it still fires.
+
+## Review round 1 (separate review of 2238e456: 1 P2, 5 P3, 3 P4), fixed in 5305ec07
+- P2 fixed: the one-change deny for any subagent (G2) runs only while the Assistant is on (`assistantId() !== undefined`,
+  AGENTS.md rule 1). A subagent outside the assistant's tree and the delegated chats gets `ONE_CHANGE` ("… report the
+  denial and its reason to your parent agent."); a delegated-task or assistant-tree subagent keeps DELEGATED_ONE_CHANGE.
+  Test: assistant-task-guards item 12 (Assistant off: no deny; Assistant on: user-chat subagent gets ONE_CHANGE).
+  This replaces the round-0 risk "a subagent of a top-level user chat now gets the deny too": now only while the
+  Assistant is on, with the neutral reason.
+- P3 fixed (G5): an approval item gets no note only when the waiting line names its subject (subjectStems: the stems of
+  the first two words, next to each other). Test: item 4b (line "Tether imzası", item "Onay: Promes deploy": the note).
+  This replaces the round-0 risk about G5.
+- P3 fixed (G3): after a label that is no markdown heading (bold, plain, list item), the quoted part also ends at the
+  first empty line, bold line or label line ("Word:") after text. The reviewer's three inputs are test rows (item 8).
+- P3 fixed (G1): the note text acts on the running task ("The task that this call started uses that approval: ask the
+  user now for a new approval and relay it to the task, or tell the task to commit its work before HH:MM.").
+- P3 fixed: `notVerifiedReport` is `notVerifiedPart(text) !== ''` (one detection loop). Item 8 rows stay green.
+- P4 fixed (G1): no second note when ageWait already holds the approval's key (two relays in one step); the key is the
+  typed time in ms plus the quote.
+- P4 fixed (G4): the tag match counts `git rev-list --count --first-parent <commit>..main` (live copy: 40, was 75).
+- P4 fixed (G4): one `same(commit, file, buf)` helper; the tag loop reuses the live buffers of `rows`.
+- Red (round-1 code of 2238e456 copied into the worktree, round-2 tests; files put back, same sha1): item 4b FAIL ("the
+  reviewer's row: …"), item 8 FAIL ("ends at its section: …"), item 12 FAIL, item 15 FAIL ("the oldest quote counts"),
+  live-copy-check FAIL ("3 commits behind main" for expected 2). Assistant-off row on the round-1 code: deny with
+  "… to Damon."; on the branch: allow.
+- Green: the three test files exit 0; `npm test` exit 0; `node scripts/build-docs.mjs --check` exit 0;
+  `git diff --check main...HEAD` exit 0; `node scripts/live-copy-check.mjs`: `MATCH 311aa7f0 v1.36.0 (40 commits behind
+  main)`, exit 0.
+
+## Open item: docs that are now false or incomplete (review round 1, P2 item 2; not changed: needs Furkan's approval)
+Superseded: closed by the docs commit 37343eff (see the 2026-12-06 section, "Docs").
+docs/features.json and the files that `npm run build:readme` makes from it (llms.txt, the README tables) are language
+texts; this round does not change them. The exact text that is now false or incomplete:
+- docs/features.json:953 (also llms.txt:54): "in such a turn and in its subagents (also nested), a second write, edit,
+  apply_patch or str_replace_editor (not view) call of the same assistant step is refused (DELEGATED_ONE_CHANGE; …".
+  Now: also in every other subagent while the Assistant is on, with ONE_CHANGE outside the assistant's tree.
+- docs/features.json:953 (also llms.txt:54): "(3) a turn that added a to-do \"Onay: …\" or \"Approval: …\" of owner user
+  (todo_list_add result) with no onay block in an answer of that turn after the user's newest message gets a note at the
+  next step that has a message with text: write the onay block or remove the item;". Now: not when the final reply's
+  "onay daha bekliyor" line or the list right below it names the item.
+- docs/features.json:953 (also llms.txt:54): "(7) … gets one note in the step that reads it, once per report: do not write
+  its items as facts or causes, verify them or write \"doğrulanmadı\"." Missing: the note quotes the report's "Not
+  verified" part (at most 400 characters).
+- docs/features.json:955 (also README.md:82 and the translated READMEs): "send at most one write, edit or apply_patch call
+  in one step (a second one in the same step is refused)". Still true for task chats; it does not name the subagent scope.
+- Missing everywhere: G1 (a note when a relayed approval is older than 8 hours) and G4 (live-copy-check tag match).
+
+## Waiting list below the line (ebeca14d, before review round 2)
+- Damon's real replies list the pending approvals below "N onay daha bekliyor:" (2026-12-04 20:05 and 23:26,
+  2026-12-05 07:31). The G5 check now reads the names on the waiting line and on the list lines right after it ("-",
+  "*" or "N." after optional spaces; up to the first other line, at most 10 lines), with the same subject-stem match.
+- Test: item 4b, the three real shapes (an item that the list names: no note; "Onay: Tether imzası yenilensin", which no
+  list names: the note), a name after the list ends and an 11th list line (the note).
+- Red (1a966a84 index.js): item 4b FAIL "real shape 1: the list names Onay: Promes kurtarma görevi, canlı değil".
+  Green: item 4b ok; `npm test` exit 0; `node scripts/build-docs.mjs --check` exit 0; `git diff --check main...HEAD`
+  exit 0.
+
+## Review round 2 (separate review of 4bc909c6: no P1/P2, 3 P3, 2 P4), fixed in fdc52b12
+- P3 fixed (G3): a label with only a qualifier after it (punctuation, a parenthetical, a short text that ends with ":")
+  reads like an empty rest, so the items below it are the part (QUALIFIER). Test: item 8, the reviewer's three inputs.
+- P3 fixed (G5): `namesItem`: three subject stems next to each other always match; two stems (or all stems of a shorter
+  subject) match only where the name ends (a comma, a semicolon, a parenthesis or the line end). Test: item 4b, the two
+  collision rows ("Onay: Composer Plus canlı kopya güncellemesi", "Onay: Prosogutma canlı deploy" with real shape 1:
+  the note); the earlier rows stay green.
+- P3 fixed: tether/FEATURES.md line 123 names the Assistant-on scope, the neutral reason and the list below the line.
+- P4 fixed (G1): the post-execute listener awaits `next()` and marks the key sent only when the final decision is not
+  `block` and the result has no error. Test: item 15 (a later listener blocks the result once: the next relay gets the
+  note again; after an accepted result: no third note).
+- P4 fixed: the acceptance criteria, decisions and risks above describe the current behavior.
+- Red (4bc909c6 index.js copied into the worktree; put back, same sha1): item 4b FAIL "real shape 1, a collision: Onay:
+  Composer Plus canlı kopya güncellemesi"; item 8 FAIL "ends at its section: \"Not verified (inferences):…\""; item 15
+  FAIL "a blocked result dropped the note: the next relay gets it".
+- Green: the guard test files exit 0; `npm test` exit 0; `node scripts/build-docs.mjs --check` exit 0;
+  `git diff --check main...HEAD` exit 0; `node scripts/live-copy-check.mjs`: `MATCH 311aa7f0 v1.36.0 (40 commits behind
+  main)`, exit 0.
+
+## Last checkpoint
+Superseded: the newest checkpoint is at the end of the 2026-12-06 section ("Merge chat 2").
+- Review round 2 had no P1/P2; its P3/P4 findings are fixed (fdc52b12); tests passed. No further review round. Last
+  passing test command: `npm test` (exit 0).
+- Open: the docs item above (needs Furkan's approval by name); the main merge and the push need Furkan's approval; a
+  real-dsh check of G1's deferred note.
+
+# Start-up cleanup: dead host files and old Turn rollback stores (branch feat/startup-cleanup-dead-hosts-snapshots, base origin/main aaa13581, 2026-12-07)
+
+Source: Furkan's typed approval of 2026-12-07 (not live): "Composer Plus açılışta ölü çalışma kayıtlarını ve 14 günden
+eski sohbet anlık görüntülerini temizlesin, testler, ayrı review, dal push'u, CI, main ve push". No live copy, no release,
+no Tether change, no docs/features.json, README or llms change. Another agent removes the existing files on this Mac.
+
+## Objective
+When Composer Plus loads, once and in the background, it removes:
+1. `<home>/storages/dsh-composer-plus/running/host-<pid>.json` when the pid has no live process (written by installBackup's
+   effect, `mkdir(dirname(marker))…writeFile(marker…)`; removed by its disposer `rm(marker…)`).
+2. Each Turn rollback store `<home>/cache/composer-plus/rollback/<chat>.git` whose newest write is older than 14 days
+   (`snapshotStore`; the existing per-store prune keeps SNAPSHOT_MAX refs and does not remove whole stores).
+
+## Invariants
+- A host file goes only when `process.kill(pid, 0)` throws ESRCH and the pid is not `process.pid`. EPERM or any other
+  answer counts as alive.
+- The newest write of a store is the newest mtime of any file or folder in it (lstat, symlinks not followed).
+- The store of an open chat (a live agent of this dsh), of a chat that Resume after restart continues, of a chat with a
+  queued snapshot task, or of the assistant chat is never removed. The check runs just before each removal. The store is
+  then first renamed (one atomic step, to `<name>.sweep-<random>.git`) and only then deleted, so a snapshot that starts
+  during the delete makes a new store instead of writing into a half-deleted one. A leftover `.sweep-` folder (a quit
+  during the delete) is old and goes at a later start.
+- While another dsh process runs on this home (a live host file that is not ours), its open chats are unknown here: no
+  store is removed.
+- Only regular files (host files) and real folders named `*.git` (stores) directly inside the two folders are removed. A
+  folder that is a symlink is not used; a symlink entry is skipped; each path is resolved and must stay in its folder.
+- The cleanup starts after dsh's ready signal (as Resume after restart), runs once, catches and logs each error, and
+  never stops or delays apply().
+
+## Acceptance criteria (tests in test/turn-rollback.test.mjs)
+- dead pid file removed; own pid file and live pid files kept (a child process, pid 1).
+- 15-day store removed; 13-day store kept; a 15-day store with one new file kept; open chat and assistant chat stores kept.
+- a symlink entry (store or host file) and its outside target kept; a symlinked rollback folder: nothing removed.
+- a live other dsh: no store removed.
+- an error (agents service throws) is logged, the load finishes, and the other items are still cleaned.
+- full `npm test` exit 0.
+
+## Checks
+- `npm test` (full suite, empty DSH_HOME and HOME).
+- Separate review-guard round(s) on the final diff (step 3 rule of the task).
+- Branch CI (test.yml on push) green, then merge into main, push, main CI read.
+
+## Last checkpoint
+- Tests (test/turn-rollback.test.mjs part 5) were red before the code (missing export), green after.
+- Code: index.js `STORE_MAX_AGE_MS`, `snapshotStore().sweep`, `startupCleanup`, `installStartupCleanup` (called last in
+  apply()). Commit 42c13898.
+- Review round 1 (review-guard subagent on 42c13898): 1 P2, 1 P3, 2 P4, no P0/P1.
+  - P2 fixed: resume.json is read at the load, not at the sweep (Resume after restart's wake() empties it at the ready
+    signal, before its chats are live). New test: a chat listed at the load keeps its 15-day store after the file is
+    emptied. Red before the fix, green after.
+  - P4 fixed: `ponytail:` notes for the chatView race and for a reused pid of a stale host file.
+  - P3 not fixed (owner scope): the task forbids edits of docs/features.json, the READMEs and llms, and no check needs
+    them. Proposed text for the owner (README.md, Turn rollback privacy line, after "…until new messages)."): "At a start,
+    Composer Plus also removes the store of a chat that is not open when nothing wrote to it for 14 days." FAQ "Chat and
+    files is greyed out", added reason: "or nothing wrote to the chat's store for 14 days, so a start removed it". Both in
+    the 13 languages and the llms entry, then `npm run build:readme`.
+- Review round 2 (review-guard subagent on a0e0fbb9, full diff from aaa13581): no P0/P1/P2/P3; the round 1 P2 fix is
+  correct and complete. One P4 fixed: the unused `now` option of startupCleanup and the unused defaults of `sweep`
+  went (sweep uses Date.now()). No new round for P3/P4 fixes (task rule).
+- Commit 7cc7f658: `npm test` exit 0 (last fully green test command, before the merge of origin/main).
+- Merge of origin/main c7932617 into the branch: commit 9fcdcecc, no conflicts (30 main commits, all Tether/docs).
+- After the merge `npm test` is red. Each part of `test:all` run alone (empty DSH_HOME and HOME): 4 red tests, all
+  others green: test/tether-assistant-tab.test.mjs, test/tether-notify-per-mac.test.mjs, test/tether-status.test.mjs,
+  test/reply-cards.test.mjs. The same 4 are red on origin/main c7932617 in a temporary worktree and green on the old
+  base aaa13581. The branch diff against origin/main touches only IMPLEMENTATION_PLAN.md, index.js and
+  test/turn-rollback.test.mjs, and none of the 4 tests reads the changed code paths. Main CI (test.yml) is red on
+  c7932617 (run 47803515219) and on the main runs since 59b2e1ed, with the same tether-assistant-tab failure.
+- (Superseded) Blocked: the task forbade Tether changes, and the rule is no merge into main without a green branch CI.
+  These 4 tests belonged to the Tether changes in main. Main fixed them in 4db859c6 (main CI run 47826814061 success).
+- 2026-12-07, Furkan's approval of the main merge (not live): merge of origin/main 4db859c6 into the branch, commit
+  db2f3592. One conflict, IMPLEMENTATION_PLAN.md only (both sections kept, by hand). No code conflict: main changed no
+  index.js line since the last merge, so the cleanup code and its keep set (open chats, resume chats, Assistant chat)
+  are the branch's own code; the part 5 tests of these cases pass on the merged tree.
+- No new review round: no code line conflicted and no code changed (review round 2 stands).
+- Last passing test command: `npm test` exit 0 on db2f3592.
+- Open: branch push, branch CI, then main merge (--no-ff, detached on origin/main in this folder), `npm test`, push
+  main, main CI. No branch commit after the main merge.
+
+# Tether Status test follows the Chat menu (branch test/tether-status-chat-menu, base origin/main c7932617, 2026-12-07)
+
+- Approval (Furkan, typed in the Assistant chat on 2026-12-07, not live): "Composer Plus main'deki Tether Status testi
+  yeni dalda düzeltilsin, testler, ayrı review, dal push'u, CI, main ve push". No live copy, no release, no npm, no
+  install on a phone. After the main push, Damon continues the 04.12 and 05.12-06.12 branches in their own chats.
+
+## Objective
+`node test/tether-status.test.mjs` passes on the new Tether UI and still checks that the Damon chat opens the Status
+sheet; `git diff --check` and `node scripts/build-docs.mjs --check` exit 0; separate review; branch CI, main CI.
+
+## Invariants
+- Only test files and this plan change: test/tether-status.test.mjs; since the second chat step (Furkan's approval for
+  the three red Tether tests) also test/reply-cards.test.mjs and test/tether-assistant-tab.test.mjs. No Tether code,
+  gateway, index.js or client.js change.
+- Each check that still applies stays. A moved element gets a new selector. A lost behavior is reported, not hidden.
+- tether/FEATURES.md changes only if a repo check needs it (none does: tether-parity checks only the rows).
+
+## Failures (recorded before the fix)
+- Base moved twice during the chat: 4bbad11d, then c7932617 (fix/tether-chat-shown-marks and fix/ci-routes-doc). The
+  branch had no own commit, so it was fast-forwarded to c7932617.
+- On 59b2e1ed (main CI run 47791955228): `the Status sheet: Damon chat title menu` (tether-status.test.mjs:47).
+  Cause: 87758fd7 (feat/tether-minimal-ui) replaced the title menu (`ToolbarTitleMenu`, 25 items) with one Chat sheet
+  behind the `…` button (`chatMenuSheet`, `row(...)` helper). The Status row moved into the sheet's Tools group with
+  the same gate (`damon`, `assistant-todos`) and the same action (`showStatus = true`). Kind: moved element.
+- On 4bbad11d and c7932617 the test stops earlier, at tether-status.test.mjs:45 (`doesNotMatch(conv, /damonChat/)`).
+  Cause: 7e21ce12 (fix/tether-card-mode-status) adds `@AppStorage("damonChatShown") private var chatShown` (Show the
+  chat toggle). The check is about the old `damonChat` property (deleted in 0b6977c6), which kept the approval from the
+  Damon chat's rows. Every row still gets `approval: approval` (check of line 46 holds). Kind: name collision, no lost
+  behavior.
+
+## Out of scope in the first chat step (superseded by "Second chat step": main's 7b02551d fixed them)
+`npm test` on c7932617 has 3 more red checks (main CI run 47803515219 on c7932617 stops at the first):
+- test/tether-assistant-tab.test.mjs:76 `let folder = damon ? assistantName : ...` (7e21ce12 deleted `statusLine`).
+- test/tether-notify-per-mac.test.mjs:82 local Turn finished regex (1c4cda0c changed the `words` line).
+- test/reply-cards.test.mjs:408 `if damon, l.kind == .assistant` (b319e934 added `!chatShown`).
+Branch CI and main CI cannot pass while these stay red. A fix needs its own approval.
+
+## Allowed paths
+test/tether-status.test.mjs, IMPLEMENTATION_PLAN.md; since the second chat step also test/reply-cards.test.mjs,
+test/tether-assistant-tab.test.mjs and test/tether-notify-per-mac.test.mjs (the last one not changed).
+
+## Checks
+`node test/tether-status.test.mjs`, `npm test`, `node scripts/build-docs.mjs --check`, `git diff --check`; in-memory
+mutants of UI.swift (`node --import data:` hook on `fs.readFileSync`, no file written).
+
+## Changes
+- `doesNotMatch(conv, /damonChat/)` is now `/\bdamonChat\b/`: it still finds the old gate, not `damonChatShown`. New
+  check: no row gets `approval: <cond> ? nil : approval`.
+- The title menu check is now the Chat menu path: the `…` button (outside the `if damon` toolbar branch, so in every chat,
+  VoiceOver label `Text("Chat menu")`), `.sheet(isPresented: $chatMenu) { chatMenuSheet }`, the Status row in
+  `chatMenuSheet` (gate `damon` and `assistant-todos`, title `status.title` through `uiStrings`, action
+  `showStatus = true`), and `row(...)` (closes the menu, then runs the action; `Label(title, ...)` gives VoiceOver the
+  row's title). `showStatus = true` shows only once and `ToolbarTitleMenu` is gone. The StatusSheet sheet check stays.
+- Mutation test of 7135e298, in memory (a `fs.readFileSync` override, no file written): 18 mutants, 18 caught. Review
+  round 1 found 5 more that survived (top bar hidden for Damon, empty menu by `if false`, zero delay, nil approval at
+  the `let approval` variable; plus brittle exact-line regexes). Fixed in the round 1 commit (see below).
+- Round 1 fixes: the … button check is a brace-depth check (a direct item of `.toolbar {`, not in the `if damon` / `else`
+  branch) with the label, so a `.tint` or another toolbar item does not break it; no `.toolbar(…, for: .navigationBar)`
+  or `.navigationBarHidden(` in the view body; the Status row comes after `NavigationStack { List { if let id =
+  c.current {` (icon and default text free); the row delay must be > 0; `let approval = … damon …` is refused too.
+- Mutation test after the fixes, in memory: 24 defect mutants, 24 caught (the 18 above, the 5 survivors of round 1,
+  `.navigationBarHidden(damon)`); 4 harmless edits (other icon, other delay, `.tint` on the button, another toolbar
+  item before it) pass. The clean file passes.
+
+## Review
+- Round 1 (review-guard, separate subagent, on 7135e298): P0 0, P1 0, P2 0, P3 2, P4 4. No Tether defect: the Status
+  sheet still opens from the Damon chat. P3: brittle button regex and the top bar could be hidden; P3: the Status row
+  could be unreachable (`if false`); P4: zero delay; P4: nil approval at the variable; P4: icon and default text pinned;
+  P4: this plan said "18 of 18" without the survivors. All fixed. No new round (no P0/P1/P2; Damon's rule).
+
+## First checkpoint (superseded by the newest checkpoint at the end of "Second chat step")
+- Before the first commit (HEAD c7932617 + this change): `node test/tether-status.test.mjs` exit 0;
+  `node scripts/build-docs.mjs --check` exit 0 ("docs check passed (15 files)"); `git diff --check` exit 0. Every
+  `test:all` command run one by one with an empty DSH_HOME/HOME: 180 commands, 3 red, all out of scope (see above);
+  `npm test` itself stops at the first one (tether-assistant-tab:76), so it is not exit 0.
+- Open steps: separate review-guard round; fetch and merge origin/main if it moved; branch push; branch CI; main merge
+  only when branch CI is green (blocked by the 3 out-of-scope tests until they are fixed with their own approval).
+
+## Checkpoint 2026-12-07 14:1x: stopped before the main merge (superseded by "Second chat step")
+- Round 1 fixes committed as 47914861. After them: `node test/tether-status.test.mjs` exit 0,
+  `node scripts/build-docs.mjs --check` exit 0, `git diff --check` exit 0; every `test:all` command one by one with an
+  empty DSH_HOME/HOME: 180 commands, 3 red (the same 3 out-of-scope tests). Last passing test command:
+  `node test/tether-status.test.mjs` exit 0 on the 47914861 tree. `npm test` is not exit 0 (it stops at
+  tether-assistant-tab:76).
+- `git fetch origin` before the push: origin/main still c7932617 (in the branch, no merge needed).
+- Branch pushed: origin/test/tether-status-chat-menu = 47914861. Branch CI run 47807670523 (workflow test, push):
+  failure at test/tether-assistant-tab.test.mjs:76 (`let folder = damon ? assistantName : ...`), the same failure as main
+  CI run 47803515219 on c7932617. CI stops at the first red command, so it did not reach tether-status (not verified
+  on CI).
+- Not merged into main and main not pushed: the rule is "when branch CI fails, fix it on the branch and do not merge",
+  and the 3 red tests are outside this branch's allowed paths.
+- Open steps (each needs Furkan's approval for the wider scope): fix tether-assistant-tab:76 (7e21ce12 deleted
+  `statusLine`), tether-notify-per-mac:82 (1c4cda0c changed the `words` line) and reply-cards:408 (b319e934 added
+  `!chatShown`) on this branch or another branch; then tests, a separate review, branch push, branch CI green, then
+  `git checkout --detach origin/main` in this worktree, `git merge --no-ff test/tether-status-chat-menu`, `npm test`,
+  `git push origin HEAD:main`, main CI (read only). This plan commit is local only (not pushed).
+
+## Second chat step (2026-12-07 15:xx): the three red Tether tests
+- Approval (Furkan, typed in the Assistant chat on 2026-12-07, not live): "Composer Plus'ta main'de kırmızı üç Tether
+  testi düzeltilsin, testler, ayrı review, dal push'u, CI, main ve push".
+- `git fetch origin`: origin/main f94ccc7b. Main already has 7b02551d (Furkan, "test(tether): follow the shown-chat mode,
+  the title-only push and the removed status line"), which fixes the three red tests and renames the Show the chat key
+  to `showDamonChat`; 06d40aa0 adds the Damon lines cache. Main CI run 47814154987 on f94ccc7b: success.
+- Merge of origin/main into the branch: 4e8e42d1. One conflict, test/tether-status.test.mjs, resolved by hand with the
+  edit tool: main's one-line Status row check (7b02551d) is covered by the branch's Chat menu checks (same row, gate,
+  title and action; icon and default text free), so the branch side stays (the merge message says "kept inside" the
+  branch's checks: the same row, gate, title and action are checked there). The `damonChat` comment named `chatShown`
+  in the merge and names the stored key `showDamonChat` since the round 1 fixes. `npm test` on 4e8e42d1: exit 0.
+- Cause of each red test (all three are stale tests; the product changes were intended, no Tether defect):
+  - tether-assistant-tab (old check `let folder = damon ? assistantName : ...`): 7e21ce12 deleted `statusLine`, the
+    line under the composer (Furkan, 2026-12-07: "token sayısı vs kaldır"); its context warning and Compact context moved
+    to the Model and tools sheet.
+  - tether-notify-per-mac (old check `if let words { notify(...) }`): 1c4cda0c sends no alert and no buzz for an empty
+    text (`if let words, !words.isEmpty { notify; buzz }`).
+  - reply-cards (old check `if damon, l.kind == .assistant`): b319e934 draws no cards, no card marks and no card page
+    while Show the chat is on (`!chatShown`).
+- Mutants of main's fixes (in memory, no file written) showed gaps: 4 survivors (Show the chat still pages cards, Show
+  the chat still starts card marks, a folder line back under the composer under another name, the context warning gone
+  from Model and tools). Added checks (test files only):
+  - reply-cards: `let page = damon && !chatShown && finding == nil ? replyPage(...)` and the
+    `.onChange(of: damon && !c.loadingChat && !chatShown ? c.lastSeq : nil)` that calls `startReplyMarks`.
+  - tether-assistant-tab: the bottom inset ends with `composer` (firstBar, activityLine, composer; nothing under it), and
+    Model and tools has the context warning and Compact context when `contextIsHot`.
+- Mutation test after the additions (in memory): 15 defect mutants of the three tests, 15 caught (4 notify, 6 reply-cards,
+  5 assistant-tab); 1 harmless edit (another comment above firstBar) passes. Status test on the merged code: 17 defect
+  mutants, 17 caught; the old key `damonChatShown` (harmless) passes. Survivors at that point: none of these 32, but
+  review round 1 below found more.
+- Commit 38beff73 (the added checks). `npm test` was not run on 38beff73 itself; see the newest checkpoint.
+
+## Review round 1 of the second chat step (review-guard, separate subagent, on 38beff73): P0 0, P1 0, P2 1, P3 4, P4 4
+- No Tether defect: the Approve button shows in Show the chat, and Status opens from the Damon chat's Chat menu.
+- P2: the approval of the rows in `lineRow` was not pinned (a `nil` approval in a card branch or in the plain row
+  survived). Fixed: every `lineContent(l, approval: X` in `lineRow` must be `approval` (3 calls), and the plain row
+  `else { lineContent(l, approval: approval) }` is checked.
+- P3: the end of the bottom inset was open (a line after `composer`, or a second `.safeAreaInset(edge: .bottom`).
+  Fixed: the inset regex ends at `}.background(...)` and `}`; exactly one bottom inset.
+- P3: `damonLines` could ignore Show the chat. Fixed: its `chatShown: !damon || chatShown` call is checked.
+- P3: the plan's invariants and allowed paths named only the Status test. Fixed.
+- P3: the old plan sections contradicted the new state and `npm test` was not recorded on the new HEAD. Fixed: the old
+  checkpoints are marked superseded; the newest checkpoint records `npm test`.
+- P4 (4): survivors not listed with the mutant counts; the comment named `damonChatShown`; the `barCount` and
+  `.background` regex was too tight; the `.onChange` closure variable was pinned; the row function pinned the line
+  order. All fixed (survivors listed here; comment names `showDamonChat`; `[^\n]*` in place of exact text; the row
+  check finds `chatMenu = false` before `asyncAfter(... + N)` with N > 0, and the `Label(title, ...)` apart).
+- Mutation test after the fixes (in memory, no file written): 38 defect mutants, 38 caught (every reviewer survivor is
+  included); 5 harmless edits pass (`barCount >= 2`, `.background(.bar)`, another closure variable name, a haptic call
+  before `chatMenu = false`, another icon and default text). Survivors: none of these 38 (review round 2 below tried
+  other mutants and found 4 survivors).
+- Commit b1c3a9af (round 1 fixes and the checkpoint below).
+
+## Review round 2 of the second chat step (review-guard, separate subagent, on b1c3a9af): P0 0, P1 0, P2 0, P3 2, P4 3
+- No lost behavior; the reviewer's own mutants: 30, 28 caught; 5 harmless edits pass. Survivors: `!damon` in the
+  Approve gate of `lineContent` (caught by test/tether-approve.test.mjs, not a hole), `.toolbar(.hidden)`, an
+  `approval` that is nil for Damon through `c.current == c.assistantId`, `contextIsHot` forced to `false`.
+- P3: the top bar check missed `.toolbar(.hidden)` with no `for:` and `.toolbarVisibility(.hidden, for: .automatic)`.
+  Fixed: every `.toolbar(...)`/`.toolbarVisibility(...)` in the view body must hide only the tab bar (or show a bar).
+- P3: the `let approval` check found only the word `damon`. Fixed: exactly one `let approval =`, and its definition
+  is pinned (only a non-empty composer hides it, then `c.approvalOffer.flatMap {`).
+- P4: `contextIsHot` could be forced off. Fixed: `private var contextIsHot: Bool { contextHot(contextShareNow) }`.
+- P4: "Survivors: none" was true only for the author's mutant set. Fixed (wording above).
+- P4: the inset regex lists the inset's exact contents (a new bar above the composer fails it). Kept on purpose: it is
+  the tight check that round 1 asked for; a new bar is a UI change that updates this test. No change.
+- Mutants of the round 2 fixes (in memory): 10 defect mutants, 10 caught (`.toolbar(.hidden)`,
+  `.toolbarVisibility(.hidden, for: .automatic)`, `.toolbar(.hidden, for: .navigationBar)`,
+  `.toolbar(damon ? .hidden : .visible, …)`, `.navigationBarHidden(damon)`,
+  `.toolbarVisibility(.hidden, for: .navigationBar)`, the approval alias, an always-nil approval, `contextIsHot`
+  `false`, `contextHot(0)`); 2 harmless edits pass (`.toolbar(.visible, for: .navigationBar)`,
+  `.toolbarVisibility(.hidden, for: .tabBar)`). Survivors: none of these 10.
+- No P1/P2, so the review loop ends here (P3/P4 fixed without another round).
+
+## Newest checkpoint (2026-12-07 15:5x, round 2 fixes of the second chat step, last commit before the branch push)
+- On b1c3a9af (round 1 fixes): `npm test` exit 0 (all 180 `test:all` commands); docs check and `git diff --check`
+  exit 0.
+- On the b1c3a9af tree plus the round 2 fixes (this commit): `npm test` exit 0; `node scripts/build-docs.mjs --check`
+  exit 0 ("docs check passed (15 files)"); `git diff --check` exit 0. Last passing test command: `npm test`.
+- Open steps: `git fetch origin` (merge origin/main by hand if it moved); branch push; branch CI green; then in this worktree
+  `git checkout --detach origin/main`, `git merge --no-ff test/tether-status-chat-menu`, `npm test`,
+  `git push origin HEAD:main`; main CI (read only).
+
 # Error review of 2026-12-01 (branch fix/error-review-20261201, base origin/main aaa76aad)
 
 Source: Furkan's daily task (2026-11-11): "her günün sonunda hangi hataları yaptın ve nasıl önlenebilirdi kalıcı olarak
@@ -8534,3 +9205,151 @@ test/browser-assistant-todos.mjs, test/browser-status-refresh.mjs (fake models o
 - Checks: focused installer/Host regression including broken legacy Python, full npm test after runtime changes, fresh review of final diff; then push/CI/release/npm/live-copy/Obsidian steps resume.
 
 - Checkpoint: installer now configures the new venv interpreter/model directory before health verification and Host persists those paths only after success. Missing-legacy-Python regression and Host persistence checks passed (15 focused tests). Final Node 26 npm test passed; fresh read-only review of v1.35.1..716af055 plus the fix reported no verified finding. Publication can resume.
+
+## 2026-12-06 — Error review: old-approval note also for agent items that wait for an approval
+
+- Goal: Damon kept pending approvals as to-do items of owner "agent" with a `waiting` reason and wrote "7 onay bekliyor:" (no "daha") with no `onay` block. Eight such items waited 15 to 50 hours (Damon chat, 2026-12-05 21:52 to 2026-12-06 03:28). The old-approval guard of 2026-12-03 saw only owner-user "Onay:" items and the line "onay daha bekliyor".
+- Base: local branch fix/error-review-20261205 (98a4e08d). Branch fix/error-review-20261206 in worktree .worktrees/fix-error-review-20261206. Local commits only; no push, no merge, no live copy change.
+- Change (index.js, test/assistant-guards.test.mjs, tether/FEATURES.md):
+  1. `oldApproval` also counts an item of owner agent whose `waiting.reason` has a word that starts with "onay" or "approval" (`APPROVAL_REASON`, not inside another word). Its age starts at `waiting.since`. The user rule (age from `created`) stays. The oldest of both kinds counts when older than 24 hours.
+  2. `WAITING_LINE` matches "onay bekliyor" and "onay daha bekliyor". The cheap test in the turn/end hook (`waitingReply`) tests "bekliyor". The ownText rule (not in code, quotes or a > line) stays. The other user of WAITING_LINE (the approval-item note filter, item 4b) keeps its tests green.
+  3. `oldApprovalNote` text is true for both kinds: "the oldest approval that waits for the user".
+  4. tether/FEATURES.md lists this guard: one sentence added to the Reply guards row (no Tether code change).
+- Acceptance criteria: agent item, reason "Onay bekleniyor", 25 hours, reply "7 onay bekliyor:" without `onay` block: one note with item text and "25 hours"; 23 hours: none; reason without approval word, 30 hours: none; `onay` block that names the first two words of the subject: none; line only in a fenced block or a > line: none; withdrawn final reply (both rollback kinds): none; to-do list off: none; user "Onay:" rows 14-17 and 4b: still pass.
+- Red (unchanged code, new test rows only): `node test/assistant-guards.test.mjs` exit 1; "item 14b: an agent item that waits for an approval, behind the "onay bekliyor" line: FAIL: one note"; all other 19 rows ok.
+- Green (after code change): the same command exit 0, 20 rows ok including item 14b, items 14-17 and item 4b. Row 14 expected note text updated to the new note text (change 3). `npm test` exit 0; `node scripts/build-docs.mjs --check` exit 0 ("docs check passed (15 files)"); `git diff --check` exit 0.
+- Last passing test command: `npm test` (exit 0, run on the worktree before the code commit 97c351a0).
+- Docs sentences that become wrong (open items; docs/features.json, README, llms.txt are not edited in this branch):
+  - docs/features.json:953 (llms field, item "(12) (error review of 2026-12-03)"): says the line "… onay daha bekliyor" and "the oldest to-do "Onay: …" or "Approval: …" of owner user (by its saved creation time)"; the note text and the "onay bekliyor" line and agent items with an approval waiting reason are missing.
+  - llms.txt:54: the same sentence (12), generated from the same text.
+  - README files: no sentence found with "daha bekliyor" (grep of README*.md, locales, docs).
+- Not changed on purpose: Tether code, main, fix/error-review-20261205, the live plugin copy.
+- Review round 1 (separate review of 98a4e08d..e3b6dd66): P0 0, P1 0, P2 0, P3 4, P4 3. Fixes in commit 0eed6abd (no new review round):
+  - P3-1 `WAITING_LINE` is now `(?:onay\s+daha|\d+\s+onay)\s+bekliyor`: "onay daha bekliyor" or a number before "onay bekliyor". Ordinary sentences ("Furkan'ın onay bekliyor mu?", "Ödeme onay bekliyor.") give no note. The cheap test in the turn/end hook still tests "bekliyor" (a superset; the exact test is WAITING_LINE).
+  - P3-2 item 4b: two rows. "2 onay bekliyor:" with a list that names the added "Onay:" item: no approval-item note; the same line that names another item: the note.
+  - P3-3 `APPROVAL_REASON` is now `onay(?!lan|lad|s[ıi]z)`, `approval(?! granted)` or `canl[ıi]\s+deploy`, with the left word boundary and the i flag. "onaylandı", "onayladı", "onaysız", "approval granted" do not count; "onayı", "onaylar", "CANLI DEPLOY satırı bekleniyor" count. The regex was run on its own with "ONAYSIZ", "ONAYLANDI", "canlı deploy", "Canlı Deploy", "sonay", "disapproval": all as expected.
+  - P3-4 no change in `todoList.add`. A `ponytail:` comment at the age line in `oldApproval` states the limit: `waiting.since` keeps the first wait time when only the reason changes, so an item that waited for a test and now waits for an approval is aged from its first wait.
+  - P4-1 header comment of test/assistant-guards.test.mjs has items 14b-14d; the title of item 17 is now "a final reply without "bekliyor" reads no rollback marker" (the cheap test looks for "bekliyor").
+  - P4-2 no edit of docs/features.json or llms.txt (open items below).
+  - P4-3 no change (known limit below).
+- Red (new rows 14c and 14d on the index.js of commit 97c351a0, loaded with a Node module hook that replaces index.js by `git show 97c351a0:index.js`; the worktree was not changed): `node test/assistant-guards.test.mjs` exit 1; "item 14c: ... FAIL: an ordinary sentence: "**Bitti.** Furkan'ın onay bekliyor mu?""; "item 14d: ... FAIL: no approval waits: Furkan onayladı, test bekleniyor". The two new rows in item 4b passed on the old code too (they are guard rows for the new line; not red).
+- Green (after 0eed6abd): `node test/assistant-guards.test.mjs` exit 0, all rows ok including 14, 14b, 14c, 14d, 4b, 15, 16, 17. `npm test` exit 0; `node scripts/build-docs.mjs --check` exit 0 ("docs check passed (15 files)"); `git diff --check` exit 0.
+- Docs sentences that are wrong or missing (open items; docs/features.json, llms.txt, README are not edited in this branch):
+  - docs/features.json:953 and llms.txt:54, sentence "(12) (error review of 2026-12-03)": says the line "… onay daha bekliyor" and the oldest to-do "Onay: …" / "Approval: …" of owner user by its saved creation time. Now wrong or incomplete: the line is also "<N> onay bekliyor"; an agent item whose waiting reason names an approval that still waits (age from `waiting.since`) counts; the note text says "the oldest approval that waits for the user".
+  - Neither docs/features.json nor llms.txt has a sentence for the 2026-12-05 guards (the "Onay:" item note is not given when the final reply's "onay daha bekliyor" line, or the list right below it, names the item; the 4b filter). Checked: no match for "error review of 2026-12-05", "list right below" or "names that item" in either file.
+- Known limits (P3-4, P4-3, written here, not fixed):
+  - The age of an agent item starts at its first wait (`waiting.since` stays when only the reason changes; `todoList.add`, index.js, is not changed).
+  - P4-3 (review round 1, index.js holdsOldApproval): only the oldest approval is checked, and the `onay` block must repeat the first two words of that item's text. Agent item texts are long descriptions, so with several old items the note can come again until the block starts with the oldest item's words. Inherited design; no change now.
+  - A waiting reason with an approval that is only implied, without "onay", "approval" or "canlı deploy" (for example "main birleştirme bekleniyor"), does not count.
+  - "onay bekliyor" without a number and without "daha" is not a waiting line (by P3-1).
+- Last passing test command: `npm test` (exit 0) on the worktree before commit 0eed6abd.
+- Checkpoint: review round 1 fixes done and committed (0eed6abd); this plan is committed after it. Open steps: the docs sentences above, then Damon's decision on main.
+
+## 2026-12-07 — Docs of the 2026-12-05 and 2026-12-06 notes, review, merge (Furkan's approval of 2026-12-07, not live)
+
+- Approval (typed by Furkan in the Assistant chat on 2026-12-07, relayed by Damon): new notes in the feature file, README and llms texts in every language, tests, separate review, branch push, CI, main and push. Not live: no live copy, release, tag, npm or DSH restart.
+- Start: HEAD 0be22a2d, clean, main = origin/main = aaa13581 (git fetch origin, 2026-12-07). fix/error-review-20261205 (98a4e08d) is in this branch and is not pushed or merged alone.
+- Docs (commit 37343eff, from the raw diff of index.js, scripts/live-copy-check.mjs and the tests):
+  - `how` of feature "assistant", all 13 languages: one new passage before "The turns that you typed and other chats are not changed" (now "Apart from this, …"): the one-change rule for every subagent while the Assistant is on (ONE_CHANGE: parent agent), the relay note after 8 hours (12-hour end time, once per approval), the quoted "Not verified" part (400 characters), the "2 onay bekliyor" / "onay daha bekliyor" line with the oldest approval older than 24 hours (user "Onay:" items from creation, agent items with an approval waiting reason from the start of the wait; only while the status panel is on), and no "Onay:" item note when the line or the list below it names the item.
+  - `llms` of feature "assistant", five places: the relay age note after the relay rules; item (3) with the 2026-12-05 waiting-line filter; item (7) with the quoted part; item (12) with WAITING_LINE, APPROVAL_REASON and `waiting.since`; the one-change rule for subagents after DELEGATED_ONE_CHANGE.
+  - tether/FEATURES.md: the 2026-12-06 sentence says "<N> onay bekliyor" (a number before it), not "onay bekliyor" alone.
+  - `npm run build:readme` wrote the 13 README tables and llms.txt. The hand-written README limits and FAQ do not name these guards (grep "daha bekliyor" found no README line), so no hand edit.
+  - Not documented on purpose: G4 (live-copy-check tag match). It is a maintainer script for the release steps in AGENTS.md, not a feature of the app, and no docs/features.json entry names the script. Open question: Damon decides whether AGENTS.md's live-copy line gets "or `MATCH <sha> <tag> (…)`".
+  - client.js and the locales: no change needed (the notes are Host-only texts in English to the model; no UI text changed).
+- Review round 1 (separate review-guard subagent of main...37343eff): P0 0, P1 0, P2 0, P3 2, P4 3. Fixed in 03b9297d (no new round, by the rule):
+  - P3 index.js `notVerifiedPart`: a qualifier with text ("(the live server was not reachable)", "the port is open:") and no item line below it (end of text, a heading or a PART_END label line next) is the part itself; before, such a report got no note or the next label line was quoted. Six rows in item 8. Red: the six rows on HEAD 37343eff's index.js (loaded with a Node module hook from `git show HEAD:index.js`; worktree not changed): 6 FAIL ("" four times, "Verified: all 200 tests pass, exit 0.", "Summary: merged."). Green: `node test/assistant-guards.test.mjs` exit 0.
+  - P3 docs zh, tr, hi: "more than 8 hours ago" (超过 8 小时之前, 8 saatten daha uzun süre önce, 8 घंटे से ज़्यादा पहले).
+  - P4 docs `how`, 13 languages: an "Approval:" item for you (owner user), not any "Approval:" item.
+  - P4 docs `llms`: with the Assistant off, no session gets the one-change refusal (delegated() needs the Assistant on).
+  - P4 this plan: this section closes the open docs item above.
+- Checks after 03b9297d: `npm test` exit 0; `node scripts/build-docs.mjs --check` exit 0 ("docs check passed (15 files)"); `git diff --check` exit 0.
+- Last passing test command: `npm test` (exit 0) on the worktree before commit 03b9297d.
+- Open: the real-dsh check of the relay age note (exec.deferContext) is not in the approval and was not run. Next steps: branch push, branch CI, main merge, npm test, main push, main CI.
+- Branch push (2026-12-07): `git push -u origin fix/error-review-20261206` at 6eec6778, exit 0. Branch CI: run 47778766018 (test, push) on 6eec6778, `gh run watch --exit-status` exit 0, conclusion success.
+- main moved: `git fetch origin` showed origin/main = main = e7536a4e (Merge branch 'fix/tether-ui-batch', commit f8d235a3: Tether UI, test/reply-image.test.mjs, tether/gateway/server.mjs and `installReplyImage` in index.js). Merge of origin/main into the branch: 0bc2c7b1, no conflict (git auto-merged index.js: main's `installReplyImage(ctx)` and this branch's guards are both in the file; `node --check index.js` ok). No code line conflicted, so no new review round.
+- STOP before the main merge: `npm test` on 0bc2c7b1 exit 1. Each of the 180 commands of `test:all` run alone (empty DSH_HOME and HOME in a git-ignored scratch folder, removed after): only two fail, both Tether source checks from main's commit f8d235a3, not from this branch:
+  - test/tether-assistant-tab.test.mjs (its line with `line.3.horizontal` "Main menu"): UI.swift now has no Main menu button in the Damon toolbar ("The Main menu is a right swipe from the left edge now (Furkan, 2026-12-07); its button is gone.").
+  - test/tether-notify-per-mac.test.mjs ("perMacKeys has the notification keys"): Core.swift's perMacKeys now has "route" too.
+  - Evidence that main is red without this branch: main's own CI run 47778898043 (test, push, e7536a4e) failed at test/tether-assistant-tab.test.mjs. `git diff origin/main HEAD -- tether/ios test/tether-assistant-tab.test.mjs` is empty (this branch does not change these files).
+- Not done, by the rules: no change of Tether code or Tether tests (Damon's rule: agents do not touch Tether code), no main merge, no main push. Waiting for Damon: who fixes main's two red Tether tests (the owner of fix/tether-ui-batch), and then this branch merges main again, runs `npm test`, and continues with the main merge.
+- Last passing test command: `npm test` (exit 0) on 03b9297d. On 0bc2c7b1: 178 of 180 `test:all` commands exit 0, the two Tether checks above exit 1.
+- Merge chat (2026-12-07, Furkan's approval of 2026-12-07, not live: "Composer Plus 04.12 ve 05.12-06.12 dalları ayrı klasörde main'e alınsın, dal push'u, CI ve push"; work only in this worktree, never in the main folder):
+  - Step 0: `git fetch origin`; status clean; HEAD 7aa022bf. origin/main 59b2e1ed (moved after a508fee9: 38f399f1 feat/tether-minimal-ui, f5685ad1 fix/tether-menu-consistency, ebb1a74d fix/tether-push-titles, aabcbad0, 59b2e1ed). These commits change only Tether code, Tether tests, tether/FEATURES.md, tether/README.md and this plan. The 04.12 branch (origin c8199db0) is not in origin/main.
+  - Step 1: merge of origin/main 59b2e1ed into the branch, local commit 8a65ea2, no conflict. Both sides changed only IMPLEMENTATION_PLAN.md and tether/FEATURES.md; git merged both. tether/FEATURES.md has main's new assistant row and its "Where the chat screen's actions went" section, and this branch's 2026-12-05/2026-12-06 sentences in the Reply guards row. Each other merged file equals origin/main. main did not change index.js after e7536a4e, so the guard code is this branch's. No code line conflicted: step 3 needs no review round.
+  - STOP at step 2: `npm test` on 8a65ea2 exit 1 at test/tether-status.test.mjs ("the Status sheet: Damon chat title menu"). The test expects `if damon, c.plus.contains("assistant-todos") { Button { showStatus = true } label: { Label(String(localized: "status.title"` in ConversationView. Since 87758fd7 (feat/tether-minimal-ui), UI.swift has the Status entry as a `row(...) { showStatus = true }` of the new Chat sheet.
+  - Evidence that main is red without this branch: main CI run 47791955228 (59b2e1ed) failed at the same assertion. The test's inputs (client.js, tether/ios, tether/gateway, test/fixtures/status-panel.json, the test file) equal origin/main. The `test:all` commands before it passed in the `npm test` run; the 128 commands after it, run alone with an empty DSH_HOME and HOME, all exit 0.
+  - Not done, by the task rules (Tether tests and Tether code: main's version, no change): no Tether test fix, no review round, no branch push (step 2 must be green first, and branch CI would fail on main's red test), no main merge, no main push.
+  - Open: a fix of test/tether-status.test.mjs on main (a separate approval and branch, as test/align-tether-ui-tests). Then in this worktree: `git fetch origin`, merge origin/main again (step 1), `npm test`, then steps 3 to 5.
+  - Last passing test command: `npm test` (exit 0) on 03b9297d. On 8a65ea2: every `test:all` command exits 0 except test/tether-status.test.mjs.
+- Merge chat 2 (2026-12-07, Furkan's approval of 2026-12-07, not live: "Composer Plus 04.12, 05.12-06.12 ve açılış temizliği dalları ayrı klasörde main'e alınsın, çakışmalar elle, testler, ayrı review, dal push'u, CI, main ve push"):
+  - Step 0: status clean, HEAD aafcd515; origin/main 4db859c6 (the tether-status test fix), main CI 47826814061 success. The 04.12 branch (origin c8199db0) is not in origin/main.
+  - Step 1a: merge of origin/main 4db859c6: 2abacf26. Conflict only in this plan (both sides added a section at the top): both sections kept by hand. index.js auto-merged: main's Turn finished push line (`if (words)`) and its comment; this branch's guard lines unchanged. Tether code and tests equal origin/main. `npm test` exit 0 on 2abacf26.
+  - Review round 1 of this chat (separate review-guard subagent, default model, on `git diff origin/main...HEAD` at 2abacf26): P0 0, P1 0, P2 0, P3 3, P4 3. It checked that both sides of the merge stay in index.js and that each new test (assistant-guards 4b, 8, 14b-14d; assistant-task-guards 12, 15; live-copy-check 7) runs and is in `test:all`.
+  - Step 1b: origin/main moved to 2f89aef4 (start-up cleanup: index.js +85 lines, test/turn-rollback.test.mjs) while the review ran. Merge: 5ced4045. Conflict only in this plan again (both sections kept by hand). index.js auto-merged: main's +85 lines and this branch's +160/-36 lines both unchanged. test/turn-rollback.test.mjs equals origin/main.
+  - Fixes of review round 1 (no new round: the round had no P0/P1/P2):
+    - P3-1 `APPROVAL_REASON`: `onay(?!land[ıi]|lad[ıi]|s[ıi]z)`, so "onaylanması", "onaylanmasını" and "onaylanacak" still count; "onaylandı", "Onaylandığı", "onayladı", "onaysız" do not. Rows in assistant-guards item 14d. docs/features.json `llms` (English) phrase updated; `npm run build:readme` wrote llms.txt.
+    - P3-2 `namesItem`: the name may end before `:`, `–` or `—` too. Rows in item 4b; the collision rows still give the note.
+    - P3-3 and P4-4 (the approval-item note at turn end): the waiting line and list tests read ownText; the names come from the raw reply line at the same index, so a name in quotes or `code` counts. Empty lines right after the waiting line do not end the list. Rows in item 4b, plus a row that a waiting line in a `>` quote still does not count.
+    - P4-5 scripts/live-copy-check.mjs: the two git calls of the tag match are in a `try`; a git error is exit 2.
+    - P4-6 this plan: this checkpoint; the old docs item and the old "Last checkpoint" of the 2026-12-05 section are marked superseded.
+    - Red/green evidence for P3-1 and P3-2: node probes of the old and new regexes (old false, new true for the new rows; false for the collision and "approval given" rows with both).
+  - Checks after the fixes: `node test/assistant-guards.test.mjs` exit 0; `npm test` exit 0; `node scripts/build-docs.mjs --check` exit 0 ("docs check passed (15 files)"); `git diff --check` exit 0.
+  - Last passing test command: `npm test` (exit 0) on the worktree with the fixes (before this commit).
+  - Open steps: branch push `git push origin fix/error-review-20261206`, branch CI (`gh run watch`), then in this worktree `git fetch origin` (repeat the merge if main moved), `git checkout --detach origin/main`, `git merge --no-ff fix/error-review-20261206`, `npm test`, `git push origin HEAD:main`, main CI. Still open and not approved: the real-DSH check of the 8-hour relay note (G1).
+
+## Fix plan (2026-12-09): review sonrası açık kalemler F-01..F-06
+
+Bu bölüm bir düzeltme planıdır; ürün kodu değiştirmez. Kapsam kanıtı: `origin/main..feat/pdos-foundation` (`d6100bef` review düzeltmeleri + `6f0a8db6` Damon↔PDOS sync), tam `npm test` exit 0 (mock testler). Doğrulandı: F-01, F-03, F-05 ve F-02'nin "dsh tüketicisi yok" kısmı. Ek kanıt gerekli: F-02 host sohbet-başlatma API'si, F-06 yedek kapsamı. Reddedildi (karar): F-04 Tether kapsamı bu sürümde yok.
+
+### F-01 [P2] Gerçek dsh'de canlı doğrulama yok
+
+- Kanıt: `browser-pdos` `package.json` test:all içinde yok (grep 0); AGENTS kural 5, dsh markup/yaşam döngüsüne dokununca izole gerçek dsh üzerinde 0.2.0-rc.2 ve 0.2.1-rc.2 kontrolü ister.
+- Adımlar: (1) `PLAYWRIGHT=<path> node test/browser-pdos.mjs <dsh-bin>` iki sürümde koş; (2) bulgu yalnız PDOS dosyalarındaysa düzelt, `SHOT=1` yalnız pdos özelliği için koş; (3) F-02/F-03 sonrası aynı kapıyı tekrarla.
+- Kabul: iki sürümde de `browser-pdos: ok`; `git status --short assets/features` yalnız `pdos.webp` gösterir.
+
+### F-02 [P2] dsh tarafında executor yok (planTick tüketicisi yok)
+
+- Kanıt: `planTick` yalnız çekirdekte ve testlerde; `client.js`/`index.js`/`host-routes` içinde tüketicisi yok. RUNNING geçişleri elle/komutla yapılıyor.
+- Adım 0 (spike, en küçük kanıt): host ctx'inden sohbet başlatma API'si var mı izole dsh'de dene (`sessionQuery`/agents host tarafında yalnız okuma görünüyor). Sonucu buraya yaz.
+- API yoksa v1 "öneren executor": `installPdos` içindeki timer deseniyle (BOARD_IMPORT_MS) `planTick` koşulur; `start` aksiyonları Today'de öneri görünür, insan/asistan görevi RUNNING'e geçirir ve `execution.started` kaydı `appendEvent` ile yazılır. API varsa v1 otomatik başlatır (lease generation planTick'ten, tur bitiminde VERIFYING).
+- Korunacaklar: switch kapalıyken timer hiçbir şey başlatmaz; çift başlatma lease+fencing+operation-id ile engellenir; BOARD import davranışı değişmez.
+- Kabul: mock zincir testi start→execution→verify→COMPLETED; canlı autonomy>=3 worked example. Geri dönüş: switch off.
+
+### F-03 [P3] Damon↔PDOS sync kapsam boşlukları
+
+- Kanıt: waiting/owner değişimleri `added=false` döndüğü için `onTodoChange` ateşlenmiyor (yalnız yeni maddede); seçenekler PDOS'a taşınmıyor; board `hidden` listesindeki sohbetin görevi açık kalıyor (`importBoard` yalnız yaratıyor, `index.js:9024` şekli `{chats, hidden}`).
+- Adımlar: (a) waiting: tool, item değişince de `action:'update'` ateşler; sync waiting'i `WAITING_USER`'a (kalkınca `RUNNING`'e) yürütür, ters yönde PDOS `WAITING_USER` Damon maddesine waiting yazar (`syncAdd` waiting parametresi alır). (b) owner: agent ↔ `assignedAgent:'assistant'`, user ↔ null (route update callback'i genişletilir). (c) Karar seçenekleri PDOS açıklamasına `Karar seçenekleri:` bloğu olarak yazılır; Damon'daki cevap completed kaldırdığı için tamamlama yolu aynen çalışır. (d) Board hidden: bağlı görev BACKLOG'a park edilir (`board-hide:<sessionId>`), sohbet yeniden görünürse READY'e döner (`board-revive:<sessionId>`) — iptal değil, geri alınabilir park.
+- Kabul: `assistant-todos` ve `pdos-routes` testlerinde waiting/owner/seçenek/hidden akışları uçtan uca yeşil; yankı yok.
+
+### F-04 [P3] Tether kapsamı — karar: bu sürümde yok
+
+- Kanıt: `tether/FEATURES.md:77` satırı `no` gerekçesiyle kayıtlı (telefon board'un kendisini kullanıyor).
+- Bu plan kod değiştirmez. Faz-2 opsiyonu (ayrı sahip onayı + `tether/AGENTS.md` okunarak): gateway `PLUS`'a salt-okuma `pdos-tasks` GET + Tether Today kartı.
+- Kabul (v1): satır gerekçesi güncel kalır, iş yapılmaz.
+
+### F-05 [P2] OpenCode vendored çekirdek drift'i
+
+- Kanıt: opencode dalı `45bb570b` tabanlı; `d6100bef` çekirdek düzeltmeleri (`commands/leases/reconciler/records/state/dag/refs`) opencode kopyalarına yansımadı. Drift koruması: opencode testinde byte-identical assert'leri (satır 103-123).
+- Adımlar: çekirdek donduktan sonra `src/pdos/**` → `opencode/src/pdos/**` birebir kopyala, kök `privacy.mjs` → `opencode/src/privacy.mjs` birebir; `feat/opencode-composer-plus`'ı yeni pdos HEAD'ine rebase et (vendored çakışması yeniden kopyayla çözülür); push.
+- Kabul: `node test/opencode-pdos.test.mjs` drift assert'leri yeşil; `npm pack --dry-run` dosya listesi aynı/⊆.
+
+### F-06 [P3] Yedek kapsamı denetimi (ek kanıt gerekli)
+
+- Kanıt: `backup.mjs` canlı home'u arşivler (`NOT_ARCHIVED` yalnız cache/dsh-runtimes/backups); PDOS klasörü açıkça listede yok. Lock dosyası arşive girerse bayat pid/token geri yüklenebilir; canlı kopyada torn tail/snapshot-ahead toleransı store açılışında var ama arşiv restore testi yok.
+- Adımlar: (1) backup walk'un `pdos.lock` ve `.stale-*` dosyalarını dışlayıp dışlamadığını testle kanıtla; (2) canlıyken alınmış arşivden restore senaryosu (torn tail + snapshot-ahead açışta toparlanır); (3) dışlama yoksa `backup.mjs` NEVER listesine yalnız lock kalıbı ekle (events/snapshot arşivde kalır).
+- Kabul: restore testi yeşil; lock dosyası arşivde yok.
+
+### Yürütme sırası ve son kapılar
+
+- Sıra: F-03 (küçük, dsh sync) ∥ F-06 denetimi (ayrı dosyalar) → F-02 spike → executor v1 → F-01 iki sürüm browser kapısı → F-05 re-vendor/rebase+push. F-02 ve F-03 `host-routes.mjs`'ye dokunduğu için sıralı; F-05 en son (çekirdek donması).
+- Son kontroller: `node test/pdos-domain.test.mjs`, `pdos-store`, `pdos-engine`, `pdos-platform`, `pdos-routes`, `pdos-client`, `assistant-todos`, tam `npm test`, iki sürümde `browser-pdos`, `git diff --check`.
+- Bu plan main'e merge'ü ve live-copy güncellemesini kapsamaz; onlar AGENTS Release kurallarıyla ayrı onay ister.
+
+## Checkpoint (2026-12-09): PDOS öğrenilen kalıp katmanı
+
+- Eklendi (`pattern.learn` tek commit'i): `pattern` kaydı (records), `pattern.learn/recordRun/enable/disable` komutları, snapshot reducer + `counters.patterns`, `planTick`'te `suggest-pattern` önerisi (saf, sessizlik varsayılan), pdos-engine rotasında pattern aksiyonları. Öğrenme yalnız COMPLETED + saklı PASS doğrulamadan; aynı proje+imzada ACTIVE kalıp varsa yeni kayıt açılmaz. `recordRun`: runs>=3 ve başarı <%25 ise otomatik DISABLED (+ `pattern.disabled` eventi); manuel enable stats'i sıfırlamaz.
+- Ghost §06 ile farkı: PDOS'ta kalıp yalnızca önerir, kendi başına çalıştırmaz; kontroller mevcut verification kapısından geçer, ham subprocess yok. Telemetri (runs/passes) store'da, model çağrısı yok.
+- Sonraki adım: executor, verification sonucundan `pattern.recordRun` kaydını yazacak (F-02 executor v1 ile birlikte).
+- Düzeltme (2026-12-09): PDOS goal/spec kayıtları (`goal.upsert`/`spec.upsert`, goal/spec şemaları, task `goalId`) bu dalın çekirdeğinden çıkarıldı; OpenCode executor iş akışına aitler ve yalnız `feat/opencode-composer-plus` dalındaki kopyada kalırlar. Eski snapshot/loglardaki goal/spec anahtarları ve eventleri zararsızca yok sayılır (reducer unknown sayacı). İki dal birleşirken F-05 drift koruması goal/spec için OpenCode-tarafı istisna gerektirir.
+- Executor v1 (2026-12-09, F-02): spike `ctx.sessionController.create/prompt` API'sinin host route'undan çağrılabildiğini doğruladı. pdos-engine `taskStart` aksiyonu kullanıcı eylemiyle READY/PAUSED görevi proje workspace'inde yeni sohbette başlatır: linkSession kalıcı → `execution.started` → RUNNING (lease) → prompt; prompt hatasında execution ended + PAUSED + sohbet arşivlenir. Zamanlayıcı yok; autonomy>=3 ve slot guard'ları planTick ile aynı. Kalıp önerisi prompt metnine eklenir (çalıştırma verification yoluyla).
+- F-planı kapanışı (2026-12-09): F-03 sync boşlukları kapatıldı (waiting ↔ WAITING_USER iki yönlü, owner ↔ assignedAgent, karar seçenekleri görev açıklamasında, board hidden park/revive; commit 9a1d5ec8). F-06: PDOS lock dosyaları backup dışı + restore'da atlanır (ccadb910). F-01: browser-pdos 0.2.0-rc.2 ve 0.2.1-rc.2 izole sürümlerinde yeşil. F-02 executor v1 yukarıda. F-05: çekirdek opencode kopyasına birebir yeniden vendored edildi, goal/spec deltası yalnız OpenCode tarafında kaldı ve drift testi bu deltayı stripGoalSpec ile ayırıyor; merge commit 95075268 pushlandı, opencode-pdos testi ve pack (38 dosya) yeşil. F-04: Tether kapsamı yok kararı korundu (satır gerekçesi güncel). Kalan: main'e alma ve live-copy (ayrı onay).

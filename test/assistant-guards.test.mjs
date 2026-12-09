@@ -30,10 +30,18 @@
 //     (one list with the forms of 5b).
 // 14-17. (Error review of 2026-12-03.) The final reply says "onay daha bekliyor" while the oldest "Onay:" item of the user
 //     is older than 24 hours and no `onay` block of the reply names it: one note.
+// 14b-14d. (Error review of 2026-12-06.) The same note for an item of owner agent whose waiting reason names an approval
+//     that still waits (age from `waiting.since`), and for the line "<N> onay bekliyor" (no "daha"). 14c: "onay bekliyor"
+//     without a number is an ordinary sentence: no note. 14d: a reason where the approval is given (onaylandı, onayladı,
+//     onaysız, approval granted) or that names no approval: no note; "canlı deploy" counts. Item 4b also covers the new line.
 // 18. (Error review of 2026-12-01; item 13 on its branch, renumbered in the merge with origin/main.) An `onay` block with a
 //     branch name (fix/, feat/ …, also after "origin/") that no project and no git repository of a project has: one note.
 //     A real branch, a remote branch, a branch project, a file path, a new branch (a creation word right before or a
 //     creation verb right after the name), text outside the block and other chats: none.
+// 19. (Error review of 2026-12-04.) The denial note says that a denied chat_send or send_message was not delivered; a
+//     subagent, subagent_fork or send_message result "Error: subagent limit reached": one note per turn.
+// 20. (Error review of 2026-12-04.) A subagent notice or agent message whose last live-copy-check line is MIXED or
+//     "MATCH … (N commits behind main)": one note per report. "(newest main commit)" last, a paraphrase: none.
 // Each item prints its own line, so a red run shows which item fails.
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
@@ -247,6 +255,88 @@ await check('item 4: an approval to-do for the user without an onay block', asyn
   say('damon', '[quiet]');
   push('damon', 'turn/end', { reason: { kind: 'completed' } });
   assert.match(notesOf(await step('damon'))[0] ?? '', /"Onay: B canlıya deploy"/, 'a news turn without a block: a note');
+});
+
+// Error review of 2026-12-05 (2026-12-04 23:26, 2026-12-05 07:31): a CANLI DEPLOY block waited (one block at a time, and
+// it holds only the deploy line), the next reply named the other approvals in "N onay daha bekliyor: …", and the note
+// still fired, so Damon removed the user's pending approval items.
+await check('item 4b: an approval item named in the "onay daha bekliyor" line', async () => {
+  await step('damon');
+  push('damon', 'turn/start', {}); typed('damon', 'ProsoLocal deploy onayını iste');
+  say('damon', '**Deploy hazır.**\n\n```onay\nCANLI DEPLOY PROSOLOCAL 2fda73ae0123456789abcdef0123456789abcdef ŞİMDİ\n```');
+  push('damon', 'turn/end', { reason: { kind: 'completed' } });
+  assert.deepEqual(notesOf(await step('damon')), [], 'the deploy block turn');
+  const newsTurn = (reply, item = 'Onay: Promes test ortamı kurulumu') => {
+    push('damon', 'turn/start', {});
+    push('damon', 'user/message', { content: [{ type: 'text', text: 'news' }], source: { kind: 'composer-plus-assistant-news' } });
+    const callId = `w${seq}`;
+    push('damon', 'tool/call', { name: 'todo_list_add', callId, arguments: JSON.stringify({ text: item, owner: 'user' }) });
+    push('damon', 'tool/result', result(callId, `Added 9a8b7c6d (owner user): ${JSON.stringify(item)}`));
+    say('damon', reply);
+    push('damon', 'turn/end', { reason: { kind: 'completed' } });
+  };
+  // Review round 1 (P3): the line must name the new item (the stems of the first two words of its subject).
+  newsTurn('**Rapor hazır.**\n\n1 onay daha bekliyor: Tether imzası.', 'Onay: Promes deploy');
+  assert.match(notesOf(await step('damon'))[0] ?? '', /"Onay: Promes deploy"\) without an `onay` block/, 'the reviewer\'s row: the line names Tether imzası, the item is Promes deploy');
+  newsTurn('**Rapor hazır.**\n\n1 onay daha bekliyor: Tether imzası.');
+  assert.match(notesOf(await step('damon'))[0] ?? '', /"Onay: Promes test ortamı kurulumu"\) without an `onay` block/, 'the line names only another approval: the note');
+  newsTurn('**Rapor hazır.**\n\n1 onay daha bekliyor: Promes deploy.');
+  assert.match(notesOf(await step('damon'))[0] ?? '', /"Onay: Promes test ortamı kurulumu"/, 'only the first word of the subject: the note');
+  const line = '2 onay daha bekliyor: Promes test ortamı, Tether imzası.';
+  newsTurn(`**Rapor hazır.**\n\n${line}\n\nSenden bir şey gerekmiyor.`);
+  assert.deepEqual(notesOf(await step('damon')), [], 'the item waits in the line: no note');
+  newsTurn(`**Onay gerekiyor.**\n\n\`\`\`onay\nCANLI DEPLOY PROSOLOCAL 2fda73ae0123456789abcdef0123456789abcdef ŞİMDİ\n\`\`\`\n\n${line}`);
+  assert.deepEqual(notesOf(await step('damon')), [], 'a reply with only the deploy block and the line: no note');
+  // Damon's real replies list the names below the line (2026-12-04 20:05 and 23:26, 2026-12-05 07:31). The deploy block
+  // waits from an earlier reply (an onay block in the same reply already gives no note: approvalItems).
+  const real = [
+    '2 onay daha bekliyor:\n- Promes kurtarma, kasa koruması ve diğer yerel işler (Prosogutma canlı sitesini okuma adımı da bunun içinde)\n- Günlük hata incelemesinin Composer Plus ve ProsoLocal dalları',
+    '3 onay daha bekliyor:\n- yerel işler\n- günlük hata incelemesi dalları\n- Promes yükleyicisi',
+    '5 onay daha bekliyor:\n1. Dal kaldırma koruması\n2. Yerel işler\n3. Günlük hata incelemesi dalları\n4. Promes yükleyicisi\n5. Promes gece dalları',
+  ];
+  for (const [shape, item] of [[0, 'Onay: Promes kurtarma görevi, canlı değil'], [0, 'Onay: Günlük hata incelemesi dalları'], [1, 'Onay: Promes yükleyicisi'],
+    [1, 'Onay: Günlük hata incelemesi dalları main\'e'], [2, 'Onay: Dal kaldırma koruması'], [2, 'Onay: Promes gece dalları']]) {
+    newsTurn(`**Deploy onayı yukarıda.**\n\n${real[shape]}`, item);
+    assert.deepEqual(notesOf(await step('damon')), [], `real shape ${shape + 1}: the list names ${item}`);
+  }
+  for (const shape of [0, 1, 2]) {
+    newsTurn(`**Rapor hazır.**\n\n${real[shape]}`, 'Onay: Tether imzası yenilensin');
+    assert.match(notesOf(await step('damon'))[0] ?? '', /"Onay: Tether imzası yenilensin"\) without an `onay` block/, `real shape ${shape + 1}: the list does not name the item`);
+  }
+  // Review round 2 (P3): two stems match only where the name ends (a comma, a parenthesis or the line end); three stems
+  // always match. "Composer Plus ve ProsoLocal dalları" does not name "Composer Plus canlı kopya", and "(Prosogutma canlı
+  // sitesini …" does not name "Prosogutma canlı deploy" (ProsoLocal and Prosogutma share the stem "proso").
+  for (const item of ['Onay: Composer Plus canlı kopya güncellemesi', 'Onay: Prosogutma canlı deploy']) {
+    newsTurn(`**Deploy onayı yukarıda.**\n\n${real[0]}`, item);
+    assert.match(notesOf(await step('damon'))[0] ?? '', new RegExp(`"${item}"\\) without an \`onay\` block`), `real shape 1, a collision: ${item}`);
+  }
+  // The list ends at the first other line, and after 10 lines.
+  newsTurn('1 onay daha bekliyor:\n- yerel işler\n\nPromes yükleyicisi de sırada.', 'Onay: Promes yükleyicisi');
+  assert.match(notesOf(await step('damon'))[0] ?? '', /"Onay: Promes yükleyicisi"/, 'a name after the list: the note');
+  newsTurn(`11 onay daha bekliyor:\n${Array.from({ length: 10 }, (_, i) => `- iş ${i + 1}`).join('\n')}\n- Promes yükleyicisi`, 'Onay: Promes yükleyicisi');
+  assert.match(notesOf(await step('damon'))[0] ?? '', /"Onay: Promes yükleyicisi"/, 'the 11th list line is not read: the note');
+  for (const reply of ['**Rapor hazır.**\n\nSenden bir şey gerekmiyor.', `**Rapor hazır.**\n\n\`\`\`text\n${line}\n\`\`\``, `**Rapor hazır.**\n\n> ${line}`]) {
+    newsTurn(reply);
+    assert.match(notesOf(await step('damon'))[0] ?? '', /"Onay: Promes test ortamı kurulumu"\) without an `onay` block/, `no line outside code and quotes: the note (${JSON.stringify(reply.slice(-30))})`);
+  }
+  // Review of the 2026-12-06 branch (P3-2): the line "<N> onay bekliyor:" (no "daha") with a list works like the old line.
+  newsTurn('**Rapor hazır.**\n\n2 onay bekliyor:\n- Promes test ortamı kurulumu\n- Tether imzası');
+  assert.deepEqual(notesOf(await step('damon')), [], '"2 onay bekliyor:" with a list that names the item: no note');
+  newsTurn('**Rapor hazır.**\n\n2 onay bekliyor:\n- Promes yükleyicisi\n- Tether imzası');
+  assert.match(notesOf(await step('damon'))[0] ?? '', /"Onay: Promes test ortamı kurulumu"\) without an `onay` block/, '"2 onay bekliyor:" with a list that names another item: the note');
+  // Review of the merge (P3-2, P3-3, P4-4): a name before a colon or a dash, a name in quotes or `code`, and a list after
+  // an empty line name the item; the collision rows above still give the note.
+  for (const [reply, item] of [['2 onay daha bekliyor:\n- Promes yükleyicisi: canlı değil\n- Tether imzası', 'Onay: Promes yükleyicisi'],
+    ['2 onay daha bekliyor:\n- Promes yükleyicisi — yerel commit\n- Tether imzası', 'Onay: Promes yükleyicisi'],
+    ['2 onay daha bekliyor:\n- Promes yükleyicisi – yerel commit\n- Tether imzası', 'Onay: Promes yükleyicisi'],
+    ['2 onay daha bekliyor: "Promes test ortamı", "Tether imzası".', 'Onay: Promes test ortamı kurulumu'],
+    ["1 onay daha bekliyor:\n- `fix/error-review-20261206` main'e alınsın", "Onay: fix/error-review-20261206 main'e alınsın"],
+    ['2 onay daha bekliyor:\n\n- Promes yükleyicisi\n- Tether imzası', 'Onay: Promes yükleyicisi']]) {
+    newsTurn(`**Rapor hazır.**\n\n${reply}`, item);
+    assert.deepEqual(notesOf(await step('damon')), [], `the line or its list names ${item}: ${JSON.stringify(reply)}`);
+  }
+  newsTurn('**Rapor hazır.**\n\n> 2 onay daha bekliyor: "Promes test ortamı", "Tether imzası".');
+  assert.match(notesOf(await step('damon'))[0] ?? '', /"Onay: Promes test ortamı kurulumu"\) without an `onay` block/, 'a waiting line in a quote still does not count');
 });
 
 await check('item 5: a guess word in an answer', async () => {
@@ -550,8 +640,39 @@ await check('item 8: an agent report with a "Not verified" part', async () => {
   const report = notice('n1', '## Result\nThe client stopped at req 8.\n\n## Not verified\n- That req 8 was a repetition loop: its text is not available.');
   const [note, more] = notesOf(await step('damon', [report]));
   assert.equal(more, undefined, 'one note');
-  assert.equal(note, "Composer Plus → Assistant: this agent report has a 'Not verified' part. Do not write its items to the user as facts or causes: verify them first, or write 'doğrulanmadı'.");
+  // Error review of 2026-12-05: the note quotes the report's own "Not verified" part (the first sentence stays).
+  const FIRST = "Composer Plus → Assistant: this agent report has a 'Not verified' part. Do not write its items to the user as facts or causes: verify them first, or write 'doğrulanmadı'.";
+  assert.equal(note, `${FIRST} The 'Not verified' part: "- That req 8 was a repetition loop: its text is not available.".`);
   assert.deepEqual(notesOf(await step('damon', [report])), [], 'once per report');
+  // 2026-12-04: "Deploy removed 234 files" came from an item of this part; the next heading ends the part.
+  assert.equal(host.notVerifiedPart('## Result\nDeploy ran.\n\n## Not verified\n- Robocopy "Extras 234" means 234 removed files.\n- The log time.\n\n## Next\n- Run it.'), '- Robocopy "Extras 234" means 234 removed files. - The log time.');
+  assert.equal(host.notVerifiedPart('**Doğrulanmadı:** port 8443 açık.\nBaşka satır.'), 'port 8443 açık.', 'the rest of a line that is no heading');
+  assert.equal(host.notVerifiedPart(`## Not verified\n${'x'.repeat(500)}`), `${'x'.repeat(400)}…`, 'cut at 400 characters');
+  assert.equal(host.notVerifiedPart('## Not verified\nNone.\n\nNot verified: the cause.'), 'the cause.', 'an empty part is skipped');
+  // Review round 1 (P3): a label that is no heading ends at the first empty line, bold line or label line after text.
+  for (const [text, want] of [['**Not verified**\n- the port is open\n\n**Next steps**\n- Run npm test (all 200 tests passed)', '- the port is open'],
+    ['Not verified:\nthe cause…\n\nVerified: all tests pass, exit 0.', 'the cause…'],
+    ['- Not verified:\n  - a\n  - b\n\nSummary: merged.', '- a - b'],
+    ['**Not verified:**\n- the disk\n**Verified:** the port.', '- the disk'],
+    ['Not verified:\n\n- the cause\n- the time\nDone: yes.', '- the cause - the time'],
+    // Review round 2 (P3): a label with only a qualifier after it: the items below it are the part.
+    ['Not verified (inferences):\n- the cause is the proxy\n- the port', '- the cause is the proxy - the port'],
+    ['**Not verified** (assumptions)\n- the disk is full\n- the cron runs', '- the disk is full - the cron runs'],
+    ['Not verified, items below:\n- the cause\n- the time', '- the cause - the time'],
+    ['Not verified: the port is closed by the firewall.', 'the port is closed by the firewall.'],
+    // Review of 2026-12-07 (P3): a qualifier with text and no item line below it is the part itself.
+    ['Done.\n\nNot verified (the live server was not reachable)', '(the live server was not reachable)'],
+    ['**Doğrulanmadı** (sunucuya bağlanılamadı)', '(sunucuya bağlanılamadı)'],
+    ['**Not verified:** the deploy removed files on the server:', 'the deploy removed files on the server:'],
+    ['Not verified (no login to the server)\nVerified: all 200 tests pass, exit 0.', '(no login to the server)'],
+    ['**Not verified:** the port is open:\n\nSummary: merged.', 'the port is open:'],
+    ['Not verified (the server was down)\n## Next\n- Run it.', '(the server was down)']]) {
+    assert.equal(host.notVerifiedPart(text), want, `ends at its section: ${JSON.stringify(text)}`);
+  }
+  // A heading label still runs to the next heading, over empty lines and bold lines.
+  assert.equal(host.notVerifiedPart('## Not verified\n- a\n\n**Why:** b\n\n## Next\n- c'), '- a **Why:** b');
+  const two = notesOf(await step('damon', [notice('n5', 'Not verified: the port.'), relay('r5', '### NOT VERIFIED\n- the disk')]));
+  assert.deepEqual(two, [`${FIRST} The 'Not verified' part: "the port."; "- the disk".`], 'two reports in one step: one note with both parts');
   assert.equal(notesOf(await step('damon', [relay('r1', 'Done.\n\n**Doğrulanmadı:** the cause of the timeout.')])).length, 1, 'an agent message, in Turkish');
   assert.equal(notesOf(await step('damon', [notice('n2', 'Not verified: the port.'), relay('r2', '### NOT VERIFIED\n- x')])).length, 1, 'two reports in one step: one note');
   assert.equal(notesOf(await step('damon', [notice('n4', '## Not verified\nNone of the logs show the cause.')])).length, 1, '"None of …" is a claim, not an empty part');
@@ -765,7 +886,7 @@ await check('item 14: an old approval item behind the "onay daha bekliyor" line'
   reply(line);
   const [note, more] = notesOf(await step('damon'));
   assert.equal(more, undefined, 'one note');
-  assert.equal(note, `Composer Plus → Assistant: your last answer says that approvals still wait ("onay daha bekliyor"), and the oldest approval item of the user (${JSON.stringify(old.text)}) has waited 41 hours. Put this approval into your next \`onay\` block, or ask the user in one line whether it is still needed and remove the item with todo_list_remove when it is not.`);
+  assert.equal(note, `Composer Plus → Assistant: your last answer says that approvals still wait ("onay daha bekliyor" or "onay bekliyor"), and the oldest approval that waits for the user (${JSON.stringify(old.text)}) has waited 41 hours. Put this approval into your next \`onay\` block, or ask the user in one line whether it is still needed and remove the item with todo_list_remove when it is not.`);
   reply(line);
   assert.equal(notesOf(await step('damon')).length, 1, 'the next such reply gets the note again');
   todosOn = false;
@@ -830,7 +951,7 @@ await check('item 16: a subject of fewer than 4 characters uses the whole text a
   assert.deepEqual(notesOf(await step('damon')), [], 'a short subject named in the block: no note');
   todoItems.delete('damon');
 });
-await check('item 17: a final reply without "daha bekliyor" reads no rollback marker', async () => {
+await check('item 17: a final reply without "bekliyor" reads no rollback marker', async () => {
   await step('damon');
   todoItems.set('damon', [oldItem]);
   let reads = 0; const marker = { seq: seq++, type: 'user/message', data: { content: [], source: { kind: 'composer-plus-rollback' } } };
@@ -840,6 +961,120 @@ await check('item 17: a final reply without "daha bekliyor" reads no rollback ma
   assert.equal(reads, 0, 'a reply without the line: no rollback scan');
   replyTurn('2 onay daha bekliyor: fatura şablonu dalı, rapor ekranı.');
   assert.equal(notesOf(await step('damon')).length, 1, 'the line after a marker: a note');
+  todoItems.delete('damon');
+});
+
+// Error review of 2026-12-06 (Damon's chat, 2026-12-05 21:52 to 2026-12-06 03:28): Damon kept its pending approvals as
+// items of owner "agent" with a `waiting` reason, and its final replies said "7 onay bekliyor:" (no "daha"), so the
+// old-approval note did not see eight items that waited 15 to 50 hours. The item's age starts at `waiting.since`.
+const oldNote = (text, hours) => `Composer Plus → Assistant: your last answer says that approvals still wait ("onay daha bekliyor" or "onay bekliyor"), and the oldest approval that waits for the user (${JSON.stringify(text)}) has waited ${hours} hours. Put this approval into your next \`onay\` block, or ask the user in one line whether it is still needed and remove the item with todo_list_remove when it is not.`;
+await check('item 14b: an agent item that waits for an approval, behind the "onay bekliyor" line', async () => {
+  await step('damon');
+  const H = 3600000;
+  const subject = "Hata incelemesi 05.12: Composer Plus 05.12 dalı ve ProsoLocal tarih biçimi dalı main'e, 05.12 kural önerileri (canlı değil)";
+  // created is 60 hours ago on purpose: the age of an agent item starts at waiting.since, not at created.
+  const agentItem = (hours, reason = 'Onay bekleniyor (CANLI DEPLOY butonundan sonra blokta istenecek)') => ({ id: 'd1b2c3d4', text: subject, owner: 'agent', created: clock - 60 * H, waiting: { reason, since: clock - hours * H } });
+  const reply7 = '**Bitti.**\n\n7 onay bekliyor:\n- Dal kaldırma koruması';
+  todoItems.set('damon', [agentItem(25)]);
+  replyTurn(reply7);
+  let notes = notesOf(await step('damon'));
+  assert.equal(notes.length, 1, 'one note');
+  assert.equal(notes[0], oldNote(subject, 25), 'the item text and 25 hours');
+  replyTurn('**Bitti.**\n\n7 onay daha bekliyor:\n- Dal kaldırma koruması');
+  assert.equal(notesOf(await step('damon')).length, 1, 'the old line "onay daha bekliyor" still counts for an agent item');
+  todoItems.set('damon', [agentItem(23)]);
+  replyTurn(reply7);
+  assert.deepEqual(notesOf(await step('damon')), [], 'waiting 23 hours (created 60 hours ago): no note, the age is waiting.since');
+  // The waiting reason must name an approval: a word that starts with "onay" or "approval", not inside another word.
+  for (const reason of ["PRS deneme koşusunun çıktısı Furkan'dan bekleniyor", 'Sonay Hanım yanıtı bekleniyor', 'Furkan dosyayı verecek', 'disapproval notu']) {
+    todoItems.set('damon', [agentItem(30, reason)]);
+    replyTurn(reply7);
+    assert.deepEqual(notesOf(await step('damon')), [], `no approval word: ${reason}`);
+  }
+  for (const reason of ["Onayı Furkan'dan bekleniyor", 'Onaylar toplanıyor', 'Approval needed', 'ONAY BEKLENİYOR', 'Canlı deploy butonundan sonra blokta onay istenecek']) {
+    todoItems.set('damon', [agentItem(30, reason)]);
+    replyTurn(reply7);
+    assert.equal(notesOf(await step('damon')).length, 1, `an approval word: ${reason}`);
+  }
+  // An agent item without a waiting reason is no approval, also with the mark "Onay:" in its text.
+  todoItems.set('damon', [{ ...agentItem(30), waiting: undefined }, { ...agentItem(30), id: 'e1b2c3d4', text: 'Onay: Başka iş', waiting: undefined }]);
+  replyTurn(reply7);
+  assert.deepEqual(notesOf(await step('damon')), [], 'no waiting reason: no note');
+  // An `onay` block of the reply that names the first two words of the subject: no note.
+  todoItems.set('damon', [agentItem(30)]);
+  replyTurn(`**Onay gerekiyor.**\n\n\`\`\`onay\nOnaylıyorum: Hata incelemesi dalları main'e alınsın (canlı değil).\n\`\`\`\n\n7 onay bekliyor:\n- Dal kaldırma koruması`);
+  assert.deepEqual(notesOf(await step('damon')), [], 'the onay block names the item: no note');
+  replyTurn(`**Onay gerekiyor.**\n\n\`\`\`onay\nOnaylıyorum: Tether imzası yenilensin (canlı değil).\n\`\`\`\n\n7 onay bekliyor:\n- Dal kaldırma koruması`);
+  assert.equal(notesOf(await step('damon')).length, 1, 'a block that names another approval: a note');
+  // The line only in a fenced code block or a > quote line: no note.
+  for (const text of ['**Bitti.**\n\n```text\n7 onay bekliyor:\n- Dal kaldırma koruması\n```', '**Bitti.**\n\n> 7 onay bekliyor:\n> - Dal kaldırma koruması', '**Bitti.** Senden bir şey gerekmiyor.']) {
+    replyTurn(text);
+    assert.deepEqual(notesOf(await step('damon')), [], `no line outside code and quotes: ${JSON.stringify(text)}`);
+  }
+  // A withdrawn final reply is ignored, in both rollback kinds.
+  for (const kind of ['composer-plus-rollback', 'dsh-rewind']) {
+    push('damon', 'turn/start', {}); typed('damon', 'durum ne'); say('damon', '**Hazır.**'); const gone = say('damon', reply7);
+    push('damon', 'user/message', { content: [], source: { kind } }, { sourceEventSeqs: [gone.seq] }); push('damon', 'turn/end', { reason: { kind: 'completed' } });
+    assert.deepEqual(notesOf(await step('damon')), [], `${kind}: a withdrawn reply gets no note`);
+  }
+  // The to-do list is off: no note.
+  todosOn = false;
+  try { replyTurn(reply7); assert.deepEqual(notesOf(await step('damon')), [], 'the to-do list is off: no note'); } finally { todosOn = true; }
+  // Both kinds: the oldest one counts, by waiting.since for an agent item and by created for a user item.
+  const userItem = { id: 'a1b2c3d4', text: "Onay: Fatura şablonu dalı main'e, canlı değil", owner: 'user', created: clock - 41 * H };
+  todoItems.set('damon', [userItem, agentItem(50)]);
+  replyTurn(reply7);
+  assert.deepEqual(notesOf(await step('damon')), [oldNote(subject, 50)], 'the agent item (50 hours) is older than the user item (41 hours)');
+  todoItems.set('damon', [userItem, agentItem(30)]);
+  replyTurn(reply7);
+  assert.deepEqual(notesOf(await step('damon')), [oldNote(userItem.text, 41)], 'the user item (41 hours) is older than the agent item (30 hours)');
+  todoItems.set('damon', [{ ...userItem, created: clock - 3 * H }, agentItem(5)]);
+  replyTurn(reply7);
+  assert.deepEqual(notesOf(await step('damon')), [], 'two fresh items: no note');
+  todoItems.delete('damon');
+});
+
+// Review of the 2026-12-06 branch (P3-1): "onay bekliyor" in an ordinary sentence is no waiting line. The line is
+// "onay daha bekliyor" or "<N> onay bekliyor" (Damon's replies: "6 onay daha bekliyor:", "7 onay bekliyor:").
+await check('item 14c: "onay bekliyor" is a waiting line only after a number', async () => {
+  await step('damon');
+  const H = 3600000;
+  todoItems.set('damon', [
+    { id: 'd1b2c3d4', text: 'Hata incelemesi 05.12: Composer Plus dalı', owner: 'agent', created: clock - 60 * H, waiting: { reason: 'Onay bekleniyor', since: clock - 30 * H } },
+    { id: 'a1b2c3d4', text: "Onay: Fatura şablonu dalı main'e, canlı değil", owner: 'user', created: clock - 41 * H }]);
+  for (const text of ["**Bitti.** Furkan'ın onay bekliyor mu?", '**Bitti.**\n\nÖdeme onay bekliyor.', '**Bitti.** Bu işlem onay bekliyor.', 'Sipariş onay bekliyor, yarın bakılır.',
+    'Rapor onay bekliyor mu diye sordu.', 'Taslak onay bekliyor']) {
+    replyTurn(text);
+    assert.deepEqual(notesOf(await step('damon')), [], `an ordinary sentence: ${JSON.stringify(text)}`);
+  }
+  for (const text of ['**Bitti.**\n\n7 onay bekliyor:\n- Dal kaldırma koruması', '6 onay daha bekliyor:\n- Dal kaldırma koruması', '**Bitti.**\n\n12  onay bekliyor: dal kaldırma koruması', '1 onay bekliyor.']) {
+    replyTurn(text);
+    assert.equal(notesOf(await step('damon')).length, 1, `a waiting line: ${JSON.stringify(text)}`);
+  }
+  todoItems.delete('damon');
+});
+// Review of the 2026-12-06 branch (P3-3): a waiting reason where the approval is already given is no approval that
+// waits. Damon's real reasons of 2026-12-05 / 06 are the rows that count.
+await check('item 14d: a waiting reason counts only when an approval still waits', async () => {
+  await step('damon');
+  const H = 3600000;
+  const withReason = (reason) => [{ id: 'd1b2c3d4', text: 'Hata incelemesi 05.12: Composer Plus dalı', owner: 'agent', created: clock - 60 * H, waiting: { reason, since: clock - 30 * H } }];
+  for (const reason of ['Furkan onayladı, test bekleniyor', 'Onaylandı; deploy bekleniyor', 'Approval granted, waiting for CI', 'Onaysız dal bekleniyor', 'ONAYLANDI, CI bekleniyor',
+    'Onaylandığı için CI bekleniyor',
+    "PRS deneme koşusunun çıktısı Furkan'dan bekleniyor"]) {
+    todoItems.set('damon', withReason(reason));
+    replyTurn('**Bitti.**\n\n7 onay bekliyor:\n- Dal kaldırma koruması');
+    assert.deepEqual(notesOf(await step('damon')), [], `no approval waits: ${reason}`);
+  }
+  for (const reason of ['CANLI DEPLOY satırı bekleniyor', 'canlı deploy satırı bekleniyor', '2.19 deneme, main ve CI onayı bekleniyor', 'Onay bekleniyor (CANLI DEPLOY butonundan sonra blokta istenecek)',
+    'Sohbet sınırı doldu; yeni sohbet için onay bekleniyor', 'Veri taşıma ve Google kararı, canlı siteyi okuma onayı bekleniyor',
+    'Auto review index.js düzenlemesini reddetti; yeni onay bekleniyor', 'Onaylar toplanıyor',
+    // Review of the merge (P3-1): a future or passive form still waits.
+    'Onaylanması bekleniyor', 'Furkan onaylanmasını bekliyor', 'main birleştirmesi onaylanacak']) {
+    todoItems.set('damon', withReason(reason));
+    replyTurn('**Bitti.**\n\n7 onay bekliyor:\n- Dal kaldırma koruması');
+    assert.equal(notesOf(await step('damon')).length, 1, `an approval waits: ${reason}`);
+  }
   todoItems.delete('damon');
 });
 
@@ -998,6 +1233,94 @@ await check('item 12: an onay block that approves running work again', async () 
   }
   say('s-web', '```onay\nOnaylıyorum: süren işler aynı kapsamla sürsün.\n```');
   assert.deepEqual(notesOf(await step('s-web')), [], 'another chat: no note');
+});
+
+await check('item 19: a denied chat_send or send_message, and a subagent limit', async () => {
+  const SENT = /A denied chat_send or send_message was not delivered: the target did not get it, and the denial did not change its state\. Check list_agents or chats_list before you write what it is doing\.$/;
+  // Review 1 (P2): the assistant cannot call wait_agent, so each tool that a note names must be free for it.
+  for (const text of [host.LIMIT_NOTE, host.SENT_DENIED]) for (const named of text.match(/\b[a-z]+_[a-z_]+\b/g) ?? []) assert.ok(host.assistantFreeTool(named), `the note names ${named}, which the assistant cannot call`);
+  assert.doesNotMatch(host.LIMIT_NOTE, /wait_agent/, 'no wait_agent');
+  const denied = (name, callId) => {
+    push('damon', 'tool/call', { name, callId, arguments: '{}' });
+    push('damon', 'tool/result', result(callId, 'Error: Auto review denied this tool call and it did not run.', true));
+  };
+  // 2026-12-04 12:05: a denied send_message to a running subagent; Damon wrote that the work had not happened.
+  push('damon', 'turn/start', {});
+  denied('send_message', 'g1');
+  assert.match(notesOf(await step('damon', []))[0] ?? '', SENT, 'send_message');
+  denied('chat_send', 'g2');
+  assert.match(notesOf(await step('damon', []))[0] ?? '', SENT, 'chat_send');
+  denied('bash', 'g3');
+  assert.doesNotMatch(notesOf(await step('damon', []))[0] ?? '', /not delivered/, 'another tool: the note is unchanged');
+  push('damon', 'turn/end', { reason: { kind: 'completed' } });
+  // 2026-12-04 15:15-15:23: six calls returned "subagent limit reached" while 8 children ran. One note per turn.
+  const LIMIT = 'Error: subagent limit reached (active child limit: 8); wait for an existing child to finish or complete this work with the current agents';
+  const limited = (name, callId) => {
+    push('damon', 'tool/call', { name, callId, arguments: '{}' });
+    push('damon', 'tool/result', result(callId, LIMIT, true));
+  };
+  push('damon', 'turn/start', {});
+  limited('subagent', 'l1'); limited('send_message', 'l2');
+  const [limit, more] = notesOf(await step('damon', []));
+  assert.equal(more, undefined, 'one note');
+  assert.match(limit ?? '', /Do not call subagent again in this turn until a child finishes: end the turn \(list_agents shows the children\) and tell the user in one line which work waits\.$/);
+  limited('subagent', 'l3');
+  assert.deepEqual(notesOf(await step('damon', [])), [], 'one note per turn');
+  push('damon', 'turn/end', { reason: { kind: 'completed' } });
+  push('damon', 'turn/start', {});
+  push('damon', 'tool/call', { name: 'bash', callId: 'l4', arguments: '{}' });
+  push('damon', 'tool/result', result('l4', LIMIT, true));
+  assert.deepEqual(notesOf(await step('damon', [])), [], 'another tool: no note');
+  limited('subagent', 'l5');
+  assert.equal(notesOf(await step('damon', [])).length, 1, 'a new turn: a new note');
+  push('s-web', 'turn/start', {});
+  push('s-web', 'tool/call', { name: 'subagent', callId: 'w9', arguments: '{}' });
+  push('s-web', 'tool/result', result('w9', LIMIT, true));
+  assert.deepEqual(notesOf(await step('s-web', [])), [], 'another chat: no note');
+  push('damon', 'turn/end', { reason: { kind: 'completed' } });
+  push('damon', 'turn/start', {});
+  limited('subagent_fork', 'l6');
+  assert.equal(notesOf(await step('damon', [])).length, 1, 'subagent_fork: a note');
+  push('damon', 'turn/end', { reason: { kind: 'completed' } });
+  push('damon', 'turn/start', {});
+  limited('send_message', 'l7');
+  assert.equal(notesOf(await step('damon', [])).length, 1, 'send_message alone: a note');
+});
+
+await check('item 20: main is ahead of the live copy (live-copy-check)', async () => {
+  // 2026-12-04 16:55 and 16:58: a subagent's notice said "MIXED"; Damon replied only [quiet] (third day behind main).
+  const msg = (id, kind, text) => ({ id, role: 'user', source: { kind, senderSessionId: 'c1' }, content: [{ type: 'text', text: 'Background subagent c1 finished.' }, { type: 'text', text }] });
+  // The script's own lines (scripts/live-copy-check.mjs): a line that is exactly MIXED, or MATCH <sha> <subject> (N commits behind main).
+  const mixed = msg('a1', 'subagent-settled', 'Merged into main.\nlive-copy-check.mjs output:\nclient.js none\nMIXED');
+  const [note, more] = notesOf(await step('damon', [mixed]));
+  assert.equal(more, undefined, 'one note');
+  assert.equal(note, host.LIVE_BEHIND_NOTE);
+  assert.match(note, /^Composer Plus → Assistant: this report says that scripts\/live-copy-check\.mjs printed MIXED or 'N commits behind main' \(the Composer Plus live copy is behind main\)\. If the live copy is not yet approved, ask the user in this turn's reply for the live copy approval with the main SHA \(and a screenshot when the change is visible\)\. Do not reply only \[quiet\]\.$/);
+  assert.deepEqual(notesOf(await step('damon', [mixed])), [], 'the same message: once');
+  // Review round 1 of the docs (P3): a copy report quotes the check before (behind) and after (newest); only the last line counts.
+  for (const [i, text] of ['Before:\nMATCH abc1234 Old (3 commits behind main)\nAfter:\nMATCH 287cf2ec New (newest main commit)', 'client.js none\nMIXED\nAfter the copy:\nMATCH 287cf2ec New (newest main commit)'].entries()) assert.deepEqual(notesOf(await step('damon', [msg(`a-copied${i}`, 'subagent-settled', text)])), [], `no note after a good copy: ${text}`);
+  assert.equal(notesOf(await step('damon', [msg('a-stale', 'subagent-settled', 'MATCH 287cf2ec New (newest main commit)\nmain moved on:\nMATCH 287cf2ec New (2 commits behind main)')])).length, 1, 'the last line is behind: a note');
+  assert.equal(notesOf(await step('damon', [msg('a2', 'agent-message', 'MATCH abc1234 Subject (3 commits behind main)')])).length, 1, 'a real MATCH line, 3 commits behind');
+  assert.equal(notesOf(await step('damon', [msg('a2b', 'agent-message', 'MATCH abc1234 Subject (1 commit behind main)')])).length, 1, '1 commit behind');
+  for (const [i, text] of ['MATCH 287cf2ec Subject (newest main commit)', 'MATCH abc1234 Subject (0 commits behind main)', '0 commits behind main', 'The live copy is 3 commits behind main.', 'The MIXED mode of the dialog', '`MIXED` means the live files differ', 'The mixed results were fine.', 'Tests passed.'].entries()) assert.deepEqual(notesOf(await step('damon', [msg(`a-no${i}`, 'subagent-settled', text)])), [], `no note: ${text}`);
+  // Review of G4 (P3): a message without an id is keyed by the object; the same object gives no second note.
+  const noId = { role: 'user', source: { kind: 'subagent-settled', senderSessionId: 'c1' }, content: [{ type: 'text', text: 'client.js none\nMIXED' }] };
+  assert.equal(notesOf(await step('damon', [noId])).length, 1, 'no id: one note');
+  assert.deepEqual(notesOf(await step('damon', [noId])), [], 'no id, the same object: once');
+  assert.equal(notesOf(await step('damon', [{ ...noId, content: [{ type: 'text', text: 'MIXED' }] }])).length, 1, 'no id, another object: its own note (not keyed by undefined)');
+  // The seen set keeps the newest 200: the first of 201 ids is forgotten and gets a note again.
+  const many = Array.from({ length: 201 }, (_, i) => msg(`b${i}`, 'subagent-settled', 'MIXED'));
+  assert.equal(notesOf(await step('damon', many)).length, 1, '201 reports in one step: one note');
+  assert.equal(notesOf(await step('damon', [many[0]])).length, 1, 'the bound: the oldest id gets a note again');
+  assert.deepEqual(notesOf(await step('damon', [many[200]])), [], 'the newest id is still known');
+  // Line anchors: MIXED must be the whole line; a CRLF line counts.
+  assert.deepEqual(notesOf(await step('damon', [msg('c1', 'subagent-settled', 'Status: MIXED')])), [], 'no note: Status: MIXED');
+  assert.equal(notesOf(await step('damon', [msg('c2', 'subagent-settled', 'x\r\nMIXED\r\n')])).length, 1, 'a CRLF line');
+  assert.equal(notesOf(await step('damon', [msg('c2b', 'subagent-settled', 'x\nMIXED \t \ny')])).length, 1, 'trailing spaces and a tab after MIXED');
+  // Documented limit: quoted script output in a fenced block counts too.
+  assert.equal(notesOf(await step('damon', [msg('c3', 'subagent-settled', 'Output:\n```\nMIXED\n```')])).length, 1, 'a fenced block with the line: a note');
+  assert.deepEqual(notesOf(await step('damon', [msg('a3', 'user', 'MIXED')])), [], 'only an agent report counts');
+  assert.deepEqual(notesOf(await step('s-web', [msg('a4', 'subagent-settled', 'client.js none\nMIXED')])), [], 'another chat: no note');
 });
 
 for (const [name, state] of checks) console.log(`${name}: ${state}`);

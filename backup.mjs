@@ -41,6 +41,9 @@ export const ARCHIVE_RE = /^dsh-(?:(pre-upgrade|pre-restore)-)?(\d{8})-(\d{9})\.
 export const NOT_ARCHIVED = ['cache', 'dsh-runtimes', 'backups'];
 /** Folder names that are never archived, at any depth (pnpm installs them again). */
 const NEVER = new Set(['node_modules', '.system']);
+/** PDOS writer-lock files (live and stale takeovers): never archived, never restored — a restored
+ *  lock belongs to a dead pid/token and must not resurrect. The store files beside them stay archived. */
+const isPdosLock = (n) => n === 'pdos.lock' || n.startsWith('pdos.lock.stale-');
 const SIDECARS = ['.sha256', '.meta.json', '.redacted.json'];
 export const LOCK_FILE = '.composer-plus.lock';
 export const RESCUE_FILE = 'composer-plus-rescue.mjs';
@@ -215,7 +218,7 @@ export async function backup({ home, dest, kind = 'backup', keep, allKinds = fal
   };
   // A backup folder inside the dsh home is not archived into itself; the running dsh's marker is not restored.
   const hostRel = HOST_DIR.join('/');
-  const skip = (rel, n) => NEVER.has(n) || (!rel.includes('/') && NOT_ARCHIVED.includes(n)) || rel === destRel || rel === hostRel;
+  const skip = (rel, n) => NEVER.has(n) || isPdosLock(n) || (!rel.includes('/') && NOT_ARCHIVED.includes(n)) || rel === destRel || rel === hostRel;
   // ponytail: a hard link to a masked file under a name that is not masked goes into the archive as it is (the walk does
   // not know the other names of an inode). dsh makes no such links; its attachment store links only attachments.
   async function* fileEntry(rel, entryName) {
@@ -586,6 +589,7 @@ async function extract(file, root, { signal, progress }) {
       if (KINDS[e.type] === undefined) throw new ArchiveError(`the archive has an entry of a type that a restore does not write: ${JSON.stringify(e.name)}`);
       const rest = entryParts(e.name).slice(1);
       if (rest.length === 0) return undefined;
+      if (isPdosLock(rest.at(-1))) return undefined; // pre-fix archives: a stale writer lock never comes back
       const path = join(root, ...rest);
       if (e.type === '5') { await mkdir(path, { recursive: true, mode: 0o700 }); dirs.push([path, e.mode, e.mtime]); return undefined; }
       if (e.type === '2') { links.push([path, e.linkname]); return undefined; }

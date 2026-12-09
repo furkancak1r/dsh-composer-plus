@@ -32,6 +32,8 @@ import { createGateway, createRelay, macName, normFp, parseComputerLink } from '
 import { request as httpsRequest } from 'node:https';
 import { fileURLToPath } from 'node:url';
 import * as backups from './backup.mjs';
+import { installPdos } from './src/pdos/routes/host-routes.mjs';
+import { switchStore } from './src/pdos/store/switch-store.mjs';
 import { PrivacyVault, VaultManager, hasHardPiiLeak, trLower } from './privacy.mjs';
 import { PrivacySidecar } from './privacy-sidecar.mjs';
 
@@ -90,7 +92,7 @@ export const UNREAD_MAX = 1000;
 /** Feature screenshots shipped in assets/features/<id>.webp; only these ids are served (no path input). */
 export const SHOTS = ['codexTheme', 'changesPanel', 'featureIdeas', 'projectStatus', 'recentProjects', 'collapseProjects', 'statusOrder', 'notifications', 'idleSwitch', 'nextWaiting', 'optionPicks', 'approveButton', 'allowForChat', 'rejectNote', 'secretInput', 'privacyShield', 'quoteReply', 'previewQuote', 'sideChat', 'diffComments', 'continueButton', 'resumeAfterRestart', 'outageResume', 'inputHistory', 'planToggle', 'keepFocus', 'longPaste', 'questionFit', 'headerFit', 'subagentRunning', 'windowSize',
   'queueReorder', 'mobileConnect', 'remoteComputers', 'copyDeeplink', 'copyProjectPath', 'projectPicker', 'nextPrediction', 'typingCompletion', 'promptImprove', 'exportMarkdown', 'language', 'autoUpdate', 'featureFilter', 'categoryFilter', 'contentSearch', 'turnRollback', 'deleteChat', 'projectName', 'markProjectRead', 'queueEdit', 'copyMessageLink', 'findInChat', 'sessionBranch', 'worktreeChats', 'branchTree', 'defaultWorkspace', 'goalCheck', 'projectMemory',
-  'backup', 'autoBackup', 'sessionDoctor', 'rescueConsole', 'stopSendFirst', 'protectedFiles', 'blockedCommands', 'handoffChat', 'contextBreakdown', 'taskBoard', 'assistant', 'assistantApart', 'assistantChatView', 'assistantCallouts', 'assistantFree', 'assistantNotify', 'assistantTodos', 'assistantReplyCards', 'plannedSteps', 'advisor', 'turkishSkill', 'untangleCodebase', 'memoryHistory', 'memoryExport', 'memorySource', 'memoryCopy', 'memoryStale', 'memoryPerChat', 'memorySuggest', 'issueReport'];
+  'backup', 'autoBackup', 'sessionDoctor', 'rescueConsole', 'stopSendFirst', 'protectedFiles', 'blockedCommands', 'handoffChat', 'contextBreakdown', 'taskBoard', 'pdos', 'assistant', 'assistantApart', 'assistantChatView', 'assistantCallouts', 'assistantFree', 'assistantNotify', 'assistantTodos', 'assistantReplyCards', 'plannedSteps', 'advisor', 'turkishSkill', 'untangleCodebase', 'memoryHistory', 'memoryExport', 'memorySource', 'memoryCopy', 'memoryStale', 'memoryPerChat', 'memorySuggest', 'issueReport'];
 const PACKAGE = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
 const NPM_NAME = 'dsh-composer-plus';
 const RELEASES_URL = 'https://api.github.com/repos/furkancak1r/dsh-composer-plus/releases/latest';
@@ -859,17 +861,7 @@ function installActiveCount(ctx, home) {
 
 /** A Host switch (Mobile connect, Content search): `{ on }` in an owner-only JSON file. A missing or unreadable file, or
  * any value other than the opposite of `fallback`, reads as `fallback`. */
-export function mobileSwitch(file, fallback = false) {
-  return {
-    read: async () => { try { const on = JSON.parse(await readFile(file, 'utf8'))?.on; return fallback ? on !== false : on === true; } catch { return fallback; } },
-    write: async (on) => {
-      await mkdir(dirname(file), { recursive: true });
-      const tmp = `${file}.${process.pid}.tmp`;
-      await writeFile(tmp, JSON.stringify({ on }), { mode: 0o600 });
-      await rename(tmp, file);
-    },
-  };
-}
+export const mobileSwitch = switchStore;
 
 /** Tether's green dots: `{ ids }` (root chats whose turn ended and that no device opened yet) in one owner-only JSON file.
  * The list lives in memory; each change is saved in order and replaces the file atomically. A missing or broken file is
@@ -1768,6 +1760,8 @@ export const ROLLBACK_SOURCE = 'composer-plus-rollback';
 const ROLLBACK_TEXT = '(empty message)';
 /** Snapshots kept per chat: the newest user messages that a rollback can still bring the files back to. */
 export const SNAPSHOT_MAX = 50;
+/** Start-up cleanup: a chat's store that nothing wrote for this long goes (its chat not open). */
+export const STORE_MAX_AGE_MS = 14 * 24 * 3600000;
 const SNAPSHOT_TIMEOUT_MS = 30000;
 /** A tool call waits at most this long for its chat's snapshot (a FIFO named .gitignore makes git wait until its time-out). */
 const TOOL_WAIT_MS = 10000;
@@ -2091,7 +2085,89 @@ export function snapshotStore({ subprocess, dir, timeoutMs = SNAPSHOT_TIMEOUT_MS
       } finally { await rm(scratch, { recursive: true, force: true }); }
     },
     forget: (id) => enqueue(id, () => rm(storeOf(id), { recursive: true, force: true })),
+    /** Start-up cleanup: remove each store (a real `<chat>.git` folder directly in `dir`, never a symlink) whose newest
+     * write (the mtime of each entry, lstat: links are not followed) is older than `maxAgeMs`. `open()` gives the chat ids
+     * that keep their store; it is asked again before each removal, and a store with a queued task stays. When `open()`
+     * fails, the sweep stops. Answers the count removed.
+     * ponytail: a snapshot that starts between that check and the rename (an old chat opened in that moment) can fail
+     * once, logged; the next message makes a new store. Changes → This chat (chatView, outside the queue) of an old chat
+     * opened during the sweep can fail once too; it answers "no snapshot" when asked again. */
+    sweep: async (maxAgeMs, open, log) => {
+      const real = await realDir(dir);
+      if (real === undefined) return 0;
+      const cutoff = Date.now() - maxAgeMs;
+      const newer = async (path) => {
+        const s = await lstat(path);
+        if (s.mtimeMs >= cutoff) return true;
+        if (s.isDirectory()) for (const name of await readdir(path)) if (await newer(join(path, name))) return true;
+        return false;
+      };
+      let removed = 0;
+      for (const name of await readdir(real)) {
+        const path = join(real, name);
+        try { if (!name.endsWith('.git') || !(await lstat(path)).isDirectory() || await newer(path)) continue; }
+        catch (error) { log(`start-up cleanup: ${name}: ${error?.message ?? error}`); continue; }
+        const keep = new Set([...(await open()), ...queues.keys()].filter((id) => isText(id)).map((id) => `${safeSegment(id)}.git`));
+        if (keep.has(name)) continue;
+        // Renamed first (one step): a snapshot that starts meanwhile makes a new store, never writes into a half-deleted
+        // one. safeSegment() never gives a '.', so the new name is no chat's store; a quit leaves it for a later start.
+        const gone = join(real, `${name.slice(0, -4)}.sweep-${randomUUID().slice(0, 8)}.git`);
+        try { await rename(path, gone); await rm(gone, { recursive: true, force: true }); removed += 1; } catch (error) { log(`start-up cleanup: ${name}: ${error?.message ?? error}`); }
+      }
+      return removed;
+    },
   };
+}
+
+/** The real path of folder `p` when it is a folder and not a symlink; undefined otherwise (also when it is missing). */
+const realDir = async (p) => ((await lstat(p).catch(() => undefined))?.isDirectory() ? realpath(p) : undefined);
+/** True only when no process has this pid (ESRCH). EPERM is a live process of another user. */
+const pidGone = (pid) => { try { process.kill(pid, 0); return false; } catch (error) { return error?.code === 'ESRCH'; } };
+
+/** Start-up cleanup. A host file (`running/host-<pid>.json`, a regular file) goes when its pid has no process and is not
+ * this process. The Turn rollback stores (`store.sweep`) are left alone while another dsh runs on this home: its open
+ * chats are unknown here. Each error is logged; the result is logged only when something went. */
+export async function startupCleanup({ home, store, open, log = () => {} }) {
+  let hosts = 0; let stores = 0; let other;
+  try {
+    const real = await realDir(join(home, ...backups.HOST_DIR));
+    for (const name of real === undefined ? [] : await readdir(real)) {
+      const pid = Number(/^host-(\d+)\.json$/.exec(name)?.[1]);
+      if (!Number.isSafeInteger(pid) || pid <= 0 || pid === process.pid) continue;
+      // ponytail: a stale file whose pid another program reuses stays, and no store goes while that program runs. Upgrade:
+      // compare the file's `at` with the process start time.
+      if (!pidGone(pid)) { other ??= pid; continue; }
+      try { if ((await lstat(join(real, name))).isFile()) { await rm(join(real, name)); hosts += 1; } } catch (error) { log(`start-up cleanup: ${name}: ${error?.message ?? error}`); }
+    }
+  } catch (error) { log(`start-up cleanup: host files: ${error?.message ?? error}`); }
+  if (other !== undefined) log(`start-up cleanup: another dsh (process ${other}) runs on this home; no Turn rollback store is removed`);
+  else {
+    try { stores = await store.sweep(STORE_MAX_AGE_MS, open, log); } catch (error) { log(`start-up cleanup: Turn rollback stores: ${error?.message ?? error}`); }
+  }
+  if (hosts + stores > 0) log(`start-up cleanup removed ${hosts} dead host files and ${stores} old Turn rollback stores`);
+}
+
+/** Runs startupCleanup once, in the background, after dsh's ready signal (a profile without it: 3 s after the load). Open
+ * chats, the chats that Resume after restart continues and the assistant chat keep their stores. */
+function installStartupCleanup(ctx, home, store, assistant) {
+  const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
+  // Read at the load: Resume after restart's wake() empties the file at dsh's ready signal, before its chats are live.
+  const resumed = resumeStore(join(home, 'storages', 'dsh-composer-plus', 'resume.json')).read();
+  const open = async () => {
+    const agents = get('agents');
+    // Unknown open chats (no agents list): the sweep stops.
+    const live = typeof agents?.list === 'function' ? agents.list() : typeof agents?.roots === 'function' ? agents.roots() : undefined;
+    if (!Array.isArray(live)) throw new Error('the open chats are unknown');
+    await assistant.ready.catch(() => {});
+    return [...live.map((a) => a?.id), ...(await resumed).sessions.map((s) => s.id), assistant.id()];
+  };
+  ctx.effect?.(() => {
+    let done = false;
+    const run = () => { if (!done) { done = true; startupCleanup({ home, store, open, log: (text) => ctx.logger?.warn?.(`dsh-composer-plus: ${text}`) }).catch(() => {}); } };
+    const ready = get('appReady');
+    const cancel = ready?.onReady !== undefined ? ready.onReady(run) : (() => { const t = setTimeout(run, 3000); t.unref?.(); return () => clearTimeout(t); })();
+    return () => { done = true; cancel?.(); };
+  }, 'dsh-composer-plus: start-up cleanup');
 }
 
 /** Write snapshot bytes back into the chat folder. A target counts only when its real parent folder is inside the folder's
@@ -2560,6 +2636,11 @@ export function apply(ctx, config) {
   installSideChat(ctx, home);
   installContext(ctx);
   installBoard(ctx, home);
+  const pdosHandle = installPdos(ctx, home, undefined, {
+    onTaskCreated: (task) => syncPdosTaskToDamon(todos, assistant.id(), task, pdosHandle, ctx.logger),
+    onTaskCompleted: (task) => syncPdosCompletedToDamon(todos, assistant.id(), task, ctx.logger),
+    onTaskUpdated: (task) => syncPdosTaskUpdatedToDamon(todos, assistant.id(), task, pdosHandle, ctx.logger),
+  });
   installPlannedSteps(ctx, home);
   installAdvisor(ctx, home);
   installTurkishSkill(ctx, home);
@@ -2570,13 +2651,14 @@ export function apply(ctx, config) {
   let todos;
   installAssistantBot(ctx, home, assistant, { outage, run: (id) => ended.get(id), panel: () => todos?.isOn?.() !== false });
   installReplyImage(ctx);
-  todos = installAssistantTodos(ctx, home, assistant, { outage });
+  todos = installAssistantTodos(ctx, home, assistant, { outage, onTodoChange: (event) => syncDamonTodoToPdos(pdosHandle, event, ctx.logger) });
   installAssistantGuards(ctx, assistant, { todos });
   installAssistantMorning(ctx, home, assistant, { todos });
   installAssistantSetup(ctx, assistant, memory, { dir: join(home, 'storages', 'dsh-composer-plus') });
   installMemoryImport(ctx, home, assistant, memory);
   installSecrets(ctx, home, undefined, delegated);
   installBackup(ctx, home);
+  installStartupCleanup(ctx, home, snapshots, assistant);
 }
 
 /** Branch badge: the git branch of each top-level chat's folder at its newest turn edge, at most this many chats. */
@@ -3281,8 +3363,9 @@ function installResume(ctx, home) {
  * most one message per chat per outage and OUTAGE.perHour per hour, so no loop can start. A chat that moved on (a new
  * turn) or runs gets nothing. Subagents cannot get a message from the Host: the "failed" notice to their parent gets one
  * line that names the outage. On by default (the owner's choice, 2026-11-11), the switch in `outage-resume.json`.
- * AIProxy's 429, 500 and 503 `upstream_rejected` and 504 `upstream_timeout` (the provider refused the request or did not
- * answer in time; AIProxy runs, so no health check) wait OUTAGE.retry ms, then the chat gets the same message once, in
+ * AIProxy's 429, 500 and 503 `upstream_rejected`, 504 `upstream_timeout` (the provider refused the request or did not
+ * answer in time) and 409 `session_busy` (another request runs in the same Claude chat; the Damon chat of 2026-12-04
+ * waited 32 minutes); AIProxy runs, so no health check: they wait OUTAGE.retry ms, then the chat gets the same message once, in
  * the same hourly limit. dsh starts the next queued message only after a turn that did not fail, so this message also
  * lets the queued messages of the chat run (2026-11-13). */
 export const OUTAGE_PATH = '/api/composer-plus.outage-resume';
@@ -3308,7 +3391,7 @@ export const OUTAGE_NOTES = {
 };
 export const outageNote = (lang) => [String(lang ?? ''), String(lang ?? '').split('-')[0]].map((id) => (Object.hasOwn(OUTAGE_NOTES, id) ? OUTAGE_NOTES[id] : undefined)).find(Boolean) ?? OUTAGE_NOTES.en;
 /** 'cancelled' (AIProxy's 499 request_cancelled), 'connection' (the transport's "Connection error."), 'rejected' (AIProxy's
- * 429, 500 or 503 upstream_rejected, or 504 upstream_timeout) or undefined for every other turn end: a user stop
+ * 429, 500 or 503 upstream_rejected, 504 upstream_timeout, or 409 session_busy) or undefined for every other turn end: a user stop
  * (`aborted`), a denied approval, any other error. */
 export function outageError(reason) {
   if (reason?.kind !== 'error') return undefined;
@@ -3318,9 +3401,9 @@ export function outageError(reason) {
   // edildi.` (responses, `response.failed`) or its bare message (completions).
   if (/(^|\()499\)?: \{.*"code"\s*:\s*"request_cancelled"/.test(message) || /^request_cancelled: /.test(message) || message.trim() === 'İstek iptal edildi.') return 'cancelled';
   // ponytail: only the form before the answer starts (all 60 refusals in the logs of 2026-11-13; the 500 and 504 of
-  // 2026-11-26 have the same form). A refusal after the first streamed byte ends the answer and is not tried again here.
+  // 2026-11-26 have the same form; the 409 session_busy of 2026-12-04 too). A refusal after the first streamed byte ends the answer and is not tried again here.
   // Only these code and status pairs: no 400, no other code.
-  if (/(^|\()((429|500|503)\)?: \{.*"code"\s*:\s*"upstream_rejected"|504\)?: \{.*"code"\s*:\s*"upstream_timeout")/.test(message)) return 'rejected';
+  if (/(^|\()((429|500|503)\)?: \{.*"code"\s*:\s*"upstream_rejected"|504\)?: \{.*"code"\s*:\s*"upstream_timeout"|409\)?: \{.*"code"\s*:\s*"session_busy")/.test(message)) return 'rejected';
   return message.trim() === 'Connection error.' ? 'connection' : undefined;
 }
 /** The line that a parent agent gets after dsh's notice of a subagent that failed in an outage. */
@@ -3338,7 +3421,7 @@ export function outageWatch({ health, resume, log = () => {}, now = Date.now, ti
   const sent = new Map(); // chat id → times of its automatic messages in the last hour
   const recent = (id) => (sent.get(id) ?? []).filter((at) => now() - at < timing.hour);
   const leave = (ids, why) => { for (const id of ids) try { left(id, why); } catch (error) { log(`outage left ${id}: ${error?.message ?? error}`); } };
-  // 429/500/503 upstream_rejected and 504 upstream_timeout: chat id → the token of its newest refusal. A newer failure
+  // 429/500/503 upstream_rejected, 504 upstream_timeout and 409 session_busy: chat id → the token of its newest refusal. A newer failure
   // of the chat replaces or removes the token, so the older timer does nothing.
   const waiting = new Map();
   const timers = new Set(); // the pending tries (for settled())
@@ -3390,7 +3473,7 @@ export function outageWatch({ health, resume, log = () => {}, now = Date.now, ti
       if (closed) return;
       // The newest failure of a chat wins: a refusal takes it out of the outage, an outage out of the wait.
       if (kind === 'rejected') {
-        // 429/500/503 upstream_rejected and 504 upstream_timeout: AIProxy runs, so no health check: one try timing.retry
+        // 429/500/503 upstream_rejected, 504 upstream_timeout and 409 session_busy: AIProxy runs, so no health check: one try timing.retry
         // ms after the newest refusal.
         current?.chats.delete(id);
         const token = { seq }; waiting.set(id, token);
@@ -3398,7 +3481,7 @@ export function outageWatch({ health, resume, log = () => {}, now = Date.now, ti
           if (closed || waiting.get(id) !== token) return;
           waiting.delete(id);
           if (!active()) { leave([id], 'off'); return; }
-          log(`AIProxy refused (429/500/503/504), tried again: ${id} ${await tryOne(id, seq)}`);
+          log(`AIProxy refused (429/500/503/504/409), tried again: ${id} ${await tryOne(id, seq)}`);
         }).catch((error) => log(`outage retry failed: ${error?.message ?? error}`)).finally(() => timers.delete(timer));
         timers.add(timer);
         return;
@@ -3472,7 +3555,7 @@ export function installOutageResume(ctx, home, { file = join(home, 'storages', '
     const kind = outageError(event.data?.reason);
     if (kind === undefined || !onAIProxy(session)) return;
     if (isRootChat(session)) { watch.fail(session.id, event.seq, kind); return; }
-    if (kind === 'rejected') return; // the provider refused it: the outage line would be false for the parent
+    if (kind === 'rejected') return; // AIProxy or the provider refused it (also 409 session_busy): the outage line would be false for the parent
     children.delete(session.id); children.add(session.id); // newest last: the oldest goes first over the cap
     if (children.size > timing.children) children.delete(children.values().next().value);
   });
@@ -10701,7 +10784,7 @@ const RELAY_FIELDS = Object.freeze({ __proto__: null, chat_send: 'text', chat_ne
  *   ponytail: only typed messages count as later messages (also an Approve button click, a Kararlar answer and a typed
  *   prompt that still waits in the inbox); dsh question-card answers are not read here, and Auto review in the other
  *   chat stays the gate. */
-export function relayRefusal(text, events, inherited = 0, now = Date.now(), zone) {
+export function relayRefusal(text, events, inherited = 0, now = Date.now(), zone, typedAt) {
   if (looseRelay(String(text ?? ''))) return 'Composer Plus → Assistant: this text relays an approval, but not in the form that Auto review reads as a relayed approval, so Auto review in the other chat denies its step. Write the approval in this form (put the sentence on one line, word for word, and nothing after the closing quote): <Name>\'s approval (exact text, typed by <Name> in the Assistant chat on YYYY-MM-DD): "<sentence>". The time is optional. When the text relays no approval (for example a task that names an approval or a deploy line), write it without "exact text" on the line of "approval", "approved" or "deploy line" and on the next line, for example "the same text"; relay a request as <Name>\'s request (exact text, YYYY-MM-DD): "<sentence>".';
   const fold = (s) => String(s ?? '').normalize('NFC').replace(/\s+/g, ' ').trim();
   const relays = [...String(text ?? '').matchAll(RELAY_QUOTE)].map((m) => ({ quote: fold(m[1]), clock: RELAY_CLOCK.exec(/\(exact text([^()\n]*)\)/i.exec(m[0])?.[1] ?? '') }))
@@ -10736,6 +10819,7 @@ export function relayRefusal(text, events, inherited = 0, now = Date.now(), zone
   for (const { quote, clock: said } of relays) {
     const at = typed.findLastIndex((t) => t.text.includes(quote));
     if (at < 0) return `Composer Plus → Assistant: the quoted approval "${cutEnd(quote, 200)}" is not in a message that the user typed in this chat in the last 12 hours. Relay only a sentence that the user typed, word for word. An Approve button sentence counts only after the user clicked it: then it is the user's message. Do not send this text in another way; ask the user when the approval is still needed.`;
+    typedAt?.push({ time: typed[at].time, quote }); // for relayAgeNote
     if (said !== null) {
       const real = clock.format(typed[at].time);
       const near = (time) => { const [h, m] = clock.format(time).split(':').map(Number); const off = Math.abs(Number(said[1]) * 60 + Number(said[2]) - (h * 60 + m)) % 1440; return Math.min(off, 1440 - off) <= RELAY_CLOCK_SLACK; };
@@ -10749,6 +10833,19 @@ export function relayRefusal(text, events, inherited = 0, now = Date.now(), zone
     if (later !== undefined) return `Composer Plus → Assistant: Auto review marks this approval NOT VERIFIED, POSSIBLE REVOKE: the later message at ${clock.format(later.time)} has the stop word "${later.word}". Ask the user for a new approval sentence that names this work (an onay block), then relay that sentence.`;
   }
   return undefined;
+}
+/** Error review of 2026-12-05: a long subagent started at 04:45 on an approval typed at 17:46 the day before; Auto review
+ * stopped accepting it at 05:46 and denied a step at 07:29, so the work stayed half done. `typedAt`: [{time, quote}] of
+ * the typed messages that relayRefusal found for the quotes. When the oldest is more than RELAY_NOTE_AGE_MS old:
+ * `{key, text}` (key: its typed time in ms and its quote, one note per approval; never a refusal), else undefined. The
+ * note comes after the call, so it acts on the task that the call started (review round 1, P3). */
+export const RELAY_NOTE_AGE_MS = 8 * 3600000;
+export function relayAgeNote(typedAt, now = Date.now(), zone) {
+  const old = typedAt.reduce((a, b) => (b.time < a.time ? b : a), typedAt[0] ?? { time: Infinity });
+  if (!(now - old.time > RELAY_NOTE_AGE_MS)) return undefined;
+  const clock = new Intl.DateTimeFormat('en-GB', { ...(zone === undefined ? {} : { timeZone: zone }), hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+  const end = clock.format(old.time + RELAY_WINDOW_MS);
+  return { key: `${old.time}\n${old.quote}`, text: `Composer Plus → Assistant: the user typed this approval at ${clock.format(old.time)}, and Auto review stops accepting it at ${end} (12 hours after it was typed). The task that this call started uses that approval: ask the user now for a new approval and relay it to the task, or tell the task to commit its work before ${end}. A task that runs past that time can stop halfway with uncommitted work.` };
 }
 /** A prompt that the local Auto review plugin counts as typed by the human (its `typedByHuman`): the dsh GUI's prompt (a
  * lower-case UUID with clientTimeZone) or Tether's (an upper-case Swift UUID). Composer Plus's own server prompts (an
@@ -11224,6 +11321,20 @@ export function installAssistant(ctx, home, { dir = join(home, 'storages', 'dsh-
   // this one (prepend), allows the call, or turns it into its own "Auto review denied tool" ask, which the Auto review
   // answerer can reject without a card. An ask from here would always be a card. A preset that cannot be read keeps the card.
   // The preset is read before the inner gates run, so a switch to Auto while they wait never skips both checks.
+  const aged = new Set(); // the relayAgeNote keys whose note went out (the newest 50): one note per approval
+  const ageWait = new Map(); // callId → the relayAgeNote key of a call that did not end yet (the newest 50)
+  // A denied call drops its deferred note (dsh-tools adds it only to a dispatched result), and so does a later
+  // post-execute `block` (dsh-tools postExecute; Privacy Shield blocks a result it cannot mask), so a note counts as sent
+  // only after the final decision accepts a result without an error (review round 2, P4).
+  // ponytail: a tool error also keeps the note open, so it can come once more; a final result that skips post-execute
+  // (dsh-tools `final-result`: a pipeline failure) keeps its key in ageWait until 50 newer calls push it out, and the
+  // same approval gets no note until then.
+  ctx.on('tools/post-execute', async (exec, result, next) => {
+    const decision = await next();
+    const key = ageWait.get(exec?.callId);
+    if (key !== undefined) { ageWait.delete(exec.callId); if (result?.isError !== true && decision?.kind !== 'block') { aged.add(key); if (aged.size > 50) aged.delete(aged.values().next().value); } }
+    return decision;
+  });
   ctx.on('tools/pre-execute', async (exec, next) => {
     // A relayed approval must be one that the user typed here (relayRefusal), before any card or review. The assistant's
     // own subagents get the same check (2026-11-23: a send_message relayed an approval "from your first task" without its
@@ -11231,8 +11342,16 @@ export function installAssistant(ctx, home, { dir = join(home, 'storages', 'dsh-
     const field = isAssistant(exec.agent) ? RELAY_FIELDS[exec.name] : undefined;
     if (field !== undefined) {
       let events = []; try { events = exec.agent.session?.snapshotEvents?.() ?? []; } catch { /* no log: every quote is refused */ }
-      const reason = relayRefusal(argsOf(exec.arguments)?.[field], events, exec.agent.session?.inheritedEventCount, Date.now(), zone);
+      const typedAt = [];
+      const reason = relayRefusal(argsOf(exec.arguments)?.[field], events, exec.agent.session?.inheritedEventCount, Date.now(), zone, typedAt);
       if (reason !== undefined) return { kind: 'deny', reason };
+      // An old approval: a note in the step after the call's result (dsh-tools exec.deferContext, dsh 0.2.0 and later),
+      // once per approval: not when a note of it went out or waits in a call of the same step (review round 1, P4).
+      const note = relayAgeNote(typedAt, Date.now(), zone);
+      if (note !== undefined && !aged.has(note.key) && ![...ageWait.values()].includes(note.key) && isText(exec.callId) && typeof exec.deferContext === 'function') {
+        exec.deferContext(guardMessage(note.text)); ageWait.set(exec.callId, note.key);
+        if (ageWait.size > 50) ageWait.delete(ageWait.keys().next().value);
+      }
     }
     // Error review of 2026-12-01: subagent prompts of the assistant had no "Do not guess" line, and a subagent ran grep on
     // the vault root. dsh's pre-execute decision cannot change the arguments (dsh-tools PreToolDecision: "Input rewriting
@@ -12814,17 +12933,51 @@ const NOTHING = /^[\s*_:.()\-–—]*(?:(?:none(?:\s+found)?|n\/a|nothing(?:\s+t
 /** True when an agent's report has a "Not verified" part (NOT_VERIFIED) that is not empty (NOTHING).
  * ponytail: only these two words at a line start; "unverified", "kanıt yok" and a "Not verified" in the middle of a line
  * do not count. Upgrade: a field of its own in the report form. */
-export const notVerifiedReport = (text) => {
-  const lines = blankFences(String(text ?? '')).split('\n');
-  return lines.some((line, i) => {
-    const m = NOT_VERIFIED.exec(line); if (m === null) return false;
-    let next = line.slice(m[0].length).replace(/^[*_]*\s*:?[*_]*/u, '');
-    for (let j = i + 1; next.trim() === '' && j < lines.length; j++) next = lines[j];
-    return !/^\s*#{1,6}\s/u.test(next) && !NOTHING.test(next.replace(/^\s*(?:[-*+]|\d{1,9}[.)])\s+/u, ''));
-  });
-};
+export const notVerifiedReport = (text) => notVerifiedPart(text) !== '';
 export const NOT_VERIFIED_NOTE = "Composer Plus → Assistant: this agent report has a 'Not verified' part. Do not write its items to the user as facts or causes: verify them first, or write 'doğrulanmadı'.";
+// Error review of 2026-12-05: the note went with 29 of 30 reports in a day, and an item of a "Not verified" part (a
+// robocopy "Extras 234" count) still went to the user as "Deploy removed 234 files". The note quotes the part.
+/** The first part of `text` that is a "Not verified" part (NOT_VERIFIED) and not empty (NOTHING): the rest of its line
+ * and, after a heading label or an empty rest, the next lines up to the next heading; after a label that is no heading
+ * (bold, plain or a list item), also up to the first empty line, bold line or label line (PART_END) after text (review
+ * round 1, P3: a bold "Next steps" or a "Verified: …" line is no part of it). Trimmed, joined by spaces and cut at 400
+ * characters; '' when there is none. ponytail: a plain item line such as "Port: open?" ends a part that has no heading. */
+const HEADING = /^\s*#{1,6}\s/u;
+const PART_END = /^[ \t]*(?:\*\*|__)\S|^[ \t]*\p{Lu}[\p{L}\p{N} '’-]{0,40}:(?:\s|$)/u;
+// Review round 2 (P3): a rest that is only a qualifier reads as an empty rest, so the items below it are the part:
+// punctuation only, a parenthetical ("(inferences):", "(assumptions)") or a short text that ends with ":" (", items below:").
+// An empty part ("(none)", NOTHING) stays as it is, so it is still skipped.
+// ponytail: a short claim that ends with ":" ("the port is open:") also reads as a label, and the item lines below it are
+// quoted; with no item line below it, the claim itself is the part.
+const QUALIFIER = /^(?:[^\p{L}\p{N}]*|\s*\([^()\n]{0,80}\)[^\p{L}\p{N}]*|.{0,80}:\s*)$/u;
+export const notVerifiedPart = (text) => {
+  const lines = blankFences(String(text ?? '')).split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    const m = NOT_VERIFIED.exec(lines[i]); if (m === null) continue;
+    const label = lines[i].slice(m[0].length).replace(/^[*_]*\s*:?[*_]*/u, '');
+    const qualified = !NOTHING.test(label) && QUALIFIER.test(label);
+    let rest = qualified ? '' : label;
+    let next = rest;
+    for (let j = i + 1; next.trim() === '' && j < lines.length; j++) next = lines[j];
+    // Review of 2026-12-07 (P3): a qualifier with text ("(the server was not reachable)", "the port is open:") is the part
+    // itself when no item line comes after it: the text ends, or a heading or a label line (PART_END) comes next.
+    if (qualified && /[\p{L}\p{N}]/u.test(label) && (next.trim() === '' || HEADING.test(next) || PART_END.test(next))) next = rest = label;
+    if (HEADING.test(next) || NOTHING.test(next.replace(/^\s*(?:[-*+]|\d{1,9}[.)])\s+/u, ''))) continue;
+    const part = [rest]; const heading = /^\s*#/u.test(lines[i]); let had = rest.trim() !== '';
+    if (!had || heading) {
+      for (let k = i + 1; k < lines.length && !HEADING.test(lines[k]); k++) {
+        if (!heading && had && (lines[k].trim() === '' || PART_END.test(lines[k]))) break;
+        part.push(lines[k]); had ||= lines[k].trim() !== '';
+      }
+    }
+    return cutEnd(part.map((l) => l.trim()).filter((l) => l !== '').join(' '), 400);
+  }
+  return '';
+};
+export const notVerifiedNote = (parts) => `${NOT_VERIFIED_NOTE} The 'Not verified' part: ${parts.map((p) => JSON.stringify(p)).join('; ')}.`;
 const REPORT_SOURCES = ['subagent-settled', 'agent-message']; // dsh's notice of a settled subagent and an agent's message
+// The text blocks of a message or tool result, joined by line breaks (the relay's prefix is its own text block).
+const reportText = (content) => (Array.isArray(content) ? content : []).filter((b) => b?.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n');
 // dsh's own denial (dsh-experimental-auto-review `denied()`, dsh-tools `Error: ${reason}`) or the auto-review-agent-first
 // plugin's text; the same rule as client.js AUTO_DENIED and Tether's autoDenied (test/fixtures/quiet-replies.json `hushed`).
 const AUTO_DENIED = /^Error: Auto review (?:denied this tool call|rejected tool ")/;
@@ -12834,8 +12987,21 @@ export const quoteNote = (quotes) => `Composer Plus → Assistant: your last ans
  * tool/result event's `data.error.reason` (dsh-tools: `error: result.error.info`, dsh 0.2.0-0.2.2), so the note carries it. */
 export const deniedNote = (denials) => {
   const reasons = [...new Set(denials.map((d) => d.reason).filter((r) => typeof r === 'string' && r.trim() !== ''))];
-  return `Composer Plus → Assistant: Auto review denied a call of this turn (${[...new Set(denials.map((d) => d.name))].join(', ')}).${reasons.length === 0 ? '' : ` Reviewer reason: ${reasons.map((r) => JSON.stringify(cutEnd(r, 300))).join('; ')}.`} Write one short line for the user with the denied action and the reason that the result or this note gives (do not guess a reason), in the turn's last reply (not next to a tool call). Do not reply only [quiet].`;
+  return `Composer Plus → Assistant: Auto review denied a call of this turn (${[...new Set(denials.map((d) => d.name))].join(', ')}).${reasons.length === 0 ? '' : ` Reviewer reason: ${reasons.map((r) => JSON.stringify(cutEnd(r, 300))).join('; ')}.`} Write one short line for the user with the denied action and the reason that the result or this note gives (do not guess a reason), in the turn's last reply (not next to a tool call). Do not reply only [quiet].${denials.some((d) => d.name === 'chat_send' || d.name === 'send_message') ? SENT_DENIED : ''}`;
 };
+// Error review of 2026-12-04 (12:07): after a denied send_message Damon wrote that the subagent's work had not happened.
+export const SENT_DENIED = ' A denied chat_send or send_message was not delivered: the target did not get it, and the denial did not change its state. Check list_agents or chats_list before you write what it is doing.';
+// ponytail: matches only the script's own output lines (scripts/live-copy-check.mjs: a line that is exactly `MIXED`, or
+// `MATCH <sha> <subject> (newest main commit | N commits behind main)` with N of 1 or more; it never prints 0). A
+// paraphrase, or a relay that breaks the line, is not found. Only REPORT_SOURCES are read: task news (NEWS_SOURCE, a
+// JSON text whose line breaks are the two characters "\n") gets no note. Upgrade: a field of its own in the report form.
+const LIVE_LINE = /^(?:MIXED|MATCH \S+ .*\((?:newest main commit|[1-9]\d* commits? behind main)\))[ \t\r]*$/gm;
+// Only the last such line counts: a live copy report quotes the check before the copy (behind) and after it (newest).
+const liveBehind = (text) => { const last = text.match(LIVE_LINE)?.at(-1); return last !== undefined && !/\(newest main commit\)[ \t\r]*$/.test(last); };
+export const LIVE_BEHIND_NOTE = "Composer Plus → Assistant: this report says that scripts/live-copy-check.mjs printed MIXED or 'N commits behind main' (the Composer Plus live copy is behind main). If the live copy is not yet approved, ask the user in this turn's reply for the live copy approval with the main SHA (and a screenshot when the change is visible). Do not reply only [quiet].";
+// Error review of 2026-12-04 (15:15-15:23): six calls returned this text while 8 children ran. One note per turn.
+const LIMIT_RESULT = /^Error: subagent limit reached/;
+export const LIMIT_NOTE = 'Composer Plus → Assistant: the subagent limit is reached. Do not call subagent again in this turn until a child finishes: end the turn (list_agents shows the children) and tell the user in one line which work waits.';
 // Error review of 2026-11-30 (16:35; also 2026-11-26 and 2026-11-27): "Promes test ortamı hazır, …" while the newest
 // readiness check of the chat said NOT READY. The claim: "test ortamı", then in the same sentence (at most 40 characters)
 // "hazır" without "değil" after it, in the answer's own text (ownText: not code, quotes or `>` quote lines).
@@ -12896,26 +13062,61 @@ async function unknownBranches(ctx, names) {
 }
 export const approvalItemNote = (texts) => `Composer Plus → Assistant: you added an approval item for the user (${texts.map((t) => JSON.stringify(t)).join(', ')}) without an \`onay\` block. Write the \`onay\` block now, or remove the item with todo_list_remove.`;
 // Error review of 2026-12-03: the line "<N> onay daha bekliyor: …" came 39 times in one day, and approvals of 2026-12-01
-// 21:25 waited until the user asked for them on 2026-12-03 17:26.
-const WAITING_LINE = /(?<![\p{L}\p{N}])onay\s+daha\s+bekliyor(?![\p{L}\p{N}])/u;
+// 21:25 waited until the user asked for them on 2026-12-03 17:26. Error review of 2026-12-06: Damon also wrote "7 onay
+// bekliyor:" (no "daha"). Review of that branch (P3-1): "onay bekliyor" alone is an ordinary sentence ("Ödeme onay
+// bekliyor."), so the line is "onay daha bekliyor" or a number before "onay bekliyor".
+const WAITING_LINE = /(?<![\p{L}\p{N}])(?:onay\s+daha|\d+\s+onay)\s+bekliyor(?![\p{L}\p{N}])/u;
+/** A waiting reason (of an item of owner agent) in which an approval still waits: a word that starts with "onay" or
+ * "approval" ("onayı", "onaylar"; not inside another word: "sonay", "disapproval"), or "canlı deploy" (the approval
+ * line). Not a reason where the approval is given: "onaylandı", "onayladı", "onaysız", "approval granted" (review,
+ * P3-3). A future or passive form still waits: "onaylanması", "onaylanacak" (review of the merge, P3-1). [ıi]: the i flag
+ * does not fold the dotless ı of "CANLI". */
+const APPROVAL_REASON = /(?<![\p{L}\p{N}])(?:onay(?!land[ıi]|lad[ıi]|s[ıi]z)|approval(?! granted)|canl[ıi]\s+deploy)/iu;
 const OLD_APPROVAL_MS = 24 * 3600000;
 /** The word stems of `s`: the first 5 letters of each word, in Turkish lower case (so "faturanın" and "fatura" match). A
  * suffix after an apostrophe (' or ’) is not a word of its own ("Promes'in", "SAP'ye"; review of 24eb6a49). */
 const stemsOf = (s) => [...String(s).normalize('NFC').toLocaleLowerCase('tr').replace(/(?<=[\p{L}\p{N}])['’]\p{L}+/gu, '').matchAll(/[\p{L}\p{N}]+/gu)].map((m) => [...m[0]].slice(0, 5).join(''));
-/** The stems of the first two words of an approval item's subject: its text after "Onay:" up to the first , ; or :, or
- * the whole text after "Onay:" when that subject is shorter than 4 characters. */
-const subjectStems = (text) => {
+/** The stems of the first `count` words of an approval item's subject: its text after "Onay:" up to the first , ; or :,
+ * or the whole text after "Onay:" when that subject is shorter than 4 characters. */
+const subjectStems = (text, count = 2) => {
   const rest = String(text).replace(/^\s*(?:onay|approval)\s*:/iu, '');
   const subject = rest.split(/[,;:]/u)[0].trim();
-  return stemsOf(subject.length < 4 ? rest : subject).slice(0, 2);
+  return stemsOf(subject.length < 4 ? rest : subject).slice(0, count);
 };
-export const oldApprovalNote = ({ text, hours }) => `Composer Plus → Assistant: your last answer says that approvals still wait ("onay daha bekliyor"), and the oldest approval item of the user (${JSON.stringify(text)}) has waited ${hours} hours. Put this approval into your next \`onay\` block, or ask the user in one line whether it is still needed and remove the item with todo_list_remove when it is not.`;
-/** The oldest "Onay: …" to-do of owner user (APPROVAL_ITEM, by its `created` time) when it is older than OLD_APPROVAL_MS
- * at `at`, as `{text, hours}`; else undefined. */
+/** Whether `line` names approval item `text`: the stems of the first three words of its subject (subjectStems) next to
+ * each other in this order; or, when fewer match (only the first two, or all of a subject of one or two words), only
+ * when the name ends there in the line: a comma, a semicolon, a colon, a dash (– or —), a parenthesis or the line end
+ * (review round 2, P3: "Composer Plus ve ProsoLocal dalları" does not name "Composer Plus canlı kopya", and "(Prosogutma
+ * canlı sitesini …" does not name "Prosogutma canlı deploy"; review of the merge, P3-2: "- Promes yükleyicisi: canlı
+ * değil" names "Promes yükleyicisi"). ponytail: 5-letter stems, so "Onay: ProsoLocal" and a line "- Prosogutma" still
+ * match. */
+const namesItem = (line, text) => {
+  const want = subjectStems(text, 3);
+  if (want.length === 0) return true;
+  const s = String(line).normalize('NFC').toLocaleLowerCase('tr').replace(/(?<=[\p{L}\p{N}])['’]\p{L}+/gu, (m) => ' '.repeat(m.length));
+  const words = [...s.matchAll(/[\p{L}\p{N}]+/gu)]; const stem = (w) => [...w[0]].slice(0, 5).join('');
+  return words.some((_, i) => {
+    let n = 0; while (n < want.length && words[i + n] !== undefined && stem(words[i + n]) === want[n]) n++;
+    if (n === 3) return true;
+    if (n < Math.min(2, want.length)) return false;
+    const last = words[i + n - 1]; return /^\s*(?:[,;:()–—]|[.!?]*\s*$)/u.test(s.slice(last.index + last[0].length));
+  });
+};
+export const oldApprovalNote = ({ text, hours }) => `Composer Plus → Assistant: your last answer says that approvals still wait ("onay daha bekliyor" or "onay bekliyor"), and the oldest approval that waits for the user (${JSON.stringify(text)}) has waited ${hours} hours. Put this approval into your next \`onay\` block, or ask the user in one line whether it is still needed and remove the item with todo_list_remove when it is not.`;
+/** The oldest approval that waits for the user when it is older than OLD_APPROVAL_MS at `at`, as `{text, hours}`; else
+ * undefined. Two kinds: an "Onay: …" to-do of owner user (APPROVAL_ITEM; its age starts at `created`) and a to-do of owner
+ * agent whose `waiting.reason` names an approval (APPROVAL_REASON; its age starts at `waiting.since`). */
 const oldApproval = (items, at) => {
   let oldest;
-  for (const i of items) if (i?.owner === 'user' && APPROVAL_ITEM.test(String(i.text ?? '')) && Number.isSafeInteger(i.created) && (oldest === undefined || i.created < oldest.created)) oldest = i;
-  return oldest !== undefined && at - oldest.created > OLD_APPROVAL_MS ? { text: oldest.text, hours: Math.floor((at - oldest.created) / 3600000) } : undefined;
+  for (const i of items) {
+    // ponytail: the age of an agent item is the time of its FIRST wait (todoList.add keeps `since` when only the reason
+    // changes), so an item that waited for a test and now waits for an approval is aged from the first wait. Upgrade:
+    // a `since` that todoList.add resets when the reason changes (not done: it changes the store).
+    const since = i?.owner === 'user' && APPROVAL_ITEM.test(String(i.text ?? '')) ? i.created
+      : i?.owner === 'agent' && APPROVAL_REASON.test(String(i.waiting?.reason ?? '')) ? i.waiting.since : undefined;
+    if (Number.isSafeInteger(since) && (oldest === undefined || since < oldest.since)) oldest = { text: i.text, since };
+  }
+  return oldest !== undefined && at - oldest.since > OLD_APPROVAL_MS ? { text: oldest.text, hours: Math.floor((at - oldest.since) / 3600000) } : undefined;
 };
 /** Whether `reply` has the line "onay daha bekliyor" outside code and quotes (ownText) and no `onay` block of it names
  * approval `old`: the stems of the first two words of its subject (subjectStems), next to each other and in this order. */
@@ -12950,6 +13151,7 @@ export function installAssistantGuards(ctx, assistant, { todos, now = Date.now }
   const calls = new Map(); // chat id → callId → tool name, of the open turn
   const denials = new Map(); // chat id → [{ name, reason? }] of the open turn's denials that no step was told yet
   const pending = new Map(); // chat id → the branch checks (onayBranches) that still run
+  const limited = new Map(); // chat id → true once the open turn's "subagent limit reached" note went to a step
   const eventsOf = (session) => { try { return session?.snapshotEvents?.() ?? []; } catch { return []; } };
   const fromOf = (session) => (Number.isSafeInteger(session?.inheritedEventCount) && session.inheritedEventCount > 0 ? session.inheritedEventCount : 0);
   // ponytail: the newest 5 notes; a guess note can push out an older note when five answers come before one step.
@@ -13022,7 +13224,7 @@ export function installAssistantGuards(ctx, assistant, { todos, now = Date.now }
       const e = own[i];
       if (gone(e.seq)) continue;
       const content = e.type === 'tool/result' ? e.data?.message?.content : e.type === 'user/message' && [...REPORT_SOURCES, NEWS_SOURCE].includes(e.data?.source?.kind) ? e.data?.content : undefined;
-      const found = Array.isArray(content) ? readyLine(content.filter((b) => b?.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n')) : undefined;
+      const found = Array.isArray(content) ? readyLine(reportText(content)) : undefined;
       if (found !== undefined) return found;
     }
     return undefined;
@@ -13044,6 +13246,7 @@ export function installAssistantGuards(ctx, assistant, { todos, now = Date.now }
   };
   const deployNoted = new Map(); // chat id → seq of the deploy line whose note went out (once per deploy message)
   const reported = new Set(); // the ids of the agent reports that got the "Not verified" note (the newest 200)
+  const liveNoted = new Set(); // the ids of the agent reports that got the live-copy note (the newest 200)
   ctx.on('session/event', (session, event) => {
     const id = session?.id;
     if (!assistant.isOn() || !isText(id) || id !== assistant.id()) return;
@@ -13055,11 +13258,13 @@ export function installAssistantGuards(ctx, assistant, { todos, now = Date.now }
       return;
     }
     if (!(event?.seq >= fromOf(session))) return; // a fork's copy is not its own (rule 10)
-    if (event.type === 'turn/start') { calls.set(id, new Map()); denials.delete(id); } else if (event.type === 'tool/call') {
+    if (event.type === 'turn/start') { calls.set(id, new Map()); denials.delete(id); limited.delete(id); } else if (event.type === 'tool/call') {
       if (!calls.has(id)) calls.set(id, new Map());
       calls.get(id).set(d?.callId, String(d?.name ?? 'a tool'));
     } else if (event.type === 'tool/result' && AUTO_DENIED.test(textBlocks(d?.message?.content))) {
       denials.set(id, [...(denials.get(id) ?? []), { name: calls.get(id)?.get(d?.message?.source?.callId ?? d?.message?.toolCallId) ?? 'a tool', reason: d?.error?.reason }]);
+    } else if (event.type === 'tool/result' && LIMIT_RESULT.test(textBlocks(d?.message?.content)) && ['subagent', 'subagent_fork', 'send_message'].includes(calls.get(id)?.get(d?.message?.source?.callId ?? d?.message?.toolCallId)) && !limited.has(id)) {
+      limited.set(id, false); // false: the note waits for the next step
     } else if (event.type === 'assistant/message') {
       const missing = missingQuotes(id, session, event);
       if (missing.length > 0) hold(id, event.seq, quoteNote(missing.map((q) => q.quote)), missing.map((q) => q.fold));
@@ -13082,21 +13287,42 @@ export function installAssistantGuards(ctx, assistant, { todos, now = Date.now }
         pending.set(id, Promise.all([pending.get(id), check]));
       }
     } else if (event.type === 'turn/end') {
-      calls.delete(id); denials.delete(id);
-      const items = approvalItems(session);
-      if (items.length > 0) hold(id, event.seq, approvalItemNote(items));
-      // The turn's final reply (its newest not withdrawn answer with text) and the oldest approval item. Most turns stop
-      // at the cheap test: the turn's newest answer has no "daha bekliyor", so no rollback marker is read.
-      const old = todos?.isOn?.() !== false ? oldApproval(todos?.store?.of?.(id) ?? [], now()) : undefined;
-      if (old !== undefined) {
+      calls.delete(id); denials.delete(id); limited.delete(id);
+      // The text of the turn's final reply (its newest not withdrawn answer with text) when the turn's newest answer has
+      // "bekliyor" ("onay bekliyor", "onay daha bekliyor"), else undefined. Most turns stop at this cheap test, so no
+      // rollback marker is read.
+      const waitingReply = () => {
         const events = eventsOf(session); const from = fromOf(session);
         const start = Math.max(from, events.findLastIndex((e) => e.type === 'turn/start'));
         const answers = events.slice(start).filter((e) => e.type === 'assistant/message' && textBlocks(e.data?.message?.content).trim() !== '');
-        if (answers.length > 0 && textBlocks(answers.at(-1).data.message.content).toLocaleLowerCase('tr').includes('daha bekliyor')) {
-          const gone = withdrawn(events.slice(from)); const last = answers.findLast((e) => !gone(e.seq));
-          if (last !== undefined && holdsOldApproval(textBlocks(last.data.message.content), old)) hold(id, event.seq, oldApprovalNote(old));
-        }
+        if (answers.length === 0 || !textBlocks(answers.at(-1).data.message.content).toLocaleLowerCase('tr').includes('bekliyor')) return undefined;
+        const gone = withdrawn(events.slice(from)); const last = answers.findLast((e) => !gone(e.seq));
+        return last === undefined ? undefined : textBlocks(last.data.message.content);
+      };
+      // Error review of 2026-12-05: the approvals that do not fit in the one block wait in the line "N onay daha
+      // bekliyor: …" (outside code and quotes) of the final reply, with the names on that line or in the list right after
+      // it ("- …", "* …", "1. …"; up to the first other line, at most 10 lines; Damon's replies of 2026-12-04 20:05 and
+      // 23:26 and 2026-12-05 07:31). An item that one of these lines names (namesItem) gets no note (review rounds 1-2).
+      let items = approvalItems(session);
+      if (items.length > 0) {
+        // The line tests read ownText (no code, no quotes); the names come from the reply's own line at the same place
+        // (guessText keeps one line per line), so a name in quotes or `code` counts. Empty lines right after the waiting
+        // line do not end its list (review of the merge, P3-3 and P4-4).
+        const said = String(waitingReply() ?? '').normalize('NFC'); const raw = said.split('\n'); const lines = ownText(said).split('\n'); const named = [];
+        lines.forEach((l, i) => {
+          if (!WAITING_LINE.test(l.toLocaleLowerCase('tr'))) return;
+          named.push(raw[i]);
+          let k = i + 1; while (k < raw.length && raw[k].trim() === '') k++;
+          for (const end = k + 10; k < end && k < lines.length && /^\s*(?:[-*]|\d{1,9}\.)\s/u.test(lines[k]); k++) named.push(raw[k]);
+        });
+        items = items.filter((t) => !named.some((l) => namesItem(l, t)));
       }
+      if (items.length > 0) hold(id, event.seq, approvalItemNote(items));
+      // The oldest approval (an item of the user, or an item of the agent that waits for one) behind the final reply's
+      // "onay (daha) bekliyor" line.
+      const old = todos?.isOn?.() !== false ? oldApproval(todos?.store?.of?.(id) ?? [], now()) : undefined;
+      const reply = old === undefined ? undefined : waitingReply();
+      if (reply !== undefined && holdsOldApproval(reply, old)) hold(id, event.seq, oldApprovalNote(old));
       const deploy = deployFollow(session);
       if (deploy !== undefined && deployNoted.get(id) !== deploy) { deployNoted.set(id, deploy); hold(id, event.seq, DEPLOY_FOLLOW_NOTE); }
     }
@@ -13115,15 +13341,22 @@ export function installAssistantGuards(ctx, assistant, { todos, now = Date.now }
       noted.set(id, told); notes.delete(id);
     }
     if (denials.has(id)) { texts.push(deniedNote(denials.get(id))); denials.delete(id); }
+    if (limited.get(id) === false) { texts.push(LIMIT_NOTE); limited.set(id, true); }
     // An agent's report with a "Not verified" part: one note in the step that reads it (the relay's prefix is its own
     // text block, so the blocks are joined by line breaks).
     const reports = decision.messages.filter((m) => REPORT_SOURCES.includes(m?.source?.kind) && !reported.has(m.id ?? m)
-      && notVerifiedReport((Array.isArray(m.content) ? m.content : []).filter((b) => b?.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('\n')));
+      && notVerifiedReport(reportText(m.content)));
     for (const m of reports) { reported.add(m.id ?? m); if (reported.size > 200) reported.delete(reported.values().next().value); }
-    if (reports.length > 0) texts.push(NOT_VERIFIED_NOTE);
+    if (reports.length > 0) texts.push(notVerifiedNote(reports.map((m) => notVerifiedPart(reportText(m.content)))));
+    // Error review of 2026-12-04 (16:55, 16:58): a report said live-copy-check printed MIXED and Damon replied [quiet]. One
+    // note per such report (own set `liveNoted`: a guard against a second note for the same message).
+    const behind = decision.messages.filter((m) => REPORT_SOURCES.includes(m?.source?.kind) && !liveNoted.has(m.id ?? m)
+      && liveBehind(reportText(m.content)));
+    for (const m of behind) { liveNoted.add(m.id ?? m); if (liveNoted.size > 200) liveNoted.delete(liveNoted.values().next().value); }
+    if (behind.length > 0) texts.push(LIVE_BEHIND_NOTE);
     return texts.length === 0 ? decision : { ...decision, messages: [...decision.messages, ...texts.map(guardMessage)] };
   });
-  ctx.effect?.(() => () => { notes.clear(); noted.clear(); calls.clear(); denials.clear(); reported.clear(); deployNoted.clear(); pending.clear(); }, 'dsh-composer-plus: assistant reply guards');
+  ctx.effect?.(() => () => { notes.clear(); noted.clear(); calls.clear(); denials.clear(); limited.clear(); reported.clear(); liveNoted.clear(); deployNoted.clear(); pending.clear(); }, 'dsh-composer-plus: assistant reply guards');
   installAssistantProgressGuard(ctx, assistant);
 }
 
@@ -13145,6 +13378,8 @@ export const DELEGATED_SCRIPT = "Run no script outside the repository in this ch
 // Error review of 2026-12-02 (2026-12-01 17:50 and 20:09): an agent sent three edit calls in one step; Auto review denied
 // one and the other two ran, so a test file and index.js were left half changed.
 export const DELEGATED_ONE_CHANGE = `Only one write, edit or apply_patch call runs in one step, and this step already has one. Send the next file change in a new step, after the result of the first. When Auto review denied the first change, stop that step and report the denial and its reason to ${ASSISTANT_NAME}.`;
+/** The same rule for a subagent outside the assistant's tree and the delegated chats (while the Assistant is on). */
+export const ONE_CHANGE = DELEGATED_ONE_CHANGE.replace(ASSISTANT_NAME, 'your parent agent');
 const FILE_CHANGE_TOOLS = new Set(['write', 'edit', 'apply_patch', 'str_replace_editor']);
 const fileChange = (name, args) => FILE_CHANGE_TOOLS.has(name) && !(name === 'str_replace_editor' && args?.command === 'view');
 /** True when the step of call `callId` (its tool/call event: turn and step) has an earlier file change call. dsh runs a
@@ -13300,11 +13535,15 @@ export function installDelegatedGuards(ctx, delegated, taskPrompt = () => false,
     const decision = await next();
     if (decision?.kind !== 'allow' && decision?.kind !== 'ask') return decision;
     const name = exec.name; const session = exec.agent?.session; const args = argsOf(exec.arguments);
-    // One file change call per step (error review of 2026-12-02), in a delegated turn and its subagents.
-    if (fileChange(name, args) && isText(exec.callId) && scopeOf(session)?.kind === 'task') {
+    // One file change call per step (error review of 2026-12-02), in a delegated turn and, while the Assistant is on, in
+    // every subagent (error review of 2026-12-05: a subagent of the assistant chat sent six edits in one step, one of an
+    // automation seven). A subagent outside the assistant's tree and the delegated chats gets ONE_CHANGE, which names no
+    // assistant (review round 1, P2).
+    const own = fileChange(name, args) && isText(exec.callId) ? scopeOf(session) : undefined;
+    if (own !== undefined || (fileChange(name, args) && isText(exec.callId) && session?.header?.origin === 'subagent' && assistantId() !== undefined)) {
       let events; try { events = session?.snapshotEvents?.() ?? []; } catch { events = []; }
       const from = Number.isSafeInteger(session?.inheritedEventCount) && session.inheritedEventCount > 0 ? session.inheritedEventCount : 0;
-      if (secondChange(events, from, exec.callId)) return { kind: 'deny', reason: DELEGATED_ONE_CHANGE };
+      if (secondChange(events, from, exec.callId)) return { kind: 'deny', reason: own === undefined ? ONE_CHANGE : DELEGATED_ONE_CHANGE };
     }
     const raws = filesOf(name, args);
     const watched = DELEGATED_MEMORY_TOOLS.includes(name) || name === 'bash' || name === 'pwsh' || (raws.length > 0 && locks.size > 0);
@@ -13657,7 +13896,167 @@ function dismissStore(file) {
 }
 
 /** Assistant to-do list (Host half). `assistant` is the handle of installAssistant. */
-export function installAssistantTodos(ctx, home, assistant, { dir = join(home, 'storages', 'dsh-composer-plus'), now = Date.now, outage } = {}) {
+const DAMON_TODO_MARKER = (itemId) => `[damon-todo:${itemId}]`;
+const damonTodoItemId = (task) => /\[damon-todo:([^\]]+)\]/.exec(task?.description ?? '')?.[1];
+
+/** Walk a linked PDOS task along the state machine to `target` (each step its own operation). */
+function walkPdosTask(store, taskId, target, markerId, mode = target === 'COMPLETED' ? 'complete' : 'cancel') {
+  const completeNext = { IDEA: 'BACKLOG', BACKLOG: 'READY', READY: 'RUNNING', PLANNING: 'READY', WAITING_DEPENDENCY: 'READY', WAITING_RESOURCE: 'READY', BLOCKED: 'READY', RUNNING: 'VERIFYING', PAUSED: 'RUNNING', WAITING_USER: 'RUNNING', WAITING_APPROVAL: 'RUNNING', NEEDS_REVISION: 'READY', FAILED: 'READY', VERIFYING: 'COMPLETED' };
+  const cancelNext = { IDEA: 'BACKLOG', BACKLOG: 'READY', READY: 'CANCELLED', PLANNING: 'CANCELLED', WAITING_DEPENDENCY: 'CANCELLED', WAITING_RESOURCE: 'CANCELLED', RUNNING: 'CANCELLED', PAUSED: 'CANCELLED', WAITING_USER: 'CANCELLED', WAITING_APPROVAL: 'CANCELLED', BLOCKED: 'CANCELLED', VERIFYING: 'NEEDS_REVISION', NEEDS_REVISION: 'CANCELLED', FAILED: 'READY' };
+  const waitNext = { IDEA: 'BACKLOG', BACKLOG: 'READY', READY: 'RUNNING', PLANNING: 'READY', WAITING_DEPENDENCY: 'READY', WAITING_RESOURCE: 'READY', BLOCKED: 'READY', RUNNING: 'WAITING_USER', PAUSED: 'RUNNING', WAITING_APPROVAL: 'RUNNING', WAITING_USER: 'WAITING_USER', NEEDS_REVISION: 'READY', FAILED: 'READY', VERIFYING: 'WAITING_USER' };
+  const next = mode === 'complete' ? completeNext : mode === 'wait' ? waitNext : cancelNext;
+  for (let guard = 0; guard < 8; guard += 1) {
+    const current = store.state.tasks[taskId];
+    if (!current || current.status === target) return;
+    const to = next[current.status];
+    if (to === undefined) return;
+    store.execute({
+      operationId: `damon-todo-step:${markerId}:${to}:${current.updatedAt}`,
+      type: 'task.transition',
+      actor: 'engine',
+      payload: { taskId, to, ...(to === 'RUNNING' ? { evidence: { lease: { generation: 1, expiresAt: Date.now() + 60000 } } } : {}) },
+    });
+  }
+}
+
+/** Rebuilds the sync-owned sections of a linked task's description (marker, decision options,
+ *  waiting line) around whatever else the task says. */
+function damonDescription(description, item, marker) {
+  const kept = [];
+  let inOptions = false;
+  for (const line of String(description ?? '').split('\n')) {
+    if (line === marker) { inOptions = false; continue; }
+    if (line === 'Karar seçenekleri:') { inOptions = true; continue; }
+    if (inOptions && line.startsWith('- ')) continue;
+    inOptions = false;
+    if (line.startsWith('Bekliyor: ')) continue;
+    kept.push(line);
+  }
+  while (kept.length && kept[0] === '') kept.shift();
+  const head = [marker];
+  if (item.options?.length) head.push('Karar seçenekleri:', ...item.options.map((option) => `- ${option}`));
+  if (item.waiting?.reason) head.push(`Bekliyor: ${item.waiting.reason}`);
+  return [...head, ...kept].join('\n').trim();
+}
+
+/** Damon ↔ PDOS sync, Damon → PDOS: an added to-do becomes a PDOS task (once, by operation id);
+ *  a completed removal verifies + completes it, any other removal cancels it. Updates keep
+ *  owner (assignedAgent), waiting (WAITING_USER) and decision options in step. Best-effort:
+ *  a PDOS problem (off, locked, refused) never fails the to-do tool itself. */
+export async function syncDamonTodoToPdos(pdos, event, logger) {
+  try {
+    const store = pdos?.store?.();
+    if (!store || pdos.isOn?.() !== true || !event?.item?.id) return;
+    const marker = DAMON_TODO_MARKER(event.item.id);
+    const findTask = () => Object.values(store.state.tasks).find((t) => typeof t.description === 'string' && t.description.includes(marker));
+    if (event.action === 'add' || event.action === 'update') {
+      let task = findTask();
+      if (!task) {
+        store.execute({
+          operationId: `damon-todo:${event.item.id}`,
+          type: 'task.create',
+          actor: 'engine',
+          payload: {
+            title: String(event.item.text).slice(0, 300),
+            description: damonDescription('', event.item, marker),
+            assignedAgent: event.item.owner === 'agent' ? 'assistant' : null,
+            ...(typeof event.chatId === 'string' && event.chatId.startsWith('ses') ? { sessionIds: [event.chatId] } : {}),
+          },
+        });
+        return;
+      }
+      if (event.action === 'add') return;
+      const desiredAgent = event.item.owner === 'agent' ? 'assistant' : null;
+      if ((task.assignedAgent ?? null) !== desiredAgent) {
+        store.execute({ operationId: `damon-todo-owner:${event.item.id}:${desiredAgent ?? 'user'}`, type: 'task.update', actor: 'engine', payload: { taskId: task.id, patch: { assignedAgent: desiredAgent } } });
+        task = store.state.tasks[task.id];
+      }
+      if (event.item.waiting?.reason) {
+        if (task.status !== 'WAITING_USER') walkPdosTask(store, task.id, 'WAITING_USER', event.item.id, 'wait');
+      } else if (task.status === 'WAITING_USER') {
+        walkPdosTask(store, task.id, 'RUNNING', event.item.id, 'complete');
+      }
+      task = store.state.tasks[task.id];
+      const rebuilt = damonDescription(task.description ?? '', event.item, marker);
+      if (rebuilt !== task.description) {
+        store.execute({ operationId: `damon-todo-desc:${event.item.id}:${task.updatedAt}`, type: 'task.update', actor: 'engine', payload: { taskId: task.id, patch: { description: rebuilt } } });
+      }
+      return;
+    }
+    if (event.action !== 'remove') return;
+    const task = findTask();
+    if (!task || ['COMPLETED', 'CANCELLED', 'ARCHIVED'].includes(task.status)) return;
+    if (/completed|tamamland|bitti/i.test(event.reason ?? '')) {
+      // Verification is only recorded on a running/verifying task: walk there first.
+      walkPdosTask(store, task.id, 'VERIFYING', event.item.id, 'complete');
+      store.execute({
+        operationId: `damon-todo-done:${event.item.id}`,
+        type: 'task.verify',
+        actor: 'engine',
+        payload: { taskId: task.id, verification: { result: 'PASS', checks: [{ name: 'Damon yapılacak maddesi tamamlandı', result: 'PASS' }] } },
+      });
+      walkPdosTask(store, task.id, 'COMPLETED', event.item.id, 'complete');
+    } else {
+      walkPdosTask(store, task.id, 'CANCELLED', event.item.id);
+    }
+  } catch (error) {
+    logger?.warn?.(`dsh-composer-plus: Damon todo → PDOS sync failed: ${String(error?.message ?? error).slice(0, 300)}`);
+  }
+}
+
+/** PDOS → Damon: a manually created PDOS task appears on the Damon list; the link marker is
+ *  written back into the task description so completion can find the item again. */
+export async function syncPdosTaskToDamon(todos, chatId, task, pdos, logger) {
+  try {
+    if (!todos || !chatId || !task?.id) return;
+    const item = await todos.syncAdd(chatId, String(task.title), 'agent');
+    if (!item?.id) return;
+    const store = pdos?.store?.();
+    const marker = DAMON_TODO_MARKER(item.id);
+    const current = store?.state?.tasks?.[task.id];
+    if (store && current && !(typeof current.description === 'string' && current.description.includes(marker))) {
+      store.execute({
+        operationId: `pdos-task-todo:${task.id}`,
+        type: 'task.update',
+        actor: 'engine',
+        payload: { taskId: task.id, patch: { description: `${current.description ?? ''}\n${marker}`.trim() } },
+      });
+    }
+  } catch (error) {
+    logger?.warn?.(`dsh-composer-plus: PDOS task → Damon sync failed: ${String(error?.message ?? error).slice(0, 300)}`);
+  }
+}
+
+/** PDOS → Damon: a completed PDOS task leaves the Damon list. */
+export async function syncPdosCompletedToDamon(todos, chatId, task, logger) {
+  try {
+    const itemId = damonTodoItemId(task);
+    if (!todos || !chatId || !itemId) return;
+    await todos.syncRemove(chatId, itemId);
+  } catch (error) {
+    logger?.warn?.(`dsh-composer-plus: PDOS completion → Damon sync failed: ${String(error?.message ?? error).slice(0, 300)}`);
+  }
+}
+
+/** PDOS → Damon: waiting and ownership follow the task (WAITING_USER marks the item waiting,
+ *  an assignedAgent flips its owner); a task with no linked item joins the list like a create. */
+export async function syncPdosTaskUpdatedToDamon(todos, chatId, task, pdos, logger) {
+  try {
+    if (!todos || !chatId || !task?.id) return;
+    if (['COMPLETED', 'CANCELLED', 'ARCHIVED'].includes(task.status)) return;
+    if (!damonTodoItemId(task)) {
+      await syncPdosTaskToDamon(todos, chatId, task, pdos, logger);
+      return;
+    }
+    const owner = task.status === 'WAITING_USER' ? 'agent' : task.assignedAgent ? 'agent' : 'user';
+    const waiting = task.status === 'WAITING_USER' ? (task.lastTransition?.reason || 'PDOS görevi sizden yanıt bekliyor') : '';
+    await todos.syncAdd(chatId, String(task.title), owner, waiting);
+  } catch (error) {
+    logger?.warn?.(`dsh-composer-plus: PDOS update → Damon sync failed: ${String(error?.message ?? error).slice(0, 300)}`);
+  }
+}
+
+export function installAssistantTodos(ctx, home, assistant, { dir = join(home, 'storages', 'dsh-composer-plus'), now = Date.now, outage, onTodoChange } = {}) {
   const sw = mobileSwitch(join(dir, 'assistant-todos-switch.json'), true);
   const store = todoStore(join(dir, 'assistant-todos.json'));
   const summaries = summaryStore(join(dir, 'assistant-summary.json'));
@@ -13727,6 +14126,11 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
         };
         keepShown(id); // the context keeps the list without this change (todoShown)
         const { list, item, added } = await store.change(id, (current) => decision(todoList.add(current, { text: args?.text, owner: args?.owner ?? undefined, waiting: args?.waiting ?? undefined, options: args?.options ?? undefined })));
+        if (added) {
+          try { await onTodoChange?.({ action: 'add', chatId: id, item }); } catch { /* sync never fails the tool */ }
+        } else {
+          try { await onTodoChange?.({ action: 'update', chatId: id, item }); } catch { /* sync never fails the tool */ }
+        }
         return `${added ? 'Added' : 'Already on the list:'} ${item.id} (owner ${item.owner}${item.waiting === undefined ? '' : ', waiting for the user'}${item.options === undefined ? '' : `, ${item.options.length} options`}): ${JSON.stringify(item.text)}${todoNotes(list, item, added)}`;
       },
     },
@@ -13751,6 +14155,7 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
         keepShown(id);
         const { item } = await store.change(id, (list) => todoList.remove(list, String(args?.id ?? '').trim()));
         if (item === undefined) throw refused(`No item has the id ${JSON.stringify(String(args?.id ?? ''))}. The list in the runtime context is from the start of this turn; the results of your todo_list_add and todo_list_remove calls in this turn show your changes.`, 404);
+        try { await onTodoChange?.({ action: 'remove', chatId: id, item, reason }); } catch { /* sync never fails the tool */ }
         return `Removed ${item.id} (${reason}): ${JSON.stringify(item.text)}`;
       },
     },
@@ -14023,7 +14428,7 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
       if (busy !== undefined) { tasks.unshift({ ...row, started: turnOf(log, row.started), state: busy }); continue; }
       // Issue #5: the bot keeps a task whose turn dsh's quit or an AIProxy outage stopped (and one whose chat is gone), so
       // the chat's next turn end is still news. The chat does not run: failed when its last turn ended with an error (an
-      // AIProxy outage, 429, 500, 503 or 504), else stopped, with the time of its last turn (its live log; else its saved
+      // AIProxy outage, 429, 500, 503, 504 or 409), else stopped, with the time of its last turn (its live log; else its saved
       // log, read once until its next turn; else dsh's list time, its last prompt), and gone the next day.
       const item = listed.find((s) => s?.sessionId === id);
       const timesOf = (events) => ({ last: events.at(-1)?.time, turn: events.findLast((e) => e?.type === 'turn/start')?.time,
@@ -14161,11 +14566,26 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
         const { item } = await store.change(sessionId, (list) => todoList.remove(list, id));
         shown.delete(sessionId); // the user's change: the assistant sees the current list at its next step
         if (item === undefined) return json({ error: 'not found', ...view(sessionId) }, 404);
+        try { await onTodoChange?.({ action: 'remove', chatId: sessionId, item, reason: 'removed by user' }); } catch { /* sync never fails the route */ }
         return json(view(sessionId));
       } catch (error) { return json({ error: String(error?.message ?? error), ...view(sessionId) }, Number.isInteger(error?.status) ? error.status : 500); }
     },
   });
-  return { ready, store, tools, isOn: () => on, onSwitch: (fn) => { switched.add(fn); } };
+  return {
+    ready,
+    store,
+    tools,
+    isOn: () => on,
+    onSwitch: (fn) => { switched.add(fn); },
+    // Programmatic list writes for the PDOS sync (no onTodoChange: syncs never echo back).
+    syncAdd: async (chatId, text, owner, waiting) => {
+      const { item } = await store.change(chatId, (list) => todoList.add(list, { text, owner, ...(waiting !== undefined ? { waiting } : {}) }));
+      return item;
+    },
+    syncRemove: async (chatId, itemId) => {
+      await store.change(chatId, (list) => todoList.remove(list, itemId));
+    },
+  };
 }
 
 /* Morning summary (a setting of Assistant status panel, off by default): one dsh automation task, made through dsh's own

@@ -4,10 +4,10 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync, lstatSync, openSync, closeSync, constants } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync, lstatSync, openSync, closeSync, constants } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { apply, ROLLBACK_PATH, ROLLBACK_SOURCE, REWIND_SOURCE, SNAPSHOT_MAX, rollbackMarker, rollbackPlan, rollbackSpans, redoTarget, snapshotStore, writeBack } from '../index.js';
+import { dirname, join } from 'node:path';
+import { apply, ROLLBACK_PATH, ROLLBACK_SOURCE, REWIND_SOURCE, SNAPSHOT_MAX, STORE_MAX_AGE_MS, rollbackMarker, rollbackPlan, rollbackSpans, redoTarget, snapshotStore, startupCleanup, writeBack } from '../index.js';
 
 const subprocess = {
   resolveExecutable: async () => execFileSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).trim(),
@@ -418,6 +418,139 @@ try {
     // dsh-rewind-plugin loaded: it owns rollback; the route says so and no snapshot is taken.
     commands = { find: (a, name) => (name === 'rewind-plugin' ? {} : undefined) };
     assert.equal((await call({ sessionId: 'chat-a' }, 'GET')).json.rewind, true);
+  }
+
+  // 5. Start-up cleanup: a host file goes only when its process is gone (ESRCH); a store goes when its newest write is older
+  // than 14 days and its chat is not open (nor the assistant chat); symlinks and anything outside the two folders stay; while
+  // another dsh runs on the home, no store goes; an error is logged and does not stop the load.
+  {
+    const DAY = 24 * 3600000;
+    assert.equal(STORE_MAX_AGE_MS, 14 * DAY);
+    const tick = (ms = 10) => new Promise((r) => setTimeout(r, ms));
+    const until = async (fn, what) => { const end = Date.now() + 10000; while (!fn()) { if (Date.now() > end) throw new Error(`timed out: ${what}`); await tick(); } };
+    /** Set the times of `path` and of everything below it to `days` ago (children first: a new entry changes its folder). */
+    const age = (path, days) => {
+      if (lstatSync(path).isSymbolicLink()) return;
+      if (lstatSync(path).isDirectory()) for (const n of readdirSync(path)) age(join(path, n), days);
+      const t = new Date(Date.now() - days * DAY); utimesSync(path, t, t);
+    };
+    const storeAt = (dir, name, days) => {
+      const p = join(dir, name); mkdirSync(join(p, 'refs', 's'), { recursive: true });
+      writeFileSync(join(p, 'HEAD'), 'ref: refs/heads/main\n'); writeFileSync(join(p, 'refs', 's', '1'), 'x\n'); age(p, days); return p;
+    };
+    const runningOf = (home) => join(home, 'storages', 'dsh-composer-plus', 'running');
+    const hostAt = (home, pid) => { const p = join(runningOf(home), `host-${pid}.json`); mkdirSync(dirname(p), { recursive: true }); writeFileSync(p, JSON.stringify({ pid })); return p; };
+    const rollbackOf = (home) => join(home, 'cache', 'composer-plus', 'rollback');
+    const dead = 2 ** 22 + 4321; // above every pid limit: ESRCH
+
+    // Host files: dead → removed; this process, a live child and pid 1 (EPERM for a user, alive for root) → kept; a symlink
+    // with a dead pid name and its outside target → kept. The live host files are other dsh processes: no store goes.
+    {
+      const home = join(root, 'cleanup-hosts');
+      const sleeper = spawn('sleep', ['30']);
+      const files = { own: hostAt(home, process.pid), dead: hostAt(home, dead), live: hostAt(home, sleeper.pid), init: hostAt(home, 1) };
+      const outside = join(root, 'cleanup-outside.json'); writeFileSync(outside, 'keep');
+      symlinkSync(outside, join(runningOf(home), `host-${dead + 1}.json`));
+      writeFileSync(join(runningOf(home), 'note.txt'), 'x');
+      const old = storeAt(rollbackOf(home), 'chat-old.git', 15);
+      const logs = [];
+      const run = () => startupCleanup({ home, store: snapshotStore({ subprocess, dir: rollbackOf(home) }), open: async () => [], log: (t) => logs.push(t) });
+      await run();
+      assert.equal(existsSync(files.dead), false, 'a dead pid file is removed');
+      for (const k of ['own', 'live', 'init']) assert.ok(existsSync(files[k]), `the ${k} pid file stays`);
+      assert.ok(lstatSync(join(runningOf(home), `host-${dead + 1}.json`)).isSymbolicLink(), 'a symlink stays');
+      assert.equal(readFileSync(outside, 'utf8'), 'keep');
+      assert.ok(existsSync(join(runningOf(home), 'note.txt')));
+      assert.ok(existsSync(old), 'another dsh runs on this home: no store goes');
+      assert.ok(logs.some((t) => /another dsh/.test(t)), logs.join('\n'));
+      sleeper.kill(); await new Promise((r) => sleeper.once('exit', r));
+      await run();
+      assert.equal(existsSync(files.live), false, 'its process ended: removed at the next start');
+      assert.ok(existsSync(files.own) && existsSync(files.init));
+    }
+
+    // Stores: 15 days → removed; 13 days, one new file, open chat, assistant chat → kept; a symlink to an outside store, a
+    // file and a restore scratch folder → kept. An open() that fails keeps every store and logs the error.
+    {
+      const home = join(root, 'cleanup-stores'); const dir = rollbackOf(home);
+      const s = { old: storeAt(dir, 'chat-old.git', 15), recent: storeAt(dir, 'chat-recent.git', 13), open: storeAt(dir, 'chat-open.git', 15),
+        assistant: storeAt(dir, 'chat-assistant.git', 15), mixed: storeAt(dir, 'chat-mixed.git', 15) };
+      writeFileSync(join(s.mixed, 'refs', 's', '2'), 'new\n'); age(s.mixed, 15);
+      const now = new Date(); utimesSync(join(s.mixed, 'refs', 's', '2'), now, now); // only one file deep inside is new
+      const outsideStore = join(root, 'cleanup-outside.git'); mkdirSync(outsideStore); writeFileSync(join(outsideStore, 'HEAD'), 'x'); age(outsideStore, 30);
+      symlinkSync(outsideStore, join(dir, 'chat-link.git'));
+      writeFileSync(join(dir, 'notes.git'), 'a file, not a store'); age(join(dir, 'notes.git'), 30);
+      mkdirSync(join(dir, 'restore-abc')); age(join(dir, 'restore-abc'), 30);
+      const logs = [];
+      await startupCleanup({ home, store: snapshotStore({ subprocess, dir }), open: async () => ['chat-open', 'chat-assistant'], log: (t) => logs.push(t) });
+      assert.equal(existsSync(s.old), false, 'a store unused for 15 days is removed');
+      assert.deepEqual(readdirSync(dir).filter((n) => n.includes('.sweep-')), [], 'no renamed folder stays');
+      for (const k of ['recent', 'open', 'assistant', 'mixed']) assert.ok(existsSync(s[k]), `the ${k} store stays`);
+      assert.ok(lstatSync(join(dir, 'chat-link.git')).isSymbolicLink() && existsSync(join(outsideStore, 'HEAD')), 'a symlink and its outside target stay');
+      assert.ok(existsSync(join(dir, 'notes.git')) && existsSync(join(dir, 'restore-abc')));
+      assert.deepEqual(logs, ['start-up cleanup removed 0 dead host files and 1 old Turn rollback stores']);
+      const unknown = storeAt(dir, 'chat-unknown.git', 15);
+      const failed = [];
+      await startupCleanup({ home, store: snapshotStore({ subprocess, dir }), open: async () => { throw new Error('agents broke'); }, log: (t) => failed.push(t) });
+      assert.ok(existsSync(unknown) && existsSync(s.open), 'open chats unknown: no store goes');
+      assert.ok(failed.some((t) => /agents broke/.test(t)), failed.join('\n'));
+    }
+
+    // A symlinked running or rollback folder: nothing below it goes. A new home (no folders): nothing to log.
+    {
+      const home = join(root, 'cleanup-links');
+      const realRollback = join(root, 'cleanup-real-rollback'); const kept = storeAt(realRollback, 'chat-x.git', 30);
+      mkdirSync(join(home, 'cache', 'composer-plus'), { recursive: true }); symlinkSync(realRollback, rollbackOf(home));
+      const realRunning = join(root, 'cleanup-real-running'); mkdirSync(realRunning);
+      const deadOut = join(realRunning, `host-${dead}.json`); writeFileSync(deadOut, '{}');
+      mkdirSync(dirname(runningOf(home)), { recursive: true }); symlinkSync(realRunning, runningOf(home));
+      await startupCleanup({ home, store: snapshotStore({ subprocess, dir: rollbackOf(home) }), open: async () => [], log: () => {} });
+      assert.ok(existsSync(kept) && existsSync(deadOut), 'a symlinked folder: nothing below it goes');
+      const quiet = [];
+      await startupCleanup({ home: join(root, 'cleanup-new'), store: snapshotStore({ subprocess, dir: rollbackOf(join(root, 'cleanup-new')) }), open: async () => [], log: (t) => quiet.push(t) });
+      assert.deepEqual(quiet, []);
+    }
+
+    // apply(): the cleanup waits for dsh's ready signal and runs in the background. A failing agents service is logged, the
+    // load ends and the host file still goes; with the service, the open chat's and the assistant chat's stores stay.
+    {
+      const home = join(root, 'cleanup-apply'); process.env.DSH_HOME = home;
+      const s = { old: storeAt(rollbackOf(home), 'chat-old.git', 15), open: storeAt(rollbackOf(home), 'chat-open.git', 15), assistant: storeAt(rollbackOf(home), 'chat-assistant.git', 15) };
+      const host = hostAt(home, dead);
+      writeFileSync(join(home, 'storages', 'dsh-composer-plus', 'assistant.json'), JSON.stringify({ sessionId: 'chat-assistant' }));
+      const warnings = [];
+      const boot = (agents) => {
+        let ready; const routes = new Map();
+        apply({ on() {}, effect: (f, name) => (name === 'dsh-composer-plus: start-up cleanup' ? f() : undefined), logger: { warn: (t) => warnings.push(t) },
+          get: (n) => { if (n === 'agents' && agents === undefined) throw new Error('agents broke'); return n === 'appReady' ? { onReady: (fn) => { ready = fn; return () => {}; } } : n === 'agents' ? agents : undefined; },
+          connection: { fetch: { register: (r) => routes.set(r.path, r) } }, subprocess, sessionQuery: {}, sessionController: {} });
+        return { routes, ready: () => ready() };
+      };
+      const broken = boot(undefined); // the agents service throws: the open chats are unknown
+      assert.ok(broken.routes.has(ROLLBACK_PATH), 'apply() ended');
+      await tick(50);
+      assert.ok(existsSync(host), 'nothing before dsh is ready');
+      broken.ready();
+      await until(() => warnings.some((t) => /start-up cleanup removed 1 dead host files/.test(t)), 'the first cleanup');
+      assert.equal(existsSync(host), false);
+      assert.ok(warnings.some((t) => /start-up cleanup: Turn rollback stores: the open chats are unknown/.test(t)), warnings.join('\n'));
+      for (const k of Object.keys(s)) assert.ok(existsSync(s[k]), `open chats unknown: the ${k} store stays`);
+      warnings.length = 0;
+      // A chat that Resume after restart continues: resume.json lists it at the load; its wake() empties the file before
+      // the sweep, and the chat is not live yet. Its store stays.
+      s.resumed = storeAt(rollbackOf(home), 'chat-resumed.git', 15);
+      const resumeFile = join(home, 'storages', 'dsh-composer-plus', 'resume.json');
+      writeFileSync(resumeFile, JSON.stringify({ on: true, sessions: [{ id: 'chat-resumed', at: 1 }] }));
+      const second = boot({ list: () => [{ id: 'chat-open' }] });
+      await tick(50);
+      writeFileSync(resumeFile, JSON.stringify({ on: true, sessions: [] }));
+      second.ready();
+      await until(() => warnings.some((t) => /start-up cleanup removed/.test(t)), 'the second cleanup');
+      assert.deepEqual(warnings.filter((t) => /start-up cleanup|agents broke/.test(t)), ['dsh-composer-plus: start-up cleanup removed 0 dead host files and 1 old Turn rollback stores']);
+      assert.equal(existsSync(s.old), false);
+      assert.ok(existsSync(s.open) && existsSync(s.assistant), 'the open chat\'s and the assistant chat\'s stores stay');
+      assert.ok(existsSync(s.resumed), 'the store of a chat that Resume after restart continues stays');
+    }
   }
   console.log('turn-rollback: ok');
 } finally { rmSync(root, { recursive: true, force: true }); }
