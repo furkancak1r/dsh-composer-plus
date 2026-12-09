@@ -222,17 +222,17 @@ try {
     const execHome = join(root, 'exec-home');
     const execRoot = join(execHome, 'work');
     mkdirSync(execRoot, { recursive: true });
-    const created = [];
+    const created = []; const attempts = []; let failCreate = false;
     const prompts = [];
     const archived = [];
     let failPrompt = false;
     const execCtx = fakeCtx();
     execCtx.ctx.sessionController = {
-      create: async (opts) => { created.push(opts); return { sessionId: 'ses_started1' }; },
+      create: async (opts) => { attempts.push(opts); if (failCreate) throw new Error('no workspace'); created.push(opts); return { sessionId: 'ses_started1' }; },
       prompt: async (args) => { prompts.push(args); if (failPrompt) throw new Error('no model'); },
     };
     execCtx.ctx.get = (name) => (name === 'workspaceRegistry' ? { list: () => [{ id: 'ws1', path: execRoot }], archiveSession: async (id) => { archived.push(id); } } : undefined);
-    installPdos(execCtx.ctx, execHome);
+    const execPdos = installPdos(execCtx.ctx, execHome);
     const execRoutes = execCtx.routes;
     assert.equal((await call(execRoutes, PDOS_ENGINE_PATH, { body: { action: 'taskStart', operationId: 'start-x', taskId: 'tsk_missing' } })).status, 409, 'taskStart is refused while off');
     await call(execRoutes, PDOS_PATH, { body: { on: true } });
@@ -263,6 +263,51 @@ try {
     assert.equal(secondDetail.task.status, 'PAUSED', 'a prompt failure pauses the task');
     assert.equal(secondDetail.executions[0].endedAt !== undefined, true, 'the failed execution is ended');
     assert.ok(archived.includes('ses_started1'), 'the failed chat is archived');
+    // Executor v2: the tick starts READY tasks by itself (the planTick guards), backs off after a
+    // failed auto-start, and settles expired leases through the recovery table.
+    const tick = execPdos.executorTick;
+    failPrompt = false;
+    const mkReady = async (op, title) => {
+      const id = (await call(execRoutes, PDOS_TASKS_PATH, { body: { operationId: op, type: 'task.create', payload: { title, projectId: proj.projectId } } })).body.result.taskId;
+      await call(execRoutes, PDOS_TASKS_PATH, { body: { operationId: `${op}-r`, type: 'task.transition', payload: { taskId: id, to: 'READY' } } });
+      return id;
+    };
+    const autoTask = await mkReady('exec-task-auto', 'Otomatik iş');
+    await tick();
+    const autoDetail = (await call(execRoutes, PDOS_TASK_PATH, { query: `?id=${autoTask}` })).body;
+    assert.equal(autoDetail.task.status, 'RUNNING', 'the tick started the ready task');
+    assert.equal(autoDetail.executions.length, 1, 'the tick recorded its execution');
+    assert.equal((await call(execRoutes, PDOS_TASK_PATH, { query: `?id=${lowTask}` })).body.task.status, 'READY', 'autonomy below 3: the tick does not start it');
+    // Both slots busy (startable + autoTask): another ready task waits.
+    const slotted = await mkReady('exec-task-slot', 'Slota takılan iş');
+    const attemptsBefore = attempts.length;
+    await tick();
+    assert.equal(attempts.length, attemptsBefore, 'no free slot: the tick starts nothing');
+    assert.equal((await call(execRoutes, PDOS_TASK_PATH, { query: `?id=${slotted}` })).body.task.status, 'READY');
+    // A failed auto-start backs off instead of creating a chat every tick.
+    await call(execRoutes, PDOS_TASKS_PATH, { body: { operationId: 'exec-task-auto-pause', type: 'task.transition', payload: { taskId: autoTask, to: 'PAUSED' } } });
+    failCreate = true;
+    await tick();
+    assert.equal(attempts.length, attemptsBefore + 1, 'the tick tried the freed slot once');
+    await tick();
+    assert.equal(attempts.length, attemptsBefore + 1, 'backoff: the next tick does not retry it yet');
+    failCreate = false;
+    // Recovery: an expired lease on a dead session is settled (retry path); the manual board
+    // start still works right away; on a live session the lease reattaches with a new generation.
+    const expire = (taskId, sessionId) => execPdos.store().appendEvent({ type: 'execution.started', actor: 'engine', payload: { execution: { id: execPdos.store().ids('execution'), taskId, root: execRoot, workerId: 'pdos-executor', attempt: 99, lease: { ownerId: 'pdos-executor', generation: 99, expiresAt: 1 }, startedAt: 1, sessionId } } });
+    expire(startable, 'ses_started1');
+    await tick();
+    assert.equal((await call(execRoutes, PDOS_TASK_PATH, { query: `?id=${startable}` })).body.task.status, 'NEEDS_REVISION', 'an expired lease on a dead session: the retry settle');
+    assert.equal(attempts.length, attemptsBefore + 1, 'the backed-off task was not retried by that tick either');
+    const manual = await call(execRoutes, PDOS_ENGINE_PATH, { body: { action: 'taskStart', operationId: 'start-manual-again', taskId: slotted } });
+    assert.equal(manual.status, 200, 'the board start bypasses the auto-start backoff');
+    expire(slotted, 'ses_started1');
+    execCtx.ctx.get = (name) => (name === 'workspaceRegistry' ? { list: () => [{ id: 'ws1', path: execRoot }], archiveSession: async (id) => { archived.push(id); } } : name === 'agents' ? { get: (id) => (id === 'ses_started1' ? { status: 'running' } : undefined) } : undefined);
+    await tick();
+    const reattached = (await call(execRoutes, PDOS_TASK_PATH, { query: `?id=${slotted}` })).body;
+    assert.equal(reattached.task.status, 'RUNNING', 'a live session reattaches instead of settling');
+    assert.equal(reattached.executions.at(-1).lease.generation, 100, 'the lease generation grew');
+    assert.equal(reattached.executions.at(-2).endedAt !== undefined, true, 'the expired execution was ended');
     execCtx.effects.forEach((off) => off?.());
   }
 

@@ -12,7 +12,8 @@ import { switchStore } from '../store/switch-store.mjs';
 import { pdosDir } from '../store/paths.mjs';
 import { CommandError } from '../engine/commands.mjs';
 import { takeLease } from '../engine/leases.mjs';
-import { latestExecution } from '../engine/reconciler.mjs';
+import { latestExecution, planTick } from '../engine/reconciler.mjs';
+import { decideRecovery } from '../engine/recovery.mjs';
 import { patternSignature } from '../domain/records.mjs';
 import { isId } from '../domain/ids.mjs';
 import { PdosStore } from '../store/pdos-store.mjs';
@@ -26,6 +27,7 @@ const TASK_PAGE = 200;
 const EVENT_PAGE = 500;
 const IMPORT_BATCH = 25;
 const BOARD_IMPORT_MS = 30000;
+const EXECUTOR_TICK_MS = 30000; // the reconciler tick cadence (the OpenCode adapter uses the same)
 
 const json = (value, status = 200) => new Response(JSON.stringify(value), {
   status,
@@ -142,9 +144,9 @@ export function installPdos(ctx, home, dir = join(home, 'storages', 'dsh-compose
     return made;
   };
 
-  // Executor v1 (user-initiated only, no timer): start a READY task in a new chat through
-  // the host sessionController. The session is linked and the execution recorded before the
-  // prompt goes out, so a crash in between recovers onto the same chat instead of a second one.
+  // Executor start: start a READY task in a new chat through the host sessionController (the
+  // board button, and the executor tick below). The session is linked and the execution recorded
+  // before the prompt goes out, so a crash in between recovers onto the same chat instead of a second one.
   const executorPrompt = (task) => {
     const lines = [`PDOS görevi: ${task.title}`];
     if (task.description) lines.push('', task.description);
@@ -243,11 +245,70 @@ export function installPdos(ctx, home, dir = join(home, 'storages', 'dsh-compose
     return { status: 200, body: { ok: true, rev: store.state.rev, result: { taskId: task.id, sessionId, executionId, lease } } };
   };
 
+  // Executor tick: the reconciler decides, this adapter acts (the OpenCode adapter's pattern).
+  // Recovery settles expired leases through the recovery table (liveness facts only,
+  // conservative); starts go through the same startTask as the board button, so the autonomy
+  // and slot guards are identical. 'verify'/'wait'/'suggest-pattern' actions need the
+  // agent/human: the panel already does them. One run at a time; a failed action never stops
+  // the tick, and a failed auto-start backs off for a while instead of spamming chats.
+  let ticking = false;
+  const autoFailAt = new Map(); // taskId -> the next time an auto-start may retry it
+  const applyTickAction = async (action) => {
+    if (action.action === 'recover') {
+      const execution = store.state.executions?.[action.executionId];
+      if (!execution) return;
+      const agent = execution.sessionId ? ctx.get?.('agents')?.get?.(execution.sessionId) : undefined;
+      const decision = decideRecovery({ leaseExpired: true, facts: { sessionLive: agent?.status === 'running' } });
+      if (decision.action === 'reattach') {
+        const lease = takeLease(execution.lease, 'pdos-executor', Date.now());
+        store.appendEvent({ type: 'execution.ended', actor: 'engine', payload: { executionId: execution.id, reason: 'lease renewed' } });
+        store.appendEvent({ type: 'execution.started', actor: 'engine', payload: { execution: { id: store.ids('execution'), taskId: execution.taskId, root: execution.root, workerId: 'pdos-executor', attempt: (execution.attempt ?? 0) + 1, lease, startedAt: Date.now(), sessionId: execution.sessionId } } });
+      } else if (decision.action === 'verify') {
+        store.execute({ operationId: `pdos-executor-recover:${execution.id}`, type: 'task.transition', actor: 'engine', payload: { taskId: action.taskId, to: 'VERIFYING', reason: decision.reason } });
+      } else if (decision.action === 'unknown') {
+        store.execute({ operationId: `pdos-executor-recover:${execution.id}`, type: 'task.transition', actor: 'engine', payload: { taskId: action.taskId, to: 'WAITING_USER', reason: decision.reason } });
+      } else if (decision.action === 'retry') {
+        store.execute({ operationId: `pdos-executor-recover:${execution.id}`, type: 'task.transition', actor: 'engine', payload: { taskId: action.taskId, to: 'NEEDS_REVISION', reason: decision.reason } });
+      }
+      return;
+    }
+    if (action.action === 'start') {
+      if ((autoFailAt.get(action.taskId) ?? 0) > Date.now()) return;
+      const started = await startTask({ taskId: action.taskId, operationId: `pdos-executor-auto:${action.taskId}:${action.lease?.generation}:${action.lease?.expiresAt}` });
+      if (started.status !== 200) {
+        autoFailAt.set(action.taskId, Date.now() + 300000);
+        ctx.logger?.warn?.(`dsh-composer-plus: PDOS executor auto-start failed for ${action.taskId}: ${started.body?.error ?? started.status}`);
+      } else {
+        autoFailAt.delete(action.taskId);
+      }
+    }
+    // 'verify', 'wait' and 'suggest-pattern' actions need the agent/human: the panel already does them.
+  };
+  const executorTick = async () => {
+    if (!on || store === null || ticking) return;
+    ticking = true;
+    try {
+      const actions = planTick(store.state, {
+        now: Date.now(),
+        ownerId: 'pdos-executor',
+        autonomyOf: (task) => store.state.projects?.[task.projectId]?.autonomy ?? 2,
+      });
+      for (const action of actions) {
+        try { await applyTickAction(action); } catch (error) { ctx.logger?.warn?.(`dsh-composer-plus: PDOS executor tick action failed (${action.action} ${action.taskId}): ${String(error?.message ?? error).slice(0, 300)}`); }
+      }
+    } catch (error) {
+      ctx.logger?.warn?.(`dsh-composer-plus: PDOS executor tick failed: ${String(error?.message ?? error).slice(0, 300)}`);
+    } finally {
+      ticking = false;
+    }
+  };
+
   const ready = sw.read().then((value) => {
     on = value;
     if (on) {
       openStore();
       importBoard();
+      void executorTick();
     }
   }, () => {});
   let switching = ready;
@@ -259,6 +320,12 @@ export function installPdos(ctx, home, dir = join(home, 'storages', 'dsh-compose
     timer.unref?.();
     return () => clearInterval(timer);
   }, 'dsh-composer-plus: PDOS board import');
+  // Executor tick: while the switch is on, the reconciler's starts and recoveries run by themselves.
+  ctx.effect?.(() => {
+    const timer = setInterval(() => { void executorTick(); }, EXECUTOR_TICK_MS);
+    timer.unref?.();
+    return () => clearInterval(timer);
+  }, 'dsh-composer-plus: PDOS executor');
 
   ctx.connection.fetch.register({
     path: PDOS_PATH, methods: ['GET', 'POST'], requestBody: 'buffered',
@@ -275,6 +342,7 @@ export function installPdos(ctx, home, dir = join(home, 'storages', 'dsh-compose
             if (body.on) {
               openStore();
               importBoard();
+              void executorTick();
             }
           });
           switching = change.catch(() => {});
@@ -438,5 +506,5 @@ export function installPdos(ctx, home, dir = join(home, 'storages', 'dsh-compose
     },
   });
 
-  return { store: () => store, isOn: () => on };
+  return { store: () => store, isOn: () => on, executorTick };
 }
