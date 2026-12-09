@@ -21,8 +21,10 @@ assert.equal(canTransition('VERIFYING', 'COMPLETED').ok, false, 'a completion ne
 assert.equal(canTransition('VERIFYING', 'COMPLETED', { verification: 'PASS' }).ok, true);
 assert.equal(canTransition('VERIFYING', 'COMPLETED', { verification: 'MANUAL', acceptedBy: 'Furkan' }).ok, true);
 assert.equal(canTransition('VERIFYING', 'COMPLETED', { verification: 'MANUAL' }).ok, false, 'a manual close needs a name');
+assert.equal(canTransition('VERIFYING', 'COMPLETED', { verification: 'MANUAL', acceptedBy: '   ' }).ok, false, 'a blank manual acceptance is no name');
 assert.equal(canTransition('READY', 'RUNNING').ok, false, 'running needs a lease');
 assert.equal(canTransition('READY', 'RUNNING', { lease: { generation: 1, expiresAt: 5 } }).ok, true);
+assert.equal(canTransition('READY', 'RUNNING', { lease: { generation: 1, expiresAt: 5 }, now: 10 }).ok, false, 'an expired lease cannot start a run');
 assert.equal(canTransition('RUNNING', 'FAILED').ok, false, 'a failure needs a reason');
 assert.equal(canTransition('RUNNING', 'FAILED', { failureReason: 'the model limit' }).ok, true);
 assert.equal(canTransition('ARCHIVED', 'READY').ok, false);
@@ -43,6 +45,7 @@ assert.deepEqual(unknownDependencies(graph), []);
 assert.deepEqual(unknownDependencies([{ id: 'a', dependsOn: ['ghost'] }]), [{ task: 'a', dependsOn: 'ghost' }]);
 assert.deepEqual(readyTasks(graph).map((t) => t.id), ['b', 'd'], 'only tasks whose dependencies are done');
 assert.deepEqual(dependencyWaves(graph), [['a', 'd'], ['b'], ['c']]);
+assert.throws(() => dependencyWaves([{ id: 'a', dependsOn: ['ghost'] }]), /unknown dependency/, 'a ghost dependency blocks waves instead of being ignored');
 const timed = [
   { id: 'a', estimatedMs: 10, dependsOn: [] },
   { id: 'b', estimatedMs: 5, dependsOn: ['a'] },

@@ -259,7 +259,9 @@ export function normalizeSpec(input, now) {
     id: input.id,
     goalId: input.goalId,
     version: input.version ?? 1,
-    requirements: (input.requirements ?? []).map((r) => ({ id: r.id, ears: r.ears, priority: r.priority ?? 'P2' })),
+    requirements: Array.isArray(input.requirements)
+      ? input.requirements.map((r) => ({ id: r?.id, ears: r?.ears, priority: r?.priority ?? 'P2' }))
+      : input.requirements,
     nonFunctional: input.nonFunctional ?? [],
     risks: input.risks ?? [],
     outOfScope: input.outOfScope ?? [],

@@ -38,14 +38,21 @@ const plainObject = (value) => Boolean(value) && typeof value === 'object' && !A
 export function installPdos(ctx, home, dir = join(home, 'storages', 'dsh-composer-plus')) {
   let store = null;
   let storeProblem = null;
-  try {
-    store = new PdosStore(pdosDir(home));
-    store.open();
-  } catch (error) {
-    storeProblem = String(error?.message ?? error).slice(0, 300);
-    store = null;
-    ctx.logger?.warn?.(`dsh-composer-plus: PDOS store unavailable: ${storeProblem}`);
-  }
+  // Lazy: the store (its directory and writer lock) is only opened once the switch is on,
+  // so a home that never enables PDOS gains no storage and holds no lock.
+  const openStore = () => {
+    if (store !== null) return store;
+    try {
+      store = new PdosStore(pdosDir(home));
+      store.open();
+      storeProblem = null;
+    } catch (error) {
+      storeProblem = String(error?.message ?? error).slice(0, 300);
+      store = null;
+      ctx.logger?.warn?.(`dsh-composer-plus: PDOS store unavailable: ${storeProblem}`);
+    }
+    return store;
+  };
 
   const sw = switchStore(join(dir, 'pdos-switch.json'), false);
   let on = false;
@@ -98,7 +105,10 @@ export function installPdos(ctx, home, dir = join(home, 'storages', 'dsh-compose
 
   const ready = sw.read().then((value) => {
     on = value;
-    if (on) importBoard();
+    if (on) {
+      openStore();
+      importBoard();
+    }
   }, () => {});
   let switching = ready;
 
@@ -122,7 +132,10 @@ export function installPdos(ctx, home, dir = join(home, 'storages', 'dsh-compose
           const change = switching.then(async () => {
             await sw.write(body.on);
             on = body.on;
-            if (body.on) importBoard();
+            if (body.on) {
+              openStore();
+              importBoard();
+            }
           });
           switching = change.catch(() => {});
           await change;
@@ -138,8 +151,9 @@ export function installPdos(ctx, home, dir = join(home, 'storages', 'dsh-compose
     path: PDOS_TASKS_PATH, methods: ['GET', 'POST'], requestBody: 'buffered',
     fetch: async (request) => {
       await ready;
-      if (store === null) return json({ error: 'the PDOS store is unavailable', reason: storeProblem }, 503);
       if (!on) return json({ on: false, error: 'PDOS is off' }, 409);
+      openStore();
+      if (store === null) return json({ error: 'the PDOS store is unavailable', reason: storeProblem }, 503);
       if (request.method === 'GET') {
         const params = new URL(request.url).searchParams;
         const revParam = params.get('rev');
@@ -147,11 +161,14 @@ export function installPdos(ctx, home, dir = join(home, 'storages', 'dsh-compose
         if (rev !== null && Number.isSafeInteger(rev) && rev === store.state.rev) return json({ on: true, rev, same: true });
         const status = params.get('status');
         const before = Number(params.get('before'));
+        const beforeId = params.get('beforeId') ?? '';
         const limitParam = Number(params.get('limit'));
         const limit = Number.isSafeInteger(limitParam) && limitParam > 0 ? Math.min(limitParam, TASK_PAGE) : TASK_PAGE;
-        let tasks = Object.values(store.state.tasks).sort((a, b) => b.updatedAt - a.updatedAt);
+        let tasks = Object.values(store.state.tasks).sort((a, b) => b.updatedAt - a.updatedAt || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0));
         if (typeof status === 'string' && status !== '') tasks = tasks.filter((task) => task.status === status);
-        if (Number.isFinite(before) && before > 0) tasks = tasks.filter((task) => task.updatedAt < before);
+        if (Number.isFinite(before) && before > 0) {
+          tasks = tasks.filter((task) => task.updatedAt < before || (beforeId !== '' && task.updatedAt === before && task.id < beforeId));
+        }
         const page = tasks.slice(0, limit);
         return json({
           on: true,
@@ -160,6 +177,7 @@ export function installPdos(ctx, home, dir = join(home, 'storages', 'dsh-compose
           projects: Object.values(store.state.projects),
           counts: store.state.counters,
           nextBefore: tasks.length > limit ? page[page.length - 1].updatedAt : null,
+          nextBeforeId: tasks.length > limit ? page[page.length - 1].id : null,
         });
       }
       let body;
@@ -191,8 +209,9 @@ export function installPdos(ctx, home, dir = join(home, 'storages', 'dsh-compose
     path: PDOS_TASK_PATH, methods: ['GET'], requestBody: 'buffered',
     fetch: async (request) => {
       await ready;
-      if (store === null) return json({ error: 'the PDOS store is unavailable', reason: storeProblem }, 503);
       if (!on) return json({ on: false, error: 'PDOS is off' }, 409);
+      openStore();
+      if (store === null) return json({ error: 'the PDOS store is unavailable', reason: storeProblem }, 503);
       const id = new URL(request.url).searchParams.get('id');
       if (id === null || !isId('task', id) || !Object.hasOwn(store.state.tasks, id)) return json({ error: 'no such task' }, 404);
       const task = store.state.tasks[id];
@@ -210,6 +229,7 @@ export function installPdos(ctx, home, dir = join(home, 'storages', 'dsh-compose
     path: PDOS_ENGINE_PATH, methods: ['GET'], requestBody: 'buffered',
     fetch: async () => {
       await ready;
+      if (on) openStore();
       return json({
         on,
         available: store !== null,

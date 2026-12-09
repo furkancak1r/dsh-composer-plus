@@ -65,7 +65,7 @@ export function canTransition(from, to, evidence = {}) {
   if (!EDGES[from].includes(to)) return { ok: false, reason: `${from} -> ${to} is not allowed` };
 
   if (to === 'COMPLETED') {
-    const manual = evidence.verification === 'MANUAL' && typeof evidence.acceptedBy === 'string';
+    const manual = evidence.verification === 'MANUAL' && typeof evidence.acceptedBy === 'string' && evidence.acceptedBy.trim() !== '';
     if (evidence.verification !== 'PASS' && !manual) {
       return { ok: false, reason: 'COMPLETED needs a PASS verification or a manual acceptance with a name' };
     }
@@ -74,6 +74,9 @@ export function canTransition(from, to, evidence = {}) {
     const lease = evidence.lease;
     if (!lease || !Number.isInteger(lease.generation) || !Number.isFinite(lease.expiresAt)) {
       return { ok: false, reason: 'RUNNING needs a lease with a generation and an expiry' };
+    }
+    if (Number.isFinite(evidence.now) && lease.expiresAt <= evidence.now) {
+      return { ok: false, reason: 'RUNNING needs an unexpired lease' };
     }
   }
   if (to === 'FAILED' && !evidence.failureReason) {

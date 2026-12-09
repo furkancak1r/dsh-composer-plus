@@ -7,6 +7,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { installPdos, PDOS_PATH, PDOS_TASKS_PATH, PDOS_TASK_PATH, PDOS_ENGINE_PATH } from '../src/pdos/routes/host-routes.mjs';
 
+delete process.env.DSH_PDOS_DIR; // an inherited override must not point the store at a real home
+
 const root = mkdtempSync(join(tmpdir(), 'cp-pdos-routes-'));
 const home = join(root, 'dsh');
 const dir = join(home, 'storages', 'dsh-composer-plus');
@@ -40,6 +42,7 @@ try {
   const fresh = fakeCtx();
   installPdos(fresh.ctx, join(root, 'fresh-home'));
   assert.deepEqual((await call(fresh.routes, PDOS_PATH)).body, { on: false });
+  assert.equal((await call(fresh.routes, PDOS_ENGINE_PATH)).body.available, false, 'the store stays closed while the switch is off');
   await call(fresh.routes, PDOS_PATH, { body: { on: true } });
   const empty = await call(fresh.routes, PDOS_TASKS_PATH);
   assert.equal(empty.status, 200);
@@ -106,9 +109,21 @@ try {
   const firstPage = (await call(routes, PDOS_TASKS_PATH, { query: '?limit=1' })).body;
   assert.equal(firstPage.tasks.length, 1);
   assert.ok(Number.isFinite(firstPage.nextBefore), 'a full page gives the next cursor');
-  const older = (await call(routes, PDOS_TASKS_PATH, { query: `?limit=1&before=${firstPage.nextBefore}` })).body;
+  assert.equal(typeof firstPage.nextBeforeId, 'string', 'the cursor carries the boundary task id');
+  const older = (await call(routes, PDOS_TASKS_PATH, { query: `?limit=1&before=${firstPage.nextBefore}&beforeId=${firstPage.nextBeforeId}` })).body;
   assert.equal(older.tasks.length, 1);
   assert.notEqual(older.tasks[0].id, firstPage.tasks[0].id);
+  // Walking every page with the (timestamp, id) cursor loses and repeats nothing.
+  const seen = [];
+  let cursor = '';
+  for (let guard = 0; guard < 10; guard += 1) {
+    const pageBody = (await call(routes, PDOS_TASKS_PATH, { query: `?limit=1${cursor}` })).body;
+    seen.push(...pageBody.tasks.map((t) => t.id));
+    if (pageBody.nextBefore === null) break;
+    cursor = `&before=${pageBody.nextBefore}&beforeId=${pageBody.nextBeforeId}`;
+  }
+  assert.equal(new Set(seen).size, seen.length, 'pages do not repeat a task');
+  assert.equal(seen.length, 3, 'every task is reached through the cursor');
   const backlog = (await call(routes, PDOS_TASKS_PATH, { query: '?status=BACKLOG' })).body;
   assert.ok(backlog.tasks.every((task) => task.status === 'BACKLOG'));
   assert.equal((await call(routes, PDOS_TASKS_PATH, { query: '?status=READY' })).body.tasks.length, 2, 'the two imported board tasks are READY');

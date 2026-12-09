@@ -11,7 +11,7 @@ globalThis.document = { visibilityState: 'visible', querySelector: () => null, a
 const tick = async () => { for (let i = 0; i < 30; i++) await Promise.resolve(); };
 
 // --- fake Host: the PDOS switch and three tasks, one per Today group ---
-let pdosOn = true;
+let pdosOn = false;
 const tasks = [
   { id: 'tsk_1_aaaaaaaa', title: 'Review the pricing page', status: 'WAITING_APPROVAL', sessionIds: ['ses_1'], acceptance: ['The new plan shows', 'A test covers the old link'], updatedAt: 5 },
   { id: 'tsk_2_aaaaaaaa', title: 'Write the release notes', status: 'READY', sessionIds: [], acceptance: [], updatedAt: 4 },
@@ -20,7 +20,7 @@ const tasks = [
 const posts = [];
 globalThis.fetch = async (url, init) => {
   const u = String(url);
-  if (u.startsWith('/api/composer-plus.pdos-tasks')) return Response.json({ on: true, rev: 2, tasks, projects: [], counts: {} });
+  if (u.startsWith('/api/composer-plus.pdos-tasks')) return pdosOn ? Response.json({ on: true, rev: 2, tasks, projects: [], counts: {} }) : Response.json({ error: 'PDOS is off' }, { status: 409 });
   if (u.startsWith('/api/composer-plus.pdos-task?')) {
     const id = new URLSearchParams(u.split('?')[1]).get('id');
     return Response.json({ task: tasks.find((t) => t.id === id), events: [{ id: 'evt_1_aaaaaaaa', type: 'task.created', ts: 1, payload: { taskId: id } }], executions: [] });
@@ -86,6 +86,14 @@ const todayEl = find(boardTree, 'PdosToday');
 assert.ok(todayEl, 'the Today strip is part of the board page');
 const renderToday = () => todayEl.t(todayEl.p);
 
+// Boot with the switch off (the default): no strip. Enabling it from Settings must turn
+// the feature on in the same session, without a reload.
+assert.equal(renderToday(), null, 'the strip is absent while the switch is off at boot');
+const settings = [...live.values()].find(([o]) => o.id === 'composer-plus');
+await settings[0].inject().setFeature('pdos', true);
+await tick();
+assert.deepEqual(posts, [{ on: true }], 'enabling from off writes only the switch');
+
 // The three groups come from the Host's tasks.
 let tree = renderToday();
 assert.ok(tree, 'the switch is on: Today renders');
@@ -114,10 +122,15 @@ await tick();
 assert.equal(find(renderToday(), 'PdosTaskSheet'), null, 'the sheet is closed');
 
 // Switching the feature off removes the strip, and the client only wrote the switch.
-const settings = [...live.values()].find(([o]) => o.id === 'composer-plus');
 await settings[0].inject().setFeature('pdos', false);
 await tick();
-assert.deepEqual(posts, [{ on: false }], 'the only write is the switch');
+assert.deepEqual(posts, [{ on: true }, { on: false }], 'the only writes are the switch');
 assert.equal(renderToday(), null, 'the strip is gone when the feature is off');
+
+// Switching it back on in the same session brings the strip back (no reload).
+await settings[0].inject().setFeature('pdos', true);
+await tick();
+assert.ok(renderToday(), 'the strip returns when switched back on');
+assert.deepEqual(posts, [{ on: true }, { on: false }, { on: true }], 're-enabling writes only the switch');
 
 console.log('pdos-client: ok');

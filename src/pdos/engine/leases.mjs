@@ -13,7 +13,9 @@ export function leaseValid(lease, now) {
     && Number.isFinite(lease.expiresAt) && lease.expiresAt > now;
 }
 
-/** True when a writer holding `generation` may still write under `lease`. */
-export function fences(lease, generation) {
-  return Boolean(lease) && lease.generation === generation;
+/** True when a writer holding `generation` may still write under `lease` (not expired). */
+export function fences(lease, generation, now = Date.now()) {
+  return Boolean(lease) && lease.generation === generation
+    && Number.isInteger(lease.generation) && lease.generation > 0
+    && Number.isFinite(lease.expiresAt) && lease.expiresAt > now;
 }

@@ -88,6 +88,11 @@ export function readyTasks(tasks, candidateStates = ['READY']) {
  */
 export function dependencyWaves(tasks) {
   const ids = new Set(tasks.map((t) => t.id));
+  for (const t of tasks) {
+    for (const dep of t.dependsOn ?? []) {
+      if (!ids.has(dep)) throw new Error(`unknown dependency ${dep} of ${t.id}`);
+    }
+  }
   const remaining = new Map(tasks.map((t) => [t.id, new Set((t.dependsOn ?? []).filter((d) => ids.has(d)))]));
   const waves = [];
   const placed = new Set();

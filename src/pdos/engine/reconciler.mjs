@@ -10,7 +10,11 @@ export function latestExecution(state, taskId) {
   let latest = null;
   for (const execution of Object.values(state.executions ?? {})) {
     if (execution.taskId !== taskId) continue;
-    if (latest === null || (execution.attempt ?? 0) > (latest.attempt ?? 0)) latest = execution;
+    if (latest === null
+      || (execution.attempt ?? 0) > (latest.attempt ?? 0)
+      || ((execution.attempt ?? 0) === (latest.attempt ?? 0) && (execution.startedAt ?? 0) >= (latest.startedAt ?? 0))) {
+      latest = execution;
+    }
   }
   return latest;
 }
@@ -33,7 +37,9 @@ export function planTick(state, { now, concurrencyLimit = 2, autonomyOf = (task)
   const running = tasks.filter((task) => task.status === 'RUNNING');
   for (const task of running) {
     const execution = latestExecution(state, task.id);
-    if (execution && !leaseValid(execution.lease, now)) {
+    if (!execution) {
+      actions.push({ action: 'recover', taskId: task.id, executionId: null, reason: 'running without an execution record' });
+    } else if (!leaseValid(execution.lease, now)) {
       actions.push({ action: 'recover', taskId: task.id, executionId: execution.id, reason: 'the lease expired' });
     }
   }
@@ -51,7 +57,7 @@ export function planTick(state, { now, concurrencyLimit = 2, autonomyOf = (task)
     if (free <= 0) { actions.push({ action: 'wait', taskId: task.id, reason: 'no free slot' }); continue; }
     const autonomy = autonomyOf(task);
     if (autonomy < AUTONOMY_TO_START) { actions.push({ action: 'wait', taskId: task.id, reason: 'autonomy is below start' }); continue; }
-    actions.push({ action: 'start', taskId: task.id, reason: 'ready', lease: takeLease(undefined, ownerId, now) });
+    actions.push({ action: 'start', taskId: task.id, reason: 'ready', lease: takeLease(latestExecution(state, task.id)?.lease, ownerId, now) });
     free -= 1;
   }
   return actions.slice(0, maxActions);

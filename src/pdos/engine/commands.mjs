@@ -64,6 +64,24 @@ function checkDepends(tasks, taskId, dependsOn) {
   if (cycle) throw new CommandError(`dependency cycle: ${cycle.join(' -> ')}`, 'CYCLE');
 }
 
+function checkRefExists(collection, id, label) {
+  if (id !== null && id !== undefined && !Object.hasOwn(collection ?? {}, id)) {
+    throw new CommandError(`no ${label} ${id}`, 'NOT_FOUND');
+  }
+}
+
+function checkParent(state, taskId, parentId) {
+  if (parentId === null || parentId === undefined) return;
+  checkRefExists(state.tasks, parentId, 'parent task');
+  const seen = new Set([taskId]);
+  let cursor = parentId;
+  while (cursor !== null && cursor !== undefined) {
+    if (seen.has(cursor)) throw new CommandError('a task cannot be its own ancestor', 'CYCLE');
+    seen.add(cursor);
+    cursor = state.tasks[cursor]?.parentId ?? null;
+  }
+}
+
 function validateVerification(verification) {
   if (!verification || typeof verification !== 'object') throw new CommandError('verification is required');
   if (!VERIFICATION_RESULTS.includes(verification.result)) throw new CommandError(`verification.result must be one of ${VERIFICATION_RESULTS.join(', ')}`);
@@ -76,6 +94,9 @@ function validateVerification(verification) {
     if (check.command !== undefined && (typeof check.command !== 'string' || check.command.length > 2000)) throw new CommandError(`check ${i} command is too long`);
     if (check.exitCode !== undefined && !Number.isInteger(check.exitCode)) throw new CommandError(`check ${i} exitCode must be an integer`);
   });
+  if (verification.result === 'PASS' && verification.checks.some((check) => check.result !== 'PASS')) {
+    throw new CommandError('a PASS verification needs every check to pass');
+  }
 }
 
 /** The result a command returned, derived from its first event (for replay after a crash). */
@@ -93,7 +114,7 @@ export function resultOfEvent(event) {
     case 'idea.triaged': return { ideaId: p.ideaId, triage: p.triage };
     case 'memory.put': return { memoryId: p.memory.id };
     case 'memory.removed': return { memoryId: p.memoryId };
-    case 'goal.upsert': return { goalId: p.goal.id };
+    case 'goal.upsert': return { goalId: p.goal.id, revision: p.goal.revision };
     case 'spec.upsert': return { specId: p.spec.id, version: p.spec.version };
     case 'deployment.upsert': return { deploymentId: p.deployment.id };
     default: return null;
@@ -142,6 +163,7 @@ export const COMMANDS = {
     checkTask(task);
     if (task.projectId !== null && !Object.hasOwn(state.projects, task.projectId)) throw new CommandError(`no project ${task.projectId}`, 'NOT_FOUND');
     if (task.parentId !== null && !Object.hasOwn(state.tasks, task.parentId)) throw new CommandError(`no parent task ${task.parentId}`, 'NOT_FOUND');
+    checkRefExists(state.goals, task.goalId, 'goal');
     if (task.dependsOn.length) checkDepends(state.tasks, task.id, task.dependsOn);
     return { events: [{ type: 'task.created', payload: { task } }], result: { taskId: task.id } };
   },
@@ -156,6 +178,9 @@ export const COMMANDS = {
     if (Object.keys(patch).length === 0) throw new CommandError('patch is empty');
     const merged = { ...task, ...patch, updatedAt: now };
     checkTask(merged);
+    if (patch.projectId !== undefined) checkRefExists(state.projects, patch.projectId, 'project');
+    if (patch.goalId !== undefined) checkRefExists(state.goals, patch.goalId, 'goal');
+    if (patch.parentId !== undefined) checkParent(state, task.id, patch.parentId);
     if (patch.dependsOn !== undefined) checkDepends(state.tasks, task.id, patch.dependsOn);
     return { events: [{ type: 'task.updated', payload: { taskId: task.id, patch } }], result: { taskId: task.id } };
   },
@@ -171,7 +196,7 @@ export const COMMANDS = {
       }
     }
     const verification = stored?.result === 'PASS' ? 'PASS' : stored?.result === 'MANUAL' ? 'MANUAL' : evidence.verification;
-    const check = canTransition(task.status, payload.to, { ...evidence, verification });
+    const check = canTransition(task.status, payload.to, { ...evidence, verification, now });
     if (!check.ok) throw new CommandError(check.reason, 'INVALID_TRANSITION');
     const reason = payload.reason ?? evidence.failureReason ?? null;
     const kept = {
@@ -245,6 +270,7 @@ export const COMMANDS = {
       updatedAt: now,
     };
     if (!IDEA_SOURCES.includes(idea.source)) throw new CommandError(`source must be one of ${IDEA_SOURCES.join(', ')}`);
+    checkRefExists(state.projects, idea.projectId, 'project');
     const check = validateIdea(idea);
     if (!check.ok) throw new CommandError(check.errors.join('; '));
     return { events: [{ type: 'idea.captured', payload: { idea } }], result: { ideaId: idea.id } };
@@ -253,10 +279,15 @@ export const COMMANDS = {
   'idea.triage'(state, payload, { now }) {
     const idea = ideaOf(state, payload.ideaId);
     if (!IDEA_TRIAGE.includes(payload.triage)) throw new CommandError(`triage must be one of ${IDEA_TRIAGE.join(', ')}`);
-    if (payload.projectId !== undefined && payload.projectId !== null && !state.projects[payload.projectId]) {
+    if (payload.projectId !== undefined && payload.projectId !== null && !Object.hasOwn(state.projects ?? {}, payload.projectId)) {
       throw new CommandError(`no project ${payload.projectId}`, 'NOT_FOUND');
     }
     if (payload.duplicateOf !== undefined && !isId('idea', payload.duplicateOf)) throw new CommandError('duplicateOf is not an idea id');
+    if (payload.duplicateOf !== undefined && payload.duplicateOf === idea.id) throw new CommandError('an idea cannot duplicate itself');
+    if (payload.duplicateOf !== undefined && !Object.hasOwn(state.ideas ?? {}, payload.duplicateOf)) throw new CommandError(`no idea ${payload.duplicateOf}`, 'NOT_FOUND');
+    if (payload.links !== undefined && (!Array.isArray(payload.links) || payload.links.some((link) => typeof link !== 'string'))) {
+      throw new CommandError('links must be an array of strings');
+    }
     const event = {
       type: 'idea.triaged',
       payload: { ideaId: idea.id, triage: payload.triage, projectId: payload.projectId, links: payload.links, duplicateOf: payload.duplicateOf, at: now },
@@ -308,6 +339,7 @@ export const COMMANDS = {
     if (!input || typeof input !== 'object') throw new CommandError('spec is required');
     const existing = input.id ? state.specs?.[input.id] : undefined;
     if (input.id && !existing) throw new CommandError(`no spec ${input.id}`, 'NOT_FOUND');
+    checkRefExists(state.goals, input.goalId, 'goal');
     const spec = normalizeSpec(
       { ...input, id: existing?.id ?? ids('spec'), version: existing ? existing.version + 1 : 1, createdAt: existing?.createdAt },
       now,
