@@ -91,6 +91,7 @@ assert.equal(validateIdea({ ...idea, triage: 'MAYBE' }).ok, false);
       h: t('h', 'READY', { priority: 'P3', createdAt: 3 }),
       i: t('i', 'READY', { priority: 'P0', createdAt: 9 }),
       j: t('j', 'READY', { dependsOn: ['d'] }),
+      k: t('k', 'COMPLETED', { completedAt: 1500, createdAt: 1200, updatedAt: 1500 }),
     },
     executions: {
       x1: { id: 'x1', taskId: 'f', attempt: 1, startedAt: 40, lease: { ownerId: 'w', generation: 1, expiresAt: 5000 } },
@@ -107,6 +108,8 @@ assert.equal(validateIdea({ ...idea, triage: 'MAYBE' }).ok, false);
     ['g', 'lease expired'],
   ]);
   assert.deepEqual(queue.ready.map((item) => item.taskId), ['i', 'h'], 'ready ignores dependency-blocked tasks and orders by priority');
+  assert.deepEqual(queue.running.map((item) => item.taskId), ['f'], 'running lists valid-lease runs only');
+  assert.deepEqual(queue.doneToday.map((item) => item.taskId), ['k'], 'doneToday lists completions from today');
   assert.throws(() => attentionQueue(state), /now is required/);
 }
 
