@@ -1,4 +1,4 @@
-# opencode-composer-plus
+# @furkancak1r/opencode-composer-plus
 
 The OpenCode part of Composer Plus / PDOS. The DeepSeek Harness package is `dsh-composer-plus` (the same repository, the shared core in `src/pdos/`).
 
@@ -25,7 +25,7 @@ Pass them in object form in `opencode.json(c)`:
 ```jsonc
 {
   "plugins": [{
-    "package": "opencode-composer-plus",
+    "package": "@furkancak1r/opencode-composer-plus",
     "options": {
       "advisor": { "model": { "providerID": "anthropic", "id": "claude-sonnet-4-5" }, "maxUses": 3 },
       "deployCommands": { "staging": ["npm", "run", "deploy:staging"] },
@@ -65,7 +65,7 @@ Pass them in object form in `opencode.json(c)`:
 Published package:
 
 ```jsonc
-{ "plugins": ["opencode-composer-plus"] }
+{ "plugins": ["@furkancak1r/opencode-composer-plus"] }
 ```
 
 Or load a local folder (clone the repository, then point at its `opencode/` directory):

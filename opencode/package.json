@@ -1,5 +1,5 @@
 {
-  "name": "opencode-composer-plus",
+  "name": "@furkancak1r/opencode-composer-plus",
   "version": "0.2.0",
   "description": "PDOS for OpenCode: persistent tasks, project memory and the attention queue as an OpenCode server plugin. The DeepSeek Harness package is dsh-composer-plus.",
   "type": "module",
