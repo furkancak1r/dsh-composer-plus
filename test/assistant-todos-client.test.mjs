@@ -553,19 +553,19 @@ const groupBtn = (tr, g) => find(tr, (n) => n.t === 'button' && n.p['data-group'
     b = decideBtn(tr); b.p.onClick(); tr = panel(); assert.equal(dialogOf(tr).p.decide.drafts.get('77777777'), 'yarın 05:00', 'and its text');
     dialogOf(tr).p.setDecide((d) => ({ ...d, error: null })); dialogOf(tr).p.onClose(); await new Promise((r) => setTimeout(r, 5)); tr = panel();
   }
-  // Review 2: the focus after a peek closes: from inside the peek it goes to the message box; when the focus stayed in
-  // the message box, it does not move; a modal dialog gives it back to the Kararlar button.
+  // Review 2 (updated 2026-12-10): the auto-open is a centered modal (not a peek): onPeek opens it modal, and
+  // closing it — from inside or outside the dialog — gives the focus back to the Kararlar button.
   {
     const peekOn = find(tr, (n) => n.t?.name === 'DecidePeek')[0]; assert.ok(peekOn, 'DecidePeek is drawn with the panel');
     const doc = globalThis.document; const realActive = doc.activeElement;
     const inDialog = { closest: (sel) => (sel === 'dialog[data-composer-plus-decide]' ? {} : null) };
-    const f0 = composer.focused; const n0 = focused.length;
-    peekOn.p.onPeek(); tr = panel(); assert.equal(dialogOf(tr).p.peek, true, 'onPeek opens the dialog as a peek');
+    const f0 = composer.focused;
+    peekOn.p.onPeek(); tr = panel(); assert.equal(dialogOf(tr).p.peek, false, 'onPeek opens the dialog as a modal');
     doc.activeElement = inDialog; dialogOf(tr).p.onClose(); await new Promise((r) => setTimeout(r, 5)); tr = panel();
-    assert.equal(composer.focused, f0 + 1, 'closed from inside the peek: the message box gets the focus'); assert.equal(focused.length, n0, 'not the Kararlar button');
+    assert.equal(focused.at(-1), 'cp-td-s-assistant-decide', 'closed from inside: the focus goes back to the Kararlar button'); assert.equal(composer.focused, f0, 'the message box does not focus');
     find(tr, (n) => n.t?.name === 'DecidePeek')[0].p.onPeek(); tr = panel();
     doc.activeElement = { closest: () => null }; dialogOf(tr).p.onClose(); await new Promise((r) => setTimeout(r, 5)); tr = panel();
-    assert.equal(composer.focused, f0 + 1, 'the focus stayed in the message box: no move'); assert.equal(focused.length, n0);
+    assert.equal(focused.at(-1), 'cp-td-s-assistant-decide', 'closed from outside: also the Kararlar button'); assert.equal(composer.focused, f0);
     decideBtn(tr).p.onClick(); tr = panel(); assert.equal(dialogOf(tr).p.peek, false, 'the Kararlar button: a modal dialog');
     doc.activeElement = inDialog; dialogOf(tr).p.onClose(); await new Promise((r) => setTimeout(r, 5)); tr = panel();
     assert.equal(focused.at(-1), 'cp-td-s-assistant-decide', 'a modal close: the focus goes back to the Kararlar button');

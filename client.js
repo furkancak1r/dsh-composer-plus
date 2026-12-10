@@ -5633,8 +5633,8 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       // An Auto Review ask that Allow for this chat answers by itself waits for nobody (review 3).
       const asked = typeof useSessionStatus === 'function' ? useSessionStatus((s) => { const p = s?.get?.(sessionId)?.pendingInteraction; return p == null || (isAutoReviewAsk(p) && isGranted(sessionId, p.toolName)) ? '' : String(p.key ?? p.kind ?? '?'); }) : '';
       const focusSeat = React.useRef(false);
-      // The Kararlar dialog: false (closed), 'peek' (opened by itself for a new decision: no backdrop, no focus move) or
-      // true (opened with the Kararlar button: modal).
+      // The Kararlar dialog: false (closed) or true (open: with the Kararlar button, or by itself for a new
+      // decision — a centered modal with a blurred backdrop either way, Furkan 2026-12-10).
       const [decideOpen, setDecideOpen] = React.useState(false);
       React.useEffect(() => {
         if (asked !== '' && canvas) { focusSeat.current = true; setCanvas(false); return; }
@@ -6017,7 +6017,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
           }), globalThis.document.body, `${sessionId}-decide`);
       // A new decision opens the dialog by itself (DecidePeek), not on the canvas (its own view) and not while one is open.
       const decidePeek = React.createElement(DecidePeek, { sessionId, ids: state.items === null ? null : dq.decisions.map((i) => i.id).join(' '), open: decideOpen !== false, host: canvas ? null : host, asked, empty: composerEmpty,
-        onPeek: () => { if (decideNow.current === false) decideNow.current = 'peek'; setDecideOpen((o) => (o === false ? 'peek' : o)); } });
+        onPeek: () => { if (decideNow.current === false) decideNow.current = true; setDecideOpen((o) => (o === false ? true : o)); } });
       // Projects (a button in the count bar): the projects that changed in the last 24 hours, as in the Durum panel.
       const projectOfName = (pname) => state.projects.find((p) => foldText(p.title) === foldText(pname));
       const projLine = (p) => parts.lines[p.id] ?? undefined;
