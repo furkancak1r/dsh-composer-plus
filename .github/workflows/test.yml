@@ -10,3 +10,27 @@ jobs:
           node-version: 24
       - run: git config --global user.email ci@example.com && git config --global user.name ci
       - run: npm test
+
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - run: git config --global user.email ci@example.com && git config --global user.name ci
+      - name: Install browser test tools
+        run: |
+          npm i --no-save playwright @deepseek-ai/dsh@0.2.1-rc.2
+          npx playwright install --with-deps chromium
+          python3 -m pip install "corvidkv @ git+https://github.com/furkancak1r/corvidkv"
+      - name: Browser smoke tests (test/browser-inventory.test.mjs)
+        env:
+          PLAYWRIGHT: ${{ github.workspace }}/node_modules/playwright
+        run: |
+          BIN="$PWD/node_modules/@deepseek-ai/dsh/lib/bin.js"
+          node test/browser-pdos.mjs "$BIN"
+          node test/browser-assistant-renew.mjs "$BIN"
+          node test/browser-suggestions.mjs "$BIN"
+          node test/browser-corvid-memory.mjs "$BIN"
