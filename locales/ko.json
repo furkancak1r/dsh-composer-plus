@@ -3035,7 +3035,14 @@
     "pdos.noChats": "아직 채팅이 없습니다.",
     "pdos.openChat": "채팅 열기",
     "pdos.noEvidence": "아직 증거가 없습니다.",
-    "pdos.noEvents": "아직 이벤트가 없습니다."
+    "pdos.noEvents": "아직 이벤트가 없습니다.",
+    "feature.virtualMemory": "Damon 가상 메모리",
+    "feature.virtualMemory.description": "Damon 채팅을 로컬 CorvidKV 아카이브에 인덱싱합니다. 각 턴마다 가장 관련성 높은 오래된 구절이 숨은 메모로 동행해 채팅이 잊지 않으면서 빠릅니다. 기본값은 꺼짐이며 corvidkv 패키지가 있는 Python 3이 필요합니다.",
+    "vm.rowHint": "지금 Damon 채팅을 로컬 가상 메모리(CorvidKV)에 인덱싱",
+    "vm.indexNow": "지금 인덱싱",
+    "vm.indexing": "인덱싱 중…",
+    "vm.ready": "가상 메모리: {pages} 페이지",
+    "vm.unavailable": "가상 메모리를 사용할 수 없음(Python 3 + corvidkv를 찾을 수 없음)"
   },
   "common": {
     "ok": "확인",

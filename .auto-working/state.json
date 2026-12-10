@@ -1,0 +1,14 @@
+{
+  "status": "idle",
+  "directives": [],
+  "candidates": [],
+  "currentCandidateID": null,
+  "iteration": 0,
+  "metrics": [],
+  "learning": [],
+  "blockedReason": null,
+  "lastError": null,
+  "verifyCommands": [],
+  "startedAt": 1796890361161,
+  "updatedAt": 1796891238886
+}

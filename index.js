@@ -90,7 +90,7 @@ export const UNREAD_MAX = 1000;
 /** Feature screenshots shipped in assets/features/<id>.webp; only these ids are served (no path input). */
 export const SHOTS = ['codexTheme', 'lightSpinners', 'changesPanel', 'featureIdeas', 'projectStatus', 'recentProjects', 'collapseProjects', 'statusOrder', 'notifications', 'idleSwitch', 'nextWaiting', 'optionPicks', 'approveButton', 'allowForChat', 'rejectNote', 'secretInput', 'quoteReply', 'previewQuote', 'sideChat', 'diffComments', 'continueButton', 'resumeAfterRestart', 'outageResume', 'inputHistory', 'planToggle', 'keepFocus', 'longPaste', 'questionFit', 'headerFit', 'subagentRunning', 'windowSize',
   'queueReorder', 'mobileConnect', 'remoteComputers', 'copyDeeplink', 'copyProjectPath', 'projectPicker', 'nextPrediction', 'typingCompletion', 'promptImprove', 'exportMarkdown', 'language', 'autoUpdate', 'featureFilter', 'categoryFilter', 'contentSearch', 'turnRollback', 'deleteChat', 'projectName', 'markProjectRead', 'queueEdit', 'copyMessageLink', 'findInChat', 'sessionBranch', 'worktreeChats', 'branchTree', 'defaultWorkspace', 'goalCheck', 'goalContinue', 'projectMemory',
-  'backup', 'autoBackup', 'sessionDoctor', 'rescueConsole', 'stopSendFirst', 'protectedFiles', 'blockedCommands', 'handoffChat', 'contextBreakdown', 'taskBoard', 'pdos', 'assistant', 'assistantApart', 'assistantChatView', 'assistantCallouts', 'assistantFree', 'assistantNotify', 'assistantTodos', 'assistantReplyCards', 'plannedSteps', 'advisor', 'turkishSkill', 'untangleCodebase', 'memoryHistory', 'memoryExport', 'memorySource', 'memoryCopy', 'memoryStale', 'memoryPerChat', 'memorySuggest', 'issueReport'];
+  'backup', 'autoBackup', 'sessionDoctor', 'rescueConsole', 'stopSendFirst', 'protectedFiles', 'blockedCommands', 'handoffChat', 'contextBreakdown', 'taskBoard', 'pdos', 'assistant', 'assistantApart', 'assistantChatView', 'assistantCallouts', 'assistantFree', 'assistantNotify', 'assistantTodos', 'assistantReplyCards', 'plannedSteps', 'advisor', 'turkishSkill', 'untangleCodebase', 'memoryHistory', 'memoryExport', 'memorySource', 'memoryCopy', 'memoryStale', 'memoryPerChat', 'memorySuggest', 'issueReport', 'virtualMemory'];
 const PACKAGE = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
 const NPM_NAME = 'dsh-composer-plus';
 const RELEASES_URL = 'https://api.github.com/repos/furkancak1r/dsh-composer-plus/releases/latest';
@@ -2660,6 +2660,7 @@ export function apply(ctx, config) {
   installAssistantBot(ctx, home, assistant, { outage, run: (id) => ended.get(id), panel: () => todos?.isOn?.() !== false });
   installReplyImage(ctx);
   todos = installAssistantTodos(ctx, home, assistant, { outage, onTodoChange: (event) => syncDamonTodoToPdos(pdosHandle, event, ctx.logger) });
+  const corvidMemory = installCorvidMemory(ctx, home, assistant);
   installAssistantGuards(ctx, assistant, { todos });
   installRemovalGuard(ctx, assistant);
   installAssistantMorning(ctx, home, assistant, { todos });
@@ -16194,6 +16195,261 @@ export function morningSchedule(service, zone) {
     remove: (sessionId, id) => service.delete({ sessionId, id }),
   };
 }
+export const CORVID_MEMORY_PATH = '/api/composer-plus.corvid-memory';
+const CORVID_NOTE_KIND = 'composer-plus-corvid-memory';
+const CORVID_TICK_MS = 60000;
+const CORVID_ROUTE_MS = 2500;
+const CORVID_BATCH_MS = 180000;
+const CORVID_BATCH_PAGES = 2000; // one ingest run at most (the next tick/increment continues)
+const CORVID_INITIAL_EVENTS = 6000; // the first run indexes this many newest events, then increments
+const CORVID_INJECT_CHARS = 3000; // the hidden note's whole budget (snippets are cut to fit)
+
+/** One Damon log event as a virtual-memory page, or undefined when it carries no kept text. Guard and system
+ *  notes are left out (they are instructions to the model, not memory); withdrawn messages never enter. */
+function corvidPageText(event) {
+  const clip = (t, n) => (t.length > n ? `${t.slice(0, n)}…` : t);
+  if (event?.type === 'user/message') {
+    if (typeof event.data?.source?.kind === 'string' && event.data.source.kind.startsWith('composer-plus-')) return undefined;
+    const text = textBlocks(event.data?.content).trim();
+    if (!text || text.length < 2 || text.startsWith('<') || text.startsWith('Current runtime context')
+      || text.startsWith('Time sampled') || text.startsWith('Task discipline:') || text.startsWith('Composer Plus:')) return undefined;
+    return `Kullanıcı: ${clip(text, 1200)}`;
+  }
+  if (event?.type === 'assistant/message') {
+    const text = textBlocks(event.data?.content).trim();
+    return text ? `Damon: ${clip(text, 1200)}` : undefined;
+  }
+  if (event?.type === 'tool/result') {
+    const parts = [];
+    const walk = (v, depth) => {
+      if (depth > 3 || parts.length > 24) return;
+      if (typeof v === 'string') { if (v.trim()) parts.push(v); }
+      else if (Array.isArray(v)) v.forEach((x) => walk(x, depth + 1));
+      else if (plainObject(v)) for (const k of ['text', 'output', 'result', 'content']) if (k in v) walk(v[k], depth + 1);
+    };
+    walk(event.data, 0);
+    const text = parts.join('\n').trim();
+    return text ? `Araç sonucu: ${clip(text, 600)}` : undefined;
+  }
+  return undefined;
+}
+
+/** Damon virtual memory (Host half): a local CorvidKV archive of the Damon chat, consulted at each of Damon's
+ *  turns. Off by default (it spawns Python): the switch is Host-kept like PDOS. While on, a background tick
+ *  ingests new Damon messages (the newest ~6k events first, then increments), and the pre-step hook adds the
+ *  few most relevant older passages as one hidden note (a strict character budget; nothing when nothing
+ *  matches). One-shot bridge calls through dsh's subprocess service (`corvid-bridge.py`): no persistent
+ *  process of ours, and a missing Python/CorvidKV only marks the feature unavailable. */
+export function installCorvidMemory(ctx, home, assistant, { dir = join(home, 'storages', 'dsh-composer-plus'), bridgePath, command, pythonPathOf } = {}) {
+  const sw = switchStore(join(dir, 'corvid-switch.json'), false);
+  const storeDir = join(dir, 'corvid');
+  const stateFile = join(dir, 'corvid-state.json');
+  const bridge = bridgePath ?? fileURLToPath(new URL('./corvid-bridge.py', import.meta.url));
+  let on = false;
+  let available = false;
+  let pages = 0;
+  let lastIngestAt = null;
+  let lastError = null;
+  let ingesting = false;
+  let state = { lastSeq: null, pages: 0 };
+  try {
+    const saved = JSON.parse(readFileSync(stateFile, 'utf8'));
+    if (plainObject(saved)) {
+      if (Number.isSafeInteger(saved.lastSeq)) state.lastSeq = saved.lastSeq;
+      if (Number.isSafeInteger(saved.pages) && saved.pages >= 0) state.pages = saved.pages;
+      if (Number.isSafeInteger(saved.lastIngestAt)) lastIngestAt = saved.lastIngestAt;
+    }
+    pages = state.pages;
+  } catch { /* no state yet */ }
+  const saveState = async () => {
+    try {
+      const tmp = `${stateFile}.${process.pid}.tmp`;
+      await writeFile(tmp, JSON.stringify(state), { mode: 0o600 });
+      await rename(tmp, stateFile);
+    } catch { /* the next tick saves again */ }
+  };
+  const corvidPythonPath = () => (pythonPathOf?.() ?? [process.env.COMPOSER_PLUS_CORVIDKV_HOME, join(homedir(), 'corvidkv')]
+    .filter((p) => typeof p === 'string' && p !== '' && existsSync(p)).join(':'));
+  // One bridge call at a time: the store is opened per call, and a route during a catch-up ingest waits its turn.
+  let bridgeQueue = Promise.resolve();
+  const runBridge = (payload, timeoutMs) => {
+    const run = bridgeQueue.then(() => runBridgeOnce(payload, timeoutMs));
+    bridgeQueue = run.then(() => undefined, () => undefined);
+    return run;
+  };
+  const runBridgeOnce = async (payload, timeoutMs) => {
+    const exe = command ?? await ctx.subprocess.resolveExecutable('python3').catch(() => undefined);
+    if (!exe) throw new Error('python3 bulunamadı');
+    const env = {};
+    const pp = corvidPythonPath();
+    if (pp) env.PYTHONPATH = process.env.PYTHONPATH ? `${pp}:${process.env.PYTHONPATH}` : pp;
+    const handle = ctx.subprocess.spawn({
+      argv: [exe, bridge, storeDir],
+      cwd: dir,
+      stdio: { stdin: { data: JSON.stringify({ store: storeDir, ...payload }) }, stdout: { maxBytes: 4 * 1024 * 1024 }, stderr: { maxBytes: 16384 } },
+      graceMs: 1000,
+      signal: AbortSignal.timeout(timeoutMs),
+      env,
+    });
+    const outcome = await handle.done;
+    const out = handle.collected.stdout?.readFrom(0)?.text ?? '';
+    const line = out.trim().split('\n').filter(Boolean).at(-1) ?? '';
+    let data;
+    try { data = JSON.parse(line); } catch { throw new Error(`sanal hafıza köprüsü yanıtı okunamadı (çıkış ${outcome.exitCode})`); }
+    if (data?.error) throw new Error(String(data.error));
+    if (outcome.exitCode !== 0) throw new Error(`sanal hafıza köprüsü ${outcome.exitCode} ile çıktı`);
+    return data;
+  };
+  const refreshStats = async () => {
+    try {
+      const data = await runBridge({ op: 'stats' }, 30000);
+      available = true;
+      if (Number.isSafeInteger(data.stats?.l2_pages)) { pages = data.stats.l2_pages; state.pages = pages; }
+      lastError = null;
+    } catch (error) {
+      available = false;
+      lastError = String(error?.message ?? error).slice(0, 300);
+    }
+  };
+  const ingestNow = async () => {
+    if (!on || ingesting) return { started: false };
+    ingesting = true;
+    try {
+      const sid = assistant?.id?.();
+      if (!sid || !ctx.sessionQuery?.observeSession) throw new Error('Damon sohbeti bulunamadı');
+      const observation = await ctx.sessionQuery.observeSession(sid, { projectionMode: 'none' });
+      const events = Array.isArray(observation?.events) ? observation.events : [];
+      const inherited = Number.isSafeInteger(observation?.inheritedEventCount) && observation.inheritedEventCount > 0 ? observation.inheritedEventCount : 0;
+      const own = events.slice(inherited);
+      const gone = withdrawn(own);
+      let from = 0;
+      if (state.lastSeq !== null) {
+        const idx = own.findIndex((e) => e?.seq === state.lastSeq);
+        from = idx >= 0 ? idx + 1 : Math.max(0, own.length - CORVID_INITIAL_EVENTS);
+      } else {
+        from = Math.max(0, own.length - CORVID_INITIAL_EVENTS);
+      }
+      const texts = [];
+      let processedSeq = state.lastSeq;
+      for (let i = from; i < own.length; i++) {
+        const event = own[i];
+        if (Number.isSafeInteger(event?.seq)) processedSeq = event.seq;
+        if (event?.seq !== undefined && gone(event.seq)) continue;
+        const page = corvidPageText(event);
+        if (page) texts.push(page);
+        if (texts.length >= CORVID_BATCH_PAGES) break;
+      }
+      if (texts.length > 0) {
+        const data = await runBridge({ op: 'ingest', texts }, CORVID_BATCH_MS);
+        const added = Number.isSafeInteger(data.to) && Number.isSafeInteger(data.from) ? data.to - data.from : texts.length;
+        state.pages += Math.max(0, added);
+        pages = state.pages;
+      }
+      state.lastSeq = processedSeq;
+      lastIngestAt = Date.now();
+      state.lastIngestAt = lastIngestAt;
+      await saveState();
+      available = true;
+      lastError = null;
+      return { started: true, ingested: texts.length };
+    } catch (error) {
+      lastError = String(error?.message ?? error).slice(0, 300);
+      ctx.logger?.warn?.(`dsh-composer-plus: sanal hafıza indeksleme hatası: ${lastError}`);
+      return { started: false, error: lastError };
+    } finally {
+      ingesting = false;
+    }
+  };
+  const status = () => ({ on, available, pages, lastIngestAt, lastError, ingesting });
+  const ready = sw.read().then((value) => {
+    on = value;
+    if (on) { void refreshStats(); void ingestNow(); }
+  }, () => {});
+  let switching = ready;
+  // The turn injection: the newest own user message queries the archive; the best pages ride along as one
+  // hidden note under a strict budget. A slow or failed bridge never delays or breaks the turn.
+  const injectedFor = new Map(); // chat id -> { query, pagesKey }
+  ctx.on?.('agent/pre-step', async (payload, next) => {
+    const decision = await next();
+    if (!on || decision?.kind !== 'enter' || !Array.isArray(decision.messages) || !assistant?.isAssistant?.(payload?.agent)) return decision;
+    try {
+      let at = -1; let query = '';
+      for (let i = decision.messages.length - 1; i >= 0; i--) {
+        const m = decision.messages[i];
+        if (m?.role !== 'user' || m?.source?.kind === CORVID_NOTE_KIND) continue;
+        const text = textBlocks(m.content).trim();
+        if (!text || text.startsWith('<') || text.startsWith('Current runtime context') || text.startsWith('Time sampled')
+          || text.startsWith('Task discipline:') || text.startsWith('Composer Plus:')) continue;
+        at = i; query = text.slice(0, 600); break;
+      }
+      if (at < 0 || query.length < 8) return decision;
+      const chatId = payload.agent.id;
+      if (injectedFor.get(chatId)?.query === query) return decision;
+      const data = await runBridge({ op: 'route', query, top_k: 3 }, CORVID_ROUTE_MS);
+      const found = (Array.isArray(data?.pages) ? data.pages : [])
+        .filter((p) => typeof p?.text === 'string' && p.text.trim() !== '').slice(0, 3);
+      if (found.length === 0) return decision;
+      let budget = CORVID_INJECT_CHARS;
+      const parts = [];
+      for (const p of found) {
+        const snippet = p.text.trim().slice(0, Math.min(900, budget));
+        if (!snippet) break;
+        parts.push(`--- (sayfa ${p.page_num})\n${snippet}`);
+        budget -= snippet.length;
+        if (budget <= 0) break;
+      }
+      if (parts.length === 0) return decision;
+      injectedFor.set(chatId, { query, pagesKey: found.map((p) => p.page_num).join(',') });
+      const note = Object.freeze({
+        id: randomUUID(), role: 'user',
+        content: Object.freeze([Object.freeze({ type: 'text', text: `[Composer Plus → Sanal hafıza] Bu turun konusuyla ilgili eski kayıtlardan bulunabilenler (CorvidKV arşivi; bağlam amaçlıdır, kullanıcının yeni mesajı esastır):\n\n${parts.join('\n\n')}` })]),
+        source: Object.freeze({ kind: CORVID_NOTE_KIND, form: 'snapshot' }),
+      });
+      return { ...decision, messages: [...decision.messages.slice(0, at + 1), note, ...decision.messages.slice(at + 1)] };
+    } catch {
+      return decision;
+    }
+  }, true);
+  ctx.effect?.(() => {
+    const timer = setInterval(() => { void ingestNow(); }, CORVID_TICK_MS);
+    timer.unref?.();
+    return () => clearInterval(timer);
+  }, 'dsh-composer-plus: Corvid memory');
+  ctx.connection.fetch.register({
+    path: CORVID_MEMORY_PATH, methods: ['GET', 'POST'], requestBody: 'buffered',
+    fetch: async (request) => {
+      await ready;
+      if (request.method === 'POST') {
+        let body;
+        try { body = await request.json(); } catch { return json({ error: 'bad request' }, 400); }
+        if (!plainObject(body)) return json({ error: 'bad request' }, 400);
+        if (Object.keys(body).join() === 'on' && typeof body.on === 'boolean') {
+          try {
+            const change = switching.then(async () => {
+              await sw.write(body.on);
+              on = body.on;
+              if (on) { void refreshStats(); void ingestNow(); }
+            });
+            switching = change.catch(() => {});
+            await change;
+          } catch (error) {
+            return json({ error: String(error?.message ?? error) }, 500);
+          }
+          return json(status());
+        }
+        if (Object.keys(body).join() === 'action' && body.action === 'ingestNow') {
+          if (!on) return json({ on: false, error: 'sanal hafıza kapalı' }, 409);
+          void ingestNow();
+          return json({ ok: true, ...status() });
+        }
+        return json({ error: 'bad request' }, 400);
+      }
+      return json(status());
+    },
+  });
+  return { isOn: () => on, status, ingestNow };
+}
+
 /** Morning summary (Host half). `assistant` is the handle of installAssistant. */
 export function installAssistantMorning(ctx, home, assistant, { dir = join(home, 'storages', 'dsh-composer-plus'), zone, todos } = {}) {
   const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };

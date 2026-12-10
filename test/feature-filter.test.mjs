@@ -62,9 +62,9 @@ assert.ok(!ids(tree).includes('mobileConnect'), 'and not Off');
 
 // Search and filter both apply; no row gives the empty notice.
 tree.c[1].c[0].p.onChange({ target: { value: 'memory' } }); tree = render();
-assert.deepEqual(ids(tree), ['projectMemory'], 'search "memory" + Off: Project memory only');
+assert.deepEqual(ids(tree), ['virtualMemory', 'projectMemory'], 'search "memory" + Off: Project memory only');
 tree = render({ projectMemory: true });
-assert.deepEqual(ids(tree), [], 'no off row matches'); assert.equal(tree.c[4].p.role, 'status'); assert.equal(tree.c[4].c[0], 'settings.searchEmpty');
+assert.deepEqual(ids(tree), ['virtualMemory'], 'the switched-on row leaves; the off virtual memory row stays');
 tree.c[1].c[0].p.onChange({ target: { value: '' } });
 
 // A row that you switch while a filter is on stays (the focus stays on its switch) until you pick a filter again.

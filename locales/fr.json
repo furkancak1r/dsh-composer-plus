@@ -3035,7 +3035,14 @@
     "pdos.noChats": "Pas encore de discussion.",
     "pdos.openChat": "Ouvrir la discussion",
     "pdos.noEvidence": "Pas encore de preuve.",
-    "pdos.noEvents": "Pas encore d’événement."
+    "pdos.noEvents": "Pas encore d’événement.",
+    "feature.virtualMemory": "Mémoire virtuelle de Damon",
+    "feature.virtualMemory.description": "Indexe la discussion Damon dans une archive locale CorvidKV ; à chaque tour, les passages anciens les plus pertinents accompagnent dans une note cachée, pour que la discussion reste rapide sans oublier. Désactivée par défaut ; nécessite Python 3 avec le paquet corvidkv.",
+    "vm.rowHint": "Indexer maintenant la discussion Damon dans la mémoire virtuelle locale (CorvidKV)",
+    "vm.indexNow": "Indexer maintenant",
+    "vm.indexing": "Indexation…",
+    "vm.ready": "Mémoire virtuelle : {pages} pages",
+    "vm.unavailable": "Mémoire virtuelle indisponible (Python 3 + corvidkv introuvable)"
   },
   "common": {
     "ok": "OK",

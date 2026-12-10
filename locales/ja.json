@@ -3035,7 +3035,14 @@
     "pdos.noChats": "チャットはまだありません。",
     "pdos.openChat": "チャットを開く",
     "pdos.noEvidence": "証拠はまだありません。",
-    "pdos.noEvents": "イベントはまだありません。"
+    "pdos.noEvents": "イベントはまだありません。",
+    "feature.virtualMemory": "Damon 仮想メモリ",
+    "feature.virtualMemory.description": "Damon チャットをローカルの CorvidKV アーカイブに索引し、各ターンの隠しメモとして最も関連性の高い古い断片を同行させます。チャットは忘れずに素早く保たれます。既定はオフ。corvidkv パッケージ入りの Python 3 が必要です。",
+    "vm.rowHint": "今すぐ Damon チャットをローカル仮想メモリ（CorvidKV）に索引する",
+    "vm.indexNow": "今すぐ索引",
+    "vm.indexing": "索引中…",
+    "vm.ready": "仮想メモリ：{pages} ページ",
+    "vm.unavailable": "仮想メモリを利用できません（Python 3 + corvidkv が見つかりません）"
   },
   "common": {
     "ok": "OK",

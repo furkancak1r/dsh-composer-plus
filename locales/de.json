@@ -3035,7 +3035,14 @@
     "pdos.noChats": "Noch kein Chat.",
     "pdos.openChat": "Chat öffnen",
     "pdos.noEvidence": "Noch keine Nachweise.",
-    "pdos.noEvents": "Noch keine Ereignisse."
+    "pdos.noEvents": "Noch keine Ereignisse.",
+    "feature.virtualMemory": "Virtuelles Damon-Gedächtnis",
+    "feature.virtualMemory.description": "Indiziert den Damon-Chat in einem lokalen CorvidKV-Archiv; bei jeder seiner Runden fahren die wenigen relevantesten älteren Passagen als versteckte Notiz mit, so bleibt der Chat schnell, ohne zu vergessen. Standardmäßig aus; braucht Python 3 mit dem corvidkv-Paket.",
+    "vm.rowHint": "Den Damon-Chat jetzt in den lokalen virtuellen Speicher (CorvidKV) indizieren",
+    "vm.indexNow": "Jetzt indizieren",
+    "vm.indexing": "Indizierung…",
+    "vm.ready": "Virtuelles Gedächtnis: {pages} Seiten",
+    "vm.unavailable": "Virtuelles Gedächtnis nicht verfügbar (Python 3 + corvidkv nicht gefunden)"
   },
   "common": {
     "ok": "OK",
