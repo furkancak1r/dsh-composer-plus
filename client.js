@@ -9477,6 +9477,13 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
         }
       }
       const closing = tail?.data.closing;
+      // A running turn must not take the approval button away (2026-12-10): while the chat works again, the newest
+      // settled answer's approvable block (after your newest message) still offers; the pick you send joins the
+      // running turn, and that user message then ends the offer like any answered approval.
+      if (parse === parseApprovals && closing?.status === 'running') {
+        const options = turnApprovals(chat, Number.POSITIVE_INFINITY, [], spans ?? [], from);
+        return options.length === 0 ? undefined : { seq: options[0].from, turn: tail.data.turn, latest: tails[0].data.turn, options };
+      }
       const seq = closing === null && parse === parseApprovals ? tail.data.seq : closing?.finalNode?.seq;
       if (!Number.isSafeInteger(seq) || seq < from || closing?.status === 'running' || closing?.status === 'interrupted' || (closing !== null && !Array.isArray(closing.blocks))) return undefined;
       const options = parse === parseApprovals ? turnApprovals(chat, seq, closing?.blocks ?? [], spans ?? [], from) : parse(answerText(closing.blocks));
@@ -9652,14 +9659,17 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
     function useAnswerOffer({ sessionId, seq, useSession, useInput, useChat, picks, check, rollback, assistant }, parse) {
       const idle = useSession((s) => s !== undefined && !s.blank && !s.running && s.subagent === null && !s.removed);
       const empty = useInput((s) => s !== undefined && s.phase === 'plain' && s.draft === '' && s.attachmentIds.length === 0);
-      const key = useChat((chat) => (idle ? chatStateKey(chat) : null));
-      React.useEffect(() => { if (idle) check.ask(sessionId, key); }, [idle, sessionId, key]);
+      // Approvals keep their offer while the chat runs again (2026-12-10): the button must not vanish just
+      // because a new turn started; option picks still wait for idle.
+      const approvals = parse === parseApprovals;
+      const key = useChat((chat) => (approvals || idle ? chatStateKey(chat) : null));
+      React.useEffect(() => { if (idle || approvals) check.ask(sessionId, key); }, [idle, approvals, sessionId, key]);
       const ready = React.useSyncExternalStore(check.subscribe, () => check.ready(sessionId, key));
       const rb = React.useSyncExternalStore(rollback.subscribe, () => rollback.of(sessionId));
       const state = React.useSyncExternalStore(picks.subscribe, () => picks.of(sessionId));
       // `assistant`: the assistant chat's id store (its hidden [quiet] news turns keep an older answer's options).
       const quiet = React.useSyncExternalStore(assistant?.subscribe ?? noSubscribe, () => assistant?.getSnapshot() === sessionId);
-      const offer = useChat((chat) => (idle && ready ? offerOf(chat, rb.withdrawn, rb.inherited, parse, quiet) : undefined), sameOffer);
+      const offer = useChat((chat) => ((approvals || idle) && ready ? offerOf(chat, rb.withdrawn, rb.inherited, parse, quiet) : undefined), sameOffer);
       // dsh gives each cell its answer's seq (`turn` is dsh's turn object, not its number); one seq is one answer. Without
       // a seq (OnayCodeBlocks): the offer of the chat, under whichever answer it shows.
       const offered = offer !== undefined && (seq === undefined || offer.seq === seq) && (state.busy || picks.open(sessionId, offer));

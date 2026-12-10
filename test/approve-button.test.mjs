@@ -486,9 +486,10 @@ assert.equal(buttons[0].p.title, PUSH); assert.equal(buttons[0].p.type, 'button'
 assert.equal(older.render(), null, 'an older answer shows no button');
 assert.equal(cell(15).render(), null, 'a user message shows no button');
 assert.equal(cell(20, OptionPicks).render(), null, 'an approval block gives no option buttons');
-// Composer text, a running chat: hidden.
+// Composer text: hidden. A running chat used to hide it too (2026-12-10: the button vanished while the chat
+// worked again, so the owner had to copy-paste the sentence); approvals now stay clickable while running.
 input = { ...input, draft: 'hm' }; assert.equal(newest.render(), null, 'a draft hides the button'); input = { ...input, draft: '' };
-session = { ...session, running: true }; assert.equal(newest.render(), null, 'not while the chat runs'); session = { ...session, running: false };
+session = { ...session, running: true }; assert.equal(buttonsOf(newest.render()).length, 1, 'while the chat runs again: the button stays (2026-12-10)'); session = { ...session, running: false };
 // One click sends the exact sentence once; a second click sends nothing; the button is off meanwhile.
 let release; gate = new Promise((r) => { release = r; });
 buttons = buttonsOf(newest.render()); buttons[0].p.onClick(); buttons[0].p.onClick();
@@ -545,6 +546,15 @@ newest.unmount(); older.unmount(); third.unmount(); live.unmount();
   const news = (seq) => ({ kind: 'context', anchorSeq: seq, data: { kind: 'context', seq, source: { kind: 'composer-plus-assistant-news', form: 'snapshot' } } });
   const newsTurn = chat(user(90, 'x'), step(8, 1, 95, ASK), tail(8, 95, ASK), news(99), step(9, 1, 115, 'X finished.'), tail(9, 115, 'X finished.'));
   assert.deepEqual(chatOffer(newsTurn, [], 0, parseApprovals)?.options.map((o) => o.message), [CAT], 'an Assistant news steer between them: the button still shows');
+  // 2026-12-10: a newer turn that is still running must not take the button away (the owner had to copy-paste
+  // the sentence); option picks still wait for idle.
+  const runningTurn = chat(user(90, 'x'), step(8, 1, 95, ASK), tail(8, 95, ASK), ctx(99), step(9, 1, 115, 'Working.'), tail(9, 115, 'Working.', 'running'));
+  const runningOffer = chatOffer(runningTurn, [], 0, parseApprovals);
+  assert.deepEqual(runningOffer?.options.map((o) => o.message), [CAT], 'a running newer turn: the older approval still offers (2026-12-10)');
+  assert.equal(runningOffer?.seq, 95, 'running turn offer: seq is the block answer');
+  assert.equal(chatOffer(runningTurn, [], 0, parseOptions), undefined, 'running turn: option picks still wait for idle');
+  const runningAnswered = chat(user(90, 'x'), step(8, 1, 95, ASK), tail(8, 95, ASK), user(97, 'Bekle.'), step(9, 1, 115, 'Ok.'), tail(9, 115, 'Ok.', 'running'));
+  assert.equal(chatOffer(runningAnswered, [], 0, parseApprovals), undefined, 'running turn after your message: none');
   const humanAfter = chat(user(90, 'x'), step(8, 1, 95, ASK), tail(8, 95, ASK), user(97, 'Bekle.'), step(9, 1, 100, 'Ok.'), tail(9, 100, 'Ok.'),
     news(105), step(10, 1, 115, 'X finished.'), tail(10, 115, 'X finished.'));
   assert.equal(chatOffer(humanAfter, [], 0, parseApprovals), undefined, 'your message after the answer (you answered or skipped it): none');
@@ -685,9 +695,12 @@ newest.unmount(); older.unmount(); third.unmount(); live.unmount();
   input = { ...input, draft: 'hm' }; dock.render(); await flush();
   card = onayCard(stack.render()); assert.ok(card, 'the card stays while you type');
   assert.ok(texts(card).includes(CARD), 'with its sentence');
-  // While the chat runs there is no Onayla (the offer waits for an idle chat), so no card; it comes back after the run.
+  // While the chat runs again the card stays (2026-12-10: the button vanished while the chat worked, so the
+  // owner had to copy-paste the sentence); a draft still hides the button itself.
   session = { ...session, running: true }; dock.render(); await flush(); dock.render(); await flush();
-  assert.equal(onayCard(stack.render()), undefined, 'the chat runs: no Onayla, no Onay card');
+  const runningCard = onayCard(stack.render());
+  assert.ok(runningCard, 'the chat runs again: the Onay card stays (2026-12-10)');
+  assert.equal(btns(runningCard).filter((b) => b.p['data-composer-plus-approve'] === 'card').length, 0, 'no Onayla while the composer has text');
   session = { ...session, running: false }; dock.render(); await flush(); dock.render(); await flush();
   assert.ok(onayCard(stack.render()), 'idle again: the card comes back');
   assert.equal(btns(card).filter((b) => b.p['data-composer-plus-approve'] === 'card').length, 0, 'no Onayla while the composer has text');
