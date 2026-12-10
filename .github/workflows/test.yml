@@ -23,7 +23,7 @@ jobs:
       - name: Install browser test tools
         run: |
           npm i --no-save playwright @deepseek-ai/dsh@0.2.1-rc.2
-          npx playwright install --with-deps chromium
+          sudo apt-get update && npx playwright install --with-deps chromium
       - name: Browser smoke tests (test/browser-inventory.test.mjs)
         env:
           PLAYWRIGHT: ${{ github.workspace }}/node_modules/playwright

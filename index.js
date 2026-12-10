@@ -16863,6 +16863,7 @@ function suggestionStore(file) {
     return done;
   };
   const clear = () => {
+    chats = new Map(); // forgotten at once for readers; the file catches up in the queue below
     const done = queue.then(async () => {
       await mkdir(dirname(file), { recursive: true });
       const tmp = `${file}.${process.pid}.tmp`;
