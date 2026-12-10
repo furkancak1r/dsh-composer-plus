@@ -1,5 +1,5 @@
 // Translated READMEs (README.<id>.md, one per UI language) stay in step with README.md: same pictures, same code blocks,
-// same local links, the same version note, and a language bar that reaches every other README.
+// same heading structure, the same local links, the same version note, and a language bar that reaches every other README.
 // `node test/readme.test.mjs tr de` checks only those translations; without arguments every translation must exist.
 import assert from 'node:assert/strict'; import { existsSync, readFileSync } from 'node:fs';
 import { LANGUAGES } from '../scripts/build-locales.mjs';
@@ -10,6 +10,7 @@ const version = JSON.parse(readFileSync(url('package.json'))).version;
 const files = ['README.md', ...ids.map((id) => `README.${id}.md`)];
 const pictures = (s) => [...s.matchAll(/src="([^"]+)"/g)].map((m) => m[1]);
 const codeBlocks = (s) => s.match(/^```[\s\S]*?^```/gm) ?? [];
+const headingLevels = (s) => [...s.replace(/^```[\s\S]*?^```/gm, '').matchAll(/^(#{1,6}) /gm)].map((m) => m[1].length);
 const localLinks = (s) => [...s.matchAll(/\]\(([^)\s]+)\)|href="([^"]+)"/g)].map((m) => m[1] ?? m[2]).filter((l) => !/^[a-z]+:/.test(l) && !l.startsWith('#'));
 const source = readFileSync(url('README.md'), 'utf8');
 for (const file of only.length ? only.map((id) => (id === 'en' ? 'README.md' : `README.${id}.md`)) : files) {
@@ -18,6 +19,7 @@ for (const file of only.length ? only.map((id) => (id === 'en' ? 'README.md' : `
   if (file !== 'README.md') {
     assert.deepEqual(pictures(text), pictures(source), `${file}: same pictures in the same order`);
     assert.deepEqual(codeBlocks(text), codeBlocks(source), `${file}: code blocks unchanged`);
+    assert.deepEqual(headingLevels(text), headingLevels(source), `${file}: same heading structure (levels in the same order)`);
   }
   // The language bar's README links are checked below; a full run also checks that every README exists.
   for (const link of localLinks(text).filter((l) => !/^README\.[\w-]+\.md$/.test(l))) assert.ok(existsSync(url(link.split('#')[0])), `${file}: link target ${link} exists`);
