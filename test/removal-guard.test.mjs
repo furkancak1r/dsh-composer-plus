@@ -8,6 +8,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
 import { basename, dirname, join, relative } from 'node:path';
 import './temp-home.mjs';
+import { assertFast, calibrationUnitMs } from './perf.mjs';
 import * as host from '../index.js';
 
 const checks = [];
@@ -681,13 +682,14 @@ await check('removalKinds: every command kind is found, normal commands pass', a
     `find . -maxdepth 0 -ok rm -rf {}/../${basename(repo)} \\;`]) assert.equal(kindsOf(c, repo), 'odd', `round 13 {}/.. from the repository root: ${c}`);
 });
 
-await check('removalKinds stays fast: 100 000 characters under 500 ms', async () => {
-  // Limit 500 ms (was 200 ms): the same code measured 236 ms on a shared CI runner and over 300 ms on a loaded
-  // machine, while a quadratic blowup is measured in seconds; 500 ms keeps the guard against blowups only.
+await check('removalKinds stays fast at 100 000 characters (relative budget)', async () => {
+  // Budget 50 calibration units (test/perf.mjs), median of 3: an absolute limit kept flaking on a shared CI runner
+  // (236 ms) and a loaded machine (over 300 ms) at the former 200 ms limit, while a quadratic blowup is measured
+  // in seconds on any machine; the relative budget keeps the guard against blowups only.
   // commandName/rereads now scan only a bounded tail/head of long words (the 'a(x)…' unit went 320→150 ms).
   // Review-guard round 1 (P3): many cd places, then rm with many paths (each path from each place).
   const cdThenRm = `${'cd /x; '.repeat(10)}rm -rf ${'a1 '.repeat(33000)}`;
-  let slow = ['', 0]; // the slowest row (best of 3 for the units), printed for the report
+  let slow = ['', 0]; // the slowest row (median ms), printed for the report
   for (const unit of ['git branch -d x; ', 'rm -rf .worktrees/x ', "'", 'a ', '$(', 'cd a; ', 'git push origin :x && ', 'bash -c "', '<<E\n', cdThenRm,
     'cd a/b/c/d/e/f/g/h/i/j/k/l/m/n/o/p; ', 'rm -rf a/b/c/d/e/f/g/h/i/j/k/l/m/n/o/p/q/r/s/t/u/v/w/x/y/z; ', 'rm .git/refs/x ', 'alias ',
     // Review-guard round 2: braces, redirects, writers and texts in one word.
@@ -713,10 +715,8 @@ await check('removalKinds stays fast: 100 000 characters under 500 ms', async ()
     // Review-guard round 17 (F4, F5): many fd words before rm, fd -x options, long words before a glob group.
     'fd ', 'fd -x rm ', 'fd --exec=a ', `echo ${'a'.repeat(10000)}(x)`, `echo ${'a'.repeat(30000)}(x)`, `echo ${'a'.repeat(70000)}(x)`, 'a(x)', '| rm -rf x ']) {
     const text = unit.repeat(Math.ceil(100000 / unit.length)).slice(0, 100000);
-    const times = [];
-    for (let i = 0; i < 3; i++) { const t = performance.now(); host.removalKinds(text, false, own); times.push(performance.now() - t); }
-    assert.ok(Math.min(...times) < 500, `${JSON.stringify(unit)}: ${Math.min(...times).toFixed(1)} ms`);
-    if (Math.min(...times) > slow[1]) slow = [`${JSON.stringify(unit.slice(0, 40))} × 100 000 characters`, Math.min(...times)];
+    const { ms } = assertFast(`${JSON.stringify(unit)} stays fast`, 50, () => host.removalKinds(text, false, own), 3);
+    if (ms > slow[1]) slow = [`${JSON.stringify(unit.slice(0, 40))} × 100 000 characters`, ms];
   }
   // Review-guard round 8: a short path with many "*" against a folder name (a regex of many [^/]* is exponential).
   // Round 9: many find -exec words (each -exec read the names of all words again) and long wrapper chains.
@@ -727,15 +727,13 @@ await check('removalKinds stays fast: 100 000 characters under 500 ms', async ()
     `${'flock '.repeat(16000)}rm -rf x`, `${'fd '.repeat(33330)}rm x`,
     // Review-guard round 18 (G4): one long word with many glob groups (the assignment test read the whole word each time).
     `echo ${'a'.repeat(50000)}${'(x)'.repeat(16665)}`, `x=${'a'.repeat(50000)}${'(x)'.repeat(16665)}`]) {
-    const t = performance.now(); host.removalKinds(c, false, own); const ms = performance.now() - t;
-    assert.ok(ms < 500, `${c}: ${ms.toFixed(1)} ms`);
+    const { ms } = assertFast(`${c.slice(0, 40)}… stays fast`, 50, () => host.removalKinds(c, false, own), 3);
     if (ms > slow[1]) slow = [`${JSON.stringify(c.slice(0, 30))}… (${c.length} characters)`, ms];
   }
   // Review-guard round 13: a long start path times many {} of one -exec (82 020 characters threw RangeError: Invalid
   // string length); past the character budget the command cannot be read.
   for (const c of [`find /${'a'.repeat(50000)} -exec rm -rf ${'{} '.repeat(16000)}+`, `find ${'/a'.repeat(1000)} ${'-exec rm -rf {} {} {} {} + '.repeat(3500)}`]) {
-    const t = performance.now(); const got = kindsOf(c); const ms = performance.now() - t;
-    assert.ok(ms < 500, `${c.slice(0, 40)}…: ${ms.toFixed(1)} ms`);
+    const { value: got, ms } = assertFast(`${c.slice(0, 40)}… stays fast`, 50, () => kindsOf(c), 3);
     assert.equal(got, 'odd', `${c.slice(0, 40)}…: past the budget`);
     if (ms > slow[1]) slow = [`${JSON.stringify(c.slice(0, 30))}… (${c.length} characters)`, ms];
   }
@@ -745,12 +743,11 @@ await check('removalKinds stays fast: 100 000 characters under 500 ms', async ()
   const forms = Array.from({ length: 675 }, (_, i) => [...'abcdefghij'].map((ch, b) => ((i >> b) & 1 ? ch.toUpperCase() : ch)).join(''));
   for (const [c, want] of [[`rm -rf ${forms.map((f) => `${big}/${f}/zz*`).join(' ')}`, 'odd'], [`rm -rf ${forms.map(() => `${wide}/zz*`).join(' ')}`, 'odd'],
     [`rm -rf ${forms.slice(0, 200).map(() => `${wide}/zz*`).join(' ')}`, 'none']]) {
-    const t = performance.now(); const got = kindsOf(c, away); const ms = performance.now() - t;
-    assert.ok(ms < 500, `${c.slice(0, 40)}… from ${away}: ${ms.toFixed(1)} ms`);
+    const { value: got, ms } = assertFast(`${c.slice(0, 40)}… from ${away} stays fast`, 50, () => kindsOf(c, away), 3);
     assert.equal(got, want, `${c.slice(0, 40)}…: ${want}`);
     if (ms > slow[1]) slow = [`${JSON.stringify(c.slice(0, 30))}… (${c.length} characters, from a folder that is no worktree)`, ms];
   }
-  console.log(`removalKinds timing: slowest row ${slow[0]} ${slow[1].toFixed(1)} ms (limit 500 ms)`);
+  console.log(`removalKinds timing: slowest row ${slow[0]} ${slow[1].toFixed(1)} ms (budget ${(50 * calibrationUnitMs()).toFixed(0)} ms = 50 x calibration ${calibrationUnitMs().toFixed(1)} ms)`);
 });
 
 // The gate with a fake dsh: the Assistant chat "damon", a branch chat "chat-b" and their subagents.

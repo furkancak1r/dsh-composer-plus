@@ -57,6 +57,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import './temp-home.mjs';
+import { assertFast } from './perf.mjs';
 import * as host from '../index.js';
 
 const checks = [];
@@ -121,8 +122,7 @@ await check('item 1: a self-quote that is not in the chat log', async () => {
   assert.deepEqual(host.selfQuotes('~~~\nÖnceki yanıtımda "bu da bir kod örneği" yazdım.\n~~~~\nÖnceki yanıtımda "bu cümle kodun dışında" yazdım.'), ['bu cümle kodun dışında'], 'only the text outside the fence');
   // Review 1 (P4): worst-case texts stay fast.
   for (const s of ["'a ".repeat(20000), '‘a’b '.repeat(20000), 'önceki yanıtımda '.repeat(5000), '"aaaaaaaaaaaaaa" dedim '.repeat(4000)]) {
-    const started = performance.now(); host.selfQuotes(s);
-    assert.ok(performance.now() - started < 1000, `selfQuotes stays fast (${s.slice(0, 12)}…)`);
+    assertFast(`selfQuotes stays fast (${s.slice(0, 12)}…)`, 100, () => host.selfQuotes(s));
   }
   // 2026-11-24 11:12, the correct case: the earlier answer has the sentence.
   typed('damon', 'DSH ne zaman?');
@@ -174,8 +174,11 @@ await check('item 1: a self-quote that is not in the chat log', async () => {
   }
   // Review 1 (P4): a long log stays fast (each earlier answer is folded only while a quote is not found).
   for (let i = 0; i < 2000; i++) say('damon', `Rapor ${i}: ${'iş bitti, testler geçti. '.repeat(40)}`);
-  { const started = performance.now(); say('damon', 'Önceki yanıtımda "bu cümle hiçbir yanıtta yok" yazdım.');
-    assert.ok(performance.now() - started < 1000, 'a long log stays fast');
+  { const longQuote = 'Önceki yanıtımda "bu cümle hiçbir yanıtta yok" yazdım.';
+    // Each timed repeat is withdrawn at once, so the next one folds the long log again; the kept answer comes last.
+    assertFast('a long log stays fast', 100, () => { const e = say('damon', longQuote);
+      push('damon', 'user/message', { content: [], source: { kind: 'composer-plus-rollback' } }, { sourceEventSeqs: [e.seq] }); });
+    say('damon', longQuote);
     assert.equal(notesOf(await step('damon')).length, 1, 'a long log: the note'); }
   say('s-web', `Önceki yanıtımda "Savaş Bey'e gidecek mail hâlâ panoda olmalı." yazdım.`);
   assert.deepEqual(notesOf(await step('s-web')), [], 'another chat: no note');
@@ -358,8 +361,7 @@ await check('item 5: a self-quote after "bir cümleyi düzeltiyorum:"', async ()
   assert.deepEqual(host.selfQuotes('Önceki yanıtımda o cümlemi düzeltiyorum “rapor bu akşam hazır olur”'), ['rapor bu akşam hazır olur'], 'o cümlemi düzeltiyorum');
   assert.deepEqual(host.selfQuotes('Önceki yanıtımdaki bir cümleyi düzeltiyorum. Alt ajana "testleri çalıştır ve raporla" dedim.'), [], 'a sentence end between');
   for (const s of ['önceki yanıtımdaki bir cümleyi düzeltiyorum '.repeat(5000), `önceki yanıtımdaki bir cümleyi düzeltiyorum:${' '.repeat(50000)}x`]) {
-    const started = performance.now(); host.selfQuotes(s);
-    assert.ok(performance.now() - started < 1000, `selfQuotes stays fast (${s.slice(0, 12)}…)`);
+    assertFast(`selfQuotes stays fast (${s.slice(0, 12)}…)`, 100, () => host.selfQuotes(s));
   }
   say('damon', s1317);
   assert.match(notesOf(await step('damon'))[0] ?? '', /"Okların gelmesine büyük olasılıkla .* doğrulanmadı\." as your own earlier words/, '13:17: a note');
@@ -1227,11 +1229,10 @@ await check('item 7: a relay with a deletion in its task text passes; the approv
   fresh(r22.folderTouch, 'Delete the branch and remove its worktree.', refusalOf('a worktree'), `a worktree word in the hands-off name: ${r22.folderTouch}`);
   for (const approval of [r22.promesNight, r22.proso, r22.tether, names.both, names.plural, names.passkey, loud])
     fresh(approval, 'Delete the branch and remove its worktree.', undefined, `names both kinds (review 22): ${approval}`);
-  // Review 22 (P4): linear time; 100 000 characters stay under 200 ms (median of 5).
+  // Review 22 (P4): linear time; 100 000 characters: the median of 5 under 20 calibration units (test/perf.mjs).
   for (const unit of ['rm. ', 'sil. ', 'git. ', 'Dalı sil. ', 'Delete the branch. ']) {
-    const rest = unit.repeat(Math.ceil(100000 / unit.length)).slice(0, 100000); const times = [];
-    for (let i = 0; i < 5; i++) { const started = performance.now(); relay(promes, rest); times.push(performance.now() - started); }
-    assert.ok(times.sort((a, b) => a - b)[2] < 200, `100 000 characters of "${unit}" stay under 200 ms (${times[2].toFixed(1)} ms)`);
+    const rest = unit.repeat(Math.ceil(100000 / unit.length)).slice(0, 100000);
+    assertFast(`100 000 characters of "${unit}" stay fast`, 20, () => relay(promes, rest));
   }
   for (const rest of [`${'delete '.repeat(20000)}\n${' \t'.repeat(20000)}remove\n${'push '.repeat(20000)}`, 'a'.repeat(50000), `delete ${'a'.repeat(50000)}`,
     // Review 6: 5000 “ marks, not 20 000: looseRelay's strips (the same on main) are slow on them (plan: open item).
@@ -1308,12 +1309,11 @@ await check('item 7: a relay with a deletion in its task text passes; the approv
     `Do not merge${', if y, or'.repeat(8000)} delete the branch`, `delete the ${'x branch plus '.repeat(6000)}y worktree`,
     `clean up ${'a and '.repeat(16000)}b branches`, `delete ${'a.md, and then '.repeat(5300)}.worktrees/x`,
     `delete the ${'x branch and afterwards '.repeat(3400)}y worktree`, `delete the logs ${'and inspect '.repeat(6600)}branches`]) {
-    const started = performance.now(); relay(promes, rest);
-    assert.ok(performance.now() - started < 1000, `the check stays fast (${rest.slice(0, 12)}…)`);
+    // Median of 3 (not 5): this loop runs the check on many texts.
+    assertFast(`the check stays fast (${rest.slice(0, 12)}…)`, 100, () => relay(promes, rest), 3);
   }
   // Review 1 (P4): a long run of letters after a relay header.
-  { const started = performance.now(); host.relayRefusal(`Furkan's approval (exact text): "${promes}"\n${'a'.repeat(50000)}`, log, 0, now);
-    assert.ok(performance.now() - started < 1000, 'a long run of letters stays fast'); }
+  assertFast('a long run of letters stays fast', 100, () => host.relayRefusal(`Furkan's approval (exact text): "${promes}"\n${'a'.repeat(50000)}`, log, 0, now));
 });
 
 await check('item 5: a guess word in an answer', async () => {
@@ -1372,21 +1372,20 @@ await check('item 5: a guess word in an answer', async () => {
   }
   // Review 1 (P3): the cheap test comes first, and a match checks only the text around it.
   assert.deepEqual(host.guessWords('"‘a'.repeat(100000)), { words: [], context: undefined }, 'no word: nothing');
-  { const big = '"‘a'.repeat(100000); let t = performance.now(); host.guessWords(big);
-    assert.ok(performance.now() - t < 60, `300k characters without a word are fast (${Math.round(performance.now() - t)} ms)`);
-    t = performance.now(); const r = host.guessWords(`${big} galiba`);
+  { const big = '"‘a'.repeat(100000);
+    assertFast('300k characters without a word are fast', 6, () => host.guessWords(big));
+    const r = assertFast('300k characters of quote marks and one word are fast', 12, () => host.guessWords(`${big} galiba`)).value;
     assert.deepEqual(r.words, ['galiba']);
-    assert.ok(performance.now() - t < 120, `300k characters of quote marks and one word are fast (${Math.round(performance.now() - t)} ms)`);
-    t = performance.now(); assert.deepEqual(host.guessWords('"galiba" '.repeat(10000)).words, []); // a match inside a quote, 10000 times
-    assert.ok(performance.now() - t < 400, `many words inside quotes are fast (${Math.round(performance.now() - t)} ms)`); }
+    const quoted = assertFast('many words inside quotes are fast', 40, () => host.guessWords('"galiba" '.repeat(10000))).value; // a match inside a quote, 10000 times
+    assert.deepEqual(quoted.words, []); }
   // Final review (P2): runs of one opening mark, with one guess word per line, stay linear (a mark that never closes does
   // not rescan the text behind it). Measured on this Mac: before the fix 265-1465 ms, after 3-9 ms.
   for (const unit of ['“', '“a', '‘a', " 'a", '"‘a']) {
-    const big = (unit.repeat(Math.floor(3900 / unit.length)) + ' galiba\n').repeat(77); const t = performance.now(); const r = host.guessWords(big);
+    const big = (unit.repeat(Math.floor(3900 / unit.length)) + ' galiba\n').repeat(77);
+    const r = assertFast(`300k characters of ${unit} runs are fast`, 12, () => host.guessWords(big)).value;
     assert.deepEqual(r.words, ['galiba'], `the word is found after a run of ${unit}`);
-    assert.ok(performance.now() - t < 120, `300k characters of ${unit} runs are fast (${Math.round(performance.now() - t)} ms)`);
   }
-  { const t = performance.now(); host.guessWords(`${'“'.repeat(100000)} galiba`); assert.ok(performance.now() - t < 120, 'one line of 100k “ is fast'); }
+  assertFast('one line of 100k “ is fast', 12, () => host.guessWords(`${'“'.repeat(100000)} galiba`));
   // Final review (P3): a long line is read whole, so a two-word guess word at any place is found.
   for (const n of [3990, 3995, 3996, 4000, 4010]) assert.deepEqual(host.guessWords(`${'x'.repeat(n)} bir olasılık var.`).words, ['bir olasılık'], `a long line (${n}): bir olasılık`);
   // Final review (P3): in a callout box, a fenced code block and a nested quote are not Damon's own text.
@@ -1396,19 +1395,20 @@ await check('item 5: a guess word in an answer', async () => {
   assert.deepEqual(host.guessWords('> [!DETAILS] Mail\n> > alıntı muhtemelen\n> Not: sanırım.').words, ['sanırım'], 'the callout text after a nested quote counts');
   // Final review round 2 (P2): a long line of `](` without a closing `)` stays linear (it took 16-51 s on 300k characters).
   for (const big of [`${']('.repeat(150000)} galiba`, `${'](a '.repeat(75000)} galiba`]) {
-    const t = performance.now(); assert.deepEqual(host.guessWords(big).words, ['galiba']);
-    assert.ok(performance.now() - t < 300, `300k characters of ]( are fast (${Math.round(performance.now() - t)} ms)`);
+    const r = assertFast('300k characters of ]( are fast', 30, () => host.guessWords(big)).value;
+    assert.deepEqual(r.words, ['galiba']);
   }
   assert.deepEqual(host.guessWords('Bak [x](https://a.b/c_(d)) ve galiba.').words, ['galiba'], 'a link target with one pair of parentheses is cut whole');
   assert.deepEqual(host.guessWords('Bak [x](https://a.b/muhtemelen_(d)) tamam.').words, [], 'the word inside such a target');
   // Final review round 2 (P2): a callout box of 150k lines does not overflow the stack.
-  { const t = performance.now(); const r = host.guessWords(`> [!DETAILS] Log\n${'> a\n'.repeat(150000)}> Sonuç: galiba`);
-    assert.deepEqual(r.words, ['galiba'], 'a callout of 150k lines'); assert.ok(performance.now() - t < 1500, `a callout of 150k lines is fast (${Math.round(performance.now() - t)} ms)`); }
+  { const r = assertFast('a callout of 150k lines is fast', 150, () => host.guessWords(`> [!DETAILS] Log\n${'> a\n'.repeat(150000)}> Sonuç: galiba`)).value;
+    assert.deepEqual(r.words, ['galiba'], 'a callout of 150k lines'); }
   // Final review round 2 (P3): an apostrophe after a digit is inside a quote ('saat 12'de …'); a name's apostrophe still is not a quote.
   assert.deepEqual(host.guessWords("Furkan 'saat 12'de galiba gelirim' dedi.").words, [], 'an apostrophe after a digit');
   assert.deepEqual(host.guessWords("Bey'e söyledim, muhtemelen gelir; Ali'nin notu.").words, ['muhtemelen'], "a name's apostrophe is not a quote");
-  { const big = (" '1'a".repeat(780) + ' galiba\n').repeat(77); const t = performance.now(); assert.deepEqual(host.guessWords(big).words, ['galiba']);
-    assert.ok(performance.now() - t < 120, `300k characters of '1'a runs are fast (${Math.round(performance.now() - t)} ms)`); }
+  { const big = (" '1'a".repeat(780) + ' galiba\n').repeat(77);
+    const r = assertFast(`300k characters of '1'a runs are fast`, 12, () => host.guessWords(big)).value;
+    assert.deepEqual(r.words, ['galiba']); }
   // Final review round 2 (P4): an indented callout line, and a marker line that follows a plain quote line.
   for (const text of ['> [!DETAILS] Log\n>   ```\n>   muhtemelen log satırı\n>   ```\nBitti.', '> [!DETAILS] Log\n  > ```\n  > muhtemelen log satırı\n  > ```\nBitti.',
     'Alıntı:\n> düz satır\n> [!NOTE]\n> muhtemelen bu', '> alıntı\n> [!DETAILS] Not\n> galiba']) assert.deepEqual(host.guessWords(text).words, [], `not Damon's guess: ${JSON.stringify(text)}`);
@@ -1421,9 +1421,9 @@ await check('item 5: a guess word in an answer', async () => {
   assert.deepEqual(host.guessWords('Bak [x](a\\(muhtemelen) tamam.').words, [], 'an escaped parenthesis');
   assert.deepEqual(host.guessWords('Bak [x](docs/a_(b_(c))) ve galiba.').words, ['galiba'], 'the text after such a target counts');
   for (const unit of ['](\\', '](\\(', '](a(b(']) {
-    const big = `${unit.repeat(Math.floor(300000 / unit.length))} galiba`; const t = performance.now();
-    assert.deepEqual(host.guessWords(big).words, ['galiba'], `the word after 300k characters of ${unit}`);
-    assert.ok(performance.now() - t < 300, `300k characters of ${unit} are fast (${Math.round(performance.now() - t)} ms)`);
+    const big = `${unit.repeat(Math.floor(300000 / unit.length))} galiba`;
+    const r = assertFast(`300k characters of ${unit} are fast`, 30, () => host.guessWords(big)).value;
+    assert.deepEqual(r.words, ['galiba'], `the word after 300k characters of ${unit}`);
   }
   // Final review round 5 (P4): a fenced code block in a list item (4 or more spaces) is code; the text after it counts.
   for (const text of ['10. Adım:\n    ```\n    muhtemelen log\n    ```\nBitti.', '- a\n  - b\n    ```text\n    galiba\n    ```\nSon.',
@@ -1442,8 +1442,8 @@ await check('item 5: a guess word in an answer', async () => {
   assert.deepEqual(host.guessWords('1. ```bash\n   npm test\n   ```\nSonuç: galiba doğru.').words, ['galiba'], 'the text after a list-marker fence counts');
   for (const text of ['- ```kod``` tamam, galiba.', '- Galiba doğru.', '- -> galiba', '5 > 3, galiba.']) assert.deepEqual(host.guessWords(text).words, ['galiba'], `Damon's own text: ${JSON.stringify(text)}`);
   for (const big of [`${'- '.repeat(150000)}x\ngaliba`, `${'1. '.repeat(100000)}x\ngaliba`]) {
-    const t = performance.now(); assert.deepEqual(host.guessWords(big).words, ['galiba']);
-    assert.ok(performance.now() - t < 300, `long list-marker runs are fast (${Math.round(performance.now() - t)} ms)`);
+    const r = assertFast('long list-marker runs are fast', 30, () => host.guessWords(big)).value;
+    assert.deepEqual(r.words, ['galiba']);
   }
   // The limit of ponytail: the ASCII spelling is not a word of the list.
   assert.deepEqual(host.guessWords('Sanirim, buyuk olasilikla ve galibA yok.').words, ['galiba'], 'only the Turkish spelling');
@@ -1461,8 +1461,11 @@ await check('item 5: a guess word in an answer', async () => {
   assert.deepEqual(notesOf(await step('damon')), [], 'no text: no note');
   assert.deepEqual(notesOf(await step('s-web')), [], 'another chat: no note');
   // A long answer stays fast.
-  { const started = performance.now(); say('damon', `${"'a ".repeat(20000)} ${'"b '.repeat(20000)} galiba`);
-    assert.ok(performance.now() - started < 1000, 'worst-case text stays fast'); await step('damon'); }
+  { // Each timed repeat is withdrawn at once (see the long-log row); the kept answer comes last.
+    const worst = `${"'a ".repeat(20000)} ${'"b '.repeat(20000)} galiba`;
+    assertFast('worst-case text stays fast', 100, () => { const e = say('damon', worst);
+      push('damon', 'user/message', { content: [], source: { kind: 'composer-plus-rollback' } }, { sourceEventSeqs: [e.seq] }); });
+    say('damon', worst); await step('damon'); }
   // A rollback or rewind of the answer drops its note.
   for (const kind of ['composer-plus-rollback', 'dsh-rewind']) {
     const old = say('damon', `Galiba bu cevap geri alındı (${kind}).`);
@@ -1548,12 +1551,12 @@ await check('item 6: a reference to a block of the previous answer that it does 
     assert.equal(host.blockRef(text), undefined, `not a reference: ${JSON.stringify(text)}`);
   }
   // Review 4: a negative form after the sentence end does not count; the first reference without one wins.
-  { const t = performance.now(); host.blockRef(`${'önceki yanıtımdaki kod bloğu yoktu '.repeat(20000)}`); assert.ok(performance.now() - t < 300, 'many negated references stay fast'); }
+  assertFast('many negated references stay fast', 30, () => host.blockRef(`${'önceki yanıtımdaki kod bloğu yoktu '.repeat(20000)}`));
   for (const [text, onay] of [['Önceki yanıtımdaki kod bloğunu kopyala. Hata yok.', false], ['Önceki yanıtımdaki kod bloğu eksiksiz, kopyala.', false], ['Önceki yanıtımda kod bloğu yoktu, önceki yanıtımdaki onay butonuna bas.', true],
     ['Bir önceki yanıtımdaki kod bloğunda', false], ['önceki yanıttaki kod bloğunu kopyala', false], ['Önceki yanıtımda verdiğim onay bloğuna bas', true], ['ÖNCEKİ YANITIMDAKİ KOD BLOĞU', false]]) {
     assert.equal(host.blockRef(text)?.onay, onay, `a reference: ${text}`);
   }
-  { const t = performance.now(); host.blockRef(`${'önceki yanıtımdaki '.repeat(20000)} x`); assert.ok(performance.now() - t < 300, 'a long text stays fast'); }
+  assertFast('a long text stays fast', 30, () => host.blockRef(`${'önceki yanıtımdaki '.repeat(20000)} x`));
   say('damon', 'Düz bir yanıt.');
   say('s-web', 'Önceki yanıtımdaki kod bloğunda.');
   assert.deepEqual(notesOf(await step('s-web')), [], 'another chat: no note');
@@ -1598,11 +1601,11 @@ await check('item 7: a hands-on "Senden:" step that an agent can do', async () =
     assert.deepEqual(notesOf(await step('damon')), [], `no note: ${JSON.stringify(text)}`);
   }
   // Review 4 (P4): many "Senden:" lines: the last one is read once.
-  { const t = performance.now(); assert.equal(host.handsOnStep(`${'Senden:\n\n'.repeat(100000)}x`), undefined);
-    assert.ok(performance.now() - t < 300, `100k Senden lines stay fast (${Math.round(performance.now() - t)} ms)`); }
+  { const stepText = assertFast('100k Senden lines stay fast', 30, () => host.handsOnStep(`${'Senden:\n\n'.repeat(100000)}x`)).value;
+    assert.equal(stepText, undefined); }
   // Review 3: the DSH suffix is bounded, so a long step stays fast.
-  { const t = performance.now(); assert.ok(host.handsOnStep(`Senden: Terminal'e yapıştır ${'dsh'.repeat(50000)}`) !== undefined);
-    assert.ok(performance.now() - t < 100, `a long step stays fast (${Math.round(performance.now() - t)} ms)`); }
+  { const longStep = assertFast('a long step stays fast', 10, () => host.handsOnStep(`Senden: Terminal'e yapıştır ${'dsh'.repeat(50000)}`)).value;
+    assert.ok(longStep !== undefined); }
   say('s-web', "Senden: Terminal'e yapıştır.");
   assert.deepEqual(notesOf(await step('s-web')), [], 'another chat: no note');
 });
@@ -1657,8 +1660,8 @@ await check('item 8: an agent report with a "Not verified" part', async () => {
   for (const text of ['Not verified: nothing but the log line.', '## Doğrulanmadı\n- None except the port.']) assert.equal(host.notVerifiedReport(text), true, `a claim: ${text}`);
   // Review 2 (P4): a long run of marks after the heading stays linear.
   for (const big of [`## Not verified\n${'- '.repeat(50000)}x`, `Not verified: ${'- '.repeat(50000)}x`, `Not verified: ${'—'.repeat(100000)}x`]) {
-    const t = performance.now(); assert.equal(host.notVerifiedReport(big), true);
-    assert.ok(performance.now() - t < 100, `50k marks stay fast (${Math.round(performance.now() - t)} ms)`);
+    const verified = assertFast('50k marks stay fast', 10, () => host.notVerifiedReport(big)).value;
+    assert.equal(verified, true);
   }
   for (const text of ['Everything is verified with the test output.', '```\nNot verified\n```', 'The log says not verified.', 'Doğrulandı: testler geçti.',
     // Review 1 (P4): an empty "Not verified" part.
@@ -1794,8 +1797,8 @@ await check('item 18: an onay block that names a branch that no project has', as
     assert.deepEqual(host.onayBranches(block('Onaylıyorum: `fix/new-a` dalı açılsın, yeni dal `fix/new-b` ve origin/fix/x ile fix/x.')), ['fix/x'], 'quotes around a new name; origin/fix/x and fix/x read once');
     // Review P4-6: a long block stays fast (each look reads at most 60 characters next to the name).
     { const long = block(Array.from({ length: 20000 }, (_, i) => `fix/a${i} ve`).join(' '));
-      const t = performance.now(); assert.equal(host.onayBranches(long).length, 20000);
-      assert.ok(performance.now() - t < 1000, `a block of 20,000 names is fast (${Math.round(performance.now() - t)} ms)`); }
+      const branchNames = assertFast('a block of 20,000 names is fast', 100, () => host.onayBranches(long)).value;
+      assert.equal(branchNames.length, 20000); }
     say('damon', 'fix/error-review-20251125 dalını kontrol ediyorum.');
     assert.deepEqual(notesOf(await step('damon')), [], 'outside an onay block: no check');
     say('s-web', block('Onaylıyorum: fix/error-review-20251125 dalı silinsin.'));
@@ -2101,18 +2104,21 @@ await check('item 5b: the guess forms -yor olmalı, -mış olmalı, -mış olabi
     'Yapılacaklar için onay alınmış olmalı.', 'Silinecekler için yedek alınmış olmalı.', 'Artıklar için temizlik yapılmış olmalı.']) {
     assert.deepEqual(host.guessWords(text).words, [], `no guess: ${JSON.stringify(text)}`);
   }
-  { const big = `${'deploy için testler geçmiş olmalı, '.repeat(9000)}`; const t = performance.now(); assert.deepEqual(host.guessWords(big).words, []);
-    assert.ok(performance.now() - t < 300, `9000 requirement clauses on one line are fast (${Math.round(performance.now() - t)} ms)`); }
+  { const big = `${'deploy için testler geçmiş olmalı, '.repeat(9000)}`;
+    const clauses = assertFast('9000 requirement clauses on one line are fast', 30, () => host.guessWords(big)).value;
+    assert.deepEqual(clauses.words, []); }
   say('damon', 'Kullanıcılar hâlâ 30.11 sürümünü kullanıyor olmalı.');
   assert.match(notesOf(await step('damon'))[0] ?? '', /guess word\(s\) "kullanıyor olmalı" \(/, 'the note of 2026-12-01');
   // The note is unchanged for "hazır olmalı" (READY_CLAIM) and gives no guess note.
   say('damon', 'Test ortamı hazır olmalı.');
   assert.deepEqual(notesOf(await step('damon')), [], 'a deontic "hazır olmalı": no note');
   // A verb stem has at most 40 letters, so a giant word is no guess form and the note stays short.
-  { const big = `${'a'.repeat(300000)}ıyor olmalı`; const t = performance.now(); assert.deepEqual(host.guessWords(big).words, [], 'a 300k-letter word');
-    assert.ok(performance.now() - t < 300, `a 300k-letter word is fast (${Math.round(performance.now() - t)} ms)`); }
-  { const big = 'çalışıyor '.repeat(30000); const t = performance.now(); assert.deepEqual(host.guessWords(big).words, []);
-    assert.ok(performance.now() - t < 300, `30k -yor words without olmalı are fast (${Math.round(performance.now() - t)} ms)`); }
+  { const big = `${'a'.repeat(300000)}ıyor olmalı`;
+    const giantWord = assertFast('a 300k-letter word is fast', 30, () => host.guessWords(big)).value;
+    assert.deepEqual(giantWord.words, [], 'a 300k-letter word'); }
+  { const big = 'çalışıyor '.repeat(30000);
+    const yorWords = assertFast('30k -yor words without olmalı are fast', 30, () => host.guessWords(big)).value;
+    assert.deepEqual(yorWords.words, []); }
 });
 
 // Error review of 2026-12-02 (2026-12-01 17:26): the user typed "CANLI DEPLOY PROSOLOCAL <sha> ŞİMDİ", Damon started the
