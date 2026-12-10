@@ -94,7 +94,11 @@ for (const leak of ['OUTSIDE-SECRET', 'CRED-VALUE', 'PEM-VALUE', 'TOKEN-VALUE', 
 assert.ok(raw.includes('maxTokens: 9'), 'the rest of the yml stays');
 const verbose = execFileSync('tar', ['-tvzf', join(dest, first.name)]).toString();
 assert.match(verbose, /\.dsh\/skills\/outside-link -> .*outside\/secret\.txt/, 'a symlink is kept as a link');
-assert.match(verbose, /\.dsh\/\.env -> /, 'a symlinked .env is a link, its target is not read');
+// BSD tar drops the " -> target" display for the first pax-linkpath entry when the target passes 100 bytes
+// (a deep TMPDIR), so the .env link is proven from the archive bytes instead: it lists as a symlink, and both
+// symlink targets are stored (ustar linkname or pax linkpath) while the target's content never is (above).
+assert.match(verbose, /lrwx[^\n]* \.dsh\/\.env\n/, 'a symlinked .env is a link, its target is not read');
+assert.ok(raw.toString().split(join(outside, 'secret.txt')).length >= 3, 'both symlink targets are stored in the archive');
 assert.equal(readFileSync(join(dest, b.VAULT, first.name, 'profiles', 'web', 'cordis.patch.yml'), 'utf8').includes('TOKEN-VALUE'), true, 'the real yml is in the vault');
 if (posix) {
   for (const f of [first.name, `${first.name}.sha256`, `${first.name}.meta.json`, `${first.name}.redacted.json`]) assert.equal(statSync(join(dest, f)).mode & 0o777, 0o600, f);
