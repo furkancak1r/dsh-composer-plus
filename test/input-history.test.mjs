@@ -143,29 +143,49 @@ const user = (t, extra = {}) => ({ kind: 'user', data: { content: text(t), sourc
   r = press('ArrowDown', 0);
   assert.deepEqual(r.sent, [], '↓ again: not browsing any more, the key is left alone'); assert.equal(r.prevented, false);
 
-  // A hand-typed draft is never replaced; editing a recalled entry ends the browsing.
+  // A hand-typed draft is never replaced; editing a recalled entry ends the browsing (the draft no longer
+  // equals the recalled text, so ↑/↓ are left to the editor again).
   draft = 'my draft'; caret = draft.length; renderH();
   r = key('ArrowUp');
-  assert.deepEqual(setCalls.at(-1), '', '↑ in a typed draft: left alone');
+  assert.equal(setCalls.at(-1), '', '↑ in a typed draft: left alone');
   assert.equal(r.prevented, false, 'not consumed');
-  draft = 'h2 edited'; caret = 0; renderH(); r = key('ArrowUp');
-  assert.deepEqual(setCalls.at(-1), '', 'edited recall: browsing ended, ↑ does nothing');
+  // Recall h2 first (from empty: ↑ recalls the multiline entry, then ↑ at its first line recalls h2), then
+  // edit it by hand: browsing must end because the draft no longer equals the recalled text.
+  draft = ''; caret = 0; renderH(); key('ArrowUp');
+  assert.equal(setCalls.at(-1), 'l1\n\nl2', 'setup: the multiline entry recalled first');
+  caret = 0; renderH(); key('ArrowUp');
+  assert.equal(setCalls.at(-1), 'h2', 'setup: h2 recalled');
+  draft = 'h2 edited'; caret = draft.length; renderH();
+  const beforeEdit = setCalls.length;
+  r = key('ArrowUp');
+  assert.equal(setCalls.length, beforeEdit, 'edited recall: ↑ sends nothing new'); assert.equal(r.prevented, false, 'and is not consumed');
+  r = key('ArrowDown');
+  assert.equal(setCalls.length, beforeEdit, 'edited recall: ↓ sends nothing new'); assert.equal(r.prevented, false);
 
   // The slash/@ menu owns the arrows; modifiers and other targets are ignored.
-  draft = ''; caret = 0; menuOpen = true; renderH(); r = key('ArrowUp');
-  assert.deepEqual(setCalls.at(-1), '', 'with the trigger menu open, the arrows are not ours');
-  menuOpen = false; renderH(); r = key('ArrowUp', { shiftKey: true });
-  assert.deepEqual(setCalls.at(-1), '', 'Shift+↑ is not browsing');
+  draft = ''; caret = 0; menuOpen = true; renderH();
+  const beforeMenu = setCalls.length;
+  r = key('ArrowUp');
+  assert.equal(setCalls.length, beforeMenu, 'with the trigger menu open, the arrows are not ours');
+  menuOpen = false; renderH();
+  const beforeShift = setCalls.length;
+  r = key('ArrowUp', { shiftKey: true });
+  assert.equal(setCalls.length, beforeShift, 'Shift+↑ is not browsing');
   r = key('ArrowUp', { target: { closest: () => null } });
-  assert.deepEqual(setCalls.at(-1), '', 'outside the composer input: ignored');
+  assert.equal(setCalls.length, beforeShift, 'outside the composer input: ignored');
 
-  // Teardown: the effect cleanup removes the very listener it added.
+  // Teardown: the effect cleanup removes the very listener it added (the disposer the feature off-chain runs
+  // when the switch turns the feature off); a remount registers it again and browsing works again.
   const entry = hooks.find((h) => h && typeof h === 'object' && 'off' in h);
   assert.ok(entry?.off, 'the effect registered a cleanup');
   entry.off();
   assert.equal(seat.removed?.type, 'keydown', 'teardown removes the keydown listener');
   assert.equal(seat.removed?.fn, seat.added.fn, 'the same handler that was added');
   assert.equal(seat.removed?.capture, true, 'in the capture phase');
+  hooks = []; draft = ''; caret = 0; renderH();
+  assert.equal(seat.added?.type, 'keydown', 'a remount registers the listener again');
+  r = press('ArrowUp', 0);
+  assert.deepEqual(r.sent, ['l1\n\nl2'], 'and browsing works again after the remount');
 }
 
 console.log('input-history checks passed');
