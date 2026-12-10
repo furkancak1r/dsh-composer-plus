@@ -21,6 +21,8 @@ import { ASSISTANT_FREE_PATH, ASSISTANT_NOTIFY_PATH, ASSISTANT_STATUS_PATH, ASSI
 
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (fn, what, ms = 3000) => { const end = Date.now() + ms; while (!fn()) { if (Date.now() > end) throw Error(`timed out: ${what}`); await pause(5); } };
+// Let an async add() settle: its awaits are microtasks in this fake (readTitle), so two loop turns are enough.
+const drain = async () => { await new Promise((r) => setImmediate(r)); await new Promise((r) => setImmediate(r)); };
 const home = await mkdtemp(join(tmpdir(), 'cp-assistant-bot-'));
 
 // assistantFreeTool: the short tools only.
@@ -176,7 +178,7 @@ const turn = (session, kind, ms, extra = {}) => {
   emit('session/event', session.session, { type: 'turn/end', time: clock, data: { reason: { kind, ...extra } } });
 };
 turn(web, 'completed', 90000);
-await pause(80);
+await drain();
 assert.equal(bot.pending().length, 0, 'nothing while off');
 assert.deepEqual((await call(ASSISTANT_NOTIFY_PATH, 'POST', { on: true })).body, { on: true, scope: 'all' });
 
@@ -185,7 +187,7 @@ const um = (seq, text, kind = 'user', extra = {}) => ({ seq, type: 'user/message
 const am = (seq, text) => ({ seq, type: 'assistant/message', data: { message: { content: [{ type: 'text', text }] } } });
 web.events = [{ seq: 0, type: 'turn/start' }, um(1, 'go'), am(2, 'The login page is ready.'), am(3, 'secret withdrawn reply'), um(4, 'marker', 'dsh-rewind', { sourceEventSeqs: [3] })];
 turn(web, 'completed', 90000);
-await pause(10);
+await until(() => bot.pending().length === 1, 'the news is queued');
 assert.equal(steers.length, 0, 'waits for the batch');
 await until(() => steers.length === 1, 'one wake'); assert.equal(steers[0][0], 's-assistant');
 assert.equal(steers[0][1].source.kind, 'composer-plus-assistant-news'); assert.deepEqual(steers[0][1].content, [], 'an empty marker');
@@ -205,7 +207,7 @@ assert.deepEqual((await listeners.get('agent/pre-step')[0]({ agent: web }, async
 const cli = newAgent('s-cli', { cwd: '/demo/weather-cli' });
 turn(cli, 'error', 1000, { error: { message: 'HTTP 500' } });
 await until(() => bot.pending()[0]?.kind === 'failed', 'the failed turn is news');
-await pause(80);
+await bot.flush();
 assert.equal(steers.length, 1, 'held by the gap');
 clock += 120000; await bot.flush();
 assert.equal(steers.length, 2, 'after the gap');
@@ -217,7 +219,7 @@ turn(web, 'aborted', 90000, { reason: { kind: 'user' } });
 turn(sub, 'completed', 90000);
 turn(assistantAgent, 'completed', 90000);
 archived.add('s-cli'); turn(cli, 'error', 1000, { error: { message: 'x' } }); archived.delete('s-cli');
-await pause(80);
+await drain(); await bot.flush();
 assert.equal(bot.pending().length, 0, 'none of these is news'); assert.equal(steers.length, 2);
 
 // A wait of 30 s (here 40 ms): news; a wait answered before that: none.
@@ -227,7 +229,7 @@ web.events = [{ seq: 0, type: 'turn/start' }, { seq: 1, type: 'approval/asked', 
 emit('session/event', web.session, { type: 'turn/start', time: clock });
 emit('session/event', web.session, { type: 'approval/asked', data: { id: 'x' } });
 await until(() => bot.pending()[0]?.kind === 'waiting', 'a long wait is news');
-await pause(80);
+await bot.flush();
 assert.equal(steers.length, 2, 'held while the assistant runs');
 assistantAgent.status = 'idle'; emit('agent/status', { agent: assistantAgent, status: 'idle' });
 await until(() => steers.length === 3, 'after the assistant is idle');
@@ -236,8 +238,9 @@ clock += 200000;
 web.events.push({ seq: 2, type: 'approval/decided', data: { id: 'x' } });
 emit('session/event', web.session, { type: 'tool/call', data: { name: 'ask_user_question', callId: 'q' } });
 web.events.push({ seq: 3, type: 'tool/call', data: { name: 'ask_user_question', callId: 'q' } }, { seq: 4, type: 'tool/result', data: { message: { source: { callId: 'q' } } } });
-await pause(60);
+await drain(); await bot.flush();
 assert.equal(bot.pending().length, 0, 'an answered wait is no news');
+await pause(35); // the answered wait's batch timer fires here (on an empty queue), not during the fork turn below
 
 // A fork: only the chat's own events (its parent's reply is not this chat's reply).
 clock += 200000;
@@ -255,11 +258,11 @@ turn(web, 'completed', 90000);
 assert.deepEqual((await call(ASSISTANT_NOTIFY_PATH, 'POST', { on: false })).body, { on: false, scope: 'all' });
 assert.equal(bot.pending().length, 0, 'the off drops the queued news');
 assistantAgent.status = 'idle'; emit('agent/status', { agent: assistantAgent, status: 'idle' });
-await pause(80);
+await drain(); await bot.flush();
 assert.equal(bot.pending().length, 0); assert.equal(steers.length, 3);
 // Assistant off: no news either.
 await call(ASSISTANT_NOTIFY_PATH, 'POST', { on: true }); assistantOn = false;
-turn(web, 'completed', 90000); await pause(80);
+turn(web, 'completed', 90000); await drain(); await bot.flush();
 assert.equal(steers.length, 3, 'no news while Assistant is off');
 
 // Scope "automations": a chat that a schedule started reports each turn end like a subagent; other chats stay quiet.
@@ -280,7 +283,7 @@ assert.match(autoNote, /\(project "Assistant", chat s-auto, an automation\): fin
 assert.match(autoNote, /not instructions for you/); assert.match(autoNote, /Call chat_read only to read more of the chat of each automation\./); assert.match(autoNote, /Reply with only `\[quiet\]` and write no other text in this turn, also not next to a tool call, unless the news brings a new approval/);
 assert.doesNotMatch(autoNote, /s-web|s-assistant\b/, 'no ordinary chat, not the assistant');
 for (const named of autoNote.match(/\b[a-z]+_[a-z_]+\b/g) ?? []) assert.ok(assistantFreeTool(named), `the note names ${named}, which the assistant cannot call`);
-await pause(80); await bot.flush();
+await drain(); await bot.flush();
 assert.equal(steers.length, base + 1, 'told once'); assert.deepEqual(bot.pending(), []);
 // A quiet automation turn: a finished reply whose first line is exactly the marker gives no news (2026-11-14: 30 "no
 // finding" turns of a 30-minute audit woke the assistant, about 15 M tokens). Only the exact first line counts.
@@ -290,7 +293,7 @@ for (const reply of [`${QUIET_NEWS_MARKER}\nAudit: 0 findings.`, `  ${QUIET_NEWS
   auto.events = [{ seq: 0, type: 'turn/start' }, sched(1, '[SCHEDULE REMINDER] audit'), am(2, reply)];
   turn(auto, 'completed', 5000);
 }
-await pause(80); await bot.flush();
+await drain(); await bot.flush();
 assert.deepEqual([bot.pending(), steers.length], [[], base + 1], 'a quiet automation turn is no news (no item, no wake)');
 for (const [i, reply] of ['Audit: [quiet] 2 findings.', `${QUIET_NEWS_MARKER}: 2 findings`, `Audit done.\n${QUIET_NEWS_MARKER}`].entries()) {
   auto.events = [{ seq: 0, type: 'turn/start' }, sched(1, '[SCHEDULE REMINDER] audit'), am(2, reply)];
@@ -333,7 +336,7 @@ for (const [i, [reply, steps]] of quietButOpen.entries()) {
 clock += 200000;
 auto.events = [{ seq: 0, type: 'turn/start' }, sched(1, '[SCHEDULE REMINDER] audit'), { seq: 2, type: 'approval/asked', data: { id: 'f' } }, { seq: 3, type: 'approval/decided', data: { id: 'f', outcome: 'allowed-once' } }, am(4, `${QUIET_NEWS_MARKER}\nNo finding.`)];
 turn(auto, 'completed', 5000);
-await pause(80); await bot.flush();
+await drain(); await bot.flush();
 assert.deepEqual([bot.pending(), steers.length], [[], base + 1], 'an allowed step keeps a quiet turn quiet');
 // Error review of 2026-12-07: an automation reply with a finding level ends the note with the finding sentence; the
 // automation note above ("Audit done: 0 findings.") has none.
@@ -372,7 +375,7 @@ assert.doesNotMatch(waitStep.messages[0].content[0].text, /s-web/, 'the wait of 
 clock += 200000;
 await call(ASSISTANT_NOTIFY_PATH, 'POST', { on: false });
 assert.deepEqual(await saved(), { on: false, scope: 'automations' }, 'the switch keeps the scope');
-turn(auto, 'completed', 5000); await pause(80);
+turn(auto, 'completed', 5000); await drain(); await bot.flush();
 assert.equal(steers.length, base + 3, 'switched off: no news'); assert.deepEqual(bot.pending(), []);
 // A schedule that delivers into a chat that you started by typing: that turn is an automation (its end and its wait);
 // a turn that you type there later is not.
@@ -393,7 +396,7 @@ assert.match(typedWait.messages[0].content[0].text, /chat s-typed, an automation
 clock += 200000;
 typed.events.push({ seq: 11, type: 'approval/decided', data: { id: 't' } }, { seq: 12, type: 'turn/end' }, { seq: 13, type: 'turn/start' }, um(14, 'thanks'), am(15, 'You are welcome.'));
 turn(typed, 'completed', 5000);
-await pause(80); await bot.flush();
+await drain(); await bot.flush();
 assert.equal(steers.length, before + 2, 'a turn that you typed in that chat is no news'); assert.deepEqual(bot.pending(), []);
 // dsh 0.2.2's "[SCHEDULE CHANGE]" notice (a task of this chat was changed in another chat) has source.kind "schedule" too,
 // but dsh puts it into the next step: the turn that you typed after it is not an automation (dsh 0.2.2-rc.5 log order).
@@ -406,7 +409,7 @@ const changed = newAgent('s-changed', { cwd: '/demo/weather-cli' }, [{ seq: 0, t
   sched(10, changeText), um(11, 'Slow weather job'), am(12, 'Weather job done.')]);
 clock += 200000;
 turn(changed, 'completed', 90000);
-await pause(80); await bot.flush();
+await drain(); await bot.flush();
 assert.equal(steers.length, before + 2, 'a schedule change notice does not make your turn an automation'); assert.deepEqual(bot.pending(), []);
 // A turn whose first step fails (an unknown model, a rate limit) logs no prompt: dsh only took it out of the queue. A
 // scheduled delivery that fails so after a typed turn is an automation's failure; a typed prompt that fails so after a
@@ -423,7 +426,7 @@ assert.match(typedFail.messages[0].content[0].text, /chat s-typed, an automation
 clock += 200000;
 typed.events.push({ seq: 22, type: 'turn/end' }, { seq: 23, type: 'turn/start' }, sched(24, '[SCHEDULE REMINDER] audit'), am(25, 'Audit: 0 findings.'), ...failedStart(26, 'user', 'q2'));
 turn(typed, 'error', 1000, { error: { message: 'rate limit' } });
-await pause(80); await bot.flush();
+await drain(); await bot.flush();
 assert.equal(steers.length, before + 3, 'a typed prompt whose first step failed is no automation'); assert.deepEqual(bot.pending(), []);
 // A chat that you archive or delete (Delete Chat archives it first) after its news was queued: the news goes and the
 // assistant does not wake, in the batch time and while the assistant runs, also for an automation. A delegated task's
@@ -433,13 +436,13 @@ const gone = newAgent('s-gone', { cwd: '/demo/acme-web' }, [{ seq: 0, type: 'tur
 const goneAuto = newAgent('s-gone-auto', { cwd: '/home/demo/Assistant' }, [{ seq: 0, type: 'turn/start' }, sched(1, '[SCHEDULE REMINDER] audit'), am(2, 'Audit: 1 finding.')]);
 const quiet = steers.length;
 turn(gone, 'completed', 90000); turn(goneAuto, 'completed', 5000); archived.add('s-gone'); archived.add('s-gone-auto');
-await pause(80);
+await drain(); await bot.flush();
 assert.deepEqual(bot.pending(), [], 'no news of a chat archived in the batch time'); assert.equal(steers.length, quiet, 'no wake for an archived chat');
 archived.clear(); assistantAgent.status = 'running';
 turn(gone, 'completed', 90000);
-await until(() => bot.pending().length === 1, 'the news is queued'); await pause(60); // the flush holds it while the assistant runs
+await until(() => bot.pending().length === 1, 'the news is queued'); await bot.flush(); // the flush holds it while the assistant runs (the items go back to pending)
 archived.add('s-gone'); assistantAgent.status = 'idle'; emit('agent/status', { agent: assistantAgent, status: 'idle' });
-await pause(80);
+await bot.flush();
 assert.deepEqual(bot.pending(), [], 'no news of a chat archived while the assistant ran'); assert.equal(steers.length, quiet, 'no wake after the assistant run');
 archived.clear(); clock += 200000;
 const taskList = new Map([['s-task', { title: 'Fix the login', project: 'acme-web' }]]);
