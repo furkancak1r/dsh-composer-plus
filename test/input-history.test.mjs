@@ -1,4 +1,4 @@
-// Input history (↑/↓ in an empty composer): sentTexts, the pure list builder behind ComposerHistory. The key
+// inputHistory (↑/↓ in an empty composer): sentTexts, the pure list builder behind ComposerHistory. The key
 // handling itself is covered by the real-app check test/browser-history.mjs; this pins the list rules in a unit test.
 import assert from 'node:assert/strict'; import { readFileSync } from 'node:fs';
 const src = readFileSync(new URL('../client.js', import.meta.url), 'utf8');
