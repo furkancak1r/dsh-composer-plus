@@ -13,4 +13,7 @@ for (const id of ids) {
   const { meta } = JSON.parse(read(`../locale/${id}.json`));
   assert.equal(meta.title, 'Composer Plus', id); assert.ok(meta.description.trim().length > 20, id);
 }
+const listedTests = [...pkg.scripts['test:all'].matchAll(/\btest\/([A-Za-z0-9._-]+\.test\.mjs)/g)].map((m) => m[1]);
+assert.equal(listedTests.length, new Set(listedTests).size, 'test:all lists a test file more than once');
+assert.deepEqual([...listedTests].sort(), readdirSync(new URL('./', import.meta.url)).filter((f) => f.endsWith('.test.mjs')).sort(), 'test:all must list every test/*.test.mjs file exactly once (and no other)');
 console.log(`meta checks passed (${ids.length} languages, icon)`);
