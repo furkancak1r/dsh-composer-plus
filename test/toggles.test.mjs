@@ -165,4 +165,19 @@ plan.p.onChange(true);assert.deepEqual(calls,[['planToggle',true]]);
 // dsh 0.2.3+ loads the plugin after the status service's package (upgrade guide v0.2.2-rc.2/session-status-package): its
 // name is in package.json dsh.client.inject. An older dsh skips a name that it does not have.
 assert.ok(JSON.parse(readFileSync(new URL('../package.json',import.meta.url),'utf8')).dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-session-status'),'package.json: the session status package is in dsh.client.inject');
+// 2026-12-10 regression: virtualMemory and goalContinue were missing from the setFeature chain, so a click only
+// updated the local choice, createToggles deleted that host-kept OFF_BY_DEFAULT key again, and the Host state
+// (off) won: the switch snapped back and nothing was sent.
+{ const fetches=[];
+  globalThis.fetch=async(url,init)=>{fetches.push([String(url),init]);return{ok:true,status:200,json:async()=>({on:true})};};
+  mem.delete('dsh-composer-plus.features');
+  const a=boot();const st=a.settings.inject().hooks.composerPlusToggles;
+  await a.settings.inject().setFeature('virtualMemory',true);
+  assert.ok(fetches.some(([u,i])=>u==='/api/composer-plus.corvid-memory'&&i?.method==='POST'&&JSON.parse(i.body).on===true),'virtualMemory: click posts {on:true} to the Host route');
+  assert.equal(st.getSnapshot().virtualMemory,true,'virtualMemory: switch stays on');
+  fetches.length=0;
+  await a.settings.inject().setFeature('goalContinue',true);
+  assert.ok(fetches.some(([u,i])=>u==='/api/composer-plus.goal-continue'&&i?.method==='POST'&&JSON.parse(i.body).on===true),'goalContinue: click posts {on:true} to the Host route');
+  assert.equal(st.getSnapshot().goalContinue,true,'goalContinue: switch stays on');
+  a.unload(); }
 console.log('toggle checks passed');
