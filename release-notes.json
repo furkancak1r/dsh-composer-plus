@@ -1,18 +1,18 @@
 {
-  "version": "1.41.1",
+  "version": "1.41.2",
   "notes": {
-    "en": "## Fixes\n\n- **Approve button**: it stays on the card while the chat runs again instead of disappearing when a new turn starts.\n- **Damon virtual memory** and **Goal continue**: their Settings switches now take effect (they were missing from the Host switch chain).",
-    "zh": "## 修复\n\n- **批准按钮**：当对话重新运行时，它会保持在卡片上，而不是在新一轮开始时消失。\n- **Damon 虚拟记忆**和**目标继续**：它们的设置开关现在会生效（此前缺少了 Host 开关链条）。",
-    "tr": "## Düzeltmeler\n\n- **Onayla düğmesi**: sohbet yeniden çalışmaya başlayınca kartın üzerinde kalır, yeni turda kaybolmaz.\n- **Damon sanal hafızası** ve **Hedef devamı**: Ayarlar anahtarları artık etkiler (Host anahtar zincirinde eksiklerdi).",
-    "es": "## Correcciones\n\n- **Botón Aprobar**: permanece en la tarjeta mientras el chat se ejecuta de nuevo, en vez de desaparecer al empezar un turno nuevo.\n- **Memoria virtual de Damon** y **Continuación de objetivo**: sus interruptores en Ajustes ahora funcionan (faltaban en la cadena de interruptores del Host).",
-    "pt-BR": "## Correções\n\n- **Botão Aprovar**: ele permanece no cartão enquanto o chat roda de novo, em vez de desaparecer quando um novo turno começa.\n- **Memória virtual do Damon** e **Continuação de meta**: suas chaves em Configurações agora funcionam (faltavam na cadeia de chaves do Host).",
-    "fr": "## Correctifs\n\n- **Bouton Approuver** : il reste sur la carte pendant que la discussion tourne à nouveau, au lieu de disparaître au début d’un nouveau tour.\n- **Mémoire virtuelle de Damon** et **Relance d’objectif** : leurs interrupteurs dans les Réglages fonctionnent désormais (ils manquaient à la chaîne des interrupteurs de l’hôte).",
-    "de": "## Korrekturen\n\n- **Genehmigen-Schaltfläche**: Sie bleibt auf der Karte, während der Chat erneut läuft, statt beim Start einer neuen Runde zu verschwinden.\n- **Virtuelles Damon-Gedächtnis** und **Ziel fortsetzen**: Ihre Schalter in den Einstellungen wirken jetzt (sie fehlten in der Host-Schalterkette).",
-    "ru": "## Исправления\n\n- **Кнопка «Одобрить»**: она остаётся на карточке, пока чат работает снова, вместо того чтобы исчезать при начале нового хода.\n- **Виртуальная память Damon** и **Продолжение цели**: их переключатели в настройках теперь работают (они отсутствовали в цепочке переключателей хоста).",
-    "ja": "## 修正\n\n- **承認ボタン**：新しいターンが始まっても消えず、チャットが再び実行中もカード上に残ります。\n- **Damon 仮想メモリ**と**ゴールの継続**：設定のスイッチが効くようになりました（Host スイッチのチェーンに欠けていました）。",
-    "ko": "## 수정\n\n- **승인 버튼**: 새 턴이 시작될 때 사라지지 않고 채팅이 다시 실행되는 동안에도 카드에 남아 있습니다.\n- **Damon 가상 메모리**와 **목표 계속**: 설정 스위치가 이제 작동합니다(Host 스위치 체인에 빠져 있었습니다).",
-    "id": "## Perbaikan\n\n- **Tombol Setujui**: tetap pada kartu saat chat berjalan lagi, alih-alih hilang saat giliran baru dimulai.\n- **Memori virtual Damon** dan **Lanjutan tujuan**: sakelarnya di Pengaturan kini berfungsi (tidak ada di rangkaian sakelar Host).",
-    "vi": "## Sửa lỗi\n\n- **Nút Phê duyệt**: nút ở lại trên thẻ trong khi cuộc trò chuyện chạy lại, thay vì biến mất khi một vòng mới bắt đầu.\n- **Bộ nhớ ảo Damon** và **Tiếp tục mục tiêu**: các công tắc trong Cài đặt của chúng giờ có tác dụng (chúng thiếu trong chuỗi công tắc Host).",
-    "hi": "## सुधार\n\n- **स्वीकृति बटन**: नया टर्न शुरू होने पर गायब होने के बजाय चैट के फिर चलने के दौरान कार्ड पर बना रहता है।\n- **Damon वर्चुअल मेमोरी** और **लक्ष्य जारी रखें**: सेटिंग्स में उनके स्विच अब काम करते हैं (वे Host स्विच श्रृंखला में गायब थे)।"
+    "en": "## Fixes\n\n- **Assistant status panel**: a new decision now opens the Decisions dialog in the center with a blurred backdrop, instead of the small top-anchored window without one.",
+    "zh": "## 修复\n\n- **助理状态面板**：新决定现在会在中央打开决定对话框，并带模糊的背景，而不是此前没有背景的顶部小窗。",
+    "tr": "## Düzeltmeler\n\n- **Asistan durum paneli**: yeni karar artık Kararlar penceresini ortada, bulanık arka planla açar; eskiden arka plansız, üste sabit küçük pencere geliyordu.",
+    "es": "## Correcciones\n\n- **Panel de estado del Asistente**: una decisión nueva ahora abre el diálogo de Decisiones en el centro, con el fondo borroso, en vez de la ventanita superior sin fondo.",
+    "pt-BR": "## Correções\n\n- **Painel de status do Assistente**: uma decisão nova agora abre a janela de Decisões no centro, com o fundo desfocado, em vez da janelinha superior sem fundo.",
+    "fr": "## Correctifs\n\n- **Panneau d’état de l’Assistant** : une nouvelle décision ouvre désormais la boîte Décisions au centre, avec un fond flou, au lieu de la petite fenêtre supérieure sans fond.",
+    "de": "## Korrekturen\n\n- **Statusfeld des Assistenten**: Eine neue Entscheidung öffnet den Entscheidungen-Dialog jetzt in der Mitte mit verschwommenem Hintergrund, statt des kleinen oberen Fensters ohne Hintergrund.",
+    "ru": "## Исправления\n\n- **Панель статуса ассистента**: новое решение теперь открывает окно «Решения» по центру с размытым фоном, вместо маленького верхнего окна без фона.",
+    "ja": "## 修正\n\n- **アシスタントのステータスパネル**：新しい決定は、背景なしの上部に固定された小窓ではなく、中央にぼかし背景付きで決定ダイアログを開きます。",
+    "ko": "## 수정\n\n- **어시스턴트 상태 패널**: 새 결정은 이제 배경 없는 상단 고정 작은 창이 아니라 중앙에서 흐릿한 배경과 함께 결정 대화 상자를 엽니다.",
+    "id": "## Perbaikan\n\n- **Panel status Asisten**: keputusan baru kini membuka dialog Keputusan di tengah dengan latar buram, alih-alih jendela kecil di atas tanpa latar.",
+    "vi": "## Sửa lỗi\n\n- **Bảng trạng thái của Trợ lý**: một quyết định mới giờ mở hộp thoại Quyết định ở giữa với nền mờ, thay vì cửa sổ nhỏ phía trên không có nền.",
+    "hi": "## सुधार\n\n- **असिस्टेंट का स्थिति पैनल**: नया निर्णय अब धुंधले बैकग्राउंड के साथ केंद्र में निर्णय संवाद खोलता है, बिना बैकग्राउंड वाली ऊपर की छोटी विंडो के बजाय।"
   }
 }
