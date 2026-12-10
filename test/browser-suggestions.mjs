@@ -93,7 +93,7 @@ const dialogFaults = (dialog) => dialog.evaluate((root) => {
 const settle = (p) => p.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {}))));
 
 if (SHOTS) await mkdir(SHOTS, { recursive: true });
-const browser = await chromium.launch({ headless: true, chromiumSandbox: true });
+const browser = await chromium.launch({ headless: true, chromiumSandbox: process.env.CP_CHROMIUM_SANDBOX !== '0' /* CI runners cannot sandbox Chromium */ });
 try {
   for (const bin of process.argv.slice(2)) {
     const version = JSON.parse(readFileSync(join(bin, '../../package.json'), 'utf8')).version;

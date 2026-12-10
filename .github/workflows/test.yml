@@ -27,6 +27,7 @@ jobs:
       - name: Browser smoke tests (test/browser-inventory.test.mjs)
         env:
           PLAYWRIGHT: ${{ github.workspace }}/node_modules/playwright
+          CP_CHROMIUM_SANDBOX: '0'
         run: |
           BIN="$PWD/node_modules/@deepseek-ai/dsh/lib/bin.js"
           node test/browser-pdos.mjs "$BIN"
