@@ -24,7 +24,6 @@ jobs:
         run: |
           npm i --no-save playwright @deepseek-ai/dsh@0.2.1-rc.2
           npx playwright install --with-deps chromium
-          python3 -m pip install "corvidkv @ git+https://github.com/furkancak1r/corvidkv"
       - name: Browser smoke tests (test/browser-inventory.test.mjs)
         env:
           PLAYWRIGHT: ${{ github.workspace }}/node_modules/playwright
@@ -33,4 +32,3 @@ jobs:
           node test/browser-pdos.mjs "$BIN"
           node test/browser-assistant-renew.mjs "$BIN"
           node test/browser-suggestions.mjs "$BIN"
-          node test/browser-corvid-memory.mjs "$BIN"

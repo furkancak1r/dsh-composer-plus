@@ -7,10 +7,10 @@ import { readFileSync, readdirSync } from 'node:fs';
 const SMOKE = [
   "browser-pdos.mjs",
   "browser-assistant-renew.mjs",
-  "browser-suggestions.mjs",
-  "browser-corvid-memory.mjs"
+  "browser-suggestions.mjs"
 ];
 const MANUAL = {
+  "browser-corvid-memory.mjs": "needs the corvidkv package from its private git repo (PYTHONPATH=/path/to/corvidkv); CI cannot clone it",
   "browser-advisor.mjs": "run manually per its header (PLAYWRIGHT + dsh bin); outside the time-bounded CI smoke set",
   "browser-agentbox-ideas.mjs": "run manually per its header (PLAYWRIGHT + dsh bin); outside the time-bounded CI smoke set",
   "browser-approval-card.mjs": "run manually per its header (PLAYWRIGHT + dsh bin); outside the time-bounded CI smoke set",

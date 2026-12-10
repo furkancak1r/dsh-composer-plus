@@ -97,7 +97,8 @@ assert.match(verbose, /\.dsh\/skills\/outside-link -> .*outside\/secret\.txt/, '
 // BSD tar drops the " -> target" display for the first pax-linkpath entry when the target passes 100 bytes
 // (a deep TMPDIR), so the .env link is proven from the archive bytes instead: it lists as a symlink, and both
 // symlink targets are stored (ustar linkname or pax linkpath) while the target's content never is (above).
-assert.match(verbose, /lrwx[^\n]* \.dsh\/\.env\n/, 'a symlinked .env is a link, its target is not read');
+const envLine = verbose.split('\n').find((l) => l.includes('.dsh/.env'));
+assert.ok(envLine?.startsWith('lrwx'), 'a symlinked .env is a link, its target is not read');
 assert.ok(raw.toString().split(join(outside, 'secret.txt')).length >= 3, 'both symlink targets are stored in the archive');
 assert.equal(readFileSync(join(dest, b.VAULT, first.name, 'profiles', 'web', 'cordis.patch.yml'), 'utf8').includes('TOKEN-VALUE'), true, 'the real yml is in the vault');
 if (posix) {
