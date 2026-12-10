@@ -3042,7 +3042,8 @@
     "vm.indexNow": "अभी अनुक्रमित करें",
     "vm.indexing": "अनुक्रमण चल रहा है…",
     "vm.ready": "वर्चुअल मेमोरी: {pages} पृष्ठ",
-    "vm.unavailable": "वर्चुअल मेमोरी उपलब्ध नहीं (Python 3 + corvidkv नहीं मिला)"
+    "vm.unavailable": "वर्चुअल मेमोरी उपलब्ध नहीं (Python 3 + corvidkv नहीं मिला)",
+    "decide.explain": "मुझे समझ नहीं आया, विस्तार से समझाएँ"
   },
   "common": {
     "ok": "ठीक है",

@@ -3042,7 +3042,8 @@
     "vm.indexNow": "Indexer maintenant",
     "vm.indexing": "Indexation…",
     "vm.ready": "Mémoire virtuelle : {pages} pages",
-    "vm.unavailable": "Mémoire virtuelle indisponible (Python 3 + corvidkv introuvable)"
+    "vm.unavailable": "Mémoire virtuelle indisponible (Python 3 + corvidkv introuvable)",
+    "decide.explain": "Je ne comprends pas, explique en détail"
   },
   "common": {
     "ok": "OK",

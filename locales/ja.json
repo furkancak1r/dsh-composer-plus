@@ -3042,7 +3042,8 @@
     "vm.indexNow": "今すぐ索引",
     "vm.indexing": "索引中…",
     "vm.ready": "仮想メモリ：{pages} ページ",
-    "vm.unavailable": "仮想メモリを利用できません（Python 3 + corvidkv が見つかりません）"
+    "vm.unavailable": "仮想メモリを利用できません（Python 3 + corvidkv が見つかりません）",
+    "decide.explain": "分かりませんでした。詳しく説明してください"
   },
   "common": {
     "ok": "OK",

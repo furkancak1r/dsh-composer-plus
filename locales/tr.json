@@ -4777,7 +4777,8 @@
     "vm.indexNow": "Şimdi indeksle",
     "vm.indexing": "İndeksleniyor…",
     "vm.ready": "Sanal hafıza: {pages} sayfa",
-    "vm.unavailable": "Sanal hafıza kullanılamıyor (Python 3 + corvidkv bulunamadı)"
+    "vm.unavailable": "Sanal hafıza kullanılamıyor (Python 3 + corvidkv bulunamadı)",
+    "decide.explain": "Anlamadım, detaylı açıkla"
   },
   "directory-browser": {
     "browser.title": "Çalışma alanı klasörünü seçin",

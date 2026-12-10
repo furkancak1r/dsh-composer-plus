@@ -3042,7 +3042,8 @@
     "vm.indexNow": "Indexar ahora",
     "vm.indexing": "Indexando…",
     "vm.ready": "Memoria virtual: {pages} páginas",
-    "vm.unavailable": "Memoria virtual no disponible (no se encontró Python 3 + corvidkv)"
+    "vm.unavailable": "Memoria virtual no disponible (no se encontró Python 3 + corvidkv)",
+    "decide.explain": "No lo entiendo, explícalo en detalle"
   },
   "common": {
     "ok": "Aceptar",

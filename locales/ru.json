@@ -3042,7 +3042,8 @@
     "vm.indexNow": "Индексировать сейчас",
     "vm.indexing": "Индексация…",
     "vm.ready": "Виртуальная память: {pages} страниц",
-    "vm.unavailable": "Виртуальная память недоступна (Python 3 + corvidkv не найдены)"
+    "vm.unavailable": "Виртуальная память недоступна (Python 3 + corvidkv не найдены)",
+    "decide.explain": "Не понимаю, объясни подробнее"
   },
   "common": {
     "ok": "OK",

@@ -117,7 +117,7 @@ assert.match(text(card), /haftalık rapor hangi şablonla gitsin/); assert.match
 assert.equal(text(find(tree, (n) => n.p?.['data-dc-progress'] !== undefined)[0]), '1 / 3', 'progress');
 assert.deepEqual(optionBtns().map((b) => text(b).replace(/\s+/g, ' ').trim()), ['1 Kısa şablon Önerilen', '2 Uzun şablon', '3 Bu hafta gönderme'], 'one button per option, the mark as a tag');
 assert.equal(optionBtns()[0].p['data-recommended'], '', 'the recommended one is marked');
-assert.ok(btn('skip') && btn('later'), 'Atla and Sonra'); assert.equal(text(btn('skip')), 'Atla'); assert.equal(text(btn('later')), 'Sonra');
+assert.ok(btn('skip') && btn('later') && btn('explain'), 'Atla, Sonra and the explain button'); assert.equal(text(btn('skip')), 'Atla'); assert.equal(text(btn('later')), 'Sonra'); assert.equal(text(btn('explain')), 'Anlamadım, detaylı açıkla');
 const field = () => find(tree, (n) => n.t === 'input')[0];
 assert.equal(field().p['aria-label'], 'Başka bir cevap');
 // One click: the exact message on the send path, the next card at once (before the send ends), the item stays.
@@ -152,6 +152,22 @@ btn('later').p.onClick(); render(); assert.deepEqual(decide.later, [], 'Sonra 0.
   assert.deepEqual(sent.slice(-2), [['s-b', 'Onaylıyorum: test'], ['s-b', 'Karar: Karar ver: Q1 → B']], 'it went after the other send');
   assert.equal(decide.error, null);
   for (const h of hooks) h?.off?.(); [hooks, decide] = saved;
+}
+// Anlamadım, detaylı açıkla: one click sends the explain message in the answer chain and the next card comes;
+// the note stays until Damon removes it (a clearer question may come later as a new decision).
+{
+  const notes3 = [{ id: 'q1', text: 'Karar ver: Q1', owner: 'user', created: NOW, options: ['A', 'B'] }, { id: 'q2', text: 'Karar ver: Q2', owner: 'user', created: NOW, options: ['C', 'D'] }];
+  const saved3 = [hooks, decide]; hooks = []; decide = { answered: new Map(), drafts: new Map(), later: [], error: null };
+  const draw3 = () => { hi = 0; pending = []; const tr = DecisionDialog({ sessionId: 's-b', notes: notes3, decide, setDecide, picks, remove, t, lang: 'tr', onClose: () => {} }); tr.p.ref.current = { ...dialog, open: true, addEventListener() {}, removeEventListener() {} }; for (const f of pending) f(); return tr; };
+  clock += 1000; let tr3 = draw3();
+  const ex = find(tr3, (n) => n.t === 'button' && n.p['data-dc'] === 'explain')[0];
+  assert.ok(ex, 'the explain button is on the card'); assert.equal(text(ex), 'Anlamadım, detaylı açıkla');
+  const before3 = sent.length;
+  ex.p.onClick(); tr3 = draw3(); await flush();
+  assert.deepEqual(sent.at(-1), ['s-b', 'Karar: Karar ver: Q1 → Anlamadım, detaylı açıkla'], 'the explain click sends the explain message');
+  assert.equal(sent.length, before3 + 1, 'sent once');
+  assert.equal(find(tr3, (n) => n.p?.['data-decision'] !== undefined)[0]?.p['data-decision'], 'q2', 'the next decision comes at once');
+  for (const h of hooks) h?.off?.(); [hooks, decide] = saved3;
 }
 assert.ok(notes.some((i) => i.id === 'd1'), 'the client removes nothing'); assert.ok(decide.answered.has('d1'), 'the panel knows it (its badge counts it out)');
 assert.equal(decide.answered.get('d1'), NOW, 'with the time of the answer');
