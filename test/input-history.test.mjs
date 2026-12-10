@@ -1,16 +1,29 @@
-// inputHistory (↑/↓ in an empty composer): sentTexts, the pure list builder behind ComposerHistory. The key
-// handling itself is covered by the real-app check test/browser-history.mjs; this pins the list rules in a unit test.
+// inputHistory (↑/↓ in an empty composer): sentTexts (the pure list builder) and ComposerHistory's key
+// handling against the real client.js — browsing, draft preservation, boundaries, the slash-menu guard and the
+// feature teardown. The same scenario in a real dsh is test/browser-history.mjs.
 import assert from 'node:assert/strict'; import { readFileSync } from 'node:fs';
 const src = readFileSync(new URL('../client.js', import.meta.url), 'utf8');
 const mem = new Map(); globalThis.localStorage = { getItem: (k) => (mem.has(k) ? mem.get(k) : null), setItem: (k, v) => { mem.set(k, String(v)); }, removeItem: (k) => { mem.delete(k); } };
 let mod; globalThis.window = { __ModuleLoader__: { load: (m) => { mod = m; } }, addEventListener() {}, removeEventListener() {} };
 globalThis.document = { visibilityState: 'visible', hasFocus: () => true, addEventListener() {}, removeEventListener() {} };
 globalThis.fetch = async () => ({ ok: true, status: 200, json: async () => ({ on: true }) });
-eval(src.replace('    function ComposerHistory({', '    globalThis.__ih = { sentTexts };\n    function ComposerHistory({'));
-const React = { createElement: (t, p, ...c) => ({ t, p: p ?? {}, c }), Fragment: 'F', useState: (v) => [v, () => {}], useRef: (v) => ({ current: v }), useEffect() {}, useSyncExternalStore: (s, g) => g() };
+globalThis.Element = class Element {};
+eval(src.replace('    function ComposerHistory({', '    globalThis.__ih = { sentTexts, ComposerHistory };\n    function ComposerHistory({'));
+// A hook runtime that runs effects (like test/decision-dialog.test.mjs): refs persist by call order, an effect
+// re-runs only when its deps change, and its cleanup is kept for the teardown check.
+let hooks = []; let hi = 0; let pending = [];
+const changed = (a, b) => a === undefined || b === undefined || a.length !== b.length || a.some((x, i) => !Object.is(x, b[i]));
+const React = {
+  createElement: (t, p, ...c) => ({ t, p: p ?? {}, c }), Fragment: 'F',
+  useState: (v) => { const i = hi++; if (!(i in hooks)) hooks[i] = typeof v === 'function' ? v() : v; return [hooks[i], (x) => { hooks[i] = typeof x === 'function' ? x(hooks[i]) : x; }]; },
+  useRef: (v) => { const i = hi++; return hooks[i] ??= { current: v }; },
+  useEffect: (f, deps) => { const i = hi++; const old = hooks[i]; if (old === undefined || changed(old.deps, deps)) pending.push(() => { old?.off?.(); hooks[i] = { deps, off: f() }; }); },
+  useLayoutEffect: (f, deps) => { const i = hi++; const old = hooks[i]; if (old === undefined || changed(old.deps, deps)) pending.push(() => { old?.off?.(); hooks[i] = { deps, off: f() }; }); },
+  useSyncExternalStore: (_s, get) => get(),
+};
 const plugin = mod.factory((n) => (n === 'react' ? React : n === '@deepseek-ai/dsh-client-ui-primitives' ? { Switch: 'Switch', Input: 'Input' } : {}));
-const { sentTexts } = globalThis.__ih;
-assert.ok(sentTexts, 'sentTexts is exported for the test');
+const { sentTexts, ComposerHistory } = globalThis.__ih;
+assert.ok(sentTexts && ComposerHistory, 'sentTexts and ComposerHistory are exported for the test');
 
 const text = (t) => [{ type: 'text', text: t }];
 const user = (t, extra = {}) => ({ kind: 'user', data: { content: text(t), source: { kind: 'user' }, ...extra } });
@@ -57,6 +70,102 @@ const user = (t, extra = {}) => ({ kind: 'user', data: { content: text(t), sourc
   ]);
   assert.deepEqual(sentTexts(['a', 'b', 'c', 'd'], nodes), ['same', 'other', 'same'], 'only adjacent duplicates collapse');
   assert.deepEqual(sentTexts([], nodes), [], 'empty order: empty history');
+}
+
+// The key handling (the browser-history.mjs scenario against the real component): ↑/↓ browsing in an empty or
+// recalled draft, the multi-line caret walk, the oldest/newest boundaries, a hand-typed draft left alone, the
+// slash menu owning the arrows, and the teardown removing the listener.
+{
+  const nodes = new Map([
+    ['u1', user('h1')],
+    ['u2', user('h2')],
+    ['u3', user('l1\n\nl2')],
+  ]);
+  const chatSnap = { order: ['u1', 'u2', 'u3'], nodes };
+  let draft = ''; let caret = 0; let menuOpen = false;
+  const setCalls = [];
+  const seat = {
+    added: null, removed: null,
+    addEventListener(type, fn, capture) { this.added = { type, fn, capture }; },
+    removeEventListener(type, fn, capture) { this.removed = { type, fn, capture }; },
+    querySelector(sel) { return sel === '[data-trigger-menu]' && menuOpen ? {} : null; },
+    closest(sel) { return sel === '[data-composer-seat]' ? this : null; },
+  };
+  class FakeInput extends Element {}
+  const inputEl = new FakeInput();
+  inputEl.isContentEditable = true;
+  inputEl.closest = (sel) => (sel === '[data-composer-input]' ? inputEl : sel === '[data-composer-seat]' ? seat : null);
+  const anchorEl = { closest: (sel) => (sel === '[data-composer-seat]' ? seat : null) };
+  const inputActions = {
+    captureInsertion: () => ({ start: caret, end: caret }),
+    setDraft: (t) => { draft = t; setCalls.push(t); },
+  };
+  const useChat = (sel) => sel(chatSnap);
+  const useInput = (sel) => sel({ draft });
+  const renderH = () => {
+    hi = 0; pending = [];
+    const el = ComposerHistory({ useChat, useInput, inputActions });
+    el.p.ref.current = anchorEl;
+    for (const f of pending) f();
+    return el;
+  };
+  const key = (keyName, extra = {}) => {
+    let prevented = false; let stopped = false;
+    const ev = { key: keyName, target: inputEl, shiftKey: false, altKey: false, ctrlKey: false, metaKey: false, isComposing: false, keyCode: 0,
+      preventDefault() { prevented = true; }, stopPropagation() { stopped = true; }, ...extra };
+    seat.added.fn(ev);
+    return { prevented, stopped };
+  };
+  const press = (keyName, caretPos, extra) => { caret = caretPos; renderH(); const before = setCalls.length; const r = key(keyName, extra); return { ...r, sent: setCalls.slice(before) }; };
+
+  renderH();
+  assert.equal(seat.added?.type, 'keydown', 'the effect registers the keydown listener on the seat');
+  assert.equal(seat.added?.capture, true, 'in the capture phase, before the editor');
+
+  // ↑ from empty: the newest entry first; again with the caret at the end: the caret walks the entry (no recall);
+  // with the caret on the first line: the previous entry; at the oldest it stays.
+  let r = press('ArrowUp', 0);
+  assert.deepEqual(r.sent, ['l1\n\nl2'], '↑ recalls the newest entry'); assert.equal(r.prevented, true);
+  r = press('ArrowUp', draft.length);
+  assert.deepEqual(r.sent, [], '↑ with the caret below the first line: the caret walks, no recall'); assert.equal(r.prevented, false);
+  caret = 0; renderH(); r = key('ArrowUp');
+  assert.deepEqual(setCalls.at(-1), 'h2', '↑ with the caret on the first line: the previous entry');
+  r = press('ArrowUp', 0);
+  assert.deepEqual(r.sent, ['h1'], '↑ again: the oldest entry');
+  const countAtOldest = setCalls.length;
+  r = press('ArrowUp', 0);
+  assert.equal(setCalls.length, countAtOldest, '↑ at the oldest entry: stays (no new draft)'); assert.equal(r.prevented, true, 'but the key is still consumed');
+
+  // ↓ walks back down and past the newest entry to the empty prompt.
+  r = press('ArrowDown', 0); assert.deepEqual(r.sent, ['h2'], '↓: the next entry');
+  r = press('ArrowDown', 0); assert.deepEqual(r.sent, ['l1\n\nl2'], '↓: the newest entry again');
+  r = press('ArrowDown', draft.length); assert.deepEqual(r.sent, [''], '↓ past the newest: the empty prompt');
+  r = press('ArrowDown', 0);
+  assert.deepEqual(r.sent, [], '↓ again: not browsing any more, the key is left alone'); assert.equal(r.prevented, false);
+
+  // A hand-typed draft is never replaced; editing a recalled entry ends the browsing.
+  draft = 'my draft'; caret = draft.length; renderH();
+  r = key('ArrowUp');
+  assert.deepEqual(setCalls.at(-1), '', '↑ in a typed draft: left alone');
+  assert.equal(r.prevented, false, 'not consumed');
+  draft = 'h2 edited'; caret = 0; renderH(); r = key('ArrowUp');
+  assert.deepEqual(setCalls.at(-1), '', 'edited recall: browsing ended, ↑ does nothing');
+
+  // The slash/@ menu owns the arrows; modifiers and other targets are ignored.
+  draft = ''; caret = 0; menuOpen = true; renderH(); r = key('ArrowUp');
+  assert.deepEqual(setCalls.at(-1), '', 'with the trigger menu open, the arrows are not ours');
+  menuOpen = false; renderH(); r = key('ArrowUp', { shiftKey: true });
+  assert.deepEqual(setCalls.at(-1), '', 'Shift+↑ is not browsing');
+  r = key('ArrowUp', { target: { closest: () => null } });
+  assert.deepEqual(setCalls.at(-1), '', 'outside the composer input: ignored');
+
+  // Teardown: the effect cleanup removes the very listener it added.
+  const entry = hooks.find((h) => h && typeof h === 'object' && 'off' in h);
+  assert.ok(entry?.off, 'the effect registered a cleanup');
+  entry.off();
+  assert.equal(seat.removed?.type, 'keydown', 'teardown removes the keydown listener');
+  assert.equal(seat.removed?.fn, seat.added.fn, 'the same handler that was added');
+  assert.equal(seat.removed?.capture, true, 'in the capture phase');
 }
 
 console.log('input-history checks passed');
