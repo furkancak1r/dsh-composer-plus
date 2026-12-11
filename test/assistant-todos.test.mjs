@@ -465,5 +465,32 @@ assert.equal((await call('GET', undefined, '?sessionId=s-a')).body.items.length,
   assert.deepEqual(syncTodosStore.of('s-a'), [], 'the completed PDOS task left the Damon list');
   pdosStore.close();
 }
+// Panel-first asks: a user message while items wait for the user carries one hidden note naming them (once per
+// open-list signature), so the answer in the chat closes its item in the same turn; with nothing open, no note.
+{
+  const preStepTodos = async (messages, agent = assistantAgent) => { let out = { kind: 'enter', messages }; for (const fn of [...(listeners.get('agent/pre-step') ?? [])].reverse()) { const inner = out; out = await fn({ agent }, async () => inner); } return out; };
+  const typedMsg = (id, text) => ({ id, role: 'user', content: [{ type: 'text', text }], source: { kind: 'user', rpcId: `rpc-${id}` } });
+  for (const i of todos.store.of('s-a').filter((x) => x.owner === 'user' || x.waiting)) await todos.store.change('s-a', (list) => todoList.remove(list, i.id));
+  await todos.store.change('s-a', (list) => todoList.add(list, { text: 'Senden: panel notu testi', owner: 'user' }, { id: 'abcdef01' }));
+  await todos.store.change('s-a', (list) => todoList.add(list, { text: 'Bekleyen iş', owner: 'agent', waiting: 'dosya yolu gerekli' }, { id: 'abcdef02' }));
+  const withNote = await preStepTodos([typedMsg('m1', 'dosya yolu buydu')]);
+  const closeNote = withNote.messages.find((m) => m?.source?.kind === 'composer-plus-todo-close');
+  assert.ok(closeNote, 'a user message with open items carries the close note');
+  assert.match(closeNote.content[0].text, /abcdef01: Senden: panel notu testi/, 'the user item is named');
+  assert.match(closeNote.content[0].text, /abcdef02: Bekleyen iş \(waiting: dosya yolu gerekli\)/, 'the waiting item is named with its reason');
+  assert.equal(withNote.messages.indexOf(closeNote), 1, 'right after the user message');
+  const again = await preStepTodos([typedMsg('m2', 'başka bir şey')]);
+  assert.equal(again.messages.some((m) => m?.source?.kind === 'composer-plus-todo-close'), false, 'the same open list is not noted twice');
+  await todos.store.change('s-a', (list) => todoList.remove(list, 'abcdef01'));
+  const changedList = await preStepTodos([typedMsg('m3', 'yine yazıyorum')]);
+  assert.ok(changedList.messages.some((m) => m?.source?.kind === 'composer-plus-todo-close'), 'a changed open list is noted again');
+  await todos.store.change('s-a', (list) => todoList.remove(list, 'abcdef02'));
+  const none = await preStepTodos([typedMsg('m4', 'son mesaj')]);
+  assert.equal(none.messages.some((m) => m?.source?.kind === 'composer-plus-todo-close'), false, 'nothing open: no note');
+  await todos.store.change('s-a', (list) => todoList.add(list, { text: 'Senden: panel notu testi 2', owner: 'user' }, { id: 'abcdef03' }));
+  const otherChat = await preStepTodos([typedMsg('m5', 'merhaba')], { id: 's-web' });
+  assert.equal(otherChat.messages.some((m) => m?.source?.kind === 'composer-plus-todo-close'), false, 'another chat: no note');
+  await todos.store.change('s-a', (list) => todoList.remove(list, 'abcdef03'));
+}
 await rm(home, { recursive: true, force: true }); await rm(brokenDir, { recursive: true, force: true });
 console.log('assistant-todos: ok');
