@@ -121,8 +121,18 @@ index.js, test/removal-guard.test.mjs, IMPLEMENTATION_PLAN.md.
   P3/P4 fixes and this record are in the last branch commit before the merge.
 - At 13:13 the main checkout was clean again (HEAD main 4a5d8b36, `git status --porcelain` empty), and
   `git merge-tree --write-tree main fix/removal-guard-pwd-approval` exited 0.
-- Open steps: `git merge --no-ff fix/removal-guard-pwd-approval` into local main, then `npm test` three times on main.
+- Round 4 fixes and record: commit 228d0ba1. At 13:14, just before the merge, the main checkout had uncommitted
+  changes of another work again (` M index.js`, ` M package.json`, `?? memory-candidates.py`; file times 13:13:48 to
+  13:14:13; at 13:15 also ` M test/project-memory.test.mjs`). The merge did not start (task rule: stop when the main checkout is not clean; no stash, checkout or
+  reset). `git merge-tree --write-tree main fix/removal-guard-pwd-approval` on main 4a5d8b36 still exited 0.
+- Open steps: when that work commits its changes and `git status --porcelain` in the main checkout is empty, run
+  `git merge-tree --write-tree main fix/removal-guard-pwd-approval` again, then
+  `git merge --no-ff fix/removal-guard-pwd-approval` into local main and `npm test` three times on main. No new review
+  round is needed (round 4 had no P0, P1 or P2, and its P3/P4 fixes passed the tests), unless the branch code changes.
   After the merge, no commit on this branch: the merge result goes into the report.
+- Open: `~/Library/Caches/cp-pwd-merge/review-r2` (made by the round 2 reviewer: an empty home and a test repo with
+  `.git` and `.worktrees` folders) is still there; the harness removal guard refused its removal, so it needs an
+  approval that names that folder.
 - Earlier: main = origin/main (local refs, no fetch) = 9416c4b7, 4 commits after 13853eb0;
   `git diff 13853eb0 9416c4b7 -- index.js test/removal-guard.test.mjs` touches no removal guard code.
 - Last passing test command: `npm test` (node scripts/test.mjs): 194/194 passed after the round 4 fixes (71 s), and
