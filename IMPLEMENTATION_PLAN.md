@@ -71,9 +71,20 @@ index.js, test/removal-guard.test.mjs, IMPLEMENTATION_PLAN.md.
   `declare "$n=/x"`) is not seen, as for HOME.
 
 ## Last checkpoint
-- 2026-12-11: phases 1-5 done. Main moved after the read-only check of the task: main = origin/main (local refs,
-  no fetch) = 9416c4b7, 4 commits after 13853eb0; `git diff 13853eb0 9416c4b7 -- index.js test/removal-guard.test.mjs`
-  touches no removal guard code.
+- 2026-12-11, last checkpoint of this branch: code, tests and review are done (phases 1-5). The main merge (phase 6)
+  was the open step, because the main checkout had uncommitted changes of another work. That work committed them in
+  d39cfac1 (10:16:46). After that, main got 1764df6b (1.41.4 version and release notes, 10:24:37, another work).
+  Before this commit, `git status --porcelain` in the main checkout was empty, and
+  `git merge-tree --write-tree main fix/removal-guard-pwd-approval` on main 1764df6b exited 0 (no conflict).
+- Approval for phase 6 (exact text, typed by Furkan in the Assistant chat on 2026-12-11): "Onaylıyorum (canlı değil):
+  Composer Plus'ta fix/removal-guard-pwd-approval dalında IMPLEMENTATION_PLAN.md'ye son kontrol noktası yazılsın (ana
+  klasörde başka işin açık değişiklikleri olduğu için main birleştirmesi açık adım) ve dalda commit edilsin; o açık
+  değişiklikler commit edilince dal main'e alınsın ve main'de testler çalışsın". Not live: no push.
+- Open steps: review-guard on the final diff (separate subagent; a safety gate change counts as security, so rounds
+  repeat until a round has no P1/P2), `git merge --no-ff fix/removal-guard-pwd-approval` into local main, `npm test`
+  three times on main. After the merge, no commit on this branch.
+- Earlier: main = origin/main (local refs, no fetch) = 9416c4b7, 4 commits after 13853eb0;
+  `git diff 13853eb0 9416c4b7 -- index.js test/removal-guard.test.mjs` touches no removal guard code.
 - Last passing test command: `npm test` (node scripts/test.mjs): 194/194 passed, after the review fixes (three runs).
   One run after the review fixes gave 192/194 and did not print which tests failed; see Not verified.
 
