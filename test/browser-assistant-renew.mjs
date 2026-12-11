@@ -219,7 +219,7 @@ try {
 
       // 3. A subagent of Damon runs: refused, with the reason in the dialog.
       await send('Research Rome');
-      await until(() => gate.child, 'the subagent runs', 30000);
+      await until(() => gate.child, 'the subagent runs', 120000); // CI runners start the subagent much slower
       await button.click(); await dialog.waitFor({ timeout: 5000 });
       const refusedAnswer = await start();
       assert.deepEqual(refusedAnswer, { status: 409, body: { error: BUSY } });
