@@ -60,7 +60,7 @@ const fake = createServer((req, res) => {
     if (/session title/i.test(textOf(msgs.at(-1)?.content))) return say('Demo chat');
     if (/You predict the next message|You complete the message that the user is typing|label a coding task|Translate each line/.test(msgs.map((m) => textOf(m.content)).join('\n'))) return say('');
     // Composer Plus's guard notes ("Task discipline: …", "Composer Plus: …") are not the user's.
-    const isOwn = (m) => m.role === 'user' && !/^<|^Current runtime context|^Time sampled|^Task discipline:|^Composer Plus: |^\[Composer Plus →/.test(textOf(m.content).trim());
+    const isOwn = (m) => m.role === 'user' && !/^<|^Current runtime context|^Time sampled|^Task discipline:|^Composer Plus: |^\[Composer Plus → Assistant\] These to-do items wait/.test(textOf(m.content).trim());
     const newest = textOf(msgs.findLast(isOwn)?.content ?? '');
     const after = msgs.slice(msgs.findLastIndex(isOwn) + 1).some((m) => m.role === 'tool');
     if (/CHILD: find flights/.test(newest)) { gate.child = true; const wait = () => (gate.open ? say('Flights found: 3 options') : setTimeout(wait, 200)); return wait(); }

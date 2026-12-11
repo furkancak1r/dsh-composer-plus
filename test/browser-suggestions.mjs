@@ -52,7 +52,7 @@ const fake = createServer((req, res) => {
     if (/session title/i.test(textOf(msgs.at(-1)?.content))) return say('Demo chat');
     if (/You predict the next message|You complete the message that the user is typing|label a coding task|Translate each line/.test(msgs.map((m) => textOf(m.content)).join('\n'))) return say('');
     // Composer Plus's guard notes ("Task discipline: …", "Composer Plus: …") are not the user's.
-    const isOwn = (m) => m.role === 'user' && !/^<|^Current runtime context|^Time sampled|^Task discipline:|^Composer Plus: |^\[Composer Plus →/.test(textOf(m.content).trim());
+    const isOwn = (m) => m.role === 'user' && !/^<|^Current runtime context|^Time sampled|^Task discipline:|^Composer Plus: |^\[Composer Plus → Assistant\] These to-do items wait/.test(textOf(m.content).trim());
     const newest = textOf(msgs.findLast(isOwn)?.content ?? '');
     const lastTool = textOf(msgs.findLast((m) => m.role === 'tool')?.content ?? '');
     if (/CHILD: find bottlenecks/.test(newest)) return say('Bottleneck: the tests run by hand in three projects');
