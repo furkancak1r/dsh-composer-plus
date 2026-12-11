@@ -6518,7 +6518,7 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
   // 2026-12-11: then ~+, ~0 and ~+0 cannot be read either (bash reads them from PWD: PWD=..; rm -rf ~+/x).
   // Review 15: pwsh names are not case-sensitive (Set-Item Env:Home x).
   const home = inText(pwsh ? /(?<!\$|\$\{|\$env:|\$\{env:)\bHOME\b|\$\{(?:env:)?HOME(?!\})/i : /(?<!\$|\$\{|\$env:|\$\{env:)\bHOME\b|\$\{(?:env:)?HOME(?!\})/)
-    || (pwsh && inText(/\$\{?(?:env:)?home\}?\s*=/i)) || ansiEscape;
+    || (pwsh && inText(/\$\{?(?:env:)?home\}?\s*=/i)) || inText(/(?<!\$|\$\{)\benv:[\\/]?home\b/i) || ansiEscape;
   // pwsh env names are not case-sensitive on Windows (Set-Item Env:pwd x, Env:\pwd), also in a sh text that runs
   // pwsh -c '…'; a plain /i would count pwsh's pwd alias too.
   const pwd = inText(/(?<!\$|\$\{)\bPWD\b|\$\{PWD(?!\})/) || inText(/\benv:[\\/]?pwd\b/i) || ansiEscape;
