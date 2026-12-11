@@ -3043,7 +3043,16 @@
     "vm.unavailable": "Mémoire virtuelle indisponible (Python 3 + corvidkv introuvable)",
     "decide.explain": "Je ne comprends pas, explique en détail",
     "suggest.delete": "Supprimer la suggestion : {title}",
-    "suggest.deleteFailed": "Impossible de supprimer la suggestion."
+    "suggest.deleteFailed": "Impossible de supprimer la suggestion.",
+    "assistantNotify.chat.label": "Signaler à Damon",
+    "assistantNotify.chat.on": "Signale à Damon",
+    "assistantNotify.chat.off": "Ne signale pas à Damon",
+    "assistantNotify.chat.onHint": "Cette discussion envoie à Damon ses tours terminés et ses attentes. Cliquez pour l’arrêter dans cette discussion seulement.",
+    "assistantNotify.chat.offHint": "Cette discussion n’envoie aucune nouvelle à Damon. Cliquez pour signaler à nouveau.",
+    "assistantNotify.chat.failed": "Impossible de changer le signalement : {error}",
+    "assistantNotify.projects": "Projets qui ne signalent pas à Damon",
+    "assistantNotify.projectsHint": "Les discussions d’un projet ci-dessous n’envoient jamais de nouvelles à Damon (l’interrupteur par discussion s’applique en plus).",
+    "assistantNotify.projectFailed": "Impossible de changer le réglage du projet : {error}"
   },
   "common": {
     "ok": "OK",

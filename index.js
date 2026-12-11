@@ -8814,6 +8814,43 @@ async function memoryModelCall(llm, route, system, text, maxTokens = MEMORY_REVI
   return out;
 }
 
+const CANDIDATE_SCRIPT = fileURLToPath(new URL('./memory-candidates.py', import.meta.url));
+/** The memory review's Python pre-gate (memory-candidates.py, one-shot like corvid-bridge.py): the indexes of
+ * the user lines that may hold a lasting fact, as `{candidates, suspects}` (suspects are weak matches that go
+ * to the model too; a candidate whose folded text already is a saved note verbatim is dropped by the script's
+ * dedupe on `known`; only lines in neither group are dropped). `undefined` when the gate is unavailable (no
+ * python3, no subprocess service, a bad answer, a timeout): the caller then reviews today's way (fail-open).
+ * Empty groups mean the gate ran and found nothing. */
+async function reviewCandidates(subprocess, texts, known = []) {
+  try {
+    if (texts.length === 0) return { candidates: [], suspects: [] };
+    if (subprocess?.resolveExecutable === undefined || subprocess?.spawn === undefined) return undefined;
+    const exe = await subprocess.resolveExecutable('python3').catch(() => undefined);
+    if (!exe) return undefined;
+    const handle = subprocess.spawn({
+      argv: [exe, CANDIDATE_SCRIPT],
+      stdio: { stdin: { data: JSON.stringify({ lines: texts, known }) }, stdout: { maxBytes: 1024 * 1024 }, stderr: { maxBytes: 16384 } },
+      graceMs: 1000,
+      signal: AbortSignal.timeout(10000),
+    });
+    const outcome = await handle.done;
+    if (outcome.exitCode !== 0) return undefined;
+    const out = handle.collected.stdout?.readFrom(0)?.text ?? '';
+    const line = out.trim().split('\n').filter(Boolean).at(-1) ?? '';
+    const data = JSON.parse(line);
+    if (data?.ok !== true || !Array.isArray(data.candidates)) return undefined;
+    const clean = (v, taken) => {
+      const seen = new Set(taken); const indexes = [];
+      for (const i of v) {
+        if (Number.isSafeInteger(i) && i >= 0 && i < texts.length && !seen.has(i)) { seen.add(i); indexes.push(i); }
+      }
+      return indexes;
+    };
+    const candidates = clean(data.candidates, []);
+    return { candidates, suspects: clean(Array.isArray(data.suspects) ? data.suspects : [], candidates) };
+  } catch { return undefined; }
+}
+
 /** A unified diff of two texts (`--- a/<name>`, `+++ b/<name>`, hunks with 3 lines of context): the preview of an export
  * and of a version in the history. The common head and tail go first; the rest is an LCS of lines. At most
  * MEMORY_DIFF_LINES lines (`truncated`). ponytail: a middle of more than MEMORY_DIFF_CELLS line pairs shows as one block
@@ -9491,17 +9528,34 @@ export function installMemory(ctx, home, dir = join(home, 'storages', 'dsh-compo
     // The memory is off for this chat: its lines are not sent; the cursor still moves, so switching it on later does not
     // send the messages of the time it was off.
     const said = offFor(id) ? [] : fresh.filter((l) => l.who === 'user');
-    // Only the user's words are kept, so new lines without one need no model call.
-    if (said.length > 0) {
+    // Python pre-gate: only the user's words can be kept, and only a line that may hold a lasting fact
+    // reaches the model: a candidate (strong match, minus one already saved verbatim) or a suspect (weak
+    // match, sent along because a missed fact costs more than one line). Neither group: no call (the cursor
+    // below still moves past the lines). Gate unavailable: today's flow with every fresh line (fail-open).
+    const scope = store.project(cwd);
+    const known = [...store.entriesOf(store.load(scope)), ...store.entriesOf(store.load(store.GLOBAL))].map((e) => e.text).slice(-200);
+    const cand = await reviewCandidates(ctx.subprocess, said.map((l) => l.text), known);
+    const keep = cand === undefined ? null : new Set([...cand.candidates, ...cand.suspects]);
+    const wanted = keep === null ? said : said.filter((_, i) => keep.has(i));
+    if (keep !== null && wanted.length === 0 && said.at(-1) !== undefined) {
+      // Recall audit: a gated-out turn stays countable in the journal (counts only, no line text).
+      // Through an empty batch (queued behind a running one, as the review-error row): a rollback of
+      // that batch must not drop this row while the cursor below still advances.
+      await store.batch([], () => store.journal({ op: 'gate-skip', actor: 'review-gate', session: id, reason: `${said.length} gated out`, change: { dropped: said.length } })).catch(() => {});
+    }
+    if (wanted.length > 0) {
       const llm = get('llm');
       const route = ideasRoute(events, get('agentDefaultModel'));
       if (llm?.prepareCall === undefined || route === undefined) return;
-      const scope = store.project(cwd);
-      const { text, numbered } = memoryReviewRequest(store, scope, fresh);
+      const seqs = new Set(wanted.map((l) => l.seq));
+      // Agent lines stay: a candidate can refer to them ("onu tercih ediyorum" after a proposal), and the
+      // request builder already drops agent lines only over its size cap, as before the gate.
+      const gated = keep === null ? fresh : fresh.filter((l) => l.who === 'agent' || seqs.has(l.seq));
+      const { text, numbered } = memoryReviewRequest(store, scope, gated);
       const changes = parseMemoryReview(await memoryModelCall(llm, route, MEMORY_REVIEW_SYSTEM, text));
       if (changes === undefined) throw new Error('the answer was not a list of changes');
       if (!on) return;
-      const meta = { source: formatSource(id, said.at(-1).seq) };
+      const meta = { source: formatSource(id, wanted.at(-1).seq) };
       // One save for the whole review (one version in the history). A change that the store refuses (a full file, a note
       // that is gone) is left out; a write error puts every file back, and the next review reads the same lines again.
       await store.batch([scope, store.GLOBAL], async (now) => {
@@ -9963,8 +10017,15 @@ export function installMemory(ctx, home, dir = join(home, 'storages', 'dsh-compo
           const route = ideasRoute(events, get('agentDefaultModel'));
           if (route === undefined) return json({ error: 'no model is selected' }, 409);
           const scope = store.project(cwd);
-          const req = memorySuggestRequest(store, scope, lines);
-          const saved = new Set([...store.entriesOf(store.load(scope)), ...store.entriesOf(store.load(store.GLOBAL))].map((e) => squash(e.text)));
+          const savedTexts = [...store.entriesOf(store.load(scope)), ...store.entriesOf(store.load(store.GLOBAL))].map((e) => e.text);
+          const saved = new Set(savedTexts.map((e) => squash(e)));
+          // Same Python pre-gate as the review: only candidate/suspect user lines (agent lines stay for
+          // context) reach the suggest call; an unavailable gate fails open to every line.
+          const userLines = lines.filter((l) => l.who === 'user');
+          const candS = await reviewCandidates(ctx.subprocess, userLines.map((l) => l.text), savedTexts.slice(-200));
+          const keepSeqsS = candS === undefined ? null : new Set([...candS.candidates, ...candS.suspects].map((i) => userLines[i]?.seq));
+          const gatedLines = keepSeqsS === null ? lines : lines.filter((l) => l.who === 'agent' || keepSeqsS.has(l.seq));
+          const req = memorySuggestRequest(store, scope, gatedLines);
           const parsed = parseMemorySuggest(await memoryModelCall(llm, route, MEMORY_SUGGEST_SYSTEM, req.text, MEMORY_EDIT_MAX_TOKENS), { lines: req.lines, saved });
           if (parsed === undefined) return json({ error: 'the model did not answer with a list of suggestions; try again' }, 502);
           const key = randomUUID();
@@ -11868,6 +11929,7 @@ export const ASSISTANT_SWITCH_PATH = '/api/composer-plus.assistant-switch';
 export const ASSISTANT_STATUS_PATH = '/api/composer-plus.assistant-status';
 export const ASSISTANT_FREE_PATH = '/api/composer-plus.assistant-free';
 export const ASSISTANT_NOTIFY_PATH = '/api/composer-plus.assistant-notify';
+export const ASSISTANT_NOTIFY_CHAT_PATH = '/api/composer-plus.assistant-notify-chat';
 export const ASSISTANT_TOOLS = ['chats_list', 'chat_read', 'chat_send', 'chat_new', 'chat_stop', 'chat_archive'];
 /** The tools of Assistant to-do list (installAssistantTodos): also only in the assistant chat. */
 export const TODO_TOOLS = ['todo_list_add', 'todo_list_remove', 'status_summary_set', 'status_suggestions_set'];
@@ -13931,6 +13993,51 @@ export function installAssistantBot(ctx, home, assistant, { dir = join(home, 'st
   // other root chat (the first behavior).
   const notifyStore = settingsStore(join(dir, 'assistant-notify.json'), (v) => ({ on: v?.on === true, scope: v?.scope === 'all' ? 'all' : 'automations' }));
   const notifySwitch = { write: (on) => notifyStore.change((s) => ({ ...s, on })) };
+  // Per-chat and per-project opt-outs from Assistant news (`assistant-notify-chats.json`: `{off: {<chat id>: <time>},
+  // projects: {<folder>: <time>}}`, like memory-chats.json). A subagent follows its root chat; a project is its folder.
+  // The header chip and the Settings project list write here; `add` is the only funnel, so one check covers every path
+  // (including delegated tasks, which bypass the global switch).
+  const notifyChats = settingsStore(join(dir, 'assistant-notify-chats.json'), (v) => ({
+    off: plainObject(v?.off) ? v.off : {}, projects: plainObject(v?.projects) ? v.projects : {},
+  }));
+  let notifyOffChats = new Map(); let notifyOffProjects = new Map();
+  const notifyChatsReady = notifyChats.read().then((s) => {
+    notifyOffChats = new Map(Object.entries(s.off).filter(([k, t]) => isText(k, 128) && Number.isFinite(t)));
+    notifyOffProjects = new Map(Object.entries(s.projects).filter(([k, t]) => isText(k, 4096) && Number.isFinite(t)));
+  }, () => {});
+  let notifyChanging = notifyChatsReady;
+  const setNotifyOff = (field, key, time) => {
+    const change = notifyChanging.then(async () => {
+      const cur = field === 'off' ? notifyOffChats : notifyOffProjects;
+      const next = new Map(cur);
+      if (time !== undefined) next.set(key, time); else next.delete(key);
+      while (next.size > 500) next.delete([...next].sort((a, b) => a[1] - b[1])[0][0]);
+      await notifyChats.change(() => ({
+        off: Object.fromEntries(field === 'off' ? next : notifyOffChats),
+        projects: Object.fromEntries(field === 'projects' ? next : notifyOffProjects),
+      }));
+      if (field === 'off') notifyOffChats = next; else notifyOffProjects = next;
+    });
+    notifyChanging = change.catch(() => {});
+    return change;
+  };
+  const notifyRootOf = (id) => {
+    let at = id; const seen = new Set();
+    for (;;) {
+      if (seen.has(at)) return at;
+      seen.add(at);
+      const parent = live(at)?.session?.header?.parentSession;
+      if (!isText(parent)) return at;
+      at = parent;
+    }
+  };
+  const notifyProjectKeyOf = (session) => {
+    const cwd = live(notifyRootOf(session?.id))?.session?.header?.cwd ?? session?.header?.cwd;
+    return isText(cwd, 4096) && isAbsolute(cwd) ? cwd.replace(/(.)[\\/]+$/, '$1') : undefined;
+  };
+  /** True when this chat (or its root chat) or its project switched Damon news off. */
+  const notifyOffFor = (session) => isText(session?.id)
+    && (notifyOffChats.has(notifyRootOf(session.id)) || (notifyProjectKeyOf(session) !== undefined && notifyOffProjects.has(notifyProjectKeyOf(session))));
   let notifyOn = false; let notifyScope = 'automations';
   const starts = new Map(); // chat id → time its turn started
   const waits = new Map(); // chat id → timer of its open wait
@@ -13947,6 +14054,7 @@ export function installAssistantBot(ctx, home, assistant, { dir = join(home, 'st
     let workspaces = []; try { workspaces = get('workspaceRegistry')?.list?.() ?? []; } catch { /* no projects */ }
     const project = workspaces.find((w) => Array.isArray(w.sessionIds) && w.sessionIds.includes(session.id))?.title ?? projectOf(session.header?.cwd, workspaces);
     if (!notifyOn && !item.task) return;
+    if (notifyOffFor(session)) { pending.delete(session.id); return; }
     pending.set(session.id, { id: session.id, title: title ?? '(untitled)', project: project ?? '(no project)', at: now(), ...item });
     schedule(timing.batch);
   };
@@ -14142,6 +14250,51 @@ export function installAssistantBot(ctx, home, assistant, { dir = join(home, 'st
   const notifyRead = notifyStore.read().then((s) => { setScope(s.scope); setNotify(s.on); }, () => setNotify(false));
   switchRoute(ASSISTANT_NOTIFY_PATH, notifySwitch, setNotify, notifyRead,
     { key: 'scope', valid: (v) => NOTIFY_SCOPES.includes(v), write: async (scope) => { await notifyStore.change((s) => ({ ...s, scope })); setScope(scope); } });
+  // Per-chat / per-project news opt-outs: GET ?sessionId= → this chat's state; GET (no id) → the project list
+  // (workspace folders plus folders switched off); POST {sessionId, off} / POST {project, off} toggles one,
+  // and switching off also drops news that is already queued for it.
+  ctx.connection.fetch.register({
+    path: ASSISTANT_NOTIFY_CHAT_PATH, methods: ['GET', 'POST'], requestBody: 'buffered',
+    fetch: async (request) => {
+      await notifyChatsReady;
+      try {
+        if (request.method === 'GET') {
+          const id = new URL(request.url).searchParams.get('sessionId');
+          if (id !== null) {
+            if (!isText(id, 128)) return json({ error: 'bad request' }, 400);
+            const root = notifyRootOf(id);
+            const cwd = notifyProjectKeyOf({ id: root, header: live(root)?.session?.header });
+            const projectOff = cwd !== undefined && notifyOffProjects.has(cwd);
+            return json({ on: notifyOn, notify: notifyOn, sessionId: id, root: root !== id, off: notifyOffChats.has(root) || projectOff, chatOff: notifyOffChats.has(root), projectOff, cwd: cwd ?? '' });
+          }
+          const byPath = new Map();
+          for (const w of get('workspaceRegistry')?.list?.() ?? []) {
+            const p = isText(w?.path, 4096) && isAbsolute(w.path) ? w.path.replace(/(.)[\\/]+$/, '$1') : undefined;
+            if (p !== undefined) byPath.set(p, { project: p, title: isText(w?.title, 512) ? w.title : basename(p), off: notifyOffProjects.has(p) });
+          }
+          for (const p of notifyOffProjects.keys()) if (!byPath.has(p)) byPath.set(p, { project: p, title: basename(p), off: true });
+          return json({ on: notifyOn, notify: notifyOn, projects: [...byPath.values()] });
+        }
+        let body;
+        try { body = await request.json(); } catch { return json({ error: 'bad request' }, 400); }
+        const keys = plainObject(body) ? Object.keys(body).sort().join() : '';
+        if (keys === 'off,sessionId' && isText(body.sessionId, 128) && typeof body.off === 'boolean') {
+          const root = notifyRootOf(body.sessionId);
+          await setNotifyOff('off', root, body.off ? Date.now() : undefined);
+          if (body.off) { pending.delete(root); pending.delete(body.sessionId); }
+          const cwd = notifyProjectKeyOf({ id: root, header: live(root)?.session?.header });
+          return json({ on: notifyOn, notify: notifyOn, sessionId: body.sessionId, off: notifyOffChats.has(root) || (cwd !== undefined && notifyOffProjects.has(cwd)) });
+        }
+        if (keys === 'off,project' && isText(body.project, 4096) && isAbsolute(body.project) && typeof body.off === 'boolean') {
+          const p = body.project.replace(/(.)[\\/]+$/, '$1');
+          await setNotifyOff('projects', p, body.off ? Date.now() : undefined);
+          if (body.off) for (const key of [...pending.keys()]) { const s = live(key); if (s && notifyProjectKeyOf(s) === p) pending.delete(key); }
+          return json({ on: notifyOn, notify: notifyOn, project: p, off: notifyOffProjects.has(p) });
+        }
+        return json({ error: 'bad request' }, 400);
+      } catch (error) { return json({ error: String(error?.message ?? error) }, Number.isInteger(error?.status) ? error.status : 500); }
+    },
+  });
   // Interjection (part of Assistant always free): a message that you type while the assistant's turn runs goes into that
   // turn at its next step (dsh's steer, as send_message does), not to the queue behind the turn's end. Nothing is cancelled.
   // ponytail: dsh has no per-chat delivery mode, so the assistant agent's own followup is wrapped (dsh's composer and

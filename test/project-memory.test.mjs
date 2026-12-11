@@ -5,7 +5,7 @@
 // does not block.
 import { readdirSync } from 'node:fs';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { mkdtemp, mkdir, readFile, readdir, writeFile, rm, symlink, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -257,6 +257,164 @@ try {
   await assert.rejects(mem.review('chat-1'), /not a list/);
   answer = '{"changes":[]}'; await mem.review('chat-1');
   assert.match(llmCalls.at(-1).messages[0].content[0].text, /Use pnpm here/, 'the failed lines are read again');
+
+  // Measurement baseline for the Python pre-gate candidates (no behavior change): one review call per turn that
+  // carries a user line, none without one, and the input stays within the review caps (16k new lines + 16k shown
+  // entries + the system text). Later candidates lower the call count for turns without a lasting fact; update
+  // this baseline with them. The `memory-review-measure:` line is the before/after number for the report.
+  // (Runs with no subprocess service on ctx, so the gate below is unavailable and fails open to today's flow.)
+  {
+    const callsBefore = llmCalls.length;
+    sessionEvents = [...sessionEvents, user('The staging port is 5200'), reply('noted')];
+    await mem.review('chat-1');
+    sessionEvents = [...sessionEvents, reply('more agent text')];
+    await mem.review('chat-1');
+    sessionEvents = [...sessionEvents, user('and answers should stay short')];
+    await mem.review('chat-1');
+    await mem.review('chat-1');
+    const measured = llmCalls.slice(callsBefore);
+    const inputChars = (r) => (r.system?.length ?? 0) + (r.messages ?? []).reduce((n, m) => n + (Array.isArray(m.content) ? m.content.reduce((a, p) => a + (p?.text?.length ?? 0), 0) : String(m.content ?? '').length), 0);
+    const total = measured.reduce((n, r) => n + inputChars(r), 0);
+    const avg = measured.length === 0 ? 0 : total / measured.length;
+    console.log(`memory-review-measure: calls=${measured.length} totalInputChars=${total} avgInputChars=${Math.round(avg)}`);
+    assert.equal(measured.length, 2, 'baseline: one review call per turn with a user line, none without');
+    assert.ok(avg > MEMORY_REVIEW_SYSTEM.length, 'each measured input carries the shown entries and the new lines');
+    assert.ok(avg <= 16000 + 16000 + MEMORY_REVIEW_SYSTEM.length + 1000, 'the review input stays within its caps');
+  }
+
+  // Python candidate extractor corpus (memory-candidates.py): realistic TR+EN user sentences, each labeled by
+  // the group it must land in — candidate (strong), suspect (weak: still sent to the model), or none (dropped).
+  // Recall loss is measured against this corpus; growing it means updating the patterns, never silently
+  // narrowing them. A bad request gets one JSON error line. A missing python3 stays an explicit ENOENT
+  // (the unavailable shape), never a silent pass; a spawn timeout guards a hang.
+  {
+    const candPath = new URL('../memory-candidates.py', import.meta.url).pathname;
+    const runCand = (input) => spawnSync('python3', [candPath], { input, encoding: 'utf8', timeout: 10000 });
+    const probe = runCand('{"lines":[]}');
+    if (probe.error?.code === 'ENOENT') console.log('memory-candidates: python3 absent (ENOENT unavailable shape), candidate checks skipped');
+    else {
+      const lines = [
+        'Şu hatayı düzeltir misin?', // 0: none (a plain request)
+        'Staging portu 5200, token salı doluyor', // 1: candidate (port)
+        'I prefer pnpm because it is faster', // 2: candidate (preference EN)
+        'Testleri koşar mısın?', // 3: none (a plain request)
+        'Bu yazı tipini hiç sevmiyorum, Arial kullanıyoruz', // 4: candidate (preference + usage TR)
+        'We switched to bun last week', // 5: candidate (decision EN)
+        'Dosyaya bakıver', // 6: none
+        'Deploy her cuma yapılıyor, README.md güncel', // 7: candidate (routine + file)
+        'Tamam, oldu.', // 8: none (an acknowledgement)
+        'bunu ve/veya şunu incele', // 9: none (a slash word is no path)
+        'I like the dark theme', // 10: candidate (English I-fold regression)
+        'I love this editor', // 11: candidate (English I-fold)
+        'I hate the old font', // 12: candidate (English I-fold)
+        'Ali ile görüştük, belki yarın devam ederiz', // 13: suspect (hedge)
+        'Bence bu renk daha iyi durur', // 14: suspect (hedge)
+        'Note that the cache is used here', // 15: suspect (hedge EN)
+        'Şu üç dosyayı incele', // 16: none (a plain request with a number word)
+        'Hata aldım, tekrar dener misin?', // 17: none (a plain request)
+        'Toplantıda Murat yeni portalı anlattı', // 18: suspect (proper name)
+        'Logları https://example.com/a31 adresinden okuyorum', // 19: suspect (link)
+        'Use bun for scripts', // 20: candidate (imperative decision)
+        'I want to use pnpm', // 21: candidate (want EN)
+        'pnpm kullanmak istiyorum', // 22: candidate (want TR)
+        'We no longer use pnpm', // 23: candidate (negated usage EN)
+        "pnpm'i artık kullanmıyoruz", // 24: candidate (negated usage TR)
+        'answers should stay short', // 25: suspect (should: a standing preference, weak pattern)
+        'Türkçe cevap ver', // 26: suspect (bare imperative instruction)
+        'iki boşluk kullan', // 27: suspect (bare imperative instruction)
+        'Murat sunucuyu yönetiyor', // 28: suspect (sentence-initial proper name + verb)
+        'Murat sunucudan sorumlu', // 29: suspect (sentence-initial proper name, predicate noun)
+        'John handles deploys', // 30: suspect (sentence-initial proper name EN)
+        'müşteri son teslimi mart ayına taşıdı', // 31: candidate (bare month name)
+        'pnpm is faster than npm for us', // 32: suspect (comparison)
+        'Tercihim koyu tema', // 33: candidate (tercih stem with suffix)
+        'Onu seçiyorum', // 34: candidate (referential choice, TR)
+        'Bunu onaylıyorum', // 35: candidate (referential approval, TR)
+        'I wanted to use pnpm', // 36: candidate (past want EN)
+      ];
+      assert.deepEqual(JSON.parse(runCand(JSON.stringify({ lines })).stdout),
+        { ok: true, candidates: [1, 2, 4, 5, 7, 10, 11, 12, 20, 21, 22, 23, 24, 31, 33, 34, 35, 36], suspects: [13, 14, 15, 18, 19, 25, 26, 27, 28, 29, 30, 32] },
+        'corpus: candidate / suspect / none indexes');
+      assert.deepEqual(JSON.parse(runCand('{"lines":[]}').stdout), { ok: true, candidates: [], suspects: [] }, 'no lines: no groups');
+      assert.match(JSON.parse(runCand('not json').stdout).error, /bad request/, 'a bad request: one JSON error');
+      assert.match(JSON.parse(runCand('{"lines":"x"}').stdout).error, /bad request/, 'a bad lines field: one JSON error');
+      assert.match(JSON.parse(runCand('{"lines":[],"known":"x"}').stdout).error, /bad request/, 'a bad known field: one JSON error');
+      // Dedupe: a candidate already saved verbatim (folded) drops out; suspects are never deduped.
+      assert.deepEqual(JSON.parse(runCand(JSON.stringify({ lines: ['Staging portu 5200, token salı doluyor', 'I prefer pnpm'], known: ['STAGING PORTU 5200, TOKEN SALI DOLUYOR'] })).stdout),
+        { ok: true, candidates: [1], suspects: [] }, 'a candidate already saved verbatim (folded) drops out');
+      console.log('memory-candidates: ok');
+    }
+  }
+
+  // The gate wired into review(): with a real python3 behind the fake dsh subprocess service (the corvid
+  // handle shape), a turn with neither group makes no model call (and the cursor still moves), a suspect-only
+  // turn still calls with the suspect line, a candidate turn sends only candidate lines (agent context lines
+  // still go), a candidate already saved verbatim is deduped (no call), and without the service the old flow
+  // runs unchanged (fail-open).
+  {
+    const calls0 = llmCalls.length;
+    const fakeSub = {
+      resolveExecutable: async (name) => (name === 'python3' ? 'python3' : undefined),
+      spawn: ({ argv, stdio }) => {
+        const child = spawn(argv[0], argv.slice(1), { stdio: ['pipe', 'pipe', 'pipe'] });
+        let out = '';
+        child.stdout.on('data', (d) => { out += d; });
+        child.stdin.end(stdio?.stdin?.data ?? '');
+        return { done: new Promise((res) => child.on('close', (code) => res({ exitCode: code }))), collected: { stdout: { readFrom: () => ({ text: out }) } } };
+      },
+    };
+    ctx.subprocess = fakeSub;
+    sessionEvents = [...sessionEvents, user('Dosyaya bakıver, şunu incele')];
+    await mem.review('chat-1');
+    assert.equal(llmCalls.length, calls0, 'no candidate or suspect line: no review call');
+    const journalText = await readFile(join(hostHome, 'storages', 'dsh-composer-plus', 'memory', 'journal.jsonl'), 'utf8').catch(() => '');
+    const skips = journalText.trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)).filter((r) => r.op === 'gate-skip');
+    assert.equal(skips.length, 1, 'the gated-out turn is journaled once');
+    assert.equal(skips[0].actor, 'review-gate', 'the skip row names the gate');
+    assert.equal(skips[0].session, 'chat-1', 'the skip row names the chat');
+    assert.equal(skips[0].change?.dropped, 1, 'the skip row counts the gated-out user lines');
+    sessionEvents = [...sessionEvents, user('Ali ile görüştük, belki yarın devam ederiz')];
+    await mem.review('chat-1');
+    assert.equal(llmCalls.length, calls0 + 1, 'a suspect line still starts a review');
+    assert.match(llmCalls.at(-1).messages[0].content[0].text, /Ali ile görüştük/, 'the suspect line goes to the review');
+    sessionEvents = [...sessionEvents, user('Staging portu 5200'), reply('Portu ayarladım'), user('şunu da incele')];
+    await mem.review('chat-1');
+    assert.equal(llmCalls.length, calls0 + 2, 'a candidate line starts one review');
+    const sentGate = llmCalls.at(-1).messages[0].content[0].text;
+    assert.match(sentGate, /Staging portu 5200/, 'the candidate line goes to the review');
+    assert.match(sentGate, /Portu ayarladım/, 'agent context lines still go (the request builder caps them as before)');
+    assert.doesNotMatch(sentGate, /şunu da incele/, 'only candidate lines go to the review');
+    // Dedupe wired: a user line that already is a saved note verbatim makes no review call.
+    sessionEvents = [...sessionEvents, user('The user wants short answers in English')];
+    await mem.review('chat-1');
+    assert.equal(llmCalls.length, calls0 + 2, 'a candidate already saved verbatim makes no review call');
+    ctx.subprocess = undefined;
+    sessionEvents = [...sessionEvents, user('buna da bakıver')];
+    await mem.review('chat-1');
+    assert.equal(llmCalls.length, calls0 + 3, 'gate unavailable: the ordinary line still calls (fail-open)');
+    assert.match(llmCalls.at(-1).messages[0].content[0].text, /buna da bakıver/, 'fail-open sends every fresh line');
+    // Concurrent batch rollback: the gate-skip row goes through an empty batch queued behind the running
+    // one, so rolling that batch back drops its held rows but not the gate-skip row (the cursor still moved).
+    {
+      ctx.subprocess = fakeSub;
+      const scope = mem.store.project(project);
+      const readRows = async () => (await readFile(join(hostHome, 'storages', 'dsh-composer-plus', 'memory', 'journal.jsonl'), 'utf8').catch(() => '')).trim().split('\n').filter(Boolean).map((l) => JSON.parse(l));
+      const skipsBefore = (await readRows()).filter((r) => r.op === 'gate-skip').length;
+      const outer = mem.store.batch([scope], async (now) => {
+        await now.add({ scope, text: 'Held batch note', actor: 'test' });
+        sessionEvents = [...sessionEvents, user('Dosyaya bakıver, şunu incele')];
+        void mem.review('chat-1');
+        await new Promise((r) => setTimeout(r, 800));
+        throw new Error('rollback please');
+      });
+      await assert.rejects(outer, /rollback please/);
+      let rows = [];
+      for (let i = 0; i < 100; i++) { rows = await readRows(); if (rows.filter((r) => r.op === 'gate-skip').length > skipsBefore) break; await new Promise((r) => setTimeout(r, 100)); }
+      assert.equal(rows.filter((r) => r.op === 'gate-skip').length - skipsBefore, 1, 'the gate-skip row survives the other batch rollback');
+      assert.equal(rows.some((r) => r.op === 'add' && typeof r.after === 'string' && r.after.includes('Held batch note')), false, 'the rolled-back batch row is gone');
+      ctx.subprocess = undefined;
+    }
+  }
 
   // A question-card answer is the user's words: it reaches the review (the Assistant asks on cards); a skipped card does not.
   { const calls0 = llmCalls.length;

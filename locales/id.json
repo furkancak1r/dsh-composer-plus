@@ -3043,7 +3043,16 @@
     "vm.unavailable": "Memori virtual tidak tersedia (Python 3 + corvidkv tidak ditemukan)",
     "decide.explain": "Saya tidak mengerti, jelaskan secara detail",
     "suggest.delete": "Hapus saran: {title}",
-    "suggest.deleteFailed": "Tidak dapat menghapus saran."
+    "suggest.deleteFailed": "Tidak dapat menghapus saran.",
+    "assistantNotify.chat.label": "Laporkan ke Damon",
+    "assistantNotify.chat.on": "Melaporkan ke Damon",
+    "assistantNotify.chat.off": "Tidak melaporkan ke Damon",
+    "assistantNotify.chat.onHint": "Obrolan ini mengirim giliran selesai dan tungguannya ke Damon. Klik untuk menghentikannya hanya untuk obrolan ini.",
+    "assistantNotify.chat.offHint": "Obrolan ini tidak mengirim berita ke Damon. Klik untuk melaporkan lagi.",
+    "assistantNotify.chat.failed": "Tidak dapat mengubah pelaporan: {error}",
+    "assistantNotify.projects": "Proyek yang tidak melaporkan ke Damon",
+    "assistantNotify.projectsHint": "Obrolan dalam proyek di bawah tidak pernah mengirim berita ke Damon (saklar per obrolan tetap berlaku di atasnya).",
+    "assistantNotify.projectFailed": "Tidak dapat mengubah pengaturan proyek: {error}"
   },
   "common": {
     "ok": "OK",

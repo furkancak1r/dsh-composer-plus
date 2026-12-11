@@ -3043,7 +3043,16 @@
     "vm.unavailable": "Bộ nhớ ảo không khả dụng (không tìm thấy Python 3 + corvidkv)",
     "decide.explain": "Tôi chưa hiểu, hãy giải thích chi tiết",
     "suggest.delete": "Xóa đề xuất: {title}",
-    "suggest.deleteFailed": "Không thể xóa đề xuất."
+    "suggest.deleteFailed": "Không thể xóa đề xuất.",
+    "assistantNotify.chat.label": "Báo cáo cho Damon",
+    "assistantNotify.chat.on": "Đang báo cáo cho Damon",
+    "assistantNotify.chat.off": "Không báo cáo cho Damon",
+    "assistantNotify.chat.onHint": "Cuộc trò chuyện này gửi các lượt đã kết thúc và thời gian chờ cho Damon. Nhấp để dừng chỉ cho cuộc trò chuyện này.",
+    "assistantNotify.chat.offHint": "Cuộc trò chuyện này không gửi tin tức cho Damon. Nhấp để báo cáo lại.",
+    "assistantNotify.chat.failed": "Không thể thay đổi việc báo cáo: {error}",
+    "assistantNotify.projects": "Các dự án không báo cáo cho Damon",
+    "assistantNotify.projectsHint": "Các cuộc trò chuyện trong một dự án bên dưới không bao giờ gửi tin tức cho Damon (công tắc theo cuộc trò chuyện vẫn áp dụng thêm).",
+    "assistantNotify.projectFailed": "Không thể thay đổi cài đặt dự án: {error}"
   },
   "common": {
     "ok": "OK",

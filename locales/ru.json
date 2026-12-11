@@ -3043,7 +3043,16 @@
     "vm.unavailable": "Виртуальная память недоступна (Python 3 + corvidkv не найдены)",
     "decide.explain": "Не понимаю, объясни подробнее",
     "suggest.delete": "Удалить предложение: {title}",
-    "suggest.deleteFailed": "Не удалось удалить предложение."
+    "suggest.deleteFailed": "Не удалось удалить предложение.",
+    "assistantNotify.chat.label": "Сообщать Damon",
+    "assistantNotify.chat.on": "Сообщает Damon",
+    "assistantNotify.chat.off": "Не сообщает Damon",
+    "assistantNotify.chat.onHint": "Этот чат отправляет Damon свои завершённые ходы и ожидания. Нажмите, чтобы остановить только для этого чата.",
+    "assistantNotify.chat.offHint": "Этот чат не отправляет Damon новостей. Нажмите, чтобы снова сообщать.",
+    "assistantNotify.chat.failed": "Не удалось изменить отправку: {error}",
+    "assistantNotify.projects": "Проекты, не сообщающие Damon",
+    "assistantNotify.projectsHint": "Чаты проекта ниже никогда не отправляют Damon новостей (переключатель по чату действует поверх).",
+    "assistantNotify.projectFailed": "Не удалось изменить настройку проекта: {error}"
   },
   "common": {
     "ok": "OK",

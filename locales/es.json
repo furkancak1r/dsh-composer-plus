@@ -3043,7 +3043,16 @@
     "vm.unavailable": "Memoria virtual no disponible (no se encontró Python 3 + corvidkv)",
     "decide.explain": "No lo entiendo, explícalo en detalle",
     "suggest.delete": "Eliminar sugerencia: {title}",
-    "suggest.deleteFailed": "No se pudo eliminar la sugerencia."
+    "suggest.deleteFailed": "No se pudo eliminar la sugerencia.",
+    "assistantNotify.chat.label": "Informar a Damon",
+    "assistantNotify.chat.on": "Informando a Damon",
+    "assistantNotify.chat.off": "No informa a Damon",
+    "assistantNotify.chat.onHint": "Este chat envía a Damon sus turnos terminados y esperas. Haz clic para detenerlo solo en este chat.",
+    "assistantNotify.chat.offHint": "Este chat no envía noticias a Damon. Haz clic para volver a informar.",
+    "assistantNotify.chat.failed": "No se pudo cambiar el aviso: {error}",
+    "assistantNotify.projects": "Proyectos que no informan a Damon",
+    "assistantNotify.projectsHint": "Los chats de un proyecto de abajo nunca envían noticias a Damon (el interruptor por chat se aplica además).",
+    "assistantNotify.projectFailed": "No se pudo cambiar el ajuste del proyecto: {error}"
   },
   "common": {
     "ok": "Aceptar",

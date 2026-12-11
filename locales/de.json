@@ -3043,7 +3043,16 @@
     "vm.unavailable": "Virtuelles Gedächtnis nicht verfügbar (Python 3 + corvidkv nicht gefunden)",
     "decide.explain": "Ich verstehe nicht, erkläre es ausführlich",
     "suggest.delete": "Vorschlag löschen: {title}",
-    "suggest.deleteFailed": "Der Vorschlag konnte nicht gelöscht werden."
+    "suggest.deleteFailed": "Der Vorschlag konnte nicht gelöscht werden.",
+    "assistantNotify.chat.label": "An Damon berichten",
+    "assistantNotify.chat.on": "Berichtet an Damon",
+    "assistantNotify.chat.off": "Berichtet nicht an Damon",
+    "assistantNotify.chat.onHint": "Dieser Chat meldet seine fertigen Runden und Wartezeiten an Damon. Klicken, um es nur für diesen Chat zu stoppen.",
+    "assistantNotify.chat.offHint": "Dieser Chat sendet Damon keine Nachrichten. Klicken, um wieder zu berichten.",
+    "assistantNotify.chat.failed": "Das Melden konnte nicht geändert werden: {error}",
+    "assistantNotify.projects": "Projekte, die nicht an Damon berichten",
+    "assistantNotify.projectsHint": "Chats in einem Projekt unten senden Damon nie Nachrichten (der Chat-Schalter gilt zusätzlich).",
+    "assistantNotify.projectFailed": "Die Projekteinstellung konnte nicht geändert werden: {error}"
   },
   "common": {
     "ok": "OK",

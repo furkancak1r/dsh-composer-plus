@@ -68,6 +68,7 @@
     "src/",
     "backup.mjs",
     "corvid-bridge.py",
+    "memory-candidates.py",
     "tether/gateway/server.mjs",
     "tether/gateway/admin.html",
     "tether/gateway/qr.swift",

@@ -3043,7 +3043,16 @@
     "vm.unavailable": "仮想メモリを利用できません（Python 3 + corvidkv が見つかりません）",
     "decide.explain": "分かりませんでした。詳しく説明してください",
     "suggest.delete": "提案を削除: {title}",
-    "suggest.deleteFailed": "提案を削除できませんでした。"
+    "suggest.deleteFailed": "提案を削除できませんでした。",
+    "assistantNotify.chat.label": "Damon へ報告",
+    "assistantNotify.chat.on": "Damon へ報告中",
+    "assistantNotify.chat.off": "Damon へ報告しない",
+    "assistantNotify.chat.onHint": "このチャットは終了したターンと待機を Damon へ送ります。このチャットのみ停止するにはクリックします。",
+    "assistantNotify.chat.offHint": "このチャットは Damon へニュースを送りません。再び報告するにはクリックします。",
+    "assistantNotify.chat.failed": "報告設定を変更できませんでした: {error}",
+    "assistantNotify.projects": "Damon へ報告しないプロジェクト",
+    "assistantNotify.projectsHint": "以下のプロジェクトのチャットは Damon へニュースを送りません（チャットごとのスイッチがさらに適用されます）。",
+    "assistantNotify.projectFailed": "プロジェクト設定を変更できませんでした: {error}"
   },
   "common": {
     "ok": "OK",

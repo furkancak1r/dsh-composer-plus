@@ -4778,7 +4778,16 @@
     "vm.unavailable": "Sanal hafıza kullanılamıyor (Python 3 + corvidkv bulunamadı)",
     "decide.explain": "Anlamadım, detaylı açıkla",
     "suggest.delete": "Öneriyi sil: {title}",
-    "suggest.deleteFailed": "Öneri silinemedi."
+    "suggest.deleteFailed": "Öneri silinemedi.",
+    "assistantNotify.chat.label": "Damon’a bildir",
+    "assistantNotify.chat.on": "Damon’a bildiriyor",
+    "assistantNotify.chat.off": "Damon’a bildirmiyor",
+    "assistantNotify.chat.onHint": "Bu sohbet biten turlarını ve beklemelerini Damon’a bildirir. Yalnız bu sohbet için durdurmak üzere tıklayın.",
+    "assistantNotify.chat.offHint": "Bu sohbet Damon’a haber göndermez. Yeniden bildirmek için tıklayın.",
+    "assistantNotify.chat.failed": "Bildirim değiştirilemedi: {error}",
+    "assistantNotify.projects": "Damon’a bildirmeyen projeler",
+    "assistantNotify.projectsHint": "Aşağıdaki projedeki sohbetler Damon’a hiç haber göndermez (sohbet başına anahtar üstüne eklenir).",
+    "assistantNotify.projectFailed": "Proje ayarı değiştirilemedi: {error}"
   },
   "directory-browser": {
     "browser.title": "Çalışma alanı klasörünü seçin",

@@ -3043,7 +3043,16 @@
     "vm.unavailable": "वर्चुअल मेमोरी उपलब्ध नहीं (Python 3 + corvidkv नहीं मिला)",
     "decide.explain": "मुझे समझ नहीं आया, विस्तार से समझाएँ",
     "suggest.delete": "सुझाव हटाएं: {title}",
-    "suggest.deleteFailed": "सुझाव हटाया नहीं जा सका।"
+    "suggest.deleteFailed": "सुझाव हटाया नहीं जा सका।",
+    "assistantNotify.chat.label": "Damon को रिपोर्ट करें",
+    "assistantNotify.chat.on": "Damon को रिपोर्ट कर रहा है",
+    "assistantNotify.chat.off": "Damon को रिपोर्ट नहीं करता",
+    "assistantNotify.chat.onHint": "यह चैट अपने पूरे हुए टर्न और प्रतीक्षाएँ Damon को भेजती है। केवल इस चैट के लिए रोकने के लिए क्लिक करें।",
+    "assistantNotify.chat.offHint": "यह चैट Damon को कोई समाचार नहीं भेजती। फिर से रिपोर्ट करने के लिए क्लिक करें।",
+    "assistantNotify.chat.failed": "रिपोर्टिंग बदली नहीं जा सकी: {error}",
+    "assistantNotify.projects": "वे प्रोजेक्ट जो Damon को रिपोर्ट नहीं करते",
+    "assistantNotify.projectsHint": "नीचे किसी प्रोजेक्ट की चैट Damon को कभी समाचार नहीं भेजती (प्रति-चैट स्विच इसके ऊपर भी लागू होता है)।",
+    "assistantNotify.projectFailed": "प्रोजेक्ट सेटिंग बदली नहीं जा सकी: {error}"
   },
   "common": {
     "ok": "ठीक है",
