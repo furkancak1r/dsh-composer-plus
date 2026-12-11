@@ -3038,8 +3038,6 @@
     "pdos.noEvents": "Chưa có sự kiện.",
     "feature.virtualMemory": "Bộ nhớ ảo Damon",
     "feature.virtualMemory.description": "Lập chỉ mục cuộc trò chuyện Damon vào kho lưu trữ CorvidKV cục bộ; mỗi lượt của nó kèm theo vài đoạn cũ liên quan nhất dưới dạng ghi chú ẩn, để cuộc trò chuyện nhanh mà không quên. Mặc định tắt; cần Python 3 với gói corvidkv.",
-    "vm.rowHint": "Lập chỉ mục cuộc trò chuyện Damon ngay vào bộ nhớ ảo cục bộ (CorvidKV)",
-    "vm.indexNow": "Lập chỉ mục ngay",
     "vm.indexing": "Đang lập chỉ mục…",
     "vm.ready": "Bộ nhớ ảo: {pages} trang",
     "vm.unavailable": "Bộ nhớ ảo không khả dụng (không tìm thấy Python 3 + corvidkv)",

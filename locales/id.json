@@ -3038,8 +3038,6 @@
     "pdos.noEvents": "Belum ada peristiwa.",
     "feature.virtualMemory": "Memori virtual Damon",
     "feature.virtualMemory.description": "Mengindeks chat Damon ke arsip CorvidKV lokal; di setiap gilirannya, cuplikan lama paling relevan ikut sebagai catatan tersembunyi agar chat tetap cepat tanpa melupakan. Mati secara default; perlu Python 3 dengan paket corvidkv.",
-    "vm.rowHint": "Indeks chat Damon sekarang ke memori virtual lokal (CorvidKV)",
-    "vm.indexNow": "Indeks sekarang",
     "vm.indexing": "Mengindeks…",
     "vm.ready": "Memori virtual: {pages} halaman",
     "vm.unavailable": "Memori virtual tidak tersedia (Python 3 + corvidkv tidak ditemukan)",

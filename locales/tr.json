@@ -4773,8 +4773,6 @@
     "pdos.noEvents": "Henüz olay yok.",
     "feature.virtualMemory": "Damon sanal hafızası",
     "feature.virtualMemory.description": "Damon sohbetini yerel bir CorvidKV arşivine indeksler; sohbetin her turunda en ilgili eski parçalar gizli not olarak onunla gelir, sohbet unutmadan hızlı kalır. Varsayılanı kapalı; corvidkv paketiyle Python 3 gerekir.",
-    "vm.rowHint": "Damon sohbetini şimdi yerel sanal hafızaya (CorvidKV) indeksle",
-    "vm.indexNow": "Şimdi indeksle",
     "vm.indexing": "İndeksleniyor…",
     "vm.ready": "Sanal hafıza: {pages} sayfa",
     "vm.unavailable": "Sanal hafıza kullanılamıyor (Python 3 + corvidkv bulunamadı)",

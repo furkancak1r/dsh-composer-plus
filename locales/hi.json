@@ -3038,8 +3038,6 @@
     "pdos.noEvents": "अभी कोई घटना नहीं।",
     "feature.virtualMemory": "Damon वर्चुअल मेमोरी",
     "feature.virtualMemory.description": "Damon चैट को स्थानीय CorvidKV आर्काइव में अनुक्रमित करता है; उसके हर टर्न में सबसे प्रासंगिक पुराने अंश छिपे नोट के रूप में साथ आते हैं, ताकि चैट भूले बिना तेज़ रहे। डिफ़ॉल्ट रूप से बंद; corvidkv पैकेज वाला Python 3 चाहिए।",
-    "vm.rowHint": "अभी Damon चैट को स्थानीय वर्चुअल मेमोरी (CorvidKV) में अनुक्रमित करें",
-    "vm.indexNow": "अभी अनुक्रमित करें",
     "vm.indexing": "अनुक्रमण चल रहा है…",
     "vm.ready": "वर्चुअल मेमोरी: {pages} पृष्ठ",
     "vm.unavailable": "वर्चुअल मेमोरी उपलब्ध नहीं (Python 3 + corvidkv नहीं मिला)",

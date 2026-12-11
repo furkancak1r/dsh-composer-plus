@@ -3038,8 +3038,6 @@
     "pdos.noEvents": "Aún no hay eventos.",
     "feature.virtualMemory": "Memoria virtual de Damon",
     "feature.virtualMemory.description": "Indexa el chat de Damon en un archivo local CorvidKV; en cada uno de sus turnos, los pasajes antiguos más relevantes viajan como nota oculta, para que el chat vaya rápido sin olvidar. Desactivado por defecto; necesita Python 3 con el paquete corvidkv.",
-    "vm.rowHint": "Indexar ahora el chat de Damon en la memoria virtual local (CorvidKV)",
-    "vm.indexNow": "Indexar ahora",
     "vm.indexing": "Indexando…",
     "vm.ready": "Memoria virtual: {pages} páginas",
     "vm.unavailable": "Memoria virtual no disponible (no se encontró Python 3 + corvidkv)",

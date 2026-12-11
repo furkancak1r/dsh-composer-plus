@@ -123,19 +123,19 @@ try {
       await input.waitFor({ timeout: 20000 });
       await page.locator('button[aria-label="Damon"]').click();
       const panel = page.locator('[data-composer-plus-todos]');
-      const corvidBtn = panel.locator('button[data-composer-plus-corvid]');
-      await corvidBtn.waitFor({ timeout: 30000 }).catch(async (e) => {
+      const corvidState = panel.locator('[data-corvid-state]');
+      await corvidState.waitFor({ timeout: 30000 }).catch(async (e) => {
         console.log('  [dbg] corvid status:', JSON.stringify(await corvidStatus()));
         console.log('  [dbg] storage:', JSON.stringify(await page.evaluate(() => Object.fromEntries(Object.entries(localStorage).filter(([k]) => /toggle|feature|corvid/i.test(k)).map(([k, v]) => [k, String(v).slice(0, 220)])))));
-        console.log('  [dbg] panel html has vm row:', await page.locator('[data-composer-plus-todos]').evaluate((el) => el.innerHTML.includes('data-composer-plus-corvid') + '/' + el.innerHTML.includes('Index now')).catch(() => 'panel-yok'));
+        console.log('  [dbg] panel html has vm state:', await page.locator('[data-composer-plus-todos]').evaluate((el) => el.innerHTML.includes('data-corvid-state')).catch(() => 'panel-yok'));
         console.log('  [dbg] corvid net:', JSON.stringify(corvidNet.slice(-8)));
         throw e;
       });
-      note('1: switched on: the panel row shows');
+      assert.equal(await panel.locator('button[data-composer-plus-corvid]').count(), 0, 'no Index now button: indexing runs by itself');
+      note('1: switched on: the panel status line shows');
 
-      // 2. Index now: the archive gains the fact page.
+      // 2. No click needed: switching on starts the catch-up ingest by itself.
       await until(async () => (await corvidStatus()).available === true, 'the bridge is available');
-      await corvidBtn.click();
       const indexed = await until(async () => { const s = await corvidStatus(); return s.pages > 0 && s; }, 'the fact is indexed', 90000);
       assert.ok(indexed.pages >= 1, 'pages indexed');
       note(`2: indexed (${indexed.pages} pages)`);
@@ -157,8 +157,8 @@ try {
 
       // 4. Switching off removes the row.
       await page.evaluate(async () => { await fetch('/api/composer-plus.corvid-memory', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ on: false }) }); });
-      await corvidBtn.waitFor({ state: 'hidden', timeout: 45000 });
-      note('4: switched off: the row is gone');
+      await corvidState.waitFor({ state: 'hidden', timeout: 45000 });
+      note('4: switched off: the status line is gone');
 
       assert.deepEqual(errors, [], 'no page errors');
       passed = true;
