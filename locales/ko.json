@@ -3041,7 +3041,9 @@
     "vm.indexing": "인덱싱 중…",
     "vm.ready": "가상 메모리: {pages} 페이지",
     "vm.unavailable": "가상 메모리를 사용할 수 없음(Python 3 + corvidkv를 찾을 수 없음)",
-    "decide.explain": "이해하지 못했어요. 자세히 설명해 주세요"
+    "decide.explain": "이해하지 못했어요. 자세히 설명해 주세요",
+    "suggest.delete": "제안 삭제: {title}",
+    "suggest.deleteFailed": "제안을 삭제할 수 없습니다."
   },
   "common": {
     "ok": "확인",

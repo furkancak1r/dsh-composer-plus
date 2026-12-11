@@ -3041,7 +3041,9 @@
     "vm.indexing": "Indizierung…",
     "vm.ready": "Virtuelles Gedächtnis: {pages} Seiten",
     "vm.unavailable": "Virtuelles Gedächtnis nicht verfügbar (Python 3 + corvidkv nicht gefunden)",
-    "decide.explain": "Ich verstehe nicht, erkläre es ausführlich"
+    "decide.explain": "Ich verstehe nicht, erkläre es ausführlich",
+    "suggest.delete": "Vorschlag löschen: {title}",
+    "suggest.deleteFailed": "Der Vorschlag konnte nicht gelöscht werden."
   },
   "common": {
     "ok": "OK",

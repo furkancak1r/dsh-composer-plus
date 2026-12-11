@@ -3041,7 +3041,9 @@
     "vm.indexing": "Đang lập chỉ mục…",
     "vm.ready": "Bộ nhớ ảo: {pages} trang",
     "vm.unavailable": "Bộ nhớ ảo không khả dụng (không tìm thấy Python 3 + corvidkv)",
-    "decide.explain": "Tôi chưa hiểu, hãy giải thích chi tiết"
+    "decide.explain": "Tôi chưa hiểu, hãy giải thích chi tiết",
+    "suggest.delete": "Xóa đề xuất: {title}",
+    "suggest.deleteFailed": "Không thể xóa đề xuất."
   },
   "common": {
     "ok": "OK",

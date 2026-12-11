@@ -3041,7 +3041,9 @@
     "vm.indexing": "अनुक्रमण चल रहा है…",
     "vm.ready": "वर्चुअल मेमोरी: {pages} पृष्ठ",
     "vm.unavailable": "वर्चुअल मेमोरी उपलब्ध नहीं (Python 3 + corvidkv नहीं मिला)",
-    "decide.explain": "मुझे समझ नहीं आया, विस्तार से समझाएँ"
+    "decide.explain": "मुझे समझ नहीं आया, विस्तार से समझाएँ",
+    "suggest.delete": "सुझाव हटाएं: {title}",
+    "suggest.deleteFailed": "सुझाव हटाया नहीं जा सका।"
   },
   "common": {
     "ok": "ठीक है",

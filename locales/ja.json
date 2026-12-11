@@ -3041,7 +3041,9 @@
     "vm.indexing": "索引中…",
     "vm.ready": "仮想メモリ：{pages} ページ",
     "vm.unavailable": "仮想メモリを利用できません（Python 3 + corvidkv が見つかりません）",
-    "decide.explain": "分かりませんでした。詳しく説明してください"
+    "decide.explain": "分かりませんでした。詳しく説明してください",
+    "suggest.delete": "提案を削除: {title}",
+    "suggest.deleteFailed": "提案を削除できませんでした。"
   },
   "common": {
     "ok": "OK",

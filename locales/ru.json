@@ -3041,7 +3041,9 @@
     "vm.indexing": "Индексация…",
     "vm.ready": "Виртуальная память: {pages} страниц",
     "vm.unavailable": "Виртуальная память недоступна (Python 3 + corvidkv не найдены)",
-    "decide.explain": "Не понимаю, объясни подробнее"
+    "decide.explain": "Не понимаю, объясни подробнее",
+    "suggest.delete": "Удалить предложение: {title}",
+    "suggest.deleteFailed": "Не удалось удалить предложение."
   },
   "common": {
     "ok": "OK",

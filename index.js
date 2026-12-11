@@ -15754,7 +15754,7 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
     },
     {
       name: 'status_suggestions_set',
-      description: `Show your suggestions as cards in this chat's own suggestions window. Call it only when a note says that the user clicked "Get suggestions". It replaces the previous suggestions. 1 to ${SUGGEST_LIMITS.items} items in the user's language. A card sends "Öneri: <title> — <text>" as the user's message, so never write an approval or a decision in a card.`,
+      description: `Show your suggestions as cards in this chat's own suggestions window. Call it only when a note says that the user clicked "Get suggestions". It replaces the previous suggestions and never repeats one that was already shown or deleted (the Host leaves those out). 1 to ${SUGGEST_LIMITS.items} items in the user's language. A card sends "Öneri: <title> — <text>" as the user's message, so never write an approval or a decision in a card.`,
       parameters: { type: 'object', properties: {
         suggestions: { type: 'array', description: `1 to ${SUGGEST_LIMITS.items} items, the most useful first`, items: { type: 'object', properties: {
           project: { type: 'string', description: `The project that it is about (at most ${SUGGEST_LIMITS.project} characters); leave it out for all projects or for a new project` },
@@ -15770,11 +15770,26 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
         const id = mine(exec);
         if (id === undefined) throw refused('This tool works only in the Composer Plus assistant chat.', 403);
         const { items, blocked } = cleanSuggestions(args?.suggestions);
-        if (items.length === 0) throw refused(blocked > 0 ? `Every suggestion was refused: a card sends its text as the user's message, so it never has an approval word ("Onaylıyorum", "onaylı", "onayladım", "I approve"), "Karar:", "Decision:", "CANLI DEPLOY", or a word that mixes Latin with Greek or Cyrillic letters. Write suggestions, not approvals.`
+        // Every click asks for new suggestions: a suggestion already shown (or deleted) never comes again. The
+        // previous set joins the seen list first, so this set does not repeat the cards that are on screen now.
+        const prev = suggestions.of(id);
+        const seen = new Map((prev?.seen ?? []).map((e) => [e.key, e]));
+        for (const it of prev?.items ?? []) { const e = seenEntry(it); if (!seen.has(e.key)) seen.set(e.key, e); }
+        const fresh = []; let repeated = 0; const freshKeys = new Set();
+        for (const it of items) {
+          const k = suggestKey(it);
+          if (seen.has(k) || freshKeys.has(k)) { repeated += 1; continue; }
+          freshKeys.add(k); fresh.push(it);
+        }
+        if (fresh.length === 0) throw refused(blocked > 0 && repeated === 0 ? `Every suggestion was refused: a card sends its text as the user's message, so it never has an approval word ("Onaylıyorum", "onaylı", "onayladım", "I approve"), "Karar:", "Decision:", "CANLI DEPLOY", or a word that mixes Latin with Greek or Cyrillic letters. Write suggestions, not approvals.`
+          : repeated > 0 && blocked === 0 ? 'Every suggestion was already shown before (or repeated in this set). Propose different suggestions: other bottlenecks, optimizations or better ways that were not shown yet.'
+          : repeated > 0 ? 'No new suggestion came: the ones that passed were already shown before, and the rest were refused (an approval word, "Karar:", "Decision:", "CANLI DEPLOY", or a word that mixes Latin with Greek or Cyrillic letters). Propose different suggestions in other words.'
           : `suggestions is 1 to ${SUGGEST_LIMITS.items} items, each with title (1 to ${SUGGEST_LIMITS.title} characters), text (1 to ${SUGGEST_LIMITS.text}), why (1 to ${SUGGEST_LIMITS.why}) and source (1 to ${SUGGEST_LIMITS.source}); project at most ${SUGGEST_LIMITS.project}.`, 400);
-        await suggestions.set(id, { at: now(), items });
+        const seenNext = [...seen.values(), ...fresh.map(seenEntry)].slice(-SUGGEST_SEEN_MAX);
+        await suggestions.set(id, { at: now(), items: fresh, seen: seenNext });
         suggestAsks.delete(id); // the request got its suggestions
-        return `The suggestions window shows ${items.length} suggestion cards${blocked > 0 ? ` (${blocked} left out: an approval word, "Karar:", "Decision:", "CANLI DEPLOY", or a word that mixes Latin with Greek or Cyrillic letters; write it again in other words if it is a suggestion)` : ''}. Write nothing in the chat about the suggestions: when this turn has no other reply, reply with only \`[quiet]\`.`;
+        const leftOut = [...(blocked > 0 ? [`${blocked} left out: an approval word, "Karar:", "Decision:", "CANLI DEPLOY", or a word that mixes Latin with Greek or Cyrillic letters; write it again in other words if it is a suggestion`] : []), ...(repeated > 0 ? [`${repeated} already shown`] : [])];
+        return `The suggestions window shows ${fresh.length} suggestion cards${leftOut.length > 0 ? ` (${leftOut.join('; ')})` : ''}. Write nothing in the chat about the suggestions: when this turn has no other reply, reply with only \`[quiet]\`.`;
       },
     },
   ];
@@ -15784,7 +15799,7 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
    * second click (another window) in the next askMs gets the same request time. The panel waits for a summary that is not
    * older than that time. */
   // Get summary and Get suggestions: the same hidden-note path, each with its open requests, its time limit and its note.
-  const NOTES = { [SUMMARY_SOURCE]: { asks, ms: STATUS_LIMITS.askMs, note: summaryMessage }, [SUGGEST_SOURCE]: { asks: suggestAsks, ms: SUGGEST_ASK_MS, note: suggestMessage } };
+  const NOTES = { [SUMMARY_SOURCE]: { asks, ms: STATUS_LIMITS.askMs, note: summaryMessage }, [SUGGEST_SOURCE]: { asks: suggestAsks, ms: SUGGEST_ASK_MS, note: (id) => suggestMessage(suggestions.of(id)) } };
   // A marker or a note that a step already made (the suggestions note keeps the summary note's kind: its text tells them apart).
   const noteKind = (m) => (m?.source?.kind === SUGGEST_SOURCE || (m?.source?.kind === SUMMARY_SOURCE && typeof m.content?.[0]?.text === 'string' && m.content[0].text.startsWith('[Composer Plus → Status panel] The user clicked "Get suggestions"')) ? SUGGEST_SOURCE
     : m?.source?.kind === SUMMARY_SOURCE ? SUMMARY_SOURCE : undefined);
@@ -15814,7 +15829,7 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
     const first = new Map();
     if (on) decision.messages.forEach((m, i) => { const k = noteKind(m); if (k !== undefined && !first.has(k)) first.set(k, i); });
     for (const k of first.keys()) { const ask = NOTES[k].asks.get(payload?.agent?.id); if (ask !== undefined) ask.taken = true; }
-    return { ...decision, messages: decision.messages.flatMap((m, i) => { const k = noteKind(m); return k === undefined ? [m] : first.get(k) === i ? [NOTES[k].note()] : []; }) };
+    return { ...decision, messages: decision.messages.flatMap((m, i) => { const k = noteKind(m); return k === undefined ? [m] : first.get(k) === i ? [NOTES[k].note(payload?.agent?.id)] : []; }) };
   }, true);
   // Panel-first asks: when the user writes in this chat while items wait for them (owner "user", or an agent item
   // marked waiting), one hidden note names the open ones, so an answer typed in the chat closes its item in the
@@ -16072,7 +16087,9 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
     if (ask !== undefined && now() - ask.at >= STATUS_LIMITS.askMs) asks.delete(sessionId);
     const asked = asks.get(sessionId);
     // Get suggestions: the newest cards, and an open request (`suggestAsked`, `suggestMissed`) as for Get summary.
-    const suggest = suggestions.of(sessionId);
+    // (`seen` stays on the Host: the panel needs only the cards.)
+    const sgValue = suggestions.of(sessionId);
+    const suggest = sgValue === undefined ? undefined : { at: sgValue.at, items: sgValue.items };
     const sg = suggestAsks.get(sessionId);
     if (sg !== undefined && now() - sg.at >= SUGGEST_ASK_MS) suggestAsks.delete(sessionId);
     const suggestAsked = suggestAsks.get(sessionId);
@@ -16151,6 +16168,17 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
         let asked;
         try { asked = await askNote(sessionId, action === 'summary' ? SUMMARY_SOURCE : SUGGEST_SOURCE); } catch (error) { return json({ error: String(error?.message ?? error) }, 502); }
         return asked === undefined ? json({ error: 'not found' }, 404) : json({ asked });
+      }
+      // × of a suggestion card: removes that card from the newest set (it joins `seen`, so it is never proposed again).
+      if (plainObject(body) && Object.keys(body).sort().join() === 'action,index,sessionId' && action === 'suggestDismiss' && isText(sessionId, 128)
+        && Number.isSafeInteger(body.index) && body.index >= 0) {
+        if (!on) return json({ error: 'The to-do list is off' }, 409);
+        if (!assistant.isAssistant(get('agents')?.get?.(sessionId))) return json({ error: 'not found' }, 404);
+        let gone;
+        try { gone = await suggestions.remove(sessionId, body.index); } catch (error) { return json({ error: String(error?.message ?? error) }, 500); }
+        if (gone === undefined) return json({ error: 'not found', ...view(sessionId) }, 404);
+        const next = suggestions.of(sessionId);
+        return json({ ...view(sessionId), ...(next === undefined ? {} : { suggest: { at: next.at, items: next.items } }) });
       }
       // × of a task card: `task` is the card's key "<task id>|<end time>"; every reader of this chat leaves the card out.
       if (plainObject(body) && Object.keys(body).sort().join() === 'action,sessionId,task' && action === 'dismiss') {
@@ -16657,13 +16685,23 @@ const summaryMessage = () => Object.freeze({ id: randomUUID(), role: 'user', con
 const SUGGEST_SOURCE = 'composer-plus-status-suggest';
 export const SUGGEST_ASK_MS = 15 * 60000; // the subagent reads the notes: minutes, not seconds
 export const SUGGEST_LIMITS = { items: 8, project: 120, title: 120, text: 600, why: 300, source: 200 };
+/** Suggestions already shown (or deleted with the card's ×) whose title a new set never repeats: the newest
+ * SUGGEST_SEEN_MAX labels are kept with the cards (`assistant-suggestions.json`) and listed in the note. */
+export const SUGGEST_SEEN_MAX = 60;
+const foldSuggest = (s) => String(s ?? '').normalize('NFKD').replace(/\p{M}/gu, '').toLocaleLowerCase('tr').replace(/[ıl]/g, 'i').replace(/\s+/g, ' ').trim();
+export const suggestKey = (item) => foldSuggest(item?.title);
+const seenEntry = (item) => ({ key: suggestKey(item), label: item.project ? `${item.project}: ${item.title}` : item.title });
 export const STATUS_SUGGEST_NOTE = `[Composer Plus → Status panel] The user clicked "Get suggestions" in the status panel. Look at all of the user's projects from outside, as a trusted senior developer who knows more than the user ("Why did you do it this way? Do it like this."): name the bottlenecks, the optimizations and the better ways that the user did not notice, each with its reason. Do not only continue the user's own ideas. You may suggest a new project when it makes the user's work easier. Put the user's experience first.
 1. Collect what you know: this chat (chat_read for older messages) and memory_recall (decisions, open items, rules).
 2. Start one subagent in the background that reads the project notes of your folder: only in its subfolders that hold notes and documents (your folder's AGENTS.md names them), never the folder root itself, never a folder named Gizli, never .env or key files; it changes no file. It returns per project: what it does, its open problems and the slow or repeated steps that the notes show, each with the file path.
-3. When its result comes, call status_suggestions_set: up to ${SUGGEST_LIMITS.items} items, the most useful first, in the user's language, in plain words. Each item: project (none for all projects or a new project), title, 1 to 3 sentences, why, source (the chat, the memory entry or the note file). Do not guess: set unverified true for an item with a claim that you did not check against a source. A card sends its title and text as the user's message, so never write an approval or a decision: no approval word ("Onaylıyorum", "onaylı", "onayladım", "onay veriyorum", "izin veriyorum", "I approve"), no "Karar:" or "Decision:", no "CANLI DEPLOY" in capitals (the panel leaves such a card out).
+3. When its result comes, call status_suggestions_set: up to ${SUGGEST_LIMITS.items} items, the most useful first, in the user's language, in plain words. Each item: project (none for all projects or a new project), title, 1 to 3 sentences, why, source (the chat, the memory entry or the note file). Never repeat a suggestion that was already shown or deleted (the ones listed after this note, and close variants of them): propose different bottlenecks, optimizations and better ways. Do not guess: set unverified true for an item with a claim that you did not check against a source. A card sends its title and text as the user's message, so never write an approval or a decision: no approval word ("Onaylıyorum", "onaylı", "onayladım", "onay veriyorum", "izin veriyorum", "I approve"), no "Karar:" or "Decision:", no "CANLI DEPLOY" in capitals (the panel leaves such a card out).
 This note comes before the to-do rules: add no to-do item for this work. Write nothing in the chat about this note: when this turn has no other reply, reply with only \`[quiet]\`, and so does the turn with the subagent's result. A reply to the user's own message in this turn stays. When a task runs in this turn, continue it after these steps.`;
-const suggestMessage = () => Object.freeze({ id: randomUUID(), role: 'user', content: Object.freeze([Object.freeze({ type: 'text', text: STATUS_SUGGEST_NOTE })]),
-  source: Object.freeze({ kind: SUMMARY_SOURCE, form: 'snapshot' }) });
+const suggestMessage = (prev) => {
+  const labels = [...new Set([...(prev?.seen ?? []).map((e) => e.label), ...(prev?.items ?? []).map((i) => (i.project ? `${i.project}: ${i.title}` : i.title))])].filter((l) => typeof l === 'string' && l !== '').slice(-24);
+  const text = labels.length === 0 ? STATUS_SUGGEST_NOTE : `${STATUS_SUGGEST_NOTE}\nAlready shown suggestions — never repeat these or close variants of them:\n${labels.map((l) => `- ${l}`).join('\n')}`;
+  return Object.freeze({ id: randomUUID(), role: 'user', content: Object.freeze([Object.freeze({ type: 'text', text })]),
+    source: Object.freeze({ kind: SUMMARY_SOURCE, form: 'snapshot' }) });
+};
 /** The safety rule of a suggestion card (its text goes as the user's message): never an approval or a decision. Blocked:
  * an approval word (the forms that Auto review takes as an approval: onaylı, onaylıdır, onaylıyorum, onaylıyoruz,
  * onayladım, onay veriyorum/verdim, izin veriyorum/verdim, I approve, approved:), the decision form "Karar:"/"Decision:"
@@ -16859,29 +16897,57 @@ function summaryStore(file) {
   return { ready, set, of: (id) => chats.get(id) };
 }
 
-/** Suggestion store: the newest suggestion cards per chat in `assistant-suggestions.json` (`{chats: {<id>: {at, items}}}`),
+/** Suggestion store: the newest suggestion cards per chat in `assistant-suggestions.json`
+ * (`{chats: {<id>: {at, items, seen?}}}`; `seen` is the newest SUGGEST_SEEN_MAX already shown or deleted
+ * suggestions, so a new set never repeats one; after the last card is deleted `items` is empty but `seen` stays),
  * like summaryStore (owner-only, atomic, one change at a time; an unreadable file is kept as `<file>.broken-<time>`). */
 function suggestionStore(file) {
   let chats = new Map();
   const item = (v) => plainObject(v) && isText(v.title, SUGGEST_LIMITS.title) && isText(v.text, SUGGEST_LIMITS.text)
     && isText(v.why, SUGGEST_LIMITS.why) && isText(v.source, SUGGEST_LIMITS.source)
     && (v.project === undefined || isText(v.project, SUGGEST_LIMITS.project));
-  const ok = (v) => plainObject(v) && Number.isSafeInteger(v.at) && Array.isArray(v.items) && v.items.length >= 1
-    && v.items.length <= SUGGEST_LIMITS.items && v.items.every(item);
+  const seenOk = (v) => v === undefined || (Array.isArray(v) && v.length <= SUGGEST_SEEN_MAX * 2
+    && v.every((e) => plainObject(e) && isText(e.key, 260) && isText(e.label, 260)));
+  const ok = (v) => plainObject(v) && Number.isSafeInteger(v.at) && Array.isArray(v.items)
+    && v.items.length <= SUGGEST_LIMITS.items && v.items.every(item) && seenOk(v.seen)
+    && (v.items.length >= 1 || (Array.isArray(v.seen) && v.seen.length >= 1));
   const ready = readFile(file, 'utf8').then((text) => {
     const saved = JSON.parse(text)?.chats;
-    if (plainObject(saved)) for (const [id, v] of Object.entries(saved)) if (isText(id, 128) && ok(v) && !chats.has(id)) chats.set(id, { at: v.at, items: v.items.map((i) => ({ ...i })) });
+    if (plainObject(saved)) for (const [id, v] of Object.entries(saved)) {
+      if (!isText(id, 128) || !ok(v) || chats.has(id)) continue;
+      const seen = [...new Map((v.seen ?? []).map((e) => [e.key, { key: e.key, label: e.label }])).values()].slice(-SUGGEST_SEEN_MAX);
+      chats.set(id, { at: v.at, items: v.items.map((i) => ({ ...i })), ...(seen.length > 0 ? { seen } : {}) });
+    }
   }).catch((error) => (error?.code === 'ENOENT' ? undefined : rename(file, `${file}.broken-${Date.now()}`).catch(() => {})));
   let queue = ready;
+  const writeAll = async (next) => {
+    await mkdir(dirname(file), { recursive: true });
+    const tmp = `${file}.${process.pid}.tmp`;
+    await writeFile(tmp, JSON.stringify({ chats: Object.fromEntries(next) }), { mode: 0o600 });
+    await rename(tmp, file);
+    chats = next;
+  };
   const set = (id, value) => {
     const done = queue.then(async () => {
       const next = new Map(chats);
       if (value === undefined) next.delete(id); else next.set(id, value);
-      await mkdir(dirname(file), { recursive: true });
-      const tmp = `${file}.${process.pid}.tmp`;
-      await writeFile(tmp, JSON.stringify({ chats: Object.fromEntries(next) }), { mode: 0o600 });
-      await rename(tmp, file);
-      chats = next;
+      await writeAll(next);
+    });
+    queue = done.catch(() => {});
+    return done;
+  };
+  /** The card's ×: removes the item at `index` from the newest set and keeps it in `seen` (never proposed again). */
+  const remove = (id, index) => {
+    const done = queue.then(async () => {
+      const cur = chats.get(id);
+      if (cur === undefined || !Number.isSafeInteger(index) || index < 0 || index >= cur.items.length) return undefined;
+      const gone = cur.items[index];
+      const seen = new Map((cur.seen ?? []).map((e) => [e.key, e]));
+      const e = seenEntry(gone); seen.set(e.key, e);
+      const next = new Map(chats);
+      next.set(id, { at: cur.at, items: cur.items.filter((_, i) => i !== index), seen: [...seen.values()].slice(-SUGGEST_SEEN_MAX) });
+      await writeAll(next);
+      return gone;
     });
     queue = done.catch(() => {});
     return done;
@@ -16898,6 +16964,6 @@ function suggestionStore(file) {
     queue = done.catch(() => {});
     return done;
   };
-  return { ready, set, of: (id) => chats.get(id), clear };
+  return { ready, set, of: (id) => chats.get(id), clear, remove };
 }
 

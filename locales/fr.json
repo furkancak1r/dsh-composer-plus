@@ -3041,7 +3041,9 @@
     "vm.indexing": "Indexation…",
     "vm.ready": "Mémoire virtuelle : {pages} pages",
     "vm.unavailable": "Mémoire virtuelle indisponible (Python 3 + corvidkv introuvable)",
-    "decide.explain": "Je ne comprends pas, explique en détail"
+    "decide.explain": "Je ne comprends pas, explique en détail",
+    "suggest.delete": "Supprimer la suggestion : {title}",
+    "suggest.deleteFailed": "Impossible de supprimer la suggestion."
   },
   "common": {
     "ok": "OK",

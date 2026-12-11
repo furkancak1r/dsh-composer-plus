@@ -4,8 +4,9 @@
 // 1. The panel's Get suggestions row asks Damon (POST suggest; the line under the button shows the wait).
 // 2. The fake Damon starts the notes subagent, then calls status_suggestions_set: the cards' own window opens by
 //    itself (no click), with the cards and no cut text.
-// 3. One click on a card sends "Öneri: <title> — <text>" once; Escape closes the window; the row opens it again.
-// 4. After a dsh restart the cards are still there (assistant-suggestions.json): the row opens the window with them.
+// 3. The card's × deletes it; one click on a card sends "Öneri: <title> — <text>" once; Escape closes the window.
+// 4. Every row click asks for new suggestions: shown and deleted ones never come again (the Host keeps a seen list).
+// 5. After a dsh restart the cards and the seen list are still there (assistant-suggestions.json).
 // PLAYWRIGHT=/path/to/playwright node test/browser-suggestions.mjs /path/to/dsh/lib/bin.js [...]
 // SHOTS=<folder> writes screenshots there.
 import assert from 'node:assert/strict';
@@ -35,6 +36,14 @@ const CARDS = [
   { project: 'acme-web', title: 'Tests in CI', text: 'Run the test suite on every push.', why: 'Manual runs get forgotten.', source: 'chat' },
   { title: 'Shared log view', text: 'Show the server logs on one page.', why: 'Every question needs three servers.', source: 'memory', unverified: true },
 ];
+// Round 2 repeats round 1 (the shown and the deleted one) plus two new ones; round 3 (after the restart) repeats
+// one of round 2 plus one new one. The Host must show only the new ones each time.
+const CARDS2 = [...CARDS,
+  { title: 'Weekly backup check', text: 'Verify one backup every week by hand.', why: 'A silent failure is found late.', source: 'memory' },
+  { title: 'One-page deploy status', text: 'Show every deploy on one page.', why: 'Three dashboards get missed.', source: 'chat' }];
+const CARDS3 = [CARDS2[2],
+  { title: 'Nightly slow-query report', text: 'List the slowest queries every night.', why: 'They creep in unnoticed.', source: 'chat' }];
+const ROUNDS = [CARDS, CARDS2, CARDS3]; // the round is how many "Get suggestions" notes the chat history already holds
 
 // Fake model: the suggestions note starts the notes subagent; its answer comes back to Damon, who then calls
 // status_suggestions_set. Subagent prompts of Damon must carry the fixed lines (the Host refuses them without).
@@ -54,6 +63,7 @@ const fake = createServer((req, res) => {
     // Composer Plus's guard notes ("Task discipline: …", "Composer Plus: …") are not the user's.
     const isOwn = (m) => m.role === 'user' && !/^<|^Current runtime context|^Time sampled|^Task discipline:|^Composer Plus: |^\[Composer Plus → Assistant\] These to-do items wait/.test(textOf(m.content).trim());
     const newest = textOf(msgs.findLast(isOwn)?.content ?? '');
+    const suggestNotes = msgs.filter((m) => m.role === 'user' && /clicked "Get suggestions"/.test(textOf(m.content))).length;
     const lastTool = textOf(msgs.findLast((m) => m.role === 'tool')?.content ?? '');
     if (/CHILD: find bottlenecks/.test(newest)) return say('Bottleneck: the tests run by hand in three projects');
     if (/clicked "Get suggestions"/.test(newest)) {
@@ -63,7 +73,7 @@ const fake = createServer((req, res) => {
     }
     const after = msgs.slice(msgs.findLastIndex(isOwn) + 1).some((m) => m.role === 'tool');
     if (process.env.SG_DEBUG) console.log('[fake]', JSON.stringify(system.slice(0, 40)), '| newest:', JSON.stringify(newest.slice(0, 120)), '| lastTool:', JSON.stringify(lastTool.slice(0, 80)));
-    if (/Bottleneck: the tests run by hand/.test(lastTool) || /Bottleneck: the tests run by hand/.test(newest)) return tool('status_suggestions_set', { suggestions: CARDS });
+    if (/Bottleneck: the tests run by hand/.test(lastTool) || /Bottleneck: the tests run by hand/.test(newest)) return tool('status_suggestions_set', { suggestions: ROUNDS[Math.max(0, Math.min(suggestNotes, ROUNDS.length) - 1)] });
     if (after) { said.push(lastTool.slice(0, 300)); return say('ok'); }
     return say('ok');
   });
@@ -78,7 +88,7 @@ const dialogFaults = (dialog) => dialog.evaluate((root) => {
   const shown = (el) => r(el).width > 0 && getComputedStyle(el).display !== 'none';
   const label = (el) => (el.textContent.trim() || el.getAttribute('aria-label') || el.tagName).slice(0, 40);
   const box = r(root); const faults = [];
-  const buttons = [...root.querySelectorAll('button')].filter(shown);
+  const buttons = [...root.querySelectorAll('button')].filter(shown).filter((b) => !b.hasAttribute('data-suggestion-delete')); // a card's × sits on its card on purpose
   buttons.forEach((a, i) => {
     if (r(a).left < box.left - 0.5 || r(a).right > box.right + 0.5) faults.push(`"${label(a)}" leaves the dialog`);
     for (const b of buttons.slice(i + 1)) if (hit(r(a), r(b))) faults.push(`"${label(a)}" covers "${label(b)}"`);
@@ -188,23 +198,37 @@ try {
       await page.mouse.move(10, 10); await shot('1-window', sgDialog);
       note('2: the window opened by itself with the cards');
 
-      // 3. One click sends once; Escape closes; the row opens the window again (no badge after opening).
+      // 3. The card's × deletes it; one click sends once; Escape closes (no badge after opening).
+      const delBtn = sgDialog.locator('[data-suggestion-delete]').first();
+      assert.match(await delBtn.getAttribute('aria-label') ?? '', /Delete suggestion: Tests in CI/, 'the × names its card');
+      await delBtn.click();
+      await until(async () => (await sgDialog.locator('[data-suggestion]').count()) === 1, 'the deleted card is gone', 20000);
+      assert.doesNotMatch(await sgDialog.locator('[data-suggestion]').first().innerText(), /Tests in CI/, 'the deleted card left');
+      note('3a: × deletes the card');
+      await pause(500); // the dialog's 400 ms click guard between the delete and the send
       const firstCard = sgDialog.locator('[data-suggestion]').first();
       await firstCard.click();
       await until(async () => (await sgDialog.locator('[data-dc-sent]').innerText()).trim() !== '', 'the sent line', 20000);
       assert.equal(await firstCard.getAttribute('aria-disabled'), 'true', 'a sent card does not send again');
-      assert.match(await sgDialog.locator('[data-dc-sent]').innerText(), /Tests in CI/, 'the send is confirmed');
+      assert.match(await sgDialog.locator('[data-dc-sent]').innerText(), /Shared log view/, 'the send is confirmed');
       await page.keyboard.press('Escape');
       await sgDialog.waitFor({ state: 'hidden', timeout: 5000 });
       assert.equal(await panel.locator('[data-suggest-count]').count(), 0, 'opened: no badge');
+
+      // 4. Every row click asks for new suggestions: the shown and the deleted ones never come again (round 2
+      // repeats both old titles; only its two new cards may show).
       await sgBtn.click();
-      await sgDialog.waitFor({ timeout: 5000 });
-      assert.equal(await sgDialog.locator('[data-suggestion]').count(), 2, 'the row reopens the window with the cards');
+      await sgDialog.waitFor({ timeout: 120000 });
+      const texts2 = await sgDialog.locator('[data-suggestion]').allInnerTexts();
+      assert.equal(texts2.length, 2, 'only the new cards show');
+      assert.match(texts2[0], /Weekly backup check/); assert.match(texts2[1], /One-page deploy status/);
+      assert.doesNotMatch(texts2.join('\n'), /Tests in CI|Shared log view/, 'the old and deleted cards do not come again');
       await page.keyboard.press('Escape');
       await sgDialog.waitFor({ state: 'hidden', timeout: 5000 });
-      note('3: a click sends once; Escape closes; the row reopens');
+      note('4: a new click proposes new cards only');
 
-      // 4. A dsh restart keeps the cards (assistant-suggestions.json): the row opens the window with them.
+      // 5. A dsh restart keeps the cards and the seen list (assistant-suggestions.json): the next click proposes
+      // only what was never shown (round 3 repeats a round-2 card; only its new card may show).
       child.kill('SIGTERM');
       await new Promise((r) => { if (child.exitCode !== null) r(); else child.once('exit', r); });
       await page.close().catch(() => {});
@@ -215,9 +239,11 @@ try {
       await sgBtn2.waitFor({ timeout: 20000 });
       await sgBtn2.click();
       const sgDialog2 = page2.locator('dialog[data-composer-plus-suggestions]');
-      await sgDialog2.waitFor({ timeout: 20000 });
-      assert.equal(await sgDialog2.locator('[data-suggestion]').count(), 2, 'the cards survived the restart');
-      note('4: after a restart the row opens the window with the same cards');
+      await sgDialog2.waitFor({ timeout: 120000 });
+      const texts3 = await sgDialog2.locator('[data-suggestion]').allInnerTexts();
+      assert.equal(texts3.length, 1, 'only the never-shown card shows after the restart');
+      assert.match(texts3[0], /Nightly slow-query report/);
+      note('5: after a restart only never-shown cards come');
 
       assert.deepEqual(errors, [], 'no page errors');
       passed = true;

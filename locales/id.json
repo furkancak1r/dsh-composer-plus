@@ -3041,7 +3041,9 @@
     "vm.indexing": "Mengindeks…",
     "vm.ready": "Memori virtual: {pages} halaman",
     "vm.unavailable": "Memori virtual tidak tersedia (Python 3 + corvidkv tidak ditemukan)",
-    "decide.explain": "Saya tidak mengerti, jelaskan secara detail"
+    "decide.explain": "Saya tidak mengerti, jelaskan secara detail",
+    "suggest.delete": "Hapus saran: {title}",
+    "suggest.deleteFailed": "Tidak dapat menghapus saran."
   },
   "common": {
     "ok": "OK",

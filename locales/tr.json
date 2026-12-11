@@ -4776,7 +4776,9 @@
     "vm.indexing": "İndeksleniyor…",
     "vm.ready": "Sanal hafıza: {pages} sayfa",
     "vm.unavailable": "Sanal hafıza kullanılamıyor (Python 3 + corvidkv bulunamadı)",
-    "decide.explain": "Anlamadım, detaylı açıkla"
+    "decide.explain": "Anlamadım, detaylı açıkla",
+    "suggest.delete": "Öneriyi sil: {title}",
+    "suggest.deleteFailed": "Öneri silinemedi."
   },
   "directory-browser": {
     "browser.title": "Çalışma alanı klasörünü seçin",
