@@ -4823,7 +4823,7 @@ export function installGoalContinue(ctx, home, file = join(home, 'storages', 'ds
     return { ...s, sessions: trimGoalContinueEntries(sessions) };
   });
   const rootSession = (agent) => agent?.session !== undefined && agent.session.header?.origin !== 'subagent';
-  const busy = () => { try { return loadavg()[0] > Math.max(1, cpus().length) * 2.5; } catch { return false; } };
+  const busy = () => { try { return process.env.DSH_COMPOSER_PLUS_TEST_NOT_BUSY !== '1' && loadavg()[0] > Math.max(1, cpus().length) * 2.5; } catch { return false; } }; // the env seam is only for goal-continue.test.mjs (a loaded test runner must not delay its resumes by 30 s)
   const resumeRound = async (agent) => {
     const id = agent.id;
     if (inFlight.has(id)) return;

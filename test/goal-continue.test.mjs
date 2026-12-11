@@ -7,6 +7,9 @@ import { mkdtemp, mkdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { GOAL_CONTINUE_PATH, GOAL_CONTINUE_STUCK_MAX, installGoalContinue, goalContinueStore } from '../index.js';
+// goalContinue's busy() guard reads loadavg: on a loaded machine (the parallel test runner) it delays a resume
+// by 30 s and the waits below time out for no product reason. The env seam tells busy() the machine is idle.
+process.env.DSH_COMPOSER_PLUS_TEST_NOT_BUSY = '1';
 
 const root = await mkdtemp(join(tmpdir(), 'cp-goal-continue-'));
 try {
