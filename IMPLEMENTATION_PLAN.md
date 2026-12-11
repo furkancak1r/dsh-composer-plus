@@ -27,7 +27,11 @@ needs the user's approval: the result is `odd` (both kinds), as for a variable, 
   bash removes the sibling worktree `fix-y`.
 
 ## Invariants
-- Commands without a PWD assignment keep their result (every existing row of test/removal-guard.test.mjs).
+- Commands without a PWD assignment keep their result (every existing row of test/removal-guard.test.mjs). Exception
+  (review round 3, P4, accepted fail closed): a text with a `$'…'` that has a backslash counts as a PWD and a HOME
+  assignment, so `git commit -m $'a\nb' && git branch -d x` and `IFS=$'\n'; git worktree remove y` are `odd`, and a
+  `~` folder of `env -C`/`sudo -D` in such a text is not a base (inside the limit: a repository two or more levels
+  below the removed folder is not read).
 - `OLDPWD=` alone keeps today's result.
 - A PWD assignment without a removal keeps its result (`none`). Exception (review round 2, P4, accepted fail closed):
   a write to a `~+` path in a worktree chat (`PWD=/x; echo hi > ~+/notes.txt`) is `odd`, as the HOME and `~-` cases.
@@ -70,7 +74,13 @@ index.js, test/removal-guard.test.mjs, IMPLEMENTATION_PLAN.md.
      forms; the false deny for a write to `~+` is an accepted exception (Invariants); comment: pwsh env names are not
      case-sensitive on Windows only.
    Round 2 had a P2, so round 3 runs on the final diff.
-7. Commit on the branch (explicit file list), merge into local main with --no-ff, `npm test` on main. Open.
+7. review-guard round 3 on the final diff (separate subagent, default model): P0=0 P1=0 P2=1 P3=0 P4=2. Fixed:
+   - P2: `ansiEscape` and the `env:pwd` check used the top-level shell only, so a pwsh call
+     `bash -c 'export $''\x50WD=../../.worktrees''; rm -rf ~+/fix-y'` was `none`. Both checks now run for each shell
+     (a bash text can run `pwsh -c 'Set-Item Env:pwd /x; …'`). Rows added for both and for the `$'a\nb'` false deny.
+   - P4: the `$'…'` false denies are an accepted exception (Invariants); the phase numbers in the last checkpoint.
+   Round 3 had a P2, so round 4 runs on the final diff.
+8. Commit on the branch (explicit file list), merge into local main with --no-ff, `npm test` on main. Open.
 
 ## Decisions
 - Reuse the `pwd` flag (any PWD that is not a plain read), as the HOME rule does (review 12): fail closed.
@@ -82,12 +92,12 @@ index.js, test/removal-guard.test.mjs, IMPLEMENTATION_PLAN.md.
   `declare "$n=/x"`) is not seen, as for HOME.
 
 ## Last checkpoint
-- 2026-12-11, last checkpoint of this branch: code, tests and review are done (phases 1-5). The main merge (phase 6)
-  was the open step, because the main checkout had uncommitted changes of another work. That work committed them in
+- 2026-12-11, last checkpoint of this branch: code, tests and review are done (phases 1-5). The main merge (now
+  phase 8) was the open step, because the main checkout had uncommitted changes of another work. That work committed them in
   d39cfac1 (10:16:46). After that, main got 1764df6b (1.41.4 version and release notes, 10:24:37, another work).
   Before this commit, `git status --porcelain` in the main checkout was empty, and
   `git merge-tree --write-tree main fix/removal-guard-pwd-approval` on main 1764df6b exited 0 (no conflict).
-- Approval for phase 6 (exact text, typed by Furkan in the Assistant chat on 2026-12-11): "Onaylıyorum (canlı değil):
+- Approval for the merge (exact text, typed by Furkan in the Assistant chat on 2026-12-11): "Onaylıyorum (canlı değil):
   Composer Plus'ta fix/removal-guard-pwd-approval dalında IMPLEMENTATION_PLAN.md'ye son kontrol noktası yazılsın (ana
   klasörde başka işin açık değişiklikleri olduğu için main birleştirmesi açık adım) ve dalda commit edilsin; o açık
   değişiklikler commit edilince dal main'e alınsın ve main'de testler çalışsın". Not live: no push.
@@ -95,13 +105,15 @@ index.js, test/removal-guard.test.mjs, IMPLEMENTATION_PLAN.md.
   (10:32:18, goal-continue test seam, another work); `git merge-tree --write-tree main fix/removal-guard-pwd-approval`
   on 4a5d8b36 exited 0. At 11:34 the main checkout had uncommitted changes of another work again (index.js,
   package.json, test/project-memory.test.mjs, memory-candidates.py): the merge waits until that work commits them.
-- Open steps: review round 3 on the final diff (separate subagent), main checkout clean, then
+- Round 2 fixes: commit c1100a05. Round 3 (phase 7) found one P2; its fixes are in the next commit.
+- Open steps: review round 4 on the final diff (separate subagent), main checkout clean, then
   `git merge --no-ff fix/removal-guard-pwd-approval` into local main and `npm test` three times on main. After the
   merge, no commit on this branch.
 - Earlier: main = origin/main (local refs, no fetch) = 9416c4b7, 4 commits after 13853eb0;
   `git diff 13853eb0 9416c4b7 -- index.js test/removal-guard.test.mjs` touches no removal guard code.
-- Last passing test command: `npm test` (node scripts/test.mjs): 194/194 passed after the round 2 fixes (two of three
-  runs; `node test/removal-guard.test.mjs` passed in each). One run gave 193/194 with
+- Last passing test command: `npm test` (node scripts/test.mjs): 194/194 passed after the round 3 fixes; three runs
+  of `node test/removal-guard.test.mjs` passed (one timing row used 730.8 ms of a 750 ms budget). After the round 2
+  fixes: 194/194 in two of three runs (`node test/removal-guard.test.mjs` passed in each). One run gave 193/194 with
   `--- node test/goal-continue.test.mjs (exit 1)`; its first error line was not printed (see Not verified). Main fixed
   that test in 4a5d8b36, which this branch does not have. Round 1: 194/194 three times, one run 192/194.
 

@@ -609,6 +609,9 @@ const R17 = [
     // A $'…' with a backslash escape cannot be read ($'\x50WD=x' is PWD=x): fail closed.
     "export $'\\x50WD=../../.worktrees'; rm -rf ~+/fix-y", "export $'\\x50WD=/x'; git branch -D y", "export $'\\x48OME=../../.worktrees'; rm -rf ~/fix-y"].map((c) => [c, own, 'odd']),
   ['PWD=/x; rm -rf build', own, 'none'], ['Set-Item Env:\\pwd /x; git branch -D y', own, 'odd', true], ['Set-Item -Path Env:/Pwd /x; git worktree remove y', own, 'odd', true],
+  // A script of the other shell: bash -c in pwsh, pwsh -c in bash. A $'…' as data is a false deny (fail closed).
+  ["bash -c 'export $''\\x50WD=../../.worktrees''; rm -rf ~+/fix-y'", own, 'odd', true], ["pwsh -c 'Set-Item Env:pwd /x; git branch -D y'", own, 'odd'],
+  ["git commit -m $'a\\nb' && git branch -d x", own, 'odd'],
   // A cd to ~+ and an emptied ref file below ~+ cannot be read there either.
   ...['PWD=/x; cd ~+; rsync -a --delete s/ fix-y/', 'PWD=/x; : > ~+/.git/packed-refs'].map((c) => [c, own, 'odd']),
   // pwsh: $PWD and $env:PWD were odd already (a variable as the program); Set-Item Env:PWD (any case) is the new rule.

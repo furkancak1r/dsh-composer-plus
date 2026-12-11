@@ -6506,8 +6506,8 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
   const inText = (re) => re.test(command) || re.test(shellText);
   const cdpath = inText(/CDPATH|cdable_vars/i);
   // 2026-12-11 (sh): a $'…' with a backslash escape cannot be read ($'\x50WD=x' is PWD=x, $'\x48OME=x' is HOME=x): it
-  // counts as a HOME and a PWD that are not plain reads (fail closed).
-  const ansiEscape = !pwsh && inText(/\$'[^']*\\/);
+  // counts as a HOME and a PWD that are not plain reads (fail closed). Also in pwsh: its text can run bash -c '…'.
+  const ansiEscape = inText(/\$'[^']*\\/);
   // Review 12: a plain read of HOME ($HOME, ${HOME}) does not move it; any other HOME in the text does (HOME=x, read HOME,
   // ${HOME:=x}). Without such a HOME, a path or cd place that starts with $HOME or ${HOME} is read as ~ (rm -rf
   // $HOME/Library/Caches/x).
@@ -6519,9 +6519,9 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
   // Review 15: pwsh names are not case-sensitive (Set-Item Env:Home x).
   const home = inText(pwsh ? /(?<!\$|\$\{|\$env:|\$\{env:)\bHOME\b|\$\{(?:env:)?HOME(?!\})/i : /(?<!\$|\$\{|\$env:|\$\{env:)\bHOME\b|\$\{(?:env:)?HOME(?!\})/)
     || (pwsh && inText(/\$\{?(?:env:)?home\}?\s*=/i)) || ansiEscape;
-  // pwsh env names are not case-sensitive on Windows (Set-Item Env:pwd x, Env:\pwd); a plain /i would count pwsh's pwd
-  // alias too.
-  const pwd = inText(/(?<!\$|\$\{)\bPWD\b|\$\{PWD(?!\})/) || (pwsh && inText(/\benv:[\\/]?pwd\b/i)) || ansiEscape;
+  // pwsh env names are not case-sensitive on Windows (Set-Item Env:pwd x, Env:\pwd), also in a sh text that runs
+  // pwsh -c '…'; a plain /i would count pwsh's pwd alias too.
+  const pwd = inText(/(?<!\$|\$\{)\bPWD\b|\$\{PWD(?!\})/) || inText(/\benv:[\\/]?pwd\b/i) || ansiEscape;
   const markWord = (w, mark, to) => (w.startsWith(mark) && (w.length === mark.length || '/\\'.includes(w[mark.length])) ? `${to}${w.slice(mark.length)}` : w);
   const homeWord = (w) => {
     if (w.startsWith(TILDE_MARK)) return `./${w.slice(1)}`;
