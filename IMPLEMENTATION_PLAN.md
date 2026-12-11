@@ -1,3 +1,93 @@
+# Removal guard: a PWD assignment needs approval (branch fix/removal-guard-pwd-approval, base main 9416c4b7, 2026-12-11)
+
+Furkan's approval (exact text, typed by Furkan in the Assistant chat on 2026-12-11), part of this branch: "Composer Plus dal
+kaldırma korumasında PWD ataması onaya bağlansın, test ve review sonrası main'e alınsın". Not live: no push, no live copy,
+no release, no branch or worktree removal, no DSH or AIProxy restart, no Tether change, no change of docs/features.json,
+llms.txt or a README.
+
+## Objective
+In the branch and worktree removal guard (`removalKinds` in index.js), a removal command whose text assigns PWD always
+needs the user's approval: the result is `odd` (both kinds), as for a variable, a pipe or a folder change.
+
+## Trace: what a PWD assignment does today (code reading of index.js on 9416c4b7)
+- `const pwd = inText(/(?<!\$|\$\{)\bPWD\b|\$\{PWD(?!\})/)` (near index.js:6518): true for each PWD in the text or in
+  the commands as the shell reads them that is not a plain `$PWD` or `${PWD}` read (PWD=x, export PWD=x, env PWD=x,
+  read PWD, `${PWD:=x}`, also `echo PWD`). OLDPWD does not match (no word boundary before its PWD).
+- The only use of `pwd` is `homeWord` (near index.js:6520-6524): with `pwd`, a PWD_MARK (an expanded `$PWD`, `${PWD}`,
+  `$(pwd)`) is not read as `~+`, so it stays a word with "$" (unread). Nothing else reads `pwd`.
+- A literal `~+`, `~0` or `~+0` path is read by `placeOf` (HERE) as the chat's folder, also when the text sets PWD. bash
+  reads them from the PWD variable (checked on this Mac, bash 5.3.20 and /bin/bash: `cd /usr; PWD=/var; echo ~+/x`
+  prints `/var/x`; `export PWD=../lib; echo ~+/x` prints `../lib/x`).
+- A git removal (`git branch -D`, `git worktree remove`, …) gets its kind from the git words only; the step rule
+  (`step && (pipe || dirs || DIR_TEXT || VAR_TEXT …)`, near index.js:7003) covers rm-like steps only, and a PWD
+  assignment has no "$" and no folder change word, so it adds nothing.
+- Result today (code reading): `PWD=/x git worktree remove y` is `worktree`, `export PWD=/x; git branch -D y` is
+  `branch`, `env PWD=/x git worktree remove y` is `worktree`: an approval of one kind lets them run. A real gap:
+  `PWD=../../.worktrees; rm -rf ~+/fix-y` in a worktree chat is `none` (the gate reads `~+` as the chat's folder), but
+  bash removes the sibling worktree `fix-y`.
+
+## Invariants
+- Commands without a PWD assignment keep their result (every existing row of test/removal-guard.test.mjs).
+- `OLDPWD=` alone keeps today's result.
+- A PWD assignment without a removal keeps its result (`none`).
+
+## Acceptance criteria
+- New rows in test/removal-guard.test.mjs: `PWD=/x git worktree remove y`, `export PWD=/x; git branch -D y`,
+  `env PWD=/x git worktree remove y` and `PWD=../../.worktrees; rm -rf ~+/fix-y` are `odd`; `PWD=/x npm test` stays
+  `none`; `OLDPWD=/x git worktree remove y` stays `worktree`. Red before the code change, green after it.
+- `npm test` (package.json `test`: `node scripts/test.mjs`) passes.
+- review-guard (separate subagent) under the merge rule; then commit on the branch, `git merge --no-ff` into local main,
+  `npm test` on main.
+
+## Allowed paths
+index.js, test/removal-guard.test.mjs, IMPLEMENTATION_PLAN.md.
+
+## Phases
+1. Trace (this section). Done.
+2. Test rows first, see them fail. Done: the red run showed `PWD=/x git worktree remove y`: worktree,
+   `export PWD=/x; git branch -D y`: branch, `env PWD=/x git worktree remove y`: worktree,
+   `PWD=../../.worktrees; rm -rf ~+/fix-y`: none, `PWD=../../.worktrees; rsync -a --delete src/ ~+/fix-y`: none (each
+   want odd). The rows without a removal and the OLDPWD= rows passed before the change too.
+3. Smallest code change. Done (index.js, removalKinds):
+   - with `pwd`, a `~+`, `~0` or `~+0` path (pathHit) and such a cd place (`moved`) cannot be read;
+   - `if (pwd && (out.branch || out.worktree)) sure = true;` before `out.odd`;
+   - pwsh: `pwd` is also true for `env:pwd` in any case (Set-Item Env:pwd x); not a plain /i, so pwsh's pwd alias
+     (`pwd; git branch -D y`) keeps `branch`.
+   - A plain removal step without a ~+ path (`PWD=/x; rm -rf build`) keeps its result: rm uses the real folder.
+4. `npm test`. Done (see the last checkpoint).
+5. review-guard round 1 (separate subagent, claude-sonnet-5-5 high): no P0, P1 or P2. P3/P4 fixed: the pwsh
+   `Env:pwd` case; new rows for a cd to ~+, an emptied ref file below ~+, `Set-Item Env:PWD`/`Env:pwd` and the pwsh pwd
+   alias; one comment removed (it repeated the rule comment); a `ponytail:` limit for a PWD name built at run time.
+   No new round for P3/P4 fixes (task rule).
+6. Commit on the branch (explicit file list), merge into local main with --no-ff, `npm test` on main. Open.
+
+## Decisions
+- Reuse the `pwd` flag (any PWD that is not a plain read), as the HOME rule does (review 12): fail closed.
+- Known false denies (review round 1, P4, accepted): a branch or worktree removal in a text with PWD as data
+  (`git branch -D fix-PWD-bug`, `git commit -m "PWD fix"; git branch -D x`), with a `${PWD%/*}` read
+  (`\$\{PWD(?!\})` matches it), or pwsh `Write-Host $env:PWD; git branch -D x` is `odd`, as
+  `echo "cd .." && rm -rf build` is today (known limits 7 and 8 of the review 17 rule).
+- Known limit (ponytail comment in index.js): a PWD name built at run time (`n=PW; export ${n}D=/x`,
+  `declare "$n=/x"`) is not seen, as for HOME.
+
+## Last checkpoint
+- 2026-12-11: phases 1-5 done. Main moved after the read-only check of the task: main = origin/main (local refs,
+  no fetch) = 9416c4b7, 4 commits after 13853eb0; `git diff 13853eb0 9416c4b7 -- index.js test/removal-guard.test.mjs`
+  touches no removal guard code.
+- Last passing test command: `npm test` (node scripts/test.mjs): 194/194 passed, after the review fixes (three runs).
+  One run after the review fixes gave 192/194 and did not print which tests failed; see Not verified.
+
+## Not verified
+- Whether git reads the PWD environment variable for a removal: git's abspath.c uses $PWD only when it names the same
+  folder as getcwd (from memory of git's source, not checked here). The change does not depend on it.
+- The cause of the one 192/194 `npm test` run: its output was cut to the last lines, so the names of the two red tests
+  are not known. The next three full runs passed 194/194, and `node test/removal-guard.test.mjs` passed in each run.
+  Earlier, with an older form of the code change, two `node test/removal-guard.test.mjs` runs ended with exit 1 and
+  their FAIL line was not shown; 21 later runs passed. The timing check (relative budget) is the likely flaky part
+  (inference, not checked).
+- The review's answers on other PWD forms (declare, typeset, P"W"D=, bash -c, eval, sudo env) come from code reading
+  only; the guard in this harness refused an ad-hoc probe script, so only the repository test ran.
+
 # Multi-platform architecture: Phase A+B (branch feat-pdos-foundation, base origin/main 988101be, 2026-12-08)
 
 Furkan's multi-platform prompt: one PDOS domain shared by DeepSeek Harness and OpenCode, native-first, no Tether port, no new infrastructure, no OpenCode fork. No merge into main, no npm publish, no release.
