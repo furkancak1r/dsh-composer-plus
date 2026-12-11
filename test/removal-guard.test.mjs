@@ -605,7 +605,10 @@ const R17 = [
   // from PWD: PWD=../../.worktrees; rm -rf ~+/fix-y removes a sibling worktree). Without a removal, and OLDPWD=, the
   // result stays.
   ...['PWD=/x git worktree remove y', 'export PWD=/x; git branch -D y', 'env PWD=/x git worktree remove y', 'PWD=../../.worktrees; rm -rf ~+/fix-y',
-    'PWD=../../.worktrees; rsync -a --delete src/ ~+/fix-y'].map((c) => [c, own, 'odd']),
+    'PWD=../../.worktrees; rsync -a --delete src/ ~+/fix-y', 'PWD=../../.worktrees; rm -rf ~0/fix-y', 'PWD=../../.worktrees; rm -rf ~+0/fix-y',
+    // A $'…' with a backslash escape cannot be read ($'\x50WD=x' is PWD=x): fail closed.
+    "export $'\\x50WD=../../.worktrees'; rm -rf ~+/fix-y", "export $'\\x50WD=/x'; git branch -D y", "export $'\\x48OME=../../.worktrees'; rm -rf ~/fix-y"].map((c) => [c, own, 'odd']),
+  ['PWD=/x; rm -rf build', own, 'none'], ['Set-Item Env:\\pwd /x; git branch -D y', own, 'odd', true], ['Set-Item -Path Env:/Pwd /x; git worktree remove y', own, 'odd', true],
   // A cd to ~+ and an emptied ref file below ~+ cannot be read there either.
   ...['PWD=/x; cd ~+; rsync -a --delete s/ fix-y/', 'PWD=/x; : > ~+/.git/packed-refs'].map((c) => [c, own, 'odd']),
   // pwsh: $PWD and $env:PWD were odd already (a variable as the program); Set-Item Env:PWD (any case) is the new rule.

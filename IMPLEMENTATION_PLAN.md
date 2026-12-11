@@ -29,7 +29,8 @@ needs the user's approval: the result is `odd` (both kinds), as for a variable, 
 ## Invariants
 - Commands without a PWD assignment keep their result (every existing row of test/removal-guard.test.mjs).
 - `OLDPWD=` alone keeps today's result.
-- A PWD assignment without a removal keeps its result (`none`).
+- A PWD assignment without a removal keeps its result (`none`). Exception (review round 2, P4, accepted fail closed):
+  a write to a `~+` path in a worktree chat (`PWD=/x; echo hi > ~+/notes.txt`) is `odd`, as the HOME and `~-` cases.
 
 ## Acceptance criteria
 - New rows in test/removal-guard.test.mjs: `PWD=/x git worktree remove y`, `export PWD=/x; git branch -D y`,
@@ -59,7 +60,17 @@ index.js, test/removal-guard.test.mjs, IMPLEMENTATION_PLAN.md.
    `Env:pwd` case; new rows for a cd to ~+, an emptied ref file below ~+, `Set-Item Env:PWD`/`Env:pwd` and the pwsh pwd
    alias; one comment removed (it repeated the rule comment); a `ponytail:` limit for a PWD name built at run time.
    No new round for P3/P4 fixes (task rule).
-6. Commit on the branch (explicit file list), merge into local main with --no-ff, `npm test` on main. Open.
+6. review-guard round 2 on the final diff (separate subagent, default model, security rule): P0=0 P1=0 P2=1 P3=1
+   P4=3. Fixed:
+   - P2: a `$'…'` with a backslash escape (`export $'\x50WD=../../.worktrees'; rm -rf ~+/fix-y`) hid the PWD name
+     (shellCommands keeps the raw text with SUBST). Now `ansiEscape` (sh only) counts as a PWD and a HOME that are not
+     plain reads, so the HOME form (`export $'\x48OME=…'; rm -rf ~/fix-y`) is closed too.
+   - P3: pwsh `Env:\pwd` and `Env:/Pwd` (a drive separator) are seen.
+   - P4: new rows for `~0`, `~+0`, `PWD=/x; rm -rf build` (stays `none`), the `$'…'` forms and the pwsh separator
+     forms; the false deny for a write to `~+` is an accepted exception (Invariants); comment: pwsh env names are not
+     case-sensitive on Windows only.
+   Round 2 had a P2, so round 3 runs on the final diff.
+7. Commit on the branch (explicit file list), merge into local main with --no-ff, `npm test` on main. Open.
 
 ## Decisions
 - Reuse the `pwd` flag (any PWD that is not a plain read), as the HOME rule does (review 12): fail closed.
@@ -80,13 +91,19 @@ index.js, test/removal-guard.test.mjs, IMPLEMENTATION_PLAN.md.
   Composer Plus'ta fix/removal-guard-pwd-approval dalında IMPLEMENTATION_PLAN.md'ye son kontrol noktası yazılsın (ana
   klasörde başka işin açık değişiklikleri olduğu için main birleştirmesi açık adım) ve dalda commit edilsin; o açık
   değişiklikler commit edilince dal main'e alınsın ve main'de testler çalışsın". Not live: no push.
-- Open steps: review-guard on the final diff (separate subagent; a safety gate change counts as security, so rounds
-  repeat until a round has no P1/P2), `git merge --no-ff fix/removal-guard-pwd-approval` into local main, `npm test`
-  three times on main. After the merge, no commit on this branch.
+- Checkpoint commit b23f0306. Then review round 2 (phase 6) and its fixes. During round 2, main moved to 4a5d8b36
+  (10:32:18, goal-continue test seam, another work); `git merge-tree --write-tree main fix/removal-guard-pwd-approval`
+  on 4a5d8b36 exited 0. At 11:34 the main checkout had uncommitted changes of another work again (index.js,
+  package.json, test/project-memory.test.mjs, memory-candidates.py): the merge waits until that work commits them.
+- Open steps: review round 3 on the final diff (separate subagent), main checkout clean, then
+  `git merge --no-ff fix/removal-guard-pwd-approval` into local main and `npm test` three times on main. After the
+  merge, no commit on this branch.
 - Earlier: main = origin/main (local refs, no fetch) = 9416c4b7, 4 commits after 13853eb0;
   `git diff 13853eb0 9416c4b7 -- index.js test/removal-guard.test.mjs` touches no removal guard code.
-- Last passing test command: `npm test` (node scripts/test.mjs): 194/194 passed, after the review fixes (three runs).
-  One run after the review fixes gave 192/194 and did not print which tests failed; see Not verified.
+- Last passing test command: `npm test` (node scripts/test.mjs): 194/194 passed after the round 2 fixes (two of three
+  runs; `node test/removal-guard.test.mjs` passed in each). One run gave 193/194 with
+  `--- node test/goal-continue.test.mjs (exit 1)`; its first error line was not printed (see Not verified). Main fixed
+  that test in 4a5d8b36, which this branch does not have. Round 1: 194/194 three times, one run 192/194.
 
 ## Not verified
 - Whether git reads the PWD environment variable for a removal: git's abspath.c uses $PWD only when it names the same
@@ -97,7 +114,13 @@ index.js, test/removal-guard.test.mjs, IMPLEMENTATION_PLAN.md.
   their FAIL line was not shown; 21 later runs passed. The timing check (relative budget) is the likely flaky part
   (inference, not checked).
 - The review's answers on other PWD forms (declare, typeset, P"W"D=, bash -c, eval, sudo env) come from code reading
-  only; the guard in this harness refused an ad-hoc probe script, so only the repository test ran.
+  only; the guard in this harness refused an ad-hoc probe script, so only the repository test ran. Round 2 also used
+  code reading only (its one probe was refused); the round 2 fixes are proved by the new test rows.
+- The cause of the 193/194 run (goal-continue.test.mjs): the output filter did not show its error lines. A run of the
+  test alone was refused by the harness removal guard (the command text had a removal), so it did not run. That main
+  fixed this test in 4a5d8b36 ("busy() yük kapısını test dikişiyle kapat") suggests a flaky test that this branch does
+  not touch (inference).
+- PowerShell env names are case-insensitive on Windows only (reviewer's knowledge, docs not read).
 
 # Multi-platform architecture: Phase A+B (branch feat-pdos-foundation, base origin/main 988101be, 2026-12-08)
 
