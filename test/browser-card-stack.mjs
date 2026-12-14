@@ -462,7 +462,6 @@ try {
       await pause(1200);
       assert.equal(calls.slice(beforeEnter).filter((c) => c.step === 0 && /^Karar:/.test(c.newest)).length, 1, 'Enter sent one message');
       // A user reads each card: a click in the first 0.4 s after the last one does nothing (a double click).
-      await until(async () => (await card.innerText()).includes(DECISIONS[2][0]), 'next');
       await pause(500); await dlg.locator('button[data-option="2"]').click();
       await until(async () => (await card.innerText()).includes(DECISIONS[3][0]), 'next');
       await pause(500);

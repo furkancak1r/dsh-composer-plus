@@ -3915,9 +3915,10 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       // At the right (`side`, the old Durum panel's place): the chat moves left to make room, so the panel covers no
       // message. ponytail: in a window narrower than 1000px the panel shows above the chat and the place button hides (a
       // 300px side panel would cover the chat). Upgrade when dsh has a chat side slot.
-      // When dsh reserves its end room (`--dsh-chat-end-inset` above 0, dsh 0.2.3-alpha.4 and later), the padding is that
-      // inset, not 332px: dsh measures the free room on its aside layer (dsh-client-ui-session-panel SessionPanel.module.css
-      // `.dockProbe`), and with 332px it finds none, so its Session panel never docks and the stack never goes under it.
+      // When dsh reserves its end room (`--dsh-chat-end-inset` above 0; dsh 0.2.3-alpha.1 and later publish it), the padding
+      // is that inset, not 332px: from 0.2.3-alpha.4 dsh measures the free room with 100cqw of its aside layer
+      // (dsh-client-ui-session-panel SessionPanel.module.css `.dockProbe`), and with 332px it finds none, so its Session
+      // panel never docks and the stack never goes under it.
       // An inset above 0 times 1e7 makes the calc() negative, so max() gives the inset; no inset (older dsh) gives 332px.
       + `@media (min-width:1000px){[${TODOS_ATTR}][data-place="side"]{position:absolute;top:12px;right:20px;z-index:8;width:300px;max-height:calc(100% - 180px);margin:0;box-shadow:0 4px 16px rgba(0,0,0,.08)}[${SEAT_ATTR}="open"] [data-conversation-scroll]{padding-right:max(var(--dsh-chat-end-inset,0px),calc(332px - var(--dsh-chat-end-inset,0px) * 10000000))}`
       // The 300px header: the counts on their own line (no "1 ona…"), the buttons under them at the right.
