@@ -1,3 +1,48 @@
+# Alt ajanlar panel with the reply cards (branch fix/subagents-panel-card-visibility, base main 8a6d71f4, main 77348f5c merged in, 2026-12-14)
+
+Furkan's approval (2026-12-14, not live): the Alt ajanlar panel opens in the card view too; headless screenshot, tests, a separate review, then local main. Tether gets only a difference note. No push, no live copy.
+
+## Objective
+With the reply cards shown (`data-composer-plus-replies="hidden"`), dsh's Session panel (header toggle `#dsh-session-panel-toggle-<id>`, "Alt ajanlar" while subagents run) opens with one click and closes with the next.
+
+## Acceptance criteria
+- One click: the panel is visible, has a box, is in view and takes clicks; the state stays the same for 2 s.
+- A second click closes it; the state stays the same for 2 s.
+- The cards' hiding rule stays the same for every other element in the scroll body.
+- `npm test` passes; a headless screenshot exists.
+
+## Findings (verified, dsh 0.3.0-rc.1)
+- dsh renders `<aside data-session-panel="overlay|docked">` in the slot `conversation.chat.aside`, inside `[data-conversation-scroll]`. The cards' rule `[data-conversation-scroll]>:not([data-composer-seat]){visibility:hidden}` hid it: a click set `aria-expanded=true`, the panel had a box but `visibility:hidden` and took no clicks.
+- A hidden docked panel made `useDshPanelBox` return null, so the stack stayed at its old place (seat `open`).
+- A base sweep 1360-1920 px with clicks: 0 state changes in each 2 s window (the panel stays hidden; no loop seen headless).
+- With the visibility fix only, at 1440-1740 px the docked panel and the stack covered reply cards: dsh's end reserve pads its scroll body, not the feed.
+
+## Fix (client.js, REPLY_CSS)
+- `[data-session-panel]` inside the scroll body gets `visibility:visible` while the cards show.
+- The feed keeps `padding-right:348px` under seat `open` and gets `376px` under seat `dsh` (dsh's panel up to 360px at right 8px), both at min-width 1000px.
+
+## Checks
+- `test/reply-cards.test.mjs`: pins the two CSS rules (unit test, in `npm test`).
+- `test/browser-card-stack.mjs` step 1b (new; skips without a dsh toggle): passes on 0.3.0-rc.1 and 0.2.3-alpha.4, skips on 0.2.2-rc.5. Red on the base client.js (0.3.0-rc.1: "one click shows dsh's panel" times out, visibility hidden).
+- Last command: `TMPDIR=~/Library/Caches/cp-alt-ajanlar-panel/tmp PANEL_SHOT=~/Library/Caches/cp-alt-ajanlar-panel/alt-ajanlar-panel.png PLAYWRIGHT=<Mergen>/node_modules/playwright node test/browser-card-stack.mjs <dsh bin>`.
+- Pre-existing, not this task (red on the base client.js too): step 9a (`dsh with a Session panel docks it at 1360 px`) fails on 0.3.0-rc.1 and 0.2.3-alpha.4; step 10 (`decide.click()`, the Kararlar dialog intercepts pointer events) times out on 0.2.2-rc.5.
+- `npm test`: 194/194 (an earlier run 193/194, the known flaky suite). `git diff --check`: clean.
+- Tether: a difference note in the `assistantReplyCards` row of `tether/FEATURES.md`; no Tether code.
+
+## Not verified
+- The "loop" that Furkan saw: not reproduced headless. Possible cause (inference): each click flipped dsh's `pinned` preference or the overlay while the panel stayed hidden.
+- Other elements that the cards' rule hides on purpose (turn rail, back-to-bottom button, in-place tooltips, the quote bar): unchanged; the quote bar was not checked live.
+- The 376px padding under a 360px docked panel at 1000-1360px: the browser test checks the docked panel only at 1920px.
+
+## Review
+- Round 1 (separate subagent, review-guard, on the merged HEAD): no P0/P1/P2. Its three P3 (a stale comment in `useDshPanelBox`, the fixed padding under seat `dsh`, no unit test for the CSS) and two P4 (the plan's base and checkpoint, a missing `[data-chat-flow]` guard in step 1b) are fixed.
+
+## Open steps
+- Merge into local main; `node scripts/live-copy-check.mjs`.
+
+## Last checkpoint
+- 2026-12-14: main 77348f5c merged into the branch without conflicts; review round 1 fixes done; `npm test` 194/194, step 1b green on 0.3.0-rc.1 and 0.2.3-alpha.4, `git diff --check` clean. Next: merge into local main.
+
 # Multi-platform architecture: Phase A+B (branch feat-pdos-foundation, base origin/main 988101be, 2026-12-08)
 
 Furkan's multi-platform prompt: one PDOS domain shared by DeepSeek Harness and OpenCode, native-first, no Tether port, no new infrastructure, no OpenCode fork. No merge into main, no npm publish, no release.

@@ -388,6 +388,14 @@ const chatOf = (nodes) => ({ nodes: new Map(nodes.map((n) => [n.key, n])) });
   assert.match(REPLY_CSS, /\.cp-rc :is\(button,a\[href\],summary\)\{cursor:pointer\}/, 'the hand over buttons, links and the summary');
 }
 
+// dsh's Session panel (Furkan, 2026-12-14: "Alt ajanlar" showed nothing with the cards): the cards hide the scroll body but not
+// the panel in it, and the feed keeps room under the stack and under dsh's docked panel. Real dsh: browser-card-stack.mjs 1b.
+{
+  assert.match(REPLY_CSS, /\[data-composer-plus-replies="hidden"\] \[data-conversation-scroll\]>:not\(\[data-composer-seat\]\)\{visibility:hidden\}/, 'the cards hide the chat');
+  assert.match(REPLY_CSS, /\[data-composer-plus-replies="hidden"\] \[data-conversation-scroll\] \[data-session-panel\]\{visibility:visible\}/, 'but not dsh\'s Session panel');
+  assert.match(REPLY_CSS, /@media \(min-width:1000px\)\{\[data-composer-plus-status-seat="open"\]>\[data-composer-plus-reply-feed\]\{padding-right:348px\}\[data-composer-plus-status-seat="dsh"\]>\[data-composer-plus-reply-feed\]\{padding-right:376px\}\}/, 'the feed keeps room under the stack and dsh\'s docked panel');
+}
+
 // The chat toggle in the status panel header (Furkan, 2026-11-26: "sohbeti göster butonunu da simgeye dönüştür"): an icon
 // button of the header row (cp-td-btn), named by aria-label and title in the UI language, the same click.
 {

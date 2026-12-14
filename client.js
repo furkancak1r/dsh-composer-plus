@@ -4537,8 +4537,8 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
         const ro = typeof ResizeObserver === 'function' ? new ResizeObserver(() => measure()) : null;
         const measure = () => {
           const el = side ? host.ownerDocument?.getElementById?.(`dsh-session-panel-${sessionId}`) : null;
-          // Not under a panel that does not show: the reply cards (assistantReplyCards, chat hidden: REPLIES_ATTR) hide dsh's
-          // scroll body with visibility, and dsh's panel in it (review: a blank gap above the stack, cards under the stack).
+          // Not under a panel that does not show (review: a blank gap above the stack). The reply cards (REPLIES_ATTR) hide
+          // dsh's scroll body with visibility, but not dsh's panel in it (REPLY_CSS, 2026-12-14): the stack goes under it.
           const p = el != null && el.dataset?.sessionPanel === 'docked' && el.offsetParent != null && host.contains(el)
             && el.checkVisibility?.({ visibilityProperty: true }) !== false ? el : null;
           const seat = !side ? 'closed' : p === null ? 'open' : 'dsh'; // before the reads: they see the new padding and cap
@@ -5453,7 +5453,9 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       // AA colors (contrastVars) for the cards here too (review 3): the feed is outside the panel.
       + contrastVars(`[${REPLY_FEED_ATTR}]`)
       + `[${REPLY_FEED_ATTR}]{position:absolute;z-index:4;box-sizing:border-box;overflow-y:auto;padding:12px 16px 24px;background:var(--dsw-alias-bg-base,#fff);color:var(--dsw-alias-label-primary,#111)}`
-      + `@media (min-width:1000px){[${SEAT_ATTR}="open"]>[${REPLY_FEED_ATTR}]{padding-right:348px}}`
+      // Under dsh's docked Session panel (SEAT_ATTR "dsh") too: dsh's end reserve pads its scroll body, not the feed over it.
+      // The panel is up to 360px wide at right 8px (useDshPanelBox), plus 8px of air.
+      + `@media (min-width:1000px){[${SEAT_ATTR}="open"]>[${REPLY_FEED_ATTR}]{padding-right:348px}[${SEAT_ATTR}="dsh"]>[${REPLY_FEED_ATTR}]{padding-right:376px}}`
       + `.cp-rf-in{display:flex;flex-direction:column;gap:12px;width:var(--dsh-chat-content-width,720px);max-width:100%;margin:0 auto}`
       + `.cp-rf-head{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.cp-rf-head h2{margin:0;font-size:15px;line-height:20px;font-weight:600}.cp-rf-count{font-size:12px;color:var(--dsw-alias-label-secondary,#555);font-variant-numeric:tabular-nums}.cp-rf-grow{flex:1}`
       // Load earlier: the look of dsh's own button above the chat (dsh-client-ui-chat ChatView.module.css `.older`).
@@ -5461,7 +5463,10 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       + `.cp-rf-older>button:focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary,#3b6cf6));outline-offset:1px}`
       + `.cp-rf-note{margin:0;font-size:13px;color:var(--dsw-alias-label-secondary,#555)}.cp-rf-pill{position:absolute;top:8px;left:50%;z-index:9;transform:translateX(-50%);background:var(--dsw-alias-bg-base,#fff)}`
       // dsh keeps the message box (its sticky `[data-composer-seat]`) inside the scroll body: only the rest is hidden.
-      + `[${REPLIES_ATTR}="hidden"] [data-conversation-scroll]>:not([data-composer-seat]){visibility:hidden}`;
+      + `[${REPLIES_ATTR}="hidden"] [data-conversation-scroll]>:not([data-composer-seat]){visibility:hidden}`
+      // Except dsh's Session panel (dsh 0.3: its header toggle, "Alt ajanlar" while subagents run, opens it in the chat's
+      // aside layer inside the scroll body; Furkan, 2026-12-14: a click showed nothing).
+      + `[${REPLIES_ATTR}="hidden"] [data-conversation-scroll] [data-session-panel]{visibility:visible}`;
     const calloutLabels = (t) => Object.fromEntries(CALLOUT_KINDS.map((k) => [k, t(`callouts.${k}`)]));
     /** One reply card (the Kararlar card's look): the newest approval offer of the chat (`offerNow`) gives Onayla buttons
      * only on the card that holds its blocks, and the option offer (`choiceNow`) gives option buttons only on its answer,
