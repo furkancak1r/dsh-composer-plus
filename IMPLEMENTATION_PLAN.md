@@ -1,3 +1,95 @@
+# dsh 0.3.0 maintenance (branch chore/dsh-030-maintenance, base local main f7e7bcb1, v1.41.4, 2026-12-14)
+
+Furkan's approval (2026-12-14, not live): a maintenance branch from local main for dsh 0.3.0-rc.1 and rc.2; both versions
+installed in the maintenance folder; analysis, tests and fixes as local commits. No push, merge, live copy or release.
+Tether code stays the same; a difference goes to tether/FEATURES.md.
+
+## Objective
+Check Composer Plus against dsh 0.3.0-rc.1 and 0.3.0-rc.2 (Damon, 2026-12-14: npm latest = next = rc.2; the running app
+is rc.1). Fix only proven breaks, each with a test that is red before the fix.
+
+## Engines (verified)
+- package.json:126 `"dsh": ">=0.2.0-rc.2"`.
+- DSH checks it in dsh-app-boot/src/plugin-compatibility.ts:51-52 (rc.1 and rc.2):
+  `semver.satisfies(runtimeVersion, range, { includePrerelease: true })`, semver 7.8.6 in both installs.
+- Callers: dsh-app-boot/src/profile.ts:801 (rc.1) and :803 (rc.2) at bundle load (a mismatch throws),
+  compatibility-preflight.ts:105, dsh-plugin-manager/src/operations.ts:373 (install preflight) and :523 (after install),
+  dsh-plugin-manager/src/index.ts:625, 756, 942, 1165, 1356, dsh-plugin-market/src/index.ts:550.
+- With the installed semver: satisfies('0.3.0-rc.1' and '0.3.0-rc.2', '>=0.2.0-rc.2') is false by default and true with
+  includePrerelease. DSH uses includePrerelease, so rc.1 and rc.2 accept the range. The range needs no change.
+- npm itself (npm 11.21.3, npm-install-checks/lib/index.js:5-14) checks only engines.node and engines.npm, not engines.dsh.
+
+## Touchpoints (verified; the same result on 0.2.3-alpha.4, rc.1 and rc.2)
+- All 13 dsh.client.inject packages exist. All 17 slot names, QUOTE_SURFACE (client.js:260), SUBAGENT_SLOT (client.js:681)
+  and conversation.chat.aside exist in dsh-cordis-client-runner/src/client/slot-catalog.ts.
+- 81 dsh `data-*` selectors: the same 26 are missing in all three versions (plugin-owned names). 28 `class*=` names: all
+  found. 6 `--dsh-*` variables: missing in all three. Host: 20 event names, get() services and the sessionController and
+  sessionQuery methods: no newly missing name.
+- Removed dsh locale keys count.running.* (client.js:707) and count.total.* (client.js:683) belong to subagentRunning, which
+  is native-off on dsh 0.2.3+ (client.js:13544).
+- UI strings (`bin/locale-inventory.mjs --diff`): 7 new namespaces, 419 new keys (rc.2 adds 3 to rc.1), 22 changed English
+  texts. LOCALE_IDS stays ['zh','en'] (dsh-client-locale/src/locale-settings.ts).
+
+## rc.1 and rc.2 API changes against the plugin (verified)
+- Fork (rc.1 notes:284): dsh-api-session-controller/src/commands.ts:230 `fork(request)` and types.ts:253 are the same in
+  all three versions (the diff has only lint comments and the subagent check at :502). index.js:3093 and :5188 call
+  `sessionController.fork({ sessionId, atSeq })`: no change. The note is about `source.data.fork` (commands.ts:303).
+- Tools (notes:297): dsh-tools/src/index.ts:168 register and :273 restrict keep their signatures. rc.1 renames environment
+  to host (setEnvironments → setHosts, contracts.ts); index.js uses none of these names (grep).
+- working_directory (notes:307): only a name in QUIET_TOOLS (index.js:4327). No cwd tool argument in index.js.
+- list_agents (notes:302): index.js names it only in prompt texts and tool lists; no code reads its result.
+- Session.create (notes:282): index.js uses sessionController.create (1674, 4969, 7453, 12815, 12982); commands.ts:119 has
+  no @deprecated mark in rc.2.
+- agents config (notes:281): the plugin has none. cordis.patch.yml sets only session-query-sqlite path, openAt and
+  journalMode (dsh-session-query-sqlite/src/index.ts:98-124, the same in all three versions).
+- rc.1 → rc.2 code diffs of dsh-app-boot, dsh-client-ui-plugin-manager, dsh-agent-loop, dsh-tools and dsh-shell: none
+  touches a plugin touchpoint (dsh-tools and dsh-shell: comments only).
+- Native overlap, Input history (notes:191): rc.1 and rc.2 recall prompts on ↑/↓
+  (dsh-client-ui-conversation/src/client/input/editor/keymap.ts:253-261, input/facade.ts:544). Composer Plus inputHistory
+  (client.js:128-179) listens in capture on `[data-composer-seat]` (:175) and calls preventDefault and stopPropagation
+  (:165-166) when it takes the key, so dsh's editor does not get that key press. Not in NATIVE_FEATURES (client.js:13534).
+  Open item for Furkan: keep both, or add a NATIVE_FEATURES entry.
+
+## Tests
+- `npm test`: 194/194 (80 s). The unit tests mock dsh.
+- Browser suite on rc.2, one file at a time: 60 PASS, 31 FAIL of 91. Skipped: history, readme-anchors, canvas-mockup,
+  panel-shots, corvid-memory, inventory.test (reasons above), language, remote-copy, whats-new (autoUpdate on: network).
+- The 31 rc.2 failures again on 0.2.3-alpha.4:
+
+  | Test | rc.2 | alpha.4 | Reading |
+  |---|---|---|---|
+  | assistant-* (12), card-stack, computer-loading, dismiss-task, idle-cpu, load-older, panel-cap, perf, quote-menu-speed, reply-pages, settings-shots, six-features, status-refresh, suggestions, task-board | FAIL | FAIL | pre-existing |
+  | t3code-ideas | FAIL (assertion) | FAIL (timing 6.69 ms > 5 ms) | pre-existing; other reason on rc.2 |
+  | grant-ttl, harness-ideas, header-fit, subagent-running | FAIL | PASS | candidate rc.2 effect, open |
+
+- Not run yet: the rc.1 suite and the smoke test (`ONLY=__none__ node scripts/capture-screenshots.mjs <bin>`).
+- Kept test homes in $TMPDIR (the tests keep a failed home): dsh-hfit-5nA3tZ, dsh-sar-kAHJik, dsh-harness-ideas-QvKDf0,
+  dsh-task-board-rcXjtH and the alpha.4 ones the run printed (dsh-assistant-card-8Jvdeb and others).
+
+## Not verified
+- inputHistory and dsh's recall do not act on the same key press: code reading only, no browser run.
+- The 4 tests that fail only on rc.2: the cause is not known; they can be flaky. One rc.2 run only.
+- The reason of the rc.2 t3code-ideas failure.
+- The 419 new dsh strings show in English: an inference from the README note, not a break.
+- Other client.js key names that match removed dsh keys (for example forgePanel changes.title, client.js:10751) are the
+  plugin's own keys.
+- whatsNew.load() makes no network call in the tests that were run.
+
+## Open steps
+1. Run grant-ttl, harness-ideas, header-fit and subagent-running again on rc.2; when red, on rc.1; find the cause (file:line).
+2. Run the browser suite on rc.1, one file at a time; run each new failure on alpha.4.
+3. Run the smoke test on rc.1 and rc.2; then `git status --short` must be clean.
+4. Fix only proven breaks (red test first); a tether/FEATURES.md note when needed.
+5. review-guard subagent, commit with a file list, delete own files in ~/Library/Caches/cp-dsh-030-maint, Turkish report.
+
+## Last checkpoint
+2026-12-14 17:45: analysis done; npm test 194/194; rc.2 suite and the alpha.4 rerun of its failures done. No product code
+changed.
+
+## Last passing test command
+`npm test` (194/194). Browser: `PLAYWRIGHT=<Mergen>/node_modules/playwright MOBILE_PORT=19490 MOBILE_ADMIN_PORT=19491
+node test/browser-<name>.mjs <rc.2 bin.js>` for the 60 files outside the 31 failures and the 9 skipped files.
+
 # Alt ajanlar panel with the reply cards (branch fix/subagents-panel-card-visibility, base main 8a6d71f4, main 77348f5c merged in, 2026-12-14)
 
 Furkan's approval (2026-12-14, not live): the Alt ajanlar panel opens in the card view too; headless screenshot, tests, a separate review, then local main. Tether gets only a difference note. No push, no live copy.
