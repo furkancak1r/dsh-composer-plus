@@ -69,7 +69,8 @@ Approval (exact text, typed by Furkan in the Assistant chat): "Onaylıyorum (can
 ## Checks
 - Base f7e7bcb1, browser test: alpha.4 red at 9a; alpha.2 and rc.5 red at 10; 0.3.0-rc.1 red at 9a.
 - With the test change and the test-only page style: 0.3.0-rc.1 and alpha.4 pass 1 to 9, then red at 10 (focus on `‹`); rc.5 passes 9a, red at 10 (focus on `‹`).
-- With the fix: `node test/decision-dialog.test.mjs`, `node test/assistant-todos-client.test.mjs` pass; browser test PASS on 0.3.0-rc.1 (all steps, 9a docked at 1360).
+- With the fix: `node test/decision-dialog.test.mjs`, `node test/assistant-todos-client.test.mjs` pass; browser test PASS on 0.3.0-rc.1 and 0.2.3-alpha.4 (all steps, 9a docked at 1360) and on 0.2.2-rc.5 (all steps, 9a: no dsh panel, the old place).
+- Run the browser test on one dsh at a time: two runs at once both take port 3300, and the second demo dsh does not start (EADDRINUSE).
 
 ## Not verified
 - That Chrome 159 alone did not change the dialog focus: inferred from the code path (3c8f14fa removed the explicit focus of the switch), not tested on an older Chrome.
@@ -77,7 +78,7 @@ Approval (exact text, typed by Furkan in the Assistant chat): "Onaylıyorum (can
 
 ## Last checkpoint
 - 2026-12-14 (earlier): causes found, options reported; Furkan chose option A for both (see Decision).
-- 2026-12-14 (now): fix and test changes done (see Fix). Last passing: browser test on 0.3.0-rc.1 (`node test/browser-card-stack.mjs <0.3.0-rc.1 bin>`). Open: browser test on the other dsh versions, `npm test`, review-guard rounds, the release gate (main version 1.42.0), merge, live-copy-check, cleanup, report.
+- 2026-12-14 (now, commit 15b1ed4e and this plan commit; the chat stopped at about 150 tool calls): fix and test changes done (see Fix). Last passing: browser test on 0.3.0-rc.1, 0.2.3-alpha.4, 0.2.2-rc.5 (`PLAYWRIGHT=… node test/browser-card-stack.mjs <bin>`, one at a time). Screenshots: `~/Library/Caches/cp-kirmizi-testler/shots-final/` (0.3.0-rc.1: side-1360, side-1440, side-1920, side-cards-1360, top-1360, top-900, kararlar-1360, kararlar-1920, and the DECIDE_SHOTS 0 to 7). Open steps: browser test on 0.3.0-rc.2, the desktop asar 0.3.0-rc.1, 0.2.3-alpha.3, alpha.2, 0.2.2-rc.3, rc.1, 0.2.1-rc.2, 0.2.0-rc.2; `npm test`; review-guard rounds (more than 3 files: repeat until no P0/P1/P2, then fix P3/P4); the release gate (main version 1.42.0); merge; live-copy-check; cleanup of `~/Library/Caches/cp-kirmizi-testler/tmp` (own test homes only, keep the PNGs); Turkish report.
 
 # Alt ajanlar panel with the reply cards (branch fix/subagents-panel-card-visibility, base main 8a6d71f4, main 77348f5c merged in, 2026-12-14)
 
