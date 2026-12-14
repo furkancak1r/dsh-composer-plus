@@ -1,3 +1,28 @@
+# Release 1.42.0 (branch chore/release-1-42-0, base main f7e7bcb1, 2026-12-14)
+
+Furkan's approval (2026-12-14, token 2026-12-14-b3): package.json, the README version notes and release-notes.json in 13 languages; after the review, main push, CI, GitHub release and npm publish; the release files go to the live copy.
+
+## Objective
+Publish dsh-composer-plus 1.42.0 with the AGENTS.md "Release" procedure.
+
+## Done
+- `git log -1 --format=%H main` was f7e7bcb1ee2717eb6211aae0ef41698d8ad06599 (as expected).
+- Commit 48def356 on the branch: package.json 1.42.0, the two `dsh-composer-plus@1.42.0` notes in each of the 13 READMEs, release-notes.json 1.42.0 (What's new: Damon news off per chat and per project, the memory Python pre-gate; Fixes: dsh's Session panel with the reply cards). Bump minor: 8a6d71f4 and 77348f5c add features.
+- Review round 1 (separate subagent, review-guard): no P0/P1/P2/P3. Its one P4 (the Turkish fix note did not say "header") is fixed.
+- `node scripts/live-copy-check.mjs` before the copy: `MATCH f7e7bcb1 … (newest main commit)`.
+
+## Checks
+- Last passing commands: `npm test` 194/194 (after the P4 fix), `TAG=v1.42.0 node scripts/release-notes.mjs`, `git diff --check`.
+
+## Open steps
+- Merge into local main; `git fetch origin` (origin/main must be 4a5d8b36); `git push origin main`; read the test CI run.
+- `gh release create v1.42.0 assets/active.txt assets/installed.txt --target <main sha> --latest --notes "$(node -p "require('./release-notes.json').notes.en")"`; read the release workflow, the npm 1.42.0 URL and releases/latest.
+- Live copy: a full backup in ~/.dsh/backups, then package.json (only `version`) and release-notes.json from the main commit; live-copy-check must print MATCH with the new main. No dsh restart.
+- Not in the approval: the awesome-dsh-plugin list PR (AGENTS.md "Release").
+
+## Last checkpoint
+- 2026-12-14: release commit 48def356 on the branch, review round 1 done, tests green. Next: commit this record, merge into local main.
+
 # Alt ajanlar panel with the reply cards (branch fix/subagents-panel-card-visibility, base main 8a6d71f4, main 77348f5c merged in, 2026-12-14)
 
 Furkan's approval (2026-12-14, not live): the Alt ajanlar panel opens in the card view too; headless screenshot, tests, a separate review, then local main. Tether gets only a difference note. No push, no live copy.
