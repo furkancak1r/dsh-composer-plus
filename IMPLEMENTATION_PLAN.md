@@ -1,3 +1,25 @@
+# Assistant Research line: web fallback (branch feat/research-prompt-web-fallback, base main 3d26490f, 2026-12-14)
+
+Furkan's approval (2026-12-14, onay-jetonu 2026-12-14-hata-2, not live): the web search line of the Composer Plus helper prompt follows the same rule as the new ~/.dsh/AGENTS.md web fallback block, into local main after tests and a separate review. This chat does only that item (another agent edits ~/.dsh/AGENTS.md).
+
+## Objective
+The "- Research:" line of `ASSISTANT_SECTION` (index.js) keeps its content and adds the fallback order (web_fetch of the DuckDuckGo lite and Bing results pages, then the browser) and "Never click a captcha."
+
+## Done
+- `git log -1 --format=%H main` at start: 3d26490f3372d29f4647345267edeb0bb36f505e.
+- Grep for "Research:", "web_search", "web_fetch", "link each source" (index.js, client.js, tether/gateway, scripts, test): the research rule is only in `ASSISTANT_SECTION`. TASK_LINES, SUBAGENT_LINES and ASSISTANT_FREE_SECTION have no research rule, so no other prompt text changed. Tether has no prompt line of its own (Core.swift has only a tool label map), so tether/FEATURES.md has no change.
+- Commit e9c3e963: the new line in index.js and a test in test/assistant-bot.test.mjs (one Research line, the whole fallback part, the source rule at its end). The old line does not contain the fallback part, so the test fails on it (checked with node on the old text).
+- Review round 1 (review-guard-1, separate subagent, sonnet high): P0 0, P1 0, P2 0, P3 0, P4 2. P4 (a): llms.txt and the Assistant `llms` text in docs/features.json say "research with web_search/web_fetch, source text apart from inference, with links": incomplete, not false; not changed (the approval forbids the docs/features.json texts, and no test needs it). P4 (b): the long literal in the test is style only; no change.
+
+## Checks
+- Last passing command: `npm test` 194/194 on the change. One earlier run gave 193/194 without a failing name; the next two runs were 194/194 (known flaky suite).
+
+## Open steps
+- `git merge --no-edit main` in the branch, `npm test`, then `git -C <main folder> merge --ff-only feat/research-prompt-web-fallback` and `node scripts/live-copy-check.mjs`. No push, no live copy.
+
+## Last checkpoint
+- 2026-12-14: commit e9c3e963, review round 1 clean (no P0-P2), tests green. Next: commit this record, merge main into the branch.
+
 # Release 1.42.0 (branch chore/release-1-42-0, base main f7e7bcb1, 2026-12-14)
 
 Furkan's approval (2026-12-14, token 2026-12-14-b3): package.json, the README version notes and release-notes.json in 13 languages; after the review, main push, CI, GitHub release and npm publish; the release files go to the live copy.
