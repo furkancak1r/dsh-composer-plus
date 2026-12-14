@@ -3915,7 +3915,11 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       // At the right (`side`, the old Durum panel's place): the chat moves left to make room, so the panel covers no
       // message. ponytail: in a window narrower than 1000px the panel shows above the chat and the place button hides (a
       // 300px side panel would cover the chat). Upgrade when dsh has a chat side slot.
-      + `@media (min-width:1000px){[${TODOS_ATTR}][data-place="side"]{position:absolute;top:12px;right:20px;z-index:8;width:300px;max-height:calc(100% - 180px);margin:0;box-shadow:0 4px 16px rgba(0,0,0,.08)}[${SEAT_ATTR}="open"] [data-conversation-scroll]{padding-right:332px}`
+      // When dsh reserves its end room (`--dsh-chat-end-inset` above 0, dsh 0.2.3-alpha.4 and later), the padding is that
+      // inset, not 332px: dsh measures the free room on its aside layer (dsh-client-ui-session-panel SessionPanel.module.css
+      // `.dockProbe`), and with 332px it finds none, so its Session panel never docks and the stack never goes under it.
+      // An inset above 0 times 1e7 makes the calc() negative, so max() gives the inset; no inset (older dsh) gives 332px.
+      + `@media (min-width:1000px){[${TODOS_ATTR}][data-place="side"]{position:absolute;top:12px;right:20px;z-index:8;width:300px;max-height:calc(100% - 180px);margin:0;box-shadow:0 4px 16px rgba(0,0,0,.08)}[${SEAT_ATTR}="open"] [data-conversation-scroll]{padding-right:max(var(--dsh-chat-end-inset,0px),calc(332px - var(--dsh-chat-end-inset,0px) * 10000000))}`
       // The 300px header: the counts on their own line (no "1 ona…"), the buttons under them at the right.
       + `[${TODOS_ATTR}][data-place="side"] .cp-st-top{flex-wrap:wrap;justify-content:flex-end}[${TODOS_ATTR}][data-place="side"] .cp-st-top>h2{flex:1 0 100%}[${TODOS_ATTR}][data-place="side"] .cp-cs-count{white-space:normal}`
       // Two rows (Furkan, 2026-11-25: "şunlar daha düzgün görünebilir", "burası çok sıkışık görünüyor"): the counts (the
@@ -4527,7 +4531,8 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
     /** dsh 0.2.3+ docks its Session panel (dsh-client-ui-session-panel: `#dsh-session-panel-<id>`, `data-session-panel=
      * "docked"`, top 12px, right 8px, 300–360px wide) at the top right of the chat, where the side stack is. Then the stack
      * goes under it at its width (Furkan, 2026-11-25: "Panelin altına") and the chat body gets no SEAT_ATTR padding: dsh's
-     * end reserve keeps that column free, and the padding would move dsh's panel. Returns `{ top, right, width }` in px
+     * end reserve keeps that column free, and the padding would move dsh's panel. Before it docks, the SEAT_ATTR padding
+     * is dsh's end inset (TODOS_CSS), so dsh still finds the room to dock. Returns `{ top, right, width }` in px
      * of the chat body, or null: no docked panel (older dsh, the panel hidden or over the chat), so the stack stays as
      * before. Offsets leave out the panel's slide-in transform. */
     function useDshPanelBox(host, sessionId, side) {
@@ -4796,9 +4801,11 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       const view = current?.id ?? (shownNotes.length > 0 ? `notes:${shownNotes.map((i) => i.id).join(' ')}` : skippedCount > 0 ? 'back' : 'end');
       React.useLayoutEffect(() => {
         if (focusKey.current === view) return;
-        focusKey.current = view;
+        // `first`: showModal() put the focus on the first button (‹), so the nav exception must not keep it there; the
+        // focus goes to the question and Enter sends (the footer says so).
+        const first = focusKey.current === null; focusKey.current = view;
         const d = ref.current; const active = globalThis.document?.activeElement;
-        if ((peek && !focusIn.current) || (d?.contains?.(active) === true && active.hasAttribute?.('data-dc-nav'))) return;
+        if ((peek && !focusIn.current) || (!first && d?.contains?.(active) === true && active.hasAttribute?.('data-dc-nav'))) return;
         d?.querySelector?.('[data-dc-focus]')?.focus?.();
       });
       // Esc closes a peek also while the focus is in the message box (a modal dialog closes by its cancel event).

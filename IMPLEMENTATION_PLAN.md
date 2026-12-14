@@ -32,12 +32,18 @@ Find the cause of each red step of `test/browser-card-stack.mjs` and fix it:
 6. Commit the plan and state on the branch; merge into local main; quote `node scripts/live-copy-check.mjs`.
 
 ## Allowed paths
-`test/browser-card-stack.mjs`, `client.js` (only when the code is wrong), `tether/FEATURES.md` (difference note only), `IMPLEMENTATION_PLAN.md`.
+`test/browser-card-stack.mjs`, `client.js` (only when the code is wrong), `tether/FEATURES.md` (difference note only), `IMPLEMENTATION_PLAN.md`; after the decision also the unit tests that follow the code: `test/assistant-todos-client.test.mjs`, `test/decision-dialog.test.mjs`.
 
 ## dsh versions (installed, checked 2026-12-14)
 - 0.3.0-rc.1: the desktop app's `app.asar` (`dsh/node_modules/@deepseek-ai/dsh/lib/bin.js`, `--version` 0.3.0-rc.1 under `ELECTRON_RUN_AS_NODE=1`).
 - 0.2.3-alpha.4, 0.2.2-rc.5: `~/ai-maintenance/dsh-composer-plus/dsh/<version>/node_modules/@deepseek-ai/dsh/lib/bin.js`.
 - 0.2.0-rc.2, 0.2.1-rc.2: `~/Documents/testdeepseekharness/work/dsh-<version>/node_modules/@deepseek-ai/dsh/lib/bin.js`.
+
+## Decision (Furkan, 2026-12-14, option A for both)
+Approval (exact text, typed by Furkan in the Assistant chat): "Onaylıyorum (canlı değil), testler ve ayrı review sonrası: Promes'te yük altında süre sınırını aşan montaj testleri yeni dalda düzeltilsin, yalnız yerel commit; Composer Plus'ta 1360 px'te Alt ajanlar paneli sağ üstte, kartlar altında olsun, Kararlar penceresinde imleç soruya gelsin, main'e alınsın". Token: 2026-12-14-onay-c2. This branch does only the Composer Plus part.
+- 9a: Composer Plus leaves the scrollport's end padding to dsh while dsh reserves room for its docked panel (`--dsh-chat-end-inset` > 0). At 1360 px dsh's panel ("Ortam / Alt ajanlar") docks at the top right and the status cards go under it.
+- 10: when the Kararlar dialog opens (by itself or with the button), the focus goes to the question, so Enter sends the preselected option, as the footer says.
+- Merge order: merge into local main only after the 1.42.0 release of the other chat (`git show main:package.json` version 1.42.0); else commit the state and wait for Damon's message.
 
 ## Findings
 - Step 9a (red on 0.3.0-rc.1 and 0.2.3-alpha.4; rc.5 has no dsh panel): Composer Plus code meets an intentional dsh change.
@@ -51,17 +57,27 @@ Find the cause of each red step of `test/browser-card-stack.mjs` and fix it:
   - Test updated (expectation only): step 10 first waits for the auto-open modal, closes it with Esc (the focus goes to the Kararlar button, it does not open again), then clicks. Step 11 checks a modal with a blurred backdrop and the focus in it.
   - Real user: Esc, × and a backdrop click close it (`modalEvents`, `backdropClose`); it opens once per new decision only.
 - Step 10, new finding after the test change (all versions): when the dialog opens with `showModal()`, the focus is on the `‹` button (`data-dc-nav`), not on the question (`data-dc-focus`). The focus effect in `DecisionDialog` skips the move while a nav button has the focus. Before 3c8f14fa, the peek→modal switch focused the question. This is a Kararlar dialog behavior: same stop rule.
+- Step 12 (red after 9a to 11 passed, 0.3.0-rc.1): an intentional Composer Plus change. Commit 2a39027b (2026-12-09, "Öneriler: ayrı pencere + otomatik açılma") moved the suggestion cards to their own window (`dialog[data-composer-plus-suggestions]`, SuggestionsDialog) that opens by itself when they arrive. The step still clicked the Kararlar button and looked for the cards in the Kararlar dialog; the open Öneriler modal took the click. Expectation updated: wait for the Öneriler modal, the same card, send and Esc checks in it.
+
+## Fix (after the decision)
+- client.js TODOS_CSS: the seat padding is `max(var(--dsh-chat-end-inset,0px), calc(332px - var(--dsh-chat-end-inset,0px) * 10000000))`: dsh's inset while dsh reserves room (dsh docks its panel, the seat becomes `dsh`), else 332px (older dsh, a narrow window).
+- client.js DecisionDialog focus effect: the `‹ ›` exception applies only after the first view (`first`), so each open puts the focus on the question.
+- Unit tests: the CSS regex (`test/assistant-todos-client.test.mjs`); a first open with the focus on `‹` and a later `›` (`test/decision-dialog.test.mjs`, red on a test copy without the fix).
+- Browser test: 9a also at 1920x1080 (`side-1920` shot); step 10 checks the focus on the question at the auto-open and at each click open, and Enter sends the preselected option once (in place of a click, the click check stays); step 11 checks the focus on the question; step 12 expects the Öneriler window. SHOTS adds `kararlar-1360` and `kararlar-1920` (the open dialog).
+- `tether/FEATURES.md`: a Mac-only note in the Kararlar row.
 
 ## Checks
 - Base f7e7bcb1, browser test: alpha.4 red at 9a; alpha.2 and rc.5 red at 10; 0.3.0-rc.1 red at 9a.
 - With the test change and the test-only page style: 0.3.0-rc.1 and alpha.4 pass 1 to 9, then red at 10 (focus on `‹`); rc.5 passes 9a, red at 10 (focus on `‹`).
+- With the fix: `node test/decision-dialog.test.mjs`, `node test/assistant-todos-client.test.mjs` pass; browser test PASS on 0.3.0-rc.1 (all steps, 9a docked at 1360).
 
 ## Not verified
 - That Chrome 159 alone did not change the dialog focus: inferred from the code path (3c8f14fa removed the explicit focus of the switch), not tested on an older Chrome.
 - 0.2.3-alpha.3, 0.2.0-rc.2, 0.2.1-rc.2: not run yet.
 
 ## Last checkpoint
-- 2026-12-14: causes found; test expectation for the auto-open modal changed (uncommitted until the checkpoint commit). No client.js change. Stopped: both remaining fixes change the Damon chat/status cards layout or the Kararlar dialog focus; options reported to Furkan in Turkish. Open: Furkan's choice, then the fix, tests, review, merge.
+- 2026-12-14 (earlier): causes found, options reported; Furkan chose option A for both (see Decision).
+- 2026-12-14 (now): fix and test changes done (see Fix). Last passing: browser test on 0.3.0-rc.1 (`node test/browser-card-stack.mjs <0.3.0-rc.1 bin>`). Open: browser test on the other dsh versions, `npm test`, review-guard rounds, the release gate (main version 1.42.0), merge, live-copy-check, cleanup, report.
 
 # Alt ajanlar panel with the reply cards (branch fix/subagents-panel-card-visibility, base main 8a6d71f4, main 77348f5c merged in, 2026-12-14)
 

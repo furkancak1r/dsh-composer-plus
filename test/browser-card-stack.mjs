@@ -21,17 +21,21 @@
 //    chat it stays in the chat column and above the messages; at the right it covers no message. Below 1000 px the stack
 //    is above the chat and the button hides. SHOTS=<folder> writes the page at each place. dsh 0.2.3+ docks its Session
 //    panel at the top right (Furkan, 2026-11-25): the stack is under it at its width and both take clicks; dsh without
-//    that panel keeps the stack at its old place.
+//    that panel keeps the stack at its old place. Furkan, 2026-12-14: at 1360 px dsh 0.2.3-alpha.4+ docks it too (the
+//    stack's chat padding is dsh's end inset then, so dsh's dock probe finds its room); 1920x1080 too.
 // 10. Kararlar (Furkan, 2026-11-24): the notes are one button with the count of decisions (a badge) and of the other
-//    notes. The demo's decisions open the dialog by itself first (see 11): Esc closes it, the focus goes to the button,
-//    and it does not open again for them. A click opens a modal dialog over the whole page (the top layer, a blurred backdrop, the chat inert): one
+//    notes. The demo's decisions open the dialog by itself first (see 11), with the focus on the question: Esc closes
+//    it, the focus goes to the button, and it does not open again for them. SHOTS writes it at 1360 and 1920 px. A click
+//    opens a modal dialog over the whole page (the top layer, a blurred backdrop, the chat inert): one
 //    decision card with its options; one click sends "Karar: <item> → <option>" once as the user's message and shows the
 //    next card at once with "✓ Gönderildi"; Gönder is on with the recommended option preselected; ‹ › and ← → move
 //    without an answer; a decision without options says so; Esc closes the dialog and the focus goes back to the button.
+//    Furkan, 2026-12-14 ("imleç soruya gelsin"): each open puts the focus on the question (not on ‹), so Enter sends the
+//    preselected option once (the footer says "Enter gönder").
 //    The notes: Yaptım sends "Not tamam: <item>", Sil (keyboard) removes a note on the Host without a message.
 //    11. A new decision opens the dialog by itself (Furkan, 2026-11-26) while the Damon chat shows and the message box is
 //    empty: since 2026-12-10 (commit 3c8f14fa, "Peek kaldırıldı") a centered modal with a blurred backdrop and the focus
-//    in the dialog, as a click opens it; Esc closes it, the focus goes to the Kararlar button, and it does not open
+//    on the question, as a click opens it; Esc closes it, the focus goes to the Kararlar button, and it does not open
 //    again for the same decision. DECIDE_SHOTS=<folder> writes the screenshots of the dialog.
 // PLAYWRIGHT=/path/to/playwright node test/browser-card-stack.mjs /path/to/dsh/lib/bin.js [...]
 // SHOT=1 also writes assets/features/assistantTodos.webp from its own demo with the English UI and English made-up data.
@@ -346,6 +350,11 @@ try {
       await page.setViewportSize({ width: 1440, height: 900 }); await pause(500);
       assert.deepEqual((await panelPlace(page, sessionId)).faults, [], '1440x900: the old place, or under dsh\'s panel');
       await shot('side-1440');
+      await page.setViewportSize({ width: 1920, height: 1080 }); await pause(500);
+      const dock1920 = await panelPlace(page, sessionId);
+      assert.deepEqual(dock1920.faults, [], '1920x1080: the old place, or under dsh\'s panel');
+      assert.equal(dock1920.docked, dock1920.toggle, `dsh with a Session panel docks it at 1920 px (${JSON.stringify(dock1920.room)})`);
+      await shot('side-1920');
       await page.setViewportSize({ width: 1360, height: 770 }); await pause(300);
       // Folded at the right, the header and the Onay card still show: they cover no message either (review).
       const head = stack.locator('.cp-td-head'); await head.click();
@@ -369,9 +378,14 @@ try {
       // The decisions came while the message box is empty and quiet: the dialog opens by itself as a modal (step 11). A
       // user closes it with Esc; the focus goes back to the button, and it does not open again for these decisions.
       const dlg = page.locator('dialog[data-composer-plus-decide]');
+      const onQuestion = async (what) => assert.equal(await page.evaluate(() => document.activeElement?.hasAttribute('data-dc-focus')), true,
+        `${what}: ${await page.evaluate(() => { const a = document.activeElement; return `${a?.tagName} ${a?.className} ${a?.getAttribute('data-dc-nav') ?? ''}`; })}`);
       await dlg.waitFor({ timeout: 15000 });
       assert.equal(await dlg.evaluate((d) => d.matches(':modal')), true, 'the new decisions open a modal dialog by itself');
+      await onQuestion('opened by itself: the focus is on the question (Enter sends)');
       await page.mouse.move(5, 5); await pause(400); await decideShot('0-kendiliginden-acildi');
+      for (const [w, h] of [[1360, 770], [1920, 1080]]) { await page.setViewportSize({ width: w, height: h }); await pause(400); await shot(`kararlar-${w}`); }
+      await page.setViewportSize({ width: 1280, height: 900 }); await pause(300);
       await page.keyboard.press('Escape');
       await until(async () => (await dlg.count()) === 0, 'Esc closes the dialog that opened by itself');
       await until(() => page.evaluate(() => document.activeElement?.classList.contains('cp-dc-open') === true), 'the focus goes to the Kararlar button');
@@ -391,7 +405,7 @@ try {
       await until(async () => (await card.innerText()).includes(DECISIONS[0][0]), 'the first decision card');
       assert.equal((await dlg.locator('[data-dc-progress]').innerText()).trim(), `1 / ${DECISIONS.length}`);
       assert.deepEqual(await dlg.locator('button[data-option]').evaluateAll((els) => els.map((b) => b.innerText.replace(/\s+/g, ' ').trim())), ['1 Kısa şablon Önerilen', '2 Uzun şablon', '3 Gelecek hafta gitsin']);
-      assert.equal(await page.evaluate(() => document.activeElement?.hasAttribute('data-dc-focus')), true, `the focus is in the dialog (the question): ${await page.evaluate(() => { const a = document.activeElement; return `${a?.tagName} ${a?.className} ${a?.getAttribute('data-dc-nav') ?? ''}`; })}`);
+      await onQuestion('the focus is in the dialog (the question)');
       // Gönder is on, the recommended option is preselected (Furkan, 2026-11-26: "gönder pasif olmasın").
       const sendBtn = dlg.locator('[data-dc="send"]');
       assert.equal(await sendBtn.isDisabled(), false, 'Gönder is on'); assert.equal(await sendBtn.getAttribute('aria-label'), 'Gönder: Kısa şablon');
@@ -435,11 +449,19 @@ try {
       await until(async () => (await dlg.count()) === 0, 'Esc closes the dialog');
       await until(() => page.evaluate(() => document.activeElement?.classList.contains('cp-dc-open') === true), 'the focus goes back to the Kararlar button');
       assert.equal((await badge.innerText()).trim(), String(DECISIONS.length - 1), 'the answered decision left the badge at once');
-      // Open again: answer the rest (a click, the free text), then the notes with Yaptım: "Hepsi bitti" and Kapat.
+      // Open again: answer the rest (Enter, a click, the free text), then the notes with Yaptım: "Hepsi bitti" and Kapat.
       await decide.click(); await dlg.waitFor({ timeout: 10000 });
       await until(async () => (await card.innerText()).includes(DECISIONS[1][0]), 'the skipped decisions come back in a new opening');
+      // Enter (Furkan, 2026-12-14): the focus is on the question, so after the 0.8 s key guard Enter sends the
+      // preselected (recommended) option once and shows the next card.
+      await onQuestion('opened again: the focus is on the question');
+      const beforeEnter = calls.length; const wantEnter = `Karar: ${DECISIONS[1][0]} → 02:00`;
+      await pause(900); await page.keyboard.press('Enter');
+      await until(async () => (await card.innerText()).includes(DECISIONS[2][0]), 'Enter sends and shows the next card');
+      await until(() => calls.slice(beforeEnter).some((c) => c.newest === wantEnter), 'the model got the Enter answer');
+      await pause(1200);
+      assert.equal(calls.slice(beforeEnter).filter((c) => c.step === 0 && /^Karar:/.test(c.newest)).length, 1, 'Enter sent one message');
       // A user reads each card: a click in the first 0.4 s after the last one does nothing (a double click).
-      await pause(500); await dlg.locator('button[data-option="1"]').click();
       await until(async () => (await card.innerText()).includes(DECISIONS[2][0]), 'next');
       await pause(500); await dlg.locator('button[data-option="2"]').click();
       await until(async () => (await card.innerText()).includes(DECISIONS[3][0]), 'next');
@@ -464,7 +486,7 @@ try {
       await page.mouse.move(5, 5); await pause(300); await decideShot('5-hepsi-bitti');
       await dlg.locator('[data-dc="close"]').click();
       await until(async () => (await dlg.count()) === 0, 'Kapat closes it');
-      note('10: Kararlar: the new decisions opened it by itself (modal; Esc closed it, the focus went to the button, not again); a click: a modal dialog over the page (blurred backdrop); Gönder on with the recommended option preselected; ‹ › move without a message; one click sent "Karar: … → …" once, showed the next card and "✓ Gönderildi"; → moves; no options: the note; Esc closes, the focus goes back; Yaptım sent "Not tamam", Sil removed a note on the Host without a message');
+      note('10: Kararlar: the new decisions opened it by itself (modal, the focus on the question; Esc closed it, the focus went to the button, not again); a click: a modal dialog over the page (blurred backdrop), the focus on the question; Gönder on with the recommended option preselected; ‹ › move without a message; one click sent "Karar: … → …" once, showed the next card and "✓ Gönderildi"; → moves; no options: the note; Esc closes, the focus goes back; Enter sent the preselected option once; Yaptım sent "Not tamam", Sil removed a note on the Host without a message');
       // 11. A new decision opens the dialog by itself (Furkan, 2026-11-26): the Damon chat shows, the message box is empty;
       // a centered modal with a blurred backdrop since 2026-12-10 (commit 3c8f14fa: the peek without a backdrop is gone).
       // A rpc prompt (not typed here): no key in the last 3 s. Before the change the dialog stayed closed (DECIDE_SHOTS: 7).
@@ -476,8 +498,8 @@ try {
       await page.mouse.move(5, 5); await pause(500); await decideShot(opened ? '7-yeni-karar-kendiliginden' : '7-yeni-karar-kapali');
       assert.equal(opened, true, 'a new decision opens the dialog by itself');
       assert.match(await peek.locator('[data-decision]').innerText(), /yeni rapor bugün mü gitsin/, 'with the new decision');
-      const auto = await peek.evaluate((d) => ({ modal: d.matches(':modal'), filter: getComputedStyle(d, '::backdrop').backdropFilter, focus: d.contains(document.activeElement), aria: d.getAttribute('aria-modal') }));
-      assert.deepEqual({ ...auto, filter: /blur\(\d+px\)/.test(auto.filter) }, { modal: true, filter: true, focus: true, aria: 'true' }, `by itself: a modal dialog with a blurred backdrop and the focus in it (${auto.filter})`);
+      const auto = await peek.evaluate((d) => ({ modal: d.matches(':modal'), filter: getComputedStyle(d, '::backdrop').backdropFilter, focus: d.contains(document.activeElement), question: document.activeElement?.hasAttribute('data-dc-focus') === true, aria: d.getAttribute('aria-modal') }));
+      assert.deepEqual({ ...auto, filter: /blur\(\d+px\)/.test(auto.filter) }, { modal: true, filter: true, focus: true, question: true, aria: 'true' }, `by itself: a modal dialog with a blurred backdrop and the focus on the question (${auto.filter})`);
       await page.keyboard.press('Escape');
       await until(async () => (await peek.count()) === 0, 'Esc closes it');
       await until(() => page.evaluate(() => document.activeElement?.classList.contains('cp-dc-open') === true), 'the focus goes to the Kararlar button');
@@ -498,7 +520,8 @@ try {
       // istiyorum pop-up içinde yer almasın"): the button is in the panel right under the Kararlar button (on screen and
       // the next Tab stop), also in a narrow window; a folded panel hides it; the Kararlar dialog has no such button. A
       // click asks Damon with a hidden note (no chat message), the panel waits with a loading line, Damon's subagent runs,
-      // then the cards show in the Kararlar dialog (the demo's SUGGESTIONS, the approval one left out); one click sends
+      // then the cards open their own Öneriler window by themselves (commit 2a39027b, 2026-12-09: "Öneriler: ayrı pencere +
+      // otomatik açılma"; the demo's SUGGESTIONS, the approval one left out); one click sends
       // "Öneri: <title> — <text>" once as the user's message; the chat stays quiet (no reply card or chat row for the two
       // turns). SUGGEST_SHOTS=<folder> writes the pictures of this step (the first two at 1440 px: the panel, the dialog).
       const sgShot = async (name) => {
@@ -548,13 +571,15 @@ try {
       await until(async () => /Yeni öneri getir/.test(await sgBtn.innerText()), 'the cards came: the button asks for new ones', 60000);
       assert.equal(await sgLoading.count(), 0, 'the loading line goes');
       assert.match(await stack.locator('[data-suggest-state="done"]').innerText(), /^Hazırlandı: /, 'the live line says that the cards came');
-      await decide.click(); await dlg.waitFor({ timeout: 10000 });
-      const sgCards = dlg.locator('button[data-suggestion]');
-      await until(async () => (await sgCards.count()) === 3, 'the suggestion cards in the dialog (the approval card left out)', 10000);
-      assert.equal(await dlg.locator('[data-dc="suggest"]').count(), 0, 'still no Get suggestions button in the dialog');
+      const sgDlg = page.locator('dialog[data-composer-plus-suggestions]');
+      await sgDlg.waitFor({ timeout: 10000 });
+      assert.equal(await sgDlg.evaluate((d) => d.matches(':modal')), true, 'the cards open their own modal window by themselves');
+      const sgCards = sgDlg.locator('button[data-suggestion]');
+      await until(async () => (await sgCards.count()) === 3, 'the suggestion cards in their window (the approval card left out)', 10000);
+      assert.equal(await sgDlg.locator('[data-dc="suggest"]').count(), 0, 'no Get suggestions button in the window');
       assert.match(await sgCards.nth(0).innerText(), /acme-web[\s\S]*Deploy öncesi duman testi[\s\S]*Neden: [\s\S]*Kaynak: Hafıza: acme-web deploy notları/);
       assert.match(await sgCards.nth(2).innerText(), /doğrulanmadı/, 'the not verified tag');
-      assert.equal(await dlg.getByText('Onaylıyorum: acme-web canlıya alınsın').count(), 0, 'an approval never shows as a card');
+      assert.equal(await sgDlg.getByText('Onaylıyorum: acme-web canlıya alınsın').count(), 0, 'an approval never shows as a card');
       // No `c.mine` here (review 3): the guard's "Task discipline:" note follows each user message, so `mine` is false
       // for a real chat message; the fake model's `newest` already leaves out the hidden note ("[Composer Plus →").
       assert.equal(calls.slice(before12).some((c) => /öneri getir|get suggestions/i.test(c.newest)), false, 'the click sent no chat message');
@@ -567,7 +592,7 @@ try {
       assert.equal(calls.slice(before12b).filter((c) => c.newest === want12 && c.step === 0).length, 1, 'one message for one card');
       await until(async () => /✓ Gönderildi/.test(await sgCards.nth(0).innerText()), 'the card says sent');
       assert.equal(await sgCards.nth(0).getAttribute('aria-disabled'), 'true');
-      await page.keyboard.press('Escape'); await until(async () => (await dlg.count()) === 0, 'Esc closes it');
+      await page.keyboard.press('Escape'); await until(async () => (await sgDlg.count()) === 0, 'Esc closes it');
       // The chat: the suggestion is the user's message; the two quiet turns of the request left no row.
       const chat = page.locator(`[data-conversation-session="${sessionId}"]`);
       await until(async () => (await chat.getByText(want12).count()) >= 1, 'the chat shows the suggestion as the user\'s message', 15000);
@@ -581,7 +606,7 @@ try {
       }, [sessionId, `DEMO-DECISION-NEW ${NEW2}`, want12]);
       assert.deepEqual(between, [], 'the request turns left no visible chat row');
       await chat.getByText(want12).last().scrollIntoViewIfNeeded(); await page.mouse.move(5, 5); await pause(500); await sgShot('oneri-5-sohbette');
-      note('12: Get suggestions: the button right under the Kararlar button (on screen, Tab order, 900 px; folded: gone), none in the dialog; a loading line in the panel while Damon works, the cards in the dialog (the approval one left out, "doğrulanmadı" tag); one click sent "Öneri: … — …" once as the user\'s message; the request turns stayed quiet');
+      note('12: Get suggestions: the button right under the Kararlar button (on screen, Tab order, 900 px; folded: gone), none in the dialog; a loading line in the panel while Damon works, the cards in their own window that opens by itself (the approval one left out, "doğrulanmadı" tag); one click sent "Öneri: … — …" once as the user\'s message; the request turns stayed quiet');
       assert.deepEqual(errors, [], 'no page errors');
       passed = true; console.log(`PASS dsh ${version}`);
     } finally {
