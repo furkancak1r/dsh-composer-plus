@@ -23,14 +23,16 @@
 //    panel at the top right (Furkan, 2026-11-25): the stack is under it at its width and both take clicks; dsh without
 //    that panel keeps the stack at its old place.
 // 10. Kararlar (Furkan, 2026-11-24): the notes are one button with the count of decisions (a badge) and of the other
-//    notes. A click opens a modal dialog over the whole page (the top layer, a blurred backdrop, the chat inert): one
+//    notes. The demo's decisions open the dialog by itself first (see 11): Esc closes it, the focus goes to the button,
+//    and it does not open again for them. A click opens a modal dialog over the whole page (the top layer, a blurred backdrop, the chat inert): one
 //    decision card with its options; one click sends "Karar: <item> → <option>" once as the user's message and shows the
 //    next card at once with "✓ Gönderildi"; Gönder is on with the recommended option preselected; ‹ › and ← → move
 //    without an answer; a decision without options says so; Esc closes the dialog and the focus goes back to the button.
 //    The notes: Yaptım sends "Not tamam: <item>", Sil (keyboard) removes a note on the Host without a message.
 //    11. A new decision opens the dialog by itself (Furkan, 2026-11-26) while the Damon chat shows and the message box is
-//    empty: no backdrop, the focus stays in the message box, what you type stays there; Esc closes it and it does not
-//    open again for the same decision. DECIDE_SHOTS=<folder> writes the screenshots of the dialog.
+//    empty: since 2026-12-10 (commit 3c8f14fa, "Peek kaldırıldı") a centered modal with a blurred backdrop and the focus
+//    in the dialog, as a click opens it; Esc closes it, the focus goes to the Kararlar button, and it does not open
+//    again for the same decision. DECIDE_SHOTS=<folder> writes the screenshots of the dialog.
 // PLAYWRIGHT=/path/to/playwright node test/browser-card-stack.mjs /path/to/dsh/lib/bin.js [...]
 // SHOT=1 also writes assets/features/assistantTodos.webp from its own demo with the English UI and English made-up data.
 import assert from 'node:assert/strict';
@@ -109,7 +111,13 @@ const panelPlace = (page, sessionId) => page.evaluate((id) => {
     if (!takes(p)) faults.push('dsh\'s panel takes no click');
   }
   if (!takes(root.querySelector('.cp-td-head'))) faults.push('the stack header takes no click');
-  return { toggle: document.getElementById(`dsh-session-panel-toggle-${id}`) !== null, docked, faults };
+  // The room that dsh's dock probe measures (dsh-client-ui-session-panel SessionPanel.module.css, .dockProbe: 100cqw of
+  // the Chat aside layer), for the failure message.
+  const sc = document.querySelector(`[data-conversation-session="${id}"] [data-conversation-scroll]`); const pr = sc?.querySelector('[data-session-panel-probe]');
+  const room = { seat: root.parentElement.getAttribute('data-composer-plus-status-seat'), client: sc?.clientWidth, pad: sc && getComputedStyle(sc).paddingRight,
+    layer: ((el) => { while (el && !/inline-size/.test(getComputedStyle(el).containerType)) el = el.parentElement; return el?.getBoundingClientRect().width; })(pr?.parentElement),
+    inset: sc && getComputedStyle(sc).getPropertyValue('--dsh-chat-end-inset').trim(), probe: pr?.getBoundingClientRect().width, content: sc && getComputedStyle(sc).getPropertyValue('--dsh-chat-content-width').trim(), reserve: pr?.hasAttribute('data-session-panel-reserve') };
+  return { toggle: document.getElementById(`dsh-session-panel-toggle-${id}`) !== null, docked, faults, room };
 }, sessionId);
 /** Above the chat: the stack ends above the chat's scroll body, at most 40% of the window high. */
 const topFaults = (page, sessionId) => page.evaluate((id) => {
@@ -306,7 +314,7 @@ try {
       // At 1360 px dsh 0.2.3+ has room to dock its Session panel (its default): the stack is under it; older dsh: no panel.
       const dock = await panelPlace(page, sessionId);
       assert.deepEqual(dock.faults, [], 'right side, 1360x770: the old place, or under dsh\'s panel');
-      assert.equal(dock.docked, dock.toggle, 'dsh with a Session panel docks it at 1360 px; older dsh has none');
+      assert.equal(dock.docked, dock.toggle, `dsh with a Session panel docks it at 1360 px; older dsh has none (${JSON.stringify(dock.room)})`);
       note(`9a: 1360 px: ${dock.docked ? 'under dsh\'s docked Session panel, both take clicks' : 'no dsh Session panel: the old place (12px, 20px)'}`);
       await shot('side-1360');
       await place.focus(); await page.keyboard.press('Enter');
@@ -358,10 +366,19 @@ try {
         if (!process.env.DECIDE_SHOTS || index !== 0) return;
         const path = join(process.env.DECIDE_SHOTS, `${name}.png`); await page.screenshot({ path }); console.log(`  ${path}`);
       };
+      // The decisions came while the message box is empty and quiet: the dialog opens by itself as a modal (step 11). A
+      // user closes it with Esc; the focus goes back to the button, and it does not open again for these decisions.
+      const dlg = page.locator('dialog[data-composer-plus-decide]');
+      await dlg.waitFor({ timeout: 15000 });
+      assert.equal(await dlg.evaluate((d) => d.matches(':modal')), true, 'the new decisions open a modal dialog by itself');
+      await page.mouse.move(5, 5); await pause(400); await decideShot('0-kendiliginden-acildi');
+      await page.keyboard.press('Escape');
+      await until(async () => (await dlg.count()) === 0, 'Esc closes the dialog that opened by itself');
+      await until(() => page.evaluate(() => document.activeElement?.classList.contains('cp-dc-open') === true), 'the focus goes to the Kararlar button');
+      await pause(DECIDE_PEEK_WAIT + 500); assert.equal(await dlg.count(), 0, 'not again for the same decisions');
       await page.mouse.move(5, 5); await pause(600);
       await decideShot('1-panel-butonu');
       await decide.click();
-      const dlg = page.locator('dialog[data-composer-plus-decide]');
       await dlg.waitFor({ timeout: 10000 });
       const modal = await dlg.evaluate((d) => ({ open: d.open, modal: d.matches(':modal'), label: document.getElementById(d.getAttribute('aria-labelledby'))?.textContent,
         filter: getComputedStyle(d, '::backdrop').backdropFilter }));
@@ -374,7 +391,7 @@ try {
       await until(async () => (await card.innerText()).includes(DECISIONS[0][0]), 'the first decision card');
       assert.equal((await dlg.locator('[data-dc-progress]').innerText()).trim(), `1 / ${DECISIONS.length}`);
       assert.deepEqual(await dlg.locator('button[data-option]').evaluateAll((els) => els.map((b) => b.innerText.replace(/\s+/g, ' ').trim())), ['1 Kısa şablon Önerilen', '2 Uzun şablon', '3 Gelecek hafta gitsin']);
-      assert.equal(await page.evaluate(() => document.activeElement?.hasAttribute('data-dc-focus')), true, 'the focus is in the dialog (the question)');
+      assert.equal(await page.evaluate(() => document.activeElement?.hasAttribute('data-dc-focus')), true, `the focus is in the dialog (the question): ${await page.evaluate(() => { const a = document.activeElement; return `${a?.tagName} ${a?.className} ${a?.getAttribute('data-dc-nav') ?? ''}`; })}`);
       // Gönder is on, the recommended option is preselected (Furkan, 2026-11-26: "gönder pasif olmasın").
       const sendBtn = dlg.locator('[data-dc="send"]');
       assert.equal(await sendBtn.isDisabled(), false, 'Gönder is on'); assert.equal(await sendBtn.getAttribute('aria-label'), 'Gönder: Kısa şablon');
@@ -447,8 +464,9 @@ try {
       await page.mouse.move(5, 5); await pause(300); await decideShot('5-hepsi-bitti');
       await dlg.locator('[data-dc="close"]').click();
       await until(async () => (await dlg.count()) === 0, 'Kapat closes it');
-      note('10: Kararlar: a modal dialog over the page (blurred backdrop); Gönder on with the recommended option preselected; ‹ › move without a message; one click sent "Karar: … → …" once, showed the next card and "✓ Gönderildi"; → moves; no options: the note; Esc closes, the focus goes back; Yaptım sent "Not tamam", Sil removed a note on the Host without a message');
-      // 11. A new decision opens the dialog by itself (Furkan, 2026-11-26): the Damon chat shows, the message box is empty.
+      note('10: Kararlar: the new decisions opened it by itself (modal; Esc closed it, the focus went to the button, not again); a click: a modal dialog over the page (blurred backdrop); Gönder on with the recommended option preselected; ‹ › move without a message; one click sent "Karar: … → …" once, showed the next card and "✓ Gönderildi"; → moves; no options: the note; Esc closes, the focus goes back; Yaptım sent "Not tamam", Sil removed a note on the Host without a message');
+      // 11. A new decision opens the dialog by itself (Furkan, 2026-11-26): the Damon chat shows, the message box is empty;
+      // a centered modal with a blurred backdrop since 2026-12-10 (commit 3c8f14fa: the peek without a backdrop is gone).
       // A rpc prompt (not typed here): no key in the last 3 s. Before the change the dialog stayed closed (DECIDE_SHOTS: 7).
       const NEW1 = 'Karar ver: yeni rapor bugün mü gitsin?';
       await input.click(); await pause(DECIDE_PEEK_WAIT);
@@ -458,15 +476,11 @@ try {
       await page.mouse.move(5, 5); await pause(500); await decideShot(opened ? '7-yeni-karar-kendiliginden' : '7-yeni-karar-kapali');
       assert.equal(opened, true, 'a new decision opens the dialog by itself');
       assert.match(await peek.locator('[data-decision]').innerText(), /yeni rapor bugün mü gitsin/, 'with the new decision');
-      assert.equal(await peek.evaluate((d) => d.matches(':modal')), false, 'no backdrop: not modal');
-      assert.equal(await page.evaluate(() => document.activeElement?.closest('[data-composer-input]') != null), true, 'the focus stays in the message box');
-      // You type: the text stays in the message box (the dialog takes no key).
-      await page.keyboard.type('merhaba'); await pause(300);
-      assert.match(await input.innerText(), /merhaba/, 'the typed text is in the message box');
-      assert.equal(await peek.count(), 1, 'the dialog stays open');
-      await page.keyboard.press('ControlOrMeta+a'); await page.keyboard.press('Backspace');
+      const auto = await peek.evaluate((d) => ({ modal: d.matches(':modal'), filter: getComputedStyle(d, '::backdrop').backdropFilter, focus: d.contains(document.activeElement), aria: d.getAttribute('aria-modal') }));
+      assert.deepEqual({ ...auto, filter: /blur\(\d+px\)/.test(auto.filter) }, { modal: true, filter: true, focus: true, aria: 'true' }, `by itself: a modal dialog with a blurred backdrop and the focus in it (${auto.filter})`);
       await page.keyboard.press('Escape');
-      await until(async () => (await peek.count()) === 0, 'Esc closes the peek');
+      await until(async () => (await peek.count()) === 0, 'Esc closes it');
+      await until(() => page.evaluate(() => document.activeElement?.classList.contains('cp-dc-open') === true), 'the focus goes to the Kararlar button');
       // The same decision does not open it again.
       await pause(DECIDE_PEEK_WAIT + 2500); assert.equal(await peek.count(), 0, 'not again for the same decision');
       // A draft: a newer decision waits; an empty box opens it.
@@ -479,7 +493,7 @@ try {
       await peek.waitFor({ timeout: 15000 });
       assert.match(await peek.locator('[data-decision]').innerText(), /yeni rapor bugün mü gitsin|toplantı yarın mı olsun/);
       await page.keyboard.press('Escape'); await until(async () => (await peek.count()) === 0, 'Esc closes it');
-      note('11: a new decision opened the dialog by itself (no backdrop, the focus stayed in the message box, the typed text stayed there); Esc closed it; not again for the same decision; not with a draft, then with an empty box');
+      note('11: a new decision opened the dialog by itself (a modal, a blurred backdrop, the focus in it); Esc closed it and the focus went to the Kararlar button; not again for the same decision; not with a draft, then with an empty box');
       // 12. Get suggestions (Furkan, 2026-11-27; moved on 2026-12-03: "sağ panelde kararlar yazan kısmın altına taşımak
       // istiyorum pop-up içinde yer almasın"): the button is in the panel right under the Kararlar button (on screen and
       // the next Tab stop), also in a narrow window; a folded panel hides it; the Kararlar dialog has no such button. A

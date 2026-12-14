@@ -1,3 +1,68 @@
+# Two red steps of the card-stack browser test: 9a and 10 (branch fix/red-browser-test-steps, base main f7e7bcb1, 2026-12-14)
+
+Furkan's approval (exact text, typed in the Assistant chat on 2026-12-14): "Onaylıyorum: Alt ajanlar paneli ekran görüntüsü tamam, Composer Plus main f7e7bcb1 canlı kopyaya alınsın (push ayrı onayla); Composer Plus'ta kırmızı iki tarayıcı testi (dar ekranda panel yanaşması, Kararlar penceresi) yeni dalda düzeltilsin, testler ve ayrı review sonrası main'e alınsın (canlı kopya ayrı onayla)". Token: 2026-12-14-cp-panel-canli-1. This branch does only the two red test steps. Another agent updates the live copy.
+
+## Objective
+Find the cause of each red step of `test/browser-card-stack.mjs` and fix it:
+1. Step 9a (`dsh with a Session panel docks it at 1360 px; older dsh has none`): red on dsh 0.3.0-rc.1 and 0.2.3-alpha.4.
+2. Step 10 (`decide.click()` times out: the Kararlar dialog takes the click): red on dsh 0.2.2-rc.5.
+
+## Invariants
+- Evidence for each cause from the installed dsh source: Composer Plus code wrong, or a dsh change on purpose.
+- Code wrong: fix the code. dsh change on purpose: change the expectation, cite the dsh source line, and prove with headless screenshots at 1360 px and 1920 px that the Damon chat, the status cards and the "Alt ajanlar" panel show correctly.
+- No step passes by a removed check or a skip, unless dsh removed the feature on purpose (cite the line).
+- Step 10: also check if a real user can click past the Kararlar dialog in that dsh version.
+- A fix that changes the Damon chat, the status cards or the Kararlar dialog: stop before the change and report options in Turkish.
+- No Tether change (a difference goes into `tether/FEATURES.md`). No change to language texts in `docs/features.json`.
+- Browser runs: the repo's own headless test only, `chromiumSandbox: true`, never `--no-sandbox`, no headed mode; the test's throwaway home only, never `~/.dsh`.
+- No push, tag, release or npm publish; no network command; no live copy change.
+
+## Acceptance criteria
+- Steps 9a and 10 pass on each installed dsh version that the test runs on; no check removed.
+- `npm test` passes; `git diff --check` is clean.
+- A review-guard round in a separate subagent gives no P0/P1/P2; its P3/P4 findings are fixed.
+- Screenshots in `~/Library/Caches/cp-kirmizi-testler`.
+
+## Phases
+1. This plan section (before any code change).
+2. Reproduce both steps on each installed dsh version; find the causes in the dsh source.
+3. Fix (code or expectation); screenshots at 1360 px and 1920 px.
+4. `npm test`, `git diff --check`, browser test on each dsh version.
+5. review-guard (separate subagent); fix the findings.
+6. Commit the plan and state on the branch; merge into local main; quote `node scripts/live-copy-check.mjs`.
+
+## Allowed paths
+`test/browser-card-stack.mjs`, `client.js` (only when the code is wrong), `tether/FEATURES.md` (difference note only), `IMPLEMENTATION_PLAN.md`.
+
+## dsh versions (installed, checked 2026-12-14)
+- 0.3.0-rc.1: the desktop app's `app.asar` (`dsh/node_modules/@deepseek-ai/dsh/lib/bin.js`, `--version` 0.3.0-rc.1 under `ELECTRON_RUN_AS_NODE=1`).
+- 0.2.3-alpha.4, 0.2.2-rc.5: `~/ai-maintenance/dsh-composer-plus/dsh/<version>/node_modules/@deepseek-ai/dsh/lib/bin.js`.
+- 0.2.0-rc.2, 0.2.1-rc.2: `~/Documents/testdeepseekharness/work/dsh-<version>/node_modules/@deepseek-ai/dsh/lib/bin.js`.
+
+## Findings
+- Step 9a (red on 0.3.0-rc.1 and 0.2.3-alpha.4; rc.5 has no dsh panel): Composer Plus code meets an intentional dsh change.
+  - dsh 0.2.3-alpha.4 and 0.3.0-rc.1 measure the dock room on the probe with `100cqw` of the Chat aside layer (dsh-client-ui-session-panel `src/client/SessionPanel.module.css`, the `.dockProbe` `--dsh-session-panel-reserve-room` rule and its comment; ChatView.module.css `.asideSlot`). The comment says why: a flip published on the body restyled the transcript.
+  - Composer Plus sets `[data-composer-plus-status-seat="open"] [data-conversation-scroll]{padding-right:332px}` (client.js TODOS_CSS) while no dsh panel is docked. This overrides dsh's `padding-inline-end: var(--dsh-chat-end-inset)`.
+  - Measured at 1360x770 (0.3.0-rc.1 and alpha.4, the same): seat `open`, scrollport clientWidth 1073, padding 332px, dsh inset 314.2px, aside layer 1055.2px, probe width 0, content width 691.2px, reserve mark on. The layer is 1073 − 332 + 314.2. The probe needs 1073 − 691.2 − 32 = 349.8 ≥ 348 but sees 1055 − 723.2 = 332 < 348: no dock. Seat stays `open`, so the loop holds.
+  - Test-only check (a page style in the test's own browser, not client.js): when the padding yields to dsh's inset where dsh reserves room, dsh docks at 1360 (9a passed on 0.3.0-rc.1 and alpha.4, place checks at 1360, 1440 and 900 px passed). Screenshots: `~/Library/Caches/cp-kirmizi-testler/shots-oneri/`.
+  - The fix changes the layout of the Damon chat and the status cards at 1000 to about 1400 px (dsh's panel "Ortam / Alt ajanlar" shows at the top right, the cards go under it). The task rule says: stop and report options in Turkish before this change.
+- Step 10 (red on all versions run: 0.3.0-rc.1, 0.2.3-alpha.4, alpha.2, 0.2.2-rc.5): an intentional Composer Plus change, not dsh.
+  - Commit 3c8f14fa (2026-12-10, "Kararlar otomatik açılışı ortalı modal (blur backdrop) olsun"): the auto-open is a centered modal. The demo's DEMO-DECISIONS open it by itself before the click of step 10, so the modal takes the click. Step 11 still expected the old peek (not modal, focus in the message box). The unit test was updated in that commit; the browser test was not.
+  - Test updated (expectation only): step 10 first waits for the auto-open modal, closes it with Esc (the focus goes to the Kararlar button, it does not open again), then clicks. Step 11 checks a modal with a blurred backdrop and the focus in it.
+  - Real user: Esc, × and a backdrop click close it (`modalEvents`, `backdropClose`); it opens once per new decision only.
+- Step 10, new finding after the test change (all versions): when the dialog opens with `showModal()`, the focus is on the `‹` button (`data-dc-nav`), not on the question (`data-dc-focus`). The focus effect in `DecisionDialog` skips the move while a nav button has the focus. Before 3c8f14fa, the peek→modal switch focused the question. This is a Kararlar dialog behavior: same stop rule.
+
+## Checks
+- Base f7e7bcb1, browser test: alpha.4 red at 9a; alpha.2 and rc.5 red at 10; 0.3.0-rc.1 red at 9a.
+- With the test change and the test-only page style: 0.3.0-rc.1 and alpha.4 pass 1 to 9, then red at 10 (focus on `‹`); rc.5 passes 9a, red at 10 (focus on `‹`).
+
+## Not verified
+- That Chrome 159 alone did not change the dialog focus: inferred from the code path (3c8f14fa removed the explicit focus of the switch), not tested on an older Chrome.
+- 0.2.3-alpha.3, 0.2.0-rc.2, 0.2.1-rc.2: not run yet.
+
+## Last checkpoint
+- 2026-12-14: causes found; test expectation for the auto-open modal changed (uncommitted until the checkpoint commit). No client.js change. Stopped: both remaining fixes change the Damon chat/status cards layout or the Kararlar dialog focus; options reported to Furkan in Turkish. Open: Furkan's choice, then the fix, tests, review, merge.
+
 # Alt ajanlar panel with the reply cards (branch fix/subagents-panel-card-visibility, base main 8a6d71f4, main 77348f5c merged in, 2026-12-14)
 
 Furkan's approval (2026-12-14, not live): the Alt ajanlar panel opens in the card view too; headless screenshot, tests, a separate review, then local main. Tether gets only a difference note. No push, no live copy.
