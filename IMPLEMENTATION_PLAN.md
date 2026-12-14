@@ -71,14 +71,22 @@ Approval (exact text, typed by Furkan in the Assistant chat): "Onaylıyorum (can
 - With the test change and the test-only page style: 0.3.0-rc.1 and alpha.4 pass 1 to 9, then red at 10 (focus on `‹`); rc.5 passes 9a, red at 10 (focus on `‹`).
 - With the fix: `node test/decision-dialog.test.mjs`, `node test/assistant-todos-client.test.mjs` pass; browser test PASS on 0.3.0-rc.1 and 0.2.3-alpha.4 (all steps, 9a docked at 1360) and on 0.2.2-rc.5 (all steps, 9a: no dsh panel, the old place).
 - Run the browser test on one dsh at a time: two runs at once both take port 3300, and the second demo dsh does not start (EADDRINUSE).
+- Second chat (approval token 2026-12-14-cp-tiktok-2, not live), browser test on the fix commit c7289b1e, one dsh at a time (port 3300), all steps PASS: 0.3.0-rc.2 (9a docked at 1360 px), the desktop app's asar 0.3.0-rc.1 (run under `ELECTRON_RUN_AS_NODE=1` with the app binary; 9a docked), 0.2.3-alpha.3 (9a docked), 0.2.3-alpha.2 (9a docked), 0.2.2-rc.3, 0.2.2-rc.1, 0.2.1-rc.2, 0.2.0-rc.2 (these four: no dsh Session panel, 9a at the old place, 1b skipped). Each of the eight versions is on this Mac; none was downloaded.
+- `npm test` 194/194 and `git diff --check` clean on c7289b1e, after the round 1 P4 fixes (bad9e26e), and on the merge of main 7a34d4a0 (0d35990b). Browser test on 0.3.0-rc.1 PASS after the P4 fixes and again on the merge.
+
+## Review
+- Round 1 (separate subagent, review-guard, on `git diff main...HEAD` at c7289b1e): no P0/P1/P2. Four P4, fixed in bad9e26e without a new round: the client.js comment now says dsh 0.2.3-alpha.1+ publishes the inset and only the alpha.4 dock probe uses 100cqw (checked: `--dsh-chat-end-inset` in alpha.1 and alpha.3 sources, `100cqw` in the probe only from alpha.4); step 10 drops a repeated `until(... DECISIONS[2][0])` under the double-click comment; tether/FEATURES.md: the 1360 px docking note moved to the assistantTodos row with its conditions, the Kararlar row names the notes title or end line when no decision waits; the old-dsh runs (0.2.0-rc.2, 0.2.1-rc.2, AGENTS.md rule 5) are done (see Checks).
+- Merge of main: local main moved from 3d26490f to 7a34d4a0 (e9c3e963, 7a34d4a0: Research line web fallback). `git merge --no-edit main` had one conflict, the top of this file (both sides added a section); resolved by hand, both sections kept unchanged (checked with diff against each side).
 
 ## Not verified
 - That Chrome 159 alone did not change the dialog focus: inferred from the code path (3c8f14fa removed the explicit focus of the switch), not tested on an older Chrome.
-- 0.2.3-alpha.3, 0.2.0-rc.2, 0.2.1-rc.2: not run yet.
+- Review round 1 inference: when the user unpins dsh's panel at 1360 px, dsh reserves no room, the padding is 332px again and dsh's toggle opens the overlay (the same as before this change); not run.
+- Review round 1 inference: SHOT=1 (1280x800) gives the same assistantTodos.webp, because dsh has no room to dock there; not measured (SHOT=1 was not run).
 
 ## Last checkpoint
 - 2026-12-14 (earlier): causes found, options reported; Furkan chose option A for both (see Decision).
 - 2026-12-14 (now, commit 15b1ed4e and this plan commit; the chat stopped at about 150 tool calls): fix and test changes done (see Fix). Last passing: browser test on 0.3.0-rc.1, 0.2.3-alpha.4, 0.2.2-rc.5 (`PLAYWRIGHT=… node test/browser-card-stack.mjs <bin>`, one at a time). Screenshots: `~/Library/Caches/cp-kirmizi-testler/shots-final/` (0.3.0-rc.1: side-1360, side-1440, side-1920, side-cards-1360, top-1360, top-900, kararlar-1360, kararlar-1920, and the DECIDE_SHOTS 0 to 7). Open steps: browser test on 0.3.0-rc.2, the desktop asar 0.3.0-rc.1, 0.2.3-alpha.3, alpha.2, 0.2.2-rc.3, rc.1, 0.2.1-rc.2, 0.2.0-rc.2; `npm test`; review-guard rounds (more than 3 files: repeat until no P0/P1/P2, then fix P3/P4); the release gate (main version 1.42.0); merge; live-copy-check; cleanup of `~/Library/Caches/cp-kirmizi-testler/tmp` (own test homes only, keep the PNGs); Turkish report.
+- 2026-12-14 (second chat, this plan commit): all eight remaining dsh versions PASS; review round 1 clean (no P0-P2), its P4 fixed; main 7a34d4a0 merged into the branch (0d35990b). Last passing: `npm test` 194/194 and `TMPDIR=~/Library/Caches/cp-kirmizi-testler/tmp PLAYWRIGHT=<Mergen>/node_modules/playwright node test/browser-card-stack.mjs <0.3.0-rc.1 bin>` PASS on the merge. Next: fast-forward local main to this branch, `node scripts/live-copy-check.mjs` (no live copy), delete own test homes in `~/Library/Caches/cp-kirmizi-testler/tmp`.
 
 # Assistant Research line: web fallback (branch feat/research-prompt-web-fallback, base main 3d26490f, 2026-12-14)
 
