@@ -3052,7 +3052,13 @@
     "assistantNotify.chat.failed": "報告設定を変更できませんでした: {error}",
     "assistantNotify.projects": "Damon へ報告しないプロジェクト",
     "assistantNotify.projectsHint": "以下のプロジェクトのチャットは Damon へニュースを送りません（チャットごとのスイッチがさらに適用されます）。",
-    "assistantNotify.projectFailed": "プロジェクト設定を変更できませんでした: {error}"
+    "assistantNotify.projectFailed": "プロジェクト設定を変更できませんでした: {error}",
+    "assistantNotify.chat.projectOff": "Damon へ報告しないプロジェクト",
+    "assistantNotify.chat.projectOffHint": "このプロジェクトは Damon に対してオフです。サイドバーのプロジェクト行か設定のプロジェクト一覧からオンにしてください。",
+    "assistantNotify.project.on": "Damon へ報告中",
+    "assistantNotify.project.off": "Damon へ報告しない",
+    "assistantNotify.project.onHint": "このプロジェクトのチャットは Damon へ報告します。クリックするとプロジェクト全体をオフにします。",
+    "assistantNotify.project.offHint": "このプロジェクトのチャットは Damon へ報告しません。クリックするとプロジェクト全体をオンにします。"
   },
   "common": {
     "ok": "OK",

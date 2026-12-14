@@ -3052,7 +3052,13 @@
     "assistantNotify.chat.failed": "No se pudo cambiar el aviso: {error}",
     "assistantNotify.projects": "Proyectos que no informan a Damon",
     "assistantNotify.projectsHint": "Los chats de un proyecto de abajo nunca envían noticias a Damon (el interruptor por chat se aplica además).",
-    "assistantNotify.projectFailed": "No se pudo cambiar el ajuste del proyecto: {error}"
+    "assistantNotify.projectFailed": "No se pudo cambiar el ajuste del proyecto: {error}",
+    "assistantNotify.chat.projectOff": "Proyecto sin informar a Damon",
+    "assistantNotify.chat.projectOffHint": "Este proyecto está desactivado para Damon. Actívalo desde su fila en la barra lateral o desde la lista de proyectos en Ajustes.",
+    "assistantNotify.project.on": "Informa a Damon",
+    "assistantNotify.project.off": "No informa a Damon",
+    "assistantNotify.project.onHint": "Los chats de este proyecto informan a Damon. Haz clic para desactivar todo el proyecto.",
+    "assistantNotify.project.offHint": "Los chats de este proyecto no informan a Damon. Haz clic para activar todo el proyecto."
   },
   "common": {
     "ok": "Aceptar",

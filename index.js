@@ -14062,7 +14062,8 @@ export function installAssistantBot(ctx, home, assistant, { dir = join(home, 'st
   /** Keep the delegated task and automation items for a retry after the gap (a newer item of the same chat wins); log a new
    * failure once. */
   const hold = (items, why) => {
-    for (const n of items) if ((n.task || n.automation) && !pending.has(n.id)) pending.set(n.id, n);
+    // A chat or project switched off while its item was in flight is no retry: add() is not the only writer of pending.
+    for (const n of items) if ((n.task || n.automation) && !pending.has(n.id) && !notifyOffFor(live(n.id))) pending.set(n.id, n);
     if (items.some((n) => !logged.has(n))) log(`news not delivered: ${why}${items.some((n) => n.task || n.automation) ? ' (a delegated task or automation is tried again after each gap)' : ''}`);
     for (const n of items) logged.add(n);
     if (pending.size > 0) schedule(timing.gap);
@@ -14283,7 +14284,8 @@ export function installAssistantBot(ctx, home, assistant, { dir = join(home, 'st
           await setNotifyOff('off', root, body.off ? Date.now() : undefined);
           if (body.off) { pending.delete(root); pending.delete(body.sessionId); }
           const cwd = notifyProjectKeyOf({ id: root, header: live(root)?.session?.header });
-          return json({ on: notifyOn, notify: notifyOn, sessionId: body.sessionId, off: notifyOffChats.has(root) || (cwd !== undefined && notifyOffProjects.has(cwd)) });
+          const chatOff = notifyOffChats.has(root); const projectOff = cwd !== undefined && notifyOffProjects.has(cwd);
+          return json({ on: notifyOn, notify: notifyOn, sessionId: body.sessionId, off: chatOff || projectOff, chatOff, projectOff });
         }
         if (keys === 'off,project' && isText(body.project, 4096) && isAbsolute(body.project) && typeof body.off === 'boolean') {
           const p = body.project.replace(/(.)[\\/]+$/, '$1');

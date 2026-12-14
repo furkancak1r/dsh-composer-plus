@@ -3052,7 +3052,13 @@
     "assistantNotify.chat.failed": "Impossible de changer le signalement : {error}",
     "assistantNotify.projects": "Projets qui ne signalent pas à Damon",
     "assistantNotify.projectsHint": "Les discussions d’un projet ci-dessous n’envoient jamais de nouvelles à Damon (l’interrupteur par discussion s’applique en plus).",
-    "assistantNotify.projectFailed": "Impossible de changer le réglage du projet : {error}"
+    "assistantNotify.projectFailed": "Impossible de changer le réglage du projet : {error}",
+    "assistantNotify.chat.projectOff": "Projet sans signalement à Damon",
+    "assistantNotify.chat.projectOffHint": "Ce projet est désactivé pour Damon. Réactivez-le depuis sa ligne dans la barre latérale ou depuis la liste des projets dans les réglages.",
+    "assistantNotify.project.on": "Signale à Damon",
+    "assistantNotify.project.off": "Ne signale pas à Damon",
+    "assistantNotify.project.onHint": "Les discussions de ce projet signalent à Damon. Cliquez pour désactiver tout le projet.",
+    "assistantNotify.project.offHint": "Les discussions de ce projet ne signalent pas à Damon. Cliquez pour activer tout le projet."
   },
   "common": {
     "ok": "OK",

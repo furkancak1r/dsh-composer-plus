@@ -3052,7 +3052,13 @@
     "assistantNotify.chat.failed": "Tidak dapat mengubah pelaporan: {error}",
     "assistantNotify.projects": "Proyek yang tidak melaporkan ke Damon",
     "assistantNotify.projectsHint": "Obrolan dalam proyek di bawah tidak pernah mengirim berita ke Damon (saklar per obrolan tetap berlaku di atasnya).",
-    "assistantNotify.projectFailed": "Tidak dapat mengubah pengaturan proyek: {error}"
+    "assistantNotify.projectFailed": "Tidak dapat mengubah pengaturan proyek: {error}",
+    "assistantNotify.chat.projectOff": "Proyek tidak melaporkan ke Damon",
+    "assistantNotify.chat.projectOffHint": "Proyek ini dimatikan untuk Damon. Nyalakan dari barisnya di bilah samping atau dari daftar proyek di Pengaturan.",
+    "assistantNotify.project.on": "Melaporkan ke Damon",
+    "assistantNotify.project.off": "Tidak melaporkan ke Damon",
+    "assistantNotify.project.onHint": "Obrolan proyek ini melapor ke Damon. Klik untuk mematikan seluruh proyek.",
+    "assistantNotify.project.offHint": "Obrolan proyek ini tidak melapor ke Damon. Klik untuk menyalakan seluruh proyek."
   },
   "common": {
     "ok": "OK",

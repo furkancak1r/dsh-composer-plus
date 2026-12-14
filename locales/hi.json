@@ -3052,7 +3052,13 @@
     "assistantNotify.chat.failed": "रिपोर्टिंग बदली नहीं जा सकी: {error}",
     "assistantNotify.projects": "वे प्रोजेक्ट जो Damon को रिपोर्ट नहीं करते",
     "assistantNotify.projectsHint": "नीचे किसी प्रोजेक्ट की चैट Damon को कभी समाचार नहीं भेजती (प्रति-चैट स्विच इसके ऊपर भी लागू होता है)।",
-    "assistantNotify.projectFailed": "प्रोजेक्ट सेटिंग बदली नहीं जा सकी: {error}"
+    "assistantNotify.projectFailed": "प्रोजेक्ट सेटिंग बदली नहीं जा सकी: {error}",
+    "assistantNotify.chat.projectOff": "प्रोजेक्ट Damon को रिपोर्ट नहीं कर रहा",
+    "assistantNotify.chat.projectOffHint": "यह प्रोजेक्ट Damon के लिए बंद है। इसे साइडबार में इसकी पंक्ति से या सेटिंग्स में प्रोजेक्ट सूची से चालू करें।",
+    "assistantNotify.project.on": "Damon को रिपोर्ट कर रहा है",
+    "assistantNotify.project.off": "Damon को रिपोर्ट नहीं कर रहा",
+    "assistantNotify.project.onHint": "इस प्रोजेक्ट की चैट Damon को रिपोर्ट करती हैं। पूरा प्रोजेक्ट बंद करने के लिए क्लिक करें।",
+    "assistantNotify.project.offHint": "इस प्रोजेक्ट की चैट Damon को रिपोर्ट नहीं करतीं। पूरा प्रोजेक्ट चालू करने के लिए क्लिक करें।"
   },
   "common": {
     "ok": "ठीक है",
