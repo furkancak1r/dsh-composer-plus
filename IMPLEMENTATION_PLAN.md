@@ -11332,3 +11332,35 @@ and changes an approval check: expect the second form.
   origin/main (9e4bb6f0 at the last check), tests, delete the scratch files (.review5-*, .review1x-*, .lead1x-*, .cp-*,
   test/.lead1x-*, test/.cp-*, test/.review5-*), merge into main with --no-ff, push, CI. The branch and its worktree
   stay. Live copy, release, npm and DSH restart: not in this branch's work.
+
+# Damon project exclusion in the UI (2026-12-14, owner: "Not Damon" project must not report to Damon)
+
+## Objective
+The owner made the project `Not Damon` to keep its chats away from Damon. The per-chat/per-project news opt-out exists in the Host (`assistant-notify-chats.json`) but the UI shows no distinction on the project and the Settings list is buried under Assistant news. Make the project exclusion visible and reachable where the project is.
+
+## Invariants
+- The exclusion still only stops Assistant news; it never hides a chat from Damon's tools or changes memory.
+- One writer per state: a second project toggle while one runs is refused; the saved choice wins on failure.
+- Assistant news off still removes every listener, DOM host and style (the feature switch).
+- Tether stays DeepSeek-only; no new mobile app or gateway port.
+- `npm test`, `npm run build:locales`, `npm run build:readme` stay green; the docs table and 13 languages stay consistent.
+
+## Stages
+1. Host: the per-chat POST answer also returns `chatOff` and `projectOff` (the GET already does).
+2. Client store: `createMemoryChats` keeps `chatOff`/`projectOff`; a shared `createNotifyProjects` store (load, one toggle at a time, merge) serves both the Settings list and the sidebar markers.
+3. UI: the chat header chip names a project-level exclusion and does not pretend that a chat toggle changes it; the Settings project list renders without the Tell me about menu; each sidebar project row gets a Damon marker that toggles the project.
+4. Texts: en/zh in client.js and the 11 locales/*.json packs, then `npm run build:locales`.
+5. Docs: features.json `how` (13 languages), `llms`, the route answer, then `npm run build:readme`.
+6. Tests: Host answer fields and enforcement; client Settings list without the scope menu, project POST, chip label; a real-app browser check of the row marker and the Settings toggle; the assistantNotify screenshot.
+7. Live copy: whole files of one commit, `node scripts/live-copy-check.mjs`; no dsh restart.
+
+## Checkpoints
+- Stage 1-3: `node test/assistant-bot.test.mjs`, `node test/assistant-bot-client.test.mjs`.
+- Stage 4-5: `npm run build:locales`, `npm run build:readme`, `npm test`.
+- Stage 6: `PLAYWRIGHT=... node test/browser-assistant.mjs <dsh bin>` (SHOT=1 for assistantNotify only); `git status --short assets/features`.
+- Stage 7: `node scripts/live-copy-check.mjs` prints the new commit.
+
+## Risks
+- dsh has no project-row slot: the marker portals into `data-row-key="workspace:<id>"`; if dsh changes that markup the marker stops (a documented shortcut, like Project status).
+- A project marker on every row could be noise; the on state is one dot and the off state is the named pill.
+- The Settings row is long; the project list must stay above the fold of that row or be clearly grouped.

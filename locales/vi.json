@@ -3052,7 +3052,13 @@
     "assistantNotify.chat.failed": "Không thể thay đổi việc báo cáo: {error}",
     "assistantNotify.projects": "Các dự án không báo cáo cho Damon",
     "assistantNotify.projectsHint": "Các cuộc trò chuyện trong một dự án bên dưới không bao giờ gửi tin tức cho Damon (công tắc theo cuộc trò chuyện vẫn áp dụng thêm).",
-    "assistantNotify.projectFailed": "Không thể thay đổi cài đặt dự án: {error}"
+    "assistantNotify.projectFailed": "Không thể thay đổi cài đặt dự án: {error}",
+    "assistantNotify.chat.projectOff": "Dự án không báo cáo cho Damon",
+    "assistantNotify.chat.projectOffHint": "Dự án này đã tắt với Damon. Bật lại từ hàng của nó trong thanh bên hoặc từ danh sách dự án trong Cài đặt.",
+    "assistantNotify.project.on": "Đang báo cáo cho Damon",
+    "assistantNotify.project.off": "Không báo cáo cho Damon",
+    "assistantNotify.project.onHint": "Các cuộc trò chuyện của dự án này báo cáo cho Damon. Nhấp để tắt cả dự án.",
+    "assistantNotify.project.offHint": "Các cuộc trò chuyện của dự án này không báo cáo cho Damon. Nhấp để bật cả dự án."
   },
   "common": {
     "ok": "OK",

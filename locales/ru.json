@@ -3052,7 +3052,13 @@
     "assistantNotify.chat.failed": "Не удалось изменить отправку: {error}",
     "assistantNotify.projects": "Проекты, не сообщающие Damon",
     "assistantNotify.projectsHint": "Чаты проекта ниже никогда не отправляют Damon новостей (переключатель по чату действует поверх).",
-    "assistantNotify.projectFailed": "Не удалось изменить настройку проекта: {error}"
+    "assistantNotify.projectFailed": "Не удалось изменить настройку проекта: {error}",
+    "assistantNotify.chat.projectOff": "Проект не сообщает Damon",
+    "assistantNotify.chat.projectOffHint": "Этот проект отключён для Damon. Включите его в строке проекта на боковой панели или в списке проектов в настройках.",
+    "assistantNotify.project.on": "Сообщает Damon",
+    "assistantNotify.project.off": "Не сообщает Damon",
+    "assistantNotify.project.onHint": "Чаты этого проекта сообщают Damon. Нажмите, чтобы отключить весь проект.",
+    "assistantNotify.project.offHint": "Чаты этого проекта не сообщают Damon. Нажмите, чтобы включить весь проект."
   },
   "common": {
     "ok": "OK",

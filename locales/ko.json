@@ -3052,7 +3052,13 @@
     "assistantNotify.chat.failed": "보고 설정을 변경할 수 없음: {error}",
     "assistantNotify.projects": "Damon에게 보고하지 않는 프로젝트",
     "assistantNotify.projectsHint": "아래 프로젝트의 채팅은 Damon에게 뉴스를 보내지 않습니다(채팅별 스위치가 추가로 적용됩니다).",
-    "assistantNotify.projectFailed": "프로젝트 설정을 변경할 수 없음: {error}"
+    "assistantNotify.projectFailed": "프로젝트 설정을 변경할 수 없음: {error}",
+    "assistantNotify.chat.projectOff": "Damon에게 보고하지 않는 프로젝트",
+    "assistantNotify.chat.projectOffHint": "이 프로젝트는 Damon에 대해 꺼져 있습니다. 사이드바의 프로젝트 행이나 설정의 프로젝트 목록에서 켜세요.",
+    "assistantNotify.project.on": "Damon에게 보고 중",
+    "assistantNotify.project.off": "Damon에게 보고 안 함",
+    "assistantNotify.project.onHint": "이 프로젝트의 채팅은 Damon에게 보고합니다. 클릭하면 프로젝트 전체를 끕니다.",
+    "assistantNotify.project.offHint": "이 프로젝트의 채팅은 Damon에게 보고하지 않습니다. 클릭하면 프로젝트 전체를 켭니다."
   },
   "common": {
     "ok": "확인",

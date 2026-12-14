@@ -4787,7 +4787,13 @@
     "assistantNotify.chat.failed": "Bildirim değiştirilemedi: {error}",
     "assistantNotify.projects": "Damon’a bildirmeyen projeler",
     "assistantNotify.projectsHint": "Aşağıdaki projedeki sohbetler Damon’a hiç haber göndermez (sohbet başına anahtar üstüne eklenir).",
-    "assistantNotify.projectFailed": "Proje ayarı değiştirilemedi: {error}"
+    "assistantNotify.projectFailed": "Proje ayarı değiştirilemedi: {error}",
+    "assistantNotify.chat.projectOff": "Proje Damon’a kapalı",
+    "assistantNotify.chat.projectOffHint": "Bu proje Damon’a kapalı. Kenar çubuğundaki proje satırından ya da Ayarlar’daki proje listesinden açın.",
+    "assistantNotify.project.on": "Damon’a bildiriyor",
+    "assistantNotify.project.off": "Damon’a bildirmiyor",
+    "assistantNotify.project.onHint": "Bu projenin sohbetleri Damon’a haber veriyor. Tüm projeyi kapatmak için tıklayın.",
+    "assistantNotify.project.offHint": "Bu projenin sohbetleri Damon’a haber vermiyor. Tüm projeyi açmak için tıklayın."
   },
   "directory-browser": {
     "browser.title": "Çalışma alanı klasörünü seçin",
