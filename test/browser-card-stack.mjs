@@ -175,7 +175,7 @@ try {
           const p = document.getElementById(`dsh-session-panel-${id}`); const b = p?.getBoundingClientRect();
           const over = (r) => b !== undefined && r.width > 0 && r.height > 0 && b.left < r.right && b.right > r.left && b.top < r.bottom && b.bottom > r.top;
           const hit = p === null ? null : document.elementFromPoint(b.left + b.width / 2, b.top + Math.min(b.height / 2, 16));
-          return { cards: body.getAttribute('data-composer-plus-replies'), chat: getComputedStyle(body.querySelector('[data-chat-flow]')).visibility,
+          return { cards: body.getAttribute('data-composer-plus-replies'), chat: ((f) => f === null ? null : getComputedStyle(f).visibility)(body.querySelector('[data-chat-flow]')),
             expanded: document.getElementById(`dsh-session-panel-toggle-${id}`).getAttribute('aria-expanded'),
             panel: p === null ? null : { mode: p.dataset.sessionPanel, visibility: getComputedStyle(p).visibility, shown: b.width > 0 && b.height > 0,
               inView: b.left >= 0 && b.top >= 0 && b.right <= innerWidth && b.bottom <= innerHeight, takes: hit !== null && p.contains(hit),
