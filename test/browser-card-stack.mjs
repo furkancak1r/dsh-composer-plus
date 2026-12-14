@@ -162,6 +162,59 @@ try {
       const decide = stack.locator('button.cp-dc-open');
       assert.equal(await decide.getAttribute('aria-label'), 'Kararlar: 0 karar ve 2 not bekliyor. Karar kartlarını aç', 'the Kararlar button counts your notes');
       note('1: the stack at the right of the chat (the default), the count bar, the order (Bugün bitti folded, the Kararlar button last)');
+      // 1b. dsh 0.2.3+'s Session panel while the reply cards cover the chat (Furkan, 2026-12-14: "düzelt"; its header toggle
+      // shows "Alt ajanlar" while subagents run). Before the fix the cards' rule hid the panel with dsh's whole aside layer:
+      // a click set aria-expanded but showed nothing. One click opens it (visible, a box, in view, takes clicks) and it stays
+      // so for 2 s; a second click closes it and it stays closed; the chat behind the cards stays hidden. Docked (1920 px):
+      // no card under dsh's panel or the stack. PANEL_SHOT=<file.png> writes the page with the open panel.
+      const dshToggle = page.locator(`#dsh-session-panel-toggle-${sessionId}`);
+      if (await dshToggle.count() === 0) note('1b: no dsh Session panel (dsh before 0.2.3): nothing to check');
+      else {
+        const panelOf = () => page.evaluate((id) => {
+          const body = document.querySelector(`[data-conversation-session="${id}"][data-conversation-content]`);
+          const p = document.getElementById(`dsh-session-panel-${id}`); const b = p?.getBoundingClientRect();
+          const over = (r) => b !== undefined && r.width > 0 && r.height > 0 && b.left < r.right && b.right > r.left && b.top < r.bottom && b.bottom > r.top;
+          const hit = p === null ? null : document.elementFromPoint(b.left + b.width / 2, b.top + Math.min(b.height / 2, 16));
+          return { cards: body.getAttribute('data-composer-plus-replies'), chat: getComputedStyle(body.querySelector('[data-chat-flow]')).visibility,
+            expanded: document.getElementById(`dsh-session-panel-toggle-${id}`).getAttribute('aria-expanded'),
+            panel: p === null ? null : { mode: p.dataset.sessionPanel, visibility: getComputedStyle(p).visibility, shown: b.width > 0 && b.height > 0,
+              inView: b.left >= 0 && b.top >= 0 && b.right <= innerWidth && b.bottom <= innerHeight, takes: hit !== null && p.contains(hit),
+              overCard: [...document.querySelectorAll('[data-composer-plus-reply-feed] article.cp-rc')].some((c) => over(c.getBoundingClientRect())) } };
+        }, sessionId);
+        const stableFor2s = async (what) => {
+          const first = JSON.stringify(await panelOf());
+          for (let n = 0; n < 10; n++) { await pause(200); assert.equal(JSON.stringify(await panelOf()), first, `${what}: the same for 2 s`); }
+          return JSON.parse(first);
+        };
+        await stack.locator('[data-composer-plus-chat-toggle="hide"]').click();
+        await until(async () => (await panelOf()).cards === 'hidden', 'the reply cards cover the chat');
+        await pause(500);
+        assert.equal((await panelOf()).panel, null, 'at 1280 px dsh has no room to dock its panel: closed');
+        await dshToggle.click();
+        await until(async () => (await panelOf()).panel?.visibility === 'visible', `one click shows dsh's panel (${JSON.stringify(await panelOf())})`, 5000);
+        await pause(400); // dsh's 160 ms entrance
+        const opened = await stableFor2s('open');
+        assert.deepEqual(opened, { cards: 'hidden', chat: 'hidden', expanded: 'true', panel: { mode: 'overlay', visibility: 'visible', shown: true, inView: true, takes: true, overCard: opened.panel.overCard } },
+          'one click: the panel shows over the cards, in view, takes clicks; the chat stays hidden');
+        if (process.env.PANEL_SHOT) { await page.mouse.move(5, 5); await page.screenshot({ path: process.env.PANEL_SHOT }); note(`PANEL_SHOT: ${process.env.PANEL_SHOT}`); }
+        await dshToggle.click();
+        await until(async () => (await panelOf()).panel === null, 'a second click closes it', 5000);
+        assert.deepEqual(await stableFor2s('closed'), { cards: 'hidden', chat: 'hidden', expanded: 'false', panel: null }, 'closed, and it stays closed');
+        // Room to dock (dsh's own default, no click): visible beside the cards, no card under dsh's panel or the stack.
+        await page.setViewportSize({ width: 1920, height: 900 });
+        await until(async () => (await panelOf()).panel?.mode === 'docked', 'dsh docks its panel at 1920 px', 5000);
+        await pause(400);
+        const docked = await stableFor2s('docked');
+        assert.deepEqual(docked.panel, { mode: 'docked', visibility: 'visible', shown: true, inView: true, takes: true, overCard: false }, 'docked: visible, over no card');
+        assert.deepEqual((await panelPlace(page, sessionId)).faults, [], 'docked: the stack under dsh\'s panel');
+        assert.equal(await stack.evaluate((el) => [...document.querySelectorAll('[data-composer-plus-reply-feed] article.cp-rc')].some((c) => {
+          const a = el.getBoundingClientRect(); const r = c.getBoundingClientRect(); return r.height > 0 && a.left < r.right && a.right > r.left && a.top < r.bottom && a.bottom > r.top;
+        })), false, 'docked: no card under the stack');
+        await page.setViewportSize({ width: 1280, height: 900 });
+        await stack.locator('[data-composer-plus-chat-toggle="show"]').click();
+        await until(async () => (await panelOf()).cards === null, 'the chat shows again');
+        note('1b: with the reply cards, one click shows dsh\'s Session panel (in view, takes clicks, 2 s the same), a second click closes it; docked at 1920 px over no card; the chat stays hidden');
+      }
       // 2. The Onay card: the whole sentence and one Onayla; none under the reply; the sentence in the reply as gray text.
       const onay = stack.locator('[data-card="onay"][role="region"]');
       await until(async () => (await onay.innerText()).includes(APPROVAL), 'the whole sentence in the Onay card');
