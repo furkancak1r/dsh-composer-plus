@@ -80,6 +80,53 @@ Approval (exact text, typed by Furkan in the Assistant chat): "Onaylıyorum (can
 - 2026-12-14 (earlier): causes found, options reported; Furkan chose option A for both (see Decision).
 - 2026-12-14 (now, commit 15b1ed4e and this plan commit; the chat stopped at about 150 tool calls): fix and test changes done (see Fix). Last passing: browser test on 0.3.0-rc.1, 0.2.3-alpha.4, 0.2.2-rc.5 (`PLAYWRIGHT=… node test/browser-card-stack.mjs <bin>`, one at a time). Screenshots: `~/Library/Caches/cp-kirmizi-testler/shots-final/` (0.3.0-rc.1: side-1360, side-1440, side-1920, side-cards-1360, top-1360, top-900, kararlar-1360, kararlar-1920, and the DECIDE_SHOTS 0 to 7). Open steps: browser test on 0.3.0-rc.2, the desktop asar 0.3.0-rc.1, 0.2.3-alpha.3, alpha.2, 0.2.2-rc.3, rc.1, 0.2.1-rc.2, 0.2.0-rc.2; `npm test`; review-guard rounds (more than 3 files: repeat until no P0/P1/P2, then fix P3/P4); the release gate (main version 1.42.0); merge; live-copy-check; cleanup of `~/Library/Caches/cp-kirmizi-testler/tmp` (own test homes only, keep the PNGs); Turkish report.
 
+# Assistant Research line: web fallback (branch feat/research-prompt-web-fallback, base main 3d26490f, 2026-12-14)
+
+Furkan's approval (2026-12-14, onay-jetonu 2026-12-14-hata-2, not live): the web search line of the Composer Plus helper prompt follows the same rule as the new ~/.dsh/AGENTS.md web fallback block, into local main after tests and a separate review. This chat does only that item (another agent edits ~/.dsh/AGENTS.md).
+
+## Objective
+The "- Research:" line of `ASSISTANT_SECTION` (index.js) keeps its content and adds the fallback order (web_fetch of the DuckDuckGo lite and Bing results pages, then the browser) and "Never click a captcha."
+
+## Done
+- `git log -1 --format=%H main` at start: 3d26490f3372d29f4647345267edeb0bb36f505e.
+- Grep for "Research:", "web_search", "web_fetch", "link each source" (index.js, client.js, tether/gateway, scripts, test): the research rule is only in `ASSISTANT_SECTION`. TASK_LINES, SUBAGENT_LINES and ASSISTANT_FREE_SECTION have no research rule, so no other prompt text changed. Tether has no prompt line of its own (Core.swift has only a tool label map), so tether/FEATURES.md has no change.
+- Commit e9c3e963: the new line in index.js and a test in test/assistant-bot.test.mjs (one Research line, the whole fallback part, the source rule at its end). The old line does not contain the fallback part, so the test fails on it (checked with node on the old text).
+- Review round 1 (review-guard-1, separate subagent, sonnet high): P0 0, P1 0, P2 0, P3 0, P4 2. P4 (a): llms.txt and the Assistant `llms` text in docs/features.json say "research with web_search/web_fetch, source text apart from inference, with links": incomplete, not false; not changed (the approval forbids the docs/features.json texts, and no test needs it). P4 (b): the long literal in the test is style only; no change.
+
+## Checks
+- Last passing command: `npm test` 194/194 on the change. One earlier run gave 193/194 without a failing name; the next two runs were 194/194 (known flaky suite).
+
+## Open steps
+- `git merge --no-edit main` in the branch, `npm test`, then `git -C <main folder> merge --ff-only feat/research-prompt-web-fallback` and `node scripts/live-copy-check.mjs`. No push, no live copy.
+
+## Last checkpoint
+- 2026-12-14: commit e9c3e963, review round 1 clean (no P0-P2), tests green. Next: commit this record, merge main into the branch.
+
+# Release 1.42.0 (branch chore/release-1-42-0, base main f7e7bcb1, 2026-12-14)
+
+Furkan's approval (2026-12-14, token 2026-12-14-b3): package.json, the README version notes and release-notes.json in 13 languages; after the review, main push, CI, GitHub release and npm publish; the release files go to the live copy.
+
+## Objective
+Publish dsh-composer-plus 1.42.0 with the AGENTS.md "Release" procedure.
+
+## Done
+- `git log -1 --format=%H main` was f7e7bcb1ee2717eb6211aae0ef41698d8ad06599 (as expected).
+- Commit 48def356 on the branch: package.json 1.42.0, the two `dsh-composer-plus@1.42.0` notes in each of the 13 READMEs, release-notes.json 1.42.0 (What's new: Damon news off per chat and per project, the memory Python pre-gate; Fixes: dsh's Session panel with the reply cards). Bump minor: 8a6d71f4 and 77348f5c add features.
+- Review round 1 (separate subagent, review-guard): no P0/P1/P2/P3. Its one P4 (the Turkish fix note did not say "header") is fixed.
+- `node scripts/live-copy-check.mjs` before the copy: `MATCH f7e7bcb1 … (newest main commit)`.
+
+## Checks
+- Last passing commands: `npm test` 194/194 (after the P4 fix), `TAG=v1.42.0 node scripts/release-notes.mjs`, `git diff --check`.
+
+## Open steps
+- Merge into local main; `git fetch origin` (origin/main must be 4a5d8b36); `git push origin main`; read the test CI run.
+- `gh release create v1.42.0 assets/active.txt assets/installed.txt --target <main sha> --latest --notes "$(node -p "require('./release-notes.json').notes.en")"`; read the release workflow, the npm 1.42.0 URL and releases/latest.
+- Live copy: a full backup in ~/.dsh/backups, then package.json (only `version`) and release-notes.json from the main commit; live-copy-check must print MATCH with the new main. No dsh restart.
+- Not in the approval: the awesome-dsh-plugin list PR (AGENTS.md "Release").
+
+## Last checkpoint
+- 2026-12-14: release commit 48def356 on the branch, review round 1 done, tests green. Next: commit this record, merge into local main.
+
 # Alt ajanlar panel with the reply cards (branch fix/subagents-panel-card-visibility, base main 8a6d71f4, main 77348f5c merged in, 2026-12-14)
 
 Furkan's approval (2026-12-14, not live): the Alt ajanlar panel opens in the card view too; headless screenshot, tests, a separate review, then local main. Tether gets only a difference note. No push, no live copy.
