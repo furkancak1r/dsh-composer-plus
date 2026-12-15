@@ -10,7 +10,7 @@ Tether's port `statusCards` (`tether/ios/Sources/Core.swift`) groups a task that
 - Core.swift `statusCards` still has both old rules: the `stateGroup` closure (`t.state == "waiting" ? "senden"`) and the item rule (`|| task?.state == "waiting" ? "senden"`). The doc comment above it says "then a wait" (client.js now says "then an item's wait").
 - `tether/ios/Tests/Tests.swift`: `testStatusCardsMatchTheMac` and `testStatusQueueMatchesTheMac` read the two fixtures. `npm test` runs no XCTest (`test/status-cards.test.mjs` checks client.js only), so main CI stayed green.
 - `tether/FEATURES.md`: row `assistantTodos` says the ports keep the shared tables (false on main); row "Sürüyor filter" says the grouping did not change and that the Status sheet lists running and waiting tasks.
-- The reminder branch changes Core.swift only near lines 1536-4240 and FEATURES.md near line 26: no overlap with these lines.
+- The reminder branch changes Core.swift only near lines 1536-4240 and FEATURES.md near line 29 (the `notifications` row): no overlap with these lines.
 
 ## Invariants
 - client.js, index.js, the fixtures, docs/features.json, UI.swift and Tests.swift do not change.
@@ -34,11 +34,24 @@ Tether's port `statusCards` (`tether/ios/Sources/Core.swift`) groups a task that
 `tether/ios/Sources/Core.swift`, `tether/FEATURES.md`, `IMPLEMENTATION_PLAN.md`.
 
 ## Checks
-- iOS (tether/AGENTS.md): in `tether/ios`, `xcodebuild -project DSHMobile.xcodeproj -scheme DSHMobile -destination 'platform=iOS Simulator,name=iPhone 17 Pro' test CODE_SIGNING_ALLOWED=NO`.
+- iOS (tether/AGENTS.md command): in `tether/ios`, `xcodebuild -project DSHMobile.xcodeproj -scheme DSHMobile -destination 'platform=iOS Simulator,name=iPhone 17 Pro' test CODE_SIGNING_ALLOWED=NO`. On this Mac `name=iPhone 17 Pro` finds no device (xcodebuild picks iOS 27.2, which has no iPhone 17 Pro), so the runs use `-destination 'platform=iOS Simulator,id=A5766181-4A27-457E-81C2-DFDE4A0F018F'` (iPhone 17 Pro, iOS 26.5).
 - `npm test`, `git diff --check`.
 
+## Results
+- Red on main code (before 1a7d58c7): 141 tests, 2 skipped, 10 failures, all in `testStatusCardsMatchTheMac` (the "every group" case, the three new cases) and `testStatusQueueMatchesTheMac` (`senden|t4`); `** TEST FAILED **`.
+- Fix 1a7d58c7: Core.swift `stateGroup` and the item rule, the doc comment; tether/FEATURES.md rows `assistantTodos` and "Sürüyor filter".
+- Green: 141 tests, 2 skipped, 0 failures, `** TEST SUCCEEDED **`; `npm test` 194/194; `git diff --check` clean.
+- review-guard round 1 (separate subagent, default model; the sonnet model is not configured): P0 0, P1 0, P2 0, P3 1 (stale checkpoint), P4 2 (reminder line number; FEATURES.md wording: branch name instead of a commit hash, "the XCTests call the port"). All fixed in the plan commit before the merge; FEATURES.md is text only, so the tests were not run again for it.
+- `node scripts/live-copy-check.mjs` before the merge: `MATCH 3d26490f Release 1.42.0: plan state before the merge into main (7 commits behind main)`.
+
+## Other Tether parity lists (checked, not changed)
+- The other shared tables that Tests.swift reads did not change in `3d26490f..dfe1bb9c`; their XCTests pass.
+- Swift copies equal client.js/index.js: `optionHeadings`, `optionRecommended`, `calloutKinds`, `damonPrompts` (= `DAMON_PROMPTS`).
+- No row in tether/FEATURES.md for e9c3e963 (Assistant Research line: web fallback order). It is a Host prompt line, so the phone needs no code; only the note is missing.
+- tether/AGENTS.md iOS test command uses `name=iPhone 17 Pro`, which fails on this Mac (see Checks).
+
 ## Last checkpoint
-- Phase 1: plan written. Open: phases 2-5.
+- Phases 1-4 done (plan 489ad406, fix 1a7d58c7, green tests above); review round 1 done and its P3/P4 fixed. Open: commit this plan and the FEATURES.md wording, merge into local main (`--no-ff`), `node scripts/live-copy-check.mjs` after the merge. Last passing test commands: the iOS command with the `id=` destination above, and `npm test`.
 
 # Automation chats: read tools and late-round note (branch feat/automation-chat-read-late-notice, base main 3d26490f, 2026-12-14)
 
