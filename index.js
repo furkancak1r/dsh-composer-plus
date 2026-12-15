@@ -12604,17 +12604,32 @@ export function installAssistant(ctx, home, { dir = join(home, 'storages', 'dsh-
       if (error?.code === 'ENOENT') return () => false;
       v = undefined;
     }
-    if (!plainObject(v)) throw refuse('Composer Plus cannot read which chats are hidden from scheduled tasks, so this tool shows no chat now.');
+    const unreadable = () => refuse('Composer Plus cannot read which chats are hidden from scheduled tasks, so this tool shows no chat now.');
+    if (!plainObject(v)) throw unreadable();
     const chats = new Set(plainObject(v.off) ? Object.keys(v.off) : []); const projects = new Set(plainObject(v.projects) ? Object.keys(v.projects) : []);
     const off = (path) => isText(path, 4096) && isAbsolute(path) && projects.has(path.replace(/(.)[\\/]+$/, '$1'));
     // A chat's cwd can be another form of its project's path (a symlink, /var and /private/var, a relative path): dsh
     // puts the chat in its project by realpath, so the chats of a switched-off project (the registry's path) count too.
     const inOff = new Set(workspaces().filter((w) => off(w?.path) && Array.isArray(w.sessionIds)).flatMap((w) => w.sessionIds));
     // A chat with a parent (a Branch tree copy, a fork, a side chat) is hidden when its root is: Damon news and the chip
-    // use the root too (notifyRootOf).
+    // use the root too (notifyRootOf). A chat in the chain that is not loaded (after a dsh restart) has no live header, so
+    // the walk also reads the parent from dsh's chat list (review round 3).
+    let items;
+    try { ({ items } = await ctx.sessionController.list({})); } catch { /* refused below */ }
+    if (!Array.isArray(items)) throw unreadable();
+    const listed = new Map(items.map((s) => [s?.sessionId, s]));
+    const header = (id) => get('agents')?.get?.(id)?.session?.header;
+    const rootFrom = (id, parent) => {
+      let at = id; let up = parent; const seen = new Set([id]);
+      for (;;) {
+        if (!isText(up)) up = header(at)?.parentSession ?? listed.get(at)?.parentSessionId;
+        if (!isText(up) || seen.has(up)) return at;
+        seen.add(up); at = up; up = undefined;
+      }
+    };
     return (id, cwd, parent) => {
-      const root = isText(parent) ? rootOf(parent) : id;
-      return chats.has(id) || chats.has(root) || inOff.has(id) || inOff.has(root) || off(cwd) || off(get('agents')?.get?.(root)?.session?.header?.cwd);
+      const root = rootFrom(id, parent);
+      return chats.has(id) || chats.has(root) || inOff.has(id) || inOff.has(root) || off(cwd) || off(header(root)?.cwd ?? listed.get(root)?.cwd);
     };
   };
   /** While on, the project of ~/Assistant (dsh's own project title, `setTitle`; the folder keeps its name) and the

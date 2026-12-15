@@ -72,7 +72,11 @@ Third approval: Furkan, 2026-12-15 (typed in this chat, not live, local only): "
 - Last passing test command: `node test/assistant.test.mjs` ("assistant: ok") after the round 2 fix; `npm test` result is in the commit of the round 2 fix.
 - Chat stopped here at about 150 tool calls (Damon's limit). Open steps: review round 3 (round 2 had a P2), docs decision (the `how`/`llms` sentences, see Risks: needs Furkan's approval, the 2026-12-15 approval forbids those files), ff-only into local main, `node scripts/live-copy-check.mjs`.
 - Docs (third approval): `docs/features.json` `assistant` `how` (13 languages, one added passage each after the "only this chat" sentence; button names are the `feature.assistantNotify` labels of each language pack) and `llms`; `npm run build:readme` wrote the 13 READMEs and `llms.txt` (one table line each). `npm test` 194/194.
-- Open steps: review round 3 on the full diff, ff-only into local main, `node scripts/live-copy-check.mjs`.
+- Commit 2ae54202: the docs.
+- Review round 3 (review-guard, separate subagent, default model, on `main...2ae54202` with the docs): P0 0, P1 0, P2 0, P3 1, P4 0. It confirmed the round 1 and round 2 fixes and the docs (each bold label is that language's `feature.assistantNotify`; the text agrees with the code; `build-docs --check` passes).
+  - P3 fixed: the root walk in `hiddenFor` read a parent only from a loaded chat, so a copy of a copy whose middle chat is not loaded (after a dsh restart) showed although its root is switched off. Now the walk also reads `parentSessionId` and the root's `cwd` from dsh's chat list (one `sessionController.list` per call); a failed list refuses the call (fail closed). Tests: `s-web-mid`/`s-web-deep` (middle chat not loaded), `s-cold`/`s-cold-copy` (root not loaded, its folder in a switched-off project), and a failed list.
+  - No round 4 (round 3 had no P0-P2). `node test/assistant.test.mjs` passes, `npm test` 194/194.
+- Open steps: ff-only into local main, `node scripts/live-copy-check.mjs`.
 
 # Two red steps of the card-stack browser test: 9a and 10 (branch fix/red-browser-test-steps, base main f7e7bcb1, 2026-12-14)
 
