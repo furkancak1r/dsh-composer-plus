@@ -92,11 +92,14 @@ is rc.1). Fix only proven breaks, each with a test that is red before the fix.
 - whatsNew.load() makes no network call in the tests that were run.
 
 ## Open steps
-1. docs/features.json inputHistory text and README limits: approved 2026-12-15 (token 2026-12-15-cp-bakim-belge-1), not
-   started. See "Docs phase checkpoint" below.
+1. (done) docs/features.json inputHistory text and README limits: commit 4c6ac471 (token 2026-12-15-cp-bakim-belge-2).
+   See "Docs phase result" below.
 2. (done) review-guard-2; commit with a file list.
 3. Pre-existing smoke failure at capture-screenshots.mjs:179 (also alpha.4): a separate task.
 4. Keep ~/Library/Caches/cp-dsh-030-maint (screenshots) until Damon shows them to Furkan.
+5. Not approved, for Furkan (review-guard-docs-1 P4): the FAQ "How do I get ↑/↓ message history" (README.md:373 and
+   :375 in the 12 translations) still says "Install this plugin"; es/fr "Ajustes"/"Paramètres" in the subagentRunning
+   and projectPicker rows are not the app labels (Configuración, Réglages).
 
 ## 2026-12-15 test results
 - browser-history (new form): PASS on 0.3.0-rc.1, rc.2, 0.2.3-alpha.4 (default ↑/↓ by dsh only), 0.2.2-rc.5 and 0.2.1-rc.2
@@ -148,8 +151,22 @@ the 13 READMEs say that Input history is off by default on newer dsh; tests and 
   change. Not verified.
 - Out of scope: merge, push, live copy, dsh restart, .sakana/, Tether files, network commands.
 
+## Docs phase result (2026-12-15, token 2026-12-15-cp-bakim-belge-2): commit 4c6ac471
+- Source checked first: client.js:13549 NATIVE_FEATURES.inputHistory, dshAtLeast [0,2,3] (prerelease counts),
+  isOn (stored choice wins), :13984 Settings note settings.nativeNote; dsh recallHistory: 0.2.2-rc.5 none,
+  0.2.3-alpha.1, alpha.4, 0.3.0-rc.1, rc.2 yes (keymap.ts:253-261, facade.ts:544).
+- Changed: docs/features.json (inputHistory `how` x13, `llms`), README tables and llms.txt by `npm run build:readme`
+  (it wrote only the 13 READMEs and llms.txt), one limits bullet per README by hand (before "Fit question card").
+- Expert check (expert-settings-check, read only): no blocking difference. settings.nativeNote says "turned its own
+  version off" (not "off by default", no word on the keys) and also shows after the user switches it on; it is shared
+  with questionFit and projectPicker. tether/FEATURES.md:44 inputHistory "no": no difference. Not edited.
+- review-guard-docs-1 (separate subagent, default model): P0 0, P1 0, P2 0, P3 1, P4 5. Fixed: fr "prend" → "gère",
+  en "prompts" → "messages", ja "使います" → "処理します", es/fr Settings word in the inputHistory row. Not fixed (out
+  of scope): FAQ and the two other rows (open step 5); one-line summary and shortcut row need no change.
+- `npm test` 194/194 before and after the fixes; build-docs --check, readme, readme-labels, feature-docs pass.
+
 ## Last passing test command
-`npm test` (194/194). Browser: `TMPDIR=~/Library/Caches/cp-dsh-030-maint/tmp PLAYWRIGHT=<Mergen>/node_modules/playwright
+`npm test` (194/194, on 4c6ac471). Browser: `TMPDIR=~/Library/Caches/cp-dsh-030-maint/tmp PLAYWRIGHT=<Mergen>/node_modules/playwright
 MOBILE_PORT=19490 MOBILE_ADMIN_PORT=19491 node test/browser-history.mjs <bin.js> [...]`.
 
 # Alt ajanlar panel with the reply cards (branch fix/subagents-panel-card-visibility, base main 8a6d71f4, main 77348f5c merged in, 2026-12-14)
