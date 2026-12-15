@@ -1,3 +1,100 @@
+# Damon panel tabs and chat top bar (branch feat/damon-panel-top-bar, base main 386293c5, 2026-12-15)
+
+Approval: Furkan, 2026-12-15, token `2026-12-15-cp-sekme-1`, not live, local commit only: "Onaylıyorum (canlı değil, yalnız yerel commit): Composer Plus dalında Damon paneli ve üst çubuk düzeni (sekmeler, ayar menüsü, sabit Onay kartı) yapılsın, Onay kartı görünürlüğü test dsh'de incelenip düzeltilsin; arayüz, docs/features.json ve README metinleri İngilizce, Çince, Türkçe, İspanyolca, Portekizce (Brezilya), Fransızca, Almanca, Rusça, Japonca, Korece, Endonezce, Vietnamca, Hintçe güncellensin; Tether notu, testler, ekran görüntüsü, ayrı review". The brief names the branch `feat/damon-panel-tabs-ux`; the real branch is `feat/damon-panel-top-bar`. The approval line inside the brief file is not used. Push, merge, live copy and DSH restart are out of scope.
+
+## Objective
+
+The brief (Turkish, parts A-E, 50 lines) changes the chat header switches into one dropdown, the Damon panel header into a short row with a "…" menu, the card groups into tabs, and the cards into a 2-line title with text buttons on the active card. It also finds why the Onay card did not show on Furkan's screen.
+
+## Invariants
+
+- `statusCards`, `statusQueue` and `statusParts` keep their semantics (Tether ports, fixtures `status-cards.json`, `status-queue.json`, `status-panel.json`). Tabs are presentation only.
+- The canvas view keeps working (same card elements, its own bar with the icon buttons).
+- dsh's own Alt ajanlar button, git info and the Sohbet / İşlem akışı tabs do not change.
+- Each feature switch (memoryPerChat, advisor, assistantNotify, memorySuggest, assistantTodos) removes all that it added (AGENTS rule 1).
+- No tether/ code change. No new dependency.
+
+## Acceptance checklist (brief A-E; [x] only with evidence)
+
+A. Chat top bar
+- [ ] A1 One dropdown button holds Hafıza, Danışman, Damon'a bildir: a dot and a short name per item (filled = on, hollow = off); `menuitemcheckbox`, `aria-checked` and text; each item has its onHint/offHint text; projectOff is read-only with the reason; a feature switched off removes its item; no item on: no button; none in a subagent chat.
+- [ ] A2 No Damon'a bildir item in the Damon chat (Host index.js ~14136 `watched … session.id !== assistant.id()`).
+- [ ] A3 Hafızaya öner: a thin separator, a real button look with an icon, the same label.
+
+B. Panel header
+- [ ] B4 No count row; counts in the tabs; today's date in the header tooltip.
+- [ ] B5 Header: Durum fold button, list time with Refresh, written Özet getir, "…" menu (Projeler, Tuvali aç, Sohbeti gizle/göster, place, Yeni Damon sohbeti, faint Sanal hafıza row) with today's conditions; keyboard opens, Esc closes, focus returns (existing `more()`).
+- [ ] B6 Onay card fixed under the header; sentence at most 3 lines with Tam metin / Kısalt; Onayla primary. Cause of the hidden card found in an isolated test DSH; a bug gets a red-then-green test.
+
+C. Tabs
+- [ ] C7 One `role=tablist` (left/right arrows): Sorun N (only N>0), Senden N, Sürüyor N, Bitti N, Notlar N; opens on the first tab with cards; the user's choice lasts until page reload; Senden counts the choice card; Sürüyor line "N çalışıyor · sırada M" with the chips; Bitti count with an unread dot, leaving Bitti marks seen; Notlar = Kararlar button (badge or one note-count text) and Yeni öneri getir; empty tab text; J/K, A, R, S, 1-9 as today, J/K selects the tab of the active item.
+
+D. Cards
+- [ ] D8 Title at most 2 lines (full text in tooltip and for screen readers), duration at the right, a short trailing parenthesis becomes a tag (one regex, unit test).
+- [ ] D9 Senden card: "Senden:" in the warn color plus `item.waiting.reason`, WCAG AA in light, dark, Codex dark.
+- [ ] D10 Text buttons only on the active card: Yanıtla / Yaptım, Sohbeti aç with a task, "…" (Mesaj kutusuna yaz, Sonra, Kaldır last and danger); no ×; one click makes a Senden card active and does not open the chat; Sorun / Sürüyor / Bitti clicks as today.
+- [ ] D11 Side: height grows with the content up to the composer top; header, Onay card and tabs fixed, only the tab content scrolls; 300px; chat padding rule kept; the top place works.
+
+E. Texts, docs, Tether, tests
+- [ ] E1 en/zh in client.js and 11 locales, `npm run build:locales`.
+- [ ] E2 docs/features.json `how` (13 languages) for assistantTodos, memoryPerChat, advisor, assistantNotify, memorySuggest; `npm run build:readme`; README limits/FAQ by hand where they name the count row, group headers or ×.
+- [ ] E3 Screenshots: SHOT=1 only for the changed features; `git status --short assets/features` lists only those.
+- [ ] E4 tether/FEATURES.md: "telefonda değişiklik gerekmiyor" with the reason in the related rows.
+- [ ] E5 Old Furkan decision comments (2026-11-23 icons, 2026-11-24 Kararlar button, 2026-11-26 chat icon) say "Furkan, 2026-12-15: sağ panel UX önerisi".
+- [ ] E6 Tests updated without weakening; new unit tests: paren tag, first tab, no notify item in the Damon chat, Bitti unread dot, menu keyboard.
+- [ ] E7 `npm test` green; changed browser tests green headless; isolated DSH check on 0.2.0-rc.2 and 0.2.1-rc.2 (and 0.3.0-rc.2).
+- [ ] E8 Separate review (review-guard, default model) until no P1/P2; then P3/P4 fixes, tests, commit.
+
+## Depth answers
+
+- Narrow width (300px): header row wraps (time ellipsis first); tab names are short (Sorun, Senden, Sürüyor, Bitti, Notlar), the tab list scrolls sideways when a language is longer; card buttons go on their own row under the text; a long title is clamped to 2 lines.
+- Keyboard: tablist with roving tabindex and arrows; header "…" is dsh's Menu (arrows, Esc, focus return); the switches dropdown is our own `role=menu` (dsh's Menu draws only `role=menuitem` rows): arrows, Home/End, Esc returns focus, Tab and an outside press close it.
+- Empty tabs: `cards.filterEmpty`.
+- Sources: client.js StatusPanel (5640-6323), TODOS_CSS (3913-4014), MemoryChatToggle (12279), slots (17123-17149, 17609-17653), dsh 0.3.0-rc.2 `dsh-client-ui-primitives/src/client/Menu.tsx` (read).
+- Proof: unit tests with the real client.js and fake React, browser tests headless (`chromiumSandbox: true`), 300px screenshots in `~/Library/Caches/cp-panel-sekmeler/shots/`.
+
+## Decisions
+
+- Header switches: each feature keeps its own slot entry (`memory-chat`, `advisor-chat`, `assistant-notify-chat`; toggles test unchanged) and adds itself to one shared registry. The entry with the lowest order draws the dropdown with every registered item; the others draw nothing. The notify item is skipped when `sessionId === assistantStatus.getSnapshot()`. The New chat chip (`memory-chat-chip`) stays as it is.
+- Short names: new keys `memoryPerChat.short`, `advisor.chat.short`, `assistantNotify.chat.short`. Menu row label: the existing `.label`; its description: the existing hint.
+- Panel "…" menu: `more()` with `primitives.Menu`; the Sanal hafıza row is a disabled item (faint, skipped by the arrow keys; dsh's `label` entry type is not in every dsh). The place item is left out below 1000px (the side place does not exist there).
+- Tabs: `cards.sorun`, `cards.senden`, `cards.suruyor`, new `cards.doneTab` and `cards.notesTab`. Sürüyor count = all its cards (running and queued); its chips read "N running" (new `cards.running`) and `cards.queued`. The tab choice is kept per chat in a module Map (page life). The tab list stays visible while the panel is folded (the counts left the header); a tab click opens the panel.
+- Card buttons: a Senden card (a queue entry) shows its buttons only while active; a click makes it active, its "Sohbeti aç" button opens the chat. Sorun, Sürüyor and Bitti cards are never queue entries and a click opens their chat as today, so their text buttons show on hover and keyboard focus (else Gördüm, Ask Damon and Gizle would not be reachable). New keys `cards.choose` (choice card) and `cards.hide` (Sorun task).
+- Onay sentence clamp: a small component measures the overflow and shows `cards.fullText` / `cards.shortText`.
+
+## Allowed paths
+
+`client.js`, `index.js` (only if the approval-card fix needs it), `locales/*.json`, `locale/*.json` (build:locales), `docs/features.json`, `README*.md`, `llms.txt`, `tether/FEATURES.md`, `test/*` (changed and new tests), `package.json` (`test:all` only), `assets/features/*.webp` (changed features only), `IMPLEMENTATION_PLAN.md`. Work files only in `~/Library/Caches/cp-panel-sekmeler/`.
+
+## Checks
+
+`npm test`; `node test/assistant-todos-client.test.mjs`; `node test/memory-per-chat.test.mjs`; `node test/advisor-client.test.mjs`; `node test/header-fit.test.mjs`; `node test/status-contrast.test.mjs`; browser: `test/browser-card-stack.mjs`, `test/browser-approval-card.mjs` (TMPDIR under the cache folder).
+
+## Risks
+
+- Many unit and browser tests read the count bar, `data-group` sections and the × icon: each needs an update with the same strength.
+- Our own dropdown must not let its Esc reach dsh's Esc Esc stop.
+- Tab labels in long languages (de, ru) at 300px.
+
+## B6 finding: hidden Onay card (verified 2026-12-15, isolated test DSH 0.3.0-rc.2)
+
+- Repro: `test/browser-approval-card.mjs` step 1b (new). After the seed's `onay` block, Özet getir starts a Damon turn without a user message (the model waits 6 s, then calls `status_summary_set`). A MutationObserver logs the presence of the card's Onayla.
+- Before the fix: `[[7540,true],[7600,false],[7639,true],[13619,false],[13690,true]]`. The card went away at each new chat event of the running turn (about 40-70 ms each, once per GET round trip). Home kept: `~/Library/Caches/cp-panel-sekmeler/tmp/dsh-card-stack-Dk2cbp`.
+- Cause (code): `useAnswerOffer` uses `chatStateKey` (node count and newest anchor seq) also while the chat runs (approvals, 2026-12-10). `createRollbackCheck.ready(id, key)` is true only after the Host answered for that exact key, and an answer for an older key is dropped (`asked.get(id) !== key`). So each event hides the offer until the next GET ends. When events come faster than the GET (a long tool-heavy turn), the offer stays undefined for the whole run: OnayCodeBlocks publishes undefined, `statusCards` gets `approvals: 0`, no Onay card.
+- Fix: `createRollbackCheck.ready(id, key, stale)`: with `stale` (approvals only) an earlier Host answer of the chat is enough; option picks keep the exact-key rule. A first answer also notifies when its key is no longer the newest.
+- After the fix: `[[8412,true]]` (no gap), PASS. Home kept: `~/Library/Caches/cp-panel-sekmeler/tmp/dsh-card-stack-Vj53Ik`. Baseline before step 1b: PASS, home `~/Library/Caches/cp-panel-sekmeler/tmp/dsh-card-stack-XFjFtl`.
+- Unit test: `test/approve-button.test.mjs` (three new events of a running turn keep the button before the Host answers; `createRollbackCheck` stale/exact rules; a failed read is no answer). Red proof on main's client.js in a test copy: refused by the Composer Plus removal gate (the command had `rm -rf` of the copy folder); not retried another way. The browser log above (before/after) is the red-then-green evidence.
+
+## Not verified
+
+- That this gap is the same thing Furkan saw (his screen showed no card for longer; the long-turn case is an inference from the code: events faster than the GET round trip).
+- The unit test red run on main's client.js (see above).
+- Furkan's intent for the buttons of Sorun / Sürüyor / Bitti cards (decision above).
+
+## Last checkpoint
+
+2026-12-15 17:0x: B6 cause found and fixed (client.js `createRollbackCheck`, `useAnswerOffer`), unit and browser test green, `test/browser-approval-card.mjs` has KEEP=1 and step 1b. `npm test`: 194/194 passed (101 s). About 145 tool calls: the chat stops here (checkpoint commit). Next chat: A (registry dropdown), then B/C/D; the count-bar asserts in `test/browser-approval-card.mjs` (lines 46, 57, 90) change with B4.
+
 # Automation chats: read tools and late-round note (branch feat/automation-chat-read-late-notice, base main 3d26490f, 2026-12-14)
 
 Approval: Furkan, 2026-12-14, token `2026-12-14-hata-2`, not live. Source: error review `Damon/Günlük/Hata-incelemesi/2026-12-14.md`, Hata 1(a) and Hata 2(a).

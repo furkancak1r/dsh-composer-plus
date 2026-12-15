@@ -9631,15 +9631,20 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
     function createRollbackCheck(load) {
       const asked = new Map();
       const answered = new Map();
+      const loaded = new Set(); // chats that the Host answered at least once (the rollback store holds its newest spans)
       const listeners = new Set();
       return {
-        ready: (id, key) => key !== null && answered.get(id) === key,
+        /** `stale` (Approve button): an earlier answer of the chat is enough. Each chat event of a running turn changes the
+         * key, and the Onay card went away until the Host answered again: for one GET each time, and for the whole run when
+         * the keys changed faster than the GET (2026-12-15: the card was not there while the chat had the block). */
+        ready: (id, key, stale = false) => key !== null && (answered.get(id) === key || (stale && loaded.has(id))),
         ask(id, key) {
           if (key === null || asked.get(id) === key) return;
           asked.set(id, key);
           Promise.resolve(load(id)).then((ok) => {
-            if (ok !== true || asked.get(id) !== key) return;
-            answered.set(id, key);
+            if (ok !== true) return;
+            const first = !loaded.has(id); loaded.add(id);
+            if (asked.get(id) === key) answered.set(id, key); else if (!first) return;
             for (const fn of [...listeners]) fn();
           }, () => {});
         },
@@ -9715,7 +9720,10 @@ ${NEXT_WAITING_HEADER} > [class*="_sectionLabel"] { flex-shrink: 1; text-overflo
       const approvals = parse === parseApprovals;
       const key = useChat((chat) => (approvals || idle ? chatStateKey(chat) : null));
       React.useEffect(() => { if (idle || approvals) check.ask(sessionId, key); }, [idle, approvals, sessionId, key]);
-      const ready = React.useSyncExternalStore(check.subscribe, () => check.ready(sessionId, key));
+      // Approvals: after the Host answered once, the newest withdrawn spans that this window has are enough; a new key does
+      // not hide the button until the next answer (a running turn changes the key with each event). Turn rollback in this
+      // window updates those spans itself (createRollback.run); a rollback in another window shows here after one GET.
+      const ready = React.useSyncExternalStore(check.subscribe, () => check.ready(sessionId, key, approvals));
       const rb = React.useSyncExternalStore(rollback.subscribe, () => rollback.of(sessionId));
       const state = React.useSyncExternalStore(picks.subscribe, () => picks.of(sessionId));
       // `assistant`: the assistant chat's id store (its hidden [quiet] news turns keep an older answer's options).

@@ -489,7 +489,25 @@ assert.equal(cell(20, OptionPicks).render(), null, 'an approval block gives no o
 // Composer text: hidden. A running chat used to hide it too (2026-12-10: the button vanished while the chat
 // worked again, so the owner had to copy-paste the sentence); approvals now stay clickable while running.
 input = { ...input, draft: 'hm' }; assert.equal(newest.render(), null, 'a draft hides the button'); input = { ...input, draft: '' };
-session = { ...session, running: true }; assert.equal(buttonsOf(newest.render()).length, 1, 'while the chat runs again: the button stays (2026-12-10)'); session = { ...session, running: false };
+session = { ...session, running: true }; assert.equal(buttonsOf(newest.render()).length, 1, 'while the chat runs again: the button stays (2026-12-10)');
+// 2026-12-15 (the Onay card was not there while the chat had the block): each event of the running turn is a new state
+// of the chat; the button stays while the Host is asked again, also when the next event comes before its answer.
+{ const before = view;
+  for (const seq of [24, 26, 28]) {
+    view = chat(...before.nodes.values(), { kind: 'context', anchorSeq: seq, data: { seq } });
+    assert.equal(buttonsOf(newest.render()).length, 1, `a new event (${seq}) of the running turn: the button stays before the Host answers`);
+  }
+  await flush(); view = before; }
+session = { ...session, running: false };
+// createRollbackCheck: `stale` (approvals) is ready after any answer of the chat; without it, only the answer for that key.
+{ const pending = []; const rc = createRollbackCheck(() => new Promise((resolve) => pending.push(resolve)));
+  rc.ask('X', '1:1'); rc.ask('X', '2:2');
+  assert.equal(rc.ready('X', '2:2', true), false, 'stale: nothing before the first answer');
+  pending[0](true); await flush();
+  assert.equal(rc.ready('X', '2:2', true), true, 'stale: an answer for an older key is enough (the key changed faster than the GET)');
+  assert.equal(rc.ready('X', '2:2'), false, 'option picks: only the answer for this key');
+  pending[1](true); await flush(); assert.equal(rc.ready('X', '2:2'), true, 'the answer for this key');
+  rc.ask('Y', '1:1'); pending[2](false); await flush(); assert.equal(rc.ready('Y', '1:1', true), false, 'a failed read is no answer'); }
 // One click sends the exact sentence once; a second click sends nothing; the button is off meanwhile.
 let release; gate = new Promise((r) => { release = r; });
 buttons = buttonsOf(newest.render()); buttons[0].p.onClick(); buttons[0].p.onClick();

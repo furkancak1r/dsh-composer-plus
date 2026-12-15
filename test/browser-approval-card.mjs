@@ -13,7 +13,7 @@ import { rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fakeModel, demoHome, startDemo, seed, rpcOf } from '../scripts/demo-card-stack.mjs';
 const require = createRequire(import.meta.url);
-const { PLAYWRIGHT, SHOTS, PREFIX = 'onay-karti', SCHEME = 'dark', OLD } = process.env;
+const { PLAYWRIGHT, SHOTS, PREFIX = 'onay-karti', SCHEME = 'dark', OLD, KEEP } = process.env;
 if (!PLAYWRIGHT || process.argv.length < 3) throw Error('Set PLAYWRIGHT and pass one dsh CLI entry path');
 const { chromium } = require(PLAYWRIGHT);
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -57,6 +57,23 @@ try {
   assert.match(await counts.innerText(), /^1 onay · /, 'the count bar counts the approval');
   if (!OLD) await shot('blok-var');
   console.log('  1: a block: the Onay card with one Onayla, "1 onay"');
+  // 1b. Damon's chat works again without a message of yours (Get summary's hidden note; the model waits, then calls a
+  // tool): the Onay card and its Onayla stay the whole time (2026-12-15: the card was not there while the chat had the
+  // block). A MutationObserver sees each removal, also a short one.
+  await page.evaluate(() => {
+    const has = () => document.querySelector('[data-composer-plus-todos] [data-card="onay"][role="region"] [data-composer-plus-approve="card"]') !== null;
+    const log = []; let last = has(); log.push([Math.round(performance.now()), last]);
+    new MutationObserver(() => { const now = has(); if (now !== last) { last = now; log.push([Math.round(performance.now()), now]); } }).observe(document.body, { subtree: true, childList: true, attributes: true });
+    globalThis.__onayLog = log;
+  });
+  model.state.summaryDelay = 6000;
+  await panel.getByRole('button', { name: 'Özet getir', exact: true }).click();
+  await until(async () => (await panel.locator('.cp-st-summary').count()) > 0 && (await panel.locator('.cp-st-wait').count()) === 0, 'the summary came', 60000);
+  await pause(2000);
+  model.state.summaryDelay = 0;
+  const log = await page.evaluate(() => globalThis.__onayLog);
+  console.log(`  1b: Onay card presence while the chat ran: ${JSON.stringify(log)}`);
+  assert.ok(log.every(([, on]) => on), 'the Onay card stays while the chat works without a message of yours');
   // 2. A new message of yours: the block has no button now.
   const { rpc, get } = await rpcOf(demo.url);
   await rpc('session/prompt', { request: { requestId: `thanks-${Date.now()}`, sessionId, mode: 'queue', content: [{ type: 'text', text: 'Teşekkürler' }] } });
@@ -80,5 +97,6 @@ try {
 } finally {
   if (demo) { demo.child.kill('SIGTERM'); await new Promise((r) => { if (demo.child.exitCode !== null) r(); else demo.child.once('exit', r); }); }
   await browser.close(); model.close();
-  if (passed) await rm(where.home, { recursive: true, force: true }); else console.log(`  home kept: ${where.home}\n${(demo?.log ?? '').split('\n').filter((l) => /error|warn/i.test(l)).slice(-15).join('\n')}`);
+  // KEEP=1 keeps the throwaway home after a pass too (evidence for a report).
+  if (passed && !KEEP) await rm(where.home, { recursive: true, force: true }); else console.log(`  home kept: ${where.home}\n${(demo?.log ?? '').split('\n').filter((l) => /error|warn/i.test(l)).slice(-15).join('\n')}`);
 }
