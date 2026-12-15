@@ -1,3 +1,74 @@
+# Suggestions window: open, ask, stop (branch fix/status-suggestions-window, base main dfe1bb9c, 2026-12-15)
+
+Approval: Damon task for Furkan, 2026-12-15 (Furkan: "yeni öneri getir 8 yazıyor göremiyorum ne gelmiş tıkladım tekrar başladı durduramıyorum da imdat adam akıllı güncelle şunu composer plus"). Scope: tests, a separate review-guard, then a merge into local main only. No push, no live copy (the live copy needs Furkan's "tamam" on the screenshots). No change to `docs/features.json`, a README, `llms.txt`, `docs/ROUTES.md` or Tether code.
+
+## Objective
+
+The status panel's suggestions row and its window do what their labels say. A click on the badge "N" shows the N cards and asks for nothing. Only a clearly named control asks for new cards. A running request can be stopped in the window.
+
+## Cause (verified in code, dfe1bb9c)
+
+- `client.js` `suggestRow`: the row button always calls `store.askSuggest`. With cards its label is "Yeni öneri getir" and the badge N is next to it. So a click to see the N cards starts a new request (and a new notes subagent).
+- The window has no ask control and no stop control.
+- `client.js` `askSuggest`: a 15-minute browser timer sets `late` ("Öneriler gelmedi") while the notes subagent can still run.
+- `index.js` `askNote`: after `missed` or after `SUGGEST_ASK_MS` it starts a new note, so "Yeniden deneyin" can start a second notes subagent while the first runs. `status()` forgets the request after `SUGGEST_ASK_MS` also while the subagent runs. Only a `tool/call` named exactly `subagent` counts as the notes subagent.
+
+## Decisions
+
+- One request state in the client store `sgAsk.state`: `asking` (POST runs), `waiting` (running), `stopping` (stop POST runs), `done`, `late`, `stopped`, `error`; `null` is idle. `asking`, `waiting` and `stopping` block a new ask and a second stop in every entry point (AGENTS.md rule 7).
+- The Host is the source of truth for an open request: GET `suggestAsked` (and `suggestMissed`). The browser has no own time limit. A browser without a request (a page reload, a second window) takes the Host's open request as `waiting`.
+- Host: the notes subagent is the first `subagent/catalog` child in the turn that took the note (any tool name), or a `tool/call` named `subagent` as before. While that child agent runs, the request is not forgotten and `askNote` gives the same request (no second agent).
+- Host: the request ends with the cards (`status_suggestions_set`), with a stop, when the turn with the note ends without a subagent, or when a turn that started after the child ended ends without the cards (missed). It stays memory only, so a dsh restart or a Composer Plus reload leaves no open request.
+- Stop: POST `{sessionId, action: "suggestStop"}` cancels the notes child agent (`agent.cancel({kind: 'user'}, {keepInbox: true})`, the same call as dsh's own user interrupt in dsh-subagent `interrupt`), removes a waiting suggestions marker from the assistant chat's inbox and ends the request. Until the next ask, `status_suggestions_set` refuses with a note that the user stopped it, so the assistant starts no new work and the last cards stay.
+- Panel row: with no cards and no open request, "Öneri getir" asks as before. Otherwise the row button opens the window (label "Öneriler", the badge N inside the button) and asks nothing. The window has "Yeni öneri getir" (asks) or, while a request runs, the running line and "Durdur" (new label `suggest.stop`, 13 languages). After a stop the window shows "Durduruldu" (the existing `status.task.stopped`) and the last cards.
+- Late cards (state `late` or `stopped`) still end the request as `done` and open the window.
+- Switch-off keeps its current behavior (YAGNI).
+
+## Invariants
+
+- The card safety rule, the seen list, × delete and the auto-open rules (no open during a dsh question, another dialog, typing, or after you left the chat) do not change.
+- Get summary does not change.
+- Tether reads only GET; no new route in `PLUS`.
+
+## Acceptance criteria (each red then green)
+
+1. Badge N: one click shows those N cards and starts no request.
+2. A new request starts only from its own, clearly named control.
+3. A running request can be stopped in the window. After the stop, the window shows the last cards and no "gelmedi".
+4. No "gelmedi" while the notes subagent runs. At most one agent per request, also through "Yeniden deneyin".
+5. Late cards are still accepted and open the window.
+6. A Composer Plus reload or a dsh restart leaves no request that never ends.
+
+## Phases
+
+1. This plan (commit).
+2. Red tests: `test/assistant-suggest.test.mjs` (Host), `test/assistant-todos-client.test.mjs` (store and panel), `test/browser-suggestions.mjs` (real dsh 0.2.1-rc.2, screenshots).
+3. Fix in `index.js`, `client.js`, label `suggest.stop` in en, zh and `locales/*.json`, `npm run build:locales`; `tether/FEATURES.md` note. `npm test` and the browser tests.
+4. review-guard in a separate subagent (diff over 100 lines: rounds until no P1/P2).
+5. Plan and state commit, merge into local main only (when local main = origin/main).
+
+## Allowed paths
+
+`client.js`, `index.js`, `locales/*.json` (only `suggest.stop`) and the files that `npm run build:locales` writes, `test/assistant-suggest.test.mjs`, `test/assistant-todos-client.test.mjs`, `test/browser-suggestions.mjs`, `test/browser-card-stack.mjs` (only if its suggest steps break), `tether/FEATURES.md`, `IMPLEMENTATION_PLAN.md`.
+
+## Checks
+
+`npm test`; `node test/assistant-suggest.test.mjs`; `node test/assistant-todos-client.test.mjs`; `PLAYWRIGHT=<Mergen playwright> SHOTS=~/Library/Caches/cp-oneri-gec node test/browser-suggestions.mjs <dsh 0.2.1-rc.2 bin.js>` (chromiumSandbox true). Screenshots kept in `~/Library/Caches/cp-oneri-gec/`: badge N, window with the N cards, running request with Durdur, window after the stop.
+
+## Risks
+
+- The README and `docs/features.json` say "Every click on the row asks for new suggestions" and "The panel waits at most 15 minutes"; `docs/ROUTES.md` does not list `suggestStop`. Docs are out of scope here: report it as an open question (needs approval).
+- A notes child that waits forever (an approval) keeps the request open; Durdur ends it.
+- A child agent `cancel` on dsh 0.2.0-rc.2 and 0.3.0-rc.2: the method exists in both (`dsh-agent-loop` `cancel(cause, options)`), the real stop path is tested on 0.2.1-rc.2 only.
+
+## Not verified
+
+- That dsh gives the `subagent/catalog` event to the Host's `session/event` listener on each version (dsh-session notifies observers for each appended event: read in 0.2.1-rc.2 code only).
+
+## Last checkpoint
+
+2026-12-15: plan written. No code change yet.
+
 # Automation chats: read tools and late-round note (branch feat/automation-chat-read-late-notice, base main 3d26490f, 2026-12-14)
 
 Approval: Furkan, 2026-12-14, token `2026-12-14-hata-2`, not live. Source: error review `Damon/Günlük/Hata-incelemesi/2026-12-14.md`, Hata 1(a) and Hata 2(a).
