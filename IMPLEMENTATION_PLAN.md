@@ -17,8 +17,8 @@ A remote switch never leaves the window empty without a way back:
 - Not caused by DSH: with `data-platform=darwin` dsh's page makes its body transparent, but it still draws (headless probe on rc.2, rc.1 and 0.2.2-rc.5, light and dark).
 
 ## Fix
-- Timeout `COMPUTER_READY_MS = 15000` (15 s) after the document starts or after the pick; desktop check every `COMPUTER_CHECK_MS = 1000` (1 s, one `executeJavaScript` per second while a computer is on screen) with `COMPUTER_PAGE_SHOWS` (a visible `main, h1, h2, p, pre, button, input, textarea`).
-- The spinner and this Mac's picker stay until the page shows something, also after the hello. After 15 s, or at once on `did-fail-load` (not -3, main frame only), `render-process-gone`, `destroyed` or the relay's `failed` event: a message (`role=alert`) with **Back to this Mac** and **Try again**; the picker floats over it.
+- Timeout `COMPUTER_READY_MS = 15000` (15 s) after the document starts or after the pick; desktop check every `COMPUTER_CHECK_MS = 1000` (1 s, at most one `executeJavaScript` at a time while a computer is on screen; a read with no answer in `COMPUTER_PROBE_MS = 3000` reads as "shows nothing") with `COMPUTER_PAGE_SHOWS`: 2 = its own `[data-composer-plus-computer-picker]` shows, 1 = another visible `main, h1, h2, p, pre, button, input, textarea`, 0 = nothing.
+- The spinner stays until the page shows something, also after the hello. This Mac's picker floats over the page until the page said hello and shows its own picker (desktop: level 2; dsh web iframe: the hello). After 15 s, or at once on `did-fail-load` (not -3, main frame only), `render-process-gone`, `destroyed` or the relay's `failed` event: a message (`role=alert`) with **Back to this Mac** (gets the focus) and **Try again**; the picker floats over it. The relay's message shows its own hint and the general hint (the relay sends `failed` for each upstream error: asleep, Tailscale off, a wrong port, dsh closed).
 - **Back to this Mac** works while a computer opens, and the last pick wins: a page that opens later stays hidden (`want`).
 - **Try again** (`views.retry()`) drops the page and opens a new ticket.
 
@@ -37,7 +37,15 @@ A remote switch never leaves the window empty without a way back:
 - `test/browser-computer-loading.mjs` (Turkish UI, dark): PASS on 0.3.0-rc.2, 0.3.0-rc.1, 0.2.2-rc.5, 0.2.1-rc.2, 0.2.0-rc.2. The relay page shows after about 5.3 s and the message covers it; a closed port gives the message in about 60 ms; two fast switches keep this Mac; dsh's page and the relay's page read as shown by the probe.
 - `test/browser-computers.mjs`: PASS on 0.3.0-rc.2. `test/browser-computer-top.mjs`: PASS on 0.2.2-rc.5; FAIL on 0.3.0-rc.2 at "dsh's macOS page draws its title bar row (top strip)": dsh's own page (the `own` measure, no Composer Plus switch) has no `_topStrip` there. The diff does not touch the mark script or that test; the run on main was refused (not verified that main fails too).
 - A hidden Electron check with real webviews (`test/electron-computer-blank.cjs`) was written but not run (the guard refused an Electron binary outside the repo) and is not committed: the desktop path is checked by the unit test only.
-- Decision: no README limits sentence (dsh web empty page) in this change; the report names the limit.
+- Decision (review round 1, P3-7): the Remote computers limits bullet of the 13 READMEs names the 15 s message, the slow page (message first, then it goes) and the dsh web limit (an empty page that loaded gets no message), each in its language.
+
+## Review round 1 (review-guard-1, separate subagent, default model, on 10e6073b): P0 0, P1 0, P2 2, P3 5, P4 3
+- P2-1 fixed: `check()` stops the poll only for the page on screen (the guard runs first); a hidden page's `dom-ready` no longer stops it. Unit test: Studio's hidden page fires `dom-ready` twice while Ev is on screen, Ev is still read.
+- P2-2 fixed: `noPicker` no longer trusts the hello alone on desktop: the probe returns 2 only when the page's own picker shows (other markup, the icon rail: 1, so this Mac's picker floats). Unit test with 1 and 2; probe script test with a visible and a hidden picker.
+- P3-3 fixed (one read at a time, 3 s limit), P3-4 fixed (`failedIds` removed; `problem` is the only state), P3-5 fixed (`autoFocus` on Back to this Mac; unit and browser assertion), P3-6 fixed (both hints in the relay message; unit and browser assertion), P3-7 fixed (READMEs).
+- P4-8 not changed (`select('self')` while This Mac is on screen returns `{skipped:true}` and sets `want`: the caller does not use the value). P4-9 done with P2-1 (no read while a failed, gone, unreachable or pin message shows). P4-10: the scratch files need the owner's approval.
+- Checks after the fixes: `node test/computers-client.test.mjs` passed, `node test/locale.test.mjs` passed, readme, readme-labels, `build-docs --check` passed, `git diff --check` clean.
+- The browser test after the fixes (5 dsh versions, headless) was refused by Auto review ("may control the human's real Chrome profile"): not run after round 1. The earlier PASS runs and screenshots are of 10e6073b. Needs Furkan's approval that names the headless browser test of the five dsh versions.
 
 ## Risks
 - The probe reads the DOM only: a page drawn only in a canvas, or elements that are there but not painted, read as shown.
@@ -49,8 +57,9 @@ A remote switch never leaves the window empty without a way back:
 - The fix in the real DSH desktop app (no DSH restart, no live copy).
 
 ## Last checkpoint
-- Fix in client.js, 11 locales and two tests; `npm test` 194/194 (2026-12-15), `git diff --check` clean. Committed on the branch. Next: review-guard in a separate subagent, then stop before the merge (new UI text) and report the new sentences.
-- Left in place (a guard refused the removal): the untracked `test/.probe-bg.mjs` (a probe of this task, not committed).
+- 10e6073b: the fix in client.js, 11 locales and two tests; `npm test` 194/194, `git diff --check` clean.
+- Round 1 fixes (client.js, two tests, 13 READMEs, this plan) committed on the branch after the checks above. Next: review-guard round 2 on that commit, then stop before the merge (new UI text) and report the new sentences.
+- Left in place (a guard refused the removal): the untracked `test/.probe-bg.mjs` and `test/electron-computer-blank.cjs` (probes of this task, not committed).
 
 # Two red steps of the card-stack browser test: 9a and 10 (branch fix/red-browser-test-steps, base main f7e7bcb1, 2026-12-14)
 

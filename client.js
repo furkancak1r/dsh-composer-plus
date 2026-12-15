@@ -12682,20 +12682,23 @@ a.cpi-btn{text-decoration:none;color:var(--dsw-alias-state-business-primary,#3b6
      *   cannot go to the relay: dsh opens each such navigation in the system browser.
      * - dsh web: an iframe (the relay lets dsh's page frame it).
      * One switch at a time from every entry point (the picker, the other Mac's page).
-     * `noPicker`: the page on screen did not say hello (it loads, an older Composer Plus there, or the relay's own text), so
-     * it has no picker of its own: this Mac's picker shows over it (`SidebarComputerPicker`). */
+     * `noPicker`: the page on screen shows no picker of its own (it loads, an older Composer Plus there, the relay's own
+     * text, a page that shows nothing, or its sidebar in the icon rail): this Mac's picker shows over it
+     * (`SidebarComputerPicker`). Desktop reads the page; dsh web (an iframe of another origin) has only the page's hello. */
     const COMPUTER_HELLO_MS = 6000; // a page that does not say hello by then: read the states again (`sync`)
     /** A page on screen that shows nothing this long after its document started or after its pick (it does not load, its
      * dsh does not start, it stays empty): a message with Back to this Mac and Try again covers it (`problem: 'timeout'`).
      * Until then the spinner and this Mac's picker stay over it, also after its hello. */
     const COMPUTER_READY_MS = 15000;
     const COMPUTER_CHECK_MS = 1000; // desktop: how often the views read what the page on screen shows
-    /** Runs in the other Mac's page (desktop webview): true when it shows a control or a text (dsh's app, the relay's
-     * page, an error text), false when it shows nothing (an empty page, dsh's root without its app).
+    const COMPUTER_PROBE_MS = 3000; // desktop: a read with no answer by then (a hung or very busy page) reads as 0
+    /** Runs in the other Mac's page (desktop webview): 2 when it shows its own computer picker (Composer Plus there drew
+     * it), 1 when it shows another control or text (dsh's app without that picker, the relay's page, an error text), 0
+     * when it shows nothing (an empty page, dsh's root without its app).
      * ponytail: the DOM only. A page whose elements are there but are not painted, or a page drawn only in a canvas, reads
      * as shown. dsh web cannot read the page of the relay's origin in its iframe: there only a page that does not load in
      * time gets the message. */
-    const COMPUTER_PAGE_SHOWS = "(() => document.body !== null && [...document.querySelectorAll('main, h1, h2, p, pre, button, input, textarea')].some((e) => e.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) !== false))()";
+    const COMPUTER_PAGE_SHOWS = "(() => { if (document.body === null) return 0; const shown = (s) => [...document.querySelectorAll(s)].some((e) => e.checkVisibility?.({ opacityProperty: true, visibilityProperty: true }) !== false); return shown('[data-composer-plus-computer-picker]') ? 2 : shown('main, h1, h2, p, pre, button, input, textarea') ? 1 : 0; })()";
     /** Runs in the other Mac's page in a macOS webview: `data-platform=darwin` once dsh's page has mounted (its sidebar brand
      * row is there), at most 30 s. Not before: at start dsh's shortcuts read the mark as "desktop" and ask for the desktop
      * keyboard bridge, which a webview page does not have, and the page does not start. The layout reads the mark live.
@@ -12727,8 +12730,9 @@ a.cpi-btn{text-decoration:none;color:var(--dsw-alias-state-business-primary,#3b6
       // `menu`: the open right-click menu of a page, `{ id, x, y, items, at }` (window coordinates, open time), or null.
       let state = { current: 'self', busy: false, error: undefined, noPicker: false, loading: false, problem: undefined, menu: null };
       const listeners = new Set();
-      // id → { el, lease, release, helloAt, pending, level, problem }; `level`: 1 when the page shows something, 0 when it
-      // shows nothing or is not read yet (`COMPUTER_PAGE_SHOWS`); desktop only, undefined in an iframe.
+      // id → { el, lease, release, helloAt, pending, level, asked, problem }; `level` (`COMPUTER_PAGE_SHOWS`): 2 its own
+      // picker shows, 1 something else shows, 0 nothing shows or not read yet; desktop only, undefined in an iframe.
+      // `asked`: the read that runs in the page ({ at }), one at a time.
       const views = new Map();
       let root = null;
       let cover = null; // the host of `ComputerLoading` in the root, over the pages
@@ -12738,12 +12742,14 @@ a.cpi-btn{text-decoration:none;color:var(--dsw-alias-state-business-primary,#3b6
       let stopped = false;
       const set = (patch) => {
         state = { ...state, ...patch };
-        // From the page on screen: its message, its spinner, and whether this Mac's picker floats over it (no hello, a
-        // desktop page that shows nothing, or a message). A page that said hello and shows something has its own picker.
+        // From the page on screen: its message, its spinner, and whether this Mac's picker floats over it: a message, no
+        // hello (a document that loads, an older Composer Plus there: before 1.23.0 its picker, if any, lists that Mac's
+        // computers and leads nowhere back), a desktop page whose own picker does not show (`level` < 2: other markup
+        // there, its sidebar in the icon rail). An iframe has no `level`: there the hello decides.
         const v = state.current === 'self' ? undefined : views.get(state.current);
         state.problem = v?.problem;
         state.loading = v === undefined ? state.current !== 'self' && state.busy : v.problem === undefined && (v.pending || v.level === 0);
-        state.noPicker = state.current !== 'self' && (v === undefined || v.helloAt === undefined || v.level === 0 || v.problem !== undefined);
+        state.noPicker = state.current !== 'self' && (v === undefined || v.problem !== undefined || v.helloAt === undefined || v.level < 2);
         for (const fn of [...listeners]) fn();
       };
       // dsh's macOS desktop window (its preload marks only its own page). The other Mac's page in a webview is a plain web
@@ -12814,19 +12820,25 @@ a.cpi-btn{text-decoration:none;color:var(--dsw-alias-state-business-primary,#3b6
         set({});
         if (lost) armReady(id);
       };
-      /** Reads what the desktop page on screen shows, now and every `COMPUTER_CHECK_MS` while it is on screen. */
+      /** Reads what the desktop page on screen shows, now and every `COMPUTER_CHECK_MS` while it is on screen. Not for a
+       * hidden or dropped page (its events must not stop the read of the page on screen), and not while a message of a
+       * failed load, an ended process or the relay waits (a new document, a hello or Try again reads it again). */
       function check(id) {
-        timers.clearTimeout(checkTimer);
         const v = views.get(id);
-        if (v?.ready !== true || id !== state.current) return;
-        Promise.resolve().then(() => v.el.executeJavaScript(COMPUTER_PAGE_SHOWS)).then((shows) => seen(id, v, shows === true ? 1 : 0), () => seen(id, v, 0));
+        if (v?.ready !== true || id !== state.current || v.problem !== undefined && v.problem !== 'timeout') return;
+        timers.clearTimeout(checkTimer);
         checkTimer = timers.setTimeout(() => check(id), COMPUTER_CHECK_MS);
+        // One read at a time. A read with no answer in `COMPUTER_PROBE_MS` reads as 0 (the wait for the message runs)
+        // until it answers; a new document starts a new read, and the answer of the old one is not used.
+        if (v.asked !== undefined) { if (now() - v.asked.at > COMPUTER_PROBE_MS) seen(id, v, 0); return; }
+        const asked = { at: now() }; v.asked = asked;
+        Promise.resolve().then(() => v.el.executeJavaScript(COMPUTER_PAGE_SHOWS)).catch(() => 0).then((n) => { if (v.asked !== asked) return; v.asked = undefined; seen(id, v, n === 1 || n === 2 ? n : 0); });
       }
       const watch = (id) => { armHello(id); armReady(id); check(id); };
       const unwatch = () => { timers.clearTimeout(helloTimer); timers.clearTimeout(readyTimer); timers.clearTimeout(checkTimer); };
       /** A new document started in a view: it must say hello again (another page, a reload, the relay's own error text),
        * and the spinner shows until it is ready (Try again on the relay's page waits up to 5 s again). */
-      const loading = (id) => { const v = views.get(id); if (v === undefined) return; v.helloAt = undefined; v.pending = true; v.navigated = true; v.problem = undefined; if (v.level !== undefined) v.level = 0; if (state.current === id) { set({}); armHello(id); armReady(id); } };
+      const loading = (id) => { const v = views.get(id); if (v === undefined) return; v.helloAt = undefined; v.pending = true; v.navigated = true; v.problem = undefined; v.asked = undefined; if (v.level !== undefined) v.level = 0; if (state.current === id) { set({}); armHello(id); armReady(id); } };
       async function makeView(id, url) {
         const r = ensureRoot();
         const d = doc();
@@ -12876,7 +12888,7 @@ a.cpi-btn{text-decoration:none;color:var(--dsw-alias-state-business-primary,#3b6
           el.addEventListener('focus', () => { if (state.menu?.id === id && now() - state.menu.at > 300) set({ menu: null }); });
           el.addEventListener('dom-ready', () => {
             if (!v.loaded) { v.loaded = true; el.loadURL(url).catch(() => {}); return; }
-            v.ready = true; v.level = 0; // a new document: the spinner until it shows something
+            v.ready = true; v.level = 0; v.asked = undefined; // a new document: the spinner until it shows something
             loaded(id);
             el.executeJavaScript?.(COMPUTER_PAGE_COPY)?.catch?.(() => {});
             if (darwin) el.executeJavaScript?.(COMPUTER_PAGE_MARK)?.catch?.(() => {});
@@ -12899,10 +12911,7 @@ a.cpi-btn{text-decoration:none;color:var(--dsw-alias-state-business-primary,#3b6
         r.appendChild(el);
         return v;
       }
-      // The relay showed its own error page in a view (the computer slept, Tailscale was off). That page is not kept: the
-      // next pick asks for a new ticket and loads it again, so a computer that is back shows its dsh.
-      const failedIds = new Set();
-      const dropView = (id) => { failedIds.delete(id); if (state.menu?.id === id) set({ menu: null }); const v = views.get(id); if (v === undefined) return; views.delete(id); v.el.remove(); v.release(); };
+      const dropView = (id) => { if (state.menu?.id === id) set({ menu: null }); const v = views.get(id); if (v === undefined) return; views.delete(id); v.el.remove(); v.release(); };
       // `after` undefined: the Host answers where its events are now, so an old switch never runs. A Host that started
       // again answers a smaller `seq`, and the loop goes on from there.
       async function loop(signal, after) {
@@ -12928,11 +12937,11 @@ a.cpi-btn{text-decoration:none;color:var(--dsw-alias-state-business-primary,#3b6
           const v = views.get(e.from);
           // A hello after the relay's error page: its Try again worked. A page that said hello and shows nothing keeps
           // its message.
-          if (v !== undefined) { failedIds.delete(e.from); if (v.problem === 'unreachable' || v.problem === 'pin') v.problem = undefined; v.helloAt = now(); loaded(e.from); if (state.current === e.from) { set({}); armHello(e.from); check(e.from); } }
+          if (v !== undefined) { if (v.problem === 'unreachable' || v.problem === 'pin') v.problem = undefined; v.helloAt = now(); loaded(e.from); if (state.current === e.from) { set({}); armHello(e.from); check(e.from); } }
           return;
         }
         // The relay showed its own error page in a view (the computer sleeps, the wrong port, dsh closed there): the message.
-        if (e.failed !== undefined) { if (views.has(e.from)) { failedIds.add(e.from); fail(e.from, e.failed === 'pin' ? 'pin' : 'unreachable'); } return; }
+        if (e.failed !== undefined) { fail(e.from, e.failed === 'pin' ? 'pin' : 'unreachable'); return; }
         // Only the page on screen switches the window: a hidden page cannot take it.
         if (e.switch === undefined || e.from !== state.current) return;
         if (e.switch === 'add') { api.select('self').then(() => openAdd()); return; }
@@ -12970,8 +12979,9 @@ a.cpi-btn{text-decoration:none;color:var(--dsw-alias-state-business-primary,#3b6
           if (state.busy) return { skipped: true };
           const c = (computers.getSnapshot().computers ?? []).find((x) => x.id === id);
           if (c === undefined) return { skipped: true };
-          // Its error page or its message goes; a new ticket loads the computer again below.
-          if (failedIds.has(id) || views.get(id)?.problem !== undefined) dropView(id);
+          // A page with a message (also the relay's error page, hidden) is not kept: a new ticket loads the computer again
+          // below, so a computer that is back shows its dsh.
+          if (views.get(id)?.problem !== undefined) dropView(id);
           want = id;
           if (views.has(id)) { show(id); set({ current: id, error: undefined }); watch(id); return { shown: id }; }
           return open(id);
@@ -13203,17 +13213,18 @@ a.cpi-btn{text-decoration:none;color:var(--dsw-alias-state-business-primary,#3b6
           primitives.StateDot === undefined ? null : React.createElement(primitives.StateDot, { state: 'ongoing', size: 28 }),
           React.createElement('span', null, t('computers.connecting', { name }))), cover);
       }
-      // The relay's own words when it said why; else the computer's name and the wait. The cover lets clicks through to
-      // the page; the message takes them.
+      // The relay's own words when it said why; else the computer's name and the wait. The relay says `failed` for each
+      // error of that Mac (asleep, Tailscale off, a wrong port, its dsh closed): its hint and the general one. The cover
+      // lets clicks through to the page; the message takes them. Back to this Mac gets the focus (from the page).
       const relay = v.problem === 'unreachable';
       const title = relay ? t('computers.relay.unreachable') : t('computers.notOpened', { name });
-      const hint = relay ? t('computers.relay.unreachableHint') : v.problem === 'pin' ? t('computers.error.pin') : t('computers.notOpenedHint');
-      const button = (attr, variant, onClick, label) => React.createElement(primitives.Button ?? 'button', { type: 'button', variant, [attr]: '', onClick }, label);
+      const hints = relay ? [t('computers.relay.unreachableHint'), t('computers.notOpenedHint')] : [v.problem === 'pin' ? t('computers.error.pin') : t('computers.notOpenedHint')];
+      const button = (attr, variant, onClick, label, autoFocus) => React.createElement(primitives.Button ?? 'button', { type: 'button', variant, [attr]: '', onClick, autoFocus }, label);
       return createPortal(React.createElement('div', { role: 'alert', 'data-composer-plus-computer-problem': v.problem, style: { ...style, pointerEvents: 'auto' } },
         React.createElement('strong', { style: { fontSize: 15, fontWeight: 600, color: 'var(--dsw-alias-label-primary, inherit)' } }, title),
-        React.createElement('span', { style: { maxWidth: 440 } }, hint),
+        ...hints.map((h) => React.createElement('span', { style: { maxWidth: 440 } }, h)),
         React.createElement('div', { style: { display: 'flex', gap: 8, marginTop: 8 } },
-          button('data-composer-plus-computer-return', 'primary', () => views.select('self'), t('computers.back')),
+          button('data-composer-plus-computer-return', 'primary', () => views.select('self'), t('computers.back'), true),
           button('data-composer-plus-computer-retry', 'outline', () => views.retry(), t('computers.relay.retry')))), cover);
     }
     /** The right-click menu of the other Mac's page (`views` state `menu`): dsh's own menu at the pointer, over the page.

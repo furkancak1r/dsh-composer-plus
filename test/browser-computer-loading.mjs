@@ -34,6 +34,7 @@ const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const CONNECTING = 'Studio cihazına bağlanılıyor…';
 const UNREACHABLE = 'Bu bilgisayar Tailscale üzerinden yanıt vermiyor.';
 const HINT = 'Bilgisayarın uyanık ve Tailscale’in açık olduğundan emin olun.';
+const NOT_OPENED_HINT = 'Sayfası yüklenmedi ya da hiçbir şey göstermedi. Oradaki dsh kapalı, hâlâ açılıyor ya da başka bir sürüm olabilir. Bu Mac’e dönün ya da tekrar deneyin.';
 
 // The sleeping computer of each dsh: it takes each connection and says nothing. Step 6 closes its port.
 const held = [];
@@ -112,14 +113,16 @@ try {
       await remote.getByRole('link', { name: 'Tekrar dene', exact: true }).waitFor();
       assert.ok(waited >= 4000, `the page came after the relay's wait (${waited} ms)`);
       const relayFrame = await (await page.locator('iframe[data-composer-plus-computer-view]').elementHandle()).contentFrame();
-      assert.equal(await relayFrame.evaluate(PROBE), true, 'the relay\'s page reads as shown');
+      assert.equal(await relayFrame.evaluate(PROBE), 1, 'the relay\'s page reads as shown, without a picker of its own');
       await message.waitFor({ timeout: 5000 });
       assert.equal(await message.getAttribute('role'), 'alert');
       assert.equal(await message.getAttribute('data-composer-plus-computer-problem'), 'unreachable');
       await message.getByText(UNREACHABLE, { exact: true }).waitFor();
       await message.getByText(HINT, { exact: true }).waitFor();
+      await message.getByText(NOT_OPENED_HINT, { exact: true }).waitFor(); // a wrong port or a closed dsh says the same
       const home = message.getByRole('button', { name: 'Bu Mac’e dön', exact: true });
       const again = message.getByRole('button', { name: 'Tekrar dene', exact: true });
+      assert.equal(await home.evaluate((b) => b === document.activeElement), true, 'Bu Mac’e dön gets the focus');
       assert.equal(await onTop(home), true, 'the message is over the page and takes the click');
       assert.equal(await onTop(again), true);
       assert.equal(await onTop(part('Bu Mac')), true, 'the picker floats over the message');
@@ -130,7 +133,7 @@ try {
       await message.waitFor({ state: 'detached', timeout: 2000 });
       assert.equal(await views.evaluate((r) => r.style.visibility), 'hidden', 'this Mac\'s page');
       assert.equal(await part('Bu Mac').getAttribute('aria-pressed'), 'true');
-      assert.equal(await page.evaluate(PROBE), true, 'dsh\'s page reads as shown (no message over a working computer)');
+      assert.equal(await page.evaluate(PROBE), 2, 'dsh\'s page with its picker reads as such (no message and no float over a working computer)');
       await shot('3-return');
 
       // 4. Two fast switches: Studio, then Bu Mac at once. This Mac stays; Studio's page opens hidden, if at all.
