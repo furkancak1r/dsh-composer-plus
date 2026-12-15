@@ -25,7 +25,24 @@ When a Damon `schedule_create` reminder (target this_session) fires, Tether show
 4. Commit the plan, report with screenshot paths. Merge into local main only after Furkan's "tamam".
 
 ## Allowed paths (phase 2, option A)
-`tether/gateway/server.mjs`, `index.js` (reminder flag at turn end), `tether/ios/{project.yml,Sources/Core.swift,Sources/UI.swift,Tests/Tests.swift,Resources/*}`, `tether/FEATURES.md`, `docs/features.json` and its generated files, `test/tether-*.test.mjs`, `test/quiet-replies.test.mjs`, `IMPLEMENTATION_PLAN.md`.
+`tether/gateway/server.mjs`, `index.js` (reminder flag at turn end), `tether/ios/{project.yml,DSHMobile.xcodeproj/project.pbxproj,Sources/Core.swift,Sources/UI.swift,Tests/Tests.swift,Resources/*}` (with `Resources/reminder.caf`), `tether/FEATURES.md`, `tether/README.md`, `docs/features.json` and its generated files (13 READMEs, `llms.txt`), `package.json` (`test:all`), `test/tether-*.test.mjs` (with the new `test/tether-reminder.test.mjs`), `test/fixtures/reminder-deliveries.json`, `test/quiet-replies.test.mjs`, `IMPLEMENTATION_PLAN.md`.
+
+## Decision (Furkan, 2026-12-15, typed approval, token 2026-12-15-tether-a-1)
+"Onaylıyorum: Tether hatırlatma bildirimi A seçeneğiyle yapılsın (ayrı kategori, Hatırlatma başlığı, ayrı ses, Tether'de Hatırlatmalar ayarı; uygulama simgesi aynı kalır), yalnız metni Hatırlatma ile başlayan zamanlanmış gönderimler hatırlatma sayılsın; portal adımı ayrı onayla, yalnız yerel dal, canlı değil."
+Options B and C (portal steps) are out of scope.
+
+## Phase 2 (done)
+- Gateway `pushAll`: title `Reminder` sends `{aps:{alert:{title: PUSH_WORDS Reminder ("Hatırlatma" in tr), body: text}, sound:'reminder.caf', category:'reminder', 'thread-id':'reminder', 'relevance-score':1}}`. A phone with `push.reminders === false` gets the plain payload. `setPush` accepts an optional boolean `reminders` (other types: 400) and stores it only when false. The damonOnly filter is the same.
+- Host `index.js`: at running to idle, Damon's chat pushes `Reminder` when `reminderRun(events, run.from)` is true, else `Turn finished`. `reminderDelivery(text)` accepts `[SCHEDULE REMINDER]` (`reminder_prompt_json`) and `[SCHEDULE REMINDER BATCH]` (`reminders_json[].reminder_prompt`) when the prompt starts with "Hatırlatma" (case-sensitive). Known limit (ponytail comment): the whole run counts, so a queued news turn after a reminder in the same run also pushes as a reminder. The Assistant prompt line tells Damon to start a reminder prompt with "Hatırlatma" and no other scheduled task with that word. The dsh framing text is the same in dsh 0.2.0-rc.2 to 0.3.0-rc.2.
+- iOS: per-Mac setting `notifyReminders` (default on, key `notifyReminders` in `notifyKeys`), sent as `reminders` in `POST /push`. Local `notify` uses the same reminder form when the newest turn is a reminder (`reminderTurn`). `AppDelegate` registers the `reminder` category (`.hiddenPreviewsShowTitle`). Settings → Notifications gets the "Reminders" toggle and a footer when a Damon chat exists. Three new xcstrings keys (en, tr). `Resources/reminder.caf`: synthesized 2.6 s chime (ima4). `project.pbxproj` edited by hand (xcodegen is not installed; `project.yml` takes `Resources` as a folder, so it does not change).
+- Tests: `test/tether-reminder.test.mjs` (in `test:all`) with the shared fixture `test/fixtures/reminder-deliveries.json` (12 cases), also read by the iOS test `testReminderMatchesTheMac`. Updated: `quiet-replies`, `tether-notify-per-mac`, `tether-gateway`, iOS `testPushBody`, new `testNotifyReminders`.
+- Docs: `tether/FEATURES.md` notifications row, `tether/README.md` bullet, `docs/features.json` entry `assistant` (13 languages and llms), then `npm run build:readme`.
+
+## Phase 3 (open)
+1. Simulator screenshots in `~/Library/Caches/tether-hatirlatma/` (normal and reminder, with `simctl push`; made-up text only). Boot only an own simulator (iPhone 18 Pro, iOS 27.2, id 61882487-00B9-4502-B334-1C8C781C0287), and shut down only that one. Do not touch the "Tether iOS27" simulator. Do not open Simulator.app.
+2. review-guard in a separate subagent (default model). Repeat rounds until a round has no P0, P1 or P2. Then fix that round's P3 and P4, and run `npm test` and the iOS tests.
+3. Commit the plan and the fixes. Report in Turkish: screenshot paths side by side, the added docs sentence per language, the "Not verified" items. Then stop: the merge into local main waits for Furkan's "tamam".
+4. Delete `~/Library/Caches/tether-hatirlatma/reminder.wav` and the payload files. Keep the screenshots.
 
 ## Findings (phase 1, verified)
 - Gateway `pushAll(title, detail, sessionId)` in `tether/gateway/server.mjs` sends `{aps:{alert:{title}, sound:'default'}}` with `apns-push-type alert` and priority 10. No category, `thread-id` or `interruption-level`. `POST /push` stores `{on, token, sandbox, hours, damonOnly}` per phone.
@@ -58,11 +75,16 @@ Criteria 3 (no app icon) and 4 (time-sensitive) in full need a portal step: a ca
 ## Not verified
 - A Notification Service Extension signed with the wildcard `dev.mobileprovision` for a remote image (no aps entitlement in that profile; Apple does not need aps on the extension, but not tested).
 - How the time-sensitive level looks on the real iPhone (only the Apple docs were read).
+- The output of `xcodegen generate` (xcodegen is not installed; the pbxproj was edited by hand).
+- That the custom sound plays on a real iPhone.
+- That an older Tether without the `reminder` category shows the title on a Lock Screen with hidden previews.
+- That `simctl push` shows a banner without a notification permission grant.
+- The full `npm test` before the phase 2 commit (only the listed tests ran).
 
 ## Last checkpoint
-- Phase 1 done. No code changed. No test run yet.
-- Open steps: Furkan's choice of option and of the reminder rule, then phase 2.
-- Last passing test command: none in this task.
+- 2026-12-15: phase 2 committed on the branch (the chat stopped at about 155 tool calls). Nothing merged or pushed.
+- Last passing test commands: `node test/tether-reminder.test.mjs`, `tether-push-text`, `tether-notify-per-mac`, `quiet-replies`, `tether-strings` (823 keys), `tether-push-words`; `node test/tether-gateway.test.mjs` (43/43); `cd tether/ios && xcodebuild -project DSHMobile.xcodeproj -scheme DSHMobile -destination 'platform=iOS Simulator,id=61882487-00B9-4502-B334-1C8C781C0287' test CODE_SIGNING_ALLOWED=NO` (143 tests, 2 skipped, 0 failures).
+- Open steps: Phase 3 above.
 
 # Two red steps of the card-stack browser test: 9a and 10 (branch fix/red-browser-test-steps, base main f7e7bcb1, 2026-12-14)
 

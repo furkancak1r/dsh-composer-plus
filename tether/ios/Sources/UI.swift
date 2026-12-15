@@ -2,11 +2,18 @@
 import SwiftUI
 import PhotosUI
 import AVFoundation
+import UserNotifications
 
 /// iOS gives the APNs device token only to an app delegate: it goes to the Client, which sends it to the Mac.
 final class AppDelegate: NSObject, UIApplicationDelegate {
     var onToken: ((String) -> Void)?
     var onTokenError: ((String) -> Void)?
+    /// The reminder alert's category (the gateway's `category: reminder`, Tether's own reminder alert): its title
+    /// (Reminder) shows also on a Lock Screen that hides previews.
+    func application(_ app: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        UNUserNotificationCenter.current().setNotificationCategories([UNNotificationCategory(identifier: "reminder", actions: [], intentIdentifiers: [], options: [.hiddenPreviewsShowTitle])])
+        return true
+    }
     func application(_ app: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken token: Data) {
         onToken?(token.map { String(format: "%02x", $0) }.joined())
     }
@@ -3072,6 +3079,8 @@ struct SettingsView: View {
                     if c.notifyOn {
                         // Shown while this Mac has a Damon chat (the gateway's Damon filter needs it).
                         if c.botId != nil { Toggle("Notifications only from Damon", isOn: $c.notifyDamonOnly) }
+                        // Reminders come from Damon's chat only.
+                        if c.botId != nil { Toggle("Reminders", isOn: $c.notifyReminders) }
                         Toggle("Only between these hours", isOn: $c.notifyHours)
                         if c.notifyHours {
                             DatePicker("From", selection: hours(\.notifyFrom), displayedComponents: .hourAndMinute)
@@ -3093,6 +3102,9 @@ struct SettingsView: View {
                         }
                         if c.notifyOn, c.botId != nil, c.notifyDamonOnly {
                             Text("Only Damon's replies, approvals, questions and errors come. Damon tells you when your other chats and tasks end, so each event gives one notification.")
+                        }
+                        if c.notifyOn, c.botId != nil {
+                            Text("Reminders that you ask Damon for come with the title Reminder, their own sound and their own group. When this is off, they come as usual notifications.")
                         }
                         if c.notifyOn, c.notifyHours {
                             Text("Outside these hours, Tether sends no notifications. When To is before From, the hours go past midnight (for example 22:00 to 07:00). The same time for both means all day.")

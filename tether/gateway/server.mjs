@@ -504,7 +504,7 @@ export function pushText(text, approval = 'Approval waits') {
 /** The gateway's notification words in Tether's language (the Mac's Composer Plus language): the same Turkish words as
  * Tether's own alerts (ios/Resources/Localizable.xcstrings; test/tether-push-text.test.mjs compares them). */
 export const PUSH_WORDS = {
-  tr: { 'Turn finished': 'Tur tamamlandı', 'Approval needed': 'Onay gerekli', 'DSH has a question': 'DSH’nin bir sorusu var', 'DSH error': 'DSH hatası', 'Approval waits': 'Onay bekliyor' },
+  tr: { 'Turn finished': 'Tur tamamlandı', 'Approval needed': 'Onay gerekli', 'DSH has a question': 'DSH’nin bir sorusu var', 'DSH error': 'DSH hatası', 'Approval waits': 'Onay bekliyor', Reminder: 'Hatırlatma' },
 }
 /** Sends alerts to APNs over HTTP/2 with a provider token. `cfg`: `{ key, keyId, teamId, topic }` (`key` a private key
  * object). `send(token, sandbox, payload)` answers `{ status, reason }` (200: APNs took it). `origin` replaces Apple's
@@ -683,7 +683,11 @@ export function createGateway(opts = {}) {
    * `opts.about(sessionId)` gives `{ chat, project, damon }` (the Host half).
    * `damon`: the chat is Damon's (or one of its subagents: `subagent`), false for another chat, undefined while this Mac
    * has no Damon chat. A phone with Notifications only from Damon (on unless it sent false) gets nothing for another chat,
-   * and no DSH error of Damon's subagent: Damon reports those (2026-11-24: a task's push, then Damon's push about it). */
+   * and no DSH error of Damon's subagent: Damon reports those (2026-11-24: a task's push, then Damon's push about it).
+   * `Reminder` (the Host half: a run of Damon's chat that delivers a reminder, reminderRun; 2026-12-15): the title is the
+   * word "Reminder" and the reply is the body, with Tether's own sound (ios/Resources/reminder.caf), the `reminder`
+   * category (its title stays on a Lock Screen that hides previews) and its own group. A phone with Reminders off gets the
+   * usual alert. */
   function pushAll(title, detail, sessionId) {
     let to = pushTo().filter(d => inHours(d.push.hours))
     if (to.length === 0) return
@@ -695,10 +699,14 @@ export function createGateway(opts = {}) {
     const cut = (s, n) => [...s].slice(0, n).join('') // by code point: an emoji is not split in half
     let lang; try { lang = opts.lang?.() } catch {}
     const words = /^tr(?:-|$)/i.test(lang ?? '') ? PUSH_WORDS.tr : {}
-    const alertTitle = cut(pushText(detail, words['Approval waits']) || (words[title] ?? title), 160)
+    const text = pushText(detail, words['Approval waits'])
+    const alertTitle = cut(text || (words[title] ?? title), 160)
+    const plain = { aps: { alert: { title: alertTitle }, sound: 'default' } }
+    const reminder = title === 'Reminder' && { aps: { alert: { title: words.Reminder ?? 'Reminder', ...(text ? { body: alertTitle } : {}) },
+      sound: 'reminder.caf', category: 'reminder', 'thread-id': 'reminder', 'relevance-score': 1 } }
     for (const d of to) {
       const token = d.push.token
-      apns.push.send(token, d.push.sandbox === true, { aps: { alert: { title: alertTitle }, sound: 'default' } }).then(r => {
+      apns.push.send(token, d.push.sandbox === true, reminder && d.push.reminders !== false ? reminder : plain).then(r => {
         // The Mac page shows why the last push to this phone failed (no secret in it: APNs' reason or the HTTP status).
         if (r.status === 200) pushFails.delete(d.id); else pushFails.set(d.id, { reason: String(r.reason || (r.status ? 'HTTP ' + r.status : 'no answer')).slice(0, 100), at: new Date().toISOString() })
         // The app left the iPhone (or the token is not for this app): forget the token; the phone sends a new one.
@@ -706,20 +714,20 @@ export function createGateway(opts = {}) {
       }, () => {})
     }
   }
-  /** `POST /push` from a paired phone: `{ token, sandbox, on, hours: {from, to, tz} | null, damonOnly?, mac? }`. `damonOnly`:
+  /** `POST /push` from a paired phone: `{ token, sandbox, on, hours: {from, to, tz} | null, damonOnly?, reminders?, mac? }`. `damonOnly`:
    * Notifications only from Damon (a phone that does not send it gets them only from Damon). `mac`: the name that the
-   * phone gave this Mac (Rename Mac), for the subtitle. */
+   * phone gave this Mac (Rename Mac), for the subtitle. `reminders`: Reminders (on unless the phone sends false). */
   async function setPush(req, res, dev) {
     let b
     try { b = JSON.parse(await readBody(req, 4096)) } catch { return reply(res, 400, { error: 'bad request' }) }
     const mins = v => Number.isInteger(v) && v >= 0 && v < 1440
     const hours = b?.hours === null ? null : mins(b?.hours?.from) && mins(b.hours.to) && typeof b.hours.tz === 'string' && b.hours.tz.length <= 64 ? { from: b.hours.from, to: b.hours.to, tz: b.hours.tz } : undefined
     if (typeof b?.on !== 'boolean' || (b.on && (!/^[0-9a-f]{64,200}$/i.test(b.token ?? '') || typeof b.sandbox !== 'boolean' || hours === undefined))) return reply(res, 400, { error: 'bad request' })
-    if ((b.damonOnly !== undefined && typeof b.damonOnly !== 'boolean') || (b.mac !== undefined && (typeof b.mac !== 'string' || b.mac.length > 200))) return reply(res, 400, { error: 'bad request' })
+    if ((b.damonOnly !== undefined && typeof b.damonOnly !== 'boolean') || (b.reminders !== undefined && typeof b.reminders !== 'boolean') || (b.mac !== undefined && (typeof b.mac !== 'string' || b.mac.length > 200))) return reply(res, 400, { error: 'bad request' })
     // Switched on but no device token: the phone says why (iOS's error), and the Mac page shows it.
     const reason = !b.on && typeof b.reason === 'string' && b.reason.trim() !== '' ? b.reason.trim().slice(0, 200) : undefined
     const name = typeof b.mac === 'string' ? [...b.mac.replace(/[\u0000-\u001f\u007f]/g, '').trim()].slice(0, 64).join('') : ''
-    dev.push = b.on ? { on: true, token: b.token.toLowerCase(), sandbox: b.sandbox, hours, ...(b.damonOnly === false ? { damonOnly: false } : {}), ...(name ? { mac: name } : {}) }
+    dev.push = b.on ? { on: true, token: b.token.toLowerCase(), sandbox: b.sandbox, hours, ...(b.damonOnly === false ? { damonOnly: false } : {}), ...(b.reminders === false ? { reminders: false } : {}), ...(name ? { mac: name } : {}) }
       : { on: false, ...(reason ? { reason } : {}) }
     saveDevices()
     reply(res, 200, { push: b.on })
@@ -1213,4 +1221,3 @@ export function createGateway(opts = {}) {
 
   return { start, stop, close, state, newCode, settle, revoke, listenAdmin, emit, push: pushAll, get port() { return port }, get fingerprint() { return fp } }
 }
-

@@ -10,9 +10,10 @@ const core = read('tether/ios/Sources/Core.swift'), ui = read('tether/ios/Source
 const body = (head) => { const i = core.indexOf(head); assert.ok(i >= 0, `Core.swift has ${head}`); return core.slice(i, core.indexOf('\n    }\n', i)); };
 
 // The keys keep their old names: the split reads the one set of older builds from them.
-const names = Object.fromEntries([...core.matchAll(/\b(notifyKey|hoursKey|fromKey|toKey|damonOnlyKey) = "(\w+)"/g)].map((m) => [m[1], m[2]]));
-assert.deepEqual(names, { notifyKey: 'notifications', hoursKey: 'notifyHours', fromKey: 'notifyFrom', toKey: 'notifyTo', damonOnlyKey: 'notifyDamonOnly' }, 'the old key names');
-assert.match(core, /static let notifyKeys = \[notifyKey, hoursKey, fromKey, toKey, damonOnlyKey\]/, 'notifyKeys lists the five settings');
+const names = Object.fromEntries([...core.matchAll(/\b(notifyKey|hoursKey|fromKey|toKey|damonOnlyKey|remindersKey) = "(\w+)"/g)].map((m) => [m[1], m[2]]));
+assert.deepEqual(names, { notifyKey: 'notifications', hoursKey: 'notifyHours', fromKey: 'notifyFrom', toKey: 'notifyTo', damonOnlyKey: 'notifyDamonOnly', remindersKey: 'notifyReminders' }, 'the old key names');
+assert.match(core, /static let notifyKeys = \[notifyKey, hoursKey, fromKey, toKey, damonOnlyKey, remindersKey\]/, 'notifyKeys lists the six settings');
+assert.match(body('private func loadNotify()'), /notifyReminders = \(mac \? d\.object\(forKey: key\(Client\.remindersKey\)\) as\? Bool : nil\) \?\? true/, 'Reminders: on by default');
 // Notifications only from Damon (2026-11-24): on by default for each Mac, sent to the Mac, and the local alert keeps it.
 assert.match(body('private func loadNotify()'), /notifyDamonOnly = \(mac \? d\.object\(forKey: key\(Client\.damonOnlyKey\)\) as\? Bool : nil\) \?\? true/, 'Damon only: on by default');
 assert.match(body('private func notify('), /guard shouldNotify\(\), damonAllows\(sid\),/, 'the local alert keeps Damon only');
@@ -56,7 +57,7 @@ assert.match(read('tether/FEATURES.md'), /^\| notifications \| yes \| .*each pai
 // The cause of "Tether shows no notifications": Tether made them itself, only while iOS kept its socket (seconds after it
 // left the screen), so a closed Tether got none. Now the Mac sends them through APNs. The phone gives each Mac that Mac's
 // own switch and hours (the per-Mac setting decides, not a shared one) with the device token, on each change.
-assert.match(body('func syncPush('), /pushBody\(on: notifyOn, token: [\s\S]*damonOnly: notifyDamonOnly, mac: pairing\?\.label, hours: notifyHours, from: notifyFrom, to: notifyTo, tz: TimeZone\.current\.identifier, reason: tokenError\)[\s\S]*call\("\/push"/, 'syncPush sends this Mac\'s settings, your name for the Mac (and why there is no token) to its gateway');
+assert.match(body('func syncPush('), /pushBody\(on: notifyOn, token: [\s\S]*damonOnly: notifyDamonOnly, reminders: notifyReminders, mac: pairing\?\.label, hours: notifyHours, from: notifyFrom, to: notifyTo, tz: TimeZone\.current\.identifier, reason: tokenError\)[\s\S]*call\("\/push"/, 'syncPush sends this Mac\'s settings, your name for the Mac (and why there is no token) to its gateway');
 assert.match(body('func renameMac('), /if fp == activeFp \{ syncPush\(\) \}/, 'a new name goes to the Mac on screen');
 assert.match(body('private func saveNotify('), /syncPush\(\)/, 'a change of the hours goes to the Mac');
 assert.match(body('@discardableResult func setNotify('), /registerPush\(\)[\s\S]*syncPush\(\)/, 'the switch asks iOS for a device token and tells the Mac');
@@ -72,14 +73,14 @@ assert.match(ui, /didRegisterForRemoteNotificationsWithDeviceToken[\s\S]*onToken
 const gw = read('tether/gateway/server.mjs'), host = read('index.js');
 assert.match(gw, /path === '\/push'\) return setPush\(req, res, dev\)/, 'POST /push stores the phone\'s settings with its pairing');
 assert.match(gw, /pushAll\('Approval needed', v\.request\?\.toolName, v\.agentId\)/); assert.match(gw, /pushAll\('DSH has a question', [^\n]*, v\.agentId\)/); assert.match(gw, /pushAll\('DSH error', v\.args\[1\], v\.args\[0\]\)/);
-assert.match(host, /mobile\?\.push\('Turn finished', words, agent\.id\)/, 'the Host half pushes Turn finished with the reply (pushWords) when a root chat stops');
+assert.match(host, /: 'Turn finished';\n\s*if \(words\) mobile\?\.push\(title, words, agent\.id\)/, 'the Host half pushes Turn finished (or Reminder) with the reply (pushWords) when a root chat stops');
 // The title is what happened (no Mac/project subtitle, no chat body), on the Mac's push and on the phone's own one.
 assert.match(gw, /alert: \{ title: alertTitle \}/, 'the push title is what happened, with no subtitle or body');
 assert.match(host, /about: chatAbout,/, 'the Host half names the chat and its project for the gateway');
 assert.match(body('private func notify('), /c\.title = alertTitle\(title, detail\)/, 'the local alert uses alertTitle');
 assert.match(body('func alertTitle('), /pushText\(detail, approval:[\s\S]*text\.isEmpty \? event : text/, 'the local alert: what happened, else the event word');
 // The rules themselves: QuietReplyTests (iOS) on test/fixtures/quiet-replies.json; here only that the turn end uses them.
-assert.match(core, /let kind = reason\?\["kind"\] as\? String\n(?:\s*\/\/.*\n)*\s*let bot = current != nil && current == botId\n\s*let words: String\? = bot \? damonWords\(events, reason: kind\) : kind == "error" \? nil : [^\n]*quietTurn\(reply: r, reason: kind\)[^\n]*\n\s*\/\/[^\n]*\n\s*if let words, !words\.isEmpty \{\n\s*notify\(String\(localized: "Turn finished"\), words, session: current\)\n\s*UINotificationFeedbackGenerator\(\)\.notificationOccurred\(\.success\)\n\s*\}/, 'the local Turn finished: Damon\'s words (damonWords), other chats their reply; a quiet Damon turn gives no alert and no buzz');
+assert.match(core, /let kind = reason\?\["kind"\] as\? String\n(?:\s*\/\/.*\n)*\s*let bot = current != nil && current == botId\n\s*let words: String\? = bot \? damonWords\(events, reason: kind\) : kind == "error" \? nil : [^\n]*quietTurn\(reply: r, reason: kind\)[^\n]*\n\s*\/\/[^\n]*\n\s*if let words, !words\.isEmpty \{\n\s*notify\(String\(localized: "Turn finished"\), words, session: current, reminder: bot && reminderTurn\(events\)\)\n\s*UINotificationFeedbackGenerator\(\)\.notificationOccurred\(\.success\)\n\s*\}/, 'the local Turn finished: Damon\'s words (damonWords), other chats their reply; a quiet Damon turn gives no alert and no buzz');
 // A failed turn of the open chat (review 2026-11-24): it gives no Turn finished alert, so its DSH error alert must come
 // (with the error buzz), as for another chat. One failure, one alert.
 assert.match(body('func sessionError('), /if sid == current \{[\s\S]*?notificationOccurred\(\.error\)\n\s*\}\n(?:\s*\/\/.*\n)*\s*let damonSubagent = notifyDamonOnly && botId != nil && sid != botId && damonAllows\(sid\)\n\s*if !damonSubagent \{ notify\(String\(localized: "DSH error"\), m, session: sid\) \}/, 'the open chat\'s failure alerts too; a Damon subagent\'s failure is Damon\'s news (as the gateway)');
