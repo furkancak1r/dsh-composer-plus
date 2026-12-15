@@ -31,8 +31,29 @@ Find the cause (with evidence) of the Damon chat that sometimes does not scroll,
 ## Allowed paths
 `client.js`, `test/` (new or changed test and its entry in `package.json` `test:all`), `IMPLEMENTATION_PLAN.md`, `tether/FEATURES.md` (a gap line only).
 
+## Findings (phase 2-3, measured with `test/browser-reply-scroll.mjs`, dsh 0.3.0-rc.2, main 386293c5)
+- Cause: a scroll problem, not a busy main thread. dsh opens a chat with its newest history page only (`session.ts` `HISTORY_PAGE_OPTIONS`: 50 messages, two turns; dsh 0.3 `bufferOlder` trims back to it, `service.ts:172`). In a Damon chat of `[quiet]` news turns that page holds about one reply. `ReplyFeed` pages only inside the loaded cards (`replyPage`), so it showed 1 card, `scrollHeight - clientHeight = 0`, no Load earlier; the wheel moved nothing (scrollTop 0 → 0). The feed covers dsh's hidden chat, so dsh's own history loader got no scroll either.
+- Main thread: long tasks only at the first open (max 311 ms before, 427 ms after: dsh draws the hidden rows); 0 long tasks while a turn streamed with 6 news notes; a click in the message box took 36 ms. The page did not freeze.
+- Before the fix (main, `PLUGIN=<main checkout>`): FAIL (1 card, no Load earlier, range 0, wheel 0 → 0; after the tab switch and a resize still no Load earlier).
+
+## Fix (phase 4)
+- `ReplyFeed` reads dsh's session (`historyOf` = `ctx.sessions.binding(id).session`: `hasMore`, `loadingOlder`, `historyLoadStatus`, `loadOlder`). It asks dsh for older pages until it holds one page of replies more than it shows, at most `HISTORY_PAGES` (10) dsh pages per page of cards. Load earlier also shows while dsh has more history; a click asks dsh again, and the cards come above with the place kept (`kept` waits for the new cards). A load error or no `hasMore`: as before.
+- Tests: `test/reply-cards.test.mjs` (new block: one reply → asks dsh; cap; click; trimmed window; no request without history, on error, without the session face). `test/browser-reply-scroll.mjs` (new, by hand).
+- After the fix: PASS on dsh 0.2.0-rc.2, 0.2.2-rc.5, 0.3.0-rc.1, 0.3.0-rc.2 (QUIET 150: 8 cards at the first view, wheel 533 → 0 → 533, Load earlier 8 → 16 with 0 px move, while a turn streams wheel 1589 → 989 and it stays, tab switch and resize keep the cards and the wheel). QUIET 300 on rc.2: 1 card and Load earlier at first, one click gives 8 cards, then all steps PASS.
+- Screenshots: `~/Library/Caches/cp-sohbet-donma/sohbet-kaydirma-*-{once,sonra-300}.png` (once = main's code, QUIET 300; sonra-300 = final code). The `-sonra.png` set is from an intermediate fix (HISTORY_PAGES 4): not final evidence. Open: a new set with QUIET 150, `TAG=sonra-150`.
+- Tether (code reading only, not tested): Load earlier shows while `c.hasOlder`; `loadEarlierCards` calls `c.loadOlder()` once when the page has no older cards, so the phone list does not freeze. Gap row added to "Assistant chat: gaps" in `tether/FEATURES.md` (one tap loads one dsh page, the first view does not fill a page). No Tether code change.
+- Red proof: the browser test on main's code (`PLUGIN=<main checkout>`, QUIET 150: 6 FAILs). The unit test block cannot run on main (main has no `HISTORY_PAGES` export), so the unit test is not a red proof.
+- Auto review refused one combined bash command with shell variables (`C=…; D=…; export …`, guard "Branch and worktree removal"). Not tried again another way; tests run as separate commands with literal paths.
+
 ## Last checkpoint
-- 2026-12-15: phase 1 (this plan section). Next: phase 2.
+- 2026-12-15 (about 150 tool calls, the chat stops here): phases 1-4 done (cause, fix, tests, Tether gap row). Last passing: `npm test` 194/194, `git diff --check` clean, `node test/reply-cards.test.mjs`; `TMPDIR=~/Library/Caches/cp-sohbet-donma/tmp PLAYWRIGHT=<Mergen>/node_modules/playwright PORT=37xx node test/browser-reply-scroll.mjs <dsh bin>` PASS on 0.2.0-rc.2, 0.2.2-rc.5, 0.3.0-rc.1, 0.3.0-rc.2 (QUIET 150) and on rc.2 with QUIET 300.
+- Next steps, in order:
+  1. Final screenshots: QUIET 150, `TAG=sonra-150`, `SHOTS=~/Library/Caches/cp-sohbet-donma`, port 3770 or higher (3700-3760 used).
+  2. Related browser tests on rc.2, one literal command each, after a free-port check: browser-reply-pages (ports 3600+i), browser-process-flow-tab (3800+i), browser-card-stack, browser-load-older (`PORT=`, default 3281). Then `npm test`.
+  3. review-guard in a subagent on `main...HEAD` (default model), rounds until no P0-P2; fix P3/P4, tests, commit; commit this plan before the merge.
+  4. If local main moved, merge main into the branch; then `git -C <main checkout> merge --ff-only fix/damon-chat-scroll-freeze`; `node scripts/live-copy-check.mjs` (MIXED: known first-parent and tag limits).
+  5. Delete only my test homes in `~/Library/Caches/cp-sohbet-donma/tmp` (`dsh-card-stack-*` that I made, my `npm-cache`), each whole with `rm -r`; keep the screenshots. Then the Turkish report with a "Doğrulanmadı" part (Furkan's real 4775-turn chat is the same case: inference; the `bufferOlder` trim after a tab switch: not measured; Tether: code reading only; the app.asar rc.2 lib hash difference).
+- Risk: the first open now draws more of dsh's hidden rows (long tasks sum 425 → 882 ms at the first open with 150 news turns, max 427 ms; QUIET 300: sum 1234 ms, max 394 ms).
 
 # Automation chats: read tools and late-round note (branch feat/automation-chat-read-late-notice, base main 3d26490f, 2026-12-14)
 

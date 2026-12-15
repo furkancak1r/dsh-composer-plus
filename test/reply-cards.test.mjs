@@ -21,7 +21,7 @@ globalThis.document = { body: { tag: 'body' }, querySelector: () => null, addEve
 const ANCHOR = '/** Feature switches, in Settings order.';
 const src = read('client.js');
 assert.ok(src.includes(ANCHOR));
-eval(src.replace(ANCHOR, `globalThis.__rc = { replyImageUrl, pathImagesOf, mdLabelsOf, failureTextOf, replyCardsOf, replyParts, readReplyMarks, markReplies, replyUnread, replyOrder, createReplyRead, replySig, chatStateKey, ReplyCard, ReplyFeed, replySections, sideReadId, replyPage, REPLY_PAGE, REPLY_READ_KEY, REPLY_SHOWN_KEY, REPLY_CSS, REPLY_MAX };\n    ${ANCHOR}`));
+eval(src.replace(ANCHOR, `globalThis.__rc = { replyImageUrl, pathImagesOf, mdLabelsOf, failureTextOf, replyCardsOf, replyParts, readReplyMarks, markReplies, replyUnread, replyOrder, createReplyRead, replySig, chatStateKey, ReplyCard, ReplyFeed, replySections, sideReadId, replyPage, REPLY_PAGE, REPLY_READ_KEY, REPLY_SHOWN_KEY, REPLY_CSS, REPLY_MAX, HISTORY_PAGES };\n    ${ANCHOR}`));
 const h = (t, p, ...c) => ({ t, p: p ?? {}, c });
 // A small hook runtime (by call order) for ReplyFeed: state, refs and effects with deps (run after each draw).
 let hooks = []; let hi = 0; let pending = [];
@@ -31,7 +31,7 @@ const React = { createElement: h, Fragment: 'F', useState: (v) => { const i = hi
   useLayoutEffect: (f, deps) => { const i = hi++; const old = hooks[i]; if (old === undefined || changed(old.deps, deps)) pending.push(() => { old?.off?.(); hooks[i] = { deps, off: f() }; }); } };
 React.useEffect = React.useLayoutEffect;
 mod.factory((n) => (n === 'react' ? React : n === 'react-dom' ? { createPortal: (el, host, key) => ({ portal: el, host, key }) } : {}));
-const { replyImageUrl, pathImagesOf, mdLabelsOf, failureTextOf, replyCardsOf, replyParts, readReplyMarks, markReplies, replyUnread, replyOrder, createReplyRead, replySig, chatStateKey, ReplyCard, ReplyFeed, replySections, sideReadId, replyPage, REPLY_PAGE, REPLY_READ_KEY, REPLY_SHOWN_KEY, REPLY_CSS, REPLY_MAX } = globalThis.__rc;
+const { replyImageUrl, pathImagesOf, mdLabelsOf, failureTextOf, replyCardsOf, replyParts, readReplyMarks, markReplies, replyUnread, replyOrder, createReplyRead, replySig, chatStateKey, ReplyCard, ReplyFeed, replySections, sideReadId, replyPage, REPLY_PAGE, REPLY_READ_KEY, REPLY_SHOWN_KEY, REPLY_CSS, REPLY_MAX, HISTORY_PAGES } = globalThis.__rc;
 const find = (n, pred) => { if (n === null || typeof n !== 'object') return []; if (Array.isArray(n)) return n.flatMap((c) => find(c, pred)); return [...(pred(n) ? [n] : []), ...(n.c ?? []).flat(Infinity).flatMap((c) => find(c, pred))]; };
 const text = (n) => (typeof n === 'string' ? n : Array.isArray(n) ? n.map(text).join('') : n?.c ? text(n.c) : '');
 
@@ -563,7 +563,50 @@ const chatOf = (nodes) => ({ nodes: new Map(nodes.map((n) => [n.key, n])) });
   props.sessionId = 'feed'; snap = chat;
   // The click stops the follow to the bottom, so the cards that come above do not move the feed (a structure check: the
   // mock runs no ResizeObserver; test/browser-reply-pages.mjs measures it).
-  assert.match(src, /follow\.current = false; \/\/ the cards that come above must not move the feed to its bottom\n\s*setFloor\(page\.next\);/, 'structure: Load earlier stops the follow');
+  assert.match(src, /follow\.current = false; \/\/ the cards that come above must not move the feed to its bottom\n\s*if \(page\.older\) setFloor\(page\.next\);/, 'structure: Load earlier stops the follow');
+}
+
+// dsh loads only the newest history page (Furkan, 2026-12-15: "kaymıyor ... donuyor"): a Damon chat of [quiet] news
+// showed one card, nothing to scroll and no Load earlier. The feed asks dsh for older pages (at most HISTORY_PAGES per
+// page of cards), and Load earlier asks again when every loaded card shows.
+{
+  const replyNodes = (from, to) => { const out = []; for (let n = from; n <= to; n++) out.push(step(n, 0, n * 10, [txt(`**Yanıt ${n}.** Gövde.`)]), tail(n, n * 10)); return out; };
+  let nodes = replyNodes(30, 30); const subs = new Set();
+  const source = { getSnapshot: () => chatOf(nodes), subscribe: (fn) => { subs.add(fn); return () => subs.delete(fn); } };
+  const store = createReplyRead(); store.start('dsh', 1000);
+  const replies = { chatOf: () => source, rollback: { subscribe: () => () => {}, of: () => ({ withdrawn: [], inherited: 0 }) }, check: { ask() {}, subscribe: () => () => {}, ready: () => true }, read: store };
+  const scroll = { getBoundingClientRect: () => ({ left: 0, top: 0, width: 800, bottom: 600 }), querySelector: () => null };
+  const host = { querySelector: (q) => (q === '[data-conversation-scroll]' ? scroll : null), getBoundingClientRect: () => ({ left: 0, top: 0 }), setAttribute() {}, removeAttribute() {} };
+  // dsh's session: its snapshot (hasMore, loadingOlder, historyLoadStatus) and loadOlder, which starts one page.
+  let snap = { hasMore: true, loadingOlder: false, historyLoadStatus: 'idle' }; let calls = 0;
+  const session = { subscribe: () => () => {}, getSnapshot: () => snap, loadOlder: () => { calls++; snap = { ...snap, loadingOlder: true, historyLoadStatus: 'loading' }; return Promise.resolve(); } };
+  const flag = (v) => ({ subscribe: () => () => {}, getSnapshot: () => v, set() {} });
+  const props = { sessionId: 'dsh', host, replies, shown: flag(false), statusSeats: { subscribe: () => () => {}, getSnapshot: () => new Map() }, offers: { subscribe: () => () => {}, of: () => undefined, choiceOf: () => undefined }, picks: {}, locale: () => 'tr', t: (k) => k, historyOf: () => session };
+  hooks = []; pending = [];
+  const render = () => { for (let n = 0; n < 8; n++) { hi = 0; const out = ReplyFeed(props); const run = pending; pending = []; for (const f of run) f(); if (run.length === 0) return out; } throw Error('no stable draw'); };
+  const seqsOf = (out) => find(out, (n) => n.t === ReplyCard).map((n) => n.p.card.seq);
+  const olderOf = (out) => find(out, (n) => n.t === 'button' && n.p['data-reply-older'] !== undefined)[0];
+  const pageDone = (more = []) => { nodes = [...more, ...nodes]; snap = { ...snap, loadingOlder: false, historyLoadStatus: 'idle' }; for (const fn of subs) fn(); return render(); };
+  let out = render();
+  assert.deepEqual([seqsOf(out), calls], [[300], 1], 'one reply loaded: the feed asks dsh for an older page');
+  assert.ok(olderOf(out), 'Load earlier while dsh has more history');
+  for (let n = 1; n < HISTORY_PAGES + 3; n++) out = pageDone(); // pages of [quiet] news only: no new reply
+  assert.equal(calls, HISTORY_PAGES, `at most ${HISTORY_PAGES} pages without a new reply`);
+  assert.deepEqual([seqsOf(out), olderOf(out)?.p['data-reply-older']], [[300], '1'], 'then Load earlier stays');
+  // A click asks dsh again; its replies come above the card that showed.
+  olderOf(out).p.onClick({ currentTarget: olderOf(out), detail: 1 }); out = render();
+  assert.equal(calls, HISTORY_PAGES + 1, 'the click asks dsh for the next page');
+  out = pageDone(replyNodes(10, 29)); // a page with 20 older replies
+  assert.deepEqual(seqsOf(out), [230, 240, 250, 260, 270, 280, 290, 300], 'the click fills the first page (the newest 8 replies), the older ones above');
+  assert.equal(calls, HISTORY_PAGES + 1, 'enough replies loaded: no more pages');
+  // dsh trims its window back (dsh 0.3 bufferOlder, a reopened chat): the feed asks again.
+  nodes = replyNodes(30, 30); hooks = []; pending = []; out = pageDone();
+  assert.deepEqual([seqsOf(out), calls], [[300], HISTORY_PAGES + 2], 'a new feed with one reply asks again');
+  // No more history, a load error, or a dsh without the session face: no request, no Load earlier (as before).
+  for (const s of [{ hasMore: false, loadingOlder: false, historyLoadStatus: 'idle' }, { hasMore: true, loadingOlder: false, historyLoadStatus: 'error' }, undefined]) {
+    snap = s; props.historyOf = s === undefined ? undefined : () => session; hooks = []; pending = []; calls = 0; out = render();
+    assert.deepEqual([calls, olderOf(out)], [0, undefined], `no request: ${JSON.stringify(s)}`);
+  }
 }
 
 // The İşlem akışı tab (Furkan, 2026-12-01: "işlem akışına geçemiyorum düzelt"): dsh draws one view of the chat at a time in
