@@ -1,3 +1,58 @@
+# Tether: a task that waits for you is not a Senden card (branch fix/tether-for-you-waiting-chats, base main dfe1bb9c, 2026-12-15)
+
+Task (Damon, 2026-12-15): port the Senden fix (0c5282e7, merged in dfe1bb9c) to Tether. A red test on main gets a fix branch the same day. Standing approval: branch, review, merge into local main. No push, no live copy, no iPhone install, no DSH restart, no AIProxy change, no docs/features.json change. Another chat works on `feat/tether-reminder-notifications`: change only the lines that this task needs.
+
+## Objective
+Tether's port `statusCards` (`tether/ios/Sources/Core.swift`) groups a task that waits for the user as Sürüyor, not Senden, as client.js `statusCards` does since 0c5282e7. The iOS XCTests of the shared tables `test/fixtures/status-cards.json` and `test/fixtures/status-queue.json` pass again. `tether/FEATURES.md` tells the change.
+
+## Evidence (verified on dfe1bb9c)
+- 0c5282e7, client.js `statusCards`: `stateGroup` maps `waiting` to `suruyor`; the item rule loses `|| task?.state === 'waiting'`. Fixtures: status-cards.json (case 1: task t4 "Hotels" moves from senden to suruyor, counts senden 3→2, suruyor 2→3; three new cases), status-queue.json (entry `senden|t4` removed).
+- Core.swift `statusCards` still has both old rules: the `stateGroup` closure (`t.state == "waiting" ? "senden"`) and the item rule (`|| task?.state == "waiting" ? "senden"`). The doc comment above it says "then a wait" (client.js now says "then an item's wait").
+- `tether/ios/Tests/Tests.swift`: `testStatusCardsMatchTheMac` and `testStatusQueueMatchesTheMac` read the two fixtures. `npm test` runs no XCTest (`test/status-cards.test.mjs` checks client.js only), so main CI stayed green.
+- `tether/FEATURES.md`: row `assistantTodos` says the ports keep the shared tables (false on main); row "Sürüyor filter" says the grouping did not change and that the Status sheet lists running and waiting tasks.
+- The reminder branch changes Core.swift only near lines 1536-4240 and FEATURES.md near line 29 (the `notifications` row): no overlap with these lines.
+
+## Invariants
+- client.js, index.js, the fixtures, docs/features.json, UI.swift and Tests.swift do not change.
+- Core.swift: only the lines of `statusCards` (two code lines and its comment).
+- No change to a safety gate. iOS tests only with `xcodebuild test` (no app to the front, no Simulator window opened by hand).
+
+## Acceptance criteria
+1. Red on main: the two XCTests fail on the changed fixture cases.
+2. Green after the fix: the iOS test run passes (a failure that is red on main too is reported, not fixed here); `npm test` passes; `git diff --check` is clean.
+3. review-guard (separate subagent) on `main...HEAD`: no P0/P1/P2; P3/P4 fixed.
+4. Merge into local main; `node scripts/live-copy-check.mjs` result reported.
+
+## Phases
+1. This plan section, commit.
+2. Red: iOS tests on the main code.
+3. Fix: Core.swift, tether/FEATURES.md.
+4. Green: iOS tests, `npm test`, `git diff --check`.
+5. Review, fixes, plan commit, merge into local main, live-copy-check.
+
+## Allowed paths
+`tether/ios/Sources/Core.swift`, `tether/FEATURES.md`, `IMPLEMENTATION_PLAN.md`.
+
+## Checks
+- iOS (tether/AGENTS.md command): in `tether/ios`, `xcodebuild -project DSHMobile.xcodeproj -scheme DSHMobile -destination 'platform=iOS Simulator,name=iPhone 17 Pro' test CODE_SIGNING_ALLOWED=NO`. On this Mac `name=iPhone 17 Pro` finds no device (xcodebuild picks iOS 27.2, which has no iPhone 17 Pro), so the runs use `-destination 'platform=iOS Simulator,id=A5766181-4A27-457E-81C2-DFDE4A0F018F'` (iPhone 17 Pro, iOS 26.5).
+- `npm test`, `git diff --check`.
+
+## Results
+- Red on main code (before 1a7d58c7): 141 tests, 2 skipped, 10 failures, all in `testStatusCardsMatchTheMac` (the "every group" case, the three new cases) and `testStatusQueueMatchesTheMac` (`senden|t4`); `** TEST FAILED **`.
+- Fix 1a7d58c7: Core.swift `stateGroup` and the item rule, the doc comment; tether/FEATURES.md rows `assistantTodos` and "Sürüyor filter".
+- Green: 141 tests, 2 skipped, 0 failures, `** TEST SUCCEEDED **`; `npm test` 194/194; `git diff --check` clean.
+- review-guard round 1 (separate subagent, default model; the sonnet model is not configured): P0 0, P1 0, P2 0, P3 1 (stale checkpoint), P4 2 (reminder line number; FEATURES.md wording: branch name instead of a commit hash, "the XCTests call the port"). All fixed in the plan commit before the merge; FEATURES.md is text only, so the tests were not run again for it.
+- `node scripts/live-copy-check.mjs` before the merge: `MATCH 3d26490f Release 1.42.0: plan state before the merge into main (7 commits behind main)`.
+
+## Other Tether parity lists (checked, not changed)
+- The other shared tables that Tests.swift reads did not change in `3d26490f..dfe1bb9c`; their XCTests pass.
+- Swift copies equal client.js/index.js: `optionHeadings`, `optionRecommended`, `calloutKinds`, `damonPrompts` (= `DAMON_PROMPTS`).
+- No row in tether/FEATURES.md for e9c3e963 (Assistant Research line: web fallback order). It is a Host prompt line, so the phone needs no code; only the note is missing.
+- tether/AGENTS.md iOS test command uses `name=iPhone 17 Pro`, which fails on this Mac (see Checks).
+
+## Last checkpoint
+- Phases 1-4 done (plan 489ad406, fix 1a7d58c7, green tests above); review round 1 done and its P3/P4 fixed. Open: commit this plan and the FEATURES.md wording, merge into local main (`--no-ff`), `node scripts/live-copy-check.mjs` after the merge. Last passing test commands: the iOS command with the `id=` destination above, and `npm test`.
+
 # Automation chats: read tools and late-round note (branch feat/automation-chat-read-late-notice, base main 3d26490f, 2026-12-14)
 
 Approval: Furkan, 2026-12-14, token `2026-12-14-hata-2`, not live. Source: error review `Damon/Günlük/Hata-incelemesi/2026-12-14.md`, Hata 1(a) and Hata 2(a).
