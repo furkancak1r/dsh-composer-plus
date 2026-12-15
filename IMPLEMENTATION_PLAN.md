@@ -1,3 +1,69 @@
+# Tether reminder notifications (branch feat/tether-reminder-notifications, base main 9c8830f6, 2026-12-15)
+
+Furkan's request (exact text, relayed by Damon): "tether a ayrı bir bildirim seçeneği ekle hatırlatma olarak kullanılacak örnek olarak ben ai a bana şunu şu saatte hatırlat dedim normal uygulama simgesi çıkmasın başka bir simge çıksın daha dikkat çekici olsun vs ayarla"
+
+## Objective
+When a Damon `schedule_create` reminder (target this_session) fires, Tether shows a separate reminder notification.
+
+## Acceptance criteria
+1. Reminders have their own notification category and their own Tether setting.
+2. Only reminder deliveries get this type. Normal Damon replies keep the current notification.
+3. The notification shows a reminder image, not the app icon, within what iOS and the signing profile allow.
+4. The notification is more noticeable (own sound, time-sensitive level, title "Hatırlatma"), within what the entitlements allow.
+
+## Invariants
+- No `/tmp`. Work files and screenshots go in `~/Library/Caches/tether-hatirlatma/`.
+- No git fetch or push, no real APNs push, no live copy, no iPhone install, no portal change.
+- Do not read the .p8 key and do not print certificates. Do not touch `.sakana/`. No change to the desktop Damon chat UI.
+- UI texts in `tether/ios/Resources/Localizable.xcstrings` (en, tr). Gateway `PUSH_WORDS.tr` equals the xcstrings tr values.
+- After `ios/project.yml` changes: `xcodegen generate`. After `docs/features.json` changes: `npm run build:readme`.
+
+## Phases
+1. Findings and options (this section). Stop and report: a portal step is needed for criteria 3 and 4 in full.
+2. Build the approved option (gateway, Host, iOS, docs, tests).
+3. Checks: `npm test`, iOS unit tests, simulator `simctl push` screenshots (normal and reminder), review-guard rounds.
+4. Commit the plan, report with screenshot paths. Merge into local main only after Furkan's "tamam".
+
+## Allowed paths (phase 2, option A)
+`tether/gateway/server.mjs`, `index.js` (reminder flag at turn end), `tether/ios/{project.yml,Sources/Core.swift,Sources/UI.swift,Tests/Tests.swift,Resources/*}`, `tether/FEATURES.md`, `docs/features.json` and its generated files, `test/tether-*.test.mjs`, `test/quiet-replies.test.mjs`, `IMPLEMENTATION_PLAN.md`.
+
+## Findings (phase 1, verified)
+- Gateway `pushAll(title, detail, sessionId)` in `tether/gateway/server.mjs` sends `{aps:{alert:{title}, sound:'default'}}` with `apns-push-type alert` and priority 10. No category, `thread-id` or `interruption-level`. `POST /push` stores `{on, token, sandbox, hours, damonOnly}` per phone.
+- Host `index.js` calls `mobile?.push('Turn finished', words, agent.id)` at running to idle. `test/quiet-replies.test.mjs` and `test/tether-notify-per-mac.test.mjs` match this text with a regex. `turnPrompt(agent)` gives the source kind of the newest prompt (`user`, `schedule`, news) and leaves out `[SCHEDULE CHANGE]`.
+- dsh 0.3.0-rc.2 delivers each schedule occurrence as a user message with `source:{kind:'schedule'}` and the text `[SCHEDULE REMINDER]` (or `[SCHEDULE REMINDER BATCH]`) with `schedule_id_json`, `occurrence_at` and `reminder_prompt_json` (dsh-schedule `src/runtime.ts`, `src/domain.ts`).
+- dsh does not mark a user reminder apart from an automation. The Damon chat gets both: reminders ("... hatırlatması", prompt "Hatırlatma (Furkan … istedi)") and automations ("Sabah proje özeti", weekly to-do cleanup, PR checks).
+- Tether iOS: one app target, no extension, no entitlements file. `AppDelegate` handles only the device token: no `UNUserNotificationCenterDelegate`, no category. Local `notify` (Core.swift) runs only when push is off and the app is not active.
+- Signing: `push.mobileprovision` (App ID `9LYL5R6LS4.com.furkancakir.dshmobile`) has `aps-environment development` and `get-task-allow` only. `dev.mobileprovision` is a wildcard `9LYL5R6LS4.*` without aps. No profile has `com.apple.developer.usernotifications.time-sensitive` or `com.apple.developer.usernotifications.communication`.
+- Apple: payload `category` must match a registered `UNNotificationCategory`. `sound` names a file in the app bundle or `Library/Sounds`, with no entitlement. `interruption-level` `time-sensitive` needs the Time Sensitive capability. A standard notification always shows the app icon. Only a communication notification (Communication Notifications capability, `INSendMessageIntent` with an `INPerson` image, and a Notification Service Extension for remote pushes) shows another image in place of the app icon. An image attachment shows as a thumbnail next to the app icon. A remote push needs a Notification Service Extension for an attachment.
+
+## Conclusion of phase 1
+Criteria 3 (no app icon) and 4 (time-sensitive) in full need a portal step: a capability on the App ID and a new provisioning profile. Phase 2 waits for the choice.
+
+### Option A (no portal step)
+- Payload `category: "reminder"`, `thread-id: "reminder"`, title "Hatırlatma" + the reminder text, own sound file in the app bundle, `relevance-score: 1`.
+- Tether per-Mac setting "Hatırlatmalar" (on/off), sent in `POST /push`.
+- The app icon stays. The level stays `active`.
+- A reminder image only as a thumbnail of a local notification (attachment).
+
+### Option B (portal: Time Sensitive)
+- Add Time Sensitive Notifications to App ID `com.furkancakir.dshmobile`, make a new push profile, add the entitlement. Then the payload also gets `interruption-level: time-sensitive` (passes Focus and the summary; the user can switch it off per app).
+
+### Option C (portal: Communication Notifications)
+- Add Communication Notifications to the App ID, add a Notification Service Extension (own App ID and profile), and donate an `INSendMessageIntent` with an "Hatırlatma" person and image. This is the only way to show another image in place of the big app icon. The largest option.
+
+### Open decision: which deliveries are reminders
+1. Every scheduled turn of the Damon chat (automations too).
+2. Only marked reminders: the Damon prompt line makes a reminder title start with "Hatırlatma", and the Host reads the schedule title by `schedule_id_json`.
+
+## Not verified
+- A Notification Service Extension signed with the wildcard `dev.mobileprovision` for a remote image (no aps entitlement in that profile; Apple does not need aps on the extension, but not tested).
+- How the time-sensitive level looks on the real iPhone (only the Apple docs were read).
+
+## Last checkpoint
+- Phase 1 done. No code changed. No test run yet.
+- Open steps: Furkan's choice of option and of the reminder rule, then phase 2.
+- Last passing test command: none in this task.
+
 # Two red steps of the card-stack browser test: 9a and 10 (branch fix/red-browser-test-steps, base main f7e7bcb1, 2026-12-14)
 
 Furkan's approval (exact text, typed in the Assistant chat on 2026-12-14): "Onaylıyorum: Alt ajanlar paneli ekran görüntüsü tamam, Composer Plus main f7e7bcb1 canlı kopyaya alınsın (push ayrı onayla); Composer Plus'ta kırmızı iki tarayıcı testi (dar ekranda panel yanaşması, Kararlar penceresi) yeni dalda düzeltilsin, testler ve ayrı review sonrası main'e alınsın (canlı kopya ayrı onayla)". Token: 2026-12-14-cp-panel-canli-1. This branch does only the two red test steps. Another agent updates the live copy.
