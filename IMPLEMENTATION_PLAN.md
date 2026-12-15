@@ -57,6 +57,118 @@ Second approval: Furkan, 2026-12-15, token `2026-12-15-gece-surme-1`: this branc
 2026-12-15: code and tests done (index.js, test/assistant.test.mjs, test/assistant-bot.test.mjs), Tether gap row added (tether/FEATURES.md, "Assistant chat: gaps"). `node test/assistant.test.mjs` and `node test/assistant-bot.test.mjs` pass.
 Open steps: `npm test`, commit, review-guard rounds, docs decision (the `how`/`llms` sentences, see Risks), merge of main, ff-only into local main, `node scripts/live-copy-check.mjs`.
 
+# Two red steps of the card-stack browser test: 9a and 10 (branch fix/red-browser-test-steps, base main f7e7bcb1, 2026-12-14)
+
+Furkan's approval (exact text, typed in the Assistant chat on 2026-12-14): "Onaylıyorum: Alt ajanlar paneli ekran görüntüsü tamam, Composer Plus main f7e7bcb1 canlı kopyaya alınsın (push ayrı onayla); Composer Plus'ta kırmızı iki tarayıcı testi (dar ekranda panel yanaşması, Kararlar penceresi) yeni dalda düzeltilsin, testler ve ayrı review sonrası main'e alınsın (canlı kopya ayrı onayla)". Token: 2026-12-14-cp-panel-canli-1. This branch does only the two red test steps. Another agent updates the live copy.
+
+## Objective
+Find the cause of each red step of `test/browser-card-stack.mjs` and fix it:
+1. Step 9a (`dsh with a Session panel docks it at 1360 px; older dsh has none`): red on dsh 0.3.0-rc.1 and 0.2.3-alpha.4.
+2. Step 10 (`decide.click()` times out: the Kararlar dialog takes the click): red on dsh 0.2.2-rc.5.
+
+## Invariants
+- Evidence for each cause from the installed dsh source: Composer Plus code wrong, or a dsh change on purpose.
+- Code wrong: fix the code. dsh change on purpose: change the expectation, cite the dsh source line, and prove with headless screenshots at 1360 px and 1920 px that the Damon chat, the status cards and the "Alt ajanlar" panel show correctly.
+- No step passes by a removed check or a skip, unless dsh removed the feature on purpose (cite the line).
+- Step 10: also check if a real user can click past the Kararlar dialog in that dsh version.
+- A fix that changes the Damon chat, the status cards or the Kararlar dialog: stop before the change and report options in Turkish.
+- No Tether change (a difference goes into `tether/FEATURES.md`). No change to language texts in `docs/features.json`.
+- Browser runs: the repo's own headless test only, `chromiumSandbox: true`, never `--no-sandbox`, no headed mode; the test's throwaway home only, never `~/.dsh`.
+- No push, tag, release or npm publish; no network command; no live copy change.
+
+## Acceptance criteria
+- Steps 9a and 10 pass on each installed dsh version that the test runs on; no check removed.
+- `npm test` passes; `git diff --check` is clean.
+- A review-guard round in a separate subagent gives no P0/P1/P2; its P3/P4 findings are fixed.
+- Screenshots in `~/Library/Caches/cp-kirmizi-testler`.
+
+## Phases
+1. This plan section (before any code change).
+2. Reproduce both steps on each installed dsh version; find the causes in the dsh source.
+3. Fix (code or expectation); screenshots at 1360 px and 1920 px.
+4. `npm test`, `git diff --check`, browser test on each dsh version.
+5. review-guard (separate subagent); fix the findings.
+6. Commit the plan and state on the branch; merge into local main; quote `node scripts/live-copy-check.mjs`.
+
+## Allowed paths
+`test/browser-card-stack.mjs`, `client.js` (only when the code is wrong), `tether/FEATURES.md` (difference note only), `IMPLEMENTATION_PLAN.md`; after the decision also the unit tests that follow the code: `test/assistant-todos-client.test.mjs`, `test/decision-dialog.test.mjs`.
+
+## dsh versions (installed, checked 2026-12-14)
+- 0.3.0-rc.1: the desktop app's `app.asar` (`dsh/node_modules/@deepseek-ai/dsh/lib/bin.js`, `--version` 0.3.0-rc.1 under `ELECTRON_RUN_AS_NODE=1`).
+- 0.2.3-alpha.4, 0.2.2-rc.5: `~/ai-maintenance/dsh-composer-plus/dsh/<version>/node_modules/@deepseek-ai/dsh/lib/bin.js`.
+- 0.2.0-rc.2, 0.2.1-rc.2: `~/Documents/testdeepseekharness/work/dsh-<version>/node_modules/@deepseek-ai/dsh/lib/bin.js`.
+
+## Decision (Furkan, 2026-12-14, option A for both)
+Approval (exact text, typed by Furkan in the Assistant chat): "Onaylıyorum (canlı değil), testler ve ayrı review sonrası: Promes'te yük altında süre sınırını aşan montaj testleri yeni dalda düzeltilsin, yalnız yerel commit; Composer Plus'ta 1360 px'te Alt ajanlar paneli sağ üstte, kartlar altında olsun, Kararlar penceresinde imleç soruya gelsin, main'e alınsın". Token: 2026-12-14-onay-c2. This branch does only the Composer Plus part.
+- 9a: Composer Plus leaves the scrollport's end padding to dsh while dsh reserves room for its docked panel (`--dsh-chat-end-inset` > 0). At 1360 px dsh's panel ("Ortam / Alt ajanlar") docks at the top right and the status cards go under it.
+- 10: when the Kararlar dialog opens (by itself or with the button), the focus goes to the question, so Enter sends the preselected option, as the footer says.
+- Merge order: merge into local main only after the 1.42.0 release of the other chat (`git show main:package.json` version 1.42.0); else commit the state and wait for Damon's message.
+
+## Findings
+- Step 9a (red on 0.3.0-rc.1 and 0.2.3-alpha.4; rc.5 has no dsh panel): Composer Plus code meets an intentional dsh change.
+  - dsh 0.2.3-alpha.4 and 0.3.0-rc.1 measure the dock room on the probe with `100cqw` of the Chat aside layer (dsh-client-ui-session-panel `src/client/SessionPanel.module.css`, the `.dockProbe` `--dsh-session-panel-reserve-room` rule and its comment; ChatView.module.css `.asideSlot`). The comment says why: a flip published on the body restyled the transcript.
+  - Composer Plus sets `[data-composer-plus-status-seat="open"] [data-conversation-scroll]{padding-right:332px}` (client.js TODOS_CSS) while no dsh panel is docked. This overrides dsh's `padding-inline-end: var(--dsh-chat-end-inset)`.
+  - Measured at 1360x770 (0.3.0-rc.1 and alpha.4, the same): seat `open`, scrollport clientWidth 1073, padding 332px, dsh inset 314.2px, aside layer 1055.2px, probe width 0, content width 691.2px, reserve mark on. The layer is 1073 − 332 + 314.2. The probe needs 1073 − 691.2 − 32 = 349.8 ≥ 348 but sees 1055 − 723.2 = 332 < 348: no dock. Seat stays `open`, so the loop holds.
+  - Test-only check (a page style in the test's own browser, not client.js): when the padding yields to dsh's inset where dsh reserves room, dsh docks at 1360 (9a passed on 0.3.0-rc.1 and alpha.4, place checks at 1360, 1440 and 900 px passed). Screenshots: `~/Library/Caches/cp-kirmizi-testler/shots-oneri/`.
+  - The fix changes the layout of the Damon chat and the status cards at 1000 to about 1400 px (dsh's panel "Ortam / Alt ajanlar" shows at the top right, the cards go under it). The task rule says: stop and report options in Turkish before this change.
+- Step 10 (red on all versions run: 0.3.0-rc.1, 0.2.3-alpha.4, alpha.2, 0.2.2-rc.5): an intentional Composer Plus change, not dsh.
+  - Commit 3c8f14fa (2026-12-10, "Kararlar otomatik açılışı ortalı modal (blur backdrop) olsun"): the auto-open is a centered modal. The demo's DEMO-DECISIONS open it by itself before the click of step 10, so the modal takes the click. Step 11 still expected the old peek (not modal, focus in the message box). The unit test was updated in that commit; the browser test was not.
+  - Test updated (expectation only): step 10 first waits for the auto-open modal, closes it with Esc (the focus goes to the Kararlar button, it does not open again), then clicks. Step 11 checks a modal with a blurred backdrop and the focus in it.
+  - Real user: Esc, × and a backdrop click close it (`modalEvents`, `backdropClose`); it opens once per new decision only.
+- Step 10, new finding after the test change (all versions): when the dialog opens with `showModal()`, the focus is on the `‹` button (`data-dc-nav`), not on the question (`data-dc-focus`). The focus effect in `DecisionDialog` skips the move while a nav button has the focus. Before 3c8f14fa, the peek→modal switch focused the question. This is a Kararlar dialog behavior: same stop rule.
+- Step 12 (red after 9a to 11 passed, 0.3.0-rc.1): an intentional Composer Plus change. Commit 2a39027b (2026-12-09, "Öneriler: ayrı pencere + otomatik açılma") moved the suggestion cards to their own window (`dialog[data-composer-plus-suggestions]`, SuggestionsDialog) that opens by itself when they arrive. The step still clicked the Kararlar button and looked for the cards in the Kararlar dialog; the open Öneriler modal took the click. Expectation updated: wait for the Öneriler modal, the same card, send and Esc checks in it.
+
+## Fix (after the decision)
+- client.js TODOS_CSS: the seat padding is `max(var(--dsh-chat-end-inset,0px), calc(332px - var(--dsh-chat-end-inset,0px) * 10000000))`: dsh's inset while dsh reserves room (dsh docks its panel, the seat becomes `dsh`), else 332px (older dsh, a narrow window).
+- client.js DecisionDialog focus effect: the `‹ ›` exception applies only after the first view (`first`), so each open puts the focus on the question.
+- Unit tests: the CSS regex (`test/assistant-todos-client.test.mjs`); a first open with the focus on `‹` and a later `›` (`test/decision-dialog.test.mjs`, red on a test copy without the fix).
+- Browser test: 9a also at 1920x1080 (`side-1920` shot); step 10 checks the focus on the question at the auto-open and at each click open, and Enter sends the preselected option once (in place of a click, the click check stays); step 11 checks the focus on the question; step 12 expects the Öneriler window. SHOTS adds `kararlar-1360` and `kararlar-1920` (the open dialog).
+- `tether/FEATURES.md`: a Mac-only note in the Kararlar row.
+
+## Checks
+- Base f7e7bcb1, browser test: alpha.4 red at 9a; alpha.2 and rc.5 red at 10; 0.3.0-rc.1 red at 9a.
+- With the test change and the test-only page style: 0.3.0-rc.1 and alpha.4 pass 1 to 9, then red at 10 (focus on `‹`); rc.5 passes 9a, red at 10 (focus on `‹`).
+- With the fix: `node test/decision-dialog.test.mjs`, `node test/assistant-todos-client.test.mjs` pass; browser test PASS on 0.3.0-rc.1 and 0.2.3-alpha.4 (all steps, 9a docked at 1360) and on 0.2.2-rc.5 (all steps, 9a: no dsh panel, the old place).
+- Run the browser test on one dsh at a time: two runs at once both take port 3300, and the second demo dsh does not start (EADDRINUSE).
+- Second chat (approval token 2026-12-14-cp-tiktok-2, not live), browser test on the fix commit c7289b1e, one dsh at a time (port 3300), all steps PASS: 0.3.0-rc.2 (9a docked at 1360 px), the desktop app's asar 0.3.0-rc.1 (run under `ELECTRON_RUN_AS_NODE=1` with the app binary; 9a docked), 0.2.3-alpha.3 (9a docked), 0.2.3-alpha.2 (9a docked), 0.2.2-rc.3, 0.2.2-rc.1, 0.2.1-rc.2, 0.2.0-rc.2 (these four: no dsh Session panel, 9a at the old place, 1b skipped). Each of the eight versions is on this Mac; none was downloaded.
+- `npm test` 194/194 and `git diff --check` clean on c7289b1e, after the round 1 P4 fixes (bad9e26e), and on the merge of main 7a34d4a0 (0d35990b). Browser test on 0.3.0-rc.1 PASS after the P4 fixes and again on the merge.
+
+## Review
+- Round 1 (separate subagent, review-guard, on `git diff main...HEAD` at c7289b1e): no P0/P1/P2. Four P4, fixed in bad9e26e without a new round: the client.js comment now says dsh 0.2.3-alpha.1+ publishes the inset and only the alpha.4 dock probe uses 100cqw (checked: `--dsh-chat-end-inset` in alpha.1 and alpha.3 sources, `100cqw` in the probe only from alpha.4); step 10 drops a repeated `until(... DECISIONS[2][0])` under the double-click comment; tether/FEATURES.md: the 1360 px docking note moved to the assistantTodos row with its conditions, the Kararlar row names the notes title or end line when no decision waits; the old-dsh runs (0.2.0-rc.2, 0.2.1-rc.2, AGENTS.md rule 5) are done (see Checks).
+- Merge of main: local main moved from 3d26490f to 7a34d4a0 (e9c3e963, 7a34d4a0: Research line web fallback). `git merge --no-edit main` had one conflict, the top of this file (both sides added a section); resolved by hand, both sections kept unchanged (checked with diff against each side).
+
+## Not verified
+- That Chrome 159 alone did not change the dialog focus: inferred from the code path (3c8f14fa removed the explicit focus of the switch), not tested on an older Chrome.
+- Review round 1 inference: when the user unpins dsh's panel at 1360 px, dsh reserves no room, the padding is 332px again and dsh's toggle opens the overlay (the same as before this change); not run.
+- Review round 1 inference: SHOT=1 (1280x800) gives the same assistantTodos.webp, because dsh has no room to dock there; not measured (SHOT=1 was not run).
+
+## Last checkpoint
+- 2026-12-14 (earlier): causes found, options reported; Furkan chose option A for both (see Decision).
+- 2026-12-14 (now, commit 15b1ed4e and this plan commit; the chat stopped at about 150 tool calls): fix and test changes done (see Fix). Last passing: browser test on 0.3.0-rc.1, 0.2.3-alpha.4, 0.2.2-rc.5 (`PLAYWRIGHT=… node test/browser-card-stack.mjs <bin>`, one at a time). Screenshots: `~/Library/Caches/cp-kirmizi-testler/shots-final/` (0.3.0-rc.1: side-1360, side-1440, side-1920, side-cards-1360, top-1360, top-900, kararlar-1360, kararlar-1920, and the DECIDE_SHOTS 0 to 7). Open steps: browser test on 0.3.0-rc.2, the desktop asar 0.3.0-rc.1, 0.2.3-alpha.3, alpha.2, 0.2.2-rc.3, rc.1, 0.2.1-rc.2, 0.2.0-rc.2; `npm test`; review-guard rounds (more than 3 files: repeat until no P0/P1/P2, then fix P3/P4); the release gate (main version 1.42.0); merge; live-copy-check; cleanup of `~/Library/Caches/cp-kirmizi-testler/tmp` (own test homes only, keep the PNGs); Turkish report.
+- 2026-12-14 (second chat, this plan commit): all eight remaining dsh versions PASS; review round 1 clean (no P0-P2), its P4 fixed; main 7a34d4a0 merged into the branch (0d35990b). Last passing: `npm test` 194/194 and `TMPDIR=~/Library/Caches/cp-kirmizi-testler/tmp PLAYWRIGHT=<Mergen>/node_modules/playwright node test/browser-card-stack.mjs <0.3.0-rc.1 bin>` PASS on the merge. Next: fast-forward local main to this branch, `node scripts/live-copy-check.mjs` (no live copy), delete own test homes in `~/Library/Caches/cp-kirmizi-testler/tmp`.
+
+# Assistant Research line: web fallback (branch feat/research-prompt-web-fallback, base main 3d26490f, 2026-12-14)
+
+Furkan's approval (2026-12-14, onay-jetonu 2026-12-14-hata-2, not live): the web search line of the Composer Plus helper prompt follows the same rule as the new ~/.dsh/AGENTS.md web fallback block, into local main after tests and a separate review. This chat does only that item (another agent edits ~/.dsh/AGENTS.md).
+
+## Objective
+The "- Research:" line of `ASSISTANT_SECTION` (index.js) keeps its content and adds the fallback order (web_fetch of the DuckDuckGo lite and Bing results pages, then the browser) and "Never click a captcha."
+
+## Done
+- `git log -1 --format=%H main` at start: 3d26490f3372d29f4647345267edeb0bb36f505e.
+- Grep for "Research:", "web_search", "web_fetch", "link each source" (index.js, client.js, tether/gateway, scripts, test): the research rule is only in `ASSISTANT_SECTION`. TASK_LINES, SUBAGENT_LINES and ASSISTANT_FREE_SECTION have no research rule, so no other prompt text changed. Tether has no prompt line of its own (Core.swift has only a tool label map), so tether/FEATURES.md has no change.
+- Commit e9c3e963: the new line in index.js and a test in test/assistant-bot.test.mjs (one Research line, the whole fallback part, the source rule at its end). The old line does not contain the fallback part, so the test fails on it (checked with node on the old text).
+- Review round 1 (review-guard-1, separate subagent, sonnet high): P0 0, P1 0, P2 0, P3 0, P4 2. P4 (a): llms.txt and the Assistant `llms` text in docs/features.json say "research with web_search/web_fetch, source text apart from inference, with links": incomplete, not false; not changed (the approval forbids the docs/features.json texts, and no test needs it). P4 (b): the long literal in the test is style only; no change.
+
+## Checks
+- Last passing command: `npm test` 194/194 on the change. One earlier run gave 193/194 without a failing name; the next two runs were 194/194 (known flaky suite).
+
+## Open steps
+- `git merge --no-edit main` in the branch, `npm test`, then `git -C <main folder> merge --ff-only feat/research-prompt-web-fallback` and `node scripts/live-copy-check.mjs`. No push, no live copy.
+
+## Last checkpoint
+- 2026-12-14: commit e9c3e963, review round 1 clean (no P0-P2), tests green. Next: commit this record, merge main into the branch.
+
 # Release 1.42.0 (branch chore/release-1-42-0, base main f7e7bcb1, 2026-12-14)
 
 Furkan's approval (2026-12-14, token 2026-12-14-b3): package.json, the README version notes and release-notes.json in 13 languages; after the review, main push, CI, GitHub release and npm publish; the release files go to the live copy.

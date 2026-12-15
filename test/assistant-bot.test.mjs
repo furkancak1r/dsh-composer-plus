@@ -52,6 +52,11 @@ assert.doesNotMatch(note, /when a task that the user asked for is done/, 'a fini
 }
 // Review round 4 (P3-c): with the status panel off, the News rule of the prompt names a finding or a refusal too.
 assert.match(ASSISTANT_SECTION.split('\n').find((l) => l.startsWith('- News rule')), /Else write to the user only when [^.]*, when a live system has an error or a risk, or when the news has a security finding or an Auto review refusal\./);
+// Furkan's approval of 2026-12-14: the Research line keeps its web fallback (the order of the ways and the captcha rule).
+const research = ASSISTANT_SECTION.split('\n').filter((l) => l.startsWith('- Research:'));
+assert.equal(research.length, 1, 'one Research line');
+assert.ok(research[0].includes('use web_search (when this chat does not have it, its other web search tool) and web_fetch. When a way gives an error, an empty result, a captcha or fake data, use the next way: web_fetch of a search results page (https://lite.duckduckgo.com/lite/?q=<query>, then https://www.bing.com/search?q=<query>), then the browser. Never click a captcha.'), 'the fallback rule');
+assert.match(research[0], /Keep what a source says apart from your own inference, and link each source\.$/, 'the source rule stays');
 assert.doesNotMatch(note, /a few lines|Tell the user each line/, 'no reply per news line');
 assert.ok(note.indexOf('"New"') < note.indexOf('"Mid"'), 'newest first');
 assert.match(note, /"New" \(project "q", chat b\): waits for your approval/);

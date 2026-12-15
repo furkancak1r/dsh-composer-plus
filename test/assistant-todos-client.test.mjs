@@ -170,7 +170,7 @@ assert.doesNotMatch(style.c[0], /\[data-composer-plus-todos\]\{[^}]*position:abs
 assert.doesNotMatch(style.c[0], /:has\(> \[data-composer-plus-todos\]\)/, 'no :has() rule on the chat body');
 // The place (Furkan, 2026-11-20): at the right of the chat by default (the old Durum panel's place), above the chat with
 // the place button; the choice is kept in this browser. Flat inside: no card, tile or summary has its own background.
-assert.match(style.c[0], /@media \(min-width:1000px\)\{\[data-composer-plus-todos\]\[data-place="side"\]\{position:absolute;top:12px;right:20px;[^}]*width:300px[^}]*\}\[data-composer-plus-status-seat="open"\] \[data-conversation-scroll\]\{padding-right:332px\}/, 'side: at the right, the chat moves left');
+assert.match(style.c[0], /@media \(min-width:1000px\)\{\[data-composer-plus-todos\]\[data-place="side"\]\{position:absolute;top:12px;right:20px;[^}]*width:300px[^}]*\}\[data-composer-plus-status-seat="open"\] \[data-conversation-scroll\]\{padding-right:max\(var\(--dsh-chat-end-inset,0px\),calc\(332px - var\(--dsh-chat-end-inset,0px\) \* 10000000\)\)\}/, 'side: at the right, the chat moves left (332px, or dsh\'s end inset so its Session panel can dock)');
 for (const cls of ['cp-cs-card', 'cp-st-summary']) assert.doesNotMatch(style.c[0], new RegExp(`\\.${cls}\\{[^}]*background:(?!none)`), `${cls}: no background (no box in a box)`);
 // One list (Furkan, 2026-11-23): the left line only on the active item; no rules of the old Kartlar/Kuyruk/Brifing views.
 assert.match(style.c[0], /\.cp-cs-card\{[^}]*border-left:2px solid transparent[^}]*\}[^{]*\.cp-cs-card\[data-active\]\{border-left-color:var\(--cp-co\)\}/, 'the left line only on the active item');
