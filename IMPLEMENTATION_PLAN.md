@@ -56,7 +56,7 @@ Simulator proof (iPhone 17 Pro Max, iOS 27.2, `testFollowingChatStaysResponsive`
 - Its other note (the end check could pass by `.defaultScrollAnchor(.bottom)` alone) stays open as a limit of the test; the hang check is the watchdog.
 
 ## Last checkpoint
-2026-12-15: fix, red-then-green test and review round 1 done. Checks: new test red on old code (hung 10 s), green 6 of 6 on the fix; all iOS tests 142, 2 skipped, 1 red (`testPutShowsNewText` "the keyboard stays open": flaky, 1 of 5 alone red on this branch and 1 of 5 on base 9c8830f6; full base suite 1 red then 0); `npm test` 194/194; `git diff --check` clean. Next: branch push, then Damon decides on the main merge and push.
+2026-12-15: fix, red-then-green test and review round 1 done. Checks: new test red on old code (hung 10 s), green 6 of 6 on the fix; all iOS tests 142, 2 skipped, 1 red (`testPutShowsNewText` "the keyboard stays open": flaky, 1 of 5 alone red on this branch and 1 of 5 on base 9c8830f6; full base suite 1 red then 0); `npm test` 194/194; `git diff --check` clean. Branch pushed (9ff909d6); branch CI run 49568287831 success (jobs `browser`, `test`). Next: Damon decides on the main merge and push (it also publishes the other local main commits), the iPhone install and the removal of the temporary base worktree. This is the last branch commit before the merge.
 
 # Two red steps of the card-stack browser test: 9a and 10 (branch fix/red-browser-test-steps, base main f7e7bcb1, 2026-12-14)
 
