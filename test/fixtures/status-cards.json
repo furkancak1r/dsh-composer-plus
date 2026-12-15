@@ -757,8 +757,8 @@
     "approval": null,
     "groups": {
      "sorun": [],
-    "senden": [
-     {
+     "senden": [
+      {
        "key": "f0000002",
        "title": "Stok raporu",
        "item": "f0000002",
