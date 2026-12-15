@@ -48,6 +48,7 @@ Second approval: Furkan, 2026-12-15, token `2026-12-15-gece-surme-1`: this branc
 - "Start time" is `deliveredAt` (the queue time). A busy target chat can start the turn later.
 - An automation chat can read the Damon chat (the error review reads it, so it stays listed). Damon sees the hidden chats, so a Damon reply that quotes or sums up a hidden chat is readable by an automation chat. Known and kept: the opt-out file switches off Damon news, not Damon's own replies.
 - dsh delivers a recurring task once after a stop, at its newest due occurrence. So the late note shows that time, and a task that repeats more often than 15 minutes gives no note (`ponytail:` comment at `checkLate`, with the upgrade path).
+- Any chat can make an automation chat: it calls dsh `schedule_create` with target `new` or `new_once`, and the new chat runs the prompt that it wrote, with `chats_list` and `chat_read`. A consequence of the approved rule. Upgrade path: count only tasks with no agent actor (dsh keeps the creating agent session in the task's `involvedSessionIds`). Not verified: whether `schedule_create` asks for approval in each preset.
 
 ## Not verified
 
@@ -63,7 +64,12 @@ Second approval: Furkan, 2026-12-15, token `2026-12-15-gece-surme-1`: this branc
   - P2 fixed: `hiddenFor` also hides the chats that the workspace registry lists in a switched-off project, so a chat whose `cwd` is another form of the project path (a symlink, `/var` and `/private/var`, a relative path) is hidden too. Test: `s-link` in `test/assistant.test.mjs`.
   - P3 (late note of a recurring task after a long stop): kept, `ponytail:` comment and Risks.
   - P3 (Damon chat readable): kept, Risks.
-- Open steps: `npm test`, commit, review round 2, docs decision (the `how`/`llms` sentences, see Risks), ff-only into local main, `node scripts/live-copy-check.mjs`.
+- Commit 1296288e: round 1 fixes, `npm test` 194/194.
+- Review round 2 (review-guard, separate subagent, default model, on `main...1296288e`): P0 0, P1 0, P2 1, P3 1, P4 0. It confirmed the round 1 P2 fix.
+  - P2 fixed: a chat whose root is switched off (a Branch tree copy, a fork or a side chat with `parentSession`) is hidden too, with the same root walk as Damon news (`rootOf`); the root's cwd counts as well. Test: `s-web-copy` in `test/assistant.test.mjs`.
+  - P3 (any chat can make an automation chat with `schedule_create`): kept, Risks.
+- Last passing test command: `node test/assistant.test.mjs` ("assistant: ok") after the round 2 fix; `npm test` result is in the commit of the round 2 fix.
+- Chat stopped here at about 150 tool calls (Damon's limit). Open steps: review round 3 (round 2 had a P2), docs decision (the `how`/`llms` sentences, see Risks: needs Furkan's approval, the 2026-12-15 approval forbids those files), ff-only into local main, `node scripts/live-copy-check.mjs`.
 
 # Two red steps of the card-stack browser test: 9a and 10 (branch fix/red-browser-test-steps, base main f7e7bcb1, 2026-12-14)
 
