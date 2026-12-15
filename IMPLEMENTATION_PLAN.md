@@ -47,8 +47,21 @@ is rc.1). Fix only proven breaks, each with a test that is red before the fix.
 - Native overlap, Input history (notes:191): rc.1 and rc.2 recall prompts on ↑/↓
   (dsh-client-ui-conversation/src/client/input/editor/keymap.ts:253-261, input/facade.ts:544). Composer Plus inputHistory
   (client.js:128-179) listens in capture on `[data-composer-seat]` (:175) and calls preventDefault and stopPropagation
-  (:165-166) when it takes the key, so dsh's editor does not get that key press. Not in NATIVE_FEATURES (client.js:13534).
-  Open item for Furkan: keep both, or add a NATIVE_FEATURES entry.
+  (:165-166) when it takes the key, so dsh's editor does not get that key press.
+  Decided (Furkan, 2026-12-15, token 2026-12-15-stok-bakim-1): ↑ uses dsh's own recall; Input history is off by default
+  on dsh 0.2.3+ (NATIVE_FEATURES entry, see "2026-12-15 changes").
+
+## 2026-12-15 changes (Furkan's approval, token 2026-12-15-stok-bakim-1, not live, local commit only)
+- client.js NATIVE_FEATURES `inputHistory` (reason 'native', boot manifest version >= 0.2.3). Reuses `settings.nativeNote`
+  (no new strings). A stored choice wins; the new default writes no stored choice, so no saved value changes.
+- client.js APPROVAL_FIT_CSS: `flex-shrink: 1; min-width: 0;` on the wrap rule. Cause (proven): dsh 0.3.0 ApprovalCard
+  puts Reject and Allow in `.actions` (`flex-shrink: 0; margin-left: auto`); at 560 px "Allow for this chat" left the card.
+- Tests: test/toggles.test.mjs (Input history default per version; red before, green after), test/header-fit.test.mjs
+  (red before, green after), test/browser-history.mjs (self-contained, one handler per ↑/↓, HISTORY_SHOTS for pictures),
+  test/browser-subagent-running.mjs (dsh 0.3.0 rows with status "running" instead of "2 in progress"),
+  test/browser-inventory.test.mjs (browser-history reason).
+- Not changed (stopped, needs an approval that names it): docs/features.json inputHistory `how` and `llms` should say
+  "off by default on dsh 0.2.3+"; README limits. No Tether file touched (tether/FEATURES.md inputHistory row stays "no").
 
 ## Tests
 - `npm test`: 194/194 (80 s). The unit tests mock dsh.
@@ -62,13 +75,16 @@ is rc.1). Fix only proven breaks, each with a test that is red before the fix.
   | t3code-ideas | FAIL (assertion) | FAIL (timing 6.69 ms > 5 ms) | pre-existing; other reason on rc.2 |
   | grant-ttl, harness-ideas, header-fit, subagent-running | FAIL | PASS | candidate rc.2 effect, open |
 
-- Not run yet: the rc.1 suite and the smoke test (`ONLY=__none__ node scripts/capture-screenshots.mjs <bin>`).
+- 2026-12-15: the rc.1 suite and the smoke test ran; see "2026-12-15 test results". The last row of the table is closed
+  there (grant-ttl: fixed; subagent-running: test updated; harness-ideas and header-fit: PASS again on rc.2).
+  task-board is FAIL in the rc.2 row above but PASS on rc.1 (2026-12-15); not rerun on rc.2.
 - Kept test homes in $TMPDIR (the tests keep a failed home): dsh-hfit-5nA3tZ, dsh-sar-kAHJik, dsh-harness-ideas-QvKDf0,
   dsh-task-board-rcXjtH and the alpha.4 ones the run printed (dsh-assistant-card-8Jvdeb and others).
 
 ## Not verified
-- inputHistory and dsh's recall do not act on the same key press: code reading only, no browser run.
-- The 4 tests that fail only on rc.2: the cause is not known; they can be flaky. One rc.2 run only.
+- harness-ideas on rc.2: one FAIL (2026-12-14, step 5 "Protected files true (now false, enabled)") and one PASS
+  (2026-12-15). Flaky is an inference; the cause of the FAIL is not known.
+- Which of the kept homes dsh-grant-ttl-IZkSYZ and dsh-grant-ttl-ZKaRlK is rc.1 and which is rc.2.
 - The reason of the rc.2 t3code-ideas failure.
 - The 419 new dsh strings show in English: an inference from the README note, not a break.
 - Other client.js key names that match removed dsh keys (for example forgePanel changes.title, client.js:10751) are the
@@ -76,19 +92,43 @@ is rc.1). Fix only proven breaks, each with a test that is red before the fix.
 - whatsNew.load() makes no network call in the tests that were run.
 
 ## Open steps
-1. Run grant-ttl, harness-ideas, header-fit and subagent-running again on rc.2; when red, on rc.1; find the cause (file:line).
-2. Run the browser suite on rc.1, one file at a time; run each new failure on alpha.4.
-3. Run the smoke test on rc.1 and rc.2; then `git status --short` must be clean.
-4. Fix only proven breaks (red test first); a tether/FEATURES.md note when needed.
-5. review-guard subagent, commit with a file list, delete own files in ~/Library/Caches/cp-dsh-030-maint, Turkish report.
+1. docs/features.json inputHistory text and README limits: only with an approval that names them.
+2. (done) review-guard-2; commit with a file list.
+3. Pre-existing smoke failure at capture-screenshots.mjs:179 (also alpha.4): a separate task.
+4. Keep ~/Library/Caches/cp-dsh-030-maint (screenshots) until Damon shows them to Furkan.
+
+## 2026-12-15 test results
+- browser-history (new form): PASS on 0.3.0-rc.1, rc.2, 0.2.3-alpha.4 (default ↑/↓ by dsh only), 0.2.2-rc.5 and 0.2.1-rc.2
+  (default ↑/↓ by Composer Plus only); switched on: Composer Plus only, on all five. Page version = package version.
+- grant-ttl: PASS on rc.1, rc.2, alpha.4 after the CSS fix (FAIL before on rc.1 and rc.2).
+- subagent-running: PASS on rc.1, rc.2, alpha.4 after the test update.
+- harness-ideas on rc.2: PASS (the earlier rc.2 FAIL did not come back). header-fit: PASS on rc.1 and rc.2.
+- rc.1 suite, one file at a time (skipped: history, readme-anchors, canvas-mockup, panel-shots, corvid-memory, language,
+  remote-copy, whats-new, grant-ttl/header-fit/harness-ideas/subagent-running run separately): every FAIL is in the rc.2
+  pre-existing list (assistant-* except answers/morning/pinned/stay, card-stack, computer-loading, dismiss-task, idle-cpu,
+  load-older, panel-cap, perf, quote-menu-speed, reply-pages, settings-shots, six-features, status-refresh, t3code-ideas).
+  assistant-renew and suggestions hung (about 20 min each) and were stopped by job id; both are FAIL on rc.2 and alpha.4.
+  No rc.1-only failure.
+- Smoke `ONLY=__none__ node scripts/capture-screenshots.mjs`: FAIL at :179 (Changes panel row `src/auth.ts` not found) on
+  rc.1, rc.2 and alpha.4, so pre-existing. `git status --short` after it: only our own files.
+- `npm test`: 194/194 (61 s).
+
+## 2026-12-15 review (review-guard-2, separate subagent, default model): P0 0, P1 0, P2 0, P3 3, P4 3
+- P3-1 docs (features.json inputHistory `how`/`llms`, README, llms.txt): not changed, needs an approval that names it.
+- P3-2 CSS on older dsh: grant-ttl PASS on 0.2.1-rc.2 and 0.2.0-rc.2 (2026-12-15).
+- P3-3 browser-history URL mode: stores `autoUpdate: false` too. Fixed.
+- P4-1 setup writes the switches once per tab (sessionStorage mark), only in the top window. Fixed.
+- P4-2 press() asserts one key event on the document per press. Fixed.
+- P4-3 plan text: fixed (decision and results recorded above).
+- After the fixes: browser-history PASS on rc.1, rc.2 and 0.2.2-rc.5. The first review-guard ended with a transport error
+  and gave no result.
 
 ## Last checkpoint
-2026-12-14 17:45: analysis done; npm test 194/194; rc.2 suite and the alpha.4 rerun of its failures done. No product code
-changed.
+2026-12-15 13:45: the two fixes, the tests and all runs above done; review-guard-2 running; then commit.
 
 ## Last passing test command
-`npm test` (194/194). Browser: `PLAYWRIGHT=<Mergen>/node_modules/playwright MOBILE_PORT=19490 MOBILE_ADMIN_PORT=19491
-node test/browser-<name>.mjs <rc.2 bin.js>` for the 60 files outside the 31 failures and the 9 skipped files.
+`npm test` (194/194). Browser: `TMPDIR=~/Library/Caches/cp-dsh-030-maint/tmp PLAYWRIGHT=<Mergen>/node_modules/playwright
+MOBILE_PORT=19490 MOBILE_ADMIN_PORT=19491 node test/browser-history.mjs <bin.js> [...]`.
 
 # Alt ajanlar panel with the reply cards (branch fix/subagents-panel-card-visibility, base main 8a6d71f4, main 77348f5c merged in, 2026-12-14)
 

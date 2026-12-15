@@ -140,6 +140,25 @@ plan.p.onChange(true);assert.deepEqual(calls,[['planToggle',true]]);
   assert.equal(JSON.parse(mem.get('dsh-composer-plus.features')).subagentRunning,true,'the switch stores the on choice');assert.ok(r.a.ids().includes('subagent-catalog'),'switched on: the entry comes');r.a.unload();
   r=sub('0.2.3-alpha.2');assert.equal(r.on,true,'switched on in 0.2.3: stays on after a reload');r.a.unload();
   delete globalThis.__DSH_BOOT__;mem.delete('dsh-composer-plus.features'); }
+// Input history: dsh 0.2.3 and later recall the sent prompts on ↑/↓ themselves (dsh-client-ui-conversation
+// input/editor/keymap.ts `recallHistory`; Furkan, 2026-12-15: only dsh's recall there). Version from the boot manifest, as
+// for subagentRunning. There: off by default with the native note and no ↑ handler of ours. Older dsh or no version: on, as
+// before. A stored choice wins over each default, and the default writes no stored choice.
+{ const hist=(version)=>{if(version===undefined)delete globalThis.__DSH_BOOT__;else globalThis.__DSH_BOOT__={rev:'x',release:{version}};
+    const a=boot();const st=a.settings.inject().hooks.composerPlusToggles;
+    const r=a.Settings({useComposerPlusToggles:f=>f(st.getSnapshot()),setFeature:()=>{},t:k=>k}).c.slice(5).find(x=>x.p.key==='inputHistory');
+    return {on:r.c[2].p.checked,note:r.c[1].c.find(c=>c?.p?.role==='note'),slot:a.ids().includes('composer-history'),a};};
+  mem.delete('dsh-composer-plus.features');
+  for (const v of ['0.2.3-alpha.1','0.2.3-alpha.4','0.3.0-rc.1','0.3.0-rc.2','0.3.0']) {
+    const r=hist(v);assert.equal(r.on,false,`${v}: Input history off by default`);assert.equal(r.slot,false,`${v}: no ↑ handler of ours`);
+    assert.equal(r.note?.p['data-composer-plus-native'],'native',`${v}: the native note`);assert.equal(r.note?.c[0],'settings.nativeNote');r.a.unload(); }
+  assert.equal(mem.get('dsh-composer-plus.features'),undefined,'the new default writes no stored choice');
+  for (const v of ['0.2.2','0.2.2-rc.5','0.2.1-rc.2',undefined]) {
+    const r=hist(v);assert.equal(r.on,true,`${String(v)}: Input history on, as before`);assert.equal(r.slot,true,`${String(v)}: our ↑ handler`);assert.equal(r.note,undefined,`${String(v)}: no note`);r.a.unload(); }
+  mem.set('dsh-composer-plus.features','{"inputHistory":true}');let r=hist('0.3.0-rc.2');assert.equal(r.on,true,'stored on: stays on in 0.3.0');assert.equal(r.slot,true);r.a.unload();
+  assert.equal(mem.get('dsh-composer-plus.features'),'{"inputHistory":true}','the stored choice is not changed');
+  mem.set('dsh-composer-plus.features','{"inputHistory":false}');r=hist('0.2.2-rc.5');assert.equal(r.on,false,'stored off: stays off in 0.2.2');assert.equal(r.slot,false);r.a.unload();
+  delete globalThis.__DSH_BOOT__;mem.delete('dsh-composer-plus.features'); }
 // A feature that reads uiSession gets two Cordis scopes: with 'uiSession.sessionStatus' (dsh 0.2.3+ starts it only when that
 // service is there) and without it (older dsh, where sessionStatus is a plain field). Setup runs once on each dsh and never
 // on a scope whose getter throws (dsh 0.2.3+ without the name); switching the feature off disposes both scopes.
