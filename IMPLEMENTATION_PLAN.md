@@ -50,8 +50,15 @@ A task (a branch chat or a subagent) that waits for the user is not a card in th
 - The docs `llms` text of assistantTodos says a waiting task is a For you card: a change there triggers the stop before the merge.
 - `npm test` is a little flaky; a red test is run again alone before a conclusion.
 
+## Results
+- Red before the change (old client.js): `node test/status-cards.test.mjs` ("every group" case), `node test/assistant-todos-client.test.mjs` ("a waiting task: no Senden card"), browser step 1c (`['senden','senden']` instead of `['suruyor','suruyor']`).
+- Green after: both unit tests; `npm test` 194/194 (one run gave 193/194; the run again gave 194/194, flaky); `git diff --check` clean; `node scripts/build-docs.mjs --check` passed; `test/browser-card-stack.mjs` PASS on 0.3.0-rc.2 (twice: the maintenance copy and the desktop app's asar, which is rc.2 now), 0.3.0-rc.1 (maintenance copy) and 0.2.2-rc.5.
+- Screenshots (kept for Furkan): `~/Library/Caches/cp-senden-sade/before/0.3.0-rc.2-panel.png` (Senden 4, the two waiting tasks in it), `~/Library/Caches/cp-senden-sade/after/{0.3.0-rc.2,0.3.0-rc.1,0.2.2-rc.5}-panel.png` (Senden 2, the two tasks in Sürüyor with "Sizi bekliyor").
+- review-guard round 1 (separate subagent, read-only; the sonnet model was not available, so the default model): no P0/P1/P2. P4 (llms line of the card lines; fixture indentation) fixed in 4a2f51a5. P3: tether/FEATURES.md rows assistantTodos and the Sürüyor filter say the shared tables and the grouping did not change, and Core.swift is not ported. Not fixed: the task's Tether rule allows a Tether change only when Tether shows the Senden group (it does not). Reported as a follow-up with the iOS XCTests.
+- Auto review refused the removal of the kept test home of the BEFORE run (`~/Library/Caches/cp-senden-sade/tmp/dsh-card-stack-Z1Lg0f`, made-up data). Not removed; reported.
+
 ## Last checkpoint
-- 2026-12-15: plan written; no code change yet.
+- 2026-12-15, commits 0c5282e7 (fix) and 4a2f51a5 (review round 1 P4) and this plan commit: code, tests and docs done. docs/features.json changed (English `llms` of assistantTodos only; no 13-language text), so the task stops before the merge: Furkan approves the new sentences first. Open: branch push, `gh run watch`, merge into main, main push, main CI (`test`, `browser`); the live copy needs Furkan's "tamam" after the screenshots; Tether port (Core.swift two lines, FEATURES.md rows) as a follow-up.
 
 # Two red steps of the card-stack browser test: 9a and 10 (branch fix/red-browser-test-steps, base main f7e7bcb1, 2026-12-14)
 
