@@ -17,7 +17,7 @@ A remote switch never leaves the window empty without a way back:
 - Not caused by DSH: with `data-platform=darwin` dsh's page makes its body transparent, but it still draws (headless probe on rc.2, rc.1 and 0.2.2-rc.5, light and dark).
 
 ## Fix
-- Timeout `COMPUTER_READY_MS = 15000` (15 s) after the document starts or after the pick; desktop check every `COMPUTER_CHECK_MS = 1000` (1 s, at most one `executeJavaScript` at a time while a computer is on screen; a read with no answer in `COMPUTER_PROBE_MS = 3000` reads as "shows nothing") with `COMPUTER_PAGE_SHOWS`: 2 = its own `[data-composer-plus-computer-picker]` shows, 1 = another visible `main, h1, h2, p, pre, button, input, textarea`, 0 = nothing.
+- Timeout `COMPUTER_READY_MS = 15000` (15 s) after the document starts or after the pick; desktop check every `COMPUTER_CHECK_MS = 1000` (1 s, at most one `executeJavaScript` at a time while a computer is on screen; a read with no answer in `COMPUTER_PROBE_MS = 3000` floats this Mac's picker over the page and keeps the page) with `COMPUTER_PAGE_SHOWS`: 2 = its own `[data-composer-plus-computer-picker]` shows, 1 = another visible `main, h1, h2, p, pre, button, input, textarea`, 0 = nothing.
 - The spinner stays until the page shows something, also after the hello. This Mac's picker floats over the page until the page said hello and shows its own picker (desktop: level 2; dsh web iframe: the hello). After 15 s, or at once on `did-fail-load` (not -3, main frame only), `render-process-gone`, `destroyed` or the relay's `failed` event: a message (`role=alert`) with **Back to this Mac** (gets the focus) and **Try again**; the picker floats over it. The relay's message shows its own hint and the general hint (the relay sends `failed` for each upstream error: asleep, Tailscale off, a wrong port, dsh closed).
 - **Back to this Mac** works while a computer opens, and the last pick wins: a page that opens later stays hidden (`want`).
 - **Try again** (`views.retry()`) drops the page and opens a new ticket.
@@ -47,6 +47,13 @@ A remote switch never leaves the window empty without a way back:
 - Checks after the fixes: `node test/computers-client.test.mjs` passed, `node test/locale.test.mjs` passed, readme, readme-labels, `build-docs --check` passed, `git diff --check` clean.
 - The browser test after the fixes (5 dsh versions, headless) was refused by Auto review ("may control the human's real Chrome profile"): not run after round 1. The earlier PASS runs and screenshots are of 10e6073b. Needs Furkan's approval that names the headless browser test of the five dsh versions.
 
+## Review round 2 (review-guard-2, separate subagent, default model, on 85ed9ee2): P0 0, P1 0, P2 0, P3 2, P4 2 (clean)
+- P3-1 fixed: a read with no answer in 3 s no longer reads as "shows nothing" (that put the spinner over a busy page that works, then the message). It sets `stale`: only this Mac's picker floats over the page until the read answers. Unit test updated.
+- P3-2 fixed: the limits bullet of the 13 READMEs says that in the desktop app this Mac's picker also shows over the other Mac's page while that page does not show its own picker (its sidebar in the icon rail).
+- P4-3 fixed: no space after "。" in README.zh.md and README.ja.md. P4-4 fixed: the browser assertion message says what it checks (this Mac's own page reads 2).
+- Not verified (reviewer): the float over a remote page whose sidebar is a rail can cover its top rail icons (inference; no desktop run); whether dsh's `primitives.Button` passes `autoFocus` to the DOM (the browser test checks it, but it was not run after round 1).
+- No round 3: round 2 had no P0/P1/P2 (Damon's rule: fix P3/P4, then test again).
+
 ## Risks
 - The probe reads the DOM only: a page drawn only in a canvas, or elements that are there but not painted, read as shown.
 - dsh web: the relay's page is another origin in an iframe, so a page that loads but stays empty gets no message there (only a page that does not load in 15 s).
@@ -58,7 +65,9 @@ A remote switch never leaves the window empty without a way back:
 
 ## Last checkpoint
 - 10e6073b: the fix in client.js, 11 locales and two tests; `npm test` 194/194, `git diff --check` clean.
-- Round 1 fixes (client.js, two tests, 13 READMEs, this plan) committed on the branch after the checks above. Next: review-guard round 2 on that commit, then stop before the merge (new UI text) and report the new sentences.
+- 85ed9ee2: round 1 fixes (client.js, two tests, 13 READMEs, this plan).
+- Round 2 fixes (client.js, two tests, 13 READMEs, this plan): `node test/computers-client.test.mjs`, locale, readme, readme-labels, `build-docs --check` passed; `npm test` 194/194; `git diff --check` clean. Committed on the branch.
+- Stopped before the merge (new UI text): the report gives the new sentences in Turkish. Open: the headless browser test after round 1 (refused by Auto review, needs approval), the merge into main and the main push (4 earlier main commits are not pushed), the removal of `electron44` and the other temporary folders (refused, needs approval).
 - Left in place (a guard refused the removal): the untracked `test/.probe-bg.mjs` and `test/electron-computer-blank.cjs` (probes of this task, not committed).
 
 # Two red steps of the card-stack browser test: 9a and 10 (branch fix/red-browser-test-steps, base main f7e7bcb1, 2026-12-14)

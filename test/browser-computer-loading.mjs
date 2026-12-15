@@ -133,7 +133,7 @@ try {
       await message.waitFor({ state: 'detached', timeout: 2000 });
       assert.equal(await views.evaluate((r) => r.style.visibility), 'hidden', 'this Mac\'s page');
       assert.equal(await part('Bu Mac').getAttribute('aria-pressed'), 'true');
-      assert.equal(await page.evaluate(PROBE), 2, 'dsh\'s page with its picker reads as such (no message and no float over a working computer)');
+      assert.equal(await page.evaluate(PROBE), 2, 'a dsh page with the picker of Composer Plus (this Mac\'s page) reads 2');
       await shot('3-return');
 
       // 4. Two fast switches: Studio, then Bu Mac at once. This Mac stays; Studio's page opens hidden, if at all.

@@ -12691,7 +12691,7 @@ a.cpi-btn{text-decoration:none;color:var(--dsw-alias-state-business-primary,#3b6
      * Until then the spinner and this Mac's picker stay over it, also after its hello. */
     const COMPUTER_READY_MS = 15000;
     const COMPUTER_CHECK_MS = 1000; // desktop: how often the views read what the page on screen shows
-    const COMPUTER_PROBE_MS = 3000; // desktop: a read with no answer by then (a hung or very busy page) reads as 0
+    const COMPUTER_PROBE_MS = 3000; // desktop: a read with no answer by then (a hung or very busy page): the picker floats
     /** Runs in the other Mac's page (desktop webview): 2 when it shows its own computer picker (Composer Plus there drew
      * it), 1 when it shows another control or text (dsh's app without that picker, the relay's page, an error text), 0
      * when it shows nothing (an empty page, dsh's root without its app).
@@ -12730,9 +12730,9 @@ a.cpi-btn{text-decoration:none;color:var(--dsw-alias-state-business-primary,#3b6
       // `menu`: the open right-click menu of a page, `{ id, x, y, items, at }` (window coordinates, open time), or null.
       let state = { current: 'self', busy: false, error: undefined, noPicker: false, loading: false, problem: undefined, menu: null };
       const listeners = new Set();
-      // id → { el, lease, release, helloAt, pending, level, asked, problem }; `level` (`COMPUTER_PAGE_SHOWS`): 2 its own
-      // picker shows, 1 something else shows, 0 nothing shows or not read yet; desktop only, undefined in an iframe.
-      // `asked`: the read that runs in the page ({ at }), one at a time.
+      // id → { el, lease, release, helloAt, pending, level, asked, stale, problem }; `level` (`COMPUTER_PAGE_SHOWS`): 2 its
+      // own picker shows, 1 something else shows, 0 nothing shows or not read yet; desktop only, undefined in an iframe.
+      // `asked`: the read that runs in the page ({ at }), one at a time; `stale`: it has no answer after `COMPUTER_PROBE_MS`.
       const views = new Map();
       let root = null;
       let cover = null; // the host of `ComputerLoading` in the root, over the pages
@@ -12745,11 +12745,12 @@ a.cpi-btn{text-decoration:none;color:var(--dsw-alias-state-business-primary,#3b6
         // From the page on screen: its message, its spinner, and whether this Mac's picker floats over it: a message, no
         // hello (a document that loads, an older Composer Plus there: before 1.23.0 its picker, if any, lists that Mac's
         // computers and leads nowhere back), a desktop page whose own picker does not show (`level` < 2: other markup
-        // there, its sidebar in the icon rail). An iframe has no `level`: there the hello decides.
+        // there, its sidebar in the icon rail), a desktop page that does not answer the read (`stale`). An iframe has no
+        // `level`: there the hello decides.
         const v = state.current === 'self' ? undefined : views.get(state.current);
         state.problem = v?.problem;
         state.loading = v === undefined ? state.current !== 'self' && state.busy : v.problem === undefined && (v.pending || v.level === 0);
-        state.noPicker = state.current !== 'self' && (v === undefined || v.problem !== undefined || v.helloAt === undefined || v.level < 2);
+        state.noPicker = state.current !== 'self' && (v === undefined || v.problem !== undefined || v.helloAt === undefined || v.level < 2 || v.stale === true);
         for (const fn of [...listeners]) fn();
       };
       // dsh's macOS desktop window (its preload marks only its own page). The other Mac's page in a webview is a plain web
@@ -12828,17 +12829,23 @@ a.cpi-btn{text-decoration:none;color:var(--dsw-alias-state-business-primary,#3b6
         if (v?.ready !== true || id !== state.current || v.problem !== undefined && v.problem !== 'timeout') return;
         timers.clearTimeout(checkTimer);
         checkTimer = timers.setTimeout(() => check(id), COMPUTER_CHECK_MS);
-        // One read at a time. A read with no answer in `COMPUTER_PROBE_MS` reads as 0 (the wait for the message runs)
-        // until it answers; a new document starts a new read, and the answer of the old one is not used.
-        if (v.asked !== undefined) { if (now() - v.asked.at > COMPUTER_PROBE_MS) seen(id, v, 0); return; }
+        // One read at a time. A read with no answer in `COMPUTER_PROBE_MS` (a page that is busy, for example with a very
+        // long chat, or hung): this Mac's picker floats over it until it answers; the page and its `level` stay, so a busy
+        // page that works is not covered. A new document starts a new read, and the answer of the old one is not used.
+        if (v.asked !== undefined) { if (!v.stale && now() - v.asked.at > COMPUTER_PROBE_MS) { v.stale = true; set({}); } return; }
         const asked = { at: now() }; v.asked = asked;
-        Promise.resolve().then(() => v.el.executeJavaScript(COMPUTER_PAGE_SHOWS)).catch(() => 0).then((n) => { if (v.asked !== asked) return; v.asked = undefined; seen(id, v, n === 1 || n === 2 ? n : 0); });
+        Promise.resolve().then(() => v.el.executeJavaScript(COMPUTER_PAGE_SHOWS)).catch(() => 0).then((n) => {
+          if (v.asked !== asked) return;
+          v.asked = undefined;
+          if (v.stale) { v.stale = false; if (state.current === id && views.get(id) === v) set({}); }
+          seen(id, v, n === 1 || n === 2 ? n : 0);
+        });
       }
       const watch = (id) => { armHello(id); armReady(id); check(id); };
       const unwatch = () => { timers.clearTimeout(helloTimer); timers.clearTimeout(readyTimer); timers.clearTimeout(checkTimer); };
       /** A new document started in a view: it must say hello again (another page, a reload, the relay's own error text),
        * and the spinner shows until it is ready (Try again on the relay's page waits up to 5 s again). */
-      const loading = (id) => { const v = views.get(id); if (v === undefined) return; v.helloAt = undefined; v.pending = true; v.navigated = true; v.problem = undefined; v.asked = undefined; if (v.level !== undefined) v.level = 0; if (state.current === id) { set({}); armHello(id); armReady(id); } };
+      const loading = (id) => { const v = views.get(id); if (v === undefined) return; v.helloAt = undefined; v.pending = true; v.navigated = true; v.problem = undefined; v.asked = undefined; v.stale = false; if (v.level !== undefined) v.level = 0; if (state.current === id) { set({}); armHello(id); armReady(id); } };
       async function makeView(id, url) {
         const r = ensureRoot();
         const d = doc();
@@ -12888,7 +12895,7 @@ a.cpi-btn{text-decoration:none;color:var(--dsw-alias-state-business-primary,#3b6
           el.addEventListener('focus', () => { if (state.menu?.id === id && now() - state.menu.at > 300) set({ menu: null }); });
           el.addEventListener('dom-ready', () => {
             if (!v.loaded) { v.loaded = true; el.loadURL(url).catch(() => {}); return; }
-            v.ready = true; v.level = 0; v.asked = undefined; // a new document: the spinner until it shows something
+            v.ready = true; v.level = 0; v.asked = undefined; v.stale = false; // a new document: the spinner until it shows something
             loaded(id);
             el.executeJavaScript?.(COMPUTER_PAGE_COPY)?.catch?.(() => {});
             if (darwin) el.executeJavaScript?.(COMPUTER_PAGE_MARK)?.catch?.(() => {});

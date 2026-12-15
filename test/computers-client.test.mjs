@@ -583,14 +583,15 @@ view = { ...view, via: false }; await computers.refresh();
   shows = 1; runTimers(); await tick();
   assert.deepEqual(snap(), { loading: false, noPicker: true, problem: undefined }, 'no picker of its own: this Mac\'s picker over it');
   shows = 2; runTimers(); await tick(); assert.equal(views.getSnapshot().noPicker, false);
-  // A read that does not answer (a hung page): one read at a time, and after 3 s the page reads as showing nothing.
+  // A read that does not answer (a busy or hung page): one read at a time, and after 3 s this Mac's picker floats over
+  // it. The page stays (no spinner over a busy page that works); its answer hides the picker again.
   { const js = ev.executeJavaScript; let reads = 0; let answer;
     ev.executeJavaScript = (code) => (code === PROBE ? (reads++, new Promise((r) => { answer = r; })) : Promise.resolve());
     runTimers(); await tick(); runTimers(); await tick();
     assert.equal(reads, 1, 'one read at a time'); assert.equal(views.getSnapshot().noPicker, false, 'not yet');
     const realNow = Date.now; Date.now = () => realNow() + 4000;
     try { runTimers(); await tick(); } finally { Date.now = realNow; }
-    assert.deepEqual(snap(), { loading: true, noPicker: true, problem: undefined }, 'no answer in 3 s: the way back');
+    assert.deepEqual(snap(), { loading: false, noPicker: true, problem: undefined }, 'no answer in 3 s: the way back, the page stays');
     answer(2); await tick(); assert.deepEqual(snap(), { loading: false, noPicker: false, problem: undefined }, 'its late answer counts');
     ev.executeJavaScript = js; runTimers(); await tick(); }
   // Its process ends (a crash; dsh's desktop app also closes a page): the message at once. Try again loads it again.
