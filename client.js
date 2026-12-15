@@ -9242,8 +9242,9 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
           style: { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 16, height: 20, marginLeft: 6, color: 'var(--dsw-alias-label-caption)' } }, React.createElement(Pin, { size: 14 })),
         host, id));
       }
-      // A row without a pin keeps dsh's spacing: its empty host takes no room.
-      return React.createElement(React.Fragment, null, React.createElement('style', null, `[${PIN_MARK}]:empty { display: none; }`), ...portals);
+      // A row without a pin keeps dsh's spacing: its empty host takes no room (and no flex gap). `!important` beats the host's
+      // inline `display`.
+      return React.createElement(React.Fragment, null, React.createElement('style', null, `[${PIN_MARK}]:empty { display: none !important; }`), ...portals);
     }
     /** Mark all as read: clears dsh's green "finished, not opened" dot of every chat in one project.
      * ponytail: dsh keeps that dot in `UiSession.completionUnread`, a private Set with no API (cleared only when the chat

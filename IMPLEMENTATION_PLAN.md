@@ -14,7 +14,7 @@ A "Pin project" action in the DSH sidebar. A pinned project moves to the top of 
 - Action: an item in dsh's project menu (`contextMenus.register`, target `workspace`, order 240, next to Copy path at 250). The same menu opens on right-click and on the row's "…" button, so it works with the keyboard. dsh's own icon keys `workspace.pin` / `workspace.unpin`. dsh without `contextMenus` (older than 0.2.2): no item.
 - Store: the pinned project ids, newest pin first (as dsh's own chat pins: `pinSession` puts the new id first), in this browser's storage (`localStorage` key `dsh-composer-plus.projectPins`), like dsh's own sidebar view (`dsh.workspace.view.v5`). Keyed by workspace id, so a rename keeps the pin. A removed project leaves its id; the next pin or unpin drops the ids that the loaded project list does not have (only when the list is ready and not empty). A `storage` event updates the other windows.
 - Order: CSS `order` on the project's section (the element with dsh's `--dsh-workspace-indent` style that holds the row `data-row-key="workspace:<id>"`), and a flex column on that section's parent element. dsh draws a child project of the Workspace Tree inside its parent's section, so the order stays inside the parent. No DOM node moves (React owns them). dsh's saved order does not change, so unpin gives dsh's order back.
-- Mark: a pin icon (`primitives.IconPinFillRegular`, an SVG fallback) with `role="img"` and the label "Pinned" in each pinned project row (the row host of Project status, `useRowHosts`).
+- Mark: a pin icon (`primitives.IconPinFillRegular`; no mark without the icon) with `role="img"` and the label "Pinned" in each pinned project row (the row host of Project status, `useRowHosts`).
 - "In one list" (dsh's `flat` view) has no project rows: nothing to pin there. The "flat project list" of the request is dsh's WorkSpace view (`groupBy: 'workspace'`).
 
 ## Limits
@@ -47,7 +47,7 @@ A new `FEATURES` id needs an entry in `docs/features.json` and the generated REA
 - 2026-12-15 16:5x: docs/features.json entry, generated README rows and llms.txt, hand-written limits and FAQ in 13 READMEs, `assets/features/projectPin.webp` (12 kB, SHOT=1 on rc.2; `git status --short assets/features` listed only this file): 205b779c. `test/toggles.test.mjs` counts updated (93 features, 77 on by default, overlay `project-pins`): e03cd674. `npm test` 195/195.
 - Browser test PASS on 0.3.0-rc.2, 0.3.0-rc.1, 0.2.3-alpha.4, alpha.3, alpha.2, 0.2.2-rc.5, 0.2.2-rc.3. 0.2.3-alpha.1: the test dsh does not start (exit 1, `SyntaxError: ... '@deepseek-ai/cordis-plugin-loader' does not provide an export named 'EntryValidationError'`, loader 1.1.0 in that install). This is in the dsh install, before Composer Plus loads: not this feature.
 - Auto review refused the removal of `~/Library/Caches/cp-proje-sabitleme/tmp/dsh-pin-0aA2y3` again (the guard needs the approval in the Assistant chat, or relayed by the task with the exact text). The folder stays. A second kept folder `dsh-pin-OrrEdl` (alpha.1 run) is there too.
-- Review round 1 (review-guard-1, separate subagent, default model) runs on 9c8830f6..HEAD.
+- Review round 1 (review-guard-1, separate subagent, default model): done, see below.
 
 ## Review round 1 (review-guard-1, on 9c8830f6..e03cd674): P0 0, P1 0, P2 1, P3 3, P4 3
 - P2 open: the 13 hand-written FAQ lines (one per README, after the Copy path question) are outside the approved scope ("sınırlar bölümü"). They stay on the branch until Furkan approves them by name; if he does not, remove them before the merge.
@@ -60,6 +60,13 @@ A new `FEATURES` id needs an entry in `docs/features.json` and the generated REA
 
 ## Not verified
 - Pins after a restart of the real desktop app (only the throwaway web dsh with a fixed port was restarted).
+
+## Review round 2 (review-guard-2, on 9c8830f6..09af2962): P0 0, P1 0, P2 0, P3 1, P4 2 (clean round)
+- P3 fixed: an empty mark host took a 6px flex gap in every project row (the host's inline `display` beat the `:empty` rule). The rule is now `display: none !important`; the browser test measures `display: none` on an empty host.
+- P4 fixed: the switch-off style check also covers the `role="tree"` element itself.
+- P4 fixed: stale plan lines (SVG fallback, round 1 "runs").
+- Checks after the fixes: unit test pass; browser test PASS on 0.3.0-rc.2, 0.3.0-rc.1, 0.2.2-rc.3; the two view screenshots taken again (`~/Library/Caches/cp-proje-sabitleme/shots/0.3.0-rc.2-*.png`, 18:21).
+- Open before the merge into local main: Furkan's approval for the 13 FAQ lines (round 1 P2), or their removal. Local main moved to dfe1bb9c since the base 9c8830f6.
 - dsh 0.2.0-rc.2 and 0.2.1-rc.2 (not installed).
 - The Remote computers window: inferred from the code that it does not keep the pins across DSH starts (new webview partition).
 

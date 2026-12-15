@@ -111,6 +111,8 @@ try {
       await choose('docs-site', 'Pin project');
       assert.deepEqual((await shown(null)).names, ['docs-site', 'acme-web', 'weather-cli', 'mono-repo', 'mono-repo/api', 'mono-repo/web', 'mono-repo/docs']);
       assert.ok(await marked('docs-site'), 'pin mark on the pinned row'); assert.ok(!(await marked('acme-web')), 'no mark on the others');
+      // The empty host of a row without a pin is not a flex item, so dsh's gap stays as it was.
+      assert.equal(await row('acme-web').evaluate((el) => getComputedStyle(el.querySelector(':scope > [data-composer-plus-project-pin]')).display), 'none', 'an empty mark host takes no room');
       // 3. Keyboard: focus the row, Shift+F10 opens the same menu, arrows reach Pin project, Enter pins.
       await row('mono-repo/web').focus(); await page.keyboard.press('Shift+F10');
       await page.getByRole('menuitem', { name: 'Pin project', exact: true }).waitFor();
@@ -187,7 +189,7 @@ try {
       await page.evaluate(() => localStorage.setItem('dsh-composer-plus.features', '{"autoUpdate":false,"projectPin":false}'));
       await page.reload(); await ready(page);
       assert.deepEqual((await shown(null)).names, ['acme-web', 'weather-cli', 'docs-site', 'mono-repo'], 'off: dsh order');
-      assert.equal(await page.evaluate(() => [...document.querySelectorAll('[role="tree"] *')].filter((el) => el.style.order !== '' || el.style.display === 'flex' || el.style.flexDirection !== '' || el.style.marginTop !== '').length), 0, 'off: no inline style');
+      assert.equal(await page.evaluate(() => [...document.querySelectorAll('[role="tree"], [role="tree"] *')].filter((el) => el.style.order !== '' || el.style.display === 'flex' || el.style.flexDirection !== '' || el.style.marginTop !== '').length), 0, 'off: no inline style');
       await openMenu('weather-cli');
       assert.equal(await page.getByRole('menuitem', { name: /^(Pin|Unpin) project$/ }).count(), 0, 'off: no menu item');
       await page.keyboard.press('Escape');

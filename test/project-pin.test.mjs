@@ -120,7 +120,7 @@ const styled = () => descendants(body).filter((e) => PROPS.some((p) => e.style[p
 const view = mount(ProjectPins, { pins, t: (k) => k });
 let out = view.settle();
 assert.equal(styled().length, 0, 'no pins: dsh\'s order and layout');
-assert.ok(out.c[0].c[0].includes('[data-composer-plus-project-pin]:empty { display: none; }'), 'an empty mark host takes no room');
+assert.ok(out.c[0].c[0].includes('[data-composer-plus-project-pin]:empty { display: none !important; }'), 'an empty mark host takes no room');
 assert.equal(out.c.length, 1, 'no pins: no mark');
 assert.equal(body.querySelectorAll('[data-composer-plus-project-pin]').length, 7, 'a mark host in each project row (Ungrouped too)');
 
