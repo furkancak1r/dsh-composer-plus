@@ -1,3 +1,51 @@
+# Project pinning in the sidebar (branch feat/sidebar-project-pinning, base main 9c8830f67929dd92dca2f330cec6f89d76860d84, 2026-12-15)
+
+Furkan's request (exact text, typed in the Assistant chat on 2026-12-15): "composer plus a proje sabitleme ekle ait oldukları yerde en üste çıksınlar proje içinde yani çalışma alanları içerisinde". Scope from Damon: branch work, then a merge into LOCAL main only after a clean review. No push. No live copy. No DSH restart. No Tether change. No change to README files or docs/features.json: if the work needs one, stop before the merge and report the exact sentences.
+
+## Objective
+A "Pin project" action in the DSH sidebar. A pinned project moves to the top of its own parent (the project list, or its parent project in the Workspace Tree view), not to the global top. Unpin restores the normal order. Pins stay after a page reload and a DSH restart.
+
+## Native check (DSH 0.3.0-rc.2, read only)
+- The app is 0.3.0-rc.2 (`Info.plist` CFBundleShortVersionString). `app.asar` is a file, not a folder: the source was read in the npm install of the same version (`~/ai-maintenance/dsh-composer-plus/dsh/0.3.0-rc.2`, the same packages as the app.asar, see the dsh-guncelleme memory topic).
+- DSH has only Session pins (`pinnedSessionIds`, `workspace/pinSession`, `dsh-client-ui-workspace/src/client/session-actions/PinSession.tsx`) and panel launcher pins (`dsh-client-ui-sidebar/src/client/panel-pins.ts`). No project (Workspace) pin: a grep for `pinWorkspace|pinnedWorkspace|pinProject|workspace/pin"` in the source and a byte search in `app.asar` find nothing. So this feature is not a copy of a native feature.
+
+## Design (decisions)
+- Feature id `projectPin` with its own switch (category `sidebar`, on by default: no network, no model, no Host write).
+- Action: an item in dsh's project menu (`contextMenus.register`, target `workspace`, order 240, next to Copy path at 250). The same menu opens on right-click and on the row's "…" button, so it works with the keyboard. dsh's own icon keys `workspace.pin` / `workspace.unpin`. dsh without `contextMenus` (older than 0.2.2): no item.
+- Store: the pinned project ids, newest pin first (as dsh's own chat pins: `pinSession` puts the new id first), in this browser's storage (`localStorage` key `dsh-composer-plus.projectPins`), like dsh's own sidebar view (`dsh.workspace.view.v5`). Keyed by workspace id, so a rename keeps the pin. A removed project leaves its id; the next pin or unpin drops the ids that the loaded project list does not have (only when the list is ready and not empty). A `storage` event updates the other windows.
+- Order: CSS `order` on the project's section (the element with dsh's `--dsh-workspace-indent` style that holds the row `data-row-key="workspace:<id>"`), and a flex column on that section's parent element. dsh draws a child project of the Workspace Tree inside its parent's section, so the order stays inside the parent. No DOM node moves (React owns them). dsh's saved order does not change, so unpin gives dsh's order back.
+- Mark: a pin icon (`primitives.IconPinFillRegular`, an SVG fallback) with `role="img"` and the label "Pinned" in each pinned project row (the row host of Project status, `useRowHosts`).
+- "In one list" (dsh's `flat` view) has no project rows: nothing to pin there. The "flat project list" of the request is dsh's WorkSpace view (`groupBy: 'workspace'`).
+
+## Limits
+- Visual order only: Tab order, screen readers and drag keep dsh's order.
+- The menu item needs dsh 0.2.2 or later (`contextMenus`).
+- Pins are per browser: the Remote computers webview, other browsers and Tether do not see them (Tether: `no` row in `tether/FEATURES.md`).
+
+## Acceptance criteria
+1. Pin and unpin on each project row, in the project menu next to Copy path.
+2. Pinned projects show first inside their own parent, newest pin first. Other projects keep the DSH order.
+3. A pin mark shows on a pinned row.
+4. Works in the WorkSpace view and in the Workspace Tree view (branch projects inside their project).
+5. Pins stay after a reload and after a restart of the (throwaway) dsh. A renamed project keeps its pin; a removed one leaves no row and no error; many pins keep their order; the menu item works with the keyboard.
+6. Switch off: no menu item, no mark, no order style left.
+
+## Files
+`client.js` (feature, texts en/zh, SHOT_OF, CATEGORIES, FEATURES), `locales/*.json` (11), `index.js` (`SHOTS`), `assets/features/projectPin.webp`, `test/project-pin.test.mjs` (new, in `test:all`), `test/browser-project-pin.mjs` (new), `test/browser-inventory.test.mjs`, `package.json` (`test:all`), `tether/FEATURES.md`, this plan.
+
+## Checks
+- `npm test`; `git diff --check`.
+- `PLAYWRIGHT=$HOME/Desktop/FurkanPRS/Kodlar/Projeler/test/Mergen/node_modules/playwright node test/browser-project-pin.mjs <dsh bin>` on 0.3.0-rc.2 and older installed versions (headless, `chromiumSandbox: true`). Screenshots in `~/Library/Caches/cp-proje-sabitleme` (WorkSpace view and Workspace Tree view).
+- review-guard in a separate subagent until a round has no P0/P1/P2.
+
+## Known gate
+A new `FEATURES` id needs an entry in `docs/features.json` and the generated README rows (`test/feature-docs.test.mjs`). That file is out of scope here: stop before the merge and report the exact sentences.
+
+## Last checkpoint
+- 2026-12-15: code, texts (en, zh, 11 locales) and unit test `test/project-pin.test.mjs` done (pass). `test/browser-project-pin.mjs` PASS on dsh 0.3.0-rc.2 (right-click, Shift+F10, reload, Workspace Tree view, restart of the throwaway dsh, rename, delete, unpin, switch off/on). Screenshots: `~/Library/Caches/cp-proje-sabitleme/shots/0.3.0-rc.2-workspace-view.png` and `0.3.0-rc.2-workspace-tree-view.png`.
+- Next: browser test on 0.3.0-rc.1, 0.2.3-alpha.1-4, 0.2.2-rc.3, 0.2.2-rc.5; `SHOT=1` for this feature only (`assets/features/projectPin.webp`, at most 60 kB); `npm test` (expected red: `test/feature-docs.test.mjs`, docs gate); review-guard in a separate subagent until no P0/P1/P2; then stop before the merge and report the docs/features.json and README text.
+- Not verified: pins after a restart of the real desktop app; older dsh versions; `npm test`.
+
 # Two red steps of the card-stack browser test: 9a and 10 (branch fix/red-browser-test-steps, base main f7e7bcb1, 2026-12-14)
 
 Furkan's approval (exact text, typed in the Assistant chat on 2026-12-14): "Onaylıyorum: Alt ajanlar paneli ekran görüntüsü tamam, Composer Plus main f7e7bcb1 canlı kopyaya alınsın (push ayrı onayla); Composer Plus'ta kırmızı iki tarayıcı testi (dar ekranda panel yanaşması, Kararlar penceresi) yeni dalda düzeltilsin, testler ve ayrı review sonrası main'e alınsın (canlı kopya ayrı onayla)". Token: 2026-12-14-cp-panel-canli-1. This branch does only the two red test steps. Another agent updates the live copy.
