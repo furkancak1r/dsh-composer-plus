@@ -15941,8 +15941,9 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
   // a summary) }, until status_summary_set or askMs.
   const asks = new Map();
   // Get suggestions (Kararlar): the open request per chat ({ at, taken, missed, started: a subagent started in the turn
-  // with the note, child: that subagent's chat id, alive: the last time that it ran, result: a turn took its result,
-  // stopped: the user stopped it }, until status_suggestions_set or SUGGEST_ASK_MS after `at` and `alive`) and the
+  // with the note, child: that subagent's chat id, labeled: the child has SUGGEST_KID_LABEL, alive: the last time that it
+  // ran, result: a turn took its result, stopped: the user stopped it }, until status_suggestions_set, the next ask after a
+  // stop, or SUGGEST_ASK_MS after `at` and `alive`) and the
   // newest set per chat ({ at, items }). The cards persist like summaries (assistant-suggestions.json); only the open
   // request is memory only, so a dsh restart or a Composer Plus reload leaves no request open.
   const suggestAsks = new Map();
@@ -16133,6 +16134,7 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
     if (sg?.child === undefined || decision?.kind !== 'enter' || !Array.isArray(decision.messages)) return decision;
     const at = decision.messages.findIndex((m) => m?.source?.kind === 'subagent-settled' && m.source.senderSessionId === sg.child);
     if (at < 0) return decision;
+    sg.alive = now(); // the result turn may start long after the child's last read
     if (!sg.stopped) { sg.result = true; return decision; }
     if (!on || sg.noted) return decision;
     sg.noted = true;
@@ -16169,6 +16171,7 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
   // (no new turn that you did not ask for).
   const lastEnd = new Map(); // chat id → reason kind of its last turn end
   ctx.on('agent/status', ({ agent, status } = {}) => {
+    for (const sg of suggestAsks.values()) if (sg.child !== undefined && sg.child === agent?.id) sg.alive = now(); // the notes child ended now
     if (status === 'running' || !Object.values(NOTES).some((n) => n.asks.has(agent?.id))) return;
     queueMicrotask(() => {
       const markers = agent.status === 'idle' ? (agent.inbox?.nextStep ?? []).filter?.(noteKind) ?? [] : [];
@@ -16207,11 +16210,12 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
       // A task dismiss (todo_list_remove with task) changes no item.
       if (TODO_CHANGE_TOOLS.has(event.data?.name) && todoText(argsOf(event.data?.arguments)?.task) === '') { turn.changed = true; nudged.delete(id); }
     } else if (event?.type === 'subagent/catalog') {
-      // The notes subagent: the first direct child of the turn with the note (any subagent tool). A request that you
-      // stopped before it started stops it at once.
+      // The notes subagent: the child of the turn with the note that has SUGGEST_KID_LABEL (the note asks for it), else
+      // the first direct child of that turn (any subagent tool). A request that you stopped before it started stops it.
       const sg = suggestAsks.get(id); const kid = event.data?.childId;
-      if (sg?.taken && sg.child === undefined && isText(kid, 128) && event.data?.mode !== 'external') {
-        Object.assign(sg, { started: true, child: kid, alive: now() });
+      const labeled = event.data?.label === SUGGEST_KID_LABEL;
+      if (sg?.taken && !sg.labeled && (sg.child === undefined || labeled) && isText(kid, 128) && event.data?.mode !== 'external') {
+        Object.assign(sg, { started: true, child: kid, labeled, alive: now() });
         if (sg.stopped) { try { stopKid(sg); } catch (error) { ctx.logger?.warn?.(`dsh-composer-plus: could not stop the suggestions subagent: ${String(error?.message ?? error).slice(0, 300)}`); } }
       }
     } else if (event?.type === 'turn/end') {
@@ -16409,7 +16413,8 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
     const sgValue = suggestions.of(sessionId);
     const suggest = sgValue === undefined ? undefined : { at: sgValue.at, items: sgValue.items };
     const sg = suggestAsks.get(sessionId);
-    if (sg !== undefined && !askOpen(sg, SUGGEST_ASK_MS)) suggestAsks.delete(sessionId); // open while its subagent runs
+    // Open while its subagent runs; a stopped request stays until the next ask (its late result sets no cards).
+    if (sg !== undefined && !sg.stopped && !askOpen(sg, SUGGEST_ASK_MS)) suggestAsks.delete(sessionId);
     const suggestAsked = suggestAsks.get(sessionId);
     return { tasks, projects, ...(summary === undefined ? {} : { summary }), ...(resumed !== undefined && resumed.at >= today.getTime() ? { outage: resumed } : {}),
       ...(asked === undefined ? {} : { asked: asked.at, ...(asked.missed ? { missed: true } : {}) }),
@@ -17025,9 +17030,11 @@ export const SUGGEST_SEEN_MAX = 60;
 const foldSuggest = (s) => String(s ?? '').normalize('NFKD').replace(/\p{M}/gu, '').toLocaleLowerCase('tr').replace(/[ıl]/g, 'i').replace(/\s+/g, ' ').trim();
 export const suggestKey = (item) => foldSuggest(item?.title);
 const seenEntry = (item) => ({ key: suggestKey(item), label: item.project ? `${item.project}: ${item.title}` : item.title });
+/** The description (dsh's catalog label) of the Get suggestions notes subagent: the Host binds the request to it. */
+export const SUGGEST_KID_LABEL = 'Suggestions: project notes';
 export const STATUS_SUGGEST_NOTE = `[Composer Plus → Status panel] The user clicked "Get suggestions" in the status panel. Look at all of the user's projects from outside, as a trusted senior developer who knows more than the user ("Why did you do it this way? Do it like this."): name the bottlenecks, the optimizations and the better ways that the user did not notice, each with its reason. Do not only continue the user's own ideas. You may suggest a new project when it makes the user's work easier. Put the user's experience first.
 1. Collect what you know: this chat (chat_read for older messages) and memory_recall (decisions, open items, rules).
-2. Start one subagent in the background that reads the project notes of your folder: only in its subfolders that hold notes and documents (your folder's AGENTS.md names them), never the folder root itself, never a folder named Gizli, never .env or key files; it changes no file. It returns per project: what it does, its open problems and the slow or repeated steps that the notes show, each with the file path.
+2. Start one subagent in the background with the description "${SUGGEST_KID_LABEL}" that reads the project notes of your folder: only in its subfolders that hold notes and documents (your folder's AGENTS.md names them), never the folder root itself, never a folder named Gizli, never .env or key files; it changes no file. It returns per project: what it does, its open problems and the slow or repeated steps that the notes show, each with the file path.
 3. When its result comes, call status_suggestions_set: up to ${SUGGEST_LIMITS.items} items, the most useful first, in the user's language, in plain words. Each item: project (none for all projects or a new project), title, 1 to 3 sentences, why, source (the chat, the memory entry or the note file). Never repeat a suggestion that was already shown or deleted (the ones listed after this note, and close variants of them): propose different bottlenecks, optimizations and better ways. Do not guess: set unverified true for an item with a claim that you did not check against a source. A card sends its title and text as the user's message, so never write an approval or a decision: no approval word ("Onaylıyorum", "onaylı", "onayladım", "onay veriyorum", "izin veriyorum", "I approve"), no "Karar:" or "Decision:", no "CANLI DEPLOY" in capitals (the panel leaves such a card out).
 This note comes before the to-do rules: add no to-do item for this work. Write nothing in the chat about this note: when this turn has no other reply, reply with only \`[quiet]\`, and so does the turn with the subagent's result. A reply to the user's own message in this turn stays. When a task runs in this turn, continue it after these steps.`;
 const suggestMessage = (prev) => {

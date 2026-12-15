@@ -78,6 +78,15 @@ Open steps: client red tests (panel, store, `test/decision-dialog.test.mjs`), cl
 - Screenshots (0.2.1-rc.2): `~/Library/Caches/cp-oneri-gec/shots/0.2.1-rc.2-{1-badge,1-window,2-window-cards,3-running-stop,4-after-stop}.png`.
 - Open steps: review-guard rounds, plan/state commit, merge into local main only.
 
+2026-12-15, review-guard round 1 (subagent, default model) on `main...HEAD` up to 66d10c7b: P0=0 P1=0 P2=1 P3=2 P4=0. All three are fixed in `index.js`, with Host tests in `test/assistant-suggest.test.mjs`:
+- P2: the request took the first child of the note's turn, so an unrelated child could become the notes subagent (Stop stopped the wrong child, its result missed the request). Fix: the note asks for the description `SUGGEST_KID_LABEL` ("Suggestions: project notes", dsh's catalog `label` = the tool's `description` on 0.2.0-rc.2, 0.2.1-rc.2 and 0.3.0-rc.2); a labeled child replaces an earlier unlabeled one; the first child stays the fallback.
+- P3: the child's end was not recorded when nobody read the status. Fix: `alive` is set on the child's `agent/status` and when its `subagent-settled` notice enters a step.
+- P3: a stopped request was deleted after `SUGGEST_ASK_MS`, so a late result could set cards. Fix: a stopped request stays until the next ask.
+- Last passing commands after the fix: `node test/assistant-suggest.test.mjs`, `node test/assistant-todos.test.mjs`, `node test/assistant-status.test.mjs`, `npm test` 194/194, `git diff --check` clean. Browser tests were not run again after this fix.
+- Open steps: run `test/browser-suggestions.mjs` on 0.2.1-rc.2 again (its fake model uses the description "Project notes": the fallback path; optionally change it to `SUGGEST_KID_LABEL`), review-guard round 2 (only P0-P2 findings start a new round), then plan/state commit and merge into local main only (`git -C <main folder> merge --ff-only fix/status-suggestions-window` when main did not move), then `node scripts/live-copy-check.mjs`.
+- Docs that still describe the old behavior (out of scope, owner's question): README.md:92 and docs/features.json:1135 "Every click on the row asks for new suggestions"; README.md:336 the same sentence and "The panel waits at most 15 minutes for the cards"; docs/features.json:1133 "suggest.late (missed, forgotten or 15 minutes)"; docs/ROUTES.md:86 and docs/features.json:2296 "until the tool answers or 15 minutes pass"; docs/ROUTES.md:87 and docs/features.json:2297 "one open request per chat for 15 minutes"; `suggestStop` is in neither file.
+- Kept temporary folders: `~/Library/Caches/cp-oneri-gec/tmp/` (test homes of failed runs: dsh-suggestions-Xolo3U, -gjpwld, -GBYJre, -mjrAhY; dsh-spill-*, dsh-subprocess-*, cp-test-home-*, playwright-*). A removal guard refused one earlier removal call; they wait for the owner's approval.
+
 # Automation chats: read tools and late-round note (branch feat/automation-chat-read-late-notice, base main 3d26490f, 2026-12-14)
 
 Approval: Furkan, 2026-12-14, token `2026-12-14-hata-2`, not live. Source: error review `Damon/Günlük/Hata-incelemesi/2026-12-14.md`, Hata 1(a) and Hata 2(a).

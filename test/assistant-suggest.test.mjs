@@ -15,7 +15,7 @@ import { readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ASSISTANT_TODOS_PATH, STATUS_SUGGEST_NOTE, SUGGEST_ASK_MS, SUGGEST_LIMITS, TODO_TOOLS, assistantFreeTool, cleanSuggestions, installAssistant, installAssistantTodos, suggestBlocked } from '../index.js';
+import { ASSISTANT_TODOS_PATH, STATUS_SUGGEST_NOTE, SUGGEST_ASK_MS, SUGGEST_KID_LABEL, SUGGEST_LIMITS, TODO_TOOLS, assistantFreeTool, cleanSuggestions, installAssistant, installAssistantTodos, suggestBlocked } from '../index.js';
 
 // 1. The safety rule.
 for (const text of ['Onaylıyorum: X dalını main\'e al', 'ONAYLIYORUM', 'onayliyorum', 'Bunu onaylıyorum.', 'CANLI DEPLOY PROMES 22e33b30 ŞİMDİ',
@@ -322,7 +322,32 @@ try {
     clock += 1; await post({ sessionId: 's-a', action: 'suggest' });
     await tool.execute({ suggestions: [{ title: 'Durdurma sonrası kart', text: 'x', why: 'y', source: 'z' }] }, { agent: damon });
     r = await get(); assert.equal(r.body.suggestAsked, undefined); assert.deepEqual(r.body.suggest.items.map((i) => i.title), ['Durdurma sonrası kart']);
-    agents.delete('s-kid'); agents.delete('s-kid2'); agents.delete('s-kid3');
+    // Review 1: the note names the notes subagent's description. Damon starts another child first in that turn: the
+    // request takes the labeled child, so that child's result decides and Stop leaves the other child running.
+    assert.ok(STATUS_SUGGEST_NOTE.includes(`with the description "${SUGGEST_KID_LABEL}"`), 'the note names the label');
+    clock += 1; steers.length = 0; const other1 = kidOf('s-other'); const kid4 = kidOf('s-kid4');
+    r = await post({ sessionId: 's-a', action: 'suggest' }); const asked4 = r.body.asked; assert.equal(steers.length, 1);
+    await preStep([steers[0]]); event('turn/start');
+    event('subagent/catalog', { childId: 's-other', mode: 'one-shot', label: 'Deploy logs' });
+    event('subagent/catalog', { childId: 's-kid4', mode: 'one-shot', label: SUGGEST_KID_LABEL });
+    event('turn/end', { reason: { kind: 'completed' } });
+    event('turn/start'); await preStep([settled('s-other')]); event('turn/end', { reason: { kind: 'completed' } });
+    r = await get(); assert.equal(r.body.suggestAsked, asked4); assert.equal(r.body.suggestMissed, undefined, 'the other child\'s result misses nothing');
+    assert.deepEqual((await post({ sessionId: 's-a', action: 'suggestStop' })).body, { stopped: true });
+    assert.deepEqual(other1.cancels, [], 'Stop leaves the other child'); assert.equal(kid4.cancels.length, 1, 'Stop stops the notes child');
+    // A stopped request stays stopped until the next ask, also after SUGGEST_ASK_MS: its late result sets no cards.
+    clock += SUGGEST_ASK_MS * 2; r = await get(); assert.equal(r.body.suggestStopped, true, 'still stopped after the time limit');
+    await assert.rejects(tool.execute({ suggestions: [{ title: 'Çok geç kart', text: 'x', why: 'y', source: 'z' }] }, { agent: damon }), (e) => e.status === 409, 'no cards after the time limit either');
+    // Nobody reads while the child runs longer than SUGGEST_ASK_MS: its end keeps the request open for its result turn.
+    clock += 1; steers.length = 0; const kid5 = kidOf('s-kid5');
+    r = await post({ sessionId: 's-a', action: 'suggest' }); const asked5 = r.body.asked; assert.ok(asked5 > asked4, 'after a stop, a new request');
+    await preStep([steers[0]]); event('turn/start'); event('subagent/catalog', { childId: 's-kid5', mode: 'one-shot', label: SUGGEST_KID_LABEL }); event('turn/end', { reason: { kind: 'completed' } });
+    clock += SUGGEST_ASK_MS + 60000; kid5.status = 'idle'; for (const fn of listeners.get('agent/status')) fn({ agent: kid5, status: 'idle' });
+    clock += 1000; r = await get(); assert.equal(r.body.suggestAsked, asked5, 'the child ended just now: the request waits for its result turn');
+    event('turn/start'); await preStep([settled('s-kid5')]);
+    await tool.execute({ suggestions: [{ title: 'Uzun iş kartı', text: 'x', why: 'y', source: 'z' }] }, { agent: damon }); event('turn/end', { reason: { kind: 'completed' } });
+    r = await get(); assert.equal(r.body.suggestAsked, undefined); assert.deepEqual(r.body.suggest.items.map((i) => i.title), ['Uzun iş kartı']);
+    for (const id of ['s-kid', 's-kid2', 's-kid3', 's-other', 's-kid4', 's-kid5']) agents.delete(id);
   }
   // Off: 409, the tool goes, the cards and the request are forgotten.
   const sw = (on) => post({ on });
