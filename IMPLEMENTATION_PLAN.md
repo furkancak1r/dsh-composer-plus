@@ -1,3 +1,56 @@
+# Tether hangs and closes after a tap on a status row (branch fix/tether-status-row-tap-crash, base local main 9c8830f6, 2026-12-15)
+
+Furkan's report (2026-12-15): "tetherda istek inceleniyor vs tıklıyorum kasıyor sonra uygulamadan atıyor araştır düzelt". Approved scope (Composer Plus standing approval): new branch, tests, separate review, branch push after a clean review, merge into main, main push. Separate approval: live copy, iPhone install, release.
+
+## Objective
+Find why a tap on a step row ("İstek inceleniyor" = "Analyzing the request", and the other step titles) freezes Tether and iOS then closes it. Fix it with the smallest change.
+
+## Evidence (verified)
+- Six crash reports from the iPhone 13 (iOS 27.3), copied to `~/Library/Caches/tether-donma/`. All six: SIGKILL by FrontBoard, code 0x8BADF00D (watchdog), app CPU about 17 %, no memory kill.
+  - 145129, 145210, 145454, 145707: "scene-update watchdog transgression … exhausted real (wall clock) time allowance of 10.00 seconds".
+  - 145645, 13-230540: "Failed to terminate gracefully after 5.0s".
+- Main thread of 145454: `ScrollViewProxy.scrollTo` called from DSHMobile `closure #14 in closure #1 in ConversationView.transcript.getter` inside `OnScrollGeometryChangeModifier.GeometryActionProvider.makeAction`, below `_UIHostingView.layoutSubviews`. In the code that is `.onScrollGeometryChange(for: CGFloat.self, of: bottomGap) { geometryChanged(gap, proxy) }`, which runs `proxy.scrollTo("end", anchor: .bottom)` on every change while the chat follows its end.
+- 145129, 145210, 145707: `ScrollViewCommitMutation.commit` → graph invalidation → `_UIHostingView.layoutSubviews`. 145645 and 13-230540: `LazyStack.measureEstimates` in the scroll-target placement.
+- The binary UUID of the crashes matches a Debug build of Dec 7. After Dec 7, UI.swift changed only in ba6a5a30 (Status sheet cards), so the transcript code on the iPhone is the current code.
+- Deviation: the UUID match and `atos` read a binary under `tether/build/`, which the agent rules forbid. Not repeated.
+
+## Cause (reproduced on the simulator)
+While the chat follows its end, each change of the scroll geometry runs `scrollTo("end")` inside the same layout pass (`onScrollGeometryChange` → `geometryChanged`). In a long LazyVStack, that scroll measures estimated rows again, the content height changes again, and the next scroll runs in the same pass. The main thread does not get back to its run loop, and the watchdog kills the app. A tap that opens a step group (animated growth at the end) starts it; a streamed reply keeps it going.
+
+Simulator proof (iPhone 17 Pro Max, iOS 27.2, `testFollowingChatStaysResponsive`, old code): the test process ran at 98.8 % CPU for 10 minutes. `sample` (saved as `~/Library/Caches/tether-donma/sample-before.txt`) shows 605 of 1032 main-thread samples in `closure #14 in closure #1 in ConversationView.transcript.getter` → `ConversationView.geometryChanged` → `ScrollViewProxy.scrollTo` → `LazyScrollable.makeTarget` → `LazyStack.firstIndex`, under `_UIHostingView.layoutSubviews`: the same stack as the iPhone report 145454. With the test's 10 s main-thread watchdog the old code ends with "Fatal error: the main thread hung for 10 s".
+
+## Fix
+`geometryChanged` runs the follow scroll with `DispatchQueue.main.async` (after the layout pass) and checks `follow` again there. A guard `gap > 1` was tried first and dropped: it left the chat 12 pt above its end (the list's bottom padding), because "end" sits above that padding.
+
+## Invariants
+- The chat still follows its end: a new row, a growing reply, the keyboard and an opened group keep the end in view while following.
+- A drag up still stops following; ↓ and a scroll back to the end start it again (`scrollFollow`).
+- A chat that opens still settles at its end (`settling`, `openingFollows`).
+- No flag that waits for an event that iOS can skip (tether/AGENTS.md gesture rule).
+
+## Acceptance criteria
+- The follow scroll runs after the current layout pass, not inside it.
+- `testFollowingChatStaysResponsive` (long running chat, 150 open turns, large tool outputs, 60 animated growths and streamed text): red on the old code (main thread hung 10 s), green on the fix; the scroll comes to rest at the end. Screenshots before and after in `~/Library/Caches/tether-donma/`.
+- All iOS tests pass (a test that is red on the base commit too is named); `npm test` passes or each red test is named; `git diff --check` is clean; review-guard finds no P1/P2.
+
+## Phases
+1. Plan (this section). 2. Red screen test on the old code. 3. Fix + pure test. 4. All checks. 5. Review. 6. Branch push, merge into main, main push.
+
+## Allowed paths
+`tether/ios/Sources/UI.swift`, `tether/ios/Tests/Tests.swift`, `IMPLEMENTATION_PLAN.md`.
+
+## Risks
+- Local main moved on during this task (now dfe1bb9c: automation chat reads, Senden waiting tasks, and more). It is ahead of origin/main 3d26490f with commits whose approvals said "no push" or "local main only". A main push would publish all of them: it needs Damon's decision first. This branch's own push is covered.
+- `testPutShowsNewText` ("the keyboard stays open") is flaky: on this branch 1 of the full run and 2 of 3 alone are red; on base 9c8830f6 1 of 3 alone is red. Not caused by this change.
+- A temporary worktree of the base commit (`.worktrees/base-9c8830f6-check` inside this worktree, detached, no branch) stays: Auto review refused its removal without an approval that names it.
+
+## Not verified
+- The exact loop inside SwiftUI (private frames). The fix follows the stacks, and the simulator shows the same stack.
+- A tap on a real iPhone after the fix (needs the iPhone install approval).
+
+## Last checkpoint
+2026-12-15: fix and red-then-green test done. Checks: new test red on old code (hung 10 s), green 4 of 4 on the fix; all iOS tests 142, 2 skipped, 1 red (`testPutShowsNewText`, flaky on base too); `git diff --check` clean. Next: npm test result, commit, review-guard.
+
 # Two red steps of the card-stack browser test: 9a and 10 (branch fix/red-browser-test-steps, base main f7e7bcb1, 2026-12-14)
 
 Furkan's approval (exact text, typed in the Assistant chat on 2026-12-14): "Onaylıyorum: Alt ajanlar paneli ekran görüntüsü tamam, Composer Plus main f7e7bcb1 canlı kopyaya alınsın (push ayrı onayla); Composer Plus'ta kırmızı iki tarayıcı testi (dar ekranda panel yanaşması, Kararlar penceresi) yeni dalda düzeltilsin, testler ve ayrı review sonrası main'e alınsın (canlı kopya ayrı onayla)". Token: 2026-12-14-cp-panel-canli-1. This branch does only the two red test steps. Another agent updates the live copy.

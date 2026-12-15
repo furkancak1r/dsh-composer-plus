@@ -893,7 +893,10 @@ struct ConversationView: View {
         if f != follow { follow = f }
     }
     private func geometryChanged(_ gap: CGFloat, _ proxy: ScrollViewProxy) {
-        if follow { proxy.scrollTo("end", anchor: .bottom) }
+        // After this layout pass, not in it: a scroll in the pass made a long lazy list measure its rows again, the gap changed
+        // again and the next scroll ran in the same pass. The main thread never came back and iOS killed the app (0x8BADF00D,
+        // 2026-12-15, after a tap on a step row). testFollowingChatStaysResponsive.
+        if follow { DispatchQueue.main.async { if follow { proxy.scrollTo("end", anchor: .bottom) } } }
         if settling, !openingFollows(gap: gap) { settling = false }
     }
     private func settleForAWhile() async {
