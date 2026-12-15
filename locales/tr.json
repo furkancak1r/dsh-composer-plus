@@ -4530,6 +4530,8 @@
     "computers.back": "Bu Mac’e dön",
     "computers.switchTo": "{name} cihazına geç (tüm bilgisayarlar için sağ tıklayın)",
     "computers.connecting": "{name} cihazına bağlanılıyor…",
+    "computers.notOpened": "{name} açılmadı.",
+    "computers.notOpenedHint": "Sayfası yüklenmedi ya da hiçbir şey göstermedi. Oradaki dsh kapalı, hâlâ açılıyor ya da başka bir sürüm olabilir. Bu Mac’e dönün ya da tekrar deneyin.",
     "computers.relay.unreachable": "Bu bilgisayar Tailscale üzerinden yanıt vermiyor.",
     "computers.relay.unreachableHint": "Bilgisayarın uyanık ve Tailscale’in açık olduğundan emin olun.",
     "computers.relay.retry": "Tekrar dene",

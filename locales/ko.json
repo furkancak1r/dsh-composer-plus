@@ -2795,6 +2795,8 @@
     "computers.back": "이 Mac으로 돌아가기",
     "computers.switchTo": "{name}(으)로 전환 (모든 컴퓨터는 오른쪽 클릭)",
     "computers.connecting": "{name}에 연결하는 중…",
+    "computers.notOpened": "{name}을(를) 열지 못했습니다.",
+    "computers.notOpenedHint": "페이지가 로드되지 않았거나 아무것도 표시하지 않습니다. 그쪽 dsh가 닫혀 있거나, 아직 시작 중이거나, 다른 버전일 수 있습니다. 이 Mac으로 돌아가거나 다시 시도하세요.",
     "computers.relay.unreachable": "이 컴퓨터가 Tailscale로 응답하지 않습니다.",
     "computers.relay.unreachableHint": "잠자기 상태가 아닌지, Tailscale이 켜져 있는지 확인하세요.",
     "computers.relay.retry": "다시 시도",

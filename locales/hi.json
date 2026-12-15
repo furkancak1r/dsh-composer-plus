@@ -2795,6 +2795,8 @@
     "computers.back": "इस Mac पर वापस जाएं",
     "computers.switchTo": "{name} पर जाएं (सभी कंप्यूटर के लिए राइट-क्लिक करें)",
     "computers.connecting": "{name} से कनेक्ट हो रहा है…",
+    "computers.notOpened": "{name} नहीं खुला।",
+    "computers.notOpenedHint": "उसका पेज लोड नहीं हुआ या कुछ नहीं दिखा रहा। वहाँ dsh बंद हो सकता है, अभी शुरू हो रहा हो सकता है या कोई दूसरा वर्शन हो सकता है। इस Mac पर वापस जाएं या फिर से कोशिश करें।",
     "computers.relay.unreachable": "यह कंप्यूटर Tailscale पर जवाब नहीं दे रहा है।",
     "computers.relay.unreachableHint": "पक्का करें कि वह स्लीप में नहीं है और Tailscale चालू है।",
     "computers.relay.retry": "फिर से कोशिश करें",

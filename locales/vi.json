@@ -2795,6 +2795,8 @@
     "computers.back": "Quay lại máy Mac này",
     "computers.switchTo": "Chuyển sang {name} (nhấp chuột phải để xem tất cả máy tính)",
     "computers.connecting": "Đang kết nối với {name}…",
+    "computers.notOpened": "{name} không mở được.",
+    "computers.notOpenedHint": "Trang của máy đó không tải được hoặc không hiển thị gì. dsh ở đó có thể đã đóng, vẫn đang khởi động hoặc là phiên bản khác. Hãy quay lại máy Mac này hoặc thử lại.",
     "computers.relay.unreachable": "Máy tính này không phản hồi qua Tailscale.",
     "computers.relay.unreachableHint": "Hãy kiểm tra rằng máy không ở chế độ ngủ và Tailscale đang bật.",
     "computers.relay.retry": "Thử lại",

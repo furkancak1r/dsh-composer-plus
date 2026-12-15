@@ -2795,6 +2795,8 @@
     "computers.back": "Kembali ke Mac ini",
     "computers.switchTo": "Beralih ke {name} (klik kanan untuk semua komputer)",
     "computers.connecting": "Menghubungkan ke {name}…",
+    "computers.notOpened": "{name} tidak terbuka.",
+    "computers.notOpenedHint": "Halamannya tidak dimuat atau tidak menampilkan apa pun. dsh di sana mungkin tertutup, masih dimulai, atau versi lain. Kembali ke Mac ini, atau coba lagi.",
     "computers.relay.unreachable": "Komputer ini tidak menjawab melalui Tailscale.",
     "computers.relay.unreachableHint": "Pastikan komputer itu tidak dalam mode tidur dan Tailscale aktif.",
     "computers.relay.retry": "Coba lagi",

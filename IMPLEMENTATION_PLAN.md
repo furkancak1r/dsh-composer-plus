@@ -1,3 +1,57 @@
+# Remote computers: a black window without a way back (branch fix/remote-mac-switch-black-screen, base main 9c8830f6, 2026-12-15)
+
+Task (Damon, from Furkan's report on 2026-12-15): Furkan picked his home Mac in the Remote computers picker. The DSH window went fully black, nothing loaded, and he found no way back, so he restarted DSH. Standing approval: branch, tests, separate review-guard, branch push after a clean review, merge into main, main push. The fix adds UI text: commit on the branch and stop before the merge (report the new sentences in Turkish). Live copy, release, npm and a DSH restart need separate approvals.
+
+## Objective
+A remote switch never leaves the window empty without a way back:
+1. When the remote does not answer, is slow, or gives an error: a loading state, then a clear message with a button back to this Mac.
+2. The way back stays visible during loading.
+3. A remote that loads correctly works as before.
+
+## Cause (evidence)
+- The views root covers the window: `position:fixed; inset:0; z-index:40; background: var(--dsw-alias-bg-base)` (black in the dark theme).
+- The way back depended on two signals: the spinner (only while the document loaded: it went at `dom-ready` or `did-stop-loading`) and this Mac's floating picker (only until the page's hello).
+- The hello comes early: `tether/gateway/server.mjs` answers the `opener` GET with `peer.signal({ hello: true })`, and the other Mac's Composer Plus asks for it when its feature starts, before its page draws (since 372599f1, v1.23.0).
+- So a page that said hello and then stayed empty (another version, a start error, an empty root), a webview that did not load (`did-fail-load`) and a webview whose process ended (`render-process-gone`, `destroyed`; dsh rc.2's desktop app also closes a guest on a lease mismatch) had no spinner, no picker, no message and no timeout.
+- `select('self')` was refused while a computer opened (`busy`).
+- Not caused by DSH: with `data-platform=darwin` dsh's page makes its body transparent, but it still draws (headless probe on rc.2, rc.1 and 0.2.2-rc.5, light and dark).
+
+## Fix
+- Timeout `COMPUTER_READY_MS = 15000` (15 s) after the document starts or after the pick; desktop check every `COMPUTER_CHECK_MS = 1000` (1 s, one `executeJavaScript` per second while a computer is on screen) with `COMPUTER_PAGE_SHOWS` (a visible `main, h1, h2, p, pre, button, input, textarea`).
+- The spinner and this Mac's picker stay until the page shows something, also after the hello. After 15 s, or at once on `did-fail-load` (not -3, main frame only), `render-process-gone`, `destroyed` or the relay's `failed` event: a message (`role=alert`) with **Back to this Mac** and **Try again**; the picker floats over it.
+- **Back to this Mac** works while a computer opens, and the last pick wins: a page that opens later stays hidden (`want`).
+- **Try again** (`views.retry()`) drops the page and opens a new ticket.
+
+## Invariants
+- A page that shows something and said hello works as before (its own picker, no spinner, no message).
+- Switching the feature off removes every timer, page and host (unchanged test).
+- No Tether change: `tether/FEATURES.md` row `remoteComputers` says `no`.
+- Headless browser runs only, `chromiumSandbox: true`, throwaway DSH_HOME.
+
+## Acceptance
+- Unit test red before, green after; browser test on each installed dsh; screenshots of loading, problem and return in `~/Library/Caches/cp-uzak-mac-siyah/shots/`.
+- `npm test` passes; `git diff --check` clean; review-guard without P0/P1/P2.
+
+## Checks (2026-12-15)
+- `test/computers-client.test.mjs` against HEAD's client.js (in memory, `git show HEAD:client.js`): red at "the last pick wins"; with the two fast-switch lines left out, red at "the page shows nothing: this Mac's picker stays over it after the hello". Green with the fix.
+- `test/browser-computer-loading.mjs` (Turkish UI, dark): PASS on 0.3.0-rc.2, 0.3.0-rc.1, 0.2.2-rc.5, 0.2.1-rc.2, 0.2.0-rc.2. The relay page shows after about 5.3 s and the message covers it; a closed port gives the message in about 60 ms; two fast switches keep this Mac; dsh's page and the relay's page read as shown by the probe.
+- `test/browser-computers.mjs`: PASS on 0.3.0-rc.2. `test/browser-computer-top.mjs`: PASS on 0.2.2-rc.5; FAIL on 0.3.0-rc.2 at "dsh's macOS page draws its title bar row (top strip)": dsh's own page (the `own` measure, no Composer Plus switch) has no `_topStrip` there. The diff does not touch the mark script or that test; the run on main was refused (not verified that main fails too).
+- A hidden Electron check with real webviews (`test/electron-computer-blank.cjs`) was written but not run (the guard refused an Electron binary outside the repo) and is not committed: the desktop path is checked by the unit test only.
+- Decision: no README limits sentence (dsh web empty page) in this change; the report names the limit.
+
+## Risks
+- The probe reads the DOM only: a page drawn only in a canvas, or elements that are there but not painted, read as shown.
+- dsh web: the relay's page is another origin in an iframe, so a page that loads but stays empty gets no message there (only a page that does not load in 15 s).
+- A slow computer that shows its page after 15 s: the message shows first and goes by itself when the page shows something.
+
+## Not verified
+- The home Mac's dsh and Composer Plus versions and what its page showed (reading `computers.json` was refused; no request to the home Mac).
+- The fix in the real DSH desktop app (no DSH restart, no live copy).
+
+## Last checkpoint
+- Fix in client.js, 11 locales and two tests; `npm test` 194/194 (2026-12-15), `git diff --check` clean. Committed on the branch. Next: review-guard in a separate subagent, then stop before the merge (new UI text) and report the new sentences.
+- Left in place (a guard refused the removal): the untracked `test/.probe-bg.mjs` (a probe of this task, not committed).
+
 # Two red steps of the card-stack browser test: 9a and 10 (branch fix/red-browser-test-steps, base main f7e7bcb1, 2026-12-14)
 
 Furkan's approval (exact text, typed in the Assistant chat on 2026-12-14): "Onaylıyorum: Alt ajanlar paneli ekran görüntüsü tamam, Composer Plus main f7e7bcb1 canlı kopyaya alınsın (push ayrı onayla); Composer Plus'ta kırmızı iki tarayıcı testi (dar ekranda panel yanaşması, Kararlar penceresi) yeni dalda düzeltilsin, testler ve ayrı review sonrası main'e alınsın (canlı kopya ayrı onayla)". Token: 2026-12-14-cp-panel-canli-1. This branch does only the two red test steps. Another agent updates the live copy.
