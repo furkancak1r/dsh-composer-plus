@@ -15941,9 +15941,15 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
   // a summary) }, until status_summary_set or askMs.
   const asks = new Map();
   // Get suggestions (Kararlar): the open request per chat ({ at, taken, missed, started: a subagent started in the turn
-  // with the note }, until status_suggestions_set or SUGGEST_ASK_MS) and the newest set per chat ({ at, items }).
-  // The cards persist like summaries (assistant-suggestions.json); only the open request is memory only.
+  // with the note, child: that subagent's chat id, alive: the last time that it ran, result: a turn took its result,
+  // stopped: the user stopped it }, until status_suggestions_set or SUGGEST_ASK_MS after `at` and `alive`) and the
+  // newest set per chat ({ at, items }). The cards persist like summaries (assistant-suggestions.json); only the open
+  // request is memory only, so a dsh restart or a Composer Plus reload leaves no request open.
   const suggestAsks = new Map();
+  // 2026-12-15 (Furkan: "tıkladım tekrar başladı durduramıyorum"): the request lives as long as its notes subagent runs.
+  const kidRuns = (ask) => ask?.child !== undefined && get('agents')?.get?.(ask.child)?.status === 'running';
+  const askOpen = (ask, ms) => { if (kidRuns(ask)) ask.alive = now(); return now() - Math.max(ask.at, ask.alive ?? 0) < ms; };
+  const stopKid = (ask) => { const kid = ask.child === undefined ? undefined : get('agents')?.get?.(ask.child); if (kid?.status === 'running') kid.cancel({ kind: 'user' }, { keepInbox: true }); };
   const tools = [
     {
       name: 'todo_list_add',
@@ -16053,6 +16059,8 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
       async execute(args, exec) {
         const id = mine(exec);
         if (id === undefined) throw refused('This tool works only in the Composer Plus assistant chat.', 403);
+        // The user stopped the open request in the panel (suggestStop): its subagent's result sets no cards.
+        if (suggestAsks.get(id)?.stopped) throw refused('The user stopped this "Get suggestions" request in the status panel: set no cards and start no new work for it. Write nothing in the chat about it: when this turn has no other reply, reply with only `[quiet]`.');
         const { items, blocked } = cleanSuggestions(args?.suggestions);
         // Every click asks for new suggestions: a suggestion already shown (or deleted) never comes again. The
         // previous set joins the seen list first, so this set does not repeat the cards that are on screen now.
@@ -16097,7 +16105,8 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
     if (!assistant.isAssistant(agent)) return undefined;
     const { asks: open, ms } = NOTES[kind];
     const was = open.get(sessionId);
-    if (was !== undefined && !was.missed && now() - was.at < ms) return was.at;
+    // The same request while it is open: also while its notes subagent runs (no second agent), not after a stop.
+    if (was !== undefined && !was.missed && !was.stopped && askOpen(was, ms)) return was.at;
     const at = now(); open.set(sessionId, { at, taken: false, missed: false, started: false });
     try {
       if (agent.status === 'running') agent.steer({ id: randomUUID(), role: 'user', content: [], source: { kind } });
@@ -16114,6 +16123,22 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
     if (on) decision.messages.forEach((m, i) => { const k = noteKind(m); if (k !== undefined && !first.has(k)) first.set(k, i); });
     for (const k of first.keys()) { const ask = NOTES[k].asks.get(payload?.agent?.id); if (ask !== undefined) ask.taken = true; }
     return { ...decision, messages: decision.messages.flatMap((m, i) => { const k = noteKind(m); return k === undefined ? [m] : first.get(k) === i ? [NOTES[k].note(payload?.agent?.id)] : []; }) };
+  }, true);
+  // The notes subagent's result (dsh's `subagent-settled` notice from that child): the turn that takes it sets the cards,
+  // or it missed the request (see turn/end). After the user's stop, one hidden note tells the assistant not to start it
+  // again.
+  ctx.on('agent/pre-step', async (payload, next) => {
+    const decision = await next();
+    const sg = suggestAsks.get(payload?.agent?.id);
+    if (sg?.child === undefined || decision?.kind !== 'enter' || !Array.isArray(decision.messages)) return decision;
+    const at = decision.messages.findIndex((m) => m?.source?.kind === 'subagent-settled' && m.source.senderSessionId === sg.child);
+    if (at < 0) return decision;
+    if (!sg.stopped) { sg.result = true; return decision; }
+    if (!on || sg.noted) return decision;
+    sg.noted = true;
+    const note = Object.freeze({ id: randomUUID(), role: 'user', source: Object.freeze({ kind: 'composer-plus-status-suggest-stop', form: 'snapshot' }),
+      content: Object.freeze([Object.freeze({ type: 'text', text: '[Composer Plus → Status panel] The user stopped "Get suggestions" in the status panel, so its subagent stopped. Do not start it again and do not call status_suggestions_set for it. Write nothing in the chat about it: when this turn has no other reply, reply with only `[quiet]`.' })]) });
+    return { ...decision, messages: [...decision.messages.slice(0, at + 1), note, ...decision.messages.slice(at + 1)] };
   }, true);
   // Panel-first asks: when the user writes in this chat while items wait for them (owner "user", or an agent item
   // marked waiting), one hidden note names the open ones, so an answer typed in the chat closes its item in the
@@ -16181,12 +16206,21 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
       else if (TODO_WORK_TOOLS.has(event.data?.name)) turn.work = true;
       // A task dismiss (todo_list_remove with task) changes no item.
       if (TODO_CHANGE_TOOLS.has(event.data?.name) && todoText(argsOf(event.data?.arguments)?.task) === '') { turn.changed = true; nudged.delete(id); }
+    } else if (event?.type === 'subagent/catalog') {
+      // The notes subagent: the first direct child of the turn with the note (any subagent tool). A request that you
+      // stopped before it started stops it at once.
+      const sg = suggestAsks.get(id); const kid = event.data?.childId;
+      if (sg?.taken && sg.child === undefined && isText(kid, 128) && event.data?.mode !== 'external') {
+        Object.assign(sg, { started: true, child: kid, alive: now() });
+        if (sg.stopped) { try { stopKid(sg); } catch (error) { ctx.logger?.warn?.(`dsh-composer-plus: could not stop the suggestions subagent: ${String(error?.message ?? error).slice(0, 300)}`); } }
+      }
     } else if (event?.type === 'turn/end') {
       const turn = turns.get(id); turns.delete(id); lastEnd.set(id, event.data?.reason?.kind);
       const ask = asks.get(id); if (ask?.taken) ask.missed = true; // the turn with the note ended without a summary
       // The Get suggestions note: a turn that started the subagent waits for its result (a later turn sets the cards);
-      // a turn without the subagent and without the cards missed it.
-      const sg = suggestAsks.get(id); if (sg?.taken) { if (sg.started) sg.taken = false; else sg.missed = true; }
+      // a turn without the subagent and without the cards missed it, and so did the turn that took the result.
+      const sg = suggestAsks.get(id);
+      if (sg !== undefined && !sg.stopped) { if (sg.taken) { if (sg.started) sg.taken = false; else sg.missed = true; } if (sg.result) sg.missed = true; }
       // Once: the next turn end takes it away (or sets it again for that turn).
       if (on && turn?.work && !turn.changed) nudged.add(id); else nudged.delete(id);
     }
@@ -16375,11 +16409,11 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
     const sgValue = suggestions.of(sessionId);
     const suggest = sgValue === undefined ? undefined : { at: sgValue.at, items: sgValue.items };
     const sg = suggestAsks.get(sessionId);
-    if (sg !== undefined && now() - sg.at >= SUGGEST_ASK_MS) suggestAsks.delete(sessionId);
+    if (sg !== undefined && !askOpen(sg, SUGGEST_ASK_MS)) suggestAsks.delete(sessionId); // open while its subagent runs
     const suggestAsked = suggestAsks.get(sessionId);
     return { tasks, projects, ...(summary === undefined ? {} : { summary }), ...(resumed !== undefined && resumed.at >= today.getTime() ? { outage: resumed } : {}),
       ...(asked === undefined ? {} : { asked: asked.at, ...(asked.missed ? { missed: true } : {}) }),
-      ...(suggest === undefined ? {} : { suggest }), ...(suggestAsked === undefined ? {} : { suggestAsked: suggestAsked.at, ...(suggestAsked.missed ? { suggestMissed: true } : {}) }), at: now() };
+      ...(suggest === undefined ? {} : { suggest }), ...(suggestAsked === undefined ? {} : { suggestAsked: suggestAsked.at, ...(suggestAsked.stopped ? { suggestStopped: true } : suggestAsked.missed ? { suggestMissed: true } : {}) }), at: now() };
   };
   /** The subagent tasks' result lines in the UI language `lang` (the subagents write English; the user reads the panel).
    * The lines that are not in the cache go to one model call (dsh's default model, no tools) in the background, so the
@@ -16452,6 +16486,22 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
         let asked;
         try { asked = await askNote(sessionId, action === 'summary' ? SUMMARY_SOURCE : SUGGEST_SOURCE); } catch (error) { return json({ error: String(error?.message ?? error) }, 502); }
         return asked === undefined ? json({ error: 'not found' }, 404) : json({ asked });
+      }
+      // Stop of the open Get suggestions request (the window's Stop): its notes subagent stops (dsh's own user interrupt
+      // call), a waiting note goes, and the request ends as stopped (its result sets no cards). `{stopped: false}` when
+      // no request is open.
+      if (plainObject(body) && Object.keys(body).sort().join() === 'action,sessionId' && action === 'suggestStop' && isText(sessionId, 128)) {
+        if (!on) return json({ error: 'The to-do list is off' }, 409);
+        const agent = get('agents')?.get?.(sessionId);
+        if (!assistant.isAssistant(agent)) return json({ error: 'not found' }, 404);
+        const sg = suggestAsks.get(sessionId);
+        if (sg === undefined || sg.missed || sg.stopped || !askOpen(sg, SUGGEST_ASK_MS)) return json({ stopped: false });
+        sg.stopped = true;
+        try { stopKid(sg); } catch (error) { ctx.logger?.warn?.(`dsh-composer-plus: could not stop the suggestions subagent: ${String(error?.message ?? error).slice(0, 300)}`); }
+        for (const m of [...(agent.inbox?.nextStep ?? []), ...(agent.inbox?.nextTurn ?? [])]) {
+          if (m?.source?.kind === SUGGEST_SOURCE) { try { agent.inbox.remove(m.id); } catch { /* it went meanwhile */ } }
+        }
+        return json({ stopped: true });
       }
       // × of a suggestion card: removes that card from the newest set (it joins `seen`, so it is never proposed again).
       if (plainObject(body) && Object.keys(body).sort().join() === 'action,index,sessionId' && action === 'suggestDismiss' && isText(sessionId, 128)

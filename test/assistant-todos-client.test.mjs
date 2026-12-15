@@ -31,8 +31,9 @@ const posts = []; const gets = []; let gate = null; let failNext = null; let dis
 // Refresh's summary request: the Host's open request time (`asked`), a refused request, a read that fails.
 let askedAt = null; let askFail = null; let missed = false; let readFail = null; let askGate = null;
 let outage; // the Host's `outage` (Resume after an AIProxy outage): {at, chats: [{id, title}]}
-// Get suggestions (Kararlar): the Host's cards, its open request (`suggestAsked`, `suggestMissed`) and a refused request.
-let suggestCards; let sgAskedAt = null; let sgMissed = false; let sgFail = null; let sgDismissFail = false;
+// Get suggestions (Kararlar): the Host's cards, its open request (`suggestAsked`, `suggestMissed`, `suggestStopped`) and a
+// refused request.
+let suggestCards; let sgAskedAt = null; let sgMissed = false; let sgFail = null; let sgDismissFail = false; let sgStopped = false; let stopGate = null;
 globalThis.fetch = async (url, init) => {
   const u = String(url);
   if (u === '/api/composer-plus.assistant-status') return Response.json({ sessionId: 's-assistant' });
@@ -42,7 +43,14 @@ globalThis.fetch = async (url, init) => {
       if ('on' in body) { switchOn = body.on; return Response.json({ on: switchOn }); }
       if (body.action === 'suggest') {
         if (sgFail) return Response.json({ error: sgFail }, { status: 502 });
+        if (sgStopped) { sgStopped = false; sgAskedAt = Math.max(Date.now(), sgAskedAt + 1); } // a stopped request ended: a new one
         sgAskedAt ??= Date.now(); return Response.json({ asked: sgAskedAt });
+      }
+      // Stop of the open Get suggestions request (its notes subagent).
+      if (body.action === 'suggestStop') {
+        if (stopGate) await stopGate;
+        if (sgAskedAt === null || sgMissed || sgStopped) return Response.json({ stopped: false });
+        sgStopped = true; return Response.json({ stopped: true });
       }
       if (body.action === 'summary') {
         if (askGate) await askGate;
@@ -69,7 +77,7 @@ globalThis.fetch = async (url, init) => {
     if (readFail) return Response.json({ error: readFail }, { status: 500 });
     return Response.json(q.get('sessionId') === null ? { on: switchOn } : { on: switchOn, items: switchOn ? items : [], tasks, projects, summary, outage, at: NOW,
       ...(askedAt === null ? {} : { asked: askedAt, ...(missed ? { missed: true } : {}) }),
-      ...(suggestCards === undefined ? {} : { suggest: suggestCards }), ...(sgAskedAt === null ? {} : { suggestAsked: sgAskedAt, ...(sgMissed ? { suggestMissed: true } : {}) }) });
+      ...(suggestCards === undefined ? {} : { suggest: suggestCards }), ...(sgAskedAt === null ? {} : { suggestAsked: sgAskedAt, ...(sgMissed ? { suggestMissed: true } : {}), ...(sgStopped ? { suggestStopped: true } : {}) }) });
   }
   return new Response('{}', { status: 404 });
 };

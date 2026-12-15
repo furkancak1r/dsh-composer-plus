@@ -49,7 +49,7 @@ The status panel's suggestions row and its window do what their labels say. A cl
 
 ## Allowed paths
 
-`client.js`, `index.js`, `locales/*.json` (only `suggest.stop`) and the files that `npm run build:locales` writes, `test/assistant-suggest.test.mjs`, `test/assistant-todos-client.test.mjs`, `test/browser-suggestions.mjs`, `test/browser-card-stack.mjs` (only if its suggest steps break), `tether/FEATURES.md`, `IMPLEMENTATION_PLAN.md`.
+`client.js`, `index.js`, `locales/*.json` (only `suggest.stop`) and the files that `npm run build:locales` writes, `test/assistant-suggest.test.mjs`, `test/assistant-todos-client.test.mjs`, `test/decision-dialog.test.mjs` (its suggestions window block asserts no ask control), `test/browser-suggestions.mjs`, `test/browser-card-stack.mjs` (only if its suggest steps break), `tether/FEATURES.md`, `IMPLEMENTATION_PLAN.md`.
 
 ## Checks
 
@@ -67,7 +67,11 @@ The status panel's suggestions row and its window do what their labels say. A cl
 
 ## Last checkpoint
 
-2026-12-15: plan written. No code change yet.
+2026-12-15: plan written (7db26dc1).
+
+2026-12-15, Host part: `index.js` (`installAssistantTodos`: `kidRuns`, `askOpen`, `stopKid`, the `subagent/catalog` child, the stop note in `agent/pre-step`, `turn/end` rules, GET `suggestStopped`, POST `suggestStop`) and its test block in `test/assistant-suggest.test.mjs` (red at the `suggestMissed` check, then green). The client test's fake fetch knows `suggestStop`. Last passing commands: `node test/assistant-suggest.test.mjs`, `node test/assistant-todos-client.test.mjs`.
+
+Open steps: client red tests (panel, store, `test/decision-dialog.test.mjs`), client fix and label `suggest.stop` (13 languages, `npm run build:locales`), `npm test`, browser tests on 0.2.1-rc.2 with the 4 screenshots, `tether/FEATURES.md` note, review-guard rounds, plan/state commit, merge into local main only.
 
 # Automation chats: read tools and late-round note (branch feat/automation-chat-read-late-notice, base main 3d26490f, 2026-12-14)
 

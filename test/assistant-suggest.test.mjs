@@ -267,11 +267,69 @@ try {
     damon.inbox = { prepend: (target, m) => heads.push([target, m]), remove: () => {}, nextStep: [] }; damon.steer = (m) => { steers.push(m); };
     clock += SUGGEST_ASK_MS; await get();
   }
+  // 2026-12-15 (Furkan: "tıkladım tekrar başladı durduramıyorum"): the notes subagent belongs to the request. While it
+  // runs, the request stays open (no time limit) and a new click gets the same request (no second agent). Any tool name
+  // counts: the child is the first `subagent/catalog` child of the turn with the note. The turn that takes the child's
+  // result and sets no cards misses the request. suggestStop stops the child, and the assistant sets no cards for it.
+  {
+    clock += SUGGEST_ASK_MS; await get(); damon.status = 'idle'; steers.length = 0;
+    const kidOf = (id) => { const kid = newAgent(id); kid.status = 'running'; kid.cancels = []; kid.cancel = (...a) => { kid.cancels.push(a); kid.status = 'idle'; }; return kid; };
+    const kid = kidOf('s-kid');
+    r = await post({ sessionId: 's-a', action: 'suggest' }); const asked1 = r.body.asked; assert.equal(steers.length, 1);
+    await preStep([steers[0]]);
+    event('turn/start'); event('tool/call', { name: 'spawn_agent', arguments: '{}' }); event('subagent/catalog', { childId: 's-kid', mode: 'one-shot', label: 'Notes' }); event('turn/end', { reason: { kind: 'completed' } });
+    r = await get(); assert.equal(r.body.suggestAsked, asked1); assert.equal(r.body.suggestMissed, undefined, 'another tool name: the catalog child counts, it waits');
+    clock += SUGGEST_ASK_MS * 2; r = await get(); assert.equal(r.body.suggestAsked, asked1, 'not forgotten while its subagent runs');
+    r = await post({ sessionId: 's-a', action: 'suggest' }); assert.equal(r.body.asked, asked1, 'a new click while the subagent runs: the same request');
+    assert.equal(steers.length, 1, 'no second note, so no second agent');
+    kid.status = 'idle';
+    event('turn/start'); event('turn/end', { reason: { kind: 'completed' } });
+    assert.equal((await get()).body.suggestMissed, undefined, 'a news turn without the result: still open');
+    const settled = (id) => ({ id: `set-${id}`, role: 'user', content: [{ type: 'text', text: 'done' }], source: { kind: 'subagent-settled', form: 'notice', senderSessionId: id } });
+    event('turn/start'); await preStep([settled('s-kid')]); event('turn/end', { reason: { kind: 'completed' } });
+    assert.equal((await get()).body.suggestMissed, true, 'the turn with the result and no cards missed it');
+    // Stop while the subagent runs.
+    clock += 1; steers.length = 0; const kid2 = kidOf('s-kid2');
+    const cardsBefore = (await get()).body.suggest; assert.ok(cardsBefore.items.length > 0);
+    r = await post({ sessionId: 's-a', action: 'suggest' }); const asked2 = r.body.asked; assert.ok(asked2 > asked1, 'after a missed request, a new one');
+    await preStep([steers[0]]); event('turn/start'); event('subagent/catalog', { childId: 's-kid2', mode: 'one-shot', label: 'Notes' }); event('turn/end', { reason: { kind: 'completed' } });
+    const removed = []; const sgMarker = { id: 'm-sg2', role: 'user', content: [], source: { kind: 'composer-plus-status-suggest' } };
+    damon.inbox = { prepend: () => {}, remove: (id) => { removed.push(id); return true; }, nextStep: [sgMarker, { id: 'm-sum2', role: 'user', content: [], source: { kind: 'composer-plus-status-summary' } }], nextTurn: [{ ...sgMarker, id: 'm-sg2h' }] };
+    r = await post({ sessionId: 's-a', action: 'suggestStop' });
+    assert.deepEqual(r, { status: 200, body: { stopped: true } });
+    assert.deepEqual(kid2.cancels, [[{ kind: 'user' }, { keepInbox: true }]], 'the notes subagent stops (dsh\'s own user interrupt call)');
+    assert.deepEqual(removed.sort(), ['m-sg2', 'm-sg2h'], 'the waiting suggestions markers go; the summary marker stays');
+    r = await get(); assert.equal(r.body.suggestAsked, asked2); assert.equal(r.body.suggestStopped, true); assert.equal(r.body.suggestMissed, undefined);
+    assert.deepEqual(r.body.suggest, cardsBefore, 'the last cards stay');
+    await assert.rejects(tool.execute({ suggestions: [{ title: 'Geç kart', text: 'x', why: 'y', source: 'z' }] }, { agent: damon }), (e) => e.status === 409 && /stopped/.test(e.message), 'no cards for a stopped request');
+    assert.deepEqual((await get()).body.suggest, cardsBefore);
+    const stopNote = (msgs) => msgs.filter((m) => /The user stopped "Get suggestions"/.test(m.content?.[0]?.text ?? '')).length;
+    event('turn/start'); assert.equal(stopNote((await preStep([settled('s-kid2')])).messages), 1, 'the turn with the stopped result gets one note: do not start it again');
+    assert.equal(stopNote((await preStep([settled('s-kid2')])).messages), 0, 'only once'); event('turn/end', { reason: { kind: 'completed' } });
+    assert.equal((await get()).body.suggestStopped, true, 'still stopped, not missed');
+    assert.deepEqual((await post({ sessionId: 's-a', action: 'suggestStop' })).body, { stopped: false }, 'nothing runs: nothing to stop');
+    assert.equal((await post({ sessionId: 's-web', action: 'suggestStop' })).status, 404, 'not for another chat');
+    assert.equal((await post({ sessionId: 's-a', action: 'suggestStop', extra: 1 })).status, 400, 'a bad body');
+    // Stop before the turn with the note started the subagent: the child stops as soon as it starts.
+    damon.inbox = { prepend: (target, m) => heads.push([target, m]), remove: () => {}, nextStep: [] };
+    clock += 1; steers.length = 0; const kid3 = kidOf('s-kid3');
+    r = await post({ sessionId: 's-a', action: 'suggest' }); assert.ok(r.body.asked > asked2, 'after a stop, a new click asks again'); assert.equal(steers.length, 1);
+    await preStep([steers[0]]); event('turn/start');
+    assert.deepEqual((await post({ sessionId: 's-a', action: 'suggestStop' })).body, { stopped: true });
+    event('subagent/catalog', { childId: 's-kid3', mode: 'one-shot', label: 'Notes' }); event('turn/end', { reason: { kind: 'completed' } });
+    assert.equal(kid3.cancels.length, 1, 'a child of a stopped request stops at once');
+    // The next request takes cards again.
+    clock += 1; await post({ sessionId: 's-a', action: 'suggest' });
+    await tool.execute({ suggestions: [{ title: 'Durdurma sonrası kart', text: 'x', why: 'y', source: 'z' }] }, { agent: damon });
+    r = await get(); assert.equal(r.body.suggestAsked, undefined); assert.deepEqual(r.body.suggest.items.map((i) => i.title), ['Durdurma sonrası kart']);
+    agents.delete('s-kid'); agents.delete('s-kid2'); agents.delete('s-kid3');
+  }
   // Off: 409, the tool goes, the cards and the request are forgotten.
   const sw = (on) => post({ on });
   await post({ sessionId: 's-a', action: 'suggest' });
   await sw(false);
   assert.equal((await post({ sessionId: 's-a', action: 'suggest' })).status, 409);
+  assert.equal((await post({ sessionId: 's-a', action: 'suggestStop' })).status, 409, 'stop: 409 while off');
   assert.equal(damon.registered.has('status_suggestions_set'), false, 'the tool leaves with the switch');
   await sw(true); r = await get(); assert.equal(r.body.suggest, undefined); assert.equal(r.body.suggestAsked, undefined);
 } finally { await rm(root, { recursive: true, force: true }); }
