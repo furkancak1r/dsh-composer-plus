@@ -1,3 +1,58 @@
+# Senden: a waiting task is not a Senden card (branch fix/for-you-hide-waiting-tasks, base main 9c8830f6, 2026-12-15)
+
+Furkan's request (exact text, 2026-12-15): "sağ panelde senden kısmında onay beklediğinde tıklanabilir içerik geliyor ya gelmesin o zaten damon yönetiyor onay butonlarını gösteriyor kalabalık oluyor ekstra". Standing approval in the task: new branch, tests, separate review-guard, branch push after a clean review, merge into main, main push. The live copy needs a separate "tamam" from Furkan after he sees the screenshots.
+
+## Objective
+A task (a branch chat or a subagent) that waits for the user is not a card in the Senden group of the Damon panel and does not count in "N senden". It shows in Sürüyor with a short wait mark ("Sizi bekliyor"), so nothing is lost.
+
+## Invariants
+- Senden keeps two kinds of items: "Senden:" items of owner user, and items of owner agent with a `waiting` text.
+- The Approval card, the decision queue (Kararlar) and Onayla do not change.
+- A task and an item with the same words stay one card.
+- No new UI text: the wait mark uses the key `status.task.waiting` (13 languages already).
+- Tether: no change. The phone shows no card deck (tether/FEATURES.md row assistantTodos). The shared fixtures change, so the iOS XCTests `testStatusCardsMatchTheMac` and `testStatusQueueMatchesTheMac` need the same Swift change later (not in npm test or CI): report as a follow-up.
+- Do not touch the untracked `.sakana/` folder of the main folder.
+- If `docs/features.json` or UI text in the 13 languages changes: commit on the branch and stop before the merge, report the new sentences.
+
+## Acceptance criteria
+- A test fails before the change and passes after it (fixtures and the client test).
+- `npm test` passes, `git diff --check` is clean, `test/browser-card-stack.mjs` passes on dsh 0.3.0-rc.1 and 0.3.0-rc.2.
+- Before and after headless screenshots of the panel in `~/Library/Caches/cp-senden-sade/` (kept for Furkan).
+- review-guard rounds (separate subagent, read-only) until a round gives no P0/P1/P2; then P3/P4 fixed.
+- Branch CI green (`gh run watch`), then merge into main, main push, main CI jobs `test` and `browser` read.
+
+## Phases
+1. This plan section (commit first).
+2. Screenshot hook in the browser test; BEFORE screenshots with the old client.js.
+3. Fixtures and client test change; they fail.
+4. client.js change (statusCards group, Damon runs/queue, wait mark, comment); the tests pass.
+5. Assistant prompt line in index.js; the docs `llms` line only if it is false (then stop before the merge).
+6. `npm test`, `git diff --check`, browser test on rc.1 and rc.2; AFTER screenshots.
+7. review-guard rounds; fixes; plan commit.
+8. Push the branch, CI, merge, main push, main CI.
+
+## Allowed paths
+`client.js`, `index.js` (prompt line), `test/fixtures/status-cards.json`, `test/fixtures/status-queue.json`, `test/assistant-todos-client.test.mjs`, `test/browser-card-stack.mjs`, `IMPLEMENTATION_PLAN.md`; `docs/features.json`, `llms.txt` only with the stop rule above.
+
+## Checks
+- `node test/status-cards.test.mjs`, `node test/status-queue.test.mjs`, `node test/assistant-todos-client.test.mjs`.
+- `npm test` (194 tests, a little flaky), `git diff --check`.
+- `TMPDIR=~/Library/Caches/cp-senden-sade/tmp PLAYWRIGHT=~/Desktop/FurkanPRS/Kodlar/Projeler/test/Mergen/node_modules/playwright node test/browser-card-stack.mjs <bin>` (headless, `chromiumSandbox: true`).
+- dsh bins: 0.3.0-rc.2 `~/ai-maintenance/dsh-composer-plus/dsh/0.3.0-rc.2/node_modules/@deepseek-ai/dsh/lib/bin.js`; 0.3.0-rc.1 the desktop app's asar under `ELECTRON_RUN_AS_NODE=1`; 0.2.x as in the section below.
+
+## Decisions
+- statusCards: a task in state `waiting` goes to Sürüyor (stateGroup). The item rule loses `|| task?.state === 'waiting'`, so a user item without a mark and a waiting task with the same words is one Sürüyor card; a "Senden:" item or an agent item with `waiting` stays one Senden card.
+- Damon panel: a waiting task counts like a running task in Sürüyor (not in the "sırada" queue chip). Its line shows the wait mark, then the time.
+- Assistant prompt: For you holds only "Senden:" items and agent items that wait; Running holds the tasks, also a task that waits (Damon relays its approvals and questions).
+
+## Risks
+- The iOS XCTests read the shared fixtures and will fail until the Swift port changes (not in CI).
+- The docs `llms` text of assistantTodos says a waiting task is a For you card: a change there triggers the stop before the merge.
+- `npm test` is a little flaky; a red test is run again alone before a conclusion.
+
+## Last checkpoint
+- 2026-12-15: plan written; no code change yet.
+
 # Two red steps of the card-stack browser test: 9a and 10 (branch fix/red-browser-test-steps, base main f7e7bcb1, 2026-12-14)
 
 Furkan's approval (exact text, typed in the Assistant chat on 2026-12-14): "Onaylıyorum: Alt ajanlar paneli ekran görüntüsü tamam, Composer Plus main f7e7bcb1 canlı kopyaya alınsın (push ayrı onayla); Composer Plus'ta kırmızı iki tarayıcı testi (dar ekranda panel yanaşması, Kararlar penceresi) yeni dalda düzeltilsin, testler ve ayrı review sonrası main'e alınsın (canlı kopya ayrı onayla)". Token: 2026-12-14-cp-panel-canli-1. This branch does only the two red test steps. Another agent updates the live copy.
