@@ -3001,6 +3001,7 @@
     "suggest.row": "Lấy gợi ý",
     "suggest.rowHint": "{name} đọc cuộc trò chuyện, bộ nhớ và ghi chú dự án, rồi viết gợi ý cho mọi dự án từ góc nhìn bên ngoài.",
     "suggest.again": "Lấy gợi ý mới",
+    "suggest.stop": "Dừng",
     "suggest.loading": "{name} đang chuẩn bị gợi ý: đọc cuộc trò chuyện, bộ nhớ và ghi chú dự án. Việc này có thể mất vài phút.",
     "suggest.late": "Gợi ý chưa đến. Hãy thử lại.",
     "suggest.failed": "Không yêu cầu được gợi ý: {error}",

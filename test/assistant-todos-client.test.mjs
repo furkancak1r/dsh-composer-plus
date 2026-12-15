@@ -33,7 +33,7 @@ let askedAt = null; let askFail = null; let missed = false; let readFail = null;
 let outage; // the Host's `outage` (Resume after an AIProxy outage): {at, chats: [{id, title}]}
 // Get suggestions (Kararlar): the Host's cards, its open request (`suggestAsked`, `suggestMissed`, `suggestStopped`) and a
 // refused request.
-let suggestCards; let sgAskedAt = null; let sgMissed = false; let sgFail = null; let sgDismissFail = false; let sgStopped = false; let stopGate = null;
+let suggestCards; let sgAskedAt = null; let sgMissed = false; let sgFail = null; let sgDismissFail = false; let sgStopped = false; let stopGate = null; let stopFail = null;
 globalThis.fetch = async (url, init) => {
   const u = String(url);
   if (u === '/api/composer-plus.assistant-status') return Response.json({ sessionId: 's-assistant' });
@@ -49,6 +49,7 @@ globalThis.fetch = async (url, init) => {
       // Stop of the open Get suggestions request (its notes subagent).
       if (body.action === 'suggestStop') {
         if (stopGate) await stopGate;
+        if (stopFail) return Response.json({ error: stopFail }, { status: 502 });
         if (sgAskedAt === null || sgMissed || sgStopped) return Response.json({ stopped: false });
         sgStopped = true; return Response.json({ stopped: true });
       }
@@ -613,10 +614,13 @@ const groupBtn = (tr, g) => find(tr, (n) => n.t === 'button' && n.p['data-group'
   assert.equal(find(tr, (n) => n.t === 'section' && n.p['data-group'] === 'notes').length, 1, 'the place stays');
   // Get suggestions (Furkan, 2026-12-03: "sağ panelde kararlar yazan kısmın altına taşımak istiyorum pop-up içinde yer
   // almasın"): one button right under the Kararlar button in the panel (the next button of the same section, so the
-  // next Tab stop), with the dialog's old texts; a click asks once through the store (the same POST and Host note); while
-  // the request waits it is aria-disabled and says so; the line under it shows the state; the dialog has no ask button.
+  // next Tab stop); the line under it shows the state; the Kararlar dialog has no ask button. 2026-12-15 (Furkan: "yeni
+  // öneri getir 8 yazıyor göremiyorum ne gelmiş tıkladım tekrar başladı durduramıyorum da"): with no cards and no open
+  // request the button says "Öneri getir" and asks; else it says "Öneriler" (the badge N in it) and only opens the
+  // window. The window has its own "Yeni öneri getir" and, while a request runs, "Durdur".
   {
     const sgBtn = (t2) => find(t2, (n) => n.t === 'button' && /-suggest$/.test(n.p.id ?? ''))[0];
+    const sgDlg = (t2) => find(t2, (n) => n.t?.name === 'SuggestionsDialog')[0];
     const notesOf = (t2) => find(t2, (n) => n.t === 'section' && n.p['data-group'] === 'notes')[0];
     const buttonsIn = (n) => find(n, (x) => x.t === 'button').map((x) => x.p.id);
     let b = sgBtn(tr);
@@ -630,37 +634,67 @@ const groupBtn = (tr, g) => find(tr, (n) => n.t === 'button' && n.p['data-group'
     assert.match(find(tr, (n) => n.t === 'style')[0].c[0], /\.cp-td-group:hover:not\(\[aria-disabled="true"\]\)/, 'no hover on the waiting button');
     const p0 = posts.length;
     b.p.onClick(); await tick(); tr = panel(); b = sgBtn(tr);
-    assert.deepEqual(posts.slice(p0), [{ sessionId: 's-assistant', action: 'suggest' }], 'a click sends the same request as the old row: one POST, action suggest');
-    assert.equal(b.p['aria-disabled'], true, 'it waits'); assert.equal(b.p['aria-busy'], true);
+    assert.deepEqual(posts.slice(p0), [{ sessionId: 's-assistant', action: 'suggest' }], 'no cards and nothing runs: "Öneri getir" asks (one POST, action suggest)');
+    assert.equal(b.p['aria-busy'], true, 'it runs'); assert.equal(b.p['aria-disabled'], false, 'the button still opens the window');
+    assert.match(text(b), /suggest\.title/, 'while it runs the button says "Öneriler"'); assert.doesNotMatch(text(b), /suggest\.(row|again)/);
     assert.equal(text(find(tr, (n) => n.p?.['data-suggest-state'] === 'loading')[0]), 'suggest.loading:{"name":"Damon"}', 'the waiting line under it');
-    b.p.onClick(); await tick(); assert.equal(posts.length, p0 + 1, 'no second request while it waits');
+    b.p.onClick(); await tick(); tr = panel();
+    assert.equal(posts.length, p0 + 1, 'a click while it runs asks nothing');
+    assert.equal(sgDlg(tr)?.p.sgAsk.state, 'waiting', 'it opens the window, where the request can be stopped');
+    assert.equal(typeof sgDlg(tr).p.onStop, 'function'); assert.equal(typeof sgDlg(tr).p.onAsk, 'function');
+    sgDlg(tr).p.onClose(); await new Promise((r) => setTimeout(r, 5)); tr = panel();
     // The dialog: no ask button, the same cards.
     decideBtn(tr).p.onClick(); tr = panel();
     const dlg = dialogOf(tr); assert.equal(dlg.p.askSuggest, undefined, 'the dialog gets no ask handler');
     assert.equal(dlg.p.sgAsk, undefined, 'the Kararlar dialog no longer gets the suggestion request'); assert.equal(dlg.p.suggest, undefined, 'nor the cards (their own window)');
     dlg.p.onClose(); await new Promise((r) => setTimeout(r, 5));
-    // The cards come: the button asks for new ones; the cards go to the dialog.
-    suggestCards = { at: sgAskedAt + 1, items: [{ title: 'Ortak test verisi', text: 'Testler aynı veriyi kullansın.', why: 'Tekrar var.', source: 'sohbet' }] }; sgAskedAt = null;
+    // The cards come: the button says "Öneriler" with the badge N in it, never "Yeni öneri getir".
+    suggestCards = { at: sgAskedAt + 1, items: [{ title: 'Ortak test verisi', text: 'Testler aynı veriyi kullansın.', why: 'Tekrar var.', source: 'sohbet' },
+      { title: 'Gece raporu', text: 'Yavaş sorguları her gece listele.', why: 'Fark edilmiyor.', source: 'hafıza' }] }; sgAskedAt = null;
     await panelProps.store.load('s-assistant'); tr = panel(); b = sgBtn(tr);
-    assert.match(text(b), /suggest\.again/, 'with cards: suggest.again (Yeni öneri getir)'); assert.equal(b.p['aria-disabled'], false);
+    assert.match(text(b), /suggest\.title/, 'with cards: "Öneriler"'); assert.doesNotMatch(text(b), /suggest\.(row|again)/, 'the button never says "Yeni öneri getir"');
+    assert.equal(b.p['aria-disabled'], false); assert.equal(b.p['aria-busy'], false);
     assert.equal(find(tr, (n) => n.p?.['data-suggest-state'] === 'loading').length, 0, 'no waiting line');
     // Review 1: the end of the wait is not silent (the dialog is closed): the live line says when the cards were written.
     assert.match(text(find(tr, (n) => n.p?.['data-suggest-state'] === 'done')[0]), /^suggest\.when:\{"when":"/, 'the cards came: the live line says so');
-    assert.equal(find(tr, (n) => n.p?.['data-suggest-count'] !== undefined)[0]?.c[0], '1', 'unseen cards: the badge counts them');
-    // Every click asks for new suggestions (never reopens the old cards): one more POST, the row waits, and the
-    // window opens by itself when the new cards arrive.
+    assert.equal(find(b, (n) => n.p?.['data-suggest-count'] !== undefined)[0]?.c[0], '2', 'unseen cards: the badge N is in the button');
+    // One click on the badge shows those N cards and asks nothing.
     const p1 = posts.length;
-    b.p.onClick(); await tick(); tr = panel(); b = sgBtn(tr);
-    assert.deepEqual(posts.slice(p1), [{ sessionId: 's-assistant', action: 'suggest' }], 'with cards: a click asks for new suggestions instead of reopening the old ones');
-    assert.equal(b.p['aria-disabled'], true, 'the new request waits');
-    assert.equal(find(tr, (n) => n.t?.name === 'SuggestionsDialog').length, 0, 'the old window does not reopen');
-    suggestCards = { at: sgAskedAt + 1, items: [{ title: 'Yeni kart', text: 'Eski kartların yerine.', why: 'Her tıklamada yenisi.', source: 'sohbet' }] }; sgAskedAt = null;
-    await panelProps.store.load('s-assistant'); tr = panel(); runEffects(rt.effects()); tr = panel();
-    const sgDlg = () => find(tr, (n) => n.t?.name === 'SuggestionsDialog')[0];
-    assert.deepEqual(sgDlg().p.suggest, suggestCards, 'the new cards open their own window');
-    assert.equal(typeof sgDlg().p.onDismiss, 'function', 'the window gets the card delete (×)');
+    b.p.onClick(); await tick(); tr = panel();
+    assert.equal(posts.length, p1, 'a click on the button asks nothing');
+    assert.deepEqual(sgDlg(tr)?.p.suggest, suggestCards, 'the window shows those N cards');
     assert.equal(find(tr, (n) => n.p?.['data-suggest-count'] !== undefined).length, 0, 'opened: the badge clears');
-    sgDlg().p.onClose(); await new Promise((r) => setTimeout(r, 5)); tr = panel();
+    // New cards only from the window's own control, one request at a time; the old cards stay while it runs.
+    const shown = suggestCards;
+    assert.equal(await sgDlg(tr).p.onAsk(), true); assert.equal(await sgDlg(tr).p.onAsk(), false, 'one request at a time');
+    assert.deepEqual(posts.slice(p1), [{ sessionId: 's-assistant', action: 'suggest' }], '"Yeni öneri getir" in the window asks once');
+    tr = panel(); assert.equal(sgDlg(tr).p.sgAsk.state, 'waiting'); assert.deepEqual(sgDlg(tr).p.suggest, shown, 'the old cards stay while it runs');
+    // Durdur: one POST (a second stop or an ask while it runs does nothing); then the window shows the last cards and
+    // "Durduruldu", never "gelmedi" (also after a read).
+    let release; stopGate = new Promise((r) => { release = r; });
+    const p2 = posts.length;
+    const stopping = sgDlg(tr).p.onStop(); await tick(); tr = panel();
+    assert.equal(sgDlg(tr).p.sgAsk.state, 'stopping');
+    assert.equal(await sgDlg(tr).p.onStop(), false, 'a second stop while one runs does nothing'); assert.equal(await sgDlg(tr).p.onAsk(), false, 'no ask while the stop runs');
+    release(); stopGate = null; assert.equal(await stopping, true);
+    assert.deepEqual(posts.slice(p2), [{ sessionId: 's-assistant', action: 'suggestStop' }], 'one stop POST');
+    await panelProps.store.load('s-assistant'); tr = panel();
+    assert.equal(sgDlg(tr).p.sgAsk.state, 'stopped', 'stopped, not late'); assert.deepEqual(sgDlg(tr).p.suggest, shown, 'the last cards stay');
+    assert.equal(find(tr, (n) => n.p?.['data-suggest-state'] === 'late').length, 0, 'no "gelmedi" in the panel');
+    // A failed stop: the request still runs and the window keeps the reason.
+    assert.equal(await sgDlg(tr).p.onAsk(), true, 'after a stop the window asks again');
+    stopFail = 'the stop failed'; assert.equal(await sgDlg(tr).p.onStop(), true); stopFail = null; tr = panel();
+    assert.equal(sgDlg(tr).p.sgAsk.state, 'waiting', 'a failed stop: it still runs'); assert.equal(sgDlg(tr).p.sgAsk.stopError, 'the stop failed');
+    sgDlg(tr).p.onClose(); await new Promise((r) => setTimeout(r, 5)); tr = panel();
+    // The turn missed it (late), then the cards still come: they end it and open their own window by themselves.
+    sgMissed = true; await panelProps.store.load('s-assistant'); sgMissed = false; tr = panel();
+    assert.equal(find(tr, (n) => n.p?.['data-suggest-state'] === 'late').length, 1, 'missed: "gelmedi"');
+    suggestCards = { at: sgAskedAt + 1, items: [{ title: 'Yeni kart', text: 'Eski kartların yerine.', why: 'Geç geldi.', source: 'sohbet' }] }; sgAskedAt = null;
+    await panelProps.store.load('s-assistant'); tr = panel(); runEffects(rt.effects()); tr = panel();
+    assert.deepEqual(sgDlg(tr)?.p.suggest, suggestCards, 'the late cards open their own window');
+    assert.equal(typeof sgDlg(tr).p.onDismiss, 'function', 'the window gets the card delete (×)');
+    assert.equal(find(tr, (n) => n.p?.['data-suggest-state'] === 'late').length, 0, 'no "gelmedi" after the cards came');
+    sgDlg(tr).p.onClose(); await new Promise((r) => setTimeout(r, 5)); tr = panel();
     // A refused request: the reason under the button.
     suggestCards = undefined; sgAskedAt = null; await panelProps.store.load('s-assistant'); tr = panel();
     sgFail = 'the assistant chat is not available'; sgBtn(panel()).p.onClick(); await tick(); sgFail = null; tr = panel();
@@ -1386,14 +1420,33 @@ assert.equal(gets.length - reads, 1, 'a burst is merged into one read');
     await store.askSuggest('s-assistant'); const keep = sgAskedAt; sgAskedAt = null; hold(); await early;
     assert.equal(sg().state, 'waiting', 'an older read does not end the wait'); sgAskedAt = keep;
   }
-  // The 15-minute timer: late.
+  // 2026-12-15: no browser time limit (the Host keeps the request while its notes subagent runs): no long timer, and the
+  // request waits while the Host has it.
   {
-    sgAskedAt = null; const realTimeout = globalThis.setTimeout;
+    sgAskedAt = null; const realTimeout = globalThis.setTimeout; const delays = [];
     await new Promise((r) => setTimeout(r, 5)); await store.load('s-assistant'); // the open request above ends (no request on the Host now)
-    globalThis.setTimeout = (fn, ms, ...rest) => realTimeout(fn, ms === 15 * 60000 ? 30 : ms, ...rest);
+    globalThis.setTimeout = (fn, ms, ...rest) => { delays.push(ms); return realTimeout(fn, ms, ...rest); };
     try { await store.askSuggest('s-assistant'); } finally { globalThis.setTimeout = realTimeout; }
-    await new Promise((r) => setTimeout(r, 60)); assert.equal(sg().state, 'late', 'no cards in 15 minutes: late');
+    assert.equal(delays.filter((ms) => ms >= 60000).length, 0, 'no browser timer ends the request');
+    await store.load('s-assistant'); assert.equal(sg().state, 'waiting', 'the Host still has it: no "gelmedi"');
+    // A stop that comes after the Host ended the request ({stopped: false}): the next read says what happened.
+    sgMissed = true; assert.equal(await store.stopSuggest('s-assistant'), true); assert.equal(sg().state, 'waiting', 'nothing was stopped: it still waits for the read');
+    await store.load('s-assistant'); sgMissed = false; assert.equal(sg().state, 'late');
     sgAskedAt = null;
+  }
+  // A reload (or a second window): a browser without a request takes the Host's open request, also its stop; a missed
+  // or stopped request after the reload shows nothing ("gelmedi" only for a request that this page saw).
+  {
+    const reload = async () => { await store.askSuggest('s-assistant'); store.stop(); assert.equal(sg(), null, 'this page has no request'); sgAskedAt = null; };
+    await reload();
+    sgAskedAt = Date.now() + 50; await store.load('s-assistant');
+    assert.equal(sg().state, 'waiting', 'the open request shows again after a reload'); assert.equal(sg().asked, sgAskedAt);
+    assert.equal(await store.askSuggest('s-assistant'), false, 'no second request from this page while it runs');
+    sgStopped = true; await store.load('s-assistant'); assert.equal(sg().state, 'stopped', 'another window stopped it');
+    sgStopped = false; sgAskedAt = null; await reload();
+    sgAskedAt = Date.now() + 60; sgMissed = true; await store.load('s-assistant'); assert.equal(sg(), null, 'a missed request after a reload: nothing');
+    sgMissed = false; sgStopped = true; await store.load('s-assistant'); assert.equal(sg(), null, 'a stopped request after a reload: nothing');
+    sgStopped = false; sgAskedAt = null; await store.load('s-assistant');
   }
   // A refused request: error with the reason.
   sgFail = 'the assistant chat is not available'; await store.askSuggest('s-assistant'); sgFail = null;

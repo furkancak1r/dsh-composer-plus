@@ -73,6 +73,11 @@ The status panel's suggestions row and its window do what their labels say. A cl
 
 Open steps: client red tests (panel, store, `test/decision-dialog.test.mjs`), client fix and label `suggest.stop` (13 languages, `npm run build:locales`), `npm test`, browser tests on 0.2.1-rc.2 with the 4 screenshots, `tether/FEATURES.md` note, review-guard rounds, plan/state commit, merge into local main only.
 
+2026-12-15, client part: `client.js` (store states `asking`/`waiting`/`stopping`/`done`/`late`/`stopped`/`error`, no browser time limit, `stopSuggest`, a page without a request takes the Host's open request, late cards end as `done`; the row opens the window when it has cards or a request runs; the window has **Get new suggestions** and **Stop**), label `suggest.stop` (en, zh, 11 `locales`), tests: `test/assistant-todos-client.test.mjs`, `test/decision-dialog.test.mjs` (both red first), `test/browser-card-stack.mjs` step 12, `test/browser-suggestions.mjs` (rewritten steps 4 to 6; the fake model now starts one notes subagent per request; `settle` waits only for running animations, at most 3 s, because a paused animation hung the run on 0.3.0-rc.2), `tether/FEATURES.md` note in the Kararlar row.
+- Last passing commands: `npm test` 194/194; `git diff --check` clean; `test/browser-suggestions.mjs` PASS on dsh 0.2.0-rc.2, 0.2.1-rc.2 and 0.3.0-rc.2; `test/browser-card-stack.mjs` PASS on 0.2.1-rc.2.
+- Screenshots (0.2.1-rc.2): `~/Library/Caches/cp-oneri-gec/shots/0.2.1-rc.2-{1-badge,1-window,2-window-cards,3-running-stop,4-after-stop}.png`.
+- Open steps: review-guard rounds, plan/state commit, merge into local main only.
+
 # Automation chats: read tools and late-round note (branch feat/automation-chat-read-late-notice, base main 3d26490f, 2026-12-14)
 
 Approval: Furkan, 2026-12-14, token `2026-12-14-hata-2`, not live. Source: error review `Damon/Günlük/Hata-incelemesi/2026-12-14.md`, Hata 1(a) and Hata 2(a).

@@ -3001,6 +3001,7 @@
     "suggest.row": "Obter sugestões",
     "suggest.rowHint": "{name} lê o chat, a memória e as notas dos projetos e escreve sugestões para todos os projetos, com um olhar de fora.",
     "suggest.again": "Obter novas sugestões",
+    "suggest.stop": "Parar",
     "suggest.loading": "{name} prepara sugestões: lê o chat, a memória e as notas dos projetos. Isso pode levar alguns minutos.",
     "suggest.late": "Nenhuma sugestão chegou. Tente de novo.",
     "suggest.failed": "Não foi possível pedir sugestões: {error}",
