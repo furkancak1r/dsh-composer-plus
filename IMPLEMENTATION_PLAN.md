@@ -2,6 +2,7 @@
 
 Approval: Furkan, 2026-12-14, token `2026-12-14-hata-2`, not live. Source: error review `Damon/Günlük/Hata-incelemesi/2026-12-14.md`, Hata 1(a) and Hata 2(a).
 Second approval: Furkan, 2026-12-15, token `2026-12-15-gece-surme-1`: this branch goes into local main only (no push, no live copy, no DSH restart). It forbids README edits and language texts in `docs/features.json`: if the work needs them, stop and report.
+Third approval: Furkan, 2026-12-15 (typed in this chat, not live, local only): "Onaylıyorum (canlı değil, yalnız yerel): otomasyon sohbet okuma dalında docs/features.json Asistan metinleri (13 dil how ve llms) sohbet okuma ve geç tur notu için güncellensin, README ve llms.txt npm run build:readme ile üretilsin." It replaces the docs part of the second approval.
 
 ## Objective
 
@@ -35,7 +36,7 @@ Second approval: Furkan, 2026-12-15, token `2026-12-15-gece-surme-1`: this branc
 
 ## Allowed paths
 
-`index.js`, `test/assistant.test.mjs`, `test/assistant-bot.test.mjs`, `tether/FEATURES.md`, `IMPLEMENTATION_PLAN.md`. Not `docs/features.json`, `llms.txt` or a README (the 2026-12-15 approval forbids them).
+`index.js`, `test/assistant.test.mjs`, `test/assistant-bot.test.mjs`, `tether/FEATURES.md`, `IMPLEMENTATION_PLAN.md`. Since the third approval also: the `assistant` entry of `docs/features.json` (`how` in 13 languages, `llms`), and `llms.txt` and the 13 READMEs only through `npm run build:readme`. No hand-written README part.
 
 ## Checks
 
@@ -43,7 +44,7 @@ Second approval: Furkan, 2026-12-15, token `2026-12-15-gece-surme-1`: this branc
 
 ## Risks
 
-- `how` texts (13 languages) of Assistant say "Only this chat has these tools". AGENTS.md rule 4 asks for a `how` change, which this task may not do: stop before the merge and report the exact sentences.
+- `how` texts (13 languages) of Assistant said "Only this chat has these tools". Fixed after the third approval: each `how` text has the exception (automation chats list and read chats, not the switched-off chats and projects) and the late-round line; `llms` has the exception in the six-tools clause and an "Automation chats" part at its end.
 - A tool registered at `agent/inbox/inserted` may show only from the second request of the first turn (not verified in a real dsh).
 - "Start time" is `deliveredAt` (the queue time). A busy target chat can start the turn later.
 - An automation chat can read the Damon chat (the error review reads it, so it stays listed). Damon sees the hidden chats, so a Damon reply that quotes or sums up a hidden chat is readable by an automation chat. Known and kept: the opt-out file switches off Damon news, not Damon's own replies.
@@ -70,6 +71,8 @@ Second approval: Furkan, 2026-12-15, token `2026-12-15-gece-surme-1`: this branc
   - P3 (any chat can make an automation chat with `schedule_create`): kept, Risks.
 - Last passing test command: `node test/assistant.test.mjs` ("assistant: ok") after the round 2 fix; `npm test` result is in the commit of the round 2 fix.
 - Chat stopped here at about 150 tool calls (Damon's limit). Open steps: review round 3 (round 2 had a P2), docs decision (the `how`/`llms` sentences, see Risks: needs Furkan's approval, the 2026-12-15 approval forbids those files), ff-only into local main, `node scripts/live-copy-check.mjs`.
+- Docs (third approval): `docs/features.json` `assistant` `how` (13 languages, one added passage each after the "only this chat" sentence; button names are the `feature.assistantNotify` labels of each language pack) and `llms`; `npm run build:readme` wrote the 13 READMEs and `llms.txt` (one table line each). `npm test` 194/194.
+- Open steps: review round 3 on the full diff, ff-only into local main, `node scripts/live-copy-check.mjs`.
 
 # Two red steps of the card-stack browser test: 9a and 10 (branch fix/red-browser-test-steps, base main f7e7bcb1, 2026-12-14)
 
