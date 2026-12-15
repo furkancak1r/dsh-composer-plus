@@ -92,7 +92,8 @@ is rc.1). Fix only proven breaks, each with a test that is red before the fix.
 - whatsNew.load() makes no network call in the tests that were run.
 
 ## Open steps
-1. docs/features.json inputHistory text and README limits: only with an approval that names them.
+1. docs/features.json inputHistory text and README limits: approved 2026-12-15 (token 2026-12-15-cp-bakim-belge-1), not
+   started. See "Docs phase checkpoint" below.
 2. (done) review-guard-2; commit with a file list.
 3. Pre-existing smoke failure at capture-screenshots.mjs:179 (also alpha.4): a separate task.
 4. Keep ~/Library/Caches/cp-dsh-030-maint (screenshots) until Damon shows them to Furkan.
@@ -124,7 +125,27 @@ is rc.1). Fix only proven breaks, each with a test that is red before the fix.
   and gave no result.
 
 ## Last checkpoint
-2026-12-15 13:45: the two fixes, the tests and all runs above done; review-guard-2 running; then commit.
+2026-12-15 13:45: the two fixes, the tests and all runs above done; review-guard-2 running; then commit (done: e8622cb2).
+
+## Docs phase checkpoint (2026-12-15, token 2026-12-15-cp-bakim-belge-1; the chat stopped at about 190 tool calls)
+Furkan's approval (not live, local commit only): the Input history row of docs/features.json and the limits section of
+the 13 READMEs say that Input history is off by default on newer dsh; tests and a separate review.
+- Done: branch check (chore/dsh-030-maintenance, HEAD e8622cb2, tree clean). No docs file changed yet.
+- Open steps, in order:
+  1. docs/features.json, only the `inputHistory` entry (line ~191): `how` in 13 languages and `llms` say "off by default
+     on dsh 0.2.3 and later; Settings says so; switch it on to use it". Copy the style of subagentRunning (~371) and
+     projectPicker (~591). Change no other entry.
+  2. `npm run build:readme` (the repo's own generator; it rewrites the README tables and llms.txt). Write no script.
+  3. Limits section by hand in README.md and README.{zh,tr,es,pt-BR,fr,de,ru,ja,ko,id,vi,hi}.md. Find it with a grep
+     for the subagentRunning or projectPicker limit text. Bold names only from the language pack (`feature.inputHistory`).
+  4. `npm test` in the terminal; then review-guard (separate subagent, default model) until a round has no P1/P2; fix
+     P3/P4; `npm test` again.
+  5. Commit with an explicit list: docs/features.json, the changed READMEs, and llms.txt.
+- Open decision: llms.txt is generated output of step 2. Without it, `npm test` (`build:readme --check`) fails at that
+  commit. Recommended: commit it and report it as a deviation from the approval text.
+- Open question for Furkan (not a change): tether/FEATURES.md inputHistory row ("no", ↑/↓ keys) probably needs no
+  change. Not verified.
+- Out of scope: merge, push, live copy, dsh restart, .sakana/, Tether files, network commands.
 
 ## Last passing test command
 `npm test` (194/194). Browser: `TMPDIR=~/Library/Caches/cp-dsh-030-maint/tmp PLAYWRIGHT=<Mergen>/node_modules/playwright
