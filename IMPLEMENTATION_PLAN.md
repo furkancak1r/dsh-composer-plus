@@ -1,3 +1,39 @@
+# Damon chat does not scroll: it freezes (branch fix/damon-chat-scroll-freeze, base main 9c8830f6, 2026-12-15)
+
+Furkan's report (exact): "bazen böyle kalıyor kaymıyor aşağı yukarı donuyor araştır düzelt". Screenshot: the Damon chat at about 15:05, tab "Sohbet", heading "Güncellemeler" with one reply card (14:40), the status panel on the right, the stop button in the composer (a turn runs), footer 4775 turns.
+Approval: Composer Plus standing approval (branch, review, merge into local main). No push. No live copy: Furkan says "tamam" after he sees the evidence.
+
+## Objective
+Find the cause (with evidence) of the Damon chat that sometimes does not scroll, fix it, and prove the fix with a repo test that is red before and green after.
+
+## Invariants
+- Check both kinds of cause: a scroll problem (container height, overflow, scroll lock, wheel handler, scroll anchoring) and a busy main thread (long tasks, render loop, ResizeObserver loop).
+- Keep: the Güncellemeler view, the status panel, the approval card, "Öncekileri yükle" keeps the place.
+- Browser checks: the repo's own headless tests, `chromiumSandbox: true`, a throwaway dsh home; never `~/.dsh`, never Furkan's DSH (no restart, no open).
+- No Tether code change (a same problem in Tether: a line in `tether/FEATURES.md`). No AIProxy change. No push, no live copy.
+- Work files only in `~/Library/Caches/cp-sohbet-donma` (no script runs from there).
+
+## Acceptance criteria
+1. The cause with evidence (measurements, code lines).
+2. In the Damon chat, scroll up and down always works, also while a turn runs and news arrives.
+3. The features above stay.
+4. A repo test reproduces the problem: red before the fix, green after it.
+5. `npm test` passes; headless screenshots in `~/Library/Caches/cp-sohbet-donma/`.
+
+## Phases
+1. This plan section.
+2. Read the code (Güncellemeler feed `ReplyFeed`, status panel, dsh chat view in the desktop app.asar, read only).
+3. Reproduce headless: long history, frequent updates, long-task measurement, scrollTop before and after wheel events; tab switch (Sohbet, İşlem akışı) and window resize; whole page or only the feed.
+4. Fix and test (red before, green after).
+5. `npm test`, screenshots, review-guard (separate subagent) until the merge rule holds.
+6. Commit plan and work on the branch, merge into local main, `node scripts/live-copy-check.mjs`, Turkish report.
+
+## Allowed paths
+`client.js`, `test/` (new or changed test and its entry in `package.json` `test:all`), `IMPLEMENTATION_PLAN.md`, `tether/FEATURES.md` (a gap line only).
+
+## Last checkpoint
+- 2026-12-15: phase 1 (this plan section). Next: phase 2.
+
 # Two red steps of the card-stack browser test: 9a and 10 (branch fix/red-browser-test-steps, base main f7e7bcb1, 2026-12-14)
 
 Furkan's approval (exact text, typed in the Assistant chat on 2026-12-14): "Onaylıyorum: Alt ajanlar paneli ekran görüntüsü tamam, Composer Plus main f7e7bcb1 canlı kopyaya alınsın (push ayrı onayla); Composer Plus'ta kırmızı iki tarayıcı testi (dar ekranda panel yanaşması, Kararlar penceresi) yeni dalda düzeltilsin, testler ve ayrı review sonrası main'e alınsın (canlı kopya ayrı onayla)". Token: 2026-12-14-cp-panel-canli-1. This branch does only the two red test steps. Another agent updates the live copy.
