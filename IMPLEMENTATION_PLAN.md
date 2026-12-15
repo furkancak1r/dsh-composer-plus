@@ -141,8 +141,9 @@ the 13 READMEs say that Input history is off by default on newer dsh; tests and 
   4. `npm test` in the terminal; then review-guard (separate subagent, default model) until a round has no P1/P2; fix
      P3/P4; `npm test` again.
   5. Commit with an explicit list: docs/features.json, the changed READMEs, and llms.txt.
-- Open decision: llms.txt is generated output of step 2. Without it, `npm test` (`build:readme --check`) fails at that
-  commit. Recommended: commit it and report it as a deviation from the approval text.
+- Decided (Furkan's typed approval, 2026-12-15, not live, local commit only): the docs commit also takes the generated
+  llms.txt ("Girdi geçmişi belge commit'ine üretilen llms.txt dosyası da eklensin"). Reason: without it, `npm test`
+  (`build:readme --check`) fails at that commit.
 - Open question for Furkan (not a change): tether/FEATURES.md inputHistory row ("no", ↑/↓ keys) probably needs no
   change. Not verified.
 - Out of scope: merge, push, live copy, dsh restart, .sakana/, Tether files, network commands.
