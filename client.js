@@ -4433,7 +4433,9 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
     }
     /** The Host's status answer as cards at `now`: one card per topic, in the groups sorun, senden, suruyor, bitti (the
      * stack's order after the Onay card). An item and a task with the same text (case and accents left out, after the
-     * mark) are one card; the more urgent state wins (an error, then a wait, then the task's state). `approvals`: the
+     * mark) are one card; the more urgent state wins (an error, then an item's wait, then the task's state). A task that
+     * waits for you is a Sürüyor card, not a Senden card (Furkan, 2026-12-15: Damon relays its approval or question in the
+     * chat); Senden holds the "Senden:" items and the items of Damon that wait. `approvals`: the
      * count of `onay` sentences that the chat offers now; `seen`: the end keys (`<task id>|<end>`) that you hid with Gördüm
      * or ×; `newSince`: the time that you last closed the Bitti group (a later end is new). Tether ports it (`statusCards`
      * in tether/ios/Sources/Core.swift); test/fixtures/status-cards.json is the table of both. */
@@ -4442,7 +4444,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       const tasks = Array.isArray(data?.tasks) ? data.tasks : [];
       // Turkish and English case both: "BUILD" and "Build", "SORGULARI" and "sorguları" are the same text.
       const same = (s) => foldText(s).replace(/ı/g, 'i').replace(/\s+/g, ' ').trim();
-      const stateGroup = (task) => (task.state === 'failed' ? 'sorun' : task.state === 'waiting' ? 'senden' : task.state === 'running' ? 'suruyor' : 'bitti');
+      const stateGroup = (task) => (task.state === 'failed' ? 'sorun' : task.state === 'running' || task.state === 'waiting' ? 'suruyor' : 'bitti');
       const groups = { sorun: [], senden: [], suruyor: [], bitti: [] }; const onay = []; const notes = []; const used = new Set();
       let n = 0;
       const add = (group, card) => {
@@ -4468,7 +4470,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
         if (kind === 'onay') { onay.push(item); continue; }
         const task = tasks.find((x) => !used.has(x.id) && same(x.title) === same(title));
         if (task !== undefined) used.add(task.id);
-        const group = kind === 'sorun' || task?.state === 'failed' ? 'sorun' : item.waiting || kind === 'senden' || task?.state === 'waiting' ? 'senden'
+        const group = kind === 'sorun' || task?.state === 'failed' ? 'sorun' : item.waiting || kind === 'senden' ? 'senden'
           : task !== undefined ? stateGroup(task) : item.owner === 'agent' ? 'suruyor' : null;
         if (group === null) notes.push(item); else add(group, { title, mark: kind, item, task });
       }
@@ -5797,8 +5799,10 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       const parts = statusParts(state, now, state.shown);
       // Sürüyor (Furkan, 2026-11-24): what runs now (the Host's task state: a running subagent, delegated chat or job, also
       // the item with its words) and Damon's open to-dos (an item of Damon without a running task). Never by the text.
-      const runs = cards.groups.suruyor.filter((c) => c.task?.state === 'running');
-      const queued = cards.groups.suruyor.filter((c) => c.task?.state !== 'running');
+      // A task that waits for you counts with the running ones (2026-12-15): it is not in Damon's queue.
+      const taskLive = (c) => c.task?.state === 'running' || c.task?.state === 'waiting';
+      const runs = cards.groups.suruyor.filter(taskLive);
+      const queued = cards.groups.suruyor.filter((c) => !taskLive(c));
       const runShown = runFilter === 'todo' ? queued : runs;
       // The active item (one list; Furkan, 2026-11-23: no Kartlar/Kuyruk/Brifing switch): what waits for you in
       // statusQueue's order (a live entry first, then the approval, the choice, the For you cards; Sonra moves one to the
@@ -5877,7 +5881,8 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
         sorun: (c) => [clockText(c.task === undefined ? c.item.created : end(c.task), lang)],
         senden: (c) => [React.createElement('span', { key: 'w', className: 'cp-st-sr' }, `${t('todos.waiting')} · `), span(now - c.since),
           c.overdue ? [' · ', React.createElement('span', { key: 'o', 'data-state': 'overdue' }, t('todos.overdue'))] : null],
-        suruyor: (c) => [c.task === undefined ? t('cards.withAgent', { name }) : span(now - c.task.started)],
+        suruyor: (c) => [c.task === undefined ? t('cards.withAgent', { name }) : c.task.state === 'waiting'
+          ? [React.createElement('span', { key: 'w', 'data-state': 'waiting' }, t('status.task.waiting')), ` · ${span(now - c.task.started)}`] : span(now - c.task.started)],
         bitti: (c) => [`${c.task.state === 'done' ? '' : `${stateText(c.task.state)} · `}${clockText(end(c.task), lang)} · ${span(end(c.task) - c.task.started)}`,
           c.fresh ? [' · ', React.createElement('span', { key: 'n', className: 'cp-cs-new' }, t('cards.new'))] : null],
       };
@@ -5917,7 +5922,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       const card = (c, sfx = '') => {
         const key = `senden|${c.key}`; const entry = c.group === 'senden' ? queue.find((e) => e.key === key) : undefined;
         const main = mainOf[c.group](c); const close = closeOf(c); const rest = moreOf(c);
-        const isRun = runs.includes(c);
+        const isRun = c.task?.state === 'running'; // a waiting task is in `runs` too, but its mark does not move
         return React.createElement('li', { key: c.key, className: 'cp-cs-card', 'data-card': c.group, 'data-key': c.key, ...(current?.key === key ? { 'data-active': '', 'aria-current': 'true' } : {}),
           ...(c.group === 'suruyor' ? { 'data-running': String(isRun) } : {}), 'data-opens': String(c.task !== undefined), onClick: openCard(key, c.task) },
           React.createElement('div', { className: 'cp-cs-line' },
@@ -6251,7 +6256,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
         // side panel first. The cards that wait for you show their place in the queue ("2/4").
         const ul = (li) => React.createElement('ul', { style: { margin: 0, padding: 0 } }, li);
         const qn = (key) => { const i = queue.findIndex((e) => e.key === key); return i < 0 ? '' : ` · ${i + 1}/${queue.length}`; };
-        const cardOf = (c) => ({ key: `${c.group}|${c.key}`, label: `${t(`cards.${c.group}`)}${qn(`senden|${c.key}`)}: ${c.title}`, el: ul(card(c)), side: () => ul(card(c, '-side')), mine: c.group === 'senden', run: runs.includes(c) });
+        const cardOf = (c) => ({ key: `${c.group}|${c.key}`, label: `${t(`cards.${c.group}`)}${qn(`senden|${c.key}`)}: ${c.title}`, el: ul(card(c)), side: () => ul(card(c, '-side')), mine: c.group === 'senden', run: c.task?.state === 'running' });
         const replies = replyOn ? replyOrder(replyCards.cards, replyCards.mark) : [];
         const unreadReplies = replies.filter((rc) => replyUnread(replyCards.mark, rc));
         const replyEl = (rc) => React.createElement(ReplyCard, { card: rc, sessionId, cwd, unread: replyUnread(replyCards.mark, rc), offerNow, choiceNow: choice, picks, t, lang, failure, focusable: false, onRead: (id) => replyCards.read([id]) });
