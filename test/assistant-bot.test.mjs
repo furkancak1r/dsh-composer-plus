@@ -14,10 +14,11 @@
 //   started the turn counts) gives news, at its end (also a short one) and each wait; other chats, a typed turn and a fork
 //   of an automation give none. Scope "all" is the first behavior (the checks above it run with it). The scope stays in the same file.
 import assert from 'node:assert/strict';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { mkdtemp, rm, writeFile, mkdir, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ASSISTANT_FREE_PATH, ASSISTANT_NOTIFY_PATH, ASSISTANT_NOTIFY_CHAT_PATH, ASSISTANT_STATUS_PATH, ASSISTANT_FREE_SECTION, ASSISTANT_SECTION, QUIET_NEWS_MARKER, assistantFreeTool, assistantNewsNote, installAssistantBot } from '../index.js';
+import { ASSISTANT_FREE_PATH, ASSISTANT_NOTIFY_PATH, ASSISTANT_NOTIFY_CHAT_PATH, ASSISTANT_STATUS_PATH, ASSISTANT_FREE_SECTION, ASSISTANT_SECTION, ASSISTANT_NEWS_LATE, QUIET_NEWS_MARKER, SCHEDULE_LATE_MS, assistantFreeTool, assistantNewsNote, installAssistantBot } from '../index.js';
 
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (fn, what, ms = 3000) => { const end = Date.now() + ms; while (!fn()) { if (Date.now() > end) throw Error(`timed out: ${what}`); await pause(5); } };
@@ -497,6 +498,75 @@ const startWith = async (text) => {
 assert.deepEqual(await startWith('{"on":true}'), { on: true, scope: 'automations' });
 assert.deepEqual(await startWith('{"on":true,"scope":"all"}'), { on: true, scope: 'all' });
 assert.deepEqual(await startWith('{broken'), { on: false, scope: 'automations' });
+
+// Error review 2026-12-14 (Hata 1): a scheduled round that dsh delivered SCHEDULE_LATE_MS or more after its time is one
+// news line for Damon (also while Assistant news is off), with the task name, the scheduled time and the start time. The
+// same round gives no second line: not at the next schedule/changed and not after a restart (the same home).
+{
+  assert.equal(SCHEDULE_LATE_MS, 15 * 60 * 1000);
+  const lateHome = await mkdtemp(join(tmpdir(), 'cp-assistant-late-'));
+  let t = Date.parse('2026-12-14T11:00:00Z');
+  const delivery = (scheduledAt, deliveredAt, messageId = 'm') => ({ scheduledAt, deliveredAt, messageId, targetSessionId: 's-x' });
+  const catalog = [
+    { id: 't-promes', title: 'Promes gece denetimi', lastDelivery: delivery('2026-12-13T21:00:00Z', '2026-12-14T10:34:35.000Z') },
+    { id: 't-audit', title: 'Güvenlik denetimi', lastDelivery: delivery('2026-12-14T10:30:00Z', '2026-12-14T10:30:04.476Z') }, // seconds: on time
+    { id: 't-edge', title: 'Just under', lastDelivery: delivery('2026-12-14T10:00:00Z', '2026-12-14T10:14:59.999Z') },
+    { id: 't-old', title: 'Old round', lastDelivery: delivery('2026-12-12T08:00:00Z', '2026-12-13T09:00:00Z') }, // more than 24 h ago
+    { id: 't-new', title: 'Never ran' },
+  ];
+  let catalogReads = 0;
+  const lateCtx = (map) => ({ ...ctx, get: (name) => (name === 'schedule' ? { catalog: async () => { catalogReads += 1; return catalog; } } : ctx.get(name)),
+    on: (name, fn) => { if (!map.has(name)) map.set(name, []); map.get(name).push(fn); }, connection: { fetch: { register: () => () => {} } } });
+  const lateBot = async () => {
+    const map = new Map();
+    const b = installAssistantBot(lateCtx(map), lateHome, assistant, { timing, now: () => t, zone: 'Europe/Istanbul' });
+    await b.ready; await b.checkLate();
+    return { b, emitLate: async () => { for (const fn of map.get('schedule/changed') ?? []) fn(); await b.checkLate(); }, preStep: map.get('agent/pre-step')[0] };
+  };
+  const first = await lateBot();
+  assert.ok(catalogReads > 0, 'the catalog is read at the start');
+  assert.deepEqual(first.b.pending().map((n) => n.taskId), ['t-promes'], 'only the round at least 15 minutes late and in the last 24 h');
+  assert.equal(first.b.notify(), false, 'Assistant news is off');
+  // A failed wake keeps the item and saves no key; it goes after the gap.
+  const steer = assistantAgent.steer; assistantAgent.steer = () => { throw new Error('busy'); };
+  await first.b.flush();
+  assistantAgent.steer = steer;
+  assert.equal(first.b.pending().length, 1, 'kept for a retry');
+  await first.emitLate();
+  assert.equal(first.b.pending().length, 1, 'no second item for the same round');
+  t += timing.gap; const woke = steers.length;
+  await first.b.flush();
+  assert.equal(steers.length, woke + 1, 'one wake while Assistant news is off');
+  const lateStep = await first.preStep({ agent: assistantAgent }, async () => ({ kind: 'enter', messages: [steers.at(-1)[1]] }));
+  const lateText = lateStep.messages[0].content[0].text;
+  assert.match(lateText, /- Scheduled task "Promes gece denetimi" \(task t-promes\) started late: scheduled for 2026-12-14 00:00, started 2026-12-14 13:34 \(Europe\/Istanbul time\)\./);
+  assert.ok(lateText.endsWith(ASSISTANT_NEWS_LATE), 'the note asks for one line, not only [quiet]');
+  assert.doesNotMatch(lateText, /Güvenlik denetimi|Just under|Old round|Never ran/);
+  // A late round shows also when more chats than the cap changed.
+  const many = Array.from({ length: 12 }, (_, i) => ({ id: `c${i}`, title: `C${i}`, project: 'p', at: 100 + i, kind: 'failed' }));
+  assert.match(assistantNewsNote([...many, { id: 'late:x', late: 'x', taskId: 't-x', title: 'X', scheduled: 'a', started: 'b', zone: 'UTC', at: 1 }], 10), /Scheduled task "X"/);
+  // The same round again (schedule/changed, a requeued delivery with the same receipt): nothing.
+  await first.emitLate(); await first.b.flush();
+  assert.deepEqual(first.b.pending(), [], 'no second note'); assert.equal(steers.length, woke + 1);
+  // The key is saved (owner-only), so a restart tells it no second time.
+  const lateFile = join(lateHome, 'storages/dsh-composer-plus/assistant-late-rounds.json');
+  await until(() => existsSync(lateFile), 'the key is saved');
+  await until(() => { try { return Object.keys(JSON.parse(readFileSync(lateFile, 'utf8')).keys).includes('t-promes@2026-12-13T21:00:00Z'); } catch { return false; } }, 'the key is in the file');
+  assert.equal((statSync(lateFile).mode & 0o777).toString(8), '600');
+  const second = await lateBot();
+  assert.deepEqual(second.b.pending(), [], 'no note after a restart');
+  // A new late round of the same task is a new note.
+  catalog[0].lastDelivery = delivery('2026-12-14T21:00:00Z', '2026-12-14T21:40:00Z'); t = Date.parse('2026-12-14T21:41:00Z');
+  await second.emitLate();
+  assert.deepEqual(second.b.pending().map((n) => n.late), ['t-promes@2026-12-14T21:00:00Z']);
+  // Assistant off: no late item.
+  assistantOn = false;
+  await second.b.flush(); // ends second's batch timer, so it cannot write lateHome again after rm
+  const third = await lateBot();
+  assert.deepEqual(third.b.pending(), [], 'no late item while Assistant is off');
+  assistantOn = true;
+  await rm(lateHome, { recursive: true, force: true });
+}
 
 await rm(home, { recursive: true, force: true });
 console.log('assistant-bot: ok');

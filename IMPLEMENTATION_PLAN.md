@@ -34,6 +34,86 @@ Find the cause (with evidence) of the Damon chat that sometimes does not scroll,
 ## Last checkpoint
 - 2026-12-15: phase 1 (this plan section). Next: phase 2.
 
+# Automation chats: read tools and late-round note (branch feat/automation-chat-read-late-notice, base main 3d26490f, 2026-12-14)
+
+Approval: Furkan, 2026-12-14, token `2026-12-14-hata-2`, not live. Source: error review `Damon/Günlük/Hata-incelemesi/2026-12-14.md`, Hata 1(a) and Hata 2(a).
+Second approval: Furkan, 2026-12-15, token `2026-12-15-gece-surme-1`: this branch goes into local main only (no push, no live copy, no DSH restart). It forbids README edits and language texts in `docs/features.json`: if the work needs them, stop and report.
+Third approval: Furkan, 2026-12-15 (typed in this chat, not live, local only): "Onaylıyorum (canlı değil, yalnız yerel): otomasyon sohbet okuma dalında docs/features.json Asistan metinleri (13 dil how ve llms) sohbet okuma ve geç tur notu için güncellensin, README ve llms.txt npm run build:readme ile üretilsin." It replaces the docs part of the second approval.
+
+## Objective
+
+1. A root chat that a dsh scheduled task opened gets `chats_list` and `chat_read` (read only). It gets no `chat_send`, `chat_new`, `chat_stop` or `chat_archive`. The chats and projects that are switched off for Damon news stay hidden from it. Other chats and all subagents get no new tool.
+2. When a scheduled round starts late, Damon gets one note with the task name, the scheduled time and the start time. No second note after a repeated delivery or a dsh restart.
+
+## Decisions
+
+- Automation chat: a root chat (not a subagent, not Damon) whose first own prompt (from `inheritedEventCount`) is dsh's scheduled delivery (`source.kind` `schedule`, not its `[SCHEDULE CHANGE]` notice). The prompt is read from `user/message` and from the messages of `agent/inbox/spliced` (dsh logs a queued prompt there first). So the rule holds for target `new` and `new_once`, also before the first turn. A chat that the user started and that later gets a delivery does not count. A fork of an automation chat does not count (its first own prompt is the user's).
+- The tools mount at `agent/created` (a resumed chat) and at `agent/inbox/inserted` of a schedule message (a new chat). Only while Assistant is on. Each call checks the caller again from its log.
+- Hidden for automation callers: the chats and projects in `assistant-notify-chats.json` (the "Report to Damon" chip, the sidebar Damon dot, the Settings project list; project key = root chat folder without a trailing slash, the same rule as the news). The file is read at each call. A file that cannot be parsed refuses the call (fail closed). `chat_read` refuses a hidden chat and a subagent chat with the same 404 as an unknown id. `chats_list` leaves out the caller and keeps the Damon chat (the error review reads it).
+- Late limit: 15 minutes (`SCHEDULE_LATE_MS`). Our own choice: the error review gives no number. Normal delivery latency in `schedule_list` was 4.5 s and 11.5 s; the 14.12 outage delivered 13 h to 3 days late.
+- Late check: the `schedule` service `catalog()` at the bot start and at each `schedule/changed`. A `lastDelivery` with `deliveredAt - scheduledAt >= 15 min` and `deliveredAt` in the last 24 hours gives one note item. Key: `<task id>@<scheduledAt>` (a batch shares one message id, a recovered delivery keeps its receipt). The keys go to `assistant-late-rounds.json` (owner-only, newest 200) after the wake of Damon. The item bypasses the news switch, its scope and the opt-outs (it is about the scheduler, not a chat), and is tried again after each gap. Without a schedule service: nothing.
+- Late items come first in the news note and do not count against the cap (`max`), so many changed chats cannot push them out.
+- A key that a running flush sends is in `lateBusy` until the flush ends, so a `schedule/changed` in that time queues no second item.
+- The bot handle exposes `checkLate()` for the tests (no Host route).
+- No new switch: both parts follow the Assistant switch. No new Host route.
+
+## Invariants
+
+- Damon's six tools, their approval cards and their refusal for other callers do not change.
+- The changing tools never mount outside the Damon chat.
+- A subagent never gets `chats_list` or `chat_read` from an automation chat (`tools.restrict deny`).
+- The news pipeline for chats does not change.
+
+## Acceptance criteria
+
+- Tests in `test/assistant.test.mjs`: an automation chat (new and resumed) gets exactly the two tools; the four changing tools refuse it; a user chat with a later delivery, a fork, a `[SCHEDULE CHANGE]` first message, a subagent of an automation chat and a subagent of Damon get nothing new; hidden chats and projects (also with a trailing slash) are left out and refused; a broken opt-out file refuses; Damon still sees all; Assistant off removes the tools and on brings them back.
+- Tests in `test/assistant-bot.test.mjs`: one late note with the name and both times; nothing under the limit or older than 24 h; no second note after a new `schedule/changed`, and none from a new bot with the same home (restart); the note comes while Assistant news is off.
+- `npm test` passes (known flaky: 192-194/194).
+
+## Allowed paths
+
+`index.js`, `test/assistant.test.mjs`, `test/assistant-bot.test.mjs`, `tether/FEATURES.md`, `IMPLEMENTATION_PLAN.md`. Since the third approval also: the `assistant` entry of `docs/features.json` (`how` in 13 languages, `llms`), and `llms.txt` and the 13 READMEs only through `npm run build:readme`. No hand-written README part.
+
+## Checks
+
+`npm test`; `node test/assistant.test.mjs`; `node test/assistant-bot.test.mjs`; `git status --short` shows no README change after `npm run build:readme`.
+
+## Risks
+
+- `how` texts (13 languages) of Assistant said "Only this chat has these tools". Fixed after the third approval: each `how` text has the exception (automation chats list and read chats, not the switched-off chats and projects) and the late-round line; `llms` has the exception in the six-tools clause and an "Automation chats" part at its end.
+- A tool registered at `agent/inbox/inserted` may show only from the second request of the first turn (not verified in a real dsh).
+- "Start time" is `deliveredAt` (the queue time). A busy target chat can start the turn later.
+- An automation chat can read the Damon chat (the error review reads it, so it stays listed). Damon sees the hidden chats, so a Damon reply that quotes or sums up a hidden chat is readable by an automation chat. Known and kept: the opt-out file switches off Damon news, not Damon's own replies.
+- dsh delivers a recurring task once after a stop, at its newest due occurrence. So the late note shows that time, and a task that repeats more often than 15 minutes gives no note (`ponytail:` comment at `checkLate`, with the upgrade path).
+- Any chat can make an automation chat: it calls dsh `schedule_create` with target `new` or `new_once`, and the new chat runs the prompt that it wrote, with `chats_list` and `chat_read`. A consequence of the approved rule. Upgrade path: count only tasks with no agent actor (dsh keeps the creating agent session in the task's `involvedSessionIds`). Not verified: whether `schedule_create` asks for approval in each preset.
+
+## Not verified
+
+- "Projects that Damon excludes" = the Assistant news opt-outs. This is our interpretation.
+- Behavior in a real isolated dsh (0.3.0-rc.1).
+
+## Last checkpoint
+
+2026-12-15: code and tests done (index.js, test/assistant.test.mjs, test/assistant-bot.test.mjs), Tether gap row added (tether/FEATURES.md, "Assistant chat: gaps"). `node test/assistant.test.mjs` and `node test/assistant-bot.test.mjs` pass.
+- Commit 219c236d (`npm test` 194/194). The log text of a failed news wake stays as on main (`test/assistant-branch-chat.test.mjs` checks it).
+- Merge 042640b2: local main 9c8830f6 into the branch. One conflict, at the top of this file: both sections kept by hand. `npm test` 194/194.
+- Review round 1 (review-guard, separate subagent, default model, on `main...042640b2`; the first try ended with a transport error and gave no result): P0 0, P1 0, P2 1, P3 2, P4 0.
+  - P2 fixed: `hiddenFor` also hides the chats that the workspace registry lists in a switched-off project, so a chat whose `cwd` is another form of the project path (a symlink, `/var` and `/private/var`, a relative path) is hidden too. Test: `s-link` in `test/assistant.test.mjs`.
+  - P3 (late note of a recurring task after a long stop): kept, `ponytail:` comment and Risks.
+  - P3 (Damon chat readable): kept, Risks.
+- Commit 1296288e: round 1 fixes, `npm test` 194/194.
+- Review round 2 (review-guard, separate subagent, default model, on `main...1296288e`): P0 0, P1 0, P2 1, P3 1, P4 0. It confirmed the round 1 P2 fix.
+  - P2 fixed: a chat whose root is switched off (a Branch tree copy, a fork or a side chat with `parentSession`) is hidden too, with the same root walk as Damon news (`rootOf`); the root's cwd counts as well. Test: `s-web-copy` in `test/assistant.test.mjs`.
+  - P3 (any chat can make an automation chat with `schedule_create`): kept, Risks.
+- Last passing test command: `node test/assistant.test.mjs` ("assistant: ok") after the round 2 fix; `npm test` result is in the commit of the round 2 fix.
+- Chat stopped here at about 150 tool calls (Damon's limit). Open steps: review round 3 (round 2 had a P2), docs decision (the `how`/`llms` sentences, see Risks: needs Furkan's approval, the 2026-12-15 approval forbids those files), ff-only into local main, `node scripts/live-copy-check.mjs`.
+- Docs (third approval): `docs/features.json` `assistant` `how` (13 languages, one added passage each after the "only this chat" sentence; button names are the `feature.assistantNotify` labels of each language pack) and `llms`; `npm run build:readme` wrote the 13 READMEs and `llms.txt` (one table line each). `npm test` 194/194.
+- Commit 2ae54202: the docs.
+- Review round 3 (review-guard, separate subagent, default model, on `main...2ae54202` with the docs): P0 0, P1 0, P2 0, P3 1, P4 0. It confirmed the round 1 and round 2 fixes and the docs (each bold label is that language's `feature.assistantNotify`; the text agrees with the code; `build-docs --check` passes).
+  - P3 fixed: the root walk in `hiddenFor` read a parent only from a loaded chat, so a copy of a copy whose middle chat is not loaded (after a dsh restart) showed although its root is switched off. Now the walk also reads `parentSessionId` and the root's `cwd` from dsh's chat list (one `sessionController.list` per call); a failed list refuses the call (fail closed). Tests: `s-web-mid`/`s-web-deep` (middle chat not loaded), `s-cold`/`s-cold-copy` (root not loaded, its folder in a switched-off project), and a failed list.
+  - No round 4 (round 3 had no P0-P2). `node test/assistant.test.mjs` passes, `npm test` 194/194.
+- Open steps: ff-only into local main, `node scripts/live-copy-check.mjs`.
+
 # Two red steps of the card-stack browser test: 9a and 10 (branch fix/red-browser-test-steps, base main f7e7bcb1, 2026-12-14)
 
 Furkan's approval (exact text, typed in the Assistant chat on 2026-12-14): "Onaylıyorum: Alt ajanlar paneli ekran görüntüsü tamam, Composer Plus main f7e7bcb1 canlı kopyaya alınsın (push ayrı onayla); Composer Plus'ta kırmızı iki tarayıcı testi (dar ekranda panel yanaşması, Kararlar penceresi) yeni dalda düzeltilsin, testler ve ayrı review sonrası main'e alınsın (canlı kopya ayrı onayla)". Token: 2026-12-14-cp-panel-canli-1. This branch does only the two red test steps. Another agent updates the live copy.
