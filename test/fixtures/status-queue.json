@@ -7,7 +7,7 @@
       "want": []
     },
     {
-      "name": "the Onay card, then each Senden card in the stack's order (no live text)",
+      "name": "the Onay card, then each Senden card in the stack's order (no live text); a task that waits is no entry (Damon relays it)",
       "now": 1794993000000, "approvals": 1,
       "data": {"items": [
         {"id": "a0000001", "text": "Onay: montaj testi main'e alınır", "owner": "user", "created": 1794992160000},
@@ -21,8 +21,7 @@
       "want": [
         {"kind": "onay", "key": "onay", "live": false},
         {"kind": "senden", "key": "senden|a0000004", "live": false},
-        {"kind": "senden", "key": "senden|a0000005", "live": false},
-        {"kind": "senden", "key": "senden|t4", "live": false}]
+        {"kind": "senden", "key": "senden|a0000005", "live": false}]
     },
     {
       "name": "a live entry goes first: a live Senden card before the Onay card and the choice",
