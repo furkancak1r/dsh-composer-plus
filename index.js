@@ -12606,7 +12606,11 @@ export function installAssistant(ctx, home, { dir = join(home, 'storages', 'dsh-
     }
     if (!plainObject(v)) throw refuse('Composer Plus cannot read which chats are hidden from scheduled tasks, so this tool shows no chat now.');
     const chats = new Set(plainObject(v.off) ? Object.keys(v.off) : []); const projects = new Set(plainObject(v.projects) ? Object.keys(v.projects) : []);
-    return (id, cwd) => chats.has(id) || (isText(cwd, 4096) && isAbsolute(cwd) && projects.has(cwd.replace(/(.)[\\/]+$/, '$1')));
+    const off = (path) => isText(path, 4096) && isAbsolute(path) && projects.has(path.replace(/(.)[\\/]+$/, '$1'));
+    // A chat's cwd can be another form of its project's path (a symlink, /var and /private/var, a relative path): dsh
+    // puts the chat in its project by realpath, so the chats of a switched-off project (the registry's path) count too.
+    const inOff = new Set(workspaces().filter((w) => off(w?.path) && Array.isArray(w.sessionIds)).flatMap((w) => w.sessionIds));
+    return (id, cwd) => chats.has(id) || inOff.has(id) || off(cwd);
   };
   /** While on, the project of ~/Assistant (dsh's own project title, `setTitle`; the folder keeps its name) and the
    * assistant chat are titled ASSISTANT_NAME. Only an old default title changes (isOld), so a title that the user chose in
@@ -14140,6 +14144,10 @@ export function installAssistantBot(ctx, home, assistant, { dir = join(home, 'st
   // assistant-late-rounds.json (the newest 200) after the wake, so a dsh restart tells it no second time.
   // ponytail: a late item that Assistant off or a missing assistant chat dropped comes again only at the next
   // schedule/changed (in the 24 hours after its delivery).
+  // ponytail: dsh delivers a recurring task once after a stop, at its newest due occurrence (resolveRecurringOccurrence),
+  // so the note shows that time, not the first missed one, and a task that repeats more often than SCHEDULE_LATE_MS
+  // gives no note. Upgrade: compare lastDelivery with the delivery before it (schedule `history`, limit 2) and the rule's
+  // interval.
   const lateStore = settingsStore(join(dir, 'assistant-late-rounds.json'), (v) => (plainObject(v?.keys) ? v.keys : {}));
   let lateNoted = new Map(); // key → time of the wake that told it
   const lateBusy = new Set(); // keys of the late items that a flush took and did not deliver or give back yet

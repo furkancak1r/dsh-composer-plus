@@ -46,6 +46,8 @@ Second approval: Furkan, 2026-12-15, token `2026-12-15-gece-surme-1`: this branc
 - `how` texts (13 languages) of Assistant say "Only this chat has these tools". AGENTS.md rule 4 asks for a `how` change, which this task may not do: stop before the merge and report the exact sentences.
 - A tool registered at `agent/inbox/inserted` may show only from the second request of the first turn (not verified in a real dsh).
 - "Start time" is `deliveredAt` (the queue time). A busy target chat can start the turn later.
+- An automation chat can read the Damon chat (the error review reads it, so it stays listed). Damon sees the hidden chats, so a Damon reply that quotes or sums up a hidden chat is readable by an automation chat. Known and kept: the opt-out file switches off Damon news, not Damon's own replies.
+- dsh delivers a recurring task once after a stop, at its newest due occurrence. So the late note shows that time, and a task that repeats more often than 15 minutes gives no note (`ponytail:` comment at `checkLate`, with the upgrade path).
 
 ## Not verified
 
@@ -55,7 +57,13 @@ Second approval: Furkan, 2026-12-15, token `2026-12-15-gece-surme-1`: this branc
 ## Last checkpoint
 
 2026-12-15: code and tests done (index.js, test/assistant.test.mjs, test/assistant-bot.test.mjs), Tether gap row added (tether/FEATURES.md, "Assistant chat: gaps"). `node test/assistant.test.mjs` and `node test/assistant-bot.test.mjs` pass.
-Open steps: `npm test`, commit, review-guard rounds, docs decision (the `how`/`llms` sentences, see Risks), merge of main, ff-only into local main, `node scripts/live-copy-check.mjs`.
+- Commit 219c236d (`npm test` 194/194). The log text of a failed news wake stays as on main (`test/assistant-branch-chat.test.mjs` checks it).
+- Merge 042640b2: local main 9c8830f6 into the branch. One conflict, at the top of this file: both sections kept by hand. `npm test` 194/194.
+- Review round 1 (review-guard, separate subagent, default model, on `main...042640b2`; the first try ended with a transport error and gave no result): P0 0, P1 0, P2 1, P3 2, P4 0.
+  - P2 fixed: `hiddenFor` also hides the chats that the workspace registry lists in a switched-off project, so a chat whose `cwd` is another form of the project path (a symlink, `/var` and `/private/var`, a relative path) is hidden too. Test: `s-link` in `test/assistant.test.mjs`.
+  - P3 (late note of a recurring task after a long stop): kept, `ponytail:` comment and Risks.
+  - P3 (Damon chat readable): kept, Risks.
+- Open steps: `npm test`, commit, review round 2, docs decision (the `how`/`llms` sentences, see Risks), ff-only into local main, `node scripts/live-copy-check.mjs`.
 
 # Two red steps of the card-stack browser test: 9a and 10 (branch fix/red-browser-test-steps, base main f7e7bcb1, 2026-12-14)
 

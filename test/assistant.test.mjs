@@ -748,25 +748,29 @@ for (const caller of [agents.get('s-web'), autoSub, plain[0], plain[1], assistan
   for (const name of AUTOMATION_TOOLS) await assert.rejects(autoTool(name).execute({ chat_id: 's-cli' }, { agent: caller }), (e) => e.status === 403 && /a chat that a scheduled task opened/.test(e.message), `${name} refuses ${caller?.id}`);
 }
 assert.equal(prompts.length + cancels.length, changed, 'nothing was sent or stopped');
-// chats_list: every chat but itself, also Damon's; the switched-off chats and projects (a folder with a trailing slash too)
-// are left out. Damon still sees them.
+// chats_list: every chat but itself, also Damon's; the switched-off chats and projects (a folder with a trailing slash too,
+// and a chat whose cwd is another form of the project path, here a symlink: dsh lists it in the project) are left out.
+// Damon still sees them.
 const listItems = ctx.sessionController.list;
+const secretProject = { id: 'w-secret', title: 'secret', path: '/demo/secret', sessionIds: ['s-link'] }; workspaces.push(secretProject);
 ctx.sessionController.list = async () => ({ items: [...(await listItems()).items,
   { sessionId: 's-hid', updatedAt: 1e12, running: false, blank: false, cwd: '/demo/secret/', projections: { values: { title: 'Secret' } } },
+  { sessionId: 's-link', updatedAt: 1e12, running: false, blank: false, cwd: '/demo/secret-link', projections: { values: { title: 'Linked' } } },
   { sessionId: 's-auto', updatedAt: 1e12, running: false, blank: false, cwd: '/demo/weather-cli', projections: { values: { title: 'Review' } } },
   { sessionId: 's-assistant-1', updatedAt: 1e12, running: false, blank: false, cwd: folder, projections: { values: { title: 'Damon' } } }] });
 logs['s-hid'] = [um(0, 'secret plan')]; newAgent('s-hid', { cwd: '/demo/secret/' });
+logs['s-link'] = [um(0, 'linked plan')]; newAgent('s-link', { cwd: '/demo/secret-link' });
 const notifyChats = join(home, 'storages/dsh-composer-plus/assistant-notify-chats.json');
 const ids = async (by) => JSON.parse(await (by === as ? tool : autoTool)('chats_list').execute({}, by)).chats.map((c) => c.id);
-assert.deepEqual(await ids(byAuto), ['s-run', 's-web', 's-cli', 's-hid', 's-assistant-1'], 'no opt-out file: every chat but itself');
+assert.deepEqual(await ids(byAuto), ['s-run', 's-web', 's-cli', 's-hid', 's-link', 's-assistant-1'], 'no opt-out file: every chat but itself');
 await writeFile(notifyChats, JSON.stringify({ off: { 's-web': 1 }, projects: { '/demo/secret': 2 } }));
 assert.deepEqual(await ids(byAuto), ['s-run', 's-cli', 's-assistant-1'], 'a switched-off chat and project are hidden');
-assert.deepEqual(await ids(as), ['s-run', 's-web', 's-cli', 's-hid', 's-auto'], 'Damon still sees them');
+assert.deepEqual(await ids(as), ['s-run', 's-web', 's-cli', 's-hid', 's-link', 's-auto'], 'Damon still sees them');
 // chat_read: a hidden chat, a subagent chat and an unknown id read the same; Damon's chat can be read.
 const readBy = (id) => autoTool('chat_read').execute({ chat_id: id }, byAuto);
 assert.equal(JSON.parse(await readBy('s-cli')).messages.at(-1).text, 'weather report');
 assert.equal(JSON.parse(await readBy('s-assistant-1')).chat.id, 's-assistant-1', 'it reads the Damon chat');
-for (const id of ['s-web', 's-hid', 's-assistant-sub', 'nope']) await assert.rejects(readBy(id), (e) => e.status === 404 && /No chat has the id/.test(e.message), `${id} reads as unknown`);
+for (const id of ['s-web', 's-hid', 's-link', 's-assistant-sub', 'nope']) await assert.rejects(readBy(id), (e) => e.status === 404 && /No chat has the id/.test(e.message), `${id} reads as unknown`);
 assert.equal(JSON.parse(await tool('chat_read').execute({ chat_id: 's-hid' }, as)).messages[0].text, 'secret plan', 'Damon reads it');
 // A broken opt-out file shows no chat (the read tools refuse); Damon's tools do not read it.
 await writeFile(notifyChats, '{broken');
@@ -774,6 +778,7 @@ for (const name of AUTOMATION_TOOLS) await assert.rejects(autoTool(name).execute
 assert.ok((await ids(as)).includes('s-hid'), 'Damon is not changed by the file');
 await rm(notifyChats);
 ctx.sessionController.list = listItems;
+workspaces.splice(workspaces.indexOf(secretProject), 1);
 
 // chat_send: the message goes to the target's queue; not to itself, a subagent, an archived chat or an unknown chat.
 assert.match(await tool('chat_send').execute({ chat_id: 's-web', text: ' hello there ' }, as), /Sent to "Login page"/);
