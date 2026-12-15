@@ -1969,19 +1969,17 @@ final class AgentboxIdeasTests: XCTestCase {
         w.overrideUserInterfaceStyle = .light
         w.rootViewController = UIHostingController(rootView: NavigationStack { ConversationView() }.environmentObject(c))
         w.makeKeyAndVisible(); RunLoop.main.run(until: Date().addingTimeInterval(1.5))
-        // The longest time between two ticks of a 20 ms timer on the main run loop (main thread only, so no lock).
-        final class Gap: @unchecked Sendable { var last = Date(), worst = 0.0 }
-        let gap = Gap()
-        let tick = Timer(timeInterval: 0.02, repeats: true) { _ in let now = Date(); gap.worst = max(gap.worst, now.timeIntervalSince(gap.last)); gap.last = now }
-        RunLoop.main.add(tick, forMode: .common)
-        defer { tick.invalidate() }
-        // A hung main thread never comes back to the test: after 10 s (iOS's own limit) a watchdog thread ends the run.
+        // A hung main thread never comes back to the test: a watchdog thread ends the run after 5 s (half of iOS's limit;
+        // a Debug build on a busy Mac draws this long chat in 1-2 s per burst). It ends with the test, also mid-check.
         let done = DispatchSemaphore(value: 0)
         Thread.detachNewThread {
             while done.wait(timeout: .now() + 0.5) == .timedOut {
                 let alive = DispatchSemaphore(value: 0)
                 DispatchQueue.main.async { alive.signal() }
-                if alive.wait(timeout: .now() + 10) == .timedOut { fatalError("the main thread hung for 10 s: iOS kills the app") }
+                if alive.wait(timeout: .now() + 5) == .timedOut {
+                    if done.wait(timeout: .now()) == .success { return }
+                    fatalError("the main thread hung for 5 s: iOS kills the app at 10 s")
+                }
             }
         }
         defer { done.signal() }
@@ -1996,8 +1994,6 @@ final class AgentboxIdeasTests: XCTestCase {
             RunLoop.main.run(until: Date().addingTimeInterval(0.03))
         }
         RunLoop.main.run(until: Date().addingTimeInterval(1))
-        // ponytail: a Debug build on a busy Mac draws this long chat slowly (1-2 s per burst); the old loop never ended.
-        XCTAssertLessThan(gap.worst, 5, "the main thread stalled for \(gap.worst) s")
         // The chat still follows: the scroll comes to rest at the end ("end" sits above the list's 12 pt bottom padding).
         func scrollView(_ v: UIView) -> UIScrollView? {
             if let s = v as? UIScrollView, s.contentSize.height > 10_000 { return s }
@@ -2012,6 +2008,12 @@ final class AgentboxIdeasTests: XCTestCase {
         }
         XCTAssertEqual(still, 4, "the scroll came to rest")
         XCTAssertLessThan(sv.contentSize.height + sv.adjustedContentInset.bottom - sv.bounds.height - sv.contentOffset.y, 14, "the chat sits at its end")
+        // A reply that streams on keeps the end in view (the simulator showed a gap of about 0 pt after each token).
+        for _ in 0..<5 {
+            withAnimation(.snappy) { c.streamFrame(["type": "chunk", "chunk": ["type": "text-delta", "text": String(repeating: "Token. ", count: 30)]]) }
+            RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+            XCTAssertLessThan(abs(sv.contentSize.height + sv.adjustedContentInset.bottom - sv.bounds.height - sv.contentOffset.y), 14, "a streamed reply keeps the end in view")
+        }
         guard let dir = ProcessInfo.processInfo.environment["SHOT_DIR"], !dir.isEmpty else { return }
         let img = UIGraphicsImageRenderer(bounds: w.bounds).image { _ in _ = w.drawHierarchy(in: w.bounds, afterScreenUpdates: true) }
         try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)

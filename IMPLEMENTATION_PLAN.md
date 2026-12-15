@@ -48,8 +48,15 @@ Simulator proof (iPhone 17 Pro Max, iOS 27.2, `testFollowingChatStaysResponsive`
 - The exact loop inside SwiftUI (private frames). The fix follows the stacks, and the simulator shows the same stack.
 - A tap on a real iPhone after the fix (needs the iPhone install approval).
 
+## Review
+- Round 1 (review-guard subagent, default model: the Sonnet route was not available): no P1, P2 or P3. Two P4 in the test, both fixed:
+  - The watchdog thread could call `fatalError` during a later test: it now returns when the test ended (`done`), also mid-check.
+  - Two detectors measured the same stall: the 20 ms timer and its `@unchecked Sendable` class are gone; the watchdog limit is 5 s.
+- Its open question "a 12 pt jump per streamed token" was checked on the simulator: after each streamed token the gap is about 0 pt (−0.16 to 0.06 pt), so no jump. The test now asserts it for 5 tokens.
+- Its other note (the end check could pass by `.defaultScrollAnchor(.bottom)` alone) stays open as a limit of the test; the hang check is the watchdog.
+
 ## Last checkpoint
-2026-12-15: fix and red-then-green test done. Checks: new test red on old code (hung 10 s), green 4 of 4 on the fix; all iOS tests 142, 2 skipped, 1 red (`testPutShowsNewText`, flaky on base too); `git diff --check` clean. Next: npm test result, commit, review-guard.
+2026-12-15: fix, red-then-green test and review round 1 done. Checks: new test red on old code (hung 10 s), green 6 of 6 on the fix; all iOS tests 142, 2 skipped, 1 red (`testPutShowsNewText` "the keyboard stays open": flaky, 1 of 5 alone red on this branch and 1 of 5 on base 9c8830f6; full base suite 1 red then 0); `npm test` 194/194; `git diff --check` clean. Next: branch push, then Damon decides on the main merge and push.
 
 # Two red steps of the card-stack browser test: 9a and 10 (branch fix/red-browser-test-steps, base main f7e7bcb1, 2026-12-14)
 
