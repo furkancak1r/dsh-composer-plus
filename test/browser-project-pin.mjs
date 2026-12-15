@@ -187,7 +187,7 @@ try {
       await page.evaluate(() => localStorage.setItem('dsh-composer-plus.features', '{"autoUpdate":false,"projectPin":false}'));
       await page.reload(); await ready(page);
       assert.deepEqual((await shown(null)).names, ['acme-web', 'weather-cli', 'docs-site', 'mono-repo'], 'off: dsh order');
-      assert.equal(await page.evaluate(() => [...document.querySelectorAll('[role="tree"] *')].filter((el) => el.style.order !== '' || el.style.display === 'flex').length), 0, 'off: no inline style');
+      assert.equal(await page.evaluate(() => [...document.querySelectorAll('[role="tree"] *')].filter((el) => el.style.order !== '' || el.style.display === 'flex' || el.style.flexDirection !== '' || el.style.marginTop !== '').length), 0, 'off: no inline style');
       await openMenu('weather-cli');
       assert.equal(await page.getByRole('menuitem', { name: /^(Pin|Unpin) project$/ }).count(), 0, 'off: no menu item');
       await page.keyboard.press('Escape');

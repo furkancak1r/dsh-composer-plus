@@ -1,6 +1,6 @@
 # Project pinning in the sidebar (branch feat/sidebar-project-pinning, base main 9c8830f67929dd92dca2f330cec6f89d76860d84, 2026-12-15)
 
-Furkan's request (exact text, typed in the Assistant chat on 2026-12-15): "composer plus a proje sabitleme ekle ait oldukları yerde en üste çıksınlar proje içinde yani çalışma alanları içerisinde". Scope from Damon: branch work, then a merge into LOCAL main only after a clean review. No push. No live copy. No DSH restart. No Tether change. No change to README files or docs/features.json: if the work needs one, stop before the merge and report the exact sentences.
+Furkan's request (exact text, typed in the Assistant chat on 2026-12-15): "composer plus a proje sabitleme ekle ait oldukları yerde en üste çıksınlar proje içinde yani çalışma alanları içerisinde". Scope from Damon: branch work, then a merge into LOCAL main only after a clean review. No push. No live copy. No DSH restart. No Tether change. README files and docs/features.json: the approval under "Known gate" covers the features.json entry and the README limits section (not the FAQ lines: see the last checkpoint).
 
 ## Objective
 A "Pin project" action in the DSH sidebar. A pinned project moves to the top of its own parent (the project list, or its parent project in the Workspace Tree view), not to the global top. Unpin restores the normal order. Pins stay after a page reload and a DSH restart.
@@ -39,12 +39,29 @@ A "Pin project" action in the DSH sidebar. A pinned project moves to the top of 
 - review-guard in a separate subagent until a round has no P0/P1/P2.
 
 ## Known gate
-A new `FEATURES` id needs an entry in `docs/features.json` and the generated README rows (`test/feature-docs.test.mjs`). That file is out of scope here: stop before the merge and report the exact sentences.
+A new `FEATURES` id needs an entry in `docs/features.json` and the generated README rows (`test/feature-docs.test.mjs`). Furkan's approval (exact text, typed on 2026-12-15): "Onaylıyorum: Composer Plus proje sabitleme için docs/features.json girişi ve 13 README'nin sınırlar bölümü yazılsın, ~/Library/Caches/cp-proje-sabitleme/tmp/dsh-pin-0aA2y3 klasörü silinsin; yalnız yerel dal." Done in 205b779c.
 
 ## Last checkpoint
 - 2026-12-15: code, texts (en, zh, 11 locales) and unit test `test/project-pin.test.mjs` done (pass). `test/browser-project-pin.mjs` PASS on dsh 0.3.0-rc.2 (right-click, Shift+F10, reload, Workspace Tree view, restart of the throwaway dsh, rename, delete, unpin, switch off/on). Screenshots: `~/Library/Caches/cp-proje-sabitleme/shots/0.3.0-rc.2-workspace-view.png` and `0.3.0-rc.2-workspace-tree-view.png`.
-- Next: browser test on 0.3.0-rc.1, 0.2.3-alpha.1-4, 0.2.2-rc.3, 0.2.2-rc.5; `SHOT=1` for this feature only (`assets/features/projectPin.webp`, at most 60 kB); `npm test` (expected red: `test/feature-docs.test.mjs`, docs gate); review-guard in a separate subagent until no P0/P1/P2; then stop before the merge and report the docs/features.json and README text.
-- Not verified: pins after a restart of the real desktop app; older dsh versions; `npm test`.
+- (Superseded by the lines below.) Next: browser test on older versions; `SHOT=1`; `npm test`; review-guard.
+- 2026-12-15 16:5x: docs/features.json entry, generated README rows and llms.txt, hand-written limits and FAQ in 13 READMEs, `assets/features/projectPin.webp` (12 kB, SHOT=1 on rc.2; `git status --short assets/features` listed only this file): 205b779c. `test/toggles.test.mjs` counts updated (93 features, 77 on by default, overlay `project-pins`): e03cd674. `npm test` 195/195.
+- Browser test PASS on 0.3.0-rc.2, 0.3.0-rc.1, 0.2.3-alpha.4, alpha.3, alpha.2, 0.2.2-rc.5, 0.2.2-rc.3. 0.2.3-alpha.1: the test dsh does not start (exit 1, `SyntaxError: ... '@deepseek-ai/cordis-plugin-loader' does not provide an export named 'EntryValidationError'`, loader 1.1.0 in that install). This is in the dsh install, before Composer Plus loads: not this feature.
+- Auto review refused the removal of `~/Library/Caches/cp-proje-sabitleme/tmp/dsh-pin-0aA2y3` again (the guard needs the approval in the Assistant chat, or relayed by the task with the exact text). The folder stays. A second kept folder `dsh-pin-OrrEdl` (alpha.1 run) is there too.
+- Review round 1 (review-guard-1, separate subagent, default model) runs on 9c8830f6..HEAD.
+
+## Review round 1 (review-guard-1, on 9c8830f6..e03cd674): P0 0, P1 0, P2 1, P3 3, P4 3
+- P2 open: the 13 hand-written FAQ lines (one per README, after the Copy path question) are outside the approved scope ("sınırlar bölümü"). They stay on the branch until Furkan approves them by name; if he does not, remove them before the merge.
+- P3 fixed: this plan (line 3, superseded lines) and its commit.
+- P3 open: AGENTS.md rule 5 asks for a check on dsh 0.2.0-rc.2 and 0.2.1-rc.2. They are not installed under `~/ai-maintenance/dsh-composer-plus/dsh/`; an install needs the network (npm). Without `contextMenus` (dsh older than 0.2.2) no pin can be made, so the overlay applies no style and shows no mark (unit test: "no contextMenus gives no item"). Not run.
+- P3 fixed: the hand-drawn SVG fallback is gone; with no `IconPinFillRegular` no mark shows (`client.js` ProjectPins).
+- P4 fixed: tr description says "iğne işaretiyle" (one term); browser test switch-off check also looks at `flexDirection` and `marginTop`.
+- P4 accepted with a ponytail note: a section that Recent projects hides still counts in the margin fix (cosmetic 4px gap).
+- Checks after the fixes: `node test/project-pin.test.mjs`, locale, toggles, feature-docs, readme, readme-labels, shots pass; browser test PASS on 0.3.0-rc.2 and 0.2.2-rc.3.
+
+## Not verified
+- Pins after a restart of the real desktop app (only the throwaway web dsh with a fixed port was restarted).
+- dsh 0.2.0-rc.2 and 0.2.1-rc.2 (not installed).
+- The Remote computers window: inferred from the code that it does not keep the pins across DSH starts (new webview partition).
 
 # Two red steps of the card-stack browser test: 9a and 10 (branch fix/red-browser-test-steps, base main f7e7bcb1, 2026-12-14)
 
