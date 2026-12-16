@@ -568,7 +568,7 @@ const chatOf = (nodes) => ({ nodes: new Map(nodes.map((n) => [n.key, n])) });
 
 // dsh loads only the newest history page (Furkan, 2026-12-15: "kaymıyor ... donuyor"): a Damon chat of [quiet] news
 // showed one card, nothing to scroll and no Load earlier. The feed asks dsh for older pages (at most HISTORY_PAGES per
-// page of cards), and Load earlier asks again when every loaded card shows.
+// ask: the first view, a Load earlier click, a trim of dsh's window), and Load earlier asks again when every loaded card shows.
 {
   const replyNodes = (from, to) => { const out = []; for (let n = from; n <= to; n++) out.push(step(n, 0, n * 10, [txt(`**Yanıt ${n}.** Gövde.`)]), tail(n, n * 10)); return out; };
   let nodes = replyNodes(30, 30); const subs = new Set();
@@ -587,21 +587,85 @@ const chatOf = (nodes) => ({ nodes: new Map(nodes.map((n) => [n.key, n])) });
   const seqsOf = (out) => find(out, (n) => n.t === ReplyCard).map((n) => n.p.card.seq);
   const olderOf = (out) => find(out, (n) => n.t === 'button' && n.p['data-reply-older'] !== undefined)[0];
   const pageDone = (more = []) => { nodes = [...more, ...nodes]; snap = { ...snap, loadingOlder: false, historyLoadStatus: 'idle' }; for (const fn of subs) fn(); return render(); };
+  const fresh = (list) => { nodes = list; snap = { hasMore: true, loadingOlder: false, historyLoadStatus: 'idle' }; hooks = []; pending = []; calls = 0; return render(); }; // a new feed
+  // A fake feed element: its first card on screen (seq `seq`) is at `cardTop`; the button stays.
+  let cardTop = 100;
+  const feedOf = (out, seq) => { const el = { scrollTop: 40, scrollHeight: 1500, getBoundingClientRect: () => ({ top: 0 }), querySelector: (q) => (q === '[data-reply-older]' ? {} : null),
+    querySelectorAll: () => [{ isConnected: true, dataset: { reply: String(seq) }, getBoundingClientRect: () => ({ top: cardTop, bottom: cardTop + 50 }) }] };
+    find(out, (n) => n.t === 'section')[0].p.ref.current = el; return el; };
   let out = render();
   assert.deepEqual([seqsOf(out), calls], [[300], 1], 'one reply loaded: the feed asks dsh for an older page');
   assert.ok(olderOf(out), 'Load earlier while dsh has more history');
   for (let n = 1; n < HISTORY_PAGES + 3; n++) out = pageDone(); // pages of [quiet] news only: no new reply
   assert.equal(calls, HISTORY_PAGES, `at most ${HISTORY_PAGES} pages without a new reply`);
   assert.deepEqual([seqsOf(out), olderOf(out)?.p['data-reply-older']], [[300], '1'], 'then Load earlier stays');
-  // A click asks dsh again; its replies come above the card that showed.
+  // A click asks dsh again; nothing moves until its replies come, then they come above the card that showed, which keeps its place.
+  let feed = feedOf(out, 300); cardTop = 100;
   olderOf(out).p.onClick({ currentTarget: olderOf(out), detail: 1 }); out = render();
   assert.equal(calls, HISTORY_PAGES + 1, 'the click asks dsh for the next page');
-  out = pageDone(replyNodes(10, 29)); // a page with 20 older replies
+  assert.equal(feed.scrollTop, 40, 'nothing came yet: the feed does not move');
+  cardTop = 300; out = pageDone(replyNodes(10, 29)); // a page with 20 older replies: the card on screen moved 200 px down
   assert.deepEqual(seqsOf(out), [230, 240, 250, 260, 270, 280, 290, 300], 'the click fills the first page (the newest 8 replies), the older ones above');
+  assert.equal(feed.scrollTop, 240, 'the older cards came above: the card on screen keeps its place');
   assert.equal(calls, HISTORY_PAGES + 1, 'enough replies loaded: no more pages');
-  // dsh trims its window back (dsh 0.3 bufferOlder, a reopened chat): the feed asks again.
-  nodes = replyNodes(30, 30); hooks = []; pending = []; out = pageDone();
-  assert.deepEqual([seqsOf(out), calls], [[300], HISTORY_PAGES + 2], 'a new feed with one reply asks again');
+  // A reopened chat (a new feed) with one reply asks again.
+  out = fresh(replyNodes(30, 30)); assert.deepEqual([seqsOf(out), calls], [[300], 1], 'a new feed with one reply asks again');
+  // One reply every second dsh page: a found reply starts no new ask (review round 1: the limit was per found reply, so a
+  // chat with a reply every few pages loaded much more), and a live reply starts none either.
+  let k = 0; out = fresh(replyNodes(30, 30));
+  for (let n = 0; n < HISTORY_PAGES + 4; n++) out = snap.loadingOlder ? pageDone(++k % 2 === 0 ? replyNodes(30 - k / 2, 30 - k / 2) : []) : render();
+  assert.deepEqual([calls, seqsOf(out)], [HISTORY_PAGES, [250, 260, 270, 280, 290, 300]], `at most ${HISTORY_PAGES} pages per ask, also when replies come`);
+  nodes = [...nodes, ...replyNodes(31, 31)]; for (const fn of subs) fn(); out = render();
+  assert.deepEqual([calls, seqsOf(out).at(-1)], [HISTORY_PAGES, 310], 'a live reply shows and asks dsh for nothing');
+  // A click while a whole page shows and no older card is loaded: dsh's older cards come as one more page (16 cards).
+  out = fresh(replyNodes(23, 30));
+  for (let n = 0; n < HISTORY_PAGES + 2; n++) out = pageDone(); // [quiet] pages only
+  assert.deepEqual([seqsOf(out).length, calls, Boolean(olderOf(out))], [8, HISTORY_PAGES, true], 'a page shows and dsh has more: Load earlier');
+  olderOf(out).p.onClick({ currentTarget: olderOf(out), detail: 1 }); out = render();
+  assert.equal(calls, HISTORY_PAGES + 1, 'the click asks dsh');
+  out = pageDone(replyNodes(3, 22));
+  assert.deepEqual(seqsOf(out), [150, 160, 170, 180, 190, 200, 210, 220, 230, 240, 250, 260, 270, 280, 290, 300], 'one more page shows');
+  // A live reply while dsh loads the cards of a click (review round 2): the click keeps the oldest seq shown, not a count,
+  // so the live reply does not end it, and the older page shows when it comes (not only the card that the reply moved out).
+  out = fresh(replyNodes(23, 30));
+  for (let n = 0; n < HISTORY_PAGES + 2; n++) out = pageDone();
+  olderOf(out).p.onClick({ currentTarget: olderOf(out), detail: 1 }); out = render();
+  nodes = [...nodes, ...replyNodes(31, 31)]; for (const fn of subs) fn(); out = render();
+  assert.deepEqual(seqsOf(out), [240, 250, 260, 270, 280, 290, 300, 310], 'a live reply while dsh loads: the newest page');
+  out = pageDone(replyNodes(3, 22));
+  assert.deepEqual(seqsOf(out), [160, 170, 180, 190, 200, 210, 220, 230, 240, 250, 260, 270, 280, 290, 300, 310], 'then the click shows one more page');
+  // You scroll while dsh loads the cards of a click (review round 2): the card on screen keeps the place where you
+  // scrolled it, not its place at the click.
+  out = fresh(replyNodes(29, 30));
+  for (let n = 0; n < HISTORY_PAGES + 2; n++) out = pageDone();
+  globalThis.ResizeObserver = class { observe() {} disconnect() {} }; // the feed's scroll listener needs it
+  feed = feedOf(out, 290); Object.assign(feed, { clientHeight: 500, addEventListener: (type, fn) => { if (type === 'scroll') feed.onscroll = fn; }, removeEventListener() {} });
+  props.shown = flag(true); render(); props.shown = flag(false); out = render(); // the feed opens again on this element
+  feed.scrollTop = 40; cardTop = 100;
+  olderOf(out).p.onClick({ currentTarget: olderOf(out), detail: 1 }); out = render();
+  feed.scrollTop = 100; cardTop = 40; feed.onscroll(); // you scroll 60 px down while dsh loads
+  cardTop = 240; out = pageDone(replyNodes(21, 28)); // 8 older replies came above: the card on screen moved 200 px down
+  assert.deepEqual([seqsOf(out), feed.scrollTop], [[230, 240, 250, 260, 270, 280, 290, 300], 300], 'the card stays where you scrolled it, not at the click place');
+  delete globalThis.ResizeObserver;
+  // An ask of a click that brings no reply leaves no click place (review round 1): a later load does not move the feed.
+  // Here dsh trims its window in the same feed (dsh 0.3 bufferOlder), which starts a new ask.
+  out = fresh(replyNodes(29, 30));
+  for (let n = 0; n < HISTORY_PAGES + 2; n++) out = pageDone();
+  feed = feedOf(out, 290); cardTop = 100;
+  olderOf(out).p.onClick({ currentTarget: olderOf(out), detail: 1 }); out = render();
+  for (let n = 0; n < HISTORY_PAGES + 2; n++) out = pageDone();
+  assert.deepEqual([calls, seqsOf(out)], [2 * HISTORY_PAGES, [290, 300]], `the click: at most ${HISTORY_PAGES} more pages, no reply came`);
+  feed.scrollTop = 1500; cardTop = 700; // you scrolled to the bottom
+  nodes = replyNodes(30, 30); for (const fn of subs) fn(); out = render();
+  assert.equal(calls, 2 * HISTORY_PAGES + 1, 'dsh trimmed its window in the same feed: a new ask');
+  out = pageDone(replyNodes(27, 29));
+  assert.deepEqual([seqsOf(out), feed.scrollTop], [[270, 280, 290, 300], 1500], 'the older cards come; the feed stays where you scrolled');
+  // dsh sets hasMore while its window still opens, and its loadOlder does nothing until openState is 'open' (dsh 0.3
+  // session.ts prepareOlder): the feed waits for the open window, else its one request is lost (1 card, seen on rc.2).
+  snap = { hasMore: true, loadingOlder: false, historyLoadStatus: 'idle', openState: 'loading' }; nodes = replyNodes(30, 30); hooks = []; pending = []; calls = 0; out = render();
+  assert.deepEqual([seqsOf(out), calls, Boolean(olderOf(out))], [[300], 0, true], 'no request while dsh opens the chat; Load earlier shows');
+  snap = { ...snap, openState: 'open' }; out = render();
+  assert.equal(calls, 1, 'the feed asks when the window is open');
   // No more history, a load error, or a dsh without the session face: no request, no Load earlier (as before).
   for (const s of [{ hasMore: false, loadingOlder: false, historyLoadStatus: 'idle' }, { hasMore: true, loadingOlder: false, historyLoadStatus: 'error' }, undefined]) {
     snap = s; props.historyOf = s === undefined ? undefined : () => session; hooks = []; pending = []; calls = 0; out = render();

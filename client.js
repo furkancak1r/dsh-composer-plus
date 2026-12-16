@@ -5157,7 +5157,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
     const REPLY_FEED_ATTR = 'data-composer-plus-reply-feed';
     const REPLIES_ATTR = 'data-composer-plus-replies'; // on dsh's chat body while the cards cover the chat
     const REPLY_MAX = 40; // ponytail: the feed shows the newest 40 replies (all their cards); older replies are in the chat (Sohbeti göster)
-    const HISTORY_PAGES = 10; // dsh history pages (50 messages, two turns or more each) that the feed asks for per page of cards
+    const HISTORY_PAGES = 10; // dsh history pages (50 messages, two turns or more each) per ask: the first view, a Load earlier click, a trim
     /** Load earlier (Furkan, 2026-11-26: "hepsi birden gözükmesin öncekini yükle olayı burada da geçerli olsun performans
      * açısından"): the feed draws the cards of the newest REPLY_PAGE replies first, and each click on Load earlier (the
      * label and the look of dsh's own button above a chat) adds the next REPLY_PAGE older ones. The same 8 as the first
@@ -5581,28 +5581,38 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       // replies more than it shows, so Load earlier shows them at once. `history`: 'more', 'busy' (dsh loads) or 'none'.
       const session = typeof historyOf === 'function' ? historyOf(sessionId) : undefined;
       const history = React.useSyncExternalStore(React.useCallback((fn) => session?.subscribe?.(fn) ?? (() => {}), [session]), () => {
-        const s = session?.getSnapshot?.(); return s?.loadingOlder === true ? 'busy' : s?.hasMore === true && s.historyLoadStatus !== 'error' ? 'more' : 'none';
+        const s = session?.getSnapshot?.(); if (s?.loadingOlder === true) return 'busy';
+        if (s?.hasMore !== true || s.historyLoadStatus === 'error') return 'none';
+        // dsh sets hasMore before its window is open, and its loadOlder does nothing until then (openState 'open'): 'busy'
+        // while it opens, so the feed asks when the window is open (else the request is lost and the feed shows one card).
+        return s.openState === undefined || s.openState === 'open' ? 'more' : s.openState === 'loading' ? 'busy' : 'none';
       });
       const loaded = new Set(cards.map((c) => c.seq)).size; const showing = new Set(shownCards.map((c) => c.seq)).size;
       const need = Math.min(REPLY_MAX, showing + REPLY_PAGE);
-      // ponytail: at most HISTORY_PAGES dsh pages per page of cards (a chat of only [quiet] news must not load its whole
-      // history); then Load earlier asks again. A dsh load error stops it until the chat opens again.
-      const asked = React.useRef({ need: 0, left: 0, loaded: 0 }); const [ask, setAsk] = React.useState(0);
+      // ponytail: at most HISTORY_PAGES dsh pages per ask (a chat of only [quiet] news must not load its whole history, and
+      // a found reply or a live one starts no new ask); then Load earlier asks again. A new ask also starts when dsh trims its
+      // window (dsh 0.3 bufferOlder) or a new feed opens. A dsh load error stops it until the chat opens again.
+      const asked = React.useRef({ left: HISTORY_PAGES, loaded: 0 }); const [ask, setAsk] = React.useState(0);
+      // A click that asked dsh (`grow`: the oldest seq shown at the click): the older cards show when they come, one page.
+      // By seq, not by count: a live reply during the ask must not end it (review round 2).
+      const grow = React.useRef(null);
+      const kept = React.useRef(null); // { card, top, cut, focus } at a Load earlier click
+      const oldest = cards[0]?.seq ?? Infinity; // cards are in seq order
       React.useEffect(() => {
         const a = asked.current;
-        if (a.need !== need || loaded < a.loaded) Object.assign(a, { need, left: HISTORY_PAGES }); // a new page, or dsh trimmed its window
+        if (loaded < a.loaded) a.left = HISTORY_PAGES; // dsh trimmed its window (or a rollback took replies)
         a.loaded = loaded;
-        if (box === null || history !== 'more' || loaded >= need || a.left <= 0) return;
-        a.left -= 1; Promise.resolve(session?.loadOlder?.()).catch(() => {});
+        if (box === null || history === 'busy' || loaded >= need) return;
+        if (history === 'more' && a.left > 0) { a.left -= 1; Promise.resolve(session?.loadOlder?.()).catch(() => {}); return; }
+        // The ask of a click ended and no older card came: a later change (a live reply, a trim) must not use the click's place.
+        if (grow.current !== null && oldest >= grow.current) { grow.current = null; kept.current = null; }
       }, [box === null, session, history, loaded, need, ask]);
       const fetchOlder = !page.older && history !== 'none' && showing < REPLY_MAX; // Load earlier asks dsh (its cards come later)
-      // A click that asked dsh (`grow`: the replies shown at the click): the older cards show when they come, one page.
-      const grow = React.useRef(null);
       React.useLayoutEffect(() => {
-        if (grow.current === null || (showing <= grow.current && !page.older)) return;
-        if (showing <= grow.current) setFloor(page.next); // a floor holds the page: one more
+        if (grow.current === null || oldest >= grow.current) return;
+        if (page.cut >= grow.current) setFloor(page.next); // a floor holds the page: one more
         grow.current = null;
-      }, [showing, page.older, page.next]);
+      }, [oldest]);
       // The read mark is per card: each part of a split reply is read on its own. Every unread card of the newest
       // REPLY_MAX replies is shown (replyPage), so this count is the same as before Load earlier.
       const unread = shownCards.filter((c) => replyUnread(mark, c));
@@ -5618,19 +5628,23 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
         // Only a scroll up stops the follow: the event of our own scroll to the bottom can come after a card grew (one frame
         // later), when the feed is no longer at its bottom.
         let last = f.scrollTop;
-        const onScroll = () => { const top = f.scrollTop; if (f.scrollHeight - top - f.clientHeight < 4) follow.current = true; else if (top < last - 1) follow.current = false; last = top; };
+        const onScroll = () => {
+          const top = f.scrollTop; if (f.scrollHeight - top - f.clientHeight < 4) follow.current = true; else if (top < last - 1) follow.current = false; last = top;
+          // You scrolled while dsh loads the cards of a click: the card keeps the place where you scrolled it (review round 2).
+          const place = kept.current; if (place?.card?.isConnected) place.top = place.card.getBoundingClientRect().top;
+        };
         const ro = new ResizeObserver(() => { if (follow.current) f.scrollTop = f.scrollHeight; });
         ro.observe(f); const inner = f.querySelector?.(':scope > .cp-rf-in'); if (inner != null) ro.observe(inner);
         f.addEventListener('scroll', onScroll, { passive: true });
         return () => { ro.disconnect(); f.removeEventListener('scroll', onScroll); };
       }, [box === null]);
-      // After a click, the first card on screen keeps its place: the older cards come above it.
-      const kept = React.useRef(null); // { card, top, cut, focus, floor, first } at the click
+      // After a click, the first card on screen keeps its place: the older cards come above it. A click that asks dsh shows
+      // its cards later: the place waits for them (a new first card or floor), not for the next draw.
       const firstKey = shownCards[0]?.key ?? null;
       React.useLayoutEffect(() => {
-        const place = kept.current;
-        if (place === null || (place.floor === floor && place.first === firstKey)) return; // dsh still loads: nothing came above yet
-        kept.current = null; const f = feedRef.current;
+        const place = kept.current; const f = feedRef.current;
+        if (place === null || grow.current !== null) return; // dsh still loads the click's cards (a live reply came first)
+        kept.current = null;
         if (f == null) return;
         if (place.card?.isConnected) { const moved = place.card.getBoundingClientRect().top - place.top; if (Math.abs(moved) > 0.5) f.scrollTop += moved; }
         // A keyboard click and the button is gone (all shown): the focus goes to the newest card that the click added (just
@@ -5641,9 +5655,10 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       const loadEarlier = (ev) => {
         const f = feedRef.current; const top = f?.getBoundingClientRect().top ?? 0;
         const card = [...(f?.querySelectorAll('article.cp-rc') ?? [])].find((el) => el.getBoundingClientRect().bottom > top);
-        kept.current = { card, top: card?.getBoundingClientRect().top ?? 0, cut: page.cut, focus: ev?.detail === 0, floor, first: firstKey }; // detail 0: Enter or Space, not a pointer
+        kept.current = { card, top: card?.getBoundingClientRect().top ?? 0, cut: page.cut, focus: ev?.detail === 0 }; // detail 0: Enter or Space, not a pointer
         follow.current = false; // the cards that come above must not move the feed to its bottom
-        if (page.older) setFloor(page.next); else { grow.current = showing; asked.current.left = HISTORY_PAGES; setAsk((n) => n + 1); }
+        if (page.older) setFloor(page.next); else grow.current = page.cut;
+        asked.current.left = HISTORY_PAGES; setAsk((n) => n + 1); // a new ask: also after a floor click, so the next page is ready
       };
       const lang = locale?.();
       const toggle = (on) => React.createElement('button', { type: 'button', className: `cp-rc-btn${on ? '' : ' cp-rf-pill'}`, 'data-composer-plus-chat-toggle': on ? 'show' : 'hide', onClick: () => shown.set(on) }, t(on ? 'replies.showChat' : 'replies.hideChat'));
