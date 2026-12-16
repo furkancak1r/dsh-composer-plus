@@ -184,6 +184,7 @@ try {
         await row('mono-repo/docs').waitFor(); await pause(300);
         assert.equal(await row('mono-repo').getAttribute('aria-expanded'), 'true', 'the copy click expands the closed group');
         assert.deepEqual((await shown('mono-repo')).names, ['mono-repo/docs', 'mono-repo/web', 'mono-repo/api']);
+        await page.mouse.move(1000, 700); await pause(300);
       }
       await save('workspace-tree-view');
 
