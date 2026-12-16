@@ -1,3 +1,308 @@
+# dsh 0.3.0 maintenance (branch chore/dsh-030-maintenance, base local main f7e7bcb1, v1.41.4, 2026-12-14)
+
+## 2026-12-16: finish the branch (Furkan's approval, token 2026-12-16-cp-dallar-1, not live)
+Approval (exact text, typed by Furkan in the Assistant chat on 2026-12-16): "Onaylıyorum (canlı değil): Composer Plus'ta 7
+yarım dal (Girdi geçmişi bakımı, README, Damon paneli üst çubuk, Tether komut kartı, proje sabitleme, PWD onay koruması,
+Öneriler penceresi) kendi sohbetlerinde bitirilsin: main dala alınsın, çakışmalar elle çözülsün (plan, client.js,
+features.json ve README dil metinleri), testler, ayrı review, ekranı değişenlerde main'den önce ekran görüntüsü bana
+gösterilsin; sonra dal push, CI, main'e alınsın ve push edilsin"
+Scope: merge local main into the branch, tests, a separate review, screenshots before main when the screen changes, branch
+push, CI, merge into main, push main. Not in scope: live copy, release, npm publish, DSH restart, branch or worktree
+removal, Tether code, the untracked .sakana/ in MAIN.
+
+- Expert extra: the branch still fits current main; no dead code; docs/features.json and the README texts agree in all 13
+  languages.
+- Raw sources: `git diff main...HEAD`, the conflict hunks of the merge.
+- Tools: git, the edit tool, `npm test`, headless browser tests, review-guard (separate subagent, damon-reviewer preset).
+- Outside proof: the tests, the CI jobs, the separate review, the screenshots.
+- Start state (14:49): HEAD 56e0d14d, local main 6c8fa3d0 (28076a58 is its ancestor), 72 behind, 6 ahead, tree clean.
+  `git merge-tree --write-tree main HEAD`: a conflict only in IMPLEMENTATION_PLAN.md (client.js, docs/features.json,
+  llms.txt, READMEs and tests merge without a conflict).
+- Merge (step 2): commit bf097af1. The only conflict was IMPLEMENTATION_PLAN.md, resolved by hand as all of main's text
+  plus this branch section (against main: 190 lines added, 0 removed). `build-docs --check` passed. `npm test` on
+  bf097af1: 196/196 (99 s).
+- "Input history" texts checked against the dsh versions that engines.dsh (>=0.2.0-rc.2) allows: dsh-client-ui-conversation
+  keymap.ts `recallHistory` is missing in 0.2.0-rc.2, 0.2.1-rc.2, 0.2.2-rc.3 and 0.2.2-rc.5; it is present in 0.2.3-alpha.1
+  to alpha.4, 0.3.0-rc.1, rc.2 and rc.3 (npm latest/next; checked in the npm pack source only: keymap.ts:258,
+  facade.ts:544). dsh-client-modules has the dsh version in every install and sets `release={version}`, so the
+  `dshAtLeast(..., [0,2,3])` check of NATIVE_FEATURES.inputHistory matches the versions with a native recall.
+- Headless browser tests on the branch code, all PASS: browser-history on 0.3.0-rc.2, rc.1, 0.2.2-rc.5, 0.2.1-rc.2;
+  browser-grant-ttl on rc.2, 0.2.1-rc.2, 0.2.0-rc.2; browser-subagent-running on rc.2.
+- New test options (for before/after pictures only; a default run does not change): browser-history `PLUGIN=<checkout>`
+  and, with HISTORY_SHOTS, `<v>-settings-row.png`; browser-grant-ttl `PLUGIN=<checkout>` and `GRANT_SHOTS=<dir>`
+  (`<v>-approval-560.png`, `-420.png`, written before the fit check).
+- Screenshots (dsh 0.3.0-rc.2) in ~/Library/Caches/chore-dsh-030-maintenance-shots/: `before/` from main's code
+  (`PLUGIN=<MAIN>`; at 560 px "Allow for this chat" is cut at the left edge of the card; the Input history switch is on
+  with no note; both before runs failed their checks, as expected), `after/` from the branch code (the button row wraps,
+  every button stays in the card; the switch is off with the orange native note; plus default-empty, default-filled,
+  switch-on). `tmp/` holds the kept test homes of the two failed before runs (made-up data).
+- review-guard-1 (separate subagent, read only, default model; the damon-reviewer preset was not passed, so not
+  verified): P0 0, P1 0, P2 0, P3 1, P4 3. Fixed: P3 FAQ "How do I get ↑/↓ message history" in 13 READMEs (dsh 0.2.3+
+  recalls messages itself, Input history is off by default there, switch it on in Settings → Composer Plus); P4 the README
+  test-command line in 13 READMEs names `node test/browser-history.mjs <dsh lib/bin.js>` and says that the URL mode checks
+  only the switched-on step; P4 stale client.js line numbers in this plan (now the bf097af1 lines). Decided, no change:
+  the one-line README summary only lists features; the limits and the FAQ say the default.
+- After the fixes: readme-labels, readme (13 files), `build-docs --check`, feature-docs, browser-inventory and
+  `git diff --check` passed; `npm test` 196/196 (107 s).
+- Composer Plus removal guard refused 2 bash commands of this chat: both used a shell variable with `rm` (or mkdir/ls)
+  on a cache path. Rerun with literal paths and no variable. The refused temp file was never created (checked).
+- Not verified: dsh 0.2.2 final and any version between 0.2.2-rc.5 and 0.2.3-alpha.1 (not installed); 0.3.0-rc.3 was
+  checked in source only, not run; the desktop app was not tested; the reviewer preset.
+- review-guard-2 (separate subagent, read only, default model) on the two test options only: P0 0, P1 0, P2 0, P3 1,
+  P4 2. Fixed: P3 a wrong `PLUGIN` now stops at once with its path (`stat(<PLUGIN>/client.js)`; checked: both tests exit 1
+  with ENOENT and the path); P4 the browser-history header says that the Settings picture and PLUGIN work with dsh
+  lib/bin.js paths only; P4 both headers say "one shots folder per checkout" (the names have only the dsh version).
+  After the fixes: browser-history with a valid PLUGIN PASS on 0.3.0-rc.2; `npm test` 196/196 (80 s).
+- Commit 36511bbc: the review fixes and this plan. Screenshots shown to Furkan (step 5).
+- Merge phase (Furkan's approval, exact text, typed in the Assistant chat on 2026-12-16, onay-jetonu 2026-12-16-girdi-1,
+  not live): "Onaylıyorum (canlı değil): Girdi geçmişi bakımı ekran görüntüleri tamam; main ilerlediyse yeniden dala
+  alınsın, çakışmalar elle çözülsün, testler, dal push, CI, main'e alınsın ve push edilsin, main CI okunsun". No live
+  copy; the branch, its worktree and ~/Library/Caches/chore-dsh-030-maintenance-shots stay.
+  - Main moved to 83370a57 (the Tether command card merge). `git merge main` on the branch: merge commit b9cf1c4d. The only
+    conflict was this plan file, resolved by hand with the edit tool (all of main's text, 0 lines removed, plus this
+    section). The Tether Swift files and the string table merged without a conflict.
+  - The branch diff outside this plan is the same before and after the merge (`git patch-id --stable` of
+    `git diff 6c8fa3d0 36511bbc` and `git diff 83370a57 HEAD` without the plan: both a664aaaf). So review-guard-2 (no
+    P0-P2, its P3/P4 fixed) still covers the final diff; no new review round (conflict only in the plan).
+  - Tests on b9cf1c4d: `npm test` 196/196 (63 s); browser-history PASS on 0.3.0-rc.2, rc.1, 0.2.2-rc.5, 0.2.1-rc.2;
+    browser-grant-ttl PASS on rc.2, 0.2.1-rc.2, 0.2.0-rc.2; browser-subagent-running PASS on rc.2; `git diff --check` clean.
+  - This record is the last branch commit. Next: `git push origin chore/dsh-030-maintenance`, `gh run watch`, then in the
+    main checkout `git merge --no-ff chore/dsh-030-maintenance`, `npm test`, `git push origin main`, main CI per job.
+- Last passing test command: `npm test` (196/196). Browser:
+  `TMPDIR=~/Library/Caches/chore-dsh-030-maintenance-shots/tmp PLAYWRIGHT=<Mergen>/node_modules/playwright
+  node test/browser-history.mjs <dsh lib/bin.js> [...]`.
+
+Furkan's approval (2026-12-14, not live): a maintenance branch from local main for dsh 0.3.0-rc.1 and rc.2; both versions
+installed in the maintenance folder; analysis, tests and fixes as local commits. No push, merge, live copy or release.
+Tether code stays the same; a difference goes to tether/FEATURES.md.
+
+## Objective
+Check Composer Plus against dsh 0.3.0-rc.1 and 0.3.0-rc.2 (Damon, 2026-12-14: npm latest = next = rc.2; the running app
+is rc.1). Fix only proven breaks, each with a test that is red before the fix.
+
+## Engines (verified)
+- package.json:126 `"dsh": ">=0.2.0-rc.2"`.
+- DSH checks it in dsh-app-boot/src/plugin-compatibility.ts:51-52 (rc.1 and rc.2):
+  `semver.satisfies(runtimeVersion, range, { includePrerelease: true })`, semver 7.8.6 in both installs.
+- Callers: dsh-app-boot/src/profile.ts:801 (rc.1) and :803 (rc.2) at bundle load (a mismatch throws),
+  compatibility-preflight.ts:105, dsh-plugin-manager/src/operations.ts:373 (install preflight) and :523 (after install),
+  dsh-plugin-manager/src/index.ts:625, 756, 942, 1165, 1356, dsh-plugin-market/src/index.ts:550.
+- With the installed semver: satisfies('0.3.0-rc.1' and '0.3.0-rc.2', '>=0.2.0-rc.2') is false by default and true with
+  includePrerelease. DSH uses includePrerelease, so rc.1 and rc.2 accept the range. The range needs no change.
+- npm itself (npm 11.21.3, npm-install-checks/lib/index.js:5-14) checks only engines.node and engines.npm, not engines.dsh.
+
+## Touchpoints (verified; the same result on 0.2.3-alpha.4, rc.1 and rc.2)
+- All 13 dsh.client.inject packages exist. All 17 slot names, QUOTE_SURFACE (client.js:260), SUBAGENT_SLOT (client.js:681)
+  and conversation.chat.aside exist in dsh-cordis-client-runner/src/client/slot-catalog.ts.
+- 81 dsh `data-*` selectors: the same 26 are missing in all three versions (plugin-owned names). 28 `class*=` names: all
+  found. 6 `--dsh-*` variables: missing in all three. Host: 20 event names, get() services and the sessionController and
+  sessionQuery methods: no newly missing name.
+- Removed dsh locale keys count.running.* (client.js:707) and count.total.* (client.js:683) belong to subagentRunning, which
+  is native-off on dsh 0.2.3+ (client.js:13818, NATIVE_FEATURES.subagentRunning; line on bf097af1).
+- UI strings (`bin/locale-inventory.mjs --diff`): 7 new namespaces, 419 new keys (rc.2 adds 3 to rc.1), 22 changed English
+  texts. LOCALE_IDS stays ['zh','en'] (dsh-client-locale/src/locale-settings.ts).
+
+## rc.1 and rc.2 API changes against the plugin (verified)
+- Fork (rc.1 notes:284): dsh-api-session-controller/src/commands.ts:230 `fork(request)` and types.ts:253 are the same in
+  all three versions (the diff has only lint comments and the subagent check at :502). index.js:3093 and :5188 call
+  `sessionController.fork({ sessionId, atSeq })`: no change. The note is about `source.data.fork` (commands.ts:303).
+- Tools (notes:297): dsh-tools/src/index.ts:168 register and :273 restrict keep their signatures. rc.1 renames environment
+  to host (setEnvironments → setHosts, contracts.ts); index.js uses none of these names (grep).
+- working_directory (notes:307): only a name in QUIET_TOOLS (index.js:4327). No cwd tool argument in index.js.
+- list_agents (notes:302): index.js names it only in prompt texts and tool lists; no code reads its result.
+- Session.create (notes:282): index.js uses sessionController.create (1674, 4969, 7453, 12815, 12982); commands.ts:119 has
+  no @deprecated mark in rc.2.
+- agents config (notes:281): the plugin has none. cordis.patch.yml sets only session-query-sqlite path, openAt and
+  journalMode (dsh-session-query-sqlite/src/index.ts:98-124, the same in all three versions).
+- rc.1 → rc.2 code diffs of dsh-app-boot, dsh-client-ui-plugin-manager, dsh-agent-loop, dsh-tools and dsh-shell: none
+  touches a plugin touchpoint (dsh-tools and dsh-shell: comments only).
+- Native overlap, Input history (notes:191): rc.1 and rc.2 recall prompts on ↑/↓
+  (dsh-client-ui-conversation/src/client/input/editor/keymap.ts:253-261, input/facade.ts:544). Composer Plus inputHistory
+  (client.js:128-179) listens in capture on `[data-composer-seat]` (:175) and calls preventDefault and stopPropagation
+  (:165-166) when it takes the key, so dsh's editor does not get that key press.
+  Decided (Furkan, 2026-12-15, token 2026-12-15-stok-bakim-1): ↑ uses dsh's own recall; Input history is off by default
+  on dsh 0.2.3+ (NATIVE_FEATURES entry, see "2026-12-15 changes").
+
+## 2026-12-15 changes (Furkan's approval, token 2026-12-15-stok-bakim-1, not live, local commit only)
+- client.js NATIVE_FEATURES `inputHistory` (reason 'native', boot manifest version >= 0.2.3). Reuses `settings.nativeNote`
+  (no new strings). A stored choice wins; the new default writes no stored choice, so no saved value changes.
+- client.js APPROVAL_FIT_CSS: `flex-shrink: 1; min-width: 0;` on the wrap rule. Cause (proven): dsh 0.3.0 ApprovalCard
+  puts Reject and Allow in `.actions` (`flex-shrink: 0; margin-left: auto`); at 560 px "Allow for this chat" left the card.
+- Tests: test/toggles.test.mjs (Input history default per version; red before, green after), test/header-fit.test.mjs
+  (red before, green after), test/browser-history.mjs (self-contained, one handler per ↑/↓, HISTORY_SHOTS for pictures),
+  test/browser-subagent-running.mjs (dsh 0.3.0 rows with status "running" instead of "2 in progress"),
+  test/browser-inventory.test.mjs (browser-history reason).
+- Not changed (stopped, needs an approval that names it): docs/features.json inputHistory `how` and `llms` should say
+  "off by default on dsh 0.2.3+"; README limits. No Tether file touched (tether/FEATURES.md inputHistory row stays "no").
+
+## Tests
+- `npm test`: 194/194 (80 s). The unit tests mock dsh.
+- Browser suite on rc.2, one file at a time: 60 PASS, 31 FAIL of 91. Skipped: history, readme-anchors, canvas-mockup,
+  panel-shots, corvid-memory, inventory.test (reasons above), language, remote-copy, whats-new (autoUpdate on: network).
+- The 31 rc.2 failures again on 0.2.3-alpha.4:
+
+  | Test | rc.2 | alpha.4 | Reading |
+  |---|---|---|---|
+  | assistant-* (12), card-stack, computer-loading, dismiss-task, idle-cpu, load-older, panel-cap, perf, quote-menu-speed, reply-pages, settings-shots, six-features, status-refresh, suggestions, task-board | FAIL | FAIL | pre-existing |
+  | t3code-ideas | FAIL (assertion) | FAIL (timing 6.69 ms > 5 ms) | pre-existing; other reason on rc.2 |
+  | grant-ttl, harness-ideas, header-fit, subagent-running | FAIL | PASS | candidate rc.2 effect, open |
+
+- 2026-12-15: the rc.1 suite and the smoke test ran; see "2026-12-15 test results". The last row of the table is closed
+  there (grant-ttl: fixed; subagent-running: test updated; harness-ideas and header-fit: PASS again on rc.2).
+  task-board is FAIL in the rc.2 row above but PASS on rc.1 (2026-12-15); not rerun on rc.2.
+- Kept test homes in $TMPDIR (the tests keep a failed home): dsh-hfit-5nA3tZ, dsh-sar-kAHJik, dsh-harness-ideas-QvKDf0,
+  dsh-task-board-rcXjtH and the alpha.4 ones the run printed (dsh-assistant-card-8Jvdeb and others).
+
+## Not verified
+- harness-ideas on rc.2: one FAIL (2026-12-14, step 5 "Protected files true (now false, enabled)") and one PASS
+  (2026-12-15). Flaky is an inference; the cause of the FAIL is not known.
+- Which of the kept homes dsh-grant-ttl-IZkSYZ and dsh-grant-ttl-ZKaRlK is rc.1 and which is rc.2.
+- The reason of the rc.2 t3code-ideas failure.
+- The 419 new dsh strings show in English: an inference from the README note, not a break.
+- Other client.js key names that match removed dsh keys (for example forgePanel changes.title, client.js:10751) are the
+  plugin's own keys.
+- whatsNew.load() makes no network call in the tests that were run.
+
+## Open steps
+1. (done) docs/features.json inputHistory text and README limits: commit 4c6ac471 (token 2026-12-15-cp-bakim-belge-2).
+   See "Docs phase result" below.
+2. (done) review-guard-2; commit with a file list.
+3. Pre-existing smoke failure at capture-screenshots.mjs:179 (also alpha.4): a separate task.
+4. Keep ~/Library/Caches/cp-dsh-030-maint (screenshots) until Damon shows them to Furkan.
+5. (FAQ part done on 2026-12-16, review-guard-1 P3 of the branch finish) The FAQ "How do I get ↑/↓ message history" in
+   the 13 READMEs now says that dsh 0.2.3+ recalls messages itself and that Input history is off by default there.
+   Still open, not in scope: es/fr "Ajustes"/"Paramètres" in the subagentRunning and projectPicker rows are not the app
+   labels (Configuración, Réglages).
+
+## 2026-12-15 test results
+- browser-history (new form): PASS on 0.3.0-rc.1, rc.2, 0.2.3-alpha.4 (default ↑/↓ by dsh only), 0.2.2-rc.5 and 0.2.1-rc.2
+  (default ↑/↓ by Composer Plus only); switched on: Composer Plus only, on all five. Page version = package version.
+- grant-ttl: PASS on rc.1, rc.2, alpha.4 after the CSS fix (FAIL before on rc.1 and rc.2).
+- subagent-running: PASS on rc.1, rc.2, alpha.4 after the test update.
+- harness-ideas on rc.2: PASS (the earlier rc.2 FAIL did not come back). header-fit: PASS on rc.1 and rc.2.
+- rc.1 suite, one file at a time (skipped: history, readme-anchors, canvas-mockup, panel-shots, corvid-memory, language,
+  remote-copy, whats-new, grant-ttl/header-fit/harness-ideas/subagent-running run separately): every FAIL is in the rc.2
+  pre-existing list (assistant-* except answers/morning/pinned/stay, card-stack, computer-loading, dismiss-task, idle-cpu,
+  load-older, panel-cap, perf, quote-menu-speed, reply-pages, settings-shots, six-features, status-refresh, t3code-ideas).
+  assistant-renew and suggestions hung (about 20 min each) and were stopped by job id; both are FAIL on rc.2 and alpha.4.
+  No rc.1-only failure.
+- Smoke `ONLY=__none__ node scripts/capture-screenshots.mjs`: FAIL at :179 (Changes panel row `src/auth.ts` not found) on
+  rc.1, rc.2 and alpha.4, so pre-existing. `git status --short` after it: only our own files.
+- `npm test`: 194/194 (61 s).
+
+## 2026-12-15 review (review-guard-2, separate subagent, default model): P0 0, P1 0, P2 0, P3 3, P4 3
+- P3-1 docs (features.json inputHistory `how`/`llms`, README, llms.txt): not changed, needs an approval that names it.
+- P3-2 CSS on older dsh: grant-ttl PASS on 0.2.1-rc.2 and 0.2.0-rc.2 (2026-12-15).
+- P3-3 browser-history URL mode: stores `autoUpdate: false` too. Fixed.
+- P4-1 setup writes the switches once per tab (sessionStorage mark), only in the top window. Fixed.
+- P4-2 press() asserts one key event on the document per press. Fixed.
+- P4-3 plan text: fixed (decision and results recorded above).
+- After the fixes: browser-history PASS on rc.1, rc.2 and 0.2.2-rc.5. The first review-guard ended with a transport error
+  and gave no result.
+
+## Last checkpoint
+2026-12-15 13:45: the two fixes, the tests and all runs above done; review-guard-2 running; then commit (done: e8622cb2).
+
+## Docs phase checkpoint (2026-12-15, token 2026-12-15-cp-bakim-belge-1; the chat stopped at about 190 tool calls)
+Furkan's approval (not live, local commit only): the Input history row of docs/features.json and the limits section of
+the 13 READMEs say that Input history is off by default on newer dsh; tests and a separate review.
+- Done: branch check (chore/dsh-030-maintenance, HEAD e8622cb2, tree clean). No docs file changed yet.
+- Open steps, in order:
+  1. docs/features.json, only the `inputHistory` entry (line ~191): `how` in 13 languages and `llms` say "off by default
+     on dsh 0.2.3 and later; Settings says so; switch it on to use it". Copy the style of subagentRunning (~371) and
+     projectPicker (~591). Change no other entry.
+  2. `npm run build:readme` (the repo's own generator; it rewrites the README tables and llms.txt). Write no script.
+  3. Limits section by hand in README.md and README.{zh,tr,es,pt-BR,fr,de,ru,ja,ko,id,vi,hi}.md. Find it with a grep
+     for the subagentRunning or projectPicker limit text. Bold names only from the language pack (`feature.inputHistory`).
+  4. `npm test` in the terminal; then review-guard (separate subagent, default model) until a round has no P1/P2; fix
+     P3/P4; `npm test` again.
+  5. Commit with an explicit list: docs/features.json, the changed READMEs, and llms.txt.
+- Decided (Furkan's typed approval, 2026-12-15, not live, local commit only): the docs commit also takes the generated
+  llms.txt ("Girdi geçmişi belge commit'ine üretilen llms.txt dosyası da eklensin"). Reason: without it, `npm test`
+  (`build:readme --check`) fails at that commit.
+- Open question for Furkan (not a change): tether/FEATURES.md inputHistory row ("no", ↑/↓ keys) probably needs no
+  change. Not verified.
+- Out of scope: merge, push, live copy, dsh restart, .sakana/, Tether files, network commands.
+
+## Docs phase result (2026-12-15, token 2026-12-15-cp-bakim-belge-2): commit 4c6ac471
+- Source checked first: client.js NATIVE_FEATURES.inputHistory (:13821 on bf097af1), dshAtLeast [0,2,3] (prerelease
+  counts), isOn (:13831, stored choice wins), Settings note settings.nativeNote (:14256); dsh recallHistory: 0.2.2-rc.5 none,
+  0.2.3-alpha.1, alpha.4, 0.3.0-rc.1, rc.2 yes (keymap.ts:253-261, facade.ts:544).
+- Changed: docs/features.json (inputHistory `how` x13, `llms`), README tables and llms.txt by `npm run build:readme`
+  (it wrote only the 13 READMEs and llms.txt), one limits bullet per README by hand (before "Fit question card").
+- Expert check (expert-settings-check, read only): no blocking difference. settings.nativeNote says "turned its own
+  version off" (not "off by default", no word on the keys) and also shows after the user switches it on; it is shared
+  with questionFit and projectPicker. tether/FEATURES.md:44 inputHistory "no": no difference. Not edited.
+- review-guard-docs-1 (separate subagent, default model): P0 0, P1 0, P2 0, P3 1, P4 5. Fixed: fr "prend" → "gère",
+  en "prompts" → "messages", ja "使います" → "処理します", es/fr Settings word in the inputHistory row. Not fixed (out
+  of scope): FAQ and the two other rows (open step 5); one-line summary and shortcut row need no change.
+- `npm test` 194/194 before and after the fixes; build-docs --check, readme, readme-labels, feature-docs pass.
+
+## Last passing test command
+`npm test` (194/194, on 4c6ac471). Browser: `TMPDIR=~/Library/Caches/cp-dsh-030-maint/tmp PLAYWRIGHT=<Mergen>/node_modules/playwright
+MOBILE_PORT=19490 MOBILE_ADMIN_PORT=19491 node test/browser-history.mjs <bin.js> [...]`.
+
+---
+
+# Tether command card (branch feat/tether-command-card, base local main 3fb2946d, 2026-12-16)
+
+Finish phase (Furkan's approval, exact text, typed in the Assistant chat on 2026-12-16, onay-jetonu 2026-12-16-cp-dallar-1, not live): "Onaylıyorum (canlı değil): Composer Plus'ta 7 yarım dal (Girdi geçmişi bakımı, README, Damon paneli üst çubuk, Tether komut kartı, proje sabitleme, PWD onay koruması, Öneriler penceresi) kendi sohbetlerinde bitirilsin: main dala alınsın, çakışmalar elle çözülsün (plan, client.js, features.json ve README dil metinleri), testler, ayrı review, ekranı değişenlerde main'den önce ekran görüntüsü bana gösterilsin; sonra dal push, CI, main'e alınsın ve push edilsin". Damon's order: merge main, finish the open steps, tests, a separate review-guard, before (main) and after simulator screenshots, commit the plan, report and stop. Branch push, CI, the main merge and the main push only after Damon relays Furkan's go. No live copy, release, npm publish, DSH restart, branch or worktree removal, no iPhone install. Never touch the untracked `.sakana/` in the main checkout.
+
+## Finish phase: frame (2026-12-16)
+- Expert extra: the branch still fits current main (main 6c8fa3d0 brought the Tether reminder change into the same Swift files and the string table); no dead code; `docs/features.json` and the README texts match in all 13 languages (this branch changes neither; `npm test` runs the `build:readme --check`).
+- Raw sources: `git diff main...HEAD`, the conflict hunks of the merge.
+- Tools: git, the edit tool, `npm test`, the repo's iOS suite (`xcodebuild test`, scheme DSHMobile, iPhone 17 Pro simulator), a review-guard subagent.
+- Outside proof: test results, branch and main CI jobs, a separate review, simulator screenshots before (main) and after in `~/Library/Caches/feat-tether-command-card-shots`.
+
+Furkan's approval (exact text, Assistant chat 2026-12-16, token 2026-12-16-hiz-1) covers this branch: tests, separate review, local commit only; no merge, no push, no deploy. Scope: `tether/ios` and `tether/FEATURES.md` only. Do not touch `.sakana/`.
+
+## Objective and acceptance (Furkan's example image, 2026-12-16)
+- Folded tool rows: terminal icon, title, chevron down (today: status icon may be spinner/check/cross; fold header lives in `StepsView`).
+- Open step: one dark rounded card with a thin line on its left (today: args plain text + output in a light tertiary box).
+- `Kabuk` header with a copy button; the command in monospace prefixed with `$ `.
+- Divider, then `Çıktı` with expand and copy buttons; the output in monospace.
+- `Çalıştırılıyor` at the bottom right while the command runs.
+- Deeper: long output folds (tap to expand), dark and light mode, Dynamic Type, VoiceOver labels on the copy buttons.
+
+## Cause (evidence)
+- `Line` (.tool) holds `args` (compact JSON, 4000 chars) and `output`; the row shows `toolSummary` text.
+- `LineView` case `.tool` (UI.swift ~1964): open shows args as plain caption text and output in a tertiary-system box with a copy button; no `Kabuk`/`Çıktı` headers, no divider, no running label.
+- `StepsView` already draws the left thin line for the open step group; the open tool card needs its own.
+- Strings: `Output` (tr `Çıktı`) and `Copy output` exist; `Shell`, `Copy command`, `Expand output`, `Collapse output`, `Running…` do not (checked 2026-12-16). `Running` (tr `Çalışıyor`) exists.
+- Plain tools (`read`, `grep`, ...): keep the current light open layout; the card is for command tools (`stepKind == "commands"`).
+
+## Fix
+- In `LineView` `.tool`: only a command tool (`stepKind == "commands"`) changes: its folded row shows the terminal icon (`xmark.circle` when failed), the title and a chevron down; its open row draws the card. Other tools keep the old layout.
+- Pure helpers in Core.swift (unit tested in `testCommandCardData`): `commandText(_:)` takes the command from the args JSON (keys `command`/`cmd`, nil otherwise); `foldedOutput(_:)` folds the output to `commandOutputFoldLines` (12) lines and says whether it is `foldable` (any line break counts, also CRLF).
+- Card: `Kabuk` + copy (copies the command), `$ ` + command (monospace, wraps; args without a command, such as `terminal_*` tools or args cut before parsing, show as raw text without `$ ` and without the copy button), `Divider()`, `Çıktı` + expand/collapse (when foldable) + copy (copies the output), output monospace (12 lines until expanded), `Çalıştırılıyor` bottom right while the call runs in the turn in flight (`callRuns`). Background: `Color(.secondarySystemFill)` (dark in dark mode, light gray in light mode); rounded 14; a thin left line in the card's padding, clear of the text.
+- New strings in Localizable.xcstrings: `Shell` (tr `Kabuk`), `Copy command` (tr `Komutu kopyala`), `Expand output` (tr `Çıktıyı genişlet`), `Collapse output` (tr `Çıktıyı daralt`), `Running…` (tr `Çalıştırılıyor`).
+- `tether/FEATURES.md`: no FEATURES id changes (no new Composer Plus feature); the command card is a Tether rendering change. Check whether a row mentions it; if none does, add nothing and say so in the report.
+
+## Checks
+- New XCTest cases for the pure helpers; full iOS test run on iPhone 17 Pro iOS 26.5 (UDID A5766181-4A27-457E-81C2-DFDE4A0F018F; busy device: rerun later).
+- `npm test` in the repo root (tether strings test covers the new keys).
+- Screenshot test `testCommandCardScreenshots` (`TEST_RUNNER_SHOT_DIR=<dir>`): folded row, open card dark and light, running card, in Turkish. Before (main) and after sets in `~/Library/Caches/feat-tether-command-card-shots/{before-main,after}/` (kept for Furkan).
+
+## Last checkpoint
+- 2026-12-16: example image read; current views read (LineView .tool, StepsView, Line, stepKind, toolSummary); string keys checked. No code change yet.
+- 2026-12-16 (later): card implemented; `npm test` 195/195 (one earlier run 193/195, `unread.test.mjs` flaky, green alone and on rerun); full iOS suite passed; new `testCommandCardData` passed. Review round 1 (review-guard-2 subagent; the first subagent died on a provider 401): P1 1, P2 3, P3 3. Fixed: P1 (expand/collapse button stays via `foldable`), P2 test renders (startsOpen + window render + transcript), P3 empty card guard, P3 44pt buttons. Committed as a7c94ffe. The scheme env change of that session is not in the worktree (`git status` clean at the start of the finish phase).
+- 2026-12-16, finish phase:
+  - Step 1: branch `feat/tether-command-card`, `git status --porcelain` empty; 19 behind, 1 ahead of local main 6c8fa3d0 (main moved from 28076a58 since 14:15).
+  - Step 2: `git merge main`: one conflict, this plan file; resolved by hand (all of main's text, 0 lines removed, plus this section on top). Swift files and the string table merged without conflicts. Merge commit f4ea33f4.
+  - Tests after the merge: `npm test` 196/196; iOS suite 146 tests, 3 skipped (the SHOT_DIR screenshot tests), 0 failures.
+  - Review round 2 (review-guard-r2, separate subagent, default model, `git diff main...HEAD`): P0 0, P1 0, P2 0, P3 4, P4 5. It confirmed that the merge lost nothing (main's Tether reminder change intact). All fixed: P3 left line over the first glyph (now in the card's padding); P3 raw args shown as a `$ ` command for args without `command`/`cmd` (now raw text without `$ ` and without Copy command); P3 CRLF output never folded (`whereSeparator: \.isNewline`, CRLF test); P3 failed command row by color only (`xmark.circle`); P4 `startsOpen` comment; P4 one `callRuns` for the spinner, the card guard and Running…; P4 `foldedOutput` without `maxLines`; P4 `Divider()`; P4 this plan's stale helper names. By the rule (no P0-P2) no new round.
+  - Tests after the fixes: `npm test` 196/196 (84 s); iOS `cd tether/ios && xcodebuild test -project DSHMobile.xcodeproj -scheme DSHMobile -destination 'platform=iOS Simulator,id=A5766181-4A27-457E-81C2-DFDE4A0F018F' CODE_SIGNING_ALLOWED=NO`: 146 tests, 3 skipped, 0 failures; `git diff --check` clean.
+  - Screenshots (same test, same made-up data): before = main's code in a temporary copy under the ignored `tether/build/` (only the same `startsOpen` hook and test added; deleted after the run); after = the final code. `komut-karti-{katli,acik-koyu,acik-acik,calisan}.png` in each folder.
+  - `tether/FEATURES.md`: no row changes (no new `FEATURES` id; a Tether rendering change only).
+  - Not verified: Dynamic Type at accessibility sizes and VoiceOver on a running app (only static labels and the render test); the look on a real iPhone (no install, by the task limits).
+  - Open (after Damon relays Furkan's go): branch push (no force), `gh run watch`, main merge (`--no-ff`), `npm test` on main, `git push origin main`, main CI per job. If main moves before the merge: repeat the merge, the tests and the branch push.
+- 2026-12-16, merge phase (Furkan's approval, exact text, typed in the Assistant chat on 2026-12-16, onay-jetonu 2026-12-16-tether-kart-1, not live): "Onaylıyorum (canlı değil): Tether komut kartı ekran görüntüleri tamam; main ilerlediyse yeniden dala alınsın, çakışmalar elle çözülsün, testler, dal push, CI, main'e alınsın ve push edilsin, main CI okunsun; eski Damon paneli sohbetleri, eski Tether komut kartı sohbeti ve Cloudflare Tunnel hazırlığı sohbeti arşivlensin". Damon archives the chats himself (not this chat). No live copy of Composer Plus or Tether; the branch, its worktree and the screenshot folder stay.
+  - Main before the merge: 6c8fa3d0 (local main = origin/main); unchanged since step 2, so no new merge into the branch. Branch 3 ahead, 0 behind.
+  - Tests on the branch head 0f162ae3: `npm test` 196/196 (88 s); iOS suite 146 tests, 3 skipped (SHOT_DIR screenshot tests), 0 failures.
+  - This record is the last branch commit. Next: `git push origin feat/tether-command-card`, `gh run watch` (workflow `test.yml` runs on push), then in the main checkout `git merge --no-ff feat/tether-command-card`, `npm test`, `git push origin main`, main CI per job.
+
+---
+
 # Flaky browser test "New Damon chat" (branch fix/flaky-damon-chat-renew-test, base main 1a347ef8, 2026-12-16)
 
 Task (Damon, Furkan's approval, exact text, typed in the Assistant chat on 2026-12-16, token 2026-12-16-surdur-2): "Onaylıyorum (canlı değil): ... Composer Plus'ta ara sıra kırmızı Yeni Damon sohbeti testi yeni dalda düzeltilsin; üçü testler, ayrı review, yalnız yerel commit; ...". Scope: tests, a separate review, local commit only. No live copy, no release, no DSH restart. No Tether change.
