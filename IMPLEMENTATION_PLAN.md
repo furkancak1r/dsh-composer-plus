@@ -66,7 +66,12 @@ A new `FEATURES` id needs an entry in `docs/features.json` and the generated REA
 - P4 fixed: the switch-off style check also covers the `role="tree"` element itself.
 - P4 fixed: stale plan lines (SVG fallback, round 1 "runs").
 - Checks after the fixes: unit test pass; browser test PASS on 0.3.0-rc.2, 0.3.0-rc.1, 0.2.2-rc.3; the two view screenshots taken again (`~/Library/Caches/cp-proje-sabitleme/shots/0.3.0-rc.2-*.png`, 18:21).
-- Open before the merge into local main: Furkan's approval for the 13 FAQ lines (round 1 P2), or their removal. Local main moved to dfe1bb9c since the base 9c8830f6.
+- (Done) Open before the merge into local main: Furkan's approval for the 13 FAQ lines (round 1 P2), or their removal.
+
+## Last checkpoint (2026-12-16, before the merge into local main)
+- Furkan's approval (exact text, typed by Furkan in the Assistant chat on 2026-12-16, relayed by Damon): "SSS satırı README'lerde yer alsın, dal yerel main'e alınsın". The 13 FAQ lines stay; round 1 P2 is closed.
+- Review round 2 was clean (no P0/P1/P2); its P3/P4 are fixed in 9555ead9. `npm test` 195/195 after the fixes.
+- Next: merge local main (now 4abc1cb0) into the branch, `npm test`, browser test on 0.3.0-rc.2 with the two screenshots, then `git merge --ff-only feat/sidebar-project-pinning` in the main checkout. No push, no live copy, no DSH restart.
 - dsh 0.2.0-rc.2 and 0.2.1-rc.2 (not installed).
 - The Remote computers window: inferred from the code that it does not keep the pins across DSH starts (new webview partition).
 
