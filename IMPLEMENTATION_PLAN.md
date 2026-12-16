@@ -11899,3 +11899,13 @@ Scope cut: only items 1-4 and the clone mechanics are implemented. Items 5 (righ
 - Review round 1 (review-guard-pin, separate subagent): P2 x3, P3 x2, P4 x2. Fixed: collapsed-group copy click (the copy remembers its group id; the click expands the group), copy rebuilt at each apply (in-place title/icon/selection changes show), copy click covered in the browser test, `workspacesOf` read at each apply (no permanent undefined), one-pass section walk, focusable elements out of the Tab order in copies, duplicate gap comment removed. Rerun after the fixes: `npm test` 195/195, unit test pass. A second review round for the fixes is not started (the merge rule allows it after Furkan's go; the fixes stay on the branch).
 - Next: Furkan looks at the before shots; after his go, take the after shots (needs his approval for the Playwright run or the mcp__playwright path), run the browser test with step 5b, then merge into local main per the task steps. No push, no live copy.
 
+## Finish the branch (seven-branch approval, 2026-12-16)
+
+Furkan's approval (exact text, typed by Furkan in the Assistant chat on 2026-12-16, relayed by Damon): "Onaylıyorum (canlı değil): Composer Plus'ta 7 yarım dal (Girdi geçmişi bakımı, README, Damon paneli üst çubuk, Tether komut kartı, proje sabitleme, PWD onay koruması, Öneriler penceresi) kendi sohbetlerinde bitirilsin: main dala alınsın, çakışmalar elle çözülsün (plan, client.js, features.json ve README dil metinleri), testler, ayrı review, ekranı değişenlerde main'den önce ekran görüntüsü bana gösterilsin; sonra dal push, CI, main'e alınsın ve push edilsin". Token: 2026-12-16-cp-dallar-1. Not live: no live copy, no release, no npm publish, no DSH restart, no branch or worktree removal, no Tether code.
+
+- Expert extra: the branch still fits the current main (no lost main change in client.js after the merge), no dead code from the merge, and the `projectPin` texts in `docs/features.json`, the 13 READMEs (generated rows, limits, FAQ) and `llms.txt` say the same thing in all 13 languages.
+- Raw sources: `git diff main...HEAD`, the conflict hunks of `git merge main`.
+- Tools: git, the edit tool, `npm test`, the headless browser test `test/browser-project-pin.mjs`, review-guard (separate subagent, agent preset damon-reviewer).
+- Outside proof: `npm test`, the branch CI jobs, the separate review rounds, before (main) and after screenshots in `~/Library/Caches/fix-pinned-projects-on-top-shots`.
+- Main at the start of this chat: 6c8fa3d0 (the task named 28076a58 at 14:15; 28076a58 is an ancestor of 6c8fa3d0). `git merge-tree` shows one conflict: `client.js`.
+
