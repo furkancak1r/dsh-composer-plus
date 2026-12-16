@@ -12274,7 +12274,20 @@ Fixes:
 Test rows: 7 refused shell rows, 1 browser row, 1 pass row (`git grep -n2`), 3 removal rows. Checks: the seven affected test files exit 0, `npm test` 196/196, `git diff --check` clean.
 Not changed (the reviewer's "close to the listed limits"): extglob `@(n)` and zsh `(n|q)` glob names; the real name of dsh's terminal input tool (not verified).
 
+Round 3 fixes: commit 020c622b.
+
+## Review round 4 (review-guard-4, separate subagent, on main...020c622b): P0 0, P1 0, P2 3, P3 2, P4 0 (not clean: three P2). NOT FIXED YET
+Findings and the fix to make (decided, not yet in the code):
+1. P2, `globNames`: the class regex ends a class at the first "]", so `[[:alpha:]x]`, `[x[:alpha:]y]`, `[[=n=]x]`, `[[.n.]x]`, `[[:lower:][:digit:]_]`, `[n]x]` and a full-width "］" (NFKC turns it into "]", bash keeps it as a class member) pass; the reviewer saw bash 3.2 expand `[[:alpha:]x]` and `[p］x]` to a real file. Fix: in the last path part, replace everything from the first "[" to the last "]" with `*`, on the raw word, then NFKC; remove the class regex. Correct the round 3 text above ("each class up to the word's last ]") in the same commit.
+2. P2, `HOLD_CLAUSE` (round 3) misses long holds where the stop word and the removal word are in other clauses ("Bekle, hiçbir şeyi silmeden önce bana sor, …", "Hold on. Nothing gets deleted until …"): a regression against round 2 and main. Fix: back to the round 2 rule (a stop word and `REMOVAL_WORD` anywhere in a message that names no kind revoke both kinds), delete `HOLD_CLAUSE`, change the test row "Sorun yok, eski yorumları silebilirsin" to a revoke (an accepted false revoke: over-deny), add rows for the two missed holds.
+3. P2, `shellNames` trusts `shellCommands`: a nested backtick (``cat `cat \`cp … <file>\`` ``) and `(( cat<<true ))` with a `cp` line after it read as read-only (the parser misreads them). Fix: the read-only pass only for a text without a backtick, `<<`, `((` or `$[`, and `shellCommands(text, pwsh, 0, false, seen)` with `seen.odd` refusing; name the parser limit in the comment above `NOTIFY_FILE`; add the two rows.
+4. P3, APFS folds "ß" and "ẞ" to "ss" (the reviewer checked every code point U+0080 to U+2FFFF: only these two are not covered): after NFKC, `.replace(/[ßẞ]/gu, 'ss')` in `notifyForms` and `globNames`; one test row.
+5. P3, `\u{000006e}` (leading zeros): decoder pattern ``[`\\][uUx]\{0*([0-9a-fA-F]{1,6})\}``; name Perl `\x{…}`, `\o{…}`, `\N{…}` and Python `\N{…}` in the encoded-command limit; one test row.
+Verified by the reviewer as correct: the round 3 option fixes, `[[n]`, `[[:lower:]]`, `[]n]` and other classes, ſ and ﬆ, `\u{6e}`, `\0NNN`, `$((1<<true))`, Turkish İ/ı in the clause split, linear time on 100 000-character inputs.
+Review P1 history: round 1 P1, round 2 P1, round 3 none, round 4 none.
+
 ## Last checkpoint
-- 2026-12-16, third chat: review round 3 fixed (see above).
-- Last passing test command: `npm test` (196/196); `git diff --check` clean.
-- Open steps: commit; review-guard round 4 (separate subagent) on `git diff main...HEAD`; if it has no P1/P2, fix its P3/P4, `npm test`, merge local main by hand if it moved, plan commit, branch push, branch CI, `--no-ff` merge into main, main push, main CI. Three rounds in a row with a P1: stop and report (rounds 1 and 2 had a P1, round 3 had none).
+- 2026-12-16, third chat, about 180 tool calls (over the 150 limit): stopped after review round 4. Its findings are recorded above and not fixed.
+- Last passing test command: `npm test` (196/196) on 020c622b; `git diff --check` clean.
+- Open steps, in order: (1) fix the five round 4 findings above with their test rows; (2) the seven affected test files and `npm test`; (3) commit; (4) review-guard round 5 (separate subagent) on `git diff main...HEAD`; repeat until a round has no P1/P2 (three rounds in a row with a P1: stop and report); (5) fix its P3/P4 and run `npm test`; (6) merge local main by hand if it moved, tests; (7) plan commit; (8) branch push, branch CI (`test` and `browser` jobs) with `gh run watch`; (9) check that main did not move, `--no-ff` merge into main, main push, read main CI per job; (10) no commit on the branch after the merge.
+- Scratch folders of the reviewers, left in place: `~/Library/Caches/cp-onay-kurali/review2-home`, `review3-home`, `review4-home` (the live removal guard refused a removal with a variable). Delete them with literal paths at the end of the task.
