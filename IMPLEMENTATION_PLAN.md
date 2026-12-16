@@ -43,17 +43,17 @@ D. Cards
 - [x] D8 `titleTag` (one regex) and the 2-line clamp. Evidence: `test/status-cards.test.mjs` (10 asserts: tag, spaces, none, whole title, empty, 25 chars, 24 Turkish chars, nested, not at the end, undefined).
 - [x] D9 `cp-cs-who` in the warn label color. Evidence: `test/status-contrast.test.mjs` (light, dark, Codex dark: `.cp-cs-who`, `.cp-cs-when`, `.cp-cs-label`, tabs, runline, Özet button at 4.5:1).
 - [x] D10 Text buttons; no ×; a Senden card shows buttons only while active (the canvas side panel always); the other cards on hover and focus (`@media (hover:hover)`, opacity only: a height change moved the next card under the pointer and lost the click on dsh 0.3.0-rc.2); Kaldır is a disabled Menu item while an action runs. Evidence: `test/assistant-todos-client.test.mjs`, `test/approve-button.test.mjs`.
-- [ ] D11 Decision: `.cp-cs-fixed` keeps `flex:0 1 auto` (not `flex:none`): the tab body shrinks first (`flex:1 1000 auto`), so only the tab body scrolls; `flex:none` would push Onayla out of a short stack (review 1 of 2026-11-24). Browser proof open (cp-browser).
+- [x] D11 Decision: `.cp-cs-fixed` keeps `flex:0 1 auto` (not `flex:none`): the tab body shrinks first (`flex:1 1000 auto`), so only the tab body scrolls; `flex:none` would push Onayla out of a short stack (review 1 of 2026-11-24). Evidence: `test/browser-card-stack.mjs` on 0.3.0-rc.2 asserts `.cp-cs-fixed` holds the Onay card and the tablist; `test/browser-panel-cap.mjs` asserts Onayla is in the window and takes a click (PASS on 0.2.0-rc.2 and 0.2.1-rc.2).
 
 E. Texts, docs, Tether, tests
-- [ ] E1 en/zh in client.js and 11 locales, `npm run build:locales`.
-- [ ] E2 docs/features.json `how` (13 languages) for assistantTodos, memoryPerChat, advisor, assistantNotify, memorySuggest; `npm run build:readme`; README limits/FAQ by hand where they name the count row, group headers or ×.
+- [x] E1 en/zh in client.js and 11 locales, `npm run build:locales` (`build-locales --check` exit 0; dead key `status.dismiss` removed in 3607e72c).
+- [x] E2 docs/features.json `how` (13 languages) for assistantTodos, assistantReplyCards, memoryPerChat, advisor, assistantNotify; `npm run build:readme`; README limits by hand (13 files). Not verified: memorySuggest text (unchanged, still true by reading).
 - [ ] E3 Screenshots: SHOT=1 only for the changed features; `git status --short assets/features` lists only those.
-- [ ] E4 tether/FEATURES.md: "telefonda değişiklik gerekmiyor" with the reason in the related rows.
-- [ ] E5 Old Furkan decision comments (2026-11-23 icons, 2026-11-24 Kararlar button, 2026-11-26 chat icon) say "Furkan, 2026-12-15: sağ panel UX önerisi".
-- [ ] E6 Tests updated without weakening; new unit tests: paren tag, first tab, no notify item in the Damon chat, Bitti unread dot, menu keyboard.
-- [ ] E7 `npm test` green; changed browser tests green headless; isolated DSH check on 0.2.0-rc.2 and 0.2.1-rc.2 (and 0.3.0-rc.2).
-- [ ] E8 Separate review (review-guard, default model) until no P1/P2; then P3/P4 fixes, tests, commit.
+- [x] E4 tether/FEATURES.md: "telefonda değişiklik gerekmiyor" with the reason in the related rows.
+- [x] E5 Old comments updated to the tab and header UI (f699d60d, comment-only diff, `node --check` exit 0).
+- [x] E6 Tests updated without weakening; new unit tests: paren tag, first tab, no notify item in the Damon chat, Bitti unread dot, menu keyboard, stale Sorun pick (red without the 3607e72c fix), `aria-controls` only while open.
+- [ ] E7 `npm test` 197/197 on f699d60d. Browser results: see "Finish checkpoint 2026-12-16 20:2x".
+- [x] E8 Review round 1 (cp-review-1, default model, at 9ae0db97): P0 0, P1 0, P2 0. P3/P4 fixed in 3607e72c and f699d60d; no new round (Damon's review rule).
 
 ## Depth answers
 
@@ -105,6 +105,23 @@ E. Texts, docs, Tether, tests
 - The removal gate refused `rm -rf` of a scratch copy of main (`~/Library/Caches/feat-damon-panel-top-bar/main-copy`, for the header BEFORE picture); it was not retried another way and the copy was not made. Scratch folders kept: `~/Library/Caches/feat-damon-panel-top-bar/{tmp,routes-home}`.
 
 ## Last checkpoint
+
+2026-12-16 20:2x (finish checkpoint): commits 3607e72c (review 1 P3/P4: stale Sorun pick, `aria-controls`, Projects row `data-open`, dead key `status.dismiss`), f699d60d (comments). main ea486c9b merged in 8fcc148e (3-way docs merges checked by script; generators run again; `build-docs --check`, `build-locales --check` exit 0). Last passing test command: `npm test` 197/197 (59 s) on f699d60d.
+
+Browser results (headless, cp-browser):
+- 0.3.0-rc.2: card-stack 1-12, assistant-todos 1-10, status-canvas, reply-order, reply-images, summary-cards PASS.
+- 0.2.0-rc.2 and 0.2.1-rc.2: approval-card, running-filter, dismiss-task, process-flow-tab, status-canvas, reply-order, reply-images, corvid-memory, summary-cards, assistant-todos, panel-cap PASS. card-stack 0.2.1: one flaky fail (focus to the Kararlar button timed out), rerun PASS.
+- assistant-renew on 0.3.0-rc.2 hangs in `settle()` also on main ea486c9b (verified): dsh 0.3.0's dockkit strip has scroll-driven animations (`animation-timeline: scroll(self inline)`) whose `finished` never resolves. Test fix (same strength): `settle` waits only for animations with `timeline === document.timeline`.
+
+Red on main too (Damon's rule: each gets its own fix branch the same day; not started, out of this task):
+- dismiss-task and idle-cpu on 0.3.0-rc.2 (inference: the "Agent <name> sent a message:" prefix breaks `/^DEMO-FAIL:/` and `/^DEMO-RUN/` in `scripts/demo-card-stack.mjs`).
+- idle-cpu canvas-motion on 0.2.2-rc.5.
+- status-refresh step 3 (`.cp-st-summary` 'acme-api' locator) on 0.3.0, 0.2.0, 0.2.1 (proven on main for 0.3.0 and 0.2.1).
+- panel-cap on 0.3.0 ("Alt ajanlar 24", not "24 tamamlandı") and on 0.2.3-alpha.4 (step 2b).
+
+Open: assistant-renew fix and rerun, card-stack and assistant-renew on 0.2.0, SHOT=1 (assistantTodos, memoryPerChat), AFTER shots in `~/Library/Caches/feat-damon-panel-top-bar-shots/after/`. Steps after the report (branch push, CI, main merge, main push) only after Damon relays Furkan's go.
+
+Earlier checkpoint:
 
 2026-12-16 18:0x (finish phase, checkpoint B-D): B, C, D are in `client.js` with en/zh texts; 11 locales and `npm run build:locales` (subagent cp-locales, `test/locale.test.mjs` exit 0); `docs/features.json` `how` (13) and `llms` of assistantTodos and assistantReplyCards, `npm run build:readme`, README limits in 13 files, `tether/FEATURES.md` assistantTodos row and one gap row (subagent cp-docs; build-docs --check, readme-labels, readme, feature-docs, tether-parity exit 0). Unit tests updated with the same strength: status-cards, status-contrast, reply-cards, approve-button, assistant-todos-client (cp-todos-test). Last passing test command: `npm test` 196/196 (69 s). Fixes found by the tests: the card Kaldır had no busy mark (now a disabled Menu item); a click on the next card was lost when the card above lost the focus at mousedown (cp-browser, dsh 0.3.0-rc.2; a first `:active` fix still moved the cards; now the hidden buttons keep their height and change only opacity; browser rerun open).
 
