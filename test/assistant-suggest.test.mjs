@@ -325,8 +325,9 @@ try {
     event('subagent/catalog', { childId: 's-kid3b', mode: 'one-shot', label: SUGGEST_KID_LABEL }); event('turn/end', { reason: { kind: 'completed' } });
     assert.equal(kid3.cancels.length, 1, 'a labeled child of a stopped request stops at once'); assert.equal(kid3b.cancels.length, 1, 'a second one too');
     assert.deepEqual(other3.cancels, [], 'the other child still runs');
-    // Review 2: the turn with the note of a stopped request ends without a child (the user interrupted Damon): the
-    // request takes no child of a later turn, so Damon's later work is never stopped.
+    // Review 2 and 3: the turn with the note of a stopped request ends without a child (the user interrupted Damon). In a
+    // later turn, a child without the label (Damon's other work) keeps running; a labeled one (Damon resumed the note's
+    // work) stops, until the next ask.
     clock += 1; steers.length = 0; const later = kidOf('s-later'); const laterLabeled = kidOf('s-later2');
     r = await post({ sessionId: 's-a', action: 'suggest' }); assert.equal(steers.length, 1);
     await preStep([steers[0]]); event('turn/start');
@@ -334,7 +335,8 @@ try {
     event('turn/end', { reason: { kind: 'aborted' } });
     event('turn/start'); event('subagent/catalog', { childId: 's-later', mode: 'one-shot', label: 'Deploy logs' });
     event('subagent/catalog', { childId: 's-later2', mode: 'one-shot', label: SUGGEST_KID_LABEL }); event('turn/end', { reason: { kind: 'completed' } });
-    assert.deepEqual([later.cancels, laterLabeled.cancels], [[], []], 'no child of a later turn stops');
+    assert.deepEqual(later.cancels, [], 'an unlabeled child of a later turn keeps running');
+    assert.equal(laterLabeled.cancels.length, 1, 'a labeled child of a later turn stops');
     assert.equal((await get()).body.suggestStopped, true, 'the request stays stopped');
     // The next request takes cards again.
     clock += 1; await post({ sessionId: 's-a', action: 'suggest' });

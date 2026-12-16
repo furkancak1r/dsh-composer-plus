@@ -16236,11 +16236,11 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
       if (TODO_CHANGE_TOOLS.has(event.data?.name) && todoText(argsOf(event.data?.arguments)?.task) === '') { turn.changed = true; nudged.delete(id); }
     } else if (event?.type === 'subagent/catalog') {
       // The notes subagent: the child of the turn with the note that has SUGGEST_KID_LABEL (the note asks for it), else
-      // the first direct child of that turn (any subagent tool). A stopped request takes and stops each labeled child of
-      // that turn, never another child.
+      // the first direct child of that turn (any subagent tool). A stopped request takes and stops each labeled child,
+      // also of a later turn (review 3: Damon can resume the note's work), until the next ask; never another child.
       const sg = suggestAsks.get(id); const kid = event.data?.childId;
       const labeled = event.data?.label === SUGGEST_KID_LABEL;
-      if (sg?.taken && isText(kid, 128) && event.data?.mode !== 'external' && (sg.stopped ? labeled : !sg.labeled && (sg.child === undefined || labeled))) {
+      if ((sg?.taken || sg?.stopped) && isText(kid, 128) && event.data?.mode !== 'external' && (sg.stopped ? labeled : !sg.labeled && (sg.child === undefined || labeled))) {
         Object.assign(sg, { started: true, child: kid, labeled, alive: now() });
         if (sg.stopped) { try { stopKid(sg); } catch (error) { ctx.logger?.warn?.(`dsh-composer-plus: could not stop the suggestions subagent: ${String(error?.message ?? error).slice(0, 300)}`); } }
       }
@@ -16249,7 +16249,7 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
       const ask = asks.get(id); if (ask?.taken) ask.missed = true; // the turn with the note ended without a summary
       // The Get suggestions note: a turn that started the subagent waits for its result (a later turn sets the cards);
       // a turn without the subagent and without the cards missed it, and so did the turn that took the result. A stopped
-      // request takes no child of a later turn.
+      // request takes no unlabeled child of a later turn.
       const sg = suggestAsks.get(id);
       if (sg?.stopped) sg.taken = false;
       else if (sg !== undefined) { if (sg.taken) { if (sg.started) sg.taken = false; else sg.missed = true; } if (sg.result) sg.missed = true; }
