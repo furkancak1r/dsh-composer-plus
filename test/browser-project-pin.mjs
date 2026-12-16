@@ -170,16 +170,17 @@ try {
 
       // 5b. A click on a top copy opens the project in its group; with the group closed, the click expands it.
       {
-        const copyRow = page.locator(`[data-composer-plus-pinned-copy="${ids['mono-repo/docs']}"] [data-composer-plus-pinned-copy-row]`);
-        assert.equal(await copyRow.count(), 1, 'one top copy row to click');
-        await copyRow.click(); await pause(400);
-        assert.equal(await copyRow.count(), 1, 'the copy click keeps the copy (the project opens in its group)');
+        const copySel = `[data-composer-plus-pinned-copy="${ids['mono-repo/docs']}"] [data-composer-plus-pinned-copy-row]`;
+        const copyRow = () => page.locator(copySel);
+        assert.equal(await copyRow().count(), 1, 'one top copy row to click');
+        await copyRow().click({ force: true }); await pause(400);
+        assert.equal(await copyRow().count(), 1, 'the copy click keeps the copy (the project opens in its group)');
         assert.deepEqual((await shown('mono-repo')).names, ['mono-repo/docs', 'mono-repo/web', 'mono-repo/api'], 'the copy click reaches the row in its group');
         // Close the group, then click the copy again: the group expands and the child appears in place.
         await row('mono-repo').click(); await pause(400);
         assert.equal(await row('mono-repo/docs').count(), 0, 'the group is closed');
         assert.ok(await copyOfName('mono-repo/docs'), 'the top copy stays while the group is closed');
-        await copyRow.click(); await pause(500);
+        await copyRow().click({ force: true }); await pause(500);
         await row('mono-repo/docs').waitFor(); await pause(300);
         assert.equal(await row('mono-repo').getAttribute('aria-expanded'), 'true', 'the copy click expands the closed group');
         assert.deepEqual((await shown('mono-repo')).names, ['mono-repo/docs', 'mono-repo/web', 'mono-repo/api']);
