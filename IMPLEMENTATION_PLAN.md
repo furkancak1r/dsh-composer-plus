@@ -18,6 +18,46 @@ removal, Tether code, the untracked .sakana/ in MAIN.
 - Start state (14:49): HEAD 56e0d14d, local main 6c8fa3d0 (28076a58 is its ancestor), 72 behind, 6 ahead, tree clean.
   `git merge-tree --write-tree main HEAD`: a conflict only in IMPLEMENTATION_PLAN.md (client.js, docs/features.json,
   llms.txt, READMEs and tests merge without a conflict).
+- Merge (step 2): commit bf097af1. The only conflict was IMPLEMENTATION_PLAN.md, resolved by hand as all of main's text
+  plus this branch section (against main: 190 lines added, 0 removed). `build-docs --check` passed. `npm test` on
+  bf097af1: 196/196 (99 s).
+- "Input history" texts checked against the dsh versions that engines.dsh (>=0.2.0-rc.2) allows: dsh-client-ui-conversation
+  keymap.ts `recallHistory` is missing in 0.2.0-rc.2, 0.2.1-rc.2, 0.2.2-rc.3 and 0.2.2-rc.5; it is present in 0.2.3-alpha.1
+  to alpha.4, 0.3.0-rc.1, rc.2 and rc.3 (npm latest/next; checked in the npm pack source only: keymap.ts:258,
+  facade.ts:544). dsh-client-modules has the dsh version in every install and sets `release={version}`, so the
+  `dshAtLeast(..., [0,2,3])` check of NATIVE_FEATURES.inputHistory matches the versions with a native recall.
+- Headless browser tests on the branch code, all PASS: browser-history on 0.3.0-rc.2, rc.1, 0.2.2-rc.5, 0.2.1-rc.2;
+  browser-grant-ttl on rc.2, 0.2.1-rc.2, 0.2.0-rc.2; browser-subagent-running on rc.2.
+- New test options (for before/after pictures only; a default run does not change): browser-history `PLUGIN=<checkout>`
+  and, with HISTORY_SHOTS, `<v>-settings-row.png`; browser-grant-ttl `PLUGIN=<checkout>` and `GRANT_SHOTS=<dir>`
+  (`<v>-approval-560.png`, `-420.png`, written before the fit check).
+- Screenshots (dsh 0.3.0-rc.2) in ~/Library/Caches/chore-dsh-030-maintenance-shots/: `before/` from main's code
+  (`PLUGIN=<MAIN>`; at 560 px "Allow for this chat" is cut at the left edge of the card; the Input history switch is on
+  with no note; both before runs failed their checks, as expected), `after/` from the branch code (the button row wraps,
+  every button stays in the card; the switch is off with the orange native note; plus default-empty, default-filled,
+  switch-on). `tmp/` holds the kept test homes of the two failed before runs (made-up data).
+- review-guard-1 (separate subagent, read only, default model; the damon-reviewer preset was not passed, so not
+  verified): P0 0, P1 0, P2 0, P3 1, P4 3. Fixed: P3 FAQ "How do I get ↑/↓ message history" in 13 READMEs (dsh 0.2.3+
+  recalls messages itself, Input history is off by default there, switch it on in Settings → Composer Plus); P4 the README
+  test-command line in 13 READMEs names `node test/browser-history.mjs <dsh lib/bin.js>` and says that the URL mode checks
+  only the switched-on step; P4 stale client.js line numbers in this plan (now the bf097af1 lines). Decided, no change:
+  the one-line README summary only lists features; the limits and the FAQ say the default.
+- After the fixes: readme-labels, readme (13 files), `build-docs --check`, feature-docs, browser-inventory and
+  `git diff --check` passed; `npm test` 196/196 (107 s).
+- Composer Plus removal guard refused 2 bash commands of this chat: both used a shell variable with `rm` (or mkdir/ls)
+  on a cache path. Rerun with literal paths and no variable. The refused temp file was never created (checked).
+- Not verified: dsh 0.2.2 final and any version between 0.2.2-rc.5 and 0.2.3-alpha.1 (not installed); 0.3.0-rc.3 was
+  checked in source only, not run; the desktop app was not tested; the reviewer preset.
+- review-guard-2 (separate subagent, read only, default model) on the two test options only: P0 0, P1 0, P2 0, P3 1,
+  P4 2. Fixed: P3 a wrong `PLUGIN` now stops at once with its path (`stat(<PLUGIN>/client.js)`; checked: both tests exit 1
+  with ENOENT and the path); P4 the browser-history header says that the Settings picture and PLUGIN work with dsh
+  lib/bin.js paths only; P4 both headers say "one shots folder per checkout" (the names have only the dsh version).
+  After the fixes: browser-history with a valid PLUGIN PASS on 0.3.0-rc.2; `npm test` 196/196 (80 s).
+- Last checkpoint (16:0x): both review rounds closed, committed with the plan. Open steps: screenshots to Furkan
+  (step 5); after his go: branch push, CI, merge into main (MAIN must be on main with only `?? .sakana/`), `npm test`,
+  push main, main CI per job.
+- Last passing test command: `npm test` (196/196). Browser:
+  `PLAYWRIGHT=<Mergen>/node_modules/playwright node test/browser-history.mjs <dsh lib/bin.js>`.
 
 Furkan's approval (2026-12-14, not live): a maintenance branch from local main for dsh 0.3.0-rc.1 and rc.2; both versions
 installed in the maintenance folder; analysis, tests and fixes as local commits. No push, merge, live copy or release.
@@ -45,7 +85,7 @@ is rc.1). Fix only proven breaks, each with a test that is red before the fix.
   found. 6 `--dsh-*` variables: missing in all three. Host: 20 event names, get() services and the sessionController and
   sessionQuery methods: no newly missing name.
 - Removed dsh locale keys count.running.* (client.js:707) and count.total.* (client.js:683) belong to subagentRunning, which
-  is native-off on dsh 0.2.3+ (client.js:13544).
+  is native-off on dsh 0.2.3+ (client.js:13818, NATIVE_FEATURES.subagentRunning; line on bf097af1).
 - UI strings (`bin/locale-inventory.mjs --diff`): 7 new namespaces, 419 new keys (rc.2 adds 3 to rc.1), 22 changed English
   texts. LOCALE_IDS stays ['zh','en'] (dsh-client-locale/src/locale-settings.ts).
 
@@ -116,9 +156,10 @@ is rc.1). Fix only proven breaks, each with a test that is red before the fix.
 2. (done) review-guard-2; commit with a file list.
 3. Pre-existing smoke failure at capture-screenshots.mjs:179 (also alpha.4): a separate task.
 4. Keep ~/Library/Caches/cp-dsh-030-maint (screenshots) until Damon shows them to Furkan.
-5. Not approved, for Furkan (review-guard-docs-1 P4): the FAQ "How do I get ↑/↓ message history" (README.md:373 and
-   :375 in the 12 translations) still says "Install this plugin"; es/fr "Ajustes"/"Paramètres" in the subagentRunning
-   and projectPicker rows are not the app labels (Configuración, Réglages).
+5. (FAQ part done on 2026-12-16, review-guard-1 P3 of the branch finish) The FAQ "How do I get ↑/↓ message history" in
+   the 13 READMEs now says that dsh 0.2.3+ recalls messages itself and that Input history is off by default there.
+   Still open, not in scope: es/fr "Ajustes"/"Paramètres" in the subagentRunning and projectPicker rows are not the app
+   labels (Configuración, Réglages).
 
 ## 2026-12-15 test results
 - browser-history (new form): PASS on 0.3.0-rc.1, rc.2, 0.2.3-alpha.4 (default ↑/↓ by dsh only), 0.2.2-rc.5 and 0.2.1-rc.2
@@ -171,8 +212,8 @@ the 13 READMEs say that Input history is off by default on newer dsh; tests and 
 - Out of scope: merge, push, live copy, dsh restart, .sakana/, Tether files, network commands.
 
 ## Docs phase result (2026-12-15, token 2026-12-15-cp-bakim-belge-2): commit 4c6ac471
-- Source checked first: client.js:13549 NATIVE_FEATURES.inputHistory, dshAtLeast [0,2,3] (prerelease counts),
-  isOn (stored choice wins), :13984 Settings note settings.nativeNote; dsh recallHistory: 0.2.2-rc.5 none,
+- Source checked first: client.js NATIVE_FEATURES.inputHistory (:13821 on bf097af1), dshAtLeast [0,2,3] (prerelease
+  counts), isOn (:13831, stored choice wins), Settings note settings.nativeNote (:14256); dsh recallHistory: 0.2.2-rc.5 none,
   0.2.3-alpha.1, alpha.4, 0.3.0-rc.1, rc.2 yes (keymap.ts:253-261, facade.ts:544).
 - Changed: docs/features.json (inputHistory `how` x13, `llms`), README tables and llms.txt by `npm run build:readme`
   (it wrote only the 13 READMEs and llms.txt), one limits bullet per README by hand (before "Fit question card").

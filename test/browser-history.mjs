@@ -9,20 +9,24 @@
 // node test/browser-history.mjs '<dsh web URL with ?token=...>'
 //   Step 2 only, against a running throwaway dsh web (DSH_HOME=...): it replaces the stored switches and sends test
 //   messages to the current chat.
-// HISTORY_SHOTS=/some/folder writes one screenshot per step there (never into assets/).
+// HISTORY_SHOTS=/some/folder writes one screenshot per step there (never into assets/), and (with dsh lib/bin.js paths
+// only) one of the Input history row in Settings → Composer Plus before the steps. PLUGIN=<another checkout> runs that
+// checkout's code (a before picture; dsh lib/bin.js paths only). Use one shots folder per checkout: the names have only
+// the dsh version.
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
-import { mkdtemp, mkdir, writeFile, readFile, symlink, rm, realpath } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, symlink, rm, realpath, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.PLAYWRIGHT ?? `${process.env.HOME}/.dsh/local/playwright-mcp/node_modules/playwright`);
 const args = process.argv.slice(2);
 if (args.length === 0) throw Error('usage: node test/browser-history.mjs <dsh lib/bin.js> [...] | <dsh web URL with ?token=...>');
-const repo = fileURLToPath(new URL('..', import.meta.url));
+const repo = resolve(process.env.PLUGIN || fileURLToPath(new URL('..', import.meta.url)));
+if (process.env.PLUGIN) await stat(join(repo, 'client.js')); // a wrong PLUGIN fails here with its path
 const shots = process.env.HISTORY_SHOTS;
 if (shots) await mkdir(shots, { recursive: true });
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -182,6 +186,18 @@ try {
 
         // 1. Default switches: one handler, one prompt per press.
         const plain = '{"autoUpdate":false}';
+        if (shots) { // the Input history row of Settings → Composer Plus (switch and note), in its own browser profile
+          await open(plain);
+          const direct = page.getByRole('button', { name: 'Settings', exact: true });
+          if (await direct.isVisible()) await direct.click();
+          else { await page.getByRole('button', { name: 'Account menu', exact: true }).click(); await page.getByRole('menuitem', { name: /^Settings/ }).click(); }
+          await page.getByText('Composer Plus', { exact: true }).click();
+          const sw = page.locator('[data-composer-plus-settings]').getByRole('switch', { name: 'Input history', exact: true });
+          await sw.waitFor({ timeout: 10000 }); await sw.evaluate((el) => el.scrollIntoView({ block: 'center' })); await pause(300);
+          const box = await sw.evaluate((el) => { let p = el.parentElement; while (p.parentElement !== null && p.parentElement.querySelectorAll('[role="switch"]').length === 1) p = p.parentElement; const r = p.getBoundingClientRect(); return { x: r.x, y: r.y, width: r.width, height: r.height }; });
+          await page.screenshot({ path: join(shots, `${version}-settings-row.png`), clip: { x: Math.max(0, box.x - 8), y: Math.max(0, box.y - 8), width: box.width + 16, height: box.height + 16 } });
+          await context.close(); context = undefined;
+        }
         let c = await open(plain);
         const boot = await page.evaluate(() => globalThis.__DSH_BOOT__?.release?.version ?? null);
         if (native) assert.equal(boot, version, 'the page has the dsh version (Input history finds dsh\'s own recall by it)');
