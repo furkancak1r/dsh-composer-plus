@@ -350,6 +350,20 @@ Tether's port `statusCards` (`tether/ios/Sources/Core.swift`) groups a task that
 ## Last checkpoint
 - Phases 1-4 done (plan 489ad406, fix 1a7d58c7, green tests above); review round 1 done and its P3/P4 fixed. Open: commit this plan and the FEATURES.md wording, merge into local main (`--no-ff`), `node scripts/live-copy-check.mjs` after the merge. Last passing test commands: the iOS command with the `id=` destination above, and `npm test`.
 
+# Release 1.44.0 and the live copy (branch chore/release-1.44.0, base main 3fb2946d, 2026-12-16)
+
+Furkan's approval (exact text, typed on 2026-12-16): "Onaylıyorum: Composer Plus 1.44.0 sürümü çıkarılsın: sürüm artışı, şu 13 dilde notlar: İngilizce (en), Çince (zh), Türkçe (tr), İspanyolca (es), Portekizce (pt-BR), Fransızca (fr), Almanca (de), Rusça (ru), Japonca (ja), Korece (ko), Endonezce (id), Vietnamca (vi), Hintçe (hi); main push, GitHub release, release.yml ile npm yayını, eklenti listesi PR'ı; sonra canlı kopya yedeklenip bu sürüm commit'iyle güncellensin."
+
+## Scope
+- Minor bump: v1.43.0..main has a new feature (projectPin, 33e56358). Notes: Pin projects; fixes: the Damon chat Updates feed loads older dsh history (branch fix/damon-chat-scroll-freeze, merged 329ed00e: its merge, push, CI and live-copy-check steps are done), Remote computers black window (branch fix/remote-mac-switch-black-screen, merged 3fb2946d). Tether fixes are not in the release.
+- Files: `package.json` (version), the 13 README version notes, `release-notes.json` (13 languages), this plan.
+- Steps: notes review (separate subagent), `npm test`, commit, ff-only into main, main push, main CI, `gh release create v1.44.0` with `notes.en`, `release.yml` (npm), check GitHub latest and the npm version URL, plugin list PR (Pin projects is a new feature name; PR #22045 of 1.42.0 is merged), live copy (live-copy-check before, backup, whole files of the release commit, line 12 id, version, live-copy-check MATCH).
+
+## Last checkpoint
+- 2026-12-16: version bumped, notes written; `node test/release-notes.test.mjs`, `node test/readme.test.mjs`, `node test/readme-labels.test.mjs` pass.
+- Notes review (separate subagent `notes-review`, default model): labels correct in all 13 languages (checked by script against `client.js` and `locales/`), no false claim. Fixed: fr "ou plus récent", id word order ("memuat dari dsh riwayat …"), de Unpin puts the one project back. Optional limits added in all 13 languages: Load earlier "up to the newest 40 replies" (`REPLY_MAX`); the 15 s message is for a page that does not load (in the desktop app also for an empty page; dsh web cannot read the iframe); the way back while the other Mac opens is named without a button label (with one other computer the picker label is **This Mac**).
+- `npm test` 195/195 (first run 194/195, a rerun of the same code 195/195; the red test of the first run was not in the tail output, so not known). Open: commit, merge, push, CI, release, npm, plugin list PR, live copy.
+
 # Release 1.43.0 and the live copy (branch chore/release-1.43.0, base main dfe1bb9c, 2026-12-15)
 
 Furkan's approval (exact text, typed on 2026-12-15): "Onaylıyorum (herkese açık yayın): Composer Plus 1.43.0 release çıkarılsın; sürüm artışı yapılsın, notlar İngilizce (en), Çince (zh), Türkçe (tr), İspanyolca (es), Brezilya Portekizcesi (pt-BR), Fransızca (fr), Almanca (de), Rusça (ru), Japonca (ja), Korece (ko), Endonezce (id), Vietnamca (vi), Hintçe (hi) yazılsın; main push, GitHub release, release.yml ile npm yayını, gerekiyorsa eklenti listesi PR'ı; sonra canlı kopya yedek alınıp bu sürüm commit'iyle güncellensin." Earlier in the same chat: "Tamam: ekran görüntüleri uygun, Composer Plus canlı kopyası yedek alındıktan sonra main dfe1bb9c ile güncellensin."
