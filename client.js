@@ -4244,7 +4244,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
           const ask = of(id).ask;
           if ((ask?.state === 'asking' || ask?.state === 'waiting') && ask.away !== true) patch(id, { ask: Object.freeze({ ...ask, away: true }) });
           const sg = of(id).sgAsk;
-          if ((sg?.state === 'asking' || sg?.state === 'waiting') && sg.away !== true) patch(id, { sgAsk: Object.freeze({ ...sg, away: true }) });
+          if (['asking', 'waiting', 'stopping'].includes(sg?.state) && sg.away !== true) patch(id, { sgAsk: Object.freeze({ ...sg, away: true }) });
         },
         /** Get suggestions ("Öneri getir" in the panel with no cards, else the suggestions window's own button): asks the
          * assistant for suggestion cards (a hidden note; the assistant reads the notes with a subagent). It waits as long

@@ -1455,7 +1455,13 @@ assert.equal(gets.length - reads, 1, 'a burst is merged into one read');
     assert.equal(delays.filter((ms) => ms >= 60000).length, 0, 'no browser timer ends the request');
     await store.load('s-assistant'); assert.equal(sg().state, 'waiting', 'the Host still has it: no "gelmedi"');
     // A stop that comes after the Host ended the request ({stopped: false}): the next read says what happened.
-    sgMissed = true; assert.equal(await store.stopSuggest('s-assistant'), true); assert.equal(sg().state, 'waiting', 'nothing was stopped: it still waits for the read');
+    // Review 5: the user leaves the chat while the stop POST runs: the request that still waits keeps the away mark.
+    let hold; const realFetch = globalThis.fetch;
+    globalThis.fetch = async (url, init) => { if (/suggestStop/.test(init?.body ?? '')) await new Promise((r) => { hold = r; }); return realFetch(url, init); };
+    sgMissed = true; const stopped = store.stopSuggest('s-assistant'); await tick(); globalThis.fetch = realFetch;
+    assert.equal(sg().state, 'stopping'); store.away('s-assistant'); hold();
+    assert.equal(await stopped, true); assert.equal(sg().state, 'waiting', 'nothing was stopped: it still waits for the read');
+    assert.equal(sg().away, true, 'a chat left during the stop keeps the away mark');
     await store.load('s-assistant'); sgMissed = false; assert.equal(sg().state, 'late');
     sgAskedAt = null;
   }

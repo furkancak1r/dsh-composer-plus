@@ -351,6 +351,13 @@ try {
     clock += SUGGEST_ASK_MS; const muchLater = kidOf('s-later3');
     event('turn/start'); event('subagent/catalog', { childId: 's-later3', mode: 'one-shot', label: SUGGEST_KID_LABEL }); event('turn/end', { reason: { kind: 'completed' } });
     assert.deepEqual(muchLater.cancels, [], 'after the time limit a labeled child keeps running');
+    // Review 5: a resume of the old notes child after the limit does not open the stop window again.
+    laterLabeled.status = 'running'; for (const fn of listeners.get('agent/status')) fn({ agent: laterLabeled, status: 'running' });
+    await new Promise((res) => setImmediate(res));
+    assert.equal(laterLabeled.cancels.length, 2, 'after the time limit a resumed notes child keeps running');
+    const later4 = kidOf('s-later4');
+    event('turn/start'); event('subagent/catalog', { childId: 's-later4', mode: 'one-shot', label: SUGGEST_KID_LABEL }); event('turn/end', { reason: { kind: 'completed' } });
+    assert.deepEqual(later4.cancels, [], 'the resume did not start a new stop window');
     assert.equal((await get()).body.suggestStopped, true, 'the request still shows as stopped');
     // The next request takes cards again.
     clock += 1; await post({ sessionId: 's-a', action: 'suggest' });
@@ -381,7 +388,7 @@ try {
     event('turn/start'); await preStep([settled('s-kid5')]);
     await tool.execute({ suggestions: [{ title: 'Uzun iş kartı', text: 'x', why: 'y', source: 'z' }] }, { agent: damon }); event('turn/end', { reason: { kind: 'completed' } });
     r = await get(); assert.equal(r.body.suggestAsked, undefined); assert.deepEqual(r.body.suggest.items.map((i) => i.title), ['Uzun iş kartı']);
-    for (const id of ['s-kid', 's-kid2', 's-kid3', 's-kid3b', 's-other3', 's-later', 's-later2', 's-later3', 's-other', 's-kid4', 's-kid5']) agents.delete(id);
+    for (const id of ['s-kid', 's-kid2', 's-kid3', 's-kid3b', 's-other3', 's-later', 's-later2', 's-later3', 's-later4', 's-other', 's-kid4', 's-kid5']) agents.delete(id);
   }
   // Off: 409, the tool goes, the cards and the request are forgotten.
   const sw = (on) => post({ on });

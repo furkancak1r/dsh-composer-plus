@@ -16180,7 +16180,8 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
     if (sg?.child === undefined || decision?.kind !== 'enter' || !Array.isArray(decision.messages)) return decision;
     const at = decision.messages.findIndex((m) => m?.source?.kind === 'subagent-settled' && m.source.senderSessionId === sg.child);
     if (at < 0) return decision;
-    sg.alive = now(); // the result turn may start long after the child's last read
+    // The result turn may start long after the child's last read. Review 5: a stopped request past its limit keeps it.
+    if (!sg.stopped || stopping(sg)) sg.alive = now();
     if (!sg.stopped) { sg.result = true; return decision; }
     if (!on || sg.noted) return decision;
     sg.noted = true;
@@ -16220,8 +16221,10 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
     for (const sg of suggestAsks.values()) {
       if (sg.child === undefined || sg.child !== agent?.id) continue;
       // Review 4: Damon resumed a stopped notes child (send_message gives no subagent/catalog): it stops again.
+      // ponytail: only the last labeled child (sg.child) is checked; a resume of an earlier labeled child of the same
+      // request runs. Upgrade path: keep a Set of the stopped child ids and cancel the resumed agent itself.
       if (status === 'running' && stopping(sg)) queueMicrotask(() => stopKid(sg));
-      sg.alive = now(); // the notes child started or ended now
+      if (!sg.stopped || stopping(sg)) sg.alive = now(); // the notes child started or ended now (review 5: not past the limit)
     }
     if (status === 'running' || !Object.values(NOTES).some((n) => n.asks.has(agent?.id))) return;
     queueMicrotask(() => {
