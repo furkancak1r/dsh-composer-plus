@@ -1,3 +1,62 @@
+# Tether command card (branch feat/tether-command-card, base local main 3fb2946d, 2026-12-16)
+
+Finish phase (Furkan's approval, exact text, typed in the Assistant chat on 2026-12-16, onay-jetonu 2026-12-16-cp-dallar-1, not live): "Onaylıyorum (canlı değil): Composer Plus'ta 7 yarım dal (Girdi geçmişi bakımı, README, Damon paneli üst çubuk, Tether komut kartı, proje sabitleme, PWD onay koruması, Öneriler penceresi) kendi sohbetlerinde bitirilsin: main dala alınsın, çakışmalar elle çözülsün (plan, client.js, features.json ve README dil metinleri), testler, ayrı review, ekranı değişenlerde main'den önce ekran görüntüsü bana gösterilsin; sonra dal push, CI, main'e alınsın ve push edilsin". Damon's order: merge main, finish the open steps, tests, a separate review-guard, before (main) and after simulator screenshots, commit the plan, report and stop. Branch push, CI, the main merge and the main push only after Damon relays Furkan's go. No live copy, release, npm publish, DSH restart, branch or worktree removal, no iPhone install. Never touch the untracked `.sakana/` in the main checkout.
+
+## Finish phase: frame (2026-12-16)
+- Expert extra: the branch still fits current main (main 6c8fa3d0 brought the Tether reminder change into the same Swift files and the string table); no dead code; `docs/features.json` and the README texts match in all 13 languages (this branch changes neither; `npm test` runs the `build:readme --check`).
+- Raw sources: `git diff main...HEAD`, the conflict hunks of the merge.
+- Tools: git, the edit tool, `npm test`, the repo's iOS suite (`xcodebuild test`, scheme DSHMobile, iPhone 17 Pro simulator), a review-guard subagent.
+- Outside proof: test results, branch and main CI jobs, a separate review, simulator screenshots before (main) and after in `~/Library/Caches/feat-tether-command-card-shots`.
+
+Furkan's approval (exact text, Assistant chat 2026-12-16, token 2026-12-16-hiz-1) covers this branch: tests, separate review, local commit only; no merge, no push, no deploy. Scope: `tether/ios` and `tether/FEATURES.md` only. Do not touch `.sakana/`.
+
+## Objective and acceptance (Furkan's example image, 2026-12-16)
+- Folded tool rows: terminal icon, title, chevron down (today: status icon may be spinner/check/cross; fold header lives in `StepsView`).
+- Open step: one dark rounded card with a thin line on its left (today: args plain text + output in a light tertiary box).
+- `Kabuk` header with a copy button; the command in monospace prefixed with `$ `.
+- Divider, then `Çıktı` with expand and copy buttons; the output in monospace.
+- `Çalıştırılıyor` at the bottom right while the command runs.
+- Deeper: long output folds (tap to expand), dark and light mode, Dynamic Type, VoiceOver labels on the copy buttons.
+
+## Cause (evidence)
+- `Line` (.tool) holds `args` (compact JSON, 4000 chars) and `output`; the row shows `toolSummary` text.
+- `LineView` case `.tool` (UI.swift ~1964): open shows args as plain caption text and output in a tertiary-system box with a copy button; no `Kabuk`/`Çıktı` headers, no divider, no running label.
+- `StepsView` already draws the left thin line for the open step group; the open tool card needs its own.
+- Strings: `Output` (tr `Çıktı`) and `Copy output` exist; `Shell`, `Copy command`, `Expand output`, `Collapse output`, `Running…` do not (checked 2026-12-16). `Running` (tr `Çalışıyor`) exists.
+- Plain tools (`read`, `grep`, ...): keep the current light open layout; the card is for command tools (`stepKind == "commands"`).
+
+## Fix
+- In `LineView` `.tool`: only a command tool (`stepKind == "commands"`) changes: its folded row shows the terminal icon (`xmark.circle` when failed), the title and a chevron down; its open row draws the card. Other tools keep the old layout.
+- Pure helpers in Core.swift (unit tested in `testCommandCardData`): `commandText(_:)` takes the command from the args JSON (keys `command`/`cmd`, nil otherwise); `foldedOutput(_:)` folds the output to `commandOutputFoldLines` (12) lines and says whether it is `foldable` (any line break counts, also CRLF).
+- Card: `Kabuk` + copy (copies the command), `$ ` + command (monospace, wraps; args without a command, such as `terminal_*` tools or args cut before parsing, show as raw text without `$ ` and without the copy button), `Divider()`, `Çıktı` + expand/collapse (when foldable) + copy (copies the output), output monospace (12 lines until expanded), `Çalıştırılıyor` bottom right while the call runs in the turn in flight (`callRuns`). Background: `Color(.secondarySystemFill)` (dark in dark mode, light gray in light mode); rounded 14; a thin left line in the card's padding, clear of the text.
+- New strings in Localizable.xcstrings: `Shell` (tr `Kabuk`), `Copy command` (tr `Komutu kopyala`), `Expand output` (tr `Çıktıyı genişlet`), `Collapse output` (tr `Çıktıyı daralt`), `Running…` (tr `Çalıştırılıyor`).
+- `tether/FEATURES.md`: no FEATURES id changes (no new Composer Plus feature); the command card is a Tether rendering change. Check whether a row mentions it; if none does, add nothing and say so in the report.
+
+## Checks
+- New XCTest cases for the pure helpers; full iOS test run on iPhone 17 Pro iOS 26.5 (UDID A5766181-4A27-457E-81C2-DFDE4A0F018F; busy device: rerun later).
+- `npm test` in the repo root (tether strings test covers the new keys).
+- Screenshot test `testCommandCardScreenshots` (`TEST_RUNNER_SHOT_DIR=<dir>`): folded row, open card dark and light, running card, in Turkish. Before (main) and after sets in `~/Library/Caches/feat-tether-command-card-shots/{before-main,after}/` (kept for Furkan).
+
+## Last checkpoint
+- 2026-12-16: example image read; current views read (LineView .tool, StepsView, Line, stepKind, toolSummary); string keys checked. No code change yet.
+- 2026-12-16 (later): card implemented; `npm test` 195/195 (one earlier run 193/195, `unread.test.mjs` flaky, green alone and on rerun); full iOS suite passed; new `testCommandCardData` passed. Review round 1 (review-guard-2 subagent; the first subagent died on a provider 401): P1 1, P2 3, P3 3. Fixed: P1 (expand/collapse button stays via `foldable`), P2 test renders (startsOpen + window render + transcript), P3 empty card guard, P3 44pt buttons. Committed as a7c94ffe. The scheme env change of that session is not in the worktree (`git status` clean at the start of the finish phase).
+- 2026-12-16, finish phase:
+  - Step 1: branch `feat/tether-command-card`, `git status --porcelain` empty; 19 behind, 1 ahead of local main 6c8fa3d0 (main moved from 28076a58 since 14:15).
+  - Step 2: `git merge main`: one conflict, this plan file; resolved by hand (all of main's text, 0 lines removed, plus this section on top). Swift files and the string table merged without conflicts. Merge commit f4ea33f4.
+  - Tests after the merge: `npm test` 196/196; iOS suite 146 tests, 3 skipped (the SHOT_DIR screenshot tests), 0 failures.
+  - Review round 2 (review-guard-r2, separate subagent, default model, `git diff main...HEAD`): P0 0, P1 0, P2 0, P3 4, P4 5. It confirmed that the merge lost nothing (main's Tether reminder change intact). All fixed: P3 left line over the first glyph (now in the card's padding); P3 raw args shown as a `$ ` command for args without `command`/`cmd` (now raw text without `$ ` and without Copy command); P3 CRLF output never folded (`whereSeparator: \.isNewline`, CRLF test); P3 failed command row by color only (`xmark.circle`); P4 `startsOpen` comment; P4 one `callRuns` for the spinner, the card guard and Running…; P4 `foldedOutput` without `maxLines`; P4 `Divider()`; P4 this plan's stale helper names. By the rule (no P0-P2) no new round.
+  - Tests after the fixes: `npm test` 196/196 (84 s); iOS `cd tether/ios && xcodebuild test -project DSHMobile.xcodeproj -scheme DSHMobile -destination 'platform=iOS Simulator,id=A5766181-4A27-457E-81C2-DFDE4A0F018F' CODE_SIGNING_ALLOWED=NO`: 146 tests, 3 skipped, 0 failures; `git diff --check` clean.
+  - Screenshots (same test, same made-up data): before = main's code in a temporary copy under the ignored `tether/build/` (only the same `startsOpen` hook and test added; deleted after the run); after = the final code. `komut-karti-{katli,acik-koyu,acik-acik,calisan}.png` in each folder.
+  - `tether/FEATURES.md`: no row changes (no new `FEATURES` id; a Tether rendering change only).
+  - Not verified: Dynamic Type at accessibility sizes and VoiceOver on a running app (only static labels and the render test); the look on a real iPhone (no install, by the task limits).
+  - Open (after Damon relays Furkan's go): branch push (no force), `gh run watch`, main merge (`--no-ff`), `npm test` on main, `git push origin main`, main CI per job. If main moves before the merge: repeat the merge, the tests and the branch push.
+- 2026-12-16, merge phase (Furkan's approval, exact text, typed in the Assistant chat on 2026-12-16, onay-jetonu 2026-12-16-tether-kart-1, not live): "Onaylıyorum (canlı değil): Tether komut kartı ekran görüntüleri tamam; main ilerlediyse yeniden dala alınsın, çakışmalar elle çözülsün, testler, dal push, CI, main'e alınsın ve push edilsin, main CI okunsun; eski Damon paneli sohbetleri, eski Tether komut kartı sohbeti ve Cloudflare Tunnel hazırlığı sohbeti arşivlensin". Damon archives the chats himself (not this chat). No live copy of Composer Plus or Tether; the branch, its worktree and the screenshot folder stay.
+  - Main before the merge: 6c8fa3d0 (local main = origin/main); unchanged since step 2, so no new merge into the branch. Branch 3 ahead, 0 behind.
+  - Tests on the branch head 0f162ae3: `npm test` 196/196 (88 s); iOS suite 146 tests, 3 skipped (SHOT_DIR screenshot tests), 0 failures.
+  - This record is the last branch commit. Next: `git push origin feat/tether-command-card`, `gh run watch` (workflow `test.yml` runs on push), then in the main checkout `git merge --no-ff feat/tether-command-card`, `npm test`, `git push origin main`, main CI per job.
+
+---
+
 # Flaky browser test "New Damon chat" (branch fix/flaky-damon-chat-renew-test, base main 1a347ef8, 2026-12-16)
 
 Task (Damon, Furkan's approval, exact text, typed in the Assistant chat on 2026-12-16, token 2026-12-16-surdur-2): "Onaylıyorum (canlı değil): ... Composer Plus'ta ara sıra kırmızı Yeni Damon sohbeti testi yeni dalda düzeltilsin; üçü testler, ayrı review, yalnız yerel commit; ...". Scope: tests, a separate review, local commit only. No live copy, no release, no DSH restart. No Tether change.
