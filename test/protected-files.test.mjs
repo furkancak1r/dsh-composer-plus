@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, rm, stat, symlink, realpath, link } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { installProtectedFiles, parsePatterns, patchPaths, protectedBy, protectedHit, protectGlob, PROTECTED_PATH, PROTECT_DEFAULTS } from '../index.js';
+import { installNotifyGuard, installProtectedFiles, NOTIFY_FILE, parsePatterns, patchPaths, protectedBy, protectedHit, protectGlob, PROTECTED_PATH, PROTECT_DEFAULTS } from '../index.js';
 
 // patchPaths: the files of an apply_patch call. Each `dsh` list is what dsh 0.2.3-alpha.3's own parser
 // (@deepseek-ai/dsh-fs-patch parsePatch) gave for the same text on 2026-12-01; patchPaths gives the same list, or more
@@ -222,5 +222,67 @@ try {
   const again = new Map();
   installProtectedFiles({ on() {}, get() {}, connection: { fetch: { register: (x) => again.set(x.path, x) } } }, home, file);
   assert.deepEqual((await (await again.get(PROTECTED_PATH).fetch(new Request(`http://h${PROTECTED_PATH}`))).json()).patterns, D.map((p) => ({ ...p })));
+
+  // Assistant news opt-outs (owner, 2026-12-16): an agent does not change assistant-notify-chats.json or call its route.
+  // The gate refuses before the call runs (the next gates and dsh's approval card never see it). Fixture files only.
+  {
+    const store = join(root, 'nhome', '.dsh', 'storages', 'dsh-composer-plus');
+    await mkdir(store, { recursive: true });
+    await writeFile(join(store, NOTIFY_FILE), '{"off":{},"projects":{}}');
+    await symlink(join(store, NOTIFY_FILE), join(project, 'notes.json')); // a harmless name for the file
+    await symlink(store, join(project, 'st'));
+    const notifyListeners = [];
+    installNotifyGuard({ on: (name, fn) => notifyListeners.push([name, fn]), get: (name) => (name === 'workingDirectory' ? { get: () => project } : undefined) });
+    const notifyGate = notifyListeners.find(([n]) => n === 'tools/pre-execute')[1];
+    let reached = false;
+    const call = (name, args, downstream = { kind: 'allow' }) => { reached = false; return notifyGate({ name, arguments: JSON.stringify(args), agent: { session: { header: { cwd: project } } } }, async () => { reached = true; return downstream; }); };
+    const refusedHere = async (name, args, why) => {
+      const d = await call(name, args, { kind: 'ask' });
+      assert.equal(d.kind, 'deny', why); assert.match(d.reason, /^Composer Plus → Assistant news: .*Only the user changes which chats and projects send news to Damon/, why);
+      assert.equal(reached, false, `${why}: refused before the next gate and the approval card`);
+    };
+    const patch = (...lines) => ({ input: ['*** Begin Patch', ...lines, '*** End Patch'].join('\n') });
+    const savedHome = process.env.HOME; process.env.HOME = join(root, 'nhome');
+    try {
+      // File tools that write it: by name (any case), by `~/…`, by a symlink to it, below a symlinked folder.
+      await refusedHere('write', { file_path: join(store, NOTIFY_FILE), content: '{}' }, 'write: the real path');
+      await refusedHere('write', { file_path: `~/.dsh/storages/dsh-composer-plus/${NOTIFY_FILE}`, content: '{}' }, 'write: ~/…');
+      await refusedHere('edit', { file_path: 'notes.json', old_string: '{}', new_string: '{"x":1}' }, 'edit: a symlink with another name');
+      await refusedHere('write', { file_path: `st/${NOTIFY_FILE.toUpperCase()}`, content: '{}' }, 'write: below a symlinked folder, upper case');
+      await refusedHere('str_replace_editor', { command: 'create', path: join(store, NOTIFY_FILE), file_text: '{}' }, 'str_replace_editor create');
+      await refusedHere('apply_patch', patch('*** Update File: src/app.ts', '@@', '-x', '+y', '*** Add File: st/assistant-notify-chats.json', '+{}'), 'apply_patch: the second file');
+      await refusedHere('apply_patch', patch('*** Update File: src/app.ts', '*** Move to: notes.json', '@@', '-x', '+y'), 'apply_patch: Move to the symlink');
+      // Shell commands that name the file (also with quotes or escapes inside the name, and a glob with "notify") or the route.
+      for (const [name, command] of [
+        ['bash', `echo '{}' > ~/.dsh/storages/dsh-composer-plus/${NOTIFY_FILE}`],
+        ['bash', 'cp x.json ~/.dsh/storages/dsh-composer-plus/assistant-notify-"chats".json'],
+        ['bash', 'sed -i "" s/a/b/ st/assistant-notify-ch\\ats.json'],
+        ['bash', 'cp x.json ~/.dsh/storages/dsh-composer-plus/*notify*'],
+        ['bash', 'cp x.json st/assistant-notify-*.json'],
+        ['bash', "curl -s -X POST http://127.0.0.1:54642/api/composer-plus.assistant-notify-chat -d '{\"project\":\"/p\",\"off\":false}'"],
+        ['bash', "bash -c 'curl -X POST localhost:1/api/composer-plus.Assistant-Notify-Chat'"],
+        ['bash', `cat ~/.dsh/storages/dsh-composer-plus/${NOTIFY_FILE}`],
+        ['pwsh', `Set-Content -Path $HOME/.dsh/storages/dsh-composer-plus/${NOTIFY_FILE} -Value '{}'`],
+        ['pwsh', 'Invoke-RestMethod -Method Post -Uri http://127.0.0.1:1/api/composer-plus.assistant-notify-chat -Body x'],
+      ]) await refusedHere(name, { command }, `${name}: ${command}`);
+      // Fetch and browser tools that name the route.
+      await refusedHere('web_fetch', { url: 'http://127.0.0.1:54642/api/composer-plus.assistant-notify-chat?sessionId=s1' }, 'web_fetch');
+      await refusedHere('mcp__playwright__browser_evaluate', { function: "() => fetch('/api/composer-plus.assistant-notify-chat', { method: 'POST', body: '{}' })" }, 'a browser tool');
+      // Other calls keep the decision of the next gates: reads with the read and grep tools, other files and routes, a
+      // glob without "notify", and a task text that names the route (a chat_send text is a message, not a call).
+      for (const [name, args] of [
+        ['read', { file_path: join(store, NOTIFY_FILE) }], ['grep', { pattern: 'off', path: join(store, NOTIFY_FILE) }],
+        ['str_replace_editor', { command: 'view', path: join(store, NOTIFY_FILE) }],
+        ['write', { file_path: join(store, 'assistant-notify.json'), content: '{}' }], ['write', { file_path: 'src/app.ts', content: 'x' }],
+        ['bash', { command: 'npm test' }], ['bash', { command: 'ls ~/.dsh/storages/dsh-composer-plus/*.json' }],
+        ['bash', { command: 'curl -s http://127.0.0.1:54642/api/composer-plus.assistant-notify' }],
+        ['web_fetch', { url: 'https://example.com/' }],
+        ['chat_send', { chat_id: 's1', text: 'Check the route /api/composer-plus.assistant-notify-chat in the tests.' }],
+      ]) {
+        assert.deepEqual(await call(name, args, { kind: 'ask' }), { kind: 'ask' }, `${name} ${JSON.stringify(args).slice(0, 80)}: not this gate`);
+        assert.equal(reached, true, `${name}: the next gates decide`);
+      }
+    } finally { if (savedHome === undefined) delete process.env.HOME; else process.env.HOME = savedHome; }
+  }
 } finally { await rm(root, { recursive: true, force: true }); }
 console.log('protected files checks passed');

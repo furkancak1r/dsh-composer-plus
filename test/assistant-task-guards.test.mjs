@@ -264,6 +264,17 @@ await check('item 11: real approvals of 2026-11-30 (table)', async () => {
     ['a queued prompt from before the approval', TASK, undefined, [queued(1, 'eski iş yok', 50), msg(2, TASK, 40)], undefined],
     ['a queued prompt that the user took out of the queue', TASK, undefined, [msg(1, TASK, 40), queued(2, 'bekle', 30), { seq: 3, type: 'agent/inbox/spliced', time: T - 29 * 60000, data: { target: 'next-step', start: 0, removedCount: 1, inserted: [] } }], undefined],
     ['a queued server prompt (outage note)', TASK, undefined, [msg(1, TASK, 40), queued(2, host.OUTAGE_NOTES.en, 1, true)], undefined],
+    // The revoke cut (owner, 2026-12-16): a later message longer than REVOKE_SHORT_MAX (60) characters drops the approval
+    // only with an explicit revoke phrase or a content word (5 letters or more) of the quote; a short one always does.
+    ['cut: a long message about another subject with "gerek yok"', REPORT, undefined, [msg(1, REPORT, 30), msg(2, 'Tether ekranındaki ok işaretlerine de gerek yok, renkleri de biraz koyulaştıralım lütfen', 20)], undefined],
+    ['cut: a long message with "kalsın" about another subject', REPORT, undefined, [msg(1, REPORT, 30), msg(2, 'Raporun başlığı böyle kalsın, sadece tablodaki sütunların sırasını düzeltelim lütfen', 20)], undefined],
+    ['cut: a long message that names the same work', REPORT, undefined, [msg(1, REPORT, 30), msg(2, 'Promes hazırlık kontrolü bugün bekleyelim, ben yarın sabah sonuçlarına yeniden bakacağım', 20)], revoke('22:10', 'bekleyelim')],
+    ['cut: an explicit revoke phrase in a long message', REPORT, undefined, [msg(1, REPORT, 30), msg(2, 'Az önceki onayımı geri alıyorum, çünkü ekranın tasarımını yeniden düşünmem lazım', 20)], revoke('22:10', 'onayimi geri al')],
+    ['cut: "vazgeçtim" in a long message', REPORT, undefined, [msg(1, REPORT, 30), msg(2, 'Vazgeçtim, başlığı yarın yeniden konuşalım, şimdilik başka bir işe geçelim lütfen', 20)], revoke('22:10', 'vazgectim')],
+    ['cut: a short message at the limit (60 characters)', REPORT, undefined, [msg(1, REPORT, 30), msg(2, `bekle ${'x'.repeat(54)}`, 20)], revoke('22:10', 'bekle')],
+    ['cut: a message one character over the limit', REPORT, undefined, [msg(1, REPORT, 30), msg(2, `bekle ${'x'.repeat(55)}`, 20)], undefined],
+    ['cut: "İPTAL ET" in capitals (Turkish İ folded)', REPORT, undefined, [msg(1, REPORT, 30), msg(2, 'Tamam ama şunu söyleyeyim: İPTAL EDİYORUM bunu, başlığı yarın yeniden konuşacağız', 20)], revoke('22:10', 'iptal ediyorum')],
+    ['cut: a frame word ("canlı değil") is not a shared word', REPORT, undefined, [msg(1, REPORT, 30), msg(2, 'Tether ekranı da canlı değil, ok işaretlerine de gerek yok, renkleri koyulaştıralım', 20)], undefined],
   ];
   // Review 4: an event without a time does not throw (P3); a queued prompt's 12 hours count from the time it first entered
   // the inbox, also after a queue move (P4, Auto review's sentAt).

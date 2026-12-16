@@ -12015,3 +12015,53 @@ The owner made the project `Not Damon` to keep its chats away from Damon. The pe
 - dsh has no project-row slot: the marker portals into `data-row-key="workspace:<id>"`; if dsh changes that markup the marker stops (a documented shortcut, like Project status).
 - A project marker on every row could be noise; the on state is one dot and the off state is the named pill.
 - The Settings row is long; the project list must stay above the fold of that row or be clearly grouped.
+
+# Approval guard rules (Composer Plus Host, 2026-12-16)
+
+## Goal
+Furkan's approval of 2026-12-16 (onay-jetonu: 2026-12-16-kural-1): onay kuralı: sonraki mesajdaki sözcük onayı yalnız kısa mesajda, açık sonlandırma ifadesinde ya da aynı işi anınca düşürsün; dal sohbetinde dal ve geçici klasör kaldırılması için kendi yazdığım onay da geçerli olsun; bildirim ayarı dosyasına ajan yazımı reddedilsin; Composer Plus'ta testler, ayrı review, dal push'u ve CI sonrası main ve push; canlı kopyalar ayrı onayla.
+
+Second approval (exact text, typed by Furkan in the Assistant chat on 2026-12-16, onay-jetonu: 2026-12-16-kural-2), the part of this branch: "onay kuralı Composer Plus dalında sözcük onayı kısıtı, dal sohbetinde kendi yazdığım onay ve bildirim ayarı koruması tamamlansın, testler, ayrı review, dal push'u ve CI sonrası main ve push". Live copy and DSH restart: separate approval. Tether code is not changed; the difference is a row in `tether/FEATURES.md`. docs/features.json and the READMEs are not changed (if the merge needs them: stop and report).
+
+## Confirmed findings
+- relayRefusal (index.js, tools/pre-execute gate for RELAY_FIELDS) refuses a relay when any later humanPrompt message has an APPROVAL_STOP word. The same cut in removalApprovals (all.findLastIndex, then slice from the stop message).
+- typedMessages returns {time, text (relayFold), human (humanPrompt)}; humanPrompt = GUI UUID + clientTimeZone, or uppercase Swift UUID. typedPrompt = source.kind user + rpcId string.
+- removalApprovals(assistant, chat, now): chat undefined = Assistant chat (all typed messages count, approvalKinds per message). chat defined = relayed RELAY_QUOTE in the root chat's own typed messages, matched in the Assistant typed text, both quote and whole message must name the kind.
+- installRemovalGuard: tools/pre-execute for bash/pwsh only, checks removalKinds(command), then removalApprovals.
+- assistant-notify-chats.json: written by the GUI route ASSISTANT_NOTIFY_CHAT_PATH (/api/composer-plus.assistant-notify-chat) via setNotifyOff/settingsStore; read by hiddenFor (Damon tools) at each call. Breaking the file breaks hiddenFor (fail closed, hides all). dir = join(home, 'storages', 'dsh-composer-plus') in installAssistantBot.
+- Protected-files gate (installProtectedFiles): tools/pre-execute after next(), allow/ask only; toolFiles/patchPaths for apply_patch; protectedHit resolves real paths. installProtectedFiles(ctx, home) is called in apply().
+
+## Design decisions
+1. Revoke cut (shared by relayRefusal and removalApprovals): a later human message drops the approval only when (a) its folded length is at most REVOKE_SHORT_MAX (60), or (b) it has an explicit revoke phrase (APPROVAL_REVOKE_PHRASE: onay...geri al/çek, onay...kaldır, onaylamıyorum/onaylamadım/onay vermedim/vermedim, vazgeç... forms, iptal et forms, dur/durdur forms as whole message style), or (c) it shares a content word (5+ letters, folded with toLocaleLowerCase('tr') + İ/ı folded, stop words and short words skipped) with the approved quote. Named constants; one function revokeOf(text, quoteWords).
+2. Removal in a branch chat: a sentence Furkan typed in that branch chat (humanPrompt, typedMessages of the root chat) also approves, with the same form rules (approvalKinds) and the same cut. chat_send prompts, subagent tasks, agent messages, tool results, scheduled messages never count: they are not humanPrompt typedMessages of the root chat. Implementation: removalApprovals also reads the root chat's own human typed messages (typedMessages(chat)) directly, approvalKinds per message, with the revoke cut against each message's own text as the quote.
+3. Notify-settings guard: new pre-execute guard refusing write/edit/apply_patch/bash that name assistant-notify-chats.json, and bash that sends a request to the assistant-notify-chat route. The GUI route stays. Independent of Protected-files settings (always on, like the removal guard; fail closed on path match after realpath resolution where possible).
+
+## Done (2026-12-16, second chat)
+- Red check fixed: `removalApprovals` used `findIndex(i > at)` per message, but its message list `all` also held the approval itself when the cut ran over the relayed quote; the new code checks each approval message against the later human messages of the Assistant chat and the branch chat by time (`holds`), and the approval message itself is never a later message. Before the fix, `removalApprovals` returned `{branch: true, worktree: true}` for "both" followed by "Dur, bunu iptal et." (probe); after it, the hold refuses.
+- Branch-chat typed sentence: `removalApprovals` reads the root chat's own `typedMessages` with `human` (GUI UUID + clientTimeZone, or Tether's upper-case UUID). A chat_send prompt (UUID without clientTimeZone), an agent message, a scheduled message, a Composer Plus server prompt and a tool result do not count; a subagent's task is in the subagent's own log (not read). A later hold in either chat ends it.
+- `REVOKE_PHRASE`: "iptal ed…" added ("İPTAL EDİYORUM" was not caught: Turkish softens t to d). This only adds revokes.
+- Notify guard: `installNotifyGuard(ctx)` (index.js, after `installRemovalGuard` in apply()), first in the pre-execute chain (refuses without calling `next()`, so no approval card): write/edit/str_replace_editor (not view)/apply_patch paths whose name, `~/…` form or dsh real path is `assistant-notify-chats.json`; bash/pwsh text that names "assistant-notify-chat" after quotes and escapes are left out, or a glob word with "notify" that matches the file name; a tool whose name has fetch/browser/playwright/http/request/curl and whose arguments name the route. Reads (read, grep, view) and chat_send texts pass. Refusal text: `notifyRefusal`.
+- Tests: `test/removal-guard.test.mjs` ("a sentence that the user typed in the branch chat", "the revoke cut of a later message"), `test/assistant-task-guards.test.mjs` (item 11: nine `cut:` rows for relayRefusal), `test/protected-files.test.mjs` (notify guard: 7 file tool rows, 10 shell rows, 2 fetch/browser rows, 10 pass rows; fixture files in a temp folder, fake HOME).
+- `tether/FEATURES.md`: one row "Approval guard rules" under "Assistant chat: gaps" (Host only, no phone change).
+
+## Invariants
+- Never weaken a guard. The cut narrows only the later-message revoke; short/explicit/shared-word revokes still refuse.
+- No user-visible text change outside existing refusal reasons (reasons updated only in wording of the revoke branch if needed; check: if a UI text must change, stop and report). docs/features.json, READMEs, locales, tether/ untouched.
+- One guard writer per file: the GUI route is the only writer of assistant-notify-chats.json.
+
+## Acceptance tests (hand-built inputs)
+- Typed in the branch chat (humanPrompt) -> allowed; same text via chat_send/subagent/agent message/schedule -> refused.
+- Later short stop message -> refused; later long unrelated message with "gerek yok" -> still approved; later long message sharing a content word -> refused.
+- write/edit/bash/curl on the notify settings -> refused; other paths allowed.
+- Deeper: quotes with very common words and with paths.
+
+## Phases
+1. Cut in relayRefusal + removalApprovals. Tests: assistant.test.mjs, assistant-task-guards.test.mjs, assistant-guards.test.mjs, removal-guard.test.mjs updated (old revoke rows that the new rule changes are re-decided with the reason in the test).
+2. Branch-chat typed approval in removalApprovals/installRemovalGuard. Tests in removal-guard.test.mjs.
+3. Notify-settings guard. Tests: unit gate test (fake ctx pre-execute) in a new or existing test file.
+4. npm test, review-guard (separate subagent), commit IMPLEMENTATION_PLAN.md on the branch, push, CI green, merge main ff-only, push main, read main CI.
+
+## Last checkpoint
+- 2026-12-16, second chat: phases 1-3 done (see Done). `npm test` 195/195; `git diff --check` clean.
+- Last passing test command: `npm test`.
+- Open steps: review-guard round 1 (separate subagent, damon-reviewer); fixes; plan commit; branch push; branch CI; merge into main; main push; main CI.
