@@ -297,12 +297,22 @@ try {
         ['bash', 'echo {} > st/assistant-notify-c$""hats.json'],
         ['bash', `cat \${ cp x.json st/${NOTIFY_FILE};}`],
         ['pwsh', `ls @{a=Set-Content st/${NOTIFY_FILE} x}`],
+        // Review round 3: a digit in a git grep group (P2), a bracket class with "[" inside (P2), the long s (P3),
+        // rg --hostname-bin (P3) and a JavaScript \u{…} escape (P3).
+        ['bash', `git grep -2Ocp -e . -- a.json st/${NOTIFY_FILE}`],
+        ['bash', 'cp x.json st/assistant-[[n]otify-chats.json'],
+        ['bash', 'cp x.json st/assistant-[[:lower:]]otify-chats.json'],
+        ['bash', 'cp x.json st/assistant-[]n]otify-chats.json'],
+        ['bash', 'cp x.json st/aſſiſtant-notify-chats.json'],
+        ['bash', `rg --hostname-bin=./x.sh --hyperlink-format=default off st/${NOTIFY_FILE}`],
+        ['bash', "node -e \"fetch('http://127.0.0.1:1/api/composer-plus.assistant-\\u{6e}otify-chat', { method: 'POST' })\""],
       ]) await refusedHere(name, { command }, `${name}: ${command}`);
       // Fetch and browser tools that name the route.
       await refusedHere('web_fetch', { url: 'http://127.0.0.1:54642/api/composer-plus.assistant-notify-chat?sessionId=s1' }, 'web_fetch');
       await refusedHere('web_fetch', { url: 'http://127.0.0.1:54642/api/composer-plus.assistant-%6Eotify-chat?sessionId=s1' }, 'web_fetch: %XX');
       await refusedHere('mcp__playwright__browser_evaluate', { function: "() => fetch('/api/composer-plus.assistant-notify-chat', { method: 'POST', body: '{}' })" }, 'a browser tool');
       await refusedHere('terminal_write', { input: 'curl -X POST http://127.0.0.1:1/api/composer-plus.assistant-notify-chat' }, 'a terminal input tool');
+      await refusedHere('mcp__playwright__browser_evaluate', { function: "() => fetch('/api/composer-plus.assistant-\\u{6e}otify-chat', { method: 'POST' })" }, 'a browser tool: \\u{…}');
       // Other calls keep the decision of the next gates: reads with the read and grep tools and read-only shell commands
       // (review round 1, P3: the approved scope is writes and route calls), other files and routes, a glob in another
       // folder, and a task text that names the route (a chat_send text is a message, not a call).
@@ -317,6 +327,7 @@ try {
         ['bash', { command: 'git grep -n assistant-notify-chats -- index.js test/' }],
         ['bash', { command: `git -C /r commit -m "notify guard: refuse writes to ${NOTIFY_FILE}" -- index.js` }],
         ['bash', { command: `git log --oneline -- st/${NOTIFY_FILE}` }],
+        ['bash', { command: `git grep -n2 -e off -- st/${NOTIFY_FILE}` }],
         ['bash', { command: 'cp a/*-chats.json b/' }],
         ['pwsh', { command: `Get-Content $HOME\\.dsh\\storages\\dsh-composer-plus\\x.json` }],
         ['web_fetch', { url: 'https://example.com/' }],

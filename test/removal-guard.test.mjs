@@ -979,6 +979,10 @@ await check('the gate: the revoke cut of a later message', async () => {
     ['"Şimdilik hiçbir şeyi silme" (branch)', both, 'Şimdilik hiçbir şeyi silme, önce ekran görüntülerine bakmam lazım, sonra karar veririz lütfen.', 'git branch -d fix/x', false],
     ['"Şimdilik hiçbir şeyi silme" (worktree)', both, 'Şimdilik hiçbir şeyi silme, önce ekran görüntülerine bakmam lazım, sonra karar veririz lütfen.', 'git worktree remove .worktrees/fix-x', false],
     ['"Do not delete the folder yet"', both, 'Do not delete the folder yet, I want to look at the screenshots first and decide later today.', 'git worktree remove .worktrees/fix-x', false],
+    // Review round 3: more removal words, and the stop word and the removal word must be in one clause.
+    ['"Hiçbir şeyi temizlemeyin"', both, 'Hiçbir şeyi temizlemeyin, önce ekran görüntülerine bakmam lazım, sonra karar veririz lütfen.', 'git branch -d fix/x', false],
+    ['"Do not prune anything yet"', both, 'Do not prune anything yet, I want to look at the screenshots first and decide later today.', 'git worktree remove .worktrees/fix-x', false],
+    ['"Sorun yok, eski yorumları silebilirsin" (other clauses)', both, 'Sorun yok, eski yorumları silebilirsin, raporu da güncelle lütfen, sonra ekran görüntülerine bakarız.', 'git branch -d fix/x', true],
   ];
   for (const [name, approval, text, command, allowed] of kindRows) {
     logs.set('damon', [gui(1, approval, now - 60000), gui(2, text, now - 30000)]);

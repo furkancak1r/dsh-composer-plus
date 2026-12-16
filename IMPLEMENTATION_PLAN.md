@@ -12260,7 +12260,21 @@ Fixes:
 Test rows: 11 shell rows and 1 terminal row (refused), `git log -- <file>` (passes), two timing rows, three removal rows.
 The reviewer could not delete its scratch folder `~/Library/Caches/cp-onay-kurali/review2-home` (the live removal guard refused a removal with a variable).
 
+Round 2 fixes: commit 2d2b212a.
+
+## Review round 3 (review-guard-3, separate subagent, on main...2d2b212a): P0 0, P1 0, P2 2, P3 5, P4 0 (not clean: two P2)
+Fixes:
+1. P2, a digit in a git grep group (`-2Ocp`, `-n2Oecho`; the reviewer ran `-2Oecho` in this repository and git ran echo as the pager): `NOTIFY_WRITE_WORD` refuses `-[^-]*O`. `git grep -n2 -e …` still passes.
+2. P2 (added by round 2), a bracket class with "[" inside (`[[n]`): `globNames` replaces each class up to the word's last "]" with `*` (`\[[!^]?\]?[^\]]*\]+`), so `[[n]`, `[[:lower:]]` and `[]n]` match; each scan ends at the next "]" (linear).
+3. P3, the long s "ſ" (APFS opened `aſſiſtant-notify-chats.json` as the file): `notifyForms` and `globNames` read the NFKC form; `NOTIFY_NAME` and `NOTIFY_ROUTE` have the `u` flag.
+4. P3, the JavaScript escape `\u{6e}` (browser_evaluate, node -e): the decoder reads `\u{…}` and pwsh `` `u{…} ``, and printf `%b`'s `\0NNN`.
+5. P3, `rg --hostname-bin=<program>`: `NOTIFY_WRITE_WORD` refuses `--hostname…`.
+6. P3, missed revokes ("Hiçbir şeyi temizlemeyin", "Do not prune anything yet"): `REMOVAL_WORD` also has temizl, dokun, prune, clean, touch. Not added: a message that only says "bekle"/"hold on" without a removal word (a long message of that kind is in the documented limit of the owner's cut; a short one revokes).
+7. P3, false revoke ("Sorun yok, eski yorumları silebilirsin, …"): the stop word and the removal word must be in one clause (`HOLD_CLAUSE`: , ; . : ! ? ama fakat ancak but).
+Test rows: 7 refused shell rows, 1 browser row, 1 pass row (`git grep -n2`), 3 removal rows. Checks: the seven affected test files exit 0, `npm test` 196/196, `git diff --check` clean.
+Not changed (the reviewer's "close to the listed limits"): extglob `@(n)` and zsh `(n|q)` glob names; the real name of dsh's terminal input tool (not verified).
+
 ## Last checkpoint
-- 2026-12-16, third chat: review round 2 fixed (see above).
+- 2026-12-16, third chat: review round 3 fixed (see above).
 - Last passing test command: `npm test` (196/196); `git diff --check` clean.
-- Open steps: commit; review-guard round 3 (separate subagent) on `git diff main...HEAD`; if it has a P1 (the third in a row), stop and report; when it has no P1/P2, fix its P3/P4, `npm test`, merge local main by hand if it moved, plan commit, branch push, branch CI, `--no-ff` merge into main, main push, main CI.
+- Open steps: commit; review-guard round 4 (separate subagent) on `git diff main...HEAD`; if it has no P1/P2, fix its P3/P4, `npm test`, merge local main by hand if it moved, plan commit, branch push, branch CI, `--no-ff` merge into main, main push, main CI. Three rounds in a row with a P1: stop and report (rounds 1 and 2 had a P1, round 3 had none).

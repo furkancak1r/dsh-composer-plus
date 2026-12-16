@@ -7034,7 +7034,9 @@ export function removalApprovals(assistant, chat, now = Date.now()) {
   const later = [...all, ...own].filter((t) => t.human).map((t) => {
     const read = revokeRead(t.text); const hold = read.word !== undefined;
     const branch = hold && TR_ANY_BRANCH.test(read.t); const worktree = hold && TR_ANY_WORKTREE.test(read.t);
-    const any = hold && !branch && !worktree && REMOVAL_WORD.test(read.t); // names no kind: both
+    // Names no kind: a clause with a stop word and a removal word revokes both (review round 3: not "Sorun yok, eski
+    // yorumları silebilirsin, …", where the two are in other clauses).
+    const any = hold && !branch && !worktree && t.text.split(HOLD_CLAUSE).some((c) => stopWordOf(c) !== undefined && REMOVAL_WORD.test(trFold(c)));
     return { t, read, branch: branch || any, worktree: worktree || any };
   });
   // The kinds of `kinds` (approvalKinds of `message`, or of its quoted part `text`) that no later message revokes.
@@ -7111,10 +7113,10 @@ export function installRemovalGuard(ctx, assistant, now = Date.now, read = remov
  * - a file tool call that writes a file with that name (the path as given, `~/…`, or the real path that dsh's file
  *   tools use, so a symlink to it too);
  * - a bash or pwsh call that names the file or the route, unless each of its simple commands cannot write (review round
- *   1: reads stay). The text names it in one of its forms (notifyForms: quotes, escapes and line continuations out, or
- *   \xHH, \uHHHH, \NNN, pwsh `u{…} and %XX decoded first; any case), also in a here-document body or a comment; or a
+ *   1: reads stay). The text names it in one of its forms (notifyForms: NFKC, quotes, escapes and line continuations
+ *   out, or \xHH, \uHHHH, \u{…}, \NNN, %XX decoded first; any case), also in a here-document body or a comment; or a
  *   word is a glob that matches the file name in a path with "notify", "assistant-", ".dsh", "storages" or
- *   "dsh-composer-plus" ([…] reads as ?). A command that cannot write starts with the name of a NOTIFY_READ program
+ *   "dsh-composer-plus" ([…] reads as *). A command that cannot write starts with the name of a NOTIFY_READ program
  *   itself (review round 2: no path and no assignment, so not `X=/bin/cat cp …` or `./cat`) or is git with a
  *   subcommand of NOTIFY_GIT_READ (after only -C <dir> or --no-pager), with no write redirect, no option that writes a
  *   file or runs a program (NOTIFY_WRITE_WORD), no bash 5.3 `${ …;}` and in pwsh no ( or { (a hash table or a
@@ -7130,8 +7132,8 @@ export function installRemovalGuard(ctx, assistant, now = Date.now, read = remov
  * folder), or a click on the chip in a browser can still change it. Upgrade: an owner check in the Host's route. */
 export const NOTIFY_FILE = 'assistant-notify-chats.json';
 /** "assistant-notify-chat" is the start of the file name and the end of the route: one test for both. */
-const NOTIFY_NAME = /assistant-notify-chat/i;
-const NOTIFY_ROUTE = /composer-plus\.assistant-notify-chat(?!s)/i;
+const NOTIFY_NAME = /assistant-notify-chat/iu;
+const NOTIFY_ROUTE = /composer-plus\.assistant-notify-chat(?!s)/iu;
 const NOTIFY_TOOLS = /fetch|browser|playwright|http|curl|request(?!_secret)/i;
 const NOTIFY_GLOB_PATH = /notify|assistant-|\.dsh|storages|dsh-composer-plus/i;
 /** Programs that cannot write this file or call a route (less is not here: its -o writes a log file). git commit
@@ -7139,20 +7141,21 @@ const NOTIFY_GLOB_PATH = /notify|assistant-|\.dsh|storages|dsh-composer-plus/i;
 const NOTIFY_READ = new Set(['cat', 'head', 'tail', 'grep', 'rg', 'wc', 'ls', 'stat', 'diff', 'jq']);
 const NOTIFY_GIT_READ = new Set(['grep', 'log', 'show', 'diff', 'status', 'blame', 'commit']);
 /** A write redirect (>, >>, >|, 2>, &>, <>, *>) or an option that writes a file or runs a program (git --output, rg
- * --pre, git grep -O also in a group such as -nO, and --open-files-in-pager with each unique prefix from --op; review
- * round 2). Over-deny is accepted (ls -O). */
-const NOTIFY_WRITE_WORD = /^(?:\d*|&|\*|\{\w+\})<?>|^(?:--(?:output|pre|op)|-[A-Za-z]*O)/;
+ * --pre and --hostname-bin, git grep -O also in a group such as -nO or -2O, and --open-files-in-pager with each
+ * unique prefix from --op; review rounds 2 and 3). Over-deny is accepted (ls -O). */
+const NOTIFY_WRITE_WORD = /^(?:\d*|&|\*|\{\w+\})<?>|^(?:--(?:output|pre|op|hostname)|-[^-]*O)/;
 const NOTIFY_TERMINAL = /terminal|shell|command|exec/i;
 /** The forms of `text` that can read as the name: quotes and escapes left out (`assistant-notify-"chats".json`), and
- * the same after \xHH, \uHHHH, \UHHHHHHHH, \NNN (bash $'…', printf), pwsh `u{…} and %XX (a URL) are decoded. Line
+ * the same after \xHH, \uHHHH, \UHHHHHHHH, \NNN (bash $'…'), \0NNN (printf %b), \u{…} (JavaScript) and pwsh `u{…},
+ * and %XX (a URL) are decoded. Both are NFKC (review round 3: the long s "ſ" is an "s" for the file system). Line
  * continuations and a $ before a quote (an empty $'' or $"" in a name; review round 2) are left out in both. Two
  * forms, so that an escape that the shell keeps as a letter (\c) is read too. */
 const notifyForms = (text) => {
-  const t = String(text ?? '').replace(/\\\r?\n/g, '').replace(/\$(?=['"])/g, '');
+  const t = String(text ?? '').normalize('NFKC').replace(/\\\r?\n/g, '').replace(/\$(?=['"])/g, '');
   // Case-sensitive: \U (8 digits) and \u (4 digits) differ (review round 2: with the i flag, \u read \U0000006e).
-  const decoded = t.replace(/\\(?:x([0-9a-fA-F]{1,2})|U([0-9a-fA-F]{1,8})|u([0-9a-fA-F]{1,4})|([0-7]{1,3}))|`[uU]\{([0-9a-fA-F]{1,6})\}|%([0-9a-fA-F]{2})/g, (m, x, U, u, o, p, pc) => {
-    const n = o !== undefined ? parseInt(o, 8) & 0xff : parseInt(x ?? U ?? u ?? p ?? pc, 16);
-    return n <= 0x10ffff ? String.fromCodePoint(n) : '';
+  const decoded = t.replace(/\\(?:x([0-9a-fA-F]{1,2})|U([0-9a-fA-F]{1,8})|u([0-9a-fA-F]{1,4})|0([0-7]{3})|([0-7]{1,3}))|[`\\][uU]\{([0-9a-fA-F]{1,6})\}|%([0-9a-fA-F]{2})/g, (m, x, U, u, z, o, p, pc) => {
+    const n = (z ?? o) !== undefined ? parseInt(z ?? o, 8) & 0xff : parseInt(x ?? U ?? u ?? p ?? pc, 16);
+    return n <= 0x10ffff ? String.fromCodePoint(n).normalize('NFKC') : '';
   });
   return [t, decoded].map((s) => s.replace(/["'`\\]/g, ''));
 };
@@ -7173,10 +7176,12 @@ export function installNotifyGuard(ctx) {
     }
     return undefined;
   };
-  // A word as given (a pwsh path keeps its \ separators) and decoded (bash $'…' escapes); a bracket class reads as ?.
-  // Review round 2 (P2): only a word with a glob character, and a class without "[" inside (linear: "[" x 100 000).
-  const globNames = (word) => /[*?[]/.test(word) && [word.replace(/\\/g, '/'), notifyForms(word)[1]].some((form) => {
-    const path = form.replace(/\[[^\][]*\]/g, '?').toLowerCase();
+  // A word as given (NFKC; a pwsh path keeps its \ separators) and decoded (bash $'…' escapes); a bracket class
+  // ([[n], [[:lower:]], []n]) reads as *. Review rounds 2 and 3: only a word with a glob character, and only up to its
+  // last "]", so that each class scan ends at the next "]" (linear: "[" x 100 000).
+  const globNames = (word) => /[*?[]/.test(word) && [word.normalize('NFKC').replace(/\\/g, '/'), notifyForms(word)[1]].some((form) => {
+    const e = form.lastIndexOf(']') + 1;
+    const path = (form.slice(0, e).replace(/\[[!^]?\]?[^\]]*\]+/g, '*') + form.slice(e)).toLowerCase();
     const part = basename(path);
     return /[*?]/.test(part) && NOTIFY_GLOB_PATH.test(path) && wildMatch(part, NOTIFY_FILE);
   });
@@ -12578,7 +12583,9 @@ const NEGATIVE = new RegExp(String.raw`${WORD}(?:degil|hayir|yok|kalsin|kalacak|
 const TR_DELETE = new RegExp(String.raw`${WORD}(?:sil|kaldir)\p{L}*`, 'gu');
 const TR_DELETE_ANY = new RegExp(String.raw`${WORD}(?:sil|kaldir)`, 'u');
 /** A removal word of a later message with a stop word, on the folded text (removalApprovals, review round 2). */
-const REMOVAL_WORD = new RegExp(String.raw`${WORD}(?:sil|kaldir|delet|remov)`, 'u');
+const REMOVAL_WORD = new RegExp(String.raw`${WORD}(?:sil|kaldir|temizl|dokun|delet|remov|prune|clean|touch)`, 'u');
+/** The clauses of a later message for REMOVAL_WORD (review round 3), on its text before the fold. */
+const HOLD_CLAUSE = /[,;.:!?]|(?<![\p{L}\p{N}])(?:ama|fakat|ancak|but)(?![\p{L}\p{N}])/iu;
 const APPROVE_FORMS = new Set(['silinsin', 'silinebilir', 'silin', 'sil', 'silebilirsin', 'silinecek', 'kaldirilsin', 'kaldirilabilir', 'kaldir']);
 // What a negative clause is about: dal, branch, worktree, klasör with any suffix. What names a kind in a positive clause
 // (stricter): a form of dal (dal, dalı, dalın, dalını, dallar …; not dalda, dalga) or branch (also with a Turkish ending:
