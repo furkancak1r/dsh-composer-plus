@@ -87,7 +87,9 @@ assert.equal(fits().length, 0, 'unloading the plugin removes every style');
   assert.deepEqual(approval(), ['allowForChat', 'rejectNote'], 'on by default: one approval style per feature');
   const css = head.find((n) => n.getAttribute('data-composer-plus-approval-fit') === 'rejectNote').textContent;
   for (const rule of css.split('\n')) assert.ok(rule.startsWith('[data-approval-key] :has(> [data-composer-plus-approval-action])'), `only a card row with our button: ${rule}`);
-  assert.match(css, /\{ flex-wrap: wrap; row-gap: 8px; \}/, 'the row wraps');
+  // dsh 0.3.0 puts Reject and Allow in their own box that does not shrink (`.actions`, flex-shrink 0): without
+  // flex-shrink and min-width that box stays as wide as its buttons, and at 560 px "Allow for this chat" left the card.
+  assert.match(css, /\{ flex-wrap: wrap; row-gap: 8px; flex-shrink: 1; min-width: 0; \}/, 'the row wraps and may shrink to the card');
   assert.match(css, /> button \{ flex: none; white-space: nowrap; \}/, 'each label stays on one line');
   assert.doesNotMatch(css, /position|z-index|display: none|overflow|_[A-Za-z0-9]{6}_/, 'nothing hidden or covered, no hashed class names');
   assert.equal((src.match(/'data-composer-plus-approval-action': ''/g) ?? []).length, 2, 'both card buttons (Allow for this chat, Reject with note…) carry the marker');

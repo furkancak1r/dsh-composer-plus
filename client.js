@@ -792,8 +792,10 @@ ${row} [data-composer-plus-grants] { flex: none; white-space: nowrap; }`;
      * (Allow for this chat, Reject with note…) in a narrow chat, the four buttons shrink and each label breaks over
      * several lines, out of its button (owner report). While one of our buttons is in the row, the row wraps and each
      * button keeps its label on one line. Only dsh's markup attribute, no generated class names.
+     * dsh 0.3.0 puts Reject and Allow in their own box that keeps its full width (`.actions`, `flex-shrink: 0`); our row
+     * may shrink to the card there, or it stays on one line and the first button leaves the card at the left.
      * ponytail: a single label wider than the whole card still overflows; then the card's own `overflow: hidden` cuts it. */
-    const APPROVAL_FIT_CSS = `[data-approval-key] :has(> [data-composer-plus-approval-action]) { flex-wrap: wrap; row-gap: 8px; }
+    const APPROVAL_FIT_CSS = `[data-approval-key] :has(> [data-composer-plus-approval-action]) { flex-wrap: wrap; row-gap: 8px; flex-shrink: 1; min-width: 0; }
 [data-approval-key] :has(> [data-composer-plus-approval-action]) > button { flex: none; white-space: nowrap; }`;
     const installApprovalFit = (doc, id) => installStyle(doc, 'data-composer-plus-approval-fit', APPROVAL_FIT_CSS, id);
 
@@ -13913,6 +13915,9 @@ a.cpi-btn{text-decoration:none;color:var(--dsw-alias-state-business-primary,#3b6
       // 2026-11-30: off by default there, with a note). The version comes from dsh's boot manifest (`release.version`,
       // dsh-client-modules 0.2.1+); a prerelease of 0.2.3 (alpha, rc) counts as 0.2.3. No version (older dsh): on.
       subagentRunning: { reason: 'sessionPanel', detect: () => dshAtLeast(globalThis.__DSH_BOOT__?.release?.version, [0, 2, 3]) },
+      // dsh 0.2.3 and later recall the sent prompts on ↑/↓ themselves (dsh-client-ui-conversation input/editor/keymap.ts
+      // `recallHistory`; Furkan, 2026-12-15: only dsh's recall there). The same boot manifest version as above.
+      inputHistory: { reason: 'native', detect: () => dshAtLeast(globalThis.__DSH_BOOT__?.release?.version, [0, 2, 3]) },
     };
     /** True when a dsh version text ("0.2.3-alpha.2") is at least `min`; the prerelease part is not compared. */
     const dshAtLeast = (text, min) => { const v = versionOf(String(text ?? '').split(/[-+]/)[0]); return v !== undefined && compareVersions(v, min) >= 0; };

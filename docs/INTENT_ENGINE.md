@@ -59,7 +59,16 @@ Run `npm test` with Node 22+; the runner creates temporary homes. For an isolate
 node test/browser-intent-engine.mjs /path/to/dsh/lib/bin.js /path/to/another/dsh/lib/bin.js
 ```
 
-The harness creates new credentials, a disposable engine home and synthetic workspaces. It verifies a real model suggestion, unknown-task abstention, four constraint cases and a terminal phase. On Linux, both dsh 0.2.0-rc.2 and 0.2.1-rc.2 passed with the installed 0.6.0 wheel and Chromium. An offline cross-check compared 14 issues × 9 phases × 8 goals × 5 constraint settings × 3 policy profiles: all 15,120 Host projections matched the reference action or abstention and applicable estimates. This is protocol coverage, **not** an accuracy benchmark or a live installation. No release or npm publish is involved.
+The harness creates new credentials, a disposable engine home and synthetic workspaces. It verifies a real model suggestion, unknown-task abstention, four constraint cases and a terminal phase. On Linux, both dsh 0.2.0-rc.2 and 0.2.1-rc.2 passed with the installed 0.6.0 wheel and Chromium. An offline cross-check compared 14 issues × 9 phases × 8 goals × 5 constraint settings × 3 policy profiles: all 15,120 Host projections matched the reference action or abstention and applicable estimates. This is protocol coverage, **not** an accuracy benchmark or a live installation. No release or npm publish is involved. Replay that offline matrix with an explicitly installed IntentEngine wheel:
+
+```sh
+node test/intent-engine-matrix.mjs /absolute/path/to/engine-venv/bin/python
+```
+
+The command uses a fresh temporary home with no inherited credentials. It compares
+the SDK's validated projection with the Host's suggestion or abstention for
+each synthetic case, with no listener, user files, service, or network. It is
+separate from public CI, which does not need the private standalone engine.
 
 ## Türkçe
 
@@ -101,4 +110,4 @@ Bağımsız IntentEngine **0.6.0** (IE001–IE100), Python 3.11+ ve NumPy 1.26�
 
 İlk 100 değişiklikten önizlemeyle ilgili sözleşme, yetki, kimlik ve açıklama kontrolleri kullanılır. Eğitim, deneyim verisi, kayıt defteri, yedekleme, yerel danışman ve model yükseltme işlevleri motorda kalır. Her tıklamada önce `/v1/capabilities` ve `/v1/model/status` okunur, ardından yalnızca bir kez `/v1/explain` çağrılır. Her isteğin kimliği ayrıdır. Toplam süre 2,5 saniye; girdi 1 KiB, her motor yanıtı en fazla 8 KiB. Bilinmeyen alanlar kullanıcıya aktarılmaz. Yinelenen JSON anahtarı, uyumsuz şema, geniş yetki veya izin dışı eylem reddedilir. Otomatik yeniden deneme ve yönlendirme yoktur.
 
-`npm test` geçici kullanıcı dizinleriyle çalışır. [Tarayıcı sınaması](#developer-verification) Linux’ta gerçek v0.6.0 wheel, Chromium, dsh 0.2.0-rc.2 ve 0.2.1-rc.2 ile geçti. İki sürümde öneri, bilinmeyen görev, dört kısıt ve son aşama sınandı. Ayrıca üç politika profilindeki 15.120 sentetik seçim birleşiminde Host’un eylem, çekimserlik ve ilgili tahminleri referansla eşleşti. Bu **doğruluk ölçümü değildir**. Canlı kuruluma, ana dala veya npm sürümüne dokunulmaz.
+`npm test` geçici kullanıcı dizinleriyle çalışır. [Tarayıcı sınaması](#developer-verification) Linux’ta gerçek v0.6.0 wheel, Chromium, dsh 0.2.0-rc.2 ve 0.2.1-rc.2 ile geçti. İki sürümde öneri, bilinmeyen görev, dört kısıt ve son aşama sınandı. Ayrıca üç politika profilindeki 15.120 sentetik seçim birleşiminde Host’un eylem, çekimserlik ve ilgili tahminleri referansla eşleşti. Bu **doğruluk ölçümü değildir**. [Çevrimdışı matrisi yeniden çalıştırmak için](#developer-verification) kurulu motorun Python yolunu verin; komut gerçek yapılandırmayı veya anahtarları kullanmaz. Canlı kuruluma, ana dala veya npm sürümüne dokunulmaz.

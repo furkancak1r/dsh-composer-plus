@@ -1895,12 +1895,16 @@ struct LineView: View {
     /// A text that a stop cut, in the Damon chat with Assistant messages only (no turn row there): its Stopped mark.
     var stopped = false
     @State private var open = false
+    /// Starts open: only the screenshot test sets it (it renders a card without a tap); false (the app) keeps the tap toggle.
+    var startsOpen = false
     @State private var copied = false
     @State private var selecting = false
     /// The text that this row shows: the card's topic of a split reply, else the whole line (Copy, Share, Quote, Select Text).
     private var shown: String { line.kind == .assistant ? part ?? line.text : line.text }
     var body: some View {
-        content.contextMenu {
+        content
+            .onAppear { if startsOpen { open = true } }
+            .contextMenu {
             Button { UIPasteboard.general.string = [shown, line.output].compactMap { $0 }.joined(separator: "\n\n") } label: { Label("Copy", systemImage: "doc.on.doc") }
             if line.kind == .assistant || line.kind == .reasoning, !live { Button { selecting = true } label: { Label("Select Text", systemImage: "selection.pin.in.out") } }
             if line.kind == .assistant, !live { ShareLink(item: shown) { Label("Share", systemImage: "square.and.arrow.up") } }
@@ -1972,22 +1976,28 @@ struct LineView: View {
             Text(line.text).font(.footnote).foregroundStyle(.secondary).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
         case .command: Label(line.text, systemImage: "chevron.right").font(.footnote.monospaced()).foregroundStyle(.secondary)
         case .tool:
-            // Codex-style: one row per call, status icon, tap to see full arguments + output.
+            // Codex-style: one row per call, status icon, tap to see full arguments + output. A command tool opens
+            // as the shell card (Kabuk / Çıktı), like the desktop's open step.
+            let isCommand = stepKind(line.tool ?? "") == "commands"
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 6) {
                     // an interrupted call from an earlier turn never gets output; only the turn in flight may spin
-                    if line.output == nil && c.running && inCurrentTurn(line.id, in: c.transcript) { ProgressView().controlSize(.mini) }
+                    if callRuns { ProgressView().controlSize(.mini) }
+                    else if isCommand { Image(systemName: line.failed ? "xmark.circle" : "terminal").foregroundStyle(line.failed ? Color.red : .secondary) }
                     else { Image(systemName: line.failed ? "xmark.circle" : line.output == nil ? "terminal" : "checkmark.circle").foregroundStyle(line.failed ? Color.red : .secondary) }
                     Text(line.text).lineLimit(open ? nil : 1)
                     Spacer(minLength: 0)
-                    if line.output?.isEmpty == false || line.args?.isEmpty == false { Image(systemName: "chevron.right").font(.caption2).rotationEffect(.degrees(open ? 90 : 0)) }
+                    if line.output?.isEmpty == false || line.args?.isEmpty == false {
+                        Image(systemName: isCommand ? "chevron.down" : "chevron.right").font(.caption2.weight(.semibold)).rotationEffect(.degrees(open ? (isCommand ? 180 : 90) : 0))
+                    }
                 }
                 .font(.footnote.monospaced()).foregroundStyle(.secondary)
-                if open, let a = line.args, !a.isEmpty {
+                if open, isCommand, line.args?.isEmpty == false || line.output?.isEmpty == false || callRuns { commandCard }
+                else if open, let a = line.args, !a.isEmpty {
                     Text(a).font(.caption.monospaced()).foregroundStyle(.tertiary).textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 22)
                 }
-                if open, let o = line.output, !o.isEmpty {
+                if open, !isCommand, let o = line.output, !o.isEmpty {
                     Text(o).font(.caption.monospaced()).foregroundStyle(line.failed ? .red : .secondary).textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading).padding(8).padding(.trailing, 28)
                         .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -2052,6 +2062,77 @@ struct LineView: View {
                 .padding(.horizontal, 10).padding(.vertical, 6).frame(maxWidth: .infinity, alignment: .leading)
                 .background(Color.orange.opacity(0.16), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
+    }
+    /// The open step of a command tool (Furkan's example, 2026-12-16): a dark rounded card with a thin line on the
+    /// left, the shell header and its command, a divider, the output header, and "Çalıştırılıyor" at the bottom
+    /// right while the command runs. Long output folds to `commandOutputFoldLines` lines until expanded.
+    @State private var outputOpen = false
+    @State private var copiedCommand = false
+    /// This call runs now: no output yet, in the turn in flight (an interrupted call of an earlier turn never gets output).
+    private var callRuns: Bool { line.output == nil && c.running && inCurrentTurn(line.id, in: c.transcript) }
+    @ViewBuilder private var commandCard: some View {
+        // The `command`/`cmd` of the args gets the `$ ` prefix and Copy command. Args without one (terminal_* tools) or
+        // args cut before parsing (compactJSON's limit) show as raw text, without the prefix and the button.
+        let cmd = commandText(line.args)
+        let out = foldedOutput(line.output ?? "")
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 6) {
+                Text("Shell").font(.subheadline).foregroundStyle(.primary)
+                Spacer(minLength: 0)
+                if let cmd {
+                    Button {
+                        UIPasteboard.general.string = cmd; UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        copiedCommand = true
+                        Task { try? await Task.sleep(for: .seconds(1.5)); copiedCommand = false }
+                    } label: {
+                        Image(systemName: copiedCommand ? "checkmark" : "doc.on.doc").font(.footnote).foregroundStyle(.secondary).frame(width: 44, height: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).accessibilityLabel(copiedCommand ? "Copied" : "Copy command")
+                }
+            }
+            if let cmd {
+                Text(verbatim: "$ \(cmd)").font(.footnote.monospaced()).foregroundStyle(.primary).textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            } else if let a = line.args, !a.isEmpty {
+                Text(verbatim: a).font(.footnote.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            Divider()
+            HStack(spacing: 6) {
+                Text("Output").font(.subheadline).foregroundStyle(.primary)
+                Spacer(minLength: 0)
+                if out.foldable {
+                    Button { withAnimation { outputOpen.toggle() } } label: {
+                        Image(systemName: outputOpen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right").font(.footnote).foregroundStyle(.secondary).frame(width: 44, height: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(outputOpen ? Text("Collapse output") : Text("Expand output"))
+                    .accessibilityValue(Text(outputOpen ? "Expanded" : "Collapsed"))
+                }
+                if let o = line.output, !o.isEmpty {
+                    Button {
+                        UIPasteboard.general.string = o; UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        copied = true
+                        Task { try? await Task.sleep(for: .seconds(1.5)); copied = false }
+                    } label: {
+                        Image(systemName: copied ? "checkmark" : "doc.on.doc").font(.footnote).foregroundStyle(.secondary).frame(width: 44, height: 44).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).accessibilityLabel(copied ? "Copied" : "Copy output")
+                }
+            }
+            if let o = line.output, !o.isEmpty {
+                Text(verbatim: outputOpen ? o : out.text).font(.footnote.monospaced()).foregroundStyle(line.failed ? .red : .primary).textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            if callRuns {
+                HStack { Spacer(minLength: 0); Text("Running…").font(.footnote).foregroundStyle(.secondary) }
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(.secondarySystemFill), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        // the thin left line sits in the card's padding, clear of the text
+        .overlay(alignment: .leading) { Rectangle().fill(Color(.separator)).frame(width: 1).padding(.vertical, 14).padding(.leading, 7) }
     }
     /// Long tool output stays collapsed until tapped.
     func tap(_ v: some View, _ n: Int) -> some View {

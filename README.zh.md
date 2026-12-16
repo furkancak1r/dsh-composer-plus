@@ -44,7 +44,7 @@ dsh plugin --profile web add dsh-composer-plus
 | **回合回退** | <a id="feature-turnrollback"></a>将鼠标悬停在你的某条消息上，点击 **↶**（在“复制”旁边）。**仅对话** 会把这条消息及其后的所有内容（回复、工具调用）从对话和模型上下文中移除，并把这条消息放回输入框：修改后再次发送即可。**对话和文件** 会先列出这条消息之后发生变化的项目文件，然后把它们也恢复原样。这也包括命令（`bash`）所做的更改，而不只是 dsh 编辑工具所做的更改。正在运行的回合会先停止。对话日志永远不会被重写：一个隐藏标记会隐藏被撤回的部分，方式与 dsh 自带的 `/compact` 隐藏旧消息相同。如果安装了 [dsh-rewind-plugin](https://www.npmjs.com/package/dsh-rewind-plugin)，则由它负责这项工作，Composer Plus 不会再显示第二个按钮。回退之后，输入框上方会出现 **重新应用** 栏：它会从回退之前开始一个新对话（消息和上下文相同），选择 **对话和文件** 时还会恢复文件；回退之后你更改过的文件会被列出并保留，除非你勾选覆盖它的选项。 | <a href="assets/features/turnRollback.webp"><img src="assets/features/turnRollback.webp" width="160" alt="截图：回合回退"></a> |
 | **删除对话** | <a id="feature-deletechat"></a>侧边栏 → 对话的 **…** 菜单（或右键点击）→ **删除…** → **删除**。dsh 本身只能归档。对话会停止（包括它的回合、后台任务、子代理和定时任务，与 dsh 自带的归档相同），它保存的历史记录连同子代理对话会移到 macOS 废纸篓（在其他系统上为 `$DSH_HOME/trash`）。要找回它，请把文件夹放回原处并重启 dsh：它会显示在侧边栏的 **仅显示已归档** 视图中。 | <a href="assets/features/deleteChat.webp"><img src="assets/features/deleteChat.webp" width="160" alt="截图：删除对话"></a> |
 | **输入框中的项目名称** | <a id="feature-projectname"></a>输入框下方那一行（回合数、token、缓存命中、上下文）以对话的项目名称开头，让你随时知道对话在哪个项目中工作。这里显示的是 dsh 自己的项目标题；项目没有标题时，显示文件夹名称。将鼠标悬停在上面可查看完整的文件夹路径。点击它可在侧边栏中找到该对话（列表视图和项目视图均可）：侧边栏和项目会展开（折叠的项目及其 **展开其余 N 个会话** 也会展开），列表会滚动到该对话，该对话会闪烁 5 秒。 | <a href="assets/features/projectName.webp"><img src="assets/features/projectName.webp" width="160" alt="截图：输入框中的项目名称"></a> |
-| **输入历史** | <a id="feature-inputhistory"></a>在空输入框中按 `↑` / `↓`，可以像在终端里一样浏览你发送过的消息。 | <a href="assets/features/inputHistory.webp"><img src="assets/features/inputHistory.webp" width="160" alt="截图：输入历史"></a> |
+| **输入历史** | <a id="feature-inputhistory"></a>在空输入框中按 `↑` / `↓`，可以像在终端里一样浏览你发送过的消息。dsh 0.2.3 及更高版本自己就能用 `↑` / `↓` 调出之前的消息，因此本功能在那里默认关闭，设置中也会注明。要在那里使用它，请将其开启：开启后由 Composer Plus 代替 dsh 自己的功能处理这两个键。 | <a href="assets/features/inputHistory.webp"><img src="assets/features/inputHistory.webp" width="160" alt="截图：输入历史"></a> |
 | **Shift+Tab 计划模式** | <a id="feature-plantoggle"></a>`Shift+Tab` 会在草稿开头添加 `/plan `（再按一次可移除）。如果对话已处于计划模式，`Shift+Tab` 会退出计划模式。 | <a href="assets/features/planToggle.webp"><img src="assets/features/planToggle.webp" width="160" alt="截图：Shift+Tab 计划模式"></a> |
 | **保持输入框焦点** | <a id="feature-keepfocus"></a>发送 `/` 命令或技能后，光标仍留在输入框中，你可以立即继续输入。对于输入命令后按 `Enter` 的键盘宏，这同样有效。dsh 在解析命令时会把输入框设为只读，浏览器随后会移除焦点。本功能会把焦点放回输入框，除非菜单、对话框或其他输入框正持有焦点。 | <a href="assets/features/keepFocus.webp"><img src="assets/features/keepFocus.webp" width="160" alt="截图：保持输入框焦点"></a> |
 | **长文本粘贴为文件** | <a id="feature-longpaste"></a>在对话输入框中粘贴超过 5,000 个字符的纯文本（日志、堆栈跟踪、diff）时，文本不会进入输入框，而会变成一个附加的 `.txt` 文件，显示为输入框上方 dsh 的文件卡片；点它的 ✕ 即可移除。模型拿到文件路径，只在需要时才读取文件，因此长文本几乎不占用上下文。较短的粘贴、图片和文件照旧粘贴。无法附加文件时（例如在子代理对话中），文本按普通文本粘贴，并有提示说明。默认关闭。 | <a href="assets/features/longPaste.webp"><img src="assets/features/longPaste.webp" width="160" alt="截图：长文本粘贴为文件"></a> |
@@ -285,6 +285,7 @@ English · 中文 · Türkçe · Español · Português (Brasil) · Français ·
 - **本对话内允许** 从授权的那一刻开始计算时限。新的时限会立即应用于仍在生效的授权，因此更短的时限可能会让它们立即结束。1.12 及更早版本的授权没有时间信息：更新后，代理会就这些工具再询问一次。
 - **长文本粘贴为文件** 只处理在对话输入框中粘贴的超过 5,000 个字符的纯文本，这个上限是固定的。粘贴后，dsh 会立即把文件上传到 dsh 文件夹中自己的附件存储里（不在项目文件夹中），并且不会删除它，即使你移除卡片或不发送也是如此。页面重新加载后文件卡片不会保留（dsh 只保留草稿文本），这时请重新粘贴文本。模型拿到文件路径，用文件工具读取文件。带图片或文件的粘贴、以 `/` 开头的草稿（命令）、子代理对话以及无法附加文件的输入框仍按普通方式粘贴。Tether（iPhone）没有此功能。
 - **保持输入框焦点** 只在发送 `/` 命令或技能后才会把焦点还给输入框。dsh 解析命令时，输入框会有几毫秒处于只读状态，因此这段时间内按下的键会丢失。如果 dsh 的 `/` 菜单仍然打开，`Enter` 会选择高亮的行，而不会发送。
+- **输入历史** 在 dsh 0.2.3 及更高版本中默认关闭，因为 dsh 自己就能用 `↑` / `↓` 调出之前的消息。要使用它，请在 **设置 → Composer Plus** 中开启：开启后由 Composer Plus 代替 dsh 自己的功能处理这两个键。
 - **问题卡片适应窗口** 只改变 dsh 的问题卡片，不改变计划审阅卡片。它通过 dsh 的标记（`data-question-key`、`data-question-scroll`）找到卡片；如果 dsh 更新改变了这些标记，卡片会按 dsh 自己的样子显示。卡片高度跟随窗口，而不是对话：在较窄侧边面板中的对话里，较高的卡片仍可能超出对话上方。
 - **对话标题栏适应窗口** 通过 dsh 生成的类名（`_titleRow`、`_titleCluster`、`_crumbs`、`_headerActions`、`_headerUtilities`）找到对话标题栏，因为 dsh 没有为它提供布局接口。如果 dsh 更新改了这些类名，标题栏按 dsh 原样显示。在很窄的对话栏中，标题栏可能占两到三行，所以消息上方的空间会变小。
 - **标题栏显示运行中的子代理**只更改 dsh 自身计数的文字和列表的顺序（运行中的子代理在前）。在子代理对话中，对话标题旁的列表保持 dsh 的顺序。它统计对话的直接子代理（与 dsh 的计数相同），不包括子代理的子代理。dsh 绘制打开的列表时没有给插件留位置，所以总数行放在 dsh 列表结构（`role="tree"`）的上方。如果 dsh 更新改变了这一结构，列表中就没有总数行，标题栏仍显示运行中的数量。
@@ -373,7 +374,7 @@ English · 中文 · Türkçe · Español · Português (Brasil) · Français ·
 
 **如何查看对话属于哪个项目？** 看输入框下方那一行：开启 **输入框中的项目名称**（默认开启）后，这一行会以项目名称开头。将鼠标悬停在上面可查看文件夹路径。
 
-**如何在 dsh 输入框中使用 ↑/↓ 消息历史？** 安装本插件；在空输入框中按 `↑` / `↓` 即可浏览你发送过的消息。
+**如何在 dsh 输入框中使用 ↑/↓ 消息历史？** 安装本插件；在空输入框中按 `↑` / `↓` 即可浏览你发送过的消息。dsh 0.2.3 及更高版本自己就能用 `↑` / `↓` 调出之前的消息，因此在那里 **输入历史** 默认关闭：只有当你希望由 Composer Plus 处理这两个键时，才在 **设置 → Composer Plus** 中开启它。
 
 **如何不输入“继续”就让被停止或失败的 dsh 回合继续？** 使用本插件后，回合被停止、失败或中断时，发送按钮会变成 **▶**；点击一次即可继续。
 
@@ -592,7 +593,7 @@ npm test
 
 **新功能规则：** 设置 → Composer Plus 中的每个功能行都会显示一张截图。把功能 id 添加到 `client.js` 的 `SHOT_OF` 和 `index.js` 的 `SHOTS` 中，并发布 `assets/features/<id>.webp`（从临时演示 dsh 中截取，使用英文界面，大小约 60 kB 或更小）。把该功能（使用同一张图片）添加到 `docs/features.json`，然后运行 `npm run build:readme`：它会写入 `README.md` 和每个翻译版 `README.<id>.md` 的功能表格，以及 `llms.txt` 中的列表。功能没有截图时，`test/shots.test.mjs` 会失败；`test/browser-settings-shots.mjs` 会检查真实的设置页面。每次更改的完整检查清单见 [AGENTS.md](AGENTS.md)。
 
-测试会在假的 React/DOM 上运行真实的 `client.js`，并在临时 git 仓库上运行真实的 `index.js`（Host 端）。Tether 网关测试（`test/tether-gateway.test.mjs`）使用模拟的 dsh host 和真实的 TLS 网关。iPhone 应用位于 `tether/ios` 中（见 [tether/README.md](tether/README.md) 和 [tether/AGENTS.md](tether/AGENTS.md)）。每个 Host 路由、它的请求以及 Tether 能否调用它，都列在 [docs/ROUTES.md](docs/ROUTES.md) 中。`node test/browser-history.mjs '<dsh web URL with ?token=…>'` 会在真实浏览器中，针对一个使用独立 `DSH_HOME` 的临时 `dsh web` 检查输入历史。
+测试会在假的 React/DOM 上运行真实的 `client.js`，并在临时 git 仓库上运行真实的 `index.js`（Host 端）。Tether 网关测试（`test/tether-gateway.test.mjs`）使用模拟的 dsh host 和真实的 TLS 网关。iPhone 应用位于 `tether/ios` 中（见 [tether/README.md](tether/README.md) 和 [tether/AGENTS.md](tether/AGENTS.md)）。每个 Host 路由、它的请求以及 Tether 能否调用它，都列在 [docs/ROUTES.md](docs/ROUTES.md) 中。`PLAYWRIGHT=… node test/browser-history.mjs <dsh lib/bin.js>` 会在真实浏览器中，针对一个使用独立 `DSH_HOME` 的临时 `dsh web` 检查输入历史；如果给出正在运行的 `dsh web` 的 URL（`'<dsh web URL with ?token=…>'`），它只检查开启后的那一步。
 
 语言包是 `locales/<id>.json` 中的纯数据 JSON，由 `npm run build:locales` 嵌入到唯一的客户端入口中（不使用翻译服务，也不在运行时下载）。`npm test` 会检查每个语言包是否覆盖全部键、占位符和换行是否一致，以及跟随系统语言和手动覆盖时的行为。如需在本地安装的 Playwright 中进行隔离的真实应用检查：
 
