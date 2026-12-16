@@ -4769,6 +4769,7 @@
     "suggest.row": "Öneri getir",
     "suggest.rowHint": "{name} sohbeti, hafızayı ve proje notlarını okur; bütün projeler için dışarıdan bakan öneriler yazar.",
     "suggest.again": "Yeni öneri getir",
+    "suggest.stop": "Durdur",
     "suggest.loading": "{name} öneri hazırlıyor: sohbeti, hafızayı ve proje notlarını okuyor. Bu birkaç dakika sürebilir.",
     "suggest.late": "Öneriler gelmedi. Yeniden deneyin.",
     "suggest.failed": "Öneri istenemedi: {error}",

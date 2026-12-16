@@ -3034,6 +3034,7 @@
     "suggest.row": "Vorschläge holen",
     "suggest.rowHint": "{name} liest den Chat, das Gedächtnis und die Projektnotizen und schreibt Vorschläge für alle Projekte aus einer Sicht von außen.",
     "suggest.again": "Neue Vorschläge holen",
+    "suggest.stop": "Stoppen",
     "suggest.loading": "{name} bereitet Vorschläge vor: Der Chat, das Gedächtnis und die Projektnotizen werden gelesen. Das kann einige Minuten dauern.",
     "suggest.late": "Es kamen keine Vorschläge. Versuche es noch einmal.",
     "suggest.failed": "Vorschläge konnten nicht angefordert werden: {error}",
