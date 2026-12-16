@@ -1,5 +1,6 @@
 // Documentation from one source: docs/features.json + the language packs make
 // - the feature table of README.md and of each translated README.<id>.md,
+// - the contents list of each README (headings read from the file itself),
 // - the feature list of llms.txt,
 // - docs/ROUTES.md (the Host routes of index.js).
 // `npm run build:readme` writes them; `--check` (in `npm test`) fails when a file differs from what this script makes.
@@ -30,10 +31,12 @@ export function pluginTexts() {
 
 const BEGIN = '<!-- BEGIN GENERATED FEATURES: edit docs/features.json, then run npm run build:readme -->';
 const END = '<!-- END GENERATED FEATURES -->';
-const region = (text, file) => {
-  const from = text.indexOf(BEGIN); const to = text.indexOf(END);
-  if (from < 0 || to < from) throw new Error(`${file}: the generated feature markers are missing`);
-  return [text.slice(0, from + BEGIN.length), text.slice(to)];
+const CBEGIN = '<!-- BEGIN GENERATED CONTENTS: the links follow the headings of this file; run npm run build:readme -->';
+const CEND = '<!-- END GENERATED CONTENTS -->';
+const region = (text, file, begin = BEGIN, end = END, what = 'generated feature') => {
+  const from = text.indexOf(begin); const to = text.indexOf(end);
+  if (from < 0 || to < from) throw new Error(`${file}: the ${what} markers are missing`);
+  return [text.slice(0, from + begin.length), text.slice(to)];
 };
 /** An HTML attribute value from a language pack: refuse markup characters instead of escaping them (no label needs them). */
 const attr = (s, where) => {
@@ -60,7 +63,43 @@ function featureTable(data, texts, lang) {
     // scrolls the start of a long text out of view.
     return `| **${cell(name, where)}** | <a id="${anchorOf(f.id)}"></a>${cell(how, where)} | <a href="${pic}"><img src="${pic}" width="160" alt="${alt}"></a> |`;
   });
-  return [`| ${data.header[lang].join(' | ')} |`, '|---|---|---|', ...rows].join('\n');
+  return [`| ${data.header[lang].join(' | ')} |`, '|:---:|:---|:---:|', ...rows].join('\n');
+}
+
+/** The GitHub anchor of a heading: markup removed, lower case, spaces to hyphens, other punctuation removed
+ *  (docs.github.com, "Section links"). A repeated anchor gets a `-1`, `-2`, ... suffix. */
+export function headingAnchor(text) {
+  return text
+    .replace(/[*`~]/g, '')
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/<[^>]+>/g, '')
+    .replace(/_/g, ' ')
+    .trim().toLowerCase()
+    .replace(/[^\p{L}\p{N}\p{M} -]+/gu, '')
+    .replace(/ +/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+/** The contents block of one README: a heading and one link per `##` section of the file, in file order.
+ *  The link text is the heading text itself, so the block cannot drift from the headings. */
+export function contentsBlock(data, lang, text, file) {
+  const word = data.contents?.[lang];
+  if (typeof word !== 'string' || word.trim() === '') throw new Error(`docs/features.json: no contents heading text for "${lang}"`);
+  const sections = [...text.replace(/^(?:```|~~~)[\s\S]*?^(?:```|~~~)/gm, '').matchAll(/^(#{1,6}) (.+)$/gm)]
+    .filter(([line, marks]) => marks === '##')
+    .map(([, , title]) => title.trim());
+  if (sections.length === 0) throw new Error(`${file}: no ## headings found for the contents list`);
+  const seen = new Map(); const used = new Set();
+  const items = sections.map((title) => {
+    const base = headingAnchor(title);
+    if (base === '') throw new Error(`${file}: the heading "${title}" has no anchor`);
+    const n = seen.get(base) ?? 0; seen.set(base, n + 1);
+    const anchor = n === 0 ? base : `${base}-${n}`;
+    if (used.has(anchor)) throw new Error(`${file}: the headings make the same anchor "#${anchor}"; rename one heading`);
+    used.add(anchor);
+    return `- [${title.replaceAll(']', '\\]') }](#${anchor})`;
+  });
+  return `## ${word}\n\n${items.join('\n')}`;
 }
 
 function llmsList(data, texts) {
@@ -115,7 +154,9 @@ export async function build() {
   const out = new Map();
   for (const lang of DOC_LANGUAGES) {
     const file = readmeOf(lang); const text = readFileSync(url(file), 'utf8');
-    const [head, tail] = region(text, file);
+    const [chead, ctail] = region(text, file, CBEGIN, CEND, 'generated contents');
+    const block = contentsBlock(data, lang, chead + ctail, file);
+    const [head, tail] = region(`${chead}\n\n${block}\n\n${ctail}`, file);
     out.set(file, `${head}\n\n${featureTable(data, texts, lang)}\n\n${tail}`);
   }
   const llms = readFileSync(url('llms.txt'), 'utf8'); const [head, tail] = region(llms, 'llms.txt');

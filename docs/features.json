@@ -66,6 +66,21 @@
       "स्क्रीनशॉट"
     ]
   },
+  "contents": {
+    "en": "Contents",
+    "zh": "目录",
+    "tr": "İçindekiler",
+    "es": "Contenido",
+    "pt-BR": "Índice",
+    "fr": "Sommaire",
+    "de": "Inhalt",
+    "ru": "Содержание",
+    "ja": "目次",
+    "ko": "목차",
+    "id": "Daftar isi",
+    "vi": "Mục lục",
+    "hi": "विषय-सूची"
+  },
   "features": [
     {
       "id": "changesPanel",
