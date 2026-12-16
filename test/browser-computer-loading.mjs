@@ -78,7 +78,7 @@ try {
       const remote = page.frameLocator('iframe[data-composer-plus-computer-view]');
       // dsh's StateDot: an svg before 0.2.3-alpha.4, spans after it. The names of the animations in it.
       const turning = () => spinner.locator('[data-state="ongoing"]').evaluate((d) => [d, ...d.querySelectorAll('*')].map((e) => getComputedStyle(e).animationName).filter((n) => n !== 'none').join());
-      const shot = async (name) => { if (process.env.STATE_SHOTS) await page.screenshot({ path: join(process.env.STATE_SHOTS, `${bin.match(/dsh\/([^/]+)\//)?.[1] ?? 'dsh'}-${name}.png`) }); };
+      const shot = async (name) => { if (process.env.STATE_SHOTS) await page.screenshot({ path: join(process.env.STATE_SHOTS, `${bin.match(/dsh[/-](\d[^/]*)\//)?.[1] ?? 'dsh'}-${name}.png`) }); };
       const onTop = (loc) => loc.evaluate((b) => { const r = b.getBoundingClientRect(); return b.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)); });
       const views = page.locator('[data-composer-plus-computer-views]');
 
