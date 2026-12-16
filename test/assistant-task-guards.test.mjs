@@ -301,6 +301,10 @@ await check('item 11: real approvals of 2026-11-30 (table)', async () => {
     if (want instanceof RegExp ? !want.test(got ?? '') : got !== want) red.push(name);
   }
   assert.ok(red.length === 0, `red rows: ${red.join(' | ')}`);
+  // Review round 2 (P3): a later message of 100 000 letters with many "onay" stays fast (REVOKE_PHRASE starts at a word start).
+  const started = performance.now();
+  host.relayRefusal(`${head()}"${REPORT}"`, [msg(1, REPORT, 30), msg(2, 'onay'.repeat(25000), 20)], 0, T, 'Europe/Istanbul');
+  assert.ok(performance.now() - started < 2000, `"onay" x 25 000: ${(performance.now() - started).toFixed(0)} ms`);
   // Rule 10 (review 4, "Not verified"): a fork copies its parent's inbox splices, and its own splices count from that
   // inbox. The user's queued "bekle" that the fork's own splice took out again is no later message.
   const fork = [splice(0, 50, { start: 0, removedCount: 0, inserted: [queued(0, 'eski not', 50).data.inserted[0]] }), msg(1, TASK, 40),

@@ -12244,7 +12244,23 @@ Fixes (all in the working tree after 1293b0e5):
 
 Checks after the fixes: `node test/removal-guard.test.mjs`, `node test/assistant-task-guards.test.mjs`, `node test/protected-files.test.mjs`, `node test/assistant.test.mjs`, `node test/assistant-guards.test.mjs`, `node test/approve-button.test.mjs`, `node test/tether-parity.test.mjs` exit 0; `npm test` 195/195; `git diff --check` clean.
 
+Round 1 fixes: commit 8390572b. Local main 28076a58 merged into the branch: merge commit 630c51ae, no conflict (README and docs/features.json changes come only from main; the branch diff does not touch them). `npm test` 196/196 after it.
+
+## Review round 2 (review-guard-2, separate subagent, on main...630c51ae): P0 0, P1 1, P2 4, P3 3, P4 1 (not clean; the second round in a row with a P1)
+Fixes:
+1. P1, an assignment or a path before the program name made any command read-only (`X=/bin/cat cp … assistant-notify-chats.json` overwrote the file in the reviewer's scratch copy): `readOnly` compares the first word itself, in lower case, with `NOTIFY_READ` (not `commandName`). `./cat` and `X=/bin/cat curl …` are refused now.
+2. P2, git grep's `--open=`, `--open-files=` and `-nO<cmd>` ran a program: `NOTIFY_WRITE_WORD` refuses `--op…` and a short group with `O` (over-deny of `ls -O` is accepted).
+3. P2, `\U0000006e` in `$'…'`: the decoder is case-sensitive and reads `\U` (8 digits) before `\u` (4 digits).
+4. P2, `globNames` was quadratic on many "[" (12 s at 100 000): it runs only on a word with `*`, `?` or `[`, and the class regex has no "[" inside. Timing row: under 2 s.
+5. P2, a long later message that forbids a removal without a kind word ("Şimdilik hiçbir şeyi silme, …", "Do not delete the folder yet, …") kept the approval: a later message with a stop word and a removal word (`REMOVAL_WORD`: sil, kaldır, delete, remove) that names no kind revokes both kinds. A message that names a kind revokes only that kind (the existing row "Geçici klasörü şimdilik silme" keeps the branch approval).
+6. P3, `REVOKE_PHRASE` was quadratic on "onay" x 25 000: the whole expression starts at a word start. Timing row: under 2 s.
+7. P3, an empty `$''` or `$""` inside the name: `notifyForms` leaves out a `$` before a quote.
+8. P3 (the reviewer's inference, not verified): a terminal input tool, bash 5.3 `${ cmd;}` and a pwsh hash table `@{…}`. A tool with terminal, shell, command or exec in its name whose arguments name the file or the route is refused (`NOTIFY_TERMINAL`; the name of dsh's terminal write tool is not verified); `readOnly` refuses a word with `${` and a space, tab or `|`, and in pwsh a word with `(` or `{`.
+9. P4, the `NOTIFY_READ` comment: "cannot write this file …; git commit writes only in .git; a hook is a script file (a limit above)".
+Test rows: 11 shell rows and 1 terminal row (refused), `git log -- <file>` (passes), two timing rows, three removal rows.
+The reviewer could not delete its scratch folder `~/Library/Caches/cp-onay-kurali/review2-home` (the live removal guard refused a removal with a variable).
+
 ## Last checkpoint
-- 2026-12-16, third chat: review round 1 fixed (see above), not committed before this plan update.
-- Last passing test command: `npm test` (195/195).
-- Open steps: commit; review-guard round 2 (separate subagent) on `git diff origin/main...HEAD`; repeat until a round has no P1/P2 (stop and report after three rounds in a row with a P1); fix its P3/P4; `npm test`; merge local main by hand if it moved; plan commit; branch push; branch CI; `--no-ff` merge into main; main push; main CI.
+- 2026-12-16, third chat: review round 2 fixed (see above).
+- Last passing test command: `npm test` (196/196); `git diff --check` clean.
+- Open steps: commit; review-guard round 3 (separate subagent) on `git diff main...HEAD`; if it has a P1 (the third in a row), stop and report; when it has no P1/P2, fix its P3/P4, `npm test`, merge local main by hand if it moved, plan commit, branch push, branch CI, `--no-ff` merge into main, main push, main CI.

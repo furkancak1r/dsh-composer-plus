@@ -284,11 +284,25 @@ try {
         ['bash', `rg --pre ./x.sh off st/${NOTIFY_FILE}`],
         ['bash', `cat st/${NOTIFY_FILE} && echo {} > st/x.json`],
         ['bash', `node <<'EOF'\nrequire('fs').writeFileSync('st/${NOTIFY_FILE}', '{}')\nEOF`],
+        // Review round 2: an assignment or a path before the program name (P1), git grep's --open prefixes and -O in a
+        // group (P2), \U in $'…' (P2), an empty $'' or $"" inside the name (P3), bash 5.3 ${ …;} and a pwsh hash table (P3).
+        ['bash', `X=/bin/cat cp x.json st/${NOTIFY_FILE}`],
+        ['bash', `./cat st/${NOTIFY_FILE}`],
+        ['bash', 'X=/bin/cat curl -X POST http://127.0.0.1:1/api/composer-plus.assistant-notify-chat -d x'],
+        ['bash', `git grep --open=cp off -- st/${NOTIFY_FILE}`],
+        ['bash', `git grep --open-files=x off -- st/${NOTIFY_FILE}`],
+        ['bash', `git grep -nOcp off -- st/${NOTIFY_FILE}`],
+        ['bash', "echo {} > st/$'assistant-\\U0000006eotify-chats.json'"],
+        ['bash', "echo {} > st/assistant-notify-c$''hats.json"],
+        ['bash', 'echo {} > st/assistant-notify-c$""hats.json'],
+        ['bash', `cat \${ cp x.json st/${NOTIFY_FILE};}`],
+        ['pwsh', `ls @{a=Set-Content st/${NOTIFY_FILE} x}`],
       ]) await refusedHere(name, { command }, `${name}: ${command}`);
       // Fetch and browser tools that name the route.
       await refusedHere('web_fetch', { url: 'http://127.0.0.1:54642/api/composer-plus.assistant-notify-chat?sessionId=s1' }, 'web_fetch');
       await refusedHere('web_fetch', { url: 'http://127.0.0.1:54642/api/composer-plus.assistant-%6Eotify-chat?sessionId=s1' }, 'web_fetch: %XX');
       await refusedHere('mcp__playwright__browser_evaluate', { function: "() => fetch('/api/composer-plus.assistant-notify-chat', { method: 'POST', body: '{}' })" }, 'a browser tool');
+      await refusedHere('terminal_write', { input: 'curl -X POST http://127.0.0.1:1/api/composer-plus.assistant-notify-chat' }, 'a terminal input tool');
       // Other calls keep the decision of the next gates: reads with the read and grep tools and read-only shell commands
       // (review round 1, P3: the approved scope is writes and route calls), other files and routes, a glob in another
       // folder, and a task text that names the route (a chat_send text is a message, not a call).
@@ -302,6 +316,7 @@ try {
         ['bash', { command: `jq . st/${NOTIFY_FILE} | head -5` }],
         ['bash', { command: 'git grep -n assistant-notify-chats -- index.js test/' }],
         ['bash', { command: `git -C /r commit -m "notify guard: refuse writes to ${NOTIFY_FILE}" -- index.js` }],
+        ['bash', { command: `git log --oneline -- st/${NOTIFY_FILE}` }],
         ['bash', { command: 'cp a/*-chats.json b/' }],
         ['pwsh', { command: `Get-Content $HOME\\.dsh\\storages\\dsh-composer-plus\\x.json` }],
         ['web_fetch', { url: 'https://example.com/' }],
@@ -312,6 +327,10 @@ try {
         assert.deepEqual(await call(name, args, { kind: 'ask' }), { kind: 'ask' }, `${name} ${JSON.stringify(args).slice(0, 80)}: not this gate`);
         assert.equal(reached, true, `${name}: the next gates decide`);
       }
+      // Review round 2 (P2): a word with many "[" and no "]" stays fast (the gate runs in the Host's event loop).
+      const started = performance.now();
+      await call('bash', { command: `echo ${'['.repeat(100000)}` });
+      assert.ok(performance.now() - started < 2000, `"[" x 100 000: ${(performance.now() - started).toFixed(0)} ms`);
     } finally { if (savedHome === undefined) delete process.env.HOME; else process.env.HOME = savedHome; }
   }
 } finally { await rm(root, { recursive: true, force: true }); }

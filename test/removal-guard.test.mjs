@@ -975,6 +975,10 @@ await check('the gate: the revoke cut of a later message', async () => {
     ['"Worktree klasörünü silme"', both, 'Worktree klasörünü silme, içinde kaydedilmemiş dosyalar olabilir, önce onları kontrol etmem lazım.', 'git worktree remove .worktrees/fix-x', false],
     ['"kalsın" in the approval and in a later message about a report', worktreeOnly, 'Raporun başlığı böyle kalsın, sadece tablodaki sütunların sırasını düzeltelim lütfen', 'git worktree remove .worktrees/fix-x', true],
     ['a long message about the branch without a stop word', branchOnly, 'Dalın içindeki commitlere yarın sabah tekrar bakacağım, sen şimdilik raporu yazmaya devam et lütfen.', 'git branch -d fix/x', true],
+    // Review round 2 (P2): a stop word with a removal word and no kind word revokes both kinds.
+    ['"Şimdilik hiçbir şeyi silme" (branch)', both, 'Şimdilik hiçbir şeyi silme, önce ekran görüntülerine bakmam lazım, sonra karar veririz lütfen.', 'git branch -d fix/x', false],
+    ['"Şimdilik hiçbir şeyi silme" (worktree)', both, 'Şimdilik hiçbir şeyi silme, önce ekran görüntülerine bakmam lazım, sonra karar veririz lütfen.', 'git worktree remove .worktrees/fix-x', false],
+    ['"Do not delete the folder yet"', both, 'Do not delete the folder yet, I want to look at the screenshots first and decide later today.', 'git worktree remove .worktrees/fix-x', false],
   ];
   for (const [name, approval, text, command, allowed] of kindRows) {
     logs.set('damon', [gui(1, approval, now - 60000), gui(2, text, now - 30000)]);

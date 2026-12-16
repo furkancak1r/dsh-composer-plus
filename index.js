@@ -7021,8 +7021,10 @@ export function removalApprovals(assistant, chat, now = Date.now()) {
   // (humanPrompt) revokes an earlier approval only when it is short, has an explicit revoke phrase, or shares a
   // content stem with the approval (revokeWordOf). Review round 1 (P1): a later message with a stop word that names
   // a kind (a dal or branch word, a worktree or klasör word, with any suffix: "Dalı şimdilik silmeyin") revokes that
-  // kind too. The approval's own message is never a later message: a stop word in it is read by approvalKinds. In a
-  // branch chat, the user's later messages of both chats count (by time). Each later message is read once.
+  // kind too; review round 2 (P2): one with a stop word and a removal word (REMOVAL_WORD: sil, kaldır, delete,
+  // remove) that names no kind ("Şimdilik hiçbir şeyi silme, …") revokes both kinds. The approval's own message is never a later
+  // message: a stop word in it is read by approvalKinds. In a branch chat, the user's later messages of both chats
+  // count (by time). Each later message is read once.
   const named = { branch: false, worktree: false };
   const all = typedMessages(assistant?.events, assistant?.inherited, now);
   // Owner, 2026-12-16: in a branch chat a sentence that the user typed in that chat (humanPrompt) also approves
@@ -7031,7 +7033,9 @@ export function removalApprovals(assistant, chat, now = Date.now()) {
   const own = chat === undefined ? [] : typedMessages(chat.events, chat.inherited, now);
   const later = [...all, ...own].filter((t) => t.human).map((t) => {
     const read = revokeRead(t.text); const hold = read.word !== undefined;
-    return { t, read, branch: hold && TR_ANY_BRANCH.test(read.t), worktree: hold && TR_ANY_WORKTREE.test(read.t) };
+    const branch = hold && TR_ANY_BRANCH.test(read.t); const worktree = hold && TR_ANY_WORKTREE.test(read.t);
+    const any = hold && !branch && !worktree && REMOVAL_WORD.test(read.t); // names no kind: both
+    return { t, read, branch: branch || any, worktree: worktree || any };
   });
   // The kinds of `kinds` (approvalKinds of `message`, or of its quoted part `text`) that no later message revokes.
   // approvalKinds comes first, so only a message that names a kind is compared with the later messages.
@@ -7110,10 +7114,14 @@ export function installRemovalGuard(ctx, assistant, now = Date.now, read = remov
  *   1: reads stay). The text names it in one of its forms (notifyForms: quotes, escapes and line continuations out, or
  *   \xHH, \uHHHH, \NNN, pwsh `u{…} and %XX decoded first; any case), also in a here-document body or a comment; or a
  *   word is a glob that matches the file name in a path with "notify", "assistant-", ".dsh", "storages" or
- *   "dsh-composer-plus" ([…] reads as ?). A command that cannot write is one of NOTIFY_READ (or git with a subcommand
- *   of NOTIFY_GIT_READ, after only -C <dir> or --no-pager), with no write redirect and no option that writes a file or
- *   runs a program (NOTIFY_WRITE_WORD); so a pipe into another program (| sh, | xargs, | tee) is refused;
- * - a fetch, HTTP or browser tool call (NOTIFY_TOOLS) whose arguments name the route.
+ *   "dsh-composer-plus" ([…] reads as ?). A command that cannot write starts with the name of a NOTIFY_READ program
+ *   itself (review round 2: no path and no assignment, so not `X=/bin/cat cp …` or `./cat`) or is git with a
+ *   subcommand of NOTIFY_GIT_READ (after only -C <dir> or --no-pager), with no write redirect, no option that writes a
+ *   file or runs a program (NOTIFY_WRITE_WORD), no bash 5.3 `${ …;}` and in pwsh no ( or { (a hash table or a
+ *   subexpression runs a command); so a pipe into another program (| sh, | xargs, | tee) is refused;
+ * - a fetch, HTTP or browser tool call (NOTIFY_TOOLS) whose arguments name the route;
+ * - a tool with terminal, shell, command or exec in its name (a terminal input tool) whose arguments name the file or
+ *   the route.
  * Reads with the read and grep tools stay; a chat_send or subagent text that names the route is a task, not a call.
  * Always on: no switch, no port, no model call.
  * ponytail: a guard rail, as Protected files and Blocked commands. A name from a variable, a brace or a concatenation,
@@ -7126,19 +7134,24 @@ const NOTIFY_NAME = /assistant-notify-chat/i;
 const NOTIFY_ROUTE = /composer-plus\.assistant-notify-chat(?!s)/i;
 const NOTIFY_TOOLS = /fetch|browser|playwright|http|curl|request(?!_secret)/i;
 const NOTIFY_GLOB_PATH = /notify|assistant-|\.dsh|storages|dsh-composer-plus/i;
-/** Programs that cannot write a file or call a route (less is not here: its -o writes a log file). */
+/** Programs that cannot write this file or call a route (less is not here: its -o writes a log file). git commit
+ * writes only in .git; a hook that it runs is a script file (a limit above). */
 const NOTIFY_READ = new Set(['cat', 'head', 'tail', 'grep', 'rg', 'wc', 'ls', 'stat', 'diff', 'jq']);
 const NOTIFY_GIT_READ = new Set(['grep', 'log', 'show', 'diff', 'status', 'blame', 'commit']);
 /** A write redirect (>, >>, >|, 2>, &>, <>, *>) or an option that writes a file or runs a program (git --output, rg
- * --pre, git grep -O/--open-files-in-pager). */
-const NOTIFY_WRITE_WORD = /^(?:\d*|&|\*|\{\w+\})<?>|^(?:--(?:output|pre|open-files-in-pager)|-O)/;
+ * --pre, git grep -O also in a group such as -nO, and --open-files-in-pager with each unique prefix from --op; review
+ * round 2). Over-deny is accepted (ls -O). */
+const NOTIFY_WRITE_WORD = /^(?:\d*|&|\*|\{\w+\})<?>|^(?:--(?:output|pre|op)|-[A-Za-z]*O)/;
+const NOTIFY_TERMINAL = /terminal|shell|command|exec/i;
 /** The forms of `text` that can read as the name: quotes and escapes left out (`assistant-notify-"chats".json`), and
  * the same after \xHH, \uHHHH, \UHHHHHHHH, \NNN (bash $'…', printf), pwsh `u{…} and %XX (a URL) are decoded. Line
- * continuations are left out in both. Two forms, so that an escape that the shell keeps as a letter (\c) is read too. */
+ * continuations and a $ before a quote (an empty $'' or $"" in a name; review round 2) are left out in both. Two
+ * forms, so that an escape that the shell keeps as a letter (\c) is read too. */
 const notifyForms = (text) => {
-  const t = String(text ?? '').replace(/\\\r?\n/g, '');
-  const decoded = t.replace(/\\(?:x([0-9a-f]{1,2})|u([0-9a-f]{1,4})|U([0-9a-f]{1,8})|([0-7]{1,3}))|`u\{([0-9a-f]{1,6})\}|%([0-9a-f]{2})/gi, (m, x, u, U, o, p, pc) => {
-    const n = o !== undefined ? parseInt(o, 8) & 0xff : parseInt(x ?? u ?? U ?? p ?? pc, 16);
+  const t = String(text ?? '').replace(/\\\r?\n/g, '').replace(/\$(?=['"])/g, '');
+  // Case-sensitive: \U (8 digits) and \u (4 digits) differ (review round 2: with the i flag, \u read \U0000006e).
+  const decoded = t.replace(/\\(?:x([0-9a-fA-F]{1,2})|U([0-9a-fA-F]{1,8})|u([0-9a-fA-F]{1,4})|([0-7]{1,3}))|`[uU]\{([0-9a-fA-F]{1,6})\}|%([0-9a-fA-F]{2})/g, (m, x, U, u, o, p, pc) => {
+    const n = o !== undefined ? parseInt(o, 8) & 0xff : parseInt(x ?? U ?? u ?? p ?? pc, 16);
     return n <= 0x10ffff ? String.fromCodePoint(n) : '';
   });
   return [t, decoded].map((s) => s.replace(/["'`\\]/g, ''));
@@ -7161,14 +7174,15 @@ export function installNotifyGuard(ctx) {
     return undefined;
   };
   // A word as given (a pwsh path keeps its \ separators) and decoded (bash $'…' escapes); a bracket class reads as ?.
-  const globNames = (word) => [word.replace(/\\/g, '/'), notifyForms(word)[1]].some((form) => {
-    const path = form.replace(/\[[^\]]*\]/g, '?').toLowerCase();
+  // Review round 2 (P2): only a word with a glob character, and a class without "[" inside (linear: "[" x 100 000).
+  const globNames = (word) => /[*?[]/.test(word) && [word.replace(/\\/g, '/'), notifyForms(word)[1]].some((form) => {
+    const path = form.replace(/\[[^\][]*\]/g, '?').toLowerCase();
     const part = basename(path);
     return /[*?]/.test(part) && NOTIFY_GLOB_PATH.test(path) && wildMatch(part, NOTIFY_FILE);
   });
-  const readOnly = (words) => {
-    if (words.some((w) => NOTIFY_WRITE_WORD.test(w))) return false;
-    const name = commandName(words[0] ?? '');
+  const readOnly = (words, pwsh) => {
+    if (words.some((w) => NOTIFY_WRITE_WORD.test(w) || /\$\{(?:[\s|]|$)/.test(w) || (pwsh && /[({]/.test(w)))) return false;
+    const name = (words[0] ?? '').toLowerCase(); // the name itself: not X=/bin/cat, ./cat or /tmp/x/cat
     if (NOTIFY_READ.has(name)) return true;
     if (name !== 'git') return false;
     let k = 1;
@@ -7178,7 +7192,7 @@ export function installNotifyGuard(ctx) {
   const shellNames = (command, pwsh) => {
     const text = String(command ?? '');
     const commands = shellCommands(text, pwsh);
-    return (notifySays(text) || commands.flat().some(globNames)) && !commands.every(readOnly);
+    return (notifySays(text) || commands.flat().some(globNames)) && !commands.every((c) => readOnly(c, pwsh));
   };
   ctx.on('tools/pre-execute', async (exec, next) => {
     let what;
@@ -7188,6 +7202,8 @@ export function installNotifyGuard(ctx) {
         if (shellNames(args?.command, exec.name === 'pwsh')) what = `this ${exec.name} command names ${NOTIFY_FILE} or its route ${ASSISTANT_NOTIFY_CHAT_PATH} and is not a read-only command`;
       } else if (NOTIFY_TOOLS.test(String(exec.name)) && notifyForms(typeof exec.arguments === 'string' ? exec.arguments : JSON.stringify(exec.arguments ?? null)).some((s) => NOTIFY_ROUTE.test(s))) {
         what = `${exec.name} names the route ${ASSISTANT_NOTIFY_CHAT_PATH}`;
+      } else if (NOTIFY_TERMINAL.test(String(exec.name)) && notifySays(typeof exec.arguments === 'string' ? exec.arguments : JSON.stringify(exec.arguments ?? null))) {
+        what = `${exec.name} names ${NOTIFY_FILE} or its route ${ASSISTANT_NOTIFY_CHAT_PATH}`;
       } else {
         const session = exec.agent?.session;
         let cwd;
@@ -11873,7 +11889,7 @@ const REVOKE_FRAME = new Set(['onayl', 'canli', 'degil', 'yalni', 'yerel', 'ayri
  * whole words dur, durdur…, durun, stop and cancel too (review round 1; they can be over-read in a name such as
  * "Stop butonu": over-deny is accepted). A bare "iptal" is not one: it is also a noun in feature names ("iptal
  * ekranı"); "iptal et", "iptal ediyorum" are. */
-const REVOKE_PHRASE = /onay\p{L}*\s+(?:geri\s+(?:al|cek)|kaldir)|geri\s+(?:al|cek)\p{L}*\s+onay|onaylam\p{L}*|onay\s+verm\p{L}*|vazgec\p{L}*|iptal\s+e[dt]\p{L}*|(?<![\p{L}\p{N}])(?:dur|durdur\p{L}*|durun|stop|cancel)(?![\p{L}\p{N}])/u;
+const REVOKE_PHRASE = /(?<![\p{L}\p{N}])(?:onay\p{L}*\s+(?:geri\s+(?:al|cek)|kaldir)|geri\s+(?:al|cek)\p{L}*\s+onay|onaylam\p{L}*|onay\s+verm\p{L}*|vazgec\p{L}*|iptal\s+e[dt]\p{L}*|(?:dur|durdur\p{L}*|durun|stop|cancel)(?![\p{L}\p{N}]))/u; // at a word start: linear (review round 2)
 const stemOf = (word) => [...word].slice(0, REVOKE_WORD_MIN).join('');
 /** The stems of the content words (REVOKE_WORD_MIN letters or more after the fold, no stop word, no frame word) of `text`. */
 const contentWordsOf = (text) => new Set((String(text ?? '').replace(/\p{Cf}/gu, '').normalize('NFC').toLocaleLowerCase('tr').match(/[\p{L}\p{N}]+/gu) ?? [])
@@ -12561,6 +12577,8 @@ const SIN_END = new RegExp(String.raw`(?<=\p{L}s[iu]n(?:l[ae]r)?)${END}`, 'u');
 const NEGATIVE = new RegExp(String.raw`${WORD}(?:degil|hayir|yok|kalsin|kalacak|dokunma|bekle|sonra|iptal|vazgec|emin|geri +al|istem|redd|onaylam(?:iyor|ay|am|az|ad)|asla|karsi|yasak|itiraz|haric|disinda|(?:dur(?:sun|dur\p{L}*)?|not|(?<!-)no|never|don['’]?t|cancel|stop|hold|wait)${END}|m[iu](?:s[iu]n(?:[iu]z)?|y[iu]z|d[iu]r)?${END})|\p{L}m[ae](?:s[iu]n|y[iu]n|y[iu]n[iu]z|s[iu]nl[ae]r|z|m)?${END}|\p{L}m(?:[ae]y[ae]c[ae][kg]|[ae]z|[iu]yor|[ae]d[iu]|[ae]m[iu]s|[ae]m[ae]|[ae]y[ae]l[iu]m|[ae]y[iu]z|[ae]s[iu]n|[ae]y[iu]n)`, 'u');
 const TR_DELETE = new RegExp(String.raw`${WORD}(?:sil|kaldir)\p{L}*`, 'gu');
 const TR_DELETE_ANY = new RegExp(String.raw`${WORD}(?:sil|kaldir)`, 'u');
+/** A removal word of a later message with a stop word, on the folded text (removalApprovals, review round 2). */
+const REMOVAL_WORD = new RegExp(String.raw`${WORD}(?:sil|kaldir|delet|remov)`, 'u');
 const APPROVE_FORMS = new Set(['silinsin', 'silinebilir', 'silin', 'sil', 'silebilirsin', 'silinecek', 'kaldirilsin', 'kaldirilabilir', 'kaldir']);
 // What a negative clause is about: dal, branch, worktree, klasör with any suffix. What names a kind in a positive clause
 // (stricter): a form of dal (dal, dalı, dalın, dalını, dallar …; not dalda, dalga) or branch (also with a Turkish ending:
