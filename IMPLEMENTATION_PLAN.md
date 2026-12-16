@@ -53,11 +53,24 @@ removal, Tether code, the untracked .sakana/ in MAIN.
   with ENOENT and the path); P4 the browser-history header says that the Settings picture and PLUGIN work with dsh
   lib/bin.js paths only; P4 both headers say "one shots folder per checkout" (the names have only the dsh version).
   After the fixes: browser-history with a valid PLUGIN PASS on 0.3.0-rc.2; `npm test` 196/196 (80 s).
-- Last checkpoint (16:0x): both review rounds closed, committed with the plan. Open steps: screenshots to Furkan
-  (step 5); after his go: branch push, CI, merge into main (MAIN must be on main with only `?? .sakana/`), `npm test`,
-  push main, main CI per job.
+- Commit 36511bbc: the review fixes and this plan. Screenshots shown to Furkan (step 5).
+- Merge phase (Furkan's approval, exact text, typed in the Assistant chat on 2026-12-16, onay-jetonu 2026-12-16-girdi-1,
+  not live): "Onaylıyorum (canlı değil): Girdi geçmişi bakımı ekran görüntüleri tamam; main ilerlediyse yeniden dala
+  alınsın, çakışmalar elle çözülsün, testler, dal push, CI, main'e alınsın ve push edilsin, main CI okunsun". No live
+  copy; the branch, its worktree and ~/Library/Caches/chore-dsh-030-maintenance-shots stay.
+  - Main moved to 83370a57 (the Tether command card merge). `git merge main` on the branch: merge commit b9cf1c4d. The only
+    conflict was this plan file, resolved by hand with the edit tool (all of main's text, 0 lines removed, plus this
+    section). The Tether Swift files and the string table merged without a conflict.
+  - The branch diff outside this plan is the same before and after the merge (`git patch-id --stable` of
+    `git diff 6c8fa3d0 36511bbc` and `git diff 83370a57 HEAD` without the plan: both a664aaaf). So review-guard-2 (no
+    P0-P2, its P3/P4 fixed) still covers the final diff; no new review round (conflict only in the plan).
+  - Tests on b9cf1c4d: `npm test` 196/196 (63 s); browser-history PASS on 0.3.0-rc.2, rc.1, 0.2.2-rc.5, 0.2.1-rc.2;
+    browser-grant-ttl PASS on rc.2, 0.2.1-rc.2, 0.2.0-rc.2; browser-subagent-running PASS on rc.2; `git diff --check` clean.
+  - This record is the last branch commit. Next: `git push origin chore/dsh-030-maintenance`, `gh run watch`, then in the
+    main checkout `git merge --no-ff chore/dsh-030-maintenance`, `npm test`, `git push origin main`, main CI per job.
 - Last passing test command: `npm test` (196/196). Browser:
-  `PLAYWRIGHT=<Mergen>/node_modules/playwright node test/browser-history.mjs <dsh lib/bin.js>`.
+  `TMPDIR=~/Library/Caches/chore-dsh-030-maintenance-shots/tmp PLAYWRIGHT=<Mergen>/node_modules/playwright
+  node test/browser-history.mjs <dsh lib/bin.js> [...]`.
 
 Furkan's approval (2026-12-14, not live): a maintenance branch from local main for dsh 0.3.0-rc.1 and rc.2; both versions
 installed in the maintenance folder; analysis, tests and fixes as local commits. No push, merge, live copy or release.
