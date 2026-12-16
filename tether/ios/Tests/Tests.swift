@@ -3140,9 +3140,13 @@ final class DamonParityTests: XCTestCase {
         XCTAssertTrue(folded.foldable)
         XCTAssertEqual(folded.text.split(separator: "\n").count, commandOutputFoldLines)
         XCTAssertTrue(folded.text.hasSuffix("line \(commandOutputFoldLines)"))
-        // Expanded: all lines show, and the output stays foldable so the collapse button remains.
-        let whole = foldedOutput(long, maxLines: Int.max)
-        XCTAssertTrue(whole.foldable); XCTAssertEqual(whole.text, long)
+        // CRLF output (PTY, terminal_* tools) folds too: "\r\n" is one Character in Swift.
+        let crlf = foldedOutput((1...20).map { "line \($0)" }.joined(separator: "\r\n"))
+        XCTAssertTrue(crlf.foldable)
+        XCTAssertEqual(crlf.text, (1...commandOutputFoldLines).map { "line \($0)" }.joined(separator: "\n"))
+        // Args without a command (terminal_* tools) or cut before parsing: no `$ ` command, the card shows the raw args.
+        XCTAssertNil(commandText(#"{"session_id":3,"chars":"y\n"}"#))
+        XCTAssertNil(commandText(#"{"command":"cat <<'EOF'\nlong"#))
         XCTAssertEqual(stepKind("bash"), "commands")
         XCTAssertEqual(stepKind("read"), "read")
     }

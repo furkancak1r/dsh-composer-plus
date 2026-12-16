@@ -1895,7 +1895,7 @@ struct LineView: View {
     /// A text that a stop cut, in the Damon chat with Assistant messages only (no turn row there): its Stopped mark.
     var stopped = false
     @State private var open = false
-    /// Starts open (the screenshot test renders a card without a tap); nil keeps the tap toggle.
+    /// Starts open: only the screenshot test sets it (it renders a card without a tap); false (the app) keeps the tap toggle.
     var startsOpen = false
     @State private var copied = false
     @State private var selecting = false
@@ -1982,8 +1982,8 @@ struct LineView: View {
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 6) {
                     // an interrupted call from an earlier turn never gets output; only the turn in flight may spin
-                    if line.output == nil && c.running && inCurrentTurn(line.id, in: c.transcript) { ProgressView().controlSize(.mini) }
-                    else if isCommand { Image(systemName: "terminal").foregroundStyle(line.failed ? Color.red : .secondary) }
+                    if callRuns { ProgressView().controlSize(.mini) }
+                    else if isCommand { Image(systemName: line.failed ? "xmark.circle" : "terminal").foregroundStyle(line.failed ? Color.red : .secondary) }
                     else { Image(systemName: line.failed ? "xmark.circle" : line.output == nil ? "terminal" : "checkmark.circle").foregroundStyle(line.failed ? Color.red : .secondary) }
                     Text(line.text).lineLimit(open ? nil : 1)
                     Spacer(minLength: 0)
@@ -1992,7 +1992,7 @@ struct LineView: View {
                     }
                 }
                 .font(.footnote.monospaced()).foregroundStyle(.secondary)
-                if open, isCommand, !shellCommand.isEmpty || line.output?.isEmpty == false || (line.output == nil && c.running) { commandCard }
+                if open, isCommand, line.args?.isEmpty == false || line.output?.isEmpty == false || callRuns { commandCard }
                 else if open, let a = line.args, !a.isEmpty {
                     Text(a).font(.caption.monospaced()).foregroundStyle(.tertiary).textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading).padding(.leading, 22)
@@ -2068,18 +2068,18 @@ struct LineView: View {
     /// right while the command runs. Long output folds to `commandOutputFoldLines` lines until expanded.
     @State private var outputOpen = false
     @State private var copiedCommand = false
-    /// The command the card shows and copies: the `command`/`cmd` of the args; when the args hold none (or were
-    /// truncated before parsing), the raw args text.
-    private var shellCommand: String { commandText(line.args) ?? line.args ?? "" }
+    /// This call runs now: no output yet, in the turn in flight (an interrupted call of an earlier turn never gets output).
+    private var callRuns: Bool { line.output == nil && c.running && inCurrentTurn(line.id, in: c.transcript) }
     @ViewBuilder private var commandCard: some View {
-        let cmd = shellCommand
-        let out = foldedOutput(line.output ?? "", maxLines: outputOpen ? Int.max : commandOutputFoldLines)
-        let running = line.output == nil && c.running && inCurrentTurn(line.id, in: c.transcript)
+        // The `command`/`cmd` of the args gets the `$ ` prefix and Copy command. Args without one (terminal_* tools) or
+        // args cut before parsing (compactJSON's limit) show as raw text, without the prefix and the button.
+        let cmd = commandText(line.args)
+        let out = foldedOutput(line.output ?? "")
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
                 Text("Shell").font(.subheadline).foregroundStyle(.primary)
                 Spacer(minLength: 0)
-                if !cmd.isEmpty {
+                if let cmd {
                     Button {
                         UIPasteboard.general.string = cmd; UIImpactFeedbackGenerator(style: .light).impactOccurred()
                         copiedCommand = true
@@ -2090,11 +2090,14 @@ struct LineView: View {
                     .buttonStyle(.plain).accessibilityLabel(copiedCommand ? "Copied" : "Copy command")
                 }
             }
-            if !cmd.isEmpty {
+            if let cmd {
                 Text(verbatim: "$ \(cmd)").font(.footnote.monospaced()).foregroundStyle(.primary).textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
+            } else if let a = line.args, !a.isEmpty {
+                Text(verbatim: a).font(.footnote.monospaced()).foregroundStyle(.secondary).textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-            Rectangle().fill(Color(.separator)).frame(height: 0.5)
+            Divider()
             HStack(spacing: 6) {
                 Text("Output").font(.subheadline).foregroundStyle(.primary)
                 Spacer(minLength: 0)
@@ -2118,17 +2121,18 @@ struct LineView: View {
                 }
             }
             if let o = line.output, !o.isEmpty {
-                Text(verbatim: out.text).font(.footnote.monospaced()).foregroundStyle(line.failed ? .red : .primary).textSelection(.enabled)
+                Text(verbatim: outputOpen ? o : out.text).font(.footnote.monospaced()).foregroundStyle(line.failed ? .red : .primary).textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
-            if running {
+            if callRuns {
                 HStack { Spacer(minLength: 0); Text("Running…").font(.footnote).foregroundStyle(.secondary) }
             }
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color(.secondarySystemFill), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .overlay(alignment: .leading) { Rectangle().fill(Color(.separator)).frame(width: 1).padding(.leading, 14).clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous)) }
+        // the thin left line sits in the card's padding, clear of the text
+        .overlay(alignment: .leading) { Rectangle().fill(Color(.separator)).frame(width: 1).padding(.vertical, 14).padding(.leading, 7) }
     }
     /// Long tool output stays collapsed until tapped.
     func tap(_ v: some View, _ n: Int) -> some View {
