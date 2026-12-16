@@ -489,7 +489,36 @@ assert.equal(cell(20, OptionPicks).render(), null, 'an approval block gives no o
 // Composer text: hidden. A running chat used to hide it too (2026-12-10: the button vanished while the chat
 // worked again, so the owner had to copy-paste the sentence); approvals now stay clickable while running.
 input = { ...input, draft: 'hm' }; assert.equal(newest.render(), null, 'a draft hides the button'); input = { ...input, draft: '' };
-session = { ...session, running: true }; assert.equal(buttonsOf(newest.render()).length, 1, 'while the chat runs again: the button stays (2026-12-10)'); session = { ...session, running: false };
+session = { ...session, running: true }; assert.equal(buttonsOf(newest.render()).length, 1, 'while the chat runs again: the button stays (2026-12-10)');
+// 2026-12-15 (the Onay card was not there while the chat had the block): each event of the running turn is a new state
+// of the chat; the button stays while the Host is asked again, also when the next event comes before its answer.
+{ const before = view;
+  for (const seq of [24, 26, 28]) {
+    view = chat(...before.nodes.values(), { kind: 'context', anchorSeq: seq, data: { seq } });
+    assert.equal(buttonsOf(newest.render()).length, 1, `a new event (${seq}) of the running turn: the button stays before the Host answers`);
+  }
+  await flush(); view = before; }
+session = { ...session, running: false };
+// createRollbackCheck: `stale` (approvals) is ready after any answer of the chat; without it, only the answer for that key.
+{ const pending = []; const rc = createRollbackCheck(() => new Promise((resolve) => pending.push(resolve)));
+  rc.ask('X', '1:1'); rc.ask('X', '2:2');
+  assert.equal(rc.ready('X', '2:2', true), false, 'stale: nothing before the first answer');
+  pending[0](true); await flush();
+  assert.equal(rc.ready('X', '2:2', true), true, 'stale: an answer for an older key is enough (the key changed faster than the GET)');
+  assert.equal(rc.ready('X', '2:2'), false, 'option picks: only the answer for this key');
+  pending[1](true); await flush(); assert.equal(rc.ready('X', '2:2'), true, 'the answer for this key');
+  rc.ask('Y', '1:1'); pending[2](false); await flush(); assert.equal(rc.ready('Y', '1:1', true), false, 'a failed read is no answer');
+  // Review 2: after a good answer, a failed read of a newer state (for example after a rollback in another window) hides
+  // the button until the Host answers again; the old spans can miss that rollback.
+  let heard = 0; rc.subscribe(() => { heard += 1; });
+  rc.ask('X', '3:3'); pending[3](false); await flush();
+  assert.equal(rc.ready('X', '3:3', true), false, 'stale: a failed newest read hides the button'); assert.ok(heard > 0, 'the failed read notifies');
+  rc.ask('X', '5:5'); pending[4](true); await flush(); assert.equal(rc.ready('X', '5:5', true), true, 'a good answer shows it again');
+  rc.ask('X', '6:6'); rc.ask('X', '7:7'); pending[5](false); await flush();
+  assert.equal(rc.ready('X', '7:7', true), true, 'a failed read of an older state changes nothing while a newer one waits'); pending[6](true); await flush();
+  let n = 0; const rj = createRollbackCheck(() => (n++ === 0 ? Promise.resolve(true) : Promise.reject(new Error('GET failed'))));
+  rj.ask('Z', '1:1'); await flush(); assert.equal(rj.ready('Z', '1:1', true), true);
+  rj.ask('Z', '2:2'); await flush(); assert.equal(rj.ready('Z', '2:2', true), false, 'a rejected newest read hides it too'); }
 // One click sends the exact sentence once; a second click sends nothing; the button is off meanwhile.
 let release; gate = new Promise((r) => { release = r; });
 buttons = buttonsOf(newest.render()); buttons[0].p.onClick(); buttons[0].p.onClick();
@@ -866,21 +895,24 @@ newest.unmount(); older.unmount(); third.unmount(); live.unmount();
     assert.deepEqual(active(stack2.render()), ['onay'], 'a new sentence: the approval goes back first');
     panelOf(stack2.render()).p.onKeyDown({ key: 's', preventDefault() {}, target: { closest: () => null } });
     assert.deepEqual(active(stack2.render()), ['senden|s1'], 'S (Sonra): the For you card is active');
-    // Review 2 (P3): you fold For you: its active card is out of view, so A does nothing; open again, the clock starts again.
+    // Review 2 (P3): you open another tab: the active For you card is out of view, so A does nothing; back on the For you
+    // tab, the clock starts again.
     {
       const realNow6 = Date.now; let clock = realNow6() + 60000; Date.now = () => clock;
       try {
-        const sendenHead = () => find(stack2.render(), (n) => n.t === 'button' && n.p['data-group'] === 'senden')[0];
+        const tabBtn = (g) => find(stack2.render(), (n) => n.t === 'button' && n.p.role === 'tab' && n.p['data-tab'] === g)[0];
         const pressA = () => panelOf(stack2.render()).p.onKeyDown({ key: 'a', preventDefault() {}, target: { closest: () => null } });
         const wrote = written.length;
-        sendenHead().p.onClick(); stack2.render(); clock += 1000; pressA(); await flush();
-        assert.equal(written.length, wrote, 'For you folded: A does nothing on its hidden card');
+        tabBtn('notes').p.onClick(); stack2.render(); clock += 1000; pressA(); await flush();
+        assert.equal(tabBtn('notes').p['aria-selected'], true, 'the Notes tab shows');
+        assert.equal(written.length, wrote, 'another tab: A does nothing on the hidden For you card');
         panelOf(stack2.render()).p.onKeyDown({ key: 'r', preventDefault() {}, target: { closest: () => null } }); await flush();
-        assert.equal(written.length, wrote, 'For you folded: R does nothing on its hidden card (review 3, P4)');
-        sendenHead().p.onClick(); stack2.render(); clock += 10; pressA(); await flush();
-        assert.equal(written.length, wrote, 'opened again: A at once does nothing');
+        assert.equal(written.length, wrote, 'another tab: R does nothing on the hidden card (review 3, P4)');
+        tabBtn('senden').p.onClick(); stack2.render(); clock += 10; pressA(); await flush();
+        assert.equal(tabBtn('senden').p['aria-selected'], true, 'the For you tab shows again');
+        assert.equal(written.length, wrote, 'back on For you: A at once does nothing');
         clock += 1000; pressA(); await flush();
-        assert.equal(written.length, wrote + 1, 'opened again, after 800 ms: A acts');
+        assert.equal(written.length, wrote + 1, 'back on For you, after 800 ms: A acts');
       } finally { Date.now = realNow6; }
     }
     stack2.unmount();
@@ -897,10 +929,11 @@ newest.unmount(); older.unmount(); third.unmount(); live.unmount();
   assert.deepEqual(active(tree), ['onay'], 'the approval waits: it stays active');
   const karar = find(tree, (n) => n.p?.['data-card'] === 'karar')[0];
   assert.ok(karar, 'the choice is a card in For you');
-  assert.match(texts(find(tree, (n) => n.p?.['data-composer-plus-counts'] === '')[0]).join(''), /cards\.count\.senden:\{"count":1\}/, 'the count bar counts the choice');
-  assert.equal(find(karar, (n) => n.p?.['data-act'] === 'main').length, 1, '→ while its buttons show');
+  const sendenTab = find(tree, (n) => n.t === 'button' && n.p.role === 'tab' && n.p['data-tab'] === 'senden')[0];
+  assert.equal(texts(find(sendenTab, (n) => n.p?.className === 'cp-td-count')[0]).join(''), '1', 'the For you tab counts the choice');
+  assert.deepEqual(find(karar, (n) => n.p?.['data-act'] === 'main').map((n) => texts(n).join('')), ['cards.choose'], 'Seç while its buttons show');
   input = { ...input, draft: 'x' }; choices.render(); await flush(); choices.render();
-  assert.equal(find(find(stack.render(), (n) => n.p?.['data-card'] === 'karar')[0], (n) => n.p?.['data-act'] === 'main').length, 0, 'a draft hides the buttons: no → that does nothing');
+  assert.equal(find(find(stack.render(), (n) => n.p?.['data-card'] === 'karar')[0], (n) => n.p?.['data-act'] === 'main').length, 0, 'a draft hides the buttons: no Seç that does nothing');
   input = { ...input, draft: '' }; choices.render(); await flush(); choices.render();
   assert.equal(find(karar, (n) => n.t === 'button' && n.p['data-composer-plus-choice'] !== undefined).length, 0, 'no second set of option buttons in the panel');
   {
@@ -954,8 +987,9 @@ newest.unmount(); older.unmount(); third.unmount(); live.unmount();
   choices.unmount(); assert.equal(offers.choiceOf('D'), undefined, 'unmount: the choice goes');
   view = chat(user(700, 'u'), tail(70, 710, `Ready.\n\n${block(CARD)}`)); dock.render(); await flush(); dock.render(); await flush();
   tree = stack.render();
-  // The briefing's parts are in the one list: the count bar (its tooltip is today's date) and the groups.
-  assert.ok(find(tree, (n) => n.p?.['data-composer-plus-counts'] === '' && typeof n.p.title === 'string' && n.p.title !== '').length === 1, 'the count bar has the date as its tooltip');
+  // Today's date is the tooltip of the panel's head button (there is no count bar).
+  assert.equal(find(tree, (n) => n.t === 'button' && n.p?.className === 'cp-td-head' && typeof n.p.title === 'string' && n.p.title !== '').length, 1, 'the head button has the date as its tooltip');
+  assert.equal(find(tree, (n) => n.p?.['data-composer-plus-counts'] !== undefined).length, 0, 'no count bar');
   unstack(); assert.equal(offers.hasStack('D'), false);
   dock.unmount(); tailCell.unmount(); stack.unmount();
 }

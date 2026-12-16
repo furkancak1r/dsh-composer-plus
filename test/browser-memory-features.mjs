@@ -288,20 +288,29 @@ try {
           note('perchat: the New chat chip switched the memory off; the first request had no memory section and no memory tools');
         } else note('perchat: no New chat chip on this dsh (0.2.0 has no slot there); the header button is checked instead');
         if (!hasChip) { await say('First message'); await until(() => chats().length > 0 && !chats().at(-1).last.includes('placeholder'), 'first answer'); }
-        // The chat header: the button shows this chat's choice; switch it (back) and check the next request.
-        const toggle = page.locator('[data-composer-plus-memory-chat]'); await toggle.waitFor({ timeout: 15000 });
+        // The chat header: the switches button shows this chat's choice; its menu has the Memory row. Switch it (back)
+        // there and check the next request.
+        const toggle = page.locator('[data-composer-plus-header-switches]'); await toggle.waitFor({ timeout: 15000 });
+        const memOff = async () => /(^| )memoryPerChat:off( |$)/.test(await toggle.getAttribute('data-composer-plus-header-switches'));
+        const row = page.locator('[role="menuitemcheckbox"][data-composer-plus-memory-chat]');
+        await toggle.click(); await row.waitFor({ timeout: 5000 });
+        assert.equal(await toggle.getAttribute('aria-expanded'), 'true', 'the button says the menu is open');
         if (!hasChip) {
-          await toggle.click();
-          await until(async () => (await toggle.getAttribute('data-composer-plus-memory-chat')) === 'off', 'header says off');
+          assert.equal(await row.getAttribute('aria-checked'), 'true');
+          await row.click();
+          await until(memOff, 'header says off');
           const before = chats().length;
+          await page.keyboard.press('Escape');
           await say('Second message, memory off');
           const req = await until(() => chats().slice(before)[0], 'request after off');
           assert.ok(!hasMemory(req), 'off from the header: no memory section, no memory tools');
+          await toggle.click(); await row.waitFor({ timeout: 5000 });
         }
-        assert.equal(await toggle.getAttribute('data-composer-plus-memory-chat'), 'off');
+        assert.equal(await row.getAttribute('aria-checked'), 'false', 'the menu row says off');
+        assert.ok(await memOff(), 'the button says off');
         if (process.env.SHOT) {
-          // The chat column: the header with the button (its hint shows on hover) and the first answers.
-          await toggle.hover(); await pause(1200);
+          // The chat column: the header with the open switches menu and the first answers.
+          await pause(800);
           const column = page.locator('[data-composer-input]').locator('xpath=ancestor::*[.//*[contains(@class,"_titleRow")]][1]');
           const box = await column.boundingBox();
           const png = join(home, 'memoryPerChat.png');
@@ -309,6 +318,10 @@ try {
           execFileSync('cwebp', ['-quiet', '-q', '76', '-resize', String(Math.min(1040, Math.round(box.width))), '0', png, '-o', join(repo, 'assets/features/memoryPerChat.webp')]);
           note(`shot: assets/features/memoryPerChat.webp ${(await stat(join(repo, 'assets/features/memoryPerChat.webp'))).size} bytes`);
         }
+        // Esc closes the menu and gives the focus back to the button.
+        await page.keyboard.press('Escape');
+        await until(async () => (await row.count()) === 0, 'Esc closes the menu');
+        assert.ok(await toggle.evaluate((el) => el === document.activeElement), 'the focus is back on the button');
         // A narrow window: the header button does not overlap dsh's header items, and each one gets a click.
         for (const width of [900, 640, 480]) {
           await page.setViewportSize({ width, height: 900 }); await pause(500);
@@ -319,9 +332,9 @@ try {
             const boxes = items.map((el) => el.getBoundingClientRect());
             const out = [];
             boxes.forEach((a, i) => boxes.forEach((b, j) => { if (j > i && !items[i].contains(items[j]) && !items[j].contains(items[i]) && a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1) out.push(`${items[i].textContent.trim()} × ${items[j].textContent.trim()}`); }));
-            const me = row.querySelector('[data-composer-plus-memory-chat]');
-            if (me) { const r = me.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); if (!me.contains(hit)) out.push('the memory button gets no click'); }
-            else out.push('no memory button');
+            const me = row.querySelector('[data-composer-plus-header-switches]');
+            if (me) { const r = me.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); if (!me.contains(hit)) out.push('the switches button gets no click'); }
+            else out.push('no switches button');
             return out;
           });
           assert.deepEqual(bad, [], `${width} px: no overlap in the header`);

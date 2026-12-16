@@ -182,6 +182,14 @@ try {
       const panel = page.locator('[data-composer-plus-todos]');
       const sgBtn = panel.locator('button[data-composer-plus-suggest]');
       const sgDialog = page.locator('dialog[data-composer-plus-suggestions]');
+      // The Get suggestions row is in the Notlar tab (2026-12-15: tabs). Without your pick the panel shows the first tab
+      // with cards, so a subagent that starts (Sürüyor) takes the panel away from Notlar: pick Notlar, as a user does.
+      const showNotes = async (root) => {
+        const tab = root.locator('[role="tab"][data-tab="notes"]'); await tab.waitFor({ timeout: 30000 });
+        if ((await tab.getAttribute('aria-selected')) !== 'true') await tab.click();
+        await until(async () => (await tab.getAttribute('aria-selected')) === 'true', 'the Notlar tab shows', 5000);
+      };
+      await showNotes(panel);
       await sgBtn.waitFor({ timeout: 20000 });
       assert.match(await sgBtn.innerText(), /Get suggestions/, 'the row asks for suggestions');
 
@@ -230,6 +238,7 @@ try {
       // notes subagent runs shows the request again; Stop stops it: "Stopped", the last cards, no "No suggestions came".
       const posts = []; const track = (p) => p.on('request', (r) => { if (r.method() === 'POST' && r.url().includes('/api/composer-plus.assistant-todos')) posts.push(JSON.parse(r.postData() ?? '{}').action); });
       track(page);
+      await showNotes(panel);
       assert.match(await sgBtn.innerText(), /Suggestions/, 'with cards the row says "Suggestions"'); assert.doesNotMatch(await sgBtn.innerText(), /Get /, 'never "Get new suggestions" in the row');
       let p0 = posts.length;
       await sgBtn.click(); await sgDialog.waitFor({ timeout: 5000 }); await pause(500);
@@ -243,7 +252,8 @@ try {
       assert.deepEqual(posts.slice(p0), ['suggest'], 'the window asked once');
       await page.reload();
       await page.locator('[data-composer-input]').first().waitFor({ timeout: 20000 });
-      if (!(await sgBtn.waitFor({ timeout: 5000 }).then(() => true, () => false))) await page.locator('button[aria-label="Damon"]').click();
+      if (!(await panel.waitFor({ timeout: 5000 }).then(() => true, () => false))) await page.locator('button[aria-label="Damon"]').click();
+      await showNotes(panel); // a reload forgets the tab pick (page life)
       await until(async () => (await sgBtn.getAttribute('aria-busy')) === 'true', 'after a page reload the row shows the running request', 20000);
       await sgBtn.click(); await stopBtn.waitFor({ timeout: 5000 });
       assert.equal(await stopBtn.innerText(), 'Stop'); assert.equal(await askBtn.count(), 0, 'no ask control while it runs');
@@ -303,6 +313,7 @@ try {
       track(page2);
       const panel2 = page2.locator('[data-composer-plus-todos]');
       const sgBtn2 = panel2.locator('button[data-composer-plus-suggest]');
+      await showNotes(panel2);
       await sgBtn2.waitFor({ timeout: 20000 });
       await pause(2000);
       assert.equal(await sgBtn2.getAttribute('aria-busy'), 'false', 'after a restart no request runs');

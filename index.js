@@ -15759,7 +15759,7 @@ export function todoStore(file) {
   return { ready, change, of: (id) => lists.get(id) ?? [], ids: () => [...lists.keys()] };
 }
 
-/** The task cards that were dismissed in each chat (todo_list_remove with `task`, the panel's ×): `{chats: {<chat id>:
+/** The task cards that were dismissed in each chat (todo_list_remove with `task`, the panel's Gördüm or Gizle): `{chats: {<chat id>:
  * ["<task id>|<end time>"]}}` in one owner-only file, written atomically, one change at a time. A write keeps only the keys
  * whose end time is not before `since` (today's), at most DISMISS_MAX per chat. The same key as the panel's (client.js
  * statusCards `seenKey`), so a newer end of the same task shows its card again. */
@@ -16456,7 +16456,7 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
       closed.push({ id, title: cutEnd(String(t.title ?? t.project ?? id), 120), state: t.state, started: t.started, ended: t.ended, chat: true, ...(t.result === '' ? {} : { result: t.result }) });
     }
     // After the open tasks, newest end first with the ended subagent tasks. A dismissed card (its task id and end time:
-    // todo_list_remove with task, the panel's ×) is left out for every reader (each browser, Tether).
+    // todo_list_remove with task, the panel's Gördüm or Gizle) is left out for every reader (each browser, Tether).
     const first = tasks.findLastIndex(isOpen) + 1;
     const gone = dismissed.of(sessionId);
     tasks.splice(first, Infinity, ...[...tasks.slice(first), ...closed].filter((t) => !gone.has(endKey(t))).sort((a, b) => (b.ended ?? b.started) - (a.ended ?? a.started)));
@@ -16578,7 +16578,7 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
         const next = suggestions.of(sessionId);
         return json({ ...view(sessionId), ...(next === undefined ? {} : { suggest: { at: next.at, items: next.items } }) });
       }
-      // × of a task card: `task` is the card's key "<task id>|<end time>"; every reader of this chat leaves the card out.
+      // Gördüm (Bitti card) or Gizle (Sorun card): `task` is the card's key "<task id>|<end time>"; every reader of this chat leaves the card out.
       if (plainObject(body) && Object.keys(body).sort().join() === 'action,sessionId,task' && action === 'dismiss') {
         if (!isText(sessionId, 128) || typeof body.task !== 'string' || !DISMISS_KEY.test(body.task)) return json({ error: 'bad request' }, 400);
         if (!on) return json({ error: 'The to-do list is off' }, 409);

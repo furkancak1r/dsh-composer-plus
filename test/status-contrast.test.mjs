@@ -63,10 +63,11 @@ for (const theme of Object.keys(themes)) {
   check('CANLI tag', resolve(tag.color, vars), resolve(tag.background, vars), 4.5);
   const onayFill = resolve(style(theme, '.cp-cs-card[data-card="onay"]')['--cp-co'], vars);
   check('Onayla', resolve(style(theme, '.cp-cs-act[data-primary]').color, vars), onayFill, 4.5);
-  // Text on the panel: the list time, counts, time lines, the Kararlar row, states, errors, links.
-  for (const sel of ['.cp-st-time', '.cp-td-count', '.cp-st-sub', '.cp-dc-open', '.cp-dc-open>span[aria-hidden]', '.cp-sg-open', '.cp-td-group', '.cp-cs-count', '.cp-cs-new', '[data-state="overdue"]', '[data-state="done"]',
+  // Text on the panel: the list time, counts, time lines, the Kararlar row, states, errors, links, the tabs, a card's
+  // time, "Senden:", its tag, the Sürüyor count line and the written Özet button.
+  for (const sel of ['.cp-st-time', '.cp-td-count', '.cp-st-sub', '.cp-dc-open', '.cp-dc-open>span[aria-hidden]', '.cp-sg-open', '.cp-td-group', '.cp-cs-new', '[data-state="overdue"]', '[data-state="done"]',
     '[data-state="waiting"]', '[data-state="running"]', '.cp-td-err', '.cp-td-empty', '.cp-st-link', '.cp-st-note', '.cp-st-time[data-refreshing="true"]',
-    '.cp-st-old[data-old="true"]']) {
+    '.cp-st-old[data-old="true"]', '.cp-st-tab', '.cp-st-tab[aria-selected="true"]', '.cp-cs-when', '.cp-cs-who', '.cp-cs-label', '.cp-st-runline', '.cp-st-sumbtn']) {
     check(sel, resolve(style(theme, sel).color, vars), bg, 4.5);
   }
   // The previous summary waits dimmed by its color, not by opacity (up to 5 min: opacity .4 gave 1.8–3.7:1).

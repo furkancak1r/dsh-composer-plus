@@ -6,9 +6,9 @@
 // 2. The newest card is in view when the chat opens (a reload) and when a new card comes (also after you scrolled up).
 // 3. Pointer: text in a card has the text cursor; buttons, the details summary and links have the hand; the card frame
 //    has the arrow. A mouse drag selects text of a card and does not mark the card read; a click does.
-// 4. The chat toggle in the panel header is an icon button in the row of the other icons (same size and color), named
-//    "Sohbeti göster" (aria-label and title); a click shows the chat (its label is then "Sohbeti gizle"), a second click
-//    hides it again.
+// 4. The chat toggle is a row of the panel header's "…" menu (since 2026-12-15), with an icon, in the column of the other
+//    rows (same size and color), named "Sohbeti göster" (text, aria-label and title); a click shows the chat (its label
+//    is then "Sohbeti gizle"), a second click hides it again.
 // 5. A reply with two independent topics (a `---` line between them) shows as two cards, each with its own title.
 // 6. Each topic has its own read mark: a click on the first topic reads only it, also after a reload.
 // The measurements print first (MEASURE {...}), then the checks run. SHOTS=<folder> [TAG=<text>] writes
@@ -105,20 +105,23 @@ try {
       await ask('DEMO-NOTE 4'); await pause(500);
       m.newCard = await feedState(page);
       await shot('yeni-kart');
-      // 4. The chat toggle in the panel header.
+      // 4. The chat toggle: a row of the panel header's "…" menu (dsh's Menu, portaled out of the panel).
       const top = stack.locator('.cp-st-top');
       const tb = await top.boundingBox();
       await shot('panel-basligi', { clip: { x: tb.x - 8, y: tb.y - 8, width: tb.width + 16, height: tb.height + 16 } });
-      const toggle = top.locator('[data-composer-plus-chat-toggle]');
+      const toggle = page.locator('[role="menuitem"][data-composer-plus-chat-toggle]');
+      const openMenu = async () => { await page.locator(`#cp-td-${sessionId}-menu`).click(); await toggle.waitFor({ timeout: 5000 }); };
+      await openMenu();
       m.toggle = await toggle.evaluate((b) => {
-        const ref = b.parentElement.querySelector('[data-composer-plus-canvas-open]') ?? b.parentElement.querySelector('[id$="-refresh"]');
+        const ref = b.parentElement.querySelector('[role="menuitem"][data-composer-plus-canvas-open]') ?? b.parentElement.querySelector('[role="menuitem"][id$="-projects"]');
         const r = b.getBoundingClientRect(); const q = ref.getBoundingClientRect();
         return { icon: b.querySelector('svg') !== null, text: b.textContent.trim(), label: b.getAttribute('aria-label'), title: b.getAttribute('title'), className: b.className,
-          size: [Math.round(r.width), Math.round(r.height)], refSize: [Math.round(q.width), Math.round(q.height)], sameRow: Math.abs(r.top - q.top) < 2,
+          size: [Math.round(r.width), Math.round(r.height)], refSize: [Math.round(q.width), Math.round(q.height)], sameColumn: r !== q && Math.abs(r.left - q.left) < 2,
           color: getComputedStyle(b).color, refColor: getComputedStyle(ref).color, state: b.dataset.composerPlusChatToggle };
       });
       await toggle.click();
       await until(async () => (await feed.count()) === 0, 'the toggle shows the chat', 5000);
+      await openMenu();
       m.toggle.afterClick = { label: await toggle.getAttribute('aria-label'), title: await toggle.getAttribute('title'), state: await toggle.getAttribute('data-composer-plus-chat-toggle') };
       await toggle.click(); await feed.waitFor({ timeout: 10000 }); await pause(500);
       // The follow: at the bottom, a card that grows (its details opened) keeps the feed at the bottom; after a scroll up,
@@ -162,9 +165,9 @@ try {
       assert.ok(m.selection.text.length >= 5, `a drag selects the text (${JSON.stringify(m.selection.text)})`);
       assert.ok(m.selection.unreadAfterDrag, 'a text selection does not mark the card read');
       assert.equal(m.selection.unreadAfterClick, false, 'a click marks it read');
-      assert.deepEqual([m.toggle.icon, m.toggle.text, m.toggle.label, m.toggle.title, m.toggle.state], [true, '', 'Sohbeti göster', 'Sohbeti göster', 'show'], `the toggle is an icon named Sohbeti göster: ${JSON.stringify(m.toggle)}`);
-      assert.ok(m.toggle.className.split(' ').includes('cp-td-btn') && m.toggle.sameRow, 'in the row of the header icons, with their class');
-      assert.deepEqual([m.toggle.size, m.toggle.color], [m.toggle.refSize, m.toggle.refColor], 'the same size and color as the other icons');
+      assert.deepEqual([m.toggle.icon, m.toggle.text, m.toggle.label, m.toggle.title, m.toggle.state], [true, 'Sohbeti göster', 'Sohbeti göster', 'Sohbeti göster', 'show'], `the toggle is a menu row with an icon, named Sohbeti göster: ${JSON.stringify(m.toggle)}`);
+      assert.ok(m.toggle.className.split(' ').includes('cp-st-mrow') && m.toggle.sameColumn, 'in the column of the menu rows, with their class');
+      assert.deepEqual([m.toggle.size, m.toggle.color], [m.toggle.refSize, m.toggle.refColor], 'the same size and color as the other menu rows');
       assert.deepEqual(m.toggle.afterClick, { label: 'Sohbeti gizle', title: 'Sohbeti gizle', state: 'hide' }, 'a click shows the chat');
       assert.deepEqual(m.follow, { grownAtEnd: true, grownAfterScrollUp: false }, 'the feed follows a growing card only while at the bottom');
       assert.deepEqual(m.twoTopics.map((c) => c.title), ['Kur kolonu dört firmada aynı raporlarda.', 'Yerel model 11 dakika kapalı kaldı.'], 'two topics: two cards, each with its title');
