@@ -32,18 +32,18 @@ A. Chat top bar
 - [x] A3 Hafızaya öner: a thin separator, a real button look with an icon, the same label. Evidence: class `cp-memchat cp-memsg`, `TodoIcon IconSparkleRegular`, label `memorySuggest.open`; `test/memory-suggest.test.mjs` asserts the three. Browser: `test/browser-memory-features.mjs` ONLY=suggest PASS on 0.3.0-rc.2.
 
 B. Panel header
-- [ ] B4 No count row; counts in the tabs; today's date in the header tooltip.
-- [ ] B5 Header: Durum fold button, list time with Refresh, written Özet getir, "…" menu (Projeler, Tuvali aç, Sohbeti gizle/göster, place, Yeni Damon sohbeti, faint Sanal hafıza row) with today's conditions; keyboard opens, Esc closes, focus returns (existing `more()`).
-- [ ] B6 Onay card fixed under the header; sentence at most 3 lines with Tam metin / Kısalt; Onayla primary. Cause of the hidden card found in an isolated test DSH; a bug gets a red-then-green test.
+- [x] B4 No count row; counts in the tabs; today's date in the header tooltip. Evidence: `test/approve-button.test.mjs` (head button title = date, no `data-composer-plus-counts`), `test/assistant-todos-client.test.mjs` (tab counts, head title has today's day).
+- [x] B5 Header row and "…" menu (`headRows`: projects, canvas, chat toggle, place only at 1000px and wider, renew, faint vm row). Evidence: `test/assistant-todos-client.test.mjs` (menu rows, place text, canvas row, Esc focus to `cp-td-s-assistant-menu`), `test/reply-cards.test.mjs` (chat row between canvas and place). Browser proof: see Last checkpoint.
+- [x] B6 Onay card fixed under the header, `ClampText` (3 lines, `cards.fullText` / `cards.shortText`), topic remove as a text link. Hidden-card cause and fix: see "B6 finding". Browser proof: see Last checkpoint.
 
 C. Tabs
-- [ ] C7 One `role=tablist` (left/right arrows): Sorun N (only N>0), Senden N, Sürüyor N, Bitti N, Notlar N; opens on the first tab with cards; the user's choice lasts until page reload; Senden counts the choice card; Sürüyor line "N çalışıyor · sırada M" with the chips; Bitti count with an unread dot, leaving Bitti marks seen; Notlar = Kararlar button (badge or one note-count text) and Yeni öneri getir; empty tab text; J/K, A, R, S, 1-9 as today, J/K selects the tab of the active item.
+- [x] C7 Tabs as specified. Evidence: `test/assistant-todos-client.test.mjs` (order, counts, default tab, roving tabIndex, runline, Bitti dot and seen on leave, notes tab holds Kararlar, empty text, pick kept across a redraw), `test/approve-button.test.mjs` (A/R act only on the shown Senden tab, the 800 ms guard starts again on return, Senden counts the choice, Seç).
 
 D. Cards
-- [ ] D8 Title at most 2 lines (full text in tooltip and for screen readers), duration at the right, a short trailing parenthesis becomes a tag (one regex, unit test).
-- [ ] D9 Senden card: "Senden:" in the warn color plus `item.waiting.reason`, WCAG AA in light, dark, Codex dark.
-- [ ] D10 Text buttons only on the active card: Yanıtla / Yaptım, Sohbeti aç with a task, "…" (Mesaj kutusuna yaz, Sonra, Kaldır last and danger); no ×; one click makes a Senden card active and does not open the chat; Sorun / Sürüyor / Bitti clicks as today.
-- [ ] D11 Side: height grows with the content up to the composer top; header, Onay card and tabs fixed, only the tab content scrolls; 300px; chat padding rule kept; the top place works.
+- [x] D8 `titleTag` (one regex) and the 2-line clamp. Evidence: `test/status-cards.test.mjs` (10 asserts: tag, spaces, none, whole title, empty, 25 chars, 24 Turkish chars, nested, not at the end, undefined).
+- [x] D9 `cp-cs-who` in the warn label color. Evidence: `test/status-contrast.test.mjs` (light, dark, Codex dark: `.cp-cs-who`, `.cp-cs-when`, `.cp-cs-label`, tabs, runline, Özet button at 4.5:1).
+- [x] D10 Text buttons; no ×; a Senden card shows buttons only while active (the canvas side panel always); the other cards on hover and focus (`@media (hover:hover)`, opacity only: a height change moved the next card under the pointer and lost the click on dsh 0.3.0-rc.2); Kaldır is a disabled Menu item while an action runs. Evidence: `test/assistant-todos-client.test.mjs`, `test/approve-button.test.mjs`.
+- [ ] D11 Decision: `.cp-cs-fixed` keeps `flex:0 1 auto` (not `flex:none`): the tab body shrinks first (`flex:1 1000 auto`), so only the tab body scrolls; `flex:none` would push Onayla out of a short stack (review 1 of 2026-11-24). Browser proof open (cp-browser).
 
 E. Texts, docs, Tether, tests
 - [ ] E1 en/zh in client.js and 11 locales, `npm run build:locales`.
@@ -105,6 +105,19 @@ E. Texts, docs, Tether, tests
 - The removal gate refused `rm -rf` of a scratch copy of main (`~/Library/Caches/feat-damon-panel-top-bar/main-copy`, for the header BEFORE picture); it was not retried another way and the copy was not made. Scratch folders kept: `~/Library/Caches/feat-damon-panel-top-bar/{tmp,routes-home}`.
 
 ## Last checkpoint
+
+2026-12-16 18:0x (finish phase, checkpoint B-D): B, C, D are in `client.js` with en/zh texts; 11 locales and `npm run build:locales` (subagent cp-locales, `test/locale.test.mjs` exit 0); `docs/features.json` `how` (13) and `llms` of assistantTodos and assistantReplyCards, `npm run build:readme`, README limits in 13 files, `tether/FEATURES.md` assistantTodos row and one gap row (subagent cp-docs; build-docs --check, readme-labels, readme, feature-docs, tether-parity exit 0). Unit tests updated with the same strength: status-cards, status-contrast, reply-cards, approve-button, assistant-todos-client (cp-todos-test). Last passing test command: `npm test` 196/196 (69 s). Fixes found by the tests: the card Kaldır had no busy mark (now a disabled Menu item); a click on the next card was lost when the card above lost the focus at mousedown (cp-browser, dsh 0.3.0-rc.2; a first `:active` fix still moved the cards; now the hidden buttons keep their height and change only opacity; browser rerun open).
+
+Open steps:
+1. cp-browser (subagent) still runs the browser tests on 0.3.0-rc.2, 0.2.0-rc.2, 0.2.1-rc.2, SHOT=1 for assistantTodos only, and the AFTER shots in `~/Library/Caches/feat-damon-panel-top-bar-shots/after/`. Its test edits (`test/browser-*.mjs`) are not in the checkpoint commit.
+2. main moved to 35a1eb3e (16 commits after the branch base, among them 0e473a9a for the routes test): merge main by hand before the review rounds.
+3. Review-guard rounds on `git diff main...HEAD`, AFTER shots review, plan commit, Turkish report. Steps 5-8 (push, CI, main) only after Damon relays Furkan's go.
+
+Routes question (answered from the source, without the real HOME): the test is `test/routes.test.mjs`; the failed assertion is `assert.deepEqual(gone, [], 'docs/ROUTES.md lists routes that index.js no longer registers…')` with `GET /api/composer-plus.assistant`. Cause (verified in source): `hostRoutes()` in `scripts/build-docs.mjs` waited only 50 ms after `apply()`, and the Assistant route registers after async switch reads (`installAssistant`: `saved.read()…sw.read()).then(apply)`). main fixed it in 0e473a9a ("Wait for Assistant switch readiness": awaits the switch route handler). Not verified: why the real HOME makes `apply()` slower than 50 ms.
+
+Not verified: `test/browser-dismiss-task.mjs` fails on dsh 0.3.0-rc.2 also on main a8189831 (cp-browser: red 3 times on the branch and on main, green on 0.2.1-rc.2); the cause is probably the "Agent <name> sent a message:" prefix of dsh 0.3.0 before the demo model's `DEMO-FAIL:` match (`scripts/demo-card-stack.mjs`). Damon's rule asks for a fix branch the same day: not started (out of this task). The chat header BEFORE picture: not taken.
+
+Earlier checkpoint:
 
 2026-12-16 15:3x (finish phase, checkpoint A): main 6c8fa3d0 merged (ff9f07a6). Part A done: `createHeaderSwitches` registry and `HeaderSwitches` (dsh Menu, `menuitemcheckbox` rows), `MemoryChatToggle` is only the New chat chip, Suggest for memory with `cp-memsg` and an icon; new keys `memoryPerChat.short`, `advisor.chat.short`, `assistantNotify.chat.short` (en, zh, 11 locales, `npm run build:locales`); `docs/features.json` `how` (13 languages) and `llms` of memoryPerChat, advisor and assistantNotify name the switches menu (memorySuggest text is still true), `npm run build:readme`; hand-written README limits and FAQ checked (no text names the old chips); `tether/FEATURES.md` rows advisor, assistantNotify, memoryPerChat say the phone needs no change and why. Last passing test commands: `npm test` 196/196 (103 s, before the last two unit-test asserts); `node test/memory-suggest.test.mjs`, `node test/advisor-client.test.mjs` after them; headless `test/browser-memory-features.mjs` (ONLY=perchat on 0.3.0-rc.2, 0.2.0-rc.2, 0.2.1-rc.2; ONLY=perchat,suggest on 0.3.0-rc.2) and `test/browser-advisor.mjs` (three versions) PASS. No SHOT run, `assets/features` unchanged. About 150 tool calls: the chat stops here.
 

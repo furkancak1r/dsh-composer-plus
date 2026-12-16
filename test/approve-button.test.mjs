@@ -884,21 +884,24 @@ newest.unmount(); older.unmount(); third.unmount(); live.unmount();
     assert.deepEqual(active(stack2.render()), ['onay'], 'a new sentence: the approval goes back first');
     panelOf(stack2.render()).p.onKeyDown({ key: 's', preventDefault() {}, target: { closest: () => null } });
     assert.deepEqual(active(stack2.render()), ['senden|s1'], 'S (Sonra): the For you card is active');
-    // Review 2 (P3): you fold For you: its active card is out of view, so A does nothing; open again, the clock starts again.
+    // Review 2 (P3): you open another tab: the active For you card is out of view, so A does nothing; back on the For you
+    // tab, the clock starts again.
     {
       const realNow6 = Date.now; let clock = realNow6() + 60000; Date.now = () => clock;
       try {
-        const sendenHead = () => find(stack2.render(), (n) => n.t === 'button' && n.p['data-group'] === 'senden')[0];
+        const tabBtn = (g) => find(stack2.render(), (n) => n.t === 'button' && n.p.role === 'tab' && n.p['data-tab'] === g)[0];
         const pressA = () => panelOf(stack2.render()).p.onKeyDown({ key: 'a', preventDefault() {}, target: { closest: () => null } });
         const wrote = written.length;
-        sendenHead().p.onClick(); stack2.render(); clock += 1000; pressA(); await flush();
-        assert.equal(written.length, wrote, 'For you folded: A does nothing on its hidden card');
+        tabBtn('notes').p.onClick(); stack2.render(); clock += 1000; pressA(); await flush();
+        assert.equal(tabBtn('notes').p['aria-selected'], true, 'the Notes tab shows');
+        assert.equal(written.length, wrote, 'another tab: A does nothing on the hidden For you card');
         panelOf(stack2.render()).p.onKeyDown({ key: 'r', preventDefault() {}, target: { closest: () => null } }); await flush();
-        assert.equal(written.length, wrote, 'For you folded: R does nothing on its hidden card (review 3, P4)');
-        sendenHead().p.onClick(); stack2.render(); clock += 10; pressA(); await flush();
-        assert.equal(written.length, wrote, 'opened again: A at once does nothing');
+        assert.equal(written.length, wrote, 'another tab: R does nothing on the hidden card (review 3, P4)');
+        tabBtn('senden').p.onClick(); stack2.render(); clock += 10; pressA(); await flush();
+        assert.equal(tabBtn('senden').p['aria-selected'], true, 'the For you tab shows again');
+        assert.equal(written.length, wrote, 'back on For you: A at once does nothing');
         clock += 1000; pressA(); await flush();
-        assert.equal(written.length, wrote + 1, 'opened again, after 800 ms: A acts');
+        assert.equal(written.length, wrote + 1, 'back on For you, after 800 ms: A acts');
       } finally { Date.now = realNow6; }
     }
     stack2.unmount();
@@ -915,10 +918,11 @@ newest.unmount(); older.unmount(); third.unmount(); live.unmount();
   assert.deepEqual(active(tree), ['onay'], 'the approval waits: it stays active');
   const karar = find(tree, (n) => n.p?.['data-card'] === 'karar')[0];
   assert.ok(karar, 'the choice is a card in For you');
-  assert.match(texts(find(tree, (n) => n.p?.['data-composer-plus-counts'] === '')[0]).join(''), /cards\.count\.senden:\{"count":1\}/, 'the count bar counts the choice');
-  assert.equal(find(karar, (n) => n.p?.['data-act'] === 'main').length, 1, '→ while its buttons show');
+  const sendenTab = find(tree, (n) => n.t === 'button' && n.p.role === 'tab' && n.p['data-tab'] === 'senden')[0];
+  assert.equal(texts(find(sendenTab, (n) => n.p?.className === 'cp-td-count')[0]).join(''), '1', 'the For you tab counts the choice');
+  assert.deepEqual(find(karar, (n) => n.p?.['data-act'] === 'main').map((n) => texts(n).join('')), ['cards.choose'], 'Seç while its buttons show');
   input = { ...input, draft: 'x' }; choices.render(); await flush(); choices.render();
-  assert.equal(find(find(stack.render(), (n) => n.p?.['data-card'] === 'karar')[0], (n) => n.p?.['data-act'] === 'main').length, 0, 'a draft hides the buttons: no → that does nothing');
+  assert.equal(find(find(stack.render(), (n) => n.p?.['data-card'] === 'karar')[0], (n) => n.p?.['data-act'] === 'main').length, 0, 'a draft hides the buttons: no Seç that does nothing');
   input = { ...input, draft: '' }; choices.render(); await flush(); choices.render();
   assert.equal(find(karar, (n) => n.t === 'button' && n.p['data-composer-plus-choice'] !== undefined).length, 0, 'no second set of option buttons in the panel');
   {
@@ -972,8 +976,9 @@ newest.unmount(); older.unmount(); third.unmount(); live.unmount();
   choices.unmount(); assert.equal(offers.choiceOf('D'), undefined, 'unmount: the choice goes');
   view = chat(user(700, 'u'), tail(70, 710, `Ready.\n\n${block(CARD)}`)); dock.render(); await flush(); dock.render(); await flush();
   tree = stack.render();
-  // The briefing's parts are in the one list: the count bar (its tooltip is today's date) and the groups.
-  assert.ok(find(tree, (n) => n.p?.['data-composer-plus-counts'] === '' && typeof n.p.title === 'string' && n.p.title !== '').length === 1, 'the count bar has the date as its tooltip');
+  // Today's date is the tooltip of the panel's head button (there is no count bar).
+  assert.equal(find(tree, (n) => n.t === 'button' && n.p?.className === 'cp-td-head' && typeof n.p.title === 'string' && n.p.title !== '').length, 1, 'the head button has the date as its tooltip');
+  assert.equal(find(tree, (n) => n.p?.['data-composer-plus-counts'] !== undefined).length, 0, 'no count bar');
   unstack(); assert.equal(offers.hasStack('D'), false);
   dock.unmount(); tailCell.unmount(); stack.unmount();
 }
