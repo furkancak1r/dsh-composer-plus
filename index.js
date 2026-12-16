@@ -34,6 +34,7 @@ import { fileURLToPath } from 'node:url';
 import * as backups from './backup.mjs';
 import { installPdos } from './src/pdos/routes/host-routes.mjs';
 import { switchStore } from './src/pdos/store/switch-store.mjs';
+import { installIntentEngine } from './src/intent-engine.mjs';
 
 export const name = 'dsh-composer-plus';
 export const inject = ['connection', 'subprocess', 'sessionQuery', 'sessionController'];
@@ -2653,6 +2654,7 @@ export function apply(ctx, config) {
   });
   installPlannedSteps(ctx, home);
   installAdvisor(ctx, home);
+  installIntentEngine(ctx);
   installTurkishSkill(ctx, home);
   installUntangle(ctx, home);
   installApproveButton(ctx, home, undefined, deployProductsOf(config));
@@ -6507,6 +6509,9 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
   const shellText = commands.map((words) => words.join(' ')).join('\n');
   const inText = (re) => re.test(command) || re.test(shellText);
   const cdpath = inText(/CDPATH|cdable_vars/i);
+  // 2026-12-11 (sh): a $'…' with a backslash escape cannot be read ($'\x50WD=x' is PWD=x, $'\x48OME=x' is HOME=x): it
+  // counts as a HOME and a PWD that are not plain reads (fail closed). Also in pwsh: its text can run bash -c '…'.
+  const ansiEscape = inText(/\$'[^']*\\/);
   // Review 12: a plain read of HOME ($HOME, ${HOME}) does not move it; any other HOME in the text does (HOME=x, read HOME,
   // ${HOME:=x}). Without such a HOME, a path or cd place that starts with $HOME or ${HOME} is read as ~ (rm -rf
   // $HOME/Library/Caches/x).
@@ -6514,14 +6519,21 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
   // pwsh), per word, and each ~ at a word start that the shell keeps ("~", \~: TILDE_MARK, read as ./~).
   // Review 14: pwsh $env:HOME and ${env:HOME} are reads too; a pwsh assignment ($HOME = x, $env:HOME = x) moves HOME.
   // $PWD, ${PWD} and $(pwd) (PWD_MARK) are read as ~+, the current folder, unless the text has another PWD (PWD=x).
+  // 2026-12-11: then ~+, ~0 and ~+0 cannot be read either (bash reads them from PWD: PWD=..; rm -rf ~+/x).
   // Review 15: pwsh names are not case-sensitive (Set-Item Env:Home x).
   const home = inText(pwsh ? /(?<!\$|\$\{|\$env:|\$\{env:)\bHOME\b|\$\{(?:env:)?HOME(?!\})/i : /(?<!\$|\$\{|\$env:|\$\{env:)\bHOME\b|\$\{(?:env:)?HOME(?!\})/)
-    || (pwsh && inText(/\$\{?(?:env:)?home\}?\s*=/i));
-  const pwd = inText(/(?<!\$|\$\{)\bPWD\b|\$\{PWD(?!\})/);
+    || (pwsh && inText(/\$\{?(?:env:)?home\}?\s*=/i)) || inText(/(?<!\$|\$\{)\benv:[\\/]?home\b/i) || ansiEscape;
+  // pwsh env names are not case-sensitive on Windows (Set-Item Env:pwd x, Env:\pwd), also in a sh text that runs
+  // pwsh -c '…'; a plain /i would count pwsh's pwd alias too.
+  const pwd = inText(/(?<!\$|\$\{)\bPWD\b|\$\{PWD(?!\})/) || inText(/\benv:[\\/]?pwd\b/i) || ansiEscape;
+  // Review round 5 (P3): a PWD name built at run time (x=P; export ${x}WD=y) is not seen, and rsync --delete or tar
+  // --remove-files is no removal step. So with a variable, a substitution or a backtick in the text (VAR_TEXT; a plain
+  // $PWD, ${PWD} or $(pwd) read does not count), ~+, ~0, ~+0 and a $PWD read cannot be read either (fail closed).
+  const pwdMoved = pwd || VAR_TEXT.test(command.replace(new RegExp(PWD_TEXT.source, 'g'), '')) || VAR_TEXT.test(shellText);
   const markWord = (w, mark, to) => (w.startsWith(mark) && (w.length === mark.length || '/\\'.includes(w[mark.length])) ? `${to}${w.slice(mark.length)}` : w);
   const homeWord = (w) => {
     if (w.startsWith(TILDE_MARK)) return `./${w.slice(1)}`;
-    const v = pwd ? w : markWord(w, PWD_MARK, '~+');
+    const v = pwdMoved ? w : markWord(w, PWD_MARK, '~+');
     return home ? v : markWord(v, HOME_MARK, '~');
   };
   let last = base; // the folder of the last cd: env -C and sudo -D change only the folder of their own program
@@ -6537,7 +6549,7 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
     const tos = k < 0 ? info.dirs : [arg, ...info.dirs];
     for (const [i, word] of tos.entries()) {
       const to = homeWord(word);
-      const moved = (k >= 0 && i === 0 && (to === '-' || (cdpath && !/^[/~]/.test(to)))) || (home && to.startsWith('~') && !HERE.test(to));
+      const moved = (k >= 0 && i === 0 && (to === '-' || (cdpath && !/^[/~]/.test(to)))) || (home && to.startsWith('~') && !HERE.test(to)) || (pwdMoved && HERE.test(to));
       // Review 15: a relative cd at or after a cd place that cannot be read starts from that place, so it cannot be read
       // either. Past the cap of 20 places a cd place cannot be read. Review 17 (F3): the review 16 return to definite
       // places after a readable absolute cd (`backAt`) is gone: (cd /) and cd "$X" || cd / do not move the shell.
@@ -6668,8 +6680,8 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
         // rm and find never remove "." itself (rm refuses it), so "find . -name '*.tmp' -delete" in the chat's own
         // worktree keeps it; find's reach into ./.git is read apart (findSkipsGit).
         if (self && /^\.\/?$/.test(a) && b === own) continue;
-        const place = home && a.startsWith('~') && !HERE.test(a) ? undefined : placeOf(a, b); // HOME=x; rm -rf ~/y
-        if (place === undefined) { // ~-/.git, ~other/.git, HOME=x; rm -rf ~/y
+        const place = (home && a.startsWith('~') && !HERE.test(a)) || (pwdMoved && HERE.test(a)) ? undefined : placeOf(a, b); // HOME=x; rm -rf ~/y
+        if (place === undefined) { // ~-/.git, ~other/.git, HOME=x; rm -rf ~/y, PWD=x; rm -rf ~+/y
           if (!emptied) { sure = true; return; }
           paths = true; after(a.split(/[/\\]/), 0); break;
         }
@@ -7003,6 +7015,11 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
   // fail closed), a pipe or a folder change (DIR_NAMES) is ambiguous.
   // pwsh @name (splatting) is a variable too.
   if (step && (seen.pipe === true || dirs || DIR_TEXT.test(command) || DIR_TEXT.test(shellText) || VAR_TEXT.test(command) || VAR_TEXT.test(shellText) || (pwsh && /(?:^|[\s,;(])@[A-Za-z_?]/.test(command)))) sure = true;
+  // Furkan's decision (2026-12-11): a branch or worktree removal in a text that sets PWD (PWD=x git worktree remove y,
+  // export PWD=x, env PWD=x; any PWD that is not a plain $PWD read: fail closed, also PWD as data or ${PWD%/*}) needs an
+  // approval of both kinds. ponytail: a name built at run time (n=PW; export ${n}D=x) is not seen here, as for HOME
+  // (a ~+ or $PWD path in a text with a variable cannot be read: pwdMoved, review round 5).
+  if (pwd && (out.branch || out.worktree)) sure = true;
   out.odd = sure || seen.over === true || (seen.odd && (hint || (seen.text === true && (RM_TEXT.test(command) || RM_TEXT.test(shellText))))) || (paths && (own !== undefined || hint));
   return out;
 }

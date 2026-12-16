@@ -78,11 +78,17 @@ export async function hostRoutes() {
     // A route that exists only while its switch is on (Assistant) is read with that switch on.
     mkdirSync(join(home, 'storages', 'dsh-composer-plus'), { recursive: true });
     writeFileSync(join(home, 'storages', 'dsh-composer-plus', 'assistant-switch.json'), JSON.stringify({ on: true }));
-    const { apply } = await import('../index.js');
+    const { apply, ASSISTANT_SWITCH_PATH } = await import('../index.js');
     const routes = [];
-    apply({ on() {}, effect() {}, connection: { fetch: { register: (r) => routes.push({ path: r.path, methods: [...r.methods] }) } },
-      sessionController: {}, sessionQuery: {}, subprocess: {} });
-    await new Promise((resolve) => setTimeout(resolve, 50)); // the switch files read once at start
+    let readSwitch;
+    apply({ on() {}, effect() {}, connection: { fetch: { register(r) {
+      routes.push({ path: r.path, methods: [...r.methods] });
+      if (r.path === ASSISTANT_SWITCH_PATH) readSwitch = r.fetch;
+    } } }, sessionController: {}, sessionQuery: {}, subprocess: {} });
+    if (!readSwitch) throw new Error('Assistant switch route is missing');
+    // The real read-only handler awaits switch initialization, including registration.
+    const state = await readSwitch(new Request('http://127.0.0.1' + ASSISTANT_SWITCH_PATH));
+    if (!state.ok || (await state.json()).on !== true) throw new Error('Assistant route fixture did not enable the switch');
     return routes;
   } finally {
     if (before === undefined) delete process.env.DSH_HOME; else process.env.DSH_HOME = before;
