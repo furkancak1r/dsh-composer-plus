@@ -11781,3 +11781,118 @@ The owner made the project `Not Damon` to keep its chats away from Damon. The pe
 - dsh has no project-row slot: the marker portals into `data-row-key="workspace:<id>"`; if dsh changes that markup the marker stops (a documented shortcut, like Project status).
 - A project marker on every row could be noise; the on state is one dot and the off state is the named pill.
 - The Settings row is long; the project list must stay above the fold of that row or be clearly grouped.
+
+# Pinned projects always on top (branch fix/pinned-projects-on-top, base main 085df558, 2026-12-16)
+
+Furkan's request (typed; relayed by the task): "bu olmamış sabitlenenler hep üstte olsun", then "ux odaklı ilerle". The merged `projectPin` (from `feat/sidebar-project-pinning`, merged in 085df558) puts a pinned project only at the top of its own parent. Furkan's screenshot shows `docs` and `web` pinned inside `mono-repo` but below the unpinned `acme-web` and `weather-cli`. He wants every pinned project above every unpinned project and group. Scope from the task: Composer Plus standing approval for local main merges. Not live: no push, no live copy, no DSH restart. Tether code does not change; the difference goes to `tether/FEATURES.md`.
+
+## Objective
+
+In the WorkSpace view and in the Workspace Tree view, every pinned project shows above every unpinned project and group, also when it is nested in a group. Unpin puts the project back in its normal place. The pin state stays after a page reload. The order of the pinned projects stays stable: the newest pin first (the existing rule from the merged code).
+
+## Verified facts (this chat, 2026-12-16)
+
+- Code: `pinStyles` in client.js sets CSS `order` on the pinned project section inside its own parent element (`section.parentElement` gets a flex column). In the Workspace Tree view dsh draws a child project inside its parent's section (`<div role="group">` inside the parent section), so the nested pin stays inside the parent. The WorkSpace view draws every project at the top level, so both views use the same code path.
+- dsh 0.3.0-rc.2 source (`~/ai-maintenance/dsh-composer-plus/dsh/0.3.0-rc.2/node_modules/@deepseek-ai/dsh-client-ui-workspace/src/client/rows/WorkspaceBrowser.tsx`): `SessionTree` renders `HoverCardGroup > AnimatedRows[role=tree]`; a group is `<div style="--dsh-workspace-indent: Npx">` (`.groupSection`) with the project row, an optional `<div role="group">` with the child groups, then its session rows. `childRows` is empty when the group is collapsed (`group.expanded === false`), so a collapsed parent renders no child rows at all.
+- dsh's `ProjectRow` returns `HoverCard(anchor=row div)` for a real workspace (ungrouped: the row alone). `HoverCard` renders `<span class=topo-artifact>` around the anchor and portals the preview card to `<body>`; the CSS anchor positioning (`positionAnchor`) ties the card to the span. The current `pinStyles` finds the section from the row or the row's grandparent, which matches the span wrapper.
+- The "before" run on rc.2 with the same fixture (docs-site, mono-repo with docs, web, api, acme-web, weather-cli): browser test PASS; screenshots in `~/Library/Caches/cp-sabitleme-ustte/shots-before/` (WorkSpace view: web, docs-site pinned at the top; Workspace Tree view: docs-site pinned at the top, docs and web pinned inside mono-repo below acme-web and weather-cli). The old shots in `~/Library/Caches/cp-proje-sabitleme/shots/` are the same pictures.
+
+## Design decision (UX)
+
+**Decision: a pinned nested project also keeps its place inside its group, and the group name shows as a small secondary label on the pinned row. The group itself stays in its normal place when it has no pinned descendant; if the group has a pinned descendant, the group's section (without its pinned children) stays in place and the pinned children are duplicated at the top of the root list.**
+
+Reason, UX first:
+1. One click to the pinned project: Furkan's words are "sabitlenenler hep üstte olsun". The pinned project must be reachable at the top without expanding its group. A collapsed group hides its children (`childRows` is empty), so a pin that stays only inside a collapsed group is invisible. The top copy solves it.
+2. No surprise: the project stays inside its group too (with a group label when it is also shown at the top). The user sees both places and understands why: pin mark plus the small group label. Unpin removes both copies and the project returns to its normal place.
+3. The group row becomes a duplicate too: a user who expanded the group expects its pinned children inside it. Keeping the original in place preserves that expectation; the top copies are the shortcut.
+4. Alternatives rejected: (a) move the pinned child out of its group (the group loses it; the tree structure breaks; the user cannot find it in its group). (b) move the whole group to the top when a child is pinned (the pinned child still needs expanding when the group is collapsed; other unpinned siblings also jump to the top, which hides the pin's meaning). (c) a separate "Pinned" section above the list (more new UI, a header, counts; Furkan asked for the simplest strong behavior: pinned on top).
+
+Implementation shape (ponytail, minimum code):
+- `pinStyles` keeps the current per-parent order for a pinned project that sits at the top level (WorkSpace view and root projects in the tree view).
+- For a pinned project whose section is not a direct child of the root list, `pinStyles` also styles the root list as a flex column and gives the section's top copy the pin order. The top copy is a cloned section subtree (see below).
+- The clone is made by the sidebar code itself: a `<div>` with dsh's `--dsh-workspace-indent` style (depth 0), holding a copy of the project row subtree. The clone carries `data-composer-plus-pinned-copy="<id>"` and `aria-hidden="true"` (a screen reader keeps the original row; the copy is visual only). Pointer events on the clone are disabled except its row click: the clone's row opens the project menu and toggles the group like the original. Clones are inside the root list (`[role="tree"]`), so dsh's tree keyboard navigation still reaches the original rows only (the clone has `tabIndex=-1` on its row and no `data-row-key` after the clone is made; the row is found by a clone marker span instead).
+
+Wait: the clone row needs the project menu (right-click and the "…" button both open the same dsh menu) and the pin mark. The pin mark portal in `ProjectPins` targets `data-row-key="workspace:<id>"` rows. For the clone, the mark host is created in the clone's row by the same `useRowHosts` scan if the clone row keeps `data-row-key`. Two rows with the same `data-row-key` break uniqueness (tests use `locator('[data-row-key="workspace:<id>"]')` which expects one). So the clone row keeps its `data-row-key` only while the clone is built, then the attribute is removed and the row gets `data-composer-plus-pinned-copy-row="<id>"`; the mark for the clone is a separate small portal (the same pin icon span) rendered by `ProjectPins` into the clone row's mark host. `useRowHosts` scans `[data-row-key^="workspace:"]`, so the clone row (no `data-row-key`) gets its host from the clone builder, and `ProjectPins` renders the mark there while the project is pinned.
+
+Simpler shape that avoids the second portal: the clone builder copies the row subtree after `ProjectPins` has placed the mark host and the mark portal content (`[data-composer-plus-pinned]` span) into the original row, and the clone keeps that content. The clone is rebuilt on every `apply` (cheap: a few rows), so the mark and the group label stay current. The group label (small secondary text with the parent project name) is added by the clone builder inside the clone row, before the row actions.
+
+The clone must not duplicate ids: dsh's rows use `useId()` for menu openers; a cloned subtree carries the original ids. Duplicate ids are invalid HTML and can break the menu opener. The clone builder strips `id` attributes from the cloned subtree. It also strips `data-row-key` from every descendant (rows and session rows) so no test or feature code finds the clone as a real row. The clone's project row keeps `role="treeitem"`? No: with `aria-hidden="true"` on the clone root, screen readers skip it; the role inside an aria-hidden subtree is ignored. The clone root has `aria-hidden="true"` and `inert` is not used (inert would block the click we want). `tabIndex` on the clone row is set to `-1` by the builder (the original row is a div with no tabIndex in dsh? dsh's `ProjectRow` div has no `tabIndex`; keyboard focus goes to its buttons. The clone keeps the buttons; they are reachable by Tab only if the clone is not aria-hidden for keyboard... `aria-hidden` does not remove tab stops. To keep Tab order identical with dsh's, the clone's buttons get `tabIndex="-1"` too. Mouse users still click; keyboard users use the original row. This matches the current feature's documented limit "visual order only: Tab order, screen readers and drag keep dsh's order".)
+
+Clone lifecycle: `pinStyles` returns the wanted inline styles; the clone elements are managed by `ProjectPins.apply`: after `pinStyles`, for each pinned nested project, one clone per (root list element, project id) is kept up to date (rebuilt when the original row's subtree changes: simplest is rebuild every apply, which runs on each sidebar mutation; the clone builder only runs for pinned nested projects, so the cost is a few small subtrees). On unmount or unpin, clones are removed. The root list flex column is set by `pinStyles` as today (parent of the pinned sections), now also for the root list when a nested pin exists.
+
+What is the "root list"? The section's ancestor with `role="tree"`. In the WorkSpace view every section is already a direct child of the root list, so no clone is made. In the tree view, a child project's section sits inside `<div role="group">` inside its parent's section; the root list is its `[role="tree"]` ancestor.
+
+Gap margins: the current gap fix (first shown section gets `marginTop: 0px`, the DOM-first section gets `4px`) extends to the root list: the first clone (or first pinned root section) gets `0px`, and the clone sections get the same `4px` gap rhythm as dsh's sections (`.groupSection + .groupSection { margin-top: 4px }`). The clones are sections with dsh's indent style, so the CSS gap applies; the margin fix sets the exceptions.
+
+Order values: root list order = pin rank (newest pin first): `order = index - pins.length`, as today. A nested pinned project's clone uses the same rank. A pinned project inside its group keeps its in-group order (today's behavior), so inside the group the pinned children still come first. The top copy and the in-group copy show the same project twice; both carry the pin mark.
+
+Collapsed group: when the parent group is collapsed, dsh renders no child rows, so there is no original row to clone. The top copy must still show. The builder then cannot copy from the page. Options: (a) render a minimal clone row (folder icon span, title span, pin mark, group label) built by hand: it looks like dsh's row only approximately. (b) Expand the group: no, too invasive. (c) Accept that a collapsed group's pinned child shows at the top only after the group is expanded once: violates "always on top". Choose (a) with a careful copy of dsh's row shape: a div with dsh's classes? dsh's classes are CSS-module hashes (`css.projectRow`), not stable. The current feature already depends on `data-row-key` and the `--dsh-workspace-indent` style, not on class names. A hand-built row: folder glyph (text or the pin mark span), title text, group label, pin mark. It will not pixel-match dsh's row (icon font). Hmm.
+
+Better: keep a cached subtree. When the group was expanded at least once in this page session, `ProjectPins` caches the last seen section subtree (serialized by `cloneNode`) per pinned nested project. The top copy uses the cached subtree, refreshed whenever the original is visible. A project pinned while its group stays collapsed from the start has no cache: the builder makes a minimal row (title + pin mark + group label, styled with inline styles that match dsh's row height and padding as closely as the current mark does). Both paths are documented as a ponytail shortcut with the upgrade path (dsh adds a project pin slot).
+
+Actually: can we read the workspace list (titles, paths) instead of the DOM? `ProjectPins` receives only `pins` today; the feature also injects `workspaces` for the menu. The overlay could take the workspaces list too and build the top copy row from data (title, pin mark, group label from `parentProjects`). That makes the collapsed case exact (same data) and removes the cache clone. But the row look (folder icon, hover actions, "…" button) still needs dsh's own row. A data-built row lacks the "…" menu button and the create button; the user can still right-click it if it carries `data-row-key`... but two rows with one key break locator uniqueness in tests and maybe in dsh (dsh keys rows by `data-row-key` for its own features? Composer Plus features use it too).
+
+Decision: clone from the DOM when the original row is rendered (expanded group, the common case, and the case in Furkan's screenshot). When the group is collapsed and no cached subtree exists, show a minimal top copy (title, group label, pin mark) with `data-composer-plus-pinned-copy` and a click that expands the group and opens the project (clicking the copy row calls the original row's click? the original is not rendered...). Hmm, the minimal copy's click: it can dispatch a click on... nothing. It should at least select the project: dsh's row click toggles expansion; opening a chat is via its session rows. For the minimal copy, a click expands the parent group (so the original appears in place) — that needs dsh's `setGroupExpanded`, not available. 
+
+Ponytail check: is the collapsed case in scope? Acceptance 1 says "every pinned project shows above every unpinned project and group, also when it is nested in a group". It does not say "also when its group is collapsed". The expert check below lists collapsed groups. Doing the DOM clone for the rendered case satisfies the acceptance as written (the screenshot case: mono-repo is expanded). The collapsed case: the cache covers "was expanded once"; the never-expanded case gets the minimal copy with title, group label and pin mark, and a click that does nothing is bad UX. Alternative for the minimal copy: clicking it expands the group by clicking the group's row (the group row IS rendered when collapsed). The builder finds the parent section's row (`data-row-key="workspace:<parentId>"`) and clicks it; dsh expands the group, the original child row renders, the clone is rebuilt from the real subtree. That works with one `.click()` call. Good: minimal copy click = parent row click.
+
+Group parent name for the label: from the DOM (the parent row's title text) or from data (`parentProjects(items)` needs the workspaces list). The overlay does not have the list. The DOM gives it: the parent section is an ancestor section; its row title is the text of its `.title` span... class names again. The row's text content includes the title plus button labels (empty?). dsh's row: folder span, chevron span, title span, actions span (buttons with aria-labels, no text). `row.textContent.trim()` is the title. That is stable enough (same assumption as the current mark code paths that read titles elsewhere? `projectRowOf` reads data-row-key). Acceptable: read the parent row's `textContent`, trimmed, fallback to the parent id.
+
+Deep nesting (grandchild): the parent is the nearest ancestor section with a project row. The label shows the immediate parent's name. The clone goes to the root list. Recursion stops there.
+
+## Expert check (sidebar UX)
+
+Questions a sidebar UX expert would ask, with the answer for this scope:
+1. Keyboard focus: does the top copy steal Tab stops or focus? No: clone buttons get `tabIndex=-1`, the clone root is `aria-hidden`. Tab order stays dsh's order (the documented limit of the merged feature). The pin action itself is keyboard reachable (Shift+F10 menu, tested).
+2. Screen-reader label: the copy is `aria-hidden`; the original row keeps dsh's treeitem semantics and the pin mark's `role="img"` label "Pinned". A screen-reader user hears the pinned project in dsh's order, not at the top. Accepted limit (same as the merged feature: visual order only). The group label on the clone is visual only; the original row inside the group needs no label (its place says the group).
+3. Collapsed groups: a pinned child of a collapsed group still shows at the top (minimal copy until the group was expanded once; click expands the group). The group row itself keeps its place and its collapsed state.
+4. Empty pinned area: no pins = no clones, no flex, no change (the current code returns early). All projects pinned = every section is a clone at the top in pin order plus originals below; no empty state needed.
+5. Duplicate rows: the same project twice (top copy + in-group original). Mitigation: the top copy carries the group label and sits above a visual gap; its pin mark matches. Risk: a user drags the copy (drag disabled: clone buttons inert for keyboard, and the row's `draggable` attribute is removed by the builder; dsh's drag starts on the row div, so removing `draggable` suffices). Risk: a user right-clicks the copy: the context menu target comes from `data-row-key`, which the clone lacks, so dsh's menu does not open for the copy; the clone's click (left) still toggles/expands like the original because the cloned row keeps its click handler? No: a DOM clone does not carry React handlers. The clone row needs its own click: dispatch a click on the original row (if rendered) else on the parent row (collapsed case). Right-click on the copy: forward to the original row's contextmenu? Simpler: the clone root gets a `contextmenu` listener (one delegated listener on the root list by ProjectPins) that finds the copy, then calls the original row's `dispatchEvent` with a synthetic contextmenu at the same coordinates... dsh's menu opener listens on the row. A synthetic event with `clientX/clientY` should open it. This is the riskiest part; test it in the browser test (right-click the top copy → Pin/Unpin item present). If it does not work reliably, the fallback is documented: use the original row in its group for the menu. Decide after the browser test; the plan allows either outcome as long as it is written here later.
+6. Focus after pin/unpin from the keyboard: unchanged (no node moves; the menu closes to the row as dsh does today).
+7. Reduced motion / animation: dsh's AnimatedRows animates row positions with transforms on the originals; clones are plain sections, they appear without animation. Acceptable.
+8. Search view: dsh's search tree (`role="tree"` with `aria-label` results) also uses sections. The root list finder uses `[role="tree"]` ancestor; in search results the pinned project may not be present; clones follow the same rule (clone into the search tree root if the original is there). That is consistent. The clone builder must not clone into a tree that is not the sidebar list? The ancestor `[role="tree"]` of the original section is its own tree, so clones stay in the same tree. Good.
+9. "In one list" (flat view): no project rows, nothing changes (current behavior).
+
+Scope cut: only items 1-4 and the clone mechanics are implemented. Items 5 (right-click forwarding) is implemented if the browser test proves it; otherwise documented as a limit. Item 7 (animation) is not addressed.
+
+## Acceptance criteria
+
+1. In the WorkSpace view and the Workspace Tree view, every pinned project shows above every unpinned project and group, also when it is nested in a group.
+2. A nested pinned project shows its group name as a small secondary label. It also stays in its group (decision above).
+3. Unpin puts the project back in its normal place. The pin state stays after a page reload.
+4. The order of the pinned projects is stable (newest pin first, the existing rule).
+5. Before and after headless screenshots on DSH 0.3.0-rc.2 with the same fixture (docs-site, mono-repo with docs and web, acme-web, weather-cli), in both views, in `~/Library/Caches/cp-sabitleme-ustte/shots/`.
+6. `npm test` passes; the browser pinning test passes on rc.2; one review-guard round (the diff is small) with no P0/P1/P2 after fixes.
+
+## Phases
+
+1. Plan (this section). Commit.
+2. Code: `pinStyles` + clone builder in `ProjectPins` (client.js), new locale key `projectPin.inGroup` ("in {name}" pattern or a label read as "in mono-repo") in en, zh and the 11 locale packs; `docs/features.json` entry texts (how + llms) in 13 languages; README limits and FAQ lines in 13 READMEs (hand-written parts); `projectPin.webp` retaken (SHOT=1, only this feature's image).
+3. Tests: `test/project-pin.test.mjs` (sort and clone rules with the mini DOM), `test/browser-project-pin.mjs` (real dsh: nested pin at the top in both views, group label, unpin back, reload, collapsed group, before/after shots).
+4. Run `npm test` and the browser test on rc.2. Review-guard round; fix findings; rerun tests.
+5. Commit on branch `fix/pinned-projects-on-top`. Stop before the merge and report the after screenshots (Furkan looks first). Merge only after Damon's next message.
+6. `tether/FEATURES.md`: the `projectPin` row already says `no` with the storage reason; extend it with the top behavior difference (Tether keeps dsh's order; the Mac sidebar shows pinned projects at the top).
+
+## Allowed paths
+
+`client.js`, `locales/*.json`, `docs/features.json`, `README*.md` (limits + FAQ hand parts only; the table comes from `npm run build:readme`), `assets/features/projectPin.webp`, `test/project-pin.test.mjs`, `test/browser-project-pin.mjs`, `tether/FEATURES.md`, this plan. No other files. No Tether code.
+
+## Checks
+
+- `node test/project-pin.test.mjs`
+- `npm test`
+- `PLAYWRIGHT=... SHOTS_DIR=$HOME/Library/Caches/cp-sabitleme-ustte/shots node test/browser-project-pin.mjs <rc.2 bin>` and SHOT=1 run for the Settings image only (`git status --short assets/features` lists only `projectPin.webp`).
+- Look at each screenshot and describe it (before in `shots-before/`, after in `shots/`).
+- `node scripts/live-copy-check.mjs` only after the merge (step 6 of the task), not on the branch.
+
+## Not verified
+
+- The real desktop app's sidebar (only the throwaway web dsh on rc.2 is tested), as in the merged feature.
+- Screen-reader order (visual order only, by design).
+- dsh versions other than 0.3.0-rc.2 for this change (the merged feature was tested on rc.2, rc.1, 0.2.3-alpha.4/3/2, 0.2.2-rc.5/rc.3; this change reuses the same selectors).
+
+## Last checkpoint (2026-12-16)
+
+- Branch `fix/pinned-projects-on-top` from main 085df558. Before run on rc.2: PASS; before screenshots in `~/Library/Caches/cp-sabitleme-ustte/shots-before/` (workspace view: web and docs-site pinned at the top level; tree view: docs-site at the top, docs and web pinned inside mono-repo below acme-web and weather-cli).
+- Next: code (phase 2).
+
