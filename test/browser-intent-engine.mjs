@@ -21,10 +21,11 @@ if (!root || !process.env.PLAYWRIGHT || !bins.length) throw new Error('Set INTEN
 const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT);
 const temp = await mkdtemp(join(tmpdir(), 'cp-ie-browser-'));
 const engineHome = join(temp, 'engine');
-const token = randomBytes(33).toString('base64url');
+const previewToken = randomBytes(33).toString('base64url');
 const env = { PATH: process.env.PATH, HOME: temp, TMPDIR: temp,
   LANG: 'en_US.UTF-8', OPENBLAS_NUM_THREADS: '1', VECLIB_MAXIMUM_THREADS: '1', OMP_NUM_THREADS: '1',
-  PYTHONDONTWRITEBYTECODE: '1', INTENTENGINE_TOKEN: token };
+  PYTHONDONTWRITEBYTECODE: '1', INTENTENGINE_PREVIEW_TOKEN: previewToken };
+const engineEnv = { ...env, INTENTENGINE_TOKEN: randomBytes(33).toString('base64url') };
 const python = process.env.PYTHON3 ?? 'python3';
 const readOutput = (child, ready, title) => new Promise((promise, reject) => {
   const line = createInterface({ input: child.stdout });
@@ -79,10 +80,13 @@ const open = async (page) => {
 
 let engine, browser;
 try {
-  execFileSync(python, ['-B', '-m', 'intentengine', '--home', engineHome, 'bootstrap'], { cwd: root, env, timeout: 12000 });
+  execFileSync(python, ['-B', '-m', 'intentengine', '--home', engineHome, 'bootstrap'], { cwd: root, env: engineEnv, timeout: 12000 });
   engine = spawn(python, ['-B', '-m', 'intentengine', '--home', engineHome, 'serve', '--port', '0'],
-    { cwd: root, env, stdio: ['ignore', 'pipe', 'ignore'] });
+    { cwd: root, env: engineEnv, stdio: ['ignore', 'pipe', 'ignore'] });
   const enginePort = await readOutput(engine, (line) => line.match(/"port": (\d+)/)?.[1] ?? null, 'IntentEngine');
+  const probe = JSON.parse(execFileSync(python, ['-B', '-m', 'intentengine', '--home', engineHome,
+    'preview-check', '--port', enginePort], { cwd: root, env, timeout: 15000, encoding: 'utf8' }));
+  assert.ok(probe.conformant && probe.scope === 'preview' && probe.execution_allowed === false);
   const options = { headless: true, chromiumSandbox: process.env.CP_CHROMIUM_SANDBOX !== '0' };
   if (process.env.CP_CHROMIUM_PATH) options.executablePath = process.env.CP_CHROMIUM_PATH;
   browser = await chromium.launch(options);
@@ -109,7 +113,8 @@ try {
     }));
     const child = spawn(process.execPath, [bin, '--profile', 'web', '--port', String(await port()), '--no-open'], {
       cwd: demo, env: { ...env, DSH_HOME: home, COMPOSER_PLUS_INTENTENGINE: '1',
-        COMPOSER_PLUS_INTENTENGINE_PORT: enginePort, npm_config_update_notifier: 'false' },
+        COMPOSER_PLUS_INTENTENGINE_PORT: enginePort, COMPOSER_PLUS_INTENTENGINE_MODEL_SHA256: probe.model_version,
+        COMPOSER_PLUS_INTENTENGINE_POLICY_SHA256: probe.policy_sha256, npm_config_update_notifier: 'false' },
       stdio: ['ignore', 'pipe', 'ignore'],
     });
     let context;
@@ -150,8 +155,27 @@ try {
       await preview.click();
       await status.getByText('No recommendation for this state.').waitFor();
       assert.deepEqual(payloads[1], { issue: 'unknown', phase: 'start', goal: 'fix' });
+      await status.getByText(/outside the model/).waitFor({ timeout: 5000 });
+      await panel.getByLabel('Issue').selectOption('test');
+      for (const [scenario, action] of [['approval', 'REQUEST_USER_INPUT'], ['dependency', 'WAIT_FOR_DEPENDENCY'],
+        ['budget', 'MARK_BLOCKED'], ['context', 'COMPACT_CONTEXT']]) {
+        await panel.getByLabel('Constraint').selectOption(scenario);
+        assert.equal(await status.count(), 0);
+        await preview.click();
+        await status.getByText(action, { exact: true }).waitFor({ timeout: 5000 });
+        assert.match(await status.innerText(), /Rule-based suggestion/);
+        assert.doesNotMatch(await status.innerText(), /Confidence:/);
+        assert.deepEqual(payloads.at(-1), { issue: 'test', phase: 'start', goal: 'fix', scenario });
+      }
+      await panel.getByLabel('Phase').selectOption('blocked');
+      await preview.click();
+      await status.getByText(/no next action/).waitFor({ timeout: 5000 });
+      assert.equal(payloads.length, 7);
+      await page.setViewportSize({ width: 880, height: 760 });
+      assert.ok(await panel.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
+      assert.ok(!(await panel.innerText()).includes(previewToken));
       assert.equal(jsErrors.length, 0);
-      console.log('dsh binary ' + (i + 1) + ': UI opt-in, real model suggestion and unknown abstention passed');
+      console.log('dsh binary ' + (i + 1) + ': scoped UI preview passed: model, unknown, four policy constraints and terminal state');
     } finally {
       await context?.close();
       await stop(child);

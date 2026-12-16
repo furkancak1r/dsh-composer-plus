@@ -69,7 +69,7 @@ test('explicit click posts only enums; concurrent clicks do not resend', async (
   await tick();
   let panel = view.render();
   const selects = [...elements(panel)].filter((n) => n.t === 'select');
-  assert.equal(selects.length, 3);
+  assert.equal(selects.length, 4);
   selects[1].p.onChange({ currentTarget: { value: 'changed' } });
   panel = view.render();
   const button = [...elements(panel)].find((n) => n.t === 'button');
@@ -108,4 +108,44 @@ test('unavailable and abstention remain preview-only; unmount aborts a pending c
   view.unmount();
   assert.equal(signal.aborted, true);
   await pending;
+});
+
+test('explicit sample constraints clear stale results and render closed reasons without fake confidence', async () => {
+  const inputs = [];
+  let result = { ok: true, status: 'suggested', action: 'REQUEST_USER_INPUT', confidence: null,
+    guidance: true, predictedSuccess: 0.5, requiresApproval: true };
+  const view = mount(async (_route, init) => {
+    if (!init.method) return { ok: true, json: async () => ({ enabled: true }) };
+    inputs.push(JSON.parse(init.body));
+    return { ok: result.ok, json: async () => result };
+  });
+  view.render(); await tick();
+  const scenario = () => [...elements(view.render())].filter((n) => n.t === 'select')[3];
+  const choose = (value) => scenario().p.onChange({ currentTarget: { value } });
+  const click = () => [...elements(view.render())].find((n) => n.t === 'button').p.onClick();
+  choose('approval');
+  assert.equal(inputs.length, 0);
+  await click();
+  assert.deepEqual(inputs[0], { issue: 'test', phase: 'start', goal: 'fix', scenario: 'approval' });
+  assert.match(resultText(view.render()), /intentEngine\.guidance/);
+  assert.match(resultText(view.render()), /intentEngine\.approval/);
+  assert.doesNotMatch(resultText(view.render()), /intentEngine\.confidence/);
+  choose('dependency');
+  assert.doesNotMatch(resultText(view.render()), /REQUEST_USER_INPUT/);
+  for (const reason of ['unsupported', 'restricted', 'uncertain', 'terminal', 'private-field']) {
+    result = { ok: true, status: 'abstained', reason };
+    await click();
+    const shown = resultText(view.render());
+    assert.ok(shown.includes('intentEngine.abstained'));
+    if (reason === 'private-field') assert.ok(!shown.includes(reason));
+    else assert.ok(shown.includes('intentEngine.' + reason));
+  }
+  for (const status of ['limited', 'busy', 'incompatible', 'private-field']) {
+    result = { ok: false, status };
+    await click();
+    const shown = resultText(view.render());
+    assert.ok(shown.includes('intentEngine.' + (status === 'private-field' ? 'unavailable' : status)));
+    assert.ok(!shown.includes('private-field'));
+  }
+  view.unmount();
 });
