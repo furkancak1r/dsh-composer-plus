@@ -51,6 +51,100 @@ Product race, fixed in the product: the focus names the field (`@FocusState priv
 ## Last checkpoint
 2026-12-16 (Furkan's approval, onay-jetonu 2026-12-16-tether-main-1, not live): local main 1a347ef8 merged into the branch (859f6c1f); review on the final diff clean (no P0/P1/P2), its 2 P4 fixed in this plan. Last passing commands: full iOS suite (142 tests, 2 skipped, 0 failures) and `npm test` 195/195 on 859f6c1f. Open steps: push the branch, wait for its GitHub Actions run (`test`, `browser`), merge into main with `--no-ff`, push main, read main's CI. No live copy, no DSH restart, no release, no npm publish; the branch and its worktree stay.
 
+# Tether reminder notifications (branch feat/tether-reminder-notifications, base main 9c8830f6, 2026-12-15)
+
+Furkan's request (exact text, relayed by Damon): "tether a ayrı bir bildirim seçeneği ekle hatırlatma olarak kullanılacak örnek olarak ben ai a bana şunu şu saatte hatırlat dedim normal uygulama simgesi çıkmasın başka bir simge çıksın daha dikkat çekici olsun vs ayarla"
+
+## Objective
+When a Damon `schedule_create` reminder (target this_session) fires, Tether shows a separate reminder notification.
+
+## Acceptance criteria
+1. Reminders have their own notification category and their own Tether setting.
+2. Only reminder deliveries get this type. Normal Damon replies keep the current notification.
+3. The notification shows a reminder image, not the app icon, within what iOS and the signing profile allow.
+4. The notification is more noticeable (own sound, time-sensitive level, title "Hatırlatma"), within what the entitlements allow.
+
+## Invariants
+- No `/tmp`. Work files and screenshots go in `~/Library/Caches/tether-hatirlatma/`.
+- No git fetch or push, no real APNs push, no live copy, no iPhone install, no portal change.
+- Do not read the .p8 key and do not print certificates. Do not touch `.sakana/`. No change to the desktop Damon chat UI.
+- UI texts in `tether/ios/Resources/Localizable.xcstrings` (en, tr). Gateway `PUSH_WORDS.tr` equals the xcstrings tr values.
+- After `ios/project.yml` changes: `xcodegen generate`. After `docs/features.json` changes: `npm run build:readme`.
+
+## Phases
+1. Findings and options (this section). Stop and report: a portal step is needed for criteria 3 and 4 in full.
+2. Build the approved option (gateway, Host, iOS, docs, tests).
+3. Checks: `npm test`, iOS unit tests, simulator `simctl push` screenshots (normal and reminder), review-guard rounds.
+4. Commit the plan, report with screenshot paths. Merge into local main only after Furkan's "tamam".
+
+## Allowed paths (phase 2, option A)
+`tether/gateway/server.mjs`, `index.js` (reminder flag at turn end), `tether/ios/{project.yml,DSHMobile.xcodeproj/project.pbxproj,Sources/Core.swift,Sources/UI.swift,Tests/Tests.swift,Resources/*}` (with `Resources/reminder.caf`), `tether/FEATURES.md`, `tether/README.md`, `docs/features.json` and its generated files (13 READMEs, `llms.txt`), `package.json` (`test:all`), `test/tether-*.test.mjs` (with the new `test/tether-reminder.test.mjs`), `test/fixtures/reminder-deliveries.json`, `test/quiet-replies.test.mjs`, `IMPLEMENTATION_PLAN.md`.
+
+## Decision (Furkan, 2026-12-15, typed approval, token 2026-12-15-tether-a-1)
+"Onaylıyorum: Tether hatırlatma bildirimi A seçeneğiyle yapılsın (ayrı kategori, Hatırlatma başlığı, ayrı ses, Tether'de Hatırlatmalar ayarı; uygulama simgesi aynı kalır), yalnız metni Hatırlatma ile başlayan zamanlanmış gönderimler hatırlatma sayılsın; portal adımı ayrı onayla, yalnız yerel dal, canlı değil."
+Options B and C (portal steps) are out of scope.
+
+## Phase 2 (done)
+- Gateway `pushAll`: title `Reminder` sends `{aps:{alert:{title: PUSH_WORDS Reminder ("Hatırlatma" in tr), body: text}, sound:'reminder.caf', category:'reminder', 'thread-id':'reminder', 'relevance-score':1}}`. A phone with `push.reminders === false` gets the plain payload. `setPush` accepts an optional boolean `reminders` (other types: 400) and stores it only when false. The damonOnly filter is the same.
+- Host `index.js`: at running to idle, Damon's chat pushes `Reminder` when `reminderRun(events, run.from)` is true, else `Turn finished`. `reminderDelivery(text)` accepts `[SCHEDULE REMINDER]` (`reminder_prompt_json`) and `[SCHEDULE REMINDER BATCH]` (`reminders_json[].reminder_prompt`) when the prompt starts with "Hatırlatma" (case-sensitive). Known limit (ponytail comment): the whole run counts, so a queued news turn after a reminder in the same run also pushes as a reminder. The Assistant prompt line tells Damon to start a reminder prompt with "Hatırlatma" and no other scheduled task with that word. The dsh framing text is the same in dsh 0.2.0-rc.2 to 0.3.0-rc.2.
+- iOS: per-Mac setting `notifyReminders` (default on, key `notifyReminders` in `notifyKeys`), sent as `reminders` in `POST /push`. Local `notify` uses the same reminder form when the newest turn is a reminder (`reminderTurn`). `AppDelegate` registers the `reminder` category (`.hiddenPreviewsShowTitle`). Settings → Notifications gets the "Reminders" toggle and a footer when a Damon chat exists. Three new xcstrings keys (en, tr). `Resources/reminder.caf`: synthesized 2.6 s chime (ima4). `project.pbxproj` edited by hand (xcodegen is not installed; `project.yml` takes `Resources` as a folder, so it does not change).
+- Tests: `test/tether-reminder.test.mjs` (in `test:all`) with the shared fixture `test/fixtures/reminder-deliveries.json` (12 cases), also read by the iOS test `testReminderMatchesTheMac`. Updated: `quiet-replies`, `tether-notify-per-mac`, `tether-gateway`, iOS `testPushBody`, new `testNotifyReminders`.
+- Docs: `tether/FEATURES.md` notifications row, `tether/README.md` bullet, `docs/features.json` entry `assistant` (13 languages and llms), then `npm run build:readme`.
+
+## Phase 3 (done except the screenshots)
+1. Simulator screenshots: attempted 2026-12-16 on A5766181-4A27-457E-81C2-DFDE4A0F018F (iPhone 17 Pro, iOS 26.5; Furkan's instruction overrides the earlier own-simulator rule). `xcrun simctl push` sent the normal payload three times ("Notification sent", exit 0); no banner appeared in any screenshot. The device was in another chat's use (a chat app in front, then the home screen); `simctl privacy grant notifications` failed ("Operation not permitted"); `agent-device open --foreground` was refused by Auto review (it brings the Simulator window to the front) and was not retried. The permission grant and the banner therefore stay unverified; see Not verified.
+2. review-guard round 1 (separate subagent, 9c8830f6..6a9fe622): no P0/P1/P2; one P3 (the Mac scans the whole run, iOS only the newest turn). Accepted with the boundary written in both comments (90899dfe). `node scripts/build-docs.mjs --check` green.
+3. Commits: 90899dfe (the two comments). Merge into main waits for Furkan's "tamam".
+4. Cleanup: Auto review refused every `rm` in `~/Library/Caches/tether-hatirlatma/` this round (it reads them as branch/worktree removal), so the new payload and screenshots of this round are still there. Kept on purpose: the whole folder, including `reminder.wav` (its removal is a separate approval).
+
+## Findings (phase 1, verified)
+- Gateway `pushAll(title, detail, sessionId)` in `tether/gateway/server.mjs` sends `{aps:{alert:{title}, sound:'default'}}` with `apns-push-type alert` and priority 10. No category, `thread-id` or `interruption-level`. `POST /push` stores `{on, token, sandbox, hours, damonOnly}` per phone.
+- Host `index.js` calls `mobile?.push('Turn finished', words, agent.id)` at running to idle. `test/quiet-replies.test.mjs` and `test/tether-notify-per-mac.test.mjs` match this text with a regex. `turnPrompt(agent)` gives the source kind of the newest prompt (`user`, `schedule`, news) and leaves out `[SCHEDULE CHANGE]`.
+- dsh 0.3.0-rc.2 delivers each schedule occurrence as a user message with `source:{kind:'schedule'}` and the text `[SCHEDULE REMINDER]` (or `[SCHEDULE REMINDER BATCH]`) with `schedule_id_json`, `occurrence_at` and `reminder_prompt_json` (dsh-schedule `src/runtime.ts`, `src/domain.ts`).
+- dsh does not mark a user reminder apart from an automation. The Damon chat gets both: reminders ("... hatırlatması", prompt "Hatırlatma (Furkan … istedi)") and automations ("Sabah proje özeti", weekly to-do cleanup, PR checks).
+- Tether iOS: one app target, no extension, no entitlements file. `AppDelegate` handles only the device token: no `UNUserNotificationCenterDelegate`, no category. Local `notify` (Core.swift) runs only when push is off and the app is not active.
+- Signing: `push.mobileprovision` (App ID `9LYL5R6LS4.com.furkancakir.dshmobile`) has `aps-environment development` and `get-task-allow` only. `dev.mobileprovision` is a wildcard `9LYL5R6LS4.*` without aps. No profile has `com.apple.developer.usernotifications.time-sensitive` or `com.apple.developer.usernotifications.communication`.
+- Apple: payload `category` must match a registered `UNNotificationCategory`. `sound` names a file in the app bundle or `Library/Sounds`, with no entitlement. `interruption-level` `time-sensitive` needs the Time Sensitive capability. A standard notification always shows the app icon. Only a communication notification (Communication Notifications capability, `INSendMessageIntent` with an `INPerson` image, and a Notification Service Extension for remote pushes) shows another image in place of the app icon. An image attachment shows as a thumbnail next to the app icon. A remote push needs a Notification Service Extension for an attachment.
+
+## Conclusion of phase 1
+Criteria 3 (no app icon) and 4 (time-sensitive) in full need a portal step: a capability on the App ID and a new provisioning profile. Phase 2 waits for the choice.
+
+### Option A (no portal step)
+- Payload `category: "reminder"`, `thread-id: "reminder"`, title "Hatırlatma" + the reminder text, own sound file in the app bundle, `relevance-score: 1`.
+- Tether per-Mac setting "Hatırlatmalar" (on/off), sent in `POST /push`.
+- The app icon stays. The level stays `active`.
+- A reminder image only as a thumbnail of a local notification (attachment).
+
+### Option B (portal: Time Sensitive)
+- Add Time Sensitive Notifications to App ID `com.furkancakir.dshmobile`, make a new push profile, add the entitlement. Then the payload also gets `interruption-level: time-sensitive` (passes Focus and the summary; the user can switch it off per app).
+
+### Option C (portal: Communication Notifications)
+- Add Communication Notifications to the App ID, add a Notification Service Extension (own App ID and profile), and donate an `INSendMessageIntent` with an "Hatırlatma" person and image. This is the only way to show another image in place of the big app icon. The largest option.
+
+### Open decision: which deliveries are reminders
+1. Every scheduled turn of the Damon chat (automations too).
+2. Only marked reminders: the Damon prompt line makes a reminder title start with "Hatırlatma", and the Host reads the schedule title by `schedule_id_json`.
+
+## Not verified
+- A Notification Service Extension signed with the wildcard `dev.mobileprovision` for a remote image (no aps entitlement in that profile; Apple does not need aps on the extension, but not tested).
+- How the time-sensitive level looks on the real iPhone (only the Apple docs were read).
+- The output of `xcodegen generate` (xcodegen is not installed; the pbxproj was edited by hand).
+- That the custom sound plays on a real iPhone.
+- That an older Tether without the `reminder` category shows the title on a Lock Screen with hidden previews.
+- That `simctl push` shows a banner without a notification permission grant. (2026-12-16 run: three pushes accepted, no banner in the screenshots; the device was in another chat and `simctl privacy grant` failed, so the cause is not isolated.)
+- The full `npm test` before the phase 2 commit (only the listed tests ran). Done in Phase 3: 195/195.
+
+## Last checkpoint
+- 2026-12-16: Phase 3 done except the screenshots (see Phase 3 above). Commits on the branch: 6a9fe622 (Phase 2), 90899dfe (review round 1 comments). Nothing merged or pushed. Screenshots of this round are still in `~/Library/Caches/tether-hatirlatma/` (00-lock.png ... 12-ayarlar-banner.png, normal.json) because Auto review refused the deletions; they show the other chat and the home screen, no banner.
+- Last passing test commands: `npm test` 195/195 (61 s, 2026-12-16); `cd tether/ios && xcodebuild test -project DSHMobile.xcodeproj -scheme DSHMobile -destination 'platform=iOS Simulator,id=A5766181-4A27-457E-81C2-DFDE4A0F018F' CODE_SIGNING_ALLOWED=NO` (143 tests, 2 skipped, 0 failures, 2026-12-16, run twice this round).
+- Open steps: the two notification screenshots (normal and reminder) on a free device with the permission granted; the cache cleanup (needs an approval). Then Furkan's "tamam" for the merge into main.
+- 2026-12-16, merge phase (Furkan's approval, token 2026-12-16-tether-kurulum-1: tests and a separate review, then merge into main and push main, install the current Tether on the iPhone; the live copy needs a separate approval). Furkan no longer needs the notification screenshots.
+  - Merged local main 1a347ef8 (v1.44.0) into the branch: merge commit 603325fc. Conflicts resolved by hand: package.json (main's version plus `test/tether-reminder.test.mjs` in `test:all`), docs/features.json (main's entries plus the branch's assistant reminder text in 13 languages and in `llms`), the 13 READMEs and llms.txt (main's files, then `npm run build:readme`), this plan (both sides kept).
+  - Tests after the merge: `npm test` 196/196; iOS `xcodebuild test` on A5766181: 144 tests, 2 skipped, 0 failures.
+  - review-guard round 2 (separate subagent, `git diff main...HEAD`): no P0/P1/P2; the merge lost nothing from either side. Two P4 fixed: with Reminders off and a reply without plain text, the usual alert now says Turn finished (tether/gateway/server.mjs, check in test/tether-gateway.test.mjs); this checkpoint.
+  - The reviewer left 4 scratch files `~/Library/Caches/review-r2-*.txt` (test:all lists only); Auto review refused their removal; they need an approval.
+  - Next: merge into main (fast-forward), `npm test` on main, push main only, main CI, iPhone install. The branch is not pushed and gets no commit after the merge.
+
 # Remote computers: a black window without a way back (branch fix/remote-mac-switch-black-screen, base main 9c8830f6, 2026-12-15)
 
 Task (Damon, from Furkan's report on 2026-12-15): Furkan picked his home Mac in the Remote computers picker. The DSH window went fully black, nothing loaded, and he found no way back, so he restarted DSH. Standing approval: branch, tests, separate review-guard, branch push after a clean review, merge into main, main push. The fix adds UI text: commit on the branch and stop before the merge (report the new sentences in Turkish). Live copy, release, npm and a DSH restart need separate approvals.
