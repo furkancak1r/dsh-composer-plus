@@ -1,3 +1,62 @@
+# Flaky browser test "New Damon chat" (branch fix/flaky-damon-chat-renew-test, base main 1a347ef8, 2026-12-16)
+
+Task (Damon, Furkan's approval, exact text, typed in the Assistant chat on 2026-12-16, token 2026-12-16-surdur-2): "Onaylıyorum (canlı değil): ... Composer Plus'ta ara sıra kırmızı Yeni Damon sohbeti testi yeni dalda düzeltilsin; üçü testler, ayrı review, yalnız yerel commit; ...". Scope: tests, a separate review, local commit only. No push, no main merge, no live copy, no release, no DSH restart. No Tether change.
+
+## Objective
+`test/browser-assistant-renew.mjs` (CI smoke set) passes every time. Fix the cause (wait for the real state), not a longer sleep or a retry.
+
+## Evidence (verified)
+- `git log -1 main`: 1a347ef8 (1.44.0).
+- CI run 49746211679 (1a347ef8), attempt 1: job `browser` failed; attempt 2 passed. Run 49733534304 (329ed00e), attempt 1: same failure; attempt 2 passed.
+- Failure at `test/browser-assistant-renew.mjs:239`: expected `409 {error: 'Damon is working. Try again when its turn and its subagents end.'}`, got `500 {error: "cannot archive session 'session-…': the session is active (turn). This chat stays the Damon chat."}`. Step 3 (409 while the subagent runs) had passed; the failure is in step 4, the first click after `gate.open = true`.
+
+## Cause
+- `index.js` `installAssistantRenew`: `busy(old)` reads dsh's agents list (Damon chat or its subagent `running`) at the start (16869) and after the handoff note (16886). Then it makes the new chat, moves the stores and calls `registry.archiveSession(old)` without `stopActivity` (16922).
+- dsh `archiveSession` (dsh-workspace) asks `workspace/session-activity`; dsh-agent answers `turn` when the chat's agent runs, and dsh throws `WorkspaceActiveSessionError`. The renew catch block puts back each step and answers 500.
+- dsh-subagent `notifySettlement` sends the parent "Background subagent <id> finished …" with `sendWaking` after the child stops: a new turn of the Damon chat a short time after the subagent ends.
+- The test opened the gate and clicked at once. On the slow CI runner the click saw an idle Damon (both busy checks pass), then the notice turn started before `archiveSession`: 500.
+
+## Fix (test only)
+- The fake model sets `gate.settled` when a request has the user message `Background subagent <name> finished`. After `gate.open = true` the test waits for `gate.settled` (60 s), then clicks. While the notice turn runs, the Host answers 409 and the existing loop tries again each second.
+- No product change: the product answer stays as it is (see "Product risk").
+
+## Invariants
+- Headless only, `chromiumSandbox` as before (`CP_CHROMIUM_SANDBOX=0` only in CI). Throwaway DSH_HOME and HOME. No Tether change.
+
+## Acceptance
+- Before: 20 runs of the unchanged test; after: 20 runs; `npm test`; one review-guard round (diff under 100 lines, 1 file).
+
+## Checks (2026-12-16, dsh 0.2.1-rc.2 = CI version, macOS)
+- Command: `PLAYWRIGHT=~/Desktop/FurkanPRS/Kodlar/Projeler/test/Mergen/node_modules/playwright node test/browser-assistant-renew.mjs ~/Documents/testdeepseekharness/work/dsh-0.2.1-rc.2/node_modules/@deepseek-ai/dsh/lib/bin.js`, 20 times in a loop, output read in the terminal.
+- Before the fix: 20/20 PASS (the race does not show on this Mac). A slow-CPU run (`taskpolicy -b`) was refused by the guard and not tried another way.
+- After the fix: 20/20 PASS. `npm test`: 195/195.
+
+## Product risk (reported, not changed: it changes what Furkan sees in the Damon chat)
+- A real user can get this 500: a click on Start new chat just after a subagent ends (or while a turn starts from another window, Tether, a scheduled task, or while a background job of the Damon chat runs: `busy()` does not check jobs, dsh-jobs answers `job`). The answer is 500 with dsh's English text "cannot archive session …: the session is active (turn|job). This chat stays the Damon chat." instead of 409 "Damon is working…".
+- Harm: the undo puts back each step (verified by code, 16887-16933), and dsh writes nothing when it refuses. So: a wrong status, an English text in every UI language, one handoff-note model call for nothing. The user can click again.
+- Possible fix (needs Furkan's decision): in the renew catch block, map `error?.name === 'WorkspaceActiveSessionError'` to 409 with RENEW_BUSY.
+
+## Same pattern in other browser tests (reported, not changed; all MANUAL, none in the CI smoke set)
+- `browser-assistant-subagent-models.mjs:193-198`: delete-chat right after the child ends; the notice turn can give 409 "the chat did not stop". Medium.
+- `browser-assistant-todos.mjs:433-473`: `calls.length` count after a fixed 1.5 s pause; the notice turn adds a model call. Medium-low.
+- `browser-assistant-todos.mjs:354-367`: "0 panel changes" check after `gate.open` without a wait for the notice turn. Low-medium.
+- `browser-assistant-subagent-models.mjs:184-189`: fixed `pause(2000)`, then a positive check. Low-medium.
+- `browser-assistant-welcome.mjs:253`: `pause(3000)` before a negative check. Low.
+- `browser-suggestions.mjs` (smoke): no real race (it waits for real state); line 183 low.
+
+## Review round 1 (review-guard-1, separate subagent, default model, on the uncommitted diff): P0 0, P1 0, P2 0, P3 1, P4 3
+- Wait removes the race (verified by code): dsh sets the Damon agent `running` before it sends the notice request, and nothing else wakes the old chat in this test.
+- Regex: misses a failed or stopped child and a 0.2.2+ quiet notice; the fake child does neither. A miss fails after 60 s with a clear message.
+- P3 (index.js:16922, product 500): reported above, not changed (product change, needs Furkan's decision).
+- P4 (to-do list undo writes the snapshot back): product, narrow window, inference; reported, not changed.
+- P4 (test comment wording): fixed.
+- P4 (validation): the fixed test also ran on 0.2.0-rc.2: PASS. CI after a push: not verified (no push in this task).
+- One round only: diff under 100 lines, 2 files, no migration, permission, security, SAP write or deploy.
+
+## Last checkpoint
+- After the review fixes: `node test/browser-assistant-renew.mjs` PASS on 0.2.0-rc.2 and 0.2.1-rc.2; `npm test` 195/195; `git diff --check` clean. Last passing commands: `npm test` and the command in "Checks".
+- Committed on the branch (local only). Open: Furkan's decision on the product 409 change; CI result after a later push (not in this task).
+
 # Remote computers: a black window without a way back (branch fix/remote-mac-switch-black-screen, base main 9c8830f6, 2026-12-15)
 
 Task (Damon, from Furkan's report on 2026-12-15): Furkan picked his home Mac in the Remote computers picker. The DSH window went fully black, nothing loaded, and he found no way back, so he restarted DSH. Standing approval: branch, tests, separate review-guard, branch push after a clean review, merge into main, main push. The fix adds UI text: commit on the branch and stop before the merge (report the new sentences in Turkish). Live copy, release, npm and a DSH restart need separate approvals.
