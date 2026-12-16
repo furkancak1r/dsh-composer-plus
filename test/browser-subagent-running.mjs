@@ -7,7 +7,8 @@
 // 2. When the two running subagents end, the counter says "0 subagents running".
 // 3. Switched off: dsh's own counter ("3 subagents") is back and its list has no total line and dsh's start order; on
 //    again: running count, and dsh's order with the running subagents first.
-// dsh 0.2.3+ (it ships dsh-client-ui-session-panel) has no header counter: dsh's Session panel shows "2 in progress". There
+// dsh 0.2.3+ (it ships dsh-client-ui-session-panel) has no header counter: dsh's Session panel shows "2 in progress" (0.3.0:
+// two rows with the status "running"). There
 // the feature is off by default (no stored choice), its Settings row has the Session panel note, and switched on it adds
 // nothing and throws nothing (Furkan, 2026-11-30: B).
 // PLAYWRIGHT=/path/to/playwright node test/browser-subagent-running.mjs /path/to/dsh/lib/bin.js [...]
@@ -162,7 +163,12 @@ ${team ? '- id: agent-team\n  config: { defaultEnabled: true }\n' : ''}`);
         const section = page.locator('[data-session-panel-section="subagents"]');
         if (!(await section.first().isVisible())) { const show = page.getByRole('button', { name: 'Show session panel' }); if (await show.count()) await show.first().click(); }
         await section.first().waitFor({ timeout: 10000 });
-        await page.waitForFunction(() => /2 in progress/.test(document.querySelector('[data-session-panel-section="subagents"]')?.textContent ?? ''), null, { timeout: 30000 });
+        // 0.2.3: the section text says "2 in progress". 0.3.0: no such text; each running row has a status icon labeled
+        // "running" or "running · <mode>" (dsh-client-ui-subagent SubagentCatalog.tsx `statusText`, `activity.running`).
+        await page.waitForFunction(() => {
+          const s = document.querySelector('[data-session-panel-section="subagents"]');
+          return /2 in progress/.test(s?.textContent ?? '') || s?.querySelectorAll('[data-activity-status-slot][aria-label^="running" i]').length === 2;
+        }, null, { timeout: 30000 });
         assert.equal(await page.locator('[data-composer-plus-subagent-running]').count(), 0, '0.2.3: Composer Plus draws no counter');
         assert.equal(await stored(), undefined, '0.2.3: off by default, not by a stored choice');
         const { sw, note } = await openRow();
@@ -182,7 +188,7 @@ ${team ? '- id: agent-team\n  config: { defaultEnabled: true }\n' : ''}`);
         release();
         assert.deepEqual(errors, [], 'no browser exceptions');
         passed = true;
-        results.push(`PASS ${bin}: dsh's Session panel shows "2 in progress"; Composer Plus off by default with the note "${note}"; switched on: stored and kept after a reload, nothing drawn, no page errors`);
+        results.push(`PASS ${bin}: dsh's Session panel shows the 2 running subagents; Composer Plus off by default with the note "${note}"; switched on: stored and kept after a reload, nothing drawn, no page errors`);
         continue;
       }
       // dsh's counter button: aria-haspopup "tree" before 0.2.2-rc.2, "dialog" (in `[data-subagent-action]`) in 0.2.2-rc.2.
