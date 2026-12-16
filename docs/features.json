@@ -190,21 +190,21 @@
     {
       "id": "inputHistory",
       "shot": "inputHistory",
-      "llms": "↑ / ↓ in an empty composer recalls messages you sent.",
+      "llms": "↑ / ↓ in an empty composer recalls messages you sent. On dsh 0.2.3+ dsh recalls earlier prompts on ↑ / ↓ itself: NATIVE_FEATURES reads dsh's boot manifest (`__DSH_BOOT__.release.version`; a prerelease of 0.2.3 counts as 0.2.3), so the feature is off by default there (an explicit choice stays; switched on there, Composer Plus takes these keys in place of dsh's own recall) and its Settings row shows the note settings.nativeNote (role note). Older dsh, or no version: on, as before.",
       "how": {
-        "en": "In an empty composer, press `↑` / `↓` to walk through messages you sent, like a terminal.",
-        "zh": "在空输入框中按 `↑` / `↓`，可以像在终端里一样浏览你发送过的消息。",
-        "tr": "Boş mesaj alanında `↑` / `↓` tuşlarına basın. Terminaldeki gibi, gönderdiğiniz mesajlar arasında gezinirsiniz.",
-        "es": "Con el editor vacío, pulsa `↑` / `↓` para recorrer los mensajes que enviaste, como en una terminal.",
-        "pt-BR": "Com o editor de mensagens vazio, pressione `↑` / `↓` para percorrer as mensagens que você enviou, como em um terminal.",
-        "fr": "Dans une zone de saisie vide, appuyez sur `↑` / `↓` pour parcourir les messages envoyés, comme dans un terminal.",
-        "de": "Drücke in einem leeren Eingabefeld `↑` / `↓`, um wie in einem Terminal durch deine gesendeten Nachrichten zu gehen.",
-        "ru": "В пустом поле ввода нажимайте `↑` / `↓`, чтобы листать отправленные сообщения, как в терминале.",
-        "ja": "入力欄が空のときに `↑` / `↓` を押すと、ターミナルのように、送信済みのメッセージを順に呼び出せます。",
-        "ko": "빈 입력란에서 `↑` / `↓`를 누르면 터미널처럼 보낸 메시지를 차례로 불러옵니다.",
-        "id": "Di kotak pesan yang kosong, tekan `↑` / `↓` untuk menelusuri pesan yang telah Anda kirim, seperti di terminal.",
-        "vi": "Trong khung soạn thảo trống, nhấn `↑` / `↓` để duyệt qua các tin nhắn bạn đã gửi, giống như trong terminal.",
-        "hi": "खाली कंपोज़र में `↑` / `↓` दबाकर भेजे गए संदेशों में आगे-पीछे जाएं, जैसे टर्मिनल में।"
+        "en": "In an empty composer, press `↑` / `↓` to walk through messages you sent, like a terminal. dsh 0.2.3 and later recall earlier messages with `↑` / `↓` themselves, so this feature is off by default there and Settings says so. Switch it on there to use it: then Composer Plus takes these keys in place of dsh's own recall.",
+        "zh": "在空输入框中按 `↑` / `↓`，可以像在终端里一样浏览你发送过的消息。dsh 0.2.3 及更高版本自己就能用 `↑` / `↓` 调出之前的消息，因此本功能在那里默认关闭，设置中也会注明。要在那里使用它，请将其开启：开启后由 Composer Plus 代替 dsh 自己的功能处理这两个键。",
+        "tr": "Boş mesaj alanında `↑` / `↓` tuşlarına basın. Terminaldeki gibi, gönderdiğiniz mesajlar arasında gezinirsiniz. dsh 0.2.3 ve sonrasında önceki mesajları `↑` / `↓` tuşlarıyla dsh kendisi getirir; bu yüzden bu özellik orada varsayılan olarak kapalıdır ve Ayarlar bunu belirtir. Orada kullanmak için açın: açıkken bu tuşları dsh’nin kendi özelliği yerine Composer Plus kullanır.",
+        "es": "Con el editor vacío, pulsa `↑` / `↓` para recorrer los mensajes que enviaste, como en una terminal. dsh 0.2.3 y posteriores recuperan los mensajes anteriores con `↑` / `↓` por sí mismos, así que esta función está desactivada por defecto allí y Configuración lo indica. Actívala allí para usarla: entonces Composer Plus usa estas teclas en lugar de la función propia de dsh.",
+        "pt-BR": "Com o editor de mensagens vazio, pressione `↑` / `↓` para percorrer as mensagens que você enviou, como em um terminal. O dsh 0.2.3 e posteriores recuperam as mensagens anteriores com `↑` / `↓` por conta própria, então este recurso fica desativado por padrão lá e as Configurações avisam. Ative-o lá para usá-lo: assim o Composer Plus usa essas teclas no lugar do recurso próprio do dsh.",
+        "fr": "Dans une zone de saisie vide, appuyez sur `↑` / `↓` pour parcourir les messages envoyés, comme dans un terminal. dsh 0.2.3 et versions ultérieures rappellent eux-mêmes les messages précédents avec `↑` / `↓` : cette fonction y est donc désactivée par défaut et les Réglages l’indiquent. Activez-la pour l’utiliser : Composer Plus gère alors ces touches à la place du rappel propre à dsh.",
+        "de": "Drücke in einem leeren Eingabefeld `↑` / `↓`, um wie in einem Terminal durch deine gesendeten Nachrichten zu gehen. Ab dsh 0.2.3 ruft dsh frühere Nachrichten mit `↑` / `↓` selbst auf, daher ist diese Funktion dort standardmäßig aus und die Einstellungen sagen das. Schalte sie dort ein, um sie zu nutzen: Dann übernimmt Composer Plus diese Tasten statt der eigenen Funktion von dsh.",
+        "ru": "В пустом поле ввода нажимайте `↑` / `↓`, чтобы листать отправленные сообщения, как в терминале. В dsh 0.2.3 и новее dsh сам вызывает прежние сообщения клавишами `↑` / `↓`, поэтому там эта функция по умолчанию выключена, и в Настройках об этом сказано. Чтобы пользоваться ею там, включите её: тогда эти клавиши обрабатывает Composer Plus вместо собственной функции dsh.",
+        "ja": "入力欄が空のときに `↑` / `↓` を押すと、ターミナルのように、送信済みのメッセージを順に呼び出せます。dsh 0.2.3 以降では、dsh 自身が `↑` / `↓` で以前のメッセージを呼び出します。そのためこの機能はそこでは既定でオフになり、設定にもそう表示されます。そこで使うにはオンにしてください。オンにすると、dsh 自身の機能の代わりに Composer Plus がこれらのキーを処理します。",
+        "ko": "빈 입력란에서 `↑` / `↓`를 누르면 터미널처럼 보낸 메시지를 차례로 불러옵니다. dsh 0.2.3 이상에서는 dsh가 `↑` / `↓`로 이전 메시지를 직접 불러옵니다. 그래서 이 기능은 기본적으로 꺼져 있고 설정에도 그렇게 표시됩니다. 거기서 사용하려면 켜세요. 켜면 dsh 자체 기능 대신 Composer Plus가 이 키를 처리합니다.",
+        "id": "Di kotak pesan yang kosong, tekan `↑` / `↓` untuk menelusuri pesan yang telah Anda kirim, seperti di terminal. dsh 0.2.3 dan yang lebih baru memanggil kembali pesan sebelumnya dengan `↑` / `↓` sendiri, jadi fitur ini nonaktif secara default di sana dan Pengaturan menyebutkannya. Aktifkan untuk menggunakannya di sana: setelah itu Composer Plus yang menangani tombol ini, bukan fitur bawaan dsh.",
+        "vi": "Trong khung soạn thảo trống, nhấn `↑` / `↓` để duyệt qua các tin nhắn bạn đã gửi, giống như trong terminal. Từ dsh 0.2.3 trở đi, dsh tự gọi lại các tin nhắn trước bằng `↑` / `↓`, nên tính năng này mặc định tắt ở đó và Cài đặt có ghi chú. Bật nó lên để dùng ở đó: khi bật, Composer Plus xử lý các phím này thay cho tính năng riêng của dsh.",
+        "hi": "खाली कंपोज़र में `↑` / `↓` दबाकर भेजे गए संदेशों में आगे-पीछे जाएं, जैसे टर्मिनल में। dsh 0.2.3 और बाद के वर्शन `↑` / `↓` से पिछले संदेश खुद वापस लाते हैं, इसलिए वहां यह सुविधा डिफ़ॉल्ट रूप से बंद रहती है और सेटिंग में यह लिखा होता है। वहां इस्तेमाल करने के लिए इसे चालू करें: तब dsh की अपनी सुविधा की जगह Composer Plus इन कुंजियों को संभालता है।"
       }
     },
     {

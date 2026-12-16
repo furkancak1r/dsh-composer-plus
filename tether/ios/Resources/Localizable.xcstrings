@@ -2457,6 +2457,23 @@
         }
       }
     },
+    "Collapse output": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Collapse output"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Çıktıyı daralt"
+          }
+        }
+      }
+    },
     "Collapsed": {
       "extractionState": "manual",
       "localizations": {
@@ -2992,6 +3009,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Yapılacaklar listesi olarak kopyala"
+          }
+        }
+      }
+    },
+    "Copy command": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy command"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Komutu kopyala"
           }
         }
       }
@@ -3791,6 +3825,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "dsh’nin kendi kuralıyla tahmin edilir (token başına yaklaşık 4 karakter); modelin kendi sayımı farklı olabilir."
+          }
+        }
+      }
+    },
+    "Expand output": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expand output"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Çıktıyı genişlet"
           }
         }
       }
@@ -8040,6 +8091,23 @@
         }
       }
     },
+    "Running…": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Running…"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Çalıştırılıyor"
+          }
+        }
+      }
+    },
     "Save": {
       "extractionState": "manual",
       "localizations": {
@@ -8767,6 +8835,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Sohbeti paylaş"
+          }
+        }
+      }
+    },
+    "Shell": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Shell"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kabuk"
           }
         }
       }

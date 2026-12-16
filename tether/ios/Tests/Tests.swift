@@ -3124,6 +3124,68 @@ final class DamonParityTests: XCTestCase {
         try render(true, "tether-deste-acik.png")
     }
 
+    /// The command card (2026-12-16): the shell command comes from the args JSON; long output folds to
+    /// `commandOutputFoldLines` lines; plain tools never take the card.
+    func testCommandCardData() {
+        XCTAssertEqual(commandText(#"{"command":"npm test","description":"run tests"}"#), "npm test")
+        XCTAssertEqual(commandText(#"{"cmd":"ls -la"}"#), "ls -la")
+        XCTAssertNil(commandText(#"{"path":"/tmp/x"}"#))
+        XCTAssertNil(commandText(nil))
+        XCTAssertNil(commandText("not json"))
+        XCTAssertNil(commandText(#"{"command":""}"#))
+        let short = foldedOutput("one\ntwo")
+        XCTAssertEqual(short.text, "one\ntwo"); XCTAssertFalse(short.foldable)
+        let long = (1...20).map { "line \($0)" }.joined(separator: "\n")
+        let folded = foldedOutput(long)
+        XCTAssertTrue(folded.foldable)
+        XCTAssertEqual(folded.text.split(separator: "\n").count, commandOutputFoldLines)
+        XCTAssertTrue(folded.text.hasSuffix("line \(commandOutputFoldLines)"))
+        // CRLF output (PTY, terminal_* tools) folds too: "\r\n" is one Character in Swift.
+        let crlf = foldedOutput((1...20).map { "line \($0)" }.joined(separator: "\r\n"))
+        XCTAssertTrue(crlf.foldable)
+        XCTAssertEqual(crlf.text, (1...commandOutputFoldLines).map { "line \($0)" }.joined(separator: "\n"))
+        // Args without a command (terminal_* tools) or cut before parsing: no `$ ` command, the card shows the raw args.
+        XCTAssertNil(commandText(#"{"session_id":3,"chars":"y\n"}"#))
+        XCTAssertNil(commandText(#"{"command":"cat <<'EOF'\nlong"#))
+        XCTAssertEqual(stepKind("bash"), "commands")
+        XCTAssertEqual(stepKind("read"), "read")
+    }
+
+    /// Screenshots of the command card (folded row, open card, running card) with made-up data, in Turkish.
+    /// Written only when SHOT_DIR is set (TEST_RUNNER_SHOT_DIR=<dir>); without it the test is skipped.
+    @MainActor func testCommandCardScreenshots() throws {
+        guard let dir = ProcessInfo.processInfo.environment["SHOT_DIR"], !dir.isEmpty else { throw XCTSkip("SHOT_DIR is not set") }
+        let c = Client()
+        c.running = true
+        let args = "{\"command\":\"node - <<'JS'\\nconst fs=require('node:fs'); assert(fs.existsSync('x'));\",\"description\":\"check\"}"
+        let out = (1...15).map { "19:28:0\($0 % 10) {\"state\":1,\"device\":1}" }.joined(separator: "\n")
+        func render(_ line: Line, _ open: Bool, _ dark: Bool, _ name: String) throws {
+            let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+            let w = UIWindow(windowScene: scene); defer { w.isHidden = true }
+            w.overrideUserInterfaceStyle = dark ? .dark : .light
+            w.rootViewController = UIHostingController(rootView: LineView(line: line, startsOpen: open)
+                .environmentObject(c)
+                .frame(width: 390)
+                .padding(16)
+                .background(Color(.systemBackground))
+                .environment(\.locale, Locale(identifier: "tr_TR"))
+                .environment(\.colorScheme, dark ? .dark : .light))
+            w.makeKeyAndVisible(); RunLoop.main.run(until: Date().addingTimeInterval(1.5))
+            w.frame = CGRect(x: 0, y: 0, width: 390, height: w.rootViewController!.view.systemLayoutSizeFitting(CGSize(width: 390, height: CGFloat.greatestFiniteMagnitude)).height + 32)
+            let img = UIGraphicsImageRenderer(bounds: w.bounds).image { _ in _ = w.drawHierarchy(in: w.bounds, afterScreenUpdates: true) }
+            try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+            try XCTUnwrap(img.pngData()).write(to: URL(fileURLWithPath: dir).appendingPathComponent(name))
+        }
+        let openLine = Line(kind: .tool, text: "bash node - <<'JS'", args: args, output: out, tool: "bash")
+        let runningLine = Line(kind: .tool, text: "bash node - <<'JS'", args: args, tool: "bash")
+        c.transcript = [openLine, runningLine]
+        try render(openLine, true, true, "komut-karti-acik-koyu.png")
+        try render(openLine, true, false, "komut-karti-acik-acik.png")
+        try render(runningLine, true, true, "komut-karti-calisan.png")
+        let folded = Line(kind: .tool, text: "bash npm test", args: "{\"command\":\"npm test\"}", output: "ok", tool: "bash")
+        try render(folded, false, true, "komut-karti-katli.png")
+    }
+
     /// Damon card stack, phase 2: the decision queue as client.js statusQueue (test/fixtures/status-queue.json).
     func testStatusQueueMatchesTheMac() throws {
         let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../test/fixtures/status-queue.json")
