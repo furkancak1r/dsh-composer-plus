@@ -60,17 +60,19 @@ Merge phase (Furkan's approval, exact text, typed in the Assistant chat on 2026-
 - Committed on the branch: 260ac910.
 
 ## Merge phase (2026-12-16)
-- b9d88dc6: local main 28076a58 merged into the branch. Only conflict: this plan (both sections kept, this section first). `docs/features.json` merged without a conflict.
+- b9d88dc6: local main 28076a58 merged into the branch. Only conflict: this plan (both sections kept, this section first). Main's other changes came in unchanged.
 - Tests after the merge: `node test/browser-assistant-renew.mjs` (dsh 0.2.1-rc.2) 5/5 PASS. `npm test` 196/196 in 7 of 9 runs; 2 runs failed in `test/unread.test.mjs` ("the list survives a restart": `['b','d']` instead of `['b']`). That test and index.js are the same as on main.
 - Review round 2 (review-guard-2, separate subagent, default model, on `git diff main...HEAD` and the merge commit): P0 0, P1 0, P2 0, P3 1, P4 3. The merge lost nothing from either side.
   - P3 (unread flake, also on main): the store saves each change in order with the data of that moment. The test queued the saves `["b"]`, `["b","d"]` and `["b"]`, and its wait for `["b"]` could end at the first save; the restart then read `["b","d"]`. Fixed in `test/unread.test.mjs` (test only): a last change `add: ['e']` makes a list that no earlier save had, and the test waits for `["b","e"]`. Check: 40 runs, 4 at a time: 40/40 PASS. A comparison run of main's copy of the test was refused by the guard (the command also removed the copy) and not tried another way.
   - P4 (plan line numbers of index.js are old after the merge): replaced with names. P4 (diff "1 file"): now "2 files". P4 (no merge checkpoint and no merge approval in the plan): this section and the approval above.
 - After the round 2 fixes: `npm test` 196/196 in 3 of 3 runs; `git diff --check` clean. Committed: 17f58ad5.
-- Branch push of 17f58ad5, CI run 49780442770: job `browser` passed (includes `browser-assistant-renew.mjs`); job `test` failed: `test/goal-continue.test.mjs:73` "third resume with the same seq", actual 2, expected 3 (`npm test` 195/196). The test and index.js are the same as on main. Not merged.
-- Cause (verified by code): `installGoalContinue` keeps the chat in `inFlight` until the save of a resume ends, and it skips each idle edge of that chat until then. The test waited only until the resume landed (plus 10 `setImmediate`), not for the save. On the slow CI disk the next idle edge came while the save ran: no resume.
+- Branch push of 17f58ad5, CI run 49780442770: job `browser` passed (includes `browser-assistant-renew.mjs`); job `test` failed in `test/goal-continue.test.mjs` at the assertion "third resume with the same seq", actual 2, expected 3 (`npm test` 195/196). The test and index.js are the same as on main. Not merged.
+- Cause (mechanism verified by code): `installGoalContinue` keeps the chat in `inFlight` until the save of a resume ends, and it skips each idle edge of that chat until then. The test waited only until the resume landed (plus 10 `setImmediate`), not for the save. Inference (no local red run): on the slow CI disk the next idle edge came while the save ran, so no resume.
 - Fix (test only): after a resume lands, `idle()` also waits (at most 2 s) until the store file has the new round count. Checks: the unchanged test 64/64 PASS locally (8 at a time: the race does not show on this Mac); the fixed test 64/64 PASS (8 at a time); `npm test` 196/196 in 3 of 3 runs; `git diff --check` clean.
-- Review round 3 (the final diff has 4 files now): open.
-- Next: commit, review round 3, branch push, branch CI (`gh run watch`), check that main did not move, `git merge --no-ff` into main, main push, main CI (read only). No commit on the branch after the merge into main.
+- Committed: 10bb5804.
+- Review round 3 (review-guard-3, separate subagent, default model, on `git diff main...HEAD`, 4 files): P0 0, P1 0, P2 0, P3 0, P4 5. Both test fixes remove their race and weaken no check (verified by code; the goal-continue event-loop order is an inference from Node semantics). P4 fixed: `idle()` asserts "the resume is saved" after its wait, so a slow save fails with a clear message; four wording fixes in this section (commit state, assertion name instead of a line number, the merge sentence, the CI timing marked as an inference).
+- After the round 3 fixes: `npm test` 196/196; `node test/goal-continue.test.mjs` 16/16 PASS (8 at a time). Last passing commands: `npm test` and that loop.
+- Next (this is the last commit on the branch): branch push, branch CI (`gh run watch`), check that main did not move, `git merge --no-ff` into main, main push, main CI (read only). No commit on the branch after the merge into main.
 
 # Tether: the keyboard stays open after the app writes the message field (branch fix/flaky-put-keyboard-test, base 4abc1cb0, local main merged in 859f6c1f and 9c528700, 2026-12-16)
 

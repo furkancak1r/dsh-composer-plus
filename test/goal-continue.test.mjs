@@ -47,6 +47,7 @@ try {
     // The Host saves a resume after it lands and skips each idle edge of the chat until that save ends (a slow CI disk
     // took longer than the short wait below). Wait until the file has the new round count.
     for (let i = 0; i < 200 && resumes.length !== before && await savedRounds() !== resumes.length; i++) await new Promise((r) => setTimeout(r, 10));
+    if (resumes.length !== before) assert.equal(await savedRounds(), resumes.length, 'the resume is saved');
     for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r));
   };
 
