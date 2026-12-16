@@ -5,6 +5,30 @@ kaldırma korumasında PWD ataması onaya bağlansın, test ve review sonrası m
 no release, no branch or worktree removal, no DSH or AIProxy restart, no Tether change, no change of docs/features.json,
 llms.txt or a README.
 
+Finish phase (Furkan's approval, exact text, typed in the Assistant chat on 2026-12-16, token 2026-12-16-cp-dallar-1):
+"Onaylıyorum (canlı değil): Composer Plus'ta 7 yarım dal (Girdi geçmişi bakımı, README, Damon paneli üst çubuk, Tether
+komut kartı, proje sabitleme, PWD onay koruması, Öneriler penceresi) kendi sohbetlerinde bitirilsin: main dala alınsın,
+çakışmalar elle çözülsün (plan, client.js, features.json ve README dil metinleri), testler, ayrı review, ekranı
+değişenlerde main'den önce ekran görüntüsü bana gösterilsin; sonra dal push, CI, main'e alınsın ve push edilsin". This
+branch is "PWD onay koruması". No screen change, so no screenshot. No live copy, no release, no npm publish, no DSH
+restart; the branch and its worktree stay.
+
+## Finish phase: work method (2026-12-16)
+1. What an expert also checks here:
+   - The merge of main keeps both guards: feat/approval-guard-rules (another chat) also changes index.js and
+     test/removal-guard.test.mjs. When it is in main, its rows and code stay next to the PWD rows and code.
+   - The PWD rule still holds on the merged code: main changed index.js by about 430 lines (assistant, memory,
+     suggestions); `removalKinds` must keep the `pwd`, `ansiEscape` and `env:home` checks.
+   - No false allow comes in through a merge: every R17 row (old and new) runs in `npm test`.
+   - The review is a safety-gate review: repeat rounds until one round has no P1/P2 (the small-work rule does not apply).
+2. Raw sources: `git diff main...HEAD` (index.js, test/removal-guard.test.mjs, this plan), `removalKinds` in index.js,
+   this section, and main's changes to the same files (`git diff HEAD...main -- index.js test/removal-guard.test.mjs`).
+3. Methods and tools: `git merge main` with each conflict solved by hand (edit tool), `git merge-tree` before the main
+   merge, `npm test` (node scripts/test.mjs), `node test/removal-guard.test.mjs`, a separate review-guard subagent on
+   the final diff, `gh run watch` for the branch and main CI.
+4. Proof that does not depend on me: the R17 rows in test/removal-guard.test.mjs (red before the code change, see
+   phase 2), `npm test` on the branch and three times on main, and the GitHub Actions run on the branch and on main.
+
 ## Objective
 In the branch and worktree removal guard (`removalKinds` in index.js), a removal command whose text assigns PWD always
 needs the user's approval: the result is `odd` (both kinds), as for a variable, a pipe or a folder change.
