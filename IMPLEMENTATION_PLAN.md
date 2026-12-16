@@ -60,6 +60,8 @@ A new `FEATURES` id needs an entry in `docs/features.json` and the generated REA
 
 ## Not verified
 - Pins after a restart of the real desktop app (only the throwaway web dsh with a fixed port was restarted).
+- dsh 0.2.0-rc.2 and 0.2.1-rc.2 (not installed).
+- The Remote computers window: inferred from the code that it does not keep the pins across DSH starts (new webview partition).
 
 ## Review round 2 (review-guard-2, on 9c8830f6..09af2962): P0 0, P1 0, P2 0, P3 1, P4 2 (clean round)
 - P3 fixed: an empty mark host took a 6px flex gap in every project row (the host's inline `display` beat the `:empty` rule). The rule is now `display: none !important`; the browser test measures `display: none` on an empty host.
@@ -72,8 +74,204 @@ A new `FEATURES` id needs an entry in `docs/features.json` and the generated REA
 - Furkan's approval (exact text, typed by Furkan in the Assistant chat on 2026-12-16, relayed by Damon): "SSS satırı README'lerde yer alsın, dal yerel main'e alınsın". The 13 FAQ lines stay; round 1 P2 is closed.
 - Review round 2 was clean (no P0/P1/P2); its P3/P4 are fixed in 9555ead9. `npm test` 195/195 after the fixes.
 - Next: merge local main (now 4abc1cb0) into the branch, `npm test`, browser test on 0.3.0-rc.2 with the two screenshots, then `git merge --ff-only feat/sidebar-project-pinning` in the main checkout. No push, no live copy, no DSH restart.
-- dsh 0.2.0-rc.2 and 0.2.1-rc.2 (not installed).
-- The Remote computers window: inferred from the code that it does not keep the pins across DSH starts (new webview partition).
+
+# Tether: a task that waits for you is not a Senden card (branch fix/tether-for-you-waiting-chats, base main dfe1bb9c, 2026-12-15)
+
+Task (Damon, 2026-12-15): port the Senden fix (0c5282e7, merged in dfe1bb9c) to Tether. A red test on main gets a fix branch the same day. Standing approval: branch, review, merge into local main. No push, no live copy, no iPhone install, no DSH restart, no AIProxy change, no docs/features.json change. Another chat works on `feat/tether-reminder-notifications`: change only the lines that this task needs.
+
+## Objective
+Tether's port `statusCards` (`tether/ios/Sources/Core.swift`) groups a task that waits for the user as Sürüyor, not Senden, as client.js `statusCards` does since 0c5282e7. The iOS XCTests of the shared tables `test/fixtures/status-cards.json` and `test/fixtures/status-queue.json` pass again. `tether/FEATURES.md` tells the change.
+
+## Evidence (verified on dfe1bb9c)
+- 0c5282e7, client.js `statusCards`: `stateGroup` maps `waiting` to `suruyor`; the item rule loses `|| task?.state === 'waiting'`. Fixtures: status-cards.json (case 1: task t4 "Hotels" moves from senden to suruyor, counts senden 3→2, suruyor 2→3; three new cases), status-queue.json (entry `senden|t4` removed).
+- Core.swift `statusCards` still has both old rules: the `stateGroup` closure (`t.state == "waiting" ? "senden"`) and the item rule (`|| task?.state == "waiting" ? "senden"`). The doc comment above it says "then a wait" (client.js now says "then an item's wait").
+- `tether/ios/Tests/Tests.swift`: `testStatusCardsMatchTheMac` and `testStatusQueueMatchesTheMac` read the two fixtures. `npm test` runs no XCTest (`test/status-cards.test.mjs` checks client.js only), so main CI stayed green.
+- `tether/FEATURES.md`: row `assistantTodos` says the ports keep the shared tables (false on main); row "Sürüyor filter" says the grouping did not change and that the Status sheet lists running and waiting tasks.
+- The reminder branch changes Core.swift only near lines 1536-4240 and FEATURES.md near line 29 (the `notifications` row): no overlap with these lines.
+
+## Invariants
+- client.js, index.js, the fixtures, docs/features.json, UI.swift and Tests.swift do not change.
+- Core.swift: only the lines of `statusCards` (two code lines and its comment).
+- No change to a safety gate. iOS tests only with `xcodebuild test` (no app to the front, no Simulator window opened by hand).
+
+## Acceptance criteria
+1. Red on main: the two XCTests fail on the changed fixture cases.
+2. Green after the fix: the iOS test run passes (a failure that is red on main too is reported, not fixed here); `npm test` passes; `git diff --check` is clean.
+3. review-guard (separate subagent) on `main...HEAD`: no P0/P1/P2; P3/P4 fixed.
+4. Merge into local main; `node scripts/live-copy-check.mjs` result reported.
+
+## Phases
+1. This plan section, commit.
+2. Red: iOS tests on the main code.
+3. Fix: Core.swift, tether/FEATURES.md.
+4. Green: iOS tests, `npm test`, `git diff --check`.
+5. Review, fixes, plan commit, merge into local main, live-copy-check.
+
+## Allowed paths
+`tether/ios/Sources/Core.swift`, `tether/FEATURES.md`, `IMPLEMENTATION_PLAN.md`.
+
+## Checks
+- iOS (tether/AGENTS.md command): in `tether/ios`, `xcodebuild -project DSHMobile.xcodeproj -scheme DSHMobile -destination 'platform=iOS Simulator,name=iPhone 17 Pro' test CODE_SIGNING_ALLOWED=NO`. On this Mac `name=iPhone 17 Pro` finds no device (xcodebuild picks iOS 27.2, which has no iPhone 17 Pro), so the runs use `-destination 'platform=iOS Simulator,id=A5766181-4A27-457E-81C2-DFDE4A0F018F'` (iPhone 17 Pro, iOS 26.5).
+- `npm test`, `git diff --check`.
+
+## Results
+- Red on main code (before 1a7d58c7): 141 tests, 2 skipped, 10 failures, all in `testStatusCardsMatchTheMac` (the "every group" case, the three new cases) and `testStatusQueueMatchesTheMac` (`senden|t4`); `** TEST FAILED **`.
+- Fix 1a7d58c7: Core.swift `stateGroup` and the item rule, the doc comment; tether/FEATURES.md rows `assistantTodos` and "Sürüyor filter".
+- Green: 141 tests, 2 skipped, 0 failures, `** TEST SUCCEEDED **`; `npm test` 194/194; `git diff --check` clean.
+- review-guard round 1 (separate subagent, default model; the sonnet model is not configured): P0 0, P1 0, P2 0, P3 1 (stale checkpoint), P4 2 (reminder line number; FEATURES.md wording: branch name instead of a commit hash, "the XCTests call the port"). All fixed in the plan commit before the merge; FEATURES.md is text only, so the tests were not run again for it.
+- `node scripts/live-copy-check.mjs` before the merge: `MATCH 3d26490f Release 1.42.0: plan state before the merge into main (7 commits behind main)`.
+
+## Other Tether parity lists (checked, not changed)
+- The other shared tables that Tests.swift reads did not change in `3d26490f..dfe1bb9c`; their XCTests pass.
+- Swift copies equal client.js/index.js: `optionHeadings`, `optionRecommended`, `calloutKinds`, `damonPrompts` (= `DAMON_PROMPTS`).
+- No row in tether/FEATURES.md for e9c3e963 (Assistant Research line: web fallback order). It is a Host prompt line, so the phone needs no code; only the note is missing.
+- tether/AGENTS.md iOS test command uses `name=iPhone 17 Pro`, which fails on this Mac (see Checks).
+
+## Last checkpoint
+- Phases 1-4 done (plan 489ad406, fix 1a7d58c7, green tests above); review round 1 done and its P3/P4 fixed. Open: commit this plan and the FEATURES.md wording, merge into local main (`--no-ff`), `node scripts/live-copy-check.mjs` after the merge. Last passing test commands: the iOS command with the `id=` destination above, and `npm test`.
+
+# Automation chats: read tools and late-round note (branch feat/automation-chat-read-late-notice, base main 3d26490f, 2026-12-14)
+
+Approval: Furkan, 2026-12-14, token `2026-12-14-hata-2`, not live. Source: error review `Damon/Günlük/Hata-incelemesi/2026-12-14.md`, Hata 1(a) and Hata 2(a).
+Second approval: Furkan, 2026-12-15, token `2026-12-15-gece-surme-1`: this branch goes into local main only (no push, no live copy, no DSH restart). It forbids README edits and language texts in `docs/features.json`: if the work needs them, stop and report.
+Third approval: Furkan, 2026-12-15 (typed in this chat, not live, local only): "Onaylıyorum (canlı değil, yalnız yerel): otomasyon sohbet okuma dalında docs/features.json Asistan metinleri (13 dil how ve llms) sohbet okuma ve geç tur notu için güncellensin, README ve llms.txt npm run build:readme ile üretilsin." It replaces the docs part of the second approval.
+
+## Objective
+
+1. A root chat that a dsh scheduled task opened gets `chats_list` and `chat_read` (read only). It gets no `chat_send`, `chat_new`, `chat_stop` or `chat_archive`. The chats and projects that are switched off for Damon news stay hidden from it. Other chats and all subagents get no new tool.
+2. When a scheduled round starts late, Damon gets one note with the task name, the scheduled time and the start time. No second note after a repeated delivery or a dsh restart.
+
+## Decisions
+
+- Automation chat: a root chat (not a subagent, not Damon) whose first own prompt (from `inheritedEventCount`) is dsh's scheduled delivery (`source.kind` `schedule`, not its `[SCHEDULE CHANGE]` notice). The prompt is read from `user/message` and from the messages of `agent/inbox/spliced` (dsh logs a queued prompt there first). So the rule holds for target `new` and `new_once`, also before the first turn. A chat that the user started and that later gets a delivery does not count. A fork of an automation chat does not count (its first own prompt is the user's).
+- The tools mount at `agent/created` (a resumed chat) and at `agent/inbox/inserted` of a schedule message (a new chat). Only while Assistant is on. Each call checks the caller again from its log.
+- Hidden for automation callers: the chats and projects in `assistant-notify-chats.json` (the "Report to Damon" chip, the sidebar Damon dot, the Settings project list; project key = root chat folder without a trailing slash, the same rule as the news). The file is read at each call. A file that cannot be parsed refuses the call (fail closed). `chat_read` refuses a hidden chat and a subagent chat with the same 404 as an unknown id. `chats_list` leaves out the caller and keeps the Damon chat (the error review reads it).
+- Late limit: 15 minutes (`SCHEDULE_LATE_MS`). Our own choice: the error review gives no number. Normal delivery latency in `schedule_list` was 4.5 s and 11.5 s; the 14.12 outage delivered 13 h to 3 days late.
+- Late check: the `schedule` service `catalog()` at the bot start and at each `schedule/changed`. A `lastDelivery` with `deliveredAt - scheduledAt >= 15 min` and `deliveredAt` in the last 24 hours gives one note item. Key: `<task id>@<scheduledAt>` (a batch shares one message id, a recovered delivery keeps its receipt). The keys go to `assistant-late-rounds.json` (owner-only, newest 200) after the wake of Damon. The item bypasses the news switch, its scope and the opt-outs (it is about the scheduler, not a chat), and is tried again after each gap. Without a schedule service: nothing.
+- Late items come first in the news note and do not count against the cap (`max`), so many changed chats cannot push them out.
+- A key that a running flush sends is in `lateBusy` until the flush ends, so a `schedule/changed` in that time queues no second item.
+- The bot handle exposes `checkLate()` for the tests (no Host route).
+- No new switch: both parts follow the Assistant switch. No new Host route.
+
+## Invariants
+
+- Damon's six tools, their approval cards and their refusal for other callers do not change.
+- The changing tools never mount outside the Damon chat.
+- A subagent never gets `chats_list` or `chat_read` from an automation chat (`tools.restrict deny`).
+- The news pipeline for chats does not change.
+
+## Acceptance criteria
+
+- Tests in `test/assistant.test.mjs`: an automation chat (new and resumed) gets exactly the two tools; the four changing tools refuse it; a user chat with a later delivery, a fork, a `[SCHEDULE CHANGE]` first message, a subagent of an automation chat and a subagent of Damon get nothing new; hidden chats and projects (also with a trailing slash) are left out and refused; a broken opt-out file refuses; Damon still sees all; Assistant off removes the tools and on brings them back.
+- Tests in `test/assistant-bot.test.mjs`: one late note with the name and both times; nothing under the limit or older than 24 h; no second note after a new `schedule/changed`, and none from a new bot with the same home (restart); the note comes while Assistant news is off.
+- `npm test` passes (known flaky: 192-194/194).
+
+## Allowed paths
+
+`index.js`, `test/assistant.test.mjs`, `test/assistant-bot.test.mjs`, `tether/FEATURES.md`, `IMPLEMENTATION_PLAN.md`. Since the third approval also: the `assistant` entry of `docs/features.json` (`how` in 13 languages, `llms`), and `llms.txt` and the 13 READMEs only through `npm run build:readme`. No hand-written README part.
+
+## Checks
+
+`npm test`; `node test/assistant.test.mjs`; `node test/assistant-bot.test.mjs`; `git status --short` shows no README change after `npm run build:readme`.
+
+## Risks
+
+- `how` texts (13 languages) of Assistant said "Only this chat has these tools". Fixed after the third approval: each `how` text has the exception (automation chats list and read chats, not the switched-off chats and projects) and the late-round line; `llms` has the exception in the six-tools clause and an "Automation chats" part at its end.
+- A tool registered at `agent/inbox/inserted` may show only from the second request of the first turn (not verified in a real dsh).
+- "Start time" is `deliveredAt` (the queue time). A busy target chat can start the turn later.
+- An automation chat can read the Damon chat (the error review reads it, so it stays listed). Damon sees the hidden chats, so a Damon reply that quotes or sums up a hidden chat is readable by an automation chat. Known and kept: the opt-out file switches off Damon news, not Damon's own replies.
+- dsh delivers a recurring task once after a stop, at its newest due occurrence. So the late note shows that time, and a task that repeats more often than 15 minutes gives no note (`ponytail:` comment at `checkLate`, with the upgrade path).
+- Any chat can make an automation chat: it calls dsh `schedule_create` with target `new` or `new_once`, and the new chat runs the prompt that it wrote, with `chats_list` and `chat_read`. A consequence of the approved rule. Upgrade path: count only tasks with no agent actor (dsh keeps the creating agent session in the task's `involvedSessionIds`). Not verified: whether `schedule_create` asks for approval in each preset.
+
+## Not verified
+
+- "Projects that Damon excludes" = the Assistant news opt-outs. This is our interpretation.
+- Behavior in a real isolated dsh (0.3.0-rc.1).
+
+## Last checkpoint
+
+2026-12-15: code and tests done (index.js, test/assistant.test.mjs, test/assistant-bot.test.mjs), Tether gap row added (tether/FEATURES.md, "Assistant chat: gaps"). `node test/assistant.test.mjs` and `node test/assistant-bot.test.mjs` pass.
+- Commit 219c236d (`npm test` 194/194). The log text of a failed news wake stays as on main (`test/assistant-branch-chat.test.mjs` checks it).
+- Merge 042640b2: local main 9c8830f6 into the branch. One conflict, at the top of this file: both sections kept by hand. `npm test` 194/194.
+- Review round 1 (review-guard, separate subagent, default model, on `main...042640b2`; the first try ended with a transport error and gave no result): P0 0, P1 0, P2 1, P3 2, P4 0.
+  - P2 fixed: `hiddenFor` also hides the chats that the workspace registry lists in a switched-off project, so a chat whose `cwd` is another form of the project path (a symlink, `/var` and `/private/var`, a relative path) is hidden too. Test: `s-link` in `test/assistant.test.mjs`.
+  - P3 (late note of a recurring task after a long stop): kept, `ponytail:` comment and Risks.
+  - P3 (Damon chat readable): kept, Risks.
+- Commit 1296288e: round 1 fixes, `npm test` 194/194.
+- Review round 2 (review-guard, separate subagent, default model, on `main...1296288e`): P0 0, P1 0, P2 1, P3 1, P4 0. It confirmed the round 1 P2 fix.
+  - P2 fixed: a chat whose root is switched off (a Branch tree copy, a fork or a side chat with `parentSession`) is hidden too, with the same root walk as Damon news (`rootOf`); the root's cwd counts as well. Test: `s-web-copy` in `test/assistant.test.mjs`.
+  - P3 (any chat can make an automation chat with `schedule_create`): kept, Risks.
+- Last passing test command: `node test/assistant.test.mjs` ("assistant: ok") after the round 2 fix; `npm test` result is in the commit of the round 2 fix.
+- Chat stopped here at about 150 tool calls (Damon's limit). Open steps: review round 3 (round 2 had a P2), docs decision (the `how`/`llms` sentences, see Risks: needs Furkan's approval, the 2026-12-15 approval forbids those files), ff-only into local main, `node scripts/live-copy-check.mjs`.
+- Docs (third approval): `docs/features.json` `assistant` `how` (13 languages, one added passage each after the "only this chat" sentence; button names are the `feature.assistantNotify` labels of each language pack) and `llms`; `npm run build:readme` wrote the 13 READMEs and `llms.txt` (one table line each). `npm test` 194/194.
+- Commit 2ae54202: the docs.
+- Review round 3 (review-guard, separate subagent, default model, on `main...2ae54202` with the docs): P0 0, P1 0, P2 0, P3 1, P4 0. It confirmed the round 1 and round 2 fixes and the docs (each bold label is that language's `feature.assistantNotify`; the text agrees with the code; `build-docs --check` passes).
+  - P3 fixed: the root walk in `hiddenFor` read a parent only from a loaded chat, so a copy of a copy whose middle chat is not loaded (after a dsh restart) showed although its root is switched off. Now the walk also reads `parentSessionId` and the root's `cwd` from dsh's chat list (one `sessionController.list` per call); a failed list refuses the call (fail closed). Tests: `s-web-mid`/`s-web-deep` (middle chat not loaded), `s-cold`/`s-cold-copy` (root not loaded, its folder in a switched-off project), and a failed list.
+  - No round 4 (round 3 had no P0-P2). `node test/assistant.test.mjs` passes, `npm test` 194/194.
+- Open steps: ff-only into local main, `node scripts/live-copy-check.mjs`.
+
+# Senden: a waiting task is not a Senden card (branch fix/for-you-hide-waiting-tasks, base main 9c8830f6, 2026-12-15)
+
+Furkan's request (exact text, 2026-12-15): "sağ panelde senden kısmında onay beklediğinde tıklanabilir içerik geliyor ya gelmesin o zaten damon yönetiyor onay butonlarını gösteriyor kalabalık oluyor ekstra". Standing approval in the task: new branch, tests, separate review-guard, branch push after a clean review, merge into main, main push. The live copy needs a separate "tamam" from Furkan after he sees the screenshots.
+
+## Objective
+A task (a branch chat or a subagent) that waits for the user is not a card in the Senden group of the Damon panel and does not count in "N senden". It shows in Sürüyor with a short wait mark ("Sizi bekliyor"), so nothing is lost.
+
+## Invariants
+- Senden keeps two kinds of items: "Senden:" items of owner user, and items of owner agent with a `waiting` text.
+- The Approval card, the decision queue (Kararlar) and Onayla do not change.
+- A task and an item with the same words stay one card.
+- No new UI text: the wait mark uses the key `status.task.waiting` (13 languages already).
+- Tether: no change. The phone shows no card deck (tether/FEATURES.md row assistantTodos). The shared fixtures change, so the iOS XCTests `testStatusCardsMatchTheMac` and `testStatusQueueMatchesTheMac` need the same Swift change later (not in npm test or CI): report as a follow-up.
+- Do not touch the untracked `.sakana/` folder of the main folder.
+- If `docs/features.json` or UI text in the 13 languages changes: commit on the branch and stop before the merge, report the new sentences.
+
+## Acceptance criteria
+- A test fails before the change and passes after it (fixtures and the client test).
+- `npm test` passes, `git diff --check` is clean, `test/browser-card-stack.mjs` passes on dsh 0.3.0-rc.1 and 0.3.0-rc.2.
+- Before and after headless screenshots of the panel in `~/Library/Caches/cp-senden-sade/` (kept for Furkan).
+- review-guard rounds (separate subagent, read-only) until a round gives no P0/P1/P2; then P3/P4 fixed.
+- Branch CI green (`gh run watch`), then merge into main, main push, main CI jobs `test` and `browser` read.
+
+## Phases
+1. This plan section (commit first).
+2. Screenshot hook in the browser test; BEFORE screenshots with the old client.js.
+3. Fixtures and client test change; they fail.
+4. client.js change (statusCards group, Damon runs/queue, wait mark, comment); the tests pass.
+5. Assistant prompt line in index.js; the docs `llms` line only if it is false (then stop before the merge).
+6. `npm test`, `git diff --check`, browser test on rc.1 and rc.2; AFTER screenshots.
+7. review-guard rounds; fixes; plan commit.
+8. Push the branch, CI, merge, main push, main CI.
+
+## Allowed paths
+`client.js`, `index.js` (prompt line), `test/fixtures/status-cards.json`, `test/fixtures/status-queue.json`, `test/assistant-todos-client.test.mjs`, `test/browser-card-stack.mjs`, `IMPLEMENTATION_PLAN.md`; `docs/features.json`, `llms.txt` only with the stop rule above.
+
+## Checks
+- `node test/status-cards.test.mjs` (also the 8 shared queue cases), `node test/assistant-todos-client.test.mjs`.
+- `npm test` (194 tests, a little flaky), `git diff --check`.
+- `TMPDIR=~/Library/Caches/cp-senden-sade/tmp PLAYWRIGHT=~/Desktop/FurkanPRS/Kodlar/Projeler/test/Mergen/node_modules/playwright node test/browser-card-stack.mjs <bin>` (headless, `chromiumSandbox: true`).
+- dsh bins: 0.3.0-rc.2 `~/ai-maintenance/dsh-composer-plus/dsh/0.3.0-rc.2/node_modules/@deepseek-ai/dsh/lib/bin.js`; 0.3.0-rc.1 the desktop app's asar under `ELECTRON_RUN_AS_NODE=1`; 0.2.x as in the section below.
+
+## Decisions
+- statusCards: a task in state `waiting` goes to Sürüyor (stateGroup). The item rule loses `|| task?.state === 'waiting'`, so a user item without a mark and a waiting task with the same words is one Sürüyor card; a "Senden:" item or an agent item with `waiting` stays one Senden card.
+- Damon panel: a waiting task counts like a running task in Sürüyor (not in the "sırada" queue chip). Its line shows the wait mark, then the time.
+- Assistant prompt: For you holds only "Senden:" items and agent items that wait; Running holds the tasks, also a task that waits (Damon relays its approvals and questions).
+
+## Risks
+- The iOS XCTests read the shared fixtures and will fail until the Swift port changes (not in CI).
+- The docs `llms` text of assistantTodos says a waiting task is a For you card: a change there triggers the stop before the merge.
+- `npm test` is a little flaky; a red test is run again alone before a conclusion.
+
+## Results
+- Red before the change (old client.js): `node test/status-cards.test.mjs` ("every group" case), `node test/assistant-todos-client.test.mjs` ("a waiting task: no Senden card"), browser step 1c (`['senden','senden']` instead of `['suruyor','suruyor']`).
+- Green after: both unit tests; `npm test` 194/194 (one run gave 193/194; the run again gave 194/194, flaky); `git diff --check` clean; `node scripts/build-docs.mjs --check` passed; `test/browser-card-stack.mjs` PASS on 0.3.0-rc.2 (twice: the maintenance copy and the desktop app's asar, which is rc.2 now), 0.3.0-rc.1 (maintenance copy) and 0.2.2-rc.5.
+- Screenshots (kept for Furkan): `~/Library/Caches/cp-senden-sade/before/0.3.0-rc.2-panel.png` (Senden 4, the two waiting tasks in it), `~/Library/Caches/cp-senden-sade/after/{0.3.0-rc.2,0.3.0-rc.1,0.2.2-rc.5}-panel.png` (Senden 2, the two tasks in Sürüyor with "Sizi bekliyor").
+- review-guard round 1 (separate subagent, read-only; the sonnet model was not available, so the default model): no P0/P1/P2. P4 (llms line of the card lines; fixture indentation) fixed in 4a2f51a5. P3: tether/FEATURES.md rows assistantTodos and the Sürüyor filter say the shared tables and the grouping did not change, and Core.swift is not ported. Not fixed: the task's Tether rule allows a Tether change only when Tether shows the Senden group (it does not). Reported as a follow-up with the iOS XCTests.
+- Auto review refused the removal of the kept test home of the BEFORE run (`~/Library/Caches/cp-senden-sade/tmp/dsh-card-stack-Z1Lg0f`, made-up data). Not removed; reported.
+
+## Last checkpoint
+- 2026-12-15, commits 0c5282e7 (fix) and 4a2f51a5 (review round 1 P4) and this plan commit: code, tests and docs done. docs/features.json changed (English `llms` of assistantTodos only; no 13-language text), so the task stops before the merge: Furkan approves the new sentences first. Open: branch push, `gh run watch`, merge into main, main push, main CI (`test`, `browser`); the live copy needs Furkan's "tamam" after the screenshots; Tether port (Core.swift two lines, FEATURES.md rows) as a follow-up.
+- 2026-12-15, turn 2: Furkan approved the `llms` sentences, the branch push, the merge into main after CI, and the removal of the kept test home (removed). Branch pushed; branch CI run 49550745245 (head a8f78127): jobs `test` and `browser` passed. Merged into local main with `--no-ff` (only conflict: this file, both sections kept). Open: main push (it also publishes the earlier local main commits, so it needs Furkan's approval), main CI, the live copy after Furkan's "tamam", the Tether follow-up.
 
 # Two red steps of the card-stack browser test: 9a and 10 (branch fix/red-browser-test-steps, base main f7e7bcb1, 2026-12-14)
 
