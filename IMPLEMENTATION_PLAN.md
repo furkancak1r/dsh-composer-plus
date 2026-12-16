@@ -53,8 +53,41 @@ proven by raw output (not a timeout change alone). No test is skipped.
 7. idle-cpu rc.5 INACTIVE_EFFECT (index.js:11688 installUntangle ctx.inject): seen 3 times after the hung run; not seen
    in 3 later rc.5 starts. Memory note: a known dsh start flake. Not changed.
 
-## After runs (so far)
-- status-refresh rc.2: PASS (1). dismiss-task rc.2: PASS (1). panel-cap rc.2: PASS (1, with the wait fix).
+## After runs (headless, chromiumSandbox true, one test at a time; main ca2b7ce8 merged in 9136b10f)
+| Test | dsh | Before | After |
+|---|---|---|---|
+| status-refresh | rc.2 / 0.2.0-rc.2 / 0.2.1-rc.2 | 3/3 red each | 3/3 PASS each |
+| dismiss-task | rc.2 | 3/3 red | 3/3 PASS (also PASS once on alpha.4 and rc.5: the shared script) |
+| panel-cap | rc.2 | 3/3 red | 3/3 PASS (2 of them after the main merge) |
+| panel-cap | alpha.4 | 1/1 red | 3/3 PASS (after the main merge) |
+| idle-cpu damon, running views | rc.2 | red (seed, then spinner check) | PASS (VIEWS=damon,running; IDLE_S=30 once, 10 once) |
+| idle-cpu damon, running views | rc.5 | PASS | PASS (IDLE_S=10) |
+| idle-cpu canvas-motion | rc.5 / rc.2 | red 1820, 1811 / not reached | red: rc.5 311 per 5 s; rc.2 1881 per 30 s. OPEN (cause 6) |
+- `npm test` after the merge: "test:all: 197/197 passed". `git diff --check`: clean.
+
+## Open: idle-cpu canvas-motion (needs Furkan's choice; Composer Plus development is on hold)
+The red check is right: Composer Plus's own `cp-cv-flow` (client.js TODOS_CSS, `.cp-cv-lines path.run`, a
+stroke-dashoffset animation, 2 s, infinite) makes about 60 style passes per second while a task runs and the canvas is
+open. Options:
+1. Recommended: the running lines stay blue and dashed but do not move (no animation; like reduced motion now).
+   Lowest CPU; the moving "flow" look goes away.
+2. `steps()` timing (for example 4 steps per second): the dashes still move, in small jumps; about 4 style passes per
+   second (not measured).
+3. Keep the animation and leave the canvas lines out of the test's budget (PAUSE `.cp-cv-lines`): no product change,
+   but a weaker check (the rule of this task: needs Furkan's yes).
+
+## Last passing commands
+- `TMPDIR=~/Library/Caches/fix-red-browser-tests/tmp npm test` (197/197).
+- `TMPDIR=… PLAYWRIGHT=~/Desktop/FurkanPRS/Kodlar/Projeler/test/Mergen/node_modules/playwright node test/browser-<x>.mjs <bin>`
+  for status-refresh, dismiss-task, panel-cap; `IDLE_S=10 VIEWS=damon,running … node test/browser-idle-cpu.mjs <bin>`.
+
+## Not verified
+- Why canvas-motion passed on 2026-12-07 (0a631069: "browser-idle-cpu 3×30 s PASS"): the run of the old commit outside
+  the repo was refused; Chrome is now 159. Not known.
+- The idle-cpu hang (two runs over 12 min, no child process) and INACTIVE_EFFECT at rc.5 start: not reproduced later.
+- idle-cpu Settings step: it ran in the two VIEWS=damon,running PASS runs (one dsh given = the last): the span branch
+  on rc.2, the SVG branch on rc.5. With the canvas view it is not reached (canvas fails first).
+- status-refresh on alpha.4 and rc.5, panel-cap on rc.5: not run.
 
 Bins: ~/ai-maintenance/dsh-composer-plus/dsh/<version>/node_modules/@deepseek-ai/dsh/lib/bin.js (0.3.0-rc.1, 0.3.0-rc.2,
 0.2.3-alpha.4, 0.2.2-rc.5 ...); 0.2.0-rc.2 and 0.2.1-rc.2 only in
@@ -71,7 +104,8 @@ Work files: ~/Library/Caches/fix-red-browser-tests (TMPDIR for the demo homes).
 5. review-guard (separate subagent, damon-reviewer preset) on `git diff main...HEAD`.
 
 ## Last checkpoint
-2026-12-16 23:50: branch fix/red-browser-tests at ea486c9b, tree clean; this section written. Next: the before runs.
+2026-12-17 01:1x: fixes committed (72504011), main ca2b7ce8 merged (9136b10f), after runs above. Next: review-guard
+(damon-reviewer) on `git diff main...HEAD`, then the report. Open: idle-cpu canvas-motion (Furkan's choice).
 
 ---
 
