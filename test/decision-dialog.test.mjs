@@ -385,6 +385,26 @@ for (const h of hooks) h?.off?.(); assert.equal(dialog.open, false); assert.equa
   for (const h of hooks) h?.off?.(); assert.equal(ls.size, 0); assert.equal(docLs.size, 0, 'every listener goes');
   React.useEffect = realEffect; globalThis.document = realDoc; hooks = saved;
 }
+// 3b. The first open (Furkan, 2026-12-14, "imleç soruya gelsin"): showModal() puts the focus on the first button (‹),
+// and the focus still goes to the question, so Enter sends. Later, ‹ › keep it (pressed again, they go on).
+{
+  const saved = hooks; hooks = []; let focusQ = 0;
+  const navBtn = { hasAttribute: (k) => k === 'data-dc-nav' };
+  const realDoc = globalThis.document; globalThis.document = { activeElement: null, addEventListener() {}, removeEventListener() {} };
+  const fd = { open: false, showModal() { this.open = true; globalThis.document.activeElement = navBtn; }, close() { this.open = false; }, matches: () => true,
+    contains: (el) => el === navBtn, addEventListener() {}, removeEventListener() {},
+    querySelector: (sel) => (sel === '[data-dc-focus]' ? { focus: () => { focusQ += 1; } } : null) };
+  const list = [{ id: 'f1', text: 'Karar ver: F1', owner: 'user', created: NOW, options: ['A', 'B'] }, { id: 'f2', text: 'Karar ver: F2', owner: 'user', created: NOW, options: ['C', 'D'] }];
+  let st = { answered: new Map(), drafts: new Map(), later: [], error: null };
+  const draw = () => { hi = 0; pending = []; const tr = DecisionDialog({ sessionId: 's-f', notes: list, decide: st, setDecide: (f) => { st = typeof f === 'function' ? f(st) : f; }, picks, remove, t, lang: 'tr', onClose: () => {} });
+    tr.p.ref.current = fd; for (const f of pending) f(); return tr; };
+  let tr = draw();
+  assert.equal(fd.open, true); assert.equal(focusQ, 1, 'the first open: the focus goes from ‹ to the question (Enter sends)');
+  find(tr, (n) => n.t === 'button' && n.p['data-dc-nav'] === 'next')[0].p.onClick(); tr = draw();
+  assert.equal(find(tr, (n) => n.p?.['data-decision'] !== undefined)[0]?.p['data-decision'], 'f2', '› shows the next card');
+  assert.equal(focusQ, 1, '› keeps the focus on the button (pressed again, it goes on)');
+  for (const h of hooks) h?.off?.(); globalThis.document = realDoc; hooks = saved;
+}
 
 // 4. DecidePeek and canPeek (Furkan, 2026-11-26: "yeni karar istediğinde input alanı boşsa otomatik olarak pop up
 // çıkartabilirsin damonda isem").

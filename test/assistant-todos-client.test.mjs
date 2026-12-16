@@ -170,7 +170,7 @@ assert.doesNotMatch(style.c[0], /\[data-composer-plus-todos\]\{[^}]*position:abs
 assert.doesNotMatch(style.c[0], /:has\(> \[data-composer-plus-todos\]\)/, 'no :has() rule on the chat body');
 // The place (Furkan, 2026-11-20): at the right of the chat by default (the old Durum panel's place), above the chat with
 // the place button; the choice is kept in this browser. Flat inside: no card, tile or summary has its own background.
-assert.match(style.c[0], /@media \(min-width:1000px\)\{\[data-composer-plus-todos\]\[data-place="side"\]\{position:absolute;top:12px;right:20px;[^}]*width:300px[^}]*\}\[data-composer-plus-status-seat="open"\] \[data-conversation-scroll\]\{padding-right:332px\}/, 'side: at the right, the chat moves left');
+assert.match(style.c[0], /@media \(min-width:1000px\)\{\[data-composer-plus-todos\]\[data-place="side"\]\{position:absolute;top:12px;right:20px;[^}]*width:300px[^}]*\}\[data-composer-plus-status-seat="open"\] \[data-conversation-scroll\]\{padding-right:max\(var\(--dsh-chat-end-inset,0px\),calc\(332px - var\(--dsh-chat-end-inset,0px\) \* 10000000\)\)\}/, 'side: at the right, the chat moves left (332px, or dsh\'s end inset so its Session panel can dock)');
 for (const cls of ['cp-cs-card', 'cp-st-summary']) assert.doesNotMatch(style.c[0], new RegExp(`\\.${cls}\\{[^}]*background:(?!none)`), `${cls}: no background (no box in a box)`);
 // One list (Furkan, 2026-11-23): the left line only on the active item; no rules of the old Kartlar/Kuyruk/Brifing views.
 assert.match(style.c[0], /\.cp-cs-card\{[^}]*border-left:2px solid transparent[^}]*\}[^{]*\.cp-cs-card\[data-active\]\{border-left-color:var\(--cp-co\)\}/, 'the left line only on the active item');
@@ -890,9 +890,10 @@ const groupBtn = (tr, g) => find(tr, (n) => n.t === 'button' && n.p['data-group'
   items = saved; tasks = savedTasks; await panelProps.store.load('s-assistant'); rt.clear(); tree = panel();
 }
 
-// Tasks: a running task is a Sürüyor card (İzle opens its chat), a waiting one a Senden card, a failed one a Sorun card
-// (× hides it), an ended one a Bugün bitti card in a folded group ("▸ Bugün bitti 2 · 1 yeni"); Gördüm hides it in this
-// browser (a new end of the same task shows it again). Folding the group marks its cards seen (no "new").
+// Tasks: a running task is a Sürüyor card (İzle opens its chat), a waiting one too (Furkan, 2026-12-15: Damon relays its
+// approval or question, so it is no Senden card; its line says "Sizi bekliyor"), a failed one a Sorun card (× hides it),
+// an ended one a Bugün bitti card in a folded group ("▸ Bugün bitti 2 · 1 yeni"); Gördüm hides it in this browser (a new
+// end of the same task shows it again). Folding the group marks its cards seen (no "new").
 {
   const saved = tasks;
   tasks = [{ id: 'c-run', title: 'Research Rome', state: 'running', started: NOW - 125000 }, { id: 'c-ask', title: 'Deploy', state: 'waiting', started: NOW - 5000 },
@@ -903,7 +904,15 @@ const groupBtn = (tr, g) => find(tr, (n) => n.t === 'button' && n.p['data-group'
   let tr = panel(); let h = groupBtn(tr, 'bitti');
   assert.ok(h, 'a Bugün bitti header'); assert.equal(h.p['aria-expanded'], false, 'folded by default'); assert.match(text(h), /cards\.bitti\s+2\s+cards\.fresh:\{"count":2\}$/, 'its count and the new ones');
   assert.deepEqual(cardsOf(tr, 'sorun').map((n) => n.p['data-key']), ['c-fail'], 'a failed task: Sorun');
-  assert.deepEqual(cardsOf(tr, 'senden').map((n) => n.p['data-key']), ['c-ask'], 'a waiting task: Senden');
+  assert.deepEqual(cardsOf(tr, 'senden').map((n) => n.p['data-key']), [], 'a waiting task: no Senden card');
+  const ask = cardsOf(tr, 'suruyor').find((n) => n.p['data-key'] === 'c-ask');
+  assert.ok(ask, 'a waiting task: a Sürüyor card in the Çalışıyor list');
+  assert.match(text(ask), /status\.task\.waiting/, 'its line: the wait mark');
+  assert.equal(ask.p['data-running'], 'false', 'it does not run: no moving mark');
+  assert.equal(text(find(ask, (n) => n.p?.className === 'cp-cs-sym')[0]), '○', 'the neutral mark');
+  assert.match(text(groupBtn(tr, 'suruyor')), /cards\.suruyor\s+2\b/, 'the Sürüyor header counts it');
+  const bar = text(find(tr, (n) => n.p?.['data-composer-plus-counts'] === '')[0]);
+  assert.match(bar, /cards\.count\.suruyor:\{"count":2\}/, 'the count bar: in Sürüyor'); assert.doesNotMatch(bar, /cards\.count\.senden/, 'not in "N senden"');
   const run = cardsOf(tr, 'suruyor').find((n) => n.p['data-key'] === 'c-run');
   assert.equal(find(run, (n) => /cards\.watch/.test(text(n)) || /cards\.watch/.test(n.p?.['aria-label'] ?? '')).length, 0, 'no İzle button');
   assert.equal(run.p['data-opens'], 'true');
