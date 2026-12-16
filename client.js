@@ -3969,13 +3969,15 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       + `[${TODOS_ATTR}] .cp-cs-label{display:inline-block;margin-top:2px;padding:0 5px;border:.5px solid var(--dsw-alias-border-l1);border-radius:4px;font-size:10px;line-height:16px;color:var(--dsw-alias-label-secondary)}`
       + `[${TODOS_ATTR}] .cp-cs-btns{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin:6px 0 2px 20px}@media (hover:hover){[${TODOS_ATTR}] .cp-cs-card:not([data-card="senden"]):not([data-card="karar"]):not(:hover):not(:focus-within) .cp-cs-btns{opacity:0}}`
       + `[${TODOS_ATTR}] .cp-cs-sentence:not([data-full]){display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}[${TODOS_ATTR}] .cp-cs-fold{font-size:12px;font-weight:500}`
-      // The tabs (one line; a narrow panel scrolls them) and Sürüyor's "N çalışıyor · sırada M" line.
-      + `[${TODOS_ATTR}] .cp-st-tabs{display:flex;gap:2px;margin-top:4px;padding:0 4px;border-bottom:.5px solid var(--dsw-alias-border-l3);overflow-x:auto;scrollbar-width:none}`
-      + `[${TODOS_ATTR}] .cp-st-tab{flex:none;display:inline-flex;align-items:center;gap:4px;height:28px;padding:0 6px;border:0;border-bottom:2px solid transparent;background:none;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;font-weight:500;cursor:pointer}`
+      // The tabs (one line) and Sürüyor's "N çalışıyor · sırada M" line. Small spaces, so that the five Turkish and English
+      // tabs with one-digit counts fit in the 300px panel (cp-browser, dsh 0.3.0-rc.2: 325 > 286 px cut "Notlar"); the
+      // spare room goes between the tabs. ponytail: a longer language or two-digit counts scroll the row sideways.
+      + `[${TODOS_ATTR}] .cp-st-tabs{display:flex;justify-content:space-between;margin-top:4px;padding:0 2px;border-bottom:.5px solid var(--dsw-alias-border-l3);overflow-x:auto;scrollbar-width:none}`
+      + `[${TODOS_ATTR}] .cp-st-tab{flex:none;display:inline-flex;align-items:center;gap:3px;height:28px;padding:0 3px;border:0;border-bottom:2px solid transparent;background:none;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;font-weight:500;cursor:pointer}`
       + `[${TODOS_ATTR}] .cp-st-tab[aria-selected="true"]{border-bottom-color:var(--dsw-alias-state-business-primary,#3b6cf6);color:var(--dsw-alias-label-primary);font-weight:600}[${TODOS_ATTR}] .cp-st-dot{width:6px;height:6px;border-radius:50%;background:var(--dsw-alias-state-success-primary,#16a34a)}`
       + `[${TODOS_ATTR}] .cp-st-runline{margin:6px 4px 2px;font-size:11px;color:var(--dsw-alias-label-tertiary)}`
       // The header: Get summary as a written button, the "…" menu's rows (dsh portals the menu: no panel prefix).
-      + `[${TODOS_ATTR}] .cp-st-sumbtn{flex:none;display:inline-flex;align-items:center;gap:4px;height:26px;padding:0 8px;border:.5px solid var(--dsw-alias-border-l1);border-radius:999px;background:none;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;font-weight:500;white-space:nowrap;cursor:pointer}`
+      + `[${TODOS_ATTR}] .cp-st-sumbtn{flex:none;display:inline-flex;align-items:center;gap:4px;height:26px;padding:0 6px;border:.5px solid var(--dsw-alias-border-l1);border-radius:999px;background:none;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;font-weight:500;white-space:nowrap;cursor:pointer}`
       + `.cp-st-mrow{display:flex;align-items:center;gap:8px;width:100%;min-width:200px;padding:6px 10px;border:0;border-radius:var(--dsw-radius-sm,6px);background:none;color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;line-height:18px;text-align:left;cursor:pointer}`
       + `.cp-st-mrow:hover:not([aria-disabled="true"]),.cp-st-mrow:focus-visible{background:var(--dsw-alias-interactive-bg-hover)}.cp-st-mrow[aria-disabled="true"]{cursor:default;color:var(--dsw-alias-label-tertiary)}`
       + `[${TODOS_ATTR}] .cp-st-more[open]>[role="menu"]{position:absolute;right:0;top:100%;z-index:9;padding:4px;border:.5px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-md,8px);background:var(--dsw-alias-bg-base)}`
@@ -3983,9 +3985,10 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       // dsh's Markdown (review 5). :where() keeps their specificity.
       + `[${TODOS_ATTR}] h2:where(:not(.cp-rc *)),[${TODOS_ATTR}] h3:where(:not(.cp-rc *)),[${TODOS_ATTR}] h4:where(:not(.cp-rc *)){margin:0;font-size:13px;line-height:18px}[${TODOS_ATTR}] .cp-td-name{font-weight:600}`
       // A narrow header: the list time shrinks first (its width is 0, so the title keeps its name and chevron), then Get
-      // summary; the title button never runs under Get summary (its chevron once drew over the summary spinner).
+      // summary; the title button never runs under Get summary (its chevron once drew over the summary spinner). Small
+      // spaces in the title button, so that "Liste 18:09" shows whole in the 300px panel (cp-browser, dsh 0.3.0-rc.2).
       + `[${TODOS_ATTR}] .cp-st-top{display:flex;align-items:center;gap:2px;padding-right:6px}[${TODOS_ATTR}] .cp-st-top>h2{display:flex;flex:1;min-width:0}`
-      + `[${TODOS_ATTR}] .cp-td-head{display:flex;align-items:center;gap:6px;flex:1;min-width:0;padding:8px 10px;border:0;background:none;color:inherit;font:inherit;text-align:left;white-space:nowrap;cursor:pointer;border-radius:var(--dsw-radius-lg,12px)}`
+      + `[${TODOS_ATTR}] .cp-td-head{display:flex;align-items:center;gap:4px;flex:1;min-width:0;padding:8px 4px 8px 10px;border:0;background:none;color:inherit;font:inherit;text-align:left;white-space:nowrap;cursor:pointer;border-radius:var(--dsw-radius-lg,12px)}`
       + `[${TODOS_ATTR}] .cp-st-time,[${TODOS_ATTR}] .cp-td-count{color:var(--dsw-alias-label-tertiary);font-size:11px;font-variant-numeric:tabular-nums;white-space:nowrap}[${TODOS_ATTR}] .cp-st-time{flex:1 1 auto;width:0;overflow:hidden;text-overflow:ellipsis;text-align:left;font-weight:500}`
       + `[${TODOS_ATTR}] .cp-st-body{overflow-y:auto;padding:0 6px 6px}`
       + `[${TODOS_ATTR}] section:where(:not(.cp-rc *)){padding-top:6px}[${TODOS_ATTR}] h3:where(:not(.cp-rc *)){display:flex;gap:6px;padding:4px;font-size:12px;font-weight:600;color:var(--dsw-alias-label-secondary)}`
