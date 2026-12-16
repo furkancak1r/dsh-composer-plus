@@ -2800,6 +2800,8 @@
     "computers.back": "この Mac に戻る",
     "computers.switchTo": "{name} に切り替え（右クリックですべてのコンピュータ）",
     "computers.connecting": "{name} に接続しています…",
+    "computers.notOpened": "{name} を開けませんでした。",
+    "computers.notOpenedHint": "そのページは読み込まれなかったか、何も表示していません。向こうの dsh が閉じているか、まだ起動中か、別のバージョンの可能性があります。この Mac に戻るか、もう一度お試しください。",
     "computers.relay.unreachable": "このコンピュータは Tailscale 経由で応答しません。",
     "computers.relay.unreachableHint": "スリープしていないこと、Tailscale がオンであることを確認してください。",
     "computers.relay.retry": "再試行",

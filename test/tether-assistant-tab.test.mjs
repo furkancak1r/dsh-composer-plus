@@ -57,8 +57,11 @@ assert.match(body(core, 'func openDamon('), /guard fp != activeFp, pairings\.con
 // Improve prompt shows its text before Send: every async write of the message field (the improvement, its Undo, a sheet's
 // text, a send) goes through `put`, which makes a new field (`.id(field)`). A focused field can keep the old text on screen
 // (pending autocorrection or input method text), and Send then sends a text that was not shown. XCTest: testPutShowsNewText.
-assert.match(conv, /private func put\(_ t: String, focus: Bool = false\) \{\s*let keep = focused \|\| focus\s*text = t; field \+= 1\s*if keep \{ DispatchQueue\.main\.async \{ focused = true \} \}/);
-assert.match(conv, /TextField\([^\n]*text: \$text, axis: \.vertical\)[^\n]*\n(?:\s*\/\/[^\n]*\n)*\s*\.id\(field\)/);
+// The focus names the field, so the new field gets it in the same update: a later Bool `focused = true` changed nothing
+// while the old field still had the focus, and the old field's removal then closed the keyboard (XCTest testPutShowsNewText).
+assert.match(conv, /private func put\(_ t: String, focus: Bool = false\) \{\s*let keep = focused \|\| focus\s*text = t; field \+= 1\s*if keep \{ focusedField = field \}/);
+assert.match(conv, /@FocusState private var focusedField: Int\?\n\s*private var focused: Bool \{ focusedField != nil \}/);
+assert.match(conv, /TextField\([^\n]*text: \$text, axis: \.vertical\)[^\n]*\.focused\(\$focusedField, equals: field\)[^\n]*\n(?:\s*\/\/[^\n]*\n)*\s*\.id\(field\)/);
 const wand = conv.slice(conv.indexOf('@ViewBuilder private var improveButton'), conv.indexOf('/// ↶ on your own messages'));
 assert.match(wand, /put\(better\); improved = \(draft, better\)/);
 assert.match(wand, /put\(u\.before\); improved = nil/);

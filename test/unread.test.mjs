@@ -98,12 +98,14 @@ function start(home) {
     assert.equal((await h.fetchRoute(UNREAD_PATH, bad)).status, 400, JSON.stringify(bad).slice(0, 40));
   }
   assert.deepEqual(await h.unread(), ['b']);
-  // Kept across a Host restart (same dsh home). The Host saves in the background: wait until the file has the list (a
-  // fixed short wait was too short on CI's slow disk).
+  // Kept across a Host restart (same dsh home). The Host saves each change in the background, in order: wait until the
+  // file has the list (a fixed short wait was too short on CI's slow disk). The saves above wrote ["b"], ["b","d"] and
+  // ["b"] again, so a wait for ["b"] could end at the first save. The last change makes a list that no earlier save had.
+  assert.deepEqual((await h.fetchRoute(UNREAD_PATH, { add: ['e'] })).json, { on: true, unread: ['b', 'e'] });
   const saved = () => { try { return JSON.stringify(JSON.parse(readFileSync(join(h.home, 'storages', 'dsh-composer-plus', 'unread.json'), 'utf8')).ids); } catch { return ''; } };
-  for (let i = 0; i < 300 && saved() !== '["b"]'; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+  for (let i = 0; i < 300 && saved() !== '["b","e"]'; i++) await new Promise((resolve) => setTimeout(resolve, 10));
   const again = start(h.home);
-  assert.deepEqual(await again.unread(), ['b'], 'the list survives a restart');
+  assert.deepEqual(await again.unread(), ['b', 'e'], 'the list survives a restart');
   // Switching Mobile connect off clears the list; while off nothing is collected and GET says nothing.
   assert.equal((await again.fetchRoute(MOBILE_PATH, { on: false })).status, 200);
   assert.deepEqual(await again.unread(), []);

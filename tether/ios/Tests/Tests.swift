@@ -1058,6 +1058,21 @@ final class CoreTests: XCTestCase {
         let named = Client.pushBody(on: true, token: "ab", sandbox: true, damonOnly: false, mac: "ev", hours: false, from: 0, to: 0, tz: "UTC")
         XCTAssertEqual(named["damonOnly"] as? Bool, false); XCTAssertEqual(named["mac"] as? String, "ev")
         XCTAssertEqual(on["damonOnly"] as? Bool, true, "on by default"); XCTAssertNil(on["mac"], "no name of yours: the Mac's own name")
+        // Reminders (on by default) goes to the Mac (2026-12-15).
+        XCTAssertEqual(on["reminders"] as? Bool, true, "Reminders: on by default")
+        XCTAssertEqual(Client.pushBody(on: true, token: "ab", sandbox: true, reminders: false, hours: false, from: 0, to: 0, tz: "UTC")["reminders"] as? Bool, false)
+    }
+
+    /// Reminders: on by default for each Mac, kept per Mac.
+    @MainActor func testNotifyReminders() async {
+        let c = Client(), undo = twoMacs(c)
+        defer { undo() }
+        XCTAssertTrue(c.notifyReminders, "on by default")
+        c.notifyReminders = false
+        c.switchMac("b2")
+        XCTAssertTrue(c.notifyReminders, "B: on by default")
+        c.switchMac("a1")
+        XCTAssertFalse(c.notifyReminders, "A keeps its own value")
     }
 
     /// Notifications only from Damon: on by default for each Mac, kept per Mac; it lets through Damon's chat and its
@@ -1931,6 +1946,93 @@ final class AgentboxIdeasTests: XCTestCase {
         try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
         let name = ProcessInfo.processInfo.environment["SHOT_NAME"] ?? "tether-damon.png"
         try XCTUnwrap(img.pngData()).write(to: URL(fileURLWithPath: dir).appendingPathComponent(name))
+    }
+
+    /// 2026-12-15: iOS killed Tether (0x8BADF00D, main thread in `scrollTo` from the transcript's onScrollGeometryChange)
+    /// after a tap on a step row of a long running chat. Here: a long chat with large tool outputs and a running turn, and
+    /// rows that grow with an animation while the chat follows its end. The old code hung here as on the iPhone (the main
+    /// thread in the same scrollTo for 10 s); the main thread must come back, and the chat must still rest at its end.
+    /// With SHOT_DIR set (TEST_RUNNER_SHOT_DIR, TEST_RUNNER_SHOT_NAME), it writes the screen as a PNG.
+    @MainActor func testFollowingChatStaysResponsive() throws {
+        let c = Client()
+        c.sessions = [Sess(["sessionId": "work", "projections": ["values": ["title": "Work"]]])!]
+        c.state = .connected; c.current = "work"; c.path = ["work"]
+        let big = String(repeating: "line of output 0123456789\n", count: 40)
+        let call = { (s: Int) -> [J] in
+            [["type": "tool/call", "seq": s, "data": ["callId": "c\(s)", "name": "bash", "arguments": ["command": "npm test -- part \(s)"]]],
+             ["type": "tool/result", "seq": s + 1, "data": ["message": ["toolCallId": "c\(s)", "content": [["type": "text", "text": big]]]]]]
+        }
+        let say = { (s: Int, text: String) -> J in ["type": "assistant/message", "seq": s, "data": ["message": ["content": [["type": "text", "text": text]]]]] }
+        let words = String(repeating: "Some words of the answer. ", count: 30)
+        // Turns with no end: none folds, so the lazy list holds every row (user, step group, answer).
+        var events: [J] = []
+        for t in 0..<150 {
+            let s = 1000 * t
+            events += turn(s, "Question \(t)", nil, end: nil)
+            events.append(["type": "assistant/message", "seq": s + 2, "data": ["message": ["content": [["type": "reasoning", "text": String(repeating: "Thinking about it. ", count: 80)]]]]])
+            for k in 0..<6 { events += call(s + 10 + k * 2) }
+            events.append(say(s + 30, "Answer \(t).\n\n" + words))
+        }
+        events += turn(900_000, "Now fix it.", nil, end: nil)
+        events.append(["type": "assistant/message", "seq": 900_002, "data": ["message": ["content": [["type": "reasoning", "text": "Analyzing."]]]]])
+        c.replaySnapshot(events)
+        XCTAssertTrue(c.running)
+        XCTAssertGreaterThan(chatRows(c.transcript, open: [], running: true).count, 400)
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.first as? UIWindowScene)
+        let w = UIWindow(windowScene: scene)
+        defer { w.isHidden = true }
+        w.overrideUserInterfaceStyle = .light
+        w.rootViewController = UIHostingController(rootView: NavigationStack { ConversationView() }.environmentObject(c))
+        w.makeKeyAndVisible(); RunLoop.main.run(until: Date().addingTimeInterval(1.5))
+        // A hung main thread never comes back to the test: a watchdog thread ends the run after 5 s (half of iOS's limit;
+        // a Debug build on a busy Mac draws this long chat in 1-2 s per burst). It ends with the test, also mid-check.
+        let done = DispatchSemaphore(value: 0)
+        Thread.detachNewThread {
+            while done.wait(timeout: .now() + 0.5) == .timedOut {
+                let alive = DispatchSemaphore(value: 0)
+                DispatchQueue.main.async { alive.signal() }
+                if alive.wait(timeout: .now() + 5) == .timedOut {
+                    if done.wait(timeout: .now()) == .success { return }
+                    fatalError("the main thread hung for 5 s: iOS kills the app at 10 s")
+                }
+            }
+        }
+        defer { done.signal() }
+        // A tap that opens a group grows the end of the chat with an animation; a streamed reply grows it per token. Rows of
+        // very different heights keep the lazy list's estimates moving.
+        c.streamFrame(["type": "start"])
+        for i in 0..<60 {
+            withAnimation(.snappy) {
+                c.apply(say(950_000 + i, i % 3 == 0 ? String(repeating: "A long part of the reply. ", count: 120) : "Short."))
+                c.streamFrame(["type": "chunk", "chunk": ["type": "text-delta", "text": String(repeating: "More text. ", count: 15)]])
+            }
+            RunLoop.main.run(until: Date().addingTimeInterval(0.03))
+        }
+        RunLoop.main.run(until: Date().addingTimeInterval(1))
+        // The chat still follows: the scroll comes to rest at the end ("end" sits above the list's 12 pt bottom padding).
+        func scrollView(_ v: UIView) -> UIScrollView? {
+            if let s = v as? UIScrollView, s.contentSize.height > 10_000 { return s }
+            return v.subviews.lazy.compactMap(scrollView).first
+        }
+        let sv = try XCTUnwrap(scrollView(w))
+        var last = -1.0, still = 0
+        for _ in 0..<40 where still < 4 {
+            still = abs(sv.contentOffset.y - last) < 1 ? still + 1 : 0
+            last = sv.contentOffset.y
+            RunLoop.main.run(until: Date().addingTimeInterval(0.25))
+        }
+        XCTAssertEqual(still, 4, "the scroll came to rest")
+        XCTAssertLessThan(sv.contentSize.height + sv.adjustedContentInset.bottom - sv.bounds.height - sv.contentOffset.y, 14, "the chat sits at its end")
+        // A reply that streams on keeps the end in view (the simulator showed a gap of about 0 pt after each token).
+        for _ in 0..<5 {
+            withAnimation(.snappy) { c.streamFrame(["type": "chunk", "chunk": ["type": "text-delta", "text": String(repeating: "Token. ", count: 30)]]) }
+            RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+            XCTAssertLessThan(abs(sv.contentSize.height + sv.adjustedContentInset.bottom - sv.bounds.height - sv.contentOffset.y), 14, "a streamed reply keeps the end in view")
+        }
+        guard let dir = ProcessInfo.processInfo.environment["SHOT_DIR"], !dir.isEmpty else { return }
+        let img = UIGraphicsImageRenderer(bounds: w.bounds).image { _ in _ = w.drawHierarchy(in: w.bounds, afterScreenUpdates: true) }
+        try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        try XCTUnwrap(img.pngData()).write(to: URL(fileURLWithPath: dir).appendingPathComponent(ProcessInfo.processInfo.environment["SHOT_NAME"] ?? "tether-follow.png"))
     }
 
     /// A Damon turn whose every text is `[quiet]` shows nothing (2026-11-27): no card, no tool row, and no live text while
@@ -3103,6 +3205,21 @@ final class PushTextTests: XCTestCase {
         // A long line is cut first (the gateway's PUSH_LINE), so it costs no time (review 2026-11-24).
         let start = Date(), long = pushText(String(repeating: "[", count: 100_000), approval: approval)
         XCTAssertLessThan(Date().timeIntervalSince(start), 1); XCTAssertEqual(long.unicodeScalars.count, 2000)
+    }
+    /// A reminder delivery: the Mac's reminderDelivery on the shared table (test/fixtures/reminder-deliveries.json), and
+    /// only a scheduled prompt of the newest turn makes Damon's alert a reminder (the Mac's reminderRun).
+    func testReminderMatchesTheMac() throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../test/fixtures/reminder-deliveries.json")
+        let table = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? J)
+        let cases = try XCTUnwrap(table["cases"] as? [J])
+        XCTAssertGreaterThanOrEqual(cases.count, 10)
+        for c in cases { XCTAssertEqual(reminderDelivery(c["text"] as? String ?? ""), c["reminder"] as? Bool, c["text"] as? String ?? "") }
+        let yes = try XCTUnwrap(cases.first { $0["reminder"] as? Bool == true }?["text"] as? String)
+        let msg = { (kind: String, text: String) -> J in ["type": "user/message", "data": ["source": ["kind": kind], "content": [["type": "text", "text": text]]]] }
+        let start: J = ["type": "turn/start"], end: J = ["type": "turn/end"]
+        XCTAssertTrue(reminderTurn([start, msg("schedule", yes)]), "the turn's scheduled prompt is a reminder")
+        XCTAssertFalse(reminderTurn([start, msg("user", yes)]), "a typed text is not a delivery")
+        XCTAssertFalse(reminderTurn([start, msg("schedule", yes), end, start, msg("schedule", "[SCHEDULE REMINDER]\nreminder_prompt_json: \"Sabah özeti\"")]), "only the newest turn")
     }
     func testDamonWordsMatchTheMac() throws {
         let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../test/fixtures/quiet-replies.json")

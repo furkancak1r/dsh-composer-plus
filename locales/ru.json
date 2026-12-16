@@ -2800,6 +2800,8 @@
     "computers.back": "Вернуться к этому Mac",
     "computers.switchTo": "Перейти на {name} (правый клик — все компьютеры)",
     "computers.connecting": "Подключение к {name}…",
+    "computers.notOpened": "{name} не открылся.",
+    "computers.notOpenedHint": "Его страница не загрузилась или ничего не показывает. Возможно, dsh там закрыт, ещё запускается или другой версии. Вернитесь к этому Mac или повторите попытку.",
     "computers.relay.unreachable": "Этот компьютер не отвечает через Tailscale.",
     "computers.relay.unreachableHint": "Убедитесь, что он не в режиме сна и Tailscale включён.",
     "computers.relay.retry": "Повторить",

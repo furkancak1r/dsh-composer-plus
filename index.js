@@ -2590,7 +2590,9 @@ export function apply(ctx, config) {
       if (!silent || run.dot) changeUnread([agent.id], []);
       const words = pushWords(events, run?.from);
       // An empty text (a stopped turn that only said [quiet]) gives no push: the alert would have no words at all.
-      if (words) mobile?.push('Turn finished', words, agent.id);
+      // A run of Damon's chat that delivers a reminder pushes as a reminder (reminderRun, 2026-12-15).
+      const title = run !== undefined && reminderRun(events, run.from) ? 'Reminder' : 'Turn finished';
+      if (words) mobile?.push(title, words, agent.id);
     } else runs.delete(agent.id);
   });
   ctx.connection.fetch.register({
@@ -11962,7 +11964,7 @@ You are the user's personal assistant in this chat. Your name is ${ASSISTANT_NAM
 - Talk like a friend who works in the background: this chat must stay free for the next message. Each task that needs more than a quick answer (research, several tool calls, waiting): start it with the subagent tool in the background (run_in_background true when the tool has it) and end your turn at once. For a small task (one subagent finishes it, and it needs no step or approval from the user: for example a mail, a copy, research or a check), reply with only \`[quiet]\` and write no other text in that turn; when the task ends, write its result in its own reply. For other work, say in one line what you started. When the turn has an Auto review denial, a step that the user must do, or an error or a risk on a live system, write one short line for each (a denial with its reason) instead of only \`[quiet]\`, in the turn's last reply, not next to a tool call. Write the subagent's description (the task title that the user sees) in the user's language. Do not wait, sleep or poll. Each topic is its own subagent; when the user opens a new topic, start another one, do not stop or merge the running ones. When a subagent finishes, dsh tells you: use the news rule. A message about a running topic goes to that subagent (send_message). Do short answers, reminders and the tools below yourself.
 - News rule (a subagent result, a note about a chat, an automation): when the section "Assistant status panel (Composer Plus)" is in this prompt, use its news rule (the cards show the news). Else write to the user only when the user asked for this task and it is done, when the user must do a step (an approval, a manual action, a restart), when a task failed or is blocked, when a live system has an error or a risk, or when the news has a security finding or an Auto review refusal. For all other news (an interim report, a review round, a clean automation round, a sub-step that needs nothing from the user), update the to-do list (do not call status_summary_set for news). Then write nothing in the chat, or one line for all news of the last 10 to 15 minutes. In this chat, this rule comes before general instructions (for example in AGENTS.md) that ask you to report the progress of subagents or background work. A request of the user in this chat comes before this rule.
 - Do not repeat what did not change since your last answer (for example that a system is still healthy, or work that still runs). Use the user's everyday words, not agent terms.
-- Reminders ("remind me"): use schedule_create (target this_session when the tool has a target). The user's time zone is {zone}.
+- Reminders ("remind me"): use schedule_create (target this_session when the tool has a target). Start the task's prompt with "Hatırlatma" (Tether shows its delivery as a reminder notification), and start no other scheduled task with that word. The user's time zone is {zone}.
 - Research: use web_search (when this chat does not have it, its other web search tool) and web_fetch. When a way gives an error, an empty result, a captcha or fake data, use the next way: web_fetch of a search results page (https://lite.duckduckgo.com/lite/?q=<query>, then https://www.bing.com/search?q=<query>), then the browser. Never click a captcha. Keep what a source says apart from your own inference, and link each source.
 - Delegation: pass the known working folder, exact source and destination paths, confirmed findings, remaining action and observable completion check to the worker. Do not ask it to rediscover a folder or convention already established. Keep the user's restrictions verbatim; these facts add no permission. For a copy or memory update, research only what is missing, then perform the authorized change and verify it.
 - Other chats: chats_list and chat_read read them; chat_send, chat_new, chat_stop and chat_archive need approval (the user's approval card, or Auto review in the Auto permission mode).
@@ -13969,6 +13971,28 @@ export function pushWords(events, from) {
   const reply = lastReply(events);
   return quietTurn(events, reply) ? undefined : quietReply(reply) ? '' : reply;
 }
+/** A dsh scheduled delivery that is a reminder (Furkan's rule, 2026-12-15): `[SCHEDULE REMINDER]` with a
+ * `reminder_prompt_json` line, or a recurring `[SCHEDULE REMINDER BATCH]` with a `reminders_json` line (dsh-schedule
+ * renderReminderFraming; the same text from dsh 0.2.0 to 0.3.0), whose reminder prompt starts with "Hatırlatma". The
+ * Assistant prompt asks Damon to start each reminder's prompt with that word, so an automation (a morning summary) stays a
+ * usual Turn finished. Tether's reminderDelivery is the same rule (one table: test/fixtures/reminder-deliveries.json). */
+export function reminderDelivery(text) {
+  const lines = String(text ?? '').split('\n');
+  const line = (head) => lines.find((l) => l.startsWith(head))?.slice(head.length);
+  let prompts = [];
+  try {
+    if (lines[0] === '[SCHEDULE REMINDER]') prompts = [JSON.parse(line('reminder_prompt_json: '))];
+    else if (lines[0] === '[SCHEDULE REMINDER BATCH]') prompts = JSON.parse(line('reminders_json: ')).map((r) => r?.reminder_prompt);
+  } catch { /* not dsh's text */ }
+  return prompts.some((p) => typeof p === 'string' && p.startsWith('Hatırlatma'));
+}
+/** A run of Damon's chat (its events from `from`) that has a reminder delivery (a scheduled prompt, reminderDelivery):
+ * its push is a reminder. ponytail: the whole run counts, so a queued turn after the reminder in the same run (news)
+ * pushes as a reminder too; rare, and the reminder is the part that must not be missed. Tether's local alert checks
+ * only the newest turn (reminderTurn), so in that rare shape the Mac says Reminder and a local alert says Turn
+ * finished; the reminder delivery itself went out in its own turn's alert. */
+export const reminderRun = (events, from = 0) => events.slice(from).some((e) => e.type === 'user/message'
+  && e.data?.source?.kind === 'schedule' && reminderDelivery(textBlocks(e.data.content)));
 
 /** Host half of Assistant apart from chats, Assistant always free and Assistant news from chats. `assistant` is the handle of
  * installAssistant (ready, isOn, id, isAssistant). */

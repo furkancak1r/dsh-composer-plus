@@ -2800,6 +2800,8 @@
     "computers.back": "Revenir à ce Mac",
     "computers.switchTo": "Passer à {name} (clic droit pour voir tous les ordinateurs)",
     "computers.connecting": "Connexion à {name}…",
+    "computers.notOpened": "{name} ne s’est pas ouvert.",
+    "computers.notOpenedHint": "Sa page ne s’est pas chargée ou n’affiche rien. dsh y est peut-être fermé, encore en cours de démarrage ou dans une autre version. Revenez à ce Mac ou réessayez.",
     "computers.relay.unreachable": "Cet ordinateur ne répond pas via Tailscale.",
     "computers.relay.unreachableHint": "Vérifiez qu’il n’est pas en veille et que Tailscale est activé.",
     "computers.relay.retry": "Réessayer",
