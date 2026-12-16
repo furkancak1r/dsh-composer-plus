@@ -521,6 +521,24 @@ func toolSummary(_ name: String, _ args: Any?) -> String {
     return "\(name) \(main.map { String($0.prefix(300)) } ?? compactJSON(args))".trimmingCharacters(in: .whitespaces)
 }
 
+/// The command a command tool runs, from its compact-JSON args (the `Kabuk` section of the command card); nil when
+/// the args hold no `command`/`cmd` string, so the card falls back to the raw args text.
+func commandText(_ args: String?) -> String? {
+    guard let args, let d = args.data(using: .utf8), let v = try? JSONSerialization.jsonObject(with: d) as? J else { return nil }
+    for k in ["command", "cmd"] { if let s = v[k] as? String, !s.isEmpty { return s } }
+    return nil
+}
+/// Long output folds in the command card: at most this many lines show until expanded.
+let commandOutputFoldLines = 12
+/// The output text with at most `maxLines` lines shown; `foldable` says the output is longer than the fold limit
+/// (the expand/collapse button shows then, in both states).
+func foldedOutput(_ o: String, maxLines: Int = commandOutputFoldLines) -> (text: String, foldable: Bool) {
+    let lines = o.split(separator: "\n", omittingEmptySubsequences: false)
+    let foldable = lines.count > commandOutputFoldLines
+    guard lines.count > maxLines else { return (o, foldable) }
+    return (lines.prefix(maxLines).joined(separator: "\n"), foldable)
+}
+
 // MARK: - Models
 
 /// One paired Mac. `mac` is the name the Mac reports; `label` is the user's own name for it (wins when set).

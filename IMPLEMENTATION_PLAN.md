@@ -1,3 +1,40 @@
+# Tether command card (branch feat/tether-command-card, base local main 3fb2946d, 2026-12-16)
+
+Furkan's approval (exact text, Assistant chat 2026-12-16, token 2026-12-16-hiz-1) covers this branch: tests, separate review, local commit only; no merge, no push, no deploy. Scope: `tether/ios` and `tether/FEATURES.md` only. Do not touch `.sakana/`.
+
+## Objective and acceptance (Furkan's example image, 2026-12-16)
+- Folded tool rows: terminal icon, title, chevron down (today: status icon may be spinner/check/cross; fold header lives in `StepsView`).
+- Open step: one dark rounded card with a thin line on its left (today: args plain text + output in a light tertiary box).
+- `Kabuk` header with a copy button; the command in monospace prefixed with `$ `.
+- Divider, then `Çıktı` with expand and copy buttons; the output in monospace.
+- `Çalıştırılıyor` at the bottom right while the command runs.
+- Deeper: long output folds (tap to expand), dark and light mode, Dynamic Type, VoiceOver labels on the copy buttons.
+
+## Cause (evidence)
+- `Line` (.tool) holds `args` (compact JSON, 4000 chars) and `output`; the row shows `toolSummary` text.
+- `LineView` case `.tool` (UI.swift ~1964): open shows args as plain caption text and output in a tertiary-system box with a copy button; no `Kabuk`/`Çıktı` headers, no divider, no running label.
+- `StepsView` already draws the left thin line for the open step group; the open tool card needs its own.
+- Strings: `Output` (tr `Çıktı`) and `Copy output` exist; `Shell`, `Copy command`, `Expand output`, `Collapse output`, `Running…` do not (checked 2026-12-16). `Running` (tr `Çalışıyor`) exists.
+- Plain tools (`read`, `grep`, ...): keep the current light open layout; the card is for command tools (`stepKind == "commands"`).
+
+## Fix
+- In `LineView` `.tool`: if the tool is a command tool, an open row draws the card; a folded row draws the terminal icon + title + chevron for every tool.
+- Pure helpers in Core.swift (unit tested): `commandCard(args:)` extracts the command text from the args JSON (keys `command`/`cmd`), `outputLines(_:)`, `outputFolded(_:maxLines:)` decides folding, `shellTitle`/`runningTitle` come from the string table.
+- Card: `Kabuk` + copy (copies the command), `$ ` + command (monospace, wraps), divider, `Çıktı` + expand (when folded) + copy (copies the output), output monospace (first N lines when folded, with a "Show all" affordance via the expand button), `Çalıştırılıyor` bottom right while `line.output == nil` and the turn runs. Background: `Color(.secondarySystemFill)` so it reads dark in dark mode and light gray in light mode; rounded 14; left line drawn with an overlay rectangle inside the card (like StepsView).
+- New strings in Localizable.xcstrings: `Shell` (tr `Kabuk`), `Copy command` (tr `Komutu kopyala`), `Expand output` (tr `Çıktıyı genişlet`), `Collapse output` (tr `Çıktıyı daralt`), `Running…` (tr `Çalıştırılıyor`).
+- `tether/FEATURES.md`: no FEATURES id changes (no new Composer Plus feature); the command card is a Tether rendering change. Check whether a row mentions it; if none does, add nothing and say so in the report.
+
+## Checks
+- New XCTest cases for the pure helpers; full iOS test run on iPhone 17 Pro iOS 26.5 (UDID A5766181-4A27-457E-81C2-DFDE4A0F018F; busy device: rerun later).
+- `npm test` in the repo root (tether strings test covers the new keys).
+- Screenshot test (`SHOT_DIR`) rendering folded row, open card, running card in Turkish; files into `~/Library/Caches/tether-komut-karti/` after the commit. Auto review refusal here: report, do not retry another way.
+
+## Last checkpoint
+- 2026-12-16: example image read; current views read (LineView .tool, StepsView, Line, stepKind, toolSummary); string keys checked. No code change yet.
+- 2026-12-16 (later): card implemented; `npm test` 195/195 (one earlier run 193/195, `unread.test.mjs` flaky, green alone and on rerun); full iOS suite passed; new `testCommandCardData` passed. Review round 1 (review-guard-2 subagent; the first subagent died on a provider 401): P1 1, P2 3, P3 3. Fixed: P1 (expand/collapse button stays via `foldable`), P2 test renders (startsOpen + window render + transcript), P3 empty card guard, P3 44pt buttons. P3 truncated-args fallback documented in code; P2 scheme env change is unstaged and waits for Furkan's approval to remove (Auto review refused the removal twice). Screenshot test still cannot read SHOT_DIR in this harness (TEST_RUNNER_SHOT_DIR and the scheme env var did not reach the test process); the render path now mirrors the working summary-cards test. Open: rerun full suites after the fixes, commit (explicit list, without the scheme file), try the screenshots again; if SHOT_DIR still does not arrive, report that honestly.
+
+---
+
 # Remote computers: a black window without a way back (branch fix/remote-mac-switch-black-screen, base main 9c8830f6, 2026-12-15)
 
 Task (Damon, from Furkan's report on 2026-12-15): Furkan picked his home Mac in the Remote computers picker. The DSH window went fully black, nothing loaded, and he found no way back, so he restarted DSH. Standing approval: branch, tests, separate review-guard, branch push after a clean review, merge into main, main push. The fix adds UI text: commit on the branch and stop before the merge (report the new sentences in Turkish). Live copy, release, npm and a DSH restart need separate approvals.
