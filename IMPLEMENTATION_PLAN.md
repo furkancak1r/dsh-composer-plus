@@ -124,6 +124,22 @@ Open steps: client red tests (panel, store, `test/decision-dialog.test.mjs`), cl
 - Kept temporary folder: `~/Library/Caches/fix-status-suggestions-window/tmp/` (dsh-spill-*, node-addon-*, made by the test runs); it waits for the owner's removal approval. The screenshots stay for Furkan.
 - Open steps (review is done: round 4 had no P0-P2), only after Damon relays Furkan's go on the screenshots: branch push (no force), `gh run watch`, merge into main `--no-ff`, `npm test`, main push, main CI per job. The temporary folders of `~/Library/Caches/cp-oneri-gec/tmp/` still wait for the owner's removal approval.
 
+2026-12-16, merge phase (Furkan's approval, exact text, typed in the Assistant chat on 2026-12-16, onay-jetonu 2026-12-16-oneri-cihat-1, not live): "Onaylıyorum (canlı değil): Composer Plus Öneriler penceresi görüntüleri uygun; main dala elle birleştirilsin, testler, dal push ve CI, main'e alınsın ve push edilsin; ...". Only the Composer Plus part belongs to this branch (the Promes part is another chat's work). No live copy, no DSH restart, no Tether code.
+- 12fd63ad: local main a8189831 merged into the branch. Only conflict: this plan (both sides kept by hand, a `---` line between them). `npm test` 196/196.
+- Review-guard round 5 (subagent review-sg-5, damon-reviewer role, default model, on `git diff main...12fd63ad`, also the round-4 fixes of 6e0d1ffe): P0 0, P1 0, P2 0, P3 1, P4 3. It confirmed that 12fd63ad kept both sides (`git merge-tree` of the two parents differs from 12fd63ad only in the 3 conflict-marker lines of this plan). No new round (no P0-P2). Fixed in a650238f:
+  - P3: the `agent/status` loop and the `subagent-settled` pre-step set `alive` also for a stopped request past `SUGGEST_ASK_MS`, so a late resume of the old notes child opened a new 15-minute stop window. Fix: `alive` changes only when the request is not stopped or still `stopping`. Test (red first): a resume after the limit keeps running, and a new labeled child after it keeps running.
+  - P4: the resume check knows only the last labeled child (`sg.child`). Accepted with a `ponytail:` comment (limit and upgrade path) at the check.
+  - P4: `tether/FEATURES.md` said "no 15-minute limit". Now: the browser has no own timer; the Host ends the request 15 minutes after the request or after the notes subagent last ran.
+  - P4: client `away()` did not mark a `stopping` request. Fix: `stopping` is in the list. Test (red first): the user leaves the chat while the stop POST runs, `{stopped: false}` keeps the away mark.
+- Local main moved again: a8189831 → 35a1eb3e (another chat merged origin/main with the IntentEngine commits; local main = origin/main). 6e9b8f14: 35a1eb3e merged into the branch. Only conflict: the `LANGUAGE_PACKS` line of the GENERATED LANGUAGES block in `client.js`, regenerated with `npm run build:locales`. Check: `git diff --numstat main -- client.js` (78/40) equals the branch side `a8189831..a650238f` (78/40), and `git diff --numstat HEAD -- client.js` before the commit (153/1) equals main's side `a8189831..35a1eb3e` (153/1).
+- Last passing commands on 6e9b8f14: `npm test` 197/197 (main added the IntentEngine test); `node scripts/build-locales.mjs --check`; `node scripts/build-docs.mjs --check`; `git diff --cached --check`. Browser tests did not run again after the round-5 fixes (the fixes change one Host condition and one client list; both have unit tests).
+- Next (this record is the last branch commit): `git push origin fix/status-suggestions-window`, `gh run watch` (jobs `test`, `browser`), `git fetch origin`, `git merge-base --is-ancestor origin/main main`, then in the main folder `git merge --no-ff fix/status-suggestions-window`, `npm test`, `git push origin main`, main CI per job.
+
+### Not verified
+
+- The round-5 P3 path in a real dsh: that dsh sends `agent/status` running for a child that Damon resumes with `send_message` long after a stop. Only the unit test with a fake agent shows it.
+- Tether: no gap for this branch. The phone reads GET only and ignores `suggestStopped` (the reviewer read the gateway `PLUS` list and the Tether row; no device test).
+
 ---
 
 # Removal guard: a PWD assignment needs approval (branch fix/removal-guard-pwd-approval, base main 9416c4b7, 2026-12-11)
