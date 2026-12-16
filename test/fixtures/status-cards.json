@@ -185,7 +185,9 @@
        "since": 1794990600000,
        "overdue": false,
        "fresh": false
-      },
+      }
+     ],
+     "suruyor": [
       {
        "key": "t4",
        "title": "Hotels",
@@ -194,9 +196,7 @@
        "since": 1794992820000,
        "overdue": false,
        "fresh": false
-      }
-     ],
-     "suruyor": [
+      },
       {
        "key": "t1",
        "title": "Rome flights",
@@ -244,8 +244,8 @@
     "counts": {
      "onay": 1,
      "sorun": 2,
-     "senden": 3,
-     "suruyor": 2,
+     "senden": 2,
+     "suruyor": 3,
      "bitti": 2,
      "fresh": 1
     }
@@ -690,6 +690,205 @@
     "counts": {
      "onay": 0,
      "sorun": 1,
+     "senden": 0,
+     "suruyor": 1,
+     "bitti": 0,
+     "fresh": 0
+    }
+   }
+  },
+  {
+   "name": "a task that waits for you is a Sürüyor card (Damon relays its approvals and questions): alone, with a Senden: item, with an agent item that waits, with your note",
+   "now": 1794993000000,
+   "data": {
+    "items": [
+     {
+      "id": "f0000001",
+      "text": "Senden: Kargo modülü dalı",
+      "owner": "user",
+      "created": 1794990000000
+     },
+     {
+      "id": "f0000002",
+      "text": "Stok raporu",
+      "owner": "agent",
+      "created": 1794990600000,
+      "waiting": {
+       "reason": "needs your choice",
+       "since": 1794991200000
+      }
+     },
+     {
+      "id": "f0000003",
+      "text": "Fatura şablonu",
+      "owner": "user",
+      "created": 1794991800000
+     }
+    ],
+    "tasks": [
+     {
+      "id": "t1",
+      "title": "Gece yedeklemesi",
+      "state": "waiting",
+      "started": 1794992400000
+     },
+     {
+      "id": "t2",
+      "title": "kargo modülü dalı",
+      "state": "waiting",
+      "started": 1794992100000
+     },
+     {
+      "id": "t3",
+      "title": "STOK RAPORU",
+      "state": "waiting",
+      "started": 1794992160000
+     },
+     {
+      "id": "t4",
+      "title": "Fatura şablonu",
+      "state": "waiting",
+      "started": 1794992220000
+     }
+    ]
+   },
+   "opts": {},
+   "want": {
+    "approval": null,
+    "groups": {
+     "sorun": [],
+     "senden": [
+      {
+       "key": "f0000002",
+       "title": "Stok raporu",
+       "item": "f0000002",
+       "task": "t3",
+       "since": 1794991200000,
+       "overdue": false,
+       "fresh": false
+      },
+      {
+       "key": "f0000001",
+       "title": "Kargo modülü dalı",
+       "item": "f0000001",
+       "task": "t2",
+       "since": 1794992100000,
+       "overdue": false,
+       "fresh": false
+      }
+     ],
+     "suruyor": [
+      {
+       "key": "t1",
+       "title": "Gece yedeklemesi",
+       "item": null,
+       "task": "t1",
+       "since": 1794992400000,
+       "overdue": false,
+       "fresh": false
+      },
+      {
+       "key": "f0000003",
+       "title": "Fatura şablonu",
+       "item": "f0000003",
+       "task": "t4",
+       "since": 1794992220000,
+       "overdue": false,
+       "fresh": false
+      }
+     ],
+     "bitti": []
+    },
+    "notes": [],
+    "counts": {
+     "onay": 0,
+     "sorun": 0,
+     "senden": 2,
+     "suruyor": 2,
+     "bitti": 0,
+     "fresh": 0
+    }
+   }
+  },
+  {
+   "name": "only waiting tasks: Senden is empty and counts 0",
+   "now": 1794993000000,
+   "data": {
+    "tasks": [
+     {
+      "id": "t1",
+      "title": "Kargo modülü dalı",
+      "state": "waiting",
+      "started": 1794992760000
+     }
+    ]
+   },
+   "opts": {},
+   "want": {
+    "approval": null,
+    "groups": {
+     "sorun": [],
+     "senden": [],
+     "suruyor": [
+      {
+       "key": "t1",
+       "title": "Kargo modülü dalı",
+       "item": null,
+       "task": "t1",
+       "since": 1794992760000,
+       "overdue": false,
+       "fresh": false
+      }
+     ],
+     "bitti": []
+    },
+    "notes": [],
+    "counts": {
+     "onay": 0,
+     "sorun": 0,
+     "senden": 0,
+     "suruyor": 1,
+     "bitti": 0,
+     "fresh": 0
+    }
+   }
+  },
+  {
+   "name": "the same task runs again after its wait: the same Sürüyor card (same key and time)",
+   "now": 1794993000000,
+   "data": {
+    "tasks": [
+     {
+      "id": "t1",
+      "title": "Kargo modülü dalı",
+      "state": "running",
+      "started": 1794992760000
+     }
+    ]
+   },
+   "opts": {},
+   "want": {
+    "approval": null,
+    "groups": {
+     "sorun": [],
+     "senden": [],
+     "suruyor": [
+      {
+       "key": "t1",
+       "title": "Kargo modülü dalı",
+       "item": null,
+       "task": "t1",
+       "since": 1794992760000,
+       "overdue": false,
+       "fresh": false
+      }
+     ],
+     "bitti": []
+    },
+    "notes": [],
+    "counts": {
+     "onay": 0,
+     "sorun": 0,
      "senden": 0,
      "suruyor": 1,
      "bitti": 0,

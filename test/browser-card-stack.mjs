@@ -174,6 +174,36 @@ try {
       const decide = stack.locator('button.cp-dc-open');
       assert.equal(await decide.getAttribute('aria-label'), 'Kararlar: 0 karar ve 2 not bekliyor. Karar kartlarını aç', 'the Kararlar button counts your notes');
       note('1: the stack at the right of the chat (the default), the count bar, the order (Bugün bitti folded, the Kararlar button last)');
+      // 1c. A task that waits for you (Furkan, 2026-12-15: Damon relays its approvals and questions) is no Senden card and
+      // is not in "N senden": a Sürüyor card with "Sizi bekliyor". Its own context (no state shared with this page) adds two
+      // made-up waiting tasks (a branch chat, a subagent) to the Host's answer. SENDEN_SHOTS=<folder> writes the panel.
+      const waitContext = await browser.newContext({ locale: 'tr-TR', timezoneId: 'Europe/Istanbul', viewport: { width: 1360, height: 1300 }, colorScheme: 'light', serviceWorkers: 'block' });
+      try {
+        await waitContext.addInitScript(() => { localStorage.setItem('dsh-composer-plus.features', '{"autoUpdate":false,"worktreeChats":false,"nextPrediction":false}'); localStorage.setItem('dsh-composer-plus.assistant-chat-shown', '1'); });
+        const waiting = [{ id: 'wait-a', title: 'Kargo modülü dalı', state: 'waiting', started: Date.now() - 240000, chat: true }, { id: 'wait-b', title: 'Gece yedekleme otomasyonu', state: 'waiting', started: Date.now() - 90000 }];
+        await waitContext.route((u) => u.pathname === '/api/composer-plus.assistant-todos' && !u.searchParams.has('project'), async (route) => {
+          if (route.request().method() !== 'GET') { await route.fallback(); return; }
+          const response = await route.fetch(); const json = await response.json();
+          await route.fulfill({ response, json: Array.isArray(json.tasks) ? { ...json, tasks: [...waiting, ...json.tasks] } : json });
+        });
+        const wp = await waitContext.newPage(); wp.on('pageerror', (e) => errors.push(String(e)));
+        await wp.goto(demo.url);
+        for (const name of [/^(Continue|Devam)$/, /^(Configure later|Daha sonra yapılandır)$/]) {
+          const b = wp.getByRole('button', { name });
+          if (await b.waitFor({ timeout: 2000 }).then(() => true, () => false)) { await b.click(); await b.waitFor({ state: 'hidden' }).catch(() => {}); }
+        }
+        await wp.keyboard.press('Escape'); await wp.locator('button[aria-label="Damon"]').click();
+        const ws = wp.locator('[data-composer-plus-todos]');
+        await ws.locator('[data-key="wait-b"]').waitFor({ state: 'attached', timeout: 30000 });
+        for (const g of ['senden', 'suruyor']) { const head = ws.locator(`button.cp-td-group[data-group="${g}"]`); if (await head.getAttribute('aria-expanded') === 'false') await head.click(); }
+        await wp.mouse.move(5, 5); await pause(800);
+        if (process.env.SENDEN_SHOTS) { const path = join(process.env.SENDEN_SHOTS, `${version}-panel.png`); await ws.screenshot({ path }); note(`SENDEN_SHOTS: ${path}`); }
+        assert.deepEqual(await ws.evaluate((el) => ['wait-a', 'wait-b'].map((k) => el.querySelector(`[data-key="${k}"]`)?.dataset.card ?? null)), ['suruyor', 'suruyor'], 'a waiting task: a Sürüyor card, no Senden card');
+        for (const k of ['wait-a', 'wait-b']) assert.match(await ws.locator(`[data-key="${k}"]`).innerText(), /Sizi bekliyor/, `${k}: the wait mark`);
+        const waitWant = background ? '1 onay · 1 sorun · 2 senden · 4 sürüyor · sırada 1 · 2 bitti' : '1 onay · 1 sorun · 2 senden · 2 sürüyor · sırada 1 · 4 bitti';
+        await until(async () => (await ws.locator('[data-composer-plus-counts]').innerText()).trim() === waitWant, `the count bar with two waiting tasks (${await ws.locator('[data-composer-plus-counts]').innerText()})`, 10000);
+        note('1c: two waiting tasks (made up): Sürüyor cards with "Sizi bekliyor", not in Senden or its count');
+      } finally { await waitContext.close().catch(() => {}); }
       // 1b. dsh 0.2.3+'s Session panel while the reply cards cover the chat (Furkan, 2026-12-14: "düzelt"; its header toggle
       // shows "Alt ajanlar" while subagents run). Before the fix the cards' rule hid the panel with dsh's whole aside layer:
       // a click set aria-expanded but showed nothing. One click opens it (visible, a box, in view, takes clicks) and it stays
