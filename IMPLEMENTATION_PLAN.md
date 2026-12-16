@@ -50,6 +50,10 @@ Furkan's approval (exact text, Assistant chat 2026-12-16, token 2026-12-16-hiz-1
   - `tether/FEATURES.md`: no row changes (no new `FEATURES` id; a Tether rendering change only).
   - Not verified: Dynamic Type at accessibility sizes and VoiceOver on a running app (only static labels and the render test); the look on a real iPhone (no install, by the task limits).
   - Open (after Damon relays Furkan's go): branch push (no force), `gh run watch`, main merge (`--no-ff`), `npm test` on main, `git push origin main`, main CI per job. If main moves before the merge: repeat the merge, the tests and the branch push.
+- 2026-12-16, merge phase (Furkan's approval, exact text, typed in the Assistant chat on 2026-12-16, onay-jetonu 2026-12-16-tether-kart-1, not live): "Onaylıyorum (canlı değil): Tether komut kartı ekran görüntüleri tamam; main ilerlediyse yeniden dala alınsın, çakışmalar elle çözülsün, testler, dal push, CI, main'e alınsın ve push edilsin, main CI okunsun; eski Damon paneli sohbetleri, eski Tether komut kartı sohbeti ve Cloudflare Tunnel hazırlığı sohbeti arşivlensin". Damon archives the chats himself (not this chat). No live copy of Composer Plus or Tether; the branch, its worktree and the screenshot folder stay.
+  - Main before the merge: 6c8fa3d0 (local main = origin/main); unchanged since step 2, so no new merge into the branch. Branch 3 ahead, 0 behind.
+  - Tests on the branch head 0f162ae3: `npm test` 196/196 (88 s); iOS suite 146 tests, 3 skipped (SHOT_DIR screenshot tests), 0 failures.
+  - This record is the last branch commit. Next: `git push origin feat/tether-command-card`, `gh run watch` (workflow `test.yml` runs on push), then in the main checkout `git merge --no-ff feat/tether-command-card`, `npm test`, `git push origin main`, main CI per job.
 
 ---
 
