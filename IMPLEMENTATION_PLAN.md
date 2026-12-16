@@ -127,6 +127,16 @@ index.js, test/removal-guard.test.mjs, IMPLEMENTATION_PLAN.md.
   `Set-Item Env:\\pwd`, `Env:pw?`). pwsh has no `~+`; such a removal keeps its kind.
 
 ## Last checkpoint
+- 2026-12-16 (finish phase): local main 6c8fa3d0 merged into the branch in 0887f32d; the only conflict was this plan
+  (solved by hand: all of main's text kept, this section added; `git diff main -- IMPLEMENTATION_PLAN.md` has no removed
+  line). index.js and test/removal-guard.test.mjs merged without a conflict. feat/approval-guard-rules was not in main
+  then (`git merge-base --is-ancestor` false), so it is not in this merge.
+- Last passing test command: `npm test` on 0887f32d plus the work-method section: `test:all: 196/196 passed in 71s`,
+  `removal-guard checks passed`.
+- Open steps: review round 5 (separate review-guard subagent on `git diff main...HEAD`) did not start: Auto review
+  refused the subagent call, so it waits for Furkan's approval of that review. Then: repeat rounds until one has no
+  P1/P2, fix its P3/P4, `npm test`, `git push origin fix/removal-guard-pwd-approval`, `gh run watch`, main merge (step 8
+  of the task; first merge main again when it moved), `npm test` three times on main, push main, `gh run watch` on main.
 - 2026-12-11, last checkpoint of this branch: code, tests and review are done (phases 1-5). The main merge (now
   phase 9) was the open step, because the main checkout had uncommitted changes of another work. That work committed
   them in
