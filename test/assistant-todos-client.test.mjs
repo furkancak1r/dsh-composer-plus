@@ -890,9 +890,10 @@ const groupBtn = (tr, g) => find(tr, (n) => n.t === 'button' && n.p['data-group'
   items = saved; tasks = savedTasks; await panelProps.store.load('s-assistant'); rt.clear(); tree = panel();
 }
 
-// Tasks: a running task is a Sürüyor card (İzle opens its chat), a waiting one a Senden card, a failed one a Sorun card
-// (× hides it), an ended one a Bugün bitti card in a folded group ("▸ Bugün bitti 2 · 1 yeni"); Gördüm hides it in this
-// browser (a new end of the same task shows it again). Folding the group marks its cards seen (no "new").
+// Tasks: a running task is a Sürüyor card (İzle opens its chat), a waiting one too (Furkan, 2026-12-15: Damon relays its
+// approval or question, so it is no Senden card; its line says "Sizi bekliyor"), a failed one a Sorun card (× hides it),
+// an ended one a Bugün bitti card in a folded group ("▸ Bugün bitti 2 · 1 yeni"); Gördüm hides it in this browser (a new
+// end of the same task shows it again). Folding the group marks its cards seen (no "new").
 {
   const saved = tasks;
   tasks = [{ id: 'c-run', title: 'Research Rome', state: 'running', started: NOW - 125000 }, { id: 'c-ask', title: 'Deploy', state: 'waiting', started: NOW - 5000 },
@@ -903,7 +904,15 @@ const groupBtn = (tr, g) => find(tr, (n) => n.t === 'button' && n.p['data-group'
   let tr = panel(); let h = groupBtn(tr, 'bitti');
   assert.ok(h, 'a Bugün bitti header'); assert.equal(h.p['aria-expanded'], false, 'folded by default'); assert.match(text(h), /cards\.bitti\s+2\s+cards\.fresh:\{"count":2\}$/, 'its count and the new ones');
   assert.deepEqual(cardsOf(tr, 'sorun').map((n) => n.p['data-key']), ['c-fail'], 'a failed task: Sorun');
-  assert.deepEqual(cardsOf(tr, 'senden').map((n) => n.p['data-key']), ['c-ask'], 'a waiting task: Senden');
+  assert.deepEqual(cardsOf(tr, 'senden').map((n) => n.p['data-key']), [], 'a waiting task: no Senden card');
+  const ask = cardsOf(tr, 'suruyor').find((n) => n.p['data-key'] === 'c-ask');
+  assert.ok(ask, 'a waiting task: a Sürüyor card in the Çalışıyor list');
+  assert.match(text(ask), /status\.task\.waiting/, 'its line: the wait mark');
+  assert.equal(ask.p['data-running'], 'false', 'it does not run: no moving mark');
+  assert.equal(text(find(ask, (n) => n.p?.className === 'cp-cs-sym')[0]), '○', 'the neutral mark');
+  assert.match(text(groupBtn(tr, 'suruyor')), /cards\.suruyor\s+2\b/, 'the Sürüyor header counts it');
+  const bar = text(find(tr, (n) => n.p?.['data-composer-plus-counts'] === '')[0]);
+  assert.match(bar, /cards\.count\.suruyor:\{"count":2\}/, 'the count bar: in Sürüyor'); assert.doesNotMatch(bar, /cards\.count\.senden/, 'not in "N senden"');
   const run = cardsOf(tr, 'suruyor').find((n) => n.p['data-key'] === 'c-run');
   assert.equal(find(run, (n) => /cards\.watch/.test(text(n)) || /cards\.watch/.test(n.p?.['aria-label'] ?? '')).length, 0, 'no İzle button');
   assert.equal(run.p['data-opens'], 'true');

@@ -5225,14 +5225,16 @@ struct StatusCards {
 let cardGroups = ["sorun", "senden", "suruyor", "bitti"]
 /// client.js `statusCards` (test/fixtures/status-cards.json is the table of both): the Host's status answer as cards at
 /// `now`, one card per topic. An item and a task with the same text (case, accents and spaces left out, after the mark) are
-/// one card; the more urgent state wins (an error, then a wait, then the task's state). `approvals`: the count of `onay`
-/// sentences that the chat offers now; `seen`: the end keys that you hid with Seen; `newSince`: the time that you last
-/// folded the Bitti group (a later end is new); `cal`: the phone's calendar (a Bitti card goes when its day ends).
+/// one card; the more urgent state wins (an error, then an item's wait, then the task's state). A task that waits for you
+/// is a Sürüyor card, not a Senden card (Furkan, 2026-12-15: Damon relays its approval or question in the chat).
+/// `approvals`: the count of `onay` sentences that the chat offers now; `seen`: the end keys that you hid with Seen;
+/// `newSince`: the time that you last folded the Bitti group (a later end is new); `cal`: the phone's calendar (a Bitti
+/// card goes when its day ends).
 func statusCards(_ o: J, now: Date, approvals: Int = 0, seen: Set<String> = [], newSince: Date = Date(timeIntervalSince1970: 0), cal: Calendar = .current) -> StatusCards {
     let items = statusItems(o), tasks = statusTasks(o)
     let ms = { (d: Date) in (d.timeIntervalSince1970 * 1000).rounded() }
     let same = { (s: String) in statusFold(s).replacingOccurrences(of: "ı", with: "i").replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression).trimmingCharacters(in: jsTrim) }
-    let stateGroup = { (t: StatusTask) in t.state == "failed" ? "sorun" : t.state == "waiting" ? "senden" : t.state == "running" ? "suruyor" : "bitti" }
+    let stateGroup = { (t: StatusTask) in t.state == "failed" ? "sorun" : t.state == "running" || t.state == "waiting" ? "suruyor" : "bitti" }
     var out = StatusCards(); var onay: [StatusItem] = []; var used = Set<String>(); var n = 0
     let epoch = Date(timeIntervalSince1970: 0)
     func add(_ group: String, _ title: String, _ mark: String?, _ item: StatusItem?, _ task: StatusTask?) {
@@ -5265,7 +5267,7 @@ func statusCards(_ o: J, now: Date, approvals: Int = 0, seen: Set<String> = [], 
         let task = tasks.first { !used.contains($0.id) && same($0.title) == same(title) }
         if let task { used.insert(task.id) }
         let group: String? = kind == "sorun" || task?.state == "failed" ? "sorun"
-            : item.waiting != nil || kind == "senden" || task?.state == "waiting" ? "senden"
+            : item.waiting != nil || kind == "senden" ? "senden"
             : task != nil ? stateGroup(task!) : item.owner == "agent" ? "suruyor" : nil
         if let group { add(group, title, kind, item, task) } else { out.notes.append(item) }
     }
