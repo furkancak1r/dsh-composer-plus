@@ -2,6 +2,19 @@
 
 Approval: Damon task for Furkan, 2026-12-15 (Furkan: "yeni öneri getir 8 yazıyor göremiyorum ne gelmiş tıkladım tekrar başladı durduramıyorum da imdat adam akıllı güncelle şunu composer plus"). Scope: tests, a separate review-guard, then a merge into local main only. No push, no live copy (the live copy needs Furkan's "tamam" on the screenshots). No change to `docs/features.json`, a README, `llms.txt`, `docs/ROUTES.md` or Tether code.
 
+## Finish under the 7-branch approval (2026-12-16)
+
+Approval (Furkan, Assistant chat, 2026-12-16, token `2026-12-16-cp-dallar-1`, not live): "Onaylıyorum (canlı değil): Composer Plus'ta 7 yarım dal (Girdi geçmişi bakımı, README, Damon paneli üst çubuk, Tether komut kartı, proje sabitleme, PWD onay koruması, Öneriler penceresi) kendi sohbetlerinde bitirilsin: main dala alınsın, çakışmalar elle çözülsün (plan, client.js, features.json ve README dil metinleri), testler, ayrı review, ekranı değişenlerde main'den önce ekran görüntüsü bana gösterilsin; sonra dal push, CI, main'e alınsın ve push edilsin". This replaces the scope line above: docs may change now; still no live copy, release, npm publish, DSH restart, branch or worktree removal, and no Tether code (a difference goes to `tether/FEATURES.md`).
+
+Goal: the Suggestions window shows its cards, ends on a timeout and can be stopped.
+
+1. Expert extra: the branch still fits current main (merge `main` at 6c8fa3d0 or newer, conflicts resolved by hand), no dead code, and `docs/features.json` and the README texts (generated table and hand-written limits/FAQ) match the new behavior in all 13 languages.
+2. Raw sources: `git diff main...HEAD`, the conflict hunks of the merge.
+3. Tools: git, the edit tool, `npm test`, the headless browser tests (`test/browser-suggestions.mjs`, `test/browser-card-stack.mjs`), review-guard (agent preset damon-reviewer).
+4. Outside proof: tests, CI jobs, separate review rounds, before (main) and after headless screenshots in `~/Library/Caches/fix-status-suggestions-window-shots`.
+
+Order: merge main, finish open steps, tests, review rounds, screenshots, plan commit, report to Damon. Branch push, CI, merge into main and main push only after Damon relays Furkan's go.
+
 ## Objective
 
 The status panel's suggestions row and its window do what their labels say. A click on the badge "N" shows the N cards and asks for nothing. Only a clearly named control asks for new cards. A running request can be stopped in the window.
