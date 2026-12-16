@@ -37,6 +37,7 @@ Not deleted: ~/Library/Caches/docs-center-composer-plus-readme-mutant (the test 
 ## Last checkpoint
 
 - 2026-12-16: main 6c8fa3d0 merged into the branch (e268d7e8). Review round 1 clean of P0-P2, its P3/P4 fixed. `npm test` 197/197. Screenshots kept in ~/Library/Caches/docs-center-composer-plus-readme-shots/. Waiting: Furkan's go after the screenshots (the README screen changes). After the go: branch push, `gh run watch`, then the main merge steps (main must still be 6c8fa3d0, else merge main again and test again).
+- Main moved during this phase: local main is c02cbb3e (16 commits after 6c8fa3d0: Input history maintenance and Tether command card, with README limits/FAQ and `docs/features.json` changes). Next chat, first step: `git merge main` on this branch, conflicts by hand, `npm run build:readme` only if `--check` fails, `npm test`, then push.
 - Last passing test command: `npm test` (197/197).
 
 # Flaky browser test "New Damon chat" (branch fix/flaky-damon-chat-renew-test, base main 1a347ef8, 2026-12-16)
