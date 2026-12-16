@@ -187,17 +187,22 @@ try {
             execFileSync('cwebp', ['-quiet', '-q', '78', '-resize', String(Math.round(clip.width * 1.25)), '0', png, '-o', fileURLToPath(new URL('../assets/features/lightSpinners.webp', import.meta.url))]);
           }
           // The arcs of dsh's running spinners: the animation that their style gives, the count of arc animations that run
-          // (a spinner in a hidden part runs none) and the Composer Plus style elements.
+          // (a spinner in a hidden part runs none) and the Composer Plus style elements. Span spinners (no arcs): their count
+          // and whether one of their animations runs (the switch does not stop them).
           const arcs = () => p.evaluate(() => { const all = [...document.querySelectorAll('svg[data-state="ongoing"] > g > circle:last-child')];
+            const spans = [...document.querySelectorAll('span[data-state="ongoing"]')];
             return { styles: document.querySelectorAll('style[data-composer-plus-light-spinners]').length, arcs: all.map((c) => getComputedStyle(c).animationName),
-              running: all.flatMap((c) => c.getAnimations()).filter((a) => a.playState === 'running').length, spans: document.querySelectorAll('span[data-state="ongoing"]').length }; });
+              running: all.flatMap((c) => c.getAnimations()).filter((a) => a.playState === 'running').length, spans: spans.length,
+              spansTurn: spans.flatMap((s) => s.getAnimations({ subtree: true })).some((a) => a.playState === 'running') }; });
           const on = await arcs();
           const svg = on.arcs.length > 0; // else dsh's span spinner (see the header)
-          assert.ok(svg ? on.styles === 1 && on.arcs.every((a) => a === 'none') && on.running === 0 : on.spans > 0 && on.styles === 1, `on: one style, the arcs are still ${JSON.stringify(on)}`);
+          assert.ok(svg ? on.styles === 1 && on.arcs.every((a) => a === 'none') && on.running === 0 : on.spans > 0 && on.styles === 1 && on.spansTurn,
+            `on: one style, ${svg ? 'the arcs are still' : 'the span spinners turn'} ${JSON.stringify(on)}`);
           await sw.click(); await pause(300);
           const off = await arcs();
           assert.equal(await sw.getAttribute('aria-checked'), 'false');
-          assert.ok(svg ? off.styles === 0 && off.arcs.length === on.arcs.length && off.arcs.every((a) => /state-dot-dash/.test(a)) && off.running > 0 : off.styles === 0 && off.spans === on.spans, `off: no style left, dsh's own arc animation runs ${JSON.stringify(off)}`);
+          assert.ok(svg ? off.styles === 0 && off.arcs.length === on.arcs.length && off.arcs.every((a) => /state-dot-dash/.test(a)) && off.running > 0 : off.styles === 0 && off.spans === on.spans && off.spansTurn,
+            `off: no style left, ${svg ? "dsh's own arc animation runs" : 'the span spinners turn'} ${JSON.stringify(off)}`);
           await sw.click(); await pause(300);
           assert.deepEqual(await arcs(), on, 'on again: as before');
         } finally { await en.close(); }

@@ -29,12 +29,13 @@ proven by raw output (not a timeout change alone). No test is skipped.
 | idle-cpu | rc.2 | 1 red (seed), 1 hung, 1 EADDRINUSE 3960 (the hung run's dsh) | scripts/demo-card-stack.mjs:316 "the sample data did not come" (4 tasks done, 0 running) |
 | idle-cpu | 0.2.2-rc.5 | 3 INACTIVE_EFFECT at start (index.js:11688), 2 runs red | :154 "canvas-motion: 1820 / 1811 style passes in 30 s" |
 | panel-cap | rc.2 | 3/3 red (1 hung) | :117 "dsh's panel counts 24 subagents" |
-| panel-cap | alpha.4 | 1 red | :150 "the old place under the reply cards" |
+| panel-cap | alpha.4 | 1 red | :145 (ea486c9b) "the old place under the reply cards" |
 
 ## Causes (raw output)
 1. status-refresh: the fake model's `isOwn` took Composer Plus's hidden to-do note ("[Composer Plus → Assistant] These
    to-do items wait …", index.js `composer-plus-todo-close`, commit 5936b9bc) as the user's newest message; it answered
-   'ok' and never called status_summary_set. Fix: the test's `isOwn` leaves out `^\[Composer Plus → Assistant\]`.
+   'ok' and never called status_summary_set. Fix: the test's `isOwn` leaves out
+   `^\[Composer Plus → Assistant\] These to-do items wait` (the same pattern as the other tests).
 2. dismiss-task and idle-cpu rc.2 seed: dsh 0.2.3+ starts a subagent child's prompt with "Agent <name> sent a message: "
    (dsh-subagent continuation-messages.ts createAgentMessage). scripts/demo-card-stack.mjs matched `^DEMO-FAIL:`,
    `^DEMO-DONE`, `^DEMO-RUN` only at the start. Fix: strip that prefix (other tests already accept it).
@@ -43,7 +44,8 @@ proven by raw output (not a timeout change alone). No test is skipped.
 4. panel-cap rc.2: dsh 0.3 shows the count as the Alt ajanlar section's total badge (SessionPanel.tsx
    `data-activity-badge="total"`), not "24 tamamlandı"; its fold is `button[data-activity-fold]`. After the fold opens,
    the first read sees the stack at its old place (235 / 316) and the next read is right: the stack follows dsh's panel
-   one render later (wait fix: read until no fault, then check the last read).
+   one render later (wait fix: after the first read with the stack, Onayla and the message box, at most 1 s more of
+   reads every 100 ms for a place without a fault, then check that read; a note prints when the first read had a fault).
 5. panel-cap alpha.4 step 2b: since 6f0a877f (2026-12-14, Furkan's "Alt ajanlar" fix) dsh's docked panel stays visible
    over the reply cards, so the stack stays under it (seat `dsh`); the test still waited for the old place. Fix: step 2b
    checks the stack under dsh's panel and that the feed text ends left of dsh's panel.
@@ -75,6 +77,12 @@ open. Options:
    second (not measured).
 3. Keep the animation and leave the canvas lines out of the test's budget (PAUSE `.cp-cv-lines`): no product change,
    but a weaker check (the rule of this task: needs Furkan's yes).
+
+## Open: Light running spinners docs on dsh 0.3 (development on hold, docs not changed)
+`docs/features.json` `lightSpinners` (13 `how` texts, `llms`, and the generated READMEs and llms.txt) says that the
+switch has no effect on dsh 0.2.3-alpha.4. dsh 0.3.0-rc.2 also draws the spinner with spans (cause 3), so the switch has
+no effect there too. The sentence should name "0.2.3-alpha.4 and later". Not changed: Composer Plus development is on
+hold (Furkan, 2026-12-16).
 
 ## Last passing commands
 - `TMPDIR=~/Library/Caches/fix-red-browser-tests/tmp npm test` (197/197).

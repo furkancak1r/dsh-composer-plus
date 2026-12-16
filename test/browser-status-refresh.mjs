@@ -57,7 +57,7 @@ const fake = createServer((req, res) => {
     // Composer Plus's guard notes (installAssistantProgressGuard: "Task discipline: …", "Composer Plus: …") and its hidden
     // to-do note after a typed message ("[Composer Plus → Assistant] These to-do items wait …", index.js
     // `composer-plus-todo-close`) are not yours. The Status panel's "Get summary" note stays yours.
-    const isOwn = (m) => m.role === 'user' && !/^<|^Current runtime context|^Time sampled|^Task discipline:|^Composer Plus: |^\[Composer Plus → Assistant\]/.test(textOf(m.content).trim());
+    const isOwn = (m) => m.role === 'user' && !/^<|^Current runtime context|^Time sampled|^Task discipline:|^Composer Plus: |^\[Composer Plus → Assistant\] These to-do items wait/.test(textOf(m.content).trim());
     const newest = textOf(msgs.findLast(isOwn)?.content ?? '').trim();
     const after = msgs.slice(msgs.findLastIndex(isOwn) + 1).some((m) => m.role === 'tool');
     calls.push({ newest, after });

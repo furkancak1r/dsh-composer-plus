@@ -97,12 +97,12 @@ try {
         await pause(600);
       };
       const check = async (width, height, kind) => {
-        // The stack follows dsh's panel one render later (useDshPanelBox: ResizeObserver, then React): read until the place
-        // has no fault (dsh 0.3 opens its fold from 0 rows to the cap in one step), then check the last read.
-        let last = null; let reads = 0; let first = null;
-        const m = await until(async () => { const v = await measure(page, sessionId); reads += 1; first ??= v.stack && v.approve && v.input ? v : null; last = v; return v.stack && v.approve && v.input && (!hasPanel || v.docked) && faults(v).length === 0 ? v : null; }, `the stack and Onayla at ${width}x${height}`)
-          .catch((e) => { if (last?.stack && last.approve && last.input) return last; throw e; });
-        if (first !== null && faults(first).length > 0) note(`${width}x${height}, ${kind}: no fault after ${reads} reads; the first read: ${faults(first).join('; ')}`);
+        const first = await until(async () => { const v = await measure(page, sessionId); return v.stack && v.approve && v.input ? v : null; }, `the stack and Onayla at ${width}x${height}`);
+        // The stack follows dsh's panel one render later (useDshPanelBox: ResizeObserver, then React; dsh 0.3 opens its
+        // fold from 0 rows to the cap in one step): at most 1 s more for a place without a fault, then check that read.
+        let m = first; const settle = Date.now() + 1000;
+        while ((faults(m).length > 0 || (hasPanel && !m.docked)) && Date.now() < settle) { await pause(100); m = await measure(page, sessionId); }
+        if (faults(first).length > 0 && faults(m).length === 0) note(`${width}x${height}, ${kind}: right one read later; the first read: ${faults(first).join('; ')}`);
         if (hasPanel) assert.equal(m.docked, true, `dsh docks its panel at ${width}x${height}`);
         assert.deepEqual(faults(m), [], `${kind} panel, ${width}x${height}`);
         note(`${width}x${height}, ${kind}: ${line(m)}`);
