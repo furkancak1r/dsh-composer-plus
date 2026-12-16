@@ -38,11 +38,11 @@ Options B and C (portal steps) are out of scope.
 - Tests: `test/tether-reminder.test.mjs` (in `test:all`) with the shared fixture `test/fixtures/reminder-deliveries.json` (12 cases), also read by the iOS test `testReminderMatchesTheMac`. Updated: `quiet-replies`, `tether-notify-per-mac`, `tether-gateway`, iOS `testPushBody`, new `testNotifyReminders`.
 - Docs: `tether/FEATURES.md` notifications row, `tether/README.md` bullet, `docs/features.json` entry `assistant` (13 languages and llms), then `npm run build:readme`.
 
-## Phase 3 (open)
-1. Simulator screenshots in `~/Library/Caches/tether-hatirlatma/` (normal and reminder, with `simctl push`; made-up text only). Boot only an own simulator (iPhone 18 Pro, iOS 27.2, id 61882487-00B9-4502-B334-1C8C781C0287), and shut down only that one. Do not touch the "Tether iOS27" simulator. Do not open Simulator.app.
-2. review-guard in a separate subagent (default model). Repeat rounds until a round has no P0, P1 or P2. Then fix that round's P3 and P4, and run `npm test` and the iOS tests.
-3. Commit the plan and the fixes. Report in Turkish: screenshot paths side by side, the added docs sentence per language, the "Not verified" items. Then stop: the merge into local main waits for Furkan's "tamam".
-4. Delete `~/Library/Caches/tether-hatirlatma/reminder.wav` and the payload files. Keep the screenshots.
+## Phase 3 (done except the screenshots)
+1. Simulator screenshots: attempted 2026-12-16 on A5766181-4A27-457E-81C2-DFDE4A0F018F (iPhone 17 Pro, iOS 26.5; Furkan's instruction overrides the earlier own-simulator rule). `xcrun simctl push` sent the normal payload three times ("Notification sent", exit 0); no banner appeared in any screenshot. The device was in another chat's use (a chat app in front, then the home screen); `simctl privacy grant notifications` failed ("Operation not permitted"); `agent-device open --foreground` was refused by Auto review (it brings the Simulator window to the front) and was not retried. The permission grant and the banner therefore stay unverified; see Not verified.
+2. review-guard round 1 (separate subagent, 9c8830f6..6a9fe622): no P0/P1/P2; one P3 (the Mac scans the whole run, iOS only the newest turn). Accepted with the boundary written in both comments (90899dfe). `node scripts/build-docs.mjs --check` green.
+3. Commits: 90899dfe (the two comments). Merge into main waits for Furkan's "tamam".
+4. Cleanup: Auto review refused every `rm` in `~/Library/Caches/tether-hatirlatma/` this round (it reads them as branch/worktree removal), so the new payload and screenshots of this round are still there. Kept on purpose: the whole folder, including `reminder.wav` (its removal is a separate approval).
 
 ## Findings (phase 1, verified)
 - Gateway `pushAll(title, detail, sessionId)` in `tether/gateway/server.mjs` sends `{aps:{alert:{title}, sound:'default'}}` with `apns-push-type alert` and priority 10. No category, `thread-id` or `interruption-level`. `POST /push` stores `{on, token, sandbox, hours, damonOnly}` per phone.
@@ -78,13 +78,13 @@ Criteria 3 (no app icon) and 4 (time-sensitive) in full need a portal step: a ca
 - The output of `xcodegen generate` (xcodegen is not installed; the pbxproj was edited by hand).
 - That the custom sound plays on a real iPhone.
 - That an older Tether without the `reminder` category shows the title on a Lock Screen with hidden previews.
-- That `simctl push` shows a banner without a notification permission grant.
-- The full `npm test` before the phase 2 commit (only the listed tests ran).
+- That `simctl push` shows a banner without a notification permission grant. (2026-12-16 run: three pushes accepted, no banner in the screenshots; the device was in another chat and `simctl privacy grant` failed, so the cause is not isolated.)
+- The full `npm test` before the phase 2 commit (only the listed tests ran). Done in Phase 3: 195/195.
 
 ## Last checkpoint
-- 2026-12-15: phase 2 committed on the branch (the chat stopped at about 155 tool calls). Nothing merged or pushed.
-- Last passing test commands: `node test/tether-reminder.test.mjs`, `tether-push-text`, `tether-notify-per-mac`, `quiet-replies`, `tether-strings` (823 keys), `tether-push-words`; `node test/tether-gateway.test.mjs` (43/43); `cd tether/ios && xcodebuild -project DSHMobile.xcodeproj -scheme DSHMobile -destination 'platform=iOS Simulator,id=61882487-00B9-4502-B334-1C8C781C0287' test CODE_SIGNING_ALLOWED=NO` (143 tests, 2 skipped, 0 failures).
-- Open steps: Phase 3 above.
+- 2026-12-16: Phase 3 done except the screenshots (see Phase 3 above). Commits on the branch: 6a9fe622 (Phase 2), 90899dfe (review round 1 comments). Nothing merged or pushed. Screenshots of this round are still in `~/Library/Caches/tether-hatirlatma/` (00-lock.png ... 12-ayarlar-banner.png, normal.json) because Auto review refused the deletions; they show the other chat and the home screen, no banner.
+- Last passing test commands: `npm test` 195/195 (61 s, 2026-12-16); `cd tether/ios && xcodebuild test -project DSHMobile.xcodeproj -scheme DSHMobile -destination 'platform=iOS Simulator,id=A5766181-4A27-457E-81C2-DFDE4A0F018F' CODE_SIGNING_ALLOWED=NO` (143 tests, 2 skipped, 0 failures, 2026-12-16, run twice this round).
+- Open steps: the two notification screenshots (normal and reminder) on a free device with the permission granted; the cache cleanup (needs an approval). Then Furkan's "tamam" for the merge into main.
 
 # Two red steps of the card-stack browser test: 9a and 10 (branch fix/red-browser-test-steps, base main f7e7bcb1, 2026-12-14)
 
