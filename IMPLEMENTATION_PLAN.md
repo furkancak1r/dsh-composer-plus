@@ -45,7 +45,7 @@ A remote switch never leaves the window empty without a way back:
 - P3-3 fixed (one read at a time, 3 s limit), P3-4 fixed (`failedIds` removed; `problem` is the only state), P3-5 fixed (`autoFocus` on Back to this Mac; unit and browser assertion), P3-6 fixed (both hints in the relay message; unit and browser assertion), P3-7 fixed (READMEs).
 - P4-8 not changed (`select('self')` while This Mac is on screen returns `{skipped:true}` and sets `want`: the caller does not use the value). P4-9 done with P2-1 (no read while a failed, gone, unreachable or pin message shows). P4-10: the scratch files need the owner's approval.
 - Checks after the fixes: `node test/computers-client.test.mjs` passed, `node test/locale.test.mjs` passed, readme, readme-labels, `build-docs --check` passed, `git diff --check` clean.
-- The browser test after the fixes (5 dsh versions, headless) was refused by Auto review ("may control the human's real Chrome profile"): not run after round 1. The earlier PASS runs and screenshots are of 10e6073b. Needs Furkan's approval that names the headless browser test of the five dsh versions.
+- The browser test after the fixes (5 dsh versions, headless) was refused by Auto review on 2026-12-15: not run after round 1 that day. It ran on 2026-12-16 after Furkan's approval (see the last checkpoint).
 
 ## Review round 2 (review-guard-2, separate subagent, default model, on 85ed9ee2): P0 0, P1 0, P2 0, P3 2, P4 2 (clean)
 - P3-1 fixed: a read with no answer in 3 s no longer reads as "shows nothing" (that put the spinner over a busy page that works, then the message). It sets `stale`: only this Mac's picker floats over the page until the read answers. Unit test updated.
@@ -53,6 +53,15 @@ A remote switch never leaves the window empty without a way back:
 - P4-3 fixed: no space after "。" in README.zh.md and README.ja.md. P4-4 fixed: the browser assertion message says what it checks (this Mac's own page reads 2).
 - Not verified (reviewer): the float over a remote page whose sidebar is a rail can cover its top rail icons (inference; no desktop run); whether dsh's `primitives.Button` passes `autoFocus` to the DOM (the browser test checks it, but it was not run after round 1).
 - No round 3: round 2 had no P0/P1/P2 (Damon's rule: fix P3/P4, then test again).
+
+## Merges and final review (2026-12-16)
+- Furkan's approval (exact text, typed in the Assistant chat on 2026-12-16, token 2026-12-16-cp-xcode-1): "Onaylıyorum (canlı değil): Xcode ilk açılış kurulumu (xcodebuild -runFirstLaunch) bu Mac'te çalıştırılsın, parolayı ben yazarım; Composer Plus'ta Damon sohbeti kaydırma, uzak Mac siyah ekran ve Tether İstek inceleniyor düzeltmeleri headless tarayıcı testleri, ekran görüntüleri ve iOS testleriyle 1.43.0 sürüm commit'i ile birlikte main'e alınsın, main push edilsin, Tether iPhone'a kurulsun; canlı kopya ayrı onayla".
+- e9f750ac: local main 085df558 merged into the branch. Conflicts: the generated language block of client.js (regenerated with `npm run build:locales` after git merged the locale files without conflict) and this plan (both sections kept).
+- 9309e610: release commit a6bb27cf (1.43.0) merged in. Only conflict: this plan (both sections kept).
+- b45393d5: `test/browser-computer-loading.mjs` names each screenshot by its dsh version also for `work/dsh-<version>` paths (before, 0.2.1-rc.2 and 0.2.0-rc.2 both wrote `lib-*.png`).
+- Review round 3 (review-guard-3, separate subagent, default model, on 9309e610 + the regex change): P0 0, P1 0, P2 0, P3 1, P4 1. P3: local main moved to 329ed00e (Damon chat scroll fix pushed), so the final diff was not the reviewed one: fixed by merge 518b0fc3. P4: this checkpoint was stale: fixed here.
+- 518b0fc3: local main 329ed00e merged in. client.js merged without conflict; only conflict: this plan (both sections kept).
+- Review round 4 (review-guard-4, separate subagent, default model, on 518b0fc3 and `git diff main 518b0fc3`): P0 0, P1 0, P2 0, P3 0, P4 0. The main changes (Assistant reply feed) share no code with Remote computers; the final diff has only this branch's 28 files.
 
 ## Risks
 - The probe reads the DOM only: a page drawn only in a canvas, or elements that are there but not painted, read as shown.
@@ -67,8 +76,10 @@ A remote switch never leaves the window empty without a way back:
 - 10e6073b: the fix in client.js, 11 locales and two tests; `npm test` 194/194, `git diff --check` clean.
 - 85ed9ee2: round 1 fixes (client.js, two tests, 13 READMEs, this plan).
 - Round 2 fixes (client.js, two tests, 13 READMEs, this plan): `node test/computers-client.test.mjs`, locale, readme, readme-labels, `build-docs --check` passed; `npm test` 194/194; `git diff --check` clean. Committed on the branch.
-- Stopped before the merge (new UI text): the report gives the new sentences in Turkish. Open: the headless browser test after round 1 (refused by Auto review, needs approval), the merge into main and the main push (4 earlier main commits are not pushed), the removal of `electron44` and the other temporary folders (refused, needs approval).
-- Left in place (a guard refused the removal): the untracked `test/.probe-bg.mjs` and `test/electron-computer-blank.cjs` (probes of this task, not committed).
+- 2026-12-15: stopped before the merge (new UI text) and reported the new sentences in Turkish.
+- 2026-12-16, after the merges and review round 4, on 518b0fc3: `npm test` 195/195; `node scripts/build-locales.mjs --check` and `node scripts/build-docs.mjs --check` passed; `git diff --check` clean. `test/browser-computer-loading.mjs` (headless, Turkish UI, dark): PASS on 0.3.0-rc.2, 0.3.0-rc.1, 0.2.2-rc.5, 0.2.1-rc.2 and 0.2.0-rc.2 (the message covers the relay page after about 5.3 s; a closed port gives it in 32 to 61 ms). Screenshots: `~/Library/Caches/cp-uzak-mac-siyah/shots/<version>-{1-loading,2-problem,3-return}.png` (15 files, all viewed: the problem image shows both hints, the focus is on Bu Mac’e dön). Last passing commands: `npm test` and `PLAYWRIGHT=<playwright> TMPDIR=~/Library/Caches/cp-uzak-mac-siyah/tmp STATE_SHOTS=~/Library/Caches/cp-uzak-mac-siyah/shots node test/browser-computer-loading.mjs <5 dsh bin.js paths>`.
+- This is the last branch commit. Next: `git merge --ff-only fix/remote-mac-switch-black-screen` in the main checkout, main push, main CI, `node scripts/live-copy-check.mjs` (the live copy needs Furkan's separate approval).
+- Left in place (the approval names no removal): the untracked `test/.probe-bg.mjs` and `test/electron-computer-blank.cjs`, and `~/Library/Caches/cp-uzak-mac-siyah/{electron44,tmp}` plus the three old `lib-*.png` files in `shots/` (made by the old regex).
 
 # Damon chat does not scroll: it freezes (branch fix/damon-chat-scroll-freeze, base main 9c8830f6, 2026-12-15)
 
