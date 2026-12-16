@@ -32,7 +32,7 @@ const posts = []; const gets = []; let gate = null; let failNext = null; let dis
 let askedAt = null; let askFail = null; let missed = false; let readFail = null; let askGate = null;
 let outage; // the Host's `outage` (Resume after an AIProxy outage): {at, chats: [{id, title}]}
 // Get suggestions (Kararlar): the Host's cards, its open request (`suggestAsked`, `suggestMissed`) and a refused request.
-let suggestCards; let sgAskedAt = null; let sgMissed = false; let sgFail = null;
+let suggestCards; let sgAskedAt = null; let sgMissed = false; let sgFail = null; let sgDismissFail = false;
 globalThis.fetch = async (url, init) => {
   const u = String(url);
   if (u === '/api/composer-plus.assistant-status') return Response.json({ sessionId: 's-assistant' });
@@ -51,6 +51,12 @@ globalThis.fetch = async (url, init) => {
       }
       // × of a task card (the Host's dismiss list): `dismissFail` answers as an older Host or a failed write.
       if (body.action === 'dismiss') return dismissFail ? Response.json({ error: 'bad request' }, { status: 400 }) : Response.json({ ok: true });
+      // × of a suggestion card: drops that card from the newest set (the Host also keeps it out of future sets).
+      if (body.action === 'suggestDismiss') {
+        if (sgDismissFail) return Response.json({ error: 'bad request' }, { status: 400 });
+        suggestCards = { at: suggestCards.at, items: suggestCards.items.filter((_, i) => i !== body.index) };
+        return Response.json({ on: true, suggest: suggestCards });
+      }
       if (gate) await gate;
       if (failNext) { const error = failNext; failNext = null; return Response.json({ error, on: true, items }, { status: 502 }); }
       if (body.action === 'remove') items = items.filter((i) => i.id !== body.id);
@@ -164,7 +170,7 @@ assert.doesNotMatch(style.c[0], /\[data-composer-plus-todos\]\{[^}]*position:abs
 assert.doesNotMatch(style.c[0], /:has\(> \[data-composer-plus-todos\]\)/, 'no :has() rule on the chat body');
 // The place (Furkan, 2026-11-20): at the right of the chat by default (the old Durum panel's place), above the chat with
 // the place button; the choice is kept in this browser. Flat inside: no card, tile or summary has its own background.
-assert.match(style.c[0], /@media \(min-width:1000px\)\{\[data-composer-plus-todos\]\[data-place="side"\]\{position:absolute;top:12px;right:20px;[^}]*width:300px[^}]*\}\[data-composer-plus-status-seat="open"\] \[data-conversation-scroll\]\{padding-right:332px\}/, 'side: at the right, the chat moves left');
+assert.match(style.c[0], /@media \(min-width:1000px\)\{\[data-composer-plus-todos\]\[data-place="side"\]\{position:absolute;top:12px;right:20px;[^}]*width:300px[^}]*\}\[data-composer-plus-status-seat="open"\] \[data-conversation-scroll\]\{padding-right:max\(var\(--dsh-chat-end-inset,0px\),calc\(332px - var\(--dsh-chat-end-inset,0px\) \* 10000000\)\)\}/, 'side: at the right, the chat moves left (332px, or dsh\'s end inset so its Session panel can dock)');
 for (const cls of ['cp-cs-card', 'cp-st-summary']) assert.doesNotMatch(style.c[0], new RegExp(`\\.${cls}\\{[^}]*background:(?!none)`), `${cls}: no background (no box in a box)`);
 // One list (Furkan, 2026-11-23): the left line only on the active item; no rules of the old Kartlar/Kuyruk/Brifing views.
 assert.match(style.c[0], /\.cp-cs-card\{[^}]*border-left:2px solid transparent[^}]*\}[^{]*\.cp-cs-card\[data-active\]\{border-left-color:var\(--cp-co\)\}/, 'the left line only on the active item');
@@ -633,9 +639,18 @@ const groupBtn = (tr, g) => find(tr, (n) => n.t === 'button' && n.p['data-group'
     // Review 1: the end of the wait is not silent (the dialog is closed): the live line says when the cards were written.
     assert.match(text(find(tr, (n) => n.p?.['data-suggest-state'] === 'done')[0]), /^suggest\.when:\{"when":"/, 'the cards came: the live line says so');
     assert.equal(find(tr, (n) => n.p?.['data-suggest-count'] !== undefined)[0]?.c[0], '1', 'unseen cards: the badge counts them');
-    b.p.onClick(); await tick(); tr = panel();
+    // Every click asks for new suggestions (never reopens the old cards): one more POST, the row waits, and the
+    // window opens by itself when the new cards arrive.
+    const p1 = posts.length;
+    b.p.onClick(); await tick(); tr = panel(); b = sgBtn(tr);
+    assert.deepEqual(posts.slice(p1), [{ sessionId: 's-assistant', action: 'suggest' }], 'with cards: a click asks for new suggestions instead of reopening the old ones');
+    assert.equal(b.p['aria-disabled'], true, 'the new request waits');
+    assert.equal(find(tr, (n) => n.t?.name === 'SuggestionsDialog').length, 0, 'the old window does not reopen');
+    suggestCards = { at: sgAskedAt + 1, items: [{ title: 'Yeni kart', text: 'Eski kartların yerine.', why: 'Her tıklamada yenisi.', source: 'sohbet' }] }; sgAskedAt = null;
+    await panelProps.store.load('s-assistant'); tr = panel(); runEffects(rt.effects()); tr = panel();
     const sgDlg = () => find(tr, (n) => n.t?.name === 'SuggestionsDialog')[0];
-    assert.deepEqual(sgDlg().p.suggest, suggestCards, 'with cards: the button opens their own window');
+    assert.deepEqual(sgDlg().p.suggest, suggestCards, 'the new cards open their own window');
+    assert.equal(typeof sgDlg().p.onDismiss, 'function', 'the window gets the card delete (×)');
     assert.equal(find(tr, (n) => n.p?.['data-suggest-count'] !== undefined).length, 0, 'opened: the badge clears');
     sgDlg().p.onClose(); await new Promise((r) => setTimeout(r, 5)); tr = panel();
     // A refused request: the reason under the button.
@@ -875,9 +890,10 @@ const groupBtn = (tr, g) => find(tr, (n) => n.t === 'button' && n.p['data-group'
   items = saved; tasks = savedTasks; await panelProps.store.load('s-assistant'); rt.clear(); tree = panel();
 }
 
-// Tasks: a running task is a Sürüyor card (İzle opens its chat), a waiting one a Senden card, a failed one a Sorun card
-// (× hides it), an ended one a Bugün bitti card in a folded group ("▸ Bugün bitti 2 · 1 yeni"); Gördüm hides it in this
-// browser (a new end of the same task shows it again). Folding the group marks its cards seen (no "new").
+// Tasks: a running task is a Sürüyor card (İzle opens its chat), a waiting one too (Furkan, 2026-12-15: Damon relays its
+// approval or question, so it is no Senden card; its line says "Sizi bekliyor"), a failed one a Sorun card (× hides it),
+// an ended one a Bugün bitti card in a folded group ("▸ Bugün bitti 2 · 1 yeni"); Gördüm hides it in this browser (a new
+// end of the same task shows it again). Folding the group marks its cards seen (no "new").
 {
   const saved = tasks;
   tasks = [{ id: 'c-run', title: 'Research Rome', state: 'running', started: NOW - 125000 }, { id: 'c-ask', title: 'Deploy', state: 'waiting', started: NOW - 5000 },
@@ -888,7 +904,15 @@ const groupBtn = (tr, g) => find(tr, (n) => n.t === 'button' && n.p['data-group'
   let tr = panel(); let h = groupBtn(tr, 'bitti');
   assert.ok(h, 'a Bugün bitti header'); assert.equal(h.p['aria-expanded'], false, 'folded by default'); assert.match(text(h), /cards\.bitti\s+2\s+cards\.fresh:\{"count":2\}$/, 'its count and the new ones');
   assert.deepEqual(cardsOf(tr, 'sorun').map((n) => n.p['data-key']), ['c-fail'], 'a failed task: Sorun');
-  assert.deepEqual(cardsOf(tr, 'senden').map((n) => n.p['data-key']), ['c-ask'], 'a waiting task: Senden');
+  assert.deepEqual(cardsOf(tr, 'senden').map((n) => n.p['data-key']), [], 'a waiting task: no Senden card');
+  const ask = cardsOf(tr, 'suruyor').find((n) => n.p['data-key'] === 'c-ask');
+  assert.ok(ask, 'a waiting task: a Sürüyor card in the Çalışıyor list');
+  assert.match(text(ask), /status\.task\.waiting/, 'its line: the wait mark');
+  assert.equal(ask.p['data-running'], 'false', 'it does not run: no moving mark');
+  assert.equal(text(find(ask, (n) => n.p?.className === 'cp-cs-sym')[0]), '○', 'the neutral mark');
+  assert.match(text(groupBtn(tr, 'suruyor')), /cards\.suruyor\s+2\b/, 'the Sürüyor header counts it');
+  const bar = text(find(tr, (n) => n.p?.['data-composer-plus-counts'] === '')[0]);
+  assert.match(bar, /cards\.count\.suruyor:\{"count":2\}/, 'the count bar: in Sürüyor'); assert.doesNotMatch(bar, /cards\.count\.senden/, 'not in "N senden"');
   const run = cardsOf(tr, 'suruyor').find((n) => n.p['data-key'] === 'c-run');
   assert.equal(find(run, (n) => /cards\.watch/.test(text(n)) || /cards\.watch/.test(n.p?.['aria-label'] ?? '')).length, 0, 'no İzle button');
   assert.equal(run.p['data-opens'], 'true');
@@ -1330,6 +1354,19 @@ assert.equal(gets.length - reads, 1, 'a burst is merged into one read');
   assert.equal(sg().state, 'late', 'a turn without the cards ends the wait');
   suggestCards = { at: sgAskedAt + 1, items: [{ title: 'A2', text: 'B', why: 'C', source: 'D' }] }; sgAskedAt = null;
   await store.load('s-assistant'); assert.equal(sg().state, 'done', 'late cards still end it');
+  // × of a suggestion card: one POST drops the card; a failed delete keeps the cards and keeps the reason.
+  suggestCards = { at: store.of('s-assistant').suggest.at + 1, items: [{ title: 'Silinecek', text: 'B', why: 'C', source: 'D' }, { title: 'Kalacak', text: 'B', why: 'C', source: 'D' }] };
+  await store.load('s-assistant');
+  const pd = posts.length;
+  assert.equal(await store.dismissSuggest('s-assistant', 0), true);
+  assert.deepEqual(posts.slice(pd), [{ sessionId: 's-assistant', action: 'suggestDismiss', index: 0 }], 'the delete POST');
+  assert.deepEqual(store.of('s-assistant').suggest.items.map((i) => i.title), ['Kalacak'], 'the card is gone');
+  sgDismissFail = true;
+  assert.equal(await store.dismissSuggest('s-assistant', 0), false, 'a failed delete');
+  sgDismissFail = false;
+  assert.deepEqual(store.of('s-assistant').suggest.items.map((i) => i.title), ['Kalacak'], 'a failed delete keeps the cards');
+  assert.equal(store.of('s-assistant').errorKind, 'act', 'the delete failure keeps its reason');
+  await store.load('s-assistant');
   // The Host forgets the request (its time limit, a dsh restart): late.
   await new Promise((r) => setTimeout(r, 5)); await store.askSuggest('s-assistant'); sgAskedAt = null; await store.load('s-assistant');
   assert.equal(sg().state, 'late', 'no open request on the Host: late');

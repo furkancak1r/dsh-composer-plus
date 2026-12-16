@@ -9,6 +9,7 @@
 // Host; switching the feature off closes the dialog and removes the button.
 import { readdirSync } from 'node:fs';
 import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
 import { mkdtemp, mkdir, readFile, rm } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -101,6 +102,35 @@ try {
   assert.equal((await call(MEMORY_SUGGEST_PATH, { sessionId: 'session-fork' })).status, 409, 'memory off for this chat');
   assert.equal(calls.length, n, 'no model call');
   await call(MEMORY_CHAT_PATH, { sessionId: 'session-fork', off: false });
+  // Python pre-gate on the suggest input: only candidate/suspect user lines (agent lines stay) reach the
+  // suggest call; without the gate service every line goes (fail-open, as above).
+  {
+    ctx.subprocess = {
+      resolveExecutable: async (name) => (name === 'python3' ? 'python3' : undefined),
+      spawn: ({ argv, stdio }) => {
+        const child = spawn(argv[0], argv.slice(1), { stdio: ['pipe', 'pipe', 'pipe'] });
+        let out = '';
+        child.stdout.on('data', (d) => { out += d; });
+        child.stdin.end(stdio?.stdin?.data ?? '');
+        return { done: new Promise((res) => child.on('close', (code) => res({ exitCode: code }))), collected: { stdout: { readFrom: () => ({ text: out }) } } };
+      },
+    };
+    sessions['session-gate'] = { events: [user('Dosyaya bakıver, şunu incele'), reply('tamam'), user('Staging portu 5200')], header: { cwd: project } };
+    answer = '{"suggestions":[]}';
+    const gated = await call(MEMORY_SUGGEST_PATH, { sessionId: 'session-gate' });
+    assert.equal(gated.status, 200, JSON.stringify(gated.body));
+    const sentGate = calls.at(-1).messages[0].content[0].text;
+    assert.match(sentGate, /Staging portu 5200/, 'the candidate line reaches the suggest call');
+    assert.doesNotMatch(sentGate, /Dosyaya bakıver/, 'a line in neither group does not reach the suggest call');
+    sessions['session-gate-suspect'] = { events: [user('Ali ile görüştük, belki yarın devam ederiz'), reply('tamam')], header: { cwd: project } };
+    const suspectAsk = await call(MEMORY_SUGGEST_PATH, { sessionId: 'session-gate-suspect' });
+    assert.equal(suspectAsk.status, 200, JSON.stringify(suspectAsk.body));
+    assert.match(calls.at(-1).messages[0].content[0].text, /Ali ile görüştük/, 'a suspect line reaches the suggest call');
+    ctx.subprocess = undefined;
+    const open = await call(MEMORY_SUGGEST_PATH, { sessionId: 'session-gate' });
+    assert.equal(open.status, 200, JSON.stringify(open.body));
+    assert.match(calls.at(-1).messages[0].content[0].text, /Dosyaya bakıver/, 'gate unavailable: every line goes (fail-open)');
+  }
   // One call per chat at a time; an accept while another memory action runs → 409 busy.
   answer = '{"suggestions":[{"text":"Use the staging box first","line":1}]}';
   let release; hold = new Promise((r) => { release = r; });

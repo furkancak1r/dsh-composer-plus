@@ -5,7 +5,7 @@
 // 2. A click opens the dialog and the focus moves into it; Escape closes it; Cancel closes it. Nothing changes.
 // 3. A subagent of Damon runs: Start new chat is refused, the dialog shows the reason (role=alert), Damon stays.
 // 4. The subagent ends: Start new chat makes a new Damon chat with the handoff note as its first message; the old chat is
-//    archived and the to-do list is in the new chat.
+//    archived and the to-do list is in the new chat. The click waits for dsh's notice turn about the ended subagent.
 // 5. Each of the 13 UI languages (the system language of a new browser context): the button has its label; in the
 //    header and in the dialog no text is cut and nothing covers another; Escape closes the dialog.
 // PLAYWRIGHT=/path/to/playwright node test/browser-assistant-renew.mjs /path/to/dsh/lib/bin.js [...]
@@ -42,8 +42,8 @@ const LANGS = [['en-US', 'en', 'New Damon chat'], ['zh-CN', 'zh-CN', '新的 Dam
     .map(([locale, id]) => [locale, id, pack(id)['renew.button']])];
 
 // Fake model: the handoff note; "Remember: buy milk" adds a note of the user; "Research Rome" starts a subagent that
-// answers only after `gate.open`.
-const gate = { open: false, child: false };
+// answers only after `gate.open`. `gate.settled` is true when the Damon chat got dsh's notice that the subagent ended.
+const gate = { open: false, child: false, settled: false };
 const seen = []; // the text of each handoff note request
 const said = []; // the tool results that the chat got (printed when the check fails)
 const fake = createServer((req, res) => {
@@ -59,8 +59,9 @@ const fake = createServer((req, res) => {
     if (/^You keep the long-term memory/.test(system)) return say('ok');
     if (/session title/i.test(textOf(msgs.at(-1)?.content))) return say('Demo chat');
     if (/You predict the next message|You complete the message that the user is typing|label a coding task|Translate each line/.test(msgs.map((m) => textOf(m.content)).join('\n'))) return say('');
+    if (msgs.some((m) => m.role === 'user' && /Background subagent \S+ finished/.test(textOf(m.content)))) gate.settled = true;
     // Composer Plus's guard notes ("Task discipline: …", "Composer Plus: …") are not the user's.
-    const isOwn = (m) => m.role === 'user' && !/^<|^Current runtime context|^Time sampled|^Task discipline:|^Composer Plus: /.test(textOf(m.content).trim());
+    const isOwn = (m) => m.role === 'user' && !/^<|^Current runtime context|^Time sampled|^Task discipline:|^Composer Plus: |^\[Composer Plus → Assistant\] These to-do items wait/.test(textOf(m.content).trim());
     const newest = textOf(msgs.findLast(isOwn)?.content ?? '');
     const after = msgs.slice(msgs.findLastIndex(isOwn) + 1).some((m) => m.role === 'tool');
     if (/CHILD: find flights/.test(newest)) { gate.child = true; const wait = () => (gate.open ? say('Flights found: 3 options') : setTimeout(wait, 200)); return wait(); }
@@ -126,7 +127,7 @@ if (SHOTS) await mkdir(SHOTS, { recursive: true });
 const browser = await chromium.launch({ headless: true, chromiumSandbox: process.env.CP_CHROMIUM_SANDBOX !== '0' /* CI runners cannot sandbox Chromium */ });
 try {
   for (const bin of process.argv.slice(2)) {
-    gate.open = false; gate.child = false; seen.length = 0;
+    gate.open = false; gate.child = false; gate.settled = false; seen.length = 0;
     const version = JSON.parse(readFileSync(join(bin, '../../package.json'), 'utf8')).version;
     console.log(`dsh ${version}`);
     const home = await realpath(await mkdtemp(join(tmpdir(), 'dsh-assistant-renew-')));
@@ -231,7 +232,11 @@ try {
       note('3: a subagent runs: 409 and "Could not make a new chat: Damon is working…" in the dialog');
 
       // 4. The subagent ends: the new Damon chat.
+      // A moment after the subagent stops, dsh starts a Damon turn with a notice that the subagent ended. A click before
+      // that turn sees an idle Damon, and the turn then makes dsh refuse the archive (500). Wait until the turn starts.
+      // While it runs, the Host answers 409.
       gate.open = true;
+      await until(() => gate.settled, 'the Damon chat gets the notice that the subagent ended', 60000);
       let made;
       for (let i = 0; i < 30 && made === undefined; i++) {
         const answer = await start();

@@ -7,6 +7,9 @@ import { mkdtemp, mkdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { GOAL_CONTINUE_PATH, GOAL_CONTINUE_STUCK_MAX, installGoalContinue, goalContinueStore } from '../index.js';
+// goalContinue's busy() guard reads loadavg: on a loaded machine (the parallel test runner) it delays a resume
+// by 30 s and the waits below time out for no product reason. The env seam tells busy() the machine is idle.
+process.env.DSH_COMPOSER_PLUS_TEST_NOT_BUSY = '1';
 
 const root = await mkdtemp(join(tmpdir(), 'cp-goal-continue-'));
 try {
@@ -35,11 +38,16 @@ try {
   let seq = 100;
   const agent = { id: 's1', status: 'idle', session: { id: 's1', header: { cwd: root }, snapshotEvents: () => [{ seq }] } };
   const subAgent = { id: 'sub', status: 'idle', session: { id: 'sub', header: { cwd: root, origin: 'subagent' }, snapshotEvents: () => [{ seq }] } };
+  const savedRounds = async () => { try { return JSON.parse(await readFile(file, 'utf8')).sessions?.s1?.rounds ?? 0; } catch { return 0; } };
   const idle = async (a = agent, status = 'idle') => {
     const before = resumes.length;
     listeners['agent/status']({ agent: a, status });
     // The handler reads/writes the store file; wait until any resume lands (or 2 s pass).
     for (let i = 0; i < 200 && resumes.length === before; i++) await new Promise((r) => setTimeout(r, 10));
+    // The Host saves a resume after it lands and skips each idle edge of the chat until that save ends (a slow CI disk
+    // took longer than the short wait below). Wait until the file has the new round count.
+    for (let i = 0; i < 200 && resumes.length !== before && await savedRounds() !== resumes.length; i++) await new Promise((r) => setTimeout(r, 10));
+    if (resumes.length !== before) assert.equal(await savedRounds(), resumes.length, 'the resume is saved');
     for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r));
   };
 

@@ -14,10 +14,11 @@
 //   started the turn counts) gives news, at its end (also a short one) and each wait; other chats, a typed turn and a fork
 //   of an automation give none. Scope "all" is the first behavior (the checks above it run with it). The scope stays in the same file.
 import assert from 'node:assert/strict';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { mkdtemp, rm, writeFile, mkdir, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ASSISTANT_FREE_PATH, ASSISTANT_NOTIFY_PATH, ASSISTANT_STATUS_PATH, ASSISTANT_FREE_SECTION, ASSISTANT_SECTION, QUIET_NEWS_MARKER, assistantFreeTool, assistantNewsNote, installAssistantBot } from '../index.js';
+import { ASSISTANT_FREE_PATH, ASSISTANT_NOTIFY_PATH, ASSISTANT_NOTIFY_CHAT_PATH, ASSISTANT_STATUS_PATH, ASSISTANT_FREE_SECTION, ASSISTANT_SECTION, ASSISTANT_NEWS_LATE, QUIET_NEWS_MARKER, SCHEDULE_LATE_MS, assistantFreeTool, assistantNewsNote, installAssistantBot } from '../index.js';
 
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (fn, what, ms = 3000) => { const end = Date.now() + ms; while (!fn()) { if (Date.now() > end) throw Error(`timed out: ${what}`); await pause(5); } };
@@ -51,6 +52,11 @@ assert.doesNotMatch(note, /when a task that the user asked for is done/, 'a fini
 }
 // Review round 4 (P3-c): with the status panel off, the News rule of the prompt names a finding or a refusal too.
 assert.match(ASSISTANT_SECTION.split('\n').find((l) => l.startsWith('- News rule')), /Else write to the user only when [^.]*, when a live system has an error or a risk, or when the news has a security finding or an Auto review refusal\./);
+// Furkan's approval of 2026-12-14: the Research line keeps its web fallback (the order of the ways and the captcha rule).
+const research = ASSISTANT_SECTION.split('\n').filter((l) => l.startsWith('- Research:'));
+assert.equal(research.length, 1, 'one Research line');
+assert.ok(research[0].includes('use web_search (when this chat does not have it, its other web search tool) and web_fetch. When a way gives an error, an empty result, a captcha or fake data, use the next way: web_fetch of a search results page (https://lite.duckduckgo.com/lite/?q=<query>, then https://www.bing.com/search?q=<query>), then the browser. Never click a captcha.'), 'the fallback rule');
+assert.match(research[0], /Keep what a source says apart from your own inference, and link each source\.$/, 'the source rule stays');
 assert.doesNotMatch(note, /a few lines|Tell the user each line/, 'no reply per news line');
 assert.ok(note.indexOf('"New"') < note.indexOf('"Mid"'), 'newest first');
 assert.match(note, /"New" \(project "q", chat b\): waits for your approval/);
@@ -428,6 +434,36 @@ typed.events.push({ seq: 22, type: 'turn/end' }, { seq: 23, type: 'turn/start' }
 turn(typed, 'error', 1000, { error: { message: 'rate limit' } });
 await drain(); await bot.flush();
 assert.equal(steers.length, before + 3, 'a typed prompt whose first step failed is no automation'); assert.deepEqual(bot.pending(), []);
+// Per-chat / per-project opt-outs: a switched-off chat (or every chat of its folder) sends no news to Damon;
+// switching back on reports again.
+{
+  assert.deepEqual((await call(ASSISTANT_NOTIFY_PATH, 'POST', { scope: 'all' })).body, { on: true, scope: 'all' });
+  clock += 200000;
+  const chatCall = (body) => call(ASSISTANT_NOTIFY_CHAT_PATH, 'POST', body);
+  const chatGet = async (id) => { const res = await routes.get(ASSISTANT_NOTIFY_CHAT_PATH).fetch(new Request(`http://x${ASSISTANT_NOTIFY_CHAT_PATH}?sessionId=${id}`)); return { status: res.status, body: await res.json() }; };
+  assert.equal((await chatGet('s-web')).body.off, false, 'a chat reports by default');
+  const chatOffAnswer = (await chatCall({ sessionId: 's-web', off: true })).body;
+  assert.deepEqual([chatOffAnswer.off, chatOffAnswer.chatOff, chatOffAnswer.projectOff], [true, true, false], 'the answer names both switches');
+  assert.equal((await chatGet('s-web')).body.off, true, 'the chat switch is saved');
+  assert.deepEqual([(await chatGet('s-web')).body.chatOff, (await chatGet('s-web')).body.projectOff], [true, false]);
+  web.events = [{ seq: 0, type: 'turn/start' }, um(1, 'go'), am(2, 'The login page is ready.')];
+  turn(web, 'completed', 90000);
+  await drain();
+  assert.equal(bot.pending().some((n) => n.id === 's-web'), false, 'a switched-off chat sends no news');
+  assert.equal((await chatCall({ sessionId: 's-web', off: false })).body.chatOff, false);
+  web.events = [{ seq: 0, type: 'turn/start' }, um(1, 'go'), am(2, 'The login page is ready.')];
+  turn(web, 'completed', 90000);
+  await until(() => bot.pending().some((n) => n.id === 's-web'), 'switched back on: the chat reports again');
+  await drain(); await bot.flush(); clock += 200000; await bot.flush();
+  assert.equal((await chatCall({ project: '/demo/acme-web', off: true })).body.off, true);
+  assert.deepEqual([(await chatGet('s-web')).body.off, (await chatGet('s-web')).body.chatOff, (await chatGet('s-web')).body.projectOff], [true, false, true], 'the project switch holds the chat too');
+  web.events = [{ seq: 0, type: 'turn/start' }, um(1, 'go'), am(2, 'The login page is ready.')];
+  turn(web, 'completed', 90000); turn(auto, 'completed', 5000);
+  await until(() => bot.pending().some((n) => n.id === 's-auto'), 'another project still reports');
+  assert.equal(bot.pending().some((n) => n.id === 's-web'), false, 'a switched-off project sends no news');
+  assert.equal((await chatCall({ project: '/demo/acme-web', off: false })).body.off, false);
+  await drain(); await bot.flush();
+}
 // A chat that you archive or delete (Delete Chat archives it first) after its news was queued: the news goes and the
 // assistant does not wake, in the batch time and while the assistant runs, also for an automation. A delegated task's
 // result still goes (the user asked for that task).
@@ -462,6 +498,75 @@ const startWith = async (text) => {
 assert.deepEqual(await startWith('{"on":true}'), { on: true, scope: 'automations' });
 assert.deepEqual(await startWith('{"on":true,"scope":"all"}'), { on: true, scope: 'all' });
 assert.deepEqual(await startWith('{broken'), { on: false, scope: 'automations' });
+
+// Error review 2026-12-14 (Hata 1): a scheduled round that dsh delivered SCHEDULE_LATE_MS or more after its time is one
+// news line for Damon (also while Assistant news is off), with the task name, the scheduled time and the start time. The
+// same round gives no second line: not at the next schedule/changed and not after a restart (the same home).
+{
+  assert.equal(SCHEDULE_LATE_MS, 15 * 60 * 1000);
+  const lateHome = await mkdtemp(join(tmpdir(), 'cp-assistant-late-'));
+  let t = Date.parse('2026-12-14T11:00:00Z');
+  const delivery = (scheduledAt, deliveredAt, messageId = 'm') => ({ scheduledAt, deliveredAt, messageId, targetSessionId: 's-x' });
+  const catalog = [
+    { id: 't-promes', title: 'Promes gece denetimi', lastDelivery: delivery('2026-12-13T21:00:00Z', '2026-12-14T10:34:35.000Z') },
+    { id: 't-audit', title: 'Güvenlik denetimi', lastDelivery: delivery('2026-12-14T10:30:00Z', '2026-12-14T10:30:04.476Z') }, // seconds: on time
+    { id: 't-edge', title: 'Just under', lastDelivery: delivery('2026-12-14T10:00:00Z', '2026-12-14T10:14:59.999Z') },
+    { id: 't-old', title: 'Old round', lastDelivery: delivery('2026-12-12T08:00:00Z', '2026-12-13T09:00:00Z') }, // more than 24 h ago
+    { id: 't-new', title: 'Never ran' },
+  ];
+  let catalogReads = 0;
+  const lateCtx = (map) => ({ ...ctx, get: (name) => (name === 'schedule' ? { catalog: async () => { catalogReads += 1; return catalog; } } : ctx.get(name)),
+    on: (name, fn) => { if (!map.has(name)) map.set(name, []); map.get(name).push(fn); }, connection: { fetch: { register: () => () => {} } } });
+  const lateBot = async () => {
+    const map = new Map();
+    const b = installAssistantBot(lateCtx(map), lateHome, assistant, { timing, now: () => t, zone: 'Europe/Istanbul' });
+    await b.ready; await b.checkLate();
+    return { b, emitLate: async () => { for (const fn of map.get('schedule/changed') ?? []) fn(); await b.checkLate(); }, preStep: map.get('agent/pre-step')[0] };
+  };
+  const first = await lateBot();
+  assert.ok(catalogReads > 0, 'the catalog is read at the start');
+  assert.deepEqual(first.b.pending().map((n) => n.taskId), ['t-promes'], 'only the round at least 15 minutes late and in the last 24 h');
+  assert.equal(first.b.notify(), false, 'Assistant news is off');
+  // A failed wake keeps the item and saves no key; it goes after the gap.
+  const steer = assistantAgent.steer; assistantAgent.steer = () => { throw new Error('busy'); };
+  await first.b.flush();
+  assistantAgent.steer = steer;
+  assert.equal(first.b.pending().length, 1, 'kept for a retry');
+  await first.emitLate();
+  assert.equal(first.b.pending().length, 1, 'no second item for the same round');
+  t += timing.gap; const woke = steers.length;
+  await first.b.flush();
+  assert.equal(steers.length, woke + 1, 'one wake while Assistant news is off');
+  const lateStep = await first.preStep({ agent: assistantAgent }, async () => ({ kind: 'enter', messages: [steers.at(-1)[1]] }));
+  const lateText = lateStep.messages[0].content[0].text;
+  assert.match(lateText, /- Scheduled task "Promes gece denetimi" \(task t-promes\) started late: scheduled for 2026-12-14 00:00, started 2026-12-14 13:34 \(Europe\/Istanbul time\)\./);
+  assert.ok(lateText.endsWith(ASSISTANT_NEWS_LATE), 'the note asks for one line, not only [quiet]');
+  assert.doesNotMatch(lateText, /Güvenlik denetimi|Just under|Old round|Never ran/);
+  // A late round shows also when more chats than the cap changed.
+  const many = Array.from({ length: 12 }, (_, i) => ({ id: `c${i}`, title: `C${i}`, project: 'p', at: 100 + i, kind: 'failed' }));
+  assert.match(assistantNewsNote([...many, { id: 'late:x', late: 'x', taskId: 't-x', title: 'X', scheduled: 'a', started: 'b', zone: 'UTC', at: 1 }], 10), /Scheduled task "X"/);
+  // The same round again (schedule/changed, a requeued delivery with the same receipt): nothing.
+  await first.emitLate(); await first.b.flush();
+  assert.deepEqual(first.b.pending(), [], 'no second note'); assert.equal(steers.length, woke + 1);
+  // The key is saved (owner-only), so a restart tells it no second time.
+  const lateFile = join(lateHome, 'storages/dsh-composer-plus/assistant-late-rounds.json');
+  await until(() => existsSync(lateFile), 'the key is saved');
+  await until(() => { try { return Object.keys(JSON.parse(readFileSync(lateFile, 'utf8')).keys).includes('t-promes@2026-12-13T21:00:00Z'); } catch { return false; } }, 'the key is in the file');
+  assert.equal((statSync(lateFile).mode & 0o777).toString(8), '600');
+  const second = await lateBot();
+  assert.deepEqual(second.b.pending(), [], 'no note after a restart');
+  // A new late round of the same task is a new note.
+  catalog[0].lastDelivery = delivery('2026-12-14T21:00:00Z', '2026-12-14T21:40:00Z'); t = Date.parse('2026-12-14T21:41:00Z');
+  await second.emitLate();
+  assert.deepEqual(second.b.pending().map((n) => n.late), ['t-promes@2026-12-14T21:00:00Z']);
+  // Assistant off: no late item.
+  assistantOn = false;
+  await second.b.flush(); // ends second's batch timer, so it cannot write lateHome again after rm
+  const third = await lateBot();
+  assert.deepEqual(third.b.pending(), [], 'no late item while Assistant is off');
+  assistantOn = true;
+  await rm(lateHome, { recursive: true, force: true });
+}
 
 await rm(home, { recursive: true, force: true });
 console.log('assistant-bot: ok');

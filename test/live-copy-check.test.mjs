@@ -15,7 +15,7 @@ try {
   mkdirSync(repo); mkdirSync(live);
   const git = (...a) => execFileSync('git', ['-C', repo, '-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', ...a], { stdio: ['ignore', 'pipe', 'pipe'] }).toString().trim();
   const client = (n) => ['// c', ...Array.from({ length: 10 }, (_, i) => `// line ${i + 2}`), "  id: 'dsh-composer-plus',", `const n = ${n};`, ''].join('\n');
-  const FILES = ['client.js', 'index.js', 'backup.mjs', 'release-notes.json', 'tether/gateway/server.mjs', 'tether/gateway/admin.html', 'tether/gateway/qr.swift'];
+  const FILES = ['client.js', 'index.js', 'backup.mjs', 'release-notes.json', 'memory-candidates.py', 'tether/gateway/server.mjs', 'tether/gateway/admin.html', 'tether/gateway/qr.swift'];
   mkdirSync(join(repo, 'tether/gateway'), { recursive: true }); mkdirSync(join(live, 'tether/gateway'), { recursive: true });
   const commit = (n, subject) => {
     writeFileSync(join(repo, 'client.js'), client(n));
@@ -83,7 +83,7 @@ try {
   r = run('--commits', '1');
   assert.match(r.stdout, /^index\.js none$/m);
 
-  // 4. All 7 files count: release-notes.json and tether/gateway/* too.
+  // 4. All 8 files count: release-notes.json, memory-candidates.py and tether/gateway/* too.
   copyAll('HEAD');
   assert.equal(run().stdout.trim(), `MATCH ${short('HEAD')} third (newest main commit)`);
   writeFileSync(join(repo, 'release-notes.json'), '{"a":1}\n'); git('add', '.'); git('commit', '-m', 'notes');
@@ -101,7 +101,7 @@ try {
     assert.match(r.stdout, new RegExp(`^${f.replace(/[./]/g, '\\$&')} none \\(missing in the live folder\\)$`, 'm'));
   }
 
-  // 5. A file that the live folder does not have: none (missing).
+  // 5. A file missing only in the live folder (present in the commits): none (missing).
   unlinkSync(join(live, 'backup.mjs'));
   r = run();
   assert.equal(r.status, 1);
@@ -133,6 +133,20 @@ try {
   assert.equal(r.status, 1, 'a tag that main does not have');
   assert.match(r.stdout, /^index\.js none$/m);
   assert.match(r.stdout, /^MIXED$/m);
+
+  // 5b. Both-absent: a checked file missing in the newest commit AND in the live folder still MATCHes that
+  // commit (it only exists since a later commit); present only in the live folder it does not MATCH.
+  git('rm', '-q', 'memory-candidates.py'); git('commit', '-m', 'drop memory-candidates.py');
+  for (const f of FILES) { if (f === 'memory-candidates.py') continue; copyFrom('HEAD', f); }
+  unlinkSync(join(live, 'memory-candidates.py'));
+  r = run();
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.equal(r.stdout.trim(), `MATCH ${short('HEAD')} drop memory-candidates.py (newest main commit)`, 'absent on both sides: equal');
+  writeFileSync(join(live, 'memory-candidates.py'), 'memory-candidates.py live-only\n');
+  r = run();
+  assert.equal(r.status, 1, 'present only in the live folder: MIXED');
+  assert.match(r.stdout, /^memory-candidates\.py none$/m);
+  unlinkSync(join(live, 'memory-candidates.py'));
 
   // 6. Bad argument, no live folder or no git repo: exit 2.
   assert.equal(spawnSync(process.execPath, [script, '--commits', 'x'], { encoding: 'utf8' }).status, 2);

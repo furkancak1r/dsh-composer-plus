@@ -1,9 +1,9 @@
 // Live copy check (read only): does the live copy of the plugin match ONE commit of main?
 // Usage: node scripts/live-copy-check.mjs [--live <folder>] [--commits <n>] [--repo <folder>]
-// It compares client.js, index.js, backup.mjs, release-notes.json and tether/gateway/{server.mjs,admin.html,qr.swift}
+// It compares client.js, index.js, backup.mjs, release-notes.json, memory-candidates.py and tether/gateway/{server.mjs,admin.html,qr.swift}
 // with `git show <commit>:<file>` for the newest n first-parent commits of the local main, and when none matches, with the
-// commits of the newest 20 tags merged into main (`MATCH <short sha> <tag> (…)`). A file that the live folder
-// does not have is `none`, so the result is MIXED. The live client.js keeps
+// commits of the newest 20 tags merged into main (`MATCH <short sha> <tag> (…)`). A file missing on one side
+// only (the live folder or the commit) is `none`, so the result is MIXED; missing on both sides is equal. The live client.js keeps
 // its own line 12 (LIVE_ID): line 12 of the commit becomes LIVE_ID before the compare, so another line 12 matches nothing.
 // Output: `MATCH <short sha> <subject> (newest main commit | n commits behind main)`, exit 0; else one line per file
 // (newest matching commit or `none`), `MIXED`, exit 1. Exit 2: bad argument, no live folder or git error. No writes.
@@ -44,9 +44,14 @@ try {
 } catch (error) { fail(`live-copy-check: ${error.message.trim()}`); }
 if (!log.length) fail('live-copy-check: no commits on main');
 
-const files = ['client.js', 'index.js', 'backup.mjs', 'release-notes.json', 'tether/gateway/server.mjs', 'tether/gateway/admin.html', 'tether/gateway/qr.swift'];
-// The live file `buf` is equal to `file` in `commit`. A file that the live folder does not have (null) equals nothing.
-const same = (commit, file, buf) => { const repoBuf = buf && show(commit, file); return !!repoBuf && buf.equals(file === 'client.js' ? asLive(repoBuf) : repoBuf); };
+const files = ['client.js', 'index.js', 'backup.mjs', 'release-notes.json', 'memory-candidates.py', 'tether/gateway/server.mjs', 'tether/gateway/admin.html', 'tether/gateway/qr.swift'];
+// The live file `buf` is equal to `file` in `commit`. A file missing on both sides is equal (it only exists
+// since a later commit); missing on one side only is not, so a copy that forgot a new file does not MATCH.
+const same = (commit, file, buf) => {
+  const repoBuf = show(commit, file);
+  if (buf === null || repoBuf === null) return buf === null && repoBuf === null;
+  return buf.equals(file === 'client.js' ? asLive(repoBuf) : repoBuf);
+};
 const rows = files.map((file) => {
   const path = join(opts.live, file);
   const buf = existsSync(path) ? readFileSync(path) : null;

@@ -91,6 +91,8 @@ const windows = []; globalThis.open = (u) => { windows.push(u); return null; };
 
 let mod; globalThis.window = { __ModuleLoader__: { load: (m) => { mod = m; } }, addEventListener() {}, removeEventListener() {} };
 eval(readFileSync(new URL('../client.js', import.meta.url), 'utf8'));
+// The script that the views run in the other Mac's page (desktop) to read whether it shows anything.
+const PROBE = JSON.parse(readFileSync(new URL('../client.js', import.meta.url), 'utf8').match(/const COMPUTER_PAGE_SHOWS = ("(?:[^"\\]|\\.)*");/)?.[1] ?? 'null');
 // React with state and layout effects (for the host of the picker).
 let hookState = []; let hi = 0; let layouts = [];
 const React = { createElement: (t, p, ...c) => ({ t, p: p ?? {}, c }), Fragment: 'F',
@@ -234,7 +236,8 @@ assert.doesNotMatch(wv.style.cssText, /frame-top-clearance/);
 assert.match(root.querySelector('[data-window-drag]').style.cssText, /left:0;top:0;width:88px;height:var\(--dsh-frame-top-clearance/);
 // The relay URL loads only after the lease is attached (dom-ready), once; each later document gets the platform mark.
 const loaded = []; wv.loadURL = async (u) => { loaded.push(u); };
-const marks = []; wv.executeJavaScript = async (code) => { marks.push(code); };
+// The page shows dsh with its own picker (the views read it in the page: 2); the other scripts are kept.
+const marks = []; wv.executeJavaScript = async (code) => { if (code === PROBE) return 2; marks.push(code); };
 wv.fire('dom-ready'); assert.deepEqual(marks, [], 'not in about:blank');
 wv.fire('did-stop-loading');
 assert.equal(views.getSnapshot().loading, true, 'about:blank is not the page: the spinner stays');
@@ -244,11 +247,12 @@ assert.deepEqual(loaded, ['http://127.0.0.1:5555/?cp-ticket=t1']);
 const copyCode = marks.shift();
 assert.match(copyCode, /writeText/, 'the copy fallback first');
 assert.equal(marks.length, 1, 'the page gets the mark once per document');
+await tick();
 assert.equal(views.getSnapshot().loading, false, 'the document is ready: the spinner goes');
 wv.fire('did-start-navigation', { isMainFrame: true, url: 'http://127.0.0.1:5555/' });
 assert.equal(views.getSnapshot().loading, true, 'Try again (a new document): the spinner again');
-wv.fire('did-stop-loading'); assert.equal(views.getSnapshot().loading, false, 'a navigation that failed or was cancelled (a download link) ends it');
-wv.fire('did-start-navigation', { isMainFrame: true, url: 'http://127.0.0.1:5555/' }); wv.fire('dom-ready');
+wv.fire('did-stop-loading'); await tick(); assert.equal(views.getSnapshot().loading, false, 'a navigation that failed or was cancelled (a download link) ends it');
+wv.fire('did-start-navigation', { isMainFrame: true, url: 'http://127.0.0.1:5555/' }); wv.fire('dom-ready'); await tick();
 assert.equal(views.getSnapshot().loading, false);
 assert.deepEqual(marks.slice(1), [copyCode, marks[0]], 'a new document gets the copy fallback and the mark again'); marks.length = 1;
 // The copy fallback in a page whose clipboard permission is refused: dsh's helper gets true, and the copy command
@@ -309,6 +313,7 @@ assert.equal(body.querySelector('[data-composer-plus-computer-back]'), null, 'no
 // The other Mac's page says hello (it shows the same picker itself): the float goes. A new document must say hello again.
 await tick();
 wv.fire('did-start-navigation', { isMainFrame: true, url: 'http://127.0.0.1:5555/' });
+wv.fire('dom-ready'); await tick();
 pushEvent({ hello: true, from: ID }); await tick();
 runTimers(); assert.equal(views.getSnapshot().noPicker, false, 'hello came'); assert.equal(floating(), false, 'its own picker shows: none over it');
 wv.fire('did-start-navigation', { isMainFrame: true, url: 'http://127.0.0.1:5555/' });
@@ -406,9 +411,12 @@ const o1 = views.select(ID2); await tick();
 assert.equal(views.getSnapshot().busy, true);
 assert.equal(renderPicker().c[0].p.items.find((i) => i.id === ID).disabled, true, 'computers are off in the menu while one opens');
 assert.deepEqual(await views.select(ID), { skipped: true }, 'a second pick waits');
-assert.deepEqual(await views.select('self'), { skipped: true });
+assert.deepEqual(await views.select('self'), { skipped: true }, 'this Mac is still on screen');
 gate.resolve(); gate = null; await o1; await tick();
-assert.equal(views.getSnapshot().current, ID2); assert.equal(leases.length, 2);
+// Two fast switches (Garage, then This Mac before Garage's ticket came): the last pick wins, Garage opens hidden.
+assert.equal(views.getSnapshot().current, 'self', 'the last pick wins'); assert.equal(root.style.visibility, 'hidden');
+await views.select(ID2);
+assert.equal(views.getSnapshot().current, ID2, 'Garage shows at once'); assert.equal(leases.length, 2);
 assert.equal(wv.style.visibility, 'hidden', 'Studio stays, hidden');
 // Away with another computer to pick: the button still says Back to this Mac, and the click opens the menu.
 btn = renderPicker().c[0].p.anchor;
@@ -510,10 +518,130 @@ view = { ...view, via: false }; await computers.refresh();
   await views.select('self');
 }
 
+// A black window (Furkan, 2026-12-15): the other Mac's page loaded and said hello, then drew nothing (its dsh did not
+// start, another dsh version, a page that stays empty). Before, the picker over it went with the hello, and nothing led
+// back. Now the spinner and the picker stay until the page shows something, and after 15 s a message with Back to this
+// Mac and Try again covers it. The same message: a page that does not load, a page whose process ends, the relay's own
+// error page. This Mac works while a computer opens.
+{
+  const ID3 = 'd'.repeat(64);
+  view = { ...view, computers: [...view.computers, { ...studio, id: ID3, name: 'Ev' }] }; await computers.refresh();
+  let shows = 0; // what Ev's page shows (`COMPUTER_PAGE_SHOWS`): 0 nothing, 1 something without its picker, 2 its picker
+  const pageOf = () => root.children.find((c) => c.getAttribute('data-composer-plus-computer-view') === ID3);
+  // The lease is attached, the relay's address loads, and its document is ready.
+  const open = async () => {
+    const p = pageOf(); p.loadURL = async () => {}; p.executeJavaScript = async (code) => (code === PROBE ? shows : undefined);
+    p.fire('dom-ready'); p.fire('did-start-navigation', { isMainFrame: true, url: 'http://127.0.0.1:5555/' }); p.fire('dom-ready'); await tick();
+    return p;
+  };
+  const message = () => { const el = spinnerOf(); return el?.p.role === 'alert' ? el : null; };
+  const has = (el, s) => JSON.stringify(el).includes(JSON.stringify(s).slice(1, -1));
+  const find = (el, attr) => (el !== null && typeof el === 'object' ? (el.p?.[attr] !== undefined ? el : (el.c ?? []).flat().map((x) => find(x, attr)).find(Boolean)) : undefined);
+  const snap = () => { const s = views.getSnapshot(); return { loading: s.loading, noPicker: s.noPicker, problem: s.problem }; };
+  await views.select(ID3); await tick();
+  let ev = await open();
+  pushEvent({ hello: true, from: ID3 }); await tick();
+  assert.equal(views.getSnapshot().current, ID3);
+  assert.equal(views.getSnapshot().noPicker, true, 'the page shows nothing: this Mac\'s picker stays over it after the hello');
+  assert.equal(views.getSnapshot().loading, true, 'and the spinner, not an empty window');
+  assert.equal(message(), null, 'no message before the wait ends');
+  runTimers(); await tick(); // the 15 s wait
+  let m = message(); assert.ok(m, 'after the wait: a message');
+  assert.deepEqual(snap(), { loading: false, noPicker: true, problem: 'timeout' }, 'in place of the spinner, the picker stays');
+  assert.ok(has(m, t('computers.notOpened', { name: 'Ev' })) && has(m, 'computers.notOpenedHint'), 'the computer\'s name and the reason');
+  assert.equal(find(m, 'data-composer-plus-computer-return').c[0], 'computers.back');
+  assert.equal(find(m, 'data-composer-plus-computer-retry').c[0], 'computers.relay.retry');
+  assert.equal(m.p.style.pointerEvents, 'auto', 'its buttons take clicks (the cover lets clicks through)');
+  // The page shows something later (a slow computer): the message goes by itself.
+  shows = 2; runTimers(); await tick();
+  assert.deepEqual(snap(), { loading: false, noPicker: false, problem: undefined }, 'the page with its own picker');
+  // Its app stops later (its root goes empty): the picker comes back at once, the message after the wait.
+  shows = 0; runTimers(); await tick();
+  assert.deepEqual(snap(), { loading: true, noPicker: true, problem: undefined }, 'the way back at once');
+  runTimers(); await tick(); assert.equal(views.getSnapshot().problem, 'timeout');
+  // Back to this Mac with the message's button.
+  find(message(), 'data-composer-plus-computer-return').p.onClick(); await tick();
+  assert.equal(views.getSnapshot().current, 'self', 'the button goes back to this Mac'); assert.equal(message(), null);
+  // Ev again: the page with the message goes (its lease back), and a new ticket loads it.
+  const opensBefore = opens; const relBefore = released.length;
+  await views.select(ID3); await tick();
+  assert.equal(opens, opensBefore + 1, 'a new ticket'); assert.equal(released.length, relBefore + 1, 'the old page went');
+  assert.equal(views.getSnapshot().loading, true, 'the spinner while it loads');
+  shows = 2; ev = await open(); pushEvent({ hello: true, from: ID3 }); await tick();
+  assert.deepEqual(snap(), { loading: false, noPicker: false, problem: undefined }, 'a page that loads works as before');
+  // A hidden page's events do not stop the read of the page on screen (review: a dom-ready of Studio's hidden page
+  // stopped Ev's read, and a working page got the message, or a page that stopped showing got no way back).
+  const studioPage = root.children.find((c) => c.getAttribute('data-composer-plus-computer-view') === ID);
+  studioPage.loadURL = async () => {}; studioPage.executeJavaScript = async () => 2;
+  studioPage.fire('dom-ready'); studioPage.fire('dom-ready'); await tick();
+  shows = 0; runTimers(); await tick();
+  assert.deepEqual(snap(), { loading: true, noPicker: true, problem: undefined }, 'Ev is still read: the way back at once');
+  shows = 2; runTimers(); await tick();
+  assert.deepEqual(snap(), { loading: false, noPicker: false, problem: undefined });
+  // The page says hello and shows something, but not its own picker (its sidebar in the icon rail, other markup there):
+  // this Mac's picker floats over it.
+  shows = 1; runTimers(); await tick();
+  assert.deepEqual(snap(), { loading: false, noPicker: true, problem: undefined }, 'no picker of its own: this Mac\'s picker over it');
+  shows = 2; runTimers(); await tick(); assert.equal(views.getSnapshot().noPicker, false);
+  // A read that does not answer (a busy or hung page): one read at a time, and after 3 s this Mac's picker floats over
+  // it. The page stays (no spinner over a busy page that works); its answer hides the picker again.
+  { const js = ev.executeJavaScript; let reads = 0; let answer;
+    ev.executeJavaScript = (code) => (code === PROBE ? (reads++, new Promise((r) => { answer = r; })) : Promise.resolve());
+    runTimers(); await tick(); runTimers(); await tick();
+    assert.equal(reads, 1, 'one read at a time'); assert.equal(views.getSnapshot().noPicker, false, 'not yet');
+    const realNow = Date.now; Date.now = () => realNow() + 4000;
+    try { runTimers(); await tick(); } finally { Date.now = realNow; }
+    assert.deepEqual(snap(), { loading: false, noPicker: true, problem: undefined }, 'no answer in 3 s: the way back, the page stays');
+    answer(2); await tick(); assert.deepEqual(snap(), { loading: false, noPicker: false, problem: undefined }, 'its late answer counts');
+    ev.executeJavaScript = js; runTimers(); await tick(); }
+  // Its process ends (a crash; dsh's desktop app also closes a page): the message at once. Try again loads it again.
+  ev.fire('render-process-gone', {}); assert.equal(views.getSnapshot().problem, 'gone'); assert.ok(message());
+  find(message(), 'data-composer-plus-computer-retry').p.onClick(); await tick();
+  assert.equal(opens, opensBefore + 2, 'Try again: a new ticket'); assert.equal(views.getSnapshot().current, ID3, 'on screen');
+  assert.notEqual(pageOf(), ev, 'a new page'); assert.equal(views.getSnapshot().loading, true);
+  ev = await open(); assert.equal(views.getSnapshot().loading, false);
+  // A load that fails (the relay's port closed): the message. A cancelled navigation (a download link) and a frame of
+  // the page are no failure.
+  ev.fire('did-fail-load', { isMainFrame: true, errorCode: -3 }); ev.fire('did-fail-load', { isMainFrame: false, errorCode: -102 });
+  assert.equal(views.getSnapshot().problem, undefined, 'a cancelled navigation, a frame');
+  ev.fire('did-fail-load', { isMainFrame: true, errorCode: -102 }); assert.equal(views.getSnapshot().problem, 'failed'); assert.ok(message());
+  // The relay's own error page (the computer sleeps, the wrong port, dsh closed there): the message with its words.
+  await views.select('self'); await views.select(ID3); await tick(); ev = await open();
+  pushEvent({ failed: 'unreachable', from: ID3 }); await tick();
+  m = message(); assert.equal(views.getSnapshot().problem, 'unreachable');
+  // The relay says `failed` for each error there (asleep, Tailscale off, a wrong port, its dsh closed): both hints.
+  assert.ok(has(m, 'computers.relay.unreachable') && has(m, 'computers.relay.unreachableHint') && has(m, 'computers.notOpenedHint'), 'the relay\'s words and the other causes');
+  assert.equal(find(m, 'data-composer-plus-computer-return').p.autoFocus, true, 'Back to this Mac gets the focus');
+  pushEvent({ hello: true, from: ID3 }); await tick(); assert.equal(message(), null, 'Try again in that page worked');
+  // This Mac while a computer opens: back at once; the page that opens later stays hidden.
+  ev.fire('render-process-gone', {});
+  gate = deferred(); const again = views.retry(); await tick();
+  assert.equal(views.getSnapshot().busy, true);
+  assert.deepEqual(await views.select('self'), { shown: 'self' }, 'This Mac while a computer opens');
+  gate.resolve(); gate = null; await again; await tick();
+  assert.equal(views.getSnapshot().current, 'self', 'the page that opened later does not take the window');
+  assert.equal(root.style.visibility, 'hidden'); assert.notEqual(pageOf().style.visibility, 'visible'); assert.match(pageOf().style.cssText, /visibility:hidden/);
+  // The script in the page: 2 for a picker of Composer Plus that shows, 1 for another control or text that shows (dsh's
+  // app, the relay's page, a text page), 0 for an empty page or dsh's root without its app. It asks the page for these
+  // elements only, and for their visibility with opacity.
+  const asked = [];
+  const PICKER = '[data-composer-plus-computer-picker]'; const SHOWN = 'main, h1, h2, p, pre, button, input, textarea';
+  const run = (body, found = {}) => new Function('document', `return ${PROBE}`)({ body, querySelectorAll: (s) => { asked.push(s); return found[s] ?? []; } });
+  const el = (visible) => ({ checkVisibility: (o) => { asked.push(o); return visible; } });
+  assert.equal(run(null), 0, 'no body');
+  assert.equal(run({}), 0, 'an empty page, or dsh\'s root without its app (it stopped)');
+  assert.equal(run({}, { [SHOWN]: [el(false), el(true)] }), 1, 'dsh\'s app without the picker, the relay\'s page, a text page');
+  assert.equal(run({}, { [SHOWN]: [el(false)] }), 0, 'a hidden element only');
+  assert.equal(run({}, { [PICKER]: [el(true)], [SHOWN]: [el(true)] }), 2, 'its own picker shows');
+  assert.equal(run({}, { [PICKER]: [el(false)], [SHOWN]: [el(true)] }), 1, 'its picker is hidden (the sidebar in the icon rail)');
+  assert.ok(asked.includes(SHOWN) && asked.includes(PICKER), 'controls and texts, and the picker');
+  assert.deepEqual(asked.find((x) => typeof x === 'object'), { opacityProperty: true, visibilityProperty: true });
+}
+
 // Switch off: every page and lease, the root, the timer and the loop go; nothing in the window.
 await views.select(ID);
 root.children.find((c) => c.getAttribute('data-composer-plus-computer-view') === ID).fire('did-start-navigation', { isMainFrame: true, url: 'http://127.0.0.1:5555/' });
-assert.equal(timers.size, 1, 'a hello wait runs');
+assert.ok(timers.size > 0, 'timers run (the hello wait, the page wait)');
 // The float goes with the picker (React unmounts the slot).
 { const m = mount(); const f = m.out.host; assert.equal(f.hasAttribute('data-composer-plus-computer-float'), true); assert.equal(f.isConnected, true); m.cleanup(); assert.equal(f.isConnected, false, 'the float is gone'); }
 await settings.setFeature('remoteComputers', false);

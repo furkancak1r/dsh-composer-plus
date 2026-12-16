@@ -12,12 +12,24 @@ globalThis.document = { visibilityState: 'visible', querySelector: () => null, q
 const tick = async () => { for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r)); };
 
 let assistantOn = true; let statusId = 's-assistant'; const switches = { free: { on: true, active: true }, notify: { on: false, scope: 'automations' } }; const posts = [];
+let notifyProjects = [{ project: '/demo/acme-web', title: 'acme-web', off: false }, { project: '/demo/weather-cli', title: 'weather-cli', off: true }];
+const projectPosts = [];
+const notifyChatState = { on: true, notify: true, sessionId: 's-web', off: false, chatOff: false, projectOff: false, cwd: '/demo/acme-web' };
 let statusReads = 0;
 globalThis.fetch = async (url, init) => {
   const u = String(url);
   if (u === '/api/composer-plus.assistant-switch') { if (init?.method === 'POST') assistantOn = JSON.parse(init.body).on; return Response.json({ on: assistantOn }); }
   if (u === '/api/composer-plus.assistant-status') { statusReads++; return Response.json({ sessionId: assistantOn ? statusId : null }); }
   if (u === '/api/composer-plus.assistant') return Response.json({ sessionId: statusId });
+  if (u === '/api/composer-plus.assistant-notify-chat') {
+    if (init?.method === 'POST') {
+      const body = JSON.parse(init.body); projectPosts.push(body);
+      notifyProjects = notifyProjects.map((p) => (p.project === body.project ? { ...p, off: body.off } : p));
+      return Response.json({ on: true, notify: true, project: body.project, off: body.off });
+    }
+    return Response.json({ on: true, notify: true, projects: notifyProjects });
+  }
+  if (u.startsWith('/api/composer-plus.assistant-notify-chat?')) return Response.json(notifyChatState);
   for (const [k, route] of [['free', '/api/composer-plus.assistant-free'], ['notify', '/api/composer-plus.assistant-notify']]) {
     if (u === route) { if (init?.method === 'POST') { posts.push([k, JSON.parse(init.body)]); switches[k] = { ...switches[k], ...JSON.parse(init.body) }; } return Response.json(switches[k]); }
   }
@@ -212,6 +224,30 @@ assert.deepEqual(posts.at(-1), ['notify', { on: true }]); assert.equal(toggles.g
   await settings.inject().setFeature('assistantNotify', false); await tick();
   assert.equal(scopeEl(), undefined, 'no menu while news is off');
   await settings.inject().setFeature('assistantNotify', true); await tick();
+}
+// The project list is the Host's choice, not the Tell me about menu's: it shows without a scope (an older Host) and its
+// toggle goes to the same route as the sidebar project rows. The chip names a project exclusion and holds the chat.
+{
+  const [, Settings] = [...live.values()].find(([o]) => o.name === 'settings.section');
+  const tree = () => Settings({ ...settings.inject(), useComposerPlusToggles: (f) => f(toggles.getSnapshot()), t });
+  const projectsEl = () => find(tree(), (n) => typeof n.t === 'function' && n.t.name === 'AssistantNotifyProjects');
+  const el = projectsEl(); assert.ok(el, 'the project list while news is on');
+  el.t(el.p); await tick(); // the first draw starts the read; the next one has it
+  const list = el.t(el.p);
+  assert.ok(find(list, (n) => n.p?.['data-composer-plus-notify-projects'] !== undefined), 'the list renders');
+  assert.ok(find(list, (n) => text(n) === 'acme-web'), 'a workspace folder is listed');
+  const noScope = { subscribe: () => () => {}, getSnapshot: () => ({ projects: [{ project: '/demo/acme-web', title: 'acme-web', off: false }], busy: false, error: null }), load() {}, toggle() {} };
+  assert.ok(find(projectsEl().t({ store: noScope, t }), (n) => n.p?.['data-composer-plus-notify-projects'] !== undefined), 'no scope menu: the list stays');
+  projectPosts.length = 0;
+  assert.equal(await el.p.store.toggle({ project: '/demo/acme-web', off: false }), true);
+  assert.deepEqual(projectPosts, [{ project: '/demo/acme-web', off: true }], 'one project change');
+  assert.ok(find(projectsEl().t(projectsEl().p), (n) => n.t === 'button' && n.p['aria-pressed'] === true), 'the project shows off after its toggle');
+  const [, Chip] = entry('conversation.session.header.utilities', 'assistant-notify-chat');
+  const chats = { subscribe: () => () => {}, of: () => ({ known: true, active: true, off: true, chatOff: false, projectOff: true, busy: false, error: null }), read() {}, set() {} };
+  const chip = Chip({ sessionId: 's-web', chats, isSubagent: () => false, prefix: 'assistantNotify.chat', attr: 'data-composer-plus-notify-chat', t });
+  const button = find(chip, (n) => n.t === 'button');
+  assert.equal(button.p.disabled, true, 'a project exclusion holds the chat chip');
+  assert.match(text(button), /assistantNotify\.chat\.projectOff/);
 }
 await settings.inject().setFeature('assistantFree', false); await tick();
 assert.deepEqual(posts.at(-1), ['free', { on: false }]);

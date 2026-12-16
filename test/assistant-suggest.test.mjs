@@ -189,11 +189,47 @@ try {
   // Another chat gets no suggestions.
   assert.equal((await fetchRoute(undefined, '?sessionId=s-web')).body.suggest, undefined);
 
+  // Every click asks for new suggestions: the note lists the already shown ones, a set that repeats a shown title
+  // (folded) keeps only the fresh ones, all repeated is refused, and × deletes a card that never comes again.
+  {
+    clock += 1; steers.length = 0; heads.length = 0;
+    r = await post({ sessionId: 's-a', action: 'suggest' }); assert.equal(r.body.asked, clock, 'a new request after the cards came');
+    const entered2 = await preStep([steers[0]]);
+    const note2 = entered2.messages.find((m) => typeof m.content?.[0]?.text === 'string' && m.content[0].text.startsWith('[Composer Plus → Status panel] The user clicked "Get suggestions"'));
+    assert.ok(note2, 'the new note is there');
+    assert.match(note2.content[0].text, /Already shown suggestions/, 'the note lists the shown ones');
+    assert.match(note2.content[0].text, /E2E testlerini CI'a al/); assert.match(note2.content[0].text, /Ortak log görüntüleyici/);
+    await assert.rejects(tool.execute({ suggestions: [{ title: 'e2e testlerini ci\'a al', text: 'x', why: 'y', source: 'z' }] }, { agent: damon }), (e) => e.status === 400 && /already shown/.test(e.message), 'all repeated: refused');
+    clock += 1;
+    const res2 = await tool.execute({ suggestions: [
+      { title: 'Ortak log görüntüleyici', text: 'Tekrar.', why: 'Eski.', source: 'sohbet' },
+      { project: 'Promes', title: 'Logları tek panelde topla', text: 'Sunucu logları tek sayfada.', why: 'Üç sunucuya bağlanma bitsin.', source: 'sohbet' }] }, { agent: damon });
+    assert.match(res2, /shows 1 suggestion cards \(1 already shown\)/, 'the repeated card is left out');
+    r = await get();
+    assert.deepEqual(r.body.suggest.items.map((i) => i.title), ['Logları tek panelde topla'], 'only the fresh card shows');
+    assert.deepEqual(Object.keys(r.body.suggest).sort(), ['at', 'items'], 'seen stays on the Host (not in the GET)');
+    const saved2 = JSON.parse(readFileSync(join(home, 'storages', 'dsh-composer-plus', 'assistant-suggestions.json'), 'utf8'));
+    assert.deepEqual(saved2.chats['s-a'].seen.map((e) => e.label), ['Promes: E2E testlerini CI\'a al', 'Ortak log görüntüleyici', 'Promes: Logları tek panelde topla'], 'the seen labels are saved with the cards');
+    // × of the only card: the set is empty, the seen list stays (a restart keeps it too).
+    const del = await post({ sessionId: 's-a', action: 'suggestDismiss', index: 0 });
+    assert.equal(del.status, 200); assert.deepEqual(del.body.suggest.items, [], 'the card is deleted');
+    assert.equal((await post({ sessionId: 's-a', action: 'suggestDismiss', index: 0 })).status, 404, 'no card left to delete');
+    assert.equal((await post({ sessionId: 's-web', action: 'suggestDismiss', index: 0 })).status, 404, 'not for another chat');
+    assert.equal((await post({ sessionId: 's-a', action: 'suggestDismiss', index: 0, extra: 1 })).status, 400, 'a bad body');
+    clock += 1;
+    const res3 = await tool.execute({ suggestions: [
+      { project: 'Promes', title: 'Logları tek panelde topla', text: 'Tekrar.', why: 'Eski.', source: 'sohbet' },
+      { title: 'Yedekleri haftalık doğrula', text: 'Yedek alındı mı her hafta kontrol et.', why: 'Sessiz bozulma geç fark ediliyor.', source: 'Hafıza: yedek' }] }, { agent: damon });
+    assert.match(res3, /shows 1 suggestion cards \(1 already shown\)/, 'the deleted card never comes again');
+    r = await get();
+    assert.deepEqual(r.body.suggest.items.map((i) => i.title), ['Yedekleri haftalık doğrula'], 'only the new card shows after the delete');
+  }
+
   // A turn that took the note and ended with no subagent and no tool: missed; the next click asks again. Review 1: a
   // chat_new for the user's own work in that turn does not count as the notes subagent, and it still gets the nudge.
   clock += 1; steers.length = 0; r = await post({ sessionId: 's-a', action: 'suggest' }); assert.equal(steers.length, 1);
   await preStep([steers[0]]); event('turn/start'); event('tool/call', { name: 'chats_list', arguments: '{}' }); event('tool/call', { name: 'chat_new', arguments: '{}' }); event('turn/end', { reason: { kind: 'completed' } });
-  r = await get(); assert.equal(r.body.suggestMissed, true, 'missed'); assert.equal(r.body.suggest.at, NOW + 60000, 'the older cards stay');
+  r = await get(); assert.equal(r.body.suggestMissed, true, 'missed'); assert.ok(r.body.suggest.at > NOW + 60000, 'the older cards stay');
   assert.match(nudge(), /in your last turn you started work/, 'other work in the turn with the note still gets the to-do nudge');
   event('turn/start'); event('tool/call', { name: 'todo_list_add', arguments: '{"text":"x"}' }); event('turn/end', { reason: { kind: 'completed' } });
   clock += 1; r = await post({ sessionId: 's-a', action: 'suggest' }); assert.equal(r.body.asked, clock, 'after a missed turn, it asks again'); assert.equal(steers.length, 2);

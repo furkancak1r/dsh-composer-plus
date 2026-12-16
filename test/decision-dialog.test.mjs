@@ -385,6 +385,26 @@ for (const h of hooks) h?.off?.(); assert.equal(dialog.open, false); assert.equa
   for (const h of hooks) h?.off?.(); assert.equal(ls.size, 0); assert.equal(docLs.size, 0, 'every listener goes');
   React.useEffect = realEffect; globalThis.document = realDoc; hooks = saved;
 }
+// 3b. The first open (Furkan, 2026-12-14, "imleç soruya gelsin"): showModal() puts the focus on the first button (‹),
+// and the focus still goes to the question, so Enter sends. Later, ‹ › keep it (pressed again, they go on).
+{
+  const saved = hooks; hooks = []; let focusQ = 0;
+  const navBtn = { hasAttribute: (k) => k === 'data-dc-nav' };
+  const realDoc = globalThis.document; globalThis.document = { activeElement: null, addEventListener() {}, removeEventListener() {} };
+  const fd = { open: false, showModal() { this.open = true; globalThis.document.activeElement = navBtn; }, close() { this.open = false; }, matches: () => true,
+    contains: (el) => el === navBtn, addEventListener() {}, removeEventListener() {},
+    querySelector: (sel) => (sel === '[data-dc-focus]' ? { focus: () => { focusQ += 1; } } : null) };
+  const list = [{ id: 'f1', text: 'Karar ver: F1', owner: 'user', created: NOW, options: ['A', 'B'] }, { id: 'f2', text: 'Karar ver: F2', owner: 'user', created: NOW, options: ['C', 'D'] }];
+  let st = { answered: new Map(), drafts: new Map(), later: [], error: null };
+  const draw = () => { hi = 0; pending = []; const tr = DecisionDialog({ sessionId: 's-f', notes: list, decide: st, setDecide: (f) => { st = typeof f === 'function' ? f(st) : f; }, picks, remove, t, lang: 'tr', onClose: () => {} });
+    tr.p.ref.current = fd; for (const f of pending) f(); return tr; };
+  let tr = draw();
+  assert.equal(fd.open, true); assert.equal(focusQ, 1, 'the first open: the focus goes from ‹ to the question (Enter sends)');
+  find(tr, (n) => n.t === 'button' && n.p['data-dc-nav'] === 'next')[0].p.onClick(); tr = draw();
+  assert.equal(find(tr, (n) => n.p?.['data-decision'] !== undefined)[0]?.p['data-decision'], 'f2', '› shows the next card');
+  assert.equal(focusQ, 1, '› keeps the focus on the button (pressed again, it goes on)');
+  for (const h of hooks) h?.off?.(); globalThis.document = realDoc; hooks = saved;
+}
 
 // 4. DecidePeek and canPeek (Furkan, 2026-11-26: "yeni karar istediğinde input alanı boşsa otomatik olarak pop up
 // çıkartabilirsin damonda isem").
@@ -453,7 +473,8 @@ for (const h of hooks) h?.off?.(); assert.equal(dialog.open, false); assert.equa
   hooks = []; decide = { answered: new Map(), drafts: new Map(), later: [], error: null, suggested: new Set() };
   let sg = null; let sgAsk = null;
   const d5 = { ...dialog, open: true, addEventListener() {}, removeEventListener() {} };
-  const draw = () => { hi = 0; pending = []; tree = SuggestionsDialog({ sessionId: 's-s', suggest: sg, sgAsk, decide, setDecide, picks, t, lang: 'tr', onClose: () => {} }); tree.p.ref.current = d5; for (const f of pending) f(); return tree; };
+  const dismissedSg = []; let dismissOk = true;
+  const draw = () => { hi = 0; pending = []; tree = SuggestionsDialog({ sessionId: 's-s', suggest: sg, sgAsk, decide, setDecide, picks, t, lang: 'tr', onClose: () => {}, onDismiss: (index) => { dismissedSg.push(index); if (!dismissOk) return false; sg = { ...sg, items: sg.items.filter((_, i) => i !== index) }; return true; } }); tree.p.ref.current = d5; for (const f of pending) f(); return tree; };
   // No ask button and no "Öneri getir" text in the dialog, in any state.
   const noAsk = (what) => {
     assert.equal(btn('suggest'), undefined, `${what}: no Get suggestions button in the dialog`);
@@ -486,6 +507,19 @@ for (const h of hooks) h?.off?.(); assert.equal(dialog.open, false); assert.equa
   failSend = 'the chat is closed'; clock += 1000; cards5()[1].p.onClick(); await flush(); draw(); failSend = null;
   assert.equal(cards5()[1].p['aria-disabled'], false, 'a failed send: the card can go again'); assert.match(text(find(tree, (n) => n.p?.role === 'alert')[0]), /Gönderilemedi: the chat is closed/, 'a failed send shows its reason in the window');
   assert.ok(sent.slice(saved[2]).every(([, m]) => /^Öneri: /.test(m)), 'every sent text is a suggestion');
+  // × of a card: deletes that card (its raw index: the approval card between them never shows); a failed delete
+  // keeps the card and says so.
+  const delBtns = () => find(tree, (n) => n.t === 'button' && n.p['data-suggestion-delete'] !== undefined);
+  assert.equal(delBtns().length, 2, 'each card has its ×');
+  assert.match(delBtns()[1].p['aria-label'], /sil: Yeni proje: ortak log görüntüleyici/i, 'the × names its card');
+  dismissOk = false; clock += 1000; delBtns()[1].p.onClick({ stopPropagation() {} }); await flush(); draw();
+  assert.deepEqual(dismissedSg, [2], 'the delete asks for the card index');
+  assert.equal(cards5().length, 2, 'a failed delete keeps the card');
+  assert.match(text(find(tree, (n) => n.p?.role === 'alert')[0]), /Öneri silinemedi/, 'a failed delete says so');
+  dismissOk = true; clock += 1000; delBtns()[1].p.onClick({ stopPropagation() {} }); await flush(); draw();
+  assert.deepEqual(dismissedSg, [2, 2], 'the delete asks again');
+  assert.equal(cards5().length, 1, 'the card is gone');
+  assert.match(text(cards5()[0]), /E2E testlerini CI'a al/, 'the other card stays');
   // With a decision on screen, the suggestion cards come after the card area; still no ask button.
   {
     hooks = []; hi = 0; pending = [];
