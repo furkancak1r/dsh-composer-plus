@@ -2929,7 +2929,6 @@
     "status.task.failed": "失敗",
     "status.task.stopped": "停止",
     "status.history": "履歴",
-    "status.dismiss": "リストから隠す: {task}",
     "status.insert": "メッセージ入力欄に書く：{item}",
     "status.insertShort": "メッセージ入力欄に書く",
     "status.insert.item": "やること：{text}",

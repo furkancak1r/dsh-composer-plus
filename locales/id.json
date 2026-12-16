@@ -2929,7 +2929,6 @@
     "status.task.failed": "Gagal",
     "status.task.stopped": "Dihentikan",
     "status.history": "Riwayat",
-    "status.dismiss": "Sembunyikan dari daftar: {task}",
     "status.insert": "Tulis di kotak pesan: {item}",
     "status.insertShort": "Tulis di kotak pesan",
     "status.insert.item": "Tugas: {text}",

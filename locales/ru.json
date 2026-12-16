@@ -2929,7 +2929,6 @@
     "status.task.failed": "Ошибка",
     "status.task.stopped": "Остановлено",
     "status.history": "История",
-    "status.dismiss": "Скрыть из списка: {task}",
     "status.insert": "Написать в поле сообщения: {item}",
     "status.insertShort": "Написать в поле сообщения",
     "status.insert.item": "Дело: {text}",

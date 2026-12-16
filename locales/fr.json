@@ -2929,7 +2929,6 @@
     "status.task.failed": "Échec",
     "status.task.stopped": "Arrêtée",
     "status.history": "Historique",
-    "status.dismiss": "Masquer de la liste : {task}",
     "status.insert": "Écrire dans la zone de message : {item}",
     "status.insertShort": "Écrire dans la zone de message",
     "status.insert.item": "À faire : {text}",

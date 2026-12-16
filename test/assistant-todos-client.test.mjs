@@ -318,7 +318,8 @@ find(taskCard(root, 'c-run'), (n) => n.t === 'button' && n.p.className === 'cp-c
 showTab('suruyor');
 // Projects (a row in the header's "…" menu): closed rows with one line (the summary's sentence, else the chat count).
 const projectsBtn = () => find(panel(), (n) => n.t === 'button' && /-projects$/.test(n.p.id ?? ''))[0];
-assert.equal(projectsBtn().p['aria-expanded'], false, 'the projects are behind their button'); assert.equal(find(root, (n) => n.p?.className === 'cp-st-row').length, 0);
+// A menu row closes the menu: it says the state with data-open, not aria-expanded (review 1, 2026-12-16).
+assert.equal(projectsBtn().p['data-open'], 'false', 'the projects are behind their button'); assert.equal(projectsBtn().p['aria-expanded'], undefined, 'no aria-expanded on a menu row'); assert.equal(find(root, (n) => n.p?.className === 'cp-st-row').length, 0);
 projectsBtn().p.onClick(); tree = panel();
 let rows = find(tree, (n) => n.t === 'button' && n.p.className === 'cp-st-row' && n.p['aria-expanded'] !== undefined);
 assert.deepEqual(rows.map((r) => r.p['aria-expanded']), [false, false], 'closed by default');
@@ -1065,6 +1066,11 @@ const cardsOf = (tr, g) => find(tr, (n) => n.t === 'li' && n.p.className === 'cp
   assert.equal(tabBtn(tr, 'sorun'), undefined, 'and no Sorun tab');
   assert.ok(JSON.parse(mem.get('dsh-composer-plus.status-tasks-dismissed')).includes(`c-fail|${NOW - 200000}`));
   dismissFail = false;
+  // The picked Sorun tab went: a new Sorun card does not take the panel back to Sorun (review 1, 2026-12-16).
+  tasks = [...tasks, { id: 'c-fail2', title: 'Crash 2', state: 'failed', started: NOW - 800000, ended: NOW - 100000 }]; await panelProps.store.load('s-assistant');
+  tr = panel(); assert.ok(tabBtn(tr, 'sorun'), 'the Sorun tab is back with the new card');
+  assert.equal(tabPanel(tr).p['data-tab'], 'suruyor', 'the open tab does not jump to Sorun');
+  tasks = tasks.filter((t) => t.id !== 'c-fail2'); await panelProps.store.load('s-assistant'); tr = panel();
   // Two windows: the other one hid Hotels after this panel read the list; this Gördüm keeps that key (it reads the list again).
   mem.set('dsh-composer-plus.status-tasks-dismissed', '[]'); rt.clear(); tr = showTab('bitti');
   mem.set('dsh-composer-plus.status-tasks-dismissed', JSON.stringify([`c-stop|${NOW - 300000}`]));
@@ -1274,7 +1280,7 @@ pickFilter('running'); // back to the default (Çalışıyor) for the next check
 // Projects button opens them): the data (the format: test/status-insert.test.mjs), appended after the draft, focus in
 // the composer, nothing sent, no id.
 {
-  if (projectsBtn().p['aria-expanded'] !== true) projectsBtn().p.onClick();
+  if (projectsBtn().p['data-open'] !== 'true') projectsBtn().p.onClick();
   // A project row and a Sürüyor card: → ("status.insert…" in its name); a Bugün bitti card: "Mesaj kutusuna yaz" in its "…" menu.
   const writes = () => find(panel(), (n) => n.t === 'button' && /^status\.insert(Short)?:/.test(n.p['aria-label'] ?? ''));
   const names = writes().map((b) => b.p['aria-label']); pickFilter('todo'); names.push(...writes().map((b) => b.p['aria-label']).filter((n) => !names.includes(n)));
@@ -1598,7 +1604,8 @@ tree = panel(); find(tree, (n) => n.t === 'button' && n.p['aria-expanded'] === t
 tree = panel(); assert.equal(find(tree, (n) => n.p?.className === 'cp-st-body').length, 0, 'a closed stack: only the header, the Onay card and the tabs');
 assert.equal(find(tree, (n) => n.p?.role === 'tablist' && n.p.className === 'cp-st-tabs').length, 1, 'the tabs stay in a closed stack');
 assert.equal(find(tree, (n) => n.p?.role === 'tabpanel').length, 0, 'no tab content in a closed stack');
-assert.equal(find(tree, (n) => n.p?.['data-open'] === 'false').length, 1);
+assert.ok(tabsOf(tree).every((b) => b.p['aria-controls'] === undefined), 'a closed stack\'s tabs control no missing tab body');
+assert.equal(find(tree, (n) => n.p?.['data-open'] === 'false' && n.p.role === undefined && n.p.id === undefined).length, 1);
 
 // Typing: dsh draws the dock seat again at each key; the seat draws nothing and the panel is not drawn.
 const r1 = renders; for (let i = 0; i < 20; i++) seatOut('s-assistant');
