@@ -15975,7 +15975,13 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
   const kidRuns = (ask) => ask?.child !== undefined && get('agents')?.get?.(ask.child)?.status === 'running';
   const askOpen = (ask, ms) => { if (kidRuns(ask)) ask.alive = now(); return now() - Math.max(ask.at, ask.alive ?? 0) < ms; };
   // Review 2: only the child with SUGGEST_KID_LABEL stops; a fallback child can be Damon's other work.
-  const stopKid = (ask) => { const kid = ask.labeled ? get('agents')?.get?.(ask.child) : undefined; if (kid?.status === 'running') kid.cancel({ kind: 'user' }, { keepInbox: true }); };
+  const stopKid = (ask) => {
+    try { const kid = ask.labeled ? get('agents')?.get?.(ask.child) : undefined; if (kid?.status === 'running') kid.cancel({ kind: 'user' }, { keepInbox: true }); }
+    catch (error) { ctx.logger?.warn?.(`dsh-composer-plus: could not stop the suggestions subagent: ${String(error?.message ?? error).slice(0, 300)}`); }
+  };
+  // Review 4: a stopped request stops its labeled children (new or resumed) only for SUGGEST_ASK_MS after the request or
+  // after its notes subagent last ran, so Damon's later work with that name is never stopped days later.
+  const stopping = (ask) => ask?.stopped === true && now() - Math.max(ask.at, ask.alive ?? 0) < SUGGEST_ASK_MS;
   const tools = [
     {
       name: 'todo_list_add',
@@ -16196,7 +16202,12 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
   // (no new turn that you did not ask for).
   const lastEnd = new Map(); // chat id → reason kind of its last turn end
   ctx.on('agent/status', ({ agent, status } = {}) => {
-    for (const sg of suggestAsks.values()) if (sg.child !== undefined && sg.child === agent?.id) sg.alive = now(); // the notes child ended now
+    for (const sg of suggestAsks.values()) {
+      if (sg.child === undefined || sg.child !== agent?.id) continue;
+      // Review 4: Damon resumed a stopped notes child (send_message gives no subagent/catalog): it stops again.
+      if (status === 'running' && stopping(sg)) queueMicrotask(() => stopKid(sg));
+      sg.alive = now(); // the notes child started or ended now
+    }
     if (status === 'running' || !Object.values(NOTES).some((n) => n.asks.has(agent?.id))) return;
     queueMicrotask(() => {
       const markers = agent.status === 'idle' ? (agent.inbox?.nextStep ?? []).filter?.(noteKind) ?? [] : [];
@@ -16237,12 +16248,12 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
     } else if (event?.type === 'subagent/catalog') {
       // The notes subagent: the child of the turn with the note that has SUGGEST_KID_LABEL (the note asks for it), else
       // the first direct child of that turn (any subagent tool). A stopped request takes and stops each labeled child,
-      // also of a later turn (review 3: Damon can resume the note's work), until the next ask; never another child.
+      // also of a later turn (review 3: Damon can resume the note's work), while `stopping`; never another child.
       const sg = suggestAsks.get(id); const kid = event.data?.childId;
       const labeled = event.data?.label === SUGGEST_KID_LABEL;
-      if ((sg?.taken || sg?.stopped) && isText(kid, 128) && event.data?.mode !== 'external' && (sg.stopped ? labeled : !sg.labeled && (sg.child === undefined || labeled))) {
+      if ((sg?.taken || stopping(sg)) && isText(kid, 128) && event.data?.mode !== 'external' && (sg.stopped ? labeled : !sg.labeled && (sg.child === undefined || labeled))) {
         Object.assign(sg, { started: true, child: kid, labeled, alive: now() });
-        if (sg.stopped) { try { stopKid(sg); } catch (error) { ctx.logger?.warn?.(`dsh-composer-plus: could not stop the suggestions subagent: ${String(error?.message ?? error).slice(0, 300)}`); } }
+        if (sg.stopped) stopKid(sg);
       }
     } else if (event?.type === 'turn/end') {
       const turn = turns.get(id); turns.delete(id); lastEnd.set(id, event.data?.reason?.kind);
@@ -16530,7 +16541,7 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
         const sg = suggestAsks.get(sessionId);
         if (sg === undefined || sg.missed || sg.stopped || !askOpen(sg, SUGGEST_ASK_MS)) return json({ stopped: false });
         sg.stopped = true;
-        try { stopKid(sg); } catch (error) { ctx.logger?.warn?.(`dsh-composer-plus: could not stop the suggestions subagent: ${String(error?.message ?? error).slice(0, 300)}`); }
+        stopKid(sg);
         for (const m of [...(agent.inbox?.nextStep ?? []), ...(agent.inbox?.nextTurn ?? [])]) {
           if (m?.source?.kind === SUGGEST_SOURCE) { try { agent.inbox.remove(m.id); } catch { /* it went meanwhile */ } }
         }
