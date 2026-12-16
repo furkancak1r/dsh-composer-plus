@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		0A8BF6B0539F1BB0301981DA /* Tests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 417945DE94B4DFDC5CF7C658 /* Tests.swift */; };
 		120CFB76774A947C8E6D941C /* UI.swift in Sources */ = {isa = PBXBuildFile; fileRef = 103E8635316C4C164DB2004B /* UI.swift */; };
+		5B0C3E7A9D1F2468ACE13579 /* reminder.caf in Resources */ = {isa = PBXBuildFile; fileRef = C3A1F0E2D4B6978812345ABC /* reminder.caf */; };
 		628E61CC8993B940499F07FB /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = E28D98AB577CCA2424C9FE82 /* Localizable.xcstrings */; };
 		71382A7FDE05DCFCC331030F /* Tether Tailscale.shortcut in Resources */ = {isa = PBXBuildFile; fileRef = 409B377E5F9CEC2B21C8E27A /* Tether Tailscale.shortcut */; };
 		820FF828C9135F6C84570941 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 2648E3EE0D92818C57AFFC77 /* Assets.xcassets */; };
@@ -32,6 +33,7 @@
 		2CB7D506F1616F7800D23383 /* DSHMobile.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = DSHMobile.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		409B377E5F9CEC2B21C8E27A /* Tether Tailscale.shortcut */ = {isa = PBXFileReference; path = "Tether Tailscale.shortcut"; sourceTree = "<group>"; };
 		417945DE94B4DFDC5CF7C658 /* Tests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Tests.swift; sourceTree = "<group>"; };
+		C3A1F0E2D4B6978812345ABC /* reminder.caf */ = {isa = PBXFileReference; path = reminder.caf; sourceTree = "<group>"; };
 		E28D98AB577CCA2424C9FE82 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		F0A5A7F61BB4B4714A476461 /* Core.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Core.swift; sourceTree = "<group>"; };
 		F8665029EBDFBA57142FA7FC /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
@@ -70,6 +72,7 @@
 			children = (
 				2648E3EE0D92818C57AFFC77 /* Assets.xcassets */,
 				F8665029EBDFBA57142FA7FC /* Info.plist */,
+				C3A1F0E2D4B6978812345ABC /* reminder.caf */,
 				409B377E5F9CEC2B21C8E27A /* Tether Tailscale.shortcut */,
 				E28D98AB577CCA2424C9FE82 /* Localizable.xcstrings */,
 			);
@@ -171,6 +174,7 @@
 			files = (
 				820FF828C9135F6C84570941 /* Assets.xcassets in Resources */,
 				628E61CC8993B940499F07FB /* Localizable.xcstrings in Resources */,
+				5B0C3E7A9D1F2468ACE13579 /* reminder.caf in Resources */,
 				71382A7FDE05DCFCC331030F /* Tether Tailscale.shortcut in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
