@@ -190,6 +190,20 @@ Tether's port `statusCards` (`tether/ios/Sources/Core.swift`) groups a task that
 ## Last checkpoint
 - Phases 1-4 done (plan 489ad406, fix 1a7d58c7, green tests above); review round 1 done and its P3/P4 fixed. Open: commit this plan and the FEATURES.md wording, merge into local main (`--no-ff`), `node scripts/live-copy-check.mjs` after the merge. Last passing test commands: the iOS command with the `id=` destination above, and `npm test`.
 
+# Release 1.43.0 and the live copy (branch chore/release-1.43.0, base main dfe1bb9c, 2026-12-15)
+
+Furkan's approval (exact text, typed on 2026-12-15): "Onaylıyorum (herkese açık yayın): Composer Plus 1.43.0 release çıkarılsın; sürüm artışı yapılsın, notlar İngilizce (en), Çince (zh), Türkçe (tr), İspanyolca (es), Brezilya Portekizcesi (pt-BR), Fransızca (fr), Almanca (de), Rusça (ru), Japonca (ja), Korece (ko), Endonezce (id), Vietnamca (vi), Hintçe (hi) yazılsın; main push, GitHub release, release.yml ile npm yayını, gerekiyorsa eklenti listesi PR'ı; sonra canlı kopya yedek alınıp bu sürüm commit'iyle güncellensin." Earlier in the same chat: "Tamam: ekran görüntüleri uygun, Composer Plus canlı kopyası yedek alındıktan sonra main dfe1bb9c ile güncellensin."
+
+## Scope
+- Minor bump (v1.42.0..main has a new behavior: automation chats read chats, late scheduled rounds notify Damon). Notes: the automation reads and late note, the web fallback order, the Senden fix, the 1360 px dock fix, the Decisions focus fix.
+- Files: `package.json` (version), the 13 README version notes, `release-notes.json` (13 languages), this plan.
+- Steps: notes review (separate subagent), `npm test`, commit, merge into main, main push, main CI, `gh release create v1.43.0` with `notes.en`, `release.yml` (npm), check GitHub latest and the npm version URL, plugin list PR only when a feature name in the line changes, live copy (live-copy-check before, backup, whole files of the release commit, line 12 id, version, live-copy-check MATCH).
+- Plugin list: the current entry names Assistant with read-only chat checks and the Assistant status panel; 1.43.0 adds no new feature name. Decision: no PR (report to Furkan). PR #22045 (v1.42.0) is open, its check passed.
+
+## Last checkpoint
+- 2026-12-15: notes written, version bumped; `node test/release-notes.test.mjs` passes; `npm test` 194/194.
+- Notes review (separate subagent `notes-review`, default model; the sonnet model is not configured): labels correct in all 13 languages, scripts pass. Fixed in all 13 languages: the waiting task scope ("a chat or a subagent that works for Damon", not only a branch chat), Enter sends "the recommended answer or the text that you typed", the captcha rule is an instruction. Fixed: es subject ("un chat abierto por"), de count phrase, ru "с опозданием". Open: commit, merge, push, CI, release, npm, live copy.
+
 # Automation chats: read tools and late-round note (branch feat/automation-chat-read-late-notice, base main 3d26490f, 2026-12-14)
 
 Approval: Furkan, 2026-12-14, token `2026-12-14-hata-2`, not live. Source: error review `Damon/Günlük/Hata-incelemesi/2026-12-14.md`, Hata 1(a) and Hata 2(a).
