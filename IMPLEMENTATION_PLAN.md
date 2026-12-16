@@ -106,6 +106,15 @@ E. Texts, docs, Tether, tests
 
 ## Last checkpoint
 
+2026-12-16 23:2x - 2026-12-17 00:xx (merge phase, Furkan's approval token 2026-12-16-cp-panel-main-1, not live; Furkan approved the screenshots):
+- `git merge main`: already up to date (main = origin/main = ea486c9b at 23:24).
+- `npm test` 197/197 on aa9f6a4b. Browser (headless, cp-browser) on aa9f6a4b, 0.3.0-rc.2 / 0.2.0-rc.2 / 0.2.1-rc.2: approval-card, running-filter, assistant-todos, card-stack, process-flow-tab, status-canvas, reply-order, reply-images, assistant-renew, corvid-memory, summary-cards, advisor, memory-features (ONLY=perchat,suggest) PASS on all three; dismiss-task PASS on 0.2.0/0.2.1. Known red (on main too): dismiss-task 0.3.0, idle-cpu (0.3.0 seed; canvas-motion 1824/1822 style passes on 0.2.0/0.2.1, main ea486c9b gives 1820 on 0.2.1, verified), status-refresh step 3 (all three), panel-cap 0.3.0.
+- Review round 2 (cp-review-2, damon-reviewer, on `git diff main...HEAD` at aa9f6a4b): P0 0, P1 0, P2 0, P3 1, P4 4. Fixed in 586e8466: P3 `createRollbackCheck`: a failed newest read (false or rejected) hides the `stale` Onay button until the Host answers again (unit test in `test/approve-button.test.mjs`); a rollback that this window did not run shows the old spans for one GET round trip (ponytail note). P4: `feature.assistantTodos.description` in en, zh and 11 locales names the "…" menu rows, not → and ×; the dismiss route docs (`docs/features.json`, generated `docs/ROUTES.md`) and three Host comments name Gördüm and Gizle; two `tether/FEATURES.md` gap rows name the header "…" menu; this plan's Sanal hafıza row text. No new round (Damon's review rule).
+- After the fixes, on 586e8466: `npm test` 197/197 (72 s); browser approval-card, card-stack, status-canvas, assistant-todos PASS on 0.3.0-rc.2, 0.2.0-rc.2, 0.2.1-rc.2. Last passing test command: `npm test`.
+- Open steps: commit this plan, push the branch (no force), `gh run watch`; then in MAIN (main still ea486c9b, status only `?? .sakana/`) `git merge --no-ff feat/damon-panel-top-bar`, `npm test`, `git push origin main`, read main CI per job. No branch commit after the push.
+
+Earlier checkpoint:
+
 2026-12-16 20:2x (finish checkpoint): commits 3607e72c (review 1 P3/P4: stale Sorun pick, `aria-controls`, Projects row `data-open`, dead key `status.dismiss`), f699d60d (comments). main ea486c9b merged in 8fcc148e (3-way docs merges checked by script; generators run again; `build-docs --check`, `build-locales --check` exit 0). Last passing test command: `npm test` 197/197 (59 s) on f699d60d.
 
 Browser results (headless, cp-browser):
