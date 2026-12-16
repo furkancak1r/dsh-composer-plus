@@ -1,3 +1,244 @@
+# Removal guard: a PWD assignment needs approval (branch fix/removal-guard-pwd-approval, base main 9416c4b7, 2026-12-11)
+
+Furkan's approval (exact text, typed by Furkan in the Assistant chat on 2026-12-11), part of this branch: "Composer Plus dal
+kaldırma korumasında PWD ataması onaya bağlansın, test ve review sonrası main'e alınsın". Not live: no push, no live copy,
+no release, no branch or worktree removal, no DSH or AIProxy restart, no Tether change, no change of docs/features.json,
+llms.txt or a README.
+
+Finish phase (Furkan's approval, exact text, typed in the Assistant chat on 2026-12-16, token 2026-12-16-cp-dallar-1):
+"Onaylıyorum (canlı değil): Composer Plus'ta 7 yarım dal (Girdi geçmişi bakımı, README, Damon paneli üst çubuk, Tether
+komut kartı, proje sabitleme, PWD onay koruması, Öneriler penceresi) kendi sohbetlerinde bitirilsin: main dala alınsın,
+çakışmalar elle çözülsün (plan, client.js, features.json ve README dil metinleri), testler, ayrı review, ekranı
+değişenlerde main'den önce ekran görüntüsü bana gösterilsin; sonra dal push, CI, main'e alınsın ve push edilsin". This
+branch is "PWD onay koruması". No screen change, so no screenshot. No live copy, no release, no npm publish, no DSH
+restart; the branch and its worktree stay.
+
+Review round 5 (Furkan's approval, typed in the Assistant chat on 2026-12-16, token 2026-12-16-uclu-1; the part for this
+branch, exact text): "Onaylıyorum (canlı değil): Composer Plus'ta PWD onay koruması dalında review turları,
+düzeltmeler, testler, dal push, CI, main ve push".
+
+Review round 5 fix (Furkan's approval, exact text, typed in the Assistant chat on 2026-12-16, token
+2026-12-16-pwd-duzeltme-1): "Onaylıyorum (canlı değil): Composer Plus PWD onay koruması dalında index.js'teki pwdMoved
+kuralı sıkılaşsın (komutta değişken varsa ~+ ve $PWD yolları onay istesin), test/removal-guard.test.mjs'e yeni test
+satırları eklensin, IMPLEMENTATION_PLAN.md'ye bu düzeltmenin kaydı yazılsın; testler, ayrı review, dal push, CI, main ve
+push".
+
+## Finish phase: work method (2026-12-16)
+1. What an expert also checks here:
+   - The merge of main keeps both guards: feat/approval-guard-rules (another chat) also changes index.js and
+     test/removal-guard.test.mjs. When it is in main, its rows and code stay next to the PWD rows and code.
+   - The PWD rule still holds on the merged code: main changed index.js by about 430 lines (assistant, memory,
+     suggestions); `removalKinds` must keep the `pwd`, `ansiEscape` and `env:home` checks.
+   - No false allow comes in through a merge: every R17 row (old and new) runs in `npm test`.
+   - The review is a safety-gate review: repeat rounds until one round has no P1/P2 (the small-work rule does not apply).
+2. Raw sources: `git diff main...HEAD` (index.js, test/removal-guard.test.mjs, this plan), `removalKinds` in index.js,
+   this section, and main's changes to the same files (`git diff HEAD...main -- index.js test/removal-guard.test.mjs`).
+3. Methods and tools: `git merge main` with each conflict solved by hand (edit tool), `git merge-tree` before the main
+   merge, `npm test` (node scripts/test.mjs), `node test/removal-guard.test.mjs`, a separate review-guard subagent on
+   the final diff, `gh run watch` for the branch and main CI.
+4. Proof that does not depend on me: the R17 rows in test/removal-guard.test.mjs (red before the code change, see
+   phase 2), `npm test` on the branch and three times on main, and the GitHub Actions run on the branch and on main.
+
+## Objective
+In the branch and worktree removal guard (`removalKinds` in index.js), a removal command whose text assigns PWD always
+needs the user's approval: the result is `odd` (both kinds), as for a variable, a pipe or a folder change.
+
+## Trace: what a PWD assignment does today (code reading of index.js on 9416c4b7)
+- `const pwd = inText(/(?<!\$|\$\{)\bPWD\b|\$\{PWD(?!\})/)` (near index.js:6518): true for each PWD in the text or in
+  the commands as the shell reads them that is not a plain `$PWD` or `${PWD}` read (PWD=x, export PWD=x, env PWD=x,
+  read PWD, `${PWD:=x}`, also `echo PWD`). OLDPWD does not match (no word boundary before its PWD).
+- The only use of `pwd` is `homeWord` (near index.js:6520-6524): with `pwd`, a PWD_MARK (an expanded `$PWD`, `${PWD}`,
+  `$(pwd)`) is not read as `~+`, so it stays a word with "$" (unread). Nothing else reads `pwd`.
+- A literal `~+`, `~0` or `~+0` path is read by `placeOf` (HERE) as the chat's folder, also when the text sets PWD. bash
+  reads them from the PWD variable (checked on this Mac, bash 5.3.20 and /bin/bash: `cd /usr; PWD=/var; echo ~+/x`
+  prints `/var/x`; `export PWD=../lib; echo ~+/x` prints `../lib/x`).
+- A git removal (`git branch -D`, `git worktree remove`, …) gets its kind from the git words only; the step rule
+  (`step && (pipe || dirs || DIR_TEXT || VAR_TEXT …)`, near index.js:7003) covers rm-like steps only, and a PWD
+  assignment has no "$" and no folder change word, so it adds nothing.
+- Result today (code reading): `PWD=/x git worktree remove y` is `worktree`, `export PWD=/x; git branch -D y` is
+  `branch`, `env PWD=/x git worktree remove y` is `worktree`: an approval of one kind lets them run. A real gap:
+  `PWD=../../.worktrees; rm -rf ~+/fix-y` in a worktree chat is `none` (the gate reads `~+` as the chat's folder), but
+  bash removes the sibling worktree `fix-y`.
+
+## Invariants
+- Commands without a PWD assignment keep their result (every existing row of test/removal-guard.test.mjs). Exception
+  (review round 3, P4, accepted fail closed): a text with a `$'…'` that has a backslash counts as a PWD and a HOME
+  assignment, so `git commit -m $'a\nb' && git branch -d x` and `IFS=$'\n'; git worktree remove y` are `odd`.
+  Accepted false allow (review round 4, P4), inside the known limit (a repository two or more levels below the removed
+  folder is not read): a `~` folder of `env -C`/`sudo -D` in such a text is not a base
+  (`echo $'\n'; env -C ~/proj/sub/repo rm -rf /Users/<me>/proj` was `branch`, now `none`).
+- `OLDPWD=` alone keeps today's result.
+- A PWD assignment without a removal keeps its result (`none`). Exception (review round 2, P4, accepted fail closed):
+  a write to a `~+` path in a worktree chat (`PWD=/x; echo hi > ~+/notes.txt`) is `odd`, as the HOME and `~-` cases.
+  Since review round 5 the same holds for a `~+` write in a text with a variable (`echo "$X" > ~+/notes.txt`);
+  `echo hi > "$PWD/notes.txt"` stays `none`.
+
+## Acceptance criteria
+- New rows in test/removal-guard.test.mjs: `PWD=/x git worktree remove y`, `export PWD=/x; git branch -D y`,
+  `env PWD=/x git worktree remove y` and `PWD=../../.worktrees; rm -rf ~+/fix-y` are `odd`; `PWD=/x npm test` stays
+  `none`; `OLDPWD=/x git worktree remove y` stays `worktree`. Red before the code change, green after it.
+- `npm test` (package.json `test`: `node scripts/test.mjs`) passes.
+- review-guard (separate subagent) under the merge rule; then commit on the branch, `git merge --no-ff` into local main,
+  `npm test` on main.
+
+## Allowed paths
+index.js, test/removal-guard.test.mjs, IMPLEMENTATION_PLAN.md.
+
+## Phases
+1. Trace (this section). Done.
+2. Test rows first, see them fail. Done: the red run showed `PWD=/x git worktree remove y`: worktree,
+   `export PWD=/x; git branch -D y`: branch, `env PWD=/x git worktree remove y`: worktree,
+   `PWD=../../.worktrees; rm -rf ~+/fix-y`: none, `PWD=../../.worktrees; rsync -a --delete src/ ~+/fix-y`: none (each
+   want odd). The rows without a removal and the OLDPWD= rows passed before the change too.
+3. Smallest code change. Done (index.js, removalKinds):
+   - with `pwd`, a `~+`, `~0` or `~+0` path (pathHit) and such a cd place (`moved`) cannot be read;
+   - `if (pwd && (out.branch || out.worktree)) sure = true;` before `out.odd`;
+   - pwsh: `pwd` is also true for `env:pwd` in any case (Set-Item Env:pwd x); not a plain /i, so pwsh's pwd alias
+     (`pwd; git branch -D y`) keeps `branch`.
+   - A plain removal step without a ~+ path (`PWD=/x; rm -rf build`) keeps its result: rm uses the real folder.
+4. `npm test`. Done (see the last checkpoint).
+5. review-guard round 1 (separate subagent, claude-sonnet-5-5 high): no P0, P1 or P2. P3/P4 fixed: the pwsh
+   `Env:pwd` case; new rows for a cd to ~+, an emptied ref file below ~+, `Set-Item Env:PWD`/`Env:pwd` and the pwsh pwd
+   alias; one comment removed (it repeated the rule comment); a `ponytail:` limit for a PWD name built at run time.
+   No new round for P3/P4 fixes (task rule).
+6. review-guard round 2 on the final diff (separate subagent, default model, security rule): P0=0 P1=0 P2=1 P3=1
+   P4=3. Fixed:
+   - P2: a `$'…'` with a backslash escape (`export $'\x50WD=../../.worktrees'; rm -rf ~+/fix-y`) hid the PWD name
+     (shellCommands keeps the raw text with SUBST). Now `ansiEscape` (sh only) counts as a PWD and a HOME that are not
+     plain reads, so the HOME form (`export $'\x48OME=…'; rm -rf ~/fix-y`) is closed too.
+   - P3: pwsh `Env:\pwd` and `Env:/Pwd` (a drive separator) are seen.
+   - P4: new rows for `~0`, `~+0`, `PWD=/x; rm -rf build` (stays `none`), the `$'…'` forms and the pwsh separator
+     forms; the false deny for a write to `~+` is an accepted exception (Invariants); comment: pwsh env names are not
+     case-sensitive on Windows only.
+   Round 2 had a P2, so round 3 runs on the final diff.
+7. review-guard round 3 on the final diff (separate subagent, default model): P0=0 P1=0 P2=1 P3=0 P4=2. Fixed:
+   - P2: `ansiEscape` and the `env:pwd` check used the top-level shell only, so a pwsh call
+     `bash -c 'export $''\x50WD=../../.worktrees''; rm -rf ~+/fix-y'` was `none`. Both checks now run for each shell
+     (a bash text can run `pwsh -c 'Set-Item Env:pwd /x; …'`). Rows added for both and for the `$'a\nb'` false deny.
+   - P4: the `$'…'` false denies are an accepted exception (Invariants); the phase numbers in the last checkpoint.
+   Round 3 had a P2, so round 4 runs on the final diff.
+8. review-guard round 4 on the final diff (separate subagent, default model): P0=0 P1=0 P2=0 P3=1 P4=3. Fixed, with
+   no new round (merge rule):
+   - P3: a pwsh HOME set in a nested shell (`pwsh -c 'Set-Item Env:home ../../.worktrees; bash -c "rm -rf ~/fix-y"'`)
+     was `none`: `home` is now also true for `env:home` (any case, with a drive separator) in each shell. Row added.
+   - P4: the `env -C`/`sudo -D` `~` base loss is written as an accepted false allow (Invariants); the pwsh
+     `New-Item -Path Env:` and provider-path forms are a known limit (Decisions); a row for the `$'\x48OME=…'` form in
+     a pwsh `bash -c` text.
+9. Commit on the branch (explicit file list), merge into local main with --no-ff, `npm test` on main. Open.
+10. review-guard round 5 on `git diff main...HEAD` after the main merge (separate subagent `review-pwd-r5`, default
+    model): P0=0 P1=0 P2=0 P3=1 P4=1. It found the PWD code of the branch unchanged by the merge. Its probe command was
+    refused by the harness guard, so its results come from code reading. Fixed with no new round (merge rule):
+    - P3: a PWD name built at run time (`x=P; export ${x}WD=../../.worktrees; rsync -a --delete src/ ~+/fix-y`, also
+      `tar --remove-files -cf a.tar ~+/fix-y`) was `none`: `pwd` does not see the name, and rsync and the archivers set
+      no removal step, so the step rule with VAR_TEXT did not run. Fix in `removalKinds`: `pwdMoved` is `pwd`, or a
+      variable, a substitution or a backtick in the text (VAR_TEXT on the command without its plain `$PWD`, `${PWD}`
+      and `$(pwd)` reads, or on the commands as the shell reads them). With `pwdMoved`, a `~+`, `~0` or `~+0` path
+      (pathHit), such a cd place (`moved`) and an expanded `$PWD` read (homeWord) cannot be read. The rule
+      `if (pwd && (out.branch || out.worktree)) sure = true;` and all other rules did not change.
+    - P4: no row for the brace form `export {P,}WD=…`.
+    - New rows in test/removal-guard.test.mjs (after the `PWD=/x; cd ~+` rows): `odd` for the four `${x}WD` forms
+      (rsync to `~+/fix-y`, tar `--remove-files`, rsync to `"$PWD/fix-y"`, `cd ~+` then rsync), the two `{P,}WD` forms
+      (`rm -rf ~+/fix-y`, `git branch -D y`), `rsync -a --delete "$SRC/" ~+/build` and `echo "$X" > ~+/notes.txt`
+      (accepted false deny); `none` for `rsync -a --delete src/ ~+/build`, `rsync -a --delete src/ "$PWD/build"` and
+      `echo hi > "$PWD/notes.txt"`. Before the code change the four `${x}WD` rows failed (`none`, want `odd`); the other
+      first seven rows passed. The two `notes.txt` rows came after the code change.
+
+## Decisions
+- Reuse the `pwd` flag (any PWD that is not a plain read), as the HOME rule does (review 12): fail closed.
+- Known false denies (review round 1, P4, accepted): a branch or worktree removal in a text with PWD as data
+  (`git branch -D fix-PWD-bug`, `git commit -m "PWD fix"; git branch -D x`), with a `${PWD%/*}` read
+  (`\$\{PWD(?!\})` matches it), or pwsh `Write-Host $env:PWD; git branch -D x` is `odd`, as
+  `echo "cd .." && rm -rf build` is today (known limits 7 and 8 of the review 17 rule).
+- Known limit (ponytail comment in index.js): a PWD name built at run time (`n=PW; export ${n}D=/x`,
+  `declare "$n=/x"`) is not seen by `pwd`, as for HOME. Since review round 5 (`pwdMoved`), a text with a variable, a
+  substitution or a backtick makes `~+`, `~0`, `~+0` and an expanded `$PWD` path unread: a deliberate false deny on the
+  safe side. A branch or worktree removal in such a text keeps the kind of its own words.
+- Possible limit, the same for HOME (not verified: code reading only, no test row ran it; not in this fix, because it
+  is another rule than `pwdMoved`):
+  `x=HO; export ${x}ME=../../.worktrees; rsync -a --delete src/ ~/fix-y` reads `~` as the real home folder, so the
+  result is `none`. This limit is also on main. It needs its own approval.
+- Known limit (review rounds 3 and 4, P4): pwsh forms that name the variable apart from `Env:` are not seen
+  (`New-Item -Path Env: -Name pwd -Value /x`, `Set-Item Microsoft.PowerShell.Core\Environment::pwd /x`,
+  `Set-Item Env:\\pwd`, `Env:pw?`). pwsh has no `~+`; such a removal keeps its kind.
+
+## Last checkpoint
+- 2026-12-16 (review round 5 fix): `pwdMoved` and the new rows, see phase 10. Last passing test commands:
+  `node test/removal-guard.test.mjs` (`removal-guard checks passed`) and `npm test` (`test:all: 196/196 passed in
+  105s`), both on the final code of the commit with this record. One `npm test` run before that gave 195/196 (see Not
+  verified); the next two runs had no red step. Open steps: commit, `git push origin fix/removal-guard-pwd-approval`,
+  `gh run watch` on the branch, main merge (first merge main again when it moved past 6c8fa3d0), `npm test` three times
+  on main, push main, `gh run watch` on main. No new review round (round 5 had no P0, P1 or P2).
+- 2026-12-16, after the fix commit d76a2094: local main had moved to c02cbb3e (chore/dsh-030-maintenance and
+  feat/tether-command-card merges; no change to index.js or test/removal-guard.test.mjs, `git diff --stat 6c8fa3d0 main`).
+  feat/approval-guard-rules is still not in main. Main merged into the branch again; the only conflict was this plan
+  (both sides added sections at the top): solved by hand, this section first, then main's sections; `git diff` against
+  main and against the branch head shows no removed line. Next: `npm test`, push, branch CI, then the main merge.
+- 2026-12-16 (finish phase): local main 6c8fa3d0 merged into the branch in 0887f32d; the only conflict was this plan
+  (solved by hand: all of main's text kept, this section added; `git diff main -- IMPLEMENTATION_PLAN.md` has no removed
+  line). index.js and test/removal-guard.test.mjs merged without a conflict. feat/approval-guard-rules was not in main
+  then (`git merge-base --is-ancestor` false), so it is not in this merge.
+- Last passing test command: `npm test` on 0887f32d plus the work-method section: `test:all: 196/196 passed in 71s`,
+  `removal-guard checks passed`.
+- Then review round 5 did not start at first (Auto review refused the subagent call); it ran after Furkan's approval
+  (token 2026-12-16-uclu-1), see phase 10.
+- 2026-12-11, last checkpoint of this branch: code, tests and review are done (phases 1-5). The main merge (now
+  phase 9) was the open step, because the main checkout had uncommitted changes of another work. That work committed
+  them in
+  d39cfac1 (10:16:46). After that, main got 1764df6b (1.41.4 version and release notes, 10:24:37, another work).
+  Before this commit, `git status --porcelain` in the main checkout was empty, and
+  `git merge-tree --write-tree main fix/removal-guard-pwd-approval` on main 1764df6b exited 0 (no conflict).
+- Approval for the merge (exact text, typed by Furkan in the Assistant chat on 2026-12-11): "Onaylıyorum (canlı değil):
+  Composer Plus'ta fix/removal-guard-pwd-approval dalında IMPLEMENTATION_PLAN.md'ye son kontrol noktası yazılsın (ana
+  klasörde başka işin açık değişiklikleri olduğu için main birleştirmesi açık adım) ve dalda commit edilsin; o açık
+  değişiklikler commit edilince dal main'e alınsın ve main'de testler çalışsın". Not live: no push.
+- Checkpoint commit b23f0306. Then review round 2 (phase 6) and its fixes. During round 2, main moved to 4a5d8b36
+  (10:32:18, goal-continue test seam, another work); `git merge-tree --write-tree main fix/removal-guard-pwd-approval`
+  on 4a5d8b36 exited 0. At 11:34 the main checkout had uncommitted changes of another work again (index.js,
+  package.json, test/project-memory.test.mjs, memory-candidates.py): the merge waits until that work commits them.
+- Round 2 fixes: commit c1100a05. Round 3 (phase 7) fixes: commit 7462f1d7. Round 4 (phase 8): no P0, P1 or P2; its
+  P3/P4 fixes and this record are in the last branch commit before the merge.
+- At 13:13 the main checkout was clean again (HEAD main 4a5d8b36, `git status --porcelain` empty), and
+  `git merge-tree --write-tree main fix/removal-guard-pwd-approval` exited 0.
+- Round 4 fixes and record: commit 228d0ba1. At 13:14, just before the merge, the main checkout had uncommitted
+  changes of another work again (` M index.js`, ` M package.json`, `?? memory-candidates.py`; file times 13:13:48 to
+  13:14:13; at 13:15 also ` M test/project-memory.test.mjs`). The merge did not start (task rule: stop when the main checkout is not clean; no stash, checkout or
+  reset). `git merge-tree --write-tree main fix/removal-guard-pwd-approval` on main 4a5d8b36 still exited 0.
+- Open steps: when that work commits its changes and `git status --porcelain` in the main checkout is empty, run
+  `git merge-tree --write-tree main fix/removal-guard-pwd-approval` again, then
+  `git merge --no-ff fix/removal-guard-pwd-approval` into local main and `npm test` three times on main. No new review
+  round is needed (round 4 had no P0, P1 or P2, and its P3/P4 fixes passed the tests), unless the branch code changes.
+  After the merge, no commit on this branch: the merge result goes into the report.
+- Open: `~/Library/Caches/cp-pwd-merge/review-r2` (made by the round 2 reviewer: an empty home and a test repo with
+  `.git` and `.worktrees` folders) is still there; the harness removal guard refused its removal, so it needs an
+  approval that names that folder.
+- Earlier: main = origin/main (local refs, no fetch) = 9416c4b7, 4 commits after 13853eb0;
+  `git diff 13853eb0 9416c4b7 -- index.js test/removal-guard.test.mjs` touches no removal guard code.
+- Last passing test command: `npm test` (node scripts/test.mjs): 194/194 passed after the round 4 fixes (71 s), and
+  `node test/removal-guard.test.mjs` passed. After the round 3 fixes: 194/194; three runs
+  of `node test/removal-guard.test.mjs` passed (one timing row used 730.8 ms of a 750 ms budget). After the round 2
+  fixes: 194/194 in two of three runs (`node test/removal-guard.test.mjs` passed in each). One run gave 193/194 with
+  `--- node test/goal-continue.test.mjs (exit 1)`; its first error line was not printed (see Not verified). Main fixed
+  that test in 4a5d8b36, which this branch does not have. Round 1: 194/194 three times, one run 192/194.
+
+## Not verified
+- The red step of the one 195/196 `npm test` run on the round 5 fix: only the last six output lines were read, so its
+  name is not known. The next run passed 196/196 and a third run showed no `(exit 1)` step.
+- Whether git reads the PWD environment variable for a removal: git's abspath.c uses $PWD only when it names the same
+  folder as getcwd (from memory of git's source, not checked here). The change does not depend on it.
+- The cause of the one 192/194 `npm test` run: its output was cut to the last lines, so the names of the two red tests
+  are not known. The next three full runs passed 194/194, and `node test/removal-guard.test.mjs` passed in each run.
+  Earlier, with an older form of the code change, two `node test/removal-guard.test.mjs` runs ended with exit 1 and
+  their FAIL line was not shown; 21 later runs passed. The timing check (relative budget) is the likely flaky part
+  (inference, not checked).
+- The review's answers on other PWD forms (declare, typeset, P"W"D=, bash -c, eval, sudo env) come from code reading
+  only; the guard in this harness refused an ad-hoc probe script, so only the repository test ran. Round 2 also used
+  code reading only (its one probe was refused); the round 2 fixes are proved by the new test rows.
+- The cause of the 193/194 run (goal-continue.test.mjs): the output filter did not show its error lines. A run of the
+  test alone was refused by the harness removal guard (the command text had a removal), so it did not run. That main
+  fixed this test in 4a5d8b36 ("busy() yük kapısını test dikişiyle kapat") suggests a flaky test that this branch does
+  not touch (inference).
+- PowerShell env names are case-insensitive on Windows only (reviewer's knowledge, docs not read).
+
 # dsh 0.3.0 maintenance (branch chore/dsh-030-maintenance, base local main f7e7bcb1, v1.41.4, 2026-12-14)
 
 ## 2026-12-16: finish the branch (Furkan's approval, token 2026-12-16-cp-dallar-1, not live)
