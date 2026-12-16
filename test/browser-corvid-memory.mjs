@@ -1,6 +1,6 @@
 // Real-app check of Damon virtual memory (CorvidKV) on each dsh given: a fake model and the real corvidkv package
 // (PYTHONPATH), a throwaway DSH_HOME and HOME, a made-up project (acme-web). Never the normal DSH_HOME.
-// 1. Switching virtual memory on (the Host route) shows its row in the status panel.
+// 1. Switching virtual memory on (the Host route) shows its row in the status panel (the Notes tab) and in the header's "…" menu.
 // 2. "Index now" ingests the Damon chat (the fact below becomes a page).
 // 3. Asking about the fact brings the injected passage into Damon's turn (the fake model answers from it).
 // 4. Switching it off removes the row.
@@ -124,6 +124,9 @@ try {
       await page.locator('button[aria-label="Damon"]').click();
       const panel = page.locator('[data-composer-plus-todos]');
       const corvidState = panel.locator('[data-corvid-state]');
+      // The state line is in the Notes tab (since 2026-12-15): open it.
+      const notesTab = panel.locator('[role="tab"][data-tab="notes"]'); await notesTab.waitFor({ timeout: 30000 });
+      if ((await notesTab.getAttribute('aria-selected')) !== 'true') await notesTab.click();
       await corvidState.waitFor({ timeout: 30000 }).catch(async (e) => {
         console.log('  [dbg] corvid status:', JSON.stringify(await corvidStatus()));
         console.log('  [dbg] storage:', JSON.stringify(await page.evaluate(() => Object.fromEntries(Object.entries(localStorage).filter(([k]) => /toggle|feature|corvid/i.test(k)).map(([k, v]) => [k, String(v).slice(0, 220)])))));
@@ -132,7 +135,12 @@ try {
         throw e;
       });
       assert.equal(await panel.locator('button[data-composer-plus-corvid]').count(), 0, 'no Index now button: indexing runs by itself');
-      note('1: switched on: the panel status line shows');
+      // The header's "…" menu (dsh's Menu, portaled) has the faint state row too.
+      await panel.locator('[data-composer-plus-status-menu]').click();
+      const vmRow = page.locator('[role="menuitem"][data-composer-plus-vm]'); await vmRow.waitFor({ timeout: 5000 });
+      assert.equal(await vmRow.getAttribute('aria-disabled'), 'true', 'the menu row only shows the state');
+      await page.keyboard.press('Escape'); await vmRow.waitFor({ state: 'detached', timeout: 5000 });
+      note('1: switched on: the panel status line (Notes tab) and the menu row show');
 
       // 2. No click needed: switching on starts the catch-up ingest by itself.
       await until(async () => (await corvidStatus()).available === true, 'the bridge is available');

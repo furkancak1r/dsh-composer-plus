@@ -396,15 +396,17 @@ const chatOf = (nodes) => ({ nodes: new Map(nodes.map((n) => [n.key, n])) });
   assert.match(REPLY_CSS, /@media \(min-width:1000px\)\{\[data-composer-plus-status-seat="open"\]>\[data-composer-plus-reply-feed\]\{padding-right:348px\}\[data-composer-plus-status-seat="dsh"\]>\[data-composer-plus-reply-feed\]\{padding-right:376px\}\}/, 'the feed keeps room under the stack and dsh\'s docked panel');
 }
 
-// The chat toggle in the status panel header (Furkan, 2026-11-26: "sohbeti göster butonunu da simgeye dönüştür"): an icon
-// button of the header row (cp-td-btn), named by aria-label and title in the UI language, the same click.
+// The chat toggle in the status panel header (Furkan, 2026-11-26: "sohbeti göster butonunu da simgeye dönüştür"; since
+// 2026-12-16 a row of the header's "…" menu): a menu row with the line icon and its label in the UI language, the same
+// click, and the click closes the menu.
 {
   const at = src.indexOf('const chatLabel = '); const code = src.slice(at, src.indexOf('\n', src.indexOf('lineIcon(', at)));
-  assert.match(code, /className: 'cp-td-btn'/, 'the class of the header icons'); assert.match(code, /'aria-label': chatLabel, title: chatLabel/, 'named for hover and screen readers');
+  assert.match(code, /role: 'menuitem', className: 'cp-st-mrow'/, 'a row of the header menu'); assert.match(code, /'aria-label': chatLabel, title: chatLabel/, 'named for hover and screen readers');
   assert.match(code, /const chatLabel = t\(chatIsShown \? 'replies\.hideChat' : 'replies\.showChat'\)/, 'the language pack label');
-  assert.match(code, /onClick: \(\) => chatShown\.set\(!chatIsShown\)/, 'the same click'); assert.match(code, /lineIcon\(/, 'a line icon (no text)');
-  const row = src.slice(src.indexOf("React.createElement('div', { className: 'cp-st-top' },"), src.indexOf('spokenSpan),', src.indexOf("React.createElement('div', { className: 'cp-st-top' },")));
-  assert.ok(row.indexOf('chatToggle,') > row.indexOf('data-composer-plus-canvas-open') && row.indexOf('chatToggle,') < row.indexOf('data-place-button'), 'in the icon row, between the canvas and the place icons');
+  assert.match(code, /onClick: \(\) => \{ setMenuKey\(null\); chatShown\.set\(!chatIsShown\); \}/, 'the same click, and the menu closes'); assert.match(code, /lineIcon\(/, 'a line icon');
+  assert.match(code, /React\.createElement\('span', null, chatLabel\)\);$/, 'the label as the row text');
+  const rows = src.slice(src.indexOf('const headRows = ['), src.indexOf('].filter((r) => r !== null);', src.indexOf('const headRows = [')));
+  assert.ok(rows.length > 0 && rows.indexOf('chatToggle,') > rows.indexOf('data-composer-plus-canvas-open') && rows.indexOf('chatToggle,') < rows.indexOf('data-place-button'), 'in the menu, between the canvas and the place rows');
 }
 
 // One title rule for the Mac and Tether (test/fixtures/reply-titles.json; Tether: testReplyTitleMatchesTheMac).

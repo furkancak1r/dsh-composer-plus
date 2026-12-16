@@ -77,6 +77,16 @@ try {
       await page.keyboard.press('Escape');
       const stack = page.locator('[data-composer-plus-todos]');
       const openDamon = async () => { await page.locator('button[aria-label="Damon"]').click(); await stack.waitFor({ timeout: 30000 }); };
+      // The canvas is a row of the panel header's "…" menu (dsh's Menu, portaled; 2026-12-15). canvasRows() opens the
+      // menu, counts the canvas row and closes the menu with Esc; the menu is never empty.
+      const menuBtn = stack.locator('[data-composer-plus-status-menu]');
+      const canvasRows = async () => {
+        await menuBtn.click(); await page.getByRole('menuitem').first().waitFor({ timeout: 5000 });
+        assert.ok(await page.getByRole('menuitem').count() > 0, 'the "…" menu has rows');
+        const n = await page.locator('[role="menuitem"][data-composer-plus-canvas-open]').count();
+        await page.keyboard.press('Escape'); await until(async () => (await page.getByRole('menuitem').count()) === 0, 'Esc closes the menu', 5000);
+        return n;
+      };
       await openDamon();
       for (let n = 0; n < 3; n++) { const hide = page.getByRole('button', { name: /^(Hide|Gizle)$/ }).first(); if (!(await hide.waitFor({ timeout: 1500 }).then(() => true, () => false))) break; await hide.click(); await pause(400); }
       const feed = page.locator('[data-composer-plus-reply-feed]');
@@ -94,18 +104,20 @@ try {
       await flowTab.click(); m.flowClick = await onFlow('İşlem akışı after a click'); await pause(800); await shot('damon-islem-akisi-1440');
       await chatTab.click(); m.chatClick = await onChat('Sohbet after a click');
       // 2b. The status panel's canvas covers the chat body too: İşlem akışı closes it (review 1, P3); Sohbet then shows the cards.
-      await stack.locator('[data-composer-plus-canvas-open]').click(); await page.locator('[data-composer-plus-canvas="open"]').waitFor({ timeout: 5000 });
+      await menuBtn.click(); await page.locator('[role="menuitem"][data-composer-plus-canvas-open]').click(); await page.locator('[data-composer-plus-canvas="open"]').waitFor({ timeout: 5000 });
       await flowTab.click(); m.canvasFlow = await onFlow('İşlem akışı with the canvas open');
       m.canvasFlow.canvas = await page.locator('[data-composer-plus-canvas="open"]').count();
-      m.canvasFlow.canvasButton = await stack.locator('[data-composer-plus-canvas-open]').count(); // review 2: no canvas over İşlem akışı
+      m.canvasFlow.canvasButton = await canvasRows(); // review 2: no canvas over İşlem akışı
       await chatTab.click(); m.canvasChat = await onChat('Sohbet after the canvas'); m.canvasChat.canvas = await page.locator('[data-composer-plus-canvas="open"]').count();
-      m.canvasChat.canvasButton = await stack.locator('[data-composer-plus-canvas-open]').count();
+      m.canvasChat.canvasButton = await canvasRows();
       // 2c. The choice card's → while İşlem akışı shows (review 1, P4): it goes back to Sohbet and focuses the first option.
       const before = await feed.locator('article.cp-rc').count();
       await rpc('session/prompt', { request: { requestId: `flow-${Date.now()}`, sessionId, mode: 'queue', content: [{ type: 'text', text: 'DEMO-REPLY-CARD' }] } });
       await until(async () => (await feed.locator('article.cp-rc').count()) > before && (await feed.locator('.cp-rc-opt').count()) > 0, 'the choice card');
-      const sendenHead = stack.locator('button.cp-td-group[data-group="senden"]');
-      if ((await sendenHead.getAttribute('aria-expanded')) !== 'true') await sendenHead.click();
+      // The choice card is in the Senden tab (2026-12-15).
+      const sendenTab = stack.locator('[role="tab"][data-tab="senden"]');
+      if ((await sendenTab.getAttribute('aria-selected')) !== 'true') await sendenTab.click();
+      await until(async () => (await sendenTab.getAttribute('aria-selected')) === 'true', 'the Senden tab shows', 5000);
       await flowTab.click(); m.beforeArrow = await onFlow('İşlem akışı before →');
       await stack.locator('[data-card="karar"] [data-act="main"]').click();
       m.toChoice = await until(async () => { const s = await viewState(page); s.focus = await page.evaluate(() => document.activeElement?.className ?? ''); return s.selected === 'Sohbet' && s.focus === 'cp-rc-opt' ? s : null; }, '→ goes to Sohbet', 5000)

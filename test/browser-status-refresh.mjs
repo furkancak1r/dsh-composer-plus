@@ -1,8 +1,9 @@
 // Real-app check of Refresh and Get summary in the Assistant status panel (the card stack above the Damon chat) on each dsh given: a fake model, a throwaway
 // DSH_HOME and HOME, a made-up project (acme-web), Turkish UI. Never the normal DSH_HOME, no real model. Headless, with
 // Chromium's sandbox.
-// 1. Setup: the assistant adds a to-do item (a note of the user: the Kararlar button counts it). The stack shows no summary
-//    card: only the count bar with "Liste HH:MM", Özet getir, Projeler and Refresh. (A summary of a news turn stays closed: test/assistant-status.test.mjs and the client test.)
+// 1. Setup: the assistant adds a to-do item (a note of the user: the Kararlar button in the Notlar tab counts it). The
+//    stack shows no summary card: only the header with "Liste HH:MM", Özet getir, Refresh and "…" (Projeler is a row of
+//    "…" since 2026-12-15). (A summary of a news turn stays closed: test/assistant-status.test.mjs and the client test.)
 // 2. Refresh: within 100 ms the button turns and is aria-disabled, the header says "Yenileniyor…", the old content stays
 //    in place (dimmed), the polite status line says it. The lists come back in less than a second. No summary request.
 // 3. Özet getir: the card says "Özet hazırlanıyor…" while the assistant's turn writes it (a hidden note, not a chat
@@ -191,6 +192,10 @@ try {
       // The note is behind the Kararlar button ("1 not"): the button is the old content in view for the Refresh check.
       const decide = panel.locator('button.cp-dc-open');
       await send('Remember: buy milk');
+      // The Kararlar button is in the Notlar tab (2026-12-15: tabs).
+      const notesTab = panel.locator('[role="tab"][data-tab="notes"]'); await notesTab.waitFor({ timeout: 30000 });
+      if ((await notesTab.getAttribute('aria-selected')) !== 'true') await notesTab.click();
+      await until(async () => (await notesTab.getAttribute('aria-selected')) === 'true', 'the Notlar tab shows', 5000);
       await until(async () => (await decide.count()) === 1 && (await decide.getAttribute('aria-label')) === 'Kararlar: 0 karar ve 1 not bekliyor. Karar kartlarını aç', 'the Kararlar button counts the note', 30000);
       await decide.waitFor({ state: 'visible', timeout: 5000 });
       await pause(1500); await page.mouse.move(10, 10);

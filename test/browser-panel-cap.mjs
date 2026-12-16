@@ -31,7 +31,7 @@ const measure = (page, id) => page.evaluate((id) => {
   const docked = p?.dataset.sessionPanel === 'docked' && p.offsetParent !== null;
   const approve = stack?.querySelector('[data-composer-plus-approve="card"]');
   return { docked, seat: body?.getAttribute('data-composer-plus-status-seat') ?? null, panel: docked ? box(p) : null, panelHit: docked && hit(p), panelScrolls: docked && p.scrollHeight > p.clientHeight + 1,
-    stack: box(stack), approve: box(approve), approveHit: hit(approve), input: box(body?.querySelector('[data-composer-input]')), seatBox: box(body?.querySelector('[data-composer-seat]')), height: innerHeight };
+    stack: box(stack), approve: box(approve), approveHit: hit(approve), input: box(body?.querySelector('[data-composer-input]')), seatBox: box(body?.querySelector('[data-composer-seat]')), body: box(body), height: innerHeight };
 }, id);
 /** The faults of one place: the stack ends above the message box, Onayla is in the window and takes a click; under dsh's
  * panel the stack starts 8px under it and the Damon chat body has the "dsh" mark; without it, the old place's mark. */
@@ -109,7 +109,7 @@ try {
         return m;
       };
       // 1. The short panel (the seed: 4 subagent rows).
-      await size(1440, 900); const short1440 = await check(1440, 900, 'short');
+      await size(1440, 900); await check(1440, 900, 'short');
       await size(1280, 720); await check(1280, 720, 'short');
       if (hasPanel) {
         const cap = await ownCap(page, sessionId);
@@ -146,13 +146,16 @@ try {
       await shot(1280, 720);
       await size(1440, 900); const long900 = await check(1440, 900, 'long');
       if (hasPanel) assert.ok(long900.panelScrolls, 'the long panel scrolls in itself at 1440x900');
-      assert.ok(long900.stack.bottom <= short1440.stack.bottom + 1, `a long panel does not push the stack's end down (${long900.stack.bottom} > ${short1440.stack.bottom})`);
+      // The cap is the CSS `100% - 168px` of the chat body; main's full stack (before the tabs) ended exactly at it.
+      assert.ok(long900.stack.bottom <= long900.body.bottom - 168 + 1, `a long panel does not push the stack's end under its cap (${long900.stack.bottom} > ${long900.body.bottom - 168})`);
       await shot(1440, 900);
       // 2b. The reply cards cover the chat (the default view). Since 6f0a877f (2026-12-14, Furkan: dsh's panel showed
       // nothing after a click) dsh's docked panel stays visible over the cards: the stack stays 8px under it (all checks
       // of `check`), and the cards' text ends left of dsh's panel (the feed keeps room for it).
       if (hasPanel) {
-        await page.locator('[data-composer-plus-todos] [data-composer-plus-chat-toggle="hide"]').click();
+        // The chat toggle is a row of the panel header's "…" menu (dsh's Menu, portaled out of the panel).
+        const chatRow = async (state) => { await page.locator(`#cp-td-${sessionId}-menu`).click(); const row = page.locator(`[role="menuitem"][data-composer-plus-chat-toggle="${state}"]`); await row.waitFor({ timeout: 5000 }); await row.click(); };
+        await chatRow('hide');
         await until(async () => (await page.locator(`[data-conversation-content][data-conversation-session="${sessionId}"]`).getAttribute('data-composer-plus-replies')) === 'hidden', 'the reply cards cover the chat', 10000);
         const r = await check(1440, 900, 'reply cards, long');
         const beside = await page.locator('[data-composer-plus-todos][data-beside-dsh-panel]').count();
@@ -162,7 +165,7 @@ try {
         }, sessionId);
         assert.deepEqual([beside, room.textEnd <= room.panelStart], [1, true], `reply cards: ${line(r)}, feed text ends at ${room.textEnd}, dsh's panel starts at ${room.panelStart}`);
         note(`1440x900, reply cards (chat hidden): ${line(r)}, feed text ends at ${room.textEnd} (dsh's panel at ${room.panelStart})`);
-        await page.locator('[data-composer-plus-todos] [data-composer-plus-chat-toggle="show"]').click();
+        await chatRow('show');
         await until(async () => (await page.locator(`[data-conversation-content][data-conversation-session="${sessionId}"]`).getAttribute('data-composer-plus-replies')) === null && (await measure(page, sessionId)).seat === 'dsh', 'the chat shows again, under dsh\'s panel', 10000);
       }
       // 3. Another chat: dsh's panel keeps dsh's own height (no mark on that chat body).

@@ -39,6 +39,10 @@ const { chromium } = require(process.env.PLAYWRIGHT);
 const IDLE_S = Number(process.env.IDLE_S || 30);
 const TAG = process.env.TAG ? `-${process.env.TAG}` : '';
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const until = async (fn, what, ms = 30000) => {
+  const end = Date.now() + ms;
+  for (;;) { const v = await fn(); if (v) return v; if (Date.now() > end) throw Error(`timed out: ${what}`); await pause(250); }
+};
 
 /** Counts each requestAnimationFrame call of the page by its caller (the first stack line outside this wrapper). */
 const countFrames = () => {
@@ -122,8 +126,9 @@ try {
       await cdp.send('Performance.enable');
       const metrics = async () => Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map((m) => [m.name, m.value]));
       // The views: the Damon chat as it opens; the same with Sürüyor unfolded (the running task cards); the canvas.
-      const views = { damon: async () => {}, running: async () => { const head = stack.locator('button.cp-td-group[data-group="suruyor"]'); if ((await head.getAttribute('aria-expanded')) !== 'true') await head.click(); },
-        canvas: async () => { await stack.locator('[data-composer-plus-canvas-open]').click(); await page.locator('[data-composer-plus-todos][data-canvas] .cp-cv-view').waitFor({ timeout: 5000 }); } };
+      // Sürüyor is a tab since 2026-12-15; the canvas is a row of the header's "…" menu (dsh's Menu, portaled).
+      const views = { damon: async () => {}, running: async () => { const head = stack.locator('[role="tab"][data-tab="suruyor"]'); if ((await head.getAttribute('aria-selected')) !== 'true') await head.click(); await until(async () => (await head.getAttribute('aria-selected')) === 'true', 'the Sürüyor tab shows', 5000); },
+        canvas: async () => { await stack.locator('[data-composer-plus-status-menu]').click(); await page.locator('[role="menuitem"][data-composer-plus-canvas-open]').click(); await page.locator('[data-composer-plus-todos][data-canvas] .cp-cv-view').waitFor({ timeout: 5000 }); } };
       for (const [name, open] of Object.entries(views).filter(([n]) => (process.env.VIEWS ?? 'damon,running,canvas').split(',').includes(n))) for (const motion of ['no-preference', 'reduce']) {
         await page.emulateMedia({ reducedMotion: motion });
         if (motion === 'no-preference') { await open(); await page.mouse.move(2, 2); }
