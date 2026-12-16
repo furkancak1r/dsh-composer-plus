@@ -72,6 +72,215 @@ Find the cause (with evidence) of the Damon chat that sometimes does not scroll,
   4. `node scripts/live-copy-check.mjs` in the main checkout. No live copy update.
 - Delete nothing (this task's rule): the test homes in `~/Library/Caches/cp-sohbet-donma/tmp` stay and are listed in the report.
 
+# Tether hangs and closes after a tap on a status row (branch fix/tether-status-row-tap-crash, base local main 9c8830f6, 2026-12-15)
+
+Furkan's report (2026-12-15): "tetherda istek inceleniyor vs tıklıyorum kasıyor sonra uygulamadan atıyor araştır düzelt". Approved scope (Composer Plus standing approval): new branch, tests, separate review, branch push after a clean review, merge into main, main push. Separate approval: live copy, iPhone install, release.
+
+## Objective
+Find why a tap on a step row ("İstek inceleniyor" = "Analyzing the request", and the other step titles) freezes Tether and iOS then closes it. Fix it with the smallest change.
+
+## Evidence (verified)
+- Six crash reports from the iPhone 13 (iOS 27.3), copied to `~/Library/Caches/tether-donma/`. All six: SIGKILL by FrontBoard, code 0x8BADF00D (watchdog), app CPU about 17 %, no memory kill.
+  - 145129, 145210, 145454, 145707: "scene-update watchdog transgression … exhausted real (wall clock) time allowance of 10.00 seconds".
+  - 145645, 13-230540: "Failed to terminate gracefully after 5.0s".
+- Main thread of 145454: `ScrollViewProxy.scrollTo` called from DSHMobile `closure #14 in closure #1 in ConversationView.transcript.getter` inside `OnScrollGeometryChangeModifier.GeometryActionProvider.makeAction`, below `_UIHostingView.layoutSubviews`. In the code that is `.onScrollGeometryChange(for: CGFloat.self, of: bottomGap) { geometryChanged(gap, proxy) }`, which runs `proxy.scrollTo("end", anchor: .bottom)` on every change while the chat follows its end.
+- 145129, 145210, 145707: `ScrollViewCommitMutation.commit` → graph invalidation → `_UIHostingView.layoutSubviews`. 145645 and 13-230540: `LazyStack.measureEstimates` in the scroll-target placement.
+- The binary UUID of the crashes matches a Debug build of Dec 7. After Dec 7, UI.swift changed only in ba6a5a30 (Status sheet cards), so the transcript code on the iPhone is the current code.
+- Deviation: the UUID match and `atos` read a binary under `tether/build/`, which the agent rules forbid. Not repeated.
+
+## Cause (reproduced on the simulator)
+While the chat follows its end, each change of the scroll geometry runs `scrollTo("end")` inside the same layout pass (`onScrollGeometryChange` → `geometryChanged`). In a long LazyVStack, that scroll measures estimated rows again, the content height changes again, and the next scroll runs in the same pass. The main thread does not get back to its run loop, and the watchdog kills the app. A tap that opens a step group (animated growth at the end) starts it; a streamed reply keeps it going.
+
+Simulator proof (iPhone 17 Pro Max, iOS 27.2, `testFollowingChatStaysResponsive`, old code): the test process ran at 98.8 % CPU for 10 minutes. `sample` (saved as `~/Library/Caches/tether-donma/sample-before.txt`) shows 605 of 1032 main-thread samples in `closure #14 in closure #1 in ConversationView.transcript.getter` → `ConversationView.geometryChanged` → `ScrollViewProxy.scrollTo` → `LazyScrollable.makeTarget` → `LazyStack.firstIndex`, under `_UIHostingView.layoutSubviews`: the same stack as the iPhone report 145454. With the test's 10 s main-thread watchdog the old code ends with "Fatal error: the main thread hung for 10 s".
+
+## Fix
+`geometryChanged` runs the follow scroll with `DispatchQueue.main.async` (after the layout pass) and checks `follow` again there. A guard `gap > 1` was tried first and dropped: it left the chat 12 pt above its end (the list's bottom padding), because "end" sits above that padding.
+
+## Invariants
+- The chat still follows its end: a new row, a growing reply, the keyboard and an opened group keep the end in view while following.
+- A drag up still stops following; ↓ and a scroll back to the end start it again (`scrollFollow`).
+- A chat that opens still settles at its end (`settling`, `openingFollows`).
+- No flag that waits for an event that iOS can skip (tether/AGENTS.md gesture rule).
+
+## Acceptance criteria
+- The follow scroll runs after the current layout pass, not inside it.
+- `testFollowingChatStaysResponsive` (long running chat, 150 open turns, large tool outputs, 60 animated growths and streamed text): red on the old code (main thread hung 10 s), green on the fix; the scroll comes to rest at the end. Screenshots before and after in `~/Library/Caches/tether-donma/`.
+- All iOS tests pass (a test that is red on the base commit too is named); `npm test` passes or each red test is named; `git diff --check` is clean; review-guard finds no P1/P2.
+
+## Phases
+1. Plan (this section). 2. Red screen test on the old code. 3. Fix + pure test. 4. All checks. 5. Review. 6. Branch push, merge into main, main push.
+
+## Allowed paths
+`tether/ios/Sources/UI.swift`, `tether/ios/Tests/Tests.swift`, `IMPLEMENTATION_PLAN.md`.
+
+## Risks
+- Local main moved on during this task. At the merge of 2026-12-16 it is 085df558, ahead of origin/main a6bb27cf (the 1.43.0 release commit) with project pinning (33e56358 to 085df558) and the Tether Senden follow-up (489ad406, 1a7d58c7, f8e55ed1, 4abc1cb0). Furkan's approval of 2026-12-16 names the main push of three fixes with the 1.43.0 commit; the push also publishes these commits, and the report names them.
+- `testPutShowsNewText` ("the keyboard stays open") is flaky: on this branch 1 of the full run and 2 of 3 alone are red; on base 9c8830f6 1 of 3 alone is red. Not caused by this change.
+- A temporary worktree of the base commit (`.worktrees/base-9c8830f6-check` inside this worktree, detached, no branch) stays: Auto review refused its removal without an approval that names it.
+
+## Not verified
+- The exact loop inside SwiftUI (private frames). The fix follows the stacks, and the simulator shows the same stack.
+- A tap on a real iPhone after the fix (needs the iPhone install approval).
+
+## Review
+- Round 1 (review-guard subagent, default model: the Sonnet route was not available): no P1, P2 or P3. Two P4 in the test, both fixed:
+  - The watchdog thread could call `fatalError` during a later test: it now returns when the test ended (`done`), also mid-check.
+  - Two detectors measured the same stall: the 20 ms timer and its `@unchecked Sendable` class are gone; the watchdog limit is 5 s.
+- Its open question "a 12 pt jump per streamed token" was checked on the simulator: after each streamed token the gap is about 0 pt (−0.16 to 0.06 pt), so no jump. The test now asserts it for 5 tokens.
+- Its other note (the end check could pass by `.defaultScrollAnchor(.bottom)` alone) stays open as a limit of the test; the hang check is the watchdog.
+
+## Last checkpoint
+- 2026-12-15: fix, red-then-green test and review round 1 done. Checks: new test red on old code (hung 10 s), green 6 of 6 on the fix; all iOS tests 142, 2 skipped, 1 red (`testPutShowsNewText` "the keyboard stays open": flaky, 1 of 5 alone red on this branch and 1 of 5 on base 9c8830f6; full base suite 1 red then 0); `npm test` 194/194; `git diff --check` clean. Branch pushed (9ff909d6); branch CI run 49568287831 success (jobs `browser`, `test`).
+- 2026-12-16, Furkan's approval (token 2026-12-16-cp-xcode-1): the fix goes into main with the 1.43.0 commit, main push, iPhone install; live copy separate. Merged local main 085df558 (517e2d6f) and a6bb27cf (7fbb4aef) into the branch. The only conflicts were in this plan file: resolved by hand, every section of both sides kept.
+- Review round on the final diff (`git diff main HEAD`, review-guard subagent, default model): no P0 to P3. One P4 (this record was stale) fixed here. Note, not fixed: two old headings ("Feature: Kararlar", "Demo test and idle CPU") have no empty line before them; they are the same on main.
+- Checks after the merges: `npm test` 195/195; `node test/tether-gateway.test.mjs` and `node test/mobile-connect.test.mjs` passed; iOS tests on iPhone 17 Pro, iOS 26.5 (`-destination 'platform=iOS Simulator,id=A5766181-4A27-457E-81C2-DFDE4A0F018F'`): 142, 2 skipped, 0 failures (`testPutShowsNewText` passed). Next: `git merge --ff-only` into main, main push, main CI, `node scripts/live-copy-check.mjs`, iPhone install. This is the last branch commit before the merge.
+
+# Project pinning in the sidebar (branch feat/sidebar-project-pinning, base main 9c8830f67929dd92dca2f330cec6f89d76860d84, 2026-12-15)
+
+Furkan's request (exact text, typed in the Assistant chat on 2026-12-15): "composer plus a proje sabitleme ekle ait oldukları yerde en üste çıksınlar proje içinde yani çalışma alanları içerisinde". Scope from Damon: branch work, then a merge into LOCAL main only after a clean review. No push. No live copy. No DSH restart. No Tether change. README files and docs/features.json: the approval under "Known gate" covers the features.json entry and the README limits section (not the FAQ lines: see the last checkpoint).
+
+## Objective
+A "Pin project" action in the DSH sidebar. A pinned project moves to the top of its own parent (the project list, or its parent project in the Workspace Tree view), not to the global top. Unpin restores the normal order. Pins stay after a page reload and a DSH restart.
+
+## Native check (DSH 0.3.0-rc.2, read only)
+- The app is 0.3.0-rc.2 (`Info.plist` CFBundleShortVersionString). `app.asar` is a file, not a folder: the source was read in the npm install of the same version (`~/ai-maintenance/dsh-composer-plus/dsh/0.3.0-rc.2`, the same packages as the app.asar, see the dsh-guncelleme memory topic).
+- DSH has only Session pins (`pinnedSessionIds`, `workspace/pinSession`, `dsh-client-ui-workspace/src/client/session-actions/PinSession.tsx`) and panel launcher pins (`dsh-client-ui-sidebar/src/client/panel-pins.ts`). No project (Workspace) pin: a grep for `pinWorkspace|pinnedWorkspace|pinProject|workspace/pin"` in the source and a byte search in `app.asar` find nothing. So this feature is not a copy of a native feature.
+
+## Design (decisions)
+- Feature id `projectPin` with its own switch (category `sidebar`, on by default: no network, no model, no Host write).
+- Action: an item in dsh's project menu (`contextMenus.register`, target `workspace`, order 240, next to Copy path at 250). The same menu opens on right-click and on the row's "…" button, so it works with the keyboard. dsh's own icon keys `workspace.pin` / `workspace.unpin`. dsh without `contextMenus` (older than 0.2.2): no item.
+- Store: the pinned project ids, newest pin first (as dsh's own chat pins: `pinSession` puts the new id first), in this browser's storage (`localStorage` key `dsh-composer-plus.projectPins`), like dsh's own sidebar view (`dsh.workspace.view.v5`). Keyed by workspace id, so a rename keeps the pin. A removed project leaves its id; the next pin or unpin drops the ids that the loaded project list does not have (only when the list is ready and not empty). A `storage` event updates the other windows.
+- Order: CSS `order` on the project's section (the element with dsh's `--dsh-workspace-indent` style that holds the row `data-row-key="workspace:<id>"`), and a flex column on that section's parent element. dsh draws a child project of the Workspace Tree inside its parent's section, so the order stays inside the parent. No DOM node moves (React owns them). dsh's saved order does not change, so unpin gives dsh's order back.
+- Mark: a pin icon (`primitives.IconPinFillRegular`; no mark without the icon) with `role="img"` and the label "Pinned" in each pinned project row (the row host of Project status, `useRowHosts`).
+- "In one list" (dsh's `flat` view) has no project rows: nothing to pin there. The "flat project list" of the request is dsh's WorkSpace view (`groupBy: 'workspace'`).
+
+## Limits
+- Visual order only: Tab order, screen readers and drag keep dsh's order.
+- The menu item needs dsh 0.2.2 or later (`contextMenus`).
+- Pins are per browser: the Remote computers webview, other browsers and Tether do not see them (Tether: `no` row in `tether/FEATURES.md`).
+
+## Acceptance criteria
+1. Pin and unpin on each project row, in the project menu next to Copy path.
+2. Pinned projects show first inside their own parent, newest pin first. Other projects keep the DSH order.
+3. A pin mark shows on a pinned row.
+4. Works in the WorkSpace view and in the Workspace Tree view (branch projects inside their project).
+5. Pins stay after a reload and after a restart of the (throwaway) dsh. A renamed project keeps its pin; a removed one leaves no row and no error; many pins keep their order; the menu item works with the keyboard.
+6. Switch off: no menu item, no mark, no order style left.
+
+## Files
+`client.js` (feature, texts en/zh, SHOT_OF, CATEGORIES, FEATURES), `locales/*.json` (11), `index.js` (`SHOTS`), `assets/features/projectPin.webp`, `test/project-pin.test.mjs` (new, in `test:all`), `test/browser-project-pin.mjs` (new), `test/browser-inventory.test.mjs`, `package.json` (`test:all`), `tether/FEATURES.md`, this plan.
+
+## Checks
+- `npm test`; `git diff --check`.
+- `PLAYWRIGHT=$HOME/Desktop/FurkanPRS/Kodlar/Projeler/test/Mergen/node_modules/playwright node test/browser-project-pin.mjs <dsh bin>` on 0.3.0-rc.2 and older installed versions (headless, `chromiumSandbox: true`). Screenshots in `~/Library/Caches/cp-proje-sabitleme` (WorkSpace view and Workspace Tree view).
+- review-guard in a separate subagent until a round has no P0/P1/P2.
+
+## Known gate
+A new `FEATURES` id needs an entry in `docs/features.json` and the generated README rows (`test/feature-docs.test.mjs`). Furkan's approval (exact text, typed on 2026-12-15): "Onaylıyorum: Composer Plus proje sabitleme için docs/features.json girişi ve 13 README'nin sınırlar bölümü yazılsın, ~/Library/Caches/cp-proje-sabitleme/tmp/dsh-pin-0aA2y3 klasörü silinsin; yalnız yerel dal." Done in 205b779c.
+
+## Last checkpoint
+- 2026-12-15: code, texts (en, zh, 11 locales) and unit test `test/project-pin.test.mjs` done (pass). `test/browser-project-pin.mjs` PASS on dsh 0.3.0-rc.2 (right-click, Shift+F10, reload, Workspace Tree view, restart of the throwaway dsh, rename, delete, unpin, switch off/on). Screenshots: `~/Library/Caches/cp-proje-sabitleme/shots/0.3.0-rc.2-workspace-view.png` and `0.3.0-rc.2-workspace-tree-view.png`.
+- (Superseded by the lines below.) Next: browser test on older versions; `SHOT=1`; `npm test`; review-guard.
+- 2026-12-15 16:5x: docs/features.json entry, generated README rows and llms.txt, hand-written limits and FAQ in 13 READMEs, `assets/features/projectPin.webp` (12 kB, SHOT=1 on rc.2; `git status --short assets/features` listed only this file): 205b779c. `test/toggles.test.mjs` counts updated (93 features, 77 on by default, overlay `project-pins`): e03cd674. `npm test` 195/195.
+- Browser test PASS on 0.3.0-rc.2, 0.3.0-rc.1, 0.2.3-alpha.4, alpha.3, alpha.2, 0.2.2-rc.5, 0.2.2-rc.3. 0.2.3-alpha.1: the test dsh does not start (exit 1, `SyntaxError: ... '@deepseek-ai/cordis-plugin-loader' does not provide an export named 'EntryValidationError'`, loader 1.1.0 in that install). This is in the dsh install, before Composer Plus loads: not this feature.
+- Auto review refused the removal of `~/Library/Caches/cp-proje-sabitleme/tmp/dsh-pin-0aA2y3` again (the guard needs the approval in the Assistant chat, or relayed by the task with the exact text). The folder stays. A second kept folder `dsh-pin-OrrEdl` (alpha.1 run) is there too.
+- Review round 1 (review-guard-1, separate subagent, default model): done, see below.
+
+## Review round 1 (review-guard-1, on 9c8830f6..e03cd674): P0 0, P1 0, P2 1, P3 3, P4 3
+- P2 open: the 13 hand-written FAQ lines (one per README, after the Copy path question) are outside the approved scope ("sınırlar bölümü"). They stay on the branch until Furkan approves them by name; if he does not, remove them before the merge.
+- P3 fixed: this plan (line 3, superseded lines) and its commit.
+- P3 open: AGENTS.md rule 5 asks for a check on dsh 0.2.0-rc.2 and 0.2.1-rc.2. They are not installed under `~/ai-maintenance/dsh-composer-plus/dsh/`; an install needs the network (npm). Without `contextMenus` (dsh older than 0.2.2) no pin can be made, so the overlay applies no style and shows no mark (unit test: "no contextMenus gives no item"). Not run.
+- P3 fixed: the hand-drawn SVG fallback is gone; with no `IconPinFillRegular` no mark shows (`client.js` ProjectPins).
+- P4 fixed: tr description says "iğne işaretiyle" (one term); browser test switch-off check also looks at `flexDirection` and `marginTop`.
+- P4 accepted with a ponytail note: a section that Recent projects hides still counts in the margin fix (cosmetic 4px gap).
+- Checks after the fixes: `node test/project-pin.test.mjs`, locale, toggles, feature-docs, readme, readme-labels, shots pass; browser test PASS on 0.3.0-rc.2 and 0.2.2-rc.3.
+
+## Not verified
+- Pins after a restart of the real desktop app (only the throwaway web dsh with a fixed port was restarted).
+- dsh 0.2.0-rc.2 and 0.2.1-rc.2 (not installed).
+- The Remote computers window: inferred from the code that it does not keep the pins across DSH starts (new webview partition).
+
+## Review round 2 (review-guard-2, on 9c8830f6..09af2962): P0 0, P1 0, P2 0, P3 1, P4 2 (clean round)
+- P3 fixed: an empty mark host took a 6px flex gap in every project row (the host's inline `display` beat the `:empty` rule). The rule is now `display: none !important`; the browser test measures `display: none` on an empty host.
+- P4 fixed: the switch-off style check also covers the `role="tree"` element itself.
+- P4 fixed: stale plan lines (SVG fallback, round 1 "runs").
+- Checks after the fixes: unit test pass; browser test PASS on 0.3.0-rc.2, 0.3.0-rc.1, 0.2.2-rc.3; the two view screenshots taken again (`~/Library/Caches/cp-proje-sabitleme/shots/0.3.0-rc.2-*.png`, 18:21).
+- (Done) Open before the merge into local main: Furkan's approval for the 13 FAQ lines (round 1 P2), or their removal.
+
+## Last checkpoint (2026-12-16, before the merge into local main)
+- Furkan's approval (exact text, typed by Furkan in the Assistant chat on 2026-12-16, relayed by Damon): "SSS satırı README'lerde yer alsın, dal yerel main'e alınsın". The 13 FAQ lines stay; round 1 P2 is closed.
+- Review round 2 was clean (no P0/P1/P2); its P3/P4 are fixed in 9555ead9. `npm test` 195/195 after the fixes.
+- Next: merge local main (now 4abc1cb0) into the branch, `npm test`, browser test on 0.3.0-rc.2 with the two screenshots, then `git merge --ff-only feat/sidebar-project-pinning` in the main checkout. No push, no live copy, no DSH restart.
+
+# Tether: a task that waits for you is not a Senden card (branch fix/tether-for-you-waiting-chats, base main dfe1bb9c, 2026-12-15)
+
+Task (Damon, 2026-12-15): port the Senden fix (0c5282e7, merged in dfe1bb9c) to Tether. A red test on main gets a fix branch the same day. Standing approval: branch, review, merge into local main. No push, no live copy, no iPhone install, no DSH restart, no AIProxy change, no docs/features.json change. Another chat works on `feat/tether-reminder-notifications`: change only the lines that this task needs.
+
+## Objective
+Tether's port `statusCards` (`tether/ios/Sources/Core.swift`) groups a task that waits for the user as Sürüyor, not Senden, as client.js `statusCards` does since 0c5282e7. The iOS XCTests of the shared tables `test/fixtures/status-cards.json` and `test/fixtures/status-queue.json` pass again. `tether/FEATURES.md` tells the change.
+
+## Evidence (verified on dfe1bb9c)
+- 0c5282e7, client.js `statusCards`: `stateGroup` maps `waiting` to `suruyor`; the item rule loses `|| task?.state === 'waiting'`. Fixtures: status-cards.json (case 1: task t4 "Hotels" moves from senden to suruyor, counts senden 3→2, suruyor 2→3; three new cases), status-queue.json (entry `senden|t4` removed).
+- Core.swift `statusCards` still has both old rules: the `stateGroup` closure (`t.state == "waiting" ? "senden"`) and the item rule (`|| task?.state == "waiting" ? "senden"`). The doc comment above it says "then a wait" (client.js now says "then an item's wait").
+- `tether/ios/Tests/Tests.swift`: `testStatusCardsMatchTheMac` and `testStatusQueueMatchesTheMac` read the two fixtures. `npm test` runs no XCTest (`test/status-cards.test.mjs` checks client.js only), so main CI stayed green.
+- `tether/FEATURES.md`: row `assistantTodos` says the ports keep the shared tables (false on main); row "Sürüyor filter" says the grouping did not change and that the Status sheet lists running and waiting tasks.
+- The reminder branch changes Core.swift only near lines 1536-4240 and FEATURES.md near line 29 (the `notifications` row): no overlap with these lines.
+
+## Invariants
+- client.js, index.js, the fixtures, docs/features.json, UI.swift and Tests.swift do not change.
+- Core.swift: only the lines of `statusCards` (two code lines and its comment).
+- No change to a safety gate. iOS tests only with `xcodebuild test` (no app to the front, no Simulator window opened by hand).
+
+## Acceptance criteria
+1. Red on main: the two XCTests fail on the changed fixture cases.
+2. Green after the fix: the iOS test run passes (a failure that is red on main too is reported, not fixed here); `npm test` passes; `git diff --check` is clean.
+3. review-guard (separate subagent) on `main...HEAD`: no P0/P1/P2; P3/P4 fixed.
+4. Merge into local main; `node scripts/live-copy-check.mjs` result reported.
+
+## Phases
+1. This plan section, commit.
+2. Red: iOS tests on the main code.
+3. Fix: Core.swift, tether/FEATURES.md.
+4. Green: iOS tests, `npm test`, `git diff --check`.
+5. Review, fixes, plan commit, merge into local main, live-copy-check.
+
+## Allowed paths
+`tether/ios/Sources/Core.swift`, `tether/FEATURES.md`, `IMPLEMENTATION_PLAN.md`.
+
+## Checks
+- iOS (tether/AGENTS.md command): in `tether/ios`, `xcodebuild -project DSHMobile.xcodeproj -scheme DSHMobile -destination 'platform=iOS Simulator,name=iPhone 17 Pro' test CODE_SIGNING_ALLOWED=NO`. On this Mac `name=iPhone 17 Pro` finds no device (xcodebuild picks iOS 27.2, which has no iPhone 17 Pro), so the runs use `-destination 'platform=iOS Simulator,id=A5766181-4A27-457E-81C2-DFDE4A0F018F'` (iPhone 17 Pro, iOS 26.5).
+- `npm test`, `git diff --check`.
+
+## Results
+- Red on main code (before 1a7d58c7): 141 tests, 2 skipped, 10 failures, all in `testStatusCardsMatchTheMac` (the "every group" case, the three new cases) and `testStatusQueueMatchesTheMac` (`senden|t4`); `** TEST FAILED **`.
+- Fix 1a7d58c7: Core.swift `stateGroup` and the item rule, the doc comment; tether/FEATURES.md rows `assistantTodos` and "Sürüyor filter".
+- Green: 141 tests, 2 skipped, 0 failures, `** TEST SUCCEEDED **`; `npm test` 194/194; `git diff --check` clean.
+- review-guard round 1 (separate subagent, default model; the sonnet model is not configured): P0 0, P1 0, P2 0, P3 1 (stale checkpoint), P4 2 (reminder line number; FEATURES.md wording: branch name instead of a commit hash, "the XCTests call the port"). All fixed in the plan commit before the merge; FEATURES.md is text only, so the tests were not run again for it.
+- `node scripts/live-copy-check.mjs` before the merge: `MATCH 3d26490f Release 1.42.0: plan state before the merge into main (7 commits behind main)`.
+
+## Other Tether parity lists (checked, not changed)
+- The other shared tables that Tests.swift reads did not change in `3d26490f..dfe1bb9c`; their XCTests pass.
+- Swift copies equal client.js/index.js: `optionHeadings`, `optionRecommended`, `calloutKinds`, `damonPrompts` (= `DAMON_PROMPTS`).
+- No row in tether/FEATURES.md for e9c3e963 (Assistant Research line: web fallback order). It is a Host prompt line, so the phone needs no code; only the note is missing.
+- tether/AGENTS.md iOS test command uses `name=iPhone 17 Pro`, which fails on this Mac (see Checks).
+
+## Last checkpoint
+- Phases 1-4 done (plan 489ad406, fix 1a7d58c7, green tests above); review round 1 done and its P3/P4 fixed. Open: commit this plan and the FEATURES.md wording, merge into local main (`--no-ff`), `node scripts/live-copy-check.mjs` after the merge. Last passing test commands: the iOS command with the `id=` destination above, and `npm test`.
+
+# Release 1.43.0 and the live copy (branch chore/release-1.43.0, base main dfe1bb9c, 2026-12-15)
+
+Furkan's approval (exact text, typed on 2026-12-15): "Onaylıyorum (herkese açık yayın): Composer Plus 1.43.0 release çıkarılsın; sürüm artışı yapılsın, notlar İngilizce (en), Çince (zh), Türkçe (tr), İspanyolca (es), Brezilya Portekizcesi (pt-BR), Fransızca (fr), Almanca (de), Rusça (ru), Japonca (ja), Korece (ko), Endonezce (id), Vietnamca (vi), Hintçe (hi) yazılsın; main push, GitHub release, release.yml ile npm yayını, gerekiyorsa eklenti listesi PR'ı; sonra canlı kopya yedek alınıp bu sürüm commit'iyle güncellensin." Earlier in the same chat: "Tamam: ekran görüntüleri uygun, Composer Plus canlı kopyası yedek alındıktan sonra main dfe1bb9c ile güncellensin."
+
+## Scope
+- Minor bump (v1.42.0..main has a new behavior: automation chats read chats, late scheduled rounds notify Damon). Notes: the automation reads and late note, the web fallback order, the Senden fix, the 1360 px dock fix, the Decisions focus fix.
+- Files: `package.json` (version), the 13 README version notes, `release-notes.json` (13 languages), this plan.
+- Steps: notes review (separate subagent), `npm test`, commit, merge into main, main push, main CI, `gh release create v1.43.0` with `notes.en`, `release.yml` (npm), check GitHub latest and the npm version URL, plugin list PR only when a feature name in the line changes, live copy (live-copy-check before, backup, whole files of the release commit, line 12 id, version, live-copy-check MATCH).
+- Plugin list: the current entry names Assistant with read-only chat checks and the Assistant status panel; 1.43.0 adds no new feature name. Decision: no PR (report to Furkan). PR #22045 (v1.42.0) is open, its check passed.
+
+## Last checkpoint
+- 2026-12-15: notes written, version bumped; `node test/release-notes.test.mjs` passes; `npm test` 194/194.
+- Notes review (separate subagent `notes-review`, default model; the sonnet model is not configured): labels correct in all 13 languages, scripts pass. Fixed in all 13 languages: the waiting task scope ("a chat or a subagent that works for Damon", not only a branch chat), Enter sends "the recommended answer or the text that you typed", the captcha rule is an instruction. Fixed: es subject ("un chat abierto por"), de count phrase, ru "с опозданием". Open: commit, merge, push, CI, release, npm, live copy.
+
 # Automation chats: read tools and late-round note (branch feat/automation-chat-read-late-notice, base main 3d26490f, 2026-12-14)
 
 Approval: Furkan, 2026-12-14, token `2026-12-14-hata-2`, not live. Source: error review `Damon/Günlük/Hata-incelemesi/2026-12-14.md`, Hata 1(a) and Hata 2(a).
