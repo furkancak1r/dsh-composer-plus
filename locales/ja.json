@@ -3063,7 +3063,8 @@
     "assistantNotify.project.on": "Damon へ報告中",
     "assistantNotify.project.off": "Damon へ報告しない",
     "assistantNotify.project.onHint": "このプロジェクトのチャットは Damon へ報告します。クリックするとプロジェクト全体をオフにします。",
-    "assistantNotify.project.offHint": "このプロジェクトのチャットは Damon へ報告しません。クリックするとプロジェクト全体をオンにします。"
+    "assistantNotify.project.offHint": "このプロジェクトのチャットは Damon へ報告しません。クリックするとプロジェクト全体をオンにします。",
+    "projectPin.inGroup": "{name} 内"
   },
   "common": {
     "ok": "OK",

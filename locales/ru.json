@@ -3063,7 +3063,8 @@
     "assistantNotify.project.on": "Сообщает Damon",
     "assistantNotify.project.off": "Не сообщает Damon",
     "assistantNotify.project.onHint": "Чаты этого проекта сообщают Damon. Нажмите, чтобы отключить весь проект.",
-    "assistantNotify.project.offHint": "Чаты этого проекта не сообщают Damon. Нажмите, чтобы включить весь проект."
+    "assistantNotify.project.offHint": "Чаты этого проекта не сообщают Damon. Нажмите, чтобы включить весь проект.",
+    "projectPin.inGroup": "в {name}"
   },
   "common": {
     "ok": "OK",

@@ -3063,7 +3063,8 @@
     "assistantNotify.project.on": "Damon को रिपोर्ट कर रहा है",
     "assistantNotify.project.off": "Damon को रिपोर्ट नहीं कर रहा",
     "assistantNotify.project.onHint": "इस प्रोजेक्ट की चैट Damon को रिपोर्ट करती हैं। पूरा प्रोजेक्ट बंद करने के लिए क्लिक करें।",
-    "assistantNotify.project.offHint": "इस प्रोजेक्ट की चैट Damon को रिपोर्ट नहीं करतीं। पूरा प्रोजेक्ट चालू करने के लिए क्लिक करें।"
+    "assistantNotify.project.offHint": "इस प्रोजेक्ट की चैट Damon को रिपोर्ट नहीं करतीं। पूरा प्रोजेक्ट चालू करने के लिए क्लिक करें।",
+    "projectPin.inGroup": "{name} में"
   },
   "common": {
     "ok": "ठीक है",

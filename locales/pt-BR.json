@@ -3063,7 +3063,8 @@
     "assistantNotify.project.on": "Informando ao Damon",
     "assistantNotify.project.off": "Não informa ao Damon",
     "assistantNotify.project.onHint": "Os chats deste projeto informam ao Damon. Clique para desativar o projeto inteiro.",
-    "assistantNotify.project.offHint": "Os chats deste projeto não informam ao Damon. Clique para ativar o projeto inteiro."
+    "assistantNotify.project.offHint": "Os chats deste projeto não informam ao Damon. Clique para ativar o projeto inteiro.",
+    "projectPin.inGroup": "em {name}"
   },
   "common": {
     "ok": "OK",

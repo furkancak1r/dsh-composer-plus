@@ -4798,7 +4798,8 @@
     "assistantNotify.project.on": "Damon’a bildiriyor",
     "assistantNotify.project.off": "Damon’a bildirmiyor",
     "assistantNotify.project.onHint": "Bu projenin sohbetleri Damon’a haber veriyor. Tüm projeyi kapatmak için tıklayın.",
-    "assistantNotify.project.offHint": "Bu projenin sohbetleri Damon’a haber vermiyor. Tüm projeyi açmak için tıklayın."
+    "assistantNotify.project.offHint": "Bu projenin sohbetleri Damon’a haber vermiyor. Tüm projeyi açmak için tıklayın.",
+    "projectPin.inGroup": "{name} içinde"
   },
   "directory-browser": {
     "browser.title": "Çalışma alanı klasörünü seçin",

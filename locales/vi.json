@@ -3063,7 +3063,8 @@
     "assistantNotify.project.on": "Đang báo cáo cho Damon",
     "assistantNotify.project.off": "Không báo cáo cho Damon",
     "assistantNotify.project.onHint": "Các cuộc trò chuyện của dự án này báo cáo cho Damon. Nhấp để tắt cả dự án.",
-    "assistantNotify.project.offHint": "Các cuộc trò chuyện của dự án này không báo cáo cho Damon. Nhấp để bật cả dự án."
+    "assistantNotify.project.offHint": "Các cuộc trò chuyện của dự án này không báo cáo cho Damon. Nhấp để bật cả dự án.",
+    "projectPin.inGroup": "trong {name}"
   },
   "common": {
     "ok": "OK",

@@ -3063,7 +3063,8 @@
     "assistantNotify.project.on": "Melaporkan ke Damon",
     "assistantNotify.project.off": "Tidak melaporkan ke Damon",
     "assistantNotify.project.onHint": "Obrolan proyek ini melapor ke Damon. Klik untuk mematikan seluruh proyek.",
-    "assistantNotify.project.offHint": "Obrolan proyek ini tidak melapor ke Damon. Klik untuk menyalakan seluruh proyek."
+    "assistantNotify.project.offHint": "Obrolan proyek ini tidak melapor ke Damon. Klik untuk menyalakan seluruh proyek.",
+    "projectPin.inGroup": "di {name}"
   },
   "common": {
     "ok": "OK",

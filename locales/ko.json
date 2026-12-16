@@ -3063,7 +3063,8 @@
     "assistantNotify.project.on": "Damon에게 보고 중",
     "assistantNotify.project.off": "Damon에게 보고 안 함",
     "assistantNotify.project.onHint": "이 프로젝트의 채팅은 Damon에게 보고합니다. 클릭하면 프로젝트 전체를 끕니다.",
-    "assistantNotify.project.offHint": "이 프로젝트의 채팅은 Damon에게 보고하지 않습니다. 클릭하면 프로젝트 전체를 켭니다."
+    "assistantNotify.project.offHint": "이 프로젝트의 채팅은 Damon에게 보고하지 않습니다. 클릭하면 프로젝트 전체를 켭니다.",
+    "projectPin.inGroup": "{name} 안에"
   },
   "common": {
     "ok": "확인",
