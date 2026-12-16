@@ -34,6 +34,7 @@ import { fileURLToPath } from 'node:url';
 import * as backups from './backup.mjs';
 import { installPdos } from './src/pdos/routes/host-routes.mjs';
 import { switchStore } from './src/pdos/store/switch-store.mjs';
+import { installIntentEngine } from './src/intent-engine.mjs';
 
 export const name = 'dsh-composer-plus';
 export const inject = ['connection', 'subprocess', 'sessionQuery', 'sessionController'];
@@ -2653,6 +2654,7 @@ export function apply(ctx, config) {
   });
   installPlannedSteps(ctx, home);
   installAdvisor(ctx, home);
+  installIntentEngine(ctx);
   installTurkishSkill(ctx, home);
   installUntangle(ctx, home);
   installApproveButton(ctx, home, undefined, deployProductsOf(config));
@@ -6508,6 +6510,9 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
   const shellText = commands.map((words) => words.join(' ')).join('\n');
   const inText = (re) => re.test(command) || re.test(shellText);
   const cdpath = inText(/CDPATH|cdable_vars/i);
+  // 2026-12-11 (sh): a $'…' with a backslash escape cannot be read ($'\x50WD=x' is PWD=x, $'\x48OME=x' is HOME=x): it
+  // counts as a HOME and a PWD that are not plain reads (fail closed). Also in pwsh: its text can run bash -c '…'.
+  const ansiEscape = inText(/\$'[^']*\\/);
   // Review 12: a plain read of HOME ($HOME, ${HOME}) does not move it; any other HOME in the text does (HOME=x, read HOME,
   // ${HOME:=x}). Without such a HOME, a path or cd place that starts with $HOME or ${HOME} is read as ~ (rm -rf
   // $HOME/Library/Caches/x).
@@ -6515,14 +6520,21 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
   // pwsh), per word, and each ~ at a word start that the shell keeps ("~", \~: TILDE_MARK, read as ./~).
   // Review 14: pwsh $env:HOME and ${env:HOME} are reads too; a pwsh assignment ($HOME = x, $env:HOME = x) moves HOME.
   // $PWD, ${PWD} and $(pwd) (PWD_MARK) are read as ~+, the current folder, unless the text has another PWD (PWD=x).
+  // 2026-12-11: then ~+, ~0 and ~+0 cannot be read either (bash reads them from PWD: PWD=..; rm -rf ~+/x).
   // Review 15: pwsh names are not case-sensitive (Set-Item Env:Home x).
   const home = inText(pwsh ? /(?<!\$|\$\{|\$env:|\$\{env:)\bHOME\b|\$\{(?:env:)?HOME(?!\})/i : /(?<!\$|\$\{|\$env:|\$\{env:)\bHOME\b|\$\{(?:env:)?HOME(?!\})/)
-    || (pwsh && inText(/\$\{?(?:env:)?home\}?\s*=/i));
-  const pwd = inText(/(?<!\$|\$\{)\bPWD\b|\$\{PWD(?!\})/);
+    || (pwsh && inText(/\$\{?(?:env:)?home\}?\s*=/i)) || inText(/(?<!\$|\$\{)\benv:[\\/]?home\b/i) || ansiEscape;
+  // pwsh env names are not case-sensitive on Windows (Set-Item Env:pwd x, Env:\pwd), also in a sh text that runs
+  // pwsh -c '…'; a plain /i would count pwsh's pwd alias too.
+  const pwd = inText(/(?<!\$|\$\{)\bPWD\b|\$\{PWD(?!\})/) || inText(/\benv:[\\/]?pwd\b/i) || ansiEscape;
+  // Review round 5 (P3): a PWD name built at run time (x=P; export ${x}WD=y) is not seen, and rsync --delete or tar
+  // --remove-files is no removal step. So with a variable, a substitution or a backtick in the text (VAR_TEXT; a plain
+  // $PWD, ${PWD} or $(pwd) read does not count), ~+, ~0, ~+0 and a $PWD read cannot be read either (fail closed).
+  const pwdMoved = pwd || VAR_TEXT.test(command.replace(new RegExp(PWD_TEXT.source, 'g'), '')) || VAR_TEXT.test(shellText);
   const markWord = (w, mark, to) => (w.startsWith(mark) && (w.length === mark.length || '/\\'.includes(w[mark.length])) ? `${to}${w.slice(mark.length)}` : w);
   const homeWord = (w) => {
     if (w.startsWith(TILDE_MARK)) return `./${w.slice(1)}`;
-    const v = pwd ? w : markWord(w, PWD_MARK, '~+');
+    const v = pwdMoved ? w : markWord(w, PWD_MARK, '~+');
     return home ? v : markWord(v, HOME_MARK, '~');
   };
   let last = base; // the folder of the last cd: env -C and sudo -D change only the folder of their own program
@@ -6538,7 +6550,7 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
     const tos = k < 0 ? info.dirs : [arg, ...info.dirs];
     for (const [i, word] of tos.entries()) {
       const to = homeWord(word);
-      const moved = (k >= 0 && i === 0 && (to === '-' || (cdpath && !/^[/~]/.test(to)))) || (home && to.startsWith('~') && !HERE.test(to));
+      const moved = (k >= 0 && i === 0 && (to === '-' || (cdpath && !/^[/~]/.test(to)))) || (home && to.startsWith('~') && !HERE.test(to)) || (pwdMoved && HERE.test(to));
       // Review 15: a relative cd at or after a cd place that cannot be read starts from that place, so it cannot be read
       // either. Past the cap of 20 places a cd place cannot be read. Review 17 (F3): the review 16 return to definite
       // places after a readable absolute cd (`backAt`) is gone: (cd /) and cd "$X" || cd / do not move the shell.
@@ -6669,8 +6681,8 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
         // rm and find never remove "." itself (rm refuses it), so "find . -name '*.tmp' -delete" in the chat's own
         // worktree keeps it; find's reach into ./.git is read apart (findSkipsGit).
         if (self && /^\.\/?$/.test(a) && b === own) continue;
-        const place = home && a.startsWith('~') && !HERE.test(a) ? undefined : placeOf(a, b); // HOME=x; rm -rf ~/y
-        if (place === undefined) { // ~-/.git, ~other/.git, HOME=x; rm -rf ~/y
+        const place = (home && a.startsWith('~') && !HERE.test(a)) || (pwdMoved && HERE.test(a)) ? undefined : placeOf(a, b); // HOME=x; rm -rf ~/y
+        if (place === undefined) { // ~-/.git, ~other/.git, HOME=x; rm -rf ~/y, PWD=x; rm -rf ~+/y
           if (!emptied) { sure = true; return; }
           paths = true; after(a.split(/[/\\]/), 0); break;
         }
@@ -7004,6 +7016,11 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
   // fail closed), a pipe or a folder change (DIR_NAMES) is ambiguous.
   // pwsh @name (splatting) is a variable too.
   if (step && (seen.pipe === true || dirs || DIR_TEXT.test(command) || DIR_TEXT.test(shellText) || VAR_TEXT.test(command) || VAR_TEXT.test(shellText) || (pwsh && /(?:^|[\s,;(])@[A-Za-z_?]/.test(command)))) sure = true;
+  // Furkan's decision (2026-12-11): a branch or worktree removal in a text that sets PWD (PWD=x git worktree remove y,
+  // export PWD=x, env PWD=x; any PWD that is not a plain $PWD read: fail closed, also PWD as data or ${PWD%/*}) needs an
+  // approval of both kinds. ponytail: a name built at run time (n=PW; export ${n}D=x) is not seen here, as for HOME
+  // (a ~+ or $PWD path in a text with a variable cannot be read: pwdMoved, review round 5).
+  if (pwd && (out.branch || out.worktree)) sure = true;
   out.odd = sure || seen.over === true || (seen.odd && (hint || (seen.text === true && (RM_TEXT.test(command) || RM_TEXT.test(shellText))))) || (paths && (own !== undefined || hint));
   return out;
 }
@@ -16154,9 +16171,23 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
   // a summary) }, until status_summary_set or askMs.
   const asks = new Map();
   // Get suggestions (Kararlar): the open request per chat ({ at, taken, missed, started: a subagent started in the turn
-  // with the note }, until status_suggestions_set or SUGGEST_ASK_MS) and the newest set per chat ({ at, items }).
-  // The cards persist like summaries (assistant-suggestions.json); only the open request is memory only.
+  // with the note, child: that subagent's chat id, labeled: the child has SUGGEST_KID_LABEL, alive: the last time that it
+  // ran, result: a turn took its result, stopped: the user stopped it }, until status_suggestions_set, the next ask after a
+  // stop, or SUGGEST_ASK_MS after `at` and `alive`) and the
+  // newest set per chat ({ at, items }). The cards persist like summaries (assistant-suggestions.json); only the open
+  // request is memory only, so a dsh restart or a Composer Plus reload leaves no request open.
   const suggestAsks = new Map();
+  // 2026-12-15 (Furkan: "tıkladım tekrar başladı durduramıyorum"): the request lives as long as its notes subagent runs.
+  const kidRuns = (ask) => ask?.child !== undefined && get('agents')?.get?.(ask.child)?.status === 'running';
+  const askOpen = (ask, ms) => { if (kidRuns(ask)) ask.alive = now(); return now() - Math.max(ask.at, ask.alive ?? 0) < ms; };
+  // Review 2: only the child with SUGGEST_KID_LABEL stops; a fallback child can be Damon's other work.
+  const stopKid = (ask) => {
+    try { const kid = ask.labeled ? get('agents')?.get?.(ask.child) : undefined; if (kid?.status === 'running') kid.cancel({ kind: 'user' }, { keepInbox: true }); }
+    catch (error) { ctx.logger?.warn?.(`dsh-composer-plus: could not stop the suggestions subagent: ${String(error?.message ?? error).slice(0, 300)}`); }
+  };
+  // Review 4: a stopped request stops its labeled children (new or resumed) only for SUGGEST_ASK_MS after the request or
+  // after its notes subagent last ran, so Damon's later work with that name is never stopped days later.
+  const stopping = (ask) => ask?.stopped === true && now() - Math.max(ask.at, ask.alive ?? 0) < SUGGEST_ASK_MS;
   const tools = [
     {
       name: 'todo_list_add',
@@ -16266,8 +16297,10 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
       async execute(args, exec) {
         const id = mine(exec);
         if (id === undefined) throw refused('This tool works only in the Composer Plus assistant chat.', 403);
+        // The user stopped the open request in the panel (suggestStop): its subagent's result sets no cards.
+        if (suggestAsks.get(id)?.stopped) throw refused('The user stopped this "Get suggestions" request in the status panel: set no cards and start no new work for it. Write nothing in the chat about it: when this turn has no other reply, reply with only `[quiet]`.');
         const { items, blocked } = cleanSuggestions(args?.suggestions);
-        // Every click asks for new suggestions: a suggestion already shown (or deleted) never comes again. The
+        // Each new request asks for new suggestions: a suggestion already shown (or deleted) never comes again. The
         // previous set joins the seen list first, so this set does not repeat the cards that are on screen now.
         const prev = suggestions.of(id);
         const seen = new Map((prev?.seen ?? []).map((e) => [e.key, e]));
@@ -16310,7 +16343,8 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
     if (!assistant.isAssistant(agent)) return undefined;
     const { asks: open, ms } = NOTES[kind];
     const was = open.get(sessionId);
-    if (was !== undefined && !was.missed && now() - was.at < ms) return was.at;
+    // The same request while it is open: also while its notes subagent runs (no second agent), not after a stop.
+    if (was !== undefined && !was.missed && !was.stopped && askOpen(was, ms)) return was.at;
     const at = now(); open.set(sessionId, { at, taken: false, missed: false, started: false });
     try {
       if (agent.status === 'running') agent.steer({ id: randomUUID(), role: 'user', content: [], source: { kind } });
@@ -16327,6 +16361,24 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
     if (on) decision.messages.forEach((m, i) => { const k = noteKind(m); if (k !== undefined && !first.has(k)) first.set(k, i); });
     for (const k of first.keys()) { const ask = NOTES[k].asks.get(payload?.agent?.id); if (ask !== undefined) ask.taken = true; }
     return { ...decision, messages: decision.messages.flatMap((m, i) => { const k = noteKind(m); return k === undefined ? [m] : first.get(k) === i ? [NOTES[k].note(payload?.agent?.id)] : []; }) };
+  }, true);
+  // The notes subagent's result (dsh's `subagent-settled` notice from that child): the turn that takes it sets the cards,
+  // or it missed the request (see turn/end). After the user's stop, one hidden note tells the assistant not to start it
+  // again.
+  ctx.on('agent/pre-step', async (payload, next) => {
+    const decision = await next();
+    const sg = suggestAsks.get(payload?.agent?.id);
+    if (sg?.child === undefined || decision?.kind !== 'enter' || !Array.isArray(decision.messages)) return decision;
+    const at = decision.messages.findIndex((m) => m?.source?.kind === 'subagent-settled' && m.source.senderSessionId === sg.child);
+    if (at < 0) return decision;
+    // The result turn may start long after the child's last read. Review 5: a stopped request past its limit keeps it.
+    if (!sg.stopped || stopping(sg)) sg.alive = now();
+    if (!sg.stopped) { sg.result = true; return decision; }
+    if (!on || sg.noted) return decision;
+    sg.noted = true;
+    const note = Object.freeze({ id: randomUUID(), role: 'user', source: Object.freeze({ kind: 'composer-plus-status-suggest-stop', form: 'snapshot' }),
+      content: Object.freeze([Object.freeze({ type: 'text', text: '[Composer Plus → Status panel] The user stopped "Get suggestions" in the status panel. Do not start its subagent again and do not call status_suggestions_set for it. Write nothing in the chat about it: when this turn has no other reply, reply with only `[quiet]`.' })]) });
+    return { ...decision, messages: [...decision.messages.slice(0, at + 1), note, ...decision.messages.slice(at + 1)] };
   }, true);
   // Panel-first asks: when the user writes in this chat while items wait for them (owner "user", or an agent item
   // marked waiting), one hidden note names the open ones, so an answer typed in the chat closes its item in the
@@ -16357,6 +16409,14 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
   // (no new turn that you did not ask for).
   const lastEnd = new Map(); // chat id → reason kind of its last turn end
   ctx.on('agent/status', ({ agent, status } = {}) => {
+    for (const sg of suggestAsks.values()) {
+      if (sg.child === undefined || sg.child !== agent?.id) continue;
+      // Review 4: Damon resumed a stopped notes child (send_message gives no subagent/catalog): it stops again.
+      // ponytail: only the last labeled child (sg.child) is checked; a resume of an earlier labeled child of the same
+      // request runs. Upgrade path: keep a Set of the stopped child ids and cancel the resumed agent itself.
+      if (status === 'running' && stopping(sg)) queueMicrotask(() => stopKid(sg));
+      if (!sg.stopped || stopping(sg)) sg.alive = now(); // the notes child started or ended now (review 5: not past the limit)
+    }
     if (status === 'running' || !Object.values(NOTES).some((n) => n.asks.has(agent?.id))) return;
     queueMicrotask(() => {
       const markers = agent.status === 'idle' ? (agent.inbox?.nextStep ?? []).filter?.(noteKind) ?? [] : [];
@@ -16394,12 +16454,25 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
       else if (TODO_WORK_TOOLS.has(event.data?.name)) turn.work = true;
       // A task dismiss (todo_list_remove with task) changes no item.
       if (TODO_CHANGE_TOOLS.has(event.data?.name) && todoText(argsOf(event.data?.arguments)?.task) === '') { turn.changed = true; nudged.delete(id); }
+    } else if (event?.type === 'subagent/catalog') {
+      // The notes subagent: the child of the turn with the note that has SUGGEST_KID_LABEL (the note asks for it), else
+      // the first direct child of that turn (any subagent tool). A stopped request takes and stops each labeled child,
+      // also of a later turn (review 3: Damon can resume the note's work), while `stopping`; never another child.
+      const sg = suggestAsks.get(id); const kid = event.data?.childId;
+      const labeled = event.data?.label === SUGGEST_KID_LABEL;
+      if ((sg?.taken || stopping(sg)) && isText(kid, 128) && event.data?.mode !== 'external' && (sg.stopped ? labeled : !sg.labeled && (sg.child === undefined || labeled))) {
+        Object.assign(sg, { started: true, child: kid, labeled, alive: now() });
+        if (sg.stopped) stopKid(sg);
+      }
     } else if (event?.type === 'turn/end') {
       const turn = turns.get(id); turns.delete(id); lastEnd.set(id, event.data?.reason?.kind);
       const ask = asks.get(id); if (ask?.taken) ask.missed = true; // the turn with the note ended without a summary
       // The Get suggestions note: a turn that started the subagent waits for its result (a later turn sets the cards);
-      // a turn without the subagent and without the cards missed it.
-      const sg = suggestAsks.get(id); if (sg?.taken) { if (sg.started) sg.taken = false; else sg.missed = true; }
+      // a turn without the subagent and without the cards missed it, and so did the turn that took the result. A stopped
+      // request takes no unlabeled child of a later turn.
+      const sg = suggestAsks.get(id);
+      if (sg?.stopped) sg.taken = false;
+      else if (sg !== undefined) { if (sg.taken) { if (sg.started) sg.taken = false; else sg.missed = true; } if (sg.result) sg.missed = true; }
       // Once: the next turn end takes it away (or sets it again for that turn).
       if (on && turn?.work && !turn.changed) nudged.add(id); else nudged.delete(id);
     }
@@ -16588,11 +16661,12 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
     const sgValue = suggestions.of(sessionId);
     const suggest = sgValue === undefined ? undefined : { at: sgValue.at, items: sgValue.items };
     const sg = suggestAsks.get(sessionId);
-    if (sg !== undefined && now() - sg.at >= SUGGEST_ASK_MS) suggestAsks.delete(sessionId);
+    // Open while its subagent runs; a stopped request stays until the next ask (its late result sets no cards).
+    if (sg !== undefined && !sg.stopped && !askOpen(sg, SUGGEST_ASK_MS)) suggestAsks.delete(sessionId);
     const suggestAsked = suggestAsks.get(sessionId);
     return { tasks, projects, ...(summary === undefined ? {} : { summary }), ...(resumed !== undefined && resumed.at >= today.getTime() ? { outage: resumed } : {}),
       ...(asked === undefined ? {} : { asked: asked.at, ...(asked.missed ? { missed: true } : {}) }),
-      ...(suggest === undefined ? {} : { suggest }), ...(suggestAsked === undefined ? {} : { suggestAsked: suggestAsked.at, ...(suggestAsked.missed ? { suggestMissed: true } : {}) }), at: now() };
+      ...(suggest === undefined ? {} : { suggest }), ...(suggestAsked === undefined ? {} : { suggestAsked: suggestAsked.at, ...(suggestAsked.stopped ? { suggestStopped: true } : suggestAsked.missed ? { suggestMissed: true } : {}) }), at: now() };
   };
   /** The subagent tasks' result lines in the UI language `lang` (the subagents write English; the user reads the panel).
    * The lines that are not in the cache go to one model call (dsh's default model, no tools) in the background, so the
@@ -16665,6 +16739,22 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
         let asked;
         try { asked = await askNote(sessionId, action === 'summary' ? SUMMARY_SOURCE : SUGGEST_SOURCE); } catch (error) { return json({ error: String(error?.message ?? error) }, 502); }
         return asked === undefined ? json({ error: 'not found' }, 404) : json({ asked });
+      }
+      // Stop of the open Get suggestions request (the window's Stop): its notes subagent with SUGGEST_KID_LABEL stops
+      // (dsh's own user interrupt call), a waiting note goes, and the request ends as stopped (its result sets no cards).
+      // `{stopped: false}` when no request is open.
+      if (plainObject(body) && Object.keys(body).sort().join() === 'action,sessionId' && action === 'suggestStop' && isText(sessionId, 128)) {
+        if (!on) return json({ error: 'The to-do list is off' }, 409);
+        const agent = get('agents')?.get?.(sessionId);
+        if (!assistant.isAssistant(agent)) return json({ error: 'not found' }, 404);
+        const sg = suggestAsks.get(sessionId);
+        if (sg === undefined || sg.missed || sg.stopped || !askOpen(sg, SUGGEST_ASK_MS)) return json({ stopped: false });
+        sg.stopped = true;
+        stopKid(sg);
+        for (const m of [...(agent.inbox?.nextStep ?? []), ...(agent.inbox?.nextTurn ?? [])]) {
+          if (m?.source?.kind === SUGGEST_SOURCE) { try { agent.inbox.remove(m.id); } catch { /* it went meanwhile */ } }
+        }
+        return json({ stopped: true });
       }
       // × of a suggestion card: removes that card from the newest set (it joins `seen`, so it is never proposed again).
       if (plainObject(body) && Object.keys(body).sort().join() === 'action,index,sessionId' && action === 'suggestDismiss' && isText(sessionId, 128)
@@ -17188,9 +17278,11 @@ export const SUGGEST_SEEN_MAX = 60;
 const foldSuggest = (s) => String(s ?? '').normalize('NFKD').replace(/\p{M}/gu, '').toLocaleLowerCase('tr').replace(/[ıl]/g, 'i').replace(/\s+/g, ' ').trim();
 export const suggestKey = (item) => foldSuggest(item?.title);
 const seenEntry = (item) => ({ key: suggestKey(item), label: item.project ? `${item.project}: ${item.title}` : item.title });
+/** The description (dsh's catalog label) of the Get suggestions notes subagent: the Host binds the request to it. */
+export const SUGGEST_KID_LABEL = 'Suggestions: project notes';
 export const STATUS_SUGGEST_NOTE = `[Composer Plus → Status panel] The user clicked "Get suggestions" in the status panel. Look at all of the user's projects from outside, as a trusted senior developer who knows more than the user ("Why did you do it this way? Do it like this."): name the bottlenecks, the optimizations and the better ways that the user did not notice, each with its reason. Do not only continue the user's own ideas. You may suggest a new project when it makes the user's work easier. Put the user's experience first.
 1. Collect what you know: this chat (chat_read for older messages) and memory_recall (decisions, open items, rules).
-2. Start one subagent in the background that reads the project notes of your folder: only in its subfolders that hold notes and documents (your folder's AGENTS.md names them), never the folder root itself, never a folder named Gizli, never .env or key files; it changes no file. It returns per project: what it does, its open problems and the slow or repeated steps that the notes show, each with the file path.
+2. Start one subagent in the background with the description "${SUGGEST_KID_LABEL}" that reads the project notes of your folder: only in its subfolders that hold notes and documents (your folder's AGENTS.md names them), never the folder root itself, never a folder named Gizli, never .env or key files; it changes no file. It returns per project: what it does, its open problems and the slow or repeated steps that the notes show, each with the file path.
 3. When its result comes, call status_suggestions_set: up to ${SUGGEST_LIMITS.items} items, the most useful first, in the user's language, in plain words. Each item: project (none for all projects or a new project), title, 1 to 3 sentences, why, source (the chat, the memory entry or the note file). Never repeat a suggestion that was already shown or deleted (the ones listed after this note, and close variants of them): propose different bottlenecks, optimizations and better ways. Do not guess: set unverified true for an item with a claim that you did not check against a source. A card sends its title and text as the user's message, so never write an approval or a decision: no approval word ("Onaylıyorum", "onaylı", "onayladım", "onay veriyorum", "izin veriyorum", "I approve"), no "Karar:" or "Decision:", no "CANLI DEPLOY" in capitals (the panel leaves such a card out).
 This note comes before the to-do rules: add no to-do item for this work. Write nothing in the chat about this note: when this turn has no other reply, reply with only \`[quiet]\`, and so does the turn with the subagent's result. A reply to the user's own message in this turn stays. When a task runs in this turn, continue it after these steps.`;
 const suggestMessage = (prev) => {

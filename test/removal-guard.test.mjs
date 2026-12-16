@@ -600,7 +600,35 @@ const R17 = [
   ...['$a + 1', '$i * 2', '$x ?? "d"', '$r = $a - 1', '1..3 | % { $_ }'].map((c) => [c, own, 'none', true]),
   ...['rm -rf ./cd-tools', 'rm -rf src/cd', 'rm -rf abcd'].map((c) => [c, own, 'none']),
   // Known limits 7 and 8 of the plan (false denies, fail closed): a pwsh backtick, a folder change word as data.
-  ['Write-Host "done`n"; Remove-Item -Recurse build', own, 'odd', true], ...['echo "cd .." && rm -rf build', 'git commit -m "fix cd"; rm -rf build'].map((c) => [c, own, 'odd'])];
+  ['Write-Host "done`n"; Remove-Item -Recurse build', own, 'odd', true], ...['echo "cd .." && rm -rf build', 'git commit -m "fix cd"; rm -rf build'].map((c) => [c, own, 'odd']),
+  // Furkan's decision (2026-12-11): a removal in a text that assigns PWD needs an approval of both kinds (bash reads ~+
+  // from PWD: PWD=../../.worktrees; rm -rf ~+/fix-y removes a sibling worktree). Without a removal, and OLDPWD=, the
+  // result stays.
+  ...['PWD=/x git worktree remove y', 'export PWD=/x; git branch -D y', 'env PWD=/x git worktree remove y', 'PWD=../../.worktrees; rm -rf ~+/fix-y',
+    'PWD=../../.worktrees; rsync -a --delete src/ ~+/fix-y', 'PWD=../../.worktrees; rm -rf ~0/fix-y', 'PWD=../../.worktrees; rm -rf ~+0/fix-y',
+    // A $'…' with a backslash escape cannot be read ($'\x50WD=x' is PWD=x): fail closed.
+    "export $'\\x50WD=../../.worktrees'; rm -rf ~+/fix-y", "export $'\\x50WD=/x'; git branch -D y", "export $'\\x48OME=../../.worktrees'; rm -rf ~/fix-y"].map((c) => [c, own, 'odd']),
+  ['PWD=/x; rm -rf build', own, 'none'], ['Set-Item Env:\\pwd /x; git branch -D y', own, 'odd', true], ['Set-Item -Path Env:/Pwd /x; git worktree remove y', own, 'odd', true],
+  // A script of the other shell: bash -c in pwsh, pwsh -c in bash. A $'…' as data is a false deny (fail closed).
+  ["bash -c 'export $''\\x50WD=../../.worktrees''; rm -rf ~+/fix-y'", own, 'odd', true], ["pwsh -c 'Set-Item Env:pwd /x; git branch -D y'", own, 'odd'],
+  ["git commit -m $'a\\nb' && git branch -d x", own, 'odd'], ["bash -c 'export $''\\x48OME=../../.worktrees''; rm -rf ~/fix-y'", own, 'odd', true],
+  ['pwsh -c \'Set-Item Env:home ../../.worktrees; bash -c "rm -rf ~/fix-y"\'', own, 'odd'],
+  // A cd to ~+ and an emptied ref file below ~+ cannot be read there either.
+  ...['PWD=/x; cd ~+; rsync -a --delete s/ fix-y/', 'PWD=/x; : > ~+/.git/packed-refs'].map((c) => [c, own, 'odd']),
+  // Review round 5 (P3): a PWD name built at run time (${x}WD=) is not seen, so with a variable in the text a ~+, ~0 or
+  // ~+0 path and a $PWD read cannot be read either (rsync --delete and tar --remove-files are no removal step). P4: a
+  // PWD name from a brace expansion ({P,}WD=). A plain $PWD read alone keeps its result.
+  ...['x=P; export ${x}WD=../../.worktrees; rsync -a --delete src/ ~+/fix-y', 'x=P; export ${x}WD=../../.worktrees; tar --remove-files -cf a.tar ~+/fix-y',
+    'x=P; export ${x}WD=../../.worktrees; rsync -a --delete src/ "$PWD/fix-y"', 'x=P; export ${x}WD=/x; cd ~+; rsync -a --delete s/ fix-y/',
+    'export {P,}WD=../../.worktrees; rm -rf ~+/fix-y', 'export {P,}WD=/x; git branch -D y', 'rsync -a --delete "$SRC/" ~+/build'].map((c) => [c, own, 'odd']),
+  ...['rsync -a --delete src/ ~+/build', 'rsync -a --delete src/ "$PWD/build"', 'echo hi > "$PWD/notes.txt"'].map((c) => [c, own, 'none']),
+  // Accepted false deny (fail closed, as PWD=/x; echo hi > ~+/notes.txt): a write to ~+ in a text with a variable.
+  ['echo "$X" > ~+/notes.txt', own, 'odd'],
+  // pwsh: $PWD and $env:PWD were odd already (a variable as the program); Set-Item Env:PWD (any case) is the new rule.
+  ['$PWD = "/x"; git branch -D y', own, 'odd', true], ['$env:PWD = "/x"; git worktree remove y', own, 'odd', true],
+  ['Set-Item Env:PWD /x; git branch -D y', own, 'odd', true], ['Set-Item Env:pwd /x; git worktree remove y', own, 'odd', true],
+  ['pwd; git branch -D y', own, 'branch', true],
+  ['PWD=/x npm test', own, 'none'], ['export PWD=/x; ls', own, 'none'], ['OLDPWD=/x git worktree remove y', own, 'worktree'], ['OLDPWD=/x git branch -D y', own, 'branch']];
 await check('removalKinds: review 17 (a variable, a pipe or a folder change makes a removal step odd)', async () => {
   const wrong = [];
   for (const [c, cwd, want, pwsh = false] of R17) { const got = kindsOf(c, cwd, pwsh); if (got !== want) wrong.push(`${JSON.stringify(c)} (${cwd})${pwsh ? ' (pwsh)' : ''}: ${got}, want ${want}`); }
