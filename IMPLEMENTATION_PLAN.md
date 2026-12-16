@@ -1,3 +1,79 @@
+# Flaky browser test "New Damon chat" (branch fix/flaky-damon-chat-renew-test, base main 1a347ef8, 2026-12-16)
+
+Task (Damon, Furkan's approval, exact text, typed in the Assistant chat on 2026-12-16, token 2026-12-16-surdur-2): "Onaylıyorum (canlı değil): ... Composer Plus'ta ara sıra kırmızı Yeni Damon sohbeti testi yeni dalda düzeltilsin; üçü testler, ayrı review, yalnız yerel commit; ...". Scope: tests, a separate review, local commit only. No live copy, no release, no DSH restart. No Tether change.
+
+Merge phase (Furkan's approval, exact text, typed in the Assistant chat on 2026-12-16, token 2026-12-16-cp-main-2): "Onaylıyorum (canlı değil): Composer Plus'ta Yeni Damon sohbeti testi düzeltmesi ve onay kuralı düzeltmesi dallarına yerel main elle birleştirilsin, testler, ayrı review, dal push'u ve CI sonrası main'e alınıp push edilsin". Damon: no product change (500 to 409); Furkan stops new Composer Plus development after this merge. No live copy, DSH restart, release or npm publish; the branch and its worktree stay.
+
+## Objective
+`test/browser-assistant-renew.mjs` (CI smoke set) passes every time. Fix the cause (wait for the real state), not a longer sleep or a retry.
+
+## Evidence (verified)
+- `git log -1 main`: 1a347ef8 (1.44.0).
+- CI run 49746211679 (1a347ef8), attempt 1: job `browser` failed; attempt 2 passed. Run 49733534304 (329ed00e), attempt 1: same failure; attempt 2 passed.
+- Failure at `test/browser-assistant-renew.mjs:239`: expected `409 {error: 'Damon is working. Try again when its turn and its subagents end.'}`, got `500 {error: "cannot archive session 'session-…': the session is active (turn). This chat stays the Damon chat."}`. Step 3 (409 while the subagent runs) had passed; the failure is in step 4, the first click after `gate.open = true`.
+
+## Cause
+- `index.js` `installAssistantRenew`: `busy(old)` reads dsh's agents list (Damon chat or its subagent `running`) at the start of `renew` and again after the handoff note. Then it makes the new chat, moves the stores and calls `registry.archiveSession(old)` without `stopActivity`.
+- dsh `archiveSession` (dsh-workspace) asks `workspace/session-activity`; dsh-agent answers `turn` when the chat's agent runs, and dsh throws `WorkspaceActiveSessionError`. The renew catch block puts back each step and answers 500.
+- dsh-subagent `notifySettlement` sends the parent "Background subagent <id> finished …" with `sendWaking` after the child stops: a new turn of the Damon chat a short time after the subagent ends.
+- The test opened the gate and clicked at once. On the slow CI runner the click saw an idle Damon (both busy checks pass), then the notice turn started before `archiveSession`: 500.
+
+## Fix (test only)
+- The fake model sets `gate.settled` when a request has the user message `Background subagent <name> finished`. After `gate.open = true` the test waits for `gate.settled` (60 s), then clicks. While the notice turn runs, the Host answers 409 and the existing loop tries again each second.
+- No product change: the product answer stays as it is (see "Product risk").
+
+## Invariants
+- Headless only, `chromiumSandbox` as before (`CP_CHROMIUM_SANDBOX=0` only in CI). Throwaway DSH_HOME and HOME. No Tether change.
+
+## Acceptance
+- Before: 20 runs of the unchanged test; after: 20 runs; `npm test`; one review-guard round (diff under 100 lines, 2 files).
+
+## Checks (2026-12-16, dsh 0.2.1-rc.2 = CI version, macOS)
+- Command: `PLAYWRIGHT=~/Desktop/FurkanPRS/Kodlar/Projeler/test/Mergen/node_modules/playwright node test/browser-assistant-renew.mjs ~/Documents/testdeepseekharness/work/dsh-0.2.1-rc.2/node_modules/@deepseek-ai/dsh/lib/bin.js`, 20 times in a loop, output read in the terminal.
+- Before the fix: 20/20 PASS (the race does not show on this Mac). A slow-CPU run (`taskpolicy -b`) was refused by the guard and not tried another way.
+- After the fix: 20/20 PASS. `npm test`: 195/195.
+
+## Product risk (reported, not changed: it changes what Furkan sees in the Damon chat)
+- A real user can get this 500: a click on Start new chat just after a subagent ends (or while a turn starts from another window, Tether, a scheduled task, or while a background job of the Damon chat runs: `busy()` does not check jobs, dsh-jobs answers `job`). The answer is 500 with dsh's English text "cannot archive session …: the session is active (turn|job). This chat stays the Damon chat." instead of 409 "Damon is working…".
+- Harm: the undo puts back each step (verified by code: the `undo` list and the catch block of `renew`), and dsh writes nothing when it refuses. So: a wrong status, an English text in every UI language, one handoff-note model call for nothing. The user can click again.
+- Possible fix (needs Furkan's decision): in the renew catch block, map `error?.name === 'WorkspaceActiveSessionError'` to 409 with RENEW_BUSY.
+
+## Same pattern in other browser tests (reported, not changed; all MANUAL, none in the CI smoke set)
+- `browser-assistant-subagent-models.mjs:193-198`: delete-chat right after the child ends; the notice turn can give 409 "the chat did not stop". Medium.
+- `browser-assistant-todos.mjs:433-473`: `calls.length` count after a fixed 1.5 s pause; the notice turn adds a model call. Medium-low.
+- `browser-assistant-todos.mjs:354-367`: "0 panel changes" check after `gate.open` without a wait for the notice turn. Low-medium.
+- `browser-assistant-subagent-models.mjs:184-189`: fixed `pause(2000)`, then a positive check. Low-medium.
+- `browser-assistant-welcome.mjs:253`: `pause(3000)` before a negative check. Low.
+- `browser-suggestions.mjs` (smoke): no real race (it waits for real state); line 183 low.
+
+## Review round 1 (review-guard-1, separate subagent, default model, on the uncommitted diff): P0 0, P1 0, P2 0, P3 1, P4 3
+- Wait removes the race (verified by code): dsh sets the Damon agent `running` before it sends the notice request, and nothing else wakes the old chat in this test.
+- Regex: misses a failed or stopped child and a 0.2.2+ quiet notice; the fake child does neither. A miss fails after 60 s with a clear message.
+- P3 (`registry.archiveSession(old)` in `renew`, product 500): reported above, not changed (product change; Damon's merge-phase task says no product change).
+- P4 (to-do list undo writes the snapshot back): product, narrow window, inference; reported, not changed.
+- P4 (test comment wording): fixed.
+- P4 (validation): the fixed test also ran on 0.2.0-rc.2: PASS. CI after a push: not verified (no push in this task).
+- One round only: diff under 100 lines, 2 files, no migration, permission, security, SAP write or deploy.
+
+## Last checkpoint
+- After the review fixes: `node test/browser-assistant-renew.mjs` PASS on 0.2.0-rc.2 and 0.2.1-rc.2; `npm test` 195/195; `git diff --check` clean. Last passing commands: `npm test` and the command in "Checks".
+- Committed on the branch: 260ac910.
+
+## Merge phase (2026-12-16)
+- b9d88dc6: local main 28076a58 merged into the branch. Only conflict: this plan (both sections kept, this section first). Main's other changes came in unchanged.
+- Tests after the merge: `node test/browser-assistant-renew.mjs` (dsh 0.2.1-rc.2) 5/5 PASS. `npm test` 196/196 in 7 of 9 runs; 2 runs failed in `test/unread.test.mjs` ("the list survives a restart": `['b','d']` instead of `['b']`). That test and index.js are the same as on main.
+- Review round 2 (review-guard-2, separate subagent, default model, on `git diff main...HEAD` and the merge commit): P0 0, P1 0, P2 0, P3 1, P4 3. The merge lost nothing from either side.
+  - P3 (unread flake, also on main): the store saves each change in order with the data of that moment. The test queued the saves `["b"]`, `["b","d"]` and `["b"]`, and its wait for `["b"]` could end at the first save; the restart then read `["b","d"]`. Fixed in `test/unread.test.mjs` (test only): a last change `add: ['e']` makes a list that no earlier save had, and the test waits for `["b","e"]`. Check: 40 runs, 4 at a time: 40/40 PASS. A comparison run of main's copy of the test was refused by the guard (the command also removed the copy) and not tried another way.
+  - P4 (plan line numbers of index.js are old after the merge): replaced with names. P4 (diff "1 file"): now "2 files". P4 (no merge checkpoint and no merge approval in the plan): this section and the approval above.
+- After the round 2 fixes: `npm test` 196/196 in 3 of 3 runs; `git diff --check` clean. Committed: 17f58ad5.
+- Branch push of 17f58ad5, CI run 49780442770: job `browser` passed (includes `browser-assistant-renew.mjs`); job `test` failed in `test/goal-continue.test.mjs` at the assertion "third resume with the same seq", actual 2, expected 3 (`npm test` 195/196). The test and index.js are the same as on main. Not merged.
+- Cause (mechanism verified by code): `installGoalContinue` keeps the chat in `inFlight` until the save of a resume ends, and it skips each idle edge of that chat until then. The test waited only until the resume landed (plus 10 `setImmediate`), not for the save. Inference (no local red run): on the slow CI disk the next idle edge came while the save ran, so no resume.
+- Fix (test only): after a resume lands, `idle()` also waits (at most 2 s) until the store file has the new round count. Checks: the unchanged test 64/64 PASS locally (8 at a time: the race does not show on this Mac); the fixed test 64/64 PASS (8 at a time); `npm test` 196/196 in 3 of 3 runs; `git diff --check` clean.
+- Committed: 10bb5804.
+- Review round 3 (review-guard-3, separate subagent, default model, on `git diff main...HEAD`, 4 files): P0 0, P1 0, P2 0, P3 0, P4 5. Both test fixes remove their race and weaken no check (verified by code; the goal-continue event-loop order is an inference from Node semantics). P4 fixed: `idle()` asserts "the resume is saved" after its wait, so a slow save fails with a clear message; four wording fixes in this section (commit state, assertion name instead of a line number, the merge sentence, the CI timing marked as an inference).
+- After the round 3 fixes: `npm test` 196/196; `node test/goal-continue.test.mjs` 16/16 PASS (8 at a time). Last passing commands: `npm test` and that loop.
+- Next (this is the last commit on the branch): branch push, branch CI (`gh run watch`), check that main did not move, `git merge --no-ff` into main, main push, main CI (read only). No commit on the branch after the merge into main.
+
 # Tether: the keyboard stays open after the app writes the message field (branch fix/flaky-put-keyboard-test, base 4abc1cb0, local main merged in 859f6c1f and 9c528700, 2026-12-16)
 
 Task (Damon, Furkan's approval 2026-12-16, not live): find why `CoreTests.testPutShowsNewText` ("the keyboard stays open") fails sometimes and make it pass every time without a weaker check. Decide first: a product race or only a test timing problem. Tests, a separate review, a local commit on this branch. No merge, no push.
