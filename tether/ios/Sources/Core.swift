@@ -1536,6 +1536,33 @@ func damonWords(_ events: [J], reason: String?) -> String? {
     if reason == "completed" { return words }
     return reason == "error" ? nil : words ?? ""
 }
+/// A dsh scheduled delivery that is a reminder: `[SCHEDULE REMINDER]` with a `reminder_prompt_json` line, or a recurring
+/// `[SCHEDULE REMINDER BATCH]` with a `reminders_json` line, whose reminder prompt starts with "Hatırlatma" (Furkan's rule,
+/// 2026-12-15). The Mac's reminderDelivery (index.js; one table: test/fixtures/reminder-deliveries.json).
+func reminderDelivery(_ text: String) -> Bool {
+    let lines = text.components(separatedBy: "\n")
+    let line = { (head: String) in lines.first { $0.hasPrefix(head) }.map { Data($0.dropFirst(head.count).utf8) } }
+    var prompts: [Any] = []
+    if lines.first == "[SCHEDULE REMINDER]", let d = line("reminder_prompt_json: "),
+       let p = try? JSONSerialization.jsonObject(with: d, options: .fragmentsAllowed) { prompts = [p] }
+    else if lines.first == "[SCHEDULE REMINDER BATCH]", let d = line("reminders_json: "),
+            let a = (try? JSONSerialization.jsonObject(with: d)) as? [Any] { prompts = a.compactMap { ($0 as? J)?["reminder_prompt"] } }
+    return prompts.contains { ($0 as? String)?.hasPrefix("Hatırlatma") == true }
+}
+/// Damon's newest turn has a reminder delivery (a scheduled prompt that reminderDelivery takes): its alert is a reminder.
+/// The Mac's reminderRun, for the turn that ends (the phone alerts per turn). Accepted difference (review round 1,
+/// 2026-12-16): the Mac scans its whole run, this only the newest turn; when a queued news turn follows a reminder
+/// in the same run, the Mac pushes Reminder and a local alert here says Turn finished. The reminder's own turn alerts
+/// as a reminder on both paths.
+func reminderTurn(_ events: [J]) -> Bool {
+    let start = events.lastIndex { $0["type"] as? String == "turn/start" }.map { $0 + 1 } ?? 0
+    return events[start...].contains { e in
+        let d = e["data"] as? J
+        guard e["type"] as? String == "user/message", (d?["source"] as? J)?["kind"] as? String == "schedule" else { return false }
+        // The Mac's textBlocks: the text blocks, joined without a separator.
+        return reminderDelivery((d?["content"] as? [J] ?? []).compactMap { $0["type"] as? String == "text" ? $0["text"] as? String : nil }.joined())
+    }
+}
 /// The plain text of a notification: the first line that says something, without Markdown; a code span keeps its text, `__`
 /// is bold only at word edges, only known HTML tags go; an `onay` block alone is `approval`. The gateway's pushText (one
 /// table: test/fixtures/push-text.json). Lines end only at `\n`, `\r\n` and `\r` (as on the Mac); each is cut to 2000
@@ -2328,8 +2355,12 @@ final class Pinner: NSObject, URLSessionTaskDelegate {
     /// Settings › Notifications › Notifications only from Damon (2026-11-24). On by default: a Mac with a Damon chat sends
     /// only the alerts of Damon's chat (and its subagents); Damon reports the other chats, so one event is one alert.
     static let damonOnlyKey = "notifyDamonOnly"
+    /// Settings › Notifications › Reminders (2026-12-15). On by default: a reminder that you asked Damon for (the Mac's
+    /// reminderRun) comes with the title Reminder, its own sound (Resources/reminder.caf) and its own group. Off: the
+    /// usual Turn finished alert.
+    static let remindersKey = "notifyReminders"
     /// The settings that each Mac has (see macKey). Older builds kept one set for every Mac under the first four bare keys.
-    static let notifyKeys = [notifyKey, hoursKey, fromKey, toKey, damonOnlyKey]
+    static let notifyKeys = [notifyKey, hoursKey, fromKey, toKey, damonOnlyKey, remindersKey]
     /// Every UserDefaults key that belongs to one Mac: unpairing (and a new certificate for the same Mac) removes them.
     /// `seenSessions` is no longer written (older builds guessed dots from it); it stays here so that unpairing removes it.
     static let perMacKeys = ["seenSessions", "finished", "drafts", "replyRead", "route"] + notifyKeys
@@ -2361,6 +2392,7 @@ final class Pinner: NSObject, URLSessionTaskDelegate {
     @Published var notifyFrom = 8 * 60 { didSet { saveNotify(Client.fromKey, notifyFrom) } }
     @Published var notifyTo = 22 * 60 { didSet { saveNotify(Client.toKey, notifyTo) } }
     @Published var notifyDamonOnly = true { didSet { saveNotify(Client.damonOnlyKey, notifyDamonOnly) } }
+    @Published var notifyReminders = true { didSet { saveNotify(Client.remindersKey, notifyReminders) } }
     /// Notifications only from Damon lets this chat's alert through: no Damon chat on this Mac (every chat), Damon's chat,
     /// or one of its subagents (the Mac's rootOf, from the chat list).
     func damonAllows(_ sid: String?) -> Bool {
@@ -2380,11 +2412,11 @@ final class Pinner: NSObject, URLSessionTaskDelegate {
     static let pushTokenKey = "apnsToken"
     private var pushTask: Task<Void, Never>?
     /// `POST /push` body: this Mac's switch and hours, the device token, and the phone's time zone for the hours.
-    /// `damonOnly`: Notifications only from Damon. `mac`: the name that you gave this Mac (Rename Mac), for the alert's
-    /// subtitle; nil keeps the Mac's own name.
-    static func pushBody(on: Bool, token: String?, sandbox: Bool, damonOnly: Bool = true, mac: String? = nil, hours: Bool, from: Int, to: Int, tz: String, reason: String? = nil) -> J {
+    /// `damonOnly`: Notifications only from Damon. `reminders`: Reminders. `mac`: the name that you gave this Mac (Rename
+    /// Mac), for the alert's subtitle; nil keeps the Mac's own name.
+    static func pushBody(on: Bool, token: String?, sandbox: Bool, damonOnly: Bool = true, reminders: Bool = true, mac: String? = nil, hours: Bool, from: Int, to: Int, tz: String, reason: String? = nil) -> J {
         guard on, let token else { return on ? ["on": false, "reason": String((reason ?? "no device token from iOS yet").prefix(200))] : ["on": false] }
-        var b: J = ["on": true, "token": token, "sandbox": sandbox, "damonOnly": damonOnly, "hours": hours ? ["from": from, "to": to, "tz": tz] as J : NSNull()]
+        var b: J = ["on": true, "token": token, "sandbox": sandbox, "damonOnly": damonOnly, "reminders": reminders, "hours": hours ? ["from": from, "to": to, "tz": tz] as J : NSNull()]
         if let mac { b["mac"] = mac }
         return b
     }
@@ -2415,7 +2447,7 @@ final class Pinner: NSObject, URLSessionTaskDelegate {
         let sandbox = false
         #endif
         let body = Client.pushBody(on: notifyOn, token: UserDefaults.standard.string(forKey: Client.pushTokenKey), sandbox: sandbox,
-                                   damonOnly: notifyDamonOnly, mac: pairing?.label, hours: notifyHours, from: notifyFrom, to: notifyTo, tz: TimeZone.current.identifier, reason: tokenError)
+                                   damonOnly: notifyDamonOnly, reminders: notifyReminders, mac: pairing?.label, hours: notifyHours, from: notifyFrom, to: notifyTo, tz: TimeZone.current.identifier, reason: tokenError)
         pushTask = Task {
             try? await Task.sleep(for: .milliseconds(500))
             guard !Task.isCancelled, self.activeFp == mac else { return }
@@ -2450,6 +2482,7 @@ final class Pinner: NSObject, URLSessionTaskDelegate {
         notifyFrom = (mac ? d.object(forKey: key(Client.fromKey)) as? Int : nil) ?? 8 * 60
         notifyTo = (mac ? d.object(forKey: key(Client.toKey)) as? Int : nil) ?? 22 * 60
         notifyDamonOnly = (mac ? d.object(forKey: key(Client.damonOnlyKey)) as? Bool : nil) ?? true
+        notifyReminders = (mac ? d.object(forKey: key(Client.remindersKey)) as? Bool : nil) ?? true
     }
     /// Older builds kept one notification set for every Mac under the bare keys. Once, copy it to each paired Mac (the
     /// owner's choice: nothing changes for the Macs that are paired now; a Mac paired later starts off). The bare keys
@@ -3769,7 +3802,7 @@ final class Pinner: NSObject, URLSessionTaskDelegate {
                 let words: String? = bot ? damonWords(events, reason: kind) : kind == "error" ? nil : { let r = lastReply(transcript); return quietTurn(reply: r, reason: kind) ? nil : quietReply(r) ? "" : r }()
                 // An empty text (a turn that only said [quiet] and stopped) says nothing: no alert, no buzz.
                 if let words, !words.isEmpty {
-                    notify(String(localized: "Turn finished"), words, session: current)
+                    notify(String(localized: "Turn finished"), words, session: current, reminder: bot && reminderTurn(events))
                     UINotificationFeedbackGenerator().notificationOccurred(.success)
                 }
             }
@@ -4210,10 +4243,18 @@ final class Pinner: NSObject, URLSessionTaskDelegate {
     }
 
     // shortcut: only notifies while iOS keeps the socket alive (seconds after backgrounding); real wake-ups need APNs via a relay, out of scope for LAN-only.
-    private func notify(_ title: String, _ detail: String, session sid: String?) {
+    /// `reminder`: a reminder of Damon's chat (Reminders on): the gateway's reminder alert (the title Reminder, the reply
+    /// below it, the reminder sound, category and group).
+    private func notify(_ title: String, _ detail: String, session sid: String?, reminder: Bool = false) {
         // The Mac pushes the same alerts through APNs (also while Tether is closed): no second, local one.
         guard shouldNotify(), damonAllows(sid), !pushOn, UIApplication.shared.applicationState != .active else { return }
         let c = UNMutableNotificationContent(); c.title = alertTitle(title, detail); c.sound = .default
+        if reminder, notifyReminders {
+            let text = c.title
+            c.title = String(localized: "Reminder"); if text != title { c.body = text }
+            c.sound = UNNotificationSound(named: UNNotificationSoundName("reminder.caf"))
+            c.categoryIdentifier = "reminder"; c.threadIdentifier = "reminder"; c.relevanceScore = 1
+        }
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: c, trigger: nil))
     }
 
