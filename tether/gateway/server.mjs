@@ -700,7 +700,9 @@ export function createGateway(opts = {}) {
     let lang; try { lang = opts.lang?.() } catch {}
     const words = /^tr(?:-|$)/i.test(lang ?? '') ? PUSH_WORDS.tr : {}
     const text = pushText(detail, words['Approval waits'])
-    const alertTitle = cut(text || (words[title] ?? title), 160)
+    // A reminder with Reminders off is the usual Turn finished alert, also its fallback word.
+    const word = title === 'Reminder' ? 'Turn finished' : title
+    const alertTitle = cut(text || (words[word] ?? word), 160)
     const plain = { aps: { alert: { title: alertTitle }, sound: 'default' } }
     const reminder = title === 'Reminder' && { aps: { alert: { title: words.Reminder ?? 'Reminder', ...(text ? { body: alertTitle } : {}) },
       sound: 'reminder.caf', category: 'reminder', 'thread-id': 'reminder', 'relevance-score': 1 } }

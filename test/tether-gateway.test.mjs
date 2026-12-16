@@ -1239,6 +1239,12 @@ test('push: Notifications only from Damon, plain text and the title is what happ
     assert.deepEqual(body(tokA), { aps: { alert: { title: 'Hatırlatma', body: 'Su iç 💧' }, sound: 'reminder.caf', category: 'reminder', 'thread-id': 'reminder', 'relevance-score': 1 } })
     assert.deepEqual(body(tokB), { aps: { alert: { title: 'Su iç 💧' }, sound: 'default' } }, 'Reminders off: the usual alert')
     assert.equal(JSON.parse(readFileSync(join(t.dir, 'devices.json'), 'utf8'))[1].push.reminders, false, 'the switch stays with the pairing')
+    // A reply with no plain text (only a code block): the reminder keeps its word, the usual alert says Turn finished.
+    got.length = 0
+    t.gw.push('Reminder', '```\nx\n```', 'd1')
+    await waitFor(() => got.length === 2)
+    assert.deepEqual(body(tokA).aps.alert, { title: 'Hatırlatma' })
+    assert.deepEqual(body(tokB).aps.alert, { title: 'Tur tamamlandı' }, 'Reminders off, no text: the Turn finished word')
     // An English Mac; the Damon-only filter still applies (B gets no alert for another chat).
     lang = 'en'; got.length = 0
     t.gw.push('Reminder', 'Call the bank', 'w1')
