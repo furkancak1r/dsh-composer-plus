@@ -660,7 +660,10 @@ struct ConversationView: View {
     /// Improve prompt: the running ask (a second tap cancels it) and the last applied improvement (for Undo).
     @State private var improving: (id: UUID, task: Task<Void, Never>)?
     @State private var improved: (before: String, after: String)?
-    @FocusState private var focused: Bool
+    /// The focus names the field (`field`), so `put` gives it to the new field in the same update. A Bool focus that `put`
+    /// set while the old field still had it changed nothing, and the old field's removal then closed the keyboard.
+    @FocusState private var focusedField: Int?
+    private var focused: Bool { focusedField != nil }
     /// Each text that the app writes into the message field makes a new field (`.id`, see `put`).
     @State private var field = 0
     /// With more than one Mac, the chat says which Mac it runs on.
@@ -821,7 +824,7 @@ struct ConversationView: View {
                     }.padding(.horizontal, 16).padding(.vertical, 12)
                 }
                 // tapping the transcript closes the keyboard; simultaneous so links/selection keep working
-                .simultaneousGesture(TapGesture().onEnded { focused = false })
+                .simultaneousGesture(TapGesture().onEnded { focusedField = nil })
                 // Main menu by a right swipe from the left edge (the Damon chat's button is gone, Furkan 2026-12-07).
                 .simultaneousGesture(menuSwipeGesture)
                 .accessibilityAction(named: Text("Main menu")) { if damon { c.path = [] } }
@@ -1463,7 +1466,7 @@ struct ConversationView: View {
             }
             // while a turn runs, sending queues the next turn like desktop's default busy-Enter; the queue dock's "Send now" steers
             // While the Mac makes the branch, the field takes no text (the sent message is on its way).
-            TextField(c.branching ? "Creating branch…" : c.newBranch ? "First message on a new branch…" : c.running ? "Queue a message…" : damon ? "Ask Damon" : "Ask DeepSeek", text: $text, axis: .vertical).lineLimit(1...6).focused($focused).padding(.horizontal, 4).padding(.vertical, 8).disabled(c.branching)
+            TextField(c.branching ? "Creating branch…" : c.newBranch ? "First message on a new branch…" : c.running ? "Queue a message…" : damon ? "Ask Damon" : "Ask DeepSeek", text: $text, axis: .vertical).lineLimit(1...6).focused($focusedField, equals: field).padding(.horizontal, 4).padding(.vertical, 8).disabled(c.branching)
                 // A new field after each text that the app writes (`put`): the field shows that text, not the old one.
                 .id(field)
             HStack(spacing: 10) {
@@ -1634,7 +1637,7 @@ struct ConversationView: View {
     private func put(_ t: String, focus: Bool = false) {
         let keep = focused || focus
         text = t; field += 1
-        if keep { DispatchQueue.main.async { focused = true } }
+        if keep { focusedField = field }
     }
 
     func send() {
