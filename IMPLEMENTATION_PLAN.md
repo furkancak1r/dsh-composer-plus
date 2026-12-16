@@ -40,7 +40,7 @@ Simulator proof (iPhone 17 Pro Max, iOS 27.2, `testFollowingChatStaysResponsive`
 `tether/ios/Sources/UI.swift`, `tether/ios/Tests/Tests.swift`, `IMPLEMENTATION_PLAN.md`.
 
 ## Risks
-- Local main moved on during this task (now dfe1bb9c: automation chat reads, Senden waiting tasks, and more). It is ahead of origin/main 3d26490f with commits whose approvals said "no push" or "local main only". A main push would publish all of them: it needs Damon's decision first. This branch's own push is covered.
+- Local main moved on during this task. At the merge of 2026-12-16 it is 085df558, ahead of origin/main a6bb27cf (the 1.43.0 release commit) with project pinning (33e56358 to 085df558) and the Tether Senden follow-up (489ad406, 1a7d58c7, f8e55ed1, 4abc1cb0). Furkan's approval of 2026-12-16 names the main push of three fixes with the 1.43.0 commit; the push also publishes these commits, and the report names them.
 - `testPutShowsNewText` ("the keyboard stays open") is flaky: on this branch 1 of the full run and 2 of 3 alone are red; on base 9c8830f6 1 of 3 alone is red. Not caused by this change.
 - A temporary worktree of the base commit (`.worktrees/base-9c8830f6-check` inside this worktree, detached, no branch) stays: Auto review refused its removal without an approval that names it.
 
@@ -56,7 +56,10 @@ Simulator proof (iPhone 17 Pro Max, iOS 27.2, `testFollowingChatStaysResponsive`
 - Its other note (the end check could pass by `.defaultScrollAnchor(.bottom)` alone) stays open as a limit of the test; the hang check is the watchdog.
 
 ## Last checkpoint
-2026-12-15: fix, red-then-green test and review round 1 done. Checks: new test red on old code (hung 10 s), green 6 of 6 on the fix; all iOS tests 142, 2 skipped, 1 red (`testPutShowsNewText` "the keyboard stays open": flaky, 1 of 5 alone red on this branch and 1 of 5 on base 9c8830f6; full base suite 1 red then 0); `npm test` 194/194; `git diff --check` clean. Branch pushed (9ff909d6); branch CI run 49568287831 success (jobs `browser`, `test`). Next: Damon decides on the main merge and push (it also publishes the other local main commits), the iPhone install and the removal of the temporary base worktree. This is the last branch commit before the merge.
+- 2026-12-15: fix, red-then-green test and review round 1 done. Checks: new test red on old code (hung 10 s), green 6 of 6 on the fix; all iOS tests 142, 2 skipped, 1 red (`testPutShowsNewText` "the keyboard stays open": flaky, 1 of 5 alone red on this branch and 1 of 5 on base 9c8830f6; full base suite 1 red then 0); `npm test` 194/194; `git diff --check` clean. Branch pushed (9ff909d6); branch CI run 49568287831 success (jobs `browser`, `test`).
+- 2026-12-16, Furkan's approval (token 2026-12-16-cp-xcode-1): the fix goes into main with the 1.43.0 commit, main push, iPhone install; live copy separate. Merged local main 085df558 (517e2d6f) and a6bb27cf (7fbb4aef) into the branch. The only conflicts were in this plan file: resolved by hand, every section of both sides kept.
+- Review round on the final diff (`git diff main HEAD`, review-guard subagent, default model): no P0 to P3. One P4 (this record was stale) fixed here. Note, not fixed: two old headings ("Feature: Kararlar", "Demo test and idle CPU") have no empty line before them; they are the same on main.
+- Checks after the merges: `npm test` 195/195; `node test/tether-gateway.test.mjs` and `node test/mobile-connect.test.mjs` passed; iOS tests on iPhone 17 Pro, iOS 26.5 (`-destination 'platform=iOS Simulator,id=A5766181-4A27-457E-81C2-DFDE4A0F018F'`): 142, 2 skipped, 0 failures (`testPutShowsNewText` passed). Next: `git merge --ff-only` into main, main push, main CI, `node scripts/live-copy-check.mjs`, iPhone install. This is the last branch commit before the merge.
 
 # Project pinning in the sidebar (branch feat/sidebar-project-pinning, base main 9c8830f67929dd92dca2f330cec6f89d76860d84, 2026-12-15)
 
