@@ -1118,6 +1118,32 @@ const groupBtn = (tr, g) => find(tr, (n) => n.t === 'button' && n.p['data-group'
   } finally { globalThis.setInterval = realInterval; globalThis.clearInterval = realClear; }
   tasks = saved; await panelProps.store.load('s-assistant'); rt.clear(); tree = panel();
 }
+// 2026-12-16: an open Get suggestions request is read every 5 s also while nothing runs, so the Host's end of it (its
+// time limit, a missed turn) shows without a click.
+{
+  const saved = tasks;
+  tasks = [{ id: 'c-done', title: 'Flights', state: 'done', started: NOW - 600000, ended: NOW - 60000 }];
+  const realInterval = globalThis.setInterval; const realClear = globalThis.clearInterval; let timers = [];
+  globalThis.setInterval = (fn, ms) => { timers.push({ fn, ms }); return timers.length; }; globalThis.clearInterval = () => {};
+  const render = () => {
+    rt.clear(); rt.reset();
+    const out = Panels({ ...panelProps, useSessions: (pick) => pick({ projectionsBySession: {} }), useSessionStatus: (pick) => pick({ get: () => undefined }), t });
+    rt.reset(); const inner = out.c[0][0].portal; inner.t(inner.p); for (const f of rt.effects()) f();
+  };
+  try {
+    sgAskedAt = null; await panelProps.store.load('s-assistant');
+    render(); await tick();
+    assert.equal(timers.some((x) => x.ms === 5000), false, 'nothing runs and no request: no read every 5 s');
+    timers = [];
+    assert.equal(await panelProps.store.askSuggest('s-assistant'), true); assert.equal(panelProps.store.of('s-assistant').sgAsk.state, 'waiting');
+    render(); await tick();
+    assert.ok(timers.some((x) => x.ms === 5000), 'an open suggestions request: read every 5 s');
+  } finally { globalThis.setInterval = realInterval; globalThis.clearInterval = realClear; }
+  // End it as done without a card (the later checks count the panel's alert lines).
+  suggestCards = { at: sgAskedAt + 1, items: [] }; sgAskedAt = null; await panelProps.store.load('s-assistant');
+  assert.equal(panelProps.store.of('s-assistant').sgAsk.state, 'done');
+  suggestCards = undefined; tasks = saved; await panelProps.store.load('s-assistant'); rt.clear(); tree = panel();
+}
 
 // → of a card (here "Mesaj kutusuna yaz" of Damon's running item) writes its data in the composer and sends nothing: no
 // POST, the owner and the groups stay. (Since Kararlar, 2026-11-24, a note has no → in the panel.)

@@ -16087,7 +16087,7 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
         // The user stopped the open request in the panel (suggestStop): its subagent's result sets no cards.
         if (suggestAsks.get(id)?.stopped) throw refused('The user stopped this "Get suggestions" request in the status panel: set no cards and start no new work for it. Write nothing in the chat about it: when this turn has no other reply, reply with only `[quiet]`.');
         const { items, blocked } = cleanSuggestions(args?.suggestions);
-        // Every click asks for new suggestions: a suggestion already shown (or deleted) never comes again. The
+        // Each new request asks for new suggestions: a suggestion already shown (or deleted) never comes again. The
         // previous set joins the seen list first, so this set does not repeat the cards that are on screen now.
         const prev = suggestions.of(id);
         const seen = new Map((prev?.seen ?? []).map((e) => [e.key, e]));

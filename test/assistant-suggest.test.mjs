@@ -189,7 +189,7 @@ try {
   // Another chat gets no suggestions.
   assert.equal((await fetchRoute(undefined, '?sessionId=s-web')).body.suggest, undefined);
 
-  // Every click asks for new suggestions: the note lists the already shown ones, a set that repeats a shown title
+  // Each new request asks for new suggestions: the note lists the already shown ones, a set that repeats a shown title
   // (folded) keeps only the fresh ones, all repeated is refused, and × deletes a card that never comes again.
   {
     clock += 1; steers.length = 0; heads.length = 0;

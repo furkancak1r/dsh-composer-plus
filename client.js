@@ -5810,7 +5810,8 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       // chat did not show). A row that runs without a turn (a background job) is read again every STATUS_POLL_MS.
       const chats = state.tasks.filter((task) => task.chat === true && typeof task.id === 'string').map((task) => task.id);
       const live = typeof useSessionStatus === 'function' ? useSessionStatus((statuses) => liveText(statuses, undefined, [sessionId, ...kids.split(' ').filter(Boolean), ...chats])) : '';
-      const running = /(^|,)1/.test(live) || state.tasks.some((task) => task.chat === true && task.state === 'running');
+      // An open Get suggestions request is read too: its end on the Host (the time limit) shows also when nothing runs.
+      const running = /(^|,)1/.test(live) || state.tasks.some((task) => task.chat === true && task.state === 'running') || state.sgAsk?.state === 'waiting';
       const first = React.useRef(true);
       React.useEffect(() => { store.load(sessionId); }, [sessionId]);
       React.useEffect(() => { if (first.current) { first.current = false; return; } store.schedule(sessionId); }, [kids, live]);

@@ -25,7 +25,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import './temp-home.mjs';
-import { SUBAGENT_LINES } from '../index.js';
+import { SUBAGENT_LINES, SUGGEST_KID_LABEL } from '../index.js';
 const require = createRequire(import.meta.url);
 if (!process.env.PLAYWRIGHT || process.argv.length < 3) throw Error('Set PLAYWRIGHT and pass one or more dsh CLI entry paths');
 const { chromium } = require(process.env.PLAYWRIGHT);
@@ -79,7 +79,7 @@ const fake = createServer((req, res) => {
     if (/clicked "Get suggestions"/.test(newest) && !after) {
       // 0.2.0's tool waits unless run_in_background is true; 0.2.1+ always returns at once (no such parameter).
       const bg = (parsed.tools ?? []).find((t) => t.function?.name === 'subagent')?.function?.parameters?.properties?.run_in_background !== undefined;
-      return tool('subagent', { description: 'Project notes', prompt: `CHILD: find bottlenecks in the project notes\n\n${SUBAGENT_LINES.join('\n')}`, ...(bg ? { run_in_background: true } : {}) });
+      return tool('subagent', { description: SUGGEST_KID_LABEL, prompt: `CHILD: find bottlenecks in the project notes\n\n${SUBAGENT_LINES.join('\n')}`, ...(bg ? { run_in_background: true } : {}) });
     }
     if (process.env.SG_DEBUG) console.log('[fake]', JSON.stringify(system.slice(0, 40)), '| newest:', JSON.stringify(newest.slice(0, 120)), '| lastTool:', JSON.stringify(lastTool.slice(0, 80)));
     if (/Bottleneck: the tests run by hand/.test(lastTool) || /Bottleneck: the tests run by hand/.test(newest)) return tool('status_suggestions_set', { suggestions: ROUNDS[Math.max(0, Math.min(suggestNotes, ROUNDS.length) - 1)] });
