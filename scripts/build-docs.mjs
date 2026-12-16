@@ -66,39 +66,41 @@ function featureTable(data, texts, lang) {
   return [`| ${data.header[lang].join(' | ')} |`, '|:---:|:---|:---:|', ...rows].join('\n');
 }
 
-/** The GitHub anchor of a heading: markup removed, lower case, spaces to hyphens, other punctuation removed
- *  (docs.github.com, "Section links"). A repeated anchor gets a `-1`, `-2`, ... suffix. */
+/** The GitHub anchor of a heading: markup removed, lower case, punctuation removed, then each space to one hyphen
+ *  (docs.github.com, "Section links"; checked against GitHub's Markdown API in test/readme-contents.test.mjs).
+ *  A repeated anchor gets a `-1`, `-2`, ... suffix (contentsBlock). */
 export function headingAnchor(text) {
   return text
     .replace(/[*`~]/g, '')
     .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
     .replace(/<[^>]+>/g, '')
-    .replace(/_/g, ' ')
+    .replace(/(?<![\p{L}\p{N}])_+|_+(?![\p{L}\p{N}])/gu, '')
     .trim().toLowerCase()
-    .replace(/[^\p{L}\p{N}\p{M} -]+/gu, '')
-    .replace(/ +/g, '-')
-    .replace(/^-+|-+$/g, '');
+    .replace(/[^\p{L}\p{M}\p{Nd}\p{Nl}\p{Pc} -]/gu, '')
+    .replace(/ /g, '-');
 }
 
 /** The contents block of one README: a heading and one link per `##` section of the file, in file order.
- *  The link text is the heading text itself, so the block cannot drift from the headings. */
-export function contentsBlock(data, lang, text, file) {
+ *  The link text is the heading text itself, so the block cannot drift from the headings. `head` and `tail` are the
+ *  file before and after the block. The anchor suffixes count every heading (h1-h6) in file order, the block's own
+ *  heading too, as GitHub does. */
+export function contentsBlock(data, lang, head, tail, file) {
   const word = data.contents?.[lang];
   if (typeof word !== 'string' || word.trim() === '') throw new Error(`docs/features.json: no contents heading text for "${lang}"`);
-  const sections = [...text.replace(/^(?:```|~~~)[\s\S]*?^(?:```|~~~)/gm, '').matchAll(/^(#{1,6}) (.+)$/gm)]
-    .filter(([line, marks]) => marks === '##')
-    .map(([, , title]) => title.trim());
-  if (sections.length === 0) throw new Error(`${file}: no ## headings found for the contents list`);
-  const seen = new Map(); const used = new Set();
-  const items = sections.map((title) => {
+  const headingsOf = (s) => [...s.replace(/^(```|~~~)[\s\S]*?^\1/gm, '').matchAll(/^(#{1,6}) (.+)$/gm)]
+    .map(([, marks, title]) => ({ marks, title: title.replace(/\s+#+\s*$/, '').trim() }));
+  const headings = [...headingsOf(head), { marks: '##', title: word, own: true }, ...headingsOf(tail)];
+  const seen = new Map(); const used = new Set(); const items = [];
+  for (const { marks, title, own } of headings) {
     const base = headingAnchor(title);
     if (base === '') throw new Error(`${file}: the heading "${title}" has no anchor`);
     const n = seen.get(base) ?? 0; seen.set(base, n + 1);
     const anchor = n === 0 ? base : `${base}-${n}`;
     if (used.has(anchor)) throw new Error(`${file}: the headings make the same anchor "#${anchor}"; rename one heading`);
     used.add(anchor);
-    return `- [${title.replaceAll(']', '\\]') }](#${anchor})`;
-  });
+    if (marks === '##' && !own) items.push(`- [${title.replaceAll(']', '\\]')}](#${anchor})`);
+  }
+  if (items.length === 0) throw new Error(`${file}: no ## headings found for the contents list`);
   return `## ${word}\n\n${items.join('\n')}`;
 }
 
@@ -155,7 +157,7 @@ export async function build() {
   for (const lang of DOC_LANGUAGES) {
     const file = readmeOf(lang); const text = readFileSync(url(file), 'utf8');
     const [chead, ctail] = region(text, file, CBEGIN, CEND, 'generated contents');
-    const block = contentsBlock(data, lang, chead + ctail, file);
+    const block = contentsBlock(data, lang, chead, ctail, file);
     const [head, tail] = region(`${chead}\n\n${block}\n\n${ctail}`, file);
     out.set(file, `${head}\n\n${featureTable(data, texts, lang)}\n\n${tail}`);
   }

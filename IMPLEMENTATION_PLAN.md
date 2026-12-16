@@ -14,11 +14,30 @@ Change (commit c0b69f07): `<div align="center">` around badges, language bar, tr
 
 Merge of main 6c8fa3d0 (19 commits): one conflict, this plan file. The branch had replaced the plan with its own 98 lines. Resolved: all of main's plan text kept, this short section added on top. READMEs and `docs/features.json` merged without a conflict.
 
-Not verified (from the first phase): rendered GitHub view of the new top block and contents anchors, dark/light and phone width, npm page handling of `align`. The first phase found no offline repo method to render a README.
+Browser check `test/browser-readme-anchors.mjs` (headless, chromiumSandbox, needs github.com; run with `GITHUB_TOKEN="$(gh auth token)"`, the anonymous limit is 60 calls per hour):
+- Changed on this branch (commit eac522bf): API mode `markdown` instead of `gfm` (GitHub Docs: `markdown` is the default mode; `gfm` is the comment mode, and a sample showed that it turns each line break into `<br>`, so the badges showed on three lines instead of one); `src="docs/` pictures load; each contents link must have the anchor of the heading with the same text; a 403 of one file is collected and the other files are still checked; `SHOTS=<folder>` saves before (GitHub's own page of main) and after (working tree) pictures of the English and Turkish README top.
+- Proof of the contents check: a test copy of README.md with `#instal` gave "README.md#instal: the link "Install" goes to undefined". README.md was put back; `git status` clean, `--check` passed.
+- Result: all contents links of the 11 rendered READMEs open their heading. The check is still red on main and on the branch in the same way, not caused by this branch: README.ru.md (487 KB) and README.hi.md (627 KB) are larger than the 400 KB limit of the Markdown API (403 too_large), and `nameShown` fails for `feature-assistant`, `feature-assistanttodos` (German also `feature-taskboard`, `feature-assistantreplycards`). Run on main's READMEs: same list.
+
+Screenshots (kept): ~/Library/Caches/docs-center-composer-plus-readme-shots/ `en-before-main.png`, `en-after.png`, `tr-before-main.png`, `tr-after.png`. They show the centered top block and the contents list.
+
+Not verified: dark mode and phone width of the GitHub page; the npm page handling of `align`; the README.ru.md and README.hi.md render (API size limit).
+
+Review round 1 (separate review-guard subagent, default model; the routing model was not configured): no P0, P1 or P2. Findings and fixes:
+- P3 `headingAnchor()` differed from GitHub (a run of spaces, leading/trailing hyphens, `_` in a word, `²`). Fixed with the reviewer's rule set; the anchors of the current headings stay the same (`--check` passed without a README change).
+- P3 the duplicate suffixes counted only `##` headings and not the generated contents heading. Fixed: `contentsBlock(data, lang, head, tail, file)` counts every heading h1-h6 in file order, its own heading too, and lists only `##` headings.
+- P4 a ``` block could end at a `~~~` line: the fence must now match (`^(```|~~~)…^\1`). P4 a closing `##` stayed in the link text: removed. P4 a stray space in the link template: removed. P4 out-of-date plan section: this update.
+- New offline test `test/readme-contents.test.mjs` in `test:all`: 15 anchors that GitHub's Markdown API (mode `markdown`) gave on 2026-12-16, the suffix rule over all levels, a `~~~` line inside a ``` block, a closing `##`. Proof: a test copy with the old `scripts/build-docs.mjs` fails at "anchor of "Ölçüm & Test"".
+- The round had no P1/P2, so no second round (Damon's rule).
+
+Tests after the fixes: `npm test` 197/197 passed (one earlier run had 196/197: the timing check "removalKinds stays fast" in `test/removal-guard.test.mjs` was over its budget once; alone and in the next full run it passed; this branch does not touch that code). Browser check: the same result as before the fixes (contents links pass; ru/hi size limit and `nameShown` fail on main too).
+
+Not deleted: ~/Library/Caches/docs-center-composer-plus-readme-mutant (the test copy of the old generator). The removal guard refused the `rm` command (it reads a variable path as a possible branch or worktree removal). It needs a removal approval that names this folder.
 
 ## Last checkpoint
 
-- 2026-12-16: main 6c8fa3d0 merged into the branch (plan conflict resolved by hand). Next: `npm test`, review-guard, screenshots before/after, then report to Furkan.
+- 2026-12-16: main 6c8fa3d0 merged into the branch (e268d7e8). Review round 1 clean of P0-P2, its P3/P4 fixed. `npm test` 197/197. Screenshots kept in ~/Library/Caches/docs-center-composer-plus-readme-shots/. Waiting: Furkan's go after the screenshots (the README screen changes). After the go: branch push, `gh run watch`, then the main merge steps (main must still be 6c8fa3d0, else merge main again and test again).
+- Last passing test command: `npm test` (197/197).
 
 # Flaky browser test "New Damon chat" (branch fix/flaky-damon-chat-renew-test, base main 1a347ef8, 2026-12-16)
 
