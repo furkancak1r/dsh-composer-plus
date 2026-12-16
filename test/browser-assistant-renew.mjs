@@ -1,13 +1,13 @@
-// Real-app check of New Damon chat (a button of Assistant status panel) on each dsh given: a fake model, a throwaway
+// Real-app check of New Damon chat (a row of the "…" menu of Assistant status panel's header, since 2026-12-15) on each dsh given: a fake model, a throwaway
 // DSH_HOME and HOME, a made-up project (acme-web). Never the normal DSH_HOME, no real model. Headless, with Chromium's
 // sandbox.
-// 1. The Damon chat has a to-do note; the status panel's header has the New Damon chat button (it opens a dialog).
+// 1. The Damon chat has a to-do note; the status panel header's "…" menu has the New Damon chat row (it opens a dialog).
 // 2. A click opens the dialog and the focus moves into it; Escape closes it; Cancel closes it. Nothing changes.
 // 3. A subagent of Damon runs: Start new chat is refused, the dialog shows the reason (role=alert), Damon stays.
 // 4. The subagent ends: Start new chat makes a new Damon chat with the handoff note as its first message; the old chat is
 //    archived and the to-do list is in the new chat. The click waits for dsh's notice turn about the ended subagent.
-// 5. Each of the 13 UI languages (the system language of a new browser context): the button has its label; in the
-//    header and in the dialog no text is cut and nothing covers another; Escape closes the dialog.
+// 5. Each of the 13 UI languages (the system language of a new browser context): the row has its label; in the
+//    header, in the row and in the dialog no text is cut and nothing covers another; Escape closes the dialog.
 // PLAYWRIGHT=/path/to/playwright node test/browser-assistant-renew.mjs /path/to/dsh/lib/bin.js [...]
 // SHOTS=<folder> writes screenshots there.
 import assert from 'node:assert/strict';
@@ -119,7 +119,15 @@ const dialogFaults = (dialog) => dialog.evaluate((root) => {
   return faults;
 });
 const focusInDialog = () => document.activeElement?.closest('dialog, [role="dialog"]')?.querySelector('[data-composer-plus-renew-confirm]') != null;
-const focusOnButton = () => document.activeElement?.hasAttribute('data-composer-plus-renew') === true;
+// The row closes with its menu: the focus goes back to the row or to the menu's "…" button.
+const focusOnButton = () => document.activeElement?.hasAttribute('data-composer-plus-renew') === true || document.activeElement?.hasAttribute('data-composer-plus-status-menu') === true;
+/** Opens the header's "…" menu of the panel `root` (dsh's Menu, portaled into the page `p`): its New Damon chat row. */
+const renewRow = async (p, root) => {
+  await root.locator('[data-composer-plus-status-menu]').click();
+  const row = p.locator('[role="menuitem"][data-composer-plus-renew]'); await row.waitFor({ timeout: 5000 }); return row;
+};
+/** The texts of the row (and its children) that are cut. */
+const rowCut = (row) => row.evaluate((el) => [el, ...el.querySelectorAll('*')].filter((k) => k.getBoundingClientRect().width > 0 && k.scrollWidth > k.clientWidth + 1).map((k) => k.textContent.trim()));
 // The dialog's opening animation ends first: in it the dialog is still transparent and its boxes are scaled.
 const settle = (p) => p.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {}))));
 
@@ -183,7 +191,6 @@ try {
       const input = page.locator('[data-composer-input]').first(); await input.waitFor({ timeout: 20000 });
       const send = async (text) => { await input.click(); await page.keyboard.press('ControlOrMeta+a'); await page.keyboard.press('Backspace'); await page.keyboard.type(text, { delay: 5 }); await page.keyboard.press('Escape'); await page.keyboard.press('Enter'); };
       const panel = page.locator('[data-composer-plus-todos]');
-      const button = panel.locator('.cp-st-top > button[data-composer-plus-renew]');
       const dialog = page.getByRole('dialog').filter({ has: page.locator('[data-composer-plus-renew-confirm]') });
       const confirm = dialog.locator('[data-composer-plus-renew-confirm]');
       const alert = dialog.getByRole('alert');
@@ -194,16 +201,17 @@ try {
         return { status: response.status(), body: await response.json() };
       };
 
-      // 1. The Damon chat with a note of the user: the button in the panel header.
+      // 1. The Damon chat with a note of the user: the row in the panel header's "…" menu.
       await page.locator('button[aria-label="Damon"]').click();
       const old = await until(damon, 'the Damon chat');
       await send('Remember: buy milk');
       await until(async () => (await panel.locator('button.cp-dc-open').count()) === 1, 'the note of the user', 30000);
-      await button.waitFor({ timeout: 10000 });
-      assert.equal(await button.getAttribute('aria-label'), 'New Damon chat');
-      assert.equal(await button.getAttribute('aria-haspopup'), 'dialog');
+      await panel.locator('[data-composer-plus-status-menu]').waitFor({ timeout: 10000 });
       await page.mouse.move(10, 10); await shot('1-panel', panel);
-      note('1: the panel header has New Damon chat (aria-haspopup dialog)');
+      const button = await renewRow(page, panel);
+      assert.equal((await button.innerText()).trim(), 'New Damon chat');
+      assert.equal(await button.getAttribute('aria-haspopup'), 'dialog');
+      note('1: the panel header\'s "…" menu has New Damon chat (aria-haspopup dialog)');
 
       // 2. The dialog takes the focus; Escape and Cancel close it.
       await button.click(); await dialog.waitFor({ timeout: 5000 });
@@ -212,16 +220,16 @@ try {
       await settle(page); await shot('2-dialog', dialog);
       await page.keyboard.press('Escape'); await dialog.waitFor({ state: 'hidden', timeout: 5000 });
       const back = await until(() => page.evaluate(focusOnButton), 'focus back', 2000).catch(() => false);
-      await button.click(); await dialog.waitFor({ timeout: 5000 });
+      await (await renewRow(page, panel)).click(); await dialog.waitFor({ timeout: 5000 });
       await dialog.getByRole('button', { name: 'Cancel', exact: true }).last().click();
       await dialog.waitFor({ state: 'hidden', timeout: 5000 });
       assert.equal(await damon(), old, 'Escape and Cancel change nothing');
-      note(`2: the focus moves into the dialog; Escape closes it (focus back on the button: ${back ? 'yes' : 'no'}); Cancel closes it`);
+      note(`2: the focus moves into the dialog; Escape closes it (focus back on the row or the "…" button: ${back ? 'yes' : 'no'}); Cancel closes it`);
 
       // 3. A subagent of Damon runs: refused, with the reason in the dialog.
       await send('Research Rome');
       await until(() => gate.child, 'the subagent runs', 120000); // CI runners start the subagent much slower
-      await button.click(); await dialog.waitFor({ timeout: 5000 });
+      await (await renewRow(page, panel)).click(); await dialog.waitFor({ timeout: 5000 });
       const refusedAnswer = await start();
       assert.deepEqual(refusedAnswer, { status: 409, body: { error: BUSY } });
       await alert.waitFor({ timeout: 5000 });
@@ -268,9 +276,10 @@ try {
         await p.keyboard.press('Escape');
         await p.locator('button[aria-label="Damon"]').click();
         const pp = p.locator('[data-composer-plus-todos]');
-        const b = pp.locator('.cp-st-top > button[data-composer-plus-renew]');
-        await b.waitFor({ timeout: 20000 });
-        assert.equal(await b.getAttribute('aria-label'), label, `${lang}: the label`);
+        await pp.locator('[data-composer-plus-status-menu]').waitFor({ timeout: 20000 });
+        const b = await renewRow(p, pp);
+        assert.equal((await b.innerText()).trim(), label, `${lang}: the label`);
+        const row = await rowCut(b);
         const header = [...await layoutFaults(pp), ...await layoutFaults(pp, 300)];
         const at280 = await layoutFaults(pp, 280); if (at280.length > 0) narrow.push(`${lang}: ${at280.join('; ')}`);
         await b.click();
@@ -278,13 +287,13 @@ try {
         await d.waitFor({ timeout: 5000 });
         await until(() => p.evaluate(focusInDialog), `${lang}: the focus moves into the dialog`, 5000);
         await settle(p);
-        assert.deepEqual({ header, dialog: await dialogFaults(d) }, { header: [], dialog: [] }, `${lang}: the header and the dialog fit`);
+        assert.deepEqual({ header, row, dialog: await dialogFaults(d) }, { header: [], row: [], dialog: [] }, `${lang}: the header, the menu row and the dialog fit`);
         await p.mouse.move(10, 10); await shot(`5-${lang}`, d);
         await p.keyboard.press('Escape'); await d.waitFor({ state: 'hidden', timeout: 5000 });
         if (!(await until(() => p.evaluate(focusOnButton), 'focus back', 2000).catch(() => false))) backs.push(lang);
         await c.close(); contexts.pop();
       }
-      note(`5: 13 languages: the label, no cut text, no overlap in the header (also 300 px) and the dialog; Escape closes it. 280 px: ${narrow.join(' | ') || 'fits'}. Focus not back on the button after Escape: ${backs.join(', ') || 'none'}`);
+      note(`5: 13 languages: the label, no cut text, no overlap in the header (also 300 px), the menu row and the dialog; Escape closes it. 280 px: ${narrow.join(' | ') || 'fits'}. Focus not back on the row or the "…" button after Escape: ${backs.join(', ') || 'none'}`);
       assert.deepEqual(errors, [], 'no page errors');
       passed = true;
       console.log(`PASS dsh ${version}`);

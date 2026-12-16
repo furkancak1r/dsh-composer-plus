@@ -1,8 +1,9 @@
 // Real-app check of the Damon card stack on each dsh given (scripts/demo-card-stack.mjs: a throwaway DSH_HOME and HOME,
 // a fake model on 127.0.0.1, made-up projects and items). Headless, with Chromium's sandbox. Never the user's dsh home.
 // 1. The Damon chat shows the card stack at the right of the chat by default (inside dsh's chat body, over no message,
-//    not in dsh's right sidebar): the count bar "1 onay · 1 sorun · 2 senden · 2 sürüyor · sırada 1 · 2 bitti" (Turkish UI), then Onay, Sorun, Senden,
-//    Sürüyor, Bugün bitti (folded) and the Kararlar button (your notes), in that order.
+//    not in dsh's right sidebar): the Onay card, then the tabs Sorun 1, Senden 2, Sürüyor 3 ("2 çalışıyor · sırada 1"),
+//    Bitti 2 (not shown at first) and Notlar 2 (the Kararlar button), in that order (Turkish UI; 2026-12-15 the tabs
+//    replaced the count bar and the groups).
 // 2. The Onay card shows the whole approval sentence with one Onayla; there is no Approve button under Damon's reply,
 //    and the sentence stays in the reply as gray text (no code block).
 // 3. One click on Onayla sends the exact sentence as the user's message: the model gets it as the newest user message,
@@ -65,14 +66,20 @@ const flatFaults = (page) => page.locator('[data-composer-plus-todos]').evaluate
   const name = (el) => `${el.tagName.toLowerCase()}.${typeof el.className === 'string' ? el.className.split(' ')[0] : ''}`;
   if (document.documentElement.scrollWidth > window.innerWidth + 1) faults.push(`the page scrolls sideways (${document.documentElement.scrollWidth} > ${window.innerWidth})`);
   if (root.scrollWidth > root.clientWidth + 1) faults.push(`the stack scrolls sideways (${root.scrollWidth} > ${root.clientWidth})`);
-  const counts = root.querySelector('[data-composer-plus-counts]');
-  if (counts.scrollWidth > counts.clientWidth + 1) faults.push(`the counts are cut (${counts.textContent})`);
+  // The counts are in the tabs now (2026-12-15): each tab and the tab row show whole, and Get summary is not cut.
+  const tablist = root.querySelector('[role="tablist"]'); const tabs = [...root.querySelectorAll('[role="tablist"] [role="tab"]')];
+  if (tablist === null || tabs.length === 0) faults.push('no tabs');
+  else if (tablist.scrollWidth > tablist.clientWidth + 1) faults.push(`the tabs are cut (${tablist.scrollWidth} > ${tablist.clientWidth})`);
+  for (const tab of tabs) if (tab.clientWidth === 0 || tab.scrollWidth > tab.clientWidth + 1) faults.push(`a tab is cut (${tab.textContent})`);
+  const sum = root.querySelector('.cp-st-sumbtn');
+  if (sum === null || sum.clientWidth === 0 || sum.scrollWidth > sum.clientWidth + 1) faults.push(`Get summary is cut (${sum?.textContent})`);
   const time = root.querySelector('.cp-st-time');
   if (time !== null && (time.clientWidth === 0 || time.scrollWidth > time.clientWidth + 1)) faults.push(`the list time is cut (${time.textContent})`);
   for (const el of root.querySelectorAll('*')) {
     const b = r(el); if (b.width === 0 || el.closest('.cp-st-sr, [hidden], details:not([open]) > :not(summary)')) continue;
     if (b.left < box.left - 1 || b.right > box.right + 1) faults.push(`${name(el)} leaves the stack (${Math.round(b.left)}–${Math.round(b.right)} / ${Math.round(box.left)}–${Math.round(box.right)})`);
-    if (el.closest('button, summary, .cp-cs-tag, .cp-st-skel, .cp-st-spin')) continue;
+    // .cp-cs-label: a title's "(…)" as a small tag (2026-12-15).
+    if (el.closest('button, summary, .cp-cs-tag, .cp-cs-label, .cp-st-skel, .cp-st-spin')) continue;
     const s = getComputedStyle(el); const sides = ['Top', 'Right', 'Bottom', 'Left'].filter((d) => parseFloat(s[`border${d}Width`]) > 0 && s[`border${d}Style`] !== 'none');
     const bg = s.backgroundColor.match(/[\d.]+/g)?.map(Number) ?? [0, 0, 0, 0];
     if ((bg.length === 4 ? bg[3] : 1) > 0) faults.push(`${name(el)} has a background (${s.backgroundColor})`);
@@ -92,9 +99,16 @@ const sideFaults = (page, sessionId) => page.evaluate((id) => {
   const root = document.querySelector('[data-composer-plus-todos]'); const body = root.parentElement; const b = root.getBoundingClientRect(); const c = body.getBoundingClientRect();
   const faults = [];
   if (getComputedStyle(root).position !== 'absolute' || b.right > c.right + 1 || b.left < c.left + c.width / 2) faults.push(`not at the right of the chat (${JSON.stringify([b.left, b.right])} in ${JSON.stringify([c.left, c.right])})`);
-  // The 300px header: the counts have their own line (a narrow column broke them into one word per line).
-  const head = root.querySelector('.cp-st-top > h2').getBoundingClientRect(); const top = root.querySelector('.cp-st-top').getBoundingClientRect();
-  if (head.width < top.width - 12) faults.push(`the counts have no line of their own (${Math.round(head.width)} of ${Math.round(top.width)})`);
+  // The 300px header (a narrow column once broke it into one word per line): the title, Get summary, Refresh and "…" are
+  // on one line, in that order; the title and Get summary are not cut, and no part runs over the next.
+  const parts = [root.querySelector('.cp-st-top .cp-td-name'), root.querySelector('.cp-st-top .cp-st-sumbtn'), document.getElementById(`cp-td-${id}-refresh`), document.getElementById(`cp-td-${id}-menu`)];
+  if (parts.some((p) => p === null || !root.contains(p))) faults.push(`a header part is missing (${JSON.stringify(parts.map((p) => p !== null))})`);
+  else {
+    const boxes = parts.map((p) => p.getBoundingClientRect()); const mid = (x) => (x.top + x.bottom) / 2;
+    if (boxes.some((x) => x.width === 0 || Math.abs(mid(x) - mid(boxes[0])) > 4)) faults.push(`the header is not one line (${JSON.stringify(boxes.map((x) => [Math.round(x.top), Math.round(x.bottom), Math.round(x.width)]))})`);
+    for (const p of parts.slice(0, 2)) if (p.scrollWidth > p.clientWidth + 1) faults.push(`the header part is cut (${p.textContent})`);
+    for (let i = 1; i < boxes.length; i++) if (boxes[i].left < boxes[i - 1].right - 1) faults.push(`header parts overlap (${parts[i - 1].className || parts[i - 1].id} / ${parts[i].className || parts[i].id})`);
+  }
   for (const row of document.querySelectorAll(`[data-conversation-session="${id}"] [data-chat-node-key]`)) {
     const n = row.getBoundingClientRect(); if (n.width > 0 && n.bottom > b.top && n.top < b.bottom && n.right > b.left + 1) faults.push(`a chat row reaches under the stack (${Math.round(n.right)} > ${Math.round(b.left)})`);
   }
@@ -132,6 +146,18 @@ const topFaults = (page, sessionId) => page.evaluate((id) => {
 }, sessionId);
 const calls = [];
 const model = await fakeModel(calls);
+/** The tabs of a panel and their counts ({ tab: count }, in the page's order); never empty. */
+const tabCountsOf = async (root) => {
+  const list = await root.locator('[role="tablist"] [role="tab"]').evaluateAll((els) => els.map((e) => [e.dataset.tab, e.querySelector('.cp-td-count')?.textContent ?? '']));
+  assert.ok(list.length > 0, 'the tabs show');
+  return Object.fromEntries(list);
+};
+/** Shows a tab of a panel (a click, when it is not the open one). */
+const openTab = async (root, g) => {
+  const t = root.locator(`[role="tab"][data-tab="${g}"]`); await t.waitFor({ timeout: 20000 });
+  if ((await t.getAttribute('aria-selected')) !== 'true') await t.click();
+  await until(async () => (await t.getAttribute('aria-selected')) === 'true', `the ${g} tab shows`, 5000);
+};
 const browser = await chromium.launch({ channel: 'chrome', headless: true, chromiumSandbox: true });
 try {
   for (const [index, bin] of process.argv.slice(2).entries()) {
@@ -158,22 +184,33 @@ try {
       await page.locator('button[aria-label="Damon"]').click();
       const stack = page.locator('[data-composer-plus-todos]');
       await stack.waitFor({ timeout: 30000 });
-      // 1. At the right of the chat by default (Furkan, 2026-11-20), in the chat body; the count bar; the order of the groups.
+      // The header's "…" menu (dsh's Menu, portaled out of the panel): its rows are found in the whole page.
+      const menuBtn = page.locator(`#cp-td-${sessionId}-menu`);
+      const menuRow = async (sel) => {
+        await menuBtn.click(); const row = page.locator(`[role="menuitem"]${sel}`);
+        await row.waitFor({ timeout: 5000 }); return row;
+      };
+      const runline = stack.locator('.cp-st-runline');
+      // 1. At the right of the chat by default (Furkan, 2026-11-20), in the chat body; the tab counts; the order.
       assert.equal(await stack.evaluate((el) => el.parentElement?.hasAttribute('data-conversation-content')), true, 'in dsh\'s chat body');
       assert.equal(await stack.getAttribute('data-place'), 'side', 'the right side by default');
       assert.deepEqual(await sideFaults(page, sessionId), [], 'at the right of the chat, over no message');
       assert.deepEqual((await panelPlace(page, sessionId)).faults, [], 'the old place, or under dsh\'s docked Session panel');
-      const counts = stack.locator('[data-composer-plus-counts]');
       // dsh before 0.2.2 has no background subagents: the two long tasks of the seed end at once there.
-      // Sürüyor counts what runs; Damon's item without a task is "sırada" (the Sürüyor filter, 2026-11-24).
-      const want = background ? '1 onay · 1 sorun · 2 senden · 2 sürüyor · sırada 1 · 2 bitti' : '1 onay · 1 sorun · 2 senden · sırada 1 · 4 bitti';
-      await until(async () => (await counts.innerText()).trim() === want, `the count bar (${await counts.innerText()})`, 20000);
-      const order = await stack.evaluate((el) => [...el.querySelectorAll('[data-card="onay"][role="region"], section[data-group]')].map((n) => n.dataset.card ?? n.dataset.group));
-      assert.deepEqual(order, ['onay', 'sorun', 'senden', 'suruyor', 'bitti', 'notes'], 'the order of the stack');
-      assert.equal(await stack.locator('button.cp-td-group[data-group="bitti"]').getAttribute('aria-expanded'), 'false', 'Bugün bitti starts folded');
+      // The Sürüyor tab counts what runs and Damon's item without a task ("sırada": the Sürüyor filter, 2026-11-24).
+      const want = background ? { sorun: '1', senden: '2', suruyor: '3', bitti: '2', notes: '2' } : { sorun: '1', senden: '2', suruyor: '1', bitti: '4', notes: '2' };
+      await until(async () => JSON.stringify(await tabCountsOf(stack)) === JSON.stringify(want), `the tab counts (${JSON.stringify(await tabCountsOf(stack))})`, 20000);
+      assert.equal(await stack.locator('[data-card="onay"][role="region"]').count(), 1, 'one Onay card (1 onay)');
+      const order = await stack.evaluate((el) => [...el.querySelectorAll('[data-card="onay"][role="region"], [role="tablist"]')].map((n) => (n.dataset.card ?? n.getAttribute('role'))));
+      assert.deepEqual(order, ['onay', 'tablist'], 'the Onay card, then the tabs');
+      assert.equal(await stack.locator('.cp-cs-fixed > [data-card="onay"][role="region"] + [role="tablist"]').count(), 1, 'the Onay card right above the tabs, in the part that does not scroll');
+      assert.equal(await stack.locator('[role="tab"][data-tab="bitti"]').getAttribute('aria-selected'), 'false', 'Bitti does not show at first');
+      await openTab(stack, 'suruyor');
+      assert.equal((await runline.innerText()).trim(), background ? '2 çalışıyor · sırada 1' : '0 çalışıyor · sırada 1', 'the Sürüyor line: what runs, then the queue');
+      await openTab(stack, 'notes');
       const decide = stack.locator('button.cp-dc-open');
       assert.equal(await decide.getAttribute('aria-label'), 'Kararlar: 0 karar ve 2 not bekliyor. Karar kartlarını aç', 'the Kararlar button counts your notes');
-      note('1: the stack at the right of the chat (the default), the count bar, the order (Bugün bitti folded, the Kararlar button last)');
+      note('1: the stack at the right of the chat (the default), the tab counts, the Sürüyor line, the order (the Onay card above the tabs, Bitti not shown, the Kararlar button in Notlar, the last tab)');
       // 1c. A task that waits for you (Furkan, 2026-12-15: Damon relays its approvals and questions) is no Senden card and
       // is not in "N senden": a Sürüyor card with "Sizi bekliyor". Its own context (no state shared with this page) adds two
       // made-up waiting tasks (a branch chat, a subagent) to the Host's answer. SENDEN_SHOTS=<folder> writes the panel.
@@ -194,14 +231,16 @@ try {
         }
         await wp.keyboard.press('Escape'); await wp.locator('button[aria-label="Damon"]').click();
         const ws = wp.locator('[data-composer-plus-todos]');
+        await openTab(ws, 'suruyor');
         await ws.locator('[data-key="wait-b"]').waitFor({ state: 'attached', timeout: 30000 });
-        for (const g of ['senden', 'suruyor']) { const head = ws.locator(`button.cp-td-group[data-group="${g}"]`); if (await head.getAttribute('aria-expanded') === 'false') await head.click(); }
         await wp.mouse.move(5, 5); await pause(800);
         if (process.env.SENDEN_SHOTS) { const path = join(process.env.SENDEN_SHOTS, `${version}-panel.png`); await ws.screenshot({ path }); note(`SENDEN_SHOTS: ${path}`); }
         assert.deepEqual(await ws.evaluate((el) => ['wait-a', 'wait-b'].map((k) => el.querySelector(`[data-key="${k}"]`)?.dataset.card ?? null)), ['suruyor', 'suruyor'], 'a waiting task: a Sürüyor card, no Senden card');
         for (const k of ['wait-a', 'wait-b']) assert.match(await ws.locator(`[data-key="${k}"]`).innerText(), /Sizi bekliyor/, `${k}: the wait mark`);
-        const waitWant = background ? '1 onay · 1 sorun · 2 senden · 4 sürüyor · sırada 1 · 2 bitti' : '1 onay · 1 sorun · 2 senden · 2 sürüyor · sırada 1 · 4 bitti';
-        await until(async () => (await ws.locator('[data-composer-plus-counts]').innerText()).trim() === waitWant, `the count bar with two waiting tasks (${await ws.locator('[data-composer-plus-counts]').innerText()})`, 10000);
+        const waitWant = background ? { sorun: '1', senden: '2', suruyor: '5', bitti: '2', notes: '2' } : { sorun: '1', senden: '2', suruyor: '3', bitti: '4', notes: '2' };
+        await until(async () => JSON.stringify(await tabCountsOf(ws)) === JSON.stringify(waitWant), `the tab counts with two waiting tasks (${JSON.stringify(await tabCountsOf(ws))})`, 10000);
+        assert.equal(await ws.locator('[data-card="onay"][role="region"]').count(), 1, 'one Onay card');
+        assert.equal((await ws.locator('.cp-st-runline').innerText()).trim(), background ? '4 çalışıyor · sırada 1' : '2 çalışıyor · sırada 1', 'the waiting tasks count as running');
         note('1c: two waiting tasks (made up): Sürüyor cards with "Sizi bekliyor", not in Senden or its count');
       } finally { await waitContext.close().catch(() => {}); }
       // 1b. dsh 0.2.3+'s Session panel while the reply cards cover the chat (Furkan, 2026-12-14: "düzelt"; its header toggle
@@ -228,7 +267,7 @@ try {
           for (let n = 0; n < 10; n++) { await pause(200); assert.equal(JSON.stringify(await panelOf()), first, `${what}: the same for 2 s`); }
           return JSON.parse(first);
         };
-        await stack.locator('[data-composer-plus-chat-toggle="hide"]').click();
+        await (await menuRow('[data-composer-plus-chat-toggle="hide"]')).click();
         await until(async () => (await panelOf()).cards === 'hidden', 'the reply cards cover the chat');
         await pause(500);
         assert.equal((await panelOf()).panel, null, 'at 1280 px dsh has no room to dock its panel: closed');
@@ -253,7 +292,7 @@ try {
           const a = el.getBoundingClientRect(); const r = c.getBoundingClientRect(); return r.height > 0 && a.left < r.right && a.right > r.left && a.top < r.bottom && a.bottom > r.top;
         })), false, 'docked: no card under the stack');
         await page.setViewportSize({ width: 1280, height: 900 });
-        await stack.locator('[data-composer-plus-chat-toggle="show"]').click();
+        await (await menuRow('[data-composer-plus-chat-toggle="show"]')).click();
         await until(async () => (await panelOf()).cards === null, 'the chat shows again');
         note('1b: with the reply cards, one click shows dsh\'s Session panel (in view, takes clicks, 2 s the same), a second click closes it; docked at 1920 px over no card; the chat stays hidden');
       }
@@ -274,13 +313,23 @@ try {
       assert.ok(await onay.isVisible(), 'the card stays');
       await page.keyboard.press('Backspace'); await approve.waitFor({ timeout: 10000 });
       note('4: typing hides Onayla, the card stays; an empty composer brings it back');
-      // 5. Yaptım of a Senden card writes into the composer and sends nothing.
+      // 5. Yaptım of a Senden card writes into the composer and sends nothing. A Senden card shows its buttons while it is
+      // the active item (a click on it makes it active).
       const before = calls.length;
-      await stack.locator('[data-card="senden"]').filter({ hasText: 'Gerekli Tarih alanını aç' }).getByRole('button', { name: 'Yaptım: Test sunucusunda Gerekli Tarih alanını aç', exact: true }).click();
+      await openTab(stack, 'senden');
+      const dateCard = stack.locator('[data-card="senden"]').filter({ hasText: 'Gerekli Tarih alanını aç' });
+      await dateCard.locator('.cp-cs-when').click();
+      await until(async () => (await dateCard.getAttribute('aria-current')) === 'true', 'the card is the active item', 5000);
+      await dateCard.getByRole('button', { name: 'Yaptım: Test sunucusunda Gerekli Tarih alanını aç', exact: true }).click();
       await until(async () => (await input.innerText()).includes('Yaptım: Test sunucusunda Gerekli Tarih alanını aç'), 'Yaptım writes the step');
       await pause(1200); assert.equal(calls.length, before, 'nothing sent');
-      // Projeler: the projects of the last 24 hours (the demo has no other chat: the empty line), in view.
-      await stack.getByRole('button', { name: 'Projeler', exact: true }).click();
+      // The click made that card the active item (an index into the queue). A click on the Onay card makes the first item
+      // active again, as before the click: step 7 checks that the choice that comes in its place is the active item.
+      await onay.locator('.cp-cs-title').click();
+      await until(async () => (await onay.getAttribute('aria-current')) === 'true', 'the Onay card is the active item again', 5000);
+      // Projeler (a row of the header's "…" menu): the projects of the last 24 hours (the demo has no other chat: the
+      // empty line), in view.
+      await menuBtn.click(); await page.getByRole('menuitem', { name: 'Projeler', exact: true }).click();
       const projects = stack.locator('section[aria-labelledby$="-projects-h"]');
       await projects.waitFor({ timeout: 10000 });
       const inView = () => projects.locator('h3').evaluate((el) => { const b = el.getBoundingClientRect(); const s = el.closest('.cp-st-body').getBoundingClientRect(); return { ok: b.top >= s.top - 1 && b.top < s.bottom, b: [b.top, b.bottom], s: [s.top, s.bottom] }; });
@@ -303,9 +352,11 @@ try {
       // card and the active item; its buttons are only under the answer, and the answer's list is hidden.
       assert.equal(await stack.locator('[data-view-button], section[data-view]').count(), 0, 'one list: no view switch');
       const activeOf = () => stack.locator('[data-active]').evaluateAll((els) => els.map((e) => e.dataset.card));
+      await openTab(stack, 'senden');
       await until(async () => (await stack.locator('[data-card="karar"]').count()) === 1, 'the choice card', 20000);
       await until(async () => (await onay.count()) === 0, 'no Onayla: no Onay card');
-      assert.doesNotMatch(await counts.innerText(), /onay/, 'no "onay" in the count bar');
+      assert.ok(!Object.keys(await tabCountsOf(stack)).includes('onay'), 'no Onay tab');
+      assert.doesNotMatch(await stack.locator('[role="tablist"]').innerText(), /onay/i, 'no "onay" in the tabs');
       assert.deepEqual(await activeOf(), ['karar'], 'the choice is the active item');
       const lines = await stack.locator('.cp-cs-card').evaluateAll((els) => els.filter((e) => e.offsetParent !== null).map((e) => [e.dataset.card, getComputedStyle(e).borderLeftColor]));
       const clear = lines.filter(([card]) => card !== 'karar').map(([, c]) => c);
@@ -317,10 +368,9 @@ try {
       const lists = () => page.locator('[data-chat-node-key]').filter({ hasText: 'Servis betiği ne zaman denensin?' }).locator('ol').evaluateAll((els) => els.map((e) => getComputedStyle(e).display));
       assert.deepEqual(await lists(), ['none'], 'the answer\'s numbered list is hidden: the options show once, as buttons');
       assert.equal(await picks.nth(1).getAttribute('title'), 'Yarın sabah denensin', 'the whole item in the tooltip');
-      // For you can start folded (the stack shows CARDS_SHOWN cards before it folds a group): open it.
-      const sendenHead = stack.locator('button.cp-td-group[data-group="senden"]');
-      if ((await sendenHead.getAttribute('aria-expanded')) !== 'true') await sendenHead.click();
-      await stack.locator('[data-card="karar"] [data-act="main"]').click();
+      const choose = stack.locator('[data-card="karar"] [data-act="main"]');
+      assert.equal((await choose.innerText()).trim(), 'Seç', 'the choice card\'s button');
+      await choose.click();
       assert.equal(await page.evaluate(() => document.activeElement?.closest('[data-composer-plus-option-picks]') !== null), true, '→ focuses the buttons under the answer');
       // The choice is active; after 800 ms, 2 sends "Option 2: …" once.
       await stack.locator('.cp-td-head').focus();
@@ -333,17 +383,38 @@ try {
       assert.equal(calls.slice(before7).filter((c) => c.newest === 'Option 2: Yarın sabah denensin' && c.step === 0).length, 1, 'one message for the choice');
       await until(async () => (await stack.locator('[data-card="karar"]').count()) === 0, 'the choice left the list');
       note('7: one list: after the send no Onay card and no "onay" count; the choice is the first Senden card and active (the only left line); its buttons only under the answer, whose list is hidden; 2 sent "Option 2" once');
-      // 8. Icon buttons: each has a name and the same tooltip; no İzle.
-      const unnamed = await stack.locator('.cp-cs-card button.cp-td-btn').evaluateAll((els) => els.filter((b) => !b.getAttribute('aria-label') || b.title !== b.getAttribute('aria-label')).length);
-      assert.equal(unnamed, 0, 'each icon button has its name as its tooltip');
-      assert.equal(await stack.getByRole('button', { name: 'İzle', exact: true }).count(), 0, 'no İzle');
-      note('8: icon buttons with names and tooltips; no İzle');
-      // 9. The place button (Furkan, 2026-11-20): keyboard only; the choice stays after a reload; both places are flat, do
-      // not scroll sideways and stay in their room, at 1360x770 (the screenshot's window) and at 900 px.
+      // 8. In each tab with cards: each icon button ("…") has a name and the same tooltip; each text button's name starts
+      // with its text (and names its card); no İzle.
+      // Every card: each tab, both Sürüyor chips (one shows at a time), and each Senden card made active (a Senden card
+      // draws its buttons only while it is active).
+      const buttonsSeen = { cards: 0, icon: 0, text: 0 };
+      const views = Object.keys(await tabCountsOf(stack)).filter((x) => x !== 'notes').flatMap((g) => (g === 'suruyor' ? [[g, 'todo'], [g, 'running']] : [[g, null]]));
+      for (const [g, f] of views) {
+        await openTab(stack, g);
+        if (f !== null) { const c = stack.locator(`button.cp-cs-chip[data-filter="${f}"]`); if ((await c.getAttribute('aria-pressed')) !== 'true') await c.click(); await until(async () => (await c.getAttribute('aria-pressed')) === 'true', `the ${f} chip`, 5000); }
+        const list = stack.locator('.cp-st-body li.cp-cs-card'); const n = await list.count();
+        // The tab's own empty line: a child of the tab body (the open Projeler section has its own empty line).
+        assert.ok(n > 0 || (await stack.locator('.cp-st-body > p.cp-td-empty:not([data-composer-plus-outage])').count()) === 1, `${g}${f ? `/${f}` : ''}: its cards or the empty line`);
+        for (let i = 0; i < n; i++) {
+          const c = list.nth(i);
+          if (g === 'senden') { await c.locator('.cp-cs-title').click(); await until(async () => (await c.getAttribute('aria-current')) === 'true', 'the Senden card is active', 5000); }
+          const icons = await c.locator('button.cp-td-btn').evaluateAll((els) => els.map((b) => [b.getAttribute('aria-label'), b.title]));
+          assert.deepEqual(icons.filter(([name, tip]) => !name || tip !== name), [], `${g} card ${i + 1}: each icon button has its name as its tooltip`);
+          const texts = await c.locator('button.cp-cs-act').evaluateAll((els) => els.map((b) => [b.getAttribute('aria-label') ?? '', b.textContent.trim()]));
+          assert.ok(texts.length > 0, `${g} card ${i + 1}: a text button`);
+          assert.deepEqual(texts.filter(([name, text]) => text === '' || !name.startsWith(`${text}: `)), [], `${g} card ${i + 1}: each text button's name starts with its text`);
+          buttonsSeen.cards += 1; buttonsSeen.icon += icons.length; buttonsSeen.text += texts.length;
+        }
+        assert.equal(await stack.getByRole('button', { name: 'İzle', exact: true }).count(), 0, `${g}: no İzle`);
+      }
+      assert.ok(buttonsSeen.cards > 0 && buttonsSeen.icon > 0 && buttonsSeen.text > 0, `the tabs have cards with icon and text buttons (${JSON.stringify(buttonsSeen)})`);
+      note('8: in each tab, icon buttons with names and tooltips, text buttons named with their text; no İzle');
+      // 9. The place row of the header's "…" menu (Furkan, 2026-11-20; a menu row since 2026-12-15): keyboard; the focus
+      // goes back to the "…" button; the choice stays after a reload; both places are flat, do not scroll sideways and
+      // stay in their room, at 1360x770 (the screenshot's window) and at 900 px.
       const shot = async (name) => { if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, `${version}-${name}.png`) }); };
       await page.setViewportSize({ width: 1360, height: 770 }); await pause(300);
-      const place = stack.locator('[data-place-button]');
-      assert.equal(await place.getAttribute('aria-label'), 'Sohbetin üstünde göster', 'its name says where it moves the panel');
+      const place = page.locator('[role="menuitem"][data-place-button]');
       assert.deepEqual([...await flatFaults(page), ...await sideFaults(page, sessionId)], [], 'right side, 1360x770: flat, at the right, over no message');
       // At 1360 px dsh 0.2.3+ has room to dock its Session panel (its default): the stack is under it; older dsh: no panel.
       const dock = await panelPlace(page, sessionId);
@@ -351,13 +422,19 @@ try {
       assert.equal(dock.docked, dock.toggle, `dsh with a Session panel docks it at 1360 px; older dsh has none (${JSON.stringify(dock.room)})`);
       note(`9a: 1360 px: ${dock.docked ? 'under dsh\'s docked Session panel, both take clicks' : 'no dsh Session panel: the old place (12px, 20px)'}`);
       await shot('side-1360');
+      await menuRow('[data-place-button]');
+      assert.equal((await place.innerText()).trim(), 'Sohbetin üstünde göster', 'its name says where it moves the panel');
       await place.focus(); await page.keyboard.press('Enter');
       await until(async () => (await stack.getAttribute('data-place')) === 'top', 'Enter moves the panel above the chat');
-      assert.equal(await page.evaluate(() => document.activeElement?.hasAttribute('data-place-button')), true, 'the focus stays on the button');
-      assert.equal(await place.getAttribute('aria-label'), 'Sağ panelde göster');
-      await page.keyboard.press(' ');
+      await until(() => page.evaluate((id) => document.activeElement?.id === id, `cp-td-${sessionId}-menu`), `the focus goes back to the "…" button (${await page.evaluate(() => `${document.activeElement?.tagName} ${document.activeElement?.id}`)})`, 3000);
+      // The keyboard opens the menu again; the row names the other place.
+      await page.keyboard.press('Enter'); await place.waitFor({ timeout: 5000 });
+      assert.equal((await place.innerText()).trim(), 'Sağ panelde göster');
+      await place.focus(); await page.keyboard.press(' ');
       await until(async () => (await stack.getAttribute('data-place')) === 'side', 'Space moves it back to the right');
-      await page.keyboard.press('Enter'); await until(async () => (await stack.getAttribute('data-place')) === 'top', 'above again');
+      await until(() => page.evaluate((id) => document.activeElement?.id === id, `cp-td-${sessionId}-menu`), 'the focus goes back to the "…" button again', 3000);
+      await page.keyboard.press('Enter'); await place.waitFor({ timeout: 5000 });
+      await place.focus(); await page.keyboard.press('Enter'); await until(async () => (await stack.getAttribute('data-place')) === 'top', 'above again');
       await page.reload();
       if (!(await stack.waitFor({ timeout: 10000 }).then(() => true, () => false))) { await page.keyboard.press('Escape'); await page.locator('button[aria-label="Damon"]').click(); await stack.waitFor({ timeout: 30000 }); }
       assert.equal(await stack.getAttribute('data-place'), 'top', 'a reload keeps the place above the chat');
@@ -366,10 +443,12 @@ try {
       await shot('top-1360');
       await page.setViewportSize({ width: 900, height: 770 }); await pause(300);
       assert.deepEqual([...await flatFaults(page), ...await topFaults(page, sessionId)], [], 'above the chat, 900 px: flat, no sideways scroll');
-      assert.equal(await place.isVisible(), false, 'below 1000 px the place button hides');
+      await menuBtn.click(); await page.getByRole('menuitem').first().waitFor({ timeout: 5000 });
+      assert.equal(await place.count(), 0, 'below 1000 px the menu has no place row');
+      await page.keyboard.press('Escape'); await until(async () => (await page.getByRole('menuitem').count()) === 0, 'Esc closes the menu', 5000);
       await shot('top-900');
       await page.setViewportSize({ width: 1360, height: 770 }); await pause(300);
-      await place.click(); await until(async () => (await stack.getAttribute('data-place')) === 'side', 'a click moves it to the right');
+      await (await menuRow('[data-place-button]')).click(); await until(async () => (await stack.getAttribute('data-place')) === 'side', 'a click moves it to the right');
       await page.reload();
       if (!(await stack.waitFor({ timeout: 10000 }).then(() => true, () => false))) { await page.keyboard.press('Escape'); await page.locator('button[aria-label="Damon"]').click(); await stack.waitFor({ timeout: 30000 }); }
       assert.equal(await stack.getAttribute('data-place'), 'side', 'a reload keeps the right side');
@@ -394,8 +473,10 @@ try {
       await page.setViewportSize({ width: 900, height: 770 }); await pause(300);
       assert.deepEqual([...await flatFaults(page), ...await topFaults(page, sessionId)], [], 'the right side at 900 px shows above the chat: flat, no sideways scroll');
       await page.setViewportSize({ width: 1280, height: 900 });
-      note('9: the place button: Enter and Space, the focus stays, a reload keeps it; flat and no sideways scroll at 1360x770 and 900 px (both places)');
+      note('9: the place row of the "…" menu: Enter and Space, the focus goes back to "…", a reload keeps it; no row below 1000 px; flat and no sideways scroll at 1360x770 and 900 px (both places)');
       // 10. Kararlar: the decision notes come (the demo's DEMO-DECISIONS); the button's badge counts them.
+      // The Kararlar button is in the Notlar tab (a reload opened the first tab with cards).
+      await openTab(stack, 'notes');
       const { rpc } = await rpcOf(demo.url);
       await rpc('session/prompt', { request: { requestId: `decide-${Date.now()}`, sessionId, mode: 'queue', content: [{ type: 'text', text: 'DEMO-DECISIONS' }] } });
       const badge = decide.locator('[data-decide-count]');

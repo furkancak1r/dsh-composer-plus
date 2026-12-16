@@ -141,13 +141,15 @@ try {
       // 2b. The reply cards cover the chat (the default view): dsh's panel is hidden with the chat, so the stack goes back to
       // its old place (no gap where the hidden panel is) and the cards make room for it (review r1, 2026-11-30).
       if (hasPanel) {
-        await page.locator('[data-composer-plus-todos] [data-composer-plus-chat-toggle="hide"]').click();
+        // The chat toggle is a row of the panel header's "…" menu (dsh's Menu, portaled out of the panel).
+        const chatRow = async (state) => { await page.locator(`#cp-td-${sessionId}-menu`).click(); const row = page.locator(`[role="menuitem"][data-composer-plus-chat-toggle="${state}"]`); await row.waitFor({ timeout: 5000 }); await row.click(); };
+        await chatRow('hide');
         const r = await until(async () => { const v = await measure(page, sessionId); return v.seat === 'open' && v.stack && v.approve ? v : null; }, 'the old place under the reply cards', 10000);
         const beside = await page.locator('[data-composer-plus-todos][data-beside-dsh-panel]').count();
         const feedPad = await page.evaluate(() => parseFloat(getComputedStyle(document.querySelector('[data-composer-plus-reply-feed]')).paddingRight));
         assert.deepEqual([beside, r.approveHit, r.stack.bottom <= r.input.top, feedPad >= 300], [0, true, true, true], `reply cards: ${line(r)}, feed padding ${feedPad}px`);
         note(`1440x900, reply cards (chat hidden): ${line(r).replace(/^dsh panel [^,]*, /, 'dsh panel hidden, ')}`);
-        await page.locator('[data-composer-plus-todos] [data-composer-plus-chat-toggle="show"]').click();
+        await chatRow('show');
         await until(async () => (await measure(page, sessionId)).seat === 'dsh', 'under dsh\'s panel again', 10000);
       }
       // 3. Another chat: dsh's panel keeps dsh's own height (no mark on that chat body).
