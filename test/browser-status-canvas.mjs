@@ -3,8 +3,9 @@
 // 127.0.0.1, made-up projects and items). Headless, with Chromium's sandbox. Never the user's dsh home.
 // 1. Reply cards: the chat is hidden behind the cards by default (the message box stays where it was, usable); the
 //    newest reply is a card with its title, its Senden line, a closed details section, Onayla and the option buttons; the
-//    card is New until a click; the chat icon (Sohbeti göster) shows the chat, the choice stays after a reload, Sohbeti gizle hides it.
-// 2. The canvas button opens the canvas: it covers the whole chat body; the chat, the message box and the panel are hidden;
+//    card is New until a click; the Sohbeti göster row of the header's "…" menu shows the chat, the choice stays after a
+//    reload, Sohbeti gizle hides it.
+// 2. The canvas row of that menu opens the canvas: it covers the whole chat body; the chat, the message box and the panel are hidden;
 //    the Damon hub in the middle, the panel's groups as islands around it (no two overlap, none covers the hub), a line to
 //    each island, a moving line for each running task; the same cards as the panel; a minimap.
 // 3. Pan (drag, Shift+wheel), zoom at the pointer (the wheel, + and −), the zoom levels (far: counts only; near: cards),
@@ -14,7 +15,7 @@
 // 5b. The Kararlar button on the canvas opens the decision dialog; Esc closes only the dialog.
 // 6. Keyboard: Tab reaches the Onay card; Enter opens its side panel; Onayla there sends the exact sentence once.
 // 7. Esc and Back to the chat close the canvas: the scroll position and the draft are the same; the focus goes back to
-//    the canvas button. No page errors.
+//    the header's "…" button. No page errors.
 // SHOTS=<folder> [TAG=<text>] [SCHEME=light|dark] writes (with -<TAG> before .png): composer-plus-<scheme> (the canvas at
 // 75%, for test/browser-canvas-mockup.mjs PAIR=1), tuval-yan-panel-<scheme>, kartlar-sohbet-gizli-<scheme>,
 // sohbet-acik-<scheme>, yanit-karti-<scheme>. SHOT=1 (with the English model, LANG=en) writes
@@ -81,6 +82,12 @@ try {
       const openDamon = async () => { await page.locator('button[aria-label="Damon"]').click(); await page.locator('[data-composer-plus-todos]').waitFor({ timeout: 30000 }); };
       await openDamon();
       const stack = page.locator('[data-composer-plus-todos]');
+      // The header's "…" menu (dsh's Menu, portaled out of the panel): its rows are found in the whole page.
+      const menuBtn = page.locator(`#cp-td-${sessionId}-menu`);
+      const menuRow = async (sel) => {
+        await menuBtn.click(); const row = page.locator(`[role="menuitem"]${sel}`);
+        await row.waitFor({ timeout: 5000 }); return row;
+      };
       await stack.locator('[data-composer-plus-approve="card"]').waitFor({ timeout: 20000 });
       // The optional setup and memory import cards are not part of this check: hide them for the pictures.
       for (let n = 0; n < 3; n++) { const hide = page.getByRole('button', { name: /^(Hide|Gizle)$/ }).first(); if (!(await hide.waitFor({ timeout: 1500 }).then(() => true, () => false))) break; await hide.click(); await pause(400); }
@@ -140,25 +147,27 @@ try {
       await until(async () => (await newCard.getAttribute('data-unread')) === null, 'a click marks it read', 5000);
       assert.equal(await feed.locator('[data-reply-unread]').count(), 0, 'no unread');
       note(`1: the cards cover the chat (message box below); a new reply is a New card at the bottom with Onayla and 2 options; contrast ${JSON.stringify(contrast)}; a click reads it`);
-      // The toggle: show the chat (remembered after a reload), then hide it again.
-      const toggle = stack.locator('[data-composer-plus-chat-toggle]');
+      // The toggle (a row of the header's "…" menu): show the chat (remembered after a reload), then hide it again.
+      const toggle = page.locator('[role="menuitem"][data-composer-plus-chat-toggle]');
+      await menuRow('[data-composer-plus-chat-toggle]');
       assert.equal(await toggle.getAttribute('data-composer-plus-chat-toggle'), 'show');
       await toggle.click();
       await until(async () => (await feed.count()) === 0, 'Sohbeti göster shows the chat', 5000);
       assert.equal(await scroller.evaluate((el) => getComputedStyle(el).visibility), 'visible', 'the chat shows');
-      assert.equal(await toggle.getAttribute('aria-label'), EN ? 'Hide the chat' : 'Sohbeti gizle', 'the icon names the next action');
+      await menuRow('[data-composer-plus-chat-toggle]');
+      assert.equal(await toggle.getAttribute('aria-label'), EN ? 'Hide the chat' : 'Sohbeti gizle', 'the row names the next action');
+      await page.keyboard.press('Escape'); await until(async () => (await page.getByRole('menuitem').count()) === 0, 'Esc closes the menu', 5000);
       assert.deepEqual(await timeCovered(), [], 'no button covers the list time (chat shown)');
       await shot('sohbet-acik');
       await page.reload();
       if (!(await stack.waitFor({ timeout: 10000 }).then(() => true, () => false))) { await page.keyboard.press('Escape'); await openDamon(); }
       await pause(1500);
       assert.equal(await feed.count(), 0, 'the chat stays shown after a reload');
-      await stack.locator('[data-composer-plus-chat-toggle="hide"]').click();
+      await (await menuRow('[data-composer-plus-chat-toggle="hide"]')).click();
       await feed.waitFor({ timeout: 10000 });
       note('1b: Sohbeti göster shows the chat, the choice stays after a reload; Sohbeti gizle hides it');
       // 2. Open the canvas.
-      const openBtn = stack.locator('[data-composer-plus-canvas-open]');
-      await openBtn.click();
+      await (await menuRow('[data-composer-plus-canvas-open]')).click();
       const canvas = page.locator('[data-composer-plus-todos][data-canvas]');
       await canvas.waitFor({ timeout: 5000 });
       await page.waitForFunction(() => document.activeElement?.classList.contains('cp-cv-view'), null, { timeout: 3000 });
@@ -248,7 +257,7 @@ try {
       await page.reload();
       if (!(await stack.waitFor({ timeout: 10000 }).then(() => true, () => false))) { await page.keyboard.press('Escape'); await openDamon(); }
       assert.equal(await canvas.count(), 0, 'a reload shows the chat');
-      await stack.locator('[data-composer-plus-canvas-open]').click(); await canvas.waitFor({ timeout: 5000 }); await pause(400);
+      await (await menuRow('[data-composer-plus-canvas-open]')).click(); await canvas.waitFor({ timeout: 5000 }); await pause(400);
       assert.equal((await layout(page)).pct, closePct, 'the view stays after a reload');
       await canvas.locator('[data-cv-home]').click(); await pause(200);
       note('3: drag and Shift+wheel move; the wheel and −/+ zoom at the pointer; far shows counts only; home; the view stays after a reload');
@@ -322,16 +331,16 @@ try {
       // 7. Esc and Back to the chat; the chat comes back as it was.
       await page.keyboard.press('Escape');
       await until(async () => (await canvas.count()) === 0, 'Esc closes the canvas');
-      await until(() => page.evaluate(() => document.activeElement?.hasAttribute('data-composer-plus-canvas-open') === true), 'the focus goes back to the canvas button', 3000);
+      await until(() => page.evaluate((id) => document.activeElement?.id === `cp-td-${id}-menu`, sessionId), 'the focus goes back to the header\'s "…" button', 3000);
       // The scroll position and the draft: shown chat, a low window, a draft.
-      await stack.locator('[data-composer-plus-chat-toggle="show"]').click(); await until(async () => (await feed.count()) === 0, 'the chat shows', 5000);
+      await (await menuRow('[data-composer-plus-chat-toggle="show"]')).click(); await until(async () => (await feed.count()) === 0, 'the chat shows', 5000);
       await page.setViewportSize({ width: 1360, height: 560 }); await pause(300);
       await input.click(); await page.keyboard.type('taslak kalsın', { delay: 5 });
       await until(async () => (await input.innerText()).includes('taslak kalsın'), 'the draft');
       await scroller.evaluate((el) => { el.scrollTop = Math.floor((el.scrollHeight - el.clientHeight) / 3); }); await pause(300);
       const scroll2 = await scroller.evaluate((el) => el.scrollTop);
       assert.ok(scroll2 > 0, `the chat scrolls (${scroll2})`);
-      await page.locator('[data-composer-plus-canvas-open]').click(); await canvas.waitFor({ timeout: 5000 }); await pause(300);
+      await (await menuRow('[data-composer-plus-canvas-open]')).click(); await canvas.waitFor({ timeout: 5000 }); await pause(300);
       await canvas.locator('[data-composer-plus-canvas-close]').click();
       await until(async () => (await canvas.count()) === 0, 'Back to the chat closes it');
       await pause(300);

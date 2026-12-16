@@ -44,7 +44,8 @@ const header = regs.find(([o]) => o.id === 'advisor-chat'); const row = regs.fin
 assert.ok(header && row, 'on: the header button and the Advice row');
 assert.equal(header[0].name, 'conversation.session.header.utilities'); assert.equal(row[0].name, 'tool.call.toolview');
 const hp = header[0].inject();
-assert.equal(hp.prefix, 'advisor.chat'); assert.equal(hp.attr, 'data-composer-plus-advisor-chat');
+assert.equal(hp.me, 'advisor'); const item = hp.switches.list().find((i) => i.id === 'advisor');
+assert.equal(item.prefix, 'advisor.chat'); assert.equal(item.attr, 'data-composer-plus-advisor-chat', 'its item in the header switches menu');
 // The header button shows only while the tool is offered (on and a model chosen).
 // Children and a Menu's anchor button.
 const all = (node, out = []) => { if (node === null || typeof node !== 'object') return out; out.push(node); for (const c of [...(node.c ?? []), node.p?.anchor]) all(c, out); return out; };
@@ -193,4 +194,5 @@ assert.match(JSON.stringify(failed), /advisor.card.failed/); assert.match(JSON.s
 // Off again: the header button and the row go.
 host.on = false; await sp.setFeature('advisor', false); await tick();
 assert.ok(gone.includes('advisor-chat'), 'off removes the header button');
+assert.ok(!hp.switches.list().some((i) => i.id === 'advisor'), 'off removes its item from the header switches menu');
 console.log('advisor client checks passed');

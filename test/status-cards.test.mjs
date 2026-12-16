@@ -7,9 +7,9 @@ let mod; globalThis.window = { __ModuleLoader__: { load: (m) => { mod = m; } } }
 const ANCHOR = '/** Feature switches, in Settings order.';
 const src = read('client.js');
 assert.ok(src.includes(ANCHOR));
-eval(src.replace(ANCHOR, `globalThis.__sc = { statusCards, statusQueue, cardMark, liveApproval };\n    ${ANCHOR}`));
+eval(src.replace(ANCHOR, `globalThis.__sc = { statusCards, statusQueue, cardMark, liveApproval, titleTag };\n    ${ANCHOR}`));
 mod.factory((n) => (n === 'react' ? { createElement: () => null } : {}));
-const { statusCards, statusQueue, cardMark, liveApproval } = globalThis.__sc;
+const { statusCards, statusQueue, cardMark, liveApproval, titleTag } = globalThis.__sc;
 
 const { cases } = JSON.parse(read('test/fixtures/status-cards.json'));
 const card = (c) => ({ key: c.key, title: c.title, item: c.item?.id ?? null, task: c.task?.id ?? null, since: c.since, overdue: c.overdue, fresh: c.fresh });
@@ -26,6 +26,17 @@ assert.ok(cases.length >= 6, 'the table covers every group, the marks, merging, 
 assert.deepEqual(cardMark('Onay: main push'), { kind: 'onay', title: 'main push' });
 assert.deepEqual(cardMark('Bu bir onay: değil'), { kind: null, title: 'Bu bir onay: değil' });
 assert.deepEqual(cardMark('SORUN:  canlı'), { kind: 'sorun', title: 'canlı' });
+// A card's tag: a short "(…)" at the end of the title, never the whole title, an empty one, a long one or a nested one.
+assert.deepEqual(titleTag('Rapor dalı (canlı değil)'), { title: 'Rapor dalı', tag: 'canlı değil' });
+assert.deepEqual(titleTag('Rapor dalı ( yerel )  '), { title: 'Rapor dalı', tag: 'yerel' });
+assert.deepEqual(titleTag('Rapor dalı'), { title: 'Rapor dalı', tag: null });
+assert.deepEqual(titleTag('(canlı değil)'), { title: '(canlı değil)', tag: null });
+assert.deepEqual(titleTag('Rapor ( )'), { title: 'Rapor ( )', tag: null });
+assert.deepEqual(titleTag(`Rapor (${'a'.repeat(25)})`), { title: `Rapor (${'a'.repeat(25)})`, tag: null });
+assert.deepEqual(titleTag(`Rapor (${'ş'.repeat(24)})`), { title: 'Rapor', tag: 'ş'.repeat(24) });
+assert.deepEqual(titleTag('Rapor (a (b))'), { title: 'Rapor (a (b))', tag: null });
+assert.deepEqual(titleTag('Rapor (a) sonra'), { title: 'Rapor (a) sonra', tag: null });
+assert.deepEqual(titleTag(undefined), { title: '', tag: null });
 // The CANLI label: a live word without a not-live phrase.
 assert.equal(liveApproval('Onaylıyorum: canlı sunucuya deploy et.'), true);
 assert.equal(liveApproval('Onaylıyorum (canlı değil): dal main\'e alınsın.'), false);
