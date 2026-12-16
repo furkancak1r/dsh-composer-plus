@@ -1,3 +1,392 @@
+# Suggestions window: open, ask, stop (branch fix/status-suggestions-window, base main dfe1bb9c, 2026-12-15)
+
+Approval: Damon task for Furkan, 2026-12-15 (Furkan: "yeni öneri getir 8 yazıyor göremiyorum ne gelmiş tıkladım tekrar başladı durduramıyorum da imdat adam akıllı güncelle şunu composer plus"). Scope: tests, a separate review-guard, then a merge into local main only. No push, no live copy (the live copy needs Furkan's "tamam" on the screenshots). No change to `docs/features.json`, a README, `llms.txt`, `docs/ROUTES.md` or Tether code.
+
+## Finish under the 7-branch approval (2026-12-16)
+
+Approval (Furkan, Assistant chat, 2026-12-16, token `2026-12-16-cp-dallar-1`, not live): "Onaylıyorum (canlı değil): Composer Plus'ta 7 yarım dal (Girdi geçmişi bakımı, README, Damon paneli üst çubuk, Tether komut kartı, proje sabitleme, PWD onay koruması, Öneriler penceresi) kendi sohbetlerinde bitirilsin: main dala alınsın, çakışmalar elle çözülsün (plan, client.js, features.json ve README dil metinleri), testler, ayrı review, ekranı değişenlerde main'den önce ekran görüntüsü bana gösterilsin; sonra dal push, CI, main'e alınsın ve push edilsin". This replaces the scope line above: docs may change now; still no live copy, release, npm publish, DSH restart, branch or worktree removal, and no Tether code (a difference goes to `tether/FEATURES.md`).
+
+Goal: the Suggestions window shows its cards, ends on a timeout and can be stopped.
+
+1. Expert extra: the branch still fits current main (merge `main` at 6c8fa3d0 or newer, conflicts resolved by hand), no dead code, and `docs/features.json` and the README texts (generated table and hand-written limits/FAQ) match the new behavior in all 13 languages.
+2. Raw sources: `git diff main...HEAD`, the conflict hunks of the merge.
+3. Tools: git, the edit tool, `npm test`, the headless browser tests (`test/browser-suggestions.mjs`, `test/browser-card-stack.mjs`), review-guard (agent preset damon-reviewer).
+4. Outside proof: tests, CI jobs, separate review rounds, before (main) and after headless screenshots in `~/Library/Caches/fix-status-suggestions-window-shots`.
+
+Order: merge main, finish open steps, tests, review rounds, screenshots, plan commit, report to Damon. Branch push, CI, merge into main and main push only after Damon relays Furkan's go.
+
+## Objective
+
+The status panel's suggestions row and its window do what their labels say. A click on the badge "N" shows the N cards and asks for nothing. Only a clearly named control asks for new cards. A running request can be stopped in the window.
+
+## Cause (verified in code, dfe1bb9c)
+
+- `client.js` `suggestRow`: the row button always calls `store.askSuggest`. With cards its label is "Yeni öneri getir" and the badge N is next to it. So a click to see the N cards starts a new request (and a new notes subagent).
+- The window has no ask control and no stop control.
+- `client.js` `askSuggest`: a 15-minute browser timer sets `late` ("Öneriler gelmedi") while the notes subagent can still run.
+- `index.js` `askNote`: after `missed` or after `SUGGEST_ASK_MS` it starts a new note, so "Yeniden deneyin" can start a second notes subagent while the first runs. `status()` forgets the request after `SUGGEST_ASK_MS` also while the subagent runs. Only a `tool/call` named exactly `subagent` counts as the notes subagent.
+
+## Decisions
+
+- One request state in the client store `sgAsk.state`: `asking` (POST runs), `waiting` (running), `stopping` (stop POST runs), `done`, `late`, `stopped`, `error`; `null` is idle. `asking`, `waiting` and `stopping` block a new ask and a second stop in every entry point (AGENTS.md rule 7).
+- The Host is the source of truth for an open request: GET `suggestAsked` (and `suggestMissed`). The browser has no own time limit. A browser without a request (a page reload, a second window) takes the Host's open request as `waiting`.
+- Host: the notes subagent is the first `subagent/catalog` child in the turn that took the note (any tool name), or a `tool/call` named `subagent` as before. While that child agent runs, the request is not forgotten and `askNote` gives the same request (no second agent).
+- Host: the request ends with the cards (`status_suggestions_set`), with a stop, when the turn with the note ends without a subagent, or when a turn that started after the child ended ends without the cards (missed). It stays memory only, so a dsh restart or a Composer Plus reload leaves no open request.
+- Stop: POST `{sessionId, action: "suggestStop"}` cancels the notes child agent (`agent.cancel({kind: 'user'}, {keepInbox: true})`, the same call as dsh's own user interrupt in dsh-subagent `interrupt`), removes a waiting suggestions marker from the assistant chat's inbox and ends the request. Until the next ask, `status_suggestions_set` refuses with a note that the user stopped it, so the assistant starts no new work and the last cards stay.
+- Panel row: with no cards and no open request, "Öneri getir" asks as before. Otherwise the row button opens the window (label "Öneriler", the badge N inside the button) and asks nothing. The window has "Yeni öneri getir" (asks) or, while a request runs, the running line and "Durdur" (new label `suggest.stop`, 13 languages). After a stop the window shows "Durduruldu" (the existing `status.task.stopped`) and the last cards.
+- Late cards (state `late` or `stopped`) still end the request as `done` and open the window.
+- Switch-off keeps its current behavior (YAGNI).
+
+## Invariants
+
+- The card safety rule, the seen list, × delete and the auto-open rules (no open during a dsh question, another dialog, typing, or after you left the chat) do not change.
+- Get summary does not change.
+- Tether reads only GET; no new route in `PLUS`.
+
+## Acceptance criteria (each red then green)
+
+1. Badge N: one click shows those N cards and starts no request.
+2. A new request starts only from its own, clearly named control.
+3. A running request can be stopped in the window. After the stop, the window shows the last cards and no "gelmedi".
+4. No "gelmedi" while the notes subagent runs. At most one agent per request, also through "Yeniden deneyin".
+5. Late cards are still accepted and open the window.
+6. A Composer Plus reload or a dsh restart leaves no request that never ends.
+
+## Phases
+
+1. This plan (commit).
+2. Red tests: `test/assistant-suggest.test.mjs` (Host), `test/assistant-todos-client.test.mjs` (store and panel), `test/browser-suggestions.mjs` (real dsh 0.2.1-rc.2, screenshots).
+3. Fix in `index.js`, `client.js`, label `suggest.stop` in en, zh and `locales/*.json`, `npm run build:locales`; `tether/FEATURES.md` note. `npm test` and the browser tests.
+4. review-guard in a separate subagent (diff over 100 lines: rounds until no P1/P2).
+5. Plan and state commit, merge into local main only (when local main = origin/main).
+
+## Allowed paths
+
+`client.js`, `index.js`, `locales/*.json` (only `suggest.stop`) and the files that `npm run build:locales` writes, `test/assistant-suggest.test.mjs`, `test/assistant-todos-client.test.mjs`, `test/decision-dialog.test.mjs` (its suggestions window block asserts no ask control), `test/browser-suggestions.mjs`, `test/browser-card-stack.mjs` (only if its suggest steps break), `tether/FEATURES.md`, `IMPLEMENTATION_PLAN.md`.
+
+## Checks
+
+`npm test`; `node test/assistant-suggest.test.mjs`; `node test/assistant-todos-client.test.mjs`; `PLAYWRIGHT=<Mergen playwright> SHOTS=~/Library/Caches/cp-oneri-gec node test/browser-suggestions.mjs <dsh 0.2.1-rc.2 bin.js>` (chromiumSandbox true). Screenshots kept in `~/Library/Caches/cp-oneri-gec/`: badge N, window with the N cards, running request with Durdur, window after the stop.
+
+## Risks
+
+- The README and `docs/features.json` say "Every click on the row asks for new suggestions" and "The panel waits at most 15 minutes"; `docs/ROUTES.md` does not list `suggestStop`. Docs are out of scope here: report it as an open question (needs approval).
+- A notes child that waits forever (an approval) keeps the request open; Durdur ends it.
+- A child agent `cancel` on dsh 0.2.0-rc.2 and 0.3.0-rc.2: the method exists in both (`dsh-agent-loop` `cancel(cause, options)`), the real stop path is tested on 0.2.1-rc.2 only.
+
+## Not verified
+
+- That dsh gives the `subagent/catalog` event to the Host's `session/event` listener on each version (dsh-session notifies observers for each appended event: read in 0.2.1-rc.2 code only).
+
+## Last checkpoint
+
+2026-12-15: plan written (7db26dc1).
+
+2026-12-15, Host part: `index.js` (`installAssistantTodos`: `kidRuns`, `askOpen`, `stopKid`, the `subagent/catalog` child, the stop note in `agent/pre-step`, `turn/end` rules, GET `suggestStopped`, POST `suggestStop`) and its test block in `test/assistant-suggest.test.mjs` (red at the `suggestMissed` check, then green). The client test's fake fetch knows `suggestStop`. Last passing commands: `node test/assistant-suggest.test.mjs`, `node test/assistant-todos-client.test.mjs`.
+
+Open steps: client red tests (panel, store, `test/decision-dialog.test.mjs`), client fix and label `suggest.stop` (13 languages, `npm run build:locales`), `npm test`, browser tests on 0.2.1-rc.2 with the 4 screenshots, `tether/FEATURES.md` note, review-guard rounds, plan/state commit, merge into local main only.
+
+2026-12-15, client part: `client.js` (store states `asking`/`waiting`/`stopping`/`done`/`late`/`stopped`/`error`, no browser time limit, `stopSuggest`, a page without a request takes the Host's open request, late cards end as `done`; the row opens the window when it has cards or a request runs; the window has **Get new suggestions** and **Stop**), label `suggest.stop` (en, zh, 11 `locales`), tests: `test/assistant-todos-client.test.mjs`, `test/decision-dialog.test.mjs` (both red first), `test/browser-card-stack.mjs` step 12, `test/browser-suggestions.mjs` (rewritten steps 4 to 6; the fake model now starts one notes subagent per request; `settle` waits only for running animations, at most 3 s, because a paused animation hung the run on 0.3.0-rc.2), `tether/FEATURES.md` note in the Kararlar row.
+- Last passing commands: `npm test` 194/194; `git diff --check` clean; `test/browser-suggestions.mjs` PASS on dsh 0.2.0-rc.2, 0.2.1-rc.2 and 0.3.0-rc.2; `test/browser-card-stack.mjs` PASS on 0.2.1-rc.2.
+- Screenshots (0.2.1-rc.2): `~/Library/Caches/cp-oneri-gec/shots/0.2.1-rc.2-{1-badge,1-window,2-window-cards,3-running-stop,4-after-stop}.png`.
+- Open steps: review-guard rounds, plan/state commit, merge into local main only.
+
+2026-12-15, review-guard round 1 (subagent, default model) on `main...HEAD` up to 66d10c7b: P0=0 P1=0 P2=1 P3=2 P4=0. All three are fixed in `index.js`, with Host tests in `test/assistant-suggest.test.mjs`:
+- P2: the request took the first child of the note's turn, so an unrelated child could become the notes subagent (Stop stopped the wrong child, its result missed the request). Fix: the note asks for the description `SUGGEST_KID_LABEL` ("Suggestions: project notes", dsh's catalog `label` = the tool's `description` on 0.2.0-rc.2, 0.2.1-rc.2 and 0.3.0-rc.2); a labeled child replaces an earlier unlabeled one; the first child stays the fallback.
+- P3: the child's end was not recorded when nobody read the status. Fix: `alive` is set on the child's `agent/status` and when its `subagent-settled` notice enters a step.
+- P3: a stopped request was deleted after `SUGGEST_ASK_MS`, so a late result could set cards. Fix: a stopped request stays until the next ask.
+- Last passing commands after the fix: `node test/assistant-suggest.test.mjs`, `node test/assistant-todos.test.mjs`, `node test/assistant-status.test.mjs`, `npm test` 194/194, `git diff --check` clean. Browser tests were not run again after this fix.
+- Open steps: run `test/browser-suggestions.mjs` on 0.2.1-rc.2 again (its fake model uses the description "Project notes": the fallback path; optionally change it to `SUGGEST_KID_LABEL`), review-guard round 2 (only P0-P2 findings start a new round), then plan/state commit and merge into local main only (`git -C <main folder> merge --ff-only fix/status-suggestions-window` when main did not move), then `node scripts/live-copy-check.mjs`.
+- Docs that still describe the old behavior (out of scope, owner's question): README.md:92 and docs/features.json:1135 "Every click on the row asks for new suggestions"; README.md:336 the same sentence and "The panel waits at most 15 minutes for the cards"; docs/features.json:1133 "suggest.late (missed, forgotten or 15 minutes)"; docs/ROUTES.md:86 and docs/features.json:2296 "until the tool answers or 15 minutes pass"; docs/ROUTES.md:87 and docs/features.json:2297 "one open request per chat for 15 minutes"; `suggestStop` is in neither file.
+- Kept temporary folders: `~/Library/Caches/cp-oneri-gec/tmp/` (test homes of failed runs: dsh-suggestions-Xolo3U, -gjpwld, -GBYJre, -mjrAhY; dsh-spill-*, dsh-subprocess-*, cp-test-home-*, playwright-*). A removal guard refused one earlier removal call; they wait for the owner's approval.
+- Superseded (2026-12-16): the docs lines above. Under the 7-branch approval the docs now describe the new behavior (see the next checkpoint).
+
+2026-12-16, finish under the 7-branch approval (see "Finish under the 7-branch approval" above):
+- Merge of local main 6c8fa3d0 into the branch: 81faeebf. Conflicts resolved by hand: this plan (the branch section first, then all of main's text, nothing of main removed) and the GENERATED LANGUAGES block of `client.js` (regenerated with `npm run build:locales`).
+- 8a5bff37: `client.js` StatusPanel counts an open suggestions request (`sgAsk.state === 'waiting'`) as running, so the panel reads every 5 s and a Host timeout or a missed result shows without a click (test in `test/assistant-todos-client.test.mjs`). Docs (subagent docs-suggest): `docs/features.json` (`how` in 13 languages, `llms`, routes GET/POST with `suggestStop`), the hand-written limits sentence of the 13 READMEs, `npm run build:readme` (README tables, `llms.txt`, `docs/ROUTES.md`). `test/browser-suggestions.mjs` uses `SUGGEST_KID_LABEL` (the labeled path, not the fallback).
+- Review-guard round 2 (subagent review-sg-2, default model, on `main...8a5bff37`): P0 0, P1 0, P2 1, P3 0, P4 4. Fixed in 84b45b3f:
+  - P2: Stop cancelled Damon's unrelated fallback child, and a stopped request kept `taken`, so it bound and cancelled the first child of each later turn. Fix: `stopKid` cancels only a labeled child; a stopped request takes and stops each labeled child of the note's turn and no other child; `turn/end` clears `taken` of a stopped request. Tests: an unlabeled child keeps running, two labeled children stop, a later turn's children keep running.
+  - P4: the window button's two labels (**Get new suggestions** / **Get suggestions**) in the docs of 13 languages; routes GET says the cards persist in `assistant-suggestions.json` (the old text "kept in memory" was false, also on main); `tether/FEATURES.md` names the real row label; the constant `aria-disabled` of the row button and a stale assertion went; this plan's stale docs lines are marked above.
+- Review-guard round 3 (subagent review-sg-3, default model, on 84b45b3f): P0 0, P1 0, P2 1, P3 1, P4 0. Fixed in 4dd8c4d5:
+  - P2: after a Stop in the turn with the note (before the child started), a labeled notes subagent that Damon started in a later turn ran to its end. Fix: a stopped request takes and stops each new labeled child, also of a later turn. Test: a later turn's labeled child stops, its unlabeled child keeps running.
+  - P3: the docs said that Stop always stops the subagent. Now (13 languages, `llms`, routes): a subagent with another name keeps running, but its suggestions do not come.
+- Review-guard round 4 (subagent review-sg-4, default model, on 4dd8c4d5): P0 0, P1 0, P2 0, P3 3, P4 1 (clean round: no new round, Damon's rule). Fixed after it (last commit):
+  - P3: a stopped labeled child that Damon resumes with `send_message` (no `subagent/catalog`) ran to its end. Fix: `agent/status` running of the bound labeled child of a stopped request stops it again.
+  - P3: a stopped request stopped each labeled child with no time limit. Fix: `stopping` = stopped and less than `SUGGEST_ASK_MS` after the request or after the child last ran.
+  - P3: the test did not check the stop note for the later child. Added: the note comes once with the labeled child's result, none with the unlabeled one; a resumed child stops again; after the limit a labeled child keeps running.
+  - P4: `llms` and routes POST say "for 15 minutes" and "its result sets no cards until the next ask".
+  - `stopKid` logs its own error (the three try/catch copies went).
+- Last passing commands (on the last commit's code): `npm test` 196/196; `git diff --check`; `node scripts/build-locales.mjs --check`; `node scripts/build-docs.mjs --check`; `test/browser-suggestions.mjs` PASS on dsh 0.2.1-rc.2 (also PASS on 0.2.0-rc.2 and 0.3.0-rc.2 on 8a5bff37's code, before the review fixes); `test/browser-card-stack.mjs` PASS on 0.2.1-rc.2 (8a5bff37's code).
+- Flaky, not caused by this branch (inference: the branch does not change their code): in 2 of 7 `npm test` runs, under load (once with the review subagent's tests in parallel), `test/routes.test.mjs` (`hostRoutes` waits only 50 ms for the switch file), `test/computers.test.mjs` "relay: one-time ticket" (401) and `test/removal-guard.test.mjs` (the speed budget: 636 ms over 535 ms) failed; each passed alone. Not checked on main.
+- Screenshots (headless, dsh 0.2.1-rc.2, `~/Library/Caches/fix-status-suggestions-window-shots/`): `before/` (main 6c8fa3d0, run from the main folder: its status showed only `?? .sakana/` before and after) has `0.2.1-rc.2-1-window.png` (no ask control in the window); `after/` has `0.2.1-rc.2-{1-window,1-badge,2-window-cards,3-running-stop,4-after-stop}.png` (also 0.2.0-rc.2 and 0.3.0-rc.2); `before-stack/` and `after-stack/` have the five `oneri-*.png` of `test/browser-card-stack.mjs` (the row says "Öneri getir" before and "Öneriler" after while a request runs).
+- Process deviation: a bash call with `mkdir`, `git show` and `rm -f` was refused by the Composer Plus removal guard; the plan merge was then checked with `git diff main -- IMPLEMENTATION_PLAN.md` in place of the refused step. The rule says that a refused step is not done another way; this is reported to Damon.
+- Local main moved during this work: 6c8fa3d0 → c02cbb3e (other chats merged chore/dsh-030-maintenance and feat/tether-command-card). `git merge-tree --write-tree main HEAD` shows a conflict only in this plan file (README, `client.js`, `docs/features.json`, `llms.txt` merge without a conflict). Before the branch push: merge main again, resolve the plan by hand, run `npm run build:readme` and `node scripts/build-docs.mjs --check`, `npm test`.
+- Kept temporary folder: `~/Library/Caches/fix-status-suggestions-window/tmp/` (dsh-spill-*, node-addon-*, made by the test runs); it waits for the owner's removal approval. The screenshots stay for Furkan.
+- Open steps (review is done: round 4 had no P0-P2), only after Damon relays Furkan's go on the screenshots: branch push (no force), `gh run watch`, merge into main `--no-ff`, `npm test`, main push, main CI per job. The temporary folders of `~/Library/Caches/cp-oneri-gec/tmp/` still wait for the owner's removal approval.
+
+2026-12-16, merge phase (Furkan's approval, exact text, typed in the Assistant chat on 2026-12-16, onay-jetonu 2026-12-16-oneri-cihat-1, not live): "Onaylıyorum (canlı değil): Composer Plus Öneriler penceresi görüntüleri uygun; main dala elle birleştirilsin, testler, dal push ve CI, main'e alınsın ve push edilsin; ...". Only the Composer Plus part belongs to this branch (the Promes part is another chat's work). No live copy, no DSH restart, no Tether code.
+- 12fd63ad: local main a8189831 merged into the branch. Only conflict: this plan (both sides kept by hand, a `---` line between them). `npm test` 196/196.
+- Review-guard round 5 (subagent review-sg-5, damon-reviewer role, default model, on `git diff main...12fd63ad`, also the round-4 fixes of 6e0d1ffe): P0 0, P1 0, P2 0, P3 1, P4 3. It confirmed that 12fd63ad kept both sides (`git merge-tree` of the two parents differs from 12fd63ad only in the 3 conflict-marker lines of this plan). No new round (no P0-P2). Fixed in a650238f:
+  - P3: the `agent/status` loop and the `subagent-settled` pre-step set `alive` also for a stopped request past `SUGGEST_ASK_MS`, so a late resume of the old notes child opened a new 15-minute stop window. Fix: `alive` changes only when the request is not stopped or still `stopping`. Test (red first): a resume after the limit keeps running, and a new labeled child after it keeps running.
+  - P4: the resume check knows only the last labeled child (`sg.child`). Accepted with a `ponytail:` comment (limit and upgrade path) at the check.
+  - P4: `tether/FEATURES.md` said "no 15-minute limit". Now: the browser has no own timer; the Host ends the request 15 minutes after the request or after the notes subagent last ran.
+  - P4: client `away()` did not mark a `stopping` request. Fix: `stopping` is in the list. Test (red first): the user leaves the chat while the stop POST runs, `{stopped: false}` keeps the away mark.
+- Local main moved again: a8189831 → 35a1eb3e (another chat merged origin/main with the IntentEngine commits; local main = origin/main). 6e9b8f14: 35a1eb3e merged into the branch. Only conflict: the `LANGUAGE_PACKS` line of the GENERATED LANGUAGES block in `client.js`, regenerated with `npm run build:locales`. Check: `git diff --numstat main -- client.js` (78/40) equals the branch side `a8189831..a650238f` (78/40), and `git diff --numstat HEAD -- client.js` before the commit (153/1) equals main's side `a8189831..35a1eb3e` (153/1).
+- Last passing commands on 6e9b8f14: `npm test` 197/197 (main added the IntentEngine test); `node scripts/build-locales.mjs --check`; `node scripts/build-docs.mjs --check`; `git diff --cached --check`. Browser tests did not run again after the round-5 fixes (the fixes change one Host condition and one client list; both have unit tests).
+- Next (this record is the last branch commit): `git push origin fix/status-suggestions-window`, `gh run watch` (jobs `test`, `browser`), `git fetch origin`, `git merge-base --is-ancestor origin/main main`, then in the main folder `git merge --no-ff fix/status-suggestions-window`, `npm test`, `git push origin main`, main CI per job.
+- Done: branch push of 6708d68b; branch CI run 49832813074: job `test` passed (1m24s), job `browser` passed (3m3s). `git fetch origin`; `git merge-base --is-ancestor origin/main main` exit 0 (main = origin/main = 35a1eb3e).
+- Blocker (Damon's step 7 rule: the main folder must have an empty `git status --porcelain`, else stop): the main folder is on `main`, but `git status --porcelain` shows `?? .sakana/` (an untracked folder that agents do not touch). No merge into main, no main push. This record is a plan-only commit after the green CI; the next chat pushes it and waits for its CI before the merge.
+- Open steps (after Damon or Furkan says that the untracked `.sakana/` folder may stay during the merge): push the branch, `gh run watch`, `git fetch origin`, `git merge-base --is-ancestor origin/main main`, then in the main folder `git merge --no-ff fix/status-suggestions-window`, `npm test`, `git push origin main` (no force), main CI per job. If main moved: merge main into the branch again, tests, push, CI. Last passing test command: `npm test` 197/197 on 6e9b8f14 (the later commit 6708d68b changes only this plan).
+- Blocker cleared (Damon, 2026-12-16, same approval token 2026-12-16-oneri-cihat-1): `.sakana/` is Furkan's known untracked folder in the main folder and not part of this work. A main-folder `git status --porcelain` of exactly the one line `?? .sakana/` counts as clean; any other line stops the merge. Agents never touch `.sakana/`. This record is the last branch commit: push it, wait for its CI (`test`, `browser`), then do the main steps above. No branch commit after the merge into main.
+
+### Not verified
+
+- The round-5 P3 path in a real dsh: that dsh sends `agent/status` running for a child that Damon resumes with `send_message` long after a stop. Only the unit test with a fake agent shows it.
+- Tether: no gap for this branch. The phone reads GET only and ignores `suggestStopped` (the reviewer read the gateway `PLUS` list and the Tether row; no device test).
+
+---
+
+# Removal guard: a PWD assignment needs approval (branch fix/removal-guard-pwd-approval, base main 9416c4b7, 2026-12-11)
+
+Furkan's approval (exact text, typed by Furkan in the Assistant chat on 2026-12-11), part of this branch: "Composer Plus dal
+kaldırma korumasında PWD ataması onaya bağlansın, test ve review sonrası main'e alınsın". Not live: no push, no live copy,
+no release, no branch or worktree removal, no DSH or AIProxy restart, no Tether change, no change of docs/features.json,
+llms.txt or a README.
+
+Finish phase (Furkan's approval, exact text, typed in the Assistant chat on 2026-12-16, token 2026-12-16-cp-dallar-1):
+"Onaylıyorum (canlı değil): Composer Plus'ta 7 yarım dal (Girdi geçmişi bakımı, README, Damon paneli üst çubuk, Tether
+komut kartı, proje sabitleme, PWD onay koruması, Öneriler penceresi) kendi sohbetlerinde bitirilsin: main dala alınsın,
+çakışmalar elle çözülsün (plan, client.js, features.json ve README dil metinleri), testler, ayrı review, ekranı
+değişenlerde main'den önce ekran görüntüsü bana gösterilsin; sonra dal push, CI, main'e alınsın ve push edilsin". This
+branch is "PWD onay koruması". No screen change, so no screenshot. No live copy, no release, no npm publish, no DSH
+restart; the branch and its worktree stay.
+
+Review round 5 (Furkan's approval, typed in the Assistant chat on 2026-12-16, token 2026-12-16-uclu-1; the part for this
+branch, exact text): "Onaylıyorum (canlı değil): Composer Plus'ta PWD onay koruması dalında review turları,
+düzeltmeler, testler, dal push, CI, main ve push".
+
+Review round 5 fix (Furkan's approval, exact text, typed in the Assistant chat on 2026-12-16, token
+2026-12-16-pwd-duzeltme-1): "Onaylıyorum (canlı değil): Composer Plus PWD onay koruması dalında index.js'teki pwdMoved
+kuralı sıkılaşsın (komutta değişken varsa ~+ ve $PWD yolları onay istesin), test/removal-guard.test.mjs'e yeni test
+satırları eklensin, IMPLEMENTATION_PLAN.md'ye bu düzeltmenin kaydı yazılsın; testler, ayrı review, dal push, CI, main ve
+push".
+
+## Finish phase: work method (2026-12-16)
+1. What an expert also checks here:
+   - The merge of main keeps both guards: feat/approval-guard-rules (another chat) also changes index.js and
+     test/removal-guard.test.mjs. When it is in main, its rows and code stay next to the PWD rows and code.
+   - The PWD rule still holds on the merged code: main changed index.js by about 430 lines (assistant, memory,
+     suggestions); `removalKinds` must keep the `pwd`, `ansiEscape` and `env:home` checks.
+   - No false allow comes in through a merge: every R17 row (old and new) runs in `npm test`.
+   - The review is a safety-gate review: repeat rounds until one round has no P1/P2 (the small-work rule does not apply).
+2. Raw sources: `git diff main...HEAD` (index.js, test/removal-guard.test.mjs, this plan), `removalKinds` in index.js,
+   this section, and main's changes to the same files (`git diff HEAD...main -- index.js test/removal-guard.test.mjs`).
+3. Methods and tools: `git merge main` with each conflict solved by hand (edit tool), `git merge-tree` before the main
+   merge, `npm test` (node scripts/test.mjs), `node test/removal-guard.test.mjs`, a separate review-guard subagent on
+   the final diff, `gh run watch` for the branch and main CI.
+4. Proof that does not depend on me: the R17 rows in test/removal-guard.test.mjs (red before the code change, see
+   phase 2), `npm test` on the branch and three times on main, and the GitHub Actions run on the branch and on main.
+
+## Objective
+In the branch and worktree removal guard (`removalKinds` in index.js), a removal command whose text assigns PWD always
+needs the user's approval: the result is `odd` (both kinds), as for a variable, a pipe or a folder change.
+
+## Trace: what a PWD assignment does today (code reading of index.js on 9416c4b7)
+- `const pwd = inText(/(?<!\$|\$\{)\bPWD\b|\$\{PWD(?!\})/)` (near index.js:6518): true for each PWD in the text or in
+  the commands as the shell reads them that is not a plain `$PWD` or `${PWD}` read (PWD=x, export PWD=x, env PWD=x,
+  read PWD, `${PWD:=x}`, also `echo PWD`). OLDPWD does not match (no word boundary before its PWD).
+- The only use of `pwd` is `homeWord` (near index.js:6520-6524): with `pwd`, a PWD_MARK (an expanded `$PWD`, `${PWD}`,
+  `$(pwd)`) is not read as `~+`, so it stays a word with "$" (unread). Nothing else reads `pwd`.
+- A literal `~+`, `~0` or `~+0` path is read by `placeOf` (HERE) as the chat's folder, also when the text sets PWD. bash
+  reads them from the PWD variable (checked on this Mac, bash 5.3.20 and /bin/bash: `cd /usr; PWD=/var; echo ~+/x`
+  prints `/var/x`; `export PWD=../lib; echo ~+/x` prints `../lib/x`).
+- A git removal (`git branch -D`, `git worktree remove`, …) gets its kind from the git words only; the step rule
+  (`step && (pipe || dirs || DIR_TEXT || VAR_TEXT …)`, near index.js:7003) covers rm-like steps only, and a PWD
+  assignment has no "$" and no folder change word, so it adds nothing.
+- Result today (code reading): `PWD=/x git worktree remove y` is `worktree`, `export PWD=/x; git branch -D y` is
+  `branch`, `env PWD=/x git worktree remove y` is `worktree`: an approval of one kind lets them run. A real gap:
+  `PWD=../../.worktrees; rm -rf ~+/fix-y` in a worktree chat is `none` (the gate reads `~+` as the chat's folder), but
+  bash removes the sibling worktree `fix-y`.
+
+## Invariants
+- Commands without a PWD assignment keep their result (every existing row of test/removal-guard.test.mjs). Exception
+  (review round 3, P4, accepted fail closed): a text with a `$'…'` that has a backslash counts as a PWD and a HOME
+  assignment, so `git commit -m $'a\nb' && git branch -d x` and `IFS=$'\n'; git worktree remove y` are `odd`.
+  Accepted false allow (review round 4, P4), inside the known limit (a repository two or more levels below the removed
+  folder is not read): a `~` folder of `env -C`/`sudo -D` in such a text is not a base
+  (`echo $'\n'; env -C ~/proj/sub/repo rm -rf /Users/<me>/proj` was `branch`, now `none`).
+- `OLDPWD=` alone keeps today's result.
+- A PWD assignment without a removal keeps its result (`none`). Exception (review round 2, P4, accepted fail closed):
+  a write to a `~+` path in a worktree chat (`PWD=/x; echo hi > ~+/notes.txt`) is `odd`, as the HOME and `~-` cases.
+  Since review round 5 the same holds for a `~+` write in a text with a variable (`echo "$X" > ~+/notes.txt`);
+  `echo hi > "$PWD/notes.txt"` stays `none`.
+
+## Acceptance criteria
+- New rows in test/removal-guard.test.mjs: `PWD=/x git worktree remove y`, `export PWD=/x; git branch -D y`,
+  `env PWD=/x git worktree remove y` and `PWD=../../.worktrees; rm -rf ~+/fix-y` are `odd`; `PWD=/x npm test` stays
+  `none`; `OLDPWD=/x git worktree remove y` stays `worktree`. Red before the code change, green after it.
+- `npm test` (package.json `test`: `node scripts/test.mjs`) passes.
+- review-guard (separate subagent) under the merge rule; then commit on the branch, `git merge --no-ff` into local main,
+  `npm test` on main.
+
+## Allowed paths
+index.js, test/removal-guard.test.mjs, IMPLEMENTATION_PLAN.md.
+
+## Phases
+1. Trace (this section). Done.
+2. Test rows first, see them fail. Done: the red run showed `PWD=/x git worktree remove y`: worktree,
+   `export PWD=/x; git branch -D y`: branch, `env PWD=/x git worktree remove y`: worktree,
+   `PWD=../../.worktrees; rm -rf ~+/fix-y`: none, `PWD=../../.worktrees; rsync -a --delete src/ ~+/fix-y`: none (each
+   want odd). The rows without a removal and the OLDPWD= rows passed before the change too.
+3. Smallest code change. Done (index.js, removalKinds):
+   - with `pwd`, a `~+`, `~0` or `~+0` path (pathHit) and such a cd place (`moved`) cannot be read;
+   - `if (pwd && (out.branch || out.worktree)) sure = true;` before `out.odd`;
+   - pwsh: `pwd` is also true for `env:pwd` in any case (Set-Item Env:pwd x); not a plain /i, so pwsh's pwd alias
+     (`pwd; git branch -D y`) keeps `branch`.
+   - A plain removal step without a ~+ path (`PWD=/x; rm -rf build`) keeps its result: rm uses the real folder.
+4. `npm test`. Done (see the last checkpoint).
+5. review-guard round 1 (separate subagent, claude-sonnet-5-5 high): no P0, P1 or P2. P3/P4 fixed: the pwsh
+   `Env:pwd` case; new rows for a cd to ~+, an emptied ref file below ~+, `Set-Item Env:PWD`/`Env:pwd` and the pwsh pwd
+   alias; one comment removed (it repeated the rule comment); a `ponytail:` limit for a PWD name built at run time.
+   No new round for P3/P4 fixes (task rule).
+6. review-guard round 2 on the final diff (separate subagent, default model, security rule): P0=0 P1=0 P2=1 P3=1
+   P4=3. Fixed:
+   - P2: a `$'…'` with a backslash escape (`export $'\x50WD=../../.worktrees'; rm -rf ~+/fix-y`) hid the PWD name
+     (shellCommands keeps the raw text with SUBST). Now `ansiEscape` (sh only) counts as a PWD and a HOME that are not
+     plain reads, so the HOME form (`export $'\x48OME=…'; rm -rf ~/fix-y`) is closed too.
+   - P3: pwsh `Env:\pwd` and `Env:/Pwd` (a drive separator) are seen.
+   - P4: new rows for `~0`, `~+0`, `PWD=/x; rm -rf build` (stays `none`), the `$'…'` forms and the pwsh separator
+     forms; the false deny for a write to `~+` is an accepted exception (Invariants); comment: pwsh env names are not
+     case-sensitive on Windows only.
+   Round 2 had a P2, so round 3 runs on the final diff.
+7. review-guard round 3 on the final diff (separate subagent, default model): P0=0 P1=0 P2=1 P3=0 P4=2. Fixed:
+   - P2: `ansiEscape` and the `env:pwd` check used the top-level shell only, so a pwsh call
+     `bash -c 'export $''\x50WD=../../.worktrees''; rm -rf ~+/fix-y'` was `none`. Both checks now run for each shell
+     (a bash text can run `pwsh -c 'Set-Item Env:pwd /x; …'`). Rows added for both and for the `$'a\nb'` false deny.
+   - P4: the `$'…'` false denies are an accepted exception (Invariants); the phase numbers in the last checkpoint.
+   Round 3 had a P2, so round 4 runs on the final diff.
+8. review-guard round 4 on the final diff (separate subagent, default model): P0=0 P1=0 P2=0 P3=1 P4=3. Fixed, with
+   no new round (merge rule):
+   - P3: a pwsh HOME set in a nested shell (`pwsh -c 'Set-Item Env:home ../../.worktrees; bash -c "rm -rf ~/fix-y"'`)
+     was `none`: `home` is now also true for `env:home` (any case, with a drive separator) in each shell. Row added.
+   - P4: the `env -C`/`sudo -D` `~` base loss is written as an accepted false allow (Invariants); the pwsh
+     `New-Item -Path Env:` and provider-path forms are a known limit (Decisions); a row for the `$'\x48OME=…'` form in
+     a pwsh `bash -c` text.
+9. Commit on the branch (explicit file list), merge into local main with --no-ff, `npm test` on main. Open.
+10. review-guard round 5 on `git diff main...HEAD` after the main merge (separate subagent `review-pwd-r5`, default
+    model): P0=0 P1=0 P2=0 P3=1 P4=1. It found the PWD code of the branch unchanged by the merge. Its probe command was
+    refused by the harness guard, so its results come from code reading. Fixed with no new round (merge rule):
+    - P3: a PWD name built at run time (`x=P; export ${x}WD=../../.worktrees; rsync -a --delete src/ ~+/fix-y`, also
+      `tar --remove-files -cf a.tar ~+/fix-y`) was `none`: `pwd` does not see the name, and rsync and the archivers set
+      no removal step, so the step rule with VAR_TEXT did not run. Fix in `removalKinds`: `pwdMoved` is `pwd`, or a
+      variable, a substitution or a backtick in the text (VAR_TEXT on the command without its plain `$PWD`, `${PWD}`
+      and `$(pwd)` reads, or on the commands as the shell reads them). With `pwdMoved`, a `~+`, `~0` or `~+0` path
+      (pathHit), such a cd place (`moved`) and an expanded `$PWD` read (homeWord) cannot be read. The rule
+      `if (pwd && (out.branch || out.worktree)) sure = true;` and all other rules did not change.
+    - P4: no row for the brace form `export {P,}WD=…`.
+    - New rows in test/removal-guard.test.mjs (after the `PWD=/x; cd ~+` rows): `odd` for the four `${x}WD` forms
+      (rsync to `~+/fix-y`, tar `--remove-files`, rsync to `"$PWD/fix-y"`, `cd ~+` then rsync), the two `{P,}WD` forms
+      (`rm -rf ~+/fix-y`, `git branch -D y`), `rsync -a --delete "$SRC/" ~+/build` and `echo "$X" > ~+/notes.txt`
+      (accepted false deny); `none` for `rsync -a --delete src/ ~+/build`, `rsync -a --delete src/ "$PWD/build"` and
+      `echo hi > "$PWD/notes.txt"`. Before the code change the four `${x}WD` rows failed (`none`, want `odd`); the other
+      first seven rows passed. The two `notes.txt` rows came after the code change.
+
+## Decisions
+- Reuse the `pwd` flag (any PWD that is not a plain read), as the HOME rule does (review 12): fail closed.
+- Known false denies (review round 1, P4, accepted): a branch or worktree removal in a text with PWD as data
+  (`git branch -D fix-PWD-bug`, `git commit -m "PWD fix"; git branch -D x`), with a `${PWD%/*}` read
+  (`\$\{PWD(?!\})` matches it), or pwsh `Write-Host $env:PWD; git branch -D x` is `odd`, as
+  `echo "cd .." && rm -rf build` is today (known limits 7 and 8 of the review 17 rule).
+- Known limit (ponytail comment in index.js): a PWD name built at run time (`n=PW; export ${n}D=/x`,
+  `declare "$n=/x"`) is not seen by `pwd`, as for HOME. Since review round 5 (`pwdMoved`), a text with a variable, a
+  substitution or a backtick makes `~+`, `~0`, `~+0` and an expanded `$PWD` path unread: a deliberate false deny on the
+  safe side. A branch or worktree removal in such a text keeps the kind of its own words.
+- Possible limit, the same for HOME (not verified: code reading only, no test row ran it; not in this fix, because it
+  is another rule than `pwdMoved`):
+  `x=HO; export ${x}ME=../../.worktrees; rsync -a --delete src/ ~/fix-y` reads `~` as the real home folder, so the
+  result is `none`. This limit is also on main. It needs its own approval.
+- Known limit (review rounds 3 and 4, P4): pwsh forms that name the variable apart from `Env:` are not seen
+  (`New-Item -Path Env: -Name pwd -Value /x`, `Set-Item Microsoft.PowerShell.Core\Environment::pwd /x`,
+  `Set-Item Env:\\pwd`, `Env:pw?`). pwsh has no `~+`; such a removal keeps its kind.
+
+## Last checkpoint
+- 2026-12-16 (review round 5 fix): `pwdMoved` and the new rows, see phase 10. Last passing test commands:
+  `node test/removal-guard.test.mjs` (`removal-guard checks passed`) and `npm test` (`test:all: 196/196 passed in
+  105s`), both on the final code of the commit with this record. One `npm test` run before that gave 195/196 (see Not
+  verified); the next two runs had no red step. Open steps: commit, `git push origin fix/removal-guard-pwd-approval`,
+  `gh run watch` on the branch, main merge (first merge main again when it moved past 6c8fa3d0), `npm test` three times
+  on main, push main, `gh run watch` on main. No new review round (round 5 had no P0, P1 or P2).
+- 2026-12-16, after the fix commit d76a2094: local main had moved to c02cbb3e (chore/dsh-030-maintenance and
+  feat/tether-command-card merges; no change to index.js or test/removal-guard.test.mjs, `git diff --stat 6c8fa3d0 main`).
+  feat/approval-guard-rules is still not in main. Main merged into the branch again; the only conflict was this plan
+  (both sides added sections at the top): solved by hand, this section first, then main's sections; `git diff` against
+  main and against the branch head shows no removed line. Next: `npm test`, push, branch CI, then the main merge.
+- 2026-12-16 (finish phase): local main 6c8fa3d0 merged into the branch in 0887f32d; the only conflict was this plan
+  (solved by hand: all of main's text kept, this section added; `git diff main -- IMPLEMENTATION_PLAN.md` has no removed
+  line). index.js and test/removal-guard.test.mjs merged without a conflict. feat/approval-guard-rules was not in main
+  then (`git merge-base --is-ancestor` false), so it is not in this merge.
+- Last passing test command: `npm test` on 0887f32d plus the work-method section: `test:all: 196/196 passed in 71s`,
+  `removal-guard checks passed`.
+- Then review round 5 did not start at first (Auto review refused the subagent call); it ran after Furkan's approval
+  (token 2026-12-16-uclu-1), see phase 10.
+- 2026-12-11, last checkpoint of this branch: code, tests and review are done (phases 1-5). The main merge (now
+  phase 9) was the open step, because the main checkout had uncommitted changes of another work. That work committed
+  them in
+  d39cfac1 (10:16:46). After that, main got 1764df6b (1.41.4 version and release notes, 10:24:37, another work).
+  Before this commit, `git status --porcelain` in the main checkout was empty, and
+  `git merge-tree --write-tree main fix/removal-guard-pwd-approval` on main 1764df6b exited 0 (no conflict).
+- Approval for the merge (exact text, typed by Furkan in the Assistant chat on 2026-12-11): "Onaylıyorum (canlı değil):
+  Composer Plus'ta fix/removal-guard-pwd-approval dalında IMPLEMENTATION_PLAN.md'ye son kontrol noktası yazılsın (ana
+  klasörde başka işin açık değişiklikleri olduğu için main birleştirmesi açık adım) ve dalda commit edilsin; o açık
+  değişiklikler commit edilince dal main'e alınsın ve main'de testler çalışsın". Not live: no push.
+- Checkpoint commit b23f0306. Then review round 2 (phase 6) and its fixes. During round 2, main moved to 4a5d8b36
+  (10:32:18, goal-continue test seam, another work); `git merge-tree --write-tree main fix/removal-guard-pwd-approval`
+  on 4a5d8b36 exited 0. At 11:34 the main checkout had uncommitted changes of another work again (index.js,
+  package.json, test/project-memory.test.mjs, memory-candidates.py): the merge waits until that work commits them.
+- Round 2 fixes: commit c1100a05. Round 3 (phase 7) fixes: commit 7462f1d7. Round 4 (phase 8): no P0, P1 or P2; its
+  P3/P4 fixes and this record are in the last branch commit before the merge.
+- At 13:13 the main checkout was clean again (HEAD main 4a5d8b36, `git status --porcelain` empty), and
+  `git merge-tree --write-tree main fix/removal-guard-pwd-approval` exited 0.
+- Round 4 fixes and record: commit 228d0ba1. At 13:14, just before the merge, the main checkout had uncommitted
+  changes of another work again (` M index.js`, ` M package.json`, `?? memory-candidates.py`; file times 13:13:48 to
+  13:14:13; at 13:15 also ` M test/project-memory.test.mjs`). The merge did not start (task rule: stop when the main checkout is not clean; no stash, checkout or
+  reset). `git merge-tree --write-tree main fix/removal-guard-pwd-approval` on main 4a5d8b36 still exited 0.
+- Open steps: when that work commits its changes and `git status --porcelain` in the main checkout is empty, run
+  `git merge-tree --write-tree main fix/removal-guard-pwd-approval` again, then
+  `git merge --no-ff fix/removal-guard-pwd-approval` into local main and `npm test` three times on main. No new review
+  round is needed (round 4 had no P0, P1 or P2, and its P3/P4 fixes passed the tests), unless the branch code changes.
+  After the merge, no commit on this branch: the merge result goes into the report.
+- Open: `~/Library/Caches/cp-pwd-merge/review-r2` (made by the round 2 reviewer: an empty home and a test repo with
+  `.git` and `.worktrees` folders) is still there; the harness removal guard refused its removal, so it needs an
+  approval that names that folder.
+- Earlier: main = origin/main (local refs, no fetch) = 9416c4b7, 4 commits after 13853eb0;
+  `git diff 13853eb0 9416c4b7 -- index.js test/removal-guard.test.mjs` touches no removal guard code.
+- Last passing test command: `npm test` (node scripts/test.mjs): 194/194 passed after the round 4 fixes (71 s), and
+  `node test/removal-guard.test.mjs` passed. After the round 3 fixes: 194/194; three runs
+  of `node test/removal-guard.test.mjs` passed (one timing row used 730.8 ms of a 750 ms budget). After the round 2
+  fixes: 194/194 in two of three runs (`node test/removal-guard.test.mjs` passed in each). One run gave 193/194 with
+  `--- node test/goal-continue.test.mjs (exit 1)`; its first error line was not printed (see Not verified). Main fixed
+  that test in 4a5d8b36, which this branch does not have. Round 1: 194/194 three times, one run 192/194.
+
+## Not verified
+- The red step of the one 195/196 `npm test` run on the round 5 fix: only the last six output lines were read, so its
+  name is not known. The next run passed 196/196 and a third run showed no `(exit 1)` step.
+- Whether git reads the PWD environment variable for a removal: git's abspath.c uses $PWD only when it names the same
+  folder as getcwd (from memory of git's source, not checked here). The change does not depend on it.
+- The cause of the one 192/194 `npm test` run: its output was cut to the last lines, so the names of the two red tests
+  are not known. The next three full runs passed 194/194, and `node test/removal-guard.test.mjs` passed in each run.
+  Earlier, with an older form of the code change, two `node test/removal-guard.test.mjs` runs ended with exit 1 and
+  their FAIL line was not shown; 21 later runs passed. The timing check (relative budget) is the likely flaky part
+  (inference, not checked).
+- The review's answers on other PWD forms (declare, typeset, P"W"D=, bash -c, eval, sudo env) come from code reading
+  only; the guard in this harness refused an ad-hoc probe script, so only the repository test ran. Round 2 also used
+  code reading only (its one probe was refused); the round 2 fixes are proved by the new test rows.
+- The cause of the 193/194 run (goal-continue.test.mjs): the output filter did not show its error lines. A run of the
+  test alone was refused by the harness removal guard (the command text had a removal), so it did not run. That main
+  fixed this test in 4a5d8b36 ("busy() yük kapısını test dikişiyle kapat") suggests a flaky test that this branch does
+  not touch (inference).
+- PowerShell env names are case-insensitive on Windows only (reviewer's knowledge, docs not read).
+
 # dsh 0.3.0 maintenance (branch chore/dsh-030-maintenance, base local main f7e7bcb1, v1.41.4, 2026-12-14)
 
 ## 2026-12-16: finish the branch (Furkan's approval, token 2026-12-16-cp-dallar-1, not live)

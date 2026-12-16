@@ -457,8 +457,9 @@ for (const h of hooks) h?.off?.(); assert.equal(dialog.open, false); assert.equa
 // 5. Get suggestions (Furkan, 2026-11-27): the waiting line and the cards under the card area (also at the end, with no
 // decision); one click sends "Öneri: <title> — <text>" once, and a card that would send an approval or a decision never
 // shows and never sends (suggestionMessage; the Host has the same rule: test/assistant-suggest.test.mjs). Furkan,
-// 2026-12-03 ("pop-up içinde yer almasın"): the ask button is in the status panel under the Kararlar button
-// (test/assistant-todos-client.test.mjs), never in the dialog.
+// 2026-12-03 ("pop-up içinde yer almasın"): the Kararlar dialog has no ask button. 2026-12-15 (Furkan: "yeni öneri
+// getir 8 yazıyor göremiyorum ne gelmiş tıkladım tekrar başladı durduramıyorum da"): the suggestions window has its own
+// ask control ("Öneri getir", with cards "Yeni öneri getir") and, while a request runs, "Durdur" in its place.
 {
   const { suggestionMessage, suggestBlocked, SuggestionsDialog } = globalThis.__dc;
   assert.equal(suggestionMessage({ title: 'Ortak test verisi', text: 'Testler aynı veriyi kullansın.' }, t), 'Öneri: Ortak test verisi — Testler aynı veriyi kullansın.');
@@ -474,19 +475,32 @@ for (const h of hooks) h?.off?.(); assert.equal(dialog.open, false); assert.equa
   let sg = null; let sgAsk = null;
   const d5 = { ...dialog, open: true, addEventListener() {}, removeEventListener() {} };
   const dismissedSg = []; let dismissOk = true;
-  const draw = () => { hi = 0; pending = []; tree = SuggestionsDialog({ sessionId: 's-s', suggest: sg, sgAsk, decide, setDecide, picks, t, lang: 'tr', onClose: () => {}, onDismiss: (index) => { dismissedSg.push(index); if (!dismissOk) return false; sg = { ...sg, items: sg.items.filter((_, i) => i !== index) }; return true; } }); tree.p.ref.current = d5; for (const f of pending) f(); return tree; };
-  // No ask button and no "Öneri getir" text in the dialog, in any state.
-  const noAsk = (what) => {
-    assert.equal(btn('suggest'), undefined, `${what}: no Get suggestions button in the dialog`);
-    assert.doesNotMatch(text(tree), /öneri getir/i, `${what}: the dialog does not say "Öneri getir" or "Yeni öneri getir"`);
+  const asks = []; const stops = [];
+  const draw = () => { hi = 0; pending = []; tree = SuggestionsDialog({ sessionId: 's-s', suggest: sg, sgAsk, decide, setDecide, picks, t, lang: 'tr', onClose: () => {}, onAsk: () => asks.push(1), onStop: () => stops.push(1), onDismiss: (index) => { dismissedSg.push(index); if (!dismissOk) return false; sg = { ...sg, items: sg.items.filter((_, i) => i !== index) }; return true; } }); tree.p.ref.current = d5; for (const f of pending) f(); return tree; };
+  // Nothing runs: one ask control, no Durdur. A request runs: Durdur in its place, no ask control.
+  const canAsk = (what, label) => {
+    assert.equal(text(btn('suggest')), label, `${what}: the window's ask control`); assert.equal(btn('suggest-stop'), undefined, `${what}: no Durdur`);
+    const n = asks.length; clock += 1000; btn('suggest').p.onClick(); assert.equal(asks.length, n + 1, `${what}: it asks`);
   };
+  const canStop = (what, off) => {
+    assert.equal(btn('suggest'), undefined, `${what}: no ask control while it runs`); assert.equal(text(btn('suggest-stop')), 'Durdur', `${what}: Durdur`);
+    assert.equal(btn('suggest-stop').p['aria-disabled'], off, `${what}: Durdur ${off ? 'waits' : 'works'}`);
+    const n = stops.length; clock += 1000; btn('suggest-stop').p.onClick(); assert.equal(stops.length, n + (off ? 0 : 1), `${what}: ${off ? 'no second stop' : 'it stops'}`);
+  };
+  const noLate = (what) => assert.doesNotMatch(text(tree), /gelmedi/, `${what}: no "gelmedi"`);
   draw();
   assert.equal(find(tree, (n) => n.p?.['data-suggestion'] !== undefined).length, 0, 'nothing asked: no cards in the window');
-  noAsk('nothing asked'); assert.equal(find(tree, (n) => n.p?.['data-dc-suggest'] !== undefined).length, 0, 'nothing asked, no card: no suggestions part');
-  sgAsk = { state: 'waiting', asked: 1 }; draw(); noAsk('waiting');
+  canAsk('nothing asked', 'Öneri getir'); assert.equal(find(tree, (n) => n.p?.['data-dc-suggest'] !== undefined).length, 0, 'nothing asked, no card: no suggestions part');
+  sgAsk = { state: 'asking' }; draw(); canStop('asking', true);
+  sgAsk = { state: 'waiting', asked: 1 }; draw(); canStop('waiting', false); noLate('waiting');
   assert.match(text(find(tree, (n) => n.p?.['data-dc-suggest-state'] === 'loading')[0]), /Damon öneri hazırlıyor/, 'the loading line');
-  sgAsk = { state: 'late', asked: 1 }; draw(); noAsk('late'); assert.match(text(find(tree, (n) => n.p?.['data-dc-suggest-state'] === 'late')[0]), /gelmedi/);
-  sgAsk = { state: 'error', error: 'HTTP 502' }; draw(); noAsk('error'); assert.match(text(find(tree, (n) => n.p?.['data-dc-suggest-state'] === 'error')[0]), /Öneri istenemedi: HTTP 502/);
+  sgAsk = { state: 'stopping', asked: 1 }; draw(); canStop('stopping', true); noLate('stopping');
+  sgAsk = { state: 'waiting', asked: 1, stopError: 'HTTP 502' }; draw(); canStop('a failed stop', false);
+  assert.match(text(find(tree, (n) => n.p?.role === 'alert')[0]), /Durdur: HTTP 502/, 'a failed stop says why');
+  sgAsk = { state: 'stopped', asked: 1 }; draw(); canAsk('stopped', 'Öneri getir'); noLate('stopped');
+  assert.equal(text(find(tree, (n) => n.p?.['data-dc-suggest-state'] === 'stopped')[0]), 'Durduruldu', 'after a stop: "Durduruldu"');
+  sgAsk = { state: 'late', asked: 1 }; draw(); canAsk('late', 'Öneri getir'); assert.match(text(find(tree, (n) => n.p?.['data-dc-suggest-state'] === 'late')[0]), /gelmedi/);
+  sgAsk = { state: 'error', error: 'HTTP 502' }; draw(); canAsk('error', 'Öneri getir'); assert.match(text(find(tree, (n) => n.p?.['data-dc-suggest-state'] === 'error')[0]), /Öneri istenemedi: HTTP 502/);
   sgAsk = { state: 'done', asked: 1 };
   sg = { at: NOW, items: [
     { project: 'Promes', title: 'E2E testlerini CI\'a al', text: 'Testler her push\'ta koşsun.', why: 'Elle koşmak unutuluyor.', source: 'Hafıza: promes.md' },
@@ -495,7 +509,10 @@ for (const h of hooks) h?.off?.(); assert.equal(dialog.open, false); assert.equa
   draw();
   const cards5 = () => find(tree, (n) => n.t === 'button' && n.p['data-suggestion'] !== undefined);
   assert.equal(cards5().length, 2, 'the approval card never shows');
-  noAsk('with cards');
+  canAsk('with cards', 'Yeni öneri getir');
+  sgAsk = { state: 'stopped', asked: 1 }; draw(); assert.equal(cards5().length, 2, 'after a stop: the last cards stay'); canAsk('stopped with cards', 'Yeni öneri getir');
+  sgAsk = { state: 'waiting', asked: 2 }; draw(); assert.equal(cards5().length, 2, 'the last cards stay while a new request runs'); canStop('running with cards', false);
+  sgAsk = { state: 'done', asked: 1 }; draw();
   assert.match(text(cards5()[0]), /Promes[\s\S]*E2E testlerini CI'a al[\s\S]*Testler her push'ta koşsun\.[\s\S]*Neden: Elle koşmak unutuluyor\.[\s\S]*Kaynak: Hafıza: promes\.md/);
   assert.equal(find(cards5()[0], (n) => n.p?.['data-unverified'] !== undefined).length, 0);
   assert.match(text(find(cards5()[1], (n) => n.p?.['data-unverified'] !== undefined)[0]), /doğrulanmadı/, 'the not verified tag');
