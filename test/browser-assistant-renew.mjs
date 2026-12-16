@@ -128,8 +128,9 @@ const renewRow = async (p, root) => {
 };
 /** The texts of the row (and its children) that are cut. */
 const rowCut = (row) => row.evaluate((el) => [el, ...el.querySelectorAll('*')].filter((k) => k.getBoundingClientRect().width > 0 && k.scrollWidth > k.clientWidth + 1).map((k) => k.textContent.trim()));
-// The dialog's opening animation ends first: in it the dialog is still transparent and its boxes are scaled.
-const settle = (p) => p.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {}))));
+// The dialog's opening animation ends first: in it the dialog is still transparent and its boxes are scaled. Only time-based
+// animations: dsh 0.3.0's dockkit tab strip has scroll-driven animations (scroll timeline) that never finish.
+const settle = (p) => p.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.timeline === document.timeline && a.effect?.getComputedTiming().iterations !== Infinity).map((a) => a.finished.catch(() => {}))));
 
 if (SHOTS) await mkdir(SHOTS, { recursive: true });
 const browser = await chromium.launch({ headless: true, chromiumSandbox: process.env.CP_CHROMIUM_SANDBOX !== '0' /* CI runners cannot sandbox Chromium */ });

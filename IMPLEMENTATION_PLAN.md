@@ -48,11 +48,11 @@ D. Cards
 E. Texts, docs, Tether, tests
 - [x] E1 en/zh in client.js and 11 locales, `npm run build:locales` (`build-locales --check` exit 0; dead key `status.dismiss` removed in 3607e72c).
 - [x] E2 docs/features.json `how` (13 languages) for assistantTodos, assistantReplyCards, memoryPerChat, advisor, assistantNotify; `npm run build:readme`; README limits by hand (13 files). Not verified: memorySuggest text (unchanged, still true by reading).
-- [ ] E3 Screenshots: SHOT=1 only for the changed features; `git status --short assets/features` lists only those.
+- [x] E3 Screenshots: SHOT=1 only for assistantTodos (18 kB) and memoryPerChat (7 kB); `git status --short assets/features` listed only those two. AFTER shots: `~/Library/Caches/feat-damon-panel-top-bar-shots/after/` (the 10 BEFORE names, plus `chat-header-menu-1360.png` and `damon-panel-menu-1360.png`). Known: in the English 300 px picture the header time is cut ("List 08:…") and "Notes 2" is 10 px out of the scrolled tab row (accepted by the plan); `onay-karti-dark-blok-yok.png` shows the summary dialog, not the panel (BEFORE too).
 - [x] E4 tether/FEATURES.md: "telefonda değişiklik gerekmiyor" with the reason in the related rows.
 - [x] E5 Old comments updated to the tab and header UI (f699d60d, comment-only diff, `node --check` exit 0).
 - [x] E6 Tests updated without weakening; new unit tests: paren tag, first tab, no notify item in the Damon chat, Bitti unread dot, menu keyboard, stale Sorun pick (red without the 3607e72c fix), `aria-controls` only while open.
-- [ ] E7 `npm test` 197/197 on f699d60d. Browser results: see "Finish checkpoint 2026-12-16 20:2x".
+- [x] E7 `npm test` 197/197 on f699d60d. Browser results: see "Finish checkpoint 2026-12-16 20:2x"; assistant-renew PASS on 0.3.0-rc.2, 0.2.0-rc.2, 0.2.1-rc.2 after the `settle` fix; card-stack PASS on all three (one flaky first run each on 0.2.0 and 0.2.1).
 - [x] E8 Review round 1 (cp-review-1, default model, at 9ae0db97): P0 0, P1 0, P2 0. P3/P4 fixed in 3607e72c and f699d60d; no new round (Damon's review rule).
 
 ## Depth answers
