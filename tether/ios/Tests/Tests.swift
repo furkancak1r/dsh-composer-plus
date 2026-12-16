@@ -1058,6 +1058,21 @@ final class CoreTests: XCTestCase {
         let named = Client.pushBody(on: true, token: "ab", sandbox: true, damonOnly: false, mac: "ev", hours: false, from: 0, to: 0, tz: "UTC")
         XCTAssertEqual(named["damonOnly"] as? Bool, false); XCTAssertEqual(named["mac"] as? String, "ev")
         XCTAssertEqual(on["damonOnly"] as? Bool, true, "on by default"); XCTAssertNil(on["mac"], "no name of yours: the Mac's own name")
+        // Reminders (on by default) goes to the Mac (2026-12-15).
+        XCTAssertEqual(on["reminders"] as? Bool, true, "Reminders: on by default")
+        XCTAssertEqual(Client.pushBody(on: true, token: "ab", sandbox: true, reminders: false, hours: false, from: 0, to: 0, tz: "UTC")["reminders"] as? Bool, false)
+    }
+
+    /// Reminders: on by default for each Mac, kept per Mac.
+    @MainActor func testNotifyReminders() async {
+        let c = Client(), undo = twoMacs(c)
+        defer { undo() }
+        XCTAssertTrue(c.notifyReminders, "on by default")
+        c.notifyReminders = false
+        c.switchMac("b2")
+        XCTAssertTrue(c.notifyReminders, "B: on by default")
+        c.switchMac("a1")
+        XCTAssertFalse(c.notifyReminders, "A keeps its own value")
     }
 
     /// Notifications only from Damon: on by default for each Mac, kept per Mac; it lets through Damon's chat and its
@@ -3248,6 +3263,21 @@ final class PushTextTests: XCTestCase {
         // A long line is cut first (the gateway's PUSH_LINE), so it costs no time (review 2026-11-24).
         let start = Date(), long = pushText(String(repeating: "[", count: 100_000), approval: approval)
         XCTAssertLessThan(Date().timeIntervalSince(start), 1); XCTAssertEqual(long.unicodeScalars.count, 2000)
+    }
+    /// A reminder delivery: the Mac's reminderDelivery on the shared table (test/fixtures/reminder-deliveries.json), and
+    /// only a scheduled prompt of the newest turn makes Damon's alert a reminder (the Mac's reminderRun).
+    func testReminderMatchesTheMac() throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../test/fixtures/reminder-deliveries.json")
+        let table = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? J)
+        let cases = try XCTUnwrap(table["cases"] as? [J])
+        XCTAssertGreaterThanOrEqual(cases.count, 10)
+        for c in cases { XCTAssertEqual(reminderDelivery(c["text"] as? String ?? ""), c["reminder"] as? Bool, c["text"] as? String ?? "") }
+        let yes = try XCTUnwrap(cases.first { $0["reminder"] as? Bool == true }?["text"] as? String)
+        let msg = { (kind: String, text: String) -> J in ["type": "user/message", "data": ["source": ["kind": kind], "content": [["type": "text", "text": text]]]] }
+        let start: J = ["type": "turn/start"], end: J = ["type": "turn/end"]
+        XCTAssertTrue(reminderTurn([start, msg("schedule", yes)]), "the turn's scheduled prompt is a reminder")
+        XCTAssertFalse(reminderTurn([start, msg("user", yes)]), "a typed text is not a delivery")
+        XCTAssertFalse(reminderTurn([start, msg("schedule", yes), end, start, msg("schedule", "[SCHEDULE REMINDER]\nreminder_prompt_json: \"Sabah özeti\"")]), "only the newest turn")
     }
     func testDamonWordsMatchTheMac() throws {
         let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../test/fixtures/quiet-replies.json")

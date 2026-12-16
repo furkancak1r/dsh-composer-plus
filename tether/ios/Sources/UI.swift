@@ -2,11 +2,18 @@
 import SwiftUI
 import PhotosUI
 import AVFoundation
+import UserNotifications
 
 /// iOS gives the APNs device token only to an app delegate: it goes to the Client, which sends it to the Mac.
 final class AppDelegate: NSObject, UIApplicationDelegate {
     var onToken: ((String) -> Void)?
     var onTokenError: ((String) -> Void)?
+    /// The reminder alert's category (the gateway's `category: reminder`, Tether's own reminder alert): its title
+    /// (Reminder) shows also on a Lock Screen that hides previews.
+    func application(_ app: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        UNUserNotificationCenter.current().setNotificationCategories([UNNotificationCategory(identifier: "reminder", actions: [], intentIdentifiers: [], options: [.hiddenPreviewsShowTitle])])
+        return true
+    }
     func application(_ app: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken token: Data) {
         onToken?(token.map { String(format: "%02x", $0) }.joined())
     }
@@ -653,7 +660,10 @@ struct ConversationView: View {
     /// Improve prompt: the running ask (a second tap cancels it) and the last applied improvement (for Undo).
     @State private var improving: (id: UUID, task: Task<Void, Never>)?
     @State private var improved: (before: String, after: String)?
-    @FocusState private var focused: Bool
+    /// The focus names the field (`field`), so `put` gives it to the new field in the same update. A Bool focus that `put`
+    /// set while the old field still had it changed nothing, and the old field's removal then closed the keyboard.
+    @FocusState private var focusedField: Int?
+    private var focused: Bool { focusedField != nil }
     /// Each text that the app writes into the message field makes a new field (`.id`, see `put`).
     @State private var field = 0
     /// With more than one Mac, the chat says which Mac it runs on.
@@ -814,7 +824,7 @@ struct ConversationView: View {
                     }.padding(.horizontal, 16).padding(.vertical, 12)
                 }
                 // tapping the transcript closes the keyboard; simultaneous so links/selection keep working
-                .simultaneousGesture(TapGesture().onEnded { focused = false })
+                .simultaneousGesture(TapGesture().onEnded { focusedField = nil })
                 // Main menu by a right swipe from the left edge (the Damon chat's button is gone, Furkan 2026-12-07).
                 .simultaneousGesture(menuSwipeGesture)
                 .accessibilityAction(named: Text("Main menu")) { if damon { c.path = [] } }
@@ -1456,7 +1466,7 @@ struct ConversationView: View {
             }
             // while a turn runs, sending queues the next turn like desktop's default busy-Enter; the queue dock's "Send now" steers
             // While the Mac makes the branch, the field takes no text (the sent message is on its way).
-            TextField(c.branching ? "Creating branch…" : c.newBranch ? "First message on a new branch…" : c.running ? "Queue a message…" : damon ? "Ask Damon" : "Ask DeepSeek", text: $text, axis: .vertical).lineLimit(1...6).focused($focused).padding(.horizontal, 4).padding(.vertical, 8).disabled(c.branching)
+            TextField(c.branching ? "Creating branch…" : c.newBranch ? "First message on a new branch…" : c.running ? "Queue a message…" : damon ? "Ask Damon" : "Ask DeepSeek", text: $text, axis: .vertical).lineLimit(1...6).focused($focusedField, equals: field).padding(.horizontal, 4).padding(.vertical, 8).disabled(c.branching)
                 // A new field after each text that the app writes (`put`): the field shows that text, not the old one.
                 .id(field)
             HStack(spacing: 10) {
@@ -1627,7 +1637,7 @@ struct ConversationView: View {
     private func put(_ t: String, focus: Bool = false) {
         let keep = focused || focus
         text = t; field += 1
-        if keep { DispatchQueue.main.async { focused = true } }
+        if keep { focusedField = field }
     }
 
     func send() {
@@ -3152,6 +3162,8 @@ struct SettingsView: View {
                     if c.notifyOn {
                         // Shown while this Mac has a Damon chat (the gateway's Damon filter needs it).
                         if c.botId != nil { Toggle("Notifications only from Damon", isOn: $c.notifyDamonOnly) }
+                        // Reminders come from Damon's chat only.
+                        if c.botId != nil { Toggle("Reminders", isOn: $c.notifyReminders) }
                         Toggle("Only between these hours", isOn: $c.notifyHours)
                         if c.notifyHours {
                             DatePicker("From", selection: hours(\.notifyFrom), displayedComponents: .hourAndMinute)
@@ -3173,6 +3185,9 @@ struct SettingsView: View {
                         }
                         if c.notifyOn, c.botId != nil, c.notifyDamonOnly {
                             Text("Only Damon's replies, approvals, questions and errors come. Damon tells you when your other chats and tasks end, so each event gives one notification.")
+                        }
+                        if c.notifyOn, c.botId != nil {
+                            Text("Reminders that you ask Damon for come with the title Reminder, their own sound and their own group. When this is off, they come as usual notifications.")
                         }
                         if c.notifyOn, c.notifyHours {
                             Text("Outside these hours, Tether sends no notifications. When To is before From, the hours go past midnight (for example 22:00 to 07:00). The same time for both means all day.")

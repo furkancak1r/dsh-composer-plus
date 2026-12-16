@@ -1,5 +1,13 @@
 # Tether command card (branch feat/tether-command-card, base local main 3fb2946d, 2026-12-16)
 
+Finish phase (Furkan's approval, exact text, typed in the Assistant chat on 2026-12-16, onay-jetonu 2026-12-16-cp-dallar-1, not live): "Onaylıyorum (canlı değil): Composer Plus'ta 7 yarım dal (Girdi geçmişi bakımı, README, Damon paneli üst çubuk, Tether komut kartı, proje sabitleme, PWD onay koruması, Öneriler penceresi) kendi sohbetlerinde bitirilsin: main dala alınsın, çakışmalar elle çözülsün (plan, client.js, features.json ve README dil metinleri), testler, ayrı review, ekranı değişenlerde main'den önce ekran görüntüsü bana gösterilsin; sonra dal push, CI, main'e alınsın ve push edilsin". Damon's order: merge main, finish the open steps, tests, a separate review-guard, before (main) and after simulator screenshots, commit the plan, report and stop. Branch push, CI, the main merge and the main push only after Damon relays Furkan's go. No live copy, release, npm publish, DSH restart, branch or worktree removal, no iPhone install. Never touch the untracked `.sakana/` in the main checkout.
+
+## Finish phase: frame (2026-12-16)
+- Expert extra: the branch still fits current main (main 6c8fa3d0 brought the Tether reminder change into the same Swift files and the string table); no dead code; `docs/features.json` and the README texts match in all 13 languages (this branch changes neither; `npm test` runs the `build:readme --check`).
+- Raw sources: `git diff main...HEAD`, the conflict hunks of the merge.
+- Tools: git, the edit tool, `npm test`, the repo's iOS suite (`xcodebuild test`, scheme DSHMobile, iPhone 17 Pro simulator), a review-guard subagent.
+- Outside proof: test results, branch and main CI jobs, a separate review, simulator screenshots before (main) and after in `~/Library/Caches/feat-tether-command-card-shots`.
+
 Furkan's approval (exact text, Assistant chat 2026-12-16, token 2026-12-16-hiz-1) covers this branch: tests, separate review, local commit only; no merge, no push, no deploy. Scope: `tether/ios` and `tether/FEATURES.md` only. Do not touch `.sakana/`.
 
 ## Objective and acceptance (Furkan's example image, 2026-12-16)
@@ -34,6 +42,231 @@ Furkan's approval (exact text, Assistant chat 2026-12-16, token 2026-12-16-hiz-1
 - 2026-12-16 (later): card implemented; `npm test` 195/195 (one earlier run 193/195, `unread.test.mjs` flaky, green alone and on rerun); full iOS suite passed; new `testCommandCardData` passed. Review round 1 (review-guard-2 subagent; the first subagent died on a provider 401): P1 1, P2 3, P3 3. Fixed: P1 (expand/collapse button stays via `foldable`), P2 test renders (startsOpen + window render + transcript), P3 empty card guard, P3 44pt buttons. P3 truncated-args fallback documented in code; P2 scheme env change is unstaged and waits for Furkan's approval to remove (Auto review refused the removal twice). Screenshot test still cannot read SHOT_DIR in this harness (TEST_RUNNER_SHOT_DIR and the scheme env var did not reach the test process); the render path now mirrors the working summary-cards test. Open: rerun full suites after the fixes, commit (explicit list, without the scheme file), try the screenshots again; if SHOT_DIR still does not arrive, report that honestly.
 
 ---
+
+# Flaky browser test "New Damon chat" (branch fix/flaky-damon-chat-renew-test, base main 1a347ef8, 2026-12-16)
+
+Task (Damon, Furkan's approval, exact text, typed in the Assistant chat on 2026-12-16, token 2026-12-16-surdur-2): "Onaylıyorum (canlı değil): ... Composer Plus'ta ara sıra kırmızı Yeni Damon sohbeti testi yeni dalda düzeltilsin; üçü testler, ayrı review, yalnız yerel commit; ...". Scope: tests, a separate review, local commit only. No live copy, no release, no DSH restart. No Tether change.
+
+Merge phase (Furkan's approval, exact text, typed in the Assistant chat on 2026-12-16, token 2026-12-16-cp-main-2): "Onaylıyorum (canlı değil): Composer Plus'ta Yeni Damon sohbeti testi düzeltmesi ve onay kuralı düzeltmesi dallarına yerel main elle birleştirilsin, testler, ayrı review, dal push'u ve CI sonrası main'e alınıp push edilsin". Damon: no product change (500 to 409); Furkan stops new Composer Plus development after this merge. No live copy, DSH restart, release or npm publish; the branch and its worktree stay.
+
+## Objective
+`test/browser-assistant-renew.mjs` (CI smoke set) passes every time. Fix the cause (wait for the real state), not a longer sleep or a retry.
+
+## Evidence (verified)
+- `git log -1 main`: 1a347ef8 (1.44.0).
+- CI run 49746211679 (1a347ef8), attempt 1: job `browser` failed; attempt 2 passed. Run 49733534304 (329ed00e), attempt 1: same failure; attempt 2 passed.
+- Failure at `test/browser-assistant-renew.mjs:239`: expected `409 {error: 'Damon is working. Try again when its turn and its subagents end.'}`, got `500 {error: "cannot archive session 'session-…': the session is active (turn). This chat stays the Damon chat."}`. Step 3 (409 while the subagent runs) had passed; the failure is in step 4, the first click after `gate.open = true`.
+
+## Cause
+- `index.js` `installAssistantRenew`: `busy(old)` reads dsh's agents list (Damon chat or its subagent `running`) at the start of `renew` and again after the handoff note. Then it makes the new chat, moves the stores and calls `registry.archiveSession(old)` without `stopActivity`.
+- dsh `archiveSession` (dsh-workspace) asks `workspace/session-activity`; dsh-agent answers `turn` when the chat's agent runs, and dsh throws `WorkspaceActiveSessionError`. The renew catch block puts back each step and answers 500.
+- dsh-subagent `notifySettlement` sends the parent "Background subagent <id> finished …" with `sendWaking` after the child stops: a new turn of the Damon chat a short time after the subagent ends.
+- The test opened the gate and clicked at once. On the slow CI runner the click saw an idle Damon (both busy checks pass), then the notice turn started before `archiveSession`: 500.
+
+## Fix (test only)
+- The fake model sets `gate.settled` when a request has the user message `Background subagent <name> finished`. After `gate.open = true` the test waits for `gate.settled` (60 s), then clicks. While the notice turn runs, the Host answers 409 and the existing loop tries again each second.
+- No product change: the product answer stays as it is (see "Product risk").
+
+## Invariants
+- Headless only, `chromiumSandbox` as before (`CP_CHROMIUM_SANDBOX=0` only in CI). Throwaway DSH_HOME and HOME. No Tether change.
+
+## Acceptance
+- Before: 20 runs of the unchanged test; after: 20 runs; `npm test`; one review-guard round (diff under 100 lines, 2 files).
+
+## Checks (2026-12-16, dsh 0.2.1-rc.2 = CI version, macOS)
+- Command: `PLAYWRIGHT=~/Desktop/FurkanPRS/Kodlar/Projeler/test/Mergen/node_modules/playwright node test/browser-assistant-renew.mjs ~/Documents/testdeepseekharness/work/dsh-0.2.1-rc.2/node_modules/@deepseek-ai/dsh/lib/bin.js`, 20 times in a loop, output read in the terminal.
+- Before the fix: 20/20 PASS (the race does not show on this Mac). A slow-CPU run (`taskpolicy -b`) was refused by the guard and not tried another way.
+- After the fix: 20/20 PASS. `npm test`: 195/195.
+
+## Product risk (reported, not changed: it changes what Furkan sees in the Damon chat)
+- A real user can get this 500: a click on Start new chat just after a subagent ends (or while a turn starts from another window, Tether, a scheduled task, or while a background job of the Damon chat runs: `busy()` does not check jobs, dsh-jobs answers `job`). The answer is 500 with dsh's English text "cannot archive session …: the session is active (turn|job). This chat stays the Damon chat." instead of 409 "Damon is working…".
+- Harm: the undo puts back each step (verified by code: the `undo` list and the catch block of `renew`), and dsh writes nothing when it refuses. So: a wrong status, an English text in every UI language, one handoff-note model call for nothing. The user can click again.
+- Possible fix (needs Furkan's decision): in the renew catch block, map `error?.name === 'WorkspaceActiveSessionError'` to 409 with RENEW_BUSY.
+
+## Same pattern in other browser tests (reported, not changed; all MANUAL, none in the CI smoke set)
+- `browser-assistant-subagent-models.mjs:193-198`: delete-chat right after the child ends; the notice turn can give 409 "the chat did not stop". Medium.
+- `browser-assistant-todos.mjs:433-473`: `calls.length` count after a fixed 1.5 s pause; the notice turn adds a model call. Medium-low.
+- `browser-assistant-todos.mjs:354-367`: "0 panel changes" check after `gate.open` without a wait for the notice turn. Low-medium.
+- `browser-assistant-subagent-models.mjs:184-189`: fixed `pause(2000)`, then a positive check. Low-medium.
+- `browser-assistant-welcome.mjs:253`: `pause(3000)` before a negative check. Low.
+- `browser-suggestions.mjs` (smoke): no real race (it waits for real state); line 183 low.
+
+## Review round 1 (review-guard-1, separate subagent, default model, on the uncommitted diff): P0 0, P1 0, P2 0, P3 1, P4 3
+- Wait removes the race (verified by code): dsh sets the Damon agent `running` before it sends the notice request, and nothing else wakes the old chat in this test.
+- Regex: misses a failed or stopped child and a 0.2.2+ quiet notice; the fake child does neither. A miss fails after 60 s with a clear message.
+- P3 (`registry.archiveSession(old)` in `renew`, product 500): reported above, not changed (product change; Damon's merge-phase task says no product change).
+- P4 (to-do list undo writes the snapshot back): product, narrow window, inference; reported, not changed.
+- P4 (test comment wording): fixed.
+- P4 (validation): the fixed test also ran on 0.2.0-rc.2: PASS. CI after a push: not verified (no push in this task).
+- One round only: diff under 100 lines, 2 files, no migration, permission, security, SAP write or deploy.
+
+## Last checkpoint
+- After the review fixes: `node test/browser-assistant-renew.mjs` PASS on 0.2.0-rc.2 and 0.2.1-rc.2; `npm test` 195/195; `git diff --check` clean. Last passing commands: `npm test` and the command in "Checks".
+- Committed on the branch: 260ac910.
+
+## Merge phase (2026-12-16)
+- b9d88dc6: local main 28076a58 merged into the branch. Only conflict: this plan (both sections kept, this section first). Main's other changes came in unchanged.
+- Tests after the merge: `node test/browser-assistant-renew.mjs` (dsh 0.2.1-rc.2) 5/5 PASS. `npm test` 196/196 in 7 of 9 runs; 2 runs failed in `test/unread.test.mjs` ("the list survives a restart": `['b','d']` instead of `['b']`). That test and index.js are the same as on main.
+- Review round 2 (review-guard-2, separate subagent, default model, on `git diff main...HEAD` and the merge commit): P0 0, P1 0, P2 0, P3 1, P4 3. The merge lost nothing from either side.
+  - P3 (unread flake, also on main): the store saves each change in order with the data of that moment. The test queued the saves `["b"]`, `["b","d"]` and `["b"]`, and its wait for `["b"]` could end at the first save; the restart then read `["b","d"]`. Fixed in `test/unread.test.mjs` (test only): a last change `add: ['e']` makes a list that no earlier save had, and the test waits for `["b","e"]`. Check: 40 runs, 4 at a time: 40/40 PASS. A comparison run of main's copy of the test was refused by the guard (the command also removed the copy) and not tried another way.
+  - P4 (plan line numbers of index.js are old after the merge): replaced with names. P4 (diff "1 file"): now "2 files". P4 (no merge checkpoint and no merge approval in the plan): this section and the approval above.
+- After the round 2 fixes: `npm test` 196/196 in 3 of 3 runs; `git diff --check` clean. Committed: 17f58ad5.
+- Branch push of 17f58ad5, CI run 49780442770: job `browser` passed (includes `browser-assistant-renew.mjs`); job `test` failed in `test/goal-continue.test.mjs` at the assertion "third resume with the same seq", actual 2, expected 3 (`npm test` 195/196). The test and index.js are the same as on main. Not merged.
+- Cause (mechanism verified by code): `installGoalContinue` keeps the chat in `inFlight` until the save of a resume ends, and it skips each idle edge of that chat until then. The test waited only until the resume landed (plus 10 `setImmediate`), not for the save. Inference (no local red run): on the slow CI disk the next idle edge came while the save ran, so no resume.
+- Fix (test only): after a resume lands, `idle()` also waits (at most 2 s) until the store file has the new round count. Checks: the unchanged test 64/64 PASS locally (8 at a time: the race does not show on this Mac); the fixed test 64/64 PASS (8 at a time); `npm test` 196/196 in 3 of 3 runs; `git diff --check` clean.
+- Committed: 10bb5804.
+- Review round 3 (review-guard-3, separate subagent, default model, on `git diff main...HEAD`, 4 files): P0 0, P1 0, P2 0, P3 0, P4 5. Both test fixes remove their race and weaken no check (verified by code; the goal-continue event-loop order is an inference from Node semantics). P4 fixed: `idle()` asserts "the resume is saved" after its wait, so a slow save fails with a clear message; four wording fixes in this section (commit state, assertion name instead of a line number, the merge sentence, the CI timing marked as an inference).
+- After the round 3 fixes: `npm test` 196/196; `node test/goal-continue.test.mjs` 16/16 PASS (8 at a time). Last passing commands: `npm test` and that loop.
+- Next (this is the last commit on the branch): branch push, branch CI (`gh run watch`), check that main did not move, `git merge --no-ff` into main, main push, main CI (read only). No commit on the branch after the merge into main.
+
+# Tether: the keyboard stays open after the app writes the message field (branch fix/flaky-put-keyboard-test, base 4abc1cb0, local main merged in 859f6c1f and 9c528700, 2026-12-16)
+
+Task (Damon, Furkan's approval 2026-12-16, not live): find why `CoreTests.testPutShowsNewText` ("the keyboard stays open") fails sometimes and make it pass every time without a weaker check. Decide first: a product race or only a test timing problem. Tests, a separate review, a local commit on this branch. No merge, no push.
+
+## Objective
+`put` (ConversationView, `tether/ios/Sources/UI.swift`) gives the focus to the new message field in a way that does not depend on the order of SwiftUI's update and the main queue. The XCTest stays as strict as before.
+
+## Evidence (verified)
+- Real failure, pre-fix run at 10:12:36: `Tests.swift:468: XCTAssertTrue failed - the keyboard stays open`. The simulator log of that run (DSHMobile pid 71786): the keyboard comes up for the field at 10:12:37.25, then at 10:12:37.925 `Reloading input views for key-window scene responder: <(null)>`, the keyboard hides and the text input session ends. No other app launch or install on the simulator in that window.
+- Forced orders (temporary test copy with a small view that has the same `.focused` + `.id(field)` + `put`, removed before the commit; 2 runs x 5 each):
+  - `focused = true` (Bool) set in `put` itself, while the old field still has the focus: the new field never gets the focus (10/10 no focus).
+  - The current code (`DispatchQueue.main.async { focused = true }`): the block saw `focused == false` each time (the cause is an inference: see the next item), so `true` was a change and the new field got the focus (10/10).
+  - `@FocusState Int?` with `.focused($f, equals: field)` and `f = field` in `put`, at once or async: the new field gets the focus (10/10 each).
+- Inference (see "Not verified"): the current code works only when SwiftUI removes the old field (and clears the Bool) before the main-queue block runs. When the block runs first, `focused = true` changes nothing and the removal then closes the keyboard: the same result as the forced Bool order.
+- Timeline copy (8 + 10 runs, also with 12 busy threads): in the normal order the new field gets the focus 60-100 ms after `draftPushed`.
+- Other Tether UI tests (line numbers at base 4abc1cb0; main's merge moved the later ones down by 87 lines): Tests.swift lines 1097/1108 (notify settings screenshot, skipped without SHOT_DIR) and 1927, 1973, 2013, 2977 wait a fixed 1-2 s after `makeKeyAndVisible` only before a screenshot (SHOT_DIR) and check no focus or keyboard state. Main's new `testFollowingChatStaysResponsive` waits 1.5 s and checks the scroll and a responsive main thread, not the focus. No other test waits for a focus. No change.
+
+## Decision
+Product race, fixed in the product: the focus names the field (`@FocusState private var focusedField: Int?`, `.focused($focusedField, equals: field)`, `put` sets `focusedField = field` in the same update). `focused` stays as a read-only `Bool` (`focusedField != nil`) for `put` and the completion task; the transcript tap sets `nil`. The XCTest is unchanged: it already polls the real state (`isFirstResponder`).
+
+## Invariants
+- The XCTest keeps its checks (new field, new text, first responder). `.id(field)` stays. Only ConversationView's composer focus changes.
+- The root regex test (`test/tether-assistant-tab.test.mjs`) keeps pinning `put`, `.id(field)` and the two `text` writes; its `put` pattern changes with the code, and two patterns are added (the `Int?` focus state, `.focused($focusedField, equals: field)`).
+
+## Allowed paths
+`tether/ios/Sources/UI.swift`, `test/tether-assistant-tab.test.mjs` (outside `tether/ios`: it pins the old `put` body, so it must change with it), `IMPLEMENTATION_PLAN.md`. `tether/FEATURES.md`: no change (the documented behavior, the keyboard stays open, does not change).
+
+## Checks
+- Single test: in `tether/ios`, `xcodebuild -project DSHMobile.xcodeproj -scheme DSHMobile -destination 'platform=iOS Simulator,id=A5766181-4A27-457E-81C2-DFDE4A0F018F' -only-testing:DSHMobileTests/CoreTests/testPutShowsNewText test-without-building CODE_SIGNING_ALLOWED=NO` (after one `build-for-testing`).
+- Full iOS suite: the same destination with `test`. Root: `npm test`, `git diff --check`.
+
+## Results
+- Before the fix (base code): first 10 runs 8/10 pass. The 2 red runs (rc 65) had no assertion text: "Restarting after unexpected exit, crash, or test timeout". For one of them the simulator log shows `termination reported by launchd (10, 4227595259, 9)` for the test app and a launch request 20 ms before it (10:06:24). In all 40 pre-fix runs: 36 pass, 1 real assertion failure (above), 3 runs that ended with "Restarting after unexpected exit". Another chat ran `xcodebuild` on the same simulator at 10:53-11:00 (seen in `ps`), so the diagnostic runs waited for it.
+- After the fix: 10/10, then 30/30 more (40/40).
+- Full iOS suite: 141 tests, 2 skipped, 0 failures (TEST SUCCEEDED).
+- `npm test`: first run 193/194 (one file red, not shown because the output was cut); the next 3 runs 194/194. After the review's P4 fixes: one run 193/194 (`test/removal-guard.test.mjs` exit 1; that file alone passed 3/3), then 194/194 (11:59). `git diff --check` clean.
+- After the merge 859f6c1f (local main 1a347ef8 into the branch; one conflict at the top of this file, both new sections kept by hand; UI.swift merged without a conflict): `npm test` 195/195. Full iOS suite on the idle simulator iPhone 17 Pro Max iOS 26.5 (`787CAECE-7075-4681-B0CE-7FBE5A5DFD49`): first run (12:22) TEST FAILED, 139 passed, 2 skipped, 1 failed: main's `AgentboxIdeasTests/testFollowingChatStaysResponsive` crashed with SIGTRAP; the crash report shows its own watchdog `fatalError` at Tests.swift:1981 ("the main thread hung for 5 s"). The next 2 full runs: 142 tests, 2 skipped, 0 failures (TEST SUCCEEDED). That test alone with `-test-iterations 5`: 5/5 pass (9.3-10.4 s each). `testPutShowsNewText` passed in all 3 full runs.
+- Branch push of 9ace6928: GitHub Actions run 49766247639 (`test` workflow) success, jobs `test` and `browser` success.
+- Main moved to f364affa (Tether reminder notifications) before the merge into main, so local main f364affa was merged into the branch again (9c528700): one conflict at the top of this file, both new sections kept by hand; UI.swift merged without a conflict (main added the reminder category and the Reminders toggle, not the focus code). The +/- lines of each side are the same as before the merge (checked with `git diff`). The diff against main is the same reviewed 3-file diff, so no new review round. After this merge: `npm test` 196/196; full iOS suite on `787CAECE-…`: 144 tests, 2 skipped, 0 failures (TEST SUCCEEDED), `testPutShowsNewText` passed.
+
+## Review
+- review-guard (separate subagent `review-guard-put`, default model: the Sonnet route was not available; it ran without the `damon-reviewer` preset, because Damon's message that asked for that preset came after the round was complete): no P1/P2/P3; 2 P4 (a run rate in a test comment, an inference under "Evidence (verified)"), both fixed. After the fixes: `node test/tether-assistant-tab.test.mjs` and `npm test` 194/194 pass, `git diff --check` clean.
+- review-guard on the final diff `git diff main...HEAD` after the merge (separate subagent `review-guard-merge`, default model; the subagent tool has no preset parameter, so it ran without `damon-reviewer`): P0 0, P1 0, P2 0, P3 0, P4 2 (this section did not record the merge, and a cause under "Evidence (verified)" was an inference), both fixed here. It also checked that the merge kept every change of both sides (the +/- lines of `git diff 1a347ef8 HEAD` equal those of `git diff 4abc1cb0 62834187`, and those of `git diff 62834187 HEAD` equal those of `git diff 4abc1cb0 1a347ef8`). Diff: 3 files, about 70 lines, no migration, permission, security, SAP write or deploy: one round.
+
+## Not verified
+- That the block ran before the removal in the real failing run: the log shows the result (focus to null, keyboard closed), not the order. The forced Bool order gives the same result every time.
+- The keyboard closing on a real iPhone after Improve prompt, a prediction or a sheet's text: the same `put` runs there, but no device test was made.
+- Which `npm test` file was red in the first run (1 of 4 runs), and if it relates to this change: the changed file `tether-assistant-tab.test.mjs` passed alone and in the 3 later runs.
+- The `removal-guard.test.mjs` red run after the P4 fixes: its failure text was not shown (output cut). The file does not read `tether/`, `UI.swift` or the changed test, passed alone 3/3 and in the next full run; that it is a flaky test outside this change is an inference.
+- The cause of the 3 pre-fix "unexpected exit" runs: one shows signal 9 and a second launch request in the log; that it came from another chat's run on the same simulator is an inference. These runs are not assertion failures of the test, and the fix does not change them.
+- The cause of the `testFollowingChatStaysResponsive` watchdog crash in the first post-merge iOS run: the test and the code that it checks came from main (350f032a), not from this branch, and the test passed in the next 2 full runs and 5/5 alone. That a busy Mac (two other booted simulators, the build of the same run) slowed the main thread past the test's 5 s limit is an inference.
+
+## Last checkpoint
+2026-12-16 (Furkan's approval, onay-jetonu 2026-12-16-tether-main-1, not live): local main merged into the branch (859f6c1f, then f364affa in 9c528700); review on the final diff clean (no P0/P1/P2), its 2 P4 fixed in this plan; the branch CI of 9ace6928 passed. Last passing commands: full iOS suite (144 tests, 2 skipped, 0 failures) and `npm test` 196/196 on 9c528700. Open steps: push the branch again, wait for its GitHub Actions run (`test`, `browser`), merge into main with `--no-ff`, push main, read main's CI. No live copy, no DSH restart, no release, no npm publish; the branch and its worktree stay.
+
+# Tether reminder notifications (branch feat/tether-reminder-notifications, base main 9c8830f6, 2026-12-15)
+
+Furkan's request (exact text, relayed by Damon): "tether a ayrı bir bildirim seçeneği ekle hatırlatma olarak kullanılacak örnek olarak ben ai a bana şunu şu saatte hatırlat dedim normal uygulama simgesi çıkmasın başka bir simge çıksın daha dikkat çekici olsun vs ayarla"
+
+## Objective
+When a Damon `schedule_create` reminder (target this_session) fires, Tether shows a separate reminder notification.
+
+## Acceptance criteria
+1. Reminders have their own notification category and their own Tether setting.
+2. Only reminder deliveries get this type. Normal Damon replies keep the current notification.
+3. The notification shows a reminder image, not the app icon, within what iOS and the signing profile allow.
+4. The notification is more noticeable (own sound, time-sensitive level, title "Hatırlatma"), within what the entitlements allow.
+
+## Invariants
+- No `/tmp`. Work files and screenshots go in `~/Library/Caches/tether-hatirlatma/`.
+- No git fetch or push, no real APNs push, no live copy, no iPhone install, no portal change.
+- Do not read the .p8 key and do not print certificates. Do not touch `.sakana/`. No change to the desktop Damon chat UI.
+- UI texts in `tether/ios/Resources/Localizable.xcstrings` (en, tr). Gateway `PUSH_WORDS.tr` equals the xcstrings tr values.
+- After `ios/project.yml` changes: `xcodegen generate`. After `docs/features.json` changes: `npm run build:readme`.
+
+## Phases
+1. Findings and options (this section). Stop and report: a portal step is needed for criteria 3 and 4 in full.
+2. Build the approved option (gateway, Host, iOS, docs, tests).
+3. Checks: `npm test`, iOS unit tests, simulator `simctl push` screenshots (normal and reminder), review-guard rounds.
+4. Commit the plan, report with screenshot paths. Merge into local main only after Furkan's "tamam".
+
+## Allowed paths (phase 2, option A)
+`tether/gateway/server.mjs`, `index.js` (reminder flag at turn end), `tether/ios/{project.yml,DSHMobile.xcodeproj/project.pbxproj,Sources/Core.swift,Sources/UI.swift,Tests/Tests.swift,Resources/*}` (with `Resources/reminder.caf`), `tether/FEATURES.md`, `tether/README.md`, `docs/features.json` and its generated files (13 READMEs, `llms.txt`), `package.json` (`test:all`), `test/tether-*.test.mjs` (with the new `test/tether-reminder.test.mjs`), `test/fixtures/reminder-deliveries.json`, `test/quiet-replies.test.mjs`, `IMPLEMENTATION_PLAN.md`.
+
+## Decision (Furkan, 2026-12-15, typed approval, token 2026-12-15-tether-a-1)
+"Onaylıyorum: Tether hatırlatma bildirimi A seçeneğiyle yapılsın (ayrı kategori, Hatırlatma başlığı, ayrı ses, Tether'de Hatırlatmalar ayarı; uygulama simgesi aynı kalır), yalnız metni Hatırlatma ile başlayan zamanlanmış gönderimler hatırlatma sayılsın; portal adımı ayrı onayla, yalnız yerel dal, canlı değil."
+Options B and C (portal steps) are out of scope.
+
+## Phase 2 (done)
+- Gateway `pushAll`: title `Reminder` sends `{aps:{alert:{title: PUSH_WORDS Reminder ("Hatırlatma" in tr), body: text}, sound:'reminder.caf', category:'reminder', 'thread-id':'reminder', 'relevance-score':1}}`. A phone with `push.reminders === false` gets the plain payload. `setPush` accepts an optional boolean `reminders` (other types: 400) and stores it only when false. The damonOnly filter is the same.
+- Host `index.js`: at running to idle, Damon's chat pushes `Reminder` when `reminderRun(events, run.from)` is true, else `Turn finished`. `reminderDelivery(text)` accepts `[SCHEDULE REMINDER]` (`reminder_prompt_json`) and `[SCHEDULE REMINDER BATCH]` (`reminders_json[].reminder_prompt`) when the prompt starts with "Hatırlatma" (case-sensitive). Known limit (ponytail comment): the whole run counts, so a queued news turn after a reminder in the same run also pushes as a reminder. The Assistant prompt line tells Damon to start a reminder prompt with "Hatırlatma" and no other scheduled task with that word. The dsh framing text is the same in dsh 0.2.0-rc.2 to 0.3.0-rc.2.
+- iOS: per-Mac setting `notifyReminders` (default on, key `notifyReminders` in `notifyKeys`), sent as `reminders` in `POST /push`. Local `notify` uses the same reminder form when the newest turn is a reminder (`reminderTurn`). `AppDelegate` registers the `reminder` category (`.hiddenPreviewsShowTitle`). Settings → Notifications gets the "Reminders" toggle and a footer when a Damon chat exists. Three new xcstrings keys (en, tr). `Resources/reminder.caf`: synthesized 2.6 s chime (ima4). `project.pbxproj` edited by hand (xcodegen is not installed; `project.yml` takes `Resources` as a folder, so it does not change).
+- Tests: `test/tether-reminder.test.mjs` (in `test:all`) with the shared fixture `test/fixtures/reminder-deliveries.json` (12 cases), also read by the iOS test `testReminderMatchesTheMac`. Updated: `quiet-replies`, `tether-notify-per-mac`, `tether-gateway`, iOS `testPushBody`, new `testNotifyReminders`.
+- Docs: `tether/FEATURES.md` notifications row, `tether/README.md` bullet, `docs/features.json` entry `assistant` (13 languages and llms), then `npm run build:readme`.
+
+## Phase 3 (done except the screenshots)
+1. Simulator screenshots: attempted 2026-12-16 on A5766181-4A27-457E-81C2-DFDE4A0F018F (iPhone 17 Pro, iOS 26.5; Furkan's instruction overrides the earlier own-simulator rule). `xcrun simctl push` sent the normal payload three times ("Notification sent", exit 0); no banner appeared in any screenshot. The device was in another chat's use (a chat app in front, then the home screen); `simctl privacy grant notifications` failed ("Operation not permitted"); `agent-device open --foreground` was refused by Auto review (it brings the Simulator window to the front) and was not retried. The permission grant and the banner therefore stay unverified; see Not verified.
+2. review-guard round 1 (separate subagent, 9c8830f6..6a9fe622): no P0/P1/P2; one P3 (the Mac scans the whole run, iOS only the newest turn). Accepted with the boundary written in both comments (90899dfe). `node scripts/build-docs.mjs --check` green.
+3. Commits: 90899dfe (the two comments). Merge into main waits for Furkan's "tamam".
+4. Cleanup: Auto review refused every `rm` in `~/Library/Caches/tether-hatirlatma/` this round (it reads them as branch/worktree removal), so the new payload and screenshots of this round are still there. Kept on purpose: the whole folder, including `reminder.wav` (its removal is a separate approval).
+
+## Findings (phase 1, verified)
+- Gateway `pushAll(title, detail, sessionId)` in `tether/gateway/server.mjs` sends `{aps:{alert:{title}, sound:'default'}}` with `apns-push-type alert` and priority 10. No category, `thread-id` or `interruption-level`. `POST /push` stores `{on, token, sandbox, hours, damonOnly}` per phone.
+- Host `index.js` calls `mobile?.push('Turn finished', words, agent.id)` at running to idle. `test/quiet-replies.test.mjs` and `test/tether-notify-per-mac.test.mjs` match this text with a regex. `turnPrompt(agent)` gives the source kind of the newest prompt (`user`, `schedule`, news) and leaves out `[SCHEDULE CHANGE]`.
+- dsh 0.3.0-rc.2 delivers each schedule occurrence as a user message with `source:{kind:'schedule'}` and the text `[SCHEDULE REMINDER]` (or `[SCHEDULE REMINDER BATCH]`) with `schedule_id_json`, `occurrence_at` and `reminder_prompt_json` (dsh-schedule `src/runtime.ts`, `src/domain.ts`).
+- dsh does not mark a user reminder apart from an automation. The Damon chat gets both: reminders ("... hatırlatması", prompt "Hatırlatma (Furkan … istedi)") and automations ("Sabah proje özeti", weekly to-do cleanup, PR checks).
+- Tether iOS: one app target, no extension, no entitlements file. `AppDelegate` handles only the device token: no `UNUserNotificationCenterDelegate`, no category. Local `notify` (Core.swift) runs only when push is off and the app is not active.
+- Signing: `push.mobileprovision` (App ID `9LYL5R6LS4.com.furkancakir.dshmobile`) has `aps-environment development` and `get-task-allow` only. `dev.mobileprovision` is a wildcard `9LYL5R6LS4.*` without aps. No profile has `com.apple.developer.usernotifications.time-sensitive` or `com.apple.developer.usernotifications.communication`.
+- Apple: payload `category` must match a registered `UNNotificationCategory`. `sound` names a file in the app bundle or `Library/Sounds`, with no entitlement. `interruption-level` `time-sensitive` needs the Time Sensitive capability. A standard notification always shows the app icon. Only a communication notification (Communication Notifications capability, `INSendMessageIntent` with an `INPerson` image, and a Notification Service Extension for remote pushes) shows another image in place of the app icon. An image attachment shows as a thumbnail next to the app icon. A remote push needs a Notification Service Extension for an attachment.
+
+## Conclusion of phase 1
+Criteria 3 (no app icon) and 4 (time-sensitive) in full need a portal step: a capability on the App ID and a new provisioning profile. Phase 2 waits for the choice.
+
+### Option A (no portal step)
+- Payload `category: "reminder"`, `thread-id: "reminder"`, title "Hatırlatma" + the reminder text, own sound file in the app bundle, `relevance-score: 1`.
+- Tether per-Mac setting "Hatırlatmalar" (on/off), sent in `POST /push`.
+- The app icon stays. The level stays `active`.
+- A reminder image only as a thumbnail of a local notification (attachment).
+
+### Option B (portal: Time Sensitive)
+- Add Time Sensitive Notifications to App ID `com.furkancakir.dshmobile`, make a new push profile, add the entitlement. Then the payload also gets `interruption-level: time-sensitive` (passes Focus and the summary; the user can switch it off per app).
+
+### Option C (portal: Communication Notifications)
+- Add Communication Notifications to the App ID, add a Notification Service Extension (own App ID and profile), and donate an `INSendMessageIntent` with an "Hatırlatma" person and image. This is the only way to show another image in place of the big app icon. The largest option.
+
+### Open decision: which deliveries are reminders
+1. Every scheduled turn of the Damon chat (automations too).
+2. Only marked reminders: the Damon prompt line makes a reminder title start with "Hatırlatma", and the Host reads the schedule title by `schedule_id_json`.
+
+## Not verified
+- A Notification Service Extension signed with the wildcard `dev.mobileprovision` for a remote image (no aps entitlement in that profile; Apple does not need aps on the extension, but not tested).
+- How the time-sensitive level looks on the real iPhone (only the Apple docs were read).
+- The output of `xcodegen generate` (xcodegen is not installed; the pbxproj was edited by hand).
+- That the custom sound plays on a real iPhone.
+- That an older Tether without the `reminder` category shows the title on a Lock Screen with hidden previews.
+- That `simctl push` shows a banner without a notification permission grant. (2026-12-16 run: three pushes accepted, no banner in the screenshots; the device was in another chat and `simctl privacy grant` failed, so the cause is not isolated.)
+- The full `npm test` before the phase 2 commit (only the listed tests ran). Done in Phase 3: 195/195.
+
+## Last checkpoint
+- 2026-12-16: Phase 3 done except the screenshots (see Phase 3 above). Commits on the branch: 6a9fe622 (Phase 2), 90899dfe (review round 1 comments). Nothing merged or pushed. Screenshots of this round are still in `~/Library/Caches/tether-hatirlatma/` (00-lock.png ... 12-ayarlar-banner.png, normal.json) because Auto review refused the deletions; they show the other chat and the home screen, no banner.
+- Last passing test commands: `npm test` 195/195 (61 s, 2026-12-16); `cd tether/ios && xcodebuild test -project DSHMobile.xcodeproj -scheme DSHMobile -destination 'platform=iOS Simulator,id=A5766181-4A27-457E-81C2-DFDE4A0F018F' CODE_SIGNING_ALLOWED=NO` (143 tests, 2 skipped, 0 failures, 2026-12-16, run twice this round).
+- Open steps: the two notification screenshots (normal and reminder) on a free device with the permission granted; the cache cleanup (needs an approval). Then Furkan's "tamam" for the merge into main.
+- 2026-12-16, merge phase (Furkan's approval, token 2026-12-16-tether-kurulum-1: tests and a separate review, then merge into main and push main, install the current Tether on the iPhone; the live copy needs a separate approval). Furkan no longer needs the notification screenshots.
+  - Merged local main 1a347ef8 (v1.44.0) into the branch: merge commit 603325fc. Conflicts resolved by hand: package.json (main's version plus `test/tether-reminder.test.mjs` in `test:all`), docs/features.json (main's entries plus the branch's assistant reminder text in 13 languages and in `llms`), the 13 READMEs and llms.txt (main's files, then `npm run build:readme`), this plan (both sides kept).
+  - Tests after the merge: `npm test` 196/196; iOS `xcodebuild test` on A5766181: 144 tests, 2 skipped, 0 failures.
+  - review-guard round 2 (separate subagent, `git diff main...HEAD`): no P0/P1/P2; the merge lost nothing from either side. Two P4 fixed: with Reminders off and a reply without plain text, the usual alert now says Turn finished (tether/gateway/server.mjs, check in test/tether-gateway.test.mjs); this checkpoint.
+  - The reviewer left 4 scratch files `~/Library/Caches/review-r2-*.txt` (test:all lists only); Auto review refused their removal; they need an approval.
+  - Next: merge into main (fast-forward), `npm test` on main, push main only, main CI, iPhone install. The branch is not pushed and gets no commit after the merge.
 
 # Remote computers: a black window without a way back (branch fix/remote-mac-switch-black-screen, base main 9c8830f6, 2026-12-15)
 
@@ -386,6 +619,20 @@ Tether's port `statusCards` (`tether/ios/Sources/Core.swift`) groups a task that
 
 ## Last checkpoint
 - Phases 1-4 done (plan 489ad406, fix 1a7d58c7, green tests above); review round 1 done and its P3/P4 fixed. Open: commit this plan and the FEATURES.md wording, merge into local main (`--no-ff`), `node scripts/live-copy-check.mjs` after the merge. Last passing test commands: the iOS command with the `id=` destination above, and `npm test`.
+
+# Release 1.44.0 and the live copy (branch chore/release-1.44.0, base main 3fb2946d, 2026-12-16)
+
+Furkan's approval (exact text, typed on 2026-12-16): "Onaylıyorum: Composer Plus 1.44.0 sürümü çıkarılsın: sürüm artışı, şu 13 dilde notlar: İngilizce (en), Çince (zh), Türkçe (tr), İspanyolca (es), Portekizce (pt-BR), Fransızca (fr), Almanca (de), Rusça (ru), Japonca (ja), Korece (ko), Endonezce (id), Vietnamca (vi), Hintçe (hi); main push, GitHub release, release.yml ile npm yayını, eklenti listesi PR'ı; sonra canlı kopya yedeklenip bu sürüm commit'iyle güncellensin."
+
+## Scope
+- Minor bump: v1.43.0..main has a new feature (projectPin, 33e56358). Notes: Pin projects; fixes: the Damon chat Updates feed loads older dsh history (branch fix/damon-chat-scroll-freeze, merged 329ed00e: its merge, push, CI and live-copy-check steps are done), Remote computers black window (branch fix/remote-mac-switch-black-screen, merged 3fb2946d). Tether fixes are not in the release.
+- Files: `package.json` (version), the 13 README version notes, `release-notes.json` (13 languages), this plan.
+- Steps: notes review (separate subagent), `npm test`, commit, ff-only into main, main push, main CI, `gh release create v1.44.0` with `notes.en`, `release.yml` (npm), check GitHub latest and the npm version URL, plugin list PR (Pin projects is a new feature name; PR #22045 of 1.42.0 is merged), live copy (live-copy-check before, backup, whole files of the release commit, line 12 id, version, live-copy-check MATCH).
+
+## Last checkpoint
+- 2026-12-16: version bumped, notes written; `node test/release-notes.test.mjs`, `node test/readme.test.mjs`, `node test/readme-labels.test.mjs` pass.
+- Notes review (separate subagent `notes-review`, default model): labels correct in all 13 languages (checked by script against `client.js` and `locales/`), no false claim. Fixed: fr "ou plus récent", id word order ("memuat dari dsh riwayat …"), de Unpin puts the one project back. Optional limits added in all 13 languages: Load earlier "up to the newest 40 replies" (`REPLY_MAX`); the 15 s message is for a page that does not load (in the desktop app also for an empty page; dsh web cannot read the iframe); the way back while the other Mac opens is named without a button label (with one other computer the picker label is **This Mac**).
+- `npm test` 195/195 (first run 194/195, a rerun of the same code 195/195; the red test of the first run was not in the tail output, so not known). Open: commit, merge, push, CI, release, npm, plugin list PR, live copy.
 
 # Release 1.43.0 and the live copy (branch chore/release-1.43.0, base main dfe1bb9c, 2026-12-15)
 

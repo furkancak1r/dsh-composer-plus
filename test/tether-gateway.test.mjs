@@ -1228,6 +1228,29 @@ test('push: Notifications only from Damon, plain text and the title is what happ
     // The name and the switch stay with the pairing (devices.json), and the Mac page shows no token.
     const saved = JSON.parse(readFileSync(join(t.dir, 'devices.json'), 'utf8'))
     assert.deepEqual(saved.map(d => [d.push.mac, d.push.damonOnly]), [['ev', false], [undefined, undefined]])
+    // A reminder (2026-12-15): the word Reminder above the reply, Tether's own sound, the reminder category and group.
+    // A phone with Reminders off gets the usual alert.
+    lang = 'tr'; got.length = 0
+    assert.equal((await set(b, { on: true, token: tokB, sandbox: true, hours: null, reminders: 'no' })).status, 400, 'reminders is a boolean')
+    await set(b, { on: true, token: tokB, sandbox: true, hours: null, reminders: false })
+    t.gw.push('Reminder', '**Su iç** 💧', 'd1')
+    await waitFor(() => got.length === 2)
+    const body = tok => got.find(g => g.path.endsWith(tok)).body
+    assert.deepEqual(body(tokA), { aps: { alert: { title: 'Hatırlatma', body: 'Su iç 💧' }, sound: 'reminder.caf', category: 'reminder', 'thread-id': 'reminder', 'relevance-score': 1 } })
+    assert.deepEqual(body(tokB), { aps: { alert: { title: 'Su iç 💧' }, sound: 'default' } }, 'Reminders off: the usual alert')
+    assert.equal(JSON.parse(readFileSync(join(t.dir, 'devices.json'), 'utf8'))[1].push.reminders, false, 'the switch stays with the pairing')
+    // A reply with no plain text (only a code block): the reminder keeps its word, the usual alert says Turn finished.
+    got.length = 0
+    t.gw.push('Reminder', '```\nx\n```', 'd1')
+    await waitFor(() => got.length === 2)
+    assert.deepEqual(body(tokA).aps.alert, { title: 'Hatırlatma' })
+    assert.deepEqual(body(tokB).aps.alert, { title: 'Tur tamamlandı' }, 'Reminders off, no text: the Turn finished word')
+    // An English Mac; the Damon-only filter still applies (B gets no alert for another chat).
+    lang = 'en'; got.length = 0
+    t.gw.push('Reminder', 'Call the bank', 'w1')
+    await waitFor(() => got.length === 1)
+    await sleep(100)
+    assert.deepEqual(got.map(g => g.body.aps.alert), [{ title: 'Reminder', body: 'Call the bank' }])
   } finally {
     await t.done(); apnsServer.close()
     if (prevTls === undefined) delete process.env.NODE_TLS_REJECT_UNAUTHORIZED; else process.env.NODE_TLS_REJECT_UNAUTHORIZED = prevTls

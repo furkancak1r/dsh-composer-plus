@@ -7496,6 +7496,57 @@
         }
       }
     },
+    "Reminder": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reminder"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hatırlatma"
+          }
+        }
+      }
+    },
+    "Reminders": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reminders"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hatırlatmalar"
+          }
+        }
+      }
+    },
+    "Reminders that you ask Damon for come with the title Reminder, their own sound and their own group. When this is off, they come as usual notifications.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reminders that you ask Damon for come with the title Reminder, their own sound and their own group. When this is off, they come as usual notifications."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Damon’dan istediğiniz hatırlatmalar Hatırlatma başlığıyla, kendi sesiyle ve ayrı bir grupta gelir. Bu ayar kapalıyken her zamanki bildirim gibi gelir."
+          }
+        }
+      }
+    },
     "Remote branches": {
       "extractionState": "manual",
       "localizations": {
