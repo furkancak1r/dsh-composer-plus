@@ -4,8 +4,10 @@
 // without buttons or Tab stops, made again only when the row changes, gone in the WorkSpace view, with dsh's project
 // menu on a right-click), the parent becomes a flex column, dsh's gap between sections follows the shown order, each
 // pinned row gets a pin mark, a rename or a redraw keeps the pin, a removed project's id goes only when the loaded list
-// lacks it, another window's change (storage event) shows, bad storage gives no pins, and unmount and the switch off
-// leave no style, mark, copy, listener or menu item.
+// lacks it, another window's change (storage event) shows, bad storage gives no pins, a project in a collapsed group
+// (also after a reload, also below a collapsed grandparent) keeps a top copy made from the group row, a project that dsh
+// does not draw in an expanded group (the archived-only filter) gets none, and unmount and the switch off leave no
+// style, mark, copy, listener or menu item.
 import assert from 'node:assert/strict'; import { readFileSync } from 'node:fs';
 const KEY = 'dsh-composer-plus.projectPins';
 const mem = new Map();
@@ -139,7 +141,7 @@ const stored = () => JSON.parse(mem.get(KEY) ?? '[]');
 // dsh's sidebar ("Workspace tree"): list > sections; a section = [row (or hover card > row), group of child sections, chats].
 // A project row is a Tab stop (dsh's menu trigger gives it tabIndex 0) and has a button in its actions.
 const section = (id, depth, children = [], card = false) => {
-  const row = new El('div', { 'data-row-key': `workspace:${id}`, role: 'treeitem', tabindex: '0', draggable: 'true' }, [new El('span', { class: 'title' }, [], id || 'Ungrouped'), new El('span', { class: 'rowActions' }, [new El('button')])]);
+  const row = new El('div', { 'data-row-key': `workspace:${id}`, role: 'treeitem', tabindex: '0', draggable: 'true', 'aria-expanded': 'true' }, [new El('span', { class: 'x_title' }, [], id || 'Ungrouped'), new El('span', { class: 'x_rowActions' }, [new El('button')])]);
   return new El('div', { style: `--dsh-workspace-indent: ${depth * 12}px`, class: 'x_groupSection' },
     [card ? new El('div', { class: 'hoverCard' }, [row]) : row, ...(children.length > 0 ? [new El('div', { role: 'group' }, children)] : []), new El('div', { 'data-row-key': `session:s-${id}` })]);
 };
@@ -157,6 +159,8 @@ const styled = () => descendants(body).filter((e) => PROPS.some((p) => e.style[p
 const copyEl = (id) => list.children.find((el) => el.getAttribute('data-composer-plus-pinned-copy') === id);
 /** The group label of a top copy (the small text that the copy adds). */
 const noteOf = (copy) => copy.querySelectorAll('span').find((s) => s.style.cssText.includes('font-size:11px'))?.textContent;
+/** The pin marks that the overlay draws into rows (not the hidden template mark). */
+const marksOf = (out) => out.c.slice(1).filter((m) => m.host !== undefined);
 
 const view = mount(ProjectPins, { pins, scopeOf, t: (k) => (k === 'projectPin.inGroup' ? 'in {name}' : k) });
 let out = view.settle();
@@ -191,8 +195,9 @@ assert.equal(copyC2.querySelectorAll('[draggable]').length, 0, 'no drag from the
 assert.equal(noteOf(copyC2), 'in c', 'the group label is the group title from dsh\'s list, not the row text of other features');
 assert.equal(copyC2.children.length, 1, 'the copy holds only the project row');
 assert.deepEqual([sectionOf('c2').style.marginTop, sectionOf('c1').style.marginTop], ['0px', '4px'], 'dsh\'s gap between sections follows the shown order');
-const marks = out.c.slice(1);
+const marks = marksOf(out);
 assert.equal(marks.length, 1, 'one mark');
+assert.ok(out.c.some((m) => m.p?.['data-composer-plus-pin-template'] === '' && m.p.hidden === true), 'a hidden template mark for copies of rows that dsh does not draw');
 assert.equal(marks[0].host, sectionOf('c2').children[0].querySelector(':scope > [data-composer-plus-project-pin]'), 'the mark is in the pinned row');
 assert.deepEqual([marks[0].portal.p.role, marks[0].portal.p['aria-label'], marks[0].portal.p.title, marks[0].portal.c[0].t], ['img', 'projectPin.pinned', 'projectPin.pinned', 'PinIcon']);
 // React draws the mark into the host: the row changes, so the copy is made again and shows the mark (its host stays the
@@ -215,7 +220,7 @@ assert.deepEqual(stored(), ['b', 'c2']);
 assert.deepEqual(shown(list), ['b', 'c2', 'a', 'c', '']);
 assert.deepEqual([list.style.display, list.style.flexDirection], ['flex', 'column']);
 assert.deepEqual([sectionOf('b').style.marginTop, sectionOf('a').style.marginTop], ['0px', '4px']);
-assert.equal(out.c.length - 1, 2, 'two marks');
+assert.equal(marksOf(out).length, 2, 'two marks');
 
 // A click on the top copy clicks the original row inside its group.
 {
@@ -258,20 +263,66 @@ assert.equal(out.c.length - 1, 2, 'two marks');
   assert.equal(noteOf(copy), 'in c', 'the copy keeps the group label');
 }
 
-// With the group collapsed (the child row is not rendered), a click on the top copy clicks the group row.
+// Workspace Tree with the group collapsed (dsh draws no child row, also right after a reload): the top copy is made from
+// the collapsed group row with the project's title, the group label and a clone of the hidden pin mark, without the
+// parts that other features add to the group row; a click on it clicks the group row (dsh expands the group).
 {
-  const childSection = sectionOf('c2');
-  const groupEl = childSection.parentElement;
-  childSection.remove();
-  const copyRow = body.querySelector('[data-composer-plus-pinned-copy-row]');
-  assert.ok(copyRow, 'the top copy stays while the group is collapsed');
-  const parentRow = sectionOf('c').children[0];
-  const event = { target: copyRow, clientX: 5, clientY: 6 };
-  for (const fn of docListeners.get('click') ?? []) fn(event);
+  const flat = wsList;
+  const pathOf = { c1: '/demo/c/c1', c2: '/demo/c/c2', c3: '/demo/c/c2/c3' }; // c3 sits inside c2 inside c
+  wsList = { ...flat, items: flat.items.map((item) => ({ ...item, path: pathOf[item.workspaceId] ?? item.path })) };
+  const viewAs = (v) => mem.set('dsh.workspace.view.v5', JSON.stringify(v));
+  viewAs({ groupBy: 'workspace-tree' });
+  const template = new El('span', { 'data-composer-plus-pin-template': '', hidden: '' }, [new El('span', { 'data-composer-plus-pinned': '', role: 'img' })]);
+  body.append(template); // what the overlay draws (the fake React draws nothing into the page)
+  const parentSection = sectionOf('c'); const parentRow = parentSection.children[0]; const groupEl = parentSection.children[1];
+  const collapse = () => { groupEl.remove(); parentRow.setAttribute('aria-expanded', 'false'); redraw(); view.settle(); };
+  const expand = () => { parentSection.insertBefore(groupEl, parentSection.children[1]); parentRow.setAttribute('aria-expanded', 'true'); redraw(); view.settle(); };
+  collapse();
+  const copy = copyEl('c2');
+  assert.ok(copy, 'collapsed group: the top copy stays');
+  assert.equal(copy.querySelector('[class*="_title"]').textContent, 'c2', 'the project title from dsh\'s list, not the group title');
+  assert.equal(noteOf(copy), 'in c');
+  assert.equal(copy.querySelectorAll('[data-composer-plus-pinned]').length, 1, 'the pin mark from the template');
+  assert.ok(!copy.textContent.includes('Running'), 'no part that another feature added to the group row');
+  assert.deepEqual([copy.getAttribute('aria-hidden'), copy.querySelectorAll('[data-row-key], button, [tabindex], [data-composer-plus-project-pin]').length], ['true', 0]);
+  assert.deepEqual(shown(list), ['b', 'c2', 'a', 'c', ''], 'the copy stands in pin order');
+  {
+    const before = copyEl('c2'); redraw(); view.settle();
+    assert.equal(copyEl('c2'), before, 'collapsed, no change: the same copy node');
+  }
+  for (const fn of docListeners.get('click') ?? []) fn({ target: copy.querySelector('[data-composer-plus-pinned-copy-row]'), clientX: 5, clientY: 6 });
   assert.equal(parentRow.lastEvent?.type, 'click', 'the collapsed copy click reaches the group row');
-  groupEl.append(childSection);
+  // A `$&` in a group name stays text in the label.
+  wsList = { ...wsList, items: wsList.items.map((item) => (item.workspaceId === 'c' ? { ...item, title: 'R$&D' } : item)) };
   redraw(); view.settle();
-  assert.ok(list.children.some((el) => el.getAttribute('data-composer-plus-pinned-copy') === 'c2'), 'the copy stays when the group expands again');
+  assert.equal(noteOf(copyEl('c2')), 'in R$&D', 'a replacement pattern in a group name is text');
+  wsList = { ...wsList, items: wsList.items.map((item) => (item.workspaceId === 'c' ? { ...item, title: 'c' } : item)) };
+  // Below a collapsed grandparent: the copy carries the direct parent's name and a click expands the drawn group.
+  pick('c3'); view.settle();
+  assert.equal(noteOf(copyEl('c3')), 'in c2', 'the label names the direct parent');
+  for (const fn of docListeners.get('click') ?? []) fn({ target: copyEl('c3').querySelector('[data-composer-plus-pinned-copy-row]'), clientX: 1, clientY: 2 });
+  assert.equal(parentRow.lastEvent.clientX, 1, 'the click goes to the nearest drawn group row');
+  pick('c3'); view.settle();
+  assert.deepEqual(stored(), ['b', 'c2']);
+  assert.equal(copyEl('c3'), undefined, 'unpin: the copy goes');
+  // Archived-only filter: dsh draws a project only with an archived chat, so without one there is no copy.
+  viewAs({ groupBy: 'workspace-tree', archivedFilter: 'only' }); redraw(); view.settle();
+  assert.equal(copyEl('c2'), undefined, 'archived-only, no archived chat: no copy');
+  wsList = { ...wsList, items: wsList.items.map((item) => (item.workspaceId === 'c2' ? { ...item, sessionIds: ['s-old'] } : item)), archivedSessionIds: ['s-old'] };
+  redraw(); view.settle();
+  assert.ok(copyEl('c2'), 'archived-only, an archived chat: the copy');
+  // The group row is expanded, but dsh does not draw the project (the archived-only filter): no copy, no click target.
+  parentRow.setAttribute('aria-expanded', 'true'); redraw(); view.settle();
+  assert.equal(copyEl('c2'), undefined, 'expanded group without the row: no copy');
+  parentRow.setAttribute('aria-expanded', 'false'); viewAs({ groupBy: 'workspace' }); redraw(); view.settle();
+  assert.equal(copyEl('c2'), undefined, 'WorkSpace view: no copy for a missing row');
+  viewAs({ groupBy: 'workspace-tree' }); redraw(); view.settle();
+  assert.ok(copyEl('c2'), 'collapsed again in the tree: the copy is back');
+  // The group expands: the copy is made again from the project's own row.
+  expand();
+  assert.ok(copyEl('c2').textContent.includes('c2 renamed'), 'expanded: the copy follows the drawn row again');
+  assert.equal(noteOf(copyEl('c2')), 'in c');
+  template.remove(); mem.delete('dsh.workspace.view.v5'); wsList = flat; redraw(); view.settle();
 }
 
 // Many pins: newest first at the top (copies included) and inside each parent; the others keep dsh's order.
@@ -295,7 +346,7 @@ assert.equal(body.querySelectorAll('[data-composer-plus-pinned-copy="c1"]').leng
 wsList = { ...wsList, items: wsList.items.map((item) => (item.workspaceId === 'b' ? { ...item, title: 'b renamed' } : item)) };
 const old = sectionOf('b'); const fresh = section('b', 0, [], true); old.replaceWith(fresh); redraw(); out = view.settle();
 assert.deepEqual(shown(list), ['c3', 'b', 'c2', 'a', 'c', ''], 'redrawn row keeps its place');
-assert.equal(fresh.style.order !== '', true); assert.ok(out.c.slice(1).some((m) => m.host.parentElement === fresh.children[0].children[0]), 'the redrawn row gets the mark');
+assert.equal(fresh.style.order !== '', true); assert.ok(marksOf(out).some((m) => m.host.parentElement === fresh.children[0].children[0]), 'the redrawn row gets the mark');
 
 // dsh draws the nested pinned row again: the top copy is rebuilt from the new subtree (title, label, mark host).
 const oldC2 = sectionOf('c2'); const freshC2 = section('c2', 1); oldC2.replaceWith(freshC2); redraw(); view.settle();

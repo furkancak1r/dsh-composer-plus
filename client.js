@@ -3195,7 +3195,8 @@ ${row} [data-composer-plus-grants] { flex: none; white-space: nowrap; }`;
       for (const item of workspaces?.items ?? []) {
         if (!item.sessionIds?.includes(id) || item.sessionIds.some(shown)) continue;
         const head = `[data-row-key=${JSON.stringify(`workspace:${item.workspaceId}`)}]`;
-        rules.push(`[style*="--dsh-workspace-indent"]:has(> ${head}, > * > ${head})`);
+        // Pin project's top copy of this project goes too.
+        rules.push(`[style*="--dsh-workspace-indent"]:has(> ${head}, > * > ${head})`, `[${PIN_COPY}=${JSON.stringify(item.workspaceId)}]`);
       }
       return `${rules.join(',\n')} { display: none !important; }`;
     }
@@ -9314,13 +9315,16 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
      * its parent. A nested pinned project gets a second section at the top of the root list: a clone of its section
      * subtree (`data-composer-plus-pinned-copy`), made again only when the original row changes, without ids, row
      * keys, Tab stops and buttons, and with the root `aria-hidden`, so the Tab key and a screen reader keep dsh's order
-     * and a drag cannot put a project above a pinned one. A click on the copy clicks the original row (or the collapsed
-     * parent's row); a right-click opens dsh's project menu for the project. If dsh changes this markup, the pins
-     * change no order (the mark and the menu item stay). Upgrade when dsh adds a project pin or an order slot. */
+     * and a drag cannot put a project above a pinned one. In a collapsed group dsh draws no row of the project, so its
+     * copy is made from the collapsed group row with the project's title. A click on the copy clicks the original row
+     * (or the collapsed group's row, which expands the group); a right-click opens dsh's project menu for the project.
+     * If dsh changes this markup, the pins change no order (the mark and the menu item stay). Upgrade when dsh adds a
+     * project pin or an order slot. */
     const PIN_KEY = 'dsh-composer-plus.projectPins';
     const PIN_MARK = 'data-composer-plus-project-pin';
     const PIN_COPY = 'data-composer-plus-pinned-copy';
     const PIN_COPY_ROW = 'data-composer-plus-pinned-copy-row';
+    const PIN_TEMPLATE = 'data-composer-plus-pin-template';
     const PIN_SECTION = '[style*="--dsh-workspace-indent"]';
     const PIN_PROPS = ['order', 'display', 'flexDirection', 'marginTop'];
     /** The stored pins (unique ids, in pin order); null when this browser's storage cannot be read. */
@@ -9422,11 +9426,14 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
     /** The top copy of a nested pinned project's section: a clone of the section subtree at the top level (indent 0),
      * cut down to the project row, with its pin mark and the group name (`group`; '' for none) as a small label before
      * the mark. The copy is visual only: `aria-hidden`, no ids, no row keys, no Tab stops, no buttons, no drag. Returns
-     * null without a project row. */
-    function pinCopyOf(section, label, group) {
+     * null without a project row. `stand` ({ id, title, mark }) is for a project in a collapsed group (it has no row on
+     * the page): `section` is the group's section, and the copy gets the project's title (null without dsh's title
+     * element), the pin mark (a clone of `mark`) and none of the parts that other features add to the group row (dsh's
+     * own row parts have a class). */
+    function pinCopyOf(section, label, group, stand) {
       const row = pinRowOf(section);
       if (row === null) return null;
-      const id = row.getAttribute('data-row-key').slice('workspace:'.length);
+      const id = stand?.id ?? row.getAttribute('data-row-key').slice('workspace:'.length);
       const copy = section.cloneNode(true);
       const copyRow = pinRowOf(copy);
       copy.setAttribute(PIN_COPY, id);
@@ -9437,12 +9444,25 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       for (let el = copyRow; el !== copy; el = el.parentElement) {
         for (const sibling of [...el.parentElement.children]) if (sibling !== el) sibling.remove();
       }
+      const actions = () => [...copyRow.children].find((child) => child.querySelector?.('button') !== null) ?? null;
+      if (stand !== undefined) {
+        const title = copyRow.querySelector('[class*="_title"]');
+        if (title === null) return null;
+        title.textContent = stand.title;
+        for (const child of [...copyRow.children]) if (!child.hasAttribute('class')) child.remove();
+        if (stand.mark !== null) {
+          const host = document.createElement('span');
+          host.setAttribute(PIN_MARK, '');
+          host.append(stand.mark.cloneNode(true));
+          copyRow.insertBefore(host, actions());
+        }
+      }
       const mark = copyRow.querySelector(`:scope > [${PIN_MARK}]`);
       if (group !== '' && label !== '') {
         const note = document.createElement('span');
         note.style.cssText = 'margin-left:6px;font-size:11px;line-height:15px;color:var(--dsw-alias-label-tertiary);white-space:nowrap';
-        note.textContent = label.replace('{name}', group);
-        copyRow.insertBefore(note, mark ?? [...copyRow.children].find((child) => child.querySelector?.('button') !== null) ?? null);
+        note.textContent = label.replace('{name}', () => group); // a function: `$&` in a group name stays text
+        copyRow.insertBefore(note, mark ?? actions());
       }
       // The copy keeps the pin mark span, but the host is the original row's: its attribute goes (an empty host goes).
       if (mark !== null) { if (mark.children.length === 0) mark.remove(); else mark.removeAttribute(PIN_MARK); }
@@ -9454,14 +9474,18 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       copyRow.setAttribute(PIN_COPY_ROW, id);
       return copy;
     }
-    /** Keeps the top copies in step with the page (`copies`: the pinned ids; `titles`: project id → title, for the
-     * group name). A copy is made again only when its original row, the label or the group name changed, or when it
-     * left the root list: an apply that changes nothing changes no node, so the body watcher does not run again. A
-     * copy goes when its project is not pinned, is not in the loaded list (`known`), stands at the top level (the
-     * WorkSpace view) or its list shows no project row (In one list). With its group collapsed the original row is not
-     * on the page: the copy stays. */
-    const pinCopies = new Map(); // project id → { copy, group, sig } (group: the parent project id)
-    function syncPinCopies(copies, label, known, titles) {
+    /** Keeps the top copies in step with the page (`copies`: the pinned ids; `now`: dsh's workspaces list snapshot,
+     * for the group names and the tree). A copy is made again only when its original row (or its collapsed group row),
+     * the label or a title changed, or when it left the root list: an apply that changes nothing changes no node, so
+     * the body watcher does not run again. A copy goes when its project is not pinned, is not in the loaded list,
+     * stands at the top level (the WorkSpace view) or its list shows no project row (In one list). A project without a
+     * row keeps a copy only when the nearest group row above it on the page is collapsed (after a reload too); a project
+     * that dsh does not draw for another reason (the archived-only filter) gets none. */
+    const pinCopies = new Map(); // project id → { copy, group, sig } (group: the group project id that a copy click clicks)
+    function syncPinCopies(copies, label, now) {
+      const known = pinKnown(now);
+      const titles = new Map(known === undefined ? [] : now.items.map((item) => [item.workspaceId, item.title]));
+      const nameOf = (id) => { const title = titles.get(id); return typeof title === 'string' ? title.trim() : ''; };
       const seen = new Set(); const nested = new Set();
       for (const row of document.querySelectorAll('[data-row-key^="workspace:"]')) {
         const id = row.getAttribute('data-row-key').slice('workspace:'.length);
@@ -9470,8 +9494,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
         const { section, root, parent } = pinSectionOf(row);
         if (section === undefined || root === undefined || parent === undefined) continue;
         const group = pinRowOf(parent)?.getAttribute('data-row-key').slice('workspace:'.length);
-        const title = titles.get(group);
-        const name = typeof title === 'string' ? title.trim() : '';
+        const name = nameOf(group);
         const sig = `${row.outerHTML}\n${label}\n${name}`;
         const held = pinCopies.get(id);
         if (held?.copy.parentElement === root && held.sig === sig) { nested.add(id); continue; }
@@ -9482,9 +9505,42 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
         root.append(copy);
         nested.add(id);
       }
+      // dsh draws the rows inside a group only while the group is expanded. A pinned project without a row gets its
+      // copy from the nearest group row above it on the page (dsh nests a group under the nearest drawn one), only when
+      // that row is collapsed; the copy click then expands that group.
+      const missing = known === undefined ? [] : [...copies].filter((id) => !seen.has(id) && known.has(id));
+      if (missing.length > 0) {
+        let view; try { view = JSON.parse(localStorage.getItem(VIEW_KEY) ?? 'null'); } catch { /* no view store: no tree */ }
+        const parents = view?.groupBy === 'workspace-tree' ? parentProjects(now.items) : new Map();
+        const archived = new Set(now.archivedSessionIds ?? []);
+        const rowOf = (id) => document.querySelector(`[data-row-key=${JSON.stringify(`workspace:${id}`)}]`);
+        const mark = document.querySelector(`[${PIN_TEMPLATE}]`)?.querySelector('[data-composer-plus-pinned]') ?? null;
+        for (const id of missing) {
+          // ponytail: dsh's archived-only view draws a project only with a shown archived chat; this checks the archived
+          // ids only (an archived blank or subagent chat still counts). Upgrade when dsh shares its drawn groups.
+          const item = now.items.find((candidate) => candidate.workspaceId === id);
+          if (view?.archivedFilter === 'only' && !item?.sessionIds?.some((sid) => archived.has(sid))) continue;
+          let up = parents.get(id);
+          while (up !== undefined && rowOf(up) === null) up = parents.get(up);
+          const groupRow = up === undefined ? null : rowOf(up);
+          if (groupRow?.getAttribute('aria-expanded') !== 'false') continue;
+          const { section, root } = pinSectionOf(groupRow);
+          const title = titles.get(id);
+          if (section === undefined || root === undefined || typeof title !== 'string') continue;
+          const name = nameOf(parents.get(id));
+          const sig = `${groupRow.outerHTML}\n${label}\n${name}\n${title}\n${mark?.outerHTML ?? ''}`;
+          const held = pinCopies.get(id);
+          if (held?.copy.parentElement === root && held.sig === sig) { nested.add(id); continue; }
+          const copy = pinCopyOf(section, label, name, { id, title, mark });
+          if (copy === null) continue;
+          held?.copy.remove();
+          pinCopies.set(id, { copy, group: up, sig });
+          root.append(copy);
+          nested.add(id);
+        }
+      }
       for (const [id, held] of [...pinCopies]) {
-        const collapsed = !seen.has(id) && held.copy.parentElement?.querySelector?.('[data-row-key^="workspace:"]') != null;
-        const keep = copies.has(id) && held.copy.isConnected && (known === undefined || known.has(id)) && (nested.has(id) || collapsed);
+        const keep = copies.has(id) && held.copy.isConnected && (known === undefined || known.has(id)) && nested.has(id);
         if (!keep) { held.copy.remove(); pinCopies.delete(id); }
       }
     }
@@ -9495,17 +9551,15 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       // Writes only what changed (dsh draws its rows again often) and clears the styles that no element needs any more.
       // The top copies are synced first, so pinStyles can order them with the root list.
       const apply = () => {
-        const now = workspacesNow();
-        const titles = new Map(now?.phase === 'ready' && Array.isArray(now.items) ? now.items.map((item) => [item.workspaceId, item.title]) : []);
-        syncPinCopies(new Set(want.current), t('projectPin.inGroup'), pinKnown(now), titles);
+        syncPinCopies(new Set(want.current), t('projectPin.inGroup'), workspacesNow());
         const next = pinStyles(want.current);
         for (const [el] of styled.current) if (!next.has(el)) for (const prop of PIN_PROPS) el.style[prop] = '';
         for (const [el, props] of next) for (const prop of PIN_PROPS) { const value = props[prop] ?? ''; if (el.style[prop] !== value) el.style[prop] = value; }
         styled.current = next;
       };
-      // A click on a top copy clicks the original row: the project opens and its group expands like the row in place.
-      // With the group collapsed the original row is not on the page, so the click starts at the group row (the copy
-      // remembers its group id). The copy rows carry no row key, so the original is found by the pin id.
+      // A click on a top copy clicks the original row: it acts like a click on the row in place. With the group
+      // collapsed the original row is not on the page, so the click goes to the collapsed group row and expands it (the
+      // copy remembers that group id). The copy rows carry no row key, so the original is found by the pin id.
       const onCopyClick = (event) => {
         const copySection = event.target instanceof Element ? event.target.closest(`[${PIN_COPY}]`) : null;
         if (copySection === null || copySection === undefined) return;
@@ -9543,13 +9597,15 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       const label = t('projectPin.pinned');
       // dsh 0.2.2 and later have the icon; older dsh has no project menu, so no pin is made there.
       const Pin = primitives.IconPinFillRegular;
+      const markOf = () => React.createElement('span', { role: 'img', 'aria-label': label, title: label, 'data-composer-plus-pinned': '',
+        style: { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 16, height: 20, marginLeft: 6, color: 'var(--dsw-alias-label-caption)' } }, React.createElement(Pin, { size: 14 }));
       const portals = [];
       for (const [id, host] of hosts) {
         if (Pin === undefined || !list.includes(id) || !host.isConnected) continue;
-        portals.push(createPortal(React.createElement('span', { role: 'img', 'aria-label': label, title: label, 'data-composer-plus-pinned': '',
-          style: { display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 16, height: 20, marginLeft: 6, color: 'var(--dsw-alias-label-caption)' } }, React.createElement(Pin, { size: 14 })),
-        host, id));
+        portals.push(createPortal(markOf(), host, id));
       }
+      // A hidden mark: the top copy of a project in a collapsed group clones it (that project has no row to draw into).
+      if (Pin !== undefined && list.length > 0) portals.push(React.createElement('span', { key: 'template', hidden: true, [PIN_TEMPLATE]: '' }, markOf()));
       // A row without a pin keeps dsh's spacing: its empty host takes no room (and no flex gap). `!important` beats the host's
       // inline `display`.
       return React.createElement(React.Fragment, null, React.createElement('style', null, `[${PIN_MARK}]:empty { display: none !important; }`), ...portals);

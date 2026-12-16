@@ -13230,6 +13230,38 @@ All eight round 1 fixes are confirmed. Open findings (not fixed yet):
 - P4 README limit "(clicking the copy opens the project in its group)": the click toggles the row, so on an open project it closes it. Fix the sentence in the 13 READMEs ("acts like a click on the project row").
 - P4 this checkpoint was stale (said the c02cbb3e merge was still open): fixed here.
 
+### Earlier checkpoint (before the second approval)
+- The first chat stopped at the tool-call limit after the plan commit 262ba060 (round 2 findings open).
+
+## Continue the branch (second approval, 2026-12-16, token 2026-12-16-cp-sohbet-2)
+
+Furkan's approval (exact text, typed by Furkan in the Assistant chat on 2026-12-16): "Onaylıyorum (canlı değil): Composer Plus'ta sabitlenen proje hep üstte dalı (README cümlesi dahil) ve onay kuralı dalı yeni sohbetlerde sürsün: güncel main elle alınsın (plan, client.js, features.json ve README dil metinleri), review bulguları düzeltilsin, testler, ekran görüntüsü ve review; main'de kırmızı 5 tarayıcı testi yeni dalda düzeltilsin; Auto review onay kuralı dalı da düzeltilsin; hepsi yalnız yerel commit". This chat does only the pin branch. Only local commits: no push, no main merge, no live copy, no release, no DSH restart, no branch or worktree removal.
+
+### Merges of main
+- Main ea486c9b → merge 0458cc11. Main ca2b7ce8 (the Damon panel branch) → merge 2281ebd7.
+- Each time the only conflict was the generated `LANGUAGE_PACKS` line of `client.js`; it was written again with `npm run build:locales` (`--check` exit 0; every pack has both sides' keys, for example `projectPin.inGroup` and `computers.notOpened`).
+- Proof that no branch change was lost: the changed `client.js` lines without the `LANGUAGE_PACKS` line have the same md5 before and after each merge (fac639e26f5387b0c44cd0f2f19b373b, 213 lines: `git diff ea486c9b 0458cc11` and `git diff main` after 2281ebd7). `npm run build:readme -- --check` passes (15 files).
+
+### Round 2 fixes
+- P2 collapsed group after a reload: `syncPinCopies(copies, label, now)` reads dsh's workspaces list. A pinned project in the loaded list without a row: in Workspace Tree (`dsh.workspace.view.v5`.groupBy) it walks `parentProjects(now.items)` up to the nearest project row on the page. Only when that row has `aria-expanded="false"` it builds the copy from that group's section (`pinCopyOf(..., stand)`): the `[class*="_title"]` element gets the project title, row children without a class (parts of other features) go, and the pin mark is a clone of a hidden template mark (`data-composer-plus-pin-template`) that the overlay draws while a pin exists. `group` = that row's id, so a copy click expands the group. `sig` holds the group row HTML, the label, the parent name, the title and the template mark.
+- P3 keep rule: the old `collapsed` rule is gone. A copy without a row exists only under the rule above. Archived-only filter (`archivedFilter: 'only'`): a project without an archived chat id gets no copy (ponytail: a blank or subagent archived chat still counts).
+- P4: the label uses `label.replace('{name}', () => group)`; `assistantApartCss` also hides `[data-composer-plus-pinned-copy="<id>"]` of the hidden Assistant project; the README limits sentence in the 13 READMEs now says that a click on the copy acts like a click on the project row and expands a collapsed group. `docs/features.json` makes no claim about the copy click (checked: its only "click" is the right-click), so it did not change.
+- Tests: `test/project-pin.test.mjs` (collapsed group with the template mark, title, label, no part of other features, same node without change, click to the group row, `$&`, collapsed grandparent with the direct parent name, archived-only without and with an archived chat, expanded group without the row, WorkSpace view, expand again); `test/assistant-bot-client.test.mjs` (the copy selector); `test/browser-project-pin.mjs` step 5b: close mono-repo, reload, expect both top copies with "in mono-repo", the pin mark and the project title, picture `collapsed-after-reload`, then the copy click expands the group.
+
+### Checks after the round 2 fixes (uncommitted work, then this checkpoint commit)
+- `node test/project-pin.test.mjs`, `node test/assistant-bot-client.test.mjs`, `node test/recent-projects.test.mjs`: pass. `npm run build:readme -- --check`: pass. `git diff --check`: clean.
+- `npm test`: first run 196/197 (`test/removal-guard.test.mjs` "every part passes", while the browser test ran beside it), then 197/197 twice; `node test/removal-guard.test.mjs` alone 5/5 pass. This branch does not change that code.
+- `test/browser-project-pin.mjs` (headless): PASS on 0.3.0-rc.2, 0.3.0-rc.1, 0.2.3-alpha.4, 0.2.3-alpha.3, 0.2.3-alpha.2, 0.2.2-rc.5, 0.2.2-rc.3. 0.2.3-alpha.1: the throwaway dsh does not start (`cordis-plugin-loader` 1.1.0 in that install has no `EntryValidationError` export), before any plugin code runs.
+- Pictures in `~/Library/Caches/fix-pinned-projects-on-top-shots/after-branch/` (`<version>-workspace-view.png`, `-workspace-tree-view.png`, `-collapsed-after-reload.png`). 0.3.0-rc.2 collapsed after reload: docs and web at the top with "in mono-repo" and the pin mark, then docs-site (pinned), acme-web, weather-cli, mono-repo (closed). Before (main): `before-main/` from the first chat.
+
+### Review round 3 (separate subagent pin-review-3, review-guard, on `git diff main` with the uncommitted fixes)
+- Started 2026-12-17 01:20; no result at the checkpoint commit.
+
+### Not verified
+- The real desktop app's sidebar (only the throwaway web dsh).
+- Whether the single red `removal-guard` run was its timing check under load (it printed only "every part passes").
+- dsh 0.2.3-alpha.1 (the install does not start), 0.2.0 and 0.2.1 (no project menu, so no pin).
+
 ### Last checkpoint
-- Branch HEAD: this plan commit after a8cff505. The chat stopped at the tool-call limit (about 150). Open steps: fix the round 2 findings above, run `node test/project-pin.test.mjs`, `npm test` and the browser test, take the after shots again, then review round 3 (round 2 had a P2). Then the step 5 report with the screenshots to Furkan, and only after his go: branch push, CI, main merge and push.
-- Last passing commands (on a8cff505): `npm test` 196/196 and `PLAYWRIGHT=/Users/furkancakir/Desktop/FurkanPRS/Kodlar/Projeler/test/Mergen/node_modules/playwright SHOTS_DIR=/Users/furkancakir/Library/Caches/fix-pinned-projects-on-top-shots/after-branch TMPDIR=/Users/furkancakir/Library/Caches/fix-pinned-projects-on-top/tmp node test/browser-project-pin.mjs /Users/furkancakir/ai-maintenance/dsh-composer-plus/dsh/0.3.0-rc.2/node_modules/@deepseek-ai/dsh/lib/bin.js` PASS.
+- Branch HEAD: this checkpoint commit after 2281ebd7. Open: the result of review round 3 and its fixes (more rounds while a round has P1/P2), then the report to Damon. Local commits only.
+- Last passing commands: `npm test` 197/197 and the browser test command of the earlier checkpoint with the seven bins above.

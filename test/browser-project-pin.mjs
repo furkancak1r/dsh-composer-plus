@@ -190,6 +190,20 @@ try {
         await row('mono-repo').click(); await pause(400);
         assert.equal(await row('mono-repo/docs').count(), 0, 'the group is closed');
         assert.ok(await copyOfName('mono-repo/docs'), 'the top copy stays while the group is closed');
+        // A reload with the group closed: dsh draws no child row, and the top copies still stand at the top.
+        await page.reload(); await ready(page);
+        assert.equal(await row('mono-repo').getAttribute('aria-expanded'), 'false', 'the group stays closed after the reload');
+        assert.equal(await row('mono-repo/docs').count(), 0, 'no child row after the reload');
+        assert.deepEqual((await shown(null)).names, ['mono-repo/docs', 'mono-repo/web', 'docs-site', 'acme-web', 'weather-cli', 'mono-repo'], 'closed group after a reload: the pins at the top');
+        for (const name of ['mono-repo/docs', 'mono-repo/web']) {
+          const copy = await copyOfName(name);
+          assert.ok(copy && copy.hidden === 'true' && copy.rows === 0 && copy.buttons === 0, `${name}: a visual-only top copy`);
+          assert.equal(copy.label, 'in mono-repo', `${name}: the group label`);
+          assert.equal(copy.marks, 1, `${name}: the pin mark`);
+          assert.ok(copy.text.startsWith(basename(name)), `${name}: the project title, not the group title (${copy.text})`);
+        }
+        await page.mouse.move(1000, 700); await pause(300);
+        await save('collapsed-after-reload');
         await copyRow().click({ force: true }); await pause(500);
         await row('mono-repo/docs').waitFor(); await pause(300);
         assert.equal(await row('mono-repo').getAttribute('aria-expanded'), 'true', 'the copy click expands the closed group');
