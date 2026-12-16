@@ -1757,6 +1757,18 @@
     "cloudGuideUrl": "https://api-docs.deepseek.com/guides/asr"
   },
   "dsh-composer-plus": {
+    "intentEngine.title": "Pratinjau IntentEngine",
+    "intentEngine.hint": "Hanya saran lokal. Mengirim tiga pilihan berikut, bukan chat atau proyek. Tidak ada tindakan yang dijalankan.",
+    "intentEngine.issue": "Masalah",
+    "intentEngine.phase": "Tahap",
+    "intentEngine.goal": "Tujuan",
+    "intentEngine.run": "Lihat tindakan berikutnya",
+    "intentEngine.loading": "Memeriksa…",
+    "intentEngine.abstained": "Tidak ada rekomendasi untuk kondisi ini.",
+    "intentEngine.unavailable": "Pratinjau lokal tidak tersedia. Periksa IntentEngine dan coba lagi.",
+    "intentEngine.confidence": "Keyakinan",
+    "intentEngine.success": "Perkiraan keberhasilan",
+    "intentEngine.approval": "Memerlukan persetujuan",
     "settings.nav": "Composer Plus",
     "settings.intro": "Aktifkan atau nonaktifkan fitur dsh-composer-plus satu per satu. Perubahan langsung berlaku di perangkat ini.",
     "feature.changesPanel": "Panel perubahan",

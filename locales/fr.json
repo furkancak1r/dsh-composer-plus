@@ -1757,6 +1757,18 @@
     "cloudGuideUrl": "https://api-docs.deepseek.com/guides/asr"
   },
   "dsh-composer-plus": {
+    "intentEngine.title": "Aperçu IntentEngine",
+    "intentEngine.hint": "Suggestion locale uniquement. Envoie les trois choix, jamais la discussion ni le projet. Aucune action exécutée.",
+    "intentEngine.issue": "Problème",
+    "intentEngine.phase": "Phase",
+    "intentEngine.goal": "Objectif",
+    "intentEngine.run": "Afficher la prochaine action",
+    "intentEngine.loading": "Vérification…",
+    "intentEngine.abstained": "Aucune recommandation pour cet état.",
+    "intentEngine.unavailable": "Aperçu local indisponible. Vérifiez IntentEngine et réessayez.",
+    "intentEngine.confidence": "Confiance",
+    "intentEngine.success": "Réussite estimée",
+    "intentEngine.approval": "Nécessiterait une approbation",
     "settings.nav": "Composer Plus",
     "settings.intro": "Activez ou désactivez individuellement les fonctionnalités de dsh-composer-plus. Les modifications s’appliquent immédiatement sur cet appareil.",
     "feature.changesPanel": "Panneau des modifications",

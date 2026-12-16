@@ -1757,6 +1757,18 @@
     "cloudGuideUrl": "https://api-docs.deepseek.com/guides/asr"
   },
   "dsh-composer-plus": {
+    "intentEngine.title": "IntentEngine-Vorschau",
+    "intentEngine.hint": "Nur lokaler Vorschlag. Sendet die drei ausgewählten Angaben, weder Chat noch Projekt. Nichts wird ausgeführt.",
+    "intentEngine.issue": "Problem",
+    "intentEngine.phase": "Phase",
+    "intentEngine.goal": "Ziel",
+    "intentEngine.run": "Nächste Aktion anzeigen",
+    "intentEngine.loading": "Wird geprüft…",
+    "intentEngine.abstained": "Keine Empfehlung für diesen Zustand.",
+    "intentEngine.unavailable": "Lokale Vorschau nicht verfügbar. Prüfe IntentEngine und versuche es erneut.",
+    "intentEngine.confidence": "Konfidenz",
+    "intentEngine.success": "Geschätzter Erfolg",
+    "intentEngine.approval": "Würde eine Freigabe erfordern",
     "settings.nav": "Composer Plus",
     "settings.intro": "Einzelne Funktionen von dsh-composer-plus ein- oder ausschalten. Änderungen gelten sofort auf diesem Gerät.",
     "feature.changesPanel": "Änderungsbereich",

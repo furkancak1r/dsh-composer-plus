@@ -3492,6 +3492,18 @@
     "object.navigation": "Ham veri gezintisi"
   },
   "dsh-composer-plus": {
+    "intentEngine.title": "IntentEngine önizlemesi",
+    "intentEngine.hint": "Yalnızca yerel öneri. Aşağıdaki üç seçim gönderilir; sohbet veya proje verisi gönderilmez. Hiçbir eylem çalıştırılmaz.",
+    "intentEngine.issue": "Sorun",
+    "intentEngine.phase": "Aşama",
+    "intentEngine.goal": "Hedef",
+    "intentEngine.run": "Sonraki eylemi önizle",
+    "intentEngine.loading": "Kontrol ediliyor…",
+    "intentEngine.abstained": "Bu durum için öneri yok.",
+    "intentEngine.unavailable": "Yerel önizleme kullanılamıyor. IntentEngine’i kontrol edip tekrar deneyin.",
+    "intentEngine.confidence": "Güven",
+    "intentEngine.success": "Tahmini başarı",
+    "intentEngine.approval": "Onay gerektirir",
     "settings.nav": "Composer Plus",
     "settings.intro": "dsh-composer-plus özelliklerini ayrı ayrı açıp kapatın. Değişiklikler bu cihazda hemen uygulanır.",
     "language.title": "Uygulama dili",

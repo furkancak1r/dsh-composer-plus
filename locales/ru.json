@@ -1757,6 +1757,18 @@
     "cloudGuideUrl": "https://api-docs.deepseek.com/guides/asr"
   },
   "dsh-composer-plus": {
+    "intentEngine.title": "Предпросмотр IntentEngine",
+    "intentEngine.hint": "Только локальная рекомендация. Отправляются три выбранных значения, а не чат или проект. Действия не выполняются.",
+    "intentEngine.issue": "Проблема",
+    "intentEngine.phase": "Этап",
+    "intentEngine.goal": "Цель",
+    "intentEngine.run": "Показать следующее действие",
+    "intentEngine.loading": "Проверка…",
+    "intentEngine.abstained": "Для этого состояния нет рекомендации.",
+    "intentEngine.unavailable": "Локальный предпросмотр недоступен. Проверьте IntentEngine и повторите попытку.",
+    "intentEngine.confidence": "Уверенность",
+    "intentEngine.success": "Оценка успеха",
+    "intentEngine.approval": "Потребовалось бы одобрение",
     "settings.nav": "Composer Plus",
     "settings.intro": "Включайте и отключайте отдельные функции dsh-composer-plus. Изменения сразу применяются на этом устройстве.",
     "feature.changesPanel": "Панель изменений",

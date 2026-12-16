@@ -1757,6 +1757,18 @@
     "cloudGuideUrl": "https://api-docs.deepseek.com/guides/asr"
   },
   "dsh-composer-plus": {
+    "intentEngine.title": "IntentEngine 미리보기",
+    "intentEngine.hint": "로컬 제안만 제공합니다. 아래 세 값만 보내며 채팅이나 프로젝트는 전송하거나 작업을 실행하지 않습니다.",
+    "intentEngine.issue": "문제",
+    "intentEngine.phase": "단계",
+    "intentEngine.goal": "목표",
+    "intentEngine.run": "다음 작업 미리보기",
+    "intentEngine.loading": "확인 중…",
+    "intentEngine.abstained": "이 상태에는 추천이 없습니다.",
+    "intentEngine.unavailable": "로컬 미리보기를 사용할 수 없습니다. IntentEngine을 확인하고 다시 시도하세요.",
+    "intentEngine.confidence": "신뢰도",
+    "intentEngine.success": "예상 성공률",
+    "intentEngine.approval": "승인이 필요합니다",
     "settings.nav": "Composer Plus",
     "settings.intro": "dsh-composer-plus의 개별 기능을 켜거나 끕니다. 변경 사항은 이 기기에 즉시 적용됩니다.",
     "feature.changesPanel": "변경 사항 패널",

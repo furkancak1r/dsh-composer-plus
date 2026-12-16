@@ -1757,6 +1757,18 @@
     "cloudGuideUrl": "https://api-docs.deepseek.com/guides/asr"
   },
   "dsh-composer-plus": {
+    "intentEngine.title": "IntentEngine プレビュー",
+    "intentEngine.hint": "ローカルの提案のみ。下の 3 つの選択肢だけを送り、チャットやプロジェクトは送信しません。操作は実行されません。",
+    "intentEngine.issue": "問題",
+    "intentEngine.phase": "段階",
+    "intentEngine.goal": "目標",
+    "intentEngine.run": "次の操作をプレビュー",
+    "intentEngine.loading": "確認中…",
+    "intentEngine.abstained": "この状態の提案はありません。",
+    "intentEngine.unavailable": "ローカルプレビューを利用できません。IntentEngine を確認して再試行してください。",
+    "intentEngine.confidence": "確信度",
+    "intentEngine.success": "成功の見込み",
+    "intentEngine.approval": "承認が必要です",
     "settings.nav": "Composer Plus",
     "settings.intro": "dsh-composer-plus の各機能のオン／オフを切り替えます。変更はこのデバイスにすぐに適用されます。",
     "feature.changesPanel": "変更パネル",

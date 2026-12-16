@@ -34,6 +34,7 @@ import { fileURLToPath } from 'node:url';
 import * as backups from './backup.mjs';
 import { installPdos } from './src/pdos/routes/host-routes.mjs';
 import { switchStore } from './src/pdos/store/switch-store.mjs';
+import { installIntentEngine } from './src/intent-engine.mjs';
 
 export const name = 'dsh-composer-plus';
 export const inject = ['connection', 'subprocess', 'sessionQuery', 'sessionController'];
@@ -2653,6 +2654,7 @@ export function apply(ctx, config) {
   });
   installPlannedSteps(ctx, home);
   installAdvisor(ctx, home);
+  installIntentEngine(ctx);
   installTurkishSkill(ctx, home);
   installUntangle(ctx, home);
   installApproveButton(ctx, home, undefined, deployProductsOf(config));

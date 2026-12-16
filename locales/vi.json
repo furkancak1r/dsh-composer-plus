@@ -1757,6 +1757,18 @@
     "cloudGuideUrl": "https://api-docs.deepseek.com/guides/asr"
   },
   "dsh-composer-plus": {
+    "intentEngine.title": "Xem trước IntentEngine",
+    "intentEngine.hint": "Chỉ gợi ý cục bộ. Chỉ gửi ba lựa chọn bên dưới, không gửi nội dung chat hay dự án. Không thực hiện thao tác.",
+    "intentEngine.issue": "Vấn đề",
+    "intentEngine.phase": "Giai đoạn",
+    "intentEngine.goal": "Mục tiêu",
+    "intentEngine.run": "Xem trước bước tiếp theo",
+    "intentEngine.loading": "Đang kiểm tra…",
+    "intentEngine.abstained": "Không có gợi ý cho trạng thái này.",
+    "intentEngine.unavailable": "Không thể xem trước cục bộ. Kiểm tra IntentEngine và thử lại.",
+    "intentEngine.confidence": "Độ tin cậy",
+    "intentEngine.success": "Khả năng thành công ước tính",
+    "intentEngine.approval": "Cần phê duyệt",
     "settings.nav": "Composer Plus",
     "settings.intro": "Bật hoặc tắt từng tính năng của dsh-composer-plus. Thay đổi có hiệu lực ngay trên thiết bị này.",
     "feature.changesPanel": "Bảng thay đổi",
