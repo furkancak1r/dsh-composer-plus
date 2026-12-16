@@ -1,0 +1,17 @@
+{
+  "about": "A dsh scheduled delivery (source.kind schedule) that is a reminder: index.js reminderDelivery and Tether's reminderDelivery read this table (test/tether-reminder.test.mjs, the iOS ReminderTests). Furkan's rule (2026-12-15): only a delivery whose reminder prompt starts with \"Hatırlatma\" is a reminder; the texts are dsh-schedule renderReminderFraming and renderRecurringReminderBatchFraming.",
+  "cases": [
+    { "text": "[SCHEDULE REMINDER]\nThis is a scheduled message from the user\nschedule_id_json: \"s1\"\noccurrence_at: 2026-12-15T14:00:00.000Z\nreminder_prompt_json: \"Hatırlatma: su iç\"", "reminder": true },
+    { "text": "[SCHEDULE REMINDER]\nThis is a scheduled message from the user\nschedule_id_json: \"s2\"\noccurrence_at: 2026-12-15T14:00:00.000Z\nreminder_prompt_json: \"Hatırlatma (Furkan 15.12'de istedi): \\\"bankayı ara\\\"\\nsaat 15:00\"", "reminder": true },
+    { "text": "[SCHEDULE REMINDER]\nThis is a scheduled message from the user\nschedule_id_json: \"s3\"\noccurrence_at: 2026-12-15T06:00:00.000Z\nreminder_prompt_json: \"Sabah proje özeti: projeleri gözden geçir\"", "reminder": false },
+    { "text": "[SCHEDULE REMINDER]\nThis is a scheduled message from the user\nschedule_id_json: \"s4\"\noccurrence_at: 2026-12-15T06:00:00.000Z\nreminder_prompt_json: \"Bana hatırlat: Hatırlatma\"", "reminder": false },
+    { "text": "[SCHEDULE REMINDER]\nThis is a scheduled message from the user\nschedule_id_json: \"s5\"\noccurrence_at: 2026-12-15T06:00:00.000Z\nreminder_prompt_json: \"hatırlatma: küçük harf\"", "reminder": false },
+    { "text": "[SCHEDULE REMINDER BATCH]\nThis is a scheduled message from the user\nreminders_json: [{\"schedule_id\":\"a\",\"occurrence_at\":\"2026-12-15T06:00:00.000Z\",\"reminder_prompt\":\"Sabah proje özeti\"},{\"schedule_id\":\"b\",\"occurrence_at\":\"2026-12-15T06:00:00.000Z\",\"reminder_prompt\":\"Hatırlatma: ilaç\"}]", "reminder": true },
+    { "text": "[SCHEDULE REMINDER BATCH]\nThis is a scheduled message from the user\nreminders_json: [{\"schedule_id\":\"a\",\"occurrence_at\":\"2026-12-15T06:00:00.000Z\",\"reminder_prompt\":\"Haftalık temizlik\"}]", "reminder": false },
+    { "text": "[SCHEDULE CHANGE]\nreminder_prompt_json: \"Hatırlatma: su iç\"", "reminder": false },
+    { "text": "Hatırlatma: su iç", "reminder": false },
+    { "text": "[SCHEDULE REMINDER]\nreminder_prompt_json: not json", "reminder": false },
+    { "text": "[SCHEDULE REMINDER BATCH]\nreminders_json: {\"reminder_prompt\":\"Hatırlatma\"}", "reminder": false },
+    { "text": "", "reminder": false }
+  ]
+}
