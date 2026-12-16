@@ -31,7 +31,7 @@ const measure = (page, id) => page.evaluate((id) => {
   const docked = p?.dataset.sessionPanel === 'docked' && p.offsetParent !== null;
   const approve = stack?.querySelector('[data-composer-plus-approve="card"]');
   return { docked, seat: body?.getAttribute('data-composer-plus-status-seat') ?? null, panel: docked ? box(p) : null, panelHit: docked && hit(p), panelScrolls: docked && p.scrollHeight > p.clientHeight + 1,
-    stack: box(stack), approve: box(approve), approveHit: hit(approve), input: box(body?.querySelector('[data-composer-input]')), seatBox: box(body?.querySelector('[data-composer-seat]')), height: innerHeight };
+    stack: box(stack), approve: box(approve), approveHit: hit(approve), input: box(body?.querySelector('[data-composer-input]')), seatBox: box(body?.querySelector('[data-composer-seat]')), body: box(body), height: innerHeight };
 }, id);
 /** The faults of one place: the stack ends above the message box, Onayla is in the window and takes a click; under dsh's
  * panel the stack starts 8px under it and the Damon chat body has the "dsh" mark; without it, the old place's mark. */
@@ -104,7 +104,7 @@ try {
         return m;
       };
       // 1. The short panel (the seed: 4 subagent rows).
-      await size(1440, 900); const short1440 = await check(1440, 900, 'short');
+      await size(1440, 900); await check(1440, 900, 'short');
       await size(1280, 720); await check(1280, 720, 'short');
       if (hasPanel) {
         const cap = await ownCap(page, sessionId);
@@ -136,7 +136,8 @@ try {
       await shot(1280, 720);
       await size(1440, 900); const long900 = await check(1440, 900, 'long');
       if (hasPanel) assert.ok(long900.panelScrolls, 'the long panel scrolls in itself at 1440x900');
-      assert.ok(long900.stack.bottom <= short1440.stack.bottom + 1, `a long panel does not push the stack's end down (${long900.stack.bottom} > ${short1440.stack.bottom})`);
+      // The cap is the CSS `100% - 168px` of the chat body; main's full stack (before the tabs) ended exactly at it.
+      assert.ok(long900.stack.bottom <= long900.body.bottom - 168 + 1, `a long panel does not push the stack's end under its cap (${long900.stack.bottom} > ${long900.body.bottom - 168})`);
       await shot(1440, 900);
       // 2b. The reply cards cover the chat (the default view): dsh's panel is hidden with the chat, so the stack goes back to
       // its old place (no gap where the hidden panel is) and the cards make room for it (review r1, 2026-11-30).
