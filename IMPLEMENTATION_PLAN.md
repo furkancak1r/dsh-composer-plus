@@ -1,4 +1,4 @@
-# Tether: the keyboard stays open after the app writes the message field (branch fix/flaky-put-keyboard-test, base 4abc1cb0, 2026-12-16)
+# Tether: the keyboard stays open after the app writes the message field (branch fix/flaky-put-keyboard-test, base 4abc1cb0, local main 1a347ef8 merged in 859f6c1f, 2026-12-16)
 
 Task (Damon, Furkan's approval 2026-12-16, not live): find why `CoreTests.testPutShowsNewText` ("the keyboard stays open") fails sometimes and make it pass every time without a weaker check. Decide first: a product race or only a test timing problem. Tests, a separate review, a local commit on this branch. No merge, no push.
 
@@ -9,11 +9,11 @@ Task (Damon, Furkan's approval 2026-12-16, not live): find why `CoreTests.testPu
 - Real failure, pre-fix run at 10:12:36: `Tests.swift:468: XCTAssertTrue failed - the keyboard stays open`. The simulator log of that run (DSHMobile pid 71786): the keyboard comes up for the field at 10:12:37.25, then at 10:12:37.925 `Reloading input views for key-window scene responder: <(null)>`, the keyboard hides and the text input session ends. No other app launch or install on the simulator in that window.
 - Forced orders (temporary test copy with a small view that has the same `.focused` + `.id(field)` + `put`, removed before the commit; 2 runs x 5 each):
   - `focused = true` (Bool) set in `put` itself, while the old field still has the focus: the new field never gets the focus (10/10 no focus).
-  - The current code (`DispatchQueue.main.async { focused = true }`): the block saw `focused == false` each time (the old field's removal had already cleared the focus), so `true` was a change and the new field got the focus (10/10).
+  - The current code (`DispatchQueue.main.async { focused = true }`): the block saw `focused == false` each time (the cause is an inference: see the next item), so `true` was a change and the new field got the focus (10/10).
   - `@FocusState Int?` with `.focused($f, equals: field)` and `f = field` in `put`, at once or async: the new field gets the focus (10/10 each).
 - Inference (see "Not verified"): the current code works only when SwiftUI removes the old field (and clears the Bool) before the main-queue block runs. When the block runs first, `focused = true` changes nothing and the removal then closes the keyboard: the same result as the forced Bool order.
 - Timeline copy (8 + 10 runs, also with 12 busy threads): in the normal order the new field gets the focus 60-100 ms after `draftPushed`.
-- Other Tether UI tests: Tests.swift lines 1097/1108 (notify settings screenshot, skipped without SHOT_DIR) and 1927, 1973, 2013, 2977 wait a fixed 1-2 s after `makeKeyAndVisible` only before a screenshot (SHOT_DIR) and check no focus or keyboard state. No other test waits for a focus. No change.
+- Other Tether UI tests (line numbers at base 4abc1cb0; main's merge moved the later ones down by 87 lines): Tests.swift lines 1097/1108 (notify settings screenshot, skipped without SHOT_DIR) and 1927, 1973, 2013, 2977 wait a fixed 1-2 s after `makeKeyAndVisible` only before a screenshot (SHOT_DIR) and check no focus or keyboard state. Main's new `testFollowingChatStaysResponsive` waits 1.5 s and checks the scroll and a responsive main thread, not the focus. No other test waits for a focus. No change.
 
 ## Decision
 Product race, fixed in the product: the focus names the field (`@FocusState private var focusedField: Int?`, `.focused($focusedField, equals: field)`, `put` sets `focusedField = field` in the same update). `focused` stays as a read-only `Bool` (`focusedField != nil`) for `put` and the completion task; the transcript tap sets `nil`. The XCTest is unchanged: it already polls the real state (`isFirstResponder`).
@@ -34,9 +34,11 @@ Product race, fixed in the product: the focus names the field (`@FocusState priv
 - After the fix: 10/10, then 30/30 more (40/40).
 - Full iOS suite: 141 tests, 2 skipped, 0 failures (TEST SUCCEEDED).
 - `npm test`: first run 193/194 (one file red, not shown because the output was cut); the next 3 runs 194/194. After the review's P4 fixes: one run 193/194 (`test/removal-guard.test.mjs` exit 1; that file alone passed 3/3), then 194/194 (11:59). `git diff --check` clean.
+- After the merge 859f6c1f (local main 1a347ef8 into the branch; one conflict at the top of this file, both new sections kept by hand; UI.swift merged without a conflict): `npm test` 195/195. Full iOS suite on the idle simulator iPhone 17 Pro Max iOS 26.5 (`787CAECE-7075-4681-B0CE-7FBE5A5DFD49`): first run (12:22) TEST FAILED, 139 passed, 2 skipped, 1 failed: main's `AgentboxIdeasTests/testFollowingChatStaysResponsive` crashed with SIGTRAP; the crash report shows its own watchdog `fatalError` at Tests.swift:1981 ("the main thread hung for 5 s"). The next 2 full runs: 142 tests, 2 skipped, 0 failures (TEST SUCCEEDED). That test alone with `-test-iterations 5`: 5/5 pass (9.3-10.4 s each). `testPutShowsNewText` passed in all 3 full runs.
 
 ## Review
 - review-guard (separate subagent `review-guard-put`, default model: the Sonnet route was not available; it ran without the `damon-reviewer` preset, because Damon's message that asked for that preset came after the round was complete): no P1/P2/P3; 2 P4 (a run rate in a test comment, an inference under "Evidence (verified)"), both fixed. After the fixes: `node test/tether-assistant-tab.test.mjs` and `npm test` 194/194 pass, `git diff --check` clean.
+- review-guard on the final diff `git diff main...HEAD` after the merge (separate subagent `review-guard-merge`, default model; the subagent tool has no preset parameter, so it ran without `damon-reviewer`): P0 0, P1 0, P2 0, P3 0, P4 2 (this section did not record the merge, and a cause under "Evidence (verified)" was an inference), both fixed here. It also checked that the merge kept every change of both sides (the +/- lines of `git diff 1a347ef8 HEAD` equal those of `git diff 4abc1cb0 62834187`, and those of `git diff 62834187 HEAD` equal those of `git diff 4abc1cb0 1a347ef8`). Diff: 3 files, about 70 lines, no migration, permission, security, SAP write or deploy: one round.
 
 ## Not verified
 - That the block ran before the removal in the real failing run: the log shows the result (focus to null, keyboard closed), not the order. The forced Bool order gives the same result every time.
@@ -44,9 +46,10 @@ Product race, fixed in the product: the focus names the field (`@FocusState priv
 - Which `npm test` file was red in the first run (1 of 4 runs), and if it relates to this change: the changed file `tether-assistant-tab.test.mjs` passed alone and in the 3 later runs.
 - The `removal-guard.test.mjs` red run after the P4 fixes: its failure text was not shown (output cut). The file does not read `tether/`, `UI.swift` or the changed test, passed alone 3/3 and in the next full run; that it is a flaky test outside this change is an inference.
 - The cause of the 3 pre-fix "unexpected exit" runs: one shows signal 9 and a second launch request in the log; that it came from another chat's run on the same simulator is an inference. These runs are not assertion failures of the test, and the fix does not change them.
+- The cause of the `testFollowingChatStaysResponsive` watchdog crash in the first post-merge iOS run: the test and the code that it checks came from main (350f032a), not from this branch, and the test passed in the next 2 full runs and 5/5 alone. That a busy Mac (two other booted simulators, the build of the same run) slowed the main thread past the test's 5 s limit is an inference.
 
 ## Last checkpoint
-2026-12-16: fix, checks and review done; local commit on this branch. No merge, no push. Open: nothing for this task. Last passing commands: the full iOS suite above (141 tests, 0 failures) and `npm test` 194/194.
+2026-12-16 (Furkan's approval, onay-jetonu 2026-12-16-tether-main-1, not live): local main 1a347ef8 merged into the branch (859f6c1f); review on the final diff clean (no P0/P1/P2), its 2 P4 fixed in this plan. Last passing commands: full iOS suite (142 tests, 2 skipped, 0 failures) and `npm test` 195/195 on 859f6c1f. Open steps: push the branch, wait for its GitHub Actions run (`test`, `browser`), merge into main with `--no-ff`, push main, read main's CI. No live copy, no DSH restart, no release, no npm publish; the branch and its worktree stay.
 
 # Remote computers: a black window without a way back (branch fix/remote-mac-switch-black-screen, base main 9c8830f6, 2026-12-15)
 
