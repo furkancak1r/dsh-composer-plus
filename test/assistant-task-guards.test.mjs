@@ -275,6 +275,15 @@ await check('item 11: real approvals of 2026-11-30 (table)', async () => {
     ['cut: a message one character over the limit', REPORT, undefined, [msg(1, REPORT, 30), msg(2, `bekle ${'x'.repeat(55)}`, 20)], undefined],
     ['cut: "İPTAL ET" in capitals (Turkish İ folded)', REPORT, undefined, [msg(1, REPORT, 30), msg(2, 'Tamam ama şunu söyleyeyim: İPTAL EDİYORUM bunu, başlığı yarın yeniden konuşacağız', 20)], revoke('22:10', 'iptal ediyorum')],
     ['cut: a frame word ("canlı değil") is not a shared word', REPORT, undefined, [msg(1, REPORT, 30), msg(2, 'Tether ekranı da canlı değil, ok işaretlerine de gerek yok, renkleri koyulaştıralım', 20)], undefined],
+    // Review round 1: stems (P1: an inflected form of a word of the quote), a stop word with Turkish letters in the
+    // quote is no content word (P3), and the whole words dur, durun, stop and cancel are revoke phrases (P3).
+    ['cut: an inflected word of the quote ("hazırlığı")', REPORT, undefined, [msg(1, REPORT, 30), msg(2, 'Promes hazırlığını bugün bekleyelim, ben yarın sabah sonuçlara yeniden bakacağım lütfen', 20)], revoke('22:10', 'bekleyelim')],
+    ['cut: "kalsın" in the quote and in a later message', "Onaylıyorum (canlı değil): Tether ekranındaki ok işaretleri kalsın, raporun tablosu düzeltilsin", undefined,
+      [msg(1, "Onaylıyorum (canlı değil): Tether ekranındaki ok işaretleri kalsın, raporun tablosu düzeltilsin", 30), msg(2, 'Promes başlığı böyle kalsın, sadece sütunların sırasını yarın konuşalım lütfen', 20)], undefined],
+    ['cut: "dur" in a long message', REPORT, undefined, [msg(1, REPORT, 30), msg(2, 'Dur, önce Tether ekranının renklerine bakalım, sonra başka bir işe geçeriz lütfen', 20)], revoke('22:10', 'dur')],
+    ['cut: "STOP" in a long message', REPORT, undefined, [msg(1, REPORT, 30), msg(2, 'STOP. Tether ekranının renklerine bakalım önce, sonra başka bir işe geçeriz lütfen', 20)], revoke('22:10', 'stop')],
+    ['cut: "cancel" in a long message', REPORT, undefined, [msg(1, REPORT, 30), msg(2, 'Please cancel that, I want to look at the Tether screen colors first and talk later', 20)], revoke('22:10', 'cancel')],
+    ['cut: "iptal" as a noun in a long message', REPORT, undefined, [msg(1, REPORT, 30), msg(2, 'Tether iptal ekranının renklerine yarın bakalım, sen şimdilik başka bir işe geç lütfen', 20)], undefined],
   ];
   // Review 4: an event without a time does not throw (P3); a queued prompt's 12 hours count from the time it first entered
   // the inbox, also after a queue move (P4, Auto review's sentAt).

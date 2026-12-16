@@ -965,6 +965,54 @@ await check('the gate: the revoke cut of a later message', async () => {
   logs.set('damon', [gui(1, branchOnly, now - 90000), gui(2, worktreeOnly.replace('dal kalsın, ', ''), now - 60000), gui(3, long('Geçici klasörü şimdilik silme, içindeki dosyalara bakacağım'), now - 30000)]);
   assert.deepEqual(await gate('damon', 'git branch -d fix/x'), { kind: 'allow' }, 'the branch approval stays');
   refused(await gate('damon', 'git worktree remove .worktrees/fix-x'), 'a worktree');
+  // Review round 1 (P1): an inflected later message ("Dalı", "klasörünü") revokes the kind that it names; (P3) a stop
+  // word with Turkish letters ("kalsın") in the approval is no content word, so a later "kalsın" shares nothing.
+  const kindRows = [
+    // [name, approval, later message, command, allowed]
+    ['"Dalı ve klasörünü … silmeyelim"', both, 'Dalı ve klasörünü şimdilik silmeyelim, önce ekran görüntülerine bakmam lazım, sonra karar veririz.', 'git branch -d fix/x', false],
+    ['"Dalı ve klasörünü … silmeyelim" (worktree)', both, 'Dalı ve klasörünü şimdilik silmeyelim, önce ekran görüntülerine bakmam lazım, sonra karar veririz.', 'git worktree remove .worktrees/fix-x', false],
+    ['"Dalı şimdilik silmeyin"', branchOnly, 'Dalı şimdilik silmeyin lütfen, içindeki commitlere yarın sabah tekrar bakmak istiyorum, sonra konuşuruz.', 'git branch -d fix/x', false],
+    ['"Worktree klasörünü silme"', both, 'Worktree klasörünü silme, içinde kaydedilmemiş dosyalar olabilir, önce onları kontrol etmem lazım.', 'git worktree remove .worktrees/fix-x', false],
+    ['"kalsın" in the approval and in a later message about a report', worktreeOnly, 'Raporun başlığı böyle kalsın, sadece tablodaki sütunların sırasını düzeltelim lütfen', 'git worktree remove .worktrees/fix-x', true],
+    ['a long message about the branch without a stop word', branchOnly, 'Dalın içindeki commitlere yarın sabah tekrar bakacağım, sen şimdilik raporu yazmaya devam et lütfen.', 'git branch -d fix/x', true],
+  ];
+  for (const [name, approval, text, command, allowed] of kindRows) {
+    logs.set('damon', [gui(1, approval, now - 60000), gui(2, text, now - 30000)]);
+    assert.equal((await gate('damon', command)).kind, allowed ? 'allow' : 'deny', `Assistant chat: ${name}`);
+    logs.set('chat-c', [typedEvent(1, relayOf(approval))]);
+    assert.equal((await gate('chat-c', command)).kind, allowed ? 'allow' : 'deny', `relayed: ${name}`);
+    logs.set('damon', [typedEvent(1, 'Merhaba')]);
+    logs.set('chat-c', [gui(1, approval, now - 60000), gui(2, text, now - 30000)]);
+    assert.equal((await gate('chat-c', command)).kind, allowed ? 'allow' : 'deny', `typed in the branch chat: ${name}`);
+    logs.delete('chat-c');
+  }
+});
+
+// Review round 1 (P3): the branch chat's own events only (rule 10, a fork), Tether's prompt (an upper-case UUID), a
+// prompt that waits in the inbox, and a Composer Plus Turn rollback marker (rule 9).
+await check('the gate: a branch chat that is a fork, Tether, the inbox and a rollback', async () => {
+  logs.set('damon', [typedEvent(1, 'Merhaba')]);
+  const session = agents.get('chat-b').session;
+  logs.set('chat-b', [gui(1, both, now - 90000), typedEvent(2, 'Fix the bug.', now - 60000)]);
+  session.inheritedEventCount = 1;
+  try {
+    refused(await gate('chat-b', 'git branch -d fix/x'), 'a branch');
+    logs.set('chat-b', [typedEvent(1, 'Fix the bug.', now - 90000), gui(2, both, now - 60000)]);
+    assert.deepEqual(await gate('chat-b', 'git branch -d fix/x'), { kind: 'allow' }, 'a fork: typed after the inherited part');
+  } finally { session.inheritedEventCount = 0; }
+  const tether = (seq, text, time) => ({ seq, type: 'user/message', time, data: { content: [{ type: 'text', text }], source: { kind: 'user', rpcId: `A1B2C3D${seq}-E5F6-4A7B-8C9D-0E1F2A3B4C5D` } } });
+  logs.set('chat-b', [tether(1, both, now - 60000)]);
+  assert.deepEqual(await gate('chat-b', 'git branch -d fix/x'), { kind: 'allow' }, 'typed in Tether (an upper-case UUID)');
+  logs.set('chat-b', [tether(1, both, now - 60000), tether(2, 'bekle', now - 30000)]);
+  refused(await gate('chat-b', 'git branch -d fix/x'), 'a branch');
+  const queued = (seq, text, time) => ({ seq, type: 'agent/inbox/spliced', time, data: { target: 'next-step', start: 0, removedCount: 0, inserted: [{ id: `q-${seq}`, ...gui(seq, text).data }] } });
+  logs.set('chat-b', [queued(1, both, now - 60000)]);
+  assert.deepEqual(await gate('chat-b', 'git branch -d fix/x'), { kind: 'allow' }, 'a typed approval that waits in the inbox');
+  logs.set('chat-b', [gui(1, both, now - 60000), queued(2, 'bekle', now - 30000)]);
+  refused(await gate('chat-b', 'git branch -d fix/x'), 'a branch');
+  logs.set('chat-b', [gui(2, both), { seq: 3, type: 'user/message', time: now - 500, data: { content: [], source: { kind: 'composer-plus-rollback' } }, sourceEventSeqs: [2] }]);
+  refused(await gate('chat-b', 'git branch -d fix/x'), 'a branch');
+  logs.delete('chat-b');
 });
 
 await check('the merge-main flow passes with an approval that names both kinds', async () => {
