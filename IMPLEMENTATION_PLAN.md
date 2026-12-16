@@ -1,3 +1,80 @@
+# Five red browser tests on main (branch fix/red-browser-tests, base main ea486c9b, 2026-12-16)
+
+Approval (Furkan, exact text, typed in the Assistant chat on 2026-12-16, onay-jetonu 2026-12-16-cp-sohbet-2, not live):
+"Onaylıyorum (canlı değil): Composer Plus'ta sabitlenen proje hep üstte dalı (README cümlesi dahil) ve onay kuralı dalı
+yeni sohbetlerde sürsün: güncel main elle alınsın (plan, client.js, features.json ve README dil metinleri), review
+bulguları düzeltilsin, testler, ekran görüntüsü ve review; main'de kırmızı 5 tarayıcı testi yeni dalda düzeltilsin; Auto
+review onay kuralı dalı da düzeltilsin; hepsi yalnız yerel commit". This branch is the part "main'de kırmızı 5 tarayıcı
+testi yeni dalda düzeltilsin". Local commits only: no push, main merge, live copy, release, npm publish, DSH restart, or
+branch/worktree/folder removal. No change in MAIN. No Tether code (a difference goes to tether/FEATURES.md).
+
+## Goal
+Each test passes on each dsh version where it failed on main, with no weaker assertion. The cause of each red run is
+proven by raw output (not a timeout change alone). No test is skipped.
+
+## Tests and versions (red on main in earlier runs)
+| Test | Versions |
+|---|---|
+| test/browser-dismiss-task.mjs | 0.3.0 (rc.2) |
+| test/browser-idle-cpu.mjs | 0.3.0 (rc.2), 0.2.2-rc.5 |
+| test/browser-status-refresh.mjs step 3 | 0.3.0 (rc.2), 0.2.0-rc.2, 0.2.1-rc.2 |
+| test/browser-panel-cap.mjs | 0.3.0 (rc.2), 0.2.3-alpha.4 |
+| test/browser-idle-cpu.mjs view `canvas-motion` | 0.2.2-rc.5 |
+
+## Before runs (headless, chromiumSandbox true, one test at a time)
+| Test | dsh | Runs | Failing line (raw output) |
+|---|---|---|---|
+| status-refresh | rc.2, 0.2.0-rc.2, 0.2.1-rc.2 | 3/3 red each | :247 wait for `.cp-st-summary` "acme-api" after "Morning summary please" (30 s) |
+| dismiss-task | rc.2 | 3/3 red | :42 "timed out: two failed tasks" (both tasks "done") |
+| idle-cpu | rc.2 | 1 red (seed), 1 hung, 1 EADDRINUSE 3960 (the hung run's dsh) | scripts/demo-card-stack.mjs:316 "the sample data did not come" (4 tasks done, 0 running) |
+| idle-cpu | 0.2.2-rc.5 | 3 INACTIVE_EFFECT at start (index.js:11688), 2 runs red | :154 "canvas-motion: 1820 / 1811 style passes in 30 s" |
+| panel-cap | rc.2 | 3/3 red (1 hung) | :117 "dsh's panel counts 24 subagents" |
+| panel-cap | alpha.4 | 1 red | :150 "the old place under the reply cards" |
+
+## Causes (raw output)
+1. status-refresh: the fake model's `isOwn` took Composer Plus's hidden to-do note ("[Composer Plus → Assistant] These
+   to-do items wait …", index.js `composer-plus-todo-close`, commit 5936b9bc) as the user's newest message; it answered
+   'ok' and never called status_summary_set. Fix: the test's `isOwn` leaves out `^\[Composer Plus → Assistant\]`.
+2. dismiss-task and idle-cpu rc.2 seed: dsh 0.2.3+ starts a subagent child's prompt with "Agent <name> sent a message: "
+   (dsh-subagent continuation-messages.ts createAgentMessage). scripts/demo-card-stack.mjs matched `^DEMO-FAIL:`,
+   `^DEMO-DONE`, `^DEMO-RUN` only at the start. Fix: strip that prefix (other tests already accept it).
+3. idle-cpu rc.2 spinner check: dsh 0.3 draws the spinner with spans (`state-dot-rotate`, `breathe-*`; StateDot.tsx),
+   no `state-dot-spin`. Fix: accept `state-dot-(spin|rotate)`; the Settings step checks the style on span spinners.
+4. panel-cap rc.2: dsh 0.3 shows the count as the Alt ajanlar section's total badge (SessionPanel.tsx
+   `data-activity-badge="total"`), not "24 tamamlandı"; its fold is `button[data-activity-fold]`. After the fold opens,
+   the first read sees the stack at its old place (235 / 316) and the next read is right: the stack follows dsh's panel
+   one render later (wait fix: read until no fault, then check the last read).
+5. panel-cap alpha.4 step 2b: since 6f0a877f (2026-12-14, Furkan's "Alt ajanlar" fix) dsh's docked panel stays visible
+   over the reply cards, so the stack stays under it (seat `dsh`); the test still waited for the old place. Fix: step 2b
+   checks the stack under dsh's panel and that the feed text ends left of dsh's panel.
+6. idle-cpu rc.5 canvas-motion: Composer Plus's own canvas line animation `cp-cv-flow` (stroke-dashoffset on the two
+   `path.run` lines while tasks run). PAUSE='.cp-cv-lines' IDLE_S=10: styleCount 79 and PASS; without: 1811 per 30 s.
+   A fix changes a visible feature: OPEN, options for Furkan (see Open steps).
+7. idle-cpu rc.5 INACTIVE_EFFECT (index.js:11688 installUntangle ctx.inject): seen 3 times after the hung run; not seen
+   in 3 later rc.5 starts. Memory note: a known dsh start flake. Not changed.
+
+## After runs (so far)
+- status-refresh rc.2: PASS (1). dismiss-task rc.2: PASS (1). panel-cap rc.2: PASS (1, with the wait fix).
+
+Bins: ~/ai-maintenance/dsh-composer-plus/dsh/<version>/node_modules/@deepseek-ai/dsh/lib/bin.js (0.3.0-rc.1, 0.3.0-rc.2,
+0.2.3-alpha.4, 0.2.2-rc.5 ...); 0.2.0-rc.2 and 0.2.1-rc.2 only in
+~/Documents/testdeepseekharness/work/dsh-0.2.x-rc.2/node_modules/@deepseek-ai/dsh/lib/bin.js. "0.3.0" = the newest
+installed 0.3.0 build, 0.3.0-rc.2 (no 0.3.0 final is installed). Playwright: ~/Desktop/FurkanPRS/Kodlar/Projeler/test/Mergen/node_modules/playwright (1.58.0).
+Work files: ~/Library/Caches/fix-red-browser-tests (TMPDIR for the demo homes).
+
+## Checks
+1. Before: each red test headless 3 times per listed version; record stable red or flaky and the failing line.
+2. Cause in the test or the product, proven by raw output. Product wrong: fix the product. Wrong wait condition: fix the
+   wait. No weaker assertion.
+3. After: `npm test`; each fixed test 3 times per affected version.
+4. Merge the newest local main by hand if it moved, before the final review.
+5. review-guard (separate subagent, damon-reviewer preset) on `git diff main...HEAD`.
+
+## Last checkpoint
+2026-12-16 23:50: branch fix/red-browser-tests at ea486c9b, tree clean; this section written. Next: the before runs.
+
+---
+
 # Suggestions window: open, ask, stop (branch fix/status-suggestions-window, base main dfe1bb9c, 2026-12-15)
 
 Approval: Damon task for Furkan, 2026-12-15 (Furkan: "yeni öneri getir 8 yazıyor göremiyorum ne gelmiş tıkladım tekrar başladı durduramıyorum da imdat adam akıllı güncelle şunu composer plus"). Scope: tests, a separate review-guard, then a merge into local main only. No push, no live copy (the live copy needs Furkan's "tamam" on the screenshots). No change to `docs/features.json`, a README, `llms.txt`, `docs/ROUTES.md` or Tether code.

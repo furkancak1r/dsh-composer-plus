@@ -97,7 +97,12 @@ try {
         await pause(600);
       };
       const check = async (width, height, kind) => {
-        const m = await until(async () => { const v = await measure(page, sessionId); return v.stack && v.approve && v.input ? v : null; }, `the stack and Onayla at ${width}x${height}`);
+        // The stack follows dsh's panel one render later (useDshPanelBox: ResizeObserver, then React): read until the place
+        // has no fault (dsh 0.3 opens its fold from 0 rows to the cap in one step), then check the last read.
+        let last = null; let reads = 0; let first = null;
+        const m = await until(async () => { const v = await measure(page, sessionId); reads += 1; first ??= v.stack && v.approve && v.input ? v : null; last = v; return v.stack && v.approve && v.input && (!hasPanel || v.docked) && faults(v).length === 0 ? v : null; }, `the stack and Onayla at ${width}x${height}`)
+          .catch((e) => { if (last?.stack && last.approve && last.input) return last; throw e; });
+        if (first !== null && faults(first).length > 0) note(`${width}x${height}, ${kind}: no fault after ${reads} reads; the first read: ${faults(first).join('; ')}`);
         if (hasPanel) assert.equal(m.docked, true, `dsh docks its panel at ${width}x${height}`);
         assert.deepEqual(faults(m), [], `${kind} panel, ${width}x${height}`);
         note(`${width}x${height}, ${kind}: ${line(m)}`);
@@ -114,13 +119,18 @@ try {
       await rpc('session/prompt', { request: { requestId: `many-${Date.now()}`, sessionId, mode: 'queue', content: [{ type: 'text', text: 'DEMO-MANY' }] } });
       // The model got the step after the 20 subagent calls (it answers with the `onay` block there).
       await until(() => calls.some((c) => c.newest === 'DEMO-MANY' && c.step >= 20), 'the 20 subagent calls', 90000);
-      if (hasPanel) await until(async () => /(^|\D)24 (tamamlandı|completed)/.test(await page.locator(`#dsh-session-panel-${sessionId}`).innerText()), 'dsh\'s panel counts 24 subagents', 30000);
+      // dsh 0.2.3: "24 tamamlandı" (SubagentCatalog progress.completed); dsh 0.3: the total badge of its Alt ajanlar section.
+      const panelSel = `#dsh-session-panel-${sessionId}`;
+      const counted = async () => /(^|\D)24 (tamamlandı|completed)/.test(await page.locator(panelSel).innerText())
+        || (await page.locator(`${panelSel} [data-session-panel-section="subagents"] [data-activity-badge="total"] [aria-hidden="true"]`).allInnerTexts()).includes('24');
+      if (hasPanel) await until(counted, 'dsh\'s panel counts 24 subagents', 30000);
       await page.locator('[data-composer-plus-todos] [data-composer-plus-approve="card"]').waitFor({ timeout: 30000 });
       const shot = async (width, height) => {
         if (process.env.SHOTS) { const path = join(process.env.SHOTS, `${process.env.PREFIX ?? ''}dsh-${version}-${width}x${height}.png`); await page.mouse.move(5, 5); await pause(400); await page.screenshot({ path }); note(path); }
       };
       if (hasPanel) {
-        const fold = page.locator(`#dsh-session-panel-${sessionId} [data-session-panel-row="fold"] button[aria-expanded="false"]`);
+        // dsh 0.2.3: the fold row; dsh 0.3: the fold button of the activity section (ActivitySection data-activity-fold).
+        const fold = page.locator(`${panelSel} :is([data-session-panel-row="fold"] button, button[data-activity-fold])[aria-expanded="false"]`);
         if (await fold.count() === 1) { await fold.click(); note('dsh\'s fold opened (all subagent rows)'); }
         await until(async () => (await measure(page, sessionId)).panelScrolls, 'dsh\'s long panel scrolls in itself');
       }
@@ -138,17 +148,22 @@ try {
       if (hasPanel) assert.ok(long900.panelScrolls, 'the long panel scrolls in itself at 1440x900');
       assert.ok(long900.stack.bottom <= short1440.stack.bottom + 1, `a long panel does not push the stack's end down (${long900.stack.bottom} > ${short1440.stack.bottom})`);
       await shot(1440, 900);
-      // 2b. The reply cards cover the chat (the default view): dsh's panel is hidden with the chat, so the stack goes back to
-      // its old place (no gap where the hidden panel is) and the cards make room for it (review r1, 2026-11-30).
+      // 2b. The reply cards cover the chat (the default view). Since 6f0a877f (2026-12-14, Furkan: dsh's panel showed
+      // nothing after a click) dsh's docked panel stays visible over the cards: the stack stays 8px under it (all checks
+      // of `check`), and the cards' text ends left of dsh's panel (the feed keeps room for it).
       if (hasPanel) {
         await page.locator('[data-composer-plus-todos] [data-composer-plus-chat-toggle="hide"]').click();
-        const r = await until(async () => { const v = await measure(page, sessionId); return v.seat === 'open' && v.stack && v.approve ? v : null; }, 'the old place under the reply cards', 10000);
+        await until(async () => (await page.locator(`[data-conversation-content][data-conversation-session="${sessionId}"]`).getAttribute('data-composer-plus-replies')) === 'hidden', 'the reply cards cover the chat', 10000);
+        const r = await check(1440, 900, 'reply cards, long');
         const beside = await page.locator('[data-composer-plus-todos][data-beside-dsh-panel]').count();
-        const feedPad = await page.evaluate(() => parseFloat(getComputedStyle(document.querySelector('[data-composer-plus-reply-feed]')).paddingRight));
-        assert.deepEqual([beside, r.approveHit, r.stack.bottom <= r.input.top, feedPad >= 300], [0, true, true, true], `reply cards: ${line(r)}, feed padding ${feedPad}px`);
-        note(`1440x900, reply cards (chat hidden): ${line(r).replace(/^dsh panel [^,]*, /, 'dsh panel hidden, ')}`);
+        const room = await page.evaluate((id) => {
+          const feed = document.querySelector('[data-composer-plus-reply-feed]'); const f = feed.getBoundingClientRect();
+          return { textEnd: Math.round(f.right - parseFloat(getComputedStyle(feed).paddingRight)), panelStart: Math.round(document.getElementById(`dsh-session-panel-${id}`).getBoundingClientRect().left) };
+        }, sessionId);
+        assert.deepEqual([beside, room.textEnd <= room.panelStart], [1, true], `reply cards: ${line(r)}, feed text ends at ${room.textEnd}, dsh's panel starts at ${room.panelStart}`);
+        note(`1440x900, reply cards (chat hidden): ${line(r)}, feed text ends at ${room.textEnd} (dsh's panel at ${room.panelStart})`);
         await page.locator('[data-composer-plus-todos] [data-composer-plus-chat-toggle="show"]').click();
-        await until(async () => (await measure(page, sessionId)).seat === 'dsh', 'under dsh\'s panel again', 10000);
+        await until(async () => (await page.locator(`[data-conversation-content][data-conversation-session="${sessionId}"]`).getAttribute('data-composer-plus-replies')) === null && (await measure(page, sessionId)).seat === 'dsh', 'the chat shows again, under dsh\'s panel', 10000);
       }
       // 3. Another chat: dsh's panel keeps dsh's own height (no mark on that chat body).
       if (hasPanel) {

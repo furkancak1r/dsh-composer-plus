@@ -71,7 +71,8 @@ export async function fakeModel(calls = [], lang = 'tr', { onRequest } = {}) {
       const parsed = JSON.parse(body); const msgs = parsed.messages ?? [];
       onRequest?.(parsed);
       // A subagent child whose prompt starts with "DEMO-FAIL:" gets a provider error (HTTP 400): its task fails.
-      if (msgs.some((m) => m.role === 'user' && /^DEMO-FAIL:/.test(textOf(m.content).trim()))) {
+      // dsh 0.2.3+ starts the child's prompt with "Agent <name> sent a message: " (dsh-subagent createAgentMessage).
+      if (msgs.some((m) => m.role === 'user' && /^(?:Agent \S+ sent a message: )?DEMO-FAIL:/.test(textOf(m.content).trim()))) {
         res.writeHead(400, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: { message: 'Provider rejected the request (HTTP 400)', type: 'invalid_request_error' } })); return;
       }
       res.writeHead(200, { 'content-type': 'text/event-stream' });
@@ -89,7 +90,7 @@ export async function fakeModel(calls = [], lang = 'tr', { onRequest } = {}) {
       // Composer Plus's guard notes (installAssistantProgressGuard: "Task discipline: …", "Composer Plus: …") are not yours.
       const isOwn = (m) => m.role === 'user' && !/^<|^Current runtime context|^Time sampled|^\[Composer Plus|^Task discipline:|^Composer Plus: /.test(textOf(m.content).trim()) && !NOTICE.test(textOf(m.content).trim());
       const own = msgs.findLastIndex(isOwn);
-      const newest = textOf(msgs[own]?.content ?? '');
+      const newest = textOf(msgs[own]?.content ?? '').replace(/^Agent \S+ sent a message: /, '');
       const after = msgs.slice(own + 1);
       const step = after.filter((m) => m.role === 'tool').length;
       const lastNotice = msgs.at(-1)?.role === 'user' && NOTICE.test(textOf(msgs.at(-1).content).trim());

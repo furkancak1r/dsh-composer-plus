@@ -17,7 +17,8 @@
 //   per second (Light running spinners); with reduced motion, when a running spinner moves;
 // - on the last dsh given (English Settings, the Damon chat open behind it), when the Light running spinners switch is not
 //   on by default, or when off and on again do not remove and add its style and dsh's own arc animation.
-// The spinner checks need dsh's SVG spinner: dsh 0.2.3-alpha.4 draws its spinner with spans (no SVG arc), so they fail there.
+// dsh 0.2.3-alpha.4 and later draw the spinner with spans and compositor transforms (no SVG arc; the turn is
+// `state-dot-rotate`): there the switch has no effect, and its Settings check only removes and adds its style.
 // LIGHT_SPINNERS=0 starts with the switch off (a red check: the spinner checks then fail). SHOT=1 writes the switch's
 // Settings row to assets/features/lightSpinners.webp (needs cwebp).
 // PAUSE=<css selector> pauses the CSS animations in the matching elements, ONLY=<css selector> all others.
@@ -149,7 +150,7 @@ try {
         // Light running spinners: dsh's running spinner still turns and is shown, but its arc does not change length, so
         // the page is not styled and laid out again at each frame (dsh's own arc: about 60 times per second).
         if (motion === 'no-preference') {
-          assert.ok(animations.some((a) => /state-dot-spin\S* .*\(shown\)$/.test(a)), `${view}: a running spinner turns and is shown`);
+          assert.ok(animations.some((a) => /state-dot-(spin|rotate)\S* .*\(shown\)$/.test(a)), `${view}: a running spinner turns and is shown`);
           assert.deepEqual(animations.filter((a) => /state-dot-dash/.test(a)), [], `${view}: the spinner's arc does not change length`);
           assert.ok(result.styleCount < IDLE_S * 20, `${view}: ${result.styleCount} style passes in ${IDLE_S} s (less than 20 per second)`);
         } else assert.deepEqual(animations.filter((a) => /state-dot/.test(a)), [], `${view}: with reduced motion, no running spinner moves`);
@@ -184,13 +185,14 @@ try {
           // (a spinner in a hidden part runs none) and the Composer Plus style elements.
           const arcs = () => p.evaluate(() => { const all = [...document.querySelectorAll('svg[data-state="ongoing"] > g > circle:last-child')];
             return { styles: document.querySelectorAll('style[data-composer-plus-light-spinners]').length, arcs: all.map((c) => getComputedStyle(c).animationName),
-              running: all.flatMap((c) => c.getAnimations()).filter((a) => a.playState === 'running').length }; });
+              running: all.flatMap((c) => c.getAnimations()).filter((a) => a.playState === 'running').length, spans: document.querySelectorAll('span[data-state="ongoing"]').length }; });
           const on = await arcs();
-          assert.ok(on.arcs.length > 0 && on.styles === 1 && on.arcs.every((a) => a === 'none') && on.running === 0, `on: one style, the arcs are still ${JSON.stringify(on)}`);
+          const svg = on.arcs.length > 0; // else dsh's span spinner (see the header)
+          assert.ok(svg ? on.styles === 1 && on.arcs.every((a) => a === 'none') && on.running === 0 : on.spans > 0 && on.styles === 1, `on: one style, the arcs are still ${JSON.stringify(on)}`);
           await sw.click(); await pause(300);
           const off = await arcs();
           assert.equal(await sw.getAttribute('aria-checked'), 'false');
-          assert.ok(off.styles === 0 && off.arcs.length === on.arcs.length && off.arcs.every((a) => /state-dot-dash/.test(a)) && off.running > 0, `off: no style left, dsh's own arc animation runs ${JSON.stringify(off)}`);
+          assert.ok(svg ? off.styles === 0 && off.arcs.length === on.arcs.length && off.arcs.every((a) => /state-dot-dash/.test(a)) && off.running > 0 : off.styles === 0 && off.spans === on.spans, `off: no style left, dsh's own arc animation runs ${JSON.stringify(off)}`);
           await sw.click(); await pause(300);
           assert.deepEqual(await arcs(), on, 'on again: as before');
         } finally { await en.close(); }
