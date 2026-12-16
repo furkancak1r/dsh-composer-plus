@@ -675,10 +675,12 @@ try {
       await sgBtn.click();
       const sgLoading = stack.locator('[data-suggest-state="loading"]');
       await until(async () => (await sgLoading.count()) === 1 && /Damon öneri hazırlıyor/.test(await sgLoading.innerText()), 'the loading line in the panel', 5000);
-      assert.equal(await sgBtn.getAttribute('aria-disabled'), 'true', 'the button waits');
+      assert.equal(await sgBtn.getAttribute('aria-busy'), 'true', 'the button shows that it runs');
+      assert.match(await sgBtn.innerText(), /Öneriler/, 'while it runs the button opens the window (2026-12-15)');
       await sgBtn.scrollIntoViewIfNeeded(); await page.mouse.move(5, 5); await pause(300); await sgShot('oneri-3-yukleniyor');
       model.hold = 0;
-      await until(async () => /Yeni öneri getir/.test(await sgBtn.innerText()), 'the cards came: the button asks for new ones', 60000);
+      await until(async () => (await sgBtn.getAttribute('aria-busy')) === 'false', 'the cards came', 60000);
+      assert.match(await sgBtn.innerText(), /Öneriler/, 'with cards the button opens the window; it never says "Yeni öneri getir"');
       assert.equal(await sgLoading.count(), 0, 'the loading line goes');
       assert.match(await stack.locator('[data-suggest-state="done"]').innerText(), /^Hazırlandı: /, 'the live line says that the cards came');
       const sgDlg = page.locator('dialog[data-composer-plus-suggestions]');
@@ -686,7 +688,7 @@ try {
       assert.equal(await sgDlg.evaluate((d) => d.matches(':modal')), true, 'the cards open their own modal window by themselves');
       const sgCards = sgDlg.locator('button[data-suggestion]');
       await until(async () => (await sgCards.count()) === 3, 'the suggestion cards in their window (the approval card left out)', 10000);
-      assert.equal(await sgDlg.locator('[data-dc="suggest"]').count(), 0, 'no Get suggestions button in the window');
+      assert.match(await sgDlg.locator('[data-dc="suggest"]').innerText(), /Yeni öneri getir/, 'the window has its own "Yeni öneri getir" (2026-12-15)');
       assert.match(await sgCards.nth(0).innerText(), /acme-web[\s\S]*Deploy öncesi duman testi[\s\S]*Neden: [\s\S]*Kaynak: Hafıza: acme-web deploy notları/);
       assert.match(await sgCards.nth(2).innerText(), /doğrulanmadı/, 'the not verified tag');
       assert.equal(await sgDlg.getByText('Onaylıyorum: acme-web canlıya alınsın').count(), 0, 'an approval never shows as a card');

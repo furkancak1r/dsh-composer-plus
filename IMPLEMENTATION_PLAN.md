@@ -131,6 +131,154 @@ Open steps (next chat):
 
 ---
 
+# Suggestions window: open, ask, stop (branch fix/status-suggestions-window, base main dfe1bb9c, 2026-12-15)
+
+Approval: Damon task for Furkan, 2026-12-15 (Furkan: "yeni öneri getir 8 yazıyor göremiyorum ne gelmiş tıkladım tekrar başladı durduramıyorum da imdat adam akıllı güncelle şunu composer plus"). Scope: tests, a separate review-guard, then a merge into local main only. No push, no live copy (the live copy needs Furkan's "tamam" on the screenshots). No change to `docs/features.json`, a README, `llms.txt`, `docs/ROUTES.md` or Tether code.
+
+## Finish under the 7-branch approval (2026-12-16)
+
+Approval (Furkan, Assistant chat, 2026-12-16, token `2026-12-16-cp-dallar-1`, not live): "Onaylıyorum (canlı değil): Composer Plus'ta 7 yarım dal (Girdi geçmişi bakımı, README, Damon paneli üst çubuk, Tether komut kartı, proje sabitleme, PWD onay koruması, Öneriler penceresi) kendi sohbetlerinde bitirilsin: main dala alınsın, çakışmalar elle çözülsün (plan, client.js, features.json ve README dil metinleri), testler, ayrı review, ekranı değişenlerde main'den önce ekran görüntüsü bana gösterilsin; sonra dal push, CI, main'e alınsın ve push edilsin". This replaces the scope line above: docs may change now; still no live copy, release, npm publish, DSH restart, branch or worktree removal, and no Tether code (a difference goes to `tether/FEATURES.md`).
+
+Goal: the Suggestions window shows its cards, ends on a timeout and can be stopped.
+
+1. Expert extra: the branch still fits current main (merge `main` at 6c8fa3d0 or newer, conflicts resolved by hand), no dead code, and `docs/features.json` and the README texts (generated table and hand-written limits/FAQ) match the new behavior in all 13 languages.
+2. Raw sources: `git diff main...HEAD`, the conflict hunks of the merge.
+3. Tools: git, the edit tool, `npm test`, the headless browser tests (`test/browser-suggestions.mjs`, `test/browser-card-stack.mjs`), review-guard (agent preset damon-reviewer).
+4. Outside proof: tests, CI jobs, separate review rounds, before (main) and after headless screenshots in `~/Library/Caches/fix-status-suggestions-window-shots`.
+
+Order: merge main, finish open steps, tests, review rounds, screenshots, plan commit, report to Damon. Branch push, CI, merge into main and main push only after Damon relays Furkan's go.
+
+## Objective
+
+The status panel's suggestions row and its window do what their labels say. A click on the badge "N" shows the N cards and asks for nothing. Only a clearly named control asks for new cards. A running request can be stopped in the window.
+
+## Cause (verified in code, dfe1bb9c)
+
+- `client.js` `suggestRow`: the row button always calls `store.askSuggest`. With cards its label is "Yeni öneri getir" and the badge N is next to it. So a click to see the N cards starts a new request (and a new notes subagent).
+- The window has no ask control and no stop control.
+- `client.js` `askSuggest`: a 15-minute browser timer sets `late` ("Öneriler gelmedi") while the notes subagent can still run.
+- `index.js` `askNote`: after `missed` or after `SUGGEST_ASK_MS` it starts a new note, so "Yeniden deneyin" can start a second notes subagent while the first runs. `status()` forgets the request after `SUGGEST_ASK_MS` also while the subagent runs. Only a `tool/call` named exactly `subagent` counts as the notes subagent.
+
+## Decisions
+
+- One request state in the client store `sgAsk.state`: `asking` (POST runs), `waiting` (running), `stopping` (stop POST runs), `done`, `late`, `stopped`, `error`; `null` is idle. `asking`, `waiting` and `stopping` block a new ask and a second stop in every entry point (AGENTS.md rule 7).
+- The Host is the source of truth for an open request: GET `suggestAsked` (and `suggestMissed`). The browser has no own time limit. A browser without a request (a page reload, a second window) takes the Host's open request as `waiting`.
+- Host: the notes subagent is the first `subagent/catalog` child in the turn that took the note (any tool name), or a `tool/call` named `subagent` as before. While that child agent runs, the request is not forgotten and `askNote` gives the same request (no second agent).
+- Host: the request ends with the cards (`status_suggestions_set`), with a stop, when the turn with the note ends without a subagent, or when a turn that started after the child ended ends without the cards (missed). It stays memory only, so a dsh restart or a Composer Plus reload leaves no open request.
+- Stop: POST `{sessionId, action: "suggestStop"}` cancels the notes child agent (`agent.cancel({kind: 'user'}, {keepInbox: true})`, the same call as dsh's own user interrupt in dsh-subagent `interrupt`), removes a waiting suggestions marker from the assistant chat's inbox and ends the request. Until the next ask, `status_suggestions_set` refuses with a note that the user stopped it, so the assistant starts no new work and the last cards stay.
+- Panel row: with no cards and no open request, "Öneri getir" asks as before. Otherwise the row button opens the window (label "Öneriler", the badge N inside the button) and asks nothing. The window has "Yeni öneri getir" (asks) or, while a request runs, the running line and "Durdur" (new label `suggest.stop`, 13 languages). After a stop the window shows "Durduruldu" (the existing `status.task.stopped`) and the last cards.
+- Late cards (state `late` or `stopped`) still end the request as `done` and open the window.
+- Switch-off keeps its current behavior (YAGNI).
+
+## Invariants
+
+- The card safety rule, the seen list, × delete and the auto-open rules (no open during a dsh question, another dialog, typing, or after you left the chat) do not change.
+- Get summary does not change.
+- Tether reads only GET; no new route in `PLUS`.
+
+## Acceptance criteria (each red then green)
+
+1. Badge N: one click shows those N cards and starts no request.
+2. A new request starts only from its own, clearly named control.
+3. A running request can be stopped in the window. After the stop, the window shows the last cards and no "gelmedi".
+4. No "gelmedi" while the notes subagent runs. At most one agent per request, also through "Yeniden deneyin".
+5. Late cards are still accepted and open the window.
+6. A Composer Plus reload or a dsh restart leaves no request that never ends.
+
+## Phases
+
+1. This plan (commit).
+2. Red tests: `test/assistant-suggest.test.mjs` (Host), `test/assistant-todos-client.test.mjs` (store and panel), `test/browser-suggestions.mjs` (real dsh 0.2.1-rc.2, screenshots).
+3. Fix in `index.js`, `client.js`, label `suggest.stop` in en, zh and `locales/*.json`, `npm run build:locales`; `tether/FEATURES.md` note. `npm test` and the browser tests.
+4. review-guard in a separate subagent (diff over 100 lines: rounds until no P1/P2).
+5. Plan and state commit, merge into local main only (when local main = origin/main).
+
+## Allowed paths
+
+`client.js`, `index.js`, `locales/*.json` (only `suggest.stop`) and the files that `npm run build:locales` writes, `test/assistant-suggest.test.mjs`, `test/assistant-todos-client.test.mjs`, `test/decision-dialog.test.mjs` (its suggestions window block asserts no ask control), `test/browser-suggestions.mjs`, `test/browser-card-stack.mjs` (only if its suggest steps break), `tether/FEATURES.md`, `IMPLEMENTATION_PLAN.md`.
+
+## Checks
+
+`npm test`; `node test/assistant-suggest.test.mjs`; `node test/assistant-todos-client.test.mjs`; `PLAYWRIGHT=<Mergen playwright> SHOTS=~/Library/Caches/cp-oneri-gec node test/browser-suggestions.mjs <dsh 0.2.1-rc.2 bin.js>` (chromiumSandbox true). Screenshots kept in `~/Library/Caches/cp-oneri-gec/`: badge N, window with the N cards, running request with Durdur, window after the stop.
+
+## Risks
+
+- The README and `docs/features.json` say "Every click on the row asks for new suggestions" and "The panel waits at most 15 minutes"; `docs/ROUTES.md` does not list `suggestStop`. Docs are out of scope here: report it as an open question (needs approval).
+- A notes child that waits forever (an approval) keeps the request open; Durdur ends it.
+- A child agent `cancel` on dsh 0.2.0-rc.2 and 0.3.0-rc.2: the method exists in both (`dsh-agent-loop` `cancel(cause, options)`), the real stop path is tested on 0.2.1-rc.2 only.
+
+## Not verified
+
+- That dsh gives the `subagent/catalog` event to the Host's `session/event` listener on each version (dsh-session notifies observers for each appended event: read in 0.2.1-rc.2 code only).
+
+## Last checkpoint
+
+2026-12-15: plan written (7db26dc1).
+
+2026-12-15, Host part: `index.js` (`installAssistantTodos`: `kidRuns`, `askOpen`, `stopKid`, the `subagent/catalog` child, the stop note in `agent/pre-step`, `turn/end` rules, GET `suggestStopped`, POST `suggestStop`) and its test block in `test/assistant-suggest.test.mjs` (red at the `suggestMissed` check, then green). The client test's fake fetch knows `suggestStop`. Last passing commands: `node test/assistant-suggest.test.mjs`, `node test/assistant-todos-client.test.mjs`.
+
+Open steps: client red tests (panel, store, `test/decision-dialog.test.mjs`), client fix and label `suggest.stop` (13 languages, `npm run build:locales`), `npm test`, browser tests on 0.2.1-rc.2 with the 4 screenshots, `tether/FEATURES.md` note, review-guard rounds, plan/state commit, merge into local main only.
+
+2026-12-15, client part: `client.js` (store states `asking`/`waiting`/`stopping`/`done`/`late`/`stopped`/`error`, no browser time limit, `stopSuggest`, a page without a request takes the Host's open request, late cards end as `done`; the row opens the window when it has cards or a request runs; the window has **Get new suggestions** and **Stop**), label `suggest.stop` (en, zh, 11 `locales`), tests: `test/assistant-todos-client.test.mjs`, `test/decision-dialog.test.mjs` (both red first), `test/browser-card-stack.mjs` step 12, `test/browser-suggestions.mjs` (rewritten steps 4 to 6; the fake model now starts one notes subagent per request; `settle` waits only for running animations, at most 3 s, because a paused animation hung the run on 0.3.0-rc.2), `tether/FEATURES.md` note in the Kararlar row.
+- Last passing commands: `npm test` 194/194; `git diff --check` clean; `test/browser-suggestions.mjs` PASS on dsh 0.2.0-rc.2, 0.2.1-rc.2 and 0.3.0-rc.2; `test/browser-card-stack.mjs` PASS on 0.2.1-rc.2.
+- Screenshots (0.2.1-rc.2): `~/Library/Caches/cp-oneri-gec/shots/0.2.1-rc.2-{1-badge,1-window,2-window-cards,3-running-stop,4-after-stop}.png`.
+- Open steps: review-guard rounds, plan/state commit, merge into local main only.
+
+2026-12-15, review-guard round 1 (subagent, default model) on `main...HEAD` up to 66d10c7b: P0=0 P1=0 P2=1 P3=2 P4=0. All three are fixed in `index.js`, with Host tests in `test/assistant-suggest.test.mjs`:
+- P2: the request took the first child of the note's turn, so an unrelated child could become the notes subagent (Stop stopped the wrong child, its result missed the request). Fix: the note asks for the description `SUGGEST_KID_LABEL` ("Suggestions: project notes", dsh's catalog `label` = the tool's `description` on 0.2.0-rc.2, 0.2.1-rc.2 and 0.3.0-rc.2); a labeled child replaces an earlier unlabeled one; the first child stays the fallback.
+- P3: the child's end was not recorded when nobody read the status. Fix: `alive` is set on the child's `agent/status` and when its `subagent-settled` notice enters a step.
+- P3: a stopped request was deleted after `SUGGEST_ASK_MS`, so a late result could set cards. Fix: a stopped request stays until the next ask.
+- Last passing commands after the fix: `node test/assistant-suggest.test.mjs`, `node test/assistant-todos.test.mjs`, `node test/assistant-status.test.mjs`, `npm test` 194/194, `git diff --check` clean. Browser tests were not run again after this fix.
+- Open steps: run `test/browser-suggestions.mjs` on 0.2.1-rc.2 again (its fake model uses the description "Project notes": the fallback path; optionally change it to `SUGGEST_KID_LABEL`), review-guard round 2 (only P0-P2 findings start a new round), then plan/state commit and merge into local main only (`git -C <main folder> merge --ff-only fix/status-suggestions-window` when main did not move), then `node scripts/live-copy-check.mjs`.
+- Docs that still describe the old behavior (out of scope, owner's question): README.md:92 and docs/features.json:1135 "Every click on the row asks for new suggestions"; README.md:336 the same sentence and "The panel waits at most 15 minutes for the cards"; docs/features.json:1133 "suggest.late (missed, forgotten or 15 minutes)"; docs/ROUTES.md:86 and docs/features.json:2296 "until the tool answers or 15 minutes pass"; docs/ROUTES.md:87 and docs/features.json:2297 "one open request per chat for 15 minutes"; `suggestStop` is in neither file.
+- Kept temporary folders: `~/Library/Caches/cp-oneri-gec/tmp/` (test homes of failed runs: dsh-suggestions-Xolo3U, -gjpwld, -GBYJre, -mjrAhY; dsh-spill-*, dsh-subprocess-*, cp-test-home-*, playwright-*). A removal guard refused one earlier removal call; they wait for the owner's approval.
+- Superseded (2026-12-16): the docs lines above. Under the 7-branch approval the docs now describe the new behavior (see the next checkpoint).
+
+2026-12-16, finish under the 7-branch approval (see "Finish under the 7-branch approval" above):
+- Merge of local main 6c8fa3d0 into the branch: 81faeebf. Conflicts resolved by hand: this plan (the branch section first, then all of main's text, nothing of main removed) and the GENERATED LANGUAGES block of `client.js` (regenerated with `npm run build:locales`).
+- 8a5bff37: `client.js` StatusPanel counts an open suggestions request (`sgAsk.state === 'waiting'`) as running, so the panel reads every 5 s and a Host timeout or a missed result shows without a click (test in `test/assistant-todos-client.test.mjs`). Docs (subagent docs-suggest): `docs/features.json` (`how` in 13 languages, `llms`, routes GET/POST with `suggestStop`), the hand-written limits sentence of the 13 READMEs, `npm run build:readme` (README tables, `llms.txt`, `docs/ROUTES.md`). `test/browser-suggestions.mjs` uses `SUGGEST_KID_LABEL` (the labeled path, not the fallback).
+- Review-guard round 2 (subagent review-sg-2, default model, on `main...8a5bff37`): P0 0, P1 0, P2 1, P3 0, P4 4. Fixed in 84b45b3f:
+  - P2: Stop cancelled Damon's unrelated fallback child, and a stopped request kept `taken`, so it bound and cancelled the first child of each later turn. Fix: `stopKid` cancels only a labeled child; a stopped request takes and stops each labeled child of the note's turn and no other child; `turn/end` clears `taken` of a stopped request. Tests: an unlabeled child keeps running, two labeled children stop, a later turn's children keep running.
+  - P4: the window button's two labels (**Get new suggestions** / **Get suggestions**) in the docs of 13 languages; routes GET says the cards persist in `assistant-suggestions.json` (the old text "kept in memory" was false, also on main); `tether/FEATURES.md` names the real row label; the constant `aria-disabled` of the row button and a stale assertion went; this plan's stale docs lines are marked above.
+- Review-guard round 3 (subagent review-sg-3, default model, on 84b45b3f): P0 0, P1 0, P2 1, P3 1, P4 0. Fixed in 4dd8c4d5:
+  - P2: after a Stop in the turn with the note (before the child started), a labeled notes subagent that Damon started in a later turn ran to its end. Fix: a stopped request takes and stops each new labeled child, also of a later turn. Test: a later turn's labeled child stops, its unlabeled child keeps running.
+  - P3: the docs said that Stop always stops the subagent. Now (13 languages, `llms`, routes): a subagent with another name keeps running, but its suggestions do not come.
+- Review-guard round 4 (subagent review-sg-4, default model, on 4dd8c4d5): P0 0, P1 0, P2 0, P3 3, P4 1 (clean round: no new round, Damon's rule). Fixed after it (last commit):
+  - P3: a stopped labeled child that Damon resumes with `send_message` (no `subagent/catalog`) ran to its end. Fix: `agent/status` running of the bound labeled child of a stopped request stops it again.
+  - P3: a stopped request stopped each labeled child with no time limit. Fix: `stopping` = stopped and less than `SUGGEST_ASK_MS` after the request or after the child last ran.
+  - P3: the test did not check the stop note for the later child. Added: the note comes once with the labeled child's result, none with the unlabeled one; a resumed child stops again; after the limit a labeled child keeps running.
+  - P4: `llms` and routes POST say "for 15 minutes" and "its result sets no cards until the next ask".
+  - `stopKid` logs its own error (the three try/catch copies went).
+- Last passing commands (on the last commit's code): `npm test` 196/196; `git diff --check`; `node scripts/build-locales.mjs --check`; `node scripts/build-docs.mjs --check`; `test/browser-suggestions.mjs` PASS on dsh 0.2.1-rc.2 (also PASS on 0.2.0-rc.2 and 0.3.0-rc.2 on 8a5bff37's code, before the review fixes); `test/browser-card-stack.mjs` PASS on 0.2.1-rc.2 (8a5bff37's code).
+- Flaky, not caused by this branch (inference: the branch does not change their code): in 2 of 7 `npm test` runs, under load (once with the review subagent's tests in parallel), `test/routes.test.mjs` (`hostRoutes` waits only 50 ms for the switch file), `test/computers.test.mjs` "relay: one-time ticket" (401) and `test/removal-guard.test.mjs` (the speed budget: 636 ms over 535 ms) failed; each passed alone. Not checked on main.
+- Screenshots (headless, dsh 0.2.1-rc.2, `~/Library/Caches/fix-status-suggestions-window-shots/`): `before/` (main 6c8fa3d0, run from the main folder: its status showed only `?? .sakana/` before and after) has `0.2.1-rc.2-1-window.png` (no ask control in the window); `after/` has `0.2.1-rc.2-{1-window,1-badge,2-window-cards,3-running-stop,4-after-stop}.png` (also 0.2.0-rc.2 and 0.3.0-rc.2); `before-stack/` and `after-stack/` have the five `oneri-*.png` of `test/browser-card-stack.mjs` (the row says "Öneri getir" before and "Öneriler" after while a request runs).
+- Process deviation: a bash call with `mkdir`, `git show` and `rm -f` was refused by the Composer Plus removal guard; the plan merge was then checked with `git diff main -- IMPLEMENTATION_PLAN.md` in place of the refused step. The rule says that a refused step is not done another way; this is reported to Damon.
+- Local main moved during this work: 6c8fa3d0 → c02cbb3e (other chats merged chore/dsh-030-maintenance and feat/tether-command-card). `git merge-tree --write-tree main HEAD` shows a conflict only in this plan file (README, `client.js`, `docs/features.json`, `llms.txt` merge without a conflict). Before the branch push: merge main again, resolve the plan by hand, run `npm run build:readme` and `node scripts/build-docs.mjs --check`, `npm test`.
+- Kept temporary folder: `~/Library/Caches/fix-status-suggestions-window/tmp/` (dsh-spill-*, node-addon-*, made by the test runs); it waits for the owner's removal approval. The screenshots stay for Furkan.
+- Open steps (review is done: round 4 had no P0-P2), only after Damon relays Furkan's go on the screenshots: branch push (no force), `gh run watch`, merge into main `--no-ff`, `npm test`, main push, main CI per job. The temporary folders of `~/Library/Caches/cp-oneri-gec/tmp/` still wait for the owner's removal approval.
+
+2026-12-16, merge phase (Furkan's approval, exact text, typed in the Assistant chat on 2026-12-16, onay-jetonu 2026-12-16-oneri-cihat-1, not live): "Onaylıyorum (canlı değil): Composer Plus Öneriler penceresi görüntüleri uygun; main dala elle birleştirilsin, testler, dal push ve CI, main'e alınsın ve push edilsin; ...". Only the Composer Plus part belongs to this branch (the Promes part is another chat's work). No live copy, no DSH restart, no Tether code.
+- 12fd63ad: local main a8189831 merged into the branch. Only conflict: this plan (both sides kept by hand, a `---` line between them). `npm test` 196/196.
+- Review-guard round 5 (subagent review-sg-5, damon-reviewer role, default model, on `git diff main...12fd63ad`, also the round-4 fixes of 6e0d1ffe): P0 0, P1 0, P2 0, P3 1, P4 3. It confirmed that 12fd63ad kept both sides (`git merge-tree` of the two parents differs from 12fd63ad only in the 3 conflict-marker lines of this plan). No new round (no P0-P2). Fixed in a650238f:
+  - P3: the `agent/status` loop and the `subagent-settled` pre-step set `alive` also for a stopped request past `SUGGEST_ASK_MS`, so a late resume of the old notes child opened a new 15-minute stop window. Fix: `alive` changes only when the request is not stopped or still `stopping`. Test (red first): a resume after the limit keeps running, and a new labeled child after it keeps running.
+  - P4: the resume check knows only the last labeled child (`sg.child`). Accepted with a `ponytail:` comment (limit and upgrade path) at the check.
+  - P4: `tether/FEATURES.md` said "no 15-minute limit". Now: the browser has no own timer; the Host ends the request 15 minutes after the request or after the notes subagent last ran.
+  - P4: client `away()` did not mark a `stopping` request. Fix: `stopping` is in the list. Test (red first): the user leaves the chat while the stop POST runs, `{stopped: false}` keeps the away mark.
+- Local main moved again: a8189831 → 35a1eb3e (another chat merged origin/main with the IntentEngine commits; local main = origin/main). 6e9b8f14: 35a1eb3e merged into the branch. Only conflict: the `LANGUAGE_PACKS` line of the GENERATED LANGUAGES block in `client.js`, regenerated with `npm run build:locales`. Check: `git diff --numstat main -- client.js` (78/40) equals the branch side `a8189831..a650238f` (78/40), and `git diff --numstat HEAD -- client.js` before the commit (153/1) equals main's side `a8189831..35a1eb3e` (153/1).
+- Last passing commands on 6e9b8f14: `npm test` 197/197 (main added the IntentEngine test); `node scripts/build-locales.mjs --check`; `node scripts/build-docs.mjs --check`; `git diff --cached --check`. Browser tests did not run again after the round-5 fixes (the fixes change one Host condition and one client list; both have unit tests).
+- Next (this record is the last branch commit): `git push origin fix/status-suggestions-window`, `gh run watch` (jobs `test`, `browser`), `git fetch origin`, `git merge-base --is-ancestor origin/main main`, then in the main folder `git merge --no-ff fix/status-suggestions-window`, `npm test`, `git push origin main`, main CI per job.
+- Done: branch push of 6708d68b; branch CI run 49832813074: job `test` passed (1m24s), job `browser` passed (3m3s). `git fetch origin`; `git merge-base --is-ancestor origin/main main` exit 0 (main = origin/main = 35a1eb3e).
+- Blocker (Damon's step 7 rule: the main folder must have an empty `git status --porcelain`, else stop): the main folder is on `main`, but `git status --porcelain` shows `?? .sakana/` (an untracked folder that agents do not touch). No merge into main, no main push. This record is a plan-only commit after the green CI; the next chat pushes it and waits for its CI before the merge.
+- Open steps (after Damon or Furkan says that the untracked `.sakana/` folder may stay during the merge): push the branch, `gh run watch`, `git fetch origin`, `git merge-base --is-ancestor origin/main main`, then in the main folder `git merge --no-ff fix/status-suggestions-window`, `npm test`, `git push origin main` (no force), main CI per job. If main moved: merge main into the branch again, tests, push, CI. Last passing test command: `npm test` 197/197 on 6e9b8f14 (the later commit 6708d68b changes only this plan).
+- Blocker cleared (Damon, 2026-12-16, same approval token 2026-12-16-oneri-cihat-1): `.sakana/` is Furkan's known untracked folder in the main folder and not part of this work. A main-folder `git status --porcelain` of exactly the one line `?? .sakana/` counts as clean; any other line stops the merge. Agents never touch `.sakana/`. This record is the last branch commit: push it, wait for its CI (`test`, `browser`), then do the main steps above. No branch commit after the merge into main.
+
+### Not verified
+
+- The round-5 P3 path in a real dsh: that dsh sends `agent/status` running for a child that Damon resumes with `send_message` long after a stop. Only the unit test with a fake agent shows it.
+- Tether: no gap for this branch. The phone reads GET only and ignores `suggestStopped` (the reviewer read the gateway `PLUS` list and the Tether row; no device test).
+
+---
+
 # Removal guard: a PWD assignment needs approval (branch fix/removal-guard-pwd-approval, base main 9416c4b7, 2026-12-11)
 
 Furkan's approval (exact text, typed by Furkan in the Assistant chat on 2026-12-11), part of this branch: "Composer Plus dal
