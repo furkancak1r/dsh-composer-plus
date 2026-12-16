@@ -1550,7 +1550,10 @@ func reminderDelivery(_ text: String) -> Bool {
     return prompts.contains { ($0 as? String)?.hasPrefix("Hatırlatma") == true }
 }
 /// Damon's newest turn has a reminder delivery (a scheduled prompt that reminderDelivery takes): its alert is a reminder.
-/// The Mac's reminderRun, for the turn that ends (the phone alerts per turn).
+/// The Mac's reminderRun, for the turn that ends (the phone alerts per turn). Accepted difference (review round 1,
+/// 2026-12-16): the Mac scans its whole run, this only the newest turn; when a queued news turn follows a reminder
+/// in the same run, the Mac pushes Reminder and a local alert here says Turn finished. The reminder's own turn alerts
+/// as a reminder on both paths.
 func reminderTurn(_ events: [J]) -> Bool {
     let start = events.lastIndex { $0["type"] as? String == "turn/start" }.map { $0 + 1 } ?? 0
     return events[start...].contains { e in

@@ -13899,7 +13899,9 @@ export function reminderDelivery(text) {
 }
 /** A run of Damon's chat (its events from `from`) that has a reminder delivery (a scheduled prompt, reminderDelivery):
  * its push is a reminder. ponytail: the whole run counts, so a queued turn after the reminder in the same run (news)
- * pushes as a reminder too; rare, and the reminder is the part that must not be missed. */
+ * pushes as a reminder too; rare, and the reminder is the part that must not be missed. Tether's local alert checks
+ * only the newest turn (reminderTurn), so in that rare shape the Mac says Reminder and a local alert says Turn
+ * finished; the reminder delivery itself went out in its own turn's alert. */
 export const reminderRun = (events, from = 0) => events.slice(from).some((e) => e.type === 'user/message'
   && e.data?.source?.kind === 'schedule' && reminderDelivery(textBlocks(e.data.content)));
 
