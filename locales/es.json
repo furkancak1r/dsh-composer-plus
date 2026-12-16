@@ -1956,7 +1956,7 @@
     "exportChat.project": "Proyecto: {project}",
     "exportChat.exported": "Exportado: {date}",
     "feature.projectPin": "Fijar proyectos",
-    "feature.projectPin.description": "Haz clic derecho en un proyecto de la barra lateral (o usa su botón …) y elige «Fijar proyecto». Un proyecto fijado aparece primero en su propia lista o dentro de su proyecto padre, con una marca de chincheta.",
+    "feature.projectPin.description": "Haz clic derecho en un proyecto de la barra lateral (o usa su botón …) y elige «Fijar proyecto». Cada proyecto fijado aparece al principio de la lista, el último fijado primero, con una marca de chincheta; un proyecto fijado dentro de un grupo también queda en su grupo y su copia superior lleva el nombre del grupo.",
     "feature.copyProjectPath": "Copiar ruta del proyecto",
     "feature.copyProjectPath.description": "Haz clic derecho en un proyecto de la barra lateral y elige «Copiar ruta» para copiar la ruta de su carpeta.",
     "feature.projectPicker": "Búsqueda de proyectos en un chat nuevo",

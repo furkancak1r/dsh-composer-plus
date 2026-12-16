@@ -1956,7 +1956,7 @@
     "exportChat.project": "Proyek: {project}",
     "exportChat.exported": "Diekspor: {date}",
     "feature.projectPin": "Sematkan proyek",
-    "feature.projectPin.description": "Klik kanan proyek di bilah samping (atau gunakan tombol …), lalu pilih “Sematkan proyek”. Proyek yang disematkan tampil paling atas di daftarnya sendiri atau di dalam proyek induknya, dengan tanda pin.",
+    "feature.projectPin.description": "Klik kanan proyek di bilah samping (atau gunakan tombol …), lalu pilih “Sematkan proyek”. Setiap proyek yang disematkan tampil paling atas di daftar dengan tanda pin, sematan terbaru lebih dulu; proyek yang disematkan di dalam grup juga tetap ada di grupnya, dan salinannya di atas membawa nama grup.",
     "feature.copyProjectPath": "Salin jalur proyek",
     "feature.copyProjectPath.description": "Klik kanan proyek di bilah samping, lalu pilih “Salin jalur” untuk menyalin jalur foldernya.",
     "feature.projectPicker": "Pencarian proyek di obrolan baru",

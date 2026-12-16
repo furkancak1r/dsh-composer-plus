@@ -1956,7 +1956,7 @@
     "exportChat.project": "Projekt: {project}",
     "exportChat.exported": "Exportiert: {date}",
     "feature.projectPin": "Projekte anheften",
-    "feature.projectPin.description": "Mit Rechtsklick auf ein Projekt in der Seitenleiste (oder über seine …-Schaltfläche) „Projekt anheften“ wählen. Ein angeheftetes Projekt steht mit einem Pin-Symbol zuerst in seiner Liste oder in seinem übergeordneten Projekt.",
+    "feature.projectPin.description": "Mit Rechtsklick auf ein Projekt in der Seitenleiste (oder über seine …-Schaltfläche) „Projekt anheften“ wählen. Jedes angeheftete Projekt steht mit einem Pin-Symbol am Anfang der Liste, das zuletzt angeheftete zuerst; ein angeheftetes Projekt in einer Gruppe bleibt auch in seiner Gruppe, und seine Kopie oben trägt den Gruppennamen.",
     "feature.copyProjectPath": "Projektpfad kopieren",
     "feature.copyProjectPath.description": "Mit Rechtsklick auf ein Projekt in der Seitenleiste „Pfad kopieren“ wählen, um den Ordnerpfad zu kopieren.",
     "feature.projectPicker": "Projektsuche im neuen Chat",

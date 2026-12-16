@@ -1,9 +1,10 @@
 // Isolated real-app check of Pin project: dsh's project menu pins a project (mouse and keyboard), every pinned project
 // stands above every unpinned project and group in the WorkSpace view and in the Workspace Tree view (a branch project
 // keeps its place inside its parent project and gets a top copy with the group label), with a pin mark and dsh's own
-// gaps; the pins stay after a reload, a restart of this throwaway dsh and a rename; a deleted project gives no error
-// and its id goes at the next change; unpin and the switch off give dsh's order back. No model, never the normal
-// DSH_HOME. English UI and demo projects only.
+// gaps; the top copy is stable (no rebuild loop), has no buttons, opens dsh's project menu on a right-click and goes in
+// the WorkSpace view; the pins stay after a reload, a restart of this throwaway dsh and a rename; a deleted project
+// gives no error and its id goes at the next change; unpin and the switch off give dsh's order back. No model, never
+// the normal DSH_HOME. English UI and demo projects only.
 // PLAYWRIGHT=/path/to/playwright node test/browser-project-pin.mjs /path/to/dsh/lib/bin.js [...]
 // SHOT=1 also writes assets/features/projectPin.webp. SHOTS_DIR=<dir> keeps the two view pictures there.
 import assert from 'node:assert/strict';
@@ -92,6 +93,9 @@ try {
         id: el.getAttribute('data-composer-plus-pinned-copy'),
         hidden: el.getAttribute('aria-hidden'),
         rows: el.querySelectorAll('[data-row-key]').length,
+        buttons: el.querySelectorAll('button, [role="button"], [tabindex]').length,
+        marks: el.querySelectorAll('[data-composer-plus-pinned]').length,
+        label: [...el.querySelectorAll('span')].find((s) => s.style.fontSize === '11px')?.textContent ?? null,
         text: el.textContent.trim(),
       })));
       const copyOfName = async (name) => (await copies()).find((c) => c.id === ids[name]);
@@ -164,7 +168,13 @@ try {
       assert.ok(await marked('mono-repo/docs') && await marked('mono-repo/web'));
       const copyDocs = await copyOfName('mono-repo/docs');
       assert.ok(copyDocs && copyDocs.hidden === 'true' && copyDocs.rows === 0, 'the top copy is visual only (aria-hidden, no row key)');
-      assert.ok(copyDocs.text.includes('in mono-repo'), 'the top copy carries the group label');
+      assert.equal(copyDocs.label, 'in mono-repo', 'the top copy carries the group label (the group title only)');
+      assert.equal(copyDocs.buttons, 0, 'no button or Tab stop in the top copy');
+      assert.equal(copyDocs.marks, 1, 'the top copy shows the pin mark');
+      // The copy node stays the same while nothing changes (no rebuild at each frame).
+      await page.evaluate((id) => { document.querySelector(`[data-composer-plus-pinned-copy="${id}"]`).dataset.testTag = '1'; }, ids['mono-repo/docs']);
+      await pause(500);
+      assert.equal(await page.evaluate((id) => document.querySelector(`[data-composer-plus-pinned-copy="${id}"]`)?.dataset.testTag ?? null, ids['mono-repo/docs']), '1', 'the top copy is the same node after 500 ms');
       await page.mouse.move(1000, 700); await pause(300);
       await save('workspace-tree-view');
 
@@ -185,6 +195,22 @@ try {
         assert.equal(await row('mono-repo').getAttribute('aria-expanded'), 'true', 'the copy click expands the closed group');
         assert.deepEqual((await shown('mono-repo')).names, ['mono-repo/docs', 'mono-repo/web', 'mono-repo/api']);
         await page.mouse.move(1000, 700); await pause(300);
+        // A right-click on the copy opens dsh's project menu of that project (here: Unpin project).
+        const box = await copyRow().boundingBox();
+        await page.mouse.click(box.x + 40, box.y + box.height / 2, { button: 'right' });
+        await page.getByRole('menuitem', { name: 'Unpin project', exact: true }).waitFor();
+        await page.keyboard.press('Escape'); await page.getByRole('menu').waitFor({ state: 'detached' }); await pause(200);
+        assert.deepEqual(await stored(), ['mono-repo/docs', 'mono-repo/web', 'docs-site'], 'the menu of the copy changes nothing by itself');
+        // WorkSpace view: every project is at the top level, so no top copy; Workspace Tree again: the copies come back.
+        await page.getByRole('button', { name: 'View options', exact: true }).click();
+        await page.getByRole('menuitem', { name: 'WorkSpace', exact: true }).click(); await pause(500);
+        assert.deepEqual(await copies(), [], 'WorkSpace view: no top copies');
+        assert.deepEqual((await shown(null)).names.slice(0, 3), ['mono-repo/docs', 'mono-repo/web', 'docs-site'], 'WorkSpace view: the pins at the top');
+        await page.getByRole('button', { name: 'View options', exact: true }).click();
+        await page.getByRole('menuitem', { name: 'Workspace Tree', exact: true }).click(); await pause(500);
+        if ((await row('mono-repo').getAttribute('aria-expanded')) !== 'true') await row('mono-repo').click();
+        await row('mono-repo/api').waitFor(); await pause(300);
+        assert.deepEqual((await shown(null)).names, ['mono-repo/docs', 'mono-repo/web', 'docs-site', 'acme-web', 'weather-cli', 'mono-repo'], 'tree again: the top copies are back');
       }
       await save('workspace-tree-view');
 
