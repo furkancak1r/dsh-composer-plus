@@ -615,6 +615,15 @@ const R17 = [
   ['pwsh -c \'Set-Item Env:home ../../.worktrees; bash -c "rm -rf ~/fix-y"\'', own, 'odd'],
   // A cd to ~+ and an emptied ref file below ~+ cannot be read there either.
   ...['PWD=/x; cd ~+; rsync -a --delete s/ fix-y/', 'PWD=/x; : > ~+/.git/packed-refs'].map((c) => [c, own, 'odd']),
+  // Review round 5 (P3): a PWD name built at run time (${x}WD=) is not seen, so with a variable in the text a ~+, ~0 or
+  // ~+0 path and a $PWD read cannot be read either (rsync --delete and tar --remove-files are no removal step). P4: a
+  // PWD name from a brace expansion ({P,}WD=). A plain $PWD read alone keeps its result.
+  ...['x=P; export ${x}WD=../../.worktrees; rsync -a --delete src/ ~+/fix-y', 'x=P; export ${x}WD=../../.worktrees; tar --remove-files -cf a.tar ~+/fix-y',
+    'x=P; export ${x}WD=../../.worktrees; rsync -a --delete src/ "$PWD/fix-y"', 'x=P; export ${x}WD=/x; cd ~+; rsync -a --delete s/ fix-y/',
+    'export {P,}WD=../../.worktrees; rm -rf ~+/fix-y', 'export {P,}WD=/x; git branch -D y', 'rsync -a --delete "$SRC/" ~+/build'].map((c) => [c, own, 'odd']),
+  ...['rsync -a --delete src/ ~+/build', 'rsync -a --delete src/ "$PWD/build"', 'echo hi > "$PWD/notes.txt"'].map((c) => [c, own, 'none']),
+  // Accepted false deny (fail closed, as PWD=/x; echo hi > ~+/notes.txt): a write to ~+ in a text with a variable.
+  ['echo "$X" > ~+/notes.txt', own, 'odd'],
   // pwsh: $PWD and $env:PWD were odd already (a variable as the program); Set-Item Env:PWD (any case) is the new rule.
   ['$PWD = "/x"; git branch -D y', own, 'odd', true], ['$env:PWD = "/x"; git worktree remove y', own, 'odd', true],
   ['Set-Item Env:PWD /x; git branch -D y', own, 'odd', true], ['Set-Item Env:pwd /x; git worktree remove y', own, 'odd', true],

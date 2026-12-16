@@ -6524,10 +6524,14 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
   // pwsh env names are not case-sensitive on Windows (Set-Item Env:pwd x, Env:\pwd), also in a sh text that runs
   // pwsh -c '…'; a plain /i would count pwsh's pwd alias too.
   const pwd = inText(/(?<!\$|\$\{)\bPWD\b|\$\{PWD(?!\})/) || inText(/\benv:[\\/]?pwd\b/i) || ansiEscape;
+  // Review round 5 (P3): a PWD name built at run time (x=P; export ${x}WD=y) is not seen, and rsync --delete or tar
+  // --remove-files is no removal step. So with a variable, a substitution or a backtick in the text (VAR_TEXT; a plain
+  // $PWD, ${PWD} or $(pwd) read does not count), ~+, ~0, ~+0 and a $PWD read cannot be read either (fail closed).
+  const pwdMoved = pwd || VAR_TEXT.test(command.replace(new RegExp(PWD_TEXT.source, 'g'), '')) || VAR_TEXT.test(shellText);
   const markWord = (w, mark, to) => (w.startsWith(mark) && (w.length === mark.length || '/\\'.includes(w[mark.length])) ? `${to}${w.slice(mark.length)}` : w);
   const homeWord = (w) => {
     if (w.startsWith(TILDE_MARK)) return `./${w.slice(1)}`;
-    const v = pwd ? w : markWord(w, PWD_MARK, '~+');
+    const v = pwdMoved ? w : markWord(w, PWD_MARK, '~+');
     return home ? v : markWord(v, HOME_MARK, '~');
   };
   let last = base; // the folder of the last cd: env -C and sudo -D change only the folder of their own program
@@ -6543,7 +6547,7 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
     const tos = k < 0 ? info.dirs : [arg, ...info.dirs];
     for (const [i, word] of tos.entries()) {
       const to = homeWord(word);
-      const moved = (k >= 0 && i === 0 && (to === '-' || (cdpath && !/^[/~]/.test(to)))) || (home && to.startsWith('~') && !HERE.test(to)) || (pwd && HERE.test(to));
+      const moved = (k >= 0 && i === 0 && (to === '-' || (cdpath && !/^[/~]/.test(to)))) || (home && to.startsWith('~') && !HERE.test(to)) || (pwdMoved && HERE.test(to));
       // Review 15: a relative cd at or after a cd place that cannot be read starts from that place, so it cannot be read
       // either. Past the cap of 20 places a cd place cannot be read. Review 17 (F3): the review 16 return to definite
       // places after a readable absolute cd (`backAt`) is gone: (cd /) and cd "$X" || cd / do not move the shell.
@@ -6674,7 +6678,7 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
         // rm and find never remove "." itself (rm refuses it), so "find . -name '*.tmp' -delete" in the chat's own
         // worktree keeps it; find's reach into ./.git is read apart (findSkipsGit).
         if (self && /^\.\/?$/.test(a) && b === own) continue;
-        const place = (home && a.startsWith('~') && !HERE.test(a)) || (pwd && HERE.test(a)) ? undefined : placeOf(a, b); // HOME=x; rm -rf ~/y
+        const place = (home && a.startsWith('~') && !HERE.test(a)) || (pwdMoved && HERE.test(a)) ? undefined : placeOf(a, b); // HOME=x; rm -rf ~/y
         if (place === undefined) { // ~-/.git, ~other/.git, HOME=x; rm -rf ~/y, PWD=x; rm -rf ~+/y
           if (!emptied) { sure = true; return; }
           paths = true; after(a.split(/[/\\]/), 0); break;
@@ -7011,7 +7015,8 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
   if (step && (seen.pipe === true || dirs || DIR_TEXT.test(command) || DIR_TEXT.test(shellText) || VAR_TEXT.test(command) || VAR_TEXT.test(shellText) || (pwsh && /(?:^|[\s,;(])@[A-Za-z_?]/.test(command)))) sure = true;
   // Furkan's decision (2026-12-11): a branch or worktree removal in a text that sets PWD (PWD=x git worktree remove y,
   // export PWD=x, env PWD=x; any PWD that is not a plain $PWD read: fail closed, also PWD as data or ${PWD%/*}) needs an
-  // approval of both kinds. ponytail: a name built at run time (n=PW; export ${n}D=x) is not seen, as for HOME.
+  // approval of both kinds. ponytail: a name built at run time (n=PW; export ${n}D=x) is not seen here, as for HOME
+  // (a ~+ or $PWD path in a text with a variable cannot be read: pwdMoved, review round 5).
   if (pwd && (out.branch || out.worktree)) sure = true;
   out.odd = sure || seen.over === true || (seen.odd && (hint || (seen.text === true && (RM_TEXT.test(command) || RM_TEXT.test(shellText))))) || (paths && (own !== undefined || hint));
   return out;
