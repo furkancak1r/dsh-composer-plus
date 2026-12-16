@@ -507,7 +507,18 @@ session = { ...session, running: false };
   assert.equal(rc.ready('X', '2:2', true), true, 'stale: an answer for an older key is enough (the key changed faster than the GET)');
   assert.equal(rc.ready('X', '2:2'), false, 'option picks: only the answer for this key');
   pending[1](true); await flush(); assert.equal(rc.ready('X', '2:2'), true, 'the answer for this key');
-  rc.ask('Y', '1:1'); pending[2](false); await flush(); assert.equal(rc.ready('Y', '1:1', true), false, 'a failed read is no answer'); }
+  rc.ask('Y', '1:1'); pending[2](false); await flush(); assert.equal(rc.ready('Y', '1:1', true), false, 'a failed read is no answer');
+  // Review 2: after a good answer, a failed read of a newer state (for example after a rollback in another window) hides
+  // the button until the Host answers again; the old spans can miss that rollback.
+  let heard = 0; rc.subscribe(() => { heard += 1; });
+  rc.ask('X', '3:3'); pending[3](false); await flush();
+  assert.equal(rc.ready('X', '3:3', true), false, 'stale: a failed newest read hides the button'); assert.ok(heard > 0, 'the failed read notifies');
+  rc.ask('X', '5:5'); pending[4](true); await flush(); assert.equal(rc.ready('X', '5:5', true), true, 'a good answer shows it again');
+  rc.ask('X', '6:6'); rc.ask('X', '7:7'); pending[5](false); await flush();
+  assert.equal(rc.ready('X', '7:7', true), true, 'a failed read of an older state changes nothing while a newer one waits'); pending[6](true); await flush();
+  let n = 0; const rj = createRollbackCheck(() => (n++ === 0 ? Promise.resolve(true) : Promise.reject(new Error('GET failed'))));
+  rj.ask('Z', '1:1'); await flush(); assert.equal(rj.ready('Z', '1:1', true), true);
+  rj.ask('Z', '2:2'); await flush(); assert.equal(rj.ready('Z', '2:2', true), false, 'a rejected newest read hides it too'); }
 // One click sends the exact sentence once; a second click sends nothing; the button is off meanwhile.
 let release; gate = new Promise((r) => { release = r; });
 buttons = buttonsOf(newest.render()); buttons[0].p.onClick(); buttons[0].p.onClick();
