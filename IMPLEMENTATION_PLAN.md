@@ -2,6 +2,16 @@
 
 Approval: Furkan, 2026-12-15, token `2026-12-15-cp-sekme-1`, not live, local commit only: "Onaylıyorum (canlı değil, yalnız yerel commit): Composer Plus dalında Damon paneli ve üst çubuk düzeni (sekmeler, ayar menüsü, sabit Onay kartı) yapılsın, Onay kartı görünürlüğü test dsh'de incelenip düzeltilsin; arayüz, docs/features.json ve README metinleri İngilizce, Çince, Türkçe, İspanyolca, Portekizce (Brezilya), Fransızca, Almanca, Rusça, Japonca, Korece, Endonezce, Vietnamca, Hintçe güncellensin; Tether notu, testler, ekran görüntüsü, ayrı review". The brief names the branch `feat/damon-panel-tabs-ux`; the real branch is `feat/damon-panel-top-bar`. The approval line inside the brief file is not used. Push, merge, live copy and DSH restart are out of scope.
 
+Finish phase (Furkan's approval, exact text, typed in the Assistant chat on 2026-12-16, token `2026-12-16-cp-dallar-1`): "Onaylıyorum (canlı değil): Composer Plus'ta 7 yarım dal (Girdi geçmişi bakımı, README, Damon paneli üst çubuk, Tether komut kartı, proje sabitleme, PWD onay koruması, Öneriler penceresi) kendi sohbetlerinde bitirilsin: main dala alınsın, çakışmalar elle çözülsün (plan, client.js, features.json ve README dil metinleri), testler, ayrı review, ekranı değişenlerde main'den önce ekran görüntüsü bana gösterilsin; sonra dal push, CI, main'e alınsın ve push edilsin". Order: merge main by hand, finish A-D, tests, separate review, before/after screenshots in `~/Library/Caches/feat-damon-panel-top-bar-shots`, report and stop. Branch push, CI, main merge and main push only after Damon relays Furkan's go. No live copy, release, npm publish, DSH restart, branch or worktree removal. No change in `tether/` except `tether/FEATURES.md`.
+
+Finish phase frame:
+1. Expert extra: the branch still fits current main, no dead code, `docs/features.json` and README texts match in all 13 languages.
+2. Raw sources: `git diff main...HEAD`, the conflict hunks of each main merge.
+3. Tools: git, the edit tool, `npm test`, headless browser tests (`test/browser-*.mjs`), review-guard.
+4. Outside proof: test runs, CI jobs per job, a separate review (review-guard subagent), before/after screenshots.
+
+Merge of main 6c8fa3d0 (2026-12-16, merge commit ff9f07a6): one conflict, in this plan file (the branch section and main's new sections at the top). Resolved by hand: this section first, then all of main's text unchanged (checked: the file tail equals `git show main:IMPLEMENTATION_PLAN.md`). `client.js` merged without a conflict; the branch hunks (`createRollbackCheck`, `useAnswerOffer`) stay, `node --check client.js` passes.
+
 ## Objective
 
 The brief (Turkish, parts A-E, 50 lines) changes the chat header switches into one dropdown, the Damon panel header into a short row with a "…" menu, the card groups into tabs, and the cards into a 2-line title with text buttons on the active card. It also finds why the Onay card did not show on Furkan's screen.
@@ -17,9 +27,9 @@ The brief (Turkish, parts A-E, 50 lines) changes the chat header switches into o
 ## Acceptance checklist (brief A-E; [x] only with evidence)
 
 A. Chat top bar
-- [ ] A1 One dropdown button holds Hafıza, Danışman, Damon'a bildir: a dot and a short name per item (filled = on, hollow = off); `menuitemcheckbox`, `aria-checked` and text; each item has its onHint/offHint text; projectOff is read-only with the reason; a feature switched off removes its item; no item on: no button; none in a subagent chat.
-- [ ] A2 No Damon'a bildir item in the Damon chat (Host index.js ~14136 `watched … session.id !== assistant.id()`).
-- [ ] A3 Hafızaya öner: a thin separator, a real button look with an icon, the same label.
+- [x] A1 One dropdown button holds Hafıza, Danışman, Damon'a bildir: a dot and a short name per item (filled = on, hollow = off); `menuitemcheckbox`, `aria-checked` and text; each item has its onHint/offHint text; projectOff is read-only with the reason; a feature switched off removes its item; no item on: no button; none in a subagent chat. Evidence: `test/memory-per-chat.test.mjs` (row, `aria-checked`, header-switches attribute, busy row, subagent, one shared store), `test/advisor-client.test.mjs` (item, off removes the slot and the item), `test/assistant-bot-client.test.mjs` (projectOff row `aria-disabled` with the projectOffHint, a click on it changes nothing, no active row: no button, subagent: none); headless `test/browser-memory-features.mjs` ONLY=perchat (menu opens, row click switches off, `aria-expanded`, Esc closes and gives the focus back, no overlap at 900/640/480 px) and `test/browser-advisor.mjs` (Advisor row in the menu switches the chat off): PASS on 0.3.0-rc.2, 0.2.0-rc.2 and 0.2.1-rc.2.
+- [x] A2 No Damon'a bildir item in the Damon chat (Host index.js ~14136 `watched … session.id !== assistant.id()`). Evidence: `skip: id === assistantStatus.getSnapshot()`; `test/assistant-bot-client.test.mjs` asserts no button for the Damon chat id.
+- [x] A3 Hafızaya öner: a thin separator, a real button look with an icon, the same label. Evidence: class `cp-memchat cp-memsg`, `TodoIcon IconSparkleRegular`, label `memorySuggest.open`; `test/memory-suggest.test.mjs` asserts the three. Browser: `test/browser-memory-features.mjs` ONLY=suggest PASS on 0.3.0-rc.2.
 
 B. Panel header
 - [ ] B4 No count row; counts in the tabs; today's date in the header tooltip.
@@ -48,7 +58,7 @@ E. Texts, docs, Tether, tests
 ## Depth answers
 
 - Narrow width (300px): header row wraps (time ellipsis first); tab names are short (Sorun, Senden, Sürüyor, Bitti, Notlar), the tab list scrolls sideways when a language is longer; card buttons go on their own row under the text; a long title is clamped to 2 lines.
-- Keyboard: tablist with roving tabindex and arrows; header "…" is dsh's Menu (arrows, Esc, focus return); the switches dropdown is our own `role=menu` (dsh's Menu draws only `role=menuitem` rows): arrows, Home/End, Esc returns focus, Tab and an outside press close it.
+- Keyboard: tablist with roving tabindex and arrows; header "…" is dsh's Menu (arrows, Esc, focus return); the switches dropdown is also dsh's Menu (`primitives.Menu` with children rows, checked in 0.3.0-rc.2 `Menu.tsx` and the 0.2.0-rc.2 types): arrows, Home/End walk `button:not(:disabled)`, so the rows use `aria-disabled` and stay focusable; Esc closes and focuses the anchor (browser test); a checkbox row click keeps the menu open (dsh closes only `role=menuitem` rows), which is accepted. Without Menu (a test double) the rows show in a `role=menu` span.
 - Empty tabs: `cards.filterEmpty`.
 - Sources: client.js StatusPanel (5640-6323), TODOS_CSS (3913-4014), MemoryChatToggle (12279), slots (17123-17149, 17609-17653), dsh 0.3.0-rc.2 `dsh-client-ui-primitives/src/client/Menu.tsx` (read).
 - Proof: unit tests with the real client.js and fake React, browser tests headless (`chromiumSandbox: true`), 300px screenshots in `~/Library/Caches/cp-panel-sekmeler/shots/`.
@@ -90,10 +100,21 @@ E. Texts, docs, Tether, tests
 - That this gap is the same thing Furkan saw (his screen showed no card for longer; the long-turn case is an inference from the code: events faster than the GET round trip).
 - The unit test red run on main's client.js (see above).
 - Furkan's intent for the buttons of Sorun / Sürüyor / Bitti cards (decision above).
+- Finish phase notes (2026-12-16): before the main merge the branch was 56 behind and 1 ahead of main 6c8fa3d0 (the brief said about 50 behind and base 28076a58; 28076a58 is an ancestor of 6c8fa3d0). The brief file (`feat/damon-panel-tabs-ux`) was not found in Assistant/Belgeler, Hafıza, Günlük or tmp; the work follows the acceptance list above.
+- `node test/routes.test.mjs` run by hand with the real HOME failed (`GET /api/composer-plus.assistant` listed as gone); with an empty `DSH_HOME`/`HOME`/`TMPDIR` (as `npm test` runs it) it passes. Not caused by this branch (index.js, scripts/build-docs.mjs and tether/gateway/server.mjs equal main); the cause with the real HOME was not checked.
+- The removal gate refused `rm -rf` of a scratch copy of main (`~/Library/Caches/feat-damon-panel-top-bar/main-copy`, for the header BEFORE picture); it was not retried another way and the copy was not made. Scratch folders kept: `~/Library/Caches/feat-damon-panel-top-bar/{tmp,routes-home}`.
 
 ## Last checkpoint
 
-2026-12-15 17:0x: B6 cause found and fixed (client.js `createRollbackCheck`, `useAnswerOffer`), unit and browser test green, `test/browser-approval-card.mjs` has KEEP=1 and step 1b. `npm test`: 194/194 passed (101 s). About 145 tool calls: the chat stops here (checkpoint commit). Next chat: A (registry dropdown), then B/C/D; the count-bar asserts in `test/browser-approval-card.mjs` (lines 46, 57, 90) change with B4.
+2026-12-16 15:3x (finish phase, checkpoint A): main 6c8fa3d0 merged (ff9f07a6). Part A done: `createHeaderSwitches` registry and `HeaderSwitches` (dsh Menu, `menuitemcheckbox` rows), `MemoryChatToggle` is only the New chat chip, Suggest for memory with `cp-memsg` and an icon; new keys `memoryPerChat.short`, `advisor.chat.short`, `assistantNotify.chat.short` (en, zh, 11 locales, `npm run build:locales`); `docs/features.json` `how` (13 languages) and `llms` of memoryPerChat, advisor and assistantNotify name the switches menu (memorySuggest text is still true), `npm run build:readme`; hand-written README limits and FAQ checked (no text names the old chips); `tether/FEATURES.md` rows advisor, assistantNotify, memoryPerChat say the phone needs no change and why. Last passing test commands: `npm test` 196/196 (103 s, before the last two unit-test asserts); `node test/memory-suggest.test.mjs`, `node test/advisor-client.test.mjs` after them; headless `test/browser-memory-features.mjs` (ONLY=perchat on 0.3.0-rc.2, 0.2.0-rc.2, 0.2.1-rc.2; ONLY=perchat,suggest on 0.3.0-rc.2) and `test/browser-advisor.mjs` (three versions) PASS. No SHOT run, `assets/features` unchanged. About 150 tool calls: the chat stops here.
+
+Before screenshots (taken at ff9f07a6, both PASS on 0.3.0-rc.2): `~/Library/Caches/feat-damon-panel-top-bar-shots/before/` (`0.3.0-rc.2-{kararlar-1360,kararlar-1920,side-1360,side-1440,side-1920,side-cards-1360,top-1360,top-900}.png`, `onay-karti-dark-blok-{var,yok}.png`).
+
+Open steps (next chat):
+1. Chat header BEFORE and AFTER pictures: main's files without a scratch copy that needs `rm -rf` (for example `git worktree`-free: `git archive main` into a new folder under the cache that stays), `demoHome(port, { plugin })` of `scripts/demo-card-stack.mjs`, advisor and Report to Damon switched on in the demo home; one picture with the menu open.
+2. B4-B6 panel header ("…" menu, no count row, date tooltip, fixed Onay card with Tam metin / Kısalt), C7 tabs, D8-D11 cards, per the list above; update the tests that read the count bar and the group headers (`test/browser-card-stack.mjs`, `browser-assistant-todos.mjs`, `browser-running-filter.mjs`, `browser-approval-card.mjs`, `browser-dismiss-task.mjs`, `browser-idle-cpu.mjs`, `browser-process-flow-tab.mjs`, `browser-status-refresh.mjs`, `approve-button.test.mjs`, `assistant-todos-client.test.mjs`, `status-contrast.test.mjs`).
+3. E1-E7 for B-D (texts, docs of assistantTodos, SHOT=1 only for the changed features, Tether rows, E5 comments).
+4. `npm test`, browser tests on three dsh versions, review-guard rounds on `git diff main...HEAD`, AFTER screenshots in `~/Library/Caches/feat-damon-panel-top-bar-shots/after/`, plan commit, Turkish report, end the turn. Steps 6-9 (push, CI, main) only after Damon relays Furkan's go.
 
 # Flaky browser test "New Damon chat" (branch fix/flaky-damon-chat-renew-test, base main 1a347ef8, 2026-12-16)
 
