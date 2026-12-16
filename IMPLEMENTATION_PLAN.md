@@ -1,3 +1,53 @@
+# Tether: the keyboard stays open after the app writes the message field (branch fix/flaky-put-keyboard-test, base 4abc1cb0, 2026-12-16)
+
+Task (Damon, Furkan's approval 2026-12-16, not live): find why `CoreTests.testPutShowsNewText` ("the keyboard stays open") fails sometimes and make it pass every time without a weaker check. Decide first: a product race or only a test timing problem. Tests, a separate review, a local commit on this branch. No merge, no push.
+
+## Objective
+`put` (ConversationView, `tether/ios/Sources/UI.swift`) gives the focus to the new message field in a way that does not depend on the order of SwiftUI's update and the main queue. The XCTest stays as strict as before.
+
+## Evidence (verified)
+- Real failure, pre-fix run at 10:12:36: `Tests.swift:468: XCTAssertTrue failed - the keyboard stays open`. The simulator log of that run (DSHMobile pid 71786): the keyboard comes up for the field at 10:12:37.25, then at 10:12:37.925 `Reloading input views for key-window scene responder: <(null)>`, the keyboard hides and the text input session ends. No other app launch or install on the simulator in that window.
+- Forced orders (temporary test copy with a small view that has the same `.focused` + `.id(field)` + `put`, removed before the commit; 2 runs x 5 each):
+  - `focused = true` (Bool) set in `put` itself, while the old field still has the focus: the new field never gets the focus (10/10 no focus).
+  - The current code (`DispatchQueue.main.async { focused = true }`): the block saw `focused == false` each time (the old field's removal had already cleared the focus), so `true` was a change and the new field got the focus (10/10).
+  - `@FocusState Int?` with `.focused($f, equals: field)` and `f = field` in `put`, at once or async: the new field gets the focus (10/10 each).
+- Inference (see "Not verified"): the current code works only when SwiftUI removes the old field (and clears the Bool) before the main-queue block runs. When the block runs first, `focused = true` changes nothing and the removal then closes the keyboard: the same result as the forced Bool order.
+- Timeline copy (8 + 10 runs, also with 12 busy threads): in the normal order the new field gets the focus 60-100 ms after `draftPushed`.
+- Other Tether UI tests: Tests.swift lines 1097/1108 (notify settings screenshot, skipped without SHOT_DIR) and 1927, 1973, 2013, 2977 wait a fixed 1-2 s after `makeKeyAndVisible` only before a screenshot (SHOT_DIR) and check no focus or keyboard state. No other test waits for a focus. No change.
+
+## Decision
+Product race, fixed in the product: the focus names the field (`@FocusState private var focusedField: Int?`, `.focused($focusedField, equals: field)`, `put` sets `focusedField = field` in the same update). `focused` stays as a read-only `Bool` (`focusedField != nil`) for `put` and the completion task; the transcript tap sets `nil`. The XCTest is unchanged: it already polls the real state (`isFirstResponder`).
+
+## Invariants
+- The XCTest keeps its checks (new field, new text, first responder). `.id(field)` stays. Only ConversationView's composer focus changes.
+- The root regex test (`test/tether-assistant-tab.test.mjs`) keeps pinning `put`, `.id(field)` and the two `text` writes; its `put` pattern changes with the code, and two patterns are added (the `Int?` focus state, `.focused($focusedField, equals: field)`).
+
+## Allowed paths
+`tether/ios/Sources/UI.swift`, `test/tether-assistant-tab.test.mjs` (outside `tether/ios`: it pins the old `put` body, so it must change with it), `IMPLEMENTATION_PLAN.md`. `tether/FEATURES.md`: no change (the documented behavior, the keyboard stays open, does not change).
+
+## Checks
+- Single test: in `tether/ios`, `xcodebuild -project DSHMobile.xcodeproj -scheme DSHMobile -destination 'platform=iOS Simulator,id=A5766181-4A27-457E-81C2-DFDE4A0F018F' -only-testing:DSHMobileTests/CoreTests/testPutShowsNewText test-without-building CODE_SIGNING_ALLOWED=NO` (after one `build-for-testing`).
+- Full iOS suite: the same destination with `test`. Root: `npm test`, `git diff --check`.
+
+## Results
+- Before the fix (base code): first 10 runs 8/10 pass. The 2 red runs (rc 65) had no assertion text: "Restarting after unexpected exit, crash, or test timeout". For one of them the simulator log shows `termination reported by launchd (10, 4227595259, 9)` for the test app and a launch request 20 ms before it (10:06:24). In all 40 pre-fix runs: 36 pass, 1 real assertion failure (above), 3 runs that ended with "Restarting after unexpected exit". Another chat ran `xcodebuild` on the same simulator at 10:53-11:00 (seen in `ps`), so the diagnostic runs waited for it.
+- After the fix: 10/10, then 30/30 more (40/40).
+- Full iOS suite: 141 tests, 2 skipped, 0 failures (TEST SUCCEEDED).
+- `npm test`: first run 193/194 (one file red, not shown because the output was cut); the next 3 runs 194/194. After the review's P4 fixes: one run 193/194 (`test/removal-guard.test.mjs` exit 1; that file alone passed 3/3), then 194/194 (11:59). `git diff --check` clean.
+
+## Review
+- review-guard (separate subagent `review-guard-put`, default model: the Sonnet route was not available; it ran without the `damon-reviewer` preset, because Damon's message that asked for that preset came after the round was complete): no P1/P2/P3; 2 P4 (a run rate in a test comment, an inference under "Evidence (verified)"), both fixed. After the fixes: `node test/tether-assistant-tab.test.mjs` and `npm test` 194/194 pass, `git diff --check` clean.
+
+## Not verified
+- That the block ran before the removal in the real failing run: the log shows the result (focus to null, keyboard closed), not the order. The forced Bool order gives the same result every time.
+- The keyboard closing on a real iPhone after Improve prompt, a prediction or a sheet's text: the same `put` runs there, but no device test was made.
+- Which `npm test` file was red in the first run (1 of 4 runs), and if it relates to this change: the changed file `tether-assistant-tab.test.mjs` passed alone and in the 3 later runs.
+- The `removal-guard.test.mjs` red run after the P4 fixes: its failure text was not shown (output cut). The file does not read `tether/`, `UI.swift` or the changed test, passed alone 3/3 and in the next full run; that it is a flaky test outside this change is an inference.
+- The cause of the 3 pre-fix "unexpected exit" runs: one shows signal 9 and a second launch request in the log; that it came from another chat's run on the same simulator is an inference. These runs are not assertion failures of the test, and the fix does not change them.
+
+## Last checkpoint
+2026-12-16: fix, checks and review done; local commit on this branch. No merge, no push. Open: nothing for this task. Last passing commands: the full iOS suite above (141 tests, 0 failures) and `npm test` 194/194.
+
 # Tether: a task that waits for you is not a Senden card (branch fix/tether-for-you-waiting-chats, base main dfe1bb9c, 2026-12-15)
 
 Task (Damon, 2026-12-15): port the Senden fix (0c5282e7, merged in dfe1bb9c) to Tether. A red test on main gets a fix branch the same day. Standing approval: branch, review, merge into local main. No push, no live copy, no iPhone install, no DSH restart, no AIProxy change, no docs/features.json change. Another chat works on `feat/tether-reminder-notifications`: change only the lines that this task needs.
