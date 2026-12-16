@@ -55,6 +55,7 @@ const MANUAL = {
   "browser-history.mjs": "run manually per its header (PLAYWRIGHT + dsh bin, or a running dsh web URL); outside the time-bounded CI smoke set",
   "browser-idle-cpu.mjs": "performance measurement for local runs, not a CI gate",
   "browser-idle-switch.mjs": "run manually per its header (PLAYWRIGHT + dsh bin); outside the time-bounded CI smoke set",
+  "browser-intent-engine.mjs": "separate IntentEngine Python checkout + NumPy, Playwright and two dsh test binaries; read docs/INTENT_ENGINE.md",
   "browser-issue-report.mjs": "run manually per its header (PLAYWRIGHT + dsh bin); outside the time-bounded CI smoke set",
   "browser-keep-focus.mjs": "run manually per its header (PLAYWRIGHT + dsh bin); outside the time-bounded CI smoke set",
   "browser-language.mjs": "run manually per its header (PLAYWRIGHT + dsh bin); outside the time-bounded CI smoke set",
