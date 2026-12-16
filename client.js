@@ -3881,7 +3881,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
     const RUN_FILTER_KEY = 'dsh-composer-plus.status-running-filter';
     const readRunFilter = () => { try { return localStorage.getItem(RUN_FILTER_KEY) === 'todo' ? 'todo' : 'running'; } catch { return 'running'; } };
     // Issue #6: an item of the assistant that waits for the user longer than this shows as overdue (the panel only shows
-    // it: no message, no notice). The ended tasks that you hid with × (`<task id>|<end time>`, this browser only).
+    // it: no message, no notice). The ended tasks that you hid with Gördüm or Gizle (`<task id>|<end time>`, this browser only).
     const TODO_OVERDUE_MS = 24 * 3600000;
     const TASKS_DISMISSED_KEY = 'dsh-composer-plus.status-tasks-dismissed';
     const readDismissed = () => { try { const v = JSON.parse(localStorage.getItem(TASKS_DISMISSED_KEY) ?? '[]'); return new Set(Array.isArray(v) ? v.filter((k) => typeof k === 'string') : []); } catch { return new Set(); } };
@@ -3914,8 +3914,8 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
     const TODOS_CSS = `[${TODOS_ATTR}]{order:-1;flex:none;box-sizing:border-box;width:var(--dsh-chat-content-width,720px);max-width:calc(100% - 32px);max-height:40vh;margin:8px auto 4px;display:flex;flex-direction:column;overflow:hidden;border:.5px solid var(--dsw-alias-border-l1);border-radius:var(--dsw-radius-lg,12px);background:var(--dsw-alias-bg-base);font-size:13px;line-height:18px;color:var(--dsw-alias-label-primary)}`
       + contrastVars(`[${TODOS_ATTR}]`)
       // At the right (`side`, the old Durum panel's place): the chat moves left to make room, so the panel covers no
-      // message. ponytail: in a window narrower than 1000px the panel shows above the chat and the place button hides (a
-      // 300px side panel would cover the chat). Upgrade when dsh has a chat side slot.
+      // message. ponytail: in a window narrower than 1000px the panel shows above the chat and the place row of the "…"
+      // menu hides (a 300px side panel would cover the chat). Upgrade when dsh has a chat side slot.
       // When dsh reserves its end room (`--dsh-chat-end-inset` above 0; dsh 0.2.3-alpha.1 and later publish it), the padding
       // is that inset, not 332px: from 0.2.3-alpha.4 dsh measures the free room with 100cqw of its aside layer
       // (dsh-client-ui-session-panel SessionPanel.module.css `.dockProbe`), and with 332px it finds none, so its Session
@@ -3956,7 +3956,8 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       + `[${TODOS_ATTR}] .cp-cs-card[data-running="true"]{--cp-co:var(--dsw-alias-state-business-primary,#3b6cf6)}[${TODOS_ATTR}] .cp-cs-card[data-running="true"] .cp-cs-sym{animation:cp-cs-run 1s ease-in-out infinite alternate}@keyframes cp-cs-run{from{opacity:.45}to{opacity:1}}`
       + `[${TODOS_ATTR}] .cp-cs-chips{display:flex;flex-wrap:wrap;gap:4px;padding:2px 4px 2px 22px}[${TODOS_ATTR}] .cp-cs-chip{display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 8px;border:0;border-radius:999px;background:none;color:var(--dsw-alias-label-secondary);font:inherit;font-size:11px;font-weight:500;cursor:pointer}`
       + `[${TODOS_ATTR}] .cp-cs-chip[aria-pressed="true"]{background:var(--dsw-alias-interactive-bg-selected,var(--dsw-alias-interactive-bg-hover));color:var(--dsw-alias-label-primary);font-weight:600}`
-      // A card's icons (→, ×, "…") in one row at its right; "…" without dsh's menu is a disclosure with text buttons.
+      // The "…" of the Onay and choice cards at the right of their first row; "…" without dsh's menu is a disclosure with
+      // text buttons.
       + `[${TODOS_ATTR}] .cp-cs-acts{flex:none;display:flex;align-items:center}[${TODOS_ATTR}] .cp-cs-more{position:relative}[${TODOS_ATTR}] .cp-cs-more>summary{list-style:none;width:26px;line-height:26px;text-align:center;cursor:pointer}`
       + `[${TODOS_ATTR}] .cp-cs-more>summary::-webkit-details-marker{display:none}[${TODOS_ATTR}] .cp-cs-more[open]>button{display:block;margin:2px 0}`
       + `[${TODOS_ATTR}] .cp-st-body ul{margin:0;padding:0}[${TODOS_ATTR}] .cp-cs-card li{border:0;padding:2px 0}`
@@ -4453,9 +4454,10 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       return [t('status.insert.project', { title: one(project.title) }),
         row.line == null ? t('status.projectChats', { count: project.count }) : t('status.insert.summary', { text: one(row.line) })].join('\n');
     }
-    /** Damon card stack (the Durum panel since 2026-11-19): a mark at the start of an item's text puts it in a card group.
-     * "Onay:" (an approval that waits), "Sorun:" (an error or a risk on a live system), "Senden:" (a step that Damon asks
-     * of you); the English marks work too. An item of yours without a mark is your own note. */
+    /** Damon card stack (the Durum panel since 2026-11-19): a mark at the start of an item's text puts it on the Onay card
+     * or in the tab of that name. "Onay:" (an approval that waits), "Sorun:" (an error or a risk on a live system),
+     * "Senden:" (a step that Damon asks of you); the English marks work too. An item of yours without a mark is your own
+     * note. */
     const CARD_MARKS = [['onay', /^(?:onay|approval)\s*:\s*/iu], ['sorun', /^(?:sorun|problem)\s*:\s*/iu], ['senden', /^(?:senden|for you)\s*:\s*/iu]];
     function cardMark(text) {
       const s = String(text ?? '');
@@ -4469,12 +4471,12 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       return m === null || m.index === 0 || m[1].trim() === '' ? { title: s, tag: null } : { title: s.slice(0, m.index), tag: m[1].trim() };
     }
     /** The Host's status answer as cards at `now`: one card per topic, in the groups sorun, senden, suruyor, bitti (the
-     * stack's order after the Onay card). An item and a task with the same text (case and accents left out, after the
+     * panel's tabs, in this order). An item and a task with the same text (case and accents left out, after the
      * mark) are one card; the more urgent state wins (an error, then an item's wait, then the task's state). A task that
      * waits for you is a Sürüyor card, not a Senden card (Furkan, 2026-12-15: Damon relays its approval or question in the
      * chat); Senden holds the "Senden:" items and the items of Damon that wait. `approvals`: the
      * count of `onay` sentences that the chat offers now; `seen`: the end keys (`<task id>|<end>`) that you hid with Gördüm
-     * or ×; `newSince`: the time that you last closed the Bitti group (a later end is new). Tether ports it (`statusCards`
+     * or Gizle; `newSince`: the time that you last left the Bitti tab (a later end is new). Tether ports it (`statusCards`
      * in tether/ios/Sources/Core.swift); test/fixtures/status-cards.json is the table of both. */
     function statusCards(data, now, { approvals = 0, seen = new Set(), newSince = 0 } = {}) {
       const items = Array.isArray(data?.items) ? data.items : [];
@@ -4491,7 +4493,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
           : group === 'suruyor' ? task?.started ?? item.created : group === 'bitti' ? end : item?.created ?? end;
         const seenKey = task === undefined ? undefined : `${task.id}|${end}`;
         // A Bitti card goes when the day ends (also on a page that stays open over midnight) or when you hid it (Gördüm, or
-        // × of a failed task). An item of the same topic stays on the list, so it stays as its own card (review 1).
+        // Gizle of a failed task). An item of the same topic stays on the list, so it stays as its own card (review 1).
         const gone = (group === 'bitti' && !sameDay(end, now)) || ((group === 'bitti' || group === 'sorun') && seen.has(seenKey));
         if (gone && item === undefined) return;
         if (gone) {
@@ -5743,9 +5745,10 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
           shownCards.map((card) => React.createElement(ReplyCard, { key: card.key, card, sessionId, cwd, unread: replyUnread(mark, card), newest: card.key === lastUnread,
             offerNow, choiceNow, picks, t, lang, failure, onRead: (id) => read([id]) }))));
     }
-    /** The card stack in the Damon chat (the Durum panel's data, statusCards' groups): the count bar (Get summary,
-     * Projects, Refresh, fold), the summary card, the Onay card (both stay in place while the cards scroll), then Sorun,
-     * Senden, Sürüyor, Bugün bitti and your notes. `offers`: the chat's approval sentences (createCardOffers); `picks`:
+    /** The card stack in the Damon chat (the Durum panel's data, statusCards' groups): the header (the title button
+     * that folds the panel, the list time, Get summary, Refresh and the "…" menu), the summary card, the Onay card and the
+     * tabs (they stay in place while the cards scroll), then the open tab: Sorun (only with cards), Senden, Sürüyor, Bitti
+     * or Notlar (your notes). `offers`: the chat's approval sentences (createCardOffers); `picks`:
      * Option picks' store, so Onayla sends on the same path and guard as the button under a reply. */
     function StatusPanel({ sessionId, host, store, useSessions, useSessionStatus, openSession, locale, t, composer, composerEmpty, focusInput, notify, offers, picks, replies, replyFlag, chatShown, failure, renew, corvid }) {
       const state = React.useSyncExternalStore(store.subscribe, () => store.of(sessionId));
@@ -5804,7 +5807,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
         // An open decision or summary window is modal (the page outside it takes no focus): the focus goes there after it closes.
         if (canvas || decideOpen || summaryOpen || suggestOpen || !focusSeat.current) return;
         // After the close is drawn: the first visible control of the composer place (dsh keeps its normal composer there,
-        // hidden, before the card), else the canvas button.
+        // hidden, before the card), else the header's "…" menu button (it holds the canvas row).
         focusSeat.current = false;
         const shown = [...(host.querySelectorAll?.('[data-composer-seat] button, [data-composer-seat] [tabindex]:not([tabindex="-1"]), [data-composer-seat] input, [data-composer-seat] textarea') ?? [])]
           .find((e) => e.checkVisibility?.() ?? e.getClientRects?.().length > 0);
@@ -5965,9 +5968,9 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       const resumed = outage?.resumed ?? new Set();
       const outageNote = (outage?.others ?? 0) === 0 ? null : React.createElement('p', { key: 'outage', className: 'cp-td-empty', 'data-composer-plus-outage': 'note' },
         t('status.outageMore', { time: outageTime, count: outage.others }));
-      /** Gördüm (a Bitti card) and × (a task's Sorun card): the Host's dismiss list of this chat (every browser and Tether
-       * leave the card out) and this browser's list (it hides the card at once, and still while the Host call fails, for
-       * example an older Host). A new end of the same task shows it again. */
+      /** Gördüm (a Bitti card) and Gizle (in the "…" menu of a task's Sorun card): the Host's dismiss list of this chat
+       * (every browser and Tether leave the card out) and this browser's list (it hides the card at once, and still while
+       * the Host call fails, for example an older Host). A new end of the same task shows it again. */
       const hide = (c) => {
         fetch(TODOS_ROUTE, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ sessionId, action: 'dismiss', task: c.seenKey }) }).catch(() => {});
         // Only the keys of today's ended tasks stay (the stored list does not grow); another window's keys are merged.
@@ -6188,7 +6191,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       // A new decision opens the dialog by itself (DecidePeek), not on the canvas (its own view) and not while one is open.
       const decidePeek = React.createElement(DecidePeek, { sessionId, ids: state.items === null ? null : dq.decisions.map((i) => i.id).join(' '), open: decideOpen !== false, host: canvas ? null : host, asked, empty: composerEmpty,
         onPeek: () => { if (decideNow.current === false) decideNow.current = true; setDecideOpen((o) => (o === false ? true : o)); } });
-      // Projects (a button in the count bar): the projects that changed in the last 24 hours, as in the Durum panel.
+      // Projects (a row of the header's "…" menu): the projects that changed in the last 24 hours, as in the Durum panel.
       const projectOfName = (pname) => state.projects.find((p) => foldText(p.title) === foldText(pname));
       const projLine = (p) => parts.lines[p.id] ?? undefined;
       const rowId = (p) => `cp-st-${sessionId}-${p.id}`;
@@ -6213,7 +6216,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
                   React.createElement(TodoIcon, { name: 'IconArrowRightOutlineRegular', glyph: '→' }))),
               isOpen ? React.createElement(ProjectDetail, { sessionId, project: p, store, todos: list.filter((i) => foldText(i.text).includes(foldText(p.title))), openSession, lang, t }) : null);
           })));
-      // The summary card (Get summary, the morning summary): under the count bar until you close it (Furkan, 12.11).
+      // The summary card (Get summary, the morning summary): under the header until you close it (Furkan, 12.11).
       const summary = parts.summary;
       const ask = state.ask;
       const asking = ask?.state === 'asking' || ask?.state === 'waiting';
@@ -6271,7 +6274,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
         summary === null ? (asking ? [React.createElement('span', { key: 's', className: 'cp-st-skel', 'aria-hidden': true }), React.createElement('span', { key: 's2', className: 'cp-st-skel', 'aria-hidden': true })] : null)
           : React.createElement('p', { className: 'cp-st-old', 'data-old': String(asking) }, summary.projects.map((p) => p.project).join(' · ')));
       // The choice (the option list at the end of the newest answer): the first For you card. Its buttons are under the
-      // answer only (one set on screen): → brings them into view; 1–9 pick while the choice is the active item.
+      // answer only (one set on screen): Seç brings them into view; 1–9 pick while the choice is the active item.
       // The reply cards hold the option buttons while the chat is hidden (assistantReplyCards), else the reply does.
       const toChoice = () => inChat(() => {
         const cardOpt = () => host.querySelector?.(`[${REPLY_FEED_ATTR}] .cp-rc-opt`);
