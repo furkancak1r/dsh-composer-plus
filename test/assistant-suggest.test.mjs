@@ -270,7 +270,8 @@ try {
   // 2026-12-15 (Furkan: "tıkladım tekrar başladı durduramıyorum"): the notes subagent belongs to the request. While it
   // runs, the request stays open (no time limit) and a new click gets the same request (no second agent). Any tool name
   // counts: the child is the first `subagent/catalog` child of the turn with the note. The turn that takes the child's
-  // result and sets no cards misses the request. suggestStop stops the child, and the assistant sets no cards for it.
+  // result and sets no cards misses the request. suggestStop stops the child with SUGGEST_KID_LABEL (never another
+  // child: review 2), and the assistant sets no cards for it.
   {
     clock += SUGGEST_ASK_MS; await get(); damon.status = 'idle'; steers.length = 0;
     const kidOf = (id) => { const kid = newAgent(id); kid.status = 'running'; kid.cancels = []; kid.cancel = (...a) => { kid.cancels.push(a); kid.status = 'idle'; }; return kid; };
@@ -292,7 +293,7 @@ try {
     clock += 1; steers.length = 0; const kid2 = kidOf('s-kid2');
     const cardsBefore = (await get()).body.suggest; assert.ok(cardsBefore.items.length > 0);
     r = await post({ sessionId: 's-a', action: 'suggest' }); const asked2 = r.body.asked; assert.ok(asked2 > asked1, 'after a missed request, a new one');
-    await preStep([steers[0]]); event('turn/start'); event('subagent/catalog', { childId: 's-kid2', mode: 'one-shot', label: 'Notes' }); event('turn/end', { reason: { kind: 'completed' } });
+    await preStep([steers[0]]); event('turn/start'); event('subagent/catalog', { childId: 's-kid2', mode: 'one-shot', label: SUGGEST_KID_LABEL }); event('turn/end', { reason: { kind: 'completed' } });
     const removed = []; const sgMarker = { id: 'm-sg2', role: 'user', content: [], source: { kind: 'composer-plus-status-suggest' } };
     damon.inbox = { prepend: () => {}, remove: (id) => { removed.push(id); return true; }, nextStep: [sgMarker, { id: 'm-sum2', role: 'user', content: [], source: { kind: 'composer-plus-status-summary' } }], nextTurn: [{ ...sgMarker, id: 'm-sg2h' }] };
     r = await post({ sessionId: 's-a', action: 'suggestStop' });
@@ -310,14 +311,31 @@ try {
     assert.deepEqual((await post({ sessionId: 's-a', action: 'suggestStop' })).body, { stopped: false }, 'nothing runs: nothing to stop');
     assert.equal((await post({ sessionId: 's-web', action: 'suggestStop' })).status, 404, 'not for another chat');
     assert.equal((await post({ sessionId: 's-a', action: 'suggestStop', extra: 1 })).status, 400, 'a bad body');
-    // Stop before the turn with the note started the subagent: the child stops as soon as it starts.
+    // Stop before the turn with the note started the subagent: each labeled child of that turn stops as soon as it
+    // starts. Review 2: a child without the label (the fallback, started before the stop) can be Damon's other work: it
+    // keeps running.
     damon.inbox = { prepend: (target, m) => heads.push([target, m]), remove: () => {}, nextStep: [] };
-    clock += 1; steers.length = 0; const kid3 = kidOf('s-kid3');
+    clock += 1; steers.length = 0; const kid3 = kidOf('s-kid3'); const kid3b = kidOf('s-kid3b'); const other3 = kidOf('s-other3');
     r = await post({ sessionId: 's-a', action: 'suggest' }); assert.ok(r.body.asked > asked2, 'after a stop, a new click asks again'); assert.equal(steers.length, 1);
     await preStep([steers[0]]); event('turn/start');
+    event('subagent/catalog', { childId: 's-other3', mode: 'one-shot', label: 'Deploy logs' });
     assert.deepEqual((await post({ sessionId: 's-a', action: 'suggestStop' })).body, { stopped: true });
-    event('subagent/catalog', { childId: 's-kid3', mode: 'one-shot', label: 'Notes' }); event('turn/end', { reason: { kind: 'completed' } });
-    assert.equal(kid3.cancels.length, 1, 'a child of a stopped request stops at once');
+    assert.deepEqual(other3.cancels, [], 'Stop leaves a child without the label');
+    event('subagent/catalog', { childId: 's-kid3', mode: 'one-shot', label: SUGGEST_KID_LABEL });
+    event('subagent/catalog', { childId: 's-kid3b', mode: 'one-shot', label: SUGGEST_KID_LABEL }); event('turn/end', { reason: { kind: 'completed' } });
+    assert.equal(kid3.cancels.length, 1, 'a labeled child of a stopped request stops at once'); assert.equal(kid3b.cancels.length, 1, 'a second one too');
+    assert.deepEqual(other3.cancels, [], 'the other child still runs');
+    // Review 2: the turn with the note of a stopped request ends without a child (the user interrupted Damon): the
+    // request takes no child of a later turn, so Damon's later work is never stopped.
+    clock += 1; steers.length = 0; const later = kidOf('s-later'); const laterLabeled = kidOf('s-later2');
+    r = await post({ sessionId: 's-a', action: 'suggest' }); assert.equal(steers.length, 1);
+    await preStep([steers[0]]); event('turn/start');
+    assert.deepEqual((await post({ sessionId: 's-a', action: 'suggestStop' })).body, { stopped: true });
+    event('turn/end', { reason: { kind: 'aborted' } });
+    event('turn/start'); event('subagent/catalog', { childId: 's-later', mode: 'one-shot', label: 'Deploy logs' });
+    event('subagent/catalog', { childId: 's-later2', mode: 'one-shot', label: SUGGEST_KID_LABEL }); event('turn/end', { reason: { kind: 'completed' } });
+    assert.deepEqual([later.cancels, laterLabeled.cancels], [[], []], 'no child of a later turn stops');
+    assert.equal((await get()).body.suggestStopped, true, 'the request stays stopped');
     // The next request takes cards again.
     clock += 1; await post({ sessionId: 's-a', action: 'suggest' });
     await tool.execute({ suggestions: [{ title: 'Durdurma sonrası kart', text: 'x', why: 'y', source: 'z' }] }, { agent: damon });
@@ -347,7 +365,7 @@ try {
     event('turn/start'); await preStep([settled('s-kid5')]);
     await tool.execute({ suggestions: [{ title: 'Uzun iş kartı', text: 'x', why: 'y', source: 'z' }] }, { agent: damon }); event('turn/end', { reason: { kind: 'completed' } });
     r = await get(); assert.equal(r.body.suggestAsked, undefined); assert.deepEqual(r.body.suggest.items.map((i) => i.title), ['Uzun iş kartı']);
-    for (const id of ['s-kid', 's-kid2', 's-kid3', 's-other', 's-kid4', 's-kid5']) agents.delete(id);
+    for (const id of ['s-kid', 's-kid2', 's-kid3', 's-kid3b', 's-other3', 's-later', 's-later2', 's-other', 's-kid4', 's-kid5']) agents.delete(id);
   }
   // Off: 409, the tool goes, the cards and the request are forgotten.
   const sw = (on) => post({ on });

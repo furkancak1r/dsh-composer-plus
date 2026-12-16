@@ -627,15 +627,14 @@ const groupBtn = (tr, g) => find(tr, (n) => n.t === 'button' && n.p['data-group'
     assert.ok(b, 'the Get suggestions button is in the panel'); assert.equal(b.p.type, 'button'); assert.equal(b.p.id, 'cp-td-s-assistant-suggest');
     assert.deepEqual(buttonsIn(notesOf(tr)), ['cp-td-s-assistant-decide', 'cp-td-s-assistant-suggest'], 'right under the Kararlar button (the next button: the next Tab stop)');
     assert.match(text(b), /suggest\.row/, 'its text: suggest.row (Öneri getir)'); assert.equal(b.p.title, 'suggest.rowHint:{"name":"Damon"}', 'the tooltip of the old row');
-    assert.equal(b.p['aria-disabled'], false); assert.equal(b.p['aria-busy'], false);
+    assert.equal(b.p['aria-disabled'], undefined, 'never disabled: it always asks or opens the window'); assert.equal(b.p['aria-busy'], false);
     assert.doesNotMatch(b.p.className, /cp-dc-open/, 'not the Kararlar button\'s class');
     const doneLine = (t2) => find(t2, (n) => n.p?.['data-suggest-state'] === 'done');
     assert.equal(doneLine(tr).length, 0, 'nothing asked (as after a reload): no "came" line');
-    assert.match(find(tr, (n) => n.t === 'style')[0].c[0], /\.cp-td-group:hover:not\(\[aria-disabled="true"\]\)/, 'no hover on the waiting button');
     const p0 = posts.length;
     b.p.onClick(); await tick(); tr = panel(); b = sgBtn(tr);
     assert.deepEqual(posts.slice(p0), [{ sessionId: 's-assistant', action: 'suggest' }], 'no cards and nothing runs: "Öneri getir" asks (one POST, action suggest)');
-    assert.equal(b.p['aria-busy'], true, 'it runs'); assert.equal(b.p['aria-disabled'], false, 'the button still opens the window');
+    assert.equal(b.p['aria-busy'], true, 'it runs'); assert.equal(b.p['aria-disabled'], undefined, 'the button still opens the window');
     assert.match(text(b), /suggest\.title/, 'while it runs the button says "Öneriler"'); assert.doesNotMatch(text(b), /suggest\.(row|again)/);
     assert.equal(text(find(tr, (n) => n.p?.['data-suggest-state'] === 'loading')[0]), 'suggest.loading:{"name":"Damon"}', 'the waiting line under it');
     b.p.onClick(); await tick(); tr = panel();
@@ -653,7 +652,7 @@ const groupBtn = (tr, g) => find(tr, (n) => n.t === 'button' && n.p['data-group'
       { title: 'Gece raporu', text: 'Yavaş sorguları her gece listele.', why: 'Fark edilmiyor.', source: 'hafıza' }] }; sgAskedAt = null;
     await panelProps.store.load('s-assistant'); tr = panel(); b = sgBtn(tr);
     assert.match(text(b), /suggest\.title/, 'with cards: "Öneriler"'); assert.doesNotMatch(text(b), /suggest\.(row|again)/, 'the button never says "Yeni öneri getir"');
-    assert.equal(b.p['aria-disabled'], false); assert.equal(b.p['aria-busy'], false);
+    assert.equal(b.p['aria-busy'], false);
     assert.equal(find(tr, (n) => n.p?.['data-suggest-state'] === 'loading').length, 0, 'no waiting line');
     // Review 1: the end of the wait is not silent (the dialog is closed): the live line says when the cards were written.
     assert.match(text(find(tr, (n) => n.p?.['data-suggest-state'] === 'done')[0]), /^suggest\.when:\{"when":"/, 'the cards came: the live line says so');

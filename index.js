@@ -15974,7 +15974,8 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
   // 2026-12-15 (Furkan: "tıkladım tekrar başladı durduramıyorum"): the request lives as long as its notes subagent runs.
   const kidRuns = (ask) => ask?.child !== undefined && get('agents')?.get?.(ask.child)?.status === 'running';
   const askOpen = (ask, ms) => { if (kidRuns(ask)) ask.alive = now(); return now() - Math.max(ask.at, ask.alive ?? 0) < ms; };
-  const stopKid = (ask) => { const kid = ask.child === undefined ? undefined : get('agents')?.get?.(ask.child); if (kid?.status === 'running') kid.cancel({ kind: 'user' }, { keepInbox: true }); };
+  // Review 2: only the child with SUGGEST_KID_LABEL stops; a fallback child can be Damon's other work.
+  const stopKid = (ask) => { const kid = ask.labeled ? get('agents')?.get?.(ask.child) : undefined; if (kid?.status === 'running') kid.cancel({ kind: 'user' }, { keepInbox: true }); };
   const tools = [
     {
       name: 'todo_list_add',
@@ -16163,7 +16164,7 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
     if (!on || sg.noted) return decision;
     sg.noted = true;
     const note = Object.freeze({ id: randomUUID(), role: 'user', source: Object.freeze({ kind: 'composer-plus-status-suggest-stop', form: 'snapshot' }),
-      content: Object.freeze([Object.freeze({ type: 'text', text: '[Composer Plus → Status panel] The user stopped "Get suggestions" in the status panel, so its subagent stopped. Do not start it again and do not call status_suggestions_set for it. Write nothing in the chat about it: when this turn has no other reply, reply with only `[quiet]`.' })]) });
+      content: Object.freeze([Object.freeze({ type: 'text', text: '[Composer Plus → Status panel] The user stopped "Get suggestions" in the status panel. Do not start its subagent again and do not call status_suggestions_set for it. Write nothing in the chat about it: when this turn has no other reply, reply with only `[quiet]`.' })]) });
     return { ...decision, messages: [...decision.messages.slice(0, at + 1), note, ...decision.messages.slice(at + 1)] };
   }, true);
   // Panel-first asks: when the user writes in this chat while items wait for them (owner "user", or an agent item
@@ -16235,10 +16236,11 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
       if (TODO_CHANGE_TOOLS.has(event.data?.name) && todoText(argsOf(event.data?.arguments)?.task) === '') { turn.changed = true; nudged.delete(id); }
     } else if (event?.type === 'subagent/catalog') {
       // The notes subagent: the child of the turn with the note that has SUGGEST_KID_LABEL (the note asks for it), else
-      // the first direct child of that turn (any subagent tool). A request that you stopped before it started stops it.
+      // the first direct child of that turn (any subagent tool). A stopped request takes and stops each labeled child of
+      // that turn, never another child.
       const sg = suggestAsks.get(id); const kid = event.data?.childId;
       const labeled = event.data?.label === SUGGEST_KID_LABEL;
-      if (sg?.taken && !sg.labeled && (sg.child === undefined || labeled) && isText(kid, 128) && event.data?.mode !== 'external') {
+      if (sg?.taken && isText(kid, 128) && event.data?.mode !== 'external' && (sg.stopped ? labeled : !sg.labeled && (sg.child === undefined || labeled))) {
         Object.assign(sg, { started: true, child: kid, labeled, alive: now() });
         if (sg.stopped) { try { stopKid(sg); } catch (error) { ctx.logger?.warn?.(`dsh-composer-plus: could not stop the suggestions subagent: ${String(error?.message ?? error).slice(0, 300)}`); } }
       }
@@ -16246,9 +16248,11 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
       const turn = turns.get(id); turns.delete(id); lastEnd.set(id, event.data?.reason?.kind);
       const ask = asks.get(id); if (ask?.taken) ask.missed = true; // the turn with the note ended without a summary
       // The Get suggestions note: a turn that started the subagent waits for its result (a later turn sets the cards);
-      // a turn without the subagent and without the cards missed it, and so did the turn that took the result.
+      // a turn without the subagent and without the cards missed it, and so did the turn that took the result. A stopped
+      // request takes no child of a later turn.
       const sg = suggestAsks.get(id);
-      if (sg !== undefined && !sg.stopped) { if (sg.taken) { if (sg.started) sg.taken = false; else sg.missed = true; } if (sg.result) sg.missed = true; }
+      if (sg?.stopped) sg.taken = false;
+      else if (sg !== undefined) { if (sg.taken) { if (sg.started) sg.taken = false; else sg.missed = true; } if (sg.result) sg.missed = true; }
       // Once: the next turn end takes it away (or sets it again for that turn).
       if (on && turn?.work && !turn.changed) nudged.add(id); else nudged.delete(id);
     }
@@ -16516,9 +16520,9 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
         try { asked = await askNote(sessionId, action === 'summary' ? SUMMARY_SOURCE : SUGGEST_SOURCE); } catch (error) { return json({ error: String(error?.message ?? error) }, 502); }
         return asked === undefined ? json({ error: 'not found' }, 404) : json({ asked });
       }
-      // Stop of the open Get suggestions request (the window's Stop): its notes subagent stops (dsh's own user interrupt
-      // call), a waiting note goes, and the request ends as stopped (its result sets no cards). `{stopped: false}` when
-      // no request is open.
+      // Stop of the open Get suggestions request (the window's Stop): its notes subagent with SUGGEST_KID_LABEL stops
+      // (dsh's own user interrupt call), a waiting note goes, and the request ends as stopped (its result sets no cards).
+      // `{stopped: false}` when no request is open.
       if (plainObject(body) && Object.keys(body).sort().join() === 'action,sessionId' && action === 'suggestStop' && isText(sessionId, 128)) {
         if (!on) return json({ error: 'The to-do list is off' }, 409);
         const agent = get('agents')?.get?.(sessionId);

@@ -6122,7 +6122,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       // line says when they were written ("Hazırlandı: …"), next to the Kararlar button that shows them.
       const sgReady = state.sgAsk?.state === 'done' && sgAgain && state.suggest.at >= state.sgAsk.asked;
       const suggestRow = [
-        React.createElement('button', { key: 'suggest', id: `${headId}-suggest`, type: 'button', className: 'cp-td-group cp-sg-open', 'data-composer-plus-suggest': '', 'aria-disabled': false, 'aria-busy': sgWait,
+        React.createElement('button', { key: 'suggest', id: `${headId}-suggest`, type: 'button', className: 'cp-td-group cp-sg-open', 'data-composer-plus-suggest': '', 'aria-busy': sgWait,
           ...(sgOpens ? { 'aria-haspopup': 'dialog', 'aria-expanded': suggestOpen } : { title: t('suggest.rowHint', { name }) }),
           onClick: () => { if (sgOpens) { setSuggestOpen(true); if (state.suggest) sgMarkSeen(state.suggest.at); } else void store.askSuggest(sessionId); } },
         sgWait ? React.createElement('span', { className: 'cp-st-spin', 'aria-hidden': true }) : React.createElement('span', { 'aria-hidden': true }, '✦'),
