@@ -45,9 +45,12 @@ The dialog alert "Yeni sohbet açılamadı: Damon is working. Try again when its
 - A `schedule` activity: unlikely, because the renew moves the tasks before the archive; it would get dsh's text with 409.
 - The handoff dialog on a busy Damon chat in a real dsh (it does not archive, so this fix does not apply to it).
 
-## Open (needs Furkan's OK)
+## Finish phase
 
-- Optional doc sentence: in `docs/features.json` route `assistant-renew` (generates `docs/ROUTES.md`), add to the 409 list "and while dsh refuses to archive the old chat because it is still active (a turn, a subagent or a background job)". Not done.
+Approval: Furkan, Assistant chat, 2026-12-17, token `2026-12-17-cp-500-pin-1`, exact text: "Onaylıyorum (canlı değil): Composer Plus yeni sohbet 500 hatası dalında ROUTES belgesindeki 409 listesine arşiv reddi cümlesi eklensin, review, dal push ve CI, main'e alınsın ve push edilsin, main CI okunsun; main'e alınan fix/pinned-projects-on-top dalı (yerel ve origin) ve geçici klasör silinsin: …/.worktrees/fix-pinned-projects-on-top". This chat does only this branch; another chat removes the pinned-projects branch. No live copy, no Tether change.
+
+- Docs: `docs/features.json` route `assistant-renew` adds the archive refusal to the 409 list; `npm run build:readme` wrote `docs/ROUTES.md` (one line changed).
+- `npm test` after the docs change: 197/197 twice; 196/197 twice, each time `test/removal-guard.test.mjs` "removalKinds stays fast at 100 000 characters" (median 3109 ms over a 50 x 55 ms budget, under load). This branch does not change `removalKinds` (the index.js diff is only in `installAssistantRenew`). Alone: main's index.js (load hook, no file written) 5/5 pass, this branch 5/5 pass, one more single run red (567 ms over 50 x 10.9 ms). Not verified: whether main's run gets red under the same load; the timing test is on the known list of load-sensitive tests.
 
 ## Last checkpoint
 
