@@ -13085,3 +13085,39 @@ Open defects found in this chat (not fixed):
 - Open steps, in order: (1) with an approval that names the index.js change: fix A and B with their test rows; (2) the seven affected test files, `npm test`, browser-damon-projects; (3) commit index.js and the two test files; (4) review-guard round 5 (separate subagent, work folder `~/Library/Caches/cp-onay-kurali/review5-home`) on `git diff main...HEAD`; repeat until a round has no P1/P2 (three rounds in a row with a P1: stop and report); (5) fix its P3/P4, tests; (6) merge local main by hand if it moved, tests; (7) plan commit. Branch push and main merge need a new approval.
 - Review P1 history: round 1 P1, round 2 P1, round 3 none, round 4 none; no round 5 yet.
 - Scratch folders, left in place: the reviewers' `~/Library/Caches/cp-onay-kurali/review2-home`, `review3-home`, `review4-home` (the live removal guard refused a removal with a variable). This chat's `~/Library/Caches/cp-onay-kurali/lead-probe` (a scratch git repository `g` with out.txt, and the browser test's temp folders in `tmp`). Delete them with literal paths at the end of the task.
+
+## Fifth chat (2026-12-17): round 5 is the last review round
+Approval (exact text, typed by Furkan in the Assistant chat on 2026-12-17, onay-jetonu: 2026-12-17-cp-onay-kurali-1): "Onaylıyorum (canlı değil): Composer Plus onay kuralı dalı yeni sohbette sürsün: index.js'te bildirim koruması ve salt okunur komut kontrolü düzeltmeleri (iç içe köşeli parantez, uzun mesajı parçalara ayıran kural, iç içe backtick, ß, sıfırlı kaçış, kaçışlı glob, kaçışlı git log seçeneği), protected-files ve removal-guard testlerine test satırları, plan dosyasına kontrol noktası; testler, review ve yalnız yerel commit". Commit approval for the round 5 fixes and this checkpoint: Furkan in this chat, 2026-12-17. Scope: local commits only.
+Rule change (Furkan, 2026-12-17, also in ~/.dsh/AGENTS.md "Tek review turu"): each change gets one review round only. Round 5 is the last round of this branch. No round 6 or later round.
+
+Done:
+- 718ed6f0: round 4 fixes and the open defects A and B of the fourth chat (`globNames`/`readOnly` read the words without `seen`; `NOTIFY_WRITE_WORD` also on the decoded word), with their test rows.
+- Review round 5 (separate subagent, work folder `review5-home`, on `git diff main...HEAD`): P0 0, P1 0, P2 4, P3 4, P4 2. All ten findings fixed in b28a9ca6:
+  1. F1 (P2): a CR character makes a shell text "never read-only" (`shellCommands` reads `\r` as whitespace; bash does not).
+  2. F2 (P2): pwsh only: `<#`, U+0085, the dashes U+2013–U+2015, the quotes U+2018–U+201E and other Unicode whitespace make a text "never read-only" (source: PowerShell CharTraits.cs).
+  3. F3 (P2): code tools (`NOTIFY_TERMINAL` adds `code`: run_code, cua_run_code, browser_run_code_unsafe) are checked before the notify tools.
+  4. F4 and F8 (P2/P3): `ALL_WORD` and `PAUSE`, only in `removalApprovals`; `REVOKE_PHRASE` and `relayRefusal` did not change.
+  5. F5 (P2): `routeGlob` refuses a curl URL glob (`[…]`, `{…}`) that matches the notify route.
+  6. F6 (P3): `named` folds the base name (NFKC, ß) before the compare.
+  7. F7 (P3): `readOnly` drops `2>/dev/null`, `2> /dev/null` and `2>&1` before the check.
+  8. F9 (P4): the ponytail limit names a folder name written as a glob.
+  9. F10 (P4): `echo` is in `NOTIFY_READ`.
+- Test rows: protected-files 14 shell deny rows (2 CR, 7 pwsh, 3 curl glob, 2 redirect), 5 refused tool calls, 5 pass rows; removal-guard 4 rows. Red on 718ed6f0: the new deny rows gave `ask` (the 2 redirect rows already gave deny), the 4 shell pass rows gave `deny`, removal-guard failed at the first new row. The two pwsh rows added after the fix (form feed, en dash): red state from code reading only.
+- Checks on b28a9ca6's tree: the seven affected test files exit 0; `npm test` 197/197; `test/browser-damon-projects.mjs` passed on dsh 0.3.0-rc.2 and 0.2.2-rc.5; `git diff --check` clean; `node --check index.js` OK; a node probe of 20 cases gave 19 OK (the miss is the first open item below), 46 ms for 100 000-character inputs.
+
+Open (not fixed, no later review round):
+- `cat <file> &>/dev/null` gives deny (over-deny, not a bypass). Not fixed in this chat.
+- F1 root cause: `shellCommands` reads `\r` as whitespace. The removal guard and Blocked commands probably have the same gap (not verified). The same code is on main. A fix needs its own approval.
+- Local main moved to e14fe76a (merge base ea486c9b). `git merge-tree --write-tree main HEAD` shows conflicts in IMPLEMENTATION_PLAN.md and tether/FEATURES.md. A main merge is not in this approval.
+- Against 020c622b, one test expectation changed on purpose: "Sorun yok, … silebilirsin" is a revoke (round 4, accepted over-deny).
+
+Not verified:
+- APFS ignorable characters and the first create of `aßistant-…` on a real file system.
+- The CR effect on the removal guard.
+- pwsh behavior (pwsh is not installed; code reading of CharTraits.cs only).
+- The real notify route over HTTP (not called, by rule).
+
+## Last checkpoint
+- 2026-12-17, fifth chat: branch head is this plan commit on top of b28a9ca6. The working tree is clean.
+- Open steps: none in this approval. No review round 6. Branch push, main merge (e14fe76a, conflicts above) and main push need a new approval.
+- Scratch folders, left in place: `~/Library/Caches/cp-onay-kurali/lead-probe` (scratch git repository `g`, browser temp folders in `tmp`), `review2-home`, `review3-home`, `review4-home`, `review5-home`. Delete them only with literal paths.
