@@ -73,7 +73,16 @@ An intermediate version (CPU time and paired calibration, no `--single-threaded`
 
 2026-12-17: fixes in `package.json`, `test/computers.test.mjs`, `test/perf.mjs`, `test/perf.test.mjs`, `test/removal-guard.test.mjs` (commit f66c14cb), plan note d37bdd12. The work folder in `~/Library/Caches` is deleted.
 
-Finish phase: origin/main e14fe76a merged by hand in 1281297c. One conflict: this file, the top sections of both branches; both kept, this branch's section first, then the `fix/new-chat-busy-500` section, with a `---` line between them. No other file had a conflict. `npm test` after the merge: 198/198 passed in 77 s (4 jobs); the removal guard's slowest row was 16.5 of 50 units. Open steps: branch push and CI, main folder check, main merge, `npm test` on main, main push, main CI. This is the last commit on the branch.
+Finish phase: origin/main e14fe76a merged by hand in 1281297c. One conflict: this file, the top sections of both branches; both kept, this branch's section first, then the `fix/new-chat-busy-500` section, with a `---` line between them. No other file had a conflict. `npm test` after the merge: 198/198 passed in 77 s (4 jobs, local Node 26); the removal guard's slowest row was 16.5 of 50 units.
+
+Branch push of 873eb629, CI run 50028289007 (Node v24.22.3, ubuntu-latest):
+- Attempt 1: `browser` success, `test` failure. `test:all` 197/198: `test/removal-guard.test.mjs` "removalKinds stays fast at 100 000 characters": row `"a(x)"` median 54.7 units over 3 runs, budget 50 (median 929.4 ms CPU). `perf.test.mjs`: one unit 1.04 units, 26.4 ms CPU.
+- Attempt 2 (only the failed job again, for a second data point): `test` success, 198/198; slowest row `"a(x)"` 42.4 units, 847.6 ms CPU; one unit 23.8 ms CPU.
+- Old code on main CI (wall time, Node 24): slowest rows 14.8 units (run 50004267226, `"*("` 283.4 ms), 14.9 units (run 49987621219), 27.9 units (run 50005280543, `"$("` 760 ms). So `"a(x)"` was at most 14.8 units (at most 283.4 ms) in run 50004267226 and is now 42-55 units (848-929 ms CPU), with a unit of about the same size (19.2-27.2 ms then, 23.8-26.4 ms now): on Node 24 this branch made that row at least about three times slower. Locally (Node 26 and 22) the row is far under the budget.
+
+Decision: no main merge. A green rerun does not remove a row at 85-110 % of its budget: main CI would flake. Not verified (no Node 24 on this Mac): the cause. Assumption: with `--single-threaded`, Node 24 also does its GC and JIT work for this row on the main thread, and that time counts.
+
+Open steps (each needs Furkan's approval): find the cause on Node 24 and fix it on the branch (a new change: one review round, tests, branch CI), or take the removal guard part out of this branch. Then main folder check, main merge, `npm test` on main, main push, main CI. Last passing commands: `npm test` 198/198 (local), branch CI attempt 2.
 
 ---
 
