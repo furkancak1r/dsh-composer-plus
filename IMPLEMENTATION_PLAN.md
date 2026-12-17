@@ -70,6 +70,21 @@ Commands: `node test/removal-guard.test.mjs`, `node test/blocked-commands.test.m
 - Open: the review folder `~/Library/Caches/fix-removal-guard-powershell-variables/review` (made by the reviewer, holds a fixture with `.git/refs/heads` and `.worktrees`): the removal guard refused its `rm -rf`; not tried another way.
 Next: local commit (index.js, test/removal-guard.test.mjs, IMPLEMENTATION_PLAN.md), report.
 
+2026-12-17 15:30: local commit b5be6bed (index.js, test/removal-guard.test.mjs, IMPLEMENTATION_PLAN.md).
+
+## Finish phase
+
+Approval: Furkan, Assistant chat, 2026-12-17, token `2026-12-17-cp-ps-main-1`, exact text: "Onaylıyorum (canlı değil): Composer Plus kaldırma korumasında PowerShell ssh okuma düzeltmesi için güncel main elle alınsın, testler, dal push ve CI, main'e alınsın ve push edilsin, main CI okunsun; geçici klasör silinsin: /Users/furkancakir/Library/Caches/fix-removal-guard-powershell-variables/review (içindeki deneme dal ve geçici klasörlerle) ve geçici klasör silinsin: /Users/furkancakir/Library/Caches/keychain-long-secret-test". The two cache folders: a separate Damon worker removes them, this chat does not touch them. Out of scope: the live copy, a DSH restart, branch and worktree removal, Tether code.
+
+- Review: no new round. Round 1 (14 findings, all fixed with tests) is the only round of this change (Furkan's one-round rule, 2026-12-17; the task says that a second round is forbidden). The tether/FEATURES.md row and this plan text get no round.
+- Merge of local main be23609c (= origin/main after `git fetch`) into the branch, merge commit f782e37c: one conflict, in this plan file. Resolved by hand: this section first, then main's text unchanged (checked with cmp: the head equals the branch section of b5be6bed, the tail equals `git show main:IMPLEMENTATION_PLAN.md`). index.js merged without a conflict (main changed only `installAssistantRenew` and `MERGE_MAIN_LINES`); the branch hunks of index.js are the same as before the merge. `node --check index.js`, `node scripts/build-docs.mjs --check` (15 files) and `git diff --check` pass.
+- `npm test` on f782e37c: 197/197 (68 s).
+- Tether: no code change. tether/FEATURES.md "Assistant chat: gaps" has a new row for this guard (Host only, no phone change). `node test/tether-parity.test.mjs` passes.
+
+## Last checkpoint
+
+2026-12-17 15:45: merge commit f782e37c, then this commit (plan, tether/FEATURES.md). Last passing test command: `npm test` (197/197 on f782e37c). Open steps: branch push, branch CI (jobs test, browser) on the last branch commit, merge the branch into local main (`--no-ff`), `npm test` on main, main push, main CI job by job. After the merge, no commit on the branch.
+
 ---
 
 # after_review merge line: exactly one review round, P0 to P4 (branch fix/merge-line-single-review, base main e14fe76a, 2026-12-17)
