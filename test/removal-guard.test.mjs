@@ -643,9 +643,14 @@ const CR = [['ls\r# ; git branch -D fix/x', own, 'branch'], ['ls \r#; git worktr
   ['ls # x\rgit branch -D fix/x', own, 'branch', true], ['git\u00a0branch -D x', own, 'branch', true], ['git branch\u2028-D x', own, 'branch', true],
   ['git branch `\r\n-D x', own, 'branch', true], ['git status `\r\ngit branch -D x', own, 'none', true], ['git status\r\ngit branch -D x\r\n', own, 'branch', true],
   ["env -S 'git\vbranch\v-D\vx'", own, 'branch'], ["env -S 'git\fbranch\f-D\fx'", own, 'branch'], ["env -S 'git\rbranch\r-D\rx'", own, 'branch'],
-  ["env -S 'git\nbranch\n-D\nx'", own, 'branch'], ['rm -rf "$(\rpwd)"/x', own, 'odd'],
-  // bash runs no pwd for $(\vpwd) ("\vpwd" is no command name): the path is /…, not the current folder.
-  [`rm -rf "$(\vpwd)"${own}`, own, 'odd'], [`rm -rf "$(\fpwd)"${own}`, own, 'odd'], [`rm -rf "$(pwd\r)"${own}`, own, 'odd'],
+  ["env -S 'git\nbranch\n-D\nx'", own, 'branch'],
+  // Review (P1): a path or an option is read as written, white space too. rm, mv and find get "' >'", "' --help'",
+  // "' -t'" and "' -name'" as operands (checked with bash 5.3 and BSD rm, mv and find), and ' /../../fix-x' is a path
+  // below a folder named ' '. bash makes `>\r` a redirect to a file named "\r" and still runs rm -rf a <own>.
+  ...[`rm -rf a ' >' ${own}`, `rm -rf a ' 2>' ${own}`, `rm -rf a '\t>' ${own}`, `rm -rf a "\u00a0>" ${own}`, `rm -rf a '\r>' ${own}`, `rm -rf a '\ufeff>' ${own}`,
+    `rm -rf ' --help' ${own}`, `mv ' -t' ${own} /tmp/x`, `mkdir ' ' && rm -rf ' /../../${basename(own)}'`, `find ' -name' x ${own} -delete`,
+    `rm -rf a >\r ${own}`, `rm -rf a 2>\r ${own}`].map((c) => [c, own, 'worktree']),
+  [`rm -rf a ' >' ${own}`, own, 'worktree', true],
   ['git branch -D fix/x\r\n', own, 'branch'], ['git branch\r\n-D x', own, 'none'], ['git branch -D\r x', own, 'branch'], ['git push\r origin :x', own, 'branch'],
   // CRLF lines of normal commands pass: bash gives the last word of each line a \r ("status\r"); git runs no other
   // subcommand for it unless help.autocorrect is on, and then the closest one (status), so the word counts without the \r.

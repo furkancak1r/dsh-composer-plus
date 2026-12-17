@@ -28,8 +28,9 @@ The shared shell reader `shellCommands` (index.js) and its port in `opencode/src
 - The reader stays linear in the text length (the `#` comment skip is one loop to the next line end).
 - CRLF text (found by the new rows): bash gives the last word of each CRLF line a `\r` (`publish\r`, `status\r`).
   - `blockedHit` (both copies): a word with white space at its ends counts as written and trimmed, so `npm publish\r\n` still matches `npm publish`. A rule only matches more often.
-  - `removalKinds`: reads each word trimmed (also the env -S / argTexts texts). Else `git status\r\n` was odd (the git subcommand `status\r` cannot be read). git's `help.autocorrect` runs the closest subcommand for such a word, so the trimmed word is the right reading; for other programs a trimmed word can only find a removal more often.
-  - `PWD_TEXT`: only space, tab and newline around `pwd` in `$( pwd )`; `$(pwd\r)` and `$(\vpwd)` run no pwd, so they stay unread (odd), not the current folder.
+  - `removalKinds` (after the review, P1): paths and operands stay as written. Only names are read without white space at the end (`nameOf`, `trimEnd`): `unreadName`, the git subcommand, the git option words after it (`rest`) and the worktree verb. Else `git status\r\n` was odd (the subcommand `status\r` cannot be read); git's `help.autocorrect` runs the closest subcommand for such a word. The first commit trimmed every word, and the review showed that this hid removals (see Review).
+  - `scratchScript` (after the review, P2): the extension test ignores white space at the end of the script word (`p.py\r`).
+  - `PWD_TEXT`: not changed (the first commit changed it; the review showed that the change had no effect, so it was put back).
 
 ## Checks
 
@@ -38,11 +39,20 @@ The shared shell reader `shellCommands` (index.js) and its port in `opencode/src
 - No new false refusal: CRLF lines of normal commands (`git status\r\n`, `git branch\r\n`, `git worktree list\r\n`, `rm -rf build\r\n`, `cd src\r\nls\r\n`, `npm test\r\n`) give `none`; `ls -la\tsrc\nnpm install\r\n` matches no rule.
 - `npm test`: 197/197 passed (83 s, 4 jobs).
 - Browser (headless, dsh 0.2.1-rc.2, Mergen playwright, TMPDIR in the cache folder): `test/browser-harness-ideas.mjs` PASS (step 4b: Blocked commands denies npm publish), `test/browser-worktree-chats.mjs` PASS (branch removal in a real dsh).
-- One review round (damon-reviewer subagent) on `git diff main...HEAD`; fix P1–P4, a test for each P1/P2 fix.
+
+## Review (one round, damon-reviewer subagent, on 791d924c)
+
+- P1 `removalKinds` trimmed every word, so a quoted word became an operator, an option or another path: `rm -rf a ' >' <own>`, `rm -rf ' --help' <own>`, `mv ' -t' <own> /tmp/x`, `find ' -name' x <own> -delete`, `mkdir ' ' && rm -rf ' /../../fix-x'` gave none (the reviewer checked bash 5.3 and BSD rm, mv and find). Fix: no word trim, only names (`nameOf`). Test: 13 rows in `test/removal-guard.test.mjs` (also `>\r` and `2>\r`, which were none on main too, and pwsh), red on 791d924c, green now.
+- P2 `scratchScript`: `cd /tmp; printf 'print(1)' > p.py\r\npython3 p.py\r\n` and `node probe.mjs\r\n` in a cache folder were allowed (the word `p.py\r` has no extension). Fix: `script.trimEnd()` in the extension test. Test: two deny rows in `test/assistant-task-guards.test.mjs` item 7, red on 791d924c (`undefined`), denied now.
+- P3: the `PWD_TEXT` change had no test that only it changes, and some new rows pass on main too (control rows). Fix: the `PWD_TEXT` change and its four rows were removed; the control rows stay as no-regression rows.
+- P4: none.
+- After the fixes: the four test files pass, `node --check index.js`, `git diff --check`, `npm test` 197/197 (71 s).
 
 ## Not verified
 
-- bash with `\v`, `\f`, NBSP: from the bash manual only (a direct bash probe was refused by the removal guard; not tried again). The CR behavior comes from the bash 5.3 probe of the approval-guard review round 5.
+- bash with `\v`, `\f`, NBSP: from the bash manual, and the reviewer's probe (bash 5.3.20, bash 3.2, zsh, dash: these characters stay in the word). A direct probe of this chat was refused by the removal guard and was not tried again.
+- The browser tests ran on 791d924c, not again after the review fixes (the fixes change only `removalKinds` names and `scratchScript`; `npm test` covers both).
+- GNU rm, mv and find (only BSD ones were probed by the reviewer); GNU env -S (macOS env -S splits on `\v`, `\f`, `\r`, `\n`: checked by the reviewer).
 - zsh blank rules for `zsh -c`: assumed the same as bash.
 - cmd.exe whitespace for `cmd /c` (read as pwsh text).
 - pwsh smart quotes and dashes (U+2018–201E, U+2013–2015): not in this change.
@@ -50,7 +60,7 @@ The shared shell reader `shellCommands` (index.js) and its port in `opencode/src
 
 ## Last checkpoint
 
-2026-12-17: fix and tests done, first commit next. Last passing commands: the four test files, `npm test` (197/197), the two browser tests above. Open steps: commit, one review round, fixes with tests, `npm test`, commit, report.
+2026-12-17: commits 791d924c (fix) and the review-fix commit. Last passing commands: `node test/removal-guard.test.mjs`, `node test/assistant-task-guards.test.mjs`, `node test/blocked-commands.test.mjs`, `node test/opencode-pdos.test.mjs`, `npm test` (197/197). Open steps: none in this scope. Push, main and the live copy need a separate approval.
 
 ---
 

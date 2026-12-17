@@ -5523,8 +5523,7 @@ const PWD_MARK = '$\u0003';
 const GROUP_MARK = `${SUBST}\u0005`;
 // The words before a "(" that is no glob group: sh and pwsh keywords (if(…), for((…)), !(…)), and time.
 const GROUP_KEYWORDS = /^(?:!|if|elif|elseif|while|until|for|foreach|select|switch|coproc|function|then|do|else|catch|trap|param|time)$/i;
-// Only bash's blanks and a newline around pwd (2026-12-17): $(pwd\r) and $(\vpwd) run no pwd, so they stay unread.
-const PWD_TEXT = /\$(?:\{PWD\}|PWD(?!\w)|\([ \t\n]*pwd(?:[ \t]+-[LP])?[ \t\n]*\))/y;
+const PWD_TEXT = /\$(?:\{PWD\}|PWD(?!\w)|\(\s*pwd(?:\s+-[LP])?\s*\))/y;
 const HOME_PS = /\$(?:\{(?:env:)?home\}|(?:env:)?home(?![\w:]))/iy; // pwsh: $HOME, $env:HOME, ${HOME}, ${env:HOME}
 // White space as each shell reads it (2026-12-17). sh: only space and tab are blanks (GNU bash manual, Definitions), so
 // \r, \v, \f and NBSP stay in the word. pwsh (PowerShell CharTraits): space, \t, \v, \f, NBSP, U+0085 and each Unicode
@@ -6341,7 +6340,11 @@ const FLAGS = /^-[A-Za-z0-9]+$/; // a short option group: -d, -fd, -Dr, -4d (git
 const unread = (w) => w === '' || w.includes('$') || w.includes(SUBST);
 // A command or subcommand word that the shell can change before the program reads it: also a glob or a brace (br{a,}nch)
 // and a pwsh splat (git @a) or argument array (Start-Process git -ArgumentList 'branch','-D','x').
-const unreadName = (w) => unread(w) || /[*?[{\s,]|^@/.test(w);
+// White space at the end is read (2026-12-17): bash gives the last word of a CRLF line a \r ("status\r"), and git's
+// help.autocorrect runs the closest subcommand for it, so the git subcommand and the worktree verb are compared without
+// it (nameOf). Only names: a path or an option stays as written (rm -rf ' >' x removes x).
+const nameOf = (w) => w.trimEnd();
+const unreadName = (w) => { const t = nameOf(w); return unread(t) || /[*?[{\s,]|^@/.test(t); };
 // A path part that is `name` (.git or .worktrees, any case as in macOS folders), or a glob or brace part that can match it:
 // a "[" at its start or after "{" or ",", or a "." there with no other first letter after it (.w* is no .git); with
 // dotglob, any glob part (else * and ? match no dot name). {a,b} and find's {} are no dot names.
@@ -6475,11 +6478,7 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
   let paths = false; // a removal path that cannot be read
   let sure = false; // a part that cannot be read and can remove, with or without a REMOVAL_HINT
   let step = false; let dirs = false; // review 17: a removal step; a folder change (DIR_NAMES) where a program stands
-  // A word with white space at its ends is read without it (2026-12-17): bash gives the last word of a CRLF line a \r
-  // ("status\r"), and git's help.autocorrect runs the closest subcommand for it. Each other program gets the same word
-  // as written: reading it without the white space can only find a removal more often (rm -rf "build\r" is no build).
-  const trimmed = (words) => words.map((w) => w.trim());
-  const commands = shellCommands(command, pwsh, 0, false, seen).map(trimmed);
+  const commands = shellCommands(command, pwsh, 0, false, seen);
   const base = posix.resolve('/', typeof cwd === 'string' ? cwd.replace(/\\/g, '/') : '/');
   const own = worktreeOf(base);
   // The texts that a command runs from one of its words (env -S, git -c core.editor=…, rebase -x, cmd /c) are read as
@@ -6514,7 +6513,7 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
     for (const [t, ps] of [...argTexts(commands[n]), ...commandTexts(commands[n])]) {
       budget -= t.length;
       if (++added > 16 || budget < 0) { sure = true; break; }
-      const more = shellCommands(t, pwsh || ps, 1, false, seen).map(trimmed);
+      const more = shellCommands(t, pwsh || ps, 1, false, seen);
       commands.push(...more); at.push(...more.map(() => at[n]));
     }
   }
@@ -6840,7 +6839,8 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
         if (j >= words.length) { if (xargs >= 0 && xargs < i) sure = true; continue; }
         if (unreadName(words[j])) { sure = true; continue; }
       }
-      const sub = dashed ? names[i].slice(4) : words[j].toLowerCase(); const rest = words.slice(j + 1);
+      // The git option words without white space at the end too (fail closed: git branch -D\r x counts as -D).
+      const sub = dashed ? names[i].slice(4) : nameOf(words[j]).toLowerCase(); const rest = words.slice(j + 1).map(nameOf);
       if (!dashed) gitSubs.add(j);
       // xargs adds its input to the end: options, a refspec or a worktree verb that the text does not show.
       if (xargs >= 0 && xargs < i && /^(?:branch|push|send-pack|http-push|update-ref|worktree|clean)$/.test(sub)) { sure = true; continue; }
@@ -6884,7 +6884,7 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
       else if (sub === 'update-ref') removes = rest.some((w) => (FLAGS.test(w) && w.includes('d')) || /^--(?:de|s)/.test(w) || /^(?:0{40}|0{64})$/.test(w));
       else if (sub === 'worktree') {
         kind = 'worktree';
-        const verb = rest.find((w) => !w.startsWith('-')) ?? 'list';
+        const verb = nameOf(rest.find((w) => !w.startsWith('-')) ?? 'list');
         if (unreadName(verb)) sure = true;
         removes = /^(?:remove|prune|move)$/i.test(verb);
       } else if (sub === 'clean') {
@@ -15364,7 +15364,8 @@ export function scratchScript(command, base, folder, pwsh = false) {
       if (j < words.length && inline?.test(words[j])) continue; // inline code, no script file
       script = (name === 'deno' || name === 'bun') && words[j] === 'run' ? words.slice(j + 1).find((w) => !w.startsWith('-')) : words[j];
       // A file: a word with a / or an extension (review 2: `bun install`, `deno test`, an option value are no script).
-      if (script !== undefined && !script.includes('/') && !/\.[A-Za-z0-9]+$/.test(script)) continue;
+      // A CRLF line gives the last word a \r ("p.py\r", a file that the text can write): the extension test ignores it.
+      if (script !== undefined && !script.includes('/') && !/\.[A-Za-z0-9]+$/.test(script.trimEnd())) continue;
     } else if (words[k].includes('/')) script = words[k];
     if (script === undefined || script === '') continue;
     const full = resolve(at, homeWord(script)); const real = realOr(full);
