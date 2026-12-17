@@ -60,7 +60,12 @@ An intermediate version (CPU time and paired calibration, no `--single-threaded`
 
 - Computers, round 1: no findings.
 - Perf, round 1: P2 re-exec bypasses the 600 s limit (fixed in `package.json`; test: `perf.test.mjs` case 5 checks that `test:all` starts each file that imports `test/perf.mjs` with `--single-threaded`), P2 unoptimized unit (warmup until stable; test: case 4), P3 `fn` twice, P3 `ponytail:` note, P4 comment on ESM loading, P4 print the child signal. All fixed.
-- Perf, round 2: started before Furkan's one-round rule (2026-12-17). Its findings are not fixed; the report lists them.
+- Perf, round 2: started before Furkan's one-round rule (2026-12-17). Its findings are not fixed (the rule), only recorded:
+  - P2: `perf.test.mjs` case 4 does not test the warmup. Cases 1-3 call `calibration` about 150 times first, so the loop is optimized before case 4 also without `warmUp()` (the reviewer's in-memory mutant without `warmUp()` passed). The comments at `test/perf.mjs:53` and `test/perf.test.mjs:22` claim more than case 4 checks. Proposed fix: assert inside `assertFast` that the max of its calibrations stays under 10 × their min.
+  - P3: the `warmUp()` stop rule accepts three similar slow calls (seen with `--minimum-invocations-before-optimization=4`; with the default V8 settings it stops after the tier-up).
+  - P3: nothing stops a future importer of `test/perf.mjs` without `--single-threaded` in `test:all` (the reviewer proposes a throw in the re-exec branch under `npm_lifecycle_event`). Note: `perf.test.mjs` case 5 reads every `test/*.test.mjs` file that imports `./perf.mjs`, so by the code a new importer without the flag fails case 5; not tested with a test copy.
+  - P4: the `process.cpuUsage` fallback comment: other threads can also make the unit longer, so the budget looser.
+  - P4: case 4 copies `usage`/`cpuMs` from `test/perf.mjs`.
 
 ## Last checkpoint
 
