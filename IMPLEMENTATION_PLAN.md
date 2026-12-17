@@ -1,3 +1,64 @@
+# New Damon chat: 409, not 500, while dsh refuses to archive a busy Damon chat (branch fix/new-chat-busy-500, base main ca2b7ce8, 2026-12-17)
+
+Approval: Furkan, Assistant chat, 2026-12-17, exact text: "Karar: Karar ver: Damon meşgulken "Yeni sohbet başlat" 500 hatası için Composer Plus'ta düzeltme dalı açılsın mı? → Evet, yeni dalda düzeltilsin, yalnız yerel commit". Scope: the fix in this branch, local commit only. Out of scope: push, main merge, live copy, release, DSH restart, git fetch. This replaces Furkan's decision of 2026-12-16 (no 500→409 change in the flaky renew test branch). The approval of the Finish phase (below) replaces this scope: it adds the route doc, the branch push, CI, the main merge and push, and main CI.
+
+## Objective
+
+The New Damon chat dialog (tr `renew.confirm` "Yeni sohbeti başlat") must answer 409 with the busy text, not 500, when dsh refuses to archive the old Damon chat because it is active.
+
+## Cause (verified)
+
+- Raw proof: CI run 49746211679 attempt 1 on main 1a347ef8 (`gh run view 49746211679 --attempt 1 --log-failed`), `test/browser-assistant-renew.mjs:239` of that commit (the retry loop of step 4): `status: 500`, error "cannot archive session 'session-8a46…': the session is active (turn). This chat stays the Damon chat." Earlier analysis: section "Flaky browser test New Damon chat", "Product risk".
+- `installAssistantRenew` (index.js) checks `busy(old)` (dsh agents) before and after the handoff note, then calls `registry.archiveSession(old)` without `stopActivity`. The catch block puts back each step and answers `error.status ?? 500`.
+- dsh-workspace `archiveSession` asks the `workspace/session-activity` waterfall and throws `WorkspaceActiveSessionError` (`activity: [{kind}]`; kinds `turn` from dsh-agent, `job` from dsh-jobs, `subagent` from dsh-subagent, `schedule` from dsh-schedule). Source: `@deepseek-ai/dsh-workspace/src/index.ts:66-75, 468-491` (0.3.0-rc.2); the same class, message and `this.activity = activity` are in 0.2.0-rc.2 and 0.2.1-rc.2 (`lib/types/index.js:53-56`, the throw at 290-292 and 292-294).
+- Race: dsh starts a notice turn ("Background subagent … finished") just after a subagent ends. This turn can start after both busy checks and before the archive. `busy()` also does not see background jobs.
+
+## Fix
+
+- index.js, renew archive step: an error with an `activity` array becomes `refused(...)` (409, the `chat_archive` tool pattern). `turn` or `subagent` → the existing `RENEW_BUSY` text; other activity (a background job) → dsh's text, which names it. Any other error stays 500.
+- The catch block removes one trailing period of the step's message before ". This chat stays the Damon chat." (no "end.."). This also applies to other errors in that block.
+- No new UI or locale text. The client already shows "Yeni sohbet açılamadı: {error}" for each non-ok status and enables the button again.
+
+## Callers and same-path actions (verified)
+
+- Client: `createRenew` (client.js ~3129) is the only caller of `/api/composer-plus.assistant-renew`.
+- `chat_archive` tool already maps `activity` to 409. Rollback and branch tree archive with `stopActivity: true`. The undo archives the fresh, idle chat.
+- `/api/composer-plus.handoff` (tr `handoff.start` "Yeni sohbet başlat") does not archive the old chat; its error status is 502. Not changed.
+- Tether: no renew button, `assistant-renew` is not in `PLUS`; the gap row is already in `tether/FEATURES.md`. No Tether change.
+
+## What the user sees
+
+The dialog alert "Yeni sohbet açılamadı: Damon is working. Try again when its turn and its subagents end. This chat stays the Damon chat.", the button enabled again, nothing moved (tasks, stores, Damon id put back, the new chat archived). One handoff-note model call is spent.
+
+## Checks
+
+- `test/assistant-renew.test.mjs`: archive refused for `turn`, `subagent` and `job, turn` together (409, exact busy text, nothing changed), `job` (409, dsh's text), another error (500). Red on base: a Node load hook served `git show HEAD:index.js` (no file written): `500 !== 409`, body "cannot archive session 's-damon': the session is active (turn). This chat stays the Damon chat.". Green with the fix.
+- `test/browser-assistant-renew.mjs` step 4: the retry loop accepts 409 with the busy text from the busy checks and with the busy text plus "This chat stays the Damon chat." from the archive refusal (before: only the first text, so the race still made the test red).
+- `node test/assistant-renew-client.test.mjs`: pass. `node --check index.js`: OK. `git diff --check`: OK.
+- Headless real dsh, `test/browser-assistant-renew.mjs` (busy 409 path, success path, 13 languages): PASS on 0.2.0-rc.2, 0.2.1-rc.2 and 0.3.0-rc.2.
+- `npm test`: 197/197 passed (114 s).
+
+## Not verified
+
+- The race itself in a real dsh: the browser test does not force a notice turn between the busy checks and the archive, so its new 409 text in step 4 did not occur in the local runs. The unit test covers it with dsh's error shape.
+- The `job` path in a real dsh (a background job of the Damon chat during a renew).
+- A `schedule` activity in a real dsh: the renew reads the task list before the handoff note and moves those tasks before the archive. A task that Damon makes while the note is written does not move, so dsh refuses the archive with "(schedule)" and the route answers 409 with dsh's text and puts back each step. Correct behavior, not tested in a real dsh.
+- The handoff dialog on a busy Damon chat in a real dsh (it does not archive, so this fix does not apply to it).
+
+## Finish phase
+
+Approval: Furkan, Assistant chat, 2026-12-17, token `2026-12-17-cp-500-pin-1`, exact text: "Onaylıyorum (canlı değil): Composer Plus yeni sohbet 500 hatası dalında ROUTES belgesindeki 409 listesine arşiv reddi cümlesi eklensin, review, dal push ve CI, main'e alınsın ve push edilsin, main CI okunsun; main'e alınan fix/pinned-projects-on-top dalı (yerel ve origin) ve geçici klasör silinsin: …/.worktrees/fix-pinned-projects-on-top". This chat does only this branch; another chat removes the pinned-projects branch. No live copy, no Tether change.
+
+- Docs: `docs/features.json` route `assistant-renew` adds the archive refusal to the 409 list ("when dsh refuses to archive the old chat because it is still active (a turn that started after the checks, a subagent or a background job)"); `npm run build:readme` wrote `docs/ROUTES.md` (one line changed); `node scripts/build-docs.mjs --check` passes (15 files).
+- Review round 2 (separate subagent, default model) on `git diff main...HEAD` at e09c7fea: no P0/P1/P2. P4: the docs sentence was too long and quoted a text that the turn and subagent answers do not have; the last checkpoint and the approval scope were stale; the schedule line missed the task made during the note. All three fixed in the next commit, no new round (rule: a round without P0/P1/P2, then fix P3/P4 and run the tests).
+- `npm test` after the docs change: 197/197 twice; 196/197 twice, each time `test/removal-guard.test.mjs` "removalKinds stays fast at 100 000 characters" (median 3109 ms over a 50 x 55 ms budget, under load). This branch does not change `removalKinds` (the index.js diff is only in `installAssistantRenew`). Alone: main's index.js (load hook, no file written) 5/5 pass, this branch 5/5 pass, one more single run red (567 ms over 50 x 10.9 ms). Not verified: whether main's run gets red under the same load; the timing test is on the known list of load-sensitive tests.
+
+## Last checkpoint
+
+2026-12-17: commits e866e36e (fix), 4dec444a (review round 1 P3/P4), e09c7fea (route doc), then the review round 2 P4 commit. Review round 1 (separate subagent, default model: the requested model was not configured): no P1/P2. Review round 2: no P0/P1/P2. Last passing commands: `node test/assistant-renew.test.mjs`, `node scripts/build-docs.mjs --check`, `npm test`. Open steps: branch push and CI (jobs test, browser), main folder check, update local main from origin/main (06bd9d8b, the pinned-projects merge), merge, tests on main, main push, main CI.
+
+---
+
 # Damon panel tabs and chat top bar (branch feat/damon-panel-top-bar, base main 386293c5, 2026-12-15)
 
 Approval: Furkan, 2026-12-15, token `2026-12-15-cp-sekme-1`, not live, local commit only: "Onaylıyorum (canlı değil, yalnız yerel commit): Composer Plus dalında Damon paneli ve üst çubuk düzeni (sekmeler, ayar menüsü, sabit Onay kartı) yapılsın, Onay kartı görünürlüğü test dsh'de incelenip düzeltilsin; arayüz, docs/features.json ve README metinleri İngilizce, Çince, Türkçe, İspanyolca, Portekizce (Brezilya), Fransızca, Almanca, Rusça, Japonca, Korece, Endonezce, Vietnamca, Hintçe güncellensin; Tether notu, testler, ekran görüntüsü, ayrı review". The brief names the branch `feat/damon-panel-tabs-ux`; the real branch is `feat/damon-panel-top-bar`. The approval line inside the brief file is not used. Push, merge, live copy and DSH restart are out of scope.
