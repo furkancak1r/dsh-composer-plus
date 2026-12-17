@@ -5586,28 +5586,38 @@ function rereads(words) {
   let shell = null; // 'sh' or 'ps' after a shell name, until its script
   let c = false; let skip = 0; // sh: a `-…c…` group was read; option values still to pass
   let zsh = false; // review 15: the shell is zsh (its tilde rules differ from bash: ~"/x" is the home folder)
-  const take = (script, ps) => { if (script !== undefined && script !== '') out.push([script, ps, zsh]); shell = null; };
+  // 2026-12-17: each text also gets the range [lo, hi) of the words that make it (shellCommands checks them).
+  const take = (script, ps, lo, hi) => { if (script !== undefined && script !== '') out.push([script, ps, zsh, lo, hi]); shell = null; };
   for (let k = 0; k < words.length; k++) {
     const word = words[k];
     const w = word.length > 72 ? word.slice(0, 72).toLowerCase() : word.toLowerCase(); // the checks below read the head; the name reads the tail (commandName)
     if (shell === 'sh') {
       if (skip > 0) { skip -= 1; continue; }
-      if (w === '--' || w === '-') { if (c) { take(words[k + 1], false); k += 1; } continue; }
+      if (w === '--' || w === '-') { if (c) { take(words[k + 1], false, k + 1, k + 2); k += 1; } continue; }
       if (/^[-+][A-Za-z]+$/.test(word)) { c ||= word.includes('c'); skip = word.replace(/[^oO]/g, '').length; continue; }
       if (w.startsWith('--')) continue;
-      if (w.startsWith('<<<')) { take(w === '<<<' ? words[k + 1] : word.slice(3), false); k += 1; continue; }
-      if (c) { take(word, false); continue; }
+      if (w.startsWith('<<<')) { take(w === '<<<' ? words[k + 1] : word.slice(3), false, k, k + 2); k += 1; continue; }
+      if (c) { take(word, false, k, k + 1); continue; }
     } else if (shell === 'ps') {
       const key = w.replace(/^(--?|\/)/, '');
-      if (key !== w && key !== '' && 'command'.startsWith(key)) { take(words.slice(k + 1).join(' '), true); break; }
-      if (key === 'cwa' || key === 'commandwithargs') { take(words[k + 1], true); k += 1; continue; }
+      if (key !== w && key !== '' && 'command'.startsWith(key)) { take(words.slice(k + 1).join(' '), true, k + 1, words.length); break; }
+      if (key === 'cwa' || key === 'commandwithargs') { take(words[k + 1], true, k + 1, k + 2); k += 1; continue; }
     }
     const name = commandName(word);
-    if (EVAL_NAMES.has(name)) { if (k + 1 < words.length) out.push([words.slice(k + 1).join(' '), name !== 'eval']); break; }
+    if (EVAL_NAMES.has(name)) {
+      // 2026-12-17: iex and Invoke-Expression take the text after -Command (any prefix: -c, -co; also -Command:'…').
+      let from = k + 1; const head = [];
+      const p = words[from] ?? '';
+      if (name !== 'eval' && iexCommand(p)) { from += 1; if (p.includes(':')) head.push(p.slice(p.indexOf(':') + 1)); }
+      if (head.length > 0 || from < words.length) out.push([[...head, ...words.slice(from)].join(' '), name !== 'eval', undefined, from - head.length, words.length]);
+      break;
+    }
     if (SHELL_NAMES.has(name)) { shell = name === 'pwsh' || name === 'powershell' ? 'ps' : 'sh'; c = false; skip = 0; zsh = name === 'zsh'; }
   }
   return out;
 }
+/** iex's -Command parameter (PowerShell: any prefix, -c, -co, …, any case; also -Command:'…'). */
+const iexCommand = (w) => { const m = /^-(c[a-z]*)(?::|$)/i.exec(w); return m !== null && 'command'.startsWith(m[1].toLowerCase()); };
 /** The simple commands of a shell text, each as its words (quotes removed). bash: `; & | ( )`, a newline and `{ }` at a word
  * start end a command; `'…'`, `"…"` and `\`; `$(…)` and backticks (also inside "…") are commands of their own; `#` at a
  * word start is a comment; a here-document body is skipped, unless its delimiter is unquoted (then only its `$(…)` and
@@ -5616,6 +5626,13 @@ function rereads(words) {
  * linear in the text length (each level reads at most the text once). `seen.odd` (when given) becomes true when a part
  * could not be read: an open quote or substitution at the end, a here-document without its end line, or a text deeper
  * than BLOCK_DEPTH; then a word with a substitution also gets SUBST.
+ * With `seen` (2026-12-17): in sh a `{` opens a group only at a command start (no word yet, only redirects and
+ * assignments, or a keyword first word: `if x {`, `function f {`, `time {`, zsh `repeat 1 {`, zsh `while a || [[ b ]] {`);
+ * after a program word it is an argument (`Where-Object { $_.Name }`). In pwsh `()` right after a `$` word stays in the
+ * word (`$_.Trim()`), and a single `&` (the call operator) puts the next command in `seen.called`. `seen.ps` gets the
+ * commands read as pwsh and `seen.exp` the words with a variable that this shell expands ($x, "$x"; $HOME and $PWD are
+ * read as their values: HOME_MARK, PWD_MARK). A text that a command runs again (bash -c, eval, iex) with such a word or a
+ * substitution in it cannot be read (`seen.odd`, `seen.text`), and its commands go to `seen.called`.
  * ponytail: not a shell parser: `case x in a)`, nested backticks and aliases are not understood; a cut command can only
  * make a rule match more often (or, past BLOCK_DEPTH, not at all; the README says). */
 export function shellCommands(text, pwsh = false, depth = 0, hereText = false, seen = undefined, zsh = false) {
@@ -5653,22 +5670,51 @@ export function shellCommands(text, pwsh = false, depth = 0, hereText = false, s
   // only a quoted or escaped ~ itself ("~", \~) stays a folder named ~ there.
   const keepTilde = () => { if (marks && !zsh && /^~[^/]*$/.test(word)) word = TILDE_MARK + word; };
   // `seen.lit`: a quoted word looks like a redirect ("2>x" is a path), so removalKinds keeps such words as paths.
-  const endWord = () => { if (has) { if (lit && seen !== undefined && REDIRECT.test(word)) seen.lit = true; words.push(word); word = ''; has = false; } lit = false; };
+  // 2026-12-17 (with `seen`): `xp`, this shell expands a variable in the word ($x, "$x"; not '$x', \$x or pwsh `$x): the
+  // word goes to `seen.exp`. `call`: the next command follows a pwsh call operator (& $x).
+  let xp = false; let call = false;
+  const varAt = (i) => text[i] === '$' && /[\w{@*#?!$:^-]/.test(text[i + 1] ?? '');
+  const endWord = () => { if (has) { if (lit && seen !== undefined && REDIRECT.test(word)) seen.lit = true; if (xp && seen !== undefined) seen.exp.add(word); words.push(word); word = ''; has = false; } lit = false; xp = false; };
   let group = false; // review 16: the open substitution is a glob group or a pwsh expression (true: GROUP_MARK), or $(( (arith)
   const endCommand = () => {
     endWord();
     if (words.length > 0 && !top) {
       if (words.some((w) => SHELL_NAMES.has(commandName(w)))) lineShell = true;
       commands.push(words);
+      if (seen !== undefined) { if (pwsh) seen.ps.add(words); if (call) seen.called.add(words); }
+      call = false;
       const again = marks ? words.map((w) => (w.startsWith(TILDE_MARK) ? w.slice(1) : w)) : words;
-      for (const [script, ps, z] of rereads(again)) for (const c of shellCommands(script, ps, depth + 1, false, seen, z ?? zsh)) commands.push(c);
+      // 2026-12-17 (review round 1, F4): a text with a word that this shell expanded or a substitution cannot be read: the
+      // value can hold more commands (bash -c "echo $X", pwsh -c "$_ -eq $(cat x)"). Its commands are calls too (pwsh -c
+      // "$_": bash puts its own last word there, so $_ is no pipeline item).
+      for (const [script, ps, z, lo, hi] of rereads(again)) {
+        let dirty = false;
+        if (seen !== undefined) for (let j = lo; j < hi && !dirty; j++) dirty = seen.exp.has(words[j]) || words[j].includes(SUBST);
+        if (dirty) { seen.odd = true; seen.text = true; }
+        for (const c of shellCommands(script, ps, depth + 1, false, seen, z ?? zsh)) { commands.push(c); if (dirty) seen.called.add(c); }
+      }
     }
     words = [];
   };
-  const open = (c, g = false) => { stack.push({ words, word, quote, close, parens, top, lit, group }); words = []; word = ''; has = false; quote = null; close = c; parens = 0; top = false; group = g; };
+  const open = (c, g = false) => { stack.push({ words, word, quote, close, parens, top, lit, group, xp }); words = []; word = ''; has = false; quote = null; close = c; parens = 0; top = false; group = g; xp = false; };
   const shut = () => {
     const g = group; endCommand();
-    ({ words, word, quote, close, parens, top, lit, group } = stack.pop()); has = true; if (seen !== undefined) word += g === true ? GROUP_MARK : SUBST;
+    ({ words, word, quote, close, parens, top, lit, group, xp } = stack.pop()); has = true; if (seen !== undefined) word += g === true ? GROUP_MARK : SUBST;
+  };
+  // 2026-12-17 (sh, with `seen`): whether a "{" opens a group (see above). `argOf`: the words of a command whose first
+  // word is a program, so many "{" in one command stay linear.
+  let argOf = null;
+  const groupStart = () => {
+    if (pwsh || seen === undefined) return true;
+    if (argOf === words) return false;
+    for (let k = 0; k < words.length; k++) {
+      const m = REDIRECT.exec(words[k]);
+      if (m !== null) { if (m[1] === '') k += 1; continue; }
+      if (ASSIGN.test(words[k])) continue;
+      if (GROUP_START.has(words[k])) return true;
+      argOf = words; return false;
+    }
+    return true;
   };
   const hereStart = (j) => {
     let dash = false;
@@ -5740,6 +5786,7 @@ export function shellCommands(text, pwsh = false, depth = 0, hereText = false, s
       if (quote === '"' && pwdAt(i) > 0) { i += pwdAt(i) - 1; word += PWD_MARK; continue; }
       if (c === '$' && text[i + 1] === '(') { open(')', text[i + 2] === '(' ? 'arith' : false); i += 1; continue; }
       if (c === '`' && !pwsh) { open('`'); continue; }
+      if (quote === '"' && varAt(i)) xp = true;
       word += quote === '"' ? tilde(c) : c;
       continue;
     }
@@ -5769,9 +5816,15 @@ export function shellCommands(text, pwsh = false, depth = 0, hereText = false, s
       // Review 17 (with `seen`): an unquoted "|" or "|&" is a pipe (`seen.pipe`); "||" is no pipe.
       if (c === '|' && seen !== undefined) { if (text[i + 1] === '|') i += 1; else seen.pipe = true; }
       endCommand();
+      // 2026-12-17 (pwsh, with `seen`): a single "&" is the call operator (& $x runs the value of $x); a trailing "&" (a
+      // job) marks a next command too (fail closed).
+      if (c === '&' && pwsh && seen !== undefined && text[i + 1] !== '&' && text[i - 1] !== '&') call = true;
       if (c === '\n' || c === '\r') { if (pending.length > 0) i = hereBodies(i + 1) - 1; lineShell = false; }
       continue;
     }
+    // 2026-12-17 (pwsh, with `seen`): "()" right after a $ word is a method call without arguments ($_.Trim()): it stays
+    // in the word, so removalKinds reads $_.ToString().Trim() as one value ($_.Delete() is no read).
+    if (c === '(' && pwsh && seen !== undefined && has && text[i + 1] === ')' && word.startsWith('$')) { word += '()'; i += 1; continue; }
     // Review 16 (with `seen`): a "(" right after a word character is a glob group (bash extglob ~/@(x), zsh x(y)), but not
     // in $(, <(, >(, a name() function, an array x=(…) or a keyword at a command start (if(…), !(…)); in pwsh also a "("
     // or "@(" argument after the command word. Its text is read as commands; the word gets GROUP_MARK (it cannot be read).
@@ -5782,7 +5835,8 @@ export function shellCommands(text, pwsh = false, depth = 0, hereText = false, s
       : pwsh && words.length > 0 && !GROUP_KEYWORDS.test(words[words.length - 1]))) { open(')', true); continue; }
     if (c === '(') { endCommand(); parens += 1; continue; }
     if (c === ')') { if (parens > 0) { parens -= 1; endCommand(); } else if (close === ')') shut(); else endCommand(); continue; }
-    if (!has && (c === '{' || c === '}') && (i + 1 === text.length || '\n;&|)'.includes(text[i + 1]) || blank(text[i + 1]) || (pwsh && text[i + 1] === '\r'))) { endCommand(); continue; }
+    if (!has && (c === '{' || c === '}') && (i + 1 === text.length || '\n;&|)'.includes(text[i + 1]) || blank(text[i + 1]) || (pwsh && text[i + 1] === '\r'))
+      && (c === '}' || groupStart())) { endCommand(); continue; }
     // A comment to the end of its line (pwsh: \r ends a line too). One loop: many comments stay linear.
     if (!has && c === '#') { let n = i; while (n < text.length && text[n] !== '\n' && !(pwsh && text[n] === '\r')) n += 1; i = n - 1; continue; }
     // An unquoted > or < ends the word before it (rm>/dev/null is rm and >/dev/null), unless that word is a file
@@ -5794,6 +5848,7 @@ export function shellCommands(text, pwsh = false, depth = 0, hereText = false, s
     }
     if (c === '>' || c === '<') redir = i;
     if (zsh && seen !== undefined && c === '=' && !has) word += GROUP_MARK; // review 16: zsh =rm is the path of rm
+    if (varAt(i)) xp = true;
     word += has && !zsh ? tilde(c) : c; has = true; // ""~ is no tilde-prefix (bash; zsh expands it)
   }
   if (seen !== undefined && (stack.length > 0 || quote === "'" || quote === '"')) seen.odd = true;
@@ -5896,9 +5951,11 @@ export function installBlockedCommands(ctx, home, file = join(home, 'storages', 
  * removal program name (RM_TEXT).
  * ponytail: the command text only. A program that cannot be read (`eval "$CMD"`, `$GIT $SUB -d x`) in a text without a
  * removal word, an alias defined before (git config alias.x, a config file, a shell alias), a symlink to a .git or
- * .worktrees folder, a script file, another interpreter (python -c), a remote shell (ssh host '…'), an obfuscated text
- * without a removal word or an MCP tool can still remove a branch; Auto review stays the other gate. Upgrade: compare
- * the refs and the worktrees before and after each call. */
+ * .worktrees folder, a script file (also ssh -F, sftp -b), another interpreter (python -c), a remote shell other than
+ * ssh (2026-12-17: the commands of ssh, autossh and mosh and the command options of scp and sftp are read as sh and as
+ * pwsh; Invoke-Command -ComputerName, kubectl exec and docker exec are not), an obfuscated text without a removal word
+ * or an MCP tool can still remove a branch; Auto review stays the other gate. Upgrade: compare the refs and the
+ * worktrees before and after each call. */
 const REMOVAL_HINT = /branch|worktree|push|send-pack|update-ref|refs|merge|delete|rename|\\[xu0-7]|base64/i;
 const CD_NAMES = new Set(['cd', 'pushd', 'chdir', 'set-location', 'sl', 'push-location']);
 // Review 17 (Furkan's decision, 2026-12-07): a removal step is ambiguous (odd) in a text with a variable or a
@@ -5992,6 +6049,10 @@ const RUN_ANY = new Set(['flock', 'lockf', 'taskpolicy', 'ssh-agent', 'pkexec', 
   'firejail', 'systemd-run', 'runuser', 'chrt', 'taskset', 'numactl', 'nsenter', 'unshare', 'proxychains4', 'torsocks', 'sandbox-exec']);
 // The shell's own words before a program: a reserved word or "!" (bash: Reserved Words).
 const SHELL_KEYWORDS = new Set(['!', 'if', 'then', 'else', 'elif', 'do', 'while', 'until', 'coproc', '{']); // time: WRAP_OPTS (time -p)
+// 2026-12-17: a first word after which "{" opens a group in sh (bash: time, function, coproc; zsh: repeat, always, for,
+// foreach, select, case, and [[ of a short loop test: while a || [[ b ]] { … }, review round 1, F1); after another word
+// shellCommands reads "{" as an argument (Where-Object { … }).
+const GROUP_START = new Set([...SHELL_KEYWORDS, 'time', 'function', 'coproc', 'repeat', 'always', 'for', 'foreach', 'select', 'case', '[[']);
 // A redirect word (2>/dev/null, >log, 2>&1, >|f, <<<y, bash {fd}>f, pwsh *>f); with no target in it, the next word is the
 // target. shellCommands ends a word before an unquoted > or < (rm>/dev/null).
 const REDIRECT = /^(?:\d*|&|\*|\{\w+\})[<>]+[|&]?(.*)$/s;
@@ -6197,6 +6258,76 @@ const commandTexts = (words) => {
 };
 const GIT_TEXT = /(?:^|[\s/;&|(])(?:git(?:-[a-z-]+)?|gh)(?=[\s;&|)]|$)/i;
 const GIT_TEXT_DATA = new Set([...TEXT_DATA, 'sed', 'gsed', 'perl']);
+// The ssh tools (man ssh, scp and sftp of OpenSSH 10.5; autossh and mosh from their manuals, not installed here): `v` the
+// short options with a value; `local` and `remote` the options whose value this computer or the other computer runs
+// (scp and sftp -S and -D: a program here; sftp -s: a server command there; mosh --ssh, --client and --server); `input`
+// sftp -b (a file of commands); `cmd` the words after the host are the command of the other computer; `long` mosh's long
+// options with a value (Getopt::Long: a unique prefix counts). autossh takes -M port and gives the rest to ssh.
+const SSH_TOOLS = new Map([
+  ['ssh', { v: 'BbcDEeFIiJLlmOoPpQRSWw', cmd: true }], ['autossh', { v: 'BbcDEeFIiJLlMmOoPpQRSWw', cmd: true }],
+  ['scp', { v: 'cDFiJloPSX', local: 'DS' }], ['sftp', { v: 'BbcDFiJloPRSsX', local: 'DS', remote: 's', input: 'b' }],
+  ['mosh', { v: 'p', cmd: true, long: new Map([['ssh', 'local'], ['client', 'local'], ['server', 'remote'], ['port', ''], ['predict', ''], ['family', ''], ['bind-server', ''], ['experimental-remote-ip', '']]) }],
+]);
+/** The index of an ssh tool (SSH_TOOLS) in `words` where a program stands (also after a wrapper: timeout 5 ssh, xargs
+ * ssh) or after a program that is not a data program (flock f ssh), else -1 (echo ssh, grep ssh). */
+const sshAt = (words) => {
+  if (!words.some((w) => /(?:ssh|scp|sftp|mosh)(?:\.exe)?$/i.test(w))) return -1;
+  const names = words.map(commandName); const progs = new Set(programAt(words, names, 0, { dirs: [] }));
+  const after = firstProgram(progs, names, DATA_PROGRAMS);
+  return names.findIndex((nm, k) => SSH_TOOLS.has(nm) && (progs.has(k) || k > after));
+};
+/** The texts of the ssh tool at `s`: `remote` the commands that the other computer runs (the words after the host,
+ * joined with spaces as ssh sends them; -o RemoteCommand; see SSH_TOOLS), `far` the words that hold them, `local` the
+ * texts that this computer runs (-o ProxyCommand, LocalCommand and KnownHostsCommand; SSH_TOOLS), `input` an option
+ * with a file of commands. OpenSSH reads its options before and again after the host, unless "--" came before the host
+ * (review round 1, F6). `lit` (seen.lit): a quoted word looks like a redirect, so no word is read as a redirect. */
+const sshParts = (words, s, lit) => {
+  const t = SSH_TOOLS.get(commandName(words[s]));
+  const out = { remote: [], local: [], far: [], input: false }; const cmd = [];
+  let host = !t.cmd; let opts = true; let ended = false;
+  // RemoteCommand none (ssh_config) is no command.
+  const value = (key, v, w) => {
+    if (key === 'local') out.local.push(v);
+    else if (key === 'remote' && v !== '' && v.toLowerCase() !== 'none') { out.remote.push(v); out.far.push(w); }
+  };
+  for (let k = s + 1; k < words.length; k++) {
+    const w = words[k];
+    const m = lit ? null : REDIRECT.exec(w);
+    if (m !== null) { if (m[1] === '') k += 1; continue; }
+    if (opts && w === '--') { opts = false; ended = true; continue; }
+    if (opts && t.long !== undefined && w.startsWith('--')) {
+      const eq = w.indexOf('='); const name = eq < 0 ? w.slice(2) : w.slice(2, eq);
+      const hits = [...t.long.keys()].filter((x) => x.startsWith(name));
+      const key = t.long.get(name) ?? (hits.length === 1 ? t.long.get(hits[0]) : undefined);
+      if (key !== undefined) { if (eq < 0) k += 1; value(key, eq < 0 ? words[k] ?? '' : w.slice(eq + 1), words[k] ?? ''); }
+      continue;
+    }
+    if (opts && w.length > 1 && w.startsWith('-')) {
+      for (let c = 1; c < w.length; c++) {
+        if (!t.v.includes(w[c])) continue;
+        const attached = c + 1 < w.length; if (!attached) k += 1;
+        const v = attached ? w.slice(c + 1) : words[k] ?? '';
+        if (w[c] === 'o') {
+          const o = /^\s*(\w+)\s*(?:=\s*|\s)(.*)$/s.exec(v); const key = o?.[1].toLowerCase() ?? '';
+          value(key === 'remotecommand' ? 'remote' : /^(?:proxy|local|knownhosts)command$/.test(key) ? 'local' : '', o?.[2] ?? '', words[k] ?? '');
+        } else value(t.remote?.includes(w[c]) ? 'remote' : t.local?.includes(w[c]) ? 'local' : '', v, words[k] ?? '');
+        if (t.input?.includes(w[c])) out.input = true;
+        break;
+      }
+      continue;
+    }
+    if (!host) { host = true; opts = !ended; continue; }
+    if (!t.cmd) continue; // scp and sftp: a path or a host
+    opts = false; cmd.push(w); out.far.push(w);
+  }
+  if (cmd.length > 0) out.remote.push(cmd.join(' '));
+  return out;
+};
+// 2026-12-17: the pipeline item at a pwsh statement start ($_, $PSItem, ${_}; any case) with properties, an index and
+// methods without arguments that only read ($_.Name, $_[0], $_.ToString().Trim()): it prints or compares a value.
+const PS_ITEM = /^(?:\$_|\$psitem|\$\{_\})((?:\.\w+(?:\(\))?|\[\w*\])*)$/i;
+const PS_READ = /^(?:trim|trimstart|trimend|tostring|tolower|toupper|tolowerinvariant|toupperinvariant)$/i;
+const psItem = (w) => { const m = PS_ITEM.exec(w); return m !== null && [...m[1].matchAll(/\.(\w+)\(\)/g)].every((x) => PS_READ.test(x[1])); };
 // A bash sequence expression (man bash, Brace Expansion): {1..5}, {05..10..2}, {a..e}.
 const SEQ = /^(?:(-?\d+)\.\.(-?\d+)|([A-Za-z])\.\.([A-Za-z]))(?:\.\.(-?\d+))?$/;
 /** The forms of a sequence expression (`inner` without its braces), or undefined when there are more than `max`. */
@@ -6470,11 +6601,15 @@ const placeKinds = (place, own, roots, dots, has, deep, kids = () => []) => {
  * (seen.odd: a variable or substitution where the command stands, an HTTP method that cannot be read, a shell that
  * reads its standard input, pwsh -EncodedCommand); with a removal program name (RM_TEXT) too when that part runs a text
  * (seen.text). Linear: at most 8 git or gh words, 20 cd places, 200 paths of one removal command and 4000 stat calls and
- * folder entries per text are read (more: odd). */
+ * folder entries per text are read (more: odd). 2026-12-17: a removal step in the command of ssh (rm, Remove-Item, del,
+ * mv, find -delete, an archiver that removes its sources, rsync --delete; also autossh, mosh and sftp -s) is odd: its
+ * paths are on the other computer. */
 export function removalKinds(command, pwsh = false, cwd = undefined) {
   const out = { branch: false, worktree: false, odd: false, command: '' };
   if (typeof command !== 'string') return out;
-  const seen = { odd: false };
+  // 2026-12-17: shellCommands puts the commands read as pwsh in `ps`, the calls in `called` and the expanded words in
+  // `exp`; the loop below puts the commands of ssh in `remote`.
+  const seen = { odd: false, ps: new Set(), called: new Set(), exp: new Set(), remote: new Set() };
   let paths = false; // a removal path that cannot be read
   let sure = false; // a part that cannot be read and can remove, with or without a REMOVAL_HINT
   let step = false; let dirs = false; // review 17: a removal step; a folder change (DIR_NAMES) where a program stands
@@ -6490,6 +6625,7 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
   const room = { chars: 4 * command.length + 65536, words: 2 * command.length + 4096 };
   const expanded = new Set(); // the commands that braceWords made (never expanded again)
   for (let n = 0, added = 0, budget = 2 * command.length + 4096; n < commands.length && !sure; n++) {
+    const from = commands.length; // the commands that command n makes start here
     // The expanded words are one more command: the words as written stay a command too, so an unread brace (a program
     // word, a git subcommand) still counts. pwsh has no brace expansion.
     if (!pwsh && !expanded.has(n)) {
@@ -6510,12 +6646,31 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
       if (runs === undefined) { sure = true; break; }
       for (const run of runs) { commands.push(run.words); at.push(at[n]); }
     }
-    for (const [t, ps] of [...argTexts(commands[n]), ...commandTexts(commands[n])]) {
+    // 2026-12-17: an ssh tool where a program stands (sshAt). Its command runs on the other computer: it is read as sh and
+    // as pwsh (that shell is not known), and its commands go to `seen.remote`. -o ProxyCommand and LocalCommand run here
+    // (as sh and as pwsh: the pwsh tool keeps a backslash, review round 1, F5). The words after ssh are no texts of
+    // argTexts or commandTexts. These cannot be read: ssh without a command, which runs its standard input (echo 'git
+    // branch -D x' | ssh h, ssh h <<'EOF', < x ssh h; F7, F13: with a command the redirect feeds that command), sftp -b,
+    // xargs before ssh (it gives the command; F11), and a word that this shell expanded or a substitution in the command
+    // ("$C", bash "$_"; F13: not in an option or the host).
+    const sw = commands[n]; const s = sshAt(sw); const mine = s < 0 ? sw : sw.slice(0, s);
+    const texts = [...argTexts(mine), ...commandTexts(mine)].map(([t, ps]) => [t, pwsh || ps, false]);
+    if (s >= 0) {
+      const p = sshParts(sw, s, seen.lit === true);
+      if (p.input || (p.remote.length === 0 && (seen.pipe === true || command.includes('<<') || sw.some((w) => /^\d*</.test(w))))
+        || mine.some((w) => gnuName(commandName(w)) === 'xargs') || p.far.some((w) => seen.exp.has(w) || w.includes(SUBST))) { seen.odd = true; seen.text = true; }
+      for (const t of p.local) texts.push([t, false, false], [t, true, false]);
+      for (const t of p.remote) texts.push([t, false, true], [t, true, true]);
+    }
+    for (const [t, ps, far] of texts) {
       budget -= t.length;
       if (++added > 16 || budget < 0) { sure = true; break; }
-      const more = shellCommands(t, pwsh || ps, 1, false, seen);
+      const more = shellCommands(t, ps, 1, false, seen);
+      if (far) for (const c of more) seen.remote.add(c);
       commands.push(...more); at.push(...more.map(() => at[n]));
     }
+    // The commands that a command of ssh makes (cmd /c, find -exec, braces, another ssh) run there too.
+    if (seen.remote.has(sw)) for (let k = from; k < commands.length; k++) seen.remote.add(commands[k]);
   }
   // fetch.prune or remote.<name>.prune in the same text (-c, git config, GIT_CONFIG_KEY_n) makes fetch and pull prune.
   const pruneConfig = commands.some((words) => words.some((w) => w.split('=').some((s) => PRUNE_KEY.test(s))));
@@ -6725,6 +6880,15 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
     const words = lead > 0 ? raw.slice(lead) : raw;
     const names = words.map((w) => gnuName(commandName(w))); // grm is rm, gxargs is xargs (review 13)
     const first = words.findIndex((w) => !ASSIGN.test(w));
+    // 2026-12-17: `ps`, the command is read as pwsh (the pwsh tool, pwsh -c '…', the command of ssh); `remote`, the other
+    // computer runs it (ssh). `item`: a pwsh statement that starts with the pipeline item (psItem: $_.Name -like 'x*',
+    // $_.Trim()), is no assignment and no call (& $_; a text that this shell expanded, pwsh -c "$_"), and has only pwsh
+    // operators, such reads and plain values after it (review round 1, F2: no $x, $_.Delete(), (…), [IO.Directory]::…
+    // or $(…)): it prints or compares a value and runs no program, so its word is no program word that cannot be read.
+    // The word stays in `progs`, so a second word that is no pwsh operator still counts (the simple rule below).
+    const ps = seen.ps.has(raw); const remote = seen.remote.has(raw);
+    const item = ps && first === 0 && !seen.called.has(raw) && !/^(?:[-+*/%]|\?\?)?=$/.test(words[1] ?? '') && psItem(words[0])
+      && words.every((w, k) => k === 0 || PS_EXPR.test(w) || psItem(w) || (!unread(w) && !/[()]|::/.test(w)));
     const wrap = names.findIndex((n) => WRAP_NAMES.has(n));
     // The words that can be the program after the wrappers with their options (also xargs and its options: git ls-files |
     // xargs grep -n mv runs grep). A glob program word that can be a removal program (/bin/r? -rf x) cannot be read.
@@ -6732,7 +6896,7 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
     const progs = new Set(programAt(words, names, 0, info));
     if ([...progs].some((p) => DIR_NAMES.has(names[p]))) dirs = true;
     // A program word that cannot be read: a variable, a substitution, or in sh a brace with a comma ({git,branch,-D,x}).
-    if ((first >= 0 && (unread(words[first]) || (!pwsh && /\{[^{},]*,/.test(words[first])))) || (wrap >= 0 && words.slice(wrap + 1).some(unread))) seen.odd = true;
+    if ((first >= 0 && !item && (unread(words[first]) || (!pwsh && /\{[^{},]*,/.test(words[first])))) || (wrap >= 0 && words.slice(wrap + 1).some(unread))) seen.odd = true;
     // Review 15: `seen.text`, the part that cannot be read runs a text: a substitution where the program stands (also
     // after a wrapper, eval or bash -c), as the value of env -S, or as the file of source (also <(…)). A variable there
     // ("$NODE" build.mjs, sudo -u "$USER" npm ci) runs no text: a removal program name of the text does not count then.
@@ -6743,10 +6907,10 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
     const vp = [...progs].filter((p) => unread(words[p])).sort((x, y) => x - y)[0];
     // The simple rule: a program word that cannot be read ("$RM" -rf x, also "$NODE" build.mjs) can be a removal program:
     // review 17 (F6), with an argument (also from xargs) always an ambiguous removal step (its text has a variable). Not
-    // an assignment ($x = …) or a pwsh expression ($LASTEXITCODE -ne 0, $f in $files: PS_EXPR); alone (eval "$CMD") it
-    // counts with a removal word only (seen.text, below).
-    if (vp !== undefined && (vp + 1 < words.length || names.slice(0, vp).includes('xargs')) && !(pwsh ? PS_EXPR : /^[-+*/]?=$/).test(words[vp + 1] ?? '')) sure = true;
-    const varText = vp !== undefined && !/^[-+*/]?=$/.test(words[vp + 1] ?? '') && (vp + 1 >= words.length || setsText || words.slice(vp + 1).some((w) => unread(w) || /\s/.test(w) || /^-[A-Za-z]*c/.test(w)));
+    // an assignment ($x = …) or a pwsh expression ($LASTEXITCODE -ne 0, $f in $files: PS_EXPR; review round 1, F3: not
+    // after the call operator, & $RM -f x); alone (eval "$CMD") it counts with a removal word only (seen.text, below).
+    if (vp !== undefined && (vp + 1 < words.length || names.slice(0, vp).includes('xargs')) && !(ps && !seen.called.has(raw) ? PS_EXPR : /^[-+*/]?=$/).test(words[vp + 1] ?? '')) sure = true;
+    const varText = !item && vp !== undefined && !/^[-+*/]?=$/.test(words[vp + 1] ?? '') && (vp + 1 >= words.length || setsText || words.slice(vp + 1).some((w) => unread(w) || /\s/.test(w) || /^-[A-Za-z]*c/.test(w)));
     if (varText || words.some((w, k) => w.includes(SUBST) && (progs.has(k) || /^(?:-[0iv]*S|--s[a-z-]*=)/.test(w) || /^(?:-[0iv]*S|--s[a-z-]*)$/.test(words[k - 1] ?? '')))
       || rereads(words).some(([t]) => unread(t))) seen.text = true;
     if (names[first] === 'source' || names[first] === '.') {
@@ -6762,7 +6926,9 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
     if (sh >= 0) { // a shell without a script reads its standard input (a pipe); pwsh -EncodedCommand is base64
       const rest = words.slice(sh + 1);
       if ((names[sh] === 'pwsh' || names[sh] === 'powershell') && rest.some((w) => /^[-/]{1,2}e(?:c|n\w*)?$/i.test(w))) sure = true; // its git subcommand cannot be read
-      else if (!rest.some((w) => /^[-+][A-Za-z]*c/.test(w) || /^-c/i.test(w)) && (rest.every((w) => w.startsWith('-')) || rest.includes('<') || rest.some((w) => /^-[A-Za-z]*s[A-Za-z]*$/.test(w)))) { seen.odd = true; seen.text = true; }
+      // 2026-12-17 (review round 1, F9): pwsh -Command - and -File - (any prefix) read the script from the standard input.
+      else if (((names[sh] === 'pwsh' || names[sh] === 'powershell') && rest.some((w, k) => rest[k + 1] === '-' && /^(?:--?|\/)[cf]/i.test(w) && ['command', 'file'].some((p) => p.startsWith(w.replace(/^(?:--?|\/)/, '').toLowerCase()))))
+        || (!rest.some((w) => /^[-+][A-Za-z]*c/.test(w) || /^-c/i.test(w)) && (rest.every((w) => w.startsWith('-')) || rest.includes('<') || rest.some((w) => /^-[A-Za-z]*s[A-Za-z]*$/.test(w))))) { seen.odd = true; seen.text = true; }
       // Review 16: xargs before the shell gives it its text or its arguments (xargs -I{} sh -c {}, xargs sh -c). The simple
       // rule: a -c text with white space and no removal program name is read as commands (xargs -I{} sh -c 'wc -l {}').
       const xa = names.indexOf('xargs');
@@ -6771,6 +6937,13 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
       if (xa >= 0 && xa < sh && progs.has(sh) && (script === undefined || !/\s/.test(script) || RM_TEXT.test(script))) sure = true;
     }
     if (words.some(riskyEnv)) sure = true;
+    // 2026-12-17: cmd without /c or /k runs the commands of its standard input (echo 'rd /s /q x' | ssh h cmd; F9).
+    const cm = names.findIndex((nm, k) => nm === 'cmd' && progs.has(k));
+    if (cm >= 0 && !words.slice(cm + 1).some((w) => /^\/[ck]/i.test(w))) { seen.odd = true; seen.text = true; }
+    // 2026-12-17: iex or Invoke-Expression (also after "."; F8) without a text runs its pipeline input (gc cmds.txt | iex);
+    // with another parameter first (-Verbose, -ErrorAction Stop; F8) its text is not known.
+    const ev = names.findIndex((nm, k) => (nm === 'iex' || nm === 'invoke-expression') && (progs.has(k) || (k === first + 1 && names[first] === '.')));
+    if (ev >= 0 && (rereads(words.slice(ev)).length === 0 || (words[ev + 1].startsWith('-') && !iexCommand(words[ev + 1])))) { seen.odd = true; seen.text = true; }
     const xargs = names.indexOf('xargs');
     // A removal program counts only as the program: the command's program after the shell's keywords, redirects and the
     // wrappers with their options (then rm, 2>/dev/null rm, sudo -n rm, timeout 5 rm, nice -n 5 rm), the program after
@@ -6954,6 +7127,7 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
     // --remove-source-files (also a prefix: --rem; GNU rsync's --remote-option is no removal) removes the sources.
     const rs = names.indexOf('rsync');
     if (rs >= 0 && words.slice(rs + 1).some((w) => /^--(?:del|rem(?!ote))/.test(w))) {
+      if (remote) { sure = true; continue; } // 2026-12-17: on the other computer (ssh): its paths are not read
       if (words.length > rs + 201) sure = true; // review 16: more than 200 words are not read (fail closed)
       for (const w of words.slice(rs + 1, rs + 201)) if (!w.startsWith('-')) pathHit(words, n, w, true, false);
     }
@@ -6965,6 +7139,7 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
     if (names.some((nm, k) => SOURCE_REMOVERS.has(nm) && (progs.has(k) || k > after) && words.length > k + 201)) sure = true;
     const ar = names.findIndex((nm, k) => SOURCE_REMOVERS.has(nm) && (progs.has(k) || k > after) && SOURCE_REMOVERS.get(nm)(words.slice(k + 1, k + 201)));
     if (ar >= 0) {
+      if (remote) { sure = true; continue; } // 2026-12-17: on the other computer (ssh): its paths are not read
       const opts = words.slice(ar + 1, ar + 201);
       const deep = /^(?:zip|tar|7z)/.test(names[ar]) || opts.some((w) => /^-[A-Za-z0-9]*r/.test(w) || /^--rec/.test(w));
       if (xargs >= 0 && xargs < ar && (deep || hint)) { if (deep) sure = true; else paths = true; } // xargs gzip: the paths come from the input (review 16: a folder denies)
@@ -7015,7 +7190,10 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
       // target where a program stands: Get-Item x | Remove-Item), more than 200 targets (not read: linear time), an
       // option word that cannot be read (rm $F x, rm -{r,f}… with more than 64 brace forms) and a path below another root
       // (sudo -R, chroot). A removal word as data of another program with no target passes (cp a trash).
-      if (args.length > 0 || progs.has(r) || runner(r)) step = true; // not a removal word as data (cp a trash)
+      if (args.length > 0 || progs.has(r) || runner(r)) { // not a removal word as data (cp a trash)
+        step = true;
+        if (remote) { sure = true; continue; } // 2026-12-17: a removal step on the other computer (ssh): its paths are not read
+      }
       if ((xargs >= 0 && xargs < r) || fdx < r || (args.length === 0 && (progs.has(r) || runner(r))) || args.length > 200 || info.odd
         || rest.some((w) => w.startsWith('-') && (unread(w) || braceAlts(w, 64, true) === undefined))) { sure = true; continue; }
       // Review 13: find keeps "." itself but reaches its .git (the .git file of a worktree, as rm -f .git) with -delete or
@@ -12192,7 +12370,10 @@ export const MERGE_MAIN_LINES = {
   // (mostly the plan's own line numbers), and each fix changed the plan again.
   // 2026-12-01 (01:27): "push the branch first" let a branch chat push before the review rule was met: the order is
   // review, branch push (only with an approval that names it), CI, merge.
-  after_review: 'Before any merge or push into main: run review-guard on the final diff and fix every finding. When the round had a P0, P1 or P2 finding, run review-guard again. Merge only when the newest round has no P0, P1 or P2 finding, its P3/P4 findings are fixed, and the tests pass after the fixes. After a round without P0, P1 or P2, fix its P3/P4 findings, run the tests, then do the merge steps below. Do not start a new review round only for P3/P4 fixes or for plan and state record changes. In IMPLEMENTATION_PLAN.md, do not cite line numbers of the plan file itself. Push the branch only after the newest review round meets the merge rule above, and only when the approval names the branch push. Then, when the repository has a GitHub Actions workflow that runs on push, wait until the branch run passes (gh run watch) before the merge into main; when it fails, fix it on the branch and do not merge. Commit every plan and state record on the branch before the merge into main. After the merge, make no commit on the branch: report the merge result instead, so the branch has no commit that main lacks. When a merge of origin/main into the branch has conflicts, resolve each conflict by hand with the edit tool and combine the changes of both sides. Regenerate generated files only with the repo\'s own build command. Write no merge script. Run each git commit as its own command. When Auto review denies a step during a merge, stop and report: do not abort the merge.',
+  // 2026-12-17 (Furkan's one-round rule): each change gets exactly one review-guard round. All its findings are fixed, each
+  // P0/P1/P2 fix gets a test, the tests run, and the merge follows with no second round, also after a P0, P1 or P2 finding.
+  // review-guard also gives P0 (its SKILL.md), so the line names P0 to P4 (Furkan's approval of 2026-12-17).
+  after_review: 'Before any merge or push into main: run review-guard on the final diff exactly once (one review round). Fix all its findings (P0 to P4), add a test for each P0/P1/P2 fix, and run the tests. Then do the merge steps below without another review round. A second or later review round is forbidden, also when the round had a P0, P1 or P2 finding. In IMPLEMENTATION_PLAN.md, do not cite line numbers of the plan file itself. Push the branch only after the fixes of that review round pass the tests, and only when the approval names the branch push. Then, when the repository has a GitHub Actions workflow that runs on push, wait until the branch run passes (gh run watch) before the merge into main; when it fails, fix it on the branch and do not merge. Commit every plan and state record on the branch before the merge into main. After the merge, make no commit on the branch: report the merge result instead, so the branch has no commit that main lacks. When a merge of origin/main into the branch has conflicts, resolve each conflict by hand with the edit tool and combine the changes of both sides. Regenerate generated files only with the repo\'s own build command. Write no merge script. Run each git commit as its own command. When Auto review denies a step during a merge, stop and report: do not abort the merge.',
 };
 export const MERGE_MAIN_PARAM = { type: 'string', enum: Object.keys(MERGE_MAIN_LINES),
   description: 'When the text mentions a merge or push into main: "none" if the task must not merge into main, "after_review" if it must (this needs a review-guard skill). Each adds one fixed line to the text; do not add a merge step that the user did not ask for.' };

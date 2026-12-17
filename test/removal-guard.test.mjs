@@ -224,10 +224,12 @@ const PWSH_NORMAL = ['Move-Item build/x .', 'Move-Item -Force notes.md ..', 'Mov
   // A common parameter with a value.
   'Move-Item build/x . -ErrorAction SilentlyContinue',
   // Review-guard round 7: pwsh on macOS and Linux runs /bin/mv for mv.
-  'mv -f build/x .', 'mv build/x .'];
-// Accepted over-deny (since round 1): in pwsh a $… word where the command stands looks like & $GIT branch -D x (the "&"
-// is a separator for the gate), so a script block with $_ in a text with a removal word cannot be read.
-const PWSH_OVER_DENY = ["git branch | ? { $_ -match 'fix' }"];
+  'mv -f build/x .', 'mv build/x .',
+  // 2026-12-17: the over-deny of round 1 is gone. A statement that starts with the pipeline item ($_ -match 'fix') runs
+  // no program in pwsh (only & or "." call a variable), so a script block with $_ in a text with a removal word passes.
+  "git branch | ? { $_ -match 'fix' }"];
+// The rows that the flip loop below moves here (none at the moment).
+const PWSH_OVER_DENY = [];
 // Review-guard round 8: a loop variable as the removal path; a removal program name as data after a wrapper and another
 // program.
 ODD.push('for d in ../../.worktrees/fix-y; do rm -rf "$d"; done');
@@ -634,6 +636,88 @@ await check('removalKinds: review 17 (a variable, a pipe or a folder change make
   for (const [c, cwd, want, pwsh = false] of R17) { const got = kindsOf(c, cwd, pwsh); if (got !== want) wrong.push(`${JSON.stringify(c)} (${cwd})${pwsh ? ' (pwsh)' : ''}: ${got}, want ${want}`); }
   assert.equal(wrong.length, 0, `${wrong.length} wrong rows: ${wrong.join(' | ')}`);
 });
+// 2026-12-17 (fix/removal-guard-powershell-variables): a pwsh statement that starts with the pipeline item ($_, $PSItem,
+// ${_}; its properties, an index, or a method without arguments that only reads: $_.Trim()) and is no assignment and no
+// call (& $_) prints or compares a value and runs no program: in the pwsh tool, in pwsh -c '…' and in the command of ssh
+// (read as sh and as pwsh). In bash and zsh a "{" after a program word is an argument (Where-Object { … }), not a group.
+// A removal step in the command of ssh cannot be read (its paths are on the other computer): odd. [command, result, pwsh]
+const PS_NONE = [
+  "ssh promes-219 powershell -NoProfile -Command \"Get-Service | Where-Object { \\$_.Name -like 'Promes*' }\"",
+  "ssh promes-219 'netstat -ano | find \"3000\"; Get-Process | Where-Object { $_.Id -eq 4 }'", "ssh promes-219 'Get-ChildItem C:/Promes/find | % { $_.Name }'",
+  "ssh promes-219 'cd C:\\Promes; git branch --show-current; Get-ChildItem | ForEach-Object { $_.Name }'", "ssh promes-219 'git -C C:\\Promes log -1 --merges; Get-ChildItem | % { $_ }'",
+  "ssh promes-219 'where.exe find; Get-Process | Where-Object { $_.Id -gt 4 }'", "ssh promes-219 'Get-Process | Where-Object { $_.Name -like \"node*\" }; Get-Help Remove-Item'",
+  "ssh promes-219 'git branch | Where-Object { $_ -match \"fix\" }'", "ssh -p 22 promes-219 -T 'git worktree list | ForEach-Object { $_.Trim() }'",
+  // An escaped $ in "…" is the pwsh variable; ssh without a command and without a removal word.
+  "ssh promes-219 \"git branch | Where-Object { \\$_ -match 'fix' }\"", "pwsh -c 'git branch | ForEach-Object { $_.Trim() }'", 'ssh -T git@github.com', 'ssh -V',
+  // ssh without a command runs its standard input only when it has one (a pipe or a redirect).
+  'ssh -T git@github.com && git push origin main',
+  // Review round 1 (F13): an input redirect with a remote command, and a variable in an option or the host (not in the
+  // command of ssh).
+  "ssh promes-219 'git branch --show-current' < /dev/null", "ssh -i \"$HOME/.ssh/k\" promes-219 'git branch --show-current'", "ssh \"$HOST\" 'git branch --show-current'"];
+const PS_PWSH_NONE = ['Get-ChildItem C:\\Users | ForEach-Object { $_.FullName }', "Get-ChildItem | Where-Object { $PSItem.Name -like '*merge*' }", 'git branch | ForEach-Object { $_.Trim() }',
+  'git branch | ? { $_ -match "fix" }', 'git worktree list | % { $_.ToString().Trim() }', 'Get-ChildItem | % { ${_}.Name }', 'git branch | % { "$_" }',
+  "ssh promes-219 'Get-Service | Where-Object { $_.Status -eq \"Running\" } | Select-Object Name'"];
+// A removal in the command of ssh: the paths are on the other computer (also after ssh options, "--", cmd /c and a
+// second ssh, and in -o RemoteCommand). ssh without a command runs its standard input (a pipe, a redirect). A variable
+// that this shell expands in the command of ssh makes it unknown.
+const REMOTE_ODD = ["ssh promes-219 'Remove-Item C:\\Promes\\x -Recurse'", "ssh h 'rm -rf /srv/x'", "ssh h 'rmdir /s /q C:\\x'", "ssh h 'del C:\\x\\a.txt'", "ssh h 'mv /srv/a /srv/b'",
+  "ssh h 'Move-Item C:\\a C:\\b'", 'ssh h rm -rf /srv/x', "ssh h 'tar --remove-files -cf a.tar /srv/x'", "ssh h 'rsync -a --delete a/ b/'", "ssh h 'find /srv -name x -delete'",
+  "ssh -p 22 -i k h -t 'rm -rf /srv/x'", "ssh h -t -- 'rm -rf /srv/x'", "ssh h -t '$RM -rf x'", "ssh h 'cmd /c rd /s /q C:\\x'", "ssh a ssh b 'rm -rf /srv/x'",
+  "ssh -o RemoteCommand='rm -rf /srv/x' h", "echo 'git branch -D x' | ssh promes-219", "ssh h <<< 'rm -rf /srv/x'", "ssh h <<'EOF'\nrm -rf /srv/x\nEOF",
+  "ssh promes-219 \"git branch | Where-Object { $_ -match 'fix' }\"", "echo x; ssh h \"git branch | % { $_ }\""];
+const PS_ROWS = [...PS_NONE.map((c) => [c, 'none']), ...PS_PWSH_NONE.map((c) => [c, 'none', true]), ...REMOTE_ODD.map((c) => [c, 'odd']),
+  ["ssh promes-219 'Remove-Item C:\\Promes\\x -Recurse'", 'odd', true],
+  // An -o ProxyCommand runs on this computer.
+  ["ssh -o ProxyCommand='rm -rf ../../.worktrees/fix-y' h", 'worktree'], ["ssh -oProxyCommand='git branch -D x' h", 'branch'],
+  // These stay: a group after a keyword, a redirect or ";" (also zsh repeat and always), "{" as data, a git removal in the
+  // command of ssh, a variable that runs (& $x, iex, a pipe into a method), a method that can change a file.
+  ['time { rm -rf ../../.worktrees/fix-y; }', 'worktree'], ['function f { rm -rf ../../.worktrees/fix-y; }; f', 'worktree'], ['for d in a; { rm -rf ../../.worktrees/fix-y; }', 'worktree'],
+  ...['2>/dev/null { $RM -rf x; }', 'function f { $RM -rf x; }; f', 'time { $RM -rf x; }', 'if [[ -d x ]] { $RM -rf x }', "zsh -c 'repeat 1 { $RM -rf x }'",
+    "zsh -c '{ true } always { $RM -rf x }'"].map((c) => [c, 'odd']),
+  ['ForEach-Object "{" git branch -D fix/x', 'branch'], ['ForEach-Object "{" Remove-Item "$_.FullName"', 'odd'],
+  ["ssh promes-219 'git branch | ForEach-Object { git branch -D $_.Trim() }'", 'branch'], ["ssh promes-219 'Get-ChildItem C:\\x | ForEach-Object { Remove-Item $_.FullName }'", 'odd'],
+  // bash expands "$_" (its last argument) before pwsh reads the text: the text is not known.
+  ["echo 'git branch -D x'; pwsh -c \"$_\"", 'odd'], ['pwsh -c "git branch | % { $_ }"', 'odd'],
+  // Known limits (false denies, fail closed): the sh reading of the command of ssh takes the pwsh alias ? for a glob
+  // program and a second statement of a script block for a command.
+  ["ssh h 'git branch | ? { $_ -match \"fix\" }'", 'odd'], ["ssh h 'git branch | % { $n = $_.Trim(); $n }'", 'odd'],
+  ...['$sb=[scriptblock]::Create($c); icm $sb # branch', '$sb = [scriptblock]::Create($c); icm $sb # branch', '$s.Invoke() # branch', '$c = gc cmds.txt; $c | iex # branch',
+    'Get-ChildItem .git/refs/heads | ForEach-Object { $_.Delete() }', 'git branch | % { & $_ }', 'git branch | % { iex $_ }', 'git branch | % { $_ | iex }', 'git branch | % { $_.Invoke() }',
+    "Get-ChildItem .worktrees | % { $_.MoveTo('x') }", '$x = [IO.Directory]::Delete(".worktrees/x", $true)', '$x -eq $y.Delete() # worktree',
+    'Set-Variable -Name sb -Value ([scriptblock]::Create($c)); icm $sb # branch', '$ExecutionContext.InvokeCommand | % InvokeScript $x # branch',
+    // Known limit (fail closed): another variable at a statement start, also a method with arguments ($_.Split(' ')).
+    '$env:X # branch', '${env:X} # branch', '$args # branch', '$x.Name # branch', '$b = git branch --show-current; $b', "git branch | % { $_.Split(' ')[0] }",
+    'gc x | % { $_ = $ExecutionContext.InvokeCommand.NewScriptBlock($_); icm $_ } # branch',
+    // iex without a text runs its pipeline input; -Command is its parameter name, not the text.
+    'gc cmds.txt | iex # branch', 'iex -Command $c # branch', 'Invoke-Expression -Command:$c # branch', 'pwsh -c "git branch | % { $_ }"', 'git branch | % { iex -C $_ }',
+    // pwsh expands $_ in "…" before ssh sends the text.
+    "ssh promes-219 \"git branch | Where-Object { $_ -match 'fix' }\""].map((c) => [c, 'odd', true])];
+// iex -Command:"…" reads the text after the parameter name.
+PS_ROWS.push(["iex -Command:'git branch -D x'", 'branch', true], ["Invoke-Expression -Co 'git worktree remove y'", 'worktree', true]);
+// Review round 1 (2026-12-17), one row or more per finding: F1 a zsh short loop with a [[ … ]] test after ||, F2 a later
+// operand that calls a method, F3 a called variable with -f (the format operator only after a value), F4 a substitution
+// in a text that pwsh runs again, F5 a local ssh text in the pwsh tool, F6 "--" before the host, F7 an input redirect
+// before ssh, F8 iex with a common parameter or after ".", F9 a remote shell that reads its standard input, F10 ssh -P,
+// F11 autossh, mosh, scp, sftp and xargs ssh.
+PS_ROWS.push(
+  ...["zsh -c 'while false || [[ 1 == 1 ]] { $RM -rf x; break }'", "zsh -c 'if false || [[ 1 == 1 ]] { \"$G\" branch -D fix/x }'",
+    "zsh -c 'R=rm; while false || [[ -d ../../.worktrees/fix-y ]] { $R -rf ../../.worktrees/fix-y }'", "zsh -c 'while false || [[ 1 == 1 ]] { $(echo rm) -rf ../../.worktrees/fix-y; break }'",
+    "pwsh -c '& $RM -f -r .git'", "pwsh -c '$a = gc x.txt; & $a -f -r .git'", "pwsh -c 'foreach ($a in gc x.txt) { & $a -f -r .git }'",
+    'pwsh -c "\\$_ -eq $(cat cmds.txt)" # branch', 'pwsh -c "\\$_ -eq `cat cmds.txt`" # branch', 'pwsh -c "Get-Date $(cat cmds.txt)" # branch',
+    '< cmds.txt ssh h # branch', '0<cmds.txt ssh promes-219 # branch', "echo 'git branch -D x' | ssh promes-219 powershell -Command -", "echo 'git branch -D x' | pwsh -Command -",
+    "echo 'rd /s /q C:\\x' | ssh h cmd", "ssh -P tag h '$RM -rf x'", "autossh -M 0 h 'rm -rf /srv/x'", 'mosh h -- rm -rf /srv/x', 'cat cmds.txt | xargs -I{} ssh h {} # branch'].map((c) => [c, 'odd']),
+  ...['Get-ChildItem .git/refs/heads | % { $_ -and $_.Delete() }', 'Get-Item ../../.worktrees/fix-y/.git | % { $_.Name -or $_.Delete() }',
+    "gci | % { $_ -and [IO.Directory]::Delete('.worktrees/x', $true) }", '$PSItem.Name -and $PSItem.Delete() # worktree', "${_}.Name -or ${_}.MoveTo('x') # worktree",
+    '& $RM -f -r .git', "$RM = 'rm'; & $RM -f -r .git", 'iex "`$_ -eq $(gc cmds.txt)" # branch',
+    'gc cmds.txt | iex -Verbose # branch', 'gc cmds.txt | Invoke-Expression -ErrorAction Stop # branch', 'iex -ErrorAction Stop $c # branch', 'gc cmds.txt | . iex # branch'].map((c) => [c, 'odd', true]),
+  ["zsh -c 'while false || [[ 1 == 1 ]] { rm -rf ../../.worktrees/fix-y; break }'", 'worktree'], ["ssh -o ProxyCommand='cmd /c rd /s /q ..\\..\\.worktrees\\fix-y' h", 'worktree', true],
+  ["ssh -- h -l 'x; git branch -D fix/x'", 'branch'], ["ssh -- h -o 'x; git worktree remove ../../.worktrees/fix-y'", 'worktree'],
+  ["scp -o 'ProxyCommand=git branch -D x' a h:", 'branch'], ["sftp -o 'ProxyCommand=git branch -D x' h", 'branch'], ["mosh --ssh='git branch -D x' h", 'branch']);
+await check('removalKinds: pwsh variable reads and the command of ssh (2026-12-17)', async () => {
+  const wrong = [];
+  for (const [c, want, pwsh = false] of PS_ROWS) { const got = kindsOf(c, own, pwsh); if (got !== want) wrong.push(`${JSON.stringify(c)}${pwsh ? ' (pwsh)' : ''}: ${got}, want ${want}`); }
+  assert.equal(wrong.length, 0, `${wrong.length} wrong rows: ${wrong.join(' | ')}`);
+});
 
 // A carriage return (2026-12-17): the text as the shell reads it. bash reads \r, \v, \f and NBSP as word characters (blank
 // = space or tab), so `ls\r#` is one word and its `#` starts no comment; pwsh reads \r as a newline (it ends a # comment)
@@ -773,6 +857,13 @@ await check('removalKinds stays fast at 100 000 characters (relative budget)', a
     const text = unit.repeat(Math.ceil(100000 / unit.length)).slice(0, 100000);
     const { ms } = assertFast(`${JSON.stringify(unit)} stays fast`, 50, () => host.removalKinds(text, false, own), 3);
     if (ms > slow[1]) slow = [`${JSON.stringify(unit.slice(0, 40))} × 100 000 characters`, ms];
+  }
+  // 2026-12-17: commands of ssh, "{" after a program word, pwsh variable reads, method calls and the call operator.
+  for (const [unit, pwsh] of [["ssh h 'gci | % { $_.Name }'; ", false], ['x { ', false], ['ssh h ', false], ['ssh -o ', false], ['% { $_.Name.Trim() } ', true], ['& $_; ', true],
+    ['$_.Split(" ")[0] -eq 1; ', true], ['$x.a().b() ', true]]) {
+    const text = unit.repeat(Math.ceil(100000 / unit.length)).slice(0, 100000);
+    const { ms } = assertFast(`${JSON.stringify(unit)}${pwsh ? ' (pwsh)' : ''} stays fast`, 50, () => host.removalKinds(text, pwsh, own), 3);
+    if (ms > slow[1]) slow = [`${JSON.stringify(unit.slice(0, 40))} × 100 000 characters${pwsh ? ' (pwsh)' : ''}`, ms];
   }
   // Review-guard round 8: a short path with many "*" against a folder name (a regex of many [^/]* is exponential).
   // Round 9: many find -exec words (each -exec read the names of all words again) and long wrapper chains.
@@ -940,6 +1031,15 @@ await check('the merge-main flow passes with an approval that names both kinds',
   logs.set('damon', [typedEvent(1, 'Onaylıyorum: dal main\'e alınsın (canlı değil).')]);
   logs.set('chat-b', [typedEvent(1, relayOf('Onaylıyorum: dal main\'e alınsın (canlı değil).'))]);
   for (const c of steps.filter((s) => s !== 'git switch main')) assert.equal((await gate('chat-b', c)).kind, 'deny', `merge-main without a removal approval: ${c}`);
+});
+
+await check('the gate: pwsh variable reads and read-only ssh commands pass, a removal in the command of ssh asks for both kinds', async () => {
+  logs.set('damon', [typedEvent(1, 'Merhaba, durum ne?')]);
+  for (const c of PS_NONE) assert.deepEqual(await gate('damon', c), { kind: 'allow' }, `read: ${c}`);
+  for (const c of PS_PWSH_NONE) assert.deepEqual(await gate('damon', c, 'pwsh'), { kind: 'allow' }, `read (pwsh): ${c}`);
+  for (const c of REMOTE_ODD) { const d = await gate('damon', c); assert.equal(d.kind, 'deny', `remote: ${c}`); assert.match(d.reason, /cannot read all of this command.*a branch and a worktree/, `remote reason: ${c}`); }
+  logs.set('damon', [typedEvent(1, both)]);
+  for (const c of REMOTE_ODD) assert.deepEqual(await gate('damon', c), { kind: 'allow' }, `approved: ${c}`);
 });
 
 for (const [name, state] of checks) console.log(`${name}: ${state}`);
