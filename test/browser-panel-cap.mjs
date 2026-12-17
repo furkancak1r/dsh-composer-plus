@@ -96,13 +96,15 @@ try {
         }
         await pause(600);
       };
-      const check = async (width, height, kind) => {
+      // `settle`: only the two checks that follow a known late render read again (for at most 1 s, while a read has a fault):
+      // the fold that the panel opens and the chat toggle that covers
+      // the chat. useDshPanelBox measures after its ResizeObserver, one React render later. Every other check asserts its
+      // first read.
+      const check = async (width, height, kind, { settle = false } = {}) => {
         const first = await until(async () => { const v = await measure(page, sessionId); return v.stack && v.approve && v.input ? v : null; }, `the stack and Onayla at ${width}x${height}`);
-        // The stack follows dsh's panel one render later (useDshPanelBox: ResizeObserver, then React; dsh 0.3 opens its
-        // fold from 0 rows to the cap in one step): at most 1 s more for a place without a fault, then check that read.
         let m = first; let reads = 1; const start = Date.now();
-        while ((faults(m).length > 0 || (hasPanel && !m.docked)) && Date.now() < start + 1000) { await pause(100); m = await measure(page, sessionId); reads += 1; }
-        if (faults(first).length > 0 && faults(m).length === 0) note(`${width}x${height}, ${kind}: right after ${reads} reads (${Date.now() - start} ms); the first read: ${faults(first).join('; ')}`);
+        while (settle && (faults(m).length > 0 || (hasPanel && !m.docked)) && Date.now() < start + 1000) { await pause(100); m = await measure(page, sessionId); reads += 1; }
+        if (settle && faults(first).length > 0 && faults(m).length === 0) note(`${width}x${height}, ${kind}: right after ${reads} reads (${Date.now() - start} ms); the first read: ${faults(first).join('; ')}`);
         if (hasPanel) assert.equal(m.docked, true, `dsh docks its panel at ${width}x${height}`);
         assert.deepEqual(faults(m), [], `${kind} panel, ${width}x${height}`);
         note(`${width}x${height}, ${kind}: ${line(m)}`);
@@ -135,7 +137,7 @@ try {
         if (await fold.count() === 1) { await fold.click(); note('dsh\'s fold opened (all subagent rows)'); }
         await until(async () => (await measure(page, sessionId)).panelScrolls, 'dsh\'s long panel scrolls in itself');
       }
-      const long720 = await check(1280, 720, 'long');
+      const long720 = await check(1280, 720, 'long', { settle: true });
       if (hasPanel) {
         assert.ok(long720.panelScrolls, 'the long panel scrolls in itself');
         // A wheel over dsh's panel scrolls the panel, not the chat.
@@ -158,7 +160,7 @@ try {
         const chatRow = async (state) => { await page.locator(`#cp-td-${sessionId}-menu`).click(); const row = page.locator(`[role="menuitem"][data-composer-plus-chat-toggle="${state}"]`); await row.waitFor({ timeout: 5000 }); await row.click(); };
         await chatRow('hide');
         await until(async () => (await page.locator(`[data-conversation-content][data-conversation-session="${sessionId}"]`).getAttribute('data-composer-plus-replies')) === 'hidden', 'the reply cards cover the chat', 10000);
-        const r = await check(1440, 900, 'reply cards, long');
+        const r = await check(1440, 900, 'reply cards, long', { settle: true });
         const beside = await page.locator('[data-composer-plus-todos][data-beside-dsh-panel]').count();
         const room = await page.evaluate((id) => {
           const feed = document.querySelector('[data-composer-plus-reply-feed]'); const f = feed.getBoundingClientRect();
