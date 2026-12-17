@@ -2,6 +2,8 @@
 
 Approval: Furkan, 2026-12-17, token `2026-12-17-cp-sabitleme-1`, typed in the Assistant chat: "Onaylıyorum (canlı değil): Composer Plus'ta sabitlenen projeler hep üstte dalının ekran görüntüsü tamam; dal push edilsin, dal CI'ı okunsun, main'e alınsın, main push edilsin ve main CI okunsun; yük altında kararsız düşen 3 test (rotalar, bilgisayarlar, dal kaldırma koruması) yeni dalda düzeltilsin, testler ve review, yalnız yerel commit". This branch is only the last part: the three tests, local commit only. No push, merge, live copy or DSH restart.
 
+Finish phase: Furkan, 2026-12-17, token `2026-12-17-flaky-carry-1`, typed in the Assistant chat: "Onaylıyorum (canlı değil): Composer Plus kararsız 3 test dalına güncel main elle alınsın, testler, dal push ve CI, main'e alınsın ve push edilsin, main CI okunsun; …" (the rest of the sentence is for another project and another chat). Scope here: merge origin/main by hand, `npm test`, branch push and CI, main merge, `npm test` on main, main push, main CI. No new review round (one-round rule; the round 2 findings below stay open). No live copy, release, npm publish, Tether change, branch or worktree removal. After the main merge, no commit on this branch.
+
 ## Objective
 
 Find the cause of each of the three tests that failed under load (`test/routes.test.mjs`, `test/computers.test.mjs`, the perf guard of `test/removal-guard.test.mjs`) and fix the cause, not the symptom.
@@ -69,7 +71,9 @@ An intermediate version (CPU time and paired calibration, no `--single-threaded`
 
 ## Last checkpoint
 
-2026-12-17: fixes in `package.json`, `test/computers.test.mjs`, `test/perf.mjs`, `test/perf.test.mjs`, `test/removal-guard.test.mjs`. `perf.test` (with and without the flag), `removal-guard`, `assistant-guards` and `meta` pass. `node scripts/test.mjs`: 198/198 (4 jobs). `git diff --check` passes. The temporary copies `test/perf-old.mjs` and `test/removal-guard-old.mjs` are deleted. Local commit only.
+2026-12-17: fixes in `package.json`, `test/computers.test.mjs`, `test/perf.mjs`, `test/perf.test.mjs`, `test/removal-guard.test.mjs` (commit f66c14cb), plan note d37bdd12. The work folder in `~/Library/Caches` is deleted.
+
+Finish phase: origin/main e14fe76a merged by hand in 1281297c. One conflict: this file, the top sections of both branches; both kept, this branch's section first, then the `fix/new-chat-busy-500` section, with a `---` line between them. No other file had a conflict. `npm test` after the merge: 198/198 passed in 77 s (4 jobs); the removal guard's slowest row was 16.5 of 50 units. Open steps: branch push and CI, main folder check, main merge, `npm test` on main, main push, main CI. This is the last commit on the branch.
 
 ---
 
