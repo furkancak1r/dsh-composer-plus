@@ -8,7 +8,7 @@ The New Damon chat dialog (tr `renew.confirm` "Yeni sohbeti başlat") must answe
 
 ## Cause (verified)
 
-- Raw proof: CI run 49746211679 attempt 1 (`gh run view 49746211679 --attempt 1 --log-failed`), `test/browser-assistant-renew.mjs:239`: `status: 500`, error "cannot archive session 'session-8a46…': the session is active (turn). This chat stays the Damon chat." Earlier analysis: section "Flaky browser test New Damon chat", "Product risk".
+- Raw proof: CI run 49746211679 attempt 1 on main 1a347ef8 (`gh run view 49746211679 --attempt 1 --log-failed`), `test/browser-assistant-renew.mjs:239` of that commit (the retry loop of step 4): `status: 500`, error "cannot archive session 'session-8a46…': the session is active (turn). This chat stays the Damon chat." Earlier analysis: section "Flaky browser test New Damon chat", "Product risk".
 - `installAssistantRenew` (index.js) checks `busy(old)` (dsh agents) before and after the handoff note, then calls `registry.archiveSession(old)` without `stopActivity`. The catch block puts back each step and answers `error.status ?? 500`.
 - dsh-workspace `archiveSession` asks the `workspace/session-activity` waterfall and throws `WorkspaceActiveSessionError` (`activity: [{kind}]`; kinds `turn` from dsh-agent, `job` from dsh-jobs, `subagent` from dsh-subagent, `schedule` from dsh-schedule). Source: `@deepseek-ai/dsh-workspace/src/index.ts:66-75, 468-491` (0.3.0-rc.2); `activity` is also in 0.2.0-rc.2 and 0.2.1-rc.2 (`lib/types/index.js:46-48`).
 - Race: dsh starts a notice turn ("Background subagent … finished") just after a subagent ends. This turn can start after both busy checks and before the archive. `busy()` also does not see background jobs.
@@ -32,14 +32,15 @@ The dialog alert "Yeni sohbet açılamadı: Damon is working. Try again when its
 
 ## Checks
 
-- `test/assistant-renew.test.mjs`: archive refused for `turn` and `subagent` (409, exact busy text, nothing changed), `job` (409, dsh's text), another error (500). Red on base: a Node load hook served `git show HEAD:index.js` (no file written): `500 !== 409`, body "cannot archive session 's-damon': the session is active (turn). This chat stays the Damon chat.". Green with the fix.
+- `test/assistant-renew.test.mjs`: archive refused for `turn`, `subagent` and `job, turn` together (409, exact busy text, nothing changed), `job` (409, dsh's text), another error (500). Red on base: a Node load hook served `git show HEAD:index.js` (no file written): `500 !== 409`, body "cannot archive session 's-damon': the session is active (turn). This chat stays the Damon chat.". Green with the fix.
+- `test/browser-assistant-renew.mjs` step 4: the retry loop accepts 409 with the busy text from the busy checks and with the busy text plus "This chat stays the Damon chat." from the archive refusal (before: only the first text, so the race still made the test red).
 - `node test/assistant-renew-client.test.mjs`: pass. `node --check index.js`: OK. `git diff --check`: OK.
 - Headless real dsh, `test/browser-assistant-renew.mjs` (busy 409 path, success path, 13 languages): PASS on 0.2.0-rc.2, 0.2.1-rc.2 and 0.3.0-rc.2.
 - `npm test`: 197/197 passed (114 s).
 
 ## Not verified
 
-- The race itself in a real dsh: the browser test does not force a notice turn between the busy checks and the archive. The unit test covers it with dsh's error shape.
+- The race itself in a real dsh: the browser test does not force a notice turn between the busy checks and the archive, so its new 409 text in step 4 did not occur in the local runs. The unit test covers it with dsh's error shape.
 - The `job` path in a real dsh (a background job of the Damon chat during a renew).
 - A `schedule` activity: unlikely, because the renew moves the tasks before the archive; it would get dsh's text with 409.
 - The handoff dialog on a busy Damon chat in a real dsh (it does not archive, so this fix does not apply to it).
@@ -50,7 +51,7 @@ The dialog alert "Yeni sohbet açılamadı: Damon is working. Try again when its
 
 ## Last checkpoint
 
-2026-12-17: fix and tests ready, `npm test` 197/197 passed. Next: local commit, one review-guard round, report.
+2026-12-17: fix committed (e866e36e). One review-guard round (separate subagent, default model: the requested model was not configured): no P1/P2; P3 browser retry loop and mixed activity test, P4 comments and this plan: fixed in the next commit. Next: report to Damon.
 
 ---
 

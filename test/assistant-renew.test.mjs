@@ -33,8 +33,8 @@ try {
     agents.set(id, agent); return agent;
   };
   newAgent('s-damon'); newAgent('s-web', { cwd: '/demo/acme-web' });
-  // archiveFails: false, the activity for which dsh refuses to archive the Damon chat (WorkspaceActiveSessionError names
-  // it: 'turn', 'subagent', 'job'), or 'disk' (another error).
+  // archiveFails: false, the activity (a kind or a list of kinds) for which dsh refuses to archive the Damon chat
+  // (WorkspaceActiveSessionError names it, as dsh-workspace does: 'turn', 'subagent', 'job'), or 'disk' (another error).
   let created = 0; let promptFails = false; let archiveFails = false;
   const registry = { list: () => workspaces, get archivedSessionIds() { return [...archived]; },
     create: async (path, title) => { let w = workspaces.find((x) => x.path === path); if (!w) { w = { id: `w-${workspaces.length}`, title, path, sessionIds: [] }; workspaces.push(w); } return w; },
@@ -43,8 +43,9 @@ try {
       assert.equal(options?.stopActivity, undefined, 'never stopActivity: it deletes the chat\'s scheduled tasks');
       if (archiveFails === 'disk' && id === 's-damon') throw new Error('the disk is full');
       if (archiveFails && id === 's-damon') {
-        throw Object.assign(new Error(`cannot archive session 's-damon': the session is active (${archiveFails})`),
-          { name: 'WorkspaceActiveSessionError', activity: [{ kind: archiveFails }] });
+        const kinds = [archiveFails].flat();
+        throw Object.assign(new Error(`cannot archive session 's-damon': the session is active (${kinds.join(', ')})`),
+          { name: 'WorkspaceActiveSessionError', activity: kinds.map((kind) => ({ kind })) });
       }
       archived.add(id);
     },
@@ -173,13 +174,14 @@ try {
   await unchanged('middle failure');
 
   // The archive step: dsh refuses it while a turn or a subagent of the Damon chat runs that started after the busy checks
-  // (for example dsh's notice turn when a subagent ends): 409 with the busy text, as the busy checks answer.
-  for (const kind of ['turn', 'subagent']) {
+  // (for example dsh's notice turn when a subagent ends): 409 with the busy text, as the busy checks answer. Also when a
+  // background job runs at the same time.
+  for (const kind of ['turn', 'subagent', ['job', 'turn']]) {
     archiveFails = kind;
     r = await post({ sessionId: 's-damon' });
     assert.equal(r.status, 409, JSON.stringify(r.body));
     assert.equal(r.body.error, 'Damon is working. Try again when its turn and its subagents end. This chat stays the Damon chat.');
-    await unchanged(`archive refused: a ${kind}`);
+    await unchanged(`archive refused: ${kind}`);
   }
   // A background job of the Damon chat: 409 with dsh's text, which names it.
   archiveFails = 'job';
@@ -200,7 +202,7 @@ try {
   assert.equal(r.status, 500); assert.match(r.body.error, /queue refused the message.*stays the Damon chat/s);
   promptFails = false;
   await unchanged('last failure');
-  assert.equal(created, 6);
+  assert.equal(created, 7);
 
   // Two clicks at once: one renew.
   let release; gate = () => new Promise((res) => { release = res; });
@@ -211,8 +213,8 @@ try {
   gate = () => Promise.resolve(); release();
   r = await first;
   assert.equal(r.status, 200, JSON.stringify(r.body));
-  const fresh = 's-new-7';
-  assert.equal(created, 7); assert.equal(r.body.sessionId, fresh);
+  const fresh = 's-new-8';
+  assert.equal(created, 8); assert.equal(r.body.sessionId, fresh);
   // The tasks: the two active tasks of the old chat move, the old id in an active prompt becomes the new id.
   assert.deepEqual(r.body.schedules, [
     { id: 'task-morning', title: 'Morning summary', target: true, prompt: false },
@@ -243,7 +245,7 @@ try {
 
   // A second click with the old id (a page that did not update yet): refused, nothing made.
   r = await post({ sessionId: 's-damon' });
-  assert.equal(r.status, 409); assert.equal(created, 7);
+  assert.equal(r.status, 409); assert.equal(created, 8);
   assert.equal(assistant.id(), fresh);
   console.log('assistant renew checks passed');
 } finally {
