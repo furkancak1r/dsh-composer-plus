@@ -372,13 +372,18 @@ await check('items 4 and 10: the after_review merge line', async () => {
   // is clean review, push (only when the approval names it), CI, merge.
   // Merge of origin/main (2026-12-04): the 2026-12-02 sentences come between the merge rule and the push, so the push
   // names "the merge rule above" (not "this rule", which would read as the plan line-number sentence).
-  const push = 'Push the branch only after the newest review round meets the merge rule above, and only when the approval names the branch push. Then, when the repository has a GitHub Actions workflow that runs on push, wait until the branch run passes (gh run watch) before the merge into main; when it fails, fix it on the branch and do not merge.';
+  // 2026-12-17 (Furkan's one-round rule): the push waits for the tests after the fixes of the one review round.
+  const push = 'Push the branch only after the fixes of that review round pass the tests, and only when the approval names the branch push. Then, when the repository has a GitHub Actions workflow that runs on push, wait until the branch run passes (gh run watch) before the merge into main; when it fails, fix it on the branch and do not merge.';
   assert.ok(line.includes(push), 'item 4: the branch push and CI run, in order');
   assert.ok(!line.includes('push the branch first'), 'no push before the review');
-  assert.ok(line.indexOf('Merge only when the newest round') < line.indexOf(push), 'the review rule comes before the push');
+  assert.ok(line.indexOf('A second or later review round is forbidden') < line.indexOf(push), 'the review rule comes before the push');
   assert.ok(line.includes('Commit every plan and state record on the branch before the merge into main. After the merge, make no commit on the branch: report the merge result instead, so the branch has no commit that main lacks.'), 'item 10: no commit after the merge');
-  // Error review of 2026-12-02: a Promes branch chat ran review rounds 5 to 9 for P4 plan text items only.
-  assert.ok(line.includes('Merge only when the newest round has no P0, P1 or P2 finding, its P3/P4 findings are fixed, and the tests pass after the fixes. After a round without P0, P1 or P2, fix its P3/P4 findings, run the tests, then do the merge steps below. Do not start a new review round only for P3/P4 fixes or for plan and state record changes. In IMPLEMENTATION_PLAN.md, do not cite line numbers of the plan file itself. Push the branch only'), 'item 5 of 2026-12-02: no new round for P3/P4 fixes');
+  // Error review of 2026-12-02: a Promes branch chat ran review rounds 5 to 9 for P4 plan text items only. Furkan's
+  // one-round rule (2026-12-17): exactly one round, all findings fixed, a test for each P1/P2 fix, no second round.
+  assert.ok(line.startsWith(`${host.MERGE_KEEP_START} exactly once (one review round). Fix all its findings (P1 to P4), add a test for each P1/P2 fix, and run the tests. Then do the merge steps below without another review round. A second or later review round is forbidden, also when the round had a P1 or P2 finding. In IMPLEMENTATION_PLAN.md, do not cite line numbers of the plan file itself. Push the branch only`), 'one review round, then the merge steps');
+  for (const old of [/review-guard again/i, /newest (?:review )?round/i, /run review-guard[^.]*\bagain\b/i, /When the round had a P0, P1 or P2 finding/]) {
+    assert.doesNotMatch(line, old, `no second review round: ${old}`);
+  }
   const docs = JSON.parse(readFileSync(new URL('../docs/features.json', import.meta.url), 'utf8')).features.find((f) => f.id === 'assistant').llms;
   assert.ok(docs.includes(line), 'docs/features.json quotes the whole line');
   assert.ok(readFileSync(new URL('../llms.txt', import.meta.url), 'utf8').includes(line), 'llms.txt too (npm run build:readme)');
