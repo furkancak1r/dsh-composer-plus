@@ -379,12 +379,20 @@ await check('items 4 and 10: the after_review merge line', async () => {
   assert.ok(line.indexOf('A second or later review round is forbidden') < line.indexOf(push), 'the review rule comes before the push');
   assert.ok(line.includes('Commit every plan and state record on the branch before the merge into main. After the merge, make no commit on the branch: report the merge result instead, so the branch has no commit that main lacks.'), 'item 10: no commit after the merge');
   // Error review of 2026-12-02: a Promes branch chat ran review rounds 5 to 9 for P4 plan text items only. Furkan's
-  // one-round rule (2026-12-17): exactly one round, all findings fixed, a test for each P1/P2 fix, no second round.
-  assert.ok(line.startsWith(`${host.MERGE_KEEP_START} exactly once (one review round). Fix all its findings (P1 to P4), add a test for each P1/P2 fix, and run the tests. Then do the merge steps below without another review round. A second or later review round is forbidden, also when the round had a P1 or P2 finding. In IMPLEMENTATION_PLAN.md, do not cite line numbers of the plan file itself. Push the branch only`), 'one review round, then the merge steps');
-  for (const old of [/review-guard again/i, /newest (?:review )?round/i, /run review-guard[^.]*\bagain\b/i, /When the round had a P0, P1 or P2 finding/]) {
-    assert.doesNotMatch(line, old, `no second review round: ${old}`);
+  // one-round rule (2026-12-17): exactly one round, all findings fixed, a test for each P0/P1/P2 fix, no second round.
+  // review-guard also gives P0 (review finding of 2026-12-17, P2): the line names P0 to P4.
+  assert.ok(line.startsWith(`${host.MERGE_KEEP_START} exactly once (one review round). Fix all its findings (P0 to P4), add a test for each P0/P1/P2 fix, and run the tests. Then do the merge steps below without another review round. A second or later review round is forbidden, also when the round had a P0, P1 or P2 finding. In IMPLEMENTATION_PLAN.md, do not cite line numbers of the plan file itself. Push the branch only`), 'one review round, then the merge steps');
+  for (const old of [/review-guard again/i, /newest (?:review )?round/i, /run review-guard[^.]*\bagain\b/i, /When the round had a P0, P1 or P2 finding/, /\(P1 to P4\)/, /(?<!P0\/)P1\/P2/, /(?<!P0, )P1 or P2/]) {
+    assert.doesNotMatch(line, old, `no second review round, and P0 in each severity: ${old}`);
   }
-  const docs = JSON.parse(readFileSync(new URL('../docs/features.json', import.meta.url), 'utf8')).features.find((f) => f.id === 'assistant').llms;
+  const feature = JSON.parse(readFileSync(new URL('../docs/features.json', import.meta.url), 'utf8')).features.find((f) => f.id === 'assistant');
+  // The how text of each of the 13 languages names the P0/P1/P2 fixes, not only P1/P2.
+  assert.equal(Object.keys(feature.how).length, 13, 'how in 13 languages');
+  for (const [lang, how] of Object.entries(feature.how)) {
+    assert.ok(how.includes('P0/P1/P2'), `how (${lang}) names P0/P1/P2`);
+    assert.doesNotMatch(how, /(?<!P0\/)P1\/P2/, `how (${lang}) has no P1/P2 without P0`);
+  }
+  const docs = feature.llms;
   assert.ok(docs.includes(line), 'docs/features.json quotes the whole line');
   assert.ok(readFileSync(new URL('../llms.txt', import.meta.url), 'utf8').includes(line), 'llms.txt too (npm run build:readme)');
   for (const task of LINES) assert.ok(docs.includes(JSON.stringify(task).slice(1, -1)), `docs/features.json quotes the task line: ${task}`);

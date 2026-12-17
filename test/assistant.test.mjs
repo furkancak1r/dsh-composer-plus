@@ -838,9 +838,11 @@ for (const [value, other] of [['after_review', 'none'], ['none', 'after_review']
   await assert.rejects(tool('chat_send').execute({ chat_id: 's-web', text: `${merge}\n\n${MERGE_MAIN_LINES[other]}`, merge_main: value }, as), /line of another merge_main value/, `${value} with the ${other} line`);
 }
 // The line is not added twice; with no merge words, a set merge_main still adds it; without it nothing is added.
-// Furkan's one-round rule (2026-12-17): exactly one review-guard round; all its findings are fixed, each P1/P2 fix gets a
-// test, the tests run, and the merge follows with no second round (the 2026-11-27 rule gave a P0-P2 round another round).
-assert.ok(MERGE_MAIN_LINES.after_review.startsWith(`${MERGE_KEEP_START} exactly once (one review round). Fix all its findings (P1 to P4), add a test for each P1/P2 fix, and run the tests. Then do the merge steps below without another review round. A second or later review round is forbidden, also when the round had a P1 or P2 finding. `), 'the merge line of the one-round rule');
+// Furkan's one-round rule (2026-12-17): exactly one review-guard round; all its findings are fixed, each P0/P1/P2 fix gets
+// a test, the tests run, and the merge follows with no second round (the 2026-11-27 rule gave a P0-P2 round another round).
+// review-guard also gives P0, so the line names P0 to P4 (review finding of 2026-12-17, P2).
+assert.ok(MERGE_MAIN_LINES.after_review.startsWith(`${MERGE_KEEP_START} exactly once (one review round). Fix all its findings (P0 to P4), add a test for each P0/P1/P2 fix, and run the tests. Then do the merge steps below without another review round. A second or later review round is forbidden, also when the round had a P0, P1 or P2 finding. `), 'the merge line of the one-round rule');
+assert.doesNotMatch(MERGE_MAIN_LINES.after_review, /\(P1 to P4\)|(?<!P0\/)P1\/P2|(?<!P0, )P1 or P2/, 'every severity names P0 too');
 assert.doesNotMatch(MERGE_MAIN_LINES.after_review, /clean|review-guard again|newest (?:review )?round|run review-guard[^.]*\bagain\b/i, 'no second round, no "newest round" and no fully clean round');
 const withLine = `${merge}\n\n${MERGE_MAIN_LINES.after_review}`;
 await tool('chat_send').execute({ chat_id: 's-web', text: withLine, merge_main: 'after_review' }, as);
