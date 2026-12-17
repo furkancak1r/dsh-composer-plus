@@ -740,7 +740,15 @@ const CR = [['ls\r# ; git branch -D fix/x', own, 'branch'], ['ls \r#; git worktr
   // subcommand for it unless help.autocorrect is on, and then the closest one (status), so the word counts without the \r.
   ...['ls -la\tsrc\r\necho ok\r\n', 'git status\r\n', 'git branch\r\n', 'git worktree list\r\n', 'git log --oneline -3\r\ngit status\r\n', 'cd src\r\nls\r\n',
     'rm -rf build\r\n', 'npm test\r\n'].map((c) => [c, own, 'none']),
-  ['git status\r\n', own, 'none', true], ['ls\u00a0-la', own, 'none', true]];
+  ['git status\r\n', own, 'none', true], ['ls\u00a0-la', own, 'none', true],
+  // Merge review (P2, main 4e2d32e8): pwsh trims each switch word (CommandLineParameterParser GetSwitchKey), so
+  // "-Command\r -" reads the standard input and "-Command\r '…'" runs its text; a value is not trimmed ("-Command -\r" is
+  // no standard input). bash refuses "-c\r" (invalid option), so the sh rows stay as they are.
+  ...["echo 'git branch -D x' | pwsh -Command\r -", "echo 'git branch -D x' | pwsh -c\r -", "echo 'git branch -D x' | ssh promes-219 pwsh -Command\r -",
+    "echo 'git branch -D x' | powershell -File\r -", 'pwsh -ec\r ZwBpAHQAIABiAHIAYQBuAGMAaAA='].map((c) => [c, own, 'odd']),
+  ["pwsh -Command\r 'git branch -D x'", own, 'branch'], ["pwsh -c\r 'git worktree remove fix-x'", own, 'worktree'],
+  // In the pwsh tool the outer pwsh reads \r as a newline: "pwsh -Command" gets no text, and the next line is a string.
+  ["pwsh -Command\r 'git branch -D x'", own, 'none', true]];
 await check('removalKinds: a carriage return and pwsh white space (2026-12-17)', async () => {
   const wrong = [];
   for (const [c, cwd, want, pwsh = false] of CR) { const got = kindsOf(c, cwd, pwsh); if (got !== want) wrong.push(`${JSON.stringify(c)}${pwsh ? ' (pwsh)' : ''}: ${got}, want ${want}`); }

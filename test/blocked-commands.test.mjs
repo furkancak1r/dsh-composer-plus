@@ -111,6 +111,9 @@ assert.equal(rule('npm\u00a0publish', true), 'npm publish', 'pwsh: NBSP is white
 assert.equal(rule('npm\u00a0publish'), undefined, 'bash: NBSP is part of the word');
 assert.equal(rule('npm publish\r\n'), 'npm publish', 'a CRLF line'); assert.equal(rule('cd web\r\nnpm publish\r\n'), 'npm publish', 'CRLF lines');
 assert.equal(rule('ls -la\tsrc\nnpm install\r\n'), undefined, 'plain commands pass');
+// Merge review (P2): pwsh trims each switch word of its command line (CommandLineParameterParser GetSwitchKey), so
+// "-Command\r" is -Command and its text runs (from bash; the pwsh tool reads \r as a newline).
+for (const text of ['pwsh -Command\r "npm publish"', 'pwsh -c\r "npm publish"', 'powershell /c\r "npm publish"']) assert.equal(rule(text), 'npm publish', JSON.stringify(text));
 
 // Time: a long command is read in linear time; deep nesting stops at the depth limit.
 {

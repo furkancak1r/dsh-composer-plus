@@ -16,6 +16,14 @@ const EVAL_NAMES = new Set(['eval', 'iex', 'invoke-expression']);
 // White space as each shell reads it (index.js PS_SPACE). sh: only space and tab are blanks, so \r, \v, \f and NBSP stay in
 // the word. pwsh: space, \t, \v, \f, NBSP, U+0085 and each Unicode separator (Zs, Zl, Zp); \r and \n are newlines.
 const PS_SPACE = /[\u0085\p{Z}]/u;
+// pwsh trims each switch word of its own command line (index.js psTrim): "-Command\r" is -Command.
+const psTrim = (w) => {
+  const white = (c) => (c >= '\t' && c <= '\r') || PS_SPACE.test(c);
+  let a = 0; let b = w.length;
+  while (a < b && white(w[a])) a += 1;
+  while (b > a && white(w[b - 1])) b -= 1;
+  return a === 0 && b === w.length ? w : w.slice(a, b);
+};
 const commandName = (word) => word.slice(Math.max(word.lastIndexOf('/'), word.lastIndexOf('\\')) + 1).toLowerCase().replace(/\.(exe|cmd|bat|com)$/, '');
 export function protectGlob(glob, path) {
   const tokens = [];
@@ -81,8 +89,8 @@ function rereads(words) {
       if (w.startsWith('<<<')) { take(w === '<<<' ? words[k + 1] : word.slice(3), false); k += 1; continue; }
       if (c) { take(word, false); continue; }
     } else if (shell === 'ps') {
-      const key = w.replace(/^(--?|\/)/, '');
-      if (key !== w && key !== '' && 'command'.startsWith(key)) { take(words.slice(k + 1).join(' '), true); break; }
+      const sw = psTrim(w); const key = sw.replace(/^(--?|\/)/, ''); // pwsh trims a switch word (psTrim)
+      if (key !== sw && key !== '' && 'command'.startsWith(key)) { take(words.slice(k + 1).join(' '), true); break; }
       if (key === 'cwa' || key === 'commandwithargs') { take(words[k + 1], true); k += 1; continue; }
     }
     const name = commandName(w);

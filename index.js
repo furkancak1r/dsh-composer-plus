@@ -5529,6 +5529,16 @@ const HOME_PS = /\$(?:\{(?:env:)?home\}|(?:env:)?home(?![\w:]))/iy; // pwsh: $HO
 // \r, \v, \f and NBSP stay in the word. pwsh (PowerShell CharTraits): space, \t, \v, \f, NBSP, U+0085 and each Unicode
 // separator (Zs, Zl, Zp) are white space; \r and \n are newlines; U+FEFF is neither.
 const PS_SPACE = /[\u0085\p{Z}]/u;
+// pwsh trims each switch word of its own command line (CommandLineParameterParser GetSwitchKey: String.Trim, .NET white
+// space: \t to \r, U+0085 and Unicode separators), so "-Command\r" (bash gives the last word of a CRLF line a \r) is
+// -Command. A value is not trimmed: "-\r" after -Command is no standard input. Linear (no regex backtracking).
+const psTrim = (w) => {
+  const white = (c) => (c >= '\t' && c <= '\r') || PS_SPACE.test(c);
+  let a = 0; let b = w.length;
+  while (a < b && white(w[a])) a += 1;
+  while (b > a && white(w[b - 1])) b -= 1;
+  return a === 0 && b === w.length ? w : w.slice(a, b);
+};
 const SHELL_NAMES = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish', 'su', 'pwsh', 'powershell']);
 const EVAL_NAMES = new Set(['eval', 'iex', 'invoke-expression']);
 /** `[{rule, mode: 'block'|'ask'}]` with single spaces; of two rules with the same words (any case) the first stays. Strict (a
@@ -5599,8 +5609,8 @@ function rereads(words) {
       if (w.startsWith('<<<')) { take(w === '<<<' ? words[k + 1] : word.slice(3), false, k, k + 2); k += 1; continue; }
       if (c) { take(word, false, k, k + 1); continue; }
     } else if (shell === 'ps') {
-      const key = w.replace(/^(--?|\/)/, '');
-      if (key !== w && key !== '' && 'command'.startsWith(key)) { take(words.slice(k + 1).join(' '), true, k + 1, words.length); break; }
+      const sw = psTrim(w); const key = sw.replace(/^(--?|\/)/, ''); // pwsh trims a switch word (psTrim)
+      if (key !== sw && key !== '' && 'command'.startsWith(key)) { take(words.slice(k + 1).join(' '), true, k + 1, words.length); break; }
       if (key === 'cwa' || key === 'commandwithargs') { take(words[k + 1], true, k + 1, k + 2); k += 1; continue; }
     }
     const name = commandName(word);
@@ -6925,9 +6935,11 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
     const sh = names.findIndex((n) => SHELL_NAMES.has(n));
     if (sh >= 0) { // a shell without a script reads its standard input (a pipe); pwsh -EncodedCommand is base64
       const rest = words.slice(sh + 1);
-      if ((names[sh] === 'pwsh' || names[sh] === 'powershell') && rest.some((w) => /^[-/]{1,2}e(?:c|n\w*)?$/i.test(w))) sure = true; // its git subcommand cannot be read
+      // pwsh trims a switch word but not its value (psTrim): "-Command\r -" reads the standard input, "-Command -\r" does not.
+      const psName = names[sh] === 'pwsh' || names[sh] === 'powershell'; const keys = psName ? rest.map(psTrim) : rest;
+      if (psName && keys.some((w) => /^[-/]{1,2}e(?:c|n\w*)?$/i.test(w))) sure = true; // its git subcommand cannot be read
       // 2026-12-17 (review round 1, F9): pwsh -Command - and -File - (any prefix) read the script from the standard input.
-      else if (((names[sh] === 'pwsh' || names[sh] === 'powershell') && rest.some((w, k) => rest[k + 1] === '-' && /^(?:--?|\/)[cf]/i.test(w) && ['command', 'file'].some((p) => p.startsWith(w.replace(/^(?:--?|\/)/, '').toLowerCase()))))
+      else if ((psName && keys.some((w, k) => rest[k + 1] === '-' && /^(?:--?|\/)[cf]/i.test(w) && ['command', 'file'].some((p) => p.startsWith(w.replace(/^(?:--?|\/)/, '').toLowerCase()))))
         || (!rest.some((w) => /^[-+][A-Za-z]*c/.test(w) || /^-c/i.test(w)) && (rest.every((w) => w.startsWith('-')) || rest.includes('<') || rest.some((w) => /^-[A-Za-z]*s[A-Za-z]*$/.test(w))))) { seen.odd = true; seen.text = true; }
       // Review 16: xargs before the shell gives it its text or its arguments (xargs -I{} sh -c {}, xargs sh -c). The simple
       // rule: a -c text with white space and no removal program name is read as commands (xargs -I{} sh -c 'wc -l {}').
