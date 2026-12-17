@@ -5,7 +5,8 @@
 // without stopActivity (that would delete its tasks); the note goes to the new chat last. Refused while Damon or its
 // subagent runs, for a chat that is not the Damon chat now (a second click), while a renew runs, and on a dsh whose
 // schedule service cannot move a task. All or none: a failure in a middle step and in the last step put back each
-// store, each task and the Damon id, and archive the new chat.
+// store, each task and the Damon id, and archive the new chat. dsh's refusal to archive an active Damon chat (a turn or a
+// subagent that started after the busy checks, a background job) is a conflict (409), not a server error (500).
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -32,13 +33,19 @@ try {
     agents.set(id, agent); return agent;
   };
   newAgent('s-damon'); newAgent('s-web', { cwd: '/demo/acme-web' });
+  // archiveFails: false, the activity for which dsh refuses to archive the Damon chat (WorkspaceActiveSessionError names
+  // it: 'turn', 'subagent', 'job'), or 'disk' (another error).
   let created = 0; let promptFails = false; let archiveFails = false;
   const registry = { list: () => workspaces, get archivedSessionIds() { return [...archived]; },
     create: async (path, title) => { let w = workspaces.find((x) => x.path === path); if (!w) { w = { id: `w-${workspaces.length}`, title, path, sessionIds: [] }; workspaces.push(w); } return w; },
     archiveSession: async (id, options) => {
       archiveCalls.push(id);
       assert.equal(options?.stopActivity, undefined, 'never stopActivity: it deletes the chat\'s scheduled tasks');
-      if (archiveFails && id === 's-damon') throw Object.assign(new Error('the chat has a background job'), { activity: [{ kind: 'job' }] });
+      if (archiveFails === 'disk' && id === 's-damon') throw new Error('the disk is full');
+      if (archiveFails && id === 's-damon') {
+        throw Object.assign(new Error(`cannot archive session 's-damon': the session is active (${archiveFails})`),
+          { name: 'WorkspaceActiveSessionError', activity: [{ kind: archiveFails }] });
+      }
       archived.add(id);
     },
     unarchiveSession: async (id) => { archived.delete(id); } };
@@ -165,10 +172,25 @@ try {
   assert.equal(created, 1);
   await unchanged('middle failure');
 
-  // A failure in the archive step: the old chat has a background job.
-  archiveFails = true;
+  // The archive step: dsh refuses it while a turn or a subagent of the Damon chat runs that started after the busy checks
+  // (for example dsh's notice turn when a subagent ends): 409 with the busy text, as the busy checks answer.
+  for (const kind of ['turn', 'subagent']) {
+    archiveFails = kind;
+    r = await post({ sessionId: 's-damon' });
+    assert.equal(r.status, 409, JSON.stringify(r.body));
+    assert.equal(r.body.error, 'Damon is working. Try again when its turn and its subagents end. This chat stays the Damon chat.');
+    await unchanged(`archive refused: a ${kind}`);
+  }
+  // A background job of the Damon chat: 409 with dsh's text, which names it.
+  archiveFails = 'job';
   r = await post({ sessionId: 's-damon' });
-  assert.equal(r.status, 500); assert.match(r.body.error, /background job.*stays the Damon chat/s);
+  assert.equal(r.status, 409, JSON.stringify(r.body));
+  assert.equal(r.body.error, "cannot archive session 's-damon': the session is active (job). This chat stays the Damon chat.");
+  await unchanged('archive refused: a job');
+  // Another archive error stays a failure (500).
+  archiveFails = 'disk';
+  r = await post({ sessionId: 's-damon' });
+  assert.equal(r.status, 500); assert.match(r.body.error, /disk is full.*stays the Damon chat/s);
   archiveFails = false;
   await unchanged('archive failure');
 
@@ -178,7 +200,7 @@ try {
   assert.equal(r.status, 500); assert.match(r.body.error, /queue refused the message.*stays the Damon chat/s);
   promptFails = false;
   await unchanged('last failure');
-  assert.equal(created, 3);
+  assert.equal(created, 6);
 
   // Two clicks at once: one renew.
   let release; gate = () => new Promise((res) => { release = res; });
@@ -189,8 +211,8 @@ try {
   gate = () => Promise.resolve(); release();
   r = await first;
   assert.equal(r.status, 200, JSON.stringify(r.body));
-  const fresh = 's-new-4';
-  assert.equal(created, 4); assert.equal(r.body.sessionId, fresh);
+  const fresh = 's-new-7';
+  assert.equal(created, 7); assert.equal(r.body.sessionId, fresh);
   // The tasks: the two active tasks of the old chat move, the old id in an active prompt becomes the new id.
   assert.deepEqual(r.body.schedules, [
     { id: 'task-morning', title: 'Morning summary', target: true, prompt: false },
@@ -221,7 +243,7 @@ try {
 
   // A second click with the old id (a page that did not update yet): refused, nothing made.
   r = await post({ sessionId: 's-damon' });
-  assert.equal(r.status, 409); assert.equal(created, 4);
+  assert.equal(r.status, 409); assert.equal(created, 7);
   assert.equal(assistant.id(), fresh);
   console.log('assistant renew checks passed');
 } finally {
