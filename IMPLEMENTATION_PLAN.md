@@ -193,6 +193,18 @@ Work files: ~/Library/Caches/fix-red-browser-tests (TMPDIR for the demo homes).
 5. review-guard (separate subagent, damon-reviewer preset) on `git diff main...HEAD`.
 
 ## Last checkpoint
+2026-12-17 11:23: stop at merge step 1 (no merge started, no tests run, no push). Start check passed: branch fix/red-browser-tests, HEAD 90a6efa4, clean tree. `git fetch origin`: origin/main is e14fe76a, with 5 commits the branch does not have (e866e36e, 4dec444a, e09c7fea, 0b1d59dd, e14fe76a: the New Damon chat 409 fix). `git merge-tree --write-tree --name-only HEAD origin/main` (read only): the only conflict is IMPLEMENTATION_PLAN.md, a file the task names as a stop file. Files changed on both sides since 06bd9d8b: only IMPLEMENTATION_PLAN.md and docs/features.json. docs/features.json merges without a conflict (the merged text parses as JSON). Main folder: branch main, HEAD e14fe76a, status `?? .sakana/` only.
+Approval needed: the 2026-12-17 approval does not cover the plan file. Proposed resolution: keep the sections of both sides (main adds 61 lines at the start: the New Damon chat 409 section; this branch's sections stay).
+Open steps, in order:
+1. Furkan's approval for the plan-file resolution.
+2. `git merge origin/main` on the branch (no abort; an Auto review refusal stops the step). Plan file: both sides kept, by hand. docs/features.json: by hand, main's assistant-renew 409 text kept, the canvas sentence checked in 13 languages and llms. `npm run build:readme` for the generated files. Each git commit alone.
+3. `npm test`; then `browser-status-canvas.mjs` and `IDLE_S=10 VIEWS=canvas browser-idle-cpu.mjs` on 0.3.0-rc.2, same budget (commands and bin path: see Last passing commands).
+4. Commit the plan state (checks, last passing test command), push the branch, read the branch CI jobs test and browser. CI must pass on the final commit.
+5. Main folder: `git pull --ff-only`, merge the branch, push main. A refused push: fetch, the same conflict rule, npm test, push.
+6. Read the main CI jobs test and browser. Re-run a failed or cancelled job once.
+7. Main folder status: `?? .sakana/` only.
+Open decision before step 5: the standing rule asks for review-guard on the final diff before a merge into main, while the start note says no new review round is needed. Decide with Damon.
+Last passing test command (from an earlier run, not run again in this chat): `TMPDIR=~/Library/Caches/fix-red-browser-tests/tmp npm test` (197/197, 2026-12-17 10:3x, after the review 3 fixes).
 2026-12-17 10:3x: canvas line fix (34c57e2e) and the review 3 fixes (next commit). Branch = main 06bd9d8b + this work.
 All checks of "Canvas line fix" passed. Open (outside this task): the lightSpinners docs on dsh 0.3; branch push and
 main merge need Furkan's approval. No push, no main merge, no live copy.
