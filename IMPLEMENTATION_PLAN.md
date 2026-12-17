@@ -173,7 +173,7 @@ hold (Furkan, 2026-12-16).
 - status-refresh on alpha.4 and rc.5, panel-cap on rc.5: run once each on 34c57e2e (PASS), not 3 times.
 - Canvas fix: browser-status-canvas after the review 3 fixes ran on rc.2 only (0.2.1-rc.2 PASS was on 34c57e2e, before
   the stronger offset check); idle-cpu after the fixes: canvas view on rc.2 only (all views on rc.2 and rc.5 on
-  34c57e2e). npm test ran before the last client.js edit, which changes only a comment.
+  34c57e2e). `npm test` on the final commit 9e0a4d43: 197/197 passed (main still 06bd9d8b).
 - dismiss-task and panel-cap on rc.2 after the main 06bd9d8b merge (it changed client.js, 300 lines, pinned projects):
   1 run each (PASS, 2026-12-17 10:4x, on the review 3 fixes), not 3.
 - The usage-count requests of a copy without `.git`: read in index.js, not seen in a run.
