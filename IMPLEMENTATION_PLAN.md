@@ -134,6 +134,9 @@ Work files: ~/Library/Caches/fix-red-browser-tests (TMPDIR for the demo homes).
 P3 2, P4 3) fixed in the next commit without a new round (rule: a round with no P1/P2). Main is still ca2b7ce8 (no new
 merge). Last passing commands: the runs above and `npm test` (197/197). Open: idle-cpu canvas-motion (Furkan's choice),
 the lightSpinners docs on dsh 0.3. No push, no main merge (not in this task).
+2026-12-17 08:2x: fresh approval for the same scope after the DSH restart (Furkan, onay-jetonu 2026-12-17-cp-readme-3,
+part "kırmızı tarayıcı testleri ... sürsün, yalnız yerel commit"). Checked: branch clean at bf30d094, main still
+ca2b7ce8 and in the branch. No new code step: the only open test (idle-cpu canvas-motion) waits for Furkan's choice.
 
 ---
 
