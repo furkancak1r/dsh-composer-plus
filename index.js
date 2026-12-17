@@ -17033,7 +17033,15 @@ export function installAssistantRenew(ctx, assistant, { todos, memory } = {}) {
         schedules.push({ id: t.id, title: String(t.title ?? ''), target, prompt });
       }
       await assistant.use(fresh); undo.push(['the Damon chat', () => assistant.use(old)]);
-      await registry.archiveSession(old); undo.push(['the archive of this chat', () => registry.unarchiveSession?.(old)]);
+      // dsh checks the chat's activity again in the archive itself and refuses an active chat (WorkspaceActiveSessionError
+      // names the activity): a conflict (409), not a failure (500). A turn or a subagent that started after the busy
+      // checks (dsh's notice turn when a subagent ends, a scheduled task, another window) gets the busy text of the checks
+      // above; other activity (a background job) keeps dsh's text, which names it.
+      try { await registry.archiveSession(old); } catch (error) {
+        if (!Array.isArray(error?.activity)) throw error;
+        throw refused(error.activity.some((a) => a?.kind === 'turn' || a?.kind === 'subagent') ? RENEW_BUSY : String(error.message));
+      }
+      undo.push(['the archive of this chat', () => registry.unarchiveSession?.(old)]);
       // dsh's prompt() needs a signal (it calls signal.throwIfAborted()).
       await ctx.sessionController.prompt({ requestId: randomUUID(), sessionId: fresh, mode: 'queue', content: [{ type: 'text', text: handoffMessage(note, sessionLink(old)) }] }, AbortSignal.timeout(STOP_WAIT_MS));
       return { sessionId: fresh, schedules };
@@ -17043,7 +17051,7 @@ export function installAssistantRenew(ctx, assistant, { todos, memory } = {}) {
       // The new chat got no message, so it is idle: dsh archives it without a stop.
       const kept = fresh !== undefined && !(await Promise.resolve(registry.archiveSession(fresh)).then(() => true, () => false));
       const state = assistant.id() === old ? 'This chat stays the Damon chat.' : 'The new chat is the Damon chat now.';
-      throw Object.assign(new Error(`${error?.message ?? error}. ${state}${left.length > 0 ? ` Not put back: ${left.join(', ')}.` : ''}${kept ? ` The new chat ${fresh} stays.` : ''}`),
+      throw Object.assign(new Error(`${String(error?.message ?? error).replace(/\.$/, '')}. ${state}${left.length > 0 ? ` Not put back: ${left.join(', ')}.` : ''}${kept ? ` The new chat ${fresh} stays.` : ''}`),
         { status: Number.isInteger(error?.status) ? error.status : 500 });
     }
   };
