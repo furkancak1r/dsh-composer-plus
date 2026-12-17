@@ -40,12 +40,14 @@ proven by raw output (not a timeout change alone). No test is skipped.
    (dsh-subagent continuation-messages.ts createAgentMessage). scripts/demo-card-stack.mjs matched `^DEMO-FAIL:`,
    `^DEMO-DONE`, `^DEMO-RUN` only at the start. Fix: strip that prefix (other tests already accept it).
 3. idle-cpu rc.2 spinner check: dsh 0.3 draws the spinner with spans (`state-dot-rotate`, `breathe-*`; StateDot.tsx),
-   no `state-dot-spin`. Fix: accept `state-dot-(spin|rotate)`; the Settings step checks the style on span spinners.
+   no `state-dot-spin`. Fix: accept `state-dot-(spin|rotate)`; on span spinners the Settings step checks that the switch
+   removes and adds its style while the span count stays the same and one span animation runs.
 4. panel-cap rc.2: dsh 0.3 shows the count as the Alt ajanlar section's total badge (SessionPanel.tsx
-   `data-activity-badge="total"`), not "24 tamamlandı"; its fold is `button[data-activity-fold]`. After the fold opens,
-   the first read sees the stack at its old place (235 / 316) and the next read is right: the stack follows dsh's panel
-   one render later (wait fix: after the first read with the stack, Onayla and the message box, at most 1 s more of
-   reads every 100 ms for a place without a fault, then check that read; a note prints when the first read had a fault).
+   `data-activity-badge="total"`; it counts all rows, running and finished, so on 0.3 the wait checks only the row
+   count), not "24 tamamlandı"; its fold is `button[data-activity-fold]`. After the fold opens, the first read sees the
+   stack at its old place (235 / 316) and the next read is right: "right after 2 reads (101-103 ms)" in 3 of 3 rc.2 runs
+   on the final code. The stack follows dsh's panel one render later (wait fix: after the first read with the stack,
+   Onayla and the message box, at most 1 s more of reads every 100 ms for a place without a fault, then check that read).
 5. panel-cap alpha.4 step 2b: since 6f0a877f (2026-12-14, Furkan's "Alt ajanlar" fix) dsh's docked panel stays visible
    over the reply cards, so the stack stays under it (seat `dsh`); the test still waited for the old place. Fix: step 2b
    checks the stack under dsh's panel and that the feed text ends left of dsh's panel.
@@ -56,6 +58,16 @@ proven by raw output (not a timeout change alone). No test is skipped.
    in 3 later rc.5 starts. Memory note: a known dsh start flake. Not changed.
 
 ## After runs (headless, chromiumSandbox true, one test at a time; main ca2b7ce8 merged in 9136b10f)
+Runs on the final test code (review round 2 fixes, the commit after 1a71fc4f), 2026-12-17:
+| Test | dsh | Runs |
+|---|---|---|
+| panel-cap | rc.2 | 3/3 PASS |
+| panel-cap | alpha.4 | 1/1 PASS (plus 2/2 PASS on 1a71fc4f: the same check() without the read count) |
+| idle-cpu `IDLE_S=10 VIEWS=damon,running` | rc.2 (span branch) | 2/2 PASS (plus 1/1 on 1a71fc4f) |
+| idle-cpu `IDLE_S=10 VIEWS=damon,running` | rc.5 (SVG branch) | 2/2 PASS (plus 1/1 on 1a71fc4f) |
+| status-refresh | 0.2.0-rc.2 / 0.2.1-rc.2 / rc.2 | 1/1 PASS each (plus 1/1 on rc.2 on 1a71fc4f) |
+
+Earlier runs (72504011 and 9136b10f, before the review fixes):
 | Test | dsh | Before | After |
 |---|---|---|---|
 | status-refresh | rc.2 / 0.2.0-rc.2 / 0.2.1-rc.2 | 3/3 red each | 3/3 PASS each |
@@ -93,8 +105,14 @@ hold (Furkan, 2026-12-16).
 - Why canvas-motion passed on 2026-12-07 (0a631069: "browser-idle-cpu 3×30 s PASS"): the run of the old commit outside
   the repo was refused; Chrome is now 159. Not known.
 - The idle-cpu hang (two runs over 12 min, no child process) and INACTIVE_EFFECT at rc.5 start: not reproduced later.
-- idle-cpu Settings step: it ran in the two VIEWS=damon,running PASS runs (one dsh given = the last): the span branch
-  on rc.2, the SVG branch on rc.5. With the canvas view it is not reached (canvas fails first).
+- idle-cpu Settings step: it ran in each VIEWS=damon,running PASS run (one dsh given = the last): the span branch on
+  rc.2, the SVG branch on rc.5. With the canvas view it is not reached (canvas fails first).
+- Check 3 (3 runs per version) on the final code: met for panel-cap rc.2 only. panel-cap alpha.4 has 3 runs over the
+  two last commits (2 + 1), idle-cpu 3 per version over the two last commits (1 + 2), status-refresh 1 on 0.2.0-rc.2
+  and 0.2.1-rc.2 and 2 on rc.2 after 72504011's 3/3 each. The changes after 72504011 in status-refresh are only the
+  narrower note pattern.
+- dismiss-task after the review fixes: not run again (scripts/demo-card-stack.mjs did not change after 72504011).
+- The agent-message prefix: read in the rc.2 source only (the reviewer), not in alpha.4.
 - status-refresh on alpha.4 and rc.5, panel-cap on rc.5: not run.
 
 Bins: ~/ai-maintenance/dsh-composer-plus/dsh/<version>/node_modules/@deepseek-ai/dsh/lib/bin.js (0.3.0-rc.1, 0.3.0-rc.2,
@@ -112,8 +130,10 @@ Work files: ~/Library/Caches/fix-red-browser-tests (TMPDIR for the demo homes).
 5. review-guard (separate subagent, damon-reviewer preset) on `git diff main...HEAD`.
 
 ## Last checkpoint
-2026-12-17 01:1x: fixes committed (72504011), main ca2b7ce8 merged (9136b10f), after runs above. Next: review-guard
-(damon-reviewer) on `git diff main...HEAD`, then the report. Open: idle-cpu canvas-motion (Furkan's choice).
+2026-12-17 08:2x: review round 1 (P0 0, P1 0, P2 1, P3 2, P4 4) fixed in 1a71fc4f; review round 2 (P0 0, P1 0, P2 0,
+P3 2, P4 3) fixed in the next commit without a new round (rule: a round with no P1/P2). Main is still ca2b7ce8 (no new
+merge). Last passing commands: the runs above and `npm test` (197/197). Open: idle-cpu canvas-motion (Furkan's choice),
+the lightSpinners docs on dsh 0.3. No push, no main merge (not in this task).
 
 ---
 

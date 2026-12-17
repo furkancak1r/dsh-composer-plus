@@ -44,7 +44,7 @@ const faults = (m) => [
   ...(m.approve && (m.approve.top < 0 || m.approve.bottom > m.height) ? [`Onayla is out of the window (${m.approve.top}–${m.approve.bottom})`] : []),
   ...(m.approve && !m.approveHit ? ['Onayla takes no click at its center'] : []),
   ...(m.docked && m.seat !== 'dsh' ? [`under dsh's panel the chat body mark is ${m.seat}`] : []),
-  ...(m.docked && Math.abs(m.stack.top - m.panel.bottom - 8) > 1 ? [`the stack is not 8px under dsh's panel (${m.stack.top} / ${m.panel.bottom})`] : []),
+  ...(m.docked && m.stack && Math.abs(m.stack.top - m.panel.bottom - 8) > 1 ? [`the stack is not 8px under dsh's panel (${m.stack.top} / ${m.panel.bottom})`] : []),
   ...(m.docked && !m.panelHit ? ['dsh\'s panel takes no click'] : []),
   ...(!m.docked && m.seat !== 'open' ? [`without dsh's panel the chat body mark is ${m.seat}`] : []),
 ];
@@ -100,9 +100,9 @@ try {
         const first = await until(async () => { const v = await measure(page, sessionId); return v.stack && v.approve && v.input ? v : null; }, `the stack and Onayla at ${width}x${height}`);
         // The stack follows dsh's panel one render later (useDshPanelBox: ResizeObserver, then React; dsh 0.3 opens its
         // fold from 0 rows to the cap in one step): at most 1 s more for a place without a fault, then check that read.
-        let m = first; const settle = Date.now() + 1000;
-        while ((faults(m).length > 0 || (hasPanel && !m.docked)) && Date.now() < settle) { await pause(100); m = await measure(page, sessionId); }
-        if (faults(first).length > 0 && faults(m).length === 0) note(`${width}x${height}, ${kind}: right one read later; the first read: ${faults(first).join('; ')}`);
+        let m = first; let reads = 1; const start = Date.now();
+        while ((faults(m).length > 0 || (hasPanel && !m.docked)) && Date.now() < start + 1000) { await pause(100); m = await measure(page, sessionId); reads += 1; }
+        if (faults(first).length > 0 && faults(m).length === 0) note(`${width}x${height}, ${kind}: right after ${reads} reads (${Date.now() - start} ms); the first read: ${faults(first).join('; ')}`);
         if (hasPanel) assert.equal(m.docked, true, `dsh docks its panel at ${width}x${height}`);
         assert.deepEqual(faults(m), [], `${kind} panel, ${width}x${height}`);
         note(`${width}x${height}, ${kind}: ${line(m)}`);
@@ -119,7 +119,8 @@ try {
       await rpc('session/prompt', { request: { requestId: `many-${Date.now()}`, sessionId, mode: 'queue', content: [{ type: 'text', text: 'DEMO-MANY' }] } });
       // The model got the step after the 20 subagent calls (it answers with the `onay` block there).
       await until(() => calls.some((c) => c.newest === 'DEMO-MANY' && c.step >= 20), 'the 20 subagent calls', 90000);
-      // dsh 0.2.3: "24 tamamlandı" (SubagentCatalog progress.completed); dsh 0.3: the total badge of its Alt ajanlar section.
+      // dsh 0.2.3: "24 tamamlandı" (SubagentCatalog progress.completed); dsh 0.3: the total badge of its Alt ajanlar section
+      // (all 24 rows, running and finished: on 0.3 this waits only for the row count).
       const panelSel = `#dsh-session-panel-${sessionId}`;
       const counted = async () => /(^|\D)24 (tamamlandı|completed)/.test(await page.locator(panelSel).innerText())
         || (await page.locator(`${panelSel} [data-session-panel-section="subagents"] [data-activity-badge="total"] [aria-hidden="true"]`).allInnerTexts()).includes('24');

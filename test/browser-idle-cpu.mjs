@@ -18,7 +18,8 @@
 // - on the last dsh given (English Settings, the Damon chat open behind it), when the Light running spinners switch is not
 //   on by default, or when off and on again do not remove and add its style and dsh's own arc animation.
 // dsh 0.2.3-alpha.4 and later draw the spinner with spans and compositor transforms (no SVG arc; the turn is
-// `state-dot-rotate`): there the switch has no effect, and its Settings check only removes and adds its style.
+// `state-dot-rotate`): there the switch has no effect, and its Settings check removes and adds its style while the span
+// spinners stay (the same count) and one of their animations runs.
 // LIGHT_SPINNERS=0 starts with the switch off (a red check: the spinner checks then fail). SHOT=1 writes the switch's
 // Settings row to assets/features/lightSpinners.webp (needs cwebp).
 // PAUSE=<css selector> pauses the CSS animations in the matching elements, ONLY=<css selector> all others.
@@ -162,6 +163,7 @@ try {
       }
       // The last dsh given: the Settings switch of Light running spinners in an English window, with the Damon chat open
       // behind it. Off: no Composer Plus style is left and dsh's own arc animation runs again; on again: the arc is still.
+      // On span spinners (see the header): on and off, the same span count and one of their animations runs.
       // SHOT=1: the row's picture; the clip shows only the row, not the demo data → assets/features/lightSpinners.webp
       // (needs cwebp). With SHOTS, its PNG stays there too.
       if (index === process.argv.length - 3) {
