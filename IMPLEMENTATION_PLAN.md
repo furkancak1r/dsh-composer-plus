@@ -1,3 +1,50 @@
+# after_review merge line: exactly one review round, P0 to P4 (branch fix/merge-line-single-review, base main e14fe76a, 2026-12-17)
+
+Approvals (Furkan, Assistant chat, 2026-12-17, not live):
+- Token 2026-12-17-cp-tekreview-2: change the after_review line to the one-round rule, then tests, one review round, branch push, CI, `--no-ff` merge into main, main push, main CI.
+- Token 2026-12-17-p0-1, exact text: "Onaylıyorum (canlı değil): Composer Plus tek review satırına P0 eklensin (P0–P4; features.json, İngilizce, Çince, Türkçe, İspanyolca, Portekizce (Brezilya), Fransızca, Almanca, Rusça, Japonca, Korece, Endonezce, Vietnamca, Hintçe metinleri, README, llms.txt), test, dal push ve CI, main ve push, main CI".
+
+Out of scope: the live copy, a DSH restart, cordis.patch.yml, a version bump, branch removal, `tether/`, the hand-written README parts.
+
+## Objective
+
+Furkan's one-round rule (2026-12-17): each change gets exactly one review-guard round. All its findings (P0 to P4) are fixed, each P0/P1/P2 fix gets a test, the tests run, and the work continues without a second round. The `after_review` line of `MERGE_MAIN_LINES` (index.js), which Damon adds to a task that mentions a merge into main, must say this.
+
+## Changes
+
+- index.js `MERGE_MAIN_LINES.after_review`: the line starts with `MERGE_KEEP_START` (so `mergeKept` still finds old and new task texts) and then states the one-round rule with P0 to P4. The rest of the line (push, CI, plan commit, no commit after the merge, manual conflicts, generated files, no merge script, one commit per command, Auto review denial) did not change. `MERGE_MAIN_LINES.none` and the merge gate did not change.
+- docs/features.json: the `llms` quote of the line, and the `how` sentence of the assistant feature in 13 languages (en, zh, tr, es, pt-BR, fr, de, ru, ja, ko, id, vi, hi).
+- `npm run build:readme` wrote the GENERATED FEATURES part of the 13 READMEs and llms.txt.
+- Tests: test/assistant.test.mjs and test/assistant-task-guards.test.mjs check the exact start of the line, refuse the old second-round wording, refuse a P1/P2, "P1 to P4" or "P1 or P2" without P0, and check that each of the 13 `how` texts names P0/P1/P2.
+
+## Review (one round, done; a second round is forbidden)
+
+- Reviewer: subagent `review-one-round` (default model).
+- P2: the line named P1 to P4 but review-guard also gives P0. Fixed after Furkan's approval (token 2026-12-17-p0-1) in commit 737fef88, with the P0 checks above as its test.
+- P3: the Spanish and Portuguese sentences ("sigue sin", "segue sem") were unclear. Fixed in commit 8832b7e5.
+
+## Checks
+
+- Last passing test command: `npm test` (197/197, 2026-12-17, on commit 737fef88). One earlier run gave 196/197; two runs after it gave 197/197. The known unstable test is the removal-guard timing check.
+- `node scripts/build-docs.mjs --check` and `git diff --check` passed.
+- The new test patterns match the old line and the 13 old `how` texts, and do not match the new ones (checked with perl on `git show HEAD:` copies).
+
+## Last checkpoint
+
+- Branch commits: 520db642 (one-round line), 8832b7e5 (es and pt-BR sentence), 737fef88 (P0 to P4), then this plan commit.
+- Open steps: branch push, branch CI (`test`, `browser`), fetch and compare origin/main with e14fe76a, merge into main, main push, main CI. After the merge, no commit on the branch.
+- The main checkout has an untracked `.sakana/` folder. Do not touch it. Main is clean when `git status --porcelain --untracked-files=no` prints nothing.
+
+## Open items (outside the approvals, not changed)
+
+- tether/FEATURES.md (the 2026-12-02 after_review row) still describes the older rule.
+- The hand-written "limits" paragraph of the 13 READMEs says "after_review adds the review-guard step" and does not name the one round.
+- Older sections of this plan quote the earlier merge lines as history.
+
+## Not verified
+
+- The reviewer did not start with the `damon-reviewer` preset.
+
 # New Damon chat: 409, not 500, while dsh refuses to archive a busy Damon chat (branch fix/new-chat-busy-500, base main ca2b7ce8, 2026-12-17)
 
 Approval: Furkan, Assistant chat, 2026-12-17, exact text: "Karar: Karar ver: Damon meşgulken "Yeni sohbet başlat" 500 hatası için Composer Plus'ta düzeltme dalı açılsın mı? → Evet, yeni dalda düzeltilsin, yalnız yerel commit". Scope: the fix in this branch, local commit only. Out of scope: push, main merge, live copy, release, DSH restart, git fetch. This replaces Furkan's decision of 2026-12-16 (no 500→409 change in the flaky renew test branch). The approval of the Finish phase (below) replaces this scope: it adds the route doc, the branch push, CI, the main merge and push, and main CI.
