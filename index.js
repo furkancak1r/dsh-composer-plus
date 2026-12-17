@@ -5523,8 +5523,13 @@ const PWD_MARK = '$\u0003';
 const GROUP_MARK = `${SUBST}\u0005`;
 // The words before a "(" that is no glob group: sh and pwsh keywords (if(…), for((…)), !(…)), and time.
 const GROUP_KEYWORDS = /^(?:!|if|elif|elseif|while|until|for|foreach|select|switch|coproc|function|then|do|else|catch|trap|param|time)$/i;
-const PWD_TEXT = /\$(?:\{PWD\}|PWD(?!\w)|\(\s*pwd(?:\s+-[LP])?\s*\))/y;
+// Only bash's blanks and a newline around pwd (2026-12-17): $(pwd\r) and $(\vpwd) run no pwd, so they stay unread.
+const PWD_TEXT = /\$(?:\{PWD\}|PWD(?!\w)|\([ \t\n]*pwd(?:[ \t]+-[LP])?[ \t\n]*\))/y;
 const HOME_PS = /\$(?:\{(?:env:)?home\}|(?:env:)?home(?![\w:]))/iy; // pwsh: $HOME, $env:HOME, ${HOME}, ${env:HOME}
+// White space as each shell reads it (2026-12-17). sh: only space and tab are blanks (GNU bash manual, Definitions), so
+// \r, \v, \f and NBSP stay in the word. pwsh (PowerShell CharTraits): space, \t, \v, \f, NBSP, U+0085 and each Unicode
+// separator (Zs, Zl, Zp) are white space; \r and \n are newlines; U+FEFF is neither.
+const PS_SPACE = /[\u0085\p{Z}]/u;
 const SHELL_NAMES = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish', 'su', 'pwsh', 'powershell']);
 const EVAL_NAMES = new Set(['eval', 'iex', 'invoke-expression']);
 /** `[{rule, mode: 'block'|'ask'}]` with single spaces; of two rules with the same words (any case) the first stays. Strict (a
@@ -5620,6 +5625,7 @@ export function shellCommands(text, pwsh = false, depth = 0, hereText = false, s
   // A text that is not read; review 16: it can hold any removal (git clean -ffdx has no removal word), so `over` denies.
   if (depth > BLOCK_DEPTH) { if (seen !== undefined) { seen.odd = true; seen.text = true; seen.over = true; } return commands; }
   const esc = pwsh ? '`' : '\\';
+  const blank = (c) => c === ' ' || c === '\t' || (pwsh && (c === '\v' || c === '\f' || (c >= '\u0085' && PS_SPACE.test(c))));
   let words = []; let word = ''; let has = false; let lit = false; // lit: the word has a quote or an escape
   let quote = hereText ? 'h' : null; // null, "'", '"' or 'h' (the text of a here-document: only substitutions are commands)
   let close = null; let parens = 0; let top = hereText; // `top`: this level is text, not commands
@@ -5738,7 +5744,12 @@ export function shellCommands(text, pwsh = false, depth = 0, hereText = false, s
       word += quote === '"' ? tilde(c) : c;
       continue;
     }
-    if (c === esc && i + 1 < text.length) { i += 1; if (text[i] !== '\n') { keepTilde(); word += tilde(text[i]); has = true; lit = true; } continue; }
+    if (c === esc && i + 1 < text.length) {
+      i += 1;
+      if (pwsh && text[i] === '\r') { if (text[i + 1] === '\n') i += 1; continue; } // a line goes on (pwsh: also \r and \r\n)
+      if (text[i] !== '\n') { keepTilde(); word += tilde(text[i]); has = true; lit = true; }
+      continue;
+    }
     // Review 14 (sh): $'…' (ANSI-C) and $"…" (locale) are quotes: $'rm' is rm. A $'…' with a backslash escape
     // (\x72) cannot be read: its text gets SUBST.
     if (!pwsh && c === '$' && (text[i + 1] === "'" || text[i + 1] === '"')) {
@@ -5752,14 +5763,14 @@ export function shellCommands(text, pwsh = false, depth = 0, hereText = false, s
     if (pwdAt(i) > 0) { i += pwdAt(i) - 1; word += PWD_MARK; has = true; continue; }
     if (c === '$' && text[i + 1] === '(') { open(')', text[i + 2] === '(' ? 'arith' : false); i += 1; continue; }
     if (c === '`' && !pwsh) { if (close === '`') shut(); else open('`'); continue; }
-    if (c === ' ' || c === '\t' || c === '\r') { endWord(); continue; }
+    if (blank(c)) { endWord(); continue; }
     // A redirect operator is one word: >& and <& (2>&1, >&file), bash >| (no pipe).
     if (redir === i - 1 && (c === '&' || (c === '|' && !pwsh && text[i - 1] === '>'))) { word += c; continue; }
-    if (c === '\n' || c === ';' || c === '&' || c === '|') {
+    if (c === '\n' || (pwsh && c === '\r') || c === ';' || c === '&' || c === '|') {
       // Review 17 (with `seen`): an unquoted "|" or "|&" is a pipe (`seen.pipe`); "||" is no pipe.
       if (c === '|' && seen !== undefined) { if (text[i + 1] === '|') i += 1; else seen.pipe = true; }
       endCommand();
-      if (c === '\n') { if (pending.length > 0) i = hereBodies(i + 1) - 1; lineShell = false; }
+      if (c === '\n' || c === '\r') { if (pending.length > 0) i = hereBodies(i + 1) - 1; lineShell = false; }
       continue;
     }
     // Review 16 (with `seen`): a "(" right after a word character is a glob group (bash extglob ~/@(x), zsh x(y)), but not
@@ -5772,8 +5783,9 @@ export function shellCommands(text, pwsh = false, depth = 0, hereText = false, s
       : pwsh && words.length > 0 && !GROUP_KEYWORDS.test(words[words.length - 1]))) { open(')', true); continue; }
     if (c === '(') { endCommand(); parens += 1; continue; }
     if (c === ')') { if (parens > 0) { parens -= 1; endCommand(); } else if (close === ')') shut(); else endCommand(); continue; }
-    if (!has && (c === '{' || c === '}') && (i + 1 === text.length || ' \t\r\n;&|)'.includes(text[i + 1]))) { endCommand(); continue; }
-    if (!has && c === '#') { const n = text.indexOf('\n', i); i = (n === -1 ? text.length : n) - 1; continue; }
+    if (!has && (c === '{' || c === '}') && (i + 1 === text.length || '\n;&|)'.includes(text[i + 1]) || blank(text[i + 1]) || (pwsh && text[i + 1] === '\r'))) { endCommand(); continue; }
+    // A comment to the end of its line (pwsh: \r ends a line too). One loop: many comments stay linear.
+    if (!has && c === '#') { let n = i; while (n < text.length && text[n] !== '\n' && !(pwsh && text[n] === '\r')) n += 1; i = n - 1; continue; }
     // An unquoted > or < ends the word before it (rm>/dev/null is rm and >/dev/null), unless that word is a file
     // descriptor (2>x, bash {fd}>x, pwsh *>x) or the operator goes on (>>, <>).
     if ((c === '>' || c === '<') && has && redir !== i - 1 && !(pwsh ? /^(?:\d+|\*)$/ : /^(?:\d+|\{\w+\})$/).test(word)) endWord();
@@ -5800,16 +5812,20 @@ export function shellCommands(text, pwsh = false, depth = 0, hereText = false, s
  * words between them allowed. A block rule wins over an ask rule; else the first rule in the list. */
 export function blockedHit(rules, command, pwsh = false) {
   if (!Array.isArray(rules) || rules.length === 0 || typeof command !== 'string') return undefined;
-  const commands = shellCommands(command, pwsh).map((words) => ({ words, lower: words.map((w) => w.toLowerCase()), names: words.map(commandName) }));
+  // A word with white space at its ends counts as that word and as the word without it (2026-12-17): bash gives the last
+  // word of a CRLF line a \r ("publish\r"), and a program can trim it. A rule only matches more often.
+  const both = (list) => list.map((w) => { const t = w.trim(); return t === w ? [w] : [w, t]; });
+  const commands = shellCommands(command, pwsh).map((words) => ({ words, lower: both(words.map((w) => w.toLowerCase())), names: both(words).map((f) => f.map(commandName)) }));
+  const fits = (p, forms) => forms.some((w) => wildMatch(p, w));
   let ask;
   for (const r of rules) {
     const want = r.rule.toLowerCase().split(' ');
     const first = commandName(want[0]);
     for (const { words, lower, names } of commands) {
-      const start = names.findIndex((n) => wildMatch(first, n));
+      const start = names.findIndex((n) => fits(first, n));
       if (start === -1) continue;
       let x = 1;
-      for (let k = start + 1; k < lower.length && x < want.length; k++) if (wildMatch(want[x], lower[k])) x += 1;
+      for (let k = start + 1; k < lower.length && x < want.length; k++) if (fits(want[x], lower[k])) x += 1;
       if (x < want.length) continue;
       const hit = { rule: r.rule, mode: r.mode, command: words.join(' ') };
       if (r.mode === 'block') return hit;
@@ -6119,11 +6135,12 @@ const argTexts = (words) => {
     if (env && k < envEnd) {
       const l = /^--(s[a-z-]*)(?:=(.*))?$/s.exec(w);
       const s = /^-[0iv]*S(.*)$/s.exec(w) ?? (l !== null && 'split-string'.startsWith(l[1]) ? [w, l[2]] : null);
-      // \_ is a blank or the separator of new arguments (man env). env runs the split value with the later words as
-      // its arguments (env -S rm -rf x, env -Srm -rf x). Only the first -S gets them (linear).
+      // \_ is a blank or the separator of new arguments (man env), and env splits the value on space, \t, \n, \v, \f and
+      // \r (coreutils env.c, build_argv). env runs the split value with the later words as its arguments (env -S rm -rf
+      // x, env -Srm -rf x). Only the first -S gets them (linear).
       if (s !== null) {
         const attached = s[1] !== undefined && s[1] !== '';
-        out.push([attached ? s[1] : next, ...(splitArgs ? words.slice(k + (attached ? 1 : 2)) : [])].join(' ').replace(/\\_/g, ' '));
+        out.push([attached ? s[1] : next, ...(splitArgs ? words.slice(k + (attached ? 1 : 2)) : [])].join(' ').replace(/\\_|[\n\v\f\r]/g, ' '));
         splitArgs = false;
       }
     }
@@ -6458,7 +6475,11 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
   let paths = false; // a removal path that cannot be read
   let sure = false; // a part that cannot be read and can remove, with or without a REMOVAL_HINT
   let step = false; let dirs = false; // review 17: a removal step; a folder change (DIR_NAMES) where a program stands
-  const commands = shellCommands(command, pwsh, 0, false, seen);
+  // A word with white space at its ends is read without it (2026-12-17): bash gives the last word of a CRLF line a \r
+  // ("status\r"), and git's help.autocorrect runs the closest subcommand for it. Each other program gets the same word
+  // as written: reading it without the white space can only find a removal more often (rm -rf "build\r" is no build).
+  const trimmed = (words) => words.map((w) => w.trim());
+  const commands = shellCommands(command, pwsh, 0, false, seen).map(trimmed);
   const base = posix.resolve('/', typeof cwd === 'string' ? cwd.replace(/\\/g, '/') : '/');
   const own = worktreeOf(base);
   // The texts that a command runs from one of its words (env -S, git -c core.editor=…, rebase -x, cmd /c) are read as
@@ -6493,7 +6514,7 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
     for (const [t, ps] of [...argTexts(commands[n]), ...commandTexts(commands[n])]) {
       budget -= t.length;
       if (++added > 16 || budget < 0) { sure = true; break; }
-      const more = shellCommands(t, pwsh || ps, 1, false, seen);
+      const more = shellCommands(t, pwsh || ps, 1, false, seen).map(trimmed);
       commands.push(...more); at.push(...more.map(() => at[n]));
     }
   }

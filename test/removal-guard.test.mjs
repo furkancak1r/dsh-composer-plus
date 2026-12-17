@@ -635,6 +635,29 @@ await check('removalKinds: review 17 (a variable, a pipe or a folder change make
   assert.equal(wrong.length, 0, `${wrong.length} wrong rows: ${wrong.join(' | ')}`);
 });
 
+// A carriage return (2026-12-17): the text as the shell reads it. bash reads \r, \v, \f and NBSP as word characters (blank
+// = space or tab), so `ls\r#` is one word and its `#` starts no comment; pwsh reads \r as a newline (it ends a # comment)
+// and NBSP as white space; a backtick before \r\n goes on with the line. env -S splits its value on space, \t, \n, \v, \f
+// and \r (coreutils build_argv).
+const CR = [['ls\r# ; git branch -D fix/x', own, 'branch'], ['ls \r#; git worktree remove fix-x', own, 'worktree'], ['echo {\r# ; git branch -D x', own, 'branch'],
+  ['ls # x\rgit branch -D fix/x', own, 'branch', true], ['git\u00a0branch -D x', own, 'branch', true], ['git branch\u2028-D x', own, 'branch', true],
+  ['git branch `\r\n-D x', own, 'branch', true], ['git status `\r\ngit branch -D x', own, 'none', true], ['git status\r\ngit branch -D x\r\n', own, 'branch', true],
+  ["env -S 'git\vbranch\v-D\vx'", own, 'branch'], ["env -S 'git\fbranch\f-D\fx'", own, 'branch'], ["env -S 'git\rbranch\r-D\rx'", own, 'branch'],
+  ["env -S 'git\nbranch\n-D\nx'", own, 'branch'], ['rm -rf "$(\rpwd)"/x', own, 'odd'],
+  // bash runs no pwd for $(\vpwd) ("\vpwd" is no command name): the path is /…, not the current folder.
+  [`rm -rf "$(\vpwd)"${own}`, own, 'odd'], [`rm -rf "$(\fpwd)"${own}`, own, 'odd'], [`rm -rf "$(pwd\r)"${own}`, own, 'odd'],
+  ['git branch -D fix/x\r\n', own, 'branch'], ['git branch\r\n-D x', own, 'none'], ['git branch -D\r x', own, 'branch'], ['git push\r origin :x', own, 'branch'],
+  // CRLF lines of normal commands pass: bash gives the last word of each line a \r ("status\r"); git runs no other
+  // subcommand for it unless help.autocorrect is on, and then the closest one (status), so the word counts without the \r.
+  ...['ls -la\tsrc\r\necho ok\r\n', 'git status\r\n', 'git branch\r\n', 'git worktree list\r\n', 'git log --oneline -3\r\ngit status\r\n', 'cd src\r\nls\r\n',
+    'rm -rf build\r\n', 'npm test\r\n'].map((c) => [c, own, 'none']),
+  ['git status\r\n', own, 'none', true], ['ls\u00a0-la', own, 'none', true]];
+await check('removalKinds: a carriage return and pwsh white space (2026-12-17)', async () => {
+  const wrong = [];
+  for (const [c, cwd, want, pwsh = false] of CR) { const got = kindsOf(c, cwd, pwsh); if (got !== want) wrong.push(`${JSON.stringify(c)}${pwsh ? ' (pwsh)' : ''}: ${got}, want ${want}`); }
+  assert.equal(wrong.length, 0, `${wrong.length} wrong rows: ${wrong.join(' | ')}`);
+});
+
 await check('removalKinds: every command kind is found, normal commands pass', async () => {
   assert.equal(typeof host.removalKinds, 'function', 'index.js exports removalKinds');
   // Every list row is checked: a red run names each wrong row.

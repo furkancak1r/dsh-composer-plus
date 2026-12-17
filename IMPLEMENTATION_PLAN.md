@@ -1,3 +1,59 @@
+# Shell reader: carriage return and pwsh whitespace (branch fix/shell-reader-carriage-return, base main e14fe76a, 2026-12-17)
+
+Approval: Furkan, Assistant chat, 2026-12-17, token `2026-12-17-cr-acik-1`, exact text: "Onaylıyorum (canlı değil): Composer Plus ortak kabuk okuyucusundaki satır başı karakteri açığı yeni dalda düzeltilsin, testler ve tek review, yalnız yerel commit". Scope: the fix in this branch, tests, one review round, local commits only. Out of scope: push, main merge, live copy, release, DSH restart, git fetch, `docs/features.json`, README texts, Tether, `feat/approval-guard-rules` (read-only reference b28a9ca6).
+
+## Objective
+
+The shared shell reader `shellCommands` (index.js) and its port in `opencode/src/guards.mjs` must read a command text as the shell reads it. Today they read `\r` as a blank for sh, bash and pwsh. So `cat x\r# ; npm publish` is read as the command `cat x` and a comment, but bash runs `npm publish` (bash reads `x\r#` as one word, so `#` does not start a comment).
+
+## Callers (verified)
+
+- `blockedHit` → `installBlockedCommands` (Blocked commands).
+- `removalKinds` (branch and worktree removal guard).
+- `scratchScript` → the delegated-turn guard (`DELEGATED_SCRIPT`).
+- `assistantReadObservation` refuses `/[;&<>`$\n\r]/` before it calls the reader: not affected.
+- `opencode/src/guards.mjs` `shellCommands` → `evaluateGuards` → Blocked commands of the OpenCode plugin.
+- Protected files and Tether do not use the reader.
+
+## Decision
+
+- Read the text as each shell reads it (AGENTS.md rule 13). No blanket refusal of these characters: Blocked commands has no "cannot read" path, and a refusal would refuse CRLF text without a reason. The removal guard keeps its own fail-closed path.
+- sh and bash (GNU bash manual, Definitions: blank = space or tab; metacharacters = blank, newline, `| & ; ( ) < >`): `\r`, `\v`, `\f`, NBSP and other characters stay in the word. Remove `\r` from the blank test and from the `{`/`}` group end list.
+- pwsh (PowerShell CharTraits.cs, tokenizer.cs):
+  - `\r` is a newline like `\n`: it ends a command and a `#` line comment.
+  - A backtick before `\r` or `\r\n` is a line continuation.
+  - Whitespace: space, `\t`, `\v`, `\f`, NBSP, U+0085 and the Unicode separators (`\p{Z}`). U+FEFF stays in the word.
+- `env -S` in the removal guard: coreutils `build_argv` splits on space, `\t`, `\n`, `\v`, `\f`, `\r`. Replace `[\v\f\r]` with a space in that value, so `env -S 'git\rbranch\r-D\rx'` stays caught after the reader change and the `\v`/`\f` forms get caught.
+- Same reader changes in `opencode/src/guards.mjs`.
+- The reader stays linear in the text length (the `#` comment skip is one loop to the next line end).
+- CRLF text (found by the new rows): bash gives the last word of each CRLF line a `\r` (`publish\r`, `status\r`).
+  - `blockedHit` (both copies): a word with white space at its ends counts as written and trimmed, so `npm publish\r\n` still matches `npm publish`. A rule only matches more often.
+  - `removalKinds`: reads each word trimmed (also the env -S / argTexts texts). Else `git status\r\n` was odd (the git subcommand `status\r` cannot be read). git's `help.autocorrect` runs the closest subcommand for such a word, so the trimmed word is the right reading; for other programs a trimmed word can only find a removal more often.
+  - `PWD_TEXT`: only space, tab and newline around `pwd` in `$( pwd )`; `$(pwd\r)` and `$(\vpwd)` run no pwd, so they stay unread (odd), not the current folder.
+
+## Checks
+
+- Red before the fix (each file run on the base code): `test/blocked-commands.test.mjs` ("cat x\r# ; npm publish" has only `cat x`), `test/removal-guard.test.mjs` (9 wrong rows: the CR comment rows, pwsh comment and NBSP/U+2028, env -S with `\v`, `\f`, `\n`), `test/assistant-task-guards.test.mjs` (load hook with `git show HEAD:index.js`, no file written: "ls\r# ; node /tmp/p.mjs" allowed), `test/opencode-pdos.test.mjs` (`allow !== deny` for "ls\r# ; rm x").
+- Green after the fix: the four files; `node --check` on both files; `git diff --check`.
+- No new false refusal: CRLF lines of normal commands (`git status\r\n`, `git branch\r\n`, `git worktree list\r\n`, `rm -rf build\r\n`, `cd src\r\nls\r\n`, `npm test\r\n`) give `none`; `ls -la\tsrc\nnpm install\r\n` matches no rule.
+- `npm test`: 197/197 passed (83 s, 4 jobs).
+- Browser (headless, dsh 0.2.1-rc.2, Mergen playwright, TMPDIR in the cache folder): `test/browser-harness-ideas.mjs` PASS (step 4b: Blocked commands denies npm publish), `test/browser-worktree-chats.mjs` PASS (branch removal in a real dsh).
+- One review round (damon-reviewer subagent) on `git diff main...HEAD`; fix P1–P4, a test for each P1/P2 fix.
+
+## Not verified
+
+- bash with `\v`, `\f`, NBSP: from the bash manual only (a direct bash probe was refused by the removal guard; not tried again). The CR behavior comes from the bash 5.3 probe of the approval-guard review round 5.
+- zsh blank rules for `zsh -c`: assumed the same as bash.
+- cmd.exe whitespace for `cmd /c` (read as pwsh text).
+- pwsh smart quotes and dashes (U+2018–201E, U+2013–2015): not in this change.
+- No local pwsh.
+
+## Last checkpoint
+
+2026-12-17: fix and tests done, first commit next. Last passing commands: the four test files, `npm test` (197/197), the two browser tests above. Open steps: commit, one review round, fixes with tests, `npm test`, commit, report.
+
+---
+
 # New Damon chat: 409, not 500, while dsh refuses to archive a busy Damon chat (branch fix/new-chat-busy-500, base main ca2b7ce8, 2026-12-17)
 
 Approval: Furkan, Assistant chat, 2026-12-17, exact text: "Karar: Karar ver: Damon meşgulken "Yeni sohbet başlat" 500 hatası için Composer Plus'ta düzeltme dalı açılsın mı? → Evet, yeni dalda düzeltilsin, yalnız yerel commit". Scope: the fix in this branch, local commit only. Out of scope: push, main merge, live copy, release, DSH restart, git fetch. This replaces Furkan's decision of 2026-12-16 (no 500→409 change in the flaky renew test branch). The approval of the Finish phase (below) replaces this scope: it adds the route doc, the branch push, CI, the main merge and push, and main CI.

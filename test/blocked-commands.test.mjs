@@ -69,6 +69,19 @@ for (const text of ['bash -c -x "npm publish"', 'bash -c -- "npm publish"', 'bas
   has(text, want); has(text, want, true);
 }
 for (const text of ['bash script.sh', 'bash -C x.sh', 'pwsh -File s.ps1', 'pwsh -c', 'bash -c']) assert.deepEqual(cmds(text), [text], `${text}: no script to read again`);
+// A carriage return (2026-12-17). bash: blank = space or tab (GNU bash manual, Definitions), so \r, \v, \f, NBSP and the
+// other space characters stay in the word: `x\r#` is one word and its `#` starts no comment. pwsh (PowerShell
+// CharTraits, tokenizer): \r is a newline (it ends a command and a # comment, and a backtick before it goes on with the
+// line); \v, \f, NBSP, U+0085 and the Unicode separators are white space; U+FEFF is not.
+has('cat x\r# ; npm publish', 'npm publish'); has('ls \r#; npm publish', 'npm publish'); has('echo {\r# ; npm publish', 'npm publish');
+assert.deepEqual(cmds('echo a\rb'), ['echo a\rb'], 'bash: a \\r is part of the word');
+for (const ch of ['\v', '\f', '\u00a0', '\u0085', '\u2028', '\u2029', '\u3000']) {
+  assert.deepEqual(cmds(`npm${ch}publish`), [`npm${ch}publish`], `bash: ${JSON.stringify(ch)} is part of the word`);
+  has(`npm${ch}publish`, 'npm publish', true);
+}
+has('ls # x\rnpm publish', 'npm publish', true); has('ls\rnpm publish', 'npm publish', true); has('npm `\r\npublish', 'npm publish', true); has('npm `\rpublish', 'npm publish', true);
+assert.deepEqual(cmds('npm\ufeffpublish', true), ['npm\ufeffpublish'], 'pwsh: U+FEFF is no white space');
+assert.deepEqual(cmds('ls -la\tsrc\r\nnpm test', true), ['ls -la src', 'npm test'], 'pwsh: a CRLF line');
 
 // Rules against commands.
 const R = parseRules([{ rule: 'npm publish', mode: 'block' }, { rule: 'git push --force', mode: 'ask' }, { rule: 'ssh *192.168.2.19', mode: 'block' }, { rule: 'rm -rf', mode: 'ask' }]);
@@ -90,6 +103,14 @@ assert.equal(rule('# npm publish\nls'), undefined, 'a comment is not a command')
 assert.equal(rule('ls # npm publish'), undefined, 'a comment after a command');
 assert.deepEqual(blockedHit(R, 'rm -rf build'), { rule: 'rm -rf', mode: 'ask', command: 'rm -rf build' });
 assert.equal(blockedHit([], 'npm publish'), undefined); assert.equal(blockedHit(R, undefined), undefined); assert.equal(blockedHit(R, { command: 'npm publish' }), undefined);
+// A carriage return (2026-12-17): the text as the shell reads it. A CRLF line gives bash the word "publish\r", and a
+// program can trim it: a rule word also matches a word without the white space at its ends (a rule matches more often).
+assert.equal(rule('cat x\r# ; npm publish'), 'npm publish', 'bash: x\\r# is one word, not a comment');
+assert.equal(rule('ls # x\rnpm publish', true), 'npm publish', 'pwsh: \\r ends a comment');
+assert.equal(rule('npm\u00a0publish', true), 'npm publish', 'pwsh: NBSP is white space');
+assert.equal(rule('npm\u00a0publish'), undefined, 'bash: NBSP is part of the word');
+assert.equal(rule('npm publish\r\n'), 'npm publish', 'a CRLF line'); assert.equal(rule('cd web\r\nnpm publish\r\n'), 'npm publish', 'CRLF lines');
+assert.equal(rule('ls -la\tsrc\nnpm install\r\n'), undefined, 'plain commands pass');
 
 // Time: a long command is read in linear time; deep nesting stops at the depth limit.
 {

@@ -437,6 +437,15 @@ try {
   const nestedEvent = { action: 'bash', resources: ['bash -c -x "rm x"'], effect: 'allow' };
   await guardEvaluate(nestedEvent);
   assert.equal(nestedEvent.effect, 'deny', 'nested bash -c text is read again');
+  // 2026-12-17: bash reads "ls\r#" as one word (no comment); pwsh reads \r as a newline and NBSP as white space.
+  for (const [action, command] of [['bash', 'ls\r# ; rm x'], ['pwsh', 'ls # x\rrm x'], ['pwsh', 'rm\u00a0x']]) {
+    const crEvent = { action, resources: [command], effect: 'allow' };
+    await guardEvaluate(crEvent);
+    assert.equal(crEvent.effect, 'deny', `${action}: ${JSON.stringify(command)}`);
+  }
+  const crlfEvent = { action: 'bash', resources: ['npm publish\r\n'], effect: 'allow' };
+  await guardEvaluate(crlfEvent);
+  assert.equal(crlfEvent.effect, 'ask', 'a CRLF line: "publish\\r" matches publish');
   const askEvent = { action: 'bash', resources: ['npm publish --tag next'], effect: 'allow' };
   await guardEvaluate(askEvent);
   assert.equal(askEvent.effect, 'ask');
