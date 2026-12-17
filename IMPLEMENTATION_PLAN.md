@@ -57,6 +57,7 @@ Not deleted: ~/Library/Caches/docs-center-composer-plus-readme-mutant (the test 
       d. The Russian and Hindi help links open the English README; the ru and hi files stay unrendered on GitHub.
   - Test file: only a temporary diagnostic field was added to `test/browser-readme-anchors.mjs` for the measurement and removed again; `git diff` is empty for it.
   - Last passing test command: `npm test` on 7ddd9824 (198/198, 62 s, 2026-12-17).
+  - Main moved during this turn: local main = origin/main = 06bd9d8b ("Merge branch 'fix/pinned-projects-on-top'", 15 commits after ca2b7ce8; it changes the READMEs too). Next chat: merge it into this branch first (conflicts by hand), then `build-docs --check` and the README byte sizes again.
   - Open steps: 3 (after Furkan's choice), then 4 (`npm test`, browser test), 5 (review), 6 (plan commit, branch push, `gh run watch`), 7 (main merge, `npm test`, push), 8 (main CI per job).
   - Leftover folders: ~/Library/Caches/docs-center-composer-plus-readme-mutant and ~/Library/Caches/docs-center-composer-plus-readme-shots (4 pictures).
   - Not verified: that GitHub's blob page uses the same 409,600-byte limit as the API (seen: 408,396 renders, 494,142 does not); that the HTML table makes `nameShown` pass in a real run (only the API probe and the byte estimate exist).
