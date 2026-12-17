@@ -84,6 +84,32 @@ Decision: no main merge. A green rerun does not remove a row at 85-110 % of its 
 
 Open steps (each needs Furkan's approval): find the cause on Node 24 and fix it on the branch (a new change: one review round, tests, branch CI), or take the removal guard part out of this branch. Then main folder check, main merge, `npm test` on main, main push, main CI. Last passing commands: `npm test` 198/198 (local), branch CI attempt 2.
 
+### Node 24 fix (Furkan, Assistant chat, 2026-12-17, token `2026-12-17-flaky-token-1`)
+
+Scope: the `--single-threaded` change in `test/perf.mjs`, `test/perf.test.mjs` and `test:all`; merge the current local main by hand; one review round; tests; branch push and CI; main merge and push; main CI. No `index.js` change.
+
+Local main = origin/main = `be23609c` (5 commits after `e14fe76a`: `IMPLEMENTATION_PLAN.md`, the 13 READMEs, `docs/features.json`, `index.js`, `llms.txt`, `test/assistant-task-guards.test.mjs`, `test/assistant.test.mjs`). Not merged into this branch yet.
+
+Local A/B of `node <flags> test/removal-guard.test.mjs` (Node 26.14.0, Mac, 10 cores, load average 7.1-8.2, same working tree):
+
+| V8 flags | Result |
+|---|---|
+| none (V8 default) | 3 of 3 runs failed: row `"*("` 125.6 and 138.0 units (1344 and 1358 ms CPU) of 50; the first run printed only the final assertion |
+| `--single-threaded` | passed, slowest row `"a "` 14.3 units, 138 ms CPU |
+| `--no-concurrent-recompilation --no-concurrent-osr` | passed, slowest row `"a "` 15.9 units, 231 ms CPU |
+
+Result: V8's default mode is no fix (it fails locally under moderate load). Chosen direction: the two flags `--no-concurrent-recompilation --no-concurrent-osr`: optimized code compiles on the measured thread at the same point in each run, and the garbage collector keeps its own threads.
+
+Not verified: that these two flags keep `"a(x)"` under the budget on Node 24 (no Node 24 on this Mac; only the branch CI can show it), and which part of the work that `--single-threaded` moves (compile or GC) made `"a(x)"` slow on Node 24.
+
+Working tree, not committed (V8 default mode, not the chosen direction): `package.json` `test:all` starts the three guard files as `node test/<file>`; `test/perf.test.mjs` case 0 removed, case 5 asserts that `test:all` starts each importer once as `node test/<file>`; `test/perf.mjs` without the re-exec, with a new comment. `node test/perf.test.mjs` passes in this state, `node test/removal-guard.test.mjs` fails under load (table above).
+
+Next steps:
+1. `test/perf.mjs`: export `FLAGS = ['--no-concurrent-recompilation', '--no-concurrent-osr']`, re-exec a file started without them (as before with `--single-threaded`), update the comments.
+2. `package.json`: `node --no-concurrent-recompilation --no-concurrent-osr test/<file>` for the three guard files.
+3. `test/perf.test.mjs`: case 0 asserts that `process.execArgv` has `FLAGS`; case 5 asserts that `test:all` starts each importer once with `FLAGS`.
+4. Merge local main `be23609c` by hand, then the tests one by one, `npm test`, one review round, plan, branch push, CI on the first attempt, main merge and push, main CI.
+
 ---
 
 # New Damon chat: 409, not 500, while dsh refuses to archive a busy Damon chat (branch fix/new-chat-busy-500, base main ca2b7ce8, 2026-12-17)
