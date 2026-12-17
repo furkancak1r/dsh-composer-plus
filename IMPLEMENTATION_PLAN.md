@@ -108,12 +108,65 @@ Not deleted: ~/Library/Caches/docs-center-composer-plus-readme-mutant (the test 
       - The broken-copy proofs at the end of test/feature-docs.test.mjs have not run: the first run stopped at the earlier assertion (the 26 messages). docs/features.json and client.js are unchanged.
       - Not verified: the absolute links and Limits links on GitHub; the README sizes after the hand edit of the Settings links (`build-docs --check` was not run after it); the Hindi README size (it was at 89 % of the limit before this turn).
       - Next step: the test step stays stopped until Damon or Furkan decides how it may run. The refused call is not retried, and no other form of the test run is tried.
+      - 2026-12-17, turn 2 (Furkan's approval, token 2026-12-17-readme-6, not live, this branch only). Branch HEAD 2e702849 (not changed in this turn). origin/main moved to be23609c (merge line: exactly one review-guard round, P0 to P4).
+      - Merge OPEN, not aborted: `git merge --no-ff --no-commit origin/main` (MERGE_HEAD present). Conflicts: IMPLEMENTATION_PLAN.md (resolved by hand: the three marker lines removed; the branch record first, then main's after_review record); 13 README files, one block each (branch side: 94 link-list lines; main side: 95 table rows and the separator). Other files merged without a conflict.
+      - What main changed in the READMEs: exactly one table row per README (checked with git diff on the 13 files). The branch has no feature table (since 77e388ee), so the proposed resolution keeps the branch's link list and takes no main table row. The wording of that row must reach the feature pages through docs/features.json (merged automatically). Not verified until `build-docs --check` after the merge.
+      - STOPPED: Auto review refused a bulk command that would have resolved the 13 README blocks (reason: write no merge script). Not retried, no other tool used for the same work. The command text is not recorded here. The merge stays open.
+      - Not done in turn 2: the hand resolution of the 13 README blocks (waits for Furkan's approval of the exact action), Limits pages (steps 3 and 4), all tests, commit, push, CI, screenshots, main merge. Last passing test command: `npm test` on 6e57bc7b (198/198); nothing passed on the current state.
+      - Next step after the approval (see the "Turn 2 end" bullet): resolve the 13 READMEs with `npm run build:readme` (scripted, so the chat approval must allow it); then `node scripts/build-docs.mjs --check`; then `git commit` alone (it concludes the merge); then the Limits pages (step 3), the review sentence (step 4), tests one command each, commit, push, CI.
+      - Turn 2 end (2026-12-17 15:10): the merge of origin/main is OPEN (MERGE_HEAD present, nothing aborted). Stopped at the 13 README conflict blocks: the merge tool (Auto review) refused a bulk command, and a hand edit of 13 generated files is a bulk change too. The owner's decision is needed: either (a) approve in the chat that `npm run build:readme` (the repo's own generator, which already runs in this task) resolves the 13 README blocks, or (b) approve a hand edit of each block with the edit tool, one file per step. Also still open: the Limits pages, the review sentence, all tests, commit, push, CI, screenshots, main merge. Recommended: (a). Not verified: that `npm run build:readme` resolves the 13 blocks (not run; the conflict lies between the GENERATED FEATURES markers). Option (b), a hand edit of 13 blocks of about 95 table rows each, was judged too large for this chat (inference).
       - Browser commands for later (paths checked to exist on 2026-12-17): PLAYWRIGHT=`$HOME/.dsh/local/playwright-mcp/node_modules/playwright`; DSH bin `$HOME/ai-maintenance/dsh-composer-plus/dsh/0.3.0-rc.2/node_modules/@deepseek-ai/dsh/lib/bin.js`. test/browser-readme-anchors.mjs: GITHUB_TOKEN from `gh auth token` in the environment (never printed), API mode first. test/browser-settings-shots.mjs: `node test/browser-settings-shots.mjs <bin>` with PLAYWRIGHT set, headless.
       - Size after the absolute links (wc -c, 2026-12-17, parent 485b980e vs 00fa3bef): every one of the 13 READMEs grew by exactly 5,605 bytes (94 list items x the absolute prefix of 59 bytes, plus the Settings link). README.hi.md 364,219 -> 369,824 bytes, 90.3 % of the 409,600 limit. README.ru.md 285,890 -> 291,495. Report only: moving the Limits section needs its own approval.
       - Last passing test command: still `npm test` on 6e57bc7b (198/198). No test run has passed on the current state.
       - Open steps: (1) test/feature-docs.test.mjs, scripts/build-docs.mjs --check, test/readme.test.mjs, test/readme-labels.test.mjs, test/readme-contents.test.mjs, test/toggles.test.mjs and test/locale.test.mjs, each on its own; (2) `npm test`; (3) test/browser-readme-anchors.mjs (GITHUB_TOKEN from `gh auth token`, not printed) and test/browser-settings-shots.mjs on 0.3.0-rc.2, headless; (4) browser-readme-anchors: no change expected. Its list check (`linksRow`) reads the rendered href and tests endsWith `docs/features/<lang>.md#feature-…`; the absolute URL still ends with that text, so the check should pass unchanged (not verified until the run); (5) checkpoint commit done as WIP, untested (see git log); the commit after the tests comes later; (6) branch push, no force; (7) `gh run watch` (jobs test, browser); (8) REF=docs/center-composer-plus-readme browser run and github.com screenshots (en and tr, README and feature page) into ~/Library/Caches/docs-center-composer-plus-readme-shots/branch/; (9) main: status `?? .sakana/` only, no MERGE_HEAD, `git merge --no-ff docs/center-composer-plus-readme`, `npm test`, push main; (10) main CI per job.
       - Review: no second review round (Furkan's rule). Do not run review-guard before the merge.
       - Not verified: GitHub's render of the new anchors and Limits links; the absolute links on DSH's plugin page; the Hindi and Russian README sizes after the final text (the build checks the limit, not run after the last text change); a Tether difference (grep finds no README or #feature- link in tether/, and tether/FEATURES.md is unchanged).
+# after_review merge line: exactly one review round, P0 to P4 (branch fix/merge-line-single-review, base main e14fe76a, 2026-12-17)
+
+Approvals (Furkan, Assistant chat, 2026-12-17, not live):
+- Token 2026-12-17-cp-tekreview-2: change the after_review line to the one-round rule, then tests, one review round, branch push, CI, `--no-ff` merge into main, main push, main CI.
+- Token 2026-12-17-p0-1, exact text: "Onaylıyorum (canlı değil): Composer Plus tek review satırına P0 eklensin (P0–P4; features.json, İngilizce, Çince, Türkçe, İspanyolca, Portekizce (Brezilya), Fransızca, Almanca, Rusça, Japonca, Korece, Endonezce, Vietnamca, Hintçe metinleri, README, llms.txt), test, dal push ve CI, main ve push, main CI".
+
+Out of scope: the live copy, a DSH restart, cordis.patch.yml, a version bump, branch removal, `tether/`, the hand-written README parts.
+
+## Objective
+
+Furkan's one-round rule (2026-12-17): each change gets exactly one review-guard round. All its findings (P0 to P4) are fixed, each P0/P1/P2 fix gets a test, the tests run, and the work continues without a second round. The `after_review` line of `MERGE_MAIN_LINES` (index.js), which Damon adds to a task that mentions a merge into main, must say this.
+
+## Changes
+
+- index.js `MERGE_MAIN_LINES.after_review`: the line starts with `MERGE_KEEP_START` (so `mergeKept` still finds old and new task texts) and then states the one-round rule with P0 to P4. The rest of the line (push, CI, plan commit, no commit after the merge, manual conflicts, generated files, no merge script, one commit per command, Auto review denial) did not change. `MERGE_MAIN_LINES.none` and the merge gate did not change.
+- docs/features.json: the `llms` quote of the line, and the `how` sentence of the assistant feature in 13 languages (en, zh, tr, es, pt-BR, fr, de, ru, ja, ko, id, vi, hi).
+- `npm run build:readme` wrote the GENERATED FEATURES part of the 13 READMEs and llms.txt.
+- Tests: test/assistant.test.mjs and test/assistant-task-guards.test.mjs check the exact start of the line, refuse the old second-round wording, refuse a P1/P2, "P1 to P4" or "P1 or P2" without P0, and check that each of the 13 `how` texts names P0/P1/P2.
+
+## Review (one round, done; a second round is forbidden)
+
+- Reviewer: subagent `review-one-round` (default model).
+- P2: the line named P1 to P4 but review-guard also gives P0. Fixed after Furkan's approval (token 2026-12-17-p0-1) in commit 737fef88, with the P0 checks above as its test.
+- P3: the Spanish and Portuguese sentences ("sigue sin", "segue sem") were unclear. Fixed in commit 8832b7e5.
+
+## Checks
+
+- Last passing test command: `npm test` (197/197, 2026-12-17, on commit 737fef88). One earlier run gave 196/197; two runs after it gave 197/197. The known unstable test is the removal-guard timing check.
+- `node scripts/build-docs.mjs --check` and `git diff --check` passed.
+- The new test patterns match the old line and the 13 old `how` texts, and do not match the new ones (checked with perl on `git show HEAD:` copies).
+
+## Last checkpoint
+
+- Branch commits: 520db642 (one-round line), 8832b7e5 (es and pt-BR sentence), 737fef88 (P0 to P4), then this plan commit.
+- Open steps: branch push, branch CI (`test`, `browser`), fetch and compare origin/main with e14fe76a, merge into main, main push, main CI. After the merge, no commit on the branch.
+- The main checkout has an untracked `.sakana/` folder. Do not touch it. Main is clean when `git status --porcelain --untracked-files=no` prints nothing.
+
+## Open items (outside the approvals, not changed)
+
+- tether/FEATURES.md (the 2026-12-02 after_review row) still describes the older rule.
+- The hand-written "limits" paragraph of the 13 READMEs says "after_review adds the review-guard step" and does not name the one round.
+- Older sections of this plan quote the earlier merge lines as history.
+
+## Not verified
+
+- The reviewer did not start with the `damon-reviewer` preset.
 
 # New Damon chat: 409, not 500, while dsh refuses to archive a busy Damon chat (branch fix/new-chat-busy-500, base main ca2b7ce8, 2026-12-17)
 
