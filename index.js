@@ -12348,7 +12348,10 @@ export const MERGE_MAIN_LINES = {
   // (mostly the plan's own line numbers), and each fix changed the plan again.
   // 2026-12-01 (01:27): "push the branch first" let a branch chat push before the review rule was met: the order is
   // review, branch push (only with an approval that names it), CI, merge.
-  after_review: 'Before any merge or push into main: run review-guard on the final diff and fix every finding. When the round had a P0, P1 or P2 finding, run review-guard again. Merge only when the newest round has no P0, P1 or P2 finding, its P3/P4 findings are fixed, and the tests pass after the fixes. After a round without P0, P1 or P2, fix its P3/P4 findings, run the tests, then do the merge steps below. Do not start a new review round only for P3/P4 fixes or for plan and state record changes. In IMPLEMENTATION_PLAN.md, do not cite line numbers of the plan file itself. Push the branch only after the newest review round meets the merge rule above, and only when the approval names the branch push. Then, when the repository has a GitHub Actions workflow that runs on push, wait until the branch run passes (gh run watch) before the merge into main; when it fails, fix it on the branch and do not merge. Commit every plan and state record on the branch before the merge into main. After the merge, make no commit on the branch: report the merge result instead, so the branch has no commit that main lacks. When a merge of origin/main into the branch has conflicts, resolve each conflict by hand with the edit tool and combine the changes of both sides. Regenerate generated files only with the repo\'s own build command. Write no merge script. Run each git commit as its own command. When Auto review denies a step during a merge, stop and report: do not abort the merge.',
+  // 2026-12-17 (Furkan's one-round rule): each change gets exactly one review-guard round. All its findings are fixed, each
+  // P0/P1/P2 fix gets a test, the tests run, and the merge follows with no second round, also after a P0, P1 or P2 finding.
+  // review-guard also gives P0 (its SKILL.md), so the line names P0 to P4 (Furkan's approval of 2026-12-17).
+  after_review: 'Before any merge or push into main: run review-guard on the final diff exactly once (one review round). Fix all its findings (P0 to P4), add a test for each P0/P1/P2 fix, and run the tests. Then do the merge steps below without another review round. A second or later review round is forbidden, also when the round had a P0, P1 or P2 finding. In IMPLEMENTATION_PLAN.md, do not cite line numbers of the plan file itself. Push the branch only after the fixes of that review round pass the tests, and only when the approval names the branch push. Then, when the repository has a GitHub Actions workflow that runs on push, wait until the branch run passes (gh run watch) before the merge into main; when it fails, fix it on the branch and do not merge. Commit every plan and state record on the branch before the merge into main. After the merge, make no commit on the branch: report the merge result instead, so the branch has no commit that main lacks. When a merge of origin/main into the branch has conflicts, resolve each conflict by hand with the edit tool and combine the changes of both sides. Regenerate generated files only with the repo\'s own build command. Write no merge script. Run each git commit as its own command. When Auto review denies a step during a merge, stop and report: do not abort the merge.',
 };
 export const MERGE_MAIN_PARAM = { type: 'string', enum: Object.keys(MERGE_MAIN_LINES),
   description: 'When the text mentions a merge or push into main: "none" if the task must not merge into main, "after_review" if it must (this needs a review-guard skill). Each adds one fixed line to the text; do not add a merge step that the user did not ask for.' };
@@ -17210,7 +17213,15 @@ export function installAssistantRenew(ctx, assistant, { todos, memory } = {}) {
         schedules.push({ id: t.id, title: String(t.title ?? ''), target, prompt });
       }
       await assistant.use(fresh); undo.push(['the Damon chat', () => assistant.use(old)]);
-      await registry.archiveSession(old); undo.push(['the archive of this chat', () => registry.unarchiveSession?.(old)]);
+      // dsh checks the chat's activity again in the archive itself and refuses an active chat (WorkspaceActiveSessionError
+      // names the activity): a conflict (409), not a failure (500). A turn or a subagent that started after the busy
+      // checks (dsh's notice turn when a subagent ends, a scheduled task, another window) gets the busy text of the checks
+      // above; other activity (a background job) keeps dsh's text, which names it.
+      try { await registry.archiveSession(old); } catch (error) {
+        if (!Array.isArray(error?.activity)) throw error;
+        throw refused(error.activity.some((a) => a?.kind === 'turn' || a?.kind === 'subagent') ? RENEW_BUSY : String(error.message));
+      }
+      undo.push(['the archive of this chat', () => registry.unarchiveSession?.(old)]);
       // dsh's prompt() needs a signal (it calls signal.throwIfAborted()).
       await ctx.sessionController.prompt({ requestId: randomUUID(), sessionId: fresh, mode: 'queue', content: [{ type: 'text', text: handoffMessage(note, sessionLink(old)) }] }, AbortSignal.timeout(STOP_WAIT_MS));
       return { sessionId: fresh, schedules };
@@ -17220,7 +17231,7 @@ export function installAssistantRenew(ctx, assistant, { todos, memory } = {}) {
       // The new chat got no message, so it is idle: dsh archives it without a stop.
       const kept = fresh !== undefined && !(await Promise.resolve(registry.archiveSession(fresh)).then(() => true, () => false));
       const state = assistant.id() === old ? 'This chat stays the Damon chat.' : 'The new chat is the Damon chat now.';
-      throw Object.assign(new Error(`${error?.message ?? error}. ${state}${left.length > 0 ? ` Not put back: ${left.join(', ')}.` : ''}${kept ? ` The new chat ${fresh} stays.` : ''}`),
+      throw Object.assign(new Error(`${String(error?.message ?? error).replace(/\.$/, '')}. ${state}${left.length > 0 ? ` Not put back: ${left.join(', ')}.` : ''}${kept ? ` The new chat ${fresh} stays.` : ''}`),
         { status: Number.isInteger(error?.status) ? error.status : 500 });
     }
   };
