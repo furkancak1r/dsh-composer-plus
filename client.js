@@ -3963,19 +3963,23 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       + `[${TODOS_ATTR}] .cp-st-body ul{margin:0;padding:0}[${TODOS_ATTR}] .cp-cs-card li{border:0;padding:2px 0}`
       // A card (Furkan, 2026-12-15: sağ panel UX önerisi): the title in at most two lines with the time at its right, a short
       // "(…)" at its end as a tag, and text buttons under it. Only a Senden card that is active and the choice card show
-      // them at all times; the other cards show them on hover and focus (no display:none: they stay in the Tab order). Only
-      // their opacity changes, never their height: a card that folded its row when it lost the focus at mousedown moved the
-      // next card under the pointer, and the click was lost (cp-browser, dsh 0.3.0-rc.2).
+      // them at all times; the other cards show them on hover and focus (no display:none: they stay in the Tab order).
+      // While the pointer is in the tab body (or a card's "…" menu is open), only their opacity changes, never their
+      // height: a card that folded its row when it lost the focus at mousedown moved the next card under the pointer, and
+      // the click was lost (cp-browser, dsh 0.3.0-rc.2). Outside it, the hidden rows take no room (Furkan, 2026-12-17: the
+      // empty room under each title). ponytail: the cards move down once when the pointer comes into the tab body.
       + `[${TODOS_ATTR}] .cp-cs-head{display:flex;align-items:flex-start;gap:6px}[${TODOS_ATTR}] .cp-cs-head>.cp-cs-title{flex:1;min-width:0}[${TODOS_ATTR}] .cp-cs-tl{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}`
       + `[${TODOS_ATTR}] .cp-cs-when{flex:none;max-width:45%;font-size:11px;line-height:18px;color:var(--dsw-alias-label-tertiary);text-align:right;overflow-wrap:anywhere}[${TODOS_ATTR}] .cp-cs-who{color:var(--dsw-alias-state-warn-label,#b25000);font-weight:600}`
       + `[${TODOS_ATTR}] .cp-cs-label{display:inline-block;margin-top:2px;padding:0 5px;border:.5px solid var(--dsw-alias-border-l1);border-radius:4px;font-size:10px;line-height:16px;color:var(--dsw-alias-label-secondary)}`
-      + `[${TODOS_ATTR}] .cp-cs-btns{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin:6px 0 2px 20px}@media (hover:hover){[${TODOS_ATTR}] .cp-cs-card:not([data-card="senden"]):not([data-card="karar"]):not(:hover):not(:focus-within) .cp-cs-btns{opacity:0}}`
+      + `[${TODOS_ATTR}] .cp-cs-btns{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin:6px 0 2px 20px}@media (hover:hover){[${TODOS_ATTR}] .cp-cs-card:not([data-card="senden"]):not([data-card="karar"]):not(:hover):not(:focus-within) .cp-cs-btns{opacity:0}`
+      + `[${TODOS_ATTR}] .cp-st-body:not(:hover):not([data-menu-open]) .cp-cs-card:not([data-card="senden"]):not([data-card="karar"]):not(:focus-within) .cp-cs-btns{height:0;margin:0;overflow:hidden}}`
       + `[${TODOS_ATTR}] .cp-cs-sentence:not([data-full]){display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}[${TODOS_ATTR}] .cp-cs-fold{font-size:12px;font-weight:500}`
       // The tabs (one line) and Sürüyor's "N çalışıyor · sırada M" line. Small spaces, so that the five Turkish and English
-      // tabs with one-digit counts fit in the 300px panel (cp-browser, dsh 0.3.0-rc.2: 325 > 286 px cut "Notlar"); the
-      // spare room goes between the tabs. ponytail: a longer language or two-digit counts scroll the row sideways.
+      // tabs with one-digit counts fit in the 300px panel (cp-browser, dsh 0.3.0-rc.2: 325 > 286 px cut "Notlar"; 2026-12-17:
+      // English 298 > 286 px with the Done dot cut "Notes 2"); the spare room goes between the tabs. ponytail: a longer
+      // language or two-digit counts scroll the row sideways.
       + `[${TODOS_ATTR}] .cp-st-tabs{display:flex;justify-content:space-between;margin-top:4px;padding:0 2px;border-bottom:.5px solid var(--dsw-alias-border-l3);overflow-x:auto;scrollbar-width:none}`
-      + `[${TODOS_ATTR}] .cp-st-tab{flex:none;display:inline-flex;align-items:center;gap:3px;height:28px;padding:0 3px;border:0;border-bottom:2px solid transparent;background:none;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;font-weight:500;cursor:pointer}`
+      + `[${TODOS_ATTR}] .cp-st-tab{flex:none;display:inline-flex;align-items:center;gap:2px;height:28px;padding:0 2px;border:0;border-bottom:2px solid transparent;background:none;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;font-weight:500;cursor:pointer}`
       + `[${TODOS_ATTR}] .cp-st-tab[aria-selected="true"]{border-bottom-color:var(--dsw-alias-state-business-primary,#3b6cf6);color:var(--dsw-alias-label-primary);font-weight:600}[${TODOS_ATTR}] .cp-st-dot{width:6px;height:6px;border-radius:50%;background:var(--dsw-alias-state-success-primary,#16a34a)}`
       + `[${TODOS_ATTR}] .cp-st-runline{margin:6px 4px 2px;font-size:11px;color:var(--dsw-alias-label-tertiary)}`
       // The header: Get summary as a written button, the "…" menu's rows (dsh portals the menu: no panel prefix).
@@ -3989,9 +3993,13 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       // A narrow header: the list time shrinks first (its width is 0, so the title keeps its name and chevron), then Get
       // summary; the title button never runs under Get summary (its chevron once drew over the summary spinner). Small
       // spaces in the title button, so that "Liste 18:09" shows whole in the 300px panel (cp-browser, dsh 0.3.0-rc.2).
+      // The list time shows the last line of its text: when the word and the clock do not fit on one line (English "List
+      // 01:56 AM" was cut to "List 01:…", 2026-12-17), the word wraps to a line above, out of sight, and the clock shows
+      // whole. Inline parts, so the text reads as one line ("List 01:56 AM") for a screen reader and innerText.
       + `[${TODOS_ATTR}] .cp-st-top{display:flex;align-items:center;gap:2px;padding-right:6px}[${TODOS_ATTR}] .cp-st-top>h2{display:flex;flex:1;min-width:0}`
       + `[${TODOS_ATTR}] .cp-td-head{display:flex;align-items:center;gap:4px;flex:1;min-width:0;padding:8px 4px 8px 10px;border:0;background:none;color:inherit;font:inherit;text-align:left;white-space:nowrap;cursor:pointer;border-radius:var(--dsw-radius-lg,12px)}`
       + `[${TODOS_ATTR}] .cp-st-time,[${TODOS_ATTR}] .cp-td-count{color:var(--dsw-alias-label-tertiary);font-size:11px;font-variant-numeric:tabular-nums;white-space:nowrap}[${TODOS_ATTR}] .cp-st-time{flex:1 1 auto;width:0;overflow:hidden;text-overflow:ellipsis;text-align:left;font-weight:500}`
+      + `[${TODOS_ATTR}] .cp-st-time[data-split]{display:flex;flex-direction:column-reverse;height:18px}[${TODOS_ATTR}] .cp-st-tx{flex:none;overflow:hidden;text-overflow:ellipsis;white-space:normal}[${TODOS_ATTR}] .cp-st-tx>span{white-space:nowrap}`
       + `[${TODOS_ATTR}] .cp-st-body{overflow-y:auto;padding:0 6px 6px}`
       + `[${TODOS_ATTR}] section:where(:not(.cp-rc *)){padding-top:6px}[${TODOS_ATTR}] h3:where(:not(.cp-rc *)){display:flex;gap:6px;padding:4px;font-size:12px;font-weight:600;color:var(--dsw-alias-label-secondary)}`
       + `[${TODOS_ATTR}] ul:where(:not(.cp-rc *)){margin:0;padding:0;list-style:none}`
@@ -6342,7 +6350,9 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
         tab === 'suruyor' ? runChips() : null,
         tabItems.length === 0 ? React.createElement('p', { key: 'empty', className: 'cp-td-empty', ...(tab === 'suruyor' ? { 'data-composer-plus-run-empty': '' } : {}) }, t('cards.filterEmpty'))
           : React.createElement('ul', { key: 'list', style: { margin: 0, padding: 0 } }, tabItems)];
-      const scroll = React.createElement('div', { id: `${headId}-panel`, role: 'tabpanel', 'aria-labelledby': `${headId}-tab-${tab}`, 'data-tab': tab, className: 'cp-st-body', 'data-refreshing': String(state.refreshing), 'aria-busy': state.refreshing },
+      // A card's "…" menu is portaled out of the tab body: while it is open, the cards keep their button rows (CSS above).
+      const scroll = React.createElement('div', { id: `${headId}-panel`, role: 'tabpanel', 'aria-labelledby': `${headId}-tab-${tab}`, 'data-tab': tab, className: 'cp-st-body', 'data-refreshing': String(state.refreshing), 'aria-busy': state.refreshing,
+        ...(menuKey === null || menuKey === 'head' ? {} : { 'data-menu-open': '' }) },
         projects, ...tabBody, outageNote, actError);
       // The canvas bar's icon buttons (Furkan, 2026-11-23): each label is the tooltip and the name for a screen reader.
       const summarizeBtn = React.createElement('button', { key: 'summarize', id: `${headId}-summarize`, type: 'button', className: 'cp-td-btn cp-st-ask', 'aria-disabled': asking, 'data-waiting': String(waitInHead),
@@ -6454,7 +6464,11 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       // ponytail: the tooltips open on hover only (the times are not focusable, as with the old title); keyboard users hear
       // the description. Upgrade: a focusable time, if a sighted keyboard user needs the hint.
       const timeHint = t('status.updatedHint');
-      const listTime = state.at === null ? null : hinted({ className: 'cp-st-time' }, t('status.updated', { time: clockText(state.at, lang) }), timeHint);
+      // The word and the clock as two parts that do not break inside (CSS: the word goes out of sight first).
+      const clock = state.at === null ? '' : clockText(state.at, lang); const listText = t('status.updated', { time: clock }); const clockAt = clock === '' ? -1 : listText.indexOf(clock);
+      const word = clockAt < 0 ? '' : listText.slice(0, clockAt).trimEnd();
+      const listTime = state.at === null ? null : hinted({ className: 'cp-st-time', ...(clockAt < 0 ? {} : { 'data-split': '' }) }, clockAt < 0 ? listText
+        : React.createElement('span', { className: 'cp-st-tx' }, React.createElement('span', null, word), listText.slice(word.length, clockAt), React.createElement('span', null, listText.slice(clockAt))), timeHint);
       // aria-disabled (not disabled) while it refreshes: the focus stays on the button; the store refuses a second Refresh.
       return React.createElement('section', { [TODOS_ATTR]: '', 'data-open': String(open), 'data-place': place, 'aria-labelledby': headId, 'aria-description': t('queue.keys'), onKeyDown: onPanelKey,
         ...(besidePanel === null ? {} : { 'data-beside-dsh-panel': '', style: { '--cp-dsh-top': `${besidePanel.top}px`, '--cp-dsh-right': `${besidePanel.right}px`, '--cp-dsh-width': `${besidePanel.width}px` } }) },

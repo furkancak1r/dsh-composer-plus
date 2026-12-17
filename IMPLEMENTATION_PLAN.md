@@ -1,3 +1,94 @@
+# Damon panel: English narrow panel overflow and card gap (branch fix/panel-narrow-english-overflow, base main ca2b7ce8, 2026-12-17)
+
+Approvals (not live, local commit only):
+- Furkan, 2026-12-16, token `2026-12-16-cp-panel-main-1`: fix the English narrow-panel overflow and the gap under the card titles in a new branch, local commit only.
+- Furkan, 2026-12-17, token `2026-12-17-cp-readme-3`, part "İngilizce dar panel ... sürsün, yalnız yerel commit". The other parts of that approval are for other chats.
+- Out of scope: main, push, fetch, Tether code, README, `docs/features.json`, the Suggestions/Problem card issue, live copy, DSH restart.
+
+Furkan's design decisions (2026-12-17, question cards):
+1. Card gap: "Boşluğu kaldır (Önerilen)". While the pointer is outside the tab body, the hidden button rows take no room. When the pointer enters, the cards move down one time.
+2. Narrow header: "'List' sözcüğü gizlensin (Önerilen)". When the text does not fit, only the clock shows ("Status 10:03 AM"). Turkish fits and does not change.
+- Rejected: Get summary as an icon only, and the time on a second line.
+
+## Objective
+
+At 300 px (side panel), English: no cut text in the header time ("List 01:…") or the tab row ("Notes 2" outside the row), and no 32-34 px empty room under each card title.
+
+## Acceptance
+
+- [x] No row or tab has scrollWidth > clientWidth at 300 px in English. Evidence: `test/browser-panel-narrow.mjs`, after: time 54/54, tabs row 286/286.
+- [x] No cut text without an ellipsis or a wrap. Evidence: the same test (header check 3).
+- [x] The gap under a card equals the card padding (4/4 in all cases, before 4/38).
+- [x] Turkish and the wide panel compared before and after (table below).
+- [x] One repository browser test is red on base ca2b7ce8 (cut time, cut tabs, card gaps 4/38) and green after the fix.
+
+## Changes
+
+- `client.js`:
+  - CSS, inside `@media (hover:hover)`: `.cp-st-body:not(:hover):not([data-menu-open]) .cp-cs-card:not([data-card="senden"]):not([data-card="karar"]):not(:focus-within) .cp-cs-btns{height:0;margin:0;overflow:hidden}`. The old opacity rule stays. Ponytail note: the cards move down one time when the pointer enters.
+  - `.cp-st-tab`: gap 3px to 2px, padding `0 3px` to `0 2px` (English 298 > 286 px with the Done dot).
+  - Header time: `.cp-st-time[data-split]` is a 18 px column-reverse flex box. The word wraps to a line above the visible line and is clipped, so the clock stays visible. The screen reader name and innerText stay "List 01:56 AM".
+  - The `.cp-st-body` div gets `data-menu-open` while a card's "…" menu is open (dsh portals the menu out of the body).
+  - List time: split `t('status.updated',{time})` at the clock text into `span.cp-st-tx` = [word, space, clock]. When the clock is not in the text, the old plain text stays.
+- `test/browser-panel-narrow.mjs` (new, manual): en/tr, side 300 px and top 680 px; time, tabs and row overflow; card gaps; the card boxes do not move while the pointer moves between cards and the focus enters a card.
+- `test/browser-inventory.test.mjs`: MANUAL entry for the new test.
+
+## Before / after (measured with the new test, dsh 0.3.0-rc.2)
+
+| Case | Time sW/cW | Tabs row | Tab widths | Card gap top/under |
+|---|---|---|---|---|
+| en side 300, before | "List 01:56 AM" 75/54 (cut) | 298/286 | 65, 59, 63, 55 (Done+dot), 50 | 4/38 |
+| en side 300, after | 54/54, shows "10:03 AM" | 286/286 | 62, 56, 60, 51, 47 | 4/4 |
+| en top 680, before / after | 434/434 / 434/434 | 666/666 / 666/666 | 62/56/60/43/47 | 4/38 / 4/4 |
+| tr side 300, before | "Liste 01:56" 72/72 | 286/286 | 51, 60, 62, 49, 52 | 4/38 |
+| tr side 300, after | 72/72 | 286/286 | 48, 57, 59, 45, 49 | 4/4 |
+| tr top 680, before / after | 452/452 / 452/452 | 666/666 / 666/666 | | 4/38 / 4/4 |
+
+- Turkish changes: each tab is 3-4 px narrower (the row still fills 286 px), the selected underline is narrower, and the card gap is gone (Furkan's decision 1).
+- Header part widths did not change in en or tr. Only the visible English time text changed.
+- Screenshots: `~/Library/Caches/fix-panel-narrow-english-shots/before/` and `.../after/` (en-side-1280, en-top-900, tr-side-1280, tr-top-900).
+
+## Tests
+
+- New test `test/browser-panel-narrow.mjs`: red on base ca2b7ce8, PASS on 0.3.0-rc.2 and 0.2.2-rc.5 (0.2.1-rc.2 is not installed).
+- `npm test`: 197/197.
+- PASS on 0.3.0-rc.2: browser-card-stack, browser-assistant-todos, browser-status-canvas, browser-approval-card, browser-running-filter, browser-process-flow-tab.
+- Red on 0.3.0-rc.2 (known red on main, not re-run on the base in this branch):
+  - `browser-status-refresh` step 3 (line 252, waits 30 s for the summary card text 'acme-api').
+  - `browser-dismiss-task` "timed out: two failed tasks" (line 43). Recorded red on main a8189831.
+
+Last passing command (about 3 min):
+`PLAYWRIGHT=~/Desktop/FurkanPRS/Kodlar/Projeler/test/Mergen/node_modules/playwright TMPDIR=~/Library/Caches/fix-panel-narrow-english-overflow/tmp SHOTS=~/Library/Caches/fix-panel-narrow-english-shots/after node test/browser-panel-narrow.mjs ~/ai-maintenance/dsh-composer-plus/dsh/0.3.0-rc.2/node_modules/@deepseek-ai/dsh/lib/bin.js`
+
+## Review
+
+Round 1 (subagent panel-narrow-review, default model: `claude-code/claude-sonnet-5-5` is not configured in aiproxy): no P1/P2. Per the review rule, fix P3/P4, run the tests and commit without another round.
+
+Open P3/P4 (next phase, not done in this checkpoint):
+- [ ] P3-1 (also P4-6): a stale `menuKey` keeps `data-menu-open` on (the card leaves while its menu is open; the Onay menu keys `onay`, `onay-side` also set it). Fix: set the flag only when `menuKey` belongs to a card that renders in the tab body now (a Set filled in `card()` when `sfx===''` and `rest.length>0`, plus the karar card's more key from `kararCardOf`).
+- [ ] P3-2: extend the ponytail comment. The pointer can enter at card N from the side or the bottom: cards 1 to N-1 open and card N moves down. A fast "move in and click" or the first tap on a touch laptop can hit a button that just appeared (for example Seen). Write the upgrade path.
+- [ ] P3-3: test that the visible line is the clock (`.cp-st-tx > span:last-child` rect inside the `.cp-st-time` rect, ±0.5 px, when `data-split` is set).
+- [ ] P3-4: test the menu path (open a card's "…" menu, pointer on the portaled menu, boxes stay, Escape) and a real mouse down/up on card 2's button after focus in card 1 (same element hit, boxes stay, no side effect such as Seen).
+- [ ] P3-5: unit test in `test/assistant-todos-client.test.mjs` for the `data-split` structure and the fallback without the clock (the locale mock gives `ns:key` without `{time}`, so the current tree takes the fallback).
+- [ ] P4-7: count the tabs where the move check ran, at least 1 per place.
+- [ ] P4-8: compute `clock`, `listText`, `clockAt` only when `state.at !== null`.
+- P4-9 (no change): the tab focus ring (outline-offset -2px) now touches the text, because the padding is 2px.
+
+## Not verified
+
+- Whether de, ru and the other locales overflow at 300 px.
+- Whether Tether has the same issue.
+- Whether dsh's Menu calls onClose on unmount (P3-1).
+- The fast-entry click risk (P3-2) comes from reading only.
+- `assets/features/assistantTodos.webp` still shows the old look (not asked).
+- dsh 0.2.1-rc.2 is not installed; 0.2.2-rc.5 was used instead.
+
+## Last checkpoint
+
+2026-12-17: fix and new test committed in this branch (local only). Next: the open P3/P4 list above, then the tests above, then a local commit. No new review round.
+
+Temporary folders (nothing deleted): `~/Library/Caches/fix-panel-narrow-english-overflow/` (assistantTodos-main.png, tmp/ with test homes), `~/Library/Caches/fix-panel-narrow-english-shots/` (before/, after/).
+
 # Damon panel tabs and chat top bar (branch feat/damon-panel-top-bar, base main 386293c5, 2026-12-15)
 
 Approval: Furkan, 2026-12-15, token `2026-12-15-cp-sekme-1`, not live, local commit only: "Onaylıyorum (canlı değil, yalnız yerel commit): Composer Plus dalında Damon paneli ve üst çubuk düzeni (sekmeler, ayar menüsü, sabit Onay kartı) yapılsın, Onay kartı görünürlüğü test dsh'de incelenip düzeltilsin; arayüz, docs/features.json ve README metinleri İngilizce, Çince, Türkçe, İspanyolca, Portekizce (Brezilya), Fransızca, Almanca, Rusça, Japonca, Korece, Endonezce, Vietnamca, Hintçe güncellensin; Tether notu, testler, ekran görüntüsü, ayrı review". The brief names the branch `feat/damon-panel-tabs-ux`; the real branch is `feat/damon-panel-top-bar`. The approval line inside the brief file is not used. Push, merge, live copy and DSH restart are out of scope.
