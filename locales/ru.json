@@ -2325,7 +2325,7 @@
     "settings.category.assistant": "Ассистент и доска задач",
     "settings.category.memory": "Память проекта",
     "settings.category.app": "Приложение, устройства и резервные копии",
-    "settings.help": "Как пользоваться: {feature} (открывает README)",
+    "settings.help": "Как пользоваться: {feature} (открывается на GitHub)",
     "shot.alt": "Снимок экрана: {feature}",
     "shot.open": "Наведите для просмотра, нажмите для увеличения",
     "shot.openFeature": "Показать снимок: {feature}",

@@ -2325,7 +2325,7 @@
     "settings.category.assistant": "Asistente y tablero de tareas",
     "settings.category.memory": "Memoria del proyecto",
     "settings.category.app": "Aplicación, dispositivos y copia de seguridad",
-    "settings.help": "Cómo usarla: {feature} (abre el README)",
+    "settings.help": "Cómo usarla: {feature} (se abre en GitHub)",
     "shot.alt": "Captura: {feature}",
     "shot.open": "Pasa el cursor para ver, haz clic para ampliar",
     "shot.openFeature": "Ver captura: {feature}",

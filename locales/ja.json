@@ -2325,7 +2325,7 @@
     "settings.category.assistant": "アシスタントとタスクボード",
     "settings.category.memory": "プロジェクトメモリー",
     "settings.category.app": "アプリ、デバイス、バックアップ",
-    "settings.help": "使い方: {feature}（README を開きます）",
+    "settings.help": "使い方: {feature}（GitHub で開きます）",
     "shot.alt": "スクリーンショット: {feature}",
     "shot.open": "ホバーでプレビュー、クリックで拡大",
     "shot.openFeature": "スクリーンショットを表示: {feature}",

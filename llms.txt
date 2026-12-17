@@ -106,6 +106,7 @@ Features (each one can be switched off in Settings → Composer Plus):
 ## Docs
 
 - [README](https://github.com/furkancak1r/dsh-composer-plus/blob/main/README.md): install, features, settings, shortcuts, privacy, troubleshooting, limits, FAQ. Translations of the README: `README.<id>.md` for zh, tr, es, pt-BR, fr, de, ru, ja, ko, id, vi, hi (the English README is the reference version)
+- [Feature page](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/en.md): how to use each feature, with its Settings screenshot (the Settings "?" links open it). `docs/features/<id>.md` for the 12 other languages
 - [Releases](https://github.com/furkancak1r/dsh-composer-plus/releases): changelog per version
 - [npm package](https://www.npmjs.com/package/dsh-composer-plus)
 

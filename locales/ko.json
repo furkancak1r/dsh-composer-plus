@@ -2325,7 +2325,7 @@
     "settings.category.assistant": "어시스턴트와 작업 보드",
     "settings.category.memory": "프로젝트 메모리",
     "settings.category.app": "앱, 기기, 백업",
-    "settings.help": "사용 방법: {feature} (README 열기)",
+    "settings.help": "사용 방법: {feature} (GitHub에서 열기)",
     "shot.alt": "스크린샷: {feature}",
     "shot.open": "마우스를 올려 미리 보고 클릭해 확대",
     "shot.openFeature": "스크린샷 보기: {feature}",
