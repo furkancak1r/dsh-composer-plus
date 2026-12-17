@@ -600,8 +600,12 @@ window.__ModuleLoader__.load({
     /** Light running spinners: dsh's StateDot spinner (`<svg data-state="ongoing"><g><circle track/><circle arc/></g></svg>`)
      * animates the arc's stroke-dasharray, which costs a style and layout pass on the main thread at each frame. This keeps the
      * arc still in the shape of dsh's own reduced-motion rule; dsh's rotation of the `<g>` stays, so the icon still turns.
-     * ponytail: found by markup, not by hashed class names; when dsh changes the spinner's markup, the rule stops matching. */
-    const LIGHT_SPINNERS_CSS = 'svg[data-state="ongoing"][viewBox="0 0 24 24"] > g > circle:last-child { animation: none; stroke-dasharray: 18 150; stroke-dashoffset: -3; }';
+     * dsh 0.2.3-alpha.4 and later draw the same spinner with spans: the rotor turns, and two clipped arc spans breathe
+     * (dsh-state-dot-breathe-left/right transform animations). The second rule stops only those two arc animations, so the
+     * arcs rest in dsh's reduced-motion shape while the rotor still turns.
+     * ponytail: found by markup, not by hashed class names; when dsh changes the spinner's markup, the rules stop matching. */
+    const LIGHT_SPINNERS_CSS = 'svg[data-state="ongoing"][viewBox="0 0 24 24"] > g > circle:last-child { animation: none; stroke-dasharray: 18 150; stroke-dashoffset: -3; }'
+      + ' span[data-state="ongoing"] span[data-side] > span[class] { animation: none; }';
     /** Codex dark theme: while dsh shows its dark palette (body[data-ds-dark-theme]), its --dsw-* color tokens get a
      * neutral anthracite and off-white set (no blue). Only colors: no size, space, font or layout property. `:not(#cp-codex)`
      * outranks dsh's macOS rules (html[data-platform] body[...]). The sidebar keeps its macOS vibrancy with a stronger tint.
