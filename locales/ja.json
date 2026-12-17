@@ -1982,7 +1982,7 @@
     "exportChat.project": "プロジェクト：{project}",
     "exportChat.exported": "書き出し日：{date}",
     "feature.projectPin": "プロジェクトのピン留め",
-    "feature.projectPin.description": "サイドバーのプロジェクトを右クリック（または「…」ボタンをクリック）し、「プロジェクトをピン留め」を選びます。ピン留めしたプロジェクトは、ピンのマーク付きで自分のリストまたは親プロジェクトの中の先頭に表示されます。",
+    "feature.projectPin.description": "サイドバーのプロジェクトを右クリック（または「…」ボタンをクリック）し、「プロジェクトをピン留め」を選びます。ピン留めしたプロジェクトはすべて、最後にピン留めしたものから順に、ピンのマーク付きで一覧の先頭に表示されます。グループ内のピン留めしたプロジェクトはグループ内にも残り、先頭の複製にはグループ名が表示されます。",
     "feature.copyProjectPath": "プロジェクトのパスをコピー",
     "feature.copyProjectPath.description": "サイドバーのプロジェクトを右クリックし、「パスをコピー」を選ぶとフォルダーのパスをコピーできます。",
     "feature.projectPicker": "新しいチャットでのプロジェクト検索",
@@ -3095,7 +3095,8 @@
     "assistantNotify.project.on": "Damon へ報告中",
     "assistantNotify.project.off": "Damon へ報告しない",
     "assistantNotify.project.onHint": "このプロジェクトのチャットは Damon へ報告します。クリックするとプロジェクト全体をオフにします。",
-    "assistantNotify.project.offHint": "このプロジェクトのチャットは Damon へ報告しません。クリックするとプロジェクト全体をオンにします。"
+    "assistantNotify.project.offHint": "このプロジェクトのチャットは Damon へ報告しません。クリックするとプロジェクト全体をオンにします。",
+    "projectPin.inGroup": "{name} 内"
   },
   "common": {
     "ok": "OK",

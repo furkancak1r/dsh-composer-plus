@@ -242,15 +242,19 @@ try {
 
       // 4. The subagent ends: the new Damon chat.
       // A moment after the subagent stops, dsh starts a Damon turn with a notice that the subagent ended. A click before
-      // that turn sees an idle Damon, and the turn then makes dsh refuse the archive (500). Wait until the turn starts.
-      // While it runs, the Host answers 409.
+      // that turn sees an idle Damon, and the turn then makes dsh refuse the archive: the Host puts back each step and
+      // answers 409 with the busy text and the state. Wait until the turn starts. While it runs, the busy checks answer 409.
       gate.open = true;
       await until(() => gate.settled, 'the Damon chat gets the notice that the subagent ended', 60000);
       let made;
       for (let i = 0; i < 30 && made === undefined; i++) {
         const answer = await start();
         if (answer.status === 200) made = answer.body;
-        else { assert.deepEqual(answer, { status: 409, body: { error: BUSY } }); await pause(1000); }
+        else {
+          assert.equal(answer.status, 409, JSON.stringify(answer));
+          assert.ok([BUSY, `${BUSY} This chat stays the Damon chat.`].includes(answer.body?.error), JSON.stringify(answer));
+          await pause(1000);
+        }
       }
       assert.ok(made, 'a new Damon chat');
       await dialog.waitFor({ state: 'hidden', timeout: 5000 });
