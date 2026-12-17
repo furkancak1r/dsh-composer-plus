@@ -12,11 +12,15 @@
 //    Both times are the CPU time of this thread (user + system).
 // 2. The speed of a core changes over time, so a unit measured once does not fit a later run. Each run gets its own
 //    calibration, right before and right after it, and the check uses the median of the per-run ratios.
-// 3. V8 optimizes hot code on background threads, and under load these threads get no core: the same code then runs
-//    40 to 60 times slower in a lower tier (the calibration loop: 11 ms optimized, 540 to 620 ms before), from a
-//    moment that changes in each run. With --single-threaded, V8 compiles on this thread, at the same point in each
-//    run, and that time counts too. `npm test` starts these files with the flag. A file started without it runs again
-//    with it (see below).
+// 3. V8 optimizes hot code on background threads. When these threads get no core, the same code runs 40 to 60 times
+//    slower in a lower tier (the calibration loop: 11 ms optimized, 540 to 620 ms before), from a moment that changes
+//    in each run. With FLAGS (below), V8 compiles optimized code on this thread, at the same point in each run, and
+//    that time counts too. On Node 26 on a Mac (load average 7.4 on 10 cores), the slowest row of
+//    test/removal-guard.test.mjs took 126 to 138 units without FLAGS and 15.9 with them, of a budget of 50.
+//    `npm test` starts these files with FLAGS. A file started without them runs again with them (see below).
+// FLAGS leave the work of V8's garbage collector on its own threads. The earlier choice, V8's single-thread mode, also
+// moved that work to this thread: on Node 24 (CI run 50028289007) the row "a(x)" then took 42 to 55 units of its
+// budget of 50. Which part of the moved work made that difference is not measured.
 // ponytail: time off the CPU of this thread does not count: a wait for a core, a disk or a lock, and also the work
 // of a child process or a synchronous wait for one. These guards catch work that grows too fast in this thread, and
 // the guarded code (index.js) starts no child process today. Upgrade path, when a guarded path gets one: also assert
@@ -24,15 +28,18 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 
-if (!process.execArgv.includes('--single-threaded')) {
-  // A file started without the flag (for example `node test/removal-guard.test.mjs`) runs again with it, and this
-  // process only waits for that child. ESM loads and links the whole import graph (also ../index.js) before this
-  // line runs, but no code of the Host runs: the test files import this file before ../index.js. The modules before
-  // this file (test/temp-home.mjs) run in both processes. The 600 s limit of scripts/test.mjs stops only this
-  // process, so `npm test` starts these files with the flag and never comes here.
-  const child = spawnSync(process.execPath, ['--single-threaded', ...process.execArgv, ...process.argv.slice(1)], { stdio: 'inherit' });
+/** The V8 flags of each file that imports this one. test/perf.test.mjs checks that `test:all` gives them. */
+export const FLAGS = ['--no-concurrent-recompilation', '--no-concurrent-osr'];
+if (!FLAGS.every((flag) => process.execArgv.includes(flag))) {
+  // A file started without FLAGS (for example `node test/removal-guard.test.mjs`) runs again one time with them, and
+  // this process only waits for that child: the child gets FLAGS in its execArgv, so it does not come here. ESM loads
+  // and links the whole import graph (also ../index.js) before this line runs, but no code of the Host runs: the test
+  // files import this file before ../index.js. The modules before this file (test/temp-home.mjs) run in both
+  // processes. The 600 s limit of scripts/test.mjs stops only this process, so `npm test` starts these files with
+  // FLAGS and never comes here.
+  const child = spawnSync(process.execPath, [...FLAGS, ...process.execArgv, ...process.argv.slice(1)], { stdio: 'inherit' });
   if (child.error) throw child.error;
-  if (child.signal) console.error(`${process.argv[1]}: the --single-threaded run stopped on ${child.signal}`);
+  if (child.signal) console.error(`${process.argv[1]}: the run with ${FLAGS.join(' ')} stopped on ${child.signal}`);
   process.exit(child.status ?? 1);
 }
 
@@ -42,14 +49,14 @@ export const calibration = () => { let sink = 0; for (let i = 0; i < 13000000; i
 const medianOf = (times) => { const sorted = [...times].sort((a, b) => a - b); const mid = Math.floor(sorted.length / 2);
   return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2; };
 // process.threadCpuUsage needs Node 22.19 or 23.9. Before that, process.cpuUsage also counts the other threads of the
-// process, which only makes a run longer (with --single-threaded, V8 has no background work).
+// process (the garbage collector's helper threads), so a run and a unit can both get longer, and the ratio less exact.
 const usage = process.threadCpuUsage ?? process.cpuUsage;
 const cpuMs = () => { const { user, system } = usage(); return (user + system) / 1000; };
 const cpuOf = (f) => { const started = cpuMs(); const value = f(); return { ms: cpuMs() - started, value }; };
 let warm = false;
-// The calibration loop gets faster in steps while V8 optimizes it (Node 26 with --single-threaded: 518-600 ms at the
-// first two calls, 11-16 ms from the third; Node 22: about 10 ms from the first). A unit measured before the last step
-// would make every budget up to 50 times looser, so call it until the last two calls are each at most twice the
+// The calibration loop gets faster in steps while V8 optimizes it (Node 26 with synchronous compiles: 518-600 ms at
+// the first two calls, 11-16 ms from the third; Node 22: about 10 ms from the first). A unit measured before the last
+// step would make every budget up to 50 times looser, so call it until the last two calls are each at most twice the
 // fastest call: at least 3 calls, at most 20. test/perf.test.mjs checks that the unit is stable after this.
 const warmUp = () => {
   const times = [];
