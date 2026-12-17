@@ -1,3 +1,71 @@
+# Three tests that flake under load (branch fix/flaky-tests-under-load, base main ca2b7ce8, 2026-12-17)
+
+Approval: Furkan, 2026-12-17, token `2026-12-17-cp-sabitleme-1`, typed in the Assistant chat: "Onaylıyorum (canlı değil): Composer Plus'ta sabitlenen projeler hep üstte dalının ekran görüntüsü tamam; dal push edilsin, dal CI'ı okunsun, main'e alınsın, main push edilsin ve main CI okunsun; yük altında kararsız düşen 3 test (rotalar, bilgisayarlar, dal kaldırma koruması) yeni dalda düzeltilsin, testler ve review, yalnız yerel commit". This branch is only the last part: the three tests, local commit only. No push, merge, live copy or DSH restart.
+
+## Objective
+
+Find the cause of each of the three tests that failed under load (`test/routes.test.mjs`, `test/computers.test.mjs`, the perf guard of `test/removal-guard.test.mjs`) and fix the cause, not the symptom.
+
+## Invariants
+
+- No timeout raise, no retry, no skip, no looser assertion. The removal-guard check stays as strict as before for CPU-bound work.
+- No product code change: `index.js`, `client.js`, `tether/`, `docs/features.json` and the README language texts stay the same.
+- Proof with a test input or a test copy, never with a temporary product change.
+
+## Acceptance criteria
+
+- [x] Each test passes 20 runs in a row under one 8-job `npm test` load loop (counts below, old code and new code under the same load).
+- [x] `npm test` passes (see Last checkpoint).
+- [x] One review round per change, all its findings fixed, a test for each P1/P2 fix (Furkan's rule of 2026-12-17: no second round; see Review).
+
+## Causes and fixes
+
+1. Routes (`test/routes.test.mjs`). The old `hostRoutes()` waited a fixed 50 ms after `apply()` (`0e473a9a^:scripts/build-docs.mjs`). The route `/api/composer-plus.assistant` registers only after the async switch read (`index.js:13129` `ready = saved.read()…sw.read().then(apply)`, the route at `index.js:13126`). Fix: already on main in `0e473a9a`, `scripts/build-docs.mjs:84-91` awaits the switch route handler, which awaits `ready` (`index.js:13142`). This branch has no routes change. Proof: a node module hook delayed the `readFile` of `assistant-switch.json` (`src/pdos/store/switch-store.mjs`) by 100 ms: old build-docs 78 routes without the Assistant route, current code 79 routes with it; 0 ms delay: 79 for both. The probe copy is deleted.
+2. Computers (`test/computers.test.mjs`, ticket test). The relay has `ticketTtlMs: 50` (`test/computers.test.mjs:179`), and a ticket is too old when `exp < Date.now()` (`tether/gateway/server.mjs:387`, `:434-437`). Under load the request came more than 50 ms after `ticketUrl()`: 403 and no cookie, then 401 for the `sec-fetch-site: none` request. Fix: the test mocks only `Date` (`t.mock.timers.enable({ apis: ['Date'] })` after `relay.start()`), so sockets and timers stay real and the clock moves only with `tick()`. A new boundary check: a ticket after `tick(50)` still gets 303, after `tick(51)` 403 (replaces `sleep(80)`). Proof: a test copy where `browserGet` sleeps 60 ms first: the old test fails (`actual: 403, expected: 303`), the new test passes all 13 tests.
+3. Removal guard perf block (`test/removal-guard.test.mjs:713-779`, `test/perf.mjs`). Measured causes: (1) wall time counts the wait for a core (wall 1268 ms, CPU 289 ms); (2) the calibration unit was measured once; (3) main cause: the V8 background JIT threads (TurboFan, Maglev) got no core, so code ran in a lower tier 40-60 times slower from a random moment (calibration loop 540-620 ms of thread CPU instead of 11 ms, the same as `--no-turbofan`; `--trace-opt` showed late `kConcurrent` compiles). Fix in `test/perf.mjs`: CPU time of this thread (`process.threadCpuUsage`, fallback `process.cpuUsage`), a calibration before and after each run and the median of the per-run ratios, `--single-threaded` (synchronous compiles: `kSynchronous`), a warmup until the unit is stable, `fn` twice untimed. `package.json` starts `assistant-guards`, `removal-guard` and the new `perf.test.mjs` with `node --single-threaded`. A file started without the flag runs again with it (`spawnSync`), for standalone runs only. New `test/perf.test.mjs`: the flag, 30 units fail a budget of 5, 1 unit passes, a 300 ms wait does not count, a stable unit after the warmup.
+
+## Counts (20 runs, one 8-job `npm test` load loop)
+
+| Test | Old code (ca2b7ce8) | New code |
+|---|---|---|
+| routes | 20/20 (no natural reproduction; the delay probe reproduces it) | 20/20 |
+| computers | 20/20 (no natural reproduction; the 60 ms test copy reproduces it) | 20/20 |
+| removal guard, standalone | 19/20 (run 16: 2078 ms over 50 × 16.3 ms) | 20/20, slowest rows 18.9-23.8 of 50 units |
+| removal guard, paired with the new code | 19/20 (run 4: 2005.9 ms over 50 × 13.2 ms), then 20/20 | 20/20 |
+| removal guard, paired, after the review fixes | 19/20 (run 4 failed) | 20/20, slowest rows 13.8-23.2 of 50 units; `perf.test.mjs` 20/20 |
+| removal guard inside 8/16-job `npm test` rounds | failed in rounds 2/8, 5/12, 9/12 (8 jobs) and 7/10 (16 jobs) | 30 of 30 rounds of 8 jobs: 198/198; after the review fixes 17 of 18 rounds 198/198, round 6 197/198 (the failed step was not printed; the standalone guard runs at the same time were all green) |
+
+An intermediate version (CPU time and paired calibration, no `--single-threaded`) gave only 17/20 (78.7, 63.9, 71.9 units). A/B with `--no-concurrent-recompilation --no-concurrent-osr`: 20/20 against 19/20 for the default. Unloaded: removal-guard slowest row 19.5 units (0.38 of the budget), assistant-guards 2.0 of 12 (0.17).
+
+## Decisions
+
+- Mocked `Date` instead of a longer ticket TTL: a longer TTL only moves the race. MockTimers `Date` exists since Node 20.11/21.2, experimental on 22 (a warning), stable since 23.1.
+- `--single-threaded` in `package.json` instead of only the re-exec: the 600 s SIGKILL of `scripts/test.mjs:34` reaches only the parent; an orphan child keeps the pipes (review round 1, P2). `process.execve` is rejected: experimental, and it skips exit handlers, so the `test/temp-home.mjs` folder leaks. `NODE_OPTIONS` does not accept `--single-threaded`; `v8.setFlagsFromString` at run time was only partly effective.
+- No change in `tether/` and no `tether/FEATURES.md` note: the flake was in the test, the product behavior is the same.
+
+## Risks (not verified)
+
+- Node 24 (CI) JIT tier-up of the calibration loop is not measured. The warmup waits until the unit is stable, and `perf.test.mjs` case 4 fails when it is not.
+- `test/tether-gateway.test.mjs:244-261` has a real-clock `approveTtlMs: 300` window: under load the "Quitter" request could expire before `ac.abort()`. It never failed in the load rounds. Out of scope.
+- Other single failures under load, not analyzed: `complete.test.mjs` (16 jobs, `triggerUncaughtException`, twice), `assistant-bot.test.mjs:24` `until` timeout (16 jobs, once), `backup-host.test.mjs` (8 jobs, once). The 196/197 run on main after the ca2b7ce8 merge stays unexplained.
+
+## Depth questions
+
+1. Expert checks: the guard stays as strict for CPU-bound work (same coefficients, same calibration loop); GC now runs on this thread and counts, which is slightly stricter.
+2. Raw sources: `--trace-opt` output, `process.threadCpuUsage` against wall time, the git history of `scripts/build-docs.mjs`, `tether/gateway/server.mjs` ticket code.
+3. Method: reproduce each cause with a test input (delay hook, 60 ms test copy, CPU load), then 20-run counts of old and new code under the same load.
+4. Outside proof: review-guard subagents (computers round 1: no findings; perf round 1: 2 P2, 2 P3, 2 P4, all fixed). A second perf round started before Furkan's one-round rule; its findings are not fixed, only reported.
+
+## Review
+
+- Computers, round 1: no findings.
+- Perf, round 1: P2 re-exec bypasses the 600 s limit (fixed in `package.json`; test: `perf.test.mjs` case 5 checks that `test:all` starts each file that imports `test/perf.mjs` with `--single-threaded`), P2 unoptimized unit (warmup until stable; test: case 4), P3 `fn` twice, P3 `ponytail:` note, P4 comment on ESM loading, P4 print the child signal. All fixed.
+- Perf, round 2: started before Furkan's one-round rule (2026-12-17). Its findings are not fixed; the report lists them.
+
+## Last checkpoint
+
+2026-12-17: fixes in `package.json`, `test/computers.test.mjs`, `test/perf.mjs`, `test/perf.test.mjs`, `test/removal-guard.test.mjs`. `perf.test` (with and without the flag), `removal-guard`, `assistant-guards` and `meta` pass. `node scripts/test.mjs`: 198/198 (4 jobs). `git diff --check` passes. The temporary copies `test/perf-old.mjs` and `test/removal-guard-old.mjs` are deleted. Local commit only.
+
 # Damon panel tabs and chat top bar (branch feat/damon-panel-top-bar, base main 386293c5, 2026-12-15)
 
 Approval: Furkan, 2026-12-15, token `2026-12-15-cp-sekme-1`, not live, local commit only: "Onaylıyorum (canlı değil, yalnız yerel commit): Composer Plus dalında Damon paneli ve üst çubuk düzeni (sekmeler, ayar menüsü, sabit Onay kartı) yapılsın, Onay kartı görünürlüğü test dsh'de incelenip düzeltilsin; arayüz, docs/features.json ve README metinleri İngilizce, Çince, Türkçe, İspanyolca, Portekizce (Brezilya), Fransızca, Almanca, Rusça, Japonca, Korece, Endonezce, Vietnamca, Hintçe güncellensin; Tether notu, testler, ekran görüntüsü, ayrı review". The brief names the branch `feat/damon-panel-tabs-ux`; the real branch is `feat/damon-panel-top-bar`. The approval line inside the brief file is not used. Push, merge, live copy and DSH restart are out of scope.
