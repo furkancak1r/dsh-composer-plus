@@ -13271,3 +13271,169 @@ The owner made the project `Not Damon` to keep its chats away from Damon. The pe
 - dsh has no project-row slot: the marker portals into `data-row-key="workspace:<id>"`; if dsh changes that markup the marker stops (a documented shortcut, like Project status).
 - A project marker on every row could be noise; the on state is one dot and the off state is the named pill.
 - The Settings row is long; the project list must stay above the fold of that row or be clearly grouped.
+
+# Pinned projects always on top (branch fix/pinned-projects-on-top, base main 085df558, 2026-12-16)
+
+Furkan's request (typed; relayed by the task): "bu olmamış sabitlenenler hep üstte olsun", then "ux odaklı ilerle". The merged `projectPin` (from `feat/sidebar-project-pinning`, merged in 085df558) puts a pinned project only at the top of its own parent. Furkan's screenshot shows `docs` and `web` pinned inside `mono-repo` but below the unpinned `acme-web` and `weather-cli`. He wants every pinned project above every unpinned project and group. Scope from the task: Composer Plus standing approval for local main merges. Not live: no push, no live copy, no DSH restart. Tether code does not change; the difference goes to `tether/FEATURES.md`.
+
+## Objective
+
+In the WorkSpace view and in the Workspace Tree view, every pinned project shows above every unpinned project and group, also when it is nested in a group. Unpin puts the project back in its normal place. The pin state stays after a page reload. The order of the pinned projects stays stable: the newest pin first (the existing rule from the merged code).
+
+## Verified facts (this chat, 2026-12-16)
+
+- Code: `pinStyles` in client.js sets CSS `order` on the pinned project section inside its own parent element (`section.parentElement` gets a flex column). In the Workspace Tree view dsh draws a child project inside its parent's section (`<div role="group">` inside the parent section), so the nested pin stays inside the parent. The WorkSpace view draws every project at the top level, so both views use the same code path.
+- dsh 0.3.0-rc.2 source (`~/ai-maintenance/dsh-composer-plus/dsh/0.3.0-rc.2/node_modules/@deepseek-ai/dsh-client-ui-workspace/src/client/rows/WorkspaceBrowser.tsx`): `SessionTree` renders `HoverCardGroup > AnimatedRows[role=tree]`; a group is `<div style="--dsh-workspace-indent: Npx">` (`.groupSection`) with the project row, an optional `<div role="group">` with the child groups, then its session rows. `childRows` is empty when the group is collapsed (`group.expanded === false`), so a collapsed parent renders no child rows at all.
+- dsh's `ProjectRow` returns `HoverCard(anchor=row div)` for a real workspace (ungrouped: the row alone). `HoverCard` renders `<span class=topo-artifact>` around the anchor and portals the preview card to `<body>`; the CSS anchor positioning (`positionAnchor`) ties the card to the span. The current `pinStyles` finds the section from the row or the row's grandparent, which matches the span wrapper.
+- The "before" run on rc.2 with the same fixture (docs-site, mono-repo with docs, web, api, acme-web, weather-cli): browser test PASS; screenshots in `~/Library/Caches/cp-sabitleme-ustte/shots-before/` (WorkSpace view: web, docs-site pinned at the top; Workspace Tree view: docs-site pinned at the top, docs and web pinned inside mono-repo below acme-web and weather-cli). The old shots in `~/Library/Caches/cp-proje-sabitleme/shots/` are the same pictures.
+
+## Design decision (UX)
+
+- A pinned project at the top level gets a CSS `order` in its own list (both views).
+- A pinned project inside a group (Workspace Tree) stays first in its group and also gets a visual-only top copy in the root list (`[role="tree"]`): a clone of its section, cut to the project row, with the pin mark and the group name as a small label (`projectPin.inGroup`, "in {name}").
+- Reason: Furkan wants every pin at the top ("sabitlenenler hep üstte olsun"). A pin only inside a collapsed group cannot be seen; the top copy can. The project also stays in its group, so the tree does not change. Rejected: move the project out of its group (the tree breaks), move the whole group up (unpinned siblings move too), a separate "Pinned" section (more new UI).
+- The copy has `aria-hidden` and no ids, row keys, `tabindex`, `draggable`, buttons or inputs, so the Tab key, screen readers and drag keep dsh's order. It is made again only when the original row's HTML, the label or the group title changes (no rebuild loop with the body watcher).
+- Click on the copy: a click on the original row (group collapsed: on the group row, which expands the group). Right-click: dsh's `contextMenus.open` with the project's `workspace` target (the API is in every dsh with the project menu: 0.2.2-rc.3 to 0.3.0-rc.2, checked in the installed sources).
+- Group name: the title from dsh's workspaces list (by the id of the parent row), not the row text, because other features write into rows. No title: no label.
+- The copy goes when the project is unpinned or not in the loaded list, in the WorkSpace view (the project is at the top level) and in In one list (no project rows). While its group is collapsed, it stays.
+- Recent projects hides the top copy of a hidden project with its section.
+- Not addressed: dsh's row animation (a copy shows without animation) and the screen-reader order (visual order only, as before).
+
+## Acceptance criteria
+
+1. In the WorkSpace view and the Workspace Tree view, every pinned project shows above every unpinned project and group, also when it is nested in a group.
+2. A nested pinned project shows its group name as a small secondary label. It also stays in its group (decision above).
+3. Unpin puts the project back in its normal place. The pin state stays after a page reload.
+4. The order of the pinned projects is stable (newest pin first, the existing rule).
+5. Before and after headless screenshots on DSH 0.3.0-rc.2 with the same fixture (docs-site, mono-repo with docs and web, acme-web, weather-cli), in both views, in `~/Library/Caches/cp-sabitleme-ustte/shots/`.
+6. `npm test` passes; the browser pinning test passes on rc.2; review rounds until one round has no P1/P2 (the diff is about 650 lines in 32 files), then its P3/P4 are fixed.
+
+## Phases
+
+1. Plan (this section). Commit.
+2. Code: `pinStyles` + clone builder in `ProjectPins` (client.js), new locale key `projectPin.inGroup` ("in {name}" pattern or a label read as "in mono-repo") in en, zh and the 11 locale packs; `docs/features.json` entry texts (how + llms) in 13 languages; README limits and FAQ lines in 13 READMEs (hand-written parts); `projectPin.webp` retaken (SHOT=1, only this feature's image).
+3. Tests: `test/project-pin.test.mjs` (sort and clone rules with the mini DOM), `test/browser-project-pin.mjs` (real dsh: nested pin at the top in both views, group label, unpin back, reload, collapsed group, before/after shots).
+4. Run `npm test` and the browser test on rc.2. Review-guard round; fix findings; rerun tests.
+5. Commit on branch `fix/pinned-projects-on-top`. Stop before the merge and report the after screenshots (Furkan looks first). Merge only after Damon's next message.
+6. `tether/FEATURES.md`: the `projectPin` row already says `no` with the storage reason; extend it with the top behavior difference (Tether keeps dsh's order; the Mac sidebar shows pinned projects at the top).
+
+## Allowed paths
+
+`client.js`, `locales/*.json`, `docs/features.json`, `README*.md` (limits + FAQ hand parts only; the table comes from `npm run build:readme`), `assets/features/projectPin.webp`, `test/project-pin.test.mjs`, `test/browser-project-pin.mjs`, `tether/FEATURES.md`, this plan. No other files. No Tether code.
+
+## Checks
+
+- `node test/project-pin.test.mjs`
+- `npm test`
+- `PLAYWRIGHT=... SHOTS_DIR=$HOME/Library/Caches/cp-sabitleme-ustte/shots node test/browser-project-pin.mjs <rc.2 bin>` and SHOT=1 run for the Settings image only (`git status --short assets/features` lists only `projectPin.webp`).
+- Look at each screenshot and describe it (before in `shots-before/`, after in `shots/`).
+- `node scripts/live-copy-check.mjs` only after the merge (step 6 of the task), not on the branch.
+
+## Not verified
+
+- The real desktop app's sidebar (only the throwaway web dsh on rc.2 is tested), as in the merged feature.
+- Screen-reader order (visual order only, by design).
+- dsh versions other than 0.3.0-rc.2 for this change (the merged feature was tested on rc.2, rc.1, 0.2.3-alpha.4/3/2, 0.2.2-rc.5/rc.3; this change reuses the same selectors).
+
+## Earlier state (2026-12-16, before the seven-branch approval)
+
+- Branch from main 085df558. Code, docs and tests in the commits up to 781cea95; the review round of that time (review-guard-pin) is fixed. The newest checkpoint is at the end of this section.
+
+## Finish the branch (seven-branch approval, 2026-12-16)
+
+Furkan's approval (exact text, typed by Furkan in the Assistant chat on 2026-12-16, relayed by Damon): "Onaylıyorum (canlı değil): Composer Plus'ta 7 yarım dal (Girdi geçmişi bakımı, README, Damon paneli üst çubuk, Tether komut kartı, proje sabitleme, PWD onay koruması, Öneriler penceresi) kendi sohbetlerinde bitirilsin: main dala alınsın, çakışmalar elle çözülsün (plan, client.js, features.json ve README dil metinleri), testler, ayrı review, ekranı değişenlerde main'den önce ekran görüntüsü bana gösterilsin; sonra dal push, CI, main'e alınsın ve push edilsin". Token: 2026-12-16-cp-dallar-1. Not live: no live copy, no release, no npm publish, no DSH restart, no branch or worktree removal, no Tether code.
+
+- Expert extra: the branch still fits the current main (no lost main change in client.js after the merge), no dead code from the merge, and the `projectPin` texts in `docs/features.json`, the 13 READMEs (generated rows, limits, FAQ) and `llms.txt` say the same thing in all 13 languages.
+- Raw sources: `git diff main...HEAD`, the conflict hunks of `git merge main`.
+- Tools: git, the edit tool, `npm test`, the headless browser test `test/browser-project-pin.mjs`, review-guard (separate subagent, agent preset damon-reviewer).
+- Outside proof: `npm test`, the branch CI jobs, the separate review rounds, before (main) and after screenshots in `~/Library/Caches/fix-pinned-projects-on-top-shots`.
+- Main at the start of this chat: 6c8fa3d0 (the task named 28076a58 at 14:15; 28076a58 is an ancestor of 6c8fa3d0). `git merge-tree` shows one conflict: `client.js`.
+
+### Merge of main 6c8fa3d0 (2e964152)
+- One conflict: the generated `LANGUAGE_PACKS` line of `client.js` (between the `BEGIN/END GENERATED LANGUAGES` markers). Both sides changed `locales/*.json` (main: `computers.notOpened`, `computers.notOpenedHint`; branch: `projectPin.inGroup`), and git merged those JSON files with no conflict. The block was written again with the repo's own command `npm run build:locales`; `node scripts/build-locales.mjs --check` passes, and the block has the keys of both sides.
+- No other conflict: the plan, `docs/features.json`, the READMEs and `llms.txt` merged by themselves; `npm run build:readme -- --check` passes (15 files).
+- Proof that no change was lost: the changed lines of `client.js` in `git diff main HEAD` (without the generated block) are the same as in `git diff 085df558 781cea95` (201 lines, same md5).
+
+### Checks after the merge
+- `npm test`: 196/196 pass.
+- `test/browser-project-pin.mjs` on dsh 0.3.0-rc.2 (headless, `TMPDIR` in `~/Library/Caches/fix-pinned-projects-on-top/tmp`): PASS on the branch (with step 5b, the copy click and the collapsed group) and PASS on main (main's own test, run in MAIN).
+- Screenshots (kept): `~/Library/Caches/fix-pinned-projects-on-top-shots/before-main/` (main) and `after-branch/` (this branch), each `0.3.0-rc.2-workspace-view.png` and `0.3.0-rc.2-workspace-tree-view.png`. WorkSpace view: the same picture (same sha256 f27371e0...), because in that view every project is at the top level. Workspace Tree view: before, docs and web (pinned) stand inside mono-repo below acme-web and weather-cli; after, docs and web stand at the top with the label "in mono-repo", then docs-site (pinned), then the rest, and docs and web also stay first inside mono-repo.
+- Review: the preset `damon-reviewer` is not a choice of the subagent tool here (the tool takes provider and model only). Auto review refused a read of the profile folder to find it. Each round is a separate subagent that loads the `review-guard` skill.
+
+### Review round 1 (separate subagent, review-guard, on `git diff main...HEAD` after 2e964152): P0 0, P1 1, P2 4, P3 6, P4 3
+
+All fixed (uncommitted work, then committed with this checkpoint):
+- P1 rebuild loop: each apply removed and added the copy, so the body watcher ran apply again at each frame. Fix: `pinCopies` keeps `{copy, group, sig}` (`sig` = original row `outerHTML` + label + group title); a copy is made again only when `sig` changes or it left the root list. Unit test: the same copy node after redraws; browser test: the same node after 500 ms.
+- P2 stale copy after a switch to the WorkSpace view: a copy goes when its project is at the top level, or when its list has no project row. Tests: unit (move the section to the top level and back), browser (View options → WorkSpace → no copies; Workspace Tree → copies back).
+- P2 cloned buttons (hover showed them, a click on them toggled the project): the copy removes `button`, `input`, `select`, `textarea` and `[role=button]`.
+- P2 group label read the row text of other features: the label is the title from the workspaces list by the parent id (`pinGroupName` and `parentIdOf` are gone).
+- P2 the Settings text of 11 locales was old: `feature.projectPin.description` rewritten in tr, es, pt-BR, fr, de, ru, ja, ko, id, vi, hi like en; `npm run build:locales`.
+- P3: the copy shows the pin mark (the mark span stays, only the host attribute goes); right-click on the copy opens dsh's project menu (`contextMenus.open`); no `tabindex` in the copy; Recent projects hides the copy (`[data-composer-plus-pinned-copy="<id>"]` in its rule, unit test in `test/recent-projects.test.mjs`); unit and browser tests for all of these; `pinGroupName` and `parentIdOf` removed.
+- P4: one `pinKnown` helper for the menu and the overlay (`scopeOf` gives the scope; the scope effect clears it); `new Set` for the pins; one prune loop; plan sections without draft notes; `tether/FEATURES.md` sentence said "keeps dsh's order" twice.
+- The copy also drops dsh's `anchor-name` inline style, so an open hover card or menu of the original row never anchors to the copy.
+- `assets/features/projectPin.webp`: no new picture. It shows the WorkSpace view, and that view is the same (before and after shots have the same sha256 f27371e0…).
+
+### Checks after the round 1 fixes
+- `node test/project-pin.test.mjs`, `node test/recent-projects.test.mjs`: pass. `node scripts/build-locales.mjs --check`: exit 0. `npm run build:readme -- --check`: 15 files pass. `git diff --check`: clean.
+- `npm test`: 196/196.
+- `test/browser-project-pin.mjs` on dsh 0.3.0-rc.2 (headless): PASS, with the new checks (label text "in mono-repo", no button or Tab stop, pin mark in the copy, same node after 500 ms, right-click on the copy shows Unpin project, WorkSpace view without copies, Workspace Tree with copies again).
+- After shots taken again in `~/Library/Caches/fix-pinned-projects-on-top-shots/after-branch/`. Workspace Tree view: docs and web at the top with "in mono-repo" and the pin mark, then docs-site, acme-web, weather-cli, mono-repo (docs, web pinned first inside, then api). WorkSpace view: the same picture as main.
+
+### Merge of main c02cbb3e (a8cff505)
+- Round 1 fixes: commit 35f35387. Local main moved from 6c8fa3d0 to c02cbb3e (Tether command card, input history maintenance). `git merge main` had no conflict.
+- After the merge: `node scripts/build-locales.mjs --check` exit 0, `npm run build:readme -- --check` 15 files pass, `npm test` 196/196, `test/browser-project-pin.mjs` on 0.3.0-rc.2 PASS. The after shots did not change (Workspace Tree sha256 59393a72…, WorkSpace f27371e0… = main).
+
+### Review round 2 (separate subagent pin-reviewer-2, review-guard, on `git diff main...HEAD` at a8cff505): P0 0, P1 0, P2 1, P3 1, P4 4
+All eight round 1 fixes are confirmed. Open findings (not fixed yet):
+- P2 collapsed group after a reload: dsh stores the group expansion in `dsh.workspace.view.v5` and draws no child rows of a collapsed group. After a reload, a dsh restart or a view switch with the group collapsed, `syncPinCopies` has no original row, so the nested pin gets no top copy and does not show at the top. Step 6 of the browser test expands mono-repo first, so it does not see this. Planned fix: when a pinned id is in the loaded list, the view is Workspace Tree (`groupByOf()`), the original row is absent and its parent project row is rendered with `aria-expanded="false"`, build the copy from the parent's row as a template (title from `titles`, indent 0, pin mark span, group label). The parent comes from the workspaces list paths (check first whether client.js already has a parent helper for the tree view, near `staleRows`). Tests: unit test that starts with the group collapsed; browser step: collapse mono-repo, reload, expect the copy at the top and a click that expands the group. Other choice: write the limit in the 13 README limits and here.
+- P3 `collapsed` rule in the prune loop: every missing original row counts as a collapsed group. dsh's archived-only filter removes groups without members, so a copy can stay for a project that dsh does not show, and its click then collapses the parent. With a collapsed grandparent the click does nothing. Fix: keep the copy only when the nearest rendered ancestor project row has `aria-expanded="false"`; click the group row only then. One test for each case.
+- P4 `label.replace('{name}', group)`: a title with `$&` breaks the label. Fix: `label.replace('{name}', () => group)`.
+- P4 Assistant apart (`assistantApartCss`) can hide the original section of a pinned nested project, but its top copy stays. Fix: add the copy selector to that rule, or skip a copy whose original section has no client rects.
+- P4 README limit "(clicking the copy opens the project in its group)": the click toggles the row, so on an open project it closes it. Fix the sentence in the 13 READMEs ("acts like a click on the project row").
+- P4 this checkpoint was stale (said the c02cbb3e merge was still open): fixed here.
+
+### Earlier checkpoint (before the second approval)
+- The first chat stopped at the tool-call limit after the plan commit 262ba060 (round 2 findings open).
+
+## Continue the branch (second approval, 2026-12-16, token 2026-12-16-cp-sohbet-2)
+
+Furkan's approval (exact text, typed by Furkan in the Assistant chat on 2026-12-16): "Onaylıyorum (canlı değil): Composer Plus'ta sabitlenen proje hep üstte dalı (README cümlesi dahil) ve onay kuralı dalı yeni sohbetlerde sürsün: güncel main elle alınsın (plan, client.js, features.json ve README dil metinleri), review bulguları düzeltilsin, testler, ekran görüntüsü ve review; main'de kırmızı 5 tarayıcı testi yeni dalda düzeltilsin; Auto review onay kuralı dalı da düzeltilsin; hepsi yalnız yerel commit". This chat does only the pin branch. Only local commits: no push, no main merge, no live copy, no release, no DSH restart, no branch or worktree removal.
+
+### Merges of main
+- Main ea486c9b → merge 0458cc11. Main ca2b7ce8 (the Damon panel branch) → merge 2281ebd7.
+- Each time the only conflict was the generated `LANGUAGE_PACKS` line of `client.js`; it was written again with `npm run build:locales` (`--check` exit 0; every pack has both sides' keys, for example `projectPin.inGroup` and `computers.notOpened`).
+- Proof that no branch change was lost: the changed `client.js` lines without the `LANGUAGE_PACKS` line have the same md5 before and after each merge (fac639e26f5387b0c44cd0f2f19b373b, 213 lines: `git diff ea486c9b 0458cc11` and `git diff main` after 2281ebd7). `npm run build:readme -- --check` passes (15 files).
+
+### Round 2 fixes
+- P2 collapsed group after a reload: `syncPinCopies(copies, label, now)` reads dsh's workspaces list. A pinned project in the loaded list without a row: in Workspace Tree (`dsh.workspace.view.v5`.groupBy) it walks `parentProjects(now.items)` up to the nearest project row on the page. Only when that row has `aria-expanded="false"` it builds the copy from that group's section (`pinCopyOf(..., stand)`): the `[class*="_title"]` element gets the project title, row children without a class (parts of other features) go, and the pin mark is a clone of a hidden template mark (`data-composer-plus-pin-template`) that the overlay draws while a pin exists. `group` = that row's id, so a copy click expands the group. `sig` holds the group row HTML, the label, the parent name, the title and the template mark.
+- P3 keep rule: the old `collapsed` rule is gone. A copy without a row exists only under the rule above. Archived-only filter (`archivedFilter: 'only'`): a project without an archived chat id gets no copy (ponytail: a blank or subagent archived chat still counts).
+- P4: the label uses `label.replace('{name}', () => group)`; `assistantApartCss` also hides `[data-composer-plus-pinned-copy="<id>"]` of the hidden Assistant project; the README limits sentence in the 13 READMEs now says that a click on the copy acts like a click on the project row and expands a collapsed group. `docs/features.json` makes no claim about the copy click (checked: its only "click" is the right-click), so it did not change.
+- Tests: `test/project-pin.test.mjs` (collapsed group with the template mark, title, label, no part of other features, same node without change, click to the group row, `$&`, collapsed grandparent with the direct parent name, archived-only without and with an archived chat, expanded group without the row, WorkSpace view, expand again); `test/assistant-bot-client.test.mjs` (the copy selector); `test/browser-project-pin.mjs` step 5b: close mono-repo, reload, expect both top copies with "in mono-repo", the pin mark and the project title, picture `collapsed-after-reload`, then the copy click expands the group.
+
+### Checks after the round 2 fixes (uncommitted work, then this checkpoint commit)
+- `node test/project-pin.test.mjs`, `node test/assistant-bot-client.test.mjs`, `node test/recent-projects.test.mjs`: pass. `npm run build:readme -- --check`: pass. `git diff --check`: clean.
+- `npm test`: first run 196/197 (`test/removal-guard.test.mjs` "every part passes", while the browser test ran beside it), then 197/197 twice; `node test/removal-guard.test.mjs` alone 5/5 pass. This branch does not change that code.
+- `test/browser-project-pin.mjs` (headless): PASS on 0.3.0-rc.2, 0.3.0-rc.1, 0.2.3-alpha.4, 0.2.3-alpha.3, 0.2.3-alpha.2, 0.2.2-rc.5, 0.2.2-rc.3. 0.2.3-alpha.1: the throwaway dsh does not start (`cordis-plugin-loader` 1.1.0 in that install has no `EntryValidationError` export), before any plugin code runs.
+- Pictures in `~/Library/Caches/fix-pinned-projects-on-top-shots/after-branch/` (`<version>-workspace-view.png`, `-workspace-tree-view.png`, `-collapsed-after-reload.png`). 0.3.0-rc.2 collapsed after reload: docs and web at the top with "in mono-repo" and the pin mark, then docs-site (pinned), acme-web, weather-cli, mono-repo (closed). Before (main): `before-main/` from the first chat.
+
+### Review round 3 (separate subagent pin-review-3, review-guard, on `git diff main` with the round 2 fixes): P0 0, P1 0, P2 0, P3 2, P4 1 (clean round)
+No P1/P2, so by the review rule there is no round 4: the P3/P4 are fixed and the tests run again.
+- P3 the copy of a project in a collapsed group kept the group row's own state: dsh's `_folderActive` class (blue folder when the group holds the open chat) and `_menuOpen` (background while the group's menu is open). Fix: `pinCopyOf` removes the class names that end in `_folderActive` or `_menuOpen` from the copied row (only in the collapsed-group path). Unit test: the copy loses both, the group row keeps both.
+- P3 a rename (or an archive in the archived-only view) of a project in a collapsed group from another window changes dsh's workspaces list but no sidebar node, so the copy kept the old title. Fix: `apply` also subscribes to `scopeOf().workspaces.list` (again when the scope changes, because the scope can come after the mount) and the unmount unsubscribes. Unit test: a list change reaches the copy title; unmount leaves no list watcher.
+- P4 archived-only view: the collapsed path named the direct parent, but dsh draws the project in the nearest drawn ancestor when it skips the parent. Fix: the label walks up past parents that the archived-only view does not draw (up to the collapsed group row). Unit test: c3 in c2 in c, c2 not drawn → "in c".
+- Checked by the reviewer, no defect: no DOM change on an apply that changes nothing, nothing left after unmount or switch off (also the template span), README sentence matches the code, `projectPin.webp` needs no new picture (WorkSpace view, no copies). Not verified by the reviewer: whether dsh writes `dsh.workspace.view.v5` in the same tick as a view switch (the next mutation or list change runs apply again).
+
+### Checks after the round 3 fixes
+- `node test/project-pin.test.mjs`, `node test/assistant-bot-client.test.mjs`, `node test/recent-projects.test.mjs`: pass. `npm run build:readme -- --check`: pass. `git diff --check`: clean. `npm test`: 197/197.
+- `test/browser-project-pin.mjs` (headless, 2026-12-17 08:10-08:28, not in parallel with `npm test`, exit 0): PASS on 0.3.0-rc.2, 0.3.0-rc.1, 0.2.3-alpha.4, 0.2.3-alpha.3, 0.2.3-alpha.2, 0.2.2-rc.5, 0.2.2-rc.3. New pictures in `~/Library/Caches/fix-pinned-projects-on-top-shots/after-branch/` (all 21 written by this run). 0.3.0-rc.2 collapsed after reload: docs and web at the top with "in mono-repo" and the pin mark (grey folder icon), then docs-site (pinned), acme-web (open chat), weather-cli, mono-repo (closed). `git status --short assets/features`: empty.
+
+### Not verified
+- The real desktop app's sidebar (only the throwaway web dsh).
+- Whether the single red `removal-guard` run was its timing check under load (it printed only "every part passes").
+- dsh 0.2.3-alpha.1 (the install does not start), 0.2.0 and 0.2.1 (no project menu, so no pin).
+
+### Last checkpoint
+- Branch HEAD: the round 3 commit after 790bd916 (merges 0458cc11 and 2281ebd7, round 2 fixes 790bd916). Review rounds: 1 (P1 1, P2 4, P3 6, P4 3), 2 (P2 1, P3 1, P4 4), 3 (P3 2, P4 1, clean). All findings fixed. Local commits only.
+- Furkan's approval (typed in the Assistant chat, 2026-12-17, token 2026-12-17-cp-sabitleme-1, not live): the screenshots are good; push the branch, read the branch CI, merge into main, push main and read the main CI. No new review round: round 3 had no P1/P2 and its P3/P4 are fixed in 562de3b0.
+- Merge step: this plan commit is the last commit on the branch. Then push the branch and wait for its CI; only when every job passes, `git merge --no-ff fix/pinned-projects-on-top` in the MAIN folder (main ca2b7ce8 = origin/main at this commit), `npm test` there, push main and read the main CI. The branch and the worktree stay (removal needs a separate approval). Live copy and DSH restart are not part of this step.
+- Last passing commands: `npm test` 197/197 and `node test/browser-project-pin.mjs` with the seven bins above (approval token 2026-12-17-cp-readme-3 for this run).

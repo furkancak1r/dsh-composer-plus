@@ -1982,7 +1982,7 @@
     "exportChat.project": "Projet : {project}",
     "exportChat.exported": "Exporté le {date}",
     "feature.projectPin": "Épingler des projets",
-    "feature.projectPin.description": "Cliquez avec le bouton droit sur un projet dans la barre latérale (ou utilisez son bouton …) et choisissez « Épingler le projet ». Un projet épinglé s’affiche en premier dans sa propre liste ou dans son projet parent, avec une épingle.",
+    "feature.projectPin.description": "Cliquez avec le bouton droit sur un projet dans la barre latérale (ou utilisez son bouton …) et choisissez « Épingler le projet ». Chaque projet épinglé s’affiche en haut de la liste, le dernier épinglé en premier, avec une épingle ; un projet épinglé dans un groupe reste aussi dans son groupe, et sa copie en haut porte le nom du groupe.",
     "feature.copyProjectPath": "Copier le chemin du projet",
     "feature.copyProjectPath.description": "Cliquez avec le bouton droit sur un projet dans la barre latérale et choisissez « Copier le chemin » pour copier le chemin de son dossier.",
     "feature.projectPicker": "Recherche de projet dans une nouvelle discussion",
@@ -3095,7 +3095,8 @@
     "assistantNotify.project.on": "Signale à Damon",
     "assistantNotify.project.off": "Ne signale pas à Damon",
     "assistantNotify.project.onHint": "Les discussions de ce projet signalent à Damon. Cliquez pour désactiver tout le projet.",
-    "assistantNotify.project.offHint": "Les discussions de ce projet ne signalent pas à Damon. Cliquez pour activer tout le projet."
+    "assistantNotify.project.offHint": "Les discussions de ce projet ne signalent pas à Damon. Cliquez pour activer tout le projet.",
+    "projectPin.inGroup": "dans {name}"
   },
   "common": {
     "ok": "OK",
