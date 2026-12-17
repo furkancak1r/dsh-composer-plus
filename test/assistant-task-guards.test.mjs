@@ -298,16 +298,23 @@ await check('item 7: no script outside the repository in a delegated turn', asyn
     assert.deepEqual(await bash(command), { kind: 'deny', reason: want }, command);
   }
   assert.deepEqual(await bash('node probe.mjs', web, cache), { kind: 'deny', reason: want }, 'a relative script in a cache workdir');
+  assert.deepEqual(await bash('node probe.mjs\r\n', web, cache), { kind: 'deny', reason: want }, 'review (P2): a CRLF line in a cache workdir');
   // Review 1 (P3, rule 13): the script where the shell takes it, source and ., $TMPDIR, the value of a wrapper option.
   for (const command of ['source /tmp/x.sh', '. /tmp/x.sh', 'node $TMPDIR/x.mjs', 'node ${TMPDIR}/x.mjs', 'sudo -u bob node /tmp/x.mjs', 'env -u X node /tmp/x.mjs',
     "bash -c -x 'node /tmp/p.mjs'", "bash -c -- 'node /tmp/p.mjs'", "bash -o pipefail -c 'node /tmp/p.mjs'", 'bash -o pipefail /tmp/p.sh', 'python3 -W ignore /tmp/p.py', 'node -r dotenv/config /tmp/p.mjs',
-    'deno run --allow-read /tmp/d.ts', 'bun run /tmp/b.ts', 'timeout 60 node /tmp/p.mjs', 'timeout -s KILL 5s node ~/Library/Caches/cp-probe/p.mjs', 'timeout -k 1m 2.5m python3 /tmp/p.py']) {
+    'deno run --allow-read /tmp/d.ts', 'bun run /tmp/b.ts', 'timeout 60 node /tmp/p.mjs', 'timeout -s KILL 5s node ~/Library/Caches/cp-probe/p.mjs', 'timeout -k 1m 2.5m python3 /tmp/p.py',
+    // 2026-12-17: bash reads "ls\r#" as one word (no comment), so it runs the script.
+    'ls\r# ; node /tmp/p.mjs', 'cd src\r\nnode /tmp/p.mjs\r\n',
+    // Review (P2): a CRLF line gives the script word a \r ("p.py\r", a file that the same text writes).
+    "cd /tmp; printf 'print(1)' > p.py\r\npython3 p.py\r\n"]) {
     assert.deepEqual(await bash(command), { kind: 'deny', reason: want }, command);
   }
   for (const command of ["pwsh -c '& /tmp/p.ps1'", "pwsh -co 'node /tmp/p.mjs'", "pwsh --command 'node /tmp/p.mjs'", "pwsh /c 'node /tmp/p.mjs'", "pwsh -cwa 'node /tmp/p.mjs'"]) {
     assert.deepEqual(await bash(command), { kind: 'deny', reason: want }, command);
   }
   assert.deepEqual(await pre({ name: 'pwsh', agent: web, arguments: { command: 'node /tmp/p.mjs' } }), { kind: 'deny', reason: want }, 'the pwsh tool');
+  // 2026-12-17: pwsh reads \r as a newline (it ends a # comment) and NBSP as white space.
+  for (const command of ['ls # x\rnode /tmp/p.mjs', 'node\u00a0/tmp/p.mjs']) assert.deepEqual(await pre({ name: 'pwsh', agent: web, arguments: { command } }), { kind: 'deny', reason: want }, `the pwsh tool: ${JSON.stringify(command)}`);
   for (const command of ['node test.mjs', 'node e2e/services.js check', 'npm test', 'node scripts/test.mjs', `node ${join(repo, 'test', 'x.test.mjs')}`,
     'cat ~/Library/Caches/cp-probe/probe-sub.mjs', 'ls ~/Library/Caches/cp-probe', 'node -e "console.log(1)"', 'git log --grep node /tmp/x', 'rm /tmp/x.log',
     'node test/x.test.mjs > /tmp/out.log', 'git -C /tmp/r status', 'timeout 60 npm test', 'timeout 60 node scripts/test.mjs']) {

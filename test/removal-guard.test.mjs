@@ -719,6 +719,42 @@ await check('removalKinds: pwsh variable reads and the command of ssh (2026-12-1
   assert.equal(wrong.length, 0, `${wrong.length} wrong rows: ${wrong.join(' | ')}`);
 });
 
+// A carriage return (2026-12-17): the text as the shell reads it. bash reads \r, \v, \f and NBSP as word characters (blank
+// = space or tab), so `ls\r#` is one word and its `#` starts no comment; pwsh reads \r as a newline (it ends a # comment)
+// and NBSP as white space; a backtick before \r\n goes on with the line. env -S splits its value on space, \t, \n, \v, \f
+// and \r (coreutils build_argv).
+const CR = [['ls\r# ; git branch -D fix/x', own, 'branch'], ['ls \r#; git worktree remove fix-x', own, 'worktree'], ['echo {\r# ; git branch -D x', own, 'branch'],
+  ['ls # x\rgit branch -D fix/x', own, 'branch', true], ['git\u00a0branch -D x', own, 'branch', true], ['git branch\u2028-D x', own, 'branch', true],
+  ['git branch `\r\n-D x', own, 'branch', true], ['git status `\r\ngit branch -D x', own, 'none', true], ['git status\r\ngit branch -D x\r\n', own, 'branch', true],
+  ["env -S 'git\vbranch\v-D\vx'", own, 'branch'], ["env -S 'git\fbranch\f-D\fx'", own, 'branch'], ["env -S 'git\rbranch\r-D\rx'", own, 'branch'],
+  ["env -S 'git\nbranch\n-D\nx'", own, 'branch'],
+  // Review (P1): a path or an option is read as written, white space too. rm, mv and find get "' >'", "' --help'",
+  // "' -t'" and "' -name'" as operands (checked with bash 5.3 and BSD rm, mv and find), and ' /../../fix-x' is a path
+  // below a folder named ' '. bash makes `>\r` a redirect to a file named "\r" and still runs rm -rf a <own>.
+  ...[`rm -rf a ' >' ${own}`, `rm -rf a ' 2>' ${own}`, `rm -rf a '\t>' ${own}`, `rm -rf a "\u00a0>" ${own}`, `rm -rf a '\r>' ${own}`, `rm -rf a '\ufeff>' ${own}`,
+    `rm -rf ' --help' ${own}`, `mv ' -t' ${own} /tmp/x`, `mkdir ' ' && rm -rf ' /../../${basename(own)}'`, `find ' -name' x ${own} -delete`,
+    `rm -rf a >\r ${own}`, `rm -rf a 2>\r ${own}`].map((c) => [c, own, 'worktree']),
+  [`rm -rf a ' >' ${own}`, own, 'worktree', true],
+  ['git branch -D fix/x\r\n', own, 'branch'], ['git branch\r\n-D x', own, 'none'], ['git branch -D\r x', own, 'branch'], ['git push\r origin :x', own, 'branch'],
+  // CRLF lines of normal commands pass: bash gives the last word of each line a \r ("status\r"); git runs no other
+  // subcommand for it unless help.autocorrect is on, and then the closest one (status), so the word counts without the \r.
+  ...['ls -la\tsrc\r\necho ok\r\n', 'git status\r\n', 'git branch\r\n', 'git worktree list\r\n', 'git log --oneline -3\r\ngit status\r\n', 'cd src\r\nls\r\n',
+    'rm -rf build\r\n', 'npm test\r\n'].map((c) => [c, own, 'none']),
+  ['git status\r\n', own, 'none', true], ['ls\u00a0-la', own, 'none', true],
+  // Merge review (P2, main 4e2d32e8): pwsh trims each switch word (CommandLineParameterParser GetSwitchKey), so
+  // "-Command\r -" reads the standard input and "-Command\r '…'" runs its text; a value is not trimmed ("-Command -\r" is
+  // no standard input). bash refuses "-c\r" (invalid option), so the sh rows stay as they are.
+  ...["echo 'git branch -D x' | pwsh -Command\r -", "echo 'git branch -D x' | pwsh -c\r -", "echo 'git branch -D x' | ssh promes-219 pwsh -Command\r -",
+    "echo 'git branch -D x' | powershell -File\r -", 'pwsh -ec\r ZwBpAHQAIABiAHIAYQBuAGMAaAA='].map((c) => [c, own, 'odd']),
+  ["pwsh -Command\r 'git branch -D x'", own, 'branch'], ["pwsh -c\r 'git worktree remove fix-x'", own, 'worktree'],
+  // In the pwsh tool the outer pwsh reads \r as a newline: "pwsh -Command" gets no text, and the next line is a string.
+  ["pwsh -Command\r 'git branch -D x'", own, 'none', true]];
+await check('removalKinds: a carriage return and pwsh white space (2026-12-17)', async () => {
+  const wrong = [];
+  for (const [c, cwd, want, pwsh = false] of CR) { const got = kindsOf(c, cwd, pwsh); if (got !== want) wrong.push(`${JSON.stringify(c)}${pwsh ? ' (pwsh)' : ''}: ${got}, want ${want}`); }
+  assert.equal(wrong.length, 0, `${wrong.length} wrong rows: ${wrong.join(' | ')}`);
+});
+
 await check('removalKinds: every command kind is found, normal commands pass', async () => {
   assert.equal(typeof host.removalKinds, 'function', 'index.js exports removalKinds');
   // Every list row is checked: a red run names each wrong row.

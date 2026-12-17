@@ -1,3 +1,102 @@
+# Shell reader: carriage return and pwsh whitespace (branch fix/shell-reader-carriage-return, base main e14fe76a, 2026-12-17)
+
+Approval: Furkan, Assistant chat, 2026-12-17, token `2026-12-17-cr-acik-1`, exact text: "Onaylıyorum (canlı değil): Composer Plus ortak kabuk okuyucusundaki satır başı karakteri açığı yeni dalda düzeltilsin, testler ve tek review, yalnız yerel commit". Scope: the fix in this branch, tests, one review round, local commits only. Out of scope: push, main merge, live copy, release, DSH restart, git fetch, `docs/features.json`, README texts, Tether, `feat/approval-guard-rules` (read-only reference b28a9ca6).
+
+## Objective
+
+The shared shell reader `shellCommands` (index.js) and its port in `opencode/src/guards.mjs` must read a command text as the shell reads it. Today they read `\r` as a blank for sh, bash and pwsh. So `cat x\r# ; npm publish` is read as the command `cat x` and a comment, but bash runs `npm publish` (bash reads `x\r#` as one word, so `#` does not start a comment).
+
+## Callers (verified)
+
+- `blockedHit` → `installBlockedCommands` (Blocked commands).
+- `removalKinds` (branch and worktree removal guard).
+- `scratchScript` → the delegated-turn guard (`DELEGATED_SCRIPT`).
+- `assistantReadObservation` refuses `/[;&<>`$\n\r]/` before it calls the reader: not affected.
+- `opencode/src/guards.mjs` `shellCommands` → `evaluateGuards` → Blocked commands of the OpenCode plugin.
+- Protected files and Tether do not use the reader.
+
+## Decision
+
+- Read the text as each shell reads it (AGENTS.md rule 13). No blanket refusal of these characters: Blocked commands has no "cannot read" path, and a refusal would refuse CRLF text without a reason. The removal guard keeps its own fail-closed path.
+- sh and bash (GNU bash manual, Definitions: blank = space or tab; metacharacters = blank, newline, `| & ; ( ) < >`): `\r`, `\v`, `\f`, NBSP and other characters stay in the word. Remove `\r` from the blank test and from the `{`/`}` group end list.
+- pwsh (PowerShell CharTraits.cs, tokenizer.cs):
+  - `\r` is a newline like `\n`: it ends a command and a `#` line comment.
+  - A backtick before `\r` or `\r\n` is a line continuation.
+  - Whitespace: space, `\t`, `\v`, `\f`, NBSP, U+0085 and the Unicode separators (`\p{Z}`). U+FEFF stays in the word.
+- `env -S` in the removal guard: coreutils `build_argv` splits on space, `\t`, `\n`, `\v`, `\f`, `\r`. Replace `[\v\f\r]` with a space in that value, so `env -S 'git\rbranch\r-D\rx'` stays caught after the reader change and the `\v`/`\f` forms get caught.
+- Same reader changes in `opencode/src/guards.mjs`.
+- The reader stays linear in the text length (the `#` comment skip is one loop to the next line end).
+- CRLF text (found by the new rows): bash gives the last word of each CRLF line a `\r` (`publish\r`, `status\r`).
+  - `blockedHit` (both copies): a word with white space at its ends counts as written and trimmed, so `npm publish\r\n` still matches `npm publish`. A rule only matches more often.
+  - `removalKinds` (after the review, P1): paths and operands stay as written. Only names are read without white space at the end (`nameOf`, `trimEnd`): `unreadName`, the git subcommand, the git option words after it (`rest`) and the worktree verb. Else `git status\r\n` was odd (the subcommand `status\r` cannot be read); git's `help.autocorrect` runs the closest subcommand for such a word. The first commit trimmed every word, and the review showed that this hid removals (see Review).
+  - `scratchScript` (after the review, P2): the extension test ignores white space at the end of the script word (`p.py\r`).
+  - `PWD_TEXT`: not changed (the first commit changed it; the review showed that the change had no effect, so it was put back).
+
+## Checks
+
+- Red before the fix (each file run on the base code): `test/blocked-commands.test.mjs` ("cat x\r# ; npm publish" has only `cat x`), `test/removal-guard.test.mjs` (9 wrong rows: the CR comment rows, pwsh comment and NBSP/U+2028, env -S with `\v`, `\f`, `\n`), `test/assistant-task-guards.test.mjs` (load hook with `git show HEAD:index.js`, no file written: "ls\r# ; node /tmp/p.mjs" allowed), `test/opencode-pdos.test.mjs` (`allow !== deny` for "ls\r# ; rm x").
+- Green after the fix: the four files; `node --check` on both files; `git diff --check`.
+- No new false refusal: CRLF lines of normal commands (`git status\r\n`, `git branch\r\n`, `git worktree list\r\n`, `rm -rf build\r\n`, `cd src\r\nls\r\n`, `npm test\r\n`) give `none`; `ls -la\tsrc\nnpm install\r\n` matches no rule.
+- `npm test`: 197/197 passed (83 s, 4 jobs).
+- Browser (headless, dsh 0.2.1-rc.2, Mergen playwright, TMPDIR in the cache folder): `test/browser-harness-ideas.mjs` PASS (step 4b: Blocked commands denies npm publish), `test/browser-worktree-chats.mjs` PASS (branch removal in a real dsh).
+
+## Review (one round, damon-reviewer subagent, on 791d924c)
+
+- P1 `removalKinds` trimmed every word, so a quoted word became an operator, an option or another path: `rm -rf a ' >' <own>`, `rm -rf ' --help' <own>`, `mv ' -t' <own> /tmp/x`, `find ' -name' x <own> -delete`, `mkdir ' ' && rm -rf ' /../../fix-x'` gave none (the reviewer checked bash 5.3 and BSD rm, mv and find). Fix: no word trim, only names (`nameOf`). Test: 13 rows in `test/removal-guard.test.mjs` (also `>\r` and `2>\r`, which were none on main too, and pwsh), red on 791d924c, green now.
+- P2 `scratchScript`: `cd /tmp; printf 'print(1)' > p.py\r\npython3 p.py\r\n` and `node probe.mjs\r\n` in a cache folder were allowed (the word `p.py\r` has no extension). Fix: `script.trimEnd()` in the extension test. Test: two deny rows in `test/assistant-task-guards.test.mjs` item 7, red on 791d924c (`undefined`), denied now.
+- P3: the `PWD_TEXT` change had no test that only it changes, and some new rows pass on main too (control rows). Fix: the `PWD_TEXT` change and its four rows were removed; the control rows stay as no-regression rows.
+- P4: none.
+- After the fixes: the four test files pass, `node --check index.js`, `git diff --check`, `npm test` 197/197 (71 s).
+
+## Not verified
+
+- bash with `\v`, `\f`, NBSP: from the bash manual, and the reviewer's probe (bash 5.3.20, bash 3.2, zsh, dash: these characters stay in the word). A direct probe of this chat was refused by the removal guard and was not tried again.
+- The browser tests ran on 791d924c, not again after the review fixes (the fixes change only `removalKinds` names and `scratchScript`; `npm test` covers both).
+- GNU rm, mv and find (only BSD ones were probed by the reviewer); GNU env -S (macOS env -S splits on `\v`, `\f`, `\r`, `\n`: checked by the reviewer).
+- zsh blank rules for `zsh -c`: assumed the same as bash.
+- cmd.exe whitespace for `cmd /c` (read as pwsh text).
+- pwsh smart quotes and dashes (U+2018–201E, U+2013–2015): not in this change.
+- No local pwsh.
+
+## Finish phase (main merge, push, CI)
+
+Approval (Furkan, exact text, typed in the Assistant chat on 2026-12-17, onay-jetonu `2026-12-17-cr-1`, not live): "Onaylıyorum (canlı değil): Composer Plus satır başı işi yeni sohbette sürsün, eski sohbet arşivlensin; fix/shell-reader-carriage-return dalına git merge main alınsın, çakışmalar (IMPLEMENTATION_PLAN.md, index.js) elle çözülsün; plan son kontrol noktasıyla commit edilsin; tek review, testler, dal push ve CI, main'e merge ve push, main CI okunsun; fix/red-browser-tests dalı silinsin; geçici klasör silinsin: /Users/furkancakir/Library/Caches/fix-red-browser-tests". This chat's scope: the merge of main, the plan commit, one review round, the tests, the branch push and CI, the merge into main, the main push and main CI. Another agent removes the fix/red-browser-tests branch and the folder. Out of scope: the live copy, Tether code, the real pwsh behavior (smart quotes, long dashes).
+
+- Start: HEAD d8e0ed11, local main 4e2d32e8, clean tree. origin/main is 1c259275 (one commit after 4e2d32e8: PDOS routes and `test/pdos-routes.test.mjs`, no file of this branch).
+- Merge commit 9f96c43d (`git merge main`, main 4e2d32e8). Conflicts only in `IMPLEMENTATION_PLAN.md` and `index.js`, resolved by hand with the edit tool.
+- `IMPLEMENTATION_PLAN.md`: this section first, then main's plan unchanged (checked with `cmp` against the two parents).
+- `index.js`, two hunks in `shellCommands`:
+  - The command end: main's pwsh call operator line (`&` sets `call`) stays, and the line end test keeps the branch form (`\n` or `\r`; `\r` reaches it only in pwsh).
+  - The `{`/`}` group end: the branch's end test (`blank()`, and `\r` only in pwsh; sh keeps `{\r` in the word) and main's `groupStart()` test (in sh a `{` after a program word is an argument), both. The `#` comment: the branch's loop (pwsh: `\r` ends the comment).
+- Expert check (raw diff of both parents against e14fe76a; the review below refuted the first reading): main's other `index.js` changes (expanded words `seen.exp`, the call operator, the pwsh `$_` reads, `groupStart`, the ssh commands, `iex -Command`, `cmd` without `/c`) read their words from `shellCommands`. The ssh command and `-o ProxyCommand` texts go again to `shellCommands` as sh and as pwsh, so the sh reading keeps `x\r#` as one word and reads the command after it. `groupStart()` can only make fewer `{` open a group; `{\r` in sh stays a word as before. One place reopened a gap: main's pwsh `-Command -` / `-File -` stdin check compared the switch word exactly (review P2 below).
+- Tether: no change. The fix adds no `FEATURES` id and no route, so `tether/FEATURES.md` gets no row.
+
+### Review (one round, merge-reviewer subagent, on 9f96c43d and 20c52307)
+
+- P2: `removalKinds` (main's F9 stdin check) compared the pwsh switch word exactly. Since the branch keeps `\r` in sh words, `echo 'git branch -D x' | pwsh -Command\r -` (also `-c\r -` and `ssh h pwsh -Command\r -`) gave `none` after the merge and `odd` on main. pwsh trims each switch word (PowerShell master, `CommandLineParameterParser.cs` `GetSwitchKey`: `args[argIndex].Trim()`) and compares the value exactly (`ParseCommand`, `ParseFile`: `args[i] == "-"`), so pwsh reads the commands from its standard input. The reviewer named two more places with the same cause (out of its scope, fixed here because the cause is the same): `rereads` did not read the text of `pwsh -Command\r "…"` (Blocked commands missed `npm publish`), and the EncodedCommand test missed `-ec\r`.
+  - Fix: `psTrim` (index.js and `opencode/src/guards.mjs`): trims a pwsh switch word as .NET `String.Trim` does (`\t` to `\r`, U+0085, Unicode separators), linear. Used for the switch words of `rereads` (both copies) and of the pwsh stdin and EncodedCommand checks in `removalKinds`. The value `-` stays an exact compare (`-Command -\r` reads no standard input). The sh `-c` checks keep the raw word (bash 5.3 refuses `-c\r`: "invalid option", exit 2, checked here).
+  - Tests: `test/removal-guard.test.mjs` (CR rows: five `odd` rows, two sh rows that read the pwsh text, one pwsh tool row), `test/blocked-commands.test.mjs` (three `pwsh -Command\r "npm publish"` forms), `test/opencode-pdos.test.mjs` (two bash rows). The three files are red with the old code (20c52307, a detached copy with the new test files: 4 wrong removal rows, the blocked and the opencode assertion) and green now.
+- No P0, P1, P3 or P4 findings.
+- Checks after the fix: the four guard test files pass, `node --check index.js`, `git diff --check`. `npm test`: 197/197 in four runs on the final code (one earlier run, before a variable rename only, gave 196/197 with `test/removal-guard.test.mjs` red; three later runs of that file alone passed, so the failing check is not known).
+
+### Not verified (finish phase)
+
+- A direct `node -e` probe of the merged reader with `\r` rows: the removal guard of this chat refused the bash call (its text has a branch removal), and it was not tried again. The proof is the test rows and CI.
+- pwsh behavior comes from reading its source (`GetSwitchKey`, `ParseCommand`), not from a run (no local pwsh).
+- Windows cmd and OpenSSH handling of `/c\r`.
+- Which check of `test/removal-guard.test.mjs` failed in the one red `npm test` run (the output was read with a filter that did not show it). The memory notes a known load-timing flake of that file (branch fix/flaky-tests-under-load).
+- `npm run test:all` (direct): the removal guard of this chat refused both calls (with a home folder set by variables), and it was not tried again. `npm test` runs the same `test:all` steps with an empty home for each step.
+
+### Open items (outside this approval)
+
+- A detached worktree `~/Library/Caches/shell-reader-cr-merge/red-check` (made for the red proof) stays: the removal guard refused `git worktree remove`. Its removal needs Furkan's approval in the Assistant chat.
+
+## Last checkpoint
+
+2026-12-17: merge commit 9f96c43d (main 4e2d32e8), plan commit 20c52307, then the review fix commit and this plan commit. Last passing command: `npm test` (197/197). Open steps: the branch push and branch CI, the merge into main, `npm test` on main, the main push, main CI. After the merge into main, no commit on the branch.
+
+---
+
 # Five red browser tests on main (branch fix/red-browser-tests, base main ea486c9b, 2026-12-16)
 
 Approval (Furkan, exact text, typed in the Assistant chat on 2026-12-16, onay-jetonu 2026-12-16-cp-sohbet-2, not live):

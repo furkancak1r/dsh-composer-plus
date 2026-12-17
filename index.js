@@ -5525,6 +5525,20 @@ const GROUP_MARK = `${SUBST}\u0005`;
 const GROUP_KEYWORDS = /^(?:!|if|elif|elseif|while|until|for|foreach|select|switch|coproc|function|then|do|else|catch|trap|param|time)$/i;
 const PWD_TEXT = /\$(?:\{PWD\}|PWD(?!\w)|\(\s*pwd(?:\s+-[LP])?\s*\))/y;
 const HOME_PS = /\$(?:\{(?:env:)?home\}|(?:env:)?home(?![\w:]))/iy; // pwsh: $HOME, $env:HOME, ${HOME}, ${env:HOME}
+// White space as each shell reads it (2026-12-17). sh: only space and tab are blanks (GNU bash manual, Definitions), so
+// \r, \v, \f and NBSP stay in the word. pwsh (PowerShell CharTraits): space, \t, \v, \f, NBSP, U+0085 and each Unicode
+// separator (Zs, Zl, Zp) are white space; \r and \n are newlines; U+FEFF is neither.
+const PS_SPACE = /[\u0085\p{Z}]/u;
+// pwsh trims each switch word of its own command line (CommandLineParameterParser GetSwitchKey: String.Trim, .NET white
+// space: \t to \r, U+0085 and Unicode separators), so "-Command\r" (bash gives the last word of a CRLF line a \r) is
+// -Command. A value is not trimmed: "-\r" after -Command is no standard input. Linear (no regex backtracking).
+const psTrim = (w) => {
+  const white = (c) => (c >= '\t' && c <= '\r') || PS_SPACE.test(c);
+  let a = 0; let b = w.length;
+  while (a < b && white(w[a])) a += 1;
+  while (b > a && white(w[b - 1])) b -= 1;
+  return a === 0 && b === w.length ? w : w.slice(a, b);
+};
 const SHELL_NAMES = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish', 'su', 'pwsh', 'powershell']);
 const EVAL_NAMES = new Set(['eval', 'iex', 'invoke-expression']);
 /** `[{rule, mode: 'block'|'ask'}]` with single spaces; of two rules with the same words (any case) the first stays. Strict (a
@@ -5595,8 +5609,8 @@ function rereads(words) {
       if (w.startsWith('<<<')) { take(w === '<<<' ? words[k + 1] : word.slice(3), false, k, k + 2); k += 1; continue; }
       if (c) { take(word, false, k, k + 1); continue; }
     } else if (shell === 'ps') {
-      const key = w.replace(/^(--?|\/)/, '');
-      if (key !== w && key !== '' && 'command'.startsWith(key)) { take(words.slice(k + 1).join(' '), true, k + 1, words.length); break; }
+      const sw = psTrim(w); const key = sw.replace(/^(--?|\/)/, ''); // pwsh trims a switch word (psTrim)
+      if (key !== sw && key !== '' && 'command'.startsWith(key)) { take(words.slice(k + 1).join(' '), true, k + 1, words.length); break; }
       if (key === 'cwa' || key === 'commandwithargs') { take(words[k + 1], true, k + 1, k + 2); k += 1; continue; }
     }
     const name = commandName(word);
@@ -5637,6 +5651,7 @@ export function shellCommands(text, pwsh = false, depth = 0, hereText = false, s
   // A text that is not read; review 16: it can hold any removal (git clean -ffdx has no removal word), so `over` denies.
   if (depth > BLOCK_DEPTH) { if (seen !== undefined) { seen.odd = true; seen.text = true; seen.over = true; } return commands; }
   const esc = pwsh ? '`' : '\\';
+  const blank = (c) => c === ' ' || c === '\t' || (pwsh && (c === '\v' || c === '\f' || (c >= '\u0085' && PS_SPACE.test(c))));
   let words = []; let word = ''; let has = false; let lit = false; // lit: the word has a quote or an escape
   let quote = hereText ? 'h' : null; // null, "'", '"' or 'h' (the text of a here-document: only substitutions are commands)
   let close = null; let parens = 0; let top = hereText; // `top`: this level is text, not commands
@@ -5785,7 +5800,12 @@ export function shellCommands(text, pwsh = false, depth = 0, hereText = false, s
       word += quote === '"' ? tilde(c) : c;
       continue;
     }
-    if (c === esc && i + 1 < text.length) { i += 1; if (text[i] !== '\n') { keepTilde(); word += tilde(text[i]); has = true; lit = true; } continue; }
+    if (c === esc && i + 1 < text.length) {
+      i += 1;
+      if (pwsh && text[i] === '\r') { if (text[i + 1] === '\n') i += 1; continue; } // a line goes on (pwsh: also \r and \r\n)
+      if (text[i] !== '\n') { keepTilde(); word += tilde(text[i]); has = true; lit = true; }
+      continue;
+    }
     // Review 14 (sh): $'…' (ANSI-C) and $"…" (locale) are quotes: $'rm' is rm. A $'…' with a backslash escape
     // (\x72) cannot be read: its text gets SUBST.
     if (!pwsh && c === '$' && (text[i + 1] === "'" || text[i + 1] === '"')) {
@@ -5799,17 +5819,17 @@ export function shellCommands(text, pwsh = false, depth = 0, hereText = false, s
     if (pwdAt(i) > 0) { i += pwdAt(i) - 1; word += PWD_MARK; has = true; continue; }
     if (c === '$' && text[i + 1] === '(') { open(')', text[i + 2] === '(' ? 'arith' : false); i += 1; continue; }
     if (c === '`' && !pwsh) { if (close === '`') shut(); else open('`'); continue; }
-    if (c === ' ' || c === '\t' || c === '\r') { endWord(); continue; }
+    if (blank(c)) { endWord(); continue; }
     // A redirect operator is one word: >& and <& (2>&1, >&file), bash >| (no pipe).
     if (redir === i - 1 && (c === '&' || (c === '|' && !pwsh && text[i - 1] === '>'))) { word += c; continue; }
-    if (c === '\n' || c === ';' || c === '&' || c === '|') {
+    if (c === '\n' || (pwsh && c === '\r') || c === ';' || c === '&' || c === '|') {
       // Review 17 (with `seen`): an unquoted "|" or "|&" is a pipe (`seen.pipe`); "||" is no pipe.
       if (c === '|' && seen !== undefined) { if (text[i + 1] === '|') i += 1; else seen.pipe = true; }
       endCommand();
       // 2026-12-17 (pwsh, with `seen`): a single "&" is the call operator (& $x runs the value of $x); a trailing "&" (a
       // job) marks a next command too (fail closed).
       if (c === '&' && pwsh && seen !== undefined && text[i + 1] !== '&' && text[i - 1] !== '&') call = true;
-      if (c === '\n') { if (pending.length > 0) i = hereBodies(i + 1) - 1; lineShell = false; }
+      if (c === '\n' || c === '\r') { if (pending.length > 0) i = hereBodies(i + 1) - 1; lineShell = false; }
       continue;
     }
     // 2026-12-17 (pwsh, with `seen`): "()" right after a $ word is a method call without arguments ($_.Trim()): it stays
@@ -5825,8 +5845,10 @@ export function shellCommands(text, pwsh = false, depth = 0, hereText = false, s
       : pwsh && words.length > 0 && !GROUP_KEYWORDS.test(words[words.length - 1]))) { open(')', true); continue; }
     if (c === '(') { endCommand(); parens += 1; continue; }
     if (c === ')') { if (parens > 0) { parens -= 1; endCommand(); } else if (close === ')') shut(); else endCommand(); continue; }
-    if (!has && (c === '{' || c === '}') && (i + 1 === text.length || ' \t\r\n;&|)'.includes(text[i + 1])) && (c === '}' || groupStart())) { endCommand(); continue; }
-    if (!has && c === '#') { const n = text.indexOf('\n', i); i = (n === -1 ? text.length : n) - 1; continue; }
+    if (!has && (c === '{' || c === '}') && (i + 1 === text.length || '\n;&|)'.includes(text[i + 1]) || blank(text[i + 1]) || (pwsh && text[i + 1] === '\r'))
+      && (c === '}' || groupStart())) { endCommand(); continue; }
+    // A comment to the end of its line (pwsh: \r ends a line too). One loop: many comments stay linear.
+    if (!has && c === '#') { let n = i; while (n < text.length && text[n] !== '\n' && !(pwsh && text[n] === '\r')) n += 1; i = n - 1; continue; }
     // An unquoted > or < ends the word before it (rm>/dev/null is rm and >/dev/null), unless that word is a file
     // descriptor (2>x, bash {fd}>x, pwsh *>x) or the operator goes on (>>, <>).
     if ((c === '>' || c === '<') && has && redir !== i - 1 && !(pwsh ? /^(?:\d+|\*)$/ : /^(?:\d+|\{\w+\})$/).test(word)) endWord();
@@ -5854,16 +5876,20 @@ export function shellCommands(text, pwsh = false, depth = 0, hereText = false, s
  * words between them allowed. A block rule wins over an ask rule; else the first rule in the list. */
 export function blockedHit(rules, command, pwsh = false) {
   if (!Array.isArray(rules) || rules.length === 0 || typeof command !== 'string') return undefined;
-  const commands = shellCommands(command, pwsh).map((words) => ({ words, lower: words.map((w) => w.toLowerCase()), names: words.map(commandName) }));
+  // A word with white space at its ends counts as that word and as the word without it (2026-12-17): bash gives the last
+  // word of a CRLF line a \r ("publish\r"), and a program can trim it. A rule only matches more often.
+  const both = (list) => list.map((w) => { const t = w.trim(); return t === w ? [w] : [w, t]; });
+  const commands = shellCommands(command, pwsh).map((words) => ({ words, lower: both(words.map((w) => w.toLowerCase())), names: both(words).map((f) => f.map(commandName)) }));
+  const fits = (p, forms) => forms.some((w) => wildMatch(p, w));
   let ask;
   for (const r of rules) {
     const want = r.rule.toLowerCase().split(' ');
     const first = commandName(want[0]);
     for (const { words, lower, names } of commands) {
-      const start = names.findIndex((n) => wildMatch(first, n));
+      const start = names.findIndex((n) => fits(first, n));
       if (start === -1) continue;
       let x = 1;
-      for (let k = start + 1; k < lower.length && x < want.length; k++) if (wildMatch(want[x], lower[k])) x += 1;
+      for (let k = start + 1; k < lower.length && x < want.length; k++) if (fits(want[x], lower[k])) x += 1;
       if (x < want.length) continue;
       const hit = { rule: r.rule, mode: r.mode, command: words.join(' ') };
       if (r.mode === 'block') return hit;
@@ -6179,11 +6205,12 @@ const argTexts = (words) => {
     if (env && k < envEnd) {
       const l = /^--(s[a-z-]*)(?:=(.*))?$/s.exec(w);
       const s = /^-[0iv]*S(.*)$/s.exec(w) ?? (l !== null && 'split-string'.startsWith(l[1]) ? [w, l[2]] : null);
-      // \_ is a blank or the separator of new arguments (man env). env runs the split value with the later words as
-      // its arguments (env -S rm -rf x, env -Srm -rf x). Only the first -S gets them (linear).
+      // \_ is a blank or the separator of new arguments (man env), and env splits the value on space, \t, \n, \v, \f and
+      // \r (coreutils env.c, build_argv). env runs the split value with the later words as its arguments (env -S rm -rf
+      // x, env -Srm -rf x). Only the first -S gets them (linear).
       if (s !== null) {
         const attached = s[1] !== undefined && s[1] !== '';
-        out.push([attached ? s[1] : next, ...(splitArgs ? words.slice(k + (attached ? 1 : 2)) : [])].join(' ').replace(/\\_/g, ' '));
+        out.push([attached ? s[1] : next, ...(splitArgs ? words.slice(k + (attached ? 1 : 2)) : [])].join(' ').replace(/\\_|[\n\v\f\r]/g, ' '));
         splitArgs = false;
       }
     }
@@ -6454,7 +6481,11 @@ const FLAGS = /^-[A-Za-z0-9]+$/; // a short option group: -d, -fd, -Dr, -4d (git
 const unread = (w) => w === '' || w.includes('$') || w.includes(SUBST);
 // A command or subcommand word that the shell can change before the program reads it: also a glob or a brace (br{a,}nch)
 // and a pwsh splat (git @a) or argument array (Start-Process git -ArgumentList 'branch','-D','x').
-const unreadName = (w) => unread(w) || /[*?[{\s,]|^@/.test(w);
+// White space at the end is read (2026-12-17): bash gives the last word of a CRLF line a \r ("status\r"), and git's
+// help.autocorrect runs the closest subcommand for it, so the git subcommand and the worktree verb are compared without
+// it (nameOf). Only names: a path or an option stays as written (rm -rf ' >' x removes x).
+const nameOf = (w) => w.trimEnd();
+const unreadName = (w) => { const t = nameOf(w); return unread(t) || /[*?[{\s,]|^@/.test(t); };
 // A path part that is `name` (.git or .worktrees, any case as in macOS folders), or a glob or brace part that can match it:
 // a "[" at its start or after "{" or ",", or a "." there with no other first letter after it (.w* is no .git); with
 // dotglob, any glob part (else * and ? match no dot name). {a,b} and find's {} are no dot names.
@@ -6904,9 +6935,11 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
     const sh = names.findIndex((n) => SHELL_NAMES.has(n));
     if (sh >= 0) { // a shell without a script reads its standard input (a pipe); pwsh -EncodedCommand is base64
       const rest = words.slice(sh + 1);
-      if ((names[sh] === 'pwsh' || names[sh] === 'powershell') && rest.some((w) => /^[-/]{1,2}e(?:c|n\w*)?$/i.test(w))) sure = true; // its git subcommand cannot be read
+      // pwsh trims a switch word but not its value (psTrim): "-Command\r -" reads the standard input, "-Command -\r" does not.
+      const psName = names[sh] === 'pwsh' || names[sh] === 'powershell'; const keys = psName ? rest.map(psTrim) : rest;
+      if (psName && keys.some((w) => /^[-/]{1,2}e(?:c|n\w*)?$/i.test(w))) sure = true; // its git subcommand cannot be read
       // 2026-12-17 (review round 1, F9): pwsh -Command - and -File - (any prefix) read the script from the standard input.
-      else if (((names[sh] === 'pwsh' || names[sh] === 'powershell') && rest.some((w, k) => rest[k + 1] === '-' && /^(?:--?|\/)[cf]/i.test(w) && ['command', 'file'].some((p) => p.startsWith(w.replace(/^(?:--?|\/)/, '').toLowerCase()))))
+      else if ((psName && keys.some((w, k) => rest[k + 1] === '-' && /^(?:--?|\/)[cf]/i.test(w) && ['command', 'file'].some((p) => p.startsWith(w.replace(/^(?:--?|\/)/, '').toLowerCase()))))
         || (!rest.some((w) => /^[-+][A-Za-z]*c/.test(w) || /^-c/i.test(w)) && (rest.every((w) => w.startsWith('-')) || rest.includes('<') || rest.some((w) => /^-[A-Za-z]*s[A-Za-z]*$/.test(w))))) { seen.odd = true; seen.text = true; }
       // Review 16: xargs before the shell gives it its text or its arguments (xargs -I{} sh -c {}, xargs sh -c). The simple
       // rule: a -c text with white space and no removal program name is read as commands (xargs -I{} sh -c 'wc -l {}').
@@ -6991,7 +7024,8 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
         if (j >= words.length) { if (xargs >= 0 && xargs < i) sure = true; continue; }
         if (unreadName(words[j])) { sure = true; continue; }
       }
-      const sub = dashed ? names[i].slice(4) : words[j].toLowerCase(); const rest = words.slice(j + 1);
+      // The git option words without white space at the end too (fail closed: git branch -D\r x counts as -D).
+      const sub = dashed ? names[i].slice(4) : nameOf(words[j]).toLowerCase(); const rest = words.slice(j + 1).map(nameOf);
       if (!dashed) gitSubs.add(j);
       // xargs adds its input to the end: options, a refspec or a worktree verb that the text does not show.
       if (xargs >= 0 && xargs < i && /^(?:branch|push|send-pack|http-push|update-ref|worktree|clean)$/.test(sub)) { sure = true; continue; }
@@ -7035,7 +7069,7 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
       else if (sub === 'update-ref') removes = rest.some((w) => (FLAGS.test(w) && w.includes('d')) || /^--(?:de|s)/.test(w) || /^(?:0{40}|0{64})$/.test(w));
       else if (sub === 'worktree') {
         kind = 'worktree';
-        const verb = rest.find((w) => !w.startsWith('-')) ?? 'list';
+        const verb = nameOf(rest.find((w) => !w.startsWith('-')) ?? 'list');
         if (unreadName(verb)) sure = true;
         removes = /^(?:remove|prune|move)$/i.test(verb);
       } else if (sub === 'clean') {
@@ -15523,7 +15557,8 @@ export function scratchScript(command, base, folder, pwsh = false) {
       if (j < words.length && inline?.test(words[j])) continue; // inline code, no script file
       script = (name === 'deno' || name === 'bun') && words[j] === 'run' ? words.slice(j + 1).find((w) => !w.startsWith('-')) : words[j];
       // A file: a word with a / or an extension (review 2: `bun install`, `deno test`, an option value are no script).
-      if (script !== undefined && !script.includes('/') && !/\.[A-Za-z0-9]+$/.test(script)) continue;
+      // A CRLF line gives the last word a \r ("p.py\r", a file that the text can write): the extension test ignores it.
+      if (script !== undefined && !script.includes('/') && !/\.[A-Za-z0-9]+$/.test(script.trimEnd())) continue;
     } else if (words[k].includes('/')) script = words[k];
     if (script === undefined || script === '') continue;
     const full = resolve(at, homeWord(script)); const real = realOr(full);
