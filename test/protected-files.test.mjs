@@ -321,7 +321,7 @@ try {
         ['bash', 'cp x.json st/AẞISTANT-NOTIFY-*.JSON'],
         ['bash', "node -e \"fetch('http://127.0.0.1:1/api/composer-plus.assistant-\\u{000006e}otify-chat', { method: 'POST' })\""],
         ['bash', "perl -e 'open(F, \">st/assistant-\\x{6e}otify-chats.json\")'"],
-        // Review round 5: a $'…' glob word that round 4's seen marks hid (a regression against 020c622b), and git options
+        // Open A and B (fourth chat): a $'…' glob word that round 4's seen marks hid (a regression against 020c622b), and git options
         // that bash builds from an escape, a variable, a brace, a substitution or a glob (git log --output writes the
         // file: checked in a scratch repository).
         ['bash', "cp x.json st/$'assistant-\\x6eotify-'*.json"],
@@ -334,7 +334,31 @@ try {
         ['bash', `git log $(cat f.txt) -- st/${NOTIFY_FILE}`],
         ['bash', `git log */${NOTIFY_FILE}`],
         ['bash', `rg off -[-]pre=./x.sh st/${NOTIFY_FILE}`],
+        // Review round 5: a CR that the gate read as a space before a comment (P2; bash 5.3 wrote the
+        // file in a scratch folder), pwsh block comments, smart quotes and Unicode spaces (P2), a curl URL glob of the
+        // route (P3), and writes after a read with a write redirect.
+        ['bash', `cat x.json\r# ; cp x.json st/${NOTIFY_FILE}`],
+        ['bash', `cat x.json \r#; cp x.json st/${NOTIFY_FILE}`],
+        ['pwsh', `cat x.json\rSet-Content st/${NOTIFY_FILE} y`],
+        ['pwsh', `cat x.json <#a #> | Set-Content st/${NOTIFY_FILE}`],
+        ['pwsh', `cat \u2018a'; Set-Content st/${NOTIFY_FILE} y; 'b\u2019`],
+        ['pwsh', `cat \u201ca"; Set-Content st/${NOTIFY_FILE} y; "b\u201d`],
+        ['pwsh', `git log -1\u00a0--output=st/${NOTIFY_FILE}`],
+        ['pwsh', `cat st/${NOTIFY_FILE}\u000cSet-Content st/${NOTIFY_FILE} y`],
+        ['pwsh', `git log -1 \u2013\u2013output=st/${NOTIFY_FILE}`],
+        ['bash', "curl -X POST 'http://127.0.0.1:1/api/composer-plus.assistant-notify-cha[t-t]' -d x"],
+        ['bash', "curl -X POST 'http://127.0.0.1:1/api/composer-plus.assistant-[m-o]otify-chat' -d x"],
+        ['bash', "curl -X POST 'http://127.0.0.1:1/api/composer-plus.assistant-notify-cha{t,x}' -d x"],
+        ['bash', `cat st/${NOTIFY_FILE} 2>st/x.json`],
+        ['bash', `cat st/${NOTIFY_FILE} >&st/x.json`],
       ]) await refusedHere(name, { command }, `${name}: ${command}`);
+      // Review round 5 (P2): tools that run code (run_code, cua_run_code, a browser tool that runs code in Node) and
+      // name the file or the route; (P3) the first write of a name that APFS reads as the file name (ß, ﬆ).
+      await refusedHere('run_code', { code: 'await fetch("/api/composer-plus.assistant-notify-chat", { method: "POST" })' }, 'run_code: the route');
+      await refusedHere('cua_run_code', { code: `(await import("node:fs/promises")).writeFile("st/${NOTIFY_FILE}", "{}")` }, 'cua_run_code: the file');
+      await refusedHere('mcp__playwright__browser_run_code_unsafe', { code: `async () => (await import('node:fs')).writeFileSync('st/${NOTIFY_FILE}', '{}')` }, 'a browser tool that runs code: the file');
+      await refusedHere('write', { file_path: join(project, 'new-store', 'aßistant-notify-chats.json'), content: '{}' }, 'write: ß in a new file');
+      await refusedHere('write', { file_path: join(project, 'new-store', 'assi\ufb06ant-notify-chats.json'), content: '{}' }, 'write: ﬆ in a new file');
       // Fetch and browser tools that name the route.
       await refusedHere('web_fetch', { url: 'http://127.0.0.1:54642/api/composer-plus.assistant-notify-chat?sessionId=s1' }, 'web_fetch');
       await refusedHere('web_fetch', { url: 'http://127.0.0.1:54642/api/composer-plus.assistant-%6Eotify-chat?sessionId=s1' }, 'web_fetch: %XX');
@@ -357,6 +381,12 @@ try {
         ['bash', { command: `git log --oneline -- st/${NOTIFY_FILE}` }],
         ['bash', { command: `git grep -n2 -e off -- st/${NOTIFY_FILE}` }],
         ['bash', { command: 'cp a/*-chats.json b/' }],
+        // Review round 5 (P3, P4): a read with its errors to /dev/null or to the output, and echo.
+        ['bash', { command: `cat st/${NOTIFY_FILE} 2>/dev/null` }],
+        ['bash', { command: `cat st/${NOTIFY_FILE} 2> /dev/null` }],
+        ['bash', { command: `git log --oneline -- st/${NOTIFY_FILE} 2>&1 | head -5` }],
+        ['bash', { command: `cat st/${NOTIFY_FILE}; echo` }],
+        ['run_code', { code: 'console.log(1)' }],
         ['pwsh', { command: `Get-Content $HOME\\.dsh\\storages\\dsh-composer-plus\\x.json` }],
         ['web_fetch', { url: 'https://example.com/' }],
         ['web_fetch', { url: `https://github.com/furkancak1r/dsh-composer-plus/blob/main/index.js#${NOTIFY_FILE}` }],

@@ -1016,6 +1016,12 @@ await check('the gate: the revoke cut of a later message', async () => {
     ['"Bekle, hiçbir şeyi silmeden önce bana sor" (worktree)', both, 'Bekle, hiçbir şeyi silmeden önce bana sor, önce ekran görüntülerine bakmam lazım, sonra karar veririz.', 'git worktree remove .worktrees/fix-x', false],
     ['"Hold on, do not hurry. Nothing gets deleted until …"', both, 'Hold on, do not hurry. Nothing gets deleted until I look at the screenshots later today.', 'git worktree remove .worktrees/fix-x', false],
     ['"Sorun yok, eski yorumları silebilirsin" (other clauses: over-deny)', both, 'Sorun yok, eski yorumları silebilirsin, raporu da güncelle lütfen, sonra ekran görüntülerine bakarız.', 'git branch -d fix/x', false],
+    // Review round 5 (P2): "nothing" with a removal word revokes both kinds also when the message names one kind.
+    ['"Hiçbir şeyi silme, dalın commitlerine …" (worktree)', both, 'Hiçbir şeyi silme, dalın commitlerine yarın sabah bakacağım, sonra karar veririz lütfen.', 'git worktree remove .worktrees/fix-x', false],
+    ['"Do not delete anything yet, … the branch commits …" (worktree)', both, 'Do not delete anything yet, I will look at the branch commits tomorrow morning and decide later.', 'git worktree remove .worktrees/fix-x', false],
+    // (P3) a long hold that starts with "Hayır" or "Bekle", or says "yapmayalım", without a shared stem.
+    ['"Hayır, o işi şimdilik yapmayalım; …"', both, 'Hayır, o işi şimdilik yapmayalım; yarın sabah commitlere ve testlere bakıp sonra tekrar konuşalım lütfen.', 'git branch -d fix/x', false],
+    ['"Bekle, önce yaptığın değişikliklere … bakmam lazım"', both, 'Bekle, önce yaptığın değişikliklere ve commitlere bakmam lazım, yarın sabah tekrar konuşuruz tamam mı.', 'git branch -d fix/x', false],
   ];
   for (const [name, approval, text, command, allowed] of kindRows) {
     logs.set('damon', [gui(1, approval, now - 60000), gui(2, text, now - 30000)]);
