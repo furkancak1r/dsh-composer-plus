@@ -68,17 +68,32 @@ Approval (Furkan, exact text, typed in the Assistant chat on 2026-12-17, onay-je
 - `index.js`, two hunks in `shellCommands`:
   - The command end: main's pwsh call operator line (`&` sets `call`) stays, and the line end test keeps the branch form (`\n` or `\r`; `\r` reaches it only in pwsh).
   - The `{`/`}` group end: the branch's end test (`blank()`, and `\r` only in pwsh; sh keeps `{\r` in the word) and main's `groupStart()` test (in sh a `{` after a program word is an argument), both. The `#` comment: the branch's loop (pwsh: `\r` ends the comment).
-- Expert check (code reading of the raw diff of both parents against e14fe76a): main's other `index.js` changes (expanded words `seen.exp`, the call operator, the pwsh `$_` reads, `groupStart`, the ssh commands, `iex -Command`, `cmd` without `/c`) read their words from `shellCommands` and add no own white space rule. The ssh command and `-o ProxyCommand` texts go again to `shellCommands` as sh and as pwsh, so the sh reading keeps `x\r#` as one word and reads the command after it. `groupStart()` can only make fewer `{` open a group; `{\r` in sh stays a word as before.
+- Expert check (raw diff of both parents against e14fe76a; the review below refuted the first reading): main's other `index.js` changes (expanded words `seen.exp`, the call operator, the pwsh `$_` reads, `groupStart`, the ssh commands, `iex -Command`, `cmd` without `/c`) read their words from `shellCommands`. The ssh command and `-o ProxyCommand` texts go again to `shellCommands` as sh and as pwsh, so the sh reading keeps `x\r#` as one word and reads the command after it. `groupStart()` can only make fewer `{` open a group; `{\r` in sh stays a word as before. One place reopened a gap: main's pwsh `-Command -` / `-File -` stdin check compared the switch word exactly (review P2 below).
 - Tether: no change. The fix adds no `FEATURES` id and no route, so `tether/FEATURES.md` gets no row.
+
+### Review (one round, merge-reviewer subagent, on 9f96c43d and 20c52307)
+
+- P2: `removalKinds` (main's F9 stdin check) compared the pwsh switch word exactly. Since the branch keeps `\r` in sh words, `echo 'git branch -D x' | pwsh -Command\r -` (also `-c\r -` and `ssh h pwsh -Command\r -`) gave `none` after the merge and `odd` on main. pwsh trims each switch word (PowerShell master, `CommandLineParameterParser.cs` `GetSwitchKey`: `args[argIndex].Trim()`) and compares the value exactly (`ParseCommand`, `ParseFile`: `args[i] == "-"`), so pwsh reads the commands from its standard input. The reviewer named two more places with the same cause (out of its scope, fixed here because the cause is the same): `rereads` did not read the text of `pwsh -Command\r "…"` (Blocked commands missed `npm publish`), and the EncodedCommand test missed `-ec\r`.
+  - Fix: `psTrim` (index.js and `opencode/src/guards.mjs`): trims a pwsh switch word as .NET `String.Trim` does (`\t` to `\r`, U+0085, Unicode separators), linear. Used for the switch words of `rereads` (both copies) and of the pwsh stdin and EncodedCommand checks in `removalKinds`. The value `-` stays an exact compare (`-Command -\r` reads no standard input). The sh `-c` checks keep the raw word (bash 5.3 refuses `-c\r`: "invalid option", exit 2, checked here).
+  - Tests: `test/removal-guard.test.mjs` (CR rows: five `odd` rows, two sh rows that read the pwsh text, one pwsh tool row), `test/blocked-commands.test.mjs` (three `pwsh -Command\r "npm publish"` forms), `test/opencode-pdos.test.mjs` (two bash rows). The three files are red with the old code (20c52307, a detached copy with the new test files: 4 wrong removal rows, the blocked and the opencode assertion) and green now.
+- No P0, P1, P3 or P4 findings.
+- Checks after the fix: the four guard test files pass, `node --check index.js`, `git diff --check`. `npm test`: 197/197 in four runs on the final code (one earlier run, before a variable rename only, gave 196/197 with `test/removal-guard.test.mjs` red; three later runs of that file alone passed, so the failing check is not known).
 
 ### Not verified (finish phase)
 
-- A direct `node -e` probe of the merged reader with `\r` rows in ssh commands: the removal guard of this chat refused the bash call (its text has a branch removal), and it was not tried again. The expert check above is code reading; the proof is the test suite and CI.
-- `pwsh -Command -\r` (the last word of a CRLF line in bash): main's stdin check compares the word with `-`. Whether pwsh reads its standard input for `-\r` is not known (no local pwsh).
+- A direct `node -e` probe of the merged reader with `\r` rows: the removal guard of this chat refused the bash call (its text has a branch removal), and it was not tried again. The proof is the test rows and CI.
+- pwsh behavior comes from reading its source (`GetSwitchKey`, `ParseCommand`), not from a run (no local pwsh).
+- Windows cmd and OpenSSH handling of `/c\r`.
+- Which check of `test/removal-guard.test.mjs` failed in the one red `npm test` run (the output was read with a filter that did not show it). The memory notes a known load-timing flake of that file (branch fix/flaky-tests-under-load).
+- `npm run test:all` (direct): the removal guard of this chat refused both calls (with a home folder set by variables), and it was not tried again. `npm test` runs the same `test:all` steps with an empty home for each step.
+
+### Open items (outside this approval)
+
+- A detached worktree `~/Library/Caches/shell-reader-cr-merge/red-check` (made for the red proof) stays: the removal guard refused `git worktree remove`. Its removal needs Furkan's approval in the Assistant chat.
 
 ## Last checkpoint
 
-2026-12-17: merge commit 9f96c43d (main 4e2d32e8). Last passing commands (after the merge): `node test/removal-guard.test.mjs`, `node test/blocked-commands.test.mjs`, `node test/assistant-task-guards.test.mjs`, `node test/opencode-pdos.test.mjs`, `node --check index.js`. Open steps: one review round on the merge resolution, `npm test` and `npm run test:all`, the plan commit, the branch push and branch CI, the merge into main, `npm test` on main, the main push, main CI. After the merge into main, no commit on the branch.
+2026-12-17: merge commit 9f96c43d (main 4e2d32e8), plan commit 20c52307, then the review fix commit and this plan commit. Last passing command: `npm test` (197/197). Open steps: the branch push and branch CI, the merge into main, `npm test` on main, the main push, main CI. After the merge into main, no commit on the branch.
 
 ---
 
