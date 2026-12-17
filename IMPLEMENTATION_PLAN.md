@@ -1,3 +1,77 @@
+# Removal guard: PowerShell variables and remote shell text (branch fix/removal-guard-powershell-variables, base main 06bd9d8b, 2026-12-17)
+
+Approval: Furkan, 2026-12-17, token `2026-12-17-cp-ps-koruma-1`, not live, local commit only. Out of scope: push, main, the live copy, a DSH restart, `.sakana/`, `cordis.patch.yml`, network commands, ssh and server connections (tests use text inputs only). Do not change `docs/features.json`, the README language texts or `llms.txt`. No Tether code change (`tether/FEATURES.md:130` already says that Tether has no copy of this guard). Work files only in `~/Library/Caches/fix-removal-guard-powershell-variables`.
+
+## Objective
+
+The branch and worktree removal guard (`removalKinds` in `index.js`) refuses read-only PowerShell commands as "cannot read all of this command" when a script block reads a variable (`ForEach-Object { $_.Name }`, `Where-Object { $PSItem.Name … }`), in the pwsh tool and in remote text (`ssh promes-219 '…'`, `ssh h powershell -Command "…"`). Make these pass, and keep every real removal refused.
+
+## Invariants
+
+- Fail closed: a command that the guard cannot read stays odd. A removal of a branch or a worktree stays found.
+- `blockedHit`, `scratchScript` and `assistantReadObservation` do not change: they call `shellCommands` without `seen`.
+- The rule at the end of `removalKinds` (a step with a pipe, a dir change or a variable text makes it sure) stays.
+- No change in `docs/`, the READMEs, `llms.txt`, `tether/`.
+
+## Acceptance criteria
+
+1. The read-only rows below give `none` (removalKinds) and the gate allows them with no approval:
+   - `ssh promes-219 powershell -NoProfile -Command "Get-Service | Where-Object { \$_.Name -like 'Promes*' }"`
+   - `ssh promes-219 'netstat -ano | find "3000"; Get-Process | Where-Object { $_.Id -eq 4 }'` and the similar remote rows (Get-ChildItem `% { $_.Name }`, `cd C:\Promes; git branch --show-current; …`, `git -C C:\Promes log -1 --merges; …`, `where.exe find; …`, `…; Get-Help Remove-Item`)
+   - pwsh tool: `Get-ChildItem C:\Users | ForEach-Object { $_.FullName }`, `Get-ChildItem | Where-Object { $PSItem.Name -like '*merge*' }`, `git branch | ForEach-Object { $_.Trim() }`, `git branch | ? { $_ -match "fix" }`.
+2. The rows that are refused today stay as they are (table in "Checks").
+3. A plain removal in remote text (`ssh h 'Remove-Item C:\x -Recurse'`, `rm -rf`, `rmdir`, `del`, `mv`, `Move-Item`) becomes odd. Finding: these pass on main 06bd9d8b, so the brief's "still refused" was not true before this branch.
+4. The new rows are red before the product edit and green after it.
+5. `node test/removal-guard.test.mjs`, `node test/blocked-commands.test.mjs` and `npm test` pass.
+6. Doc check (done before the product edit, no stop): the README files have no removal-guard text. `docs/features.json` (`llms` of the Assistant entry) and `llms.txt:58` describe the guard. Its sentences stay true: "Known limits: … a script file, another interpreter, a remote shell or an MCP tool; Auto review stays the other gate" (a remote shell can still remove through stdin, other remote tools or Invoke-Command; inference); "fails closed … a program word that cannot be read" (`$_.Name` in a pwsh script block is an expression, not a program word). The Blocked commands sentence "The scanner splits on ; & | ( ) newlines and { }" stays true because change a applies only to the `seen` path of `removalKinds`.
+
+## Design (decisions)
+
+Refined 2026-12-17 12:40 (replaces the first draft).
+
+a. `shellCommands`, sh only, only with `seen`: `{` ends a command only when the command has no words, only redirects or assignments, or a keyword first word (`GROUP_START`: SHELL_KEYWORDS plus `time function coproc repeat always for foreach select case [[`). Otherwise `{` is a plain argument (`Where-Object { … }`). The `}` split and pwsh stay unchanged. Probes: bash `echo { echo hi; }`, `command { …; }` and `x=1 { …; }` are syntax errors; zsh runs `2> /dev/null { echo; }`, `repeat 1 { … }`, `foreach x (a) { … }` and `while false || [[ 1 == 1 ]] { … }`, and refuses `noglob {`, `command {`, `x=1 {`, `true && [[ … ]] {`.
+b. Per-command shell kind: `seen.ps` (word arrays of pwsh commands), `seen.called` (a pwsh command after a single `&`, and the commands that a reread text of a command with a locally expanded word gives), `seen.remote` (commands of the ssh command text).
+c. Exemption, per command `ps = pwsh || seen.ps.has(raw)`: only the pipeline item at the statement start (`$_`, `$PSItem`, `${_}`, any case) with `.Member`, `[index]` and `()` only after a read method (`trim trimstart trimend tostring tolower toupper tolowerinvariant toupperinvariant`). No SUBST or GROUP_MARK in the word, no assignment, not called, not tainted. It skips only the `seen.odd`/`seen.text` of the program word; the word stays in `progs`. `$env:X`, `$args`, `$x.Name`, `$b`, `$_.Split(' ')` stay odd. Mechanism: with pwsh and `seen`, `()` right after a `$` word joins the word (`$_.ToString().Trim()` is one word).
+d. Local-expansion taint: a word that this shell expanded (sh `$name` unquoted or in "…", pwsh the same unless a backtick escapes it, HOME_MARK, PWD_MARK) goes to `seen.exp`. Rereads of a command with such a word are `called`; an ssh text with such a word is odd.
+e. ssh where a program stands: options with a value (`-B -b -c -D -E -e -F -I -i -J -L -l -m -O -o -p -Q -R -S -W -w`, separate and attached, also after the host), `--` ends the options; the host is the first plain word; the later words joined are the remote text, read as sh and as pwsh, in the same `added`/`budget` limits; each command is in `seen.remote`. `-o RemoteCommand=` is remote text; `-o ProxyCommand=`/`LocalCommand=` is a local sh text. In a remote command any removal step is sure (rm/Remove-Item/del/rd/mv/Move-Item, find when deep, an archiver that removes its sources, rsync `--del`/`--rem`). ssh with no remote command and a pipe or `<`/`<<`/`<<<` is odd (it runs stdin). The ssh words are not command texts.
+f. Gaps: `iex`/`Invoke-Expression` skips a `-Command` parameter (any prefix, also `-Command:value`); iex with no text (pipeline input) is odd.
+g. Comments: the `{` rule (5607-5616) and the remote-shell limit (5882-5886).
+
+Known limits (in the tests, fail closed): the sh reading of a remote text takes the `?` alias for a glob program and a second statement of a script block for a command.
+
+## Gaps found outside the brief (report; small fail-closed fix in this branch if it stays small)
+
+- pwsh `gc cmds.txt | iex # branch` gives none: a pipe into iex is not odd (a shell that reads stdin is).
+- pwsh `iex -Command $c # branch` gives none: `rereads` gives the text `-Command $c`.
+- `echo '…' | ssh host` (ssh reads stdin) is not read.
+
+## Checks
+
+Must stay as now: `time { rm -rf ../../.worktrees/fix-y; }` worktree; `function f { rm -rf ../../.worktrees/fix-y; }; f` worktree; `2>/dev/null { $RM -rf x; }`, `function f { $RM -rf x; }; f`, `time { $RM -rf x; }`, `if [[ -d x ]] { $RM -rf x }` odd; `ForEach-Object "{" git branch -D fix/x` branch; `ForEach-Object "{" Remove-Item "$_.FullName"` odd; `ssh promes-219 'git branch | ForEach-Object { git branch -D $_.Trim() }'` branch; `ssh promes-219 'Get-ChildItem C:\x | ForEach-Object { Remove-Item $_.FullName }'` odd; pwsh `$sb=[scriptblock]::Create($c); icm $sb # branch`, `$s.Invoke() # branch`, `$c = gc cmds.txt; $c | iex # branch` odd.
+
+Commands: `node test/removal-guard.test.mjs`, `node test/blocked-commands.test.mjs`, `npm test`.
+
+## Last checkpoint
+
+2026-12-17 12:40: test rows written, red run done before any product edit (`node test/removal-guard.test.mjs`):
+- new check "pwsh variable reads and the command of ssh": 43 wrong rows (17 read rows give odd, 19 remote removals give none, ProxyCommand rows give none, iex `-Command`/pipeline rows give none);
+- "every command kind…": 1 wrong row, the moved `git branch | ? { $_ -match 'fix' }` (pwsh) gives odd;
+- new gate check: fails at its first read row;
+- timing check: the old row `cd "$X"; cd ~; rm -rf y; ` 612 ms over 495 ms (product code unchanged, so machine load; read again after the edit);
+- `Set-Variable … icm $sb # branch` already gives odd on main (no extra fix).
+
+2026-12-17 13:20: product edit done (index.js: rereads iex -Command, shellCommands `{` rule, `()` join, `&` call, `seen.ps/called/exp`, GROUP_START, sshAt/sshParts/psItem, removalKinds remote rules and exemption). After the edit: `node test/removal-guard.test.mjs` all ok, `node test/blocked-commands.test.mjs` ok, `npm test` 197/197 (76 s). Small follow-up: a SUBST word in the ssh words is odd; `??=` counts as an assignment. Tests again green. Review round 1 (the only one, Furkan's rule of 2026-12-17) started.
+
+2026-12-17 15:25: review round 1 (review-guard, default model) gave 3 P1, 6 P2, 3 P3, 2 P4. All fixed, no second round (Furkan's rule):
+- F1 (P1) zsh `while a || [[ b ]] {`: `[[` in GROUP_START. F2 (P1) a later operand with a method (`$_ -and $_.Delete()`): `item` only with operators, reads and plain values after it. F3 (P1) `& $RM -f x`: no PS_EXPR exemption after the call operator (also closes the older pwsh-tool gap).
+- F4 (P2) a substitution or an expanded word in a text that bash -c, eval, pwsh -c or iex runs again: odd (rereads gives the word range). F5 (P2) local ssh texts read as sh and pwsh. F6 (P2) `--` before the host ends the options. F7 (P2) `< x ssh h`. F8 (P2) iex with another parameter first, `. iex`. F9 (P2) pwsh `-Command -`/`-File -`, cmd without /c or /k.
+- F10 (P3) ssh -P. F11 (P3) autossh, mosh, scp, sftp (SSH_TOOLS), xargs before ssh. F12 (P3) rows for each finding. F13 (P4) `< /dev/null` with a command and a variable in an option or the host pass. F14 (P4) this plan line.
+- Red first: the new rows gave 40 wrong rows before the fix; after it `node test/removal-guard.test.mjs` ok, `node test/blocked-commands.test.mjs` ok, `npm test` 197/197 (94 s).
+- Open: the review folder `~/Library/Caches/fix-removal-guard-powershell-variables/review` (made by the reviewer, holds a fixture with `.git/refs/heads` and `.worktrees`): the removal guard refused its `rm -rf`; not tried another way.
+Next: local commit (index.js, test/removal-guard.test.mjs, IMPLEMENTATION_PLAN.md), report.
+
+---
+
 # Damon panel tabs and chat top bar (branch feat/damon-panel-top-bar, base main 386293c5, 2026-12-15)
 
 Approval: Furkan, 2026-12-15, token `2026-12-15-cp-sekme-1`, not live, local commit only: "Onaylıyorum (canlı değil, yalnız yerel commit): Composer Plus dalında Damon paneli ve üst çubuk düzeni (sekmeler, ayar menüsü, sabit Onay kartı) yapılsın, Onay kartı görünürlüğü test dsh'de incelenip düzeltilsin; arayüz, docs/features.json ve README metinleri İngilizce, Çince, Türkçe, İspanyolca, Portekizce (Brezilya), Fransızca, Almanca, Rusça, Japonca, Korece, Endonezce, Vietnamca, Hintçe güncellensin; Tether notu, testler, ekran görüntüsü, ayrı review". The brief names the branch `feat/damon-panel-tabs-ux`; the real branch is `feat/damon-panel-top-bar`. The approval line inside the brief file is not used. Push, merge, live copy and DSH restart are out of scope.
