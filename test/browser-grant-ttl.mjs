@@ -7,19 +7,25 @@
 // 4. The grant is moved 61 minutes into the past in chat-grants.json (as if an hour went by) and the page reloads: the
 //    next bash call shows the card again, and the chip is gone.
 // PLAYWRIGHT=/path/to/playwright node test/browser-grant-ttl.mjs /path/to/dsh/lib/bin.js [...]
+// GRANT_SHOTS=/some/folder keeps a picture of the card at each narrow width there (never into assets/), before the check.
+// PLUGIN=<another checkout> runs that checkout's code (a before picture). Use one shots folder per checkout: the names
+// have only the dsh version.
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { createServer } from 'node:http';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, mkdir, writeFile, readFile, symlink, rm, realpath } from 'node:fs/promises';
+import { mkdtemp, mkdir, writeFile, readFile, symlink, rm, realpath, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const require = createRequire(import.meta.url);
 if (!process.env.PLAYWRIGHT || process.argv.length < 3) throw Error('Set PLAYWRIGHT and pass one or more dsh CLI entry paths');
 const { chromium } = require(process.env.PLAYWRIGHT);
-const repo = fileURLToPath(new URL('..', import.meta.url));
+const repo = resolve(process.env.PLUGIN || fileURLToPath(new URL('..', import.meta.url)));
+if (process.env.PLUGIN) await stat(join(repo, 'client.js')); // a wrong PLUGIN fails here with its path
+const shots = process.env.GRANT_SHOTS;
+if (shots) await mkdir(shots, { recursive: true });
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 // Fake OpenAI-compatible model. A user message "Run step N" → one bash call, then "Step N done.". The Auto Review reviewer
@@ -112,6 +118,14 @@ try {
           .concat(list.filter((a, i) => list.some((b, j) => j > i && a.x < b.x + b.w - 1 && b.x < a.x + a.w - 1 && a.y < b.y + b.h - 1 && b.y < a.y + a.h - 1)));
         return { count: list.length, bad, width: Math.round(card.width) };
       });
+      if (shots) {
+        const version = JSON.parse(await readFile(join(dirname(bin), '..', 'package.json'), 'utf8')).version;
+        for (const width of [560, 420]) {
+          await page.setViewportSize({ width, height: 860 }); await pause(400);
+          const card = await page.locator('[data-approval-key]').first().evaluate((root) => { const r = root.getBoundingClientRect(); return { y: r.y, height: r.height }; });
+          await page.screenshot({ path: join(shots, `${version}-approval-${width}.png`), clip: { x: 0, y: Math.max(0, card.y - 8), width, height: card.height + 16 } });
+        }
+      }
       for (const width of [560, 420]) {
         await page.setViewportSize({ width, height: 860 }); await pause(400);
         const r = await fits();
