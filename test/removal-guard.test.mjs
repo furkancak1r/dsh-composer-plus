@@ -1007,10 +1007,15 @@ await check('the gate: the revoke cut of a later message', async () => {
     ['"Şimdilik hiçbir şeyi silme" (branch)', both, 'Şimdilik hiçbir şeyi silme, önce ekran görüntülerine bakmam lazım, sonra karar veririz lütfen.', 'git branch -d fix/x', false],
     ['"Şimdilik hiçbir şeyi silme" (worktree)', both, 'Şimdilik hiçbir şeyi silme, önce ekran görüntülerine bakmam lazım, sonra karar veririz lütfen.', 'git worktree remove .worktrees/fix-x', false],
     ['"Do not delete the folder yet"', both, 'Do not delete the folder yet, I want to look at the screenshots first and decide later today.', 'git worktree remove .worktrees/fix-x', false],
-    // Review round 3: more removal words, and the stop word and the removal word must be in one clause.
+    // Review round 3: more removal words.
     ['"Hiçbir şeyi temizlemeyin"', both, 'Hiçbir şeyi temizlemeyin, önce ekran görüntülerine bakmam lazım, sonra karar veririz lütfen.', 'git branch -d fix/x', false],
     ['"Do not prune anything yet"', both, 'Do not prune anything yet, I want to look at the screenshots first and decide later today.', 'git worktree remove .worktrees/fix-x', false],
-    ['"Sorun yok, eski yorumları silebilirsin" (other clauses)', both, 'Sorun yok, eski yorumları silebilirsin, raporu da güncelle lütfen, sonra ekran görüntülerine bakarız.', 'git branch -d fix/x', true],
+    // Review round 4 (P2): the stop word and the removal word can be in other clauses of a long hold (the round 3 clause
+    // split missed these). So a message with both in other clauses revokes too: an accepted over-deny.
+    ['"Bekle, hiçbir şeyi silmeden önce bana sor" (branch)', both, 'Bekle, hiçbir şeyi silmeden önce bana sor, önce ekran görüntülerine bakmam lazım, sonra karar veririz.', 'git branch -d fix/x', false],
+    ['"Bekle, hiçbir şeyi silmeden önce bana sor" (worktree)', both, 'Bekle, hiçbir şeyi silmeden önce bana sor, önce ekran görüntülerine bakmam lazım, sonra karar veririz.', 'git worktree remove .worktrees/fix-x', false],
+    ['"Hold on, do not hurry. Nothing gets deleted until …"', both, 'Hold on, do not hurry. Nothing gets deleted until I look at the screenshots later today.', 'git worktree remove .worktrees/fix-x', false],
+    ['"Sorun yok, eski yorumları silebilirsin" (other clauses: over-deny)', both, 'Sorun yok, eski yorumları silebilirsin, raporu da güncelle lütfen, sonra ekran görüntülerine bakarız.', 'git branch -d fix/x', false],
   ];
   for (const [name, approval, text, command, allowed] of kindRows) {
     logs.set('damon', [gui(1, approval, now - 60000), gui(2, text, now - 30000)]);

@@ -7051,9 +7051,10 @@ export function removalApprovals(assistant, chat, now = Date.now()) {
   const later = [...all, ...own].filter((t) => t.human).map((t) => {
     const read = revokeRead(t.text); const hold = read.word !== undefined;
     const branch = hold && TR_ANY_BRANCH.test(read.t); const worktree = hold && TR_ANY_WORKTREE.test(read.t);
-    // Names no kind: a clause with a stop word and a removal word revokes both (review round 3: not "Sorun yok, eski
-    // yorumları silebilirsin, …", where the two are in other clauses).
-    const any = hold && !branch && !worktree && t.text.split(HOLD_CLAUSE).some((c) => stopWordOf(c) !== undefined && REMOVAL_WORD.test(trFold(c)));
+    // Names no kind: a stop word and a removal word anywhere in the message revoke both. Review round 4 (P2): not per
+    // clause, so "Bekle, hiçbir şeyi silmeden önce bana sor, …" revokes; "Sorun yok, eski yorumları silebilirsin, …"
+    // revokes too (an accepted over-deny: the user approves again).
+    const any = hold && !branch && !worktree && REMOVAL_WORD.test(read.t);
     return { t, read, branch: branch || any, worktree: worktree || any };
   });
   // The kinds of `kinds` (approvalKinds of `message`, or of its quoted part `text`) that no later message revokes.
@@ -7130,14 +7131,18 @@ export function installRemovalGuard(ctx, assistant, now = Date.now, read = remov
  * - a file tool call that writes a file with that name (the path as given, `~/…`, or the real path that dsh's file
  *   tools use, so a symlink to it too);
  * - a bash or pwsh call that names the file or the route, unless each of its simple commands cannot write (review round
- *   1: reads stay). The text names it in one of its forms (notifyForms: NFKC, quotes, escapes and line continuations
- *   out, or \xHH, \uHHHH, \u{…}, \NNN, %XX decoded first; any case), also in a here-document body or a comment; or a
- *   word is a glob that matches the file name in a path with "notify", "assistant-", ".dsh", "storages" or
- *   "dsh-composer-plus" ([…] reads as *). A command that cannot write starts with the name of a NOTIFY_READ program
+ *   1: reads stay). The text names it in one of its forms (notifyForms: NFKC, ß as ss, quotes, escapes and line
+ *   continuations out, or \xHH, \uHHHH, \u{…}, \x{…}, \NNN, %XX decoded first; any case), also in a here-document body
+ *   or a comment; or a word is a glob that matches the file name in a path with "notify", "assistant-", ".dsh",
+ *   "storages" or "dsh-composer-plus" (in its last part, all from the first [ to the last ] reads as *). shellCommands
+ *   is no shell parser (nested backticks, `(( cat<<x ))`), so a text with a backtick, <<, ((, $[ or a part that it
+ *   cannot read is never read-only (review round 4). A command that cannot write starts with the name of a NOTIFY_READ program
  *   itself (review round 2: no path and no assignment, so not `X=/bin/cat cp …` or `./cat`) or is git with a
  *   subcommand of NOTIFY_GIT_READ (after only -C <dir> or --no-pager), with no write redirect, no option that writes a
- *   file or runs a program (NOTIFY_WRITE_WORD), no bash 5.3 `${ …;}` and in pwsh no ( or { (a hash table or a
- *   subexpression runs a command); so a pipe into another program (| sh, | xargs, | tee) is refused;
+ *   file or runs a program (NOTIFY_WRITE_WORD), no word that the shell expands into another word (a $, also bash 5.3
+ *   `${ …;}`, a brace, a glob at a word start or in an option, ~+ or ~-; review round 5) and in pwsh no (, { or a
+ *   leading @ (a hash table, a subexpression or a splat); so a pipe into another program (| sh, | xargs, | tee) is
+ *   refused;
  * - a fetch, HTTP or browser tool call (NOTIFY_TOOLS) whose arguments name the route;
  * - a tool with terminal, shell, command or exec in its name (a terminal input tool) whose arguments name the file or
  *   the route.
@@ -7146,7 +7151,8 @@ export function installRemovalGuard(ctx, assistant, now = Date.now, read = remov
  * ponytail: a guard rail, as Protected files and Blocked commands. A name from a variable, a brace or a concatenation,
  * an encoded command, a hard link with another name, a script file (also a git hook or filter), a glob through a
  * folder with another name (or run in the store folder), a write to a whole folder (rm -r or cp -r of the store
- * folder), or a click on the chip in a browser can still change it. Upgrade: an owner check in the Host's route. */
+ * folder), a HOME, an alias or a function that an earlier call set (git log ~/x with HOME=--output=st), or a click on
+ * the chip in a browser can still change it. Upgrade: an owner check in the Host's route. */
 export const NOTIFY_FILE = 'assistant-notify-chats.json';
 /** "assistant-notify-chat" is the start of the file name and the end of the route: one test for both. */
 const NOTIFY_NAME = /assistant-notify-chat/iu;
@@ -7164,17 +7170,18 @@ const NOTIFY_WRITE_WORD = /^(?:\d*|&|\*|\{\w+\})<?>|^(?:--(?:output|pre|op|hostn
 const NOTIFY_TERMINAL = /terminal|shell|command|exec/i;
 /** The forms of `text` that can read as the name: quotes and escapes left out (`assistant-notify-"chats".json`), and
  * the same after \xHH, \uHHHH, \UHHHHHHHH, \NNN (bash $'…'), \0NNN (printf %b), \u{…} (JavaScript) and pwsh `u{…},
- * and %XX (a URL) are decoded. Both are NFKC (review round 3: the long s "ſ" is an "s" for the file system). Line
+ * and %XX (a URL) are decoded (\u{…}, Perl \x{…} and pwsh `u{…} also with leading zeros: review round 4). Both are
+ * NFKC, and ß and ẞ read as "ss" (review rounds 3 and 4: APFS folds the long s "ſ" to "s" and ß to "ss"). Line
  * continuations and a $ before a quote (an empty $'' or $"" in a name; review round 2) are left out in both. Two
  * forms, so that an escape that the shell keeps as a letter (\c) is read too. */
 const notifyForms = (text) => {
   const t = String(text ?? '').normalize('NFKC').replace(/\\\r?\n/g, '').replace(/\$(?=['"])/g, '');
   // Case-sensitive: \U (8 digits) and \u (4 digits) differ (review round 2: with the i flag, \u read \U0000006e).
-  const decoded = t.replace(/\\(?:x([0-9a-fA-F]{1,2})|U([0-9a-fA-F]{1,8})|u([0-9a-fA-F]{1,4})|0([0-7]{3})|([0-7]{1,3}))|[`\\][uU]\{([0-9a-fA-F]{1,6})\}|%([0-9a-fA-F]{2})/g, (m, x, U, u, z, o, p, pc) => {
+  const decoded = t.replace(/\\(?:x([0-9a-fA-F]{1,2})|U([0-9a-fA-F]{1,8})|u([0-9a-fA-F]{1,4})|0([0-7]{3})|([0-7]{1,3}))|[`\\][uUx]\{0*([0-9a-fA-F]{1,6})\}|%([0-9a-fA-F]{2})/g, (m, x, U, u, z, o, p, pc) => {
     const n = (z ?? o) !== undefined ? parseInt(z ?? o, 8) & 0xff : parseInt(x ?? U ?? u ?? p ?? pc, 16);
     return n <= 0x10ffff ? String.fromCodePoint(n).normalize('NFKC') : '';
   });
-  return [t, decoded].map((s) => s.replace(/["'`\\]/g, ''));
+  return [t, decoded].map((s) => s.replace(/["'`\\]/g, '').replace(/[ßẞ]/gu, 'ss'));
 };
 const notifySays = (text) => notifyForms(text).some((s) => NOTIFY_NAME.test(s));
 export const notifyRefusal = (what) => `Composer Plus → Assistant news: ${what}. Only the user changes which chats and projects send news to Damon, in dsh (the chat header chip, the Damon marker on a project row, or Settings). Do not do it in another way (a script, another shell, a variable, a request to the Host). Ask the user. To read the file, use the read tool or a read-only command (cat, grep, git log).`;
@@ -7193,17 +7200,29 @@ export function installNotifyGuard(ctx) {
     }
     return undefined;
   };
-  // A word as given (NFKC; a pwsh path keeps its \ separators) and decoded (bash $'…' escapes); a bracket class
-  // ([[n], [[:lower:]], []n]) reads as *. Review rounds 2 and 3: only a word with a glob character, and only up to its
-  // last "]", so that each class scan ends at the next "]" (linear: "[" x 100 000).
-  const globNames = (word) => /[*?[]/.test(word) && [word.normalize('NFKC').replace(/\\/g, '/'), notifyForms(word)[1]].some((form) => {
-    const e = form.lastIndexOf(']') + 1;
-    const path = (form.slice(0, e).replace(/\[[!^]?\]?[^\]]*\]+/g, '*') + form.slice(e)).toLowerCase();
-    const part = basename(path);
-    return /[*?]/.test(part) && NOTIFY_GLOB_PATH.test(path) && wildMatch(part, NOTIFY_FILE);
+  // A word as given (a pwsh path keeps its \ separators) and decoded (bash $'…' escapes). Only a word with a glob
+  // character (review round 2). In the last path part, all from the first "[" to the last "]" reads as one * (review
+  // round 4: a class can hold classes and "]", as [[:alpha:]x], [[=n=]x] or []n]; linear), on the raw word, then NFKC
+  // and ß as "ss": bash keeps a full-width "］" as a class member, NFKC makes it "]". NOTIFY_GLOB_PATH reads the whole
+  // word, so the text that the cut takes out ([a]ssistant-notify-chats.jso[n]) still counts.
+  const fold = (s) => s.normalize('NFKC').replace(/[ßẞ]/gu, 'ss').toLowerCase();
+  const globNames = (word) => /[*?[]/.test(word) && [word.replace(/\\/g, '/'), notifyForms(word)[1]].some((form) => {
+    const cut = form.lastIndexOf('/') + 1; const last = form.slice(cut);
+    const from = last.indexOf('['); const to = last.lastIndexOf(']');
+    const part = fold(from !== -1 && to > from ? `${last.slice(0, from)}*${last.slice(to + 1)}` : last);
+    return /[*?]/.test(part) && NOTIFY_GLOB_PATH.test(fold(form)) && wildMatch(part, NOTIFY_FILE);
   });
+  // A word that the shell expands into other words can give an option that writes (review round 5; git log wrote the
+  // file in a scratch repository for $'--outp\x75t=x', --out${X}put=x, ${X:-"--output=x"}, {--output=x,-1}, $(cat f)
+  // and */x with a folder named --output=d): a $ or a substitution (SUBST, also a $'…' with an escape), a brace with ","
+  // or "..", a glob at the word start or in an option, ~+, ~- or ~N (PWD, OLDPWD, the folder stack), a pwsh splat
+  // (@args). Over-deny is accepted: the same word in quotes (grep '[a-z]', jq '{a,b}') and cat "$HOME/…" refuse too.
+  // Linear.
+  const expands = (w, pwsh) => w.includes('$') || w.includes(SUBST) || /^[*?[]|^~[-+\d]/.test(w)
+    || (w.startsWith('-') && /[*?[]/.test(w)) || (w.includes('{') && /,|\.\./.test(w.slice(w.indexOf('{'))))
+    || (pwsh && w.startsWith('@'));
   const readOnly = (words, pwsh) => {
-    if (words.some((w) => NOTIFY_WRITE_WORD.test(w) || /\$\{(?:[\s|]|$)/.test(w) || (pwsh && /[({]/.test(w)))) return false;
+    if (words.some((w) => NOTIFY_WRITE_WORD.test(w) || expands(w, pwsh) || (pwsh && /[({]/.test(w)))) return false;
     const name = (words[0] ?? '').toLowerCase(); // the name itself: not X=/bin/cat, ./cat or /tmp/x/cat
     if (NOTIFY_READ.has(name)) return true;
     if (name !== 'git') return false;
@@ -7213,8 +7232,16 @@ export function installNotifyGuard(ctx) {
   };
   const shellNames = (command, pwsh) => {
     const text = String(command ?? '');
-    const commands = shellCommands(text, pwsh);
-    return (notifySays(text) || commands.flat().some(globNames)) && !commands.every((c) => readOnly(c, pwsh));
+    // Review round 5: the words as given (round 4 read only the words with the marks of `seen`, where a $'…' glob word
+    // got SUBST and no longer matched) and with the marks (a substitution, also a $'…' with an escape, gets SUBST). A
+    // text names the file when one form does, and is read-only only when both forms are.
+    const seen = {};
+    const forms = [shellCommands(text, pwsh), shellCommands(text, pwsh, 0, false, seen)];
+    if (!notifySays(text) && !forms.some((commands) => commands.flat().some(globNames))) return false;
+    // Review round 4 (P2): shellCommands is no shell parser (nested backticks, `(( cat<<true ))`), so a text with a
+    // backtick, <<, ((, $[ or a part that it cannot read (seen.odd) is never read-only.
+    if (seen.odd === true || /`|<<|\(\(|\$\[/.test(text)) return true;
+    return !forms.every((commands) => commands.every((c) => readOnly(c, pwsh)));
   };
   ctx.on('tools/pre-execute', async (exec, next) => {
     let what;
@@ -12601,8 +12628,6 @@ const TR_DELETE = new RegExp(String.raw`${WORD}(?:sil|kaldir)\p{L}*`, 'gu');
 const TR_DELETE_ANY = new RegExp(String.raw`${WORD}(?:sil|kaldir)`, 'u');
 /** A removal word of a later message with a stop word, on the folded text (removalApprovals, review round 2). */
 const REMOVAL_WORD = new RegExp(String.raw`${WORD}(?:sil|kaldir|temizl|dokun|delet|remov|prune|clean|touch)`, 'u');
-/** The clauses of a later message for REMOVAL_WORD (review round 3), on its text before the fold. */
-const HOLD_CLAUSE = /[,;.:!?]|(?<![\p{L}\p{N}])(?:ama|fakat|ancak|but)(?![\p{L}\p{N}])/iu;
 const APPROVE_FORMS = new Set(['silinsin', 'silinebilir', 'silin', 'sil', 'silebilirsin', 'silinecek', 'kaldirilsin', 'kaldirilabilir', 'kaldir']);
 // What a negative clause is about: dal, branch, worktree, klasör with any suffix. What names a kind in a positive clause
 // (stricter): a form of dal (dal, dalı, dalın, dalını, dallar …; not dalda, dalga) or branch (also with a Turkish ending:

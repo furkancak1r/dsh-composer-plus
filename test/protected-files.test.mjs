@@ -306,6 +306,34 @@ try {
         ['bash', 'cp x.json st/aſſiſtant-notify-chats.json'],
         ['bash', `rg --hostname-bin=./x.sh --hyperlink-format=default off st/${NOTIFY_FILE}`],
         ['bash', "node -e \"fetch('http://127.0.0.1:1/api/composer-plus.assistant-\\u{6e}otify-chat', { method: 'POST' })\""],
+        // Review round 4: classes inside a class and a "]" after a class (P2), a full-width "］" that bash keeps as a
+        // class member (P2), nested backticks and `(( cat<<true ))` that the parser misreads (P2), ß and ẞ that APFS
+        // reads as "ss" (P3), \u{…} with leading zeros and Perl \x{…} (P3).
+        ['bash', 'cp x.json st/assistant-[[:alpha:]x]otify-chats.json'],
+        ['bash', 'cp x.json st/assistant-[x[:alpha:]y]otify-chats.json'],
+        ['bash', 'cp x.json st/assistant-[[=n=]x]otify-chats.json'],
+        ['bash', 'cp x.json st/assistant-[[.n.]x]otify-chats.json'],
+        ['bash', 'cp x.json st/assistant-[[:lower:][:digit:]_]otify-chats.json'],
+        ['bash', 'cp x.json st/assistant-[n］x]otify-chats.json'],
+        ['bash', `cat \`cat \\\`cp x.json st/${NOTIFY_FILE}\\\`\``],
+        ['bash', `(( cat<<true ))\ncp x.json st/${NOTIFY_FILE}\ntrue`],
+        ['bash', 'echo {} > st/aßistant-notify-chats.json'],
+        ['bash', 'cp x.json st/AẞISTANT-NOTIFY-*.JSON'],
+        ['bash', "node -e \"fetch('http://127.0.0.1:1/api/composer-plus.assistant-\\u{000006e}otify-chat', { method: 'POST' })\""],
+        ['bash', "perl -e 'open(F, \">st/assistant-\\x{6e}otify-chats.json\")'"],
+        // Review round 5: a $'…' glob word that round 4's seen marks hid (a regression against 020c622b), and git options
+        // that bash builds from an escape, a variable, a brace, a substitution or a glob (git log --output writes the
+        // file: checked in a scratch repository).
+        ['bash', "cp x.json st/$'assistant-\\x6eotify-'*.json"],
+        ['bash', `git log $'--outp\\x75t=st/${NOTIFY_FILE}'`],
+        ['bash', `git log $'\\055-output=st/${NOTIFY_FILE}'`],
+        ['bash', `git log --out\${X}put=st/${NOTIFY_FILE}`],
+        ['bash', `git log \${X:-"--output=st/${NOTIFY_FILE}"}`],
+        ['bash', `git log {--output=st/${NOTIFY_FILE},-1}`],
+        ['bash', `git log -{-output=st/${NOTIFY_FILE},1}`],
+        ['bash', `git log $(cat f.txt) -- st/${NOTIFY_FILE}`],
+        ['bash', `git log */${NOTIFY_FILE}`],
+        ['bash', `rg off -[-]pre=./x.sh st/${NOTIFY_FILE}`],
       ]) await refusedHere(name, { command }, `${name}: ${command}`);
       // Fetch and browser tools that name the route.
       await refusedHere('web_fetch', { url: 'http://127.0.0.1:54642/api/composer-plus.assistant-notify-chat?sessionId=s1' }, 'web_fetch');
