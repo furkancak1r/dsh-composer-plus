@@ -158,7 +158,7 @@ try {
     const React = { Fragment: 'F', createElement: (t, p, ...c) => ({ t, p: p ?? {}, c: c.flat() }),
       useState: (v) => { const i = cur.si++; const st = cur.state; if (!(i in st)) st[i] = v; return [st[i], (x) => { st[i] = typeof x === 'function' ? x(st[i]) : x; }]; },
       useRef: (v) => ({ current: v }), useEffect: (f) => { f(); }, useLayoutEffect: () => {}, useSyncExternalStore: (_, get) => get() };
-    const plugin = mod.factory((n) => (n === 'react' ? React : n === '@deepseek-ai/dsh-client-ui-primitives' ? { Switch: 'Switch', Input: 'Input', Modal: 'Modal' } : {}));
+    const plugin = mod.factory((n) => (n === 'react' ? React : n === '@deepseek-ai/dsh-client-ui-primitives' ? { Switch: 'Switch', Input: 'Input', Modal: 'Modal', Menu: 'Menu' } : {}));
     const live = new Map(); let next = 0;
     plugin.apply({ effect: () => {}, configForms: { get: () => ({}) }, locale: { register: () => () => {}, bind: () => (k) => k },
       sessions: { list: { getSnapshot: () => ({ byId: { 'session-x': {}, 'session-y': {}, 'session-sub': { origin: 'subagent' } } }) } },
@@ -178,8 +178,11 @@ try {
     const draw = (C, o, sessionId) => { cur = { state: [], si: 0 }; return C({ sessionId, ...o.inject(sessionId), t }); };
     draw(Header, headerOpts, 'session-x'); await new Promise((r) => setTimeout(r, 10));
     let header = draw(Header, headerOpts, 'session-x');
-    const button = (tree) => tree?.c?.find((n) => n?.t === 'button');
-    assert.equal(button(header).p['data-composer-plus-memory-chat'], 'off', 'reads the chat\'s saved choice'); assert.equal(button(header).p['aria-pressed'], true);
+    // The header: the switches menu (Furkan, 2026-12-15: sağ panel UX önerisi); its Memory row is a menuitemcheckbox.
+    const deep = (n, f, out = []) => { if (n === null || typeof n !== 'object') return out; if (f(n)) out.push(n); for (const c of [...(n.c ?? []), n.p?.anchor]) deep(c, f, out); return out; };
+    const button = (tree) => deep(tree, (n) => n.t === 'button' && n.p?.role === 'menuitemcheckbox')[0] ?? deep(tree, (n) => n.t === 'button')[0];
+    assert.equal(button(header).p['data-composer-plus-memory-chat'], 'off', 'reads the chat\'s saved choice'); assert.equal(button(header).p['aria-checked'], false);
+    assert.match(deep(header, (n) => n.p?.['data-composer-plus-header-switches'] !== undefined)[0].p['data-composer-plus-header-switches'], /^memoryPerChat:off$/, 'the menu button shows the state');
     // A subagent chat: the Host would answer for it too (it follows its root), but the button does not show.
     offs.add('session-sub'); draw(Header, headerOpts, 'session-sub'); await new Promise((r) => setTimeout(r, 10));
     assert.equal(draw(Header, headerOpts, 'session-sub'), null, 'not in a subagent chat');
@@ -188,7 +191,8 @@ try {
     button(header).p.onClick();
     await new Promise((r) => setTimeout(r, 5));
     header = draw(Header, headerOpts, 'session-x');
-    assert.equal(button(header).p.disabled, true, 'busy while it saves');
+    assert.equal(button(header).p['aria-disabled'], true, 'busy while it saves');
+    button(header).p.onClick(); // a second click on the busy row does nothing
     const chip = draw(Chip, chipOpts, 'session-x');
     assert.equal(button(chip).p['data-composer-plus-memory-chat-chip'], 'off');
     button(chip).p.onClick();
@@ -201,7 +205,8 @@ try {
     assert.equal(button(draw(Header, headerOpts, 'session-y')).p['data-composer-plus-memory-chat'], 'on');
     // The header button and Suggest for memory read the chat that opens together (one React commit): one GET.
     reads.length = 0;
-    const chats = headerOpts.inject('session-z').chats;
+    const chats = chipOpts.inject('session-z').chats;
+    assert.equal(chats, headerOpts.inject('session-z').switches.list().find((i) => i.id === 'memoryPerChat').chats, 'the header menu and the chip share one store');
     await Promise.all([chats.read('session-z'), chats.read('session-z')]);
     assert.deepEqual(reads, ['session-z'], 'one read per chat in one run');
     await chats.read('session-z');

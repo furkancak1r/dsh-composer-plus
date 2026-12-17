@@ -215,12 +215,18 @@ try {
       assert.ok(b.at(-1).results.at(-1).includes('The advisor limit of this chat is reached (2 uses)'), b.at(-1).results.at(-1));
       note(`3: limit → use 2 of 2, then "limit of this chat is reached"; strong-model requests: ${advisors.length}`);
 
-      // 4. Per chat: the header button switches it off for this chat; the next request has no advisor tool.
-      const chip = page.locator('[data-composer-plus-advisor-chat]');
-      await chip.waitFor({ timeout: 10000 });
+      // 4. Per chat: the Advisor row of the header's switches menu switches it off for this chat; the next request has no
+      // advisor tool.
+      const switches = page.locator('[data-composer-plus-header-switches]');
+      await until(async () => /(^| )advisor:on( |$)/.test(await switches.getAttribute('data-composer-plus-header-switches').catch(() => '')), 'the header button shows the advisor', 10000);
+      await switches.click();
+      const chip = page.locator('[role="menuitemcheckbox"][data-composer-plus-advisor-chat]');
+      await chip.waitFor({ timeout: 5000 });
       assert.equal(await chip.getAttribute('data-composer-plus-advisor-chat'), 'on');
       await chip.click();
       await until(async () => (await chip.getAttribute('data-composer-plus-advisor-chat')) === 'off', 'the chat is switched off');
+      assert.match(await switches.getAttribute('data-composer-plus-header-switches'), /(^| )advisor:off( |$)/, 'the button says off');
+      await page.keyboard.press('Escape');
       const before = agentCalls().length;
       await send(TASK.D);
       await page.getByText('Done without the advisor.').waitFor({ timeout: 40000 });

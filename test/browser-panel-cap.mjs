@@ -31,7 +31,7 @@ const measure = (page, id) => page.evaluate((id) => {
   const docked = p?.dataset.sessionPanel === 'docked' && p.offsetParent !== null;
   const approve = stack?.querySelector('[data-composer-plus-approve="card"]');
   return { docked, seat: body?.getAttribute('data-composer-plus-status-seat') ?? null, panel: docked ? box(p) : null, panelHit: docked && hit(p), panelScrolls: docked && p.scrollHeight > p.clientHeight + 1,
-    stack: box(stack), approve: box(approve), approveHit: hit(approve), input: box(body?.querySelector('[data-composer-input]')), seatBox: box(body?.querySelector('[data-composer-seat]')), height: innerHeight };
+    stack: box(stack), approve: box(approve), approveHit: hit(approve), input: box(body?.querySelector('[data-composer-input]')), seatBox: box(body?.querySelector('[data-composer-seat]')), body: box(body), height: innerHeight };
 }, id);
 /** The faults of one place: the stack ends above the message box, Onayla is in the window and takes a click; under dsh's
  * panel the stack starts 8px under it and the Damon chat body has the "dsh" mark; without it, the old place's mark. */
@@ -104,7 +104,7 @@ try {
         return m;
       };
       // 1. The short panel (the seed: 4 subagent rows).
-      await size(1440, 900); const short1440 = await check(1440, 900, 'short');
+      await size(1440, 900); await check(1440, 900, 'short');
       await size(1280, 720); await check(1280, 720, 'short');
       if (hasPanel) {
         const cap = await ownCap(page, sessionId);
@@ -136,18 +136,21 @@ try {
       await shot(1280, 720);
       await size(1440, 900); const long900 = await check(1440, 900, 'long');
       if (hasPanel) assert.ok(long900.panelScrolls, 'the long panel scrolls in itself at 1440x900');
-      assert.ok(long900.stack.bottom <= short1440.stack.bottom + 1, `a long panel does not push the stack's end down (${long900.stack.bottom} > ${short1440.stack.bottom})`);
+      // The cap is the CSS `100% - 168px` of the chat body; main's full stack (before the tabs) ended exactly at it.
+      assert.ok(long900.stack.bottom <= long900.body.bottom - 168 + 1, `a long panel does not push the stack's end under its cap (${long900.stack.bottom} > ${long900.body.bottom - 168})`);
       await shot(1440, 900);
       // 2b. The reply cards cover the chat (the default view): dsh's panel is hidden with the chat, so the stack goes back to
       // its old place (no gap where the hidden panel is) and the cards make room for it (review r1, 2026-11-30).
       if (hasPanel) {
-        await page.locator('[data-composer-plus-todos] [data-composer-plus-chat-toggle="hide"]').click();
+        // The chat toggle is a row of the panel header's "…" menu (dsh's Menu, portaled out of the panel).
+        const chatRow = async (state) => { await page.locator(`#cp-td-${sessionId}-menu`).click(); const row = page.locator(`[role="menuitem"][data-composer-plus-chat-toggle="${state}"]`); await row.waitFor({ timeout: 5000 }); await row.click(); };
+        await chatRow('hide');
         const r = await until(async () => { const v = await measure(page, sessionId); return v.seat === 'open' && v.stack && v.approve ? v : null; }, 'the old place under the reply cards', 10000);
         const beside = await page.locator('[data-composer-plus-todos][data-beside-dsh-panel]').count();
         const feedPad = await page.evaluate(() => parseFloat(getComputedStyle(document.querySelector('[data-composer-plus-reply-feed]')).paddingRight));
         assert.deepEqual([beside, r.approveHit, r.stack.bottom <= r.input.top, feedPad >= 300], [0, true, true, true], `reply cards: ${line(r)}, feed padding ${feedPad}px`);
         note(`1440x900, reply cards (chat hidden): ${line(r).replace(/^dsh panel [^,]*, /, 'dsh panel hidden, ')}`);
-        await page.locator('[data-composer-plus-todos] [data-composer-plus-chat-toggle="show"]').click();
+        await chatRow('show');
         await until(async () => (await measure(page, sessionId)).seat === 'dsh', 'under dsh\'s panel again', 10000);
       }
       // 3. Another chat: dsh's panel keeps dsh's own height (no mark on that chat body).

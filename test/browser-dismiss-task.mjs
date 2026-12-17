@@ -2,10 +2,11 @@
 // given, with the card stack demo (scripts/demo-card-stack.mjs: a throwaway DSH_HOME and HOME, a fake model on 127.0.0.1,
 // made-up items). Headless, with Chromium's sandbox. Never the user's dsh home.
 // 1. Two subagents of the Damon chat fail (the fake model answers HTTP 400): two Sorun cards.
-// 2. × on the first card hides it, the Host keeps it (a second browser context has no such card), no message is sent.
-// 3. "Damon'a sor" (→) of the second card writes its data ("Görev: …") into the composer; it is sent. The fake model, as
+// 2. Gizle (the card's "…" menu; 2026-12-15 it replaced ×) on the first card hides it, the Host keeps it (a second
+//    browser context has no such card), no message is sent.
+// 3. "Damon'a sor" of the second card writes its data ("Görev: …") into the composer; it is sent. The fake model, as
 //    the prompt rule asks, starts a replacement and calls todo_list_remove with task in the same turn: the card leaves the
-//    stack, for this page and the Host (no click on ×).
+//    stack, for this page and the Host (no click on Gizle).
 // 4. No page errors.
 // PLAYWRIGHT=/path/to/playwright node test/browser-dismiss-task.mjs /path/to/dsh/lib/bin.js [...]
 // SHOTS=<folder> writes the stack before and after each dismiss.
@@ -57,12 +58,18 @@ try {
       const shot = async (name) => { if (process.env.SHOTS) await stack.screenshot({ path: join(process.env.SHOTS, `${version}-${name}.png`) }); };
       // 1. Two Sorun cards of the failed tasks (with the provider error as their line).
       await until(async () => (await sorun('Derleme kontrolü').count()) === 1 && (await sorun('Rapor dışa aktarma').count()) === 1, 'two failed task cards');
+      assert.equal(await stack.locator('[role="tab"][data-tab="sorun"]').getAttribute('aria-selected'), 'true', 'the Sorun tab shows first');
       await pause(500); await shot('1-sorun-iki-hatali-kart');
       note('1: two failed subagents: two Sorun cards');
-      // 2. × of the first card: hidden here, kept by the Host (another browser context does not show it), nothing sent.
+      // 2. Gizle of the first card: hidden here, kept by the Host (another browser context does not show it), nothing sent.
+      // A card's buttons show on hover and focus (client.js .cp-cs-btns): hover the card first.
       const before = calls.length;
-      await sorun('Derleme kontrolü').locator('[data-act="close"]').click();
-      await until(async () => (await sorun('Derleme kontrolü').count()) === 0, '× hides the card');
+      await sorun('Derleme kontrolü').hover();
+      const moreBtn = sorun('Derleme kontrolü').locator('button[data-more]');
+      assert.equal(await moreBtn.getAttribute('aria-label'), 'Diğer işlemler: Derleme kontrolü', 'the card\'s "…" has its name');
+      await moreBtn.click();
+      await page.getByRole('menuitem', { name: 'Gizle', exact: true }).click();
+      await until(async () => (await sorun('Derleme kontrolü').count()) === 0, 'Gizle hides the card');
       await until(async () => !(await status()).tasks.some((t) => t.title === 'Derleme kontrolü'), 'the Host leaves the dismissed task out');
       const other = await browser.newContext({ locale: 'tr-TR', timezoneId: 'Europe/Istanbul', viewport: { width: 1360, height: 900 } });
       try {
@@ -73,13 +80,16 @@ try {
         await until(async () => (await s2.locator('[data-card="sorun"]').filter({ hasText: 'Rapor dışa aktarma' }).count()) === 1, 'the other browser reads the stack');
         assert.equal(await s2.locator('[data-card="sorun"]').filter({ hasText: 'Derleme kontrolü' }).count(), 0, 'another browser (no localStorage key) does not show the dismissed card');
       } finally { await other.close(); }
-      assert.equal(calls.length, before, '× sends no message');
+      assert.equal(calls.length, before, 'Gizle sends no message');
       await shot('2-x-sonrasi');
-      note('2: × hides the card here and in another browser (the Host list); nothing sent');
-      // 3. → (Damon'a sor) of the second card, then send: Damon starts a replacement and dismisses the card itself.
-      await sorun('Rapor dışa aktarma').locator('[data-act="main"]').click();
+      note('2: Gizle ("…" menu) hides the card here and in another browser (the Host list); nothing sent');
+      // 3. Damon'a sor of the second card, then send: Damon starts a replacement and dismisses the card itself.
+      await sorun('Rapor dışa aktarma').hover();
+      const ask = sorun('Rapor dışa aktarma').locator('[data-act="main"]');
+      assert.equal(await ask.getAttribute('aria-label'), 'Damon\'a sor: Rapor dışa aktarma', 'the main button: Damon\'a sor');
+      await ask.click();
       const input = page.locator('[data-composer-input]');
-      await until(async () => (await input.innerText()).includes('Görev: Rapor dışa aktarma'), '→ writes the card data');
+      await until(async () => (await input.innerText()).includes('Görev: Rapor dışa aktarma'), 'Damon\'a sor writes the card data');
       assert.match(await input.innerText(), /Durum: Hata verdi/);
       await input.click(); await page.keyboard.press('ControlOrMeta+End'); await page.keyboard.press('Escape'); await page.keyboard.press('Enter');
       await until(() => calls.some((c) => /^Görev: Rapor dışa aktarma/m.test(c.newest)), 'the model got the card');
@@ -87,7 +97,7 @@ try {
       await until(async () => (await status()).tasks.some((t) => t.title === 'Rapor dışa aktarma (yeniden)'), 'the replacement task runs or ended');
       assert.equal((await status()).tasks.some((t) => t.title === 'Rapor dışa aktarma'), false, 'the Host leaves it out');
       await pause(800); await shot('3-damon-kaldirdi');
-      note('3: the sent card: Damon started a replacement and dismissed the card in the same turn (no × click)');
+      note('3: the sent card: Damon started a replacement and dismissed the card in the same turn (no Gizle click)');
       assert.deepEqual(errors, [], 'no page errors');
       passed = true; console.log(`PASS dsh ${version}`);
     } finally {
