@@ -1158,6 +1158,11 @@ const cardsOf = (tr, g) => find(tr, (n) => n.t === 'li' && n.p.className === 'cp
   assert.match(css, /\.cp-cs-card\[data-running="true"\] \.cp-cs-sym\{[^}]*animation:cp-cs-run/);
   assert.match(css, /@media \(prefers-reduced-motion:reduce\)\{[^}]*\.cp-cs-card\[data-running="true"\] \.cp-cs-sym,[^}]*\{animation:none\}/);
   assert.match(css, /\.cp-cs-chip\[aria-pressed="true"\]\{[^}]*background:/); assert.match(css, /\[data-composer-plus-todos\] button:focus-visible\{outline:/);
+  // The canvas line of a running task is blue, dashed and still (Furkan, 2026-12-17): no animation, no flow keyframes
+  // (an open canvas made about 60 style passes per second; test/browser-idle-cpu.mjs).
+  const cvRun = css.match(/\.cp-cv-lines path\.run\{([^}]*)\}/)?.[1] ?? '';
+  assert.match(cvRun, /stroke-dasharray:12 10/, 'the running-task line is dashed'); assert.match(cvRun, /stroke:var\(--dsw-alias-state-business-primary/, 'and blue');
+  assert.doesNotMatch(cvRun, /animation/, 'the running-task line has no animation'); assert.doesNotMatch(css, /cp-cv-flow/, 'no flow keyframes');
   mem.delete(KEY); items = savedItems; tasks = savedTasks; await panelProps.store.load('s-assistant'); rt.clear(); tree = panel();
 }
 

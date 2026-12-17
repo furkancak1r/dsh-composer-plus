@@ -7,7 +7,8 @@
 //    reload, Sohbeti gizle hides it.
 // 2. The canvas row of that menu opens the canvas: it covers the whole chat body; the chat, the message box and the panel are hidden;
 //    the Damon hub in the middle, the panel's groups as islands around it (no two overlap, none covers the hub), a line to
-//    each island, a moving line for each running task; the same cards as the panel; a minimap.
+//    each island, a still dashed line for each running task (no animation: an open canvas makes no style pass per frame);
+//    the same cards as the panel; a minimap.
 // 3. Pan (drag, Shift+wheel), zoom at the pointer (the wheel, + and −), the zoom levels (far: counts only; near: cards),
 //    "Damon'a dön"; the view stays after a reload.
 // 4. "Yalnız bana bekleyenler" hides the cards that do not wait for you.
@@ -20,19 +21,22 @@
 // 75%, for test/browser-canvas-mockup.mjs PAIR=1), tuval-yan-panel-<scheme>, kartlar-sohbet-gizli-<scheme>,
 // sohbet-acik-<scheme>, yanit-karti-<scheme>. SHOT=1 (with the English model, LANG=en) writes
 // assets/features/assistantReplyCards.webp.
+// PLUGIN=<folder>: another Composer Plus copy (for example the files of an older commit), to show a check red before a fix.
 // PLAYWRIGHT=/path/to/playwright node test/browser-status-canvas.mjs /path/to/dsh/lib/bin.js [...]
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { readFileSync, statSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { rm } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { APPROVAL, fakeModel, demoHome, startDemo, seed, rpcOf } from '../scripts/demo-card-stack.mjs';
 const require = createRequire(import.meta.url);
 if (!process.env.PLAYWRIGHT || process.argv.length < 3) throw Error('Set PLAYWRIGHT and pass one or more dsh CLI entry paths');
 const { chromium } = require(process.env.PLAYWRIGHT);
 const repo = fileURLToPath(new URL('..', import.meta.url));
+const plugin = process.env.PLUGIN ? resolve(process.env.PLUGIN) : repo;
+statSync(join(plugin, 'client.js')); // a wrong PLUGIN fails here with its path
 const SCHEME = process.env.SCHEME === 'dark' ? 'dark' : 'light'; const TAG = process.env.TAG ? `-${process.env.TAG}` : '';
 const EN = process.env.LANG_UI === 'en';
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -62,7 +66,7 @@ try {
   for (const [index, bin] of process.argv.slice(2).entries()) {
     const version = JSON.parse(readFileSync(join(bin, '../../package.json'), 'utf8')).version;
     console.log(`dsh ${version}`);
-    const where = await demoHome(model.address().port);
+    const where = await demoHome(model.address().port, { plugin });
     let demo; let context; let page; let passed = false; const errors = [];
     const note = (line) => console.log(`  ${line}`);
     const shot = async (name, opts = {}) => { if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, `${name}-${SCHEME}${TAG}.png`), ...opts }); };
@@ -188,9 +192,17 @@ try {
       assert.ok(Math.abs(mid(l.hub)[0] - mid(l.view)[0]) < 2 && Math.abs(mid(l.hub)[1] - mid(l.view)[1]) < 2, 'the hub in the middle');
       assert.deepEqual(l.islands.map((i) => i.key).sort(), ['bitti', 'kararlar', 'onay', 'senden', 'sorun', 'suruyor', 'updates'].sort(), 'the islands');
       assert.deepEqual(overlaps([...l.islands, { key: 'hub', ...l.hub }]), [], 'no two islands overlap, none covers the hub');
-      // The demo's long tasks can end before this step (dsh's subagent life): the moving lines match the running cards.
+      // The demo's long tasks can end before this step (dsh's subagent life): the dashed lines match the running cards.
       const runCards = await canvas.locator('.cp-cv-world [data-cv-key][data-run]').count();
-      assert.ok(l.paths >= l.islands.length, `a line to each island (${l.paths})`); assert.equal(l.runs, runCards, `a moving line for each running task (${l.runs})`);
+      assert.ok(l.paths >= l.islands.length, `a line to each island (${l.paths})`); assert.equal(l.runs, runCards, `a dashed line for each running task (${l.runs})`);
+      // Each running-task line is dashed and still (Furkan, 2026-12-17: no cp-cv-flow; test/browser-idle-cpu.mjs canvas
+      // budget): the real lines and one test line put into the canvas for a moment (the demo's tasks can end first).
+      const runLines = await canvas.locator('.cp-cv-lines').evaluate((svg) => {
+        const read = (p) => { const s = getComputedStyle(p); return { dash: s.strokeDasharray, animation: s.animationName, running: p.getAnimations().length }; };
+        const probe = document.createElementNS('http://www.w3.org/2000/svg', 'path'); probe.setAttribute('class', 'run'); probe.setAttribute('d', 'M0 0L40 40'); svg.append(probe);
+        const out = [...svg.querySelectorAll('path.run')].map(read); probe.remove(); return out;
+      });
+      assert.ok(runLines.length === l.runs + 1 && runLines.every((r) => r.dash !== 'none' && r.animation === 'none' && r.running === 0), `each running-task line is dashed and has no animation: ${JSON.stringify(runLines)}`);
       const left = l.islands.filter((i) => ['onay', 'senden', 'sorun'].includes(i.key)); const right = l.islands.filter((i) => ['suruyor', 'bitti', 'kararlar'].includes(i.key));
       assert.ok(left.every((i) => i.x + i.w < l.hub.x) && right.every((i) => i.x > l.hub.x + l.hub.w), 'your groups at the left, the work at the right');
       assert.ok(l.islands.find((i) => i.key === 'updates').y + l.islands.find((i) => i.key === 'updates').h < l.hub.y, 'the updates above the hub');
@@ -211,7 +223,7 @@ try {
       assert.deepEqual([md.ol, md.ul, md.border], ['list-item', 'disc', 'none'], `a list in a reply card on the canvas: ${JSON.stringify(md)}`);
       assert.ok(parseFloat(md.h3) > 12 && parseFloat(md.code) > 11, `a heading and code in a reply card on the canvas: ${JSON.stringify(md)}`);
       await shot('composer-plus');
-      note(`2: the canvas covers the chat body; hub in the middle at ${l.pct}; ${l.islands.length} islands, no overlap; ${l.paths} lines (${l.runs} moving); minimap`);
+      note(`2: the canvas covers the chat body; hub in the middle at ${l.pct}; ${l.islands.length} islands, no overlap; ${l.paths} lines (${l.runs} dashed, still: ${runLines[0].dash}); minimap`);
       // 2b. After "Damon'a dön", the zoom buttons at the bottom left cover no island, in each window width.
       const zoomFree = [];
       for (const width of [1280, 1360, 1440, 1920]) {

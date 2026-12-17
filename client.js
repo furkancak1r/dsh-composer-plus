@@ -4041,7 +4041,8 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       + `@media (prefers-reduced-motion:reduce){[${TODOS_ATTR}] .cp-cs-card[data-running="true"] .cp-cs-sym,[${TODOS_ATTR}] .cp-td-btn[data-refreshing="true"] > *,[${TODOS_ATTR}] .cp-st-skel{animation:none}[${TODOS_ATTR}] .cp-st-spin{display:none}[${TODOS_ATTR}] .cp-st-body > *{transition:none}}`
       // Canvas view (like the "Sonsuz tuval" mockup): over the whole chat body; the chat under it is hidden, not removed (its
       // scroll and draft stay). The Damon hub in the middle, the groups as islands around it, a line from the hub to each
-      // island (a moving dashed line for each task that runs), the zoom level decides what an island shows (far: its count,
+      // island (a still blue dashed line for each task that runs: no animation, so an open canvas makes no style pass per
+      // frame; test/browser-idle-cpu.mjs), the zoom level decides what an island shows (far: its count,
       // near: its cards, close: every line of a card), a minimap and a side panel for the card that you click.
       + `[${TODOS_ATTR}][data-canvas]{position:absolute;inset:0;z-index:20;width:auto;max-width:none;max-height:none;margin:0;border:0;border-radius:0;box-shadow:none;overflow:clip}[${CANVAS_ATTR}="open"]>:not([${TODOS_ATTR}]){visibility:hidden}`
       + `[${TODOS_ATTR}] .cp-cv-bar{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:8px 12px;border-bottom:.5px solid var(--dsw-alias-border-l1)}[${TODOS_ATTR}] .cp-cv-grow{flex:1}`
@@ -4051,7 +4052,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       + `[${TODOS_ATTR}] .cp-cv{display:flex;flex-direction:column;flex:1;min-height:0}[${TODOS_ATTR}] .cp-cv-view{position:relative;flex:1;min-height:0;overflow:hidden;overflow:clip;touch-action:none;user-select:none;-webkit-user-select:none;cursor:grab;background-image:radial-gradient(var(--dsw-alias-border-l1,rgba(127,127,127,.35)) 1.2px,transparent 1.2px);background-size:24px 24px}[${TODOS_ATTR}] .cp-cv-view[data-drag]{cursor:grabbing}`
       + `[${TODOS_ATTR}] .cp-cv-world{position:absolute;left:0;top:0;transform-origin:0 0}`
       + `[${TODOS_ATTR}] .cp-cv-lines{position:absolute;left:0;top:0;width:1px;height:1px;overflow:visible;pointer-events:none}[${TODOS_ATTR}] .cp-cv-lines path{fill:none;stroke:var(--dsw-alias-border-l3,rgba(127,127,127,.45));stroke-width:2}[${TODOS_ATTR}] .cp-cv-lines circle{fill:var(--dsw-alias-bg-base);stroke:var(--dsw-alias-border-l3,rgba(127,127,127,.45));stroke-width:2}`
-      + `[${TODOS_ATTR}] .cp-cv-lines path.run{stroke:var(--dsw-alias-state-business-primary,#3b6cf6);stroke-width:3;stroke-dasharray:12 10;animation:cp-cv-flow 2s linear infinite}[${TODOS_ATTR}] .cp-cv-lines circle.run{fill:var(--dsw-alias-state-business-primary,#3b6cf6);stroke:var(--dsw-alias-state-business-primary,#3b6cf6)}@keyframes cp-cv-flow{to{stroke-dashoffset:-44}}`
+      + `[${TODOS_ATTR}] .cp-cv-lines path.run{stroke:var(--dsw-alias-state-business-primary,#3b6cf6);stroke-width:3;stroke-dasharray:12 10}[${TODOS_ATTR}] .cp-cv-lines circle.run{fill:var(--dsw-alias-state-business-primary,#3b6cf6);stroke:var(--dsw-alias-state-business-primary,#3b6cf6)}`
       + `[${TODOS_ATTR}] .cp-cv-hub{position:absolute;left:-104px;top:-104px;box-sizing:border-box;width:208px;height:208px;display:grid;place-content:center;gap:4px;border:.5px solid var(--dsw-alias-border-l3,rgba(127,127,127,.45));border-radius:50%;corner-shape:round;background:var(--dsw-alias-bg-base);text-align:center}`
       + `[${TODOS_ATTR}] .cp-cv-hub b{font-size:34px;line-height:40px;font-weight:600}[${TODOS_ATTR}] .cp-cv-hub span{font-size:16px;line-height:22px;color:var(--dsw-alias-label-secondary)}`
       + `[${TODOS_ATTR}] .cp-cv-isl{position:absolute;box-sizing:border-box;width:400px;padding:16px;border:.5px solid var(--dsw-alias-border-l1);border-radius:20px;background:var(--dsw-alias-bg-base);box-shadow:0 1px 2px rgba(0,0,0,.05)}`
@@ -4072,7 +4073,6 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       + `[${TODOS_ATTR}] .cp-cv-side>.cp-cv-x{position:absolute;top:12px;right:12px}[${TODOS_ATTR}] .cp-cv-side h3{margin:0 40px 12px 0;padding:0;font-size:13px;line-height:18px;font-weight:600;color:var(--dsw-alias-label-secondary)}[${TODOS_ATTR}] .cp-cv-side h3:focus{outline:none}`
       + `[${TODOS_ATTR}] :is(.cp-cv-view,.cp-cv-mm,[data-cv-key]):focus-visible{outline:var(--dsw-focus-ring-width,2px) solid var(--dsw-focus-ring-color,var(--dsw-alias-state-business-primary));outline-offset:-2px}`
       + `@media (hover:hover){[${TODOS_ATTR}] .cp-cv-ih:hover,[${TODOS_ATTR}] .cp-cv-back:hover:not([aria-pressed="true"]){background:var(--dsw-alias-interactive-bg-hover)}}`
-      + `@media (prefers-reduced-motion:reduce){[${TODOS_ATTR}] .cp-cv-lines path.run{animation:none}}`
       + `@media (max-width:600px){[${TODOS_ATTR}] .cp-cv-side{top:auto;width:100%;height:82%;border-left:0;border-top:.5px solid var(--dsw-alias-border-l1);border-radius:16px 16px 0 0}[${TODOS_ATTR}] .cp-cv-mm{width:128px;height:92px}[${TODOS_ATTR}] .cp-cv-hint{display:none}}`;
     const finite = (n) => typeof n === 'number' && Number.isFinite(n);
     /** The canvas view that this browser keeps: { view: {x, y, k} | null }; junk reads as empty, and the card places that an
@@ -6479,7 +6479,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
     /** The canvas of the Damon status panel (tuval; the "Sonsuz tuval" mockup of 2026-11-19): `islands` [{ key, title,
      * count, tone, body?, cards: [{ key, label, el, side?, mine?, run? }], quiet?, mine? }] are the panel's groups with its
      * own card elements (StatusPanel draws them, with their handlers). The Damon hub (`hub`: { running, waiting }) is in the
-     * middle, the islands have fixed places around it (canvasLayout) and a line to it; a moving dashed line goes to each
+     * middle, the islands have fixed places around it (canvasLayout) and a line to it; a still blue dashed line goes to each
      * task that runs. Drag (one pointer) or Shift+wheel moves the canvas; the wheel, a trackpad pinch, a two-finger pinch, +
      * and − zoom at the pointer (25%–160%); the zoom level decides what an island shows (canvasMode). A click on a card opens
      * it in the side panel (`sel`, `onSel`, `onCloseSide`); "Yalnız bana bekleyenler" shows only what waits for you;
