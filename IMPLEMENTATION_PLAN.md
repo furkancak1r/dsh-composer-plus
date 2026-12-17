@@ -58,9 +58,27 @@ The shared shell reader `shellCommands` (index.js) and its port in `opencode/src
 - pwsh smart quotes and dashes (U+2018–201E, U+2013–2015): not in this change.
 - No local pwsh.
 
+## Finish phase (main merge, push, CI)
+
+Approval (Furkan, exact text, typed in the Assistant chat on 2026-12-17, onay-jetonu `2026-12-17-cr-1`, not live): "Onaylıyorum (canlı değil): Composer Plus satır başı işi yeni sohbette sürsün, eski sohbet arşivlensin; fix/shell-reader-carriage-return dalına git merge main alınsın, çakışmalar (IMPLEMENTATION_PLAN.md, index.js) elle çözülsün; plan son kontrol noktasıyla commit edilsin; tek review, testler, dal push ve CI, main'e merge ve push, main CI okunsun; fix/red-browser-tests dalı silinsin; geçici klasör silinsin: /Users/furkancakir/Library/Caches/fix-red-browser-tests". This chat's scope: the merge of main, the plan commit, one review round, the tests, the branch push and CI, the merge into main, the main push and main CI. Another agent removes the fix/red-browser-tests branch and the folder. Out of scope: the live copy, Tether code, the real pwsh behavior (smart quotes, long dashes).
+
+- Start: HEAD d8e0ed11, local main 4e2d32e8, clean tree. origin/main is 1c259275 (one commit after 4e2d32e8: PDOS routes and `test/pdos-routes.test.mjs`, no file of this branch).
+- Merge commit 9f96c43d (`git merge main`, main 4e2d32e8). Conflicts only in `IMPLEMENTATION_PLAN.md` and `index.js`, resolved by hand with the edit tool.
+- `IMPLEMENTATION_PLAN.md`: this section first, then main's plan unchanged (checked with `cmp` against the two parents).
+- `index.js`, two hunks in `shellCommands`:
+  - The command end: main's pwsh call operator line (`&` sets `call`) stays, and the line end test keeps the branch form (`\n` or `\r`; `\r` reaches it only in pwsh).
+  - The `{`/`}` group end: the branch's end test (`blank()`, and `\r` only in pwsh; sh keeps `{\r` in the word) and main's `groupStart()` test (in sh a `{` after a program word is an argument), both. The `#` comment: the branch's loop (pwsh: `\r` ends the comment).
+- Expert check (code reading of the raw diff of both parents against e14fe76a): main's other `index.js` changes (expanded words `seen.exp`, the call operator, the pwsh `$_` reads, `groupStart`, the ssh commands, `iex -Command`, `cmd` without `/c`) read their words from `shellCommands` and add no own white space rule. The ssh command and `-o ProxyCommand` texts go again to `shellCommands` as sh and as pwsh, so the sh reading keeps `x\r#` as one word and reads the command after it. `groupStart()` can only make fewer `{` open a group; `{\r` in sh stays a word as before.
+- Tether: no change. The fix adds no `FEATURES` id and no route, so `tether/FEATURES.md` gets no row.
+
+### Not verified (finish phase)
+
+- A direct `node -e` probe of the merged reader with `\r` rows in ssh commands: the removal guard of this chat refused the bash call (its text has a branch removal), and it was not tried again. The expert check above is code reading; the proof is the test suite and CI.
+- `pwsh -Command -\r` (the last word of a CRLF line in bash): main's stdin check compares the word with `-`. Whether pwsh reads its standard input for `-\r` is not known (no local pwsh).
+
 ## Last checkpoint
 
-2026-12-17: commits 791d924c (fix) and the review-fix commit. Last passing commands: `node test/removal-guard.test.mjs`, `node test/assistant-task-guards.test.mjs`, `node test/blocked-commands.test.mjs`, `node test/opencode-pdos.test.mjs`, `npm test` (197/197). Open steps: none in this scope. Push, main and the live copy need a separate approval.
+2026-12-17: merge commit 9f96c43d (main 4e2d32e8). Last passing commands (after the merge): `node test/removal-guard.test.mjs`, `node test/blocked-commands.test.mjs`, `node test/assistant-task-guards.test.mjs`, `node test/opencode-pdos.test.mjs`, `node --check index.js`. Open steps: one review round on the merge resolution, `npm test` and `npm run test:all`, the plan commit, the branch push and branch CI, the merge into main, `npm test` on main, the main push, main CI. After the merge into main, no commit on the branch.
 
 ---
 
