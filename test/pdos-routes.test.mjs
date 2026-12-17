@@ -292,12 +292,25 @@ try {
     await tick();
     assert.equal(attempts.length, attemptsBefore + 1, 'backoff: the next tick does not retry it yet');
     failCreate = false;
-    // Recovery: an expired lease on a dead session is settled (retry path); the manual board
-    // start still works right away; on a live session the lease reattaches with a new generation.
-    const expire = (taskId, sessionId) => execPdos.store().appendEvent({ type: 'execution.started', actor: 'engine', payload: { execution: { id: execPdos.store().ids('execution'), taskId, root: execRoot, workerId: 'pdos-executor', attempt: 99, lease: { ownerId: 'pdos-executor', generation: 99, expiresAt: 1 }, startedAt: 1, sessionId } } });
+    // Recovery: dead dispatched sessions wait, an execution without dispatch stays retryable,
+    // and a live session reattaches with a new generation.
+    const expire = (taskId, sessionId, endReason) => {
+      const id = execPdos.store().ids('execution');
+      execPdos.store().appendEvent({ type: 'execution.started', actor: 'engine', payload: { execution: { id, taskId, root: execRoot, workerId: 'pdos-executor', attempt: 99, lease: { ownerId: 'pdos-executor', generation: 99, expiresAt: 1 }, startedAt: 1, sessionId } } });
+      if (endReason) execPdos.store().appendEvent({ type: 'execution.ended', actor: 'engine', payload: { executionId: id, reason: endReason } });
+    };
     expire(startable, 'ses_started1');
+    const beforeRecovery = prompts.length;
     await tick();
-    assert.equal((await call(execRoutes, PDOS_TASK_PATH, { query: `?id=${startable}` })).body.task.status, 'NEEDS_REVISION', 'an expired lease on a dead session: the retry settle');
+    assert.equal((await call(execRoutes, PDOS_TASK_PATH, { query: `?id=${startable}` })).body.task.status, 'WAITING_USER', 'a dead recorded session cannot establish a clean retry');
+    assert.equal((await call(execRoutes, PDOS_ENGINE_PATH, { body: { action: 'taskStart', operationId: 'start-uncertain', taskId: startable } })).status, 409);
+    await tick();
+    assert.equal(prompts.length, beforeRecovery, 'neither a board start nor another tick dispatches an uncertain task');
+    const noDispatch = { operationId: 'exec-no-dispatch-run', type: 'task.transition', payload: { taskId: autoTask, to: 'RUNNING', evidence: { lease: { generation: 98, expiresAt: Date.now() + 60000 } } } };
+    assert.equal((await call(execRoutes, PDOS_TASKS_PATH, { body: noDispatch })).status, 200);
+    expire(autoTask, 'ses_never_dispatched', 'start failed');
+    await tick();
+    assert.equal((await call(execRoutes, PDOS_TASK_PATH, { query: `?id=${autoTask}` })).body.task.status, 'NEEDS_REVISION', 'a recorded pre-dispatch failure remains retryable');
     assert.equal(attempts.length, attemptsBefore + 1, 'the backed-off task was not retried by that tick either');
     const manual = await call(execRoutes, PDOS_ENGINE_PATH, { body: { action: 'taskStart', operationId: 'start-manual-again', taskId: slotted } });
     assert.equal(manual.status, 200, 'the board start bypasses the auto-start backoff');
@@ -309,6 +322,63 @@ try {
     assert.equal(reattached.executions.at(-1).lease.generation, 100, 'the lease generation grew');
     assert.equal(reattached.executions.at(-2).endedAt !== undefined, true, 'the expired execution was ended');
     execCtx.effects.forEach((off) => off?.());
+  }
+
+  // An isolated host reopens the same ledger after the previous process lost its response.
+  // The fake provider owns receipts separately; the restarted host has no live agent.
+  {
+    const restartHome = join(root, 'executor-restart');
+    const init = fakeCtx();
+    const receipts = new Map();
+    let dispatches = 0;
+    let effectAcknowledged;
+    const providerEffect = new Promise((resolve) => { effectAcknowledged = resolve; });
+    const controller = {
+      create: async () => ({ sessionId: 'ses_lost_response' }),
+      prompt: ({ sessionId, requestId }) => {
+        dispatches += 1;
+        receipts.set(sessionId, { requestId, value: 'committed' });
+        effectAcknowledged();
+        return new Promise(() => {}); // no result was returned to the original host
+      },
+    };
+    init.ctx.sessionController = controller;
+    installPdos(init.ctx, restartHome);
+    await call(init.routes, PDOS_PATH, { body: { on: true } });
+    const project = await call(init.routes, PDOS_TASKS_PATH, { body: { operationId: 'seed-project', type: 'project.upsert', payload: { project: { name: 'Fixture', roots: [restartHome], autonomy: 3 } } } });
+    assert.equal(project.status, 200);
+    const task = await call(init.routes, PDOS_TASKS_PATH, { body: { operationId: 'seed-task', type: 'task.create', payload: { title: 'Local simulated effect', projectId: project.body.result.projectId } } });
+    const taskId = task.body.result.taskId;
+    await call(init.routes, PDOS_TASKS_PATH, { body: { operationId: 'seed-ready', type: 'task.transition', payload: { taskId, to: 'READY' } } });
+    void call(init.routes, PDOS_ENGINE_PATH, { body: { action: 'taskStart', operationId: 'single-start', taskId } });
+    await providerEffect;
+    const detail = (await call(init.routes, PDOS_TASK_PATH, { query: `?id=${taskId}` })).body;
+    const [execution] = detail.executions;
+    assert.equal(detail.task.status, 'RUNNING');
+    init.effects.forEach((off) => off?.());
+
+    const restarted = fakeCtx();
+    restarted.ctx.sessionController = controller;
+    const originalNow = Date.now;
+    Date.now = () => execution.lease.expiresAt + 1;
+    try {
+      const runtime = installPdos(restarted.ctx, restartHome);
+      await call(restarted.routes, PDOS_PATH, { body: { on: true } });
+      await runtime.executorTick();
+      const recovered = (await call(restarted.routes, PDOS_TASK_PATH, { query: `?id=${taskId}` })).body;
+      assert.equal(recovered.task.status, 'WAITING_USER');
+      assert.deepEqual(recovered.executions.map(({ id }) => id), [execution.id]);
+      assert.equal((await call(restarted.routes, PDOS_ENGINE_PATH, { body: { action: 'taskStart', operationId: 'another-start', taskId } })).status, 409);
+      await runtime.executorTick();
+      assert.equal(receipts.get(execution.sessionId)?.value, 'committed', 'the fixture can read the original receipt without dispatch');
+      const paused = await call(restarted.routes, PDOS_TASKS_PATH, { body: { operationId: 'operator-pauses', type: 'task.transition', payload: { taskId, to: 'PAUSED' } } });
+      assert.equal(paused.status, 200, 'an operator may still resolve the waiting state explicitly');
+      await runtime.executorTick();
+      assert.equal(dispatches, 1, 'neither waiting nor an explicit pause replays the turn');
+    } finally {
+      Date.now = originalNow;
+      restarted.effects.forEach((off) => off?.());
+    }
   }
 
   console.log('pdos-routes: ok');
