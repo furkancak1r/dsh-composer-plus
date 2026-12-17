@@ -8,7 +8,7 @@
 // 3 Sürüyor (2 tasks and 1 item of Damon), 2 Bugün bitti, 2 notes of yours. The tasks are subagents of the Damon chat
 // that the fake model starts; their children end or keep running by their prompt words.
 import { createServer } from 'node:http';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { spawn, execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, mkdir, writeFile, symlink, realpath, rm } from 'node:fs/promises';
@@ -219,8 +219,11 @@ export async function fakeModel(calls = [], lang = 'tr', { onRequest } = {}) {
 }
 
 /** A throwaway dsh home with Composer Plus (this repo, linked; `plugin`: another copy, for example main's files), the fake
- * model, made-up projects and Damon on. */
+ * model, made-up projects and Damon on. `plugin` must be a git checkout (a `.git` folder or a worktree's `.git` file): the
+ * Host half sends the anonymous usage count only from a copy without `.git` (index.js installActiveCount), and a test
+ * must not add to the release's counts. For the files of an older commit: `git worktree add --detach <dir> <commit>`. */
 export async function demoHome(modelPort, { plugin = repo } = {}) {
+  if (!existsSync(join(plugin, '.git'))) throw Error(`demoHome: ${plugin} is not a git checkout (no .git): its Host half would send the usage count`);
   const home = await realpath(await mkdtemp(join(tmpdir(), 'dsh-card-stack-')));
   const dshHome = join(home, '.dsh'); const profile = join(dshHome, 'profiles/web');
   await mkdir(join(profile, 'node_modules'), { recursive: true });

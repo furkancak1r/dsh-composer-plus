@@ -865,7 +865,7 @@ const cardsOf = (tr, g) => find(tr, (n) => n.t === 'li' && n.p.className === 'cp
   assert.equal(cards.length, keys.length, 'one canvas card per item');
   for (const c of cards) { assert.equal(c.p.tabIndex, 0, 'a card is focusable'); assert.equal(c.p.role, 'group'); assert.ok(c.p['aria-label'], 'a card has a name'); }
   assert.ok(find(r.cvTree, (n) => n.p?.['data-cv-key'] === 'senden|s1')[0].p['data-mine'] === '', 'a For you card waits for you (Yalnız bana bekleyenler)');
-  assert.ok(find(r.cvTree, (n) => n.p?.['data-cv-key'] === 'suruyor|c-run')[0].p['data-run'] === '', 'a running task gets its moving line');
+  assert.ok(find(r.cvTree, (n) => n.p?.['data-cv-key'] === 'suruyor|c-run')[0].p['data-run'] === '', 'a running task gets its dashed line');
   const view = find(r.cvTree, (n) => n.p?.className === 'cp-cv-view')[0];
   assert.equal(view.p.tabIndex, 0, 'the canvas is focusable'); assert.equal(view.p['aria-label'], 'canvas.help:{"name":"Damon"}');
   for (const [sel, label] of [['data-cv-only', 'canvas.onlyMine'], ['data-cv-home', 'canvas.home:{"name":"Damon"}']]) assert.equal(text(find(r.cvTree, (n) => n.t === 'button' && n.p[sel] !== undefined)[0]), label, label);

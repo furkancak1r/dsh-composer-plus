@@ -6534,7 +6534,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
           }
         }
         // The last drawn text, not svg.innerHTML: the browser writes `<path …></path>` for the `<path …/>` above, so that
-        // test never matched; each draw (every status read) made the lines again and started their animation again.
+        // test never matched; each draw (every status read) made the lines again (new SVG nodes and a style pass).
         if (drawn.current.svg !== svg || drawn.current.out !== out) { svg.innerHTML = out; drawn.current = { svg, out }; }
       });
       // A reply card's image (dsh's <img loading="lazy">) loads or fails after the measure above: draw again, so that the

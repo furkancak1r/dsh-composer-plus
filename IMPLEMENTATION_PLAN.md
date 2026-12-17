@@ -76,10 +76,10 @@ Earlier runs (72504011 and 9136b10f, before the review fixes):
 | panel-cap | alpha.4 | 1/1 red | 3/3 PASS (after the main merge) |
 | idle-cpu damon, running views | rc.2 | red (seed, then spinner check) | PASS (VIEWS=damon,running; IDLE_S=30 once, 10 once) |
 | idle-cpu damon, running views | rc.5 | PASS | PASS (IDLE_S=10) |
-| idle-cpu canvas-motion | rc.5 / rc.2 | red 1820, 1811 / not reached | red: rc.5 311 per 5 s; rc.2 1881 per 30 s. OPEN (cause 6) |
+| idle-cpu canvas-motion | rc.5 / rc.2 | red 1820, 1811 / not reached | red: rc.5 311 per 5 s; rc.2 1881 per 30 s. Fixed in 34c57e2e (cause 6, see "Canvas line fix") |
 - `npm test` after the merge: "test:all: 197/197 passed". `git diff --check`: clean.
 
-## Open: idle-cpu canvas-motion (needs Furkan's choice; Composer Plus development is on hold)
+## Done: idle-cpu canvas-motion (Furkan chose option 1 on 2026-12-17; fixed in 34c57e2e)
 The red check is right: Composer Plus's own `cp-cv-flow` (client.js TODOS_CSS, `.cp-cv-lines path.run`, a
 stroke-dashoffset animation, 2 s, infinite) makes about 60 style passes per second while a task runs and the canvas is
 open. Options:
@@ -90,6 +90,61 @@ open. Options:
 3. Keep the animation and leave the canvas lines out of the test's budget (PAUSE `.cp-cv-lines`): no product change,
    but a weaker check (the rule of this task: needs Furkan's yes).
 
+## Canvas line fix (34c57e2e, 2026-12-17)
+Approval (Furkan, exact text, typed in the Assistant chat on 2026-12-17, onay-jetonu 2026-12-17-cp-tuval-1, not live,
+local commit only): "Onaylıyorum (canlı değil, yalnız yerel commit): Composer Plus tuvalindeki çalışan iş çizgisi
+hareketsiz kesik çizgi olsun; features.json'daki tuval cümlesi İngilizce, Çince, Türkçe, İspanyolca, Portekizce
+(Brezilya), Fransızca, Almanca, Rusça, Japonca, Korece, Endonezce, Vietnamca, Hintçe metinlerde ve llms metninde
+güncellensin, README'ler ve llms.txt deponun kendi komutuyla yeniden üretilsin; test, ekran görüntüsü, review".
+Changes:
+- client.js TODOS_CSS: no `animation:cp-cv-flow`, no `@keyframes cp-cv-flow`, no reduced-motion rule for `path.run`.
+  Kept: stroke `--dsw-alias-state-business-primary`, width 3, `stroke-dasharray:12 10`, `circle.run`. Two comments.
+- docs/features.json `assistantTodos` (index 54): only the canvas line sentence in the 13 `how` texts and `llms`
+  (checked by a script: no other feature, key or language changed). `npm run build:readme`: each of the 13 READMEs and
+  llms.txt has 1 changed line (`git diff --numstat` 1/1), the same sentence.
+- test/browser-status-canvas.mjs: computed style of each `path.run` (the real lines plus one probe path for a moment,
+  because the demo's tasks can end first): stroke-dasharray not 'none', animationName 'none', `getAnimations()` empty.
+  New `PLUGIN=<folder>` runs it on another Composer Plus copy.
+- test/assistant-todos-client.test.mjs (npm test): the `path.run` rule has the dash and the blue stroke, no
+  `animation`; no `cp-cv-flow` in the CSS.
+- Tether: no change (no line animation under tether/; the canvas is desktop only in tether/FEATURES.md).
+Checks (headless, chromiumSandbox true, one test at a time):
+| Check | dsh | Result |
+|---|---|---|
+| `npm test` | - | 197/197 passed |
+| browser-status-canvas (new code) | 0.3.0-rc.2, 0.2.1-rc.2 | PASS each ("still: 12px, 10px") |
+| browser-status-canvas, `PLUGIN=` main folder (main 06bd9d8b; its client.js blob 5bce006a = the branch before the fix) | 0.3.0-rc.2 | RED as expected: `[{"dash":"12px, 10px","animation":"cp-cv-flow","running":1}]` |
+| browser-idle-cpu `IDLE_S=10`, all 3 views, same budget | 0.3.0-rc.2 | PASS; canvas-motion styleCount 125 (before: 628, red) |
+| browser-idle-cpu `IDLE_S=10`, all 3 views, same budget | 0.2.2-rc.5 | PASS; canvas-motion styleCount 74 (before: 1811 per 30 s) |
+| browser-status-refresh | 0.2.3-alpha.4, 0.2.2-rc.5 | PASS each |
+| browser-panel-cap | 0.2.2-rc.5 | PASS |
+Shots: ~/Library/Caches/fix-red-browser-tests/shots/idle-canvas-motion-0.3.0-rc.2-{before,after}.png (the same look:
+blue dashed lines; only the motion is gone), plus idle-{damon,running,canvas}-{motion,reduced-motion}-<dsh>-after.png
+of 0.3.0-rc.2 and 0.2.2-rc.5.
+
+Review round 3 (review-guard-3, default model, on `git diff main...HEAD` at 34c57e2e): P0 0, P1 0, P2 0, P3 2, P4 3.
+Fixed in the next commit without a new round (rule: a round with no P1/P2):
+- P3: the canvas check read only the path's own animation; an animation of a parent, SMIL or a script also moves the
+  dashes. Now it also reads `strokeDashoffset` of each `path.run` twice, 1 s apart, and needs the same value (the probe
+  is removed in `finally`; a redraw in that second reads again, at most 3 times).
+- P3: `PLUGIN=` with a copy without `.git` would send the usage count (index.js installActiveCount: `dev` = a `.git`
+  next to index.js). `demoHome` (scripts/demo-card-stack.mjs) now refuses a plugin folder without `.git`; this also
+  covers PLUGIN in browser-reply-scroll. Comments name `git worktree add --detach <dir> <commit>`.
+- P4: the count of real lines is read in the same evaluate as the probe (not from the earlier layout read).
+- P4: vi "màu xanh" → "màu xanh dương" (blue, as in changesPanel); `npm run build:readme` wrote README.vi.md only.
+- P4: stale "moving line" / "restarts their animation" wording in test/assistant-todos-client.test.mjs,
+  test/browser-idle-cpu.mjs and a client.js comment. (tether/FEATURES.md keeps its dated 2026-12-07 history: Tether
+  is out of scope.)
+Checks after the fixes:
+| Check | dsh | Result |
+|---|---|---|
+| `npm test` (before the last client.js comment-only edit) | - | 197/197 passed |
+| `node --check client.js`, `node test/assistant-todos-client.test.mjs` (after it) | - | ok |
+| browser-status-canvas (new code) | 0.3.0-rc.2 | PASS ("still: 12px, 10px, offset 0px after 1 s") |
+| browser-status-canvas, `PLUGIN=` main folder (old code) | 0.3.0-rc.2 | RED as expected: `{"offset":"0px","animation":"cp-cv-flow","running":1,"later":"-22.0006px"}` |
+| `demoHome(1, { plugin: <folder without .git> })` | - | throws "is not a git checkout (no .git)" |
+| browser-idle-cpu `IDLE_S=10 VIEWS=canvas` | 0.3.0-rc.2 | PASS; canvas-motion styleCount 114 |
+
 ## Open: Light running spinners docs on dsh 0.3 (development on hold, docs not changed)
 `docs/features.json` `lightSpinners` (13 `how` texts, `llms`, and the generated READMEs and llms.txt) says that the
 switch has no effect on dsh 0.2.3-alpha.4. dsh 0.3.0-rc.2 also draws the spinner with spans (cause 3), so the switch has
@@ -97,9 +152,11 @@ no effect there too. The sentence should name "0.2.3-alpha.4 and later". Not cha
 hold (Furkan, 2026-12-16).
 
 ## Last passing commands
-- `TMPDIR=~/Library/Caches/fix-red-browser-tests/tmp npm test` (197/197).
+- `TMPDIR=~/Library/Caches/fix-red-browser-tests/tmp npm test` (197/197, 2026-12-17 10:3x, after the review 3 fixes).
 - `TMPDIR=… PLAYWRIGHT=~/Desktop/FurkanPRS/Kodlar/Projeler/test/Mergen/node_modules/playwright node test/browser-<x>.mjs <bin>`
   for status-refresh, dismiss-task, panel-cap; `IDLE_S=10 VIEWS=damon,running … node test/browser-idle-cpu.mjs <bin>`.
+- Canvas: `… node test/browser-status-canvas.mjs <rc.2 bin>` (PASS), `PLUGIN=<main folder> …` (red on the old code),
+  `IDLE_S=10 [VIEWS=canvas] … node test/browser-idle-cpu.mjs <bin>` (PASS on rc.2 and rc.5).
 
 ## Not verified
 - Why canvas-motion passed on 2026-12-07 (0a631069: "browser-idle-cpu 3×30 s PASS"): the run of the old commit outside
@@ -113,7 +170,13 @@ hold (Furkan, 2026-12-16).
   narrower note pattern.
 - dismiss-task after the review fixes: not run again (scripts/demo-card-stack.mjs did not change after 72504011).
 - The agent-message prefix: read in the rc.2 source only (the reviewer), not in alpha.4.
-- status-refresh on alpha.4 and rc.5, panel-cap on rc.5: not run.
+- status-refresh on alpha.4 and rc.5, panel-cap on rc.5: run once each on 34c57e2e (PASS), not 3 times.
+- Canvas fix: browser-status-canvas after the review 3 fixes ran on rc.2 only (0.2.1-rc.2 PASS was on 34c57e2e, before
+  the stronger offset check); idle-cpu after the fixes: canvas view on rc.2 only (all views on rc.2 and rc.5 on
+  34c57e2e). npm test ran before the last client.js edit, which changes only a comment.
+- dismiss-task and panel-cap on rc.2 after the main 06bd9d8b merge (it changed client.js, 300 lines, pinned projects):
+  1 run each (PASS, 2026-12-17 10:4x, on the review 3 fixes), not 3.
+- The usage-count requests of a copy without `.git`: read in index.js, not seen in a run.
 
 Bins: ~/ai-maintenance/dsh-composer-plus/dsh/<version>/node_modules/@deepseek-ai/dsh/lib/bin.js (0.3.0-rc.1, 0.3.0-rc.2,
 0.2.3-alpha.4, 0.2.2-rc.5 ...); 0.2.0-rc.2 and 0.2.1-rc.2 only in
@@ -130,6 +193,9 @@ Work files: ~/Library/Caches/fix-red-browser-tests (TMPDIR for the demo homes).
 5. review-guard (separate subagent, damon-reviewer preset) on `git diff main...HEAD`.
 
 ## Last checkpoint
+2026-12-17 10:3x: canvas line fix (34c57e2e) and the review 3 fixes (next commit). Branch = main 06bd9d8b + this work.
+All checks of "Canvas line fix" passed. Open (outside this task): the lightSpinners docs on dsh 0.3; branch push and
+main merge need Furkan's approval. No push, no main merge, no live copy.
 2026-12-17 08:2x: review round 1 (P0 0, P1 0, P2 1, P3 2, P4 4) fixed in 1a71fc4f; review round 2 (P0 0, P1 0, P2 0,
 P3 2, P4 3) fixed in the next commit without a new round (rule: a round with no P1/P2). Main is still ca2b7ce8 (no new
 merge). Last passing commands: the runs above and `npm test` (197/197). Open: idle-cpu canvas-motion (Furkan's choice),

@@ -53,7 +53,7 @@ const countFrames = () => {
   // DOM changes while idle, by the nearest Composer Plus or dsh host (a redraw that writes the same content again counts).
   new MutationObserver((records) => {
     if (!s.on) return;
-    // The canvas lines drawn again with the same content: work that changes nothing (and restarts their animation).
+    // The canvas lines drawn again with the same content: work that changes nothing (it makes the SVG and its style again).
     const lines = records.find((r) => r.type === 'childList' && r.target.classList?.contains('cp-cv-lines'))?.target;
     if (lines !== undefined) { if (lines.innerHTML === s.lines) s.sameLines += 1; s.lines = lines.innerHTML; }
     for (const r of records) {

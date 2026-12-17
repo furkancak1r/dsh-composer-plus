@@ -21,7 +21,8 @@
 // 75%, for test/browser-canvas-mockup.mjs PAIR=1), tuval-yan-panel-<scheme>, kartlar-sohbet-gizli-<scheme>,
 // sohbet-acik-<scheme>, yanit-karti-<scheme>. SHOT=1 (with the English model, LANG=en) writes
 // assets/features/assistantReplyCards.webp.
-// PLUGIN=<folder>: another Composer Plus copy (for example the files of an older commit), to show a check red before a fix.
+// PLUGIN=<folder>: another Composer Plus git checkout (for example `git worktree add --detach <dir> <commit>` or the main
+// folder), to show a check red before a fix. demoHome refuses a copy without `.git` (it would send the usage count).
 // PLAYWRIGHT=/path/to/playwright node test/browser-status-canvas.mjs /path/to/dsh/lib/bin.js [...]
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
@@ -196,13 +197,24 @@ try {
       const runCards = await canvas.locator('.cp-cv-world [data-cv-key][data-run]').count();
       assert.ok(l.paths >= l.islands.length, `a line to each island (${l.paths})`); assert.equal(l.runs, runCards, `a dashed line for each running task (${l.runs})`);
       // Each running-task line is dashed and still (Furkan, 2026-12-17: no cp-cv-flow; test/browser-idle-cpu.mjs canvas
-      // budget): the real lines and one test line put into the canvas for a moment (the demo's tasks can end first).
-      const runLines = await canvas.locator('.cp-cv-lines').evaluate((svg) => {
-        const read = (p) => { const s = getComputedStyle(p); return { dash: s.strokeDasharray, animation: s.animationName, running: p.getAnimations().length }; };
-        const probe = document.createElementNS('http://www.w3.org/2000/svg', 'path'); probe.setAttribute('class', 'run'); probe.setAttribute('d', 'M0 0L40 40'); svg.append(probe);
-        const out = [...svg.querySelectorAll('path.run')].map(read); probe.remove(); return out;
+      // budget): the real lines and one test line put into the canvas for a moment (the demo's tasks can end first). Still
+      // = no animation of its own and the same dash offset 1 s later (an animation of a parent, SMIL or a script also
+      // moves the dashes). A redraw of the lines in that second (a status read) removes them: then read again.
+      const runLines = await canvas.locator('.cp-cv-lines').evaluate(async (svg) => {
+        const read = (p) => { const s = getComputedStyle(p); return { dash: s.strokeDasharray, offset: s.strokeDashoffset, animation: s.animationName, running: p.getAnimations().length }; };
+        for (let tries = 0; tries < 3; tries++) {
+          const real = svg.querySelectorAll('path.run').length;
+          const probe = document.createElementNS('http://www.w3.org/2000/svg', 'path'); probe.setAttribute('class', 'run'); probe.setAttribute('d', 'M0 0L40 40'); svg.append(probe);
+          try {
+            const paths = [...svg.querySelectorAll('path.run')]; const first = paths.map(read);
+            await new Promise((done) => setTimeout(done, 1000));
+            if (paths.every((p) => p.isConnected)) return { real, lines: paths.map((p, i) => ({ ...first[i], later: read(p).offset })) };
+          } finally { probe.remove(); }
+        }
+        return { real: -1, lines: [] };
       });
-      assert.ok(runLines.length === l.runs + 1 && runLines.every((r) => r.dash !== 'none' && r.animation === 'none' && r.running === 0), `each running-task line is dashed and has no animation: ${JSON.stringify(runLines)}`);
+      assert.ok(runLines.real >= 0 && runLines.lines.length === runLines.real + 1 && runLines.lines.every((r) => r.dash !== 'none' && r.animation === 'none' && r.running === 0 && r.later === r.offset),
+        `each running-task line is dashed, has no animation and its dashes do not move: ${JSON.stringify(runLines)}`);
       const left = l.islands.filter((i) => ['onay', 'senden', 'sorun'].includes(i.key)); const right = l.islands.filter((i) => ['suruyor', 'bitti', 'kararlar'].includes(i.key));
       assert.ok(left.every((i) => i.x + i.w < l.hub.x) && right.every((i) => i.x > l.hub.x + l.hub.w), 'your groups at the left, the work at the right');
       assert.ok(l.islands.find((i) => i.key === 'updates').y + l.islands.find((i) => i.key === 'updates').h < l.hub.y, 'the updates above the hub');
@@ -223,7 +235,7 @@ try {
       assert.deepEqual([md.ol, md.ul, md.border], ['list-item', 'disc', 'none'], `a list in a reply card on the canvas: ${JSON.stringify(md)}`);
       assert.ok(parseFloat(md.h3) > 12 && parseFloat(md.code) > 11, `a heading and code in a reply card on the canvas: ${JSON.stringify(md)}`);
       await shot('composer-plus');
-      note(`2: the canvas covers the chat body; hub in the middle at ${l.pct}; ${l.islands.length} islands, no overlap; ${l.paths} lines (${l.runs} dashed, still: ${runLines[0].dash}); minimap`);
+      note(`2: the canvas covers the chat body; hub in the middle at ${l.pct}; ${l.islands.length} islands, no overlap; ${l.paths} lines (${runLines.real} dashed, still: ${runLines.lines[0].dash}, offset ${runLines.lines[0].offset} after 1 s); minimap`);
       // 2b. After "Damon'a dön", the zoom buttons at the bottom left cover no island, in each window width.
       const zoomFree = [];
       for (const width of [1280, 1360, 1440, 1920]) {
