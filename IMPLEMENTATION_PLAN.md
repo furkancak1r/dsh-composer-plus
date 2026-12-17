@@ -13272,5 +13272,6 @@ No P1/P2, so by the review rule there is no round 4: the P3/P4 are fixed and the
 
 ### Last checkpoint
 - Branch HEAD: the round 3 commit after 790bd916 (merges 0458cc11 and 2281ebd7, round 2 fixes 790bd916). Review rounds: 1 (P1 1, P2 4, P3 6, P4 3), 2 (P2 1, P3 1, P4 4), 3 (P3 2, P4 1, clean). All findings fixed. Local commits only.
-- Open: Furkan looks at the after pictures; the branch push, the merge into main and the push of main need a new approval. If main moves before that, merge it again.
+- Furkan's approval (typed in the Assistant chat, 2026-12-17, token 2026-12-17-cp-sabitleme-1, not live): the screenshots are good; push the branch, read the branch CI, merge into main, push main and read the main CI. No new review round: round 3 had no P1/P2 and its P3/P4 are fixed in 562de3b0.
+- Merge step: this plan commit is the last commit on the branch. Then push the branch and wait for its CI; only when every job passes, `git merge --no-ff fix/pinned-projects-on-top` in the MAIN folder (main ca2b7ce8 = origin/main at this commit), `npm test` there, push main and read the main CI. The branch and the worktree stay (removal needs a separate approval). Live copy and DSH restart are not part of this step.
 - Last passing commands: `npm test` 197/197 and `node test/browser-project-pin.mjs` with the seven bins above (approval token 2026-12-17-cp-readme-3 for this run).
