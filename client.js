@@ -9450,6 +9450,13 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
         if (title === null) return null;
         title.textContent = stand.title;
         for (const child of [...copyRow.children]) if (!child.hasAttribute('class')) child.remove();
+        // The group row's own state (dsh's blue "holds the open chat" folder, its open-menu background) is not the
+        // project's.
+        for (const el of [copyRow, ...copyRow.querySelectorAll('[class]')]) {
+          const names = el.getAttribute('class') ?? '';
+          const kept = names.split(/\s+/).filter((name) => !/_(folderActive|menuOpen)$/.test(name)).join(' ');
+          if (kept !== names) el.setAttribute('class', kept);
+        }
         if (stand.mark !== null) {
           const host = document.createElement('span');
           host.setAttribute(PIN_MARK, '');
@@ -9513,13 +9520,14 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
         let view; try { view = JSON.parse(localStorage.getItem(VIEW_KEY) ?? 'null'); } catch { /* no view store: no tree */ }
         const parents = view?.groupBy === 'workspace-tree' ? parentProjects(now.items) : new Map();
         const archived = new Set(now.archivedSessionIds ?? []);
+        // ponytail: dsh's archived-only view draws a project only with a shown archived chat; this checks the archived
+        // ids only (an archived blank or subagent chat still counts). Upgrade when dsh shares its drawn groups.
+        const drawn = (wid) => view?.archivedFilter !== 'only'
+          || (now.items.find((item) => item.workspaceId === wid)?.sessionIds?.some((sid) => archived.has(sid)) ?? false);
         const rowOf = (id) => document.querySelector(`[data-row-key=${JSON.stringify(`workspace:${id}`)}]`);
         const mark = document.querySelector(`[${PIN_TEMPLATE}]`)?.querySelector('[data-composer-plus-pinned]') ?? null;
         for (const id of missing) {
-          // ponytail: dsh's archived-only view draws a project only with a shown archived chat; this checks the archived
-          // ids only (an archived blank or subagent chat still counts). Upgrade when dsh shares its drawn groups.
-          const item = now.items.find((candidate) => candidate.workspaceId === id);
-          if (view?.archivedFilter === 'only' && !item?.sessionIds?.some((sid) => archived.has(sid))) continue;
+          if (!drawn(id)) continue;
           let up = parents.get(id);
           while (up !== undefined && rowOf(up) === null) up = parents.get(up);
           const groupRow = up === undefined ? null : rowOf(up);
@@ -9527,7 +9535,11 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
           const { section, root } = pinSectionOf(groupRow);
           const title = titles.get(id);
           if (section === undefined || root === undefined || typeof title !== 'string') continue;
-          const name = nameOf(parents.get(id));
+          // The label names the group that dsh draws the project in when the group is expanded (it skips a parent
+          // that the archived-only view does not draw), as the copy of a drawn row does.
+          let named = parents.get(id);
+          while (named !== undefined && named !== up && !drawn(named)) named = parents.get(named);
+          const name = nameOf(named);
           const sig = `${groupRow.outerHTML}\n${label}\n${name}\n${title}\n${mark?.outerHTML ?? ''}`;
           const held = pinCopies.get(id);
           if (held?.copy.parentElement === root && held.sig === sig) { nested.add(id); continue; }
@@ -9547,10 +9559,18 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
     function ProjectPins({ pins, t, scopeOf }) {
       const list = React.useSyncExternalStore(pins.subscribe, pins.getSnapshot);
       const want = React.useRef(list); const styled = React.useRef(new Map());
+      const listWatch = React.useRef({}); // { list, off }: dsh's workspaces list, watched for titles and archives
       const workspacesNow = () => { try { return scopeOf?.()?.workspaces?.list?.getSnapshot?.(); } catch { return undefined; } };
       // Writes only what changed (dsh draws its rows again often) and clears the styles that no element needs any more.
-      // The top copies are synced first, so pinStyles can order them with the root list.
+      // The top copies are synced first, so pinStyles can order them with the root list. dsh's workspaces list is
+      // watched too (the scope can come after the mount): a rename or an archive of a project in a collapsed group
+      // changes no sidebar node, but it changes that project's top copy.
       const apply = () => {
+        let source; try { source = scopeOf?.()?.workspaces?.list; } catch { /* no scope */ }
+        if (source !== listWatch.current.list) {
+          listWatch.current.off?.();
+          listWatch.current = { list: source, off: typeof source?.subscribe === 'function' ? source.subscribe(apply) : undefined };
+        }
         syncPinCopies(new Set(want.current), t('projectPin.inGroup'), workspacesNow());
         const next = pinStyles(want.current);
         for (const [el] of styled.current) if (!next.has(el)) for (const prop of PIN_PROPS) el.style[prop] = '';
@@ -9589,6 +9609,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
         return () => {
           unwatch(); document.removeEventListener('click', onCopyClick, true); document.removeEventListener('contextmenu', onCopyMenu, true);
           want.current = []; apply();
+          listWatch.current.off?.(); listWatch.current = {};
         };
       }, []);
       React.useLayoutEffect(() => { want.current = list; apply(); }, [list]);

@@ -13254,8 +13254,16 @@ Furkan's approval (exact text, typed by Furkan in the Assistant chat on 2026-12-
 - `test/browser-project-pin.mjs` (headless): PASS on 0.3.0-rc.2, 0.3.0-rc.1, 0.2.3-alpha.4, 0.2.3-alpha.3, 0.2.3-alpha.2, 0.2.2-rc.5, 0.2.2-rc.3. 0.2.3-alpha.1: the throwaway dsh does not start (`cordis-plugin-loader` 1.1.0 in that install has no `EntryValidationError` export), before any plugin code runs.
 - Pictures in `~/Library/Caches/fix-pinned-projects-on-top-shots/after-branch/` (`<version>-workspace-view.png`, `-workspace-tree-view.png`, `-collapsed-after-reload.png`). 0.3.0-rc.2 collapsed after reload: docs and web at the top with "in mono-repo" and the pin mark, then docs-site (pinned), acme-web, weather-cli, mono-repo (closed). Before (main): `before-main/` from the first chat.
 
-### Review round 3 (separate subagent pin-review-3, review-guard, on `git diff main` with the uncommitted fixes)
-- Started 2026-12-17 01:20; no result at the checkpoint commit.
+### Review round 3 (separate subagent pin-review-3, review-guard, on `git diff main` with the round 2 fixes): P0 0, P1 0, P2 0, P3 2, P4 1 (clean round)
+No P1/P2, so by the review rule there is no round 4: the P3/P4 are fixed and the tests run again.
+- P3 the copy of a project in a collapsed group kept the group row's own state: dsh's `_folderActive` class (blue folder when the group holds the open chat) and `_menuOpen` (background while the group's menu is open). Fix: `pinCopyOf` removes the class names that end in `_folderActive` or `_menuOpen` from the copied row (only in the collapsed-group path). Unit test: the copy loses both, the group row keeps both.
+- P3 a rename (or an archive in the archived-only view) of a project in a collapsed group from another window changes dsh's workspaces list but no sidebar node, so the copy kept the old title. Fix: `apply` also subscribes to `scopeOf().workspaces.list` (again when the scope changes, because the scope can come after the mount) and the unmount unsubscribes. Unit test: a list change reaches the copy title; unmount leaves no list watcher.
+- P4 archived-only view: the collapsed path named the direct parent, but dsh draws the project in the nearest drawn ancestor when it skips the parent. Fix: the label walks up past parents that the archived-only view does not draw (up to the collapsed group row). Unit test: c3 in c2 in c, c2 not drawn → "in c".
+- Checked by the reviewer, no defect: no DOM change on an apply that changes nothing, nothing left after unmount or switch off (also the template span), README sentence matches the code, `projectPin.webp` needs no new picture (WorkSpace view, no copies). Not verified by the reviewer: whether dsh writes `dsh.workspace.view.v5` in the same tick as a view switch (the next mutation or list change runs apply again).
+
+### Checks after the round 3 fixes
+- `node test/project-pin.test.mjs`, `node test/assistant-bot-client.test.mjs`, `node test/recent-projects.test.mjs`: pass. `npm run build:readme -- --check`: pass. `git diff --check`: clean. `npm test`: 197/197.
+- `test/browser-project-pin.mjs` (headless, 2026-12-17 08:10-08:28, not in parallel with `npm test`, exit 0): PASS on 0.3.0-rc.2, 0.3.0-rc.1, 0.2.3-alpha.4, 0.2.3-alpha.3, 0.2.3-alpha.2, 0.2.2-rc.5, 0.2.2-rc.3. New pictures in `~/Library/Caches/fix-pinned-projects-on-top-shots/after-branch/` (all 21 written by this run). 0.3.0-rc.2 collapsed after reload: docs and web at the top with "in mono-repo" and the pin mark (grey folder icon), then docs-site (pinned), acme-web (open chat), weather-cli, mono-repo (closed). `git status --short assets/features`: empty.
 
 ### Not verified
 - The real desktop app's sidebar (only the throwaway web dsh).
@@ -13263,5 +13271,6 @@ Furkan's approval (exact text, typed by Furkan in the Assistant chat on 2026-12-
 - dsh 0.2.3-alpha.1 (the install does not start), 0.2.0 and 0.2.1 (no project menu, so no pin).
 
 ### Last checkpoint
-- Branch HEAD: this checkpoint commit after 2281ebd7. Open: the result of review round 3 and its fixes (more rounds while a round has P1/P2), then the report to Damon. Local commits only.
-- Last passing commands: `npm test` 197/197 and the browser test command of the earlier checkpoint with the seven bins above.
+- Branch HEAD: the round 3 commit after 790bd916 (merges 0458cc11 and 2281ebd7, round 2 fixes 790bd916). Review rounds: 1 (P1 1, P2 4, P3 6, P4 3), 2 (P2 1, P3 1, P4 4), 3 (P3 2, P4 1, clean). All findings fixed. Local commits only.
+- Open: Furkan looks at the after pictures; the branch push, the merge into main and the push of main need a new approval. If main moves before that, merge it again.
+- Last passing commands: `npm test` 197/197 and `node test/browser-project-pin.mjs` with the seven bins above (approval token 2026-12-17-cp-readme-3 for this run).

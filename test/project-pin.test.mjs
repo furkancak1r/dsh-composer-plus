@@ -126,8 +126,9 @@ const load = (scope) => {
 const contributions = [];
 const opened = []; // dsh's project menu opened by a right-click on a top copy: [target, point]
 let wsList = { phase: 'pending', items: [] };
+const listSubs = new Set(); // watchers of dsh's workspaces list
 const scope = { contextMenus: { register: (c) => { contributions.push(c); return () => contributions.splice(contributions.indexOf(c), 1); }, open: (target, point) => { opened.push([target, point]); } },
-  workspaces: { list: { getSnapshot: () => wsList } } };
+  workspaces: { list: { getSnapshot: () => wsList, subscribe: (fn) => { listSubs.add(fn); return () => { listSubs.delete(fn); }; } } } };
 const { regs, off } = load(scope);
 const [opt, ProjectPins] = regs.find(([o]) => o.id === 'project-pins');
 assert.equal(opt.name, 'shell.overlay'); assert.equal(opt.locale, 'dsh-composer-plus');
@@ -275,6 +276,9 @@ assert.equal(marksOf(out).length, 2, 'two marks');
   const template = new El('span', { 'data-composer-plus-pin-template': '', hidden: '' }, [new El('span', { 'data-composer-plus-pinned': '', role: 'img' })]);
   body.append(template); // what the overlay draws (the fake React draws nothing into the page)
   const parentSection = sectionOf('c'); const parentRow = parentSection.children[0]; const groupEl = parentSection.children[1];
+  // dsh's own state of the group row: the blue folder (it holds the open chat) and the open-menu background.
+  parentRow.setAttribute('class', 'x_projectRow x_menuOpen');
+  const folder = new El('span', { class: 'x_slot x_folder x_folderActive' }); parentRow.insertBefore(folder, parentRow.children[0]);
   const collapse = () => { groupEl.remove(); parentRow.setAttribute('aria-expanded', 'false'); redraw(); view.settle(); };
   const expand = () => { parentSection.insertBefore(groupEl, parentSection.children[1]); parentRow.setAttribute('aria-expanded', 'true'); redraw(); view.settle(); };
   collapse();
@@ -286,6 +290,18 @@ assert.equal(marksOf(out).length, 2, 'two marks');
   assert.ok(!copy.textContent.includes('Running'), 'no part that another feature added to the group row');
   assert.deepEqual([copy.getAttribute('aria-hidden'), copy.querySelectorAll('[data-row-key], button, [tabindex], [data-composer-plus-project-pin]').length], ['true', 0]);
   assert.deepEqual(shown(list), ['b', 'c2', 'a', 'c', ''], 'the copy stands in pin order');
+  {
+    const row = copy.querySelector('[data-composer-plus-pinned-copy-row]');
+    assert.deepEqual([row.getAttribute('class'), row.querySelector('[class*="_folder"]').getAttribute('class')], ['x_projectRow', 'x_slot x_folder'], 'the group row\'s own state does not reach the copy');
+    assert.deepEqual([parentRow.getAttribute('class'), folder.getAttribute('class')], ['x_projectRow x_menuOpen', 'x_slot x_folder x_folderActive'], 'the group row keeps its state');
+  }
+  // A rename in dsh's list changes no sidebar node while the group is collapsed: the list watcher updates the copy.
+  assert.equal(listSubs.size, 1, 'one watcher of dsh\'s workspaces list');
+  wsList = { ...wsList, items: wsList.items.map((item) => (item.workspaceId === 'c2' ? { ...item, title: 'c2 elsewhere' } : item)) };
+  for (const fn of [...listSubs]) fn();
+  assert.equal(copyEl('c2').querySelector('[class*="_title"]').textContent, 'c2 elsewhere', 'a rename from another window reaches the collapsed copy');
+  wsList = { ...wsList, items: wsList.items.map((item) => (item.workspaceId === 'c2' ? { ...item, title: 'c2' } : item)) };
+  for (const fn of [...listSubs]) fn();
   {
     const before = copyEl('c2'); redraw(); view.settle();
     assert.equal(copyEl('c2'), before, 'collapsed, no change: the same copy node');
@@ -308,6 +324,11 @@ assert.equal(marksOf(out).length, 2, 'two marks');
   // Archived-only filter: dsh draws a project only with an archived chat, so without one there is no copy.
   viewAs({ groupBy: 'workspace-tree', archivedFilter: 'only' }); redraw(); view.settle();
   assert.equal(copyEl('c2'), undefined, 'archived-only, no archived chat: no copy');
+  // dsh skips the undrawn parent c2 and draws c3 in c: the label names c, as the copy of the drawn row would.
+  wsList = { ...wsList, items: wsList.items.map((item) => (item.workspaceId === 'c3' ? { ...item, sessionIds: ['s-old3'] } : item)), archivedSessionIds: ['s-old3'] };
+  pick('c3'); view.settle();
+  assert.equal(noteOf(copyEl('c3')), 'in c', 'archived-only: the label names the group that dsh draws the project in');
+  pick('c3'); view.settle();
   wsList = { ...wsList, items: wsList.items.map((item) => (item.workspaceId === 'c2' ? { ...item, sessionIds: ['s-old'] } : item)), archivedSessionIds: ['s-old'] };
   redraw(); view.settle();
   assert.ok(copyEl('c2'), 'archived-only, an archived chat: the copy');
@@ -322,7 +343,7 @@ assert.equal(marksOf(out).length, 2, 'two marks');
   expand();
   assert.ok(copyEl('c2').textContent.includes('c2 renamed'), 'expanded: the copy follows the drawn row again');
   assert.equal(noteOf(copyEl('c2')), 'in c');
-  template.remove(); mem.delete('dsh.workspace.view.v5'); wsList = flat; redraw(); view.settle();
+  template.remove(); folder.remove(); parentRow.removeAttribute('class'); mem.delete('dsh.workspace.view.v5'); wsList = flat; redraw(); view.settle();
 }
 
 // Many pins: newest first at the top (copies included) and inside each parent; the others keep dsh's order.
@@ -398,6 +419,7 @@ assert.equal(body.querySelectorAll('[data-composer-plus-pinned-copy]').length, 0
 assert.equal(winListeners.get('storage')?.size, 0, 'unmount removes the storage listener');
 assert.equal(docListeners.get('click')?.size ?? 0, 0, 'unmount removes the copy click listener');
 assert.equal(docListeners.get('contextmenu')?.size ?? 0, 0, 'unmount removes the copy menu listener');
+assert.equal(listSubs.size, 0, 'unmount stops watching dsh\'s workspaces list');
 assert.equal(observer, null, 'unmount stops watching the sidebar');
 // Switch off: the menu item and the overlay go.
 off();
