@@ -137,6 +137,26 @@ the lightSpinners docs on dsh 0.3. No push, no main merge (not in this task).
 2026-12-17 08:2x: fresh approval for the same scope after the DSH restart (Furkan, onay-jetonu 2026-12-17-cp-readme-3,
 part "kırmızı tarayıcı testleri ... sürsün, yalnız yerel commit"). Checked: branch clean at bf30d094, main still
 ca2b7ce8 and in the branch. No new code step: the only open test (idle-cpu canvas-motion) waits for Furkan's choice.
+2026-12-17 08:5x: Furkan's decision (Kararlar dialog, exact text): "Karar: Karar ver: Composer Plus tuvalinde çalışan iş
+çizgilerinin animasyonu boştaki işlemci testini düşürüyor; hangi çözüm (yalnız yerel commit) → Çizgiler hareketsiz
+kesik çizgi olsun". The task says: no docs/features.json or README language text change; if the change needs them, stop
+and report. STOPPED before the product edit, because the docs describe the moving line:
+- docs/features.json feature `assistantTodos` (index 54): `how` in all 13 languages ("a moving dashed line goes to each
+  task that runs now (it does not move with reduced motion)"; tr "hareketli kesik çizgidir (azaltılmış harekette
+  oynamaz)", fr "pointillée en mouvement", hi "चलती हुई बिंदीदार रेखा") and `llms` ("a moving dashed line
+  (.cp-cv-lines path.run; it stops with prefers-reduced-motion)").
+- The generated text (between the GENERATED FEATURES markers, `npm run build:readme`) of all 13 READMEs and llms.txt.
+- Tether: no line animation (grep stroke-dash, lineDash, cp-cv-flow under tether/: no match); tether/FEATURES.md row
+  "Canvas view" says desktop only. No Tether difference.
+- No test compares the docs with the CSS (grep path.run, cp-cv-flow under test/: only browser-status-canvas.mjs counts
+  `path.run`).
+- Before run (rc.2, IDLE_S=10 VIEWS=canvas SHOTS TAG=before): "canvas-motion: 628 style passes in 10 s" (red); shot
+  ~/Library/Caches/fix-red-browser-tests/shots/idle-canvas-motion-0.3.0-rc.2-before.png.
+Plan after a docs approval: client.js TODOS_CSS: remove `animation:cp-cv-flow 2s linear infinite`, `@keyframes
+cp-cv-flow` and the reduced-motion rule for `path.run` (keep stroke color, width 3, dasharray 12 10, circle.run); the
+`assistantTodos` sentence in 13 `how` texts and `llms` ("a still dashed line"), `npm run build:readme`; a computed-style
+check in test/browser-status-canvas.mjs (each `path.run` has a dasharray, animationName none, no animation); idle-cpu
+canvas with the same budget; status-refresh on alpha.4 and rc.5, panel-cap on rc.5; after shot; review.
 
 ---
 
