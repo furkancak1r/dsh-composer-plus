@@ -1982,7 +1982,7 @@
     "exportChat.project": "Dự án: {project}",
     "exportChat.exported": "Ngày xuất: {date}",
     "feature.projectPin": "Ghim dự án",
-    "feature.projectPin.description": "Nhấp chuột phải vào một dự án trên thanh bên (hoặc dùng nút …) và chọn “Ghim dự án”. Dự án đã ghim hiển thị đầu tiên trong danh sách của nó hoặc trong dự án cha, kèm dấu ghim.",
+    "feature.projectPin.description": "Nhấp chuột phải vào một dự án trên thanh bên (hoặc dùng nút …) và chọn “Ghim dự án”. Mỗi dự án đã ghim hiển thị ở đầu danh sách kèm dấu ghim, dự án ghim gần nhất đứng đầu; dự án đã ghim trong một nhóm cũng vẫn ở trong nhóm, và bản sao ở trên cùng mang tên nhóm.",
     "feature.copyProjectPath": "Sao chép đường dẫn dự án",
     "feature.copyProjectPath.description": "Nhấp chuột phải vào một dự án trên thanh bên và chọn “Sao chép đường dẫn” để sao chép đường dẫn thư mục của dự án.",
     "feature.projectPicker": "Tìm dự án trong cuộc trò chuyện mới",
@@ -3095,7 +3095,8 @@
     "assistantNotify.project.on": "Đang báo cáo cho Damon",
     "assistantNotify.project.off": "Không báo cáo cho Damon",
     "assistantNotify.project.onHint": "Các cuộc trò chuyện của dự án này báo cáo cho Damon. Nhấp để tắt cả dự án.",
-    "assistantNotify.project.offHint": "Các cuộc trò chuyện của dự án này không báo cáo cho Damon. Nhấp để bật cả dự án."
+    "assistantNotify.project.offHint": "Các cuộc trò chuyện của dự án này không báo cáo cho Damon. Nhấp để bật cả dự án.",
+    "projectPin.inGroup": "trong {name}"
   },
   "common": {
     "ok": "OK",

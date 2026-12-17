@@ -1982,7 +1982,7 @@
     "exportChat.project": "프로젝트: {project}",
     "exportChat.exported": "내보낸 날짜: {date}",
     "feature.projectPin": "프로젝트 고정",
-    "feature.projectPin.description": "사이드바에서 프로젝트를 마우스 오른쪽 버튼으로 클릭하거나 ‘…’ 버튼을 누르고 ‘프로젝트 고정’을 선택합니다. 고정된 프로젝트는 핀 표시와 함께 자기 목록이나 상위 프로젝트 안에서 맨 위에 표시됩니다.",
+    "feature.projectPin.description": "사이드바에서 프로젝트를 마우스 오른쪽 버튼으로 클릭하거나 ‘…’ 버튼을 누르고 ‘프로젝트 고정’을 선택합니다. 고정된 프로젝트는 모두 핀 표시와 함께 목록 맨 위에 표시되며, 가장 최근에 고정한 프로젝트가 맨 앞에 옵니다. 그룹 안의 고정된 프로젝트는 그룹 안에도 남고, 맨 위의 복제본에는 그룹 이름이 표시됩니다.",
     "feature.copyProjectPath": "프로젝트 경로 복사",
     "feature.copyProjectPath.description": "사이드바에서 프로젝트를 마우스 오른쪽 버튼으로 클릭하고 ‘경로 복사’를 선택하면 폴더 경로가 복사됩니다.",
     "feature.projectPicker": "새 채팅의 프로젝트 검색",
@@ -3095,7 +3095,8 @@
     "assistantNotify.project.on": "Damon에게 보고 중",
     "assistantNotify.project.off": "Damon에게 보고 안 함",
     "assistantNotify.project.onHint": "이 프로젝트의 채팅은 Damon에게 보고합니다. 클릭하면 프로젝트 전체를 끕니다.",
-    "assistantNotify.project.offHint": "이 프로젝트의 채팅은 Damon에게 보고하지 않습니다. 클릭하면 프로젝트 전체를 켭니다."
+    "assistantNotify.project.offHint": "이 프로젝트의 채팅은 Damon에게 보고하지 않습니다. 클릭하면 프로젝트 전체를 켭니다.",
+    "projectPin.inGroup": "{name} 안에"
   },
   "common": {
     "ok": "확인",
