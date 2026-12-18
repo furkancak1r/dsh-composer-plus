@@ -85,16 +85,25 @@ const services = {
   permissionPresets: { get names() { return names; }, set: (session, name) => presetsSet.push([session.id, name]) },
   goals: { get: () => goal, clear: (agent, ref) => cleared.push([agent.id, ref]) },
   workspaceRegistry: { archiveSession: async (id, o) => { archived.push([id, o]); } },
+  // dsh's model list (0.2.2+ `isModelInCatalog`); `resolveCallConfig` refuses an effort that the model does not have.
+  llm: { isModelInCatalog: async (p, m) => m !== 'gone', resolveCallConfig: async (c) => { if (c.reasoningEffort === 'max') throw new Error('no max'); return c; } },
 };
+// The parent chat's model: dsh 0.2.2+ `agent.model.current()`, else dsh 0.2.0/0.2.1 `agents.selectionFor`. A new side
+// chat's own model goes through `agent.model.select` (0.2.2+) or `agents.selectForNextRequest` (0.2.0/0.2.1), never through
+// dsh's selectModel, which also saves dsh's default model.
+let parentModel = { provider: 'chat', model: 'big', reasoningEffort: 'high' }; let legacy = false;
+const agentOf = (id) => (legacy ? { id, session: { id } } : { id, session: { id },
+  model: { current: () => (id === 'P' ? parentModel : undefined), select: (s) => { models.push({ sessionId: id, ...s }); } } });
 installSideChat({
   get: (name) => services[name],
   connection: { fetch: { register: (r) => routes.set(r.path, r) } },
   sessionQuery: { observeSession: async (id) => ({ ...(typeof observed === 'function' ? observed(id) : observed), [Symbol.dispose]() {} }) },
   sessionController: {
-    resolveAgent: async (id) => ({ agent: { id, session: { id } } }),
-    agents: { selectionFor: (agent) => ({ current: agent.id === 'P' ? { provider: 'chat', model: 'big' } : undefined }) },
+    resolveAgent: async (id) => ({ agent: agentOf(id) }),
+    agents: { selectionFor: (agent) => ({ current: agent.id === 'P' ? { provider: 'old', model: 'legacy' } : undefined }),
+      selectForNextRequest: (agent, s) => { models.push({ sessionId: agent.id, ...s, legacy: true }); } },
     fork: async (o) => { forks.push(o); return { sessionId: `side${forks.length}` }; },
-    selectModel: async (o) => { models.push(o); },
+    selectModel: async () => { throw new Error('selectModel changes dsh\'s default model'); },
     rename: async (o) => { renames.push(o); },
     prompt: async (p, signal) => { await promptGate(p); assert.ok(signal); prompts.push(p); },
   },
@@ -117,7 +126,7 @@ assert.equal(r.status, 200, JSON.stringify(r.data)); assert.deepEqual(r.data, { 
 assert.deepEqual(forks, [{ sessionId: 'P', atSeq: 3 }], 'the cut is before the waiting message');
 assert.deepEqual(presetsSet, [['side1', 'read-only']]);
 assert.deepEqual(renames, [{ sessionId: 'side1', title: '↳ Why is the cart slow?' }], 'named after the question');
-assert.deepEqual(models, [{ sessionId: 'side1', provider: 'chat', model: 'big' }], 'the chat\'s model');
+assert.deepEqual(models, [{ sessionId: 'side1', provider: 'chat', model: 'big', reasoningEffort: 'high' }], 'the chat\'s model and effort, only for the side chat');
 assert.deepEqual(cleared, [['side1', { id: 'g1', revision: 3 }]], 'the copied goal goes');
 assert.equal(prompts.length, 1); assert.equal(prompts[0].sessionId, 'side1'); assert.equal(prompts[0].mode, 'queue');
 assert.deepEqual(prompts[0].content, [{ type: 'text', text: `${SIDE_LEAD}Why is the cart slow?` }]);
@@ -146,6 +155,17 @@ assert.equal((await post({ sessionId: 'Q', text: 'q3' })).status, 200, 'another 
 release(); assert.equal((await slow).status, 200);
 assert.equal((await post({ sessionId: 'P', text: 'q4' })).status, 200, 'free again after the start');
 promptGate = () => Promise.resolve();
+// A parent model that dsh does not list any more, or an effort that dsh refuses: dsh's default, and the side chat starts.
+for (const m of [{ provider: 'chat', model: 'gone' }, { provider: 'chat', model: 'big', reasoningEffort: 'max' }]) {
+  parentModel = m; const before = models.length;
+  assert.equal((await post({ sessionId: 'P', text: 'q5' })).status, 200);
+  assert.equal(models.length, before, `no model for ${JSON.stringify(m)}`);
+}
+// dsh 0.2.0 and 0.2.1 (no agent.model): the parent's selectionFor, and the side chat's selectForNextRequest.
+legacy = true;
+r = await post({ sessionId: 'P', text: 'q6' });
+assert.equal(r.status, 200); assert.deepEqual(models.at(-1), { sessionId: r.data.sessionId, provider: 'old', model: 'legacy', legacy: true });
+legacy = false; parentModel = { provider: 'chat', model: 'big', reasoningEffort: 'high' };
 // GET.
 observed = { header: { id: 'side1', parentSession: 'P' }, inheritedEventCount: 2, events: [...parentEvents, ...own] };
 r = await getSide('side1');

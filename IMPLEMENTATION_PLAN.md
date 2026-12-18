@@ -1,3 +1,49 @@
+# Composer Plus model selection (branch fix/composer-plus-model-selection, base main 25669309, 2026-12-18)
+
+Approval: Furkan, Assistant chat, 2026-12-18, token `1218-toplu-1`, exact text: "Onaylıyorum (canlı değil): Composer Plus'ta model seçimi düzeltmesi yeni dalda yapılsın (Damon'ın açtığı sohbetler Composer Plus ayarındaki modelle açılsın, yan sohbet ve yeni dal yalnız kendi modelini seçsin), testler, tek review, dal push, CI, main ve main CI; pathfinder dal ve geçici klasörü silinsin: /Users/furkancakir/Library/Caches/pathfinder-1218; 12:00'de bu sohbete tek seferlik hatırlatma görevi eklensin". This branch does only the model-selection part. Other agents do the pathfinder removal and the reminder. Out of scope: live copy, release, DSH restart, docs/features.json, README texts, tether/ code.
+
+## Objective
+
+1. Chats that the Assistant (Damon) opens with `chat_new` (branch true and false) start with the model of a new Composer Plus setting (Settings → Composer Plus → Assistant → Model, Reasoning). An empty setting keeps today's behavior (dsh's default).
+2. Side chat and New branch select a model only for their own new chat. They never call `sessionController.selectModel`, because dsh's `selectModel` also saves the global default (`void this.ctx.agentDefaultModel.saveSelection(selected)`, dsh-api-session-controller commands.ts, 0.2.1-rc.2 to 0.3.0-rc.2).
+
+## Acceptance
+
+1. `chat_new` with a setting model: the new chat's agent gets the model (with the effort) after create and before rename and prompt, for branch true and false. The global default does not change.
+2. `chat_new` with a setting model that dsh does not list (or an effort that `llm.resolveCallConfig` refuses): a clear error before create. No chat and no worktree.
+3. `chat_new` with no setting: no model selection (today's behavior).
+4. Side chat: the child gets the parent's current model and effort on dsh 0.2.x and 0.2.2+ without a default save.
+5. New branch: the child gets the source chat's model and effort without a default save. A failure keeps dsh's default and does not stop the start.
+6. Settings: the Assistant row shows Model and Reasoning menus. The texts exist in en, zh and the 11 locales.
+
+## Allowed paths
+
+index.js, client.js, locales/*.json and the files that `npm run build:locales` writes, tether/FEATURES.md (gap row only), package.json (`test:all` only), test/assistant-branch-chat.test.mjs, test/worktree-chats.test.mjs, test/side-chat.test.mjs, test/assistant-model-client.test.mjs (new), IMPLEMENTATION_PLAN.md.
+
+## Decisions
+
+- Setting file `assistant-model.json` in the Assistant storage dir: `{model?: {provider, model}, effort?}`. It goes through the existing route `/api/composer-plus.assistant-switch` (GET adds `model`, `effort`; `?catalog=1`, `?efforts=1`; POST `{model}` or `{effort}`). No new route, so docs/features.json stays as it is.
+- One Host helper selects a session-local model: `agent.model.select` (dsh 0.2.2+), else `sessionController.agents.selectForNextRequest` (0.2.x). Our code validates first (catalog, and the effort through `llm.resolveCallConfig`), because `agent.model.select` does no validation.
+
+## Checks
+
+- `node test/assistant-branch-chat.test.mjs`, `node test/worktree-chats.test.mjs`, `node test/side-chat.test.mjs`, then `npm test` with TMPDIR in ~/Library/Caches/model-secimi-1218.
+
+## Not verified
+
+- The DSH UI model picker (app.asar) still saves the default. That is out of scope.
+- docs/features.json says the assistant-switch POST refuses other bodies. That text gets stale. Open question for the report.
+- dsh 0.2.1: `ctx.sessionController.agents` is the ApiSessionAgentController that has `selectForNextRequest` (inferred from the existing `selectionFor` use; no real dsh run).
+- Browser tests (`test/browser-*.mjs`) did not run for this change.
+- AGENTS.md rule 5 real isolated dsh check on 0.2.0-rc.2 and 0.2.1-rc.2: not done yet.
+
+## Last checkpoint
+
+- 2026-12-18: plan written, no code change yet.
+- 2026-12-18 (checkpoint 2, about 180 tool calls): code and tests done, not reviewed. Host: `usableModel`, `selectChatModel`, setting `assistant-model.json` through the assistant-switch route, `chat_new` (branch true and false), `startSideChat`, `startOnBranch` (option `model`). Client: Model and Reasoning rows in the Assistant row, busy guard (rule 7). Texts in en, zh and 11 locales. Tether gap row.
+- Last passing commands (TMPDIR=~/Library/Caches/model-secimi-1218/tmp): `node test/assistant-branch-chat.test.mjs`, `node test/worktree-chats.test.mjs`, `node test/side-chat.test.mjs`, `node test/assistant-model-client.test.mjs`. `npm test` did not run yet.
+- Open steps: (1) `npm test`, fix red. (2) Optional real dsh check 0.2.0-rc.2 and 0.2.1-rc.2, else "Not verified". (3) One review round (damon-reviewer, review-guard, `git diff 25669309`), fix all findings, tests for P0/P1/P2, record the round here, commit. (4) Push branch, `gh run watch` (test, browser). (5) Fetch; when origin/main moved, merge it, push, CI. (6) Merge into main in the main repo folder, push main, read main CI per job. (7) Delete ~/Library/Caches/model-secimi-1218, Turkish final report.
+
 # Shell reader: carriage return and pwsh whitespace (branch fix/shell-reader-carriage-return, base main e14fe76a, 2026-12-17)
 
 Approval: Furkan, Assistant chat, 2026-12-17, token `2026-12-17-cr-acik-1`, exact text: "Onaylıyorum (canlı değil): Composer Plus ortak kabuk okuyucusundaki satır başı karakteri açığı yeni dalda düzeltilsin, testler ve tek review, yalnız yerel commit". Scope: the fix in this branch, tests, one review round, local commits only. Out of scope: push, main merge, live copy, release, DSH restart, git fetch, `docs/features.json`, README texts, Tether, `feat/approval-guard-rules` (read-only reference b28a9ca6).

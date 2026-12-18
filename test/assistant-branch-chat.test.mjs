@@ -9,7 +9,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ASSISTANT_FREE_SECTION, ASSISTANT_TASKS_MAX, assistantFreeTool, assistantNewsNote, assistantTasks, installAssistant, installAssistantBot, withTaskLines } from '../index.js';
+import { ASSISTANT_FREE_SECTION, ASSISTANT_SWITCH_PATH, ASSISTANT_TASKS_MAX, assistantFreeTool, assistantNewsNote, assistantTasks, installAssistant, installAssistantBot, withTaskLines } from '../index.js';
 
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (fn, what, ms = 3000) => { const end = Date.now() + ms; while (!fn()) { if (Date.now() > end) throw Error(`timed out: ${what}`); await pause(5); } };
@@ -58,13 +58,30 @@ try {
 
   const workspaces = [{ id: 'w-web', title: 'acme-web', path: P, sessionIds: [] }, { id: 'w-notes', title: 'notes', path: N, sessionIds: [] }];
   const agents = new Map(); const listeners = new Map(); const routes = new Map(); const steers = []; const archivedIds = new Set(); const warns = [];
-  const made = { sessions: [], renames: [], prompts: [], models: [] };
-  let created = 0; let promptFails = false;
+  const made = { sessions: [], renames: [], prompts: [], models: [], order: [] };
+  let created = 0; let promptFails = false; let legacy = false;
+  // dsh's models: the default model and one other model with efforts (dsh 0.2.2+ llm: isModelInCatalog, resolveCallConfig).
+  const catalog = { ds: [{ id: 'flash', name: 'Flash' }, { id: 'pro', name: 'Pro' }] };
+  const efforts = { pro: ['low', 'high'] };
+  const llm = {
+    listProviders: () => [{ id: 'ds', name: 'DeepSeek' }],
+    listModels: async (p) => catalog[p] ?? [],
+    isModelInCatalog: async (p, m) => (catalog[p] ?? []).some((x) => x.id === m),
+    resolveModelInfo: async (p, m) => ({ reasoning: efforts[m] === undefined ? undefined : { efforts: efforts[m].map((id) => ({ id, name: id.toUpperCase() })) } }),
+    resolveCallConfig: async (c) => {
+      if (c.reasoningEffort !== undefined && !(efforts[c.model] ?? []).includes(c.reasoningEffort)) throw new Error(`does not support reasoning effort "${c.reasoningEffort}"`);
+      return c;
+    },
+  };
+  const defaults = { saved: [], currentSelection: () => ({ provider: 'ds', model: 'flash' }), saveSelection: async (s) => { defaults.saved.push(s); } };
   const newAgent = (id, header = {}, events = []) => {
     const registered = new Map();
     const agent = { id, status: 'idle', events, session: { id, header, inheritedEventCount: 0, snapshotEvents: () => agent.events },
       ctx: { tools: { register: (t) => { registered.set(t.name, t); return () => registered.delete(t.name); }, restrict: () => () => {} } },
-      inbox: { prepend: (target, m) => { agent.queued = m; }, remove: () => {} }, steer: (m) => { steers.push([id, m]); }, registered };
+      inbox: { prepend: (target, m) => { agent.queued = m; }, remove: () => {} }, steer: (m) => { steers.push([id, m]); }, registered,
+      // dsh 0.2.2+'s AgentModel: a session-local selection (no default save).
+      model: { picked: undefined, current: () => agent.model.picked ?? defaults.currentSelection(), select: (s) => { agent.model.picked = s; made.models.push({ sessionId: id, ...s }); made.order.push(['model', id]); } } };
+    if (legacy) delete agent.model; // dsh 0.2.0 and 0.2.1: no agent.model
     agents.set(id, agent);
     return agent;
   };
@@ -74,6 +91,7 @@ try {
     logger: { warn: (t) => warns.push(t) },
     subprocess,
     get: (name) => ({ agents: { get: (id) => agents.get(id), list: () => [...agents.values()] },
+      llm, agentDefaultModel: defaults,
       workspaceRegistry: { list: () => workspaces, get archivedSessionIds() { return [...archivedIds]; },
         create: async (path, title) => { let w = workspaces.find((x) => x.path === path); if (!w) { w = { id: `w-${workspaces.length}`, title, path, sessionIds: [] }; workspaces.push(w); } return w; },
         archiveSession: async () => {} },
@@ -95,9 +113,12 @@ try {
         const w = workspaces.find((x) => x.id === input.workspaceId); w.sessionIds.push(id);
         newAgent(id, { cwd: w.path }); return { sessionId: id };
       },
-      selectModel: async (input) => { made.models.push(input); },
-      rename: async (r) => { made.renames.push(r); },
-      prompt: async (input, signal) => { signal.throwIfAborted(); if (promptFails) throw new Error('queue is full'); made.prompts.push(input); },
+      // dsh's selectModel also saves the default model: Composer Plus must never call it.
+      selectModel: async () => { throw new Error('selectModel changes dsh\'s default model'); },
+      // dsh 0.2.0 and 0.2.1: the session-local step of their selectModel.
+      agents: { selectForNextRequest: (agent, s) => { made.models.push({ sessionId: agent.id, ...s, legacy: true }); made.order.push(['model', agent.id]); } },
+      rename: async (r) => { made.renames.push(r); made.order.push(['rename', r.sessionId]); },
+      prompt: async (input, signal) => { signal.throwIfAborted(); if (promptFails) throw new Error('queue is full'); made.prompts.push(input); made.order.push(['prompt', input.sessionId]); },
     },
   };
   const assistant = installAssistant(ctx, home, { folder, zone: 'UTC' });
@@ -169,6 +190,60 @@ try {
     assert.deepEqual(made.renames.at(-1), { sessionId: `s-${created}`, title: want }, `a long title is cut: ${title.length} characters`);
     assert.equal(assistant.tasks.get(`s-${created}`)?.title, want, 'the task keeps the cut title');
   }
+
+  // Settings → Assistant → Model of new chats (2026-12-18): the switch route keeps it (owner-only file); dsh must list the
+  // model; a new model drops the effort.
+  const sw = (body, query = '') => routes.get(ASSISTANT_SWITCH_PATH).fetch(new Request(`http://x${ASSISTANT_SWITCH_PATH}${query}`, body === undefined ? {} : { method: 'POST', body: JSON.stringify(body) }));
+  assert.deepEqual(await (await sw()).json(), { on: true }, 'no model: dsh\'s default');
+  assert.equal((await sw({ model: { provider: 'ds', model: 'gone' } })).status, 409, 'a model that dsh does not list');
+  for (const bad of [{ model: 'pro' }, { effort: 5 }, { effort: 'x'.repeat(65) }, { on: true, model: null }, { name: 'Damon' }]) assert.equal((await sw(bad)).status, 400, JSON.stringify(bad));
+  assert.deepEqual(await (await sw({ model: { provider: 'ds', model: 'pro' } })).json(), { on: true, model: { provider: 'ds', model: 'pro' } });
+  assert.deepEqual(await (await sw({ effort: 'high' })).json(), { on: true, model: { provider: 'ds', model: 'pro' }, effort: 'high' });
+  assert.deepEqual((await (await sw(undefined, '?efforts=1')).json()).efforts, [{ id: 'low', name: 'LOW' }, { id: 'high', name: 'HIGH' }]);
+  const listed = await (await sw(undefined, '?catalog=1')).json();
+  assert.deepEqual([listed.model, listed.effort, listed.catalog.default, listed.catalog.groups[0].models.map((m) => m.id)], [{ provider: 'ds', model: 'pro' }, 'high', { provider: 'ds', model: 'flash' }, ['flash', 'pro']]);
+  assert.equal((statSync(join(dir, 'assistant-model.json')).mode & 0o777).toString(8), '600');
+  // Without branch and with branch: the new chat gets the model and the effort before its title and its message, and
+  // dsh's default model does not change (dsh's selectModel is never called: it throws here).
+  made.order.length = 0;
+  await chatNew.execute({ project: 'acme-web', text: 'Use the pro model', title: 'Pro' }, as);
+  const plain = `s-${created}`;
+  assert.deepEqual(made.models.at(-1), { sessionId: plain, provider: 'ds', model: 'pro', reasoningEffort: 'high' });
+  assert.deepEqual(made.order, [['model', plain], ['rename', plain], ['prompt', plain]], 'the model before the title and the message');
+  made.order.length = 0;
+  await chatNew.execute({ project: 'acme-web', text: 'Pro on a branch', branch: true, title: 'Pro dal' }, as);
+  const onBranch = `s-${created}`;
+  assert.deepEqual(made.models.at(-1), { sessionId: onBranch, provider: 'ds', model: 'pro', reasoningEffort: 'high' });
+  assert.deepEqual(made.order, [['model', onBranch], ['rename', onBranch], ['prompt', onBranch]], 'on a branch too');
+  assert.equal(agents.get(onBranch).model.current().model, 'pro');
+  assert.deepEqual(defaults.saved, [], 'dsh\'s default model stays');
+  // dsh 0.2.0 and 0.2.1 (no agent.model): their selectModel's own session step.
+  legacy = true;
+  await chatNew.execute({ project: 'acme-web', text: 'Old dsh' }, as);
+  legacy = false;
+  assert.deepEqual(made.models.at(-1), { sessionId: `s-${created}`, provider: 'ds', model: 'pro', reasoningEffort: 'high', legacy: true });
+  // A model or an effort that dsh does not take any more: a clear refusal before any chat or worktree, never another model.
+  const count = created; const trees = git(P, 'worktree', 'list');
+  efforts.pro = ['low'];
+  await assert.rejects(chatNew.execute({ project: 'acme-web', text: 'x', branch: true }, as), /dsh refuses the model ds\/pro: does not support reasoning effort "high"\. It is the model for new chats in Settings → Composer Plus → Assistant → Model/);
+  efforts.pro = ['low', 'high'];
+  catalog.ds = catalog.ds.filter((m) => m.id !== 'pro');
+  await assert.rejects(chatNew.execute({ project: 'acme-web', text: 'x' }, as), /^Error: dsh does not list the model ds\/pro\. It is the model for new chats/);
+  await assert.rejects(chatNew.execute({ project: 'acme-web', text: 'x', branch: true }, as), (e) => e.status === 409 && /dsh does not list the model ds\/pro/.test(e.message));
+  catalog.ds.push({ id: 'pro', name: 'Pro' });
+  assert.equal(created, count, 'no chat'); assert.equal(git(P, 'worktree', 'list'), trees, 'no worktree');
+  // The selection fails after the chat exists: all or none (no task, the chat is archived).
+  const select = ctx.sessionController.resolveAgent;
+  ctx.sessionController.resolveAgent = async () => ({ error: { code: 'session/not-found' } });
+  await assert.rejects(chatNew.execute({ project: 'acme-web', text: 'Lost model', title: 'Kayıp' }, as), /the new chat was not found; the new chat was archived/);
+  ctx.sessionController.resolveAgent = select;
+  assert.equal(assistant.tasks.has(`s-${created}`), false, 'no task without its model');
+  assert.equal(made.prompts.at(-1).sessionId === `s-${created}`, false, 'no message without its model');
+  // "dsh default" removes the model and its effort: no selection, as before.
+  assert.deepEqual(await (await sw({ model: null })).json(), { on: true });
+  const models = made.models.length;
+  await chatNew.execute({ project: 'acme-web', text: 'Default again' }, as);
+  assert.equal(made.models.length, models, 'dsh\'s default model');
 
   // The task chat ends its turn: one note (News is off; no 60 s rule), with its result; the task leaves the list.
   const task = agents.get(sid);
