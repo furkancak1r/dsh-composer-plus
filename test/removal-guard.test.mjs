@@ -7,8 +7,8 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
 import { basename, dirname, join, relative } from 'node:path';
-import './temp-home.mjs';
 import { assertFast } from './perf.mjs';
+import './temp-home.mjs';
 import * as host from '../index.js';
 
 const checks = [];

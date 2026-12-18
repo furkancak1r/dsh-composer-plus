@@ -2,14 +2,18 @@
 // of five times or more to its budget, so that a run on a slower or a faster core cannot change the result.
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
-import { assertFast, calibration, FLAGS } from './perf.mjs';
+import { assertFast, calibration, FLAGS, v8Flags } from './perf.mjs';
 
 const times = (n) => () => { let sink = 0; for (let i = 0; i < n; i++) sink += calibration(); return sink; };
 
-// 0. A file that imports test/perf.mjs runs with FLAGS (V8 compiles optimized code on this thread, see there), also
-// when started without them: perf.mjs then runs the file again with them.
-assert.deepEqual(FLAGS, ['--no-concurrent-recompilation', '--no-concurrent-osr']);
-for (const flag of FLAGS) assert.ok(process.execArgv.includes(flag), `perf.mjs runs the file with ${flag} (${process.execArgv})`);
+// 0. The V8 flags come from the Node major version (see test/perf.mjs): V8's default mode on Node 22, where the two
+// flags made test/removal-guard.test.mjs fail (59.7 to 66.1 units of 50), and the two flags on later versions. A file
+// that imports test/perf.mjs runs with exactly the flags of its Node version: perf.mjs runs it again with them.
+const two = ['--no-concurrent-recompilation', '--no-concurrent-osr'];
+assert.deepEqual(v8Flags(22), [], 'Node 22: V8 default mode');
+for (const major of [23, 24, 26]) assert.deepEqual(v8Flags(major), two, `Node ${major}: the two flags`);
+assert.deepEqual(FLAGS, v8Flags(Number.parseInt(process.versions.node, 10)));
+for (const flag of two) assert.equal(process.execArgv.includes(flag), FLAGS.includes(flag), `Node ${process.versions.node} runs this file with ${FLAGS.join(' ') || 'no flag'} (execArgv: ${process.execArgv})`);
 
 // 1. Work of 30 calibration units fails a budget of 5 units, and the message names the label and the budget.
 assert.throws(() => assertFast('thirty units', 5, times(30), 3), /^AssertionError.*thirty units: median \d+\.\d calibration units over 3 runs is over 5 \(median CPU time/);
@@ -28,14 +32,19 @@ const usage = process.threadCpuUsage ?? process.cpuUsage;
 const cpuMs = () => { const { user, system } = usage(); return (user + system) / 1000; };
 const units = Array.from({ length: 10 }, () => { const started = cpuMs(); calibration(); return cpuMs() - started; });
 assert.ok(Math.max(...units) < 5 * Math.min(...units), `the calibration unit is stable after the warmup: ${units.map((ms) => ms.toFixed(1)).join(', ')} ms`);
-// 5. `npm test` starts each test file that imports test/perf.mjs once, with FLAGS and no other flag, so the file never
-// runs again in a child process that the 600 s limit of scripts/test.mjs cannot stop. Another flag, such as V8's
-// single-thread mode, could also move the garbage collector's work onto the measured thread (see test/perf.mjs).
+// 5. `npm test` starts each test file that imports test/perf.mjs once, with no flag: test/perf.mjs alone chooses the
+// flags. A flag in `test:all`, such as V8's single-thread mode, would hold on each Node version, and that mode also
+// moves the garbage collector's work onto the measured thread (see test/perf.mjs). Each importer imports
+// test/perf.mjs before its other files, so the run again with the flags (process.execve) loses no exit handler or
+// temporary folder of an earlier module (test/temp-home.mjs).
 const all = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).scripts['test:all'];
-const guarded = readdirSync(new URL('./', import.meta.url)).filter((f) => f.endsWith('.test.mjs') && /from '\.\/perf\.mjs'/.test(readFileSync(new URL(f, import.meta.url), 'utf8')));
+const source = (f) => readFileSync(new URL(f, import.meta.url), 'utf8');
+const guarded = readdirSync(new URL('./', import.meta.url)).filter((f) => f.endsWith('.test.mjs') && /from '\.\/perf\.mjs'/.test(source(f)));
 for (const f of ['assistant-guards.test.mjs', 'perf.test.mjs', 'removal-guard.test.mjs']) assert.ok(guarded.includes(f), `${f} imports test/perf.mjs`);
 for (const f of guarded) {
   const starts = all.split(' && ').filter((step) => step.includes(`test/${f}`));
-  assert.deepEqual(starts, [`node ${FLAGS.join(' ')} test/${f}`], `test:all starts test/${f} once, with ${FLAGS.join(' ')}`);
+  assert.deepEqual(starts, [`node test/${f}`], `test:all starts test/${f} once, with no flag`);
+  const local = [...source(f).matchAll(/^import (?:.* from )?'(\.{1,2}\/[^']+)';/gm)].map((m) => m[1]);
+  assert.equal(local[0], './perf.mjs', `${f} imports test/perf.mjs before its other files (${local.join(', ')})`);
 }
 console.log(`perf guard checks passed (one unit: ${one.units.toFixed(2)} units, ${one.ms.toFixed(1)} ms CPU)`);

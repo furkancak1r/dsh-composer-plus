@@ -150,7 +150,37 @@ Not verified: `npm run test:all` run directly in a dsh shell. It stops at `test/
 
 #### Last checkpoint (2026-12-18)
 
-Branch head: merge 9a52e009, fix b469194d, plan 0cfb6048, then this plan commit. Branch not pushed (origin is at 873eb629). Last passing test commands on 0cfb6048 (Node 26.14.0): `npm test` 199/199, `node test/removal-guard.test.mjs` three times, `node test/perf.test.mjs`. Main merge on hold: the P1 (Node 22) has no fix yet, and the fix needs Furkan's choice. Options: (a) choose the V8 flags per Node version (V8 default on Node 22, the two flags on later versions) and add Node 22 to the CI matrix; (b) merge as it is and document the Node 22 risk; (c) more study of the deopt and recompile cycles on Node 22. Open steps after the choice: the fix with its test, `npm test`, `node test/removal-guard.test.mjs` on Node 22 and 26, plan commit, merge into main in the main folder (`--no-ff`), `npm test` on main, main push, main CI (test, browser). Separate: the untracked `.sakana/` folder in the main folder is gone; the cause is not verified.
+Approval (Furkan, Assistant chat, 2026-12-18, token `2026-12-18-ci-node22-arsiv-1`, Composer Plus part, not live): "Composer Plus kararsız testler dalında V8 bayrakları Node sürümüne göre seçilsin, CI'a Node 22 eklensin, testler koşsun, main ve push (canlı değil)". This is option (a). Not in the approval: branch push, live copy, DSH restart, removal of the branch, the worktree or a cache folder, conflict resolution of a new main merge.
+
+P1 fix (option a):
+- `test/perf.mjs`: `v8Flags(major)` gives no flag (V8 default mode) on Node 22 and before, and `--no-concurrent-recompilation --no-concurrent-osr` on later versions. `FLAGS = v8Flags(<this Node major>)` is the one place that chooses the flags.
+- `test:all` starts `assistant-guards`, `removal-guard` and `perf.test.mjs` with no flag. `test/perf.mjs` runs the file again with `FLAGS` through `process.execve` (same pid, so the 600 s SIGKILL limit of `scripts/test.mjs` still stops it). Fallback without `execve` (Windows, Node 23.0-23.10): the old `spawnSync` child, marked `ponytail:`.
+- The importers import `./perf.mjs` before `./temp-home.mjs`, so `execve` runs before any other module of the test and loses no exit handler or temporary folder.
+- `test/perf.test.mjs` case 0: `v8Flags(22)` is `[]`, `v8Flags(23|24|26)` is the two flags, and the file runs with exactly the flags of its Node version. Case 5: `test:all` starts each importer once with no flag, and each importer imports `./perf.mjs` first.
+- `.github/workflows/test.yml`: new job `test-node22` (`npm test` on Node 22). The jobs `test` (Node 24) and `browser` stay.
+
+Results (this Mac, load average 4.8-8.0):
+
+| Command | Node | Result | removal-guard slowest row (units of 50) |
+|---|---|---|---|
+| `node test/perf.test.mjs` | 26.15.1 | pass | |
+| `node test/perf.test.mjs` | 22.24.0 | pass | |
+| `node test/removal-guard.test.mjs` × 3 | 26.15.1 (two flags) | 3 × pass | 20.3, 22.0, 23.1 |
+| `node test/removal-guard.test.mjs` × 3 | 22.24.0 (V8 default) | 3 × pass | 25.4, 27.3, 29.7 |
+| `npm test` | 26.15.1 | 199/199 in 75 s | 21.3 |
+| `node scripts/test.mjs` (= `npm test`) | 22.24.0 | 199/199 in 85 s | 26.0 |
+
+`npm test` also ran `build-locales --check` and `build-docs --check` (steps of `test:all`); the change does not touch their inputs. Node 22 ran from the keg `/opt/homebrew/opt/node@22/bin` with `DYLD_LIBRARY_PATH=/opt/homebrew/Cellar/simdjson/5.3.0/lib`.
+
+Main merge check: `git fetch origin` (origin/main c47625e7), `git merge-tree --write-tree origin/main HEAD` shows conflicts in `IMPLEMENTATION_PLAN.md` and `package.json`. The approval does not name conflict resolution, so the merge into main stops here.
+
+Open steps: Furkan's approval for the conflict resolution (merge origin/main into this branch by hand), then `npm test` on Node 26 and 22, plan commit, merge into main in the main folder (`--no-ff`), `npm test` on main, main push, main CI (`test`, `test-node22`, `browser`). Last passing test command: `npm test` (199/199) on Node 26.15.1 and on Node 22.24.0. Branch not pushed (origin branch at 873eb629). For a later removal approval: branch `fix/flaky-tests-under-load`, worktree `.worktrees/fix-flaky-tests-under-load`; this phase made no cache folder, and `~/Library/Caches/flaky-main-1218` is already deleted.
+
+##### Not verified
+
+- The two flags on Node 24: no CI run had them. The first proof is a CI run of `test` on Node 24.
+- Node 23.0-23.10 and Windows: the `spawnSync` fallback is not tested.
+- The untracked `.sakana/` folder in the main folder is gone; who removed it is not known.
 
 ---
 
