@@ -1,3 +1,72 @@
+# Release 1.45.0 (branch chore/publish-composer-plus-release, base main 9c3e7cde, 2026-12-18)
+
+Approval: Furkan typed it in the Assistant chat on 2026-12-18 (token 2026-12-18-cp-surum-1). Exact text: "Onaylıyorum: Composer Plus main 9c3e7cde'den sıradaki sürüm yayınlansın: package.json, README sürüm satırları ve release-notes.json İngilizce, Çince, Türkçe, İspanyolca, Portekizce (Brezilya), Fransızca, Almanca, Rusça, Japonca, Korece, Endonezce, Vietnamca, Hintçe güncellensin, tek review, main push, CI, GitHub release ve npm yayını, canlı kopya sürüm dosyaları alınsın"
+
+Outside this approval: the awesome-dsh-plugin PR, Tether, a push of the branch, and the removal of the branch or the worktree.
+
+## Objective
+
+Release Composer Plus 1.45.0 from main 9c3e7cde: version files, one review round (done before this chat), main push, main CI, GitHub release v1.45.0, npm publish by release.yml, and the version files of the live copy.
+
+## Acceptance criteria
+
+1. The release commit has exactly the 17 files listed under "Release commit files".
+2. The main CI jobs test, test-node22 and browser pass on the release commit.
+3. The GitHub release v1.45.0 targets the release commit. Its body is notes.en. Its assets are active.txt and installed.txt.
+4. release.yml passes. `npm view dsh-composer-plus@1.45.0 version` prints 1.45.0.
+5. `node scripts/live-copy-check.mjs` prints MATCH for the release commit (newest main commit).
+
+## Invariants
+
+1. The branch gets one commit. No commit goes on the branch after the merge.
+2. The live copy: release-notes.json is copied whole. In its package.json only the version line changes. The name and the private field stay.
+3. Tether, the branch feat/hedef-composer-plus-i-ultimate and its worktree are not touched.
+
+## Release commit files
+
+package.json, release-notes.json, test/release-notes.test.mjs, README.md, README.zh.md, README.tr.md, README.es.md, README.pt-BR.md, README.fr.md, README.de.md, README.ru.md, README.ja.md, README.ko.md, README.id.md, README.vi.md, README.hi.md, IMPLEMENTATION_PLAN.md
+
+## Decisions
+
+1. Minor bump to 1.45.0. Commits since v1.44.0 add features, for example the model setting of Damon chats (merge f4a40567).
+2. The release body is notes.en. It is passed with `--notes-file` from a file in ~/Library/Caches/cp-surum-1-2026-12-18, because the rules forbid command substitution.
+3. Live package.json: only the version line becomes 1.45.0. A copy of the release package.json would change the live name and drop `private`. AGENTS.md keeps both. This differs from the wording of step 8 in the task. The repo rule decides.
+4. The awesome-dsh-plugin PR is open. It needs its own approval.
+
+## Checks before this commit
+
+1. `npm test` (test:all): 200/200 passed, exit code 0, in the worktree.
+2. Bold labels in the 13 release notes: 65 labels. All 65 are found in their language source (locales/<id>.json, and client.js for en and zh). Missing: 0.
+3. `node scripts/live-copy-check.mjs` before the copy: `MATCH 9c3e7cde Merge branch 'fix/flaky-tests-under-load' (newest main commit)`.
+4. The live copy equals its backup dsh-composer-history-backup-before-v1.45.0-20261218 (diff -rq: no difference).
+
+## Review
+
+1. Per the task state, review-guard ran once on this diff before this chat. This chat ran no review and did not check that run.
+2. The task state says the P2 fix has a test. The only test change of this commit is three asserts at the end of test/release-notes.test.mjs, for two claims of the English notes (the model fallback and the PWD approval with its limit). They pass in test:all.
+
+## Not verified
+
+1. The findings of the one review round. They are not in this chat or in this file.
+2. Which review finding the three asserts answer. The task state does not say it.
+3. The quality of the 12 translations beyond the checks above. Only the scripts ran.
+4. GitHub, npm and the live copy after the publish. Not checked yet at the time of this record.
+5. The live copy at the next DSH start. DSH is not restarted.
+
+## Open steps
+
+1. Commit this file with the other 16 files on the branch.
+2. Fetch origin. Check that main = origin/main = 9c3e7cde. Run `git merge --ff-only` into main. Push origin main.
+3. Watch main CI: test, test-node22, browser.
+4. Run `npm pack --dry-run`. Check the file list.
+5. Create release v1.45.0 with notes.en and the two assets. Watch release.yml. Check gh release view and npm view.
+6. Copy release-notes.json whole. Set the version line of the live package.json. Run live-copy-check.
+7. Keep the branch, the worktree and ~/Library/Caches/cp-surum-1-2026-12-18.
+
+## Last checkpoint (2026-12-18)
+
+Step 3 done: npm test 200/200 (exit code 0). Step 4: this commit, which holds this file. The steps after it (merge, main CI, release, npm, live copy) run after this commit. The branch takes no commit after the merge, so their results are reported in the chat and not written here.
+
 # Damon panel: English narrow panel overflow and card gap (branch fix/panel-narrow-english-overflow, base main ca2b7ce8, 2026-12-17)
 
 Approvals (not live, local commit only):

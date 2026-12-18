@@ -80,4 +80,11 @@ assert.equal(shippedNotes(text({ version: '1.2.3', notes: { en: '  ', tr: 7 } })
 const odd = shippedNotes('{"version":"1.2.3","notes":{"__proto__":"P.","EN_us":"B.","x":"C.","pt-BR":"Ok."}}', '1.2.3');
 assert.deepEqual(Object.keys(odd), ['pt-BR'], 'only language ids'); assert.equal(Object.getPrototypeOf(odd), Object.prototype);
 assert.equal(shippedNotes(text({ version: '1.2.3', notes: { en: 'a'.repeat(NOTES_MAX + 9) } }), '1.2.3').en.length, NOTES_MAX);
+// The two claims that the review corrected, in the English notes (the reference text; the translations keep the same claims).
+// Behavior is tested elsewhere: side-chat.test.mjs and assistant-branch-chat.test.mjs (the fallback and the refusal of a new
+// Damon chat with the model named). The PWD approval has a limit: a name built while the command runs is not seen (index.js).
+const en = file.notes.en;
+assert.doesNotMatch(en, /they use dsh's default model/, 'the old wording: a new Damon chat does not fall back to dsh\'s default model');
+assert.match(en, /a side chat or a new branch from a chat uses dsh's default model, and a new Damon chat stops with a message that names the model/, 'the model fallback and where it stops');
+assert.match(en, /A command that removes a git branch or worktree and sets PWD now asks for approval, except when the name PWD is built while the command runs/, 'the PWD approval and its limit');
 console.log(`release notes checks passed (${NOTES_LANGUAGES.length} languages)`);
