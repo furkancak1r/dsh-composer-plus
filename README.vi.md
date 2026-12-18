@@ -280,7 +280,7 @@ Các giới hạn đã biết của từng tính năng nằm ở một trang ri�
 
 ## Câu hỏi thường gặp
 
-**Vì sao bảng Damon thiếu một mục cũ?** Chọn Tất cả dự án để xem các mục cũ chưa gắn với dự án và xử lý các yêu cầu phê duyệt chung.
+**Vì sao bảng Damon thiếu một mục cũ?** Chọn Tất cả dự án để xem các mục cũ chưa gắn với dự án và xử lý các yêu cầu phê duyệt chung. Bảng và Damon dùng chung lựa chọn dự án. Nếu dự án đã chọn bị xóa, bảng vẫn trống và bạn không thể tạo nhiệm vụ cho đến khi tự chọn dự án khác hoặc Tất cả dự án. Hôm nay theo lựa chọn trên bảng. Chọn Tất cả dự án để xem các nhiệm vụ chưa rõ thuộc dự án nào.
 
 ### Vì sao PDOS chặn lần thử lại?
 

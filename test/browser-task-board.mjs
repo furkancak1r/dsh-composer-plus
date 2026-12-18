@@ -185,7 +185,10 @@ try {
     try {
       const url = await startDsh(); assert.ok(url, 'test server URL available');
       context = await browser.newContext({ locale: 'en-US', viewport: { width: 1440, height: 860 }, deviceScaleFactor: 2, colorScheme: 'light' });
-      await context.addInitScript(() => { if (localStorage.getItem('dsh-composer-plus.features') === null) localStorage.setItem('dsh-composer-plus.features', '{"autoUpdate":false,"worktreeChats":false,"nextPrediction":false,"defaultWorkspace":false,"idleSwitch":false,"notifications":false}'); });
+      await context.addInitScript(() => {
+        if (location.protocol === 'about:') return;
+        if (localStorage.getItem('dsh-composer-plus.features') === null) localStorage.setItem('dsh-composer-plus.features', '{"autoUpdate":false,"worktreeChats":false,"nextPrediction":false,"defaultWorkspace":false,"idleSwitch":false,"notifications":false}');
+      });
       page = await context.newPage(); page.on('pageerror', (e) => errors.push(String(e)));
       const failedUrls = []; page.on('response', (r) => { if (r.status() >= 400) failedUrls.push(`${r.status()} ${r.url().replace(/token=[^&]+/, 'token=…')}`); });
       page.on('console', (m) => { if (m.type() === 'error' && !m.text().startsWith('Failed to load resource')) errors.push(`console: ${m.text()}`); });
@@ -715,6 +718,7 @@ try {
       const doneAtStop = await titles('done');
       const hiddenAtStop = await page.evaluate(async () => (await (await fetch('/api/composer-plus.board-chats')).json()).hidden);
       assert.ok(hiddenAtStop.length >= 5, `chats off the board before the restart (${hiddenAtStop.length})`);
+      await page.goto('about:blank'); // Disconnect the demo client before stopping its server.
       await stopDsh();
       const again = await startDsh(); assert.ok(again, 'dsh started again');
       await page.goto(again); await input.waitFor({ timeout: 20000 }); await openBoard();
@@ -729,6 +733,30 @@ try {
       // A removed chat is still in dsh's sidebar.
       await sidebarRow('Slow demo check');
       console.log('  9: after a dsh restart the removed cards stay off the board');
+      // Both selectors use the native ID, even across page unmounts.
+      await pickProject('docs-site');
+      await page.locator('button[aria-label="Damon"]').click();
+      const scope = page.locator('select[id$="-project-filter"]');
+      await scope.waitFor({ timeout: 15000 });
+      assert.equal(await scope.inputValue(), ids['docs-site']);
+      await scope.selectOption(ids['acme-web']);
+      await openBoard();
+      await boardPage.locator('h1', { hasText: 'acme-web' }).waitFor();
+      await page.locator('button[aria-label="Damon"]').click();
+      await scope.selectOption('');
+      await openBoard();
+      await boardPage.locator('h1', { hasText: 'All projects' }).waitFor();
+      assert.deepEqual(errors, []);
+      await page.evaluate(() => localStorage.setItem('dsh-composer-plus.board.project', JSON.stringify('removed-workspace')));
+      await page.reload();
+      await input.waitFor({ timeout: 20000 });
+      await openBoard();
+      await boardPage.locator('button[data-cpb-new]:disabled').waitFor();
+      assert.equal(await boardPage.locator('[data-cpb-card]').count(), 0);
+      assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('dsh-composer-plus.board.project'))), 'removed-workspace');
+      await pickProject('All projects');
+      await boardPage.locator('button[data-cpb-new]:enabled').waitFor();
+      assert.deepEqual(errors, [], 'no page errors after stale project recovery');
       console.log(`PASS ${bin}`);
     } catch (error) {
       if (page) await page.screenshot({ path: join(home, 'failed.png') }).catch(() => {});

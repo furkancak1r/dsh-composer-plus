@@ -280,7 +280,7 @@ Her özelliğin bilinen sınırları ayrı bir sayfadadır: [Sınırlar](https:/
 
 ## SSS
 
-**Damon panelinde eski bir öğeyi neden göremiyorum?** Projesi olmayan eski öğeleri görmek ve genel onayları yönetmek için Tüm projeler’i seçin.
+**Damon panelinde eski bir öğeyi neden göremiyorum?** Projesi olmayan eski öğeleri görmek ve genel onayları yönetmek için Tüm projeler’i seçin. Panoda veya Damon’da seçtiğiniz proje ikisinde de geçerli olur. Seçili proje kaldırılırsa başka bir proje veya Tüm projeler’i seçene kadar pano boş kalır ve yeni görev oluşturamazsınız. Bugün panodaki seçimi izler. Projesi belirsiz görevleri görmek için Tüm projeler’i seçin.
 
 ### PDOS yeniden denemeyi neden engelledi?
 

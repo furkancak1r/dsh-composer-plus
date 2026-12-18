@@ -17,12 +17,19 @@ const tasks = [
   { id: 'tsk_2_aaaaaaaa', title: 'Write the release notes', status: 'READY', sessionIds: [], acceptance: [], updatedAt: 4 },
   { id: 'tsk_3_aaaaaaaa', title: 'Fix the login redirect', status: 'RUNNING', sessionIds: [], acceptance: [], updatedAt: 3 },
 ];
+const projects = [
+  { id: 'root', name: 'Other', roots: ['/a'] },
+  { id: 'sub', name: 'Acme', roots: ['/a/src'] },
+  { id: 'shared', name: 'Acme', roots: ['/a', '/b'] },
+];
+const details = [];
 const posts = [];
 globalThis.fetch = async (url, init) => {
   const u = String(url);
-  if (u.startsWith('/api/composer-plus.pdos-tasks')) return pdosOn ? Response.json({ on: true, rev: 2, tasks, projects: [], counts: {} }) : Response.json({ error: 'PDOS is off' }, { status: 409 });
+  if (u.startsWith('/api/composer-plus.pdos-tasks')) return pdosOn ? Response.json({ on: true, rev: 2, tasks, projects, counts: {} }) : Response.json({ error: 'PDOS is off' }, { status: 409 });
   if (u.startsWith('/api/composer-plus.pdos-task?')) {
     const id = new URLSearchParams(u.split('?')[1]).get('id');
+    details.push(id);
     return Response.json({ task: tasks.find((t) => t.id === id), events: [{ id: 'evt_1_aaaaaaaa', type: 'task.created', ts: 1, payload: { taskId: id } }], executions: [] });
   }
   if (u.startsWith('/api/composer-plus.pdos')) {
@@ -81,10 +88,19 @@ const text = (node, out = []) => {
 
 const page = [...live.values()].find(([o]) => o.name === 'main');
 assert.ok(page, 'the board page is registered');
-const boardTree = page[1]({ ...page[0].inject(), t: (key) => key });
-const todayEl = find(boardTree, 'PdosToday');
-assert.ok(todayEl, 'the Today strip is part of the board page');
-const renderToday = () => todayEl.t(todayEl.p);
+const injected = page[0].inject();
+const workspaces = { items: [
+  { workspaceId: 'a', title: 'Acme', path: '/a', sessionIds: ['both'] },
+  { workspaceId: 'branch', title: 'Feature', path: '/a/.worktrees/feature', sessionIds: ['ses_1'] },
+  { workspaceId: 'b', title: 'Acme', path: '/b', sessionIds: ['both', 'other'] },
+] };
+const renderToday = () => {
+  const boardTree = page[1]({ ...injected, useWorkspaces: (f) => f(workspaces),
+    t: (key, vars) => key === 'pdos.counts' ? JSON.stringify(vars) : key });
+  const today = find(boardTree, 'PdosToday');
+  assert.ok(today);
+  return today.t(today.p);
+};
 
 // Boot with the switch off (the default): no strip. Enabling it from Settings must turn
 // the feature on in the same session, without a reload.
@@ -120,6 +136,56 @@ const close = all(sheet, (n) => n.p?.className === 'cpd-close')[0];
 close.p.onClick();
 await tick();
 assert.equal(find(renderToday(), 'PdosTaskSheet'), null, 'the sheet is closed');
+
+// Put eight unrelated rows ahead of the matching tasks and nine matches behind them.
+const waiting = (id, fields) => ({ ...tasks[0], id, title: 'Acme', sessionIds: [], ...fields });
+const template = tasks[0];
+const extra = Array.from({ length: 8 }, (_, i) => waiting('local' + i, { workspaceId: 'a' }));
+tasks.unshift(...Array.from({ length: 8 }, (_, i) => waiting('foreign' + i, { sessionIds: ['other'] })),
+  waiting('title', {}), waiting('duplicate', { sessionIds: ['both'] }),
+  waiting('conflict', { sessionIds: ['ses_1', 'other'] }),
+  waiting('stale', { workspaceId: 'missing' }),
+  waiting('nested', { projectId: 'sub' }), waiting('ambiguous', { projectId: 'shared' }));
+tasks.push(...extra, { ...template, id: 'via-root', status: 'RUNNING', projectId: 'root', sessionIds: [] });
+await injected.pdos.refresh();
+await tick();
+const rows = (tree) => all(tree, (n) => n.p?.['data-cpd-row'] !== undefined).map((n) => n.p['data-cpd-row']);
+injected.board.setProject('a');
+tree = renderToday();
+assert.deepEqual(rows(tree), [template.id, ...extra.slice(0, 7).map((t) => t.id), 'via-root']);
+assert.deepEqual(JSON.parse(text(all(tree, (n) => n.p.className === 'cpd-count')[0])[0]), { waiting: '9', running: '1' });
+
+workspaces.items.push({ workspaceId: 'duplicate-root', title: 'Other', path: '/a', sessionIds: [] });
+assert.ok(!rows(renderToday()).includes('via-root'), 'a duplicate native root cannot identify a project');
+workspaces.items.pop();
+
+globalThis.Element = class {};
+let keydown;
+window.addEventListener = (type, fn) => { if (type === 'keydown') keydown = fn; };
+window.removeEventListener = (type, fn) => { if (fn === keydown) keydown = undefined; };
+const effects = [];
+React.useEffect = (fn) => effects.push(fn);
+renderToday();
+React.useEffect = () => {};
+const cleanup = effects.map((fn) => fn());
+const enter = () => keydown({ key: 'Enter', preventDefault() {} });
+assert.equal(typeof keydown, 'function');
+details.length = 0;
+enter();
+assert.deepEqual(details, [template.id], 'Enter targets the first scoped row');
+injected.board.setProject('missing');
+await tick();
+tree = renderToday();
+assert.deepEqual(rows(tree), []);
+assert.equal(find(tree, 'PdosTaskSheet'), null, 'late detail stays hidden');
+assert.equal(injected.pdos.getSnapshot().detailId, null);
+assert.equal(injected.pdos.getSnapshot().detail, null);
+enter();
+assert.deepEqual(details, [template.id], 'old listener cannot open a stale task');
+for (const off of cleanup) off?.();
+assert.equal(keydown, undefined);
+injected.board.setProject('all');
+assert.ok(rows(renderToday()).includes('foreign0'));
 
 // Switching the feature off removes the strip, and the client only wrote the switch.
 await settings[0].inject().setFeature('pdos', false);

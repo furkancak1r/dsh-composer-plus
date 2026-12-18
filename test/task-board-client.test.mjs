@@ -155,6 +155,27 @@ assert.deepEqual(v.removed.map((c) => c.id), ['s7'], 'Removed of the shown proje
 assert.deepEqual(board.columns({ workspaces, list, statuses, hidden: new Set(['s7']), project: 'w3' }).removed, [], 'another project: none');
 assert.equal(board.columns({ workspaces, list, statuses, hideDone: true }).columns.length, 3, 'no Hide finished: Done always shows');
 const many = { byId: Object.fromEntries(Array.from({ length: 60 }, (_, i) => summary(`m${i}`, { updatedAt: i }))) };
+{
+  const items = [
+    { workspaceId: 'a', path: '/a', sessionIds: Object.keys(many.byId).slice(0, 52) },
+    { workspaceId: 'b', path: '/b', sessionIds: Object.keys(many.byId).slice(52) },
+  ];
+  const scoped = (project, statuses) => board.columns({ workspaces: { items }, list: many, statuses, project });
+  const unread = scoped('a', new Map(Object.keys(many.byId).map((id) => [id, { completionUnread: true }])));
+  assert.equal(unread.unreadDone, 52);
+  assert.equal(unread.hiddenDone, 2);
+  assert.equal(ids(unread, 'done')[0], 'm51');
+  const read = scoped('a', new Map());
+  assert.equal(read.recentCount, 52);
+  assert.equal(read.clearIds.length, 52);
+  assert.equal(read.recent[0].id, 'm51');
+  for (const project of ['w3', 'deleted']) {
+    const empty = board.columns({ workspaces, list, statuses, project });
+    assert.deepEqual(empty.counts, { running: 0, waiting: 0 }, project);
+    assert.deepEqual(empty.clearIds, []);
+    assert.equal(empty.columns.flatMap((c) => c.cards).length, 0);
+  }
+}
 const manyUnread = new Map(Object.keys(many.byId).map((id) => [id, { completionUnread: true }]));
 v = board.columns({ workspaces: { items: [], archivedSessionIds: [] }, list: many, statuses: manyUnread });
 assert.equal(v.columns[2].cards.length, 50); assert.equal(v.hiddenDone, 10); assert.equal(v.columns[2].cards[0].id, 'm59');
@@ -182,6 +203,13 @@ assert.equal(polls(), 1, 'one poll timer');
 await board.load(); assert.equal(gets.at(-1).rev, '1', 'a poll sends its rev');
 board.stop(); assert.equal(polls(), 0, 'leaving the page stops the poll');
 board.setProject('w1'); assert.equal(JSON.parse(mem.get('dsh-composer-plus.board.project')), 'w1', 'the project choice stays');
+assert.equal(injected.projectScope.getSnapshot(), 'w1');
+injected.projectScope.set('w2');
+assert.equal(board.getSnapshot().project, 'w2');
+assert.deepEqual(board.columns({ workspaces, list, statuses, project: 'w2' }).counts, { running: 2, waiting: 1 });
+injected.projectScope.set('');
+assert.equal(board.getSnapshot().project, 'all');
+board.setProject('w1');
 assert.equal(board.toggleHideDone, undefined, 'no Hide finished'); assert.equal('hideDone' in board.getSnapshot(), false);
 assert.deepEqual([...board.getSnapshot().hidden], [], 'the Host\'s list of hidden chats');
 
@@ -418,6 +446,7 @@ board.setQuery(''); board.toggleRecent();
   assert.equal(board.getSnapshot().project, 'w3', 'Enter: the first match (blog)'); assert.equal(JSON.parse(mem.get('dsh-composer-plus.board.project')), 'w3', 'the pick stays');
   assert.equal(board.getSnapshot().projectsOpen, false, 'the list closes'); assert.equal(board.getSnapshot().query, '', 'and its box empties');
   el = side(); assert.equal(projectButton(el).p['aria-label'], 'board.projects: blog', 'the top shows the picked project'); assert.equal(projectButton(el).p.title, 'blog\n/w/blog/');
+  assert.equal(dotOf(projectButton(el)).length, 0, 'waiting chats in acme do not mark blog');
   assert.equal(find(find(el, (n) => n.t === 'h1')[0], (n) => n.c?.[0] === 'blog').length, 1, 'its name is the heading');
   board.toggleProjects(true); board.toggleRecent(); board.setQuery('a');
   enter(side()); assert.equal(board.getSnapshot().project, 'w1', 'with Active in the last 2 hours: the first project that the list shows (acme, not blog)');
@@ -809,6 +838,7 @@ assert.ok(/feature\('taskBoard', \(\) => \[ctx\.slots\.inject\('main'/.test(src)
 // Switching the feature off removes the page, the sidebar row and the panels.
 const toggles = [...live.values()].find(([o]) => o.id === 'composer-plus')[0].inject();
 globalThis.fetch = async (url, init) => (url === '/api/composer-plus.board' ? Response.json({ on: JSON.parse(init?.body ?? '{"on":true}').on }) : Response.json({ rev: 9, sessionId: 'chatX' }));
+board.setProject('w1');
 board.openAnswer('s1'); await board.newTask('w1', async () => 'chatX');
 assert.equal(board.getSnapshot().task, 'chatX', 'a new task waits');
 board.toggleProjects(true); board.setQuery('ac');
@@ -819,6 +849,7 @@ assert.equal(board.getSnapshot().projectsOpen, false, 'the project list closes')
 assert.equal(board.getSnapshot().fresh.size, 0, 'the board\'s own unread set is forgotten');
 assert.equal(commands.some((c) => c.id === 'composerPlus.taskBoard'), false, 'off: no Task board key'); assert.equal(keyFibers, 0, 'off: its scope is gone');
 await toggles.setFeature('taskBoard', true); await tick();
+assert.equal(injected.projectScope.getSnapshot(), 'w1', 'switch cycle preserves the project');
 assert.equal(commands.filter((c) => c.id === 'composerPlus.taskBoard').length, 1, 'on again: one key, not two');
 await toggles.setFeature('taskBoard', false); await tick();
 assert.match(src, /document\.addEventListener\('pointerdown', onDown, true\);\n\s*return \(\) => \{ document\.removeEventListener\('pointerdown', onDown, true\); \};/, 'the outside-press listener goes with the list and the page');

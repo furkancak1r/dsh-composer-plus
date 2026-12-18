@@ -280,7 +280,7 @@ Os limites conhecidos de cada recurso ficam em uma página separada: [Limites](h
 
 ## Perguntas frequentes
 
-**Por que um item antigo sumiu do painel do Damon?** Escolha Todos os projetos para ver itens antigos sem projeto e gerenciar aprovações globais.
+**Por que um item antigo sumiu do painel do Damon?** Escolha Todos os projetos para ver itens antigos sem projeto e gerenciar aprovações globais. O quadro e o Damon compartilham a seleção de projeto. Se o projeto selecionado for removido, o quadro fica vazio e a criação de tarefas fica desativada até você escolher outro projeto ou selecionar explicitamente Todos os projetos. Hoje segue o quadro. Escolha Todos os projetos para ver tarefas sem vínculo claro.
 
 ### Por que o PDOS bloqueou a nova tentativa?
 

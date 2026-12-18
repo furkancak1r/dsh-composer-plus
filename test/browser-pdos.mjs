@@ -83,8 +83,10 @@ try {
   // Seed tasks through the real store (the same commands the Host uses).
   const store = new PdosStore(join(home, 'storages/dsh-composer-plus/pdos'));
   store.open();
-  const make = (title, acceptance) => store.execute({ operationId: `seed-${title}`, type: 'task.create', payload: { title, acceptance } }).taskId;
-  const review = make('Review the pricing page', ['The new plan shows on the pricing page', 'A test covers the old link']);
+  const { projectId } = store.execute({ operationId: 'seed-project', type: 'project.upsert',
+    payload: { project: { name: 'Pricing', roots: [project] } } });
+  const make = (title, acceptance, projectId) => store.execute({ operationId: `seed-${title}`, type: 'task.create', payload: { title, acceptance, projectId } }).taskId;
+  const review = make('Review the pricing page', ['The new plan shows on the pricing page', 'A test covers the old link'], projectId);
   store.execute({ operationId: 'seed-review-ready', type: 'task.transition', payload: { taskId: review, to: 'READY' } });
   store.execute({ operationId: 'seed-review-run', type: 'task.transition', payload: { taskId: review, to: 'RUNNING', evidence: { lease: { generation: 1, expiresAt: Date.now() + 60000 } } } });
   store.execute({ operationId: 'seed-review-wait', type: 'task.transition', payload: { taskId: review, to: 'WAITING_APPROVAL', reason: 'Approve the deploy line' } });
@@ -154,6 +156,21 @@ try {
     await sheet.getByText('A test covers the old link').waitFor();
     await page.keyboard.press('Escape');
     await sheet.waitFor({ state: 'detached' });
+    const selectProject = async (name) => {
+      await page.locator('[data-cpb-project-button]').click();
+      await page.locator('[data-cpb-projects-menu] .cpb-nav', { hasText: name }).click();
+      await page.locator('[data-composer-plus-board] h1', { hasText: name }).waitFor();
+    };
+    await selectProject('acme-web');
+    assert.deepEqual(await today.locator('.cpd-title').allInnerTexts(), ['Review the pricing page']);
+    assert.match(await today.innerText(), /1 need you · 0 running/);
+    await today.locator('h2').click();
+    await page.keyboard.press('Enter');
+    await sheet.getByText('A test covers the old link').waitFor();
+    await page.keyboard.press('Escape');
+    await sheet.waitFor({ state: 'detached' });
+    await selectProject('All projects');
+    await running.getByText('Fix the login redirect').waitFor();
     assert.deepEqual(errors, []);
     console.log('browser-pdos: ok');
     await context.close();

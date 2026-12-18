@@ -280,7 +280,7 @@ Les limites connues de chaque fonctionnalité sont sur une page à part : [Limit
 
 ## FAQ
 
-**Pourquoi un ancien élément manque-t-il dans le panneau de Damon ?** Choisissez Tous les projets pour voir les anciens éléments sans projet et gérer les approbations globales.
+**Pourquoi un ancien élément manque-t-il dans le panneau de Damon ?** Choisissez Tous les projets pour voir les anciens éléments sans projet et gérer les approbations globales. Le tableau et Damon partagent la sélection du projet. Si le projet sélectionné disparaît, le tableau reste vide et la création de tâches est désactivée jusqu’à ce que vous choisissiez un autre projet ou explicitement Tous les projets. Aujourd’hui suit le tableau. Choisissez Tous les projets pour voir les tâches dont le rattachement est incertain.
 
 ### Pourquoi PDOS bloque-t-il un nouvel essai ?
 

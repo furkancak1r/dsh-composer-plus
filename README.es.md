@@ -280,7 +280,7 @@ Los límites conocidos de cada función están en una página aparte: [Límites]
 
 ## Preguntas frecuentes
 
-**¿Por qué falta un elemento antiguo en el panel de Damon?** Elige Todos los proyectos para ver elementos antiguos sin proyecto y gestionar aprobaciones globales.
+**¿Por qué falta un elemento antiguo en el panel de Damon?** Elige Todos los proyectos para ver elementos antiguos sin proyecto y gestionar aprobaciones globales. El tablero y Damon comparten la selección de proyecto. Si se elimina el proyecto seleccionado, el tablero queda vacío y no puedes crear tareas hasta elegir otro proyecto o seleccionar expresamente Todos los proyectos. Hoy sigue al tablero. Elige Todos los proyectos para ver tareas sin asignación clara.
 
 ### ¿Por qué PDOS bloqueó el reintento?
 

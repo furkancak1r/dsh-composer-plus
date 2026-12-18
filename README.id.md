@@ -280,7 +280,7 @@ Batasan yang diketahui dari setiap fitur ada di halaman terpisah: [Batasan](http
 
 ## Pertanyaan umum
 
-**Mengapa item lama tidak muncul di panel Damon?** Pilih Semua proyek untuk melihat item lama tanpa proyek dan mengelola persetujuan global.
+**Mengapa item lama tidak muncul di panel Damon?** Pilih Semua proyek untuk melihat item lama tanpa proyek dan mengelola persetujuan global. Papan dan Damon berbagi pilihan proyek. Jika proyek terpilih dihapus, papan tetap kosong dan pembuatan tugas dinonaktifkan sampai Anda memilih proyek lain atau memilih Semua proyek secara eksplisit. Hari ini mengikuti papan. Pilih Semua proyek untuk melihat tugas yang proyeknya belum jelas.
 
 ### Mengapa PDOS memblokir percobaan ulang?
 

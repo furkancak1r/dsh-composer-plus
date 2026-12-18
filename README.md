@@ -278,7 +278,7 @@ The known limits of each feature are on a separate page: [Limits](https://github
 
 ## FAQ
 
-**Why is an older item missing from Damon’s panel?** Choose All projects to see older items without a project and handle global approvals.
+**Why is an older item missing from Damon’s panel?** Choose All projects to see older items without a project and handle global approvals. The board and Damon share the selected project. If the selected project disappears, the board stays empty and New task is disabled until you choose another project or explicitly select All projects. Today follows the board. Choose All projects to see tasks with unclear ownership.
 
 ### Why did PDOS block a retry?
 

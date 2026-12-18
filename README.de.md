@@ -280,7 +280,7 @@ Die bekannten Grenzen jeder Funktion stehen auf einer eigenen Seite: [Grenzen](h
 
 ## Häufige Fragen
 
-**Warum fehlt ein älterer Eintrag in Damons Statusbereich?** Wählen Sie Alle Projekte, um ältere Einträge ohne Projekt zu sehen und globale Freigaben zu bearbeiten.
+**Warum fehlt ein älterer Eintrag in Damons Statusbereich?** Wählen Sie Alle Projekte, um ältere Einträge ohne Projekt zu sehen und globale Freigaben zu bearbeiten. Das Board und Damon übernehmen die Projektauswahl voneinander. Wird das gewählte Projekt entfernt, bleibt das Board leer und die Aufgabenerstellung gesperrt, bis Sie ein anderes Projekt oder ausdrücklich „Alle Projekte“ wählen. „Heute“ folgt dem Board. Unter „Alle Projekte“ sehen Sie auch Aufgaben ohne eindeutige Zuordnung.
 
 ### Warum blockiert PDOS einen erneuten Versuch?
 
