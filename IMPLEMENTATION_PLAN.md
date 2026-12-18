@@ -1,3 +1,432 @@
+# Damon panel: English narrow panel overflow and card gap (branch fix/panel-narrow-english-overflow, base main ca2b7ce8, 2026-12-17)
+
+Approvals (not live, local commit only):
+- Furkan, 2026-12-16, token `2026-12-16-cp-panel-main-1`: fix the English narrow-panel overflow and the gap under the card titles in a new branch, local commit only.
+- Furkan, 2026-12-17, token `2026-12-17-cp-readme-3`, part "İngilizce dar panel ... sürsün, yalnız yerel commit". The other parts of that approval are for other chats.
+- Out of scope: main, push, fetch, Tether code, README, `docs/features.json`, the Suggestions/Problem card issue, live copy, DSH restart.
+- Furkan, 2026-12-18, token `2026-12-18-cp-panel-1` (not live): commit the open merge of main f4a40567 (this plan file resolved by hand, both top sections kept), fix the seven open review findings with their tests, run the tests, merge the branch into main, push main and read main CI. Out of scope: branch push, live copy, branch or worktree removal.
+
+Furkan's design decisions (2026-12-17, question cards):
+1. Card gap: "Boşluğu kaldır (Önerilen)". While the pointer is outside the tab body, the hidden button rows take no room. When the pointer enters, the cards move down one time.
+2. Narrow header: "'List' sözcüğü gizlensin (Önerilen)". When the text does not fit, only the clock shows ("Status 10:03 AM"). Turkish fits and does not change.
+- Rejected: Get summary as an icon only, and the time on a second line.
+
+## Objective
+
+At 300 px (side panel), English: no cut text in the header time ("List 01:…") or the tab row ("Notes 2" outside the row), and no 32-34 px empty room under each card title.
+
+## Acceptance
+
+- [x] No row or tab has scrollWidth > clientWidth at 300 px in English. Evidence: `test/browser-panel-narrow.mjs`, after: time 54/54, tabs row 286/286.
+- [x] No cut text without an ellipsis or a wrap. Evidence: the same test (header check 3).
+- [x] The gap under a card equals the card padding (4/4 in all cases, before 4/38).
+- [x] Turkish and the wide panel compared before and after (table below).
+- [x] One repository browser test is red on base ca2b7ce8 (cut time, cut tabs, card gaps 4/38) and green after the fix.
+
+## Changes
+
+- `client.js`:
+  - CSS, inside `@media (hover:hover)`: `.cp-st-body:not(:hover):not([data-menu-open]) .cp-cs-card:not([data-card="senden"]):not([data-card="karar"]):not(:focus-within) .cp-cs-btns{height:0;margin:0;overflow:hidden}`. The old opacity rule stays. Ponytail note: the cards move down one time when the pointer enters.
+  - `.cp-st-tab`: gap 3px to 2px, padding `0 3px` to `0 2px` (English 298 > 286 px with the Done dot).
+  - Header time: `.cp-st-time[data-split]` is a 18 px column-reverse flex box. The word wraps to a line above the visible line and is clipped, so the clock stays visible. The screen reader name and innerText stay "List 01:56 AM".
+  - The `.cp-st-body` div gets `data-menu-open` while a card's "…" menu is open (dsh portals the menu out of the body).
+  - List time: split `t('status.updated',{time})` at the clock text into `span.cp-st-tx` = [word, space, clock]. When the clock is not in the text, the old plain text stays.
+- `test/browser-panel-narrow.mjs` (new, manual): en/tr, side 300 px and top 680 px; time, tabs and row overflow; card gaps; the card boxes do not move while the pointer moves between cards and the focus enters a card.
+- `test/browser-inventory.test.mjs`: MANUAL entry for the new test.
+
+## Before / after (measured with the new test, dsh 0.3.0-rc.2)
+
+| Case | Time sW/cW | Tabs row | Tab widths | Card gap top/under |
+|---|---|---|---|---|
+| en side 300, before | "List 01:56 AM" 75/54 (cut) | 298/286 | 65, 59, 63, 55 (Done+dot), 50 | 4/38 |
+| en side 300, after | 54/54, shows "10:03 AM" | 286/286 | 62, 56, 60, 51, 47 | 4/4 |
+| en top 680, before / after | 434/434 / 434/434 | 666/666 / 666/666 | 62/56/60/43/47 | 4/38 / 4/4 |
+| tr side 300, before | "Liste 01:56" 72/72 | 286/286 | 51, 60, 62, 49, 52 | 4/38 |
+| tr side 300, after | 72/72 | 286/286 | 48, 57, 59, 45, 49 | 4/4 |
+| tr top 680, before / after | 452/452 / 452/452 | 666/666 / 666/666 | | 4/38 / 4/4 |
+
+- Turkish changes: each tab is 3-4 px narrower (the row still fills 286 px), the selected underline is narrower, and the card gap is gone (Furkan's decision 1).
+- Header part widths did not change in en or tr. Only the visible English time text changed.
+- Screenshots: `~/Library/Caches/fix-panel-narrow-english-shots/before/` and `.../after/` (en-side-1280, en-top-900, tr-side-1280, tr-top-900).
+
+## Tests
+
+- New test `test/browser-panel-narrow.mjs`: red on base ca2b7ce8, PASS on 0.3.0-rc.2 and 0.2.2-rc.5 (0.2.1-rc.2 is not installed).
+- `npm test`: 197/197.
+- 2026-12-18, after the merge of main f4a40567 (merge commit 102dfa02) and the P3/P4 fixes:
+  - `node test/browser-panel-narrow.mjs` on 0.3.0-rc.2: PASS. In each of en/tr side 300 and top 680, the checks ran in these tabs: clock 5, move 2, click 1, menu 1.
+  - `npm test`: 198/198 (the `test:all` steps, each with an empty home).
+  - `node test/assistant-todos-client.test.mjs`: ok.
+  - `npm run test:all` was not run directly in this chat. `npm test` runs the same steps.
+- PASS on 0.3.0-rc.2: browser-card-stack, browser-assistant-todos, browser-status-canvas, browser-approval-card, browser-running-filter, browser-process-flow-tab.
+- Red on 0.3.0-rc.2 (known red on main, not re-run on the base in this branch):
+  - `browser-status-refresh` step 3 (line 252, waits 30 s for the summary card text 'acme-api').
+  - `browser-dismiss-task` "timed out: two failed tasks" (line 43). Recorded red on main a8189831.
+
+Last passing commands (2026-12-18):
+- `npm test`
+- `env PLAYWRIGHT=/Users/furkancakir/Desktop/FurkanPRS/Kodlar/Projeler/test/Mergen/node_modules/playwright TMPDIR=/Users/furkancakir/Library/Caches/fix-panel-narrow-english-shots/tmp node test/browser-panel-narrow.mjs /Users/furkancakir/ai-maintenance/dsh-composer-plus/dsh/0.3.0-rc.2/node_modules/@deepseek-ai/dsh/lib/bin.js` (about 3 min)
+
+## Review
+
+Round 1 (subagent panel-narrow-review, default model: `claude-code/claude-sonnet-5-5` is not configured in aiproxy): no P1/P2. Per the review rule, fix P3/P4, run the tests and commit without another round.
+
+P3/P4 of round 1 (fixed on 2026-12-18; no second round):
+- [x] P3-1 (also P4-6): `client.js` fills a Set `bodyMenus` with the "…" keys of the cards in the tab body (`card()` with `sfx === ''` and a menu, and `karar` when the choice card shows its menu). `data-menu-open` is set only when `menuKey` is in it. Test: `test/assistant-todos-client.test.mjs` (open a Bitti card menu: mark; change the tab: no mark; the header menu: no mark).
+- [x] P3-2: the ponytail comment of the card CSS names the limit (the pointer comes in at card N, a fast click or a first touch tap can hit a button that just showed) and two upgrade paths.
+- [x] P3-3: `test/browser-panel-narrow.mjs` check 4: the clock span is inside the split time box (±0.5 px). Measured: en side 300 room [0, 1.5, 2, 3].
+- [x] P3-4: `test/browser-panel-narrow.mjs` checks 5 and 6: a real mouse down/up on card 2's first button after the focus in card 1 (boxes stay; mouse down, up and click hit that button; the click is stopped at the window in capture, so no Seen), and a card's open "…" menu with the pointer on its first row (boxes stay; Escape closes it).
+- [x] P3-5: `test/assistant-todos-client.test.mjs`: the `data-split` tree (word span, space, clock span, whole text kept) with a pack that has the clock, and the plain text without `data-split` with a pack without `{time}`.
+- [x] P4-7: `test/browser-panel-narrow.mjs` counts the tabs where checks 3 to 6 ran and fails a place where a check ran in no tab.
+- [x] P4-8: `listTime(at)` computes the clock, the text and the split only when it draws (`state.at !== null`).
+- P4-9 (no change): the tab focus ring (outline-offset -2px) now touches the text, because the padding is 2px.
+
+Tether: no change. The phone has no card deck, tabs or header (`tether/FEATURES.md`, row assistantTodos), so this Mac layout fix has no phone part.
+
+## Not verified
+
+- Whether de, ru and the other locales overflow at 300 px.
+- Whether dsh's Menu calls onClose on unmount (P3-1).
+- The fast-entry click risk (P3-2) comes from reading only.
+- `assets/features/assistantTodos.webp` still shows the old look (not asked).
+- dsh 0.2.1-rc.2 is not installed; 0.2.2-rc.5 was used instead.
+- 2026-12-18: the browser test ran only on 0.3.0-rc.2 (not again on 0.2.2-rc.5).
+
+## Last checkpoint
+
+2026-12-18: merge of main f4a40567 committed (102dfa02). The seven P3/P4 findings are fixed with their tests; `npm test` 198/198 and `browser-panel-narrow` PASS. Next: this commit, then the merge into main in the repo root, `npm test` on main, push main, read main CI (test, browser). No branch commit after the main merge.
+
+2026-12-18, later: main moved to 6120ce79 (the README branch merged into main and pushed; origin/main = local main after `git fetch`). Merged into this branch: one conflict, this plan file (this section first, then main's README section). Next: `npm test`, then the merge into main, `npm test` on main, push main, main CI.
+
+Temporary folders (nothing deleted): `~/Library/Caches/fix-panel-narrow-english-overflow/` (assistantTodos-main.png, tmp/ with test homes), `~/Library/Caches/fix-panel-narrow-english-shots/` (before/, after/, and tmp/ with all-home/ and all-dsh/, made on 2026-12-18).
+
+---
+
+# Composer Plus README: centered top, contents (branch docs/center-composer-plus-readme, base main 3fb2946d, main 6c8fa3d0 merged in, 2026-12-16)
+
+Task: Furkan's words, typed in the Assistant chat: "composer plus readme daha da güzelleştir ortala yazıları vs". Presentation only, feature texts keep their meaning. Tether untouched.
+
+Finish phase: Furkan's approval, exact text, typed in the Assistant chat on 2026-12-16, token 2026-12-16-cp-dallar-1: "Onaylıyorum (canlı değil): Composer Plus'ta 7 yarım dal (Girdi geçmişi bakımı, README, Damon paneli üst çubuk, Tether komut kartı, proje sabitleme, PWD onay koruması, Öneriler penceresi) kendi sohbetlerinde bitirilsin: main dala alınsın, çakışmalar elle çözülsün (plan, client.js, features.json ve README dil metinleri), testler, ayrı review, ekranı değişenlerde main'den önce ekran görüntüsü bana gösterilsin; sonra dal push, CI, main'e alınsın ve push edilsin". No live copy, release, npm publish, DSH restart, branch or worktree removal.
+
+Work frame:
+1. Expert extra: the branch still fits current main, no dead code, README texts match in all 13 languages.
+2. Raw sources: `git diff main...HEAD`, the conflict hunks.
+3. Tools: git, the edit tool, `npm test`, review-guard.
+4. Outside proof: tests, CI jobs, a separate review.
+
+Change (commit c0b69f07): `<div align="center">` around badges, language bar, translation note, intro paragraphs and hero images in all 13 READMEs (H1 stays a Markdown heading outside the div); a generated contents list between `BEGIN/END GENERATED CONTENTS` markers, built by `contentsBlock()` in `scripts/build-docs.mjs` from each file's own `##` headings (GitHub slug rules, duplicate suffixes); `contents` heading word per language in `docs/features.json`; feature table separator `|:---:|:---|:---:|`. Regenerated only with `npm run build:readme`; `npm test` checks it with `--check`.
+
+Merge of main 6c8fa3d0 (19 commits): one conflict, this plan file. The branch had replaced the plan with its own 98 lines. Resolved: all of main's plan text kept, this short section added on top. READMEs and `docs/features.json` merged without a conflict.
+
+Browser check `test/browser-readme-anchors.mjs` (headless, chromiumSandbox, needs github.com; run with `GITHUB_TOKEN="$(gh auth token)"`, the anonymous limit is 60 calls per hour):
+- Changed on this branch (commit eac522bf): API mode `markdown` instead of `gfm` (GitHub Docs: `markdown` is the default mode; `gfm` is the comment mode, and a sample showed that it turns each line break into `<br>`, so the badges showed on three lines instead of one); `src="docs/` pictures load; each contents link must have the anchor of the heading with the same text; a 403 of one file is collected and the other files are still checked; `SHOTS=<folder>` saves before (GitHub's own page of main) and after (working tree) pictures of the English and Turkish README top.
+- Proof of the contents check: a test copy of README.md with `#instal` gave "README.md#instal: the link "Install" goes to undefined". README.md was put back; `git status` clean, `--check` passed.
+- Result: all contents links of the 11 rendered READMEs open their heading. The check is still red on main and on the branch in the same way, not caused by this branch: README.ru.md (487 KB) and README.hi.md (627 KB) are larger than the 400 KB limit of the Markdown API (403 too_large), and `nameShown` fails for `feature-assistant`, `feature-assistanttodos` (German also `feature-taskboard`, `feature-assistantreplycards`). Run on main's READMEs: same list.
+
+Screenshots (kept): ~/Library/Caches/docs-center-composer-plus-readme-shots/ `en-before-main.png`, `en-after.png`, `tr-before-main.png`, `tr-after.png`. They show the centered top block and the contents list.
+
+Not verified: dark mode and phone width of the GitHub page; the npm page handling of `align`; the README.ru.md and README.hi.md render (API size limit).
+
+Review round 1 (separate review-guard subagent, default model; the routing model was not configured): no P0, P1 or P2. Findings and fixes:
+- P3 `headingAnchor()` differed from GitHub (a run of spaces, leading/trailing hyphens, `_` in a word, `²`). Fixed with the reviewer's rule set; the anchors of the current headings stay the same (`--check` passed without a README change).
+- P3 the duplicate suffixes counted only `##` headings and not the generated contents heading. Fixed: `contentsBlock(data, lang, head, tail, file)` counts every heading h1-h6 in file order, its own heading too, and lists only `##` headings.
+- P4 a ``` block could end at a `~~~` line: the fence must now match (`^(```|~~~)…^\1`). P4 a closing `##` stayed in the link text: removed. P4 a stray space in the link template: removed. P4 out-of-date plan section: this update.
+- New offline test `test/readme-contents.test.mjs` in `test:all`: 15 anchors that GitHub's Markdown API (mode `markdown`) gave on 2026-12-16, the suffix rule over all levels, a `~~~` line inside a ``` block, a closing `##`. Proof: a test copy with the old `scripts/build-docs.mjs` fails at "anchor of "Ölçüm & Test"".
+- The round had no P1/P2, so no second round (Damon's rule).
+
+Tests after the fixes: `npm test` 197/197 passed (one earlier run had 196/197: the timing check "removalKinds stays fast" in `test/removal-guard.test.mjs` was over its budget once; alone and in the next full run it passed; this branch does not touch that code). Browser check: the same result as before the fixes (contents links pass; ru/hi size limit and `nameShown` fail on main too).
+
+Not deleted: ~/Library/Caches/docs-center-composer-plus-readme-mutant (the test copy of the old generator). The removal guard refused the `rm` command (it reads a variable path as a possible branch or worktree removal). It needs a removal approval that names this folder.
+
+## Last checkpoint
+
+- 2026-12-16: main 6c8fa3d0 merged into the branch (e268d7e8). Review round 1 clean of P0-P2, its P3/P4 fixed. `npm test` 197/197. Screenshots kept in ~/Library/Caches/docs-center-composer-plus-readme-shots/. Waiting: Furkan's go after the screenshots (the README screen changes). After the go: branch push, `gh run watch`, then the main merge steps (main must still be 6c8fa3d0, else merge main again and test again).
+- Main moved during this phase: local main is c02cbb3e (16 commits after 6c8fa3d0: Input history maintenance and Tether command card, with README limits/FAQ and `docs/features.json` changes). Next chat, first step: `git merge main` on this branch, conflicts by hand, `npm run build:readme` only if `--check` fails, `npm test`, then push.
+- Last passing test command: `npm test` (197/197).
+- 2026-12-17, merge phase (Furkan's approval, exact text, typed in the Assistant chat on 2026-12-17, onay-jetonu 2026-12-16-cp-readme-1, not live): "Onaylıyorum (canlı değil): Composer Plus README ortalama dalı ekran görüntüleri tamam; güncel main dala alınsın, çakışmalar elle çözülsün (plan ve README dil metinleri); main'de de kırmızı README tarayıcı testi (Rusça ve Hintçe README boyutu, uzun satır kontrolü) bu dalda düzeltilsin; testler, review, dal push ve CI, main'e alınsın ve push edilsin, main CI okunsun".
+  - Main at step 2: ea486c9b (local main = origin/main after `git fetch`). `git merge main` (51 commits) is OPEN, not aborted: two conflicts. This plan file: resolved by hand (this section on top, all of main's text after it). `package.json` (`test:all` line): NOT resolved, outside the approved conflict scope (plan and README language texts). The 13 READMEs, `docs/features.json` and `scripts/build-docs.mjs` merged without a conflict.
+  - `package.json` evidence (stage 2 vs stage 3, `test:all` split at ` && `): the branch adds `node test/readme-contents.test.mjs` after `node test/readme.test.mjs`; main adds `node --test test/intent-engine-host.test.mjs test/intent-engine-client.test.mjs` after `node test/advisor-client.test.mjs`. No other difference. Proposed resolution: main's line plus the one branch entry.
+  - Waiting: an approval that names the `package.json` conflict. Then: resolve it with the edit tool, `node scripts/build-docs.mjs --check`, `git commit` (merge), step 3 (browser test), steps 4-8.
+- 2026-12-17, second merge phase (Furkan's approval, exact text, typed in the Assistant chat on 2026-12-17, onay-jetonu 2026-12-17-cp-readme-3, not live; this chat covers only the README part, up to "main CI okunsun"; it replaces the earlier approvals for this branch): "Onaylıyorum (canlı değil): Composer Plus README ortalama dalına güncel main elle alınsın (plan, README dil metinleri, package.json test satırı), kırmızı README tarayıcı testi (Rusça, Hintçe boyut, uzun satır) düzeltilsin, testler, review, dal push ve CI, main'e alınsın ve push edilsin, main CI okunsun; İngilizce dar panel, sabitlenen proje, kırmızı tarayıcı testleri ve Auto review onay kuralı dalları sürsün, yalnız yerel commit".
+  - Merge of main ea486c9b finished: `package.json` resolved by hand (main's `test:all` plus `node test/readme-contents.test.mjs` after `node test/readme.test.mjs`; list diff vs each side: exactly one added line), `build-docs --check` passed, merge commit 7d3d5004.
+  - Main ca2b7ce8 (Damon panel top bar) merged next: one conflict, this plan file (both sections kept: this one first, then main's Damon panel section). The 13 READMEs and `docs/features.json` merged without a conflict. Merge commit 7ddd9824. `build-docs --check` passed; all 13 READMEs keep the centered block and the contents list.
+  - Step 3 (red `test/browser-readme-anchors.mjs`): causes found, NOT fixed. Every fix that I found moves or cuts README text, or breaks another README; the task says stop and report options.
+    - Red list before (run on 7ddd9824, headless, GITHUB_TOKEN from `gh auth token` in the environment): README.ru.md and README.hi.md "GitHub Markdown API answered 403"; `nameShown: false` for `feature-assistant` and `feature-assistanttodos` in the 11 other READMEs, and in README.de.md also `feature-taskboard` and `feature-assistantreplycards`. All contents links pass.
+    - Cause 1 (size), evidence: the API text is `"This API renders Markdown text up to 400 KB in size. The requested text is too large to render via the API." (code too_large)`. A probe gave 409,600 bytes -> 200 and 409,601 -> 403. README.ru.md is 494,142 bytes, README.hi.md 636,124 (UTF-8: Cyrillic 2 bytes, Devanagari 3 bytes per letter; about 290 k characters each, like the other READMEs). GitHub's own page also does not render them: the blob page data of main has `richText: null, richTextTruncated: true` for ru and hi, and a rendered `richText` for README.md, ja (408,396 bytes) and vi. So the Settings "?" link of a Russian or Hindi dsh opens a page without the rendered table today. HTML markup is only 22-24 KB per file: no lossless shrink reaches the limit (hi must lose 226,524 bytes, ru 84,542).
+    - Cause 2 (`nameShown`), evidence: the name cell has `vertical-align: middle` (GitHub's table CSS), and these rows are 1,261-9,229 px tall (README.de.md `feature-assistanttodos` 9,229 px, name top 4,775 px). The anchor in the "how" cell works (`howTop` 130-223, `howShown` true); only the bold name is out of view. The Markdown API keeps `valign="top"` on a `<tr>` and `align="center"` on a `<td>` (probe). A pipe table cannot carry them, so the fix is an HTML table: estimated +7,491 bytes per README. That puts README.ja.md at about 415,887 bytes, over the limit, so ja would stop rendering on GitHub (a new break).
+    - Options for Furkan (each needs his choice; none was done):
+      a. The feature table moves to one generated file per language (for example `docs/features/<lang>.md`), the READMEs keep a short link list. READMEs drop to 153-350 KB, the largest table file is 286 KB, room for the top-aligned HTML table. Needs `client.js` `helpUrl`, AGENTS.md rule 4, `feature-docs`, `readme`, `readme-labels` and this browser test changed; old installed copies link to `README.<id>.md#feature-…` anchors that would not exist (they open the top of the README).
+      b. Limits and FAQ move to separate files per language: hi drops to 400,200 bytes (9 KB margin), not enough for the HTML table; ru 314,238.
+      c. Shorter Russian and Hindi texts (and Japanese for the HTML table): about 23 % (ru), 37 % (hi) less text.
+      d. The Russian and Hindi help links open the English README; the ru and hi files stay unrendered on GitHub.
+  - Test file: only a temporary diagnostic field was added to `test/browser-readme-anchors.mjs` for the measurement and removed again; `git diff` is empty for it.
+  - Last passing test command: `npm test` on 7ddd9824 (198/198, 62 s, 2026-12-17).
+  - Main moved during this turn: local main = origin/main = 06bd9d8b ("Merge branch 'fix/pinned-projects-on-top'", 15 commits after ca2b7ce8; it changes the READMEs too). Next chat: merge it into this branch first (conflicts by hand), then `build-docs --check` and the README byte sizes again.
+  - Open steps: 3 (after Furkan's choice), then 4 (`npm test`, browser test), 5 (review), 6 (plan commit, branch push, `gh run watch`), 7 (main merge, `npm test`, push), 8 (main CI per job).
+  - Leftover folders: ~/Library/Caches/docs-center-composer-plus-readme-mutant and ~/Library/Caches/docs-center-composer-plus-readme-shots (4 pictures).
+  - Not verified: that GitHub's blob page uses the same 409,600-byte limit as the API (seen: 408,396 renders, 494,142 does not); that the HTML table makes `nameShown` pass in a real run (only the API probe and the byte estimate exist).
+- 2026-12-17, turn 3, option a (Furkan's approval, exact text, typed in the Assistant chat on 2026-12-17, onay-jetonu 2026-12-17-cp-readme-4, not live; it replaces the earlier approvals for this branch): "Onaylıyorum (canlı değil): Composer Plus README dalında özellik tablosu her dil için ayrı dosyaya taşınsın (İngilizce, Çince, Türkçe, İspanyolca, Portekizce (Brezilya), Fransızca, Almanca, Rusça, Japonca, Korece, Endonezce, Vietnamca, Hintçe), build-docs betiği, client.js yardım bağlantıları, AGENTS.md kuralı ve testler güncellensin, güncel main elle alınsın; testler, review, dal push ve CI, main'e alınsın ve push edilsin, main CI okunsun". Out of scope: live copy, DSH restart, release, branch or worktree removal.
+  - Main 06bd9d8b merged first (f11597c2, no conflict, `build-docs --check` passed).
+  - Change (uncommitted at this checkpoint, then committed with the plan):
+    - `scripts/build-docs.mjs`: `featuresOf(lang)` = `docs/features/<lang>.md`, generated per language: a title (the README's own `##` feature heading), a back link to the README, an HTML `<table>`; each row `<td align="center" valign="top">` with the bold name, `<td valign="top">` that starts with `<a id="feature-<id>">`, then the image cell. Relative Markdown links of a "how" text get `../../` (`fromPage`). The README section between the `GENERATED FEATURES` markers is now a list: `- <a id="feature-<id>"></a>[Name](docs/features/<lang>.md#feature-<id>)`, so the "?" link of an older installed copy (`README.<id>.md#feature-<id>`) still lands on its feature. `RENDER_LIMIT` = 409,600 and `sizeCheck()`: `build()` refuses a README or page above it. A "how" text with a line break is refused (it would end the Markdown paragraph in the HTML cell).
+    - `client.js` `helpUrl`: `https://github.com/<repo>/blob/main/docs/features/<id>.md#feature-<id>`, same language matching (`zh` + 11 locales, base language, else `en`). Decision on the label: `settings.help` changed from "(opens the README)" to "(opens on GitHub)" in en, zh and the 11 locales (`npm run build:locales`), because the link no longer opens the README.
+    - `docs/features.json` `language` row: "(see below)" pointed to the README section that is no longer below; now a link to the README heading `Application language` in each of the 13 languages (anchor checked with `headingAnchor`).
+    - The 13 READMEs (by hand, one exact-once replace per text): the Settings sentence about the small **?**, the Development rule sentence ("writes the feature pages … the feature list"), and two code-block comments (same in all 13, so `readme.test` code-block equality holds).
+    - AGENTS.md rule 4, `llms.txt` (a "Feature page" link line).
+    - Tests: `feature-docs` (page row with the anchor at the start of the "how" cell and the shot, README list item with the same anchor and the page link, `language` too, size limit, dead relative links in pages; each check proven with a broken in-memory copy: missing anchor, wrong shot, missing list anchor, old link target, too large, dead link, and the UTF-8 byte count at exactly 409,600/409,601); `readme-labels` also reads the 11 translated feature pages (12,577 bold labels); `toggles`, `locale`, `browser-settings-shots` new URLs and labels; `browser-readme-anchors` renders the 13 READMEs (contents links, each list anchor shown and linking its page row) and the 13 pages (anchor in the "how" cell, first text line shown, `nameShown`); `REF=<pushed ref>` checks github.com's own pages instead of the API render.
+  - Sizes after (bytes; limit 409,600): README en 163,014, zh 167,646, id 180,864, pt-BR 184,168, es 188,657, tr 188,795, de 191,030, ko 201,953, fr 203,358, vi 219,614, ja 240,114, ru 285,767, hi 364,142. Pages en 135,616, zh 136,426, id 148,682, pt-BR 151,516, tr 152,003, es 153,915, de 158,085, ko 165,234, fr 166,307, vi 178,912, ja 191,072, ru 232,286, hi 297,398 (pages before the `language` link change; it adds about 60 bytes each).
+  - Browser test fixes during the run (test logic, not product): (1) `howShown` sampled the left edge of the cell's `<p>` box, which is as tall as the whole text; it now samples the first text line (first non-empty text node). (2) A row near the page end cannot scroll to the top (de `rescueConsole`, the last row: `howTop` 303): `howTop >= 300` now counts only when at least one window height of page is below the text (`below`, `atEnd` in the report).
+  - `test/browser-settings-shots.mjs` was red on main too: its Category step expected the Composer and queue rows without `Long paste as file` (commit 6a4d6a9f added `longPaste` to that category in client.js and did not update this list; no other branch fixes it). Fixed here: the row added in the expected list.
+  - Checks (all on the working tree of this checkpoint):
+    - `node scripts/build-docs.mjs --check`: passed (28 files).
+    - `npm test`: 198/198 passed (90 s), run before the last test-only edits; the unit tests that changed after it (`feature-docs`, `readme-labels`) pass alone.
+    - `GITHUB_TOKEN="$(gh auth token)" PLAYWRIGHT=… SHOTS=~/Library/Caches/docs-center-composer-plus-readme-shots/api node test/browser-readme-anchors.mjs`: PASS, all 13 languages, ru and hi included (red before: ru/hi 403, `nameShown` false for assistant and assistantTodos in 11 READMEs, de also taskBoard and assistantReplyCards).
+    - `node test/browser-settings-shots.mjs ~/ai-maintenance/dsh-composer-plus/dsh/0.3.0-rc.2/…/bin.js` (headless): red before the fix (Category list, `Long paste as file`), PASS after: 93 rows, each "?" link to `docs/features/en.md#feature-…`, after Türkçe to `docs/features/tr.md`, Turkish label "(GitHub’da açılır)".
+  - Screenshots (API render): ~/Library/Caches/docs-center-composer-plus-readme-shots/api/ `en-readme-top.png`, `en-readme-features.png`, `en-features-top.png`, `tr-readme-top.png`, `tr-readme-features.png`, `tr-features-top.png`.
+  - Tether: no README or `#feature-` link in `tether/ios/Sources` or `tether/gateway` (grep; one UI text names "README" as a project file of Feature ideas). No difference, `tether/FEATURES.md` unchanged.
+  - Not verified: how npmjs.com shows the relative `docs/features/…` links of README.md (the npm package ships only README.md, not `docs/`); the `REF=` mode of the browser test (needs the pushed branch).
+  - Open steps: run `npm test` again; review (review-guard subagent on `git diff main...HEAD`, rounds until no P1/P2, then fix P3/P4 and test); branch push; `gh run watch`; `REF=docs/center-composer-plus-readme` browser run and github.com screenshots of the branch; main merge steps (main must be 06bd9d8b, MAIN status exactly `?? .sakana/`, else merge main by hand and test again); `npm test` on main; push main; main CI per job.
+  - Last passing test command: `npm test` (198/198) plus `node test/feature-docs.test.mjs` and `node test/readme-labels.test.mjs` after the last edits.
+  - Main moved during the review: origin/main = e14fe76a (fix/new-chat-busy-500: index.js renew 409, its tests, `docs/features.json` route text, `docs/ROUTES.md`). Merged into this branch: one conflict, this plan file (both sections kept: this one first, then main's new section). `docs/features.json` merged without a conflict.
+  - Checkpoint 2026-12-17 (tool-call limit of this chat reached; the next chat continues here):
+    - Commits: 77e388ee (option a), 6e57bc7b (merge of main e14fe76a; the plan tail equals `git show e14fe76a:IMPLEMENTATION_PLAN.md`, checked with `cmp`). `npm test` on 6e57bc7b: 198/198 (64 s). `build-docs --check`: 28 files.
+    - Review round 1 (separate review-guard subagent, default model, on 77e388ee and `git diff main...HEAD`): no P0, P1 or P2. So no second round (Damon's rule): fix P3/P4, run the tests, commit.
+      - P3-1 (TO FIX): the README feature list uses relative links (`docs/features/<lang>.md#…`). DSH's plugin detail page shows README.md and renders relative links as plain text (installed dsh-doc `host-plugin.md`, not seen rendered), so it shows 94 names without a link. Fix: export one base URL from `scripts/build-docs.mjs` (`https://github.com/furkancak1r/dsh-composer-plus/blob/main/`), absolute links in `featureList` and in the 13 README Settings sentences (`[feature page](…)`), a `feature-docs` assertion that `client.js` `FEATURES_URL` equals that base + `docs/features/`, and the list-item checks in `feature-docs` and `browser-readme-anchors` on the absolute URL.
+      - P3-2 (TO FIX): the "how" texts of contentSearch, protectedFiles and blockedCommands say "see Limits" in 13 languages, but the feature page has no Limits section. Fix: a link to the README Limits heading of each language (`[<Limits word>](README.<lang>.md#<anchor>)`, `fromPage` adds `../../`), anchors from `headingAnchor`.
+      - P3-3 (TO FIX): the dead-link check of `feature-docs` drops the `#fragment`, so the cross-file anchors (`README.<lang>.md#uygulama-dili`, …) are not checked. Fix: export an anchor list helper from `build-docs` (heading anchors with the suffix rule of `contentsBlock`, plus raw `<a id>` ids), fail on a missing anchor, prove it with a broken in-memory copy.
+      - P3-4 (NOT DONE, outside the approval): little room under the size limit. README.hi.md is 364,219 bytes (89 % of 409,600); its hand-written text grew about 1 KB per day (328,387 bytes on 2026-11-24, 350,423 on 2026-12-17, generated part removed), so `npm test` would go red in about 6 weeks on an unrelated commit. In hi, the Limits section alone is 187,566 bytes. Durable fix proposed by the reviewer: move Limits (later the FAQ) to hand-written `docs/limits/<lang>.md`. This moves README text, which was option b and needs Furkan's own choice; reported to Damon. The `sizeCheck` gate stops a silent break meanwhile.
+      - P4-5 (TO FIX): the feature name goes into `**name**` and the list link text without a guard (only `[`/`]` escaped). Fix: in `featureTexts`, refuse `&"<>` (`attr`) and `` *_` `` in a name. No current label has one (reviewer checked).
+      - Reviewer's answers: the `browser-readme-anchors` change (first text line, `below < innerHeight` for the last rows) is a valid fix, not a weaker gate; the 6 broken copies in `feature-docs` each fail their own check; no old URL or label is left outside the plan.
+    - Leftover file: ~/Library/Caches/docs-center-composer-plus-readme-shots/main-plan.md (a copy of main's plan for the `cmp` check). The removal guard refused its `rm` (a variable path); it needs a removal approval that names it.
+    - Open steps: fix P3-1, P3-2, P3-3, P4-5; `npm run build:readme`, `build-docs --check`, `npm test`, `browser-readme-anchors` (API mode) and `browser-settings-shots` on 0.3.0-rc.2; commit; branch push (no force); `gh run watch` (jobs test, browser); `REF=docs/center-composer-plus-readme` browser run and github.com screenshots of the English and Turkish README and feature page of the branch into ~/Library/Caches/docs-center-composer-plus-readme-shots/; main merge steps (MAIN on main, status exactly `?? .sakana/`, no MERGE_HEAD; if origin/main moved past e14fe76a, merge it by hand and test again); `npm test` on main; `git push origin main`; main CI per job.
+    - Last passing test command: `npm test` on 6e57bc7b (198/198).
+    - 2026-12-17, turn 4 (Furkan's approval, token 2026-12-17-cp-readme-5, not live, this branch only). origin/main = local main = e14fe76a (not moved); the branch already contains it, so no merge of main was needed.
+      - Finding a, absolute links: `REPO_BLOB` in scripts/build-docs.mjs. The README feature list and the 13 Settings sentences link the feature pages with absolute URLs (no relative docs/features link is left in the READMEs).
+      - Finding b, Limits link: `LIMITS` and `LIMITS_FEATURES` in scripts/build-docs.mjs, `linkLimits()` for the "how" texts of contentSearch, protectedFiles and blockedCommands. The link goes to the README's own Limits heading (absolute). docs/features.json is not changed.
+      - Finding c, cross-file anchors: `anchorsOf()` and `linkProblems()` in scripts/build-docs.mjs. test/feature-docs.test.mjs checks the 13 READMEs, the 13 feature pages and llms.txt, and is meant to prove each check with a broken copy (dead README anchor, dead page anchor, missing Limits heading, dead file, relative docs/features link, non-absolute Limits link). Status: the first run (before the 13 hand-written Settings links were made absolute) failed only on those 26 messages; the run after that fix was refused (see Blocker), so they were not run at that point; npm test on 553c6a10 passed them (the file prints its last line only after all of them).
+      - Finding d, name guard: `featureTexts()` refuses `&`, `"`, `<`, `>`, `*`, `_` and a backtick in a feature name. The build passed with the guard, so no current label has them.
+      - Regenerated with `npm run build:readme` (exit 0; 13 READMEs and 13 feature pages).
+      - Checks so far: the first run of test/feature-docs.test.mjs (before the Settings links were made absolute) failed only on the 13 relative Settings links (2 messages each, 26 in all), as intended. No dead anchor was reported in that run. The run after the fix and all other tests have not run yet.
+      - Blocker: Auto review refused a bash call of the test step; its text is not recorded here. The step is stopped (rule): no retry and no other form of the test run. The task names `npm test` as the test command.
+      - Checkpoint commit 00fa3bef (NOT TESTED): scripts/build-docs.mjs, test/feature-docs.test.mjs, the 13 README.<id>.md, the 13 docs/features/<lang>.md and this plan (29 files). Sizes after the hand edit of the Settings links (bytes, limit 409,600; measured 2026-12-17 13:18): README.md 168,702, README.ru.md 291,495, README.hi.md 369,824 (90.3 %). The code has not been tested after its last change.
+      - The broken-copy proofs at the end of test/feature-docs.test.mjs have not run: the first run stopped at the earlier assertion (the 26 messages). docs/features.json and client.js are unchanged.
+      - Not verified: the absolute links and Limits links on GitHub; the README sizes after the hand edit of the Settings links (`build-docs --check` was not run after it); the Hindi README size (it was at 89 % of the limit before this turn).
+      - Next step: the test step stays stopped until Damon or Furkan decides how it may run. The refused call is not retried, and no other form of the test run is tried.
+      - 2026-12-17, turn 2 (Furkan's approval, token 2026-12-17-readme-6, not live, this branch only). Branch HEAD 2e702849 (not changed in this turn). origin/main moved to be23609c (merge line: exactly one review-guard round, P0 to P4).
+      - Merge OPEN, not aborted: `git merge --no-ff --no-commit origin/main` (MERGE_HEAD present). Conflicts: IMPLEMENTATION_PLAN.md (resolved by hand: the three marker lines removed; the branch record first, then main's after_review record); 13 README files, one block each (branch side: 94 link-list lines; main side: 95 table rows and the separator). Other files merged without a conflict.
+      - What main changed in the READMEs: exactly one table row per README (checked with git diff on the 13 files). The branch has no feature table (since 77e388ee), so the proposed resolution keeps the branch's link list and takes no main table row. The wording of that row must reach the feature pages through docs/features.json (merged automatically). Not verified until `build-docs --check` after the merge.
+      - STOPPED: Auto review refused a bulk command that would have resolved the 13 README blocks (reason: write no merge script). Not retried, no other tool used for the same work. The command text is not recorded here. The merge stays open.
+      - Not done in turn 2: the hand resolution of the 13 README blocks (waits for Furkan's approval of the exact action), Limits pages (steps 3 and 4), all tests, commit, push, CI, screenshots, main merge. Last passing test command: `npm test` on 6e57bc7b (198/198); nothing passed on the current state.
+      - Next step after the approval (see the "Turn 2 end" bullet): resolve the 13 READMEs with `npm run build:readme` (scripted, so the chat approval must allow it); then `node scripts/build-docs.mjs --check`; then `git commit` alone (it concludes the merge); then the Limits pages (step 3), the review sentence (step 4), tests one command each, commit, push, CI.
+      - Turn 2 end (2026-12-17 15:10): the merge of origin/main was OPEN at that point (MERGE_HEAD present, nothing aborted); it is concluded now (see FINAL CHECKPOINT). Stopped at the 13 README conflict blocks: the merge tool (Auto review) refused a bulk command, and a hand edit of 13 generated files is a bulk change too. The owner's decision is needed: either (a) approve in the chat that `npm run build:readme` (the repo's own generator, which already runs in this task) resolves the 13 README blocks, or (b) approve a hand edit of each block with the edit tool, one file per step. Also still open: the Limits pages, the review sentence, all tests, commit, push, CI, screenshots, main merge. Recommended: (a). Not verified: that `npm run build:readme` resolves the 13 blocks (not run; the conflict lies between the GENERATED FEATURES markers). Option (b), a hand edit of 13 blocks of about 95 table rows each, was judged too large for this chat (inference).
+      - Turn 2, after the approval 2026-12-17-readme-6 (15:2x): `npm run build:readme` regenerated the READMEs (exit 0); the 14 conflicts were marked resolved; `node scripts/build-docs.mjs --check` passed (28 files); merge commit 553c6a10 concluded the merge (MERGE_HEAD none, origin/main is an ancestor, 0 main-only commits, 16 branch-only commits). `npm test` on 553c6a10: test:all 198/198 (4 jobs), every test run by npm test itself.
+      - Not done yet: step 3 (Limits pages): the Limits text is hand-written in each README, not generated; it needs a source (a file per language or a field in docs/features.json) and a generator step, which is a design decision. Step 4 (the review sentence) waits for step 3 and the same design. Browser tests, commit of the work, push, CI, screenshots and the main merge are not done.
+      - FINAL CHECKPOINT (2026-12-17, turn 2 end, about 150 tool calls): branch docs/center-composer-plus-readme at 553c6a10 (merge of origin/main be23609c; 0 main-only commits). Worktree: IMPLEMENTATION_PLAN.md modified (this record), nothing else. Main checkout: branch main at be23609c, status `?? .sakana/` only, no MERGE_HEAD. Last passing test: `npm test` on 553c6a10, test:all 198/198 (4 jobs).
+      - Decided by Furkan (chat question, 2026-12-17 15:30): Limits text goes to one new file per language, docs/limits/<lang>.md (13 files), each with a heading and a link back to the README; the README keeps a short absolute link to its page. Not done yet: the 13 pages and the README changes (the Limits body is hand-written text, so the copy must match byte for byte; a checked copy is the first step). docs/limits/ does not exist yet.
+      - Open for the next turn: (1) copy each README Limits body to docs/limits/<lang>.md and check it byte for byte; (2) replace each README Limits body by a short absolute link to its page; (3) the review sentence (after_review: exactly one review-guard round, P0 to P4) in all 13 Limits texts, the same wording as main's merge line; (4) the generator must check the pages (build-docs.mjs, a new region or a check) and the feature-docs test must cover the page links; (5) run each test as one command (approval 2026-12-17-readme-6); (6) commit with an explicit file list, push the branch (the approval names it), `gh run watch` (test, browser); (7) headless screenshots of en and tr README, feature page and Limits page into ~/Library/Caches/docs-center-composer-plus-readme-shots/branch/; (8) main checkout: `git pull --ff-only`, `git merge --no-ff docs/center-composer-plus-readme`, `npm test`, push main, read main CI per job; (9) no branch commit after the merge.
+      - Browser commands for later (paths checked to exist on 2026-12-17): PLAYWRIGHT=`$HOME/.dsh/local/playwright-mcp/node_modules/playwright`; DSH bin `$HOME/ai-maintenance/dsh-composer-plus/dsh/0.3.0-rc.2/node_modules/@deepseek-ai/dsh/lib/bin.js`. test/browser-readme-anchors.mjs: GITHUB_TOKEN from `gh auth token` in the environment (never printed), API mode first. test/browser-settings-shots.mjs: `node test/browser-settings-shots.mjs <bin>` with PLAYWRIGHT set, headless.
+      - Size after the absolute links (wc -c, 2026-12-17, parent 485b980e vs 00fa3bef): every one of the 13 READMEs grew by exactly 5,605 bytes (94 list items x the absolute prefix of 59 bytes, plus the Settings link). README.hi.md 364,219 -> 369,824 bytes, 90.3 % of the 409,600 limit. README.ru.md 285,890 -> 291,495. Report only: moving the Limits section needs its own approval.
+      - Last passing test command: still `npm test` on 6e57bc7b (198/198). No test run has passed on the current state.
+      - Open steps: (1) test/feature-docs.test.mjs, scripts/build-docs.mjs --check, test/readme.test.mjs, test/readme-labels.test.mjs, test/readme-contents.test.mjs, test/toggles.test.mjs and test/locale.test.mjs, each on its own; (2) `npm test`; (3) test/browser-readme-anchors.mjs (GITHUB_TOKEN from `gh auth token`, not printed) and test/browser-settings-shots.mjs on 0.3.0-rc.2, headless; (4) browser-readme-anchors: no change expected. Its list check (`linksRow`) reads the rendered href and tests endsWith `docs/features/<lang>.md#feature-…`; the absolute URL still ends with that text, so the check should pass unchanged (not verified until the run); (5) checkpoint commit done as WIP, untested (see git log); the commit after the tests comes later; (6) branch push, no force; (7) `gh run watch` (jobs test, browser); (8) REF=docs/center-composer-plus-readme browser run and github.com screenshots (en and tr, README and feature page) into ~/Library/Caches/docs-center-composer-plus-readme-shots/branch/; (9) main: status `?? .sakana/` only, no MERGE_HEAD, `git merge --no-ff docs/center-composer-plus-readme`, `npm test`, push main; (10) main CI per job.
+      - Review: no second review round (Furkan's rule). Do not run review-guard before the merge.
+      - Not verified: GitHub's render of the new anchors and Limits links; the absolute links on DSH's plugin page; the Hindi and Russian README sizes after the final text (the build checks the limit, not run after the last text change); a Tether difference (grep finds no README or #feature- link in tether/, and tether/FEATURES.md is unchanged).
+- 2026-12-18, finish phase. Furkan's request, exact text: "yap artık kalan her şeyi yap main ile birleştir ACİL OLARAK". Decisions of 2026-12-18 that replace the older open items of this section: the main merge and the main push have Furkan's permanent approval; no screenshot step before main; no branch push (no approval names it), so no branch CI. Live copy, branch removal and worktree removal are not part of this phase.
+  - Merge of main f4a40567 (= origin/main after `git fetch`): conflicts in this plan (branch section first, then main's plan, checked with `cmp`), `package.json` (main's `test:all` plus `node test/readme-contents.test.mjs`), `client.js` (generated language block: `npm run build:locales`) and the 13 READMEs (generated feature region: `npm run build:readme`). Merge commit 4ee9be5e.
+  - Commit 1753bc88: the Limits section of each README moved to `docs/limits/<lang>.md` (13 pages: title `# Composer Plus: <LIMITS[lang]>`, a link back to the README, then the README body byte for byte, checked with `cmp` against 4ee9be5e). The README keeps its Limits heading and one sentence in its language with an absolute link to the page. In each page, the after_review sentence now says: one review-guard round before the merge, all findings fixed, a test for each P0/P1/P2 fix, tests run, merge without a second round. `scripts/build-docs.mjs`: `limitsOf()`, `limitsProblems()` (checked in `build()`, so `--check` covers it), `linkLimits()` links the feature texts to the page. Tests: `feature-docs` (pages, README link, back links, broken-copy proofs), `readme-labels` (also reads the Limits pages). AGENTS.md rule 4 and `llms.txt` by hand. Sizes: README.md 93 KB, README.hi.md 182 KB (was 370 KB), largest Limits page hi 188 KB; limit 409,600 bytes.
+  - Review round 1 (the only one; subagent review-guard-1 on `git diff main...HEAD`): no P0, P1 or P2. Fixed in 39e6a92f: P3 `limitsProblems` now checks that the README has its Limits section and that the section is one line with the page link (a limit written back into the README fails; tests: section removed with the link moved to the FAQ, a bullet added, a relative link, a line without the link); P4 `linkLimits` error text; P4 `index.js` comment; P4 a missing page reads as null in `feature-docs`; P4 the troubleshooting and FAQ references to the limits link the page in all 13 languages; P4 this plan record. Reported only (outside this scope): tether/FEATURES.md has a dated 2026-12-02 entry about the older review rule; a change there needs Furkan's own approval.
+  - Checks on 39e6a92f: `npm test` 199/199 (63 s); `node scripts/build-docs.mjs --check` (28 files); `node test/browser-readme-anchors.mjs` PASS (Markdown API, anonymous, 13 READMEs and 13 feature pages). `node test/browser-settings-shots.mjs` on 0.3.0-rc.2 PASS on 1753bc88 (39e6a92f changes no client code).
+  - Last passing test command: `npm test` on 39e6a92f (199/199).
+  - Open steps: main merge (`git merge --no-ff docs/center-composer-plus-readme` in the main checkout, `npm test`, `git push origin main`), main CI jobs `test` and `browser`, delete the work file ~/Library/Caches/readme-main-1218/main-features.json. No branch commit after the merge.
+  - Not verified: how github.com renders the Limits pages (the browser test renders READMEs and feature pages, not the Limits pages); the Limits pages on DSH's plugin page.
+
+---
+
+# Three tests that flake under load (branch fix/flaky-tests-under-load, base main ca2b7ce8, 2026-12-17)
+
+Approval: Furkan, 2026-12-17, token `2026-12-17-cp-sabitleme-1`, typed in the Assistant chat: "Onaylıyorum (canlı değil): Composer Plus'ta sabitlenen projeler hep üstte dalının ekran görüntüsü tamam; dal push edilsin, dal CI'ı okunsun, main'e alınsın, main push edilsin ve main CI okunsun; yük altında kararsız düşen 3 test (rotalar, bilgisayarlar, dal kaldırma koruması) yeni dalda düzeltilsin, testler ve review, yalnız yerel commit". This branch is only the last part: the three tests, local commit only. No push, merge, live copy or DSH restart.
+
+Finish phase: Furkan, 2026-12-17, token `2026-12-17-flaky-carry-1`, typed in the Assistant chat: "Onaylıyorum (canlı değil): Composer Plus kararsız 3 test dalına güncel main elle alınsın, testler, dal push ve CI, main'e alınsın ve push edilsin, main CI okunsun; …" (the rest of the sentence is for another project and another chat). Scope here: merge origin/main by hand, `npm test`, branch push and CI, main merge, `npm test` on main, main push, main CI. No new review round (one-round rule; the round 2 findings below stay open). No live copy, release, npm publish, Tether change, branch or worktree removal. After the main merge, no commit on this branch.
+
+## Objective
+
+Find the cause of each of the three tests that failed under load (`test/routes.test.mjs`, `test/computers.test.mjs`, the perf guard of `test/removal-guard.test.mjs`) and fix the cause, not the symptom.
+
+## Invariants
+
+- No timeout raise, no retry, no skip, no looser assertion. The removal-guard check stays as strict as before for CPU-bound work.
+- No product code change: `index.js`, `client.js`, `tether/`, `docs/features.json` and the README language texts stay the same.
+- Proof with a test input or a test copy, never with a temporary product change.
+
+## Acceptance criteria
+
+- [x] Each test passes 20 runs in a row under one 8-job `npm test` load loop (counts below, old code and new code under the same load).
+- [x] `npm test` passes (see Last checkpoint).
+- [x] One review round per change, all its findings fixed, a test for each P1/P2 fix (Furkan's rule of 2026-12-17: no second round; see Review).
+
+## Causes and fixes
+
+1. Routes (`test/routes.test.mjs`). The old `hostRoutes()` waited a fixed 50 ms after `apply()` (`0e473a9a^:scripts/build-docs.mjs`). The route `/api/composer-plus.assistant` registers only after the async switch read (`index.js:13129` `ready = saved.read()…sw.read().then(apply)`, the route at `index.js:13126`). Fix: already on main in `0e473a9a`, `scripts/build-docs.mjs:84-91` awaits the switch route handler, which awaits `ready` (`index.js:13142`). This branch has no routes change. Proof: a node module hook delayed the `readFile` of `assistant-switch.json` (`src/pdos/store/switch-store.mjs`) by 100 ms: old build-docs 78 routes without the Assistant route, current code 79 routes with it; 0 ms delay: 79 for both. The probe copy is deleted.
+2. Computers (`test/computers.test.mjs`, ticket test). The relay has `ticketTtlMs: 50` (`test/computers.test.mjs:179`), and a ticket is too old when `exp < Date.now()` (`tether/gateway/server.mjs:387`, `:434-437`). Under load the request came more than 50 ms after `ticketUrl()`: 403 and no cookie, then 401 for the `sec-fetch-site: none` request. Fix: the test mocks only `Date` (`t.mock.timers.enable({ apis: ['Date'] })` after `relay.start()`), so sockets and timers stay real and the clock moves only with `tick()`. A new boundary check: a ticket after `tick(50)` still gets 303, after `tick(51)` 403 (replaces `sleep(80)`). Proof: a test copy where `browserGet` sleeps 60 ms first: the old test fails (`actual: 403, expected: 303`), the new test passes all 13 tests.
+3. Removal guard perf block (`test/removal-guard.test.mjs:713-779`, `test/perf.mjs`). Measured causes: (1) wall time counts the wait for a core (wall 1268 ms, CPU 289 ms); (2) the calibration unit was measured once; (3) main cause: the V8 background JIT threads (TurboFan, Maglev) got no core, so code ran in a lower tier 40-60 times slower from a random moment (calibration loop 540-620 ms of thread CPU instead of 11 ms, the same as `--no-turbofan`; `--trace-opt` showed late `kConcurrent` compiles). Fix in `test/perf.mjs`: CPU time of this thread (`process.threadCpuUsage`, fallback `process.cpuUsage`), a calibration before and after each run and the median of the per-run ratios, `--single-threaded` (synchronous compiles: `kSynchronous`), a warmup until the unit is stable, `fn` twice untimed. `package.json` starts `assistant-guards`, `removal-guard` and the new `perf.test.mjs` with `node --single-threaded`. A file started without the flag runs again with it (`spawnSync`), for standalone runs only. New `test/perf.test.mjs`: the flag, 30 units fail a budget of 5, 1 unit passes, a 300 ms wait does not count, a stable unit after the warmup.
+
+## Counts (20 runs, one 8-job `npm test` load loop)
+
+| Test | Old code (ca2b7ce8) | New code |
+|---|---|---|
+| routes | 20/20 (no natural reproduction; the delay probe reproduces it) | 20/20 |
+| computers | 20/20 (no natural reproduction; the 60 ms test copy reproduces it) | 20/20 |
+| removal guard, standalone | 19/20 (run 16: 2078 ms over 50 × 16.3 ms) | 20/20, slowest rows 18.9-23.8 of 50 units |
+| removal guard, paired with the new code | 19/20 (run 4: 2005.9 ms over 50 × 13.2 ms), then 20/20 | 20/20 |
+| removal guard, paired, after the review fixes | 19/20 (run 4 failed) | 20/20, slowest rows 13.8-23.2 of 50 units; `perf.test.mjs` 20/20 |
+| removal guard inside 8/16-job `npm test` rounds | failed in rounds 2/8, 5/12, 9/12 (8 jobs) and 7/10 (16 jobs) | 30 of 30 rounds of 8 jobs: 198/198; after the review fixes 17 of 18 rounds 198/198, round 6 197/198 (the failed step was not printed; the standalone guard runs at the same time were all green) |
+
+An intermediate version (CPU time and paired calibration, no `--single-threaded`) gave only 17/20 (78.7, 63.9, 71.9 units). A/B with `--no-concurrent-recompilation --no-concurrent-osr`: 20/20 against 19/20 for the default. Unloaded: removal-guard slowest row 19.5 units (0.38 of the budget), assistant-guards 2.0 of 12 (0.17).
+
+## Decisions
+
+- Mocked `Date` instead of a longer ticket TTL: a longer TTL only moves the race. MockTimers `Date` exists since Node 20.11/21.2, experimental on 22 (a warning), stable since 23.1.
+- `--single-threaded` in `package.json` instead of only the re-exec: the 600 s SIGKILL of `scripts/test.mjs:34` reaches only the parent; an orphan child keeps the pipes (review round 1, P2). `process.execve` is rejected: experimental, and it skips exit handlers, so the `test/temp-home.mjs` folder leaks. `NODE_OPTIONS` does not accept `--single-threaded`; `v8.setFlagsFromString` at run time was only partly effective.
+- No change in `tether/` and no `tether/FEATURES.md` note: the flake was in the test, the product behavior is the same.
+
+## Risks (not verified)
+
+- Node 24 (CI) JIT tier-up of the calibration loop is not measured. The warmup waits until the unit is stable, and `perf.test.mjs` case 4 fails when it is not.
+- `test/tether-gateway.test.mjs:244-261` has a real-clock `approveTtlMs: 300` window: under load the "Quitter" request could expire before `ac.abort()`. It never failed in the load rounds. Out of scope.
+- Other single failures under load, not analyzed: `complete.test.mjs` (16 jobs, `triggerUncaughtException`, twice), `assistant-bot.test.mjs:24` `until` timeout (16 jobs, once), `backup-host.test.mjs` (8 jobs, once). The 196/197 run on main after the ca2b7ce8 merge stays unexplained.
+
+## Depth questions
+
+1. Expert checks: the guard stays as strict for CPU-bound work (same coefficients, same calibration loop); GC now runs on this thread and counts, which is slightly stricter.
+2. Raw sources: `--trace-opt` output, `process.threadCpuUsage` against wall time, the git history of `scripts/build-docs.mjs`, `tether/gateway/server.mjs` ticket code.
+3. Method: reproduce each cause with a test input (delay hook, 60 ms test copy, CPU load), then 20-run counts of old and new code under the same load.
+4. Outside proof: review-guard subagents (computers round 1: no findings; perf round 1: 2 P2, 2 P3, 2 P4, all fixed). A second perf round started before Furkan's one-round rule; its findings are not fixed, only reported.
+
+## Review
+
+- Computers, round 1: no findings.
+- Perf, round 1: P2 re-exec bypasses the 600 s limit (fixed in `package.json`; test: `perf.test.mjs` case 5 checks that `test:all` starts each file that imports `test/perf.mjs` with `--single-threaded`), P2 unoptimized unit (warmup until stable; test: case 4), P3 `fn` twice, P3 `ponytail:` note, P4 comment on ESM loading, P4 print the child signal. All fixed.
+- Perf, round 2: started before Furkan's one-round rule (2026-12-17). Its findings are not fixed (the rule), only recorded:
+  - P2: `perf.test.mjs` case 4 does not test the warmup. Cases 1-3 call `calibration` about 150 times first, so the loop is optimized before case 4 also without `warmUp()` (the reviewer's in-memory mutant without `warmUp()` passed). The comments at `test/perf.mjs:53` and `test/perf.test.mjs:22` claim more than case 4 checks. Proposed fix: assert inside `assertFast` that the max of its calibrations stays under 10 × their min.
+  - P3: the `warmUp()` stop rule accepts three similar slow calls (seen with `--minimum-invocations-before-optimization=4`; with the default V8 settings it stops after the tier-up).
+  - P3: nothing stops a future importer of `test/perf.mjs` without `--single-threaded` in `test:all` (the reviewer proposes a throw in the re-exec branch under `npm_lifecycle_event`). Note: `perf.test.mjs` case 5 reads every `test/*.test.mjs` file that imports `./perf.mjs`, so by the code a new importer without the flag fails case 5; not tested with a test copy.
+  - P4: the `process.cpuUsage` fallback comment: other threads can also make the unit longer, so the budget looser.
+  - P4: case 4 copies `usage`/`cpuMs` from `test/perf.mjs`.
+
+## Last checkpoint
+
+2026-12-17: fixes in `package.json`, `test/computers.test.mjs`, `test/perf.mjs`, `test/perf.test.mjs`, `test/removal-guard.test.mjs` (commit f66c14cb), plan note d37bdd12. The work folder in `~/Library/Caches` is deleted.
+
+Finish phase: origin/main e14fe76a merged by hand in 1281297c. One conflict: this file, the top sections of both branches; both kept, this branch's section first, then the `fix/new-chat-busy-500` section, with a `---` line between them. No other file had a conflict. `npm test` after the merge: 198/198 passed in 77 s (4 jobs, local Node 26); the removal guard's slowest row was 16.5 of 50 units.
+
+Branch push of 873eb629, CI run 50028289007 (Node v24.22.3, ubuntu-latest):
+- Attempt 1: `browser` success, `test` failure. `test:all` 197/198: `test/removal-guard.test.mjs` "removalKinds stays fast at 100 000 characters": row `"a(x)"` median 54.7 units over 3 runs, budget 50 (median 929.4 ms CPU). `perf.test.mjs`: one unit 1.04 units, 26.4 ms CPU.
+- Attempt 2 (only the failed job again, for a second data point): `test` success, 198/198; slowest row `"a(x)"` 42.4 units, 847.6 ms CPU; one unit 23.8 ms CPU.
+- Old code on main CI (wall time, Node 24): slowest rows 14.8 units (run 50004267226, `"*("` 283.4 ms), 14.9 units (run 49987621219), 27.9 units (run 50005280543, `"$("` 760 ms). So `"a(x)"` was at most 14.8 units (at most 283.4 ms) in run 50004267226 and is now 42-55 units (848-929 ms CPU), with a unit of about the same size (19.2-27.2 ms then, 23.8-26.4 ms now): on Node 24 this branch made that row at least about three times slower. Locally (Node 26 and 22) the row is far under the budget.
+
+Decision: no main merge. A green rerun does not remove a row at 85-110 % of its budget: main CI would flake. Not verified (no Node 24 on this Mac): the cause. Assumption: with `--single-threaded`, Node 24 also does its GC and JIT work for this row on the main thread, and that time counts.
+
+Open steps (each needs Furkan's approval): find the cause on Node 24 and fix it on the branch (a new change: one review round, tests, branch CI), or take the removal guard part out of this branch. Then main folder check, main merge, `npm test` on main, main push, main CI. Last passing commands: `npm test` 198/198 (local), branch CI attempt 2.
+
+### Node 24 fix (Furkan, Assistant chat, 2026-12-17, token `2026-12-17-flaky-token-1`)
+
+Scope: the `--single-threaded` change in `test/perf.mjs`, `test/perf.test.mjs` and `test:all`; merge the current local main by hand; one review round; tests; branch push and CI; main merge and push; main CI. No `index.js` change.
+
+Local main = origin/main = `be23609c` (5 commits after `e14fe76a`: `IMPLEMENTATION_PLAN.md`, the 13 READMEs, `docs/features.json`, `index.js`, `llms.txt`, `test/assistant-task-guards.test.mjs`, `test/assistant.test.mjs`). Not merged into this branch yet.
+
+Local A/B of `node <flags> test/removal-guard.test.mjs` (Node 26.14.0, Mac, 10 cores, load average 7.1-8.2, same working tree):
+
+| V8 flags | Result |
+|---|---|
+| none (V8 default) | 3 of 3 runs failed: row `"*("` 125.6 and 138.0 units (1344 and 1358 ms CPU) of 50; the first run printed only the final assertion |
+| `--single-threaded` | passed, slowest row `"a "` 14.3 units, 138 ms CPU |
+| `--no-concurrent-recompilation --no-concurrent-osr` | passed, slowest row `"a "` 15.9 units, 231 ms CPU |
+
+Result: V8's default mode is no fix (it fails locally under moderate load). Chosen direction: the two flags `--no-concurrent-recompilation --no-concurrent-osr`: optimized code compiles on the measured thread at the same point in each run, and the garbage collector keeps its own threads.
+
+Not verified: that these two flags keep `"a(x)"` under the budget on Node 24 (no Node 24 on this Mac; only the branch CI can show it), and which part of the work that `--single-threaded` moves (compile or GC) made `"a(x)"` slow on Node 24.
+
+Done in 0e01a124: `test/perf.mjs` exports `FLAGS = ['--no-concurrent-recompilation', '--no-concurrent-osr']` and runs a file started without them again one time with them; `test:all` starts `assistant-guards`, `removal-guard` and `perf.test.mjs` with the two flags; `perf.test.mjs` case 0 checks `process.execArgv`, case 5 checks that `test:all` starts each importer once with `FLAGS` and no other flag.
+
+### Finish (Furkan, 2026-12-18, exact text: "yap artık kalan her şeyi yap main ile birleştir ACİL OLARAK")
+
+Scope (task message of 2026-12-18): merge the current main by hand, plan, one review-guard round (damon-reviewer), fix all its findings, tests, merge into main in the main folder, `npm test` on main, main push, main CI. No branch push (no approval names it), no screenshot step, no live copy, no branch or worktree removal. After the main merge, no commit on this branch.
+
+Flag decision: `--no-concurrent-recompilation --no-concurrent-osr`, not `--single-threaded` and not V8's default mode.
+- V8 default mode: optimized code compiles on background threads. Under load these threads get no core, and the measured code runs in a lower tier from a random moment (3 of 3 local runs red, table above).
+- `--single-threaded`: also moves the garbage collector's work onto the measured thread. On Node 24 (branch CI run 50028289007) the row `"a(x)"` took 42.4-54.7 of 50 units.
+- The two flags: only the optimizing compiles move onto the measured thread, at the same point in each run; the garbage collector keeps its own threads.
+
+Merge of local main f4a40567 (= origin/main after `git fetch`, 2026-12-18): merge commit 9a52e009. Conflicts: this file (both top sections kept: this section first, then main's "Composer Plus model selection" section, with no other change: `git diff main` of this file adds only this section's 114 lines) and `package.json` `test:all` (main's new `node test/assistant-model-client.test.mjs` step kept, and this branch's flag form of the three guard files and its `perf.test.mjs` step kept: `git diff main` of `package.json` shows only the three flag changes). `test/removal-guard.test.mjs` merged without a conflict, but main's new ssh/pwsh timing loop (2026-12-17) still wrote the old two-field `slow` row, so the final report line threw (`slow[2]` undefined). Fix b469194d: that loop reads `units` from `assertFast` and keeps the slowest row by units, like the other loops.
+
+Measurement table (removal-guard slowest row, median calibration units of a budget of 50):
+
+| Where | Flags | Node | Slowest row | Units of 50 | CPU ms |
+|---|---|---|---|---|---|
+| Branch CI 50028289007, attempt 1 | `--single-threaded` | 24.22.3 | `"a(x)"` | 54.7 (red) | 929.4 |
+| Branch CI 50028289007, attempt 2 | `--single-threaded` | 24.22.3 | `"a(x)"` | 42.4 | 847.6 |
+| Local, load 7.1-8.2 | none (V8 default) | 26.14.0 | `"*("` | 125.6 and 138.0 (red) | 1344 and 1358 |
+| Local, load 7.1-8.2 | `--single-threaded` | 26.14.0 | `"a "` | 14.3 | 138 |
+| Local, load 7.1-8.2 | the two flags | 26.14.0 | `"a "` | 15.9 | 231 |
+| Local after the merge (b469194d), load 3.05 | the two flags (re-exec) | 26.14.0 | `"$("` | 19.7 | 203.3 |
+| Local, 0cfb6048, run 2, load about 3 | the two flags (re-exec) | 26.14.0 | `"ssh h "` | 20.0 | 254.0 |
+| Local, 0cfb6048, run 3, load about 3 | the two flags (re-exec) | 26.14.0 | `"cd a; "` | 17.6 | 230.0 |
+| Local, 0cfb6048, inside `npm test` (199/199, 70 s) | the two flags (re-exec) | 26.14.0 | `"$("` | 21.6 | 227.9 |
+| Reviewer, Node 22, runs 1 and 2 | the two flags | 22 | `"a(x)"` | 65.9 and 66.1 (red) | |
+| Reviewer, Node 22 | only `--no-concurrent-recompilation` | 22 | | 68.4 (red) | |
+| Reviewer, Node 22 | only `--no-concurrent-osr` | 22 | `"ssh h "` | 63.7 (red) | |
+| Reviewer, Node 22 | none (V8 default) | 22 | | 25.6 | |
+| Local, Node 22 (Homebrew node@22, simdjson 5.3.0 lib) | the two flags | 22 | `"a(x)"` | 59.7 (red) | 536.4 |
+| Local, Node 22, trial: `fn` called untimed until stable (reverted, not committed) | the two flags | 22 | `"env -S \"rm -rf x\" "` | 53.4 (red) | |
+| Main f4a40567 (old wall-time budget), Node 22, run 1 | none | 22 | `"echo aaaa…"` | about 40 (295.9 of 370 ms) | |
+| Main f4a40567 (old wall-time budget), Node 22, run 2 | none | 22 | | about 47.5 (377.4 of 397 ms) | |
+
+Not verified: the two flags on Node 24. No branch CI ran with them (no branch push approval), and Node 24 is not on this Mac. The first proof on Node 24 is the main CI run after the merge.
+
+Review round (the only one; `review-flaky-1218` subagent on `git diff main...HEAD`): Furkan ended it after about one hour, so the round is incomplete. Its finding: one P1, no P0, P2, P3 or P4.
+- P1, `test/perf.mjs` FLAGS: with the two flags, `test/removal-guard.test.mjs` is red in each run on Node 22, and `package.json` `engines` is `>=22`. Main is green on Node 22, near its limit. CI (`test.yml`, `release.yml`) runs only Node 24.
+- Reviewer's cause: on Node 22, `removalKinds` had 168 OSR compiles, 27 TurboFan compiles and 425 eager deopts; each synchronous compile took 81-180 ms (one Node 22 unit is about 7.3 ms).
+- Reviewer's options: a CI matrix with Node 22 and 24; let `fn` settle before the timed runs; V8 default mode on Node 22. The settle trial above stays red.
+- Reviewer verified as correct: the mocked Date in `computers.test.mjs`, the removal-guard loops, the re-exec.
+- The old round 2 findings stay report-only (P2: case 4 does not prove the warmup; P3 warmUp stop rule; P3 new test file without flags; P4 cpuUsage comment; P4 copied usage/cpuMs).
+
+Not verified: `npm run test:all` run directly in a dsh shell. It stops at `test/real-home.test.mjs:26` by design, because dsh shells export `DSH_HOME=~/.dsh`. `npm test` runs the same steps with temporary homes and passed 199/199.
+
+#### Last checkpoint (2026-12-18)
+
+Approval (Furkan, Assistant chat, 2026-12-18, token `2026-12-18-ci-node22-arsiv-1`, Composer Plus part, not live): "Composer Plus kararsız testler dalında V8 bayrakları Node sürümüne göre seçilsin, CI'a Node 22 eklensin, testler koşsun, main ve push (canlı değil)". This is option (a). Not in the approval: branch push, live copy, DSH restart, removal of the branch, the worktree or a cache folder, conflict resolution of a new main merge.
+
+P1 fix (option a):
+- `test/perf.mjs`: `v8Flags(major)` gives no flag (V8 default mode) on Node 22 and before, and `--no-concurrent-recompilation --no-concurrent-osr` on later versions. `FLAGS = v8Flags(<this Node major>)` is the one place that chooses the flags.
+- `test:all` starts `assistant-guards`, `removal-guard` and `perf.test.mjs` with no flag. `test/perf.mjs` runs the file again with `FLAGS` through `process.execve` (same pid, so the 600 s SIGKILL limit of `scripts/test.mjs` still stops it). Fallback without `execve` (Windows, Node 23.0-23.10): the old `spawnSync` child, marked `ponytail:`.
+- The importers import `./perf.mjs` before `./temp-home.mjs`, so `execve` runs before any other module of the test and loses no exit handler or temporary folder.
+- `test/perf.test.mjs` case 0: `v8Flags(22)` is `[]`, `v8Flags(23|24|26)` is the two flags, and the file runs with exactly the flags of its Node version. Case 5: `test:all` starts each importer once with no flag, and each importer imports `./perf.mjs` first.
+- `.github/workflows/test.yml`: new job `test-node22` (`npm test` on Node 22). The jobs `test` (Node 24) and `browser` stay.
+
+Results (this Mac, load average 4.8-8.0):
+
+| Command | Node | Result | removal-guard slowest row (units of 50) |
+|---|---|---|---|
+| `node test/perf.test.mjs` | 26.15.1 | pass | |
+| `node test/perf.test.mjs` | 22.24.0 | pass | |
+| `node test/removal-guard.test.mjs` × 3 | 26.15.1 (two flags) | 3 × pass | 20.3, 22.0, 23.1 |
+| `node test/removal-guard.test.mjs` × 3 | 22.24.0 (V8 default) | 3 × pass | 25.4, 27.3, 29.7 |
+| `npm test` | 26.15.1 | 199/199 in 75 s | 21.3 |
+| `node scripts/test.mjs` (= `npm test`) | 22.24.0 | 199/199 in 85 s | 26.0 |
+
+`npm test` also ran `build-locales --check` and `build-docs --check` (steps of `test:all`); the change does not touch their inputs. Node 22 ran from the keg `/opt/homebrew/opt/node@22/bin` with `DYLD_LIBRARY_PATH=/opt/homebrew/Cellar/simdjson/5.3.0/lib`.
+
+Main merge check: `git fetch origin` (origin/main c47625e7), `git merge-tree --write-tree origin/main HEAD` shows conflicts in `IMPLEMENTATION_PLAN.md` and `package.json`. The approval does not name conflict resolution, so the merge into main stops here.
+
+Open steps: Furkan's approval for the conflict resolution (merge origin/main into this branch by hand), then `npm test` on Node 26 and 22, plan commit, merge into main in the main folder (`--no-ff`), `npm test` on main, main push, main CI (`test`, `test-node22`, `browser`). Last passing test command: `npm test` (199/199) on Node 26.15.1 and on Node 22.24.0. Branch not pushed (origin branch at 873eb629). For a later removal approval: branch `fix/flaky-tests-under-load`, worktree `.worktrees/fix-flaky-tests-under-load`; this phase made no cache folder, and `~/Library/Caches/flaky-main-1218` is already deleted.
+
+##### Not verified
+
+- The two flags on Node 24: no CI run had them. The first proof is a CI run of `test` on Node 24.
+- Node 23.0-23.10 and Windows: the `spawnSync` fallback is not tested.
+- The untracked `.sakana/` folder in the main folder is gone; who removed it is not known.
+
+---
+
 # Composer Plus model selection (branch fix/composer-plus-model-selection, base main 25669309, 2026-12-18)
 
 Approval: Furkan, Assistant chat, 2026-12-18, token `1218-toplu-1`, exact text: "Onaylıyorum (canlı değil): Composer Plus'ta model seçimi düzeltmesi yeni dalda yapılsın (Damon'ın açtığı sohbetler Composer Plus ayarındaki modelle açılsın, yan sohbet ve yeni dal yalnız kendi modelini seçsin), testler, tek review, dal push, CI, main ve main CI; pathfinder dal ve geçici klasörü silinsin: /Users/furkancakir/Library/Caches/pathfinder-1218; 12:00'de bu sohbete tek seferlik hatırlatma görevi eklensin". This branch does only the model-selection part. Other agents do the pathfinder removal and the reminder. Out of scope: live copy, release, DSH restart, docs/features.json, README texts, tether/ code.
@@ -14132,3 +14561,5 @@ Checkpoint: clean target at f4a40567. Risks: duplicate starts, cross-project dis
 - U09b active: PDOS autonomous corrections only for an eligible failed verification tied to a known ended executor turn. Three corrections maximum per acceptance revision, never count lease renewals, retain approved scope, no new authority, stop unknown or blocked cases. No rerunning passing siblings. Owner src/pdos/routes/host-routes.mjs + corresponding mirror if parity required, test/pdos-routes.test.mjs. node test/pdos-routes.test.mjs and node test/opencode-pdos.test.mjs then npm test.
 - U08 followup b255e9a8: corrected fixture after POST remove, stronger focus assertion. browser-card-stack passed both isolated RCs. Only assistantTodos.webp changed.
 - U09b checkpoint: route tests cover correction ceiling, restart, lease renewal, siblings, paused/disabled and pending input. npm test 200/200 (63s). browser-pdos both RCs passed for panel and SHOT unchanged. Correction itself verified via route fixture only. Pending: real correction lifecycle, graph data flow, risk and learning, updated main integration, full project UX and goal 8B, final review, merge and publication.
+- U10 active. Integrate local main 9c3e7cde into feature without publishing. Preserve both sides. Docs owner README*.md docs/limits/*.md generated llms.txt. Code owner client.js package.json test/toggles.test.mjs. Validate builds, npm test, narrow panel and project tests. Then implement unified project and topic navigation.
+- U10 checkpoint: merged 9c3e7cde into feature. Combined 202 distinct checks, npm test 202/202 (78s), 28 doc outputs current, labels pass. Updated outdated top-placement fixture. browser-panel-narrow 900/1280 en/tr and browser-damon-projects passed isolated 0.2.0-rc.2 and 0.2.1-rc.2. No release yet.

@@ -4060,7 +4060,7 @@
     "settings.category.assistant": "Asistan ve görev panosu",
     "settings.category.memory": "Proje hafızası",
     "settings.category.app": "Uygulama, cihazlar ve yedek",
-    "settings.help": "Nasıl kullanılır: {feature} (README’yi açar)",
+    "settings.help": "Nasıl kullanılır: {feature} (GitHub’da açılır)",
     "shot.alt": "Ekran görüntüsü: {feature}",
     "shot.open": "Önizlemek için üzerine gelin, büyütmek için tıklayın",
     "shot.openFeature": "Ekran görüntüsünü göster: {feature}",

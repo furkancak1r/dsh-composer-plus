@@ -56,8 +56,8 @@ import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import './temp-home.mjs';
 import { assertFast } from './perf.mjs';
+import './temp-home.mjs';
 import * as host from '../index.js';
 
 const checks = [];

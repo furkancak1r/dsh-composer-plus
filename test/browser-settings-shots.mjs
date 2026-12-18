@@ -63,20 +63,20 @@ try {
           broken: shots.filter((img) => img.naturalWidth === 0).map((img) => img.closest('[data-composer-plus-shot]').getAttribute('data-composer-plus-shot')),
           update: root.querySelector('[data-composer-plus-update] [data-composer-plus-shot]') !== null,
           language: root.querySelector('[data-composer-plus-language] [data-composer-plus-shot]') !== null,
-          // "How to use it": each feature row links its README row (English UI → README.md).
+          // "How to use it": each feature row links its feature page row (English UI → docs/features/en.md).
           help: rows.map((row) => row.querySelector('[data-composer-plus-help]')).map((a) => a && { id: a.dataset.composerPlusHelp, href: a.href, target: a.target, rel: a.rel, label: a.getAttribute('aria-label') }),
           languageHelp: root.querySelector('[data-composer-plus-language] [data-composer-plus-help="language"]')?.href ?? null,
         };
       });
-      assert.equal(report.languageHelp, 'https://github.com/furkancak1r/dsh-composer-plus/blob/main/README.md#feature-language', 'the Application language row has a ? link too');
+      assert.equal(report.languageHelp, 'https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/en.md#feature-language', 'the Application language row has a ? link too');
       assert.ok(report.rows >= 20, `all feature rows rendered (${report.rows})`);
       assert.deepEqual(report.missing, [], 'every feature row has a screenshot');
       assert.deepEqual(report.broken, [], 'every screenshot loads');
       assert.ok(report.update && report.language, 'the update and language rows have one too');
       assert.ok(report.help.every(Boolean), 'every feature row has a ? link');
       for (const h of report.help) {
-        assert.equal(h.href, `https://github.com/furkancak1r/dsh-composer-plus/blob/main/README.md#feature-${h.id.toLowerCase()}`, `${h.id}: the link opens its README row`);
-        assert.equal(h.target, '_blank'); assert.equal(h.rel, 'noopener noreferrer'); assert.match(h.label, /^How to use it: .+ \(opens the README\)$/);
+        assert.equal(h.href, `https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/en.md#feature-${h.id.toLowerCase()}`, `${h.id}: the link opens its feature page row`);
+        assert.equal(h.target, '_blank'); assert.equal(h.rel, 'noopener noreferrer'); assert.match(h.label, /^How to use it: .+ \(opens on GitHub\)$/);
       }
       // On/off filter: Off shows only rows whose switch is off, On only rows whose switch is on, All every row again.
       const states = () => settings.evaluate((root) => [...root.querySelectorAll(':scope > * > [role="switch"]')].map((s) => s.getAttribute('aria-checked')));
@@ -127,7 +127,7 @@ try {
       await page.keyboard.press('Enter');
       await page.waitForFunction(() => document.querySelector('[data-composer-plus-category]')?.dataset.composerPlusCategory === 'composer');
       const names = await settings.evaluate((root) => [...root.querySelectorAll(':scope > * > [role="switch"]')].map((s) => s.getAttribute('aria-label')));
-      assert.deepEqual(names, ['Project name in the composer', 'One-click Continue', 'Resume after restart', 'Resume after an AIProxy outage', 'Input history', 'Shift+Tab plan mode', 'Keep composer focus', 'Queue drag-and-drop', 'Edit queued message in place', 'Send after Stop goes first', 'Project search in a new chat', 'Default workspace for New session', 'Next message prediction', 'Complete while typing', 'Improve prompt', 'Branch per chat'], 'Composer and queue: only its rows');
+      assert.deepEqual(names, ['Project name in the composer', 'One-click Continue', 'Resume after restart', 'Resume after an AIProxy outage', 'Input history', 'Shift+Tab plan mode', 'Keep composer focus', 'Long paste as file', 'Queue drag-and-drop', 'Edit queued message in place', 'Send after Stop goes first', 'Project search in a new chat', 'Default workspace for New session', 'Next message prediction', 'Complete while typing', 'Improve prompt', 'Branch per chat'], 'Composer and queue: only its rows');
       assert.equal(await settings.locator('[data-composer-plus-language]').count(), 0, 'the language row is in App, devices and backup');
       assert.equal(await settings.getByRole('button', { name: 'Category Composer and queue', exact: true }).count(), 1, 'the name follows the pick');
       if (process.env.SHOT && bin === process.argv[2]) {
@@ -140,20 +140,20 @@ try {
       }
       await category.click(); await page.getByRole('menuitem', { name: 'All', exact: true }).or(page.getByRole('menuitemradio', { name: 'All', exact: true })).first().click();
       assert.deepEqual(await states(), before, 'All: every row again, and every switch has its value');
-      // Switch the UI to Türkçe: the links follow it to README.tr.md.
+      // Switch the UI to Türkçe: the links follow it to docs/features/tr.md.
       await page.locator('[data-composer-plus-language] button[aria-haspopup="menu"]').click();
       await page.getByRole('menuitem', { name: 'Türkçe' }).or(page.getByRole('menuitemradio', { name: 'Türkçe' })).or(page.getByRole('option', { name: 'Türkçe' })).first().click();
-      await page.waitForFunction(() => document.querySelector('[data-composer-plus-help="changesPanel"]')?.href.includes('/README.tr.md#feature-changespanel'), null, { timeout: 10000 });
+      await page.waitForFunction(() => document.querySelector('[data-composer-plus-help="changesPanel"]')?.href.includes('/docs/features/tr.md#feature-changespanel'), null, { timeout: 10000 });
       const trLabel = await page.locator('[data-composer-plus-help="changesPanel"]').getAttribute('aria-label');
-      assert.match(trLabel, /^Nasıl kullanılır: .+ \(README’yi açar\)$/, 'the label follows the language too');
+      assert.match(trLabel, /^Nasıl kullanılır: .+ \(GitHub’da açılır\)$/, 'the label follows the language too');
       assert.equal(await page.locator('[data-composer-plus-language] [data-composer-plus-help="language"]').getAttribute('href'),
-        'https://github.com/furkancak1r/dsh-composer-plus/blob/main/README.tr.md#feature-language', 'the language row follows the language too');
+        'https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/tr.md#feature-language', 'the language row follows the language too');
       // Keyboard: the language row's ? link can take the focus (it is a real link with a name).
       await page.locator('[data-composer-plus-language] [data-composer-plus-help="language"]').focus();
       assert.equal(await page.evaluate(() => document.activeElement?.dataset.composerPlusHelp), 'language', 'the ? link takes the keyboard focus');
       assert.deepEqual(errors, [], 'no browser exceptions');
       passed = true;
-      console.log(`PASS ${bin}: ${report.rows} feature rows, each with a loading screenshot and a ? link to its README row (README.md, then README.tr.md in Türkçe); the language row has its ? link too; update and language rows have a screenshot; the On/off filter shows ${offCount} off rows, keeps a switched row and its focus, and reaches All with Tab; the Category menu (keyboard) shows only Composer and queue and keeps every switch`);
+      console.log(`PASS ${bin}: ${report.rows} feature rows, each with a loading screenshot and a ? link to its feature page row (docs/features/en.md, then docs/features/tr.md in Türkçe); the language row has its ? link too; update and language rows have a screenshot; the On/off filter shows ${offCount} off rows, keeps a switched row and its focus, and reaches All with Tab; the Category menu (keyboard) shows only Composer and queue and keeps every switch`);
     } finally {
       await context?.close();
       await writeFile(join(home, 'server.log'), log); // the token stays inside the temporary home, never stdout

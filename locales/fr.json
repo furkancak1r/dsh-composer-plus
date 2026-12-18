@@ -2325,7 +2325,7 @@
     "settings.category.assistant": "Assistant et tableau des tâches",
     "settings.category.memory": "Mémoire du projet",
     "settings.category.app": "Application, appareils et sauvegarde",
-    "settings.help": "Utilisation : {feature} (ouvre le README)",
+    "settings.help": "Utilisation : {feature} (s’ouvre sur GitHub)",
     "shot.alt": "Capture d’écran : {feature}",
     "shot.open": "Survolez pour un aperçu, cliquez pour agrandir",
     "shot.openFeature": "Voir la capture : {feature}",
