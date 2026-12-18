@@ -5458,7 +5458,7 @@ async function toolTarget(cwd, raw) {
  * that dsh's file tools use (a symlink to a protected file or a symlinked folder is protected too; a path outside the
  * folder is checked by its name). Answers the first `{path, pattern}` or undefined. `str_replace_editor` `view` reads,
  * its other commands write. ponytail: a symlink swapped in between this check and the tool's own call is not seen
- * (a guard rail, not a sandbox; see the README limits). */
+ * (a guard rail, not a sandbox; see docs/limits/en.md). */
 export async function protectedHit(patterns, name, args, cwd) {
   let key = PROTECT_READS[name] ?? PROTECT_WRITES[name];
   let write = PROTECT_WRITES[name] !== undefined;
