@@ -125,12 +125,32 @@ Measurement table (removal-guard slowest row, median calibration units of a budg
 | Local, load 7.1-8.2 | `--single-threaded` | 26.14.0 | `"a "` | 14.3 | 138 |
 | Local, load 7.1-8.2 | the two flags | 26.14.0 | `"a "` | 15.9 | 231 |
 | Local after the merge (b469194d), load 3.05 | the two flags (re-exec) | 26.14.0 | `"$("` | 19.7 | 203.3 |
+| Local, 0cfb6048, run 2, load about 3 | the two flags (re-exec) | 26.14.0 | `"ssh h "` | 20.0 | 254.0 |
+| Local, 0cfb6048, run 3, load about 3 | the two flags (re-exec) | 26.14.0 | `"cd a; "` | 17.6 | 230.0 |
+| Local, 0cfb6048, inside `npm test` (199/199, 70 s) | the two flags (re-exec) | 26.14.0 | `"$("` | 21.6 | 227.9 |
+| Reviewer, Node 22, runs 1 and 2 | the two flags | 22 | `"a(x)"` | 65.9 and 66.1 (red) | |
+| Reviewer, Node 22 | only `--no-concurrent-recompilation` | 22 | | 68.4 (red) | |
+| Reviewer, Node 22 | only `--no-concurrent-osr` | 22 | `"ssh h "` | 63.7 (red) | |
+| Reviewer, Node 22 | none (V8 default) | 22 | | 25.6 | |
+| Local, Node 22 (Homebrew node@22, simdjson 5.3.0 lib) | the two flags | 22 | `"a(x)"` | 59.7 (red) | 536.4 |
+| Local, Node 22, trial: `fn` called untimed until stable (reverted, not committed) | the two flags | 22 | `"env -S \"rm -rf x\" "` | 53.4 (red) | |
+| Main f4a40567 (old wall-time budget), Node 22, run 1 | none | 22 | `"echo aaaa…"` | about 40 (295.9 of 370 ms) | |
+| Main f4a40567 (old wall-time budget), Node 22, run 2 | none | 22 | | about 47.5 (377.4 of 397 ms) | |
 
 Not verified: the two flags on Node 24. No branch CI ran with them (no branch push approval), and Node 24 is not on this Mac. The first proof on Node 24 is the main CI run after the merge.
 
+Review round (the only one; `review-flaky-1218` subagent on `git diff main...HEAD`): Furkan ended it after about one hour, so the round is incomplete. Its finding: one P1, no P0, P2, P3 or P4.
+- P1, `test/perf.mjs` FLAGS: with the two flags, `test/removal-guard.test.mjs` is red in each run on Node 22, and `package.json` `engines` is `>=22`. Main is green on Node 22, near its limit. CI (`test.yml`, `release.yml`) runs only Node 24.
+- Reviewer's cause: on Node 22, `removalKinds` had 168 OSR compiles, 27 TurboFan compiles and 425 eager deopts; each synchronous compile took 81-180 ms (one Node 22 unit is about 7.3 ms).
+- Reviewer's options: a CI matrix with Node 22 and 24; let `fn` settle before the timed runs; V8 default mode on Node 22. The settle trial above stays red.
+- Reviewer verified as correct: the mocked Date in `computers.test.mjs`, the removal-guard loops, the re-exec.
+- The old round 2 findings stay report-only (P2: case 4 does not prove the warmup; P3 warmUp stop rule; P3 new test file without flags; P4 cpuUsage comment; P4 copied usage/cpuMs).
+
+Not verified: `npm run test:all` run directly in a dsh shell. It stops at `test/real-home.test.mjs:26` by design, because dsh shells export `DSH_HOME=~/.dsh`. `npm test` runs the same steps with temporary homes and passed 199/199.
+
 #### Last checkpoint (2026-12-18)
 
-Branch head: merge 9a52e009, fix b469194d, then this plan commit. Last passing test commands: `node test/removal-guard.test.mjs` (after b469194d) and `node test/perf.test.mjs`. Open steps: one review-guard round on `git diff main...HEAD`, its fixes with tests, `npm test`, `npm run test:all`, `node test/removal-guard.test.mjs` three times, plan commit, merge into main in the main folder (`--no-ff`), `npm test` on main, main push, main CI (test, browser).
+Branch head: merge 9a52e009, fix b469194d, plan 0cfb6048, then this plan commit. Branch not pushed (origin is at 873eb629). Last passing test commands on 0cfb6048 (Node 26.14.0): `npm test` 199/199, `node test/removal-guard.test.mjs` three times, `node test/perf.test.mjs`. Main merge on hold: the P1 (Node 22) has no fix yet, and the fix needs Furkan's choice. Options: (a) choose the V8 flags per Node version (V8 default on Node 22, the two flags on later versions) and add Node 22 to the CI matrix; (b) merge as it is and document the Node 22 risk; (c) more study of the deopt and recompile cycles on Node 22. Open steps after the choice: the fix with its test, `npm test`, `node test/removal-guard.test.mjs` on Node 22 and 26, plan commit, merge into main in the main folder (`--no-ff`), `npm test` on main, main push, main CI (test, browser). Separate: the untracked `.sakana/` folder in the main folder is gone; the cause is not verified.
 
 ---
 
