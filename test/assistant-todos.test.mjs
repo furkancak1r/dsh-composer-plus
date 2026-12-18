@@ -449,10 +449,47 @@ assert.equal((await call('GET', undefined, '?sessionId=s-a')).body.items.length,
   assert.equal(pdosStore.state.tasks[synced.id].status, 'RUNNING', 'clearing waiting resumes the task');
   await syncDamonTodoToPdos(pdos, { action: 'remove', chatId: 's-a', item: { id: 'abcd1234', text: 'Eşlenecek iş' }, reason: 'completed' }, null);
   assert.equal(pdosStore.state.tasks[synced.id].status, 'COMPLETED', 'the completed removal completes the PDOS task');
+  const report = pdosStore.state.tasks[synced.id].verificationResult;
+  assert.equal(report.result, 'MANUAL');
+  assert.deepEqual(report.checks.map(check => check.result), ['SKIP']);
+  assert.throws(() => pdosStore.execute({ operationId: 'damon-no-pattern', type: 'pattern.learn',
+    payload: { taskId: synced.id } }), /MANUAL/);
+  const completion = pdosStore.log.readAll().find(e => e.payload.taskId === synced.id && e.payload.to === 'COMPLETED');
+  assert.deepEqual(completion.payload.evidence, { verification: 'MANUAL', acceptedBy: 'Damon todo sync' });
+  for (const kind of ['edited', 'criteria', 'failed', 'live', 'ended']) {
+    const item = { id: kind, text: kind, owner: 'agent' };
+    await syncDamonTodoToPdos(pdos, { action: 'add', item }, console);
+    const taskId = pdosStore.state.operations['damon-todo:' + kind].result.taskId;
+    if (kind === 'edited' || kind === 'criteria') {
+      pdosStore.execute({ operationId: 'change-' + kind, type: 'task.update',
+        payload: { taskId, patch: kind === 'edited' ? { priority: 'P1' } : { acceptance: ['check: lint'] } } });
+    } else if (kind === 'failed') {
+      await syncDamonTodoToPdos(pdos, { action: 'update', item: { ...item, waiting: { reason: 'waiting' } } }, console);
+      pdosStore.execute({ operationId: 'failed-check', type: 'task.verify',
+        payload: { taskId, verification: { result: 'FAIL', checks: [{ name: 'lint', result: 'FAIL', exitCode: 1 }] } } });
+    } else {
+      const id = pdosStore.ids('execution');
+      pdosStore.appendEvent({ type: 'execution.started', actor: 'engine', payload: { execution: {
+        id, taskId, root: home, workerId: 'pdos-executor', attempt: 1, startedAt: Date.now(),
+        lease: { ownerId: 'pdos-executor', generation: 1, expiresAt: Date.now() + 60000 },
+      } } });
+      if (kind === 'ended') pdosStore.appendEvent({ type: 'execution.ended', actor: 'engine', payload: { executionId: id, reason: 'done' } });
+    }
+    const before = structuredClone(pdosStore.state);
+    const warnings = [];
+    await syncDamonTodoToPdos(pdos, { action: 'remove', item, reason: 'completed' }, { warn: msg => warnings.push(msg) });
+    assert.match(warnings.join(' '), /removal skipped/, kind);
+    assert.deepEqual(pdosStore.state, before, kind);
+  }
   const manualId = pdosStore.execute({ operationId: 'manual-sync-1', type: 'task.create', payload: { title: 'PDOS görevi' } }).taskId;
   await syncPdosTaskToDamon(fakeTodos, 's-a', pdosStore.state.tasks[manualId], pdos, null);
   assert.deepEqual(syncTodosStore.of('s-a').map((i) => i.text), ['PDOS görevi'], 'the manual PDOS task is on the Damon list');
   assert.match(pdosStore.state.tasks[manualId].description, /\[damon-todo:/, 'the link marker was written back');
+  const manualWarnings = [];
+  await syncDamonTodoToPdos(pdos, { action: 'remove', item: syncTodosStore.of('s-a')[0], reason: 'completed' },
+    { warn: msg => manualWarnings.push(msg) });
+  assert.match(manualWarnings.join(' '), /removal skipped/);
+  assert.equal(pdosStore.state.tasks[manualId].status, 'BACKLOG');
   pdosStore.execute({ operationId: 'manual-sync-r', type: 'task.transition', payload: { taskId: manualId, to: 'READY' } });
   pdosStore.execute({ operationId: 'manual-sync-run', type: 'task.transition', payload: { taskId: manualId, to: 'RUNNING', evidence: { lease: { generation: 1, expiresAt: Date.now() + 60000 } } } });
   pdosStore.execute({ operationId: 'manual-sync-wait', type: 'task.transition', payload: { taskId: manualId, to: 'WAITING_USER', reason: 'dosya yolu gerekli' } });

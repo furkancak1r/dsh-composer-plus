@@ -33,6 +33,7 @@ import { request as httpsRequest } from 'node:https';
 import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import * as backups from './backup.mjs';
+import { latestExecution } from './src/pdos/engine/reconciler.mjs';
 import { installPdos } from './src/pdos/routes/host-routes.mjs';
 import { switchStore } from './src/pdos/store/switch-store.mjs';
 import { installIntentEngine } from './src/intent-engine.mjs';
@@ -16470,16 +16471,18 @@ function walkPdosTask(store, taskId, target, markerId, mode = target === 'COMPLE
   const next = mode === 'complete' ? completeNext : mode === 'wait' ? waitNext : cancelNext;
   for (let guard = 0; guard < 8; guard += 1) {
     const current = store.state.tasks[taskId];
-    if (!current || current.status === target) return;
-    const to = next[current.status];
-    if (to === undefined) return;
+    if (current?.status === target) return;
+    const to = next[current?.status];
+    if (!to || to === current.status) throw new Error(`Cannot sync PDOS task from ${current?.status} to ${target}`);
     store.execute({
       operationId: `damon-todo-step:${markerId}:${to}:${current.updatedAt}`,
       type: 'task.transition',
       actor: 'engine',
-      payload: { taskId, to, ...(to === 'RUNNING' ? { evidence: { lease: { generation: 1, expiresAt: Date.now() + 60000 } } } : {}) },
+      payload: { taskId, to, ...(to === 'RUNNING' ? { evidence: { lease: { generation: 1, expiresAt: Date.now() + 60000 } } }
+          : to === 'COMPLETED' ? { evidence: { verification: 'MANUAL', acceptedBy: 'Damon todo sync' } } : {}) },
     });
   }
+  if (store.state.tasks[taskId]?.status !== target) throw new Error(`PDOS task did not reach ${target}`);
 }
 
 /** Rebuilds the sync-owned sections of a linked task's description (marker, decision options,
@@ -16503,7 +16506,7 @@ function damonDescription(description, item, marker) {
 }
 
 /** Damon ↔ PDOS sync, Damon → PDOS: an added to-do becomes a PDOS task (once, by operation id);
- *  a completed removal verifies + completes it, any other removal cancels it. Updates keep
+ *  a completed removal records manual completion, any other removal cancels it. Updates keep
  *  owner (assignedAgent), waiting (WAITING_USER) and decision options in step. Best-effort:
  *  a PDOS problem (off, locked, refused) never fails the to-do tool itself. */
 export async function syncDamonTodoToPdos(pdos, event, logger) {
@@ -16549,14 +16552,31 @@ export async function syncDamonTodoToPdos(pdos, event, logger) {
     if (event.action !== 'remove') return;
     const task = findTask();
     if (!task || ['COMPLETED', 'CANCELLED', 'ARCHIVED'].includes(task.status)) return;
-    if (/completed|tamamland|bitti/i.test(event.reason ?? '')) {
+    // A marker also exists on PDOS-originated tasks. Only the original mirror
+    // and its own sync updates may be closed by removing a note.
+    if (task.verificationResult || task.acceptance.length || task.acceptanceRevision || latestExecution(store.state, task.id)) {
+      logger?.warn?.('Damon todo removal skipped: PDOS task has acceptance, verification or execution history');
+      return;
+    }
+    const id = event.item.id;
+    const history = store.log.readAll().filter(e => e.payload?.task?.id === task.id || e.payload?.taskId === task.id);
+    const prefixes = ['owner', 'desc', 'step'].map(kind => `damon-todo-${kind}:${id}:`);
+    if (history[0]?.type !== 'task.created' || history[0].correlationId !== `damon-todo:${id}`
+        || history.some((e, i) => e.actor !== 'engine' || (i && !prefixes.some(prefix => e.correlationId?.startsWith(prefix))))) {
+      logger?.warn?.('Damon todo removal skipped: independent or modified PDOS task');
+      return;
+    }
+    if (/^(completed|tamamlandı|tamamlandi|bitti)$/i.test(event.reason?.trim())) {
       // Verification is only recorded on a running/verifying task: walk there first.
       walkPdosTask(store, task.id, 'VERIFYING', event.item.id, 'complete');
       store.execute({
         operationId: `damon-todo-done:${event.item.id}`,
         type: 'task.verify',
         actor: 'engine',
-        payload: { taskId: task.id, verification: { result: 'PASS', checks: [{ name: 'Damon yapılacak maddesi tamamlandı', result: 'PASS' }] } },
+        payload: { taskId: task.id, verification: {
+          result: 'MANUAL',
+          checks: [{ name: 'Damon todo reported complete', result: 'SKIP' }],
+        } },
       });
       walkPdosTask(store, task.id, 'COMPLETED', event.item.id, 'complete');
     } else {

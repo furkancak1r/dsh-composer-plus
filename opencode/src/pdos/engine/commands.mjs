@@ -91,19 +91,35 @@ function checkParent(state, taskId, parentId) {
   }
 }
 
-function validateVerification(verification) {
+function validateVerification(verification, task) {
   if (!verification || typeof verification !== 'object') throw new CommandError('verification is required');
   if (!VERIFICATION_RESULTS.includes(verification.result)) throw new CommandError(`verification.result must be one of ${VERIFICATION_RESULTS.join(', ')}`);
   if (!Array.isArray(verification.checks) || verification.checks.length === 0) throw new CommandError('verification needs at least one check');
   if (verification.checks.length > 50) throw new CommandError('verification has more than 50 checks');
-  verification.checks.forEach((check, i) => {
+  const names = new Set();
+  for (const [i, check] of verification.checks.entries()) {
     if (!check || typeof check !== 'object') throw new CommandError(`check ${i} must be an object`);
-    if (typeof check.name !== 'string' || !check.name || check.name.length > LIMITS.short) throw new CommandError(`check ${i} needs a short name`);
+    if (typeof check.name !== 'string' || !check.name.trim() || check.name.length > LIMITS.short) throw new CommandError(`check ${i} needs a short name`);
+    const name = check.name.trim().toLowerCase();
+    if (names.has(name)) throw new CommandError(`duplicate check name at ${i}`);
+    names.add(name);
     if (!['PASS', 'FAIL', 'SKIP', 'REFUSED'].includes(check.result)) throw new CommandError(`check ${i} result must be PASS, FAIL, SKIP or REFUSED`);
     if (check.command !== undefined && (typeof check.command !== 'string' || check.command.length > 2000)) throw new CommandError(`check ${i} command is too long`);
     if (check.exitCode !== undefined && !Number.isInteger(check.exitCode)) throw new CommandError(`check ${i} exitCode must be an integer`);
-  });
-  if (verification.result === 'PASS' && verification.checks.some((check) => check.result !== 'PASS')) {
+    if (check.result === 'PASS') {
+      if (check.command !== undefined && !check.command.trim()) throw new CommandError(`check ${i} needs a nonblank command`);
+      if ((check.command !== undefined || check.exitCode !== undefined) && check.exitCode !== 0) {
+        throw new CommandError(`PASS check ${i} needs exitCode 0`);
+      }
+    }
+  }
+  if (verification.result !== 'PASS') return;
+  // Only explicit check names impose coverage. Free-form criteria remain descriptive.
+  for (const criterion of task.acceptance ?? []) {
+    const required = /^check\s*:(.*)$/is.exec(criterion.trim());
+    if (required && !names.has(required[1].trim().toLowerCase())) throw new CommandError(`missing acceptance check: ${required[1].trim()}`);
+  }
+  if (verification.checks.some((check) => check.result !== 'PASS')) {
     throw new CommandError('a PASS verification needs every check to pass');
   }
 }
@@ -217,6 +233,7 @@ export const COMMANDS = {
       if (stored && stored.executionId !== latestExecution(state, task.id)?.id) {
         throw new CommandError('stale verification execution', 'INVALID_TRANSITION');
       }
+      if (stored?.result === 'PASS') validateVerification(stored, task);
       const manual = stored?.result === 'MANUAL' && typeof evidence.acceptedBy === 'string' && evidence.acceptedBy.trim() !== '';
       if (stored?.result !== 'PASS' && !manual) {
         throw new CommandError('COMPLETED needs a stored PASS verification or a manual acceptance with a name', 'INVALID_TRANSITION');
@@ -271,7 +288,7 @@ export const COMMANDS = {
     if (!['RUNNING', 'VERIFYING', 'WAITING_USER'].includes(task.status) && !(task.status === 'PAUSED' && executionId)) {
       throw new CommandError('verification is recorded only on a running, verifying or waiting task', 'INVALID');
     }
-    validateVerification(payload.verification);
+    validateVerification(payload.verification, task);
     if (payload.verification.at !== undefined && !Number.isFinite(payload.verification.at)) {
       throw new CommandError('verification.at must be a timestamp');
     }
@@ -406,7 +423,8 @@ export const COMMANDS = {
     if (task.status !== 'COMPLETED') throw new CommandError('only a COMPLETED task teaches a pattern', 'INVALID_TRANSITION');
     const stored = task.verificationResult;
     if (stored?.result !== 'PASS') throw new CommandError('only a stored PASS verification teaches a pattern (a MANUAL acceptance does not)', 'INVALID');
-    const checks = (stored.checks ?? []).filter((check) => check.result === 'PASS');
+    validateVerification(stored, task);
+    const checks = stored.checks.filter((check) => check.command && check.exitCode === 0);
     const signature = patternSignature(checks);
     if (!signature) throw new CommandError('the verification has no commands to learn a pattern from');
     const projectId = task.projectId ?? null;

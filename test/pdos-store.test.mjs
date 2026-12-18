@@ -131,6 +131,19 @@ try {
   store.execute({ operationId: 'op-v5', type: 'task.verify', payload: { taskId: checked, verification: { result: 'FAIL', checks: [{ name: 'x', result: 'FAIL' }] } } });
   assert.throws(() => store.execute({ operationId: 'op-v6', type: 'task.transition', payload: { taskId: checked, to: 'COMPLETED', evidence: { verification: 'PASS' } } }), /stored PASS/);
   assert.throws(() => store.execute({ operationId: 'op-v5b', type: 'task.verify', payload: { taskId: checked, verification: { result: 'PASS', checks: [{ name: 'x', result: 'FAIL' }] } } }), /every check/, 'a PASS result with a FAIL check is refused');
+  const pass = { name: 'tests', result: 'PASS' };
+  for (const [id, checks, error] of [
+    ['blank', [{ ...pass, name: '  ' }], /name/],
+    ['duplicate', [pass, { ...pass, name: ' Tests ' }], /duplicate/],
+    ['exit', [{ ...pass, exitCode: 1 }], /exitCode/],
+    ['command', [{ ...pass, command: 'npm test' }], /exitCode/],
+    ['failed-command', [{ ...pass, command: 'npm test', exitCode: 2 }], /exitCode/],
+    ['blank-command', [{ ...pass, command: ' ', exitCode: 0 }], /command/],
+  ]) {
+    assert.throws(() => store.execute({ operationId: 'invalid-' + id, type: 'task.verify',
+      payload: { taskId: checked, verification: { result: 'PASS', checks } } }), error);
+  }
+  assert.equal(store.state.tasks[checked].verificationResult.result, 'FAIL');
   store.execute({ operationId: 'op-v7', type: 'task.verify', payload: { taskId: checked, verification: { result: 'PASS', checks: [{ name: 'x', result: 'PASS' }] } } });
   for (const to of ['WAITING_USER', 'RUNNING', 'VERIFYING']) {
     store.execute({ operationId: 'rerun-' + to, type: 'task.transition', payload: { taskId: checked, to, evidence: { lease: { generation: 2, expiresAt: 9999 } } } });
@@ -138,10 +151,12 @@ try {
   assert.throws(() => store.execute({ operationId: 'old-pass', type: 'task.transition', payload: { taskId: checked, to: 'COMPLETED' } }), /stored PASS/);
   assert.equal(store.state.tasks[checked].verificationResult, null);
   store.execute({ operationId: 'fresh-pass', type: 'task.verify', payload: { taskId: checked, verification: { result: 'PASS', checks: [{ name: 'x', result: 'PASS' }] } } });
-  store.execute({ operationId: 'revise', type: 'task.update', payload: { taskId: checked, patch: { acceptance: ['new check'] } } });
+  store.execute({ operationId: 'revise', type: 'task.update', payload: { taskId: checked, patch: { acceptance: ['check: new check', 'check: tests', 'The screen is readable'] } } });
   assert.equal(store.state.tasks[checked].verificationResult, null);
   assert.throws(() => store.execute({ operationId: 'stale-complete', type: 'task.transition', payload: { taskId: checked, to: 'COMPLETED' } }), /stored PASS/);
-  const verifyRevision = (acceptanceRevision) => store.execute({ operationId: 'check-' + acceptanceRevision, type: 'task.verify', payload: { taskId: checked, verification: { acceptanceRevision, at: Number.MAX_SAFE_INTEGER, result: 'PASS', checks: [{ name: 'new check', result: 'PASS' }] } } });
+  assert.throws(() => store.execute({ operationId: 'missing-check', type: 'task.verify',
+    payload: { taskId: checked, verification: { acceptanceRevision: 1, result: 'PASS', checks: [pass] } } }), /missing acceptance check: new check/);
+  const verifyRevision = (acceptanceRevision) => store.execute({ operationId: 'check-' + acceptanceRevision, type: 'task.verify', payload: { taskId: checked, verification: { acceptanceRevision, at: Number.MAX_SAFE_INTEGER, result: 'PASS', checks: [pass, { name: 'new check', result: 'PASS' }] } } });
   assert.throws(() => verifyRevision(0), /stale acceptance/);
   assert.throws(() => verifyRevision(undefined), /stale acceptance/);
   verifyRevision(1);
@@ -163,8 +178,8 @@ try {
     return id;
   };
   const passChecks = [
-    { name: 'tests', result: 'PASS', command: 'npm test' },
-    { name: 'lint', result: 'PASS', command: 'npm run lint' },
+    { name: 'tests', result: 'PASS', exitCode: 0, command: 'npm test' },
+    { name: 'lint', result: 'PASS', exitCode: 0, command: 'npm run lint' },
   ];
   const learnedFrom = completeWith('op-pat1', 'Learn source', 'PASS', passChecks);
   const learned = store.execute({ operationId: 'op-pat-learn-1', type: 'pattern.learn', payload: { taskId: learnedFrom } });
@@ -177,7 +192,7 @@ try {
   assert.equal(Object.keys(store.state.patterns).length, 1, 'no second pattern record');
   const failTask = completeWith('op-patf', 'Fail source', 'FAIL', [{ name: 'tests', result: 'FAIL', command: 'npm test' }]);
   assert.throws(() => store.execute({ operationId: 'op-pat-learn-f', type: 'pattern.learn', payload: { taskId: failTask } }), /COMPLETED|PASS/, 'a FAIL verification teaches nothing');
-  const manualTask = completeWith('op-patm', 'Manual source', 'MANUAL', [{ name: 'looked fine', result: 'PASS', command: 'npm test' }], { acceptedBy: 'Furkan' });
+  const manualTask = completeWith('op-patm', 'Manual source', 'MANUAL', [{ name: 'looked fine', result: 'PASS', exitCode: 0, command: 'npm test' }], { acceptedBy: 'Furkan' });
   assert.throws(() => store.execute({ operationId: 'op-pat-learn-m', type: 'pattern.learn', payload: { taskId: manualTask } }), /PASS/, 'a MANUAL acceptance is not a learn source');
   const openTask = store.execute({ operationId: 'op-pat-open', type: 'task.create', payload: { title: 'Still open' } }).taskId;
   assert.throws(() => store.execute({ operationId: 'op-pat-learn-o', type: 'pattern.learn', payload: { taskId: openTask } }), /COMPLETED/, 'an open task teaches nothing');
@@ -190,7 +205,7 @@ try {
   store.execute({ operationId: 'op-pat-enable', type: 'pattern.enable', payload: { patternId: learned.patternId } });
   assert.equal(store.state.patterns[learned.patternId].status, 'ACTIVE', 'manual enable brings it back');
   assert.deepEqual(store.state.patterns[learned.patternId].stats, { runs: 3, passes: 0, lastRunAt: store.state.patterns[learned.patternId].stats.lastRunAt }, 'enable keeps the stats');
-  const quarterSource = completeWith('op-patq', 'Quarter source', 'PASS', [{ name: 'make', result: 'PASS', command: 'make check' }]);
+  const quarterSource = completeWith('op-patq', 'Quarter source', 'PASS', [{ name: 'make', result: 'PASS', exitCode: 0, command: 'make check' }]);
   const quarter = store.execute({ operationId: 'op-pat-learn-q', type: 'pattern.learn', payload: { taskId: quarterSource } });
   for (const [i, passed] of [true, false, false, false].entries()) {
     store.execute({ operationId: `op-pat-qrun-${i}`, type: 'pattern.recordRun', payload: { patternId: quarter.patternId, taskId: quarterSource, passed } });

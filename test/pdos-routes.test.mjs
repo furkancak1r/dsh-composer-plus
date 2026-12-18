@@ -198,7 +198,7 @@ try {
   await call(patCtx.routes, PDOS_TASKS_PATH, { body: { operationId: 'pat-r', type: 'task.transition', payload: { taskId: patTask, to: 'READY' } } });
   await call(patCtx.routes, PDOS_TASKS_PATH, { body: { operationId: 'pat-run', type: 'task.transition', payload: { taskId: patTask, to: 'RUNNING', evidence: { lease: { generation: 1, expiresAt: Date.now() + 60000 } } } } });
   await call(patCtx.routes, PDOS_TASKS_PATH, { body: { operationId: 'pat-v', type: 'task.transition', payload: { taskId: patTask, to: 'VERIFYING' } } });
-  await call(patCtx.routes, PDOS_TASKS_PATH, { body: { operationId: 'pat-verify', type: 'task.verify', payload: { taskId: patTask, verification: { result: 'PASS', checks: [{ name: 'tests', result: 'PASS', command: 'npm test' }] } } } });
+  await call(patCtx.routes, PDOS_TASKS_PATH, { body: { operationId: 'pat-verify', type: 'task.verify', payload: { taskId: patTask, verification: { result: 'PASS', checks: [{ name: 'tests', result: 'PASS', exitCode: 0, command: 'npm test' }] } } } });
   await call(patCtx.routes, PDOS_TASKS_PATH, { body: { operationId: 'pat-done', type: 'task.transition', payload: { taskId: patTask, to: 'COMPLETED' } } });
   const learnedViaRoute = await call(patCtx.routes, PDOS_ENGINE_PATH, { body: { action: 'patternLearn', operationId: 'pat-learn', taskId: patTask } });
   assert.equal(learnedViaRoute.status, 200, 'patternLearn answers while on');
