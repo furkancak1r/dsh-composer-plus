@@ -185,7 +185,10 @@ try {
   } };
   const sessionController = {
     create: async (input) => { made.sessions.push(input); return { sessionId: `new-${made.sessions.length}` }; },
-    selectModel: async (input) => { made.models.push(input); if (input.model === 'gone') throw new Error('unknown model'); },
+    // dsh's selectModel also saves dsh's default model: New branch must never call it. The new chat's own model goes through
+    // the agent (dsh 0.2.2+ `agent.model.select`).
+    selectModel: async () => { throw new Error('selectModel changes dsh\'s default model'); },
+    resolveAgent: async (sessionId) => ({ agent: { id: sessionId, model: { select: (s) => { made.models.push({ sessionId, ...s }); } } } }),
     // Like dsh (0.2.0-rc.2 and 0.2.1-rc.2): `prompt(request, signal)` calls `signal.throwIfAborted()` first.
     prompt: async (input, signal) => { signal.throwIfAborted(); made.prompts.push(input); },
   };
@@ -202,7 +205,9 @@ try {
     opened++;
     return { header: { cwd: chat.cwd, ...(chat.origin ? { origin: chat.origin } : {}) }, events: [], ...(opts?.projectionMode === 'none' ? {} : { projections: { values: chat.values ?? {} } }), [Symbol.dispose]() { disposed++; } };
   } };
-  const deps = (llm) => ({ subprocess, sessionController, sessionQuery, registry, llm, route: llm === undefined ? undefined : route });
+  // dsh's model list: every model but 'gone' (dsh 0.2.2+ `isModelInCatalog`; `resolveCallConfig` checks the effort).
+  const dshModels = { isModelInCatalog: async (p, m) => m !== 'gone', resolveCallConfig: async (c) => c };
+  const deps = (llm) => ({ subprocess, sessionController, sessionQuery, registry, llm: { ...dshModels, ...llm }, route: llm === undefined ? undefined : route });
   const head = (cwd) => git(cwd, 'rev-parse', 'HEAD').trim();
   const branchOf = (cwd) => git(cwd, 'rev-parse', '--abbrev-ref', 'HEAD').trim();
 
@@ -245,6 +250,22 @@ try {
   chats.main.values.modelSelection.next = { provider: 'demo', model: 'gone' };
   const r6 = await startOnBranch(deps(llmSaying('feat/taken-dir')), 'main', 'x');
   assert.equal(r6.branch, 'feat/taken-dir-2'); assert.equal(made.prompts.at(-1).sessionId, r6.sessionId);
+  assert.equal(made.models.some((m) => m.sessionId === r6.sessionId), false, 'a model that dsh does not list: dsh\'s default');
+  // An effort that dsh refuses for the model: dsh's default too, and the chat still starts. dsh 0.2.0 and 0.2.1 (no
+  // agent.model): the session step of their selectModel, with dsh's resolved selection. (In their own repository, so the
+  // worktree counts of S stay.)
+  {
+    const M = repo(join(base, 'model-pick'), { 'a.txt': 'a\n' });
+    chats.effort = { cwd: M, values: { modelSelection: { next: { provider: 'demo', model: 'big', reasoningEffort: 'max' } } } };
+    const refuseMax = { resolveCallConfig: async (c) => { if (c.reasoningEffort === 'max') throw new Error('does not support reasoning effort "max"'); return c; } };
+    const rb = await startOnBranch({ ...deps(), llm: { ...dshModels, ...refuseMax } }, 'effort', 'y');
+    assert.equal(made.models.some((m) => m.sessionId === rb.sessionId), false, 'a refused effort: dsh\'s default');
+    assert.equal(made.prompts.at(-1).sessionId, rb.sessionId);
+    chats.legacy = { cwd: M, values: { modelSelection: { next: { provider: 'demo', model: 'big' } } } };
+    const old = { ...sessionController, resolveAgent: async (sessionId) => ({ agent: { id: sessionId } }), agents: { selectForNextRequest: (agent, s) => { made.models.push({ sessionId: agent.id, ...s, legacy: true }); } } };
+    const rc = await startOnBranch({ ...deps(), sessionController: old, llm: { ...dshModels, resolveCallConfig: async (c) => ({ ...c, maxTokens: 9, reasoningEffort: 'low' }) } }, 'legacy', 'z');
+    assert.deepEqual(made.models.at(-1), { sessionId: rc.sessionId, provider: 'demo', model: 'big', reasoningEffort: 'low', legacy: true });
+  }
   await assert.rejects(uniqueBranch(subprocess, S, S, 'feat/bad..name'), /not a valid branch name/);
 
   // Attachments: an image goes as it is; a file of the source chat (its upload receipt) is stored again for the new chat,

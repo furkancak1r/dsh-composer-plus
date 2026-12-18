@@ -3884,6 +3884,33 @@ async function chosenModel(ctx, get, model) {
   if (!catalog.groups.some((g) => g.id === model.provider && g.models.some((m) => m.id === model.model))) return { refused: json({ error: 'dsh does not list this model' }, 409) };
   return { chosen: { provider: model.provider, model: model.model } };
 }
+/** `{provider, model, reasoningEffort?}` of a dsh model selection, or undefined when it names no model. */
+const selectionOf = (s) => (isText(s?.provider) && isText(s?.model)
+  ? { provider: s.provider, model: s.model, ...(isText(s.reasoningEffort, 64) ? { reasoningEffort: s.reasoningEffort } : {}) } : undefined);
+/** The checks of dsh's own selectModel, which `selectChatModel` does not do: throws a refusal unless dsh lists the model
+ * of `selection` and accepts its effort. Answers dsh's resolved selection (dsh 0.2.0 and 0.2.1 record that one). */
+async function usableModel(llm, selection, signal) {
+  const name = `${selection.provider}/${selection.model}`;
+  const listed = typeof llm?.isModelInCatalog === 'function' ? await llm.isModelInCatalog(selection.provider, selection.model)
+    : llm?.listProviders?.().some((p) => p.id === selection.provider) === true && (await llm.listModels(selection.provider)).some((m) => m.id === selection.model);
+  if (!listed) throw refused(`dsh does not list the model ${name}`);
+  let resolved;
+  // An effort that the model does not have is refused here.
+  try { resolved = await llm.resolveCallConfig?.(selection, signal); } catch (error) { throw refused(`dsh refuses the model ${name}: ${error?.message ?? error}`); }
+  return selectionOf(resolved) ?? selection;
+}
+/** Give one chat a model (and effort) for its next turns, without a change of dsh's default model. dsh's `selectModel`
+ * also saves the selection as the default model of every new chat (dsh-api-session-controller commands.ts, 0.2.0 to
+ * 0.3.0), so it is not used. dsh 0.2.2 and later: the agent's `model.select` (`selection`, as their selectModel);
+ * 0.2.0 and 0.2.1: `agents.selectForNextRequest` (`resolved`, as their selectModel). Neither checks the model: call
+ * `usableModel` first. */
+async function selectChatModel(sessionController, sessionId, selection, resolved = selection) {
+  const found = await sessionController.resolveAgent?.(sessionId);
+  if (found === undefined || 'error' in found) throw new Error('the new chat was not found');
+  if (typeof found.agent.model?.select === 'function') found.agent.model.select(selection);
+  else if (typeof sessionController.agents?.selectForNextRequest === 'function') sessionController.agents.selectForNextRequest(found.agent, resolved);
+  else throw refused('this dsh cannot give one chat its own model');
+}
 
 /** The chat for a completion: the user's messages and the agent's replies, newest kept; '' for a new chat. */
 export function completeContext(events) {
@@ -5181,7 +5208,7 @@ export function sideParentsStore(file) {
   };
 }
 /** Start a side chat of `sessionId` with `text`. All or none: when its first message cannot be sent, the copy is archived. */
-export async function startSideChat({ sessionController, sessionQuery, presets, goals, registry, parents }, sessionId, text, signal) {
+export async function startSideChat({ sessionController, sessionQuery, presets, goals, registry, parents, llm }, sessionId, text, signal) {
   if (presets?.names?.includes?.('read-only') !== true) throw refused('this dsh has no read-only permission mode, so a side chat cannot start');
   const observation = await sessionQuery.observeSession(sessionId, { signal, projectionMode: 'none' });
   let header, cut;
@@ -5189,7 +5216,8 @@ export async function startSideChat({ sessionController, sessionQuery, presets, 
   if (header?.origin === 'subagent' || (header?.delegationDepth ?? 0) > 0) throw refused('not for a subagent chat');
   if (cut === undefined) throw refused('this chat has nothing to copy yet');
   const parent = await sessionController.resolveAgent(sessionId);
-  const model = 'error' in parent ? undefined : sessionController.agents?.selectionFor?.(parent.agent)?.current;
+  // The chat's model and effort: dsh 0.2.2 and later `agent.model.current()`, 0.2.0 and 0.2.1 `agents.selectionFor`.
+  const model = 'error' in parent ? undefined : selectionOf(parent.agent.model?.current?.() ?? sessionController.agents?.selectionFor?.(parent.agent)?.current);
   const { sessionId: created } = await sessionController.fork({ sessionId, atSeq: cut });
   // dsh 0.2.2 and later keep no parent in the fork: remember it for Bring back (memory first, so a failed write is no error).
   await parents?.add(created, sessionId).catch(() => {});
@@ -5199,8 +5227,9 @@ export async function startSideChat({ sessionController, sessionQuery, presets, 
     presets.set(found.agent.session, 'read-only');
     // The copy has the chat's title: name it after the question (a user title, so dsh does not rename it later).
     await Promise.resolve(sessionController.rename?.({ sessionId: created, title: sideTitle(text) })).catch(() => {});
-    // dsh's fork takes the default model: the side chat keeps the chat's own. A copied goal would ask it to go on working.
-    if (model !== undefined) await sessionController.selectModel?.({ sessionId: created, provider: model.provider, model: model.model }).catch(() => {});
+    // dsh's fork takes the default model: the side chat keeps the chat's own (only its own: dsh's default stays). A model
+    // that dsh does not take any more leaves dsh's default. A copied goal would ask it to go on working.
+    if (model !== undefined) await usableModel(llm, model, signal).then((resolved) => selectChatModel(sessionController, created, model, resolved)).catch(() => {});
     try { const goal = goals?.get?.(found.agent); if (goal !== undefined) goals.clear(found.agent, { id: goal.id, revision: goal.revision }); } catch { /* no goal service */ }
     await sessionController.prompt({ requestId: randomUUID(), sessionId: created, mode: 'queue', content: [{ type: 'text', text: `${SIDE_LEAD}${text}` }] }, signal);
   } catch (error) {
@@ -5240,7 +5269,7 @@ export function installSideChat(ctx, home) {
       if (starting.has(id)) return json({ error: 'a side chat of this chat is still starting' }, 409);
       starting.add(id);
       try {
-        return json(await startSideChat({ sessionController: ctx.sessionController, sessionQuery: ctx.sessionQuery, presets: get('permissionPresets'), goals: get('goals'), registry: get('workspaceRegistry'), parents }, id, text, request.signal));
+        return json(await startSideChat({ sessionController: ctx.sessionController, sessionQuery: ctx.sessionQuery, presets: get('permissionPresets'), goals: get('goals'), registry: get('workspaceRegistry'), parents, llm: get('llm') }, id, text, request.signal));
       } catch (error) { return json({ error: String(error?.message ?? error) }, status(error)); } finally { starting.delete(id); }
     },
   });
@@ -7848,9 +7877,12 @@ const worktreeMoves = new Set(); // gone branch folders whose workspace is being
  * when `plan` asks for it (the user sent `/plan <message>`) or the source chat is in plan mode. One start per repository at
  * a time. A failure after the worktree exists keeps it on disk and names its path.
  * `folder` (the assistant's chat_new): no source chat (`sessionId` is not read); the branch starts from that project
- * folder's HEAD, and the new chat gets dsh's default mode and model. `title` names the new chat before its message;
- * `onCreated({sessionId, branch, path})` gets the new chat before its message goes (it must not throw). */
-export async function startOnBranch({ subprocess, sessionController, sessionQuery, registry, llm, route, agents, fileUploads, store, commands }, sessionId, text, signal, attachments = [], { plan: askedPlan = false, folder, title, onCreated, naming = text } = {}) {
+ * folder's HEAD, and the new chat gets dsh's default mode, and `model` (`{model, resolved}` that `usableModel` checked;
+ * a failed selection fails the start) or else dsh's default model. The source chat's model is selected only for the new
+ * chat (dsh's default model stays); a model that dsh does not take any more leaves dsh's default. `title` names the new
+ * chat before its message; `onCreated({sessionId, branch, path})` gets the new chat before its message goes (it must not
+ * throw). */
+export async function startOnBranch({ subprocess, sessionController, sessionQuery, registry, llm, route, agents, fileUploads, store, commands }, sessionId, text, signal, attachments = [], { plan: askedPlan = false, folder, title, onCreated, naming = text, model: given } = {}) {
   let cwd = folder, origin, preset, model, plan = askedPlan;
   if (folder === undefined) {
     const observation = await sessionQuery.observeSession(sessionId, { signal, projectionMode: 'all' });
@@ -7860,8 +7892,7 @@ export async function startOnBranch({ subprocess, sessionController, sessionQuer
       // dsh's plan view `{active, pending}`: a pending switch flips it (as dsh's plan chip reads it).
       if (values?.plan?.active === true ? values.plan.pending !== true : values?.plan?.pending === true) plan = true;
       preset = isText(values?.agentPreset) ? values.agentPreset : undefined;
-      const chosen = values?.modelSelection?.next ?? values?.modelSelection?.lastUsed;
-      if (isText(chosen?.provider) && isText(chosen?.model)) model = { provider: chosen.provider, model: chosen.model, ...(isText(chosen.reasoningEffort) ? { reasoningEffort: chosen.reasoningEffort } : {}) };
+      model = selectionOf(values?.modelSelection?.next ?? values?.modelSelection?.lastUsed);
     } finally { observation[Symbol.dispose]?.(); }
   }
   if (!isText(cwd, 4096) || !isAbsolute(cwd)) throw refused('this chat has no project folder');
@@ -7906,8 +7937,11 @@ export async function startOnBranch({ subprocess, sessionController, sessionQuer
       const workspace = await registry.create(path, name);
       const { sessionId: created } = await sessionController.create({ workspaceId: workspace.id, ...(preset === undefined ? {} : { agentPreset: preset }) });
       onCreated?.({ sessionId: created, branch: name, path });
-      // ponytail: a model that the new chat cannot take leaves dsh's default; the chat still starts.
-      if (model !== undefined) await sessionController.selectModel({ sessionId: created, ...model }).catch(() => {});
+      // Only this chat's model: dsh's selectModel would also make it dsh's default model. ponytail: a source chat's model
+      // that the new chat cannot take leaves dsh's default; the chat still starts. The assistant's model was checked before
+      // git started, so its failure fails the start.
+      if (given !== undefined) await selectChatModel(sessionController, created, given.model, given.resolved);
+      else if (model !== undefined) await usableModel(llm, model, AbortSignal.timeout(STOP_WAIT_MS)).then((resolved) => selectChatModel(sessionController, created, model, resolved)).catch(() => {});
       // Before the message, so dsh's own title from the message does not replace it. ponytail: a title that dsh refuses
       // leaves dsh's title; the chat still starts.
       if (title !== undefined) await Promise.resolve(sessionController.rename?.({ sessionId: created, title })).catch(() => {});
@@ -13082,6 +13116,22 @@ export function installAssistant(ctx, home, { dir = join(home, 'storages', 'dsh-
   const endedTasks = new Map();
   // Branch per chat (Worktree chats) keeps its switch in worktrees.json, on by default.
   const worktreesOn = () => mobileSwitch(join(dir, 'worktrees.json'), true).read();
+  // The model of the chats that chat_new starts (Settings → Assistant → Model and Reasoning): `{model?, effort?}`. No model:
+  // dsh's default model, as before. An effort belongs to the model it was chosen for.
+  const chatModel = settingsStore(join(dir, 'assistant-model.json'), (v) => {
+    const { model } = savedModel(v);
+    return model === undefined ? {} : { model, ...(isText(v?.effort, 64) ? { effort: v.effort } : {}) };
+  });
+  /** The setting's model for a new chat, checked as dsh's selectModel checks it: `{model, resolved}`, or undefined (no
+   * setting). A model that dsh does not take is refused before any chat or worktree exists: no other model is used. */
+  const newChatModel = async (signal) => {
+    const { model, effort } = await chatModel.read();
+    if (model === undefined) return undefined;
+    const selection = { ...model, ...(effort === undefined ? {} : { reasoningEffort: effort }) };
+    try { return { model: selection, resolved: await usableModel(get('llm'), selection, signal) }; } catch (error) {
+      throw refused(`${error?.message ?? error}. It is the model for new chats in Settings → Composer Plus → Assistant → Model of new chats: ask the user to choose another one there, or "dsh default".`);
+    }
+  };
   const mounted = new Map(); // agent id → disposers of its tool registrations or restriction
   const extra = new Set(); // functions that give more tools for the assistant chat (another feature's, see addTools)
   const chatOf = (agent) => (agent?.session?.header?.origin === 'subagent' ? undefined : agent?.id);
@@ -13352,24 +13402,35 @@ export function installAssistant(ctx, home, { dir = join(home, 'storages', 'dsh-
         if (args?.branch === true) {
           if (!(await worktreesOn())) throw refused('Branch per chat is switched off in Settings → Composer Plus: start the chat without branch, or ask the user to switch it on.');
           if (get('workspaceRegistry')?.create === undefined) throw refused('This dsh cannot add a project for a branch.');
+          const model = await newChatModel(exec?.signal);
           const llm = get('llm');
           const route = llm?.prepareCall === undefined ? undefined : await routeOf(ctx, get).catch(() => undefined);
           // The task is kept before the message goes, so a quick turn end is never missed; a failed start drops it.
           let started; let saving;
           const r = await startOnBranch({ subprocess: ctx.subprocess, sessionController: ctx.sessionController, sessionQuery: ctx.sessionQuery, registry: get('workspaceRegistry'), llm, route },
-            undefined, text, exec?.signal, [], { folder: hits[0].path, title, naming: typed, onCreated: (chat) => { started = chat; saving = tasks.add(chat.sessionId, { ...(title === undefined ? {} : { title }), project: hits[0].title, branch: chat.branch }); } })
-            .catch(async (error) => { if (started !== undefined) await tasks.drop(started.sessionId); throw error; });
+            undefined, text, exec?.signal, [], { folder: hits[0].path, title, naming: typed, model, onCreated: (chat) => { started = chat; saving = tasks.add(chat.sessionId, { ...(title === undefined ? {} : { title }), project: hits[0].title, branch: chat.branch }); } })
+            .catch(async (error) => {
+              if (started === undefined) throw error;
+              // All or none, as without branch: a chat without its model or its message is no task and is archived (the
+              // worktree stays: the error names it).
+              await tasks.drop(started.sessionId);
+              const undone = await Promise.resolve(get('workspaceRegistry')?.archiveSession?.(started.sessionId)).then(() => true, () => false);
+              throw Object.assign(new Error(`${error?.message ?? error}; ${undone ? 'the new chat was archived' : `the new chat ${started.sessionId} stays without a message`}`), Number.isInteger(error?.status) ? { status: error.status } : {});
+            });
           await saving;
           return `Started a new chat (${r.sessionId}) on the new branch ${r.branch} of ${hits[0].title}, in ${r.path}. The sidebar lists it as the project "${r.branch}" (inside ${hits[0].title} in the Workspace Tree view). You get a note when its turn ends or it waits for the user.`;
         }
+        const model = await newChatModel(exec?.signal);
         const { sessionId } = await ctx.sessionController.create({ workspaceId: hits[0].id });
-        if (title !== undefined) await Promise.resolve(ctx.sessionController.rename?.({ sessionId, title })).catch(() => {});
-        // A task too (kept before the message goes), so its result comes back to the assistant.
-        await tasks.add(sessionId, { ...(title === undefined ? {} : { title }), project: hits[0].title });
         try {
+          // Before the message, so its first turn runs on this model.
+          if (model !== undefined) await selectChatModel(ctx.sessionController, sessionId, model.model, model.resolved);
+          if (title !== undefined) await Promise.resolve(ctx.sessionController.rename?.({ sessionId, title })).catch(() => {});
+          // A task too (kept before the message goes), so its result comes back to the assistant.
+          await tasks.add(sessionId, { ...(title === undefined ? {} : { title }), project: hits[0].title });
           await ctx.sessionController.prompt({ requestId: randomUUID(), sessionId, mode: 'queue', content: [{ type: 'text', text }] }, AbortSignal.timeout(STOP_WAIT_MS));
         } catch (error) {
-          // All or none: a chat without its message is no task and is archived.
+          // All or none: a chat without its model or its message is no task and is archived.
           await tasks.drop(sessionId);
           const undone = await Promise.resolve(get('workspaceRegistry')?.archiveSession?.(sessionId)).then(() => true, () => false);
           throw new Error(`${error?.message ?? error}; ${undone ? 'the new chat was archived' : `the new chat ${sessionId} stays without a message`}`);
@@ -13617,18 +13678,38 @@ export function installAssistant(ctx, home, { dir = join(home, 'storages', 'dsh-
   let switching = ready;
   ctx.connection.fetch.register({
     path: ASSISTANT_SWITCH_PATH, methods: ['GET', 'POST'], requestBody: 'buffered',
-    /** GET: `{on}`. POST `{on}`: the switch. */
+    /** GET: `{on, model?, effort?}` (`?catalog=1` adds dsh's model list, `?efforts=1` answers `{efforts}` of the chosen
+     * model). POST `{on}`: the switch. POST `{model}` (`null`: dsh's default; else a model that dsh lists now, and the
+     * effort goes back to the model's default) or `{effort}` (`null` or an effort id): the model of the chats that
+     * chat_new starts. */
     fetch: async (request) => {
       await ready;
-      if (request.method === 'POST') {
+      const view = async () => ({ on, ...(await chatModel.read()) });
+      try {
+        if (request.method === 'GET') {
+          const q = new URL(request.url).searchParams;
+          if (q.get('efforts') === '1') {
+            const { model } = await chatModel.read(); const llm = get('llm');
+            return json({ efforts: model === undefined || llm?.resolveModelInfo === undefined ? [] : await modelEfforts(llm, model, request.signal) });
+          }
+          return json(q.get('catalog') === '1' ? { ...(await view()), catalog: await modelCatalogOf(ctx, get) } : await view());
+        }
         let body;
         try { body = await request.json(); } catch { return json({ error: 'bad request' }, 400); }
-        if (!plainObject(body) || Object.keys(body).join() !== 'on' || typeof body.on !== 'boolean') return json({ error: 'bad request' }, 400);
-        const change = switching.then(async () => { await sw.write(body.on); await apply(body.on); await retitle(); });
-        switching = change.catch(() => {});
-        try { await change; } catch (error) { return json({ error: String(error?.message ?? error) }, 500); }
-      }
-      return json({ on });
+        const keys = plainObject(body) ? Object.keys(body).join() : '';
+        if (keys === 'model') {
+          const { chosen, refused: no } = await chosenModel(ctx, get, body.model);
+          if (no !== undefined) return no;
+          await chatModel.change(() => (chosen === undefined ? {} : { model: chosen }));
+        } else if (keys === 'effort' && (body.effort === null || isText(body.effort, 64))) {
+          await chatModel.change(({ effort: _, ...s }) => (body.effort === null ? s : { ...s, effort: body.effort }));
+        } else if (keys === 'on' && typeof body.on === 'boolean') {
+          const change = switching.then(async () => { await sw.write(body.on); await apply(body.on); await retitle(); });
+          switching = change.catch(() => {});
+          await change;
+        } else return json({ error: 'bad request' }, 400);
+        return json(await view());
+      } catch (error) { return json({ error: String(error?.message ?? error) }, 500); }
     },
   });
   /** Another feature's tools for the assistant chat: `more()` gives them (an empty list while that feature is off). The
