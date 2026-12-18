@@ -13,6 +13,17 @@ export const PROTECT_DEFAULTS = Object.freeze([{ pattern: '.env*', mode: 'all' }
 const BLOCK_DEPTH = 3; // `bash -c`, `eval` and here-document texts are read again, at most this deep
 const SHELL_NAMES = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish', 'su', 'pwsh', 'powershell']);
 const EVAL_NAMES = new Set(['eval', 'iex', 'invoke-expression']);
+// White space as each shell reads it (index.js PS_SPACE). sh: only space and tab are blanks, so \r, \v, \f and NBSP stay in
+// the word. pwsh: space, \t, \v, \f, NBSP, U+0085 and each Unicode separator (Zs, Zl, Zp); \r and \n are newlines.
+const PS_SPACE = /[\u0085\p{Z}]/u;
+// pwsh trims each switch word of its own command line (index.js psTrim): "-Command\r" is -Command.
+const psTrim = (w) => {
+  const white = (c) => (c >= '\t' && c <= '\r') || PS_SPACE.test(c);
+  let a = 0; let b = w.length;
+  while (a < b && white(w[a])) a += 1;
+  while (b > a && white(w[b - 1])) b -= 1;
+  return a === 0 && b === w.length ? w : w.slice(a, b);
+};
 const commandName = (word) => word.slice(Math.max(word.lastIndexOf('/'), word.lastIndexOf('\\')) + 1).toLowerCase().replace(/\.(exe|cmd|bat|com)$/, '');
 export function protectGlob(glob, path) {
   const tokens = [];
@@ -78,8 +89,8 @@ function rereads(words) {
       if (w.startsWith('<<<')) { take(w === '<<<' ? words[k + 1] : word.slice(3), false); k += 1; continue; }
       if (c) { take(word, false); continue; }
     } else if (shell === 'ps') {
-      const key = w.replace(/^(--?|\/)/, '');
-      if (key !== w && key !== '' && 'command'.startsWith(key)) { take(words.slice(k + 1).join(' '), true); break; }
+      const sw = psTrim(w); const key = sw.replace(/^(--?|\/)/, ''); // pwsh trims a switch word (psTrim)
+      if (key !== sw && key !== '' && 'command'.startsWith(key)) { take(words.slice(k + 1).join(' '), true); break; }
       if (key === 'cwa' || key === 'commandwithargs') { take(words[k + 1], true); k += 1; continue; }
     }
     const name = commandName(w);
@@ -92,6 +103,7 @@ export function shellCommands(text, pwsh = false, depth = 0, hereText = false) {
   const commands = [];
   if (typeof text !== 'string' || depth > BLOCK_DEPTH) return commands;
   const esc = pwsh ? '`' : '\\';
+  const blank = (c) => c === ' ' || c === '\t' || (pwsh && (c === '\v' || c === '\f' || (c >= '\u0085' && PS_SPACE.test(c))));
   let words = []; let word = ''; let has = false;
   let quote = hereText ? 'h' : null; // null, "'", '"' or 'h' (the text of a here-document: only substitutions are commands)
   let close = null; let parens = 0; let top = hereText; // `top`: this level is text, not commands
@@ -181,20 +193,26 @@ export function shellCommands(text, pwsh = false, depth = 0, hereText = false) {
       word += c;
       continue;
     }
-    if (c === esc && i + 1 < text.length) { i += 1; if (text[i] !== '\n') { word += text[i]; has = true; } continue; }
+    if (c === esc && i + 1 < text.length) {
+      i += 1;
+      if (pwsh && text[i] === '\r') { if (text[i + 1] === '\n') i += 1; continue; } // a line goes on (pwsh: also \r and \r\n)
+      if (text[i] !== '\n') { word += text[i]; has = true; }
+      continue;
+    }
     if (c === "'" || c === '"') { quote = c; has = true; continue; }
     if (c === '$' && text[i + 1] === '(') { open(')'); i += 1; continue; }
     if (c === '`' && !pwsh) { if (close === '`') shut(); else open('`'); continue; }
-    if (c === ' ' || c === '\t' || c === '\r') { endWord(); continue; }
-    if (c === '\n' || c === ';' || c === '&' || c === '|') {
+    if (blank(c)) { endWord(); continue; }
+    if (c === '\n' || (pwsh && c === '\r') || c === ';' || c === '&' || c === '|') {
       endCommand();
-      if (c === '\n') { if (pending.length > 0) i = hereBodies(i + 1) - 1; lineShell = false; }
+      if (c === '\n' || c === '\r') { if (pending.length > 0) i = hereBodies(i + 1) - 1; lineShell = false; }
       continue;
     }
     if (c === '(') { endCommand(); parens += 1; continue; }
     if (c === ')') { if (parens > 0) { parens -= 1; endCommand(); } else if (close === ')') shut(); else endCommand(); continue; }
-    if (!has && (c === '{' || c === '}') && (i + 1 === text.length || ' \t\r\n;&|)'.includes(text[i + 1]))) { endCommand(); continue; }
-    if (!has && c === '#') { const n = text.indexOf('\n', i); i = (n === -1 ? text.length : n) - 1; continue; }
+    if (!has && (c === '{' || c === '}') && (i + 1 === text.length || '\n;&|)'.includes(text[i + 1]) || blank(text[i + 1]) || (pwsh && text[i + 1] === '\r'))) { endCommand(); continue; }
+    // A comment to the end of its line (pwsh: \r ends a line too). One loop: many comments stay linear.
+    if (!has && c === '#') { let n = i; while (n < text.length && text[n] !== '\n' && !(pwsh && text[n] === '\r')) n += 1; i = n - 1; continue; }
     if (!pwsh && c === '<' && text[i + 1] === '<') {
       if (text[i + 2] === '<') { word += '<<<'; has = true; i += 2; continue; } // a here-string: its word is text
       endWord(); i = hereStart(i + 2) - 1; continue;
@@ -215,16 +233,20 @@ export function shellCommands(text, pwsh = false, depth = 0, hereText = false) {
  * words between them allowed. A block rule wins over an ask rule; else the first rule in the list. */
 export function blockedHit(rules, command, pwsh = false) {
   if (!Array.isArray(rules) || rules.length === 0 || typeof command !== 'string') return undefined;
-  const commands = shellCommands(command, pwsh).map((words) => ({ words, lower: words.map((w) => w.toLowerCase()), names: words.map(commandName) }));
+  // A word with white space at its ends counts as that word and as the word without it: bash gives the last word of a
+  // CRLF line a \r ("publish\r"), and a program can trim it. A rule only matches more often.
+  const both = (list) => list.map((w) => { const t = w.trim(); return t === w ? [w] : [w, t]; });
+  const commands = shellCommands(command, pwsh).map((words) => ({ words, lower: both(words.map((w) => w.toLowerCase())), names: both(words).map((f) => f.map(commandName)) }));
+  const fits = (p, forms) => forms.some((w) => wildMatch(p, w));
   let ask;
   for (const r of rules) {
     const want = r.rule.toLowerCase().split(' ');
     const first = commandName(want[0]);
     for (const { words, lower, names } of commands) {
-      const start = names.findIndex((n) => wildMatch(first, n));
+      const start = names.findIndex((n) => fits(first, n));
       if (start === -1) continue;
       let x = 1;
-      for (let k = start + 1; k < lower.length && x < want.length; k++) if (wildMatch(want[x], lower[k])) x += 1;
+      for (let k = start + 1; k < lower.length && x < want.length; k++) if (fits(want[x], lower[k])) x += 1;
       if (x < want.length) continue;
       const hit = { rule: r.rule, mode: r.mode, command: words.join(' ') };
       if (r.mode === 'block') return hit;

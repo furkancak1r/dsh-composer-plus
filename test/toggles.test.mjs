@@ -31,11 +31,17 @@ setFeature('activeProjectsFirst',false);setFeature('notifications',false);
 assert.ok(!app.scopes.has('workspaces,uiSession,sessions')&&!app.scopes.has('uiSession,uiWorkspace,sessions')&&app.scopes.has('sidebarRight,sidebarRightTabs'),'service features stop');
 assert.deepEqual(hooks.composerPlusToggles.getSnapshot(),{copyDeeplink:false,activeProjectsFirst:false,notifications:false,pdos:false,virtualMemory:false});
 setFeature('copyDeeplink',true);assert.ok(app.ids().includes('copy-deeplink')&&app.ids().includes('session-context-menu'),'switching back on reinstalls');
-// The new features remove exactly their own slots (and come back).
-for (const [id, slots] of [['assistant',['assistant-welcome','composer-plus-assistant','composer-plus-assistant']],['taskBoard',['composer-plus-board','composer-plus-board']],['assistantApart',['assistant-apart']],['assistantChatView',['assistant-chat-view']],['assistantReplyCards',['assistant-replies','assistant-reply-seat']],['handoffChat',['handoff-chat','handoff-dialog']],['issueReport',['issue-report','issue-report-dialog']],['queueEdit',['queue-edit']],['copyMessageLink',['message-links']],['findInChat',['find-in-chat']],['goalCheck',['goal-check']],['memoryPerChat',['memory-chat','memory-chat-chip']],['memorySuggest',['memory-suggest','memory-suggest-dialog']],['quoteReply',['quote','quote-reply']]]) {
-  const before=app.ids(); setFeature(id,false); assert.deepEqual(app.ids(),before.filter((x)=>!slots.includes(x)),`${id} removes only its slots`);
-  setFeature(id,true); assert.deepEqual(app.ids(),before,`${id} comes back`);
-}
+// The new features remove exactly their own slots (and come back). A Host that takes each switch change: a Host switch
+// saves one change at a time (rule 7: the Assistant switch ignores a click while a save runs), so the next click waits.
+{ const realFetch=globalThis.fetch;
+  globalThis.fetch=async(url,init)=>({ok:true,status:200,json:async()=>(init?.method==='POST'?JSON.parse(init.body):{})});
+  for (const [id, slots] of [['assistant',['assistant-welcome','composer-plus-assistant','composer-plus-assistant']],['taskBoard',['composer-plus-board','composer-plus-board']],['assistantApart',['assistant-apart']],['assistantChatView',['assistant-chat-view']],['assistantReplyCards',['assistant-replies','assistant-reply-seat']],['handoffChat',['handoff-chat','handoff-dialog']],['issueReport',['issue-report','issue-report-dialog']],['queueEdit',['queue-edit']],['copyMessageLink',['message-links']],['findInChat',['find-in-chat']],['goalCheck',['goal-check']],['memoryPerChat',['memory-chat','memory-chat-chip']],['memorySuggest',['memory-suggest','memory-suggest-dialog']],['quoteReply',['quote','quote-reply']]]) {
+    const before=app.ids(); const off=setFeature(id,false); assert.deepEqual(app.ids(),before.filter((x)=>!slots.includes(x)),`${id} removes only its slots`);
+    await off; assert.deepEqual(app.ids(),before.filter((x)=>!slots.includes(x)),`${id} stays off after the Host answer`);
+    const on=setFeature(id,true); assert.deepEqual(app.ids(),before,`${id} comes back`);
+    await on; assert.deepEqual(app.ids(),before,`${id} stays on after the Host answer`);
+  }
+  globalThis.fetch=realFetch; }
 { const stored=JSON.parse(mem.get('dsh-composer-plus.features'));assert.equal(stored.activeProjectsFirst,false);assert.equal(stored.notifications,false);
   assert.equal(stored.copyDeeplink,true,'an on choice is stored too (a NATIVE_FEATURES default can change)');assert.ok(Object.values(stored).every(v=>typeof v==='boolean'),'only explicit choices'); }
 app.unload();assert.deepEqual(app.ids(),['composer-plus'],'unload removes every feature slot (dsh disposes the settings section with the plugin)');assert.equal(app.scopes.size,0);

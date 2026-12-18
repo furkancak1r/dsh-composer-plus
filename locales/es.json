@@ -2585,6 +2585,8 @@
     "assistant.retry": "Reintentar",
     "assistant.restart": "Reinicia dsh para usar el Asistente.",
     "assistant.down": "No se pudo guardar este ajuste: {error}",
+    "assistant.model": "Modelo de los chats nuevos",
+    "assistant.modelGone": "dsh ya no lista {model}: el asistente no puede iniciar un chat hasta que elijas otro modelo.",
     "assistant.welcome.title": "Tu asistente personal",
     "assistant.welcome.intro": "Un chat permanente para tareas pequeñas. Escríbele como le escribirías a una persona, por ejemplo:",
     "assistant.welcome.remind": "«Recuérdame beber agua en 2 minutos». Crea recordatorios y automatizaciones con las tareas programadas de dsh.",

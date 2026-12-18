@@ -126,6 +126,517 @@ Not deleted: ~/Library/Caches/docs-center-composer-plus-readme-mutant (the test 
       - Open steps: (1) test/feature-docs.test.mjs, scripts/build-docs.mjs --check, test/readme.test.mjs, test/readme-labels.test.mjs, test/readme-contents.test.mjs, test/toggles.test.mjs and test/locale.test.mjs, each on its own; (2) `npm test`; (3) test/browser-readme-anchors.mjs (GITHUB_TOKEN from `gh auth token`, not printed) and test/browser-settings-shots.mjs on 0.3.0-rc.2, headless; (4) browser-readme-anchors: no change expected. Its list check (`linksRow`) reads the rendered href and tests endsWith `docs/features/<lang>.md#feature-…`; the absolute URL still ends with that text, so the check should pass unchanged (not verified until the run); (5) checkpoint commit done as WIP, untested (see git log); the commit after the tests comes later; (6) branch push, no force; (7) `gh run watch` (jobs test, browser); (8) REF=docs/center-composer-plus-readme browser run and github.com screenshots (en and tr, README and feature page) into ~/Library/Caches/docs-center-composer-plus-readme-shots/branch/; (9) main: status `?? .sakana/` only, no MERGE_HEAD, `git merge --no-ff docs/center-composer-plus-readme`, `npm test`, push main; (10) main CI per job.
       - Review: no second review round (Furkan's rule). Do not run review-guard before the merge.
       - Not verified: GitHub's render of the new anchors and Limits links; the absolute links on DSH's plugin page; the Hindi and Russian README sizes after the final text (the build checks the limit, not run after the last text change); a Tether difference (grep finds no README or #feature- link in tether/, and tether/FEATURES.md is unchanged).
+
+---
+
+# Composer Plus model selection (branch fix/composer-plus-model-selection, base main 25669309, 2026-12-18)
+
+Approval: Furkan, Assistant chat, 2026-12-18, token `1218-toplu-1`, exact text: "Onaylıyorum (canlı değil): Composer Plus'ta model seçimi düzeltmesi yeni dalda yapılsın (Damon'ın açtığı sohbetler Composer Plus ayarındaki modelle açılsın, yan sohbet ve yeni dal yalnız kendi modelini seçsin), testler, tek review, dal push, CI, main ve main CI; pathfinder dal ve geçici klasörü silinsin: /Users/furkancakir/Library/Caches/pathfinder-1218; 12:00'de bu sohbete tek seferlik hatırlatma görevi eklensin". This branch does only the model-selection part. Other agents do the pathfinder removal and the reminder. Out of scope: live copy, release, DSH restart, docs/features.json, README texts, tether/ code.
+
+## Objective
+
+1. Chats that the Assistant (Damon) opens with `chat_new` (branch true and false) start with the model of a new Composer Plus setting (Settings → Composer Plus → Assistant → Model, Reasoning). An empty setting keeps today's behavior (dsh's default).
+2. Side chat and New branch select a model only for their own new chat. They never call `sessionController.selectModel`, because dsh's `selectModel` also saves the global default (`void this.ctx.agentDefaultModel.saveSelection(selected)`, dsh-api-session-controller commands.ts, 0.2.1-rc.2 to 0.3.0-rc.2).
+
+## Acceptance
+
+1. `chat_new` with a setting model: the new chat's agent gets the model (with the effort) after create and before rename and prompt, for branch true and false. The global default does not change.
+2. `chat_new` with a setting model that dsh does not list (or an effort that `llm.resolveCallConfig` refuses): a clear error before create. No chat and no worktree.
+3. `chat_new` with no setting: no model selection (today's behavior).
+4. Side chat: the child gets the parent's current model and effort on dsh 0.2.x and 0.2.2+ without a default save.
+5. New branch: the child gets the source chat's model and effort without a default save. A failure keeps dsh's default and does not stop the start.
+6. Settings: the Assistant row shows Model and Reasoning menus. The texts exist in en, zh and the 11 locales.
+
+## Allowed paths
+
+index.js, client.js, locales/*.json and the files that `npm run build:locales` writes, tether/FEATURES.md (gap row only), package.json (`test:all` only), test/assistant-branch-chat.test.mjs, test/worktree-chats.test.mjs, test/side-chat.test.mjs, test/assistant-model-client.test.mjs (new), test/toggles.test.mjs, test/browser-inventory.test.mjs, test/browser-model-selection.mjs (new), IMPLEMENTATION_PLAN.md.
+
+## Decisions
+
+- Setting file `assistant-model.json` in the Assistant storage dir: `{model?: {provider, model}, effort?}`. It goes through the existing route `/api/composer-plus.assistant-switch` (GET adds `model`, `effort`; `?catalog=1`, `?efforts=1`; POST `{model}` or `{effort}`). No new route, so docs/features.json stays as it is.
+- One Host helper selects a session-local model: `agent.model.select` (dsh 0.2.2+), else `sessionController.agents.selectForNextRequest` (0.2.x). Our code validates first (catalog, and the effort through `llm.resolveCallConfig`), because `agent.model.select` does no validation.
+
+## Checks
+
+- `node test/assistant-branch-chat.test.mjs`, `node test/worktree-chats.test.mjs`, `node test/side-chat.test.mjs`, then `npm test` with TMPDIR in ~/Library/Caches/model-secimi-1218.
+- Real isolated dsh (rule 5): `PLAYWRIGHT=… node test/browser-model-selection.mjs <dsh bin>` on 0.2.0-rc.2 and 0.2.1-rc.2 (MANUAL in `test/browser-inventory.test.mjs`).
+
+## Review (one round, done; a second round is forbidden)
+
+- Reviewer: damon-reviewer subagent (review-guard), on `git diff 25669309` at 7a01eb59 plus the uncommitted test fix. One HTTP 504, continued in the same round. Result: P0 0, P1 0, P2 0, P3 3, P4 3. It verified that no code path calls `sessionController.selectModel`.
+- P3-1 fixed: `chat_new` with branch true archives the new chat when `startOnBranch` fails after create (error says so). Test: `test/assistant-branch-chat.test.mjs` (failing `resolveAgent`).
+- P3-2 fixed: one shared client hook `useModelEfforts` for AdvisorSettings and AssistantEffort.
+- P3-3 fixed: real isolated dsh check `test/browser-model-selection.mjs` (chat_new plain and branch, Side chat, New branch run on the setting model; dsh's default stays demo; the Damon chat stays on demo).
+- P4-1 fixed: the refusal text names "Settings → Composer Plus → Assistant → Model of new chats".
+- P4-2 fixed: the legacy Side chat test asserts the resolved selection with an effort.
+- P4-3 not changed (out of scope): docs/features.json and docs/ROUTES.md still describe assistant-switch as GET/POST `{on}` only; the README Assistant row and the "assistant" screenshot do not show the new menus. Open question.
+
+## Not verified
+
+- The DSH UI model picker (app.asar) still saves the default. That is out of scope.
+- docs/features.json and docs/ROUTES.md say the assistant-switch POST refuses other bodies. That text is stale now. Open question for the report.
+- Other browser tests (`test/browser-*.mjs`) did not run locally for this change; CI runs its browser job.
+- dsh 0.2.2+ path (`agent.model.select`) ran only in unit tests, not in a real dsh (0.2.2+ not in the rule 5 version pair).
+- Tether: no phone setting for the model; gap row in tether/FEATURES.md.
+- Two kept homes of failed test runs (`~/Library/Caches/model-secimi-1218/tmp/dsh-model-selection-fCdYNl`, `…-tiLTvm`) were not deleted: the removal guard refused `rm -rf`. They go with the whole cache folder at the end, if the guard allows it.
+
+## Last checkpoint
+
+- 2026-12-18: plan written, no code change yet.
+- 2026-12-18 (checkpoint 2, about 180 tool calls): code and tests done, not reviewed. Host: `usableModel`, `selectChatModel`, setting `assistant-model.json` through the assistant-switch route, `chat_new` (branch true and false), `startSideChat`, `startOnBranch` (option `model`). Client: Model and Reasoning rows in the Assistant row, busy guard (rule 7). Texts in en, zh and 11 locales. Tether gap row.
+- Last passing commands (TMPDIR=~/Library/Caches/model-secimi-1218/tmp): `node test/assistant-branch-chat.test.mjs`, `node test/worktree-chats.test.mjs`, `node test/side-chat.test.mjs`, `node test/assistant-model-client.test.mjs`. `npm test` did not run yet.
+- 2026-12-18 13:10 (checkpoint 3): review round done and all findings fixed (see Review). `test/toggles.test.mjs` adapted to the busy guard (fake fetch echoes the POST body, each `setFeature` awaited).
+- Last passing commands (TMPDIR=~/Library/Caches/model-secimi-1218/tmp): `node test/browser-model-selection.mjs` PASS on dsh 0.2.1-rc.2 and PASS on 0.2.0-rc.2; `npm test` 198/198 in 69 s.
+- Open steps: (1) Commit. (2) Push branch, `gh run watch` (test, browser). (3) Fetch; when origin/main moved, merge it, push, CI. (4) Merge into main in the main repo folder, `npm test`, push main, read main CI per job. (5) Delete ~/Library/Caches/model-secimi-1218, Turkish final report.
+
+# Shell reader: carriage return and pwsh whitespace (branch fix/shell-reader-carriage-return, base main e14fe76a, 2026-12-17)
+
+Approval: Furkan, Assistant chat, 2026-12-17, token `2026-12-17-cr-acik-1`, exact text: "Onaylıyorum (canlı değil): Composer Plus ortak kabuk okuyucusundaki satır başı karakteri açığı yeni dalda düzeltilsin, testler ve tek review, yalnız yerel commit". Scope: the fix in this branch, tests, one review round, local commits only. Out of scope: push, main merge, live copy, release, DSH restart, git fetch, `docs/features.json`, README texts, Tether, `feat/approval-guard-rules` (read-only reference b28a9ca6).
+
+## Objective
+
+The shared shell reader `shellCommands` (index.js) and its port in `opencode/src/guards.mjs` must read a command text as the shell reads it. Today they read `\r` as a blank for sh, bash and pwsh. So `cat x\r# ; npm publish` is read as the command `cat x` and a comment, but bash runs `npm publish` (bash reads `x\r#` as one word, so `#` does not start a comment).
+
+## Callers (verified)
+
+- `blockedHit` → `installBlockedCommands` (Blocked commands).
+- `removalKinds` (branch and worktree removal guard).
+- `scratchScript` → the delegated-turn guard (`DELEGATED_SCRIPT`).
+- `assistantReadObservation` refuses `/[;&<>`$\n\r]/` before it calls the reader: not affected.
+- `opencode/src/guards.mjs` `shellCommands` → `evaluateGuards` → Blocked commands of the OpenCode plugin.
+- Protected files and Tether do not use the reader.
+
+## Decision
+
+- Read the text as each shell reads it (AGENTS.md rule 13). No blanket refusal of these characters: Blocked commands has no "cannot read" path, and a refusal would refuse CRLF text without a reason. The removal guard keeps its own fail-closed path.
+- sh and bash (GNU bash manual, Definitions: blank = space or tab; metacharacters = blank, newline, `| & ; ( ) < >`): `\r`, `\v`, `\f`, NBSP and other characters stay in the word. Remove `\r` from the blank test and from the `{`/`}` group end list.
+- pwsh (PowerShell CharTraits.cs, tokenizer.cs):
+  - `\r` is a newline like `\n`: it ends a command and a `#` line comment.
+  - A backtick before `\r` or `\r\n` is a line continuation.
+  - Whitespace: space, `\t`, `\v`, `\f`, NBSP, U+0085 and the Unicode separators (`\p{Z}`). U+FEFF stays in the word.
+- `env -S` in the removal guard: coreutils `build_argv` splits on space, `\t`, `\n`, `\v`, `\f`, `\r`. Replace `[\v\f\r]` with a space in that value, so `env -S 'git\rbranch\r-D\rx'` stays caught after the reader change and the `\v`/`\f` forms get caught.
+- Same reader changes in `opencode/src/guards.mjs`.
+- The reader stays linear in the text length (the `#` comment skip is one loop to the next line end).
+- CRLF text (found by the new rows): bash gives the last word of each CRLF line a `\r` (`publish\r`, `status\r`).
+  - `blockedHit` (both copies): a word with white space at its ends counts as written and trimmed, so `npm publish\r\n` still matches `npm publish`. A rule only matches more often.
+  - `removalKinds` (after the review, P1): paths and operands stay as written. Only names are read without white space at the end (`nameOf`, `trimEnd`): `unreadName`, the git subcommand, the git option words after it (`rest`) and the worktree verb. Else `git status\r\n` was odd (the subcommand `status\r` cannot be read); git's `help.autocorrect` runs the closest subcommand for such a word. The first commit trimmed every word, and the review showed that this hid removals (see Review).
+  - `scratchScript` (after the review, P2): the extension test ignores white space at the end of the script word (`p.py\r`).
+  - `PWD_TEXT`: not changed (the first commit changed it; the review showed that the change had no effect, so it was put back).
+
+## Checks
+
+- Red before the fix (each file run on the base code): `test/blocked-commands.test.mjs` ("cat x\r# ; npm publish" has only `cat x`), `test/removal-guard.test.mjs` (9 wrong rows: the CR comment rows, pwsh comment and NBSP/U+2028, env -S with `\v`, `\f`, `\n`), `test/assistant-task-guards.test.mjs` (load hook with `git show HEAD:index.js`, no file written: "ls\r# ; node /tmp/p.mjs" allowed), `test/opencode-pdos.test.mjs` (`allow !== deny` for "ls\r# ; rm x").
+- Green after the fix: the four files; `node --check` on both files; `git diff --check`.
+- No new false refusal: CRLF lines of normal commands (`git status\r\n`, `git branch\r\n`, `git worktree list\r\n`, `rm -rf build\r\n`, `cd src\r\nls\r\n`, `npm test\r\n`) give `none`; `ls -la\tsrc\nnpm install\r\n` matches no rule.
+- `npm test`: 197/197 passed (83 s, 4 jobs).
+- Browser (headless, dsh 0.2.1-rc.2, Mergen playwright, TMPDIR in the cache folder): `test/browser-harness-ideas.mjs` PASS (step 4b: Blocked commands denies npm publish), `test/browser-worktree-chats.mjs` PASS (branch removal in a real dsh).
+
+## Review (one round, damon-reviewer subagent, on 791d924c)
+
+- P1 `removalKinds` trimmed every word, so a quoted word became an operator, an option or another path: `rm -rf a ' >' <own>`, `rm -rf ' --help' <own>`, `mv ' -t' <own> /tmp/x`, `find ' -name' x <own> -delete`, `mkdir ' ' && rm -rf ' /../../fix-x'` gave none (the reviewer checked bash 5.3 and BSD rm, mv and find). Fix: no word trim, only names (`nameOf`). Test: 13 rows in `test/removal-guard.test.mjs` (also `>\r` and `2>\r`, which were none on main too, and pwsh), red on 791d924c, green now.
+- P2 `scratchScript`: `cd /tmp; printf 'print(1)' > p.py\r\npython3 p.py\r\n` and `node probe.mjs\r\n` in a cache folder were allowed (the word `p.py\r` has no extension). Fix: `script.trimEnd()` in the extension test. Test: two deny rows in `test/assistant-task-guards.test.mjs` item 7, red on 791d924c (`undefined`), denied now.
+- P3: the `PWD_TEXT` change had no test that only it changes, and some new rows pass on main too (control rows). Fix: the `PWD_TEXT` change and its four rows were removed; the control rows stay as no-regression rows.
+- P4: none.
+- After the fixes: the four test files pass, `node --check index.js`, `git diff --check`, `npm test` 197/197 (71 s).
+
+## Not verified
+
+- bash with `\v`, `\f`, NBSP: from the bash manual, and the reviewer's probe (bash 5.3.20, bash 3.2, zsh, dash: these characters stay in the word). A direct probe of this chat was refused by the removal guard and was not tried again.
+- The browser tests ran on 791d924c, not again after the review fixes (the fixes change only `removalKinds` names and `scratchScript`; `npm test` covers both).
+- GNU rm, mv and find (only BSD ones were probed by the reviewer); GNU env -S (macOS env -S splits on `\v`, `\f`, `\r`, `\n`: checked by the reviewer).
+- zsh blank rules for `zsh -c`: assumed the same as bash.
+- cmd.exe whitespace for `cmd /c` (read as pwsh text).
+- pwsh smart quotes and dashes (U+2018–201E, U+2013–2015): not in this change.
+- No local pwsh.
+
+## Finish phase (main merge, push, CI)
+
+Approval (Furkan, exact text, typed in the Assistant chat on 2026-12-17, onay-jetonu `2026-12-17-cr-1`, not live): "Onaylıyorum (canlı değil): Composer Plus satır başı işi yeni sohbette sürsün, eski sohbet arşivlensin; fix/shell-reader-carriage-return dalına git merge main alınsın, çakışmalar (IMPLEMENTATION_PLAN.md, index.js) elle çözülsün; plan son kontrol noktasıyla commit edilsin; tek review, testler, dal push ve CI, main'e merge ve push, main CI okunsun; fix/red-browser-tests dalı silinsin; geçici klasör silinsin: /Users/furkancakir/Library/Caches/fix-red-browser-tests". This chat's scope: the merge of main, the plan commit, one review round, the tests, the branch push and CI, the merge into main, the main push and main CI. Another agent removes the fix/red-browser-tests branch and the folder. Out of scope: the live copy, Tether code, the real pwsh behavior (smart quotes, long dashes).
+
+- Start: HEAD d8e0ed11, local main 4e2d32e8, clean tree. origin/main is 1c259275 (one commit after 4e2d32e8: PDOS routes and `test/pdos-routes.test.mjs`, no file of this branch).
+- Merge commit 9f96c43d (`git merge main`, main 4e2d32e8). Conflicts only in `IMPLEMENTATION_PLAN.md` and `index.js`, resolved by hand with the edit tool.
+- `IMPLEMENTATION_PLAN.md`: this section first, then main's plan unchanged (checked with `cmp` against the two parents).
+- `index.js`, two hunks in `shellCommands`:
+  - The command end: main's pwsh call operator line (`&` sets `call`) stays, and the line end test keeps the branch form (`\n` or `\r`; `\r` reaches it only in pwsh).
+  - The `{`/`}` group end: the branch's end test (`blank()`, and `\r` only in pwsh; sh keeps `{\r` in the word) and main's `groupStart()` test (in sh a `{` after a program word is an argument), both. The `#` comment: the branch's loop (pwsh: `\r` ends the comment).
+- Expert check (raw diff of both parents against e14fe76a; the review below refuted the first reading): main's other `index.js` changes (expanded words `seen.exp`, the call operator, the pwsh `$_` reads, `groupStart`, the ssh commands, `iex -Command`, `cmd` without `/c`) read their words from `shellCommands`. The ssh command and `-o ProxyCommand` texts go again to `shellCommands` as sh and as pwsh, so the sh reading keeps `x\r#` as one word and reads the command after it. `groupStart()` can only make fewer `{` open a group; `{\r` in sh stays a word as before. One place reopened a gap: main's pwsh `-Command -` / `-File -` stdin check compared the switch word exactly (review P2 below).
+- Tether: no change. The fix adds no `FEATURES` id and no route, so `tether/FEATURES.md` gets no row.
+
+### Review (one round, merge-reviewer subagent, on 9f96c43d and 20c52307)
+
+- P2: `removalKinds` (main's F9 stdin check) compared the pwsh switch word exactly. Since the branch keeps `\r` in sh words, `echo 'git branch -D x' | pwsh -Command\r -` (also `-c\r -` and `ssh h pwsh -Command\r -`) gave `none` after the merge and `odd` on main. pwsh trims each switch word (PowerShell master, `CommandLineParameterParser.cs` `GetSwitchKey`: `args[argIndex].Trim()`) and compares the value exactly (`ParseCommand`, `ParseFile`: `args[i] == "-"`), so pwsh reads the commands from its standard input. The reviewer named two more places with the same cause (out of its scope, fixed here because the cause is the same): `rereads` did not read the text of `pwsh -Command\r "…"` (Blocked commands missed `npm publish`), and the EncodedCommand test missed `-ec\r`.
+  - Fix: `psTrim` (index.js and `opencode/src/guards.mjs`): trims a pwsh switch word as .NET `String.Trim` does (`\t` to `\r`, U+0085, Unicode separators), linear. Used for the switch words of `rereads` (both copies) and of the pwsh stdin and EncodedCommand checks in `removalKinds`. The value `-` stays an exact compare (`-Command -\r` reads no standard input). The sh `-c` checks keep the raw word (bash 5.3 refuses `-c\r`: "invalid option", exit 2, checked here).
+  - Tests: `test/removal-guard.test.mjs` (CR rows: five `odd` rows, two sh rows that read the pwsh text, one pwsh tool row), `test/blocked-commands.test.mjs` (three `pwsh -Command\r "npm publish"` forms), `test/opencode-pdos.test.mjs` (two bash rows). The three files are red with the old code (20c52307, a detached copy with the new test files: 4 wrong removal rows, the blocked and the opencode assertion) and green now.
+- No P0, P1, P3 or P4 findings.
+- Checks after the fix: the four guard test files pass, `node --check index.js`, `git diff --check`. `npm test`: 197/197 in four runs on the final code (one earlier run, before a variable rename only, gave 196/197 with `test/removal-guard.test.mjs` red; three later runs of that file alone passed, so the failing check is not known).
+
+### Not verified (finish phase)
+
+- A direct `node -e` probe of the merged reader with `\r` rows: the removal guard of this chat refused the bash call (its text has a branch removal), and it was not tried again. The proof is the test rows and CI.
+- pwsh behavior comes from reading its source (`GetSwitchKey`, `ParseCommand`), not from a run (no local pwsh).
+- Windows cmd and OpenSSH handling of `/c\r`.
+- Which check of `test/removal-guard.test.mjs` failed in the one red `npm test` run (the output was read with a filter that did not show it). The memory notes a known load-timing flake of that file (branch fix/flaky-tests-under-load).
+- `npm run test:all` (direct): the removal guard of this chat refused both calls (with a home folder set by variables), and it was not tried again. `npm test` runs the same `test:all` steps with an empty home for each step.
+
+### Open items (outside this approval)
+
+- A detached worktree `~/Library/Caches/shell-reader-cr-merge/red-check` (made for the red proof) stays: the removal guard refused `git worktree remove`. Its removal needs Furkan's approval in the Assistant chat.
+
+## Last checkpoint
+
+2026-12-17: merge commit 9f96c43d (main 4e2d32e8), plan commit 20c52307, then the review fix commit and this plan commit. Last passing command: `npm test` (197/197). Open steps: the branch push and branch CI, the merge into main, `npm test` on main, the main push, main CI. After the merge into main, no commit on the branch.
+
+---
+
+# Five red browser tests on main (branch fix/red-browser-tests, base main ea486c9b, 2026-12-16)
+
+Approval (Furkan, exact text, typed in the Assistant chat on 2026-12-16, onay-jetonu 2026-12-16-cp-sohbet-2, not live):
+"Onaylıyorum (canlı değil): Composer Plus'ta sabitlenen proje hep üstte dalı (README cümlesi dahil) ve onay kuralı dalı
+yeni sohbetlerde sürsün: güncel main elle alınsın (plan, client.js, features.json ve README dil metinleri), review
+bulguları düzeltilsin, testler, ekran görüntüsü ve review; main'de kırmızı 5 tarayıcı testi yeni dalda düzeltilsin; Auto
+review onay kuralı dalı da düzeltilsin; hepsi yalnız yerel commit". This branch is the part "main'de kırmızı 5 tarayıcı
+testi yeni dalda düzeltilsin". Local commits only: no push, main merge, live copy, release, npm publish, DSH restart, or
+branch/worktree/folder removal. No change in MAIN. No Tether code (a difference goes to tether/FEATURES.md).
+
+## Goal
+Each test passes on each dsh version where it failed on main, with no weaker assertion. The cause of each red run is
+proven by raw output (not a timeout change alone). No test is skipped.
+
+## Tests and versions (red on main in earlier runs)
+| Test | Versions |
+|---|---|
+| test/browser-dismiss-task.mjs | 0.3.0 (rc.2) |
+| test/browser-idle-cpu.mjs | 0.3.0 (rc.2), 0.2.2-rc.5 |
+| test/browser-status-refresh.mjs step 3 | 0.3.0 (rc.2), 0.2.0-rc.2, 0.2.1-rc.2 |
+| test/browser-panel-cap.mjs | 0.3.0 (rc.2), 0.2.3-alpha.4 |
+| test/browser-idle-cpu.mjs view `canvas-motion` | 0.2.2-rc.5 |
+
+## Before runs (headless, chromiumSandbox true, one test at a time)
+| Test | dsh | Runs | Failing line (raw output) |
+|---|---|---|---|
+| status-refresh | rc.2, 0.2.0-rc.2, 0.2.1-rc.2 | 3/3 red each | :247 wait for `.cp-st-summary` "acme-api" after "Morning summary please" (30 s) |
+| dismiss-task | rc.2 | 3/3 red | :42 "timed out: two failed tasks" (both tasks "done") |
+| idle-cpu | rc.2 | 1 red (seed), 1 hung, 1 EADDRINUSE 3960 (the hung run's dsh) | scripts/demo-card-stack.mjs:316 "the sample data did not come" (4 tasks done, 0 running) |
+| idle-cpu | 0.2.2-rc.5 | 3 INACTIVE_EFFECT at start (index.js:11688), 2 runs red | :154 "canvas-motion: 1820 / 1811 style passes in 30 s" |
+| panel-cap | rc.2 | 3/3 red (1 hung) | :117 "dsh's panel counts 24 subagents" |
+| panel-cap | alpha.4 | 1 red | :145 (ea486c9b) "the old place under the reply cards" |
+
+## Causes (raw output)
+1. status-refresh: the fake model's `isOwn` took Composer Plus's hidden to-do note ("[Composer Plus → Assistant] These
+   to-do items wait …", index.js `composer-plus-todo-close`, commit 5936b9bc) as the user's newest message; it answered
+   'ok' and never called status_summary_set. Fix: the test's `isOwn` leaves out
+   `^\[Composer Plus → Assistant\] These to-do items wait` (the same pattern as the other tests).
+2. dismiss-task and idle-cpu rc.2 seed: dsh 0.2.3+ starts a subagent child's prompt with "Agent <name> sent a message: "
+   (dsh-subagent continuation-messages.ts createAgentMessage). scripts/demo-card-stack.mjs matched `^DEMO-FAIL:`,
+   `^DEMO-DONE`, `^DEMO-RUN` only at the start. Fix: strip that prefix (other tests already accept it).
+3. idle-cpu rc.2 spinner check: dsh 0.3 draws the spinner with spans (`state-dot-rotate`, `breathe-*`; StateDot.tsx),
+   no `state-dot-spin`. Fix: accept `state-dot-(spin|rotate)`; on span spinners the Settings step checks that the switch
+   removes and adds its style while the span count stays the same and one span animation runs.
+4. panel-cap rc.2: dsh 0.3 shows the count as the Alt ajanlar section's total badge (SessionPanel.tsx
+   `data-activity-badge="total"`; it counts all rows, running and finished, so on 0.3 the wait checks only the row
+   count), not "24 tamamlandı"; its fold is `button[data-activity-fold]`. After the fold opens, the first read sees the
+   stack at its old place (235 / 316) and the next read is right: "right after 2 reads (101-103 ms)" in 3 of 3 rc.2 runs
+   on the final code. The stack follows dsh's panel one render later (wait fix: after the first read with the stack,
+   Onayla and the message box, at most 1 s more of reads every 100 ms for a place without a fault, then check that read).
+5. panel-cap alpha.4 step 2b: since 6f0a877f (2026-12-14, Furkan's "Alt ajanlar" fix) dsh's docked panel stays visible
+   over the reply cards, so the stack stays under it (seat `dsh`); the test still waited for the old place. Fix: step 2b
+   checks the stack under dsh's panel and that the feed text ends left of dsh's panel.
+6. idle-cpu rc.5 canvas-motion: Composer Plus's own canvas line animation `cp-cv-flow` (stroke-dashoffset on the two
+   `path.run` lines while tasks run). PAUSE='.cp-cv-lines' IDLE_S=10: styleCount 79 and PASS; without: 1811 per 30 s.
+   A fix changes a visible feature: OPEN, options for Furkan (see Open steps).
+7. idle-cpu rc.5 INACTIVE_EFFECT (index.js:11688 installUntangle ctx.inject): seen 3 times after the hung run; not seen
+   in 3 later rc.5 starts. Memory note: a known dsh start flake. Not changed.
+
+## After runs (headless, chromiumSandbox true, one test at a time; main ca2b7ce8 merged in 9136b10f)
+Runs on the final test code (review round 2 fixes, the commit after 1a71fc4f), 2026-12-17:
+| Test | dsh | Runs |
+|---|---|---|
+| panel-cap | rc.2 | 3/3 PASS |
+| panel-cap | alpha.4 | 1/1 PASS (plus 2/2 PASS on 1a71fc4f: the same check() without the read count) |
+| idle-cpu `IDLE_S=10 VIEWS=damon,running` | rc.2 (span branch) | 2/2 PASS (plus 1/1 on 1a71fc4f) |
+| idle-cpu `IDLE_S=10 VIEWS=damon,running` | rc.5 (SVG branch) | 2/2 PASS (plus 1/1 on 1a71fc4f) |
+| status-refresh | 0.2.0-rc.2 / 0.2.1-rc.2 / rc.2 | 1/1 PASS each (plus 1/1 on rc.2 on 1a71fc4f) |
+
+Earlier runs (72504011 and 9136b10f, before the review fixes):
+| Test | dsh | Before | After |
+|---|---|---|---|
+| status-refresh | rc.2 / 0.2.0-rc.2 / 0.2.1-rc.2 | 3/3 red each | 3/3 PASS each |
+| dismiss-task | rc.2 | 3/3 red | 3/3 PASS (also PASS once on alpha.4 and rc.5: the shared script) |
+| panel-cap | rc.2 | 3/3 red | 3/3 PASS (2 of them after the main merge) |
+| panel-cap | alpha.4 | 1/1 red | 3/3 PASS (after the main merge) |
+| idle-cpu damon, running views | rc.2 | red (seed, then spinner check) | PASS (VIEWS=damon,running; IDLE_S=30 once, 10 once) |
+| idle-cpu damon, running views | rc.5 | PASS | PASS (IDLE_S=10) |
+| idle-cpu canvas-motion | rc.5 / rc.2 | red 1820, 1811 / not reached | red: rc.5 311 per 5 s; rc.2 1881 per 30 s. Fixed in 34c57e2e (cause 6, see "Canvas line fix") |
+- `npm test` after the merge: "test:all: 197/197 passed". `git diff --check`: clean.
+
+## Done: idle-cpu canvas-motion (Furkan chose option 1 on 2026-12-17; fixed in 34c57e2e)
+The red check is right: Composer Plus's own `cp-cv-flow` (client.js TODOS_CSS, `.cp-cv-lines path.run`, a
+stroke-dashoffset animation, 2 s, infinite) makes about 60 style passes per second while a task runs and the canvas is
+open. Options:
+1. Recommended: the running lines stay blue and dashed but do not move (no animation; like reduced motion now).
+   Lowest CPU; the moving "flow" look goes away.
+2. `steps()` timing (for example 4 steps per second): the dashes still move, in small jumps; about 4 style passes per
+   second (not measured).
+3. Keep the animation and leave the canvas lines out of the test's budget (PAUSE `.cp-cv-lines`): no product change,
+   but a weaker check (the rule of this task: needs Furkan's yes).
+
+## Canvas line fix (34c57e2e, 2026-12-17)
+Approval (Furkan, exact text, typed in the Assistant chat on 2026-12-17, onay-jetonu 2026-12-17-cp-tuval-1, not live,
+local commit only): "Onaylıyorum (canlı değil, yalnız yerel commit): Composer Plus tuvalindeki çalışan iş çizgisi
+hareketsiz kesik çizgi olsun; features.json'daki tuval cümlesi İngilizce, Çince, Türkçe, İspanyolca, Portekizce
+(Brezilya), Fransızca, Almanca, Rusça, Japonca, Korece, Endonezce, Vietnamca, Hintçe metinlerde ve llms metninde
+güncellensin, README'ler ve llms.txt deponun kendi komutuyla yeniden üretilsin; test, ekran görüntüsü, review".
+Changes:
+- client.js TODOS_CSS: no `animation:cp-cv-flow`, no `@keyframes cp-cv-flow`, no reduced-motion rule for `path.run`.
+  Kept: stroke `--dsw-alias-state-business-primary`, width 3, `stroke-dasharray:12 10`, `circle.run`. Two comments.
+- docs/features.json `assistantTodos` (index 54): only the canvas line sentence in the 13 `how` texts and `llms`
+  (checked by a script: no other feature, key or language changed). `npm run build:readme`: each of the 13 READMEs and
+  llms.txt has 1 changed line (`git diff --numstat` 1/1), the same sentence.
+- test/browser-status-canvas.mjs: computed style of each `path.run` (the real lines plus one probe path for a moment,
+  because the demo's tasks can end first): stroke-dasharray not 'none', animationName 'none', `getAnimations()` empty.
+  New `PLUGIN=<folder>` runs it on another Composer Plus copy.
+- test/assistant-todos-client.test.mjs (npm test): the `path.run` rule has the dash and the blue stroke, no
+  `animation`; no `cp-cv-flow` in the CSS.
+- Tether: no change (no line animation under tether/; the canvas is desktop only in tether/FEATURES.md).
+Checks (headless, chromiumSandbox true, one test at a time):
+| Check | dsh | Result |
+|---|---|---|
+| `npm test` | - | 197/197 passed |
+| browser-status-canvas (new code) | 0.3.0-rc.2, 0.2.1-rc.2 | PASS each ("still: 12px, 10px") |
+| browser-status-canvas, `PLUGIN=` main folder (main 06bd9d8b; its client.js blob 5bce006a = the branch before the fix) | 0.3.0-rc.2 | RED as expected: `[{"dash":"12px, 10px","animation":"cp-cv-flow","running":1}]` |
+| browser-idle-cpu `IDLE_S=10`, all 3 views, same budget | 0.3.0-rc.2 | PASS; canvas-motion styleCount 125 (before: 628, red) |
+| browser-idle-cpu `IDLE_S=10`, all 3 views, same budget | 0.2.2-rc.5 | PASS; canvas-motion styleCount 74 (before: 1811 per 30 s) |
+| browser-status-refresh | 0.2.3-alpha.4, 0.2.2-rc.5 | PASS each |
+| browser-panel-cap | 0.2.2-rc.5 | PASS |
+Shots: ~/Library/Caches/fix-red-browser-tests/shots/idle-canvas-motion-0.3.0-rc.2-{before,after}.png (the same look:
+blue dashed lines; only the motion is gone), plus idle-{damon,running,canvas}-{motion,reduced-motion}-<dsh>-after.png
+of 0.3.0-rc.2 and 0.2.2-rc.5.
+
+Review round 3 (review-guard-3, default model, on `git diff main...HEAD` at 34c57e2e): P0 0, P1 0, P2 0, P3 2, P4 3.
+Fixed in the next commit without a new round (rule: a round with no P1/P2):
+- P3: the canvas check read only the path's own animation; an animation of a parent, SMIL or a script also moves the
+  dashes. Now it also reads `strokeDashoffset` of each `path.run` twice, 1 s apart, and needs the same value (the probe
+  is removed in `finally`; a redraw in that second reads again, at most 3 times).
+- P3: `PLUGIN=` with a copy without `.git` would send the usage count (index.js installActiveCount: `dev` = a `.git`
+  next to index.js). `demoHome` (scripts/demo-card-stack.mjs) now refuses a plugin folder without `.git`; this also
+  covers PLUGIN in browser-reply-scroll. Comments name `git worktree add --detach <dir> <commit>`.
+- P4: the count of real lines is read in the same evaluate as the probe (not from the earlier layout read).
+- P4: vi "màu xanh" → "màu xanh dương" (blue, as in changesPanel); `npm run build:readme` wrote README.vi.md only.
+- P4: stale "moving line" / "restarts their animation" wording in test/assistant-todos-client.test.mjs,
+  test/browser-idle-cpu.mjs and a client.js comment. (tether/FEATURES.md keeps its dated 2026-12-07 history: Tether
+  is out of scope.)
+Checks after the fixes:
+| Check | dsh | Result |
+|---|---|---|
+| `npm test` (before the last client.js comment-only edit) | - | 197/197 passed |
+| `node --check client.js`, `node test/assistant-todos-client.test.mjs` (after it) | - | ok |
+| browser-status-canvas (new code) | 0.3.0-rc.2 | PASS ("still: 12px, 10px, offset 0px after 1 s") |
+| browser-status-canvas, `PLUGIN=` main folder (old code) | 0.3.0-rc.2 | RED as expected: `{"offset":"0px","animation":"cp-cv-flow","running":1,"later":"-22.0006px"}` |
+| `demoHome(1, { plugin: <folder without .git> })` | - | throws "is not a git checkout (no .git)" |
+| browser-idle-cpu `IDLE_S=10 VIEWS=canvas` | 0.3.0-rc.2 | PASS; canvas-motion styleCount 114 |
+
+## Open: Light running spinners docs on dsh 0.3 (development on hold, docs not changed)
+`docs/features.json` `lightSpinners` (13 `how` texts, `llms`, and the generated READMEs and llms.txt) says that the
+switch has no effect on dsh 0.2.3-alpha.4. dsh 0.3.0-rc.2 also draws the spinner with spans (cause 3), so the switch has
+no effect there too. The sentence should name "0.2.3-alpha.4 and later". Not changed: Composer Plus development is on
+hold (Furkan, 2026-12-16).
+
+## Last passing commands
+- `TMPDIR=~/Library/Caches/fix-red-browser-tests/tmp npm test` (197/197, 2026-12-17 10:3x, after the review 3 fixes).
+- `TMPDIR=… PLAYWRIGHT=~/Desktop/FurkanPRS/Kodlar/Projeler/test/Mergen/node_modules/playwright node test/browser-<x>.mjs <bin>`
+  for status-refresh, dismiss-task, panel-cap; `IDLE_S=10 VIEWS=damon,running … node test/browser-idle-cpu.mjs <bin>`.
+- Canvas: `… node test/browser-status-canvas.mjs <rc.2 bin>` (PASS), `PLUGIN=<main folder> …` (red on the old code),
+  `IDLE_S=10 [VIEWS=canvas] … node test/browser-idle-cpu.mjs <bin>` (PASS on rc.2 and rc.5).
+
+## Not verified
+- Why canvas-motion passed on 2026-12-07 (0a631069: "browser-idle-cpu 3×30 s PASS"): the run of the old commit outside
+  the repo was refused; Chrome is now 159. Not known.
+- The idle-cpu hang (two runs over 12 min, no child process) and INACTIVE_EFFECT at rc.5 start: not reproduced later.
+- idle-cpu Settings step: it ran in each VIEWS=damon,running PASS run (one dsh given = the last): the span branch on
+  rc.2, the SVG branch on rc.5. With the canvas view it is not reached (canvas fails first).
+- Check 3 (3 runs per version) on the final code: met for panel-cap rc.2 only. panel-cap alpha.4 has 3 runs over the
+  two last commits (2 + 1), idle-cpu 3 per version over the two last commits (1 + 2), status-refresh 1 on 0.2.0-rc.2
+  and 0.2.1-rc.2 and 2 on rc.2 after 72504011's 3/3 each. The changes after 72504011 in status-refresh are only the
+  narrower note pattern.
+- dismiss-task after the review fixes: not run again (scripts/demo-card-stack.mjs did not change after 72504011).
+- The agent-message prefix: read in the rc.2 source only (the reviewer), not in alpha.4.
+- status-refresh on alpha.4 and rc.5, panel-cap on rc.5: run once each on 34c57e2e (PASS), not 3 times.
+- Canvas fix: browser-status-canvas after the review 3 fixes ran on rc.2 only (0.2.1-rc.2 PASS was on 34c57e2e, before
+  the stronger offset check); idle-cpu after the fixes: canvas view on rc.2 only (all views on rc.2 and rc.5 on
+  34c57e2e). `npm test` on the final commit 9e0a4d43: 197/197 passed (main still 06bd9d8b).
+- dismiss-task and panel-cap on rc.2 after the main 06bd9d8b merge (it changed client.js, 300 lines, pinned projects):
+  1 run each (PASS, 2026-12-17 10:4x, on the review 3 fixes), not 3.
+- The usage-count requests of a copy without `.git`: read in index.js, not seen in a run.
+
+Bins: ~/ai-maintenance/dsh-composer-plus/dsh/<version>/node_modules/@deepseek-ai/dsh/lib/bin.js (0.3.0-rc.1, 0.3.0-rc.2,
+0.2.3-alpha.4, 0.2.2-rc.5 ...); 0.2.0-rc.2 and 0.2.1-rc.2 only in
+~/Documents/testdeepseekharness/work/dsh-0.2.x-rc.2/node_modules/@deepseek-ai/dsh/lib/bin.js. "0.3.0" = the newest
+installed 0.3.0 build, 0.3.0-rc.2 (no 0.3.0 final is installed). Playwright: ~/Desktop/FurkanPRS/Kodlar/Projeler/test/Mergen/node_modules/playwright (1.58.0).
+Work files: ~/Library/Caches/fix-red-browser-tests (TMPDIR for the demo homes).
+
+## Checks
+1. Before: each red test headless 3 times per listed version; record stable red or flaky and the failing line.
+2. Cause in the test or the product, proven by raw output. Product wrong: fix the product. Wrong wait condition: fix the
+   wait. No weaker assertion.
+3. After: `npm test`; each fixed test 3 times per affected version.
+4. Merge the newest local main by hand if it moved, before the final review.
+5. review-guard (separate subagent, damon-reviewer preset) on `git diff main...HEAD`.
+
+## Last checkpoint
+2026-12-17 15:5x: Light running spinners fix and docs (onay-jetonu 2026-12-17-kirmizi-1; approved: push of this branch, merge into main, push of main; not live).
+- Merges: origin/main be23609c → 821f6675 (plan file: both sides kept by hand). After the fix commit, origin/main moved to c1400c26 (removal guard pwsh/ssh); merged → 1f6e4975 (plan file: both sides kept by hand, conflict markers only; index.js, test/removal-guard.test.mjs, tether/FEATURES.md merged without a conflict).
+- Measured before the fix (dsh 0.3.0-rc.2, `IDLE_S=10 VIEWS=damon,running`): with the switch on and off the arc spans keep `dsh-state-dot-breathe-left/right` and the rotor keeps `state-dot-rotate`; styleCount on 79 / 120, off 68 / 111. The switch had no effect: its CSS matched only the SVG `circle:last-child`; dsh 0.2.3-alpha.4 and later draw `span[data-state="ongoing"]` (track, rotor, two `[data-side]` clips with an arc span).
+- Fix (46f146d5): client.js LIGHT_SPINNERS_CSS keeps the SVG rule and adds `span[data-state="ongoing"] span[data-side] > span[class] { animation: none; }` (no hashed class names). The arc keeps its length (authored rotate ±81deg, the same shape as dsh reduced motion); the rotor still turns.
+- After the fix (0.3.0-rc.2): on: no breathe animation runs, 3 rotor rotations run, styleCount 73–81 / 108–120; off: each arc span has its breathe name again and a visible one runs. `LIGHT_SPINNERS=0 IDLE_S=10 VIEWS=damon` is red ("the spinner's arc spans do not breathe"), so the check sees the switch. CPU (browserCpuMs per 10 s) is diagnostic only: on 778–1809, off 1902/1980; not a proven reduction.
+- Tests: test/browser-idle-cpu.mjs (span branch: on = no breathe, arc names none, rotor turns; off = breathe names back, one runs; on again = same) and test/light-spinners.test.mjs (both rules, exact declarations).
+- Docs: `lightSpinners` in docs/features.json (13 `how` texts and `llms`): the last sentence now states the measured 0.3.0-rc.2 effect; `npm run build:readme` changed 1 line in each of the 13 READMEs and llms.txt; `node scripts/build-docs.mjs --check` passed (15 files).
+- Tether: no change (tether/FEATURES.md: the phone draws its own spinner).
+- Review (one round, Furkan's rule): review-final on `git diff origin/main` (be23609c): no verified findings (P0–P4: 0). No second round.
+- Checks: `npm test` 197/197 on 1f6e4975 (100 s). On 821f6675 + the fix (before the c1400c26 merge): browser-panel-cap PASS, browser-status-canvas PASS, `IDLE_S=10 VIEWS=damon,running` browser-idle-cpu PASS, all on 0.3.0-rc.2.
+- Not verified: 0.2.3-alpha.4 itself (only its StateDot source was read); the SVG branch on 0.2.2-rc.5 not run again after the fix; the CI smoke tests on dsh@0.2.1-rc.2 (not installed here).
+- Open steps: push the branch, branch CI (test, browser), merge into main (`--no-ff`) in the main folder, `npm test` on main, push main, main CI (test, browser). No branch commit after the merge.
+2026-12-17 13:19: chat stopped at the 150 tool call limit; the next chat continues from this record. Branch fix/red-browser-tests, not pushed. Merge of origin/main e14fe76a is commit e4233545 (plan file: both sides kept by hand; docs/features.json auto-merged, valid JSON, 94 features, 79 routes; `npm run build:readme` printed "docs are up to date"; `node scripts/build-docs.mjs --check` passed, 15 files). origin/main and the main folder: e14fe76a (the main folder was last checked at the start of this chat and not changed). Live copy: not touched.
+Checks on e4233545: `npm test` 197/197 (exit 0). `browser-status-canvas.mjs` PASS on 0.3.0-rc.2. `IDLE_S=10 VIEWS=canvas browser-idle-cpu.mjs` PASS on 0.3.0-rc.2: canvas-motion 113 style passes in 10 s (before the change, same budget: 628 in 10 s, plan record), 0 canvas lines redrawn, running lines have no animation; reduced-motion 4 style passes. Screenshot after the merge: ~/Library/Caches/fix-red-browser-tests/shots/idle-canvas-motion-0.3.0-rc.2-after-merge.png.
+Review (Furkan's rule, 2026-12-17: one review round per change): review-guard-1 on origin/main..e4233545, plan file excluded, default model (the subagent tool has no agent_preset field). Result: P0 0, P1 0, P2 0. Findings: (a) P3 test/browser-panel-cap.mjs: the settle loop re-read every check for up to 1 s; (b) P3 (P4 in an earlier message of the same round): the README sentence "On dsh 0.2.3-alpha.4 this switch has no effect" in 12 translations, docs/features.json (how, llms) and llms.txt contradicts the header of test/browser-idle-cpu.mjs ("0.2.3-alpha.4 and later"). No second round.
+Fixed (a): the `settle` option of `check`. Only the fold check (1280x720 long) and the reply-card check (1440x900 long) re-read for up to 1 s; all other checks assert their first read. PASS on 0.3.0-rc.2 after the patch; `node --check` OK. Committed as a test-only commit after this record is written. panel-cap is headless and not in `npm test`.
+Open (b): the version sentence and the test header (see Open steps). Not verified: whether 0.2.3 and 0.2.3-alpha.4 draw the spinner with spans (their packages are not installed here; the 0.3.0-rc.3 package read in the review shows span spinners only). Not measured: whether the switch has no effect on 0.3.0-rc.2 (the span branch of the test checks that the switch toggles its own style, not that it changes nothing).
+Open steps, in order: 1. Look for the installed 0.2.3 and 0.2.3-alpha.4 packages on this machine (read only). If absent, do not download (network only for git and gh). 2. Name in the sentence only the versions that were run or whose package was read. Change it in the 13 `how` texts and the `llms` text of docs/features.json, and in the test header, with the same claim. Run `npm run build:readme`, then `node scripts/build-docs.mjs --check`. Read the second "움직이" in the Korean `how` text in context (review point, not read yet). 3. `npm test`. 4. On 0.3.0-rc.2: browser-status-canvas.mjs, `IDLE_S=10 VIEWS=canvas` browser-idle-cpu.mjs, browser-panel-cap.mjs. 5. Update this record, commit it (explicit file list), push the branch, `gh run watch` on the branch CI, read each job by name (test, browser). 6. Main folder: `git pull --ff-only`, merge the branch, `npm test`, push main, read the main CI jobs by name (a cancelled or failed job is not a pass; re-run a failed or cancelled job once). 7. Main folder: `git status --porcelain` shows only `?? .sakana/`. No commit on the branch after the merge.
+Last passing test command: `TMPDIR=~/Library/Caches/fix-red-browser-tests/tmp npm test` (197/197, on e4233545, before the panel-cap commit; panel-cap is not in npm test).
+Not verified: CI on the branch and on main (nothing pushed). The CI browser smoke tests (browser-pdos, browser-assistant-renew, browser-suggestions) run on dsh@0.2.1-rc.2, which is not installed here, so they were not run here.
+2026-12-17 11:23: stop at merge step 1 (no merge started, no tests run, no push). Start check passed: branch fix/red-browser-tests, HEAD 90a6efa4, clean tree. `git fetch origin`: origin/main is e14fe76a, with 5 commits the branch does not have (e866e36e, 4dec444a, e09c7fea, 0b1d59dd, e14fe76a: the New Damon chat 409 fix). `git merge-tree --write-tree --name-only HEAD origin/main` (read only): the only conflict is IMPLEMENTATION_PLAN.md, a file the task names as a stop file. Files changed on both sides since 06bd9d8b: only IMPLEMENTATION_PLAN.md and docs/features.json. docs/features.json merges without a conflict (the merged text parses as JSON). Main folder: branch main, HEAD e14fe76a, status `?? .sakana/` only.
+Approval needed: the 2026-12-17 approval does not cover the plan file. Proposed resolution: keep the sections of both sides (main adds 61 lines at the start: the New Damon chat 409 section; this branch's sections stay).
+Open steps, in order:
+1. Furkan's approval for the plan-file resolution.
+2. `git merge origin/main` on the branch (no abort; an Auto review refusal stops the step). Plan file: both sides kept, by hand. docs/features.json: by hand, main's assistant-renew 409 text kept, the canvas sentence checked in 13 languages and llms. `npm run build:readme` for the generated files. Each git commit alone.
+3. `npm test`; then `browser-status-canvas.mjs` and `IDLE_S=10 VIEWS=canvas browser-idle-cpu.mjs` on 0.3.0-rc.2, same budget (commands and bin path: see Last passing commands).
+4. Commit the plan state (checks, last passing test command), push the branch, read the branch CI jobs test and browser. CI must pass on the final commit.
+5. Main folder: `git pull --ff-only`, merge the branch, push main. A refused push: fetch, the same conflict rule, npm test, push.
+6. Read the main CI jobs test and browser. Re-run a failed or cancelled job once.
+7. Main folder status: `?? .sakana/` only.
+Open decision before step 5: the standing rule asks for review-guard on the final diff before a merge into main, while the start note says no new review round is needed. Decide with Damon.
+Last passing test command (from an earlier run, not run again in this chat): `TMPDIR=~/Library/Caches/fix-red-browser-tests/tmp npm test` (197/197, 2026-12-17 10:3x, after the review 3 fixes).
+2026-12-17 10:3x: canvas line fix (34c57e2e) and the review 3 fixes (next commit). Branch = main 06bd9d8b + this work.
+All checks of "Canvas line fix" passed. Open (outside this task): the lightSpinners docs on dsh 0.3; branch push and
+main merge need Furkan's approval. No push, no main merge, no live copy.
+2026-12-17 08:2x: review round 1 (P0 0, P1 0, P2 1, P3 2, P4 4) fixed in 1a71fc4f; review round 2 (P0 0, P1 0, P2 0,
+P3 2, P4 3) fixed in the next commit without a new round (rule: a round with no P1/P2). Main is still ca2b7ce8 (no new
+merge). Last passing commands: the runs above and `npm test` (197/197). Open: idle-cpu canvas-motion (Furkan's choice),
+the lightSpinners docs on dsh 0.3. No push, no main merge (not in this task).
+2026-12-17 08:2x: fresh approval for the same scope after the DSH restart (Furkan, onay-jetonu 2026-12-17-cp-readme-3,
+part "kırmızı tarayıcı testleri ... sürsün, yalnız yerel commit"). Checked: branch clean at bf30d094, main still
+ca2b7ce8 and in the branch. No new code step: the only open test (idle-cpu canvas-motion) waits for Furkan's choice.
+2026-12-17 08:5x: Furkan's decision (Kararlar dialog, exact text): "Karar: Karar ver: Composer Plus tuvalinde çalışan iş
+çizgilerinin animasyonu boştaki işlemci testini düşürüyor; hangi çözüm (yalnız yerel commit) → Çizgiler hareketsiz
+kesik çizgi olsun". The task says: no docs/features.json or README language text change; if the change needs them, stop
+and report. STOPPED before the product edit, because the docs describe the moving line:
+- docs/features.json feature `assistantTodos` (index 54): `how` in all 13 languages ("a moving dashed line goes to each
+  task that runs now (it does not move with reduced motion)"; tr "hareketli kesik çizgidir (azaltılmış harekette
+  oynamaz)", fr "pointillée en mouvement", hi "चलती हुई बिंदीदार रेखा") and `llms` ("a moving dashed line
+  (.cp-cv-lines path.run; it stops with prefers-reduced-motion)").
+- The generated text (between the GENERATED FEATURES markers, `npm run build:readme`) of all 13 READMEs and llms.txt.
+- Tether: no line animation (grep stroke-dash, lineDash, cp-cv-flow under tether/: no match); tether/FEATURES.md row
+  "Canvas view" says desktop only. No Tether difference.
+- No test compares the docs with the CSS (grep path.run, cp-cv-flow under test/: only browser-status-canvas.mjs counts
+  `path.run`).
+- Before run (rc.2, IDLE_S=10 VIEWS=canvas SHOTS TAG=before): "canvas-motion: 628 style passes in 10 s" (red); shot
+  ~/Library/Caches/fix-red-browser-tests/shots/idle-canvas-motion-0.3.0-rc.2-before.png.
+Plan after a docs approval: client.js TODOS_CSS: remove `animation:cp-cv-flow 2s linear infinite`, `@keyframes
+cp-cv-flow` and the reduced-motion rule for `path.run` (keep stroke color, width 3, dasharray 12 10, circle.run); the
+`assistantTodos` sentence in 13 `how` texts and `llms` ("a still dashed line"), `npm run build:readme`; a computed-style
+check in test/browser-status-canvas.mjs (each `path.run` has a dasharray, animationName none, no animation); idle-cpu
+canvas with the same budget; status-refresh on alpha.4 and rc.5, panel-cap on rc.5; after shot; review.
+
+---
+
+# Removal guard: PowerShell variables and remote shell text (branch fix/removal-guard-powershell-variables, base main 06bd9d8b, 2026-12-17)
+
+Approval: Furkan, 2026-12-17, token `2026-12-17-cp-ps-koruma-1`, not live, local commit only. Out of scope: push, main, the live copy, a DSH restart, `.sakana/`, `cordis.patch.yml`, network commands, ssh and server connections (tests use text inputs only). Do not change `docs/features.json`, the README language texts or `llms.txt`. No Tether code change (`tether/FEATURES.md:130` already says that Tether has no copy of this guard). Work files only in `~/Library/Caches/fix-removal-guard-powershell-variables`.
+
+## Objective
+
+The branch and worktree removal guard (`removalKinds` in `index.js`) refuses read-only PowerShell commands as "cannot read all of this command" when a script block reads a variable (`ForEach-Object { $_.Name }`, `Where-Object { $PSItem.Name … }`), in the pwsh tool and in remote text (`ssh promes-219 '…'`, `ssh h powershell -Command "…"`). Make these pass, and keep every real removal refused.
+
+## Invariants
+
+- Fail closed: a command that the guard cannot read stays odd. A removal of a branch or a worktree stays found.
+- `blockedHit`, `scratchScript` and `assistantReadObservation` do not change: they call `shellCommands` without `seen`.
+- The rule at the end of `removalKinds` (a step with a pipe, a dir change or a variable text makes it sure) stays.
+- No change in `docs/`, the READMEs, `llms.txt`, `tether/`.
+
+## Acceptance criteria
+
+1. The read-only rows below give `none` (removalKinds) and the gate allows them with no approval:
+   - `ssh promes-219 powershell -NoProfile -Command "Get-Service | Where-Object { \$_.Name -like 'Promes*' }"`
+   - `ssh promes-219 'netstat -ano | find "3000"; Get-Process | Where-Object { $_.Id -eq 4 }'` and the similar remote rows (Get-ChildItem `% { $_.Name }`, `cd C:\Promes; git branch --show-current; …`, `git -C C:\Promes log -1 --merges; …`, `where.exe find; …`, `…; Get-Help Remove-Item`)
+   - pwsh tool: `Get-ChildItem C:\Users | ForEach-Object { $_.FullName }`, `Get-ChildItem | Where-Object { $PSItem.Name -like '*merge*' }`, `git branch | ForEach-Object { $_.Trim() }`, `git branch | ? { $_ -match "fix" }`.
+2. The rows that are refused today stay as they are (table in "Checks").
+3. A plain removal in remote text (`ssh h 'Remove-Item C:\x -Recurse'`, `rm -rf`, `rmdir`, `del`, `mv`, `Move-Item`) becomes odd. Finding: these pass on main 06bd9d8b, so the brief's "still refused" was not true before this branch.
+4. The new rows are red before the product edit and green after it.
+5. `node test/removal-guard.test.mjs`, `node test/blocked-commands.test.mjs` and `npm test` pass.
+6. Doc check (done before the product edit, no stop): the README files have no removal-guard text. `docs/features.json` (`llms` of the Assistant entry) and `llms.txt:58` describe the guard. Its sentences stay true: "Known limits: … a script file, another interpreter, a remote shell or an MCP tool; Auto review stays the other gate" (a remote shell can still remove through stdin, other remote tools or Invoke-Command; inference); "fails closed … a program word that cannot be read" (`$_.Name` in a pwsh script block is an expression, not a program word). The Blocked commands sentence "The scanner splits on ; & | ( ) newlines and { }" stays true because change a applies only to the `seen` path of `removalKinds`.
+
+## Design (decisions)
+
+Refined 2026-12-17 12:40 (replaces the first draft).
+
+a. `shellCommands`, sh only, only with `seen`: `{` ends a command only when the command has no words, only redirects or assignments, or a keyword first word (`GROUP_START`: SHELL_KEYWORDS plus `time function coproc repeat always for foreach select case [[`). Otherwise `{` is a plain argument (`Where-Object { … }`). The `}` split and pwsh stay unchanged. Probes: bash `echo { echo hi; }`, `command { …; }` and `x=1 { …; }` are syntax errors; zsh runs `2> /dev/null { echo; }`, `repeat 1 { … }`, `foreach x (a) { … }` and `while false || [[ 1 == 1 ]] { … }`, and refuses `noglob {`, `command {`, `x=1 {`, `true && [[ … ]] {`.
+b. Per-command shell kind: `seen.ps` (word arrays of pwsh commands), `seen.called` (a pwsh command after a single `&`, and the commands that a reread text of a command with a locally expanded word gives), `seen.remote` (commands of the ssh command text).
+c. Exemption, per command `ps = pwsh || seen.ps.has(raw)`: only the pipeline item at the statement start (`$_`, `$PSItem`, `${_}`, any case) with `.Member`, `[index]` and `()` only after a read method (`trim trimstart trimend tostring tolower toupper tolowerinvariant toupperinvariant`). No SUBST or GROUP_MARK in the word, no assignment, not called, not tainted. It skips only the `seen.odd`/`seen.text` of the program word; the word stays in `progs`. `$env:X`, `$args`, `$x.Name`, `$b`, `$_.Split(' ')` stay odd. Mechanism: with pwsh and `seen`, `()` right after a `$` word joins the word (`$_.ToString().Trim()` is one word).
+d. Local-expansion taint: a word that this shell expanded (sh `$name` unquoted or in "…", pwsh the same unless a backtick escapes it, HOME_MARK, PWD_MARK) goes to `seen.exp`. Rereads of a command with such a word are `called`; an ssh text with such a word is odd.
+e. ssh where a program stands: options with a value (`-B -b -c -D -E -e -F -I -i -J -L -l -m -O -o -p -Q -R -S -W -w`, separate and attached, also after the host), `--` ends the options; the host is the first plain word; the later words joined are the remote text, read as sh and as pwsh, in the same `added`/`budget` limits; each command is in `seen.remote`. `-o RemoteCommand=` is remote text; `-o ProxyCommand=`/`LocalCommand=` is a local sh text. In a remote command any removal step is sure (rm/Remove-Item/del/rd/mv/Move-Item, find when deep, an archiver that removes its sources, rsync `--del`/`--rem`). ssh with no remote command and a pipe or `<`/`<<`/`<<<` is odd (it runs stdin). The ssh words are not command texts.
+f. Gaps: `iex`/`Invoke-Expression` skips a `-Command` parameter (any prefix, also `-Command:value`); iex with no text (pipeline input) is odd.
+g. Comments: the `{` rule (5607-5616) and the remote-shell limit (5882-5886).
+
+Known limits (in the tests, fail closed): the sh reading of a remote text takes the `?` alias for a glob program and a second statement of a script block for a command.
+
+## Gaps found outside the brief (report; small fail-closed fix in this branch if it stays small)
+
+- pwsh `gc cmds.txt | iex # branch` gives none: a pipe into iex is not odd (a shell that reads stdin is).
+- pwsh `iex -Command $c # branch` gives none: `rereads` gives the text `-Command $c`.
+- `echo '…' | ssh host` (ssh reads stdin) is not read.
+
+## Checks
+
+Must stay as now: `time { rm -rf ../../.worktrees/fix-y; }` worktree; `function f { rm -rf ../../.worktrees/fix-y; }; f` worktree; `2>/dev/null { $RM -rf x; }`, `function f { $RM -rf x; }; f`, `time { $RM -rf x; }`, `if [[ -d x ]] { $RM -rf x }` odd; `ForEach-Object "{" git branch -D fix/x` branch; `ForEach-Object "{" Remove-Item "$_.FullName"` odd; `ssh promes-219 'git branch | ForEach-Object { git branch -D $_.Trim() }'` branch; `ssh promes-219 'Get-ChildItem C:\x | ForEach-Object { Remove-Item $_.FullName }'` odd; pwsh `$sb=[scriptblock]::Create($c); icm $sb # branch`, `$s.Invoke() # branch`, `$c = gc cmds.txt; $c | iex # branch` odd.
+
+Commands: `node test/removal-guard.test.mjs`, `node test/blocked-commands.test.mjs`, `npm test`.
+
+## Last checkpoint
+
+2026-12-17 12:40: test rows written, red run done before any product edit (`node test/removal-guard.test.mjs`):
+- new check "pwsh variable reads and the command of ssh": 43 wrong rows (17 read rows give odd, 19 remote removals give none, ProxyCommand rows give none, iex `-Command`/pipeline rows give none);
+- "every command kind…": 1 wrong row, the moved `git branch | ? { $_ -match 'fix' }` (pwsh) gives odd;
+- new gate check: fails at its first read row;
+- timing check: the old row `cd "$X"; cd ~; rm -rf y; ` 612 ms over 495 ms (product code unchanged, so machine load; read again after the edit);
+- `Set-Variable … icm $sb # branch` already gives odd on main (no extra fix).
+
+2026-12-17 13:20: product edit done (index.js: rereads iex -Command, shellCommands `{` rule, `()` join, `&` call, `seen.ps/called/exp`, GROUP_START, sshAt/sshParts/psItem, removalKinds remote rules and exemption). After the edit: `node test/removal-guard.test.mjs` all ok, `node test/blocked-commands.test.mjs` ok, `npm test` 197/197 (76 s). Small follow-up: a SUBST word in the ssh words is odd; `??=` counts as an assignment. Tests again green. Review round 1 (the only one, Furkan's rule of 2026-12-17) started.
+
+2026-12-17 15:25: review round 1 (review-guard, default model) gave 3 P1, 6 P2, 3 P3, 2 P4. All fixed, no second round (Furkan's rule):
+- F1 (P1) zsh `while a || [[ b ]] {`: `[[` in GROUP_START. F2 (P1) a later operand with a method (`$_ -and $_.Delete()`): `item` only with operators, reads and plain values after it. F3 (P1) `& $RM -f x`: no PS_EXPR exemption after the call operator (also closes the older pwsh-tool gap).
+- F4 (P2) a substitution or an expanded word in a text that bash -c, eval, pwsh -c or iex runs again: odd (rereads gives the word range). F5 (P2) local ssh texts read as sh and pwsh. F6 (P2) `--` before the host ends the options. F7 (P2) `< x ssh h`. F8 (P2) iex with another parameter first, `. iex`. F9 (P2) pwsh `-Command -`/`-File -`, cmd without /c or /k.
+- F10 (P3) ssh -P. F11 (P3) autossh, mosh, scp, sftp (SSH_TOOLS), xargs before ssh. F12 (P3) rows for each finding. F13 (P4) `< /dev/null` with a command and a variable in an option or the host pass. F14 (P4) this plan line.
+- Red first: the new rows gave 40 wrong rows before the fix; after it `node test/removal-guard.test.mjs` ok, `node test/blocked-commands.test.mjs` ok, `npm test` 197/197 (94 s).
+- Open: the review folder `~/Library/Caches/fix-removal-guard-powershell-variables/review` (made by the reviewer, holds a fixture with `.git/refs/heads` and `.worktrees`): the removal guard refused its `rm -rf`; not tried another way.
+Next: local commit (index.js, test/removal-guard.test.mjs, IMPLEMENTATION_PLAN.md), report.
+
+2026-12-17 15:30: local commit b5be6bed (index.js, test/removal-guard.test.mjs, IMPLEMENTATION_PLAN.md).
+
+## Finish phase
+
+Approval: Furkan, Assistant chat, 2026-12-17, token `2026-12-17-cp-ps-main-1`, exact text: "Onaylıyorum (canlı değil): Composer Plus kaldırma korumasında PowerShell ssh okuma düzeltmesi için güncel main elle alınsın, testler, dal push ve CI, main'e alınsın ve push edilsin, main CI okunsun; geçici klasör silinsin: /Users/furkancakir/Library/Caches/fix-removal-guard-powershell-variables/review (içindeki deneme dal ve geçici klasörlerle) ve geçici klasör silinsin: /Users/furkancakir/Library/Caches/keychain-long-secret-test". The two cache folders: a separate Damon worker removes them, this chat does not touch them. Out of scope: the live copy, a DSH restart, branch and worktree removal, Tether code.
+
+- Review: no new round. Round 1 (14 findings, all fixed with tests) is the only round of this change (Furkan's one-round rule, 2026-12-17; the task says that a second round is forbidden). The tether/FEATURES.md row and this plan text get no round.
+- Merge of local main be23609c (= origin/main after `git fetch`) into the branch, merge commit f782e37c: one conflict, in this plan file. Resolved by hand: this section first, then main's text unchanged (checked with cmp: the head equals the branch section of b5be6bed, the tail equals `git show main:IMPLEMENTATION_PLAN.md`). index.js merged without a conflict (main changed only `installAssistantRenew` and `MERGE_MAIN_LINES`); the branch hunks of index.js are the same as before the merge. `node --check index.js`, `node scripts/build-docs.mjs --check` (15 files) and `git diff --check` pass.
+- `npm test` on f782e37c: 197/197 (68 s).
+- Tether: no code change. tether/FEATURES.md "Assistant chat: gaps" has a new row for this guard (Host only, no phone change). `node test/tether-parity.test.mjs` passes.
+
+## Last checkpoint
+
+2026-12-17 15:45: merge commit f782e37c, then this commit (plan, tether/FEATURES.md). Last passing test command: `npm test` (197/197 on f782e37c). Open steps: branch push, branch CI (jobs test, browser) on the last branch commit, merge the branch into local main (`--no-ff`), `npm test` on main, main push, main CI job by job. After the merge, no commit on the branch.
+
+---
+
 # after_review merge line: exactly one review round, P0 to P4 (branch fix/merge-line-single-review, base main e14fe76a, 2026-12-17)
 
 Approvals (Furkan, Assistant chat, 2026-12-17, not live):
@@ -1678,7 +2189,20 @@ Furkan's approval (exact text, typed on 2026-12-16): "Onaylıyorum: Composer Plu
 ## Last checkpoint
 - 2026-12-16: version bumped, notes written; `node test/release-notes.test.mjs`, `node test/readme.test.mjs`, `node test/readme-labels.test.mjs` pass.
 - Notes review (separate subagent `notes-review`, default model): labels correct in all 13 languages (checked by script against `client.js` and `locales/`), no false claim. Fixed: fr "ou plus récent", id word order ("memuat dari dsh riwayat …"), de Unpin puts the one project back. Optional limits added in all 13 languages: Load earlier "up to the newest 40 replies" (`REPLY_MAX`); the 15 s message is for a page that does not load (in the desktop app also for an empty page; dsh web cannot read the iframe); the way back while the other Mac opens is named without a button label (with one other computer the picker label is **This Mac**).
-- `npm test` 195/195 (first run 194/195, a rerun of the same code 195/195; the red test of the first run was not in the tail output, so not known). Open: commit, merge, push, CI, release, npm, plugin list PR, live copy.
+- `npm test` 195/195 (first run 194/195, a rerun of the same code 195/195; the red test of the first run was not in the tail output, so not known).
+- Release commit 1a347ef8 (branch chore/release-1.44.0, parent 3fb2946d), fast-forward into main, pushed to origin main 3fb2946d..1a347ef8 (GitHub push activity of refs/heads/main, 2026-12-16T07:42:36Z). Tag v1.44.0 points to 1a347ef8.
+- Main CI 49746211679 (workflow `test`, push, head 1a347ef8): attempt 1 `test` success, `browser` failure (`test/browser-assistant-renew.mjs:239`: 500 "cannot archive session … active (turn)" in place of 409 "Damon is working…"; the same failure as attempt 1 of main CI 49733534304 on 329ed00e). Attempt 2 (a re-run of the failed jobs) ran only `browser` again (`test` kept its attempt 1 start and end times): both success.
+- The cause of that red test was a Host bug, not only a flaky test: when dsh refused to archive the old Damon chat because a turn started after the busy checks, the Host answered 500. A later change fixed it: branch fix/new-chat-busy-500, merged into main in e14fe76a (`index.js` answers 409 when dsh refuses the archive because of an activity; a turn or a subagent gets the busy text; the code comment of e14fe76a names the cause). Release 1.44.0 (1a347ef8) does not have this fix: e14fe76a is not an ancestor of 1a347ef8, and `index.js` of 1a347ef8 calls `registry.archiveSession(old)` with no catch. No later tag exists (newest tag and releases/latest: v1.44.0). Main CI 50005280543 on e14fe76a: `test` and `browser` success.
+- GitHub release https://github.com/furkancak1r/dsh-composer-plus/releases/tag/v1.44.0 (target 1a347ef8, not a draft, not a prerelease, assets active.txt and installed.txt, body = `notes.en` of 1a347ef8); releases/latest = v1.44.0. release.yml run 49747151246 (event release, head 1a347ef8): success (steps Check release notes, Run npm test, Publish; the log has the provenance statement, Sigstore logIndex 4432755546 and "+ dsh-composer-plus@1.44.0" at 07:50:51Z).
+- npm: dsh-composer-plus@1.44.0 has gitHead 1a347ef8 and time 2026-12-16T07:58:00.791Z; dist-tags.latest 1.44.0.
+- Plugin list PR https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/23641 (fork furkancak1r, branch composer-plus-1.44.0, one file `data/plugins/furkancak1r__dsh-composer-plus.yml`, +2/-2): adds Pin projects (en) and 置顶项目 (zh), takes out Goal continue (en) and 目标继续 (zh). The new en line has 663 characters (description text 655). Merged 2026-12-16T19:52:59Z.
+- Live copy (2026-12-16, release chat): live-copy-check before: MATCH 3fb2946d (earlier observation, see Not verified). Backup `~/Documents/testdeepseekharness/dsh-composer-history-backup-before-v1.44.0-20261216`: its 8 checked files equal 3fb2946d (client.js with the line 12 id), its package.json `version` is 1.43.0. Only `release-notes.json` of the shipped files changed between 3fb2946d and 1a347ef8: copied from 1a347ef8; package.json `version` 1.44.0; line 12 id kept. live-copy-check after: MATCH 1a347ef8 (newest main commit at that time; earlier observation, see Not verified). DSH not restarted (not verified). Later chats updated the live copy again: on 2026-12-17 live-copy-check prints MATCH 49b82808.
+- This plan note: first left uncommitted, because the release commit was already in main. Furkan's approval of 2026-12-17 22:02 (label cp-kalan-1-1217, relayed in the task of this chat; exact text: "Onaylıyorum (canlı değil): Composer Plus'ta fix/remote-mac-switch-black-screen ve fix/tether-status-row-tap-crash dalı zorla silinsin; chore/release-1.44.0 dalındaki plan notu tek review ile main'e alınıp push edilsin, sonra chore/release-1.44.0 dalı silinsin, geçici klasör silinsin: /Users/furkancakir/Desktop/FurkanPRS/Kodlar/Projeler/test/dsh-composer-plus/.worktrees/release-1.44.0") puts it into main: one commit on this branch, one review round, `git merge --no-ff` into main, `npm test`, push, main CI; then the worktree and the branch are removed. Another agent removes the two fix/ branches. No commit on this branch after the merge.
+- Review round 1 (review-1, separate subagent, default model, on d9b966a8; the only round): P0 0, P1 0, P2 0, P3 2, P4 2. Fixed in this commit: P3 the red renew test was a Host bug that 1.44.0 still has; P3 the live-copy results are marked as earlier observations; P4 the Not verified text quotes only text of this note; P4 commands are written as results, and the approval has its source and exact text. No test added: no P0, P1 or P2 finding, and the change is only this plan note.
+
+## Not verified (check of 2026-12-17)
+- The npm 404 of registry.npmjs.org/dsh-composer-plus/1.44.0 for about 7 min after the publish: an earlier observation that cannot be checked now. Only indirect evidence: the npm time (07:58:00Z) is about 7 min after the publish log line (07:50:51Z).
+- The live-copy-check results before (MATCH 3fb2946d) and after (MATCH 1a347ef8) the copy, and "DSH not restarted": earlier observations of the release chat, with no kept output. The live folder changed since then (now MATCH 49b82808), so the check results cannot be repeated, and no kept evidence shows when dsh started. The backup content (its 8 checked files equal 3fb2946d) supports the "before" result.
 
 # Release 1.43.0 and the live copy (branch chore/release-1.43.0, base main dfe1bb9c, 2026-12-15)
 
@@ -13345,6 +13869,199 @@ The owner made the project `Not Damon` to keep its chats away from Damon. The pe
 - dsh has no project-row slot: the marker portals into `data-row-key="workspace:<id>"`; if dsh changes that markup the marker stops (a documented shortcut, like Project status).
 - A project marker on every row could be noise; the on state is one dot and the off state is the named pill.
 - The Settings row is long; the project list must stay above the fold of that row or be clearly grouped.
+
+# Approval guard rules (Composer Plus Host, 2026-12-16)
+
+## Goal
+Furkan's approval of 2026-12-16 (onay-jetonu: 2026-12-16-kural-1): onay kuralı: sonraki mesajdaki sözcük onayı yalnız kısa mesajda, açık sonlandırma ifadesinde ya da aynı işi anınca düşürsün; dal sohbetinde dal ve geçici klasör kaldırılması için kendi yazdığım onay da geçerli olsun; bildirim ayarı dosyasına ajan yazımı reddedilsin; Composer Plus'ta testler, ayrı review, dal push'u ve CI sonrası main ve push; canlı kopyalar ayrı onayla.
+
+Second approval (exact text, typed by Furkan in the Assistant chat on 2026-12-16, onay-jetonu: 2026-12-16-kural-2), the part of this branch: "onay kuralı Composer Plus dalında sözcük onayı kısıtı, dal sohbetinde kendi yazdığım onay ve bildirim ayarı koruması tamamlansın, testler, ayrı review, dal push'u ve CI sonrası main ve push". Live copy and DSH restart: separate approval. Tether code is not changed; the difference is a row in `tether/FEATURES.md`. docs/features.json and the READMEs are not changed (if the merge needs them: stop and report).
+
+## Confirmed findings
+- relayRefusal (index.js, tools/pre-execute gate for RELAY_FIELDS) refuses a relay when any later humanPrompt message has an APPROVAL_STOP word. The same cut in removalApprovals (all.findLastIndex, then slice from the stop message).
+- typedMessages returns {time, text (relayFold), human (humanPrompt)}; humanPrompt = GUI UUID + clientTimeZone, or uppercase Swift UUID. typedPrompt = source.kind user + rpcId string.
+- removalApprovals(assistant, chat, now): chat undefined = Assistant chat (all typed messages count, approvalKinds per message). chat defined = relayed RELAY_QUOTE in the root chat's own typed messages, matched in the Assistant typed text, both quote and whole message must name the kind.
+- installRemovalGuard: tools/pre-execute for bash/pwsh only, checks removalKinds(command), then removalApprovals.
+- assistant-notify-chats.json: written by the GUI route ASSISTANT_NOTIFY_CHAT_PATH (/api/composer-plus.assistant-notify-chat) via setNotifyOff/settingsStore; read by hiddenFor (Damon tools) at each call. Breaking the file breaks hiddenFor (fail closed, hides all). dir = join(home, 'storages', 'dsh-composer-plus') in installAssistantBot.
+- Protected-files gate (installProtectedFiles): tools/pre-execute after next(), allow/ask only; toolFiles/patchPaths for apply_patch; protectedHit resolves real paths. installProtectedFiles(ctx, home) is called in apply().
+
+## Design decisions
+1. Revoke cut (shared by relayRefusal and removalApprovals): a later human message drops the approval only when (a) its folded length is at most REVOKE_SHORT_MAX (60), or (b) it has an explicit revoke phrase (APPROVAL_REVOKE_PHRASE: onay...geri al/çek, onay...kaldır, onaylamıyorum/onaylamadım/onay vermedim/vermedim, vazgeç... forms, iptal et forms, dur/durdur forms as whole message style), or (c) it shares a content word (5+ letters, folded with toLocaleLowerCase('tr') + İ/ı folded, stop words and short words skipped) with the approved quote. Named constants; one function revokeOf(text, quoteWords).
+2. Removal in a branch chat: a sentence Furkan typed in that branch chat (humanPrompt, typedMessages of the root chat) also approves, with the same form rules (approvalKinds) and the same cut. chat_send prompts, subagent tasks, agent messages, tool results, scheduled messages never count: they are not humanPrompt typedMessages of the root chat. Implementation: removalApprovals also reads the root chat's own human typed messages (typedMessages(chat)) directly, approvalKinds per message, with the revoke cut against each message's own text as the quote.
+3. Notify-settings guard: new pre-execute guard refusing write/edit/apply_patch/bash that name assistant-notify-chats.json, and bash that sends a request to the assistant-notify-chat route. The GUI route stays. Independent of Protected-files settings (always on, like the removal guard; fail closed on path match after realpath resolution where possible).
+
+## Done (2026-12-16, second chat)
+- Red check fixed: `removalApprovals` used `findIndex(i > at)` per message, but its message list `all` also held the approval itself when the cut ran over the relayed quote; the new code checks each approval message against the later human messages of the Assistant chat and the branch chat by time (`holds`), and the approval message itself is never a later message. Before the fix, `removalApprovals` returned `{branch: true, worktree: true}` for "both" followed by "Dur, bunu iptal et." (probe); after it, the hold refuses.
+- Branch-chat typed sentence: `removalApprovals` reads the root chat's own `typedMessages` with `human` (GUI UUID + clientTimeZone, or Tether's upper-case UUID). A chat_send prompt (UUID without clientTimeZone), an agent message, a scheduled message, a Composer Plus server prompt and a tool result do not count; a subagent's task is in the subagent's own log (not read). A later hold in either chat ends it.
+- `REVOKE_PHRASE`: "iptal ed…" added ("İPTAL EDİYORUM" was not caught: Turkish softens t to d). This only adds revokes.
+- Notify guard: `installNotifyGuard(ctx)` (index.js, after `installRemovalGuard` in apply()); it refuses without calling `next()`, so no later gate and no approval card sees the call: write/edit/str_replace_editor (not view)/apply_patch paths whose name, `~/…` form or dsh real path is `assistant-notify-chats.json`; bash/pwsh text that names "assistant-notify-chat" after quotes and escapes are left out, or a glob word with "notify" that matches the file name; a tool whose name has fetch/browser/playwright/http/request/curl and whose arguments name the route. Reads (read, grep, view) and chat_send texts pass. Refusal text: `notifyRefusal`.
+- Tests: `test/removal-guard.test.mjs` ("a sentence that the user typed in the branch chat", "the revoke cut of a later message"), `test/assistant-task-guards.test.mjs` (item 11: nine `cut:` rows for relayRefusal), `test/protected-files.test.mjs` (notify guard: 7 file tool rows, 10 shell rows, 2 fetch/browser rows, 10 pass rows; fixture files in a temp folder, fake HOME).
+- `tether/FEATURES.md`: one row "Approval guard rules" under "Assistant chat: gaps" (Host only, no phone change).
+
+## Invariants
+- Never weaken a guard. The cut narrows only the later-message revoke; short/explicit/shared-word revokes still refuse.
+- No user-visible text change outside existing refusal reasons (reasons updated only in wording of the revoke branch if needed; check: if a UI text must change, stop and report). docs/features.json, READMEs, locales, tether/ untouched.
+- One guard writer per file: the GUI route is the only writer of assistant-notify-chats.json.
+
+## Acceptance tests (hand-built inputs)
+- Typed in the branch chat (humanPrompt) -> allowed; same text via chat_send/subagent/agent message/schedule -> refused.
+- Later short stop message -> refused; later long unrelated message with "gerek yok" -> still approved; later long message sharing a content word -> refused.
+- write/edit/bash/curl on the notify settings -> refused; other paths allowed.
+- Deeper: quotes with very common words and with paths.
+
+## Phases
+1. Cut in relayRefusal + removalApprovals. Tests: assistant.test.mjs, assistant-task-guards.test.mjs, assistant-guards.test.mjs, removal-guard.test.mjs updated (old revoke rows that the new rule changes are re-decided with the reason in the test).
+2. Branch-chat typed approval in removalApprovals/installRemovalGuard. Tests in removal-guard.test.mjs.
+3. Notify-settings guard. Tests: unit gate test (fake ctx pre-execute) in a new or existing test file.
+4. npm test, review-guard (separate subagent), commit IMPLEMENTATION_PLAN.md on the branch, push, CI green, merge main ff-only, push main, read main CI.
+
+## Merge of origin/main (2026-12-16)
+- origin/main 1a347ef8 (the 1.44.0 release commit) merged into the branch: merge commit 1293b0e5, no conflict. `npm test` 195/195 after it.
+
+## Review round 1 (review-guard-1, separate subagent, on origin/main...013c80bd): P0 0, P1 1, P2 1, P3 6, P4 2 (not clean)
+Third approval (exact text, typed by Furkan in the Assistant chat on 2026-12-16, onay-jetonu: 2026-12-16-cp-main-2): "Onaylıyorum (canlı değil): Composer Plus'ta Yeni Damon sohbeti testi düzeltmesi ve onay kuralı düzeltmesi dallarına yerel main elle birleştirilsin, testler, ayrı review, dal push'u ve CI sonrası main'e alınıp push edilsin". This branch: review rounds until no P1/P2, then branch push, branch CI, `--no-ff` merge into main, main push, main CI. No live copy, no DSH restart, no release, no npm publish; the branch and its worktree stay.
+
+Fixes (all in the working tree after 1293b0e5):
+1. P1, an inflected later message did not revoke ("Dalı ve klasörünü şimdilik silmeyelim, …"): (A) `removalApprovals` reads each later human message once (`revokeRead`); a message with a stop word that names a kind (`TR_ANY_BRANCH`, `TR_ANY_WORKTREE` on the folded text) revokes that kind. (B) `contentWordsOf` and `revokeWordOf` compare stems (the first `REVOKE_WORD_MIN` = 5 letters), so "hazırlığı" shares "hazir" with "hazırlık". `REVOKE_FRAME` holds stems now.
+2. P2, shell spellings of the name: `notifyForms` gives two forms of a text, both with line continuations out and quotes and escapes out; the second also decodes `\xHH`, `\uHHHH`, `\UHHHHHHHH`, `\NNN` (bash `$'…'`, probe: `shellCommands` keeps `$'…'` escapes as text), pwsh `` `u{…} `` and `%XX`. Probe: `shellCommands` already joins a backslash-newline inside a word.
+3. P3, `contentWordsOf` filtered stop words after the fold: it now runs `stopWordOf` on the NFC, tr-lower-case word first ("kalsın" is no content word).
+4. P3, globs: a glob word matches when its basename wild-matches the file name and its path has "notify", "assistant-", ".dsh", "storages" or "dsh-composer-plus"; a bracket class reads as `?`. Whole-folder writes and globs in another folder are in the ponytail limits of the comment.
+5. P3, shell reads were refused. Decision (recorded here): the guard refuses only a shell text that names the file or the route when one of its simple commands can write. A command that cannot write: `cat head tail grep rg wc ls stat diff jq` (`NOTIFY_READ`; `less` is not in it: `-o` writes a log) or git `grep log show diff status blame commit` after only `-C <dir>`/`--no-pager`, with no write redirect and no `--output`, `--pre`, `--open-files-in-pager`, `-O` (`NOTIFY_WRITE_WORD`). A pipe into any other program (`| tee`, `| sh`, `| xargs`) is refused. Route calls (curl) stay refused. Fetch and browser tools: only `composer-plus.assistant-notify-chat(?!s)` (`NOTIFY_ROUTE`, also after `%XX`); `NOTIFY_TOOLS` does not match `request_secret`. `notifyRefusal` names the read-only commands.
+6. P3, `holds()` was quadratic: `approvalKinds` runs first, and only a message that names a kind is compared with the later messages; each later message is folded and read once.
+7. P3, `REVOKE_PHRASE` gets the whole words dur, durdur…, durun, stop, cancel. Decision (recorded here): a bare "iptal" is not added, because it is also a noun in feature names ("iptal ekranı"); "iptal et", "iptal ediyorum" stay.
+8. P3, test gaps: rows for the inflected messages (3 from the review and one more), "kalsın" in the approval and in a later message, a long message about the branch without a stop word, a fork with `inheritedEventCount` 1, Tether's upper-case UUID (allow and revoke), a typed prompt in the inbox (approve and revoke), a `composer-plus-rollback` marker; relayRefusal rows for a stem, "kalsın", "dur", "STOP", "cancel" and "iptal" as a noun; notify rows for backslash-newline, `$'\x6e…'`, `$'\156…'`, `%6E` (bash and web_fetch), three globs, tee, sed -i, redirects, a pipe into tee, `git log --output`, `rg --pre`, a here-document; pass rows for cat, jq | head, git grep, git commit -m, a glob in another folder, a pwsh read, a GitHub URL with the file name, request_secret.
+9. P4, texts: the `removalApprovals` doc comment names both kinds of message; `removalRefusal` says that the user can type the approval in the Assistant chat or in this chat (for a subagent: its parent chat), and its start stays the same; "first in the pre-execute chain" in this plan is now "refuses without calling `next()`".
+10. P4, the `tether/FEATURES.md` row now says "is refused (a guard rail, with the limits in `index.js`; reads stay)" and names the stem rule.
+
+Checks after the fixes: `node test/removal-guard.test.mjs`, `node test/assistant-task-guards.test.mjs`, `node test/protected-files.test.mjs`, `node test/assistant.test.mjs`, `node test/assistant-guards.test.mjs`, `node test/approve-button.test.mjs`, `node test/tether-parity.test.mjs` exit 0; `npm test` 195/195; `git diff --check` clean.
+
+Round 1 fixes: commit 8390572b. Local main 28076a58 merged into the branch: merge commit 630c51ae, no conflict (README and docs/features.json changes come only from main; the branch diff does not touch them). `npm test` 196/196 after it.
+
+## Review round 2 (review-guard-2, separate subagent, on main...630c51ae): P0 0, P1 1, P2 4, P3 3, P4 1 (not clean; the second round in a row with a P1)
+Fixes:
+1. P1, an assignment or a path before the program name made any command read-only (`X=/bin/cat cp … assistant-notify-chats.json` overwrote the file in the reviewer's scratch copy): `readOnly` compares the first word itself, in lower case, with `NOTIFY_READ` (not `commandName`). `./cat` and `X=/bin/cat curl …` are refused now.
+2. P2, git grep's `--open=`, `--open-files=` and `-nO<cmd>` ran a program: `NOTIFY_WRITE_WORD` refuses `--op…` and a short group with `O` (over-deny of `ls -O` is accepted).
+3. P2, `\U0000006e` in `$'…'`: the decoder is case-sensitive and reads `\U` (8 digits) before `\u` (4 digits).
+4. P2, `globNames` was quadratic on many "[" (12 s at 100 000): it runs only on a word with `*`, `?` or `[`, and the class regex has no "[" inside. Timing row: under 2 s.
+5. P2, a long later message that forbids a removal without a kind word ("Şimdilik hiçbir şeyi silme, …", "Do not delete the folder yet, …") kept the approval: a later message with a stop word and a removal word (`REMOVAL_WORD`: sil, kaldır, delete, remove) that names no kind revokes both kinds. A message that names a kind revokes only that kind (the existing row "Geçici klasörü şimdilik silme" keeps the branch approval).
+6. P3, `REVOKE_PHRASE` was quadratic on "onay" x 25 000: the whole expression starts at a word start. Timing row: under 2 s.
+7. P3, an empty `$''` or `$""` inside the name: `notifyForms` leaves out a `$` before a quote.
+8. P3 (the reviewer's inference, not verified): a terminal input tool, bash 5.3 `${ cmd;}` and a pwsh hash table `@{…}`. A tool with terminal, shell, command or exec in its name whose arguments name the file or the route is refused (`NOTIFY_TERMINAL`; the name of dsh's terminal write tool is not verified); `readOnly` refuses a word with `${` and a space, tab or `|`, and in pwsh a word with `(` or `{`.
+9. P4, the `NOTIFY_READ` comment: "cannot write this file …; git commit writes only in .git; a hook is a script file (a limit above)".
+Test rows: 11 shell rows and 1 terminal row (refused), `git log -- <file>` (passes), two timing rows, three removal rows.
+The reviewer could not delete its scratch folder `~/Library/Caches/cp-onay-kurali/review2-home` (the live removal guard refused a removal with a variable).
+
+Round 2 fixes: commit 2d2b212a.
+
+## Review round 3 (review-guard-3, separate subagent, on main...2d2b212a): P0 0, P1 0, P2 2, P3 5, P4 0 (not clean: two P2)
+Fixes:
+1. P2, a digit in a git grep group (`-2Ocp`, `-n2Oecho`; the reviewer ran `-2Oecho` in this repository and git ran echo as the pager): `NOTIFY_WRITE_WORD` refuses `-[^-]*O`. `git grep -n2 -e …` still passes.
+2. P2 (added by round 2), a bracket class with "[" inside (`[[n]`): `globNames` replaced each class (`\[[!^]?\]?[^\]]*\]+`, a class ends at its first "]") with `*`, so `[[n]`, `[[:lower:]]` and `[]n]` match; each scan ends at the next "]" (linear). Round 4 found that this misses a class that holds a class and more text (`[[:alpha:]x]`); see round 4.
+3. P3, the long s "ſ" (APFS opened `aſſiſtant-notify-chats.json` as the file): `notifyForms` and `globNames` read the NFKC form; `NOTIFY_NAME` and `NOTIFY_ROUTE` have the `u` flag.
+4. P3, the JavaScript escape `\u{6e}` (browser_evaluate, node -e): the decoder reads `\u{…}` and pwsh `` `u{…} ``, and printf `%b`'s `\0NNN`.
+5. P3, `rg --hostname-bin=<program>`: `NOTIFY_WRITE_WORD` refuses `--hostname…`.
+6. P3, missed revokes ("Hiçbir şeyi temizlemeyin", "Do not prune anything yet"): `REMOVAL_WORD` also has temizl, dokun, prune, clean, touch. Not added: a message that only says "bekle"/"hold on" without a removal word (a long message of that kind is in the documented limit of the owner's cut; a short one revokes).
+7. P3, false revoke ("Sorun yok, eski yorumları silebilirsin, …"): the stop word and the removal word must be in one clause (`HOLD_CLAUSE`: , ; . : ! ? ama fakat ancak but).
+Test rows: 7 refused shell rows, 1 browser row, 1 pass row (`git grep -n2`), 3 removal rows. Checks: the seven affected test files exit 0, `npm test` 196/196, `git diff --check` clean.
+Not changed (the reviewer's "close to the listed limits"): extglob `@(n)` and zsh `(n|q)` glob names; the real name of dsh's terminal input tool (not verified).
+
+Round 3 fixes: commit 020c622b.
+
+## Review round 4 (review-guard-4, separate subagent, on main...020c622b): P0 0, P1 0, P2 3, P3 2, P4 0 (not clean: three P2). NOT FIXED YET
+Findings and the fix to make (decided, not yet in the code):
+1. P2, `globNames`: the class regex ends a class at the first "]", so `[[:alpha:]x]`, `[x[:alpha:]y]`, `[[=n=]x]`, `[[.n.]x]`, `[[:lower:][:digit:]_]`, `[n]x]` and a full-width "］" (NFKC turns it into "]", bash keeps it as a class member) pass; the reviewer saw bash 3.2 expand `[[:alpha:]x]` and `[p］x]` to a real file. Fix: in the last path part, replace everything from the first "[" to the last "]" with `*`, on the raw word, then NFKC; remove the class regex. Correct the round 3 text above ("each class up to the word's last ]") in the same commit.
+2. P2, `HOLD_CLAUSE` (round 3) misses long holds where the stop word and the removal word are in other clauses ("Bekle, hiçbir şeyi silmeden önce bana sor, …", "Hold on. Nothing gets deleted until …"): a regression against round 2 and main. Fix: back to the round 2 rule (a stop word and `REMOVAL_WORD` anywhere in a message that names no kind revoke both kinds), delete `HOLD_CLAUSE`, change the test row "Sorun yok, eski yorumları silebilirsin" to a revoke (an accepted false revoke: over-deny), add rows for the two missed holds.
+3. P2, `shellNames` trusts `shellCommands`: a nested backtick (``cat `cat \`cp … <file>\`` ``) and `(( cat<<true ))` with a `cp` line after it read as read-only (the parser misreads them). Fix: the read-only pass only for a text without a backtick, `<<`, `((` or `$[`, and `shellCommands(text, pwsh, 0, false, seen)` with `seen.odd` refusing; name the parser limit in the comment above `NOTIFY_FILE`; add the two rows.
+4. P3, APFS folds "ß" and "ẞ" to "ss" (the reviewer checked every code point U+0080 to U+2FFFF: only these two are not covered): after NFKC, `.replace(/[ßẞ]/gu, 'ss')` in `notifyForms` and `globNames`; one test row.
+5. P3, `\u{000006e}` (leading zeros): decoder pattern ``[`\\][uUx]\{0*([0-9a-fA-F]{1,6})\}``; name Perl `\x{…}`, `\o{…}`, `\N{…}` and Python `\N{…}` in the encoded-command limit; one test row.
+Verified by the reviewer as correct: the round 3 option fixes, `[[n]`, `[[:lower:]]`, `[]n]` and other classes, ſ and ﬆ, `\u{6e}`, `\0NNN`, `$((1<<true))`, Turkish İ/ı in the clause split, linear time on 100 000-character inputs.
+Review P1 history: round 1 P1, round 2 P1, round 3 none, round 4 none.
+
+## Last checkpoint
+- 2026-12-16, third chat, about 180 tool calls (over the 150 limit): stopped after review round 4.
+
+## Fourth chat (2026-12-16/17): round 4 fixes in the working tree, NOT COMMITTED
+Approval (exact text, typed by Furkan in the Assistant chat on 2026-12-16, onay-jetonu: 2026-12-16-cp-sohbet-2): "Onaylıyorum (canlı değil): Composer Plus'ta sabitlenen proje hep üstte dalı (README cümlesi dahil) ve onay kuralı dalı yeni sohbetlerde sürsün: güncel main elle alınsın (plan, client.js, features.json ve README dil metinleri), review bulguları düzeltilsin, testler, ekran görüntüsü ve review; main'de kırmızı 5 tarayıcı testi yeni dalda düzeltilsin; Auto review onay kuralı dalı da düzeltilsin; hepsi yalnız yerel commit". Scope: local commits only. Branch push, main merge and main push need a new approval (steps 8 and 9 of the old list are out of this scope).
+
+Done:
+- Local main ea486c9b merged into the branch: merge commit 425117d6, no conflict. The branch's changed lines (`git diff main...HEAD` of index.js and the four test/doc files) are the same before and after the merge (sorted +/- lines compared).
+- Working tree (not committed; `git status`: ` M index.js`, ` M test/protected-files.test.mjs`, ` M test/removal-guard.test.mjs`):
+  1. Round 4 P2 (hold rule): `HOLD_CLAUSE` deleted; `removalApprovals` is back at the round 2 rule (a stop word and `REMOVAL_WORD` anywhere in a later message that names no kind revoke both kinds). Rows: "Bekle, hiçbir şeyi silmeden önce bana sor, …" (branch and worktree), "Hold on, do not hurry. Nothing gets deleted until …", and "Sorun yok, eski yorumları silebilirsin, …" now expects a revoke (accepted over-deny).
+  2. Round 4 P2 (globs): `globNames` reads, in the last path part, all from the first "[" to the last "]" as one `*` on the raw word, then NFKC, ß/ẞ as "ss", lower case; `NOTIFY_GLOB_PATH` reads the whole folded word. Rows: `[[:alpha:]x]`, `[x[:alpha:]y]`, `[[=n=]x]`, `[[.n.]x]`, `[[:lower:][:digit:]_]`, `[n］x]`.
+  3. Round 4 P2 (parser): `shellNames` refuses (never read-only) a text with a backtick, `<<`, `((`, `$[` or `seen.odd`. Rows: the nested backtick and `(( cat<<true ))` with a cp line.
+  4. Round 4 P3: `notifyForms` maps ß/ẞ to "ss" (rows `aßistant-…`, `AẞISTANT-NOTIFY-*.JSON`).
+  5. Round 4 P3: the decoder reads `\u{0…}`, pwsh `` `u{0…} `` and Perl `\x{…}` with leading zeros (rows `\u{000006e}`, Perl `\x{6e}`).
+- Proof that the new rows were red before (probes with a copy of the 020c622b expressions, not committed): the old class regex gave false for all six bracket words and for `AẞISTANT-NOTIFY-*.JSON`; the old decoder did not name the file for `\u{000006e}` and `\x{6e}`; `shellCommands` reads the nested backtick as `[cat, \`cp, x.json, st/…\`], [cat, ""]` and `(( cat<<true ))\ncp …` as `[cat]`, both read-only under the old rule, and `seen.odd` is false for both (so the backtick/<</(( text test does the work).
+- Checks on the working tree: `node test/{protected-files,removal-guard,assistant-task-guards,assistant,assistant-guards,approve-button,tether-parity}.test.mjs` exit 0; `npm test` 197/197; `test/browser-damon-projects.mjs` (headless, the only browser test that touches the notify file) passed on dsh 0.3.0-rc.2 and 0.2.2-rc.5.
+
+Open defects found in this chat (not fixed):
+- A. Regression of the working-tree `shellNames` against 020c622b (not against main: main has no notify guard): `shellNames` now gets its words from `shellCommands(…, seen)`, and `seen` adds a SUBST mark to a `$'…'` word with an escape, so `globNames` no longer matches it. Probe: `cp x.json st/$'assistant-\x6eotify-'*.json` gives `next` on the working tree; the same words without `seen` match under the 020c622b glob rule (replica probe: true without `seen`, false with `seen`). `cp x.json st/$'assistant-\x6eotify-chats.json'` (no glob) is still refused. Fix to make: `globNames` and `readOnly` read the words of `shellCommands(text, pwsh)` without `seen`; a second call with `seen` only sets the odd flag. Test row: the `$'…'*` word above.
+- B. Gap in the read-only pass (P2 candidate, not a regression against main): `git log $'--outp\x75t=st/assistant-notify-chats.json'` gives `next` on the working tree; git ran `git log $'--outp\x75t=out.txt'` in a scratch repository and wrote out.txt. `readOnly` tests `NOTIFY_WRITE_WORD` on the undecoded word. Fix to make: test `NOTIFY_WRITE_WORD` (and the read program name) also on the decoded form (`notifyForms(word)[1]`), or refuse the read-only pass for a word with `$'`. Test row: the command above.
+- C. A comment-only edit (the encoded-command limit of the ponytail comment above `NOTIFY_FILE`) was refused by Auto review; the text was not changed.
+- Auto review refused two edits of index.js in this chat and then refused every change of index.js for the rest of the turn. So A and B are open and index.js is not committed: committing a working tree with a known regression would keep a weaker gate.
+
+## Last checkpoint
+- 2026-12-17 00:2x, fourth chat, about 60 tool calls: stopped because Auto review locked index.js for the turn. Branch head: this plan commit on top of 425117d6 (merge of main ea486c9b). The working tree keeps the uncommitted round 4 fixes in index.js, test/protected-files.test.mjs and test/removal-guard.test.mjs ON PURPOSE: the next chat's step 1 finds these three files changed (expected, not foreign work). No other file may be changed.
+- Last passing test commands (working tree): `npm test` 197/197; `TMPDIR=~/Library/Caches/cp-onay-kurali/lead-probe/tmp PLAYWRIGHT=<Mergen playwright> node test/browser-damon-projects.mjs <0.3.0-rc.2 bin> <0.2.2-rc.5 bin>`.
+- Open steps, in order: (1) with an approval that names the index.js change: fix A and B with their test rows; (2) the seven affected test files, `npm test`, browser-damon-projects; (3) commit index.js and the two test files; (4) review-guard round 5 (separate subagent, work folder `~/Library/Caches/cp-onay-kurali/review5-home`) on `git diff main...HEAD`; repeat until a round has no P1/P2 (three rounds in a row with a P1: stop and report); (5) fix its P3/P4, tests; (6) merge local main by hand if it moved, tests; (7) plan commit. Branch push and main merge need a new approval.
+- Review P1 history: round 1 P1, round 2 P1, round 3 none, round 4 none; no round 5 yet.
+- Scratch folders, left in place: the reviewers' `~/Library/Caches/cp-onay-kurali/review2-home`, `review3-home`, `review4-home` (the live removal guard refused a removal with a variable). This chat's `~/Library/Caches/cp-onay-kurali/lead-probe` (a scratch git repository `g` with out.txt, and the browser test's temp folders in `tmp`). Delete them with literal paths at the end of the task.
+
+## Fifth chat (2026-12-17): round 5 is the last review round
+Approval (exact text, typed by Furkan in the Assistant chat on 2026-12-17, onay-jetonu: 2026-12-17-cp-onay-kurali-1): "Onaylıyorum (canlı değil): Composer Plus onay kuralı dalı yeni sohbette sürsün: index.js'te bildirim koruması ve salt okunur komut kontrolü düzeltmeleri (iç içe köşeli parantez, uzun mesajı parçalara ayıran kural, iç içe backtick, ß, sıfırlı kaçış, kaçışlı glob, kaçışlı git log seçeneği), protected-files ve removal-guard testlerine test satırları, plan dosyasına kontrol noktası; testler, review ve yalnız yerel commit". Commit approval for the round 5 fixes and this checkpoint: Furkan in this chat, 2026-12-17. Scope: local commits only.
+Rule change (Furkan, 2026-12-17, also in ~/.dsh/AGENTS.md "Tek review turu"): each change gets one review round only. Round 5 is the last round of this branch. No round 6 or later round.
+
+Done:
+- 718ed6f0: round 4 fixes and the open defects A and B of the fourth chat (`globNames`/`readOnly` read the words without `seen`; `NOTIFY_WRITE_WORD` also on the decoded word), with their test rows.
+- Review round 5 (separate subagent, work folder `review5-home`, on `git diff main...HEAD`): P0 0, P1 0, P2 4, P3 4, P4 2. All ten findings fixed in b28a9ca6:
+  1. F1 (P2): a CR character makes a shell text "never read-only" (`shellCommands` reads `\r` as whitespace; bash does not).
+  2. F2 (P2): pwsh only: `<#`, U+0085, the dashes U+2013–U+2015, the quotes U+2018–U+201E and other Unicode whitespace make a text "never read-only" (source: PowerShell CharTraits.cs).
+  3. F3 (P2): code tools (`NOTIFY_TERMINAL` adds `code`: run_code, cua_run_code, browser_run_code_unsafe) are checked before the notify tools.
+  4. F4 and F8 (P2/P3): `ALL_WORD` and `PAUSE`, only in `removalApprovals`; `REVOKE_PHRASE` and `relayRefusal` did not change.
+  5. F5 (P2): `routeGlob` refuses a curl URL glob (`[…]`, `{…}`) that matches the notify route.
+  6. F6 (P3): `named` folds the base name (NFKC, ß) before the compare.
+  7. F7 (P3): `readOnly` drops `2>/dev/null`, `2> /dev/null` and `2>&1` before the check.
+  8. F9 (P4): the ponytail limit names a folder name written as a glob.
+  9. F10 (P4): `echo` is in `NOTIFY_READ`.
+- Test rows: protected-files 14 shell deny rows (2 CR, 7 pwsh, 3 curl glob, 2 redirect), 5 refused tool calls, 5 pass rows; removal-guard 4 rows. Red on 718ed6f0: the new deny rows gave `ask` (the 2 redirect rows already gave deny), the 4 shell pass rows gave `deny`, removal-guard failed at the first new row. The two pwsh rows added after the fix (form feed, en dash): red state from code reading only.
+- Checks on b28a9ca6's tree: the seven affected test files exit 0; `npm test` 197/197; `test/browser-damon-projects.mjs` passed on dsh 0.3.0-rc.2 and 0.2.2-rc.5; `git diff --check` clean; `node --check index.js` OK; a node probe of 20 cases gave 19 OK (the miss is the first open item below), 46 ms for 100 000-character inputs.
+
+Open (not fixed, no later review round):
+- `cat <file> &>/dev/null` gives deny (over-deny, not a bypass). Not fixed in this chat.
+- F1 root cause: `shellCommands` reads `\r` as whitespace. The removal guard and Blocked commands probably have the same gap (not verified). The same code is on main. A fix needs its own approval. Fixed on main by 49b82808 (fix/shell-reader-carriage-return) and merged into this branch in the sixth chat (see below).
+- Local main moved to e14fe76a (merge base ea486c9b). `git merge-tree --write-tree main HEAD` shows conflicts in IMPLEMENTATION_PLAN.md and tether/FEATURES.md. A main merge is not in this approval.
+- Against 020c622b, one test expectation changed on purpose: "Sorun yok, … silebilirsin" is a revoke (round 4, accepted over-deny).
+
+Not verified:
+- APFS ignorable characters and the first create of `aßistant-…` on a real file system.
+- The CR effect on the removal guard.
+- pwsh behavior (pwsh is not installed; code reading of CharTraits.cs only).
+- The real notify route over HTTP (not called, by rule).
+
+## Last checkpoint
+- 2026-12-17, fifth chat: branch head is this plan commit on top of b28a9ca6. The working tree is clean.
+- Open steps: none in this approval. No review round 6. Branch push, main merge (e14fe76a, conflicts above) and main push need a new approval.
+- Scratch folders, left in place: `~/Library/Caches/cp-onay-kurali/lead-probe` (scratch git repository `g`, browser temp folders in `tmp`), `review2-home`, `review3-home`, `review4-home`, `review5-home`. Delete them only with literal paths.
+
+## Sixth chat (2026-12-18): main merge, one review round, merge into main
+Approval (exact text, typed by Furkan in the Assistant chat on 2026-12-18, token 1218-cp-onay-1): "Onaylıyorum (canlı değil): Composer Plus onay kuralı dalına main elle alınsın (IMPLEMENTATION_PLAN.md iki taraf, tether/FEATURES.md main'in 2 ve dalın 1 satırı korunur), testler, tek review, dal push, CI, main, main CI; sonra feat/approval-guard-rules dalı ve geçici klasörler silinsin: /Users/furkancakir/Desktop/FurkanPRS/Kodlar/Projeler/test/dsh-composer-plus/.worktrees/feat-approval-guard-rules, /Users/furkancakir/Library/Caches/cp-onay-kurali". Not live: no live copy, no DSH restart. origin/feat/approval-guard-rules is not in this approval.
+
+Done:
+- Merge of local main 1c2c583d (= origin/main, 78 commits): merge commit 1d113957. Conflicts in IMPLEMENTATION_PLAN.md (both sides kept: this section first, then main's "Pinned projects always on top") and tether/FEATURES.md (this branch's "Approval guard rules" row and main's two rows "Status panel header, tabs and card buttons" and "Branch and worktree removal guard reads PowerShell and ssh"). The branch's changed lines of index.js and the three test files are the same before and after the merge (sorted +/- lines of `git diff ea486c9b 98456355` and `git diff main HEAD` compared).
+- Red after the merge: `test/assistant-task-guards.test.mjs` (item 7, `bash -c 'node /tmp/probe.mjs'`) and `test/protected-files.test.mjs` (pwsh `Get-Content $HOME\…`). Cause: main's `shellCommands` reads `seen.exp`, `seen.ps` and `seen.called`; the notify guard gives `seen = {}`, so a bash variable, `bash -c` or any pwsh command threw and the guard refused the call ("could not read this call"). Fix f8328ead: `shellCommands` creates the sets that a caller does not give (`??=`; `removalKinds` gives its own sets). Two pass rows in protected-files.
+- The one review round (review-guard, separate subagent, on `git diff main...HEAD` at f8328ead): P0 0, P1 0, P2 0, P3 2, P4 1. All fixed in the commit after f8328ead:
+  1. P3: an attached here-string at the end (`bash <<<'echo hi'`, `sh <<<ls`, pwsh `bash <<<ls`) made main's `rereads` give the range end k + 2 and `shellCommands` threw (`words[k + 1].includes`); the notify guard refused the call, and `removalKinds` threw too. Fix: the range ends at k + 1 for an attached here-string. Pass rows in protected-files and removal-guard.
+  2. P3: the `\r` rule of `shellNames` (review round 5, F1) was redundant after main 49b82808 and refused a CRLF read (`cat <file>\r\n`, `git log … -- <file>\r\n`). Fix: `\r` taken out of the rule; the two comments corrected. The three CR deny rows stay and still pass (the reader finds `cp` and `Set-Content`). Pass rows for the two CRLF reads.
+  3. P4: this checkpoint, and the F1 root cause line above.
+- Red proof of the new rows: a test copy of f8328ead (`git archive` into `~/Library/Caches/cp-onay-kurali/red-proof`) with the new test files: protected-files failed at `bash <<<'echo hi'`, removal-guard failed at the here-string row; with only the here-string fix in the copy, protected-files failed at `cat …\r\n`.
+- Reviewer's checks without a finding: the `??=` fix does not change the sets of `removalKinds`; Blocked commands calls the reader without `seen`; main's word marks (HOME_MARK, PWD_MARK, GROUP_MARK, SUBST) make a word not read-only (fail closed); a gate probe over the 80 shell deny rows and 27 pass rows gave 0 wrong; main changed none of `removalApprovals`, `relayRefusal`, `typedMessages`, `APPROVAL_HOLD`.
+
+Review findings not verified (reviewer): the real `tools/pre-execute` order of dsh; whether a chat_send or gateway prompt can carry an upper-case UUID; real bash and pwsh behavior for the CR rows; other dsh file-write tool names.
+
+## Last checkpoint
+- 2026-12-18, sixth chat: the review fixes and this plan are committed on the branch. No later review round.
+- Last passing test commands: the eight affected test files (protected-files, removal-guard, assistant-task-guards, blocked-commands, assistant, assistant-guards, approve-button, tether-parity) exit 0; `npm test` 197/197; `TMPDIR=~/Library/Caches/cp-onay-kurali/lead-probe/tmp PLAYWRIGHT=<Mergen playwright> node test/browser-damon-projects.mjs <0.3.0-rc.2 bin> <0.2.2-rc.5 bin>` ok (headless).
+- Open steps: push the branch, branch CI (test, browser); merge into main in the main folder (only when main is still 1c2c583d), push main, main CI; then delete the local branch, the worktree folder and `~/Library/Caches/cp-onay-kurali`. No branch commit after the merge into main.
 
 # Pinned projects always on top (branch fix/pinned-projects-on-top, base main 085df558, 2026-12-16)
 

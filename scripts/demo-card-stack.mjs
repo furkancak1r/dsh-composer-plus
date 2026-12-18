@@ -8,7 +8,7 @@
 // 3 Sürüyor (2 tasks and 1 item of Damon), 2 Bugün bitti, 2 notes of yours. The tasks are subagents of the Damon chat
 // that the fake model starts; their children end or keep running by their prompt words.
 import { createServer } from 'node:http';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { spawn, execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, mkdir, writeFile, symlink, realpath, rm } from 'node:fs/promises';
@@ -71,7 +71,8 @@ export async function fakeModel(calls = [], lang = 'tr', { onRequest } = {}) {
       const parsed = JSON.parse(body); const msgs = parsed.messages ?? [];
       onRequest?.(parsed);
       // A subagent child whose prompt starts with "DEMO-FAIL:" gets a provider error (HTTP 400): its task fails.
-      if (msgs.some((m) => m.role === 'user' && /^DEMO-FAIL:/.test(textOf(m.content).trim()))) {
+      // dsh 0.2.3+ starts the child's prompt with "Agent <name> sent a message: " (dsh-subagent createAgentMessage).
+      if (msgs.some((m) => m.role === 'user' && /^(?:Agent \S+ sent a message: )?DEMO-FAIL:/.test(textOf(m.content).trim()))) {
         res.writeHead(400, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: { message: 'Provider rejected the request (HTTP 400)', type: 'invalid_request_error' } })); return;
       }
       res.writeHead(200, { 'content-type': 'text/event-stream' });
@@ -89,7 +90,7 @@ export async function fakeModel(calls = [], lang = 'tr', { onRequest } = {}) {
       // Composer Plus's guard notes (installAssistantProgressGuard: "Task discipline: …", "Composer Plus: …") are not yours.
       const isOwn = (m) => m.role === 'user' && !/^<|^Current runtime context|^Time sampled|^\[Composer Plus|^Task discipline:|^Composer Plus: /.test(textOf(m.content).trim()) && !NOTICE.test(textOf(m.content).trim());
       const own = msgs.findLastIndex(isOwn);
-      const newest = textOf(msgs[own]?.content ?? '');
+      const newest = textOf(msgs[own]?.content ?? '').replace(/^Agent \S+ sent a message: /, '');
       const after = msgs.slice(own + 1);
       const step = after.filter((m) => m.role === 'tool').length;
       const lastNotice = msgs.at(-1)?.role === 'user' && NOTICE.test(textOf(msgs.at(-1).content).trim());
@@ -218,8 +219,11 @@ export async function fakeModel(calls = [], lang = 'tr', { onRequest } = {}) {
 }
 
 /** A throwaway dsh home with Composer Plus (this repo, linked; `plugin`: another copy, for example main's files), the fake
- * model, made-up projects and Damon on. */
+ * model, made-up projects and Damon on. `plugin` must be a git checkout (a `.git` folder or a worktree's `.git` file): the
+ * Host half sends the anonymous usage count only from a copy without `.git` (index.js installActiveCount), and a test
+ * must not add to the release's counts. For the files of an older commit: `git worktree add --detach <dir> <commit>`. */
 export async function demoHome(modelPort, { plugin = repo } = {}) {
+  if (!existsSync(join(plugin, '.git'))) throw Error(`demoHome: ${plugin} is not a git checkout (no .git): its Host half would send the usage count`);
   const home = await realpath(await mkdtemp(join(tmpdir(), 'dsh-card-stack-')));
   const dshHome = join(home, '.dsh'); const profile = join(dshHome, 'profiles/web');
   await mkdir(join(profile, 'node_modules'), { recursive: true });
