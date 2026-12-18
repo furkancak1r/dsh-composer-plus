@@ -15,6 +15,7 @@
 const TASK_ITEM = {
   type: 'object',
   properties: {
+    acceptanceRevision: { type: 'integer', minimum: 0 },
     id: { type: 'string' },
     title: { type: 'string' },
     status: { type: 'string' },
@@ -26,6 +27,7 @@ const TASK_ITEM = {
 const TASK_DETAIL = {
   type: 'object',
   properties: {
+    acceptanceRevision: { type: 'integer', minimum: 0 },
     id: { type: 'string' },
     title: { type: 'string' },
     description: { type: ['string', 'null'] },
@@ -230,6 +232,8 @@ const PDOS_RPC = {
       input: {
         type: 'object',
         properties: {
+          executionId: { type: 'string' },
+          acceptanceRevision: { type: 'integer', minimum: 0 },
           taskId: { type: 'string' },
           result: { type: 'string' },
           checks: {
@@ -1445,6 +1449,7 @@ function renderPanel(ctx, props) {
         const verifyButton = btn('Doğrula');
         verifyButton.onclick = () => act(() => rpc().verify({
           taskId: task.id,
+          acceptanceRevision: task.acceptanceRevision ?? 0,
           result: 'PASS',
           checks: [{ name: 'panel check', result: 'PASS' }],
         }));

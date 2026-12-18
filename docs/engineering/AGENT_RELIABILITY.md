@@ -1,0 +1,17 @@
+# PDOS agent reliability
+
+U07 maps the [article’s eleven principles](https://x.com/i/article/2129562293901889536) to the dsh Host. Implementation paths below start at `src/pdos/`. Tests are relative to the repository root.
+
+| Principle | Implementation and check | Limit or open work |
+| --- | --- | --- |
+| 1. Define an evaluable contract | `engine/commands.mjs` clears the verdict and increments the acceptance revision when criteria change. `test/pdos-store.test.mjs` checks stale submissions. | Free text can still leave success ambiguous. |
+| 2. Make execution observable | `routes/host-routes.mjs` records execution, session and request IDs before sending the prompt. See `test/pdos-routes.test.mjs`. | A request ID alone cannot establish delivery. |
+| 3. Separate context, memory, state and history | `routes/host-routes.mjs` builds prompt context from task fields and matching project patterns. `store/pdos-store.mjs` rebuilds task and pattern state from events. See `test/pdos-store.test.mjs`. | A signature match cannot establish that commands still suit the workspace. |
+| 4. Bound feedback loops with evidence | `engine/reconciler.mjs` plans bounded starts. `engine/retry.mjs` defines bounded retry delays. See `test/pdos-engine.test.mjs`. | Slot limits do not measure progress. Stall detection and spending limits remain open. |
+| 5. Model dependencies | `domain/dag.mjs` detects cycles. Manual and automatic starts in `routes/host-routes.mjs` check prerequisites before and after chat creation. See `test/pdos-domain.test.mjs` and `test/pdos-routes.test.mjs`. | Independent tasks can still write the same files. |
+| 6. Return only the failed unit | `engine/commands.mjs` targets verification and transitions by task ID. `domain/state.mjs` defines revision paths. See `test/pdos-domain.test.mjs`. | Shared causes still require review of other tasks. |
+| 7. Reconcile before retry | `engine/recovery.mjs` and `routes/host-routes.mjs` reattach live sessions or flag uncertain delivery. A prompt error returns 502 with the session ID and attempts to move a running task to WAITING_USER. See `test/pdos-routes.test.mjs`. | Inspect the linked chat and external effects. To clear the dispatch guard, record FAIL with a failed check tied to the latest execution. The agent must not report running. Missing agent data cannot prove inactivity. |
+| 8. Verify independently | `engine/commands.mjs` checks the acceptance revision and latest execution ID. Starting a run clears the previous verdict. Completion needs a stored PASS or a named manual acceptance. See `test/pdos-store.test.mjs`. | Recording checks does not independently run them. |
+| 9. Put humans at decision points | `routes/host-routes.mjs` requires autonomy ≥3 for both start paths and routes uncertain outcomes to user review. See `test/pdos-routes.test.mjs`. | Project autonomy gives no artifact-specific approval. |
+| 10. Test improvements from experience | `engine/commands.mjs` records learned pattern outcomes and disables poor performers. `test/pdos-store.test.mjs` checks thresholds and replay. | Suggestions still need validation on the current task. |
+| 11. Start with a small complete system | `routes/host-routes.mjs` checks running and starting tasks and reserves a slot synchronously before awaiting chat creation. A finally block releases the reservation. See `test/pdos-routes.test.mjs`. | The two-slot reservation is atomic within one Host instance. It provides neither cross-process locking nor exactly-once delivery. |

@@ -198,10 +198,13 @@ try {
   assert.equal((await rpcImpl.transition({ taskId: rpcCreated.taskId, to: 'READY' }, {})).to, 'READY');
   // RUNNING attaches a fresh lease automatically; the full lifecycle then passes.
   assert.equal((await rpcImpl.transition({ taskId: rpcCreated.taskId, to: 'RUNNING' }, {})).to, 'RUNNING');
+  await rpcImpl.verify({ taskId: rpcCreated.taskId, result: 'PASS', checks: [{ name: 'old', result: 'PASS' }] }, {});
   assert.equal((await rpcImpl.transition({ taskId: rpcCreated.taskId, to: 'PAUSED' }, {})).to, 'PAUSED');
   assert.equal((await rpcImpl.transition({ taskId: rpcCreated.taskId, to: 'RUNNING' }, {})).to, 'RUNNING');
+  assert.equal((await rpcImpl.get({ taskId: rpcCreated.taskId }, {})).task.verificationResult, null);
+  await rpcImpl.transition({ taskId: rpcCreated.taskId, to: 'VERIFYING' }, {});
+  await assert.rejects(rpcImpl.transition({ taskId: rpcCreated.taskId, to: 'COMPLETED' }, {}), /fresh verification/);
   assert.deepEqual(await rpcImpl.verify({ taskId: rpcCreated.taskId, result: 'PASS', checks: [{ name: 'rpc check', result: 'PASS' }] }, {}), { taskId: rpcCreated.taskId, result: 'PASS' });
-  assert.equal((await rpcImpl.transition({ taskId: rpcCreated.taskId, to: 'VERIFYING' }, {})).to, 'VERIFYING');
   assert.equal((await rpcImpl.transition({ taskId: rpcCreated.taskId, to: 'COMPLETED' }, {})).to, 'COMPLETED');
   const rpcIdea = await rpcImpl.ideaCapture({ text: 'An idea from the panel' }, {});
   assert.match(rpcIdea.ideaId, /^ida_/);
@@ -651,7 +654,7 @@ try {
   assert.match(entryPuts.at(-1).value, /Project secret note/);
   await projDispose();
 
-  // Executor tick: an expired lease recovers (retry -> NEEDS_REVISION) and an autonomy>=3
+  // Executor tick: an expired lease recovers (opaque -> WAITING_USER) and an autonomy>=3
   // READY task starts in a fresh native session with a lease and an execution record.
   const tickDir = join(root, 'tickplace');
   const tickSeed = new VendoredPdosStore(join(tickDir, 'pdos'));
@@ -688,7 +691,7 @@ try {
   await tickDispose();
   const tickReader = new VendoredPdosStore(join(tickDir, 'pdos'));
   tickReader.open();
-  assert.equal(tickReader.state.tasks[stuck.taskId].status, 'NEEDS_REVISION', 'expired lease recovered to NEEDS_REVISION');
+  assert.equal(tickReader.state.tasks[stuck.taskId].status, 'WAITING_USER', 'opaque recovery waits');
   assert.equal(tickReader.state.tasks[startable.taskId].status, 'RUNNING', 'autonomy>=3 task started');
   const started = Object.values(tickReader.state.executions ?? {}).find((entry) => entry.taskId === startable.taskId);
   assert.equal(started?.sessionId, 'ses_tick');
@@ -697,8 +700,106 @@ try {
   assert.match(tickPrompts[0].text, /Startable/);
   assert.match(tickPrompts[0].text, /Tick requirement text/);
   assert.deepEqual(tickSwitches, [{ sessionID: 'ses_tick', model: { providerID: 'testprov', id: 'routed-model' } }]);
+  // Named manual acceptance remains a core operation, never an automatic PASS.
+  const manualId = startable.taskId;
+  tickReader.execute({ operationId: 'manual', type: 'task.verify', payload: { taskId: manualId,
+    verification: { executionId: started.id, result: 'MANUAL', checks: [{ name: 'inspection', result: 'SKIP' }] } } });
+  tickReader.execute({ operationId: 'inspect', type: 'task.transition', payload: { taskId: manualId, to: 'VERIFYING' } });
+  const complete = { taskId: manualId, to: 'COMPLETED' };
+  assert.throws(() => tickReader.execute({ operationId: 'anonymous', type: 'task.transition', payload: complete }), /manual acceptance/);
+  tickReader.execute({ operationId: 'signed', type: 'task.transition', payload: { ...complete, evidence: { acceptedBy: 'Demo reviewer' } } });
   tickReader.close();
 
+
+  // Two plugin setups overlap while the host creates the session. A lost reply
+  // may leave a live session, a durable check, or no observable result at all.
+  for (const outcome of ['busy', 'missing', 'idle', 'checked', 'revision', 'stillBusy']) {
+    const dataDir = join(root, 'dispatch-' + outcome);
+    const seed = new VendoredPdosStore(join(dataDir, 'pdos'));
+    seed.open();
+    const { projectId } = seed.execute({ operationId: 'project', type: 'project.upsert',
+      payload: { project: { name: 'Demo', roots: ['/work/tick'], autonomy: 3 } } });
+    const { taskId } = seed.execute({ operationId: 'create', type: 'task.create', payload: { title: 'Dispatch', projectId } });
+    seed.execute({ operationId: 'edit', type: 'task.update', payload: { taskId, patch: { acceptance: ['new contract'] } } });
+    seed.execute({ operationId: 'ready', type: 'task.transition', payload: { taskId, to: 'READY' } });
+    seed.close();
+    const gate = Promise.withResolvers();
+    let creates = 0, prompts = 0, probes = 0, promptText;
+    let api;
+    const config = {
+      ...ctx, options: { dataDir },
+      session: {
+        ...ctx.session,
+        create: async () => { creates++; await gate.promise; return { id: creates === 1 ? 'ses_dispatch' : 'ses_retry' }; },
+        prompt: async ({ text }) => {
+          prompts++;
+          promptText = text;
+          if (outcome === 'checked') {
+            const check = { taskId, result: 'PASS', checks: [{ name: 'contract', result: 'PASS' }] };
+            await assert.rejects(api.verify(check, {}), /stale acceptance revision/);
+            const { task } = await api.get({ taskId }, {});
+            const revised = { ...check, acceptanceRevision: task.acceptanceRevision };
+            await assert.rejects(api.verify({ ...revised, executionId: 'old' }, {}), /stale verification execution/);
+            await api.verify(revised, {});
+          }
+          throw new Error('lost response');
+        },
+        get: async () => {
+          probes++;
+          if (outcome === 'missing') throw new Error('unobservable');
+          return { status: { type: (outcome === 'busy' && probes === 1) || (outcome === 'stillBusy' && probes > 1) ? 'busy' : 'idle' } };
+        },
+      },
+    };
+    const first = await plugin.setup(config);
+    api = rpcRegistrations.at(-1).impl;
+    const second = await plugin.setup(config);
+    gate.resolve();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.match(promptText, /acceptanceRevision: 1/);
+    const status = async () => (await api.get({ taskId }, {})).task.status;
+    assert.equal(await status(), outcome === 'busy' ? 'RUNNING' : outcome === 'checked' ? 'VERIFYING' : 'WAITING_USER', outcome);
+    await second();
+    await first();
+    const now = Date.now;
+    try {
+      Date.now = () => now() + 600_000;
+      const restart = await plugin.setup(config);
+      api = rpcRegistrations.at(-1).impl;
+      await new Promise(resolve => setImmediate(resolve));
+      assert.equal(await status(), outcome === 'checked' ? 'VERIFYING' : 'WAITING_USER');
+      assert.deepEqual([creates, prompts, probes], [1, 1, outcome === 'busy' ? 2 : 1]);
+      if (outcome === 'checked') {
+        assert.equal((await api.get({ taskId }, {})).task.verificationResult, 'PASS');
+        await api.transition({ taskId, to: 'COMPLETED' }, {});
+      }
+      if (['idle', 'missing', 'revision', 'stillBusy'].includes(outcome)) {
+        await api.transition({ taskId, to: 'RUNNING' }, {});
+        await restart();
+        const resumed = await plugin.setup(config);
+        api = rpcRegistrations.at(-1).impl;
+        const check = { taskId, acceptanceRevision: 1, result: 'PASS', checks: [{ name: 'contract', result: 'PASS' }] };
+        if (outcome === 'idle') {
+          await assert.rejects(api.verify(check, { sessionID: 'ses_other' }), /stale verification session/);
+          await assert.rejects(api.verify(check, { sessionId: 'ses_other' }), /stale verification session/);
+          await api.verify(check, { sessionID: 'ses_dispatch' });
+          await api.transition({ taskId, to: 'VERIFYING' }, {});
+          await api.transition({ taskId, to: 'COMPLETED' }, {});
+        } else {
+          if (outcome !== 'missing') {
+            await api.verify({ ...check, result: 'FAIL', checks: [{ name: 'contract', result: 'FAIL' }] }, { sessionID: 'ses_dispatch' });
+          }
+          await api.transition({ taskId, to: 'NEEDS_REVISION' }, {});
+          await api.transition({ taskId, to: 'READY' }, {});
+        }
+        await resumed();
+        const retry = await plugin.setup(config);
+        await new Promise(resolve => setImmediate(resolve));
+        await retry();
+        assert.deepEqual([creates, prompts], outcome === 'revision' ? [2, 2] : [1, 1], outcome);
+      } else await restart();
+    } finally { Date.now = now; }
+  }
   // The TUI part registers palette/slash commands over a keymap layer; commands call the
   // server RPC through the TUI client and show host dialogs/toasts (no JSX of our own).
   const tuiModule = await import('../opencode/src/tui.ts');

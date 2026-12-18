@@ -123,14 +123,29 @@ try {
   assert.throws(() => store.execute({ operationId: 'op-proto', type: 'task.verify', payload: { taskId: '__proto__', verification: { result: 'PASS', checks: [{ name: 'x', result: 'PASS' }] } } }), /no task/);
 
   // A stored FAIL verification cannot be turned into a completion by claiming PASS in the request.
-  const checked = store.execute({ operationId: 'op-v1', type: 'task.create', payload: { title: 'Checked' } }).taskId;
+  const checked = store.execute({ operationId: 'op-v1', type: 'task.create', payload: { title: 'Checked', parentId: parentTask } }).taskId;
   store.execute({ operationId: 'op-v2', type: 'task.transition', payload: { taskId: checked, to: 'READY' } });
   store.execute({ operationId: 'op-v3', type: 'task.transition', payload: { taskId: checked, to: 'RUNNING', evidence: { lease: { generation: 1, expiresAt: 9999 } } } });
   store.execute({ operationId: 'op-v4', type: 'task.transition', payload: { taskId: checked, to: 'VERIFYING' } });
+  const sibling = structuredClone(store.state.tasks[childTask]);
   store.execute({ operationId: 'op-v5', type: 'task.verify', payload: { taskId: checked, verification: { result: 'FAIL', checks: [{ name: 'x', result: 'FAIL' }] } } });
   assert.throws(() => store.execute({ operationId: 'op-v6', type: 'task.transition', payload: { taskId: checked, to: 'COMPLETED', evidence: { verification: 'PASS' } } }), /stored PASS/);
   assert.throws(() => store.execute({ operationId: 'op-v5b', type: 'task.verify', payload: { taskId: checked, verification: { result: 'PASS', checks: [{ name: 'x', result: 'FAIL' }] } } }), /every check/, 'a PASS result with a FAIL check is refused');
   store.execute({ operationId: 'op-v7', type: 'task.verify', payload: { taskId: checked, verification: { result: 'PASS', checks: [{ name: 'x', result: 'PASS' }] } } });
+  for (const to of ['WAITING_USER', 'RUNNING', 'VERIFYING']) {
+    store.execute({ operationId: 'rerun-' + to, type: 'task.transition', payload: { taskId: checked, to, evidence: { lease: { generation: 2, expiresAt: 9999 } } } });
+  }
+  assert.throws(() => store.execute({ operationId: 'old-pass', type: 'task.transition', payload: { taskId: checked, to: 'COMPLETED' } }), /stored PASS/);
+  assert.equal(store.state.tasks[checked].verificationResult, null);
+  store.execute({ operationId: 'fresh-pass', type: 'task.verify', payload: { taskId: checked, verification: { result: 'PASS', checks: [{ name: 'x', result: 'PASS' }] } } });
+  store.execute({ operationId: 'revise', type: 'task.update', payload: { taskId: checked, patch: { acceptance: ['new check'] } } });
+  assert.equal(store.state.tasks[checked].verificationResult, null);
+  assert.throws(() => store.execute({ operationId: 'stale-complete', type: 'task.transition', payload: { taskId: checked, to: 'COMPLETED' } }), /stored PASS/);
+  const verifyRevision = (acceptanceRevision) => store.execute({ operationId: 'check-' + acceptanceRevision, type: 'task.verify', payload: { taskId: checked, verification: { acceptanceRevision, at: Number.MAX_SAFE_INTEGER, result: 'PASS', checks: [{ name: 'new check', result: 'PASS' }] } } });
+  assert.throws(() => verifyRevision(0), /stale acceptance/);
+  assert.throws(() => verifyRevision(undefined), /stale acceptance/);
+  verifyRevision(1);
+  assert.deepEqual(store.state.tasks[childTask], sibling);
   store.execute({ operationId: 'op-v8', type: 'task.transition', payload: { taskId: checked, to: 'COMPLETED' } });
   assert.equal(store.state.tasks[checked].status, 'COMPLETED');
 

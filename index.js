@@ -4830,7 +4830,7 @@ export function chatTranscript(events, max = EXPORT_MAX) {
 export const GOAL_CONTINUE_MAX = 500; // chats kept in goal-continue.json, newest change first
 export const GOAL_CONTINUE_STUCK_MAX = 3; // resumes with no new events before this feature stops trying
 
-/** Saved settings for goal continuation: `{on, sessions: {[sessionId]: {rounds, lastSeq, stuck, at}}}`.
+/** Saved settings for goal continuation: `{on, sessions: {[sessionId]: {goalId, rounds, lastSeq, stuck, at}}}`.
  * Off unless saved on (the feature starts model turns without a click). */
 export const goalContinueStore = (file) => settingsStore(file, (v) => ({
   on: v?.on === true,
@@ -4849,9 +4849,21 @@ const trimGoalContinueEntries = (sessions) => {
 export function installGoalContinue(ctx, home, file = join(home, 'storages', 'dsh-composer-plus', 'goal-continue.json')) {
   const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
   const store = goalContinueStore(file);
-  const inFlight = new Set();
+  const inFlight = new Map();
   const timers = new Map();
-  ctx.effect?.(() => () => { for (const t of timers.values()) clearTimeout(t); timers.clear(); }, 'dsh-composer-plus: goal continue');
+  let disposed = false;
+  let disabling = 0;
+  const cancel = (id) => {
+    clearTimeout(timers.get(id));
+    timers.delete(id);
+    const claim = inFlight.get(id);
+    if (claim) claim.cancelled = true;
+  };
+  const cancelAll = () => {
+    for (const id of timers.keys()) cancel(id);
+    for (const id of inFlight.keys()) cancel(id);
+  };
+  ctx.effect?.(() => () => { disposed = true; cancelAll(); }, 'dsh-composer-plus: goal continue');
   const save = (id, mutate) => store.change((s) => {
     const sessions = { ...s.sessions };
     const next = mutate(sessions[id]);
@@ -4860,44 +4872,60 @@ export function installGoalContinue(ctx, home, file = join(home, 'storages', 'ds
   });
   const rootSession = (agent) => agent?.session !== undefined && agent.session.header?.origin !== 'subagent';
   const busy = () => { try { return process.env.DSH_COMPOSER_PLUS_TEST_NOT_BUSY !== '1' && loadavg()[0] > Math.max(1, cpus().length) * 2.5; } catch { return false; } }; // the env seam is only for goal-continue.test.mjs (a loaded test runner must not delay its resumes by 30 s)
-  const resumeRound = async (agent) => {
+  const resumeRound = async (agent, retry) => {
     const id = agent.id;
-    if (inFlight.has(id)) return;
-    const settings = await store.read();
-    if (!settings.on) return;
-    const goals = get('goals');
-    const goal = goals?.get?.(agent);
-    if (goal?.phase !== 'active' || goal.activation === 'armed') return;
-    const events = agent.session.snapshotEvents?.() ?? [];
-    const seq = events.at(-1)?.seq ?? -1;
-    const entry = settings.sessions[id];
-    const stuck = entry?.lastSeq === seq ? (entry.stuck ?? 0) + 1 : 0;
-    if (stuck >= GOAL_CONTINUE_STUCK_MAX) {
-      await save(id, (e) => ({ ...e, stuck })).catch(() => {});
-      ctx.logger?.warn?.(`dsh-composer-plus: goal continue stopped for ${id}: ${stuck} resumes without new events`);
-      return;
-    }
-    if (busy()) {
-      if (!timers.has(id)) {
-        const t = setTimeout(() => { timers.delete(id); resumeRound(agent).catch(() => {}); }, 30000);
-        t.unref?.();
-        timers.set(id, t);
-      }
-      return;
-    }
-    inFlight.add(id);
+    if (disposed || disabling || inFlight.has(id) || agent.status !== 'idle') return;
+    const claim = { cancelled: false };
+    inFlight.set(id, claim);
     try {
-      goals.resume(agent, { id: goal.id, revision: goal.revision });
-      await save(id, (e) => ({ rounds: (e?.rounds ?? 0) + 1, lastSeq: seq, stuck }));
+      const goals = get('goals');
+      const goal = goals?.get?.(agent);
+      if (goal?.phase !== 'active' || goal.activation !== 'disarmed') return;
+      const ref = retry ?? { id: goal.id, revision: goal.revision };
+      const settings = await store.read();
+      if (claim.cancelled || !settings.on || agent.status !== 'idle') return;
+      const current = goals.get(agent);
+      if (current?.phase !== 'active' || current.activation !== 'disarmed' ||
+          current.id !== ref.id || current.revision !== ref.revision) return;
+      // dsh writes goal/change on resume. That event alone is not progress.
+      const events = agent.session.snapshotEvents?.() ?? [];
+      const seq = events.findLast((e) => e.type !== 'goal/change' || e.data?.operation !== 'resume')?.seq ?? -1;
+      const entry = settings.sessions[id];
+      const stuck = entry?.goalId === ref.id && entry.lastSeq === seq ? entry.stuck + 1 : 0;
+      if (stuck >= GOAL_CONTINUE_STUCK_MAX) {
+        ctx.logger?.warn?.(`dsh-composer-plus: goal continue stopped for ${id}: ${stuck} resumes without new events`);
+        return;
+      }
+      if (busy()) {
+        if (!retry) {
+          const t = setTimeout(() => {
+            timers.delete(id);
+            return resumeRound(agent, ref);
+          }, 30000);
+          t.unref?.();
+          timers.set(id, t);
+        }
+        return;
+      }
+      let completed = false;
+      try {
+        await goals.resume(agent, ref);
+        completed = true;
+      } catch (error) {
+        ctx.logger?.warn?.(`dsh-composer-plus: goal continue resume failed: ${error?.message ?? error}`);
+      }
+      // Failed attempts consume the same no-progress budget, but never count as rounds.
+      await save(id, (e) => ({ goalId: ref.id, rounds: (e?.rounds ?? 0) + Number(completed), lastSeq: seq, stuck }));
     } catch (error) {
-      await save(id, (e) => ({ ...e, stuck: stuck + 1 })).catch(() => {});
-      ctx.logger?.warn?.(`dsh-composer-plus: goal continue resume failed: ${error?.message ?? error}`);
+      ctx.logger?.warn?.(`dsh-composer-plus: goal continue: ${error?.message ?? error}`);
     } finally {
       inFlight.delete(id);
     }
   };
   ctx.on('agent/status', ({ agent, status }) => {
-    if (status === 'idle' && rootSession(agent)) resumeRound(agent).catch((error) => ctx.logger?.warn?.(`dsh-composer-plus: goal continue: ${error?.message ?? error}`));
+    if (!rootSession(agent)) return;
+    if (status !== 'idle') return cancel(agent.id);
+    if (!timers.has(agent.id)) return resumeRound(agent);
   });
   ctx.connection.fetch.register({
     path: GOAL_CONTINUE_PATH, methods: ['GET', 'POST'], requestBody: 'buffered',
@@ -4912,8 +4940,13 @@ export function installGoalContinue(ctx, home, file = join(home, 'storages', 'ds
         if (!plainObject(body)) return json({ error: 'bad request' }, 400);
         const keys = Object.keys(body).sort().join(',');
         if (keys === 'on' && typeof body.on === 'boolean') {
-          const { sessions: _, ...settings } = await store.change((s) => ({ ...s, on: body.on }));
-          return json(settings);
+          if (!body.on) { disabling++; cancelAll(); }
+          try {
+            const { sessions: _, ...settings } = await store.change((s) => ({ ...s, on: body.on }));
+            return json(settings);
+          } finally {
+            if (!body.on) disabling--;
+          }
         }
         return json({ error: 'bad request' }, 400);
       } catch (error) {

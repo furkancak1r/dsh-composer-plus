@@ -3,6 +3,7 @@
 // ask for a command, but it cannot write an event itself.
 import { isId } from '../domain/ids.mjs';
 import { canTransition } from '../domain/state.mjs';
+import { latestExecution } from './reconciler.mjs';
 import { findCycle } from '../domain/dag.mjs';
 import { makeSessionRef } from '../domain/refs.mjs';
 import {
@@ -188,6 +189,10 @@ export const COMMANDS = {
       patch[field] = value;
     }
     if (Object.keys(patch).length === 0) throw new CommandError('patch is empty');
+    if (patch.acceptance !== undefined && JSON.stringify(patch.acceptance) !== JSON.stringify(task.acceptance)) {
+      patch.verificationResult = null;
+      patch.acceptanceRevision = (task.acceptanceRevision ?? 0) + 1;
+    }
     const merged = { ...task, ...patch, updatedAt: now };
     checkTask(merged);
     if (patch.projectId !== undefined) checkRefExists(state.projects, patch.projectId, 'project');
@@ -201,7 +206,17 @@ export const COMMANDS = {
     const task = taskOf(state, payload.taskId);
     const evidence = payload.evidence ?? {};
     const stored = task.verificationResult;
+    if (payload.to === 'RUNNING') {
+      const previous = latestExecution(state, task.id);
+      if (previous?.endReason === 'prompt failed' ||
+          (previous?.workerId === 'pdos-executor' && previous.sessionId && !previous.endedAt && previous.lease.expiresAt <= now)) {
+        throw new CommandError('reconcile unknown dispatch before retry', 'CONFLICT');
+      }
+    }
     if (payload.to === 'COMPLETED') {
+      if (stored && stored.executionId !== latestExecution(state, task.id)?.id) {
+        throw new CommandError('stale verification execution', 'INVALID_TRANSITION');
+      }
       const manual = stored?.result === 'MANUAL' && typeof evidence.acceptedBy === 'string' && evidence.acceptedBy.trim() !== '';
       if (stored?.result !== 'PASS' && !manual) {
         throw new CommandError('COMPLETED needs a stored PASS verification or a manual acceptance with a name', 'INVALID_TRANSITION');
@@ -249,12 +264,19 @@ export const COMMANDS = {
 
   'task.verify'(state, payload, { now }) {
     const task = taskOf(state, payload.taskId);
-    if (!['RUNNING', 'VERIFYING', 'WAITING_USER'].includes(task.status)) {
+    const executionId = payload.verification?.executionId;
+    if (executionId !== latestExecution(state, task.id)?.id) {
+      throw new CommandError('stale verification execution');
+    }
+    if (!['RUNNING', 'VERIFYING', 'WAITING_USER'].includes(task.status) && !(task.status === 'PAUSED' && executionId)) {
       throw new CommandError('verification is recorded only on a running, verifying or waiting task', 'INVALID');
     }
     validateVerification(payload.verification);
     if (payload.verification.at !== undefined && !Number.isFinite(payload.verification.at)) {
       throw new CommandError('verification.at must be a timestamp');
+    }
+    if ((payload.verification.acceptanceRevision ?? 0) !== (task.acceptanceRevision ?? 0)) {
+      throw new CommandError('stale acceptance revision');
     }
     const verification = { ...payload.verification, at: payload.verification.at ?? now };
     return { events: [{ type: 'task.verified', payload: { taskId: task.id, verification } }], result: { taskId: task.id, result: verification.result } };

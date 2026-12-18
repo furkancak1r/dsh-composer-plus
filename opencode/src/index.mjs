@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { PdosStore } from './pdos/store/pdos-store.mjs';
 import { CommandError } from './pdos/engine/commands.mjs';
 import { takeLease } from './pdos/engine/leases.mjs';
-import { planTick } from './pdos/engine/reconciler.mjs';
+import { latestExecution, planTick } from './pdos/engine/reconciler.mjs';
 import { attentionQueue } from './pdos/engine/attention.mjs';
 import { decideRecovery } from './pdos/engine/recovery.mjs';
 import { resolveModel } from './pdos/engine/routing.mjs';
@@ -114,6 +114,8 @@ const INPUT = {
     type: 'object',
     properties: {
       taskId: { type: 'string' },
+      executionId: { type: 'string' },
+      acceptanceRevision: { type: 'integer', minimum: 0 },
       result: { type: 'string', description: 'PASS, FAIL or MANUAL' },
       checks: {
         type: 'array',
@@ -160,6 +162,7 @@ const INPUT = {
 const TASK_ITEM = {
   type: 'object',
   properties: {
+    acceptanceRevision: { type: 'integer', minimum: 0 },
     id: { type: 'string' },
     title: { type: 'string' },
     status: { type: 'string' },
@@ -171,6 +174,7 @@ const TASK_ITEM = {
 const TASK_DETAIL = {
   type: 'object',
   properties: {
+    acceptanceRevision: { type: 'integer', minimum: 0 },
     id: { type: 'string' },
     title: { type: 'string' },
     description: { type: ['string', 'null'] },
@@ -379,6 +383,8 @@ export const PDOS_RPC = {
       input: {
         type: 'object',
         properties: {
+          executionId: { type: 'string' },
+          acceptanceRevision: { type: 'integer', minimum: 0 },
           taskId: { type: 'string' },
           result: { type: 'string' },
           checks: {
@@ -1031,6 +1037,7 @@ export default {
       store = null; // a half-open store would throw a TypeError in the tools
     }
 
+    const registry = stores.get(dir);
     const assertPermission = ctx?.permission?.assert?.bind(ctx.permission);
     const ask = async (context, action, resources) => {
       if (assertPermission === undefined) return; // an older OpenCode: its own tool gate still applies
@@ -1052,7 +1059,31 @@ export default {
     const refusal = (error) => ({ content: `Refused: ${error instanceof CommandError ? `${error.code}: ${error.message}` : String(error?.message ?? error)}` });
     const unavailable = () => answer({ error: 'the PDOS store is unavailable', reason: problem });
     const sessionsOf = (task) => (task.sessionRefs ?? []).map((ref) => `${ref.platform}:${ref.instanceId}:${ref.sessionId}`);
-    const taskView = (task) => ({ id: task.id, title: task.title, status: task.status, sessions: sessionsOf(task) });
+    const taskView = (task) => ({ id: task.id, title: task.title, status: task.status, acceptanceRevision: task.acceptanceRevision ?? 0, sessions: sessionsOf(task) });
+    // Log order survives restarts and distinguishes checks recorded in the same millisecond.
+    const history = () => {
+      if (registry.history?.rev === store.state.rev) return registry.history;
+      const checks = new Map(), goals = new Map(), leases = new Map();
+      for (const { type, payload, seq } of store.log.readAll()) {
+        const { taskId } = payload;
+        if (type === 'goal.upsert') goals.set(payload.goal.id, seq);
+        if (type === 'spec.upsert') goals.set(payload.spec.goalId, seq);
+        if (type === 'task.verified') checks.set(taskId, seq);
+        if (type === 'task.updated' && ['acceptance', 'title', 'description', 'goalId', 'dependsOn', 'projectId']
+          .some(key => Object.hasOwn(payload.patch, key))) checks.delete(taskId);
+        if (type === 'task.transitioned' && payload.to === 'RUNNING') {
+          checks.delete(taskId);
+          leases.set(taskId, payload.evidence?.lease);
+        }
+      }
+      registry.history = { rev: store.state.rev, checks, goals, leases };
+      return registry.history;
+    };
+    const freshVerification = (task) => {
+      if (!task?.verificationResult) return null;
+      const { checks, goals } = history();
+      return checks.get(task.id) > (goals.get(task.goalId) ?? 0) ? task.verificationResult : null;
+    };
     const taskDetail = (task) => ({
       id: task.id,
       title: task.title,
@@ -1061,8 +1092,9 @@ export default {
       priority: task.priority ?? 'P2',
       projectId: task.projectId ?? null,
       acceptance: task.acceptance ?? [],
+      acceptanceRevision: task.acceptanceRevision ?? 0,
       sessions: sessionsOf(task),
-      verificationResult: task.verificationResult?.result ?? null,
+      verificationResult: freshVerification(task)?.result ?? null,
       createdAt: task.createdAt,
       updatedAt: task.updatedAt,
     });
@@ -1072,6 +1104,13 @@ export default {
       return store;
     };
     const writeCommand = async (context, action, resources, type, payload) => {
+      if (type === 'task.verify') {
+        const run = latestExecution(requireStore().state, payload.taskId);
+        if (run?.sessionId && [context?.sessionID, context?.sessionId].some(id => id && id !== run.sessionId)) {
+          throw new CommandError('stale verification session', 'INVALID');
+        }
+        if (run && payload.verification.executionId === undefined) payload.verification.executionId = run.id;
+      }
       await ask(context, action, resources);
       return requireStore().execute({ operationId: operationId(context, action), type, payload });
     };
@@ -1081,20 +1120,10 @@ export default {
     const leaseFor = (taskId) => {
       const ownerId = `opencode:${instanceId}`;
       if (store === null) return takeLease(undefined, ownerId, Date.now());
-      let previous = null;
-      try {
-        const events = store.log.readAll();
-        for (let i = events.length - 1; i >= 0; i--) {
-          const event = events[i];
-          if (event.type === 'task.transitioned' && event.payload?.taskId === taskId && event.payload?.evidence?.lease) {
-            previous = event.payload.evidence.lease;
-            break;
-          }
-        }
-      } catch { /* fall through to executions / generation 1 */ }
-      const executions = Object.values(store.state.executions ?? {}).filter((entry) => entry.taskId === taskId);
-      executions.sort((a, b) => (b.attempt ?? 0) - (a.attempt ?? 0));
-      if (executions[0]?.lease && (!previous || executions[0].lease.generation > previous.generation)) previous = executions[0].lease;
+      // The adapter records every new transition lease below. Read old leases once.
+      let previous = (registry.history ?? history()).leases.get(taskId);
+      const latest = latestExecution(store.state, taskId)?.lease;
+      if (latest && (!previous || latest.generation > previous.generation)) previous = latest;
       return takeLease(previous, ownerId, Date.now());
     };
     const transitionPayload = (input) => ({
@@ -1112,13 +1141,22 @@ export default {
       const st = requireStore();
       const from = st.state.tasks[input?.taskId]?.status;
       const payload = transitionPayload(input);
-      const result = st.execute({ operationId: operationId(context, action), type: 'task.transition', payload });
+      const id = operationId(context, action);
+      const command = { operationId: id, type: 'task.transition', payload };
+      if (st.hasOperation(id)) return st.execute(command);
+      if (input?.to === 'COMPLETED' && !freshVerification(st.state.tasks[input.taskId])) {
+        throw new CommandError('COMPLETED needs fresh verification for the current run', 'INVALID_TRANSITION');
+      }
+      const result = st.execute(command);
       try {
         if (input?.to === 'RUNNING') {
+          registry.history.leases.set(input.taskId, payload.evidence.lease);
+        // A manual resume renews the lease without dispatching a new session.
+        const sessionId = options.sessionId ?? latestExecution(st.state, input.taskId)?.sessionId;
           const attempt = Object.values(st.state.executions ?? {}).filter((entry) => entry.taskId === input.taskId).length + 1;
           st.appendEvent({
             type: 'execution.started',
-            correlationId: operationId(context, action),
+            correlationId: id,
             payload: {
               execution: {
                 id: st.ids('execution'),
@@ -1128,7 +1166,7 @@ export default {
                 attempt,
                 lease: payload.evidence.lease,
                 startedAt: Date.now(),
-                ...(options.sessionId ? { sessionId: options.sessionId } : {}),
+                ...(sessionId ? { sessionId } : {}),
               },
             },
           });
@@ -1139,7 +1177,7 @@ export default {
           if (open) {
             st.appendEvent({
               type: 'execution.ended',
-              correlationId: operationId(context, action),
+              correlationId: id,
               payload: { executionId: open.id, reason: input?.to ?? null },
             });
           }
@@ -1872,7 +1910,7 @@ export default {
             try {
               const result = await writeCommand(context, 'pdos.task.verify', [String(input?.taskId ?? ''), String(input?.result ?? '')], 'task.verify', {
                 taskId: input?.taskId,
-                verification: { result: input?.result, checks: input?.checks },
+                verification: { executionId: input?.executionId, acceptanceRevision: input?.acceptanceRevision ?? 0, result: input?.result, checks: input?.checks },
               });
               return answer(result);
             } catch (error) {
@@ -2453,7 +2491,7 @@ export default {
           },
           create: async (input, context) => rpcWrite(context, 'pdos.task.create', [String(input?.title ?? '')], 'task.create', { title: input?.title, acceptance: input?.acceptance }),
           transition: async (input, context) => transitionWithExecution(context, 'pdos.task.transition', [String(input?.taskId ?? ''), String(input?.to ?? '')], input),
-          verify: async (input, context) => rpcWrite(context, 'pdos.task.verify', [String(input?.taskId ?? ''), String(input?.result ?? '')], 'task.verify', { taskId: input?.taskId, verification: { result: input?.result, checks: input?.checks } }),
+          verify: async (input, context) => rpcWrite(context, 'pdos.task.verify', [String(input?.taskId ?? ''), String(input?.result ?? '')], 'task.verify', { taskId: input?.taskId, verification: { executionId: input?.executionId, acceptanceRevision: input?.acceptanceRevision ?? 0, result: input?.result, checks: input?.checks } }),
           ideas: async (input) => { requireStore(); return listIdeas(input); },
           ideaCapture: async (input, context) => rpcWrite(context, 'pdos.idea.capture', [String(input?.text ?? '').slice(0, 80)], 'idea.capture', { text: input?.text, source: input?.source ?? 'other' }),
           ideaTriage: async (input, context) => rpcWrite(context, 'pdos.idea.triage', [String(input?.ideaId ?? ''), String(input?.triage ?? '')], 'idea.triage', { ideaId: input?.ideaId, triage: input?.triage }),
@@ -2783,25 +2821,29 @@ export default {
     // leases through the recovery table; starts create a native session only at autonomy >= 3
     // (planTick's gate - below it the engine only proposes, the user starts by hand). The tick
     // runs once at setup (crash recovery) and then every 30s; failures are per-action, so one
-    // bad action never stops the tick or the plugin. ponytail: recovery facts are liveness
-    // only (no turn/external/workspace probes yet) - decisions stay conservative.
-    let ticking = false;
-    const sessionBusy = async (sessionID) => {
+    // All plugin copies sharing this store must serialize session creation.
+    const currentRun = (taskId, execution) => stores.get(dir) === registry
+      && store.state.tasks[taskId]?.status === 'RUNNING'
+      && latestExecution(store.state, taskId)?.id === execution?.id && !execution?.endedAt;
+    const sessionStatus = async (sessionID) => {
       try {
         const session = await ctx.session.get({ sessionID });
-        const status = session?.status?.type ?? session?.status;
-        return status === 'busy';
+        return session?.status?.type ?? session?.status;
       } catch {
-        return false;
+        return null;
       }
     };
     const applyTickAction = async (action) => {
       if (store === null) return;
       if (action.action === 'recover') {
         const execution = store.state.executions?.[action.executionId];
-        if (!execution) return;
-        const sessionLive = execution.sessionId ? await sessionBusy(execution.sessionId) : false;
-        const decision = decideRecovery({ leaseExpired: true, facts: { sessionLive } });
+        const sessionLive = execution?.sessionId ? await sessionStatus(execution.sessionId) === 'busy' : false;
+        if (!currentRun(action.taskId, execution)) return;
+        // A missing/idle session cannot prove the prompt had no effects.
+        const decision = decideRecovery({ leaseExpired: true, facts: {
+          sessionLive, externalUnknown: true,
+          turnCommitted: !!freshVerification(store.state.tasks[action.taskId]),
+        } });
         if (decision.action === 'reattach') {
           const lease = takeLease(execution.lease, `opencode:${instanceId}`, Date.now());
           store.appendEvent({ type: 'execution.ended', payload: { executionId: execution.id, reason: 'lease renewed' } });
@@ -2824,8 +2866,6 @@ export default {
           await transitionWithExecution({}, '', [], { taskId: action.taskId, to: 'VERIFYING', reason: decision.reason }, { skipAsk: true });
         } else if (decision.action === 'unknown') {
           await transitionWithExecution({}, '', [], { taskId: action.taskId, to: 'WAITING_USER', reason: decision.reason }, { skipAsk: true });
-        } else if (decision.action === 'retry') {
-          await transitionWithExecution({}, '', [], { taskId: action.taskId, to: 'NEEDS_REVISION', reason: decision.reason }, { skipAsk: true });
         }
         return;
       }
@@ -2838,17 +2878,31 @@ export default {
           localProviders: ctx.options?.routing?.localProviders ?? [],
         });
         if (routed.refused) return; // privacy: never start this task on a non-local model
+        const previous = latestExecution(store.state, task.id);
+        if (previous?.sessionId) {
+          const check = freshVerification(task);
+          if (check?.executionId !== previous.id || check.result !== 'FAIL' ||
+              !check.checks.some(entry => entry.result === 'FAIL') ||
+              await sessionStatus(previous.sessionId) !== 'idle' ||
+              stores.get(dir) !== registry || store.state.tasks[task.id].status !== 'READY' ||
+              latestExecution(store.state, task.id)?.id !== previous.id ||
+              freshVerification(store.state.tasks[task.id]) !== check) return;
+        }
+        const revision = task.acceptanceRevision;
         const created = await ctx.session.create({ title: `PDOS: ${task.title}` });
         const sessionID = created?.id ?? created?.sessionID;
-        if (!sessionID) return;
+        if (!sessionID || stores.get(dir) !== registry || task.status !== 'READY'
+          || task.acceptanceRevision !== revision || task.dependsOn.some(id => store.state.tasks[id]?.status !== 'COMPLETED')) return;
         try {
           store.execute({
             operationId: `oc:tick:link:${task.id}:${sessionID}`,
             type: 'task.linkSessionRef',
             payload: { taskId: task.id, platform: 'opencode', instanceId, sessionId: sessionID },
           });
-        } catch { /* already linked on a retry tick */ }
+        } catch { return; }
         await transitionWithExecution({}, '', [], { taskId: task.id, to: 'RUNNING' }, { skipAsk: true, sessionId: sessionID });
+        const execution = latestExecution(store.state, task.id);
+        if (execution?.sessionId !== sessionID || !currentRun(task.id, execution)) return;
         if (routed.model && typeof ctx.session?.switchModel === 'function') {
           try { await ctx.session.switchModel({ sessionID, model: routed.model }); } catch { /* routed model unavailable: the session keeps its default */ }
         }
@@ -2862,21 +2916,24 @@ export default {
             goalLine ? `Goal: ${goalLine.title}${goalLine.purpose ? ` — ${goalLine.purpose}` : ''}` : '',
             spec ? `Spec v${spec.version} requirements:\n${spec.requirements.map((r) => `- [${r.priority}] ${r.id}: ${r.ears}`).join('\n')}` : '',
           ].filter(Boolean).join('\n');
+          if (!currentRun(task.id, execution)) return;
+          if (task.acceptanceRevision !== revision || task.dependsOn.some(id => store.state.tasks[id]?.status !== 'COMPLETED')) {
+            await transitionWithExecution({}, '', [], { taskId: task.id, to: 'PAUSED', reason: 'contract changed before dispatch' }, { skipAsk: true });
+            return;
+          }
           await ctx.session.prompt({
             sessionID,
-            text: `Work on PDOS task ${task.id}: ${task.title}\n${specBlock ? `${specBlock}\n` : ''}Acceptance: ${acceptance}\nWhen done, store your checks with task_verify, move the task with task_transition, and report what you verified.`,
+            text: `Work on PDOS task ${task.id}: ${task.title}\n${specBlock ? `${specBlock}\n` : ''}Acceptance: ${acceptance}\nWhen done, store your checks with task_verify (acceptanceRevision: ${task.acceptanceRevision ?? 0}), move the task with task_transition, and report what you verified.`,
           });
         } catch {
-          try {
-            await transitionWithExecution({}, '', [], { taskId: task.id, to: 'PAUSED', reason: 'executor prompt failed' }, { skipAsk: true });
-          } catch { /* the next tick recovers the expired lease */ }
+          await applyTickAction({ action: 'recover', taskId: task.id, executionId: execution.id });
         }
       }
       // 'verify' and 'wait' actions need the agent/human: the tools and panel already do them.
     };
     const tick = async () => {
-      if (store === null || ticking) return;
-      ticking = true;
+      if (store === null || registry.ticking) return;
+      registry.ticking = true;
       try {
         // Auto-backup (opt-in via options.autoBackup): at most one backup per interval per
         // data dir across all plugin copies (process-wide registry, like the store itself).
@@ -2902,7 +2959,7 @@ export default {
           } catch { /* one failed action never stops the tick */ }
         }
       } catch { /* a failed tick retries on the next interval */ } finally {
-        ticking = false;
+        registry.ticking = false;
       }
     };
     void tick();

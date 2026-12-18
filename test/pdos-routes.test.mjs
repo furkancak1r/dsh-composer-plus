@@ -228,7 +228,7 @@ try {
     let failPrompt = false;
     const execCtx = fakeCtx();
     execCtx.ctx.sessionController = {
-      create: async (opts) => { attempts.push(opts); if (failCreate) throw new Error('no workspace'); created.push(opts); return { sessionId: 'ses_started1' }; },
+      create: async (opts) => { attempts.push(opts); if (failCreate) throw new Error('no workspace'); created.push(opts); return { sessionId: 'ses_started' + created.length }; },
       prompt: async (args) => { prompts.push(args); if (failPrompt) throw new Error('no model'); },
     };
     execCtx.ctx.get = (name) => (name === 'workspaceRegistry' ? { list: () => [{ id: 'ws1', path: execRoot }], archiveSession: async (id) => { archived.push(id); } } : undefined);
@@ -260,9 +260,16 @@ try {
     const failed = await call(execRoutes, PDOS_ENGINE_PATH, { body: { action: 'taskStart', operationId: 'start-2', taskId: second } });
     assert.equal(failed.status, 502, 'a prompt failure answers 502');
     const secondDetail = (await call(execRoutes, PDOS_TASK_PATH, { query: `?id=${second}` })).body;
-    assert.equal(secondDetail.task.status, 'PAUSED', 'a prompt failure pauses the task');
+    assert.equal(secondDetail.task.status, 'WAITING_USER', 'lost response requires reconciliation');
     assert.equal(secondDetail.executions[0].endedAt !== undefined, true, 'the failed execution is ended');
-    assert.ok(archived.includes('ses_started1'), 'the failed chat is archived');
+    assert.equal(archived.length, 0);
+    const manualStart = (taskId, operationId) => call(execRoutes, PDOS_ENGINE_PATH, { body: { action: 'taskStart', operationId, taskId } });
+    const bypass = await call(execRoutes, PDOS_TASKS_PATH, { body: { operationId: 'resume-unknown', type: 'task.transition',
+      payload: { taskId: second, to: 'RUNNING', evidence: { lease: { generation: 2, expiresAt: Date.now() + 60000 } } } } });
+    assert.equal(bypass.status, 409, 'unknown dispatch cannot resume into a revision and retry');
+    await call(execRoutes, PDOS_TASKS_PATH, { body: { operationId: 'pause-unknown', type: 'task.transition', payload: { taskId: second, to: 'PAUSED' } } });
+    assert.equal((await manualStart(second, 'retry-unknown')).status, 409);
+    assert.equal(prompts.length, 2);
     // Executor v2: the tick starts READY tasks by itself (the planTick guards), backs off after a
     // failed auto-start, and settles expired leases through the recovery table.
     const tick = execPdos.executorTick;
@@ -273,7 +280,43 @@ try {
       return id;
     };
     const autoTask = await mkReady('exec-task-auto', 'Otomatik iş');
-    await tick();
+      const blocked = await mkReady('blocked-dep', 'Blocked');
+    const update = (taskId, operationId, patch) => execPdos.store().execute({ operationId, type: 'task.update', payload: { taskId, patch } });
+    update(blocked, 'add-dep', { dependsOn: [startable] });
+    assert.equal((await manualStart(blocked, 'blocked-start')).status, 409);
+    const originalCreate = execCtx.ctx.sessionController.create;
+    const pendingCreate = () => {
+      let release;
+      const gate = new Promise(resolve => { release = resolve; });
+      execCtx.ctx.sessionController.create = async opts => { await gate; return originalCreate(opts); };
+      return release;
+    };
+    const autonomy = (level, root = execRoot) => execPdos.store().execute({ operationId: 'level-' + level + execPdos.store().state.rev, type: 'project.upsert',
+      payload: { project: { id: proj.projectId, name: 'ExecProj', roots: [root], autonomy: level } } });
+    for (const change of ['criteria', 'worktree', 'roots', 'autonomy']) {
+      execCtx.ctx.sessionController.create = async opts => {
+        if (change === 'criteria') update(autoTask, 'new-criteria', { acceptance: ['revised'] });
+        else if (change === 'worktree') update(autoTask, 'move', { gitWorktree: '/other' });
+        else if (change === 'roots') autonomy(3, '/other');
+        else autonomy(2);
+        return originalCreate(opts);
+      };
+      assert.equal((await manualStart(autoTask, change)).status, 409);
+      assert.equal(prompts.length, 2);
+      if (change === 'worktree') update(autoTask, 'move-back', { gitWorktree: null });
+      if (change === 'roots') autonomy(3);
+    }
+    autonomy(3);
+    const release = pendingCreate();
+    const pendingTick = tick();
+    const competing = await mkReady('competing', 'Competing');
+    assert.equal((await manualStart(autoTask, 'duplicate')).status, 409);
+    assert.equal((await manualStart(competing, 'overflow')).status, 409);
+    update(competing, 'block-competitor', { dependsOn: [startable] });
+    release();
+    await pendingTick;
+    execCtx.ctx.sessionController.create = originalCreate;
+    assert.equal(prompts.length, 3);
     const autoDetail = (await call(execRoutes, PDOS_TASK_PATH, { query: `?id=${autoTask}` })).body;
     assert.equal(autoDetail.task.status, 'RUNNING', 'the tick started the ready task');
     assert.equal(autoDetail.executions.length, 1, 'the tick recorded its execution');
@@ -307,6 +350,7 @@ try {
     await tick();
     assert.equal(prompts.length, beforeRecovery, 'neither a board start nor another tick dispatches an uncertain task');
     const noDispatch = { operationId: 'exec-no-dispatch-run', type: 'task.transition', payload: { taskId: autoTask, to: 'RUNNING', evidence: { lease: { generation: 98, expiresAt: Date.now() + 60000 } } } };
+    assert.equal((await call(execRoutes, PDOS_TASKS_PATH, { body: { ...noDispatch, operationId: 'resume-expired', payload: { ...noDispatch.payload, taskId: startable } } })).status, 409);
     assert.equal((await call(execRoutes, PDOS_TASKS_PATH, { body: noDispatch })).status, 200);
     expire(autoTask, 'ses_never_dispatched', 'start failed');
     await tick();
@@ -321,6 +365,27 @@ try {
     assert.equal(reattached.task.status, 'RUNNING', 'a live session reattaches instead of settling');
     assert.equal(reattached.executions.at(-1).lease.generation, 100, 'the lease generation grew');
     assert.equal(reattached.executions.at(-2).endedAt !== undefined, true, 'the expired execution was ended');
+    const reconcile = executionId => execPdos.store().execute({ operationId: 'verify-' + executionId, type: 'task.verify',
+      payload: { taskId: second, verification: { executionId, result: 'FAIL', checks: [{ name: 'receipt absent', result: 'FAIL' }] } } });
+    assert.throws(() => reconcile(undefined), /stale verification/);
+    assert.throws(() => reconcile(detail.executions[0].id), /stale verification execution/);
+    reconcile(secondDetail.executions[0].id);
+    const getService = execCtx.ctx.get;
+    execCtx.ctx.get = name => name === 'agents' ? { get: () => ({ status: 'running' }) } : getService(name);
+    assert.equal((await manualStart(second, 'live-repair')).status, 409);
+    execCtx.ctx.get = getService;
+    assert.equal((await manualStart(second, 'repair-confirmed')).status, 200);
+    await call(execRoutes, PDOS_TASKS_PATH, { body: { operationId: 'pause-repair', type: 'task.transition', payload: { taskId: second, to: 'PAUSED' } } });
+    assert.equal((await manualStart(second, 'repeat-repair')).status, 409);
+    const beforeDisable = prompts.length;
+    execCtx.ctx.sessionController.create = async opts => {
+      await call(execRoutes, PDOS_PATH, { body: { on: false } });
+      return originalCreate(opts);
+    };
+    const disabled = await mkReady('disable-task', 'Disable during create');
+    assert.equal((await manualStart(disabled, 'disable-start')).status, 409);
+    assert.equal((await call(execRoutes, PDOS_PATH)).body.on, false);
+    assert.equal(prompts.length, beforeDisable);
     execCtx.effects.forEach((off) => off?.());
   }
 
@@ -354,6 +419,8 @@ try {
     await providerEffect;
     const detail = (await call(init.routes, PDOS_TASK_PATH, { query: `?id=${taskId}` })).body;
     const [execution] = detail.executions;
+    assert.ok(execution.requestId);
+    assert.equal(execution.requestId, receipts.get(execution.sessionId).requestId);
     assert.equal(detail.task.status, 'RUNNING');
     init.effects.forEach((off) => off?.());
 

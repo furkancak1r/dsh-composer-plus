@@ -90,6 +90,7 @@ export function applyEvent(state, event) {
       const task = state.tasks[p.taskId];
       if (task) {
         task.status = p.to;
+        if (p.to === 'RUNNING') task.verificationResult = null;
         task.updatedAt = event.ts;
         if (p.to === 'COMPLETED') task.completedAt = event.ts;
         if (p.to === 'FAILED') task.failureReason = p.reason ?? task.failureReason;

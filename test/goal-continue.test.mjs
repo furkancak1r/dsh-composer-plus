@@ -4,7 +4,8 @@
 import './temp-home.mjs';
 import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import os, { tmpdir } from 'node:os';
+import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
 import { GOAL_CONTINUE_PATH, GOAL_CONTINUE_STUCK_MAX, installGoalContinue, goalContinueStore } from '../index.js';
 // goalContinue's busy() guard reads loadavg: on a loaded machine (the parallel test runner) it delays a resume
@@ -38,18 +39,7 @@ try {
   let seq = 100;
   const agent = { id: 's1', status: 'idle', session: { id: 's1', header: { cwd: root }, snapshotEvents: () => [{ seq }] } };
   const subAgent = { id: 'sub', status: 'idle', session: { id: 'sub', header: { cwd: root, origin: 'subagent' }, snapshotEvents: () => [{ seq }] } };
-  const savedRounds = async () => { try { return JSON.parse(await readFile(file, 'utf8')).sessions?.s1?.rounds ?? 0; } catch { return 0; } };
-  const idle = async (a = agent, status = 'idle') => {
-    const before = resumes.length;
-    listeners['agent/status']({ agent: a, status });
-    // The handler reads/writes the store file; wait until any resume lands (or 2 s pass).
-    for (let i = 0; i < 200 && resumes.length === before; i++) await new Promise((r) => setTimeout(r, 10));
-    // The Host saves a resume after it lands and skips each idle edge of the chat until that save ends (a slow CI disk
-    // took longer than the short wait below). Wait until the file has the new round count.
-    for (let i = 0; i < 200 && resumes.length !== before && await savedRounds() !== resumes.length; i++) await new Promise((r) => setTimeout(r, 10));
-    if (resumes.length !== before) assert.equal(await savedRounds(), resumes.length, 'the resume is saved');
-    for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r));
-  };
+  const idle = (a = agent, status = 'idle') => listeners['agent/status']({ agent: a, status });
 
   installGoalContinue(installed, home, file);
   assert.equal(typeof listeners['agent/status'], 'function', 'idle listener registered');
@@ -69,6 +59,7 @@ try {
   await idle();
   assert.equal(resumes.length, 1, 'armed goal is left to the driver');
 
+  agent.session.snapshotEvents = () => [{ seq }, { seq: seq + resumes.length, type: 'goal/change', data: { operation: 'resume' } }];
   // Disarmed again with no new events: stuck counts up and stops at the limit.
   goalView = { ...goalView, activation: 'disarmed' };
   await idle();
@@ -110,7 +101,73 @@ try {
   assert.equal(saved.on, false);
   assert.equal(saved.sessions.s1.rounds, 4);
   assert.equal(saved.sessions.s1.lastSeq, 101);
-  effectStop?.();
+  const toggle = (on) => route.fetch({ method: 'POST', json: async () => ({ on }) });
+  await toggle(true);
+  const started = Promise.withResolvers();
+  const delayed = Promise.withResolvers();
+  let attempts = 0;
+  services.goals.resume = async () => { attempts++; started.resolve(); await delayed.promise; };
+  const first = idle();
+  const concurrent = idle();
+  await started.promise;
+  await Promise.all([concurrent, idle()]);
+  assert.equal(attempts, 1, 'one claim across the settings read and pending resume');
+  assert.equal((await goalContinueStore(file).read()).sessions.s1.rounds, 4);
+  delayed.resolve();
+  await first;
+  assert.equal((await goalContinueStore(file).read()).sessions.s1.rounds, 5);
+
+  goalView.id = 'goal-2';
+  services.goals.resume = async () => { attempts++; throw Error('resume rejected'); };
+  for (let i = 0; i < GOAL_CONTINUE_STUCK_MAX + 2; i++) await idle();
+  assert.equal(attempts, 1 + GOAL_CONTINUE_STUCK_MAX, 'bounded rejections for a new goal at the same seq');
+  assert.equal((await goalContinueStore(file).read()).sessions.s1.rounds, 5);
+  seq++;
+  const before = attempts;
+  const pending = idle();
+  agent.status = 'running';
+  await pending;
+  agent.status = 'idle';
+  const changed = idle();
+  goalView.revision++;
+  await changed;
+  assert.equal(attempts, before, 'recheck idle and goal revision after reading settings');
+
+  const { loadavg } = os;
+  const { setTimeout, clearTimeout } = globalThis;
+  const timers = new Set();
+  try {
+    os.loadavg = () => [Infinity];
+    syncBuiltinESMExports();
+    globalThis.setTimeout = (fn, ms) => { assert.equal(ms, 30000); timers.add(fn); return fn; };
+    globalThis.clearTimeout = (fn) => timers.delete(fn);
+    const schedule = async () => {
+      delete process.env.DSH_COMPOSER_PLUS_TEST_NOT_BUSY;
+      await idle();
+      await idle();
+      assert.equal(timers.size, 1);
+      process.env.DSH_COMPOSER_PLUS_TEST_NOT_BUSY = '1';
+      return [...timers][0];
+    };
+    const retry = await schedule();
+    timers.delete(retry);
+    goalView.id = 'goal-3';
+    await retry();
+    assert.equal(attempts, before, 'a retry cannot resume a replacement goal');
+    await schedule();
+    await toggle(false);
+    assert.equal(timers.size, 0, 'disable cancels retry');
+    await toggle(true);
+    await schedule();
+    effectStop();
+    assert.equal(timers.size, 0, 'dispose cancels retry');
+    await idle();
+    assert.equal(attempts, before);
+  } finally {
+    Object.assign(globalThis, { setTimeout, clearTimeout });
+    os.loadavg = loadavg;
+    syncBuiltinESMExports();
+  }
   console.log('ok');
 } finally {
   await rm(root, { recursive: true, force: true });
