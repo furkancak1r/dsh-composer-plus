@@ -865,7 +865,7 @@ const cardsOf = (tr, g) => find(tr, (n) => n.t === 'li' && n.p.className === 'cp
   assert.equal(cards.length, keys.length, 'one canvas card per item');
   for (const c of cards) { assert.equal(c.p.tabIndex, 0, 'a card is focusable'); assert.equal(c.p.role, 'group'); assert.ok(c.p['aria-label'], 'a card has a name'); }
   assert.ok(find(r.cvTree, (n) => n.p?.['data-cv-key'] === 'senden|s1')[0].p['data-mine'] === '', 'a For you card waits for you (Yalnız bana bekleyenler)');
-  assert.ok(find(r.cvTree, (n) => n.p?.['data-cv-key'] === 'suruyor|c-run')[0].p['data-run'] === '', 'a running task gets its moving line');
+  assert.ok(find(r.cvTree, (n) => n.p?.['data-cv-key'] === 'suruyor|c-run')[0].p['data-run'] === '', 'a running task gets its dashed line');
   const view = find(r.cvTree, (n) => n.p?.className === 'cp-cv-view')[0];
   assert.equal(view.p.tabIndex, 0, 'the canvas is focusable'); assert.equal(view.p['aria-label'], 'canvas.help:{"name":"Damon"}');
   for (const [sel, label] of [['data-cv-only', 'canvas.onlyMine'], ['data-cv-home', 'canvas.home:{"name":"Damon"}']]) assert.equal(text(find(r.cvTree, (n) => n.t === 'button' && n.p[sel] !== undefined)[0]), label, label);
@@ -1158,6 +1158,11 @@ const cardsOf = (tr, g) => find(tr, (n) => n.t === 'li' && n.p.className === 'cp
   assert.match(css, /\.cp-cs-card\[data-running="true"\] \.cp-cs-sym\{[^}]*animation:cp-cs-run/);
   assert.match(css, /@media \(prefers-reduced-motion:reduce\)\{[^}]*\.cp-cs-card\[data-running="true"\] \.cp-cs-sym,[^}]*\{animation:none\}/);
   assert.match(css, /\.cp-cs-chip\[aria-pressed="true"\]\{[^}]*background:/); assert.match(css, /\[data-composer-plus-todos\] button:focus-visible\{outline:/);
+  // The canvas line of a running task is blue, dashed and still (Furkan, 2026-12-17): no animation, no flow keyframes
+  // (an open canvas made about 60 style passes per second; test/browser-idle-cpu.mjs).
+  const cvRun = css.match(/\.cp-cv-lines path\.run\{([^}]*)\}/)?.[1] ?? '';
+  assert.match(cvRun, /stroke-dasharray:12 10/, 'the running-task line is dashed'); assert.match(cvRun, /stroke:var\(--dsw-alias-state-business-primary/, 'and blue');
+  assert.doesNotMatch(cvRun, /animation/, 'the running-task line has no animation'); assert.doesNotMatch(css, /cp-cv-flow/, 'no flow keyframes');
   mem.delete(KEY); items = savedItems; tasks = savedTasks; await panelProps.store.load('s-assistant'); rt.clear(); tree = panel();
 }
 

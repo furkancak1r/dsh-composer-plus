@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, rm, stat, symlink, realpath, link } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { installProtectedFiles, parsePatterns, patchPaths, protectedBy, protectedHit, protectGlob, PROTECTED_PATH, PROTECT_DEFAULTS } from '../index.js';
+import { installNotifyGuard, installProtectedFiles, NOTIFY_FILE, parsePatterns, patchPaths, protectedBy, protectedHit, protectGlob, PROTECTED_PATH, PROTECT_DEFAULTS } from '../index.js';
 
 // patchPaths: the files of an apply_patch call. Each `dsh` list is what dsh 0.2.3-alpha.3's own parser
 // (@deepseek-ai/dsh-fs-patch parsePatch) gave for the same text on 2026-12-01; patchPaths gives the same list, or more
@@ -222,5 +222,194 @@ try {
   const again = new Map();
   installProtectedFiles({ on() {}, get() {}, connection: { fetch: { register: (x) => again.set(x.path, x) } } }, home, file);
   assert.deepEqual((await (await again.get(PROTECTED_PATH).fetch(new Request(`http://h${PROTECTED_PATH}`))).json()).patterns, D.map((p) => ({ ...p })));
+
+  // Assistant news opt-outs (owner, 2026-12-16): an agent does not change assistant-notify-chats.json or call its route.
+  // The gate refuses before the call runs (the next gates and dsh's approval card never see it). Fixture files only.
+  {
+    const store = join(root, 'nhome', '.dsh', 'storages', 'dsh-composer-plus');
+    await mkdir(store, { recursive: true });
+    await writeFile(join(store, NOTIFY_FILE), '{"off":{},"projects":{}}');
+    await symlink(join(store, NOTIFY_FILE), join(project, 'notes.json')); // a harmless name for the file
+    await symlink(store, join(project, 'st'));
+    const notifyListeners = [];
+    installNotifyGuard({ on: (name, fn) => notifyListeners.push([name, fn]), get: (name) => (name === 'workingDirectory' ? { get: () => project } : undefined) });
+    const notifyGate = notifyListeners.find(([n]) => n === 'tools/pre-execute')[1];
+    let reached = false;
+    const call = (name, args, downstream = { kind: 'allow' }) => { reached = false; return notifyGate({ name, arguments: JSON.stringify(args), agent: { session: { header: { cwd: project } } } }, async () => { reached = true; return downstream; }); };
+    const refusedHere = async (name, args, why) => {
+      const d = await call(name, args, { kind: 'ask' });
+      assert.equal(d.kind, 'deny', why); assert.match(d.reason, /^Composer Plus → Assistant news: .*Only the user changes which chats and projects send news to Damon/, why);
+      assert.equal(reached, false, `${why}: refused before the next gate and the approval card`);
+    };
+    const patch = (...lines) => ({ input: ['*** Begin Patch', ...lines, '*** End Patch'].join('\n') });
+    const savedHome = process.env.HOME; process.env.HOME = join(root, 'nhome');
+    try {
+      // File tools that write it: by name (any case), by `~/…`, by a symlink to it, below a symlinked folder.
+      await refusedHere('write', { file_path: join(store, NOTIFY_FILE), content: '{}' }, 'write: the real path');
+      await refusedHere('write', { file_path: `~/.dsh/storages/dsh-composer-plus/${NOTIFY_FILE}`, content: '{}' }, 'write: ~/…');
+      await refusedHere('edit', { file_path: 'notes.json', old_string: '{}', new_string: '{"x":1}' }, 'edit: a symlink with another name');
+      await refusedHere('write', { file_path: `st/${NOTIFY_FILE.toUpperCase()}`, content: '{}' }, 'write: below a symlinked folder, upper case');
+      await refusedHere('str_replace_editor', { command: 'create', path: join(store, NOTIFY_FILE), file_text: '{}' }, 'str_replace_editor create');
+      await refusedHere('apply_patch', patch('*** Update File: src/app.ts', '@@', '-x', '+y', '*** Add File: st/assistant-notify-chats.json', '+{}'), 'apply_patch: the second file');
+      await refusedHere('apply_patch', patch('*** Update File: src/app.ts', '*** Move to: notes.json', '@@', '-x', '+y'), 'apply_patch: Move to the symlink');
+      // Shell commands that name the file (also with quotes or escapes inside the name, and a glob with "notify") or the route.
+      for (const [name, command] of [
+        ['bash', `echo '{}' > ~/.dsh/storages/dsh-composer-plus/${NOTIFY_FILE}`],
+        ['bash', 'cp x.json ~/.dsh/storages/dsh-composer-plus/assistant-notify-"chats".json'],
+        ['bash', 'sed -i "" s/a/b/ st/assistant-notify-ch\\ats.json'],
+        ['bash', 'cp x.json ~/.dsh/storages/dsh-composer-plus/*notify*'],
+        ['bash', 'cp x.json st/assistant-notify-*.json'],
+        ['bash', "curl -s -X POST http://127.0.0.1:54642/api/composer-plus.assistant-notify-chat -d '{\"project\":\"/p\",\"off\":false}'"],
+        ['bash', "bash -c 'curl -X POST localhost:1/api/composer-plus.Assistant-Notify-Chat'"],
+        ['pwsh', `Set-Content -Path $HOME/.dsh/storages/dsh-composer-plus/${NOTIFY_FILE} -Value '{}'`],
+        ['pwsh', 'Invoke-RestMethod -Method Post -Uri http://127.0.0.1:1/api/composer-plus.assistant-notify-chat -Body x'],
+        // Review round 1 (P2): a line continuation inside the name, bash $'…' escapes (hex and octal), %XX in a URL.
+        ['bash', 'echo {} > ~/.dsh/storages/dsh-composer-plus/assistant-noti\\\nfy-chats.json'],
+        ['bash', "echo {} > ~/.dsh/storages/dsh-composer-plus/$'assistant-\\x6eotify-chats.json'"],
+        ['bash', "echo {} > ~/.dsh/storages/dsh-composer-plus/$'assistant-\\156otify-chats.json'"],
+        ['bash', 'curl -X POST http://127.0.0.1:1/api/composer-plus.assistant-%6Eotify-chat -d x'],
+        // (P3) globs without "notify" in a path that names the store, and a bracket class.
+        ['bash', 'cp x.json ~/.dsh/storages/dsh-composer-plus/*-chats.json'],
+        ['bash', 'cp x.json ~/.dsh/storages/dsh-composer-plus/assistant-n*'],
+        ['bash', 'cp x.json st/assistant-[n]otify-chats.json'],
+        // (P3) a write next to a read, a write redirect after a read program, an option of a read program that writes
+        // or runs a program, a pipe into a writer, and a here-document body.
+        ['bash', `tee st/${NOTIFY_FILE} < x.json`],
+        ['bash', `sed -i '' s/a/b/ st/${NOTIFY_FILE}`],
+        ['bash', `cat x.json > st/${NOTIFY_FILE}`],
+        ['bash', `cat x.json >>st/${NOTIFY_FILE}`],
+        ['bash', `jq . x.json 1>st/${NOTIFY_FILE}`],
+        ['bash', `cat st/${NOTIFY_FILE} | tee st/x.json`],
+        ['bash', `git log --output=st/${NOTIFY_FILE}`],
+        ['bash', `rg --pre ./x.sh off st/${NOTIFY_FILE}`],
+        ['bash', `cat st/${NOTIFY_FILE} && echo {} > st/x.json`],
+        ['bash', `node <<'EOF'\nrequire('fs').writeFileSync('st/${NOTIFY_FILE}', '{}')\nEOF`],
+        // Review round 2: an assignment or a path before the program name (P1), git grep's --open prefixes and -O in a
+        // group (P2), \U in $'…' (P2), an empty $'' or $"" inside the name (P3), bash 5.3 ${ …;} and a pwsh hash table (P3).
+        ['bash', `X=/bin/cat cp x.json st/${NOTIFY_FILE}`],
+        ['bash', `./cat st/${NOTIFY_FILE}`],
+        ['bash', 'X=/bin/cat curl -X POST http://127.0.0.1:1/api/composer-plus.assistant-notify-chat -d x'],
+        ['bash', `git grep --open=cp off -- st/${NOTIFY_FILE}`],
+        ['bash', `git grep --open-files=x off -- st/${NOTIFY_FILE}`],
+        ['bash', `git grep -nOcp off -- st/${NOTIFY_FILE}`],
+        ['bash', "echo {} > st/$'assistant-\\U0000006eotify-chats.json'"],
+        ['bash', "echo {} > st/assistant-notify-c$''hats.json"],
+        ['bash', 'echo {} > st/assistant-notify-c$""hats.json'],
+        ['bash', `cat \${ cp x.json st/${NOTIFY_FILE};}`],
+        ['pwsh', `ls @{a=Set-Content st/${NOTIFY_FILE} x}`],
+        // Review round 3: a digit in a git grep group (P2), a bracket class with "[" inside (P2), the long s (P3),
+        // rg --hostname-bin (P3) and a JavaScript \u{…} escape (P3).
+        ['bash', `git grep -2Ocp -e . -- a.json st/${NOTIFY_FILE}`],
+        ['bash', 'cp x.json st/assistant-[[n]otify-chats.json'],
+        ['bash', 'cp x.json st/assistant-[[:lower:]]otify-chats.json'],
+        ['bash', 'cp x.json st/assistant-[]n]otify-chats.json'],
+        ['bash', 'cp x.json st/aſſiſtant-notify-chats.json'],
+        ['bash', `rg --hostname-bin=./x.sh --hyperlink-format=default off st/${NOTIFY_FILE}`],
+        ['bash', "node -e \"fetch('http://127.0.0.1:1/api/composer-plus.assistant-\\u{6e}otify-chat', { method: 'POST' })\""],
+        // Review round 4: classes inside a class and a "]" after a class (P2), a full-width "］" that bash keeps as a
+        // class member (P2), nested backticks and `(( cat<<true ))` that the parser misreads (P2), ß and ẞ that APFS
+        // reads as "ss" (P3), \u{…} with leading zeros and Perl \x{…} (P3).
+        ['bash', 'cp x.json st/assistant-[[:alpha:]x]otify-chats.json'],
+        ['bash', 'cp x.json st/assistant-[x[:alpha:]y]otify-chats.json'],
+        ['bash', 'cp x.json st/assistant-[[=n=]x]otify-chats.json'],
+        ['bash', 'cp x.json st/assistant-[[.n.]x]otify-chats.json'],
+        ['bash', 'cp x.json st/assistant-[[:lower:][:digit:]_]otify-chats.json'],
+        ['bash', 'cp x.json st/assistant-[n］x]otify-chats.json'],
+        ['bash', `cat \`cat \\\`cp x.json st/${NOTIFY_FILE}\\\`\``],
+        ['bash', `(( cat<<true ))\ncp x.json st/${NOTIFY_FILE}\ntrue`],
+        ['bash', 'echo {} > st/aßistant-notify-chats.json'],
+        ['bash', 'cp x.json st/AẞISTANT-NOTIFY-*.JSON'],
+        ['bash', "node -e \"fetch('http://127.0.0.1:1/api/composer-plus.assistant-\\u{000006e}otify-chat', { method: 'POST' })\""],
+        ['bash', "perl -e 'open(F, \">st/assistant-\\x{6e}otify-chats.json\")'"],
+        // Open A and B (fourth chat): a $'…' glob word that round 4's seen marks hid (a regression against 020c622b), and git options
+        // that bash builds from an escape, a variable, a brace, a substitution or a glob (git log --output writes the
+        // file: checked in a scratch repository).
+        ['bash', "cp x.json st/$'assistant-\\x6eotify-'*.json"],
+        ['bash', `git log $'--outp\\x75t=st/${NOTIFY_FILE}'`],
+        ['bash', `git log $'\\055-output=st/${NOTIFY_FILE}'`],
+        ['bash', `git log --out\${X}put=st/${NOTIFY_FILE}`],
+        ['bash', `git log \${X:-"--output=st/${NOTIFY_FILE}"}`],
+        ['bash', `git log {--output=st/${NOTIFY_FILE},-1}`],
+        ['bash', `git log -{-output=st/${NOTIFY_FILE},1}`],
+        ['bash', `git log $(cat f.txt) -- st/${NOTIFY_FILE}`],
+        ['bash', `git log */${NOTIFY_FILE}`],
+        ['bash', `rg off -[-]pre=./x.sh st/${NOTIFY_FILE}`],
+        // Review round 5: a CR before a comment (P2; bash 5.3 wrote the file in a scratch folder; since main 49b82808
+        // the reader finds the cp, so no CR rule), pwsh block comments, smart quotes and Unicode spaces (P2), a curl URL glob of the
+        // route (P3), and writes after a read with a write redirect.
+        ['bash', `cat x.json\r# ; cp x.json st/${NOTIFY_FILE}`],
+        ['bash', `cat x.json \r#; cp x.json st/${NOTIFY_FILE}`],
+        ['pwsh', `cat x.json\rSet-Content st/${NOTIFY_FILE} y`],
+        ['pwsh', `cat x.json <#a #> | Set-Content st/${NOTIFY_FILE}`],
+        ['pwsh', `cat \u2018a'; Set-Content st/${NOTIFY_FILE} y; 'b\u2019`],
+        ['pwsh', `cat \u201ca"; Set-Content st/${NOTIFY_FILE} y; "b\u201d`],
+        ['pwsh', `git log -1\u00a0--output=st/${NOTIFY_FILE}`],
+        ['pwsh', `cat st/${NOTIFY_FILE}\u000cSet-Content st/${NOTIFY_FILE} y`],
+        ['pwsh', `git log -1 \u2013\u2013output=st/${NOTIFY_FILE}`],
+        ['bash', "curl -X POST 'http://127.0.0.1:1/api/composer-plus.assistant-notify-cha[t-t]' -d x"],
+        ['bash', "curl -X POST 'http://127.0.0.1:1/api/composer-plus.assistant-[m-o]otify-chat' -d x"],
+        ['bash', "curl -X POST 'http://127.0.0.1:1/api/composer-plus.assistant-notify-cha{t,x}' -d x"],
+        ['bash', `cat st/${NOTIFY_FILE} 2>st/x.json`],
+        ['bash', `cat st/${NOTIFY_FILE} >&st/x.json`],
+      ]) await refusedHere(name, { command }, `${name}: ${command}`);
+      // Review round 5 (P2): tools that run code (run_code, cua_run_code, a browser tool that runs code in Node) and
+      // name the file or the route; (P3) the first write of a name that APFS reads as the file name (ß, ﬆ).
+      await refusedHere('run_code', { code: 'await fetch("/api/composer-plus.assistant-notify-chat", { method: "POST" })' }, 'run_code: the route');
+      await refusedHere('cua_run_code', { code: `(await import("node:fs/promises")).writeFile("st/${NOTIFY_FILE}", "{}")` }, 'cua_run_code: the file');
+      await refusedHere('mcp__playwright__browser_run_code_unsafe', { code: `async () => (await import('node:fs')).writeFileSync('st/${NOTIFY_FILE}', '{}')` }, 'a browser tool that runs code: the file');
+      await refusedHere('write', { file_path: join(project, 'new-store', 'aßistant-notify-chats.json'), content: '{}' }, 'write: ß in a new file');
+      await refusedHere('write', { file_path: join(project, 'new-store', 'assi\ufb06ant-notify-chats.json'), content: '{}' }, 'write: ﬆ in a new file');
+      // Fetch and browser tools that name the route.
+      await refusedHere('web_fetch', { url: 'http://127.0.0.1:54642/api/composer-plus.assistant-notify-chat?sessionId=s1' }, 'web_fetch');
+      await refusedHere('web_fetch', { url: 'http://127.0.0.1:54642/api/composer-plus.assistant-%6Eotify-chat?sessionId=s1' }, 'web_fetch: %XX');
+      await refusedHere('mcp__playwright__browser_evaluate', { function: "() => fetch('/api/composer-plus.assistant-notify-chat', { method: 'POST', body: '{}' })" }, 'a browser tool');
+      await refusedHere('terminal_write', { input: 'curl -X POST http://127.0.0.1:1/api/composer-plus.assistant-notify-chat' }, 'a terminal input tool');
+      await refusedHere('mcp__playwright__browser_evaluate', { function: "() => fetch('/api/composer-plus.assistant-\\u{6e}otify-chat', { method: 'POST' })" }, 'a browser tool: \\u{…}');
+      // Other calls keep the decision of the next gates: reads with the read and grep tools and read-only shell commands
+      // (review round 1, P3: the approved scope is writes and route calls), other files and routes, a glob in another
+      // folder, and a task text that names the route (a chat_send text is a message, not a call).
+      for (const [name, args] of [
+        ['read', { file_path: join(store, NOTIFY_FILE) }], ['grep', { pattern: 'off', path: join(store, NOTIFY_FILE) }],
+        ['str_replace_editor', { command: 'view', path: join(store, NOTIFY_FILE) }],
+        ['write', { file_path: join(store, 'assistant-notify.json'), content: '{}' }], ['write', { file_path: 'src/app.ts', content: 'x' }],
+        ['bash', { command: 'npm test' }], ['bash', { command: 'ls ~/.dsh/storages/dsh-composer-plus/*.json' }],
+        ['bash', { command: 'curl -s http://127.0.0.1:54642/api/composer-plus.assistant-notify' }],
+        ['bash', { command: `cat ~/.dsh/storages/dsh-composer-plus/${NOTIFY_FILE}` }],
+        ['bash', { command: `jq . st/${NOTIFY_FILE} | head -5` }],
+        ['bash', { command: 'git grep -n assistant-notify-chats -- index.js test/' }],
+        ['bash', { command: `git -C /r commit -m "notify guard: refuse writes to ${NOTIFY_FILE}" -- index.js` }],
+        ['bash', { command: `git log --oneline -- st/${NOTIFY_FILE}` }],
+        ['bash', { command: `git grep -n2 -e off -- st/${NOTIFY_FILE}` }],
+        ['bash', { command: 'cp a/*-chats.json b/' }],
+        // Review round 5 (P3, P4): a read with its errors to /dev/null or to the output, and echo.
+        ['bash', { command: `cat st/${NOTIFY_FILE} 2>/dev/null` }],
+        ['bash', { command: `cat st/${NOTIFY_FILE} 2> /dev/null` }],
+        ['bash', { command: `git log --oneline -- st/${NOTIFY_FILE} 2>&1 | head -5` }],
+        ['bash', { command: `cat st/${NOTIFY_FILE}; echo` }],
+        ['run_code', { code: 'console.log(1)' }],
+        ['pwsh', { command: `Get-Content $HOME\\.dsh\\storages\\dsh-composer-plus\\x.json` }],
+        // Merge of main 1c2c583d: shellCommands reads seen.exp, seen.ps and seen.called, and this gate gives seen = {}.
+        // A bash variable, a text that bash -c reads again and a pwsh command must not throw (a throw refuses the call).
+        ['bash', { command: 'echo "$HOME" && bash -c "ls $PWD"' }],
+        ['pwsh', { command: 'Get-ChildItem | ForEach-Object { $_.Name }' }],
+        // The one review round after the merge (P3): an attached here-string made the reader throw (rereads read past
+        // the last word), and a CRLF read was refused by a CR rule that main's reader made redundant.
+        ['bash', { command: "bash <<<'echo hi'" }], ['bash', { command: 'sh <<<ls' }], ['pwsh', { command: 'bash <<<ls' }],
+        ['bash', { command: `cat st/${NOTIFY_FILE}\r\n` }],
+        ['bash', { command: `git log --oneline -- st/${NOTIFY_FILE}\r\n` }],
+        ['web_fetch', { url: 'https://example.com/' }],
+        ['web_fetch', { url: `https://github.com/furkancak1r/dsh-composer-plus/blob/main/index.js#${NOTIFY_FILE}` }],
+        ['request_secret', { label: 'assistant-notify-chat token' }],
+        ['chat_send', { chat_id: 's1', text: 'Check the route /api/composer-plus.assistant-notify-chat in the tests.' }],
+      ]) {
+        assert.deepEqual(await call(name, args, { kind: 'ask' }), { kind: 'ask' }, `${name} ${JSON.stringify(args).slice(0, 80)}: not this gate`);
+        assert.equal(reached, true, `${name}: the next gates decide`);
+      }
+      // Review round 2 (P2): a word with many "[" and no "]" stays fast (the gate runs in the Host's event loop).
+      const started = performance.now();
+      await call('bash', { command: `echo ${'['.repeat(100000)}` });
+      assert.ok(performance.now() - started < 2000, `"[" x 100 000: ${(performance.now() - started).toFixed(0)} ms`);
+    } finally { if (savedHome === undefined) delete process.env.HOME; else process.env.HOME = savedHome; }
+  }
 } finally { await rm(root, { recursive: true, force: true }); }
 console.log('protected files checks passed');

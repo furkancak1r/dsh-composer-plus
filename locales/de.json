@@ -1982,7 +1982,7 @@
     "exportChat.project": "Projekt: {project}",
     "exportChat.exported": "Exportiert: {date}",
     "feature.projectPin": "Projekte anheften",
-    "feature.projectPin.description": "Mit Rechtsklick auf ein Projekt in der Seitenleiste (oder über seine …-Schaltfläche) „Projekt anheften“ wählen. Ein angeheftetes Projekt steht mit einem Pin-Symbol zuerst in seiner Liste oder in seinem übergeordneten Projekt.",
+    "feature.projectPin.description": "Mit Rechtsklick auf ein Projekt in der Seitenleiste (oder über seine …-Schaltfläche) „Projekt anheften“ wählen. Jedes angeheftete Projekt steht mit einem Pin-Symbol am Anfang der Liste, das zuletzt angeheftete zuerst; ein angeheftetes Projekt in einer Gruppe bleibt auch in seiner Gruppe, und seine Kopie oben trägt den Gruppennamen.",
     "feature.copyProjectPath": "Projektpfad kopieren",
     "feature.copyProjectPath.description": "Mit Rechtsklick auf ein Projekt in der Seitenleiste „Pfad kopieren“ wählen, um den Ordnerpfad zu kopieren.",
     "feature.projectPicker": "Projektsuche im neuen Chat",
@@ -2585,6 +2585,8 @@
     "assistant.retry": "Erneut versuchen",
     "assistant.restart": "Starte dsh neu, um den Assistenten zu nutzen.",
     "assistant.down": "Diese Einstellung konnte nicht gespeichert werden: {error}",
+    "assistant.model": "Modell neuer Chats",
+    "assistant.modelGone": "dsh listet {model} nicht mehr: Der Assistent kann keinen Chat starten, bis du ein anderes Modell wählst.",
     "assistant.welcome.title": "Dein persönlicher Assistent",
     "assistant.welcome.intro": "Ein dauerhafter Chat für kleine Aufgaben. Schreib ihm wie einem Menschen, zum Beispiel:",
     "assistant.welcome.remind": "„Erinnere mich in 2 Minuten daran, Wasser zu trinken.“ Er legt Erinnerungen und Automatisierungen mit den geplanten Aufgaben von dsh an.",
@@ -3095,7 +3097,8 @@
     "assistantNotify.project.on": "Berichtet an Damon",
     "assistantNotify.project.off": "Berichtet nicht an Damon",
     "assistantNotify.project.onHint": "Die Chats dieses Projekts berichten an Damon. Klicken, um das ganze Projekt auszuschalten.",
-    "assistantNotify.project.offHint": "Die Chats dieses Projekts berichten nicht an Damon. Klicken, um das ganze Projekt einzuschalten."
+    "assistantNotify.project.offHint": "Die Chats dieses Projekts berichten nicht an Damon. Klicken, um das ganze Projekt einzuschalten.",
+    "projectPin.inGroup": "in {name}"
   },
   "common": {
     "ok": "OK",

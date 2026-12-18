@@ -1982,7 +1982,7 @@
     "exportChat.project": "Dự án: {project}",
     "exportChat.exported": "Ngày xuất: {date}",
     "feature.projectPin": "Ghim dự án",
-    "feature.projectPin.description": "Nhấp chuột phải vào một dự án trên thanh bên (hoặc dùng nút …) và chọn “Ghim dự án”. Dự án đã ghim hiển thị đầu tiên trong danh sách của nó hoặc trong dự án cha, kèm dấu ghim.",
+    "feature.projectPin.description": "Nhấp chuột phải vào một dự án trên thanh bên (hoặc dùng nút …) và chọn “Ghim dự án”. Mỗi dự án đã ghim hiển thị ở đầu danh sách kèm dấu ghim, dự án ghim gần nhất đứng đầu; dự án đã ghim trong một nhóm cũng vẫn ở trong nhóm, và bản sao ở trên cùng mang tên nhóm.",
     "feature.copyProjectPath": "Sao chép đường dẫn dự án",
     "feature.copyProjectPath.description": "Nhấp chuột phải vào một dự án trên thanh bên và chọn “Sao chép đường dẫn” để sao chép đường dẫn thư mục của dự án.",
     "feature.projectPicker": "Tìm dự án trong cuộc trò chuyện mới",
@@ -2585,6 +2585,8 @@
     "assistant.retry": "Thử lại",
     "assistant.restart": "Khởi động lại dsh để dùng Trợ lý.",
     "assistant.down": "Không thể lưu cài đặt này: {error}",
+    "assistant.model": "Mô hình của cuộc trò chuyện mới",
+    "assistant.modelGone": "dsh không còn liệt kê {model}: trợ lý không thể bắt đầu cuộc trò chuyện cho đến khi bạn chọn mô hình khác.",
     "assistant.welcome.title": "Trợ lý cá nhân của bạn",
     "assistant.welcome.intro": "Một cuộc trò chuyện lâu dài cho các việc nhỏ. Hãy viết cho trợ lý như viết cho một người, ví dụ:",
     "assistant.welcome.remind": "“Nhắc tôi uống nước sau 2 phút.” Trợ lý đặt lời nhắc và tự động hóa bằng các tác vụ theo lịch của dsh.",
@@ -3095,7 +3097,8 @@
     "assistantNotify.project.on": "Đang báo cáo cho Damon",
     "assistantNotify.project.off": "Không báo cáo cho Damon",
     "assistantNotify.project.onHint": "Các cuộc trò chuyện của dự án này báo cáo cho Damon. Nhấp để tắt cả dự án.",
-    "assistantNotify.project.offHint": "Các cuộc trò chuyện của dự án này không báo cáo cho Damon. Nhấp để bật cả dự án."
+    "assistantNotify.project.offHint": "Các cuộc trò chuyện của dự án này không báo cáo cho Damon. Nhấp để bật cả dự án.",
+    "projectPin.inGroup": "trong {name}"
   },
   "common": {
     "ok": "OK",

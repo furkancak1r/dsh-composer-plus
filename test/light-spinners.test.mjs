@@ -24,14 +24,16 @@ assert.ok(list('FEATURES').includes('lightSpinners'), 'its own switch');
 assert.ok(!list('OFF_BY_DEFAULT').includes('lightSpinners'), 'on by default');
 assert.equal(styles().length, 1, 'on by default: one style');
 
-// The rule finds dsh's StateDot spinner by its markup (no hashed class name) and touches only the arc (the last circle):
-// the arc stops in the shape of dsh's own reduced-motion rule, and dsh's rotation of the <g> stays, so the icon still turns.
+// The rules find dsh's StateDot spinner by its markup (no hashed class name) and touch only the arcs: the SVG arc (the
+// last circle) stops in the shape of dsh's own reduced-motion rule, and on span spinners (dsh 0.2.3-alpha.4 and later) the
+// two clipped arc spans stop breathing while the rotor still turns (the rotation is not changed).
 const css = styles()[0].textContent;
-const sel = css.slice(0, css.indexOf('{')).trim();
-assert.equal(sel, 'svg[data-state="ongoing"][viewBox="0 0 24 24"] > g > circle:last-child', 'only the arc of the running spinner');
+const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((m) => ({ sel: m[1].trim(), decl: Object.fromEntries(m[2].split(';').map((d) => d.split(':').map((s) => s.trim())).filter(([k]) => k)) }));
+assert.deepEqual(rules, [
+  { sel: 'svg[data-state="ongoing"][viewBox="0 0 24 24"] > g > circle:last-child', decl: { animation: 'none', 'stroke-dasharray': '18 150', 'stroke-dashoffset': '-3' } },
+  { sel: 'span[data-state="ongoing"] span[data-side] > span[class]', decl: { animation: 'none' } },
+], 'the SVG arc is still, in dsh\'s reduced-motion shape; the span arcs stop breathing');
 assert.doesNotMatch(css, /_spinner|transform|rotate/, 'no hashed class name, and the rotation is not changed');
-const decl = Object.fromEntries(css.slice(css.indexOf('{') + 1, css.lastIndexOf('}')).split(';').map((d) => d.split(':').map((s) => s.trim())).filter(([k]) => k));
-assert.deepEqual(decl, { animation: 'none', 'stroke-dasharray': '18 150', 'stroke-dashoffset': '-3' }, "the arc is still, in dsh's reduced-motion shape");
 
 const others = head.length - 1;
 const { setFeature } = settings.inject();

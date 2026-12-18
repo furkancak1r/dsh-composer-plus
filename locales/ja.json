@@ -1982,7 +1982,7 @@
     "exportChat.project": "プロジェクト：{project}",
     "exportChat.exported": "書き出し日：{date}",
     "feature.projectPin": "プロジェクトのピン留め",
-    "feature.projectPin.description": "サイドバーのプロジェクトを右クリック（または「…」ボタンをクリック）し、「プロジェクトをピン留め」を選びます。ピン留めしたプロジェクトは、ピンのマーク付きで自分のリストまたは親プロジェクトの中の先頭に表示されます。",
+    "feature.projectPin.description": "サイドバーのプロジェクトを右クリック（または「…」ボタンをクリック）し、「プロジェクトをピン留め」を選びます。ピン留めしたプロジェクトはすべて、最後にピン留めしたものから順に、ピンのマーク付きで一覧の先頭に表示されます。グループ内のピン留めしたプロジェクトはグループ内にも残り、先頭の複製にはグループ名が表示されます。",
     "feature.copyProjectPath": "プロジェクトのパスをコピー",
     "feature.copyProjectPath.description": "サイドバーのプロジェクトを右クリックし、「パスをコピー」を選ぶとフォルダーのパスをコピーできます。",
     "feature.projectPicker": "新しいチャットでのプロジェクト検索",
@@ -2585,6 +2585,8 @@
     "assistant.retry": "再試行",
     "assistant.restart": "アシスタントを使うには dsh を再起動してください。",
     "assistant.down": "この設定を保存できませんでした：{error}",
+    "assistant.model": "新しいチャットのモデル",
+    "assistant.modelGone": "dsh は {model} を一覧に表示しなくなりました：別のモデルを選ぶまで、アシスタントはチャットを開始できません。",
     "assistant.welcome.title": "あなたのパーソナルアシスタント",
     "assistant.welcome.intro": "小さな用事のための、長く続く 1 つのチャットです。人に頼むように書いてください。例：",
     "assistant.welcome.remind": "「2 分後に水を飲むようリマインドして」dsh のスケジュールされたタスクでリマインダーと自動化を設定します。",
@@ -3095,7 +3097,8 @@
     "assistantNotify.project.on": "Damon へ報告中",
     "assistantNotify.project.off": "Damon へ報告しない",
     "assistantNotify.project.onHint": "このプロジェクトのチャットは Damon へ報告します。クリックするとプロジェクト全体をオフにします。",
-    "assistantNotify.project.offHint": "このプロジェクトのチャットは Damon へ報告しません。クリックするとプロジェクト全体をオンにします。"
+    "assistantNotify.project.offHint": "このプロジェクトのチャットは Damon へ報告しません。クリックするとプロジェクト全体をオンにします。",
+    "projectPin.inGroup": "{name} 内"
   },
   "common": {
     "ok": "OK",

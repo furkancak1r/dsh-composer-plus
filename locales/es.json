@@ -1982,7 +1982,7 @@
     "exportChat.project": "Proyecto: {project}",
     "exportChat.exported": "Exportado: {date}",
     "feature.projectPin": "Fijar proyectos",
-    "feature.projectPin.description": "Haz clic derecho en un proyecto de la barra lateral (o usa su botón …) y elige «Fijar proyecto». Un proyecto fijado aparece primero en su propia lista o dentro de su proyecto padre, con una marca de chincheta.",
+    "feature.projectPin.description": "Haz clic derecho en un proyecto de la barra lateral (o usa su botón …) y elige «Fijar proyecto». Cada proyecto fijado aparece al principio de la lista, el último fijado primero, con una marca de chincheta; un proyecto fijado dentro de un grupo también queda en su grupo y su copia superior lleva el nombre del grupo.",
     "feature.copyProjectPath": "Copiar ruta del proyecto",
     "feature.copyProjectPath.description": "Haz clic derecho en un proyecto de la barra lateral y elige «Copiar ruta» para copiar la ruta de su carpeta.",
     "feature.projectPicker": "Búsqueda de proyectos en un chat nuevo",
@@ -2585,6 +2585,8 @@
     "assistant.retry": "Reintentar",
     "assistant.restart": "Reinicia dsh para usar el Asistente.",
     "assistant.down": "No se pudo guardar este ajuste: {error}",
+    "assistant.model": "Modelo de los chats nuevos",
+    "assistant.modelGone": "dsh ya no lista {model}: el asistente no puede iniciar un chat hasta que elijas otro modelo.",
     "assistant.welcome.title": "Tu asistente personal",
     "assistant.welcome.intro": "Un chat permanente para tareas pequeñas. Escríbele como le escribirías a una persona, por ejemplo:",
     "assistant.welcome.remind": "«Recuérdame beber agua en 2 minutos». Crea recordatorios y automatizaciones con las tareas programadas de dsh.",
@@ -3095,7 +3097,8 @@
     "assistantNotify.project.on": "Informa a Damon",
     "assistantNotify.project.off": "No informa a Damon",
     "assistantNotify.project.onHint": "Los chats de este proyecto informan a Damon. Haz clic para desactivar todo el proyecto.",
-    "assistantNotify.project.offHint": "Los chats de este proyecto no informan a Damon. Haz clic para activar todo el proyecto."
+    "assistantNotify.project.offHint": "Los chats de este proyecto no informan a Damon. Haz clic para activar todo el proyecto.",
+    "projectPin.inGroup": "en {name}"
   },
   "common": {
     "ok": "Aceptar",

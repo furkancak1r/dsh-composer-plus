@@ -2667,6 +2667,7 @@ export function apply(ctx, config) {
   const corvidMemory = installCorvidMemory(ctx, home, assistant);
   installAssistantGuards(ctx, assistant, { todos });
   installRemovalGuard(ctx, assistant);
+  installNotifyGuard(ctx);
   installAssistantMorning(ctx, home, assistant, { todos });
   installAssistantRenew(ctx, assistant, { todos, memory });
   installAssistantSetup(ctx, assistant, memory, { dir: join(home, 'storages', 'dsh-composer-plus') });
@@ -3882,6 +3883,33 @@ async function chosenModel(ctx, get, model) {
   const catalog = await modelCatalogOf(ctx, get);
   if (!catalog.groups.some((g) => g.id === model.provider && g.models.some((m) => m.id === model.model))) return { refused: json({ error: 'dsh does not list this model' }, 409) };
   return { chosen: { provider: model.provider, model: model.model } };
+}
+/** `{provider, model, reasoningEffort?}` of a dsh model selection, or undefined when it names no model. */
+const selectionOf = (s) => (isText(s?.provider) && isText(s?.model)
+  ? { provider: s.provider, model: s.model, ...(isText(s.reasoningEffort, 64) ? { reasoningEffort: s.reasoningEffort } : {}) } : undefined);
+/** The checks of dsh's own selectModel, which `selectChatModel` does not do: throws a refusal unless dsh lists the model
+ * of `selection` and accepts its effort. Answers dsh's resolved selection (dsh 0.2.0 and 0.2.1 record that one). */
+async function usableModel(llm, selection, signal) {
+  const name = `${selection.provider}/${selection.model}`;
+  const listed = typeof llm?.isModelInCatalog === 'function' ? await llm.isModelInCatalog(selection.provider, selection.model)
+    : llm?.listProviders?.().some((p) => p.id === selection.provider) === true && (await llm.listModels(selection.provider)).some((m) => m.id === selection.model);
+  if (!listed) throw refused(`dsh does not list the model ${name}`);
+  let resolved;
+  // An effort that the model does not have is refused here.
+  try { resolved = await llm.resolveCallConfig?.(selection, signal); } catch (error) { throw refused(`dsh refuses the model ${name}: ${error?.message ?? error}`); }
+  return selectionOf(resolved) ?? selection;
+}
+/** Give one chat a model (and effort) for its next turns, without a change of dsh's default model. dsh's `selectModel`
+ * also saves the selection as the default model of every new chat (dsh-api-session-controller commands.ts, 0.2.0 to
+ * 0.3.0), so it is not used. dsh 0.2.2 and later: the agent's `model.select` (`selection`, as their selectModel);
+ * 0.2.0 and 0.2.1: `agents.selectForNextRequest` (`resolved`, as their selectModel). Neither checks the model: call
+ * `usableModel` first. */
+async function selectChatModel(sessionController, sessionId, selection, resolved = selection) {
+  const found = await sessionController.resolveAgent?.(sessionId);
+  if (found === undefined || 'error' in found) throw new Error('the new chat was not found');
+  if (typeof found.agent.model?.select === 'function') found.agent.model.select(selection);
+  else if (typeof sessionController.agents?.selectForNextRequest === 'function') sessionController.agents.selectForNextRequest(found.agent, resolved);
+  else throw refused('this dsh cannot give one chat its own model');
 }
 
 /** The chat for a completion: the user's messages and the agent's replies, newest kept; '' for a new chat. */
@@ -5180,7 +5208,7 @@ export function sideParentsStore(file) {
   };
 }
 /** Start a side chat of `sessionId` with `text`. All or none: when its first message cannot be sent, the copy is archived. */
-export async function startSideChat({ sessionController, sessionQuery, presets, goals, registry, parents }, sessionId, text, signal) {
+export async function startSideChat({ sessionController, sessionQuery, presets, goals, registry, parents, llm }, sessionId, text, signal) {
   if (presets?.names?.includes?.('read-only') !== true) throw refused('this dsh has no read-only permission mode, so a side chat cannot start');
   const observation = await sessionQuery.observeSession(sessionId, { signal, projectionMode: 'none' });
   let header, cut;
@@ -5188,7 +5216,8 @@ export async function startSideChat({ sessionController, sessionQuery, presets, 
   if (header?.origin === 'subagent' || (header?.delegationDepth ?? 0) > 0) throw refused('not for a subagent chat');
   if (cut === undefined) throw refused('this chat has nothing to copy yet');
   const parent = await sessionController.resolveAgent(sessionId);
-  const model = 'error' in parent ? undefined : sessionController.agents?.selectionFor?.(parent.agent)?.current;
+  // The chat's model and effort: dsh 0.2.2 and later `agent.model.current()`, 0.2.0 and 0.2.1 `agents.selectionFor`.
+  const model = 'error' in parent ? undefined : selectionOf(parent.agent.model?.current?.() ?? sessionController.agents?.selectionFor?.(parent.agent)?.current);
   const { sessionId: created } = await sessionController.fork({ sessionId, atSeq: cut });
   // dsh 0.2.2 and later keep no parent in the fork: remember it for Bring back (memory first, so a failed write is no error).
   await parents?.add(created, sessionId).catch(() => {});
@@ -5198,8 +5227,9 @@ export async function startSideChat({ sessionController, sessionQuery, presets, 
     presets.set(found.agent.session, 'read-only');
     // The copy has the chat's title: name it after the question (a user title, so dsh does not rename it later).
     await Promise.resolve(sessionController.rename?.({ sessionId: created, title: sideTitle(text) })).catch(() => {});
-    // dsh's fork takes the default model: the side chat keeps the chat's own. A copied goal would ask it to go on working.
-    if (model !== undefined) await sessionController.selectModel?.({ sessionId: created, provider: model.provider, model: model.model }).catch(() => {});
+    // dsh's fork takes the default model: the side chat keeps the chat's own (only its own: dsh's default stays). A model
+    // that dsh does not take any more leaves dsh's default. A copied goal would ask it to go on working.
+    if (model !== undefined) await usableModel(llm, model, signal).then((resolved) => selectChatModel(sessionController, created, model, resolved)).catch(() => {});
     try { const goal = goals?.get?.(found.agent); if (goal !== undefined) goals.clear(found.agent, { id: goal.id, revision: goal.revision }); } catch { /* no goal service */ }
     await sessionController.prompt({ requestId: randomUUID(), sessionId: created, mode: 'queue', content: [{ type: 'text', text: `${SIDE_LEAD}${text}` }] }, signal);
   } catch (error) {
@@ -5239,7 +5269,7 @@ export function installSideChat(ctx, home) {
       if (starting.has(id)) return json({ error: 'a side chat of this chat is still starting' }, 409);
       starting.add(id);
       try {
-        return json(await startSideChat({ sessionController: ctx.sessionController, sessionQuery: ctx.sessionQuery, presets: get('permissionPresets'), goals: get('goals'), registry: get('workspaceRegistry'), parents }, id, text, request.signal));
+        return json(await startSideChat({ sessionController: ctx.sessionController, sessionQuery: ctx.sessionQuery, presets: get('permissionPresets'), goals: get('goals'), registry: get('workspaceRegistry'), parents, llm: get('llm') }, id, text, request.signal));
       } catch (error) { return json({ error: String(error?.message ?? error) }, status(error)); } finally { starting.delete(id); }
     },
   });
@@ -5525,6 +5555,20 @@ const GROUP_MARK = `${SUBST}\u0005`;
 const GROUP_KEYWORDS = /^(?:!|if|elif|elseif|while|until|for|foreach|select|switch|coproc|function|then|do|else|catch|trap|param|time)$/i;
 const PWD_TEXT = /\$(?:\{PWD\}|PWD(?!\w)|\(\s*pwd(?:\s+-[LP])?\s*\))/y;
 const HOME_PS = /\$(?:\{(?:env:)?home\}|(?:env:)?home(?![\w:]))/iy; // pwsh: $HOME, $env:HOME, ${HOME}, ${env:HOME}
+// White space as each shell reads it (2026-12-17). sh: only space and tab are blanks (GNU bash manual, Definitions), so
+// \r, \v, \f and NBSP stay in the word. pwsh (PowerShell CharTraits): space, \t, \v, \f, NBSP, U+0085 and each Unicode
+// separator (Zs, Zl, Zp) are white space; \r and \n are newlines; U+FEFF is neither.
+const PS_SPACE = /[\u0085\p{Z}]/u;
+// pwsh trims each switch word of its own command line (CommandLineParameterParser GetSwitchKey: String.Trim, .NET white
+// space: \t to \r, U+0085 and Unicode separators), so "-Command\r" (bash gives the last word of a CRLF line a \r) is
+// -Command. A value is not trimmed: "-\r" after -Command is no standard input. Linear (no regex backtracking).
+const psTrim = (w) => {
+  const white = (c) => (c >= '\t' && c <= '\r') || PS_SPACE.test(c);
+  let a = 0; let b = w.length;
+  while (a < b && white(w[a])) a += 1;
+  while (b > a && white(w[b - 1])) b -= 1;
+  return a === 0 && b === w.length ? w : w.slice(a, b);
+};
 const SHELL_NAMES = new Set(['sh', 'bash', 'zsh', 'dash', 'ksh', 'fish', 'su', 'pwsh', 'powershell']);
 const EVAL_NAMES = new Set(['eval', 'iex', 'invoke-expression']);
 /** `[{rule, mode: 'block'|'ask'}]` with single spaces; of two rules with the same words (any case) the first stays. Strict (a
@@ -5582,28 +5626,39 @@ function rereads(words) {
   let shell = null; // 'sh' or 'ps' after a shell name, until its script
   let c = false; let skip = 0; // sh: a `-…c…` group was read; option values still to pass
   let zsh = false; // review 15: the shell is zsh (its tilde rules differ from bash: ~"/x" is the home folder)
-  const take = (script, ps) => { if (script !== undefined && script !== '') out.push([script, ps, zsh]); shell = null; };
+  // 2026-12-17: each text also gets the range [lo, hi) of the words that make it (shellCommands checks them).
+  const take = (script, ps, lo, hi) => { if (script !== undefined && script !== '') out.push([script, ps, zsh, lo, hi]); shell = null; };
   for (let k = 0; k < words.length; k++) {
     const word = words[k];
     const w = word.length > 72 ? word.slice(0, 72).toLowerCase() : word.toLowerCase(); // the checks below read the head; the name reads the tail (commandName)
     if (shell === 'sh') {
       if (skip > 0) { skip -= 1; continue; }
-      if (w === '--' || w === '-') { if (c) { take(words[k + 1], false); k += 1; } continue; }
+      if (w === '--' || w === '-') { if (c) { take(words[k + 1], false, k + 1, k + 2); k += 1; } continue; }
       if (/^[-+][A-Za-z]+$/.test(word)) { c ||= word.includes('c'); skip = word.replace(/[^oO]/g, '').length; continue; }
       if (w.startsWith('--')) continue;
-      if (w.startsWith('<<<')) { take(w === '<<<' ? words[k + 1] : word.slice(3), false); k += 1; continue; }
-      if (c) { take(word, false); continue; }
+      // An attached here-string (<<<x) is one word: its range ends at k + 1 (k + 2 read past the last word and threw).
+      if (w.startsWith('<<<')) { take(w === '<<<' ? words[k + 1] : word.slice(3), false, k, w === '<<<' ? k + 2 : k + 1); k += 1; continue; }
+      if (c) { take(word, false, k, k + 1); continue; }
     } else if (shell === 'ps') {
-      const key = w.replace(/^(--?|\/)/, '');
-      if (key !== w && key !== '' && 'command'.startsWith(key)) { take(words.slice(k + 1).join(' '), true); break; }
-      if (key === 'cwa' || key === 'commandwithargs') { take(words[k + 1], true); k += 1; continue; }
+      const sw = psTrim(w); const key = sw.replace(/^(--?|\/)/, ''); // pwsh trims a switch word (psTrim)
+      if (key !== sw && key !== '' && 'command'.startsWith(key)) { take(words.slice(k + 1).join(' '), true, k + 1, words.length); break; }
+      if (key === 'cwa' || key === 'commandwithargs') { take(words[k + 1], true, k + 1, k + 2); k += 1; continue; }
     }
     const name = commandName(word);
-    if (EVAL_NAMES.has(name)) { if (k + 1 < words.length) out.push([words.slice(k + 1).join(' '), name !== 'eval']); break; }
+    if (EVAL_NAMES.has(name)) {
+      // 2026-12-17: iex and Invoke-Expression take the text after -Command (any prefix: -c, -co; also -Command:'…').
+      let from = k + 1; const head = [];
+      const p = words[from] ?? '';
+      if (name !== 'eval' && iexCommand(p)) { from += 1; if (p.includes(':')) head.push(p.slice(p.indexOf(':') + 1)); }
+      if (head.length > 0 || from < words.length) out.push([[...head, ...words.slice(from)].join(' '), name !== 'eval', undefined, from - head.length, words.length]);
+      break;
+    }
     if (SHELL_NAMES.has(name)) { shell = name === 'pwsh' || name === 'powershell' ? 'ps' : 'sh'; c = false; skip = 0; zsh = name === 'zsh'; }
   }
   return out;
 }
+/** iex's -Command parameter (PowerShell: any prefix, -c, -co, …, any case; also -Command:'…'). */
+const iexCommand = (w) => { const m = /^-(c[a-z]*)(?::|$)/i.exec(w); return m !== null && 'command'.startsWith(m[1].toLowerCase()); };
 /** The simple commands of a shell text, each as its words (quotes removed). bash: `; & | ( )`, a newline and `{ }` at a word
  * start end a command; `'…'`, `"…"` and `\`; `$(…)` and backticks (also inside "…") are commands of their own; `#` at a
  * word start is a comment; a here-document body is skipped, unless its delimiter is unquoted (then only its `$(…)` and
@@ -5612,14 +5667,24 @@ function rereads(words) {
  * linear in the text length (each level reads at most the text once). `seen.odd` (when given) becomes true when a part
  * could not be read: an open quote or substitution at the end, a here-document without its end line, or a text deeper
  * than BLOCK_DEPTH; then a word with a substitution also gets SUBST.
+ * With `seen` (2026-12-17): in sh a `{` opens a group only at a command start (no word yet, only redirects and
+ * assignments, or a keyword first word: `if x {`, `function f {`, `time {`, zsh `repeat 1 {`, zsh `while a || [[ b ]] {`);
+ * after a program word it is an argument (`Where-Object { $_.Name }`). In pwsh `()` right after a `$` word stays in the
+ * word (`$_.Trim()`), and a single `&` (the call operator) puts the next command in `seen.called`. `seen.ps` gets the
+ * commands read as pwsh and `seen.exp` the words with a variable that this shell expands ($x, "$x"; $HOME and $PWD are
+ * read as their values: HOME_MARK, PWD_MARK). A text that a command runs again (bash -c, eval, iex) with such a word or a
+ * substitution in it cannot be read (`seen.odd`, `seen.text`), and its commands go to `seen.called`.
  * ponytail: not a shell parser: `case x in a)`, nested backticks and aliases are not understood; a cut command can only
  * make a rule match more often (or, past BLOCK_DEPTH, not at all; the README says). */
 export function shellCommands(text, pwsh = false, depth = 0, hereText = false, seen = undefined, zsh = false) {
   const commands = [];
   if (typeof text !== 'string') return commands;
+  // The sets of `seen` belong to this reader: a caller can give only the flags it reads (installNotifyGuard gives {}).
+  if (seen !== undefined) { seen.ps ??= new Set(); seen.called ??= new Set(); seen.exp ??= new Set(); }
   // A text that is not read; review 16: it can hold any removal (git clean -ffdx has no removal word), so `over` denies.
   if (depth > BLOCK_DEPTH) { if (seen !== undefined) { seen.odd = true; seen.text = true; seen.over = true; } return commands; }
   const esc = pwsh ? '`' : '\\';
+  const blank = (c) => c === ' ' || c === '\t' || (pwsh && (c === '\v' || c === '\f' || (c >= '\u0085' && PS_SPACE.test(c))));
   let words = []; let word = ''; let has = false; let lit = false; // lit: the word has a quote or an escape
   let quote = hereText ? 'h' : null; // null, "'", '"' or 'h' (the text of a here-document: only substitutions are commands)
   let close = null; let parens = 0; let top = hereText; // `top`: this level is text, not commands
@@ -5648,22 +5713,51 @@ export function shellCommands(text, pwsh = false, depth = 0, hereText = false, s
   // only a quoted or escaped ~ itself ("~", \~) stays a folder named ~ there.
   const keepTilde = () => { if (marks && !zsh && /^~[^/]*$/.test(word)) word = TILDE_MARK + word; };
   // `seen.lit`: a quoted word looks like a redirect ("2>x" is a path), so removalKinds keeps such words as paths.
-  const endWord = () => { if (has) { if (lit && seen !== undefined && REDIRECT.test(word)) seen.lit = true; words.push(word); word = ''; has = false; } lit = false; };
+  // 2026-12-17 (with `seen`): `xp`, this shell expands a variable in the word ($x, "$x"; not '$x', \$x or pwsh `$x): the
+  // word goes to `seen.exp`. `call`: the next command follows a pwsh call operator (& $x).
+  let xp = false; let call = false;
+  const varAt = (i) => text[i] === '$' && /[\w{@*#?!$:^-]/.test(text[i + 1] ?? '');
+  const endWord = () => { if (has) { if (lit && seen !== undefined && REDIRECT.test(word)) seen.lit = true; if (xp && seen !== undefined) seen.exp.add(word); words.push(word); word = ''; has = false; } lit = false; xp = false; };
   let group = false; // review 16: the open substitution is a glob group or a pwsh expression (true: GROUP_MARK), or $(( (arith)
   const endCommand = () => {
     endWord();
     if (words.length > 0 && !top) {
       if (words.some((w) => SHELL_NAMES.has(commandName(w)))) lineShell = true;
       commands.push(words);
+      if (seen !== undefined) { if (pwsh) seen.ps.add(words); if (call) seen.called.add(words); }
+      call = false;
       const again = marks ? words.map((w) => (w.startsWith(TILDE_MARK) ? w.slice(1) : w)) : words;
-      for (const [script, ps, z] of rereads(again)) for (const c of shellCommands(script, ps, depth + 1, false, seen, z ?? zsh)) commands.push(c);
+      // 2026-12-17 (review round 1, F4): a text with a word that this shell expanded or a substitution cannot be read: the
+      // value can hold more commands (bash -c "echo $X", pwsh -c "$_ -eq $(cat x)"). Its commands are calls too (pwsh -c
+      // "$_": bash puts its own last word there, so $_ is no pipeline item).
+      for (const [script, ps, z, lo, hi] of rereads(again)) {
+        let dirty = false;
+        if (seen !== undefined) for (let j = lo; j < hi && !dirty; j++) dirty = seen.exp.has(words[j]) || words[j].includes(SUBST);
+        if (dirty) { seen.odd = true; seen.text = true; }
+        for (const c of shellCommands(script, ps, depth + 1, false, seen, z ?? zsh)) { commands.push(c); if (dirty) seen.called.add(c); }
+      }
     }
     words = [];
   };
-  const open = (c, g = false) => { stack.push({ words, word, quote, close, parens, top, lit, group }); words = []; word = ''; has = false; quote = null; close = c; parens = 0; top = false; group = g; };
+  const open = (c, g = false) => { stack.push({ words, word, quote, close, parens, top, lit, group, xp }); words = []; word = ''; has = false; quote = null; close = c; parens = 0; top = false; group = g; xp = false; };
   const shut = () => {
     const g = group; endCommand();
-    ({ words, word, quote, close, parens, top, lit, group } = stack.pop()); has = true; if (seen !== undefined) word += g === true ? GROUP_MARK : SUBST;
+    ({ words, word, quote, close, parens, top, lit, group, xp } = stack.pop()); has = true; if (seen !== undefined) word += g === true ? GROUP_MARK : SUBST;
+  };
+  // 2026-12-17 (sh, with `seen`): whether a "{" opens a group (see above). `argOf`: the words of a command whose first
+  // word is a program, so many "{" in one command stay linear.
+  let argOf = null;
+  const groupStart = () => {
+    if (pwsh || seen === undefined) return true;
+    if (argOf === words) return false;
+    for (let k = 0; k < words.length; k++) {
+      const m = REDIRECT.exec(words[k]);
+      if (m !== null) { if (m[1] === '') k += 1; continue; }
+      if (ASSIGN.test(words[k])) continue;
+      if (GROUP_START.has(words[k])) return true;
+      argOf = words; return false;
+    }
+    return true;
   };
   const hereStart = (j) => {
     let dash = false;
@@ -5735,10 +5829,16 @@ export function shellCommands(text, pwsh = false, depth = 0, hereText = false, s
       if (quote === '"' && pwdAt(i) > 0) { i += pwdAt(i) - 1; word += PWD_MARK; continue; }
       if (c === '$' && text[i + 1] === '(') { open(')', text[i + 2] === '(' ? 'arith' : false); i += 1; continue; }
       if (c === '`' && !pwsh) { open('`'); continue; }
+      if (quote === '"' && varAt(i)) xp = true;
       word += quote === '"' ? tilde(c) : c;
       continue;
     }
-    if (c === esc && i + 1 < text.length) { i += 1; if (text[i] !== '\n') { keepTilde(); word += tilde(text[i]); has = true; lit = true; } continue; }
+    if (c === esc && i + 1 < text.length) {
+      i += 1;
+      if (pwsh && text[i] === '\r') { if (text[i + 1] === '\n') i += 1; continue; } // a line goes on (pwsh: also \r and \r\n)
+      if (text[i] !== '\n') { keepTilde(); word += tilde(text[i]); has = true; lit = true; }
+      continue;
+    }
     // Review 14 (sh): $'…' (ANSI-C) and $"…" (locale) are quotes: $'rm' is rm. A $'…' with a backslash escape
     // (\x72) cannot be read: its text gets SUBST.
     if (!pwsh && c === '$' && (text[i + 1] === "'" || text[i + 1] === '"')) {
@@ -5752,16 +5852,22 @@ export function shellCommands(text, pwsh = false, depth = 0, hereText = false, s
     if (pwdAt(i) > 0) { i += pwdAt(i) - 1; word += PWD_MARK; has = true; continue; }
     if (c === '$' && text[i + 1] === '(') { open(')', text[i + 2] === '(' ? 'arith' : false); i += 1; continue; }
     if (c === '`' && !pwsh) { if (close === '`') shut(); else open('`'); continue; }
-    if (c === ' ' || c === '\t' || c === '\r') { endWord(); continue; }
+    if (blank(c)) { endWord(); continue; }
     // A redirect operator is one word: >& and <& (2>&1, >&file), bash >| (no pipe).
     if (redir === i - 1 && (c === '&' || (c === '|' && !pwsh && text[i - 1] === '>'))) { word += c; continue; }
-    if (c === '\n' || c === ';' || c === '&' || c === '|') {
+    if (c === '\n' || (pwsh && c === '\r') || c === ';' || c === '&' || c === '|') {
       // Review 17 (with `seen`): an unquoted "|" or "|&" is a pipe (`seen.pipe`); "||" is no pipe.
       if (c === '|' && seen !== undefined) { if (text[i + 1] === '|') i += 1; else seen.pipe = true; }
       endCommand();
-      if (c === '\n') { if (pending.length > 0) i = hereBodies(i + 1) - 1; lineShell = false; }
+      // 2026-12-17 (pwsh, with `seen`): a single "&" is the call operator (& $x runs the value of $x); a trailing "&" (a
+      // job) marks a next command too (fail closed).
+      if (c === '&' && pwsh && seen !== undefined && text[i + 1] !== '&' && text[i - 1] !== '&') call = true;
+      if (c === '\n' || c === '\r') { if (pending.length > 0) i = hereBodies(i + 1) - 1; lineShell = false; }
       continue;
     }
+    // 2026-12-17 (pwsh, with `seen`): "()" right after a $ word is a method call without arguments ($_.Trim()): it stays
+    // in the word, so removalKinds reads $_.ToString().Trim() as one value ($_.Delete() is no read).
+    if (c === '(' && pwsh && seen !== undefined && has && text[i + 1] === ')' && word.startsWith('$')) { word += '()'; i += 1; continue; }
     // Review 16 (with `seen`): a "(" right after a word character is a glob group (bash extglob ~/@(x), zsh x(y)), but not
     // in $(, <(, >(, a name() function, an array x=(…) or a keyword at a command start (if(…), !(…)); in pwsh also a "("
     // or "@(" argument after the command word. Its text is read as commands; the word gets GROUP_MARK (it cannot be read).
@@ -5772,8 +5878,10 @@ export function shellCommands(text, pwsh = false, depth = 0, hereText = false, s
       : pwsh && words.length > 0 && !GROUP_KEYWORDS.test(words[words.length - 1]))) { open(')', true); continue; }
     if (c === '(') { endCommand(); parens += 1; continue; }
     if (c === ')') { if (parens > 0) { parens -= 1; endCommand(); } else if (close === ')') shut(); else endCommand(); continue; }
-    if (!has && (c === '{' || c === '}') && (i + 1 === text.length || ' \t\r\n;&|)'.includes(text[i + 1]))) { endCommand(); continue; }
-    if (!has && c === '#') { const n = text.indexOf('\n', i); i = (n === -1 ? text.length : n) - 1; continue; }
+    if (!has && (c === '{' || c === '}') && (i + 1 === text.length || '\n;&|)'.includes(text[i + 1]) || blank(text[i + 1]) || (pwsh && text[i + 1] === '\r'))
+      && (c === '}' || groupStart())) { endCommand(); continue; }
+    // A comment to the end of its line (pwsh: \r ends a line too). One loop: many comments stay linear.
+    if (!has && c === '#') { let n = i; while (n < text.length && text[n] !== '\n' && !(pwsh && text[n] === '\r')) n += 1; i = n - 1; continue; }
     // An unquoted > or < ends the word before it (rm>/dev/null is rm and >/dev/null), unless that word is a file
     // descriptor (2>x, bash {fd}>x, pwsh *>x) or the operator goes on (>>, <>).
     if ((c === '>' || c === '<') && has && redir !== i - 1 && !(pwsh ? /^(?:\d+|\*)$/ : /^(?:\d+|\{\w+\})$/).test(word)) endWord();
@@ -5783,6 +5891,7 @@ export function shellCommands(text, pwsh = false, depth = 0, hereText = false, s
     }
     if (c === '>' || c === '<') redir = i;
     if (zsh && seen !== undefined && c === '=' && !has) word += GROUP_MARK; // review 16: zsh =rm is the path of rm
+    if (varAt(i)) xp = true;
     word += has && !zsh ? tilde(c) : c; has = true; // ""~ is no tilde-prefix (bash; zsh expands it)
   }
   if (seen !== undefined && (stack.length > 0 || quote === "'" || quote === '"')) seen.odd = true;
@@ -5800,16 +5909,20 @@ export function shellCommands(text, pwsh = false, depth = 0, hereText = false, s
  * words between them allowed. A block rule wins over an ask rule; else the first rule in the list. */
 export function blockedHit(rules, command, pwsh = false) {
   if (!Array.isArray(rules) || rules.length === 0 || typeof command !== 'string') return undefined;
-  const commands = shellCommands(command, pwsh).map((words) => ({ words, lower: words.map((w) => w.toLowerCase()), names: words.map(commandName) }));
+  // A word with white space at its ends counts as that word and as the word without it (2026-12-17): bash gives the last
+  // word of a CRLF line a \r ("publish\r"), and a program can trim it. A rule only matches more often.
+  const both = (list) => list.map((w) => { const t = w.trim(); return t === w ? [w] : [w, t]; });
+  const commands = shellCommands(command, pwsh).map((words) => ({ words, lower: both(words.map((w) => w.toLowerCase())), names: both(words).map((f) => f.map(commandName)) }));
+  const fits = (p, forms) => forms.some((w) => wildMatch(p, w));
   let ask;
   for (const r of rules) {
     const want = r.rule.toLowerCase().split(' ');
     const first = commandName(want[0]);
     for (const { words, lower, names } of commands) {
-      const start = names.findIndex((n) => wildMatch(first, n));
+      const start = names.findIndex((n) => fits(first, n));
       if (start === -1) continue;
       let x = 1;
-      for (let k = start + 1; k < lower.length && x < want.length; k++) if (wildMatch(want[x], lower[k])) x += 1;
+      for (let k = start + 1; k < lower.length && x < want.length; k++) if (fits(want[x], lower[k])) x += 1;
       if (x < want.length) continue;
       const hit = { rule: r.rule, mode: r.mode, command: words.join(' ') };
       if (r.mode === 'block') return hit;
@@ -5881,9 +5994,11 @@ export function installBlockedCommands(ctx, home, file = join(home, 'storages', 
  * removal program name (RM_TEXT).
  * ponytail: the command text only. A program that cannot be read (`eval "$CMD"`, `$GIT $SUB -d x`) in a text without a
  * removal word, an alias defined before (git config alias.x, a config file, a shell alias), a symlink to a .git or
- * .worktrees folder, a script file, another interpreter (python -c), a remote shell (ssh host '…'), an obfuscated text
- * without a removal word or an MCP tool can still remove a branch; Auto review stays the other gate. Upgrade: compare
- * the refs and the worktrees before and after each call. */
+ * .worktrees folder, a script file (also ssh -F, sftp -b), another interpreter (python -c), a remote shell other than
+ * ssh (2026-12-17: the commands of ssh, autossh and mosh and the command options of scp and sftp are read as sh and as
+ * pwsh; Invoke-Command -ComputerName, kubectl exec and docker exec are not), an obfuscated text without a removal word
+ * or an MCP tool can still remove a branch; Auto review stays the other gate. Upgrade: compare the refs and the
+ * worktrees before and after each call. */
 const REMOVAL_HINT = /branch|worktree|push|send-pack|update-ref|refs|merge|delete|rename|\\[xu0-7]|base64/i;
 const CD_NAMES = new Set(['cd', 'pushd', 'chdir', 'set-location', 'sl', 'push-location']);
 // Review 17 (Furkan's decision, 2026-12-07): a removal step is ambiguous (odd) in a text with a variable or a
@@ -5977,6 +6092,10 @@ const RUN_ANY = new Set(['flock', 'lockf', 'taskpolicy', 'ssh-agent', 'pkexec', 
   'firejail', 'systemd-run', 'runuser', 'chrt', 'taskset', 'numactl', 'nsenter', 'unshare', 'proxychains4', 'torsocks', 'sandbox-exec']);
 // The shell's own words before a program: a reserved word or "!" (bash: Reserved Words).
 const SHELL_KEYWORDS = new Set(['!', 'if', 'then', 'else', 'elif', 'do', 'while', 'until', 'coproc', '{']); // time: WRAP_OPTS (time -p)
+// 2026-12-17: a first word after which "{" opens a group in sh (bash: time, function, coproc; zsh: repeat, always, for,
+// foreach, select, case, and [[ of a short loop test: while a || [[ b ]] { … }, review round 1, F1); after another word
+// shellCommands reads "{" as an argument (Where-Object { … }).
+const GROUP_START = new Set([...SHELL_KEYWORDS, 'time', 'function', 'coproc', 'repeat', 'always', 'for', 'foreach', 'select', 'case', '[[']);
 // A redirect word (2>/dev/null, >log, 2>&1, >|f, <<<y, bash {fd}>f, pwsh *>f); with no target in it, the next word is the
 // target. shellCommands ends a word before an unquoted > or < (rm>/dev/null).
 const REDIRECT = /^(?:\d*|&|\*|\{\w+\})[<>]+[|&]?(.*)$/s;
@@ -6119,11 +6238,12 @@ const argTexts = (words) => {
     if (env && k < envEnd) {
       const l = /^--(s[a-z-]*)(?:=(.*))?$/s.exec(w);
       const s = /^-[0iv]*S(.*)$/s.exec(w) ?? (l !== null && 'split-string'.startsWith(l[1]) ? [w, l[2]] : null);
-      // \_ is a blank or the separator of new arguments (man env). env runs the split value with the later words as
-      // its arguments (env -S rm -rf x, env -Srm -rf x). Only the first -S gets them (linear).
+      // \_ is a blank or the separator of new arguments (man env), and env splits the value on space, \t, \n, \v, \f and
+      // \r (coreutils env.c, build_argv). env runs the split value with the later words as its arguments (env -S rm -rf
+      // x, env -Srm -rf x). Only the first -S gets them (linear).
       if (s !== null) {
         const attached = s[1] !== undefined && s[1] !== '';
-        out.push([attached ? s[1] : next, ...(splitArgs ? words.slice(k + (attached ? 1 : 2)) : [])].join(' ').replace(/\\_/g, ' '));
+        out.push([attached ? s[1] : next, ...(splitArgs ? words.slice(k + (attached ? 1 : 2)) : [])].join(' ').replace(/\\_|[\n\v\f\r]/g, ' '));
         splitArgs = false;
       }
     }
@@ -6181,6 +6301,76 @@ const commandTexts = (words) => {
 };
 const GIT_TEXT = /(?:^|[\s/;&|(])(?:git(?:-[a-z-]+)?|gh)(?=[\s;&|)]|$)/i;
 const GIT_TEXT_DATA = new Set([...TEXT_DATA, 'sed', 'gsed', 'perl']);
+// The ssh tools (man ssh, scp and sftp of OpenSSH 10.5; autossh and mosh from their manuals, not installed here): `v` the
+// short options with a value; `local` and `remote` the options whose value this computer or the other computer runs
+// (scp and sftp -S and -D: a program here; sftp -s: a server command there; mosh --ssh, --client and --server); `input`
+// sftp -b (a file of commands); `cmd` the words after the host are the command of the other computer; `long` mosh's long
+// options with a value (Getopt::Long: a unique prefix counts). autossh takes -M port and gives the rest to ssh.
+const SSH_TOOLS = new Map([
+  ['ssh', { v: 'BbcDEeFIiJLlmOoPpQRSWw', cmd: true }], ['autossh', { v: 'BbcDEeFIiJLlMmOoPpQRSWw', cmd: true }],
+  ['scp', { v: 'cDFiJloPSX', local: 'DS' }], ['sftp', { v: 'BbcDFiJloPRSsX', local: 'DS', remote: 's', input: 'b' }],
+  ['mosh', { v: 'p', cmd: true, long: new Map([['ssh', 'local'], ['client', 'local'], ['server', 'remote'], ['port', ''], ['predict', ''], ['family', ''], ['bind-server', ''], ['experimental-remote-ip', '']]) }],
+]);
+/** The index of an ssh tool (SSH_TOOLS) in `words` where a program stands (also after a wrapper: timeout 5 ssh, xargs
+ * ssh) or after a program that is not a data program (flock f ssh), else -1 (echo ssh, grep ssh). */
+const sshAt = (words) => {
+  if (!words.some((w) => /(?:ssh|scp|sftp|mosh)(?:\.exe)?$/i.test(w))) return -1;
+  const names = words.map(commandName); const progs = new Set(programAt(words, names, 0, { dirs: [] }));
+  const after = firstProgram(progs, names, DATA_PROGRAMS);
+  return names.findIndex((nm, k) => SSH_TOOLS.has(nm) && (progs.has(k) || k > after));
+};
+/** The texts of the ssh tool at `s`: `remote` the commands that the other computer runs (the words after the host,
+ * joined with spaces as ssh sends them; -o RemoteCommand; see SSH_TOOLS), `far` the words that hold them, `local` the
+ * texts that this computer runs (-o ProxyCommand, LocalCommand and KnownHostsCommand; SSH_TOOLS), `input` an option
+ * with a file of commands. OpenSSH reads its options before and again after the host, unless "--" came before the host
+ * (review round 1, F6). `lit` (seen.lit): a quoted word looks like a redirect, so no word is read as a redirect. */
+const sshParts = (words, s, lit) => {
+  const t = SSH_TOOLS.get(commandName(words[s]));
+  const out = { remote: [], local: [], far: [], input: false }; const cmd = [];
+  let host = !t.cmd; let opts = true; let ended = false;
+  // RemoteCommand none (ssh_config) is no command.
+  const value = (key, v, w) => {
+    if (key === 'local') out.local.push(v);
+    else if (key === 'remote' && v !== '' && v.toLowerCase() !== 'none') { out.remote.push(v); out.far.push(w); }
+  };
+  for (let k = s + 1; k < words.length; k++) {
+    const w = words[k];
+    const m = lit ? null : REDIRECT.exec(w);
+    if (m !== null) { if (m[1] === '') k += 1; continue; }
+    if (opts && w === '--') { opts = false; ended = true; continue; }
+    if (opts && t.long !== undefined && w.startsWith('--')) {
+      const eq = w.indexOf('='); const name = eq < 0 ? w.slice(2) : w.slice(2, eq);
+      const hits = [...t.long.keys()].filter((x) => x.startsWith(name));
+      const key = t.long.get(name) ?? (hits.length === 1 ? t.long.get(hits[0]) : undefined);
+      if (key !== undefined) { if (eq < 0) k += 1; value(key, eq < 0 ? words[k] ?? '' : w.slice(eq + 1), words[k] ?? ''); }
+      continue;
+    }
+    if (opts && w.length > 1 && w.startsWith('-')) {
+      for (let c = 1; c < w.length; c++) {
+        if (!t.v.includes(w[c])) continue;
+        const attached = c + 1 < w.length; if (!attached) k += 1;
+        const v = attached ? w.slice(c + 1) : words[k] ?? '';
+        if (w[c] === 'o') {
+          const o = /^\s*(\w+)\s*(?:=\s*|\s)(.*)$/s.exec(v); const key = o?.[1].toLowerCase() ?? '';
+          value(key === 'remotecommand' ? 'remote' : /^(?:proxy|local|knownhosts)command$/.test(key) ? 'local' : '', o?.[2] ?? '', words[k] ?? '');
+        } else value(t.remote?.includes(w[c]) ? 'remote' : t.local?.includes(w[c]) ? 'local' : '', v, words[k] ?? '');
+        if (t.input?.includes(w[c])) out.input = true;
+        break;
+      }
+      continue;
+    }
+    if (!host) { host = true; opts = !ended; continue; }
+    if (!t.cmd) continue; // scp and sftp: a path or a host
+    opts = false; cmd.push(w); out.far.push(w);
+  }
+  if (cmd.length > 0) out.remote.push(cmd.join(' '));
+  return out;
+};
+// 2026-12-17: the pipeline item at a pwsh statement start ($_, $PSItem, ${_}; any case) with properties, an index and
+// methods without arguments that only read ($_.Name, $_[0], $_.ToString().Trim()): it prints or compares a value.
+const PS_ITEM = /^(?:\$_|\$psitem|\$\{_\})((?:\.\w+(?:\(\))?|\[\w*\])*)$/i;
+const PS_READ = /^(?:trim|trimstart|trimend|tostring|tolower|toupper|tolowerinvariant|toupperinvariant)$/i;
+const psItem = (w) => { const m = PS_ITEM.exec(w); return m !== null && [...m[1].matchAll(/\.(\w+)\(\)/g)].every((x) => PS_READ.test(x[1])); };
 // A bash sequence expression (man bash, Brace Expansion): {1..5}, {05..10..2}, {a..e}.
 const SEQ = /^(?:(-?\d+)\.\.(-?\d+)|([A-Za-z])\.\.([A-Za-z]))(?:\.\.(-?\d+))?$/;
 /** The forms of a sequence expression (`inner` without its braces), or undefined when there are more than `max`. */
@@ -6324,7 +6514,11 @@ const FLAGS = /^-[A-Za-z0-9]+$/; // a short option group: -d, -fd, -Dr, -4d (git
 const unread = (w) => w === '' || w.includes('$') || w.includes(SUBST);
 // A command or subcommand word that the shell can change before the program reads it: also a glob or a brace (br{a,}nch)
 // and a pwsh splat (git @a) or argument array (Start-Process git -ArgumentList 'branch','-D','x').
-const unreadName = (w) => unread(w) || /[*?[{\s,]|^@/.test(w);
+// White space at the end is read (2026-12-17): bash gives the last word of a CRLF line a \r ("status\r"), and git's
+// help.autocorrect runs the closest subcommand for it, so the git subcommand and the worktree verb are compared without
+// it (nameOf). Only names: a path or an option stays as written (rm -rf ' >' x removes x).
+const nameOf = (w) => w.trimEnd();
+const unreadName = (w) => { const t = nameOf(w); return unread(t) || /[*?[{\s,]|^@/.test(t); };
 // A path part that is `name` (.git or .worktrees, any case as in macOS folders), or a glob or brace part that can match it:
 // a "[" at its start or after "{" or ",", or a "." there with no other first letter after it (.w* is no .git); with
 // dotglob, any glob part (else * and ? match no dot name). {a,b} and find's {} are no dot names.
@@ -6450,11 +6644,15 @@ const placeKinds = (place, own, roots, dots, has, deep, kids = () => []) => {
  * (seen.odd: a variable or substitution where the command stands, an HTTP method that cannot be read, a shell that
  * reads its standard input, pwsh -EncodedCommand); with a removal program name (RM_TEXT) too when that part runs a text
  * (seen.text). Linear: at most 8 git or gh words, 20 cd places, 200 paths of one removal command and 4000 stat calls and
- * folder entries per text are read (more: odd). */
+ * folder entries per text are read (more: odd). 2026-12-17: a removal step in the command of ssh (rm, Remove-Item, del,
+ * mv, find -delete, an archiver that removes its sources, rsync --delete; also autossh, mosh and sftp -s) is odd: its
+ * paths are on the other computer. */
 export function removalKinds(command, pwsh = false, cwd = undefined) {
   const out = { branch: false, worktree: false, odd: false, command: '' };
   if (typeof command !== 'string') return out;
-  const seen = { odd: false };
+  // 2026-12-17: shellCommands puts the commands read as pwsh in `ps`, the calls in `called` and the expanded words in
+  // `exp`; the loop below puts the commands of ssh in `remote`.
+  const seen = { odd: false, ps: new Set(), called: new Set(), exp: new Set(), remote: new Set() };
   let paths = false; // a removal path that cannot be read
   let sure = false; // a part that cannot be read and can remove, with or without a REMOVAL_HINT
   let step = false; let dirs = false; // review 17: a removal step; a folder change (DIR_NAMES) where a program stands
@@ -6470,6 +6668,7 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
   const room = { chars: 4 * command.length + 65536, words: 2 * command.length + 4096 };
   const expanded = new Set(); // the commands that braceWords made (never expanded again)
   for (let n = 0, added = 0, budget = 2 * command.length + 4096; n < commands.length && !sure; n++) {
+    const from = commands.length; // the commands that command n makes start here
     // The expanded words are one more command: the words as written stay a command too, so an unread brace (a program
     // word, a git subcommand) still counts. pwsh has no brace expansion.
     if (!pwsh && !expanded.has(n)) {
@@ -6490,12 +6689,31 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
       if (runs === undefined) { sure = true; break; }
       for (const run of runs) { commands.push(run.words); at.push(at[n]); }
     }
-    for (const [t, ps] of [...argTexts(commands[n]), ...commandTexts(commands[n])]) {
+    // 2026-12-17: an ssh tool where a program stands (sshAt). Its command runs on the other computer: it is read as sh and
+    // as pwsh (that shell is not known), and its commands go to `seen.remote`. -o ProxyCommand and LocalCommand run here
+    // (as sh and as pwsh: the pwsh tool keeps a backslash, review round 1, F5). The words after ssh are no texts of
+    // argTexts or commandTexts. These cannot be read: ssh without a command, which runs its standard input (echo 'git
+    // branch -D x' | ssh h, ssh h <<'EOF', < x ssh h; F7, F13: with a command the redirect feeds that command), sftp -b,
+    // xargs before ssh (it gives the command; F11), and a word that this shell expanded or a substitution in the command
+    // ("$C", bash "$_"; F13: not in an option or the host).
+    const sw = commands[n]; const s = sshAt(sw); const mine = s < 0 ? sw : sw.slice(0, s);
+    const texts = [...argTexts(mine), ...commandTexts(mine)].map(([t, ps]) => [t, pwsh || ps, false]);
+    if (s >= 0) {
+      const p = sshParts(sw, s, seen.lit === true);
+      if (p.input || (p.remote.length === 0 && (seen.pipe === true || command.includes('<<') || sw.some((w) => /^\d*</.test(w))))
+        || mine.some((w) => gnuName(commandName(w)) === 'xargs') || p.far.some((w) => seen.exp.has(w) || w.includes(SUBST))) { seen.odd = true; seen.text = true; }
+      for (const t of p.local) texts.push([t, false, false], [t, true, false]);
+      for (const t of p.remote) texts.push([t, false, true], [t, true, true]);
+    }
+    for (const [t, ps, far] of texts) {
       budget -= t.length;
       if (++added > 16 || budget < 0) { sure = true; break; }
-      const more = shellCommands(t, pwsh || ps, 1, false, seen);
+      const more = shellCommands(t, ps, 1, false, seen);
+      if (far) for (const c of more) seen.remote.add(c);
       commands.push(...more); at.push(...more.map(() => at[n]));
     }
+    // The commands that a command of ssh makes (cmd /c, find -exec, braces, another ssh) run there too.
+    if (seen.remote.has(sw)) for (let k = from; k < commands.length; k++) seen.remote.add(commands[k]);
   }
   // fetch.prune or remote.<name>.prune in the same text (-c, git config, GIT_CONFIG_KEY_n) makes fetch and pull prune.
   const pruneConfig = commands.some((words) => words.some((w) => w.split('=').some((s) => PRUNE_KEY.test(s))));
@@ -6705,6 +6923,15 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
     const words = lead > 0 ? raw.slice(lead) : raw;
     const names = words.map((w) => gnuName(commandName(w))); // grm is rm, gxargs is xargs (review 13)
     const first = words.findIndex((w) => !ASSIGN.test(w));
+    // 2026-12-17: `ps`, the command is read as pwsh (the pwsh tool, pwsh -c '…', the command of ssh); `remote`, the other
+    // computer runs it (ssh). `item`: a pwsh statement that starts with the pipeline item (psItem: $_.Name -like 'x*',
+    // $_.Trim()), is no assignment and no call (& $_; a text that this shell expanded, pwsh -c "$_"), and has only pwsh
+    // operators, such reads and plain values after it (review round 1, F2: no $x, $_.Delete(), (…), [IO.Directory]::…
+    // or $(…)): it prints or compares a value and runs no program, so its word is no program word that cannot be read.
+    // The word stays in `progs`, so a second word that is no pwsh operator still counts (the simple rule below).
+    const ps = seen.ps.has(raw); const remote = seen.remote.has(raw);
+    const item = ps && first === 0 && !seen.called.has(raw) && !/^(?:[-+*/%]|\?\?)?=$/.test(words[1] ?? '') && psItem(words[0])
+      && words.every((w, k) => k === 0 || PS_EXPR.test(w) || psItem(w) || (!unread(w) && !/[()]|::/.test(w)));
     const wrap = names.findIndex((n) => WRAP_NAMES.has(n));
     // The words that can be the program after the wrappers with their options (also xargs and its options: git ls-files |
     // xargs grep -n mv runs grep). A glob program word that can be a removal program (/bin/r? -rf x) cannot be read.
@@ -6712,7 +6939,7 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
     const progs = new Set(programAt(words, names, 0, info));
     if ([...progs].some((p) => DIR_NAMES.has(names[p]))) dirs = true;
     // A program word that cannot be read: a variable, a substitution, or in sh a brace with a comma ({git,branch,-D,x}).
-    if ((first >= 0 && (unread(words[first]) || (!pwsh && /\{[^{},]*,/.test(words[first])))) || (wrap >= 0 && words.slice(wrap + 1).some(unread))) seen.odd = true;
+    if ((first >= 0 && !item && (unread(words[first]) || (!pwsh && /\{[^{},]*,/.test(words[first])))) || (wrap >= 0 && words.slice(wrap + 1).some(unread))) seen.odd = true;
     // Review 15: `seen.text`, the part that cannot be read runs a text: a substitution where the program stands (also
     // after a wrapper, eval or bash -c), as the value of env -S, or as the file of source (also <(…)). A variable there
     // ("$NODE" build.mjs, sudo -u "$USER" npm ci) runs no text: a removal program name of the text does not count then.
@@ -6723,10 +6950,10 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
     const vp = [...progs].filter((p) => unread(words[p])).sort((x, y) => x - y)[0];
     // The simple rule: a program word that cannot be read ("$RM" -rf x, also "$NODE" build.mjs) can be a removal program:
     // review 17 (F6), with an argument (also from xargs) always an ambiguous removal step (its text has a variable). Not
-    // an assignment ($x = …) or a pwsh expression ($LASTEXITCODE -ne 0, $f in $files: PS_EXPR); alone (eval "$CMD") it
-    // counts with a removal word only (seen.text, below).
-    if (vp !== undefined && (vp + 1 < words.length || names.slice(0, vp).includes('xargs')) && !(pwsh ? PS_EXPR : /^[-+*/]?=$/).test(words[vp + 1] ?? '')) sure = true;
-    const varText = vp !== undefined && !/^[-+*/]?=$/.test(words[vp + 1] ?? '') && (vp + 1 >= words.length || setsText || words.slice(vp + 1).some((w) => unread(w) || /\s/.test(w) || /^-[A-Za-z]*c/.test(w)));
+    // an assignment ($x = …) or a pwsh expression ($LASTEXITCODE -ne 0, $f in $files: PS_EXPR; review round 1, F3: not
+    // after the call operator, & $RM -f x); alone (eval "$CMD") it counts with a removal word only (seen.text, below).
+    if (vp !== undefined && (vp + 1 < words.length || names.slice(0, vp).includes('xargs')) && !(ps && !seen.called.has(raw) ? PS_EXPR : /^[-+*/]?=$/).test(words[vp + 1] ?? '')) sure = true;
+    const varText = !item && vp !== undefined && !/^[-+*/]?=$/.test(words[vp + 1] ?? '') && (vp + 1 >= words.length || setsText || words.slice(vp + 1).some((w) => unread(w) || /\s/.test(w) || /^-[A-Za-z]*c/.test(w)));
     if (varText || words.some((w, k) => w.includes(SUBST) && (progs.has(k) || /^(?:-[0iv]*S|--s[a-z-]*=)/.test(w) || /^(?:-[0iv]*S|--s[a-z-]*)$/.test(words[k - 1] ?? '')))
       || rereads(words).some(([t]) => unread(t))) seen.text = true;
     if (names[first] === 'source' || names[first] === '.') {
@@ -6741,8 +6968,12 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
     const sh = names.findIndex((n) => SHELL_NAMES.has(n));
     if (sh >= 0) { // a shell without a script reads its standard input (a pipe); pwsh -EncodedCommand is base64
       const rest = words.slice(sh + 1);
-      if ((names[sh] === 'pwsh' || names[sh] === 'powershell') && rest.some((w) => /^[-/]{1,2}e(?:c|n\w*)?$/i.test(w))) sure = true; // its git subcommand cannot be read
-      else if (!rest.some((w) => /^[-+][A-Za-z]*c/.test(w) || /^-c/i.test(w)) && (rest.every((w) => w.startsWith('-')) || rest.includes('<') || rest.some((w) => /^-[A-Za-z]*s[A-Za-z]*$/.test(w)))) { seen.odd = true; seen.text = true; }
+      // pwsh trims a switch word but not its value (psTrim): "-Command\r -" reads the standard input, "-Command -\r" does not.
+      const psName = names[sh] === 'pwsh' || names[sh] === 'powershell'; const keys = psName ? rest.map(psTrim) : rest;
+      if (psName && keys.some((w) => /^[-/]{1,2}e(?:c|n\w*)?$/i.test(w))) sure = true; // its git subcommand cannot be read
+      // 2026-12-17 (review round 1, F9): pwsh -Command - and -File - (any prefix) read the script from the standard input.
+      else if ((psName && keys.some((w, k) => rest[k + 1] === '-' && /^(?:--?|\/)[cf]/i.test(w) && ['command', 'file'].some((p) => p.startsWith(w.replace(/^(?:--?|\/)/, '').toLowerCase()))))
+        || (!rest.some((w) => /^[-+][A-Za-z]*c/.test(w) || /^-c/i.test(w)) && (rest.every((w) => w.startsWith('-')) || rest.includes('<') || rest.some((w) => /^-[A-Za-z]*s[A-Za-z]*$/.test(w))))) { seen.odd = true; seen.text = true; }
       // Review 16: xargs before the shell gives it its text or its arguments (xargs -I{} sh -c {}, xargs sh -c). The simple
       // rule: a -c text with white space and no removal program name is read as commands (xargs -I{} sh -c 'wc -l {}').
       const xa = names.indexOf('xargs');
@@ -6751,6 +6982,13 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
       if (xa >= 0 && xa < sh && progs.has(sh) && (script === undefined || !/\s/.test(script) || RM_TEXT.test(script))) sure = true;
     }
     if (words.some(riskyEnv)) sure = true;
+    // 2026-12-17: cmd without /c or /k runs the commands of its standard input (echo 'rd /s /q x' | ssh h cmd; F9).
+    const cm = names.findIndex((nm, k) => nm === 'cmd' && progs.has(k));
+    if (cm >= 0 && !words.slice(cm + 1).some((w) => /^\/[ck]/i.test(w))) { seen.odd = true; seen.text = true; }
+    // 2026-12-17: iex or Invoke-Expression (also after "."; F8) without a text runs its pipeline input (gc cmds.txt | iex);
+    // with another parameter first (-Verbose, -ErrorAction Stop; F8) its text is not known.
+    const ev = names.findIndex((nm, k) => (nm === 'iex' || nm === 'invoke-expression') && (progs.has(k) || (k === first + 1 && names[first] === '.')));
+    if (ev >= 0 && (rereads(words.slice(ev)).length === 0 || (words[ev + 1].startsWith('-') && !iexCommand(words[ev + 1])))) { seen.odd = true; seen.text = true; }
     const xargs = names.indexOf('xargs');
     // A removal program counts only as the program: the command's program after the shell's keywords, redirects and the
     // wrappers with their options (then rm, 2>/dev/null rm, sudo -n rm, timeout 5 rm, nice -n 5 rm), the program after
@@ -6819,7 +7057,8 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
         if (j >= words.length) { if (xargs >= 0 && xargs < i) sure = true; continue; }
         if (unreadName(words[j])) { sure = true; continue; }
       }
-      const sub = dashed ? names[i].slice(4) : words[j].toLowerCase(); const rest = words.slice(j + 1);
+      // The git option words without white space at the end too (fail closed: git branch -D\r x counts as -D).
+      const sub = dashed ? names[i].slice(4) : nameOf(words[j]).toLowerCase(); const rest = words.slice(j + 1).map(nameOf);
       if (!dashed) gitSubs.add(j);
       // xargs adds its input to the end: options, a refspec or a worktree verb that the text does not show.
       if (xargs >= 0 && xargs < i && /^(?:branch|push|send-pack|http-push|update-ref|worktree|clean)$/.test(sub)) { sure = true; continue; }
@@ -6863,7 +7102,7 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
       else if (sub === 'update-ref') removes = rest.some((w) => (FLAGS.test(w) && w.includes('d')) || /^--(?:de|s)/.test(w) || /^(?:0{40}|0{64})$/.test(w));
       else if (sub === 'worktree') {
         kind = 'worktree';
-        const verb = rest.find((w) => !w.startsWith('-')) ?? 'list';
+        const verb = nameOf(rest.find((w) => !w.startsWith('-')) ?? 'list');
         if (unreadName(verb)) sure = true;
         removes = /^(?:remove|prune|move)$/i.test(verb);
       } else if (sub === 'clean') {
@@ -6933,6 +7172,7 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
     // --remove-source-files (also a prefix: --rem; GNU rsync's --remote-option is no removal) removes the sources.
     const rs = names.indexOf('rsync');
     if (rs >= 0 && words.slice(rs + 1).some((w) => /^--(?:del|rem(?!ote))/.test(w))) {
+      if (remote) { sure = true; continue; } // 2026-12-17: on the other computer (ssh): its paths are not read
       if (words.length > rs + 201) sure = true; // review 16: more than 200 words are not read (fail closed)
       for (const w of words.slice(rs + 1, rs + 201)) if (!w.startsWith('-')) pathHit(words, n, w, true, false);
     }
@@ -6944,6 +7184,7 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
     if (names.some((nm, k) => SOURCE_REMOVERS.has(nm) && (progs.has(k) || k > after) && words.length > k + 201)) sure = true;
     const ar = names.findIndex((nm, k) => SOURCE_REMOVERS.has(nm) && (progs.has(k) || k > after) && SOURCE_REMOVERS.get(nm)(words.slice(k + 1, k + 201)));
     if (ar >= 0) {
+      if (remote) { sure = true; continue; } // 2026-12-17: on the other computer (ssh): its paths are not read
       const opts = words.slice(ar + 1, ar + 201);
       const deep = /^(?:zip|tar|7z)/.test(names[ar]) || opts.some((w) => /^-[A-Za-z0-9]*r/.test(w) || /^--rec/.test(w));
       if (xargs >= 0 && xargs < ar && (deep || hint)) { if (deep) sure = true; else paths = true; } // xargs gzip: the paths come from the input (review 16: a folder denies)
@@ -6994,7 +7235,10 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
       // target where a program stands: Get-Item x | Remove-Item), more than 200 targets (not read: linear time), an
       // option word that cannot be read (rm $F x, rm -{r,f}… with more than 64 brace forms) and a path below another root
       // (sudo -R, chroot). A removal word as data of another program with no target passes (cp a trash).
-      if (args.length > 0 || progs.has(r) || runner(r)) step = true; // not a removal word as data (cp a trash)
+      if (args.length > 0 || progs.has(r) || runner(r)) { // not a removal word as data (cp a trash)
+        step = true;
+        if (remote) { sure = true; continue; } // 2026-12-17: a removal step on the other computer (ssh): its paths are not read
+      }
       if ((xargs >= 0 && xargs < r) || fdx < r || (args.length === 0 && (progs.has(r) || runner(r))) || args.length > 200 || info.odd
         || rest.some((w) => w.startsWith('-') && (unread(w) || braceAlts(w, 64, true) === undefined))) { sure = true; continue; }
       // Review 13: find keeps "." itself but reaches its .git (the .git file of a worktree, as rm -f .git) with -delete or
@@ -7025,34 +7269,74 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
 }
 /** The removal kinds that the user approved for a chat: `assistant` and `chat` are `{events, inherited}` of the Assistant
  * chat and of the chat's root chat (undefined when the root chat is the Assistant chat). In the Assistant chat (and its
- * subagents), each message that the user typed there in the last RELAY_WINDOW_MS counts. In another chat, such a message
- * counts only when a relayed approval (RELAY_QUOTE) in one of the root chat's own typed messages quotes it. approvalKinds
- * reads the whole typed message, not the quoted part, so a quote that leaves out a doubt word names nothing more. A
- * command that removalKinds cannot read (`odd`, for example `git $SUB -d x`) can remove both kinds, so installRemovalGuard
- * lets it run only when the approvals name both the branch and the worktree. */
+ * subagents), each message that the user typed there in the last RELAY_WINDOW_MS counts. In another chat, two kinds of
+ * message count: a sentence that the user typed in that root chat itself (humanPrompt: the dsh GUI or Tether; owner,
+ * 2026-12-16), and a message typed in the Assistant chat when a relayed approval (RELAY_QUOTE) in one of the root
+ * chat's own typed messages quotes it. approvalKinds reads the whole typed message, not the quoted part, so a quote that
+ * leaves out a doubt word names nothing more. A command that removalKinds cannot read (`odd`, for example `git $SUB -d
+ * x`) can remove both kinds, so installRemovalGuard lets it run only when the approvals name both the branch and the
+ * worktree. */
 export function removalApprovals(assistant, chat, now = Date.now()) {
-  // Review 12: as in relayRefusal (and Auto review), a later message that the user typed (humanPrompt) with a stop word
-  // (APPROVAL_STOP) withdraws each earlier approval; a stop word in the approval itself is read by approvalKinds.
-  const all = typedMessages(assistant?.events, assistant?.inherited, now);
-  const stop = all.findLastIndex((t) => t.human && stopWordOf(t.text) !== undefined);
-  const typed = (stop < 0 ? all : all.slice(stop)).map((t) => t.text);
+  // Review 12 and the revoke cut (owner, 2026-12-16): as in relayRefusal, a later message that the user typed
+  // (humanPrompt) revokes an earlier approval only when it is short, has an explicit revoke phrase, or shares a
+  // content stem with the approval (revokeWordOf). Review round 1 (P1): a later message with a stop word that names
+  // a kind (a dal or branch word, a worktree or klasör word, with any suffix: "Dalı şimdilik silmeyin") revokes that
+  // kind too; review round 2 (P2): one with a stop word and a removal word (REMOVAL_WORD: sil, kaldır, delete,
+  // remove) that names no kind ("Şimdilik hiçbir şeyi silme, …") revokes both kinds; review round 5 (P2): also one
+  // that names a kind and says "nothing", "all" or "both" (ALL_WORD: "Hiçbir şeyi silme, dalın commitlerine …"), and
+  // (P3) one that starts with a hold or says "yapmayalım" (PAUSE: "Hayır, o işi şimdilik yapmayalım; …"), at any
+  // length and without a shared stem. Only this gate: relayRefusal keeps the stem cut (a long "bekle …" about another
+  // subject keeps an approval there). The approval's own message is never a later
+  // message: a stop word in it is read by approvalKinds. In a branch chat, the user's later messages of both chats
+  // count (by time). Each later message is read once.
   const named = { branch: false, worktree: false };
-  if (chat === undefined) { for (const t of typed) addKinds(named, approvalKinds(t)); return named; }
+  const all = typedMessages(assistant?.events, assistant?.inherited, now);
+  // Owner, 2026-12-16: in a branch chat a sentence that the user typed in that chat (humanPrompt) also approves
+  // the removal, with the same form rules and the same cut. chat_send prompts, subagent tasks, agent messages,
+  // tool results and scheduled messages are not humanPrompt typed messages of this chat, so they never count.
+  const own = chat === undefined ? [] : typedMessages(chat.events, chat.inherited, now);
+  const later = [...all, ...own].filter((t) => t.human).map((t) => {
+    const read = revokeRead(t.text); const hold = read.word !== undefined;
+    const branch = hold && TR_ANY_BRANCH.test(read.t); const worktree = hold && TR_ANY_WORKTREE.test(read.t);
+    // Names no kind or says "nothing" (ALL_WORD): a stop word and a removal word anywhere in the message revoke both.
+    // Review round 4 (P2): not per clause, so "Bekle, hiçbir şeyi silmeden önce bana sor, …" revokes; "Sorun yok, eski
+    // yorumları silebilirsin, …" revokes too (an accepted over-deny: the user approves again). PAUSE revokes both too.
+    const any = (hold && REMOVAL_WORD.test(read.t) && ((!branch && !worktree) || ALL_WORD.test(read.t))) || PAUSE.test(read.t);
+    return { t, read, branch: branch || any, worktree: worktree || any };
+  });
+  // The kinds of `kinds` (approvalKinds of `message`, or of its quoted part `text`) that no later message revokes.
+  // approvalKinds comes first, so only a message that names a kind is compared with the later messages.
+  const kept = (message, text, kinds) => {
+    if (!kinds.branch && !kinds.worktree) return kinds;
+    const stems = contentWordsOf(text); const out = { ...kinds };
+    for (const l of later) {
+      if (l.t === message || l.t.time < message.time) continue;
+      const cut = revokeWordOf(l.read, stems) !== undefined;
+      if (cut || l.branch) out.branch = false;
+      if (cut || l.worktree) out.worktree = false;
+    }
+    return out;
+  };
+  if (chat === undefined) {
+    for (const t of all) addKinds(named, kept(t, t.text, approvalKinds(t.text)));
+    return named;
+  }
   // A relayed quote names a kind only when the quote and the whole typed message both name it: a short quote
   // ("Onaylıyorum") names nothing, and a cut part of a refusing message ("dal silinsin" of "…, emin değilim") neither.
   const quotes = typedTexts(chat.events, chat.inherited, -Infinity).flatMap((t) => [...t.matchAll(RELAY_QUOTE)].map((m) => relayFold(m[1]))).filter((q) => q !== '');
   for (const q of quotes) {
     const kinds = approvalKinds(q);
     if (!kinds.branch && !kinds.worktree) continue;
-    for (const t of typed) {
-      if (!relayFold(t).includes(q)) continue;
-      const whole = approvalKinds(t);
-      addKinds(named, { branch: kinds.branch && whole.branch, worktree: kinds.worktree && whole.worktree });
+    for (const t of all) {
+      if (!t.text.includes(q)) continue;
+      const whole = approvalKinds(t.text);
+      addKinds(named, kept(t, q, { branch: kinds.branch && whole.branch, worktree: kinds.worktree && whole.worktree }));
     }
   }
+  for (const t of own) if (t.human) addKinds(named, kept(t, t.text, approvalKinds(t.text)));
   return named;
 }
-export const removalRefusal = (what, shown, odd) => `Composer Plus → Branch and worktree removal: ${odd ? `Composer Plus cannot read all of this command (an open quote, a variable, a substitution or a glob where a command, a git subcommand or a removal argument stands, a git alias, a pipe into a shell or an encoded command), and it can remove ${what}` : `"${shown}" removes ${what}`}, but no approval of the user names that removal. Do not run it in another way (a script, another shell, a variable, an API call). If the task needs it, ask the user for an approval in the Assistant chat that names the removal with a positive form ("dal ve geçici klasörü silinsin"); in another chat it counts when the chat's task relays that message as <Name>'s approval (exact text, typed by <Name> in the Assistant chat on YYYY-MM-DD): "<sentence>".`;
+export const removalRefusal = (what, shown, odd) => `Composer Plus → Branch and worktree removal: ${odd ? `Composer Plus cannot read all of this command (an open quote, a variable, a substitution or a glob where a command, a git subcommand or a removal argument stands, a git alias, a pipe into a shell or an encoded command), and it can remove ${what}` : `"${shown}" removes ${what}`}, but no approval of the user names that removal. Do not run it in another way (a script, another shell, a variable, an API call). If the task needs it, ask the user for an approval that names the removal with a positive form ("dal ve geçici klasörü silinsin"): the user types it in the Assistant chat or in this chat (for a subagent: in its parent chat; a subagent's task does not count). In another chat, a message of the Assistant chat counts when the chat's task relays it as <Name>'s approval (exact text, typed by <Name> in the Assistant chat on YYYY-MM-DD): "<sentence>".`;
 export function installRemovalGuard(ctx, assistant, now = Date.now, read = removalKinds) { // `read`: a test can give a reader that throws
   const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
   const logOf = async (id) => {
@@ -7085,6 +7369,186 @@ export function installRemovalGuard(ctx, assistant, now = Date.now, read = remov
     const what = [want.branch && !named.branch && 'a branch', want.worktree && !named.worktree && 'a worktree'].filter(Boolean).join(' and ');
     if (what === '') return next();
     return { kind: 'deny', reason: removalRefusal(what, shownCommand(found.command || String(command)), found.odd) };
+  });
+}
+
+/* Assistant news opt-outs (owner, 2026-12-16): only the user changes NOTIFY_FILE, through the GUI route
+ * ASSISTANT_NOTIFY_CHAT_PATH (the chat header chip, the project row marker, Settings). This gate refuses without calling
+ * next(), so no later gate and no approval card sees the call:
+ * - a file tool call that writes a file with that name (the path as given, `~/…`, or the real path that dsh's file
+ *   tools use, so a symlink to it too);
+ * - a bash or pwsh call that names the file or the route, unless each of its simple commands cannot write (review round
+ *   1: reads stay). The text names it in one of its forms (notifyForms: NFKC, ß as ss, quotes, escapes and line
+ *   continuations out, or \xHH, \uHHHH, \u{…}, \x{…}, \NNN, %XX decoded first; any case), also in a here-document body
+ *   or a comment; or a word is a glob that matches the file name in a path with "notify", "assistant-", ".dsh",
+ *   "storages" or "dsh-composer-plus" (in its last part, all from the first [ to the last ] reads as *), or a curl URL
+ *   glob ([…] or {…}) in the last URL path part matches the route (review round 5). shellCommands is no shell parser
+ *   (nested backticks, `(( cat<<x ))`), so a text with a backtick, <<, ((, $[ or a part that it cannot read is never
+ *   read-only (review rounds 4 and 5; since main 49b82808 it reads a CR as each shell does, so a CR needs no rule), and in pwsh
+ *   neither one with a block comment (<#), a smart quote, a special dash or a space other than space and tab (pwsh
+ *   reads them as a comment, quotes, dashes and spaces; review round 5). A command that cannot write starts with the name of a NOTIFY_READ program
+ *   itself (review round 2: no path and no assignment, so not `X=/bin/cat cp …` or `./cat`) or is git with a
+ *   subcommand of NOTIFY_GIT_READ (after only -C <dir> or --no-pager), with no write redirect (an error redirect to
+ *   /dev/null or to another stream, 2>/dev/null or 2>&1, is none; review round 5), no option that writes a
+ *   file or runs a program (NOTIFY_WRITE_WORD), no word that the shell expands into another word (a $, also bash 5.3
+ *   `${ …;}`, a brace, a glob at a word start or in an option, ~+ or ~-; open B) and in pwsh no (, { or a
+ *   leading @ (a hash table, a subexpression or a splat); so a pipe into another program (| sh, | xargs, | tee) is
+ *   refused;
+ * - a tool with terminal, shell, command, exec or code in its name (a terminal input tool, or a tool that runs code:
+ *   run_code, cua_run_code, a browser tool that runs code in Node; review round 5) whose arguments name the file or
+ *   the route, also with a curl URL glob;
+ * - another fetch, HTTP or browser tool call (NOTIFY_TOOLS) whose arguments name the route.
+ * Reads with the read and grep tools stay; a chat_send or subagent text that names the route is a task, not a call.
+ * Always on: no switch, no port, no model call.
+ * ponytail: a guard rail, as Protected files and Blocked commands. A name from a variable, a brace or a concatenation,
+ * an encoded command, a hard link with another name, a script file (also a git hook or filter), a glob through a
+ * folder with another name or through a folder name written as a glob (~/.d?h/st*\/a*; or run in the store folder),
+ * a write to a whole folder (rm -r or cp -r of the store
+ * folder), a HOME, an alias or a function that an earlier call set (git log ~/x with HOME=--output=st), or a click on
+ * the chip in a browser can still change it. Upgrade: an owner check in the Host's route. */
+export const NOTIFY_FILE = 'assistant-notify-chats.json';
+/** "assistant-notify-chat" is the start of the file name and the end of the route: one test for both. */
+const NOTIFY_NAME = /assistant-notify-chat/iu;
+const NOTIFY_ROUTE = /composer-plus\.assistant-notify-chat(?!s)/iu;
+const NOTIFY_TOOLS = /fetch|browser|playwright|http|curl|request(?!_secret)/i;
+const NOTIFY_GLOB_PATH = /notify|assistant-|\.dsh|storages|dsh-composer-plus/i;
+/** Programs that cannot write this file or call a route (less is not here: its -o writes a log file). git commit
+ * writes only in .git; a hook that it runs is a script file (a limit above). */
+const NOTIFY_READ = new Set(['cat', 'head', 'tail', 'grep', 'rg', 'wc', 'ls', 'stat', 'diff', 'jq', 'echo']);
+const NOTIFY_GIT_READ = new Set(['grep', 'log', 'show', 'diff', 'status', 'blame', 'commit']);
+/** A write redirect (>, >>, >|, 2>, &>, <>, *>) or an option that writes a file or runs a program (git --output, rg
+ * --pre and --hostname-bin, git grep -O also in a group such as -nO or -2O, and --open-files-in-pager with each
+ * unique prefix from --op; review rounds 2 and 3). Over-deny is accepted (ls -O). */
+const NOTIFY_WRITE_WORD = /^(?:\d*|&|\*|\{\w+\})<?>|^(?:--(?:output|pre|op|hostname)|-[^-]*O)/;
+const NOTIFY_TERMINAL = /terminal|shell|command|exec|code/i;
+/** The forms of `text` that can read as the name: quotes and escapes left out (`assistant-notify-"chats".json`), and
+ * the same after \xHH, \uHHHH, \UHHHHHHHH, \NNN (bash $'…'), \0NNN (printf %b), \u{…} (JavaScript) and pwsh `u{…},
+ * and %XX (a URL) are decoded (\u{…}, Perl \x{…} and pwsh `u{…} also with leading zeros: review round 4). Both are
+ * NFKC, and ß and ẞ read as "ss" (review rounds 3 and 4: APFS folds the long s "ſ" to "s" and ß to "ss"). Line
+ * continuations and a $ before a quote (an empty $'' or $"" in a name; review round 2) are left out in both. Two
+ * forms, so that an escape that the shell keeps as a letter (\c) is read too. */
+const notifyForms = (text) => {
+  const t = String(text ?? '').normalize('NFKC').replace(/\\\r?\n/g, '').replace(/\$(?=['"])/g, '');
+  // Case-sensitive: \U (8 digits) and \u (4 digits) differ (review round 2: with the i flag, \u read \U0000006e).
+  const decoded = t.replace(/\\(?:x([0-9a-fA-F]{1,2})|U([0-9a-fA-F]{1,8})|u([0-9a-fA-F]{1,4})|0([0-7]{3})|([0-7]{1,3}))|[`\\][uUx]\{0*([0-9a-fA-F]{1,6})\}|%([0-9a-fA-F]{2})/g, (m, x, U, u, z, o, p, pc) => {
+    const n = (z ?? o) !== undefined ? parseInt(z ?? o, 8) & 0xff : parseInt(x ?? U ?? u ?? p ?? pc, 16);
+    return n <= 0x10ffff ? String.fromCodePoint(n).normalize('NFKC') : '';
+  });
+  return [t, decoded].map((s) => s.replace(/["'`\\]/g, '').replace(/[ßẞ]/gu, 'ss'));
+};
+const notifySays = (text) => notifyForms(text).some((s) => NOTIFY_NAME.test(s));
+export const notifyRefusal = (what) => `Composer Plus → Assistant news: ${what}. Only the user changes which chats and projects send news to Damon, in dsh (the chat header chip, the Damon marker on a project row, or Settings). Do not do it in another way (a script, another shell, a variable, a request to the Host). Ask the user. To read the file, use the read tool or a read-only command (cat, grep, git log).`;
+export function installNotifyGuard(ctx) {
+  const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
+  const fold = (s) => s.normalize('NFKC').replace(/[ßẞ]/gu, 'ss').toLowerCase();
+  // A file name in the form that the other checks read (review round 5, P3): NFKC, ß and ẞ as "ss", any case, so also
+  // a new path that realpath cannot resolve yet (the first write of "aßistant-notify-chats.json" or "assiﬆant-…").
+  const named = (p) => typeof p === 'string' && fold(basename(p.replace(/\\/g, '/'))) === NOTIFY_FILE;
+  const writes = async (name, args, cwd) => {
+    for (const [tool, a] of toolFiles(name, args)) {
+      const key = PROTECT_WRITES[tool] ?? (tool === 'str_replace_editor' && a?.command !== 'view' ? 'path' : undefined);
+      const raw = key === undefined ? undefined : a?.[key];
+      if (typeof raw !== 'string' || raw === '') continue;
+      const home = raw === '~' || raw.startsWith('~/') || raw.startsWith('~\\') ? `${homedir()}${raw.slice(1)}` : undefined;
+      const known = typeof cwd === 'string' && isAbsolute(cwd);
+      const reals = await Promise.all([raw, home].filter((p) => p !== undefined && (known || isAbsolute(p))).map((p) => toolTarget(known ? cwd : sep, p)));
+      if ([raw, home, ...reals].some(named)) return raw;
+    }
+    return undefined;
+  };
+  // A word as given (a pwsh path keeps its \ separators) and decoded (bash $'…' escapes). Only a word with a glob
+  // character (review round 2). In the last path part, all from the first "[" to the last "]" reads as one * (review
+  // round 4: a class can hold classes and "]", as [[:alpha:]x], [[=n=]x] or []n]; linear), on the raw word, then NFKC
+  // and ß as "ss": bash keeps a full-width "］" as a class member, NFKC makes it "]". NOTIFY_GLOB_PATH reads the whole
+  // word, so the text that the cut takes out ([a]ssistant-notify-chats.jso[n]) still counts.
+  const globNames = (word) => /[*?[]/.test(word) && [word.replace(/\\/g, '/'), notifyForms(word)[1]].some((form) => {
+    const cut = form.lastIndexOf('/') + 1; const last = form.slice(cut);
+    const from = last.indexOf('['); const to = last.lastIndexOf(']');
+    const part = fold(from !== -1 && to > from ? `${last.slice(0, from)}*${last.slice(to + 1)}` : last);
+    return /[*?]/.test(part) && NOTIFY_GLOB_PATH.test(fold(form)) && wildMatch(part, NOTIFY_FILE);
+  });
+  // Review round 5 (P3): curl expands a URL glob (cha[t-t], [m-o]otify, cha{t,x}), so a word whose last URL path part
+  // matches the route when each […] and {…} reads as * names the route. The query (?, #) and a character that ends a
+  // URL in code ( ( ) ; , < > | & and an unclosed bracket) end the part. curl does not nest globs, so a class or a set
+  // holds no other bracket ([^[\]] and [^{}]: each scan stops at the next bracket, linear). Two cuts: the globs first
+  // (a "/" inside a set, cha{t,/x}), and the last "/" first (a JSON text around the URL in a code tool, where a "{"
+  // before the URL would take the whole text as one set). A part that is only globs needs one literal character, so a
+  // JSON text ({code:…composer…}) is no route. wildMatch costs the part's length times the route's.
+  const routeEnd = ASSISTANT_NOTIFY_CHAT_PATH.slice(ASSISTANT_NOTIFY_CHAT_PATH.lastIndexOf('/') + 1).toLowerCase();
+  const routeGlob = (word) => /[[{]/.test(word) && /composer|notify|assistant/i.test(word) && [word, notifyForms(word)[1]].some((form) => {
+    const f = fold(form);
+    return [f, f.slice(f.lastIndexOf('/') + 1)].some((s) => {
+      const path = s.replace(/\[[^[\]]*\]|\{[^{}]*\}/g, '*').split(/[?#]/)[0];
+      const part = path.slice(path.lastIndexOf('/') + 1).split(/[(){}[\];,<>|&]/)[0];
+      return part.includes('*') && /[^*]/.test(part) && wildMatch(part, routeEnd);
+    });
+  });
+  // A word that the shell expands into other words can give an option that writes (open B; git log wrote the
+  // file in a scratch repository for $'--outp\x75t=x', --out${X}put=x, ${X:-"--output=x"}, {--output=x,-1}, $(cat f)
+  // and */x with a folder named --output=d): a $ or a substitution (SUBST, also a $'…' with an escape), a brace with ","
+  // or "..", a glob at the word start or in an option, ~+, ~- or ~N (PWD, OLDPWD, the folder stack), a pwsh splat
+  // (@args). Over-deny is accepted: the same word in quotes (grep '[a-z]', jq '{a,b}') and cat "$HOME/…" refuse too.
+  // Linear.
+  const expands = (w, pwsh) => w.includes('$') || w.includes(SUBST) || /^[*?[]|^~[-+\d]/.test(w)
+    || (w.startsWith('-') && /[*?[]/.test(w)) || (w.includes('{') && /,|\.\./.test(w.slice(w.indexOf('{'))))
+    || (pwsh && w.startsWith('@'));
+  // Review round 5 (P3): an error redirect to /dev/null or to another stream (2>/dev/null, 2> /dev/null, 2>&1, >&2)
+  // writes no file, so it is left out first.
+  const readOnly = (all, pwsh) => {
+    const words = [];
+    for (let k = 0; k < all.length; k++) {
+      if (/^(?:\d*|&)>>?\/dev\/null$|^\d*>&\d+$/.test(all[k])) continue;
+      if (/^(?:\d*|&)>>?$/.test(all[k]) && all[k + 1] === '/dev/null') { k += 1; continue; }
+      words.push(all[k]);
+    }
+    if (words.some((w) => NOTIFY_WRITE_WORD.test(w) || expands(w, pwsh) || (pwsh && /[({]/.test(w)))) return false;
+    const name = (words[0] ?? '').toLowerCase(); // the name itself: not X=/bin/cat, ./cat or /tmp/x/cat
+    if (NOTIFY_READ.has(name)) return true;
+    if (name !== 'git') return false;
+    let k = 1;
+    while (words[k] === '--no-pager' || words[k] === '-C') k += words[k] === '-C' ? 2 : 1;
+    return NOTIFY_GIT_READ.has(words[k]);
+  };
+  const shellNames = (command, pwsh) => {
+    const text = String(command ?? '');
+    // Open A: the words as given (round 4 read only the words with the marks of `seen`, where a $'…' glob word
+    // got SUBST and no longer matched) and with the marks (a substitution, also a $'…' with an escape, gets SUBST). A
+    // text names the file when one form does, and is read-only only when both forms are.
+    const seen = {};
+    const forms = [shellCommands(text, pwsh), shellCommands(text, pwsh, 0, false, seen)];
+    if (!notifySays(text) && !forms.some((commands) => commands.flat().some((w) => globNames(w) || routeGlob(w)))) return false;
+    // Review round 4 (P2): shellCommands is no shell parser (nested backticks, `(( cat<<true ))`), so a text with a
+    // backtick, <<, ((, $[ or a part that it cannot read (seen.odd) is never read-only. Review round 5 (P2): nor, in
+    // pwsh, one with a block comment (<#), a smart quote (U+2018 to U+201E), a special dash (U+2013 to U+2015) or a
+    // space other than space and tab (NBSP, NEL, U+2000 …): PowerShell's tokenizer reads them as a comment, quotes,
+    // dashes and spaces (CharTraits.cs). A CR needs no rule since main 49b82808: shellCommands keeps it in an sh word
+    // (`cat x\r# ; cp …` reads cp) and ends a pwsh line with it, so a CRLF read stays read-only.
+    if (seen.odd === true || /`|<<|\(\(|\$\[/.test(text) || (pwsh && /<#|[\u0085\u2013-\u2015\u2018-\u201e]|[^\S \t\n\r]/.test(text))) return true;
+    return !forms.every((commands) => commands.every((c) => readOnly(c, pwsh)));
+  };
+  ctx.on('tools/pre-execute', async (exec, next) => {
+    let what;
+    try {
+      const args = argsOf(exec.arguments);
+      const text = () => (typeof exec.arguments === 'string' ? exec.arguments : JSON.stringify(exec.arguments ?? null));
+      // Review round 5 (P2): a tool that runs code before NOTIFY_TOOLS, so a browser tool that runs code in Node
+      // (browser_run_code_unsafe) is checked for the file too, not only for the route.
+      if (exec.name === 'bash' || exec.name === 'pwsh') {
+        if (shellNames(args?.command, exec.name === 'pwsh')) what = `this ${exec.name} command names ${NOTIFY_FILE} or its route ${ASSISTANT_NOTIFY_CHAT_PATH} and is not a read-only command`;
+      } else if (NOTIFY_TERMINAL.test(String(exec.name)) && (notifySays(text()) || notifyForms(text()).some((s) => s.split(/\s+/).some(routeGlob)))) {
+        what = `${exec.name} names ${NOTIFY_FILE} or its route ${ASSISTANT_NOTIFY_CHAT_PATH}`;
+      } else if (NOTIFY_TOOLS.test(String(exec.name)) && notifyForms(text()).some((s) => NOTIFY_ROUTE.test(s))) {
+        what = `${exec.name} names the route ${ASSISTANT_NOTIFY_CHAT_PATH}`;
+      } else {
+        const session = exec.agent?.session;
+        let cwd;
+        try { cwd = get('workingDirectory')?.get?.(session); } catch { cwd = undefined; }
+        cwd ??= session?.header?.cwd;
+        const raw = await writes(exec.name, args, cwd);
+        if (raw !== undefined) what = `${exec.name} writes ${shownCommand(raw)}, the news opt-out file ${NOTIFY_FILE}`;
+      }
+    } catch (error) { what = `Composer Plus could not read this call (${String(error?.message ?? error).slice(0, 120)})`; }
+    return what === undefined ? next() : { kind: 'deny', reason: notifyRefusal(what) };
   });
 }
 
@@ -7413,9 +7877,12 @@ const worktreeMoves = new Set(); // gone branch folders whose workspace is being
  * when `plan` asks for it (the user sent `/plan <message>`) or the source chat is in plan mode. One start per repository at
  * a time. A failure after the worktree exists keeps it on disk and names its path.
  * `folder` (the assistant's chat_new): no source chat (`sessionId` is not read); the branch starts from that project
- * folder's HEAD, and the new chat gets dsh's default mode and model. `title` names the new chat before its message;
- * `onCreated({sessionId, branch, path})` gets the new chat before its message goes (it must not throw). */
-export async function startOnBranch({ subprocess, sessionController, sessionQuery, registry, llm, route, agents, fileUploads, store, commands }, sessionId, text, signal, attachments = [], { plan: askedPlan = false, folder, title, onCreated, naming = text } = {}) {
+ * folder's HEAD, and the new chat gets dsh's default mode, and `model` (`{model, resolved}` that `usableModel` checked;
+ * a failed selection fails the start) or else dsh's default model. The source chat's model is selected only for the new
+ * chat (dsh's default model stays); a model that dsh does not take any more leaves dsh's default. `title` names the new
+ * chat before its message; `onCreated({sessionId, branch, path})` gets the new chat before its message goes (it must not
+ * throw). */
+export async function startOnBranch({ subprocess, sessionController, sessionQuery, registry, llm, route, agents, fileUploads, store, commands }, sessionId, text, signal, attachments = [], { plan: askedPlan = false, folder, title, onCreated, naming = text, model: given } = {}) {
   let cwd = folder, origin, preset, model, plan = askedPlan;
   if (folder === undefined) {
     const observation = await sessionQuery.observeSession(sessionId, { signal, projectionMode: 'all' });
@@ -7425,8 +7892,7 @@ export async function startOnBranch({ subprocess, sessionController, sessionQuer
       // dsh's plan view `{active, pending}`: a pending switch flips it (as dsh's plan chip reads it).
       if (values?.plan?.active === true ? values.plan.pending !== true : values?.plan?.pending === true) plan = true;
       preset = isText(values?.agentPreset) ? values.agentPreset : undefined;
-      const chosen = values?.modelSelection?.next ?? values?.modelSelection?.lastUsed;
-      if (isText(chosen?.provider) && isText(chosen?.model)) model = { provider: chosen.provider, model: chosen.model, ...(isText(chosen.reasoningEffort) ? { reasoningEffort: chosen.reasoningEffort } : {}) };
+      model = selectionOf(values?.modelSelection?.next ?? values?.modelSelection?.lastUsed);
     } finally { observation[Symbol.dispose]?.(); }
   }
   if (!isText(cwd, 4096) || !isAbsolute(cwd)) throw refused('this chat has no project folder');
@@ -7471,8 +7937,11 @@ export async function startOnBranch({ subprocess, sessionController, sessionQuer
       const workspace = await registry.create(path, name);
       const { sessionId: created } = await sessionController.create({ workspaceId: workspace.id, ...(preset === undefined ? {} : { agentPreset: preset }) });
       onCreated?.({ sessionId: created, branch: name, path });
-      // ponytail: a model that the new chat cannot take leaves dsh's default; the chat still starts.
-      if (model !== undefined) await sessionController.selectModel({ sessionId: created, ...model }).catch(() => {});
+      // Only this chat's model: dsh's selectModel would also make it dsh's default model. ponytail: a source chat's model
+      // that the new chat cannot take leaves dsh's default; the chat still starts. The assistant's model was checked before
+      // git started, so its failure fails the start.
+      if (given !== undefined) await selectChatModel(sessionController, created, given.model, given.resolved);
+      else if (model !== undefined) await usableModel(llm, model, AbortSignal.timeout(STOP_WAIT_MS)).then((resolved) => selectChatModel(sessionController, created, model, resolved)).catch(() => {});
       // Before the message, so dsh's own title from the message does not replace it. ponytail: a title that dsh refuses
       // leaves dsh's title; the chat still starts.
       if (title !== undefined) await Promise.resolve(sessionController.rename?.({ sessionId: created, title })).catch(() => {});
@@ -11742,6 +12211,39 @@ export const APPROVAL_HOLD = new RegExp(String.raw`(?<![\p{L}\p{N}])(?:(?<!\p{L}
  * when AUTO_REVIEW_PLUGIN names it. */
 export const APPROVAL_STOP = /(?<![\p{L}\p{N}])(dur|durdur\p{L}*|durun|bekle|bekleyelim|iptal\p{L}*|yapma|etme|kurma|yayınlama|gönderme|silme|atma|başlatma|\p{L}+m[ae]y(?:ın|in|alım|elim)|\p{L}+m[ae]s[ıi]n|ertele\p{L}*|vazgeç\p{L}*|geri al\p{L}*|geri çek\p{L}*|bırak|hayır|kalsın|yok|gerek yok|onay vermedim|onaylamıyorum|stop|cancel|do not|don't)(?![\p{L}\p{N}])/u;
 const stopWordOf = (text) => { const t = text.normalize('NFC').trim().replace(/\s+/g, ' '); return (APPROVAL_STOP.exec(t.toLocaleLowerCase('tr')) ?? APPROVAL_STOP.exec(t.toLowerCase()))?.[0]; };
+/* The later-message revoke cut (owner, 2026-12-16): a later human message drops an earlier approval only when the
+ * message is short (at most REVOKE_SHORT_MAX folded characters), has an explicit revoke phrase (REVOKE_PHRASE), or
+ * shares a content word of at least REVOKE_WORD_MIN letters with the approved quote. Before this cut, any stop
+ * word in any later message cancelled every approval (a feature request with "gerek yok" did). Words are folded
+ * as trFold (Turkish lower case; İ, I and ı and accents folded) and compared by their stems, the first
+ * REVOKE_WORD_MIN letters (review round 1: "hazırlık" and "hazırlığı", "klasörü" and "klasörünü" are the same work).
+ * Stop words (found before the fold, as Auto review reads them: "kalsın") and the approval frame words (REVOKE_FRAME,
+ * stems: the scope phrases "canlı değil", "yalnız yerel") never count as the shared word.
+ * ponytail: stem sharing only. A long paraphrase that names the same work with none of its stems is caught only
+ * when it is short or explicit (the removal gate also reads the kind words, see removalApprovals). Upgrade: a model
+ * check of the later message against the approval. */
+export const REVOKE_SHORT_MAX = 60;
+export const REVOKE_WORD_MIN = 5;
+const REVOKE_FRAME = new Set(['onayl', 'canli', 'degil', 'yalni', 'yerel', 'ayric', 'sadec', 'simdi', 'hemen']);
+/** Explicit revoke phrases, on the trFold text (ı to i, accents lost): an approval taken back, in any length. The
+ * whole words dur, durdur…, durun, stop and cancel too (review round 1; they can be over-read in a name such as
+ * "Stop butonu": over-deny is accepted). A bare "iptal" is not one: it is also a noun in feature names ("iptal
+ * ekranı"); "iptal et", "iptal ediyorum" are. */
+const REVOKE_PHRASE = /(?<![\p{L}\p{N}])(?:onay\p{L}*\s+(?:geri\s+(?:al|cek)|kaldir)|geri\s+(?:al|cek)\p{L}*\s+onay|onaylam\p{L}*|onay\s+verm\p{L}*|vazgec\p{L}*|iptal\s+e[dt]\p{L}*|(?:dur|durdur\p{L}*|durun|stop|cancel)(?![\p{L}\p{N}]))/u; // at a word start: linear (review round 2)
+const stemOf = (word) => [...word].slice(0, REVOKE_WORD_MIN).join('');
+/** The stems of the content words (REVOKE_WORD_MIN letters or more after the fold, no stop word, no frame word) of `text`. */
+const contentWordsOf = (text) => new Set((String(text ?? '').replace(/\p{Cf}/gu, '').normalize('NFC').toLocaleLowerCase('tr').match(/[\p{L}\p{N}]+/gu) ?? [])
+  .filter((w) => stopWordOf(w) === undefined).map(trFold).filter((w) => [...w].length >= REVOKE_WORD_MIN).map(stemOf).filter((s) => !REVOKE_FRAME.has(s)));
+/** A later message, read once for the revoke cut: its folded text, explicit revoke phrase, stop word, length and stems. */
+const revokeRead = (text) => {
+  const t = trFold(text);
+  return { t, phrase: REVOKE_PHRASE.exec(t)?.[0], word: stopWordOf(String(text ?? '')), short: [...t].length <= REVOKE_SHORT_MAX,
+    stems: (t.match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => [...w].length >= REVOKE_WORD_MIN).map(stemOf) };
+};
+/** The word or phrase of a later message (`read`, from revokeRead) that revokes an approval whose content stems are
+ * `stems`, or undefined when the message does not revoke it under the cut above. */
+const revokeWordOf = (read, stems) => read.phrase
+  ?? (read.word !== undefined && (read.short || read.stems.some((s) => stems.has(s))) ? read.word : undefined);
 /** A to-do text that the Kararlar dialog shows as a decision without options: client.js DECISION_TEXT after its foldLive. */
 const decisionText = (text) => /^(?:karar ver|decide)\b|karar ver\s*:/u.test(String(text ?? '').normalize('NFC').toLocaleLowerCase('tr').replace(/ı/g, 'i').replace(/ş/g, 's').replace(/ğ/g, 'g').trim());
 /** The not-live scope phrases of an approval, on the folded text: "canlı değil", "(canlı) deploy ayrı onayla", "yalnız yerel".
@@ -12171,7 +12673,10 @@ export const MERGE_MAIN_LINES = {
   // (mostly the plan's own line numbers), and each fix changed the plan again.
   // 2026-12-01 (01:27): "push the branch first" let a branch chat push before the review rule was met: the order is
   // review, branch push (only with an approval that names it), CI, merge.
-  after_review: 'Before any merge or push into main: run review-guard on the final diff and fix every finding. When the round had a P0, P1 or P2 finding, run review-guard again. Merge only when the newest round has no P0, P1 or P2 finding, its P3/P4 findings are fixed, and the tests pass after the fixes. After a round without P0, P1 or P2, fix its P3/P4 findings, run the tests, then do the merge steps below. Do not start a new review round only for P3/P4 fixes or for plan and state record changes. In IMPLEMENTATION_PLAN.md, do not cite line numbers of the plan file itself. Push the branch only after the newest review round meets the merge rule above, and only when the approval names the branch push. Then, when the repository has a GitHub Actions workflow that runs on push, wait until the branch run passes (gh run watch) before the merge into main; when it fails, fix it on the branch and do not merge. Commit every plan and state record on the branch before the merge into main. After the merge, make no commit on the branch: report the merge result instead, so the branch has no commit that main lacks. When a merge of origin/main into the branch has conflicts, resolve each conflict by hand with the edit tool and combine the changes of both sides. Regenerate generated files only with the repo\'s own build command. Write no merge script. Run each git commit as its own command. When Auto review denies a step during a merge, stop and report: do not abort the merge.',
+  // 2026-12-17 (Furkan's one-round rule): each change gets exactly one review-guard round. All its findings are fixed, each
+  // P0/P1/P2 fix gets a test, the tests run, and the merge follows with no second round, also after a P0, P1 or P2 finding.
+  // review-guard also gives P0 (its SKILL.md), so the line names P0 to P4 (Furkan's approval of 2026-12-17).
+  after_review: 'Before any merge or push into main: run review-guard on the final diff exactly once (one review round). Fix all its findings (P0 to P4), add a test for each P0/P1/P2 fix, and run the tests. Then do the merge steps below without another review round. A second or later review round is forbidden, also when the round had a P0, P1 or P2 finding. In IMPLEMENTATION_PLAN.md, do not cite line numbers of the plan file itself. Push the branch only after the fixes of that review round pass the tests, and only when the approval names the branch push. Then, when the repository has a GitHub Actions workflow that runs on push, wait until the branch run passes (gh run watch) before the merge into main; when it fails, fix it on the branch and do not merge. Commit every plan and state record on the branch before the merge into main. After the merge, make no commit on the branch: report the merge result instead, so the branch has no commit that main lacks. When a merge of origin/main into the branch has conflicts, resolve each conflict by hand with the edit tool and combine the changes of both sides. Regenerate generated files only with the repo\'s own build command. Write no merge script. Run each git commit as its own command. When Auto review denies a step during a merge, stop and report: do not abort the merge.',
 };
 export const MERGE_MAIN_PARAM = { type: 'string', enum: Object.keys(MERGE_MAIN_LINES),
   description: 'When the text mentions a merge or push into main: "none" if the task must not merge into main, "after_review" if it must (this needs a review-guard skill). Each adds one fixed line to the text; do not add a merge step that the user did not ask for.' };
@@ -12277,12 +12782,12 @@ const RELAY_FIELDS = Object.freeze({ __proto__: null, chat_send: 'text', chat_ne
  * - a time in the header ("at 12:40", "at about 12:45") is the time of a typed message with the quote (in `zone`), at
  *   most RELAY_CLOCK_SLACK minutes off (an approval typed at 12:40 was relayed as "at about 12:45"; review 6: any such
  *   message counts, when the user typed the same sentence again);
- * - a later typed message with a word of APPROVAL_STOP refuses the relay: Auto review marks such an approval "NOT
- *   VERIFIED, POSSIBLE REVOKE" and denies the step (10 denials on 2026-11-30 after "ellemek yok", "kapatmasın", "gerek
- *   yok" and a decision answer "Böyle kalsın"). The way out: the user types a new approval sentence, and the assistant
- *   relays that one. A stop word in the matched message itself keeps the earlier rule (it passes). Any stop word counts,
- *   also one about another subject ("sorun yok"; review 3: the owner's rule Ö54 of the error review asks for a new
- *   approval then, because Auto review denied relays after such words).
+ * - a later typed message with a word of APPROVAL_STOP refuses the relay under the revoke cut (owner, 2026-12-16; see
+ *   revokeWordOf): when the message is short, has an explicit revoke phrase, or shares a content word with the quote.
+ *   Auto review marks such an approval "NOT VERIFIED, POSSIBLE REVOKE" and denies the step (10 denials on 2026-11-30
+ *   after "ellemek yok", "kapatmasın", "gerek yok" and a decision answer "Böyle kalsın"). The way out: the user types a
+ *   new approval sentence, and the assistant relays that one. A stop word in the matched message itself keeps the
+ *   earlier rule (it passes). A short message counts also when its stop word is about another subject ("sorun yok").
  *   ponytail: only typed messages count as later messages (also an Approve button click, a Kararlar answer and a typed
  *   prompt that still waits in the inbox); dsh question-card answers are not read here, and Auto review in the other
  *   chat stays the gate. */
@@ -12306,7 +12811,8 @@ export function relayRefusal(text, events, inherited = 0, now = Date.now(), zone
     }
     // Only messages that Auto review counts as typed by the human (review 1: an English outage note of Composer Plus has
     // "do not", and Auto review never sees it as a later message).
-    const later = typed.slice(at + 1).filter((t) => t.human).map((t) => ({ time: t.time, word: stopWordOf(t.text) })).findLast((t) => t.word !== undefined);
+    const stems = contentWordsOf(quote);
+    const later = typed.slice(at + 1).filter((t) => t.human).map((t) => ({ time: t.time, word: revokeWordOf(revokeRead(t.text), stems) })).findLast((t) => t.word !== undefined);
     if (later !== undefined) return `Composer Plus → Assistant: Auto review marks this approval NOT VERIFIED, POSSIBLE REVOKE: the later message at ${clock.format(later.time)} has the stop word "${later.word}". Ask the user for a new approval sentence that names this work (an onay block), then relay that sentence.`;
   }
   return undefined;
@@ -12414,6 +12920,14 @@ const SIN_END = new RegExp(String.raw`(?<=\p{L}s[iu]n(?:l[ae]r)?)${END}`, 'u');
 const NEGATIVE = new RegExp(String.raw`${WORD}(?:degil|hayir|yok|kalsin|kalacak|dokunma|bekle|sonra|iptal|vazgec|emin|geri +al|istem|redd|onaylam(?:iyor|ay|am|az|ad)|asla|karsi|yasak|itiraz|haric|disinda|(?:dur(?:sun|dur\p{L}*)?|not|(?<!-)no|never|don['’]?t|cancel|stop|hold|wait)${END}|m[iu](?:s[iu]n(?:[iu]z)?|y[iu]z|d[iu]r)?${END})|\p{L}m[ae](?:s[iu]n|y[iu]n|y[iu]n[iu]z|s[iu]nl[ae]r|z|m)?${END}|\p{L}m(?:[ae]y[ae]c[ae][kg]|[ae]z|[iu]yor|[ae]d[iu]|[ae]m[iu]s|[ae]m[ae]|[ae]y[ae]l[iu]m|[ae]y[iu]z|[ae]s[iu]n|[ae]y[iu]n)`, 'u');
 const TR_DELETE = new RegExp(String.raw`${WORD}(?:sil|kaldir)\p{L}*`, 'gu');
 const TR_DELETE_ANY = new RegExp(String.raw`${WORD}(?:sil|kaldir)`, 'u');
+/** A removal word of a later message with a stop word, on the folded text (removalApprovals, review round 2). */
+const REMOVAL_WORD = new RegExp(String.raw`${WORD}(?:sil|kaldir|temizl|dokun|delet|remov|prune|clean|touch)`, 'u');
+/** "Nothing", "all" or "both" in a later message with a stop word and a removal word, on the folded text: it revokes
+ * both removal kinds also when the message names one kind (removalApprovals, review round 5). */
+const ALL_WORD = new RegExp(String.raw`${WORD}(?:hic(?:bir|${END})|hepsi|tumu|ikisi|her\s+sey|nothing|anything|everything|none${END}|all${END}|both${END})`, 'u');
+/** A later message that starts with a hold (hayır, bekle…, wait, hold on) or says "yapmayalım"/"yapmayın", on the folded
+ * text: it revokes both removal kinds at any length (removalApprovals, review round 5). */
+const PAUSE = new RegExp(String.raw`^\s*(?:hayir|bekle(?:yin|yelim|sin)?|wait|hold\s+on)${END}|${WORD}yapma(?:yal|yin)`, 'u');
 const APPROVE_FORMS = new Set(['silinsin', 'silinebilir', 'silin', 'sil', 'silebilirsin', 'silinecek', 'kaldirilsin', 'kaldirilabilir', 'kaldir']);
 // What a negative clause is about: dal, branch, worktree, klasör with any suffix. What names a kind in a positive clause
 // (stricter): a form of dal (dal, dalı, dalın, dalını, dallar …; not dalda, dalga) or branch (also with a Turkish ending:
@@ -12602,6 +13116,22 @@ export function installAssistant(ctx, home, { dir = join(home, 'storages', 'dsh-
   const endedTasks = new Map();
   // Branch per chat (Worktree chats) keeps its switch in worktrees.json, on by default.
   const worktreesOn = () => mobileSwitch(join(dir, 'worktrees.json'), true).read();
+  // The model of the chats that chat_new starts (Settings → Assistant → Model and Reasoning): `{model?, effort?}`. No model:
+  // dsh's default model, as before. An effort belongs to the model it was chosen for.
+  const chatModel = settingsStore(join(dir, 'assistant-model.json'), (v) => {
+    const { model } = savedModel(v);
+    return model === undefined ? {} : { model, ...(isText(v?.effort, 64) ? { effort: v.effort } : {}) };
+  });
+  /** The setting's model for a new chat, checked as dsh's selectModel checks it: `{model, resolved}`, or undefined (no
+   * setting). A model that dsh does not take is refused before any chat or worktree exists: no other model is used. */
+  const newChatModel = async (signal) => {
+    const { model, effort } = await chatModel.read();
+    if (model === undefined) return undefined;
+    const selection = { ...model, ...(effort === undefined ? {} : { reasoningEffort: effort }) };
+    try { return { model: selection, resolved: await usableModel(get('llm'), selection, signal) }; } catch (error) {
+      throw refused(`${error?.message ?? error}. It is the model for new chats in Settings → Composer Plus → Assistant → Model of new chats: ask the user to choose another one there, or "dsh default".`);
+    }
+  };
   const mounted = new Map(); // agent id → disposers of its tool registrations or restriction
   const extra = new Set(); // functions that give more tools for the assistant chat (another feature's, see addTools)
   const chatOf = (agent) => (agent?.session?.header?.origin === 'subagent' ? undefined : agent?.id);
@@ -12872,24 +13402,35 @@ export function installAssistant(ctx, home, { dir = join(home, 'storages', 'dsh-
         if (args?.branch === true) {
           if (!(await worktreesOn())) throw refused('Branch per chat is switched off in Settings → Composer Plus: start the chat without branch, or ask the user to switch it on.');
           if (get('workspaceRegistry')?.create === undefined) throw refused('This dsh cannot add a project for a branch.');
+          const model = await newChatModel(exec?.signal);
           const llm = get('llm');
           const route = llm?.prepareCall === undefined ? undefined : await routeOf(ctx, get).catch(() => undefined);
           // The task is kept before the message goes, so a quick turn end is never missed; a failed start drops it.
           let started; let saving;
           const r = await startOnBranch({ subprocess: ctx.subprocess, sessionController: ctx.sessionController, sessionQuery: ctx.sessionQuery, registry: get('workspaceRegistry'), llm, route },
-            undefined, text, exec?.signal, [], { folder: hits[0].path, title, naming: typed, onCreated: (chat) => { started = chat; saving = tasks.add(chat.sessionId, { ...(title === undefined ? {} : { title }), project: hits[0].title, branch: chat.branch }); } })
-            .catch(async (error) => { if (started !== undefined) await tasks.drop(started.sessionId); throw error; });
+            undefined, text, exec?.signal, [], { folder: hits[0].path, title, naming: typed, model, onCreated: (chat) => { started = chat; saving = tasks.add(chat.sessionId, { ...(title === undefined ? {} : { title }), project: hits[0].title, branch: chat.branch }); } })
+            .catch(async (error) => {
+              if (started === undefined) throw error;
+              // All or none, as without branch: a chat without its model or its message is no task and is archived (the
+              // worktree stays: the error names it).
+              await tasks.drop(started.sessionId);
+              const undone = await Promise.resolve(get('workspaceRegistry')?.archiveSession?.(started.sessionId)).then(() => true, () => false);
+              throw Object.assign(new Error(`${error?.message ?? error}; ${undone ? 'the new chat was archived' : `the new chat ${started.sessionId} stays without a message`}`), Number.isInteger(error?.status) ? { status: error.status } : {});
+            });
           await saving;
           return `Started a new chat (${r.sessionId}) on the new branch ${r.branch} of ${hits[0].title}, in ${r.path}. The sidebar lists it as the project "${r.branch}" (inside ${hits[0].title} in the Workspace Tree view). You get a note when its turn ends or it waits for the user.`;
         }
+        const model = await newChatModel(exec?.signal);
         const { sessionId } = await ctx.sessionController.create({ workspaceId: hits[0].id });
-        if (title !== undefined) await Promise.resolve(ctx.sessionController.rename?.({ sessionId, title })).catch(() => {});
-        // A task too (kept before the message goes), so its result comes back to the assistant.
-        await tasks.add(sessionId, { ...(title === undefined ? {} : { title }), project: hits[0].title });
         try {
+          // Before the message, so its first turn runs on this model.
+          if (model !== undefined) await selectChatModel(ctx.sessionController, sessionId, model.model, model.resolved);
+          if (title !== undefined) await Promise.resolve(ctx.sessionController.rename?.({ sessionId, title })).catch(() => {});
+          // A task too (kept before the message goes), so its result comes back to the assistant.
+          await tasks.add(sessionId, { ...(title === undefined ? {} : { title }), project: hits[0].title });
           await ctx.sessionController.prompt({ requestId: randomUUID(), sessionId, mode: 'queue', content: [{ type: 'text', text }] }, AbortSignal.timeout(STOP_WAIT_MS));
         } catch (error) {
-          // All or none: a chat without its message is no task and is archived.
+          // All or none: a chat without its model or its message is no task and is archived.
           await tasks.drop(sessionId);
           const undone = await Promise.resolve(get('workspaceRegistry')?.archiveSession?.(sessionId)).then(() => true, () => false);
           throw new Error(`${error?.message ?? error}; ${undone ? 'the new chat was archived' : `the new chat ${sessionId} stays without a message`}`);
@@ -13137,18 +13678,38 @@ export function installAssistant(ctx, home, { dir = join(home, 'storages', 'dsh-
   let switching = ready;
   ctx.connection.fetch.register({
     path: ASSISTANT_SWITCH_PATH, methods: ['GET', 'POST'], requestBody: 'buffered',
-    /** GET: `{on}`. POST `{on}`: the switch. */
+    /** GET: `{on, model?, effort?}` (`?catalog=1` adds dsh's model list, `?efforts=1` answers `{efforts}` of the chosen
+     * model). POST `{on}`: the switch. POST `{model}` (`null`: dsh's default; else a model that dsh lists now, and the
+     * effort goes back to the model's default) or `{effort}` (`null` or an effort id): the model of the chats that
+     * chat_new starts. */
     fetch: async (request) => {
       await ready;
-      if (request.method === 'POST') {
+      const view = async () => ({ on, ...(await chatModel.read()) });
+      try {
+        if (request.method === 'GET') {
+          const q = new URL(request.url).searchParams;
+          if (q.get('efforts') === '1') {
+            const { model } = await chatModel.read(); const llm = get('llm');
+            return json({ efforts: model === undefined || llm?.resolveModelInfo === undefined ? [] : await modelEfforts(llm, model, request.signal) });
+          }
+          return json(q.get('catalog') === '1' ? { ...(await view()), catalog: await modelCatalogOf(ctx, get) } : await view());
+        }
         let body;
         try { body = await request.json(); } catch { return json({ error: 'bad request' }, 400); }
-        if (!plainObject(body) || Object.keys(body).join() !== 'on' || typeof body.on !== 'boolean') return json({ error: 'bad request' }, 400);
-        const change = switching.then(async () => { await sw.write(body.on); await apply(body.on); await retitle(); });
-        switching = change.catch(() => {});
-        try { await change; } catch (error) { return json({ error: String(error?.message ?? error) }, 500); }
-      }
-      return json({ on });
+        const keys = plainObject(body) ? Object.keys(body).join() : '';
+        if (keys === 'model') {
+          const { chosen, refused: no } = await chosenModel(ctx, get, body.model);
+          if (no !== undefined) return no;
+          await chatModel.change(() => (chosen === undefined ? {} : { model: chosen }));
+        } else if (keys === 'effort' && (body.effort === null || isText(body.effort, 64))) {
+          await chatModel.change(({ effort: _, ...s }) => (body.effort === null ? s : { ...s, effort: body.effort }));
+        } else if (keys === 'on' && typeof body.on === 'boolean') {
+          const change = switching.then(async () => { await sw.write(body.on); await apply(body.on); await retitle(); });
+          switching = change.catch(() => {});
+          await change;
+        } else return json({ error: 'bad request' }, 400);
+        return json(await view());
+      } catch (error) { return json({ error: String(error?.message ?? error) }, 500); }
     },
   });
   /** Another feature's tools for the assistant chat: `more()` gives them (an empty list while that feature is off). The
@@ -15343,7 +15904,8 @@ export function scratchScript(command, base, folder, pwsh = false) {
       if (j < words.length && inline?.test(words[j])) continue; // inline code, no script file
       script = (name === 'deno' || name === 'bun') && words[j] === 'run' ? words.slice(j + 1).find((w) => !w.startsWith('-')) : words[j];
       // A file: a word with a / or an extension (review 2: `bun install`, `deno test`, an option value are no script).
-      if (script !== undefined && !script.includes('/') && !/\.[A-Za-z0-9]+$/.test(script)) continue;
+      // A CRLF line gives the last word a \r ("p.py\r", a file that the text can write): the extension test ignores it.
+      if (script !== undefined && !script.includes('/') && !/\.[A-Za-z0-9]+$/.test(script.trimEnd())) continue;
     } else if (words[k].includes('/')) script = words[k];
     if (script === undefined || script === '') continue;
     const full = resolve(at, homeWord(script)); const real = realOr(full);
@@ -17033,7 +17595,15 @@ export function installAssistantRenew(ctx, assistant, { todos, memory } = {}) {
         schedules.push({ id: t.id, title: String(t.title ?? ''), target, prompt });
       }
       await assistant.use(fresh); undo.push(['the Damon chat', () => assistant.use(old)]);
-      await registry.archiveSession(old); undo.push(['the archive of this chat', () => registry.unarchiveSession?.(old)]);
+      // dsh checks the chat's activity again in the archive itself and refuses an active chat (WorkspaceActiveSessionError
+      // names the activity): a conflict (409), not a failure (500). A turn or a subagent that started after the busy
+      // checks (dsh's notice turn when a subagent ends, a scheduled task, another window) gets the busy text of the checks
+      // above; other activity (a background job) keeps dsh's text, which names it.
+      try { await registry.archiveSession(old); } catch (error) {
+        if (!Array.isArray(error?.activity)) throw error;
+        throw refused(error.activity.some((a) => a?.kind === 'turn' || a?.kind === 'subagent') ? RENEW_BUSY : String(error.message));
+      }
+      undo.push(['the archive of this chat', () => registry.unarchiveSession?.(old)]);
       // dsh's prompt() needs a signal (it calls signal.throwIfAborted()).
       await ctx.sessionController.prompt({ requestId: randomUUID(), sessionId: fresh, mode: 'queue', content: [{ type: 'text', text: handoffMessage(note, sessionLink(old)) }] }, AbortSignal.timeout(STOP_WAIT_MS));
       return { sessionId: fresh, schedules };
@@ -17043,7 +17613,7 @@ export function installAssistantRenew(ctx, assistant, { todos, memory } = {}) {
       // The new chat got no message, so it is idle: dsh archives it without a stop.
       const kept = fresh !== undefined && !(await Promise.resolve(registry.archiveSession(fresh)).then(() => true, () => false));
       const state = assistant.id() === old ? 'This chat stays the Damon chat.' : 'The new chat is the Damon chat now.';
-      throw Object.assign(new Error(`${error?.message ?? error}. ${state}${left.length > 0 ? ` Not put back: ${left.join(', ')}.` : ''}${kept ? ` The new chat ${fresh} stays.` : ''}`),
+      throw Object.assign(new Error(`${String(error?.message ?? error).replace(/\.$/, '')}. ${state}${left.length > 0 ? ` Not put back: ${left.join(', ')}.` : ''}${kept ? ` The new chat ${fresh} stays.` : ''}`),
         { status: Number.isInteger(error?.status) ? error.status : 500 });
     }
   };

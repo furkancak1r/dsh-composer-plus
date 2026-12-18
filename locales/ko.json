@@ -1982,7 +1982,7 @@
     "exportChat.project": "프로젝트: {project}",
     "exportChat.exported": "내보낸 날짜: {date}",
     "feature.projectPin": "프로젝트 고정",
-    "feature.projectPin.description": "사이드바에서 프로젝트를 마우스 오른쪽 버튼으로 클릭하거나 ‘…’ 버튼을 누르고 ‘프로젝트 고정’을 선택합니다. 고정된 프로젝트는 핀 표시와 함께 자기 목록이나 상위 프로젝트 안에서 맨 위에 표시됩니다.",
+    "feature.projectPin.description": "사이드바에서 프로젝트를 마우스 오른쪽 버튼으로 클릭하거나 ‘…’ 버튼을 누르고 ‘프로젝트 고정’을 선택합니다. 고정된 프로젝트는 모두 핀 표시와 함께 목록 맨 위에 표시되며, 가장 최근에 고정한 프로젝트가 맨 앞에 옵니다. 그룹 안의 고정된 프로젝트는 그룹 안에도 남고, 맨 위의 복제본에는 그룹 이름이 표시됩니다.",
     "feature.copyProjectPath": "프로젝트 경로 복사",
     "feature.copyProjectPath.description": "사이드바에서 프로젝트를 마우스 오른쪽 버튼으로 클릭하고 ‘경로 복사’를 선택하면 폴더 경로가 복사됩니다.",
     "feature.projectPicker": "새 채팅의 프로젝트 검색",
@@ -2585,6 +2585,8 @@
     "assistant.retry": "다시 시도",
     "assistant.restart": "어시스턴트를 사용하려면 dsh를 다시 시작하세요.",
     "assistant.down": "이 설정을 저장하지 못했습니다: {error}",
+    "assistant.model": "새 채팅의 모델",
+    "assistant.modelGone": "dsh가 더 이상 {model}을(를) 목록에 표시하지 않습니다: 다른 모델을 선택할 때까지 어시스턴트가 채팅을 시작할 수 없습니다.",
     "assistant.welcome.title": "나만의 개인 어시스턴트",
     "assistant.welcome.intro": "작은 일을 맡기는, 오래 유지되는 채팅 하나입니다. 사람에게 말하듯 써 보세요. 예:",
     "assistant.welcome.remind": "\"2분 뒤에 물 마시라고 알려 줘.\" dsh의 예약 작업으로 미리 알림과 자동화를 설정합니다.",
@@ -3095,7 +3097,8 @@
     "assistantNotify.project.on": "Damon에게 보고 중",
     "assistantNotify.project.off": "Damon에게 보고 안 함",
     "assistantNotify.project.onHint": "이 프로젝트의 채팅은 Damon에게 보고합니다. 클릭하면 프로젝트 전체를 끕니다.",
-    "assistantNotify.project.offHint": "이 프로젝트의 채팅은 Damon에게 보고하지 않습니다. 클릭하면 프로젝트 전체를 켭니다."
+    "assistantNotify.project.offHint": "이 프로젝트의 채팅은 Damon에게 보고하지 않습니다. 클릭하면 프로젝트 전체를 켭니다.",
+    "projectPin.inGroup": "{name} 안에"
   },
   "common": {
     "ok": "확인",

@@ -67,6 +67,7 @@ assert.match(css, /--dsh-workspace-indent"\] > \[data-row-key="session:s-assista
 assert.match(css, /_flatList"\] > \[data-row-key="session:s-assistant"\]/, 'the row in the flat list');
 assert.match(css, /:not\(\[class\*="_searchTree"\]\)/, 'search results stay');
 assert.match(css, /\[data-row-key="workspace:w-asst"\]/, 'the Assistant project holds no other chat: hidden');
+assert.match(css, /^\[data-composer-plus-pinned-copy="w-asst"\]/m, 'its top copy (Pin project) is hidden too');
 assert.doesNotMatch(css, /w-web|s-web/, 'other projects and chats stay');
 assert.match(css, /display: none !important/);
 // Another shown chat in the Assistant project: the project stays, only the assistant row goes.

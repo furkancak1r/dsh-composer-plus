@@ -3721,7 +3721,7 @@
     "exportChat.project": "Proje: {project}",
     "exportChat.exported": "Dışa aktarma tarihi: {date}",
     "feature.projectPin": "Projeleri sabitle",
-    "feature.projectPin.description": "Kenar çubuğunda bir projeye sağ tıklayın (ya da … düğmesini kullanın) ve “Projeyi sabitle”yi seçin. Sabitlenmiş proje, kendi listesinde ya da üst projesinin içinde en üstte, iğne işaretiyle görünür.",
+    "feature.projectPin.description": "Kenar çubuğunda bir projeye sağ tıklayın (ya da … düğmesini kullanın) ve “Projeyi sabitle”yi seçin. Sabitlenen her proje iğne işaretiyle listenin en üstünde görünür; en son sabitlenen en üsttedir. Bir grubun içindeki sabitlenmiş proje grubunda da kalır ve üstteki kopyasında grubun adı yazar.",
     "feature.copyProjectPath": "Proje yolunu kopyala",
     "feature.copyProjectPath.description": "Kenar çubuğunda bir projeye sağ tıklayın ve klasör yolunu kopyalamak için “Yolu kopyala”yı seçin.",
     "feature.projectPicker": "Yeni sohbette proje arama",
@@ -4320,6 +4320,8 @@
     "assistant.retry": "Tekrar dene",
     "assistant.restart": "Asistan'ı kullanmak için dsh’yi yeniden başlatın.",
     "assistant.down": "Bu ayar kaydedilemedi: {error}",
+    "assistant.model": "Yeni sohbetlerin modeli",
+    "assistant.modelGone": "dsh artık {model} modelini listelemiyor: siz başka bir model seçene kadar asistan sohbet başlatamaz.",
     "assistant.welcome.title": "Kişisel asistanınız",
     "assistant.welcome.intro": "Küçük işler için tek ve kalıcı bir sohbet. Ona bir insana yazar gibi yazın, örneğin:",
     "assistant.welcome.remind": "“2 dakika sonra bana su içmemi hatırlat.” dsh'nin zamanlanmış görevleriyle hatırlatma ve otomasyon kurar.",
@@ -4830,7 +4832,8 @@
     "assistantNotify.project.on": "Damon’a bildiriyor",
     "assistantNotify.project.off": "Damon’a bildirmiyor",
     "assistantNotify.project.onHint": "Bu projenin sohbetleri Damon’a haber veriyor. Tüm projeyi kapatmak için tıklayın.",
-    "assistantNotify.project.offHint": "Bu projenin sohbetleri Damon’a haber vermiyor. Tüm projeyi açmak için tıklayın."
+    "assistantNotify.project.offHint": "Bu projenin sohbetleri Damon’a haber vermiyor. Tüm projeyi açmak için tıklayın.",
+    "projectPin.inGroup": "{name} içinde"
   },
   "directory-browser": {
     "browser.title": "Çalışma alanı klasörünü seçin",

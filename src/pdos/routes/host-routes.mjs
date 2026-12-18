@@ -28,6 +28,7 @@ const EVENT_PAGE = 500;
 const IMPORT_BATCH = 25;
 const BOARD_IMPORT_MS = 30000;
 const EXECUTOR_TICK_MS = 30000; // the reconciler tick cadence (the OpenCode adapter uses the same)
+const EXECUTOR_PRE_DISPATCH_FAILURE = 'start failed'; // persisted end reason; keep backward compatible
 
 const json = (value, status = 200) => new Response(JSON.stringify(value), {
   status,
@@ -222,7 +223,7 @@ export function installPdos(ctx, home, dir = join(home, 'storages', 'dsh-compose
       try {
         store.execute({ operationId: `${body.operationId}:run`, type: 'task.transition', actor: 'engine', payload: { taskId: task.id, to: 'RUNNING', evidence: { lease } } });
       } catch (error) {
-        try { store.appendEvent({ type: 'execution.ended', actor: 'engine', payload: { executionId, reason: 'start failed' } }); } catch { /* best-effort */ }
+        try { store.appendEvent({ type: 'execution.ended', actor: 'engine', payload: { executionId, reason: EXECUTOR_PRE_DISPATCH_FAILURE } }); } catch { /* best-effort */ }
         await archiveBestEffort(sessionId);
         return fail(500, `executor: task could not be marked running: ${error?.message ?? error}`);
       }
@@ -246,10 +247,10 @@ export function installPdos(ctx, home, dir = join(home, 'storages', 'dsh-compose
   };
 
   // Executor tick: the reconciler decides, this adapter acts (the OpenCode adapter's pattern).
-  // Recovery settles expired leases through the recovery table (liveness facts only,
-  // conservative); starts go through the same startTask as the board button, so the autonomy
-  // and slot guards are identical. 'verify'/'wait'/'suggest-pattern' actions need the
-  // agent/human: the panel already does them. One run at a time; a failed action never stops
+  // Recovery settles expired leases through the recovery table; starts go through the
+  // same startTask as the board button, so the autonomy and slot guards are identical.
+  // 'verify'/'wait'/'suggest-pattern' actions need the agent/human: the panel already does them.
+  // One run at a time; a failed action never stops
   // the tick, and a failed auto-start backs off for a while instead of spamming chats.
   let ticking = false;
   const autoFailAt = new Map(); // taskId -> the next time an auto-start may retry it
@@ -258,7 +259,18 @@ export function installPdos(ctx, home, dir = join(home, 'storages', 'dsh-compose
       const execution = store.state.executions?.[action.executionId];
       if (!execution) return;
       const agent = execution.sessionId ? ctx.get?.('agents')?.get?.(execution.sessionId) : undefined;
-      const decision = decideRecovery({ leaseExpired: true, facts: { sessionLive: agent?.status === 'running' } });
+      // startTask records the execution and its session before requesting a turn.
+      // A missing or non-running agent is not a receipt that the turn did no work.
+      // The only DSH terminal reason produced before prompt() is 'start failed'.
+      // Even 'prompt failed' can mean the call was received but its response was lost.
+      const decision = decideRecovery({
+        leaseExpired: true,
+        facts: {
+          sessionLive: agent?.status === 'running',
+          externalUnknown: execution.workerId === 'pdos-executor'
+            && Boolean(execution.sessionId) && execution.endReason !== EXECUTOR_PRE_DISPATCH_FAILURE,
+        },
+      });
       if (decision.action === 'reattach') {
         const lease = takeLease(execution.lease, 'pdos-executor', Date.now());
         store.appendEvent({ type: 'execution.ended', actor: 'engine', payload: { executionId: execution.id, reason: 'lease renewed' } });
