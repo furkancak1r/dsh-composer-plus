@@ -67,6 +67,7 @@ assert.match(css, /--dsh-workspace-indent"\] > \[data-row-key="session:s-assista
 assert.match(css, /_flatList"\] > \[data-row-key="session:s-assistant"\]/, 'the row in the flat list');
 assert.match(css, /:not\(\[class\*="_searchTree"\]\)/, 'search results stay');
 assert.match(css, /\[data-row-key="workspace:w-asst"\]/, 'the Assistant project holds no other chat: hidden');
+assert.match(css, /^\[data-composer-plus-pinned-copy="w-asst"\]/m, 'its top copy (Pin project) is hidden too');
 assert.doesNotMatch(css, /w-web|s-web/, 'other projects and chats stay');
 assert.match(css, /display: none !important/);
 // Another shown chat in the Assistant project: the project stays, only the assistant row goes.
@@ -242,12 +243,29 @@ assert.deepEqual(posts.at(-1), ['notify', { on: true }]); assert.equal(toggles.g
   assert.equal(await el.p.store.toggle({ project: '/demo/acme-web', off: false }), true);
   assert.deepEqual(projectPosts, [{ project: '/demo/acme-web', off: true }], 'one project change');
   assert.ok(find(projectsEl().t(projectsEl().p), (n) => n.t === 'button' && n.p['aria-pressed'] === true), 'the project shows off after its toggle');
-  const [, Chip] = entry('conversation.session.header.utilities', 'assistant-notify-chat');
-  const chats = { subscribe: () => () => {}, of: () => ({ known: true, active: true, off: true, chatOff: false, projectOff: true, busy: false, error: null }), read() {}, set() {} };
-  const chip = Chip({ sessionId: 's-web', chats, isSubagent: () => false, prefix: 'assistantNotify.chat', attr: 'data-composer-plus-notify-chat', t });
-  const button = find(chip, (n) => n.t === 'button');
-  assert.equal(button.p.disabled, true, 'a project exclusion holds the chat chip');
-  assert.match(text(button), /assistantNotify\.chat\.projectOff/);
+  // The chat header's switches menu: a project exclusion makes the notify row read-only (the reason is its description);
+  // no notify row in the Damon chat; no button without an active row or in a subagent chat.
+  const [chipOpts, Switches] = entry('conversation.session.header.utilities', 'assistant-notify-chat');
+  const inj = chipOpts.inject();
+  assert.equal(inj.me, 'assistantNotify');
+  const item = inj.switches.list().find((i) => i.id === 'assistantNotify');
+  assert.equal(item.prefix, 'assistantNotify.chat');
+  let state = { known: true, active: true, off: true, chatOff: false, projectOff: true, busy: false, error: null };
+  const sets = [];
+  const chats = { subscribe: () => () => {}, of: () => state, read() {}, set: (...a) => { sets.push(a); } };
+  const only = { subscribe: () => () => {}, key: () => '', list: () => [{ ...item, chats }] };
+  const draw = (sessionId, isSubagent = () => false) => Switches({ sessionId, switches: only, me: 'assistantNotify', isSubagent, t });
+  const row = find(draw('s-web'), (n) => n.p?.role === 'menuitemcheckbox');
+  assert.equal(row.p['aria-disabled'], true, 'a project exclusion holds the row');
+  assert.equal(row.p['aria-checked'], false);
+  assert.match(row.p['aria-description'], /assistantNotify\.chat\.projectOffHint/);
+  assert.match(text(row), /assistantNotify\.chat\.projectOff/);
+  row.p.onClick();
+  assert.deepEqual(sets, [], 'a held row does not change the chat');
+  assert.equal(draw(statusId), null, 'no notify row in the Damon chat');
+  assert.equal(draw('s-web', () => true), null, 'none in a subagent chat');
+  state = { ...state, active: false };
+  assert.equal(draw('s-web'), null, 'no active row: no button');
 }
 await settings.inject().setFeature('assistantFree', false); await tick();
 assert.deepEqual(posts.at(-1), ['free', { on: false }]);

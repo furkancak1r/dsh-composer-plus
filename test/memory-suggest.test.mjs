@@ -198,6 +198,10 @@ try {
     drawButton('session-x'); await new Promise((r) => setTimeout(r, 10));
     assert.equal(posts.length, 0, 'no model call before a click');
     assert.equal(drawDialog(), null, 'no dialog before a click');
+    // A real button after a thin line (cp-memsg), with an icon, and the same label.
+    const sg = find(drawButton('session-x'), 'data-composer-plus-memory-suggest');
+    assert.match(sg.p.className, /\bcp-memsg\b/, 'the separator class'); assert.ok(sg.c.includes('memorySuggest.open'), 'the same label');
+    assert.ok(sg.c.some((c) => c && typeof c === 'object' && typeof c.t !== 'string'), 'an icon before the label');
     drawButton('session-sub'); await new Promise((r) => setTimeout(r, 10));
     assert.equal(drawButton('session-sub'), null, 'not in a subagent chat (the Host answers for it as for its root)');
     // Ask once; a second click while it runs does nothing.

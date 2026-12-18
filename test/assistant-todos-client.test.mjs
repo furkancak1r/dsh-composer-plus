@@ -191,12 +191,14 @@ assert.doesNotMatch(style.c[0], /cp-cs-views|cp-q-|cp-b-|data-view|\.cp-st-ask\{
   assert.equal(rootOf(tree).p['data-place'], 'side', 'the right side by default');
   assert.equal(attrs.get('data-composer-plus-status-seat'), 'open', 'the open side panel moves the chat left');
   let b = placeBtn(tree);
-  assert.equal(b.p.type, 'button'); assert.equal(b.p['aria-label'], 'status.placeTop', 'its name says where it moves the panel'); assert.equal(b.p.title, 'status.placeTop');
+  // A row of the header's "…" menu: its text is its name (no aria-label, no tooltip).
+  assert.ok(b, 'the place row'); assert.equal(b.p.type, 'button'); assert.equal(b.p.role, 'menuitem');
+  assert.equal(text(b).trim(), 'status.placeTop', 'its name says where it moves the panel');
   b.p.onClick(); let tr = panel();
   assert.equal(rootOf(tr).p['data-place'], 'top', 'above the chat after a click');
   assert.equal(mem.get('dsh-composer-plus.status-place'), 'top', 'the choice is saved');
   assert.equal(attrs.get('data-composer-plus-status-seat'), 'closed', 'above the chat: the chat keeps its width');
-  b = placeBtn(tr); assert.equal(b.p['aria-label'], 'status.placeSide');
+  b = placeBtn(tr); assert.equal(text(b).trim(), 'status.placeSide');
   // A new page (a reload) reads the saved place.
   rt.clear(); tr = panel(); assert.equal(rootOf(tr).p['data-place'], 'top', 'a reload keeps the place');
   placeBtn(tr).p.onClick(); tr = panel();
@@ -247,16 +249,41 @@ assert.doesNotMatch(style.c[0], /cp-cs-views|cp-q-|cp-b-|data-view|\.cp-st-ask\{
 const h2 = find(root, (n) => n.t === 'h2')[0]; assert.equal(find(h2, (n) => n.t === 'button' && n.p['aria-expanded'] === true).length, 1, 'h2 > button[aria-expanded]');
 assert.equal(find(root, (n) => n.t === 'span' && n.p['aria-label'] !== undefined).length, 0, 'no aria-label on a span');
 assert.match(text(h2), /status\.title/); assert.match(text(h2), /status\.updated/, 'the last update time');
-// The count bar: only the groups that have cards ("1 sorun · 2 senden · …").
-assert.equal(text(find(h2, (n) => n.p?.['data-composer-plus-counts'] === '')[0]), 'cards.count.suruyor:{"count":1} · cards.queued:{"count":1} · cards.count.bitti:{"count":1}', 'the count bar: what runs, then Damon\'s queue');
+// The tabs (the count bar went): each tab shows its count; the Sorun tab shows only with a Sorun card. The panel opens on
+// the first tab with cards (not Notlar). Sürüyor counts what runs and Damon's queue; its line says each count.
+const tabsOf = (tr) => find(tr, (n) => n.t === 'button' && n.p.role === 'tab');
+const tabBtn = (tr, g) => tabsOf(tr).find((n) => n.p['data-tab'] === g);
+const tabCount = (b) => text(find(b, (n) => n.p?.className === 'cp-td-count')[0]);
+const tabPanel = (tr) => find(tr, (n) => n.p?.role === 'tabpanel')[0];
+// A click on a tab (the pick stays for the chat, also after rt.clear()): the next draw shows that tab's body.
+const showTab = (g) => { const b = tabBtn(panel(), g); assert.ok(b, `the ${g} tab`); b.p.onClick(); const tr = panel(); assert.equal(tabPanel(tr)?.p['data-tab'], g, `the ${g} tab is open`); return tr; };
+{
+  const list = find(root, (n) => n.p?.role === 'tablist'); assert.equal(list.length, 1, 'one tab list'); assert.equal(list[0].p.className, 'cp-st-tabs');
+  const tabs = tabsOf(root);
+  assert.deepEqual(tabs.map((b) => b.p['data-tab']), ['senden', 'suruyor', 'bitti', 'notes'], 'no Sorun tab without a Sorun card');
+  assert.deepEqual(tabs.map((b) => text(find(b, (n) => n.t === 'span')[0])), ['cards.senden', 'cards.suruyor', 'cards.doneTab', 'cards.notesTab'], 'the tab labels');
+  assert.deepEqual(tabs.map(tabCount), ['0', '2', '1', '1'], 'the counts: Sürüyor = what runs + Damon\'s queue, Bitti, Notlar');
+  assert.deepEqual(tabs.map((b) => b.p['aria-selected']), [false, true, false, false], 'the first tab with cards is open');
+  assert.deepEqual(tabs.map((b) => b.p.tabIndex), [-1, 0, -1, -1], 'roving tabindex');
+  assert.ok(tabs.every((b) => b.p.className === 'cp-st-tab' && b.p['aria-controls'] === 'cp-td-s-assistant-panel'), 'each tab controls the tab body');
+  const tp = tabPanel(root); assert.ok(tp, 'the tab body');
+  assert.deepEqual([tp.p.id, tp.p['data-tab'], tp.p['aria-labelledby']], ['cp-td-s-assistant-panel', 'suruyor', 'cp-td-s-assistant-tab-suruyor']);
+  assert.equal(text(find(tp, (n) => n.p?.className === 'cp-st-runline')[0]), 'cards.running:{"count":1} · cards.queued:{"count":1}', 'what runs, then Damon\'s queue');
+  // Today's date: the tooltip of the title button.
+  const head = find(h2, (n) => n.t === 'button' && n.p.className === 'cp-td-head')[0]; assert.ok(head, 'the title button');
+  assert.equal(typeof head.p.title, 'string'); assert.notEqual(head.p.title.trim(), '', 'today\'s date');
+  assert.match(head.p.title, new RegExp(`(^|\\D)${new Date(NOW).getDate()}(\\D|$)`), 'the date names today\'s day');
+}
 const refresh = find(root, (n) => n.t === 'button' && n.p['aria-label'] === 'status.refresh')[0]; assert.ok(refresh, 'Refresh button with an aria-label');
 // No summary by default: the Host has one (the assistant wrote it without a request), but the panel shows no card and
 // no summary line in a project row. Get summary is a text button next to Refresh.
 assert.equal(find(root, (n) => n.p?.className === 'cp-st-summary').length, 0, 'no summary card by default');
 assert.doesNotMatch(text(root), /Login page done/, 'no summary text anywhere by default');
 const summarize = find(root, (n) => n.t === 'button' && /-summarize$/.test(n.p.id ?? ''))[0];
-assert.ok(summarize, 'Get summary button'); assert.equal(summarize.p['aria-label'], 'status.summarize', 'an icon button: its name'); assert.equal(summarize.p.title, 'status.summarize', 'and its tooltip');
-assert.equal(summarize.p['aria-disabled'], false); assert.equal(text(summarize).trim(), '', 'no text label (an icon)');
+assert.ok(summarize, 'Get summary button'); assert.equal(summarize.p['aria-label'], 'status.summarize', 'its name'); assert.equal(summarize.p.title, 'status.summarize', 'and its tooltip');
+assert.equal(summarize.p.className, 'cp-st-ask cp-st-sumbtn', 'the written button of the header');
+assert.equal(summarize.p['aria-disabled'], false); assert.equal(text(summarize).trim(), 'status.summarize', 'a written button: its text is the label');
+assert.equal(find(summarize, (n) => n.p?.className === 'cp-st-spin').length, 0, 'no spinner while nothing waits');
 // To-do items (Damon's item is behind the Sürüyor filter's "Damon'ın sırası" chip: see below); your own note (an item of
 // yours without a mark) is behind the Kararlar button at the bottom (Furkan, 2026-11-24): the panel shows no note text
 // and no → or × of a note.
@@ -264,11 +291,14 @@ assert.doesNotMatch(text(root), /Prosolocal'i internete açmak/, 'the note is in
 assert.equal(find(root, (n) => n.t === 'button' && /todos\.handover:/.test(n.p['aria-label'] ?? '')).length, 0, 'no → of a note in the panel');
 const decideBtn = (tr) => find(tr, (n) => n.t === 'button' && /-decide$/.test(n.p.id ?? ''))[0];
 {
-  const b = decideBtn(root);
+  // The Kararlar button is in the Notlar tab (the panel opened on Sürüyor: no Kararlar button there).
+  assert.equal(decideBtn(root), undefined, 'not in the Sürüyor tab');
+  const b = decideBtn(tabPanel(showTab('notes')));
   assert.ok(b, 'one Kararlar button'); assert.equal(b.p.type, 'button'); assert.equal(b.p['aria-haspopup'], 'dialog'); assert.equal(b.p['aria-expanded'], false);
   assert.equal(b.p['aria-label'], 'decide.button:{"decisions":0,"notes":1}', 'its name counts the decisions and the notes');
   assert.match(text(b), /decide\.title\s+decide\.noDecisions\s+decide\.notesCount:\{"count":1\}/, 'no decision: no badge, the note count');
   assert.equal(find(b, (n) => n.p?.['data-decide-count'] !== undefined).length, 0);
+  showTab('suruyor');
 }
 const cardKeys = (tr, g) => find(tr, (n) => n.t === 'li' && n.p.className === 'cp-cs-card' && n.p['data-card'] === g).map((n) => n.p['data-key']);
 // The Sürüyor filter's chips (one kind shows at a time; the choice stays in this browser).
@@ -276,15 +306,20 @@ const pickFilter = (f) => find(panel(), (n) => n.t === 'button' && n.p['data-fil
 assert.deepEqual(cardKeys(root, 'suruyor'), ['c-run'], 'Sürüyor, Çalışıyor (the default): the running task');
 pickFilter('todo'); assert.deepEqual(cardKeys(panel(), 'suruyor'), ['bbbbbbbb'], 'Damon\'ın sırası: Damon\'s item');
 pickFilter('running');
-assert.deepEqual(cardKeys(root, 'bitti'), ['c-done'], 'Bugün bitti: the ended task');
+assert.deepEqual(cardKeys(root, 'bitti'), [], 'the Sürüyor tab shows no Bitti card');
+const doneTree = showTab('bitti');
+assert.deepEqual(cardKeys(doneTree, 'bitti'), ['c-done'], 'Bugün bitti: the ended task');
+assert.deepEqual(cardKeys(doneTree, 'suruyor'), [], 'the Bitti tab shows no Sürüyor card');
 // Tasks: state, time, result; a click opens its chat.
 const taskCard = (tr, key) => find(tr, (n) => n.t === 'li' && n.p['data-key'] === key)[0];
-assert.match(text(taskCard(root, 'c-run')), /cards\.suruyor: .*Research Rome/, 'the group names the state (short lines: only the time)'); assert.doesNotMatch(text(taskCard(root, 'c-run')), /status\.task\.running/); assert.match(text(taskCard(root, 'c-done')), /Flights found: 3 options/);
-assert.match(text(taskCard(root, 'c-run')), /dk|min/, 'the time it runs');
+assert.match(text(taskCard(root, 'c-run')), /cards\.suruyor: .*Research Rome/, 'the group names the state (short lines: only the time)'); assert.doesNotMatch(text(taskCard(root, 'c-run')), /status\.task\.running/); assert.match(text(taskCard(doneTree, 'c-done')), /Flights found: 3 options/);
+{ const when = find(taskCard(root, 'c-run'), (n) => n.p?.className === 'cp-cs-when')[0]; assert.ok(when, 'the time line'); assert.match(text(when), /dk|min/, 'the time it runs'); }
 find(taskCard(root, 'c-run'), (n) => n.t === 'button' && n.p.className === 'cp-cs-title')[0].p.onClick(); assert.deepEqual(opened, ['c-run'], 'the title opens the task\'s chat');
-// Projects (a button in the count bar): closed rows with one line (the summary's sentence, else the chat count).
+showTab('suruyor');
+// Projects (a row in the header's "…" menu): closed rows with one line (the summary's sentence, else the chat count).
 const projectsBtn = () => find(panel(), (n) => n.t === 'button' && /-projects$/.test(n.p.id ?? ''))[0];
-assert.equal(projectsBtn().p['aria-expanded'], false, 'the projects are behind their button'); assert.equal(find(root, (n) => n.p?.className === 'cp-st-row').length, 0);
+// A menu row closes the menu: it says the state with data-open, not aria-expanded (review 1, 2026-12-16).
+assert.equal(projectsBtn().p['data-open'], 'false', 'the projects are behind their button'); assert.equal(projectsBtn().p['aria-expanded'], undefined, 'no aria-expanded on a menu row'); assert.equal(find(root, (n) => n.p?.className === 'cp-st-row').length, 0);
 projectsBtn().p.onClick(); tree = panel();
 let rows = find(tree, (n) => n.t === 'button' && n.p.className === 'cp-st-row' && n.p['aria-expanded'] !== undefined);
 assert.deepEqual(rows.map((r) => r.p['aria-expanded']), [false, false], 'closed by default');
@@ -489,28 +524,34 @@ find(dTree, (n) => n.t === 'button' && n.p.className === 'cp-st-link')[0].p.onCl
   summary = { at: NOW, projects: [{ project: 'acme-web', text: 'Login page done.' }] }; await store.load('s-assistant'); rt.clear();
 }
 
-// Card groups (2026-11-19): the marks and the owners put each item in its card group; your own notes are one folded
-// group at the bottom whose header folds it; each card has its type for a screen reader; no owner line.
+// Card groups (2026-11-19; tabs since 2026-12-15): the marks and the owners put each item in its card group, one tab per
+// group; your own notes are behind the Kararlar button of the Notlar tab; each card has its type for a screen reader; no
+// owner line.
 const cardsOf = (tr, g) => find(tr, (n) => n.t === 'li' && n.p.className === 'cp-cs-card' && n.p['data-card'] === g);
-const groupBtn = (tr, g) => find(tr, (n) => n.t === 'button' && n.p['data-group'] === g)[0];
 {
   const saved = items;
   items = [{ id: '11111111', text: 'U1', owner: 'user', created: 1 }, { id: '22222222', text: 'A1', owner: 'agent', created: 2 }, { id: '33333333', text: 'Senden: SAP alanını aç', owner: 'user', created: 3 },
     { id: '44444444', text: 'Sorun: Gece denetimi hata verdi', owner: 'agent', created: NOW - 60000 }, { id: '55555555', text: 'U2', owner: 'user', created: 5 }];
   await panelProps.store.load('s-assistant'); rt.clear();
+  // The order of the tabs: Sorun (it has a card now), Senden, Sürüyor, Bugün bitti, your notes.
   let tr = panel();
+  assert.deepEqual(tabsOf(tr).map((n) => n.p['data-tab']), ['sorun', 'senden', 'suruyor', 'bitti', 'notes']);
+  assert.deepEqual(tabsOf(tr).map(tabCount), ['1', '1', '2', '1', '2'], 'the counts: Sorun, Senden, Sürüyor (1 runs, 1 queued), Bitti, Notlar (2 notes)');
+  tr = showTab('sorun');
   assert.deepEqual(cardsOf(tr, 'sorun').map((n) => n.p['data-key']), ['44444444'], 'Sorun: the "Sorun:" item');
   assert.match(text(cardsOf(tr, 'sorun')[0]), /cards\.sorun: .*Gece denetimi hata verdi/, 'the card type for a screen reader, the title without the mark');
   assert.ok(find(cardsOf(tr, 'sorun')[0], (n) => n.t === 'span' && n.p['aria-hidden'] === true && text(n) === '▲').length === 1, 'the symbol is hidden from a screen reader');
+  tr = showTab('senden');
   assert.deepEqual(cardsOf(tr, 'senden').map((n) => n.p['data-key']), ['33333333'], 'Senden: the "Senden:" item');
-  pickFilter('todo'); assert.ok(cardsOf(panel(), 'suruyor').some((n) => n.p['data-key'] === '22222222'), 'Damon\'s item: Sürüyor (Damon\'ın sırası)'); pickFilter('running');
-  // The order of the groups: Sorun, Senden, Sürüyor, Bugün bitti, your notes.
-  const order = find(tr, (n) => n.t === 'section' && n.p['data-group'] !== undefined).map((n) => n.p['data-group']);
-  assert.deepEqual(order, ['sorun', 'senden', 'suruyor', 'bitti', 'notes']);
-  assert.doesNotMatch(text(panel()), /todos\.owner/, 'no owner line');
+  showTab('suruyor'); pickFilter('todo'); assert.ok(cardsOf(panel(), 'suruyor').some((n) => n.p['data-key'] === '22222222'), 'Damon\'s item: Sürüyor (Damon\'ın sırası)'); pickFilter('running');
+  for (const g of ['sorun', 'senden', 'suruyor', 'bitti', 'notes']) { const tp = tabPanel(showTab(g)); assert.ok(tp, `the ${g} tab body`); assert.doesNotMatch(text(tp), /todos\.owner/, `no owner line (${g})`); }
+  showTab('suruyor'); pickFilter('todo');
+  { const tp = tabPanel(panel()); assert.ok(tp && cardsOf(tp, 'suruyor').length > 0, 'Damon\'s queue shows'); assert.doesNotMatch(text(tp), /todos\.owner/, 'no owner line (Damon\'s queue)'); }
+  pickFilter('running');
   // Kararlar: the button counts the notes; a click opens the decision dialog (a portal into the page body, not into the
   // panel or the chat) with your notes; closing it gives the focus back to the button. The answered notes of the dialog
   // leave the badge at once (Damon removes them from the list later).
+  tr = showTab('notes');
   let b = decideBtn(tr);
   assert.match(text(b), /decide\.notesCount:\{"count":2\}/);
   const dialogOf = (t2) => find(t2, (n) => n.t?.name === 'DecisionDialog')[0];
@@ -712,12 +753,15 @@ const groupBtn = (tr, g) => find(tr, (n) => n.t === 'button' && n.p['data-group'
   }
   // Sorun: "Damon'a sor" writes the card's data into the composer (nothing sent).
   const before = posts.length; composer.draft = '';
-  const ask = find(cardsOf(panel(), 'sorun')[0], (n) => n.t === 'button' && n.p['data-act'] === 'main')[0];
-  assert.equal(ask.p['aria-label'], 'cards.ask:{"name":"Damon"}: Gece denetimi hata verdi', '→: its name and tooltip say the step and the card'); assert.equal(ask.p.title, ask.p['aria-label']);
+  const ask = find(cardsOf(showTab('sorun'), 'sorun')[0], (n) => n.t === 'button' && n.p['data-act'] === 'main')[0];
+  assert.ok(ask, 'the Sorun card\'s main button');
+  assert.equal(ask.p['aria-label'], 'cards.ask:{"name":"Damon"}: Gece denetimi hata verdi', 'its name says the step and the card');
+  assert.equal(text(ask), 'cards.ask:{"name":"Damon"}', 'a written button: its text is the step'); assert.equal(ask.p.title, undefined, 'no tooltip (the text says it)');
   ask.p.onClick();
   assert.equal(composer.draft, 'status.insert.item:{"text":"Gece denetimi hata verdi"}\nstatus.insert.owner:{"owner":"Damon"}', 'the card\'s data, no mark, no id');
   // Senden (your step, no wait): Yaptım writes "Done: <step>".
-  const sendenAct = find(cardsOf(panel(), 'senden')[0], (n) => n.t === 'button' && n.p['data-act'] === 'main')[0];
+  const sendenAct = find(cardsOf(showTab('senden'), 'senden')[0], (n) => n.t === 'button' && n.p['data-act'] === 'main')[0];
+  assert.ok(sendenAct, 'the active Senden card\'s main button');
   assert.equal(sendenAct.p['aria-label'], 'cards.done: SAP alanını aç'); sendenAct.p.onClick();
   assert.match(composer.draft, /\ncards\.doneMessage:\{"item":"SAP alanını aç"\}$/); assert.equal(posts.length, before, 'nothing sent'); assert.equal(composer.submits, 0);
   composer.draft = '';
@@ -732,15 +776,23 @@ const groupBtn = (tr, g) => find(tr, (n) => n.t === 'button' && n.p['data-group'
   items = [{ id: '11111111', text: 'U1', owner: 'user', created: 1 }, { id: '22222222', text: 'Install ANR', owner: 'agent', created: 2, waiting: { reason: 'Needs the game folder path', since: Date.now() - 3 * 3600000 } },
     { id: '33333333', text: 'Old ask', owner: 'agent', created: 3, waiting: { reason: 'Needs the license key', since: Date.now() - 25 * 3600000 } }, { id: '44444444', text: 'A free', owner: 'agent', created: 4 }];
   await panelProps.store.load('s-assistant');
-  const tr = panel();
+  let tr = showTab('senden');
   assert.deepEqual(cardsOf(tr, 'senden').map((n) => n.p['data-key']), ['33333333', '22222222'], 'overdue first, then the longest wait');
   const [overdue, waiting] = cardsOf(tr, 'senden');
   assert.match(text(waiting), /todos\.waiting\s+·\s+3/); assert.match(text(waiting), /Needs the game folder path/);
+  assert.equal(text(find(waiting, (n) => n.p?.className === 'cp-cs-who')[0]), 'cards.senden:', 'who waits: Senden');
   assert.equal(find(waiting, (n) => n.p?.['data-state'] === 'overdue').length, 0, 'not overdue before 24 hours');
   assert.equal(find(overdue, (n) => n.p?.['data-state'] === 'overdue').length, 1, 'overdue after 24 hours'); assert.match(text(overdue), /todos\.overdue/); assert.match(text(overdue), /Needs the license key/);
-  assert.equal(find(waiting, (n) => n.t === 'button' && n.p['data-act'] === 'main')[0].p['aria-label'], 'cards.reply: Install ANR', 'a wait: Yanıtla');
-  pickFilter('todo'); assert.ok(cardsOf(panel(), 'suruyor').some((n) => n.p['data-key'] === '44444444'), 'an item of Damon without a wait: Sürüyor (Damon\'ın sırası)'); pickFilter('running');
-  assert.match(text(find(tr, (n) => n.p?.['data-composer-plus-counts'] === '')[0]), /cards\.count\.senden:\{"count":2\}/, 'the count bar counts them');
+  // Only the active Senden card (the first: the overdue one) shows its buttons; a click on another card makes it active.
+  assert.equal(overdue.p['data-active'], ''); assert.equal(waiting.p['data-active'], undefined);
+  assert.equal(find(overdue, (n) => n.t === 'button' && n.p['data-act'] === 'main')[0]?.p['aria-label'], 'cards.reply: Old ask', 'a wait: Yanıtla');
+  assert.equal(find(waiting, (n) => n.p?.className === 'cp-cs-btns').length, 0, 'a Senden card that is not active: no buttons');
+  waiting.p.onClick({ target: { closest: () => null } }); tr = panel();
+  const waitingNow = cardsOf(tr, 'senden').find((n) => n.p['data-key'] === '22222222');
+  assert.equal(waitingNow.p['data-active'], '', 'a click makes it active');
+  assert.equal(find(waitingNow, (n) => n.t === 'button' && n.p['data-act'] === 'main')[0]?.p['aria-label'], 'cards.reply: Install ANR', 'a wait: Yanıtla');
+  showTab('suruyor'); pickFilter('todo'); assert.ok(cardsOf(panel(), 'suruyor').some((n) => n.p['data-key'] === '44444444'), 'an item of Damon without a wait: Sürüyor (Damon\'ın sırası)'); pickFilter('running');
+  assert.equal(tabCount(tabBtn(tr, 'senden')), '2', 'the Senden tab counts them');
   assert.equal(posts.length, p0, 'no message and no request by itself');
   // The wait time, Overdue and the day's end change while nothing runs: the stack draws again once a minute (no read,
   // no request); its cleanup stops the timer.
@@ -782,10 +834,14 @@ const groupBtn = (tr, g) => find(tr, (n) => n.t === 'button' && n.p['data-group'
   const effectsNow = () => runEffects(rt.effects()); // their cleanups (the running-task poll) run at the end
   let { tr } = draw();
   const openBtn = find(tr, (n) => n.t === 'button' && n.p['data-composer-plus-canvas-open'] !== undefined)[0];
-  assert.ok(openBtn, 'a canvas button in the header'); assert.equal(openBtn.p.type, 'button');
-  assert.equal(openBtn.p['aria-label'], 'canvas.open', 'its name'); assert.equal(openBtn.p.title, 'canvas.open', 'and its tooltip');
+  assert.ok(openBtn, 'a canvas row in the header\'s "…" menu'); assert.equal(openBtn.p.type, 'button'); assert.equal(openBtn.p.role, 'menuitem');
+  assert.equal(openBtn.p.id, 'cp-td-s-assistant-canvas'); assert.equal(text(openBtn).trim(), 'canvas.open', 'its text is its name');
   assert.equal(attrs.has('data-composer-plus-canvas'), false, 'closed: no mark on the chat body');
-  const listKeys = find(tr, (n) => n.t === 'li' && n.p.className === 'cp-cs-card').map((n) => n.p['data-key']).sort();
+  // The cards of every tab (each tab shows only its own cards).
+  const listKeys = [];
+  for (const g of tabsOf(tr).map((n) => n.p['data-tab'])) { tabBtn(draw().tr, g).p.onClick(); listKeys.push(...find(draw().tr, (n) => n.t === 'li' && n.p.className === 'cp-cs-card').map((n) => n.p['data-key'])); }
+  assert.deepEqual(listKeys.sort(), ['c-done', 'c-run', 'p1', 's1'], 'the cards of all tabs');
+  tabBtn(draw().tr, 'senden').p.onClick();
   openBtn.p.onClick();
   let r = draw(); effectsNow();
   const root = find(r.tr, (n) => n.p?.['data-composer-plus-todos'] === '')[0];
@@ -809,7 +865,7 @@ const groupBtn = (tr, g) => find(tr, (n) => n.t === 'button' && n.p['data-group'
   assert.equal(cards.length, keys.length, 'one canvas card per item');
   for (const c of cards) { assert.equal(c.p.tabIndex, 0, 'a card is focusable'); assert.equal(c.p.role, 'group'); assert.ok(c.p['aria-label'], 'a card has a name'); }
   assert.ok(find(r.cvTree, (n) => n.p?.['data-cv-key'] === 'senden|s1')[0].p['data-mine'] === '', 'a For you card waits for you (Yalnız bana bekleyenler)');
-  assert.ok(find(r.cvTree, (n) => n.p?.['data-cv-key'] === 'suruyor|c-run')[0].p['data-run'] === '', 'a running task gets its moving line');
+  assert.ok(find(r.cvTree, (n) => n.p?.['data-cv-key'] === 'suruyor|c-run')[0].p['data-run'] === '', 'a running task gets its dashed line');
   const view = find(r.cvTree, (n) => n.p?.className === 'cp-cv-view')[0];
   assert.equal(view.p.tabIndex, 0, 'the canvas is focusable'); assert.equal(view.p['aria-label'], 'canvas.help:{"name":"Damon"}');
   for (const [sel, label] of [['data-cv-only', 'canvas.onlyMine'], ['data-cv-home', 'canvas.home:{"name":"Damon"}']]) assert.equal(text(find(r.cvTree, (n) => n.t === 'button' && n.p[sel] !== undefined)[0]), label, label);
@@ -846,9 +902,13 @@ const groupBtn = (tr, g) => find(tr, (n) => n.t === 'button' && n.p['data-group'
     const dialog = find(r.tr, (n) => n.portal?.t?.name === 'DecisionDialog')[0];
     assert.equal(dialog?.host, globalThis.document.body, 'the decision dialog opens over the canvas'); assert.ok(r.cv, 'the canvas stays open');
     assert.deepEqual(dialog.portal.p.notes.map((i) => i.id), ['n1'], 'the same notes');
-    // × of an item: the store's remove (one action at a time), as in the panel.
+    // Kaldır of an item (the card's "…" menu, here in the canvas side panel): the store's remove (one action at a time), as in the panel.
     const p0 = posts.length;
-    find(r.cvTree, (n) => n.t === 'button' && n.p['aria-label'] === 'todos.remove:{"item":"Senden: SAP alanını aç"}')[0].p.onClick(); await tick();
+    find(r.cvTree, (n) => n.p?.['data-cv-key'] === 'senden|s1')[0].p.onClick({ type: 'click', target: { closest: () => null } }); r = draw();
+    const sideMenu = find(r.cvTree, (n) => n.t === 'Menu' && n.p.anchor?.p?.['data-more'] === 's1-side')[0];
+    assert.ok(sideMenu, 'the card\'s "…" menu in the side panel'); assert.equal(sideMenu.p.anchor.p['aria-label'], 'cards.more:{"item":"SAP alanını aç"}', '"…": its name names the card');
+    assert.deepEqual(sideMenu.p.items.at(-1), { id: 'remove', label: 'todos.removeShort', danger: true }, 'Kaldır: the last item, marked as danger');
+    sideMenu.p.onSelect('remove'); await tick();
     assert.deepEqual(posts.slice(p0), [{ sessionId: 's-assistant', id: 's1', action: 'remove' }], 'the item is removed through the store');
     dialog.portal.p.onClose(); r = draw(); assert.equal(find(r.tr, (n) => n.portal?.t?.name === 'DecisionDialog').length, 0, 'closed');
     await new Promise((res) => setTimeout(res, 5)); assert.equal(focused.at(-1), 'cp-td-s-assistant-decide', 'the focus goes back to the Kararlar button');
@@ -871,11 +931,12 @@ const groupBtn = (tr, g) => find(tr, (n) => n.t === 'button' && n.p['data-group'
   ask.p.onClick(); await new Promise((res) => setTimeout(res, 5));
   assert.match(composer.draft, /Gece denetimi hata verdi/, 'the text is in the composer'); assert.equal(composer.submits, 0, 'nothing sent');
   r = draw(); assert.equal(r.cv, undefined, 'the chat shows again for the composer');
-  // Open again; Esc closes; the focus goes back to the canvas button.
+  // Open again; Esc closes; the focus goes back to the header's "…" menu button (the canvas row is in that closed menu).
   find(r.tr, (n) => n.p?.['data-composer-plus-canvas-open'] !== undefined)[0].p.onClick(); r = draw(); effectsNow();
   let prevented = false; keyListener({ key: 'Escape', preventDefault: () => { prevented = true; } });
   assert.equal(prevented, true, 'Esc is taken'); r = draw(); assert.equal(r.cv, undefined, 'Esc closes the canvas');
-  await new Promise((res) => setTimeout(res, 5)); assert.equal(focused.at(-1), 'cp-td-s-assistant-canvas', 'the focus goes back to the canvas button');
+  assert.equal(find(r.tr, (n) => n.t === 'Menu' && n.p.anchor?.p?.id === 'cp-td-s-assistant-menu').length, 1, 'the "…" menu button is in the header');
+  await new Promise((res) => setTimeout(res, 5)); assert.equal(focused.at(-1), 'cp-td-s-assistant-menu', 'the focus goes back to the "…" menu button');
   // Esc in an open menu or with a modifier: not ours.
   find(r.tr, (n) => n.p?.['data-composer-plus-canvas-open'] !== undefined)[0].p.onClick(); r = draw(); effectsNow();
   keyListener({ key: 'Escape', shiftKey: true, preventDefault: () => {} }); assert.ok(draw().cv, 'Shift+Esc does not close it');
@@ -931,10 +992,11 @@ const groupBtn = (tr, g) => find(tr, (n) => n.t === 'button' && n.p['data-group'
   items = saved; tasks = savedTasks; await panelProps.store.load('s-assistant'); rt.clear(); tree = panel();
 }
 
-// Tasks: a running task is a Sürüyor card (İzle opens its chat), a waiting one too (Furkan, 2026-12-15: Damon relays its
-// approval or question, so it is no Senden card; its line says "Sizi bekliyor"), a failed one a Sorun card (× hides it),
-// an ended one a Bugün bitti card in a folded group ("▸ Bugün bitti 2 · 1 yeni"); Gördüm hides it in this browser (a new
-// end of the same task shows it again). Folding the group marks its cards seen (no "new").
+// Tasks: a running task is a Sürüyor card (a click opens its chat), a waiting one too (Furkan, 2026-12-15: Damon relays its
+// approval or question, so it is no Senden card; its line says "Sizi bekliyor"), a failed one a Sorun card (Gizle in its
+// "…" menu hides it), an ended one a Bugün bitti card in its own tab (its count and a dot for the new ones); Gördüm (the
+// card's main step) hides it in this browser (a new end of the same task shows it again). Leaving the tab marks its cards
+// seen (no "new").
 {
   const saved = tasks;
   tasks = [{ id: 'c-run', title: 'Research Rome', state: 'running', started: NOW - 125000 }, { id: 'c-ask', title: 'Deploy', state: 'waiting', started: NOW - 5000 },
@@ -942,58 +1004,82 @@ const groupBtn = (tr, g) => find(tr, (n) => n.t === 'button' && n.p['data-group'
     { id: 'c-fail', title: 'Crash', state: 'failed', started: NOW - 900000, ended: NOW - 200000 }];
   mem.delete('dsh-composer-plus.status-done-seen');
   await panelProps.store.load('s-assistant'); rt.clear();
-  let tr = panel(); let h = groupBtn(tr, 'bitti');
-  assert.ok(h, 'a Bugün bitti header'); assert.equal(h.p['aria-expanded'], false, 'folded by default'); assert.match(text(h), /cards\.bitti\s+2\s+cards\.fresh:\{"count":2\}$/, 'its count and the new ones');
+  let tr = showTab('sorun'); let h = tabBtn(tr, 'bitti');
+  assert.ok(h, 'a Bugün bitti tab'); assert.equal(h.p['aria-selected'], false, 'not open'); assert.equal(h.p.tabIndex, -1);
+  assert.equal(tabCount(h), '2', 'its count'); assert.equal(h.p['data-unread'], '', 'new ones: marked');
+  assert.equal(find(h, (n) => n.p?.className === 'cp-st-dot' && n.p['aria-hidden'] === true).length, 1, 'a dot for the new ones');
+  assert.equal(text(find(h, (n) => n.p?.className === 'cp-st-sr')[0]), 'cards.fresh:{"count":2}', 'a screen reader hears the new ones');
+  assert.deepEqual(cardsOf(tr, 'bitti'), [], 'the ended tasks show only in their tab');
   assert.deepEqual(cardsOf(tr, 'sorun').map((n) => n.p['data-key']), ['c-fail'], 'a failed task: Sorun');
-  assert.deepEqual(cardsOf(tr, 'senden').map((n) => n.p['data-key']), [], 'a waiting task: no Senden card');
+  tr = showTab('senden');
+  assert.deepEqual(cardsOf(tr, 'senden').map((n) => n.p['data-key']), [], 'a waiting task: no Senden card'); assert.equal(tabCount(tabBtn(tr, 'senden')), '0', 'not in the Senden count');
+  showTab('suruyor'); pickFilter('running'); tr = panel();
   const ask = cardsOf(tr, 'suruyor').find((n) => n.p['data-key'] === 'c-ask');
   assert.ok(ask, 'a waiting task: a Sürüyor card in the Çalışıyor list');
   assert.match(text(ask), /status\.task\.waiting/, 'its line: the wait mark');
   assert.equal(ask.p['data-running'], 'false', 'it does not run: no moving mark');
   assert.equal(text(find(ask, (n) => n.p?.className === 'cp-cs-sym')[0]), '○', 'the neutral mark');
-  assert.match(text(groupBtn(tr, 'suruyor')), /cards\.suruyor\s+2\b/, 'the Sürüyor header counts it');
-  const bar = text(find(tr, (n) => n.p?.['data-composer-plus-counts'] === '')[0]);
-  assert.match(bar, /cards\.count\.suruyor:\{"count":2\}/, 'the count bar: in Sürüyor'); assert.doesNotMatch(bar, /cards\.count\.senden/, 'not in "N senden"');
+  assert.equal(tabCount(tabBtn(tr, 'suruyor')), '3', 'the Sürüyor tab counts it (2 run or wait, Damon\'s 1 queued item)');
+  assert.equal(text(find(tr, (n) => n.p?.className === 'cp-st-runline')[0]), 'cards.running:{"count":2} · cards.queued:{"count":1}', 'with the running ones, not in Damon\'s queue');
   const run = cardsOf(tr, 'suruyor').find((n) => n.p['data-key'] === 'c-run');
   assert.equal(find(run, (n) => /cards\.watch/.test(text(n)) || /cards\.watch/.test(n.p?.['aria-label'] ?? '')).length, 0, 'no İzle button');
   assert.equal(run.p['data-opens'], 'true');
   const o0 = opened.length; run.p.onClick({ target: { closest: () => null } }); assert.deepEqual(opened.slice(o0), ['c-run'], 'a click on the card opens the task\'s chat');
   run.p.onClick({ target: { closest: () => ({}) } }); assert.deepEqual(opened.slice(o0), ['c-run'], 'a click on a button in the card does not open it again');
-  const doneList = () => find(panel(), (n) => n.t === 'ul' && n.p.id === groupBtn(panel(), 'bitti').p['aria-controls'])[0];
-  assert.equal(doneList().p.hidden, true, 'the ended tasks are folded');
-  assert.deepEqual(find(doneList(), (n) => n.t === 'li' && n.p.className === 'cp-cs-card').map((n) => n.p['data-key']), ['c-done', 'c-stop'], 'newest end first');
-  assert.match(text(find(doneList(), (n) => n.p?.['data-key'] === 'c-done')[0]), /cards\.new/, 'a new end has the "new" mark');
-  h.p.onClick(); assert.equal(doneList().p.hidden, false, 'a click opens the group');
-  h = groupBtn(panel(), 'bitti'); h.p.onClick(); assert.ok(Number(mem.get('dsh-composer-plus.status-done-seen')) >= NOW, 'folding it again marks them seen');
-  h = groupBtn(panel(), 'bitti'); assert.doesNotMatch(text(h), /cards\.fresh/, 'no new ones now'); h.p.onClick();
-  const seen = find(find(doneList(), (n) => n.p?.['data-key'] === 'c-done')[0], (n) => n.t === 'button' && n.p['data-act'] === 'close')[0];
-  assert.equal(seen.p['aria-label'], 'cards.seen: Flights', '×: Gördüm');
+  assert.deepEqual(cardsOf(tr, 'bitti'), [], 'the ended tasks are not in the Sürüyor tab');
+  const doneKeys = (t2) => cardsOf(t2, 'bitti').map((n) => n.p['data-key']);
+  const doneCard = (t2, key) => cardsOf(t2, 'bitti').find((n) => n.p['data-key'] === key);
+  tr = showTab('bitti');
+  assert.equal(mem.get('dsh-composer-plus.status-done-seen'), undefined, 'opening the tab marks nothing seen');
+  assert.deepEqual(doneKeys(tr), ['c-done', 'c-stop'], 'a click on the tab shows them, newest end first');
+  assert.match(text(doneCard(tr, 'c-done')), /cards\.new/, 'a new end has the "new" mark');
+  showTab('suruyor'); assert.ok(Number(mem.get('dsh-composer-plus.status-done-seen')) >= NOW, 'leaving the tab marks them seen');
+  h = tabBtn(panel(), 'bitti'); assert.equal(h.p['data-unread'], undefined, 'no new ones now'); assert.doesNotMatch(text(h), /cards\.fresh/);
+  assert.equal(find(h, (n) => n.p?.className === 'cp-st-dot').length, 0, 'no dot');
+  tr = showTab('bitti'); assert.doesNotMatch(text(doneCard(tr, 'c-done')), /cards\.new/, 'no "new" mark now');
+  const seen = find(doneCard(tr, 'c-done'), (n) => n.t === 'button' && n.p['data-act'] === 'main')[0];
+  assert.ok(seen, 'the main step of a Bitti card');
+  assert.equal(seen.p['aria-label'], 'cards.seen: Flights', 'Gördüm'); assert.equal(text(seen), 'cards.seen', 'its text');
+  assert.equal(find(doneCard(tr, 'c-done'), (n) => n.p?.['data-act'] === 'close').length, 0, 'no × any more');
   const p0 = posts.length; seen.p.onClick(); assert.equal(focused.at(-1), 'cp-td-s-assistant', 'the focus goes to the stack title');
-  assert.deepEqual(find(doneList(), (n) => n.t === 'li' && n.p.className === 'cp-cs-card').map((n) => n.p['data-key']), ['c-stop'], 'Gördüm: the card is gone');
+  assert.deepEqual(doneKeys(panel()), ['c-stop'], 'Gördüm: the card is gone');
   // Furkan, 2026-11-24: the × goes to the Host's list too (every browser and Tether), and this browser keeps it.
   assert.deepEqual(posts.slice(p0), [{ sessionId: 's-assistant', action: 'dismiss', task: `c-done|${NOW - 60000}` }], 'the Host gets the key');
   assert.equal(mem.get('dsh-composer-plus.status-tasks-dismissed'), JSON.stringify([`c-done|${NOW - 60000}`]), 'kept in this browser');
-  rt.clear(); assert.equal(cardsOf(panel(), 'bitti').length, 1, 'still hidden after the panel opens again');
+  rt.clear(); tr = panel(); assert.equal(tabPanel(tr).p['data-tab'], 'bitti', 'the tab pick stays for the chat');
+  assert.deepEqual(doneKeys(tr), ['c-stop'], 'still hidden after the panel opens again'); assert.equal(tabCount(tabBtn(tr, 'bitti')), '1');
   // The same task ends again (a new end time): it shows again, and the old key goes.
   tasks = tasks.map((t) => (t.id === 'c-done' ? { ...t, ended: NOW - 1000 } : t)); await panelProps.store.load('s-assistant');
-  tr = panel(); assert.match(text(groupBtn(tr, 'bitti')), /cards\.bitti\s+2/, 'a new end shows the card again');
-  // × on a failed task's Sorun card (in its Ayrıntı) hides it the same way.
-  const x = find(cardsOf(tr, 'sorun')[0], (n) => n.t === 'button' && n.p['aria-label'] === 'status.dismiss:{"task":"Crash"}')[0];
+  tr = panel(); assert.equal(tabCount(tabBtn(tr, 'bitti')), '2', 'a new end shows the card again'); assert.deepEqual(doneKeys(tr), ['c-done', 'c-stop']);
+  // Gizle in the "…" menu of a failed task's Sorun card hides it the same way.
+  tr = showTab('sorun');
+  const x = find(cardsOf(tr, 'sorun')[0], (n) => n.t === 'Menu')[0];
+  assert.ok(x, 'the Sorun card has a "…" menu'); assert.equal(x.p.anchor.p['aria-label'], 'cards.more:{"item":"Crash"}', '"…": its name names the card');
+  assert.deepEqual(x.p.items, [{ id: 'hide', label: 'cards.hide' }], 'Gizle (a task: nothing to remove)');
   // The Host call fails (an older Host, a failed write): this browser's list still hides the card.
   dismissFail = true; const p1 = posts.length;
-  assert.ok(x, 'an × with an aria-label'); x.p.onClick(); assert.equal(cardsOf(panel(), 'sorun').length, 0, 'the failed card is hidden');
+  x.p.onSelect('hide'); tr = panel(); assert.equal(cardsOf(tr, 'sorun').length, 0, 'the failed card is hidden');
+  assert.deepEqual(tabsOf(tr).map((n) => n.p['data-tab']), ['senden', 'suruyor', 'bitti', 'notes'], 'no Sorun tab without its card');
+  assert.equal(tabPanel(tr).p['data-tab'], 'suruyor', 'the picked tab went: the first tab with cards (not Notlar)');
   assert.deepEqual(posts.slice(p1), [{ sessionId: 's-assistant', action: 'dismiss', task: `c-fail|${NOW - 200000}` }]);
-  await tick(); rt.clear(); assert.equal(cardsOf(panel(), 'sorun').length, 0, 'the Host refused it: localStorage keeps it hidden');
+  await tick(); rt.clear(); tr = panel(); assert.equal(cardsOf(tr, 'sorun').length, 0, 'the Host refused it: localStorage keeps it hidden');
+  assert.equal(tabBtn(tr, 'sorun'), undefined, 'and no Sorun tab');
   assert.ok(JSON.parse(mem.get('dsh-composer-plus.status-tasks-dismissed')).includes(`c-fail|${NOW - 200000}`));
   dismissFail = false;
+  // The picked Sorun tab went: a new Sorun card does not take the panel back to Sorun (review 1, 2026-12-16).
+  tasks = [...tasks, { id: 'c-fail2', title: 'Crash 2', state: 'failed', started: NOW - 800000, ended: NOW - 100000 }]; await panelProps.store.load('s-assistant');
+  tr = panel(); assert.ok(tabBtn(tr, 'sorun'), 'the Sorun tab is back with the new card');
+  assert.equal(tabPanel(tr).p['data-tab'], 'suruyor', 'the open tab does not jump to Sorun');
+  tasks = tasks.filter((t) => t.id !== 'c-fail2'); await panelProps.store.load('s-assistant'); tr = panel();
   // Two windows: the other one hid Hotels after this panel read the list; this Gördüm keeps that key (it reads the list again).
-  mem.set('dsh-composer-plus.status-tasks-dismissed', '[]'); rt.clear(); tr = panel();
+  mem.set('dsh-composer-plus.status-tasks-dismissed', '[]'); rt.clear(); tr = showTab('bitti');
   mem.set('dsh-composer-plus.status-tasks-dismissed', JSON.stringify([`c-stop|${NOW - 300000}`]));
-  find(find(tr, (n) => n.p?.['data-key'] === 'c-done')[0], (n) => n.t === 'button' && n.p['data-act'] === 'close')[0].p.onClick();
+  find(doneCard(tr, 'c-done'), (n) => n.t === 'button' && n.p['data-act'] === 'main')[0].p.onClick();
   assert.deepEqual(JSON.parse(mem.get('dsh-composer-plus.status-tasks-dismissed')).sort(), [`c-done|${NOW - 1000}`, `c-stop|${NOW - 300000}`], 'both windows\' cards stay hidden');
   // A Bitti card ends with the day: an end that is not today shows no card.
   tasks = [{ id: 'c-old', title: 'Yesterday', state: 'done', started: NOW - 30 * 3600000, ended: NOW - 27 * 3600000 }]; await panelProps.store.load('s-assistant');
-  assert.equal(groupBtn(panel(), 'bitti'), undefined, 'yesterday\'s end: no Bugün bitti card');
+  tr = showTab('bitti'); assert.equal(tabCount(tabBtn(tr, 'bitti')), '0', 'yesterday\'s end: not counted');
+  assert.deepEqual(cardsOf(tr, 'bitti'), [], 'yesterday\'s end: no Bugün bitti card'); assert.equal(find(tabPanel(tr), (n) => n.p?.className === 'cp-td-empty').length, 1, 'the empty line');
   mem.delete('dsh-composer-plus.status-tasks-dismissed'); mem.delete('dsh-composer-plus.status-done-seen'); tasks = saved; await panelProps.store.load('s-assistant'); rt.clear(); tree = panel();
 }
 
@@ -1001,7 +1087,7 @@ const groupBtn = (tr, g) => find(tr, (n) => n.t === 'button' && n.p['data-group'
 // görünüyor"; then "tümü seçeneğine gerek yok"): two chips, Çalışıyor N (the default) and Damon'ın sırası N, buttons with
 // aria-pressed; this browser keeps the choice. A card runs when the Host says that its task runs now (also an item with
 // the task's words: one card), never by its text; an item of Damon without a running task is Damon's to-do. The header:
-// "Sürüyor 3 · sırada 6". A waiting item stays in Senden; the count bar does not change.
+// "Sürüyor 3 · sırada 6" (since the tabs: the Sürüyor tab counts both, its line says each). A waiting item stays in Senden.
 {
   const savedItems = items; const savedTasks = tasks; const KEY = 'dsh-composer-plus.status-running-filter';
   mem.delete(KEY);
@@ -1022,10 +1108,12 @@ const groupBtn = (tr, g) => find(tr, (n) => n.t === 'button' && n.p['data-group'
   const chip = (tr, f) => find(tr, (n) => n.t === 'button' && n.p['data-filter'] === f)[0];
   const shown = (tr) => cardsOf(tr, 'suruyor').map((n) => n.p['data-key']);
   const symOf = (n) => text(find(n, (m) => m.p?.className === 'cp-cs-sym')[0]);
-  const openRun = () => { let tr = panel(); if (groupBtn(tr, 'suruyor').p['aria-expanded'] !== true) { groupBtn(tr, 'suruyor').p.onClick(); tr = panel(); } return tr; };
-  let tr = panel();
-  assert.match(text(groupBtn(tr, 'suruyor')), /cards\.suruyor\s+3\s+· cards\.queued:\{"count":6\}\s*$/, 'the header: the running count · the to-do count');
-  tr = openRun();
+  const openRun = () => showTab('suruyor');
+  const runLine = (t2) => { const n = find(t2, (m) => m.p?.className === 'cp-st-runline'); assert.equal(n.length, 1, 'one run line'); return text(n[0]); };
+  let tr = openRun();
+  assert.equal(runLine(tr), 'cards.running:{"count":3} · cards.queued:{"count":6}', 'the line: the running count · the to-do count');
+  assert.equal(tabCount(tabBtn(tr, 'suruyor')), '9', 'the Sürüyor tab counts both');
+  assert.equal(text(find(tabBtn(tr, 'suruyor'), (n) => n.t === 'span')[0]), 'cards.suruyor');
   assert.equal(chip(tr, 'running').p.type, 'button'); assert.equal(chip(tr, 'todo').p.type, 'button');
   assert.equal(chip(tr, 'running').p['aria-pressed'], true, 'Çalışıyor is the default'); assert.equal(chip(tr, 'todo').p['aria-pressed'], false);
   assert.equal(chip(tr, 'all'), undefined, 'no Tümü chip');
@@ -1034,39 +1122,47 @@ const groupBtn = (tr, g) => find(tr, (n) => n.t === 'button' && n.p['data-group'
   assert.deepEqual(shown(tr), ['c-r3', 'c-r2', 'a0000007'], 'only what runs now, newest start first; the item with a running task\'s words is that one card');
   for (const n of cardsOf(tr, 'suruyor')) {
     assert.equal(n.p['data-running'], 'true'); assert.equal(symOf(n), '●', 'the running mark');
-    assert.match(text(find(n, (m) => m.p?.className === 'cp-st-sub')[0]), /\d/, 'the time it runs');
+    const when = find(n, (m) => m.p?.className === 'cp-cs-when')[0]; assert.ok(when, 'the time line');
+    assert.match(text(when), /\d/, 'the time it runs');
   }
-  assert.deepEqual(cardsOf(tr, 'senden').map((n) => n.p['data-key']), ['a0000009'], 'a waiting item of Damon stays in Senden');
-  assert.deepEqual(cardsOf(tr, 'bitti').map((n) => n.p['data-key']), ['a0000008'], 'an item with a done task\'s words: Bugün bitti');
-  assert.match(text(find(tr, (n) => n.p?.['data-composer-plus-counts'] === '')[0]), /cards\.count\.suruyor:\{"count":3\} · cards\.queued:\{"count":6\}/, 'the count bar: 3 running · 6 queued');
+  assert.deepEqual([tabCount(tabBtn(tr, 'senden')), tabCount(tabBtn(tr, 'bitti'))], ['1', '1'], 'the Senden and Bitti tabs count them');
+  assert.deepEqual(cardsOf(showTab('senden'), 'senden').map((n) => n.p['data-key']), ['a0000009'], 'a waiting item of Damon stays in Senden');
+  assert.deepEqual(cardsOf(showTab('bitti'), 'bitti').map((n) => n.p['data-key']), ['a0000008'], 'an item with a done task\'s words: Bugün bitti');
+  tr = openRun();
   assert.equal(find(tr, (n) => n.p?.['data-composer-plus-run-empty'] === '').length, 0, 'no empty line while cards show');
   chip(tr, 'todo').p.onClick(); tr = panel();
   assert.equal(mem.get(KEY), 'todo', 'kept in this browser');
   assert.equal(chip(tr, 'todo').p['aria-pressed'], true); assert.equal(chip(tr, 'running').p['aria-pressed'], false);
-  assert.equal(groupBtn(tr, 'suruyor').p['aria-expanded'], true, 'a chip keeps its group open (6 cards do not fit)');
+  assert.equal(tabPanel(tr).p['data-tab'], 'suruyor', 'a chip keeps its tab open (6 cards do not fit)'); assert.equal(tabBtn(tr, 'suruyor').p['aria-selected'], true);
   assert.deepEqual(shown(tr), ['a0000006', 'a0000005', 'a0000004', 'a0000003', 'a0000002', 'a0000001'], 'only Damon\'s to-dos, newest first; "çalışıyor" in a text is no running state');
   for (const n of cardsOf(tr, 'suruyor')) { assert.equal(n.p['data-running'], 'false'); assert.equal(symOf(n), '○', 'a neutral mark'); assert.match(text(n), /cards\.withAgent/); }
-  assert.match(text(groupBtn(tr, 'suruyor')), /cards\.suruyor\s+3\s+· cards\.queued:\{"count":6\}\s*$/, 'the header stays');
+  assert.equal(runLine(tr), 'cards.running:{"count":3} · cards.queued:{"count":6}', 'the line stays'); assert.equal(tabCount(tabBtn(tr, 'suruyor')), '9', 'the count stays');
   rt.clear(); tr = openRun(); assert.equal(chip(tr, 'todo').p['aria-pressed'], true, 'a reload keeps the choice');
   chip(tr, 'running').p.onClick(); assert.equal(mem.get(KEY), 'running');
   mem.set(KEY, 'all'); rt.clear(); tr = openRun(); assert.equal(chip(tr, 'running').p['aria-pressed'], true, 'an unknown stored value: the default');
-  // Nothing runs (0 running; the item with a task's words is a to-do now: 7 queued): the header and the count bar say so,
-  // the chip shows a line instead of an empty list.
+  // Nothing runs (0 running; the item with a task's words is a to-do now: 7 queued): the line and the tab say so, the chip
+  // shows a line instead of an empty list.
   const runningTasks = tasks; tasks = tasks.filter((x) => x.state !== 'running'); await panelProps.store.load('s-assistant'); rt.clear(); tr = openRun();
-  assert.match(text(groupBtn(tr, 'suruyor')), /cards\.suruyor\s+0\s+· cards\.queued:\{"count":7\}\s*$/);
-  assert.doesNotMatch(text(find(tr, (n) => n.p?.['data-composer-plus-counts'] === '')[0]), /cards\.count\.suruyor/, 'no "0 running" in the count bar');
+  assert.equal(runLine(tr), 'cards.running:{"count":0} · cards.queued:{"count":7}', 'the line: 0 running · 7 queued');
+  assert.equal(tabCount(tabBtn(tr, 'suruyor')), '7', 'the tab counts only the queue');
   assert.deepEqual(shown(tr), []); assert.equal(text(find(tr, (n) => n.p?.['data-composer-plus-run-empty'] === '')[0]), 'cards.filterEmpty', 'Çalışıyor 0: a line, not an empty list');
   chip(tr, 'todo').p.onClick(); tr = panel(); assert.equal(shown(tr).length, 7); assert.equal(find(tr, (n) => n.p?.['data-composer-plus-run-empty'] === '').length, 0);
   // Only running work (3 running, 0 queued): Damon'ın sırası 0 says so too.
   tasks = runningTasks; items = items.filter((i) => i.waiting || i.id === 'a0000007' || i.id === 'a0000008'); await panelProps.store.load('s-assistant'); tr = panel();
   assert.match(text(chip(tr, 'todo')), /\s0$/); assert.deepEqual(shown(tr), []); assert.equal(text(find(tr, (n) => n.p?.['data-composer-plus-run-empty'] === '')[0]), 'cards.filterEmpty');
-  assert.doesNotMatch(text(find(tr, (n) => n.p?.['data-composer-plus-counts'] === '')[0]), /cards\.queued/, 'no "0 queued" in the count bar');
+  assert.equal(runLine(tr), 'cards.running:{"count":3} · cards.queued:{"count":0}', 'the line: 3 running · 0 queued');
+  assert.equal(tabCount(tabBtn(tr, 'suruyor')), '3', 'the tab counts only what runs');
   chip(tr, 'running').p.onClick(); tr = panel();
   // The running mark pulses, it is still with reduced motion; a pressed chip has its own look; the focus ring is the panel's.
   const css = find(tr, (n) => n.t === 'style')[0].c[0];
   assert.match(css, /\.cp-cs-card\[data-running="true"\] \.cp-cs-sym\{[^}]*animation:cp-cs-run/);
   assert.match(css, /@media \(prefers-reduced-motion:reduce\)\{[^}]*\.cp-cs-card\[data-running="true"\] \.cp-cs-sym,[^}]*\{animation:none\}/);
   assert.match(css, /\.cp-cs-chip\[aria-pressed="true"\]\{[^}]*background:/); assert.match(css, /\[data-composer-plus-todos\] button:focus-visible\{outline:/);
+  // The canvas line of a running task is blue, dashed and still (Furkan, 2026-12-17): no animation, no flow keyframes
+  // (an open canvas made about 60 style passes per second; test/browser-idle-cpu.mjs).
+  const cvRun = css.match(/\.cp-cv-lines path\.run\{([^}]*)\}/)?.[1] ?? '';
+  assert.match(cvRun, /stroke-dasharray:12 10/, 'the running-task line is dashed'); assert.match(cvRun, /stroke:var\(--dsw-alias-state-business-primary/, 'and blue');
+  assert.doesNotMatch(cvRun, /animation/, 'the running-task line has no animation'); assert.doesNotMatch(css, /cp-cv-flow/, 'no flow keyframes');
   mem.delete(KEY); items = savedItems; tasks = savedTasks; await panelProps.store.load('s-assistant'); rt.clear(); tree = panel();
 }
 
@@ -1079,20 +1175,24 @@ const groupBtn = (tr, g) => find(tr, (n) => n.t === 'button' && n.p['data-group'
     { id: 'c-calm', title: 'Hotels', state: 'running', started: NOW - 5000 }];
   outage = { at: NOW - 1000, chats: [{ id: 'c-run', title: 'Research Rome' }, { id: 'c-done', title: 'Flights' }, { id: 's-auto', title: 'Nightly error review' }, { id: 's-assistant', title: 'Damon' }] };
   await panelProps.store.load('s-assistant'); rt.clear();
-  const tr = panel();
-  const marked = (v) => find(tr, (n) => n.p?.['data-composer-plus-outage'] === v);
-  const cardOf = (key) => find(tr, (n) => n.t === 'li' && n.p['data-key'] === key)[0];
-  assert.equal(marked('').length, 0, 'no link list above the cards');
-  assert.equal(marked('row').length, 2, 'a line in each continued task\'s card');
-  for (const key of ['c-run', 'c-done']) assert.match(text(cardOf(key)), /status\.outageRow:\{"time":"\d{2}[.:]\d{2}"\}/, `${key}: the outage line with its time`);
-  assert.doesNotMatch(text(cardOf('c-calm')), /status\.outage/, 'a task that the outage did not continue has no line');
-  const note = marked('note'); assert.equal(note.length, 1, 'one line for the other chats');
-  assert.match(text(note[0]), /^status\.outageMore:\{"time":"\d{2}[.:]\d{2}","count":2\}$/, 'only a count');
-  assert.doesNotMatch(text(tr), /Nightly error review/, 'no names');
+  // Each tab shows its own cards: the running tasks in Sürüyor, the ended one in Bitti; the count line shows in each tab.
+  const run = showTab('suruyor'); const done = showTab('bitti');
+  const marked = (t2, v) => find(t2, (n) => n.p?.['data-composer-plus-outage'] === v);
+  const cardOf = (t2, key) => find(t2, (n) => n.t === 'li' && n.p['data-key'] === key)[0];
+  for (const t2 of [run, done]) assert.equal(marked(t2, '').length, 0, 'no link list above the cards');
+  assert.equal(marked(run, 'row').length + marked(done, 'row').length, 2, 'a line in each continued task\'s card');
+  for (const [t2, key] of [[run, 'c-run'], [done, 'c-done']]) { const c = cardOf(t2, key); assert.ok(c, `${key}: its card`); assert.match(text(c), /status\.outageRow:\{"time":"\d{2}[.:]\d{2}"\}/, `${key}: the outage line with its time`); }
+  assert.ok(cardOf(run, 'c-calm'), 'c-calm: its card'); assert.doesNotMatch(text(cardOf(run, 'c-calm')), /status\.outage/, 'a task that the outage did not continue has no line');
+  for (const t2 of [run, done]) {
+    const note = marked(t2, 'note'); assert.equal(note.length, 1, 'one line for the other chats');
+    assert.match(text(note[0]), /^status\.outageMore:\{"time":"\d{2}[.:]\d{2}","count":2\}$/, 'only a count');
+    assert.doesNotMatch(text(t2), /Nightly error review/, 'no names');
+  }
   outage = { at: NOW - 1000, chats: [{ id: 'c-run', title: 'Research Rome' }] }; await panelProps.store.load('s-assistant');
-  assert.equal(find(panel(), (n) => n.p?.['data-composer-plus-outage'] === 'note').length, 0, 'all in the cards: no count line');
+  for (const g of ['suruyor', 'bitti']) assert.equal(marked(showTab(g), 'note').length, 0, `all in the cards: no count line (${g})`);
   tasks = saved; outage = { at: NOW - 86400000 * 2, chats: [{ id: 'c-run', title: 'Research Rome' }] }; await panelProps.store.load('s-assistant');
-  assert.equal(find(panel(), (n) => n.p?.['data-composer-plus-outage'] !== undefined).length, 0, 'an older day\'s outage shows nothing');
+  for (const g of ['suruyor', 'bitti']) { const t2 = showTab(g); assert.ok(cardsOf(t2, g).length > 0, `${g}: its cards show`); assert.equal(find(t2, (n) => n.p?.['data-composer-plus-outage'] !== undefined).length, 0, `an older day's outage shows nothing (${g})`); }
+  showTab('suruyor');
   outage = undefined; await panelProps.store.load('s-assistant'); rt.clear(); tree = panel();
 }
 
@@ -1159,7 +1259,8 @@ assert.deepEqual(composer.inserts.at(-1).span, { start: 0, end: 0, draftRev: 0 }
 assert.equal(composer.focused, 1, 'the focus goes to the composer (caret after the text)');
 assert.equal(composer.submits, 0, 'not sent');
 tree = panel(); assert.equal(arrow() !== undefined, true, 'the item stays');
-assert.deepEqual(find(tree, (n) => n.t === 'section' && n.p['data-group'] !== undefined).map((n) => n.p['data-group']), ['suruyor', 'bitti', 'notes'], 'no group change');
+assert.deepEqual(tabsOf(tree).map((n) => `${n.p['data-tab']} ${tabCount(n)}`), ['senden 0', 'suruyor 2', 'bitti 1', 'notes 1'], 'no group change: the same tabs and counts');
+assert.equal(find(tree, (n) => n.t === 'li' && n.p['data-key'] === 'bbbbbbbb')[0]?.p['data-card'], 'suruyor', 'the item stays in Sürüyor (Damon\'s queue)');
 // A draft that is there stays: the text goes on a new line after it.
 composer.draft = 'Ask about the invoice';
 arrow().p.onClick();
@@ -1184,7 +1285,7 @@ pickFilter('running'); // back to the default (Çalışıyor) for the next check
 // Projects button opens them): the data (the format: test/status-insert.test.mjs), appended after the draft, focus in
 // the composer, nothing sent, no id.
 {
-  if (projectsBtn().p['aria-expanded'] !== true) projectsBtn().p.onClick();
+  if (projectsBtn().p['data-open'] !== 'true') projectsBtn().p.onClick();
   // A project row and a Sürüyor card: → ("status.insert…" in its name); a Bugün bitti card: "Mesaj kutusuna yaz" in its "…" menu.
   const writes = () => find(panel(), (n) => n.t === 'button' && /^status\.insert(Short)?:/.test(n.p['aria-label'] ?? ''));
   const names = writes().map((b) => b.p['aria-label']); pickFilter('todo'); names.push(...writes().map((b) => b.p['aria-label']).filter((n) => !names.includes(n)));
@@ -1192,10 +1293,16 @@ pickFilter('running'); // back to the default (Çalışıyor) for the next check
     'on each project, each running task (Çalışıyor) and Damon\'s item (Damon\'ın sırası)');
   assert.ok(writes().every((b) => b.p.type === 'button'), 'a real button (keyboard)');
   const menuOf = (key) => find(panel(), (n) => n.t === 'Menu' && n.p.anchor?.p?.['data-more'] === key)[0];
+  assert.equal(menuOf('c-done'), undefined, 'the Bitti card is not in the Sürüyor tab');
+  showTab('bitti');
   const flights = menuOf('c-done');
   assert.ok(flights, 'a Bugün bitti card has a "…" menu'); assert.equal(flights.p.anchor.p['aria-label'], 'cards.more:{"item":"Flights"}', '"…": its name names the card');
-  assert.deepEqual(flights.p.items.map((i) => i.id), ['open', 'write'], 'Open chat, Write in the message box');
-  const by = (name) => (name === 'Flights' ? { p: { onClick: () => menuOf('c-done').p.onSelect('write') } }
+  assert.deepEqual(flights.p.items, [{ id: 'write', label: 'status.insertShort' }], 'Write in the message box (Sohbeti aç is its own button)');
+  const openFlights = find(panel(), (n) => n.t === 'button' && n.p['data-act'] === 'open' && n.p['aria-label'] === 'cards.open: Flights');
+  assert.equal(openFlights.length, 1, 'Open chat: a button on the card'); assert.equal(text(openFlights[0]), 'cards.open');
+  const opened0 = opened.length; openFlights[0].p.onClick(); assert.deepEqual(opened.slice(opened0), ['c-done'], 'it opens the task\'s chat');
+  showTab('suruyor');
+  const by = (name) => (name === 'Flights' ? { p: { onClick: () => { showTab('bitti'); menuOf('c-done').p.onSelect('write'); showTab('suruyor'); } } }
     : writes().find((b) => b.p['aria-label'] === `status.insert:{"item":"${name}"}` || b.p['aria-label'] === `status.insertShort: ${name}`));
   const before = posts.length; composer.draft = 'Note'; const focus0 = composer.focused;
   by('Rapor yaz').p.onClick(); pickFilter('running');
@@ -1224,20 +1331,31 @@ assert.equal(composer.draft, ''); assert.equal(notices.length, n0 + 1, 'an older
 assert.equal(posts.length, postsBefore, 'still nothing sent');
 // Remove.
 pickFilter('todo'); tree = panel();
-find(tree, (n) => n.t === 'button' && /todos\.remove:.*Rapor/.test(n.p['aria-label'] ?? ''))[0].p.onClick(); await tick(); pickFilter('running');
+// Kaldır is the last item of the card's "…" menu (its anchor names the card).
+const raporMenu = find(tree, (n) => n.t === 'Menu' && n.p.anchor?.p?.['data-more'] === 'bbbbbbbb');
+assert.equal(raporMenu.length, 1, 'Damon\'s item has a "…" menu'); assert.equal(raporMenu[0].p.anchor.p['aria-label'], 'cards.more:{"item":"Rapor yaz"}');
+assert.deepEqual(raporMenu[0].p.items.at(-1), { id: 'remove', label: 'todos.removeShort', danger: true }, 'Kaldır: the last item, marked danger');
+raporMenu[0].p.onSelect('remove'); await tick(); pickFilter('running');
 assert.deepEqual(posts.at(-1), { sessionId: 's-assistant', id: 'bbbbbbbb', action: 'remove' });
 assert.doesNotMatch(text(panel()), /Rapor yaz/);
 
-// One action per chat at a time; aria-disabled (not disabled) while it runs (a card's ×: a note has none in the panel).
+// One action per chat at a time; while it runs, the card's Kaldır (in its "…" menu) is a disabled menu item, and no
+// button is natively disabled (the focus stays).
 const store = panelProps.store;
 items = [{ id: 'aaaaaaaa', text: 'Damon item', owner: 'agent', created: 1 }]; await store.load('s-assistant');
+const removeItem = (id = 'aaaaaaaa') => { const m = find(panel(), (n) => n.t === 'Menu' && n.p.anchor?.p?.['data-more'] === id); assert.equal(m.length, 1, 'the card has a "…" menu'); return m[0].p.items.find((i) => i.id === 'remove'); };
+pickFilter('todo');
+assert.deepEqual(removeItem(), { id: 'remove', label: 'todos.removeShort', danger: true }, 'no action runs: Kaldır is enabled');
 let open; gate = new Promise((r) => { open = r; });
 const first = store.act('s-assistant', 'aaaaaaaa', 'remove');
 assert.equal(await store.act('s-assistant', 'aaaaaaaa', 'remove'), false, 'a second action waits');
 pickFilter('todo'); tree = panel();
-assert.ok(find(tree, (n) => n.t === 'button' && n.p['aria-disabled'] === true).length > 0); assert.equal(find(tree, (n) => n.t === 'button' && n.p.disabled === true).length, 0);
+assert.deepEqual(removeItem(), { id: 'remove', label: 'todos.removeShort', danger: true, disabled: true }, 'an action runs: Kaldır is disabled');
+assert.equal(find(tree, (n) => n.t === 'button' && n.p.disabled === true).length, 0);
 open(); gate = null; assert.equal(await first, true); assert.deepEqual(store.of('s-assistant').items, []); pickFilter('running');
 // A read that started before or during an action does not overwrite its answer.
+items = [{ id: 'ffffffff', text: 'Next Damon item', owner: 'agent', created: 2 }]; await store.load('s-assistant');
+pickFilter('todo'); assert.deepEqual(removeItem('ffffffff'), { id: 'remove', label: 'todos.removeShort', danger: true }, 'the action ended: Kaldır is enabled again'); pickFilter('running');
 items = [{ id: 'eeeeeeee', text: 'e', owner: 'user', created: 5 }]; await store.load('s-assistant');
 let hold; gate = new Promise((r) => { hold = r; });
 const running = store.act('s-assistant', 'eeeeeeee', 'remove');
@@ -1488,8 +1606,11 @@ assert.equal(gets.length - reads, 1, 'a burst is merged into one read');
 }
 // Collapse: the chat gives its room back.
 tree = panel(); find(tree, (n) => n.t === 'button' && n.p['aria-expanded'] === true && n.p.className === 'cp-td-head')[0].p.onClick();
-tree = panel(); assert.equal(find(tree, (n) => n.p?.className === 'cp-st-body').length, 0, 'a closed stack: only the count bar');
-assert.equal(find(tree, (n) => n.p?.['data-open'] === 'false').length, 1);
+tree = panel(); assert.equal(find(tree, (n) => n.p?.className === 'cp-st-body').length, 0, 'a closed stack: only the header, the Onay card and the tabs');
+assert.equal(find(tree, (n) => n.p?.role === 'tablist' && n.p.className === 'cp-st-tabs').length, 1, 'the tabs stay in a closed stack');
+assert.equal(find(tree, (n) => n.p?.role === 'tabpanel').length, 0, 'no tab content in a closed stack');
+assert.ok(tabsOf(tree).every((b) => b.p['aria-controls'] === undefined), 'a closed stack\'s tabs control no missing tab body');
+assert.equal(find(tree, (n) => n.p?.['data-open'] === 'false' && n.p.role === undefined && n.p.id === undefined).length, 1);
 
 // Typing: dsh draws the dock seat again at each key; the seat draws nothing and the panel is not drawn.
 const r1 = renders; for (let i = 0; i < 20; i++) seatOut('s-assistant');

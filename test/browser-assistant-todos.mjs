@@ -16,12 +16,13 @@
 //    its row in the Projects section (chats, git branch and commits of the made-up repository). "Research Rome" → a
 //    background subagent: a Running card shows it, then it is a Done today card with its result, without Refresh.
 //    Refresh updates the list time. Typing 30 keys does not draw the stack.
-// 8. Groups: 2 notes of the user (the Decisions button: "2 note(s)") and 3 Running cards of the assistant, no owner
-//    groups; Enter on a group header folds it. After a reload "Done today" starts folded again.
+// 8. Tabs (2026-12-15: they replaced the group headers and the count bar): 2 notes of the user (the Notes tab and the
+//    Decisions button: "2 note(s)") and 3 Running cards of the assistant, no owner groups; the arrows, Home and End move
+//    between the tabs; Enter on the panel title folds it (the tabs stay). After a reload Running shows again, Done not.
 //    The turn after "Research Rome" (a subagent and no to-do change) has the to-do nudge in its runtime context.
 // 9. Issue #6: todo_list_add with waiting is a "For you" card with "Waiting for you", the reason and Reply, and the
-//    count bar counts it. The ended subagent task is a "Done today" card (folded group); Seen hides it, and it stays
-//    hidden after a reload.
+//    For you tab counts it. The ended subagent task is a card of the Done tab (not shown at first); Seen hides it, and
+//    it stays hidden after a reload.
 // PLAYWRIGHT=/path/to/playwright node test/browser-assistant-todos.mjs /path/to/dsh/lib/bin.js [...]
 // The Settings screenshot comes from test/browser-card-stack.mjs (SHOT=1).
 import assert from 'node:assert/strict';
@@ -34,6 +35,7 @@ import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { SUBAGENT_LINES } from '../index.js';
 const require = createRequire(import.meta.url);
 if (!process.env.PLAYWRIGHT || process.argv.length < 3) throw Error('Set PLAYWRIGHT and pass one or more dsh CLI entry paths');
 const { chromium } = require(process.env.PLAYWRIGHT);
@@ -59,8 +61,10 @@ const fake = createServer((req, res) => {
     const all = msgs.map((m) => textOf(m.content)).join('\n');
     if (/session title/i.test(textOf(msgs.at(-1)?.content))) return say('Demo chat');
     if (/You predict the next message|You complete the message that the user is typing|label a coding task/.test(all)) return say('');
-    // Composer Plus's guard notes (installAssistantProgressGuard: "Task discipline: …", "Composer Plus: …") are not yours.
-    const own = msgs.filter((m) => m.role === 'user').map((m) => textOf(m.content)).filter((t) => !/^<|^Current runtime context|^Time sampled|^Task discipline:|^Composer Plus: /.test(t.trim()));
+    // Composer Plus's guard notes (installAssistantProgressGuard: "Task discipline: …", "Composer Plus: …") and its hidden
+    // notes ("[Composer Plus → Assistant] These to-do items wait for the user …", since 5936b9bc) are not yours.
+    const notYours = /^<|^Current runtime context|^Time sampled|^Task discipline:|^Composer Plus: |^\[Composer Plus → /;
+    const own = msgs.filter((m) => m.role === 'user').map((m) => textOf(m.content)).filter((t) => !notYours.test(t.trim()));
     const newest = own.at(-1) ?? '';
     const system = msgs.filter((m) => m.role === 'system').map((m) => textOf(m.content)).join('\n');
     // dsh's runtime context: "Current runtime context…" before 0.2.2-rc.2, a <system-reminder> block ("The following information describes your current session…") in 0.2.2-rc.2.
@@ -68,7 +72,7 @@ const fake = createServer((req, res) => {
     const tools = (parsed.tools ?? []).map((t) => t.function?.name);
     // A tool result after the newest own message: the same turn (dsh adds a new runtime-context message after the result
     // when the list changed, so the last message is not always the tool result).
-    const isOwn = (m) => m.role === 'user' && !/^<|^Current runtime context|^Time sampled|^Task discipline:|^Composer Plus: /.test(textOf(m.content).trim());
+    const isOwn = (m) => m.role === 'user' && !notYours.test(textOf(m.content).trim());
     const toolMsgs = msgs.slice(msgs.findLastIndex(isOwn) + 1).filter((m) => m.role === 'tool');
     const after = toolMsgs.length > 0;
     const result = after ? textOf(toolMsgs.at(-1).content) : '';
@@ -91,7 +95,8 @@ const fake = createServer((req, res) => {
     if (/Morning summary please/.test(newest) && !after) return tool('status_summary_set', { projects: [{ project: 'acme-web', text: 'Login page is done; tests pass.' }] });
     if (/Research Rome/.test(newest) && !after) {
       const bg = (parsed.tools ?? []).find((t) => t.function?.name === 'subagent')?.function?.parameters?.properties?.run_in_background !== undefined;
-      return tool('subagent', { description: 'Rome flights', prompt: 'CHILD: find flights to Rome', ...(bg ? { run_in_background: true } : {}) });
+      // A subagent prompt of the Damon chat must end with the fixed lines (index.js SUBAGENT_LINES, since c3cd81de).
+      return tool('subagent', { description: 'Rome flights', prompt: `CHILD: find flights to Rome\n\n${SUBAGENT_LINES.join('\n')}`, ...(bg ? { run_in_background: true } : {}) });
     }
     if (/^(?:Agent \S+ sent a message: )?CHILD: find flights/.test(newest.trim())) /* dsh 0.2.3+ relays the task as an agent message */ { const wait = () => (gate.open ? say('Flights found: 3 options\nDetails follow') : setTimeout(wait, 200)); return wait(); }
     const fill = [{ text: 'Pay rent', owner: 'user' }, { text: 'Book flights', owner: 'agent' }, { text: 'Call mom', owner: 'user' }, { text: 'Draft the report', owner: 'agent' }];
@@ -186,16 +191,38 @@ try {
       // group folds by itself when it does not fit, so `open(group)` first where a check needs the card in view).
       const decideBtn = panel.locator('button.cp-dc-open');
       const decideLabel = (n) => `Decisions: 0 decision(s) and ${n} note(s) wait. Open the decision cards`;
-      const notesWait = (n, what) => until(async () => (n === 0 ? (await panel.locator('[data-decide-none]').count()) === 1
-        : (await decideBtn.count()) === 1 && (await decideBtn.getAttribute('aria-label')) === decideLabel(n)), what, 30000);
+      // The Notes tab counts the notes; its Decisions button (only in that tab) counts them too. It opens the Notes tab.
+      const notesWait = async (n, what) => {
+        await until(async () => (await tabCounts()).notes === String(n), `${what} (the Notes tab)`, 30000);
+        await open('notes');
+        await until(async () => (n === 0 ? (await panel.locator('[data-decide-none]').count()) === 1
+          : (await decideBtn.count()) === 1 && (await decideBtn.getAttribute('aria-label')) === decideLabel(n)), what, 10000);
+      };
       const dlg = page.locator('dialog[data-composer-plus-decide]');
       const noteRow = (text) => dlg.locator('[data-note]').filter({ hasText: text });
       const openDecide = async () => { await decideBtn.click(); await dlg.waitFor({ timeout: 10000 }); };
       const closeDecide = async () => { await page.keyboard.press('Escape'); await until(async () => (await dlg.count()) === 0, 'Esc closes the dialog', 5000); };
       const inDialog = () => page.evaluate(() => document.activeElement?.closest('dialog[data-composer-plus-decide]') != null);
       const cards = (kind, text = '') => panel.locator(`li.cp-cs-card[data-card="${kind}"]`).filter({ hasText: text });
-      const groupHead = (g) => panel.locator(`button.cp-td-group[data-group="${g}"]`);
-      const open = async (g) => { const head = groupHead(g); await head.waitFor({ timeout: 20000 }); if ((await head.getAttribute('aria-expanded')) !== 'true') await head.click(); };
+      // The tabs (Sorun only with cards, Senden, Sürüyor, Bitti, Notlar): only the open tab's cards are in the page, so
+      // `open(tab)` first where a check needs a card.
+      const tab = (g) => panel.locator(`[role="tab"][data-tab="${g}"]`);
+      const open = async (g) => {
+        const t = tab(g); await t.waitFor({ timeout: 20000 });
+        if ((await t.getAttribute('aria-selected')) !== 'true') await t.click();
+        await until(async () => (await t.getAttribute('aria-selected')) === 'true' && (await panel.getAttribute('data-open')) === 'true', `the ${g} tab shows`, 5000);
+      };
+      /** Each tab: [tab, name, count, selected] (an empty list while the panel is not drawn). */
+      const tabInfo = () => panel.locator('[role="tablist"] [role="tab"]').evaluateAll((els) => els.map((e) => [e.dataset.tab, e.firstElementChild?.textContent ?? '', e.querySelector('.cp-td-count')?.textContent ?? '', e.getAttribute('aria-selected')]));
+      const tabCounts = async () => Object.fromEntries((await tabInfo()).map(([g, , n]) => [g, n]));
+      /** The rows of a card's "…" menu (dsh's Menu, portaled); a card shows its buttons on hover. Esc closes it. */
+      const menuOf = async (card) => {
+        await card.hover(); await card.locator('button[data-more]').click();
+        const rows = page.getByRole('menuitem'); await rows.first().waitFor({ timeout: 5000 });
+        const names = (await rows.allInnerTexts()).map((s) => s.trim());
+        await page.keyboard.press('Escape'); await until(async () => (await page.getByRole('menuitem').count()) === 0, 'Esc closes the menu', 5000);
+        return names;
+      };
       const assistantRow = () => page.locator('button[aria-label="Damon"]');
       const filter = async (f) => { await open('suruyor'); const c = panel.locator(`button.cp-cs-chip[data-filter="${f}"]`); if ((await c.getAttribute('aria-pressed')) !== 'true') await c.click(); };
 
@@ -229,7 +256,10 @@ try {
       const box = await panel.boundingBox(); const bodyBox = await page.locator(`[data-conversation-content][data-conversation-session="${sessionId}"]`).boundingBox();
       assert.ok(box.x + box.width <= bodyBox.x + bodyBox.width + 1 && box.x > bodyBox.x + bodyBox.width / 2, `at the right side of the chat (${JSON.stringify(box)} in ${JSON.stringify(bodyBox)})`);
       assert.equal(await decideBtn.getAttribute('aria-expanded'), 'false', 'the dialog is closed at first');
-      assert.equal(await panel.locator('li.cp-cs-card').filter({ hasText: 'Buy milk' }).count(), 0, 'a note of the user is no card');
+      // A note of the user is no card: no tab with cards has it (only the Notes tab counts it).
+      for (const g of ['senden', 'suruyor']) { await open(g); assert.equal(await panel.locator('li.cp-cs-card').filter({ hasText: 'Buy milk' }).count(), 0, `a note of the user is no card (${g})`); }
+      assert.equal((await tabCounts()).bitti, '0', 'and no Done card');
+      await open('notes');
       await openDecide();
       assert.equal(await noteRow('Buy milk').count(), 1, 'a note of the user, in the Decisions dialog');
       await closeDecide();
@@ -254,16 +284,20 @@ try {
       assert.equal(await decideBtn.getAttribute('aria-label'), decideLabel(1), 'the done note is out of the count at once');
       // The fake model plays the assistant: "Do this for me: …" gives the item owner agent: a Running card.
       await send('Do this for me: Call the bank');
+      await open('suruyor');
       await until(async () => (await cards('suruyor', 'Call the bank').count()) === 1, 'a Running card after the send');
       // The turn ends with one more call (after the tool result): wait for it before counting the calls.
       await until(() => calls.some((c) => /^Do this for me: Call the bank$/.test(c.newest.trim()) && c.after), 'the turn ended');
       await until(async () => !(await page.evaluate(() => document.querySelector('[data-composer-input]') === null)), 'idle'); await pause(1000);
       assert.equal(await page.getByRole('button', { name: 'Give to the assistant: Call the bank' }).count(), 0, 'no → for an item of the assistant');
+      const bankMenu = await menuOf(cards('suruyor', 'Call the bank'));
+      assert.ok(bankMenu.includes('Remove') && !bankMenu.includes('Give to the assistant'), `no Give to the assistant for an item of the assistant (${JSON.stringify(bankMenu)})`);
       // A claimed command (/goal): dsh 0.2.1 makes it a chip, 0.2.0 keeps it as text. Write in the message box goes at the end.
       await clear(); await page.keyboard.type('/goal', { delay: 30 }); await page.keyboard.press('Space'); await page.keyboard.type('ship it', { delay: 5 });
       await page.keyboard.press('Escape');
       const goalBefore = (await input.innerText()).trim(); const sentBefore = calls.length;
       await open('suruyor');
+      await cards('suruyor', 'Call the bank').hover(); // a card shows its buttons on hover and focus
       await panel.getByRole('button', { name: 'Write in the message box: Call the bank', exact: true }).click();
       await until(async () => (await input.innerText()).includes('To-do: Call the bank'), 'the text after a command');
       assert.match((await input.innerText()).replace(/\n+/g, '\n').trim(), /ship it\nTo-do: Call the bank\nWho does it: Damon$/, `after the command's text (${goalBefore})`);
@@ -345,7 +379,7 @@ try {
       // A background subagent task: working, then done with its result (no Refresh). Running work is behind "Working".
       await filter('running');
       await send('Research Rome');
-      // A running task is a Running card; ended, it is a Done today card (that group starts folded: read the text, not what shows).
+      // A running task is a Running card; ended, it is a card of the Done tab.
       const has = async (loc, re) => (await loc.count()) === 1 && re.test(await loc.evaluate((el) => el.textContent));
       const running = cards('suruyor', 'Rome flights');
       await running.waitFor({ state: 'attached', timeout: 30000 });
@@ -353,7 +387,9 @@ try {
       await until(() => has(running, /Running: .*\d+ (sec|min)/), 'the task shows as a Running card with its time', 20000);
       gate.open = true;
       const ended = cards('bitti', 'Rome flights');
-      await until(async () => (await has(ended, /Done/)) && (await has(ended, /Flights found: 3 options/)) && (await running.count()) === 0, 'the task is a Done today card with its result', 30000);
+      await until(async () => (await running.count()) === 0 && (await tabCounts()).bitti === '1', 'the task leaves Running for the Done tab', 30000);
+      await open('bitti');
+      await until(async () => (await has(ended, /Done/)) && (await has(ended, /Flights found: 3 options/)), 'the task is a Done today card with its result', 30000);
       await filter('todo');
       // Refresh updates the list time; the button has its name (test/browser-status-refresh.mjs checks its feedback).
       await panel.getByRole('button', { name: 'Refresh', exact: true }).click();
@@ -376,84 +412,162 @@ try {
       assert.ok(calls.slice(calls.findIndex((c) => /Research Rome/.test(c.newest))).some((c) => /To-do list: in your last turn you started work/.test(c.context)),
         'the to-do nudge after a turn that started a subagent without a to-do item');
       assert.ok(!calls.slice(0, calls.findIndex((c) => /Research Rome/.test(c.newest))).some((c) => /To-do list: in your last turn/.test(c.context)), 'no nudge before it');
-      await notesWait(2, 'two notes'); await until(async () => (await cards('suruyor').count()) === 3, 'three Running cards');
-      const heads = panel.locator('button.cp-td-group[data-group]');
-      assert.deepEqual(await heads.evaluateAll((els) => els.map((b) => [b.dataset.group, b.getAttribute('aria-expanded'), [...b.children].slice(0, 3).map((c) => c.textContent.trim()).join(' ')])),
-        [['suruyor', 'true', '▾ Running 0'], ['bitti', 'false', '▸ Done today 1']], 'Running open; Done today folded; with counts');
-      assert.match(await groupHead('suruyor').innerText(), /Running\s*0\s*· 3 queued/, 'the Running header: nothing runs, 3 in the assistant\'s queue');
+      await notesWait(2, 'two notes');
       assert.match(await decideBtn.innerText(), /Decisions[\s\S]*2 note\(s\)/, 'the Decisions button: 2 notes');
       await openDecide();
       assert.deepEqual((await dlg.locator('[data-note] > span').allInnerTexts()).sort(), ['Call mom', 'Pay rent'].sort());
       assert.equal(await dlg.getByRole('button', { name: /^Give to the assistant/ }).count(), 0, 'no → in the dialog: Done covers it');
       await closeDecide();
+      await open('suruyor'); await until(async () => (await cards('suruyor').count()) === 3, 'three Running cards');
+      assert.deepEqual(await tabInfo(), [['senden', 'For you', '0', 'false'], ['suruyor', 'Running', '3', 'true'], ['bitti', 'Done', '1', 'false'], ['notes', 'Notes', '2', 'false']],
+        'the tabs with counts: no Problem tab; Running shows, Done not');
+      assert.equal((await panel.locator('.cp-st-runline').innerText()).trim(), '0 running · 3 queued', 'the Running line: nothing runs, 3 in the assistant\'s queue');
       assert.deepEqual((await cards('suruyor').locator('.cp-cs-title').allInnerTexts()).sort(), ['Book flights', 'Call the bank', 'Draft the report'], 'the assistant\'s items are Running cards');
       assert.doesNotMatch(await panel.evaluate((el) => el.textContent), /You will do|Damon will do|You do it|The assistant does it/, 'no owner groups, no owner line');
-      assert.equal(await panel.locator('section[data-group="suruyor"]').getByRole('button', { name: /^Give to the assistant/ }).count(), 0, 'no → on the assistant\'s items');
-      // Keyboard: Enter on a header folds its group.
-      await groupHead('suruyor').focus(); await page.keyboard.press('Enter');
-      await until(async () => (await groupHead('suruyor').getAttribute('aria-expanded')) === 'false', 'folded');
-      assert.equal(await cards('suruyor').first().isVisible(), false, 'the folded list is hidden'); assert.equal(await decideBtn.isVisible(), true);
-      // A reload starts the groups as at first: Running open (it fits), Done today folded; the dialog closed.
+      assert.equal(await panel.locator('.cp-st-body').getByRole('button', { name: /^Give to the assistant/ }).count(), 0, 'no Give to the assistant button on the assistant\'s items');
+      for (const title of ['Book flights', 'Call the bank', 'Draft the report']) {
+        const rows = await menuOf(cards('suruyor', title));
+        assert.ok(rows.length > 0 && !rows.includes('Give to the assistant'), `no Give to the assistant in the "…" of ${title} (${JSON.stringify(rows)})`);
+      }
+      // Keyboard: the arrows, Home and End move between the tabs (the focus moves with them); Enter on the title folds the panel.
+      const focusedTab = () => page.evaluate(() => document.activeElement?.getAttribute('role') === 'tab' ? document.activeElement.dataset.tab : null);
+      await tab('suruyor').focus();
+      for (const [key, want] of [['ArrowRight', 'bitti'], ['ArrowLeft', 'suruyor'], ['End', 'notes'], ['ArrowRight', 'senden'], ['Home', 'senden'], ['ArrowLeft', 'notes'], ['ArrowLeft', 'bitti'], ['ArrowLeft', 'suruyor']]) {
+        await page.keyboard.press(key);
+        await until(async () => (await tab(want).getAttribute('aria-selected')) === 'true' && (await focusedTab()) === want, `${key}: the ${want} tab, with the focus`, 3000);
+      }
+      assert.deepEqual(await panel.locator('[role="tab"]').evaluateAll((els) => els.map((e) => e.tabIndex)), [-1, 0, -1, -1], 'one Tab stop: the selected tab');
+      const title = panel.locator('.cp-td-head');
+      await title.focus(); await page.keyboard.press('Enter');
+      await until(async () => (await panel.getAttribute('data-open')) === 'false' && (await title.getAttribute('aria-expanded')) === 'false', 'folded');
+      assert.equal(await cards('suruyor').first().isVisible(), false, 'the folded list is hidden');
+      assert.equal(await panel.locator('[role="tablist"]').isVisible(), true, 'the tabs stay');
+      assert.equal((await tabCounts()).suruyor, '3', 'with their counts');
+      // A reload starts as at first: open, on Running (the first tab with cards), Done not shown; the dialog closed.
       await page.reload(); await input.waitFor({ timeout: 20000 }); await assistantRow().click();
-      await groupHead('suruyor').waitFor({ timeout: 20000 });
-      assert.equal(await groupHead('suruyor').getAttribute('aria-expanded'), 'true', 'Running is open again after a reload');
-      assert.equal(await groupHead('bitti').getAttribute('aria-expanded'), 'false', 'Done today starts folded');
+      await tab('suruyor').waitFor({ timeout: 20000 });
+      assert.equal(await panel.getAttribute('data-open'), 'true', 'open again after a reload');
+      assert.equal(await tab('suruyor').getAttribute('aria-selected'), 'true', 'Running shows again after a reload');
+      assert.equal(await tab('bitti').getAttribute('aria-selected'), 'false', 'Done does not show at first');
       await notesWait(2, 'the notes after a reload'); assert.equal(await decideBtn.getAttribute('aria-expanded'), 'false', 'the dialog is closed after a reload');
       await page.mouse.move(640, 790); // no hover color in the screenshot
-      note('8: the Decisions button (2 notes, in its dialog) and "Running" (3 cards), no owner groups; Enter folds a group; after a reload Done today starts folded');
+      note('8: the tabs (For you 0, Running 3, Done 1, Notes 2; no Problem tab), "0 running · 3 queued", no owner groups; arrows, Home and End move between the tabs; Enter on the title folds the panel; after a reload Running shows, Done not');
 
       // 9. Waiting for the user (a "For you" card), and Seen (an ended task is a "Done today" card).
       await send('Wait for the ANR path');
+      await until(async () => (await tabCounts()).senden === '1', 'the For you tab counts it', 30000);
+      await open('senden');
       const anr = cards('senden', 'Install ANR');
       await until(async () => (await anr.count()) === 1 && /Waiting for you/.test(await anr.evaluate((el) => el.textContent)), 'the waiting card', 30000);
       assert.match(await anr.evaluate((el) => el.textContent), /Needs the game folder path/, 'the reason');
       assert.match(await anr.evaluate((el) => el.textContent), /Waiting for you · \d+ (sec|min)/, 'the wait time');
-      assert.equal(await anr.getByRole('button', { name: 'Reply: Install ANR', exact: true }).count(), 1, 'Reply (an icon button with its name)');
+      // A For you card shows its buttons while it is active (a click makes it active).
+      await anr.locator('.cp-cs-when').click();
+      await until(async () => (await anr.getAttribute('aria-current')) === 'true', 'the card is the active item', 5000);
+      assert.equal(await anr.getByRole('button', { name: 'Reply: Install ANR', exact: true }).count(), 1, 'Reply (a text button with its name)');
+      assert.equal((await anr.getByRole('button', { name: 'Reply: Install ANR', exact: true }).innerText()).trim(), 'Reply');
       assert.match((await until(() => calls.find((c) => /Wait for the ANR path/.test(c.newest) && c.after), 'waiting result')).result, /owner agent, waiting for the user/);
-      assert.match(await panel.locator('[data-composer-plus-counts]').innerText(), /(^| · )1 for you( · |$)/, 'the count bar counts it');
-      assert.equal(await groupHead('senden').getAttribute('aria-expanded'), 'true', 'For you is open');
-      assert.equal(await groupHead('bitti').getAttribute('aria-expanded'), 'false', 'Done today is folded');
+      assert.equal((await tabCounts()).senden, '1', 'the For you tab counts it');
+      assert.equal(await tab('bitti').getAttribute('aria-selected'), 'false', 'Done does not show');
       await open('bitti');
       const rome = cards('bitti', 'Rome flights');
       await rome.waitFor({ timeout: 5000 });
       assert.match(await rome.innerText(), /Done/);
       assert.equal(await panel.getByRole('button', { name: 'Hide from the list: Rome flights', exact: true }).count(), 0, 'no × on a done card: it has Seen');
+      assert.deepEqual(await menuOf(rome), ['Write in the message box'], 'no Hide in the "…" of a done card: it has Seen');
+      await rome.hover();
       await rome.getByRole('button', { name: 'Seen: Rome flights', exact: true }).click();
       await until(async () => (await rome.count()) === 0, 'the card is hidden');
-      assert.equal(await groupHead('bitti').count(), 0, 'no done card is left: the group goes');
+      await until(async () => (await tabCounts()).bitti === '0', 'no done card is left: the Done tab counts 0');
+      assert.equal((await panel.locator('.cp-st-body .cp-td-empty').innerText()).trim(), 'Nothing here right now.', 'the Done tab says that it is empty');
       await page.reload(); await input.waitFor({ timeout: 20000 }); await assistantRow().click();
       await anr.waitFor({ state: 'attached', timeout: 20000 }); await pause(1000);
+      assert.equal(await tab('senden').getAttribute('aria-selected'), 'true', 'For you shows first (the first tab with cards)');
+      assert.equal((await tabCounts()).bitti, '0', 'still hidden after a reload (this browser): Done counts 0');
+      await open('bitti');
       assert.equal(await rome.count(), 0, 'still hidden after a reload (this browser)');
-      note('9: an agent item waits for the user (For you card: reason, time, Reply, count bar); Seen hides a Done today card, also after a reload');
+      assert.equal((await panel.locator('.cp-st-body .cp-td-empty').innerText()).trim(), 'Nothing here right now.');
+      note('9: an agent item waits for the user (For you card: reason, time, Reply, the tab count); Seen hides a Done card, also after a reload');
 
       // 10. "Write in the message box" on the assistant's cards, the tasks and the projects: the data goes after the draft,
       //     on new lines, the focus is in the composer, nothing is sent, no id. Click, Enter and Space. A long card
-      //     title wraps and never runs under its buttons.
-      await send('Add a long one'); await cards('suruyor', 'Check each log line').waitFor({ state: 'attached', timeout: 30000 });
+      //     title wraps (two lines, the whole text in its tooltip) and never runs under its time or its buttons.
+      await send('Add a long one');
+      await open('suruyor'); await cards('suruyor', 'Check each log line').waitFor({ state: 'attached', timeout: 30000 });
       await send('Research Rome');
       const rome2 = cards('bitti', 'Rome flights');
-      await until(async () => (await has(rome2, /Done/)) && (await cards('suruyor', 'Rome flights').count()) === 0, 'the second task ended', 30000);
-      for (const g of ['senden', 'suruyor', 'bitti']) await open(g);
-      const projectsButton = panel.locator('button[id$="-projects"]');
-      if ((await projectsButton.getAttribute('aria-expanded')) !== 'true') await projectsButton.click();
+      await until(async () => (await tabCounts()).bitti === '1', 'the second task ended: the Done tab counts it', 30000);
+      await until(async () => /^0 running · \d+ queued$/.test((await panel.locator('.cp-st-runline').innerText()).trim()), 'nothing runs now', 10000);
+      await open('bitti'); await until(() => has(rome2, /Done/), 'the second task is a Done card', 10000);
+      // Projects: a row of the header's "…" menu (dsh's Menu, portaled).
+      await panel.locator('button[data-composer-plus-status-menu]').click();
+      const projectsRow = page.getByRole('menuitem', { name: 'Projects', exact: true });
+      await projectsRow.waitFor({ timeout: 5000 });
+      if ((await projectsRow.getAttribute('aria-expanded')) !== 'true') await projectsRow.click(); else await page.keyboard.press('Escape');
       const projectRows = panel.locator('section[aria-labelledby$="-projects-h"] li');
       await until(async () => (await projectRows.count()) > 0, 'a project row');
-      // No text runs under its buttons (a card line, a note, a project row), and no button leaves the stack.
-      const overlaps = await panel.evaluate((root) => [...root.querySelectorAll('.cp-cs-line, .cp-st-line')].filter((line) => line.offsetParent !== null && line.closest('details') === null).flatMap((line) => {
-        const text = line.querySelector(':scope > .cp-cs-main, :scope > .cp-st-row'); const buttons = [...line.querySelectorAll('.cp-td-btn')].filter((b) => b.offsetParent !== null && b.closest('.cp-cs-main, .cp-st-row') === null);
-        if (text === null || buttons.length === 0) return [];
-        const t = text.getBoundingClientRect(); const out = root.getBoundingClientRect();
-        return buttons.flatMap((b) => { const r = b.getBoundingClientRect(); return t.right > r.left + 0.5 || r.right > out.right + 0.5 || r.width < 20 ? [`${line.innerText.slice(0, 30)}: text ${Math.round(t.right)} > button ${Math.round(r.left)} (stack ${Math.round(out.right)})`] : []; });
-      }));
-      assert.deepEqual(overlaps, [], 'no card text runs under its buttons');
-      // → is a card's main step: Write in the message box on a Running card, Reply on a waiting For you card (the same
-      // data); a Done today card has it in its "…" menu. Each icon's name is its tooltip.
+      // No text runs under its buttons (a line with an icon button: a project row), and no button leaves the stack.
+      const overlaps = () => panel.evaluate((root) => {
+        const lines = [...root.querySelectorAll('.cp-cs-line, .cp-st-line')].filter((line) => line.offsetParent !== null && line.closest('details') === null);
+        let checked = 0;
+        const faults = lines.flatMap((line) => {
+          const text = line.querySelector(':scope > .cp-cs-main, :scope > .cp-st-row'); const buttons = [...line.querySelectorAll('.cp-td-btn')].filter((b) => b.offsetParent !== null && b.closest('.cp-cs-main, .cp-st-row') === null);
+          if (text === null || buttons.length === 0) return [];
+          checked += 1;
+          const t = text.getBoundingClientRect(); const out = root.getBoundingClientRect();
+          return buttons.flatMap((b) => { const r = b.getBoundingClientRect(); return t.right > r.left + 0.5 || r.right > out.right + 0.5 || r.width < 20 ? [`${line.innerText.slice(0, 30)}: text ${Math.round(t.right)} > button ${Math.round(r.left)} (stack ${Math.round(out.right)})`] : []; });
+        });
+        return { checked, faults };
+      });
+      // A card (2026-12-15): its text buttons are under its text (they show on hover and focus, a For you card's while it
+      // is active); the title never runs under its time; no button leaves the stack.
+      const cardFaults = async () => {
+        const all = panel.locator('.cp-st-body li.cp-cs-card'); const n = await all.count(); const faults = [];
+        for (let i = 0; i < n; i++) {
+          const c = all.nth(i); await c.hover();
+          faults.push(...await c.evaluate((card) => {
+            const out = []; const root = card.closest('[data-composer-plus-todos]').getBoundingClientRect();
+            const name = card.querySelector('.cp-cs-title')?.title || card.textContent.slice(0, 30);
+            const line = card.querySelector(':scope > .cp-cs-line').getBoundingClientRect();
+            const title = card.querySelector('.cp-cs-title')?.getBoundingClientRect(); const when = card.querySelector('.cp-cs-when')?.getBoundingClientRect();
+            if (title !== undefined && when !== undefined && when.width > 0 && title.right > when.left + 0.5) out.push(`${name}: the title runs under its time (${Math.round(title.right)} > ${Math.round(when.left)})`);
+            if (line.right > root.right + 0.5) out.push(`${name}: the text leaves the stack`);
+            const btns = card.querySelector(':scope > .cp-cs-btns');
+            if (btns === null) return card.dataset.card === 'senden' && card.hasAttribute('data-active') ? [...out, `${name}: the active card has no buttons`] : out;
+            const buttons = [...btns.querySelectorAll('button')];
+            if (buttons.length === 0) out.push(`${name}: no button`);
+            for (const b of buttons) {
+              const r = b.getBoundingClientRect();
+              if (r.top < line.bottom - 0.5 || r.right > root.right + 0.5 || r.width < 20 || r.height < 16) out.push(`${name}: ${b.getAttribute('aria-label')} at ${JSON.stringify([Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)])} (text bottom ${Math.round(line.bottom)}, stack right ${Math.round(root.right)})`);
+            }
+            return out;
+          }));
+        }
+        return { n, faults };
+      };
+      for (const g of ['senden', 'suruyor', 'bitti']) {
+        await open(g);
+        const { n, faults } = await cardFaults();
+        assert.ok(n > 0, `the ${g} tab has cards`);
+        assert.deepEqual(faults, [], `${g}: no card text runs under its time or its buttons`);
+        const lines = await overlaps();
+        assert.ok(lines.checked > 0, `${g}: the project rows are checked`);
+        assert.deepEqual(lines.faults, [], `${g}: no text runs under its icon buttons`);
+        assert.equal(await panel.getByRole('button', { name: 'Give to the assistant: Pay rent', exact: true }).count(), 0, `${g}: a note of the user has no Give to the assistant button in the panel (the Decisions dialog has Done)`);
+      }
+      // A card's main step: Write in the message box on a Running card, Reply on a waiting For you card (the same data);
+      // a Done card has it in its "…" menu. Each button's name starts with its text; the whole title is its tooltip.
       const writeTo = (name) => panel.getByRole('button', { name: `Write in the message box: ${name}`, exact: true });
-      assert.equal(await writeTo(LONG).getAttribute('title'), `Write in the message box: ${LONG}`, 'its name is its tooltip');
-      for (const name of ['Call the bank', 'acme-web']) assert.equal(await writeTo(name).count(), 1, `→ on ${name}`);
-      const replyAnr = panel.getByRole('button', { name: 'Reply: Install ANR', exact: true });
+      await open('suruyor');
+      const long = cards('suruyor', 'Check each log line');
+      assert.equal(await long.locator('.cp-cs-title').getAttribute('title'), LONG, 'the whole long title is its tooltip');
+      assert.ok(await long.locator('.cp-cs-tl').evaluate((el) => el.scrollHeight > el.clientHeight + 1), 'the long title shows in two lines (the rest in its tooltip)');
+      await long.hover();
+      assert.equal((await writeTo(LONG).innerText()).trim(), 'Write in the message box', 'its name starts with its text');
+      for (const name of ['Call the bank', 'acme-web']) assert.equal(await writeTo(name).count(), 1, `Write in the message box on ${name}`);
+      await open('senden');
+      const replyAnr = cards('senden', 'Install ANR').getByRole('button', { name: 'Reply: Install ANR', exact: true });
       assert.equal(await replyAnr.count(), 1, 'Reply on the waiting card');
-      assert.equal(await panel.getByRole('button', { name: 'Give to the assistant: Pay rent', exact: true }).count(), 0, 'a note of the user has no → in the panel (the Decisions dialog has Done)');
       await clear(); await page.keyboard.type('Draft note', { delay: 5 }); await page.keyboard.press('Escape');
       const sent = calls.length;
       const composerText = async () => (await input.innerText()).replace(/\n+/g, '\n').trim();
@@ -463,7 +577,8 @@ try {
       assert.equal(await input.evaluate((el) => el.contains(document.activeElement) || el === document.activeElement), true, 'the focus is in the composer');
       await page.keyboard.type(' (asked)', { delay: 5 });
       assert.match(await composerText(), /path \(asked\)$/, 'the caret is at the end');
-      await panel.getByRole('button', { name: 'More actions: Rome flights', exact: true }).click();
+      await open('bitti'); await rome2.hover();
+      await rome2.getByRole('button', { name: 'More actions: Rome flights', exact: true }).click();
       const writeItem = page.getByRole('menuitem', { name: 'Write in the message box', exact: true });
       await writeItem.waitFor({ timeout: 5000 }); await writeItem.focus(); await page.keyboard.press('Enter');
       await until(async () => /Task: Rome flights\nState: Done · \d+ (sec|min)\nResult: Flights found: 3 options$/.test(await composerText()), 'Enter writes the task');

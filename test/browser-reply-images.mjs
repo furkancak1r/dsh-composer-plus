@@ -119,7 +119,8 @@ try {
       //    after the last draw that the test causes (the zoom and the arrow keys draw the canvas again).
       let late = 0;
       await page.route(/\/api\/file\?/, async (route) => { late++; await pause(3000); await route.continue().catch(() => {}); });
-      await page.locator('[data-composer-plus-canvas-open]').click();
+      // The canvas is a row of the panel header's "…" menu (dsh's Menu, portaled out of the panel).
+      await page.locator(`#cp-td-${sessionId}-menu`).click(); await page.locator('[role="menuitem"][data-composer-plus-canvas-open]').click();
       await page.locator('[data-composer-plus-todos][data-canvas] .cp-cv-view').waitFor({ timeout: 5000 }); await pause(400);
       for (let n = 0; n < 2; n++) { await page.locator('[data-cv-zoom="in"]').click(); await pause(150); }
       // dsh's images load lazily: the arrow keys move the canvas down until the island's first image is on screen.

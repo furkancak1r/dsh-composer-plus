@@ -3,10 +3,12 @@
 // 127.0.0.1, made-up projects and items). Headless, with Chromium's sandbox. Never the user's dsh home.
 // 1. Reply cards: the chat is hidden behind the cards by default (the message box stays where it was, usable); the
 //    newest reply is a card with its title, its Senden line, a closed details section, Onayla and the option buttons; the
-//    card is New until a click; the chat icon (Sohbeti göster) shows the chat, the choice stays after a reload, Sohbeti gizle hides it.
-// 2. The canvas button opens the canvas: it covers the whole chat body; the chat, the message box and the panel are hidden;
+//    card is New until a click; the Sohbeti göster row of the header's "…" menu shows the chat, the choice stays after a
+//    reload, Sohbeti gizle hides it.
+// 2. The canvas row of that menu opens the canvas: it covers the whole chat body; the chat, the message box and the panel are hidden;
 //    the Damon hub in the middle, the panel's groups as islands around it (no two overlap, none covers the hub), a line to
-//    each island, a moving line for each running task; the same cards as the panel; a minimap.
+//    each island, a still dashed line for each running task (no animation: an open canvas makes no style pass per frame);
+//    the same cards as the panel; a minimap.
 // 3. Pan (drag, Shift+wheel), zoom at the pointer (the wheel, + and −), the zoom levels (far: counts only; near: cards),
 //    "Damon'a dön"; the view stays after a reload.
 // 4. "Yalnız bana bekleyenler" hides the cards that do not wait for you.
@@ -14,24 +16,28 @@
 // 5b. The Kararlar button on the canvas opens the decision dialog; Esc closes only the dialog.
 // 6. Keyboard: Tab reaches the Onay card; Enter opens its side panel; Onayla there sends the exact sentence once.
 // 7. Esc and Back to the chat close the canvas: the scroll position and the draft are the same; the focus goes back to
-//    the canvas button. No page errors.
+//    the header's "…" button. No page errors.
 // SHOTS=<folder> [TAG=<text>] [SCHEME=light|dark] writes (with -<TAG> before .png): composer-plus-<scheme> (the canvas at
 // 75%, for test/browser-canvas-mockup.mjs PAIR=1), tuval-yan-panel-<scheme>, kartlar-sohbet-gizli-<scheme>,
 // sohbet-acik-<scheme>, yanit-karti-<scheme>. SHOT=1 (with the English model, LANG=en) writes
 // assets/features/assistantReplyCards.webp.
+// PLUGIN=<folder>: another Composer Plus git checkout (for example `git worktree add --detach <dir> <commit>` or the main
+// folder), to show a check red before a fix. demoHome refuses a copy without `.git` (it would send the usage count).
 // PLAYWRIGHT=/path/to/playwright node test/browser-status-canvas.mjs /path/to/dsh/lib/bin.js [...]
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { readFileSync, statSync } from 'node:fs';
 import { execFileSync } from 'node:child_process';
 import { rm } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { APPROVAL, fakeModel, demoHome, startDemo, seed, rpcOf } from '../scripts/demo-card-stack.mjs';
 const require = createRequire(import.meta.url);
 if (!process.env.PLAYWRIGHT || process.argv.length < 3) throw Error('Set PLAYWRIGHT and pass one or more dsh CLI entry paths');
 const { chromium } = require(process.env.PLAYWRIGHT);
 const repo = fileURLToPath(new URL('..', import.meta.url));
+const plugin = process.env.PLUGIN ? resolve(process.env.PLUGIN) : repo;
+statSync(join(plugin, 'client.js')); // a wrong PLUGIN fails here with its path
 const SCHEME = process.env.SCHEME === 'dark' ? 'dark' : 'light'; const TAG = process.env.TAG ? `-${process.env.TAG}` : '';
 const EN = process.env.LANG_UI === 'en';
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -61,7 +67,7 @@ try {
   for (const [index, bin] of process.argv.slice(2).entries()) {
     const version = JSON.parse(readFileSync(join(bin, '../../package.json'), 'utf8')).version;
     console.log(`dsh ${version}`);
-    const where = await demoHome(model.address().port);
+    const where = await demoHome(model.address().port, { plugin });
     let demo; let context; let page; let passed = false; const errors = [];
     const note = (line) => console.log(`  ${line}`);
     const shot = async (name, opts = {}) => { if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, `${name}-${SCHEME}${TAG}.png`), ...opts }); };
@@ -81,6 +87,12 @@ try {
       const openDamon = async () => { await page.locator('button[aria-label="Damon"]').click(); await page.locator('[data-composer-plus-todos]').waitFor({ timeout: 30000 }); };
       await openDamon();
       const stack = page.locator('[data-composer-plus-todos]');
+      // The header's "…" menu (dsh's Menu, portaled out of the panel): its rows are found in the whole page.
+      const menuBtn = page.locator(`#cp-td-${sessionId}-menu`);
+      const menuRow = async (sel) => {
+        await menuBtn.click(); const row = page.locator(`[role="menuitem"]${sel}`);
+        await row.waitFor({ timeout: 5000 }); return row;
+      };
       await stack.locator('[data-composer-plus-approve="card"]').waitFor({ timeout: 20000 });
       // The optional setup and memory import cards are not part of this check: hide them for the pictures.
       for (let n = 0; n < 3; n++) { const hide = page.getByRole('button', { name: /^(Hide|Gizle)$/ }).first(); if (!(await hide.waitFor({ timeout: 1500 }).then(() => true, () => false))) break; await hide.click(); await pause(400); }
@@ -140,25 +152,27 @@ try {
       await until(async () => (await newCard.getAttribute('data-unread')) === null, 'a click marks it read', 5000);
       assert.equal(await feed.locator('[data-reply-unread]').count(), 0, 'no unread');
       note(`1: the cards cover the chat (message box below); a new reply is a New card at the bottom with Onayla and 2 options; contrast ${JSON.stringify(contrast)}; a click reads it`);
-      // The toggle: show the chat (remembered after a reload), then hide it again.
-      const toggle = stack.locator('[data-composer-plus-chat-toggle]');
+      // The toggle (a row of the header's "…" menu): show the chat (remembered after a reload), then hide it again.
+      const toggle = page.locator('[role="menuitem"][data-composer-plus-chat-toggle]');
+      await menuRow('[data-composer-plus-chat-toggle]');
       assert.equal(await toggle.getAttribute('data-composer-plus-chat-toggle'), 'show');
       await toggle.click();
       await until(async () => (await feed.count()) === 0, 'Sohbeti göster shows the chat', 5000);
       assert.equal(await scroller.evaluate((el) => getComputedStyle(el).visibility), 'visible', 'the chat shows');
-      assert.equal(await toggle.getAttribute('aria-label'), EN ? 'Hide the chat' : 'Sohbeti gizle', 'the icon names the next action');
+      await menuRow('[data-composer-plus-chat-toggle]');
+      assert.equal(await toggle.getAttribute('aria-label'), EN ? 'Hide the chat' : 'Sohbeti gizle', 'the row names the next action');
+      await page.keyboard.press('Escape'); await until(async () => (await page.getByRole('menuitem').count()) === 0, 'Esc closes the menu', 5000);
       assert.deepEqual(await timeCovered(), [], 'no button covers the list time (chat shown)');
       await shot('sohbet-acik');
       await page.reload();
       if (!(await stack.waitFor({ timeout: 10000 }).then(() => true, () => false))) { await page.keyboard.press('Escape'); await openDamon(); }
       await pause(1500);
       assert.equal(await feed.count(), 0, 'the chat stays shown after a reload');
-      await stack.locator('[data-composer-plus-chat-toggle="hide"]').click();
+      await (await menuRow('[data-composer-plus-chat-toggle="hide"]')).click();
       await feed.waitFor({ timeout: 10000 });
       note('1b: Sohbeti göster shows the chat, the choice stays after a reload; Sohbeti gizle hides it');
       // 2. Open the canvas.
-      const openBtn = stack.locator('[data-composer-plus-canvas-open]');
-      await openBtn.click();
+      await (await menuRow('[data-composer-plus-canvas-open]')).click();
       const canvas = page.locator('[data-composer-plus-todos][data-canvas]');
       await canvas.waitFor({ timeout: 5000 });
       await page.waitForFunction(() => document.activeElement?.classList.contains('cp-cv-view'), null, { timeout: 3000 });
@@ -179,9 +193,28 @@ try {
       assert.ok(Math.abs(mid(l.hub)[0] - mid(l.view)[0]) < 2 && Math.abs(mid(l.hub)[1] - mid(l.view)[1]) < 2, 'the hub in the middle');
       assert.deepEqual(l.islands.map((i) => i.key).sort(), ['bitti', 'kararlar', 'onay', 'senden', 'sorun', 'suruyor', 'updates'].sort(), 'the islands');
       assert.deepEqual(overlaps([...l.islands, { key: 'hub', ...l.hub }]), [], 'no two islands overlap, none covers the hub');
-      // The demo's long tasks can end before this step (dsh's subagent life): the moving lines match the running cards.
+      // The demo's long tasks can end before this step (dsh's subagent life): the dashed lines match the running cards.
       const runCards = await canvas.locator('.cp-cv-world [data-cv-key][data-run]').count();
-      assert.ok(l.paths >= l.islands.length, `a line to each island (${l.paths})`); assert.equal(l.runs, runCards, `a moving line for each running task (${l.runs})`);
+      assert.ok(l.paths >= l.islands.length, `a line to each island (${l.paths})`); assert.equal(l.runs, runCards, `a dashed line for each running task (${l.runs})`);
+      // Each running-task line is dashed and still (Furkan, 2026-12-17: no cp-cv-flow; test/browser-idle-cpu.mjs canvas
+      // budget): the real lines and one test line put into the canvas for a moment (the demo's tasks can end first). Still
+      // = no animation of its own and the same dash offset 1 s later (an animation of a parent, SMIL or a script also
+      // moves the dashes). A redraw of the lines in that second (a status read) removes them: then read again.
+      const runLines = await canvas.locator('.cp-cv-lines').evaluate(async (svg) => {
+        const read = (p) => { const s = getComputedStyle(p); return { dash: s.strokeDasharray, offset: s.strokeDashoffset, animation: s.animationName, running: p.getAnimations().length }; };
+        for (let tries = 0; tries < 3; tries++) {
+          const real = svg.querySelectorAll('path.run').length;
+          const probe = document.createElementNS('http://www.w3.org/2000/svg', 'path'); probe.setAttribute('class', 'run'); probe.setAttribute('d', 'M0 0L40 40'); svg.append(probe);
+          try {
+            const paths = [...svg.querySelectorAll('path.run')]; const first = paths.map(read);
+            await new Promise((done) => setTimeout(done, 1000));
+            if (paths.every((p) => p.isConnected)) return { real, lines: paths.map((p, i) => ({ ...first[i], later: read(p).offset })) };
+          } finally { probe.remove(); }
+        }
+        return { real: -1, lines: [] };
+      });
+      assert.ok(runLines.real >= 0 && runLines.lines.length === runLines.real + 1 && runLines.lines.every((r) => r.dash !== 'none' && r.animation === 'none' && r.running === 0 && r.later === r.offset),
+        `each running-task line is dashed, has no animation and its dashes do not move: ${JSON.stringify(runLines)}`);
       const left = l.islands.filter((i) => ['onay', 'senden', 'sorun'].includes(i.key)); const right = l.islands.filter((i) => ['suruyor', 'bitti', 'kararlar'].includes(i.key));
       assert.ok(left.every((i) => i.x + i.w < l.hub.x) && right.every((i) => i.x > l.hub.x + l.hub.w), 'your groups at the left, the work at the right');
       assert.ok(l.islands.find((i) => i.key === 'updates').y + l.islands.find((i) => i.key === 'updates').h < l.hub.y, 'the updates above the hub');
@@ -202,7 +235,7 @@ try {
       assert.deepEqual([md.ol, md.ul, md.border], ['list-item', 'disc', 'none'], `a list in a reply card on the canvas: ${JSON.stringify(md)}`);
       assert.ok(parseFloat(md.h3) > 12 && parseFloat(md.code) > 11, `a heading and code in a reply card on the canvas: ${JSON.stringify(md)}`);
       await shot('composer-plus');
-      note(`2: the canvas covers the chat body; hub in the middle at ${l.pct}; ${l.islands.length} islands, no overlap; ${l.paths} lines (${l.runs} moving); minimap`);
+      note(`2: the canvas covers the chat body; hub in the middle at ${l.pct}; ${l.islands.length} islands, no overlap; ${l.paths} lines (${runLines.real} dashed, still: ${runLines.lines[0].dash}, offset ${runLines.lines[0].offset} after 1 s); minimap`);
       // 2b. After "Damon'a dön", the zoom buttons at the bottom left cover no island, in each window width.
       const zoomFree = [];
       for (const width of [1280, 1360, 1440, 1920]) {
@@ -248,7 +281,7 @@ try {
       await page.reload();
       if (!(await stack.waitFor({ timeout: 10000 }).then(() => true, () => false))) { await page.keyboard.press('Escape'); await openDamon(); }
       assert.equal(await canvas.count(), 0, 'a reload shows the chat');
-      await stack.locator('[data-composer-plus-canvas-open]').click(); await canvas.waitFor({ timeout: 5000 }); await pause(400);
+      await (await menuRow('[data-composer-plus-canvas-open]')).click(); await canvas.waitFor({ timeout: 5000 }); await pause(400);
       assert.equal((await layout(page)).pct, closePct, 'the view stays after a reload');
       await canvas.locator('[data-cv-home]').click(); await pause(200);
       note('3: drag and Shift+wheel move; the wheel and −/+ zoom at the pointer; far shows counts only; home; the view stays after a reload');
@@ -322,16 +355,16 @@ try {
       // 7. Esc and Back to the chat; the chat comes back as it was.
       await page.keyboard.press('Escape');
       await until(async () => (await canvas.count()) === 0, 'Esc closes the canvas');
-      await until(() => page.evaluate(() => document.activeElement?.hasAttribute('data-composer-plus-canvas-open') === true), 'the focus goes back to the canvas button', 3000);
+      await until(() => page.evaluate((id) => document.activeElement?.id === `cp-td-${id}-menu`, sessionId), 'the focus goes back to the header\'s "…" button', 3000);
       // The scroll position and the draft: shown chat, a low window, a draft.
-      await stack.locator('[data-composer-plus-chat-toggle="show"]').click(); await until(async () => (await feed.count()) === 0, 'the chat shows', 5000);
+      await (await menuRow('[data-composer-plus-chat-toggle="show"]')).click(); await until(async () => (await feed.count()) === 0, 'the chat shows', 5000);
       await page.setViewportSize({ width: 1360, height: 560 }); await pause(300);
       await input.click(); await page.keyboard.type('taslak kalsın', { delay: 5 });
       await until(async () => (await input.innerText()).includes('taslak kalsın'), 'the draft');
       await scroller.evaluate((el) => { el.scrollTop = Math.floor((el.scrollHeight - el.clientHeight) / 3); }); await pause(300);
       const scroll2 = await scroller.evaluate((el) => el.scrollTop);
       assert.ok(scroll2 > 0, `the chat scrolls (${scroll2})`);
-      await page.locator('[data-composer-plus-canvas-open]').click(); await canvas.waitFor({ timeout: 5000 }); await pause(300);
+      await (await menuRow('[data-composer-plus-canvas-open]')).click(); await canvas.waitFor({ timeout: 5000 }); await pause(300);
       await canvas.locator('[data-composer-plus-canvas-close]').click();
       await until(async () => (await canvas.count()) === 0, 'Back to the chat closes it');
       await pause(300);

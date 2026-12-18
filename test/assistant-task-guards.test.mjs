@@ -322,16 +322,23 @@ await check('item 7: no script outside the repository in a delegated turn', asyn
     assert.deepEqual(await bash(command), { kind: 'deny', reason: want }, command);
   }
   assert.deepEqual(await bash('node probe.mjs', web, cache), { kind: 'deny', reason: want }, 'a relative script in a cache workdir');
+  assert.deepEqual(await bash('node probe.mjs\r\n', web, cache), { kind: 'deny', reason: want }, 'review (P2): a CRLF line in a cache workdir');
   // Review 1 (P3, rule 13): the script where the shell takes it, source and ., $TMPDIR, the value of a wrapper option.
   for (const command of ['source /tmp/x.sh', '. /tmp/x.sh', 'node $TMPDIR/x.mjs', 'node ${TMPDIR}/x.mjs', 'sudo -u bob node /tmp/x.mjs', 'env -u X node /tmp/x.mjs',
     "bash -c -x 'node /tmp/p.mjs'", "bash -c -- 'node /tmp/p.mjs'", "bash -o pipefail -c 'node /tmp/p.mjs'", 'bash -o pipefail /tmp/p.sh', 'python3 -W ignore /tmp/p.py', 'node -r dotenv/config /tmp/p.mjs',
-    'deno run --allow-read /tmp/d.ts', 'bun run /tmp/b.ts', 'timeout 60 node /tmp/p.mjs', 'timeout -s KILL 5s node ~/Library/Caches/cp-probe/p.mjs', 'timeout -k 1m 2.5m python3 /tmp/p.py']) {
+    'deno run --allow-read /tmp/d.ts', 'bun run /tmp/b.ts', 'timeout 60 node /tmp/p.mjs', 'timeout -s KILL 5s node ~/Library/Caches/cp-probe/p.mjs', 'timeout -k 1m 2.5m python3 /tmp/p.py',
+    // 2026-12-17: bash reads "ls\r#" as one word (no comment), so it runs the script.
+    'ls\r# ; node /tmp/p.mjs', 'cd src\r\nnode /tmp/p.mjs\r\n',
+    // Review (P2): a CRLF line gives the script word a \r ("p.py\r", a file that the same text writes).
+    "cd /tmp; printf 'print(1)' > p.py\r\npython3 p.py\r\n"]) {
     assert.deepEqual(await bash(command), { kind: 'deny', reason: want }, command);
   }
   for (const command of ["pwsh -c '& /tmp/p.ps1'", "pwsh -co 'node /tmp/p.mjs'", "pwsh --command 'node /tmp/p.mjs'", "pwsh /c 'node /tmp/p.mjs'", "pwsh -cwa 'node /tmp/p.mjs'"]) {
     assert.deepEqual(await bash(command), { kind: 'deny', reason: want }, command);
   }
   assert.deepEqual(await pre({ name: 'pwsh', agent: web, arguments: { command: 'node /tmp/p.mjs' } }), { kind: 'deny', reason: want }, 'the pwsh tool');
+  // 2026-12-17: pwsh reads \r as a newline (it ends a # comment) and NBSP as white space.
+  for (const command of ['ls # x\rnode /tmp/p.mjs', 'node\u00a0/tmp/p.mjs']) assert.deepEqual(await pre({ name: 'pwsh', agent: web, arguments: { command } }), { kind: 'deny', reason: want }, `the pwsh tool: ${JSON.stringify(command)}`);
   for (const command of ['node test.mjs', 'node e2e/services.js check', 'npm test', 'node scripts/test.mjs', `node ${join(repo, 'test', 'x.test.mjs')}`,
     'cat ~/Library/Caches/cp-probe/probe-sub.mjs', 'ls ~/Library/Caches/cp-probe', 'node -e "console.log(1)"', 'git log --grep node /tmp/x', 'rm /tmp/x.log',
     'node test/x.test.mjs > /tmp/out.log', 'git -C /tmp/r status', 'timeout 60 npm test', 'timeout 60 node scripts/test.mjs']) {
@@ -396,14 +403,27 @@ await check('items 4 and 10: the after_review merge line', async () => {
   // is clean review, push (only when the approval names it), CI, merge.
   // Merge of origin/main (2026-12-04): the 2026-12-02 sentences come between the merge rule and the push, so the push
   // names "the merge rule above" (not "this rule", which would read as the plan line-number sentence).
-  const push = 'Push the branch only after the newest review round meets the merge rule above, and only when the approval names the branch push. Then, when the repository has a GitHub Actions workflow that runs on push, wait until the branch run passes (gh run watch) before the merge into main; when it fails, fix it on the branch and do not merge.';
+  // 2026-12-17 (Furkan's one-round rule): the push waits for the tests after the fixes of the one review round.
+  const push = 'Push the branch only after the fixes of that review round pass the tests, and only when the approval names the branch push. Then, when the repository has a GitHub Actions workflow that runs on push, wait until the branch run passes (gh run watch) before the merge into main; when it fails, fix it on the branch and do not merge.';
   assert.ok(line.includes(push), 'item 4: the branch push and CI run, in order');
   assert.ok(!line.includes('push the branch first'), 'no push before the review');
-  assert.ok(line.indexOf('Merge only when the newest round') < line.indexOf(push), 'the review rule comes before the push');
+  assert.ok(line.indexOf('A second or later review round is forbidden') < line.indexOf(push), 'the review rule comes before the push');
   assert.ok(line.includes('Commit every plan and state record on the branch before the merge into main. After the merge, make no commit on the branch: report the merge result instead, so the branch has no commit that main lacks.'), 'item 10: no commit after the merge');
-  // Error review of 2026-12-02: a Promes branch chat ran review rounds 5 to 9 for P4 plan text items only.
-  assert.ok(line.includes('Merge only when the newest round has no P0, P1 or P2 finding, its P3/P4 findings are fixed, and the tests pass after the fixes. After a round without P0, P1 or P2, fix its P3/P4 findings, run the tests, then do the merge steps below. Do not start a new review round only for P3/P4 fixes or for plan and state record changes. In IMPLEMENTATION_PLAN.md, do not cite line numbers of the plan file itself. Push the branch only'), 'item 5 of 2026-12-02: no new round for P3/P4 fixes');
-  const docs = JSON.parse(readFileSync(new URL('../docs/features.json', import.meta.url), 'utf8')).features.find((f) => f.id === 'assistant').llms;
+  // Error review of 2026-12-02: a Promes branch chat ran review rounds 5 to 9 for P4 plan text items only. Furkan's
+  // one-round rule (2026-12-17): exactly one round, all findings fixed, a test for each P0/P1/P2 fix, no second round.
+  // review-guard also gives P0 (review finding of 2026-12-17, P2): the line names P0 to P4.
+  assert.ok(line.startsWith(`${host.MERGE_KEEP_START} exactly once (one review round). Fix all its findings (P0 to P4), add a test for each P0/P1/P2 fix, and run the tests. Then do the merge steps below without another review round. A second or later review round is forbidden, also when the round had a P0, P1 or P2 finding. In IMPLEMENTATION_PLAN.md, do not cite line numbers of the plan file itself. Push the branch only`), 'one review round, then the merge steps');
+  for (const old of [/review-guard again/i, /newest (?:review )?round/i, /run review-guard[^.]*\bagain\b/i, /When the round had a P0, P1 or P2 finding/, /\(P1 to P4\)/, /(?<!P0\/)P1\/P2/, /(?<!P0, )P1 or P2/]) {
+    assert.doesNotMatch(line, old, `no second review round, and P0 in each severity: ${old}`);
+  }
+  const feature = JSON.parse(readFileSync(new URL('../docs/features.json', import.meta.url), 'utf8')).features.find((f) => f.id === 'assistant');
+  // The how text of each of the 13 languages names the P0/P1/P2 fixes, not only P1/P2.
+  assert.equal(Object.keys(feature.how).length, 13, 'how in 13 languages');
+  for (const [lang, how] of Object.entries(feature.how)) {
+    assert.ok(how.includes('P0/P1/P2'), `how (${lang}) names P0/P1/P2`);
+    assert.doesNotMatch(how, /(?<!P0\/)P1\/P2/, `how (${lang}) has no P1/P2 without P0`);
+  }
+  const docs = feature.llms;
   assert.ok(docs.includes(line), 'docs/features.json quotes the whole line');
   assert.ok(readFileSync(new URL('../llms.txt', import.meta.url), 'utf8').includes(line), 'llms.txt too (npm run build:readme)');
   for (const task of LINES) assert.ok(docs.includes(JSON.stringify(task).slice(1, -1)), `docs/features.json quotes the task line: ${task}`);

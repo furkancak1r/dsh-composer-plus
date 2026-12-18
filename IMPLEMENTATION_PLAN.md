@@ -1,3 +1,720 @@
+# Shell reader: carriage return and pwsh whitespace (branch fix/shell-reader-carriage-return, base main e14fe76a, 2026-12-17)
+
+Approval: Furkan, Assistant chat, 2026-12-17, token `2026-12-17-cr-acik-1`, exact text: "Onaylıyorum (canlı değil): Composer Plus ortak kabuk okuyucusundaki satır başı karakteri açığı yeni dalda düzeltilsin, testler ve tek review, yalnız yerel commit". Scope: the fix in this branch, tests, one review round, local commits only. Out of scope: push, main merge, live copy, release, DSH restart, git fetch, `docs/features.json`, README texts, Tether, `feat/approval-guard-rules` (read-only reference b28a9ca6).
+
+## Objective
+
+The shared shell reader `shellCommands` (index.js) and its port in `opencode/src/guards.mjs` must read a command text as the shell reads it. Today they read `\r` as a blank for sh, bash and pwsh. So `cat x\r# ; npm publish` is read as the command `cat x` and a comment, but bash runs `npm publish` (bash reads `x\r#` as one word, so `#` does not start a comment).
+
+## Callers (verified)
+
+- `blockedHit` → `installBlockedCommands` (Blocked commands).
+- `removalKinds` (branch and worktree removal guard).
+- `scratchScript` → the delegated-turn guard (`DELEGATED_SCRIPT`).
+- `assistantReadObservation` refuses `/[;&<>`$\n\r]/` before it calls the reader: not affected.
+- `opencode/src/guards.mjs` `shellCommands` → `evaluateGuards` → Blocked commands of the OpenCode plugin.
+- Protected files and Tether do not use the reader.
+
+## Decision
+
+- Read the text as each shell reads it (AGENTS.md rule 13). No blanket refusal of these characters: Blocked commands has no "cannot read" path, and a refusal would refuse CRLF text without a reason. The removal guard keeps its own fail-closed path.
+- sh and bash (GNU bash manual, Definitions: blank = space or tab; metacharacters = blank, newline, `| & ; ( ) < >`): `\r`, `\v`, `\f`, NBSP and other characters stay in the word. Remove `\r` from the blank test and from the `{`/`}` group end list.
+- pwsh (PowerShell CharTraits.cs, tokenizer.cs):
+  - `\r` is a newline like `\n`: it ends a command and a `#` line comment.
+  - A backtick before `\r` or `\r\n` is a line continuation.
+  - Whitespace: space, `\t`, `\v`, `\f`, NBSP, U+0085 and the Unicode separators (`\p{Z}`). U+FEFF stays in the word.
+- `env -S` in the removal guard: coreutils `build_argv` splits on space, `\t`, `\n`, `\v`, `\f`, `\r`. Replace `[\v\f\r]` with a space in that value, so `env -S 'git\rbranch\r-D\rx'` stays caught after the reader change and the `\v`/`\f` forms get caught.
+- Same reader changes in `opencode/src/guards.mjs`.
+- The reader stays linear in the text length (the `#` comment skip is one loop to the next line end).
+- CRLF text (found by the new rows): bash gives the last word of each CRLF line a `\r` (`publish\r`, `status\r`).
+  - `blockedHit` (both copies): a word with white space at its ends counts as written and trimmed, so `npm publish\r\n` still matches `npm publish`. A rule only matches more often.
+  - `removalKinds` (after the review, P1): paths and operands stay as written. Only names are read without white space at the end (`nameOf`, `trimEnd`): `unreadName`, the git subcommand, the git option words after it (`rest`) and the worktree verb. Else `git status\r\n` was odd (the subcommand `status\r` cannot be read); git's `help.autocorrect` runs the closest subcommand for such a word. The first commit trimmed every word, and the review showed that this hid removals (see Review).
+  - `scratchScript` (after the review, P2): the extension test ignores white space at the end of the script word (`p.py\r`).
+  - `PWD_TEXT`: not changed (the first commit changed it; the review showed that the change had no effect, so it was put back).
+
+## Checks
+
+- Red before the fix (each file run on the base code): `test/blocked-commands.test.mjs` ("cat x\r# ; npm publish" has only `cat x`), `test/removal-guard.test.mjs` (9 wrong rows: the CR comment rows, pwsh comment and NBSP/U+2028, env -S with `\v`, `\f`, `\n`), `test/assistant-task-guards.test.mjs` (load hook with `git show HEAD:index.js`, no file written: "ls\r# ; node /tmp/p.mjs" allowed), `test/opencode-pdos.test.mjs` (`allow !== deny` for "ls\r# ; rm x").
+- Green after the fix: the four files; `node --check` on both files; `git diff --check`.
+- No new false refusal: CRLF lines of normal commands (`git status\r\n`, `git branch\r\n`, `git worktree list\r\n`, `rm -rf build\r\n`, `cd src\r\nls\r\n`, `npm test\r\n`) give `none`; `ls -la\tsrc\nnpm install\r\n` matches no rule.
+- `npm test`: 197/197 passed (83 s, 4 jobs).
+- Browser (headless, dsh 0.2.1-rc.2, Mergen playwright, TMPDIR in the cache folder): `test/browser-harness-ideas.mjs` PASS (step 4b: Blocked commands denies npm publish), `test/browser-worktree-chats.mjs` PASS (branch removal in a real dsh).
+
+## Review (one round, damon-reviewer subagent, on 791d924c)
+
+- P1 `removalKinds` trimmed every word, so a quoted word became an operator, an option or another path: `rm -rf a ' >' <own>`, `rm -rf ' --help' <own>`, `mv ' -t' <own> /tmp/x`, `find ' -name' x <own> -delete`, `mkdir ' ' && rm -rf ' /../../fix-x'` gave none (the reviewer checked bash 5.3 and BSD rm, mv and find). Fix: no word trim, only names (`nameOf`). Test: 13 rows in `test/removal-guard.test.mjs` (also `>\r` and `2>\r`, which were none on main too, and pwsh), red on 791d924c, green now.
+- P2 `scratchScript`: `cd /tmp; printf 'print(1)' > p.py\r\npython3 p.py\r\n` and `node probe.mjs\r\n` in a cache folder were allowed (the word `p.py\r` has no extension). Fix: `script.trimEnd()` in the extension test. Test: two deny rows in `test/assistant-task-guards.test.mjs` item 7, red on 791d924c (`undefined`), denied now.
+- P3: the `PWD_TEXT` change had no test that only it changes, and some new rows pass on main too (control rows). Fix: the `PWD_TEXT` change and its four rows were removed; the control rows stay as no-regression rows.
+- P4: none.
+- After the fixes: the four test files pass, `node --check index.js`, `git diff --check`, `npm test` 197/197 (71 s).
+
+## Not verified
+
+- bash with `\v`, `\f`, NBSP: from the bash manual, and the reviewer's probe (bash 5.3.20, bash 3.2, zsh, dash: these characters stay in the word). A direct probe of this chat was refused by the removal guard and was not tried again.
+- The browser tests ran on 791d924c, not again after the review fixes (the fixes change only `removalKinds` names and `scratchScript`; `npm test` covers both).
+- GNU rm, mv and find (only BSD ones were probed by the reviewer); GNU env -S (macOS env -S splits on `\v`, `\f`, `\r`, `\n`: checked by the reviewer).
+- zsh blank rules for `zsh -c`: assumed the same as bash.
+- cmd.exe whitespace for `cmd /c` (read as pwsh text).
+- pwsh smart quotes and dashes (U+2018–201E, U+2013–2015): not in this change.
+- No local pwsh.
+
+## Finish phase (main merge, push, CI)
+
+Approval (Furkan, exact text, typed in the Assistant chat on 2026-12-17, onay-jetonu `2026-12-17-cr-1`, not live): "Onaylıyorum (canlı değil): Composer Plus satır başı işi yeni sohbette sürsün, eski sohbet arşivlensin; fix/shell-reader-carriage-return dalına git merge main alınsın, çakışmalar (IMPLEMENTATION_PLAN.md, index.js) elle çözülsün; plan son kontrol noktasıyla commit edilsin; tek review, testler, dal push ve CI, main'e merge ve push, main CI okunsun; fix/red-browser-tests dalı silinsin; geçici klasör silinsin: /Users/furkancakir/Library/Caches/fix-red-browser-tests". This chat's scope: the merge of main, the plan commit, one review round, the tests, the branch push and CI, the merge into main, the main push and main CI. Another agent removes the fix/red-browser-tests branch and the folder. Out of scope: the live copy, Tether code, the real pwsh behavior (smart quotes, long dashes).
+
+- Start: HEAD d8e0ed11, local main 4e2d32e8, clean tree. origin/main is 1c259275 (one commit after 4e2d32e8: PDOS routes and `test/pdos-routes.test.mjs`, no file of this branch).
+- Merge commit 9f96c43d (`git merge main`, main 4e2d32e8). Conflicts only in `IMPLEMENTATION_PLAN.md` and `index.js`, resolved by hand with the edit tool.
+- `IMPLEMENTATION_PLAN.md`: this section first, then main's plan unchanged (checked with `cmp` against the two parents).
+- `index.js`, two hunks in `shellCommands`:
+  - The command end: main's pwsh call operator line (`&` sets `call`) stays, and the line end test keeps the branch form (`\n` or `\r`; `\r` reaches it only in pwsh).
+  - The `{`/`}` group end: the branch's end test (`blank()`, and `\r` only in pwsh; sh keeps `{\r` in the word) and main's `groupStart()` test (in sh a `{` after a program word is an argument), both. The `#` comment: the branch's loop (pwsh: `\r` ends the comment).
+- Expert check (raw diff of both parents against e14fe76a; the review below refuted the first reading): main's other `index.js` changes (expanded words `seen.exp`, the call operator, the pwsh `$_` reads, `groupStart`, the ssh commands, `iex -Command`, `cmd` without `/c`) read their words from `shellCommands`. The ssh command and `-o ProxyCommand` texts go again to `shellCommands` as sh and as pwsh, so the sh reading keeps `x\r#` as one word and reads the command after it. `groupStart()` can only make fewer `{` open a group; `{\r` in sh stays a word as before. One place reopened a gap: main's pwsh `-Command -` / `-File -` stdin check compared the switch word exactly (review P2 below).
+- Tether: no change. The fix adds no `FEATURES` id and no route, so `tether/FEATURES.md` gets no row.
+
+### Review (one round, merge-reviewer subagent, on 9f96c43d and 20c52307)
+
+- P2: `removalKinds` (main's F9 stdin check) compared the pwsh switch word exactly. Since the branch keeps `\r` in sh words, `echo 'git branch -D x' | pwsh -Command\r -` (also `-c\r -` and `ssh h pwsh -Command\r -`) gave `none` after the merge and `odd` on main. pwsh trims each switch word (PowerShell master, `CommandLineParameterParser.cs` `GetSwitchKey`: `args[argIndex].Trim()`) and compares the value exactly (`ParseCommand`, `ParseFile`: `args[i] == "-"`), so pwsh reads the commands from its standard input. The reviewer named two more places with the same cause (out of its scope, fixed here because the cause is the same): `rereads` did not read the text of `pwsh -Command\r "…"` (Blocked commands missed `npm publish`), and the EncodedCommand test missed `-ec\r`.
+  - Fix: `psTrim` (index.js and `opencode/src/guards.mjs`): trims a pwsh switch word as .NET `String.Trim` does (`\t` to `\r`, U+0085, Unicode separators), linear. Used for the switch words of `rereads` (both copies) and of the pwsh stdin and EncodedCommand checks in `removalKinds`. The value `-` stays an exact compare (`-Command -\r` reads no standard input). The sh `-c` checks keep the raw word (bash 5.3 refuses `-c\r`: "invalid option", exit 2, checked here).
+  - Tests: `test/removal-guard.test.mjs` (CR rows: five `odd` rows, two sh rows that read the pwsh text, one pwsh tool row), `test/blocked-commands.test.mjs` (three `pwsh -Command\r "npm publish"` forms), `test/opencode-pdos.test.mjs` (two bash rows). The three files are red with the old code (20c52307, a detached copy with the new test files: 4 wrong removal rows, the blocked and the opencode assertion) and green now.
+- No P0, P1, P3 or P4 findings.
+- Checks after the fix: the four guard test files pass, `node --check index.js`, `git diff --check`. `npm test`: 197/197 in four runs on the final code (one earlier run, before a variable rename only, gave 196/197 with `test/removal-guard.test.mjs` red; three later runs of that file alone passed, so the failing check is not known).
+
+### Not verified (finish phase)
+
+- A direct `node -e` probe of the merged reader with `\r` rows: the removal guard of this chat refused the bash call (its text has a branch removal), and it was not tried again. The proof is the test rows and CI.
+- pwsh behavior comes from reading its source (`GetSwitchKey`, `ParseCommand`), not from a run (no local pwsh).
+- Windows cmd and OpenSSH handling of `/c\r`.
+- Which check of `test/removal-guard.test.mjs` failed in the one red `npm test` run (the output was read with a filter that did not show it). The memory notes a known load-timing flake of that file (branch fix/flaky-tests-under-load).
+- `npm run test:all` (direct): the removal guard of this chat refused both calls (with a home folder set by variables), and it was not tried again. `npm test` runs the same `test:all` steps with an empty home for each step.
+
+### Open items (outside this approval)
+
+- A detached worktree `~/Library/Caches/shell-reader-cr-merge/red-check` (made for the red proof) stays: the removal guard refused `git worktree remove`. Its removal needs Furkan's approval in the Assistant chat.
+
+## Last checkpoint
+
+2026-12-17: merge commit 9f96c43d (main 4e2d32e8), plan commit 20c52307, then the review fix commit and this plan commit. Last passing command: `npm test` (197/197). Open steps: the branch push and branch CI, the merge into main, `npm test` on main, the main push, main CI. After the merge into main, no commit on the branch.
+
+---
+
+# Five red browser tests on main (branch fix/red-browser-tests, base main ea486c9b, 2026-12-16)
+
+Approval (Furkan, exact text, typed in the Assistant chat on 2026-12-16, onay-jetonu 2026-12-16-cp-sohbet-2, not live):
+"Onaylıyorum (canlı değil): Composer Plus'ta sabitlenen proje hep üstte dalı (README cümlesi dahil) ve onay kuralı dalı
+yeni sohbetlerde sürsün: güncel main elle alınsın (plan, client.js, features.json ve README dil metinleri), review
+bulguları düzeltilsin, testler, ekran görüntüsü ve review; main'de kırmızı 5 tarayıcı testi yeni dalda düzeltilsin; Auto
+review onay kuralı dalı da düzeltilsin; hepsi yalnız yerel commit". This branch is the part "main'de kırmızı 5 tarayıcı
+testi yeni dalda düzeltilsin". Local commits only: no push, main merge, live copy, release, npm publish, DSH restart, or
+branch/worktree/folder removal. No change in MAIN. No Tether code (a difference goes to tether/FEATURES.md).
+
+## Goal
+Each test passes on each dsh version where it failed on main, with no weaker assertion. The cause of each red run is
+proven by raw output (not a timeout change alone). No test is skipped.
+
+## Tests and versions (red on main in earlier runs)
+| Test | Versions |
+|---|---|
+| test/browser-dismiss-task.mjs | 0.3.0 (rc.2) |
+| test/browser-idle-cpu.mjs | 0.3.0 (rc.2), 0.2.2-rc.5 |
+| test/browser-status-refresh.mjs step 3 | 0.3.0 (rc.2), 0.2.0-rc.2, 0.2.1-rc.2 |
+| test/browser-panel-cap.mjs | 0.3.0 (rc.2), 0.2.3-alpha.4 |
+| test/browser-idle-cpu.mjs view `canvas-motion` | 0.2.2-rc.5 |
+
+## Before runs (headless, chromiumSandbox true, one test at a time)
+| Test | dsh | Runs | Failing line (raw output) |
+|---|---|---|---|
+| status-refresh | rc.2, 0.2.0-rc.2, 0.2.1-rc.2 | 3/3 red each | :247 wait for `.cp-st-summary` "acme-api" after "Morning summary please" (30 s) |
+| dismiss-task | rc.2 | 3/3 red | :42 "timed out: two failed tasks" (both tasks "done") |
+| idle-cpu | rc.2 | 1 red (seed), 1 hung, 1 EADDRINUSE 3960 (the hung run's dsh) | scripts/demo-card-stack.mjs:316 "the sample data did not come" (4 tasks done, 0 running) |
+| idle-cpu | 0.2.2-rc.5 | 3 INACTIVE_EFFECT at start (index.js:11688), 2 runs red | :154 "canvas-motion: 1820 / 1811 style passes in 30 s" |
+| panel-cap | rc.2 | 3/3 red (1 hung) | :117 "dsh's panel counts 24 subagents" |
+| panel-cap | alpha.4 | 1 red | :145 (ea486c9b) "the old place under the reply cards" |
+
+## Causes (raw output)
+1. status-refresh: the fake model's `isOwn` took Composer Plus's hidden to-do note ("[Composer Plus → Assistant] These
+   to-do items wait …", index.js `composer-plus-todo-close`, commit 5936b9bc) as the user's newest message; it answered
+   'ok' and never called status_summary_set. Fix: the test's `isOwn` leaves out
+   `^\[Composer Plus → Assistant\] These to-do items wait` (the same pattern as the other tests).
+2. dismiss-task and idle-cpu rc.2 seed: dsh 0.2.3+ starts a subagent child's prompt with "Agent <name> sent a message: "
+   (dsh-subagent continuation-messages.ts createAgentMessage). scripts/demo-card-stack.mjs matched `^DEMO-FAIL:`,
+   `^DEMO-DONE`, `^DEMO-RUN` only at the start. Fix: strip that prefix (other tests already accept it).
+3. idle-cpu rc.2 spinner check: dsh 0.3 draws the spinner with spans (`state-dot-rotate`, `breathe-*`; StateDot.tsx),
+   no `state-dot-spin`. Fix: accept `state-dot-(spin|rotate)`; on span spinners the Settings step checks that the switch
+   removes and adds its style while the span count stays the same and one span animation runs.
+4. panel-cap rc.2: dsh 0.3 shows the count as the Alt ajanlar section's total badge (SessionPanel.tsx
+   `data-activity-badge="total"`; it counts all rows, running and finished, so on 0.3 the wait checks only the row
+   count), not "24 tamamlandı"; its fold is `button[data-activity-fold]`. After the fold opens, the first read sees the
+   stack at its old place (235 / 316) and the next read is right: "right after 2 reads (101-103 ms)" in 3 of 3 rc.2 runs
+   on the final code. The stack follows dsh's panel one render later (wait fix: after the first read with the stack,
+   Onayla and the message box, at most 1 s more of reads every 100 ms for a place without a fault, then check that read).
+5. panel-cap alpha.4 step 2b: since 6f0a877f (2026-12-14, Furkan's "Alt ajanlar" fix) dsh's docked panel stays visible
+   over the reply cards, so the stack stays under it (seat `dsh`); the test still waited for the old place. Fix: step 2b
+   checks the stack under dsh's panel and that the feed text ends left of dsh's panel.
+6. idle-cpu rc.5 canvas-motion: Composer Plus's own canvas line animation `cp-cv-flow` (stroke-dashoffset on the two
+   `path.run` lines while tasks run). PAUSE='.cp-cv-lines' IDLE_S=10: styleCount 79 and PASS; without: 1811 per 30 s.
+   A fix changes a visible feature: OPEN, options for Furkan (see Open steps).
+7. idle-cpu rc.5 INACTIVE_EFFECT (index.js:11688 installUntangle ctx.inject): seen 3 times after the hung run; not seen
+   in 3 later rc.5 starts. Memory note: a known dsh start flake. Not changed.
+
+## After runs (headless, chromiumSandbox true, one test at a time; main ca2b7ce8 merged in 9136b10f)
+Runs on the final test code (review round 2 fixes, the commit after 1a71fc4f), 2026-12-17:
+| Test | dsh | Runs |
+|---|---|---|
+| panel-cap | rc.2 | 3/3 PASS |
+| panel-cap | alpha.4 | 1/1 PASS (plus 2/2 PASS on 1a71fc4f: the same check() without the read count) |
+| idle-cpu `IDLE_S=10 VIEWS=damon,running` | rc.2 (span branch) | 2/2 PASS (plus 1/1 on 1a71fc4f) |
+| idle-cpu `IDLE_S=10 VIEWS=damon,running` | rc.5 (SVG branch) | 2/2 PASS (plus 1/1 on 1a71fc4f) |
+| status-refresh | 0.2.0-rc.2 / 0.2.1-rc.2 / rc.2 | 1/1 PASS each (plus 1/1 on rc.2 on 1a71fc4f) |
+
+Earlier runs (72504011 and 9136b10f, before the review fixes):
+| Test | dsh | Before | After |
+|---|---|---|---|
+| status-refresh | rc.2 / 0.2.0-rc.2 / 0.2.1-rc.2 | 3/3 red each | 3/3 PASS each |
+| dismiss-task | rc.2 | 3/3 red | 3/3 PASS (also PASS once on alpha.4 and rc.5: the shared script) |
+| panel-cap | rc.2 | 3/3 red | 3/3 PASS (2 of them after the main merge) |
+| panel-cap | alpha.4 | 1/1 red | 3/3 PASS (after the main merge) |
+| idle-cpu damon, running views | rc.2 | red (seed, then spinner check) | PASS (VIEWS=damon,running; IDLE_S=30 once, 10 once) |
+| idle-cpu damon, running views | rc.5 | PASS | PASS (IDLE_S=10) |
+| idle-cpu canvas-motion | rc.5 / rc.2 | red 1820, 1811 / not reached | red: rc.5 311 per 5 s; rc.2 1881 per 30 s. Fixed in 34c57e2e (cause 6, see "Canvas line fix") |
+- `npm test` after the merge: "test:all: 197/197 passed". `git diff --check`: clean.
+
+## Done: idle-cpu canvas-motion (Furkan chose option 1 on 2026-12-17; fixed in 34c57e2e)
+The red check is right: Composer Plus's own `cp-cv-flow` (client.js TODOS_CSS, `.cp-cv-lines path.run`, a
+stroke-dashoffset animation, 2 s, infinite) makes about 60 style passes per second while a task runs and the canvas is
+open. Options:
+1. Recommended: the running lines stay blue and dashed but do not move (no animation; like reduced motion now).
+   Lowest CPU; the moving "flow" look goes away.
+2. `steps()` timing (for example 4 steps per second): the dashes still move, in small jumps; about 4 style passes per
+   second (not measured).
+3. Keep the animation and leave the canvas lines out of the test's budget (PAUSE `.cp-cv-lines`): no product change,
+   but a weaker check (the rule of this task: needs Furkan's yes).
+
+## Canvas line fix (34c57e2e, 2026-12-17)
+Approval (Furkan, exact text, typed in the Assistant chat on 2026-12-17, onay-jetonu 2026-12-17-cp-tuval-1, not live,
+local commit only): "Onaylıyorum (canlı değil, yalnız yerel commit): Composer Plus tuvalindeki çalışan iş çizgisi
+hareketsiz kesik çizgi olsun; features.json'daki tuval cümlesi İngilizce, Çince, Türkçe, İspanyolca, Portekizce
+(Brezilya), Fransızca, Almanca, Rusça, Japonca, Korece, Endonezce, Vietnamca, Hintçe metinlerde ve llms metninde
+güncellensin, README'ler ve llms.txt deponun kendi komutuyla yeniden üretilsin; test, ekran görüntüsü, review".
+Changes:
+- client.js TODOS_CSS: no `animation:cp-cv-flow`, no `@keyframes cp-cv-flow`, no reduced-motion rule for `path.run`.
+  Kept: stroke `--dsw-alias-state-business-primary`, width 3, `stroke-dasharray:12 10`, `circle.run`. Two comments.
+- docs/features.json `assistantTodos` (index 54): only the canvas line sentence in the 13 `how` texts and `llms`
+  (checked by a script: no other feature, key or language changed). `npm run build:readme`: each of the 13 READMEs and
+  llms.txt has 1 changed line (`git diff --numstat` 1/1), the same sentence.
+- test/browser-status-canvas.mjs: computed style of each `path.run` (the real lines plus one probe path for a moment,
+  because the demo's tasks can end first): stroke-dasharray not 'none', animationName 'none', `getAnimations()` empty.
+  New `PLUGIN=<folder>` runs it on another Composer Plus copy.
+- test/assistant-todos-client.test.mjs (npm test): the `path.run` rule has the dash and the blue stroke, no
+  `animation`; no `cp-cv-flow` in the CSS.
+- Tether: no change (no line animation under tether/; the canvas is desktop only in tether/FEATURES.md).
+Checks (headless, chromiumSandbox true, one test at a time):
+| Check | dsh | Result |
+|---|---|---|
+| `npm test` | - | 197/197 passed |
+| browser-status-canvas (new code) | 0.3.0-rc.2, 0.2.1-rc.2 | PASS each ("still: 12px, 10px") |
+| browser-status-canvas, `PLUGIN=` main folder (main 06bd9d8b; its client.js blob 5bce006a = the branch before the fix) | 0.3.0-rc.2 | RED as expected: `[{"dash":"12px, 10px","animation":"cp-cv-flow","running":1}]` |
+| browser-idle-cpu `IDLE_S=10`, all 3 views, same budget | 0.3.0-rc.2 | PASS; canvas-motion styleCount 125 (before: 628, red) |
+| browser-idle-cpu `IDLE_S=10`, all 3 views, same budget | 0.2.2-rc.5 | PASS; canvas-motion styleCount 74 (before: 1811 per 30 s) |
+| browser-status-refresh | 0.2.3-alpha.4, 0.2.2-rc.5 | PASS each |
+| browser-panel-cap | 0.2.2-rc.5 | PASS |
+Shots: ~/Library/Caches/fix-red-browser-tests/shots/idle-canvas-motion-0.3.0-rc.2-{before,after}.png (the same look:
+blue dashed lines; only the motion is gone), plus idle-{damon,running,canvas}-{motion,reduced-motion}-<dsh>-after.png
+of 0.3.0-rc.2 and 0.2.2-rc.5.
+
+Review round 3 (review-guard-3, default model, on `git diff main...HEAD` at 34c57e2e): P0 0, P1 0, P2 0, P3 2, P4 3.
+Fixed in the next commit without a new round (rule: a round with no P1/P2):
+- P3: the canvas check read only the path's own animation; an animation of a parent, SMIL or a script also moves the
+  dashes. Now it also reads `strokeDashoffset` of each `path.run` twice, 1 s apart, and needs the same value (the probe
+  is removed in `finally`; a redraw in that second reads again, at most 3 times).
+- P3: `PLUGIN=` with a copy without `.git` would send the usage count (index.js installActiveCount: `dev` = a `.git`
+  next to index.js). `demoHome` (scripts/demo-card-stack.mjs) now refuses a plugin folder without `.git`; this also
+  covers PLUGIN in browser-reply-scroll. Comments name `git worktree add --detach <dir> <commit>`.
+- P4: the count of real lines is read in the same evaluate as the probe (not from the earlier layout read).
+- P4: vi "màu xanh" → "màu xanh dương" (blue, as in changesPanel); `npm run build:readme` wrote README.vi.md only.
+- P4: stale "moving line" / "restarts their animation" wording in test/assistant-todos-client.test.mjs,
+  test/browser-idle-cpu.mjs and a client.js comment. (tether/FEATURES.md keeps its dated 2026-12-07 history: Tether
+  is out of scope.)
+Checks after the fixes:
+| Check | dsh | Result |
+|---|---|---|
+| `npm test` (before the last client.js comment-only edit) | - | 197/197 passed |
+| `node --check client.js`, `node test/assistant-todos-client.test.mjs` (after it) | - | ok |
+| browser-status-canvas (new code) | 0.3.0-rc.2 | PASS ("still: 12px, 10px, offset 0px after 1 s") |
+| browser-status-canvas, `PLUGIN=` main folder (old code) | 0.3.0-rc.2 | RED as expected: `{"offset":"0px","animation":"cp-cv-flow","running":1,"later":"-22.0006px"}` |
+| `demoHome(1, { plugin: <folder without .git> })` | - | throws "is not a git checkout (no .git)" |
+| browser-idle-cpu `IDLE_S=10 VIEWS=canvas` | 0.3.0-rc.2 | PASS; canvas-motion styleCount 114 |
+
+## Open: Light running spinners docs on dsh 0.3 (development on hold, docs not changed)
+`docs/features.json` `lightSpinners` (13 `how` texts, `llms`, and the generated READMEs and llms.txt) says that the
+switch has no effect on dsh 0.2.3-alpha.4. dsh 0.3.0-rc.2 also draws the spinner with spans (cause 3), so the switch has
+no effect there too. The sentence should name "0.2.3-alpha.4 and later". Not changed: Composer Plus development is on
+hold (Furkan, 2026-12-16).
+
+## Last passing commands
+- `TMPDIR=~/Library/Caches/fix-red-browser-tests/tmp npm test` (197/197, 2026-12-17 10:3x, after the review 3 fixes).
+- `TMPDIR=… PLAYWRIGHT=~/Desktop/FurkanPRS/Kodlar/Projeler/test/Mergen/node_modules/playwright node test/browser-<x>.mjs <bin>`
+  for status-refresh, dismiss-task, panel-cap; `IDLE_S=10 VIEWS=damon,running … node test/browser-idle-cpu.mjs <bin>`.
+- Canvas: `… node test/browser-status-canvas.mjs <rc.2 bin>` (PASS), `PLUGIN=<main folder> …` (red on the old code),
+  `IDLE_S=10 [VIEWS=canvas] … node test/browser-idle-cpu.mjs <bin>` (PASS on rc.2 and rc.5).
+
+## Not verified
+- Why canvas-motion passed on 2026-12-07 (0a631069: "browser-idle-cpu 3×30 s PASS"): the run of the old commit outside
+  the repo was refused; Chrome is now 159. Not known.
+- The idle-cpu hang (two runs over 12 min, no child process) and INACTIVE_EFFECT at rc.5 start: not reproduced later.
+- idle-cpu Settings step: it ran in each VIEWS=damon,running PASS run (one dsh given = the last): the span branch on
+  rc.2, the SVG branch on rc.5. With the canvas view it is not reached (canvas fails first).
+- Check 3 (3 runs per version) on the final code: met for panel-cap rc.2 only. panel-cap alpha.4 has 3 runs over the
+  two last commits (2 + 1), idle-cpu 3 per version over the two last commits (1 + 2), status-refresh 1 on 0.2.0-rc.2
+  and 0.2.1-rc.2 and 2 on rc.2 after 72504011's 3/3 each. The changes after 72504011 in status-refresh are only the
+  narrower note pattern.
+- dismiss-task after the review fixes: not run again (scripts/demo-card-stack.mjs did not change after 72504011).
+- The agent-message prefix: read in the rc.2 source only (the reviewer), not in alpha.4.
+- status-refresh on alpha.4 and rc.5, panel-cap on rc.5: run once each on 34c57e2e (PASS), not 3 times.
+- Canvas fix: browser-status-canvas after the review 3 fixes ran on rc.2 only (0.2.1-rc.2 PASS was on 34c57e2e, before
+  the stronger offset check); idle-cpu after the fixes: canvas view on rc.2 only (all views on rc.2 and rc.5 on
+  34c57e2e). `npm test` on the final commit 9e0a4d43: 197/197 passed (main still 06bd9d8b).
+- dismiss-task and panel-cap on rc.2 after the main 06bd9d8b merge (it changed client.js, 300 lines, pinned projects):
+  1 run each (PASS, 2026-12-17 10:4x, on the review 3 fixes), not 3.
+- The usage-count requests of a copy without `.git`: read in index.js, not seen in a run.
+
+Bins: ~/ai-maintenance/dsh-composer-plus/dsh/<version>/node_modules/@deepseek-ai/dsh/lib/bin.js (0.3.0-rc.1, 0.3.0-rc.2,
+0.2.3-alpha.4, 0.2.2-rc.5 ...); 0.2.0-rc.2 and 0.2.1-rc.2 only in
+~/Documents/testdeepseekharness/work/dsh-0.2.x-rc.2/node_modules/@deepseek-ai/dsh/lib/bin.js. "0.3.0" = the newest
+installed 0.3.0 build, 0.3.0-rc.2 (no 0.3.0 final is installed). Playwright: ~/Desktop/FurkanPRS/Kodlar/Projeler/test/Mergen/node_modules/playwright (1.58.0).
+Work files: ~/Library/Caches/fix-red-browser-tests (TMPDIR for the demo homes).
+
+## Checks
+1. Before: each red test headless 3 times per listed version; record stable red or flaky and the failing line.
+2. Cause in the test or the product, proven by raw output. Product wrong: fix the product. Wrong wait condition: fix the
+   wait. No weaker assertion.
+3. After: `npm test`; each fixed test 3 times per affected version.
+4. Merge the newest local main by hand if it moved, before the final review.
+5. review-guard (separate subagent, damon-reviewer preset) on `git diff main...HEAD`.
+
+## Last checkpoint
+2026-12-17 15:5x: Light running spinners fix and docs (onay-jetonu 2026-12-17-kirmizi-1; approved: push of this branch, merge into main, push of main; not live).
+- Merges: origin/main be23609c → 821f6675 (plan file: both sides kept by hand). After the fix commit, origin/main moved to c1400c26 (removal guard pwsh/ssh); merged → 1f6e4975 (plan file: both sides kept by hand, conflict markers only; index.js, test/removal-guard.test.mjs, tether/FEATURES.md merged without a conflict).
+- Measured before the fix (dsh 0.3.0-rc.2, `IDLE_S=10 VIEWS=damon,running`): with the switch on and off the arc spans keep `dsh-state-dot-breathe-left/right` and the rotor keeps `state-dot-rotate`; styleCount on 79 / 120, off 68 / 111. The switch had no effect: its CSS matched only the SVG `circle:last-child`; dsh 0.2.3-alpha.4 and later draw `span[data-state="ongoing"]` (track, rotor, two `[data-side]` clips with an arc span).
+- Fix (46f146d5): client.js LIGHT_SPINNERS_CSS keeps the SVG rule and adds `span[data-state="ongoing"] span[data-side] > span[class] { animation: none; }` (no hashed class names). The arc keeps its length (authored rotate ±81deg, the same shape as dsh reduced motion); the rotor still turns.
+- After the fix (0.3.0-rc.2): on: no breathe animation runs, 3 rotor rotations run, styleCount 73–81 / 108–120; off: each arc span has its breathe name again and a visible one runs. `LIGHT_SPINNERS=0 IDLE_S=10 VIEWS=damon` is red ("the spinner's arc spans do not breathe"), so the check sees the switch. CPU (browserCpuMs per 10 s) is diagnostic only: on 778–1809, off 1902/1980; not a proven reduction.
+- Tests: test/browser-idle-cpu.mjs (span branch: on = no breathe, arc names none, rotor turns; off = breathe names back, one runs; on again = same) and test/light-spinners.test.mjs (both rules, exact declarations).
+- Docs: `lightSpinners` in docs/features.json (13 `how` texts and `llms`): the last sentence now states the measured 0.3.0-rc.2 effect; `npm run build:readme` changed 1 line in each of the 13 READMEs and llms.txt; `node scripts/build-docs.mjs --check` passed (15 files).
+- Tether: no change (tether/FEATURES.md: the phone draws its own spinner).
+- Review (one round, Furkan's rule): review-final on `git diff origin/main` (be23609c): no verified findings (P0–P4: 0). No second round.
+- Checks: `npm test` 197/197 on 1f6e4975 (100 s). On 821f6675 + the fix (before the c1400c26 merge): browser-panel-cap PASS, browser-status-canvas PASS, `IDLE_S=10 VIEWS=damon,running` browser-idle-cpu PASS, all on 0.3.0-rc.2.
+- Not verified: 0.2.3-alpha.4 itself (only its StateDot source was read); the SVG branch on 0.2.2-rc.5 not run again after the fix; the CI smoke tests on dsh@0.2.1-rc.2 (not installed here).
+- Open steps: push the branch, branch CI (test, browser), merge into main (`--no-ff`) in the main folder, `npm test` on main, push main, main CI (test, browser). No branch commit after the merge.
+2026-12-17 13:19: chat stopped at the 150 tool call limit; the next chat continues from this record. Branch fix/red-browser-tests, not pushed. Merge of origin/main e14fe76a is commit e4233545 (plan file: both sides kept by hand; docs/features.json auto-merged, valid JSON, 94 features, 79 routes; `npm run build:readme` printed "docs are up to date"; `node scripts/build-docs.mjs --check` passed, 15 files). origin/main and the main folder: e14fe76a (the main folder was last checked at the start of this chat and not changed). Live copy: not touched.
+Checks on e4233545: `npm test` 197/197 (exit 0). `browser-status-canvas.mjs` PASS on 0.3.0-rc.2. `IDLE_S=10 VIEWS=canvas browser-idle-cpu.mjs` PASS on 0.3.0-rc.2: canvas-motion 113 style passes in 10 s (before the change, same budget: 628 in 10 s, plan record), 0 canvas lines redrawn, running lines have no animation; reduced-motion 4 style passes. Screenshot after the merge: ~/Library/Caches/fix-red-browser-tests/shots/idle-canvas-motion-0.3.0-rc.2-after-merge.png.
+Review (Furkan's rule, 2026-12-17: one review round per change): review-guard-1 on origin/main..e4233545, plan file excluded, default model (the subagent tool has no agent_preset field). Result: P0 0, P1 0, P2 0. Findings: (a) P3 test/browser-panel-cap.mjs: the settle loop re-read every check for up to 1 s; (b) P3 (P4 in an earlier message of the same round): the README sentence "On dsh 0.2.3-alpha.4 this switch has no effect" in 12 translations, docs/features.json (how, llms) and llms.txt contradicts the header of test/browser-idle-cpu.mjs ("0.2.3-alpha.4 and later"). No second round.
+Fixed (a): the `settle` option of `check`. Only the fold check (1280x720 long) and the reply-card check (1440x900 long) re-read for up to 1 s; all other checks assert their first read. PASS on 0.3.0-rc.2 after the patch; `node --check` OK. Committed as a test-only commit after this record is written. panel-cap is headless and not in `npm test`.
+Open (b): the version sentence and the test header (see Open steps). Not verified: whether 0.2.3 and 0.2.3-alpha.4 draw the spinner with spans (their packages are not installed here; the 0.3.0-rc.3 package read in the review shows span spinners only). Not measured: whether the switch has no effect on 0.3.0-rc.2 (the span branch of the test checks that the switch toggles its own style, not that it changes nothing).
+Open steps, in order: 1. Look for the installed 0.2.3 and 0.2.3-alpha.4 packages on this machine (read only). If absent, do not download (network only for git and gh). 2. Name in the sentence only the versions that were run or whose package was read. Change it in the 13 `how` texts and the `llms` text of docs/features.json, and in the test header, with the same claim. Run `npm run build:readme`, then `node scripts/build-docs.mjs --check`. Read the second "움직이" in the Korean `how` text in context (review point, not read yet). 3. `npm test`. 4. On 0.3.0-rc.2: browser-status-canvas.mjs, `IDLE_S=10 VIEWS=canvas` browser-idle-cpu.mjs, browser-panel-cap.mjs. 5. Update this record, commit it (explicit file list), push the branch, `gh run watch` on the branch CI, read each job by name (test, browser). 6. Main folder: `git pull --ff-only`, merge the branch, `npm test`, push main, read the main CI jobs by name (a cancelled or failed job is not a pass; re-run a failed or cancelled job once). 7. Main folder: `git status --porcelain` shows only `?? .sakana/`. No commit on the branch after the merge.
+Last passing test command: `TMPDIR=~/Library/Caches/fix-red-browser-tests/tmp npm test` (197/197, on e4233545, before the panel-cap commit; panel-cap is not in npm test).
+Not verified: CI on the branch and on main (nothing pushed). The CI browser smoke tests (browser-pdos, browser-assistant-renew, browser-suggestions) run on dsh@0.2.1-rc.2, which is not installed here, so they were not run here.
+2026-12-17 11:23: stop at merge step 1 (no merge started, no tests run, no push). Start check passed: branch fix/red-browser-tests, HEAD 90a6efa4, clean tree. `git fetch origin`: origin/main is e14fe76a, with 5 commits the branch does not have (e866e36e, 4dec444a, e09c7fea, 0b1d59dd, e14fe76a: the New Damon chat 409 fix). `git merge-tree --write-tree --name-only HEAD origin/main` (read only): the only conflict is IMPLEMENTATION_PLAN.md, a file the task names as a stop file. Files changed on both sides since 06bd9d8b: only IMPLEMENTATION_PLAN.md and docs/features.json. docs/features.json merges without a conflict (the merged text parses as JSON). Main folder: branch main, HEAD e14fe76a, status `?? .sakana/` only.
+Approval needed: the 2026-12-17 approval does not cover the plan file. Proposed resolution: keep the sections of both sides (main adds 61 lines at the start: the New Damon chat 409 section; this branch's sections stay).
+Open steps, in order:
+1. Furkan's approval for the plan-file resolution.
+2. `git merge origin/main` on the branch (no abort; an Auto review refusal stops the step). Plan file: both sides kept, by hand. docs/features.json: by hand, main's assistant-renew 409 text kept, the canvas sentence checked in 13 languages and llms. `npm run build:readme` for the generated files. Each git commit alone.
+3. `npm test`; then `browser-status-canvas.mjs` and `IDLE_S=10 VIEWS=canvas browser-idle-cpu.mjs` on 0.3.0-rc.2, same budget (commands and bin path: see Last passing commands).
+4. Commit the plan state (checks, last passing test command), push the branch, read the branch CI jobs test and browser. CI must pass on the final commit.
+5. Main folder: `git pull --ff-only`, merge the branch, push main. A refused push: fetch, the same conflict rule, npm test, push.
+6. Read the main CI jobs test and browser. Re-run a failed or cancelled job once.
+7. Main folder status: `?? .sakana/` only.
+Open decision before step 5: the standing rule asks for review-guard on the final diff before a merge into main, while the start note says no new review round is needed. Decide with Damon.
+Last passing test command (from an earlier run, not run again in this chat): `TMPDIR=~/Library/Caches/fix-red-browser-tests/tmp npm test` (197/197, 2026-12-17 10:3x, after the review 3 fixes).
+2026-12-17 10:3x: canvas line fix (34c57e2e) and the review 3 fixes (next commit). Branch = main 06bd9d8b + this work.
+All checks of "Canvas line fix" passed. Open (outside this task): the lightSpinners docs on dsh 0.3; branch push and
+main merge need Furkan's approval. No push, no main merge, no live copy.
+2026-12-17 08:2x: review round 1 (P0 0, P1 0, P2 1, P3 2, P4 4) fixed in 1a71fc4f; review round 2 (P0 0, P1 0, P2 0,
+P3 2, P4 3) fixed in the next commit without a new round (rule: a round with no P1/P2). Main is still ca2b7ce8 (no new
+merge). Last passing commands: the runs above and `npm test` (197/197). Open: idle-cpu canvas-motion (Furkan's choice),
+the lightSpinners docs on dsh 0.3. No push, no main merge (not in this task).
+2026-12-17 08:2x: fresh approval for the same scope after the DSH restart (Furkan, onay-jetonu 2026-12-17-cp-readme-3,
+part "kırmızı tarayıcı testleri ... sürsün, yalnız yerel commit"). Checked: branch clean at bf30d094, main still
+ca2b7ce8 and in the branch. No new code step: the only open test (idle-cpu canvas-motion) waits for Furkan's choice.
+2026-12-17 08:5x: Furkan's decision (Kararlar dialog, exact text): "Karar: Karar ver: Composer Plus tuvalinde çalışan iş
+çizgilerinin animasyonu boştaki işlemci testini düşürüyor; hangi çözüm (yalnız yerel commit) → Çizgiler hareketsiz
+kesik çizgi olsun". The task says: no docs/features.json or README language text change; if the change needs them, stop
+and report. STOPPED before the product edit, because the docs describe the moving line:
+- docs/features.json feature `assistantTodos` (index 54): `how` in all 13 languages ("a moving dashed line goes to each
+  task that runs now (it does not move with reduced motion)"; tr "hareketli kesik çizgidir (azaltılmış harekette
+  oynamaz)", fr "pointillée en mouvement", hi "चलती हुई बिंदीदार रेखा") and `llms` ("a moving dashed line
+  (.cp-cv-lines path.run; it stops with prefers-reduced-motion)").
+- The generated text (between the GENERATED FEATURES markers, `npm run build:readme`) of all 13 READMEs and llms.txt.
+- Tether: no line animation (grep stroke-dash, lineDash, cp-cv-flow under tether/: no match); tether/FEATURES.md row
+  "Canvas view" says desktop only. No Tether difference.
+- No test compares the docs with the CSS (grep path.run, cp-cv-flow under test/: only browser-status-canvas.mjs counts
+  `path.run`).
+- Before run (rc.2, IDLE_S=10 VIEWS=canvas SHOTS TAG=before): "canvas-motion: 628 style passes in 10 s" (red); shot
+  ~/Library/Caches/fix-red-browser-tests/shots/idle-canvas-motion-0.3.0-rc.2-before.png.
+Plan after a docs approval: client.js TODOS_CSS: remove `animation:cp-cv-flow 2s linear infinite`, `@keyframes
+cp-cv-flow` and the reduced-motion rule for `path.run` (keep stroke color, width 3, dasharray 12 10, circle.run); the
+`assistantTodos` sentence in 13 `how` texts and `llms` ("a still dashed line"), `npm run build:readme`; a computed-style
+check in test/browser-status-canvas.mjs (each `path.run` has a dasharray, animationName none, no animation); idle-cpu
+canvas with the same budget; status-refresh on alpha.4 and rc.5, panel-cap on rc.5; after shot; review.
+
+---
+
+# Removal guard: PowerShell variables and remote shell text (branch fix/removal-guard-powershell-variables, base main 06bd9d8b, 2026-12-17)
+
+Approval: Furkan, 2026-12-17, token `2026-12-17-cp-ps-koruma-1`, not live, local commit only. Out of scope: push, main, the live copy, a DSH restart, `.sakana/`, `cordis.patch.yml`, network commands, ssh and server connections (tests use text inputs only). Do not change `docs/features.json`, the README language texts or `llms.txt`. No Tether code change (`tether/FEATURES.md:130` already says that Tether has no copy of this guard). Work files only in `~/Library/Caches/fix-removal-guard-powershell-variables`.
+
+## Objective
+
+The branch and worktree removal guard (`removalKinds` in `index.js`) refuses read-only PowerShell commands as "cannot read all of this command" when a script block reads a variable (`ForEach-Object { $_.Name }`, `Where-Object { $PSItem.Name … }`), in the pwsh tool and in remote text (`ssh promes-219 '…'`, `ssh h powershell -Command "…"`). Make these pass, and keep every real removal refused.
+
+## Invariants
+
+- Fail closed: a command that the guard cannot read stays odd. A removal of a branch or a worktree stays found.
+- `blockedHit`, `scratchScript` and `assistantReadObservation` do not change: they call `shellCommands` without `seen`.
+- The rule at the end of `removalKinds` (a step with a pipe, a dir change or a variable text makes it sure) stays.
+- No change in `docs/`, the READMEs, `llms.txt`, `tether/`.
+
+## Acceptance criteria
+
+1. The read-only rows below give `none` (removalKinds) and the gate allows them with no approval:
+   - `ssh promes-219 powershell -NoProfile -Command "Get-Service | Where-Object { \$_.Name -like 'Promes*' }"`
+   - `ssh promes-219 'netstat -ano | find "3000"; Get-Process | Where-Object { $_.Id -eq 4 }'` and the similar remote rows (Get-ChildItem `% { $_.Name }`, `cd C:\Promes; git branch --show-current; …`, `git -C C:\Promes log -1 --merges; …`, `where.exe find; …`, `…; Get-Help Remove-Item`)
+   - pwsh tool: `Get-ChildItem C:\Users | ForEach-Object { $_.FullName }`, `Get-ChildItem | Where-Object { $PSItem.Name -like '*merge*' }`, `git branch | ForEach-Object { $_.Trim() }`, `git branch | ? { $_ -match "fix" }`.
+2. The rows that are refused today stay as they are (table in "Checks").
+3. A plain removal in remote text (`ssh h 'Remove-Item C:\x -Recurse'`, `rm -rf`, `rmdir`, `del`, `mv`, `Move-Item`) becomes odd. Finding: these pass on main 06bd9d8b, so the brief's "still refused" was not true before this branch.
+4. The new rows are red before the product edit and green after it.
+5. `node test/removal-guard.test.mjs`, `node test/blocked-commands.test.mjs` and `npm test` pass.
+6. Doc check (done before the product edit, no stop): the README files have no removal-guard text. `docs/features.json` (`llms` of the Assistant entry) and `llms.txt:58` describe the guard. Its sentences stay true: "Known limits: … a script file, another interpreter, a remote shell or an MCP tool; Auto review stays the other gate" (a remote shell can still remove through stdin, other remote tools or Invoke-Command; inference); "fails closed … a program word that cannot be read" (`$_.Name` in a pwsh script block is an expression, not a program word). The Blocked commands sentence "The scanner splits on ; & | ( ) newlines and { }" stays true because change a applies only to the `seen` path of `removalKinds`.
+
+## Design (decisions)
+
+Refined 2026-12-17 12:40 (replaces the first draft).
+
+a. `shellCommands`, sh only, only with `seen`: `{` ends a command only when the command has no words, only redirects or assignments, or a keyword first word (`GROUP_START`: SHELL_KEYWORDS plus `time function coproc repeat always for foreach select case [[`). Otherwise `{` is a plain argument (`Where-Object { … }`). The `}` split and pwsh stay unchanged. Probes: bash `echo { echo hi; }`, `command { …; }` and `x=1 { …; }` are syntax errors; zsh runs `2> /dev/null { echo; }`, `repeat 1 { … }`, `foreach x (a) { … }` and `while false || [[ 1 == 1 ]] { … }`, and refuses `noglob {`, `command {`, `x=1 {`, `true && [[ … ]] {`.
+b. Per-command shell kind: `seen.ps` (word arrays of pwsh commands), `seen.called` (a pwsh command after a single `&`, and the commands that a reread text of a command with a locally expanded word gives), `seen.remote` (commands of the ssh command text).
+c. Exemption, per command `ps = pwsh || seen.ps.has(raw)`: only the pipeline item at the statement start (`$_`, `$PSItem`, `${_}`, any case) with `.Member`, `[index]` and `()` only after a read method (`trim trimstart trimend tostring tolower toupper tolowerinvariant toupperinvariant`). No SUBST or GROUP_MARK in the word, no assignment, not called, not tainted. It skips only the `seen.odd`/`seen.text` of the program word; the word stays in `progs`. `$env:X`, `$args`, `$x.Name`, `$b`, `$_.Split(' ')` stay odd. Mechanism: with pwsh and `seen`, `()` right after a `$` word joins the word (`$_.ToString().Trim()` is one word).
+d. Local-expansion taint: a word that this shell expanded (sh `$name` unquoted or in "…", pwsh the same unless a backtick escapes it, HOME_MARK, PWD_MARK) goes to `seen.exp`. Rereads of a command with such a word are `called`; an ssh text with such a word is odd.
+e. ssh where a program stands: options with a value (`-B -b -c -D -E -e -F -I -i -J -L -l -m -O -o -p -Q -R -S -W -w`, separate and attached, also after the host), `--` ends the options; the host is the first plain word; the later words joined are the remote text, read as sh and as pwsh, in the same `added`/`budget` limits; each command is in `seen.remote`. `-o RemoteCommand=` is remote text; `-o ProxyCommand=`/`LocalCommand=` is a local sh text. In a remote command any removal step is sure (rm/Remove-Item/del/rd/mv/Move-Item, find when deep, an archiver that removes its sources, rsync `--del`/`--rem`). ssh with no remote command and a pipe or `<`/`<<`/`<<<` is odd (it runs stdin). The ssh words are not command texts.
+f. Gaps: `iex`/`Invoke-Expression` skips a `-Command` parameter (any prefix, also `-Command:value`); iex with no text (pipeline input) is odd.
+g. Comments: the `{` rule (5607-5616) and the remote-shell limit (5882-5886).
+
+Known limits (in the tests, fail closed): the sh reading of a remote text takes the `?` alias for a glob program and a second statement of a script block for a command.
+
+## Gaps found outside the brief (report; small fail-closed fix in this branch if it stays small)
+
+- pwsh `gc cmds.txt | iex # branch` gives none: a pipe into iex is not odd (a shell that reads stdin is).
+- pwsh `iex -Command $c # branch` gives none: `rereads` gives the text `-Command $c`.
+- `echo '…' | ssh host` (ssh reads stdin) is not read.
+
+## Checks
+
+Must stay as now: `time { rm -rf ../../.worktrees/fix-y; }` worktree; `function f { rm -rf ../../.worktrees/fix-y; }; f` worktree; `2>/dev/null { $RM -rf x; }`, `function f { $RM -rf x; }; f`, `time { $RM -rf x; }`, `if [[ -d x ]] { $RM -rf x }` odd; `ForEach-Object "{" git branch -D fix/x` branch; `ForEach-Object "{" Remove-Item "$_.FullName"` odd; `ssh promes-219 'git branch | ForEach-Object { git branch -D $_.Trim() }'` branch; `ssh promes-219 'Get-ChildItem C:\x | ForEach-Object { Remove-Item $_.FullName }'` odd; pwsh `$sb=[scriptblock]::Create($c); icm $sb # branch`, `$s.Invoke() # branch`, `$c = gc cmds.txt; $c | iex # branch` odd.
+
+Commands: `node test/removal-guard.test.mjs`, `node test/blocked-commands.test.mjs`, `npm test`.
+
+## Last checkpoint
+
+2026-12-17 12:40: test rows written, red run done before any product edit (`node test/removal-guard.test.mjs`):
+- new check "pwsh variable reads and the command of ssh": 43 wrong rows (17 read rows give odd, 19 remote removals give none, ProxyCommand rows give none, iex `-Command`/pipeline rows give none);
+- "every command kind…": 1 wrong row, the moved `git branch | ? { $_ -match 'fix' }` (pwsh) gives odd;
+- new gate check: fails at its first read row;
+- timing check: the old row `cd "$X"; cd ~; rm -rf y; ` 612 ms over 495 ms (product code unchanged, so machine load; read again after the edit);
+- `Set-Variable … icm $sb # branch` already gives odd on main (no extra fix).
+
+2026-12-17 13:20: product edit done (index.js: rereads iex -Command, shellCommands `{` rule, `()` join, `&` call, `seen.ps/called/exp`, GROUP_START, sshAt/sshParts/psItem, removalKinds remote rules and exemption). After the edit: `node test/removal-guard.test.mjs` all ok, `node test/blocked-commands.test.mjs` ok, `npm test` 197/197 (76 s). Small follow-up: a SUBST word in the ssh words is odd; `??=` counts as an assignment. Tests again green. Review round 1 (the only one, Furkan's rule of 2026-12-17) started.
+
+2026-12-17 15:25: review round 1 (review-guard, default model) gave 3 P1, 6 P2, 3 P3, 2 P4. All fixed, no second round (Furkan's rule):
+- F1 (P1) zsh `while a || [[ b ]] {`: `[[` in GROUP_START. F2 (P1) a later operand with a method (`$_ -and $_.Delete()`): `item` only with operators, reads and plain values after it. F3 (P1) `& $RM -f x`: no PS_EXPR exemption after the call operator (also closes the older pwsh-tool gap).
+- F4 (P2) a substitution or an expanded word in a text that bash -c, eval, pwsh -c or iex runs again: odd (rereads gives the word range). F5 (P2) local ssh texts read as sh and pwsh. F6 (P2) `--` before the host ends the options. F7 (P2) `< x ssh h`. F8 (P2) iex with another parameter first, `. iex`. F9 (P2) pwsh `-Command -`/`-File -`, cmd without /c or /k.
+- F10 (P3) ssh -P. F11 (P3) autossh, mosh, scp, sftp (SSH_TOOLS), xargs before ssh. F12 (P3) rows for each finding. F13 (P4) `< /dev/null` with a command and a variable in an option or the host pass. F14 (P4) this plan line.
+- Red first: the new rows gave 40 wrong rows before the fix; after it `node test/removal-guard.test.mjs` ok, `node test/blocked-commands.test.mjs` ok, `npm test` 197/197 (94 s).
+- Open: the review folder `~/Library/Caches/fix-removal-guard-powershell-variables/review` (made by the reviewer, holds a fixture with `.git/refs/heads` and `.worktrees`): the removal guard refused its `rm -rf`; not tried another way.
+Next: local commit (index.js, test/removal-guard.test.mjs, IMPLEMENTATION_PLAN.md), report.
+
+2026-12-17 15:30: local commit b5be6bed (index.js, test/removal-guard.test.mjs, IMPLEMENTATION_PLAN.md).
+
+## Finish phase
+
+Approval: Furkan, Assistant chat, 2026-12-17, token `2026-12-17-cp-ps-main-1`, exact text: "Onaylıyorum (canlı değil): Composer Plus kaldırma korumasında PowerShell ssh okuma düzeltmesi için güncel main elle alınsın, testler, dal push ve CI, main'e alınsın ve push edilsin, main CI okunsun; geçici klasör silinsin: /Users/furkancakir/Library/Caches/fix-removal-guard-powershell-variables/review (içindeki deneme dal ve geçici klasörlerle) ve geçici klasör silinsin: /Users/furkancakir/Library/Caches/keychain-long-secret-test". The two cache folders: a separate Damon worker removes them, this chat does not touch them. Out of scope: the live copy, a DSH restart, branch and worktree removal, Tether code.
+
+- Review: no new round. Round 1 (14 findings, all fixed with tests) is the only round of this change (Furkan's one-round rule, 2026-12-17; the task says that a second round is forbidden). The tether/FEATURES.md row and this plan text get no round.
+- Merge of local main be23609c (= origin/main after `git fetch`) into the branch, merge commit f782e37c: one conflict, in this plan file. Resolved by hand: this section first, then main's text unchanged (checked with cmp: the head equals the branch section of b5be6bed, the tail equals `git show main:IMPLEMENTATION_PLAN.md`). index.js merged without a conflict (main changed only `installAssistantRenew` and `MERGE_MAIN_LINES`); the branch hunks of index.js are the same as before the merge. `node --check index.js`, `node scripts/build-docs.mjs --check` (15 files) and `git diff --check` pass.
+- `npm test` on f782e37c: 197/197 (68 s).
+- Tether: no code change. tether/FEATURES.md "Assistant chat: gaps" has a new row for this guard (Host only, no phone change). `node test/tether-parity.test.mjs` passes.
+
+## Last checkpoint
+
+2026-12-17 15:45: merge commit f782e37c, then this commit (plan, tether/FEATURES.md). Last passing test command: `npm test` (197/197 on f782e37c). Open steps: branch push, branch CI (jobs test, browser) on the last branch commit, merge the branch into local main (`--no-ff`), `npm test` on main, main push, main CI job by job. After the merge, no commit on the branch.
+
+---
+
+# after_review merge line: exactly one review round, P0 to P4 (branch fix/merge-line-single-review, base main e14fe76a, 2026-12-17)
+
+Approvals (Furkan, Assistant chat, 2026-12-17, not live):
+- Token 2026-12-17-cp-tekreview-2: change the after_review line to the one-round rule, then tests, one review round, branch push, CI, `--no-ff` merge into main, main push, main CI.
+- Token 2026-12-17-p0-1, exact text: "Onaylıyorum (canlı değil): Composer Plus tek review satırına P0 eklensin (P0–P4; features.json, İngilizce, Çince, Türkçe, İspanyolca, Portekizce (Brezilya), Fransızca, Almanca, Rusça, Japonca, Korece, Endonezce, Vietnamca, Hintçe metinleri, README, llms.txt), test, dal push ve CI, main ve push, main CI".
+
+Out of scope: the live copy, a DSH restart, cordis.patch.yml, a version bump, branch removal, `tether/`, the hand-written README parts.
+
+## Objective
+
+Furkan's one-round rule (2026-12-17): each change gets exactly one review-guard round. All its findings (P0 to P4) are fixed, each P0/P1/P2 fix gets a test, the tests run, and the work continues without a second round. The `after_review` line of `MERGE_MAIN_LINES` (index.js), which Damon adds to a task that mentions a merge into main, must say this.
+
+## Changes
+
+- index.js `MERGE_MAIN_LINES.after_review`: the line starts with `MERGE_KEEP_START` (so `mergeKept` still finds old and new task texts) and then states the one-round rule with P0 to P4. The rest of the line (push, CI, plan commit, no commit after the merge, manual conflicts, generated files, no merge script, one commit per command, Auto review denial) did not change. `MERGE_MAIN_LINES.none` and the merge gate did not change.
+- docs/features.json: the `llms` quote of the line, and the `how` sentence of the assistant feature in 13 languages (en, zh, tr, es, pt-BR, fr, de, ru, ja, ko, id, vi, hi).
+- `npm run build:readme` wrote the GENERATED FEATURES part of the 13 READMEs and llms.txt.
+- Tests: test/assistant.test.mjs and test/assistant-task-guards.test.mjs check the exact start of the line, refuse the old second-round wording, refuse a P1/P2, "P1 to P4" or "P1 or P2" without P0, and check that each of the 13 `how` texts names P0/P1/P2.
+
+## Review (one round, done; a second round is forbidden)
+
+- Reviewer: subagent `review-one-round` (default model).
+- P2: the line named P1 to P4 but review-guard also gives P0. Fixed after Furkan's approval (token 2026-12-17-p0-1) in commit 737fef88, with the P0 checks above as its test.
+- P3: the Spanish and Portuguese sentences ("sigue sin", "segue sem") were unclear. Fixed in commit 8832b7e5.
+
+## Checks
+
+- Last passing test command: `npm test` (197/197, 2026-12-17, on commit 737fef88). One earlier run gave 196/197; two runs after it gave 197/197. The known unstable test is the removal-guard timing check.
+- `node scripts/build-docs.mjs --check` and `git diff --check` passed.
+- The new test patterns match the old line and the 13 old `how` texts, and do not match the new ones (checked with perl on `git show HEAD:` copies).
+
+## Last checkpoint
+
+- Branch commits: 520db642 (one-round line), 8832b7e5 (es and pt-BR sentence), 737fef88 (P0 to P4), then this plan commit.
+- Open steps: branch push, branch CI (`test`, `browser`), fetch and compare origin/main with e14fe76a, merge into main, main push, main CI. After the merge, no commit on the branch.
+- The main checkout has an untracked `.sakana/` folder. Do not touch it. Main is clean when `git status --porcelain --untracked-files=no` prints nothing.
+
+## Open items (outside the approvals, not changed)
+
+- tether/FEATURES.md (the 2026-12-02 after_review row) still describes the older rule.
+- The hand-written "limits" paragraph of the 13 READMEs says "after_review adds the review-guard step" and does not name the one round.
+- Older sections of this plan quote the earlier merge lines as history.
+
+## Not verified
+
+- The reviewer did not start with the `damon-reviewer` preset.
+
+# New Damon chat: 409, not 500, while dsh refuses to archive a busy Damon chat (branch fix/new-chat-busy-500, base main ca2b7ce8, 2026-12-17)
+
+Approval: Furkan, Assistant chat, 2026-12-17, exact text: "Karar: Karar ver: Damon meşgulken "Yeni sohbet başlat" 500 hatası için Composer Plus'ta düzeltme dalı açılsın mı? → Evet, yeni dalda düzeltilsin, yalnız yerel commit". Scope: the fix in this branch, local commit only. Out of scope: push, main merge, live copy, release, DSH restart, git fetch. This replaces Furkan's decision of 2026-12-16 (no 500→409 change in the flaky renew test branch). The approval of the Finish phase (below) replaces this scope: it adds the route doc, the branch push, CI, the main merge and push, and main CI.
+
+## Objective
+
+The New Damon chat dialog (tr `renew.confirm` "Yeni sohbeti başlat") must answer 409 with the busy text, not 500, when dsh refuses to archive the old Damon chat because it is active.
+
+## Cause (verified)
+
+- Raw proof: CI run 49746211679 attempt 1 on main 1a347ef8 (`gh run view 49746211679 --attempt 1 --log-failed`), `test/browser-assistant-renew.mjs:239` of that commit (the retry loop of step 4): `status: 500`, error "cannot archive session 'session-8a46…': the session is active (turn). This chat stays the Damon chat." Earlier analysis: section "Flaky browser test New Damon chat", "Product risk".
+- `installAssistantRenew` (index.js) checks `busy(old)` (dsh agents) before and after the handoff note, then calls `registry.archiveSession(old)` without `stopActivity`. The catch block puts back each step and answers `error.status ?? 500`.
+- dsh-workspace `archiveSession` asks the `workspace/session-activity` waterfall and throws `WorkspaceActiveSessionError` (`activity: [{kind}]`; kinds `turn` from dsh-agent, `job` from dsh-jobs, `subagent` from dsh-subagent, `schedule` from dsh-schedule). Source: `@deepseek-ai/dsh-workspace/src/index.ts:66-75, 468-491` (0.3.0-rc.2); the same class, message and `this.activity = activity` are in 0.2.0-rc.2 and 0.2.1-rc.2 (`lib/types/index.js:53-56`, the throw at 290-292 and 292-294).
+- Race: dsh starts a notice turn ("Background subagent … finished") just after a subagent ends. This turn can start after both busy checks and before the archive. `busy()` also does not see background jobs.
+
+## Fix
+
+- index.js, renew archive step: an error with an `activity` array becomes `refused(...)` (409, the `chat_archive` tool pattern). `turn` or `subagent` → the existing `RENEW_BUSY` text; other activity (a background job) → dsh's text, which names it. Any other error stays 500.
+- The catch block removes one trailing period of the step's message before ". This chat stays the Damon chat." (no "end.."). This also applies to other errors in that block.
+- No new UI or locale text. The client already shows "Yeni sohbet açılamadı: {error}" for each non-ok status and enables the button again.
+
+## Callers and same-path actions (verified)
+
+- Client: `createRenew` (client.js ~3129) is the only caller of `/api/composer-plus.assistant-renew`.
+- `chat_archive` tool already maps `activity` to 409. Rollback and branch tree archive with `stopActivity: true`. The undo archives the fresh, idle chat.
+- `/api/composer-plus.handoff` (tr `handoff.start` "Yeni sohbet başlat") does not archive the old chat; its error status is 502. Not changed.
+- Tether: no renew button, `assistant-renew` is not in `PLUS`; the gap row is already in `tether/FEATURES.md`. No Tether change.
+
+## What the user sees
+
+The dialog alert "Yeni sohbet açılamadı: Damon is working. Try again when its turn and its subagents end. This chat stays the Damon chat.", the button enabled again, nothing moved (tasks, stores, Damon id put back, the new chat archived). One handoff-note model call is spent.
+
+## Checks
+
+- `test/assistant-renew.test.mjs`: archive refused for `turn`, `subagent` and `job, turn` together (409, exact busy text, nothing changed), `job` (409, dsh's text), another error (500). Red on base: a Node load hook served `git show HEAD:index.js` (no file written): `500 !== 409`, body "cannot archive session 's-damon': the session is active (turn). This chat stays the Damon chat.". Green with the fix.
+- `test/browser-assistant-renew.mjs` step 4: the retry loop accepts 409 with the busy text from the busy checks and with the busy text plus "This chat stays the Damon chat." from the archive refusal (before: only the first text, so the race still made the test red).
+- `node test/assistant-renew-client.test.mjs`: pass. `node --check index.js`: OK. `git diff --check`: OK.
+- Headless real dsh, `test/browser-assistant-renew.mjs` (busy 409 path, success path, 13 languages): PASS on 0.2.0-rc.2, 0.2.1-rc.2 and 0.3.0-rc.2.
+- `npm test`: 197/197 passed (114 s).
+
+## Not verified
+
+- The race itself in a real dsh: the browser test does not force a notice turn between the busy checks and the archive, so its new 409 text in step 4 did not occur in the local runs. The unit test covers it with dsh's error shape.
+- The `job` path in a real dsh (a background job of the Damon chat during a renew).
+- A `schedule` activity in a real dsh: the renew reads the task list before the handoff note and moves those tasks before the archive. A task that Damon makes while the note is written does not move, so dsh refuses the archive with "(schedule)" and the route answers 409 with dsh's text and puts back each step. Correct behavior, not tested in a real dsh.
+- The handoff dialog on a busy Damon chat in a real dsh (it does not archive, so this fix does not apply to it).
+
+## Finish phase
+
+Approval: Furkan, Assistant chat, 2026-12-17, token `2026-12-17-cp-500-pin-1`, exact text: "Onaylıyorum (canlı değil): Composer Plus yeni sohbet 500 hatası dalında ROUTES belgesindeki 409 listesine arşiv reddi cümlesi eklensin, review, dal push ve CI, main'e alınsın ve push edilsin, main CI okunsun; main'e alınan fix/pinned-projects-on-top dalı (yerel ve origin) ve geçici klasör silinsin: …/.worktrees/fix-pinned-projects-on-top". This chat does only this branch; another chat removes the pinned-projects branch. No live copy, no Tether change.
+
+- Docs: `docs/features.json` route `assistant-renew` adds the archive refusal to the 409 list ("when dsh refuses to archive the old chat because it is still active (a turn that started after the checks, a subagent or a background job)"); `npm run build:readme` wrote `docs/ROUTES.md` (one line changed); `node scripts/build-docs.mjs --check` passes (15 files).
+- Review round 2 (separate subagent, default model) on `git diff main...HEAD` at e09c7fea: no P0/P1/P2. P4: the docs sentence was too long and quoted a text that the turn and subagent answers do not have; the last checkpoint and the approval scope were stale; the schedule line missed the task made during the note. All three fixed in the next commit, no new round (rule: a round without P0/P1/P2, then fix P3/P4 and run the tests).
+- `npm test` after the docs change: 197/197 twice; 196/197 twice, each time `test/removal-guard.test.mjs` "removalKinds stays fast at 100 000 characters" (median 3109 ms over a 50 x 55 ms budget, under load). This branch does not change `removalKinds` (the index.js diff is only in `installAssistantRenew`). Alone: main's index.js (load hook, no file written) 5/5 pass, this branch 5/5 pass, one more single run red (567 ms over 50 x 10.9 ms). Not verified: whether main's run gets red under the same load; the timing test is on the known list of load-sensitive tests.
+
+## Last checkpoint
+
+2026-12-17: commits e866e36e (fix), 4dec444a (review round 1 P3/P4), e09c7fea (route doc), then the review round 2 P4 commit. Review round 1 (separate subagent, default model: the requested model was not configured): no P1/P2. Review round 2: no P0/P1/P2. Last passing commands: `node test/assistant-renew.test.mjs`, `node scripts/build-docs.mjs --check`, `npm test`. Open steps: branch push and CI (jobs test, browser), main folder check, update local main from origin/main (06bd9d8b, the pinned-projects merge), merge, tests on main, main push, main CI.
+
+---
+
+# Damon panel tabs and chat top bar (branch feat/damon-panel-top-bar, base main 386293c5, 2026-12-15)
+
+Approval: Furkan, 2026-12-15, token `2026-12-15-cp-sekme-1`, not live, local commit only: "Onaylıyorum (canlı değil, yalnız yerel commit): Composer Plus dalında Damon paneli ve üst çubuk düzeni (sekmeler, ayar menüsü, sabit Onay kartı) yapılsın, Onay kartı görünürlüğü test dsh'de incelenip düzeltilsin; arayüz, docs/features.json ve README metinleri İngilizce, Çince, Türkçe, İspanyolca, Portekizce (Brezilya), Fransızca, Almanca, Rusça, Japonca, Korece, Endonezce, Vietnamca, Hintçe güncellensin; Tether notu, testler, ekran görüntüsü, ayrı review". The brief names the branch `feat/damon-panel-tabs-ux`; the real branch is `feat/damon-panel-top-bar`. The approval line inside the brief file is not used. Push, merge, live copy and DSH restart are out of scope.
+
+Finish phase (Furkan's approval, exact text, typed in the Assistant chat on 2026-12-16, token `2026-12-16-cp-dallar-1`): "Onaylıyorum (canlı değil): Composer Plus'ta 7 yarım dal (Girdi geçmişi bakımı, README, Damon paneli üst çubuk, Tether komut kartı, proje sabitleme, PWD onay koruması, Öneriler penceresi) kendi sohbetlerinde bitirilsin: main dala alınsın, çakışmalar elle çözülsün (plan, client.js, features.json ve README dil metinleri), testler, ayrı review, ekranı değişenlerde main'den önce ekran görüntüsü bana gösterilsin; sonra dal push, CI, main'e alınsın ve push edilsin". Order: merge main by hand, finish A-D, tests, separate review, before/after screenshots in `~/Library/Caches/feat-damon-panel-top-bar-shots`, report and stop. Branch push, CI, main merge and main push only after Damon relays Furkan's go. No live copy, release, npm publish, DSH restart, branch or worktree removal. No change in `tether/` except `tether/FEATURES.md`.
+
+Finish phase frame:
+1. Expert extra: the branch still fits current main, no dead code, `docs/features.json` and README texts match in all 13 languages.
+2. Raw sources: `git diff main...HEAD`, the conflict hunks of each main merge.
+3. Tools: git, the edit tool, `npm test`, headless browser tests (`test/browser-*.mjs`), review-guard.
+4. Outside proof: test runs, CI jobs per job, a separate review (review-guard subagent), before/after screenshots.
+
+Merge of main 6c8fa3d0 (2026-12-16, merge commit ff9f07a6): one conflict, in this plan file (the branch section and main's new sections at the top). Resolved by hand: this section first, then all of main's text unchanged (checked: the file tail equals `git show main:IMPLEMENTATION_PLAN.md`). `client.js` merged without a conflict; the branch hunks (`createRollbackCheck`, `useAnswerOffer`) stay, `node --check client.js` passes.
+
+## Objective
+
+The brief (Turkish, parts A-E, 50 lines) changes the chat header switches into one dropdown, the Damon panel header into a short row with a "…" menu, the card groups into tabs, and the cards into a 2-line title with text buttons on the active card. It also finds why the Onay card did not show on Furkan's screen.
+
+## Invariants
+
+- `statusCards`, `statusQueue` and `statusParts` keep their semantics (Tether ports, fixtures `status-cards.json`, `status-queue.json`, `status-panel.json`). Tabs are presentation only.
+- The canvas view keeps working (same card elements, its own bar with the icon buttons).
+- dsh's own Alt ajanlar button, git info and the Sohbet / İşlem akışı tabs do not change.
+- Each feature switch (memoryPerChat, advisor, assistantNotify, memorySuggest, assistantTodos) removes all that it added (AGENTS rule 1).
+- No tether/ code change. No new dependency.
+
+## Acceptance checklist (brief A-E; [x] only with evidence)
+
+A. Chat top bar
+- [x] A1 One dropdown button holds Hafıza, Danışman, Damon'a bildir: a dot and a short name per item (filled = on, hollow = off); `menuitemcheckbox`, `aria-checked` and text; each item has its onHint/offHint text; projectOff is read-only with the reason; a feature switched off removes its item; no item on: no button; none in a subagent chat. Evidence: `test/memory-per-chat.test.mjs` (row, `aria-checked`, header-switches attribute, busy row, subagent, one shared store), `test/advisor-client.test.mjs` (item, off removes the slot and the item), `test/assistant-bot-client.test.mjs` (projectOff row `aria-disabled` with the projectOffHint, a click on it changes nothing, no active row: no button, subagent: none); headless `test/browser-memory-features.mjs` ONLY=perchat (menu opens, row click switches off, `aria-expanded`, Esc closes and gives the focus back, no overlap at 900/640/480 px) and `test/browser-advisor.mjs` (Advisor row in the menu switches the chat off): PASS on 0.3.0-rc.2, 0.2.0-rc.2 and 0.2.1-rc.2.
+- [x] A2 No Damon'a bildir item in the Damon chat (Host index.js ~14136 `watched … session.id !== assistant.id()`). Evidence: `skip: id === assistantStatus.getSnapshot()`; `test/assistant-bot-client.test.mjs` asserts no button for the Damon chat id.
+- [x] A3 Hafızaya öner: a thin separator, a real button look with an icon, the same label. Evidence: class `cp-memchat cp-memsg`, `TodoIcon IconSparkleRegular`, label `memorySuggest.open`; `test/memory-suggest.test.mjs` asserts the three. Browser: `test/browser-memory-features.mjs` ONLY=suggest PASS on 0.3.0-rc.2.
+
+B. Panel header
+- [x] B4 No count row; counts in the tabs; today's date in the header tooltip. Evidence: `test/approve-button.test.mjs` (head button title = date, no `data-composer-plus-counts`), `test/assistant-todos-client.test.mjs` (tab counts, head title has today's day).
+- [x] B5 Header row and "…" menu (`headRows`: projects, canvas, chat toggle, place only at 1000px and wider, renew, faint vm row). Evidence: `test/assistant-todos-client.test.mjs` (menu rows, place text, canvas row, Esc focus to `cp-td-s-assistant-menu`), `test/reply-cards.test.mjs` (chat row between canvas and place). Browser proof: see Last checkpoint.
+- [x] B6 Onay card fixed under the header, `ClampText` (3 lines, `cards.fullText` / `cards.shortText`), topic remove as a text link. Hidden-card cause and fix: see "B6 finding". Browser proof: see Last checkpoint.
+
+C. Tabs
+- [x] C7 Tabs as specified. Evidence: `test/assistant-todos-client.test.mjs` (order, counts, default tab, roving tabIndex, runline, Bitti dot and seen on leave, notes tab holds Kararlar, empty text, pick kept across a redraw), `test/approve-button.test.mjs` (A/R act only on the shown Senden tab, the 800 ms guard starts again on return, Senden counts the choice, Seç).
+
+D. Cards
+- [x] D8 `titleTag` (one regex) and the 2-line clamp. Evidence: `test/status-cards.test.mjs` (10 asserts: tag, spaces, none, whole title, empty, 25 chars, 24 Turkish chars, nested, not at the end, undefined).
+- [x] D9 `cp-cs-who` in the warn label color. Evidence: `test/status-contrast.test.mjs` (light, dark, Codex dark: `.cp-cs-who`, `.cp-cs-when`, `.cp-cs-label`, tabs, runline, Özet button at 4.5:1).
+- [x] D10 Text buttons; no ×; a Senden card shows buttons only while active (the canvas side panel always); the other cards on hover and focus (`@media (hover:hover)`, opacity only: a height change moved the next card under the pointer and lost the click on dsh 0.3.0-rc.2); Kaldır is a disabled Menu item while an action runs. Evidence: `test/assistant-todos-client.test.mjs`, `test/approve-button.test.mjs`.
+- [x] D11 Decision: `.cp-cs-fixed` keeps `flex:0 1 auto` (not `flex:none`): the tab body shrinks first (`flex:1 1000 auto`), so only the tab body scrolls; `flex:none` would push Onayla out of a short stack (review 1 of 2026-11-24). Evidence: `test/browser-card-stack.mjs` on 0.3.0-rc.2 asserts `.cp-cs-fixed` holds the Onay card and the tablist; `test/browser-panel-cap.mjs` asserts Onayla is in the window and takes a click (PASS on 0.2.0-rc.2 and 0.2.1-rc.2).
+
+E. Texts, docs, Tether, tests
+- [x] E1 en/zh in client.js and 11 locales, `npm run build:locales` (`build-locales --check` exit 0; dead key `status.dismiss` removed in 3607e72c).
+- [x] E2 docs/features.json `how` (13 languages) for assistantTodos, assistantReplyCards, memoryPerChat, advisor, assistantNotify; `npm run build:readme`; README limits by hand (13 files). Not verified: memorySuggest text (unchanged, still true by reading).
+- [x] E3 Screenshots: SHOT=1 only for assistantTodos (18 kB) and memoryPerChat (7 kB); `git status --short assets/features` listed only those two. AFTER shots: `~/Library/Caches/feat-damon-panel-top-bar-shots/after/` (the 10 BEFORE names, plus `chat-header-menu-1360.png` and `damon-panel-menu-1360.png`). Known: in the English 300 px picture the header time is cut ("List 08:…") and "Notes 2" is 10 px out of the scrolled tab row (accepted by the plan); `onay-karti-dark-blok-yok.png` shows the summary dialog, not the panel (BEFORE too).
+- [x] E4 tether/FEATURES.md: "telefonda değişiklik gerekmiyor" with the reason in the related rows.
+- [x] E5 Old comments updated to the tab and header UI (f699d60d, comment-only diff, `node --check` exit 0).
+- [x] E6 Tests updated without weakening; new unit tests: paren tag, first tab, no notify item in the Damon chat, Bitti unread dot, menu keyboard, stale Sorun pick (red without the 3607e72c fix), `aria-controls` only while open.
+- [x] E7 `npm test` 197/197 on f699d60d. Browser results: see "Finish checkpoint 2026-12-16 20:2x"; assistant-renew PASS on 0.3.0-rc.2, 0.2.0-rc.2, 0.2.1-rc.2 after the `settle` fix; card-stack PASS on all three (one flaky first run each on 0.2.0 and 0.2.1).
+- [x] E8 Review round 1 (cp-review-1, default model, at 9ae0db97): P0 0, P1 0, P2 0. P3/P4 fixed in 3607e72c and f699d60d; no new round (Damon's review rule).
+
+## Depth answers
+
+- Narrow width (300px): header row wraps (time ellipsis first); tab names are short (Sorun, Senden, Sürüyor, Bitti, Notlar), the tab list scrolls sideways when a language is longer; card buttons go on their own row under the text; a long title is clamped to 2 lines.
+- Keyboard: tablist with roving tabindex and arrows; header "…" is dsh's Menu (arrows, Esc, focus return); the switches dropdown is also dsh's Menu (`primitives.Menu` with children rows, checked in 0.3.0-rc.2 `Menu.tsx` and the 0.2.0-rc.2 types): arrows, Home/End walk `button:not(:disabled)`, so the rows use `aria-disabled` and stay focusable; Esc closes and focuses the anchor (browser test); a checkbox row click keeps the menu open (dsh closes only `role=menuitem` rows), which is accepted. Without Menu (a test double) the rows show in a `role=menu` span.
+- Empty tabs: `cards.filterEmpty`.
+- Sources: client.js StatusPanel (5640-6323), TODOS_CSS (3913-4014), MemoryChatToggle (12279), slots (17123-17149, 17609-17653), dsh 0.3.0-rc.2 `dsh-client-ui-primitives/src/client/Menu.tsx` (read).
+- Proof: unit tests with the real client.js and fake React, browser tests headless (`chromiumSandbox: true`), 300px screenshots in `~/Library/Caches/cp-panel-sekmeler/shots/`.
+
+## Decisions
+
+- Header switches: each feature keeps its own slot entry (`memory-chat`, `advisor-chat`, `assistant-notify-chat`; toggles test unchanged) and adds itself to one shared registry. The entry with the lowest order draws the dropdown with every registered item; the others draw nothing. The notify item is skipped when `sessionId === assistantStatus.getSnapshot()`. The New chat chip (`memory-chat-chip`) stays as it is.
+- Short names: new keys `memoryPerChat.short`, `advisor.chat.short`, `assistantNotify.chat.short`. Menu row label: the existing `.label`; its description: the existing hint.
+- Panel "…" menu: `more()` with `primitives.Menu`; the Sanal hafıza row is a faint row with `aria-disabled` (it stays focusable, as the switches rows; a click does nothing; dsh's `label` entry type is not in every dsh). The place item is left out below 1000px (the side place does not exist there).
+- Tabs: `cards.sorun`, `cards.senden`, `cards.suruyor`, new `cards.doneTab` and `cards.notesTab`. Sürüyor count = all its cards (running and queued); its chips read "N running" (new `cards.running`) and `cards.queued`. The tab choice is kept per chat in a module Map (page life). The tab list stays visible while the panel is folded (the counts left the header); a tab click opens the panel.
+- Card buttons: a Senden card (a queue entry) shows its buttons only while active; a click makes it active, its "Sohbeti aç" button opens the chat. Sorun, Sürüyor and Bitti cards are never queue entries and a click opens their chat as today, so their text buttons show on hover and keyboard focus (else Gördüm, Ask Damon and Gizle would not be reachable). New keys `cards.choose` (choice card) and `cards.hide` (Sorun task).
+- Onay sentence clamp: a small component measures the overflow and shows `cards.fullText` / `cards.shortText`.
+
+## Allowed paths
+
+`client.js`, `index.js` (only if the approval-card fix needs it), `locales/*.json`, `locale/*.json` (build:locales), `docs/features.json`, `README*.md`, `llms.txt`, `tether/FEATURES.md`, `test/*` (changed and new tests), `package.json` (`test:all` only), `assets/features/*.webp` (changed features only), `IMPLEMENTATION_PLAN.md`. Work files only in `~/Library/Caches/cp-panel-sekmeler/`.
+
+## Checks
+
+`npm test`; `node test/assistant-todos-client.test.mjs`; `node test/memory-per-chat.test.mjs`; `node test/advisor-client.test.mjs`; `node test/header-fit.test.mjs`; `node test/status-contrast.test.mjs`; browser: `test/browser-card-stack.mjs`, `test/browser-approval-card.mjs` (TMPDIR under the cache folder).
+
+## Risks
+
+- Many unit and browser tests read the count bar, `data-group` sections and the × icon: each needs an update with the same strength.
+- Our own dropdown must not let its Esc reach dsh's Esc Esc stop.
+- Tab labels in long languages (de, ru) at 300px.
+
+## B6 finding: hidden Onay card (verified 2026-12-15, isolated test DSH 0.3.0-rc.2)
+
+- Repro: `test/browser-approval-card.mjs` step 1b (new). After the seed's `onay` block, Özet getir starts a Damon turn without a user message (the model waits 6 s, then calls `status_summary_set`). A MutationObserver logs the presence of the card's Onayla.
+- Before the fix: `[[7540,true],[7600,false],[7639,true],[13619,false],[13690,true]]`. The card went away at each new chat event of the running turn (about 40-70 ms each, once per GET round trip). Home kept: `~/Library/Caches/cp-panel-sekmeler/tmp/dsh-card-stack-Dk2cbp`.
+- Cause (code): `useAnswerOffer` uses `chatStateKey` (node count and newest anchor seq) also while the chat runs (approvals, 2026-12-10). `createRollbackCheck.ready(id, key)` is true only after the Host answered for that exact key, and an answer for an older key is dropped (`asked.get(id) !== key`). So each event hides the offer until the next GET ends. When events come faster than the GET (a long tool-heavy turn), the offer stays undefined for the whole run: OnayCodeBlocks publishes undefined, `statusCards` gets `approvals: 0`, no Onay card.
+- Fix: `createRollbackCheck.ready(id, key, stale)`: with `stale` (approvals only) an earlier Host answer of the chat is enough; option picks keep the exact-key rule. A first answer also notifies when its key is no longer the newest.
+- After the fix: `[[8412,true]]` (no gap), PASS. Home kept: `~/Library/Caches/cp-panel-sekmeler/tmp/dsh-card-stack-Vj53Ik`. Baseline before step 1b: PASS, home `~/Library/Caches/cp-panel-sekmeler/tmp/dsh-card-stack-XFjFtl`.
+- Unit test: `test/approve-button.test.mjs` (three new events of a running turn keep the button before the Host answers; `createRollbackCheck` stale/exact rules; a failed read is no answer). Red proof on main's client.js in a test copy: refused by the Composer Plus removal gate (the command had `rm -rf` of the copy folder); not retried another way. The browser log above (before/after) is the red-then-green evidence.
+
+## Not verified
+
+- That this gap is the same thing Furkan saw (his screen showed no card for longer; the long-turn case is an inference from the code: events faster than the GET round trip).
+- The unit test red run on main's client.js (see above).
+- Furkan's intent for the buttons of Sorun / Sürüyor / Bitti cards (decision above).
+- Finish phase notes (2026-12-16): before the main merge the branch was 56 behind and 1 ahead of main 6c8fa3d0 (the brief said about 50 behind and base 28076a58; 28076a58 is an ancestor of 6c8fa3d0). The brief file (`feat/damon-panel-tabs-ux`) was not found in Assistant/Belgeler, Hafıza, Günlük or tmp; the work follows the acceptance list above.
+- `node test/routes.test.mjs` run by hand with the real HOME failed (`GET /api/composer-plus.assistant` listed as gone); with an empty `DSH_HOME`/`HOME`/`TMPDIR` (as `npm test` runs it) it passes. Not caused by this branch (index.js, scripts/build-docs.mjs and tether/gateway/server.mjs equal main); the cause with the real HOME was not checked.
+- The removal gate refused `rm -rf` of a scratch copy of main (`~/Library/Caches/feat-damon-panel-top-bar/main-copy`, for the header BEFORE picture); it was not retried another way and the copy was not made. Scratch folders kept: `~/Library/Caches/feat-damon-panel-top-bar/{tmp,routes-home}`.
+
+## Last checkpoint
+
+2026-12-16 23:2x - 2026-12-17 00:xx (merge phase, Furkan's approval token 2026-12-16-cp-panel-main-1, not live; Furkan approved the screenshots):
+- `git merge main`: already up to date (main = origin/main = ea486c9b at 23:24).
+- `npm test` 197/197 on aa9f6a4b. Browser (headless, cp-browser) on aa9f6a4b, 0.3.0-rc.2 / 0.2.0-rc.2 / 0.2.1-rc.2: approval-card, running-filter, assistant-todos, card-stack, process-flow-tab, status-canvas, reply-order, reply-images, assistant-renew, corvid-memory, summary-cards, advisor, memory-features (ONLY=perchat,suggest) PASS on all three; dismiss-task PASS on 0.2.0/0.2.1. Known red (on main too): dismiss-task 0.3.0, idle-cpu (0.3.0 seed; canvas-motion 1824/1822 style passes on 0.2.0/0.2.1, main ea486c9b gives 1820 on 0.2.1, verified), status-refresh step 3 (all three), panel-cap 0.3.0.
+- Review round 2 (cp-review-2, damon-reviewer, on `git diff main...HEAD` at aa9f6a4b): P0 0, P1 0, P2 0, P3 1, P4 4. Fixed in 586e8466: P3 `createRollbackCheck`: a failed newest read (false or rejected) hides the `stale` Onay button until the Host answers again (unit test in `test/approve-button.test.mjs`); a rollback that this window did not run shows the old spans for one GET round trip (ponytail note). P4: `feature.assistantTodos.description` in en, zh and 11 locales names the "…" menu rows, not → and ×; the dismiss route docs (`docs/features.json`, generated `docs/ROUTES.md`) and three Host comments name Gördüm and Gizle; two `tether/FEATURES.md` gap rows name the header "…" menu; this plan's Sanal hafıza row text. No new round (Damon's review rule).
+- After the fixes, on 586e8466: `npm test` 197/197 (72 s); browser approval-card, card-stack, status-canvas, assistant-todos PASS on 0.3.0-rc.2, 0.2.0-rc.2, 0.2.1-rc.2. Last passing test command: `npm test`.
+- Branch push 81f26249: CI run 49906053125 job `test` passed, job `browser` failed in `test/browser-suggestions.mjs` (main's CI smoke test, not run locally before): "locator.innerText: Timeout … button[data-composer-plus-suggest]" at step 4. Cause: the Get suggestions row is in the Notlar tab; without a pick the panel shows the first tab with cards, and the started notes subagent made Sürüyor that tab. Reproduced locally on 0.2.1-rc.2. Fix 48c3ea54 (test only, same strength: a user picks Notlar): `showNotes` before steps 1, 4, after the reload and after the restart. PASS on 0.3.0-rc.2, 0.2.0-rc.2, 0.2.1-rc.2.
+- Not verified: `test/browser-assistant-chat-tasks.mjs`, `browser-outage-resume.mjs`, `browser-reply-pages.mjs` (they read the panel, the branch did not edit them, they are not in CI): the run was refused by the Composer Plus removal guard (a command with variables) and was not retried another way.
+- Open steps: commit this plan, push the branch again (no force), `gh run watch`; then in MAIN (main still ea486c9b, status only `?? .sakana/`) `git merge --no-ff feat/damon-panel-top-bar`, `npm test`, `git push origin main`, read main CI per job. No branch commit after the push.
+
+Earlier checkpoint:
+
+2026-12-16 20:2x (finish checkpoint): commits 3607e72c (review 1 P3/P4: stale Sorun pick, `aria-controls`, Projects row `data-open`, dead key `status.dismiss`), f699d60d (comments). main ea486c9b merged in 8fcc148e (3-way docs merges checked by script; generators run again; `build-docs --check`, `build-locales --check` exit 0). Last passing test command: `npm test` 197/197 (59 s) on f699d60d.
+
+Browser results (headless, cp-browser):
+- 0.3.0-rc.2: card-stack 1-12, assistant-todos 1-10, status-canvas, reply-order, reply-images, summary-cards PASS.
+- 0.2.0-rc.2 and 0.2.1-rc.2: approval-card, running-filter, dismiss-task, process-flow-tab, status-canvas, reply-order, reply-images, corvid-memory, summary-cards, assistant-todos, panel-cap PASS. card-stack 0.2.1: one flaky fail (focus to the Kararlar button timed out), rerun PASS.
+- assistant-renew on 0.3.0-rc.2 hangs in `settle()` also on main ea486c9b (verified): dsh 0.3.0's dockkit strip has scroll-driven animations (`animation-timeline: scroll(self inline)`) whose `finished` never resolves. Test fix (same strength): `settle` waits only for animations with `timeline === document.timeline`.
+
+Red on main too (Damon's rule: each gets its own fix branch the same day; not started, out of this task):
+- dismiss-task and idle-cpu on 0.3.0-rc.2 (inference: the "Agent <name> sent a message:" prefix breaks `/^DEMO-FAIL:/` and `/^DEMO-RUN/` in `scripts/demo-card-stack.mjs`).
+- idle-cpu canvas-motion on 0.2.2-rc.5.
+- status-refresh step 3 (`.cp-st-summary` 'acme-api' locator) on 0.3.0, 0.2.0, 0.2.1 (proven on main for 0.3.0 and 0.2.1).
+- panel-cap on 0.3.0 ("Alt ajanlar 24", not "24 tamamlandı") and on 0.2.3-alpha.4 (step 2b).
+
+Open: assistant-renew fix and rerun, card-stack and assistant-renew on 0.2.0, SHOT=1 (assistantTodos, memoryPerChat), AFTER shots in `~/Library/Caches/feat-damon-panel-top-bar-shots/after/`. Steps after the report (branch push, CI, main merge, main push) only after Damon relays Furkan's go.
+
+Earlier checkpoint:
+
+2026-12-16 18:0x (finish phase, checkpoint B-D): B, C, D are in `client.js` with en/zh texts; 11 locales and `npm run build:locales` (subagent cp-locales, `test/locale.test.mjs` exit 0); `docs/features.json` `how` (13) and `llms` of assistantTodos and assistantReplyCards, `npm run build:readme`, README limits in 13 files, `tether/FEATURES.md` assistantTodos row and one gap row (subagent cp-docs; build-docs --check, readme-labels, readme, feature-docs, tether-parity exit 0). Unit tests updated with the same strength: status-cards, status-contrast, reply-cards, approve-button, assistant-todos-client (cp-todos-test). Last passing test command: `npm test` 196/196 (69 s). Fixes found by the tests: the card Kaldır had no busy mark (now a disabled Menu item); a click on the next card was lost when the card above lost the focus at mousedown (cp-browser, dsh 0.3.0-rc.2; a first `:active` fix still moved the cards; now the hidden buttons keep their height and change only opacity; browser rerun open).
+
+Open steps:
+1. cp-browser (subagent) still runs the browser tests on 0.3.0-rc.2, 0.2.0-rc.2, 0.2.1-rc.2, SHOT=1 for assistantTodos only, and the AFTER shots in `~/Library/Caches/feat-damon-panel-top-bar-shots/after/`. Its test edits (`test/browser-*.mjs`) are not in the checkpoint commit.
+2. main moved to 35a1eb3e (16 commits after the branch base, among them 0e473a9a for the routes test): merge main by hand before the review rounds.
+3. Review-guard rounds on `git diff main...HEAD`, AFTER shots review, plan commit, Turkish report. Steps 5-8 (push, CI, main) only after Damon relays Furkan's go.
+
+Routes question (answered from the source, without the real HOME): the test is `test/routes.test.mjs`; the failed assertion is `assert.deepEqual(gone, [], 'docs/ROUTES.md lists routes that index.js no longer registers…')` with `GET /api/composer-plus.assistant`. Cause (verified in source): `hostRoutes()` in `scripts/build-docs.mjs` waited only 50 ms after `apply()`, and the Assistant route registers after async switch reads (`installAssistant`: `saved.read()…sw.read()).then(apply)`). main fixed it in 0e473a9a ("Wait for Assistant switch readiness": awaits the switch route handler). Not verified: why the real HOME makes `apply()` slower than 50 ms.
+
+Not verified: `test/browser-dismiss-task.mjs` fails on dsh 0.3.0-rc.2 also on main a8189831 (cp-browser: red 3 times on the branch and on main, green on 0.2.1-rc.2); the cause is probably the "Agent <name> sent a message:" prefix of dsh 0.3.0 before the demo model's `DEMO-FAIL:` match (`scripts/demo-card-stack.mjs`). Damon's rule asks for a fix branch the same day: not started (out of this task). The chat header BEFORE picture: not taken.
+
+Earlier checkpoint:
+
+2026-12-16 15:3x (finish phase, checkpoint A): main 6c8fa3d0 merged (ff9f07a6). Part A done: `createHeaderSwitches` registry and `HeaderSwitches` (dsh Menu, `menuitemcheckbox` rows), `MemoryChatToggle` is only the New chat chip, Suggest for memory with `cp-memsg` and an icon; new keys `memoryPerChat.short`, `advisor.chat.short`, `assistantNotify.chat.short` (en, zh, 11 locales, `npm run build:locales`); `docs/features.json` `how` (13 languages) and `llms` of memoryPerChat, advisor and assistantNotify name the switches menu (memorySuggest text is still true), `npm run build:readme`; hand-written README limits and FAQ checked (no text names the old chips); `tether/FEATURES.md` rows advisor, assistantNotify, memoryPerChat say the phone needs no change and why. Last passing test commands: `npm test` 196/196 (103 s, before the last two unit-test asserts); `node test/memory-suggest.test.mjs`, `node test/advisor-client.test.mjs` after them; headless `test/browser-memory-features.mjs` (ONLY=perchat on 0.3.0-rc.2, 0.2.0-rc.2, 0.2.1-rc.2; ONLY=perchat,suggest on 0.3.0-rc.2) and `test/browser-advisor.mjs` (three versions) PASS. No SHOT run, `assets/features` unchanged. About 150 tool calls: the chat stops here.
+
+Before screenshots (taken at ff9f07a6, both PASS on 0.3.0-rc.2): `~/Library/Caches/feat-damon-panel-top-bar-shots/before/` (`0.3.0-rc.2-{kararlar-1360,kararlar-1920,side-1360,side-1440,side-1920,side-cards-1360,top-1360,top-900}.png`, `onay-karti-dark-blok-{var,yok}.png`).
+
+Open steps (next chat):
+1. Chat header BEFORE and AFTER pictures: main's files without a scratch copy that needs `rm -rf` (for example `git worktree`-free: `git archive main` into a new folder under the cache that stays), `demoHome(port, { plugin })` of `scripts/demo-card-stack.mjs`, advisor and Report to Damon switched on in the demo home; one picture with the menu open.
+2. B4-B6 panel header ("…" menu, no count row, date tooltip, fixed Onay card with Tam metin / Kısalt), C7 tabs, D8-D11 cards, per the list above; update the tests that read the count bar and the group headers (`test/browser-card-stack.mjs`, `browser-assistant-todos.mjs`, `browser-running-filter.mjs`, `browser-approval-card.mjs`, `browser-dismiss-task.mjs`, `browser-idle-cpu.mjs`, `browser-process-flow-tab.mjs`, `browser-status-refresh.mjs`, `approve-button.test.mjs`, `assistant-todos-client.test.mjs`, `status-contrast.test.mjs`).
+3. E1-E7 for B-D (texts, docs of assistantTodos, SHOT=1 only for the changed features, Tether rows, E5 comments).
+4. `npm test`, browser tests on three dsh versions, review-guard rounds on `git diff main...HEAD`, AFTER screenshots in `~/Library/Caches/feat-damon-panel-top-bar-shots/after/`, plan commit, Turkish report, end the turn. Steps 6-9 (push, CI, main) only after Damon relays Furkan's go.
+
+---
+
 # Suggestions window: open, ask, stop (branch fix/status-suggestions-window, base main dfe1bb9c, 2026-12-15)
 
 Approval: Damon task for Furkan, 2026-12-15 (Furkan: "yeni öneri getir 8 yazıyor göremiyorum ne gelmiş tıkladım tekrar başladı durduramıyorum da imdat adam akıllı güncelle şunu composer plus"). Scope: tests, a separate review-guard, then a merge into local main only. No push, no live copy (the live copy needs Furkan's "tamam" on the screenshots). No change to `docs/features.json`, a README, `llms.txt`, `docs/ROUTES.md` or Tether code.
@@ -1281,7 +1998,20 @@ Furkan's approval (exact text, typed on 2026-12-16): "Onaylıyorum: Composer Plu
 ## Last checkpoint
 - 2026-12-16: version bumped, notes written; `node test/release-notes.test.mjs`, `node test/readme.test.mjs`, `node test/readme-labels.test.mjs` pass.
 - Notes review (separate subagent `notes-review`, default model): labels correct in all 13 languages (checked by script against `client.js` and `locales/`), no false claim. Fixed: fr "ou plus récent", id word order ("memuat dari dsh riwayat …"), de Unpin puts the one project back. Optional limits added in all 13 languages: Load earlier "up to the newest 40 replies" (`REPLY_MAX`); the 15 s message is for a page that does not load (in the desktop app also for an empty page; dsh web cannot read the iframe); the way back while the other Mac opens is named without a button label (with one other computer the picker label is **This Mac**).
-- `npm test` 195/195 (first run 194/195, a rerun of the same code 195/195; the red test of the first run was not in the tail output, so not known). Open: commit, merge, push, CI, release, npm, plugin list PR, live copy.
+- `npm test` 195/195 (first run 194/195, a rerun of the same code 195/195; the red test of the first run was not in the tail output, so not known).
+- Release commit 1a347ef8 (branch chore/release-1.44.0, parent 3fb2946d), fast-forward into main, pushed to origin main 3fb2946d..1a347ef8 (GitHub push activity of refs/heads/main, 2026-12-16T07:42:36Z). Tag v1.44.0 points to 1a347ef8.
+- Main CI 49746211679 (workflow `test`, push, head 1a347ef8): attempt 1 `test` success, `browser` failure (`test/browser-assistant-renew.mjs:239`: 500 "cannot archive session … active (turn)" in place of 409 "Damon is working…"; the same failure as attempt 1 of main CI 49733534304 on 329ed00e). Attempt 2 (a re-run of the failed jobs) ran only `browser` again (`test` kept its attempt 1 start and end times): both success.
+- The cause of that red test was a Host bug, not only a flaky test: when dsh refused to archive the old Damon chat because a turn started after the busy checks, the Host answered 500. A later change fixed it: branch fix/new-chat-busy-500, merged into main in e14fe76a (`index.js` answers 409 when dsh refuses the archive because of an activity; a turn or a subagent gets the busy text; the code comment of e14fe76a names the cause). Release 1.44.0 (1a347ef8) does not have this fix: e14fe76a is not an ancestor of 1a347ef8, and `index.js` of 1a347ef8 calls `registry.archiveSession(old)` with no catch. No later tag exists (newest tag and releases/latest: v1.44.0). Main CI 50005280543 on e14fe76a: `test` and `browser` success.
+- GitHub release https://github.com/furkancak1r/dsh-composer-plus/releases/tag/v1.44.0 (target 1a347ef8, not a draft, not a prerelease, assets active.txt and installed.txt, body = `notes.en` of 1a347ef8); releases/latest = v1.44.0. release.yml run 49747151246 (event release, head 1a347ef8): success (steps Check release notes, Run npm test, Publish; the log has the provenance statement, Sigstore logIndex 4432755546 and "+ dsh-composer-plus@1.44.0" at 07:50:51Z).
+- npm: dsh-composer-plus@1.44.0 has gitHead 1a347ef8 and time 2026-12-16T07:58:00.791Z; dist-tags.latest 1.44.0.
+- Plugin list PR https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/pull/23641 (fork furkancak1r, branch composer-plus-1.44.0, one file `data/plugins/furkancak1r__dsh-composer-plus.yml`, +2/-2): adds Pin projects (en) and 置顶项目 (zh), takes out Goal continue (en) and 目标继续 (zh). The new en line has 663 characters (description text 655). Merged 2026-12-16T19:52:59Z.
+- Live copy (2026-12-16, release chat): live-copy-check before: MATCH 3fb2946d (earlier observation, see Not verified). Backup `~/Documents/testdeepseekharness/dsh-composer-history-backup-before-v1.44.0-20261216`: its 8 checked files equal 3fb2946d (client.js with the line 12 id), its package.json `version` is 1.43.0. Only `release-notes.json` of the shipped files changed between 3fb2946d and 1a347ef8: copied from 1a347ef8; package.json `version` 1.44.0; line 12 id kept. live-copy-check after: MATCH 1a347ef8 (newest main commit at that time; earlier observation, see Not verified). DSH not restarted (not verified). Later chats updated the live copy again: on 2026-12-17 live-copy-check prints MATCH 49b82808.
+- This plan note: first left uncommitted, because the release commit was already in main. Furkan's approval of 2026-12-17 22:02 (label cp-kalan-1-1217, relayed in the task of this chat; exact text: "Onaylıyorum (canlı değil): Composer Plus'ta fix/remote-mac-switch-black-screen ve fix/tether-status-row-tap-crash dalı zorla silinsin; chore/release-1.44.0 dalındaki plan notu tek review ile main'e alınıp push edilsin, sonra chore/release-1.44.0 dalı silinsin, geçici klasör silinsin: /Users/furkancakir/Desktop/FurkanPRS/Kodlar/Projeler/test/dsh-composer-plus/.worktrees/release-1.44.0") puts it into main: one commit on this branch, one review round, `git merge --no-ff` into main, `npm test`, push, main CI; then the worktree and the branch are removed. Another agent removes the two fix/ branches. No commit on this branch after the merge.
+- Review round 1 (review-1, separate subagent, default model, on d9b966a8; the only round): P0 0, P1 0, P2 0, P3 2, P4 2. Fixed in this commit: P3 the red renew test was a Host bug that 1.44.0 still has; P3 the live-copy results are marked as earlier observations; P4 the Not verified text quotes only text of this note; P4 commands are written as results, and the approval has its source and exact text. No test added: no P0, P1 or P2 finding, and the change is only this plan note.
+
+## Not verified (check of 2026-12-17)
+- The npm 404 of registry.npmjs.org/dsh-composer-plus/1.44.0 for about 7 min after the publish: an earlier observation that cannot be checked now. Only indirect evidence: the npm time (07:58:00Z) is about 7 min after the publish log line (07:50:51Z).
+- The live-copy-check results before (MATCH 3fb2946d) and after (MATCH 1a347ef8) the copy, and "DSH not restarted": earlier observations of the release chat, with no kept output. The live folder changed since then (now MATCH 49b82808), so the check results cannot be repeated, and no kept evidence shows when dsh started. The backup content (its 8 checked files equal 3fb2946d) supports the "before" result.
 
 # Release 1.43.0 and the live copy (branch chore/release-1.43.0, base main dfe1bb9c, 2026-12-15)
 
@@ -13121,3 +13851,169 @@ Not verified:
 - 2026-12-17, fifth chat: branch head is this plan commit on top of b28a9ca6. The working tree is clean.
 - Open steps: none in this approval. No review round 6. Branch push, main merge (e14fe76a, conflicts above) and main push need a new approval.
 - Scratch folders, left in place: `~/Library/Caches/cp-onay-kurali/lead-probe` (scratch git repository `g`, browser temp folders in `tmp`), `review2-home`, `review3-home`, `review4-home`, `review5-home`. Delete them only with literal paths.
+
+# Pinned projects always on top (branch fix/pinned-projects-on-top, base main 085df558, 2026-12-16)
+
+Furkan's request (typed; relayed by the task): "bu olmamış sabitlenenler hep üstte olsun", then "ux odaklı ilerle". The merged `projectPin` (from `feat/sidebar-project-pinning`, merged in 085df558) puts a pinned project only at the top of its own parent. Furkan's screenshot shows `docs` and `web` pinned inside `mono-repo` but below the unpinned `acme-web` and `weather-cli`. He wants every pinned project above every unpinned project and group. Scope from the task: Composer Plus standing approval for local main merges. Not live: no push, no live copy, no DSH restart. Tether code does not change; the difference goes to `tether/FEATURES.md`.
+
+## Objective
+
+In the WorkSpace view and in the Workspace Tree view, every pinned project shows above every unpinned project and group, also when it is nested in a group. Unpin puts the project back in its normal place. The pin state stays after a page reload. The order of the pinned projects stays stable: the newest pin first (the existing rule from the merged code).
+
+## Verified facts (this chat, 2026-12-16)
+
+- Code: `pinStyles` in client.js sets CSS `order` on the pinned project section inside its own parent element (`section.parentElement` gets a flex column). In the Workspace Tree view dsh draws a child project inside its parent's section (`<div role="group">` inside the parent section), so the nested pin stays inside the parent. The WorkSpace view draws every project at the top level, so both views use the same code path.
+- dsh 0.3.0-rc.2 source (`~/ai-maintenance/dsh-composer-plus/dsh/0.3.0-rc.2/node_modules/@deepseek-ai/dsh-client-ui-workspace/src/client/rows/WorkspaceBrowser.tsx`): `SessionTree` renders `HoverCardGroup > AnimatedRows[role=tree]`; a group is `<div style="--dsh-workspace-indent: Npx">` (`.groupSection`) with the project row, an optional `<div role="group">` with the child groups, then its session rows. `childRows` is empty when the group is collapsed (`group.expanded === false`), so a collapsed parent renders no child rows at all.
+- dsh's `ProjectRow` returns `HoverCard(anchor=row div)` for a real workspace (ungrouped: the row alone). `HoverCard` renders `<span class=topo-artifact>` around the anchor and portals the preview card to `<body>`; the CSS anchor positioning (`positionAnchor`) ties the card to the span. The current `pinStyles` finds the section from the row or the row's grandparent, which matches the span wrapper.
+- The "before" run on rc.2 with the same fixture (docs-site, mono-repo with docs, web, api, acme-web, weather-cli): browser test PASS; screenshots in `~/Library/Caches/cp-sabitleme-ustte/shots-before/` (WorkSpace view: web, docs-site pinned at the top; Workspace Tree view: docs-site pinned at the top, docs and web pinned inside mono-repo below acme-web and weather-cli). The old shots in `~/Library/Caches/cp-proje-sabitleme/shots/` are the same pictures.
+
+## Design decision (UX)
+
+- A pinned project at the top level gets a CSS `order` in its own list (both views).
+- A pinned project inside a group (Workspace Tree) stays first in its group and also gets a visual-only top copy in the root list (`[role="tree"]`): a clone of its section, cut to the project row, with the pin mark and the group name as a small label (`projectPin.inGroup`, "in {name}").
+- Reason: Furkan wants every pin at the top ("sabitlenenler hep üstte olsun"). A pin only inside a collapsed group cannot be seen; the top copy can. The project also stays in its group, so the tree does not change. Rejected: move the project out of its group (the tree breaks), move the whole group up (unpinned siblings move too), a separate "Pinned" section (more new UI).
+- The copy has `aria-hidden` and no ids, row keys, `tabindex`, `draggable`, buttons or inputs, so the Tab key, screen readers and drag keep dsh's order. It is made again only when the original row's HTML, the label or the group title changes (no rebuild loop with the body watcher).
+- Click on the copy: a click on the original row (group collapsed: on the group row, which expands the group). Right-click: dsh's `contextMenus.open` with the project's `workspace` target (the API is in every dsh with the project menu: 0.2.2-rc.3 to 0.3.0-rc.2, checked in the installed sources).
+- Group name: the title from dsh's workspaces list (by the id of the parent row), not the row text, because other features write into rows. No title: no label.
+- The copy goes when the project is unpinned or not in the loaded list, in the WorkSpace view (the project is at the top level) and in In one list (no project rows). While its group is collapsed, it stays.
+- Recent projects hides the top copy of a hidden project with its section.
+- Not addressed: dsh's row animation (a copy shows without animation) and the screen-reader order (visual order only, as before).
+
+## Acceptance criteria
+
+1. In the WorkSpace view and the Workspace Tree view, every pinned project shows above every unpinned project and group, also when it is nested in a group.
+2. A nested pinned project shows its group name as a small secondary label. It also stays in its group (decision above).
+3. Unpin puts the project back in its normal place. The pin state stays after a page reload.
+4. The order of the pinned projects is stable (newest pin first, the existing rule).
+5. Before and after headless screenshots on DSH 0.3.0-rc.2 with the same fixture (docs-site, mono-repo with docs and web, acme-web, weather-cli), in both views, in `~/Library/Caches/cp-sabitleme-ustte/shots/`.
+6. `npm test` passes; the browser pinning test passes on rc.2; review rounds until one round has no P1/P2 (the diff is about 650 lines in 32 files), then its P3/P4 are fixed.
+
+## Phases
+
+1. Plan (this section). Commit.
+2. Code: `pinStyles` + clone builder in `ProjectPins` (client.js), new locale key `projectPin.inGroup` ("in {name}" pattern or a label read as "in mono-repo") in en, zh and the 11 locale packs; `docs/features.json` entry texts (how + llms) in 13 languages; README limits and FAQ lines in 13 READMEs (hand-written parts); `projectPin.webp` retaken (SHOT=1, only this feature's image).
+3. Tests: `test/project-pin.test.mjs` (sort and clone rules with the mini DOM), `test/browser-project-pin.mjs` (real dsh: nested pin at the top in both views, group label, unpin back, reload, collapsed group, before/after shots).
+4. Run `npm test` and the browser test on rc.2. Review-guard round; fix findings; rerun tests.
+5. Commit on branch `fix/pinned-projects-on-top`. Stop before the merge and report the after screenshots (Furkan looks first). Merge only after Damon's next message.
+6. `tether/FEATURES.md`: the `projectPin` row already says `no` with the storage reason; extend it with the top behavior difference (Tether keeps dsh's order; the Mac sidebar shows pinned projects at the top).
+
+## Allowed paths
+
+`client.js`, `locales/*.json`, `docs/features.json`, `README*.md` (limits + FAQ hand parts only; the table comes from `npm run build:readme`), `assets/features/projectPin.webp`, `test/project-pin.test.mjs`, `test/browser-project-pin.mjs`, `tether/FEATURES.md`, this plan. No other files. No Tether code.
+
+## Checks
+
+- `node test/project-pin.test.mjs`
+- `npm test`
+- `PLAYWRIGHT=... SHOTS_DIR=$HOME/Library/Caches/cp-sabitleme-ustte/shots node test/browser-project-pin.mjs <rc.2 bin>` and SHOT=1 run for the Settings image only (`git status --short assets/features` lists only `projectPin.webp`).
+- Look at each screenshot and describe it (before in `shots-before/`, after in `shots/`).
+- `node scripts/live-copy-check.mjs` only after the merge (step 6 of the task), not on the branch.
+
+## Not verified
+
+- The real desktop app's sidebar (only the throwaway web dsh on rc.2 is tested), as in the merged feature.
+- Screen-reader order (visual order only, by design).
+- dsh versions other than 0.3.0-rc.2 for this change (the merged feature was tested on rc.2, rc.1, 0.2.3-alpha.4/3/2, 0.2.2-rc.5/rc.3; this change reuses the same selectors).
+
+## Earlier state (2026-12-16, before the seven-branch approval)
+
+- Branch from main 085df558. Code, docs and tests in the commits up to 781cea95; the review round of that time (review-guard-pin) is fixed. The newest checkpoint is at the end of this section.
+
+## Finish the branch (seven-branch approval, 2026-12-16)
+
+Furkan's approval (exact text, typed by Furkan in the Assistant chat on 2026-12-16, relayed by Damon): "Onaylıyorum (canlı değil): Composer Plus'ta 7 yarım dal (Girdi geçmişi bakımı, README, Damon paneli üst çubuk, Tether komut kartı, proje sabitleme, PWD onay koruması, Öneriler penceresi) kendi sohbetlerinde bitirilsin: main dala alınsın, çakışmalar elle çözülsün (plan, client.js, features.json ve README dil metinleri), testler, ayrı review, ekranı değişenlerde main'den önce ekran görüntüsü bana gösterilsin; sonra dal push, CI, main'e alınsın ve push edilsin". Token: 2026-12-16-cp-dallar-1. Not live: no live copy, no release, no npm publish, no DSH restart, no branch or worktree removal, no Tether code.
+
+- Expert extra: the branch still fits the current main (no lost main change in client.js after the merge), no dead code from the merge, and the `projectPin` texts in `docs/features.json`, the 13 READMEs (generated rows, limits, FAQ) and `llms.txt` say the same thing in all 13 languages.
+- Raw sources: `git diff main...HEAD`, the conflict hunks of `git merge main`.
+- Tools: git, the edit tool, `npm test`, the headless browser test `test/browser-project-pin.mjs`, review-guard (separate subagent, agent preset damon-reviewer).
+- Outside proof: `npm test`, the branch CI jobs, the separate review rounds, before (main) and after screenshots in `~/Library/Caches/fix-pinned-projects-on-top-shots`.
+- Main at the start of this chat: 6c8fa3d0 (the task named 28076a58 at 14:15; 28076a58 is an ancestor of 6c8fa3d0). `git merge-tree` shows one conflict: `client.js`.
+
+### Merge of main 6c8fa3d0 (2e964152)
+- One conflict: the generated `LANGUAGE_PACKS` line of `client.js` (between the `BEGIN/END GENERATED LANGUAGES` markers). Both sides changed `locales/*.json` (main: `computers.notOpened`, `computers.notOpenedHint`; branch: `projectPin.inGroup`), and git merged those JSON files with no conflict. The block was written again with the repo's own command `npm run build:locales`; `node scripts/build-locales.mjs --check` passes, and the block has the keys of both sides.
+- No other conflict: the plan, `docs/features.json`, the READMEs and `llms.txt` merged by themselves; `npm run build:readme -- --check` passes (15 files).
+- Proof that no change was lost: the changed lines of `client.js` in `git diff main HEAD` (without the generated block) are the same as in `git diff 085df558 781cea95` (201 lines, same md5).
+
+### Checks after the merge
+- `npm test`: 196/196 pass.
+- `test/browser-project-pin.mjs` on dsh 0.3.0-rc.2 (headless, `TMPDIR` in `~/Library/Caches/fix-pinned-projects-on-top/tmp`): PASS on the branch (with step 5b, the copy click and the collapsed group) and PASS on main (main's own test, run in MAIN).
+- Screenshots (kept): `~/Library/Caches/fix-pinned-projects-on-top-shots/before-main/` (main) and `after-branch/` (this branch), each `0.3.0-rc.2-workspace-view.png` and `0.3.0-rc.2-workspace-tree-view.png`. WorkSpace view: the same picture (same sha256 f27371e0...), because in that view every project is at the top level. Workspace Tree view: before, docs and web (pinned) stand inside mono-repo below acme-web and weather-cli; after, docs and web stand at the top with the label "in mono-repo", then docs-site (pinned), then the rest, and docs and web also stay first inside mono-repo.
+- Review: the preset `damon-reviewer` is not a choice of the subagent tool here (the tool takes provider and model only). Auto review refused a read of the profile folder to find it. Each round is a separate subagent that loads the `review-guard` skill.
+
+### Review round 1 (separate subagent, review-guard, on `git diff main...HEAD` after 2e964152): P0 0, P1 1, P2 4, P3 6, P4 3
+
+All fixed (uncommitted work, then committed with this checkpoint):
+- P1 rebuild loop: each apply removed and added the copy, so the body watcher ran apply again at each frame. Fix: `pinCopies` keeps `{copy, group, sig}` (`sig` = original row `outerHTML` + label + group title); a copy is made again only when `sig` changes or it left the root list. Unit test: the same copy node after redraws; browser test: the same node after 500 ms.
+- P2 stale copy after a switch to the WorkSpace view: a copy goes when its project is at the top level, or when its list has no project row. Tests: unit (move the section to the top level and back), browser (View options → WorkSpace → no copies; Workspace Tree → copies back).
+- P2 cloned buttons (hover showed them, a click on them toggled the project): the copy removes `button`, `input`, `select`, `textarea` and `[role=button]`.
+- P2 group label read the row text of other features: the label is the title from the workspaces list by the parent id (`pinGroupName` and `parentIdOf` are gone).
+- P2 the Settings text of 11 locales was old: `feature.projectPin.description` rewritten in tr, es, pt-BR, fr, de, ru, ja, ko, id, vi, hi like en; `npm run build:locales`.
+- P3: the copy shows the pin mark (the mark span stays, only the host attribute goes); right-click on the copy opens dsh's project menu (`contextMenus.open`); no `tabindex` in the copy; Recent projects hides the copy (`[data-composer-plus-pinned-copy="<id>"]` in its rule, unit test in `test/recent-projects.test.mjs`); unit and browser tests for all of these; `pinGroupName` and `parentIdOf` removed.
+- P4: one `pinKnown` helper for the menu and the overlay (`scopeOf` gives the scope; the scope effect clears it); `new Set` for the pins; one prune loop; plan sections without draft notes; `tether/FEATURES.md` sentence said "keeps dsh's order" twice.
+- The copy also drops dsh's `anchor-name` inline style, so an open hover card or menu of the original row never anchors to the copy.
+- `assets/features/projectPin.webp`: no new picture. It shows the WorkSpace view, and that view is the same (before and after shots have the same sha256 f27371e0…).
+
+### Checks after the round 1 fixes
+- `node test/project-pin.test.mjs`, `node test/recent-projects.test.mjs`: pass. `node scripts/build-locales.mjs --check`: exit 0. `npm run build:readme -- --check`: 15 files pass. `git diff --check`: clean.
+- `npm test`: 196/196.
+- `test/browser-project-pin.mjs` on dsh 0.3.0-rc.2 (headless): PASS, with the new checks (label text "in mono-repo", no button or Tab stop, pin mark in the copy, same node after 500 ms, right-click on the copy shows Unpin project, WorkSpace view without copies, Workspace Tree with copies again).
+- After shots taken again in `~/Library/Caches/fix-pinned-projects-on-top-shots/after-branch/`. Workspace Tree view: docs and web at the top with "in mono-repo" and the pin mark, then docs-site, acme-web, weather-cli, mono-repo (docs, web pinned first inside, then api). WorkSpace view: the same picture as main.
+
+### Merge of main c02cbb3e (a8cff505)
+- Round 1 fixes: commit 35f35387. Local main moved from 6c8fa3d0 to c02cbb3e (Tether command card, input history maintenance). `git merge main` had no conflict.
+- After the merge: `node scripts/build-locales.mjs --check` exit 0, `npm run build:readme -- --check` 15 files pass, `npm test` 196/196, `test/browser-project-pin.mjs` on 0.3.0-rc.2 PASS. The after shots did not change (Workspace Tree sha256 59393a72…, WorkSpace f27371e0… = main).
+
+### Review round 2 (separate subagent pin-reviewer-2, review-guard, on `git diff main...HEAD` at a8cff505): P0 0, P1 0, P2 1, P3 1, P4 4
+All eight round 1 fixes are confirmed. Open findings (not fixed yet):
+- P2 collapsed group after a reload: dsh stores the group expansion in `dsh.workspace.view.v5` and draws no child rows of a collapsed group. After a reload, a dsh restart or a view switch with the group collapsed, `syncPinCopies` has no original row, so the nested pin gets no top copy and does not show at the top. Step 6 of the browser test expands mono-repo first, so it does not see this. Planned fix: when a pinned id is in the loaded list, the view is Workspace Tree (`groupByOf()`), the original row is absent and its parent project row is rendered with `aria-expanded="false"`, build the copy from the parent's row as a template (title from `titles`, indent 0, pin mark span, group label). The parent comes from the workspaces list paths (check first whether client.js already has a parent helper for the tree view, near `staleRows`). Tests: unit test that starts with the group collapsed; browser step: collapse mono-repo, reload, expect the copy at the top and a click that expands the group. Other choice: write the limit in the 13 README limits and here.
+- P3 `collapsed` rule in the prune loop: every missing original row counts as a collapsed group. dsh's archived-only filter removes groups without members, so a copy can stay for a project that dsh does not show, and its click then collapses the parent. With a collapsed grandparent the click does nothing. Fix: keep the copy only when the nearest rendered ancestor project row has `aria-expanded="false"`; click the group row only then. One test for each case.
+- P4 `label.replace('{name}', group)`: a title with `$&` breaks the label. Fix: `label.replace('{name}', () => group)`.
+- P4 Assistant apart (`assistantApartCss`) can hide the original section of a pinned nested project, but its top copy stays. Fix: add the copy selector to that rule, or skip a copy whose original section has no client rects.
+- P4 README limit "(clicking the copy opens the project in its group)": the click toggles the row, so on an open project it closes it. Fix the sentence in the 13 READMEs ("acts like a click on the project row").
+- P4 this checkpoint was stale (said the c02cbb3e merge was still open): fixed here.
+
+### Earlier checkpoint (before the second approval)
+- The first chat stopped at the tool-call limit after the plan commit 262ba060 (round 2 findings open).
+
+## Continue the branch (second approval, 2026-12-16, token 2026-12-16-cp-sohbet-2)
+
+Furkan's approval (exact text, typed by Furkan in the Assistant chat on 2026-12-16): "Onaylıyorum (canlı değil): Composer Plus'ta sabitlenen proje hep üstte dalı (README cümlesi dahil) ve onay kuralı dalı yeni sohbetlerde sürsün: güncel main elle alınsın (plan, client.js, features.json ve README dil metinleri), review bulguları düzeltilsin, testler, ekran görüntüsü ve review; main'de kırmızı 5 tarayıcı testi yeni dalda düzeltilsin; Auto review onay kuralı dalı da düzeltilsin; hepsi yalnız yerel commit". This chat does only the pin branch. Only local commits: no push, no main merge, no live copy, no release, no DSH restart, no branch or worktree removal.
+
+### Merges of main
+- Main ea486c9b → merge 0458cc11. Main ca2b7ce8 (the Damon panel branch) → merge 2281ebd7.
+- Each time the only conflict was the generated `LANGUAGE_PACKS` line of `client.js`; it was written again with `npm run build:locales` (`--check` exit 0; every pack has both sides' keys, for example `projectPin.inGroup` and `computers.notOpened`).
+- Proof that no branch change was lost: the changed `client.js` lines without the `LANGUAGE_PACKS` line have the same md5 before and after each merge (fac639e26f5387b0c44cd0f2f19b373b, 213 lines: `git diff ea486c9b 0458cc11` and `git diff main` after 2281ebd7). `npm run build:readme -- --check` passes (15 files).
+
+### Round 2 fixes
+- P2 collapsed group after a reload: `syncPinCopies(copies, label, now)` reads dsh's workspaces list. A pinned project in the loaded list without a row: in Workspace Tree (`dsh.workspace.view.v5`.groupBy) it walks `parentProjects(now.items)` up to the nearest project row on the page. Only when that row has `aria-expanded="false"` it builds the copy from that group's section (`pinCopyOf(..., stand)`): the `[class*="_title"]` element gets the project title, row children without a class (parts of other features) go, and the pin mark is a clone of a hidden template mark (`data-composer-plus-pin-template`) that the overlay draws while a pin exists. `group` = that row's id, so a copy click expands the group. `sig` holds the group row HTML, the label, the parent name, the title and the template mark.
+- P3 keep rule: the old `collapsed` rule is gone. A copy without a row exists only under the rule above. Archived-only filter (`archivedFilter: 'only'`): a project without an archived chat id gets no copy (ponytail: a blank or subagent archived chat still counts).
+- P4: the label uses `label.replace('{name}', () => group)`; `assistantApartCss` also hides `[data-composer-plus-pinned-copy="<id>"]` of the hidden Assistant project; the README limits sentence in the 13 READMEs now says that a click on the copy acts like a click on the project row and expands a collapsed group. `docs/features.json` makes no claim about the copy click (checked: its only "click" is the right-click), so it did not change.
+- Tests: `test/project-pin.test.mjs` (collapsed group with the template mark, title, label, no part of other features, same node without change, click to the group row, `$&`, collapsed grandparent with the direct parent name, archived-only without and with an archived chat, expanded group without the row, WorkSpace view, expand again); `test/assistant-bot-client.test.mjs` (the copy selector); `test/browser-project-pin.mjs` step 5b: close mono-repo, reload, expect both top copies with "in mono-repo", the pin mark and the project title, picture `collapsed-after-reload`, then the copy click expands the group.
+
+### Checks after the round 2 fixes (uncommitted work, then this checkpoint commit)
+- `node test/project-pin.test.mjs`, `node test/assistant-bot-client.test.mjs`, `node test/recent-projects.test.mjs`: pass. `npm run build:readme -- --check`: pass. `git diff --check`: clean.
+- `npm test`: first run 196/197 (`test/removal-guard.test.mjs` "every part passes", while the browser test ran beside it), then 197/197 twice; `node test/removal-guard.test.mjs` alone 5/5 pass. This branch does not change that code.
+- `test/browser-project-pin.mjs` (headless): PASS on 0.3.0-rc.2, 0.3.0-rc.1, 0.2.3-alpha.4, 0.2.3-alpha.3, 0.2.3-alpha.2, 0.2.2-rc.5, 0.2.2-rc.3. 0.2.3-alpha.1: the throwaway dsh does not start (`cordis-plugin-loader` 1.1.0 in that install has no `EntryValidationError` export), before any plugin code runs.
+- Pictures in `~/Library/Caches/fix-pinned-projects-on-top-shots/after-branch/` (`<version>-workspace-view.png`, `-workspace-tree-view.png`, `-collapsed-after-reload.png`). 0.3.0-rc.2 collapsed after reload: docs and web at the top with "in mono-repo" and the pin mark, then docs-site (pinned), acme-web, weather-cli, mono-repo (closed). Before (main): `before-main/` from the first chat.
+
+### Review round 3 (separate subagent pin-review-3, review-guard, on `git diff main` with the round 2 fixes): P0 0, P1 0, P2 0, P3 2, P4 1 (clean round)
+No P1/P2, so by the review rule there is no round 4: the P3/P4 are fixed and the tests run again.
+- P3 the copy of a project in a collapsed group kept the group row's own state: dsh's `_folderActive` class (blue folder when the group holds the open chat) and `_menuOpen` (background while the group's menu is open). Fix: `pinCopyOf` removes the class names that end in `_folderActive` or `_menuOpen` from the copied row (only in the collapsed-group path). Unit test: the copy loses both, the group row keeps both.
+- P3 a rename (or an archive in the archived-only view) of a project in a collapsed group from another window changes dsh's workspaces list but no sidebar node, so the copy kept the old title. Fix: `apply` also subscribes to `scopeOf().workspaces.list` (again when the scope changes, because the scope can come after the mount) and the unmount unsubscribes. Unit test: a list change reaches the copy title; unmount leaves no list watcher.
+- P4 archived-only view: the collapsed path named the direct parent, but dsh draws the project in the nearest drawn ancestor when it skips the parent. Fix: the label walks up past parents that the archived-only view does not draw (up to the collapsed group row). Unit test: c3 in c2 in c, c2 not drawn → "in c".
+- Checked by the reviewer, no defect: no DOM change on an apply that changes nothing, nothing left after unmount or switch off (also the template span), README sentence matches the code, `projectPin.webp` needs no new picture (WorkSpace view, no copies). Not verified by the reviewer: whether dsh writes `dsh.workspace.view.v5` in the same tick as a view switch (the next mutation or list change runs apply again).
+
+### Checks after the round 3 fixes
+- `node test/project-pin.test.mjs`, `node test/assistant-bot-client.test.mjs`, `node test/recent-projects.test.mjs`: pass. `npm run build:readme -- --check`: pass. `git diff --check`: clean. `npm test`: 197/197.
+- `test/browser-project-pin.mjs` (headless, 2026-12-17 08:10-08:28, not in parallel with `npm test`, exit 0): PASS on 0.3.0-rc.2, 0.3.0-rc.1, 0.2.3-alpha.4, 0.2.3-alpha.3, 0.2.3-alpha.2, 0.2.2-rc.5, 0.2.2-rc.3. New pictures in `~/Library/Caches/fix-pinned-projects-on-top-shots/after-branch/` (all 21 written by this run). 0.3.0-rc.2 collapsed after reload: docs and web at the top with "in mono-repo" and the pin mark (grey folder icon), then docs-site (pinned), acme-web (open chat), weather-cli, mono-repo (closed). `git status --short assets/features`: empty.
+
+### Not verified
+- The real desktop app's sidebar (only the throwaway web dsh).
+- Whether the single red `removal-guard` run was its timing check under load (it printed only "every part passes").
+- dsh 0.2.3-alpha.1 (the install does not start), 0.2.0 and 0.2.1 (no project menu, so no pin).
+
+### Last checkpoint
+- Branch HEAD: the round 3 commit after 790bd916 (merges 0458cc11 and 2281ebd7, round 2 fixes 790bd916). Review rounds: 1 (P1 1, P2 4, P3 6, P4 3), 2 (P2 1, P3 1, P4 4), 3 (P3 2, P4 1, clean). All findings fixed. Local commits only.
+- Furkan's approval (typed in the Assistant chat, 2026-12-17, token 2026-12-17-cp-sabitleme-1, not live): the screenshots are good; push the branch, read the branch CI, merge into main, push main and read the main CI. No new review round: round 3 had no P1/P2 and its P3/P4 are fixed in 562de3b0.
+- Merge step: this plan commit is the last commit on the branch. Then push the branch and wait for its CI; only when every job passes, `git merge --no-ff fix/pinned-projects-on-top` in the MAIN folder (main ca2b7ce8 = origin/main at this commit), `npm test` there, push main and read the main CI. The branch and the worktree stay (removal needs a separate approval). Live copy and DSH restart are not part of this step.
+- Last passing commands: `npm test` 197/197 and `node test/browser-project-pin.mjs` with the seven bins above (approval token 2026-12-17-cp-readme-3 for this run).

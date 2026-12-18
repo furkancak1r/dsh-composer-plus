@@ -90,6 +90,7 @@ assert.equal(mem.get('dsh-composer-plus.recentProjects'), '1');
 assert.deepEqual(hiddenKeys(out), ['', 'added', 'archived', 'blank', 'old', 'parent', 'prefix', 'subagent'],
   'kept only with an active chat (recent, running, waiting, open, finished and not opened); a new or parent project without chats is hidden');
 assert.match(style(out), /^\[style\*="--dsh-workspace-indent"\]:has\(> \[data-row-key="workspace:old"\], > \* > \[data-row-key="workspace:old"\]\)/m);
+assert.match(style(out), /^\[data-composer-plus-pinned-copy="old"\]/m, 'a hidden project\'s top copy (Pin project) hides too');
 assert.match(style(out), /\{ display: none !important; \}$/);
 assert.ok(text(optionOf(out)).endsWith('recentProjects.selected'), 'selected state for screen readers');
 assert.equal(optionOf(out).c[0].c[1].c[0].t, 'Check', 'visible check mark');
