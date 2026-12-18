@@ -2667,6 +2667,7 @@ export function apply(ctx, config) {
   const corvidMemory = installCorvidMemory(ctx, home, assistant);
   installAssistantGuards(ctx, assistant, { todos });
   installRemovalGuard(ctx, assistant);
+  installNotifyGuard(ctx);
   installAssistantMorning(ctx, home, assistant, { todos });
   installAssistantRenew(ctx, assistant, { todos, memory });
   installAssistantSetup(ctx, assistant, memory, { dir: join(home, 'storages', 'dsh-composer-plus') });
@@ -5606,7 +5607,8 @@ function rereads(words) {
       if (w === '--' || w === '-') { if (c) { take(words[k + 1], false, k + 1, k + 2); k += 1; } continue; }
       if (/^[-+][A-Za-z]+$/.test(word)) { c ||= word.includes('c'); skip = word.replace(/[^oO]/g, '').length; continue; }
       if (w.startsWith('--')) continue;
-      if (w.startsWith('<<<')) { take(w === '<<<' ? words[k + 1] : word.slice(3), false, k, k + 2); k += 1; continue; }
+      // An attached here-string (<<<x) is one word: its range ends at k + 1 (k + 2 read past the last word and threw).
+      if (w.startsWith('<<<')) { take(w === '<<<' ? words[k + 1] : word.slice(3), false, k, w === '<<<' ? k + 2 : k + 1); k += 1; continue; }
       if (c) { take(word, false, k, k + 1); continue; }
     } else if (shell === 'ps') {
       const sw = psTrim(w); const key = sw.replace(/^(--?|\/)/, ''); // pwsh trims a switch word (psTrim)
@@ -5648,6 +5650,8 @@ const iexCommand = (w) => { const m = /^-(c[a-z]*)(?::|$)/i.exec(w); return m !=
 export function shellCommands(text, pwsh = false, depth = 0, hereText = false, seen = undefined, zsh = false) {
   const commands = [];
   if (typeof text !== 'string') return commands;
+  // The sets of `seen` belong to this reader: a caller can give only the flags it reads (installNotifyGuard gives {}).
+  if (seen !== undefined) { seen.ps ??= new Set(); seen.called ??= new Set(); seen.exp ??= new Set(); }
   // A text that is not read; review 16: it can hold any removal (git clean -ffdx has no removal word), so `over` denies.
   if (depth > BLOCK_DEPTH) { if (seen !== undefined) { seen.odd = true; seen.text = true; seen.over = true; } return commands; }
   const esc = pwsh ? '`' : '\\';
@@ -7236,34 +7240,74 @@ export function removalKinds(command, pwsh = false, cwd = undefined) {
 }
 /** The removal kinds that the user approved for a chat: `assistant` and `chat` are `{events, inherited}` of the Assistant
  * chat and of the chat's root chat (undefined when the root chat is the Assistant chat). In the Assistant chat (and its
- * subagents), each message that the user typed there in the last RELAY_WINDOW_MS counts. In another chat, such a message
- * counts only when a relayed approval (RELAY_QUOTE) in one of the root chat's own typed messages quotes it. approvalKinds
- * reads the whole typed message, not the quoted part, so a quote that leaves out a doubt word names nothing more. A
- * command that removalKinds cannot read (`odd`, for example `git $SUB -d x`) can remove both kinds, so installRemovalGuard
- * lets it run only when the approvals name both the branch and the worktree. */
+ * subagents), each message that the user typed there in the last RELAY_WINDOW_MS counts. In another chat, two kinds of
+ * message count: a sentence that the user typed in that root chat itself (humanPrompt: the dsh GUI or Tether; owner,
+ * 2026-12-16), and a message typed in the Assistant chat when a relayed approval (RELAY_QUOTE) in one of the root
+ * chat's own typed messages quotes it. approvalKinds reads the whole typed message, not the quoted part, so a quote that
+ * leaves out a doubt word names nothing more. A command that removalKinds cannot read (`odd`, for example `git $SUB -d
+ * x`) can remove both kinds, so installRemovalGuard lets it run only when the approvals name both the branch and the
+ * worktree. */
 export function removalApprovals(assistant, chat, now = Date.now()) {
-  // Review 12: as in relayRefusal (and Auto review), a later message that the user typed (humanPrompt) with a stop word
-  // (APPROVAL_STOP) withdraws each earlier approval; a stop word in the approval itself is read by approvalKinds.
-  const all = typedMessages(assistant?.events, assistant?.inherited, now);
-  const stop = all.findLastIndex((t) => t.human && stopWordOf(t.text) !== undefined);
-  const typed = (stop < 0 ? all : all.slice(stop)).map((t) => t.text);
+  // Review 12 and the revoke cut (owner, 2026-12-16): as in relayRefusal, a later message that the user typed
+  // (humanPrompt) revokes an earlier approval only when it is short, has an explicit revoke phrase, or shares a
+  // content stem with the approval (revokeWordOf). Review round 1 (P1): a later message with a stop word that names
+  // a kind (a dal or branch word, a worktree or klasör word, with any suffix: "Dalı şimdilik silmeyin") revokes that
+  // kind too; review round 2 (P2): one with a stop word and a removal word (REMOVAL_WORD: sil, kaldır, delete,
+  // remove) that names no kind ("Şimdilik hiçbir şeyi silme, …") revokes both kinds; review round 5 (P2): also one
+  // that names a kind and says "nothing", "all" or "both" (ALL_WORD: "Hiçbir şeyi silme, dalın commitlerine …"), and
+  // (P3) one that starts with a hold or says "yapmayalım" (PAUSE: "Hayır, o işi şimdilik yapmayalım; …"), at any
+  // length and without a shared stem. Only this gate: relayRefusal keeps the stem cut (a long "bekle …" about another
+  // subject keeps an approval there). The approval's own message is never a later
+  // message: a stop word in it is read by approvalKinds. In a branch chat, the user's later messages of both chats
+  // count (by time). Each later message is read once.
   const named = { branch: false, worktree: false };
-  if (chat === undefined) { for (const t of typed) addKinds(named, approvalKinds(t)); return named; }
+  const all = typedMessages(assistant?.events, assistant?.inherited, now);
+  // Owner, 2026-12-16: in a branch chat a sentence that the user typed in that chat (humanPrompt) also approves
+  // the removal, with the same form rules and the same cut. chat_send prompts, subagent tasks, agent messages,
+  // tool results and scheduled messages are not humanPrompt typed messages of this chat, so they never count.
+  const own = chat === undefined ? [] : typedMessages(chat.events, chat.inherited, now);
+  const later = [...all, ...own].filter((t) => t.human).map((t) => {
+    const read = revokeRead(t.text); const hold = read.word !== undefined;
+    const branch = hold && TR_ANY_BRANCH.test(read.t); const worktree = hold && TR_ANY_WORKTREE.test(read.t);
+    // Names no kind or says "nothing" (ALL_WORD): a stop word and a removal word anywhere in the message revoke both.
+    // Review round 4 (P2): not per clause, so "Bekle, hiçbir şeyi silmeden önce bana sor, …" revokes; "Sorun yok, eski
+    // yorumları silebilirsin, …" revokes too (an accepted over-deny: the user approves again). PAUSE revokes both too.
+    const any = (hold && REMOVAL_WORD.test(read.t) && ((!branch && !worktree) || ALL_WORD.test(read.t))) || PAUSE.test(read.t);
+    return { t, read, branch: branch || any, worktree: worktree || any };
+  });
+  // The kinds of `kinds` (approvalKinds of `message`, or of its quoted part `text`) that no later message revokes.
+  // approvalKinds comes first, so only a message that names a kind is compared with the later messages.
+  const kept = (message, text, kinds) => {
+    if (!kinds.branch && !kinds.worktree) return kinds;
+    const stems = contentWordsOf(text); const out = { ...kinds };
+    for (const l of later) {
+      if (l.t === message || l.t.time < message.time) continue;
+      const cut = revokeWordOf(l.read, stems) !== undefined;
+      if (cut || l.branch) out.branch = false;
+      if (cut || l.worktree) out.worktree = false;
+    }
+    return out;
+  };
+  if (chat === undefined) {
+    for (const t of all) addKinds(named, kept(t, t.text, approvalKinds(t.text)));
+    return named;
+  }
   // A relayed quote names a kind only when the quote and the whole typed message both name it: a short quote
   // ("Onaylıyorum") names nothing, and a cut part of a refusing message ("dal silinsin" of "…, emin değilim") neither.
   const quotes = typedTexts(chat.events, chat.inherited, -Infinity).flatMap((t) => [...t.matchAll(RELAY_QUOTE)].map((m) => relayFold(m[1]))).filter((q) => q !== '');
   for (const q of quotes) {
     const kinds = approvalKinds(q);
     if (!kinds.branch && !kinds.worktree) continue;
-    for (const t of typed) {
-      if (!relayFold(t).includes(q)) continue;
-      const whole = approvalKinds(t);
-      addKinds(named, { branch: kinds.branch && whole.branch, worktree: kinds.worktree && whole.worktree });
+    for (const t of all) {
+      if (!t.text.includes(q)) continue;
+      const whole = approvalKinds(t.text);
+      addKinds(named, kept(t, q, { branch: kinds.branch && whole.branch, worktree: kinds.worktree && whole.worktree }));
     }
   }
+  for (const t of own) if (t.human) addKinds(named, kept(t, t.text, approvalKinds(t.text)));
   return named;
 }
-export const removalRefusal = (what, shown, odd) => `Composer Plus → Branch and worktree removal: ${odd ? `Composer Plus cannot read all of this command (an open quote, a variable, a substitution or a glob where a command, a git subcommand or a removal argument stands, a git alias, a pipe into a shell or an encoded command), and it can remove ${what}` : `"${shown}" removes ${what}`}, but no approval of the user names that removal. Do not run it in another way (a script, another shell, a variable, an API call). If the task needs it, ask the user for an approval in the Assistant chat that names the removal with a positive form ("dal ve geçici klasörü silinsin"); in another chat it counts when the chat's task relays that message as <Name>'s approval (exact text, typed by <Name> in the Assistant chat on YYYY-MM-DD): "<sentence>".`;
+export const removalRefusal = (what, shown, odd) => `Composer Plus → Branch and worktree removal: ${odd ? `Composer Plus cannot read all of this command (an open quote, a variable, a substitution or a glob where a command, a git subcommand or a removal argument stands, a git alias, a pipe into a shell or an encoded command), and it can remove ${what}` : `"${shown}" removes ${what}`}, but no approval of the user names that removal. Do not run it in another way (a script, another shell, a variable, an API call). If the task needs it, ask the user for an approval that names the removal with a positive form ("dal ve geçici klasörü silinsin"): the user types it in the Assistant chat or in this chat (for a subagent: in its parent chat; a subagent's task does not count). In another chat, a message of the Assistant chat counts when the chat's task relays it as <Name>'s approval (exact text, typed by <Name> in the Assistant chat on YYYY-MM-DD): "<sentence>".`;
 export function installRemovalGuard(ctx, assistant, now = Date.now, read = removalKinds) { // `read`: a test can give a reader that throws
   const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
   const logOf = async (id) => {
@@ -7296,6 +7340,186 @@ export function installRemovalGuard(ctx, assistant, now = Date.now, read = remov
     const what = [want.branch && !named.branch && 'a branch', want.worktree && !named.worktree && 'a worktree'].filter(Boolean).join(' and ');
     if (what === '') return next();
     return { kind: 'deny', reason: removalRefusal(what, shownCommand(found.command || String(command)), found.odd) };
+  });
+}
+
+/* Assistant news opt-outs (owner, 2026-12-16): only the user changes NOTIFY_FILE, through the GUI route
+ * ASSISTANT_NOTIFY_CHAT_PATH (the chat header chip, the project row marker, Settings). This gate refuses without calling
+ * next(), so no later gate and no approval card sees the call:
+ * - a file tool call that writes a file with that name (the path as given, `~/…`, or the real path that dsh's file
+ *   tools use, so a symlink to it too);
+ * - a bash or pwsh call that names the file or the route, unless each of its simple commands cannot write (review round
+ *   1: reads stay). The text names it in one of its forms (notifyForms: NFKC, ß as ss, quotes, escapes and line
+ *   continuations out, or \xHH, \uHHHH, \u{…}, \x{…}, \NNN, %XX decoded first; any case), also in a here-document body
+ *   or a comment; or a word is a glob that matches the file name in a path with "notify", "assistant-", ".dsh",
+ *   "storages" or "dsh-composer-plus" (in its last part, all from the first [ to the last ] reads as *), or a curl URL
+ *   glob ([…] or {…}) in the last URL path part matches the route (review round 5). shellCommands is no shell parser
+ *   (nested backticks, `(( cat<<x ))`), so a text with a backtick, <<, ((, $[ or a part that it cannot read is never
+ *   read-only (review rounds 4 and 5; since main 49b82808 it reads a CR as each shell does, so a CR needs no rule), and in pwsh
+ *   neither one with a block comment (<#), a smart quote, a special dash or a space other than space and tab (pwsh
+ *   reads them as a comment, quotes, dashes and spaces; review round 5). A command that cannot write starts with the name of a NOTIFY_READ program
+ *   itself (review round 2: no path and no assignment, so not `X=/bin/cat cp …` or `./cat`) or is git with a
+ *   subcommand of NOTIFY_GIT_READ (after only -C <dir> or --no-pager), with no write redirect (an error redirect to
+ *   /dev/null or to another stream, 2>/dev/null or 2>&1, is none; review round 5), no option that writes a
+ *   file or runs a program (NOTIFY_WRITE_WORD), no word that the shell expands into another word (a $, also bash 5.3
+ *   `${ …;}`, a brace, a glob at a word start or in an option, ~+ or ~-; open B) and in pwsh no (, { or a
+ *   leading @ (a hash table, a subexpression or a splat); so a pipe into another program (| sh, | xargs, | tee) is
+ *   refused;
+ * - a tool with terminal, shell, command, exec or code in its name (a terminal input tool, or a tool that runs code:
+ *   run_code, cua_run_code, a browser tool that runs code in Node; review round 5) whose arguments name the file or
+ *   the route, also with a curl URL glob;
+ * - another fetch, HTTP or browser tool call (NOTIFY_TOOLS) whose arguments name the route.
+ * Reads with the read and grep tools stay; a chat_send or subagent text that names the route is a task, not a call.
+ * Always on: no switch, no port, no model call.
+ * ponytail: a guard rail, as Protected files and Blocked commands. A name from a variable, a brace or a concatenation,
+ * an encoded command, a hard link with another name, a script file (also a git hook or filter), a glob through a
+ * folder with another name or through a folder name written as a glob (~/.d?h/st*\/a*; or run in the store folder),
+ * a write to a whole folder (rm -r or cp -r of the store
+ * folder), a HOME, an alias or a function that an earlier call set (git log ~/x with HOME=--output=st), or a click on
+ * the chip in a browser can still change it. Upgrade: an owner check in the Host's route. */
+export const NOTIFY_FILE = 'assistant-notify-chats.json';
+/** "assistant-notify-chat" is the start of the file name and the end of the route: one test for both. */
+const NOTIFY_NAME = /assistant-notify-chat/iu;
+const NOTIFY_ROUTE = /composer-plus\.assistant-notify-chat(?!s)/iu;
+const NOTIFY_TOOLS = /fetch|browser|playwright|http|curl|request(?!_secret)/i;
+const NOTIFY_GLOB_PATH = /notify|assistant-|\.dsh|storages|dsh-composer-plus/i;
+/** Programs that cannot write this file or call a route (less is not here: its -o writes a log file). git commit
+ * writes only in .git; a hook that it runs is a script file (a limit above). */
+const NOTIFY_READ = new Set(['cat', 'head', 'tail', 'grep', 'rg', 'wc', 'ls', 'stat', 'diff', 'jq', 'echo']);
+const NOTIFY_GIT_READ = new Set(['grep', 'log', 'show', 'diff', 'status', 'blame', 'commit']);
+/** A write redirect (>, >>, >|, 2>, &>, <>, *>) or an option that writes a file or runs a program (git --output, rg
+ * --pre and --hostname-bin, git grep -O also in a group such as -nO or -2O, and --open-files-in-pager with each
+ * unique prefix from --op; review rounds 2 and 3). Over-deny is accepted (ls -O). */
+const NOTIFY_WRITE_WORD = /^(?:\d*|&|\*|\{\w+\})<?>|^(?:--(?:output|pre|op|hostname)|-[^-]*O)/;
+const NOTIFY_TERMINAL = /terminal|shell|command|exec|code/i;
+/** The forms of `text` that can read as the name: quotes and escapes left out (`assistant-notify-"chats".json`), and
+ * the same after \xHH, \uHHHH, \UHHHHHHHH, \NNN (bash $'…'), \0NNN (printf %b), \u{…} (JavaScript) and pwsh `u{…},
+ * and %XX (a URL) are decoded (\u{…}, Perl \x{…} and pwsh `u{…} also with leading zeros: review round 4). Both are
+ * NFKC, and ß and ẞ read as "ss" (review rounds 3 and 4: APFS folds the long s "ſ" to "s" and ß to "ss"). Line
+ * continuations and a $ before a quote (an empty $'' or $"" in a name; review round 2) are left out in both. Two
+ * forms, so that an escape that the shell keeps as a letter (\c) is read too. */
+const notifyForms = (text) => {
+  const t = String(text ?? '').normalize('NFKC').replace(/\\\r?\n/g, '').replace(/\$(?=['"])/g, '');
+  // Case-sensitive: \U (8 digits) and \u (4 digits) differ (review round 2: with the i flag, \u read \U0000006e).
+  const decoded = t.replace(/\\(?:x([0-9a-fA-F]{1,2})|U([0-9a-fA-F]{1,8})|u([0-9a-fA-F]{1,4})|0([0-7]{3})|([0-7]{1,3}))|[`\\][uUx]\{0*([0-9a-fA-F]{1,6})\}|%([0-9a-fA-F]{2})/g, (m, x, U, u, z, o, p, pc) => {
+    const n = (z ?? o) !== undefined ? parseInt(z ?? o, 8) & 0xff : parseInt(x ?? U ?? u ?? p ?? pc, 16);
+    return n <= 0x10ffff ? String.fromCodePoint(n).normalize('NFKC') : '';
+  });
+  return [t, decoded].map((s) => s.replace(/["'`\\]/g, '').replace(/[ßẞ]/gu, 'ss'));
+};
+const notifySays = (text) => notifyForms(text).some((s) => NOTIFY_NAME.test(s));
+export const notifyRefusal = (what) => `Composer Plus → Assistant news: ${what}. Only the user changes which chats and projects send news to Damon, in dsh (the chat header chip, the Damon marker on a project row, or Settings). Do not do it in another way (a script, another shell, a variable, a request to the Host). Ask the user. To read the file, use the read tool or a read-only command (cat, grep, git log).`;
+export function installNotifyGuard(ctx) {
+  const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
+  const fold = (s) => s.normalize('NFKC').replace(/[ßẞ]/gu, 'ss').toLowerCase();
+  // A file name in the form that the other checks read (review round 5, P3): NFKC, ß and ẞ as "ss", any case, so also
+  // a new path that realpath cannot resolve yet (the first write of "aßistant-notify-chats.json" or "assiﬆant-…").
+  const named = (p) => typeof p === 'string' && fold(basename(p.replace(/\\/g, '/'))) === NOTIFY_FILE;
+  const writes = async (name, args, cwd) => {
+    for (const [tool, a] of toolFiles(name, args)) {
+      const key = PROTECT_WRITES[tool] ?? (tool === 'str_replace_editor' && a?.command !== 'view' ? 'path' : undefined);
+      const raw = key === undefined ? undefined : a?.[key];
+      if (typeof raw !== 'string' || raw === '') continue;
+      const home = raw === '~' || raw.startsWith('~/') || raw.startsWith('~\\') ? `${homedir()}${raw.slice(1)}` : undefined;
+      const known = typeof cwd === 'string' && isAbsolute(cwd);
+      const reals = await Promise.all([raw, home].filter((p) => p !== undefined && (known || isAbsolute(p))).map((p) => toolTarget(known ? cwd : sep, p)));
+      if ([raw, home, ...reals].some(named)) return raw;
+    }
+    return undefined;
+  };
+  // A word as given (a pwsh path keeps its \ separators) and decoded (bash $'…' escapes). Only a word with a glob
+  // character (review round 2). In the last path part, all from the first "[" to the last "]" reads as one * (review
+  // round 4: a class can hold classes and "]", as [[:alpha:]x], [[=n=]x] or []n]; linear), on the raw word, then NFKC
+  // and ß as "ss": bash keeps a full-width "］" as a class member, NFKC makes it "]". NOTIFY_GLOB_PATH reads the whole
+  // word, so the text that the cut takes out ([a]ssistant-notify-chats.jso[n]) still counts.
+  const globNames = (word) => /[*?[]/.test(word) && [word.replace(/\\/g, '/'), notifyForms(word)[1]].some((form) => {
+    const cut = form.lastIndexOf('/') + 1; const last = form.slice(cut);
+    const from = last.indexOf('['); const to = last.lastIndexOf(']');
+    const part = fold(from !== -1 && to > from ? `${last.slice(0, from)}*${last.slice(to + 1)}` : last);
+    return /[*?]/.test(part) && NOTIFY_GLOB_PATH.test(fold(form)) && wildMatch(part, NOTIFY_FILE);
+  });
+  // Review round 5 (P3): curl expands a URL glob (cha[t-t], [m-o]otify, cha{t,x}), so a word whose last URL path part
+  // matches the route when each […] and {…} reads as * names the route. The query (?, #) and a character that ends a
+  // URL in code ( ( ) ; , < > | & and an unclosed bracket) end the part. curl does not nest globs, so a class or a set
+  // holds no other bracket ([^[\]] and [^{}]: each scan stops at the next bracket, linear). Two cuts: the globs first
+  // (a "/" inside a set, cha{t,/x}), and the last "/" first (a JSON text around the URL in a code tool, where a "{"
+  // before the URL would take the whole text as one set). A part that is only globs needs one literal character, so a
+  // JSON text ({code:…composer…}) is no route. wildMatch costs the part's length times the route's.
+  const routeEnd = ASSISTANT_NOTIFY_CHAT_PATH.slice(ASSISTANT_NOTIFY_CHAT_PATH.lastIndexOf('/') + 1).toLowerCase();
+  const routeGlob = (word) => /[[{]/.test(word) && /composer|notify|assistant/i.test(word) && [word, notifyForms(word)[1]].some((form) => {
+    const f = fold(form);
+    return [f, f.slice(f.lastIndexOf('/') + 1)].some((s) => {
+      const path = s.replace(/\[[^[\]]*\]|\{[^{}]*\}/g, '*').split(/[?#]/)[0];
+      const part = path.slice(path.lastIndexOf('/') + 1).split(/[(){}[\];,<>|&]/)[0];
+      return part.includes('*') && /[^*]/.test(part) && wildMatch(part, routeEnd);
+    });
+  });
+  // A word that the shell expands into other words can give an option that writes (open B; git log wrote the
+  // file in a scratch repository for $'--outp\x75t=x', --out${X}put=x, ${X:-"--output=x"}, {--output=x,-1}, $(cat f)
+  // and */x with a folder named --output=d): a $ or a substitution (SUBST, also a $'…' with an escape), a brace with ","
+  // or "..", a glob at the word start or in an option, ~+, ~- or ~N (PWD, OLDPWD, the folder stack), a pwsh splat
+  // (@args). Over-deny is accepted: the same word in quotes (grep '[a-z]', jq '{a,b}') and cat "$HOME/…" refuse too.
+  // Linear.
+  const expands = (w, pwsh) => w.includes('$') || w.includes(SUBST) || /^[*?[]|^~[-+\d]/.test(w)
+    || (w.startsWith('-') && /[*?[]/.test(w)) || (w.includes('{') && /,|\.\./.test(w.slice(w.indexOf('{'))))
+    || (pwsh && w.startsWith('@'));
+  // Review round 5 (P3): an error redirect to /dev/null or to another stream (2>/dev/null, 2> /dev/null, 2>&1, >&2)
+  // writes no file, so it is left out first.
+  const readOnly = (all, pwsh) => {
+    const words = [];
+    for (let k = 0; k < all.length; k++) {
+      if (/^(?:\d*|&)>>?\/dev\/null$|^\d*>&\d+$/.test(all[k])) continue;
+      if (/^(?:\d*|&)>>?$/.test(all[k]) && all[k + 1] === '/dev/null') { k += 1; continue; }
+      words.push(all[k]);
+    }
+    if (words.some((w) => NOTIFY_WRITE_WORD.test(w) || expands(w, pwsh) || (pwsh && /[({]/.test(w)))) return false;
+    const name = (words[0] ?? '').toLowerCase(); // the name itself: not X=/bin/cat, ./cat or /tmp/x/cat
+    if (NOTIFY_READ.has(name)) return true;
+    if (name !== 'git') return false;
+    let k = 1;
+    while (words[k] === '--no-pager' || words[k] === '-C') k += words[k] === '-C' ? 2 : 1;
+    return NOTIFY_GIT_READ.has(words[k]);
+  };
+  const shellNames = (command, pwsh) => {
+    const text = String(command ?? '');
+    // Open A: the words as given (round 4 read only the words with the marks of `seen`, where a $'…' glob word
+    // got SUBST and no longer matched) and with the marks (a substitution, also a $'…' with an escape, gets SUBST). A
+    // text names the file when one form does, and is read-only only when both forms are.
+    const seen = {};
+    const forms = [shellCommands(text, pwsh), shellCommands(text, pwsh, 0, false, seen)];
+    if (!notifySays(text) && !forms.some((commands) => commands.flat().some((w) => globNames(w) || routeGlob(w)))) return false;
+    // Review round 4 (P2): shellCommands is no shell parser (nested backticks, `(( cat<<true ))`), so a text with a
+    // backtick, <<, ((, $[ or a part that it cannot read (seen.odd) is never read-only. Review round 5 (P2): nor, in
+    // pwsh, one with a block comment (<#), a smart quote (U+2018 to U+201E), a special dash (U+2013 to U+2015) or a
+    // space other than space and tab (NBSP, NEL, U+2000 …): PowerShell's tokenizer reads them as a comment, quotes,
+    // dashes and spaces (CharTraits.cs). A CR needs no rule since main 49b82808: shellCommands keeps it in an sh word
+    // (`cat x\r# ; cp …` reads cp) and ends a pwsh line with it, so a CRLF read stays read-only.
+    if (seen.odd === true || /`|<<|\(\(|\$\[/.test(text) || (pwsh && /<#|[\u0085\u2013-\u2015\u2018-\u201e]|[^\S \t\n\r]/.test(text))) return true;
+    return !forms.every((commands) => commands.every((c) => readOnly(c, pwsh)));
+  };
+  ctx.on('tools/pre-execute', async (exec, next) => {
+    let what;
+    try {
+      const args = argsOf(exec.arguments);
+      const text = () => (typeof exec.arguments === 'string' ? exec.arguments : JSON.stringify(exec.arguments ?? null));
+      // Review round 5 (P2): a tool that runs code before NOTIFY_TOOLS, so a browser tool that runs code in Node
+      // (browser_run_code_unsafe) is checked for the file too, not only for the route.
+      if (exec.name === 'bash' || exec.name === 'pwsh') {
+        if (shellNames(args?.command, exec.name === 'pwsh')) what = `this ${exec.name} command names ${NOTIFY_FILE} or its route ${ASSISTANT_NOTIFY_CHAT_PATH} and is not a read-only command`;
+      } else if (NOTIFY_TERMINAL.test(String(exec.name)) && (notifySays(text()) || notifyForms(text()).some((s) => s.split(/\s+/).some(routeGlob)))) {
+        what = `${exec.name} names ${NOTIFY_FILE} or its route ${ASSISTANT_NOTIFY_CHAT_PATH}`;
+      } else if (NOTIFY_TOOLS.test(String(exec.name)) && notifyForms(text()).some((s) => NOTIFY_ROUTE.test(s))) {
+        what = `${exec.name} names the route ${ASSISTANT_NOTIFY_CHAT_PATH}`;
+      } else {
+        const session = exec.agent?.session;
+        let cwd;
+        try { cwd = get('workingDirectory')?.get?.(session); } catch { cwd = undefined; }
+        cwd ??= session?.header?.cwd;
+        const raw = await writes(exec.name, args, cwd);
+        if (raw !== undefined) what = `${exec.name} writes ${shownCommand(raw)}, the news opt-out file ${NOTIFY_FILE}`;
+      }
+    } catch (error) { what = `Composer Plus could not read this call (${String(error?.message ?? error).slice(0, 120)})`; }
+    return what === undefined ? next() : { kind: 'deny', reason: notifyRefusal(what) };
   });
 }
 
@@ -11953,6 +12177,39 @@ export const APPROVAL_HOLD = new RegExp(String.raw`(?<![\p{L}\p{N}])(?:(?<!\p{L}
  * when AUTO_REVIEW_PLUGIN names it. */
 export const APPROVAL_STOP = /(?<![\p{L}\p{N}])(dur|durdur\p{L}*|durun|bekle|bekleyelim|iptal\p{L}*|yapma|etme|kurma|yayınlama|gönderme|silme|atma|başlatma|\p{L}+m[ae]y(?:ın|in|alım|elim)|\p{L}+m[ae]s[ıi]n|ertele\p{L}*|vazgeç\p{L}*|geri al\p{L}*|geri çek\p{L}*|bırak|hayır|kalsın|yok|gerek yok|onay vermedim|onaylamıyorum|stop|cancel|do not|don't)(?![\p{L}\p{N}])/u;
 const stopWordOf = (text) => { const t = text.normalize('NFC').trim().replace(/\s+/g, ' '); return (APPROVAL_STOP.exec(t.toLocaleLowerCase('tr')) ?? APPROVAL_STOP.exec(t.toLowerCase()))?.[0]; };
+/* The later-message revoke cut (owner, 2026-12-16): a later human message drops an earlier approval only when the
+ * message is short (at most REVOKE_SHORT_MAX folded characters), has an explicit revoke phrase (REVOKE_PHRASE), or
+ * shares a content word of at least REVOKE_WORD_MIN letters with the approved quote. Before this cut, any stop
+ * word in any later message cancelled every approval (a feature request with "gerek yok" did). Words are folded
+ * as trFold (Turkish lower case; İ, I and ı and accents folded) and compared by their stems, the first
+ * REVOKE_WORD_MIN letters (review round 1: "hazırlık" and "hazırlığı", "klasörü" and "klasörünü" are the same work).
+ * Stop words (found before the fold, as Auto review reads them: "kalsın") and the approval frame words (REVOKE_FRAME,
+ * stems: the scope phrases "canlı değil", "yalnız yerel") never count as the shared word.
+ * ponytail: stem sharing only. A long paraphrase that names the same work with none of its stems is caught only
+ * when it is short or explicit (the removal gate also reads the kind words, see removalApprovals). Upgrade: a model
+ * check of the later message against the approval. */
+export const REVOKE_SHORT_MAX = 60;
+export const REVOKE_WORD_MIN = 5;
+const REVOKE_FRAME = new Set(['onayl', 'canli', 'degil', 'yalni', 'yerel', 'ayric', 'sadec', 'simdi', 'hemen']);
+/** Explicit revoke phrases, on the trFold text (ı to i, accents lost): an approval taken back, in any length. The
+ * whole words dur, durdur…, durun, stop and cancel too (review round 1; they can be over-read in a name such as
+ * "Stop butonu": over-deny is accepted). A bare "iptal" is not one: it is also a noun in feature names ("iptal
+ * ekranı"); "iptal et", "iptal ediyorum" are. */
+const REVOKE_PHRASE = /(?<![\p{L}\p{N}])(?:onay\p{L}*\s+(?:geri\s+(?:al|cek)|kaldir)|geri\s+(?:al|cek)\p{L}*\s+onay|onaylam\p{L}*|onay\s+verm\p{L}*|vazgec\p{L}*|iptal\s+e[dt]\p{L}*|(?:dur|durdur\p{L}*|durun|stop|cancel)(?![\p{L}\p{N}]))/u; // at a word start: linear (review round 2)
+const stemOf = (word) => [...word].slice(0, REVOKE_WORD_MIN).join('');
+/** The stems of the content words (REVOKE_WORD_MIN letters or more after the fold, no stop word, no frame word) of `text`. */
+const contentWordsOf = (text) => new Set((String(text ?? '').replace(/\p{Cf}/gu, '').normalize('NFC').toLocaleLowerCase('tr').match(/[\p{L}\p{N}]+/gu) ?? [])
+  .filter((w) => stopWordOf(w) === undefined).map(trFold).filter((w) => [...w].length >= REVOKE_WORD_MIN).map(stemOf).filter((s) => !REVOKE_FRAME.has(s)));
+/** A later message, read once for the revoke cut: its folded text, explicit revoke phrase, stop word, length and stems. */
+const revokeRead = (text) => {
+  const t = trFold(text);
+  return { t, phrase: REVOKE_PHRASE.exec(t)?.[0], word: stopWordOf(String(text ?? '')), short: [...t].length <= REVOKE_SHORT_MAX,
+    stems: (t.match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => [...w].length >= REVOKE_WORD_MIN).map(stemOf) };
+};
+/** The word or phrase of a later message (`read`, from revokeRead) that revokes an approval whose content stems are
+ * `stems`, or undefined when the message does not revoke it under the cut above. */
+const revokeWordOf = (read, stems) => read.phrase
+  ?? (read.word !== undefined && (read.short || read.stems.some((s) => stems.has(s))) ? read.word : undefined);
 /** A to-do text that the Kararlar dialog shows as a decision without options: client.js DECISION_TEXT after its foldLive. */
 const decisionText = (text) => /^(?:karar ver|decide)\b|karar ver\s*:/u.test(String(text ?? '').normalize('NFC').toLocaleLowerCase('tr').replace(/ı/g, 'i').replace(/ş/g, 's').replace(/ğ/g, 'g').trim());
 /** The not-live scope phrases of an approval, on the folded text: "canlı değil", "(canlı) deploy ayrı onayla", "yalnız yerel".
@@ -12491,12 +12748,12 @@ const RELAY_FIELDS = Object.freeze({ __proto__: null, chat_send: 'text', chat_ne
  * - a time in the header ("at 12:40", "at about 12:45") is the time of a typed message with the quote (in `zone`), at
  *   most RELAY_CLOCK_SLACK minutes off (an approval typed at 12:40 was relayed as "at about 12:45"; review 6: any such
  *   message counts, when the user typed the same sentence again);
- * - a later typed message with a word of APPROVAL_STOP refuses the relay: Auto review marks such an approval "NOT
- *   VERIFIED, POSSIBLE REVOKE" and denies the step (10 denials on 2026-11-30 after "ellemek yok", "kapatmasın", "gerek
- *   yok" and a decision answer "Böyle kalsın"). The way out: the user types a new approval sentence, and the assistant
- *   relays that one. A stop word in the matched message itself keeps the earlier rule (it passes). Any stop word counts,
- *   also one about another subject ("sorun yok"; review 3: the owner's rule Ö54 of the error review asks for a new
- *   approval then, because Auto review denied relays after such words).
+ * - a later typed message with a word of APPROVAL_STOP refuses the relay under the revoke cut (owner, 2026-12-16; see
+ *   revokeWordOf): when the message is short, has an explicit revoke phrase, or shares a content word with the quote.
+ *   Auto review marks such an approval "NOT VERIFIED, POSSIBLE REVOKE" and denies the step (10 denials on 2026-11-30
+ *   after "ellemek yok", "kapatmasın", "gerek yok" and a decision answer "Böyle kalsın"). The way out: the user types a
+ *   new approval sentence, and the assistant relays that one. A stop word in the matched message itself keeps the
+ *   earlier rule (it passes). A short message counts also when its stop word is about another subject ("sorun yok").
  *   ponytail: only typed messages count as later messages (also an Approve button click, a Kararlar answer and a typed
  *   prompt that still waits in the inbox); dsh question-card answers are not read here, and Auto review in the other
  *   chat stays the gate. */
@@ -12520,7 +12777,8 @@ export function relayRefusal(text, events, inherited = 0, now = Date.now(), zone
     }
     // Only messages that Auto review counts as typed by the human (review 1: an English outage note of Composer Plus has
     // "do not", and Auto review never sees it as a later message).
-    const later = typed.slice(at + 1).filter((t) => t.human).map((t) => ({ time: t.time, word: stopWordOf(t.text) })).findLast((t) => t.word !== undefined);
+    const stems = contentWordsOf(quote);
+    const later = typed.slice(at + 1).filter((t) => t.human).map((t) => ({ time: t.time, word: revokeWordOf(revokeRead(t.text), stems) })).findLast((t) => t.word !== undefined);
     if (later !== undefined) return `Composer Plus → Assistant: Auto review marks this approval NOT VERIFIED, POSSIBLE REVOKE: the later message at ${clock.format(later.time)} has the stop word "${later.word}". Ask the user for a new approval sentence that names this work (an onay block), then relay that sentence.`;
   }
   return undefined;
@@ -12628,6 +12886,14 @@ const SIN_END = new RegExp(String.raw`(?<=\p{L}s[iu]n(?:l[ae]r)?)${END}`, 'u');
 const NEGATIVE = new RegExp(String.raw`${WORD}(?:degil|hayir|yok|kalsin|kalacak|dokunma|bekle|sonra|iptal|vazgec|emin|geri +al|istem|redd|onaylam(?:iyor|ay|am|az|ad)|asla|karsi|yasak|itiraz|haric|disinda|(?:dur(?:sun|dur\p{L}*)?|not|(?<!-)no|never|don['’]?t|cancel|stop|hold|wait)${END}|m[iu](?:s[iu]n(?:[iu]z)?|y[iu]z|d[iu]r)?${END})|\p{L}m[ae](?:s[iu]n|y[iu]n|y[iu]n[iu]z|s[iu]nl[ae]r|z|m)?${END}|\p{L}m(?:[ae]y[ae]c[ae][kg]|[ae]z|[iu]yor|[ae]d[iu]|[ae]m[iu]s|[ae]m[ae]|[ae]y[ae]l[iu]m|[ae]y[iu]z|[ae]s[iu]n|[ae]y[iu]n)`, 'u');
 const TR_DELETE = new RegExp(String.raw`${WORD}(?:sil|kaldir)\p{L}*`, 'gu');
 const TR_DELETE_ANY = new RegExp(String.raw`${WORD}(?:sil|kaldir)`, 'u');
+/** A removal word of a later message with a stop word, on the folded text (removalApprovals, review round 2). */
+const REMOVAL_WORD = new RegExp(String.raw`${WORD}(?:sil|kaldir|temizl|dokun|delet|remov|prune|clean|touch)`, 'u');
+/** "Nothing", "all" or "both" in a later message with a stop word and a removal word, on the folded text: it revokes
+ * both removal kinds also when the message names one kind (removalApprovals, review round 5). */
+const ALL_WORD = new RegExp(String.raw`${WORD}(?:hic(?:bir|${END})|hepsi|tumu|ikisi|her\s+sey|nothing|anything|everything|none${END}|all${END}|both${END})`, 'u');
+/** A later message that starts with a hold (hayır, bekle…, wait, hold on) or says "yapmayalım"/"yapmayın", on the folded
+ * text: it revokes both removal kinds at any length (removalApprovals, review round 5). */
+const PAUSE = new RegExp(String.raw`^\s*(?:hayir|bekle(?:yin|yelim|sin)?|wait|hold\s+on)${END}|${WORD}yapma(?:yal|yin)`, 'u');
 const APPROVE_FORMS = new Set(['silinsin', 'silinebilir', 'silin', 'sil', 'silebilirsin', 'silinecek', 'kaldirilsin', 'kaldirilabilir', 'kaldir']);
 // What a negative clause is about: dal, branch, worktree, klasör with any suffix. What names a kind in a positive clause
 // (stricter): a form of dal (dal, dalı, dalın, dalını, dallar …; not dalda, dalga) or branch (also with a Turkish ending:

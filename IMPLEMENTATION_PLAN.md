@@ -13679,6 +13679,199 @@ The owner made the project `Not Damon` to keep its chats away from Damon. The pe
 - A project marker on every row could be noise; the on state is one dot and the off state is the named pill.
 - The Settings row is long; the project list must stay above the fold of that row or be clearly grouped.
 
+# Approval guard rules (Composer Plus Host, 2026-12-16)
+
+## Goal
+Furkan's approval of 2026-12-16 (onay-jetonu: 2026-12-16-kural-1): onay kuralı: sonraki mesajdaki sözcük onayı yalnız kısa mesajda, açık sonlandırma ifadesinde ya da aynı işi anınca düşürsün; dal sohbetinde dal ve geçici klasör kaldırılması için kendi yazdığım onay da geçerli olsun; bildirim ayarı dosyasına ajan yazımı reddedilsin; Composer Plus'ta testler, ayrı review, dal push'u ve CI sonrası main ve push; canlı kopyalar ayrı onayla.
+
+Second approval (exact text, typed by Furkan in the Assistant chat on 2026-12-16, onay-jetonu: 2026-12-16-kural-2), the part of this branch: "onay kuralı Composer Plus dalında sözcük onayı kısıtı, dal sohbetinde kendi yazdığım onay ve bildirim ayarı koruması tamamlansın, testler, ayrı review, dal push'u ve CI sonrası main ve push". Live copy and DSH restart: separate approval. Tether code is not changed; the difference is a row in `tether/FEATURES.md`. docs/features.json and the READMEs are not changed (if the merge needs them: stop and report).
+
+## Confirmed findings
+- relayRefusal (index.js, tools/pre-execute gate for RELAY_FIELDS) refuses a relay when any later humanPrompt message has an APPROVAL_STOP word. The same cut in removalApprovals (all.findLastIndex, then slice from the stop message).
+- typedMessages returns {time, text (relayFold), human (humanPrompt)}; humanPrompt = GUI UUID + clientTimeZone, or uppercase Swift UUID. typedPrompt = source.kind user + rpcId string.
+- removalApprovals(assistant, chat, now): chat undefined = Assistant chat (all typed messages count, approvalKinds per message). chat defined = relayed RELAY_QUOTE in the root chat's own typed messages, matched in the Assistant typed text, both quote and whole message must name the kind.
+- installRemovalGuard: tools/pre-execute for bash/pwsh only, checks removalKinds(command), then removalApprovals.
+- assistant-notify-chats.json: written by the GUI route ASSISTANT_NOTIFY_CHAT_PATH (/api/composer-plus.assistant-notify-chat) via setNotifyOff/settingsStore; read by hiddenFor (Damon tools) at each call. Breaking the file breaks hiddenFor (fail closed, hides all). dir = join(home, 'storages', 'dsh-composer-plus') in installAssistantBot.
+- Protected-files gate (installProtectedFiles): tools/pre-execute after next(), allow/ask only; toolFiles/patchPaths for apply_patch; protectedHit resolves real paths. installProtectedFiles(ctx, home) is called in apply().
+
+## Design decisions
+1. Revoke cut (shared by relayRefusal and removalApprovals): a later human message drops the approval only when (a) its folded length is at most REVOKE_SHORT_MAX (60), or (b) it has an explicit revoke phrase (APPROVAL_REVOKE_PHRASE: onay...geri al/çek, onay...kaldır, onaylamıyorum/onaylamadım/onay vermedim/vermedim, vazgeç... forms, iptal et forms, dur/durdur forms as whole message style), or (c) it shares a content word (5+ letters, folded with toLocaleLowerCase('tr') + İ/ı folded, stop words and short words skipped) with the approved quote. Named constants; one function revokeOf(text, quoteWords).
+2. Removal in a branch chat: a sentence Furkan typed in that branch chat (humanPrompt, typedMessages of the root chat) also approves, with the same form rules (approvalKinds) and the same cut. chat_send prompts, subagent tasks, agent messages, tool results, scheduled messages never count: they are not humanPrompt typedMessages of the root chat. Implementation: removalApprovals also reads the root chat's own human typed messages (typedMessages(chat)) directly, approvalKinds per message, with the revoke cut against each message's own text as the quote.
+3. Notify-settings guard: new pre-execute guard refusing write/edit/apply_patch/bash that name assistant-notify-chats.json, and bash that sends a request to the assistant-notify-chat route. The GUI route stays. Independent of Protected-files settings (always on, like the removal guard; fail closed on path match after realpath resolution where possible).
+
+## Done (2026-12-16, second chat)
+- Red check fixed: `removalApprovals` used `findIndex(i > at)` per message, but its message list `all` also held the approval itself when the cut ran over the relayed quote; the new code checks each approval message against the later human messages of the Assistant chat and the branch chat by time (`holds`), and the approval message itself is never a later message. Before the fix, `removalApprovals` returned `{branch: true, worktree: true}` for "both" followed by "Dur, bunu iptal et." (probe); after it, the hold refuses.
+- Branch-chat typed sentence: `removalApprovals` reads the root chat's own `typedMessages` with `human` (GUI UUID + clientTimeZone, or Tether's upper-case UUID). A chat_send prompt (UUID without clientTimeZone), an agent message, a scheduled message, a Composer Plus server prompt and a tool result do not count; a subagent's task is in the subagent's own log (not read). A later hold in either chat ends it.
+- `REVOKE_PHRASE`: "iptal ed…" added ("İPTAL EDİYORUM" was not caught: Turkish softens t to d). This only adds revokes.
+- Notify guard: `installNotifyGuard(ctx)` (index.js, after `installRemovalGuard` in apply()); it refuses without calling `next()`, so no later gate and no approval card sees the call: write/edit/str_replace_editor (not view)/apply_patch paths whose name, `~/…` form or dsh real path is `assistant-notify-chats.json`; bash/pwsh text that names "assistant-notify-chat" after quotes and escapes are left out, or a glob word with "notify" that matches the file name; a tool whose name has fetch/browser/playwright/http/request/curl and whose arguments name the route. Reads (read, grep, view) and chat_send texts pass. Refusal text: `notifyRefusal`.
+- Tests: `test/removal-guard.test.mjs` ("a sentence that the user typed in the branch chat", "the revoke cut of a later message"), `test/assistant-task-guards.test.mjs` (item 11: nine `cut:` rows for relayRefusal), `test/protected-files.test.mjs` (notify guard: 7 file tool rows, 10 shell rows, 2 fetch/browser rows, 10 pass rows; fixture files in a temp folder, fake HOME).
+- `tether/FEATURES.md`: one row "Approval guard rules" under "Assistant chat: gaps" (Host only, no phone change).
+
+## Invariants
+- Never weaken a guard. The cut narrows only the later-message revoke; short/explicit/shared-word revokes still refuse.
+- No user-visible text change outside existing refusal reasons (reasons updated only in wording of the revoke branch if needed; check: if a UI text must change, stop and report). docs/features.json, READMEs, locales, tether/ untouched.
+- One guard writer per file: the GUI route is the only writer of assistant-notify-chats.json.
+
+## Acceptance tests (hand-built inputs)
+- Typed in the branch chat (humanPrompt) -> allowed; same text via chat_send/subagent/agent message/schedule -> refused.
+- Later short stop message -> refused; later long unrelated message with "gerek yok" -> still approved; later long message sharing a content word -> refused.
+- write/edit/bash/curl on the notify settings -> refused; other paths allowed.
+- Deeper: quotes with very common words and with paths.
+
+## Phases
+1. Cut in relayRefusal + removalApprovals. Tests: assistant.test.mjs, assistant-task-guards.test.mjs, assistant-guards.test.mjs, removal-guard.test.mjs updated (old revoke rows that the new rule changes are re-decided with the reason in the test).
+2. Branch-chat typed approval in removalApprovals/installRemovalGuard. Tests in removal-guard.test.mjs.
+3. Notify-settings guard. Tests: unit gate test (fake ctx pre-execute) in a new or existing test file.
+4. npm test, review-guard (separate subagent), commit IMPLEMENTATION_PLAN.md on the branch, push, CI green, merge main ff-only, push main, read main CI.
+
+## Merge of origin/main (2026-12-16)
+- origin/main 1a347ef8 (the 1.44.0 release commit) merged into the branch: merge commit 1293b0e5, no conflict. `npm test` 195/195 after it.
+
+## Review round 1 (review-guard-1, separate subagent, on origin/main...013c80bd): P0 0, P1 1, P2 1, P3 6, P4 2 (not clean)
+Third approval (exact text, typed by Furkan in the Assistant chat on 2026-12-16, onay-jetonu: 2026-12-16-cp-main-2): "Onaylıyorum (canlı değil): Composer Plus'ta Yeni Damon sohbeti testi düzeltmesi ve onay kuralı düzeltmesi dallarına yerel main elle birleştirilsin, testler, ayrı review, dal push'u ve CI sonrası main'e alınıp push edilsin". This branch: review rounds until no P1/P2, then branch push, branch CI, `--no-ff` merge into main, main push, main CI. No live copy, no DSH restart, no release, no npm publish; the branch and its worktree stay.
+
+Fixes (all in the working tree after 1293b0e5):
+1. P1, an inflected later message did not revoke ("Dalı ve klasörünü şimdilik silmeyelim, …"): (A) `removalApprovals` reads each later human message once (`revokeRead`); a message with a stop word that names a kind (`TR_ANY_BRANCH`, `TR_ANY_WORKTREE` on the folded text) revokes that kind. (B) `contentWordsOf` and `revokeWordOf` compare stems (the first `REVOKE_WORD_MIN` = 5 letters), so "hazırlığı" shares "hazir" with "hazırlık". `REVOKE_FRAME` holds stems now.
+2. P2, shell spellings of the name: `notifyForms` gives two forms of a text, both with line continuations out and quotes and escapes out; the second also decodes `\xHH`, `\uHHHH`, `\UHHHHHHHH`, `\NNN` (bash `$'…'`, probe: `shellCommands` keeps `$'…'` escapes as text), pwsh `` `u{…} `` and `%XX`. Probe: `shellCommands` already joins a backslash-newline inside a word.
+3. P3, `contentWordsOf` filtered stop words after the fold: it now runs `stopWordOf` on the NFC, tr-lower-case word first ("kalsın" is no content word).
+4. P3, globs: a glob word matches when its basename wild-matches the file name and its path has "notify", "assistant-", ".dsh", "storages" or "dsh-composer-plus"; a bracket class reads as `?`. Whole-folder writes and globs in another folder are in the ponytail limits of the comment.
+5. P3, shell reads were refused. Decision (recorded here): the guard refuses only a shell text that names the file or the route when one of its simple commands can write. A command that cannot write: `cat head tail grep rg wc ls stat diff jq` (`NOTIFY_READ`; `less` is not in it: `-o` writes a log) or git `grep log show diff status blame commit` after only `-C <dir>`/`--no-pager`, with no write redirect and no `--output`, `--pre`, `--open-files-in-pager`, `-O` (`NOTIFY_WRITE_WORD`). A pipe into any other program (`| tee`, `| sh`, `| xargs`) is refused. Route calls (curl) stay refused. Fetch and browser tools: only `composer-plus.assistant-notify-chat(?!s)` (`NOTIFY_ROUTE`, also after `%XX`); `NOTIFY_TOOLS` does not match `request_secret`. `notifyRefusal` names the read-only commands.
+6. P3, `holds()` was quadratic: `approvalKinds` runs first, and only a message that names a kind is compared with the later messages; each later message is folded and read once.
+7. P3, `REVOKE_PHRASE` gets the whole words dur, durdur…, durun, stop, cancel. Decision (recorded here): a bare "iptal" is not added, because it is also a noun in feature names ("iptal ekranı"); "iptal et", "iptal ediyorum" stay.
+8. P3, test gaps: rows for the inflected messages (3 from the review and one more), "kalsın" in the approval and in a later message, a long message about the branch without a stop word, a fork with `inheritedEventCount` 1, Tether's upper-case UUID (allow and revoke), a typed prompt in the inbox (approve and revoke), a `composer-plus-rollback` marker; relayRefusal rows for a stem, "kalsın", "dur", "STOP", "cancel" and "iptal" as a noun; notify rows for backslash-newline, `$'\x6e…'`, `$'\156…'`, `%6E` (bash and web_fetch), three globs, tee, sed -i, redirects, a pipe into tee, `git log --output`, `rg --pre`, a here-document; pass rows for cat, jq | head, git grep, git commit -m, a glob in another folder, a pwsh read, a GitHub URL with the file name, request_secret.
+9. P4, texts: the `removalApprovals` doc comment names both kinds of message; `removalRefusal` says that the user can type the approval in the Assistant chat or in this chat (for a subagent: its parent chat), and its start stays the same; "first in the pre-execute chain" in this plan is now "refuses without calling `next()`".
+10. P4, the `tether/FEATURES.md` row now says "is refused (a guard rail, with the limits in `index.js`; reads stay)" and names the stem rule.
+
+Checks after the fixes: `node test/removal-guard.test.mjs`, `node test/assistant-task-guards.test.mjs`, `node test/protected-files.test.mjs`, `node test/assistant.test.mjs`, `node test/assistant-guards.test.mjs`, `node test/approve-button.test.mjs`, `node test/tether-parity.test.mjs` exit 0; `npm test` 195/195; `git diff --check` clean.
+
+Round 1 fixes: commit 8390572b. Local main 28076a58 merged into the branch: merge commit 630c51ae, no conflict (README and docs/features.json changes come only from main; the branch diff does not touch them). `npm test` 196/196 after it.
+
+## Review round 2 (review-guard-2, separate subagent, on main...630c51ae): P0 0, P1 1, P2 4, P3 3, P4 1 (not clean; the second round in a row with a P1)
+Fixes:
+1. P1, an assignment or a path before the program name made any command read-only (`X=/bin/cat cp … assistant-notify-chats.json` overwrote the file in the reviewer's scratch copy): `readOnly` compares the first word itself, in lower case, with `NOTIFY_READ` (not `commandName`). `./cat` and `X=/bin/cat curl …` are refused now.
+2. P2, git grep's `--open=`, `--open-files=` and `-nO<cmd>` ran a program: `NOTIFY_WRITE_WORD` refuses `--op…` and a short group with `O` (over-deny of `ls -O` is accepted).
+3. P2, `\U0000006e` in `$'…'`: the decoder is case-sensitive and reads `\U` (8 digits) before `\u` (4 digits).
+4. P2, `globNames` was quadratic on many "[" (12 s at 100 000): it runs only on a word with `*`, `?` or `[`, and the class regex has no "[" inside. Timing row: under 2 s.
+5. P2, a long later message that forbids a removal without a kind word ("Şimdilik hiçbir şeyi silme, …", "Do not delete the folder yet, …") kept the approval: a later message with a stop word and a removal word (`REMOVAL_WORD`: sil, kaldır, delete, remove) that names no kind revokes both kinds. A message that names a kind revokes only that kind (the existing row "Geçici klasörü şimdilik silme" keeps the branch approval).
+6. P3, `REVOKE_PHRASE` was quadratic on "onay" x 25 000: the whole expression starts at a word start. Timing row: under 2 s.
+7. P3, an empty `$''` or `$""` inside the name: `notifyForms` leaves out a `$` before a quote.
+8. P3 (the reviewer's inference, not verified): a terminal input tool, bash 5.3 `${ cmd;}` and a pwsh hash table `@{…}`. A tool with terminal, shell, command or exec in its name whose arguments name the file or the route is refused (`NOTIFY_TERMINAL`; the name of dsh's terminal write tool is not verified); `readOnly` refuses a word with `${` and a space, tab or `|`, and in pwsh a word with `(` or `{`.
+9. P4, the `NOTIFY_READ` comment: "cannot write this file …; git commit writes only in .git; a hook is a script file (a limit above)".
+Test rows: 11 shell rows and 1 terminal row (refused), `git log -- <file>` (passes), two timing rows, three removal rows.
+The reviewer could not delete its scratch folder `~/Library/Caches/cp-onay-kurali/review2-home` (the live removal guard refused a removal with a variable).
+
+Round 2 fixes: commit 2d2b212a.
+
+## Review round 3 (review-guard-3, separate subagent, on main...2d2b212a): P0 0, P1 0, P2 2, P3 5, P4 0 (not clean: two P2)
+Fixes:
+1. P2, a digit in a git grep group (`-2Ocp`, `-n2Oecho`; the reviewer ran `-2Oecho` in this repository and git ran echo as the pager): `NOTIFY_WRITE_WORD` refuses `-[^-]*O`. `git grep -n2 -e …` still passes.
+2. P2 (added by round 2), a bracket class with "[" inside (`[[n]`): `globNames` replaced each class (`\[[!^]?\]?[^\]]*\]+`, a class ends at its first "]") with `*`, so `[[n]`, `[[:lower:]]` and `[]n]` match; each scan ends at the next "]" (linear). Round 4 found that this misses a class that holds a class and more text (`[[:alpha:]x]`); see round 4.
+3. P3, the long s "ſ" (APFS opened `aſſiſtant-notify-chats.json` as the file): `notifyForms` and `globNames` read the NFKC form; `NOTIFY_NAME` and `NOTIFY_ROUTE` have the `u` flag.
+4. P3, the JavaScript escape `\u{6e}` (browser_evaluate, node -e): the decoder reads `\u{…}` and pwsh `` `u{…} ``, and printf `%b`'s `\0NNN`.
+5. P3, `rg --hostname-bin=<program>`: `NOTIFY_WRITE_WORD` refuses `--hostname…`.
+6. P3, missed revokes ("Hiçbir şeyi temizlemeyin", "Do not prune anything yet"): `REMOVAL_WORD` also has temizl, dokun, prune, clean, touch. Not added: a message that only says "bekle"/"hold on" without a removal word (a long message of that kind is in the documented limit of the owner's cut; a short one revokes).
+7. P3, false revoke ("Sorun yok, eski yorumları silebilirsin, …"): the stop word and the removal word must be in one clause (`HOLD_CLAUSE`: , ; . : ! ? ama fakat ancak but).
+Test rows: 7 refused shell rows, 1 browser row, 1 pass row (`git grep -n2`), 3 removal rows. Checks: the seven affected test files exit 0, `npm test` 196/196, `git diff --check` clean.
+Not changed (the reviewer's "close to the listed limits"): extglob `@(n)` and zsh `(n|q)` glob names; the real name of dsh's terminal input tool (not verified).
+
+Round 3 fixes: commit 020c622b.
+
+## Review round 4 (review-guard-4, separate subagent, on main...020c622b): P0 0, P1 0, P2 3, P3 2, P4 0 (not clean: three P2). NOT FIXED YET
+Findings and the fix to make (decided, not yet in the code):
+1. P2, `globNames`: the class regex ends a class at the first "]", so `[[:alpha:]x]`, `[x[:alpha:]y]`, `[[=n=]x]`, `[[.n.]x]`, `[[:lower:][:digit:]_]`, `[n]x]` and a full-width "］" (NFKC turns it into "]", bash keeps it as a class member) pass; the reviewer saw bash 3.2 expand `[[:alpha:]x]` and `[p］x]` to a real file. Fix: in the last path part, replace everything from the first "[" to the last "]" with `*`, on the raw word, then NFKC; remove the class regex. Correct the round 3 text above ("each class up to the word's last ]") in the same commit.
+2. P2, `HOLD_CLAUSE` (round 3) misses long holds where the stop word and the removal word are in other clauses ("Bekle, hiçbir şeyi silmeden önce bana sor, …", "Hold on. Nothing gets deleted until …"): a regression against round 2 and main. Fix: back to the round 2 rule (a stop word and `REMOVAL_WORD` anywhere in a message that names no kind revoke both kinds), delete `HOLD_CLAUSE`, change the test row "Sorun yok, eski yorumları silebilirsin" to a revoke (an accepted false revoke: over-deny), add rows for the two missed holds.
+3. P2, `shellNames` trusts `shellCommands`: a nested backtick (``cat `cat \`cp … <file>\`` ``) and `(( cat<<true ))` with a `cp` line after it read as read-only (the parser misreads them). Fix: the read-only pass only for a text without a backtick, `<<`, `((` or `$[`, and `shellCommands(text, pwsh, 0, false, seen)` with `seen.odd` refusing; name the parser limit in the comment above `NOTIFY_FILE`; add the two rows.
+4. P3, APFS folds "ß" and "ẞ" to "ss" (the reviewer checked every code point U+0080 to U+2FFFF: only these two are not covered): after NFKC, `.replace(/[ßẞ]/gu, 'ss')` in `notifyForms` and `globNames`; one test row.
+5. P3, `\u{000006e}` (leading zeros): decoder pattern ``[`\\][uUx]\{0*([0-9a-fA-F]{1,6})\}``; name Perl `\x{…}`, `\o{…}`, `\N{…}` and Python `\N{…}` in the encoded-command limit; one test row.
+Verified by the reviewer as correct: the round 3 option fixes, `[[n]`, `[[:lower:]]`, `[]n]` and other classes, ſ and ﬆ, `\u{6e}`, `\0NNN`, `$((1<<true))`, Turkish İ/ı in the clause split, linear time on 100 000-character inputs.
+Review P1 history: round 1 P1, round 2 P1, round 3 none, round 4 none.
+
+## Last checkpoint
+- 2026-12-16, third chat, about 180 tool calls (over the 150 limit): stopped after review round 4.
+
+## Fourth chat (2026-12-16/17): round 4 fixes in the working tree, NOT COMMITTED
+Approval (exact text, typed by Furkan in the Assistant chat on 2026-12-16, onay-jetonu: 2026-12-16-cp-sohbet-2): "Onaylıyorum (canlı değil): Composer Plus'ta sabitlenen proje hep üstte dalı (README cümlesi dahil) ve onay kuralı dalı yeni sohbetlerde sürsün: güncel main elle alınsın (plan, client.js, features.json ve README dil metinleri), review bulguları düzeltilsin, testler, ekran görüntüsü ve review; main'de kırmızı 5 tarayıcı testi yeni dalda düzeltilsin; Auto review onay kuralı dalı da düzeltilsin; hepsi yalnız yerel commit". Scope: local commits only. Branch push, main merge and main push need a new approval (steps 8 and 9 of the old list are out of this scope).
+
+Done:
+- Local main ea486c9b merged into the branch: merge commit 425117d6, no conflict. The branch's changed lines (`git diff main...HEAD` of index.js and the four test/doc files) are the same before and after the merge (sorted +/- lines compared).
+- Working tree (not committed; `git status`: ` M index.js`, ` M test/protected-files.test.mjs`, ` M test/removal-guard.test.mjs`):
+  1. Round 4 P2 (hold rule): `HOLD_CLAUSE` deleted; `removalApprovals` is back at the round 2 rule (a stop word and `REMOVAL_WORD` anywhere in a later message that names no kind revoke both kinds). Rows: "Bekle, hiçbir şeyi silmeden önce bana sor, …" (branch and worktree), "Hold on, do not hurry. Nothing gets deleted until …", and "Sorun yok, eski yorumları silebilirsin, …" now expects a revoke (accepted over-deny).
+  2. Round 4 P2 (globs): `globNames` reads, in the last path part, all from the first "[" to the last "]" as one `*` on the raw word, then NFKC, ß/ẞ as "ss", lower case; `NOTIFY_GLOB_PATH` reads the whole folded word. Rows: `[[:alpha:]x]`, `[x[:alpha:]y]`, `[[=n=]x]`, `[[.n.]x]`, `[[:lower:][:digit:]_]`, `[n］x]`.
+  3. Round 4 P2 (parser): `shellNames` refuses (never read-only) a text with a backtick, `<<`, `((`, `$[` or `seen.odd`. Rows: the nested backtick and `(( cat<<true ))` with a cp line.
+  4. Round 4 P3: `notifyForms` maps ß/ẞ to "ss" (rows `aßistant-…`, `AẞISTANT-NOTIFY-*.JSON`).
+  5. Round 4 P3: the decoder reads `\u{0…}`, pwsh `` `u{0…} `` and Perl `\x{…}` with leading zeros (rows `\u{000006e}`, Perl `\x{6e}`).
+- Proof that the new rows were red before (probes with a copy of the 020c622b expressions, not committed): the old class regex gave false for all six bracket words and for `AẞISTANT-NOTIFY-*.JSON`; the old decoder did not name the file for `\u{000006e}` and `\x{6e}`; `shellCommands` reads the nested backtick as `[cat, \`cp, x.json, st/…\`], [cat, ""]` and `(( cat<<true ))\ncp …` as `[cat]`, both read-only under the old rule, and `seen.odd` is false for both (so the backtick/<</(( text test does the work).
+- Checks on the working tree: `node test/{protected-files,removal-guard,assistant-task-guards,assistant,assistant-guards,approve-button,tether-parity}.test.mjs` exit 0; `npm test` 197/197; `test/browser-damon-projects.mjs` (headless, the only browser test that touches the notify file) passed on dsh 0.3.0-rc.2 and 0.2.2-rc.5.
+
+Open defects found in this chat (not fixed):
+- A. Regression of the working-tree `shellNames` against 020c622b (not against main: main has no notify guard): `shellNames` now gets its words from `shellCommands(…, seen)`, and `seen` adds a SUBST mark to a `$'…'` word with an escape, so `globNames` no longer matches it. Probe: `cp x.json st/$'assistant-\x6eotify-'*.json` gives `next` on the working tree; the same words without `seen` match under the 020c622b glob rule (replica probe: true without `seen`, false with `seen`). `cp x.json st/$'assistant-\x6eotify-chats.json'` (no glob) is still refused. Fix to make: `globNames` and `readOnly` read the words of `shellCommands(text, pwsh)` without `seen`; a second call with `seen` only sets the odd flag. Test row: the `$'…'*` word above.
+- B. Gap in the read-only pass (P2 candidate, not a regression against main): `git log $'--outp\x75t=st/assistant-notify-chats.json'` gives `next` on the working tree; git ran `git log $'--outp\x75t=out.txt'` in a scratch repository and wrote out.txt. `readOnly` tests `NOTIFY_WRITE_WORD` on the undecoded word. Fix to make: test `NOTIFY_WRITE_WORD` (and the read program name) also on the decoded form (`notifyForms(word)[1]`), or refuse the read-only pass for a word with `$'`. Test row: the command above.
+- C. A comment-only edit (the encoded-command limit of the ponytail comment above `NOTIFY_FILE`) was refused by Auto review; the text was not changed.
+- Auto review refused two edits of index.js in this chat and then refused every change of index.js for the rest of the turn. So A and B are open and index.js is not committed: committing a working tree with a known regression would keep a weaker gate.
+
+## Last checkpoint
+- 2026-12-17 00:2x, fourth chat, about 60 tool calls: stopped because Auto review locked index.js for the turn. Branch head: this plan commit on top of 425117d6 (merge of main ea486c9b). The working tree keeps the uncommitted round 4 fixes in index.js, test/protected-files.test.mjs and test/removal-guard.test.mjs ON PURPOSE: the next chat's step 1 finds these three files changed (expected, not foreign work). No other file may be changed.
+- Last passing test commands (working tree): `npm test` 197/197; `TMPDIR=~/Library/Caches/cp-onay-kurali/lead-probe/tmp PLAYWRIGHT=<Mergen playwright> node test/browser-damon-projects.mjs <0.3.0-rc.2 bin> <0.2.2-rc.5 bin>`.
+- Open steps, in order: (1) with an approval that names the index.js change: fix A and B with their test rows; (2) the seven affected test files, `npm test`, browser-damon-projects; (3) commit index.js and the two test files; (4) review-guard round 5 (separate subagent, work folder `~/Library/Caches/cp-onay-kurali/review5-home`) on `git diff main...HEAD`; repeat until a round has no P1/P2 (three rounds in a row with a P1: stop and report); (5) fix its P3/P4, tests; (6) merge local main by hand if it moved, tests; (7) plan commit. Branch push and main merge need a new approval.
+- Review P1 history: round 1 P1, round 2 P1, round 3 none, round 4 none; no round 5 yet.
+- Scratch folders, left in place: the reviewers' `~/Library/Caches/cp-onay-kurali/review2-home`, `review3-home`, `review4-home` (the live removal guard refused a removal with a variable). This chat's `~/Library/Caches/cp-onay-kurali/lead-probe` (a scratch git repository `g` with out.txt, and the browser test's temp folders in `tmp`). Delete them with literal paths at the end of the task.
+
+## Fifth chat (2026-12-17): round 5 is the last review round
+Approval (exact text, typed by Furkan in the Assistant chat on 2026-12-17, onay-jetonu: 2026-12-17-cp-onay-kurali-1): "Onaylıyorum (canlı değil): Composer Plus onay kuralı dalı yeni sohbette sürsün: index.js'te bildirim koruması ve salt okunur komut kontrolü düzeltmeleri (iç içe köşeli parantez, uzun mesajı parçalara ayıran kural, iç içe backtick, ß, sıfırlı kaçış, kaçışlı glob, kaçışlı git log seçeneği), protected-files ve removal-guard testlerine test satırları, plan dosyasına kontrol noktası; testler, review ve yalnız yerel commit". Commit approval for the round 5 fixes and this checkpoint: Furkan in this chat, 2026-12-17. Scope: local commits only.
+Rule change (Furkan, 2026-12-17, also in ~/.dsh/AGENTS.md "Tek review turu"): each change gets one review round only. Round 5 is the last round of this branch. No round 6 or later round.
+
+Done:
+- 718ed6f0: round 4 fixes and the open defects A and B of the fourth chat (`globNames`/`readOnly` read the words without `seen`; `NOTIFY_WRITE_WORD` also on the decoded word), with their test rows.
+- Review round 5 (separate subagent, work folder `review5-home`, on `git diff main...HEAD`): P0 0, P1 0, P2 4, P3 4, P4 2. All ten findings fixed in b28a9ca6:
+  1. F1 (P2): a CR character makes a shell text "never read-only" (`shellCommands` reads `\r` as whitespace; bash does not).
+  2. F2 (P2): pwsh only: `<#`, U+0085, the dashes U+2013–U+2015, the quotes U+2018–U+201E and other Unicode whitespace make a text "never read-only" (source: PowerShell CharTraits.cs).
+  3. F3 (P2): code tools (`NOTIFY_TERMINAL` adds `code`: run_code, cua_run_code, browser_run_code_unsafe) are checked before the notify tools.
+  4. F4 and F8 (P2/P3): `ALL_WORD` and `PAUSE`, only in `removalApprovals`; `REVOKE_PHRASE` and `relayRefusal` did not change.
+  5. F5 (P2): `routeGlob` refuses a curl URL glob (`[…]`, `{…}`) that matches the notify route.
+  6. F6 (P3): `named` folds the base name (NFKC, ß) before the compare.
+  7. F7 (P3): `readOnly` drops `2>/dev/null`, `2> /dev/null` and `2>&1` before the check.
+  8. F9 (P4): the ponytail limit names a folder name written as a glob.
+  9. F10 (P4): `echo` is in `NOTIFY_READ`.
+- Test rows: protected-files 14 shell deny rows (2 CR, 7 pwsh, 3 curl glob, 2 redirect), 5 refused tool calls, 5 pass rows; removal-guard 4 rows. Red on 718ed6f0: the new deny rows gave `ask` (the 2 redirect rows already gave deny), the 4 shell pass rows gave `deny`, removal-guard failed at the first new row. The two pwsh rows added after the fix (form feed, en dash): red state from code reading only.
+- Checks on b28a9ca6's tree: the seven affected test files exit 0; `npm test` 197/197; `test/browser-damon-projects.mjs` passed on dsh 0.3.0-rc.2 and 0.2.2-rc.5; `git diff --check` clean; `node --check index.js` OK; a node probe of 20 cases gave 19 OK (the miss is the first open item below), 46 ms for 100 000-character inputs.
+
+Open (not fixed, no later review round):
+- `cat <file> &>/dev/null` gives deny (over-deny, not a bypass). Not fixed in this chat.
+- F1 root cause: `shellCommands` reads `\r` as whitespace. The removal guard and Blocked commands probably have the same gap (not verified). The same code is on main. A fix needs its own approval. Fixed on main by 49b82808 (fix/shell-reader-carriage-return) and merged into this branch in the sixth chat (see below).
+- Local main moved to e14fe76a (merge base ea486c9b). `git merge-tree --write-tree main HEAD` shows conflicts in IMPLEMENTATION_PLAN.md and tether/FEATURES.md. A main merge is not in this approval.
+- Against 020c622b, one test expectation changed on purpose: "Sorun yok, … silebilirsin" is a revoke (round 4, accepted over-deny).
+
+Not verified:
+- APFS ignorable characters and the first create of `aßistant-…` on a real file system.
+- The CR effect on the removal guard.
+- pwsh behavior (pwsh is not installed; code reading of CharTraits.cs only).
+- The real notify route over HTTP (not called, by rule).
+
+## Last checkpoint
+- 2026-12-17, fifth chat: branch head is this plan commit on top of b28a9ca6. The working tree is clean.
+- Open steps: none in this approval. No review round 6. Branch push, main merge (e14fe76a, conflicts above) and main push need a new approval.
+- Scratch folders, left in place: `~/Library/Caches/cp-onay-kurali/lead-probe` (scratch git repository `g`, browser temp folders in `tmp`), `review2-home`, `review3-home`, `review4-home`, `review5-home`. Delete them only with literal paths.
+
+## Sixth chat (2026-12-18): main merge, one review round, merge into main
+Approval (exact text, typed by Furkan in the Assistant chat on 2026-12-18, token 1218-cp-onay-1): "Onaylıyorum (canlı değil): Composer Plus onay kuralı dalına main elle alınsın (IMPLEMENTATION_PLAN.md iki taraf, tether/FEATURES.md main'in 2 ve dalın 1 satırı korunur), testler, tek review, dal push, CI, main, main CI; sonra feat/approval-guard-rules dalı ve geçici klasörler silinsin: /Users/furkancakir/Desktop/FurkanPRS/Kodlar/Projeler/test/dsh-composer-plus/.worktrees/feat-approval-guard-rules, /Users/furkancakir/Library/Caches/cp-onay-kurali". Not live: no live copy, no DSH restart. origin/feat/approval-guard-rules is not in this approval.
+
+Done:
+- Merge of local main 1c2c583d (= origin/main, 78 commits): merge commit 1d113957. Conflicts in IMPLEMENTATION_PLAN.md (both sides kept: this section first, then main's "Pinned projects always on top") and tether/FEATURES.md (this branch's "Approval guard rules" row and main's two rows "Status panel header, tabs and card buttons" and "Branch and worktree removal guard reads PowerShell and ssh"). The branch's changed lines of index.js and the three test files are the same before and after the merge (sorted +/- lines of `git diff ea486c9b 98456355` and `git diff main HEAD` compared).
+- Red after the merge: `test/assistant-task-guards.test.mjs` (item 7, `bash -c 'node /tmp/probe.mjs'`) and `test/protected-files.test.mjs` (pwsh `Get-Content $HOME\…`). Cause: main's `shellCommands` reads `seen.exp`, `seen.ps` and `seen.called`; the notify guard gives `seen = {}`, so a bash variable, `bash -c` or any pwsh command threw and the guard refused the call ("could not read this call"). Fix f8328ead: `shellCommands` creates the sets that a caller does not give (`??=`; `removalKinds` gives its own sets). Two pass rows in protected-files.
+- The one review round (review-guard, separate subagent, on `git diff main...HEAD` at f8328ead): P0 0, P1 0, P2 0, P3 2, P4 1. All fixed in the commit after f8328ead:
+  1. P3: an attached here-string at the end (`bash <<<'echo hi'`, `sh <<<ls`, pwsh `bash <<<ls`) made main's `rereads` give the range end k + 2 and `shellCommands` threw (`words[k + 1].includes`); the notify guard refused the call, and `removalKinds` threw too. Fix: the range ends at k + 1 for an attached here-string. Pass rows in protected-files and removal-guard.
+  2. P3: the `\r` rule of `shellNames` (review round 5, F1) was redundant after main 49b82808 and refused a CRLF read (`cat <file>\r\n`, `git log … -- <file>\r\n`). Fix: `\r` taken out of the rule; the two comments corrected. The three CR deny rows stay and still pass (the reader finds `cp` and `Set-Content`). Pass rows for the two CRLF reads.
+  3. P4: this checkpoint, and the F1 root cause line above.
+- Red proof of the new rows: a test copy of f8328ead (`git archive` into `~/Library/Caches/cp-onay-kurali/red-proof`) with the new test files: protected-files failed at `bash <<<'echo hi'`, removal-guard failed at the here-string row; with only the here-string fix in the copy, protected-files failed at `cat …\r\n`.
+- Reviewer's checks without a finding: the `??=` fix does not change the sets of `removalKinds`; Blocked commands calls the reader without `seen`; main's word marks (HOME_MARK, PWD_MARK, GROUP_MARK, SUBST) make a word not read-only (fail closed); a gate probe over the 80 shell deny rows and 27 pass rows gave 0 wrong; main changed none of `removalApprovals`, `relayRefusal`, `typedMessages`, `APPROVAL_HOLD`.
+
+Review findings not verified (reviewer): the real `tools/pre-execute` order of dsh; whether a chat_send or gateway prompt can carry an upper-case UUID; real bash and pwsh behavior for the CR rows; other dsh file-write tool names.
+
+## Last checkpoint
+- 2026-12-18, sixth chat: the review fixes and this plan are committed on the branch. No later review round.
+- Last passing test commands: the eight affected test files (protected-files, removal-guard, assistant-task-guards, blocked-commands, assistant, assistant-guards, approve-button, tether-parity) exit 0; `npm test` 197/197; `TMPDIR=~/Library/Caches/cp-onay-kurali/lead-probe/tmp PLAYWRIGHT=<Mergen playwright> node test/browser-damon-projects.mjs <0.3.0-rc.2 bin> <0.2.2-rc.5 bin>` ok (headless).
+- Open steps: push the branch, branch CI (test, browser); merge into main in the main folder (only when main is still 1c2c583d), push main, main CI; then delete the local branch, the worktree folder and `~/Library/Caches/cp-onay-kurali`. No branch commit after the merge into main.
+
 # Pinned projects always on top (branch fix/pinned-projects-on-top, base main 085df558, 2026-12-16)
 
 Furkan's request (typed; relayed by the task): "bu olmamış sabitlenenler hep üstte olsun", then "ux odaklı ilerle". The merged `projectPin` (from `feat/sidebar-project-pinning`, merged in 085df558) puts a pinned project only at the top of its own parent. Furkan's screenshot shows `docs` and `web` pinned inside `mono-repo` but below the unpinned `acme-web` and `weather-cli`. He wants every pinned project above every unpinned project and group. Scope from the task: Composer Plus standing approval for local main merges. Not live: no push, no live copy, no DSH restart. Tether code does not change; the difference goes to `tether/FEATURES.md`.
