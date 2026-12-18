@@ -3099,7 +3099,7 @@
     "assistantNotify.project.offHint": "Les discussions de ce projet ne signalent pas à Damon. Cliquez pour activer tout le projet.",
     "projectPin.inGroup": "dans {name}",
     "feature.assistantAutoQueue": "Vérification automatique de la file",
-    "feature.assistantAutoQueue.description": "Désactivée par défaut. Activez l’assistant et son panneau d’état. Envoyez à Damon un seul titre exact en texte brut, déléguez la tâche ou envoyez jusqu’à huit lignes commençant chacune par Queue: ou Kuyruk: suivi du titre exact.",
+    "feature.assistantAutoQueue.description": "Désactivée par défaut. Activez l’assistant et son panneau d’état. L’activation enregistre les tâches attribuées à Damon qui remplissent alors les conditions. Dès qu’il est libre, Damon peut en examiner automatiquement jusqu’à 8 par tour. Les éléments en attente sont restaurés au redémarrage. Arrêter le tour annule le reste de la file. Désactiver puis réactiver la fonction recrée la liste. L’examen n’accorde aucun droit supplémentaire. Envoyez à Damon un seul titre exact en texte brut, déléguez la tâche ou envoyez jusqu’à huit lignes commençant chacune par Queue: ou Kuyruk: suivi du titre exact.",
     "assistantAutoQueue.down": "Impossible d’enregistrer ce réglage : {error}",
     "assistantAutoQueue.restart": "Vérification automatique de la file — Redémarrez dsh."
   },

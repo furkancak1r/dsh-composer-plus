@@ -3099,7 +3099,7 @@
     "assistantNotify.project.offHint": "이 프로젝트의 채팅은 Damon에게 보고하지 않습니다. 클릭하면 프로젝트 전체를 켭니다.",
     "projectPin.inGroup": "{name} 안에",
     "feature.assistantAutoQueue": "자동 대기열 검토",
-    "feature.assistantAutoQueue.description": "기본적으로 꺼져 있습니다. 어시스턴트와 상태 패널을 켜세요. Damon에게 정확한 할 일 제목 하나만 일반 텍스트로 보내거나, 넘기기 기능을 쓰거나, 각 줄에 Queue: 또는 Kuyruk: 뒤에 정확한 제목을 적어 최대 8줄을 보내세요.",
+    "feature.assistantAutoQueue.description": "기본적으로 꺼져 있습니다. 어시스턴트와 상태 패널을 켜세요. 켤 때 Damon에게 배정된 할 일 중 당시 조건을 충족하는 항목을 저장합니다. Damon은 유휴 상태가 될 때마다 자동으로 한 턴에 최대 8개씩 검토할 수 있습니다. 다시 시작하면 대기 항목이 복원됩니다. 턴을 중지하면 남은 대기열이 취소됩니다. 껐다가 다시 켜면 목록을 새로 만듭니다. 검토로 추가 권한이 부여되지는 않습니다. Damon에게 정확한 할 일 제목 하나만 일반 텍스트로 보내거나, 넘기기 기능을 쓰거나, 각 줄에 Queue: 또는 Kuyruk: 뒤에 정확한 제목을 적어 최대 8줄을 보내세요.",
     "assistantAutoQueue.down": "이 설정을 저장하지 못했습니다: {error}",
     "assistantAutoQueue.restart": "자동 대기열 검토 — dsh를 다시 시작하세요."
   },

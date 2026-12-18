@@ -3099,7 +3099,7 @@
     "assistantNotify.project.offHint": "Die Chats dieses Projekts berichten nicht an Damon. Klicken, um das ganze Projekt einzuschalten.",
     "projectPin.inGroup": "in {name}",
     "feature.assistantAutoQueue": "Automatische Warteschlangenprüfung",
-    "feature.assistantAutoQueue.description": "Standardmäßig aus. Aktiviere den Assistenten und sein Statusfeld. Sende Damon einen einzelnen exakten Titel als Klartext, übergib die Aufgabe oder sende bis zu acht Zeilen mit jeweils Queue: oder Kuyruk: vor dem exakten Titel.",
+    "feature.assistantAutoQueue.description": "Standardmäßig aus. Aktiviere den Assistenten und sein Statusfeld. Beim Einschalten werden die zu diesem Zeitpunkt geeigneten, Damon zugewiesenen Aufgaben erfasst. Im Leerlauf kann Damon automatisch bis zu 8 pro Runde prüfen. Nach einem Neustart werden ausstehende Einträge wiederhergestellt. Ein Abbruch der Runde verwirft die restliche Warteschlange. Aus- und Einschalten erstellt eine neue Liste. Die Prüfung erteilt keine zusätzlichen Rechte. Sende Damon einen einzelnen exakten Titel als Klartext, übergib die Aufgabe oder sende bis zu acht Zeilen mit jeweils Queue: oder Kuyruk: vor dem exakten Titel.",
     "assistantAutoQueue.down": "Diese Einstellung konnte nicht gespeichert werden: {error}",
     "assistantAutoQueue.restart": "Automatische Warteschlangenprüfung — Starte dsh neu."
   },

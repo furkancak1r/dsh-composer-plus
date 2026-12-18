@@ -47,6 +47,8 @@ const until = async (fn, what, ms = 30000) => {
 };
 const textOf = (c) => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((p) => (typeof p?.text === 'string' ? p.text : '')).join('') : '');
 const calls = [];
+const receipt = 'Draft report reviewed';
+const fillRequest = 'Fill the list. When reviewing Draft the report, add a personal note saying ' + receipt + '.';
 const gate = { open: false };
 // A long item with an unbroken token: it must wrap and never run under its → and × buttons.
 const LONG = 'Check each log line of the nightly import job and note each failed row https://example.com/imports/nightly/2026/staging/failed-rows-with-order-numbers before the meeting';
@@ -82,7 +84,7 @@ const fake = createServer((req, res) => {
     const retired = all.includes('The earlier instructions from composer-plus:assistant-todos no longer apply.');
     // Project memory's review is a background call after a turn, not a message of the user: "nothing was sent" does not
     // count it (it came at random times and made the check flaky, also on main cd1ff110).
-    if (!/^You keep the long-term memory/.test(system)) calls.push({ newest, system, context, tools, after, result, retired });
+    if (!/^You keep the long-term memory/.test(system)) calls.push({ at: performance.now(), newest, system, context, tools, after, result, retired });
     if (/Remember: buy milk/.test(newest) && !after) return tool('todo_list_add', { text: 'Buy milk', owner: 'user' });
     if (/Remember: call the bank/.test(newest) && !after) return tool('todo_list_add', { text: 'Call the bank', owner: 'user' });
     if (/^Do this for me: Call the bank$/.test(newest.trim()) && !after) return tool('todo_list_add', { text: 'Call the bank', owner: 'agent' });
@@ -99,8 +101,10 @@ const fake = createServer((req, res) => {
       return tool('subagent', { description: 'Rome flights', prompt: `CHILD: find flights to Rome\n\n${SUBAGENT_LINES.join('\n')}`, ...(bg ? { run_in_background: true } : {}) });
     }
     if (/^(?:Agent \S+ sent a message: )?CHILD: find flights/.test(newest.trim())) /* dsh 0.2.3+ relays the task as an agent message */ { const wait = () => (gate.open ? say('Flights found: 3 options\nDetails follow') : setTimeout(wait, 200)); return wait(); }
+    if (newest.startsWith('Review backlog to-do IDs ') && !after && own.some(t => t.trim() === fillRequest))
+      return tool('todo_list_add', { text: receipt, owner: 'user' });
     const fill = [{ text: 'Pay rent', owner: 'user' }, { text: 'Book flights', owner: 'agent' }, { text: 'Call mom', owner: 'user' }, { text: 'Draft the report', owner: 'agent' }];
-    if (/^Fill the list$/.test(newest.trim()) && toolMsgs.length < fill.length) return tool('todo_list_add', fill[toolMsgs.length]);
+    if (newest.trim() === fillRequest && toolMsgs.length < fill.length) return tool('todo_list_add', fill[toolMsgs.length]);
     if (after) return say(`Tool said: ${result.slice(0, 80)}`);
     return say('ok');
   });
@@ -192,8 +196,10 @@ try {
       const notesBtn = panel.locator('[data-group="notes"] button[id$="-notes"]');
       const notesLabel = (n) => `${n} note(s)`;
       const notesWait = async (n, what) => {
-        await open('notes');
-        await until(async () => (await notesBtn.getAttribute('aria-label')) === notesLabel(n), what, 30000);
+        await until(async () => {
+          await open('notes');
+          return notesBtn.evaluateAll((buttons, label) => buttons.length === 1 && buttons[0].getAttribute('aria-label') === label, notesLabel(n));
+        }, what, 30000);
         assert.equal((await tabCounts()).notes, '0', 'ordinary notes do not increment the critical badge');
       };
       const dlg = page.locator('dialog[data-composer-plus-decide]');
@@ -305,8 +311,8 @@ try {
 
       // 3. The agent removes a done item.
       await send('Is the milk done?');
-      await notesWait(0, 'the agent removed the done item');
       assert.match((await until(() => calls.find((c) => /Is the milk done\?/.test(c.newest) && c.after), 'remove result')).result, /^Removed [0-9a-f]{8} \(completed\): "Buy milk"/);
+      await notesWait(0, 'the agent removed the done item');
       note('3: todo_list_remove from the agent (reason completed) removes the item');
 
       // 4. Remove (Notes dialog) with one key, no confirmation; the focus stays in the dialog, then in the panel.
@@ -404,7 +410,7 @@ try {
 
       // 8. Groups: 2 notes of the user and 3 Running cards of the assistant ("Call the bank" from step 2 and two new ones).
       const nudgeMark = calls.length;
-      await send('Fill the list');
+      await send(fillRequest);
       // The "Research Rome" turn started a subagent and did not change the list: the next turn gets the to-do nudge.
       await until(() => calls.length > nudgeMark, 'a call after the subagent turn');
       assert.ok(calls.slice(calls.findIndex((c) => /Research Rome/.test(c.newest))).some((c) => /To-do list: in your last turn you started work/.test(c.context)),
@@ -430,7 +436,38 @@ try {
       }, { path: ASSISTANT_AUTO_QUEUE_PATH, on });
       assert.deepEqual(await autoQueue(), { on: false });
       for (const enabled of [false, true]) {
-        if (enabled) assert.deepEqual(await autoQueue(true), { on: true });
+        if (enabled) {
+          const saved = JSON.parse(await readFile(join(dshHome, 'storages/dsh-composer-plus/assistant-todos.json'), 'utf8'));
+          const expected = saved.lists[sessionId].filter(i => i.owner === 'agent').map(i => i.id).sort();
+          assert.equal(expected.length, 3);
+          const before = calls.length;
+          const startTime = performance.now();
+          assert.deepEqual(await autoQueue(true), { on: true });
+          await until(() => calls.length > before, 'backlog wakes Damon without a new message', 10000);
+          const first = calls[before];
+          const match = /^Review backlog to-do IDs ([0-9a-f]{8}(?:, [0-9a-f]{8})*)\./.exec(first.newest.trim());
+          assert.ok(match, first.newest);
+          assert.deepEqual(match[1].split(', ').sort(), expected);
+          assert.equal(first.after, false);
+          const elapsed = at => Math.round(at - startTime);
+          note(`Auto queue: first backlog model call +${elapsed(first.at)} ms`);
+          const followup = await until(() => calls[before + 1], 'backlog tool result', 10000);
+          assert.equal(followup.newest, first.newest);
+          assert.equal(followup.after, true);
+          assert.match(followup.result, /^Added [0-9a-f]{8} \(owner user\)/);
+          assert.ok(followup.result.includes(receipt));
+          note(`Auto queue: todo_list_add result reached model +${elapsed(followup.at)} ms`);
+          await notesWait(3, 'backlog created a personal note');
+          await openNotes();
+          await noteRow(receipt).waitFor({ state: 'visible', timeout: 5000 });
+          note(`Auto queue: receipt visible in Notes +${elapsed(performance.now())} ms`);
+          await pause(1000);
+          assert.equal(calls.length, before + 2, 'one wake and one tool result, no recursive wake');
+          await noteRow(receipt).getByRole('button', { name: 'Remove: ' + receipt, exact: true }).click();
+          await notesWait(2, 'fixture receipt removed');
+          if (await dlg.count()) await closeNotes();
+          await open('suruyor');
+        }
         const start = calls.length;
         await send('Book flights');
         await until(() => calls.length > start, 'plain queue request reached model');

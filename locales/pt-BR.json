@@ -3099,7 +3099,7 @@
     "assistantNotify.project.offHint": "Os chats deste projeto não informam ao Damon. Clique para ativar o projeto inteiro.",
     "projectPin.inGroup": "em {name}",
     "feature.assistantAutoQueue": "Revisão automática da fila",
-    "feature.assistantAutoQueue.description": "Desativada por padrão. Ative o assistente e o painel de status. Envie ao Damon um único título exato em texto simples, delegue a tarefa ou envie até oito linhas começando com Queue: ou Kuyruk: seguido do título exato.",
+    "feature.assistantAutoQueue.description": "Desativada por padrão. Ative o assistente e o painel de status. Ao ativar o recurso, ficam registradas as tarefas atribuídas ao Damon que atendem aos critérios naquele momento. Sempre que estiver livre, Damon poderá revisar automaticamente até 8 por turno. Os itens pendentes são restaurados ao reiniciar. Interromper o turno cancela o restante da fila. Desativar e reativar o recurso cria uma nova lista. A revisão não concede permissões adicionais. Envie ao Damon um único título exato em texto simples, delegue a tarefa ou envie até oito linhas começando com Queue: ou Kuyruk: seguido do título exato.",
     "assistantAutoQueue.down": "Não foi possível salvar esta configuração: {error}",
     "assistantAutoQueue.restart": "Revisão automática da fila — Reinicie o dsh."
   },

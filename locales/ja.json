@@ -3099,7 +3099,7 @@
     "assistantNotify.project.offHint": "このプロジェクトのチャットは Damon へ報告しません。クリックするとプロジェクト全体をオンにします。",
     "projectPin.inGroup": "{name} 内",
     "feature.assistantAutoQueue": "キューの自動確認",
-    "feature.assistantAutoQueue.description": "初期設定はオフです。アシスタントとステータスパネルを有効にします。Damon に ToDo の正確なタイトルを一つだけプレーンテキストで送るか、引き渡し機能を使うか、各行に Queue: または Kuyruk: と正確なタイトルを入力して最大8行送ります。",
+    "feature.assistantAutoQueue.description": "初期設定はオフです。アシスタントとステータスパネルを有効にします。有効にした時点で Damon が担当する条件に合った ToDo を記録します。Damon は手が空くたびに自動で確認を開始でき、1 ターンに最大 8 件を確認します。再起動後は未確認の項目が復元されます。ターンを停止すると残りのキューはキャンセルされます。オフにしてから再びオンにすると一覧を作り直します。確認で権限は増えません。Damon に ToDo の正確なタイトルを一つだけプレーンテキストで送るか、引き渡し機能を使うか、各行に Queue: または Kuyruk: と正確なタイトルを入力して最大8行送ります。",
     "assistantAutoQueue.down": "この設定を保存できませんでした：{error}",
     "assistantAutoQueue.restart": "キューの自動確認 — dsh を再起動してください。"
   },

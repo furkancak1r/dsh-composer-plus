@@ -4834,7 +4834,7 @@
     "assistantNotify.project.offHint": "Bu projenin sohbetleri Damon’a haber vermiyor. Tüm projeyi açmak için tıklayın.",
     "projectPin.inGroup": "{name} içinde",
     "feature.assistantAutoQueue": "Otomatik kuyruk incelemesi",
-    "feature.assistantAutoQueue.description": "Varsayılan olarak kapalıdır. Asistanı ve durum panelini açın. Damon’a tek bir yapılacak işin tam başlığını düz metin olarak gönderin, devretme seçeneğini kullanın veya her satırda Queue: ya da Kuyruk: ardından başlığın aynısını yazarak en fazla sekiz satır gönderin.",
+    "feature.assistantAutoQueue.description": "Varsayılan olarak kapalıdır. Asistanı ve durum panelini açın. Açtığınız anda Damon’a atanmış uygun yapılacaklar kaydedilir. Damon boşta kaldıkça her turda en fazla 8 öğeyi otomatik olarak inceleyebilir. Yeniden başlatınca bekleyen öğeler geri yüklenir. Turu durdurmak kalan kuyruğu iptal eder. Kapatıp açınca liste yeniden oluşturulur. İnceleme ek yetki vermez. Damon’a tek bir yapılacak işin tam başlığını düz metin olarak gönderin, devretme seçeneğini kullanın veya her satırda Queue: ya da Kuyruk: ardından başlığın aynısını yazarak en fazla sekiz satır gönderin.",
     "assistantAutoQueue.down": "Bu ayar kaydedilemedi: {error}",
     "assistantAutoQueue.restart": "Otomatik kuyruk incelemesi — dsh’yi yeniden başlatın."
   },

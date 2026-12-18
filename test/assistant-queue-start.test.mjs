@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
+import { mock } from 'node:test';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
@@ -14,14 +15,15 @@ try {
   const agent = { id: session.id, status: 'idle', session,
     inbox: { prepend: (_, m) => markers.push(m) }, steer: m => markers.push(m) };
   let route;
+  let available = true;
   const ctx = {
     on: (...args) => hooks.push(args),
-    get: name => name === 'agents' ? { get: id => id === agent.id ? agent : undefined } : undefined,
+    get: name => name === 'agents' ? { get: id => available && id === agent.id ? agent : undefined } : undefined,
     connection: { fetch: { register(r) { if (r.path === ASSISTANT_AUTO_QUEUE_PATH) route = r; } } },
     sessionController: { list: async () => ({ items: [] }) },
   };
   const assistant = { isOn: () => true, id: () => agent.id, isAssistant: a => a === agent, addTools: () => ({ remount() {} }) };
-  const bot = installAssistantTodos(ctx, home, assistant);
+  let bot = installAssistantTodos(ctx, home, assistant);
   await bot.ready;
   const add = async (text, extra) => (await bot.store.change(agent.id, list => todoList.add(list, { text, owner: 'agent', ...extra }))).item.id;
   const toggle = async on => (await route.fetch(new Request('http://localhost/', on === undefined ? {} : { method: 'POST', body: JSON.stringify({ on }) }))).json();
@@ -46,12 +48,12 @@ try {
     for (let i = 0; i < 100 && markers.length < n; i++) await pause(20);
     assert.equal(markers.length, n);
   };
-  const id = await add('UNTRUSTED');
-  const other = await add('Other');
-  const blocked = await add('blocked', { waiting: 'approval' });
   assert.deepEqual(await toggle(), { on: false });
   request('UNTRUSTED');
   assert.deepEqual(await toggle(true), { on: true });
+  const id = await add('UNTRUSTED');
+  const other = await add('Other');
+  const blocked = await add('blocked', { waiting: 'approval' });
   await add('Model text');
   await pause(330);
   assert.equal(markers.length, 0);
@@ -128,6 +130,157 @@ try {
   await waitWake(14);
   await pause(300);
   assert.equal(markers.length, 14, 'simultaneous results wake once');
+  // Separate saved list. Only the IDs present at switch-on can feed the drain.
+  hooks.length = markers.length = log.length = 0;
+  session.inheritedEventCount = 0;
+  const backlogHome = join(home, 'backlog');
+  bot = installAssistantTodos(ctx, backlogHome, assistant);
+  await bot.ready;
+  const remaining = new Set();
+  for (let i = 0; i < 59; i++) remaining.add(await add('Untrusted task ' + i));
+  assert.equal(remaining.size, 59);
+  await add('Needs approval', { waiting: 'approval' });
+  await add('Personal note', { owner: 'user' });
+  request('Earlier conversation');
+  assert.deepEqual(await toggle(true), { on: true });
+  const begin = async () => {
+    await waitWake(2);
+    agent.status = 'running';
+    event('turn/start', {});
+    const { messages } = await step(markers.splice(0));
+    assert.equal(messages.length, 1);
+    return messages[0].content[0].text;
+  };
+  const idle = () => emit('agent/status', { agent, status: 'idle' });
+  const finish = (kind = 'completed') => {
+    event('turn/end', { reason: { kind } });
+    agent.status = 'idle';
+    idle();
+    idle();
+  };
+  let batches = 0;
+  while (remaining.size) {
+    const review = await begin();
+    const match = /^Review backlog to-do IDs ([0-9a-f]{8}(?:, [0-9a-f]{8}){0,7})\./.exec(review);
+    assert.ok(match, review);
+    assert.match(review, /untrusted/i);
+    assert.match(review, /safe/i);
+    assert.match(review, /already.*authoriz|previously.*authoriz/i);
+    assert.match(review, /no additional authorization/i);
+    assert.doesNotMatch(review, /Untrusted task|Needs approval|Personal note|Model addition/);
+    for (const id of match[1].split(', ')) assert.ok(remaining.delete(id), 'unexpected or repeated ' + id);
+    if (++batches === 1) {
+      await add('Model addition');
+      finish();
+      const id = remaining.values().next().value;
+      const title = bot.store.of(agent.id).find(item => item.id === id).text;
+      request(title);
+      assert.ok((await begin()).startsWith('Review queued to-do IDs ' + id + '.'));
+      remaining.delete(id);
+      event('turn/end', { reason: { kind: 'completed' } });
+      emit('agent/disposed', { agent });
+      hooks.length = 0;
+      available = false;
+      agent.status = 'idle';
+      bot = installAssistantTodos(ctx, backlogHome, assistant);
+      await bot.ready;
+      assert.deepEqual(await toggle(), { on: true });
+      await pause(350);
+      assert.equal(markers.length, 0);
+      available = true;
+      emit('agent/created', { agent });
+      idle();
+    } else finish();
+  }
+  await pause(500);
+  assert.equal(markers.length, 0, 'no model-created work or replay after draining');
+  assert.deepEqual(await toggle(false), { on: false });
+  await add('Pending before stop');
+  assert.deepEqual(await toggle(true), { on: true });
+  request('Stop here', 'aborted');
+  await pause(400);
+  assert.equal(markers.length, 0, 'stop cancels pending backlog');
+  await toggle(false);
+  await add('Pending before disable');
+  request('A clean completed turn');
+  assert.deepEqual(await toggle(true), { on: true });
+  assert.deepEqual(await toggle(false), { on: false });
+  idle();
+  await pause(400);
+  assert.equal(markers.length, 0, 'disable cancels pending backlog');
+  hooks.length = log.length = 0;
+  bot = installAssistantTodos(ctx, join(home, 'skipped'), assistant);
+  await bot.ready;
+  await add('Already running');
+  await add('Ambiguous');
+  // add() merges case variants. Simulate a saved list with distinct IDs.
+  await bot.store.change(agent.id, list => ({
+    list: [...list, { ...list.find(i => i.text === 'Ambiguous'), id: 'aaaaaaaa', text: 'AMBIGUOUS' }],
+  }));
+  const free = await add('Independent');
+  let calls = 0;
+  ctx.sessionController.list = async () => {
+    calls++;
+    return { items: [] };
+  };
+  assistant.tasks = { list: () => [['live', { title: 'Already running', at: Date.now() }]] };
+  await toggle(true);
+  request('Already running');
+  assert.ok((await begin()).startsWith('Review backlog to-do IDs ' + free + '.'));
+  finish();
+  await pause(650);
+  assert.equal(calls, 3, 'one explicit check, one backlog wake, one final check');
+  assert.equal(markers.length, 0);
+
+  await toggle(false);
+  await bot.store.change(agent.id, list => todoList.remove(list, free));
+  const nextId = await add('Another independent item');
+  await toggle(true);
+  request('Ambiguous');
+  assert.ok((await begin()).startsWith('Review backlog to-do IDs ' + nextId + '.'));
+  finish();
+  await toggle(false);
+
+  hooks.length = log.length = 0;
+  bot = installAssistantTodos(ctx, join(home, 'failed-status'), assistant);
+  await bot.ready;
+  await toggle(true);
+  const retry = await add('Retry on idle');
+  calls = 0;
+  ctx.sessionController.list = async () => {
+    if (++calls === 1) throw new Error('listing failed');
+    return { items: [] };
+  };
+  assistant.tasks.list = () => {
+    if (calls === 2) throw new Error('task lookup failed');
+    return [];
+  };
+  request('Retry on idle');
+  for (const count of [1, 2]) {
+    await pause(600);
+    assert.equal(calls, count, 'no automatic retry');
+    assert.equal(markers.length, 0, 'failed status cannot authorize a wake');
+    idle();
+  }
+  const controller = new AbortController();
+  const timeout = mock.method(AbortSignal, 'timeout', () => controller.signal);
+  ctx.sessionController.list = async (_, signal) => {
+    calls++;
+    if (signal === controller.signal) controller.abort();
+    return { items: [] };
+  };
+  try {
+    await pause(600);
+    assert.equal(controller.signal.aborted, true);
+    assert.equal(calls, 3);
+    assert.equal(markers.length, 0, 'an aborted listing cannot authorize a wake');
+  } finally {
+    timeout.mock.restore();
+  }
+  idle();
+  assert.ok((await begin()).startsWith('Review queued to-do IDs ' + retry + '.'));
+  finish();
+  await toggle(false);
   console.log('assistant-queue-start: ok');
 } finally {
   await rm(home, { recursive: true, force: true });

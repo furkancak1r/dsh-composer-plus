@@ -3099,7 +3099,7 @@
     "assistantNotify.project.offHint": "Los chats de este proyecto no informan a Damon. Haz clic para activar todo el proyecto.",
     "projectPin.inGroup": "en {name}",
     "feature.assistantAutoQueue": "Revisión automática de la cola",
-    "feature.assistantAutoQueue.description": "Desactivada por defecto. Activa el asistente y su panel de estado. Envía a Damon un único título exacto en texto plano, delega la tarea o envía hasta ocho líneas que empiecen por Queue: o Kuyruk: seguidos del título exacto.",
+    "feature.assistantAutoQueue.description": "Desactivada por defecto. Activa el asistente y su panel de estado. Al activar la función se guardan las tareas pendientes asignadas a Damon que cumplen los requisitos en ese momento. Cuando está libre, Damon puede revisar automáticamente hasta 8 por turno. Al reiniciar se recuperan los elementos pendientes. Detener el turno cancela el resto de la cola. Desactivar y volver a activar la función crea una lista nueva. La revisión no concede permisos adicionales. Envía a Damon un único título exacto en texto plano, delega la tarea o envía hasta ocho líneas que empiecen por Queue: o Kuyruk: seguidos del título exacto.",
     "assistantAutoQueue.down": "No se pudo guardar este ajuste: {error}",
     "assistantAutoQueue.restart": "Revisión automática de la cola — Reinicia dsh."
   },

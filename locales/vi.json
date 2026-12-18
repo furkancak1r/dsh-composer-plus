@@ -3099,7 +3099,7 @@
     "assistantNotify.project.offHint": "Các cuộc trò chuyện của dự án này không báo cáo cho Damon. Nhấp để bật cả dự án.",
     "projectPin.inGroup": "trong {name}",
     "feature.assistantAutoQueue": "Tự động kiểm tra hàng đợi",
-    "feature.assistantAutoQueue.description": "Mặc định tắt. Bật trợ lý và bảng trạng thái. Gửi cho Damon một tiêu đề chính xác bằng văn bản thuần, chuyển giao công việc hoặc gửi tối đa tám dòng, mỗi dòng bắt đầu bằng Queue: hoặc Kuyruk: rồi đến tiêu đề chính xác.",
+    "feature.assistantAutoQueue.description": "Mặc định tắt. Bật trợ lý và bảng trạng thái. Khi bật, tính năng này ghi lại những việc được giao cho Damon và đủ điều kiện tại thời điểm đó. Mỗi khi rảnh, Damon có thể tự động xem xét tối đa 8 việc mỗi lượt. Các mục đang chờ được khôi phục sau khi khởi động lại. Dừng lượt sẽ hủy phần còn lại của hàng đợi. Tắt rồi bật lại để tạo danh sách mới. Việc xem xét không cấp thêm quyền. Gửi cho Damon một tiêu đề chính xác bằng văn bản thuần, chuyển giao công việc hoặc gửi tối đa tám dòng, mỗi dòng bắt đầu bằng Queue: hoặc Kuyruk: rồi đến tiêu đề chính xác.",
     "assistantAutoQueue.down": "Không thể lưu cài đặt này: {error}",
     "assistantAutoQueue.restart": "Tự động kiểm tra hàng đợi — Khởi động lại dsh."
   },
