@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { constants, mkdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { constants, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { open } from 'node:fs/promises';
-import { isAbsolute, join } from 'node:path';
+import { isAbsolute, join, relative, sep } from 'node:path';
 
 const levels = ['low', 'moderate', 'high', 'critical'];
 const hours = /^(?:[01]\d|2[0-3]):[0-5]\d-(?:[01]\d|2[0-3]):[0-5]\d$/;
@@ -63,84 +63,126 @@ async function audit(root, level) {
   } finally { await file.close(); }
 }
 
-async function poll(r, root, signal, { subprocess, runGit, runTool, outcomes }) {
+const github = source => ['workflow', 'issue', 'review'].includes(source);
+const hash = value => typeof value === 'string' && /^[a-f0-9]{64}$/.test(value);
+const repoPattern = /^([a-z0-9-]{1,39})\/([a-z0-9_.-]{1,100})$/;
+const maxPending = 100;
+const planPrefix = 'Read-only investigation. Propose a plan only. Do not modify files or external systems. ';
+const denial = 'Watcher plans allow only local project text reads.';
+function output(result) {
+  requireThat(result.code === 0 && !result.truncated, 'Watcher poll failed');
+  return result.stdout.trim();
+}
+async function origin(git) {
+  const url = await git(['config', '--local', '--no-includes', '--get', 'remote.origin.url']);
+  const match = /^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([a-z0-9-]{1,39}\/[a-z0-9_.-]{1,100}?)(?:\.git)?$/i.exec(url);
+  requireThat(match && !/\/\.+$/.test(match[1]), 'Expected a GitHub origin');
+  return match[1];
+}
+async function poll(r, guard, signal, { subprocess, runGit, runTool }) {
   const { source, condition } = r;
-  if (source === 'audit') return audit(root, condition);
-  if (source === 'test') return outcomes.get(r.workspaceId);
-  function output(result) {
-    requireThat(result.code === 0 && !result.truncated, 'Watcher poll failed');
-    return result.stdout.trim();
+  const root = guard();
+  if (source === 'audit') {
+    const event = await audit(root, condition);
+    return event ? [event] : [];
   }
   const git = async args => output(await runGit(subprocess, root, args, signal));
   requireThat(await git(['rev-parse', '--show-toplevel']) === root, 'Workspace must be a repository root');
   if (source === 'main') {
     const sha = await git(['rev-parse', '--verify', 'refs/heads/main']);
     requireThat(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(sha), 'Invalid main revision');
-    return [sha, 'Local main at ' + sha.slice(0, 12)];
+    return [[sha, 'Local main at ' + sha.slice(0, 12)]];
   }
-  const url = await git(['config', '--local', '--no-includes', '--get', 'remote.origin.url']);
-  const match = /^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([\w-]{1,39})\/([\w.-]{1,100}?)(?:\.git)?$/.exec(url);
-  requireThat(match && !/^\.+$/.test(match[2]), 'Expected a GitHub origin');
-  const repo = match[1] + '/' + match[2];
+  requireThat(r.repo, 'Re-add this rule to pin its GitHub repository');
   const gh = await subprocess.resolveExecutable('gh');
   requireThat(isAbsolute(gh), 'GitHub CLI unavailable');
-  async function get(path) {
-    signal.throwIfAborted();
-    const args = ['api', '--hostname', 'github.com', '--method', 'GET', 'repos/' + repo + '/' + path];
-    const env = { GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1' };
-    for (const key of ['GH_TOKEN', 'GITHUB_TOKEN']) if (process.env[key]) env[key] = process.env[key];
-    return JSON.parse(output(await runTool(subprocess, gh, root, args, signal, { env })));
-  }
-  let row, text;
-  if (source === 'workflow') {
-    const data = await get('actions/runs?status=completed&per_page=20');
-    row = data.workflow_runs.find(x => condition === 'any' || x.conclusion === condition);
-    if (row) {
+  let path;
+  if (source === 'workflow') path = 'actions/runs?status=completed&per_page=20';
+  else if (source === 'issue') {
+    const filter = condition.startsWith('label:') ? 'labels=' : 'assignee=';
+    path = 'issues?state=open&per_page=20&' + filter + encodeURIComponent(condition.slice(condition.indexOf(':') + 1));
+  } else path = 'pulls/' + (condition ? condition + '/' : '') + 'comments?sort=created&direction=desc&per_page=20';
+  const raw = await origin(git);
+  requireThat(raw.toLowerCase() === r.repo, 'GitHub repository changed');
+  guard();
+  const args = ['api', '--hostname', 'github.com', '--method', 'GET', 'repos/' + r.repo + '/' + path];
+  const env = { GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1' };
+  for (const key of ['GH_TOKEN', 'GITHUB_TOKEN']) if (process.env[key]) env[key] = process.env[key];
+  const data = JSON.parse(output(await runTool(subprocess, gh, root, args, signal, { env })));
+  const rows = source === 'workflow' ? data.workflow_runs : data;
+  requireThat(Array.isArray(rows) && rows.length <= 20, 'Invalid GitHub events');
+  const events = [];
+  for (const row of rows.reverse()) {
+    if (source === 'issue' && row.pull_request) continue;
+    if (source === 'workflow' && condition !== 'any' && row.conclusion !== condition) continue;
+    requireThat(number(row.id, 1, Number.MAX_SAFE_INTEGER), 'Invalid GitHub event');
+    let text = source === 'issue' ? 'Matching issue' : 'PR review comment';
+    if (source === 'workflow') {
       requireThat(typeof row.conclusion === 'string' && /^[a-z_]{1,32}$/.test(row.conclusion), 'Invalid workflow result');
       text = 'Workflow ' + row.conclusion;
     }
-  } else if (source === 'issue') {
-    const filter = condition.startsWith('label:') ? 'labels=' : 'assignee=';
-    const rows = await get('issues?state=open&per_page=20&' + filter + encodeURIComponent(condition.slice(condition.indexOf(':') + 1)));
-    row = rows.find(x => !x.pull_request);
-    text = 'Matching issue';
-  } else {
-    const rows = await get('pulls/' + (condition ? condition + '/' : '') + 'comments?sort=created&direction=desc&per_page=1');
-    requireThat(Array.isArray(rows), 'Invalid reviews');
-    row = rows[0];
-    text = 'PR review comment';
+    const attempt = source === 'workflow' && number(row.run_attempt, 1, 100000) ? row.run_attempt : 0;
+    const id = source === 'issue' && number(row.number, 1, 1e9) ? row.number : row.id;
+    events.push([[r.repo, row.id, attempt], text + ' #' + id, [raw, row.id, attempt]]);
   }
-  if (row !== undefined) {
-    requireThat(number(row.id, 1, Number.MAX_SAFE_INTEGER), 'Invalid GitHub event');
-    return [[repo, row.id, source === 'workflow' && number(row.run_attempt, 1, 100000) ? row.run_attempt : 0], text + ' #' + (source === 'issue' && number(row.number, 1, 1e9) ? row.number : row.id)];
-  }
+  return events;
 }
 
 export function installWatchers(ctx, home, deps) {
   const { serviceOf, pdosHandle, push, isRootChat, now = Date.now } = deps;
   const dir = join(home, 'storages', 'dsh-composer-plus');
   const file = join(dir, 'watchers.json');
-  const running = new Map(), outcomes = new Map();
+  const running = new Map();
+  // Keep a separate immutable session marker. Removing a rule, pruning notices or
+  // losing watchers.json must never turn a watcher-created chat into a writable one.
+  const markers = join(dir, 'watcher-plans');
+  const protectedIds = new Map();
+  const plans = new Map();
+  const guarded = new WeakSet(), checked = new WeakSet();
   let closed = false, timer;
   let state = { on: false, rules: [], notices: [], claims: [] };
   try {
     const saved = JSON.parse(readFileSync(file, 'utf8'));
+    if (Object.hasOwn(saved, 'checksum')) {
+      const { checksum, ...payload } = saved;
+      requireThat(checksum === digest(payload));
+      delete saved.checksum;
+    }
     requireThat(typeof saved.on === 'boolean' && Array.isArray(saved.rules) && saved.rules.length <= 64
-      && Array.isArray(saved.notices) && Array.isArray(saved.claims) && saved.claims.every(k => /^[a-f0-9]{64}$/.test(k)));
+      && Array.isArray(saved.notices) && Array.isArray(saved.claims) && saved.claims.length <= 10000 && saved.claims.every(hash));
     for (const r of saved.rules) {
       validate(r);
-      requireThat(string(r.id, 64) && string(r.identity, 64) && number(r.used, 0, r.budget)
+      requireThat(string(r.id, 64) && hash(r.identity) && number(r.used, 0, r.budget)
         && Number.isSafeInteger(r.nextCheck) && Number.isSafeInteger(r.lastCheck));
+      if (r.repo !== undefined) requireThat(github(r.source) && typeof r.repo === 'string' && repoPattern.test(r.repo) && !/\/\.+$/.test(r.repo));
+      r.pending ??= [];
+      requireThat(Array.isArray(r.pending) && r.pending.length <= maxPending && r.pending.every(e =>
+        exact(e, ['fingerprint', 'text']) && hash(e.fingerprint) && string(e.text, 96)
+        && /^(?:npm test exited with code [0-9]{1,3}|(?:Workflow [a-z_]{1,32}|Matching issue|PR review comment) #[0-9]{1,16})$/.test(e.text)));
     }
     state = saved;
   } catch (err) {
     if (err.code !== 'ENOENT') closed = true; // never erase a damaged claim history
   }
+  try {
+    for (const name of readdirSync(markers)) {
+      const [key, requestId] = name.split('.');
+      protectedIds.set(key, requestId);
+    }
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+  for (const n of state.notices) {
+    if (typeof n?.sessionId !== 'string') continue;
+    const key = digest(n.sessionId);
+    if (!protectedIds.has(key)) protectedIds.set(key, null);
+  }
+
   function save() {
     try {
       mkdirSync(dir, { recursive: true, mode: 0o700 });
       const tmp = file + '.' + randomUUID();
-      writeFileSync(tmp, JSON.stringify(state), { flag: 'wx', mode: 0o600, flush: true });
+      writeFileSync(tmp, JSON.stringify({ ...state, checksum: digest(state) }), { flag: 'wx', mode: 0o600, flush: true });
       renameSync(tmp, file);
     } catch {
       dispose();
@@ -155,9 +197,125 @@ export function installWatchers(ctx, home, deps) {
     requireThat(stat.isDirectory() && join(root, '..') !== root, 'Invalid workspace');
     return { root, identity: digest(root, stat.dev, stat.ino), sessions: matches[0].sessionIds };
   }
+  function protectedAgent(agent) {
+    const id = agent?.session?.id;
+    return protectedIds.size > 0 && typeof id === 'string' && (protectedIds.has(digest(id)) ||
+      (agent.session.header?.parentSession && protectedIds.has(digest(agent.session.header.parentSession))));
+  }
+  function live(plan) {
+    if (!plan?.rule || closed || !state.on || plans.get(plan.id) !== plan || !state.rules.includes(plan.rule)) return false;
+    try { return workspace(plan.rule.workspaceId).identity === plan.rule.identity; } catch { return false; }
+  }
+  function owner(agent) {
+    return plans.get(agent.session.id) ?? { requestId: protectedIds.get(digest(agent.session.id)) };
+  }
+  function watcherMessage(message, plan) {
+    return message?.source?.kind === 'user' && (plan?.requestId
+      ? message.source.rpcId === plan.requestId
+      : message.content?.some?.(part => part.type === 'text' && part.text?.startsWith?.(planPrefix)));
+  }
+  function drain(agent, plan) {
+    const inbox = agent?.inbox;
+    for (const message of [...(inbox?.nextStep ?? []), ...(inbox?.nextTurn ?? [])]) {
+      if (watcherMessage(message, plan)) {
+        try { inbox.remove(message.id); } catch { /* already claimed: pre-step still rejects it */ }
+      }
+    }
+  }
+  function revoke(plan) {
+    if (plans.get(plan.id) === plan) plans.delete(plan.id);
+    drain(plan.agent, plan);
+    if (plan.claimed) {
+      try { plan.agent.cancel({ kind: 'user' }, { keepInbox: true }); } catch { /* disposed */ }
+      plan.claimed = false;
+    }
+  }
+  // Recheck synchronously at the native monotonic guard, including after any approval.
+  // Reject aliases, links, hidden paths, special files and non-local read implementations.
+  function readable(exec) {
+    const { agent, arguments: args } = exec;
+    const plan = plans.get(agent.session.id);
+    if (!live(plan) || plan.agent !== agent || exec.name !== 'read' || exec.parent || !args || !isRootChat(agent.session)) return false;
+    try {
+      const root = workspace(plan.rule.workspaceId).root;
+      const cwd = serviceOf('workingDirectory')?.get?.(agent.session) ?? agent.session.header.cwd;
+      if (!plan.read || plan.read !== serviceOf('tools')?.get?.('read', agent) ||
+        !isAbsolute(cwd) || realpathSync(cwd) !== root) return false;
+      if (!string(args.file_path, 4096) || !args.file_path || args.file_path.includes('\\') ||
+        args.file_path.split('/').some(part => part === '..' || part === '~') ||
+        !Object.keys(args).every(k => ['file_path', 'offset', 'limit'].includes(k)) ||
+        (args.offset !== undefined && !number(args.offset, 1, 10000000)) ||
+        (args.limit !== undefined && !number(args.limit, 1, 2000))) return false;
+      const file = isAbsolute(args.file_path) ? args.file_path : join(root, args.file_path);
+      const rel = relative(root, file);
+      if (!rel || isAbsolute(rel) || rel.split(sep).some(part => part.startsWith('.')) ||
+        /(?:^|[\/])(?:id_rsa|id_ed25519|credentials|secrets?)(?:\.|$)|\.(?:key|pem|p12|pfx)$/i.test(rel)) return false;
+      if (realpathSync(file) !== file) return false;
+      const info = lstatSync(file);
+      return info.isFile() && info.nlink === 1;
+    } catch { return false; }
+  }
+  ctx.on('tools/pre-execute', async (exec, next) => {
+    if (!protectedAgent(exec.agent)) return next();
+    if (!readable(exec)) return { kind: 'deny', reason: denial };
+    try {
+      const fs = exec.agent.ctx.get?.('fs') ?? serviceOf('fs');
+      // 0.2.0 resolves read paths against the session header, 0.2.1 calls ensure().
+      const wd = exec.agent.ctx.get?.('workingDirectory') ?? serviceOf('workingDirectory');
+      const cwd = wd == null ? exec.agent.session.header.cwd : await wd.ensure(exec.agent, exec.signal);
+      const root = workspace(plans.get(exec.agent.session.id).rule.workspaceId).root;
+      const requested = exec.arguments.file_path;
+      const target = await fs.resolve(requested, { cwd, signal: exec.signal });
+      if (realpathSync(cwd) !== root || fs.processPath(target) !== (isAbsolute(requested) ? requested : join(root, requested))) {
+        return { kind: 'deny', reason: denial };
+      }
+    } catch { return { kind: 'deny', reason: denial }; }
+    const decision = await next();
+    if (decision?.kind !== 'allow' && decision?.kind !== 'ask') return decision;
+    if (!readable(exec)) return { kind: 'deny', reason: denial };
+    checked.add(exec);
+    return decision;
+  });
+  function protect(agent) {
+    if (!protectedAgent(agent) || guarded.has(agent)) return;
+    // Agent-scoped effects outlive Host disposal while a prompt is in flight. A
+    // skipped pre-execute waterfall can never grant access via this final guard.
+    agent.ctx.tools.guard(exec => checked.has(exec) && readable(exec) ? undefined : denial);
+    guarded.add(agent);
+    const plan = owner(agent);
+    if (!live(plan)) drain(agent, plan);
+    // The Host listener can disappear while controller.prompt is awaiting admission.
+    // This listener belongs to the agent and survives until its own scope is disposed.
+    agent.ctx.on('agent/inbox/inserted', ({ agent: target, message }) => {
+      if (target === agent && !live(plan) && watcherMessage(message, plan)) drain(agent, plan);
+    });
+  }
+  ctx.on('agent/created', ({ agent }) => { protect(agent); });
+  ctx.on('agent/inbox/claimed', ({ agent, message }) => {
+    const plan = plans.get(agent?.session?.id);
+    if (plan && watcherMessage(message, plan)) plan.claimed = true;
+  });
+  ctx.on('agent/pre-step', async ({ agent, messages }, next) => {
+    if (!protectedAgent(agent)) return next();
+    const plan = owner(agent);
+    const decision = await next();
+    if (decision.kind === 'reject') return decision;
+    if (!live(plan) && (plan?.claimed || messages.some(m => watcherMessage(m, plan)))) return { kind: 'reject' };
+    return decision;
+  });
+  ctx.on('session/event', (session, event) => {
+    if (event?.type !== 'turn/end') return;
+    const plan = plans.get(session.id);
+    if (plan?.claimed) plans.delete(session.id);
+  });
+  if (protectedIds.size) {
+    const agents = serviceOf('agents');
+    for (const agent of agents?.list?.() ?? agents?.roots?.() ?? []) protect(agent);
+  }
+
   function stop() {
     clearInterval(timer);
-    outcomes.clear();
+    for (const plan of plans.values()) revoke(plan);
     for (const controller of running.values()) controller.abort();
   }
   function dispose() { closed = true; stop(); }
@@ -172,15 +330,31 @@ export function installWatchers(ctx, home, deps) {
     const path = v.cwd === undefined ? exec.arguments.workdir : v.cwd;
     if (!string(path, 4096) || !isAbsolute(path)) return;
     const session = exec.agent.session.id;
+    const key = digest(session, exec.callId ?? randomUUID());
+    let changed = false;
     for (const r of state.rules) {
       if (r.source !== 'test' || r.used >= r.budget) continue;
       try {
         const w = workspace(r.workspaceId);
         if (w.identity !== r.identity || !w.sessions?.includes(session) || realpathSync(path) !== w.root) continue;
-        outcomes.set(r.workspaceId, [digest(session, exec.callId ?? randomUUID()), 'npm test exited with code ' + v.exitCode]);
+        const event = candidate(r, key, 'npm test exited with code ' + v.exitCode);
+        if (!event || r.pending.some(e => e.fingerprint === event.fingerprint)) continue;
+        if (r.pending.length < maxPending) r.pending.push(event);
+        else r.error = 'Test backlog full';
+        changed = true;
       } catch { /* unavailable workspace */ }
     }
+    if (changed) {
+      try { save(); } catch { /* save disables all checks on failure */ }
+    }
   });
+
+  function candidate(r, key, text, legacyKey = key) {
+    // Pre-upgrade claims had only workspaceId and the original case of the origin.
+    const fingerprint = digest(r.identity, r.source, r.dedupeKey, key);
+    if (state.claims.includes(fingerprint) || state.claims.includes(digest(r.workspaceId, r.source, r.dedupeKey, legacyKey))) return;
+    return { fingerprint, text };
+  }
 
   function taskTarget(root) {
     const store = pdosHandle.store();
@@ -211,8 +385,35 @@ export function installWatchers(ctx, home, deps) {
       const done = await commands.execute(found.agent, '/plan', [], signal);
       guard();
       requireThat(done?.result?.kind === 'success', 'Plan mode failed');
-      const text = 'Read-only investigation. Propose a plan only. Do not modify files or external systems. ' + notice.text;
-      await controller.prompt({ requestId: randomUUID(), sessionId, mode: 'queue', content: [{ type: 'text', text }] }, signal);
+      const agent = found.agent;
+      requireThat(agent.session?.id === sessionId && isRootChat(agent.session), 'Invalid plan session');
+      // These RCs register their filesystem tools on the agent, not necessarily globally.
+      // Pin the installed read definition before any model input. Never trust a later replacement.
+      const tool = serviceOf('tools')?.get?.('read', agent);
+      const read = tool?.name === 'read' && tool.parameters?.properties?.file_path?.type === 'string' ? tool : undefined;
+      const plan = { id: sessionId, requestId: randomUUID(), agent, read, rule: r, claimed: false };
+      const key = digest(sessionId);
+      requireThat(!protectedIds.has(key), 'Plan session already used');
+      mkdirSync(markers, { recursive: true, mode: 0o700 });
+      writeFileSync(join(markers, key + '.' + plan.requestId), '', { flag: 'wx', mode: 0o600, flush: true });
+      protectedIds.set(key, plan.requestId);
+      plans.set(sessionId, plan);
+      const abort = () => revoke(plan);
+      signal.addEventListener('abort', abort, { once: true });
+      try {
+        protect(agent);
+        guard();
+        await controller.prompt({ requestId: plan.requestId, sessionId, mode: 'queue',
+          content: [{ type: 'text', text: planPrefix + notice.text }] }, signal);
+        guard();
+      } catch (error) {
+        revoke(plan);
+        throw error;
+      } finally {
+        signal.removeEventListener('abort', abort);
+        // Both RCs check the signal only on entry. followup may have inserted after abort.
+        if (!live(plan)) drain(agent, plan);
+      }
       notice.sessionId = sessionId;
     }
     guard();
@@ -248,14 +449,23 @@ export function installWatchers(ctx, home, deps) {
       r.lastCheck = at;
       r.nextCheck = at + r.intervalMinutes * 60000;
       r.error = '';
-      const event = await poll(r, guard(), signal, { ...deps, subprocess: ctx.subprocess, outcomes });
-      guard();
-      if (!event) { r.reason = 'No matching event'; return; }
-      const [key, text] = event;
-      const fingerprint = digest(r.workspaceId, r.source, r.dedupeKey, key);
-      if (state.claims.includes(fingerprint)) { r.reason = 'Already handled'; return; }
+      const batch = github(r.source);
+      let events = [];
+      if (r.source !== 'test') {
+        events = await poll(r, guard, signal, { ...deps, subprocess: ctx.subprocess });
+        guard();
+      } else guard();
+      const pending = batch || r.source === 'test' ? r.pending : [];
+      for (const row of events) {
+        const event = candidate(r, ...row);
+        if (event && !pending.some(e => e.fingerprint === event.fingerprint) && pending.length < maxPending) pending.push(event);
+      }
+      while (pending.length && state.claims.includes(pending[0].fingerprint)) pending.shift();
+      if (!pending.length) { r.reason = events.length ? 'Already handled' : 'No matching event'; return; }
+      const { fingerprint, text } = pending[0];
       requireThat(state.claims.length < 10000, 'Watcher claim limit reached');
       const target = r.action === 'task' ? taskTarget(guard()) : undefined;
+      pending.shift();
       state.claims.push(fingerprint);
       claimed = true;
       r.used++;
@@ -268,7 +478,7 @@ export function installWatchers(ctx, home, deps) {
       if (!active()) return;
       r.error = '';
       r.lastAction = now();
-      state.notices.unshift(notice);
+      state.notices.unshift({ ...notice, identity: r.identity });
       state.notices.length = Math.min(state.notices.length, 200);
     } catch (err) {
       if (active()) r.error = err.watcherStatus ? err.message : claimed ? 'Watcher action failed' : 'Watcher poll failed';
@@ -308,8 +518,15 @@ export function installWatchers(ctx, home, deps) {
             } else if (b?.action === 'add') {
               requireThat(exact(b, ['action', 'rule']) && exact(b.rule, fields) && state.rules.length < 64);
               validate(b.rule);
-              const { identity } = workspace(b.rule.workspaceId);
-              state.rules.push({ ...b.rule, id: randomUUID(), identity, lastCheck: 0, nextCheck: now() + b.rule.intervalMinutes * 60000,
+              const { identity, root } = workspace(b.rule.workspaceId);
+              let repo;
+              if (github(b.rule.source)) {
+                const git = async args => output(await deps.runGit(ctx.subprocess, root, args, request.signal));
+                requireThat(await git(['rev-parse', '--show-toplevel']) === root, 'Workspace must be a repository root');
+                repo = (await origin(git)).toLowerCase();
+                requireThat(!closed && state.rules.length < 64 && workspace(b.rule.workspaceId).identity === identity);
+              }
+              state.rules.push({ ...b.rule, id: randomUUID(), identity, repo, pending: [], lastCheck: 0, nextCheck: now() + b.rule.intervalMinutes * 60000,
                 reason: '', lastAction: 0, error: '', used: 0 });
               save();
             } else {
@@ -319,13 +536,16 @@ export function installWatchers(ctx, home, deps) {
               if (b.action === 'check') await check(r, true);
               else {
                 running.get(r.id)?.abort();
+                for (const plan of plans.values()) if (plan.rule === r) revoke(plan);
                 state.rules.splice(state.rules.indexOf(r), 1);
-                if (!state.rules.some(x => x.source === 'test' && x.workspaceId === r.workspaceId)) outcomes.delete(r.workspaceId);
                 save();
               }
             }
           }
-          return json(toggle ? { on: state.on } : { rules: state.rules.map(({ identity, ...r }) => r), notices: state.notices });
+          return json(toggle ? { on: state.on } : { rules: state.rules.map(({ identity, repo, pending, ...r }) => r),
+            notices: state.notices.filter(n => {
+              try { return workspace(n.workspaceId).identity === n.identity; } catch { return false; }
+            }).map(({ identity, ...n }) => n) });
         } catch (err) { return json({ error: err.watcherStatus ? err.message : 'Invalid watcher request' }, err.watcherStatus ?? 400); }
       },
     });

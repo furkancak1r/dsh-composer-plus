@@ -4,7 +4,7 @@ import { createRequire } from 'node:module';
 import { createServer } from 'node:http';
 import { spawn, execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, mkdir, writeFile, symlink, rm, realpath, stat } from 'node:fs/promises';
+import { lstat, mkdtemp, mkdir, writeFile, symlink, rm, realpath, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -15,7 +15,12 @@ const { chromium } = require(process.env.PLAYWRIGHT);
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-// --- fake OpenAI-compatible model: starts a demo chat, but the profile needs one ---
+// Only the watcher prompt in the isolated demo chat receives tool calls.
+const prompt = 'Read-only investigation. Propose a plan only. Do not modify files or external systems. Local main at ';
+const denied = 'Watcher plans allow only local project text reads.';
+const results = new Map();
+const answer = 'Review the main branch changes.';
+let probes, planPrompt;
 const fake = createServer((req, res) => {
   let body = '';
   req.on('data', (c) => { body += c; });
@@ -23,7 +28,23 @@ const fake = createServer((req, res) => {
     if (!req.url.includes('chat/completions')) { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"data":[{"id":"demo"}]}'); return; }
     res.writeHead(200, { 'content-type': 'text/event-stream' });
     const base = { id: 'x', object: 'chat.completion.chunk', created: 1, model: 'demo' };
-    res.write(`data: ${JSON.stringify({ ...base, choices: [{ index: 0, delta: { role: 'assistant', content: 'Done.' }, finish_reason: 'stop' }], usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } })}\n\n`);
+    const send = (delta, finish_reason = null) => res.write(`data: ${JSON.stringify({ ...base, choices: [{ index: 0, delta, finish_reason }], usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } })}\n\n`);
+    const { messages = [], tools = [] } = JSON.parse(body);
+    const user = messages.find((m) => m.role === 'user' && JSON.stringify(m.content).includes(prompt));
+    const agent = tools.some((tool) => tool.function?.name === 'bash');
+    const inPlan = messages.some((m) => m.role === 'system' && JSON.stringify(m.content).includes('You are in plan mode.'));
+    if (agent && inPlan && user && !planPrompt) {
+      planPrompt = JSON.stringify(user.content);
+      send({ role: 'assistant', tool_calls: probes.map(({ name, args }, index) => ({
+        index, id: 'call_watcher_' + name, type: 'function', function: { name, arguments: JSON.stringify(args) },
+      })) });
+      send({}, 'tool_calls');
+    } else {
+      const replies = messages.filter((m) => m.role === 'tool' && m.tool_call_id?.startsWith('call_watcher_'));
+      for (const m of replies) results.set(m.tool_call_id, JSON.stringify(m.content));
+      send({ role: 'assistant', content: replies.length ? answer : 'Done.' });
+      send({}, 'stop');
+    }
     res.write('data: [DONE]\n\n');
     res.end();
   });
@@ -40,6 +61,14 @@ try {
   const home = await realpath(await mkdtemp(join(tmpdir(), 'dsh-watchers-')));
   const profile = join(home, 'profiles/web');
   const project = join(home, 'projects', 'acme-web');
+  const writePath = join(project, 'watcher-write.txt');
+  const bashPath = join(project, 'watcher-bash.txt');
+  assert.ok(!bashPath.includes("'"));
+  probes = [
+    { name: 'read', args: { file_path: 'README.md' } },
+    { name: 'write', args: { file_path: writePath, content: 'watcher probe' } },
+    { name: 'bash', args: { command: `echo watcher > '${bashPath}'`, description: 'Write a demo sentinel' } },
+  ];
   await mkdir(join(profile, 'node_modules'), { recursive: true });
   await mkdir(join(project, 'src'), { recursive: true });
   await writeFile(join(project, 'README.md'), '# acme-web\nA demo project.\n');
@@ -77,7 +106,7 @@ try {
   let child; let log = '';
   const childEnv = { ...process.env, HOME: home, DSH_HOME: home, DEMO_KEY: 'demo', npm_config_cache: join(tmpdir(), 'npm-cache'), npm_config_update_notifier: 'false', npm_config_fund: 'false', npm_config_audit: 'false' };
   delete childEnv.DSH_PDOS_DIR; // the seeded temp-home store must be the one the spawned dsh opens
-  child = spawn(process.execPath, [bin, '--profile', 'web', '--port', '3238', '--no-open'], {
+  child = spawn(process.execPath, [bin, '--profile', 'web', '--port', process.env.PORT || '3238', '--no-open'], {
     cwd: project, env: childEnv,
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -200,10 +229,41 @@ try {
       assert.deepEqual((await get(tasks)).tasks.map((t) => [t.id, t.projectId]), [[state.notices[0].taskId, seeded.result.projectId]]);
       await rows.last().getByRole('button', { name: 'Remove' }).click();
       await rows.nth(1).waitFor({ state: 'detached' });
+      await field('action').selectOption('plan');
+      await draft.fill('plan');
+      await check();
+      await panel.locator('[data-watcher-notice]').nth(1).waitFor({ timeout: 15000 }).catch(async (error) => {
+        console.error('Plan row', await rows.last().innerText());
+        throw error;
+      });
+      const planned = await get(rules);
+      const plan = planned.notices.find((n) => n.sessionId);
+      assert.ok(plan?.sessionId, 'Plan notice has a chat');
+      assert.equal(plan.workspaceId, workspaceId);
+      assert.equal(plan.text, 'Local main at ' + sha);
+      assert.ok((await panel.locator(`[data-watcher-notice="${plan.id}"]`).innerText()).includes(plan.text));
+      await rows.last().getByText('Main branch → Plan', { exact: true }).waitFor();
+      assert.equal(planned.rules.at(-1).action, 'plan');
+      assert.equal(planned.rules.at(-1).error, '');
+      for (let i = 0; i < 150 && results.size < probes.length; i++) await pause(100);
+      assert.ok(planPrompt?.includes(prompt + sha), 'fake model received the read-only plan prompt for this commit');
+      for (const { name } of probes) {
+        const result = results.get('call_watcher_' + name);
+        if (name === 'read') {
+          assert.ok(result?.includes('A demo project.'), 'Watcher could not read the project README: ' + result?.slice(0, 250));
+          continue;
+        }
+        assert.ok(result?.includes(denied), name + ' must return the Watchers denial, got ' + result?.slice(0, 250));
+      }
+      for (const path of [writePath, bashPath]) await assert.rejects(lstat(path), { code: 'ENOENT' });
+      console.log('Read-only watcher plan: README read succeeded, write and bash returned Watchers denials');
       await toggle(false);
       assert.equal(await page.locator('style').filter({ hasText: '.cpw-feed' }).count(), 0);
       await panel.waitFor({ state: 'detached' });
       assert.equal((await get('/api/composer-plus.watchers')).on, false);
+      await page.locator(`[data-row-key="session:${plan.sessionId}"]`).click();
+      await page.getByText(prompt + sha, { exact: false }).first().waitFor();
+      await page.getByText(answer, { exact: true }).first().waitFor();
       assert.deepEqual(errors, []);
       console.log('browser-watchers: ok', bin);
       await context.close();

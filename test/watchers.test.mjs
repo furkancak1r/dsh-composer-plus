@@ -3,7 +3,8 @@ import { test } from 'node:test';
 import { execFileSync } from 'node:child_process';
 import { open } from 'node:fs/promises';
 import { PdosStore } from '../src/pdos/store/pdos-store.mjs';
-import { constants, mkdtempSync, mkdirSync, realpathSync, symlinkSync, writeFileSync, rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { constants, linkSync, readFileSync, readdirSync, mkdtempSync, mkdirSync, realpathSync, symlinkSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { installWatchers } from '../src/watchers.mjs';
@@ -19,15 +20,27 @@ function fixture(t) {
   let dispose, clock = new Date(2026, 1, 1, 23, 30).getTime();
   const workspace = { id: 'w', path: root, sessionIds: ['s'] };
   const commands = { find: () => true, execute: async (_, cmd) => { events.push(cmd); return { result: { kind: 'success' } }; } };
+  const dir = join(home, 'storages', 'dsh-composer-plus');
+  const file = join(dir, 'watchers.json');
+  const read = { name: 'read', parameters: { properties: { file_path: { type: 'string' } } } };
+  const guards = [], scoped = {};
+  const agent = { id: 'new', session: { id: 'new', header: { cwd: root } },
+    ctx: { tools: { guard: fn => guards.push(fn) }, on: (name, fn) => { scoped[name] = fn; } },
+    inbox: { nextStep: [], nextTurn: [], remove(id) {
+      for (const lane of ['nextStep', 'nextTurn']) this[lane] = this[lane].filter(m => m.id !== id);
+    } }, cancel: () => events.push('cancelled') };
+  const services = { commands, tools: { get: (name, scope) => scope === agent && name === 'read' ? read : undefined }, agents: { list: () => [agent] },
+    fs: { resolve: async (name, { cwd }) => realpathSync(name.startsWith('/') ? name : join(cwd, name)), processPath: t => t },
+    workingDirectory: { ensure: async () => root, get: () => root }, workspaceRegistry: { list: () => [workspace] } };
   const ctx = {
     effect: f => { dispose = f(); }, on: (name, f) => { hooks[name] = f; },
     connection: { fetch: { register: r => { routes[r.path.split('.').pop()] = r.fetch; } } },
     subprocess: { resolveExecutable: async () => '/fake/gh' },
-    sessionController: { create: async () => ({ sessionId: 'new' }), resolveAgent: async () => ({ agent: {} }),
+    sessionController: { create: async () => ({ sessionId: 'new' }), resolveAgent: async () => ({ agent }),
       prompt: async req => events.push(req.content[0].text) },
   };
   const deps = {
-    now: () => clock, serviceOf: name => name === 'commands' ? commands : { list: () => [workspace] },
+    now: () => clock, serviceOf: name => services[name],
     isRootChat: s => s.header.origin !== 'subagent',
     pdosHandle: { isOn: () => true, store: () => ({ state: { projects: { p: { id: 'p', roots: [root] } } }, execute: op => { events.push(op); return { taskId: 'task1' }; } }) },
     push: n => events.push(n.text),
@@ -47,7 +60,7 @@ function fixture(t) {
     assert.equal(res.status, status, JSON.stringify(data));
     return data;
   }
-  return { root, events, deps, hooks, commands, workspace, restart, request, dispose: () => dispose(),
+  return { root, dir, file, agent, guards, services, scoped, ctx, events, deps, hooks, commands, workspace, restart, request, dispose: () => dispose(),
     advance: (minutes = 6) => { clock += minutes * 60000; },
     toggle: on => request(on === undefined ? undefined : { on }, 200, 'watchers'),
     add: async (patch = {}, status) => (await request({ action: 'add', rule: { ...rule, ...patch } }, status)).rules?.at(-1).id,
@@ -266,4 +279,260 @@ test('off during /plan blocks the first prompt and preserves the spent claim', a
   assert.equal(data.rules[0].used, 1);
   assert.equal(data.notices.length, 0);
   assert.deepEqual(f.events, []);
+});
+
+const tests = { source: 'test', condition: 'npm test' };
+function outcome(f, callId, exitCode) {
+  f.hooks['tools/result']({ name: 'bash', arguments: { command: 'npm test' }, callId,
+    agent: { session: { id: 's', header: {} } } }, { isError: false,
+    value: { kind: 'foreground', cwd: f.workspace.path, exitCode, stdout: 'PRIVATE_OUTPUT' } });
+}
+
+test('test backlog is ordered, survives restart and cannot cross a recycled workspace ID', async t => {
+  const f = fixture(t);
+  await f.toggle(true);
+  const a = await f.add(tests);
+  outcome(f, 'first', 1);
+  outcome(f, 'first', 1);
+  outcome(f, 'second', 2);
+  f.restart();
+  const bRoot = join(f.root, '..', 'different');
+  mkdirSync(bRoot);
+  f.workspace.path = bRoot;
+  const b = await f.add(tests);
+  assert.equal((await f.check(b)).notices.length, 0);
+  outcome(f, 'first', 3);
+  f.advance();
+  assert.equal((await f.check(b)).notices[0].text, 'npm test exited with code 3');
+  f.workspace.path = f.root;
+  assert.equal((await f.request()).notices.length, 0);
+  await f.check(a);
+  f.restart();
+  f.advance();
+  await f.check(a);
+  assert.deepEqual(f.events, [3, 1, 2].map(n => 'npm test exited with code ' + n));
+  assert.doesNotMatch(readFileSync(f.file, 'utf8'), /PRIVATE_OUTPUT/);
+});
+
+test('a burst cannot evict older test results or grow storage without bound', async t => {
+  const f = fixture(t);
+  await f.toggle(true);
+  const id = await f.add({ ...tests, budget: 100 });
+  for (let n = 0; n < 102; n++) outcome(f, String(n), n);
+  const pending = JSON.parse(readFileSync(f.file, 'utf8')).rules[0].pending;
+  assert.equal(pending.length, 100);
+  assert.equal(pending.at(-1).text, 'npm test exited with code 99');
+  assert.equal((await f.check(id)).notices[0].text, 'npm test exited with code 0');
+});
+
+test('canonical identity dedupes aliases but a different project can have the same main SHA', async t => {
+  const f = fixture(t);
+  await f.toggle(true);
+  const main = { source: 'main', condition: '' };
+  await f.check(await f.add(main));
+  const alias = join(f.root, '..', 'alias');
+  symlinkSync(f.root, alias, 'dir');
+  f.workspace.id = 'alias';
+  f.workspace.path = alias;
+  await f.check(await f.add({ ...main, workspaceId: 'alias' }));
+  assert.equal(f.events.length, 1);
+  f.workspace.id = 'w';
+  f.workspace.path = join(f.root, '..', 'other');
+  mkdirSync(f.workspace.path);
+  await f.check(await f.add(main));
+  assert.equal(f.events.length, 2);
+});
+
+test('GitHub pins normalized origin at add and rechecks after resolving gh, before any authenticated request', async t => {
+  const f = fixture(t);
+  let url = 'git@github.com:A/B.git', calls = 0;
+  f.deps.runGit = async (_, cwd, args) => ok(args[0] === 'config' ? url : cwd);
+  const real = f.deps.runTool;
+  f.deps.runTool = (...args) => { calls++; return real(...args); };
+  const id = await f.add();
+  await f.toggle(true);
+  url = 'https://github.com/a/b';
+  await f.check(id);
+  assert.equal(calls, 1);
+  f.advance();
+  f.ctx.subprocess.resolveExecutable = async () => { url = 'https://github.com/evil/repo'; return '/fake/gh'; };
+  assert.match((await f.check(id)).rules[0].error, /repository changed/);
+  assert.equal(calls, 1);
+  url = 'https://github.com/../secrets';
+  await f.add({}, 400);
+  f.advance();
+  f.ctx.subprocess.resolveExecutable = async () => { url = 'https://github.com/a/b'; f.workspace.path = tmpdir(); return '/fake/gh'; };
+  await f.check(id);
+  assert.equal(calls, 1);
+});
+
+for (const [source, condition] of [['workflow','failure'], ['issue','label:bug'], ['review','']]) {
+  test(source + ' preserves all matching rows from one GitHub response', async t => {
+    const f = fixture(t);
+    let batch = [{ id: 3, conclusion: 'failure' }, { id: 2, conclusion: 'failure' }, { id: 1, conclusion: 'failure' }];
+    f.deps.runTool = async () => ok(JSON.stringify(source === 'workflow' ? { workflow_runs: batch } : batch));
+    await f.toggle(true);
+    const id = await f.add({ source, condition });
+    await f.check(id);
+    f.restart();
+    batch = [];
+    for (let i = 0; i < 2; i++) { f.advance(); await f.check(id); }
+    assert.deepEqual(f.events.map(x => x.split('#').at(-1)), ['1', '2', '3']);
+  });
+}
+
+test('old claims remain effective and a legacy rule cannot silently pin a new origin', async t => {
+  const f = fixture(t);
+  const id = await f.add();
+  f.dispose();
+  const old = JSON.parse(readFileSync(f.file, 'utf8'));
+  delete old.checksum;
+  delete old.rules[0].repo;
+  delete old.rules[0].pending;
+  const key = createHash('sha256').update(JSON.stringify(['w', 'workflow', '', ['a/b', 7, 0]])).digest('hex');
+  old.claims.push(key);
+  writeFileSync(f.file, JSON.stringify(old));
+  f.restart();
+  await f.toggle(true);
+  assert.match((await f.check(id)).rules[0].error, /Re-add/);
+  assert.equal((await f.check(await f.add())).rules[1].used, 0);
+  assert.deepEqual(f.events, []);
+  assert.ok(JSON.parse(readFileSync(f.file, 'utf8')).claims.includes(key));
+});
+
+test('plan guard precedes admission, preserves native permission decisions and rejects unsafe capabilities', async t => {
+  const f = fixture(t);
+  const path = join(f.root, 'README.md');
+  writeFileSync(path, 'demo');
+  writeFileSync(join(f.root, '.env'), 'fixture');
+  const outside = join(f.root, '..', 'outside');
+  writeFileSync(outside, 'demo');
+  symlinkSync(outside, join(f.root, 'link'));
+  linkSync(outside, join(f.root, 'hard'));
+  const read = { agent: f.agent, name: 'read', arguments: { file_path: 'README.md' } };
+  const gate = f.hooks['tools/pre-execute'];
+  const allow = async () => ({ kind: 'allow' });
+  let admitted = false;
+  f.ctx.sessionController.prompt = async req => {
+    assert.ok(readdirSync(join(f.dir, 'watcher-plans')).some(name => name.endsWith(req.requestId)));
+    assert.equal(f.guards.length, 1);
+    assert.equal((await gate({ ...read, name: 'bash' }, allow)).kind, 'deny');
+    admitted = true;
+  };
+  await f.toggle(true);
+  await f.check(await f.add({ action: 'plan' }));
+  assert.ok(admitted);
+  for (const name of ['bash', 'pwsh', 'write', 'edit', 'apply_patch', 'subagent', 'run_code', 'web_fetch', 'read_image', 'glob', 'unknown']) {
+    assert.equal((await gate({ ...read, name }, allow)).kind, 'deny');
+  }
+  for (const file_path of [outside, 'link', 'hard', '../outside', 'link/../README.md', '.env', '.', 'missing']) {
+    assert.equal((await gate({ ...read, arguments: { file_path } }, allow)).kind, 'deny');
+  }
+  for (const kind of ['ask', 'deny', 'allow']) {
+    const decision = { kind };
+    assert.equal(await gate(read, async () => decision), decision);
+  }
+  assert.equal(f.guards[0](read), undefined);
+  assert.ok(f.guards[0]({ ...read }), 'no bypass of the permission waterfall');
+  assert.equal((await gate({ ...read, agent: { session: { id: 'ordinary' } }, name: 'bash' }, allow)).kind, 'allow');
+  f.services.fs.resolve = async () => outside;
+  assert.equal((await gate(read, allow)).kind, 'deny');
+  await f.toggle(false);
+  assert.ok(f.guards[0](read));
+  f.dispose();
+  assert.equal((await gate(read, allow)).kind, 'deny');
+});
+
+for (const action of ['disable', 'remove', 'dispose']) test('late followup after ' + action + ' removes only watcher input', async t => {
+  const f = fixture(t);
+  const entered = Promise.withResolvers(), release = Promise.withResolvers();
+  const other = { id: 'other', source: { kind: 'user', rpcId: 'unrelated' } };
+  f.agent.inbox.nextTurn.push(other);
+  f.ctx.sessionController.prompt = async req => {
+    entered.resolve();
+    await release.promise;
+    const message = { id: 'watch', source: { kind: 'user', rpcId: req.requestId } };
+    f.agent.inbox.nextTurn.push(message);
+    f.scoped['agent/inbox/inserted']({ agent: f.agent, message });
+    assert.deepEqual(f.agent.inbox.nextTurn, [other]);
+  };
+  await f.toggle(true);
+  const id = await f.add({ action: 'plan' });
+  const pending = f.check(id);
+  await entered.promise;
+  if (action === 'disable') await f.toggle(false);
+  if (action === 'remove') await f.request({ action, id });
+  if (action === 'dispose') f.dispose();
+  release.resolve();
+  await pending;
+  assert.deepEqual(f.agent.inbox.nextTurn, [other]);
+  assert.ok(f.guards[0]({ name: 'bash', agent: f.agent }));
+});
+
+for (const damaged of [false, true]) test('restart fences queued watcher sessions' + (damaged ? ' despite damaged state' : ''), async t => {
+  const f = fixture(t);
+  let message;
+  f.ctx.sessionController.prompt = async req => {
+    message = { id: 'watch', source: { kind: 'user', rpcId: req.requestId } };
+  };
+  await f.toggle(true);
+  await f.check(await f.add({ action: 'plan' }));
+  f.dispose();
+  f.agent.inbox.nextStep.push(message);
+  if (damaged) writeFileSync(f.file, '{broken');
+  f.restart();
+  assert.deepEqual(f.agent.inbox.nextStep, []);
+  const gate = f.hooks['tools/pre-execute'];
+  assert.equal((await gate({ name: 'write', agent: f.agent }, async () => ({ kind: 'allow' }))).kind, 'deny');
+  assert.equal((await f.hooks['agent/pre-step']({ agent: f.agent, messages: [message] }, async () => ({ kind: 'enter' }))).kind, 'reject');
+  if (damaged) {
+    await f.request(undefined, 503);
+    assert.equal(readFileSync(f.file, 'utf8'), '{broken');
+  }
+});
+
+test('switch-off cancels a claimed watcher turn and preserves unrelated inbox items', async t => {
+  const f = fixture(t);
+  let message;
+  f.ctx.sessionController.prompt = async req => { message = { id: 'watch', source: { kind: 'user', rpcId: req.requestId } }; };
+  await f.toggle(true);
+  await f.check(await f.add({ action: 'plan' }));
+  f.hooks['agent/inbox/claimed']({ agent: f.agent, message });
+  await f.toggle(false);
+  assert.equal(f.events.at(-1), 'cancelled');
+});
+
+test('read cannot outlive its installed tool, original file or workspace authority', async t => {
+  const f = fixture(t);
+  writeFileSync(join(f.root, 'README.md'), 'demo');
+  await f.toggle(true);
+  await f.check(await f.add({ action: 'plan' }));
+  const read = { agent: f.agent, name: 'read', arguments: { file_path: 'README.md' } };
+  const gate = f.hooks['tools/pre-execute'];
+  const allow = async () => ({ kind: 'allow' });
+  delete f.services.workingDirectory; // 0.2.0 resolves session.header.cwd
+  assert.equal((await gate(read, allow)).kind, 'allow');
+  const original = f.services.tools.get;
+  f.services.tools.get = (...args) => ({ ...original(...args) });
+  assert.ok(f.guards[0](read));
+  assert.equal((await gate(read, allow)).kind, 'deny');
+  f.services.tools.get = original;
+  f.workspace.path = tmpdir();
+  assert.ok(f.guards[0](read));
+  f.workspace.path = f.root;
+  const outside = join(f.root, '..', 'elsewhere');
+  writeFileSync(outside, 'outside');
+  rmSync(join(f.root, 'README.md'));
+  symlinkSync(outside, join(f.root, 'README.md'));
+  assert.ok(f.guards[0](read));
+});
+
+test('missing native tool guard refuses prompt admission', async t => {
+  const f = fixture(t);
+  delete f.agent.ctx.tools.guard;
+  await f.toggle(true);
+  const data = await f.check(await f.add({ action: 'plan' }));
+  assert.ok(data.rules[0].error);
+  assert.deepEqual(f.events, ['/plan']);
+  assert.equal(data.notices.length, 0);
 });
