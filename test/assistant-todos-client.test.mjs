@@ -249,6 +249,22 @@ assert.doesNotMatch(style.c[0], /cp-cs-views|cp-q-|cp-b-|data-view|\.cp-st-ask\{
 const h2 = find(root, (n) => n.t === 'h2')[0]; assert.equal(find(h2, (n) => n.t === 'button' && n.p['aria-expanded'] === true).length, 1, 'h2 > button[aria-expanded]');
 assert.equal(find(root, (n) => n.t === 'span' && n.p['aria-label'] !== undefined).length, 0, 'no aria-label on a span');
 assert.match(text(h2), /status\.title/); assert.match(text(h2), /status\.updated/, 'the last update time');
+// The list time in the narrow English panel (2026-12-17): the word and the clock are two spans in `.cp-st-tx` (CSS hides
+// the word and keeps the clock: data-split); a text without the clock (a language pack without {time}) stays plain text.
+{
+  const timeOf = (tf) => { rt.reset(); const out = Panels({ ...panelProps, useSessions, useSessionStatus, t: tf }); const inner = out.c[0][0].portal; rt.reset();
+    return find(inner.t(inner.p), (n) => n.p?.className === 'cp-st-time')[0]; };
+  const split = timeOf((k, v) => (k === 'status.updated' ? `List ${v.time}` : t(k, v)));
+  assert.equal(split.p['data-split'], '', 'the text has the clock: split');
+  assert.equal(split.p.title, 'status.updatedHint', 'the hint stays on the time');
+  const tx = split.c.flat(); assert.equal(tx.length, 1); assert.equal(tx[0].p.className, 'cp-st-tx');
+  const [word, gap, clock] = tx[0].c.flat();
+  assert.deepEqual([word.t, text(word), gap, clock.t], ['span', 'List', ' ', 'span'], 'the word, the space, the clock');
+  assert.match(text(clock), /\d{2}\D\d{2}/, 'the last span is the clock'); assert.equal(`${text(word)}${gap}${text(clock)}`, `List ${text(clock)}`, 'the whole text stays');
+  const plain = timeOf((k, v) => (k === 'status.updated' ? 'Updated' : t(k, v)));
+  assert.equal(plain.p['data-split'], undefined, 'no clock in the text: not split');
+  assert.deepEqual(plain.c.flat(), ['Updated'], 'the plain text'); assert.equal(find(plain, (n) => n.p?.className === 'cp-st-tx').length, 0);
+}
 // The tabs (the count bar went): each tab shows its count; the Sorun tab shows only with a Sorun card. The panel opens on
 // the first tab with cards (not Notlar). Sürüyor counts what runs and Damon's queue; its line says each count.
 const tabsOf = (tr) => find(tr, (n) => n.t === 'button' && n.p.role === 'tab');
@@ -316,6 +332,19 @@ assert.match(text(taskCard(root, 'c-run')), /cards\.suruyor: .*Research Rome/, '
 { const when = find(taskCard(root, 'c-run'), (n) => n.p?.className === 'cp-cs-when')[0]; assert.ok(when, 'the time line'); assert.match(text(when), /dk|min/, 'the time it runs'); }
 find(taskCard(root, 'c-run'), (n) => n.t === 'button' && n.p.className === 'cp-cs-title')[0].p.onClick(); assert.deepEqual(opened, ['c-run'], 'the title opens the task\'s chat');
 showTab('suruyor');
+// A card's open "…" menu (dsh portals it out of the tab body) keeps the button rows of the body (data-menu-open), only
+// while the card of that menu is in the body: not for a key that stays after its card left, not for the header's menu.
+{
+  const menuOpen = () => tabPanel(panel()).p['data-menu-open'];
+  showTab('bitti'); assert.equal(menuOpen(), undefined, 'no open menu');
+  find(panel(), (n) => n.t === 'Menu' && n.p.anchor?.p?.['data-more'] === 'c-done')[0].p.anchor.p.onClick();
+  assert.equal(menuOpen(), '', 'the menu of a card in the body is open');
+  showTab('suruyor'); assert.equal(menuOpen(), undefined, 'the card left the body with its menu key: no mark');
+  const headMenu = () => find(panel(), (n) => n.t === 'Menu' && n.p.anchor?.p?.['data-composer-plus-status-menu'] === '')[0];
+  headMenu().p.anchor.p.onClick(); assert.equal(headMenu().p.open, true, 'the header\'s menu is open');
+  assert.equal(menuOpen(), undefined, 'the header\'s menu is not in the body: no mark');
+  headMenu().p.anchor.p.onClick(); assert.equal(headMenu().p.open, false);
+}
 // Projects (a row in the header's "…" menu): closed rows with one line (the summary's sentence, else the chat count).
 const projectsBtn = () => find(panel(), (n) => n.t === 'button' && /-projects$/.test(n.p.id ?? ''))[0];
 // A menu row closes the menu: it says the state with data-open, not aria-expanded (review 1, 2026-12-16).

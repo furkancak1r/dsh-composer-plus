@@ -3968,19 +3968,28 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       + `[${TODOS_ATTR}] .cp-st-body ul{margin:0;padding:0}[${TODOS_ATTR}] .cp-cs-card li{border:0;padding:2px 0}`
       // A card (Furkan, 2026-12-15: sağ panel UX önerisi): the title in at most two lines with the time at its right, a short
       // "(…)" at its end as a tag, and text buttons under it. Only a Senden card that is active and the choice card show
-      // them at all times; the other cards show them on hover and focus (no display:none: they stay in the Tab order). Only
-      // their opacity changes, never their height: a card that folded its row when it lost the focus at mousedown moved the
-      // next card under the pointer, and the click was lost (cp-browser, dsh 0.3.0-rc.2).
+      // them at all times; the other cards show them on hover and focus (no display:none: they stay in the Tab order).
+      // While the pointer is in the tab body (or a card's "…" menu is open), only their opacity changes, never their
+      // height: a card that folded its row when it lost the focus at mousedown moved the next card under the pointer, and
+      // the click was lost (cp-browser, dsh 0.3.0-rc.2). Outside it, the hidden rows take no room (Furkan, 2026-12-17: the
+      // empty room under each title). ponytail: the cards move down once when the pointer comes into the tab body. Limit:
+      // the pointer can come in at card N (from the side or the bottom): the rows of cards 1 to N-1 open and card N moves
+      // down, so a fast "move in and click", or the first tap on a touch laptop, can hit a button that just showed (for
+      // example Seen). Upgrade: on pointerenter, add the height that the rows above the pointer get to the body's
+      // scrollTop (the card under the pointer stays), or take no click on a card button in the first 300 ms after the
+      // rows opened.
       + `[${TODOS_ATTR}] .cp-cs-head{display:flex;align-items:flex-start;gap:6px}[${TODOS_ATTR}] .cp-cs-head>.cp-cs-title{flex:1;min-width:0}[${TODOS_ATTR}] .cp-cs-tl{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}`
       + `[${TODOS_ATTR}] .cp-cs-when{flex:none;max-width:45%;font-size:11px;line-height:18px;color:var(--dsw-alias-label-tertiary);text-align:right;overflow-wrap:anywhere}[${TODOS_ATTR}] .cp-cs-who{color:var(--dsw-alias-state-warn-label,#b25000);font-weight:600}`
       + `[${TODOS_ATTR}] .cp-cs-label{display:inline-block;margin-top:2px;padding:0 5px;border:.5px solid var(--dsw-alias-border-l1);border-radius:4px;font-size:10px;line-height:16px;color:var(--dsw-alias-label-secondary)}`
-      + `[${TODOS_ATTR}] .cp-cs-btns{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin:6px 0 2px 20px}@media (hover:hover){[${TODOS_ATTR}] .cp-cs-card:not([data-card="senden"]):not([data-card="karar"]):not(:hover):not(:focus-within) .cp-cs-btns{opacity:0}}`
+      + `[${TODOS_ATTR}] .cp-cs-btns{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin:6px 0 2px 20px}@media (hover:hover){[${TODOS_ATTR}] .cp-cs-card:not([data-card="senden"]):not([data-card="karar"]):not(:hover):not(:focus-within) .cp-cs-btns{opacity:0}`
+      + `[${TODOS_ATTR}] .cp-st-body:not(:hover):not([data-menu-open]) .cp-cs-card:not([data-card="senden"]):not([data-card="karar"]):not(:focus-within) .cp-cs-btns{height:0;margin:0;overflow:hidden}}`
       + `[${TODOS_ATTR}] .cp-cs-sentence:not([data-full]){display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}[${TODOS_ATTR}] .cp-cs-fold{font-size:12px;font-weight:500}`
       // The tabs (one line) and Sürüyor's "N çalışıyor · sırada M" line. Small spaces, so that the five Turkish and English
-      // tabs with one-digit counts fit in the 300px panel (cp-browser, dsh 0.3.0-rc.2: 325 > 286 px cut "Notlar"); the
-      // spare room goes between the tabs. ponytail: a longer language or two-digit counts scroll the row sideways.
+      // tabs with one-digit counts fit in the 300px panel (cp-browser, dsh 0.3.0-rc.2: 325 > 286 px cut "Notlar"; 2026-12-17:
+      // English 298 > 286 px with the Done dot cut "Notes 2"); the spare room goes between the tabs. ponytail: a longer
+      // language or two-digit counts scroll the row sideways.
       + `[${TODOS_ATTR}] .cp-st-tabs{display:flex;justify-content:space-between;margin-top:4px;padding:0 2px;border-bottom:.5px solid var(--dsw-alias-border-l3);overflow-x:auto;scrollbar-width:none}`
-      + `[${TODOS_ATTR}] .cp-st-tab{flex:none;display:inline-flex;align-items:center;gap:3px;height:28px;padding:0 3px;border:0;border-bottom:2px solid transparent;background:none;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;font-weight:500;cursor:pointer}`
+      + `[${TODOS_ATTR}] .cp-st-tab{flex:none;display:inline-flex;align-items:center;gap:2px;height:28px;padding:0 2px;border:0;border-bottom:2px solid transparent;background:none;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12px;font-weight:500;cursor:pointer}`
       + `[${TODOS_ATTR}] .cp-st-tab[aria-selected="true"]{border-bottom-color:var(--dsw-alias-state-business-primary,#3b6cf6);color:var(--dsw-alias-label-primary);font-weight:600}[${TODOS_ATTR}] .cp-st-dot{width:6px;height:6px;border-radius:50%;background:var(--dsw-alias-state-success-primary,#16a34a)}`
       + `[${TODOS_ATTR}] .cp-st-runline{margin:6px 4px 2px;font-size:11px;color:var(--dsw-alias-label-tertiary)}`
       // The header: Get summary as a written button, the "…" menu's rows (dsh portals the menu: no panel prefix).
@@ -3994,9 +4003,13 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       // A narrow header: the list time shrinks first (its width is 0, so the title keeps its name and chevron), then Get
       // summary; the title button never runs under Get summary (its chevron once drew over the summary spinner). Small
       // spaces in the title button, so that "Liste 18:09" shows whole in the 300px panel (cp-browser, dsh 0.3.0-rc.2).
+      // The list time shows the last line of its text: when the word and the clock do not fit on one line (English "List
+      // 01:56 AM" was cut to "List 01:…", 2026-12-17), the word wraps to a line above, out of sight, and the clock shows
+      // whole. Inline parts, so the text reads as one line ("List 01:56 AM") for a screen reader and innerText.
       + `[${TODOS_ATTR}] .cp-st-top{display:flex;align-items:center;gap:2px;padding-right:6px}[${TODOS_ATTR}] .cp-st-top>h2{display:flex;flex:1;min-width:0}`
       + `[${TODOS_ATTR}] .cp-td-head{display:flex;align-items:center;gap:4px;flex:1;min-width:0;padding:8px 4px 8px 10px;border:0;background:none;color:inherit;font:inherit;text-align:left;white-space:nowrap;cursor:pointer;border-radius:var(--dsw-radius-lg,12px)}`
       + `[${TODOS_ATTR}] .cp-st-time,[${TODOS_ATTR}] .cp-td-count{color:var(--dsw-alias-label-tertiary);font-size:11px;font-variant-numeric:tabular-nums;white-space:nowrap}[${TODOS_ATTR}] .cp-st-time{flex:1 1 auto;width:0;overflow:hidden;text-overflow:ellipsis;text-align:left;font-weight:500}`
+      + `[${TODOS_ATTR}] .cp-st-time[data-split]{display:flex;flex-direction:column-reverse;height:18px}[${TODOS_ATTR}] .cp-st-tx{flex:none;overflow:hidden;text-overflow:ellipsis;white-space:normal}[${TODOS_ATTR}] .cp-st-tx>span{white-space:nowrap}`
       + `[${TODOS_ATTR}] .cp-st-body{overflow-y:auto;padding:0 6px 6px}`
       + `[${TODOS_ATTR}] section:where(:not(.cp-rc *)){padding-top:6px}[${TODOS_ATTR}] h3:where(:not(.cp-rc *)){display:flex;gap:6px;padding:4px;font-size:12px;font-weight:600;color:var(--dsw-alias-label-secondary)}`
       + `[${TODOS_ATTR}] ul:where(:not(.cp-rc *)){margin:0;padding:0;list-style:none}`
@@ -6033,10 +6046,14 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
         // On the canvas a click opens the card's side panel (StatusCanvas); in the side panel it opens the task's chat.
         if (opens && task !== undefined && (!canvas || ev.currentTarget?.closest?.('.cp-cv-side') != null)) openSession(task.id);
       };
+      // The "…" keys of the cards in the tab body (card() and, below `tabItems`, the choice card fill it): only their open
+      // menu keeps the button rows of the body (`scroll`).
+      const bodyMenus = new Set();
       // `sfx`: the side panel's copy of a canvas card has its own "…" menu (one open menu per key).
       const card = (c, sfx = '') => {
         const key = `senden|${c.key}`; const entry = c.group === 'senden' ? queue.find((e) => e.key === key) : undefined;
         const main = mainOf[c.group](c); const rest = moreOf(c); const active = current?.key === key;
+        if (sfx === '' && rest.length > 0) bodyMenus.add(c.key);
         const isRun = c.task?.state === 'running'; // a waiting task is in `runs` too, but its mark does not move
         const opens = c.task !== undefined && c.group !== 'senden';
         const { title, tag } = titleTag(c.title); const reason = c.item?.waiting?.reason;
@@ -6342,12 +6359,17 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       // The open tab's content: only this part scrolls (the header, the Onay card and the tabs stay).
       const tabItems = tab === 'senden' ? [...(kararCard === null ? [] : [kararCard]), ...cards.groups.senden.map((c) => card(c))]
         : tab === 'suruyor' ? runShown.map((c) => card(c)) : tab === 'notes' ? [] : cards.groups[tab].map((c) => card(c));
+      if (tab === 'senden' && kararCard !== null && queue.length > 1) bodyMenus.add('karar'); // the choice card's "…" (kararCardOf)
       const tabBody = tab === 'notes' ? [notes] : [
         tab === 'suruyor' ? React.createElement('p', { key: 'runline', className: 'cp-st-runline' }, `${t('cards.running', { count: runs.length })} · ${t('cards.queued', { count: queued.length })}`) : null,
         tab === 'suruyor' ? runChips() : null,
         tabItems.length === 0 ? React.createElement('p', { key: 'empty', className: 'cp-td-empty', ...(tab === 'suruyor' ? { 'data-composer-plus-run-empty': '' } : {}) }, t('cards.filterEmpty'))
           : React.createElement('ul', { key: 'list', style: { margin: 0, padding: 0 } }, tabItems)];
-      const scroll = React.createElement('div', { id: `${headId}-panel`, role: 'tabpanel', 'aria-labelledby': `${headId}-tab-${tab}`, 'data-tab': tab, className: 'cp-st-body', 'data-refreshing': String(state.refreshing), 'aria-busy': state.refreshing },
+      // A card's "…" menu is portaled out of the tab body: while the menu of a card in the body is open, the cards keep their
+      // button rows (CSS above). Not for the key of a card that left the body with its menu open, and not for the menus
+      // above the body (the header, the Onay card).
+      const scroll = React.createElement('div', { id: `${headId}-panel`, role: 'tabpanel', 'aria-labelledby': `${headId}-tab-${tab}`, 'data-tab': tab, className: 'cp-st-body', 'data-refreshing': String(state.refreshing), 'aria-busy': state.refreshing,
+        ...(bodyMenus.has(menuKey) ? { 'data-menu-open': '' } : {}) },
         projects, ...tabBody, outageNote, actError);
       // The canvas bar's icon buttons (Furkan, 2026-11-23): each label is the tooltip and the name for a screen reader.
       const summarizeBtn = React.createElement('button', { key: 'summarize', id: `${headId}-summarize`, type: 'button', className: 'cp-td-btn cp-st-ask', 'aria-disabled': asking, 'data-waiting': String(waitInHead),
@@ -6459,7 +6481,15 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       // ponytail: the tooltips open on hover only (the times are not focusable, as with the old title); keyboard users hear
       // the description. Upgrade: a focusable time, if a sighted keyboard user needs the hint.
       const timeHint = t('status.updatedHint');
-      const listTime = state.at === null ? null : hinted({ className: 'cp-st-time' }, t('status.updated', { time: clockText(state.at, lang) }), timeHint);
+      // The word and the clock as two parts that do not break inside (CSS: the word goes out of sight first); a text without
+      // the clock (a language pack without {time}) stays one plain text. Drawn only while the time shows.
+      const listTime = (at) => {
+        const clock = clockText(at, lang); const listText = t('status.updated', { time: clock }); const clockAt = clock === '' ? -1 : listText.indexOf(clock);
+        if (clockAt < 0) return hinted({ className: 'cp-st-time' }, listText, timeHint);
+        const word = listText.slice(0, clockAt).trimEnd();
+        return hinted({ className: 'cp-st-time', 'data-split': '' }, React.createElement('span', { className: 'cp-st-tx' }, React.createElement('span', null, word),
+          listText.slice(word.length, clockAt), React.createElement('span', null, listText.slice(clockAt))), timeHint);
+      };
       // aria-disabled (not disabled) while it refreshes: the focus stays on the button; the store refuses a second Refresh.
       return React.createElement('section', { [TODOS_ATTR]: '', 'data-open': String(open), 'data-place': place, 'aria-labelledby': headId, 'aria-description': t('queue.keys'), onKeyDown: onPanelKey,
         ...(besidePanel === null ? {} : { 'data-beside-dsh-panel': '', style: { '--cp-dsh-top': `${besidePanel.top}px`, '--cp-dsh-right': `${besidePanel.right}px`, '--cp-dsh-width': `${besidePanel.width}px` } }) },
@@ -6470,7 +6500,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
             React.createElement('h2', null, React.createElement('button', { id: headId, type: 'button', className: 'cp-td-head', 'aria-expanded': open, title: dateText, ...(state.at === null ? {} : { 'aria-description': timeHint }), onClick: () => setOpen((v) => !v) },
               React.createElement('span', { className: 'cp-td-name' }, t('status.title')),
               state.refreshing ? React.createElement('span', { className: 'cp-st-time', 'data-refreshing': 'true' }, t('status.refreshing'))
-                : state.at === null ? null : listTime,
+                : state.at === null ? null : listTime(state.at),
               React.createElement(TodoIcon, open ? { name: 'IconChevronDownOutlineRegular', glyph: '▾' } : { name: 'IconChevronUpOutlineRegular', glyph: '▴' }))),
             summarizeText, refreshBtn, headMenu,
             spokenSpan),
