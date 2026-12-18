@@ -4,7 +4,7 @@
 // - quoteTarget: only a selection whose two ends are in one message node of this chat's body counts: an answer (dsh 0.2.0,
 //   0.2.1) or dsh's own quote source (0.2.2+: your message too); not two messages, another chat, a tool row, a collapsed
 //   or blank selection.
-// - QuoteReply with `menu` (Quote in reply): no floating button. A right-click on the selected text opens dsh's Menu at
+// - QuoteReply with `menu` (Quote in reply): floating selection button and whole-message actions. A right-click on the selected text opens dsh's Menu at
 //   the pointer with Copy and Quote (in this order, from the language packs), also at once where a drag ended (past the
 //   last selected letter: its text position is in the selection); a link, a part with its own menu, a click
 //   beside the selected text (also in the same message) or no selection keeps the browser's menu. Quote inserts at the caret (dsh's insertQuote
@@ -26,7 +26,7 @@ let mod; globalThis.window = { __ModuleLoader__: { load: (m) => { mod = m; } }, 
 globalThis.document = { body: { id: 'body' }, addEventListener: on(listeners.doc), removeEventListener: off(listeners.doc), querySelector: () => null };
 const ANCHOR = '/** Feature switches, in Settings order.';
 assert.ok(src.includes(ANCHOR));
-eval(src.replace(ANCHOR, `globalThis.__q = { quoteText, quoteTarget, QuoteReply, QUOTE_MAX, QUOTE_SOURCE, QUOTE_SKIP, quoteSelectionText, primitives };\n    ${ANCHOR}`));
+eval(src.replace(ANCHOR, `globalThis.__q = { createRollback, createRollbackCheck, quoteText, quoteTarget, QuoteReply, QUOTE_MAX, QUOTE_SOURCE, QUOTE_SKIP, quoteSelectionText, primitives };\n    ${ANCHOR}`));
 let cur;
 const React = { Fragment: 'F', createElement: (t, p, ...c) => ({ t, p: p ?? {}, c }),
   useState: (v) => { const i = cur.si++; const s = cur.state; if (!(i in s)) s[i] = v; return [s[i], (x) => { s[i] = typeof x === 'function' ? x(s[i]) : x; }]; },
@@ -76,7 +76,7 @@ const node = (attrs, parent = null) => {
   return n;
 };
 // An answer (`answer`: the answer node of dsh 0.2.0/0.2.1) or dsh 0.2.2's quote source (`source`: your message too).
-const matches = (x, sel) => (sel === QUOTE_SOURCE ? x.attrs.answer === true || x.attrs.source === true : sel === '[data-conversation-session]' ? x.attrs['data-conversation-session'] !== undefined : false);
+const matches = (x, sel) => (sel === '[data-chat-node-key], [data-chat-anchor-key]' ? !!x.dataset : sel === QUOTE_SOURCE ? x.attrs.answer === true || x.attrs.source === true : sel === '[data-conversation-session]' ? x.attrs['data-conversation-session'] !== undefined : false);
 const text = (parent) => ({ nodeType: 3, parentElement: parent });
 const body = node({ 'data-conversation-session': 'S' });
 const answer1 = node({ answer: true }, node({}, body));
@@ -122,7 +122,7 @@ const rightClick = (on, x = 410, y = 220, more = {}) => { let prevented = false;
     assert.equal(r.portal.p.style.position, 'fixed', 'in a fixed box: out of the page flow'); return r.portal.c[0]; }, unmount: m.unmount };
   let out = v.render();
   assert.equal(out.t, 'Menu', "dsh's Menu"); assert.equal(out.p.open, false, 'closed until a right-click'); assert.equal(out.p.anchorPoint, undefined);
-  assert.equal(listeners.doc.get('selectionchange')?.size ?? 0, 0, 'no floating button: no selectionchange listener');
+  assert.equal(listeners.doc.get('selectionchange')?.size ?? 0, 1, 'track selections while the menu is enabled');
   assert.equal(listeners.doc.get('contextmenu').size, 1);
   // The labels: Copy next to Quote, from the language pack (t gives the key here; the packs give the words, below).
   assert.deepEqual(out.p.items.map((i) => [i.id, i.label]), [['copy', 'computers.edit.copy'], ['quote', 'quote.button']]);
@@ -191,10 +191,87 @@ const rightClick = (on, x = 410, y = 220, more = {}) => { let prevented = false;
   assert.deepEqual(v.render().p.getAnchorRect(), { left: 500, right: 500, top: 320, bottom: 320 });
   assert.deepEqual(v.render().p.anchorPoint, { x: 500, y: 320 });
   v.render().p.onClose(); assert.equal(v.render().p.open, false, 'Esc or a click outside closes it');
-  // No dsh input face or no dsh Menu: nothing, the browser menu stays.
-  assert.equal(mount(QuoteReply, { ...props, inputActions: undefined }).render(), null);
+  for (const source of [user, answer1]) {
+    selection = sel(text(source), text(source), 'selected words');
+    fire(listeners.doc, 'selectionchange');
+    const button = m.render().portal;
+    assert.equal(button.p['data-composer-plus-quote'], '');
+    assert.equal(button.p.style.position, 'fixed');
+    button.p.onClick({ type: 'click' });
+    assert.deepEqual(inserts.at(-1), ['\n\n> selected words\n\n\n', span]);
+    assert.equal(selection, null);
+    assert.equal(v.render().p.open, false);
+  }
+  inputActions.insertQuote = () => assert.fail('native selection cap must not apply to whole messages');
+  const tail = '😀'.repeat(2100) + ' last';
+  const chat = { nodes: new Map([
+    ['u', { kind: 'user', data: { seq: 1, content: [{ type: 'text', text: 'first line\r\n' }, { type: 'image', text: 'skip' }, { type: 'text', text: tail }] } }],
+    ['a', { kind: 'turn-tail', data: { closing: { finalNode: { seq: 2 }, blocks: [{ kind: 'thinking', text: 'skip' }, { kind: 'text', text: 'first line\n' + tail }] } } }],
+    ['old', { kind: 'user', data: { seq: 3, content: [{ type: 'text', text: 'withdrawn' }] } }],
+  ]) };
+  globalThis.HTMLElement = class {};
+  globalThis.MutationObserver = class { observe() {} disconnect() {} };
+  const rows = [...chat.nodes.keys(), 'u'].map((chatAnchorKey, i) => ({ ...node({}, i === 3 ? other : body), dataset: { chatAnchorKey },
+    querySelectorAll: () => [{ classList: { contains: () => false }, parentElement: new HTMLElement() }] }));
+  document.querySelector = () => null;
+  document.querySelectorAll = () => rows;
+  const withdrawn = [[3, 4]];
+  const subscribe = () => () => {};
+  let ready = true;
+  const whole = mount(QuoteReply, { ...props, chatOf: () => chat, rollback: { subscribe, of: () => ({ withdrawn }) },
+    check: { subscribe, ask() {}, ready: () => ready } });
+  const actions = whole.render().c[0];
+  const links = mount(actions.t, actions.p);
+  try {
+    links.render();
+    const buttons = links.render().c[1].map(({ portal }) => portal.p);
+    assert.deepEqual(buttons.map((p) => p['data-composer-plus-quote-message']), ['1', '2'], 'user and AI, excluding withdrawn rows');
+    const before = inserts.length;
+    buttons[0].onClick({ currentTarget: other, stopPropagation() {} });
+    assert.equal(inserts.length, before, 'button moved to another session');
+    const selected = () => {
+      selection = sel(text(answer1), text(answer1), 'part');
+      fire(listeners.doc, 'selectionchange');
+      whole.render().c[1].portal.p.onClick({});
+    };
+    let quoted = 0;
+    inputActions.insertQuote = () => { quoted++; return true; };
+    Object.assign(answer1.parentElement, { isConnected: true, dataset: { chatNodeKey: 'a' } });
+    ready = false;
+    selected();
+    ready = true;
+    withdrawn.push([2, 2]);
+    selected();
+    withdrawn.pop();
+    const final = chat.nodes.get('a').data.closing.finalNode;
+    final.seq = -1; selected();
+    final.seq = undefined; selected();
+    assert.equal(quoted, 0, 'pending, withdrawn or invalid selections stay out of the draft');
+    final.seq = 2; selected();
+    answer1.parentElement.dataset = { chatAnchorKey: 'step' };
+    chat.nodes.set('step', { kind: 'assistant-step', data: { finalNode: { seq: 5 } } });
+    selected();
+    assert.equal(quoted, 2, 'tail and assistant-step selections use native insertion');
+    inputActions.insertQuote = () => assert.fail('whole messages bypass native selection cap');
+    for (const button of buttons) {
+      const count = inserts.length;
+      button.onClick({ currentTarget: user, stopPropagation() {} });
+      assert.deepEqual(inserts.slice(count), [[`\n\n> first line\n> ${tail}\n\n\n`, span]], 'full text at the draft caret without a selection cap');
+    }
+    withdrawn.push([1, 2]);
+    const count = inserts.length;
+    buttons[0].onClick({ currentTarget: user, stopPropagation() {} });
+    assert.equal(inserts.length, count, 'a stale button cannot quote a newly withdrawn message');
+  } finally {
+    links.unmount(); whole.unmount();
+    delete globalThis.HTMLElement; delete globalThis.MutationObserver;
+    delete document.querySelector; delete document.querySelectorAll;
+  }
   v.unmount();
-  assert.equal(listeners.doc.get('contextmenu').size, 1, 'the listener goes with the row (one left: the no-input row)');
+  const empty = mount(QuoteReply, { ...props, inputActions: undefined });
+  assert.equal(empty.render(), null); empty.unmount();
+  for (const type of ['selectionchange', 'contextmenu']) assert.equal(listeners.doc.get(type).size, 0, type);
+  assert.equal(listeners.win.get('scroll').size, 0);
 }
 // The labels in each language: Copy and Quote from the same packs as the rest of the app (13 languages).
 {
@@ -208,6 +285,19 @@ const rightClick = (on, x = 410, y = 220, more = {}) => { let prevented = false;
     const dict = new Function(`return ${src.match(new RegExp(`\\n          ${lang}: (\\{[\\s\\S]*?\\n          \\})`))[1]}`)();
     assert.deepEqual([dict['computers.edit.copy'], dict['quote.button']], words, lang);
   }
+}
+
+{
+  const malformed = globalThis.__q.createRollback(async () => ({ ok: true, json: async () => ({}) }));
+  assert.equal(await malformed.load('S'), false, 'missing spans cannot authorize a quote');
+  let ok = true;
+  const check = globalThis.__q.createRollbackCheck(async () => ok);
+  check.ask('S', 'a'); await Promise.resolve();
+  assert.equal(check.ready('S', 'a'), true);
+  ok = false;
+  check.ask('S', 'b'); await Promise.resolve();
+  check.ask('S', 'a'); await Promise.resolve();
+  assert.equal(check.ready('S', 'a'), false, 'failed refresh cannot reuse a previously answered key');
 }
 
 // --- The feature through plugin.apply ---

@@ -209,7 +209,10 @@ try {
       const url = log.match(/http:\/\/[^\s]*token=[^\s]*/)?.[0]; assert.ok(url, 'test server URL available');
       context = await browser.newContext({ locale: 'en-US', viewport: { width: 1280, height: 900 } });
       // OFF=<id,id> switches those Composer Plus features off (to find which one costs the time).
-      await context.addInitScript((json) => { if (localStorage.getItem('dsh-composer-plus.features') === null) localStorage.setItem('dsh-composer-plus.features', json); },
+      await context.addInitScript((json) => {
+        localStorage.setItem('dsh-composer-plus.assistant-chat-shown', '1');
+        if (localStorage.getItem('dsh-composer-plus.features') === null) localStorage.setItem('dsh-composer-plus.features', json);
+      },
         JSON.stringify({ autoUpdate: false, ...Object.fromEntries((process.env.OFF ?? '').split(',').filter(Boolean).map((id) => [id, false])) }));
       const page = await context.newPage(); page.on('pageerror', (e) => errors.push(String(e)));
       await page.goto(url);

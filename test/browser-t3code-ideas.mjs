@@ -18,7 +18,7 @@
 // 6. Decline: the agent reads "did not give". 7. dsh's Stop while the card waits: the card goes, no file.
 // 8. Switched off (Settings → Composer Plus → Secret input): the tool is not in the next model request.
 // Quote in reply:
-// 9. A selection shows no floating button; a right-click on a part of an answer → the menu (Copy, Quote) → Quote → the
+// 9. A selection shows the floating Quote button; a right-click on a part of an answer → the menu (Copy, Quote) → Quote → the
 //    quote goes after the text that you typed, the composer has the focus, and the sent message holds your text, the quote
 //    and the next line in order. (The menu's labels, This Mac and the other Mac, light and dark: browser-quote-menu.mjs.)
 // 10. Switched off: no menu of ours.
@@ -378,7 +378,7 @@ try {
       assert.equal(await sw2.getAttribute('aria-checked'), 'true', 'Secret input is on by default');
       await sw2.click();
       await until(async () => (await sw2.getAttribute('aria-checked')) === 'false', 'Secret input switched off');
-      assert.equal((await page.evaluate(async () => (await fetch('/api/composer-plus.secrets')).json())).on, false, 'the Host keeps the switch');
+      await until(async () => (await page.evaluate(async () => (await fetch('/api/composer-plus.secrets')).json())).on === false, 'the Host keeps the switch');
       await page.keyboard.press('Escape'); await pause(600);
       await newChat();
       await send(SECRET_TASK.O);
@@ -427,7 +427,7 @@ try {
       await input.click(); await page.keyboard.type('About step two:', { delay: 5 });
       assert.equal(await select(ANSWER, 'tag the release and push the tag'), true, 'the answer text is selectable');
       await pause(500);
-      assert.equal(await page.locator('[data-composer-plus-quote], [data-text-interaction-surface] button').count(), 0, 'no floating button');
+      await page.locator('[data-composer-plus-quote]').waitFor({ timeout: 3000 });
       let at = await middle();
       await page.mouse.click(at.x, at.y, { button: 'right' });
       await ourMenu.waitFor({ timeout: 5000 });
@@ -440,7 +440,7 @@ try {
       await until(async () => (await page.getByText('Noted: the tag goes out on Friday.').count()) > 0, 'chat Q answers the quote');
       const sent = textOf(calls.filter((c) => c.task === 'Q').at(-1).msgs.at(-1).content);
       assert.equal(sent, 'About step two:\n\n> tag the release and push the tag\n\nDo it on Friday.', `the message holds your text, the quote and the next line in order: ${JSON.stringify(sent)}`);
-      note('9: no floating button; right-click on a part of the answer → Copy, Quote → Quote → "About step two:\\n\\n> …\\n\\nDo it on Friday." reaches the model');
+      note('9: floating Quote button; right-click on a part of the answer → Copy, Quote → Quote → "About step two:\\n\\n> …\\n\\nDo it on Friday." reaches the model');
 
       // 10. Switched off: no menu of ours.
       await openSettings();

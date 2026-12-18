@@ -1,8 +1,7 @@
 // Real-app check of Quote in reply's right-click menu on each dsh given: two throwaway dsh on this Mac, A ("Office Mac")
 // and B ("Studio Mac"), each with its own DSH_HOME, a fake model and made-up projects. Never the normal DSH_HOME, no real
 // model, no real clipboard (the page's copy command is recorded, not run). Headless.
-// 1. This Mac, English, light: a selection in an answer shows no floating button (not Composer Plus's, not dsh 0.2.2's
-//    "Quote text"). A right-click on the selection opens the menu at the pointer: Copy, Quote. Copy runs the copy command
+// 1. This Mac, English, light: a selection shows one Composer Plus Quote button. A right-click on the selection opens the menu at the pointer: Copy, Quote. Copy runs the copy command
 //    on the same text. Quote puts the part into the composer; the model gets it as a `> ` quote. A right-click in the
 //    composer, with no selection, or beside the selected words in the same message opens no menu of ours (the browser's
 //    menu stays). A mouse drag selection and a right-click at once where the drag ended (past the last selected
@@ -35,6 +34,8 @@ const textOf = (c) => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((p) 
 
 const ANSWER = 'Water the beds at 6 am. Then check the soil with a finger.';
 const PART = 'check the soil with a finger';
+const question = 'Garden plan ' + 'water the beds '.repeat(150) + 'before sunrise?';
+const reply = 'Garden answer ' + 'check soil moisture '.repeat(110) + 'after sunset.';
 const sent = []; // the user's own text of each chat request
 const fake = createServer((req, res) => {
   let body = ''; req.on('data', (c) => { body += c; }); req.on('end', () => {
@@ -47,6 +48,8 @@ const fake = createServer((req, res) => {
     if (/session title/i.test(last)) return answer('Garden watering');
     if (/You predict the next message|You complete the message that the user is typing|long-term memory/.test(JSON.stringify(msgs))) return answer('');
     sent.push(msgs.filter((m) => m.role === 'user').map((m) => textOf(m.content)).filter((t) => !/^(Current runtime context|Time sampled|<system-reminder>)/.test(t)).at(-1) ?? '');
+    if (sent.at(-1) === question) return answer(reply);
+    if (sent.at(-1).startsWith('Draft ')) return answer(`Received ${sent.length}.`);
     answer(sent.at(-1).includes('Every day?') ? 'Noted.' : ANSWER);
   });
 }).listen(0, '127.0.0.1');
@@ -126,10 +129,10 @@ async function setSwitch(page, label, on) {
 // The copy command of a page is recorded with the text that is selected at that moment, and it does not run.
 const RECORD_COPY = () => { const real = document.execCommand.bind(document); document.execCommand = (cmd, ...rest) => { if (cmd !== 'copy') return real(cmd, ...rest); (window.__copied ??= []).push(String(getSelection())); return true; }; };
 
-/** Select `part` in the newest answer of `frame` (a page or a frame); returns the selection's middle in page coordinates. */
-async function selectPart(page, frame, part, offset = { x: 0, y: 0 }) {
-  const box = await frame.evaluate((part) => {
-    const all = [...document.querySelectorAll('[data-conversation-session] [data-chat-flow-kind="assistant-step"]')].filter((el) => el.textContent.includes(part));
+/** Select `part` in the newest matching message of `frame` (a page or a frame); returns the selection's middle in page coordinates. */
+async function selectPart(page, frame, part, offset = { x: 0, y: 0 }, kind = 'assistant-step') {
+  const box = await frame.evaluate(([part, kind]) => {
+    const all = [...document.querySelectorAll(`[data-conversation-session] [data-chat-flow-kind="${kind}"]`)].filter((el) => el.textContent.includes(part));
     const root = all.at(-1); if (root === undefined) return null;
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     for (let n = walker.nextNode(); n !== null; n = walker.nextNode()) {
@@ -139,8 +142,8 @@ async function selectPart(page, frame, part, offset = { x: 0, y: 0 }) {
       const r = range.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
     }
     return null;
-  }, part);
-  assert.ok(box, `the answer holds "${part}"`);
+  }, [part, kind]);
+  assert.ok(box, `the message holds "${part}"`);
   await page.mouse.move(offset.x + box.x, offset.y + box.y);
   return { x: offset.x + box.x, y: offset.y + box.y };
 }
@@ -157,7 +160,12 @@ const menuOf = (frame) => frame.evaluate(() => {
   const r = menu.getBoundingClientRect();
   return { items: [...menu.querySelectorAll('[role="menuitem"]')].map((i) => i.textContent.trim()), dark: lum(bg ?? [255, 255, 255]) < 0.2, contrast: (a + 0.05) / (b + 0.05), left: r.left, top: r.top };
 });
-const noFloatingButton = (frame) => frame.evaluate(() => document.querySelectorAll('[data-composer-plus-quote], [data-text-interaction-surface] button').length === 0);
+async function floatingQuote(frame) {
+  const button = frame.locator('[data-composer-plus-quote]');
+  await button.waitFor({ timeout: 3000 });
+  assert.equal(await frame.locator('[data-text-interaction-surface] button').count(), 0, 'no duplicate native button');
+  return button;
+}
 
 const browser = await chromium.launch({ channel: 'chrome', headless: true, chromiumSandbox: true });
 try {
@@ -192,7 +200,7 @@ try {
       await inputA.click(); await pa.keyboard.type('About the soil:', { delay: 5 });
       let at = await selectPart(pa, pa, PART);
       await pause(700);
-      assert.equal(await noFloatingButton(pa), true, 'a selection shows no floating button');
+      await floatingQuote(pa);
       await pa.mouse.click(at.x, at.y, { button: 'right' });
       await until(() => menuOf(pa), 5000, 'the menu opens');
       let m = await menuOf(pa);
@@ -220,7 +228,7 @@ try {
       await until(() => sent.length >= 3, 20000, 'the quote reaches the model');
       assert.ok(sent.at(-1).includes(`> ${PART}`) && sent.at(-1).startsWith('About the soil:') && sent.at(-1).trim().endsWith('Every day?'), `the model gets the quote: ${JSON.stringify(sent.at(-1))}`);
       await pa.getByText('Noted.', { exact: true }).first().waitFor({ timeout: 20000 });
-      note(`1: This Mac, en, light: no floating button; right-click → [Copy, Quote] at the pointer; Copy copies "${PART}"; Quote → ${JSON.stringify(sent.at(-1))}`);
+      note(`1: This Mac, en, light: floating Quote; right-click → [Copy, Quote] at the pointer; Copy copies "${PART}"; Quote → ${JSON.stringify(sent.at(-1))}`);
       // The browser's menu stays: a right-click in the composer, and with no selection in a message.
       await pa.evaluate(() => getSelection().removeAllRanges());
       await inputA.click({ button: 'right' }); await pause(400);
@@ -311,7 +319,7 @@ try {
         const box = await view.boundingBox();
         const p = await selectPart(page, frame, PART, box);
         await pause(500);
-        assert.equal(await noFloatingButton(frame), true, 'the other Mac: no floating button');
+        await floatingQuote(frame);
         await page.mouse.click(p.x, p.y, { button: 'right' });
         await until(() => menuOf(frame), 5000, 'the other Mac\'s menu opens');
         const got = await menuOf(frame);
@@ -329,7 +337,7 @@ try {
       await remotePicker.getByRole('button', { name: 'This Mac', exact: true }).click();
       await pa.locator('iframe[data-composer-plus-computer-view]').waitFor({ state: 'hidden', timeout: 10000 });
       assert.ok(frameA, 'B shown in A');
-      note('3: the other Mac (en, light): no floating button; [Copy, Quote]; Quote → B\'s composer');
+      note('3: the other Mac (en, light): floating Quote; [Copy, Quote]; Quote → B\'s composer');
 
       // 4. A new window in Turkish and dark: This Mac and the other Mac.
       const ctxT = await newContext('tr-TR', 'dark');
@@ -338,7 +346,7 @@ try {
       await pt.locator('[data-row-key^="session:"]').filter({ hasText: /water|Garden/i }).first().click().catch(() => {});
       await until(() => pt.evaluate((p) => document.body.innerText.includes(p), PART), 15000, 'A\'s answer in the Turkish window');
       at = await selectPart(pt, pt, PART); await pause(500);
-      assert.equal(await noFloatingButton(pt), true);
+      await floatingQuote(pt);
       await pt.mouse.click(at.x, at.y, { button: 'right' });
       await until(() => menuOf(pt), 5000, 'the Turkish dark menu opens');
       m = await menuOf(pt);
@@ -360,6 +368,36 @@ try {
       await pa.mouse.click(at.x, at.y, { button: 'right' }); await pause(500);
       assert.equal(await menuOf(pa), null, 'off: no menu of ours');
       note(`5: off → no menu of ours; ${v022 ? 'dsh\'s own "Quote text" button shows again' : 'no button'}`);
+      assert.equal(await pa.locator('[data-composer-plus-quote], [data-composer-plus-quote-message]').count(), 0, 'off removes both quote controls');
+      await setSwitch(pa, 'Quote in reply', true);
+      for (let i = 0; i < 3; i++) { await pa.keyboard.press('Escape'); await pause(150); }
+      // 6. The finished answer's actions live on its turn tail. Quote it before starting the next turn.
+      await inputA.click(); await pa.keyboard.insertText(question); await pa.keyboard.press('Enter');
+      const rows = (kind) => pa.locator(`[data-chat-flow-kind="${kind}"]`);
+      await rows('assistant-step').filter({ hasText: reply }).first().waitFor({ timeout: 20000 });
+      for (const [kind, whole, expected] of [
+        ['turn-tail', true, reply], ['assistant-step', false, 'Garden answer'],
+        ['user', false, 'Garden plan'], ['user', true, question],
+      ]) {
+        const draft = `Draft ${kind} ${whole}`;
+        await inputA.click(); await pa.keyboard.insertText(draft);
+        const row = kind === 'turn-tail' ? rows(kind).last() : rows(kind).filter({ hasText: expected }).first();
+        if (whole) {
+          await row.hover();
+          const icon = row.locator('[data-composer-plus-quote-message]');
+          assert.ok(await icon.evaluate((el) => el.matches('button') && !!(el.title || el.getAttribute('aria-label'))), 'named row button');
+          await icon.click();
+        } else {
+          await row.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+          await selectPart(pa, pa, expected, undefined, kind);
+          await (await floatingQuote(pa)).click();
+        }
+        const before = sent.length;
+        await pa.keyboard.type('Continue.'); await pa.keyboard.press('Enter');
+        await until(() => sent.length > before, 20000, 'quoted message reaches the model');
+        assert.equal(sent.at(-1), `${draft}\n\n> ${expected}\n\nContinue.`, kind);
+        await rows('assistant-step').filter({ hasText: `Received ${before + 1}.` }).last().waitFor({ timeout: 20000 });
+      }
       await setSwitch(pa, 'Remote computers', false); await setSwitch(pb, 'Remote computers', false);
 
       assert.deepEqual(errors, [], 'no browser exceptions');

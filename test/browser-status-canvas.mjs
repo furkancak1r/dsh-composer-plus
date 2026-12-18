@@ -2,7 +2,7 @@
 // (assistantReplyCards) on each dsh given (scripts/demo-card-stack.mjs: a throwaway DSH_HOME and HOME, a fake model on
 // 127.0.0.1, made-up projects and items). Headless, with Chromium's sandbox. Never the user's dsh home.
 // 1. Reply cards: the chat is hidden behind the cards by default (the message box stays where it was, usable); the
-//    newest reply is a card with its title, its Senden line, a closed details section, Onayla and the option buttons; the
+//    newest reply is a card with its title, its Senden line, a closed details section, options as text and controls in the decision center; the
 //    card is New until a click; the Sohbeti göster row of the header's "…" menu shows the chat, the choice stays after a
 //    reload, Sohbeti gizle hides it.
 // 2. The canvas row of that menu opens the canvas: it covers the whole chat body; the chat, the message box and the panel are hidden;
@@ -17,8 +17,9 @@
 // 6. Keyboard: Tab reaches the Onay card; Enter opens its side panel; Onayla there sends the exact sentence once.
 // 7. Esc and Back to the chat close the canvas: the scroll position and the draft are the same; the focus goes back to
 //    the header's "…" button. No page errors.
+// CANVAS_PORT=<first dsh port> defaults to 3500, one port per version.
 // SHOTS=<folder> [TAG=<text>] [SCHEME=light|dark] writes (with -<TAG> before .png): composer-plus-<scheme> (the canvas at
-// 75%, for test/browser-canvas-mockup.mjs PAIR=1), tuval-yan-panel-<scheme>, kartlar-sohbet-gizli-<scheme>,
+// 100%, for test/browser-canvas-mockup.mjs PAIR=1), tuval-yan-panel-<scheme>, kartlar-sohbet-gizli-<scheme>,
 // sohbet-acik-<scheme>, yanit-karti-<scheme>. SHOT=1 (with the English model, LANG=en) writes
 // assets/features/assistantReplyCards.webp.
 // PLUGIN=<folder>: another Composer Plus git checkout (for example `git worktree add --detach <dir> <commit>` or the main
@@ -72,7 +73,7 @@ try {
     const note = (line) => console.log(`  ${line}`);
     const shot = async (name, opts = {}) => { if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, `${name}-${SCHEME}${TAG}.png`), ...opts }); };
     try {
-      demo = await startDemo(bin, where, 3500 + index);
+      demo = await startDemo(bin, where, Number(process.env.CANVAS_PORT || 3500) + index);
       const { sessionId } = await seed(demo.url, { model });
       const { rpc } = await rpcOf(demo.url);
       context = await browser.newContext({ locale: EN ? 'en-US' : 'tr-TR', timezoneId: 'Europe/Istanbul', viewport: { width: 1360, height: 820 }, colorScheme: SCHEME, ...(process.env.SHOT ? { deviceScaleFactor: 2 } : {}) });
@@ -113,17 +114,18 @@ try {
       assert.equal(await feed.locator('[data-unread]').count(), 0, 'the replies before the first view are read');
       await rpc('session/prompt', { request: { requestId: `card-${Date.now()}`, sessionId, mode: 'queue', content: [{ type: 'text', text: 'DEMO-REPLY-CARD' }] } });
       const newCard = feed.locator('article.cp-rc').last();
-      await until(async () => (await newCard.getAttribute('data-unread')) === '' && (await newCard.locator('[data-composer-plus-approve="reply"]').count()) === 1, 'the new reply card with Onayla', 30000);
+      await until(async () => (await newCard.getAttribute('data-unread')) === '', 'the new unread reply', 30000);
+      assert.equal(await newCard.locator('[data-composer-plus-approve], button[data-option]').count(), 0, 'no duplicate actions in the reply');
       assert.equal(await newCard.getAttribute('data-newest'), '', 'the newest unread card is last (time order)');
       const title = EN ? 'The login-fix branch is ready.' : 'Montaj testi dalı hazır.';
       assert.equal(await newCard.locator('h3').innerText(), title, 'the bold first line is the title');
       assert.match(await newCard.locator('[data-reply-for]').innerText(), EN ? /turn on the due-date field/ : /Gerekli Tarih alanını aç/, 'the Senden line');
       assert.equal(await newCard.locator('details').evaluate((d) => d.open), false, '[!DETAILS] stays closed');
-      assert.equal(await newCard.locator('.cp-rc-opt').count(), 2, 'the option buttons'); assert.equal(await newCard.locator('.cp-rc-opt[data-recommended]').count(), 1, 'the recommended option');
+      assert.equal(await newCard.locator('ol.cp-rc-opts li').count(), 2, 'both options stay readable');
       assert.equal(await newCard.locator('.cp-rc-new').count(), 1, 'the New label');
       assert.match(await feed.locator('[data-reply-unread]').innerText(), /1/, 'one unread');
       const shownPicks = await page.locator('[data-conversation-session] [data-composer-plus-option-picks] button').evaluateAll((els) => els.filter((e) => e.checkVisibility({ visibilityProperty: true })).length);
-      assert.equal(shownPicks, 0, 'the chat is hidden: the option buttons show on the card only');
+      assert.equal(shownPicks, 0, 'the chat is hidden: no duplicate option buttons');
       // The colors of the card's text read on its background (WCAG AA 4.5:1 for normal text).
       const contrast = await newCard.evaluate((el) => {
         const rgb = (c) => { const m = /rgba?\(([^)]+)\)/.exec(c); return m ? m[1].split(',').map(Number) : [0, 0, 0, 1]; };
@@ -131,7 +133,7 @@ try {
         let bg = el; while (bg && rgb(getComputedStyle(bg).backgroundColor)[3] === 0) bg = bg.parentElement;
         const back = lum(rgb(getComputedStyle(bg ?? document.body).backgroundColor));
         const ratio = (node) => { const l = lum(rgb(getComputedStyle(node).color)); return (Math.max(l, back) + 0.05) / (Math.min(l, back) + 0.05); };
-        return Object.fromEntries([['title', 'h3'], ['for', '[data-reply-for]'], ['new', '.cp-rc-new'], ['time', '.cp-rc-top span:last-child'], ['option', '.cp-rc-opt']].map(([k, q]) => [k, Math.round(ratio(el.querySelector(q)) * 10) / 10]));
+        return Object.fromEntries([['title', 'h3'], ['for', '[data-reply-for]'], ['new', '.cp-rc-new'], ['time', '.cp-rc-top span:last-child'], ['option', '.cp-rc-opts li']].map(([k, q]) => [k, Math.round(ratio(el.querySelector(q)) * 10) / 10]));
       });
       for (const [k, v] of Object.entries(contrast)) assert.ok(v >= 4.5, `contrast ${k} ${v} ≥ 4.5 (${SCHEME})`);
       // No header button covers the list time (the chat toggle covered "Liste 12:32" in the two-row side header).
@@ -151,7 +153,7 @@ try {
       await newCard.locator('h3').click();
       await until(async () => (await newCard.getAttribute('data-unread')) === null, 'a click marks it read', 5000);
       assert.equal(await feed.locator('[data-reply-unread]').count(), 0, 'no unread');
-      note(`1: the cards cover the chat (message box below); a new reply is a New card at the bottom with Onayla and 2 options; contrast ${JSON.stringify(contrast)}; a click reads it`);
+      note(`1: the cards cover the chat (message box below); a new reply is a New card at the bottom with 2 options; contrast ${JSON.stringify(contrast)}; a click reads it`);
       // The toggle (a row of the header's "…" menu): show the chat (remembered after a reload), then hide it again.
       const toggle = page.locator('[role="menuitem"][data-composer-plus-chat-toggle]');
       await menuRow('[data-composer-plus-chat-toggle]');
@@ -186,9 +188,7 @@ try {
       assert.deepEqual(cover, { same: true, inputHidden: true, hitInCanvas: true, mark: 'open' }, 'the canvas covers the chat body; the chat and the message box are hidden');
       await pause(400);
       let l = await layout(page);
-      // client.js canvasHome: 75%, or smaller (at least 50%) so that the columns keep 58 px from the sides.
-      const homePct = (w) => `${Math.round(Math.max(0.5, Math.min(0.75, (w - 116) / 1440)) * 100)}%`;
-      assert.equal(l.pct, homePct(l.view.w), `the first open: Damon in the middle at ${homePct(l.view.w)}`);
+      assert.equal(l.pct, '100%', 'first open at readable zoom');
       const mid = (b) => [b.x + b.w / 2, b.y + b.h / 2];
       assert.ok(Math.abs(mid(l.hub)[0] - mid(l.view)[0]) < 2 && Math.abs(mid(l.hub)[1] - mid(l.view)[1]) < 2, 'the hub in the middle');
       assert.deepEqual(l.islands.map((i) => i.key).sort(), ['bitti', 'kararlar', 'onay', 'senden', 'sorun', 'suruyor', 'updates'].sort(), 'the islands');
@@ -236,24 +236,14 @@ try {
       assert.ok(parseFloat(md.h3) > 12 && parseFloat(md.code) > 11, `a heading and code in a reply card on the canvas: ${JSON.stringify(md)}`);
       await shot('composer-plus');
       note(`2: the canvas covers the chat body; hub in the middle at ${l.pct}; ${l.islands.length} islands, no overlap; ${l.paths} lines (${runLines.real} dashed, still: ${runLines.lines[0].dash}, offset ${runLines.lines[0].offset} after 1 s); minimap`);
-      // 2b. After "Damon'a dön", the zoom buttons at the bottom left cover no island, in each window width.
-      const zoomFree = [];
-      for (const width of [1280, 1360, 1440, 1920]) {
+      // 2b. Home keeps the hub centered and the cards readable even if the columns require panning.
+      for (const width of [1280, 1440, 1920, 1360]) {
         await page.setViewportSize({ width, height: 820 }); await pause(300);
         await canvas.locator('[data-cv-home]').click(); await pause(300);
-        const m = await page.evaluate(() => {
-          const r = (el) => { const b = el.getBoundingClientRect(); return { x: b.left, y: b.top, w: b.width, h: b.height }; };
-          const view = document.querySelector('[data-composer-plus-todos][data-canvas] .cp-cv-view');
-          return { pct: view.querySelector('[data-cv-pct]').textContent, view: r(view), zoom: { key: 'zoom', ...r(view.querySelector('.cp-cv-zm')) },
-            islands: [...view.querySelectorAll('[data-cv-island]')].map((el) => ({ key: el.dataset.cvIsland, ...r(el) })) };
-        });
-        const hit = overlaps([m.zoom, ...m.islands]).filter((o) => o.startsWith('zoom'));
-        assert.deepEqual(hit, [], `${width} px: the zoom buttons cover no island (${m.pct})`);
-        const sorun = m.islands.find((i) => i.key === 'sorun');
-        zoomFree.push(`${width} px ${m.pct}: zoom right ${Math.round(m.zoom.x + m.zoom.w - m.view.x)}, Sorun left ${Math.round(sorun.x - m.view.x)}`);
+        l = await layout(page);
+        assert.equal(l.pct, '100%', `${width}px: readable home zoom`);
+        assert.ok(mid(l.hub).every((v, i) => Math.abs(v - mid(l.view)[i]) < 2), 'home centers the hub');
       }
-      await page.setViewportSize({ width: 1360, height: 820 }); await pause(300); await canvas.locator('[data-cv-home]').click(); await pause(300);
-      note(`2b: the zoom buttons cover no island: ${zoomFree.join('; ')}`);
       // 3. Pan, zoom, levels, home.
       const free = await page.evaluate(() => { const view = document.querySelector('.cp-cv-view').getBoundingClientRect();
         for (let y = view.top + 20; y < view.bottom - 150; y += 15) for (let x = view.left + 60; x < view.right - 200; x += 15) { const el = document.elementFromPoint(x, y); if (el?.classList.contains('cp-cv-view') || el?.classList.contains('cp-cv-world')) return { x, y }; }
@@ -267,13 +257,15 @@ try {
       const l2b = await layout(page); assert.ok(Math.abs(l2b.hub.x - (l2.hub.x - 100)) < 2 && l2b.pct === l2.pct, `a sideways wheel moves the canvas (${l2.hub.x} → ${l2b.hub.x}, ${l2b.pct})`);
       await page.keyboard.down('Shift'); await page.mouse.wheel(0, 100); await page.keyboard.up('Shift'); await pause(200);
       const l3 = await layout(page); assert.ok(Math.abs(l3.hub.x - l2b.hub.x) > 20 && Math.abs(l3.hub.y - l2b.hub.y) < 2 && l3.pct === l2b.pct, `Shift+wheel moves the canvas sideways (${l2b.hub.x} → ${l3.hub.x}, ${l3.pct})`);
+      await page.mouse.move(...mid(l3.hub));
       await page.mouse.wheel(0, 300); await pause(200);
       const l4 = await layout(page); assert.ok(parseInt(l4.pct, 10) < parseInt(l3.pct, 10), `the wheel zooms out (${l3.pct} → ${l4.pct})`);
+      assert.equal(l4.zoom, 'near');
       for (let n = 0; n < 4; n++) await canvas.locator('[data-cv-zoom="out"]').click();
       l = await layout(page); assert.equal(l.zoom, 'far', `far at ${l.pct}`); assert.equal(l.cards.length, 0, 'far: no cards, only the counts');
       assert.ok(await canvas.locator('[data-cv-island="onay"] [data-cv-count]').isVisible(), 'far: the island count');
       await canvas.locator('[data-cv-home]').click(); await pause(200);
-      l = await layout(page); assert.equal(l.pct, homePct(l.view.w)); assert.equal(l.zoom, 'near'); assert.ok(l.cards.length > 0, 'near: the cards');
+      l = await layout(page); assert.equal(l.pct, '100%'); assert.equal(l.zoom, 'close'); assert.ok(l.cards.length > 0, 'home shows full cards');
       assert.ok(Math.abs(mid(l.hub)[0] - mid(l.view)[0]) < 2, "Damon'a dön: the hub in the middle");
       await canvas.locator('[data-cv-zoom="in"]').click(); await canvas.locator('[data-cv-zoom="in"]').click(); await pause(300);
       const closePct = (await layout(page)).pct;
@@ -302,6 +294,7 @@ try {
       note(`4: Yalnız bana bekleyenler: ${l.cards.length} cards`);
       // 5. The side panel: a click on a For you card; Esc closes it first, the focus goes back to the card.
       const senden = canvas.locator('[data-cv-key^="senden|"]').first(); const sendenKey = await senden.getAttribute('data-cv-key');
+      await senden.focus();
       await senden.locator('.cp-cs-title').first().click();
       const side = canvas.locator('[data-cv-side]');
       await side.waitFor({ timeout: 3000 });
@@ -317,7 +310,7 @@ try {
       await until(() => page.evaluate((k) => document.activeElement?.getAttribute('data-cv-key') === k, sendenKey), 'the focus back on the card', 3000);
       note('5: a card click opens the side panel with its buttons; Esc closes only the side panel; the focus is back on the card');
       // 5b. The Kararlar button on the canvas: the decision dialog; Esc closes only the dialog.
-      const decideBtn = canvas.locator('[data-cv-island="kararlar"] button[aria-haspopup="dialog"]');
+      const decideBtn = canvas.locator('[data-cv-island="kararlar"] button.cp-dc-open');
       // The island's title by keyboard (the minimap covers the bottom right corner): the focus pans it into view, Enter
       // zooms to the island.
       await canvas.locator('[data-cv-key="onay"]').focus(); await page.keyboard.press('Shift+Tab'); await pause(100);
@@ -328,7 +321,10 @@ try {
       const dialog = page.locator('dialog[data-composer-plus-decide][open]');
       await dialog.waitFor({ timeout: 5000 });
       assert.equal(await dialog.evaluate((d) => d.matches(':modal')), true, 'a modal dialog over the canvas');
-      await pause(300); await page.keyboard.press('Escape');
+      await dialog.locator('button[data-option]').first().waitFor({ timeout: 5000 });
+      assert.equal(await dialog.locator('button[data-option]').count(), 2, 'both options in the decision center');
+      assert.equal(await dialog.locator('button[data-option][data-recommended]').count(), 1);
+      await page.keyboard.press('Escape');
       await until(async () => (await dialog.count()) === 0, 'Esc closes the dialog', 5000);
       await pause(300);
       assert.equal(await canvas.count(), 1, 'the canvas stays open');
@@ -352,6 +348,39 @@ try {
       await until(async () => (await side.count()) === 0, 'the side panel of the sent approval closes', 5000);
       await until(() => page.evaluate(() => document.activeElement?.classList.contains('cp-cv-view') === true), 'the focus on the canvas', 3000);
       note('6: Tab reaches the Onay card, Enter opens it in the side panel, Onayla there sent the exact sentence once; the card left, its side panel closed, the focus on the canvas');
+      // 6b. Fill Updates with real unread cards, then reach the last one inside the island.
+      const updates = canvas.locator('[data-cv-island="updates"]');
+      for (let n = 1; n <= 7; n++) {
+        await rpc('session/prompt', { request: { requestId: `tall-${Date.now()}`, sessionId, mode: 'queue', content: [{ type: 'text', text: `DEMO-REPLY ${n}` }] } });
+        await updates.getByText(new RegExp(`^(Update|Güncelleme) ${n}:`)).first().waitFor({ timeout: 30000 });
+      }
+      await updates.locator('.cp-cv-ih').press('Enter'); await pause(300);
+      assert.ok(await canvas.locator('[data-cv-island]').evaluateAll((els) => els.every((el) => el.offsetHeight <= 420)), 'bounded islands at close zoom');
+      const cards = updates.locator('[data-cv-key]');
+      assert.ok(await cards.count() >= 7, 'no unread cards dropped');
+      assert.ok(await updates.evaluate((el) => el.tabIndex === 0 && el.matches('[role="region"][aria-label]') && el.scrollHeight > el.clientHeight), 'named, focusable scroll region');
+      await updates.focus();
+      await page.keyboard.press('PageDown');
+      await until(() => updates.evaluate((el) => el.scrollTop > 0), 'keyboard scrolls Updates', 3000);
+      await pause(300);
+      await updates.evaluate((el) => { el.scrollTop = 0; });
+      assert.equal(await updates.evaluate((el) => el.scrollTop), 0);
+      const beforeScroll = await layout(page);
+      await updates.hover(); await page.mouse.wheel(0, 180);
+      await until(() => updates.evaluate((el) => el.scrollTop > 0), 'wheel scrolls inside Updates', 3000);
+      const afterScroll = await layout(page);
+      assert.deepEqual([afterScroll.hub, afterScroll.pct], [beforeScroll.hub, beforeScroll.pct], 'internal scroll leaves pan and zoom alone');
+      await cards.first().focus();
+      const last = cards.last();
+      for (let n = 0; n < 60 && !(await last.evaluate((el) => el === document.activeElement)); n++) await page.keyboard.press('Tab');
+      assert.ok(await last.evaluate((el) => {
+        const r = el.getBoundingClientRect(); const box = el.closest('[data-cv-island]').getBoundingClientRect();
+        return el === document.activeElement && r.top < box.bottom && r.bottom > box.top;
+      }), 'Tab reveals the last card');
+      const lastKey = await last.getAttribute('data-cv-key');
+      await page.keyboard.press('Enter'); await side.waitFor({ timeout: 3000 });
+      assert.equal(await side.getAttribute('data-cv-side'), lastKey);
+      await page.keyboard.press('Escape'); await side.waitFor({ state: 'hidden' });
       // 7. Esc and Back to the chat; the chat comes back as it was.
       await page.keyboard.press('Escape');
       await until(async () => (await canvas.count()) === 0, 'Esc closes the canvas');
