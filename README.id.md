@@ -303,6 +303,8 @@ Jika pengiriman belum pasti, periksa chat terkait. Permintaan mungkin sudah samp
 
 ### Mengapa tugas masih dalam antrean?
 
+Di desktop, aktifkan Tinjauan antrean otomatis, filter berdasarkan proyek dan biarkan kotak pesan kosong. Pada kartu yang memenuhi syarat dan ditugaskan kepada Anda, pilih “Berikan ke asisten” lalu kirim draf tanpa perubahan selama izin dua menit masih berlaku. Obrolan proyek langsung dimulai tanpa giliran tambahan Damon atau persetujuan ulang untuk memulainya. Perintah yang diketik dan izin alat model tetap sama. Obrolan mempertahankan batasan hanya baca dan meminta persetujuan (ask). Jika izin kedaluwarsa atau permintaan gagal, periksa tugas sebelum mencoba lagi. Tether mengirim draf melalui obrolan biasa.
+
 Daftar tersimpan dan judul tanpa awalan hanya meminta peninjauan. Untuk proyek, kirim `Queue: [workspaceId] title` dengan ID ruang kerja dan judul persis. Tanpa proyek, gunakan `Queue: title`. Jika dua proyek memiliki tugas berjudul sama, tentukan ruang kerja. Kecocokan ambigu dilewati. Setiap tugas yang memenuhi syarat mendapat paling banyak satu percobaan mulai. Persetujuan dsh tetap berlaku. Percobaan tidak berarti tugas selesai. Menghentikan peninjauan mengosongkan antrean tanpa membatalkan pekerjaan yang sudah dimulai.
 
 **Bagaimana cara menambahkan panel Perubahan / diff git ke DeepSeek Harness?** Pasang `dsh-composer-plus`, lalu bilah samping kanan → `+` → **Perubahan**.

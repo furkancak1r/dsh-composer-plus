@@ -25,7 +25,7 @@
  */
 import { mkdirSync, renameSync, writeFileSync, closeSync, constants, existsSync, fstatSync, lstatSync, opendirSync, openSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { appendFile, chmod, copyFile, cp, lstat, mkdir, mkdtemp, open, readdir, readFile, readlink, realpath, rename, rm, rmdir, stat, symlink, unlink, writeFile } from 'node:fs/promises';
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { cpus, homedir, loadavg, platform as osPlatform, release as osRelease, tmpdir, userInfo } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
 import { createGateway, createRelay, macName, normFp, parseComputerLink } from './tether/gateway/server.mjs';
@@ -13522,6 +13522,7 @@ export function installAssistant(ctx, home, { dir = join(home, 'storages', 'dsh-
         const reservation = queueAdmissions.get(exec);
         reservation?.check();
         const { sessionId } = await ctx.sessionController.create({ workspaceId: hits[0].id });
+        let release;
         try {
           // Before the message, so its first turn runs on this model.
           if (model !== undefined) await selectChatModel(ctx.sessionController, sessionId, model.model, model.resolved);
@@ -13529,10 +13530,11 @@ export function installAssistant(ctx, home, { dir = join(home, 'storages', 'dsh-
           // A task too (kept before the message goes), so its result comes back to the assistant.
           await tasks.add(sessionId, { ...(title === undefined ? {} : { title }), project: hits[0].title });
           const requestId = randomUUID();
-          if (reservation) await reservation.bind(sessionId, requestId);
+          if (reservation) release = await reservation.bind(sessionId, requestId);
           await ctx.sessionController.prompt({ requestId, sessionId, mode: 'queue', content: [{ type: 'text', text }] }, AbortSignal.timeout(STOP_WAIT_MS));
           reservation?.accept(sessionId, requestId);
         } catch (error) {
+          release?.();
           // All or none: a chat without its model or its message is no task and is archived.
           await tasks.drop(sessionId);
           const undone = await Promise.resolve(get('workspaceRegistry')?.archiveSession?.(sessionId)).then(() => true, () => false);
@@ -13716,7 +13718,7 @@ export function installAssistant(ctx, home, { dir = join(home, 'storages', 'dsh-
     const found = await ctx.sessionController.resolveAgent(sessionId);
     if (!('error' in found)) {
       const presets = get('permissionPresets');
-      try { if (presets?.names?.includes?.(ASSISTANT_PRESET)) presets.set(found.agent.session, ASSISTANT_PRESET); } catch (error) { log(`permission preset: ${error?.message ?? error}`); }
+      try { if (presets?.names?.includes?.(ASSISTANT_PRESET) && get('sandboxPolicy')?.resolve({ session: found.agent.session }).mode !== 'read-only') presets.set(found.agent.session, ASSISTANT_PRESET); } catch (error) { log(`permission preset: ${error?.message ?? error}`); }
     }
     await Promise.resolve(ctx.sessionController.rename?.({ sessionId, title: ASSISTANT_NAME })).catch(() => {});
     return sessionId;
@@ -13822,7 +13824,7 @@ export function installAssistant(ctx, home, { dir = join(home, 'storages', 'dsh-
     extra.add(more); remount();
     return { remount, off: () => { extra.delete(more); remount(); } };
   };
-  return { ready, tools, ensure, create, use, isOn: () => on, id: () => assistantId, isAssistant, tasks, endedTasks, addTools, folder, rootOf, onSwitch: (fn) => { switched.add(fn); } };
+  return { ready, tools, ensure, create, use, isOn: () => on, id: () => assistantId, isAssistant, tasks, endedTasks, addTools, folder, rootOf, newChatModel, onSwitch: (fn) => { switched.add(fn); } };
 }
 
 /* Memory import (part of Assistant onboarding): with or without Obsidian, the onboarding shows a ready prompt that the user can
@@ -14998,7 +15000,7 @@ export function installAssistantBot(ctx, home, assistant, { dir = join(home, 'st
     if (task === undefined) return;
     const left = rpcOf(task).filter((r) => r !== ANY_TURN);
     if (left.length === 0) { assistant.tasks.drop(id); ended(id, task, 'failed', s.reply); } else assistant.tasks.add(id, withRpc(task, left));
-    add(s.session, { kind: 'failed', reply: s.reply, ...taskInfo(task) });
+    if (!task.desktopHandover) add(s.session, { kind: 'failed', reply: s.reply, ...taskInfo(task) });
   });
   ctx.on('session/event', (session, event) => {
     if (event?.type === 'turn/end') stalled.delete(session?.id); // a newer turn end: the outage's turn is not the result
@@ -15036,6 +15038,9 @@ export function installAssistantBot(ctx, home, assistant, { dir = join(home, 'st
           assistant.tasks.drop(session.id);
           ended(session.id, task, reason?.kind === 'error' ? 'failed' : reason?.kind === 'aborted' ? 'stopped' : 'done', reason?.kind === 'error' ? reason.error?.message : lastReply(eventsOf(agent).slice(inherited)));
         }
+        // Direct handovers report via the task panel and the child chat.
+        // Starting another Damon turn here would repeat the user's handover.
+        if (task.desktopHandover) return;
         const info = taskInfo(task);
         if (reason?.kind === 'error') add(session, { kind: 'failed', reply: cutEnd(String(reason.error?.message ?? '').trim(), timing.taskReply ?? ASSISTANT_NEWS.taskReply), ...info });
         else if (reason?.kind === 'aborted') { if (pending.get(session.id)?.kind === 'waiting') pending.delete(session.id); } // the user stopped it
@@ -15074,6 +15079,7 @@ export function installAssistantBot(ctx, home, assistant, { dir = join(home, 'st
     const timer = setTimeout(() => {
       waits.delete(session.id);
       const open = taskOf(session);
+      if (open?.desktopHandover) return;
       const auto = open === undefined && watched(session) && automation(session);
       const agent = live(session.id);
       if ((open !== undefined || auto || (watched(session) && notifyScope === 'all')) && waitingOf(eventsOf(agent))) {
@@ -17404,12 +17410,14 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
     return source?.data?.source?.rpcId === entry.rpc && !withdrawn(events)(entry.seq)
       && requested(source, store.of(id)).some(r => r.key === entry.key && r.dispatch === entry.dispatch && r.path === entry.path && r.root === entry.root && r.handover === entry.handover);
   }
+  const handoverEligible = item => item.owner === 'user' && eligible({ ...item, owner: 'agent',
+    text: item.text.replace(/^(?:senden|for you)\s*:\s*/iu, '') });
   const itemsFor = job => {
     const list = store.of(job.id);
     return list.filter(i => {
       const entry = job.entries.find(e => e.key === fingerprint(i));
       return entry && unique(list, i) && (eligible(i) ||
-        (entry.handover && entry.dispatch && i.owner === 'user' && eligible({ ...i, owner: 'agent', text: i.text.replace(/^(?:senden|for you)\s*:\s*/iu, '') })));
+        (entry.handover && entry.dispatch && handoverEligible(i)));
     });
   };
   const matchesSnapshot = (job, data) => data?.id === job.marker && data.source?.kind === queueSource && data.source.form === 'snapshot';
@@ -17541,17 +17549,21 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
     const epoch = generation;
     const { agent } = await ctx.sessionController.resolveAgent(sessionId);
     const entry = run.job.entries.find(e => e.key === fingerprint(item));
+    return fenceChild(agent, entry.root, () => generation === epoch && !run.stopped && !exec.signal?.aborted &&
+      current(run.job, run.agent) && itemsFor(run.job).includes(item), effect, sessionId, requestId);
+  }
+  function fenceChild(agent, root, check, effect, sessionId, requestId) {
     const valid = () => {
-      if (!agent || agent.id !== sessionId || !enabled() || generation !== epoch || run.stopped ||
-        get('agents')?.get?.(sessionId) !== agent || exec.signal?.aborted ||
-        !current(run.job, run.agent) || !itemsFor(run.job).includes(item)) return false;
-      const cwd = get('workingDirectory')?.get?.(agent.session) ?? agent.session?.header?.cwd;
-      return rootIdentity(cwd) === entry.root && rootIdentity(agent.session?.header?.cwd) === entry.root;
+      try {
+        if (!agent || agent.id !== sessionId || get('agents')?.get?.(sessionId) !== agent || !check()) return false;
+        const cwd = get('workingDirectory')?.get?.(agent.session) ?? agent.session?.header?.cwd;
+        return rootIdentity(cwd) === root && rootIdentity(agent.session?.header?.cwd) === root;
+      } catch { return false; }
     };
-    if (!valid() || !agent.ctx?.on) throw refused(denied);
+    if (!root || !valid() || !agent.ctx?.on) throw refused(denied);
     Object.assign(effect, { sessionId, requestId });
     saveQueue();
-    fences.set(requestId, valid);
+
     const matches = m => m?.source?.kind === 'user' && m.source.rpcId === requestId;
     const release = () => {
       if (!fences.delete(requestId)) return;
@@ -17560,25 +17572,33 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
       offStep();
       offDispose();
     };
+    fences.set(requestId, release);
     let blocked = false;
     const offInsert = agent.ctx.on('agent/inbox/inserted', ({ agent: target, message }) => {
       // followup wakes the driver even after synchronous removal. Keep the
       // marker until pre-step so an empty driver cannot run a model request.
       if (target === agent && matches(message) && !valid()) blocked = true;
     }, true);
+    const discard = () => {
+      admissions.get(requestId)?.resolve(false);
+      release();
+    };
     const offDrop = agent.ctx.on('agent/inbox/discarded', ({ agent: target, message }) => {
-      if (target === agent && matches(message)) release();
+      if (target === agent && matches(message)) discard();
     });
     const offDispose = agent.ctx.on('agent/disposed', ({ agent: target }) => {
-      if (target === agent) release();
+      if (target === agent) discard();
     });
     const offStep = agent.ctx.on('agent/pre-step', async ({ agent: target, messages }, next) => {
       if (target !== agent || !messages?.some(matches)) return next();
       try {
         const decision = await next();
-        return !blocked && valid() ? decision : withoutRequests(decision, matches);
+        if (!blocked && valid() && decision?.kind === 'enter' && decision.messages.some(matches)) return decision;
+        admissions.get(requestId)?.resolve(false);
+        return withoutRequests(decision, matches);
       } finally { release(); }
     }, true);
+    return release;
   }
   function withoutRequests(decision, matches) {
     if (decision?.kind !== 'enter') return decision;
@@ -17665,6 +17685,7 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
       if (effect && effect.state === 'uncertain') {
         effect.state = 'admitted';
         saveQueue();
+        admissions.get(rpc)?.resolve(true);
       }
     }
     if (!session || session.id !== assistant.id?.()) return;
@@ -17804,6 +17825,124 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
       return json({ on: state.on });
     },
   });
+  // The RC HTTP bridge uses http://dsh.internal/ for Request.url. Authenticate
+  // with Connection and compare the original authority, never that synthetic URL.
+  function desktop(request) {
+    try {
+      const h = request.headers;
+      if (h.has('x-composer-plus-via') || h.get('sec-fetch-site') !== 'same-origin') return false;
+      const connection = ctx.connection;
+      const browser = connection.browserPeer ?? connection.operator;
+      if (!browser || connection.admit(request)?.peer !== browser) return false;
+      const protocol = get('webServer')?.protocol ?? 'http:';
+      const origin = new URL(protocol + '//' + h.get('host')).origin;
+      if (!h.has('host') || (h.has('origin') && h.get('origin') !== origin)) return false;
+      return request.method === 'GET' || (h.get('origin') === origin &&
+        /^application\/json(?:;|$)/i.test(h.get('content-type') ?? ''));
+    } catch { return false; }
+  }
+  // A grant binds the displayed record. It is not evidence of a physical
+  // click. Authenticated same-origin plugins share the browser's authority.
+  const signingKey = randomBytes(32);
+  const displayed = new WeakMap();
+  function scope(id, item) {
+    if (!enabled() || id !== assistant.id?.() || item?.owner !== 'user' || !item.projectId ||
+      !unique(store.of(id), item) || !handoverEligible(item) || mentionsMergeMain(item.text) || relayRefusal(item.text, [])) return;
+    const projects = workspaces().filter(w => w.id === item.projectId);
+    if (projects.length !== 1) return;
+    const [project] = projects;
+    const root = rootIdentity(project.path);
+    if (!root) return;
+    const key = effectKey(id, fingerprint(item));
+    let issued = displayed.get(item);
+    if (!issued || issued.expires <= now() || issued.root !== root || issued.generation !== generation) {
+      issued = { nonce: randomUUID(), expires: now() + 120000, generation, root };
+      displayed.set(item, issued);
+    }
+    const token = createHmac('sha256', signingKey).update(JSON.stringify([generation, key, project.path, root, issued.nonce, issued.expires])).digest('hex');
+    return { key, root, project, token };
+  }
+  const admissions = new Map();
+  async function handover(request, body) {
+    if (Object.keys(body).sort().join() !== 'action,created,id,projectId,scopeToken,sessionId,text' ||
+      !isText(body.sessionId, 128) || !digest(body.scopeToken)) return json({ error: 'Invalid handover' }, 400);
+    if (!desktop(request)) return json({ error: 'Desktop authentication required' }, 403);
+    const id = body.sessionId;
+    const parent = get('agents')?.get?.(id);
+    const item = store.of(id).find(i => i.id === body.id);
+    const grant = scope(id, item);
+    if (!grant || item.text !== body.text || item.created !== body.created || item.projectId !== body.projectId ||
+      !timingSafeEqual(Buffer.from(body.scopeToken), Buffer.from(grant.token)) || state.effects[grant.key])
+      return json({ error: 'Unavailable or already attempted' }, 409);
+    const signal = AbortSignal.any([request.signal, AbortSignal.timeout(STOP_WAIT_MS)]);
+    const epoch = generation;
+    const effect = { state: 'uncertain', requestId: randomUUID() };
+    const valid = () => generation === epoch && !signal.aborted && parent?.status === 'idle' &&
+      !askOf(own(parent.session)) && !waitingOf(own(parent.session)) &&
+      !parent.phase?.abort?.signal?.aborted && !parent.inbox?.nextStep?.length && !parent.inbox?.nextTurn?.length &&
+      get('agents')?.get?.(id) === parent && assistant.isAssistant(parent) &&
+      !get('workspaceRegistry')?.archivedSessionIds?.includes(id) && !active && !waking &&
+      store.of(id).includes(item) && scope(id, item)?.token === grant.token;
+    if (!valid()) return json({ error: 'Assistant unavailable' }, 409);
+    const presets = get('permissionPresets');
+    const policy = session => {
+      const resolved = get('sandboxPolicy')?.resolve({ session });
+      const approval = get('approval')?.effectivePolicy(session);
+      if (!['read-only', 'workspace-write', 'danger-full-access'].includes(resolved?.mode) ||
+          !['ask', 'never'].includes(approval)) throw refused(denied);
+      return { ...resolved, approval };
+    };
+    let sessionId, release;
+    const admitted = Promise.withResolvers();
+    const abort = () => admitted.resolve(false);
+    try {
+      const initial = policy(parent.session);
+      state.effects[grant.key] = effect;
+      saveQueue();
+      const text = withTaskLines(item.text + '\n\nThis task grants no production access or approval for sensitive actions. Ask the user before any such action.');
+      const model = await assistant.newChatModel(signal);
+      if (!valid()) throw refused(denied);
+      ({ sessionId } = await ctx.sessionController.create({ workspaceId: item.projectId }));
+      if (!isText(sessionId, 128) || sessionId === id || !valid()) throw refused(denied);
+      const { agent } = await ctx.sessionController.resolveAgent(sessionId);
+      if (!agent || agent.id !== sessionId || !valid() ||
+        rootIdentity(agent.session?.header?.cwd) !== grant.root) throw refused(denied);
+      const child = policy(agent.session);
+      const mode = [initial.mode, policy(parent.session).mode, child.mode].includes('read-only') ? 'read-only' : ASSISTANT_PRESET;
+      if (child.mode !== mode || child.approval !== 'ask') {
+        const spec = presets.resolve(mode);
+        if (spec.sandbox !== mode || spec.approval !== 'ask') throw refused(denied);
+        presets.set(agent.session, mode);
+      }
+      const check = () => {
+        const effective = policy(agent.session);
+        return valid() && effective.mode === mode && effective.approval === 'ask' &&
+          rootIdentity(effective.workspaceRoot) === grant.root &&
+          (mode === 'read-only' || policy(parent.session).mode !== 'read-only');
+      };
+      if (!check()) throw refused(denied);
+      if (model !== undefined) await selectChatModel(ctx.sessionController, sessionId, model.model, model.resolved);
+      await assistant.tasks.add(sessionId, { desktopHandover: true, rpc: [effect.requestId], title: item.text.slice(0, ASSISTANT_LIMITS.title), projectId: item.projectId, project: grant.project.title });
+      release = fenceChild(agent, grant.root, check, effect, sessionId, effect.requestId);
+      admissions.set(effect.requestId, admitted);
+      signal.throwIfAborted();
+      signal.addEventListener('abort', abort, { once: true });
+      await ctx.sessionController.prompt({ sessionId, requestId: effect.requestId, mode: 'queue',
+        content: [{ type: 'text', text }] }, signal);
+      if (!await admitted.promise) throw refused(denied);
+      return json({ sessionId });
+    } catch {
+      if (sessionId && sessionId !== id && effect.state !== 'admitted') {
+        await assistant.tasks.drop(sessionId).catch(logQueue);
+        await Promise.resolve(get('workspaceRegistry')?.archiveSession?.(sessionId)).catch(logQueue);
+      }
+      return json({ error: 'Handover not confirmed. Check the task before trying again.' }, 409);
+    } finally {
+      release?.();
+      signal.removeEventListener('abort', abort);
+      admissions.delete(effect.requestId);
+    }
+  }
   ctx.connection.fetch.register({
     path: ASSISTANT_TODOS_PATH, methods: ['GET', 'POST'], requestBody: 'buffered',
     /** GET: `{on}`, with `?sessionId=` also `{items}`. POST `{on}`: the switch. POST `{sessionId, id, action: "remove"}`. */
@@ -17823,7 +17962,15 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
         }
         const found = await status(asked, request.signal, query.get('refresh') === '1');
         const lang = query.get('lang') ?? '';
-        return json({ ...view(asked), ...found, ...(Array.isArray(found.tasks) && lang !== '' ? localize(found.tasks, lang) : {}) });
+        const result = view(asked);
+        if (desktop(request) && assistant.isAssistant(get('agents')?.get?.(asked))) {
+          await queueReady;
+          result.items = result.items.map(item => {
+            const grant = scope(asked, item);
+            return grant && !state.effects[grant.key] ? { ...item, scopeToken: grant.token } : item;
+          });
+        }
+        return json({ ...result, ...found, ...(Array.isArray(found.tasks) && lang !== '' ? localize(found.tasks, lang) : {}) });
       }
       let body;
       try { body = await request.json(); } catch { return json({ error: 'bad request' }, 400); }
@@ -17832,6 +17979,10 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
         switching = change.catch(() => {});
         try { await change; } catch (error) { return json({ error: String(error?.message ?? error) }, 500); }
         return json(view());
+      }
+      if (plainObject(body) && body.action === 'handover') {
+        await queueReady;
+        return handover(request, body);
       }
       const { sessionId, id, action } = plainObject(body) ? body : {};
       // Get summary (`summary`) and Get suggestions (`suggest`): ask the assistant with a hidden note; `{asked}` is the

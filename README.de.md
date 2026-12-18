@@ -303,6 +303,8 @@ Bei unklarer Zustellung zuerst den verknüpften Chat prüfen. Die Anfrage könnt
 
 ### Warum bleibt die Aufgabe in der Warteschlange?
 
+Aktiviere am Computer „Automatische Warteschlangenprüfung“, filtere nach dem Projekt und lass das Eingabefeld leer. Wähle auf einer geeigneten dir zugewiesenen Karte „An den Assistenten abgeben“ und sende den Entwurf unverändert innerhalb der zweiminütigen Freigabe. Der Projektchat startet direkt, ohne weitere Damon-Runde oder erneute Startfreigabe. Eingetippte Befehle und Werkzeugrechte des Modells bleiben unverändert. Der Chat behält Lesebeschränkungen bei und fragt nach Zustimmung (ask). Prüfe bei abgelaufener Freigabe oder Fehlern vor einem neuen Versuch die Aufgabe. Tether sendet den Entwurf über den normalen Chat.
+
 Gespeicherte Listen und einzelne Titel lösen nur eine Prüfung aus. Sende für ein Projekt `Queue: [workspaceId] title` mit der Arbeitsbereichs-ID und dem genauen Titel. Ohne Projekt gilt `Queue: title`. Bei gleichem Titel in zwei Projekten gib den Arbeitsbereich an. Mehrdeutige Treffer werden übersprungen. Pro geeigneter Aufgabe gibt es höchstens einen Startversuch. Die Freigaben von dsh gelten weiterhin. Ein Versuch bedeutet keinen Abschluss. Ein Stopp der Prüfung leert die Warteschlange, macht aber bereits begonnene Arbeit nicht rückgängig.
 
 **Wie füge ich DeepSeek Harness einen Bereich für Änderungen / git-Diffs hinzu?** Installiere `dsh-composer-plus` und öffne dann rechte Seitenleiste → `+` → **Änderungen**.

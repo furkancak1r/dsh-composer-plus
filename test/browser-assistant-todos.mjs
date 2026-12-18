@@ -51,7 +51,7 @@ const fillRequest = 'Fill list.';
 const gate = { open: false };
 // A long item with an unbroken token: it must wrap and never run under its → and × buttons.
 const LONG = 'Check each log line of the nightly import job and note each failed row https://example.com/imports/nightly/2026/staging/failed-rows-with-order-numbers before the meeting';
-// QUEUE_PROJECT=handover|stop|disable|dispose runs the scoped regression.
+// QUEUE_PROJECT=direct|host|policy|handover|stop|disable|dispose runs the scoped regression.
 let fixtureProjects, resumeAdmission;
 const scenario = process.env.QUEUE_PROJECT;
 const suspend = ['stop', 'disable', 'dispose'].includes(scenario);
@@ -110,6 +110,10 @@ const fake = createServer((req, res) => {
     }
     if (/^(?:Agent \S+ sent a message: )?CHILD: find flights/.test(newest.trim())) /* dsh 0.2.3+ relays the task as an agent message */ { const wait = () => (gate.open ? say('Flights found: 3 options\nDetails follow') : setTimeout(wait, 200)); return wait(); }
     const review = /^Review queued to-do IDs ([0-9a-f]{8})\./.exec(newest.trim());
+    if (scenario === 'policy' && newest.startsWith('For you: Critical: Count demo files') && !after) {
+      return tool('bash', { command: ':', description: 'Exercise native permission prompt without writing files',
+        sandbox_permissions: 'danger-full-access', justification: 'Fixture approval check. Do not allow.' });
+    }
     if (newest.trim() === 'Create two fixture notes' && toolMsgs.length < 2) {
       return tool('todo_list_add', { text: 'For you: Critical: Count demo files', owner: 'user', projectId: fixtureProjects[toolMsgs.length] });
     }
@@ -131,9 +135,20 @@ const fake = createServer((req, res) => {
 await new Promise((r) => fake.once('listening', r));
 const fakePort = fake.address().port;
 
-const browser = await chromium.launch({ channel: 'chrome', headless: true, chromiumSandbox: true });
+async function cleanup(label, close) {
+  const resources = () => JSON.stringify(Object.fromEntries(Object.entries(Object.groupBy(process.getActiveResourcesInfo(), r => r)).map(([k, v]) => [k, v.length])));
+  console.log('closing', label, resources());
+  let timer;
+  try {
+    await Promise.race([close(), new Promise((_, reject) => {
+      timer = setTimeout(() => reject(Error('Timed out closing ' + label + ' ' + resources())), 10000);
+    })]);
+    console.log('closed', label, resources());
+  } finally { clearTimeout(timer); }
+}
+const browser = await chromium.launch({ headless: true, chromiumSandbox: true });
 try {
-  for (const bin of process.argv.slice(2)) {
+  for (const bin of process.argv.slice(2)) for (const submit of scenario === 'direct' ? ['enter', 'click'] : scenario === 'policy' ? ['read-only', 'workspace-write', 'danger-full-access'] : ['']) {
     calls.length = 0;
     const version = JSON.parse(readFileSync(join(bin, '../../package.json'), 'utf8')).version;
     console.log(`dsh ${version}`);
@@ -196,7 +211,7 @@ try {
     let log, child;
     const startHost = () => {
       child = spawn(process.execPath, [...preload, bin, '--profile', 'web', '--port', port, '--no-open'], { cwd: dir,
-        env: { ...process.env, HOME: home, DSH_HOME: dshHome, DEMO_KEY: 'demo', TZ: 'Europe/Istanbul', npm_config_cache: join(tmpdir(), 'npm-cache'), npm_config_update_notifier: 'false', npm_config_fund: 'false', npm_config_audit: 'false' }, stdio: ['ignore', 'pipe', 'pipe'] });
+        env: { ...process.env, HOME: home, DSH_HOME: dshHome, DSH_PERMISSION_MODE: scenario === 'policy' ? submit : 'workspace-write', DEMO_KEY: 'demo', TZ: 'Europe/Istanbul', npm_config_cache: join(tmpdir(), 'npm-cache'), npm_config_update_notifier: 'false', npm_config_fund: 'false', npm_config_audit: 'false' }, stdio: ['ignore', 'pipe', 'pipe'] });
       log = ''; child.stdout.on('data', (d) => { log += d; }); child.stderr.on('data', (d) => { log += d; });
     };
     const stopHost = async () => {
@@ -307,22 +322,60 @@ try {
         const ledger = () => JSON.parse(readFileSync(join(dshHome, 'storages/dsh-composer-plus/assistant-auto-queue.json'), 'utf8'));
         const title = 'For you: Critical: Count demo files';
         await autoQueue(true);
+        if (scenario === 'direct') {
+          await page.reload();
+          await input.waitFor({ timeout: 20000 });
+          await assistantRow().click();
+        }
         await send('Create two fixture notes');
         const items = () => JSON.parse(readFileSync(join(dshHome, 'storages/dsh-composer-plus/assistant-todos.json'), 'utf8')).lists[sessionId];
         await until(() => calls.some(c => c.after && c.result.includes(otherWid)), 'both project items');
         const selected = items().find(i => i.projectId === wid);
-        await open('senden');
-        const card = panel.locator('[data-key="' + selected.id + '"]');
-        await card.hover();
-        await card.locator('button[data-more]').click();
-        await page.getByRole('menuitem', { name: /Give to.*assistant/i }).click();
         const command = 'Do this for me: [' + wid + '] ' + title;
-        assert.equal((await input.innerText()).trim(), command);
-        await page.keyboard.press('Enter');
         const approve = page.getByRole('button', { name: 'Allow once', exact: true }).first();
-        await approve.waitFor({ timeout: 10000 });
-        assert.equal(calls.filter(c => c.newest.startsWith(title)).length, 0);
-        await approve.click();
+        const direct = ['direct', 'host', 'policy'].includes(scenario);
+        const before = calls.length;
+        let capturedToken;
+        if (direct) {
+          const url = '/api/composer-plus.assistant-todos';
+          const snapshot = await page.evaluate(async path => (await fetch(path)).json(), url + '?sessionId=' + sessionId);
+          const { scopeToken } = snapshot.items.find(i => i.id === selected.id);
+          assert.match(scopeToken ?? '', /^[a-f0-9]{64}$/);
+          capturedToken = scopeToken;
+          if (scenario !== 'direct') {
+            const { id, text, projectId, created } = selected;
+            const body = { id, sessionId, text, projectId, created, scopeToken, action: 'handover' };
+            const responses = await page.evaluate(async ({ url, body }) => Promise.all([1, 2].map(async () => {
+              const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+              return response.status;
+            })), { url, body });
+            assert.deepEqual(responses.sort(), [200, 409]);
+          } else {
+            await until(async () => {
+              assert.deepEqual(errors, []);
+              return await panel.count();
+            }, 'Damon panel available for handover', 5000);
+            await panel.locator('select[id$="-project-filter"]').selectOption(wid, { timeout: 5000 });
+            await open('senden');
+            const card = panel.locator('[data-key="' + selected.id + '"]');
+            await card.hover();
+            await card.locator('button[data-more]').click();
+            await page.getByRole('menuitem', { name: /Give to.*assistant/i }).click();
+            await until(async () => (await input.innerText()).trim().includes('Count demo files'), 'scoped draft');
+            const response = page.waitForResponse(r => r.url().endsWith(url) && r.request().method() === 'POST' &&
+              r.request().postDataJSON().action === 'handover', { timeout: 10000 });
+            if (submit === 'enter') await page.keyboard.press('Enter');
+            else await page.locator('[data-composer-seat] button[class*="_primary"]').last().click();
+            assert.equal((await response).status(), 200);
+          }
+          assert.ok(!JSON.stringify(calls).includes(scopeToken));
+          assert.equal(await approve.count(), 0);
+        } else {
+          await send(command);
+          await approve.waitFor({ timeout: 10000 });
+          assert.equal(calls.filter(c => c.newest.startsWith(title)).length, 0);
+          await approve.click();
+        }
         if (suspend) {
           await until(() => resumeAdmission, 'native admission suspended', 10000);
           const [effect] = Object.values(ledger().effects);
@@ -368,8 +421,44 @@ try {
         await pause(750);
         assert.equal(calls.filter(c => c.newest.startsWith(title)).length, 1);
         assert.deepEqual(errors, []);
+        if (direct) {
+          assert.equal(Object.keys(ledger().effects).length, 1);
+          assert.equal(calls.slice(before).length, 1, 'one child request and no Damon review or news turn');
+          assert.equal(await approve.count(), 0);
+        }
+        if (direct) {
+          assert.ok(!JSON.stringify(calls).includes(capturedToken), 'model never received a scope token');
+          assert.ok(!readFileSync(join(dshHome, 'storages/dsh-composer-plus/assistant-todos.json'), 'utf8').includes(capturedToken));
+        }
+        if (scenario === 'policy') {
+          const expected = submit === 'read-only' ? 'read-only' : 'workspace-write';
+          const childCall = calls.find(c => c.newest.startsWith(title));
+          assert.ok((childCall.context + childCall.system).includes('Current DSH file policy: ' + expected));
+          await page.locator('[data-row-key="session:' + effect.sessionId + '"]').first().click({ timeout: 10000 });
+          await approve.waitFor({ timeout: 10000 }); // No approval is granted.
+          // A live session's projection cache can still hold its creation
+          // defaults until the turn ends. The native approval is the live gate.
+          await page.getByRole('button', { name: /^(Deny|Reject|Decline)$/ }).first().click({ timeout: 5000 });
+          await until(() => calls.some(c => c.after && c.newest.startsWith(title)), 'denial returned to child');
+          const permission = id => JSON.parse(readFileSync(join(dshHome, 'storages/session_projcache/sessions', id + '.json'), 'utf8')).record.rows.permissions.val;
+          await until(() => permission(effect.sessionId).sandbox === expected && permission(effect.sessionId).approval === 'ask', 'child policy persisted', 10000);
+          assert.ok(!JSON.stringify(calls).includes(capturedToken));
+          assert.equal(calls.filter(c => c.newest.startsWith(title) && !c.after).length, 1);
+          await page.locator('[data-row-key="workspace:' + wid + '"]').hover();
+          await page.getByRole('button', { name: 'New session in acme-web', exact: true }).click();
+          await pause(800);
+          await send('Check unrelated defaults');
+          const unrelated = await until(() => calls.find(c => c.newest.trim() === 'Check unrelated defaults'), 'independent session');
+          assert.ok((unrelated.context + unrelated.system).includes('Current DSH file policy: ' + submit));
+          const otherId = await input.evaluate(el => el.closest('[data-conversation-session]')?.getAttribute('data-conversation-session'));
+          assert.ok(otherId && otherId !== effect.sessionId && otherId !== sessionId);
+          await until(() => {
+            try { return permission(otherId).sandbox === submit && permission(otherId).approval === (submit === 'danger-full-access' ? 'never' : 'ask'); }
+            catch { return false; }
+          }, 'unchanged deployment defaults', 10000);
+        }
         passed = true;
-        note('PASS project handover ' + version);
+        note('PASS project ' + scenario + ' ' + submit + ' ' + version);
         continue;
       }
       await send('Remember: buy milk');
@@ -815,15 +904,22 @@ try {
       passed = true;
       console.log(`PASS dsh ${version}`);
     } catch (error) {
-      console.error(`FAIL dsh ${version}`, error);
+      console.error(`FAIL dsh ${version}`, error, errors.slice(0, 3));
       throw error;
     } finally {
       resumeAdmission?.();
       if (!passed && page) await page.screenshot({ path: join(home, 'failed.png') }).catch(() => {});
       if (!passed) console.log(`  home kept: ${home}\n${log.split('\n').filter((l) => /error|warn|todo/i.test(l)).slice(-30).join('\n')}`);
-      await context?.close().catch(() => {});
-      await stopHost();
-      if (passed) await rm(home, { recursive: true, force: true });
+      try { await cleanup('context', () => context?.close()); }
+      finally { await cleanup('dsh', stopHost); }
+      if (passed) await cleanup('fixture', () => rm(home, { recursive: true, force: true }));
     }
   }
-} finally { await browser.close(); fake.close(); fake.closeAllConnections(); }
+} finally {
+  try {
+    await cleanup('fake model', () => new Promise(resolve => {
+      fake.close(resolve);
+      fake.closeAllConnections();
+    }));
+  } finally { await cleanup('Chromium', () => browser.close()); }
+}

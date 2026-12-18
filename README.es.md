@@ -303,6 +303,8 @@ Si el envío es incierto, revisa el chat vinculado. La solicitud pudo llegar. Pa
 
 ### ¿Por qué sigue la tarea en cola?
 
+En el escritorio, activa Revisión automática de la cola, filtra por proyecto y deja vacío el cuadro de mensaje. En una tarjeta apta asignada a ti, elige «Dar al asistente» y envía el borrador sin cambios durante los dos minutos de validez del permiso. El chat del proyecto se inicia directamente, sin otro turno de Damon ni otra aprobación para abrirlo. Los comandos escritos y los permisos de las herramientas del modelo no cambian. El chat conserva las restricciones de solo lectura y pide aprobación (ask). Si el permiso caduca o la solicitud falla, revisa la tarea antes de reintentar. Tether envía el borrador por el chat habitual.
+
 Las listas guardadas y los títulos sin prefijo solo solicitan una revisión. Para un proyecto, envía `Queue: [workspaceId] title` con el ID del espacio de trabajo y el título exacto. Usa `Queue: title` si no hay proyecto. Si dos proyectos tienen el mismo título, indica el espacio de trabajo. Se omiten las coincidencias ambiguas. Se permite un intento de inicio por tarea apta. Siguen vigentes las aprobaciones de dsh. Un intento no implica que la tarea haya terminado. Detener la revisión vacía la cola pendiente sin deshacer lo iniciado.
 
 **¿Cómo añado un panel de cambios / diff de git a DeepSeek Harness?** Instala `dsh-composer-plus` y luego ve a barra lateral derecha → `+` → **Cambios**.

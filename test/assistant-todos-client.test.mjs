@@ -90,7 +90,7 @@ globalThis.fetch = async (url, init) => {
 // The assistant chat's composer (dsh's input shell): insertText at a span of the current revision, as dsh does.
 const composer = { draft: '', occurrences: [], rev: 0, inserts: [], focused: 0, submits: 0, refuse: false, stale: false };
 const shell = {
-  get snapshot() { return { draft: composer.draft, occurrences: composer.occurrences, draftRev: composer.stale ? composer.rev - 1 : composer.rev, phase: 'plain' }; },
+  get snapshot() { return { draft: composer.draft, attachmentIds: composer.attachmentIds ?? [], occurrences: composer.occurrences, draftRev: composer.stale ? composer.rev - 1 : composer.rev, phase: 'plain' }; },
   actions: {
     captureInsertion: () => ({ start: 0, end: 0, draftRev: composer.rev }),
     insertText: (text, span) => {
@@ -117,7 +117,7 @@ const runtime = () => {
     useState: (v) => { const i = hi++; const own = hooks; if (!(i in own)) own[i] = typeof v === 'function' ? v() : v; return [own[i], (x) => { own[i] = typeof x === 'function' ? x(own[i]) : x; }]; },
     useRef: (v) => { const i = hi++; return hooks[i] ??= { current: v }; },
     useEffect: (f) => { effects.push(f); }, useLayoutEffect: (f) => { const off = f(); if (typeof off === 'function') layoutCleanups.push(off); }, useSyncExternalStore: (_s, get) => get(), useMemo: (f) => f(), useCallback: (f) => f };
-  return { React, reset: () => { hi = 0; effects = []; }, effects: () => effects, clear: () => { hooks = []; } };
+  return { React, statefulHooks: () => hi, reset: () => { hi = 0; effects = []; }, effects: () => effects, clear: () => { hooks = []; } };
 };
 // The cleanups of the effects that the test ran (the running-task poll is a timer): React runs them on unmount.
 const cleanups = [];
@@ -168,6 +168,8 @@ const panel = () => {
   return inner.t(inner.p);
 };
 let tree = panel();
+assert.equal(tree, null, 'panel waits for its first status read');
+const loadingHooks = rt.statefulHooks();
 runEffects(rt.effects()); await tick();
 const find = (n, pred) => { if (n === null || typeof n !== 'object') return []; if (Array.isArray(n)) return n.flatMap((c) => find(c, pred)); const own = pred(n) ? [n] : []; return [...own, ...(n.c ?? []).flat(Infinity).flatMap((c) => find(c, pred)), ...(n.portal ? find(n.portal, pred) : [])]; };
 const text = (n) => (typeof n === 'string' ? n : Array.isArray(n) ? n.map(text).join(' ') : n?.portal ? text(n.portal) : n?.c ? text(n.c) : '');
@@ -175,6 +177,7 @@ const text = (n) => (typeof n === 'string' ? n : Array.isArray(n) ? n.map(text).
 const waitMarks = (tr) => find(tr, (n) => n.p?.className === 'cp-st-spin' || (n.p?.className !== 'cp-st-sr' && (n.c ?? []).flat(Infinity).includes('status.summaryWaiting'))).map((n) => n.p.className);
 const summaryWin = (tr) => find(tr, (n) => n.portal?.t?.name === 'SummaryDialog')[0]?.portal;
 tree = panel();
+assert.equal(rt.statefulHooks(), loadingHooks, 'handover refs must be mounted even before the panel has items');
 const root = find(tree, (n) => n.p?.['data-composer-plus-todos'] === '')[0];
 assert.ok(root, 'the panel shows'); assert.equal(root.t, 'section');
 const style = find(root, (n) => n.t === 'style')[0];
@@ -1661,6 +1664,117 @@ for (const on of [false, true, false]) {
   if (autoQueue !== on) await settings.inject().setFeature('assistantAutoQueue', on);
   assert.equal(autoQueue, on);
   assert.equal(settings.inject().hooks.composerPlusToggles.getSnapshot().assistantAutoQueue, on);
+}
+// Exercise the real status menu and the per-session shell used by both RCs.
+// Native events are simulated only in this fake DOM. No command text alone grants a handover.
+{
+  const sid = 's-assistant';
+  const item = { id: 'aaaabbbb', owner: 'user', created: 42, text: 'For you: Critical: Count demo files',
+    projectId: 'w-web', scopeToken: 'a'.repeat(64) };
+  const displayed = 'todos.handoverMessage [w-web] ' + item.text;
+  const { projectScope, seats, queue, status } = panelProps.handover;
+  const initial = posts.length;
+  const previousFetch = globalThis.fetch;
+  let failure;
+  globalThis.fetch = async (url, init) => {
+    if (init?.body && JSON.parse(init.body).action === 'handover') {
+      assert.equal(url, '/api/composer-plus.assistant-todos');
+      assert.equal(init.headers['content-type'], 'application/json');
+      posts.push(JSON.parse(init.body));
+      if (failure) return Response.json({ error: failure }, { status: 409 });
+      return Response.json({ sessionId: 'child' });
+    }
+    return previousFetch(url, init);
+  };
+  const events = new Map(), listeners = new Set();
+  const send = { className: 'demo_primary', contains: node => node === send };
+  const seat = {
+    querySelectorAll: () => [send],
+    addEventListener: (name, fn) => events.set(name, fn),
+    removeEventListener: (name, fn) => { if (events.get(name) === fn) events.delete(name); },
+  };
+  const input = { isConnected: true, contains: node => node === input, getClientRects: () => [{}],
+    closest: selector => selector === '[data-composer-seat]' ? seat : body };
+  body.getAttribute = () => sid;
+  const ordinary = () => { composer.submits++; };
+  shell.submit = ordinary;
+  shell.state = { subscribe(fn) { listeners.add(fn); return () => listeners.delete(fn); } };
+  shell.editor = { getRootElement: () => input };
+  shell.actions.setDraft = value => { composer.draft = value; composer.rev++; };
+  const originalClick = document.addEventListener;
+  let capture;
+  document.addEventListener = (name, fn) => { if (name === 'click') capture = fn; };
+  const give = (trusted = true) => {
+    const menu = () => find(panel(), n => n.t === 'Menu' && n.p.anchor?.p?.['data-more'] === item.id)[0];
+    menu().p.anchor.p.onClick();
+    const m = menu();
+    const button = { textContent: 'todos.handoverShort', matches: () => true };
+    capture({ isTrusted: trusted, eventPhase: 3, type: 'click', target: { closest: () => button } });
+    m.p.onSelect('handover');
+    input.innerText = composer.draft;
+  };
+  const submit = (source, trusted = true, phase = 2) => {
+    const type = source === 'enter' ? 'keydown' : 'click';
+    events.get(type)?.({ isTrusted: trusted, eventPhase: phase, type, key: 'Enter', target: source === 'enter' ? input : send });
+    shell.submit('queue', source);
+  };
+  const reset = () => { composer.draft = ''; composer.attachmentIds = []; composer.occurrences = []; };
+  const clean = () => { assert.equal(shell.submit, ordinary); assert.equal(listeners.size, 0); assert.equal(events.size, 0); };
+  const load = async (row = item) => { items = [row]; await store.load(sid); };
+  projectScope.set(item.projectId);
+  seats.set(sid, body);
+  await load();
+  rt.clear();
+  tabBtn(panel(), 'senden').p.onClick();
+  reset(); give(); clean(); assert.equal(composer.draft, displayed, 'queue off keeps draft');
+  await queue.setOn(true);
+  reset(); give(false); clean();
+  reset(); composer.draft = 'existing'; give(); clean(); assert.equal(composer.draft, 'existing\n' + displayed);
+  reset(); composer.attachmentIds = ['file']; give(); clean();
+  await load({ ...item, scopeToken: undefined });
+  reset(); give(); clean(); assert.equal(composer.draft, displayed);
+  await load();
+  for (const invalidate of [
+    () => submit('enter', false), () => submit('click', false), () => submit('enter', true, 0),
+    () => shell.submit('queue'),
+    () => { input.innerText = 'other'; submit('enter'); },
+    () => { composer.rev++; submit('enter'); }, // edit and undo
+    () => { composer.draft += '!'; for (const fn of listeners) fn(); },
+    () => { composer.attachmentIds = ['new']; for (const fn of listeners) fn(); },
+    () => { projectScope.set('w-cli'); projectScope.set(item.projectId); },
+    () => { seats.clear(sid, body); seats.set(sid, body); },
+    () => { status.set('elsewhere'); status.set(sid); },
+    async () => { await queue.setOn(false); await queue.setOn(true); },
+    async () => { await load({ ...item, scopeToken: 'b'.repeat(64) }); await load(); },
+    async () => { await load({ ...item, created: 43 }); await load(); },
+    () => { const now = Date.now; try { Date.now = () => now() + 121000; submit('click'); } finally { Date.now = now; } },
+    () => { for (const off of layoutCleanups.splice(0)) off(); },
+  ]) {
+    reset(); give();
+    assert.notEqual(shell.submit, ordinary, String(invalidate));
+    await invalidate(); clean();
+  }
+  assert.equal(posts.length, initial);
+  const normalCount = composer.submits;
+  for (const source of ['enter', 'click']) {
+    reset(); give();
+    assert.equal(composer.draft, displayed);
+    const repeat = shell.submit;
+    failure = source === 'click' ? 'Unavailable or already attempted' : null;
+    submit(source);
+    repeat.call(shell, 'queue', source);
+    await tick(); clean();
+    assert.equal(composer.draft, '');
+    assert.equal(composer.submits, normalCount, 'never sends the command to Damon, including after errors');
+    const { owner, ...compare } = item;
+    assert.deepEqual(posts.at(-1), { ...compare, sessionId: sid, action: 'handover' });
+    if (failure) assert.deepEqual(notices.at(-1), [sid, 'error', failure]);
+  }
+  assert.equal(posts.length, initial + 2);
+  document.addEventListener = originalClick;
+  globalThis.fetch = previousFetch;
+  await queue.setOn(false);
+  projectScope.set('');
 }
 await store.askSummary('s-assistant'); assert.equal(store.of('s-assistant').ask.state, 'waiting');
 await settings.inject().setFeature('assistantTodos', false); await tick();

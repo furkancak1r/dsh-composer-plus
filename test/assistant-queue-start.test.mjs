@@ -5,7 +5,7 @@ import { mock } from 'node:test';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
-import { SUBAGENT_LINES, ASSISTANT_AUTO_QUEUE_PATH, installAssistantTodos, installAssistantBot, todoList } from '../index.js';
+import { ASSISTANT_TODOS_PATH, SUBAGENT_LINES, ASSISTANT_AUTO_QUEUE_PATH, installAssistantTodos, installAssistantBot, todoList } from '../index.js';
 
 const home = await mkdtemp(join(tmpdir(), 'damon-start-'));
 try {
@@ -14,12 +14,12 @@ try {
   const session = { id: 'damon', snapshotEvents: () => log };
   const agent = { id: session.id, status: 'idle', session,
     inbox: { prepend: (_, m) => markers.push(m) }, steer: m => markers.push(m) };
-  let route;
+  let route, todos;
   let available = true;
   const ctx = {
     on: (...args) => hooks.push(args),
     get: name => name === 'agents' ? { get: id => available && id === agent.id ? agent : undefined } : undefined,
-    connection: { fetch: { register(r) { if (r.path === ASSISTANT_AUTO_QUEUE_PATH) route = r; } } },
+    connection: { fetch: { register(r) { if (r.path === ASSISTANT_TODOS_PATH) todos = r; if (r.path === ASSISTANT_AUTO_QUEUE_PATH) route = r; } } },
     sessionController: { list: async () => ({ items: [] }) },
   };
   const assistant = { isOn: () => true, id: () => agent.id, isAssistant: a => a === agent, addTools: () => ({ remount() {} }) };
@@ -467,6 +467,92 @@ try {
     assert.equal(await readFile(ledger, 'utf8'), bad, 'preserve unreadable evidence');
     assert.equal(markers.length, 0);
   }
+  hooks.length = markers.length = log.length = 0;
+  let clock = Date.now();
+  const browserPeer = {};
+  ctx.connection.browserPeer = browserPeer;
+  ctx.connection.admit = req => req.headers.has('x-api') ? { peer: {} } : { peer: browserPeer };
+  bot = installAssistantTodos(ctx, join(home, 'desktop'), assistant, { now: () => clock });
+  await bot.ready;
+  const note = await add('Inspect report', { owner: 'user', projectId: 'a' });
+  await add('Inspect report', { owner: 'user', projectId: 'b' });
+  await add('Approval: proceed', { owner: 'user', projectId: 'a' });
+  await toggle(true);
+  const auth = { host: 'localhost:3214', origin: 'http://localhost:3214', 'sec-fetch-site': 'same-origin', 'content-type': 'application/json' };
+  const api = (body, headers = auth) => todos.fetch(new Request('http://dsh.internal' + ASSISTANT_TODOS_PATH +
+    (body ? '' : '?sessionId=damon'), { headers, ...(body ? { method: 'POST', body: JSON.stringify(body) } : {}) }));
+  const rows = async headers => (await (await api(undefined, headers)).json()).items;
+  const grant = async () => {
+    const { projectId, text, created, scopeToken } = (await rows()).find(i => i.id === note);
+    assert.ok(scopeToken);
+    return { action: 'handover', sessionId: 'damon', id: note, projectId, text, created, scopeToken };
+  };
+  const original = await grant();
+  assert.ok(!(await rows()).find(i => i.text.startsWith('Approval:')).scopeToken);
+  assert.ok(!bot.store.of('damon').some(i => i.scopeToken));
+  for (const headers of [
+    { host: auth.host, cookie: 'fixture' }, // gateway
+    { ...auth, 'x-composer-plus-via': 'remote' }, { ...auth, 'x-api': '1' },
+    { ...auth, 'sec-fetch-site': 'cross-site' }, { ...auth, origin: 'https://other.invalid' },
+  ]) {
+    assert.ok(!(await rows(headers)).some(i => i.scopeToken));
+    assert.equal((await api(original, headers)).status, 403);
+  }
+  for (const change of [{ id: 'ffffffff' }, { sessionId: 'other' }, { text: 'edited' },
+    { projectId: 'b' }, { created: 0 }, { scopeToken: '0'.repeat(64) }]) {
+    assert.equal((await api({ ...original, ...change })).status, 409);
+  }
+  await toggle(false);
+  await toggle(true);
+  assert.equal((await api(original)).status, 409);
+  const expiring = await grant();
+  clock += 120001;
+  assert.equal((await api(expiring)).status, 409);
+  const stale = await grant();
+  await rename(pathA, join(home, 'replaced'));
+  await mkdir(pathA);
+  assert.equal((await api(stale)).status, 409);
+  const oldGrant = await grant();
+  await add('Inspect report', { owner: 'agent', projectId: 'a' });
+  assert.equal((await api(oldGrant)).status, 409);
+  await add('Inspect report', { owner: 'user', projectId: 'a' });
+  assert.equal((await api(oldGrant)).status, 409, 'restoring eligibility cannot restore an old grant');
+  const fresh = await grant();
+  const child = { id: 'fixture-child', session: { id: 'fixture-child', header: { cwd: pathA } } };
+  const modes = new Map([[session, 'read-only'], [child.session, 'danger-full-access']]);
+  const services = {
+    agents: { get: id => id === child.id ? child : id === session.id ? agent : undefined },
+    workspaceRegistry: { list: () => registry },
+    sandboxPolicy: { resolve: ({ session }) => ({ mode: modes.get(session), workspaceRoot: pathA }) },
+    approval: { effectivePolicy: s => modes.get(s) === 'danger-full-access' ? 'never' : 'ask' },
+    permissionPresets: { resolve: sandbox => ({ sandbox, approval: 'ask' }), set: (s, mode) => modes.set(s, mode) },
+  };
+  ctx.get = name => services[name];
+  assistant.newChatModel = async () => undefined;
+  assistant.tasks.add = assistant.tasks.drop = async () => {};
+  ctx.sessionController.create = async () => ({ sessionId: child.id });
+  ctx.sessionController.resolveAgent = async () => ({ agent: child });
+  const listeners = new Map();
+  child.ctx = { on(name, fn) { listeners.set(name, fn); return () => listeners.delete(name); } };
+  let prompts = 0, kept;
+  const owner = { source: { kind: 'user', rpcId: randomUUID() } };
+  ctx.sessionController.prompt = async ({ requestId }) => {
+    prompts++;
+    const messages = [{ source: { kind: 'user', rpcId: requestId } }, owner];
+    await toggle(false);
+    const result = await listeners.get('agent/pre-step')({ agent: child, messages }, async () => ({ kind: 'enter', messages }));
+    kept = result.messages;
+    throw new Error('cancelled');
+  };
+  modes.set(session, 'unknown');
+  assert.equal((await api(fresh)).status, 409);
+  modes.set(session, 'read-only');
+  assert.equal((await api(fresh)).status, 409);
+  assert.equal(prompts, 1);
+  assert.deepEqual(kept, [owner], 'the other claimed message survives cancellation');
+  assert.equal(modes.get(child.session), 'read-only');
+  assert.equal(listeners.size, 0);
+  assert.equal(modes.get(session), 'read-only');
   console.log('assistant-queue-start: ok');
 } finally {
   await rm(home, { recursive: true, force: true });

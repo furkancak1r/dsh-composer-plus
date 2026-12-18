@@ -303,6 +303,8 @@ Se houver dúvida sobre o envio, confira o chat vinculado. A solicitação pode 
 
 ### Por que a tarefa continua na fila?
 
+No computador, ative Revisão automática da fila, filtre pelo projeto e deixe a caixa de mensagem vazia. Em um cartão elegível atribuído a você, escolha “Dar ao assistente” e envie o rascunho sem alterações durante os dois minutos de validade da autorização. O chat do projeto começa diretamente, sem outro turno do Damon nem nova aprovação para abri-lo. Os comandos digitados e as permissões das ferramentas do modelo não mudam. O chat mantém as restrições de somente leitura e pede aprovação (ask). Se a autorização expirar ou o pedido falhar, confira a tarefa antes de tentar de novo. O Tether envia o rascunho pelo chat normal.
+
 Listas salvas e títulos sem prefixo pedem apenas uma revisão. Para um projeto, envie `Queue: [workspaceId] title` com o ID do espaço de trabalho e o título exato. Sem projeto, use `Queue: title`. Se dois projetos tiverem tarefas com o mesmo título, indique o espaço de trabalho. Correspondências ambíguas são ignoradas. Há no máximo uma tentativa de início por tarefa elegível. As aprovações do dsh continuam valendo. Uma tentativa não significa conclusão. Parar a revisão limpa a fila pendente sem desfazer o que já começou.
 
 **Como adiciono um painel de alterações / git diff ao DeepSeek Harness?** Instale `dsh-composer-plus` e depois use barra lateral direita → `+` → **Alterações**.

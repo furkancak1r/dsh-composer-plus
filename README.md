@@ -301,6 +301,8 @@ If delivery is uncertain, check the linked chat first. The prompt may have arriv
 
 ### Why did a task stay queued?
 
+On desktop, enable Automatic queue review, filter by the project and leave the composer empty. On an eligible card assigned to you, choose “Give to the assistant” and send the unchanged draft while the two-minute grant is valid. This opens a project chat directly, without another Damon turn or approval for starting the chat. Typed commands and model tool permissions stay unchanged. The chat keeps read-only restrictions and asks for approval (ask). If the grant expires or a request fails, check the task before retrying. Tether sends the draft through normal chat.
+
 Saved lists and bare titles request review only. For a project, send `Queue: [workspaceId] title` with the workspace ID and exact title. Use `Queue: title` for an unassigned item. If two projects have the same title, specify the workspace. Ambiguous matches are skipped. Each eligible item gets at most one start attempt. Native approvals still apply. An attempt does not mean completion. Stopping review clears pending work but cannot undo work already started.
 
 **How do I add a Changes / git diff panel to DeepSeek Harness?** Install `dsh-composer-plus`, then right sidebar → `+` → **Changes**.

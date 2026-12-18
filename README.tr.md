@@ -303,6 +303,8 @@ Gönderim belirsizse önce bağlı sohbeti kontrol edin. İstek ulaşmış olabi
 
 ### İş neden kuyrukta kaldı?
 
+Masaüstünde Otomatik kuyruk incelemesi ayarını açın, projeyi filtrede seçin ve mesaj kutusunu boş bırakın. Size atanmış uygun bir kartta “Asistana devret” seçeneğini kullanın ve iki dakikalık yetki geçerliyken taslağı değiştirmeden gönderin. Proje sohbeti doğrudan başlar. Damon yeni bir tur çalıştırmaz ve sohbeti başlatmak için tekrar onay gerekmez. Elle yazılan komutlar ve modelin araç izinleri değişmez. Sohbet salt okunur kısıtlamalarını korur ve onay ister (ask). Süre dolarsa veya istek başarısız olursa tekrar denemeden önce görevi kontrol edin. Tether taslağı normal sohbet üzerinden gönderir.
+
 Kayıtlı liste ve tek başına gönderilen başlık yalnızca inceleme içindir. Proje için `Queue: [workspaceId] title` biçiminde çalışma alanı kimliğini ve başlığın aynısını gönderin. Projesiz işlerde `Queue: title` kullanın. İki projede aynı başlık varsa çalışma alanını belirtin. Belirsiz eşleşmeler atlanır. Her uygun iş için en fazla bir başlatma denemesi yapılır. dsh onayları geçerlidir. Deneme işin bittiğini göstermez. İncelemeyi durdurmak bekleyenleri temizler, başlamış işleri geri almaz.
 
 **DeepSeek Harness’e Değişiklikler / git farkı paneli nasıl eklerim?** `dsh-composer-plus` eklentisini yükleyin, sonra sağ kenar çubuğu → `+` → **Değişiklikler**.

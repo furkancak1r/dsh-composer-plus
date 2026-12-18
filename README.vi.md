@@ -303,6 +303,8 @@ Nếu chưa rõ yêu cầu đã đến chưa, hãy kiểm tra cuộc trò chuy�
 
 ### Vì sao tác vụ vẫn trong hàng đợi?
 
+Trên máy tính, bật Tự động kiểm tra hàng đợi, lọc theo dự án và để trống ô nhập. Trên thẻ đủ điều kiện được giao cho bạn, chọn “Giao cho trợ lý” rồi gửi nguyên bản nháp khi quyền hai phút còn hiệu lực. Cuộc trò chuyện dự án bắt đầu trực tiếp, không cần thêm lượt Damon hay phê duyệt lại để bắt đầu. Lệnh gõ tay và quyền dùng công cụ của mô hình không đổi. Cuộc trò chuyện giữ giới hạn chỉ đọc và yêu cầu phê duyệt (ask). Nếu quyền hết hạn hoặc yêu cầu thất bại, hãy kiểm tra tác vụ trước khi thử lại. Tether gửi bản nháp qua trò chuyện thông thường.
+
 Danh sách đã lưu và tiêu đề không có tiền tố chỉ yêu cầu xem xét. Với dự án, gửi `Queue: [workspaceId] title` kèm ID không gian làm việc và tiêu đề chính xác. Nếu chưa gán dự án, dùng `Queue: title`. Nếu hai dự án có tác vụ trùng tiêu đề, hãy chỉ định không gian làm việc. Hệ thống bỏ qua kết quả không rõ ràng. Mỗi tác vụ đủ điều kiện được thử khởi chạy tối đa một lần. Quy trình phê duyệt của dsh vẫn áp dụng. Thử chạy không có nghĩa là hoàn tất. Dừng xem xét sẽ xóa hàng đợi nhưng không hoàn tác việc đã bắt đầu.
 
 **Làm sao để thêm bảng Thay đổi / git diff vào DeepSeek Harness?** Cài `dsh-composer-plus`, rồi vào thanh bên phải → `+` → **Thay đổi**.
