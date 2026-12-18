@@ -264,7 +264,7 @@ const showTab = (g) => { const b = tabBtn(panel(), g); assert.ok(b, `the ${g} ta
   const tabs = tabsOf(root);
   assert.deepEqual(tabs.map((b) => b.p['data-tab']), ['senden', 'suruyor', 'bitti', 'notes'], 'no Sorun tab without a Sorun card');
   assert.deepEqual(tabs.map((b) => text(find(b, (n) => n.t === 'span')[0])), ['cards.senden', 'cards.suruyor', 'cards.doneTab', 'cards.notesTab'], 'the tab labels');
-  assert.deepEqual(tabs.map(tabCount), ['0', '2', '1', '1'], 'the counts: Sürüyor = what runs + Damon\'s queue, Bitti, Notlar');
+  assert.deepEqual(tabs.map(tabCount), ['0', '2', '1', '0'], 'the counts: Sürüyor = what runs + Damon\'s queue, Bitti, Notlar');
   assert.deepEqual(tabs.map((b) => b.p['aria-selected']), [false, true, false, false], 'the first tab with cards is open');
   assert.deepEqual(tabs.map((b) => b.p.tabIndex), [-1, 0, -1, -1], 'roving tabindex');
   assert.ok(tabs.every((b) => b.p.className === 'cp-st-tab' && b.p['aria-controls'] === 'cp-td-s-assistant-panel'), 'each tab controls the tab body');
@@ -293,12 +293,11 @@ assert.doesNotMatch(text(root), /Prosolocal'i internete açmak/, 'the note is in
 assert.equal(find(root, (n) => n.t === 'button' && /todos\.handover:/.test(n.p['aria-label'] ?? '')).length, 0, 'no → of a note in the panel');
 const decideBtn = (tr) => find(tr, (n) => n.t === 'button' && /-decide$/.test(n.p.id ?? ''))[0];
 {
-  // The Kararlar button is in the Notlar tab (the panel opened on Sürüyor: no Kararlar button there).
-  assert.equal(decideBtn(root), undefined, 'not in the Sürüyor tab');
-  const b = decideBtn(tabPanel(showTab('notes')));
-  assert.ok(b, 'one Kararlar button'); assert.equal(b.p.type, 'button'); assert.equal(b.p['aria-haspopup'], 'dialog'); assert.equal(b.p['aria-expanded'], false);
-  assert.equal(b.p['aria-label'], 'decide.button:{"decisions":0,"notes":1}', 'its name counts the decisions and the notes');
-  assert.match(text(b), /decide\.title\s+decide\.noDecisions\s+decide\.notesCount:\{"count":1\}/, 'no decision: no badge, the note count');
+  // Decisions and suggestions are directly accessible on every tab.
+  const b = decideBtn(root);
+  assert.ok(b); assert.equal(b.p['aria-haspopup'], 'dialog'); assert.equal(b.p['aria-expanded'], false);
+  assert.equal(b.p['aria-label'], 'decide.title: 0');
+  assert.equal(decideBtn(tabPanel(showTab('notes'))), undefined);
   assert.equal(find(b, (n) => n.p?.['data-decide-count'] !== undefined).length, 0);
   showTab('suruyor');
 }
@@ -532,13 +531,13 @@ find(dTree, (n) => n.t === 'button' && n.p.className === 'cp-st-link')[0].p.onCl
 const cardsOf = (tr, g) => find(tr, (n) => n.t === 'li' && n.p.className === 'cp-cs-card' && n.p['data-card'] === g);
 {
   const saved = items;
-  items = [{ id: '11111111', text: 'U1', owner: 'user', created: 1 }, { id: '22222222', text: 'A1', owner: 'agent', created: 2 }, { id: '33333333', text: 'Senden: SAP alanını aç', owner: 'user', created: 3 },
+  items = [{ id: '11111111', text: 'U1', owner: 'user', created: 1 }, { id: '22222222', text: 'A1', owner: 'agent', created: 2 }, { id: '33333333', critical: true, text: 'Senden: SAP alanını aç', owner: 'user', created: 3 },
     { id: '44444444', text: 'Sorun: Gece denetimi hata verdi', owner: 'agent', created: NOW - 60000 }, { id: '55555555', text: 'U2', owner: 'user', created: 5 }];
   await panelProps.store.load('s-assistant'); rt.clear();
   // The order of the tabs: Sorun (it has a card now), Senden, Sürüyor, Bugün bitti, your notes.
   let tr = panel();
   assert.deepEqual(tabsOf(tr).map((n) => n.p['data-tab']), ['sorun', 'senden', 'suruyor', 'bitti', 'notes']);
-  assert.deepEqual(tabsOf(tr).map(tabCount), ['1', '1', '2', '1', '2'], 'the counts: Sorun, Senden, Sürüyor (1 runs, 1 queued), Bitti, Notlar (2 notes)');
+  assert.deepEqual(tabsOf(tr).map(tabCount), ['1', '1', '2', '1', '0'], 'the counts: Sorun, Senden, Sürüyor (1 runs, 1 queued), Bitti, Notlar (2 notes)');
   tr = showTab('sorun');
   assert.deepEqual(cardsOf(tr, 'sorun').map((n) => n.p['data-key']), ['44444444'], 'Sorun: the "Sorun:" item');
   assert.match(text(cardsOf(tr, 'sorun')[0]), /cards\.sorun: .*Gece denetimi hata verdi/, 'the card type for a screen reader, the title without the mark');
@@ -555,21 +554,26 @@ const cardsOf = (tr, g) => find(tr, (n) => n.t === 'li' && n.p.className === 'cp
   // leave the badge at once (Damon removes them from the list later).
   tr = showTab('notes');
   let b = decideBtn(tr);
-  assert.match(text(b), /decide\.notesCount:\{"count":2\}/);
+  assert.match(text(tabPanel(tr)), /decide\.notesCount:\{"count":2\}/);
   const dialogOf = (t2) => find(t2, (n) => n.t?.name === 'DecisionDialog')[0];
   assert.equal(dialogOf(tr), undefined, 'closed at first');
   b.p.onClick(); tr = panel();
   const portal = find(tr, (n) => n.portal?.t?.name === 'DecisionDialog')[0];
   assert.equal(portal.host, globalThis.document.body, 'over the whole page: portaled into the body');
   assert.equal(decideBtn(tr).p['aria-expanded'], true);
-  assert.deepEqual(dialogOf(tr).p.notes.map((i) => i.id), ['11111111', '55555555'], 'your notes go to the dialog');
+  assert.deepEqual(dialogOf(tr).p.notes.map((i) => i.id), [], 'ordinary notes stay outside Decisions');
   dialogOf(tr).p.onClose(); await new Promise((r) => setTimeout(r, 5)); tr = panel();
   assert.equal(dialogOf(tr), undefined, 'closed'); assert.equal(focused.at(-1), 'cp-td-s-assistant-decide', 'the focus goes back to the button');
   // Decisions: a "Karar ver" note (or a note with options) is a decision; the badge counts them.
   items = [...items, { id: '66666666', text: 'Karar ver: rapor şablonu', owner: 'user', created: 6, options: ['Kısa (Önerilen)', 'Uzun'] }, { id: '77777777', text: 'Karar ver: yedek saati', owner: 'user', created: 7 }];
   await panelProps.store.load('s-assistant'); tr = panel(); b = decideBtn(tr);
   assert.equal(text(find(b, (n) => n.p?.['data-decide-count'] !== undefined)[0]), '2', 'the badge: the open decisions');
-  assert.equal(b.p['aria-label'], 'decide.button:{"decisions":2,"notes":2}');
+  assert.equal(b.p['aria-label'], 'decide.title: 2');
+  panelProps.offers.setChoice('s-assistant', { offer: { seq: 40, topic: 'Karar ver: rapor şablonu', options: [{ label: 'Uzun' }, { label: 'Kısa' }] } });
+  assert.equal(decideBtn(panel()).p['aria-label'], 'decide.title: 2', 'a live copy counts once');
+  panelProps.offers.setChoice('s-assistant', { offer: { seq: 41, options: [{ label: 'X' }, { label: 'Y' }] } });
+  assert.equal(decideBtn(panel()).p['aria-label'], 'decide.title: 3', 'a distinct live choice joins the decisions');
+  panelProps.offers.setChoice('s-assistant', undefined);
   b.p.onClick(); tr = panel();
   dialogOf(tr).p.setDecide((d) => ({ ...d, answered: new Map([...d.answered, ['66666666', Date.now()]]) })); tr = panel();
   assert.equal(text(find(decideBtn(tr), (n) => n.p?.['data-decide-count'] !== undefined)[0]), '1', 'an answered decision leaves the badge at once');
@@ -595,7 +599,7 @@ const cardsOf = (tr, g) => find(tr, (n) => n.t === 'li' && n.p.className === 'cp
     set((d) => ({ ...d, answered: new Map([...d.answered, ['77777777', Date.now()]]), drafts: new Map() })); // the send started
     set((d) => { const answered = new Map(d.answered); answered.delete('77777777'); return { ...d, answered, drafts: new Map([['77777777', 'yarın 05:00']]), error: 'decide.failed' }; }); // it failed
     tr = panel(); b = decideBtn(tr);
-    assert.match(b.p['aria-label'], /"decisions":1/, 'a new panel: the decision is back in the count');
+    assert.match(b.p['aria-label'], /decide.title: 1/, 'a new panel: the decision is back in the count');
     assert.equal(text(find(tr, (n) => n.p?.['data-decide-error'] !== undefined)[0]), 'decide.failed', 'with the reason');
     b.p.onClick(); tr = panel(); assert.equal(dialogOf(tr).p.decide.drafts.get('77777777'), 'yarın 05:00', 'and its text');
     dialogOf(tr).p.setDecide((d) => ({ ...d, error: null })); dialogOf(tr).p.onClose(); await new Promise((r) => setTimeout(r, 5)); tr = panel();
@@ -603,10 +607,10 @@ const cardsOf = (tr, g) => find(tr, (n) => n.t === 'li' && n.p.className === 'cp
     const set2 = (b.p.onClick(), tr = panel(), dialogOf(tr).p.setDecide); dialogOf(tr).p.onClose(); await new Promise((r) => setTimeout(r, 5));
     set2((d) => ({ ...d, answered: new Map([...d.answered, ['77777777', Date.now()]]), drafts: new Map() })); // the send started
     rt.clear(); tr = panel(); // the panel went and a new one shows
-    assert.match(decideBtn(tr).p['aria-label'], /"decisions":0/, 'the new panel: the answer is out of the count');
+    assert.match(decideBtn(tr).p['aria-label'], /decide.title: 0/, 'the new panel: the answer is out of the count');
     set2((d) => { const answered = new Map(d.answered); answered.delete('77777777'); return { ...d, answered, drafts: new Map([['77777777', 'yarın 05:00']]), error: 'decide.failed' }; }); // late failure
     tr = panel();
-    assert.match(decideBtn(tr).p['aria-label'], /"decisions":1/, 'the late failure reaches the new panel: the decision is back');
+    assert.match(decideBtn(tr).p['aria-label'], /decide.title: 1/, 'the late failure reaches the new panel: the decision is back');
     assert.equal(text(find(tr, (n) => n.p?.['data-decide-error'] !== undefined)[0]), 'decide.failed', 'with the reason');
     b = decideBtn(tr); b.p.onClick(); tr = panel(); assert.equal(dialogOf(tr).p.decide.drafts.get('77777777'), 'yarın 05:00', 'and its text');
     dialogOf(tr).p.setDecide((d) => ({ ...d, error: null })); dialogOf(tr).p.onClose(); await new Promise((r) => setTimeout(r, 5)); tr = panel();
@@ -646,8 +650,8 @@ const cardsOf = (tr, g) => find(tr, (n) => n.t === 'li' && n.p.className === 'cp
   items = items.filter((i) => i.owner !== 'user' || /^(Senden|Sorun):/.test(i.text)); await panelProps.store.load('s-assistant'); tr = panel();
   {
     const b = decideBtn(tr); assert.ok(b, 'the Kararlar button stays when nothing waits');
-    assert.equal(b.p['data-decide-none'], '', 'marked: nothing waits'); assert.equal(b.p['aria-label'], 'decide.title: decide.none');
-    assert.match(text(b), /decide\.title\s+decide\.none/); assert.equal(find(b, (n) => n.p?.['data-decide-count'] !== undefined).length, 0, 'no badge');
+  assert.equal(b.p['data-decide-none'], ''); assert.equal(b.p['aria-label'], 'decide.title: 0');
+  assert.match(text(b), /decide\.title\s+decide\.noDecisions/); assert.equal(find(b, (n) => n.p?.['data-decide-count'] !== undefined).length, 0);
   }
   const byId = globalThis.document.getElementById;
   globalThis.document.getElementById = (id) => (id === 'cp-td-s-assistant-decide' ? null : byId(id));
@@ -664,7 +668,7 @@ const cardsOf = (tr, g) => find(tr, (n) => n.t === 'li' && n.p.className === 'cp
   {
     const sgBtn = (t2) => find(t2, (n) => n.t === 'button' && /-suggest$/.test(n.p.id ?? ''))[0];
     const sgDlg = (t2) => find(t2, (n) => n.t?.name === 'SuggestionsDialog')[0];
-    const notesOf = (t2) => find(t2, (n) => n.t === 'section' && n.p['data-group'] === 'notes')[0];
+    const notesOf = (t2) => find(t2, (n) => n.t === 'section' && n.p['data-group'] === 'decisions')[0];
     const buttonsIn = (n) => find(n, (x) => x.t === 'button').map((x) => x.p.id);
     let b = sgBtn(tr);
     assert.ok(b, 'the Get suggestions button is in the panel'); assert.equal(b.p.type, 'button'); assert.equal(b.p.id, 'cp-td-s-assistant-suggest');
@@ -677,7 +681,8 @@ const cardsOf = (tr, g) => find(tr, (n) => n.t === 'li' && n.p.className === 'cp
     const p0 = posts.length;
     b.p.onClick(); await tick(); tr = panel(); b = sgBtn(tr);
     assert.deepEqual(posts.slice(p0), [{ sessionId: 's-assistant', action: 'suggest' }], 'no cards and nothing runs: "Öneri getir" asks (one POST, action suggest)');
-    assert.equal(b.p['aria-busy'], true, 'it runs'); assert.equal(b.p['aria-disabled'], undefined, 'the button still opens the window');
+    assert.equal(b.p['aria-busy'], true, 'it runs');
+    assert.equal(find(tr, (n) => n.p?.['data-dc'] === 'suggest-stop')[0].p.disabled, false, 'Stop is available on the first request'); assert.equal(b.p['aria-disabled'], undefined, 'the button still opens the window');
     assert.match(text(b), /suggest\.title/, 'while it runs the button says "Öneriler"'); assert.doesNotMatch(text(b), /suggest\.(row|again)/);
     assert.equal(text(find(tr, (n) => n.p?.['data-suggest-state'] === 'loading')[0]), 'suggest.loading:{"name":"Damon"}', 'the waiting line under it');
     b.p.onClick(); await tick(); tr = panel();
@@ -819,7 +824,7 @@ const cardsOf = (tr, g) => find(tr, (n) => n.t === 'li' && n.p.className === 'cp
 // canvas; an action that writes into the composer shows the chat first; the view is kept in this browser.
 {
   const saved = items; const savedTasks = tasks;
-  items = [{ id: 'n1', text: 'Kırtasiye', owner: 'user', created: 1 }, { id: 's1', text: 'Senden: SAP alanını aç', owner: 'user', created: 2 },
+  items = [{ id: 'n1', text: 'Kırtasiye', owner: 'user', created: 1 }, { id: 's1', critical: true, text: 'Senden: SAP alanını aç', owner: 'user', created: 2 },
     { id: 'p1', text: 'Sorun: Gece denetimi hata verdi', owner: 'agent', created: NOW - 60000 }, { id: 'o1', text: 'Onay: rapor dalı birleştirilsin', owner: 'user', created: NOW - 5000 }];
   tasks = [{ id: 'c-run', title: 'Research Rome', state: 'running', started: NOW - 125000 }, { id: 'c-done', title: 'Flights', state: 'done', started: NOW - 600000, ended: NOW - 60000 }];
   mem.delete('dsh-composer-plus.status-canvas');
@@ -901,8 +906,8 @@ const cardsOf = (tr, g) => find(tr, (n) => n.t === 'li' && n.p.className === 'cp
   // Your notes on the canvas: the panel's Kararlar button; it opens the same decision dialog (portaled into the body).
   {
     const decideOnCanvas = find(r.cvTree, (n) => n.t === 'button' && /-decide$/.test(n.p.id ?? ''))[0];
-    assert.ok(decideOnCanvas, 'the Kararlar button on the canvas'); assert.equal(decideOnCanvas.p['aria-label'], 'decide.button:{"decisions":0,"notes":1}');
-    decideOnCanvas.p.onClick(); r = draw();
+    assert.equal(decideOnCanvas.p['aria-label'], 'decide.title: 0');
+    find(r.cvTree, (n) => n.t === 'button' && /-notes$/.test(n.p.id ?? ''))[0].p.onClick(); r = draw();
     const dialog = find(r.tr, (n) => n.portal?.t?.name === 'DecisionDialog')[0];
     assert.equal(dialog?.host, globalThis.document.body, 'the decision dialog opens over the canvas'); assert.ok(r.cv, 'the canvas stays open');
     assert.deepEqual(dialog.portal.p.notes.map((i) => i.id), ['n1'], 'the same notes');
@@ -915,7 +920,7 @@ const cardsOf = (tr, g) => find(tr, (n) => n.t === 'li' && n.p.className === 'cp
     sideMenu.p.onSelect('remove'); await tick();
     assert.deepEqual(posts.slice(p0), [{ sessionId: 's-assistant', id: 's1', action: 'remove' }], 'the item is removed through the store');
     dialog.portal.p.onClose(); r = draw(); assert.equal(find(r.tr, (n) => n.portal?.t?.name === 'DecisionDialog').length, 0, 'closed');
-    await new Promise((res) => setTimeout(res, 5)); assert.equal(focused.at(-1), 'cp-td-s-assistant-decide', 'the focus goes back to the Kararlar button');
+    await new Promise((res) => setTimeout(res, 5)); assert.equal(focused.at(-1), 'cp-td-s-assistant-notes', 'the focus goes back to the Notes button');
     // No button any more (all answered): the focus goes to the canvas, not to the page (review 4).
     const byId = globalThis.document.getElementById;
     globalThis.document.getElementById = (id) => (id === 'cp-td-s-assistant-decide' ? null : byId(id));
@@ -960,13 +965,11 @@ const cardsOf = (tr, g) => find(tr, (n) => n.t === 'li' && n.p.className === 'cp
     // dialog closes, not to the Kararlar button (review 4).
     statuses.set('s-assistant', { running: false }); find(draw().tr, (n) => n.p?.['data-composer-plus-canvas-open'] !== undefined)[0].p.onClick(); draw(); effectsNow();
     find(draw().cvTree, (n) => n.t === 'button' && /-decide$/.test(n.p.id ?? ''))[0].p.onClick(); draw(); effectsNow();
-    seen.length = 0; statuses.set('s-assistant', { running: false, pendingInteraction: { kind: 'question', key: 'q2' } }); draw(); effectsNow();
-    let r3 = draw(); effectsNow(); assert.equal(r3.cv, undefined, 'the question closes the canvas'); assert.deepEqual(seen, [], 'no focus while the dialog is open');
-    await new Promise((res) => setTimeout(res, 5)); // the canvas open's own focus timer
-    const f0 = focused.length; find(r3.tr, (n) => n.portal?.t?.name === 'DecisionDialog')[0].portal.p.onClose(); r3 = draw(); effectsNow();
-    await new Promise((res) => setTimeout(res, 5));
-    assert.deepEqual(seen, ['card'], 'after the dialog: the focus goes to dsh\'s question'); assert.deepEqual(focused.slice(f0), [], 'not to the Kararlar button');
-    delete body.querySelectorAll;
+    seen.length = 0; statuses.set('s-assistant', { running: false, pendingInteraction: { kind: 'approval', key: 'q2' } });
+    draw(); effectsNow(); const r3 = draw(); effectsNow();
+    assert.equal(r3.cv, undefined, 'the question closes the canvas');
+    assert.equal(find(r3.tr, (n) => n.portal?.t?.name === 'DecisionDialog').length, 0);
+    assert.deepEqual(seen, ['card'], 'native prompt takes precedence over the decision modal');
   }
   statuses.set('s-assistant', { running: false });
   find(draw().tr, (n) => n.p?.['data-composer-plus-canvas-open'] !== undefined)[0].p.onClick(); draw(); effectsNow();
@@ -1263,7 +1266,7 @@ assert.deepEqual(composer.inserts.at(-1).span, { start: 0, end: 0, draftRev: 0 }
 assert.equal(composer.focused, 1, 'the focus goes to the composer (caret after the text)');
 assert.equal(composer.submits, 0, 'not sent');
 tree = panel(); assert.equal(arrow() !== undefined, true, 'the item stays');
-assert.deepEqual(tabsOf(tree).map((n) => `${n.p['data-tab']} ${tabCount(n)}`), ['senden 0', 'suruyor 2', 'bitti 1', 'notes 1'], 'no group change: the same tabs and counts');
+assert.deepEqual(tabsOf(tree).map((n) => `${n.p['data-tab']} ${tabCount(n)}`), ['senden 0', 'suruyor 2', 'bitti 1', 'notes 0'], 'no group change: the same tabs and counts');
 assert.equal(find(tree, (n) => n.t === 'li' && n.p['data-key'] === 'bbbbbbbb')[0]?.p['data-card'], 'suruyor', 'the item stays in Sürüyor (Damon\'s queue)');
 // A draft that is there stays: the text goes on a new line after it.
 composer.draft = 'Ask about the invoice';
@@ -1547,11 +1550,12 @@ assert.equal(gets.length - reads, 1, 'a burst is merged into one read');
   suggestCards = { at: store.of('s-assistant').suggest.at + 1, items: [{ title: 'Silinecek', text: 'B', why: 'C', source: 'D' }, { title: 'Kalacak', text: 'B', why: 'C', source: 'D' }] };
   await store.load('s-assistant');
   const pd = posts.length;
-  assert.equal(await store.dismissSuggest('s-assistant', 0), true);
-  assert.deepEqual(posts.slice(pd), [{ sessionId: 's-assistant', action: 'suggestDismiss', index: 0 }], 'the delete POST');
-  assert.deepEqual(store.of('s-assistant').suggest.items.map((i) => i.title), ['Kalacak'], 'the card is gone');
+  const { at, items: [first, second] } = suggestCards;
+  assert.equal(await store.dismissSuggest('s-assistant', 0, at, first), true);
+  assert.deepEqual(posts.slice(pd), [{ sessionId: 's-assistant', action: 'suggestDismiss', index: 0, at, item: first }], 'the delete POST');
+  assert.deepEqual(store.of('s-assistant').suggest.items.map((i) => i.title), ['Kalacak']);
   sgDismissFail = true;
-  assert.equal(await store.dismissSuggest('s-assistant', 0), false, 'a failed delete');
+  assert.equal(await store.dismissSuggest('s-assistant', 0, at, second), false, 'a failed delete');
   sgDismissFail = false;
   assert.deepEqual(store.of('s-assistant').suggest.items.map((i) => i.title), ['Kalacak'], 'a failed delete keeps the cards');
   assert.equal(store.of('s-assistant').errorKind, 'act', 'the delete failure keeps its reason');

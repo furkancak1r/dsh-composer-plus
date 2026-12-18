@@ -5,9 +5,9 @@ let mod; globalThis.window = { __ModuleLoader__: { load: (m) => { mod = m; } } }
 const ANCHOR = '/** Feature switches, in Settings order.';
 const src = read('client.js');
 assert.ok(src.includes(ANCHOR));
-eval(src.replace(ANCHOR, `globalThis.__sc = { assistantProjectScope, statusCards };\n    ${ANCHOR}`));
+eval(src.replace(ANCHOR, `globalThis.__sc = { assistantProjectScope, statusCards, createTodos, criticalItem };\n    ${ANCHOR}`));
 mod.factory((n) => (n === 'react' ? { createElement: () => null } : {}));
-const { assistantProjectScope, statusCards } = globalThis.__sc;
+const { assistantProjectScope, statusCards, createTodos, criticalItem } = globalThis.__sc;
 
 const now = Date.now();
 const data = {
@@ -57,3 +57,41 @@ for (const [id, chat] of [['a', 'one'], ['b', 'two']]) {
 assert.doesNotMatch(src, /data-place-button|dsh-composer-plus\.status-place/);
 assert.equal(src.match(/'data-place': 'side'/g)?.length, 2);
 assert.match(src, /\.cp-st-tabs\{[^}]*margin-bottom:8px/);
+
+// A filtered view [B] retains B's position in [A, B, C]. Two sends may be queued before either dismissal.
+{
+  const original = globalThis.fetch;
+  const [a, b, c] = ['API-web', 'API', 'API'].map((project, i) => ({ project, title: String(i), text: 'Build' }));
+  const posts = [];
+  let suggest = { at: now, items: [a, b, c] };
+  globalThis.fetch = async (_, init) => {
+    if (init?.body) {
+      const body = JSON.parse(init.body); posts.push(body);
+      assert.deepEqual(body.item, suggest.items[body.index]);
+      suggest = { ...suggest, items: suggest.items.filter((_, i) => i !== body.index) };
+    }
+    return Response.json({ ...data, suggest });
+  };
+  try {
+    const store = createTodos();
+    await store.load('chat');
+    const batch = assistantProjectScope(store.of('chat'), 'a').state.suggest;
+    assert.deepEqual(batch.indices, [1, 2]);
+    for (const [i, item] of batch.items.entries()) {
+      assert.equal(await store.dismissSuggest('chat', batch.indices[i], batch.at, item), true);
+    }
+    assert.deepEqual(posts, [b, c].map((item) => ({ action: 'suggestDismiss', sessionId: 'chat', index: 1, at: now, item })));
+    assert.deepEqual(store.of('chat').suggest.items, [a]);
+    assert.equal(await store.dismissSuggest('chat', 0, now - 1, a), false);
+    assert.equal(await store.dismissSuggest('chat', 0, now, b), false);
+    assert.equal(posts.length, 2);
+  } finally { globalThis.fetch = original; }
+}
+
+for (const prefix of ['', 'Senden: ', 'For you: ']) {
+  for (const marker of ['Critical:', 'Kritik:', 'KRİTİK:', 'CRITICAL:']) assert.ok(criticalItem({ text: prefix + marker + ' action' }));
+  assert.equal(criticalItem({ text: prefix + 'routine Critical: action' }), false);
+  assert.equal(criticalItem({ text: prefix + 'Critical: ' }), false);
+  assert.ok(criticalItem({ text: prefix + 'action', critical: true }));
+  assert.equal(criticalItem({ text: prefix + 'action', critical: 'false' }), false);
+}

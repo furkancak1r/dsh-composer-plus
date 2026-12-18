@@ -161,6 +161,13 @@ try {
       // The chat shows (Sohbeti göster): this check reads the buttons and the list under Damon's reply. The reply cards
       // that cover the chat by default are checked in test/browser-status-canvas.mjs.
       await context.addInitScript(() => { if (localStorage.getItem('dsh-composer-plus.assistant-chat-shown') === null) localStorage.setItem('dsh-composer-plus.assistant-chat-shown', '1'); });
+      // Classify the demo user step explicitly. The second context checks the ordinary version.
+      await context.route((u) => u.pathname === '/api/composer-plus.assistant-todos' && !u.searchParams.has('project'), async (route) => {
+        if (route.request().method() !== 'GET') return route.fallback();
+        const response = await route.fetch(); const json = await response.json();
+        for (const item of json.items ?? []) if (item.text.startsWith('Senden:')) item.critical = true;
+        await route.fulfill({ response, json });
+      });
       page = await context.newPage(); page.on('pageerror', (e) => errors.push(String(e)));
       await page.goto(demo.url);
       for (const name of [/^(Continue|Devam)$/, /^(Configure later|Daha sonra yapılandır)$/]) {
@@ -185,7 +192,7 @@ try {
       assert.deepEqual((await panelPlace(page, sessionId)).faults, [], 'the old place, or under dsh\'s docked Session panel');
       // dsh before 0.2.2 has no background subagents: the two long tasks of the seed end at once there.
       // The Sürüyor tab counts what runs and Damon's item without a task ("sırada": the Sürüyor filter, 2026-11-24).
-      const want = background ? { sorun: '1', senden: '2', suruyor: '3', bitti: '2', notes: '2' } : { sorun: '1', senden: '2', suruyor: '1', bitti: '4', notes: '2' };
+      const want = background ? { sorun: '1', senden: '2', suruyor: '3', bitti: '2', notes: '0' } : { sorun: '1', senden: '2', suruyor: '1', bitti: '4', notes: '0' };
       await until(async () => JSON.stringify(await tabCountsOf(stack)) === JSON.stringify(want), `the tab counts (${JSON.stringify(await tabCountsOf(stack))})`, 20000);
       assert.equal(await stack.locator('[data-card="onay"][role="region"]').count(), 1, 'one Onay card (1 onay)');
       const order = await stack.evaluate((el) => [...el.querySelectorAll('[data-card="onay"][role="region"], [role="tablist"]')].map((n) => (n.dataset.card ?? n.getAttribute('role'))));
@@ -194,9 +201,9 @@ try {
       assert.equal(await stack.locator('[role="tab"][data-tab="bitti"]').getAttribute('aria-selected'), 'false', 'Bitti does not show at first');
       await openTab(stack, 'suruyor');
       assert.equal((await runline.innerText()).trim(), background ? '2 çalışıyor · sırada 1' : '0 çalışıyor · sırada 1', 'the Sürüyor line: what runs, then the queue');
-      await openTab(stack, 'notes');
       const decide = stack.locator('button.cp-dc-open');
-      assert.equal(await decide.getAttribute('aria-label'), 'Kararlar: 0 karar ve 2 not bekliyor. Karar kartlarını aç', 'the Kararlar button counts your notes');
+      assert.equal(await decide.getAttribute('aria-label'), 'Kararlar: 0');
+      assert.ok(await stack.locator('[data-composer-plus-suggest]').isVisible(), 'suggestions are accessible outside Notes');
       note('1: the stack at the right of the chat (the default), the tab counts, the Sürüyor line, the order (the Onay card above the tabs, Bitti not shown, the Kararlar button in Notlar, the last tab)');
       // 1c. A task that waits for you (Furkan, 2026-12-15: Damon relays its approvals and questions) is no Senden card and
       // is not in "N senden": a Sürüyor card with "Sizi bekliyor". Its own context (no state shared with this page) adds two
@@ -225,7 +232,7 @@ try {
         if (process.env.SENDEN_SHOTS) { const path = join(process.env.SENDEN_SHOTS, `${version}-panel.png`); await ws.screenshot({ path }); note(`SENDEN_SHOTS: ${path}`); }
         assert.deepEqual(await ws.evaluate((el) => ['wait-a', 'wait-b'].map((k) => el.querySelector(`[data-key="${k}"]`)?.dataset.card ?? null)), ['suruyor', 'suruyor'], 'a waiting task: a Sürüyor card, no Senden card');
         for (const k of ['wait-a', 'wait-b']) assert.match(await ws.locator(`[data-key="${k}"]`).innerText(), /Sizi bekliyor/, `${k}: the wait mark`);
-        const waitWant = background ? { sorun: '1', senden: '2', suruyor: '5', bitti: '2', notes: '2' } : { sorun: '1', senden: '2', suruyor: '3', bitti: '4', notes: '2' };
+        const waitWant = background ? { sorun: '1', senden: '1', suruyor: '5', bitti: '2', notes: '0' } : { sorun: '1', senden: '1', suruyor: '3', bitti: '4', notes: '0' };
         await until(async () => JSON.stringify(await tabCountsOf(ws)) === JSON.stringify(waitWant), `the tab counts with two waiting tasks (${JSON.stringify(await tabCountsOf(ws))})`, 10000);
         assert.equal(await ws.locator('[data-card="onay"][role="region"]').count(), 1, 'one Onay card');
         assert.equal((await ws.locator('.cp-st-runline').innerText()).trim(), background ? '4 çalışıyor · sırada 1' : '2 çalışıyor · sırada 1', 'the waiting tasks count as running');
@@ -234,14 +241,18 @@ try {
       await openTab(ws, 'suruyor');
       assert.equal(await ws.locator('[data-key="wait-a"]').count(), 1);
       assert.equal(await ws.locator('[data-key="wait-b"]').count(), 0);
-      await openTab(ws, 'sorun');
+        assert.equal(await ws.locator('[data-composer-plus-approve]').count(), 0);
+        await openTab(ws, 'sorun');
       assert.match(await ws.locator('[data-card="sorun"]').innerText(), /acme-web/);
       await filter.selectOption('cli');
       assert.equal(await ws.locator('[data-tab="sorun"]').count(), 0);
       await openTab(ws, 'suruyor');
       assert.equal(await ws.locator('[data-key="wait-b"]').count(), 1);
       assert.equal(await ws.locator('[data-key="wait-a"]').count(), 0);
-      await filter.selectOption('');
+        assert.equal(await ws.locator('[data-composer-plus-approve]').count(), 0);
+        await ws.locator('[data-global-approval]').click();
+        assert.equal(await filter.inputValue(), '');
+        assert.equal(await ws.locator('[data-composer-plus-approve="card"]').count(), 1);
       assert.deepEqual(await tabCountsOf(ws), waitWant);
         note('1c: two waiting tasks (made up): Sürüyor cards with "Sizi bekliyor", not in Senden or its count');
       } finally { await waitContext.close().catch(() => {}); }
@@ -349,42 +360,25 @@ try {
       assert.equal(calls.slice(sent).filter((c) => c.newest === APPROVAL && c.step === 0).length, 1, `one user message: ${JSON.stringify(calls.slice(sent).map((c) => [c.newest.slice(0, 40), c.step]))}`);
       await until(async () => (await approve.count()) === 0, 'the button goes after the send');
       note('3: Onayla sent the exact sentence once as the user\'s message; the model got it; the button went');
-      // 7. One list: the sentence went, so the Onay card goes with its button (Furkan, 2026-11-25: its "Onay:" items show
-      // nothing without a button); the answer to the approval ends with an option list: the choice is the first Senden
-      // card and the active item; its buttons are only under the answer, and the answer's list is hidden.
-      assert.equal(await stack.locator('[data-view-button], section[data-view]').count(), 0, 'one list: no view switch');
-      const activeOf = () => stack.locator('[data-active]').evaluateAll((els) => els.map((e) => e.dataset.card));
-      await openTab(stack, 'senden');
-      await until(async () => (await stack.locator('[data-card="karar"]').count()) === 1, 'the choice card', 20000);
-      await until(async () => (await onay.count()) === 0, 'no Onayla: no Onay card');
-      assert.ok(!Object.keys(await tabCountsOf(stack)).includes('onay'), 'no Onay tab');
-      assert.doesNotMatch(await stack.locator('[role="tablist"]').innerText(), /onay/i, 'no "onay" in the tabs');
-      assert.deepEqual(await activeOf(), ['karar'], 'the choice is the active item');
-      const lines = await stack.locator('.cp-cs-card').evaluateAll((els) => els.filter((e) => e.offsetParent !== null).map((e) => [e.dataset.card, getComputedStyle(e).borderLeftColor]));
-      const clear = lines.filter(([card]) => card !== 'karar').map(([, c]) => c);
-      assert.ok(clear.every((c) => c === 'rgba(0, 0, 0, 0)'), `only the active item has a left line (${JSON.stringify(lines)})`);
-      assert.notEqual(lines.find(([card]) => card === 'karar')[1], 'rgba(0, 0, 0, 0)', 'the active item has its line');
-      const picks = page.locator('[data-composer-plus-option-picks] button');
-      assert.equal(await picks.count(), 2, 'the option buttons under the answer');
-      assert.equal(await stack.locator('[data-composer-plus-choice]').count(), 0, 'no second set in the panel');
-      const lists = () => page.locator('[data-chat-node-key]').filter({ hasText: 'Servis betiği ne zaman denensin?' }).locator('ol').evaluateAll((els) => els.map((e) => getComputedStyle(e).display));
-      assert.deepEqual(await lists(), ['none'], 'the answer\'s numbered list is hidden: the options show once, as buttons');
-      assert.equal(await picks.nth(1).getAttribute('title'), 'Yarın sabah denensin', 'the whole item in the tooltip');
-      const choose = stack.locator('[data-card="karar"] [data-act="main"]');
-      assert.equal((await choose.innerText()).trim(), 'Seç', 'the choice card\'s button');
-      await choose.click();
-      assert.equal(await page.evaluate(() => document.activeElement?.closest('[data-composer-plus-option-picks]') !== null), true, '→ focuses the buttons under the answer');
-      // The choice is active; after 800 ms, 2 sends "Option 2: …" once.
-      await stack.locator('.cp-td-head').focus();
-      assert.deepEqual(await activeOf(), ['karar'], 'the choice is still active');
+      // Live choices use the decision center and the original Option picks send path.
+      const liveDialog = page.locator('dialog[data-composer-plus-decide]');
+      await decide.locator('[data-decide-count]').waitFor({ timeout: 20000 });
+      assert.equal(await onay.count(), 0);
+      assert.equal(await stack.locator('[data-card="karar"]').count(), 0);
+      assert.equal(await page.locator('[data-composer-plus-option-picks] button').count(), 0);
+      await decide.click();
+      await liveDialog.waitFor();
+      assert.equal(await liveDialog.locator('button[data-option]').count(), 2);
+      assert.equal(await liveDialog.locator('[data-option="2"]').getAttribute('title'), 'Yarın sabah denensin');
       await pause(1000);
       const before7 = calls.length;
       await page.keyboard.press('2'); await page.keyboard.press('2');
       await until(() => calls.slice(before7).some((c) => c.newest === 'Option 2: Yarın sabah denensin'), 'the model got the choice');
       await pause(1500);
       assert.equal(calls.slice(before7).filter((c) => c.newest === 'Option 2: Yarın sabah denensin' && c.step === 0).length, 1, 'one message for the choice');
-      await until(async () => (await stack.locator('[data-card="karar"]').count()) === 0, 'the choice left the list');
-      note('7: one list: after the send no Onay card and no "onay" count; the choice is the first Senden card and active (the only left line); its buttons only under the answer, whose list is hidden; 2 sent "Option 2" once');
+      await until(async () => (await decide.locator('[data-decide-count]').count()) === 0, 'the choice left the center');
+      await liveDialog.locator('[data-dc="close"]').click();
+      note('7: one decision center sent the original live option once');
       // 8. In each tab with cards: each icon button ("…") has a name and the same tooltip; each text button's name starts
       // with its text (and names its card); no İzle.
       // Every card: each tab, both Sürüyor chips (one shows at a time), and each Senden card made active (a Senden card
@@ -458,7 +452,7 @@ try {
       await rpc('session/prompt', { request: { requestId: `decide-${Date.now()}`, sessionId, mode: 'queue', content: [{ type: 'text', text: 'DEMO-DECISIONS' }] } });
       const badge = decide.locator('[data-decide-count]');
       await until(async () => (await badge.count()) === 1 && (await badge.innerText()).trim() === String(DECISIONS.length), 'the badge counts the decisions', 30000);
-      assert.equal(await decide.getAttribute('aria-label'), `Kararlar: ${DECISIONS.length} karar ve 2 not bekliyor. Karar kartlarını aç`);
+      assert.equal(await decide.getAttribute('aria-label'), `Kararlar: ${DECISIONS.length}`);
       const decideShot = async (name) => {
         if (!process.env.DECIDE_SHOTS || index !== 0) return;
         const path = join(process.env.DECIDE_SHOTS, `${name}.png`); await page.screenshot({ path }); console.log(`  ${path}`);
@@ -527,10 +521,7 @@ try {
       await until(async () => (await card.innerText()).includes(DECISIONS[3][0]), 'the decision without options');
       assert.equal(await dlg.locator('button[data-option]').count(), 0); assert.match(await card.innerText(), /Damon seçenek eklemedi/);
       for (let n = 0; n < 3; n++) { await pause(500); await dlg.locator('[data-dc="skip"]').click(); }
-      // The notes after the decisions.
-      await until(async () => (await dlg.locator('[data-note]').count()) === 2, 'the other notes');
-      await pause(300); await decideShot('4-notlar-listesi');
-      for (let n = 0; n < 2; n++) { await pause(500); await dlg.locator('[data-note]').first().getByRole('button', { name: /^Atla:/ }).click(); }
+      assert.equal(await dlg.locator('[data-note]').count(), 0, 'skipping decisions never opens notes');
       await dlg.locator('[data-dc="back"]').waitFor();
       // Esc closes it, the focus goes back to the button.
       await page.keyboard.press('Escape');
@@ -556,7 +547,12 @@ try {
       assert.equal(await dlg.locator('[data-dc="send"]').getAttribute('aria-label'), 'Gönder', 'no option and no text: Gönder alone (it focuses the field)');
       await dlg.getByRole('textbox', { name: 'Başka bir cevap' }).fill('Türkçe yazılsın');
       await dlg.getByRole('button', { name: 'Gönder: Türkçe yazılsın', exact: true }).click();
-      await until(async () => (await dlg.locator('[data-note]').count()) === 2, 'the notes');
+      await dlg.locator('.cp-dc-empty').waitFor();
+      assert.equal(await dlg.locator('[data-note]').count(), 0);
+      await dlg.locator('[data-dc="close"]').click();
+      await openTab(stack, 'notes');
+      await stack.locator('[data-group="notes"] button[id$="-notes"]').click();
+      await until(async () => (await dlg.locator('[data-note]').count()) === 2, 'explicit access to user notes');
       const before10b = calls.length;
       await pause(500); await dlg.locator('[data-note]').first().getByRole('button', { name: 'Yaptım: Kırtasiye siparişini ver', exact: true }).click();
       // Sil (the old × of a note): keyboard, at once, no message; the item leaves the Host's list.
@@ -652,7 +648,8 @@ try {
       await sgBtn.click();
       const sgLoading = stack.locator('[data-suggest-state="loading"]');
       await until(async () => (await sgLoading.count()) === 1 && /Damon öneri hazırlıyor/.test(await sgLoading.innerText()), 'the loading line in the panel', 5000);
-      assert.equal(await sgBtn.getAttribute('aria-busy'), 'true', 'the button shows that it runs');
+      assert.ok(await stack.locator('[data-dc="suggest-stop"]').isVisible(), 'Stop is available during the first request');
+      assert.equal(await sgBtn.getAttribute('aria-busy'), 'true');
       assert.match(await sgBtn.innerText(), /Öneriler/, 'while it runs the button opens the window (2026-12-15)');
       await sgBtn.scrollIntoViewIfNeeded(); await page.mouse.move(5, 5); await pause(300); await sgShot('oneri-3-yukleniyor');
       model.hold = 0;
@@ -679,8 +676,9 @@ try {
       await until(() => calls.slice(before12b).some((c) => c.newest === want12), 'the model got the suggestion as the user\'s message');
       await pause(1200);
       assert.equal(calls.slice(before12b).filter((c) => c.newest === want12 && c.step === 0).length, 1, 'one message for one card');
-      await until(async () => /✓ Gönderildi/.test(await sgCards.nth(0).innerText()), 'the card says sent');
-      assert.equal(await sgCards.nth(0).getAttribute('aria-disabled'), 'true');
+      await until(async () => (await sgCards.count()) === 2, 'sent suggestion leaves the list');
+      assert.equal(await sgCards.filter({ hasText: 'Deploy öncesi duman testi' }).count(), 0);
+      assert.equal(await sgCards.first().getAttribute('aria-disabled'), 'false', 'the shifted card is available');
       await page.keyboard.press('Escape'); await until(async () => (await sgDlg.count()) === 0, 'Esc closes it');
       // The chat: the suggestion is the user's message; the two quiet turns of the request left no row.
       const chat = page.locator(`[data-conversation-session="${sessionId}"]`);

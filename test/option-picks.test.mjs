@@ -92,6 +92,8 @@ const tail = (turn, seq, text, status = 'settled') => ({ kind: 'turn-tail', anch
   : { status, turn, blocks: [{ kind: 'reasoning', text: '## Options\n1. secret' }, ...(Array.isArray(text) ? text : [text]).map((t) => ({ kind: 'text', text: t }))], finalNode: { seq } } } });
 const chat = (...nodes) => ({ nodes: new Map(nodes.map((n, i) => [`k${i}`, n])) });
 const opts = '## Options\n1. Merge\n2. Wait';
+assert.equal(chatOffer(chat(tail(1, 10, `**Publish?**\n\n${opts}`)), []).topic, 'Publish?');
+assert.equal(chatOffer(chat(tail(1, 10, `Decide: Target\n${opts}`)), []).topic, 'Decide: Target');
 assert.deepEqual(chatOffer(chat(tail(1, 10, 'Hi.'), { kind: 'user', data: { seq: 12 } }, tail(2, 20, `Done.\n\n${opts}`)), []),
   { seq: 20, turn: 2, latest: 2, options: parseOptions(opts) }, 'the newest turn; reasoning is left out');
 assert.equal(chatOffer(chat(tail(1, 10, opts), tail(2, 20, 'No options now.')), []), undefined, 'an older list does not come back');

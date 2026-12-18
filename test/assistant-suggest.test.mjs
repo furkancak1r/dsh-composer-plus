@@ -189,6 +189,11 @@ try {
   // Another chat gets no suggestions.
   assert.equal((await fetchRoute(undefined, '?sessionId=s-web')).body.suggest, undefined);
 
+  const firstCard = { action: 'suggestDismiss', sessionId: 's-a', index: 0, at: r.body.suggest.at, item: r.body.suggest.items[0] };
+  const responses = await Promise.all([post(firstCard), post(firstCard)]);
+  assert.deepEqual(responses.map((v) => v.status).sort(), [200, 404]);
+  assert.deepEqual((await get()).body.suggest.items, r.body.suggest.items.slice(1), 'same timestamp, shifted card survives');
+
   // Each new request asks for new suggestions: the note lists the already shown ones, a set that repeats a shown title
   // (folded) keeps only the fresh ones, all repeated is refused, and × deletes a card that never comes again.
   {
@@ -211,11 +216,19 @@ try {
     const saved2 = JSON.parse(readFileSync(join(home, 'storages', 'dsh-composer-plus', 'assistant-suggestions.json'), 'utf8'));
     assert.deepEqual(saved2.chats['s-a'].seen.map((e) => e.label), ['Promes: E2E testlerini CI\'a al', 'Ortak log görüntüleyici', 'Promes: Logları tek panelde topla'], 'the seen labels are saved with the cards');
     // × of the only card: the set is empty, the seen list stays (a restart keeps it too).
-    const del = await post({ sessionId: 's-a', action: 'suggestDismiss', index: 0 });
-    assert.equal(del.status, 200); assert.deepEqual(del.body.suggest.items, [], 'the card is deleted');
-    assert.equal((await post({ sessionId: 's-a', action: 'suggestDismiss', index: 0 })).status, 404, 'no card left to delete');
-    assert.equal((await post({ sessionId: 's-web', action: 'suggestDismiss', index: 0 })).status, 404, 'not for another chat');
-    assert.equal((await post({ sessionId: 's-a', action: 'suggestDismiss', index: 0, extra: 1 })).status, 400, 'a bad body');
+  const dismiss = { sessionId: 's-a', action: 'suggestDismiss', index: 0, at: r.body.suggest.at, item: r.body.suggest.items[0] };
+  assert.equal((await post({ sessionId: 's-a', action: 'suggestDismiss', index: 0 })).status, 400);
+  assert.equal((await post({ ...dismiss, at: dismiss.at - 1 })).status, 404);
+  for (const key of ['project', 'title', 'text', 'why', 'source', 'unverified']) {
+    assert.equal((await post({ ...dismiss, item: { ...dismiss.item, [key]: key === 'unverified' ? true : 'other' } })).status, 404, key);
+  }
+  assert.deepEqual((await get()).body.suggest, r.body.suggest);
+  const del = await post({ ...dismiss, item: Object.fromEntries(Object.entries(dismiss.item).reverse()) });
+  assert.equal(del.status, 200);
+  assert.deepEqual(del.body.suggest.items, []);
+  assert.equal((await post(dismiss)).status, 404);
+  assert.equal((await post({ ...dismiss, sessionId: 's-web' })).status, 404);
+  assert.equal((await post({ ...dismiss, extra: 1 })).status, 400);
     clock += 1;
     const res3 = await tool.execute({ suggestions: [
       { project: 'Promes', title: 'Logları tek panelde topla', text: 'Tekrar.', why: 'Eski.', source: 'sohbet' },

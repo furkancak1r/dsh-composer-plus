@@ -9,15 +9,22 @@
 //   the button of the older block, under that turn's end; not after your message, a rollback of the block or in a fork's
 //   inherited part. Option buttons do not change.
 import assert from 'node:assert/strict'; import { readFileSync } from 'node:fs';
-import { APPROVE_SECTION, assistantNewsNote } from '../index.js';
+import { approveSection, ASSISTANT_SECTION, APPROVE_SECTION, assistantNewsNote } from '../index.js';
 
 // 1. The prompt rule and the news note.
 assert.match(APPROVE_SECTION, /A reply without an `onay` block keeps the button of the newest block until the user's next message\./);
 // Review 1: no wording that asks for the block in every reply.
 assert.match(APPROVE_SECTION, /When several approvals are pending, put them in one sentence in one block \(only the newest block gets a button\)\./);
 assert.doesNotMatch(APPROVE_SECTION, /in your newest reply/, 'no "block in your newest reply" (the model read it as "in every reply")');
-assert.match(APPROVE_SECTION, /When the pending approvals did not change, do not write the block again in a reply to news, a scheduled reminder or an agent result: write a new block only when the list of pending approvals changes or after a user message\./);
-assert.match(APPROVE_SECTION, /After a user message, when an approval is still pending, include it again in the next `onay` block, together with any new approval\./, 'the rule after a user message stays');
+const prompt = approveSection(['DEMO']);
+assert.match(prompt, /Never bundle a live deploy/);
+for (const timing of ['ŞİMDİ', 'SAAT HH:MM']) assert.ok(prompt.includes(`CANLI DEPLOY <DEMO> <commit SHA> ${timing}`));
+assert.match(prompt, /Never repeat an unchanged request.*another user message/);
+assert.doesNotMatch(prompt, /After a user message,.*include it again/);
+assert.match(ASSISTANT_SECTION, /routine safe work and verification without asking again/);
+assert.match(ASSISTANT_SECTION, /apply the recommended option/);
+assert.match(ASSISTANT_SECTION, /Never answer a native approval/);
+assert.match(ASSISTANT_SECTION, /Every live deploy always requires separate explicit user confirmation for that exact product, commit SHA and timing/);
 assert.match(APPROVE_SECTION, /Name each item by its subject in the user's words, never by an internal code such as a review item name \(G3, H1\) or a session id\./);
 for (const kind of [{ task: true }, { automation: true }, {}]) {
   const note = assistantNewsNote([{ id: 's-1', title: 'Nightly audit', project: 'demo-app', at: 1, kind: 'finished', reply: 'No finding.', ...kind }]);

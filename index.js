@@ -31,6 +31,7 @@ import { basename, dirname, extname, isAbsolute, join, posix, relative, resolve,
 import { createGateway, createRelay, macName, normFp, parseComputerLink } from './tether/gateway/server.mjs';
 import { request as httpsRequest } from 'node:https';
 import { fileURLToPath } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 import * as backups from './backup.mjs';
 import { installPdos } from './src/pdos/routes/host-routes.mjs';
 import { switchStore } from './src/pdos/store/switch-store.mjs';
@@ -12421,7 +12422,7 @@ Auto review accepts an approval only from a user message. When you need a writte
 \`\`\`onay
 Onaylıyorum: feature/x dalını origin'e push et.
 \`\`\`
-A button under your answer sends the block's text as the user's message with one click. Write at most one \`onay\` block per answer: one sentence, in the user's language, that names what needs the approval, and nothing else in the block. Keep the block at most ${APPROVAL_MAX} characters, always: a longer block shows only as code, without the button. Do not put a word in the block that Auto review reads as a hold or stop, at any place in the block, also in a name or a list item (for example dur, durdur, bekle, iptal, ertele, vazgeç, hayır, stop, cancel, etme, yapma, silme, gönderme, atma, kurma, başlatma, bırak, kalsın, yok, "geri al", "geri çek", a -masın/-mesin or -mayın/-meyin form such as "denemesin" or "olmasın", "deploy yok"; so also "Stop butonu", "iptal ekranı" or "silme koruması"): such a block shows only as code, so name the scope with positive words ("canlı değil", "yalnız yerel", "deploy ayrı onayla") and a feature with other words. A block that starts with "CANLI DEPLOY" holds only the strict line "CANLI DEPLOY <PRODUCT> <commit SHA> ŞİMDİ" or "CANLI DEPLOY <PRODUCT> <commit SHA> SAAT HH:MM", optionally after "Onaylıyorum: ", and nothing after it: another form shows only as code. Use an \`onay\` block only for an approval sentence. Each approval sentence gets the block, also one that names a live or public target (production, a live database, a deploy, a release, npm publish, a public PR). Write at most one \`onay\` block in the chat at a time. When several approvals are pending, put them in one sentence in one block (only the newest block gets a button). A reply without an \`onay\` block keeps the button of the newest block until the user's next message. When the pending approvals did not change, do not write the block again in a reply to news, a scheduled reminder or an agent result: write a new block only when the list of pending approvals changes or after a user message. When the pending approvals do not fit in ${APPROVAL_MAX} characters, put the most urgent ones that fit in the block and write one short line outside the block that says how many approvals still wait. They come in your next replies. After a user message, when an approval is still pending, include it again in the next \`onay\` block, together with any new approval. Keep the sentence short: name the targets and the live or not-live scope, without file lines or script names. Name each item by its subject in the user's words, never by an internal code such as a review item name (G3, H1) or a session id.`;
+A button under your answer sends the block's text as the user's message with one click. Write at most one \`onay\` block per answer: one sentence, in the user's language, that names what needs the approval, and nothing else in the block. Keep the block at most ${APPROVAL_MAX} characters, always: a longer block shows only as code, without the button. Do not put a word in the block that Auto review reads as a hold or stop, at any place in the block, also in a name or a list item (for example dur, durdur, bekle, iptal, ertele, vazgeç, hayır, stop, cancel, etme, yapma, silme, gönderme, atma, kurma, başlatma, bırak, kalsın, yok, "geri al", "geri çek", a -masın/-mesin or -mayın/-meyin form such as "denemesin" or "olmasın", "deploy yok"; so also "Stop butonu", "iptal ekranı" or "silme koruması"): such a block shows only as code, so name the scope with positive words ("canlı değil", "yalnız yerel", "deploy ayrı onayla") and a feature with other words. A block that starts with "CANLI DEPLOY" holds only the strict line "CANLI DEPLOY <PRODUCT> <commit SHA> ŞİMDİ" or "CANLI DEPLOY <PRODUCT> <commit SHA> SAAT HH:MM", optionally after "Onaylıyorum: ", and nothing after it: another form shows only as code. Use an \`onay\` block only for an approval sentence. Each approval sentence gets the block, also one that names a live or public target (production, a live database, a deploy, a release, npm publish, a public PR). Write at most one \`onay\` block in the chat at a time. When several approvals are pending, put them in one sentence in one block (only the newest block gets a button). A reply without an \`onay\` block keeps the button of the newest block until the user's next message. Never bundle a live deploy with any other approval. Never repeat an unchanged request because of news, a reminder, an agent result or another user message. Reissue only for changed scope, expired consent, a new guard requirement or an explicit request to show it again. When the pending approvals do not fit in ${APPROVAL_MAX} characters, put the most urgent ones that fit in the block and write one short line outside the block that says how many approvals still wait. They come in your next replies. Include only previously unshown requests that still require consent. Keep the sentence short: name the targets and the live or not-live scope, without file lines or script names. Name each item by its subject in the user's words, never by an internal code such as a review item name (G3, H1) or a session id.`;
 export function installApproveButton(ctx, home, file = join(home, 'storages', 'dsh-composer-plus', 'approve-button.json'), products = []) {
   const sw = mobileSwitch(file, true);
   const section = approveSection(products);
@@ -12542,6 +12543,9 @@ You are the user's personal assistant in this chat. Your name is ${ASSISTANT_NAM
 - Before you write that a subagent or chat is running, waiting, stopped or done, check list_agents or chats_list in the same turn, unless a Composer Plus note in this turn gives that state.
 - Before you give the user a test or a manual step, check that the change is already where the step needs it (copied or deployed) and that no agent can do the step; when an agent can do it, start the agent instead.
 - Never ask the user to open, switch to or paste into another chat. When Auto review denies a relayed approval, ask for the approval in this chat with an \`onay\` block and run the step in your own subagent. Run each live deploy in your own subagent.
+- Within explicit user intent, proceed with routine safe work and verification without asking again. For a noncritical reversible decision within scope, apply the recommended option and briefly report it. Ask only for a material unresolved choice or required consent. Never answer a native approval, question or plan prompt for the user. Respect every guard, denial, stop, expiry and scope limit.
+- Every live deploy always requires separate explicit user confirmation for that exact product, commit SHA and timing (now or scheduled). Never infer it from task intent, a recommendation or prior deployments.
+- The next two scope rules apply only when a new approval is required. Remaining steps means steps requiring that consent. Keep still-valid independent approvals. Never renew them just because another message arrived.
 - Auto review reads the newest approval of the user as the whole scope of that work: an \`onay\` block names every remaining step of the work, not only the step that Auto review denied.
 - When you relay an approval or write a task, keep the scope of the user's approval: add no step, method, access path or condition that the approval does not name. When the work needs more steps (for example a read-only check before or after a copy, or the removal of the agent's own temporary files), ask for all of them first in one \`onay\` block.
 - Before a merge, an agent other than the one that wrote the change reviews the final diff. When the agent that merges cannot start a separate reviewer, run the review in your own separate subagent or give the work to a branch chat (chat_new with branch true).
@@ -15578,7 +15582,7 @@ async function unknownBranches(ctx, names) {
   }
   return read && !signal.aborted ? left : [];
 }
-export const approvalItemNote = (texts) => `Composer Plus → Assistant: you added an approval item for the user (${texts.map((t) => JSON.stringify(t)).join(', ')}) without an \`onay\` block. Write the \`onay\` block now, or remove the item with todo_list_remove.`;
+export const approvalItemNote = (texts) => `Composer Plus → Assistant: you added an approval item for the user (${texts.map((t) => JSON.stringify(t)).join(', ')}) without an \`onay\` block. Check scope first. Request only newly required consent. Never repeat a pending request. Remove resolved items with todo_list_remove.`;
 // Error review of 2026-12-03: the line "<N> onay daha bekliyor: …" came 39 times in one day, and approvals of 2026-12-01
 // 21:25 waited until the user asked for them on 2026-12-03 17:26. Error review of 2026-12-06: Damon also wrote "7 onay
 // bekliyor:" (no "daha"). Review of that branch (P3-1): "onay bekliyor" alone is an ordinary sentence ("Ödeme onay
@@ -15620,7 +15624,7 @@ const namesItem = (line, text) => {
     const last = words[i + n - 1]; return /^\s*(?:[,;:()–—]|[.!?]*\s*$)/u.test(s.slice(last.index + last[0].length));
   });
 };
-export const oldApprovalNote = ({ text, hours }) => `Composer Plus → Assistant: your last answer says that approvals still wait ("onay daha bekliyor" or "onay bekliyor"), and the oldest approval that waits for the user (${JSON.stringify(text)}) has waited ${hours} hours. Put this approval into your next \`onay\` block, or ask the user in one line whether it is still needed and remove the item with todo_list_remove when it is not.`;
+export const oldApprovalNote = ({ text, hours }) => `Composer Plus → Assistant: your last answer says that approvals still wait ("onay daha bekliyor" or "onay bekliyor"), and the oldest approval that waits for the user (${JSON.stringify(text)}) has waited ${hours} hours. Reconcile silently. Remove resolved items with todo_list_remove. Age alone never warrants another approval request.`;
 /** The oldest approval that waits for the user when it is older than OLD_APPROVAL_MS at `at`, as `{text, hours}`; else
  * undefined. Two kinds: an "Onay: …" to-do of owner user (APPROVAL_ITEM; its age starts at `created`) and a to-do of owner
  * agent whose `waiting.reason` names an approval (APPROVAL_REASON; its age starts at `waiting.since`). */
@@ -15650,7 +15654,7 @@ const holdsOldApproval = (reply, old) => {
 // oku…" ("yalnızca okuyarak"), "sadece oku…" or "salt oku…" ("salt okunur", "salt-okunur", "salt okuma"; review 1). No
 // product and no URL: the code has no health address per product.
 const READ_ONLY_BLOCK = /(?:yalnız(?:ca)?|sadece)\s+oku|salt[\s-]+oku/u;
-export const DEPLOY_FOLLOW_NOTE = 'Composer Plus → Assistant: the user\'s newest message is a live deploy line, and your answers since then have no `onay` block for a read-only check after the deploy. (1) Right after the deploy ends, hangs or loses the connection, read the product\'s live health address from this Mac (the health URL of the product\'s runbook, with its commitSha) and report the live commit SHA. (2) Add one `onay` block for the read-only server check after the deploy (the deploy log, the process list), with the words "yalnız okuma", so that an agent can look at the server when the deploy hangs.';
+export const DEPLOY_FOLLOW_NOTE = 'Composer Plus → Assistant: the user\'s newest message is a live deploy line, and your answers since then have no `onay` block for a read-only check after the deploy. (1) Right after the deploy ends, hangs or loses the connection, read the product\'s live health address from this Mac (the health URL of the product\'s runbook, with its commitSha) and report the live commit SHA. (2) Only if new permission is required, add one `onay` block for the read-only server check after the deploy (the deploy log, the process list), with the words "yalnız okuma", so that an agent can look at the server when the deploy hangs.';
 // Error review of 2026-12-02 (2026-12-01): onay blocks approved running work again ("süren üç iş aynı kapsamla sürsün")
 // after the false claim that Auto review compares each step only with the newest approval. The local Auto review policy
 // keeps an approval for 720 minutes, until a later revoke or stop word or the end of its work, and never denies only
@@ -15707,7 +15711,7 @@ export function installAssistantGuards(ctx, assistant, { todos, now = Date.now }
       else if (e.type === 'tool/call' && e.data?.name === 'todo_list_remove') removes.add(e.data.callId);
       else if (e.type === 'tool/result' && e.data?.message?.isError !== true) {
         const callId = e.data?.message?.source?.callId ?? e.data?.message?.toolCallId; const text = textBlocks(e.data?.message?.content);
-        const added = adds.has(callId) ? /^(?:Added|Already on the list:) (\S+) \(owner user\b/.exec(text) : null;
+        const added = adds.has(callId) ? /^Added (\S+) \(owner user\b/.exec(text) : null;
         if (added !== null && APPROVAL_ITEM.test(adds.get(callId))) items.set(added[1], adds.get(callId));
         else if (removes.has(callId)) items.delete(/^Removed (\S+) /.exec(text)?.[1]);
       }
@@ -17331,12 +17335,12 @@ export function installAssistantTodos(ctx, home, assistant, { dir = join(home, '
         return json({ stopped: true });
       }
       // × of a suggestion card: removes that card from the newest set (it joins `seen`, so it is never proposed again).
-      if (plainObject(body) && Object.keys(body).sort().join() === 'action,index,sessionId' && action === 'suggestDismiss' && isText(sessionId, 128)
-        && Number.isSafeInteger(body.index) && body.index >= 0) {
+      if (plainObject(body) && Object.keys(body).sort().join() === 'action,at,index,item,sessionId' && action === 'suggestDismiss' && isText(sessionId, 128)
+        && Number.isSafeInteger(body.at) && plainObject(body.item) && Number.isSafeInteger(body.index) && body.index >= 0) {
         if (!on) return json({ error: 'The to-do list is off' }, 409);
         if (!assistant.isAssistant(get('agents')?.get?.(sessionId))) return json({ error: 'not found' }, 404);
         let gone;
-        try { gone = await suggestions.remove(sessionId, body.index); } catch (error) { return json({ error: String(error?.message ?? error) }, 500); }
+        try { gone = await suggestions.remove(sessionId, body); } catch (error) { return json({ error: String(error?.message ?? error) }, 500); }
         if (gone === undefined) return json({ error: 'not found', ...view(sessionId) }, 404);
         const next = suggestions.of(sessionId);
         return json({ ...view(sessionId), ...(next === undefined ? {} : { suggest: { at: next.at, items: next.items } }) });
@@ -18108,11 +18112,13 @@ function suggestionStore(file) {
     return done;
   };
   /** The card's ×: removes the item at `index` from the newest set and keeps it in `seen` (never proposed again). */
-  const remove = (id, index) => {
+  const remove = (id, { index, at, item: expected }) => {
     const done = queue.then(async () => {
       const cur = chats.get(id);
       if (cur === undefined || !Number.isSafeInteger(index) || index < 0 || index >= cur.items.length) return undefined;
       const gone = cur.items[index];
+      // A queued dismissal can shift another project into this slot without changing at.
+      if (cur.at !== at || !isDeepStrictEqual(gone, expected)) return undefined;
       const seen = new Map((cur.seen ?? []).map((e) => [e.key, e]));
       const e = seenEntry(gone); seen.set(e.key, e);
       const next = new Map(chats);

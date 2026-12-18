@@ -3,12 +3,12 @@
 // 1. The assistant chat: "Remember: buy milk" → the fake model calls todo_list_add (the assistant has the two tools and
 //    Assistant always free lets them run); the request carries the list as runtime context and the section. The card
 //    stack shows at the right of the chat by default (in dsh's chat body, over no message, not in dsh's right sidebar); the
-//    user's own items without a mark are behind the Decisions button (its label counts them), in its dialog.
-// 2. Done (in the Decisions dialog) sends "Note done: <item>" once as the user's message and the row leaves at once; the
+//    user's own items without a mark are behind the Notes button (its label counts them), in its dialog.
+// 2. Done (in the Notes dialog) sends "Note done: <item>" once as the user's message and the row leaves at once; the
 //    focus stays in the dialog. "Do this for me: …" sent: the agent gives the item to itself, a Running card. Write in
 //    the message box of that card goes after a claimed command (/goal), nothing is sent.
 // 3. "Is it done?" → the fake model calls todo_list_remove (reason completed): the item leaves the stack.
-// 4. Remove (Decisions dialog): keyboard Enter, no confirmation, the item is gone on the Host; the focus stays in the
+// 4. Remove (Notes dialog): keyboard Enter, no confirmation, the item is gone on the Host; the focus stays in the
 //    dialog, and after Esc it is in the panel (the button is gone: the panel title).
 // 5. Reload: the list is still there (Host file). Another chat has no stack and no to-do tools.
 // 6. Switch off in Settings: no stack, no tools, no context; on again: the stack is back. No page errors.
@@ -17,7 +17,7 @@
 //    background subagent: a Running card shows it, then it is a Done today card with its result, without Refresh.
 //    Refresh updates the list time. Typing 30 keys does not draw the stack.
 // 8. Tabs (2026-12-15: they replaced the group headers and the count bar): 2 notes of the user (the Notes tab and the
-//    Decisions button: "2 note(s)") and 3 Running cards of the assistant, no owner groups; the arrows, Home and End move
+//    Notes button: "2 note(s)") and 3 Running cards of the assistant, no owner groups; the arrows, Home and End move
 //    between the tabs; Enter on the panel title folds it (the tabs stay). After a reload Running shows again, Done not.
 //    The turn after "Research Rome" (a subagent and no to-do change) has the to-do nudge in its runtime context.
 // 9. Issue #6: todo_list_add with waiting is a "For you" card with "Waiting for you", the reason and Reply, and the
@@ -186,22 +186,20 @@ try {
       const clear = async () => { await input.click(); await page.keyboard.press('ControlOrMeta+a'); await page.keyboard.press('Backspace'); await page.keyboard.press('Escape'); };
       const send = async (text) => { await clear(); await page.keyboard.type(text, { delay: 5 }); await page.keyboard.press('Escape'); await page.keyboard.press('Enter'); };
       const panel = page.locator('[data-composer-plus-todos]');
-      // The card stack: the user's own items without a mark are behind the Decisions button (rows `[data-note]` of its
+      // The card stack: the user's own items without a mark are behind the Notes button (rows `[data-note]` of its
       // dialog); every other item and task is a card `li.cp-cs-card[data-card=sorun|senden|suruyor|bitti]` in its group (a
       // group folds by itself when it does not fit, so `open(group)` first where a check needs the card in view).
-      const decideBtn = panel.locator('button.cp-dc-open');
-      const decideLabel = (n) => `Decisions: 0 decision(s) and ${n} note(s) wait. Open the decision cards`;
-      // The Notes tab counts the notes; its Decisions button (only in that tab) counts them too. It opens the Notes tab.
+      const notesBtn = panel.locator('[data-group="notes"] button[id$="-notes"]');
+      const notesLabel = (n) => `${n} note(s)`;
       const notesWait = async (n, what) => {
-        await until(async () => (await tabCounts()).notes === String(n), `${what} (the Notes tab)`, 30000);
         await open('notes');
-        await until(async () => (n === 0 ? (await panel.locator('[data-decide-none]').count()) === 1
-          : (await decideBtn.count()) === 1 && (await decideBtn.getAttribute('aria-label')) === decideLabel(n)), what, 10000);
+        await until(async () => (await notesBtn.getAttribute('aria-label')) === notesLabel(n), what, 30000);
+        assert.equal((await tabCounts()).notes, '0', 'ordinary notes do not increment the critical badge');
       };
       const dlg = page.locator('dialog[data-composer-plus-decide]');
       const noteRow = (text) => dlg.locator('[data-note]').filter({ hasText: text });
-      const openDecide = async () => { await decideBtn.click(); await dlg.waitFor({ timeout: 10000 }); };
-      const closeDecide = async () => { await page.keyboard.press('Escape'); await until(async () => (await dlg.count()) === 0, 'Esc closes the dialog', 5000); };
+      const openNotes = async () => { await notesBtn.click(); await dlg.waitFor({ timeout: 10000 }); };
+      const closeNotes = async () => { await page.keyboard.press('Escape'); await until(async () => (await dlg.count()) === 0, 'Esc closes the dialog', 5000); };
       const inDialog = () => page.evaluate(() => document.activeElement?.closest('dialog[data-composer-plus-decide]') != null);
       const cards = (kind, text = '') => panel.locator(`li.cp-cs-card[data-card="${kind}"]`).filter({ hasText: text });
       // The tabs (Sorun only with cards, Senden, Sürüyor, Bitti, Notlar): only the open tab's cards are in the page, so
@@ -241,7 +239,7 @@ try {
       await until(async () => (await page.locator('[data-composer-plus-assistant]').count()) === 0, 'assistant chat open');
       const sessionId = await until(async () => (await page.evaluate(async () => (await (await fetch('/api/composer-plus.assistant-status')).json()).sessionId)), 'assistant id');
       await send('Remember: buy milk');
-      await notesWait(1, 'the Decisions button counts the note');
+      await notesWait(1, 'the Notes button counts the note');
       const add = calls.find((c) => /Remember: buy milk/.test(c.newest) && !c.after);
       assert.ok(add.tools.includes('todo_list_add') && add.tools.includes('todo_list_remove'), 'the assistant has the two tools');
       assert.match(add.system, /Assistant to-do list \(Composer Plus\)/, 'the section');
@@ -255,33 +253,33 @@ try {
       assert.equal(await panel.getAttribute('data-place'), 'side', 'the right side by default');
       const box = await panel.boundingBox(); const bodyBox = await page.locator(`[data-conversation-content][data-conversation-session="${sessionId}"]`).boundingBox();
       assert.ok(box.x + box.width <= bodyBox.x + bodyBox.width + 1 && box.x > bodyBox.x + bodyBox.width / 2, `at the right side of the chat (${JSON.stringify(box)} in ${JSON.stringify(bodyBox)})`);
-      assert.equal(await decideBtn.getAttribute('aria-expanded'), 'false', 'the dialog is closed at first');
+      assert.equal(await notesBtn.getAttribute('aria-expanded'), 'false', 'the dialog is closed at first');
       // A note of the user is no card: no tab with cards has it (only the Notes tab counts it).
       for (const g of ['senden', 'suruyor']) { await open(g); assert.equal(await panel.locator('li.cp-cs-card').filter({ hasText: 'Buy milk' }).count(), 0, `a note of the user is no card (${g})`); }
       assert.equal((await tabCounts()).bitti, '0', 'and no Done card');
       await open('notes');
-      await openDecide();
-      assert.equal(await noteRow('Buy milk').count(), 1, 'a note of the user, in the Decisions dialog');
-      await closeDecide();
+      await openNotes();
+      assert.equal(await noteRow('Buy milk').count(), 1, 'a note of the user, in the Notes dialog');
+      await closeNotes();
       // The stack covers no message: each user bubble ends left of it.
       for (const bubble of await page.getByText('Remember: buy milk', { exact: true }).all()) {
         const b = await bubble.boundingBox(); assert.ok(b === null || b.x + b.width <= box.x + 1, `a message under the stack: ${JSON.stringify(b)} / ${JSON.stringify(box)}`);
       }
-      note('1: todo_list_add from the agent shows in the card stack at the right of the chat (a note of the user: the Decisions button and dialog)');
+      note('1: todo_list_add from the agent shows in the card stack at the right of the chat (a note of the user: the Notes button and dialog)');
 
       // 2. Done in the dialog sends "Note done: <item>" once; the row leaves at once, the focus stays in the dialog.
       await send('Remember: call the bank'); await notesWait(2, 'two notes');
       await until(async () => !(await page.evaluate(() => document.querySelector('[data-composer-input]') === null)), 'idle');
       const before = calls.length;
-      await openDecide();
+      await openNotes();
       await noteRow('Call the bank').getByRole('button', { name: 'Done: Call the bank', exact: true }).click();
       await until(async () => (await noteRow('Call the bank').count()) === 0, 'the row leaves at once', 3000);
       assert.equal(await inDialog(), true, 'the focus stays in the dialog');
       await until(() => calls.slice(before).some((c) => c.newest === 'Note done: Call the bank'), 'the model got "Note done: …" as the user\'s message');
       await pause(1200);
       assert.equal(calls.slice(before).filter((c) => c.newest === 'Note done: Call the bank' && !c.after).length, 1, 'one message for one click');
-      await closeDecide();
-      assert.equal(await decideBtn.getAttribute('aria-label'), decideLabel(1), 'the done note is out of the count at once');
+      await closeNotes();
+      assert.equal(await notesBtn.getAttribute('aria-label'), notesLabel(1), 'the done note is out of the count at once');
       // The fake model plays the assistant: "Do this for me: …" gives the item owner agent: a Running card.
       await send('Do this for me: Call the bank');
       await open('suruyor');
@@ -303,7 +301,7 @@ try {
       assert.match((await input.innerText()).replace(/\n+/g, '\n').trim(), /ship it\nTo-do: Call the bank\nWho does it: Damon$/, `after the command's text (${goalBefore})`);
       await pause(1500); assert.equal(calls.length, sentBefore, 'nothing was sent');
       await clear();
-      note('2: Done (Decisions dialog) sent "Note done: …" once, the row left at once, the focus stayed in the dialog; sent "Do this for me", the item is a Running card; its → writes after a command, nothing sent');
+      note('2: Done (Notes dialog) sent "Note done: …" once, the row left at once, the focus stayed in the dialog; sent "Do this for me", the item is a Running card; its → writes after a command, nothing sent');
 
       // 3. The agent removes a done item.
       await send('Is the milk done?');
@@ -311,9 +309,9 @@ try {
       assert.match((await until(() => calls.find((c) => /Is the milk done\?/.test(c.newest) && c.after), 'remove result')).result, /^Removed [0-9a-f]{8} \(completed\): "Buy milk"/);
       note('3: todo_list_remove from the agent (reason completed) removes the item');
 
-      // 4. Remove (Decisions dialog) with one key, no confirmation; the focus stays in the dialog, then in the panel.
+      // 4. Remove (Notes dialog) with one key, no confirmation; the focus stays in the dialog, then in the panel.
       await send('Remember: buy milk'); await notesWait(1, 'a note again');
-      await openDecide();
+      await openNotes();
       const removeButton = noteRow('Buy milk').getByRole('button', { name: 'Remove: Buy milk', exact: true });
       await removeButton.waitFor({ timeout: 5000 });
       await removeButton.focus(); assert.equal(await removeButton.evaluate((b) => b === document.activeElement), true, 'keyboard focus');
@@ -323,9 +321,9 @@ try {
       await until(async () => !JSON.parse(await readFile(todoFile, 'utf8')).lists[sessionId].some((i) => i.text === 'Buy milk'), 'removed on the Host', 5000);
       assert.equal(await page.locator('[role="alertdialog"]').count(), 0, 'no confirmation dialog');
       assert.equal(await inDialog(), true, 'the focus stays in the dialog ("All done")');
-      await closeDecide();
+      await closeNotes();
       await until(() => page.evaluate(() => document.activeElement?.closest('[data-composer-plus-todos]') != null), 'F-02: after Esc the focus is in the panel (the button is gone: its title)', 3000);
-      note('4: Remove (Decisions dialog) removes at once (keyboard Enter), no confirmation; the focus stays in the dialog, then in the panel');
+      note('4: Remove (Notes dialog) removes at once (keyboard Enter), no confirmation; the focus stays in the dialog, then in the panel');
 
       // 5. Reload: the list stays. Another chat: no panel, no tools.
       await page.reload(); await input.waitFor({ timeout: 20000 });
@@ -413,13 +411,13 @@ try {
         'the to-do nudge after a turn that started a subagent without a to-do item');
       assert.ok(!calls.slice(0, calls.findIndex((c) => /Research Rome/.test(c.newest))).some((c) => /To-do list: in your last turn/.test(c.context)), 'no nudge before it');
       await notesWait(2, 'two notes');
-      assert.match(await decideBtn.innerText(), /Decisions[\s\S]*2 note\(s\)/, 'the Decisions button: 2 notes');
-      await openDecide();
+      assert.match(await notesBtn.innerText(), /notes[\s\S]*2 note\(s\)/, 'the Notes button: 2 notes');
+      await openNotes();
       assert.deepEqual((await dlg.locator('[data-note] > span').allInnerTexts()).sort(), ['Call mom', 'Pay rent'].sort());
       assert.equal(await dlg.getByRole('button', { name: /^Give to the assistant/ }).count(), 0, 'no → in the dialog: Done covers it');
-      await closeDecide();
+      await closeNotes();
       await open('suruyor'); await until(async () => (await cards('suruyor').count()) === 3, 'three Running cards');
-      assert.deepEqual(await tabInfo(), [['senden', 'For you', '0', 'false'], ['suruyor', 'Running', '3', 'true'], ['bitti', 'Done', '1', 'false'], ['notes', 'Notes', '2', 'false']],
+      assert.deepEqual(await tabInfo(), [['senden', 'For you', '0', 'false'], ['suruyor', 'Running', '3', 'true'], ['bitti', 'Done', '1', 'false'], ['notes', 'Notes', '0', 'false']],
         'the tabs with counts: no Problem tab; Running shows, Done not');
       assert.equal((await panel.locator('.cp-st-runline').innerText()).trim(), '0 running · 3 queued', 'the Running line: nothing runs, 3 in the assistant\'s queue');
       assert.deepEqual((await cards('suruyor').locator('.cp-cs-title').allInnerTexts()).sort(), ['Book flights', 'Call the bank', 'Draft the report'], 'the assistant\'s items are Running cards');
@@ -471,7 +469,7 @@ try {
       assert.equal(await panel.getAttribute('data-open'), 'true', 'open again after a reload');
       assert.equal(await tab('suruyor').getAttribute('aria-selected'), 'true', 'Running shows again after a reload');
       assert.equal(await tab('bitti').getAttribute('aria-selected'), 'false', 'Done does not show at first');
-      await notesWait(2, 'the notes after a reload'); assert.equal(await decideBtn.getAttribute('aria-expanded'), 'false', 'the dialog is closed after a reload');
+      await notesWait(2, 'the notes after a reload'); assert.equal(await notesBtn.getAttribute('aria-expanded'), 'false', 'the dialog is closed after a reload');
       await page.mouse.move(640, 790); // no hover color in the screenshot
       note('8: the tabs (For you 0, Running 3, Done 1, Notes 2; no Problem tab), "0 running · 3 queued", no owner groups; arrows, Home and End move between the tabs; Enter on the title folds the panel; after a reload Running shows, Done not');
 
@@ -575,7 +573,7 @@ try {
         const lines = await overlaps();
         assert.ok(lines.checked > 0, `${g}: the project rows are checked`);
         assert.deepEqual(lines.faults, [], `${g}: no text runs under its icon buttons`);
-        assert.equal(await panel.getByRole('button', { name: 'Give to the assistant: Pay rent', exact: true }).count(), 0, `${g}: a note of the user has no Give to the assistant button in the panel (the Decisions dialog has Done)`);
+        assert.equal(await panel.getByRole('button', { name: 'Give to the assistant: Pay rent', exact: true }).count(), 0, `${g}: a note of the user has no Give to the assistant button in the panel (the Notes dialog has Done)`);
       }
       // A card's main step: Write in the message box on a Running card, Reply on a waiting For you card (the same data);
       // a Done card has it in its "…" menu. Each button's name starts with its text; the whole title is its tooltip.

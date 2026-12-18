@@ -852,7 +852,7 @@ newest.unmount(); older.unmount(); third.unmount(); live.unmount();
   // item (A on a For you card writes "Done: …" into the composer, never the approval); a new sentence is a new item and
   // goes back to its rank.
   {
-    const store2 = { ...store, of: () => Object.freeze({ ...store.of(), items: [...store.of().items, { id: 's1', text: 'Senden: test sunucusunu aç', owner: 'user', created: Date.now() - 60000 }] }) };
+    const store2 = { ...store, of: () => Object.freeze({ ...store.of(), items: [...store.of().items, { id: 's1', critical: true, text: 'Senden: test sunucusunu aç', owner: 'user', created: Date.now() - 60000 }] }) };
     const written = [];
     const stack2 = mount(StatusPanel, { ...cardProps, store: store2, composer: (id, text) => { written.push(text); return true; } });
     view = chat(user(540, 'w3'), tail(54, 550, `Ready.\n\n${block(CARD)}`)); dock.render(); await flush(); dock.render(); await flush();
@@ -917,8 +917,7 @@ newest.unmount(); older.unmount(); third.unmount(); live.unmount();
     }
     stack2.unmount();
   }
-  // A choice (karar): the option list of the newest answer, published by CardChoices. It is the first For you card; its
-  // buttons are under the answer only (one set on screen); 1–9 pick while it is the active item.
+  // Live options belong to Decisions. The panel keys cannot send an unseen choice.
   const choiceFrom = cardSent.length; // one store for the buttons, the card and the keys (as in the app)
   // The answer has a block too: the approval (with its Onayla) is the active item first.
   view = chat(user(600, 'v'), tail(60, 610, `${block(CARD)}\n\nWhich one?\n\n**Seçenekler:**\n1. Kendisi alsın\n2. Bana sorsun`));
@@ -927,63 +926,19 @@ newest.unmount(); older.unmount(); third.unmount(); live.unmount();
   dock.render(); await flush(); dock.render(); await flush();
   tree = stack.render();
   assert.deepEqual(active(tree), ['onay'], 'the approval waits: it stays active');
-  const karar = find(tree, (n) => n.p?.['data-card'] === 'karar')[0];
-  assert.ok(karar, 'the choice is a card in For you');
+  assert.equal(find(tree, (n) => n.p?.['data-card'] === 'karar').length, 0);
   const sendenTab = find(tree, (n) => n.t === 'button' && n.p.role === 'tab' && n.p['data-tab'] === 'senden')[0];
-  assert.equal(texts(find(sendenTab, (n) => n.p?.className === 'cp-td-count')[0]).join(''), '1', 'the For you tab counts the choice');
-  assert.deepEqual(find(karar, (n) => n.p?.['data-act'] === 'main').map((n) => texts(n).join('')), ['cards.choose'], 'Seç while its buttons show');
-  input = { ...input, draft: 'x' }; choices.render(); await flush(); choices.render();
-  assert.equal(find(find(stack.render(), (n) => n.p?.['data-card'] === 'karar')[0], (n) => n.p?.['data-act'] === 'main').length, 0, 'a draft hides the buttons: no Seç that does nothing');
-  input = { ...input, draft: '' }; choices.render(); await flush(); choices.render();
-  assert.equal(find(karar, (n) => n.t === 'button' && n.p['data-composer-plus-choice'] !== undefined).length, 0, 'no second set of option buttons in the panel');
-  {
-    const realNow4 = Date.now; let clock = realNow4(); Date.now = () => clock;
-    try {
-      panelOf(stack.render()).p.onKeyDown({ key: '2', preventDefault() {}, target: { closest: () => null } }); clock += 1000;
-      panelOf(stack.render()).p.onKeyDown({ key: '2', preventDefault() {}, target: { closest: () => null } }); await flush();
-      assert.equal(cardSent.length, choiceFrom, '2 while the approval is active: nothing');
-      panelOf(stack.render()).p.onKeyDown({ key: 'j', preventDefault() {}, target: { closest: () => null } });
-      assert.deepEqual(active(stack.render()), ['karar|karar'], 'J: the choice is active');
-      clock += 10; panelOf(stack.render()).p.onKeyDown({ key: '2', preventDefault() {}, target: { closest: () => null } }); await flush();
-      assert.equal(cardSent.length, choiceFrom, '2 at once: nothing (the 800 ms guard)');
-      clock += 1000; panelOf(stack.render()).p.onKeyDown({ key: '2', preventDefault() {}, target: { closest: () => null } });
-      panelOf(stack.render()).p.onKeyDown({ key: '2', preventDefault() {}, target: { closest: () => null } }); await flush();
-      assert.deepEqual(cardSent.slice(choiceFrom), [['D', 'Option 2: Bana sorsun']], '2 picks option 2 once (Option picks\' path)');
-    } finally { Date.now = realNow4; }
-  }
-  // → while dsh's İşlem akışı tab shows (fix/process-flow-tab-switch, review 2): the option buttons are in the Sohbet view,
-  // so → clicks dsh's first view tab (Sohbet) and focuses the option button when it comes, for at most 600 ms. With the
-  // reply cards over a hidden chat, only a card's button counts. `at`: when the button comes (ms after →).
-  {
-    const later = (ms) => new Promise((r) => setTimeout(r, ms));
-    const run = async ({ shownChat, at = 80 }) => {
-      let view = 'trajectory'; let drawn = false; const log = [];
-      const btn = (name) => ({ focus: () => log.push(`focus ${name}`), scrollIntoView() {} });
-      const card = btn('card'); const own = btn('chat');
-      const slot = { querySelector: (q) => (q === '[data-chat-flow]' && view === 'chat' ? {} : null) };
-      const tab = { click: () => { log.push('tab'); view = 'chat'; } };
-      const host = {
-        // The chat's own button: at once with the Sohbet view while the cards hide it, after a moment while the chat shows.
-        querySelector: (q) => (q === '[data-conversation-scroll] [data-slot="conversation.view"]' ? slot
-          : q === '[data-composer-plus-reply-feed] .cp-rc-opt' ? (drawn && !shownChat ? card : null)
-          : q === '[data-composer-plus-option-picks] button' ? (view === 'chat' && (drawn || !shownChat) ? own : null) : null),
-        closest: (q) => (q === '[data-phase]' ? { querySelector: (s) => (s === '[data-conversation-tabs] [role="tab"]' ? tab : null) } : null) };
-      const flag = (v) => ({ subscribe: () => () => {}, getSnapshot: () => v, set() {} });
-      const panel = mount(StatusPanel, { ...cardProps, host, replyFlag: flag(true), chatShown: flag(shownChat) });
-      const canvasBtns = () => find(panel.render(), (n) => n.p?.['data-composer-plus-canvas-open'] === '').length;
-      assert.equal(canvasBtns(), 0, 'İşlem akışı: no canvas button (the canvas would cover that view)');
-      const arrow = find(find(panel.render(), (n) => n.p?.['data-card'] === 'karar')[0], (n) => n.p?.['data-act'] === 'main')[0];
-      assert.ok(arrow, '→ of the choice card');
-      arrow.p.onClick(); await later(40); const early = [...log];
-      await later(at - 40); drawn = true; await later(80);
-      assert.equal(canvasBtns(), 1, 'Sohbet: the canvas button again');
-      panel.unmount(); return { early, log };
-    };
-    assert.deepEqual(await run({ shownChat: false }), { early: ['tab'], log: ['tab', 'focus card'] }, 'the cards hide the chat: Sohbet, then the card\'s button when it comes (not the chat\'s hidden one)');
-    assert.deepEqual(await run({ shownChat: true }), { early: ['tab'], log: ['tab', 'focus chat'] }, 'the chat shows: Sohbet, then the chat\'s own button when it comes');
-    assert.deepEqual(await run({ shownChat: false, at: 400 }), { early: ['tab'], log: ['tab', 'focus card'] }, 'a button at 400 ms: inside the 600 ms budget, it takes the focus');
-    assert.deepEqual(await run({ shownChat: false, at: 800 }), { early: ['tab'], log: ['tab'] }, 'a button at 800 ms: the wait ended at 600 ms, nothing takes the focus later');
-  }
+  assert.equal(texts(find(sendenTab, (n) => n.p?.className === 'cp-td-count')[0]).join(''), '0');
+  assert.equal(texts(find(tree, (n) => n.p?.['data-decide-count'] !== undefined)[0]).join(''), '1');
+  panelOf(tree).p.onKeyDown({ key: '2', preventDefault() {}, target: { closest: () => null } });
+  await flush(); assert.equal(cardSent.length, choiceFrom);
+  const scoped = mount(StatusPanel, { ...cardProps, store: { ...store, of: () => ({ ...store.of(), projects: [{ id: 'web', title: 'Web', chats: [] }] }) } });
+  find(scoped.render(), (n) => n.t === 'select')[0].p.onChange({ target: { value: 'web' } });
+  assert.equal(onayCard(scoped.render()), undefined, 'a filter cannot authorize chat-wide work');
+  find(scoped.render(), (n) => n.p?.['data-global-approval'] !== undefined)[0].p.onClick();
+  assert.ok(texts(onayCard(scoped.render())).includes(CARD), 'All restores the original offer');
+  assert.equal(cardSent.length, choiceFrom, 'switching projects never approves');
+  scoped.unmount();
   choices.unmount(); assert.equal(offers.choiceOf('D'), undefined, 'unmount: the choice goes');
   view = chat(user(700, 'u'), tail(70, 710, `Ready.\n\n${block(CARD)}`)); dock.render(); await flush(); dock.render(); await flush();
   tree = stack.render();
@@ -1050,7 +1005,9 @@ try {
   assert.match(APPROVE_SECTION, /Write at most one `onay` block per answer/);
   // One button at a time (the owner, 2026-11-12: a click removes the other buttons): the pending approvals in one block.
   assert.match(APPROVE_SECTION, /Write at most one `onay` block in the chat at a time\. When several approvals are pending, put them in one sentence in one block \(only the newest block gets a button\)\./, 'one block for the pending approvals');
-  assert.match(APPROVE_SECTION, /After a user message, when an approval is still pending, include it again in the next `onay` block, together with any new approval\./, 'a pending approval comes back in the next block');
+  assert.match(APPROVE_SECTION, /Never repeat an unchanged request because of news, a reminder, an agent result or another user message/);
+  assert.match(APPROVE_SECTION, /Reissue only for changed scope, expired consent, a new guard requirement or an explicit request to show it again/);
+  assert.match(APPROVE_SECTION, /Never bundle a live deploy with any other approval/);
   // The rule's limit is the client's limit (approvable: a longer block gets no button), one value on both halves.
   assert.equal(HOST_MAX, APPROVAL_MAX, 'the Host and the client use the same limit');
   assert.match(APPROVE_SECTION, new RegExp(`Keep the block at most ${APPROVAL_MAX} characters, always: a longer block shows only as code, without the button\\.`), 'the length limit');

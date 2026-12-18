@@ -227,12 +227,12 @@ await check('item 2: an Auto review denial, then a reply of only [quiet]', async
 });
 
 await check('item 4: an approval to-do for the user without an onay block', async () => {
-  const turn = (args, reply, error = false) => {
+  const turn = (args, reply, error = false, added = true) => {
     push('damon', 'turn/start', {});
     typed('damon', 'Tether kartını kaldır');
     const callId = `t${seq}`;
     push('damon', 'tool/call', { name: 'todo_list_add', callId, arguments: JSON.stringify(args) });
-    push('damon', 'tool/result', result(callId, error ? 'Error: text is 1 to 500 characters.' : `Added 1a2b3c4d (owner ${args.owner ?? 'user'}): ${JSON.stringify(args.text)}`, error));
+    push('damon', 'tool/result', result(callId, error ? 'Error: text is 1 to 500 characters.' : `${added ? "Added" : "Already on the list:"} 1a2b3c4d (owner ${args.owner ?? 'user'}): ${JSON.stringify(args.text)}`, error));
     say('damon', reply);
     push('damon', 'turn/end', { reason: { kind: 'completed' } });
   };
@@ -241,8 +241,10 @@ await check('item 4: an approval to-do for the user without an onay block', asyn
   assert.deepEqual(notesOf(await step('damon', [])), [], 'a step without a message: the note waits');
   const [note, more] = notesOf(await step('damon'));
   assert.equal(more, undefined, 'one note');
-  assert.match(note, /you added an approval item for the user \("Onay: Tether kart kaldırma düzeltmesi main'e"\) without an `onay` block\. Write the `onay` block now, or remove the item with todo_list_remove\./);
+  assert.match(note, /you added an approval item for the user \("Onay: Tether kart kaldırma düzeltmesi main'e"\) without an `onay` block\. Check scope first\..*Never repeat a pending request\./);
   assert.deepEqual(notesOf(await step('damon')), [], 'once');
+  turn({ text: "Onay: Tether kart kaldırma düzeltmesi main'e" }, 'Tamam.', false, false);
+  assert.deepEqual(notesOf(await step('damon')), [], 'refreshing a pending item does not ask again');
   turn({ text: 'Onay:   Tether imzası  yenilensin' }, 'Tamam.');
   assert.equal(notesOf(await step('damon')).length, 1, 'a new item without an owner is the user\'s');
   turn({ text: "Onay: Tether kart kaldırma düzeltmesi main'e", owner: 'user' }, "**Onay gerekiyor.**\n\n```onay\nOnaylıyorum: Tether kart kaldırma düzeltmesi main'e alınsın (canlı değil).\n```");
@@ -1866,7 +1868,7 @@ await check('item 14: an old approval item behind the "onay daha bekliyor" line'
   reply(line);
   const [note, more] = notesOf(await step('damon'));
   assert.equal(more, undefined, 'one note');
-  assert.equal(note, `Composer Plus → Assistant: your last answer says that approvals still wait ("onay daha bekliyor" or "onay bekliyor"), and the oldest approval that waits for the user (${JSON.stringify(old.text)}) has waited 41 hours. Put this approval into your next \`onay\` block, or ask the user in one line whether it is still needed and remove the item with todo_list_remove when it is not.`);
+  assert.equal(note, `Composer Plus → Assistant: your last answer says that approvals still wait ("onay daha bekliyor" or "onay bekliyor"), and the oldest approval that waits for the user (${JSON.stringify(old.text)}) has waited 41 hours. Reconcile silently. Remove resolved items with todo_list_remove. Age alone never warrants another approval request.`);
   reply(line);
   assert.equal(notesOf(await step('damon')).length, 1, 'the next such reply gets the note again');
   todosOn = false;
@@ -1947,7 +1949,7 @@ await check('item 17: a final reply without "bekliyor" reads no rollback marker'
 // Error review of 2026-12-06 (Damon's chat, 2026-12-05 21:52 to 2026-12-06 03:28): Damon kept its pending approvals as
 // items of owner "agent" with a `waiting` reason, and its final replies said "7 onay bekliyor:" (no "daha"), so the
 // old-approval note did not see eight items that waited 15 to 50 hours. The item's age starts at `waiting.since`.
-const oldNote = (text, hours) => `Composer Plus → Assistant: your last answer says that approvals still wait ("onay daha bekliyor" or "onay bekliyor"), and the oldest approval that waits for the user (${JSON.stringify(text)}) has waited ${hours} hours. Put this approval into your next \`onay\` block, or ask the user in one line whether it is still needed and remove the item with todo_list_remove when it is not.`;
+const oldNote = (text, hours) => `Composer Plus → Assistant: your last answer says that approvals still wait ("onay daha bekliyor" or "onay bekliyor"), and the oldest approval that waits for the user (${JSON.stringify(text)}) has waited ${hours} hours. Reconcile silently. Remove resolved items with todo_list_remove. Age alone never warrants another approval request.`;
 await check('item 14b: an agent item that waits for an approval, behind the "onay bekliyor" line', async () => {
   await step('damon');
   const H = 3600000;

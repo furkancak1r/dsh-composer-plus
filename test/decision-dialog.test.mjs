@@ -89,12 +89,12 @@ const dialog = { open: false, modal: 0, showModal() { this.open = true; this.mod
   querySelector: (sel) => (sel === '[data-dc-focus]' ? { focus: () => focused.push(current() ?? 'rest') } : null) };
 const removed = []; let failRemove = false; let busy = false;
 const remove = async (id) => { removed.push(id); return !failRemove; };
-let tree;
+let tree; let notesOnly = false;
 const find = (n, pred) => { if (n === null || typeof n !== 'object') return []; if (Array.isArray(n)) return n.flatMap((c) => find(c, pred)); return [...(pred(n) ? [n] : []), ...(n.c ?? []).flat(Infinity).flatMap((c) => find(c, pred))]; };
 const text = (n) => (typeof n === 'string' ? n : Array.isArray(n) ? n.map(text).join(' ') : n?.c ? text(n.c) : '');
 const render = () => {
   hi = 0; pending = [];
-  tree = DecisionDialog({ sessionId: 's-a', notes, decide, setDecide, picks, remove, busy, t, lang: 'tr', onClose: () => { closed += 1; } });
+  tree = DecisionDialog({ sessionId: 's-a', notes, notesOnly, decide, setDecide, picks, remove, busy, t, lang: 'tr', onClose: () => { closed += 1; } });
   tree.p.ref.current = dialog; for (const f of pending) f();
   return tree;
 };
@@ -200,8 +200,8 @@ clock += 900; btn('skip').p.onClick(); render();
 // All decisions answered or skipped: the notes, with "back to the skipped" (d2).
 assert.equal(current(), undefined);
 const noteRows = () => find(tree, (n) => n.t === 'li' && n.p['data-note'] !== undefined);
-assert.deepEqual(noteRows().map((n) => n.p['data-note']), ['n1', 'n2'], 'the other notes after the decisions');
-assert.equal(focused.at(-1), 'rest', 'after the last card the focus goes to the notes title (it stays in the dialog)');
+assert.equal(noteRows().length, 0, 'skipping decisions does not open notes');
+assert.equal(focused.at(-1), 'rest', 'focus stays inside the dialog');
 assert.match(text(btn('back')), /Atlananlara dön \(1\)/);
 btn('back').p.onClick(); render(); assert.equal(current(), 'd2', 'the skipped card comes back');
 clock += 500;
@@ -212,6 +212,10 @@ field().p.onChange({ target: { value: '  Hafta sonu alınsın  ' } }); render();
 assert.equal(btn('send').p.disabled, undefined, 'Gönder is never disabled'); assert.equal(btn('send').p['aria-label'], 'Gönder: Hafta sonu alınsın', 'its name says what it sends');
 press('Enter', { closest: (sel) => (sel === '.cp-dc-other input' ? {} : null) }); await flush(); render(); clock += 500;
 assert.deepEqual(sent.at(-1), ['s-a', 'Karar: Karar ver: yedek gece mi alınsın? → Hafta sonu alınsın'], 'another answer');
+assert.equal(noteRows().length, 0, 'finishing decisions does not open notes');
+assert.match(text(tree), /Hepsi bitti/);
+notesOnly = true; render();
+assert.deepEqual(noteRows().map((n) => n.p['data-note']), ['n1', 'n2'], 'explicit Notes access');
 // The notes: Yaptım sends "Not tamam: <item>", Atla hides it here, Sil removes it (the old ×); then "Hepsi bitti" and Kapat.
 const rowBtns = (id) => find(noteRows().find((n) => n.p['data-note'] === id), (n) => n.t === 'button');
 assert.deepEqual(rowBtns('n1').map(text), ['Yaptım', 'Atla', 'Sil'], 'Yaptım, Atla and Sil on each note');
@@ -237,6 +241,7 @@ assert.equal(focused.at(-1), 'rest', 'the end line gets the focus');
 clock += 3600000; render();
 assert.equal(current(), undefined, 'an hour later no answered decision is back'); assert.equal(noteRows().length, 0, 'and no done or removed note');
 btn('close').p.onClick(); assert.equal(closed, 1, 'Kapat closes it');
+notesOnly = false;
 // A decision card has Sil too; the "Başka bir cevap" text belongs to its card (the next card's field is empty).
 {
   decide = { answered: new Map(), drafts: new Map(), later: [], error: null }; hooks = []; render(); clock += 900;
@@ -518,25 +523,21 @@ for (const h of hooks) h?.off?.(); assert.equal(dialog.open, false); assert.equa
   assert.match(text(find(cards5()[1], (n) => n.p?.['data-unverified'] !== undefined)[0]), /doğrulanmadı/, 'the not verified tag');
   clock += 1000; cards5()[0].p.onClick(); await flush(); draw();
   assert.deepEqual(sent.at(-1), ['s-s', 'Öneri: E2E testlerini CI\'a al — Testler her push\'ta koşsun.'], 'one click sends the suggestion as the user\'s message');
-  assert.match(text(cards5()[0]), /✓ Gönderildi/); assert.equal(cards5()[0].p['aria-disabled'], true);
-  const n5 = sent.length; clock += 1000; cards5()[0].p.onClick(); await flush(); assert.equal(sent.length, n5, 'a sent card does not send again');
-  // A failed send: the card can be sent again, and the reason shows.
-  failSend = 'the chat is closed'; clock += 1000; cards5()[1].p.onClick(); await flush(); draw(); failSend = null;
-  assert.equal(cards5()[1].p['aria-disabled'], false, 'a failed send: the card can go again'); assert.match(text(find(tree, (n) => n.p?.role === 'alert')[0]), /Gönderilemedi: the chat is closed/, 'a failed send shows its reason in the window');
-  assert.ok(sent.slice(saved[2]).every(([, m]) => /^Öneri: /.test(m)), 'every sent text is a suggestion');
-  // × of a card: deletes that card (its raw index: the approval card between them never shows); a failed delete
-  // keeps the card and says so.
+  assert.deepEqual(dismissedSg, [0], 'successful send consumes the original Host item');
+  assert.equal(cards5().length, 1);
+  assert.equal(cards5()[0].p['aria-disabled'], false, 'the shifted item is still sendable');
+  failSend = 'the chat is closed'; clock += 1000; cards5()[0].p.onClick(); await flush(); draw(); failSend = null;
+  assert.equal(cards5()[0].p['aria-disabled'], false);
+  assert.match(text(find(tree, (n) => n.p?.role === 'alert')[0]), /the chat is closed/);
+  assert.deepEqual(dismissedSg, [0], 'failed sends never dismiss');
   const delBtns = () => find(tree, (n) => n.t === 'button' && n.p['data-suggestion-delete'] !== undefined);
-  assert.equal(delBtns().length, 2, 'each card has its ×');
-  assert.match(delBtns()[1].p['aria-label'], /sil: Yeni proje: ortak log görüntüleyici/i, 'the × names its card');
-  dismissOk = false; clock += 1000; delBtns()[1].p.onClick({ stopPropagation() {} }); await flush(); draw();
-  assert.deepEqual(dismissedSg, [2], 'the delete asks for the card index');
-  assert.equal(cards5().length, 2, 'a failed delete keeps the card');
-  assert.match(text(find(tree, (n) => n.p?.role === 'alert')[0]), /Öneri silinemedi/, 'a failed delete says so');
-  dismissOk = true; clock += 1000; delBtns()[1].p.onClick({ stopPropagation() {} }); await flush(); draw();
-  assert.deepEqual(dismissedSg, [2, 2], 'the delete asks again');
-  assert.equal(cards5().length, 1, 'the card is gone');
-  assert.match(text(cards5()[0]), /E2E testlerini CI'a al/, 'the other card stays');
+  dismissOk = false; clock += 1000; delBtns()[0].p.onClick(); await flush(); draw();
+  assert.deepEqual(dismissedSg, [0, 1], 'blocked card keeps its Host position');
+  assert.equal(cards5().length, 1);
+  assert.match(text(find(tree, (n) => n.p?.role === 'alert')[0]), /Öneri silinemedi/);
+  dismissOk = true; clock += 1000; delBtns()[0].p.onClick(); await flush(); draw();
+  assert.deepEqual(dismissedSg, [0, 1, 1]); assert.equal(cards5().length, 0);
+
   // With a decision on screen, the suggestion cards come after the card area; still no ask button.
   {
     hooks = []; hi = 0; pending = [];
@@ -546,5 +547,33 @@ for (const h of hooks) h?.off?.(); assert.equal(dialog.open, false); assert.equa
     assert.equal(find(withCard, (n) => n.t === 'button' && n.p['data-dc'] === 'suggest').length, 0, 'no ask button with a decision on screen');
   }
   [hooks, decide] = saved;
+}
+// A live option uses its actual offer, and only a successful pick retires the persisted copy.
+{
+  hooks = []; decide = { answered: new Map(), drafts: new Map(), later: [] };
+  const offer = { seq: 120, topic: 'Publish?', options: [{ n: 1, label: 'Yes' }, { n: 2, label: 'No' }] };
+  const saved = { id: 'saved', text: 'Decide: Publish?', options: ['No', 'Yes'] };
+  const other = { id: 'other', text: 'Decide: Archive?', options: ['Yes', 'No'] };
+  const { decisions, duplicates } = decisionQueue([saved, other], decide, { offer });
+  assert.deepEqual(decisions, [other]);
+  assert.deepEqual(duplicates, [saved]);
+  assert.deepEqual(decisionQueue([saved, other], decide, { offer: { ...offer, topic: undefined } }).decisions, [saved, other]);
+  assert.equal(decisionQueue([saved, { ...saved, id: 'copy' }], decide, { offer }).decisions.length, 2, 'ambiguous matches stay open');
+  const calls = [];
+  const draw = (empty, busy = false) => {
+    hi = 0; pending = [];
+    tree = DecisionDialog({ sessionId: 'live', choice: { offer, empty, state: { busy } }, duplicates,
+      notes: [], decide, setDecide, picks: { pick: async (...args) => { calls.push(args); return calls.length === 2; } }, t });
+    tree.p.ref.current = dialog; for (const f of pending) f();
+  };
+  clock += 1000; draw(false); clock += 1000;
+  assert.ok(optionBtns().every((b) => b.p.disabled));
+  optionBtns()[1].p.onClick(); press('2'); assert.deepEqual(calls, [], 'draft blocks clicks and keys');
+  draw(true, true); optionBtns()[1].p.onClick(); press('2'); assert.deepEqual(calls, [], 'busy blocks both paths');
+  draw(true); press('Enter'); assert.deepEqual(calls, [], 'no implicit live choice');
+  optionBtns()[1].p.onClick(); await flush(); assert.equal(decide.answered.size, 0);
+  clock += 1000; draw(true); press('2'); press('2'); await flush();
+  assert.deepEqual(calls, [['live', offer, 2], ['live', offer, 2]]);
+  assert.deepEqual([...decide.answered.keys()], ['saved'], 'unrelated Yes/No questions remain unanswered');
 }
 console.log('decision-dialog: ok');
