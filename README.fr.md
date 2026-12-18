@@ -299,11 +299,11 @@ Vérifiez les heures silencieuses, la plage horaire et la limite. Une même comb
 
 ### Pourquoi PDOS bloque-t-il un nouvel essai ?
 
-Si l’envoi est incertain, consultez la discussion liée. La demande a pu arriver. Un nouvel essai exige un contrôle en échec lors de la dernière exécution et un agent inactif.
+Si l’envoi est incertain, consultez la discussion liée. La demande a pu arriver. Un nouvel essai exige un contrôle en échec lors de la dernière exécution et un agent inactif. Dès le niveau d’autonomie 3, PDOS examine immédiatement les tâches prêtes, ignore celles qui sont bloquées et peut en lancer deux automatiquement en parallèle dans des dossiers indépendants. Dans des dossiers identiques ou imbriqués, elles se succèdent.
 
 ### Pourquoi la tâche reste-t-elle en attente ?
 
-Pour une tâche ajoutée plus tard, envoyez son titre exact à Damon ou désactivez puis réactivez la fonction. Après un tour terminé normalement, Damon peut lancer au repos une seule vérification des éléments correspondants qui lui sont confiés. Les attentes, décisions et tâches existantes sont ignorées. Un nouveau message annule la vérification en attente. Elle ne donne aucune permission et ne garantit pas l’exécution.
+Les listes enregistrées et les titres seuls demandent uniquement un examen. Pour un projet, envoyez `Queue: [workspaceId] title` avec l’ID de l’espace de travail et le titre exact. Sans projet, utilisez `Queue: title`. Si deux projets ont des tâches de même titre, indiquez l’espace de travail. Les correspondances ambiguës sont ignorées. Chaque tâche admissible peut faire l’objet d’une seule tentative de démarrage. Les validations de dsh restent nécessaires. Une tentative ne prouve pas que la tâche est terminée. Arrêter l’examen vide la file sans annuler le travail déjà lancé.
 
 **Comment ajouter un panneau Modifications / diff git à DeepSeek Harness ?** Installez `dsh-composer-plus`, puis barre latérale droite → `+` → **Modifications**.
 

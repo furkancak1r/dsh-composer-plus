@@ -299,11 +299,11 @@ Confira o horário de silêncio, a janela e o limite. A mesma combinação de es
 
 ### Por que o PDOS bloqueou a nova tentativa?
 
-Se houver dúvida sobre o envio, confira o chat vinculado. A solicitação pode ter chegado. Tentar de novo exige uma verificação com falha na última execução e o agente inativo.
+Se houver dúvida sobre o envio, confira o chat vinculado. A solicitação pode ter chegado. Tentar de novo exige uma verificação com falha na última execução e o agente inativo. A partir do nível de autonomia 3, o PDOS verifica imediatamente as tarefas prontas, pula as bloqueadas e pode iniciar duas automaticamente em paralelo em pastas independentes. Pastas iguais ou aninhadas exigem execução em série.
 
 ### Por que a tarefa continua na fila?
 
-Se adicionou a tarefa depois, envie o título exato ao Damon ou desative e reative o recurso. Após um turno concluído, Damon pode iniciar quando ocioso uma única revisão dos itens correspondentes sob sua responsabilidade. Ignora esperas, decisões e tarefas existentes. Uma nova mensagem cancela a revisão pendente. A revisão não concede permissões nem garante a execução.
+Listas salvas e títulos sem prefixo pedem apenas uma revisão. Para um projeto, envie `Queue: [workspaceId] title` com o ID do espaço de trabalho e o título exato. Sem projeto, use `Queue: title`. Se dois projetos tiverem tarefas com o mesmo título, indique o espaço de trabalho. Correspondências ambíguas são ignoradas. Há no máximo uma tentativa de início por tarefa elegível. As aprovações do dsh continuam valendo. Uma tentativa não significa conclusão. Parar a revisão limpa a fila pendente sem desfazer o que já começou.
 
 **Como adiciono um painel de alterações / git diff ao DeepSeek Harness?** Instale `dsh-composer-plus` e depois use barra lateral direita → `+` → **Alterações**.
 

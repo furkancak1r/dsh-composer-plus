@@ -299,11 +299,11 @@ Periksa jam tenang, rentang waktu aktif, dan sisa batas tindakan. Kombinasi ruan
 
 ### Mengapa PDOS memblokir percobaan ulang?
 
-Jika pengiriman belum pasti, periksa chat terkait. Permintaan mungkin sudah sampai. Percobaan ulang memerlukan catatan pemeriksaan yang gagal pada eksekusi terakhir dan agen yang tidak sedang berjalan.
+Jika pengiriman belum pasti, periksa chat terkait. Permintaan mungkin sudah sampai. Percobaan ulang memerlukan catatan pemeriksaan yang gagal pada eksekusi terakhir dan agen yang tidak sedang berjalan. Mulai tingkat otonomi 3, PDOS segera memeriksa tugas siap, melewati yang terblokir, dan dapat otomatis memulai dua tugas secara paralel di folder proyek terpisah. Tugas di folder yang sama atau bersarang berjalan bergiliran.
 
 ### Mengapa tugas masih dalam antrean?
 
-Jika pekerjaan ditambahkan kemudian, kirim judul persisnya ke Damon atau nonaktifkan lalu aktifkan kembali fitur ini. Setelah giliran selesai dengan baik, Damon yang sedang tidak sibuk dapat meninjau sekali entri cocok yang ditugaskan kepadanya. Entri yang menunggu, keputusan dan tugas yang sudah ada dilewati. Pesan baru membatalkan tinjauan tertunda. Tinjauan tidak memberi izin atau menjamin pelaksanaan.
+Daftar tersimpan dan judul tanpa awalan hanya meminta peninjauan. Untuk proyek, kirim `Queue: [workspaceId] title` dengan ID ruang kerja dan judul persis. Tanpa proyek, gunakan `Queue: title`. Jika dua proyek memiliki tugas berjudul sama, tentukan ruang kerja. Kecocokan ambigu dilewati. Setiap tugas yang memenuhi syarat mendapat paling banyak satu percobaan mulai. Persetujuan dsh tetap berlaku. Percobaan tidak berarti tugas selesai. Menghentikan peninjauan mengosongkan antrean tanpa membatalkan pekerjaan yang sudah dimulai.
 
 **Bagaimana cara menambahkan panel Perubahan / diff git ke DeepSeek Harness?** Pasang `dsh-composer-plus`, lalu bilah samping kanan → `+` → **Perubahan**.
 

@@ -299,11 +299,11 @@ Kiểm tra giờ yên tĩnh, khung giờ hoạt động và hạn mức còn l�
 
 ### Vì sao PDOS chặn lần thử lại?
 
-Nếu chưa rõ yêu cầu đã đến chưa, hãy kiểm tra cuộc trò chuyện liên kết. Có thể yêu cầu đã đến. Cần có kiểm tra thất bại ở lần chạy gần nhất và tác nhân phải ngừng chạy mới có thể thử lại.
+Nếu chưa rõ yêu cầu đã đến chưa, hãy kiểm tra cuộc trò chuyện liên kết. Có thể yêu cầu đã đến. Cần có kiểm tra thất bại ở lần chạy gần nhất và tác nhân phải ngừng chạy mới có thể thử lại. Từ mức tự chủ 3, PDOS kiểm tra ngay các tác vụ sẵn sàng, bỏ qua mục bị chặn và có thể tự động khởi chạy song song hai tác vụ trong các thư mục độc lập. Các tác vụ trong cùng thư mục hoặc thư mục lồng nhau chạy lần lượt.
 
 ### Vì sao tác vụ vẫn trong hàng đợi?
 
-Nếu bạn thêm việc sau đó, hãy gửi đúng tiêu đề cho Damon hoặc tắt rồi bật lại tính năng. Sau khi lượt kết thúc thành công, Damon có thể kiểm tra một lần khi rảnh các mục khớp được giao cho mình. Bỏ qua các mục đang chờ, quyết định và tác vụ đã có. Tin nhắn mới hủy lần kiểm tra đang chờ. Kiểm tra không cấp quyền hay bảo đảm thực thi.
+Danh sách đã lưu và tiêu đề không có tiền tố chỉ yêu cầu xem xét. Với dự án, gửi `Queue: [workspaceId] title` kèm ID không gian làm việc và tiêu đề chính xác. Nếu chưa gán dự án, dùng `Queue: title`. Nếu hai dự án có tác vụ trùng tiêu đề, hãy chỉ định không gian làm việc. Hệ thống bỏ qua kết quả không rõ ràng. Mỗi tác vụ đủ điều kiện được thử khởi chạy tối đa một lần. Quy trình phê duyệt của dsh vẫn áp dụng. Thử chạy không có nghĩa là hoàn tất. Dừng xem xét sẽ xóa hàng đợi nhưng không hoàn tác việc đã bắt đầu.
 
 **Làm sao để thêm bảng Thay đổi / git diff vào DeepSeek Harness?** Cài `dsh-composer-plus`, rồi vào thanh bên phải → `+` → **Thay đổi**.
 

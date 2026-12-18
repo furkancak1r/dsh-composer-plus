@@ -297,11 +297,11 @@ Check quiet hours, the work window and the rule’s budget. The same workspace, 
 
 ### Why did PDOS block a retry?
 
-If delivery is uncertain, check the linked chat first. The prompt may have arrived. A retry requires a failed check for the latest execution and no running agent.
+If delivery is uncertain, check the linked chat first. The prompt may have arrived. A retry requires a failed check for the latest execution and no running agent. Automatic scheduling starts at autonomy level 3. PDOS checks ready tasks immediately and skips blocked ones. Up to two tasks can run in independent project folders. Tasks in the same or nested folders run one at a time.
 
 ### Why did a task stay queued?
 
-Added a to-do later? Send its exact title to Damon or turn the switch off and back on. After a completed turn, idle Damon can start one review of matching agent-owned items. Waiting items, decisions and existing tasks are skipped. A newer message cancels a pending review. Review grants no permissions and does not guarantee execution.
+Saved lists and bare titles request review only. For a project, send `Queue: [workspaceId] title` with the workspace ID and exact title. Use `Queue: title` for an unassigned item. If two projects have the same title, specify the workspace. Ambiguous matches are skipped. Each eligible item gets at most one start attempt. Native approvals still apply. An attempt does not mean completion. Stopping review clears pending work but cannot undo work already started.
 
 **How do I add a Changes / git diff panel to DeepSeek Harness?** Install `dsh-composer-plus`, then right sidebar → `+` → **Changes**.
 

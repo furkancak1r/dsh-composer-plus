@@ -299,11 +299,11 @@ Sessiz saatleri, çalışma aralığını ve kalan eylem sayısını kontrol edi
 
 ### PDOS yeniden denemeyi neden engelledi?
 
-Gönderim belirsizse önce bağlı sohbeti kontrol edin. İstek ulaşmış olabilir. Yeniden denemek için son çalıştırmada başarısız bir kontrol kaydı olmalı ve ajan çalışmıyor olmalı.
+Gönderim belirsizse önce bağlı sohbeti kontrol edin. İstek ulaşmış olabilir. Yeniden denemek için son çalıştırmada başarısız bir kontrol kaydı olmalı ve ajan çalışmıyor olmalı. Özerklik düzeyi 3 ve üzerindeyken PDOS hazır işleri hemen değerlendirir, engellenenleri atlar ve bağımsız proje klasörlerinde iki işi otomatik olarak paralel başlatabilir. Aynı veya iç içe klasörlerde işler sırayla yürür.
 
 ### İş neden kuyrukta kaldı?
 
-İşi sonradan eklediyseniz tam başlığını Damon’a gönderin veya özelliği kapatıp açın. Tur başarıyla bitince Damon boştaysa kendisine ait eşleşen maddeler için tek bir inceleme başlatabilir. Bekleyen, karar gerektiren veya mevcut bir görevle eşleşen maddeleri atlar. Yeni mesaj bekleyen incelemeyi iptal eder. İnceleme izin vermez ve işin yapılacağını garanti etmez.
+Kayıtlı liste ve tek başına gönderilen başlık yalnızca inceleme içindir. Proje için `Queue: [workspaceId] title` biçiminde çalışma alanı kimliğini ve başlığın aynısını gönderin. Projesiz işlerde `Queue: title` kullanın. İki projede aynı başlık varsa çalışma alanını belirtin. Belirsiz eşleşmeler atlanır. Her uygun iş için en fazla bir başlatma denemesi yapılır. dsh onayları geçerlidir. Deneme işin bittiğini göstermez. İncelemeyi durdurmak bekleyenleri temizler, başlamış işleri geri almaz.
 
 **DeepSeek Harness’e Değişiklikler / git farkı paneli nasıl eklerim?** `dsh-composer-plus` eklentisini yükleyin, sonra sağ kenar çubuğu → `+` → **Değişiklikler**.
 

@@ -299,11 +299,11 @@ Revisa las horas de silencio, la franja horaria y el límite. La misma combinaci
 
 ### ¿Por qué PDOS bloqueó el reintento?
 
-Si el envío es incierto, revisa el chat vinculado. La solicitud pudo llegar. Para reintentar debe constar una comprobación fallida de la última ejecución y el agente debe estar inactivo.
+Si el envío es incierto, revisa el chat vinculado. La solicitud pudo llegar. Para reintentar debe constar una comprobación fallida de la última ejecución y el agente debe estar inactivo. Desde el nivel de autonomía 3, PDOS comprueba de inmediato las tareas listas, omite las bloqueadas y puede iniciar automáticamente dos en paralelo en carpetas independientes. En carpetas idénticas o anidadas se ejecutan en serie.
 
 ### ¿Por qué sigue la tarea en cola?
 
-Si añadiste la tarea después, envía a Damon el título exacto o desactiva y vuelve a activar la función. Tras un turno completado, Damon puede iniciar en reposo una sola revisión de las entradas coincidentes a su cargo. Omite esperas, decisiones y tareas existentes. Un mensaje nuevo cancela la revisión pendiente. Revisar no concede permisos ni garantiza la ejecución.
+Las listas guardadas y los títulos sin prefijo solo solicitan una revisión. Para un proyecto, envía `Queue: [workspaceId] title` con el ID del espacio de trabajo y el título exacto. Usa `Queue: title` si no hay proyecto. Si dos proyectos tienen el mismo título, indica el espacio de trabajo. Se omiten las coincidencias ambiguas. Se permite un intento de inicio por tarea apta. Siguen vigentes las aprobaciones de dsh. Un intento no implica que la tarea haya terminado. Detener la revisión vacía la cola pendiente sin deshacer lo iniciado.
 
 **¿Cómo añado un panel de cambios / diff de git a DeepSeek Harness?** Instala `dsh-composer-plus` y luego ve a barra lateral derecha → `+` → **Cambios**.
 

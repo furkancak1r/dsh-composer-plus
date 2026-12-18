@@ -299,11 +299,11 @@ Ruhezeiten, Zeitfenster und Aktionslimit prüfen. Derselbe Arbeitsbereich, diese
 
 ### Warum blockiert PDOS einen erneuten Versuch?
 
-Bei unklarer Zustellung zuerst den verknüpften Chat prüfen. Die Anfrage könnte angekommen sein. Ein neuer Versuch erfordert eine fehlgeschlagene Prüfung im letzten Lauf und einen inaktiven Agenten.
+Bei unklarer Zustellung zuerst den verknüpften Chat prüfen. Die Anfrage könnte angekommen sein. Ein neuer Versuch erfordert eine fehlgeschlagene Prüfung im letzten Lauf und einen inaktiven Agenten. Ab Autonomiestufe 3 prüft PDOS bereite Aufgaben sofort, überspringt blockierte und kann zwei parallel in unabhängigen Projektordnern automatisch starten. In gleichen oder verschachtelten Ordnern laufen sie nacheinander.
 
 ### Warum bleibt die Aufgabe in der Warteschlange?
 
-Später hinzugefügt? Sende Damon den genauen Titel oder schalte die Funktion aus und wieder ein. Nach einer abgeschlossenen Runde kann Damon im Leerlauf die ihm zugewiesenen Treffer einmal prüfen. Wartende Einträge, Entscheidungen und bestehende Aufgaben werden übersprungen. Eine neue Nachricht bricht die ausstehende Prüfung ab. Sie erteilt keine Rechte und garantiert keine Ausführung.
+Gespeicherte Listen und einzelne Titel lösen nur eine Prüfung aus. Sende für ein Projekt `Queue: [workspaceId] title` mit der Arbeitsbereichs-ID und dem genauen Titel. Ohne Projekt gilt `Queue: title`. Bei gleichem Titel in zwei Projekten gib den Arbeitsbereich an. Mehrdeutige Treffer werden übersprungen. Pro geeigneter Aufgabe gibt es höchstens einen Startversuch. Die Freigaben von dsh gelten weiterhin. Ein Versuch bedeutet keinen Abschluss. Ein Stopp der Prüfung leert die Warteschlange, macht aber bereits begonnene Arbeit nicht rückgängig.
 
 **Wie füge ich DeepSeek Harness einen Bereich für Änderungen / git-Diffs hinzu?** Installiere `dsh-composer-plus` und öffne dann rechte Seitenleiste → `+` → **Änderungen**.
 
