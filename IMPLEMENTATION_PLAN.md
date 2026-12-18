@@ -102,13 +102,35 @@ Result: V8's default mode is no fix (it fails locally under moderate load). Chos
 
 Not verified: that these two flags keep `"a(x)"` under the budget on Node 24 (no Node 24 on this Mac; only the branch CI can show it), and which part of the work that `--single-threaded` moves (compile or GC) made `"a(x)"` slow on Node 24.
 
-Working tree, not committed (V8 default mode, not the chosen direction): `package.json` `test:all` starts the three guard files as `node test/<file>`; `test/perf.test.mjs` case 0 removed, case 5 asserts that `test:all` starts each importer once as `node test/<file>`; `test/perf.mjs` without the re-exec, with a new comment. `node test/perf.test.mjs` passes in this state, `node test/removal-guard.test.mjs` fails under load (table above).
+Done in 0e01a124: `test/perf.mjs` exports `FLAGS = ['--no-concurrent-recompilation', '--no-concurrent-osr']` and runs a file started without them again one time with them; `test:all` starts `assistant-guards`, `removal-guard` and `perf.test.mjs` with the two flags; `perf.test.mjs` case 0 checks `process.execArgv`, case 5 checks that `test:all` starts each importer once with `FLAGS` and no other flag.
 
-Next steps:
-1. `test/perf.mjs`: export `FLAGS = ['--no-concurrent-recompilation', '--no-concurrent-osr']`, re-exec a file started without them (as before with `--single-threaded`), update the comments.
-2. `package.json`: `node --no-concurrent-recompilation --no-concurrent-osr test/<file>` for the three guard files.
-3. `test/perf.test.mjs`: case 0 asserts that `process.execArgv` has `FLAGS`; case 5 asserts that `test:all` starts each importer once with `FLAGS`.
-4. Merge local main `be23609c` by hand, then the tests one by one, `npm test`, one review round, plan, branch push, CI on the first attempt, main merge and push, main CI.
+### Finish (Furkan, 2026-12-18, exact text: "yap artık kalan her şeyi yap main ile birleştir ACİL OLARAK")
+
+Scope (task message of 2026-12-18): merge the current main by hand, plan, one review-guard round (damon-reviewer), fix all its findings, tests, merge into main in the main folder, `npm test` on main, main push, main CI. No branch push (no approval names it), no screenshot step, no live copy, no branch or worktree removal. After the main merge, no commit on this branch.
+
+Flag decision: `--no-concurrent-recompilation --no-concurrent-osr`, not `--single-threaded` and not V8's default mode.
+- V8 default mode: optimized code compiles on background threads. Under load these threads get no core, and the measured code runs in a lower tier from a random moment (3 of 3 local runs red, table above).
+- `--single-threaded`: also moves the garbage collector's work onto the measured thread. On Node 24 (branch CI run 50028289007) the row `"a(x)"` took 42.4-54.7 of 50 units.
+- The two flags: only the optimizing compiles move onto the measured thread, at the same point in each run; the garbage collector keeps its own threads.
+
+Merge of local main f4a40567 (= origin/main after `git fetch`, 2026-12-18): merge commit 9a52e009. Conflicts: this file (both top sections kept: this section first, then main's "Composer Plus model selection" section, with no other change: `git diff main` of this file adds only this section's 114 lines) and `package.json` `test:all` (main's new `node test/assistant-model-client.test.mjs` step kept, and this branch's flag form of the three guard files and its `perf.test.mjs` step kept: `git diff main` of `package.json` shows only the three flag changes). `test/removal-guard.test.mjs` merged without a conflict, but main's new ssh/pwsh timing loop (2026-12-17) still wrote the old two-field `slow` row, so the final report line threw (`slow[2]` undefined). Fix b469194d: that loop reads `units` from `assertFast` and keeps the slowest row by units, like the other loops.
+
+Measurement table (removal-guard slowest row, median calibration units of a budget of 50):
+
+| Where | Flags | Node | Slowest row | Units of 50 | CPU ms |
+|---|---|---|---|---|---|
+| Branch CI 50028289007, attempt 1 | `--single-threaded` | 24.22.3 | `"a(x)"` | 54.7 (red) | 929.4 |
+| Branch CI 50028289007, attempt 2 | `--single-threaded` | 24.22.3 | `"a(x)"` | 42.4 | 847.6 |
+| Local, load 7.1-8.2 | none (V8 default) | 26.14.0 | `"*("` | 125.6 and 138.0 (red) | 1344 and 1358 |
+| Local, load 7.1-8.2 | `--single-threaded` | 26.14.0 | `"a "` | 14.3 | 138 |
+| Local, load 7.1-8.2 | the two flags | 26.14.0 | `"a "` | 15.9 | 231 |
+| Local after the merge (b469194d), load 3.05 | the two flags (re-exec) | 26.14.0 | `"$("` | 19.7 | 203.3 |
+
+Not verified: the two flags on Node 24. No branch CI ran with them (no branch push approval), and Node 24 is not on this Mac. The first proof on Node 24 is the main CI run after the merge.
+
+#### Last checkpoint (2026-12-18)
+
+Branch head: merge 9a52e009, fix b469194d, then this plan commit. Last passing test commands: `node test/removal-guard.test.mjs` (after b469194d) and `node test/perf.test.mjs`. Open steps: one review-guard round on `git diff main...HEAD`, its fixes with tests, `npm test`, `npm run test:all`, `node test/removal-guard.test.mjs` three times, plan commit, merge into main in the main folder (`--no-ff`), `npm test` on main, main push, main CI (test, browser).
 
 ---
 
