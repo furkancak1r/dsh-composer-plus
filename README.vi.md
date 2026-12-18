@@ -105,6 +105,7 @@ Sau đó khởi động lại dsh. (CLI không cài được vào profile deskto
 - <a id="feature-blockedcommands"></a>[Lệnh bị chặn](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/vi.md#feature-blockedcommands)
 - <a id="feature-taskboard"></a>[Bảng tác vụ](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/vi.md#feature-taskboard)
 - <a id="feature-pdos"></a>[Hôm nay và tác vụ](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/vi.md#feature-pdos)
+- <a id="feature-watchers"></a>[Trình theo dõi](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/vi.md#feature-watchers)
 - <a id="feature-virtualmemory"></a>[Bộ nhớ ảo Damon](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/vi.md#feature-virtualmemory)
 - <a id="feature-assistant"></a>[Trợ lý](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/vi.md#feature-assistant)
 - <a id="feature-assistantapart"></a>[Trợ lý tách khỏi các cuộc trò chuyện](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/vi.md#feature-assistantapart)
@@ -279,6 +280,10 @@ Khi menu `/` hoặc `@` đang mở, menu đó giữ các phím này cho riêng n
 Các giới hạn đã biết của từng tính năng nằm ở một trang riêng: [Giới hạn](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/limits/vi.md).
 
 ## Câu hỏi thường gặp
+
+### Vì sao trình theo dõi bỏ qua hành động?
+
+Kiểm tra giờ yên tĩnh, khung giờ hoạt động và hạn mức còn lại. Cùng không gian làm việc, nguồn, khóa và sự kiện chỉ được tính một lần kể cả khi hành động thất bại. Tác vụ yêu cầu bật PDOS và đúng một dự án có cùng thư mục gốc. Chỉ yêu cầu đề xuất kế hoạch ở chế độ chỉ đọc sau khi `/plan` thành công trong cuộc trò chuyện mới.
 
 **Vì sao bảng Damon thiếu một mục cũ?** Chọn Tất cả dự án để xem các mục cũ chưa gắn với dự án và xử lý các yêu cầu phê duyệt chung. Bảng và Damon dùng chung lựa chọn dự án. Nếu dự án đã chọn bị xóa, bảng vẫn trống và bạn không thể tạo nhiệm vụ cho đến khi tự chọn dự án khác hoặc Tất cả dự án. Hôm nay theo lựa chọn trên bảng. Chọn Tất cả dự án để xem các nhiệm vụ chưa rõ thuộc dự án nào.
 

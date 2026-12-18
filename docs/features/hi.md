@@ -620,6 +620,19 @@
 <tr>
 <td align="center" valign="top">
 
+**निगरानी नियम**
+
+</td>
+<td valign="top">
+
+<a id="feature-watchers"></a>सेटिंग में निगरानी नियम चालू करें। दाएँ साइडबार में प्रोजेक्ट, स्रोत और शर्त चुनें। अंतराल और कार्रवाई की सीमा तय करके सूचना, कार्य या योजना के लिए नियम जोड़ें।
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/watchers.webp"><img src="../../assets/features/watchers.webp" width="160" alt="स्क्रीनशॉट: निगरानी नियम"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
 **Damon वर्चुअल मेमोरी**
 
 </td>

@@ -620,6 +620,19 @@
 <tr>
 <td align="center" valign="top">
 
+**감시 규칙**
+
+</td>
+<td valign="top">
+
+<a id="feature-watchers"></a>설정에서 감시 규칙을 켜고 오른쪽 사이드바에서 프로젝트, 출처, 조건을 선택하세요. 간격과 동작 횟수 한도를 설정하고 알림, 작업 생성 또는 계획 수립 규칙을 추가하세요.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/watchers.webp"><img src="../../assets/features/watchers.webp" width="160" alt="스크린샷: 감시 규칙"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
 **Damon 가상 메모리**
 
 </td>

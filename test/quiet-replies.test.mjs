@@ -155,7 +155,8 @@ rmSync(root, { recursive: true, force: true });
 // so the gate is read from the source: the push line and the quiet value that it reads).
 const host = readFileSync(new URL('../index.js', import.meta.url), 'utf8');
 assert.match(host, /const words = pushWords\(events, run\?\.from\);[\s\S]*?const title = run !== undefined && reminderRun\(events, run\.from\) \? 'Reminder' : 'Turn finished';\n\s*if \(words\) mobile\?\.push\(title, words, agent\.id\);/, 'the Host pushes the words of pushWords (test/tether-push-words.test.mjs; a reminder run of Damon as Reminder, test/tether-reminder.test.mjs); an empty text pushes nothing');
-assert.equal(host.match(/mobile\?\.push\(/g)?.length, 1, 'one turn-end push in the Host');
+assert.match(host, /installWatchers\(ctx, home, \{[^}]*push: \(notice\) => \{ if \(mobileOn\) mobile\?\.push\('Watcher', notice\.text, notice\.sessionId\); \}/, 'watcher notices push separately only when Mobile connect is on');
+assert.equal(host.match(/\bmobile\s*(?:\?\.|\.)\s*push\s*(?:\?\.)?\s*\(/g)?.length, 2, 'only the gated turn-end and watcher pushes are allowed');
 
 // 3b. The status panel: a task whose last reply is only `[quiet]` shows no result line; a real reply shows its first line.
 const NOW = Date.now(); const ev = (seq, type, data) => ({ seq, type, data, time: NOW - 1000 });

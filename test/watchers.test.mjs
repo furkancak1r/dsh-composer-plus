@@ -1,0 +1,269 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { execFileSync } from 'node:child_process';
+import { open } from 'node:fs/promises';
+import { PdosStore } from '../src/pdos/store/pdos-store.mjs';
+import { constants, mkdtempSync, mkdirSync, realpathSync, symlinkSync, writeFileSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { installWatchers } from '../src/watchers.mjs';
+
+const rule = { workspaceId: 'w', source: 'workflow', condition: 'failure', action: 'notify',
+  intervalMinutes: 5, budget: 3, quiet: '', window: '', dedupeKey: '' };
+const ok = stdout => ({ code: 0, stdout });
+function fixture(t) {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), 'watchers-')));
+  const root = join(home, 'repo');
+  mkdirSync(root);
+  const events = [], routes = {}, hooks = {};
+  let dispose, clock = new Date(2026, 1, 1, 23, 30).getTime();
+  const workspace = { id: 'w', path: root, sessionIds: ['s'] };
+  const commands = { find: () => true, execute: async (_, cmd) => { events.push(cmd); return { result: { kind: 'success' } }; } };
+  const ctx = {
+    effect: f => { dispose = f(); }, on: (name, f) => { hooks[name] = f; },
+    connection: { fetch: { register: r => { routes[r.path.split('.').pop()] = r.fetch; } } },
+    subprocess: { resolveExecutable: async () => '/fake/gh' },
+    sessionController: { create: async () => ({ sessionId: 'new' }), resolveAgent: async () => ({ agent: {} }),
+      prompt: async req => events.push(req.content[0].text) },
+  };
+  const deps = {
+    now: () => clock, serviceOf: name => name === 'commands' ? commands : { list: () => [workspace] },
+    isRootChat: s => s.header.origin !== 'subagent',
+    pdosHandle: { isOn: () => true, store: () => ({ state: { projects: { p: { id: 'p', roots: [root] } } }, execute: op => { events.push(op); return { taskId: 'task1' }; } }) },
+    push: n => events.push(n.text),
+    runGit: async (_, cwd, args) => ok(args.includes('--show-toplevel') ? cwd : args[0] === 'config' ? 'git@github.com:a/b.git' : 'a'.repeat(40)),
+    runTool: async (_, exe, cwd, args) => {
+      assert.deepEqual(args.slice(0, 5), ['api','--hostname','github.com','--method','GET']);
+      assert.ok(args[5].startsWith('repos/a/b/'));
+      return ok(JSON.stringify(args[5].includes('actions/') ? { workflow_runs: [{ id: 7, conclusion: 'failure' }] } : [{ id: 8, body: 'SECRET' }]));
+    },
+  };
+  function restart() { dispose?.(); installWatchers(ctx, home, deps); }
+  restart();
+  t.after(() => { dispose(); rmSync(home, { recursive: true, force: true }); });
+  async function request(body, status = 200, route = 'watcher-rules') {
+    const res = await routes[route](new Request('http://localhost/', body ? { method: 'POST', body: JSON.stringify(body) } : {}));
+    const data = await res.json();
+    assert.equal(res.status, status, JSON.stringify(data));
+    return data;
+  }
+  return { root, events, deps, hooks, commands, workspace, restart, request, dispose: () => dispose(),
+    advance: (minutes = 6) => { clock += minutes * 60000; },
+    toggle: on => request(on === undefined ? undefined : { on }, 200, 'watchers'),
+    add: async (patch = {}, status) => (await request({ action: 'add', rule: { ...rule, ...patch } }, status)).rules?.at(-1).id,
+    check: (id, status) => request({ action: 'check', id }, status) };
+}
+
+test('off by default, strict input, atomic task claim survives restart and re-add', async t => {
+  const f = fixture(t);
+  assert.deepEqual(await f.toggle(), { on: false });
+  for (const patch of [{ source: 'test', condition: 'npm test; exit' }, { action: 'push' }, { action: 'merge' }, { action: 'comment' },
+    { workspaceId: '../w' }, { workspaceId: 'unknown' }, { intervalMinutes: 4 }, { budget: 1.5 }, { quiet: '24:00-03:00' },
+    { source: 'audit', condition: '--registry=x' }, { source: 'review', condition: '../' }, { source: 'issue', condition: 'label:x&y' }]) await f.add(patch, 400);
+  const id = await f.add({ action: 'task' });
+  await f.check(id, 409);
+  await f.toggle(true);
+  assert.equal((await f.check(id)).notices[0].taskId, 'task1');
+  f.restart();
+  f.advance();
+  assert.equal((await f.check(id)).rules[0].used, 1);
+  await f.request({ action: 'remove', id });
+  await f.check(await f.add({ action: 'task' }));
+  assert.equal(f.events.length, 2);
+  assert.equal(f.events[0].type, 'task.create');
+});
+
+test('quiet, window, budget, main, review, issue and sanitized failures', async t => {
+  const f = fixture(t);
+  await f.toggle(true);
+  const id = await f.add({ source: 'main', condition: '', quiet: '23:00-01:00', window: '02:00-03:00', budget: 1 });
+  assert.equal((await f.check(id)).rules[0].reason, 'Quiet hours');
+  f.advance(100);
+  assert.equal((await f.check(id)).rules[0].reason, 'Outside work window');
+  f.advance(60);
+  await f.check(id);
+  f.advance();
+  assert.equal((await f.check(id)).rules[0].reason, 'Budget exhausted');
+  await f.check(await f.add({ source: 'issue', condition: 'label:needs help' }));
+  await f.check(await f.add({ source: 'review', condition: '42' }));
+  assert.equal(f.events.length, 3);
+  f.deps.runTool = async () => ({ code: 1, stderr: 'SECRET' });
+  const data = await f.check(await f.add());
+  assert.ok(data.rules.at(-1).error);
+  assert.ok(!JSON.stringify(data).includes('SECRET'));
+});
+
+test('strict plan before first prompt, no fallback or replay after failure', async t => {
+  const f = fixture(t);
+  await f.toggle(true);
+  await f.check(await f.add({ action: 'plan' }));
+  assert.equal(f.events[0], '/plan');
+  assert.match(f.events[1], /Read-only/);
+  f.commands.execute = async () => ({ result: { kind: 'error' } });
+  const id = await f.add({ action: 'plan', dedupeKey: 'other' });
+  assert.ok((await f.check(id)).rules.at(-1).error);
+  f.restart();
+  f.advance();
+  f.commands.execute = async () => f.events.push('replayed');
+  await f.check(id);
+  assert.equal(f.events.length, 3);
+});
+
+test('completed foreground npm test only, canonical cwd or explicit old workdir, no tool invocation', async t => {
+  const f = fixture(t);
+  await f.toggle(true);
+  const id = await f.add({ source: 'test', condition: 'npm test' });
+  const exec = { name: 'bash', arguments: { command: 'npm test' }, agent: { session: { id: 's', header: {} } }, callId: 'c' };
+  function result(value, patch = {}, isError = false) {
+    f.hooks['tools/result']({ ...exec, ...patch }, { isError, value: { kind: 'foreground', exitCode: 1, stdout: 'SECRET', ...value } });
+  }
+  result({});
+  for (const v of [{ stopped: true }, { cwd: '/' }, { timedOut: true }, { aborted: true }, { signal: 'SIGINT' }, { exitCode: null }, { kind: 'background' }]) result({ cwd: f.root, ...v });
+  result({ cwd: f.root }, { agent: { session: { id: 's', header: { origin: 'subagent' } } } });
+  result({ cwd: f.root }, { arguments: { command: 'npm test && echo hi' } });
+  result({ cwd: f.root }, {}, true);
+  assert.equal((await f.check(id)).notices.length, 0);
+  f.advance();
+  result({ cwd: f.root });
+  await f.check(id);
+  f.advance();
+  result({ exitCode: 0 }, { arguments: { command: 'npm test', workdir: f.root }, callId: 'c2' });
+  await f.check(id);
+  assert.deepEqual(f.events, ['npm test exited with code 1', 'npm test exited with code 0']);
+});
+
+test('audit stays local and rejects symlinks', async t => {
+  const f = fixture(t);
+  await f.toggle(true);
+  const report = JSON.stringify({ metadata: { vulnerabilities: { high: 1, critical: 0 } } });
+  writeFileSync(join(f.root, 'npm-audit.json'), report);
+  const id = await f.add({ source: 'audit', condition: 'high' });
+  await f.check(id);
+  assert.equal(f.events.length, 1);
+  f.advance();
+  const outside = join(f.root, '..', 'outside');
+  writeFileSync(outside, report);
+  rmSync(join(f.root, 'npm-audit.json'));
+  symlinkSync(outside, join(f.root, 'npm-audit.json'));
+  assert.ok((await f.check(id)).rules[0].error);
+});
+
+for (const action of ['disable', 'remove', 'dispose', 'replace']) test(action + ' cancels pending dispatch', async t => {
+  const f = fixture(t);
+  await f.toggle(true);
+  const id = await f.add({ action: 'plan' });
+  const gate = Promise.withResolvers(), started = Promise.withResolvers();
+  f.deps.runTool = async () => { started.resolve(); return gate.promise; };
+  const pending = f.check(id);
+  await started.promise;
+  await f.check(id, 409);
+  if (action === 'disable') await f.toggle(false);
+  if (action === 'remove') await f.request({ action, id });
+  if (action === 'dispose') f.dispose();
+  if (action === 'replace') f.workspace.path = tmpdir();
+  gate.resolve(ok('{"workflow_runs":[{"id":1,"conclusion":"failure"}]}'));
+  await pending;
+  assert.deepEqual(f.events, []);
+});
+
+test('audit rejects a real FIFO without blocking', { skip: process.platform === 'win32' }, async t => {
+  const f = fixture(t);
+  const fifo = join(f.root, 'npm-audit.json');
+  execFileSync('mkfifo', [fifo]);
+  await f.toggle(true);
+  const id = await f.add({ source: 'audit', condition: 'critical' });
+  let blocked = false;
+  const unblock = setTimeout(async () => {
+    blocked = true;
+    try { await (await open(fifo, constants.O_WRONLY | constants.O_NONBLOCK)).close(); } catch { /* no reader */ }
+  }, 1500);
+  try {
+    assert.ok((await f.check(id)).rules[0].error);
+    assert.equal(blocked, false);
+    assert.deepEqual(f.events, []);
+  } finally { clearTimeout(unblock); }
+});
+
+test('real PDOS engine requires exactly one canonical project before spending budget', async t => {
+  const f = fixture(t);
+  const store = new PdosStore(join(f.root, 'pdos'));
+  store.open();
+  try {
+    const project = (name, path) => store.execute({ type: 'project.upsert', operationId: 'project-' + name,
+      payload: { project: { name, roots: [path] } } }).projectId;
+    project('Elsewhere', tmpdir());
+    f.deps.pdosHandle = { store: () => store, isOn: () => true };
+    f.restart();
+    await f.toggle(true);
+    const id = await f.add({ action: 'task', budget: 1 });
+    const missing = (await f.check(id)).rules[0];
+    assert.equal(missing.used, 0);
+    assert.match(missing.error, /No matching PDOS/);
+    assert.equal(Object.keys(store.state.tasks).length, 0);
+    const expected = project('Demo', f.root);
+    f.advance();
+    const data = await f.check(id);
+    assert.equal(data.rules[0].error, '');
+    const task = store.state.tasks[data.notices[0].taskId];
+    assert.equal(task.projectId, expected);
+    assert.equal(task.status, 'BACKLOG');
+    project('Duplicate', f.root);
+    const other = await f.add({ action: 'task', dedupeKey: 'other' });
+    assert.match((await f.check(other)).rules.at(-1).error, /Ambiguous/);
+    assert.equal(Object.keys(store.state.tasks).length, 1);
+  } finally { store.close(); }
+});
+
+test('one timer, persisted off, no automatic retries beyond budget', async t => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const f = fixture(t);
+  let calls = 0;
+  f.deps.runTool = async () => ok(JSON.stringify({ workflow_runs: [{ id: ++calls, conclusion: 'failure' }] }));
+  const id = await f.add({ budget: 1 });
+  async function tick() {
+    f.advance();
+    t.mock.timers.tick(5000);
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  await tick();
+  assert.equal(calls, 0);
+  await f.toggle(true);
+  await f.toggle(true);
+  await tick();
+  assert.equal(calls, 1);
+  await f.toggle(false);
+  f.restart();
+  await f.check(id, 409);
+  await tick();
+  assert.equal((await f.toggle()).on, false);
+  await f.toggle(true);
+  await tick();
+  const data = await f.check(id);
+  assert.equal(calls, 1);
+  assert.equal(data.rules[0].nextCheck, 0);
+  assert.equal(data.notices.length, 1);
+});
+
+test('off during /plan blocks the first prompt and preserves the spent claim', async t => {
+  const f = fixture(t);
+  const entered = Promise.withResolvers(), finish = Promise.withResolvers();
+  f.commands.execute = async (_, cmd, args, signal) => {
+    entered.resolve(signal);
+    return finish.promise;
+  };
+  await f.toggle(true);
+  const id = await f.add({ action: 'plan', budget: 1 });
+  const pending = f.check(id);
+  const signal = await entered.promise;
+  await f.toggle(false);
+  assert.equal(signal.aborted, true);
+  finish.resolve({ result: { kind: 'success' } });
+  await pending;
+  f.restart();
+  await f.toggle(true);
+  f.advance();
+  const data = await f.check(id);
+  assert.equal(data.rules[0].used, 1);
+  assert.equal(data.notices.length, 0);
+  assert.deepEqual(f.events, []);
+});

@@ -105,6 +105,7 @@ Starte dsh danach neu. (Die CLI kann nicht in das Desktop-Profil installieren; d
 - <a id="feature-blockedcommands"></a>[Blockierte Befehle](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/de.md#feature-blockedcommands)
 - <a id="feature-taskboard"></a>[Aufgabentafel](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/de.md#feature-taskboard)
 - <a id="feature-pdos"></a>[Heute und Aufgaben](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/de.md#feature-pdos)
+- <a id="feature-watchers"></a>[Überwachungsregeln](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/de.md#feature-watchers)
 - <a id="feature-virtualmemory"></a>[Virtuelles Damon-Gedächtnis](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/de.md#feature-virtualmemory)
 - <a id="feature-assistant"></a>[Assistent](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/de.md#feature-assistant)
 - <a id="feature-assistantapart"></a>[Assistent getrennt von Chats](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/de.md#feature-assistantapart)
@@ -279,6 +280,10 @@ Getestet mit dsh `0.2.2-rc.5`, `0.2.3-alpha.2` und `0.2.3-alpha.3` (Web). Die De
 Die bekannten Grenzen jeder Funktion stehen auf einer eigenen Seite: [Grenzen](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/limits/de.md).
 
 ## Häufige Fragen
+
+### Warum wurde eine Aktion übersprungen?
+
+Ruhezeiten, Zeitfenster und Aktionslimit prüfen. Derselbe Arbeitsbereich, dieselbe Quelle, derselbe Schlüssel und dasselbe Ereignis zählen auch bei Fehlern nur einmal. Für Aufgaben muss PDOS aktiv sein und genau ein Projekt dasselbe Stammverzeichnis haben. Die Planung fordert erst nach erfolgreichem `/plan` in einem neuen Chat einen Vorschlag ohne Änderungen an.
 
 **Warum fehlt ein älterer Eintrag in Damons Statusbereich?** Wählen Sie Alle Projekte, um ältere Einträge ohne Projekt zu sehen und globale Freigaben zu bearbeiten. Das Board und Damon übernehmen die Projektauswahl voneinander. Wird das gewählte Projekt entfernt, bleibt das Board leer und die Aufgabenerstellung gesperrt, bis Sie ein anderes Projekt oder ausdrücklich „Alle Projekte“ wählen. „Heute“ folgt dem Board. Unter „Alle Projekte“ sehen Sie auch Aufgaben ohne eindeutige Zuordnung.
 

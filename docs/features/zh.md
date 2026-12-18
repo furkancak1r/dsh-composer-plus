@@ -620,6 +620,19 @@
 <tr>
 <td align="center" valign="top">
 
+**监控规则**
+
+</td>
+<td valign="top">
+
+<a id="feature-watchers"></a>在设置中开启监控规则。在右侧栏选择项目、来源和条件，设置间隔和操作次数上限，再添加规则以发送通知、创建任务或制定计划。
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/watchers.webp"><img src="../../assets/features/watchers.webp" width="160" alt="截图：监控规则"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
 **Damon 虚拟记忆**
 
 </td>

@@ -620,6 +620,19 @@
 <tr>
 <td align="center" valign="top">
 
+**Überwachungsregeln**
+
+</td>
+<td valign="top">
+
+<a id="feature-watchers"></a>Überwachungsregeln in den Einstellungen einschalten. Rechts Projekt, Quelle und Bedingung wählen. Intervall und Aktionslimit festlegen und eine Regel für Benachrichtigung, Aufgabe oder Planung hinzufügen.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/watchers.webp"><img src="../../assets/features/watchers.webp" width="160" alt="Screenshot: Überwachungsregeln"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
 **Virtuelles Damon-Gedächtnis**
 
 </td>

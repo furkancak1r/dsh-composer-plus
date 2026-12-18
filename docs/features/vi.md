@@ -620,6 +620,19 @@
 <tr>
 <td align="center" valign="top">
 
+**Trình theo dõi**
+
+</td>
+<td valign="top">
+
+<a id="feature-watchers"></a>Bật trình theo dõi trong phần cài đặt. Chọn dự án, nguồn và điều kiện ở thanh bên phải. Đặt khoảng thời gian và giới hạn hành động rồi thêm quy tắc để thông báo, tạo tác vụ hoặc lập kế hoạch.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/watchers.webp"><img src="../../assets/features/watchers.webp" width="160" alt="Ảnh chụp màn hình: Trình theo dõi"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
 **Bộ nhớ ảo Damon**
 
 </td>

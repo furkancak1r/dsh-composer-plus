@@ -620,6 +620,19 @@
 <tr>
 <td align="center" valign="top">
 
+**İzleyiciler**
+
+</td>
+<td valign="top">
+
+<a id="feature-watchers"></a>Ayarlarda İzleyicileri açın. Sağ kenar çubuğunda proje, kaynak ve koşul seçin. Kontrol aralığını ve eylem sınırını ayarlayıp bildirim, görev veya plan için kural ekleyin.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/watchers.webp"><img src="../../assets/features/watchers.webp" width="160" alt="Ekran görüntüsü: İzleyiciler"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
 **Damon sanal hafızası**
 
 </td>

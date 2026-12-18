@@ -1023,6 +1023,26 @@
       }
     },
     {
+      "id": "watchers",
+      "shot": "watchers",
+      "llms": "Opt in to polling while dsh runs, without a webhook. Watch GitHub workflows, issues and PR review comments via GitHub CLI, local main, local npm-audit.json or completed foreground npm test runs with a verified workspace root. Never starts tests. Deduplicated, budgeted actions notify, create a task in the single matching PDOS project or request a read-only plan after /plan succeeds.",
+      "how": {
+        "en": "Enable Watchers in Settings. In the right sidebar choose a project, source and condition. Set the interval and action budget, then add a rule to notify, create a task or plan.",
+        "zh": "在设置中开启监控规则。在右侧栏选择项目、来源和条件，设置间隔和操作次数上限，再添加规则以发送通知、创建任务或制定计划。",
+        "tr": "Ayarlarda İzleyicileri açın. Sağ kenar çubuğunda proje, kaynak ve koşul seçin. Kontrol aralığını ve eylem sınırını ayarlayıp bildirim, görev veya plan için kural ekleyin.",
+        "de": "Überwachungsregeln in den Einstellungen einschalten. Rechts Projekt, Quelle und Bedingung wählen. Intervall und Aktionslimit festlegen und eine Regel für Benachrichtigung, Aufgabe oder Planung hinzufügen.",
+        "es": "Activa los monitores en los ajustes. En la barra derecha elige proyecto, origen y condición. Define el intervalo y el límite de acciones y añade una regla para avisar, crear una tarea o planificar.",
+        "fr": "Activez la surveillance dans les réglages. Dans la barre de droite, choisissez le projet, la source et la condition. Réglez l’intervalle et la limite d’actions puis ajoutez une règle pour notifier, créer une tâche ou planifier.",
+        "pt-BR": "Ative os monitores nas configurações. Na barra direita, escolha projeto, origem e condição. Defina o intervalo e o limite de ações e adicione uma regra para notificar, criar tarefa ou planejar.",
+        "ru": "Включите наблюдателей в настройках. На правой панели выберите проект, источник и условие. Задайте интервал и лимит действий, добавьте правило для уведомления, создания задачи или планирования.",
+        "ja": "設定でウォッチャーを有効にし、右サイドバーでプロジェクト、監視対象、条件を選びます。間隔と実行回数の上限を設定し、通知、タスク作成、計画作成のルールを追加します。",
+        "ko": "설정에서 감시 규칙을 켜고 오른쪽 사이드바에서 프로젝트, 출처, 조건을 선택하세요. 간격과 동작 횟수 한도를 설정하고 알림, 작업 생성 또는 계획 수립 규칙을 추가하세요.",
+        "id": "Aktifkan pemantau di pengaturan. Pilih proyek, sumber, dan kondisi di bilah kanan. Atur interval dan batas tindakan, lalu tambahkan aturan untuk memberi tahu, membuat tugas, atau menyusun rencana.",
+        "vi": "Bật trình theo dõi trong phần cài đặt. Chọn dự án, nguồn và điều kiện ở thanh bên phải. Đặt khoảng thời gian và giới hạn hành động rồi thêm quy tắc để thông báo, tạo tác vụ hoặc lập kế hoạch.",
+        "hi": "सेटिंग में निगरानी नियम चालू करें। दाएँ साइडबार में प्रोजेक्ट, स्रोत और शर्त चुनें। अंतराल और कार्रवाई की सीमा तय करके सूचना, कार्य या योजना के लिए नियम जोड़ें।"
+      }
+    },
+    {
       "id": "virtualMemory",
       "how": {
         "en": "Turn it on in Settings → Composer Plus (Damon virtual memory). While it is on, the Host indexes the Damon chat into a local CorvidKV archive in the background (the panel row under Get suggestions shows only the page count; indexing runs by itself in the background), and at each of Damon's turns the few most relevant older passages ride along as a hidden note (at most about 3,000 characters), so the chat stays fast without forgetting. Off by default; needs Python 3 with the corvidkv package and reports itself unavailable without it. Switching it off stops indexing and injection at once; the archive stays on disk.",
@@ -2606,6 +2626,22 @@
       "request": {
         "GET": "`{on, notify, sessionId?, off?, chatOff?, projectOff?, cwd?}` with `?sessionId=`; without it `{on, notify, projects: [{project, title, off}]}` (workspace folders plus folders switched off).",
         "POST": "`{sessionId, off}`: the per-chat news switch (the root chat decides for its subagents); the answer is `{on, notify, sessionId, off, chatOff, projectOff}`; switching off drops its queued news. `{project, off}`: the per-project news switch by folder; switching off drops its queued news."
+      }
+    },
+    {
+      "name": "watchers",
+      "feature": "watchers",
+      "request": {
+        "GET": "Host switch state `{on}`, off by default",
+        "POST": "`{on: boolean}` enables or disables polling and returns `{on}`"
+      }
+    },
+    {
+      "name": "watcher-rules",
+      "feature": "watchers",
+      "request": {
+        "GET": "`{rules, notices}` with check times, action counts and errors. Workspace identities are omitted.",
+        "POST": "`{action:\"add\", rule:{workspaceId, source, condition, action, intervalMinutes, quiet, window, budget, dedupeKey}}` or `{action:\"check\", id}` or `{action:\"remove\", id}`. Sources: workflow, issue, review, main, test, audit. Actions: notify, task, plan. Use 5–1440 minutes, 1–100 actions and local HH:MM-HH:MM ranges or empty strings. Returns `{rules, notices}`."
       }
     }
   ]

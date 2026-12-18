@@ -105,6 +105,7 @@ dsh plugin --profile web add dsh-composer-plus
 - <a id="feature-blockedcommands"></a>[차단된 명령](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ko.md#feature-blockedcommands)
 - <a id="feature-taskboard"></a>[작업 보드](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ko.md#feature-taskboard)
 - <a id="feature-pdos"></a>[오늘 및 작업](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ko.md#feature-pdos)
+- <a id="feature-watchers"></a>[감시 규칙](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ko.md#feature-watchers)
 - <a id="feature-virtualmemory"></a>[Damon 가상 메모리](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ko.md#feature-virtualmemory)
 - <a id="feature-assistant"></a>[어시스턴트](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ko.md#feature-assistant)
 - <a id="feature-assistantapart"></a>[채팅과 분리된 어시스턴트](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ko.md#feature-assistantapart)
@@ -279,6 +280,10 @@ dsh `0.2.2-rc.5`, `0.2.3-alpha.2`, `0.2.3-alpha.3`(웹)에서 테스트했습니
 각 기능의 알려진 제한 사항은 별도 페이지에 있습니다: [제한 사항](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/limits/ko.md).
 
 ## 자주 묻는 질문
+
+### 감시 규칙이 동작을 건너뛴 이유는 무엇인가요?
+
+중지 시간대, 실행 시간대, 남은 횟수를 확인하세요. 작업 공간, 출처, 키, 이벤트가 같으면 실패해도 한 번만 계산합니다. 작업 생성에는 활성화된 PDOS와 루트가 같은 프로젝트가 정확히 하나 필요합니다. 계획 수립은 새 채팅에서 `/plan`이 성공한 뒤에만 변경 없이 계획을 제안하도록 요청합니다.
 
 **Damon 패널에서 이전 항목이 보이지 않는 이유는 무엇인가요?** 모든 프로젝트를 선택하면 프로젝트가 지정되지 않은 이전 항목을 보고 전체 승인 요청을 처리할 수 있습니다. 보드와 Damon은 프로젝트 선택을 공유합니다. 선택한 프로젝트가 삭제되면 다른 프로젝트나 모든 프로젝트를 직접 선택할 때까지 보드가 비어 있고 새 작업을 만들 수 없습니다. 오늘은 보드의 선택을 따릅니다. 소속이 불분명한 작업은 모든 프로젝트에서 확인하세요.
 

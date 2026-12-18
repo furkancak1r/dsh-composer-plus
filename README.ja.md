@@ -105,6 +105,7 @@ dsh plugin --profile web add dsh-composer-plus
 - <a id="feature-blockedcommands"></a>[ブロックされたコマンド](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ja.md#feature-blockedcommands)
 - <a id="feature-taskboard"></a>[タスクボード](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ja.md#feature-taskboard)
 - <a id="feature-pdos"></a>[今日とタスク](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ja.md#feature-pdos)
+- <a id="feature-watchers"></a>[ウォッチャー](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ja.md#feature-watchers)
 - <a id="feature-virtualmemory"></a>[Damon 仮想メモリ](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ja.md#feature-virtualmemory)
 - <a id="feature-assistant"></a>[アシスタント](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ja.md#feature-assistant)
 - <a id="feature-assistantapart"></a>[アシスタントをチャットと分ける](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ja.md#feature-assistantapart)
@@ -279,6 +280,10 @@ dsh `0.2.2-rc.5`、`0.2.3-alpha.2`、`0.2.3-alpha.3`（Web）でテストして�
 各機能の既知の制限事項は別のページにあります：[制限事項](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/limits/ja.md)。
 
 ## よくある質問
+
+### ウォッチャーがアクションをスキップしたのはなぜですか？
+
+休止時間帯、実行時間帯、残り回数を確認してください。ワークスペース、監視対象、キー、イベントが同じなら失敗時も一度だけ計上します。タスクには有効な PDOS とルートが一致する唯一のプロジェクトが必要です。計画作成では新しいチャットで `/plan` が成功した場合のみ、変更を加えずに計画を提案するよう依頼します。
 
 **Damon のパネルに以前の項目が表示されないのはなぜですか？** 「すべてのプロジェクト」を選ぶと、プロジェクトが未設定の古い項目を確認でき、全体の承認操作も行えます。ボードと Damon はプロジェクトの選択を共有します。選択中のプロジェクトが削除されると、別のプロジェクトか「すべてのプロジェクト」を自分で選ぶまでボードは空のままで、タスクを作成できません。「今日」はボードの選択に従います。所属が不明なタスクは「すべてのプロジェクト」で確認できます。
 

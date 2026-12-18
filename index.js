@@ -34,6 +34,7 @@ import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import * as backups from './backup.mjs';
 import { latestExecution } from './src/pdos/engine/reconciler.mjs';
+import { installWatchers } from './src/watchers.mjs';
 import { installPdos } from './src/pdos/routes/host-routes.mjs';
 import { switchStore } from './src/pdos/store/switch-store.mjs';
 import { installIntentEngine } from './src/intent-engine.mjs';
@@ -93,7 +94,7 @@ export const TURKISH_SKILL_PATH = '/api/composer-plus.turkish-skill';
 export const UNREAD_MAX = 1000;
 /** Feature screenshots shipped in assets/features/<id>.webp; only these ids are served (no path input). */
 // assistantAutoQueue shares the assistantTodos screenshot. SHOTS lists each shipped file once.
-export const SHOTS = ['codexTheme', 'lightSpinners', 'changesPanel', 'featureIdeas', 'projectStatus', 'recentProjects', 'collapseProjects', 'statusOrder', 'notifications', 'idleSwitch', 'nextWaiting', 'optionPicks', 'approveButton', 'allowForChat', 'rejectNote', 'secretInput', 'quoteReply', 'previewQuote', 'sideChat', 'diffComments', 'continueButton', 'resumeAfterRestart', 'outageResume', 'inputHistory', 'planToggle', 'keepFocus', 'longPaste', 'questionFit', 'headerFit', 'subagentRunning', 'windowSize',
+export const SHOTS = ['watchers', 'codexTheme', 'lightSpinners', 'changesPanel', 'featureIdeas', 'projectStatus', 'recentProjects', 'collapseProjects', 'statusOrder', 'notifications', 'idleSwitch', 'nextWaiting', 'optionPicks', 'approveButton', 'allowForChat', 'rejectNote', 'secretInput', 'quoteReply', 'previewQuote', 'sideChat', 'diffComments', 'continueButton', 'resumeAfterRestart', 'outageResume', 'inputHistory', 'planToggle', 'keepFocus', 'longPaste', 'questionFit', 'headerFit', 'subagentRunning', 'windowSize',
   'queueReorder', 'mobileConnect', 'remoteComputers', 'copyDeeplink', 'copyProjectPath', 'projectPin', 'projectPicker', 'nextPrediction', 'typingCompletion', 'promptImprove', 'exportMarkdown', 'language', 'autoUpdate', 'featureFilter', 'categoryFilter', 'contentSearch', 'turnRollback', 'deleteChat', 'projectName', 'markProjectRead', 'queueEdit', 'copyMessageLink', 'findInChat', 'sessionBranch', 'worktreeChats', 'branchTree', 'defaultWorkspace', 'goalCheck', 'goalContinue', 'projectMemory',
   'backup', 'autoBackup', 'sessionDoctor', 'rescueConsole', 'stopSendFirst', 'protectedFiles', 'blockedCommands', 'handoffChat', 'contextBreakdown', 'taskBoard', 'pdos', 'assistant', 'assistantApart', 'assistantChatView', 'assistantCallouts', 'assistantFree', 'assistantNotify', 'assistantTodos', 'assistantReplyCards', 'plannedSteps', 'advisor', 'turkishSkill', 'untangleCodebase', 'memoryHistory', 'memoryExport', 'memorySource', 'memoryCopy', 'memoryStale', 'memoryPerChat', 'memorySuggest', 'issueReport', 'virtualMemory'];
 const PACKAGE = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
@@ -2656,6 +2657,9 @@ export function apply(ctx, config) {
     onTaskCreated: (task) => syncPdosTaskToDamon(todos, assistant.id(), task, pdosHandle, ctx.logger),
     onTaskCompleted: (task) => syncPdosCompletedToDamon(todos, assistant.id(), task, ctx.logger),
     onTaskUpdated: (task) => syncPdosTaskUpdatedToDamon(todos, assistant.id(), task, pdosHandle, ctx.logger),
+  });
+  installWatchers(ctx, home, { runGit, runTool, pdosHandle, serviceOf, isRootChat,
+    push: (notice) => { if (mobileOn) mobile?.push('Watcher', notice.text, notice.sessionId); },
   });
   installPlannedSteps(ctx, home);
   installAdvisor(ctx, home);

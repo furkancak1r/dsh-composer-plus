@@ -105,6 +105,7 @@ Redémarrez ensuite dsh. (La CLI ne peut pas installer dans le profil de bureau 
 - <a id="feature-blockedcommands"></a>[Commandes bloquées](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/fr.md#feature-blockedcommands)
 - <a id="feature-taskboard"></a>[Tableau des tâches](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/fr.md#feature-taskboard)
 - <a id="feature-pdos"></a>[Aujourd’hui et tâches](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/fr.md#feature-pdos)
+- <a id="feature-watchers"></a>[Surveillance](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/fr.md#feature-watchers)
 - <a id="feature-virtualmemory"></a>[Mémoire virtuelle de Damon](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/fr.md#feature-virtualmemory)
 - <a id="feature-assistant"></a>[Assistant](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/fr.md#feature-assistant)
 - <a id="feature-assistantapart"></a>[Assistant séparé des discussions](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/fr.md#feature-assistantapart)
@@ -279,6 +280,10 @@ Testé sur dsh `0.2.2-rc.5`, `0.2.3-alpha.2` et `0.2.3-alpha.3` (web). L’app d
 Les limites connues de chaque fonctionnalité sont sur une page à part : [Limites](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/limits/fr.md).
 
 ## FAQ
+
+### Pourquoi la surveillance a-t-elle ignoré une action ?
+
+Vérifiez les heures silencieuses, la plage horaire et la limite. Une même combinaison espace de travail, source, clé et événement compte une seule fois, même en cas d’échec. Les tâches exigent PDOS actif et un seul projet de même racine. La planification demande une proposition en lecture seule dans une nouvelle discussion uniquement si `/plan` réussit.
 
 **Pourquoi un ancien élément manque-t-il dans le panneau de Damon ?** Choisissez Tous les projets pour voir les anciens éléments sans projet et gérer les approbations globales. Le tableau et Damon partagent la sélection du projet. Si le projet sélectionné disparaît, le tableau reste vide et la création de tâches est désactivée jusqu’à ce que vous choisissiez un autre projet ou explicitement Tous les projets. Aujourd’hui suit le tableau. Choisissez Tous les projets pour voir les tâches dont le rattachement est incertain.
 

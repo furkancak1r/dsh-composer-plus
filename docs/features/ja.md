@@ -620,6 +620,19 @@
 <tr>
 <td align="center" valign="top">
 
+**ウォッチャー**
+
+</td>
+<td valign="top">
+
+<a id="feature-watchers"></a>設定でウォッチャーを有効にし、右サイドバーでプロジェクト、監視対象、条件を選びます。間隔と実行回数の上限を設定し、通知、タスク作成、計画作成のルールを追加します。
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/watchers.webp"><img src="../../assets/features/watchers.webp" width="160" alt="スクリーンショット: ウォッチャー"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
 **Damon 仮想メモリ**
 
 </td>

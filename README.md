@@ -103,6 +103,7 @@ Then restart dsh. (The CLI can't install into the desktop profile; the app manag
 - <a id="feature-blockedcommands"></a>[Blocked commands](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/en.md#feature-blockedcommands)
 - <a id="feature-taskboard"></a>[Task board](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/en.md#feature-taskboard)
 - <a id="feature-pdos"></a>[Today and tasks](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/en.md#feature-pdos)
+- <a id="feature-watchers"></a>[Watchers](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/en.md#feature-watchers)
 - <a id="feature-virtualmemory"></a>[Damon virtual memory](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/en.md#feature-virtualmemory)
 - <a id="feature-assistant"></a>[Assistant](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/en.md#feature-assistant)
 - <a id="feature-assistantapart"></a>[Assistant apart from chats](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/en.md#feature-assistantapart)
@@ -277,6 +278,10 @@ Tested on dsh `0.2.2-rc.5`, `0.2.3-alpha.2` and `0.2.3-alpha.3` (web). The deskt
 The known limits of each feature are on a separate page: [Limits](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/limits/en.md).
 
 ## FAQ
+
+### Why did a watcher skip an action?
+
+Check quiet hours, the work window and the rule’s budget. The same workspace, source, deduplication key and event count once, even if dispatch fails. Tasks require PDOS enabled and exactly one project with the same root. Planning asks for a read-only proposal in a new chat only after `/plan` succeeds.
 
 **Why is an older item missing from Damon’s panel?** Choose All projects to see older items without a project and handle global approvals. The board and Damon share the selected project. If the selected project disappears, the board stays empty and New task is disabled until you choose another project or explicitly select All projects. Today follows the board. Choose All projects to see tasks with unclear ownership.
 

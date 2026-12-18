@@ -105,6 +105,7 @@ Sonra dsh’yi yeniden başlatın. (CLI, masaüstü profiline yükleme yapamaz; 
 - <a id="feature-blockedcommands"></a>[Engellenen komutlar](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/tr.md#feature-blockedcommands)
 - <a id="feature-taskboard"></a>[Görev panosu](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/tr.md#feature-taskboard)
 - <a id="feature-pdos"></a>[Bugün ve görevler](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/tr.md#feature-pdos)
+- <a id="feature-watchers"></a>[İzleyiciler](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/tr.md#feature-watchers)
 - <a id="feature-virtualmemory"></a>[Damon sanal hafızası](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/tr.md#feature-virtualmemory)
 - <a id="feature-assistant"></a>[Asistan](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/tr.md#feature-assistant)
 - <a id="feature-assistantapart"></a>[Asistan sohbetlerden ayrı](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/tr.md#feature-assistantapart)
@@ -279,6 +280,10 @@ dsh `0.2.2-rc.5`, `0.2.3-alpha.2` ve `0.2.3-alpha.3` (web) üzerinde test edildi
 Her özelliğin bilinen sınırları ayrı bir sayfadadır: [Sınırlar](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/limits/tr.md).
 
 ## SSS
+
+### İzleyici neden eylemi atladı?
+
+Sessiz saatleri, çalışma aralığını ve kalan eylem sayısını kontrol edin. Çalışma alanı, kaynak, tekrar önleme anahtarı ve olay aynıysa başarısız girişim de bir kez sayılır. Görev için PDOS açık olmalı ve kök dizin tek bir projeyle eşleşmelidir. Planlama yeni bir sohbette yalnızca `/plan` başarılı olursa salt okunur inceleme ve plan ister.
 
 **Damon panelinde eski bir öğeyi neden göremiyorum?** Projesi olmayan eski öğeleri görmek ve genel onayları yönetmek için Tüm projeler’i seçin. Panoda veya Damon’da seçtiğiniz proje ikisinde de geçerli olur. Seçili proje kaldırılırsa başka bir proje veya Tüm projeler’i seçene kadar pano boş kalır ve yeni görev oluşturamazsınız. Bugün panodaki seçimi izler. Projesi belirsiz görevleri görmek için Tüm projeler’i seçin.
 

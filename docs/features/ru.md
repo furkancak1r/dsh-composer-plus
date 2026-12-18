@@ -620,6 +620,19 @@
 <tr>
 <td align="center" valign="top">
 
+**Наблюдатели**
+
+</td>
+<td valign="top">
+
+<a id="feature-watchers"></a>Включите наблюдателей в настройках. На правой панели выберите проект, источник и условие. Задайте интервал и лимит действий, добавьте правило для уведомления, создания задачи или планирования.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/watchers.webp"><img src="../../assets/features/watchers.webp" width="160" alt="Снимок экрана: Наблюдатели"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
 **Виртуальная память Damon**
 
 </td>

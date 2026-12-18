@@ -620,6 +620,19 @@
 <tr>
 <td align="center" valign="top">
 
+**Monitores**
+
+</td>
+<td valign="top">
+
+<a id="feature-watchers"></a>Activa los monitores en los ajustes. En la barra derecha elige proyecto, origen y condición. Define el intervalo y el límite de acciones y añade una regla para avisar, crear una tarea o planificar.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/watchers.webp"><img src="../../assets/features/watchers.webp" width="160" alt="Captura: Monitores"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
 **Memoria virtual de Damon**
 
 </td>

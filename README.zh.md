@@ -105,6 +105,7 @@ dsh plugin --profile web add dsh-composer-plus
 - <a id="feature-blockedcommands"></a>[禁止的命令](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/zh.md#feature-blockedcommands)
 - <a id="feature-taskboard"></a>[任务看板](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/zh.md#feature-taskboard)
 - <a id="feature-pdos"></a>[今日与任务](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/zh.md#feature-pdos)
+- <a id="feature-watchers"></a>[监控规则](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/zh.md#feature-watchers)
 - <a id="feature-virtualmemory"></a>[Damon 虚拟记忆](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/zh.md#feature-virtualmemory)
 - <a id="feature-assistant"></a>[助理](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/zh.md#feature-assistant)
 - <a id="feature-assistantapart"></a>[助理独立于对话](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/zh.md#feature-assistantapart)
@@ -279,6 +280,10 @@ English · 中文 · Türkçe · Español · Português (Brasil) · Français ·
 各功能的已知限制在单独的页面上：[限制](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/limits/zh.md)。
 
 ## 常见问题
+
+### 监控规则为什么跳过了操作？
+
+检查静默时段、工作时段和剩余次数。工作区、来源、去重键和事件均相同时只计一次，即使操作失败也不重试。创建任务需开启 PDOS，且仅有一个项目的根目录匹配。规划时会新建聊天，只有 `/plan` 成功后才请求只读分析和方案。
 
 **为什么 Damon 面板里找不到以前的条目？** 选择“所有项目”即可查看未关联项目的旧条目并处理全局审批。看板与 Damon 共享所选项目。如果所选项目被移除，看板会保持空白，无法新建任务，直到你选择其他项目或明确选择“所有项目”。“今日”跟随看板选择的项目。选择“所有项目”可查看归属不明确的任务。
 

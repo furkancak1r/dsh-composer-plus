@@ -108,6 +108,7 @@ const MANUAL = {
   "browser-turkish-skill.mjs": "run manually per its header (PLAYWRIGHT + dsh bin); outside the time-bounded CI smoke set",
   "browser-turn-rollback.mjs": "run manually per its header (PLAYWRIGHT + dsh bin); outside the time-bounded CI smoke set",
   "browser-untangle-codebase.mjs": "run manually per its header (PLAYWRIGHT + dsh bin); outside the time-bounded CI smoke set",
+  "browser-watchers.mjs": "run manually per its header (PLAYWRIGHT + dsh bin); outside time-bounded CI smoke set",
   "browser-whats-new.mjs": "run manually per its header (PLAYWRIGHT + dsh bin); outside the time-bounded CI smoke set",
   "browser-window-size.mjs": "run manually per its header (PLAYWRIGHT + dsh bin); outside the time-bounded CI smoke set",
   "browser-worktree-chats.mjs": "run manually per its header (PLAYWRIGHT + dsh bin); outside the time-bounded CI smoke set"

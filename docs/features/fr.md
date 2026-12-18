@@ -620,6 +620,19 @@
 <tr>
 <td align="center" valign="top">
 
+**Surveillance**
+
+</td>
+<td valign="top">
+
+<a id="feature-watchers"></a>Activez la surveillance dans les réglages. Dans la barre de droite, choisissez le projet, la source et la condition. Réglez l’intervalle et la limite d’actions puis ajoutez une règle pour notifier, créer une tâche ou planifier.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/watchers.webp"><img src="../../assets/features/watchers.webp" width="160" alt="Capture d’écran : Surveillance"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
 **Mémoire virtuelle de Damon**
 
 </td>

@@ -620,6 +620,19 @@
 <tr>
 <td align="center" valign="top">
 
+**Pemantau**
+
+</td>
+<td valign="top">
+
+<a id="feature-watchers"></a>Aktifkan pemantau di pengaturan. Pilih proyek, sumber, dan kondisi di bilah kanan. Atur interval dan batas tindakan, lalu tambahkan aturan untuk memberi tahu, membuat tugas, atau menyusun rencana.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/watchers.webp"><img src="../../assets/features/watchers.webp" width="160" alt="Tangkapan layar: Pemantau"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
 **Memori virtual Damon**
 
 </td>

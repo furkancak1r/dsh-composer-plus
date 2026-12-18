@@ -105,6 +105,7 @@ Lalu mulai ulang dsh. (CLI tidak dapat memasang plugin ke profil desktop; profil
 - <a id="feature-blockedcommands"></a>[Perintah yang diblokir](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/id.md#feature-blockedcommands)
 - <a id="feature-taskboard"></a>[Papan tugas](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/id.md#feature-taskboard)
 - <a id="feature-pdos"></a>[Hari ini dan tugas](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/id.md#feature-pdos)
+- <a id="feature-watchers"></a>[Pemantau](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/id.md#feature-watchers)
 - <a id="feature-virtualmemory"></a>[Memori virtual Damon](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/id.md#feature-virtualmemory)
 - <a id="feature-assistant"></a>[Asisten](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/id.md#feature-assistant)
 - <a id="feature-assistantapart"></a>[Asisten terpisah dari obrolan](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/id.md#feature-assistantapart)
@@ -279,6 +280,10 @@ Diuji pada dsh `0.2.2-rc.5`, `0.2.3-alpha.2`, dan `0.2.3-alpha.3` (web). Aplikas
 Batasan yang diketahui dari setiap fitur ada di halaman terpisah: [Batasan](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/limits/id.md).
 
 ## Pertanyaan umum
+
+### Mengapa pemantau melewatkan tindakan?
+
+Periksa jam tenang, rentang waktu aktif, dan sisa batas tindakan. Kombinasi ruang kerja, sumber, kunci, dan peristiwa yang sama dihitung sekali meski tindakan gagal. Tugas memerlukan PDOS aktif dan tepat satu proyek dengan akar yang sama. Permintaan rencana tanpa perubahan hanya dikirim setelah `/plan` berhasil di obrolan baru.
 
 **Mengapa item lama tidak muncul di panel Damon?** Pilih Semua proyek untuk melihat item lama tanpa proyek dan mengelola persetujuan global. Papan dan Damon berbagi pilihan proyek. Jika proyek terpilih dihapus, papan tetap kosong dan pembuatan tugas dinonaktifkan sampai Anda memilih proyek lain atau memilih Semua proyek secara eksplisit. Hari ini mengikuti papan. Pilih Semua proyek untuk melihat tugas yang proyeknya belum jelas.
 

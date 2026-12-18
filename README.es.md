@@ -105,6 +105,7 @@ Después, reinicia dsh. (La CLI no puede instalar en el perfil de escritorio: de
 - <a id="feature-blockedcommands"></a>[Comandos bloqueados](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/es.md#feature-blockedcommands)
 - <a id="feature-taskboard"></a>[Tablero de tareas](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/es.md#feature-taskboard)
 - <a id="feature-pdos"></a>[Hoy y tareas](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/es.md#feature-pdos)
+- <a id="feature-watchers"></a>[Monitores](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/es.md#feature-watchers)
 - <a id="feature-virtualmemory"></a>[Memoria virtual de Damon](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/es.md#feature-virtualmemory)
 - <a id="feature-assistant"></a>[Asistente](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/es.md#feature-assistant)
 - <a id="feature-assistantapart"></a>[Asistente separado de los chats](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/es.md#feature-assistantapart)
@@ -279,6 +280,10 @@ Probado en dsh `0.2.2-rc.5`, `0.2.3-alpha.2` y `0.2.3-alpha.3` (web). La app de 
 Los límites conocidos de cada función están en una página aparte: [Límites](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/limits/es.md).
 
 ## Preguntas frecuentes
+
+### ¿Por qué se omitió una acción del monitor?
+
+Revisa las horas de silencio, la franja horaria y el límite. La misma combinación de espacio de trabajo, origen, clave y evento cuenta una vez aunque falle la acción. Crear tareas requiere PDOS activo y un único proyecto con la misma raíz. La planificación solo solicita una propuesta de solo lectura tras ejecutar `/plan` con éxito en un chat nuevo.
 
 **¿Por qué falta un elemento antiguo en el panel de Damon?** Elige Todos los proyectos para ver elementos antiguos sin proyecto y gestionar aprobaciones globales. El tablero y Damon comparten la selección de proyecto. Si se elimina el proyecto seleccionado, el tablero queda vacío y no puedes crear tareas hasta elegir otro proyecto o seleccionar expresamente Todos los proyectos. Hoy sigue al tablero. Elige Todos los proyectos para ver tareas sin asignación clara.
 

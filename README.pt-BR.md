@@ -105,6 +105,7 @@ Depois, reinicie o dsh. (A CLI não consegue instalar no perfil desktop; quem ge
 - <a id="feature-blockedcommands"></a>[Comandos bloqueados](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/pt-BR.md#feature-blockedcommands)
 - <a id="feature-taskboard"></a>[Quadro de tarefas](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/pt-BR.md#feature-taskboard)
 - <a id="feature-pdos"></a>[Hoje e tarefas](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/pt-BR.md#feature-pdos)
+- <a id="feature-watchers"></a>[Monitores](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/pt-BR.md#feature-watchers)
 - <a id="feature-virtualmemory"></a>[Memória virtual do Damon](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/pt-BR.md#feature-virtualmemory)
 - <a id="feature-assistant"></a>[Assistente](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/pt-BR.md#feature-assistant)
 - <a id="feature-assistantapart"></a>[Assistente separado dos chats](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/pt-BR.md#feature-assistantapart)
@@ -279,6 +280,10 @@ Testado no dsh `0.2.2-rc.5`, `0.2.3-alpha.2` e `0.2.3-alpha.3` (web). O app desk
 Os limites conhecidos de cada recurso ficam em uma página separada: [Limites](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/limits/pt-BR.md).
 
 ## Perguntas frequentes
+
+### Por que o monitor pulou uma ação?
+
+Confira o horário de silêncio, a janela e o limite. A mesma combinação de espaço de trabalho, origem, chave e evento conta uma vez mesmo se a ação falhar. Tarefas exigem PDOS ativo e um único projeto com a mesma raiz. O planejamento só solicita uma proposta em modo de leitura após o sucesso de `/plan` em um novo chat.
 
 **Por que um item antigo sumiu do painel do Damon?** Escolha Todos os projetos para ver itens antigos sem projeto e gerenciar aprovações globais. O quadro e o Damon compartilham a seleção de projeto. Se o projeto selecionado for removido, o quadro fica vazio e a criação de tarefas fica desativada até você escolher outro projeto ou selecionar explicitamente Todos os projetos. Hoje segue o quadro. Escolha Todos os projetos para ver tarefas sem vínculo claro.
 

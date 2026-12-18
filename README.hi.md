@@ -105,6 +105,7 @@ dsh plugin --profile web add dsh-composer-plus
 - <a id="feature-blockedcommands"></a>[ब्लॉक की गई कमांड](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/hi.md#feature-blockedcommands)
 - <a id="feature-taskboard"></a>[टास्क बोर्ड](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/hi.md#feature-taskboard)
 - <a id="feature-pdos"></a>[आज और कार्य](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/hi.md#feature-pdos)
+- <a id="feature-watchers"></a>[निगरानी नियम](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/hi.md#feature-watchers)
 - <a id="feature-virtualmemory"></a>[Damon वर्चुअल मेमोरी](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/hi.md#feature-virtualmemory)
 - <a id="feature-assistant"></a>[असिस्टेंट](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/hi.md#feature-assistant)
 - <a id="feature-assistantapart"></a>[चैट से अलग असिस्टेंट](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/hi.md#feature-assistantapart)
@@ -279,6 +280,10 @@ dsh `0.2.2-rc.5`, `0.2.3-alpha.2` और `0.2.3-alpha.3` (वेब) पर ट�
 हर सुविधा की ज्ञात सीमाएं एक अलग पेज पर हैं: [सीमाएं](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/limits/hi.md)।
 
 ## अक्सर पूछे जाने वाले सवाल
+
+### निगरानी नियम ने कार्रवाई क्यों छोड़ी?
+
+शांत समय, सक्रिय समय और बची हुई सीमा जाँचें। एक ही वर्कस्पेस, स्रोत, कुंजी और घटना का संयोजन विफलता पर भी एक बार गिना जाता है। कार्य के लिए PDOS चालू होना चाहिए और ठीक एक प्रोजेक्ट की रूट मेल खानी चाहिए। नई चैट में `/plan` सफल होने पर ही बिना बदलाव किए योजना सुझाने को कहा जाता है।
 
 **Damon पैनल में कोई पुरानी प्रविष्टि क्यों नहीं दिख रही है?** बिना प्रोजेक्ट वाली पुरानी प्रविष्टियाँ देखने और वैश्विक स्वीकृतियाँ संभालने के लिए सभी प्रोजेक्ट चुनें। बोर्ड और Damon में प्रोजेक्ट का चयन साझा है। अगर चुना हुआ प्रोजेक्ट हट जाता है, तो बोर्ड खाली रहता है और नया कार्य बनाना बंद रहता है। कोई दूसरा प्रोजेक्ट या सभी प्रोजेक्ट खुद चुनें। आज में बोर्ड का चयन लागू होता है। जिन कार्यों का प्रोजेक्ट स्पष्ट नहीं है, उन्हें देखने के लिए सभी प्रोजेक्ट चुनें।
 

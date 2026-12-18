@@ -105,6 +105,7 @@ dsh plugin --profile web add dsh-composer-plus
 - <a id="feature-blockedcommands"></a>[Заблокированные команды](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ru.md#feature-blockedcommands)
 - <a id="feature-taskboard"></a>[Доска задач](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ru.md#feature-taskboard)
 - <a id="feature-pdos"></a>[Сегодня и задачи](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ru.md#feature-pdos)
+- <a id="feature-watchers"></a>[Наблюдатели](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ru.md#feature-watchers)
 - <a id="feature-virtualmemory"></a>[Виртуальная память Damon](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ru.md#feature-virtualmemory)
 - <a id="feature-assistant"></a>[Ассистент](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ru.md#feature-assistant)
 - <a id="feature-assistantapart"></a>[Ассистент отдельно от чатов](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ru.md#feature-assistantapart)
@@ -279,6 +280,10 @@ English · 中文 · Türkçe · Español · Português (Brasil) · Français ·
 Известные ограничения каждой функции описаны на отдельной странице: [Ограничения](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/limits/ru.md).
 
 ## Частые вопросы
+
+### Почему наблюдатель пропустил действие?
+
+Проверьте тихие часы, рабочее окно и лимит. Сочетание рабочей области, источника, ключа и события учитывается один раз даже при сбое. Для задач нужен включённый PDOS и ровно один проект с тем же корнем. Запрос на план без изменений отправляется в новый чат только после успешного выполнения `/plan`.
 
 **Почему на панели Damon нет старой записи?** Выберите «Все проекты», чтобы увидеть старые записи без проекта и управлять общими подтверждениями. Доска и Damon используют общий выбор проекта. Если выбранный проект удалён, доска остаётся пустой и создание задач недоступно, пока вы сами не выберете другой проект или «Все проекты». Раздел «Сегодня» следует выбору на доске. Выберите «Все проекты», чтобы увидеть задачи с неясной принадлежностью.
 
