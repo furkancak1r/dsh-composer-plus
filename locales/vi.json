@@ -2325,7 +2325,7 @@
     "settings.category.assistant": "Trợ lý và bảng tác vụ",
     "settings.category.memory": "Bộ nhớ dự án",
     "settings.category.app": "Ứng dụng, thiết bị và sao lưu",
-    "settings.help": "Cách dùng: {feature} (mở README)",
+    "settings.help": "Cách dùng: {feature} (mở trên GitHub)",
     "shot.alt": "Ảnh chụp màn hình: {feature}",
     "shot.open": "Di chuột để xem trước, nhấp để phóng to",
     "shot.openFeature": "Xem ảnh chụp: {feature}",

@@ -2325,7 +2325,7 @@
     "settings.category.assistant": "Asisten dan papan tugas",
     "settings.category.memory": "Memori proyek",
     "settings.category.app": "Aplikasi, perangkat, dan pencadangan",
-    "settings.help": "Cara menggunakannya: {feature} (membuka README)",
+    "settings.help": "Cara menggunakannya: {feature} (terbuka di GitHub)",
     "shot.alt": "Tangkapan layar: {feature}",
     "shot.open": "Arahkan untuk pratinjau, klik untuk memperbesar",
     "shot.openFeature": "Tampilkan tangkapan layar: {feature}",

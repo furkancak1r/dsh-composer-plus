@@ -2325,7 +2325,7 @@
     "settings.category.assistant": "Assistent und Aufgabentafel",
     "settings.category.memory": "Projektgedächtnis",
     "settings.category.app": "App, Geräte und Sicherung",
-    "settings.help": "So nutzt du sie: {feature} (öffnet die README)",
+    "settings.help": "So nutzt du sie: {feature} (öffnet sich auf GitHub)",
     "shot.alt": "Screenshot: {feature}",
     "shot.open": "Zum Ansehen darüberfahren, zum Vergrößern klicken",
     "shot.openFeature": "Screenshot anzeigen: {feature}",

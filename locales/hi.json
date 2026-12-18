@@ -2325,7 +2325,7 @@
     "settings.category.assistant": "असिस्टेंट और टास्क बोर्ड",
     "settings.category.memory": "प्रोजेक्ट मेमोरी",
     "settings.category.app": "ऐप, डिवाइस और बैकअप",
-    "settings.help": "उपयोग कैसे करें: {feature} (README खोलता है)",
+    "settings.help": "उपयोग कैसे करें: {feature} (GitHub पर खुलता है)",
     "shot.alt": "स्क्रीनशॉट: {feature}",
     "shot.open": "पूर्वावलोकन के लिए होवर करें, बड़ा करने के लिए क्लिक करें",
     "shot.openFeature": "स्क्रीनशॉट दिखाएं: {feature}",
