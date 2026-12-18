@@ -280,6 +280,8 @@ Os limites conhecidos de cada recurso ficam em uma página separada: [Limites](h
 
 ## Perguntas frequentes
 
+**Por que um item antigo sumiu do painel do Damon?** Escolha Todos os projetos para ver itens antigos sem projeto e gerenciar aprovações globais.
+
 ### Por que o PDOS bloqueou a nova tentativa?
 
 Se houver dúvida sobre o envio, confira o chat vinculado. A solicitação pode ter chegado. Tentar de novo exige uma verificação com falha na última execução e o agente inativo.
@@ -378,7 +380,7 @@ Se adicionou a tarefa depois, envie o título exato ao Damon ou desative e reati
 
 **Como copio o caminho da pasta de um projeto no dsh?** Clique com o botão direito no projeto na barra lateral → **Copiar caminho**.
 
-**Como mantenho um projeto no topo da barra lateral do dsh?** Clique com o botão direito no projeto na barra lateral → **Fixar projeto**. Cada projeto fixado aparece acima de todo projeto e grupo não fixado (em **Árvore de workspaces**, um projeto fixado dentro de um grupo também fica primeiro dentro do grupo, e sua cópia no topo traz o nome do grupo). **Desafixar projeto** devolve o projeto ao seu lugar.
+**Como mantenho um projeto no topo da barra lateral do dsh?** Clique com o botão direito no projeto na barra lateral → **Fixar projeto**. Cada projeto fixado aparece acima de todo projeto e grupo não fixado (em **Árvore de workspaces**, um projeto fixado dentro de um grupo também fica primeiro dentro do grupo, e sua cópia no topo traz o nome do grupo). **Desafixar projeto** devolve o projeto ao seu lugar. No dsh 0.2.0 e 0.2.1, clique com o botão direito ou pressione Shift+F10 para abrir o menu do Composer Plus. A partir da versão 0.2.2, use o menu de projeto do dsh (também disponível em …). Com **Painel de status do Assistente** ativado, a cópia no topo também tem um botão para as conversas do projeto.
 
 **Como recolho todos os projetos da barra lateral do dsh de uma vez?** Clique no botão de recolher ao lado das opções de exibição (ícone de controles deslizantes). Ele aparece enquanto pelo menos um projeto estiver aberto.
 

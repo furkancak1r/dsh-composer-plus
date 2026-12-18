@@ -1,7 +1,7 @@
 // Isolated real-app check of Pin project: dsh's project menu pins a project (mouse and keyboard), every pinned project
 // stands above every unpinned project and group in the WorkSpace view and in the Workspace Tree view (a branch project
 // keeps its place inside its parent project and gets a top copy with the group label), with a pin mark and dsh's own
-// gaps; the top copy is stable (no rebuild loop), has no buttons, opens dsh's project menu on a right-click and goes in
+// gaps; the top copy is stable (no rebuild loop), has only the conversation action, opens dsh's project menu on a right-click and goes in
 // the WorkSpace view; the pins stay after a reload, a restart of this throwaway dsh and a rename; a deleted project
 // gives no error and its id goes at the next change; unpin and the switch off give dsh's order back. No model, never
 // the normal DSH_HOME. English UI and demo projects only.
@@ -92,6 +92,7 @@ try {
       const copies = () => page.evaluate(() => [...document.querySelectorAll('[data-composer-plus-pinned-copy]')].map((el) => ({
         id: el.getAttribute('data-composer-plus-pinned-copy'),
         hidden: el.getAttribute('aria-hidden'),
+        action: el.querySelector('button[data-composer-plus-project-action]')?.dataset.composerPlusProjectAction,
         rows: el.querySelectorAll('[data-row-key]').length,
         buttons: el.querySelectorAll('button, [role="button"], [tabindex]').length,
         marks: el.querySelectorAll('[data-composer-plus-pinned]').length,
@@ -105,7 +106,10 @@ try {
         await page.getByRole('menu').first().waitFor();
       };
       const choose = async (name, label) => {
-        await openMenu(name);
+        if (label === 'Rename' || label === 'Delete workspace') {
+          await row(name).hover();
+          await row(name).getByRole('button', { name: /^Workspace actions for / }).click();
+        } else await openMenu(name);
         const item = page.getByRole('menuitem', { name: label, exact: true });
         await item.click(); await item.waitFor({ state: 'detached' }); await pause(300);
       };
@@ -129,8 +133,11 @@ try {
       // The empty host of a row without a pin is not a flex item, so dsh's gap stays as it was.
       assert.equal(await row('acme-web').evaluate((el) => getComputedStyle(el.querySelector(':scope > [data-composer-plus-project-pin]')).display), 'none', 'an empty mark host takes no room');
       // 3. Keyboard: focus the row, Shift+F10 opens the same menu, arrows reach Pin project, Enter pins.
-      await row('mono-repo/web').focus(); await page.keyboard.press('Shift+F10');
-      await page.getByRole('menuitem', { name: 'Pin project', exact: true }).waitFor();
+      await row('mono-repo/web').focus();
+      assert.ok(await row('mono-repo/web').evaluate((el) => document.activeElement === el), 'project row accepts keyboard focus');
+      await page.keyboard.press('Shift+F10');
+      await page.getByRole('menuitem', { name: 'Pin project', exact: true }).waitFor({ timeout: 5000 });
+      await page.waitForFunction(() => document.activeElement?.getAttribute('role') === 'menuitem', undefined, { timeout: 3000 });
       for (let i = 0; i < 10 && (await page.evaluate(() => document.activeElement?.textContent?.trim())) !== 'Pin project'; i++) await page.keyboard.press('ArrowDown');
       assert.equal(await page.evaluate(() => document.activeElement?.textContent?.trim()), 'Pin project', 'the keyboard reaches Pin project');
       await page.keyboard.press('Enter'); await page.getByRole('menu').waitFor({ state: 'detached' }); await pause(300);
@@ -167,9 +174,15 @@ try {
       assert.deepEqual((await shown('mono-repo')).names, ['mono-repo/docs', 'mono-repo/web', 'mono-repo/api']);
       assert.ok(await marked('mono-repo/docs') && await marked('mono-repo/web'));
       const copyDocs = await copyOfName('mono-repo/docs');
-      assert.ok(copyDocs && copyDocs.hidden === 'true' && copyDocs.rows === 0, 'the top copy is visual only (aria-hidden, no row key)');
+      assert.ok(copyDocs && copyDocs.hidden === null && copyDocs.rows === 0 && copyDocs.action === copyDocs.id, 'the top copy exposes its own conversation action, without a row key');
       assert.equal(copyDocs.label, 'in mono-repo', 'the top copy carries the group label (the group title only)');
-      assert.equal(copyDocs.buttons, 0, 'no button or Tab stop in the top copy');
+      assert.equal(copyDocs.buttons, 1, 'only the conversation action is interactive');
+      const pinnedAction = page.locator(`[data-composer-plus-pinned-copy="${copyDocs.id}"]`).getByRole('button', { name: /Conversations in/ });
+      await pinnedAction.click();
+      const drawer = page.locator(`[data-composer-plus-project-nav="${copyDocs.id}"]`);
+      await drawer.waitFor({ timeout: 5000 });
+      await page.keyboard.press('Escape');
+      await drawer.waitFor({ state: 'detached' });
       assert.equal(copyDocs.marks, 1, 'the top copy shows the pin mark');
       // The copy node stays the same while nothing changes (no rebuild at each frame).
       await page.evaluate((id) => { document.querySelector(`[data-composer-plus-pinned-copy="${id}"]`).dataset.testTag = '1'; }, ids['mono-repo/docs']);
@@ -197,7 +210,7 @@ try {
         assert.deepEqual((await shown(null)).names, ['mono-repo/docs', 'mono-repo/web', 'docs-site', 'acme-web', 'weather-cli', 'mono-repo'], 'closed group after a reload: the pins at the top');
         for (const name of ['mono-repo/docs', 'mono-repo/web']) {
           const copy = await copyOfName(name);
-          assert.ok(copy && copy.hidden === 'true' && copy.rows === 0 && copy.buttons === 0, `${name}: a visual-only top copy`);
+          assert.ok(copy && copy.hidden === null && copy.rows === 0 && copy.buttons === 1 && copy.action === copy.id, `${name}: only its conversation action`);
           assert.equal(copy.label, 'in mono-repo', `${name}: the group label`);
           assert.equal(copy.marks, 1, `${name}: the pin mark`);
           assert.ok(copy.text.startsWith(basename(name)), `${name}: the project title, not the group title (${copy.text})`);

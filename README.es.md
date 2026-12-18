@@ -280,6 +280,8 @@ Los límites conocidos de cada función están en una página aparte: [Límites]
 
 ## Preguntas frecuentes
 
+**¿Por qué falta un elemento antiguo en el panel de Damon?** Elige Todos los proyectos para ver elementos antiguos sin proyecto y gestionar aprobaciones globales.
+
 ### ¿Por qué PDOS bloqueó el reintento?
 
 Si el envío es incierto, revisa el chat vinculado. La solicitud pudo llegar. Para reintentar debe constar una comprobación fallida de la última ejecución y el agente debe estar inactivo.
@@ -378,7 +380,7 @@ Si añadiste la tarea después, envía a Damon el título exacto o desactiva y v
 
 **¿Cómo copio la ruta de la carpeta de un proyecto en dsh?** Haz clic derecho en el proyecto en la barra lateral → **Copiar ruta**.
 
-**¿Cómo mantengo un proyecto en la parte superior de la barra lateral de dsh?** Haz clic derecho en el proyecto en la barra lateral → **Fijar proyecto**. Cada proyecto fijado aparece por encima de todo proyecto y grupo sin fijar (en **Árbol de espacios de trabajo**, un proyecto fijado dentro de un grupo también queda primero dentro de su grupo, y su copia superior lleva el nombre del grupo). **Desfijar proyecto** lo devuelve a su lugar.
+**¿Cómo mantengo un proyecto en la parte superior de la barra lateral de dsh?** Haz clic derecho en el proyecto en la barra lateral → **Fijar proyecto**. Cada proyecto fijado aparece por encima de todo proyecto y grupo sin fijar (en **Árbol de espacios de trabajo**, un proyecto fijado dentro de un grupo también queda primero dentro de su grupo, y su copia superior lleva el nombre del grupo). **Desfijar proyecto** lo devuelve a su lugar. En dsh 0.2.0 y 0.2.1, haz clic derecho o pulsa Shift+F10 para abrir el menú de Composer Plus. Desde la versión 0.2.2 se usa el menú de proyecto de dsh, también accesible desde el botón «…». Con **Panel de estado del Asistente** activado, la copia superior también incluye un botón para las conversaciones del proyecto.
 
 **¿Cómo contraigo a la vez todos los proyectos de la barra lateral de dsh?** Haz clic en el botón de contraer, junto a las opciones de vista (icono de controles deslizantes). Aparece mientras hay al menos un proyecto abierto.
 

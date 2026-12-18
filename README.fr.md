@@ -280,6 +280,8 @@ Les limites connues de chaque fonctionnalité sont sur une page à part : [Limit
 
 ## FAQ
 
+**Pourquoi un ancien élément manque-t-il dans le panneau de Damon ?** Choisissez Tous les projets pour voir les anciens éléments sans projet et gérer les approbations globales.
+
 ### Pourquoi PDOS bloque-t-il un nouvel essai ?
 
 Si l’envoi est incertain, consultez la discussion liée. La demande a pu arriver. Un nouvel essai exige un contrôle en échec lors de la dernière exécution et un agent inactif.
@@ -378,7 +380,7 @@ Pour une tâche ajoutée plus tard, envoyez son titre exact à Damon ou désacti
 
 **Comment copier le chemin du dossier d’un projet dans dsh ?** Clic droit sur le projet dans la barre latérale → **Copier le chemin**.
 
-**Comment garder un projet en haut de la barre latérale de dsh ?** Clic droit sur le projet dans la barre latérale → **Épingler le projet**. Chaque projet épinglé apparaît au-dessus de tout projet et groupe non épinglé (en **Arborescence des espaces de travail**, un projet épinglé dans un groupe reste aussi en premier dans son groupe, et sa copie en haut porte le nom du groupe). **Désépingler le projet** le remet à sa place.
+**Comment garder un projet en haut de la barre latérale de dsh ?** Clic droit sur le projet dans la barre latérale → **Épingler le projet**. Chaque projet épinglé apparaît au-dessus de tout projet et groupe non épinglé (en **Arborescence des espaces de travail**, un projet épinglé dans un groupe reste aussi en premier dans son groupe, et sa copie en haut porte le nom du groupe). **Désépingler le projet** le remet à sa place. Dans dsh 0.2.0 et 0.2.1, ouvrez le menu de Composer Plus par clic droit ou avec Shift+F10. Dès la version 0.2.2, utilisez le menu de projet de dsh (également accessible via …). Si vous activez **Panneau d’état de l’Assistant**, la copie en haut de la liste propose aussi un bouton pour les discussions du projet.
 
 **Comment réduire tous les projets d’un coup dans la barre latérale de dsh ?** Cliquez sur le bouton de réduction à côté des options d’affichage (icône de curseurs). Il apparaît tant qu’au moins un projet est ouvert.
 

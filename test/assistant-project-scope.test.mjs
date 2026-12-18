@@ -5,9 +5,23 @@ let mod; globalThis.window = { __ModuleLoader__: { load: (m) => { mod = m; } } }
 const ANCHOR = '/** Feature switches, in Settings order.';
 const src = read('client.js');
 assert.ok(src.includes(ANCHOR));
-eval(src.replace(ANCHOR, `globalThis.__sc = { assistantProjectScope, statusCards, createTodos, criticalItem };\n    ${ANCHOR}`));
+eval(src.replace(ANCHOR, `globalThis.__sc = { assistantProjectScope, statusCards, createTodos, criticalItem, conversationProjects };\n    ${ANCHOR}`));
 mod.factory((n) => (n === 'react' ? { createElement: () => null } : {}));
-const { assistantProjectScope, statusCards, createTodos, criticalItem } = globalThis.__sc;
+const { assistantProjectScope, statusCards, createTodos, criticalItem, conversationProjects } = globalThis.__sc;
+
+const ids = Array.from({ length: 9 }, (_, i) => String(i));
+const native = { items: [{ workspaceId: 'a', title: 'API', sessionIds: [...ids, 'blank', 'agent', 'gone'] },
+  { workspaceId: 'b', title: 'API', sessionIds: ['8'] }], archivedSessionIds: ['7'] };
+const list = { byId: { ...Object.fromEntries(ids.map((id) => [id, { displayTitle: 'Topic ' + id, updatedAt: Number(id), body: 'secret' }])),
+  blank: { blank: true }, agent: { origin: 'subagent' } }, projectionsBySession: { 0: { values: { title: 'Oldest topic' } } } };
+delete list.byId[0].displayTitle;
+const catalog = conversationProjects(native, list);
+assert.deepEqual(catalog[0].chats.map((c) => c.id), ['6', '5', '4', '3', '2', '1', '0']);
+assert.equal(catalog[0].chats.at(-1).title, 'Oldest topic');
+assert.equal(catalog[1].count, 0);
+assert.doesNotMatch(JSON.stringify(catalog), /secret/);
+native.items[0].sessionIds.shift();
+assert.equal(conversationProjects(native, list)[0].chats.some((c) => c.id === '0'), false);
 
 const now = Date.now();
 const data = {
@@ -15,7 +29,7 @@ const data = {
   tasks: [{ id: 'one', title: 'Deploy', state: 'failed', chat: true, started: now },
     { id: 'two', title: 'API check', state: 'running', chat: true, started: now },
     { id: 'job', projectId: 'a', title: 'Build', result: 'api · main', state: 'done', ended: now }],
-  items: ['Problem: Deploy', 'Problem: API-web', 'Approval: API', 'For you: API', 'API note', 'rapid'].map((text, id) => ({ text, id, created: now })),
+  items: ['Problem: Deploy', 'Problem: API-web', 'Approval: API', 'For you: API', 'API note', 'rapid'].map((text, id) => ({ text, id, created: now, projectId: [0, 2, 3, 4].includes(id) ? 'a' : undefined })),
   summary: { projects: [{ project: 'API' }, { project: 'API-web' }] },
   suggest: { items: [{ project: 'API-web', text: 'API' }, { project: 'API' }] },
   outage: { chats: [{ id: 'one' }, { id: 'two' }] },
@@ -28,7 +42,7 @@ assert.deepEqual(cards.notes.map((i) => i.text), ['API note']);
 assert.deepEqual(state.summary.projects, [{ project: 'API' }]);
 assert.deepEqual(state.suggest.items, [{ project: 'API' }]);
 assert.deepEqual(state.outage.chats, [{ id: 'one' }]);
-assert.ok(matches({ label: 'Approve API?' }));
+assert.ok(!matches({ label: 'Approve API?' }));
 assert.ok(!matches({ text: 'API-web' }));
 assert.equal(assistantProjectScope(data, '').state, data);
 assert.equal(matches({ result: 'api · main' }), false);
@@ -43,7 +57,7 @@ const duplicate = {
   ...data,
   projects: [data.projects[0], { ...data.projects[1], title: 'api' }],
   tasks: [data.tasks[0], { ...data.tasks[1], title: 'Deploy' }],
-  items: [...data.items, { projectId: 'b', text: 'Problem: API' }, { sessionId: 'one', text: 'API note' }],
+  items: [{ text: 'Problem: Deploy' }, { projectId: 'b', text: 'Problem: API' }, { sessionId: 'one', text: 'API note' }],
 };
 for (const [id, chat] of [['a', 'one'], ['b', 'two']]) {
   const scope = assistantProjectScope(duplicate, id);
@@ -54,6 +68,14 @@ for (const [id, chat] of [['a', 'one'], ['b', 'two']]) {
   assert.equal(scope.matches({ text: 'Approve API?' }), false);
   assert.equal(scope.matches({ sessionId: chat, project: 'API' }), true);
 }
+for (const row of [{ id: 'one' }, { project: 'API' }, { text: 'Deploy' }, { projectId: 'a', sessionId: 'two' },
+  { projectId: 'a', sourceSessionId: 'missing' }, { workspaceId: 'b', projectId: 'a' }]) assert.equal(matches(row), false);
+assert.equal(matches({ sourceSessionId: 'one' }), true);
+const paired = statusCards({ ...duplicate, items: [
+  { id: 'legacy', text: 'Problem: Deploy' }, { id: 'B', projectId: 'b', text: 'Problem: Deploy' },
+  { id: 'A', sourceSessionId: 'one', text: 'Problem: Deploy' }] }, now);
+assert.deepEqual(Object.fromEntries(paired.groups.sorun.map((c) => [c.item.id, c.task?.id])), { legacy: undefined, B: 'two', A: 'one' });
+assert.deepEqual(assistantProjectScope({ ...data, suggest: { items: [{ project: 'API', sessionId: 'missing' }] } }, 'a').state.suggest.items, []);
 assert.doesNotMatch(src, /data-place-button|dsh-composer-plus\.status-place/);
 assert.equal(src.match(/'data-place': 'side'/g)?.length, 2);
 assert.match(src, /\.cp-st-tabs\{[^}]*margin-bottom:8px/);

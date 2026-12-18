@@ -175,6 +175,15 @@ try {
   assert.equal(r.body.tasks.find((t) => t.id === 'c-done').result, 'Flights found: 3 options', 'a disposed child: its saved log');
   // Furkan, 2026-11-23 ("görünmesin o zaman panelde"): an archived delegated chat that waited for the user shows no card
   // (chat_archive archives it in the assistant's own turn, so the kept chat list does not change); unarchived, it is back.
+  assert.equal(r.body.tasks[0].projectId, undefined, 'a project name alone cannot establish ownership');
+  wsReal[0].sessionIds.push('s-deleg');
+  assert.equal((await call('?sessionId=s-a')).body.tasks[0].projectId, 'w-web');
+  const chats = JSON.parse(await assistantAgent.registered.get('chats_list').execute({}, { agent: assistantAgent })).chats;
+  assert.equal(chats.find((c) => c.id === 's-web').projectId, 'w-web');
+  wsReal[1].sessionIds.push('s-deleg');
+  assert.equal((await call('?sessionId=s-a')).body.tasks[0].projectId, undefined, 'ambiguous session membership');
+  wsReal[1].sessionIds.pop();
+  wsReal[0].sessionIds.pop();
   archivedIds.push('s-deleg');
   r = await call('?sessionId=s-a');
   assert.equal(r.body.tasks.some((t) => t.id === 's-deleg'), false, 'an archived chat that waited for you: no card');
@@ -435,9 +444,11 @@ try {
   };
   const rowsOf = async (id) => (await call('?sessionId=s-a')).body.tasks.filter((t) => t.id === id);
   const open = (t) => t.state === 'running' || t.state === 'waiting';
+  await assistant.tasks.add('s-deleg', { ...assistant.tasks.get('s-deleg'), projectId: 'w-web' });
+  assert.equal((await rowsOf('s-deleg'))[0].projectId, 'w-web', 'branch delegation retains its workspace without a registry chat row');
   let started = assistant.tasks.get('s-deleg').at;
   turnEnd('s-deleg', { kind: 'completed' }, reply(0, 'PR ready\nmore'));
-  assert.deepEqual(await rowsOf('s-deleg'), [{ id: 's-deleg', title: 'Fix the login form', state: 'done', started, ended: clock, chat: true, result: 'PR ready' }], 'an ended delegated chat stays with its final state');
+  assert.deepEqual(await rowsOf('s-deleg'), [{ id: 's-deleg', title: 'Fix the login form', state: 'done', started, ended: clock, chat: true, projectId: 'w-web', result: 'PR ready' }], 'an ended delegated chat stays with its final state');
   r = await call('?sessionId=s-a');
   assert.ok(r.body.tasks.findLastIndex(open) < r.body.tasks.findIndex((t) => t.id === 's-deleg'), 'after the open tasks');
   // The same chat gets a task again (chat_send): one open row; its next end replaces the ended row.
@@ -554,10 +565,11 @@ try {
   assert.equal(assistant.endedTasks.has('s-kept'), false);
   outageLeft('s-kept', 'gone');
   assert.deepEqual((await rowsOf('s-kept')).map((t) => [t.state, t.started, t.result]), [['failed', NOW - 1000, 'outage']], 'the outage feature did not continue it: failed, with the time of its last turn');
-  // A failed delegated chat (chat: true) is dismissed the same way, by its title; it stays out at each next read.
+  // A failed delegated chat (chat: true) is dismissed by id when another card has its title; it stays out at each next read.
   {
     const end = (await rowsOf('s-kept'))[0].ended;
-    assert.match(await assistantAgent.registered.get('todo_list_remove').execute({ task: 'Deploy', reason: 'replacement started' }, { agent: assistantAgent }), /"Deploy" \(failed/);
+    await assert.rejects(assistantAgent.registered.get('todo_list_remove').execute({ task: 'Deploy', reason: 'replacement started' }, { agent: assistantAgent }), /give the task id/);
+    assert.match(await assistantAgent.registered.get('todo_list_remove').execute({ task: 's-kept', reason: 'replacement started' }, { agent: assistantAgent }), /"Deploy" \(failed/);
     for (let i = 0; i < 2; i++) assert.deepEqual(await rowsOf('s-kept'), [], `a dismissed chat task stays out (read ${i + 1})`);
     assert.ok(JSON.parse(await readFile(join(dir, 'assistant-dismissed.json'), 'utf8')).chats['s-a'].includes(`s-kept|${end}`), 'its key');
     await assert.rejects(assistantAgent.registered.get('todo_list_remove').execute({ task: 123, reason: 'x' }, { agent: assistantAgent }), (e) => e.status === 400, 'not a text');

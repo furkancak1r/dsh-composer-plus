@@ -5,10 +5,11 @@
 // message, a failed send puts the owner back, bad requests), the Assistant always free allowlist and the switch (off: no
 // tools, no section, no context, no item actions; an explicit off stays off).
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { chmod, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { ASSISTANT_FREE_SECTION, ASSISTANT_TODOS_PATH, ASSISTANT_TOOLS, STATUS_SECTION, TODO_LIMITS, TODO_NUDGE, TODO_SECTION, TODO_TOOLS, TODO_USER_SOFT_LIMIT, TODO_WORK_TOOLS, assistantFreeTool, installAssistant, installAssistantTodos, syncDamonTodoToPdos, syncPdosCompletedToDamon, syncPdosTaskToDamon, syncPdosTaskUpdatedToDamon, todoContext, todoList, todoStore } from '../index.js';
+import { ASSISTANT_AUTO_QUEUE_PATH, ASSISTANT_FREE_SECTION, ASSISTANT_TODOS_PATH, ASSISTANT_TOOLS, STATUS_SECTION, TODO_LIMITS, TODO_NUDGE, TODO_SECTION, TODO_TOOLS, TODO_USER_SOFT_LIMIT, TODO_WORK_TOOLS, assistantFreeTool, installAssistant, installAssistantTodos, syncDamonTodoToPdos, syncPdosCompletedToDamon, syncPdosTaskToDamon, syncPdosTaskUpdatedToDamon, todoContext, todoList, todoStore } from '../index.js';
 import { PdosStore } from '../src/pdos/store/pdos-store.mjs';
 
 // The list logic.
@@ -145,9 +146,10 @@ const newAgent = (id, header = { cwd: home }) => {
   agents.set(id, agent); return agent;
 };
 const emit = (name, payload) => { for (const fn of listeners.get(name) ?? []) fn(payload); };
+const registry = [{ id: 'w-a', sessionIds: ['source-a'] }, { id: 'w-b', sessionIds: ['source-b'] }];
 const ctx = {
   logger: { warn: () => {} },
-  get: (name) => ({ agents: { get: (id) => agents.get(id), list: () => [...agents.values()] }, workspaceRegistry: { list: () => [], archivedSessionIds: [] }, sessionPersistence: { list: async () => [...agents.keys()].map((id) => ({ header: { id } })) } })[name],
+  get: (name) => ({ agents: { get: (id) => agents.get(id), list: () => [...agents.values()] }, workspaceRegistry: { list: () => registry, archivedSessionIds: [] }, sessionPersistence: { list: async () => [...agents.keys()].map((id) => ({ header: { id } })) } })[name],
   on: (name, fn) => { if (!listeners.has(name)) listeners.set(name, []); listeners.get(name).push(fn); },
   effect: () => {},
   inject: (deps, setup) => {
@@ -259,6 +261,35 @@ assert.match(STATUS_SECTION, /decision queue[^\n]*bold line "Seçenekler:" \(Eng
 
 // The tools.
 const tool = (name) => assistantAgent.registered.get(name);
+{
+  const add = (args) => tool('todo_list_add').execute({ text: 'Same "quoted project subject"', ...args }, { agent: assistantAgent });
+  for (const args of [{ projectId: null }, { projectId: 'unknown' }, { projectId: {} }, { sourceSessionId: 'missing' },
+    { sourceSessionId: 'source-a', projectId: 'w-b' }]) await assert.rejects(add(args), (e) => e.status === 400);
+  await add({});
+  assert.match(await add({ sourceSessionId: 'source-a' }), /projectId w-a/);
+  assert.doesNotMatch(await add({ projectId: 'w-b' }), /same subject/);
+  await add({ projectId: 'w-a', owner: 'agent', waiting: 'approval' });
+  const reload = todoStore(file);
+  await reload.ready;
+  const rows = reload.of('s-a');
+  assert.deepEqual(rows.map((i) => [i.projectId, i.owner, i.waiting?.reason]), [
+    [undefined, 'user', undefined], ['w-a', 'agent', 'approval'], ['w-b', 'user', undefined],
+  ]);
+  assert.match(todoContext(rows), /projectId w-b/);
+  await assert.rejects(tool('todo_list_remove').execute({ id: rows[1].id, projectId: 'w-b', reason: 'fixture' }, { agent: assistantAgent }), /mismatch/);
+  await add({ projectId: 'w-a', waiting: '' });
+  await add({ owner: 'agent' });
+  const toggleQueue = (on) => routes.get(ASSISTANT_AUTO_QUEUE_PATH).fetch(new Request('http://x/', { method: 'POST', body: JSON.stringify({ on }) }));
+  assert.equal((await toggleQueue(true)).status, 200);
+  const snapshot = JSON.parse(await readFile(join(dir, 'assistant-auto-queue.json'), 'utf8'));
+  assert.equal((await toggleQueue(false)).status, 200);
+  const hash = (...parts) => createHash('sha256').update(JSON.stringify(parts)).digest('hex');
+  assert.deepEqual(snapshot.backlog['s-a'], [
+    hash(rows[0].id, rows[0].created, rows[0].text),
+    hash(rows[1].id, rows[1].created, rows[1].text, 'w-a'),
+  ], 'legacy queue keys survive restart and new keys include ownership');
+  for (const { id } of rows) await tool('todo_list_remove').execute({ id, reason: 'fixture' }, { agent: assistantAgent });
+}
 await assert.rejects(tool('todo_list_add').execute({ text: 'x' }, { agent: otherAgent }), (e) => e.status === 403);
 await assert.rejects(tool('todo_list_add').execute({ text: 'x' }, { agent: sub }), (e) => e.status === 403, 'not its subagent either');
 assert.match(await tool('todo_list_add').execute({ text: 'Prosolocal\'i internete açmak' }, { agent: assistantAgent }), /^Added [0-9a-f]{8} \(owner user\)/);

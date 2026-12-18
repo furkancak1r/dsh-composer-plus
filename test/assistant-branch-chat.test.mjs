@@ -161,8 +161,12 @@ try {
   assert.equal(made.models.length, 0, 'dsh\'s default model');
   assert.deepEqual(made.renames.at(-1), { sessionId: sid, title: 'Alt bilgi ekle' }, 'the title, spaces folded');
   assert.equal(made.prompts.at(-1).sessionId, sid); assert.deepEqual(made.prompts.at(-1).content, [{ type: 'text', text: withTaskLines('Sayfaya alt bilgi ekle') }], 'the task lines go with the message; the branch is named from the typed text');
-  assert.deepEqual(assistant.tasks.get(sid), { title: 'Alt bilgi ekle', project: 'acme-web', branch: 'feat/sayfaya-alt-bilgi-ekle', at: assistant.tasks.get(sid).at });
+  const expectedTask = { title: 'Alt bilgi ekle', project: 'acme-web', projectId: 'w-web', branch: 'feat/sayfaya-alt-bilgi-ekle', at: assistant.tasks.get(sid).at };
+  assert.deepEqual(assistant.tasks.get(sid), expectedTask);
   assert.ok(JSON.parse(readFileSync(join(dir, 'assistant-tasks.json'), 'utf8')).tasks[sid], 'saved');
+  const restoredTasks = assistantTasks(join(dir, 'assistant-tasks.json'));
+  await restoredTasks.ready;
+  assert.deepEqual(restoredTasks.get(sid), expectedTask, 'restored task belongs to the original workspace');
 
   // Refusals: no repository, a bad title, a bad branch value, Branch per chat off. No chat is made.
   const before = created;

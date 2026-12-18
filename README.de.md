@@ -280,6 +280,8 @@ Die bekannten Grenzen jeder Funktion stehen auf einer eigenen Seite: [Grenzen](h
 
 ## Häufige Fragen
 
+**Warum fehlt ein älterer Eintrag in Damons Statusbereich?** Wählen Sie Alle Projekte, um ältere Einträge ohne Projekt zu sehen und globale Freigaben zu bearbeiten.
+
 ### Warum blockiert PDOS einen erneuten Versuch?
 
 Bei unklarer Zustellung zuerst den verknüpften Chat prüfen. Die Anfrage könnte angekommen sein. Ein neuer Versuch erfordert eine fehlgeschlagene Prüfung im letzten Lauf und einen inaktiven Agenten.
@@ -378,7 +380,7 @@ Später hinzugefügt? Sende Damon den genauen Titel oder schalte die Funktion au
 
 **Wie kopiere ich in dsh den Ordnerpfad eines Projekts?** Rechtsklick auf das Projekt in der Seitenleiste → **Pfad kopieren**.
 
-**Wie halte ich ein Projekt oben in der dsh-Seitenleiste?** Rechtsklick auf das Projekt in der Seitenleiste → **Projekt anheften**. Jedes angeheftete Projekt steht über jedem nicht angehefteten Projekt und jeder Gruppe (im **Arbeitsbereichsbaum** bleibt ein angeheftetes Projekt innerhalb einer Gruppe auch dort zuerst, und seine Kopie oben trägt den Gruppennamen). **Projekt loslösen** stellt das Projekt wieder an seinen Platz zurück.
+**Wie halte ich ein Projekt oben in der dsh-Seitenleiste?** Rechtsklick auf das Projekt in der Seitenleiste → **Projekt anheften**. Jedes angeheftete Projekt steht über jedem nicht angehefteten Projekt und jeder Gruppe (im **Arbeitsbereichsbaum** bleibt ein angeheftetes Projekt innerhalb einer Gruppe auch dort zuerst, und seine Kopie oben trägt den Gruppennamen). **Projekt loslösen** stellt das Projekt wieder an seinen Platz zurück. In dsh 0.2.0 und 0.2.1 öffnen Sie das Menü von Composer Plus per Rechtsklick oder mit Shift+F10. Ab 0.2.2 verwenden Sie das Projektmenü von dsh (auch über … erreichbar). Ist **Statusfeld des Assistenten** aktiviert, hat die Kopie oben ebenfalls eine Schaltfläche für die Projektchats.
 
 **Wie klappe ich alle Projekte in der Seitenleiste von dsh auf einmal ein?** Klicke auf die Einklapp-Schaltfläche neben den Ansichtsoptionen (Schieberegler-Symbol). Sie erscheint, solange mindestens ein Projekt geöffnet ist.
 

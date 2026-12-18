@@ -81,7 +81,9 @@ const flatFaults = (page) => page.locator('[data-composer-plus-todos]').evaluate
     const bg = s.backgroundColor.match(/[\d.]+/g)?.map(Number) ?? [0, 0, 0, 0];
     if ((bg.length === 4 ? bg[3] : 1) > 0) faults.push(`${name(el)} has a background (${s.backgroundColor})`);
     if (s.boxShadow !== 'none') faults.push(`${name(el)} has a shadow`);
-    if (sides.length >= 2) faults.push(`${name(el)} has a border on ${sides.join(', ')}`);
+    // Chromium draws a 1px outline on the native workspace picker.
+    const nativeBorder = el.matches('select[id$="-project-filter"]') && s.appearance === 'auto' && s.borderWidth === '1px';
+    if (!nativeBorder && sides.length >= 2) faults.push(`${name(el)} has a border on ${sides.join(', ')}`);
   }
   if (root.dataset.place !== 'side' || getComputedStyle(root).position !== 'absolute') faults.push('stack left the right side');
   if (tablist && parseFloat(getComputedStyle(tablist).marginBottom) < 8) faults.push('missing space under tabs');
@@ -154,6 +156,7 @@ try {
     let demo; let context; let page; let passed = false; const errors = [];
     const note = (line) => console.log(`  ${line}`);
     try {
+      const [web, cli] = JSON.parse(readFileSync(join(where.dshHome, 'storages/workspace.json'), 'utf8')).global.workspaceIds;
       demo = await startDemo(bin, where, 3300 + index);
       const { sessionId, background } = await seed(demo.url, { model });
       context = await browser.newContext({ locale: 'tr-TR', timezoneId: 'Europe/Istanbul', viewport: { width: 1280, height: 900 }, colorScheme: 'light' });
@@ -208,16 +211,16 @@ try {
       note('1: the stack at the right of the chat (the default), the tab counts, the Sürüyor line, the order (the Onay card above the tabs, Bitti not shown, the Kararlar button in Notlar, the last tab)');
       // 1c. A task that waits for you (Furkan, 2026-12-15: Damon relays its approvals and questions) is no Senden card and
       // is not in "N senden": a Sürüyor card with "Sizi bekliyor". Its own context (no state shared with this page) adds two
-      // made-up waiting tasks (a branch chat, a subagent) to the Host's answer. SENDEN_SHOTS=<folder> writes the panel.
+      // made-up waiting tasks (one per workspace) to the Host's answer. SENDEN_SHOTS=<folder> writes the panel.
       const waitContext = await browser.newContext({ locale: 'tr-TR', timezoneId: 'Europe/Istanbul', viewport: { width: 1360, height: 1300 }, colorScheme: 'light', serviceWorkers: 'block' });
       try {
         await waitContext.addInitScript(() => { localStorage.setItem('dsh-composer-plus.features', '{"autoUpdate":false,"worktreeChats":false,"nextPrediction":false}'); localStorage.setItem('dsh-composer-plus.assistant-chat-shown', '1'); });
-        const waiting = [{ id: 'wait-a', title: 'Kargo modülü dalı', state: 'waiting', started: Date.now() - 240000, chat: true }, { id: 'wait-b', title: 'Gece yedekleme otomasyonu', state: 'waiting', started: Date.now() - 90000 }];
+        const waiting = [{ id: 'wait-a', projectId: web, title: 'Kargo modülü dalı', state: 'waiting', started: Date.now() - 240000 }, { id: 'wait-b', projectId: cli, title: 'Gece yedekleme otomasyonu', state: 'waiting', started: Date.now() - 90000 }];
         await waitContext.route((u) => u.pathname === '/api/composer-plus.assistant-todos' && !u.searchParams.has('project'), async (route) => {
           if (route.request().method() !== 'GET') { await route.fallback(); return; }
           const response = await route.fetch(); const json = await response.json();
-        const projects = [{ id: 'web', title: 'acme-web', chats: [{ id: 'wait-a' }] }, { id: 'cli', title: 'weather-cli', chats: [{ id: 'wait-b' }] }];
-        await route.fulfill({ response, json: Array.isArray(json.tasks) ? { ...json, projects, tasks: [...waiting, ...json.tasks] } : json });
+          const items = json.items?.map((item) => item.text.startsWith('Sorun:') ? { ...item, projectId: web } : item);
+          await route.fulfill({ response, json: Array.isArray(json.tasks) ? { ...json, items, tasks: [...waiting, ...json.tasks] } : json });
         });
         const wp = await waitContext.newPage(); wp.on('pageerror', (e) => errors.push(String(e)));
         await wp.goto(demo.url);
@@ -238,14 +241,24 @@ try {
         assert.equal(await ws.locator('[data-card="onay"][role="region"]').count(), 1, 'one Onay card');
         assert.equal((await ws.locator('.cp-st-runline').innerText()).trim(), background ? '4 çalışıyor · sırada 1' : '2 çalışıyor · sırada 1', 'the waiting tasks count as running');
       const filter = ws.locator('select[id$="-project-filter"]');
-      await filter.selectOption('web');
+      const selectWorkspace = async (id, title) => {
+        const row = wp.locator(`[data-row-key="workspace:${id}"]`);
+        await row.hover();
+        await row.locator(`[data-composer-plus-project-action="${id}"]`).click();
+        const nav = wp.locator(`[data-composer-plus-project-nav="${id}"]`);
+        assert.ok((await nav.getByRole('heading').innerText()).includes(title));
+        await wp.keyboard.press('Escape');
+        await nav.waitFor({ state: 'hidden' });
+        assert.equal(await filter.inputValue(), id);
+      };
+      await selectWorkspace(web, 'acme-web');
       await openTab(ws, 'suruyor');
       assert.equal(await ws.locator('[data-key="wait-a"]').count(), 1);
       assert.equal(await ws.locator('[data-key="wait-b"]').count(), 0);
         assert.equal(await ws.locator('[data-composer-plus-approve]').count(), 0);
         await openTab(ws, 'sorun');
       assert.match(await ws.locator('[data-card="sorun"]').innerText(), /acme-web/);
-      await filter.selectOption('cli');
+      await selectWorkspace(cli, 'weather-cli');
       assert.equal(await ws.locator('[data-tab="sorun"]').count(), 0);
       await openTab(ws, 'suruyor');
       assert.equal(await ws.locator('[data-key="wait-b"]').count(), 1);
@@ -255,7 +268,16 @@ try {
         assert.equal(await filter.inputValue(), '');
         assert.equal(await ws.locator('[data-composer-plus-approve="card"]').count(), 1);
       assert.deepEqual(await tabCountsOf(ws), waitWant);
-        note('1c: two waiting tasks (made up): Sürüyor cards with "Sizi bekliyor", not in Senden or its count');
+        await filter.selectOption(web);
+      await openTab(ws, 'suruyor');
+      assert.equal(await ws.locator('[data-key="wait-b"]').count(), 0);
+      await filter.selectOption(cli);
+      await openTab(ws, 'suruyor');
+      assert.equal(await ws.locator('[data-key="wait-b"]').count(), 1);
+      await filter.selectOption('');
+      await openTab(ws, 'suruyor');
+      assert.equal(await ws.locator('[data-key="wait-a"], [data-key="wait-b"]').count(), 2);
+      note('1c: two waiting tasks (made up): Sürüyor cards with "Sizi bekliyor", not in Senden or its count');
       } finally { await waitContext.close().catch(() => {}); }
       // 1b. dsh 0.2.3+'s Session panel while the reply cards cover the chat (Furkan, 2026-12-14: "düzelt"; its header toggle
       // shows "Alt ajanlar" while subagents run). Before the fix the cards' rule hid the panel with dsh's whole aside layer:
@@ -698,11 +720,22 @@ try {
       note('12: Get suggestions: the button right under the Kararlar button (on screen, Tab order, 900 px; folded: gone), none in the dialog; a loading line in the panel while Damon works, the cards in their own window that opens by itself (the approval one left out, "doğrulanmadı" tag); one click sent "Öneri: … — …" once as the user\'s message; the request turns stayed quiet');
       assert.deepEqual(errors, [], 'no page errors');
       passed = true; console.log(`PASS dsh ${version}`);
+    } catch (error) {
+      console.error(`FAIL dsh ${version}`, error);
+      throw error;
     } finally {
       if (!passed && page) await page.screenshot({ path: join(where.home, 'failed.png') }).catch(() => {});
       if (!passed) console.log(`  home kept: ${where.home}\n${(demo?.log ?? '').split('\n').filter((l) => /error|warn/i.test(l)).slice(-20).join('\n')}`);
       await context?.close().catch(() => {});
-      if (demo) { demo.child.kill('SIGTERM'); await new Promise((r) => { if (demo.child.exitCode !== null) r(); else demo.child.once('exit', r); }); }
+      if (demo && demo.child.exitCode === null && demo.child.signalCode === null) {
+        const { child } = demo;
+        const force = setTimeout(() => child.kill('SIGKILL'), 5000);
+        await new Promise((resolve) => {
+          child.once('exit', resolve);
+          child.kill('SIGTERM');
+        });
+        clearTimeout(force);
+      }
       if (passed) await rm(where.home, { recursive: true, force: true });
     }
   }
@@ -733,4 +766,4 @@ try {
       enModel.close(); await rm(where.home, { recursive: true, force: true });
     }
   }
-} finally { await browser.close(); model.close(); }
+} finally { await browser.close(); model.close(); model.closeAllConnections(); }

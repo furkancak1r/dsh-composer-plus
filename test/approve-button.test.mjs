@@ -25,6 +25,7 @@ let cur;
 const React = { Fragment: 'F', createElement: (t, p, ...c) => ({ t, p: p ?? {}, c }),
   useState: (v) => { const i = cur.si++; const s = cur.state; if (!(i in s)) s[i] = typeof v === 'function' ? v() : v; // React's lazy initial state
     return [s[i], (x) => { s[i] = typeof x === 'function' ? x(s[i]) : x; }]; },
+  useMemo: (factory) => factory(),
   useRef: (v) => { const i = cur.ri++; return cur.refs[i] ??= { current: v }; },
   useSyncExternalStore: (sub, get) => get(), useLayoutEffect: () => {},
   useEffect: (f, deps) => {
@@ -703,7 +704,7 @@ newest.unmount(); older.unmount(); third.unmount(); live.unmount();
   // The card: a fake store with one "Onay:" item; the card shows the sentence in full and one Onayla.
   const store = { of: () => Object.freeze({ items: [{ id: 'a1', text: 'Onay: montaj testi main', owner: 'user', created: Date.now() - 14 * 60000 }], tasks: [], projects: [], summary: null, outage: null, at: Date.now(), busy: false, error: null, errorKind: null, refreshing: false, ask: null, shown: false }),
     subscribe: () => () => {}, load() {}, schedule() {}, away() {} };
-  const cardProps = { sessionId: 'D', host: {}, store, openSession: () => {}, locale: () => 'en', t, composer: () => true, notify: () => {}, offers, picks: cardPicks };
+  const cardProps = { projectsNative: [], knownNative: new Set(), projectId: '', sessionId: 'D', host: {}, store, openSession: () => {}, locale: () => 'en', t, composer: () => true, notify: () => {}, offers, picks: cardPicks };
   const stack = mount(StatusPanel, cardProps);
   const onayCard = (tree) => { const all = []; const walk = (n) => { if (Array.isArray(n)) return n.forEach(walk); if (n === null || typeof n !== 'object') return; if (n.p?.['data-card'] === 'onay' && n.p.role === 'region') all.push(n); (n.c ?? []).forEach(walk); }; walk(tree); return all[0]; };
   const btns = (n) => { const out = []; const walk = (x) => { if (Array.isArray(x)) return x.forEach(walk); if (x === null || typeof x !== 'object') return; if (x.t === 'button') out.push(x); (x.c ?? []).forEach(walk); }; walk(n); return out; };
@@ -932,7 +933,8 @@ newest.unmount(); older.unmount(); third.unmount(); live.unmount();
   assert.equal(texts(find(tree, (n) => n.p?.['data-decide-count'] !== undefined)[0]).join(''), '1');
   panelOf(tree).p.onKeyDown({ key: '2', preventDefault() {}, target: { closest: () => null } });
   await flush(); assert.equal(cardSent.length, choiceFrom);
-  const scoped = mount(StatusPanel, { ...cardProps, store: { ...store, of: () => ({ ...store.of(), projects: [{ id: 'web', title: 'Web', chats: [] }] }) } });
+  let projectId = '';
+  const scoped = mount(StatusPanel, { ...cardProps, get projectId() { return projectId; }, setProjectId: (id) => { projectId = id; }, store: { ...store, of: () => ({ ...store.of(), projects: [{ id: 'web', title: 'Web', chats: [] }] }) } });
   find(scoped.render(), (n) => n.t === 'select')[0].p.onChange({ target: { value: 'web' } });
   assert.equal(onayCard(scoped.render()), undefined, 'a filter cannot authorize chat-wide work');
   find(scoped.render(), (n) => n.p?.['data-global-approval'] !== undefined)[0].p.onClick();

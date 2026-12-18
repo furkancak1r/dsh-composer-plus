@@ -1,5 +1,5 @@
-// Real-app check of "Assistant to-do list" on each dsh given: a fake model, a throwaway DSH_HOME and HOME, a made-up
-// project (acme-web). Never the normal DSH_HOME, no real model. Headless.
+// Real-app check of "Assistant to-do list" on each dsh given: a fake model, a throwaway DSH_HOME and HOME, two made-up
+// projects (acme-web and weather-cli). Never the normal DSH_HOME, no real model. Headless.
 // 1. The assistant chat: "Remember: buy milk" → the fake model calls todo_list_add (the assistant has the two tools and
 //    Assistant always free lets them run); the request carries the list as runtime context and the section. The card
 //    stack shows at the right of the chat by default (in dsh's chat body, over no message, not in dsh's right sidebar); the
@@ -148,10 +148,15 @@ try {
     const gitEnv = { ...process.env, GIT_AUTHOR_NAME: 'demo', GIT_AUTHOR_EMAIL: 'demo@example.com', GIT_COMMITTER_NAME: 'demo', GIT_COMMITTER_EMAIL: 'demo@example.com' };
     execFileSync('git', ['init', '-q', '-b', 'main'], { cwd: dir, env: gitEnv }); execFileSync('git', ['add', '.'], { cwd: dir, env: gitEnv });
     execFileSync('git', ['commit', '-q', '-m', 'Add the login page'], { cwd: dir, env: gitEnv }); execFileSync('git', ['switch', '-q', '-c', 'feature/login'], { cwd: dir, env: gitEnv });
+    const otherWid = randomUUID();
+    const otherDir = join(home, 'projects', 'weather-cli');
+    await mkdir(otherDir);
     const wid = randomUUID(); const now = new Date().toISOString();
     await mkdir(join(dshHome, 'storages'), { recursive: true });
     await writeFile(join(dshHome, 'storages/workspace.json'), JSON.stringify({ unit: { name: 'workspace', version: 2 },
-      global: { initialized: true, workspaceIds: [wid], archivedSessionIds: [], pinnedSessionIds: [], defaultWorkspaceId: wid }, tables: { workspaces: { [wid]: { path: dir, title: 'acme-web', sessionIds: [], createdAt: now, updatedAt: now } } } }));
+      global: { initialized: true, workspaceIds: [wid, otherWid], archivedSessionIds: [], pinnedSessionIds: [], defaultWorkspaceId: wid }, tables: { workspaces: {
+        [otherWid]: { path: otherDir, title: 'weather-cli', sessionIds: [], createdAt: now, updatedAt: now },
+        [wid]: { path: dir, title: 'acme-web', sessionIds: [], createdAt: now, updatedAt: now } } } }));
     const child = spawn(process.execPath, [bin, '--profile', 'web', '--port', '3214', '--no-open'], { cwd: dir,
       env: { ...process.env, HOME: home, DSH_HOME: dshHome, DEMO_KEY: 'demo', TZ: 'Europe/Istanbul', npm_config_cache: join(tmpdir(), 'npm-cache'), npm_config_update_notifier: 'false', npm_config_fund: 'false', npm_config_audit: 'false' }, stdio: ['ignore', 'pipe', 'pipe'] });
     let log = ''; child.stdout.on('data', (d) => { log += d; }); child.stderr.on('data', (d) => { log += d; });
@@ -344,6 +349,45 @@ try {
       assert.equal(await panel.count(), 0, 'no panel in another chat');
       assert.ok(!calls.at(-1).tools.includes('todo_list_add'), 'no to-do tools in another chat');
       assert.doesNotMatch(calls.at(-1).context, /Assistant to-do list/, 'no list context in another chat');
+      const otherChat = page.locator('[data-conversation-content][data-conversation-session]:visible').filter({ hasText: 'hello other chat' });
+      const otherId = await otherChat.getAttribute('data-conversation-session');
+      assert.ok(otherId && otherId !== sessionId);
+      await assistantRow().click();
+      await panel.waitFor();
+      const navigate = async (id) => {
+        const row = page.locator(`[data-row-key="workspace:${id}"]`);
+        await row.hover();
+        await row.locator(`[data-composer-plus-project-action="${id}"]`).click();
+        const nav = page.locator(`[data-composer-plus-project-nav="${id}"]`);
+        await nav.waitFor();
+        return nav;
+      };
+      const emptyNav = await navigate(otherWid);
+      await emptyNav.locator('[data-project-search]').fill('Demo chat');
+      assert.equal(await emptyNav.locator('[data-project-session]').count(), 0, 'another workspace cannot find the chat');
+      await emptyNav.getByRole('button', { name: 'Close', exact: true }).click();
+      await emptyNav.waitFor({ state: 'hidden' });
+      const nav = await navigate(wid);
+      const search = nav.locator('[data-project-search]');
+      assert.equal(await search.inputValue(), '');
+      const conversation = nav.locator(`[data-project-session="${otherId}"]`);
+      await until(async () => (await conversation.textContent()) === 'Demo chat', 'the generated conversation title');
+      await search.fill('missing topic');
+      await conversation.waitFor({ state: 'detached' });
+      assert.equal(await nav.locator('[data-project-session]').count(), 0);
+      await search.fill('  Mo CH  ');
+      await conversation.click();
+      await nav.waitFor({ state: 'hidden' });
+      await otherChat.waitFor();
+      assert.equal(await panel.count(), 0);
+      await assistantRow().click();
+      const scope = panel.locator('select[id$="-project-filter"]');
+      assert.equal(await scope.inputValue(), wid);
+      await scope.selectOption('');
+      assert.equal(await scope.inputValue(), '');
+      await filter('todo');
+      await cards('suruyor', 'Call the bank').waitFor({ state: 'visible' });
+      note('5a: project search isolates workspaces and opens the matching conversation');
       note('5: the list survives a reload (Host file); another chat has no panel and no tools');
 
       // 6. Switch off and on.
@@ -654,6 +698,9 @@ try {
       assert.deepEqual(errors, [], 'no page errors');
       passed = true;
       console.log(`PASS dsh ${version}`);
+    } catch (error) {
+      console.error(`FAIL dsh ${version}`, error);
+      throw error;
     } finally {
       if (!passed && page) await page.screenshot({ path: join(home, 'failed.png') }).catch(() => {});
       if (!passed) console.log(`  home kept: ${home}\n${log.split('\n').filter((l) => /error|warn|todo/i.test(l)).slice(-30).join('\n')}`);

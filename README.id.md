@@ -280,6 +280,8 @@ Batasan yang diketahui dari setiap fitur ada di halaman terpisah: [Batasan](http
 
 ## Pertanyaan umum
 
+**Mengapa item lama tidak muncul di panel Damon?** Pilih Semua proyek untuk melihat item lama tanpa proyek dan mengelola persetujuan global.
+
 ### Mengapa PDOS memblokir percobaan ulang?
 
 Jika pengiriman belum pasti, periksa chat terkait. Permintaan mungkin sudah sampai. Percobaan ulang memerlukan catatan pemeriksaan yang gagal pada eksekusi terakhir dan agen yang tidak sedang berjalan.
@@ -378,7 +380,7 @@ Jika pekerjaan ditambahkan kemudian, kirim judul persisnya ke Damon atau nonakti
 
 **Bagaimana cara menyalin jalur folder proyek di dsh?** Klik kanan proyek di bilah samping → **Salin jalur**.
 
-**Bagaimana cara menjaga proyek tetap di atas bilah samping dsh?** Klik kanan proyek di bilah samping → **Sematkan proyek**. Setiap proyek yang disematkan tampil di atas semua proyek dan grup yang tidak disematkan (pada **Pohon Ruang Kerja**, proyek yang disematkan di dalam grup juga tetap paling atas di dalam grupnya, dan salinan di atasnya membawa nama grup). **Lepas sematan proyek** mengembalikannya ke tempatnya.
+**Bagaimana cara menjaga proyek tetap di atas bilah samping dsh?** Klik kanan proyek di bilah samping → **Sematkan proyek**. Setiap proyek yang disematkan tampil di atas semua proyek dan grup yang tidak disematkan (pada **Pohon Ruang Kerja**, proyek yang disematkan di dalam grup juga tetap paling atas di dalam grupnya, dan salinan di atasnya membawa nama grup). **Lepas sematan proyek** mengembalikannya ke tempatnya. Di dsh 0.2.0 dan 0.2.1, klik kanan atau tekan Shift+F10 untuk membuka menu Composer Plus. Mulai 0.2.2, gunakan menu proyek bawaan dsh (juga tersedia melalui …). Jika **Panel status Asisten** aktif, salinan di bagian atas juga memiliki tombol percakapan proyek.
 
 **Bagaimana cara menciutkan semua proyek di bilah samping dsh sekaligus?** Klik tombol ciutkan di samping opsi tampilan (ikon slider). Tombol ini muncul selama ada setidaknya satu proyek yang terbuka.
 

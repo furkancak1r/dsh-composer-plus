@@ -278,6 +278,8 @@ The known limits of each feature are on a separate page: [Limits](https://github
 
 ## FAQ
 
+**Why is an older item missing from Damon’s panel?** Choose All projects to see older items without a project and handle global approvals.
+
 ### Why did PDOS block a retry?
 
 If delivery is uncertain, check the linked chat first. The prompt may have arrived. A retry requires a failed check for the latest execution and no running agent.
@@ -376,7 +378,7 @@ Added a to-do later? Send its exact title to Damon or turn the switch off and ba
 
 **How do I copy a project's folder path in dsh?** Right-click the project in the sidebar → **Copy path**.
 
-**How do I keep a project at the top of the dsh sidebar?** Right-click the project in the sidebar → **Pin project**. Every pinned project shows above every unpinned project and group (in **Workspace Tree** a pinned project inside a group also stays first inside its group, and its copy at the top carries the group name). **Unpin project** puts it back in its place.
+**How do I keep a project at the top of the dsh sidebar?** Right-click the project in the sidebar → **Pin project**. Every pinned project shows above every unpinned project and group (in **Workspace Tree** a pinned project inside a group also stays first inside its group, and its copy at the top carries the group name). **Unpin project** puts it back in its place. On dsh 0.2.0 and 0.2.1, right-click or press Shift+F10 for the Composer Plus menu. From 0.2.2, use dsh’s own project menu (also available via …). With **Assistant status panel** enabled, the top copy also has a button for the project’s conversations.
 
 **How do I collapse all projects in the dsh sidebar at once?** Click the collapse button next to the view options (sliders icon). It shows while at least one project is open.
 

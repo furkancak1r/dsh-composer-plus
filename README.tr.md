@@ -280,6 +280,8 @@ Her özelliğin bilinen sınırları ayrı bir sayfadadır: [Sınırlar](https:/
 
 ## SSS
 
+**Damon panelinde eski bir öğeyi neden göremiyorum?** Projesi olmayan eski öğeleri görmek ve genel onayları yönetmek için Tüm projeler’i seçin.
+
 ### PDOS yeniden denemeyi neden engelledi?
 
 Gönderim belirsizse önce bağlı sohbeti kontrol edin. İstek ulaşmış olabilir. Yeniden denemek için son çalıştırmada başarısız bir kontrol kaydı olmalı ve ajan çalışmıyor olmalı.
@@ -378,7 +380,7 @@ Gönderim belirsizse önce bağlı sohbeti kontrol edin. İstek ulaşmış olabi
 
 **dsh’de bir projenin klasör yolunu nasıl kopyalarım?** Kenar çubuğunda projeye sağ tıklayın → **Yolu kopyala**.
 
-**dsh kenar çubuğunda bir projeyi en üstte nasıl tutarım?** Kenar çubuğunda projeye sağ tıklayın → **Projeyi sabitle**. Sabitlenen her proje, sabitlenmemiş her proje ve grubun üstünde görünür (**Çalışma alanı ağacı** görünümünde bir grubun içindeki sabitlenmiş proje grubunun içinde de en üsttedir; üstteki kopyasında grubun adı yazar). **Projeyi sabitlemeyi kaldır** projeyi eski yerine koyar.
+**dsh kenar çubuğunda bir projeyi en üstte nasıl tutarım?** Kenar çubuğunda projeye sağ tıklayın → **Projeyi sabitle**. Sabitlenen her proje, sabitlenmemiş her proje ve grubun üstünde görünür (**Çalışma alanı ağacı** görünümünde bir grubun içindeki sabitlenmiş proje grubunun içinde de en üsttedir; üstteki kopyasında grubun adı yazar). **Projeyi sabitlemeyi kaldır** projeyi eski yerine koyar. dsh 0.2.0 ve 0.2.1’de sağ tıklayarak veya Shift+F10 ile Composer Plus menüsünü açın. 0.2.2’den itibaren dsh’nin kendi proje menüsünü kullanın (… düğmesiyle de açılır). **Asistan durum paneli** açıkken üstteki kopyada da proje sohbetleri düğmesi bulunur.
 
 **dsh kenar çubuğundaki tüm projeleri bir kerede nasıl daraltırım?** Görünüm seçeneklerinin (kaydırıcı simgesi) yanındaki daraltma düğmesine tıklayın. Düğme, en az bir proje açıkken görünür.
 

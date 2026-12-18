@@ -280,6 +280,8 @@ Các giới hạn đã biết của từng tính năng nằm ở một trang ri�
 
 ## Câu hỏi thường gặp
 
+**Vì sao bảng Damon thiếu một mục cũ?** Chọn Tất cả dự án để xem các mục cũ chưa gắn với dự án và xử lý các yêu cầu phê duyệt chung.
+
 ### Vì sao PDOS chặn lần thử lại?
 
 Nếu chưa rõ yêu cầu đã đến chưa, hãy kiểm tra cuộc trò chuyện liên kết. Có thể yêu cầu đã đến. Cần có kiểm tra thất bại ở lần chạy gần nhất và tác nhân phải ngừng chạy mới có thể thử lại.
@@ -378,7 +380,7 @@ Nếu bạn thêm việc sau đó, hãy gửi đúng tiêu đề cho Damon hoặ
 
 **Làm sao để sao chép đường dẫn thư mục của dự án trong dsh?** Nhấp chuột phải vào dự án trên thanh bên → **Sao chép đường dẫn**.
 
-**Làm sao để giữ một dự án ở trên cùng thanh bên của dsh?** Nhấp chuột phải vào dự án trên thanh bên → **Ghim dự án**. Mỗi dự án đã ghim hiển thị phía trên mọi dự án và nhóm chưa ghim (ở **Cây không gian làm việc**, dự án đã ghim trong một nhóm cũng đứng đầu trong nhóm, và bản sao ở trên cùng mang tên nhóm). **Bỏ ghim dự án** đưa dự án về vị trí cũ.
+**Làm sao để giữ một dự án ở trên cùng thanh bên của dsh?** Nhấp chuột phải vào dự án trên thanh bên → **Ghim dự án**. Mỗi dự án đã ghim hiển thị phía trên mọi dự án và nhóm chưa ghim (ở **Cây không gian làm việc**, dự án đã ghim trong một nhóm cũng đứng đầu trong nhóm, và bản sao ở trên cùng mang tên nhóm). **Bỏ ghim dự án** đưa dự án về vị trí cũ. Trong dsh 0.2.0 và 0.2.1, nhấp chuột phải hoặc nhấn Shift+F10 để mở menu Composer Plus. Từ 0.2.2, hãy dùng menu dự án của dsh (cũng có thể mở bằng nút …). Khi bật **Bảng trạng thái của Trợ lý**, bản sao ở đầu danh sách cũng có nút mở các cuộc trò chuyện của dự án.
 
 **Làm sao để thu gọn tất cả dự án trên thanh bên của dsh cùng lúc?** Nhấp nút thu gọn cạnh tùy chọn hiển thị (biểu tượng thanh trượt). Nút hiện khi có ít nhất một dự án đang mở.
 
