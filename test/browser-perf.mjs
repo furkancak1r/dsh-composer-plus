@@ -63,15 +63,17 @@ const fake = createServer((req, res) => {
     const chunk = (delta, finish) => `data: ${JSON.stringify({ id: 'x', object: 'chat.completion.chunk', created: 1, model: parsed.model, choices: [{ index: 0, delta, finish_reason: finish ?? null }], ...(finish ? { usage: { prompt_tokens: 5, completion_tokens: 5, total_tokens: 10 } } : {}) })}\n\n`;
     res.writeHead(200, { 'content-type': 'text/event-stream' });
     // "stream probe": a long Markdown answer in STREAM_CHUNKS pieces, one each 20 ms (a streamed reply).
-    // The newest typed message: dsh adds runtime notes as user messages (`<system-reminder>`, "Time sampled …").
-    const typed = parsed.messages.filter((m) => m.role === 'user' && !/^(<system-reminder>|Time sampled while preparing|Current runtime context)/.test(textOf(m.content))).at(-1);
-    if (!helper && /stream probe/.test(textOf(typed?.content))) {
+    // Runtime guards can append more user messages after the typed fixture.
+    const typed = parsed.messages.findLast((m) => m.role === 'user'
+      && /^(?:stream probe please|perf probe (?:[0-9]+|last))$/.test(textOf(m.content).trim()));
+    if (!helper && textOf(typed?.content).trim() === 'stream probe please') {
       const pieces = STREAM_TEXT.match(/[\s\S]{1,24}/g);
       let i = 0;
       const timer = setInterval(() => {
         if (i < pieces.length) { res.write(chunk({ ...(i === 0 ? { role: 'assistant' } : {}), content: pieces[i++] })); return; }
         clearInterval(timer); res.end(chunk({}, 'stop') + 'data: [DONE]\n\n');
       }, 20);
+      res.once('close', () => clearInterval(timer));
       return;
     }
     res.end(chunk({ role: 'assistant', content: text }) + chunk({}, 'stop') + 'data: [DONE]\n\n');
@@ -83,6 +85,7 @@ const fakePort = fake.address().port;
 /** A made-up chat log in the event shapes of a real dsh 0.2.2 log: `turns` turns, each a user message, a tool call with
  * its result and a text reply. `subagents` adds subagent/catalog rows (their logs are not written: a gone child). */
 function chatLog(sid, cwd, title, turns, { subagents = 0, ago = 0 } = {}) {
+  const answer = title === 'Damon' ? 'Answer' : 'Short answer';
   const t0 = Date.now() - ago * 60000 - (turns + 5) * 60000; let seq = 0;
   const ev = (type, data, extra = {}) => JSON.stringify({ type, seq: seq++, time: t0 + seq * 1000, data, ...extra });
   const lines = [JSON.stringify({ type: 'session', version: 4, id: sid, createdAt: t0, cwd, isSeeded: false, delegationDepth: 0, agentPreset: 'standard' }),
@@ -97,7 +100,7 @@ function chatLog(sid, cwd, title, turns, { subagents = 0, ago = 0 } = {}) {
       ev('tool/call', { turn, step: 1, callId: call, name: 'read', arguments: '{"file_path":"README.md"}' }));
     lines.push(ev('tool/result', { turn, step: 1, message: { role: 'tool', source: { kind: 'tool', callId: call }, toolCallId: call, content: [{ type: 'text', text: `1: # demo\n2: line ${turn}\n${PAD}` }], isError: false, id: randomUUID() } }, { sourceEventSeqs: [seq - 1], surfaceOp: 'append' }),
       ev('step/end', { turn, step: 1 }), ev('step/start', { turn, step: 2 }),
-      ev('assistant/message', { turn, step: 2, message: { role: 'assistant', content: [{ type: 'text', text: `Answer ${turn}: the **demo** build is green. Module ${turn % 37} changed its \`config\` file and two tests.\n\n- one\n- two${turn % 5 === 0 ? '\n\n> [!RESULT]\n> The demo tests pass.' : ''}${turn === turns ? '\n\n```onay\nOnaylıyorum: demo dalını push et.\n```' : ''}` }], source: { kind: 'model', provider: 'demo', model: 'demo' }, id: randomUUID() }, stream: [] }, { surfaceOp: 'append' }),
+      ev('assistant/message', { turn, step: 2, message: { role: 'assistant', content: [{ type: 'text', text: `${answer} ${turn}: the **demo** build is green. Module ${turn % 37} changed its \`config\` file and two tests.\n\n- one\n- two${turn % 5 === 0 ? '\n\n> [!RESULT]\n> The demo tests pass.' : ''}${turn === turns ? '\n\n```onay\nOnaylıyorum: demo dalını push et.\n```' : ''}` }], source: { kind: 'model', provider: 'demo', model: 'demo' }, id: randomUUID() }, stream: [] }, { surfaceOp: 'append' }),
       ev('step/end', { turn, step: 2 }));
     if (subagents > 0 && turn > turns - subagents) lines.push(ev('subagent/catalog', { version: 1, childId: randomUUID(), childCreatedAt: t0 + seq * 1000, mode: 'continuable', label: `Demo task ${turn}` }));
     lines.push(ev('turn/end', { turn, reason: { kind: 'completed' } }));
@@ -105,8 +108,22 @@ function chatLog(sid, cwd, title, turns, { subagents = 0, ago = 0 } = {}) {
   return Buffer.concat([zlib.zstdCompressSync(Buffer.from(`${lines[0]}\n`)), zlib.zstdCompressSync(Buffer.from(`${lines.slice(1).join('\n')}\n`))]);
 }
 
-const browser = await chromium.launch({ channel: 'chrome', headless: true, chromiumSandbox: true });
+async function stopHost(child) {
+  // Wait for the child we spawned, even when graceful shutdown times out.
+  if (child.exitCode === null && child.signalCode === null) {
+    const exited = new Promise((resolve) => child.once('exit', resolve));
+    const force = setTimeout(() => child.kill('SIGKILL'), 5000);
+    try { child.kill('SIGTERM'); await exited; }
+    finally { clearTimeout(force); }
+  }
+  // A descendant can still hold the other end of a logging pipe.
+  child.stdout.destroy();
+  child.stderr.destroy();
+}
+
+let browser;
 try {
+  browser = await chromium.launch({ channel: 'chrome', headless: true, chromiumSandbox: true });
   for (const bin of process.argv.slice(2)) {
     requests.length = 0;
     const version = JSON.parse(await import('node:fs').then((fs) => fs.readFileSync(join(bin, '../../package.json'), 'utf8'))).version;
@@ -218,11 +235,12 @@ try {
         if (await project.getAttribute('aria-expanded') !== 'true') await project.click();
         await shortRow.waitFor({ timeout: 10000 });
       };
-      const openShort = async () => { await showShort(); const t = Date.now(); await shortRow.click(); await page.getByText('Answer 3: the').first().waitFor({ timeout: 30000 }); return Date.now() - t; };
+      const visibleText = (text) => page.getByText(text).filter({ visible: true }).first();
+      const openShort = async () => { await showShort(); const t = Date.now(); await shortRow.click(); await visibleText('Short answer 3: the').waitFor({ timeout: 30000 }); return Date.now() - t; };
       const longRow = process.env.NOPLUGIN ? page.locator(`[data-row-key="session:${long}"]`).first() : page.locator('button[aria-label="Damon"]');
       const openLong = async () => {
         if (process.env.NOPLUGIN && !(await longRow.isVisible())) { const p = page.locator('[data-row-key^="workspace:"]').filter({ hasText: 'Damon' }).first(); if (await p.getAttribute('aria-expanded') !== 'true') await p.click(); await longRow.waitFor({ timeout: 10000 }); }
-        const t = Date.now(); await longRow.click(); await page.getByText(`Answer ${TURNS}: the`).first().waitFor({ timeout: 60000 }); return Date.now() - t; };
+        const t = Date.now(); await longRow.click(); await visibleText(new RegExp(`Answer ${TURNS}: the`)).waitFor({ timeout: 60000 }); return Date.now() - t; };
       await page.locator('[data-row-key^="workspace:"]').filter({ hasText: 'demo-0' }).first().waitFor();
       const toShort = []; const toLong = [];
       // A chat that dsh has not loaded yet (no live agent): the time of the Host routes that the client calls when it opens.
@@ -297,7 +315,7 @@ try {
       if (process.env.BPROF) { await cdp.send('Profiler.enable'); await cdp.send('Profiler.setSamplingInterval', { interval: 200 }); await cdp.send('Profiler.start'); }
       before = await metrics();
       await page.keyboard.press('Enter');
-      await page.getByText('Stream probe done.').first().waitFor({ timeout: 60000 });
+      await visibleText('Stream probe done.').waitFor({ timeout: 60000 });
       await pause(500);
       after = await metrics();
       if (process.env.BPROF) await writeFile(join(process.env.BPROF, 'stream.cpuprofile'), JSON.stringify((await cdp.send('Profiler.stop')).profile));
@@ -318,7 +336,7 @@ try {
         const c0 = cpuOf(child.pid); const t = Date.now(); const k = hostCalls.length;
         await page.keyboard.press('Enter');
         await until(() => requests.length > n, 'the model request', 30000);
-        await page.getByText(`Reply ${n + 1}: the build`).first().waitFor({ timeout: 30000 });
+        await visibleText(`Reply ${n + 1}: the build`).waitFor({ timeout: 30000 });
         turnMs.push(Date.now() - t);
         await pause(2500); // the turn's end work (memory review delay, news, status) runs in this time
         turnCpu.push(cpuOf(child.pid) - c0);
@@ -339,15 +357,24 @@ try {
       assert.deepEqual(errors, [], 'no browser exceptions');
       passed = true;
       console.log(`RESULT ${JSON.stringify(result)}`);
-      console.log(`PASS ${bin}`);
     } catch (error) {
       console.error(`kept for inspection: ${home}; page errors: ${JSON.stringify(errors)}; partial: ${JSON.stringify(result)}`);
       throw error;
     } finally {
-      await context?.close();
-      await writeFile(join(home, 'server.log'), log);
-      child.kill('SIGTERM'); await new Promise((resolve) => { child.once('exit', resolve); setTimeout(resolve, 5000); });
-      if (passed && !process.env.KEEP) await rm(home, { recursive: true, force: true });
+      try { await context?.close(); }
+      finally {
+        await stopHost(child);
+        fake.closeAllConnections();
+        await writeFile(join(home, 'server.log'), log);
+        if (passed && !process.env.KEEP) await rm(home, { recursive: true, force: true });
+      }
     }
+    console.log(`PASS ${bin}`);
   }
-} finally { await browser.close(); fake.close(); }
+} finally {
+  await new Promise((resolve) => {
+    fake.close(resolve);
+    fake.closeAllConnections();
+  });
+  await browser?.close();
+}
