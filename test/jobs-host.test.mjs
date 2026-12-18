@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setImmediate as yieldTurn } from 'node:timers/promises';
@@ -330,5 +330,45 @@ test('discarding a queued native request persists user stop', async t => {
   f.restart();
   await f.tick();
   assert.equal((await f.list())[0].state, 'cancelled');
+  assert.equal(f.prompts.length, 1);
+});
+
+test('busy plan admits queued checks, bypasses aliases and nested roots for sibling, wakes without timer', { timeout: 3000 }, async t => {
+  const f = fixture(t);
+  const root = f.workspaces[0].path, alias = join(f.home, 'alias'), nested = join(root, 'child');
+  symlinkSync(root, alias, 'dir');
+  mkdirSync(nested);
+  f.workspaces.push({ id: 'alias', path: alias }, { id: 'nested', path: nested });
+  await f.enable();
+  await f.check(await f.add({ action: 'plan' }));
+  f.claim();
+  f.stream(await f.request());
+  for (const workspaceId of ['a', 'alias', 'nested']) {
+    await f.check(await f.add({ workspaceId, dedupeKey: workspaceId }));
+    assert.equal((await f.list(workspaceId))[0].state, 'queued');
+  }
+  // Even a slow manual probe on A must not occupy B's dispatch slot.
+  const git = f.deps.runGit, gate = Promise.withResolvers(), entered = Promise.withResolvers();
+  f.deps.runGit = async (...args) => {
+    if (args[1] === root) { entered.resolve(); await gate.promise; }
+    return git(...args);
+  };
+  const duplicate = f.check(await f.add({ dedupeKey: 'a' }));
+  await entered.promise;
+  const id = await f.add({ workspaceId: 'b' });
+  const admission = await f.call('watcher-rules', { action: 'check', id });
+  assert.equal(admission.rules.at(-1).used, 1);
+  assert.deepEqual(admission.notices, []);
+  assert.equal((await f.list('b'))[0].state, 'queued');
+  await yieldTurn();
+  assert.equal((await f.list('b'))[0].state, 'done');
+  assert.equal((await f.list())[1].state, 'running');
+  assert.equal(f.pushes.length, 1);
+  gate.resolve();
+  await duplicate;
+  f.finish();
+  for (let i = 0; i < 5; i++) await yieldTurn();
+  for (const id of ['a', 'alias', 'nested']) assert.equal((await f.list(id))[0].state, 'done');
+  assert.equal(f.pushes.length, 5);
   assert.equal(f.prompts.length, 1);
 });

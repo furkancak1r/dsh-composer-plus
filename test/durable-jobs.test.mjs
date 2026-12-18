@@ -332,3 +332,56 @@ test('elapsed budget includes paused and offline time, and cannot schedule a ret
   assert.equal(await f.restart().tick(), null);
   assert.equal(calls, 1);
 });
+
+test('overdue independent roots fill two slots, cancellation and suspend fence each adapter', async t => {
+  const started = [], signals = new Map();
+  const f = fixture(t, {
+    rootOf: id => join(tmpdir(), id === 'alias' ? 'a' : id === 'nested' ? 'a/sub' : id),
+    execute: async (j, { signal, step }) => step('notify', () => {
+      started.push(j.workspaceId);
+      signals.set(j.workspaceId, signal);
+      return never();
+    }),
+  });
+  const ids = {};
+  for (const workspaceId of ['a', 'alias', 'nested', 'ab', 'c']) {
+    ids[workspaceId] = f.store.enqueue({ ...input, workspaceId, idempotencyKey: workspaceId }).id;
+    f.advance(10);
+  }
+  const a = f.store.tick(), b = f.store.tick();
+  assert.deepEqual(started, ['a', 'ab']);
+  assert.equal(await f.store.tick(), null);
+  assert.equal((await f.store.run(ids.c)).state, 'queued');
+  assert.throws(() => f.open(), LockedError);
+  f.store.cancel(ids.ab);
+  assert.equal((await b).state, 'cancelled');
+  assert.equal(signals.get('a').aborted, false);
+  const c = f.store.tick();
+  assert.deepEqual(started, ['a', 'ab', 'c']);
+  f.store.suspend('Watchers off');
+  assert.ok([...signals.values()].every(s => s.aborted));
+  assert.equal((await a).state, 'waiting');
+  assert.equal((await c).state, 'waiting');
+  f.restart({ execute: notify });
+  assert.equal(f.store.get(ids.ab).state, 'cancelled');
+  assert.equal((await f.store.tick()).state, 'blocked');
+  assert.equal((await f.store.tick()).workspaceId, 'c');
+  assert.equal((await f.store.tick()).workspaceId, 'alias');
+  assert.equal((await f.store.tick()).workspaceId, 'nested');
+  assert.equal(await f.store.tick(), null);
+});
+
+test('restart reconciles two interrupted effects once without replay or spinning', async t => {
+  const f = fixture(t, { rootOf: id => join(tmpdir(), id),
+    execute: (_, { step }) => step('notify', never) });
+  for (const workspaceId of ['a', 'b']) f.store.enqueue({ ...input, workspaceId, idempotencyKey: workspaceId });
+  const pending = [f.store.tick(), f.store.tick()];
+  let probes = 0;
+  f.restart({ reconcile: async j => { probes++; return j.workspaceId === 'b' ? { status: 'applied' } : null; } });
+  await Promise.all(pending);
+  const results = await Promise.all([f.store.tick(), f.store.tick()]);
+  assert.deepEqual(results.map(j => j.state), ['blocked', 'done']);
+  assert.equal(await f.store.tick(), null);
+  assert.equal(await f.restart().tick(), null);
+  assert.equal(probes, 2);
+});

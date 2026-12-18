@@ -1,5 +1,5 @@
 import { randomUUID, createHash } from 'node:crypto';
-import { isAbsolute, join } from 'node:path';
+import { isAbsolute, join, sep } from 'node:path';
 import { EventLog, CorruptLogError } from './pdos/store/event-log.mjs';
 import { backoffMs } from './pdos/engine/retry.mjs';
 
@@ -57,17 +57,44 @@ function receipt(job, value) {
   return { checkpoint, ...(pending === 'session' && { sessionId: value }) };
 }
 
+// Roots are canonical directories supplied by the Host. Unknown roots run alone.
+export function hasProjectSlot(root, occupied) {
+  return occupied.length < 2 && occupied.every(other => root && other && !overlaps(root, other));
+}
+function overlaps(a, b) {
+  return a === b || a.startsWith(b + sep) || b.startsWith(a + sep);
+}
+
 // Pull-driven. The Host owns the opt-in switch, workspace guards and polling cadence.
 // execute(job, { step, signal }) must put EVERY effect inside await step(name, fn, tokenCeiling).
 // Callbacks return the session/task ID for those operations and true for confirmed plan,
 // prompt and notify. Repeated completed steps return their receipt without invoking fn.
 // reconcile(job, signal) is read-only and returns { status: 'applied', value } with a verified
 // receipt, { status: 'absent' } only for proof of non-dispatch, or no evidence (blocked).
-export function openDurableJobs(home, { execute, reconcile, beforeRun, now = Date.now, random = Math.random }) {
+export function openDurableJobs(home, { execute, reconcile, beforeRun, rootOf, polling = () => [], wake, now = Date.now, random = Math.random }) {
   check(isAbsolute(home) && typeof execute === 'function' && (!reconcile || typeof reconcile === 'function'));
   const log = new EventLog(join(home, 'storages', 'dsh-composer-plus', 'jobs'), { now });
   const jobs = new Map(), keys = new Map(), circuits = new Map();
-  let closed = false, active, storageError;
+  let closed = false, storageError;
+  const active = new Map();
+  // A manual check may collect events on an already occupied plan root.
+  function occupiedRoots(manualRoot) {
+    const occupied = [...polling()];
+    for (const { root } of active.values()) {
+      if (root && manualRoot && overlaps(root, manualRoot)) continue;
+      // Count a probe and its owning job once, retaining the wider boundary.
+      const i = root && active.size === 1 ? occupied.findIndex(other => other && overlaps(root, other)) : -1;
+      if (i < 0) occupied.push(root);
+      else if (root.length < occupied[i].length) occupied[i] = root;
+    }
+    return occupied;
+  }
+  function lane(j) {
+    try {
+      const root = rootOf?.(j.workspaceId);
+      return typeof root === 'string' && isAbsolute(root) ? root : null;
+    } catch { return null; }
+  }
   const circuitKey = j => j.workspaceId + '/' + j.kind;
   function apply(job, at) {
     const old = jobs.get(job.id);
@@ -101,7 +128,7 @@ export function openDurableJobs(home, { execute, reconcile, beforeRun, now = Dat
 
   function close() {
     closed = true;
-    active?.controller.abort();
+    for (const a of active.values()) a.controller.abort();
     log.close();
   }
   function save(job, changes) {
@@ -139,12 +166,14 @@ export function openDurableJobs(home, { execute, reconcile, beforeRun, now = Dat
       check(prior.workspaceId === workspaceId && prior.kind === kind);
       return structuredClone(prior);
     }
-    return structuredClone(save(job, {}));
+    const saved = save(job, {});
+    wake?.();
+    return structuredClone(saved);
   }
 
   function hold(j, reason, nextRun) {
     const result = save(j, { state: 'waiting', reason, nextRun });
-    if (active?.id === j.id) active.controller.abort();
+    active.get(j.id)?.controller.abort();
     return structuredClone(result);
   }
   const scheduled = j => ['queued', 'retrying'].includes(j.state) ||
@@ -167,22 +196,24 @@ export function openDurableJobs(home, { execute, reconcile, beforeRun, now = Dat
         nextRun: uncertain ? 0 : Math.max(j.nextRun, now()), ...(action === 'approve' && { approvalState: 'approved' }) };
     }
     const result = save(j, patch);
-    if (active?.id === id) active.controller.abort();
+    active.get(id)?.controller.abort();
+    wake?.();
     return structuredClone(result);
   }
 
   async function run(id) {
     let j = find(id);
     const recovering = j.state === 'running' || (j.state === 'blocked' && j.checkpoint.pending !== null);
-    if (active || (!recovering && (!scheduled(j) || j.nextRun > now()))) return structuredClone(j);
+    const root = lane(j);
+    if (active.has(id) || !hasProjectSlot(root, occupiedRoots()) || (!recovering && (!scheduled(j) || j.nextRun > now()))) return structuredClone(j);
     const deadline = j.createdAt + j.budget.maxElapsedMs;
     const write = patch => { j = save(j, patch); };
     const end = (state, reason, lastError = '') => write({ state, reason, lastError, nextRun: 0 });
     const controller = new AbortController();
     const { signal } = controller;
-    active = { id, controller };
+    active.set(id, { root, controller });
     let timer;
-    const current = () => !closed && jobs.get(id) === j && active?.controller === controller;
+    const current = () => !closed && jobs.get(id) === j && active.get(id)?.controller === controller;
     function guard() {
       if (!current() || signal.aborted || now() >= deadline) throw new JobFailure('deadline');
     }
@@ -295,12 +326,13 @@ export function openDurableJobs(home, { execute, reconcile, beforeRun, now = Dat
       }
     } finally {
       clearTimeout(timer);
-      active = undefined;
+      active.delete(id);
+      if (!closed) wake?.();
     }
     return structuredClone(jobs.get(id));
   }
   return {
-    enqueue, run, close, get: id => structuredClone(find(id)),
+    enqueue, run, close, occupiedRoots, get: id => structuredClone(find(id)),
     list(limit = 50, offset = 0, matches = () => true) {
       check(!closed && integer(limit, 1, 100) && integer(offset, 0));
       return structuredClone(Array.from(jobs.values()).reverse().filter(matches).slice(offset, offset + limit));
@@ -315,16 +347,21 @@ export function openDurableJobs(home, { execute, reconcile, beforeRun, now = Dat
     },
     pause: id => control(id, 'pause'), resume: id => control(id, 'resume'),
     cancel: id => control(id, 'cancel'), approve: id => control(id, 'approve'), deny: id => control(id, 'deny'),
-    tick() {
+    async tick() {
       check(!closed);
-      if (active) return Promise.resolve(null);
+      const occupied = occupiedRoots();
+      if (occupied.length >= 2) return null;
       const at = now();
       let due;
       for (const j of jobs.values()) {
-        if (j.state === 'running') return run(j.id);
-        if (scheduled(j) && j.nextRun <= at && (!due || j.nextRun < due.nextRun)) due = j;
+        if (active.has(j.id)) continue;
+        const recovering = j.state === 'running';
+        if (!recovering && (!scheduled(j) || j.nextRun > at || (due && j.nextRun >= due.nextRun))) continue;
+        if (!hasProjectSlot(lane(j), occupied)) continue;
+        if (recovering) return run(j.id);
+        due = j;
       }
-      return due ? run(due.id) : Promise.resolve(null);
+      return due ? run(due.id) : null;
     },
   };
 }

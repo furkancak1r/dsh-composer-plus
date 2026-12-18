@@ -1,4 +1,4 @@
-import { openDurableJobs, JobFailure } from './durable-jobs.mjs';
+import { hasProjectSlot, openDurableJobs, JobFailure } from './durable-jobs.mjs';
 import { installJobsHost } from './jobs-host.mjs';
 import { createHash, randomUUID } from 'node:crypto';
 import { constants, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs';
@@ -142,7 +142,18 @@ export function installWatchers(ctx, home, deps) {
   const plans = new Map();
   const guarded = new WeakSet(), checked = new WeakSet();
   const metered = new Set();
-  let closed = false, timer, jobs;
+  let closed = false, timer, jobs, immediate;
+  function polling() {
+    const roots = Array.from(running.values(), entry => entry.root);
+    // Direct prompts outlive admission. Durable plans already own a job slot.
+    for (const plan of plans.values()) {
+      if (!plan.finish && !running.has(plan.rule.id)) roots.push(plan.root);
+    }
+    return roots;
+  }
+  function pollRoot(r) {
+    try { return workspace(r.workspaceId).root; } catch { return null; }
+  }
   let state = { on: false, durableJobs: false, rules: [], notices: [], claims: [] };
   try {
     const saved = JSON.parse(readFileSync(file, 'utf8'));
@@ -304,7 +315,10 @@ export function installWatchers(ctx, home, deps) {
   });
   ctx.on('agent/inbox/discarded', ({ agent, message }) => {
     const plan = plans.get(agent?.session?.id);
-    if (plan && watcherMessage(message, plan)) plan.finish?.('stopped');
+    if (plan && watcherMessage(message, plan)) {
+      if (plan.finish) plan.finish('stopped');
+      else if (!plan.claimed) { plans.delete(plan.id); wake(); }
+    }
   });
   // Both reviewed RCs re-enter agent/request on each model retry. Charge the
   // full output allowance before dispatch, then match exactly one stream.
@@ -352,6 +366,7 @@ export function installWatchers(ctx, home, deps) {
     const plan = plans.get(session.id);
     if (plan?.claimed) {
       plans.delete(session.id);
+      wake();
       const reason = event.data?.reason?.kind;
       plan.finish?.(plan.failure ?? (reason === 'completed' && plan.streams && !plan.permit ? 'completed'
         : reason === 'aborted' || reason === 'blocked' ? 'stopped' : 'unknown'));
@@ -364,8 +379,10 @@ export function installWatchers(ctx, home, deps) {
 
   function stop() {
     clearInterval(timer);
+    clearImmediate(immediate);
+    immediate = undefined;
     for (const plan of plans.values()) revoke(plan);
-    for (const controller of running.values()) controller.abort();
+    for (const { controller } of running.values()) controller.abort();
   }
   function dispose() { closed = true; stop(); jobs?.close(); }
   ctx.effect?.(() => dispose, 'dsh-composer-plus: watchers');
@@ -482,7 +499,7 @@ export function installWatchers(ctx, home, deps) {
       const tool = serviceOf('tools')?.get?.('read', agent);
       const read = tool?.name === 'read' && tool.parameters?.properties?.file_path?.type === 'string' ? tool : undefined;
       const completed = job && Promise.withResolvers();
-      const plan = { id: sessionId, requestId, agent, read, rule: r, claimed: false, signal,
+      const plan = { id: sessionId, requestId, agent, read, root: guard(), rule: r, claimed: false, signal,
         reserve, guard, streams: 0, finish: completed?.resolve };
       if (!protectedIds.has(key)) {
         mkdirSync(markers, { recursive: true, mode: 0o700 });
@@ -593,7 +610,7 @@ export function installWatchers(ctx, home, deps) {
 
   function openJobs() {
     if (jobs) return jobs;
-    jobs = openDurableJobs(home, { beforeRun, execute, reconcile, now });
+    jobs = openDurableJobs(home, { beforeRun, execute, reconcile, now, wake, polling, rootOf: id => workspace(id).root });
     // The journal append is the atomic claim. Repair the watcher projection if
     // the Host died between that fsync and the following watchers.json rename.
     let changed = false;
@@ -624,8 +641,9 @@ export function installWatchers(ctx, home, deps) {
     state.durableJobs = on;
     save();
     // A poll begun under the previous policy cannot fall back to direct dispatch.
-    for (const controller of running.values()) controller.abort();
+    for (const { controller } of running.values()) controller.abort();
     if (!on) jobs?.suspend('Durable jobs off');
+    wake();
   }
   if (!closed && (state.durableJobs || existsSync(join(dir, 'jobs', 'events.jsonl')))) {
     try { openJobs(); } catch { dispose(); }
@@ -646,7 +664,11 @@ export function installWatchers(ctx, home, deps) {
     }
     const controller = new AbortController();
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(60000)]);
-    running.set(r.id, controller);
+    // Manual durable checks only collect events. Dispatch always goes through tick.
+    const root = pollRoot(r);
+    const occupied = jobs?.occupiedRoots(manual && state.durableJobs ? root : undefined) ?? polling();
+    requireThat(hasProjectSlot(root, occupied), 'Watcher busy', 409);
+    running.set(r.id, { controller, root });
     const active = () => !closed && state.on && !controller.signal.aborted && state.rules.includes(r);
     let claimed = false;
     function guard() {
@@ -693,26 +715,41 @@ export function installWatchers(ctx, home, deps) {
       r.reason = text;
       r.error = job ? '' : 'Action unconfirmed';
       save();
-      if (job) {
-        const result = jobs.run(job.id);
-        if (job.kind === 'plan') result.catch(dispose);
-        else await result;
-      } else await dispatch(r, notice, signal, guard, target);
+      if (!job) await dispatch(r, notice, signal, guard, target);
     } catch (err) {
       if (active()) r.error = err.watcherStatus ? err.message : claimed ? 'Watcher action failed' : 'Watcher poll failed';
     } finally {
       running.delete(r.id);
       if (active()) save();
+      wake();
     }
   }
+  function pump() {
+    if (closed || !state.on) return;
+    if (state.durableJobs) {
+      // tick reserves synchronously. Never join one project's pending model turn.
+      for (let i = 0; i < 2; i++) jobs.tick().catch(dispose);
+    }
+    const occupied = jobs?.occupiedRoots() ?? polling();
+    if (occupied.length >= 2) return;
+    const due = state.rules.filter(r => !running.has(r.id) && r.used < r.budget && r.nextCheck <= now())
+      .sort((a, b) => a.nextCheck - b.nextCheck);
+    for (const r of due) {
+      const root = pollRoot(r);
+      if (!hasProjectSlot(root, occupied)) continue;
+      check(r, false).catch(dispose);
+      if (running.has(r.id)) occupied.push(root);
+      if (occupied.length >= 2) break;
+    }
+  }
+  function wake() {
+    if (closed || !state.on || immediate) return;
+    immediate = setImmediate(() => { immediate = undefined; pump(); });
+    immediate.unref?.();
+  }
   function start() {
-    timer = setInterval(() => {
-      if (closed || !state.on) return;
-      if (state.durableJobs) jobs.tick().catch(dispose);
-      if (running.size) return;
-      const next = state.rules.filter(r => r.used < r.budget && r.nextCheck <= now()).sort((a,b) => a.nextCheck - b.nextCheck)[0];
-      if (next) check(next, false).catch(dispose);
-    }, 5000);
+    wake();
+    timer = setInterval(pump, 5000);
     timer.unref?.();
   }
   if (!closed && state.on) start();
@@ -732,6 +769,12 @@ export function installWatchers(ctx, home, deps) {
               requireThat(exact(b, ['on']) && typeof b.on === 'boolean');
               if (b.on !== state.on) {
                 state.on = b.on;
+                if (state.on) {
+                  const at = now();
+                  for (const r of state.rules) {
+                    if (r.used < r.budget && r.nextCheck <= at) r.nextCheck = at + r.intervalMinutes * 60000;
+                  }
+                }
                 save();
                 if (state.on) start(); else { jobs?.suspend('Watchers off'); stop(); }
               }
@@ -756,9 +799,10 @@ export function installWatchers(ctx, home, deps) {
               if (b.action === 'check') await check(r, true);
               else {
                 jobs?.cancelRule(r.id);
-                running.get(r.id)?.abort();
+                running.get(r.id)?.controller.abort();
                 for (const plan of plans.values()) if (plan.rule === r) revoke(plan);
                 state.rules.splice(state.rules.indexOf(r), 1);
+                wake();
                 save();
               }
             }

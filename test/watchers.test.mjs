@@ -109,9 +109,16 @@ test('quiet, window, budget, main, review, issue and sanitized failures', async 
 test('strict plan before first prompt, no fallback or replay after failure', async t => {
   const f = fixture(t);
   await f.toggle(true);
+  const prompt = f.ctx.sessionController.prompt;
+  f.ctx.sessionController.prompt = req => {
+    f.message = { source: { kind: 'user', rpcId: req.requestId } };
+    return prompt(req);
+  };
   await f.check(await f.add({ action: 'plan' }));
   assert.equal(f.events[0], '/plan');
   assert.match(f.events[1], /Read-only/);
+  f.hooks['agent/inbox/claimed']({ agent: f.agent, message: f.message });
+  f.hooks['session/event'](f.agent.session, { type: 'turn/end' });
   f.commands.execute = async () => ({ result: { kind: 'error' } });
   const id = await f.add({ action: 'plan', dedupeKey: 'other' });
   assert.ok((await f.check(id)).rules.at(-1).error);
@@ -535,4 +542,67 @@ test('missing native tool guard refuses prompt admission', async t => {
   assert.ok(data.rules[0].error);
   assert.deepEqual(f.events, ['/plan']);
   assert.equal(data.notices.length, 0);
+});
+
+test('scheduled checks skip busy root and child, refill sibling slot before next timer', async t => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const f = fixture(t);
+  const roots = [f.root, join(f.root, 'child'), f.root + '-b', f.root + '-c'];
+  for (const root of roots.slice(1)) mkdirSync(root);
+  f.services.workspaceRegistry.list = () => roots.map((path, i) => ({ path, id: 'w' + i }));
+  const calls = [], gate = Promise.withResolvers();
+  f.deps.runGit = async (_, root, args) => {
+    if (args.includes('--show-toplevel')) {
+      calls.push(root);
+      if (root === f.root) await gate.promise;
+      return ok(root);
+    }
+    return ok('a'.repeat(40));
+  };
+  await f.toggle(true);
+  for (const i of roots.keys()) await f.add({ workspaceId: 'w' + i, source: 'main', condition: '' });
+  await new Promise(resolve => setImmediate(resolve));
+  f.advance();
+  t.mock.timers.tick(5000);
+  assert.deepEqual(calls, [roots[0], roots[2]]);
+  const flush = async () => { await Promise.resolve(); await new Promise(resolve => setImmediate(resolve)); };
+  await flush();
+  await flush();
+  assert.deepEqual(calls, [roots[0], roots[2], roots[3]]);
+  gate.resolve();
+  await flush();
+  await flush();
+  assert.deepEqual(calls, [roots[0], roots[2], roots[3], roots[1]]);
+});
+
+test('direct plan owns root after admission until turn end, resume skips stale polls', async t => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  const f = fixture(t);
+  let message;
+  f.ctx.sessionController.prompt = async req => {
+    message = { source: { kind: 'user', rpcId: req.requestId } };
+  };
+  await f.toggle(true);
+  await f.check(await f.add({ action: 'plan', budget: 1 }));
+  const second = await f.add({ action: 'plan', dedupeKey: 'next', budget: 1 });
+  await f.check(second, 409);
+  f.hooks['agent/inbox/claimed']({ agent: f.agent, message });
+  f.advance();
+  t.mock.timers.tick(5000);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(f.events.filter(e => e === '/plan').length, 1);
+  const next = { ...f.agent, id: 'next', session: { ...f.agent.session, id: 'next' } };
+  f.ctx.sessionController.create = async () => ({ sessionId: next.id });
+  f.ctx.sessionController.resolveAgent = async () => ({ agent: next });
+  f.hooks['session/event'](f.agent.session, { type: 'turn/end' });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(f.events.filter(e => e === '/plan').length, 2);
+  await f.toggle(false);
+  await f.add({ dedupeKey: 'resume' });
+  f.advance();
+  await f.toggle(true);
+  await new Promise(resolve => setImmediate(resolve));
+  const resumed = (await f.request()).rules.at(-1);
+  assert.equal(resumed.used, 0);
+  assert.equal(resumed.nextCheck, new Date(2026, 1, 1, 23, 47).getTime());
 });

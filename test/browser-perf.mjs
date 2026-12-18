@@ -2,7 +2,7 @@
 // projects (demo-0 … demo-9) with made-up chats. Headless. Never the normal DSH_HOME, no real model, no network service.
 // What the user feels, with every default feature on:
 // - load: dsh start → first chat composer; plugin client parse and setup (the browser's script time at load);
-// - chat switch: a click on a chat row → its messages drawn (median of SWITCHES clicks between a long and a short chat);
+// - chat switch: a click on a chat row → its messages drawn (median and nearest-rank p95 of SWITCHES clicks per direction between a long and a short chat);
 // - the long chat: the Assistant chat with TURNS synthetic turns: open time, scroll and type work (CPU ×4);
 // - idle: the browser's script and style time, DOM node count growth and Host requests in IDLE_S seconds with nothing to do;
 // - Host work per model step: the size of the system prompt and the context that the plugin adds (memory, to-do list).
@@ -31,7 +31,12 @@ const SWITCHES = Number(process.env.SWITCHES || 6);
 const PAD = 'x'.repeat(Number(process.env.PAD || 0)); // more bytes per tool result: a log as large as a real one
 /** CPU time (ms) that process `pid` used so far (macOS and Linux `ps`). */
 const cpuOf = (pid) => { const t = execFileSync('ps', ['-o', 'time=', '-p', String(pid)]).toString().trim(); const [m, sec] = t.split(':'); return Math.round((Number(m) * 60 + Number(sec)) * 1000); };
-const median = (xs) => { const s = [...xs].sort((a, b) => a - b); return s.length === 0 ? null : s[Math.floor(s.length / 2)]; };
+const median = (xs) => {
+  const s = [...xs].sort((a, b) => a - b);
+  const n = s.length;
+  return n ? (s[Math.floor((n - 1) / 2)] + s[Math.floor(n / 2)]) / 2 : null;
+};
+const p95 = (xs) => xs.length ? [...xs].sort((a, b) => a - b)[Math.ceil(0.95 * xs.length) - 1] : null;
 
 // Fake model: each request is kept (its system text and the plugin's context messages), and answers one short line.
 const requests = [];
@@ -206,7 +211,18 @@ try {
       context = await browser.newContext({ locale: 'en-US', viewport: { width: 1280, height: 900 } });
       await context.addInitScript((json) => { if (localStorage.getItem('dsh-composer-plus.features') === null) localStorage.setItem('dsh-composer-plus.features', json); }, JSON.stringify({ autoUpdate: false, ...Object.fromEntries((process.env.OFF ?? '').split(',').filter(Boolean).map((id) => [id, false])) }));
       const page = await context.newPage(); page.on('pageerror', (e) => errors.push(String(e)));
-      const hostCalls = []; page.on('request', (r) => { const u = new URL(r.url()); if (u.pathname.startsWith('/api/')) hostCalls.push({ at: Date.now(), path: u.pathname }); });
+      const hostCalls = []; const pending = new WeakMap();
+      page.on('request', (r) => {
+        const path = new URL(r.url()).pathname;
+        if (!path.startsWith('/api/')) return;
+        const call = { at: Date.now(), path };
+        hostCalls.push(call);
+        if (process.env.PATHS) pending.set(r, call);
+      });
+      if (process.env.PATHS) page.on('requestfinished', (r) => {
+        const call = pending.get(r);
+        if (call) call.ms = Date.now() - call.at;
+      });
       const cdp = await context.newCDPSession(page);
       await cdp.send('Performance.enable');
       const metrics = async () => Object.fromEntries((await cdp.send('Performance.getMetrics')).metrics.map((m) => [m.name, m.value]));
@@ -236,18 +252,29 @@ try {
         await shortRow.waitFor({ timeout: 10000 });
       };
       const visibleText = (text) => page.getByText(text).filter({ visible: true }).first();
-      const openShort = async () => { await showShort(); const t = Date.now(); await shortRow.click(); await visibleText('Short answer 3: the').waitFor({ timeout: 30000 }); return Date.now() - t; };
+      const measure = async (row, answer, timeout) => {
+        const before = process.env.PATHS && await metrics();
+        const at = Date.now();
+        await row.click();
+        const clickMs = Date.now() - at;
+        await visibleText(answer).waitFor({ timeout });
+        const ms = Date.now() - at;
+        const taskMs = before ? Math.round(((await metrics()).TaskDuration - before.TaskDuration) * 1000) : undefined;
+        return { at, clickMs, ms, taskMs };
+      };
+      const openShort = async () => { await showShort(); return measure(shortRow, 'Short answer 3: the', 30000); };
       const longRow = process.env.NOPLUGIN ? page.locator(`[data-row-key="session:${long}"]`).first() : page.locator('button[aria-label="Damon"]');
       const openLong = async () => {
         if (process.env.NOPLUGIN && !(await longRow.isVisible())) { const p = page.locator('[data-row-key^="workspace:"]').filter({ hasText: 'Damon' }).first(); if (await p.getAttribute('aria-expanded') !== 'true') await p.click(); await longRow.waitFor({ timeout: 10000 }); }
-        const t = Date.now(); await longRow.click(); await visibleText(new RegExp(`Answer ${TURNS}: the`)).waitFor({ timeout: 60000 }); return Date.now() - t; };
+        return measure(longRow, new RegExp(`Answer ${TURNS}: the`), 60000);
+      };
       await page.locator('[data-row-key^="workspace:"]').filter({ hasText: 'demo-0' }).first().waitFor();
       const toShort = []; const toLong = [];
       // A chat that dsh has not loaded yet (no live agent): the time of the Host routes that the client calls when it opens.
       const timed = async (path) => page.evaluate(async (u) => { const t = performance.now(); const r = await fetch(u); await r.text(); return Math.round(performance.now() - t); }, path);
       result.coldSideChatMs = await timed(`/api/composer-plus.side-chat?sessionId=${long}`);
       result.coldMemoryChatMs = await timed(`/api/composer-plus.memory-chat?sessionId=${long}`);
-      result.firstLongOpenMs = await openLong();
+      result.firstLongOpenMs = (await openLong()).ms;
       // The status panel's read (the client asks it every 5 s while the Assistant runs): from the cache, and with the chat
       // list read again (a root chat's turn start or end makes the next read do that).
       if (!process.env.NOPLUGIN) {
@@ -256,14 +283,30 @@ try {
       }
       if (process.env.BPROF) { await cdp.send('Profiler.enable'); await cdp.send('Profiler.setSamplingInterval', { interval: 200 }); await cdp.send('Profiler.start'); }
       const switchCalls = []; const switchCpu = [];
+      const sample = async (direction, open, times) => {
+        const start = hostCalls.length;
+        const cpu = cpuOf(child.pid);
+        const { at, ms, clickMs, taskMs } = await open();
+        times.push(ms);
+        await pause(600);
+        const cpuMs = cpuOf(child.pid) - cpu;
+        const calls = hostCalls.slice(start);
+        switchCalls.push(calls.filter((x) => x.path.startsWith('/api/composer-plus.')).length);
+        switchCpu.push(cpuMs);
+        if (process.env.PATHS) console.log('SWITCH PATHS', JSON.stringify({
+          direction, ms, clickMs, taskMs, cpuMs,
+          calls: calls.map((c) => [c.at - at, c.path, c.ms ?? null]),
+        }));
+      };
       for (let i = 0; i < SWITCHES; i++) {
-        let c = hostCalls.length; let c0 = cpuOf(child.pid); toShort.push(await openShort()); await pause(600); switchCalls.push(hostCalls.slice(c).filter((x) => x.path.startsWith('/api/composer-plus.')).length); switchCpu.push(cpuOf(child.pid) - c0);
-        c = hostCalls.length; c0 = cpuOf(child.pid); toLong.push(await openLong()); await pause(600); switchCalls.push(hostCalls.slice(c).filter((x) => x.path.startsWith('/api/composer-plus.')).length); switchCpu.push(cpuOf(child.pid) - c0);
+        await sample('short', openShort, toShort);
+        await sample('long', openLong, toLong);
       }
       result.hostSwitchCpuMs = median(switchCpu);
       result.switchHostCalls = median(switchCalls);
       if (process.env.BPROF) await writeFile(join(process.env.BPROF, 'switch.cpuprofile'), JSON.stringify((await cdp.send('Profiler.stop')).profile));
-      if (process.env.PATHS) { const c = hostCalls.length; await openShort(); await pause(600); console.log('SWITCH PATHS', JSON.stringify(hostCalls.slice(c).map((x) => `${x.at - hostCalls[c].at}ms ${x.path.replace('/api/composer-plus.', '')}`))); }
+      result.switchToShortP95Ms = p95(toShort); result.switchToLongP95Ms = p95(toLong);
+      result.hostSwitchCpuP95Ms = p95(switchCpu); result.switchHostCallsP95 = p95(switchCalls);
       result.switchToShortMs = median(toShort); result.switchToLongMs = median(toLong);
 
       // The long chat: scroll and type at CPU ×4 (a slower Mac).
@@ -344,7 +387,9 @@ try {
       }
       result.turnHostCalls = median(turnCalls.map((c) => c.length));
       if (process.env.PATHS) console.log('TURN PATHS', JSON.stringify(turnCalls.at(-1)));
-      if (process.env.PATHS) { const k = hostCalls.length; const t = Date.now(); await page.locator('[data-composer-input]').click(); await page.keyboard.type('perf probe last'); await page.keyboard.press('Enter'); await pause(3000); console.log('TURN TIMES', JSON.stringify(hostCalls.slice(k).filter((x) => x.path.startsWith('/api/composer-plus.')).map((x) => `${x.at - t}ms ${x.path.slice(19)}`))); }
+      if (process.env.PATHS) console.log('TURN SAMPLES', JSON.stringify({ turnMs, turnCpu }));
+      result.turnP95Ms = p95(turnMs); result.hostTurnCpuP95Ms = p95(turnCpu);
+      result.turnHostCallsP95 = p95(turnCalls.map((c) => c.length));
       result.turnMs = median(turnMs); result.hostTurnCpuMs = median(turnCpu);
       const r = requests.at(-1);
       if (process.env.DUMP) await writeFile(process.env.DUMP, JSON.stringify(r, null, 1));
