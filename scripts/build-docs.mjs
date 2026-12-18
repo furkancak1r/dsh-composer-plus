@@ -6,8 +6,11 @@
 // - docs/ROUTES.md (the Host routes of index.js).
 // The table is not in the READMEs: GitHub renders at most 400 KB of Markdown (RENDER_LIMIT), and the Russian and Hindi
 // READMEs with the table were larger, so github.com showed them without their text. build() refuses a larger file.
+// The limits are hand-written in docs/limits/<lang>.md for the same reason (the Hindi README was at 90 % of the limit
+// with them). build() checks each page (limitsProblems): its title, its link back to the README, its size, and the one
+// absolute link from the README's Limits section.
 // `npm run build:readme` writes them; `--check` (in `npm test`) fails when a file differs from what this script makes.
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -18,14 +21,16 @@ export const DOC_LANGUAGES = ['en', 'zh', ...LANGUAGES.map(([id]) => id)];
 export const readmeOf = (lang) => (lang === 'en' ? 'README.md' : `README.${lang}.md`);
 /** The feature page of a language: the table that the Settings "?" links open (client.js helpUrl). */
 export const featuresOf = (lang) => `docs/features/${lang}.md`;
+/** The hand-written Limits page of a language (the README's Limits section links it). */
+export const limitsOf = (lang) => `docs/limits/${lang}.md`;
 /** The anchor of a feature, in its table row and in the README list. GitHub keeps the id as `user-content-feature-…`, in lower case. */
 export const anchorOf = (id) => `feature-${id.toLowerCase()}`;
 /** The files of this repository on main. A link in README.md is absolute: DSH shows README.md on its plugin page, which
  *  renders a relative link as plain text. */
 export const REPO_BLOB = 'https://github.com/furkancak1r/dsh-composer-plus/blob/main/';
-/** The heading of each README's Limits section (its own `##` text, in its language). */
+/** The heading of each README's Limits section (its own `##` text, in its language), also the title of its Limits page. */
 export const LIMITS = { en: 'Limits', zh: '限制', tr: 'Sınırlar', es: 'Límites', 'pt-BR': 'Limites', fr: 'Limites', de: 'Grenzen', ru: 'Ограничения', ja: '制限事項', ko: '제한 사항', id: 'Batasan', vi: 'Giới hạn', hi: 'सीमाएं' };
-/** The features whose "how" text says "see Limits": that word links to the Limits section (linkLimits). */
+/** The features whose "how" text says "see Limits": that word links to the Limits page (linkLimits). */
 export const LIMITS_FEATURES = ['contentSearch', 'protectedFiles', 'blockedCommands'];
 export const source = () => JSON.parse(readFileSync(url('docs/features.json'), 'utf8'));
 /** GitHub's Markdown API answers 403 too_large above 409,600 bytes ("up to 400 KB"), and github.com then shows the
@@ -35,6 +40,19 @@ export function sizeCheck(file, text) {
   const bytes = Buffer.byteLength(text);
   if (bytes > RENDER_LIMIT) throw new Error(`${file}: ${bytes} bytes, but GitHub renders at most ${RENDER_LIMIT} bytes (400 KB); move text to another file`);
   return text;
+}
+
+/** The problems of one language's Limits page (`page`: its text, null when the file is missing) and of the README's
+ *  link to it. The README links it with an absolute URL: DSH's plugin page renders a relative link as plain text. */
+export function limitsProblems(lang, readme, page) {
+  const file = limitsOf(lang); const readmeFile = readmeOf(lang); const out = [];
+  if (page === null) out.push(`${file}: missing; it has the Limits text of ${readmeFile}`);
+  else {
+    if (!page.startsWith(`# Composer Plus: ${LIMITS[lang]}\n\n[← README](../../${readmeFile})\n\n`)) out.push(`${file}: must start with the title "# Composer Plus: ${LIMITS[lang]}" and the link [← README](../../${readmeFile})`);
+    try { sizeCheck(file, page); } catch (e) { out.push(e.message); }
+  }
+  if (readme.split(`](${REPO_BLOB}${file})`).length !== 2) out.push(`${readmeFile}: the Limits section must link ${REPO_BLOB}${file} once`);
+  return out;
 }
 
 /** en and zh texts live in client.js (dsh's own namespaces are not in this repository); the other 11 in locales/<id>.json. */
@@ -85,12 +103,12 @@ export function featureTexts(f, texts, lang) {
 
 /** A relative link of a "how" text starts at the repository root; the feature page is two folders down. */
 const fromPage = (md) => md.replace(/\]\((?![a-z][\w+.-]*:|[#/])/gi, '](../../');
-/** The Limits word of a "how" text (LIMITS_FEATURES) links to the Limits section of the README in its language. The
- *  text must name the word once: a text that loses it fails the build instead of losing the link. */
+/** The Limits word of a "how" text (LIMITS_FEATURES) links to the Limits page in its language. The text must name the
+ *  word once: a text that loses it fails the build instead of losing the link. */
 function linkLimits(how, lang, where) {
   const word = LIMITS[lang];
   if (!word || how.split(word).length !== 2) throw new Error(`${where}: the text must name "${word}" (the Limits section) once`);
-  return how.replace(word, `[${word}](${REPO_BLOB}${readmeOf(lang)}#${headingAnchor(word)})`);
+  return how.replace(word, `[${word}](${REPO_BLOB}${limitsOf(lang)})`);
 }
 const GENERATED_PAGE = '<!-- Generated by npm run build:readme from docs/features.json and the language packs: edit those, not this file. -->';
 
@@ -240,6 +258,9 @@ export async function build() {
     if (!title) throw new Error(`${file}: no ## heading before the generated features`);
     out.set(file, sizeCheck(file, `${head}\n\n${featureList(data, texts, lang)}\n\n${tail}`));
     out.set(featuresOf(lang), sizeCheck(featuresOf(lang), featurePage(data, texts, lang, title)));
+    const limits = url(limitsOf(lang));
+    const problems = limitsProblems(lang, out.get(file), existsSync(limits) ? readFileSync(limits, 'utf8') : null);
+    if (problems.length > 0) throw new Error(problems.join('\n'));
   }
   const llms = readFileSync(url('llms.txt'), 'utf8'); const [head, tail] = region(llms, 'llms.txt');
   out.set('llms.txt', `${head}\n${llmsList(data, texts)}\n${tail}`);

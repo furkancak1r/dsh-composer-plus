@@ -1,6 +1,6 @@
-// The bold button and menu names in each translated README.<id>.md and feature page docs/features/<id>.md are the app's
-// own label texts: each one is a text of locales/<id>.json (dsh's texts and Composer Plus's). A label that the app does
-// not have, or no longer has, fails.
+// The bold button and menu names in each translated README.<id>.md, feature page docs/features/<id>.md and Limits page
+// docs/limits/<id>.md are the app's own label texts: each one is a text of locales/<id>.json (dsh's texts and Composer
+// Plus's). A label that the app does not have, or no longer has, fails.
 // Skipped: a bold lead-in or FAQ question (it ends with ":" or "?"), and parts with no letter (✓, ▶, ↶).
 // `A → B → C` is a menu path: each part must be a label. `node test/readme-labels.test.mjs tr de` checks only those.
 import assert from 'node:assert/strict'; import { readFileSync } from 'node:fs';
@@ -20,7 +20,7 @@ const problems = [];
 let checked = 0;
 for (const id of ids) {
   const labels = new Set([...texts(JSON.parse(read(`locales/${id}.json`))), ...names].map(norm));
-  for (const file of [`README.${id}.md`, `docs/features/${id}.md`]) {
+  for (const file of [`README.${id}.md`, `docs/features/${id}.md`, `docs/limits/${id}.md`]) {
     const text = read(file).replace(/^```[\s\S]*?^```/gm, '');
     for (const [, bold] of text.matchAll(/\*\*([^*\n]+?)\*\*/g)) {
       if (/[:：?？]\s*$/u.test(bold)) continue;
@@ -33,4 +33,4 @@ for (const id of ids) {
   }
 }
 assert.deepEqual(problems, [], `README labels that the app does not have (use the label text of the language pack, or remove the bold):\n${[...new Set(problems)].join('\n')}`);
-console.log(`readme labels: ${checked} bold labels in ${ids.length} translations (README and feature page) match their language pack`);
+console.log(`readme labels: ${checked} bold labels in ${ids.length} translations (README, feature page and Limits page) match their language pack`);

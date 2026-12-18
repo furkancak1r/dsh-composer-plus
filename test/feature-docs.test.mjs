@@ -1,18 +1,21 @@
 // AGENTS.md rule 4, enforced: every id in FEATURES (client.js), and `language` (the Application language row), has
 // - a row in the feature page docs/features/<lang>.md of each language: the anchor `feature-<id>` starts the "how" cell
 //   (the Settings "?" link opens it), with the feature's Settings screenshot; a feature whose text says "see Limits"
-//   links the Limits section of the README in that language;
+//   links the Limits page docs/limits/<lang>.md of that language;
 // - a list item in README.md and in each translated README.<id>.md that keeps the same anchor (the "?" link of an older
 //   Composer Plus opens README.<id>.md#feature-<id>) and links the page row with an absolute URL (REPO_BLOB);
 // - an entry in llms.txt.
-// Cross-file links hold in the 13 READMEs, the 13 feature pages and llms.txt: a README links docs/features/ only with an
-// absolute URL (DSH's plugin page shows README.md and renders a relative link as plain text), and each link to a file or
-// an anchor of this repository names one that exists (anchorsOf: GitHub's anchor rule). Each README and feature page stays
-// within GitHub's render limit. Add the feature to docs/features.json, then run `npm run build:readme`.
+// Each README's Limits section links its hand-written Limits page once, with an absolute URL; the page starts with its
+// title and a link back to the README (limitsProblems).
+// Cross-file links hold in the 13 READMEs, the 13 feature pages, the 13 Limits pages and llms.txt: a README links
+// docs/features/ only with an absolute URL (DSH's plugin page shows README.md and renders a relative link as plain text),
+// and each link to a file or an anchor of this repository names one that exists (anchorsOf: GitHub's anchor rule). Each
+// README, feature page and Limits page stays within GitHub's render limit. Add the feature to docs/features.json, then
+// run `npm run build:readme`.
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { posix } from 'node:path';
-import { DOC_LANGUAGES, LIMITS, LIMITS_FEATURES, REPO_BLOB, RENDER_LIMIT, anchorOf, anchorsOf, featureTexts, featuresOf, headingAnchor, pluginTexts, readmeOf, sizeCheck, source } from '../scripts/build-docs.mjs';
+import { DOC_LANGUAGES, LIMITS_FEATURES, REPO_BLOB, RENDER_LIMIT, anchorOf, anchorsOf, featureTexts, featuresOf, limitsOf, limitsProblems, pluginTexts, readmeOf, sizeCheck, source } from '../scripts/build-docs.mjs';
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), 'utf8');
 const src = read('client.js');
 const features = [...src.match(/const FEATURES = \[([^\]]*)\]/)[1].matchAll(/'(\w+)'/g)].map((m) => m[1]);
@@ -50,19 +53,20 @@ function linkProblems(from, text, load = read) {
   return out;
 }
 
-/** The problems of one language's README and feature page. A function, so that the checks below can give it broken copies. */
-function problemsOf(lang, readme, page, load = read) {
+/** The problems of one language's README, feature page and Limits page. A function, so that the checks below can give
+ *  it broken copies. */
+function problemsOf(lang, readme, page, limitsPage, load = read) {
   const out = []; const pageFile = featuresOf(lang); const readmeFile = readmeOf(lang);
   const rows = page.split('\n<tr>\n').slice(1);
   const items = readme.split('\n');
-  const limits = `${REPO_BLOB}${readmeFile}#${headingAnchor(LIMITS[lang])}`;
+  const limits = `${REPO_BLOB}${limitsOf(lang)}`;
   for (const id of ids) {
     const anchor = anchorOf(id);
     const row = rows.find((r) => r.includes(`<td valign="top">\n\n<a id="${anchor}"></a>`));
     if (row === undefined) out.push(`${pageFile}: no row for "${id}" (the anchor must start the "how" cell)`);
     else {
       if (!row.includes(`src="../../assets/features/${shotOf[id]}.webp"`)) out.push(`${pageFile}: the row of "${id}" does not show ${shotOf[id]}.webp`);
-      if (LIMITS_FEATURES.includes(id) && !row.includes(`](${limits})`)) out.push(`${pageFile}: the row of "${id}" does not link the Limits section (${limits})`);
+      if (LIMITS_FEATURES.includes(id) && !row.includes(`](${limits})`)) out.push(`${pageFile}: the row of "${id}" does not link the Limits page (${limits})`);
     }
     const item = items.find((l) => l.startsWith(`- <a id="${anchor}"></a>[`));
     if (!item?.endsWith(`](${REPO_BLOB}${pageFile}#${anchor})`)) out.push(`${readmeFile}: no list item with the anchor of "${id}" that links ${REPO_BLOB}${pageFile}#${anchor}`);
@@ -72,32 +76,42 @@ function problemsOf(lang, readme, page, load = read) {
   for (const [file, text] of [[readmeFile, readme], [pageFile, page]]) {
     try { sizeCheck(file, text); } catch (e) { out.push(e.message); }
   }
-  return [...out, ...linkProblems(readmeFile, readme, load), ...linkProblems(pageFile, page, load)];
+  return [...out, ...limitsProblems(lang, readme, limitsPage), ...linkProblems(readmeFile, readme, load), ...linkProblems(pageFile, page, load),
+    ...linkProblems(limitsOf(lang), limitsPage, load)];
 }
 
 const missing = [];
-for (const lang of DOC_LANGUAGES) missing.push(...problemsOf(lang, read(readmeOf(lang)), read(featuresOf(lang))));
+for (const lang of DOC_LANGUAGES) missing.push(...problemsOf(lang, read(readmeOf(lang)), read(featuresOf(lang)), read(limitsOf(lang))));
 const llms = read('llms.txt'); const llmsLines = llms.split('\n');
 for (const id of features) if (!llmsLines.some((line) => line.startsWith(`- ${en[`feature.${id}`]}: `))) missing.push(`llms.txt: no entry "- ${en[`feature.${id}`]}: …" for "${id}"`);
 missing.push(...linkProblems('llms.txt', llms));
 assert.deepEqual(missing, [], `undocumented features or broken links (add the feature to docs/features.json, then run npm run build:readme):\n${missing.join('\n')}`);
 
 // Each check catches its break (broken copies in memory; no file changes).
-const [readme, page] = [read(readmeOf('en')), read(featuresOf('en'))];
-const caught = (r, p, load) => problemsOf('en', r, p, load).join('\n');
+const [readme, page, limitsPage] = [read(readmeOf('en')), read(featuresOf('en')), read(limitsOf('en'))];
+const caught = (r, p, load, l = limitsPage) => problemsOf('en', r, p, l, load).join('\n');
 assert.match(caught(readme, page.replace('<a id="feature-language"></a>', '')), /docs\/features\/en\.md: no row for "language"/);
 assert.match(caught(readme, page.replace('src="../../assets/features/changesPanel.webp"', 'src="../../assets/features/x.webp"')), /does not show changesPanel\.webp/);
 assert.match(caught(readme.replace('<a id="feature-changespanel"></a>', ''), page), /README\.md: no list item with the anchor of "changesPanel"/);
 assert.match(caught(readme.replace(`](${REPO_BLOB}docs/features/en.md#feature-language)`, '](README.md#feature-language)'), page), /README\.md: no list item with the anchor of "language"/);
 assert.match(caught(readme + 'x'.repeat(RENDER_LIMIT), page), /README\.md: \d+ bytes, but GitHub renders at most 409600 bytes/);
-// Cross-file links: a dead anchor in the README, a dead anchor in the page, a target copy without its Limits heading,
-// a dead file, a Limits link that is not absolute, and a relative docs/features link in the README.
+// Cross-file links: a dead anchor in the README, a dead Limits page link in the feature page, a target copy without
+// the anchor, a dead file, a Limits link that is not absolute, and a relative docs/features link in the README.
 assert.match(caught(readme.replace(`](${REPO_BLOB}docs/features/en.md#feature-language)`, `](${REPO_BLOB}docs/features/en.md#feature-langage)`), page), /README\.md: the link \S+ has no anchor "feature-langage" in docs\/features\/en\.md/);
-assert.match(caught(readme, page.replace(`](${REPO_BLOB}README.md#limits)`, `](${REPO_BLOB}README.md#limit)`)), /docs\/features\/en\.md: the link \S+ has no anchor "limit" in README\.md/);
-assert.match(caught(readme, page, (f) => (f === 'README.md' ? readme.replace(/^## Limits$/m, '## Limit') : read(f))), /docs\/features\/en\.md: the link \S+ has no anchor "limits" in README\.md/);
+assert.match(caught(readme, page.replace(`](${REPO_BLOB}docs/limits/en.md)`, `](${REPO_BLOB}docs/limits/nope.md)`)), /docs\/features\/en\.md: the link \S+ goes to docs\/limits\/nope\.md, which does not exist/);
+assert.match(caught(readme, page, (f) => (f === 'docs/features/en.md' ? page.replace('<a id="feature-language"></a>', '') : read(f))), /README\.md: the link \S+ has no anchor "feature-language" in docs\/features\/en\.md/);
 assert.match(caught(readme, page.replace('](../../docs/INTENT_ENGINE.md)', '](../../docs/NOPE.md)')), /the link \.\.\/\.\.\/docs\/NOPE\.md goes to docs\/NOPE\.md, which does not exist/);
-assert.match(caught(readme, page.replace(`](${REPO_BLOB}README.md#limits)`, '](../../README.md#limits)')), /the row of "contentSearch" does not link the Limits section/);
+assert.match(caught(readme, page.replace(`](${REPO_BLOB}docs/limits/en.md)`, '](../../docs/limits/en.md)')), /the row of "contentSearch" does not link the Limits page/);
 assert.match(caught(readme.replace(`](${REPO_BLOB}docs/features/en.md)`, '](docs/features/en.md)'), page), /a link to docs\/features\/ is relative/);
+// The Limits page: a missing page, a wrong title, no link back, a dead back link, too large, and a README that links
+// it relatively (DSH's plugin page would show plain text) or not at all.
+assert.match(limitsProblems('en', readme, null).join('\n'), /docs\/limits\/en\.md: missing/);
+assert.match(caught(readme, page, read, limitsPage.replace('# Composer Plus: Limits', '# Limits')), /docs\/limits\/en\.md: must start with the title/);
+assert.match(caught(readme, page, read, limitsPage.replace('[← README](../../README.md)\n', '')), /docs\/limits\/en\.md: must start with the title/);
+assert.match(caught(readme, page, read, limitsPage.replace('](../../README.md)', '](../../READ.md)')), /docs\/limits\/en\.md: the link \.\.\/\.\.\/READ\.md goes to READ\.md, which does not exist/);
+assert.match(caught(readme, page, read, limitsPage + 'x'.repeat(RENDER_LIMIT)), /docs\/limits\/en\.md: \d+ bytes, but GitHub renders at most 409600 bytes/);
+assert.match(caught(readme.replace(`](${REPO_BLOB}docs/limits/en.md)`, '](docs/limits/en.md)'), page), /README\.md: the Limits section must link \S+docs\/limits\/en\.md once/);
+assert.match(caught(readme.replace(`](${REPO_BLOB}docs/limits/en.md)`, ''), page), /README\.md: the Limits section must link \S+docs\/limits\/en\.md once/);
 // The feature name goes into bold text and into link texts: a markup character in a label is refused.
 const label = (name) => featureTexts({ id: 'x', how: { en: 'Text.' } }, { en: { 'feature.x': name } }, 'en');
 assert.throws(() => label('A*B'), /the feature name cannot have/);
@@ -107,4 +121,4 @@ assert.doesNotThrow(() => label('Plain name (1)'));
 // The limit counts UTF-8 bytes, not characters (a Hindi letter is 3 bytes).
 assert.doesNotThrow(() => sizeCheck('x.md', 'é'.repeat(RENDER_LIMIT / 2)));
 assert.throws(() => sizeCheck('x.md', `${'é'.repeat(RENDER_LIMIT / 2)}a`), /x\.md: 409601 bytes/);
-console.log(`feature docs: ${ids.length} rows in ${DOC_LANGUAGES.length} feature pages and README lists, llms.txt; cross-file links and anchors checked in all of them; each file within GitHub's render limit`);
+console.log(`feature docs: ${ids.length} rows in ${DOC_LANGUAGES.length} feature pages and README lists, ${DOC_LANGUAGES.length} Limits pages, llms.txt; cross-file links and anchors checked in all of them; each file within GitHub's render limit`);
