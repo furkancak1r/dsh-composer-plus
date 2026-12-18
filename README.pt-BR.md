@@ -106,6 +106,8 @@ Depois, reinicie o dsh. (A CLI não consegue instalar no perfil desktop; quem ge
 - <a id="feature-taskboard"></a>[Quadro de tarefas](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/pt-BR.md#feature-taskboard)
 - <a id="feature-pdos"></a>[Hoje e tarefas](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/pt-BR.md#feature-pdos)
 - <a id="feature-watchers"></a>[Monitores](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/pt-BR.md#feature-watchers)
+- <a id="feature-durablejobs"></a>[Trabalhos persistentes](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/pt-BR.md#feature-durablejobs)
+- <a id="feature-loginrunner"></a>[Iniciar o dsh ao fazer login](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/pt-BR.md#feature-loginrunner)
 - <a id="feature-virtualmemory"></a>[Memória virtual do Damon](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/pt-BR.md#feature-virtualmemory)
 - <a id="feature-assistant"></a>[Assistente](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/pt-BR.md#feature-assistant)
 - <a id="feature-assistantapart"></a>[Assistente separado dos chats](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/pt-BR.md#feature-assistantapart)
@@ -280,6 +282,14 @@ Testado no dsh `0.2.2-rc.5`, `0.2.3-alpha.2` e `0.2.3-alpha.3` (web). O app desk
 Os limites conhecidos de cada recurso ficam em uma página separada: [Limites](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/limits/pt-BR.md).
 
 ## Perguntas frequentes
+
+### Por que o trabalho foi bloqueado após a reinicialização?
+
+Se o dsh não puder confirmar o efeito de uma ação, ele impede a repetição. Confira o histórico e o chat ou a tarefa de destino. Criar tarefas exige PDOS ativo e um único projeto com a mesma raiz. Ativar trabalhos persistentes não autoriza novas solicitações ao modelo.
+
+### Por que o dsh não abriu ao ativar a inicialização automática?
+
+A mudança vale a partir do próximo login. Nenhuma outra instância é iniciada imediatamente.
 
 ### Por que o monitor pulou uma ação?
 

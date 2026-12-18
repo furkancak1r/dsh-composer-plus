@@ -625,10 +625,36 @@
 </td>
 <td valign="top">
 
-<a id="feature-watchers"></a>Activez la surveillance dans les réglages. Dans la barre de droite, choisissez le projet, la source et la condition. Réglez l’intervalle et la limite d’actions puis ajoutez une règle pour notifier, créer une tâche ou planifier.
+<a id="feature-watchers"></a>Activez la surveillance dans les réglages. Dans la barre de droite, choisissez le projet, la source et la condition. Réglez l’intervalle et la limite d’actions puis ajoutez une règle pour notifier, créer une tâche ou planifier. Les règles GitHub restent liées au dépôt de `origin`. Recréez la règle si le dépôt change. Les outils de planification peuvent uniquement lire des fichiers locaux vérifiés du projet. Le shell et les écritures sont bloqués.
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/watchers.webp"><img src="../../assets/features/watchers.webp" width="160" alt="Capture d’écran : Surveillance"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**Travaux persistants**
+
+</td>
+<td valign="top">
+
+<a id="feature-durablejobs"></a>Activez la surveillance et les travaux persistants. Choisissez un projet dans Activité ou sur le tableau des tâches pour consulter l’historique, suspendre, reprendre ou annuler un travail.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/durableJobs.webp"><img src="../../assets/features/durableJobs.webp" width="160" alt="Capture d’écran : Travaux persistants"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**Lancer dsh à l’ouverture de session**
+
+</td>
+<td valign="top">
+
+<a id="feature-loginrunner"></a>Activez cette option dans les réglages et confirmez sur le Mac qui exécute dsh. Ce profil démarrera à la prochaine ouverture de session macOS. La désactivation exige aussi une confirmation et laisse la session en cours ouverte.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/loginRunner.webp"><img src="../../assets/features/loginRunner.webp" width="160" alt="Capture d’écran : Lancer dsh à l’ouverture de session"></a></td>
 </tr>
 <tr>
 <td align="center" valign="top">

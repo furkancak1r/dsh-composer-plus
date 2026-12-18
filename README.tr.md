@@ -106,6 +106,8 @@ Sonra dsh’yi yeniden başlatın. (CLI, masaüstü profiline yükleme yapamaz; 
 - <a id="feature-taskboard"></a>[Görev panosu](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/tr.md#feature-taskboard)
 - <a id="feature-pdos"></a>[Bugün ve görevler](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/tr.md#feature-pdos)
 - <a id="feature-watchers"></a>[İzleyiciler](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/tr.md#feature-watchers)
+- <a id="feature-durablejobs"></a>[Kalıcı işler](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/tr.md#feature-durablejobs)
+- <a id="feature-loginrunner"></a>[Oturum açıldığında dsh’yi başlat](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/tr.md#feature-loginrunner)
 - <a id="feature-virtualmemory"></a>[Damon sanal hafızası](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/tr.md#feature-virtualmemory)
 - <a id="feature-assistant"></a>[Asistan](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/tr.md#feature-assistant)
 - <a id="feature-assistantapart"></a>[Asistan sohbetlerden ayrı](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/tr.md#feature-assistantapart)
@@ -280,6 +282,14 @@ dsh `0.2.2-rc.5`, `0.2.3-alpha.2` ve `0.2.3-alpha.3` (web) üzerinde test edildi
 Her özelliğin bilinen sınırları ayrı bir sayfadadır: [Sınırlar](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/limits/tr.md).
 
 ## SSS
+
+### Yeniden başlatınca iş neden engellendi?
+
+dsh bir eylemin gerçekleştiğini doğrulayamazsa işlemi tekrarlamaz. Önce geçmişi ve hedef sohbeti veya görevi kontrol edin. Görev oluşturmak için PDOS açık olmalı ve tek bir projenin kök dizini eşleşmelidir. Kalıcı işleri açmak yeni bir isteme izin vermez.
+
+### Oturum açılışında başlatmayı etkinleştirince dsh neden hemen açılmadı?
+
+Değişiklik bir sonraki oturum açılışında geçerli olur. Hemen ikinci bir kopya başlatılmaz.
 
 ### İzleyici neden eylemi atladı?
 

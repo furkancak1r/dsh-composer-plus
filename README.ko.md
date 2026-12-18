@@ -106,6 +106,8 @@ dsh plugin --profile web add dsh-composer-plus
 - <a id="feature-taskboard"></a>[작업 보드](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ko.md#feature-taskboard)
 - <a id="feature-pdos"></a>[오늘 및 작업](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ko.md#feature-pdos)
 - <a id="feature-watchers"></a>[감시 규칙](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ko.md#feature-watchers)
+- <a id="feature-durablejobs"></a>[영구 작업](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ko.md#feature-durablejobs)
+- <a id="feature-loginrunner"></a>[로그인 시 dsh 시작](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ko.md#feature-loginrunner)
 - <a id="feature-virtualmemory"></a>[Damon 가상 메모리](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ko.md#feature-virtualmemory)
 - <a id="feature-assistant"></a>[어시스턴트](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ko.md#feature-assistant)
 - <a id="feature-assistantapart"></a>[채팅과 분리된 어시스턴트](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ko.md#feature-assistantapart)
@@ -280,6 +282,14 @@ dsh `0.2.2-rc.5`, `0.2.3-alpha.2`, `0.2.3-alpha.3`(웹)에서 테스트했습니
 각 기능의 알려진 제한 사항은 별도 페이지에 있습니다: [제한 사항](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/limits/ko.md).
 
 ## 자주 묻는 질문
+
+### 다시 시작한 후 작업이 차단되는 이유는 무엇인가요?
+
+동작이 적용되었는지 확인할 수 없으면 dsh가 재실행을 차단합니다. 먼저 기록과 대상 채팅 또는 작업을 확인하세요. 작업 생성에는 활성화된 PDOS와 루트가 일치하는 프로젝트가 정확히 하나 필요합니다. 영구 작업을 켜도 새 프롬프트가 승인되지 않습니다.
+
+### 자동 시작을 켰는데 dsh가 바로 열리지 않는 이유는 무엇인가요?
+
+다음 로그인부터 적용됩니다. 다른 인스턴스가 즉시 실행되지는 않습니다.
 
 ### 감시 규칙이 동작을 건너뛴 이유는 무엇인가요?
 

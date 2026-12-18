@@ -106,6 +106,8 @@ Redémarrez ensuite dsh. (La CLI ne peut pas installer dans le profil de bureau 
 - <a id="feature-taskboard"></a>[Tableau des tâches](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/fr.md#feature-taskboard)
 - <a id="feature-pdos"></a>[Aujourd’hui et tâches](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/fr.md#feature-pdos)
 - <a id="feature-watchers"></a>[Surveillance](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/fr.md#feature-watchers)
+- <a id="feature-durablejobs"></a>[Travaux persistants](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/fr.md#feature-durablejobs)
+- <a id="feature-loginrunner"></a>[Lancer dsh à l’ouverture de session](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/fr.md#feature-loginrunner)
 - <a id="feature-virtualmemory"></a>[Mémoire virtuelle de Damon](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/fr.md#feature-virtualmemory)
 - <a id="feature-assistant"></a>[Assistant](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/fr.md#feature-assistant)
 - <a id="feature-assistantapart"></a>[Assistant séparé des discussions](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/fr.md#feature-assistantapart)
@@ -280,6 +282,14 @@ Testé sur dsh `0.2.2-rc.5`, `0.2.3-alpha.2` et `0.2.3-alpha.3` (web). L’app d
 Les limites connues de chaque fonctionnalité sont sur une page à part : [Limites](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/limits/fr.md).
 
 ## FAQ
+
+### Pourquoi un travail est-il bloqué après un redémarrage ?
+
+Si l’effet d’une action est incertain, dsh empêche sa répétition. Vérifiez l’historique et la discussion ou la tâche cible. Créer une tâche exige PDOS actif et un seul projet de même racine. L’activation des travaux persistants n’autorise aucune nouvelle requête au modèle.
+
+### Pourquoi dsh ne s’ouvre-t-il pas dès l’activation du démarrage automatique ?
+
+La modification prend effet à la prochaine ouverture de session. Aucune autre instance ne démarre immédiatement.
 
 ### Pourquoi la surveillance a-t-elle ignoré une action ?
 

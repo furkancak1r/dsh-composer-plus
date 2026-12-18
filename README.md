@@ -104,6 +104,8 @@ Then restart dsh. (The CLI can't install into the desktop profile; the app manag
 - <a id="feature-taskboard"></a>[Task board](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/en.md#feature-taskboard)
 - <a id="feature-pdos"></a>[Today and tasks](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/en.md#feature-pdos)
 - <a id="feature-watchers"></a>[Watchers](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/en.md#feature-watchers)
+- <a id="feature-durablejobs"></a>[Durable jobs](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/en.md#feature-durablejobs)
+- <a id="feature-loginrunner"></a>[Start dsh at login](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/en.md#feature-loginrunner)
 - <a id="feature-virtualmemory"></a>[Damon virtual memory](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/en.md#feature-virtualmemory)
 - <a id="feature-assistant"></a>[Assistant](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/en.md#feature-assistant)
 - <a id="feature-assistantapart"></a>[Assistant apart from chats](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/en.md#feature-assistantapart)
@@ -278,6 +280,14 @@ Tested on dsh `0.2.2-rc.5`, `0.2.3-alpha.2` and `0.2.3-alpha.3` (web). The deskt
 The known limits of each feature are on a separate page: [Limits](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/limits/en.md).
 
 ## FAQ
+
+### Why is a job blocked after a restart?
+
+If dsh cannot verify whether an action took effect, it blocks replay. Check the run history and the target chat or task before acting. Creating a task requires PDOS and a single matching project root. Enabling durable jobs grants no new prompt permission.
+
+### Why didn’t dsh open when I enabled login startup?
+
+The change applies at the next login. It does not launch another copy immediately.
 
 ### Why did a watcher skip an action?
 

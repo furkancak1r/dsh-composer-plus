@@ -625,10 +625,36 @@
 </td>
 <td valign="top">
 
-<a id="feature-watchers"></a>設定でウォッチャーを有効にし、右サイドバーでプロジェクト、監視対象、条件を選びます。間隔と実行回数の上限を設定し、通知、タスク作成、計画作成のルールを追加します。
+<a id="feature-watchers"></a>設定でウォッチャーを有効にし、右サイドバーでプロジェクト、監視対象、条件を選びます。間隔と実行回数の上限を設定し、通知、タスク作成、計画作成のルールを追加します。 GitHub ルールは `origin` のリポジトリに固定されます。変更時はルールを再作成してください。計画時のツールは検証済みのローカルプロジェクトファイルの読み取りに限定され、シェルと書き込みはブロックされます。
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/watchers.webp"><img src="../../assets/features/watchers.webp" width="160" alt="スクリーンショット: ウォッチャー"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**永続ジョブ**
+
+</td>
+<td valign="top">
+
+<a id="feature-durablejobs"></a>ウォッチャーと永続ジョブを有効にします。アクティビティまたはタスクボードでプロジェクトを選ぶと、履歴の確認、一時停止、再開、キャンセルができます。
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/durableJobs.webp"><img src="../../assets/features/durableJobs.webp" width="160" alt="スクリーンショット: 永続ジョブ"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**ログイン時に dsh を起動**
+
+</td>
+<td valign="top">
+
+<a id="feature-loginrunner"></a>設定でオンにして dsh を実行中の Mac で確認します。次回の macOS ログイン時にこのプロファイルが起動します。オフにする際も確認が必要で、現在のセッションは継続します。
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/loginRunner.webp"><img src="../../assets/features/loginRunner.webp" width="160" alt="スクリーンショット: ログイン時に dsh を起動"></a></td>
 </tr>
 <tr>
 <td align="center" valign="top">

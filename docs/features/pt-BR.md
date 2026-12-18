@@ -625,10 +625,36 @@
 </td>
 <td valign="top">
 
-<a id="feature-watchers"></a>Ative os monitores nas configurações. Na barra direita, escolha projeto, origem e condição. Defina o intervalo e o limite de ações e adicione uma regra para notificar, criar tarefa ou planejar.
+<a id="feature-watchers"></a>Ative os monitores nas configurações. Na barra direita, escolha projeto, origem e condição. Defina o intervalo e o limite de ações e adicione uma regra para notificar, criar tarefa ou planejar. As regras do GitHub ficam vinculadas ao repositório de `origin`. Se ele mudar, recrie a regra. No planejamento, as ferramentas só podem ler arquivos locais verificados do projeto. Shell e gravação são bloqueados.
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/watchers.webp"><img src="../../assets/features/watchers.webp" width="160" alt="Captura de tela: Monitores"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**Trabalhos persistentes**
+
+</td>
+<td valign="top">
+
+<a id="feature-durablejobs"></a>Ative os monitores e os trabalhos persistentes. Escolha um projeto em Atividade ou no quadro de tarefas para consultar o histórico e pausar, retomar ou cancelar um trabalho.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/durableJobs.webp"><img src="../../assets/features/durableJobs.webp" width="160" alt="Captura de tela: Trabalhos persistentes"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**Iniciar o dsh ao fazer login**
+
+</td>
+<td valign="top">
+
+<a id="feature-loginrunner"></a>Ative nos ajustes e confirme no Mac que executa o dsh. O perfil iniciará no próximo login do macOS. Desativar também exige confirmação e mantém a sessão atual.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/loginRunner.webp"><img src="../../assets/features/loginRunner.webp" width="160" alt="Captura de tela: Iniciar o dsh ao fazer login"></a></td>
 </tr>
 <tr>
 <td align="center" valign="top">

@@ -106,6 +106,8 @@ Starte dsh danach neu. (Die CLI kann nicht in das Desktop-Profil installieren; d
 - <a id="feature-taskboard"></a>[Aufgabentafel](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/de.md#feature-taskboard)
 - <a id="feature-pdos"></a>[Heute und Aufgaben](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/de.md#feature-pdos)
 - <a id="feature-watchers"></a>[Überwachungsregeln](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/de.md#feature-watchers)
+- <a id="feature-durablejobs"></a>[Dauerhafte Aufträge](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/de.md#feature-durablejobs)
+- <a id="feature-loginrunner"></a>[dsh bei der Anmeldung starten](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/de.md#feature-loginrunner)
 - <a id="feature-virtualmemory"></a>[Virtuelles Damon-Gedächtnis](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/de.md#feature-virtualmemory)
 - <a id="feature-assistant"></a>[Assistent](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/de.md#feature-assistant)
 - <a id="feature-assistantapart"></a>[Assistent getrennt von Chats](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/de.md#feature-assistantapart)
@@ -280,6 +282,14 @@ Getestet mit dsh `0.2.2-rc.5`, `0.2.3-alpha.2` und `0.2.3-alpha.3` (Web). Die De
 Die bekannten Grenzen jeder Funktion stehen auf einer eigenen Seite: [Grenzen](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/limits/de.md).
 
 ## Häufige Fragen
+
+### Warum ist ein Auftrag nach dem Neustart blockiert?
+
+Bei unklarer Wirkung einer Aktion verhindert dsh die Wiederholung. Zuerst Verlauf und Zielchat oder Aufgabe prüfen. Aufgaben erfordern aktives PDOS und genau ein Projekt mit passendem Stammverzeichnis. Das Einschalten erlaubt keine neuen Modellanfragen.
+
+### Warum öffnet sich dsh beim Einschalten des Autostarts nicht sofort?
+
+Die Änderung gilt ab der nächsten Anmeldung. Es startet keine zweite Instanz.
 
 ### Warum wurde eine Aktion übersprungen?
 

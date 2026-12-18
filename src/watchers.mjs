@@ -1,5 +1,7 @@
+import { openDurableJobs, JobFailure } from './durable-jobs.mjs';
+import { installJobsHost } from './jobs-host.mjs';
 import { createHash, randomUUID } from 'node:crypto';
-import { constants, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { constants, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { isAbsolute, join, relative, sep } from 'node:path';
 
@@ -139,8 +141,9 @@ export function installWatchers(ctx, home, deps) {
   const protectedIds = new Map();
   const plans = new Map();
   const guarded = new WeakSet(), checked = new WeakSet();
-  let closed = false, timer;
-  let state = { on: false, rules: [], notices: [], claims: [] };
+  const metered = new Set();
+  let closed = false, timer, jobs;
+  let state = { on: false, durableJobs: false, rules: [], notices: [], claims: [] };
   try {
     const saved = JSON.parse(readFileSync(file, 'utf8'));
     if (Object.hasOwn(saved, 'checksum')) {
@@ -160,13 +163,15 @@ export function installWatchers(ctx, home, deps) {
         exact(e, ['fingerprint', 'text']) && hash(e.fingerprint) && string(e.text, 96)
         && /^(?:npm test exited with code [0-9]{1,3}|(?:Workflow [a-z_]{1,32}|Matching issue|PR review comment) #[0-9]{1,16})$/.test(e.text)));
     }
+    requireThat(saved.durableJobs === undefined || typeof saved.durableJobs === 'boolean');
     state = saved;
   } catch (err) {
     if (err.code !== 'ENOENT') closed = true; // never erase a damaged claim history
   }
   try {
     for (const name of readdirSync(markers)) {
-      const [key, requestId] = name.split('.');
+      const [key, requestId, kind] = name.split('.');
+      if (kind === 'job') metered.add(key);
       protectedIds.set(key, requestId);
     }
   } catch (error) {
@@ -203,7 +208,7 @@ export function installWatchers(ctx, home, deps) {
       (agent.session.header?.parentSession && protectedIds.has(digest(agent.session.header.parentSession))));
   }
   function live(plan) {
-    if (!plan?.rule || closed || !state.on || plans.get(plan.id) !== plan || !state.rules.includes(plan.rule)) return false;
+    if (!plan?.rule || (plan.reserve && (!state.durableJobs || plan.signal.aborted)) || closed || !state.on || plans.get(plan.id) !== plan || !state.rules.includes(plan.rule)) return false;
     try { return workspace(plan.rule.workspaceId).identity === plan.rule.identity; } catch { return false; }
   }
   function owner(agent) {
@@ -223,6 +228,7 @@ export function installWatchers(ctx, home, deps) {
     }
   }
   function revoke(plan) {
+    plan.finish?.('stopped');
     if (plans.get(plan.id) === plan) plans.delete(plan.id);
     drain(plan.agent, plan);
     if (plan.claimed) {
@@ -281,19 +287,57 @@ export function installWatchers(ctx, home, deps) {
     // Agent-scoped effects outlive Host disposal while a prompt is in flight. A
     // skipped pre-execute waterfall can never grant access via this final guard.
     agent.ctx.tools.guard(exec => checked.has(exec) && readable(exec) ? undefined : denial);
+    if (metered.has(digest(agent.session.id))) agent.ctx.on('agent/request', capRequest);
     guarded.add(agent);
     const plan = owner(agent);
     if (!live(plan)) drain(agent, plan);
     // The Host listener can disappear while controller.prompt is awaiting admission.
     // This listener belongs to the agent and survives until its own scope is disposed.
     agent.ctx.on('agent/inbox/inserted', ({ agent: target, message }) => {
-      if (target === agent && !live(plan) && watcherMessage(message, plan)) drain(agent, plan);
+      if (target === agent && !live(owner(agent)) && watcherMessage(message, owner(agent))) drain(agent, owner(agent));
     });
   }
   ctx.on('agent/created', ({ agent }) => { protect(agent); });
   ctx.on('agent/inbox/claimed', ({ agent, message }) => {
     const plan = plans.get(agent?.session?.id);
     if (plan && watcherMessage(message, plan)) plan.claimed = true;
+  });
+  ctx.on('agent/inbox/discarded', ({ agent, message }) => {
+    const plan = plans.get(agent?.session?.id);
+    if (plan && watcherMessage(message, plan)) plan.finish?.('stopped');
+  });
+  // Both reviewed RCs re-enter agent/request on each model retry. Charge the
+  // full output allowance before dispatch, then match exactly one stream.
+  async function capRequest({ agent, signal }, next) {
+    const id = agent?.session?.id;
+    if (!metered.size || !id || !metered.has(digest(id))) return next();
+    const plan = plans.get(id);
+    if (!live(plan) || !plan.claimed || plan.agent !== agent || !signal || signal.aborted) throw new JobFailure('stopped');
+    plan.guard();
+    const config = await next();
+    if (!live(plan) || signal.aborted) throw new JobFailure('stopped');
+    plan.guard();
+    const maxTokens = Math.min(2048, config.maxTokens ?? 2048);
+    try { plan.reserve(maxTokens); }
+    catch (error) { plan.failure = 'tokens'; throw error; }
+    plan.permit = { maxTokens, signal };
+    return { ...config, maxTokens };
+  }
+  ctx.on('llm/stream', (options, next) => {
+    const id = options?.sessionId;
+    if (!metered.size || !id || !metered.has(digest(id))) return next();
+    const plan = plans.get(id);
+    const permit = plan?.permit;
+    if (!live(plan) || !permit || permit.signal.aborted || options.signal !== permit.signal ||
+      options.maxTokens !== permit.maxTokens || options.purpose !== undefined) {
+      // A denied side call (for example a title) must not invalidate the admitted turn.
+      if (plan && permit && options.signal === permit.signal && options.purpose === undefined) plan.failure = 'tokens';
+      throw new JobFailure('tokens');
+    }
+    plan.guard();
+    plan.permit = undefined;
+    plan.streams++;
+    return next();
   });
   ctx.on('agent/pre-step', async ({ agent, messages }, next) => {
     if (!protectedAgent(agent)) return next();
@@ -306,7 +350,12 @@ export function installWatchers(ctx, home, deps) {
   ctx.on('session/event', (session, event) => {
     if (event?.type !== 'turn/end') return;
     const plan = plans.get(session.id);
-    if (plan?.claimed) plans.delete(session.id);
+    if (plan?.claimed) {
+      plans.delete(session.id);
+      const reason = event.data?.reason?.kind;
+      plan.finish?.(plan.failure ?? (reason === 'completed' && plan.streams && !plan.permit ? 'completed'
+        : reason === 'aborted' || reason === 'blocked' ? 'stopped' : 'unknown'));
+    }
   });
   if (protectedIds.size) {
     const agents = serviceOf('agents');
@@ -318,7 +367,7 @@ export function installWatchers(ctx, home, deps) {
     for (const plan of plans.values()) revoke(plan);
     for (const controller of running.values()) controller.abort();
   }
-  function dispose() { closed = true; stop(); }
+  function dispose() { closed = true; stop(); jobs?.close(); }
   ctx.effect?.(() => dispose, 'dsh-composer-plus: watchers');
 
   ctx.on('tools/result', (exec, result) => {
@@ -366,59 +415,223 @@ export function installWatchers(ctx, home, deps) {
     return { store, projectId: projects[0].id };
   }
 
-  async function dispatch(r, notice, signal, guard, target) {
+  function inPlan(agent) {
+    const events = agent.session.snapshotEvents().slice(agent.session.inheritedEventCount ?? 0);
+    return events.findLast(e => e.type === 'plan/mode')?.data?.active === true;
+  }
+
+  function remember(r, notice) {
+    r.error = '';
+    r.lastAction = now();
+    state.notices.unshift({ ...notice, identity: r.identity });
+    state.notices.length = Math.min(state.notices.length, 200);
+  }
+
+  async function dispatch(r, notice, signal, guard, target, job, { step = (_, fn) => fn(), reserve } = {}) {
     if (target) {
       guard();
-      notice.taskId = target.store.execute({ type: 'task.create', actor: 'engine', operationId: 'watcher:' + notice.id,
-        payload: { title: notice.text, description: 'Watcher workspace ' + r.workspaceId, projectId: target.projectId } }).taskId;
+      notice.taskId = await step('task', () => {
+        guard();
+        return target.store.execute({ type: 'task.create', actor: 'engine', operationId: 'watcher:' + notice.id,
+          payload: { title: notice.text, description: 'Watcher workspace ' + r.workspaceId, projectId: target.projectId } }).taskId;
+      });
     }
-    if (r.action === 'plan') {
+    if (r.action === 'plan' && !job?.checkpoint.steps.includes('prompt')) {
       const commands = serviceOf('commands');
       requireThat(typeof commands?.execute === 'function', 'Plan mode unavailable');
       const controller = ctx.sessionController;
+      const requestId = job?.requestId ?? randomUUID();
       guard();
-      const { sessionId } = await controller.create({ workspaceId: r.workspaceId });
+      const sessionId = await step('session', async () => {
+        guard();
+        const created = await controller.create({ workspaceId: r.workspaceId });
+        return created.sessionId;
+      });
       guard();
-      const found = await controller.resolveAgent(sessionId);
+      // Resolution is read-only. Only a typed transient failure here proves
+      // the prompt wasn't sent. Never infer that from an admission exception.
+      let found;
+      try { found = await controller.resolveAgent(sessionId); }
+      catch (error) {
+        if (!job) throw error;
+        if (['ECONNRESET', 'ETIMEDOUT', 'EAI_AGAIN', 'ECONNREFUSED'].includes(error?.code)) throw new JobFailure('network');
+        throw new JobFailure(error?.status);
+      }
       guard();
-      requireThat(found.agent && commands.find?.(found.agent, 'plan'), 'Plan mode unavailable');
-      const done = await commands.execute(found.agent, '/plan', [], signal);
-      guard();
-      requireThat(done?.result?.kind === 'success', 'Plan mode failed');
       const agent = found.agent;
-      requireThat(agent.session?.id === sessionId && isRootChat(agent.session), 'Invalid plan session');
-      // These RCs register their filesystem tools on the agent, not necessarily globally.
-      // Pin the installed read definition before any model input. Never trust a later replacement.
+      requireThat(agent?.session?.id === sessionId && isRootChat(agent.session), 'Invalid plan session');
+      const key = digest(sessionId);
+      requireThat(!protectedIds.has(key) || (job && protectedIds.get(key) === requestId && metered.has(key)), 'Plan session already used');
+      if (job) {
+        const llm = agent.ctx.get?.('llm') ?? serviceOf('llm');
+        if (typeof llm?.stream !== 'function' || typeof llm.prepareCall !== 'function') throw new JobFailure('unsupported');
+        requireThat(workspace(r.workspaceId).sessions?.includes(sessionId) && realpathSync(agent.session.header.cwd) === guard()
+          && agent.status === 'idle' && agent.inbox.nextStep.length === 0 && agent.inbox.nextTurn.length === 0 &&
+          !agent.session.snapshotEvents().some(e => e.type === 'turn/start'), 'Plan session not fresh');
+      }
+      await step('plan', async () => {
+        guard();
+        requireThat(commands.find?.(agent, 'plan'), 'Plan mode unavailable');
+        const done = await commands.execute(agent, '/plan', [], signal);
+        guard();
+        requireThat(done?.result?.kind === 'success', 'Plan mode failed');
+        return true;
+      });
+      guard();
+      if (job) requireThat(inPlan(agent), 'Plan mode not active');
       const tool = serviceOf('tools')?.get?.('read', agent);
       const read = tool?.name === 'read' && tool.parameters?.properties?.file_path?.type === 'string' ? tool : undefined;
-      const plan = { id: sessionId, requestId: randomUUID(), agent, read, rule: r, claimed: false };
-      const key = digest(sessionId);
-      requireThat(!protectedIds.has(key), 'Plan session already used');
-      mkdirSync(markers, { recursive: true, mode: 0o700 });
-      writeFileSync(join(markers, key + '.' + plan.requestId), '', { flag: 'wx', mode: 0o600, flush: true });
-      protectedIds.set(key, plan.requestId);
+      const completed = job && Promise.withResolvers();
+      const plan = { id: sessionId, requestId, agent, read, rule: r, claimed: false, signal,
+        reserve, guard, streams: 0, finish: completed?.resolve };
+      if (!protectedIds.has(key)) {
+        mkdirSync(markers, { recursive: true, mode: 0o700 });
+        writeFileSync(join(markers, key + '.' + requestId + (job ? '.job' : '')), '', { flag: 'wx', mode: 0o600, flush: true });
+        protectedIds.set(key, requestId);
+        if (job) metered.add(key);
+      }
       plans.set(sessionId, plan);
       const abort = () => revoke(plan);
       signal.addEventListener('abort', abort, { once: true });
       try {
         protect(agent);
-        guard();
-        await controller.prompt({ requestId: plan.requestId, sessionId, mode: 'queue',
-          content: [{ type: 'text', text: planPrefix + notice.text }] }, signal);
-        guard();
+        await step('prompt', async () => {
+          guard();
+          await controller.prompt({ requestId, sessionId, mode: 'queue',
+            content: [{ type: 'text', text: planPrefix + notice.text }] }, signal);
+          guard();
+          if (job) {
+            const result = await completed.promise;
+            if (result !== 'completed') throw new JobFailure(result);
+          }
+          return true;
+        }, reserve);
       } catch (error) {
         revoke(plan);
         throw error;
       } finally {
         signal.removeEventListener('abort', abort);
-        // Both RCs check the signal only on entry. followup may have inserted after abort.
         if (!live(plan)) drain(agent, plan);
       }
       notice.sessionId = sessionId;
     }
     guard();
-    push(notice);
+    await step('notify', () => {
+      guard();
+      if (job && state.notices.some(n => n.id === notice.id && n.identity === r.identity)) return true;
+      push(notice);
+      remember(r, notice);
+      if (job) save();
+      return true;
+    });
   }
+
+  function jobRule(job) {
+    return state.rules.find(r => r.id === job.checkpoint.ruleId && r.identity === job.checkpoint.identity &&
+      r.workspaceId === job.workspaceId && r.action === job.kind);
+  }
+  function beforeRun(job) {
+    if (closed || !state.durableJobs || !state.on) return { wait: 'disabled' };
+    const r = jobRule(job);
+    if (!r) return { block: 'rule removed' };
+    try {
+      if (workspace(r.workspaceId).identity !== r.identity) return { block: 'workspace changed' };
+    } catch { return { block: 'workspace unavailable' }; }
+    // This event already spent one watcher trigger when it was queued.
+    const quiet = pause({ ...r, used: 0 }, now());
+    if (quiet) return { wait: quiet };
+    if (r.action === 'task') {
+      if (!pdosHandle.isOn() || !pdosHandle.store()) return { wait: 'PDOS unavailable' };
+      try {
+        if (taskTarget(workspace(r.workspaceId).root).projectId !== job.checkpoint.projectId) return { block: 'PDOS project changed' };
+      } catch { return { block: 'PDOS project unavailable' }; }
+    }
+  }
+  async function execute(job, controls) {
+    const r = jobRule(job), cp = job.checkpoint;
+    const guard = () => {
+      controls.signal.throwIfAborted();
+      requireThat(!beforeRun(job), 'Watcher stopped');
+      return workspace(job.workspaceId).root;
+    };
+    const root = guard();
+    const notice = { id: cp.noticeId, workspaceId: job.workspaceId, text: cp.text, at: now(),
+      ...(job.sessionId && { sessionId: job.sessionId }) };
+    await dispatch(r, notice, controls.signal, guard, job.kind === 'task' ? taskTarget(root) : null, job, controls);
+  }
+  async function reconcile(job, signal) {
+    const cp = job.checkpoint;
+    if (cp.pending === 'notify') {
+      if (state.notices.some(n => n.id === cp.noticeId && n.identity === cp.identity)) return { status: 'applied' };
+    } else if (cp.pending === 'task') {
+      const store = pdosHandle.store(), op = 'watcher:' + cp.noticeId;
+      if (store.hasOperation(op)) {
+        const id = store.applied.get(op)?.taskId;
+        if (id && store.state.tasks[id]?.projectId === cp.projectId) return { status: 'applied', value: id };
+      } else if (store.mode === 'ready' && !store.warning) return { status: 'absent' };
+    } else if (cp.pending === 'plan' && job.sessionId) {
+      const { agent } = await ctx.sessionController.resolveAgent(job.sessionId);
+      if (agent && inPlan(agent)) return { status: 'applied' };
+    } else if (cp.pending === 'prompt' && job.sessionId && job.tokensReserved > 0) {
+      // Only an own user message with this rpcId and its matching completed
+      // turn is a receipt. Missing evidence never authorizes another prompt.
+      const observation = await ctx.sessionQuery.observeSession(job.sessionId, { signal, projectionMode: 'none' });
+      try {
+        let turn, matched = false;
+        for (const e of observation.events.slice(observation.inheritedEventCount ?? 0)) {
+          if (e.type === 'turn/start') { turn = e.data.turn; matched = false; }
+          if (e.type === 'user/message' && e.data.source?.kind === 'user' && e.data.source.rpcId === job.requestId) matched = true;
+          if (matched && e.type === 'turn/end' && Number.isInteger(turn) && e.data.turn === turn) {
+            if (e.data.reason?.kind === 'completed') return { status: 'applied' };
+            if (['aborted', 'blocked'].includes(e.data.reason?.kind)) throw new JobFailure('stopped');
+            return;
+          }
+        }
+      } finally { observation[Symbol.dispose]?.(); }
+    }
+  }
+
+  function openJobs() {
+    if (jobs) return jobs;
+    jobs = openDurableJobs(home, { beforeRun, execute, reconcile, now });
+    // The journal append is the atomic claim. Repair the watcher projection if
+    // the Host died between that fsync and the following watchers.json rename.
+    let changed = false;
+    const claims = new Set(state.claims);
+    for (let offset = 0; ; offset += 100) {
+      const page = jobs.list(100, offset);
+      for (const job of page) {
+        if (claims.has(job.idempotencyKey)) continue;
+        const r = jobRule(job);
+        requireThat(hash(job.idempotencyKey) && r && r.used < r.budget && claims.size < 10000, 'Invalid watcher job');
+        claims.add(job.idempotencyKey);
+        state.claims.push(job.idempotencyKey);
+        r.pending = r.pending.filter(e => e.fingerprint !== job.idempotencyKey);
+        r.used++;
+        if (r.used === r.budget) r.nextCheck = 0;
+        r.reason = job.checkpoint.text;
+        changed = true;
+      }
+      if (page.length < 100) break;
+    }
+    if (changed) save();
+    if (!state.durableJobs || !state.on) jobs.suspend(state.on ? 'Durable jobs off' : 'Watchers off');
+    return jobs;
+  }
+  function setEnabled(on) {
+    if (on === !!state.durableJobs) return;
+    if (on) openJobs();
+    state.durableJobs = on;
+    save();
+    // A poll begun under the previous policy cannot fall back to direct dispatch.
+    for (const controller of running.values()) controller.abort();
+    if (!on) jobs?.suspend('Durable jobs off');
+  }
+  if (!closed && (state.durableJobs || existsSync(join(dir, 'jobs', 'events.jsonl')))) {
+    try { openJobs(); } catch { dispose(); }
+  }
+  installJobsHost(ctx, { loginRunner: deps.loginRunner, confirm: deps.confirmLogin, isClosed: () => closed,
+    enabled: () => !!state.durableJobs, setEnabled, store: () => jobs, workspace });
 
   async function check(r, manual) {
     requireThat(state.on && !closed && !running.has(r.id), 'Watcher disabled or busy', 409);
@@ -465,21 +678,26 @@ export function installWatchers(ctx, home, deps) {
       const { fingerprint, text } = pending[0];
       requireThat(state.claims.length < 10000, 'Watcher claim limit reached');
       const target = r.action === 'task' ? taskTarget(guard()) : undefined;
+      const notice = { id: randomUUID(), workspaceId: r.workspaceId, text, at: now() };
+      const job = state.durableJobs && jobs.enqueue({
+        kind: r.action, workspaceId: r.workspaceId, idempotencyKey: fingerprint,
+        budget: { maxAttempts: 3, maxElapsedMs: 86400000, maxTokens: r.action === 'plan' ? 8192 : 0 },
+        checkpoint: { noticeId: notice.id, identity: r.identity, ruleId: r.id, text,
+          ...(target && { projectId: target.projectId }) },
+      });
       pending.shift();
       state.claims.push(fingerprint);
       claimed = true;
       r.used++;
       if (r.used === r.budget) r.nextCheck = 0;
       r.reason = text;
-      r.error = 'Action unconfirmed';
-      const notice = { id: randomUUID(), workspaceId: r.workspaceId, text, at: now() };
-      save(); // atomic claim before any external effect, including session creation
-      await dispatch(r, notice, signal, guard, target);
-      if (!active()) return;
-      r.error = '';
-      r.lastAction = now();
-      state.notices.unshift({ ...notice, identity: r.identity });
-      state.notices.length = Math.min(state.notices.length, 200);
+      r.error = job ? '' : 'Action unconfirmed';
+      save();
+      if (job) {
+        const result = jobs.run(job.id);
+        if (job.kind === 'plan') result.catch(dispose);
+        else await result;
+      } else await dispatch(r, notice, signal, guard, target);
     } catch (err) {
       if (active()) r.error = err.watcherStatus ? err.message : claimed ? 'Watcher action failed' : 'Watcher poll failed';
     } finally {
@@ -489,7 +707,9 @@ export function installWatchers(ctx, home, deps) {
   }
   function start() {
     timer = setInterval(() => {
-      if (closed || !state.on || running.size) return;
+      if (closed || !state.on) return;
+      if (state.durableJobs) jobs.tick().catch(dispose);
+      if (running.size) return;
       const next = state.rules.filter(r => r.used < r.budget && r.nextCheck <= now()).sort((a,b) => a.nextCheck - b.nextCheck)[0];
       if (next) check(next, false).catch(dispose);
     }, 5000);
@@ -513,7 +733,7 @@ export function installWatchers(ctx, home, deps) {
               if (b.on !== state.on) {
                 state.on = b.on;
                 save();
-                if (state.on) start(); else stop();
+                if (state.on) start(); else { jobs?.suspend('Watchers off'); stop(); }
               }
             } else if (b?.action === 'add') {
               requireThat(exact(b, ['action', 'rule']) && exact(b.rule, fields) && state.rules.length < 64);
@@ -535,6 +755,7 @@ export function installWatchers(ctx, home, deps) {
               requireThat(r, 'Unknown rule', 404);
               if (b.action === 'check') await check(r, true);
               else {
+                jobs?.cancelRule(r.id);
                 running.get(r.id)?.abort();
                 for (const plan of plans.values()) if (plan.rule === r) revoke(plan);
                 state.rules.splice(state.rules.indexOf(r), 1);
@@ -550,4 +771,5 @@ export function installWatchers(ctx, home, deps) {
       },
     });
   }
+  return { ownsSession: id => typeof id === 'string' && protectedIds.has(digest(id)) };
 }

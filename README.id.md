@@ -106,6 +106,8 @@ Lalu mulai ulang dsh. (CLI tidak dapat memasang plugin ke profil desktop; profil
 - <a id="feature-taskboard"></a>[Papan tugas](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/id.md#feature-taskboard)
 - <a id="feature-pdos"></a>[Hari ini dan tugas](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/id.md#feature-pdos)
 - <a id="feature-watchers"></a>[Pemantau](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/id.md#feature-watchers)
+- <a id="feature-durablejobs"></a>[Pekerjaan persisten](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/id.md#feature-durablejobs)
+- <a id="feature-loginrunner"></a>[Jalankan dsh saat masuk](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/id.md#feature-loginrunner)
 - <a id="feature-virtualmemory"></a>[Memori virtual Damon](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/id.md#feature-virtualmemory)
 - <a id="feature-assistant"></a>[Asisten](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/id.md#feature-assistant)
 - <a id="feature-assistantapart"></a>[Asisten terpisah dari obrolan](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/id.md#feature-assistantapart)
@@ -280,6 +282,14 @@ Diuji pada dsh `0.2.2-rc.5`, `0.2.3-alpha.2`, dan `0.2.3-alpha.3` (web). Aplikas
 Batasan yang diketahui dari setiap fitur ada di halaman terpisah: [Batasan](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/limits/id.md).
 
 ## Pertanyaan umum
+
+### Mengapa pekerjaan diblokir setelah mulai ulang?
+
+Jika dampak suatu tindakan belum dapat dipastikan, dsh memblokir pengulangan. Periksa riwayat dan obrolan atau tugas tujuan. Pembuatan tugas memerlukan PDOS aktif dan tepat satu proyek dengan akar yang cocok. Mengaktifkan pekerjaan persisten tidak mengizinkan perintah baru untuk model.
+
+### Mengapa dsh tidak langsung terbuka saat opsi mulai otomatis diaktifkan?
+
+Perubahan berlaku saat Anda masuk lagi. Salinan kedua tidak langsung dijalankan.
 
 ### Mengapa pemantau melewatkan tindakan?
 

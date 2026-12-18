@@ -625,10 +625,36 @@
 </td>
 <td valign="top">
 
-<a id="feature-watchers"></a>Ayarlarda İzleyicileri açın. Sağ kenar çubuğunda proje, kaynak ve koşul seçin. Kontrol aralığını ve eylem sınırını ayarlayıp bildirim, görev veya plan için kural ekleyin.
+<a id="feature-watchers"></a>Ayarlarda İzleyicileri açın. Sağ kenar çubuğunda proje, kaynak ve koşul seçin. Kontrol aralığını ve eylem sınırını ayarlayıp bildirim, görev veya plan için kural ekleyin. GitHub kuralı `origin` deposuna bağlanır. Depo değişirse kuralı yeniden ekleyin. Planlama araçları yalnızca doğrulanmış yerel proje dosyalarını okuyabilir. Kabuk komutları ve yazma işlemleri engellenir.
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/watchers.webp"><img src="../../assets/features/watchers.webp" width="160" alt="Ekran görüntüsü: İzleyiciler"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**Kalıcı işler**
+
+</td>
+<td valign="top">
+
+<a id="feature-durablejobs"></a>İzleyicileri ve kalıcı işleri açın. Etkinlik sekmesinde veya görev panosunda bir proje seçerek geçmişi inceleyin, işi duraklatın, sürdürün veya iptal edin.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/durableJobs.webp"><img src="../../assets/features/durableJobs.webp" width="160" alt="Ekran görüntüsü: Kalıcı işler"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**Oturum açıldığında dsh’yi başlat**
+
+</td>
+<td valign="top">
+
+<a id="feature-loginrunner"></a>Ayarlarda açıp dsh’nin çalıştığı Mac’te onaylayın. Bu profil macOS’te bir sonraki oturum açılışında başlar. Kapatmak da onay gerektirir ve mevcut oturumu sonlandırmaz.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/loginRunner.webp"><img src="../../assets/features/loginRunner.webp" width="160" alt="Ekran görüntüsü: Oturum açıldığında dsh’yi başlat"></a></td>
 </tr>
 <tr>
 <td align="center" valign="top">

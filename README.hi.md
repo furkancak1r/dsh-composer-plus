@@ -106,6 +106,8 @@ dsh plugin --profile web add dsh-composer-plus
 - <a id="feature-taskboard"></a>[टास्क बोर्ड](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/hi.md#feature-taskboard)
 - <a id="feature-pdos"></a>[आज और कार्य](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/hi.md#feature-pdos)
 - <a id="feature-watchers"></a>[निगरानी नियम](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/hi.md#feature-watchers)
+- <a id="feature-durablejobs"></a>[स्थायी जॉब](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/hi.md#feature-durablejobs)
+- <a id="feature-loginrunner"></a>[लॉगिन पर dsh शुरू करें](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/hi.md#feature-loginrunner)
 - <a id="feature-virtualmemory"></a>[Damon वर्चुअल मेमोरी](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/hi.md#feature-virtualmemory)
 - <a id="feature-assistant"></a>[असिस्टेंट](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/hi.md#feature-assistant)
 - <a id="feature-assistantapart"></a>[चैट से अलग असिस्टेंट](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/hi.md#feature-assistantapart)
@@ -280,6 +282,14 @@ dsh `0.2.2-rc.5`, `0.2.3-alpha.2` और `0.2.3-alpha.3` (वेब) पर ट�
 हर सुविधा की ज्ञात सीमाएं एक अलग पेज पर हैं: [सीमाएं](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/limits/hi.md)।
 
 ## अक्सर पूछे जाने वाले सवाल
+
+### दोबारा शुरू करने के बाद जॉब क्यों अवरुद्ध हुआ?
+
+अगर कार्रवाई का असर निश्चित नहीं है तो dsh उसे दोहराने से रोकता है। पहले इतिहास और संबंधित चैट या कार्य जाँचें। कार्य बनाने के लिए PDOS चालू होना चाहिए और ठीक एक प्रोजेक्ट की रूट मेल खानी चाहिए। स्थायी जॉब चालू करने से नए प्रॉम्प्ट की अनुमति नहीं मिलती।
+
+### अपने आप शुरू होने का विकल्प चालू करते ही dsh क्यों नहीं खुला?
+
+बदलाव अगले लॉगिन पर लागू होता है। तुरंत दूसरी कॉपी शुरू नहीं होती।
 
 ### निगरानी नियम ने कार्रवाई क्यों छोड़ी?
 

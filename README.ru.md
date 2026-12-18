@@ -106,6 +106,8 @@ dsh plugin --profile web add dsh-composer-plus
 - <a id="feature-taskboard"></a>[Доска задач](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ru.md#feature-taskboard)
 - <a id="feature-pdos"></a>[Сегодня и задачи](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ru.md#feature-pdos)
 - <a id="feature-watchers"></a>[Наблюдатели](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ru.md#feature-watchers)
+- <a id="feature-durablejobs"></a>[Сохраняемые задания](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ru.md#feature-durablejobs)
+- <a id="feature-loginrunner"></a>[Запускать dsh при входе](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ru.md#feature-loginrunner)
 - <a id="feature-virtualmemory"></a>[Виртуальная память Damon](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ru.md#feature-virtualmemory)
 - <a id="feature-assistant"></a>[Ассистент](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ru.md#feature-assistant)
 - <a id="feature-assistantapart"></a>[Ассистент отдельно от чатов](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ru.md#feature-assistantapart)
@@ -280,6 +282,14 @@ English · 中文 · Türkçe · Español · Português (Brasil) · Français ·
 Известные ограничения каждой функции описаны на отдельной странице: [Ограничения](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/limits/ru.md).
 
 ## Частые вопросы
+
+### Почему задание заблокировано после перезапуска?
+
+Если результат действия неизвестен, dsh блокирует повтор. Проверьте историю и целевой чат или задачу. Для создания задачи нужен активный PDOS и ровно один проект с совпадающим корнем. Включение сохраняемых заданий не разрешает новые запросы к модели.
+
+### Почему dsh не открылся при включении автозапуска?
+
+Изменение вступит в силу при следующем входе. Второй экземпляр сразу не запускается.
 
 ### Почему наблюдатель пропустил действие?
 

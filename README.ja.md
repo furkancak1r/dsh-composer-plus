@@ -106,6 +106,8 @@ dsh plugin --profile web add dsh-composer-plus
 - <a id="feature-taskboard"></a>[タスクボード](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ja.md#feature-taskboard)
 - <a id="feature-pdos"></a>[今日とタスク](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ja.md#feature-pdos)
 - <a id="feature-watchers"></a>[ウォッチャー](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ja.md#feature-watchers)
+- <a id="feature-durablejobs"></a>[永続ジョブ](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ja.md#feature-durablejobs)
+- <a id="feature-loginrunner"></a>[ログイン時に dsh を起動](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ja.md#feature-loginrunner)
 - <a id="feature-virtualmemory"></a>[Damon 仮想メモリ](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ja.md#feature-virtualmemory)
 - <a id="feature-assistant"></a>[アシスタント](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ja.md#feature-assistant)
 - <a id="feature-assistantapart"></a>[アシスタントをチャットと分ける](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ja.md#feature-assistantapart)
@@ -280,6 +282,14 @@ dsh `0.2.2-rc.5`、`0.2.3-alpha.2`、`0.2.3-alpha.3`（Web）でテストして�
 各機能の既知の制限事項は別のページにあります：[制限事項](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/limits/ja.md)。
 
 ## よくある質問
+
+### 再起動後にジョブがブロックされたのはなぜですか？
+
+操作が反映されたか確認できない場合、dsh は再実行を止めます。履歴と対象のチャットまたはタスクを確認してください。タスク作成には有効な PDOS とルートが一致する唯一のプロジェクトが必要です。永続ジョブをオンにしても新しいプロンプトは許可されません。
+
+### ログイン時の起動をオンにしてもすぐに dsh が開かないのはなぜですか？
+
+次回のログインから有効になります。すぐに別のインスタンスが起動することはありません。
 
 ### ウォッチャーがアクションをスキップしたのはなぜですか？
 

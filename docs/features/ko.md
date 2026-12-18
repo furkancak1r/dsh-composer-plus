@@ -625,10 +625,36 @@
 </td>
 <td valign="top">
 
-<a id="feature-watchers"></a>설정에서 감시 규칙을 켜고 오른쪽 사이드바에서 프로젝트, 출처, 조건을 선택하세요. 간격과 동작 횟수 한도를 설정하고 알림, 작업 생성 또는 계획 수립 규칙을 추가하세요.
+<a id="feature-watchers"></a>설정에서 감시 규칙을 켜고 오른쪽 사이드바에서 프로젝트, 출처, 조건을 선택하세요. 간격과 동작 횟수 한도를 설정하고 알림, 작업 생성 또는 계획 수립 규칙을 추가하세요. GitHub 규칙은 `origin` 저장소에 고정됩니다. 저장소가 바뀌면 규칙을 다시 추가하세요. 계획 도구는 검증된 로컬 프로젝트 파일만 읽을 수 있으며 셸과 쓰기는 차단됩니다.
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/watchers.webp"><img src="../../assets/features/watchers.webp" width="160" alt="스크린샷: 감시 규칙"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**영구 작업**
+
+</td>
+<td valign="top">
+
+<a id="feature-durablejobs"></a>감시 규칙과 영구 작업을 켜세요. 활동 또는 작업 보드에서 프로젝트를 선택하면 기록을 확인하고 작업을 일시 중지하거나 재개 또는 취소할 수 있습니다.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/durableJobs.webp"><img src="../../assets/features/durableJobs.webp" width="160" alt="스크린샷: 영구 작업"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**로그인 시 dsh 시작**
+
+</td>
+<td valign="top">
+
+<a id="feature-loginrunner"></a>설정에서 켠 뒤 dsh를 실행 중인 Mac에서 확인하세요. 다음 macOS 로그인 시 이 프로필이 시작됩니다. 끌 때도 확인이 필요하며 현재 세션은 유지됩니다.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/loginRunner.webp"><img src="../../assets/features/loginRunner.webp" width="160" alt="스크린샷: 로그인 시 dsh 시작"></a></td>
 </tr>
 <tr>
 <td align="center" valign="top">

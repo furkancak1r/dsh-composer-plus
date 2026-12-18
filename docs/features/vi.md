@@ -625,10 +625,36 @@
 </td>
 <td valign="top">
 
-<a id="feature-watchers"></a>Bật trình theo dõi trong phần cài đặt. Chọn dự án, nguồn và điều kiện ở thanh bên phải. Đặt khoảng thời gian và giới hạn hành động rồi thêm quy tắc để thông báo, tạo tác vụ hoặc lập kế hoạch.
+<a id="feature-watchers"></a>Bật trình theo dõi trong phần cài đặt. Chọn dự án, nguồn và điều kiện ở thanh bên phải. Đặt khoảng thời gian và giới hạn hành động rồi thêm quy tắc để thông báo, tạo tác vụ hoặc lập kế hoạch. Quy tắc GitHub được gắn với kho của `origin`. Nếu đổi kho, hãy tạo lại quy tắc. Khi lập kế hoạch, công cụ chỉ được đọc tệp dự án cục bộ đã xác minh. Shell và thao tác ghi bị chặn.
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/watchers.webp"><img src="../../assets/features/watchers.webp" width="160" alt="Ảnh chụp màn hình: Trình theo dõi"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**Công việc lưu lâu dài**
+
+</td>
+<td valign="top">
+
+<a id="feature-durablejobs"></a>Bật trình theo dõi và công việc lưu lâu dài. Chọn dự án trong Hoạt động hoặc bảng tác vụ để xem lịch sử, tạm dừng, tiếp tục hoặc hủy công việc.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/durableJobs.webp"><img src="../../assets/features/durableJobs.webp" width="160" alt="Ảnh chụp màn hình: Công việc lưu lâu dài"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**Khởi chạy dsh khi đăng nhập**
+
+</td>
+<td valign="top">
+
+<a id="feature-loginrunner"></a>Bật trong cài đặt rồi xác nhận trên máy Mac chạy dsh. Hồ sơ này sẽ khởi chạy vào lần đăng nhập macOS tiếp theo. Khi tắt cũng cần xác nhận và phiên hiện tại vẫn chạy.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/loginRunner.webp"><img src="../../assets/features/loginRunner.webp" width="160" alt="Ảnh chụp màn hình: Khởi chạy dsh khi đăng nhập"></a></td>
 </tr>
 <tr>
 <td align="center" valign="top">

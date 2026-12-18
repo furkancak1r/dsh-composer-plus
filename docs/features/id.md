@@ -625,10 +625,36 @@
 </td>
 <td valign="top">
 
-<a id="feature-watchers"></a>Aktifkan pemantau di pengaturan. Pilih proyek, sumber, dan kondisi di bilah kanan. Atur interval dan batas tindakan, lalu tambahkan aturan untuk memberi tahu, membuat tugas, atau menyusun rencana.
+<a id="feature-watchers"></a>Aktifkan pemantau di pengaturan. Pilih proyek, sumber, dan kondisi di bilah kanan. Atur interval dan batas tindakan, lalu tambahkan aturan untuk memberi tahu, membuat tugas, atau menyusun rencana. Aturan GitHub terikat pada repositori `origin`. Buat ulang aturan jika repositori berubah. Saat menyusun rencana, alat hanya boleh membaca berkas proyek lokal yang terverifikasi. Shell dan penulisan diblokir.
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/watchers.webp"><img src="../../assets/features/watchers.webp" width="160" alt="Tangkapan layar: Pemantau"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**Pekerjaan persisten**
+
+</td>
+<td valign="top">
+
+<a id="feature-durablejobs"></a>Aktifkan pemantau dan pekerjaan persisten. Pilih proyek di Aktivitas atau papan tugas untuk melihat riwayat, menjeda, melanjutkan, atau membatalkan pekerjaan.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/durableJobs.webp"><img src="../../assets/features/durableJobs.webp" width="160" alt="Tangkapan layar: Pekerjaan persisten"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**Jalankan dsh saat masuk**
+
+</td>
+<td valign="top">
+
+<a id="feature-loginrunner"></a>Aktifkan di pengaturan dan konfirmasikan di Mac yang menjalankan dsh. Profil ini dimulai saat Anda masuk lagi ke macOS. Menonaktifkannya juga memerlukan konfirmasi dan sesi saat ini tetap berjalan.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/loginRunner.webp"><img src="../../assets/features/loginRunner.webp" width="160" alt="Tangkapan layar: Jalankan dsh saat masuk"></a></td>
 </tr>
 <tr>
 <td align="center" valign="top">

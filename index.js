@@ -94,7 +94,7 @@ export const TURKISH_SKILL_PATH = '/api/composer-plus.turkish-skill';
 export const UNREAD_MAX = 1000;
 /** Feature screenshots shipped in assets/features/<id>.webp; only these ids are served (no path input). */
 // assistantAutoQueue shares the assistantTodos screenshot. SHOTS lists each shipped file once.
-export const SHOTS = ['watchers', 'codexTheme', 'lightSpinners', 'changesPanel', 'featureIdeas', 'projectStatus', 'recentProjects', 'collapseProjects', 'statusOrder', 'notifications', 'idleSwitch', 'nextWaiting', 'optionPicks', 'approveButton', 'allowForChat', 'rejectNote', 'secretInput', 'quoteReply', 'previewQuote', 'sideChat', 'diffComments', 'continueButton', 'resumeAfterRestart', 'outageResume', 'inputHistory', 'planToggle', 'keepFocus', 'longPaste', 'questionFit', 'headerFit', 'subagentRunning', 'windowSize',
+export const SHOTS = ['durableJobs', 'loginRunner', 'watchers', 'codexTheme', 'lightSpinners', 'changesPanel', 'featureIdeas', 'projectStatus', 'recentProjects', 'collapseProjects', 'statusOrder', 'notifications', 'idleSwitch', 'nextWaiting', 'optionPicks', 'approveButton', 'allowForChat', 'rejectNote', 'secretInput', 'quoteReply', 'previewQuote', 'sideChat', 'diffComments', 'continueButton', 'resumeAfterRestart', 'outageResume', 'inputHistory', 'planToggle', 'keepFocus', 'longPaste', 'questionFit', 'headerFit', 'subagentRunning', 'windowSize',
   'queueReorder', 'mobileConnect', 'remoteComputers', 'copyDeeplink', 'copyProjectPath', 'projectPin', 'projectPicker', 'nextPrediction', 'typingCompletion', 'promptImprove', 'exportMarkdown', 'language', 'autoUpdate', 'featureFilter', 'categoryFilter', 'contentSearch', 'turnRollback', 'deleteChat', 'projectName', 'markProjectRead', 'queueEdit', 'copyMessageLink', 'findInChat', 'sessionBranch', 'worktreeChats', 'branchTree', 'defaultWorkspace', 'goalCheck', 'goalContinue', 'projectMemory',
   'backup', 'autoBackup', 'sessionDoctor', 'rescueConsole', 'stopSendFirst', 'protectedFiles', 'blockedCommands', 'handoffChat', 'contextBreakdown', 'taskBoard', 'pdos', 'assistant', 'assistantApart', 'assistantChatView', 'assistantCallouts', 'assistantFree', 'assistantNotify', 'assistantTodos', 'assistantReplyCards', 'plannedSteps', 'advisor', 'turkishSkill', 'untangleCodebase', 'memoryHistory', 'memoryExport', 'memorySource', 'memoryCopy', 'memoryStale', 'memoryPerChat', 'memorySuggest', 'issueReport', 'virtualMemory'];
 const PACKAGE = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
@@ -2619,8 +2619,10 @@ export function apply(ctx, config) {
       return json({ on: mobileOn === true, unread: mobileOn === true ? unread.list() : [] });
     },
   });
-  installResume(ctx, home);
-  const outage = installOutageResume(ctx, home);
+  let watchers;
+  const watcherChat = id => watchers?.ownsSession(id) === true;
+  installResume(ctx, home, watcherChat);
+  const outage = installOutageResume(ctx, home, { watcherChat });
   installIdeas(ctx, home);
   installContentSearch(ctx, home);
   installActiveCount(ctx, home);
@@ -2658,7 +2660,7 @@ export function apply(ctx, config) {
     onTaskCompleted: (task) => syncPdosCompletedToDamon(todos, assistant.id(), task, ctx.logger),
     onTaskUpdated: (task) => syncPdosTaskUpdatedToDamon(todos, assistant.id(), task, pdosHandle, ctx.logger),
   });
-  installWatchers(ctx, home, { runGit, runTool, pdosHandle, serviceOf, isRootChat,
+  watchers = installWatchers(ctx, home, { runGit, runTool, pdosHandle, serviceOf, isRootChat,
     push: (notice) => { if (mobileOn) mobile?.push('Watcher', notice.text, notice.sessionId); },
   });
   installPlannedSteps(ctx, home);
@@ -3335,18 +3337,18 @@ function installIdeas(ctx, home) {
 
 /** Resume after restart: follow the top-level chats, and once dsh is ready, continue the ones its last shutdown stopped.
  * Services that a profile may not have (`agents`, `goals`, `workspaceRegistry`, `appReady`) are read with `ctx.get`. */
-function installResume(ctx, home) {
+function installResume(ctx, home, watcherChat) {
   const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
   // dsh 0.2.2-rc.2 removed `agents.roots()`: a live agent that is not a subagent's session counts as top-level (dsh's own
   // plugin-recommendations rule). Older dsh: `roots()` (no runtime owner) as before.
   const live = () => { const agents = get('agents'); return (typeof agents?.roots === 'function' ? agents.roots() : agents?.list?.()) ?? []; };
-  const isRoot = (agent) => live().includes(agent) && agent.session?.header?.origin !== 'subagent';
+  const isRoot = (agent) => !watcherChat(agent.id) && live().includes(agent) && agent.session?.header?.origin !== 'subagent';
   const tracker = resumeTracker({
     store: resumeStore(join(home, 'storages', 'dsh-composer-plus', 'resume.json')),
     isRoot,
     running: () => live().filter((a) => a.status === 'running' && isRoot(a)).map((a) => a.id),
     // ponytail: an unreadable archive list counts as "not archived"; dsh's own archived-session gate still blocks the step.
-    wakeOne: (id) => wakeSession({ sessionController: ctx.sessionController, sessionQuery: ctx.sessionQuery, goals: get('goals'),
+    wakeOne: (id) => watcherChat(id) ? 'off' : wakeSession({ sessionController: ctx.sessionController, sessionQuery: ctx.sessionQuery, goals: get('goals'),
       archived: (sid) => { try { return get('workspaceRegistry')?.archivedSessionIds?.includes(sid) === true; } catch { return false; } } }, id),
     log: (text) => ctx.logger?.warn?.(`dsh-composer-plus: ${text}`),
   });
@@ -3536,7 +3538,7 @@ export function aiproxyProvider(provider, llm) {
 
 /** Resume after an AIProxy outage (Host half): the switch route, the turn end watch and the parent note. Answers the
  * handle that the Assistant status panel reads (`last()`: the chats that the newest outage continued). */
-export function installOutageResume(ctx, home, { file = join(home, 'storages', 'dsh-composer-plus', 'outage-resume.json'), timing = OUTAGE,
+export function installOutageResume(ctx, home, { watcherChat = () => false, file = join(home, 'storages', 'dsh-composer-plus', 'outage-resume.json'), timing = OUTAGE,
   health = async () => {
     try {
       const r = await fetch(process.env.COMPOSER_PLUS_HEALTH_URL || OUTAGE_HEALTH_URL, { signal: AbortSignal.timeout(2000) });
@@ -3550,7 +3552,7 @@ export function installOutageResume(ctx, home, { file = join(home, 'storages', '
   let on = false; let lang;
   const titles = new Map(); // chat id → its title when it continued (for the status panel)
   const resume = async (id, seq) => {
-    if (!on) return 'off';
+    if (!on || watcherChat(id)) return 'off';
     try { if (get('workspaceRegistry')?.archivedSessionIds?.includes(id) === true) return 'archived'; } catch { /* not archived */ }
     const found = await ctx.sessionController.resolveAgent(id);
     if ('error' in found) return 'unavailable';
@@ -3574,9 +3576,9 @@ export function installOutageResume(ctx, home, { file = join(home, 'storages', '
   };
   const children = new Set(); // subagents whose turn failed in an outage, until their parent's notice
   /** True for a turn end that the watch takes: it continues the chat later or calls `onLeft(id, why)`. */
-  const takes = (session, reason) => on && isText(session?.id) && isRootChat(session) && outageError(reason) !== undefined && onAIProxy(session);
+  const takes = (session, reason) => on && isText(session?.id) && !watcherChat(session.id) && isRootChat(session) && outageError(reason) !== undefined && onAIProxy(session);
   ctx.on('session/event', (session, event) => {
-    if (!on || event?.type !== 'turn/end' || !isText(session?.id)) return;
+    if (!on || event?.type !== 'turn/end' || !isText(session?.id) || watcherChat(session.id)) return;
     const kind = outageError(event.data?.reason);
     if (kind === undefined || !onAIProxy(session)) return;
     if (isRootChat(session)) { watch.fail(session.id, event.seq, kind); return; }

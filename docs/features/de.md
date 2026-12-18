@@ -625,10 +625,36 @@
 </td>
 <td valign="top">
 
-<a id="feature-watchers"></a>Überwachungsregeln in den Einstellungen einschalten. Rechts Projekt, Quelle und Bedingung wählen. Intervall und Aktionslimit festlegen und eine Regel für Benachrichtigung, Aufgabe oder Planung hinzufügen.
+<a id="feature-watchers"></a>Überwachungsregeln in den Einstellungen einschalten. Rechts Projekt, Quelle und Bedingung wählen. Intervall und Aktionslimit festlegen und eine Regel für Benachrichtigung, Aufgabe oder Planung hinzufügen. GitHub-Regeln sind an das Repository von `origin` gebunden. Bei einem Wechsel die Regel neu anlegen. Die Planung darf über Werkzeuge nur geprüfte lokale Projektdateien lesen. Shell und Schreibzugriffe sind gesperrt.
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/watchers.webp"><img src="../../assets/features/watchers.webp" width="160" alt="Screenshot: Überwachungsregeln"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**Dauerhafte Aufträge**
+
+</td>
+<td valign="top">
+
+<a id="feature-durablejobs"></a>Überwachungsregeln und dauerhafte Aufträge einschalten. Unter Aktivität oder auf der Aufgabentafel ein Projekt wählen, um den Verlauf zu prüfen und Aufträge zu pausieren, fortzusetzen oder abzubrechen.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/durableJobs.webp"><img src="../../assets/features/durableJobs.webp" width="160" alt="Screenshot: Dauerhafte Aufträge"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**dsh bei der Anmeldung starten**
+
+</td>
+<td valign="top">
+
+<a id="feature-loginrunner"></a>In den Einstellungen einschalten und auf dem Mac mit dsh bestätigen. Dieses Profil startet bei der nächsten macOS-Anmeldung. Auch das Ausschalten erfordert eine Bestätigung und lässt die aktuelle Sitzung weiterlaufen.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/loginRunner.webp"><img src="../../assets/features/loginRunner.webp" width="160" alt="Screenshot: dsh bei der Anmeldung starten"></a></td>
 </tr>
 <tr>
 <td align="center" valign="top">

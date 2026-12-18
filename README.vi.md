@@ -106,6 +106,8 @@ Sau đó khởi động lại dsh. (CLI không cài được vào profile deskto
 - <a id="feature-taskboard"></a>[Bảng tác vụ](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/vi.md#feature-taskboard)
 - <a id="feature-pdos"></a>[Hôm nay và tác vụ](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/vi.md#feature-pdos)
 - <a id="feature-watchers"></a>[Trình theo dõi](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/vi.md#feature-watchers)
+- <a id="feature-durablejobs"></a>[Công việc lưu lâu dài](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/vi.md#feature-durablejobs)
+- <a id="feature-loginrunner"></a>[Khởi chạy dsh khi đăng nhập](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/vi.md#feature-loginrunner)
 - <a id="feature-virtualmemory"></a>[Bộ nhớ ảo Damon](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/vi.md#feature-virtualmemory)
 - <a id="feature-assistant"></a>[Trợ lý](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/vi.md#feature-assistant)
 - <a id="feature-assistantapart"></a>[Trợ lý tách khỏi các cuộc trò chuyện](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/vi.md#feature-assistantapart)
@@ -280,6 +282,14 @@ Khi menu `/` hoặc `@` đang mở, menu đó giữ các phím này cho riêng n
 Các giới hạn đã biết của từng tính năng nằm ở một trang riêng: [Giới hạn](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/limits/vi.md).
 
 ## Câu hỏi thường gặp
+
+### Vì sao công việc bị chặn sau khi khởi động lại?
+
+Nếu không xác định được hành động đã có hiệu lực hay chưa, dsh sẽ chặn việc lặp lại. Hãy kiểm tra lịch sử và cuộc trò chuyện hoặc tác vụ đích. Tạo tác vụ yêu cầu bật PDOS và đúng một dự án có cùng thư mục gốc. Bật công việc lưu lâu dài không cấp phép cho yêu cầu mới gửi tới mô hình.
+
+### Vì sao dsh không mở ngay khi bật tự khởi chạy?
+
+Thay đổi có hiệu lực vào lần đăng nhập tiếp theo. Không có phiên bản thứ hai nào được mở ngay.
 
 ### Vì sao trình theo dõi bỏ qua hành động?
 

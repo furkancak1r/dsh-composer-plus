@@ -625,10 +625,36 @@
 </td>
 <td valign="top">
 
-<a id="feature-watchers"></a>在设置中开启监控规则。在右侧栏选择项目、来源和条件，设置间隔和操作次数上限，再添加规则以发送通知、创建任务或制定计划。
+<a id="feature-watchers"></a>在设置中开启监控规则。在右侧栏选择项目、来源和条件，设置间隔和操作次数上限，再添加规则以发送通知、创建任务或制定计划。 GitHub 规则绑定 `origin` 对应的仓库。仓库变更后请重新添加规则。规划时仅允许通过工具读取经验证的本地项目文件，禁止执行 Shell 命令和写入。
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/watchers.webp"><img src="../../assets/features/watchers.webp" width="160" alt="截图：监控规则"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**持久任务**
+
+</td>
+<td valign="top">
+
+<a id="feature-durablejobs"></a>开启监控规则和持久任务。在活动或任务看板中选择项目，查看运行历史，暂停、恢复或取消任务。
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/durableJobs.webp"><img src="../../assets/features/durableJobs.webp" width="160" alt="截图：持久任务"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**登录时启动 dsh**
+
+</td>
+<td valign="top">
+
+<a id="feature-loginrunner"></a>在设置中开启后，在运行 dsh 的 Mac 上确认。下次登录 macOS 时将启动此配置。关闭也需确认，当前会话会继续运行。
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/loginRunner.webp"><img src="../../assets/features/loginRunner.webp" width="160" alt="截图：登录时启动 dsh"></a></td>
 </tr>
 <tr>
 <td align="center" valign="top">

@@ -625,10 +625,36 @@
 </td>
 <td valign="top">
 
-<a id="feature-watchers"></a>Enable Watchers in Settings. In the right sidebar choose a project, source and condition. Set the interval and action budget, then add a rule to notify, create a task or plan.
+<a id="feature-watchers"></a>Enable Watchers in Settings. In the right sidebar choose a project, source and condition. Set the interval and action budget, then add a rule to notify, create a task or plan. GitHub rules pin the repository from `origin`. Recreate the rule if the repository changes. Plan tool calls are restricted to verified local project reads. Shells and writes are blocked.
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/watchers.webp"><img src="../../assets/features/watchers.webp" width="160" alt="Screenshot: Watchers"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**Durable jobs**
+
+</td>
+<td valign="top">
+
+<a id="feature-durablejobs"></a>Enable Watchers and Durable jobs. Choose a project in Activity or on the task board to inspect run history and pause, resume or cancel a job.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/durableJobs.webp"><img src="../../assets/features/durableJobs.webp" width="160" alt="Screenshot: Durable jobs"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**Start dsh at login**
+
+</td>
+<td valign="top">
+
+<a id="feature-loginrunner"></a>Turn this on in Settings and confirm on the Mac running dsh. This profile starts at the next macOS login. Turning it off also requires confirmation and leaves the current session running.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/loginRunner.webp"><img src="../../assets/features/loginRunner.webp" width="160" alt="Screenshot: Start dsh at login"></a></td>
 </tr>
 <tr>
 <td align="center" valign="top">

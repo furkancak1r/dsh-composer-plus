@@ -625,10 +625,36 @@
 </td>
 <td valign="top">
 
-<a id="feature-watchers"></a>सेटिंग में निगरानी नियम चालू करें। दाएँ साइडबार में प्रोजेक्ट, स्रोत और शर्त चुनें। अंतराल और कार्रवाई की सीमा तय करके सूचना, कार्य या योजना के लिए नियम जोड़ें।
+<a id="feature-watchers"></a>सेटिंग में निगरानी नियम चालू करें। दाएँ साइडबार में प्रोजेक्ट, स्रोत और शर्त चुनें। अंतराल और कार्रवाई की सीमा तय करके सूचना, कार्य या योजना के लिए नियम जोड़ें। GitHub नियम `origin` की रिपॉज़िटरी से बँधे हैं। रिपॉज़िटरी बदलने पर नियम फिर से जोड़ें। योजना बनाते समय टूल केवल सत्यापित स्थानीय प्रोजेक्ट फ़ाइलें पढ़ सकते हैं। शेल और लिखने की कार्रवाइयाँ अवरुद्ध हैं।
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/watchers.webp"><img src="../../assets/features/watchers.webp" width="160" alt="स्क्रीनशॉट: निगरानी नियम"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**स्थायी जॉब**
+
+</td>
+<td valign="top">
+
+<a id="feature-durablejobs"></a>निगरानी नियम और स्थायी जॉब चालू करें। गतिविधि या कार्य बोर्ड में प्रोजेक्ट चुनकर इतिहास देखें, जॉब रोकें, जारी रखें या रद्द करें।
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/durableJobs.webp"><img src="../../assets/features/durableJobs.webp" width="160" alt="स्क्रीनशॉट: स्थायी जॉब"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**लॉगिन पर dsh शुरू करें**
+
+</td>
+<td valign="top">
+
+<a id="feature-loginrunner"></a>सेटिंग में चालू करें और जिस Mac पर dsh चल रहा है उस पर पुष्टि करें। यह प्रोफ़ाइल अगले macOS लॉगिन पर शुरू होगी। बंद करने के लिए भी पुष्टि ज़रूरी है और मौजूदा सत्र चलता रहेगा।
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/loginRunner.webp"><img src="../../assets/features/loginRunner.webp" width="160" alt="स्क्रीनशॉट: लॉगिन पर dsh शुरू करें"></a></td>
 </tr>
 <tr>
 <td align="center" valign="top">

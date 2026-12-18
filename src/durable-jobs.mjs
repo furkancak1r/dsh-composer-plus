@@ -11,7 +11,7 @@ const identifier = s => typeof s === 'string' && /^[\w:.-]{1,128}$/.test(s) && !
 const checksum = job => createHash('sha256').update(JSON.stringify(job)).digest('hex');
 const historyLimit = 50;
 const transient = new Set(['network', 'rate-limit', 'server', 'aiproxy-outage']);
-const permanent = new Set(['denied', 'stopped', 'deadline', 'tokens', 'destructive']);
+const permanent = new Set(['denied', 'stopped', 'deadline', 'tokens', 'destructive', 'unsupported']);
 const noticeText = /^(?:Workflow [a-z_]{1,32} #[0-9]{1,16}|(?:Matching issue|PR review comment) #[0-9]{1,16}|Local main at [a-f0-9]{12}|npm test exited with code [0-9]{1,3}|Dependency audit: [0-9]{1,8} findings)$/;
 function check(ok) {
   if (!ok) throw new TypeError('Invalid durable job or transition');
@@ -63,7 +63,7 @@ function receipt(job, value) {
 // prompt and notify. Repeated completed steps return their receipt without invoking fn.
 // reconcile(job, signal) is read-only and returns { status: 'applied', value } with a verified
 // receipt, { status: 'absent' } only for proof of non-dispatch, or no evidence (blocked).
-export function openDurableJobs(home, { execute, reconcile, now = Date.now, random = Math.random }) {
+export function openDurableJobs(home, { execute, reconcile, beforeRun, now = Date.now, random = Math.random }) {
   check(isAbsolute(home) && typeof execute === 'function' && (!reconcile || typeof reconcile === 'function'));
   const log = new EventLog(join(home, 'storages', 'dsh-composer-plus', 'jobs'), { now });
   const jobs = new Map(), keys = new Map(), circuits = new Map();
@@ -142,6 +142,14 @@ export function openDurableJobs(home, { execute, reconcile, now = Date.now, rand
     return structuredClone(save(job, {}));
   }
 
+  function hold(j, reason, nextRun) {
+    const result = save(j, { state: 'waiting', reason, nextRun });
+    if (active?.id === j.id) active.controller.abort();
+    return structuredClone(result);
+  }
+  const scheduled = j => ['queued', 'retrying'].includes(j.state) ||
+    (j.state === 'waiting' && !['paused', 'approval'].includes(j.reason));
+
   function control(id, action) {
     const j = find(id);
     if (terminal(j)) return structuredClone(j);
@@ -150,7 +158,7 @@ export function openDurableJobs(home, { execute, reconcile, now = Date.now, rand
       patch = { state: 'cancelled', reason: action === 'deny' ? 'denied' : 'stopped', nextRun: 0,
         ...(action === 'deny' && { approvalState: 'denied' }) };
     } else if (action === 'pause') {
-      check(!['blocked', 'waiting'].includes(j.state) && j.approvalState !== 'pending');
+      check(j.state !== 'blocked' && j.reason !== 'paused' && j.approvalState !== 'pending');
       patch = { state: 'waiting', reason: 'paused' };
     } else {
       check(j.state === 'waiting' && (j.approvalState === 'pending' ? action === 'approve' : action === 'resume'));
@@ -166,7 +174,7 @@ export function openDurableJobs(home, { execute, reconcile, now = Date.now, rand
   async function run(id) {
     let j = find(id);
     const recovering = j.state === 'running' || (j.state === 'blocked' && j.checkpoint.pending !== null);
-    if (active || (!recovering && (!['queued', 'retrying'].includes(j.state) || j.nextRun > now()))) return structuredClone(j);
+    if (active || (!recovering && (!scheduled(j) || j.nextRun > now()))) return structuredClone(j);
     const deadline = j.createdAt + j.budget.maxElapsedMs;
     const write = patch => { j = save(j, patch); };
     const end = (state, reason, lastError = '') => write({ state, reason, lastError, nextRun: 0 });
@@ -188,15 +196,25 @@ export function openDurableJobs(home, { execute, reconcile, now = Date.now, rand
     const interrupted = new Promise(resolve => {
       signal.addEventListener('abort', () => resolve(undefined), { once: true });
     });
+    // The native loop may make multiple model calls (including retries) inside
+    // one prompt. Charge each requested output ceiling before admitting it.
+    function reserve(tokens) {
+      guard();
+      check(j.checkpoint.pending === 'prompt' && integer(tokens, 1));
+      if (tokens > j.budget.maxTokens - j.tokensReserved) throw new JobFailure('tokens');
+      write({ tokensReserved: j.tokensReserved + tokens, reason: 'output tokens reserved' });
+    }
     async function step(name, fn, tokens = 0) {
       guard();
       const cp = j.checkpoint;
       check(!cp.pending && typeof fn === 'function' && typeof name === 'string' && kinds[j.kind].includes(name));
       if (cp.steps.includes(name)) return name === 'session' ? j.sessionId : name === 'task' ? cp.taskId : true;
-      check(kinds[j.kind][cp.steps.length] === name && integer(tokens, 0) && (name !== 'prompt' || tokens > 0));
-      if (tokens > j.budget.maxTokens - j.tokensReserved) throw new JobFailure('tokens');
-      // Charge the worst case permanently. An interrupted call must never release unverified usage.
-      write({ checkpoint: { ...cp, pending: name }, tokensReserved: j.tokensReserved + tokens, reason: name + ' pending' });
+      const metered = name === 'prompt' && tokens === reserve;
+      check(kinds[j.kind][cp.steps.length] === name && (metered || (integer(tokens, 0) && (name !== 'prompt' || tokens > 0))));
+      const before = j.tokensReserved;
+      const charge = metered ? 0 : tokens;
+      if (charge > j.budget.maxTokens - before) throw new JobFailure('tokens');
+      write({ checkpoint: { ...cp, pending: name }, tokensReserved: before + charge, reason: name + ' pending' });
       guard();
       let result;
       try { result = await fn(signal); }
@@ -208,6 +226,7 @@ export function openDurableJobs(home, { execute, reconcile, now = Date.now, rand
         throw error;
       }
       guard();
+      if (metered && j.tokensReserved === before) throw new JobFailure('tokens');
       write({ ...receipt(j, result), reason: name + ' confirmed' });
       return result;
     }
@@ -218,6 +237,12 @@ export function openDurableJobs(home, { execute, reconcile, now = Date.now, rand
       }
       arm();
       guard();
+      const stop = beforeRun?.(structuredClone(j));
+      if (stop) {
+        if (stop.wait) return hold(j, stop.wait, Math.min(now() + 60000, deadline));
+        end('blocked', stop.block);
+        return structuredClone(j);
+      }
       if (j.checkpoint.pending) {
         if (!reconcile) {
           if (j.state !== 'blocked') end('blocked', 'unknown effect');
@@ -246,7 +271,7 @@ export function openDurableJobs(home, { execute, reconcile, now = Date.now, rand
       } else {
         write({ state: 'running', attempts: j.attempts + 1, nextRun: 0, reason: 'started', lastError: '' });
         guard();
-        await Promise.race([execute(structuredClone(j), { signal, step }), interrupted]);
+        await Promise.race([execute(structuredClone(j), { signal, step, reserve }), interrupted]);
         guard();
         check(!j.checkpoint.pending && j.checkpoint.steps.includes('notify'));
         end('done', 'completed');
@@ -258,7 +283,7 @@ export function openDurableJobs(home, { execute, reconcile, now = Date.now, rand
           || permanent.has(err.message)) ? err.message : 'permanent';
         if (signal.aborted || now() >= deadline) end(j.checkpoint.pending ? 'blocked' : 'failed', 'deadline', 'deadline');
         else if (code === 'denied' || code === 'stopped') control(id, code === 'denied' ? 'deny' : 'cancel');
-        else if (j.checkpoint.pending) end('blocked', 'unknown effect', code);
+        else if (j.checkpoint.pending) end('blocked', code === 'tokens' ? 'output budget' : 'unknown effect', code);
         else if (transient.has(code) && !j.destructive && j.attempts < j.budget.maxAttempts) {
           const due = now() + backoffMs(j.attempts, { random });
           const circuit = circuits.get(circuitKey(j));
@@ -276,9 +301,17 @@ export function openDurableJobs(home, { execute, reconcile, now = Date.now, rand
   }
   return {
     enqueue, run, close, get: id => structuredClone(find(id)),
-    list(limit = 50, offset = 0) {
+    list(limit = 50, offset = 0, matches = () => true) {
       check(!closed && integer(limit, 1, 100) && integer(offset, 0));
-      return structuredClone(Array.from(jobs.values()).reverse().slice(offset, offset + limit));
+      return structuredClone(Array.from(jobs.values()).reverse().filter(matches).slice(offset, offset + limit));
+    },
+    suspend(reason) {
+      for (const j of jobs.values()) {
+        if ((j.state === 'running' || scheduled(j)) && j.reason !== reason) hold(j, reason, j.nextRun);
+      }
+    },
+    cancelRule(ruleId) {
+      for (const j of jobs.values()) if (j.checkpoint.ruleId === ruleId && !terminal(j)) control(j.id, 'cancel');
     },
     pause: id => control(id, 'pause'), resume: id => control(id, 'resume'),
     cancel: id => control(id, 'cancel'), approve: id => control(id, 'approve'), deny: id => control(id, 'deny'),
@@ -289,7 +322,7 @@ export function openDurableJobs(home, { execute, reconcile, now = Date.now, rand
       let due;
       for (const j of jobs.values()) {
         if (j.state === 'running') return run(j.id);
-        if (['queued', 'retrying'].includes(j.state) && j.nextRun <= at && (!due || j.nextRun < due.nextRun)) due = j;
+        if (scheduled(j) && j.nextRun <= at && (!due || j.nextRun < due.nextRun)) due = j;
       }
       return due ? run(due.id) : Promise.resolve(null);
     },

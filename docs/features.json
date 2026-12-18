@@ -1025,21 +1025,61 @@
     {
       "id": "watchers",
       "shot": "watchers",
-      "llms": "Opt in to polling while dsh runs, without a webhook. Watch GitHub workflows, issues and PR review comments via GitHub CLI, local main, local npm-audit.json or completed foreground npm test runs with a verified workspace root. Never starts tests. Deduplicated, budgeted actions notify, create a task in the single matching PDOS project or request a read-only plan after /plan succeeds.",
+      "llms": "Opt in to polling while dsh runs, without a webhook. Watch GitHub workflows, issues and PR review comments via GitHub CLI, local main, local npm-audit.json or completed foreground npm test runs with a verified workspace root. Never starts tests. Deduplicated, budgeted actions notify, create a task in the single matching PDOS project or request a read-only plan after /plan succeeds. GitHub rules pin the origin repository. Tool guards allow only verified local project reads during planning and block writes and shell commands.",
       "how": {
-        "en": "Enable Watchers in Settings. In the right sidebar choose a project, source and condition. Set the interval and action budget, then add a rule to notify, create a task or plan.",
-        "zh": "在设置中开启监控规则。在右侧栏选择项目、来源和条件，设置间隔和操作次数上限，再添加规则以发送通知、创建任务或制定计划。",
-        "tr": "Ayarlarda İzleyicileri açın. Sağ kenar çubuğunda proje, kaynak ve koşul seçin. Kontrol aralığını ve eylem sınırını ayarlayıp bildirim, görev veya plan için kural ekleyin.",
-        "de": "Überwachungsregeln in den Einstellungen einschalten. Rechts Projekt, Quelle und Bedingung wählen. Intervall und Aktionslimit festlegen und eine Regel für Benachrichtigung, Aufgabe oder Planung hinzufügen.",
-        "es": "Activa los monitores en los ajustes. En la barra derecha elige proyecto, origen y condición. Define el intervalo y el límite de acciones y añade una regla para avisar, crear una tarea o planificar.",
-        "fr": "Activez la surveillance dans les réglages. Dans la barre de droite, choisissez le projet, la source et la condition. Réglez l’intervalle et la limite d’actions puis ajoutez une règle pour notifier, créer une tâche ou planifier.",
-        "pt-BR": "Ative os monitores nas configurações. Na barra direita, escolha projeto, origem e condição. Defina o intervalo e o limite de ações e adicione uma regra para notificar, criar tarefa ou planejar.",
-        "ru": "Включите наблюдателей в настройках. На правой панели выберите проект, источник и условие. Задайте интервал и лимит действий, добавьте правило для уведомления, создания задачи или планирования.",
-        "ja": "設定でウォッチャーを有効にし、右サイドバーでプロジェクト、監視対象、条件を選びます。間隔と実行回数の上限を設定し、通知、タスク作成、計画作成のルールを追加します。",
-        "ko": "설정에서 감시 규칙을 켜고 오른쪽 사이드바에서 프로젝트, 출처, 조건을 선택하세요. 간격과 동작 횟수 한도를 설정하고 알림, 작업 생성 또는 계획 수립 규칙을 추가하세요.",
-        "id": "Aktifkan pemantau di pengaturan. Pilih proyek, sumber, dan kondisi di bilah kanan. Atur interval dan batas tindakan, lalu tambahkan aturan untuk memberi tahu, membuat tugas, atau menyusun rencana.",
-        "vi": "Bật trình theo dõi trong phần cài đặt. Chọn dự án, nguồn và điều kiện ở thanh bên phải. Đặt khoảng thời gian và giới hạn hành động rồi thêm quy tắc để thông báo, tạo tác vụ hoặc lập kế hoạch.",
-        "hi": "सेटिंग में निगरानी नियम चालू करें। दाएँ साइडबार में प्रोजेक्ट, स्रोत और शर्त चुनें। अंतराल और कार्रवाई की सीमा तय करके सूचना, कार्य या योजना के लिए नियम जोड़ें।"
+        "en": "Enable Watchers in Settings. In the right sidebar choose a project, source and condition. Set the interval and action budget, then add a rule to notify, create a task or plan. GitHub rules pin the repository from `origin`. Recreate the rule if the repository changes. Plan tool calls are restricted to verified local project reads. Shells and writes are blocked.",
+        "zh": "在设置中开启监控规则。在右侧栏选择项目、来源和条件，设置间隔和操作次数上限，再添加规则以发送通知、创建任务或制定计划。 GitHub 规则绑定 `origin` 对应的仓库。仓库变更后请重新添加规则。规划时仅允许通过工具读取经验证的本地项目文件，禁止执行 Shell 命令和写入。",
+        "tr": "Ayarlarda İzleyicileri açın. Sağ kenar çubuğunda proje, kaynak ve koşul seçin. Kontrol aralığını ve eylem sınırını ayarlayıp bildirim, görev veya plan için kural ekleyin. GitHub kuralı `origin` deposuna bağlanır. Depo değişirse kuralı yeniden ekleyin. Planlama araçları yalnızca doğrulanmış yerel proje dosyalarını okuyabilir. Kabuk komutları ve yazma işlemleri engellenir.",
+        "de": "Überwachungsregeln in den Einstellungen einschalten. Rechts Projekt, Quelle und Bedingung wählen. Intervall und Aktionslimit festlegen und eine Regel für Benachrichtigung, Aufgabe oder Planung hinzufügen. GitHub-Regeln sind an das Repository von `origin` gebunden. Bei einem Wechsel die Regel neu anlegen. Die Planung darf über Werkzeuge nur geprüfte lokale Projektdateien lesen. Shell und Schreibzugriffe sind gesperrt.",
+        "es": "Activa los monitores en los ajustes. En la barra derecha elige proyecto, origen y condición. Define el intervalo y el límite de acciones y añade una regla para avisar, crear una tarea o planificar. Las reglas de GitHub quedan vinculadas al repositorio de `origin`. Si cambia, crea de nuevo la regla. Al planificar, las herramientas solo pueden leer archivos locales verificados del proyecto. Se bloquean la escritura y la ejecución de comandos.",
+        "fr": "Activez la surveillance dans les réglages. Dans la barre de droite, choisissez le projet, la source et la condition. Réglez l’intervalle et la limite d’actions puis ajoutez une règle pour notifier, créer une tâche ou planifier. Les règles GitHub restent liées au dépôt de `origin`. Recréez la règle si le dépôt change. Les outils de planification peuvent uniquement lire des fichiers locaux vérifiés du projet. Le shell et les écritures sont bloqués.",
+        "pt-BR": "Ative os monitores nas configurações. Na barra direita, escolha projeto, origem e condição. Defina o intervalo e o limite de ações e adicione uma regra para notificar, criar tarefa ou planejar. As regras do GitHub ficam vinculadas ao repositório de `origin`. Se ele mudar, recrie a regra. No planejamento, as ferramentas só podem ler arquivos locais verificados do projeto. Shell e gravação são bloqueados.",
+        "ru": "Включите наблюдателей в настройках. На правой панели выберите проект, источник и условие. Задайте интервал и лимит действий, добавьте правило для уведомления, создания задачи или планирования. Правило GitHub привязано к репозиторию `origin`. При смене репозитория создайте правило заново. При планировании инструменты могут только читать проверенные локальные файлы проекта. Запись и запуск оболочки заблокированы.",
+        "ja": "設定でウォッチャーを有効にし、右サイドバーでプロジェクト、監視対象、条件を選びます。間隔と実行回数の上限を設定し、通知、タスク作成、計画作成のルールを追加します。 GitHub ルールは `origin` のリポジトリに固定されます。変更時はルールを再作成してください。計画時のツールは検証済みのローカルプロジェクトファイルの読み取りに限定され、シェルと書き込みはブロックされます。",
+        "ko": "설정에서 감시 규칙을 켜고 오른쪽 사이드바에서 프로젝트, 출처, 조건을 선택하세요. 간격과 동작 횟수 한도를 설정하고 알림, 작업 생성 또는 계획 수립 규칙을 추가하세요. GitHub 규칙은 `origin` 저장소에 고정됩니다. 저장소가 바뀌면 규칙을 다시 추가하세요. 계획 도구는 검증된 로컬 프로젝트 파일만 읽을 수 있으며 셸과 쓰기는 차단됩니다.",
+        "id": "Aktifkan pemantau di pengaturan. Pilih proyek, sumber, dan kondisi di bilah kanan. Atur interval dan batas tindakan, lalu tambahkan aturan untuk memberi tahu, membuat tugas, atau menyusun rencana. Aturan GitHub terikat pada repositori `origin`. Buat ulang aturan jika repositori berubah. Saat menyusun rencana, alat hanya boleh membaca berkas proyek lokal yang terverifikasi. Shell dan penulisan diblokir.",
+        "vi": "Bật trình theo dõi trong phần cài đặt. Chọn dự án, nguồn và điều kiện ở thanh bên phải. Đặt khoảng thời gian và giới hạn hành động rồi thêm quy tắc để thông báo, tạo tác vụ hoặc lập kế hoạch. Quy tắc GitHub được gắn với kho của `origin`. Nếu đổi kho, hãy tạo lại quy tắc. Khi lập kế hoạch, công cụ chỉ được đọc tệp dự án cục bộ đã xác minh. Shell và thao tác ghi bị chặn.",
+        "hi": "सेटिंग में निगरानी नियम चालू करें। दाएँ साइडबार में प्रोजेक्ट, स्रोत और शर्त चुनें। अंतराल और कार्रवाई की सीमा तय करके सूचना, कार्य या योजना के लिए नियम जोड़ें। GitHub नियम `origin` की रिपॉज़िटरी से बँधे हैं। रिपॉज़िटरी बदलने पर नियम फिर से जोड़ें। योजना बनाते समय टूल केवल सत्यापित स्थानीय प्रोजेक्ट फ़ाइलें पढ़ सकते हैं। शेल और लिखने की कार्रवाइयाँ अवरुद्ध हैं।"
+      }
+    },
+    {
+      "id": "durableJobs",
+      "shot": "durableJobs",
+      "llms": "Opt in to saving Watchers event jobs across restarts. In Activity or the task board, inspect project history, pause, resume or cancel. Each job has up to 3 attempts in 24 hours. Plans reserve up to 8192 output tokens in total. Unknown effects block replay. Task creation requires a matching PDOS project.",
+      "how": {
+        "en": "Enable Watchers and Durable jobs. Choose a project in Activity or on the task board to inspect run history and pause, resume or cancel a job.",
+        "zh": "开启监控规则和持久任务。在活动或任务看板中选择项目，查看运行历史，暂停、恢复或取消任务。",
+        "tr": "İzleyicileri ve kalıcı işleri açın. Etkinlik sekmesinde veya görev panosunda bir proje seçerek geçmişi inceleyin, işi duraklatın, sürdürün veya iptal edin.",
+        "de": "Überwachungsregeln und dauerhafte Aufträge einschalten. Unter Aktivität oder auf der Aufgabentafel ein Projekt wählen, um den Verlauf zu prüfen und Aufträge zu pausieren, fortzusetzen oder abzubrechen.",
+        "es": "Activa los monitores y los trabajos persistentes. Elige un proyecto en Actividad o en el tablero de tareas para consultar el historial y pausar, reanudar o cancelar un trabajo.",
+        "fr": "Activez la surveillance et les travaux persistants. Choisissez un projet dans Activité ou sur le tableau des tâches pour consulter l’historique, suspendre, reprendre ou annuler un travail.",
+        "pt-BR": "Ative os monitores e os trabalhos persistentes. Escolha um projeto em Atividade ou no quadro de tarefas para consultar o histórico e pausar, retomar ou cancelar um trabalho.",
+        "ru": "Включите наблюдателей и сохраняемые задания. Выберите проект в разделе «Активность» или на доске задач, чтобы посмотреть историю, приостановить, продолжить или отменить задание.",
+        "ja": "ウォッチャーと永続ジョブを有効にします。アクティビティまたはタスクボードでプロジェクトを選ぶと、履歴の確認、一時停止、再開、キャンセルができます。",
+        "ko": "감시 규칙과 영구 작업을 켜세요. 활동 또는 작업 보드에서 프로젝트를 선택하면 기록을 확인하고 작업을 일시 중지하거나 재개 또는 취소할 수 있습니다.",
+        "id": "Aktifkan pemantau dan pekerjaan persisten. Pilih proyek di Aktivitas atau papan tugas untuk melihat riwayat, menjeda, melanjutkan, atau membatalkan pekerjaan.",
+        "vi": "Bật trình theo dõi và công việc lưu lâu dài. Chọn dự án trong Hoạt động hoặc bảng tác vụ để xem lịch sử, tạm dừng, tiếp tục hoặc hủy công việc.",
+        "hi": "निगरानी नियम और स्थायी जॉब चालू करें। गतिविधि या कार्य बोर्ड में प्रोजेक्ट चुनकर इतिहास देखें, जॉब रोकें, जारी रखें या रद्द करें।"
+      }
+    },
+    {
+      "id": "loginRunner",
+      "shot": "loginRunner",
+      "llms": "Opt in to starting the current dsh profile at the next macOS login. Changes require local confirmation on the Mac. Supports the verified signed Desktop app and hash-pinned Web CLI versions 0.2.0-rc.2 and 0.2.1-rc.2. No immediate launch or restart on quit. Disabling keeps the current session running.",
+      "how": {
+        "en": "Turn this on in Settings and confirm on the Mac running dsh. This profile starts at the next macOS login. Turning it off also requires confirmation and leaves the current session running.",
+        "zh": "在设置中开启后，在运行 dsh 的 Mac 上确认。下次登录 macOS 时将启动此配置。关闭也需确认，当前会话会继续运行。",
+        "tr": "Ayarlarda açıp dsh’nin çalıştığı Mac’te onaylayın. Bu profil macOS’te bir sonraki oturum açılışında başlar. Kapatmak da onay gerektirir ve mevcut oturumu sonlandırmaz.",
+        "de": "In den Einstellungen einschalten und auf dem Mac mit dsh bestätigen. Dieses Profil startet bei der nächsten macOS-Anmeldung. Auch das Ausschalten erfordert eine Bestätigung und lässt die aktuelle Sitzung weiterlaufen.",
+        "es": "Actívalo en los ajustes y confirma en el Mac que ejecuta dsh. El perfil se iniciará al volver a entrar en macOS. Desactivarlo también requiere confirmación y mantiene la sesión actual.",
+        "fr": "Activez cette option dans les réglages et confirmez sur le Mac qui exécute dsh. Ce profil démarrera à la prochaine ouverture de session macOS. La désactivation exige aussi une confirmation et laisse la session en cours ouverte.",
+        "pt-BR": "Ative nos ajustes e confirme no Mac que executa o dsh. O perfil iniciará no próximo login do macOS. Desativar também exige confirmação e mantém a sessão atual.",
+        "ru": "Включите в настройках и подтвердите на Mac, где работает dsh. Профиль запустится при следующем входе в macOS. Отключение тоже требует подтверждения и сохраняет текущий сеанс.",
+        "ja": "設定でオンにして dsh を実行中の Mac で確認します。次回の macOS ログイン時にこのプロファイルが起動します。オフにする際も確認が必要で、現在のセッションは継続します。",
+        "ko": "설정에서 켠 뒤 dsh를 실행 중인 Mac에서 확인하세요. 다음 macOS 로그인 시 이 프로필이 시작됩니다. 끌 때도 확인이 필요하며 현재 세션은 유지됩니다.",
+        "id": "Aktifkan di pengaturan dan konfirmasikan di Mac yang menjalankan dsh. Profil ini dimulai saat Anda masuk lagi ke macOS. Menonaktifkannya juga memerlukan konfirmasi dan sesi saat ini tetap berjalan.",
+        "vi": "Bật trong cài đặt rồi xác nhận trên máy Mac chạy dsh. Hồ sơ này sẽ khởi chạy vào lần đăng nhập macOS tiếp theo. Khi tắt cũng cần xác nhận và phiên hiện tại vẫn chạy.",
+        "hi": "सेटिंग में चालू करें और जिस Mac पर dsh चल रहा है उस पर पुष्टि करें। यह प्रोफ़ाइल अगले macOS लॉगिन पर शुरू होगी। बंद करने के लिए भी पुष्टि ज़रूरी है और मौजूदा सत्र चलता रहेगा।"
       }
     },
     {
@@ -2642,6 +2682,30 @@
       "request": {
         "GET": "`{rules, notices}` with check times, action counts and errors. Workspace identities are omitted.",
         "POST": "`{action:\"add\", rule:{workspaceId, source, condition, action, intervalMinutes, quiet, window, budget, dedupeKey}}` or `{action:\"check\", id}` or `{action:\"remove\", id}`. Sources: workflow, issue, review, main, test, audit. Actions: notify, task, plan. Use 5–1440 minutes, 1–100 actions and local HH:MM-HH:MM ranges or empty strings. Returns `{rules, notices}`."
+      }
+    },
+    {
+      "name": "durable-jobs",
+      "feature": "durableJobs",
+      "request": {
+        "GET": "Host switch `{on}`, off by default",
+        "POST": "`{on: boolean}` saves the switch and returns `{on}`. Disabling suspends durable work. Enabling creates no Watchers rule."
+      }
+    },
+    {
+      "name": "jobs",
+      "feature": "durableJobs",
+      "request": {
+        "GET": "`?workspaceId=ID&offset=0&limit=50` lists jobs for the current workspace identity. Offset and limit are optional (1–50 jobs). Returns `{jobs, more}` with history, attempts, deadlines and output token reservations.",
+        "POST": "`{action, id, workspaceId}` with `pause`, `resume` or `cancel`. Same pagination and response as GET. A supplied query workspaceId must match. 404 for an unknown or mismatched job, 409 for an unavailable control or resume while disabled."
+      }
+    },
+    {
+      "name": "login-runner",
+      "feature": "loginRunner",
+      "request": {
+        "GET": "Local macOS login status `{supported, profile, on, busy?, reason?}` for Desktop or Web",
+        "POST": "JSON `{on: boolean}` returns the current status. A supported change requires local Mac confirmation and applies at the next login. Forwarded or cross-site changes and cancelled confirmations return 403. Concurrent changes return 409."
       }
     }
   ]

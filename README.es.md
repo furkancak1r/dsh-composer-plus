@@ -106,6 +106,8 @@ Después, reinicia dsh. (La CLI no puede instalar en el perfil de escritorio: de
 - <a id="feature-taskboard"></a>[Tablero de tareas](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/es.md#feature-taskboard)
 - <a id="feature-pdos"></a>[Hoy y tareas](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/es.md#feature-pdos)
 - <a id="feature-watchers"></a>[Monitores](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/es.md#feature-watchers)
+- <a id="feature-durablejobs"></a>[Trabajos persistentes](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/es.md#feature-durablejobs)
+- <a id="feature-loginrunner"></a>[Iniciar dsh al iniciar sesión](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/es.md#feature-loginrunner)
 - <a id="feature-virtualmemory"></a>[Memoria virtual de Damon](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/es.md#feature-virtualmemory)
 - <a id="feature-assistant"></a>[Asistente](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/es.md#feature-assistant)
 - <a id="feature-assistantapart"></a>[Asistente separado de los chats](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/es.md#feature-assistantapart)
@@ -280,6 +282,14 @@ Probado en dsh `0.2.2-rc.5`, `0.2.3-alpha.2` y `0.2.3-alpha.3` (web). La app de 
 Los límites conocidos de cada función están en una página aparte: [Límites](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/limits/es.md).
 
 ## Preguntas frecuentes
+
+### ¿Por qué se bloqueó un trabajo tras reiniciar?
+
+Si dsh no puede confirmar el efecto de una acción, impide repetirla. Revisa el historial y el chat o la tarea de destino. Crear tareas requiere PDOS activo y un único proyecto con la misma raíz. Activar los trabajos persistentes no autoriza nuevas solicitudes al modelo.
+
+### ¿Por qué no se abrió dsh al activar el inicio automático?
+
+El cambio se aplica al volver a iniciar sesión. No se abre otra instancia de inmediato.
 
 ### ¿Por qué se omitió una acción del monitor?
 

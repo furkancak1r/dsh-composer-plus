@@ -106,6 +106,8 @@ dsh plugin --profile web add dsh-composer-plus
 - <a id="feature-taskboard"></a>[任务看板](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/zh.md#feature-taskboard)
 - <a id="feature-pdos"></a>[今日与任务](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/zh.md#feature-pdos)
 - <a id="feature-watchers"></a>[监控规则](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/zh.md#feature-watchers)
+- <a id="feature-durablejobs"></a>[持久任务](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/zh.md#feature-durablejobs)
+- <a id="feature-loginrunner"></a>[登录时启动 dsh](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/zh.md#feature-loginrunner)
 - <a id="feature-virtualmemory"></a>[Damon 虚拟记忆](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/zh.md#feature-virtualmemory)
 - <a id="feature-assistant"></a>[助理](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/zh.md#feature-assistant)
 - <a id="feature-assistantapart"></a>[助理独立于对话](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/zh.md#feature-assistantapart)
@@ -280,6 +282,14 @@ English · 中文 · Türkçe · Español · Português (Brasil) · Français ·
 各功能的已知限制在单独的页面上：[限制](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/limits/zh.md)。
 
 ## 常见问题
+
+### 为什么重启后任务被阻止？
+
+若无法确认操作是否生效，dsh 会阻止重复执行。请先检查运行历史及目标聊天或任务。创建任务需要启用 PDOS 且只有一个项目根目录匹配。开启持久任务不会授权新提示。
+
+### 为什么开启登录启动后 dsh 没有立即打开？
+
+更改在下次登录时生效，不会立即启动另一个实例。
 
 ### 监控规则为什么跳过了操作？
 
