@@ -77,11 +77,13 @@ function problemsOf(lang, readme, page, limitsPage, load = read) {
     try { sizeCheck(file, text); } catch (e) { out.push(e.message); }
   }
   return [...out, ...limitsProblems(lang, readme, limitsPage), ...linkProblems(readmeFile, readme, load), ...linkProblems(pageFile, page, load),
-    ...linkProblems(limitsOf(lang), limitsPage, load)];
+    ...(limitsPage === null ? [] : linkProblems(limitsOf(lang), limitsPage, load))];
 }
 
+/** A repository file, or null when it does not exist. */
+const readOrNull = (p) => (existsSync(new URL(`../${p}`, import.meta.url)) ? read(p) : null);
 const missing = [];
-for (const lang of DOC_LANGUAGES) missing.push(...problemsOf(lang, read(readmeOf(lang)), read(featuresOf(lang)), read(limitsOf(lang))));
+for (const lang of DOC_LANGUAGES) missing.push(...problemsOf(lang, read(readmeOf(lang)), read(featuresOf(lang)), readOrNull(limitsOf(lang))));
 const llms = read('llms.txt'); const llmsLines = llms.split('\n');
 for (const id of features) if (!llmsLines.some((line) => line.startsWith(`- ${en[`feature.${id}`]}: `))) missing.push(`llms.txt: no entry "- ${en[`feature.${id}`]}: …" for "${id}"`);
 missing.push(...linkProblems('llms.txt', llms));
@@ -103,15 +105,22 @@ assert.match(caught(readme, page, (f) => (f === 'docs/features/en.md' ? page.rep
 assert.match(caught(readme, page.replace('](../../docs/INTENT_ENGINE.md)', '](../../docs/NOPE.md)')), /the link \.\.\/\.\.\/docs\/NOPE\.md goes to docs\/NOPE\.md, which does not exist/);
 assert.match(caught(readme, page.replace(`](${REPO_BLOB}docs/limits/en.md)`, '](../../docs/limits/en.md)')), /the row of "contentSearch" does not link the Limits page/);
 assert.match(caught(readme.replace(`](${REPO_BLOB}docs/features/en.md)`, '](docs/features/en.md)'), page), /a link to docs\/features\/ is relative/);
-// The Limits page: a missing page, a wrong title, no link back, a dead back link, too large, and a README that links
-// it relatively (DSH's plugin page would show plain text) or not at all.
-assert.match(limitsProblems('en', readme, null).join('\n'), /docs\/limits\/en\.md: missing/);
+// The Limits page: a missing page, a wrong title, no link back, a dead back link, too large, and a README Limits
+// section that links it relatively (DSH's plugin page would show plain text) or not at all, that is missing (its link
+// moved to the FAQ), or that has a limit written back into it.
+assert.match(caught(readme, page, read, null), /docs\/limits\/en\.md: missing/);
+assert.equal(readOrNull('docs/limits/nope.md'), null, 'a missing page reads as null, not as an error');
 assert.match(caught(readme, page, read, limitsPage.replace('# Composer Plus: Limits', '# Limits')), /docs\/limits\/en\.md: must start with the title/);
 assert.match(caught(readme, page, read, limitsPage.replace('[← README](../../README.md)\n', '')), /docs\/limits\/en\.md: must start with the title/);
 assert.match(caught(readme, page, read, limitsPage.replace('](../../README.md)', '](../../READ.md)')), /docs\/limits\/en\.md: the link \.\.\/\.\.\/READ\.md goes to READ\.md, which does not exist/);
 assert.match(caught(readme, page, read, limitsPage + 'x'.repeat(RENDER_LIMIT)), /docs\/limits\/en\.md: \d+ bytes, but GitHub renders at most 409600 bytes/);
-assert.match(caught(readme.replace(`](${REPO_BLOB}docs/limits/en.md)`, '](docs/limits/en.md)'), page), /README\.md: the Limits section must link \S+docs\/limits\/en\.md once/);
-assert.match(caught(readme.replace(`](${REPO_BLOB}docs/limits/en.md)`, ''), page), /README\.md: the Limits section must link \S+docs\/limits\/en\.md once/);
+const limitsLine = readme.match(/\n## Limits\n\n(.+)\n/)[1];
+const section = `\n## Limits\n\n${limitsLine}\n`;
+const oneLine = /README\.md: the "## Limits" section must be one line that links \S+docs\/limits\/en\.md once/;
+assert.match(caught(readme.replace(limitsLine, limitsLine.replace(REPO_BLOB, '')), page), oneLine);
+assert.match(caught(readme.replace(limitsLine, 'The limits are on another page.'), page), oneLine);
+assert.match(caught(readme.replace(section, `${section}\n- **Backup** runs only while dsh runs.\n`), page), oneLine);
+assert.match(caught(readme.replace(section, '\n').replace('\n## FAQ\n\n', `\n## FAQ\n\n${limitsLine}\n\n`), page), /README\.md: no "## Limits" section/);
 // The feature name goes into bold text and into link texts: a markup character in a label is refused.
 const label = (name) => featureTexts({ id: 'x', how: { en: 'Text.' } }, { en: { 'feature.x': name } }, 'en');
 assert.throws(() => label('A*B'), /the feature name cannot have/);

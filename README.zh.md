@@ -254,7 +254,7 @@ English · 中文 · Türkçe · Español · Português (Brasil) · Français ·
 - **“更新失败”或“不是从 npm 安装的”：** 从本地文件夹链接的副本或被重命名的副本无法自行更新；请在 设置 → 插件 中重新安装 `dsh-composer-plus`。在其他情况下，消息会显示 pnpm 错误的第一行；点击 **检查更新** 可重试。
 - **手机连接提示网关未运行：** “no IPv4 address on en0”表示这台 Mac 没有 Wi-Fi/以太网地址；“EADDRINUSE”表示另一个 dsh（或其他应用）正在使用端口 19390 或 19391。同一时间只能有一个 dsh 运行手机连接。
 - **手机连接、重启后继续或内容搜索提示“重启 dsh”：** 插件在 dsh 运行期间被更新了（对于内容搜索，也可能是你更改了开关）；新状态会在重启后加载。
-- **搜索只能找到标题：** 内容搜索已关闭；或者你开启它或安装插件后还没有重启 dsh；或者这个词只出现在工具输出中（见“限制”）。
+- **搜索只能找到标题：** 内容搜索已关闭；或者你开启它或安装插件后还没有重启 dsh；或者这个词只出现在工具输出中（见“[限制](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/limits/zh.md)”）。
 - **我的消息上没有 ↶ 按钮：** 回合回退已关闭；或者该对话是子代理对话；或者已安装 dsh-rewind-plugin（请使用它的 ↶ 按钮）。更新后，请重启 dsh。
 - **“对话和文件”显示为灰色：** 项目不是 git 仓库；或者没有这条消息之前的快照（这条消息比插件更早，或者它的快照已被最新的 50 个快照替换）；或者没有文件发生变化。
 - **删除时提示另一个 dsh 已打开此对话：** 使用同一 dsh home 的另一个 dsh 持有该对话的锁。关闭那个窗口或那个 dsh，然后再次删除。在此期间，对话会保持归档状态。
@@ -317,7 +317,7 @@ English · 中文 · Türkçe · Español · Português (Brasil) · Français ·
 
 **助理能不出现在我的对话列表中、像机器人一样工作吗？** 可以。**助理独立于对话**会把助理对话移出侧边栏列表，并在 Damon 行上显示它的状态（等待你处理时为橙色）。**助理只显示消息**会隐藏它的工作步骤。**助理始终空闲**让它把每个较长的步骤交给后台子代理，因此会立即回答。**助理播报对话动态**（默认关闭，会消耗令牌）让它在其他对话完成、失败或等待你处理时告诉你。默认（**仅自动化**）只播报由定时任务启动的回合（也包括你自己开始的对话中的这类回合），并像子代理汇报一样在每个这样的回合结束后播报；在**播报范围**中选择**所有对话**即可播报所有对话。
 
-**dsh 能像 dsh-backup 那样备份我的对话和设置吗？** 可以：**设置 → Composer Plus → 备份 → 立即备份**。它把相同格式的归档写入 `~/.dsh/backups`。把整个 `~/Desktop/dsh-backups` 文件夹（连同 dsh-backup 存放机密的 `vault/` 文件夹）在 dsh 关闭时移入 `~/.dsh/backups`（如“限制”部分中备份的说明）：之后 dsh-backup 的归档也会显示并可以恢复。然后卸载 dsh-backup：它会归档整个 dsh 主目录，所以它的归档也会包含每一份 Composer Plus 归档。打开 **自动备份** 即可按计划备份。
+**dsh 能像 dsh-backup 那样备份我的对话和设置吗？** 可以：**设置 → Composer Plus → 备份 → 立即备份**。它把相同格式的归档写入 `~/.dsh/backups`。把整个 `~/Desktop/dsh-backups` 文件夹（连同 dsh-backup 存放机密的 `vault/` 文件夹）在 dsh 关闭时移入 `~/.dsh/backups`（如“[限制](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/limits/zh.md)”页面中备份的说明）：之后 dsh-backup 的归档也会显示并可以恢复。然后卸载 dsh-backup：它会归档整个 dsh 主目录，所以它的归档也会包含每一份 Composer Plus 归档。打开 **自动备份** 即可按计划备份。
 
 **dsh 无法再启动了。如何恢复备份？** 打开备份文件夹 `~/.dsh/backups`（隐藏文件夹：在 Finder 中选择 前往 → 前往文件夹 并输入 `~/.dsh/backups`；在 Windows 上，在文件资源管理器地址栏中输入 `%USERPROFILE%\.dsh\backups`），双击 `Composer Plus Rescue.command`（Linux：`composer-plus-rescue.sh`，Windows：`Composer Plus Rescue.cmd`）。选择 `3) Restore a backup`，选中一份备份并输入 `RESTORE`。它不需要 dsh 也能运行。
 
