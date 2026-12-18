@@ -3224,27 +3224,30 @@ ${row} [data-composer-plus-grants] { flex: none; white-space: nowrap; }`;
       { id: 'running', statuses: ['RUNNING', 'VERIFYING'], key: 'pdos.running' },
     ];
     const PDOS_CSS = `
-.cpd-today { margin: 0 20px 10px; border: 1px solid var(--dsh-border, #2b2b2b); border-radius: 10px; padding: 10px 12px; font-size: 13px; }
+.cpd-today { margin: 0 20px 10px; border: 1px solid color-mix(in srgb, currentColor 22%, transparent); border-radius: 10px; padding: 10px 12px; font-size: 13px; }
 .cpd-head { display: flex; align-items: center; gap: 10px; }
 .cpd-head h2 { font-size: 13px; margin: 0; font-weight: 600; }
-.cpd-count { color: var(--dsh-text-secondary, #a09f9b); font-size: 12px; }
-.cpd-head button { margin-left: auto; font-size: 12px; }
+.cpd-count { color: color-mix(in srgb, currentColor 80%, transparent); font-size: 12px; }
+.cpd-head button { margin-left: auto; }
+.cpd-head button, .cpd-sheet button { font: inherit; font-size: 12px; color: inherit; background: transparent; border: 1px solid color-mix(in srgb, currentColor 30%, transparent); border-radius: 6px; padding: 3px 8px; cursor: pointer; }
+.cpd-head button:hover, .cpd-sheet button:hover { background: color-mix(in srgb, currentColor 7%, transparent); }
 .cpd-group { margin-top: 8px; }
-.cpd-group h3 { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--dsh-text-secondary, #a09f9b); margin: 0 0 4px; font-weight: 600; }
+.cpd-group h3 { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: color-mix(in srgb, currentColor 80%, transparent); margin: 0 0 4px; font-weight: 600; }
 .cpd-row { display: flex; gap: 8px; align-items: center; width: 100%; text-align: left; padding: 5px 8px; border-radius: 6px; background: transparent; border: 0; color: inherit; cursor: pointer; }
-.cpd-row:hover, .cpd-row[data-active] { background: var(--dsh-row-hover, #303030); }
-.cpd-row[data-active] { outline: 1px solid var(--dsh-focus, #eae8e4); }
+.cpd-row:hover, .cpd-row[data-active] { background: color-mix(in srgb, currentColor 7%, transparent); }
+.cpd-row[data-active] { outline: 1px solid color-mix(in srgb, currentColor 60%, transparent); }
+.cpd-row:focus-visible { outline: 2px solid currentColor; outline-offset: 1px; }
 .cpd-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cpd-chip { flex: none; font-size: 11px; padding: 1px 6px; border-radius: 999px; border: 1px solid var(--dsh-border, #2b2b2b); color: var(--dsh-text-secondary, #a09f9b); }
-.cpd-empty { color: var(--dsh-text-secondary, #a09f9b); margin: 2px 0; font-size: 12px; }
+.cpd-chip { flex: none; font-size: 11px; padding: 1px 6px; border-radius: 999px; border: 1px solid color-mix(in srgb, currentColor 22%, transparent); color: color-mix(in srgb, currentColor 80%, transparent); }
+.cpd-empty { color: color-mix(in srgb, currentColor 80%, transparent); margin: 2px 0; font-size: 12px; }
 .cpd-backdrop { position: fixed; inset: 0; background: #0008; display: flex; align-items: center; justify-content: center; z-index: 60; }
-.cpd-sheet { width: min(560px, 92vw); max-height: 84vh; overflow: auto; background: var(--dsh-surface, #181818); color: var(--dsh-text, #eae8e4); border: 1px solid var(--dsh-border, #2b2b2b); border-radius: 12px; padding: 16px; font-size: 13px; }
+.cpd-sheet { width: min(560px, 92vw); max-height: 84vh; overflow: auto; background: var(--dsw-alias-bg-base, Canvas); color: var(--dsw-alias-label-primary, CanvasText); border: 1px solid color-mix(in srgb, currentColor 22%, transparent); border-radius: 12px; padding: 16px; font-size: 13px; }
 .cpd-sheet h3 { margin: 0 0 6px; font-size: 15px; }
-.cpd-sheet h4 { margin: 14px 0 4px; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--dsh-text-secondary, #a09f9b); }
+.cpd-sheet h4 { margin: 14px 0 4px; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: color-mix(in srgb, currentColor 80%, transparent); }
 .cpd-sheet ul { margin: 0; padding-left: 18px; }
 .cpd-sheet li { margin: 2px 0; }
 .cpd-close { float: right; }
-.cpd-dim { color: var(--dsh-text-secondary, #a09f9b); }
+.cpd-dim { color: color-mix(in srgb, currentColor 80%, transparent); }
 `;
     /** Read store of the PDOS switch and task list. Each read has its own sequence number, so a slow list answer never
      * overwrites a newer task sheet (and the other way round). Nothing is written here: the Host owns the records. */
@@ -4969,7 +4972,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
         summary, lines: Object.fromEntries(projects.map((p) => [p.id, summary?.projects.find((x) => foldText(x.project) === foldText(p.title))?.text ?? null])) };
     }
     /** → of a Durum row: the text that goes into the composer. An item of the user gives the hand-over sentence (sent, the
-     * assistant takes the item); an item of the assistant, a task and a project give their data, one field per line,
+     * assistant takes the item), including its workspace when assigned; an item of the assistant, a task and a project give their data, one field per line,
      * without ids. `row`: {item, overdue} | {task, outage (its clock text)} | {project, line}; `t`: the UI words; `span`:
      * a time span (ms) as text. Tether ports it (`statusInsert` in tether/ios/Sources/Core.swift);
      * test/fixtures/status-insert.json is the table of both. */
@@ -4977,7 +4980,16 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       const one = (s) => String(s ?? '').replace(/\s+/g, ' ').trim(); // one field, one line
       const { item, task, project } = row;
       if (item !== undefined) {
-        if (item.owner !== 'agent') return `${t('todos.handoverMessage')} ${one(item.text)}`;
+        if (item.owner !== 'agent') {
+          const { text, projectId } = item;
+          // Never trim a command into a different title or infer scope from a filter or title.
+          const validScope = projectId === undefined ? !/^\[[\w-]+\]\s/u.test(text)
+            : typeof projectId === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(projectId);
+          if (!validScope || !text || text.trim() !== text || /[\p{Cc}\u2028\u2029]/u.test(text)) {
+            return t('status.insert.item', { text: one(text) });
+          }
+          return `${t('todos.handoverMessage')} ${projectId === undefined ? '' : `[${projectId}] `}${text}`;
+        }
         const w = item.waiting;
         return [t('status.insert.item', { text: one(item.text) }), t('status.insert.owner', { owner: ASSISTANT_NAME }),
           ...(w ? [t('status.insert.state', { state: [t('todos.waiting'), span(now - w.since), ...(row.overdue ? [t('todos.overdue')] : [])].join(' · ') }),

@@ -1,7 +1,7 @@
 // → (Write in the message box) of the Durum (status) panel: the text that a row puts into the composer.
 // - test/fixtures/status-insert.json is one table for client.js statusInsert and Tether's Core.swift statusInsert (its
 //   XCTest reads the same table): an item of the user gives the hand-over sentence, an item of the assistant, a task and
-//   a project give their data, one field per line, in the UI language, never an id.
+//   a project give their data, one field per line, in the UI language, never a row id. Scoped handovers include the workspace id.
 // - Append: draftTodo puts the text after the draft that is there, on a new line, with no empty line, and focuses the
 //   composer; it sends nothing.
 // - Tether has the same words (Localizable.xcstrings = locales/tr.json) and fills its own message field (no new route).
@@ -32,6 +32,10 @@ for (const c of cases) {
     const ids = [c.row.item?.id, c.row.task?.id, c.row.project?.id].filter(Boolean);
     for (const id of ids) assert.ok(!got.includes(id), `${c.name}: no id (${id}) in the text`);
   }
+}
+for (const projectId of ['', 'has space', 'x'.repeat(129), 'web\n', 42]) {
+  const item = { owner: 'user', text: 'Call the bank', projectId };
+  assert.equal(statusInsert({ item }, now, words(en), span), 'To-do: Call the bank');
 }
 assert.ok(cases.length >= 8, 'the table covers both owners, a wait, tasks and projects');
 

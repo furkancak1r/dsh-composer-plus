@@ -159,6 +159,37 @@ try {
     await running.getByText('Fix the login redirect').waitFor();
     assert.match(await today.innerText(), /1 need you · 1 running/);
 
+    // Canvas resolves computed color-mix() and composites translucent paints over real ancestors.
+    const contrast = async (locator, outline = false) => {
+      const ratios = await locator.evaluateAll((nodes, outline) => {
+        const ctx = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+        const paint = color => { ctx.fillStyle = color; ctx.fillRect(0, 0, 1, 1); };
+        const luminance = () => {
+          const [r, g, b] = Array.from(ctx.getImageData(0, 0, 1, 1).data, x => x / 255)
+            .map(x => x <= 0.04045 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4);
+          return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        };
+        return nodes.map(node => {
+          const style = getComputedStyle(node);
+          if (outline && (style.outlineStyle === 'none' || !parseFloat(style.outlineWidth))) return 0;
+          const layers = [];
+          for (let el = outline ? node.parentElement : node; el; el = el.parentElement) {
+            layers.push(getComputedStyle(el).backgroundColor);
+          }
+          paint('white'); // light browser canvas
+          layers.reverse().forEach(paint);
+          const bg = luminance();
+          paint(outline ? style.outlineColor : style.color);
+          const fg = luminance();
+          return (Math.max(bg, fg) + 0.05) / (Math.min(bg, fg) + 0.05);
+        });
+      }, outline);
+      assert.ok(ratios.length && Math.min(...ratios) >= (outline ? 3 : 4.5), locator + ' ' + ratios);
+      return Math.min(...ratios).toFixed(2);
+    };
+    const active = today.locator('.cpd-row[data-active]');
+    console.log('PDOS contrast: active', await contrast(active.locator('.cpd-title')),
+      'outline', await contrast(active, true), 'labels', await contrast(today.locator('.cpd-chip, .cpd-count, h3')));
     if (process.env.SHOT) {
       await page.mouse.move(5, 5); await pause(400);
       const box = await today.boundingBox();
@@ -173,6 +204,7 @@ try {
     const sheet = page.locator('[data-cpd-sheet]');
     await sheet.waitFor();
     await sheet.getByText('A test covers the old link').waitFor();
+    console.log('PDOS contrast: sheet', await contrast(sheet.locator('h3, h4, li, .cpd-dim, button')));
     await page.keyboard.press('Escape');
     await sheet.waitFor({ state: 'detached' });
     const selectProject = async (name) => {

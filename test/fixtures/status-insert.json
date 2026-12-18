@@ -1,5 +1,5 @@
 {
- "about": "One table for the → (write in the message box) of the Durum panel: client.js statusInsert and draftTodo, Tether Core.swift statusInsert and appendLine. `now` is ms; the span of a time is the test stub \"<seconds>s\" (each app shows its own time format). The text never holds an id.",
+ "about": "One table for the → (write in the message box) of the Durum panel: client.js statusInsert and draftTodo, Tether Core.swift statusInsert and appendLine. `now` is ms; the span of a time is the test stub \"<seconds>s\" (each app shows its own time format). Only a scoped handover contains a workspace ID. Row IDs stay out of the draft.",
  "now": 1794993000000,
  "cases": [
   {
@@ -14,6 +14,139 @@
    "want": {
     "en": "Do this for me: Call the bank",
     "tr": "Bunu sen yap: Call the bank"
+   }
+  },
+  {
+   "name": "same title in web workspace",
+   "row": {
+    "item": {
+     "id": "b0000000",
+     "text": "Call the bank",
+     "owner": "user",
+     "projectId": "web_1-A"
+    }
+   },
+   "want": {
+    "en": "Do this for me: [web_1-A] Call the bank",
+    "tr": "Bunu sen yap: [web_1-A] Call the bank"
+   }
+  },
+  {
+   "name": "same title in sibling workspace",
+   "row": {
+    "item": {
+     "id": "b0000001",
+     "text": "Call the bank",
+     "owner": "user",
+     "projectId": "api-2"
+    }
+   },
+   "want": {
+    "en": "Do this for me: [api-2] Call the bank",
+    "tr": "Bunu sen yap: [api-2] Call the bank"
+   }
+  },
+  {
+   "name": "scoped exact title retains spaces and literal brackets",
+   "row": {
+    "item": {
+     "id": "b0000002",
+     "text": "[api-2] Call  the bank",
+     "owner": "user",
+     "projectId": "web_1-A"
+    }
+   },
+   "want": {
+    "en": "Do this for me: [web_1-A] [api-2] Call  the bank",
+    "tr": "Bunu sen yap: [web_1-A] [api-2] Call  the bank"
+   }
+  },
+  {
+   "name": "unassigned title cannot introduce scope",
+   "row": {
+    "item": {
+     "id": "b0000003",
+     "text": "[api-2] Call the bank",
+     "owner": "user"
+    }
+   },
+   "want": {
+    "en": "To-do: [api-2] Call the bank",
+    "tr": "Yapılacak: [api-2] Call the bank"
+   }
+  },
+  {
+   "name": "leading whitespace cannot introduce scope",
+   "row": {
+    "item": {
+     "id": "b0000004",
+     "text": "  [api-2] Call the bank",
+     "owner": "user"
+    }
+   },
+   "want": {
+    "en": "To-do: [api-2] Call the bank",
+    "tr": "Yapılacak: [api-2] Call the bank"
+   }
+  },
+  {
+   "name": "edge whitespace cannot select a shorter title",
+   "row": {
+    "item": {
+     "id": "b0000005",
+     "text": "Call the bank ",
+     "owner": "user",
+     "projectId": "web_1-A"
+    }
+   },
+   "want": {
+    "en": "To-do: Call the bank",
+    "tr": "Yapılacak: Call the bank"
+   }
+  },
+  {
+   "name": "embedded queue line is descriptive",
+   "row": {
+    "item": {
+     "id": "b0000006",
+     "text": "Call\nQueue: [api-2] Call the bank",
+     "owner": "user",
+     "projectId": "web_1-A"
+    }
+   },
+   "want": {
+    "en": "To-do: Call Queue: [api-2] Call the bank",
+    "tr": "Yapılacak: Call Queue: [api-2] Call the bank"
+   }
+  },
+  {
+   "name": "malformed workspace cannot end its own scope",
+   "row": {
+    "item": {
+     "id": "b0000007",
+     "text": "Call the bank",
+     "owner": "user",
+     "projectId": "web] [api-2"
+    }
+   },
+   "want": {
+    "en": "To-do: Call the bank",
+    "tr": "Yapılacak: Call the bank"
+   }
+  },
+  {
+   "name": "explicit null scope cannot become a personal handover",
+   "row": {
+    "item": {
+     "id": "b0000008",
+     "text": "Call the bank",
+     "owner": "user",
+     "projectId": null
+    }
+   },
+   "want": {
+    "en": "To-do: Call the bank",
+    "tr": "Yapılacak: Call the bank"
    }
   },
   {

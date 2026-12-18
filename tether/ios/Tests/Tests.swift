@@ -3203,7 +3203,7 @@ final class DamonParityTests: XCTestCase {
     }
 
     /// → of the Status sheet: the same text as client.js statusInsert (test/fixtures/status-insert.json), in English and
-    /// Turkish, without ids; appendLine is the web panel's append rule.
+    /// Turkish, including workspace scope on handovers; appendLine is the web panel's append rule.
     func testStatusInsertMatchesTheMac() throws {
         let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../../../test/fixtures/status-insert.json")
         let table = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? J)
@@ -3215,8 +3215,8 @@ final class DamonParityTests: XCTestCase {
             let name = c["name"] as? String ?? "", r = c["row"] as! J, want = c["want"] as! [String: String]
             let row: StatusRow
             if let i = r["item"] as? J {
-                let w = i["waiting"] as? J
-                row = .item(StatusItem(id: i["id"] as! String, text: i["text"] as! String, owner: i["owner"] as! String, waiting: w.map { ($0["reason"] as! String, ms($0["since"])!) }), overdue: r["overdue"] as? Bool == true)
+                let view = statusView(["items": [i]], now: now)
+                row = .item(try XCTUnwrap(view.groups.first?.items.first), overdue: r["overdue"] as? Bool == true)
             } else if let t = r["task"] as? J {
                 row = .task(StatusTask(id: t["id"] as! String, title: t["title"] as! String, state: t["state"] as! String, started: ms(t["started"])!, ended: ms(t["ended"]), result: t["result"] as? String, chat: false), outage: r["outage"] as? String)
             } else {

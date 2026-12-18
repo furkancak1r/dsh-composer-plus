@@ -5074,7 +5074,7 @@ func showsBoardRow(plus: Set<String>, on: Bool?) -> Bool { plus.contains("board-
 
 /// An item of the assistant chat's to-do list. `text` and `waiting.reason` are the Mac's data: shown, never read as words
 /// of Tether.
-struct StatusItem: Identifiable { let id, text, owner: String; let waiting: (reason: String, since: Date)?; var created = Date(timeIntervalSince1970: 0) }
+struct StatusItem: Identifiable { let id, text, owner: String; let projectId: String?; let waiting: (reason: String, since: Date)?; var created = Date(timeIntervalSince1970: 0) }
 /// One Get suggestions card of the Mac's status panel (the Host cleaned it at `status_suggestions_set`; shown as data).
 struct StatusSuggestion { let project: String?; let title, text, why, source: String; let unverified: Bool }
 struct StatusTask: Identifiable { let id, title, state: String; let started: Date; let ended: Date?; let result: String?; let chat: Bool }
@@ -5107,7 +5107,9 @@ private func statusItems(_ o: J) -> [StatusItem] {
         guard let id = i["id"] as? String, let text = i["text"] as? String else { return nil }
         let w = i["waiting"] as? J
         let waiting = (w?["reason"] as? String).flatMap { r in msDate(w?["since"]).map { (r, $0) } }
-        return StatusItem(id: id, text: text, owner: i["owner"] as? String == "agent" ? "agent" : "user", waiting: waiting, created: msDate(i["created"]) ?? Date(timeIntervalSince1970: 0))
+        // A malformed scope must not silently become an unassigned handover.
+        let projectId = i["projectId"].map { $0 as? String ?? "" }
+        return StatusItem(id: id, text: text, owner: i["owner"] as? String == "agent" ? "agent" : "user", projectId: projectId, waiting: waiting, created: msDate(i["created"]) ?? Date(timeIntervalSince1970: 0))
     }
 }
 private func statusTasks(_ o: J) -> [StatusTask] {
@@ -5153,14 +5155,23 @@ func statusView(_ o: J, now: Date, cal: Calendar = .current) -> StatusView {
 }
 
 /// → of a Durum row (client.js `statusInsert`; test/fixtures/status-insert.json is the table of both): the text that goes
-/// into the message field. An item of yours gives the hand-over sentence (sent, Damon takes the item); an item of Damon, a
+/// into the message field. An item of yours gives the hand-over sentence (sent, Damon takes the item), with its workspace when assigned; an item of Damon, a
 /// task and a project give their data, one field per line, in the UI language, without ids. `span`: a time span as text.
 enum StatusRow { case item(StatusItem, overdue: Bool), task(StatusTask, outage: String?), project(StatusProject, line: String?) }
 func statusInsert(_ row: StatusRow, now: Date, span: (TimeInterval) -> String, bundle: Bundle = uiStrings) -> String {
     let one = { (s: String) in s.split(whereSeparator: \.isWhitespace).joined(separator: " ") } // one field, one line
     switch row {
     case let .item(i, overdue):
-        if i.owner != "agent" { return String(localized: "todos.handoverMessage", defaultValue: "Do this for me:", bundle: bundle) + " " + one(i.text) }
+        if i.owner != "agent" {
+            let validScope = i.projectId.map { $0.range(of: #"\A[A-Za-z0-9_-]{1,128}\z"#, options: .regularExpression) != nil }
+                ?? (i.text.range(of: #"\A\[[A-Za-z0-9_-]+\][\s\uFEFF]"#, options: .regularExpression) == nil)
+            guard validScope, !i.text.isEmpty,
+                  i.text.range(of: #"\A[\s\uFEFF]|[\s\uFEFF]\z|[\p{Cc}\u2028\u2029]"#, options: .regularExpression) == nil else {
+                return String(localized: "status.insert.item", defaultValue: "To-do: \(one(i.text))", bundle: bundle)
+            }
+            let scope = i.projectId.map { "[\($0)] " } ?? ""
+            return String(localized: "todos.handoverMessage", defaultValue: "Do this for me:", bundle: bundle) + " " + scope + i.text
+        }
         var lines = [String(localized: "status.insert.item", defaultValue: "To-do: \(one(i.text))", bundle: bundle),
                      String(localized: "status.insert.owner", defaultValue: "Who does it: \(assistantName)", bundle: bundle)]
         if let x = i.waiting {
