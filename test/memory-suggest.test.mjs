@@ -5,8 +5,7 @@
 // suggestion keeps the seq of its chat line. Nothing is saved until {accept: {id, index}}: then the note is saved with
 // `[source: <chat id> #<seq>]` and the journal actor `suggest`, once. One call per chat at a time (409); not in a subagent
 // chat or a chat with the memory off; one memory action at a time for accept (409 busy). Client (real client.js, fake React):
-// the model is called only by the button; one ask or accept at a time from every entry point; Reject changes nothing on the
-// Host; switching the feature off closes the dialog and removes the button.
+// Confirmation enables polling. Reject stays local and switching off closes the dialog.
 import { readdirSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -14,7 +13,7 @@ import { mkdtemp, mkdir, readFile, rm } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { MEMORY_PATH, MEMORY_CHAT_PATH, MEMORY_EDIT_PATH, MEMORY_SUGGEST_PATH, MEMORY_SUGGEST_SYSTEM, installMemory, parseMemorySuggest, ROLLBACK_SOURCE, REWIND_SOURCE } from '../index.js';
+import { MEMORY_PATH, MEMORY_CHAT_PATH, MEMORY_EDIT_PATH, MEMORY_SUGGEST_PATH, MEMORY_SUGGEST_AUTO_PATH, MEMORY_SUGGEST_SYSTEM, installMemory, parseMemorySuggest, ROLLBACK_SOURCE, REWIND_SOURCE } from '../index.js';
 // The main memory file of a memory folder: `<name> memory.md` (MEMORY.md before 2026-11-12, still read).
 const mainOf = (dir) => join(dir, (() => { try { return readdirSync(dir).find((f) => / memory\.md$/.test(f)); } catch { return undefined; } })() ?? 'MEMORY.md');
 
@@ -48,8 +47,9 @@ try {
   const llm = { prepareCall: async (route, signal, configure) => ({ config: { ...route, ...configure({}, { defaultMaxTokens: 32000 }) },
     async *stream(req) { calls.push(req); if (hold) await hold; yield { type: 'text-delta', text: typeof answer === 'function' ? answer(req.messages[0].content[0].text) : answer }; yield { type: 'finish', reason: { kind: 'stop' } }; } }) };
   const routes = new Map();
+  const hooks = {};
   const ctx = {
-    on: () => {}, effect: () => {}, logger: { warn: () => {} },
+    on: (name, fn) => { hooks[name] = fn; }, effect: () => {}, logger: { warn: () => {} },
     get: (name) => (name === 'llm' ? llm : name === 'agentDefaultModel' ? { currentSelection: () => ({ provider: 'demo', model: 'default-model' }) }
       : name === 'agents' ? { get: (id) => (sessions[id] ? { id, session: { header: sessions[id].header } } : undefined) }
         : name === 'llmModelCatalog' ? undefined : undefined),
@@ -60,7 +60,7 @@ try {
   const home = join(root, 'home');
   const mem = installMemory(ctx, home);
   await mem.ready;
-  const call = async (path, body) => { const r = await routes.get(path).fetch(new Request(`http://h${path}`, body === undefined ? undefined : { method: 'POST', body: JSON.stringify(body) })); return { status: r.status, body: await r.json() }; };
+  const call = async (path, body) => { const r = await routes.get(path.split("?")[0]).fetch(new Request(`http://h${path}`, body === undefined ? undefined : { method: 'POST', body: JSON.stringify(body) })); return { status: r.status, body: await r.json() }; };
   assert.equal((await call(MEMORY_SUGGEST_PATH, { sessionId: 'session-fork' })).status, 409, 'off: no suggestions');
   await call(MEMORY_PATH, { on: true });
   const scope = mem.store.project(project);
@@ -107,8 +107,9 @@ try {
   {
     ctx.subprocess = {
       resolveExecutable: async (name) => (name === 'python3' ? 'python3' : undefined),
-      spawn: ({ argv, stdio }) => {
-        const child = spawn(argv[0], argv.slice(1), { stdio: ['pipe', 'pipe', 'pipe'] });
+      spawn: ({ argv, stdio, cwd }) => {
+        assert.equal(typeof cwd, 'string', 'dsh validates cwd before spawning');
+        const child = spawn(argv[0], argv.slice(1), { cwd, stdio: ['pipe', 'pipe', 'pipe'] });
         let out = '';
         child.stdout.on('data', (d) => { out += d; });
         child.stdin.end(stdio?.stdin?.data ?? '');
@@ -126,6 +127,55 @@ try {
     const suspectAsk = await call(MEMORY_SUGGEST_PATH, { sessionId: 'session-gate-suspect' });
     assert.equal(suspectAsk.status, 200, JSON.stringify(suspectAsk.body));
     assert.match(calls.at(-1).messages[0].content[0].text, /Ali ile görüştük/, 'a suspect line reaches the suggest call');
+    const toggle = (on) => call(MEMORY_SUGGEST_AUTO_PATH, on === undefined ? undefined : { on });
+    const pending = async (id = 'session-gate') => (await call(MEMORY_SUGGEST_PATH + '?sessionId=' + id)).body;
+    const emit = (event, id = 'session-gate') => {
+      sessions[id].events.push(event);
+      hooks['session/event']({ id, header: sessions[id].header }, event);
+    };
+    const end = (kind = 'completed') => emit(ev('turn/end', { reason: { kind } }));
+    const tick = () => new Promise((resolve) => setTimeout(resolve, 10));
+    const before = calls.length;
+    assert.deepEqual((await toggle()).body, { on: false });
+    assert.equal((await toggle('true')).status, 400);
+    emit(user('Staging portu 5300')); end();
+    assert.deepEqual((await toggle(true)).body, { on: true });
+    assert.deepEqual(JSON.parse(await readFile(join(home, 'storages', 'dsh-composer-plus', 'memory-suggest-auto.json'), 'utf8')), { on: true });
+    emit(user('Staging portu 5400')); end('error');
+    emit(user('Staging portu 5500'), 'session-sub'); emit(ev('turn/end', { reason: { kind: 'completed' } }), 'session-sub');
+    const python = ctx.subprocess;
+    ctx.subprocess = undefined;
+    emit(user('Staging portu 5600')); end();
+    await tick();
+    assert.equal(calls.length, before, 'off, failed, delegated or missing gate never sends');
+    ctx.subprocess = python;
+    answer = '{"suggestions":[{"text":"Use port 5700","line":1}]}';
+    emit(ev('turn/start', {}));
+    emit(user('Ali ile görüştük, belki yarın devam ederiz'));
+    emit(user('Staging portu 5800 ghp_abcdefghijklmnopqrstuvwxyz12'));
+    const fact = user('Staging portu 5700');
+    emit(fact); emit(reply('PRIVATE REPLY')); end(); end();
+    for (const until = Date.now() + 5000; !(await pending()).id && Date.now() < until;) await tick();
+    const proposal = await pending();
+    assert.deepEqual(proposal, { id: proposal.id, suggestions: [{ text: 'Use port 5700', why: '', seq: fact.seq }], skipped: 0, model: 'default-model' });
+    assert.equal(calls.length, before + 1);
+    assert.doesNotMatch(calls.at(-1).messages[0].content[0].text, /Ali ile|PRIVATE REPLY|5[234568]00|ghp_/);
+    assert.deepEqual(await pending('session-fork'), { items: [] });
+    assert.doesNotMatch(await readFile(mainOf(scope.dir), 'utf8'), /5700/);
+    assert.equal((await call(MEMORY_SUGGEST_PATH, { accept: { id: proposal.id, index: 0 } })).body.saved, true);
+    assert.deepEqual(await pending(), { items: [] });
+    for (const cancel of [() => emit(ev('turn/start', {})), () => toggle(false)]) {
+      let resume;
+      hold = new Promise((resolve) => { resume = resolve; });
+      const count = calls.length;
+      emit(user('Staging portu 5900')); end();
+      for (const until = Date.now() + 5000; calls.length === count && Date.now() < until;) await tick();
+      assert.equal(calls.length, count + 1);
+      await cancel();
+      assert.equal(calls.at(-1).signal.aborted, true);
+      resume(); hold = undefined; await tick();
+      assert.deepEqual(await pending(), { items: [] });
+    }
     ctx.subprocess = undefined;
     const open = await call(MEMORY_SUGGEST_PATH, { sessionId: 'session-gate' });
     assert.equal(open.status, 200, JSON.stringify(open.body));
@@ -153,15 +203,23 @@ try {
   {
     const memStore = new Map();
     globalThis.localStorage = { getItem: (k) => (memStore.has(k) ? memStore.get(k) : null), setItem: (k, v) => memStore.set(k, String(v)) };
+    let enabled = false; let batch = 's1';
     const posts = []; let gate; let acceptError;
     globalThis.fetch = async (url, init) => {
       if (url === '/api/composer-plus.memory') return new Response(JSON.stringify({ on: true }), { status: 200 });
       if (url.startsWith('/api/composer-plus.memory-chat')) return new Response(JSON.stringify({ on: true, memory: true, sessionId: 'session-x', off: false }), { status: 200 });
       if (url.startsWith('/api/composer-plus.memory-history')) return new Response(JSON.stringify({ on: true }), { status: 200 });
-      if (url === '/api/composer-plus.memory-suggest') {
+      if (url === MEMORY_SUGGEST_AUTO_PATH) {
+        if (init?.body) enabled = JSON.parse(init.body).on;
+        return Response.json({ on: enabled });
+      }
+      if (url === MEMORY_SUGGEST_PATH + '?sessionId=session-x') {
+        if (gate) await gate;
+        return Response.json({ id: batch, suggestions: [{ text: 'Releases need a tag', why: 'L1', seq: 3 }, { text: 'Use pnpm', why: '', seq: 5 }], skipped: 0 });
+      }
+      if (url === MEMORY_SUGGEST_PATH) {
         const body = JSON.parse(init.body); posts.push(body);
         if (gate) await gate;
-        if (body.sessionId) return new Response(JSON.stringify({ id: 's1', suggestions: [{ text: 'Releases need a tag', why: 'L1', seq: 3 }, { text: 'Use pnpm', why: '', seq: 5 }], skipped: 0 }), { status: 200 });
         if (acceptError) return new Response(JSON.stringify({ error: acceptError }), { status: 409 });
         return new Response(JSON.stringify({ saved: true, index: body.accept.index }), { status: 200 });
       }
@@ -189,30 +247,25 @@ try {
     const settingsInst = { state: [] };
     const rows = () => { cur = settingsInst; settingsInst.si = 0; return Settings({ useComposerPlusToggles: (f) => f(section.hooks.composerPlusToggles.getSnapshot()), setFeature: section.setFeature, memory: section.memory, t }).c; };
     const row = rows().find((r) => r?.p?.key === 'memorySuggest');
-    assert.ok(row, 'its own Settings row'); assert.equal(row.c[2].p.checked, true, 'on by default'); assert.equal(row.c[0].p.id, 'memorySuggest');
+    assert.equal(row.c[2].p.checked, false);
     const slotOf = (id) => [...live.values()].find(([o]) => o.id === id);
-    const [bOpts, Btn] = slotOf('memory-suggest'); const [dOpts, Dialog] = slotOf('memory-suggest-dialog');
-    assert.equal(bOpts.name, 'conversation.session.header.utilities'); assert.equal(dOpts.name, 'shell.overlay');
-    const drawButton = (id) => { cur = { state: [], si: 0 }; return Btn({ sessionId: id, ...bOpts.inject(id), t }); };
+    window.confirm = () => false;
+    row.c[2].p.onChange(true);
+    assert.equal(enabled, false);
+    assert.equal(slotOf('memory-suggest-watch'), undefined);
+    window.confirm = () => true;
+    row.c[2].p.onChange(true);
+    await new Promise((r) => setTimeout(r, 10));
+    assert.equal(enabled, true);
+    const [bOpts] = slotOf('memory-suggest-watch');
+    const [dOpts, Dialog] = slotOf('memory-suggest-dialog');
     const drawDialog = () => { cur = { state: [], si: 0 }; return Dialog({ ...dOpts.inject(), t }); };
-    drawButton('session-x'); await new Promise((r) => setTimeout(r, 10));
-    assert.equal(posts.length, 0, 'no model call before a click');
-    assert.equal(drawDialog(), null, 'no dialog before a click');
-    // A real button after a thin line (cp-memsg), with an icon, and the same label.
-    const sg = find(drawButton('session-x'), 'data-composer-plus-memory-suggest');
-    assert.match(sg.p.className, /\bcp-memsg\b/, 'the separator class'); assert.ok(sg.c.includes('memorySuggest.open'), 'the same label');
-    assert.ok(sg.c.some((c) => c && typeof c === 'object' && typeof c.t !== 'string'), 'an icon before the label');
-    drawButton('session-sub'); await new Promise((r) => setTimeout(r, 10));
-    assert.equal(drawButton('session-sub'), null, 'not in a subagent chat (the Host answers for it as for its root)');
-    // Ask once; a second click while it runs does nothing.
-    let release2; gate = new Promise((r) => { release2 = r; });
-    find(drawButton('session-x'), 'data-composer-plus-memory-suggest').p.onClick();
-    await new Promise((r) => setTimeout(r, 5));
-    assert.equal(find(drawButton('session-x'), 'data-composer-plus-memory-suggest').p.disabled, true);
-    find(drawButton('session-x'), 'data-composer-plus-memory-suggest').p.onClick();
-    assert.match(text(drawDialog()), /memorySuggest\.thinking/);
-    release2(); gate = undefined; await new Promise((r) => setTimeout(r, 10));
-    assert.deepEqual(posts, [{ sessionId: 'session-x' }], 'one call, with this chat only');
+    const store = dOpts.inject().suggest;
+    assert.equal(bOpts.inject().suggest, store);
+    assert.equal(drawDialog(), null);
+    await store.pending('session-x', 'Release notes');
+    assert.deepEqual(posts, [], 'polling never starts a model call');
+    let release2;
     let dialog = drawDialog();
     assert.match(dialog.p.description, /Release notes/, 'the chat\'s title'); assert.equal(all(dialog).filter((n) => n.p?.['data-composer-plus-memory-suggestion'] === 'new').length, 2);
     // Accept the first; while it saves, a second Accept, a Reject and a new ask do nothing.
@@ -222,19 +275,23 @@ try {
     dialog = drawDialog();
     assert.equal(find(dialog, 'data-composer-plus-memory-suggestion-accept', '1').p.disabled, true);
     find(dialog, 'data-composer-plus-memory-suggestion-reject', '1').p.onClick();
-    find(drawButton('session-x'), 'data-composer-plus-memory-suggest').p.onClick();
+    await store.pending('session-x', 'Release notes');
     // The store itself refuses a second accept (a key or a second window would call it directly).
     assert.equal(await Promise.race([dOpts.inject().suggest.accept(1), new Promise((r) => setTimeout(() => r('waits'), 30))]), false, 'a second accept while one runs');
     release2(); gate = undefined; await new Promise((r) => setTimeout(r, 10));
-    assert.deepEqual(posts.map((p) => Object.keys(p)[0]), ['sessionId', 'accept'], 'one accept, no second ask');
+    assert.deepEqual(posts.map((p) => Object.keys(p)[0]), ['accept'], 'one accept, no second ask');
     dialog = drawDialog();
     assert.deepEqual(all(dialog).filter((n) => n.p?.['data-composer-plus-memory-suggestion'] !== undefined).map((n) => n.p['data-composer-plus-memory-suggestion']), ['saved', 'new'], 'the reject during the save did nothing');
     // Reject: only on this screen.
     find(dialog, 'data-composer-plus-memory-suggestion-reject', '1').p.onClick();
-    assert.equal(posts.length, 2, 'a reject sends nothing');
+    assert.equal(posts.length, 1, 'a reject sends nothing');
     assert.deepEqual(all(drawDialog()).filter((n) => n.p?.['data-composer-plus-memory-suggestion'] !== undefined).map((n) => n.p['data-composer-plus-memory-suggestion']), ['saved', 'rejected']);
     // A refused accept keeps the suggestion and shows the reason.
-    find(drawButton('session-x'), 'data-composer-plus-memory-suggest').p.onClick(); await new Promise((r) => setTimeout(r, 10));
+    store.close();
+    await store.pending('session-x', 'Release notes');
+    assert.equal(drawDialog(), null, 'a dismissed batch stays dismissed');
+    batch = 's2';
+    await store.pending('session-x', 'Release notes'); await new Promise((r) => setTimeout(r, 10));
     acceptError = 'the memory is being changed; wait for it to end';
     await find(drawDialog(), 'data-composer-plus-memory-suggestion-accept', '0').p.onClick();
     await new Promise((r) => setTimeout(r, 10));
@@ -242,10 +299,9 @@ try {
     assert.equal(find(drawDialog(), 'data-composer-plus-memory-suggestion-accept', '0').p.disabled, false, 'it can be accepted again');
     acceptError = undefined;
     // Off: the dialog closes and the slots go.
-    const store = dOpts.inject().suggest;
     assert.notEqual(store.getSnapshot().request, null, 'the dialog is open');
-    section.setFeature('memorySuggest', false);
-    assert.equal(slotOf('memory-suggest'), undefined); assert.equal(slotOf('memory-suggest-dialog'), undefined);
+    await section.setFeature('memorySuggest', false);
+    assert.equal(slotOf('memory-suggest-watch'), undefined); assert.equal(slotOf('memory-suggest-dialog'), undefined);
     assert.equal(store.getSnapshot().request, null, 'off: the dialog closes (it does not come back with the switch)');
   }
   console.log('memory suggest checks passed');

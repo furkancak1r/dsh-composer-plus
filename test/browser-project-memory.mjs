@@ -2,10 +2,10 @@
 // Never the normal DSH_HOME, no real model. Headless.
 // 1. Settings: the switch is off for an earlier user (the storage folder is there); with it off, a turn sends no memory
 //    section and no memory tools.
-// 2. Switch on. Chat 1: "Remember: …" → after the turn the review (a call with the review system prompt) saves the entry.
-//    The model also calls memory_remember once. The files are under DSH_HOME/storages/dsh-composer-plus/memory/, the
+// 2. Project memory alone never schedules a model review.
+//    The model calls memory_remember once. The files are under DSH_HOME/storages/dsh-composer-plus/memory/, the
 //    project folder has no new file.
-// 3. Chat 2 in the same project: its request has the memory section with both entries and the three tools.
+// 3. Chat 2 in the same project: its request has the memory section with the explicit note and the three tools.
 // 4. Settings → Open memory: the notes by project; a request in the text field → the editor call (dsh's default model, the
 //    editor system prompt, no tools) → the preview → Apply writes the file. A second click while it runs sends nothing.
 // 5. Switch off: the dialog and its button go; the next request has no section and no tools. No page errors.
@@ -42,7 +42,7 @@ const fake = createServer((req, res) => {
     const parsed = JSON.parse(body); const msgs = parsed.messages ?? [];
     const system = textOf(msgs.find((m) => m.role === 'system' || m.role === 'developer')?.content);
     const last = textOf(msgs.at(-1)?.content);
-    const kind = system.startsWith('You keep the long-term memory') ? 'review' : system.startsWith('You edit the long-term memory') ? 'edit' : /session title/i.test(last) ? 'title'
+    const kind = system.startsWith('You suggest notes') ? 'suggest' : system.startsWith('You keep the long-term memory') ? 'review' : system.startsWith('You edit the long-term memory') ? 'edit' : /session title/i.test(last) ? 'title'
       : /You predict the next message|You complete the message/.test(JSON.stringify(msgs)) ? 'predict' : 'chat';
     seen.push({ kind, system, tools: (parsed.tools ?? []).map((t) => t.function?.name), last });
     res.writeHead(200, { 'content-type': 'text/event-stream' });
@@ -159,36 +159,36 @@ try {
       assert.equal(seen.filter((s) => s.kind === 'review').length, 0, 'off: no review');
       note('1: off by default; a turn has no memory section, no memory tools and no review');
 
-      // 2. On: a chat that asks to remember → the tool call, then the review after the turn.
+      // 2. Only the explicitly requested tool writes.
       await settings(); await memorySwitch.click();
       await until(async () => (await memorySwitch.getAttribute('aria-checked')) === 'true', 'switched on');
       await back();
       await newChat();
       const before = chats().length;
-      await say('Remember: I deploy acme-web with make release');
-      await until(() => seen.some((s) => s.kind === 'review'), 'the review runs after the turn', 30000);
+      await say('Remember: I want short answers');
+      await pause(3000);
       const first = chats().slice(before)[0];
       assert.ok(first.system.includes('# Memory (Composer Plus)'), 'on: the section is in the system prompt');
       for (const name of ['memory_remember', 'memory_forget', 'memory_recall']) assert.ok(first.tools.includes(name), `on: the ${name} tool`);
-      const review = seen.find((s) => s.kind === 'review');
-      assert.match(review.last, /make release/); assert.match(review.last, /acme-web/);
+      assert.equal(seen.some((s) => s.kind === 'review' || s.kind === 'suggest'), false, 'no background memory call');
+
       const projects = await until(async () => { const d = await readdir(join(memDir, 'projects')).catch(() => []); return d.length === 1 && d; }, 'one project memory');
-      const main = await until(async () => { const t = await readFile(mainOf(join(memDir, 'projects', projects[0])), 'utf8').catch(() => ''); return /make release/.test(t) && t; }, 'the review saved the entry');
+      const main = await until(async () => { const t = await readFile(mainOf(join(memDir, 'projects', projects[0])), 'utf8').catch(() => ''); return /short answers/.test(t) && t; }, 'the tool saved the entry');
       assert.match(main, /The user wants short answers/, 'the tool saved its entry');
-      assert.match(main, /^- The user deploys acme-web with make release \[source: [^\]]+; added: \d{4}-\d{2}-\d{2}\]$/m);
+      assert.doesNotMatch(main, /make release/);
       assert.deepEqual(JSON.parse(await readFile(join(memDir, 'projects', projects[0], 'project.json'), 'utf8')), { path: project });
       assert.deepEqual((await readdir(project)).sort(), ['README.md'], 'nothing new in the project folder');
       const journal = (await readFile(join(memDir, 'journal.jsonl'), 'utf8')).trim().split('\n').map((l) => JSON.parse(l));
-      assert.deepEqual(journal.map((r) => r.actor).sort(), ['agent', 'review']);
-      note(`2: on → section + 3 tools in the request; memory_remember and the review wrote storages/dsh-composer-plus/memory/projects/${projects[0]}/${basename(mainOf(join(memDir, 'projects', projects[0])))} (2 entries, journal 2 rows); project folder unchanged`);
+      assert.deepEqual(journal.map((r) => r.actor), ['agent']);
+      note(`2: on → section + 3 tools in the request; memory_remember wrote storages/dsh-composer-plus/memory/projects/${projects[0]}/${basename(mainOf(join(memDir, 'projects', projects[0])))} (1 entry, journal 1 row); project folder unchanged`);
 
-      // 3. A new chat in the same project reads both entries in its system prompt.
+      // 3. A new chat in the same project reads the explicit note in its system prompt.
       await newChat();
       const before3 = chats().length;
       await say('What do you know about deploys?');
       const third = await until(() => chats().slice(before3)[0], 'chat 3 request');
-      assert.match(third.system, /The user deploys acme-web with make release/); assert.match(third.system, /The user wants short answers/);
-      note('3: a new chat in acme-web gets both entries in its system prompt');
+      assert.doesNotMatch(third.system, /make release/); assert.match(third.system, /The user wants short answers/);
+      note('3: a new chat in acme-web gets the explicit note in its system prompt');
 
       // 4. Open memory: notes by project, a preview from dsh's default model, Apply.
       // A second project with a note, so the dialog shows the grouping (written as the store writes it).

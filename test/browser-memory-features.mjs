@@ -1,7 +1,7 @@
 // Real-app check of the Project memory features on each dsh given: a fake model, a throwaway DSH_HOME, made-up projects
 // (acme-web, acme-blog). Never the normal DSH_HOME, no real model. Headless.
 // History: Open memory → acme-web → an Apply makes a version → History lists it → its diff → Restore brings the old note back.
-// Suggest: a new chat → Suggest for memory → the model's notes → Accept saves one with its source, Reject saves nothing.
+// Suggest: a opt in → new chat → the model's notes → Accept saves one with its source, Reject saves nothing.
 // PLAYWRIGHT=/path/to/playwright node test/browser-memory-features.mjs /path/to/dsh/lib/bin.js [...]
 // SHOT=1 also writes assets/features/<feature>.webp (English UI, made-up projects). ONLY=history,export,… runs those parts.
 import assert from 'node:assert/strict';
@@ -352,7 +352,7 @@ try {
       }
 
       if (part('suggest')) {
-        // A new chat in acme-web: no suggest call before the click; the dialog lists the model's notes (a saved one left out);
+        // A new chat in acme-web: automatic suggestions after opt-in; the dialog lists the model's notes (a saved one left out);
         // Accept saves one with this chat and message as its source; Reject sends nothing; a global one goes to the global memory.
         answers.suggest = (last) => {
           assert.match(last, /\[L1\] User: Use pnpm in this repo/, 'the request numbers the chat lines');
@@ -363,15 +363,20 @@ try {
             { text: 'Releases need a git tag first', why: 'Already saved.', line: 1 },
           ] });
         };
+        await settings();
+        const label = page.getByRole('switch', { name: 'Automatic memory suggestions', exact: true });
+        page.once('dialog', (dialog) => dialog.accept());
+        const enabled = page.waitForResponse((r) => r.url().endsWith('/api/composer-plus.memory-suggest-auto') && r.request().method() === 'POST');
+        await label.click();
+        assert.equal((await (await enabled).json()).on, true);
+        await back();
         await newChat();
         const before = seen.length;
         await say('Use pnpm in this repo, never npm. Releases go out on Fridays only, and keep commit messages to one line.');
         await until(() => seen.slice(before).some((x) => x.kind === 'chat'), 'the chat answered');
-        const button = page.locator('[data-composer-plus-memory-suggest]'); await button.waitFor({ timeout: 15000 });
-        const sid = await button.getAttribute('data-composer-plus-memory-suggest');
-        await pause(1500);
-        assert.equal(seen.filter((x) => x.kind === 'suggest').length, 0, 'no suggest call before the click');
-        await button.click();
+        const sid = await page.locator('[data-conversation-session]:visible').getAttribute('data-conversation-session');
+        assert.ok(sid);
+        assert.equal(await page.locator('[data-composer-plus-memory-suggest]').count(), 0);
         const list = page.locator('[data-composer-plus-memory-suggest-dialog]');
         await list.locator('[data-composer-plus-memory-suggestion-accept="0"]').waitFor();
         assert.equal(seen.filter((x) => x.kind === 'suggest').length, 1, 'one suggest call');
@@ -398,7 +403,9 @@ try {
         assert.equal(asks(), calls, 'Reject and Accept call no model');
         await page.locator('[data-composer-plus-memory-suggest-close]').click();
         await until(async () => (await list.count()) === 0, 'the dialog closes');
-        note(`suggest: no model call before the click; 3 of 4 suggestions shown (a saved one left out); Accept saved one with [source: ${sid} #${src[1]}], Reject saved nothing, a global one went to the global memory`);
+        await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange'))); await pause(500);
+        assert.equal(await list.count(), 0, 'closed suggestions stay closed after visibility change');
+        note(`suggest: automatic after opt-in; 3 of 4 suggestions shown (a saved one left out); Accept saved one with [source: ${sid} #${src[1]}], Reject saved nothing, a global one went to the global memory`);
       }
 
       assert.deepEqual(errors, [], 'no browser exceptions');

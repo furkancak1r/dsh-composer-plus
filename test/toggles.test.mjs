@@ -17,10 +17,10 @@ function boot(locale={register:()=>()=>{},bind:()=>(k)=>k}){
   plugin.apply(ctx);
   const ids=()=>[...live.values()].map(o=>o.id??o.key).sort();
   const settings=[...live.values()].find(o=>o.id==='composer-plus');
-  return {ids,scopes,settings,Settings,unload:()=>effects.forEach(f=>typeof f==='function'&&f())};
+  return {ids,scopes,settings,Settings,live,unload:()=>effects.forEach(f=>typeof f==='function'&&f())};
 }
 let app=boot();
-const all=['approve-button','assistant-apart','assistant-callouts','assistant-chat-view','assistant-replies','assistant-reply-seat','assistant-status','assistant-todos','assistant-welcome','branch-chip','branch-status','card-choices','chat-tool-grants','collapse-projects','composer-continue','composer-history','composer-keep-focus','composer-plan-toggle','composer-plus','composer-plus-assistant','composer-plus-assistant','composer-plus-board','composer-plus-board','copy-deeplink','delete-chat','delete-chat-dialog','export-markdown','export-markdown-dialog','find-in-chat','goal-check','handoff-chat','handoff-dialog','issue-report','issue-report-dialog','memory-chat','memory-chat-chip','memory-suggest','memory-suggest-dialog','message-links','next-prediction','onay-code-blocks','option-picks','preview-quote','project-name','project-path-menu','project-picker-search','project-pins','project-status','prompt-improve','queue-edit','queue-reorder','quote','quote-reply','recent-projects','reject-note','request_secret','session-branch','session-context-menu','side-chat','side-chat-bar','status-order','subagent-catalog','turn-redo','turn-rollback','whats-new'];
+const all=['approve-button','assistant-apart','assistant-callouts','assistant-chat-view','assistant-replies','assistant-reply-seat','assistant-status','assistant-todos','assistant-welcome','branch-chip','branch-status','card-choices','chat-tool-grants','collapse-projects','composer-continue','composer-history','composer-keep-focus','composer-plan-toggle','composer-plus','composer-plus-assistant','composer-plus-assistant','composer-plus-board','composer-plus-board','copy-deeplink','delete-chat','delete-chat-dialog','export-markdown','export-markdown-dialog','find-in-chat','goal-check','handoff-chat','handoff-dialog','issue-report','issue-report-dialog','memory-chat','memory-chat-chip','message-links','next-prediction','onay-code-blocks','option-picks','preview-quote','project-name','project-path-menu','project-picker-search','project-pins','project-status','prompt-improve','queue-edit','queue-reorder','quote','quote-reply','recent-projects','reject-note','request_secret','session-branch','session-context-menu','side-chat','side-chat-bar','status-order','subagent-catalog','turn-redo','turn-rollback','whats-new'];
 assert.deepEqual(app.ids(),all,'every feature on by default, plus the settings section');
 assert.ok(app.scopes.has('workspaces,uiSession,sessions')&&app.scopes.has('uiSession,uiWorkspace,sessions')&&app.scopes.has('sidebarRight,sidebarRightTabs')&&app.scopes.has('uiWorkspace,workspaces'));
 assert.equal(app.settings.name,'settings.section');
@@ -35,12 +35,48 @@ setFeature('copyDeeplink',true);assert.ok(app.ids().includes('copy-deeplink')&&a
 // saves one change at a time (rule 7: the Assistant switch ignores a click while a save runs), so the next click waits.
 { const realFetch=globalThis.fetch;
   globalThis.fetch=async(url,init)=>({ok:true,status:200,json:async()=>(init?.method==='POST'?JSON.parse(init.body):{})});
-  for (const [id, slots] of [['assistant',['assistant-welcome','composer-plus-assistant','composer-plus-assistant']],['taskBoard',['composer-plus-board','composer-plus-board']],['assistantApart',['assistant-apart']],['assistantChatView',['assistant-chat-view']],['assistantReplyCards',['assistant-replies','assistant-reply-seat']],['handoffChat',['handoff-chat','handoff-dialog']],['issueReport',['issue-report','issue-report-dialog']],['queueEdit',['queue-edit']],['copyMessageLink',['message-links']],['findInChat',['find-in-chat']],['goalCheck',['goal-check']],['memoryPerChat',['memory-chat','memory-chat-chip']],['memorySuggest',['memory-suggest','memory-suggest-dialog']],['quoteReply',['quote','quote-reply']]]) {
+  for (const [id, slots] of [['assistant',['assistant-welcome','composer-plus-assistant','composer-plus-assistant']],['taskBoard',['composer-plus-board','composer-plus-board']],['assistantApart',['assistant-apart']],['assistantChatView',['assistant-chat-view']],['assistantReplyCards',['assistant-replies','assistant-reply-seat']],['handoffChat',['handoff-chat','handoff-dialog']],['issueReport',['issue-report','issue-report-dialog']],['queueEdit',['queue-edit']],['copyMessageLink',['message-links']],['findInChat',['find-in-chat']],['goalCheck',['goal-check']],['memoryPerChat',['memory-chat','memory-chat-chip']],['quoteReply',['quote','quote-reply']]]) {
     const before=app.ids(); const off=setFeature(id,false); assert.deepEqual(app.ids(),before.filter((x)=>!slots.includes(x)),`${id} removes only its slots`);
     await off; assert.deepEqual(app.ids(),before.filter((x)=>!slots.includes(x)),`${id} stays off after the Host answer`);
     const on=setFeature(id,true); assert.deepEqual(app.ids(),before,`${id} comes back`);
     await on; assert.deepEqual(app.ids(),before,`${id} stays on after the Host answer`);
   }
+  const changes=[];
+  globalThis.fetch=async(url,init)=>{
+    changes.push([url,JSON.parse(init.body)]);
+    return {ok:true,status:200,json:async()=>JSON.parse(init.body)};
+  };
+  const before=app.ids();
+  await setFeature('memorySuggest',true);
+  assert.deepEqual(app.ids(),[...before,'memory-suggest-watch','memory-suggest-dialog'].sort());
+  const {suggest}=[...app.live.values()].find(o=>o.id==='memory-suggest-dialog').inject();
+  const switchFetch=globalThis.fetch;
+  const requests=[];
+  let release;
+  globalThis.fetch=async(url,init)=>{
+    requests.push([url,init.method??'GET']);
+    if(requests.length===1 || init.method==='POST') await new Promise(resolve=>{release=resolve;});
+    return {ok:true,status:200,json:async()=>({id:url,suggestions:[{text:'note'}]})};
+  };
+  const stale=suggest.pending('old','Old');
+  suggest.close();
+  await suggest.pending('a/b','Current');
+  release(); await stale;
+  assert.equal(suggest.getSnapshot().request.title,'Current');
+  assert.deepEqual(requests[1],['/api/composer-plus.memory-suggest?sessionId=a%2Fb','GET']);
+  const saving=suggest.accept(0);
+  await suggest.pending('a/b','Current');
+  assert.equal(await suggest.accept(0),false);
+  assert.equal(requests.length,3);
+  release(); await saving;
+  assert.equal(suggest.getSnapshot().items[0].state,'saved');
+  suggest.close();
+  await suggest.pending('a/b','Current');
+  assert.equal(suggest.getSnapshot().request,null,'same batch stays closed');
+  globalThis.fetch=switchFetch;
+  await setFeature('memorySuggest',false);
+  assert.deepEqual(app.ids(),before);
+  assert.deepEqual(changes,[true,false].map(on=>['/api/composer-plus.memory-suggest-auto',{on}]));
   globalThis.fetch=realFetch; }
 { const stored=JSON.parse(mem.get('dsh-composer-plus.features'));assert.equal(stored.activeProjectsFirst,false);assert.equal(stored.notifications,false);
   assert.equal(stored.copyDeeplink,true,'an on choice is stored too (a NATIVE_FEATURES default can change)');assert.ok(Object.values(stored).every(v=>typeof v==='boolean'),'only explicit choices'); }
@@ -51,13 +87,22 @@ let renders=[];const row=app.settings;const C=(() => { let comp; const slots={in
   plugin.apply({slots,effect:()=>{},locale:{register:()=>()=>{},bind:()=>k=>k}});return comp; })();
 const calls=[];const tree=C({useComposerPlusToggles:f=>f({planToggle:false}),setFeature:(id,on)=>calls.push([id,on]),t:k=>k});
 assert.equal(tree.c[1].p['data-composer-plus-search'],'');assert.equal(tree.c[3],null,'no update row without an updater');assert.equal(tree.c[4],null,'no empty notice');const switches=tree.c.slice(5).map(r=>r.c[2]);assert.equal(tree.c.slice(5).filter(r=>r.c[0].p.id!==undefined).length,94,'every feature row has a screenshot (the auto-update switch shows the update row\'s)');assert.equal(switches.length,94);
-const plan=switches.find(s=>s.p.label==='feature.planToggle');assert.equal(plan.p.checked,false);assert.equal(switches.filter(s=>s.p.checked).length,77,'plan mode is off here; Light running spinners is on; Assistant callouts is on; Assistant reply cards is on; Resume after an AIProxy outage is on; Running subagents in the chat header is on; Approve button is on; Assistant apart from chats, Assistant messages only, Assistant always free and Assistant to-do list are on, Assistant news from chats and Automatic queue review are off; Report an issue is on (a model call and gh only on a click); On/off filter and Category filter are on; Reject with note, Secret input, Quote in reply, Quote from file preview, Side chat, Diff notes, Memory version history, Export memory to AGENTS.md, Memory note source link, Copy memory to another project, Find stale memory notes, Do not use memory in this chat and Suggest memory notes from a chat are on; Task board, Assistant, Continue in a new chat, Next waiting chat, Option buttons, Context breakdown, Protected files and Blocked commands are on; Mobile connect, Resume after restart, Complete while typing, Branches in the workspace tree, Automatic backup, Project memory and Planned steps are off by default; Next message prediction, Improve prompt, Goal check and Open waiting chat when idle are on; Content search, Turn rollback, Delete chat, Project name, Mark all as read, Edit queued message in place, Remember window size, Send after Stop goes first, Copy message link, Branch per chat, Default workspace, Backup, Session log check, Rescue console and Pin projects are on');
+const plan=switches.find(s=>s.p.label==='feature.planToggle');assert.equal(plan.p.checked,false);assert.equal(switches.filter(s=>s.p.checked).length,76,'plan mode is off here; Light running spinners is on; Assistant callouts is on; Assistant reply cards is on; Resume after an AIProxy outage is on; Running subagents in the chat header is on; Approve button is on; Assistant apart from chats, Assistant messages only, Assistant always free and Assistant to-do list are on, Assistant news from chats and Automatic queue review are off; Report an issue is on (a model call and gh only on a click); On/off filter and Category filter are on; Reject with note, Secret input, Quote in reply, Quote from file preview, Side chat, Diff notes, Memory version history, Export memory to AGENTS.md, Memory note source link, Copy memory to another project, Find stale memory notes, Do not use memory in this chat and Suggest memory notes from a chat are on; Task board, Assistant, Continue in a new chat, Next waiting chat, Option buttons, Context breakdown, Protected files and Blocked commands are on; Mobile connect, Resume after restart, Complete while typing, Branches in the workspace tree, Automatic backup, Project memory and Planned steps are off by default; Next message prediction, Improve prompt, Goal check and Open waiting chat when idle are on; Content search, Turn rollback, Delete chat, Project name, Mark all as read, Edit queued message in place, Remember window size, Send after Stop goes first, Copy message link, Branch per chat, Default workspace, Backup, Session log check, Rescue console and Pin projects are on');
 for (const id of ['issueReport','handoffChat','contextBreakdown','protectedFiles','blockedCommands','taskBoard','nextWaiting','optionPicks','approveButton','untangleCodebase']) assert.equal(switches.find(s=>s.p.label===`feature.${id}`).p.checked,true,`${id}: on by default (no port, no model call without a click)`);
 assert.equal(switches.find(s=>s.p.label==='feature.goalCheck').p.checked,true,'Goal check: on by default (the owner\'s choice)');
 assert.equal(switches.find(s=>s.p.label==='feature.contentSearch').p.checked,true);
 assert.equal(switches.find(s=>s.p.label==='feature.mobileConnect').p.checked,false);assert.equal(switches.find(s=>s.p.label==='feature.remoteComputers').p.checked,false,'Remote computers: off by default (it opens ports)');assert.equal(switches.find(s=>s.p.label==='feature.resumeAfterRestart').p.checked,false);assert.equal(switches.find(s=>s.p.label==='feature.outageResume').p.checked,true,'Resume after an AIProxy outage: on by default (the owner\'s choice)');assert.equal(switches.find(s=>s.p.label==='feature.nextPrediction').p.checked,true,'on by default');assert.equal(switches.find(s=>s.p.label==='feature.typingCompletion').p.checked,false,'Complete while typing: off by default');assert.equal(switches.find(s=>s.p.label==='feature.projectMemory').p.checked,false,'Project memory: off until the Host answers (a new user gets on from the Host, an earlier user keeps the setting)');assert.equal(switches.find(s=>s.p.label==='feature.plannedSteps').p.checked,false,'Planned steps: off by default (it runs commands without a new model call)');assert.equal(switches.find(s=>s.p.label==='feature.advisor').p.checked,false,'Advisor model: off by default (each use is a paid call of another model)');assert.equal(switches.find(s=>s.p.label==='feature.assistant').p.checked,true,'Assistant: on by default (each change to another chat waits for an approval)');
 for (const id of ['assistantApart','assistantChatView','assistantFree','assistantTodos','assistantReplyCards']) assert.equal(switches.find(s=>s.p.label===`feature.${id}`).p.checked,true,`${id}: on by default`);assert.equal(switches.find(s=>s.p.label==='feature.assistantNotify').p.checked,false,'Assistant news from chats: off by default (it starts model turns)');
 assert.equal(switches.find(s=>s.p.label==='feature.assistantAutoQueue').p.checked,false,'Automatic queue review: off by default (it starts model turns)');
+const auto=switches.find(s=>s.p.label==='feature.memorySuggest');
+assert.equal(auto.p.checked,false);
+window.confirm=()=>false;
+auto.p.onChange(true);
+assert.deepEqual(calls,[]);
+window.confirm=()=>true;
+auto.p.onChange(true);
+assert.deepEqual(calls.pop(),['memorySuggest',true]);
+delete window.confirm;
 plan.p.onChange(true);assert.deepEqual(calls,[['planToggle',true]]);
 // Settings search: filters by title, description or id; accent/case/Turkish-ı insensitive; Esc clears; empty notice.
 { q='';let C2;const sl={inject:(n,f)=>f(),register:(o,Comp)=>{if(o.id==='composer-plus')C2=Comp;return()=>{};}};
