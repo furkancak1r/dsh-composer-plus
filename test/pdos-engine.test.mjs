@@ -84,6 +84,20 @@ assert.equal(limited.filter((a) => a.action === 'wait' && /slot/.test(a.reason))
 const prio = planTick({ tasks: { tsk_low_aaaaaaaa: task('tsk_low_aaaaaaaa', 'READY', { priority: 'P3', createdAt: 1 }), tsk_high_aaaaaaaa: task('tsk_high_aaaaaaaa', 'READY', { priority: 'P0', createdAt: 2 }) }, executions: {} }, { now: NOW, concurrencyLimit: 1, autonomyOf: () => 3 });
 assert.equal(prio.find((a) => a.action === 'start').taskId, 'tsk_high_aaaaaaaa');
 
+// A bounded result must still start #59 after 58 non-actionable rows.
+const crowded = Array.from({ length: 59 }, (_, i) =>
+  task(String(i + 1), i < 24 ? 'VERIFYING' : 'READY', { createdAt: i }));
+const page = planTick({ tasks: Object.fromEntries(crowded.map(t => [t.id, t])) }, {
+  now: NOW, autonomyOf: () => 3, canStart: t => t.id === '59',
+});
+assert.equal(page.length, 50);
+assert.deepEqual(page.filter(a => a.action === 'start').map(a => a.taskId), ['59']);
+const lanes = planTick({ tasks: crowded.slice(-3) }, {
+  now: NOW, autonomyOf: () => 3,
+  canStart: (t, selected) => !selected.length || t.id === '59',
+});
+assert.deepEqual(lanes.filter(a => a.action === 'start').map(a => a.taskId), ['57', '59']);
+
 // --- property: 300 random states stay bounded and never start a task twice ---
 let seed = 7;
 const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31);

@@ -5,14 +5,14 @@
 //   pdos-tasks  GET ?rev=N      the task list (or {same:true}); POST a typed command
 //   pdos-task   GET ?id=        one task with its events and executions
 //   pdos-engine GET             store health and counters (not a second switch)
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { readFileSync, realpathSync, statSync } from 'node:fs';
+import { isAbsolute, join, sep } from 'node:path';
 import { createHash, randomUUID } from 'node:crypto';
 import { switchStore } from '../store/switch-store.mjs';
 import { pdosDir } from '../store/paths.mjs';
 import { CommandError } from '../engine/commands.mjs';
 import { takeLease } from '../engine/leases.mjs';
-import { latestExecution, planTick } from '../engine/reconciler.mjs';
+import { executionIndex, latestExecution, planTick } from '../engine/reconciler.mjs';
 import { decideRecovery } from '../engine/recovery.mjs';
 import { patternSignature } from '../domain/records.mjs';
 import { isId } from '../domain/ids.mjs';
@@ -176,11 +176,46 @@ export function installPdos(ctx, home, dir = join(home, 'storages', 'dsh-compose
     try { await ctx.get?.('workspaceRegistry')?.archiveSession?.(sessionId, { stopActivity: true }); } catch { /* best-effort */ }
   };
 
-  const starting = new Set();
-  const executionRoot = task => [task.gitWorktree, ...(store.state.projects[task.projectId]?.roots ?? [])]
-    .find(entry => typeof entry === 'string' && entry.startsWith('/'));
-  const canDispatch = task => {
-    const previous = latestExecution(store.state, task.id);
+  const starting = new Map();
+  let epoch = 0, stopping = 0, wake, disposed = false;
+  const enabled = () => on && !stopping && !disposed;
+  function schedule() {
+    if (!enabled() || wake) return;
+    wake = setImmediate(() => { wake = undefined; executorTick(); });
+    wake.unref?.();
+  }
+  function directory(path) {
+    if (typeof path !== 'string' || !isAbsolute(path)) return;
+    try {
+      const root = realpathSync(path);
+      const stat = statSync(root);
+      if (stat.isDirectory() && join(root, '..') !== root) return { root, identity: stat.dev + ':' + stat.ino };
+    } catch { /* unavailable directories cannot own a new execution */ }
+  }
+  const pathOf = task => task.gitWorktree ?? store.state.projects[task.projectId]?.roots?.[0];
+  const folder = task => directory(pathOf(task));
+  const executionRoot = task => folder(task)?.root;
+  const conflicts = (a, b) => !a || !b || a.identity === b.identity || a.root === b.root ||
+    a.root.startsWith(b.root + sep) || b.root.startsWith(a.root + sep);
+  // RUNNING survives restart. A pending create owns its slot even before a lease exists.
+  function occupiedRoots(index, resolve) {
+    const occupied = new Map(starting);
+    for (const task of Object.values(store.state.tasks)) {
+      if (occupied.has(task.id)) continue;
+      const execution = index.get(task.id);
+      if (task.status === 'RUNNING' || (execution?.sessionId && !execution.endedAt &&
+          ctx.get?.('agents')?.get?.(execution.sessionId)?.status === 'running')) {
+        occupied.set(task.id, resolve(execution?.root ?? pathOf(task)));
+      }
+    }
+    return occupied;
+  }
+  function hasSlot(id, candidate) {
+    const occupied = occupiedRoots(executionIndex(store.state), directory);
+    occupied.delete(id);
+    return occupied.size < 2 && ![...occupied.values()].some(other => conflicts(candidate, other));
+  }
+  const canDispatch = (task, previous = latestExecution(store.state, task.id)) => {
     if (!previous?.sessionId || (previous.endedAt && previous.endReason !== 'prompt failed')) return true;
     const verification = task.verificationResult;
     return verification?.result === 'FAIL' && verification.executionId === previous.id &&
@@ -192,7 +227,7 @@ export function installPdos(ctx, home, dir = join(home, 'storages', 'dsh-compose
     t.budget, store.state.projects[t.projectId]?.routing])).digest('hex');
   const turnState = (task, previous) => {
     if (!previous?.requestId || previous.workerId !== 'pdos-executor' || previous.endedAt ||
-        previous.root !== executionRoot(task) || previous.scope !== scopeOf(task) ||
+        previous.root !== executionRoot(task) || (previous.rootIdentity && previous.rootIdentity !== folder(task)?.identity) || previous.scope !== scopeOf(task) ||
         task.sessionIds.at(-1) !== previous.sessionId) return 'unknown';
     try {
       const agent = ctx.get?.('agents')?.get?.(previous.sessionId);
@@ -210,8 +245,6 @@ export function installPdos(ctx, home, dir = join(home, 'storages', 'dsh-compose
     } catch { /* missing session history */ }
     return 'unknown';
   };
-  const hasSlot = taskId => Object.values(store.state.tasks).filter(entry =>
-    entry.id !== taskId && (entry.status === 'RUNNING' || starting.has(entry.id))).length < 2;
   const startTask = async (body, failure) => {
     const fail = (status, error, extra = {}) => ({ status, body: { error, ...extra } });
     if (typeof body.taskId !== 'string' || !body.taskId || typeof body.operationId !== 'string' || !body.operationId) return fail(400, 'bad request');
@@ -220,42 +253,60 @@ export function installPdos(ctx, home, dir = join(home, 'storages', 'dsh-compose
     if (!(failure ? ['RUNNING', 'VERIFYING'] : ['READY', 'PAUSED']).includes(task.status)) return fail(409, `task is ${task.status}, not startable`);
     const project = task.projectId ? store.state.projects?.[task.projectId] : undefined;
     if ((project?.autonomy ?? 2) < 3) return fail(403, 'executor: project autonomy is below 3');
-    if (starting.has(task.id)) return fail(409, 'executor: already starting');
+    if (!enabled() || starting.has(task.id) || [...starting.values()].some(x => x.operationId === body.operationId))
+      return fail(409, 'executor: already starting', { busy: true });
+    if (store.hasOperation(body.operationId) || store.hasOperation(body.operationId + ':run')) return fail(409, 'executor: start operation already used');
     if (task.dependsOn.some(id => store.state.tasks[id]?.status !== 'COMPLETED')) return fail(409, 'executor: dependencies incomplete');
     if (!canDispatch(task)) return fail(409, 'executor: reconcile previous dispatch first');
-    if (!hasSlot(task.id)) return fail(409, 'executor: no free slot', { busy: true });
     if (!ctx.sessionController?.create || !ctx.sessionController?.prompt) return fail(409, 'executor: this dsh cannot start chats');
-    const root = executionRoot(task);
-    if (!root) return fail(400, 'executor: task has no project folder');
-    starting.add(task.id);
+    const target = folder(task);
+    if (!target) return fail(400, 'executor: task has no project folder');
+    if (!hasSlot(task.id, target)) return fail(409, 'executor: no free slot', { busy: true });
+    starting.set(task.id, { ...target, operationId: body.operationId });
     try {
-      return await dispatch(body, { ...task }, root, fail, failure);
+      return await dispatch(body, { ...task }, target, fail, failure);
     } finally {
       starting.delete(task.id);
+      schedule();
     }
   };
 
-  const dispatch = async (body, task, root, fail, failure) => {
+  const dispatch = async (body, task, target, fail, failure) => {
+    const { root } = target;
+    const generation = epoch, scope = scopeOf(task);
+    const prior = latestExecution(store.state, task.id);
+    const sessionCount = task.sessionIds.length;
+    let workspaceId;
+    const authorized = current => {
+      if (!enabled() || generation !== epoch || !current || scopeOf(current) !== scope) return false;
+      const actual = folder(current);
+      return actual?.root === root && actual.identity === target.identity &&
+        (store.state.projects[current.projectId]?.autonomy ?? 2) >= 3 &&
+        current.dependsOn.every(id => store.state.tasks[id]?.status === 'COMPLETED') &&
+        (!workspaceId || ctx.get?.('workspaceRegistry')?.list?.().some(w => w.id === workspaceId && directory(w.path)?.root === root));
+    };
     let created;
     try {
       const registry = ctx.get?.('workspaceRegistry');
-      const workspace = registry?.list?.().find((entry) => entry.path === root);
-      created = workspace ? await ctx.sessionController.create({ workspaceId: workspace.id }) : await ctx.sessionController.create({ cwd: root });
+      workspaceId = registry?.list?.().find(entry => entry.path === root)?.id;
+      created = workspaceId ? await ctx.sessionController.create({ workspaceId }) : await ctx.sessionController.create({ cwd: root });
     } catch (error) {
       return fail(502, `executor: chat could not be created: ${error?.message ?? error}`);
     }
     const sessionId = created?.sessionId ?? created?.id;
     if (!sessionId) return fail(502, 'executor: chat could not be created');
     const current = store.state.tasks[task.id];
-    const previous = failure && latestExecution(store.state, task.id);
-    if (!on || !current || !hasSlot(task.id) || !canDispatch(current) ||
+    const previous = latestExecution(store.state, task.id);
+    const busy = !hasSlot(task.id, target);
+    const cwd = created.cwd ?? ctx.get?.('agents')?.get?.(sessionId)?.session?.header?.cwd;
+    if (!authorized(current) || busy || !canDispatch(current, previous) ||
+        (cwd !== undefined && directory(cwd)?.root !== root) || current.sessionIds.length !== sessionCount ||
+        current.lastTransition !== task.lastTransition || previous?.id !== prior?.id || current.verificationResult !== task.verificationResult ||
         (failure && (current.verificationResult !== failure || previous?.id !== failure.executionId ||
           turnState(current, previous) !== 'completed')) ||
-        current.status !== task.status || current.acceptanceRevision !== task.acceptanceRevision ||
-        executionRoot(current) !== root || current.projectId !== task.projectId || (store.state.projects[current.projectId]?.autonomy ?? 2) < 3 ||
-        current.dependsOn.some(id => store.state.tasks[id]?.status !== 'COMPLETED')) {
+        current.status !== task.status || store.hasOperation(body.operationId) || store.hasOperation(body.operationId + ':run')) {
       await archiveBestEffort(sessionId);
-      return fail(409, 'executor: task or dependencies changed');
+      return fail(409, 'executor: task or dependencies changed', { busy });
     }
     try {
       const linked = store.execute({ operationId: body.operationId, type: 'task.linkSession', actor: 'engine', payload: { taskId: task.id, sessionId } });
@@ -267,7 +318,6 @@ export function installPdos(ctx, home, dir = join(home, 'storages', 'dsh-compose
       await archiveBestEffort(sessionId);
       return fail(500, `executor: session could not be linked: ${error?.message ?? error}`);
     }
-    const prior = latestExecution(store.state, task.id);
     const lease = takeLease(prior?.lease, 'pdos-executor', Date.now());
     const executionId = store.ids('execution');
     const requestId = randomUUID();
@@ -276,7 +326,7 @@ export function installPdos(ctx, home, dir = join(home, 'storages', 'dsh-compose
         type: 'execution.started',
         actor: 'engine',
         payload: { execution: { id: executionId, taskId: task.id, root, workerId: 'pdos-executor', attempt: (prior?.attempt ?? 0) + 1, lease, startedAt: Date.now(), sessionId, requestId,
-          scope: scopeOf(task), ...(failure && { correctionRevision: task.acceptanceRevision ?? 0 }) } },
+          scope, rootIdentity: target.identity, ...(failure && { correctionRevision: task.acceptanceRevision ?? 0 }) } },
       });
     } catch (error) {
       await archiveBestEffort(sessionId);
@@ -302,7 +352,13 @@ export function installPdos(ctx, home, dir = join(home, 'storages', 'dsh-compose
         { requestId, sessionId, mode: 'queue', content: [{ type: 'text', text: executorPrompt(store.state.tasks[task.id], failure) }] },
         AbortSignal.timeout(120000),
       );
+      const live = store.state.tasks[task.id];
+      if (!authorized(live) || live.status !== 'RUNNING' || live.sessionIds.at(-1) !== sessionId ||
+          live.verificationResult || latestExecution(store.state, task.id)?.id !== executionId)
+        return fail(409, 'executor: scope changed during dispatch', { sessionId });
     } catch (error) {
+      if (disposed || latestExecution(store.state, task.id)?.id !== executionId)
+        return fail(502, 'executor: dispatch unknown', { sessionId });
       try { store.appendEvent({ type: 'execution.ended', actor: 'engine', payload: { executionId, reason: 'prompt failed' } }); } catch { /* best-effort */ }
       try {
         if (store.state.tasks[task.id].status === 'RUNNING') {
@@ -318,14 +374,14 @@ export function installPdos(ctx, home, dir = join(home, 'storages', 'dsh-compose
   // Recovery settles expired leases through the recovery table; starts go through the
   // same startTask as the board button, so the autonomy and slot guards are identical.
   // 'verify'/'wait'/'suggest-pattern' actions need the agent/human: the panel already does them.
-  // One run at a time; a failed action never stops
-  // the tick, and a failed auto-start backs off for a while instead of spamming chats.
-  let ticking = false;
+  // A busy reservation wakes on release. Only actual auto-start failures back off.
   const autoFailAt = new Map(); // taskId -> the next time an auto-start may retry it
   const applyTickAction = async (action) => {
     if (action.action === 'recover') {
       const execution = store.state.executions?.[action.executionId];
-      if (!execution) return;
+      const task = store.state.tasks[action.taskId];
+      if (!execution || starting.has(action.taskId) || task?.status !== 'RUNNING' ||
+          latestExecution(store.state, task.id)?.id !== execution.id) return;
       const agent = execution.sessionId ? ctx.get?.('agents')?.get?.(execution.sessionId) : undefined;
       // startTask records the execution and its session before requesting a turn.
       // A missing or non-running agent is not a receipt that the turn did no work.
@@ -340,9 +396,15 @@ export function installPdos(ctx, home, dir = join(home, 'storages', 'dsh-compose
         },
       });
       if (decision.action === 'reattach') {
+        const target = folder(task);
+        if (!target || !hasSlot(task.id, target) || directory(execution.root)?.root !== target.root ||
+            (execution.rootIdentity && execution.rootIdentity !== target.identity) ||
+            (execution.scope && execution.scope !== scopeOf(task)) ||
+            !(store.state.projects[task.projectId]?.autonomy >= 3) ||
+            task.dependsOn.some(id => store.state.tasks[id]?.status !== 'COMPLETED')) return;
         const lease = takeLease(execution.lease, 'pdos-executor', Date.now());
         store.appendEvent({ type: 'execution.ended', actor: 'engine', payload: { executionId: execution.id, reason: 'lease renewed' } });
-        store.appendEvent({ type: 'execution.started', actor: 'engine', payload: { execution: { id: store.ids('execution'), taskId: execution.taskId, root: execution.root, workerId: 'pdos-executor', attempt: (execution.attempt ?? 0) + 1, lease, startedAt: Date.now(), sessionId: execution.sessionId, requestId: execution.requestId, scope: execution.scope } } });
+        store.appendEvent({ type: 'execution.started', actor: 'engine', payload: { execution: { id: store.ids('execution'), taskId: execution.taskId, root: execution.root, workerId: 'pdos-executor', attempt: (execution.attempt ?? 0) + 1, lease, startedAt: Date.now(), sessionId: execution.sessionId, requestId: execution.requestId, scope: execution.scope, rootIdentity: target.identity } } });
       } else if (decision.action === 'verify') {
         store.execute({ operationId: `pdos-executor-recover:${execution.id}`, type: 'task.transition', actor: 'engine', payload: { taskId: action.taskId, to: 'VERIFYING', reason: decision.reason } });
       } else if (decision.action === 'unknown') {
@@ -350,11 +412,13 @@ export function installPdos(ctx, home, dir = join(home, 'storages', 'dsh-compose
       } else if (decision.action === 'retry') {
         store.execute({ operationId: `pdos-executor-recover:${execution.id}`, type: 'task.transition', actor: 'engine', payload: { taskId: action.taskId, to: 'NEEDS_REVISION', reason: decision.reason } });
       }
+      if (task.status !== 'RUNNING') schedule();
       return;
     }
     if (action.action === 'start') {
       if ((autoFailAt.get(action.taskId) ?? 0) > Date.now()) return;
       const started = await startTask({ taskId: action.taskId, operationId: `pdos-executor-auto:${action.taskId}:${action.lease?.generation}:${action.lease?.expiresAt}` });
+      if (started.body.busy) return;
       if (started.status !== 200) {
         autoFailAt.set(action.taskId, Date.now() + 300000);
         ctx.logger?.warn?.(`dsh-composer-plus: PDOS executor auto-start failed for ${action.taskId}: ${started.body?.error ?? started.status}`);
@@ -382,39 +446,50 @@ export function installPdos(ctx, home, dir = join(home, 'storages', 'dsh-compose
         !Array.isArray(failure.checks) || !failure.checks.some(c => c?.result === 'FAIL') || failure.checks.some(c => !['PASS', 'FAIL'].includes(c?.result)) ||
         task.executionPolicy || task.budget != null || task.assignedAgent || project.routing?.localOnly || project.routing?.model ||
         task.dependsOn.some(id => store.state.tasks[id]?.status !== 'COMPLETED')) return wait('executor correction needs review');
+    const generation = epoch;
     const started = await startTask({ taskId: task.id, operationId }, failure);
-    if (on && started.status !== 200 && !started.body.busy &&
+    if (enabled() && generation === epoch && started.status !== 200 && !started.body.busy &&
         task.verificationResult === failure && ['RUNNING', 'VERIFYING'].includes(task.status)) wait(started.body.error);
   };
-  const executorTick = async () => {
-    if (!on || store === null || ticking) return;
-    ticking = true;
+  function executorTick() {
+    if (!enabled() || store === null) return;
+    const warn = error => ctx.logger?.warn?.(`dsh-composer-plus: PDOS executor: ${String(error?.message ?? error).slice(0, 300)}`);
     try {
+      // Each adapter reserves synchronously. A hung create or prompt cannot hold the scheduler.
       for (const task of Object.values(store.state.tasks)) {
-        if (!on) return;
-        if (task.verificationResult?.result !== 'FAIL') continue;
-        try { await correctFailure(task); } catch (error) {
-          ctx.logger?.warn?.(`dsh-composer-plus: PDOS correction failed (${task.id}): ${String(error?.message ?? error).slice(0, 300)}`);
-        }
+        if (task.verificationResult?.result === 'FAIL') correctFailure(task).catch(warn);
       }
-      if (!on) return;
+      const index = executionIndex(store.state);
+      const cache = new Map();
+      const resolve = path => {
+        if (!cache.has(path)) cache.set(path, directory(path));
+        return cache.get(path);
+      };
+      const occupied = [...occupiedRoots(index, resolve).values()];
+      const now = Date.now();
       const actions = planTick(store.state, {
-        now: Date.now(),
-        ownerId: 'pdos-executor',
-        autonomyOf: (task) => store.state.projects?.[task.projectId]?.autonomy ?? 2,
+        now, index, ownerId: 'pdos-executor',
+        autonomyOf: task => store.state.projects[task.projectId]?.autonomy ?? 2,
+        canStart(task, selected) {
+          if (occupied.length + selected.length >= 2 || starting.has(task.id) ||
+              (autoFailAt.get(task.id) ?? 0) > now || !ctx.sessionController?.create || !ctx.sessionController?.prompt ||
+              !canDispatch(task, index.get(task.id) ?? null)) return false;
+          const target = resolve(pathOf(task));
+          return !!target && !occupied.some(other => conflicts(target, other)) &&
+            !selected.some(other => conflicts(target, resolve(pathOf(other))));
+        },
       });
       for (const action of actions) {
-        if (!on) return;
-        try { await applyTickAction(action); } catch (error) { ctx.logger?.warn?.(`dsh-composer-plus: PDOS executor tick action failed (${action.action} ${action.taskId}): ${String(error?.message ?? error).slice(0, 300)}`); }
+        if (action.action === 'start' || action.action === 'recover') applyTickAction(action).catch(warn);
       }
-    } catch (error) {
-      ctx.logger?.warn?.(`dsh-composer-plus: PDOS executor tick failed: ${String(error?.message ?? error).slice(0, 300)}`);
-    } finally {
-      ticking = false;
-    }
-  };
+    } catch (error) { warn(error); }
+  }
+
+  // A paused task can still own a live agent until dsh reports idle.
+  ctx.on?.('agent/status', ({ status }) => { if (status === 'idle') schedule(); });
 
   const ready = sw.read().then((value) => {
+    if (disposed) return;
     on = value;
     if (on) {
       openStore();
@@ -424,7 +499,7 @@ export function installPdos(ctx, home, dir = join(home, 'storages', 'dsh-compose
   }, () => {});
   let switching = ready;
 
-  ctx.effect?.(() => () => { store?.close(); }, 'dsh-composer-plus: PDOS');
+  ctx.effect?.(() => () => { disposed = true; on = false; clearImmediate(wake); store?.close(); }, 'dsh-composer-plus: PDOS');
   // Dual write of the board: while the switch is on, new board chats become tasks without blocking the Host.
   ctx.effect?.(() => {
     const timer = setInterval(() => { if (on) importBoard(); }, BOARD_IMPORT_MS);
@@ -446,10 +521,12 @@ export function installPdos(ctx, home, dir = join(home, 'storages', 'dsh-compose
         let body;
         try { body = await request.json(); } catch { return json({ error: 'bad request' }, 400); }
         if (!plainObject(body) || Object.keys(body).join() !== 'on' || typeof body.on !== 'boolean') return json({ error: 'bad request' }, 400);
+        if (!body.on) { stopping++; epoch++; }
         try {
           const change = switching.then(async () => {
             await sw.write(body.on);
-            on = body.on;
+            if (disposed) return;
+          on = body.on;
             if (body.on) {
               openStore();
               importBoard();
@@ -460,6 +537,8 @@ export function installPdos(ctx, home, dir = join(home, 'storages', 'dsh-compose
           await change;
         } catch (error) {
           return json({ error: String(error?.message ?? error) }, 500);
+        } finally {
+          if (!body.on) { stopping--; schedule(); }
         }
       }
       return json({ on });
@@ -528,6 +607,7 @@ export function installPdos(ctx, home, dir = join(home, 'storages', 'dsh-compose
         } catch (error) {
           ctx.logger?.warn?.(`dsh-composer-plus: PDOS → Damon sync failed: ${String(error?.message ?? error).slice(0, 300)}`);
         }
+        schedule();
         return json({ ok: true, rev: store.state.rev, result });
       } catch (error) {
         if (error instanceof CommandError) {
@@ -606,6 +686,7 @@ export function installPdos(ctx, home, dir = join(home, 'storages', 'dsh-compose
             ...(body.passed !== undefined ? { passed: body.passed } : {}),
           },
         });
+        schedule();
         return json({ ok: true, rev: store.state.rev, result });
       } catch (error) {
         if (error instanceof CommandError) {

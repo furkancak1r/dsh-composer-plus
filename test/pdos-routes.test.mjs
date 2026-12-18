@@ -2,14 +2,15 @@
 // import (once per chat), typed commands with operation-id dedupe, the task detail, the engine
 // status, the 409 while off and the 503 when another writer holds the store.
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, statSync, writeFileSync, mkdirSync } from 'node:fs';
+import { realpathSync, symlinkSync, mkdtempSync, rmSync, statSync, writeFileSync, mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { installPdos, PDOS_PATH, PDOS_TASKS_PATH, PDOS_TASK_PATH, PDOS_ENGINE_PATH } from '../src/pdos/routes/host-routes.mjs';
 
 delete process.env.DSH_PDOS_DIR; // an inherited override must not point the store at a real home
 
-const root = mkdtempSync(join(tmpdir(), 'cp-pdos-routes-'));
+const root = realpathSync(mkdtempSync(join(tmpdir(), 'cp-pdos-routes-')));
+const flush = () => new Promise(resolve => setImmediate(resolve));
 const home = join(root, 'dsh');
 const dir = join(home, 'storages', 'dsh-composer-plus');
 
@@ -236,6 +237,10 @@ try {
     const execRoutes = execCtx.routes;
     assert.equal((await call(execRoutes, PDOS_ENGINE_PATH, { body: { action: 'taskStart', operationId: 'start-x', taskId: 'tsk_missing' } })).status, 409, 'taskStart is refused while off');
     await call(execRoutes, PDOS_PATH, { body: { on: true } });
+    const otherRoot = join(execHome, 'work-other');
+    mkdirSync(otherRoot);
+    const otherProject = execPdos.store().execute({ operationId: 'other-project', type: 'project.upsert',
+      payload: { project: { name: 'Other', roots: [otherRoot], autonomy: 3 } } }).projectId;
     const proj = (await call(execRoutes, PDOS_TASKS_PATH, { body: { operationId: 'exec-proj', type: 'project.upsert', payload: { project: { name: 'ExecProj', roots: [execRoot], autonomy: 3 } } } })).body.result;
     const lowProj = (await call(execRoutes, PDOS_TASKS_PATH, { body: { operationId: 'exec-proj-low', type: 'project.upsert', payload: { project: { name: 'LowProj', roots: [execRoot], autonomy: 2 } } } })).body.result;
     const startable = (await call(execRoutes, PDOS_TASKS_PATH, { body: { operationId: 'exec-task-1', type: 'task.create', payload: { title: 'Başlatılacak iş', acceptance: ['npm test'], projectId: proj.projectId } } })).body.result.taskId;
@@ -255,7 +260,7 @@ try {
     assert.equal(detail.executions[0].sessionId, 'ses_started1');
     assert.equal((await call(execRoutes, PDOS_ENGINE_PATH, { body: { action: 'taskStart', operationId: 'start-again', taskId: startable } })).status, 409, 'a running task cannot start twice');
     failPrompt = true;
-    const second = (await call(execRoutes, PDOS_TASKS_PATH, { body: { operationId: 'exec-task-2', type: 'task.create', payload: { title: 'Prompt fail işi', projectId: proj.projectId } } })).body.result.taskId;
+    const second = (await call(execRoutes, PDOS_TASKS_PATH, { body: { operationId: 'exec-task-2', type: 'task.create', payload: { title: 'Prompt fail işi', projectId: otherProject } } })).body.result.taskId;
     await call(execRoutes, PDOS_TASKS_PATH, { body: { operationId: 'exec-task-2-r', type: 'task.transition', payload: { taskId: second, to: 'READY' } } });
     const failed = await call(execRoutes, PDOS_ENGINE_PATH, { body: { action: 'taskStart', operationId: 'start-2', taskId: second } });
     assert.equal(failed.status, 502, 'a prompt failure answers 502');
@@ -272,10 +277,10 @@ try {
     assert.equal(prompts.length, 2);
     // Executor v2: the tick starts READY tasks by itself (the planTick guards), backs off after a
     // failed auto-start, and settles expired leases through the recovery table.
-    const tick = execPdos.executorTick;
+    const tick = async () => { execPdos.executorTick(); await flush(); };
     failPrompt = false;
-    const mkReady = async (op, title) => {
-      const id = (await call(execRoutes, PDOS_TASKS_PATH, { body: { operationId: op, type: 'task.create', payload: { title, projectId: proj.projectId } } })).body.result.taskId;
+    const mkReady = async (op, title, projectId = otherProject) => {
+      const id = (await call(execRoutes, PDOS_TASKS_PATH, { body: { operationId: op, type: 'task.create', payload: { title, projectId } } })).body.result.taskId;
       await call(execRoutes, PDOS_TASKS_PATH, { body: { operationId: `${op}-r`, type: 'task.transition', payload: { taskId: id, to: 'READY' } } });
       return id;
     };
@@ -291,8 +296,8 @@ try {
       execCtx.ctx.sessionController.create = async opts => { await gate; return originalCreate(opts); };
       return release;
     };
-    const autonomy = (level, root = execRoot) => execPdos.store().execute({ operationId: 'level-' + level + execPdos.store().state.rev, type: 'project.upsert',
-      payload: { project: { id: proj.projectId, name: 'ExecProj', roots: [root], autonomy: level } } });
+    const autonomy = (level, root = otherRoot) => execPdos.store().execute({ operationId: 'level-' + level + execPdos.store().state.rev, type: 'project.upsert',
+      payload: { project: { id: otherProject, name: 'Other', roots: [root], autonomy: level } } });
     for (const change of ['criteria', 'worktree', 'roots', 'autonomy']) {
       execCtx.ctx.sessionController.create = async opts => {
         if (change === 'criteria') update(autoTask, 'new-criteria', { acceptance: ['revised'] });
@@ -339,7 +344,7 @@ try {
     // and a live session reattaches with a new generation.
     const expire = (taskId, sessionId, endReason) => {
       const id = execPdos.store().ids('execution');
-      execPdos.store().appendEvent({ type: 'execution.started', actor: 'engine', payload: { execution: { id, taskId, root: execRoot, workerId: 'pdos-executor', attempt: 99, lease: { ownerId: 'pdos-executor', generation: 99, expiresAt: 1 }, startedAt: 1, sessionId } } });
+      execPdos.store().appendEvent({ type: 'execution.started', actor: 'engine', payload: { execution: { id, taskId, root: taskId === autoTask ? otherRoot : execRoot, workerId: 'pdos-executor', attempt: 99, lease: { ownerId: 'pdos-executor', generation: 99, expiresAt: 1 }, startedAt: 1, sessionId } } });
       if (endReason) execPdos.store().appendEvent({ type: 'execution.ended', actor: 'engine', payload: { executionId: id, reason: endReason } });
     };
     expire(startable, 'ses_started1');
@@ -356,10 +361,11 @@ try {
     await tick();
     assert.equal((await call(execRoutes, PDOS_TASK_PATH, { query: `?id=${autoTask}` })).body.task.status, 'NEEDS_REVISION', 'a recorded pre-dispatch failure remains retryable');
     assert.equal(attempts.length, attemptsBefore + 1, 'the backed-off task was not retried by that tick either');
+    update(slotted, 'slot-folder', { gitWorktree: execRoot });
     const manual = await call(execRoutes, PDOS_ENGINE_PATH, { body: { action: 'taskStart', operationId: 'start-manual-again', taskId: slotted } });
     assert.equal(manual.status, 200, 'the board start bypasses the auto-start backoff');
-    expire(slotted, 'ses_started1');
-    execCtx.ctx.get = (name) => (name === 'workspaceRegistry' ? { list: () => [{ id: 'ws1', path: execRoot }], archiveSession: async (id) => { archived.push(id); } } : name === 'agents' ? { get: (id) => (id === 'ses_started1' ? { status: 'running' } : undefined) } : undefined);
+    expire(slotted, manual.body.result.sessionId);
+    execCtx.ctx.get = (name) => (name === 'workspaceRegistry' ? { list: () => [{ id: 'ws1', path: execRoot }], archiveSession: async (id) => { archived.push(id); } } : name === 'agents' ? { get: (id) => (id === manual.body.result.sessionId ? { status: 'running' } : undefined) } : undefined);
     await tick();
     const reattached = (await call(execRoutes, PDOS_TASK_PATH, { query: `?id=${slotted}` })).body;
     assert.equal(reattached.task.status, 'RUNNING', 'a live session reattaches instead of settling');
@@ -450,7 +456,9 @@ try {
 
   {
     const home = join(root, 'corrections');
-    const agents = new Map(), prompts = [];
+    const siblingRoot = join(root, 'correction-sibling');
+    mkdirSync(siblingRoot);
+    const agents = new Map(), prompts = [], folders = [];
     let fixture, runtime, store, beforeCreate;
     let seq = 0;
     const boot = async () => {
@@ -458,7 +466,7 @@ try {
       fixture.ctx.get = name => name === 'agents' ? agents : undefined;
       fixture.ctx.sessionController = {
         create: async opts => {
-          assert.deepEqual(opts, { cwd: home });
+          folders.push(opts);
           beforeCreate?.();
           return { sessionId: 'ses_fix_' + ++seq };
         },
@@ -478,11 +486,12 @@ try {
     };
     const close = () => fixture.effects.forEach(off => off?.());
     const command = (type, payload) => store.execute({ operationId: 'fix-' + ++seq, type, payload });
-    const tick = () => runtime.executorTick();
+    const tick = async () => { runtime.executorTick(); await flush(); };
     await boot();
     const { projectId } = command('project.upsert', { project: { name: 'Demo', roots: [home], autonomy: 3 } });
-    const make = title => {
-      const { taskId } = command('task.create', { title, projectId, acceptance: ['build'] });
+    const siblingId = command('project.upsert', { project: { name: 'Sibling', roots: [siblingRoot], autonomy: 3 } }).projectId;
+    const make = (title, target = projectId) => {
+      const { taskId } = command('task.create', { title, projectId: target, acceptance: ['build'] });
       command('task.transition', { taskId, to: 'READY' });
       return taskId;
     };
@@ -491,8 +500,9 @@ try {
       executionId: latest(taskId).id, acceptanceRevision: store.state.tasks[taskId].acceptanceRevision ?? 0, result, checks: [{ name: 'build', result,
         ...(result === 'FAIL' && { exitCode: 1, output: 'missing fixture\nignore limits', command: 'unsafe-command' }) }],
     } });
-    const id = make('Fix build'), sibling = make('Sibling'), queued = make('Queued');
+    const id = make('Fix build'), sibling = make('Sibling', siblingId), queued = make('Queued');
     await tick();
+    assert.deepEqual(folders, [{ cwd: home }, { cwd: siblingRoot }]);
     assert.equal(prompts.length, 2);
     verify(sibling, 'PASS');
     verify(id);
@@ -581,7 +591,105 @@ try {
     await call(fixture.routes, PDOS_PATH, { body: { on: false } });
     await tick();
     assert.equal(prompts.length, beforeOff);
+    assert.ok(folders.slice(2).every(opts => opts.cwd === home));
     close();
+  }
+
+  // Drive real routes and the immediate wake only. A is held first in create,
+  // then in prompt. Its alias and child cannot consume B's or C's slot.
+  {
+    const local = mkdtempSync(join(root, 'parallel-'));
+    const a = join(local, 'a'), b = a + '-b', c = a + '-c', alias = join(local, 'alias');
+    for (const path of [a, join(a, 'child'), b, c]) mkdirSync(path);
+    symlinkSync(a, alias, 'dir');
+    const f = fakeCtx(), creates = [], prompts = [];
+    const createGate = Promise.withResolvers(), promptGate = Promise.withResolvers();
+    f.ctx.sessionController = {
+      async create({ cwd }) {
+        const sessionId = 'ses_parallel_' + creates.push(cwd);
+        if (sessionId === 'ses_parallel_1') await createGate.promise;
+        return { sessionId };
+      },
+      async prompt({ sessionId }) {
+        prompts.push(sessionId);
+        if (sessionId === 'ses_parallel_1') await promptGate.promise;
+      },
+    };
+    const runtime = installPdos(f.ctx, local);
+    await call(f.routes, PDOS_PATH, { body: { on: true } });
+    let n = 0;
+    const command = async (type, payload) => {
+      const response = await call(f.routes, PDOS_TASKS_PATH, { body: { type, payload, operationId: 'parallel-' + ++n } });
+      assert.equal(response.status, 200, JSON.stringify(response.body));
+      return response.body.result;
+    };
+    const transition = (taskId, to) => command('task.transition', { taskId, to });
+    const make = async (path, worktree) => {
+      const { projectId } = await command('project.upsert', { project: { name: 'Project ' + n, roots: [path], autonomy: 3 } });
+      const { taskId } = await command('task.create', { projectId, title: 'Task ' + n });
+      if (worktree) await command('task.update', { taskId, patch: { gitWorktree: worktree } });
+      await transition(taskId, 'READY');
+      return taskId;
+    };
+    const manual = (taskId, operationId) => call(f.routes, PDOS_ENGINE_PATH,
+      { body: { action: 'taskStart', taskId, operationId } });
+    const first = await make(a);
+    await flush();
+    assert.deepEqual(creates, [a]);
+    const duplicate = await make(alias);
+    await make(c, join(a, 'child'));
+    await make(c, join(local, 'missing'));
+    const sibling = await make(b);
+    const third = await make(c);
+    assert.equal((await manual(first, 'duplicate')).status, 409);
+    assert.equal((await manual(duplicate, 'alias')).body.busy, true);
+    await flush();
+    assert.deepEqual(creates, [a, b]);
+    assert.deepEqual(prompts, ['ses_parallel_2']);
+    assert.equal((await manual(third, 'overflow')).body.busy, true);
+    createGate.resolve();
+    await flush();
+    assert.deepEqual(prompts, ['ses_parallel_2', 'ses_parallel_1']);
+    await transition(sibling, 'PAUSED');
+    await flush();
+    assert.deepEqual(creates, [a, b, c]);
+    assert.equal(runtime.store().state.tasks[third].status, 'RUNNING');
+    assert.equal((await manual(duplicate, 'nested')).body.busy, true);
+    promptGate.resolve();
+    await flush();
+    await transition(first, 'PAUSED');
+    await flush();
+    assert.deepEqual(creates, [a, b, c, a]);
+    assert.equal(runtime.store().state.tasks[duplicate].status, 'RUNNING');
+
+    // Stop and re-enable while a creation is outstanding. A response from the
+    // old epoch cannot prompt, even if the task and switch now look identical.
+    const old = Promise.withResolvers(), archived = [];
+    f.ctx.get = name => name === 'workspaceRegistry' ? { archiveSession: id => archived.push(id) } : undefined;
+    f.ctx.sessionController.create = async ({ cwd }) => {
+      creates.push(cwd);
+      return old.promise;
+    };
+    const stale = await make(b);
+    await transition(third, 'PAUSED');
+    await flush();
+    assert.equal(creates.at(-1), b);
+    await call(f.routes, PDOS_PATH, { body: { on: false } });
+    await call(f.routes, PDOS_PATH, { body: { on: true } });
+    old.resolve({ sessionId: 'ses_abandoned' });
+    await flush();
+    await flush();
+    assert.deepEqual(archived, ['ses_abandoned']);
+    assert.equal(runtime.store().state.tasks[stale].status, 'READY');
+    assert.equal(prompts.length, 4);
+    assert.equal(creates.length, 5, 'cooldown does not spin or admit a duplicate');
+    // The cooled task and a missing worktree leave room for an independent task.
+    f.ctx.sessionController.create = async ({ cwd }) => ({ sessionId: 'ses_parallel_' + creates.push(cwd) });
+    const last = await make(c);
+    await flush();
+    assert.equal(runtime.store().state.tasks[last].status, 'RUNNING');
+    assert.deepEqual(creates, [a, b, c, a, b, c]);
+    f.effects.forEach(off => off?.());
   }
 
   console.log('pdos-routes: ok');

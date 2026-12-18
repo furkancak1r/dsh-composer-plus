@@ -21,12 +21,26 @@ const { chromium } = require(process.env.PLAYWRIGHT);
 const repo = fileURLToPath(new URL('..', import.meta.url));
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-// --- fake OpenAI-compatible model: not called by this check, but the profile needs one ---
+// Hold both executor replies until the independent chats reach the model.
+const receipts = [];
+const pending = new Set();
+const release = Promise.withResolvers();
 const fake = createServer((req, res) => {
   let body = '';
   req.on('data', (c) => { body += c; });
-  req.on('end', () => {
+  req.on('end', async () => {
     if (!req.url.includes('chat/completions')) { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"data":[{"id":"demo"}]}'); return; }
+    const { messages, tools } = JSON.parse(body);
+    const user = messages.findLast(m => m.role === 'user' && JSON.stringify(m.content).includes('PDOS görevi: Queue probe'));
+    if (user && tools?.length) {
+      const text = typeof user.content === 'string' ? user.content : user.content.map(c => c.text).join('');
+      const title = text.split('PDOS görevi: ')[1].split('\n')[0];
+      receipts.push(title);
+      pending.add(res);
+      res.once('close', () => pending.delete(res));
+      console.log('PDOS model receipt:', title);
+      await release.promise;
+    }
     res.writeHead(200, { 'content-type': 'text/event-stream' });
     const base = { id: 'x', object: 'chat.completion.chunk', created: 1, model: 'demo' };
     res.write(`data: ${JSON.stringify({ ...base, choices: [{ index: 0, delta: { role: 'assistant', content: 'Done.' }, finish_reason: 'stop' }], usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } })}\n\n`);
@@ -72,12 +86,17 @@ try {
   name: "@deepseek-ai/dsh-agent-default-model"
   config: { provider: demo, model: demo }
 `);
+  const sibling = join(home, 'projects', 'acme-api');
+  await mkdir(sibling);
+  const siblingId = randomUUID();
   const workspaceId = randomUUID();
   const now = new Date().toISOString();
   await mkdir(join(home, 'storages/dsh-composer-plus'), { recursive: true });
   await writeFile(join(home, 'storages/workspace.json'), JSON.stringify({ unit: { name: 'workspace', version: 2 },
-    global: { initialized: true, workspaceIds: [workspaceId], archivedSessionIds: [], pinnedSessionIds: [], defaultWorkspaceId: workspaceId },
-    tables: { workspaces: { [workspaceId]: { path: project, title: 'acme-web', sessionIds: [], createdAt: now, updatedAt: now } } } }));
+    global: { initialized: true, workspaceIds: [workspaceId, siblingId], archivedSessionIds: [], pinnedSessionIds: [], defaultWorkspaceId: workspaceId },
+    tables: { workspaces: {
+      [siblingId]: { path: sibling, title: 'acme-api', sessionIds: [], createdAt: now, updatedAt: now },
+      [workspaceId]: { path: project, title: 'acme-web', sessionIds: [], createdAt: now, updatedAt: now } } } }));
   await writeFile(join(home, 'storages/dsh-composer-plus/pdos-switch.json'), JSON.stringify({ on: true }));
 
   // Seed tasks through the real store (the same commands the Host uses).
@@ -171,6 +190,68 @@ try {
     await sheet.waitFor({ state: 'detached' });
     await selectProject('All projects');
     await running.getByText('Fix the login redirect').waitFor();
+    // Test the executor only after the original Today UI assertions.
+    const api = async (route, body, expected = 200) => {
+      const { status, data } = await page.evaluate(async ({ route, body }) => {
+        const response = await fetch('/api/composer-plus.pdos-' + route, body && {
+          method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body),
+        });
+        return { status: response.status, data: await response.json() };
+      }, { route, body });
+      assert.equal(status, expected, route + ' ' + JSON.stringify(data).slice(0, 300));
+      return data;
+    };
+    const command = async (type, payload, operationId = randomUUID()) =>
+      (await api('tasks', { type, payload, operationId })).result;
+    const transition = (taskId, to, operationId) => command('task.transition', { taskId, to }, operationId);
+    await transition(login, 'PAUSED');
+    await transition(notes, 'BACKLOG');
+    const register = async (name, root) => (await command('project.upsert', {
+      project: { name, roots: [root], autonomy: 3 },
+    })).projectId;
+    const unavailable = await register('Unavailable', join(home, 'missing'));
+    const enqueue = async (projectId, number, priority) => {
+      const { taskId } = await command('task.create', { projectId, title: 'Queue probe ' + number, priority });
+      await transition(taskId, 'READY', 'ready-' + number);
+      return taskId;
+    };
+    const blocked = [];
+    for (let n = 1; n <= 58; n++) blocked.push(await enqueue(unavailable, n, 'P0'));
+    const checkBlocked = async () => {
+      const { tasks } = await api('tasks?limit=200');
+      assert.deepEqual(tasks.filter(t => t.status === 'READY').map(t => t.id).sort(), [...blocked].sort());
+      assert.ok(tasks.filter(t => blocked.includes(t.id)).every(t => !t.sessionIds.length && t.priority === 'P0'));
+    };
+    await checkBlocked();
+    assert.deepEqual(receipts, []);
+    const waitReceipt = async number => {
+      const title = 'Queue probe ' + number;
+      for (let i = 0; i < 150 && !receipts.includes(title); i++) await pause(100);
+      assert.ok(receipts.includes(title), 'missing ' + title + ', received ' + JSON.stringify(receipts));
+    };
+    const first = await enqueue(await register('Web worker', project), 59, 'P1');
+    await waitReceipt(59);
+    const second = await enqueue(await register('API worker', sibling), 60, 'P2');
+    await waitReceipt(60);
+    const sessions = new Set();
+    for (const [number, id, root] of [[59, first, project], [60, second, sibling]]) {
+      await transition(id, 'READY', 'ready-' + number); // replay the exact request
+      await api('engine', { action: 'taskStart', taskId: id, operationId: randomUUID() }, 409);
+      const { task, executions } = await api('task?id=' + id);
+      assert.equal(task.status, 'RUNNING');
+      assert.equal(executions.length, 1);
+      assert.equal(executions[0].root, root);
+      assert.deepEqual(task.sessionIds, [executions[0].sessionId]);
+      sessions.add(executions[0].sessionId);
+    }
+    assert.equal(sessions.size, 2);
+    await checkBlocked();
+    assert.equal(pending.size, 2, 'both model connections still open after duplicate starts');
+    release.resolve();
+    await pause(1200);
+    assert.equal(pending.size, 0, 'both responses completed');
+    assert.deepEqual(receipts, ['Queue probe 59', 'Queue probe 60']);
+    console.log('PDOS: 58 unavailable READY tasks skipped, #59 and sibling overlapped, duplicate starts rejected');
     assert.deepEqual(errors, []);
     console.log('browser-pdos: ok');
     await context.close();
@@ -178,6 +259,7 @@ try {
     console.error(`FAIL: ${error?.stack ?? error}\n--- dsh log (end) ---\n${log.slice(-3000)}`);
     process.exitCode = 1;
   } finally {
+    release.resolve();
     child.kill('SIGTERM');
     await new Promise((r) => (child.exitCode !== null ? r() : child.once('exit', r)));
     if (process.exitCode !== 1) await rm(home, { recursive: true, force: true });
@@ -185,4 +267,5 @@ try {
 } finally {
   await browser.close();
   fake.close();
+  fake.closeAllConnections();
 }
