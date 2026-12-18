@@ -3098,7 +3098,11 @@
     "assistantNotify.project.off": "Berichtet nicht an Damon",
     "assistantNotify.project.onHint": "Die Chats dieses Projekts berichten an Damon. Klicken, um das ganze Projekt auszuschalten.",
     "assistantNotify.project.offHint": "Die Chats dieses Projekts berichten nicht an Damon. Klicken, um das ganze Projekt einzuschalten.",
-    "projectPin.inGroup": "in {name}"
+    "projectPin.inGroup": "in {name}",
+    "feature.assistantAutoQueue": "Automatische Warteschlangenprüfung",
+    "feature.assistantAutoQueue.description": "Standardmäßig aus. Aktiviere den Assistenten und sein Statusfeld. Sende Damon einen einzelnen exakten Titel als Klartext, übergib die Aufgabe oder sende bis zu acht Zeilen mit jeweils Queue: oder Kuyruk: vor dem exakten Titel.",
+    "assistantAutoQueue.down": "Diese Einstellung konnte nicht gespeichert werden: {error}",
+    "assistantAutoQueue.restart": "Automatische Warteschlangenprüfung — Starte dsh neu."
   },
   "common": {
     "ok": "OK",

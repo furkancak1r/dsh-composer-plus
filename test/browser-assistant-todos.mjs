@@ -35,7 +35,7 @@ import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { SUBAGENT_LINES } from '../index.js';
+import { ASSISTANT_AUTO_QUEUE_PATH, SUBAGENT_LINES } from '../index.js';
 const require = createRequire(import.meta.url);
 if (!process.env.PLAYWRIGHT || process.argv.length < 3) throw Error('Set PLAYWRIGHT and pass one or more dsh CLI entry paths');
 const { chromium } = require(process.env.PLAYWRIGHT);
@@ -423,6 +423,28 @@ try {
         'the tabs with counts: no Problem tab; Running shows, Done not');
       assert.equal((await panel.locator('.cp-st-runline').innerText()).trim(), '0 running · 3 queued', 'the Running line: nothing runs, 3 in the assistant\'s queue');
       assert.deepEqual((await cards('suruyor').locator('.cp-cs-title').allInnerTexts()).sort(), ['Book flights', 'Call the bank', 'Draft the report'], 'the assistant\'s items are Running cards');
+      const autoQueue = (on) => page.evaluate(async ({ path, on }) => {
+        const response = await fetch(path, on === undefined ? {} : {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ on }),
+        });
+        if (!response.ok) throw new Error(`Auto queue ${response.status}: ${await response.text()}`);
+        return response.json();
+      }, { path: ASSISTANT_AUTO_QUEUE_PATH, on });
+      assert.deepEqual(await autoQueue(), { on: false });
+      for (const enabled of [false, true]) {
+        if (enabled) assert.deepEqual(await autoQueue(true), { on: true });
+        const start = calls.length;
+        await send('Book flights');
+        await until(() => calls.length > start, 'plain queue request reached model');
+        assert.equal(calls[start].newest.trim(), 'Book flights');
+        if (enabled) await until(() => calls.length > start + 1, 'auto queue wake reached model', 10000);
+        await pause(1000);
+        const wakes = calls.slice(start + 1).map(c => c.newest.trim());
+        assert.equal(wakes.length, enabled ? 1 : 0, `queue wakes with auto queue ${enabled}: ${JSON.stringify(wakes)}`);
+        if (enabled) assert.match(wakes[0], /^Review queued to-do IDs /, 'wake must deliver the queue review to the model');
+      }
+      assert.deepEqual(await autoQueue(false), { on: false });
+      note('Auto queue: plain matching request wakes Damon once only when enabled');
       assert.doesNotMatch(await panel.evaluate((el) => el.textContent), /You will do|Damon will do|You do it|The assistant does it/, 'no owner groups, no owner line');
       assert.equal(await panel.locator('.cp-st-body').getByRole('button', { name: /^Give to the assistant/ }).count(), 0, 'no Give to the assistant button on the assistant\'s items');
       for (const title of ['Book flights', 'Call the bank', 'Draft the report']) {

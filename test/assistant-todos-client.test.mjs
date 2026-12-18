@@ -22,7 +22,7 @@ globalThis.document = { visibilityState: 'visible', body: { tag: 'body' }, activ
 const tick = async () => { for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r)); };
 
 const NOW = Date.now();
-let switchOn = true;
+let switchOn = true; let autoQueue = false;
 let items = [{ id: 'aaaaaaaa', text: 'Prosolocal\'i internete açmak', owner: 'user', created: 1 }, { id: 'bbbbbbbb', text: 'Rapor yaz', owner: 'agent', created: 2 }];
 let tasks = [{ id: 'c-run', title: 'Research Rome', state: 'running', started: NOW - 125000 }, { id: 'c-done', title: 'Flights', state: 'done', started: NOW - 600000, ended: NOW - 60000, result: 'Flights found: 3 options' }];
 let projects = [{ id: 'w-web', title: 'acme-web', count: 2, updated: NOW, chats: [{ id: 's-web', title: 'Login page', updated: NOW - 1000, running: true }] }, { id: 'w-cli', title: 'weather-cli', count: 1, updated: NOW - 5000, chats: [{ id: 's-cli', title: 'Weather', updated: NOW - 5000, running: false }] }];
@@ -36,6 +36,10 @@ let outage; // the Host's `outage` (Resume after an AIProxy outage): {at, chats:
 let suggestCards; let sgAskedAt = null; let sgMissed = false; let sgFail = null; let sgDismissFail = false; let sgStopped = false; let stopGate = null; let stopFail = null;
 globalThis.fetch = async (url, init) => {
   const u = String(url);
+  if (u === '/api/composer-plus.assistant-auto-queue') {
+    if (init?.method === 'POST') autoQueue = JSON.parse(init.body).on;
+    return Response.json({ on: autoQueue });
+  }
   if (u === '/api/composer-plus.assistant-status') return Response.json({ sessionId: 's-assistant' });
   if (u.startsWith('/api/composer-plus.assistant-todos')) {
     if (init?.method === 'POST') {
@@ -173,13 +177,11 @@ const summaryWin = (tr) => find(tr, (n) => n.portal?.t?.name === 'SummaryDialog'
 tree = panel();
 const root = find(tree, (n) => n.p?.['data-composer-plus-todos'] === '')[0];
 assert.ok(root, 'the panel shows'); assert.equal(root.t, 'section');
-// Damon card stack (2026-11-19): above the chat (`top`), the first flex item of dsh's chat body, as wide as the chat column.
-const style = find(root, (n) => n.t === 'style')[0]; assert.match(style.c[0], /\{order:-1;flex:none;[^}]*width:var\(--dsh-chat-content-width,720px\)[^}]*max-height:40vh/, 'above the chat, at most 40% high');
-assert.doesNotMatch(style.c[0], /\[data-composer-plus-todos\]\{[^}]*position:absolute/, 'only the side place is absolute');
+const style = find(root, (n) => n.t === 'style')[0];
+assert.match(style.c[0], /\.cp-st-tabs\{[^}]*margin-bottom:8px/);
 assert.doesNotMatch(style.c[0], /:has\(> \[data-composer-plus-todos\]\)/, 'no :has() rule on the chat body');
-// The place (Furkan, 2026-11-20): at the right of the chat by default (the old Durum panel's place), above the chat with
-// the place button; the choice is kept in this browser. Flat inside: no card, tile or summary has its own background.
-assert.match(style.c[0], /@media \(min-width:1000px\)\{\[data-composer-plus-todos\]\[data-place="side"\]\{position:absolute;top:12px;right:20px;[^}]*width:300px[^}]*\}\[data-composer-plus-status-seat="open"\] \[data-conversation-scroll\]\{padding-right:max\(var\(--dsh-chat-end-inset,0px\),calc\(332px - var\(--dsh-chat-end-inset,0px\) \* 10000000\)\)\}/, 'side: at the right, the chat moves left (332px, or dsh\'s end inset so its Session panel can dock)');
+// Always right, including narrow windows and browsers with the old top preference.
+assert.match(style.c[0], /\[data-composer-plus-todos\]\[data-place="side"\]\{position:absolute;top:12px;right:20px;[^}]*width:300px[^}]*\}\[data-composer-plus-status-seat="open"\] \[data-conversation-scroll\]\{padding-right:max\(var\(--dsh-chat-end-inset,0px\),calc\(332px - var\(--dsh-chat-end-inset,0px\) \* 10000000\)\)\}/, 'side: at the right, the chat moves left (332px, or dsh\'s end inset so its Session panel can dock)');
 for (const cls of ['cp-cs-card', 'cp-st-summary']) assert.doesNotMatch(style.c[0], new RegExp(`\\.${cls}\\{[^}]*background:(?!none)`), `${cls}: no background (no box in a box)`);
 // One list (Furkan, 2026-11-23): the left line only on the active item; no rules of the old Kartlar/Kuyruk/Brifing views.
 assert.match(style.c[0], /\.cp-cs-card\{[^}]*border-left:2px solid transparent[^}]*\}[^{]*\.cp-cs-card\[data-active\]\{border-left-color:var\(--cp-co\)\}/, 'the left line only on the active item');
@@ -190,20 +192,19 @@ assert.doesNotMatch(style.c[0], /cp-cs-views|cp-q-|cp-b-|data-view|\.cp-st-ask\{
   assert.equal(mem.get('dsh-composer-plus.status-place'), undefined, 'nothing saved yet');
   assert.equal(rootOf(tree).p['data-place'], 'side', 'the right side by default');
   assert.equal(attrs.get('data-composer-plus-status-seat'), 'open', 'the open side panel moves the chat left');
-  let b = placeBtn(tree);
-  // A row of the header's "…" menu: its text is its name (no aria-label, no tooltip).
-  assert.ok(b, 'the place row'); assert.equal(b.p.type, 'button'); assert.equal(b.p.role, 'menuitem');
-  assert.equal(text(b).trim(), 'status.placeTop', 'its name says where it moves the panel');
-  b.p.onClick(); let tr = panel();
-  assert.equal(rootOf(tr).p['data-place'], 'top', 'above the chat after a click');
-  assert.equal(mem.get('dsh-composer-plus.status-place'), 'top', 'the choice is saved');
-  assert.equal(attrs.get('data-composer-plus-status-seat'), 'closed', 'above the chat: the chat keeps its width');
-  b = placeBtn(tr); assert.equal(text(b).trim(), 'status.placeSide');
-  // A new page (a reload) reads the saved place.
-  rt.clear(); tr = panel(); assert.equal(rootOf(tr).p['data-place'], 'top', 'a reload keeps the place');
-  placeBtn(tr).p.onClick(); tr = panel();
-  assert.equal(rootOf(tr).p['data-place'], 'side'); assert.equal(mem.get('dsh-composer-plus.status-place'), 'side');
-  rt.clear(); tr = panel(); assert.equal(rootOf(tr).p['data-place'], 'side', 'a reload keeps the right side');
+  assert.equal(placeBtn(tree), undefined);
+  mem.set('dsh-composer-plus.status-place', 'top');
+  rt.clear(); let tr = panel();
+  assert.equal(rootOf(tr).p['data-place'], 'side');
+  assert.equal(placeBtn(tr), undefined);
+  mem.delete('dsh-composer-plus.status-place');
+  const filter = (view) => find(view, (n) => n.t === 'select' && n.p.id?.endsWith('-project-filter'))[0];
+  assert.match(text(filter(tr)), /board.allProjects.*acme-web.*weather-cli/);
+  filter(tr).p.onChange({ target: { value: 'w-cli' } }); tr = panel();
+  assert.equal(filter(tr).p.value, 'w-cli');
+  assert.doesNotMatch(text(tr), /Research Rome/);
+  filter(tr).p.onChange({ target: { value: '' } }); tr = panel();
+  assert.match(text(tr), /Research Rome/);
   // Folded at the right, the panel still shows its header (and an Onay card): the chat keeps its room (review).
   find(tr, (n) => n.t === 'button' && n.p.className === 'cp-td-head')[0].p.onClick(); tr = panel();
   assert.equal(rootOf(tr).p['data-open'], 'false', 'folded'); assert.equal(attrs.get('data-composer-plus-status-seat'), 'open', 'folded at the right: the chat stays moved left');
@@ -233,9 +234,10 @@ assert.doesNotMatch(style.c[0], /cp-cs-views|cp-q-|cp-b-|data-view|\.cp-st-ask\{
     dshPanel.dataset.sessionPanel = 'overlay'; panel(); tr = panel();
     assert.equal(rootOf(tr).p['data-beside-dsh-panel'], undefined, 'dsh\'s panel over the chat (no room): the stack stays at its old place');
     assert.equal(attrs.get('data-composer-plus-status-seat'), 'open');
-    dshPanel.dataset.sessionPanel = 'docked'; placeBtn(tr).p.onClick(); panel(); tr = panel();
-    assert.equal(rootOf(tr).p['data-beside-dsh-panel'], undefined, 'above the chat: not under dsh\'s panel'); assert.equal(attrs.get('data-composer-plus-status-seat'), 'closed', 'above the chat: dsh\'s panel keeps its own height');
-    placeBtn(tr).p.onClick(); for (const k of ['ownerDocument', 'contains', 'getBoundingClientRect']) delete body[k];
+    dshPanel.dataset.sessionPanel = 'docked'; panel(); tr = panel();
+    assert.equal(rootOf(tr).p['data-beside-dsh-panel'], '');
+    assert.equal(placeBtn(tr), undefined);
+    for (const k of ['ownerDocument', 'contains', 'getBoundingClientRect']) delete body[k]; panel(); tr = panel();
     panel(); tr = panel(); assert.equal(rootOf(tr).p['data-beside-dsh-panel'], undefined, 'older dsh (no panel): the old place'); assert.equal(attrs.get('data-composer-plus-status-seat'), 'open');
   }
   // Unmount (the feature goes off, the chat closes): the cleanup of the newest draw takes the mark off dsh's chat body
@@ -853,6 +855,8 @@ const cardsOf = (tr, g) => find(tr, (n) => n.t === 'li' && n.p.className === 'cp
   assert.ok(r.cv, 'the canvas'); assert.ok(typeof keyListener === 'function', 'Esc listens while the canvas is open');
   // The same data: the groups as islands (the mockup's places around the hub), every card of the list in its island, the
   // Onay card with its Approve, the Kararlar island with the notes' button.
+  const selector = find(r.cvTree, (n) => n.t === 'select' && n.p.id?.endsWith('-project-filter'))[0];
+  assert.ok(selector, 'canvas includes the project selector');
   const islandKeys = r.cv.p.islands.map((i) => i.key);
   // Güncellemeler: the reply cards (assistantReplyCards is on); Özet only with a summary or Projects open.
   assert.deepEqual(islandKeys, ['updates', 'onay', 'senden', 'sorun', 'suruyor', 'bitti', 'kararlar'], 'the islands: the panel\'s groups');
@@ -1620,6 +1624,11 @@ assert.equal(seatOut('s-assistant').t, 'span'); assert.equal(seatOut('s-assistan
 // Switched off: the seat and the overlay entries go. An open summary request ends (on again, the card does not wait), and
 // the answer to a request that was sent while it went off sets no timer and no state.
 const settings = [...live.values()].find(([o]) => o.name === 'settings.section')[0];
+for (const on of [false, true, false]) {
+  if (autoQueue !== on) await settings.inject().setFeature('assistantAutoQueue', on);
+  assert.equal(autoQueue, on);
+  assert.equal(settings.inject().hooks.composerPlusToggles.getSnapshot().assistantAutoQueue, on);
+}
 await store.askSummary('s-assistant'); assert.equal(store.of('s-assistant').ask.state, 'waiting');
 await settings.inject().setFeature('assistantTodos', false); await tick();
 assert.equal(entry('conversation.input.dock', 'assistant-todos'), undefined); assert.equal(entry('shell.overlay', 'assistant-status'), undefined);

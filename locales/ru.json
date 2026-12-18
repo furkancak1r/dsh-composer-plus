@@ -3098,7 +3098,11 @@
     "assistantNotify.project.off": "Не сообщает Damon",
     "assistantNotify.project.onHint": "Чаты этого проекта сообщают Damon. Нажмите, чтобы отключить весь проект.",
     "assistantNotify.project.offHint": "Чаты этого проекта не сообщают Damon. Нажмите, чтобы включить весь проект.",
-    "projectPin.inGroup": "в {name}"
+    "projectPin.inGroup": "в {name}",
+    "feature.assistantAutoQueue": "Автопроверка очереди",
+    "feature.assistantAutoQueue.description": "По умолчанию выключена. Включите ассистента и его панель состояния. Отправьте Damon одно точное название дела обычным текстом, передайте ему дело или отправьте до восьми строк, в каждой из которых перед точным названием стоит Queue: или Kuyruk:.",
+    "assistantAutoQueue.down": "Не удалось сохранить этот параметр: {error}",
+    "assistantAutoQueue.restart": "Автопроверка очереди — Перезапустите dsh."
   },
   "common": {
     "ok": "OK",

@@ -4833,7 +4833,11 @@
     "assistantNotify.project.off": "Damon’a bildirmiyor",
     "assistantNotify.project.onHint": "Bu projenin sohbetleri Damon’a haber veriyor. Tüm projeyi kapatmak için tıklayın.",
     "assistantNotify.project.offHint": "Bu projenin sohbetleri Damon’a haber vermiyor. Tüm projeyi açmak için tıklayın.",
-    "projectPin.inGroup": "{name} içinde"
+    "projectPin.inGroup": "{name} içinde",
+    "feature.assistantAutoQueue": "Otomatik kuyruk incelemesi",
+    "feature.assistantAutoQueue.description": "Varsayılan olarak kapalıdır. Asistanı ve durum panelini açın. Damon’a tek bir yapılacak işin tam başlığını düz metin olarak gönderin, devretme seçeneğini kullanın veya her satırda Queue: ya da Kuyruk: ardından başlığın aynısını yazarak en fazla sekiz satır gönderin.",
+    "assistantAutoQueue.down": "Bu ayar kaydedilemedi: {error}",
+    "assistantAutoQueue.restart": "Otomatik kuyruk incelemesi — dsh’yi yeniden başlatın."
   },
   "directory-browser": {
     "browser.title": "Çalışma alanı klasörünü seçin",

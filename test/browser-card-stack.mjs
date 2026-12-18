@@ -16,11 +16,8 @@
 //    active item (the only card with a left line), its → focuses the buttons under the answer (one set on screen) and the
 //    answer's numbered list is hidden while they show; 2 sends "Option 2: …" once.
 // 8. The cards have icon buttons (each with its name as the tooltip) and no İzle.
-// 9. The place button (Furkan, 2026-11-20): Enter and Space move the stack above the chat and back, the focus stays on the
-//    button, a reload keeps the choice. At 1360x770 and at 900 px, in both places: the page and the stack do not scroll
-//    sideways, nothing leaves the stack, no part inside it is a box (background, shadow, border on two sides); above the
-//    chat it stays in the chat column and above the messages; at the right it covers no message. Below 1000 px the stack
-//    is above the chat and the button hides. SHOTS=<folder> writes the page at each place. dsh 0.2.3+ docks its Session
+// 9. The stack stays on the right after reload, including at 900px and with a legacy top preference.
+// SHOTS=<folder> writes the page at each width. dsh 0.2.3+ docks its Session
 //    panel at the top right (Furkan, 2026-11-25): the stack is under it at its width and both take clicks; dsh without
 //    that panel keeps the stack at its old place. Furkan, 2026-12-14: at 1360 px dsh 0.2.3-alpha.4+ docks it too (the
 //    stack's chat padding is dsh's end inset then, so dsh's dock probe finds its room); 1920x1080 too.
@@ -86,12 +83,8 @@ const flatFaults = (page) => page.locator('[data-composer-plus-todos]').evaluate
     if (s.boxShadow !== 'none') faults.push(`${name(el)} has a shadow`);
     if (sides.length >= 2) faults.push(`${name(el)} has a border on ${sides.join(', ')}`);
   }
-  if (root.dataset.place !== 'side' || getComputedStyle(root).position !== 'absolute') {
-    // The chat column: dsh's --dsh-chat-content-width, measured with a probe in the chat body.
-    const probe = document.createElement('div'); probe.style.cssText = 'width:var(--dsh-chat-content-width,720px);height:0;visibility:hidden;position:absolute';
-    root.parentElement.append(probe); const col = r(probe).width; probe.remove();
-    if (box.width > col + 1) faults.push(`wider than the chat column (${Math.round(box.width)} > ${Math.round(col)})`);
-  }
+  if (root.dataset.place !== 'side' || getComputedStyle(root).position !== 'absolute') faults.push('stack left the right side');
+  if (tablist && parseFloat(getComputedStyle(tablist).marginBottom) < 8) faults.push('missing space under tabs');
   return faults;
 });
 /** At the right of the chat: in the right part of the chat body, and no chat row reaches under it. */
@@ -137,13 +130,7 @@ const panelPlace = (page, sessionId) => page.evaluate((id) => {
     inset: sc && getComputedStyle(sc).getPropertyValue('--dsh-chat-end-inset').trim(), probe: pr?.getBoundingClientRect().width, content: sc && getComputedStyle(sc).getPropertyValue('--dsh-chat-content-width').trim(), reserve: pr?.hasAttribute('data-session-panel-reserve') };
   return { toggle: document.getElementById(`dsh-session-panel-toggle-${id}`) !== null, docked, faults, room };
 }, sessionId);
-/** Above the chat: the stack ends above the chat's scroll body, at most 40% of the window high. */
-const topFaults = (page, sessionId) => page.evaluate((id) => {
-  const root = document.querySelector('[data-composer-plus-todos]'); const b = root.getBoundingClientRect();
-  const s = document.querySelector(`[data-conversation-session="${id}"] [data-conversation-scroll]`).getBoundingClientRect();
-  return [...(getComputedStyle(root).position === 'absolute' ? ['not in the flow above the chat'] : []), ...(b.bottom > s.top + 1 ? [`over the chat (${b.bottom} > ${s.top})`] : []),
-    ...(b.height > window.innerHeight * 0.4 + 2 ? [`higher than 40% (${b.height})`] : [])];
-}, sessionId);
+
 const calls = [];
 const model = await fakeModel(calls);
 /** The tabs of a panel and their counts ({ tab: count }, in the page's order); never empty. */
@@ -221,7 +208,8 @@ try {
         await waitContext.route((u) => u.pathname === '/api/composer-plus.assistant-todos' && !u.searchParams.has('project'), async (route) => {
           if (route.request().method() !== 'GET') { await route.fallback(); return; }
           const response = await route.fetch(); const json = await response.json();
-          await route.fulfill({ response, json: Array.isArray(json.tasks) ? { ...json, tasks: [...waiting, ...json.tasks] } : json });
+        const projects = [{ id: 'web', title: 'acme-web', chats: [{ id: 'wait-a' }] }, { id: 'cli', title: 'weather-cli', chats: [{ id: 'wait-b' }] }];
+        await route.fulfill({ response, json: Array.isArray(json.tasks) ? { ...json, projects, tasks: [...waiting, ...json.tasks] } : json });
         });
         const wp = await waitContext.newPage(); wp.on('pageerror', (e) => errors.push(String(e)));
         await wp.goto(demo.url);
@@ -241,6 +229,20 @@ try {
         await until(async () => JSON.stringify(await tabCountsOf(ws)) === JSON.stringify(waitWant), `the tab counts with two waiting tasks (${JSON.stringify(await tabCountsOf(ws))})`, 10000);
         assert.equal(await ws.locator('[data-card="onay"][role="region"]').count(), 1, 'one Onay card');
         assert.equal((await ws.locator('.cp-st-runline').innerText()).trim(), background ? '4 çalışıyor · sırada 1' : '2 çalışıyor · sırada 1', 'the waiting tasks count as running');
+      const filter = ws.locator('select[id$="-project-filter"]');
+      await filter.selectOption('web');
+      await openTab(ws, 'suruyor');
+      assert.equal(await ws.locator('[data-key="wait-a"]').count(), 1);
+      assert.equal(await ws.locator('[data-key="wait-b"]').count(), 0);
+      await openTab(ws, 'sorun');
+      assert.match(await ws.locator('[data-card="sorun"]').innerText(), /acme-web/);
+      await filter.selectOption('cli');
+      assert.equal(await ws.locator('[data-tab="sorun"]').count(), 0);
+      await openTab(ws, 'suruyor');
+      assert.equal(await ws.locator('[data-key="wait-b"]').count(), 1);
+      assert.equal(await ws.locator('[data-key="wait-a"]').count(), 0);
+      await filter.selectOption('');
+      assert.deepEqual(await tabCountsOf(ws), waitWant);
         note('1c: two waiting tasks (made up): Sürüyor cards with "Sizi bekliyor", not in Senden or its count');
       } finally { await waitContext.close().catch(() => {}); }
       // 1b. dsh 0.2.3+'s Session panel while the reply cards cover the chat (Furkan, 2026-12-14: "düzelt"; its header toggle
@@ -409,9 +411,7 @@ try {
       }
       assert.ok(buttonsSeen.cards > 0 && buttonsSeen.icon > 0 && buttonsSeen.text > 0, `the tabs have cards with icon and text buttons (${JSON.stringify(buttonsSeen)})`);
       note('8: in each tab, icon buttons with names and tooltips, text buttons named with their text; no İzle');
-      // 9. The place row of the header's "…" menu (Furkan, 2026-11-20; a menu row since 2026-12-15): keyboard; the focus
-      // goes back to the "…" button; the choice stays after a reload; both places are flat, do not scroll sideways and
-      // stay in their room, at 1360x770 (the screenshot's window) and at 900 px.
+    // A saved top preference must not change the stack on reload.
       const shot = async (name) => { if (process.env.SHOTS) await page.screenshot({ path: join(process.env.SHOTS, `${version}-${name}.png`) }); };
       await page.setViewportSize({ width: 1360, height: 770 }); await pause(300);
       const place = page.locator('[role="menuitem"][data-place-button]');
@@ -422,33 +422,10 @@ try {
       assert.equal(dock.docked, dock.toggle, `dsh with a Session panel docks it at 1360 px; older dsh has none (${JSON.stringify(dock.room)})`);
       note(`9a: 1360 px: ${dock.docked ? 'under dsh\'s docked Session panel, both take clicks' : 'no dsh Session panel: the old place (12px, 20px)'}`);
       await shot('side-1360');
-      await menuRow('[data-place-button]');
-      assert.equal((await place.innerText()).trim(), 'Sohbetin üstünde göster', 'its name says where it moves the panel');
-      await place.focus(); await page.keyboard.press('Enter');
-      await until(async () => (await stack.getAttribute('data-place')) === 'top', 'Enter moves the panel above the chat');
-      await until(() => page.evaluate((id) => document.activeElement?.id === id, `cp-td-${sessionId}-menu`), `the focus goes back to the "…" button (${await page.evaluate(() => `${document.activeElement?.tagName} ${document.activeElement?.id}`)})`, 3000);
-      // The keyboard opens the menu again; the row names the other place.
-      await page.keyboard.press('Enter'); await place.waitFor({ timeout: 5000 });
-      assert.equal((await place.innerText()).trim(), 'Sağ panelde göster');
-      await place.focus(); await page.keyboard.press(' ');
-      await until(async () => (await stack.getAttribute('data-place')) === 'side', 'Space moves it back to the right');
-      await until(() => page.evaluate((id) => document.activeElement?.id === id, `cp-td-${sessionId}-menu`), 'the focus goes back to the "…" button again', 3000);
-      await page.keyboard.press('Enter'); await place.waitFor({ timeout: 5000 });
-      await place.focus(); await page.keyboard.press('Enter'); await until(async () => (await stack.getAttribute('data-place')) === 'top', 'above again');
-      await page.reload();
-      if (!(await stack.waitFor({ timeout: 10000 }).then(() => true, () => false))) { await page.keyboard.press('Escape'); await page.locator('button[aria-label="Damon"]').click(); await stack.waitFor({ timeout: 30000 }); }
-      assert.equal(await stack.getAttribute('data-place'), 'top', 'a reload keeps the place above the chat');
-      await pause(500);
-      assert.deepEqual([...await flatFaults(page), ...await topFaults(page, sessionId)], [], 'above the chat, 1360x770: flat, in the chat column, above the chat');
-      await shot('top-1360');
-      await page.setViewportSize({ width: 900, height: 770 }); await pause(300);
-      assert.deepEqual([...await flatFaults(page), ...await topFaults(page, sessionId)], [], 'above the chat, 900 px: flat, no sideways scroll');
-      await menuBtn.click(); await page.getByRole('menuitem').first().waitFor({ timeout: 5000 });
-      assert.equal(await place.count(), 0, 'below 1000 px the menu has no place row');
-      await page.keyboard.press('Escape'); await until(async () => (await page.getByRole('menuitem').count()) === 0, 'Esc closes the menu', 5000);
-      await shot('top-900');
-      await page.setViewportSize({ width: 1360, height: 770 }); await pause(300);
-      await (await menuRow('[data-place-button]')).click(); await until(async () => (await stack.getAttribute('data-place')) === 'side', 'a click moves it to the right');
+    await menuBtn.click(); await page.getByRole('menuitem').first().waitFor({ timeout: 5000 });
+    assert.equal(await place.count(), 0);
+    await page.keyboard.press('Escape');
+    await page.evaluate(() => localStorage.setItem('dsh-composer-plus.status-place', 'top'));
       await page.reload();
       if (!(await stack.waitFor({ timeout: 10000 }).then(() => true, () => false))) { await page.keyboard.press('Escape'); await page.locator('button[aria-label="Damon"]').click(); await stack.waitFor({ timeout: 30000 }); }
       assert.equal(await stack.getAttribute('data-place'), 'side', 'a reload keeps the right side');
@@ -471,9 +448,9 @@ try {
       assert.deepEqual(await sideFaults(page, sessionId), [], 'folded at the right: over no message');
       await head.click(); await until(async () => (await stack.getAttribute('data-open')) === 'true', 'open again');
       await page.setViewportSize({ width: 900, height: 770 }); await pause(300);
-      assert.deepEqual([...await flatFaults(page), ...await topFaults(page, sessionId)], [], 'the right side at 900 px shows above the chat: flat, no sideways scroll');
+      assert.deepEqual([...await flatFaults(page), ...await sideFaults(page, sessionId)], [], 'the right side at 900 px shows above the chat: flat, no sideways scroll');
       await page.setViewportSize({ width: 1280, height: 900 });
-      note('9: the place row of the "…" menu: Enter and Space, the focus goes back to "…", a reload keeps it; no row below 1000 px; flat and no sideways scroll at 1360x770 and 900 px (both places)');
+    note('9: right side after reload and at 900, 1360, 1440 and 1920 px, including folded');
       // 10. Kararlar: the decision notes come (the demo's DEMO-DECISIONS); the button's badge counts them.
       // The Kararlar button is in the Notlar tab (a reload opened the first tab with cards).
       await openTab(stack, 'notes');
@@ -662,7 +639,7 @@ try {
       await page.setViewportSize({ width: 900, height: 770 }); await pause(300);
       await sgBtn.scrollIntoViewIfNeeded();
       assert.equal(await sgBtn.isVisible(), true, '900 px: the button shows');
-      assert.deepEqual([...await flatFaults(page), ...await topFaults(page, sessionId)], [], '900 px with the button: flat, no sideways scroll');
+      assert.deepEqual([...await flatFaults(page), ...await sideFaults(page, sessionId)], [], '900 px with the button: flat, no sideways scroll');
       assert.deepEqual(await under(), { next: true, section: true, below: true, left: true }, '900 px: still right under the Kararlar button');
       const head12 = stack.locator('.cp-td-head'); await head12.click();
       await until(async () => (await stack.getAttribute('data-open')) === 'false', 'folded');

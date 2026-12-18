@@ -3098,7 +3098,11 @@
     "assistantNotify.project.off": "Não informa ao Damon",
     "assistantNotify.project.onHint": "Os chats deste projeto informam ao Damon. Clique para desativar o projeto inteiro.",
     "assistantNotify.project.offHint": "Os chats deste projeto não informam ao Damon. Clique para ativar o projeto inteiro.",
-    "projectPin.inGroup": "em {name}"
+    "projectPin.inGroup": "em {name}",
+    "feature.assistantAutoQueue": "Revisão automática da fila",
+    "feature.assistantAutoQueue.description": "Desativada por padrão. Ative o assistente e o painel de status. Envie ao Damon um único título exato em texto simples, delegue a tarefa ou envie até oito linhas começando com Queue: ou Kuyruk: seguido do título exato.",
+    "assistantAutoQueue.down": "Não foi possível salvar esta configuração: {error}",
+    "assistantAutoQueue.restart": "Revisão automática da fila — Reinicie o dsh."
   },
   "common": {
     "ok": "OK",

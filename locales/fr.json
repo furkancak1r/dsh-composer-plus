@@ -3098,7 +3098,11 @@
     "assistantNotify.project.off": "Ne signale pas à Damon",
     "assistantNotify.project.onHint": "Les discussions de ce projet signalent à Damon. Cliquez pour désactiver tout le projet.",
     "assistantNotify.project.offHint": "Les discussions de ce projet ne signalent pas à Damon. Cliquez pour activer tout le projet.",
-    "projectPin.inGroup": "dans {name}"
+    "projectPin.inGroup": "dans {name}",
+    "feature.assistantAutoQueue": "Vérification automatique de la file",
+    "feature.assistantAutoQueue.description": "Désactivée par défaut. Activez l’assistant et son panneau d’état. Envoyez à Damon un seul titre exact en texte brut, déléguez la tâche ou envoyez jusqu’à huit lignes commençant chacune par Queue: ou Kuyruk: suivi du titre exact.",
+    "assistantAutoQueue.down": "Impossible d’enregistrer ce réglage : {error}",
+    "assistantAutoQueue.restart": "Vérification automatique de la file — Redémarrez dsh."
   },
   "common": {
     "ok": "OK",

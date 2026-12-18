@@ -3098,7 +3098,11 @@
     "assistantNotify.project.off": "Damon へ報告しない",
     "assistantNotify.project.onHint": "このプロジェクトのチャットは Damon へ報告します。クリックするとプロジェクト全体をオフにします。",
     "assistantNotify.project.offHint": "このプロジェクトのチャットは Damon へ報告しません。クリックするとプロジェクト全体をオンにします。",
-    "projectPin.inGroup": "{name} 内"
+    "projectPin.inGroup": "{name} 内",
+    "feature.assistantAutoQueue": "キューの自動確認",
+    "feature.assistantAutoQueue.description": "初期設定はオフです。アシスタントとステータスパネルを有効にします。Damon に ToDo の正確なタイトルを一つだけプレーンテキストで送るか、引き渡し機能を使うか、各行に Queue: または Kuyruk: と正確なタイトルを入力して最大8行送ります。",
+    "assistantAutoQueue.down": "この設定を保存できませんでした：{error}",
+    "assistantAutoQueue.restart": "キューの自動確認 — dsh を再起動してください。"
   },
   "common": {
     "ok": "OK",

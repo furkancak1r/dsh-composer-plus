@@ -3098,7 +3098,11 @@
     "assistantNotify.project.off": "Damon에게 보고 안 함",
     "assistantNotify.project.onHint": "이 프로젝트의 채팅은 Damon에게 보고합니다. 클릭하면 프로젝트 전체를 끕니다.",
     "assistantNotify.project.offHint": "이 프로젝트의 채팅은 Damon에게 보고하지 않습니다. 클릭하면 프로젝트 전체를 켭니다.",
-    "projectPin.inGroup": "{name} 안에"
+    "projectPin.inGroup": "{name} 안에",
+    "feature.assistantAutoQueue": "자동 대기열 검토",
+    "feature.assistantAutoQueue.description": "기본적으로 꺼져 있습니다. 어시스턴트와 상태 패널을 켜세요. Damon에게 정확한 할 일 제목 하나만 일반 텍스트로 보내거나, 넘기기 기능을 쓰거나, 각 줄에 Queue: 또는 Kuyruk: 뒤에 정확한 제목을 적어 최대 8줄을 보내세요.",
+    "assistantAutoQueue.down": "이 설정을 저장하지 못했습니다: {error}",
+    "assistantAutoQueue.restart": "자동 대기열 검토 — dsh를 다시 시작하세요."
   },
   "common": {
     "ok": "확인",

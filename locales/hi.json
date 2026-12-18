@@ -3098,7 +3098,11 @@
     "assistantNotify.project.off": "Damon को रिपोर्ट नहीं कर रहा",
     "assistantNotify.project.onHint": "इस प्रोजेक्ट की चैट Damon को रिपोर्ट करती हैं। पूरा प्रोजेक्ट बंद करने के लिए क्लिक करें।",
     "assistantNotify.project.offHint": "इस प्रोजेक्ट की चैट Damon को रिपोर्ट नहीं करतीं। पूरा प्रोजेक्ट चालू करने के लिए क्लिक करें।",
-    "projectPin.inGroup": "{name} में"
+    "projectPin.inGroup": "{name} में",
+    "feature.assistantAutoQueue": "कतार की स्वचालित समीक्षा",
+    "feature.assistantAutoQueue.description": "डिफ़ॉल्ट रूप से बंद है। असिस्टेंट और उसका स्थिति पैनल चालू करें। Damon को सादे टेक्स्ट में एक काम का सटीक शीर्षक भेजें, काम सौंपें या अधिकतम आठ पंक्तियाँ भेजें जिनमें हर पंक्ति में Queue: या Kuyruk: के बाद सटीक शीर्षक हो।",
+    "assistantAutoQueue.down": "यह सेटिंग सेव नहीं की जा सकी: {error}",
+    "assistantAutoQueue.restart": "कतार की स्वचालित समीक्षा — dsh को फिर शुरू करें।"
   },
   "common": {
     "ok": "ठीक है",

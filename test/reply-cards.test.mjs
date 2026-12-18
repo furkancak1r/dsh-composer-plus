@@ -393,7 +393,7 @@ const chatOf = (nodes) => ({ nodes: new Map(nodes.map((n) => [n.key, n])) });
 {
   assert.match(REPLY_CSS, /\[data-composer-plus-replies="hidden"\] \[data-conversation-scroll\]>:not\(\[data-composer-seat\]\)\{visibility:hidden\}/, 'the cards hide the chat');
   assert.match(REPLY_CSS, /\[data-composer-plus-replies="hidden"\] \[data-conversation-scroll\] \[data-session-panel\]\{visibility:visible\}/, 'but not dsh\'s Session panel');
-  assert.match(REPLY_CSS, /@media \(min-width:1000px\)\{\[data-composer-plus-status-seat="open"\]>\[data-composer-plus-reply-feed\]\{padding-right:348px\}\[data-composer-plus-status-seat="dsh"\]>\[data-composer-plus-reply-feed\]\{padding-right:376px\}\}/, 'the feed keeps room under the stack and dsh\'s docked panel');
+  assert.match(REPLY_CSS, /\[data-composer-plus-status-seat="open"\]>\[data-composer-plus-reply-feed\]\{padding-right:348px\}\[data-composer-plus-status-seat="dsh"\]>\[data-composer-plus-reply-feed\]\{padding-right:376px\}/, 'the feed keeps room under the stack and dsh\'s docked panel');
 }
 
 // The chat toggle in the status panel header (Furkan, 2026-11-26: "sohbeti göster butonunu da simgeye dönüştür"; since
@@ -406,7 +406,8 @@ const chatOf = (nodes) => ({ nodes: new Map(nodes.map((n) => [n.key, n])) });
   assert.match(code, /onClick: \(\) => \{ setMenuKey\(null\); chatShown\.set\(!chatIsShown\); \}/, 'the same click, and the menu closes'); assert.match(code, /lineIcon\(/, 'a line icon');
   assert.match(code, /React\.createElement\('span', null, chatLabel\)\);$/, 'the label as the row text');
   const rows = src.slice(src.indexOf('const headRows = ['), src.indexOf('].filter((r) => r !== null);', src.indexOf('const headRows = [')));
-  assert.ok(rows.length > 0 && rows.indexOf('chatToggle,') > rows.indexOf('data-composer-plus-canvas-open') && rows.indexOf('chatToggle,') < rows.indexOf('data-place-button'), 'in the menu, between the canvas and the place rows');
+  assert.ok(rows.length > 0 && rows.indexOf('chatToggle,') > rows.indexOf('data-composer-plus-canvas-open') && rows.indexOf('chatToggle,') < rows.indexOf('data-composer-plus-renew'), 'in the menu, between canvas and renew');
+  assert.doesNotMatch(rows, /data-place-button/);
 }
 
 // One title rule for the Mac and Tether (test/fixtures/reply-titles.json; Tether: testReplyTitleMatchesTheMac).

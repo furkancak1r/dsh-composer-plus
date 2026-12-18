@@ -3098,7 +3098,11 @@
     "assistantNotify.project.off": "Không báo cáo cho Damon",
     "assistantNotify.project.onHint": "Các cuộc trò chuyện của dự án này báo cáo cho Damon. Nhấp để tắt cả dự án.",
     "assistantNotify.project.offHint": "Các cuộc trò chuyện của dự án này không báo cáo cho Damon. Nhấp để bật cả dự án.",
-    "projectPin.inGroup": "trong {name}"
+    "projectPin.inGroup": "trong {name}",
+    "feature.assistantAutoQueue": "Tự động kiểm tra hàng đợi",
+    "feature.assistantAutoQueue.description": "Mặc định tắt. Bật trợ lý và bảng trạng thái. Gửi cho Damon một tiêu đề chính xác bằng văn bản thuần, chuyển giao công việc hoặc gửi tối đa tám dòng, mỗi dòng bắt đầu bằng Queue: hoặc Kuyruk: rồi đến tiêu đề chính xác.",
+    "assistantAutoQueue.down": "Không thể lưu cài đặt này: {error}",
+    "assistantAutoQueue.restart": "Tự động kiểm tra hàng đợi — Khởi động lại dsh."
   },
   "common": {
     "ok": "OK",
