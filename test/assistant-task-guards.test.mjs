@@ -264,6 +264,26 @@ await check('item 11: real approvals of 2026-11-30 (table)', async () => {
     ['a queued prompt from before the approval', TASK, undefined, [queued(1, 'eski iş yok', 50), msg(2, TASK, 40)], undefined],
     ['a queued prompt that the user took out of the queue', TASK, undefined, [msg(1, TASK, 40), queued(2, 'bekle', 30), { seq: 3, type: 'agent/inbox/spliced', time: T - 29 * 60000, data: { target: 'next-step', start: 0, removedCount: 1, inserted: [] } }], undefined],
     ['a queued server prompt (outage note)', TASK, undefined, [msg(1, TASK, 40), queued(2, host.OUTAGE_NOTES.en, 1, true)], undefined],
+    // The revoke cut (owner, 2026-12-16): a later message longer than REVOKE_SHORT_MAX (60) characters drops the approval
+    // only with an explicit revoke phrase or a content word (5 letters or more) of the quote; a short one always does.
+    ['cut: a long message about another subject with "gerek yok"', REPORT, undefined, [msg(1, REPORT, 30), msg(2, 'Tether ekranındaki ok işaretlerine de gerek yok, renkleri de biraz koyulaştıralım lütfen', 20)], undefined],
+    ['cut: a long message with "kalsın" about another subject', REPORT, undefined, [msg(1, REPORT, 30), msg(2, 'Raporun başlığı böyle kalsın, sadece tablodaki sütunların sırasını düzeltelim lütfen', 20)], undefined],
+    ['cut: a long message that names the same work', REPORT, undefined, [msg(1, REPORT, 30), msg(2, 'Promes hazırlık kontrolü bugün bekleyelim, ben yarın sabah sonuçlarına yeniden bakacağım', 20)], revoke('22:10', 'bekleyelim')],
+    ['cut: an explicit revoke phrase in a long message', REPORT, undefined, [msg(1, REPORT, 30), msg(2, 'Az önceki onayımı geri alıyorum, çünkü ekranın tasarımını yeniden düşünmem lazım', 20)], revoke('22:10', 'onayimi geri al')],
+    ['cut: "vazgeçtim" in a long message', REPORT, undefined, [msg(1, REPORT, 30), msg(2, 'Vazgeçtim, başlığı yarın yeniden konuşalım, şimdilik başka bir işe geçelim lütfen', 20)], revoke('22:10', 'vazgectim')],
+    ['cut: a short message at the limit (60 characters)', REPORT, undefined, [msg(1, REPORT, 30), msg(2, `bekle ${'x'.repeat(54)}`, 20)], revoke('22:10', 'bekle')],
+    ['cut: a message one character over the limit', REPORT, undefined, [msg(1, REPORT, 30), msg(2, `bekle ${'x'.repeat(55)}`, 20)], undefined],
+    ['cut: "İPTAL ET" in capitals (Turkish İ folded)', REPORT, undefined, [msg(1, REPORT, 30), msg(2, 'Tamam ama şunu söyleyeyim: İPTAL EDİYORUM bunu, başlığı yarın yeniden konuşacağız', 20)], revoke('22:10', 'iptal ediyorum')],
+    ['cut: a frame word ("canlı değil") is not a shared word', REPORT, undefined, [msg(1, REPORT, 30), msg(2, 'Tether ekranı da canlı değil, ok işaretlerine de gerek yok, renkleri koyulaştıralım', 20)], undefined],
+    // Review round 1: stems (P1: an inflected form of a word of the quote), a stop word with Turkish letters in the
+    // quote is no content word (P3), and the whole words dur, durun, stop and cancel are revoke phrases (P3).
+    ['cut: an inflected word of the quote ("hazırlığı")', REPORT, undefined, [msg(1, REPORT, 30), msg(2, 'Promes hazırlığını bugün bekleyelim, ben yarın sabah sonuçlara yeniden bakacağım lütfen', 20)], revoke('22:10', 'bekleyelim')],
+    ['cut: "kalsın" in the quote and in a later message', "Onaylıyorum (canlı değil): Tether ekranındaki ok işaretleri kalsın, raporun tablosu düzeltilsin", undefined,
+      [msg(1, "Onaylıyorum (canlı değil): Tether ekranındaki ok işaretleri kalsın, raporun tablosu düzeltilsin", 30), msg(2, 'Promes başlığı böyle kalsın, sadece sütunların sırasını yarın konuşalım lütfen', 20)], undefined],
+    ['cut: "dur" in a long message', REPORT, undefined, [msg(1, REPORT, 30), msg(2, 'Dur, önce Tether ekranının renklerine bakalım, sonra başka bir işe geçeriz lütfen', 20)], revoke('22:10', 'dur')],
+    ['cut: "STOP" in a long message', REPORT, undefined, [msg(1, REPORT, 30), msg(2, 'STOP. Tether ekranının renklerine bakalım önce, sonra başka bir işe geçeriz lütfen', 20)], revoke('22:10', 'stop')],
+    ['cut: "cancel" in a long message', REPORT, undefined, [msg(1, REPORT, 30), msg(2, 'Please cancel that, I want to look at the Tether screen colors first and talk later', 20)], revoke('22:10', 'cancel')],
+    ['cut: "iptal" as a noun in a long message', REPORT, undefined, [msg(1, REPORT, 30), msg(2, 'Tether iptal ekranının renklerine yarın bakalım, sen şimdilik başka bir işe geç lütfen', 20)], undefined],
   ];
   // Review 4: an event without a time does not throw (P3); a queued prompt's 12 hours count from the time it first entered
   // the inbox, also after a queue move (P4, Auto review's sentAt).
@@ -281,6 +301,10 @@ await check('item 11: real approvals of 2026-11-30 (table)', async () => {
     if (want instanceof RegExp ? !want.test(got ?? '') : got !== want) red.push(name);
   }
   assert.ok(red.length === 0, `red rows: ${red.join(' | ')}`);
+  // Review round 2 (P3): a later message of 100 000 letters with many "onay" stays fast (REVOKE_PHRASE starts at a word start).
+  const started = performance.now();
+  host.relayRefusal(`${head()}"${REPORT}"`, [msg(1, REPORT, 30), msg(2, 'onay'.repeat(25000), 20)], 0, T, 'Europe/Istanbul');
+  assert.ok(performance.now() - started < 2000, `"onay" x 25 000: ${(performance.now() - started).toFixed(0)} ms`);
   // Rule 10 (review 4, "Not verified"): a fork copies its parent's inbox splices, and its own splices count from that
   // inbox. The user's queued "bekle" that the fork's own splice took out again is no later message.
   const fork = [splice(0, 50, { start: 0, removedCount: 0, inserted: [queued(0, 'eski not', 50).data.inserted[0]] }), msg(1, TASK, 40),
@@ -298,16 +322,23 @@ await check('item 7: no script outside the repository in a delegated turn', asyn
     assert.deepEqual(await bash(command), { kind: 'deny', reason: want }, command);
   }
   assert.deepEqual(await bash('node probe.mjs', web, cache), { kind: 'deny', reason: want }, 'a relative script in a cache workdir');
+  assert.deepEqual(await bash('node probe.mjs\r\n', web, cache), { kind: 'deny', reason: want }, 'review (P2): a CRLF line in a cache workdir');
   // Review 1 (P3, rule 13): the script where the shell takes it, source and ., $TMPDIR, the value of a wrapper option.
   for (const command of ['source /tmp/x.sh', '. /tmp/x.sh', 'node $TMPDIR/x.mjs', 'node ${TMPDIR}/x.mjs', 'sudo -u bob node /tmp/x.mjs', 'env -u X node /tmp/x.mjs',
     "bash -c -x 'node /tmp/p.mjs'", "bash -c -- 'node /tmp/p.mjs'", "bash -o pipefail -c 'node /tmp/p.mjs'", 'bash -o pipefail /tmp/p.sh', 'python3 -W ignore /tmp/p.py', 'node -r dotenv/config /tmp/p.mjs',
-    'deno run --allow-read /tmp/d.ts', 'bun run /tmp/b.ts', 'timeout 60 node /tmp/p.mjs', 'timeout -s KILL 5s node ~/Library/Caches/cp-probe/p.mjs', 'timeout -k 1m 2.5m python3 /tmp/p.py']) {
+    'deno run --allow-read /tmp/d.ts', 'bun run /tmp/b.ts', 'timeout 60 node /tmp/p.mjs', 'timeout -s KILL 5s node ~/Library/Caches/cp-probe/p.mjs', 'timeout -k 1m 2.5m python3 /tmp/p.py',
+    // 2026-12-17: bash reads "ls\r#" as one word (no comment), so it runs the script.
+    'ls\r# ; node /tmp/p.mjs', 'cd src\r\nnode /tmp/p.mjs\r\n',
+    // Review (P2): a CRLF line gives the script word a \r ("p.py\r", a file that the same text writes).
+    "cd /tmp; printf 'print(1)' > p.py\r\npython3 p.py\r\n"]) {
     assert.deepEqual(await bash(command), { kind: 'deny', reason: want }, command);
   }
   for (const command of ["pwsh -c '& /tmp/p.ps1'", "pwsh -co 'node /tmp/p.mjs'", "pwsh --command 'node /tmp/p.mjs'", "pwsh /c 'node /tmp/p.mjs'", "pwsh -cwa 'node /tmp/p.mjs'"]) {
     assert.deepEqual(await bash(command), { kind: 'deny', reason: want }, command);
   }
   assert.deepEqual(await pre({ name: 'pwsh', agent: web, arguments: { command: 'node /tmp/p.mjs' } }), { kind: 'deny', reason: want }, 'the pwsh tool');
+  // 2026-12-17: pwsh reads \r as a newline (it ends a # comment) and NBSP as white space.
+  for (const command of ['ls # x\rnode /tmp/p.mjs', 'node\u00a0/tmp/p.mjs']) assert.deepEqual(await pre({ name: 'pwsh', agent: web, arguments: { command } }), { kind: 'deny', reason: want }, `the pwsh tool: ${JSON.stringify(command)}`);
   for (const command of ['node test.mjs', 'node e2e/services.js check', 'npm test', 'node scripts/test.mjs', `node ${join(repo, 'test', 'x.test.mjs')}`,
     'cat ~/Library/Caches/cp-probe/probe-sub.mjs', 'ls ~/Library/Caches/cp-probe', 'node -e "console.log(1)"', 'git log --grep node /tmp/x', 'rm /tmp/x.log',
     'node test/x.test.mjs > /tmp/out.log', 'git -C /tmp/r status', 'timeout 60 npm test', 'timeout 60 node scripts/test.mjs']) {
@@ -372,14 +403,27 @@ await check('items 4 and 10: the after_review merge line', async () => {
   // is clean review, push (only when the approval names it), CI, merge.
   // Merge of origin/main (2026-12-04): the 2026-12-02 sentences come between the merge rule and the push, so the push
   // names "the merge rule above" (not "this rule", which would read as the plan line-number sentence).
-  const push = 'Push the branch only after the newest review round meets the merge rule above, and only when the approval names the branch push. Then, when the repository has a GitHub Actions workflow that runs on push, wait until the branch run passes (gh run watch) before the merge into main; when it fails, fix it on the branch and do not merge.';
+  // 2026-12-17 (Furkan's one-round rule): the push waits for the tests after the fixes of the one review round.
+  const push = 'Push the branch only after the fixes of that review round pass the tests, and only when the approval names the branch push. Then, when the repository has a GitHub Actions workflow that runs on push, wait until the branch run passes (gh run watch) before the merge into main; when it fails, fix it on the branch and do not merge.';
   assert.ok(line.includes(push), 'item 4: the branch push and CI run, in order');
   assert.ok(!line.includes('push the branch first'), 'no push before the review');
-  assert.ok(line.indexOf('Merge only when the newest round') < line.indexOf(push), 'the review rule comes before the push');
+  assert.ok(line.indexOf('A second or later review round is forbidden') < line.indexOf(push), 'the review rule comes before the push');
   assert.ok(line.includes('Commit every plan and state record on the branch before the merge into main. After the merge, make no commit on the branch: report the merge result instead, so the branch has no commit that main lacks.'), 'item 10: no commit after the merge');
-  // Error review of 2026-12-02: a Promes branch chat ran review rounds 5 to 9 for P4 plan text items only.
-  assert.ok(line.includes('Merge only when the newest round has no P0, P1 or P2 finding, its P3/P4 findings are fixed, and the tests pass after the fixes. After a round without P0, P1 or P2, fix its P3/P4 findings, run the tests, then do the merge steps below. Do not start a new review round only for P3/P4 fixes or for plan and state record changes. In IMPLEMENTATION_PLAN.md, do not cite line numbers of the plan file itself. Push the branch only'), 'item 5 of 2026-12-02: no new round for P3/P4 fixes');
-  const docs = JSON.parse(readFileSync(new URL('../docs/features.json', import.meta.url), 'utf8')).features.find((f) => f.id === 'assistant').llms;
+  // Error review of 2026-12-02: a Promes branch chat ran review rounds 5 to 9 for P4 plan text items only. Furkan's
+  // one-round rule (2026-12-17): exactly one round, all findings fixed, a test for each P0/P1/P2 fix, no second round.
+  // review-guard also gives P0 (review finding of 2026-12-17, P2): the line names P0 to P4.
+  assert.ok(line.startsWith(`${host.MERGE_KEEP_START} exactly once (one review round). Fix all its findings (P0 to P4), add a test for each P0/P1/P2 fix, and run the tests. Then do the merge steps below without another review round. A second or later review round is forbidden, also when the round had a P0, P1 or P2 finding. In IMPLEMENTATION_PLAN.md, do not cite line numbers of the plan file itself. Push the branch only`), 'one review round, then the merge steps');
+  for (const old of [/review-guard again/i, /newest (?:review )?round/i, /run review-guard[^.]*\bagain\b/i, /When the round had a P0, P1 or P2 finding/, /\(P1 to P4\)/, /(?<!P0\/)P1\/P2/, /(?<!P0, )P1 or P2/]) {
+    assert.doesNotMatch(line, old, `no second review round, and P0 in each severity: ${old}`);
+  }
+  const feature = JSON.parse(readFileSync(new URL('../docs/features.json', import.meta.url), 'utf8')).features.find((f) => f.id === 'assistant');
+  // The how text of each of the 13 languages names the P0/P1/P2 fixes, not only P1/P2.
+  assert.equal(Object.keys(feature.how).length, 13, 'how in 13 languages');
+  for (const [lang, how] of Object.entries(feature.how)) {
+    assert.ok(how.includes('P0/P1/P2'), `how (${lang}) names P0/P1/P2`);
+    assert.doesNotMatch(how, /(?<!P0\/)P1\/P2/, `how (${lang}) has no P1/P2 without P0`);
+  }
+  const docs = feature.llms;
   assert.ok(docs.includes(line), 'docs/features.json quotes the whole line');
   assert.ok(readFileSync(new URL('../llms.txt', import.meta.url), 'utf8').includes(line), 'llms.txt too (npm run build:readme)');
   for (const task of LINES) assert.ok(docs.includes(JSON.stringify(task).slice(1, -1)), `docs/features.json quotes the task line: ${task}`);
