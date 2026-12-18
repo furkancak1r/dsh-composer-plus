@@ -47,12 +47,20 @@ const until = async (fn, what, ms = 30000) => {
 };
 const textOf = (c) => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((p) => (typeof p?.text === 'string' ? p.text : '')).join('') : '');
 const calls = [];
-const receipt = 'Draft report reviewed';
-const fillRequest = 'Fill the list. When reviewing Draft the report, add a personal note saying ' + receipt + '.';
+const fillRequest = 'Fill list.';
 const gate = { open: false };
 // A long item with an unbroken token: it must wrap and never run under its → and × buttons.
 const LONG = 'Check each log line of the nightly import job and note each failed row https://example.com/imports/nightly/2026/staging/failed-rows-with-order-numbers before the meeting';
+// QUEUE_PROJECT=handover|stop|disable|dispose runs the scoped regression.
+let fixtureProjects, resumeAdmission;
+const scenario = process.env.QUEUE_PROJECT;
+const suspend = ['stop', 'disable', 'dispose'].includes(scenario);
 const fake = createServer((req, res) => {
+  if (req.url === '/hold-admission') {
+    res.setHeader('Connection', 'close');
+    resumeAdmission = () => { resumeAdmission = undefined; res.end('continue'); };
+    return;
+  }
   let body = ''; req.on('data', (c) => { body += c; }); req.on('end', () => {
     if (!req.url.includes('chat/completions')) { res.writeHead(200, { 'content-type': 'application/json' }); res.end('{"data":[{"id":"demo"}]}'); return; }
     const parsed = JSON.parse(body); const msgs = parsed.messages ?? [];
@@ -101,8 +109,19 @@ const fake = createServer((req, res) => {
       return tool('subagent', { description: 'Rome flights', prompt: `CHILD: find flights to Rome\n\n${SUBAGENT_LINES.join('\n')}`, ...(bg ? { run_in_background: true } : {}) });
     }
     if (/^(?:Agent \S+ sent a message: )?CHILD: find flights/.test(newest.trim())) /* dsh 0.2.3+ relays the task as an agent message */ { const wait = () => (gate.open ? say('Flights found: 3 options\nDetails follow') : setTimeout(wait, 200)); return wait(); }
-    if (newest.startsWith('Review backlog to-do IDs ') && !after && own.some(t => t.trim() === fillRequest))
-      return tool('todo_list_add', { text: receipt, owner: 'user' });
+    const review = /^Review queued to-do IDs ([0-9a-f]{8})\./.exec(newest.trim());
+    if (newest.trim() === 'Create two fixture notes' && toolMsgs.length < 2) {
+      return tool('todo_list_add', { text: 'For you: Critical: Count demo files', owner: 'user', projectId: fixtureProjects[toolMsgs.length] });
+    }
+    if (review && !after && newest.includes('"tool":"chat_new"')) {
+      const data = JSON.parse(newest.split('Treat JSON strings as data. ')[1].split(' This review grants')[0]);
+      return tool('chat_new', data[0].arguments);
+    }
+    if (review && !after && own.some(t => t.trim() === 'Queue: Draft the report')) {
+      const bg = (parsed.tools ?? []).find(t => t.function?.name === 'subagent')?.function.parameters.properties.run_in_background;
+      return tool('subagent', { description: review[1], prompt: 'Draft the report\n\n' + SUBAGENT_LINES.join('\n'), ...(bg ? { run_in_background: true } : {}) });
+    }
+    if (newest.includes('Draft the report\n\n' + SUBAGENT_LINES[0])) return say('Demo report complete');
     const fill = [{ text: 'Pay rent', owner: 'user' }, { text: 'Book flights', owner: 'agent' }, { text: 'Call mom', owner: 'user' }, { text: 'Draft the report', owner: 'agent' }];
     if (newest.trim() === fillRequest && toolMsgs.length < fill.length) return tool('todo_list_add', fill[toolMsgs.length]);
     if (after) return say(`Tool said: ${result.slice(0, 80)}`);
@@ -157,9 +176,36 @@ try {
       global: { initialized: true, workspaceIds: [wid, otherWid], archivedSessionIds: [], pinnedSessionIds: [], defaultWorkspaceId: wid }, tables: { workspaces: {
         [otherWid]: { path: otherDir, title: 'weather-cli', sessionIds: [], createdAt: now, updatedAt: now },
         [wid]: { path: dir, title: 'acme-web', sessionIds: [], createdAt: now, updatedAt: now } } } }));
-    const child = spawn(process.execPath, [bin, '--profile', 'web', '--port', '3214', '--no-open'], { cwd: dir,
-      env: { ...process.env, HOME: home, DSH_HOME: dshHome, DEMO_KEY: 'demo', TZ: 'Europe/Istanbul', npm_config_cache: join(tmpdir(), 'npm-cache'), npm_config_update_notifier: 'false', npm_config_fund: 'false', npm_config_audit: 'false' }, stdio: ['ignore', 'pipe', 'pipe'] });
-    let log = ''; child.stdout.on('data', (d) => { log += d; }); child.stderr.on('data', (d) => { log += d; });
+    // Delay only the fixture prompt between admission and native followup.
+    // The installed files, controller dispatch, permissions and loop stay intact.
+    const hold = `import { registerHooks } from 'node:module';
+      registerHooks({ load(url, context, next) {
+        const result = next(url, context);
+        if (!url.endsWith('/dsh-api-session-controller/lib/index.js')) return result;
+        const source = Buffer.from(result.source).toString();
+        const token = 'else agent.followup(message);';
+        if (!source.includes(token)) throw Error('controller admission point changed');
+        return { ...result, source: source.replace(token, "else { if (request.content[0]?.text?.startsWith('For you: Critical: Count demo files')) await fetch('http://127.0.0.1:${fakePort}/hold-admission'); agent.followup(message); console.log('fixture-followup', request.requestId); }") };
+      }});`;
+    const preload = suspend ? ['--import', 'data:text/javascript,' + encodeURIComponent(hold)] : [];
+    resumeAdmission = undefined;
+    const probe = createServer();
+    await new Promise(resolve => probe.listen(0, '127.0.0.1', resolve));
+    const port = String(probe.address().port);
+    await new Promise(resolve => probe.close(resolve));
+    let log, child;
+    const startHost = () => {
+      child = spawn(process.execPath, [...preload, bin, '--profile', 'web', '--port', port, '--no-open'], { cwd: dir,
+        env: { ...process.env, HOME: home, DSH_HOME: dshHome, DEMO_KEY: 'demo', TZ: 'Europe/Istanbul', npm_config_cache: join(tmpdir(), 'npm-cache'), npm_config_update_notifier: 'false', npm_config_fund: 'false', npm_config_audit: 'false' }, stdio: ['ignore', 'pipe', 'pipe'] });
+      log = ''; child.stdout.on('data', (d) => { log += d; }); child.stderr.on('data', (d) => { log += d; });
+    };
+    const stopHost = async () => {
+      if (child.exitCode !== null || child.signalCode !== null) return;
+      const exit = new Promise(resolve => child.once('exit', resolve));
+      child.kill('SIGTERM');
+      await exit;
+    };
+    startHost();
     const errors = []; let context; let page; let passed = false;
     const note = (line) => console.log(`  ${line}`);
     try {
@@ -249,6 +295,83 @@ try {
       await assistantRow().click();
       await until(async () => (await page.locator('[data-composer-plus-assistant]').count()) === 0, 'assistant chat open');
       const sessionId = await until(async () => (await page.evaluate(async () => (await (await fetch('/api/composer-plus.assistant-status')).json()).sessionId)), 'assistant id');
+      const autoQueue = (on) => page.evaluate(async ({ path, on }) => {
+        const response = await fetch(path, on === undefined ? {} : {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ on }),
+        });
+        if (!response.ok) throw new Error(`Auto queue ${response.status}: ${await response.text()}`);
+        return response.json();
+      }, { path: ASSISTANT_AUTO_QUEUE_PATH, on });
+      fixtureProjects = [wid, otherWid];
+      if (process.env.QUEUE_PROJECT) {
+        const ledger = () => JSON.parse(readFileSync(join(dshHome, 'storages/dsh-composer-plus/assistant-auto-queue.json'), 'utf8'));
+        const title = 'For you: Critical: Count demo files';
+        await autoQueue(true);
+        await send('Create two fixture notes');
+        const items = () => JSON.parse(readFileSync(join(dshHome, 'storages/dsh-composer-plus/assistant-todos.json'), 'utf8')).lists[sessionId];
+        await until(() => calls.some(c => c.after && c.result.includes(otherWid)), 'both project items');
+        const selected = items().find(i => i.projectId === wid);
+        await open('senden');
+        const card = panel.locator('[data-key="' + selected.id + '"]');
+        await card.hover();
+        await card.locator('button[data-more]').click();
+        await page.getByRole('menuitem', { name: /Give to.*assistant/i }).click();
+        const command = 'Do this for me: [' + wid + '] ' + title;
+        assert.equal((await input.innerText()).trim(), command);
+        await page.keyboard.press('Enter');
+        const approve = page.getByRole('button', { name: 'Allow once', exact: true }).first();
+        await approve.waitFor({ timeout: 10000 });
+        assert.equal(calls.filter(c => c.newest.startsWith(title)).length, 0);
+        await approve.click();
+        if (suspend) {
+          await until(() => resumeAdmission, 'native admission suspended', 10000);
+          const [effect] = Object.values(ledger().effects);
+          assert.equal(effect.state, 'uncertain');
+          if (scenario === 'disable') await autoQueue(false);
+          if (scenario === 'stop') await page.locator('[data-composer-card] button[aria-label="Stop generating"]').first().click();
+          if (scenario === 'dispose') child.kill('SIGTERM');
+          await pause(500);
+          resumeAdmission();
+          await until(() => log.includes('fixture-followup ' + effect.requestId) ||
+            (scenario === 'dispose' && child.exitCode !== null), 'suspended admission released', 10000);
+          await pause(1200);
+          assert.equal(calls.filter(c => c.newest.startsWith(title)).length, 0);
+          assert.equal(Object.values(ledger().effects)[0].state, 'uncertain');
+          if (scenario === 'disable') {
+            await stopHost();
+            startHost();
+            const reopened = await until(() => log.match(/http:\/\/[^\s]*token=[^\s]*/)?.[0], 'restart after uncertain effect');
+            await page.goto(reopened);
+            await input.waitFor({ timeout: 20000 });
+            await assistantRow().click();
+            await panel.waitFor({ timeout: 20000 });
+            assert.equal((await autoQueue()).on, false);
+            await autoQueue(true);
+            const before = calls.length;
+            await send(command);
+            await until(() => calls.slice(before).some(c => c.newest.trim() === command), 'fresh command after restart');
+            await pause(1500);
+            assert.equal(await approve.count(), 0);
+            assert.equal(calls.slice(before).filter(c => c.newest.startsWith('Review queued')).length, 0);
+            assert.deepEqual(Object.values(ledger().effects), [effect]);
+          }
+          passed = true;
+          note('PASS suspended admission ' + scenario + ' ' + version);
+          continue;
+        }
+        await until(() => Object.values(ledger().effects).some(e => e.state === 'admitted'), 'child admission', 10000);
+        await until(() => calls.some(c => c.newest.startsWith(title)), 'project child model');
+        const [effect] = Object.values(ledger().effects);
+        const workspaces = JSON.parse(readFileSync(join(dshHome, 'storages/workspace.json'), 'utf8')).tables.workspaces;
+        assert.ok(workspaces[wid].sessionIds.includes(effect.sessionId));
+        assert.ok(!workspaces[otherWid].sessionIds.includes(effect.sessionId));
+        await pause(750);
+        assert.equal(calls.filter(c => c.newest.startsWith(title)).length, 1);
+        assert.deepEqual(errors, []);
+        passed = true;
+        note('PASS project handover ' + version);
+        continue;
+      }
       await send('Remember: buy milk');
       await notesWait(1, 'the Notes button counts the note');
       const add = calls.find((c) => /Remember: buy milk/.test(c.newest) && !c.after);
@@ -471,13 +594,6 @@ try {
         'the tabs with counts: no Problem tab; Running shows, Done not');
       assert.equal((await panel.locator('.cp-st-runline').innerText()).trim(), '0 running · 3 queued', 'the Running line: nothing runs, 3 in the assistant\'s queue');
       assert.deepEqual((await cards('suruyor').locator('.cp-cs-title').allInnerTexts()).sort(), ['Book flights', 'Call the bank', 'Draft the report'], 'the assistant\'s items are Running cards');
-      const autoQueue = (on) => page.evaluate(async ({ path, on }) => {
-        const response = await fetch(path, on === undefined ? {} : {
-          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ on }),
-        });
-        if (!response.ok) throw new Error(`Auto queue ${response.status}: ${await response.text()}`);
-        return response.json();
-      }, { path: ASSISTANT_AUTO_QUEUE_PATH, on });
       assert.deepEqual(await autoQueue(), { on: false });
       for (const enabled of [false, true]) {
         if (enabled) {
@@ -495,22 +611,9 @@ try {
           assert.equal(first.after, false);
           const elapsed = at => Math.round(at - startTime);
           note(`Auto queue: first backlog model call +${elapsed(first.at)} ms`);
-          const followup = await until(() => calls[before + 1], 'backlog tool result', 10000);
-          assert.equal(followup.newest, first.newest);
-          assert.equal(followup.after, true);
-          assert.match(followup.result, /^Added [0-9a-f]{8} \(owner user\)/);
-          assert.ok(followup.result.includes(receipt));
-          note(`Auto queue: todo_list_add result reached model +${elapsed(followup.at)} ms`);
-          await notesWait(3, 'backlog created a personal note');
-          await openNotes();
-          await noteRow(receipt).waitFor({ state: 'visible', timeout: 5000 });
-          note(`Auto queue: receipt visible in Notes +${elapsed(performance.now())} ms`);
           await pause(1000);
-          assert.equal(calls.length, before + 2, 'one wake and one tool result, no recursive wake');
-          await noteRow(receipt).getByRole('button', { name: 'Remove: ' + receipt, exact: true }).click();
-          await notesWait(2, 'fixture receipt removed');
-          if (await dlg.count()) await closeNotes();
-          await open('suruyor');
+      assert.equal(calls.length, before + 1, 'one review, no recursive wake');
+      await open('suruyor');
         }
         const start = calls.length;
         await send('Book flights');
@@ -695,6 +798,19 @@ try {
       await clear();
       note('10: "Write in the message box" on the assistant\'s cards, tasks and projects writes the data (click, Enter, Space) after the draft, focus at the end, nothing sent, no id; a long card title does not run under its buttons');
 
+        const ledger = () => JSON.parse(readFileSync(join(dshHome, 'storages/dsh-composer-plus/assistant-auto-queue.json'), 'utf8'));
+      const start = calls.length;
+      await autoQueue(true);
+      await until(() => calls.slice(start).some(c => c.newest.startsWith('Review backlog')), 'fresh backlog');
+      await pause(750);
+      await send('Queue: Draft the report');
+      const children = () => calls.slice(start).filter(c => c.newest.includes('Draft the report\n\n' + SUBAGENT_LINES[0]));
+      await until(() => children().length, 'native child received human task', 15000);
+      await until(() => Object.values(ledger().effects).some(e => e.state === 'delegated' && e.child && e.call), 'native delegation recorded');
+      await pause(1500);
+      assert.equal(children().length, 1);
+      await autoQueue(false);
+      note('11: native subagent received the authorized task once');
       assert.deepEqual(errors, [], 'no page errors');
       passed = true;
       console.log(`PASS dsh ${version}`);
@@ -702,11 +818,12 @@ try {
       console.error(`FAIL dsh ${version}`, error);
       throw error;
     } finally {
+      resumeAdmission?.();
       if (!passed && page) await page.screenshot({ path: join(home, 'failed.png') }).catch(() => {});
       if (!passed) console.log(`  home kept: ${home}\n${log.split('\n').filter((l) => /error|warn|todo/i.test(l)).slice(-30).join('\n')}`);
       await context?.close().catch(() => {});
-      child.kill('SIGTERM'); await new Promise((r) => { if (child.exitCode !== null) r(); else child.once('exit', r); });
+      await stopHost();
       if (passed) await rm(home, { recursive: true, force: true });
     }
   }
-} finally { await browser.close(); fake.close(); }
+} finally { await browser.close(); fake.close(); fake.closeAllConnections(); }
