@@ -13129,7 +13129,7 @@ export function installAssistant(ctx, home, { dir = join(home, 'storages', 'dsh-
     if (model === undefined) return undefined;
     const selection = { ...model, ...(effort === undefined ? {} : { reasoningEffort: effort }) };
     try { return { model: selection, resolved: await usableModel(get('llm'), selection, signal) }; } catch (error) {
-      throw refused(`${error?.message ?? error}. It is the model for new chats in Settings → Composer Plus → Assistant → Model: ask the user to choose another one there, or "dsh default".`);
+      throw refused(`${error?.message ?? error}. It is the model for new chats in Settings → Composer Plus → Assistant → Model of new chats: ask the user to choose another one there, or "dsh default".`);
     }
   };
   const mounted = new Map(); // agent id → disposers of its tool registrations or restriction
@@ -13409,7 +13409,14 @@ export function installAssistant(ctx, home, { dir = join(home, 'storages', 'dsh-
           let started; let saving;
           const r = await startOnBranch({ subprocess: ctx.subprocess, sessionController: ctx.sessionController, sessionQuery: ctx.sessionQuery, registry: get('workspaceRegistry'), llm, route },
             undefined, text, exec?.signal, [], { folder: hits[0].path, title, naming: typed, model, onCreated: (chat) => { started = chat; saving = tasks.add(chat.sessionId, { ...(title === undefined ? {} : { title }), project: hits[0].title, branch: chat.branch }); } })
-            .catch(async (error) => { if (started !== undefined) await tasks.drop(started.sessionId); throw error; });
+            .catch(async (error) => {
+              if (started === undefined) throw error;
+              // All or none, as without branch: a chat without its model or its message is no task and is archived (the
+              // worktree stays: the error names it).
+              await tasks.drop(started.sessionId);
+              const undone = await Promise.resolve(get('workspaceRegistry')?.archiveSession?.(started.sessionId)).then(() => true, () => false);
+              throw Object.assign(new Error(`${error?.message ?? error}; ${undone ? 'the new chat was archived' : `the new chat ${started.sessionId} stays without a message`}`), Number.isInteger(error?.status) ? { status: error.status } : {});
+            });
           await saving;
           return `Started a new chat (${r.sessionId}) on the new branch ${r.branch} of ${hits[0].title}, in ${r.path}. The sidebar lists it as the project "${r.branch}" (inside ${hits[0].title} in the Workspace Tree view). You get a note when its turn ends or it waits for the user.`;
         }

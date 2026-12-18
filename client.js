@@ -12227,28 +12227,34 @@ a.cpi-btn{text-decoration:none;color:var(--dsw-alias-state-business-primary,#3b6
     const ADVISOR_ROUTE = '/api/composer-plus.advisor';
     const ADVISOR_USES = [1, 2, 3, 5, 10, 20];
     const ADVISOR_TOKENS = [4000, 8000, 16000, 32000, 64000];
+    /** The efforts of the model that a model store saved (`chosen`: its modelKey, '' for none), read from `route?efforts=1`
+     * once per saved model, when no save runs (`busy`): the Host has that model then and dropped the old effort, so `store`
+     * (the store of the effort, `state` its snapshot) reads its settings again. The first run reads only the efforts
+     * (MobileStatus reads the settings when Settings opens; re-reading here would hide the reason of a refused switch save),
+     * unless the store copy names another model (it saved meanwhile: that copy has a dropped effort). A menu save reads
+     * nothing again (its answer is the new state). Advisor and Assistant use it. */
+    function useModelEfforts(route, store, state, chosen, busy) {
+      const [efforts, setEfforts] = React.useState([]);
+      const synced = React.useRef(null); // the model whose efforts were read last
+      React.useEffect(() => {
+        if (busy || synced.current === chosen) return;
+        if (synced.current !== null || (state.model === undefined ? '' : modelKey(state.model)) !== chosen) store.refresh();
+        synced.current = chosen;
+        setEfforts([]);
+        if (chosen !== '') fetch(`${route}?efforts=1`).then((r) => r.json()).then((d) => { if (synced.current === chosen && Array.isArray(d?.efforts)) setEfforts(d.efforts); }, () => {});
+      }, [chosen, busy]);
+      return efforts;
+    }
     function AdvisorSettings({ store, models, t }) {
       const state = React.useSyncExternalStore(store.subscribe, store.getSnapshot);
       const picked = React.useSyncExternalStore(models.subscribe, models.getSnapshot);
       const model = picked.model;
       const [open, setOpen] = React.useState(null);
-      const [efforts, setEfforts] = React.useState([]);
       const chosen = model === undefined ? '' : modelKey(model);
       // One change of the advisor's settings at a time: a menu save (and the Settings switch) waits for a model save and for
       // another save of this store (rule 7).
       const busy = state.busy === true || picked.busy === true;
-      const synced = React.useRef(null); // the model whose efforts were read last
-      React.useEffect(() => {
-        // Once per saved model, when no save runs: the Host has that model then and dropped the old effort. The first run
-        // reads only the efforts (MobileStatus reads the settings when Settings opens; re-reading here would hide the reason
-        // of a refused switch save); a menu save reads nothing again (its answer is the new state).
-        if (busy || synced.current === chosen) return;
-        // Also on a first run whose store copy names another model (it saved meanwhile): that copy has a dropped effort.
-        if (synced.current !== null || (state.model === undefined ? '' : modelKey(state.model)) !== chosen) store.refresh();
-        synced.current = chosen;
-        setEfforts([]);
-        if (chosen !== '') fetch(`${ADVISOR_ROUTE}?efforts=1`).then((r) => r.json()).then((d) => { if (synced.current === chosen && Array.isArray(d?.efforts)) setEfforts(d.efforts); }, () => {});
-      }, [chosen, busy]);
+      const efforts = useModelEfforts(ADVISOR_ROUTE, store, state, chosen, busy);
       if (state.restart || typeof state.maxUses !== 'number') return null;
       const save = (body) => { if (store.getSnapshot().busy !== true && models.getSnapshot().busy !== true) store.post(body, { ...body, busy: true }); };
       const menu = (id, label, items, selected, choose) => React.createElement(React.Fragment, null,
@@ -12277,19 +12283,9 @@ a.cpi-btn{text-decoration:none;color:var(--dsw-alias-state-business-primary,#3b6
       const state = React.useSyncExternalStore(store.subscribe, store.getSnapshot);
       const picked = React.useSyncExternalStore(models.subscribe, models.getSnapshot);
       const [open, setOpen] = React.useState(false);
-      const [efforts, setEfforts] = React.useState([]);
       const chosen = picked.model === undefined ? '' : modelKey(picked.model);
       const busy = state.busy === true || picked.busy === true;
-      const synced = React.useRef(null); // the model whose efforts were read last
-      React.useEffect(() => {
-        // Once per saved model, when no save runs: a new model drops the old effort on the Host, so the switch store reads
-        // the settings again (not on the first run: MobileStatus read them when Settings opened).
-        if (busy || synced.current === chosen) return;
-        if (synced.current !== null || (state.model === undefined ? '' : modelKey(state.model)) !== chosen) store.refresh();
-        synced.current = chosen;
-        setEfforts([]);
-        if (chosen !== '') fetch(`${ASSISTANT_SWITCH_ROUTE}?efforts=1`).then((r) => r.json()).then((d) => { if (synced.current === chosen && Array.isArray(d?.efforts)) setEfforts(d.efforts); }, () => {});
-      }, [chosen, busy]);
+      const efforts = useModelEfforts(ASSISTANT_SWITCH_ROUTE, store, state, chosen, busy);
       if (state.restart || efforts.length === 0) return null;
       const items = [{ id: '', label: t('advisor.effortDefault') }, ...efforts.map((e) => ({ id: e.id, label: e.name }))];
       const selected = state.effort ?? '';

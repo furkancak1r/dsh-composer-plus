@@ -161,10 +161,14 @@ for (const m of [{ provider: 'chat', model: 'gone' }, { provider: 'chat', model:
   assert.equal((await post({ sessionId: 'P', text: 'q5' })).status, 200);
   assert.equal(models.length, before, `no model for ${JSON.stringify(m)}`);
 }
-// dsh 0.2.0 and 0.2.1 (no agent.model): the parent's selectionFor, and the side chat's selectForNextRequest.
+// dsh 0.2.0 and 0.2.1 (no agent.model): the parent's selectionFor, and the side chat's selectForNextRequest with dsh's
+// resolved selection (their selectModel records that one: here dsh adds the model's default effort).
 legacy = true;
+const resolveCallConfig = services.llm.resolveCallConfig;
+services.llm.resolveCallConfig = async (c) => ({ ...(await resolveCallConfig(c)), reasoningEffort: c.reasoningEffort ?? 'low' });
 r = await post({ sessionId: 'P', text: 'q6' });
-assert.equal(r.status, 200); assert.deepEqual(models.at(-1), { sessionId: r.data.sessionId, provider: 'old', model: 'legacy', legacy: true });
+services.llm.resolveCallConfig = resolveCallConfig;
+assert.equal(r.status, 200); assert.deepEqual(models.at(-1), { sessionId: r.data.sessionId, provider: 'old', model: 'legacy', reasoningEffort: 'low', legacy: true }, 'dsh\'s resolved selection');
 legacy = false; parentModel = { provider: 'chat', model: 'big', reasoningEffort: 'high' };
 // GET.
 observed = { header: { id: 'side1', parentSession: 'P' }, inheritedEventCount: 2, events: [...parentEvents, ...own] };

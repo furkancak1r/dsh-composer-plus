@@ -58,7 +58,7 @@ try {
 
   const workspaces = [{ id: 'w-web', title: 'acme-web', path: P, sessionIds: [] }, { id: 'w-notes', title: 'notes', path: N, sessionIds: [] }];
   const agents = new Map(); const listeners = new Map(); const routes = new Map(); const steers = []; const archivedIds = new Set(); const warns = [];
-  const made = { sessions: [], renames: [], prompts: [], models: [], order: [] };
+  const made = { sessions: [], renames: [], prompts: [], models: [], order: [], archived: [] };
   let created = 0; let promptFails = false; let legacy = false;
   // dsh's models: the default model and one other model with efforts (dsh 0.2.2+ llm: isModelInCatalog, resolveCallConfig).
   const catalog = { ds: [{ id: 'flash', name: 'Flash' }, { id: 'pro', name: 'Pro' }] };
@@ -94,7 +94,7 @@ try {
       llm, agentDefaultModel: defaults,
       workspaceRegistry: { list: () => workspaces, get archivedSessionIds() { return [...archivedIds]; },
         create: async (path, title) => { let w = workspaces.find((x) => x.path === path); if (!w) { w = { id: `w-${workspaces.length}`, title, path, sessionIds: [] }; workspaces.push(w); } return w; },
-        archiveSession: async () => {} },
+        archiveSession: async (id) => { made.archived.push(id); } },
       permissionPresets: { names: [], set: () => {} },
       sessionPersistence: { list: async () => [...agents.keys()].map((id) => ({ header: { id } })) } })[name],
     on,
@@ -225,7 +225,7 @@ try {
   // A model or an effort that dsh does not take any more: a clear refusal before any chat or worktree, never another model.
   const count = created; const trees = git(P, 'worktree', 'list');
   efforts.pro = ['low'];
-  await assert.rejects(chatNew.execute({ project: 'acme-web', text: 'x', branch: true }, as), /dsh refuses the model ds\/pro: does not support reasoning effort "high"\. It is the model for new chats in Settings → Composer Plus → Assistant → Model/);
+  await assert.rejects(chatNew.execute({ project: 'acme-web', text: 'x', branch: true }, as), /dsh refuses the model ds\/pro: does not support reasoning effort "high"\. It is the model for new chats in Settings → Composer Plus → Assistant → Model of new chats:/);
   efforts.pro = ['low', 'high'];
   catalog.ds = catalog.ds.filter((m) => m.id !== 'pro');
   await assert.rejects(chatNew.execute({ project: 'acme-web', text: 'x' }, as), /^Error: dsh does not list the model ds\/pro\. It is the model for new chats/);
@@ -236,9 +236,16 @@ try {
   const select = ctx.sessionController.resolveAgent;
   ctx.sessionController.resolveAgent = async () => ({ error: { code: 'session/not-found' } });
   await assert.rejects(chatNew.execute({ project: 'acme-web', text: 'Lost model', title: 'Kayıp' }, as), /the new chat was not found; the new chat was archived/);
-  ctx.sessionController.resolveAgent = select;
   assert.equal(assistant.tasks.has(`s-${created}`), false, 'no task without its model');
   assert.equal(made.prompts.at(-1).sessionId === `s-${created}`, false, 'no message without its model');
+  assert.equal(made.archived.at(-1), `s-${created}`, 'the chat without its model is archived');
+  // The same on a new branch (review 2026-12-18, P3): the chat is archived too, and the error names the kept worktree.
+  await assert.rejects(chatNew.execute({ project: 'acme-web', text: 'Lost model on a branch', branch: true }, as),
+    /the new chat was not found; the new worktree stays at .*; the new chat was archived$/);
+  ctx.sessionController.resolveAgent = select;
+  assert.equal(assistant.tasks.has(`s-${created}`), false, 'no task without its model, on a branch');
+  assert.equal(made.prompts.at(-1).sessionId === `s-${created}`, false, 'no message without its model, on a branch');
+  assert.equal(made.archived.at(-1), `s-${created}`, 'the branch chat without its model is archived');
   // "dsh default" removes the model and its effort: no selection, as before.
   assert.deepEqual(await (await sw({ model: null })).json(), { on: true });
   const models = made.models.length;

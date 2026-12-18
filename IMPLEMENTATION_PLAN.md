@@ -18,7 +18,7 @@ Approval: Furkan, Assistant chat, 2026-12-18, token `1218-toplu-1`, exact text: 
 
 ## Allowed paths
 
-index.js, client.js, locales/*.json and the files that `npm run build:locales` writes, tether/FEATURES.md (gap row only), package.json (`test:all` only), test/assistant-branch-chat.test.mjs, test/worktree-chats.test.mjs, test/side-chat.test.mjs, test/assistant-model-client.test.mjs (new), IMPLEMENTATION_PLAN.md.
+index.js, client.js, locales/*.json and the files that `npm run build:locales` writes, tether/FEATURES.md (gap row only), package.json (`test:all` only), test/assistant-branch-chat.test.mjs, test/worktree-chats.test.mjs, test/side-chat.test.mjs, test/assistant-model-client.test.mjs (new), test/toggles.test.mjs, test/browser-inventory.test.mjs, test/browser-model-selection.mjs (new), IMPLEMENTATION_PLAN.md.
 
 ## Decisions
 
@@ -28,21 +28,35 @@ index.js, client.js, locales/*.json and the files that `npm run build:locales` w
 ## Checks
 
 - `node test/assistant-branch-chat.test.mjs`, `node test/worktree-chats.test.mjs`, `node test/side-chat.test.mjs`, then `npm test` with TMPDIR in ~/Library/Caches/model-secimi-1218.
+- Real isolated dsh (rule 5): `PLAYWRIGHT=… node test/browser-model-selection.mjs <dsh bin>` on 0.2.0-rc.2 and 0.2.1-rc.2 (MANUAL in `test/browser-inventory.test.mjs`).
+
+## Review (one round, done; a second round is forbidden)
+
+- Reviewer: damon-reviewer subagent (review-guard), on `git diff 25669309` at 7a01eb59 plus the uncommitted test fix. One HTTP 504, continued in the same round. Result: P0 0, P1 0, P2 0, P3 3, P4 3. It verified that no code path calls `sessionController.selectModel`.
+- P3-1 fixed: `chat_new` with branch true archives the new chat when `startOnBranch` fails after create (error says so). Test: `test/assistant-branch-chat.test.mjs` (failing `resolveAgent`).
+- P3-2 fixed: one shared client hook `useModelEfforts` for AdvisorSettings and AssistantEffort.
+- P3-3 fixed: real isolated dsh check `test/browser-model-selection.mjs` (chat_new plain and branch, Side chat, New branch run on the setting model; dsh's default stays demo; the Damon chat stays on demo).
+- P4-1 fixed: the refusal text names "Settings → Composer Plus → Assistant → Model of new chats".
+- P4-2 fixed: the legacy Side chat test asserts the resolved selection with an effort.
+- P4-3 not changed (out of scope): docs/features.json and docs/ROUTES.md still describe assistant-switch as GET/POST `{on}` only; the README Assistant row and the "assistant" screenshot do not show the new menus. Open question.
 
 ## Not verified
 
 - The DSH UI model picker (app.asar) still saves the default. That is out of scope.
-- docs/features.json says the assistant-switch POST refuses other bodies. That text gets stale. Open question for the report.
-- dsh 0.2.1: `ctx.sessionController.agents` is the ApiSessionAgentController that has `selectForNextRequest` (inferred from the existing `selectionFor` use; no real dsh run).
-- Browser tests (`test/browser-*.mjs`) did not run for this change.
-- AGENTS.md rule 5 real isolated dsh check on 0.2.0-rc.2 and 0.2.1-rc.2: not done yet.
+- docs/features.json and docs/ROUTES.md say the assistant-switch POST refuses other bodies. That text is stale now. Open question for the report.
+- Other browser tests (`test/browser-*.mjs`) did not run locally for this change; CI runs its browser job.
+- dsh 0.2.2+ path (`agent.model.select`) ran only in unit tests, not in a real dsh (0.2.2+ not in the rule 5 version pair).
+- Tether: no phone setting for the model; gap row in tether/FEATURES.md.
+- Two kept homes of failed test runs (`~/Library/Caches/model-secimi-1218/tmp/dsh-model-selection-fCdYNl`, `…-tiLTvm`) were not deleted: the removal guard refused `rm -rf`. They go with the whole cache folder at the end, if the guard allows it.
 
 ## Last checkpoint
 
 - 2026-12-18: plan written, no code change yet.
 - 2026-12-18 (checkpoint 2, about 180 tool calls): code and tests done, not reviewed. Host: `usableModel`, `selectChatModel`, setting `assistant-model.json` through the assistant-switch route, `chat_new` (branch true and false), `startSideChat`, `startOnBranch` (option `model`). Client: Model and Reasoning rows in the Assistant row, busy guard (rule 7). Texts in en, zh and 11 locales. Tether gap row.
 - Last passing commands (TMPDIR=~/Library/Caches/model-secimi-1218/tmp): `node test/assistant-branch-chat.test.mjs`, `node test/worktree-chats.test.mjs`, `node test/side-chat.test.mjs`, `node test/assistant-model-client.test.mjs`. `npm test` did not run yet.
-- Open steps: (1) `npm test`, fix red. (2) Optional real dsh check 0.2.0-rc.2 and 0.2.1-rc.2, else "Not verified". (3) One review round (damon-reviewer, review-guard, `git diff 25669309`), fix all findings, tests for P0/P1/P2, record the round here, commit. (4) Push branch, `gh run watch` (test, browser). (5) Fetch; when origin/main moved, merge it, push, CI. (6) Merge into main in the main repo folder, push main, read main CI per job. (7) Delete ~/Library/Caches/model-secimi-1218, Turkish final report.
+- 2026-12-18 13:10 (checkpoint 3): review round done and all findings fixed (see Review). `test/toggles.test.mjs` adapted to the busy guard (fake fetch echoes the POST body, each `setFeature` awaited).
+- Last passing commands (TMPDIR=~/Library/Caches/model-secimi-1218/tmp): `node test/browser-model-selection.mjs` PASS on dsh 0.2.1-rc.2 and PASS on 0.2.0-rc.2; `npm test` 198/198 in 69 s.
+- Open steps: (1) Commit. (2) Push branch, `gh run watch` (test, browser). (3) Fetch; when origin/main moved, merge it, push, CI. (4) Merge into main in the main repo folder, `npm test`, push main, read main CI per job. (5) Delete ~/Library/Caches/model-secimi-1218, Turkish final report.
 
 # Shell reader: carriage return and pwsh whitespace (branch fix/shell-reader-carriage-return, base main e14fe76a, 2026-12-17)
 
