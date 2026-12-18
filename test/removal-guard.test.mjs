@@ -870,8 +870,8 @@ await check('removalKinds stays fast at 100 000 characters (relative budget)', a
   for (const [unit, pwsh] of [["ssh h 'gci | % { $_.Name }'; ", false], ['x { ', false], ['ssh h ', false], ['ssh -o ', false], ['% { $_.Name.Trim() } ', true], ['& $_; ', true],
     ['$_.Split(" ")[0] -eq 1; ', true], ['$x.a().b() ', true]]) {
     const text = unit.repeat(Math.ceil(100000 / unit.length)).slice(0, 100000);
-    const { ms } = assertFast(`${JSON.stringify(unit)}${pwsh ? ' (pwsh)' : ''} stays fast`, 50, () => host.removalKinds(text, pwsh, own), 3);
-    if (ms > slow[1]) slow = [`${JSON.stringify(unit.slice(0, 40))} × 100 000 characters${pwsh ? ' (pwsh)' : ''}`, ms];
+    const { units, ms } = assertFast(`${JSON.stringify(unit)}${pwsh ? ' (pwsh)' : ''} stays fast`, 50, () => host.removalKinds(text, pwsh, own), 3);
+    if (units > slow[1]) slow = [`${JSON.stringify(unit.slice(0, 40))} × 100 000 characters${pwsh ? ' (pwsh)' : ''}`, units, ms];
   }
   // Review-guard round 8: a short path with many "*" against a folder name (a regex of many [^/]* is exponential).
   // Round 9: many find -exec words (each -exec read the names of all words again) and long wrapper chains.
