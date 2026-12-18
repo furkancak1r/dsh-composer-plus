@@ -5607,7 +5607,8 @@ function rereads(words) {
       if (w === '--' || w === '-') { if (c) { take(words[k + 1], false, k + 1, k + 2); k += 1; } continue; }
       if (/^[-+][A-Za-z]+$/.test(word)) { c ||= word.includes('c'); skip = word.replace(/[^oO]/g, '').length; continue; }
       if (w.startsWith('--')) continue;
-      if (w.startsWith('<<<')) { take(w === '<<<' ? words[k + 1] : word.slice(3), false, k, k + 2); k += 1; continue; }
+      // An attached here-string (<<<x) is one word: its range ends at k + 1 (k + 2 read past the last word and threw).
+      if (w.startsWith('<<<')) { take(w === '<<<' ? words[k + 1] : word.slice(3), false, k, w === '<<<' ? k + 2 : k + 1); k += 1; continue; }
       if (c) { take(word, false, k, k + 1); continue; }
     } else if (shell === 'ps') {
       const sw = psTrim(w); const key = sw.replace(/^(--?|\/)/, ''); // pwsh trims a switch word (psTrim)
@@ -7353,8 +7354,8 @@ export function installRemovalGuard(ctx, assistant, now = Date.now, read = remov
  *   or a comment; or a word is a glob that matches the file name in a path with "notify", "assistant-", ".dsh",
  *   "storages" or "dsh-composer-plus" (in its last part, all from the first [ to the last ] reads as *), or a curl URL
  *   glob ([…] or {…}) in the last URL path part matches the route (review round 5). shellCommands is no shell parser
- *   (nested backticks, `(( cat<<x ))`; it reads a CR as a space, where bash keeps it in the word), so a text with a
- *   backtick, a CR, <<, ((, $[ or a part that it cannot read is never read-only (review rounds 4 and 5), and in pwsh
+ *   (nested backticks, `(( cat<<x ))`), so a text with a backtick, <<, ((, $[ or a part that it cannot read is never
+ *   read-only (review rounds 4 and 5; since main 49b82808 it reads a CR as each shell does, so a CR needs no rule), and in pwsh
  *   neither one with a block comment (<#), a smart quote, a special dash or a space other than space and tab (pwsh
  *   reads them as a comment, quotes, dashes and spaces; review round 5). A command that cannot write starts with the name of a NOTIFY_READ program
  *   itself (review round 2: no path and no assignment, so not `X=/bin/cat cp …` or `./cat`) or is git with a
@@ -7488,12 +7489,12 @@ export function installNotifyGuard(ctx) {
     const forms = [shellCommands(text, pwsh), shellCommands(text, pwsh, 0, false, seen)];
     if (!notifySays(text) && !forms.some((commands) => commands.flat().some((w) => globNames(w) || routeGlob(w)))) return false;
     // Review round 4 (P2): shellCommands is no shell parser (nested backticks, `(( cat<<true ))`), so a text with a
-    // backtick, <<, ((, $[ or a part that it cannot read (seen.odd) is never read-only. Review round 5 (P2): nor one
-    // with a CR (shellCommands reads it as a space; bash keeps it in the word, so `cat x\r# ; cp …` runs cp: checked
-    // with bash 5.3), and in pwsh one with a block comment (<#), a smart quote (U+2018 to U+201E), a special dash
-    // (U+2013 to U+2015) or a space other than space and tab (NBSP, NEL, U+2000 …): PowerShell's tokenizer reads them
-    // as a comment, quotes, dashes and spaces (CharTraits.cs), shellCommands does not.
-    if (seen.odd === true || /[`\r]|<<|\(\(|\$\[/.test(text) || (pwsh && /<#|[\u0085\u2013-\u2015\u2018-\u201e]|[^\S \t\n\r]/.test(text))) return true;
+    // backtick, <<, ((, $[ or a part that it cannot read (seen.odd) is never read-only. Review round 5 (P2): nor, in
+    // pwsh, one with a block comment (<#), a smart quote (U+2018 to U+201E), a special dash (U+2013 to U+2015) or a
+    // space other than space and tab (NBSP, NEL, U+2000 …): PowerShell's tokenizer reads them as a comment, quotes,
+    // dashes and spaces (CharTraits.cs). A CR needs no rule since main 49b82808: shellCommands keeps it in an sh word
+    // (`cat x\r# ; cp …` reads cp) and ends a pwsh line with it, so a CRLF read stays read-only.
+    if (seen.odd === true || /`|<<|\(\(|\$\[/.test(text) || (pwsh && /<#|[\u0085\u2013-\u2015\u2018-\u201e]|[^\S \t\n\r]/.test(text))) return true;
     return !forms.every((commands) => commands.every((c) => readOnly(c, pwsh)));
   };
   ctx.on('tools/pre-execute', async (exec, next) => {

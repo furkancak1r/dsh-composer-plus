@@ -13837,7 +13837,7 @@ Done:
 
 Open (not fixed, no later review round):
 - `cat <file> &>/dev/null` gives deny (over-deny, not a bypass). Not fixed in this chat.
-- F1 root cause: `shellCommands` reads `\r` as whitespace. The removal guard and Blocked commands probably have the same gap (not verified). The same code is on main. A fix needs its own approval.
+- F1 root cause: `shellCommands` reads `\r` as whitespace. The removal guard and Blocked commands probably have the same gap (not verified). The same code is on main. A fix needs its own approval. Fixed on main by 49b82808 (fix/shell-reader-carriage-return) and merged into this branch in the sixth chat (see below).
 - Local main moved to e14fe76a (merge base ea486c9b). `git merge-tree --write-tree main HEAD` shows conflicts in IMPLEMENTATION_PLAN.md and tether/FEATURES.md. A main merge is not in this approval.
 - Against 020c622b, one test expectation changed on purpose: "Sorun yok, … silebilirsin" is a revoke (round 4, accepted over-deny).
 
@@ -13851,6 +13851,26 @@ Not verified:
 - 2026-12-17, fifth chat: branch head is this plan commit on top of b28a9ca6. The working tree is clean.
 - Open steps: none in this approval. No review round 6. Branch push, main merge (e14fe76a, conflicts above) and main push need a new approval.
 - Scratch folders, left in place: `~/Library/Caches/cp-onay-kurali/lead-probe` (scratch git repository `g`, browser temp folders in `tmp`), `review2-home`, `review3-home`, `review4-home`, `review5-home`. Delete them only with literal paths.
+
+## Sixth chat (2026-12-18): main merge, one review round, merge into main
+Approval (exact text, typed by Furkan in the Assistant chat on 2026-12-18, token 1218-cp-onay-1): "Onaylıyorum (canlı değil): Composer Plus onay kuralı dalına main elle alınsın (IMPLEMENTATION_PLAN.md iki taraf, tether/FEATURES.md main'in 2 ve dalın 1 satırı korunur), testler, tek review, dal push, CI, main, main CI; sonra feat/approval-guard-rules dalı ve geçici klasörler silinsin: /Users/furkancakir/Desktop/FurkanPRS/Kodlar/Projeler/test/dsh-composer-plus/.worktrees/feat-approval-guard-rules, /Users/furkancakir/Library/Caches/cp-onay-kurali". Not live: no live copy, no DSH restart. origin/feat/approval-guard-rules is not in this approval.
+
+Done:
+- Merge of local main 1c2c583d (= origin/main, 78 commits): merge commit 1d113957. Conflicts in IMPLEMENTATION_PLAN.md (both sides kept: this section first, then main's "Pinned projects always on top") and tether/FEATURES.md (this branch's "Approval guard rules" row and main's two rows "Status panel header, tabs and card buttons" and "Branch and worktree removal guard reads PowerShell and ssh"). The branch's changed lines of index.js and the three test files are the same before and after the merge (sorted +/- lines of `git diff ea486c9b 98456355` and `git diff main HEAD` compared).
+- Red after the merge: `test/assistant-task-guards.test.mjs` (item 7, `bash -c 'node /tmp/probe.mjs'`) and `test/protected-files.test.mjs` (pwsh `Get-Content $HOME\…`). Cause: main's `shellCommands` reads `seen.exp`, `seen.ps` and `seen.called`; the notify guard gives `seen = {}`, so a bash variable, `bash -c` or any pwsh command threw and the guard refused the call ("could not read this call"). Fix f8328ead: `shellCommands` creates the sets that a caller does not give (`??=`; `removalKinds` gives its own sets). Two pass rows in protected-files.
+- The one review round (review-guard, separate subagent, on `git diff main...HEAD` at f8328ead): P0 0, P1 0, P2 0, P3 2, P4 1. All fixed in the commit after f8328ead:
+  1. P3: an attached here-string at the end (`bash <<<'echo hi'`, `sh <<<ls`, pwsh `bash <<<ls`) made main's `rereads` give the range end k + 2 and `shellCommands` threw (`words[k + 1].includes`); the notify guard refused the call, and `removalKinds` threw too. Fix: the range ends at k + 1 for an attached here-string. Pass rows in protected-files and removal-guard.
+  2. P3: the `\r` rule of `shellNames` (review round 5, F1) was redundant after main 49b82808 and refused a CRLF read (`cat <file>\r\n`, `git log … -- <file>\r\n`). Fix: `\r` taken out of the rule; the two comments corrected. The three CR deny rows stay and still pass (the reader finds `cp` and `Set-Content`). Pass rows for the two CRLF reads.
+  3. P4: this checkpoint, and the F1 root cause line above.
+- Red proof of the new rows: a test copy of f8328ead (`git archive` into `~/Library/Caches/cp-onay-kurali/red-proof`) with the new test files: protected-files failed at `bash <<<'echo hi'`, removal-guard failed at the here-string row; with only the here-string fix in the copy, protected-files failed at `cat …\r\n`.
+- Reviewer's checks without a finding: the `??=` fix does not change the sets of `removalKinds`; Blocked commands calls the reader without `seen`; main's word marks (HOME_MARK, PWD_MARK, GROUP_MARK, SUBST) make a word not read-only (fail closed); a gate probe over the 80 shell deny rows and 27 pass rows gave 0 wrong; main changed none of `removalApprovals`, `relayRefusal`, `typedMessages`, `APPROVAL_HOLD`.
+
+Review findings not verified (reviewer): the real `tools/pre-execute` order of dsh; whether a chat_send or gateway prompt can carry an upper-case UUID; real bash and pwsh behavior for the CR rows; other dsh file-write tool names.
+
+## Last checkpoint
+- 2026-12-18, sixth chat: the review fixes and this plan are committed on the branch. No later review round.
+- Last passing test commands: the eight affected test files (protected-files, removal-guard, assistant-task-guards, blocked-commands, assistant, assistant-guards, approve-button, tether-parity) exit 0; `npm test` 197/197; `TMPDIR=~/Library/Caches/cp-onay-kurali/lead-probe/tmp PLAYWRIGHT=<Mergen playwright> node test/browser-damon-projects.mjs <0.3.0-rc.2 bin> <0.2.2-rc.5 bin>` ok (headless).
+- Open steps: push the branch, branch CI (test, browser); merge into main in the main folder (only when main is still 1c2c583d), push main, main CI; then delete the local branch, the worktree folder and `~/Library/Caches/cp-onay-kurali`. No branch commit after the merge into main.
 
 # Pinned projects always on top (branch fix/pinned-projects-on-top, base main 085df558, 2026-12-16)
 

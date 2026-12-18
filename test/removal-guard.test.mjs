@@ -1205,6 +1205,10 @@ await check('the gate: pwsh variable reads and read-only ssh commands pass, a re
   logs.set('damon', [typedEvent(1, 'Merhaba, durum ne?')]);
   for (const c of PS_NONE) assert.deepEqual(await gate('damon', c), { kind: 'allow' }, `read: ${c}`);
   for (const c of PS_PWSH_NONE) assert.deepEqual(await gate('damon', c, 'pwsh'), { kind: 'allow' }, `read (pwsh): ${c}`);
+  // The one review round of feat/approval-guard-rules after its merge of main (P3): an attached here-string at the end
+  // made rereads read past the last word, and removalKinds threw.
+  for (const c of ["bash <<<'echo hi'", 'sh <<<ls']) assert.deepEqual(await gate('damon', c), { kind: 'allow' }, `here-string: ${c}`);
+  assert.deepEqual(await gate('damon', 'bash <<<ls', 'pwsh'), { kind: 'allow' }, 'here-string (pwsh): bash <<<ls');
   for (const c of REMOTE_ODD) { const d = await gate('damon', c); assert.equal(d.kind, 'deny', `remote: ${c}`); assert.match(d.reason, /cannot read all of this command.*a branch and a worktree/, `remote reason: ${c}`); }
   logs.set('damon', [typedEvent(1, both)]);
   for (const c of REMOTE_ODD) assert.deepEqual(await gate('damon', c), { kind: 'allow' }, `approved: ${c}`);

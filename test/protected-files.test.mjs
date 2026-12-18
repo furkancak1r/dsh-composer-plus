@@ -334,8 +334,8 @@ try {
         ['bash', `git log $(cat f.txt) -- st/${NOTIFY_FILE}`],
         ['bash', `git log */${NOTIFY_FILE}`],
         ['bash', `rg off -[-]pre=./x.sh st/${NOTIFY_FILE}`],
-        // Review round 5: a CR that the gate read as a space before a comment (P2; bash 5.3 wrote the
-        // file in a scratch folder), pwsh block comments, smart quotes and Unicode spaces (P2), a curl URL glob of the
+        // Review round 5: a CR before a comment (P2; bash 5.3 wrote the file in a scratch folder; since main 49b82808
+        // the reader finds the cp, so no CR rule), pwsh block comments, smart quotes and Unicode spaces (P2), a curl URL glob of the
         // route (P3), and writes after a read with a write redirect.
         ['bash', `cat x.json\r# ; cp x.json st/${NOTIFY_FILE}`],
         ['bash', `cat x.json \r#; cp x.json st/${NOTIFY_FILE}`],
@@ -392,6 +392,11 @@ try {
         // A bash variable, a text that bash -c reads again and a pwsh command must not throw (a throw refuses the call).
         ['bash', { command: 'echo "$HOME" && bash -c "ls $PWD"' }],
         ['pwsh', { command: 'Get-ChildItem | ForEach-Object { $_.Name }' }],
+        // The one review round after the merge (P3): an attached here-string made the reader throw (rereads read past
+        // the last word), and a CRLF read was refused by a CR rule that main's reader made redundant.
+        ['bash', { command: "bash <<<'echo hi'" }], ['bash', { command: 'sh <<<ls' }], ['pwsh', { command: 'bash <<<ls' }],
+        ['bash', { command: `cat st/${NOTIFY_FILE}\r\n` }],
+        ['bash', { command: `git log --oneline -- st/${NOTIFY_FILE}\r\n` }],
         ['web_fetch', { url: 'https://example.com/' }],
         ['web_fetch', { url: `https://github.com/furkancak1r/dsh-composer-plus/blob/main/index.js#${NOTIFY_FILE}` }],
         ['request_secret', { label: 'assistant-notify-chat token' }],
