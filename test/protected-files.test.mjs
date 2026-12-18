@@ -388,6 +388,10 @@ try {
         ['bash', { command: `cat st/${NOTIFY_FILE}; echo` }],
         ['run_code', { code: 'console.log(1)' }],
         ['pwsh', { command: `Get-Content $HOME\\.dsh\\storages\\dsh-composer-plus\\x.json` }],
+        // Merge of main 1c2c583d: shellCommands reads seen.exp, seen.ps and seen.called, and this gate gives seen = {}.
+        // A bash variable, a text that bash -c reads again and a pwsh command must not throw (a throw refuses the call).
+        ['bash', { command: 'echo "$HOME" && bash -c "ls $PWD"' }],
+        ['pwsh', { command: 'Get-ChildItem | ForEach-Object { $_.Name }' }],
         ['web_fetch', { url: 'https://example.com/' }],
         ['web_fetch', { url: `https://github.com/furkancak1r/dsh-composer-plus/blob/main/index.js#${NOTIFY_FILE}` }],
         ['request_secret', { label: 'assistant-notify-chat token' }],

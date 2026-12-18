@@ -5649,6 +5649,8 @@ const iexCommand = (w) => { const m = /^-(c[a-z]*)(?::|$)/i.exec(w); return m !=
 export function shellCommands(text, pwsh = false, depth = 0, hereText = false, seen = undefined, zsh = false) {
   const commands = [];
   if (typeof text !== 'string') return commands;
+  // The sets of `seen` belong to this reader: a caller can give only the flags it reads (installNotifyGuard gives {}).
+  if (seen !== undefined) { seen.ps ??= new Set(); seen.called ??= new Set(); seen.exp ??= new Set(); }
   // A text that is not read; review 16: it can hold any removal (git clean -ffdx has no removal word), so `over` denies.
   if (depth > BLOCK_DEPTH) { if (seen !== undefined) { seen.odd = true; seen.text = true; seen.over = true; } return commands; }
   const esc = pwsh ? '`' : '\\';
