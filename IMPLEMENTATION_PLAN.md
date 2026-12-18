@@ -241,6 +241,192 @@ Not deleted: ~/Library/Caches/docs-center-composer-plus-readme-mutant (the test 
 
 ---
 
+# Three tests that flake under load (branch fix/flaky-tests-under-load, base main ca2b7ce8, 2026-12-17)
+
+Approval: Furkan, 2026-12-17, token `2026-12-17-cp-sabitleme-1`, typed in the Assistant chat: "Onaylıyorum (canlı değil): Composer Plus'ta sabitlenen projeler hep üstte dalının ekran görüntüsü tamam; dal push edilsin, dal CI'ı okunsun, main'e alınsın, main push edilsin ve main CI okunsun; yük altında kararsız düşen 3 test (rotalar, bilgisayarlar, dal kaldırma koruması) yeni dalda düzeltilsin, testler ve review, yalnız yerel commit". This branch is only the last part: the three tests, local commit only. No push, merge, live copy or DSH restart.
+
+Finish phase: Furkan, 2026-12-17, token `2026-12-17-flaky-carry-1`, typed in the Assistant chat: "Onaylıyorum (canlı değil): Composer Plus kararsız 3 test dalına güncel main elle alınsın, testler, dal push ve CI, main'e alınsın ve push edilsin, main CI okunsun; …" (the rest of the sentence is for another project and another chat). Scope here: merge origin/main by hand, `npm test`, branch push and CI, main merge, `npm test` on main, main push, main CI. No new review round (one-round rule; the round 2 findings below stay open). No live copy, release, npm publish, Tether change, branch or worktree removal. After the main merge, no commit on this branch.
+
+## Objective
+
+Find the cause of each of the three tests that failed under load (`test/routes.test.mjs`, `test/computers.test.mjs`, the perf guard of `test/removal-guard.test.mjs`) and fix the cause, not the symptom.
+
+## Invariants
+
+- No timeout raise, no retry, no skip, no looser assertion. The removal-guard check stays as strict as before for CPU-bound work.
+- No product code change: `index.js`, `client.js`, `tether/`, `docs/features.json` and the README language texts stay the same.
+- Proof with a test input or a test copy, never with a temporary product change.
+
+## Acceptance criteria
+
+- [x] Each test passes 20 runs in a row under one 8-job `npm test` load loop (counts below, old code and new code under the same load).
+- [x] `npm test` passes (see Last checkpoint).
+- [x] One review round per change, all its findings fixed, a test for each P1/P2 fix (Furkan's rule of 2026-12-17: no second round; see Review).
+
+## Causes and fixes
+
+1. Routes (`test/routes.test.mjs`). The old `hostRoutes()` waited a fixed 50 ms after `apply()` (`0e473a9a^:scripts/build-docs.mjs`). The route `/api/composer-plus.assistant` registers only after the async switch read (`index.js:13129` `ready = saved.read()…sw.read().then(apply)`, the route at `index.js:13126`). Fix: already on main in `0e473a9a`, `scripts/build-docs.mjs:84-91` awaits the switch route handler, which awaits `ready` (`index.js:13142`). This branch has no routes change. Proof: a node module hook delayed the `readFile` of `assistant-switch.json` (`src/pdos/store/switch-store.mjs`) by 100 ms: old build-docs 78 routes without the Assistant route, current code 79 routes with it; 0 ms delay: 79 for both. The probe copy is deleted.
+2. Computers (`test/computers.test.mjs`, ticket test). The relay has `ticketTtlMs: 50` (`test/computers.test.mjs:179`), and a ticket is too old when `exp < Date.now()` (`tether/gateway/server.mjs:387`, `:434-437`). Under load the request came more than 50 ms after `ticketUrl()`: 403 and no cookie, then 401 for the `sec-fetch-site: none` request. Fix: the test mocks only `Date` (`t.mock.timers.enable({ apis: ['Date'] })` after `relay.start()`), so sockets and timers stay real and the clock moves only with `tick()`. A new boundary check: a ticket after `tick(50)` still gets 303, after `tick(51)` 403 (replaces `sleep(80)`). Proof: a test copy where `browserGet` sleeps 60 ms first: the old test fails (`actual: 403, expected: 303`), the new test passes all 13 tests.
+3. Removal guard perf block (`test/removal-guard.test.mjs:713-779`, `test/perf.mjs`). Measured causes: (1) wall time counts the wait for a core (wall 1268 ms, CPU 289 ms); (2) the calibration unit was measured once; (3) main cause: the V8 background JIT threads (TurboFan, Maglev) got no core, so code ran in a lower tier 40-60 times slower from a random moment (calibration loop 540-620 ms of thread CPU instead of 11 ms, the same as `--no-turbofan`; `--trace-opt` showed late `kConcurrent` compiles). Fix in `test/perf.mjs`: CPU time of this thread (`process.threadCpuUsage`, fallback `process.cpuUsage`), a calibration before and after each run and the median of the per-run ratios, `--single-threaded` (synchronous compiles: `kSynchronous`), a warmup until the unit is stable, `fn` twice untimed. `package.json` starts `assistant-guards`, `removal-guard` and the new `perf.test.mjs` with `node --single-threaded`. A file started without the flag runs again with it (`spawnSync`), for standalone runs only. New `test/perf.test.mjs`: the flag, 30 units fail a budget of 5, 1 unit passes, a 300 ms wait does not count, a stable unit after the warmup.
+
+## Counts (20 runs, one 8-job `npm test` load loop)
+
+| Test | Old code (ca2b7ce8) | New code |
+|---|---|---|
+| routes | 20/20 (no natural reproduction; the delay probe reproduces it) | 20/20 |
+| computers | 20/20 (no natural reproduction; the 60 ms test copy reproduces it) | 20/20 |
+| removal guard, standalone | 19/20 (run 16: 2078 ms over 50 × 16.3 ms) | 20/20, slowest rows 18.9-23.8 of 50 units |
+| removal guard, paired with the new code | 19/20 (run 4: 2005.9 ms over 50 × 13.2 ms), then 20/20 | 20/20 |
+| removal guard, paired, after the review fixes | 19/20 (run 4 failed) | 20/20, slowest rows 13.8-23.2 of 50 units; `perf.test.mjs` 20/20 |
+| removal guard inside 8/16-job `npm test` rounds | failed in rounds 2/8, 5/12, 9/12 (8 jobs) and 7/10 (16 jobs) | 30 of 30 rounds of 8 jobs: 198/198; after the review fixes 17 of 18 rounds 198/198, round 6 197/198 (the failed step was not printed; the standalone guard runs at the same time were all green) |
+
+An intermediate version (CPU time and paired calibration, no `--single-threaded`) gave only 17/20 (78.7, 63.9, 71.9 units). A/B with `--no-concurrent-recompilation --no-concurrent-osr`: 20/20 against 19/20 for the default. Unloaded: removal-guard slowest row 19.5 units (0.38 of the budget), assistant-guards 2.0 of 12 (0.17).
+
+## Decisions
+
+- Mocked `Date` instead of a longer ticket TTL: a longer TTL only moves the race. MockTimers `Date` exists since Node 20.11/21.2, experimental on 22 (a warning), stable since 23.1.
+- `--single-threaded` in `package.json` instead of only the re-exec: the 600 s SIGKILL of `scripts/test.mjs:34` reaches only the parent; an orphan child keeps the pipes (review round 1, P2). `process.execve` is rejected: experimental, and it skips exit handlers, so the `test/temp-home.mjs` folder leaks. `NODE_OPTIONS` does not accept `--single-threaded`; `v8.setFlagsFromString` at run time was only partly effective.
+- No change in `tether/` and no `tether/FEATURES.md` note: the flake was in the test, the product behavior is the same.
+
+## Risks (not verified)
+
+- Node 24 (CI) JIT tier-up of the calibration loop is not measured. The warmup waits until the unit is stable, and `perf.test.mjs` case 4 fails when it is not.
+- `test/tether-gateway.test.mjs:244-261` has a real-clock `approveTtlMs: 300` window: under load the "Quitter" request could expire before `ac.abort()`. It never failed in the load rounds. Out of scope.
+- Other single failures under load, not analyzed: `complete.test.mjs` (16 jobs, `triggerUncaughtException`, twice), `assistant-bot.test.mjs:24` `until` timeout (16 jobs, once), `backup-host.test.mjs` (8 jobs, once). The 196/197 run on main after the ca2b7ce8 merge stays unexplained.
+
+## Depth questions
+
+1. Expert checks: the guard stays as strict for CPU-bound work (same coefficients, same calibration loop); GC now runs on this thread and counts, which is slightly stricter.
+2. Raw sources: `--trace-opt` output, `process.threadCpuUsage` against wall time, the git history of `scripts/build-docs.mjs`, `tether/gateway/server.mjs` ticket code.
+3. Method: reproduce each cause with a test input (delay hook, 60 ms test copy, CPU load), then 20-run counts of old and new code under the same load.
+4. Outside proof: review-guard subagents (computers round 1: no findings; perf round 1: 2 P2, 2 P3, 2 P4, all fixed). A second perf round started before Furkan's one-round rule; its findings are not fixed, only reported.
+
+## Review
+
+- Computers, round 1: no findings.
+- Perf, round 1: P2 re-exec bypasses the 600 s limit (fixed in `package.json`; test: `perf.test.mjs` case 5 checks that `test:all` starts each file that imports `test/perf.mjs` with `--single-threaded`), P2 unoptimized unit (warmup until stable; test: case 4), P3 `fn` twice, P3 `ponytail:` note, P4 comment on ESM loading, P4 print the child signal. All fixed.
+- Perf, round 2: started before Furkan's one-round rule (2026-12-17). Its findings are not fixed (the rule), only recorded:
+  - P2: `perf.test.mjs` case 4 does not test the warmup. Cases 1-3 call `calibration` about 150 times first, so the loop is optimized before case 4 also without `warmUp()` (the reviewer's in-memory mutant without `warmUp()` passed). The comments at `test/perf.mjs:53` and `test/perf.test.mjs:22` claim more than case 4 checks. Proposed fix: assert inside `assertFast` that the max of its calibrations stays under 10 × their min.
+  - P3: the `warmUp()` stop rule accepts three similar slow calls (seen with `--minimum-invocations-before-optimization=4`; with the default V8 settings it stops after the tier-up).
+  - P3: nothing stops a future importer of `test/perf.mjs` without `--single-threaded` in `test:all` (the reviewer proposes a throw in the re-exec branch under `npm_lifecycle_event`). Note: `perf.test.mjs` case 5 reads every `test/*.test.mjs` file that imports `./perf.mjs`, so by the code a new importer without the flag fails case 5; not tested with a test copy.
+  - P4: the `process.cpuUsage` fallback comment: other threads can also make the unit longer, so the budget looser.
+  - P4: case 4 copies `usage`/`cpuMs` from `test/perf.mjs`.
+
+## Last checkpoint
+
+2026-12-17: fixes in `package.json`, `test/computers.test.mjs`, `test/perf.mjs`, `test/perf.test.mjs`, `test/removal-guard.test.mjs` (commit f66c14cb), plan note d37bdd12. The work folder in `~/Library/Caches` is deleted.
+
+Finish phase: origin/main e14fe76a merged by hand in 1281297c. One conflict: this file, the top sections of both branches; both kept, this branch's section first, then the `fix/new-chat-busy-500` section, with a `---` line between them. No other file had a conflict. `npm test` after the merge: 198/198 passed in 77 s (4 jobs, local Node 26); the removal guard's slowest row was 16.5 of 50 units.
+
+Branch push of 873eb629, CI run 50028289007 (Node v24.22.3, ubuntu-latest):
+- Attempt 1: `browser` success, `test` failure. `test:all` 197/198: `test/removal-guard.test.mjs` "removalKinds stays fast at 100 000 characters": row `"a(x)"` median 54.7 units over 3 runs, budget 50 (median 929.4 ms CPU). `perf.test.mjs`: one unit 1.04 units, 26.4 ms CPU.
+- Attempt 2 (only the failed job again, for a second data point): `test` success, 198/198; slowest row `"a(x)"` 42.4 units, 847.6 ms CPU; one unit 23.8 ms CPU.
+- Old code on main CI (wall time, Node 24): slowest rows 14.8 units (run 50004267226, `"*("` 283.4 ms), 14.9 units (run 49987621219), 27.9 units (run 50005280543, `"$("` 760 ms). So `"a(x)"` was at most 14.8 units (at most 283.4 ms) in run 50004267226 and is now 42-55 units (848-929 ms CPU), with a unit of about the same size (19.2-27.2 ms then, 23.8-26.4 ms now): on Node 24 this branch made that row at least about three times slower. Locally (Node 26 and 22) the row is far under the budget.
+
+Decision: no main merge. A green rerun does not remove a row at 85-110 % of its budget: main CI would flake. Not verified (no Node 24 on this Mac): the cause. Assumption: with `--single-threaded`, Node 24 also does its GC and JIT work for this row on the main thread, and that time counts.
+
+Open steps (each needs Furkan's approval): find the cause on Node 24 and fix it on the branch (a new change: one review round, tests, branch CI), or take the removal guard part out of this branch. Then main folder check, main merge, `npm test` on main, main push, main CI. Last passing commands: `npm test` 198/198 (local), branch CI attempt 2.
+
+### Node 24 fix (Furkan, Assistant chat, 2026-12-17, token `2026-12-17-flaky-token-1`)
+
+Scope: the `--single-threaded` change in `test/perf.mjs`, `test/perf.test.mjs` and `test:all`; merge the current local main by hand; one review round; tests; branch push and CI; main merge and push; main CI. No `index.js` change.
+
+Local main = origin/main = `be23609c` (5 commits after `e14fe76a`: `IMPLEMENTATION_PLAN.md`, the 13 READMEs, `docs/features.json`, `index.js`, `llms.txt`, `test/assistant-task-guards.test.mjs`, `test/assistant.test.mjs`). Not merged into this branch yet.
+
+Local A/B of `node <flags> test/removal-guard.test.mjs` (Node 26.14.0, Mac, 10 cores, load average 7.1-8.2, same working tree):
+
+| V8 flags | Result |
+|---|---|
+| none (V8 default) | 3 of 3 runs failed: row `"*("` 125.6 and 138.0 units (1344 and 1358 ms CPU) of 50; the first run printed only the final assertion |
+| `--single-threaded` | passed, slowest row `"a "` 14.3 units, 138 ms CPU |
+| `--no-concurrent-recompilation --no-concurrent-osr` | passed, slowest row `"a "` 15.9 units, 231 ms CPU |
+
+Result: V8's default mode is no fix (it fails locally under moderate load). Chosen direction: the two flags `--no-concurrent-recompilation --no-concurrent-osr`: optimized code compiles on the measured thread at the same point in each run, and the garbage collector keeps its own threads.
+
+Not verified: that these two flags keep `"a(x)"` under the budget on Node 24 (no Node 24 on this Mac; only the branch CI can show it), and which part of the work that `--single-threaded` moves (compile or GC) made `"a(x)"` slow on Node 24.
+
+Done in 0e01a124: `test/perf.mjs` exports `FLAGS = ['--no-concurrent-recompilation', '--no-concurrent-osr']` and runs a file started without them again one time with them; `test:all` starts `assistant-guards`, `removal-guard` and `perf.test.mjs` with the two flags; `perf.test.mjs` case 0 checks `process.execArgv`, case 5 checks that `test:all` starts each importer once with `FLAGS` and no other flag.
+
+### Finish (Furkan, 2026-12-18, exact text: "yap artık kalan her şeyi yap main ile birleştir ACİL OLARAK")
+
+Scope (task message of 2026-12-18): merge the current main by hand, plan, one review-guard round (damon-reviewer), fix all its findings, tests, merge into main in the main folder, `npm test` on main, main push, main CI. No branch push (no approval names it), no screenshot step, no live copy, no branch or worktree removal. After the main merge, no commit on this branch.
+
+Flag decision: `--no-concurrent-recompilation --no-concurrent-osr`, not `--single-threaded` and not V8's default mode.
+- V8 default mode: optimized code compiles on background threads. Under load these threads get no core, and the measured code runs in a lower tier from a random moment (3 of 3 local runs red, table above).
+- `--single-threaded`: also moves the garbage collector's work onto the measured thread. On Node 24 (branch CI run 50028289007) the row `"a(x)"` took 42.4-54.7 of 50 units.
+- The two flags: only the optimizing compiles move onto the measured thread, at the same point in each run; the garbage collector keeps its own threads.
+
+Merge of local main f4a40567 (= origin/main after `git fetch`, 2026-12-18): merge commit 9a52e009. Conflicts: this file (both top sections kept: this section first, then main's "Composer Plus model selection" section, with no other change: `git diff main` of this file adds only this section's 114 lines) and `package.json` `test:all` (main's new `node test/assistant-model-client.test.mjs` step kept, and this branch's flag form of the three guard files and its `perf.test.mjs` step kept: `git diff main` of `package.json` shows only the three flag changes). `test/removal-guard.test.mjs` merged without a conflict, but main's new ssh/pwsh timing loop (2026-12-17) still wrote the old two-field `slow` row, so the final report line threw (`slow[2]` undefined). Fix b469194d: that loop reads `units` from `assertFast` and keeps the slowest row by units, like the other loops.
+
+Measurement table (removal-guard slowest row, median calibration units of a budget of 50):
+
+| Where | Flags | Node | Slowest row | Units of 50 | CPU ms |
+|---|---|---|---|---|---|
+| Branch CI 50028289007, attempt 1 | `--single-threaded` | 24.22.3 | `"a(x)"` | 54.7 (red) | 929.4 |
+| Branch CI 50028289007, attempt 2 | `--single-threaded` | 24.22.3 | `"a(x)"` | 42.4 | 847.6 |
+| Local, load 7.1-8.2 | none (V8 default) | 26.14.0 | `"*("` | 125.6 and 138.0 (red) | 1344 and 1358 |
+| Local, load 7.1-8.2 | `--single-threaded` | 26.14.0 | `"a "` | 14.3 | 138 |
+| Local, load 7.1-8.2 | the two flags | 26.14.0 | `"a "` | 15.9 | 231 |
+| Local after the merge (b469194d), load 3.05 | the two flags (re-exec) | 26.14.0 | `"$("` | 19.7 | 203.3 |
+| Local, 0cfb6048, run 2, load about 3 | the two flags (re-exec) | 26.14.0 | `"ssh h "` | 20.0 | 254.0 |
+| Local, 0cfb6048, run 3, load about 3 | the two flags (re-exec) | 26.14.0 | `"cd a; "` | 17.6 | 230.0 |
+| Local, 0cfb6048, inside `npm test` (199/199, 70 s) | the two flags (re-exec) | 26.14.0 | `"$("` | 21.6 | 227.9 |
+| Reviewer, Node 22, runs 1 and 2 | the two flags | 22 | `"a(x)"` | 65.9 and 66.1 (red) | |
+| Reviewer, Node 22 | only `--no-concurrent-recompilation` | 22 | | 68.4 (red) | |
+| Reviewer, Node 22 | only `--no-concurrent-osr` | 22 | `"ssh h "` | 63.7 (red) | |
+| Reviewer, Node 22 | none (V8 default) | 22 | | 25.6 | |
+| Local, Node 22 (Homebrew node@22, simdjson 5.3.0 lib) | the two flags | 22 | `"a(x)"` | 59.7 (red) | 536.4 |
+| Local, Node 22, trial: `fn` called untimed until stable (reverted, not committed) | the two flags | 22 | `"env -S \"rm -rf x\" "` | 53.4 (red) | |
+| Main f4a40567 (old wall-time budget), Node 22, run 1 | none | 22 | `"echo aaaa…"` | about 40 (295.9 of 370 ms) | |
+| Main f4a40567 (old wall-time budget), Node 22, run 2 | none | 22 | | about 47.5 (377.4 of 397 ms) | |
+
+Not verified: the two flags on Node 24. No branch CI ran with them (no branch push approval), and Node 24 is not on this Mac. The first proof on Node 24 is the main CI run after the merge.
+
+Review round (the only one; `review-flaky-1218` subagent on `git diff main...HEAD`): Furkan ended it after about one hour, so the round is incomplete. Its finding: one P1, no P0, P2, P3 or P4.
+- P1, `test/perf.mjs` FLAGS: with the two flags, `test/removal-guard.test.mjs` is red in each run on Node 22, and `package.json` `engines` is `>=22`. Main is green on Node 22, near its limit. CI (`test.yml`, `release.yml`) runs only Node 24.
+- Reviewer's cause: on Node 22, `removalKinds` had 168 OSR compiles, 27 TurboFan compiles and 425 eager deopts; each synchronous compile took 81-180 ms (one Node 22 unit is about 7.3 ms).
+- Reviewer's options: a CI matrix with Node 22 and 24; let `fn` settle before the timed runs; V8 default mode on Node 22. The settle trial above stays red.
+- Reviewer verified as correct: the mocked Date in `computers.test.mjs`, the removal-guard loops, the re-exec.
+- The old round 2 findings stay report-only (P2: case 4 does not prove the warmup; P3 warmUp stop rule; P3 new test file without flags; P4 cpuUsage comment; P4 copied usage/cpuMs).
+
+Not verified: `npm run test:all` run directly in a dsh shell. It stops at `test/real-home.test.mjs:26` by design, because dsh shells export `DSH_HOME=~/.dsh`. `npm test` runs the same steps with temporary homes and passed 199/199.
+
+#### Last checkpoint (2026-12-18)
+
+Approval (Furkan, Assistant chat, 2026-12-18, token `2026-12-18-ci-node22-arsiv-1`, Composer Plus part, not live): "Composer Plus kararsız testler dalında V8 bayrakları Node sürümüne göre seçilsin, CI'a Node 22 eklensin, testler koşsun, main ve push (canlı değil)". This is option (a). Not in the approval: branch push, live copy, DSH restart, removal of the branch, the worktree or a cache folder, conflict resolution of a new main merge.
+
+P1 fix (option a):
+- `test/perf.mjs`: `v8Flags(major)` gives no flag (V8 default mode) on Node 22 and before, and `--no-concurrent-recompilation --no-concurrent-osr` on later versions. `FLAGS = v8Flags(<this Node major>)` is the one place that chooses the flags.
+- `test:all` starts `assistant-guards`, `removal-guard` and `perf.test.mjs` with no flag. `test/perf.mjs` runs the file again with `FLAGS` through `process.execve` (same pid, so the 600 s SIGKILL limit of `scripts/test.mjs` still stops it). Fallback without `execve` (Windows, Node 23.0-23.10): the old `spawnSync` child, marked `ponytail:`.
+- The importers import `./perf.mjs` before `./temp-home.mjs`, so `execve` runs before any other module of the test and loses no exit handler or temporary folder.
+- `test/perf.test.mjs` case 0: `v8Flags(22)` is `[]`, `v8Flags(23|24|26)` is the two flags, and the file runs with exactly the flags of its Node version. Case 5: `test:all` starts each importer once with no flag, and each importer imports `./perf.mjs` first.
+- `.github/workflows/test.yml`: new job `test-node22` (`npm test` on Node 22). The jobs `test` (Node 24) and `browser` stay.
+
+Results (this Mac, load average 4.8-8.0):
+
+| Command | Node | Result | removal-guard slowest row (units of 50) |
+|---|---|---|---|
+| `node test/perf.test.mjs` | 26.15.1 | pass | |
+| `node test/perf.test.mjs` | 22.24.0 | pass | |
+| `node test/removal-guard.test.mjs` × 3 | 26.15.1 (two flags) | 3 × pass | 20.3, 22.0, 23.1 |
+| `node test/removal-guard.test.mjs` × 3 | 22.24.0 (V8 default) | 3 × pass | 25.4, 27.3, 29.7 |
+| `npm test` | 26.15.1 | 199/199 in 75 s | 21.3 |
+| `node scripts/test.mjs` (= `npm test`) | 22.24.0 | 199/199 in 85 s | 26.0 |
+
+`npm test` also ran `build-locales --check` and `build-docs --check` (steps of `test:all`); the change does not touch their inputs. Node 22 ran from the keg `/opt/homebrew/opt/node@22/bin` with `DYLD_LIBRARY_PATH=/opt/homebrew/Cellar/simdjson/5.3.0/lib`.
+
+Main merge check: `git fetch origin` (origin/main c47625e7), `git merge-tree --write-tree origin/main HEAD` shows conflicts in `IMPLEMENTATION_PLAN.md` and `package.json`. The approval does not name conflict resolution, so the merge into main stops here.
+
+Open steps: Furkan's approval for the conflict resolution (merge origin/main into this branch by hand), then `npm test` on Node 26 and 22, plan commit, merge into main in the main folder (`--no-ff`), `npm test` on main, main push, main CI (`test`, `test-node22`, `browser`). Last passing test command: `npm test` (199/199) on Node 26.15.1 and on Node 22.24.0. Branch not pushed (origin branch at 873eb629). For a later removal approval: branch `fix/flaky-tests-under-load`, worktree `.worktrees/fix-flaky-tests-under-load`; this phase made no cache folder, and `~/Library/Caches/flaky-main-1218` is already deleted.
+
+##### Not verified
+
+- The two flags on Node 24: no CI run had them. The first proof is a CI run of `test` on Node 24.
+- Node 23.0-23.10 and Windows: the `spawnSync` fallback is not tested.
+- The untracked `.sakana/` folder in the main folder is gone; who removed it is not known.
+
+---
+
 # Composer Plus model selection (branch fix/composer-plus-model-selection, base main 25669309, 2026-12-18)
 
 Approval: Furkan, Assistant chat, 2026-12-18, token `1218-toplu-1`, exact text: "Onaylıyorum (canlı değil): Composer Plus'ta model seçimi düzeltmesi yeni dalda yapılsın (Damon'ın açtığı sohbetler Composer Plus ayarındaki modelle açılsın, yan sohbet ve yeni dal yalnız kendi modelini seçsin), testler, tek review, dal push, CI, main ve main CI; pathfinder dal ve geçici klasörü silinsin: /Users/furkancakir/Library/Caches/pathfinder-1218; 12:00'de bu sohbete tek seferlik hatırlatma görevi eklensin". This branch does only the model-selection part. Other agents do the pathfinder removal and the reminder. Out of scope: live copy, release, DSH restart, docs/features.json, README texts, tether/ code.

@@ -173,16 +173,22 @@ test('front door + relay: the page loads through both hops with the right header
   } finally { await relay.close(); await gw.close(); dsh.close() }
 })
 
-test('relay: one-time ticket, its own Host and Origin only, no cross-site request', async () => {
+test('relay: one-time ticket, its own Host and Origin only, no cross-site request', async (t) => {
   const dsh = await mockDsh(); const gw = await frontDoor(dsh)
   const p = await pairComputer(gw)
   const relay = createRelay({ host: p.host, port: p.port, fp: p.fp, token: p.token, ticketTtlMs: 50 })
   await relay.start()
+  // The age of a ticket comes from a mocked clock (only Date: the timers and the sockets stay real). On the real clock, a
+  // loaded machine took more than the 50 ms of a fresh ticket between ticketUrl() and its request: the relay answered
+  // 403 (too old) and set no cookie, so the 'none' request below got 401.
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
   try {
     const url = new URL(relay.ticketUrl())
     assert.equal((await browserGet(relay.port, url.pathname + url.search)).status, 303)
     assert.equal((await browserGet(relay.port, url.pathname + url.search)).status, 403, 'a ticket works once')
-    const old = new URL(relay.ticketUrl()); await sleep(80)
+    const edge = new URL(relay.ticketUrl()); t.mock.timers.tick(50)
+    assert.equal((await browserGet(relay.port, edge.pathname + edge.search)).status, 303, 'a ticket works for ticketTtlMs')
+    const old = new URL(relay.ticketUrl()); t.mock.timers.tick(51)
     assert.equal((await browserGet(relay.port, old.pathname + old.search)).status, 403, 'a ticket gets old')
     const cookie = await (async () => { const u = new URL(relay.ticketUrl()); return cookieOf(await browserGet(relay.port, u.pathname + u.search)) })()
     assert.equal((await browserGet(relay.port, '/')).status, 401, 'no cookie')

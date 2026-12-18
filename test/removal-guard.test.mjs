@@ -7,8 +7,8 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, userInfo } from 'node:os';
 import { basename, dirname, join, relative } from 'node:path';
+import { assertFast } from './perf.mjs';
 import './temp-home.mjs';
-import { assertFast, calibrationUnitMs } from './perf.mjs';
 import * as host from '../index.js';
 
 const checks = [];
@@ -837,7 +837,7 @@ await check('removalKinds stays fast at 100 000 characters (relative budget)', a
   // commandName/rereads now scan only a bounded tail/head of long words (the 'a(x)…' unit went 320→150 ms).
   // Review-guard round 1 (P3): many cd places, then rm with many paths (each path from each place).
   const cdThenRm = `${'cd /x; '.repeat(10)}rm -rf ${'a1 '.repeat(33000)}`;
-  let slow = ['', 0]; // the slowest row (median ms), printed for the report
+  let slow = ['', 0, 0]; // the slowest row (median calibration units, median CPU ms), printed for the report
   for (const unit of ['git branch -d x; ', 'rm -rf .worktrees/x ', "'", 'a ', '$(', 'cd a; ', 'git push origin :x && ', 'bash -c "', '<<E\n', cdThenRm,
     'cd a/b/c/d/e/f/g/h/i/j/k/l/m/n/o/p; ', 'rm -rf a/b/c/d/e/f/g/h/i/j/k/l/m/n/o/p/q/r/s/t/u/v/w/x/y/z; ', 'rm .git/refs/x ', 'alias ',
     // Review-guard round 2: braces, redirects, writers and texts in one word.
@@ -863,15 +863,15 @@ await check('removalKinds stays fast at 100 000 characters (relative budget)', a
     // Review-guard round 17 (F4, F5): many fd words before rm, fd -x options, long words before a glob group.
     'fd ', 'fd -x rm ', 'fd --exec=a ', `echo ${'a'.repeat(10000)}(x)`, `echo ${'a'.repeat(30000)}(x)`, `echo ${'a'.repeat(70000)}(x)`, 'a(x)', '| rm -rf x ']) {
     const text = unit.repeat(Math.ceil(100000 / unit.length)).slice(0, 100000);
-    const { ms } = assertFast(`${JSON.stringify(unit)} stays fast`, 50, () => host.removalKinds(text, false, own), 3);
-    if (ms > slow[1]) slow = [`${JSON.stringify(unit.slice(0, 40))} × 100 000 characters`, ms];
+    const { units, ms } = assertFast(`${JSON.stringify(unit)} stays fast`, 50, () => host.removalKinds(text, false, own), 3);
+    if (units > slow[1]) slow = [`${JSON.stringify(unit.slice(0, 40))} × 100 000 characters`, units, ms];
   }
   // 2026-12-17: commands of ssh, "{" after a program word, pwsh variable reads, method calls and the call operator.
   for (const [unit, pwsh] of [["ssh h 'gci | % { $_.Name }'; ", false], ['x { ', false], ['ssh h ', false], ['ssh -o ', false], ['% { $_.Name.Trim() } ', true], ['& $_; ', true],
     ['$_.Split(" ")[0] -eq 1; ', true], ['$x.a().b() ', true]]) {
     const text = unit.repeat(Math.ceil(100000 / unit.length)).slice(0, 100000);
-    const { ms } = assertFast(`${JSON.stringify(unit)}${pwsh ? ' (pwsh)' : ''} stays fast`, 50, () => host.removalKinds(text, pwsh, own), 3);
-    if (ms > slow[1]) slow = [`${JSON.stringify(unit.slice(0, 40))} × 100 000 characters${pwsh ? ' (pwsh)' : ''}`, ms];
+    const { units, ms } = assertFast(`${JSON.stringify(unit)}${pwsh ? ' (pwsh)' : ''} stays fast`, 50, () => host.removalKinds(text, pwsh, own), 3);
+    if (units > slow[1]) slow = [`${JSON.stringify(unit.slice(0, 40))} × 100 000 characters${pwsh ? ' (pwsh)' : ''}`, units, ms];
   }
   // Review-guard round 8: a short path with many "*" against a folder name (a regex of many [^/]* is exponential).
   // Round 9: many find -exec words (each -exec read the names of all words again) and long wrapper chains.
@@ -882,15 +882,15 @@ await check('removalKinds stays fast at 100 000 characters (relative budget)', a
     `${'flock '.repeat(16000)}rm -rf x`, `${'fd '.repeat(33330)}rm x`,
     // Review-guard round 18 (G4): one long word with many glob groups (the assignment test read the whole word each time).
     `echo ${'a'.repeat(50000)}${'(x)'.repeat(16665)}`, `x=${'a'.repeat(50000)}${'(x)'.repeat(16665)}`]) {
-    const { ms } = assertFast(`${c.slice(0, 40)}… stays fast`, 50, () => host.removalKinds(c, false, own), 3);
-    if (ms > slow[1]) slow = [`${JSON.stringify(c.slice(0, 30))}… (${c.length} characters)`, ms];
+    const { units, ms } = assertFast(`${c.slice(0, 40)}… stays fast`, 50, () => host.removalKinds(c, false, own), 3);
+    if (units > slow[1]) slow = [`${JSON.stringify(c.slice(0, 30))}… (${c.length} characters)`, units, ms];
   }
   // Review-guard round 13: a long start path times many {} of one -exec (82 020 characters threw RangeError: Invalid
   // string length); past the character budget the command cannot be read.
   for (const c of [`find /${'a'.repeat(50000)} -exec rm -rf ${'{} '.repeat(16000)}+`, `find ${'/a'.repeat(1000)} ${'-exec rm -rf {} {} {} {} + '.repeat(3500)}`]) {
-    const { value: got, ms } = assertFast(`${c.slice(0, 40)}… stays fast`, 50, () => kindsOf(c), 3);
+    const { value: got, units, ms } = assertFast(`${c.slice(0, 40)}… stays fast`, 50, () => kindsOf(c), 3);
     assert.equal(got, 'odd', `${c.slice(0, 40)}…: past the budget`);
-    if (ms > slow[1]) slow = [`${JSON.stringify(c.slice(0, 30))}… (${c.length} characters)`, ms];
+    if (units > slow[1]) slow = [`${JSON.stringify(c.slice(0, 30))}… (${c.length} characters)`, units, ms];
   }
   // Review-guard round 15: many glob paths in a folder with 2100 entries, each with another case form of the folder name
   // (one folder on macOS, so each form reads it again: past the budget, odd), and the same path many times (the simple
@@ -898,11 +898,11 @@ await check('removalKinds stays fast at 100 000 characters (relative budget)', a
   const forms = Array.from({ length: 675 }, (_, i) => [...'abcdefghij'].map((ch, b) => ((i >> b) & 1 ? ch.toUpperCase() : ch)).join(''));
   for (const [c, want] of [[`rm -rf ${forms.map((f) => `${big}/${f}/zz*`).join(' ')}`, 'odd'], [`rm -rf ${forms.map(() => `${wide}/zz*`).join(' ')}`, 'odd'],
     [`rm -rf ${forms.slice(0, 200).map(() => `${wide}/zz*`).join(' ')}`, 'none']]) {
-    const { value: got, ms } = assertFast(`${c.slice(0, 40)}… from ${away} stays fast`, 50, () => kindsOf(c, away), 3);
+    const { value: got, units, ms } = assertFast(`${c.slice(0, 40)}… from ${away} stays fast`, 50, () => kindsOf(c, away), 3);
     assert.equal(got, want, `${c.slice(0, 40)}…: ${want}`);
-    if (ms > slow[1]) slow = [`${JSON.stringify(c.slice(0, 30))}… (${c.length} characters, from a folder that is no worktree)`, ms];
+    if (units > slow[1]) slow = [`${JSON.stringify(c.slice(0, 30))}… (${c.length} characters, from a folder that is no worktree)`, units, ms];
   }
-  console.log(`removalKinds timing: slowest row ${slow[0]} ${slow[1].toFixed(1)} ms (budget ${(50 * calibrationUnitMs()).toFixed(0)} ms = 50 x calibration ${calibrationUnitMs().toFixed(1)} ms)`);
+  console.log(`removalKinds timing: slowest row ${slow[0]} ${slow[1].toFixed(1)} calibration units, ${slow[2].toFixed(1)} ms CPU (budget 50 units)`);
 });
 
 // The gate with a fake dsh: the Assistant chat "damon", a branch chat "chat-b" and their subagents.
