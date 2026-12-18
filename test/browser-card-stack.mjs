@@ -161,9 +161,10 @@ try {
       // The chat shows (Sohbeti göster): this check reads the buttons and the list under Damon's reply. The reply cards
       // that cover the chat by default are checked in test/browser-status-canvas.mjs.
       await context.addInitScript(() => { if (localStorage.getItem('dsh-composer-plus.assistant-chat-shown') === null) localStorage.setItem('dsh-composer-plus.assistant-chat-shown', '1'); });
-      // Classify the demo user step explicitly. The second context checks the ordinary version.
+      // Removal replaces the list from the POST response. Keep the demo step critical there too.
       await context.route((u) => u.pathname === '/api/composer-plus.assistant-todos' && !u.searchParams.has('project'), async (route) => {
-        if (route.request().method() !== 'GET') return route.fallback();
+        const request = route.request();
+        if (request.method() !== 'GET' && !(request.method() === 'POST' && request.postDataJSON()?.action === 'remove')) return route.fallback();
         const response = await route.fetch(); const json = await response.json();
         for (const item of json.items ?? []) if (item.text.startsWith('Senden:')) item.critical = true;
         await route.fulfill({ response, json });
@@ -567,6 +568,7 @@ try {
       await until(() => !JSON.parse(readFileSync(todoFile, 'utf8')).lists[sessionId].some((i) => i.text === 'Toplantı notlarını oku'), 'Sil removed the note on the Host', 5000);
       await pause(800); assert.equal(calls.slice(before10b).some((c) => c.newest === 'Not tamam: Toplantı notlarını oku'), false, 'Sil sends no message');
       await page.mouse.move(5, 5); await pause(300); await decideShot('5-hepsi-bitti');
+      assert.equal(await dlg.locator('.cp-dc-empty:focus').count(), 1, 'empty state keeps focus after the removal response');
       await dlg.locator('[data-dc="close"]').click();
       await until(async () => (await dlg.count()) === 0, 'Kapat closes it');
       note('10: Kararlar: the new decisions opened it by itself (modal, the focus on the question; Esc closed it, the focus went to the button, not again); a click: a modal dialog over the page (blurred backdrop), the focus on the question; Gönder on with the recommended option preselected; ‹ › move without a message; one click sent "Karar: … → …" once, showed the next card and "✓ Gönderildi"; → moves; no options: the note; Esc closes, the focus goes back; Enter sent the preselected option once; Yaptım sent "Not tamam", Sil removed a note on the Host without a message');
