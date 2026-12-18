@@ -4,6 +4,7 @@ Approvals (not live, local commit only):
 - Furkan, 2026-12-16, token `2026-12-16-cp-panel-main-1`: fix the English narrow-panel overflow and the gap under the card titles in a new branch, local commit only.
 - Furkan, 2026-12-17, token `2026-12-17-cp-readme-3`, part "İngilizce dar panel ... sürsün, yalnız yerel commit". The other parts of that approval are for other chats.
 - Out of scope: main, push, fetch, Tether code, README, `docs/features.json`, the Suggestions/Problem card issue, live copy, DSH restart.
+- Furkan, 2026-12-18, token `2026-12-18-cp-panel-1` (not live): commit the open merge of main f4a40567 (this plan file resolved by hand, both top sections kept), fix the seven open review findings with their tests, run the tests, merge the branch into main, push main and read main CI. Out of scope: branch push, live copy, branch or worktree removal.
 
 Furkan's design decisions (2026-12-17, question cards):
 1. Card gap: "Boşluğu kaldır (Önerilen)". While the pointer is outside the tab body, the hidden button rows take no room. When the pointer enters, the cards move down one time.
@@ -52,42 +53,50 @@ At 300 px (side panel), English: no cut text in the header time ("List 01:…") 
 
 - New test `test/browser-panel-narrow.mjs`: red on base ca2b7ce8, PASS on 0.3.0-rc.2 and 0.2.2-rc.5 (0.2.1-rc.2 is not installed).
 - `npm test`: 197/197.
+- 2026-12-18, after the merge of main f4a40567 (merge commit 102dfa02) and the P3/P4 fixes:
+  - `node test/browser-panel-narrow.mjs` on 0.3.0-rc.2: PASS. In each of en/tr side 300 and top 680, the checks ran in these tabs: clock 5, move 2, click 1, menu 1.
+  - `npm test`: 198/198 (the `test:all` steps, each with an empty home).
+  - `node test/assistant-todos-client.test.mjs`: ok.
+  - `npm run test:all` was not run directly in this chat. `npm test` runs the same steps.
 - PASS on 0.3.0-rc.2: browser-card-stack, browser-assistant-todos, browser-status-canvas, browser-approval-card, browser-running-filter, browser-process-flow-tab.
 - Red on 0.3.0-rc.2 (known red on main, not re-run on the base in this branch):
   - `browser-status-refresh` step 3 (line 252, waits 30 s for the summary card text 'acme-api').
   - `browser-dismiss-task` "timed out: two failed tasks" (line 43). Recorded red on main a8189831.
 
-Last passing command (about 3 min):
-`PLAYWRIGHT=~/Desktop/FurkanPRS/Kodlar/Projeler/test/Mergen/node_modules/playwright TMPDIR=~/Library/Caches/fix-panel-narrow-english-overflow/tmp SHOTS=~/Library/Caches/fix-panel-narrow-english-shots/after node test/browser-panel-narrow.mjs ~/ai-maintenance/dsh-composer-plus/dsh/0.3.0-rc.2/node_modules/@deepseek-ai/dsh/lib/bin.js`
+Last passing commands (2026-12-18):
+- `npm test`
+- `env PLAYWRIGHT=/Users/furkancakir/Desktop/FurkanPRS/Kodlar/Projeler/test/Mergen/node_modules/playwright TMPDIR=/Users/furkancakir/Library/Caches/fix-panel-narrow-english-shots/tmp node test/browser-panel-narrow.mjs /Users/furkancakir/ai-maintenance/dsh-composer-plus/dsh/0.3.0-rc.2/node_modules/@deepseek-ai/dsh/lib/bin.js` (about 3 min)
 
 ## Review
 
 Round 1 (subagent panel-narrow-review, default model: `claude-code/claude-sonnet-5-5` is not configured in aiproxy): no P1/P2. Per the review rule, fix P3/P4, run the tests and commit without another round.
 
-Open P3/P4 (next phase, not done in this checkpoint):
-- [ ] P3-1 (also P4-6): a stale `menuKey` keeps `data-menu-open` on (the card leaves while its menu is open; the Onay menu keys `onay`, `onay-side` also set it). Fix: set the flag only when `menuKey` belongs to a card that renders in the tab body now (a Set filled in `card()` when `sfx===''` and `rest.length>0`, plus the karar card's more key from `kararCardOf`).
-- [ ] P3-2: extend the ponytail comment. The pointer can enter at card N from the side or the bottom: cards 1 to N-1 open and card N moves down. A fast "move in and click" or the first tap on a touch laptop can hit a button that just appeared (for example Seen). Write the upgrade path.
-- [ ] P3-3: test that the visible line is the clock (`.cp-st-tx > span:last-child` rect inside the `.cp-st-time` rect, ±0.5 px, when `data-split` is set).
-- [ ] P3-4: test the menu path (open a card's "…" menu, pointer on the portaled menu, boxes stay, Escape) and a real mouse down/up on card 2's button after focus in card 1 (same element hit, boxes stay, no side effect such as Seen).
-- [ ] P3-5: unit test in `test/assistant-todos-client.test.mjs` for the `data-split` structure and the fallback without the clock (the locale mock gives `ns:key` without `{time}`, so the current tree takes the fallback).
-- [ ] P4-7: count the tabs where the move check ran, at least 1 per place.
-- [ ] P4-8: compute `clock`, `listText`, `clockAt` only when `state.at !== null`.
+P3/P4 of round 1 (fixed on 2026-12-18; no second round):
+- [x] P3-1 (also P4-6): `client.js` fills a Set `bodyMenus` with the "…" keys of the cards in the tab body (`card()` with `sfx === ''` and a menu, and `karar` when the choice card shows its menu). `data-menu-open` is set only when `menuKey` is in it. Test: `test/assistant-todos-client.test.mjs` (open a Bitti card menu: mark; change the tab: no mark; the header menu: no mark).
+- [x] P3-2: the ponytail comment of the card CSS names the limit (the pointer comes in at card N, a fast click or a first touch tap can hit a button that just showed) and two upgrade paths.
+- [x] P3-3: `test/browser-panel-narrow.mjs` check 4: the clock span is inside the split time box (±0.5 px). Measured: en side 300 room [0, 1.5, 2, 3].
+- [x] P3-4: `test/browser-panel-narrow.mjs` checks 5 and 6: a real mouse down/up on card 2's first button after the focus in card 1 (boxes stay; mouse down, up and click hit that button; the click is stopped at the window in capture, so no Seen), and a card's open "…" menu with the pointer on its first row (boxes stay; Escape closes it).
+- [x] P3-5: `test/assistant-todos-client.test.mjs`: the `data-split` tree (word span, space, clock span, whole text kept) with a pack that has the clock, and the plain text without `data-split` with a pack without `{time}`.
+- [x] P4-7: `test/browser-panel-narrow.mjs` counts the tabs where checks 3 to 6 ran and fails a place where a check ran in no tab.
+- [x] P4-8: `listTime(at)` computes the clock, the text and the split only when it draws (`state.at !== null`).
 - P4-9 (no change): the tab focus ring (outline-offset -2px) now touches the text, because the padding is 2px.
+
+Tether: no change. The phone has no card deck, tabs or header (`tether/FEATURES.md`, row assistantTodos), so this Mac layout fix has no phone part.
 
 ## Not verified
 
 - Whether de, ru and the other locales overflow at 300 px.
-- Whether Tether has the same issue.
 - Whether dsh's Menu calls onClose on unmount (P3-1).
 - The fast-entry click risk (P3-2) comes from reading only.
 - `assets/features/assistantTodos.webp` still shows the old look (not asked).
 - dsh 0.2.1-rc.2 is not installed; 0.2.2-rc.5 was used instead.
+- 2026-12-18: the browser test ran only on 0.3.0-rc.2 (not again on 0.2.2-rc.5).
 
 ## Last checkpoint
 
-2026-12-17: fix and new test committed in this branch (local only). Next: the open P3/P4 list above, then the tests above, then a local commit. No new review round.
+2026-12-18: merge of main f4a40567 committed (102dfa02). The seven P3/P4 findings are fixed with their tests; `npm test` 198/198 and `browser-panel-narrow` PASS. Next: this commit, then the merge into main in the repo root, `npm test` on main, push main, read main CI (test, browser). No branch commit after the main merge.
 
-Temporary folders (nothing deleted): `~/Library/Caches/fix-panel-narrow-english-overflow/` (assistantTodos-main.png, tmp/ with test homes), `~/Library/Caches/fix-panel-narrow-english-shots/` (before/, after/).
+Temporary folders (nothing deleted): `~/Library/Caches/fix-panel-narrow-english-overflow/` (assistantTodos-main.png, tmp/ with test homes), `~/Library/Caches/fix-panel-narrow-english-shots/` (before/, after/, and tmp/ with all-home/ and all-dsh/, made on 2026-12-18).
 
 ---
 

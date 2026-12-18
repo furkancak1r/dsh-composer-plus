@@ -3972,7 +3972,12 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       // While the pointer is in the tab body (or a card's "…" menu is open), only their opacity changes, never their
       // height: a card that folded its row when it lost the focus at mousedown moved the next card under the pointer, and
       // the click was lost (cp-browser, dsh 0.3.0-rc.2). Outside it, the hidden rows take no room (Furkan, 2026-12-17: the
-      // empty room under each title). ponytail: the cards move down once when the pointer comes into the tab body.
+      // empty room under each title). ponytail: the cards move down once when the pointer comes into the tab body. Limit:
+      // the pointer can come in at card N (from the side or the bottom): the rows of cards 1 to N-1 open and card N moves
+      // down, so a fast "move in and click", or the first tap on a touch laptop, can hit a button that just showed (for
+      // example Seen). Upgrade: on pointerenter, add the height that the rows above the pointer get to the body's
+      // scrollTop (the card under the pointer stays), or take no click on a card button in the first 300 ms after the
+      // rows opened.
       + `[${TODOS_ATTR}] .cp-cs-head{display:flex;align-items:flex-start;gap:6px}[${TODOS_ATTR}] .cp-cs-head>.cp-cs-title{flex:1;min-width:0}[${TODOS_ATTR}] .cp-cs-tl{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}`
       + `[${TODOS_ATTR}] .cp-cs-when{flex:none;max-width:45%;font-size:11px;line-height:18px;color:var(--dsw-alias-label-tertiary);text-align:right;overflow-wrap:anywhere}[${TODOS_ATTR}] .cp-cs-who{color:var(--dsw-alias-state-warn-label,#b25000);font-weight:600}`
       + `[${TODOS_ATTR}] .cp-cs-label{display:inline-block;margin-top:2px;padding:0 5px;border:.5px solid var(--dsw-alias-border-l1);border-radius:4px;font-size:10px;line-height:16px;color:var(--dsw-alias-label-secondary)}`
@@ -6041,10 +6046,14 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
         // On the canvas a click opens the card's side panel (StatusCanvas); in the side panel it opens the task's chat.
         if (opens && task !== undefined && (!canvas || ev.currentTarget?.closest?.('.cp-cv-side') != null)) openSession(task.id);
       };
+      // The "…" keys of the cards in the tab body (card() and, below `tabItems`, the choice card fill it): only their open
+      // menu keeps the button rows of the body (`scroll`).
+      const bodyMenus = new Set();
       // `sfx`: the side panel's copy of a canvas card has its own "…" menu (one open menu per key).
       const card = (c, sfx = '') => {
         const key = `senden|${c.key}`; const entry = c.group === 'senden' ? queue.find((e) => e.key === key) : undefined;
         const main = mainOf[c.group](c); const rest = moreOf(c); const active = current?.key === key;
+        if (sfx === '' && rest.length > 0) bodyMenus.add(c.key);
         const isRun = c.task?.state === 'running'; // a waiting task is in `runs` too, but its mark does not move
         const opens = c.task !== undefined && c.group !== 'senden';
         const { title, tag } = titleTag(c.title); const reason = c.item?.waiting?.reason;
@@ -6350,14 +6359,17 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       // The open tab's content: only this part scrolls (the header, the Onay card and the tabs stay).
       const tabItems = tab === 'senden' ? [...(kararCard === null ? [] : [kararCard]), ...cards.groups.senden.map((c) => card(c))]
         : tab === 'suruyor' ? runShown.map((c) => card(c)) : tab === 'notes' ? [] : cards.groups[tab].map((c) => card(c));
+      if (tab === 'senden' && kararCard !== null && queue.length > 1) bodyMenus.add('karar'); // the choice card's "…" (kararCardOf)
       const tabBody = tab === 'notes' ? [notes] : [
         tab === 'suruyor' ? React.createElement('p', { key: 'runline', className: 'cp-st-runline' }, `${t('cards.running', { count: runs.length })} · ${t('cards.queued', { count: queued.length })}`) : null,
         tab === 'suruyor' ? runChips() : null,
         tabItems.length === 0 ? React.createElement('p', { key: 'empty', className: 'cp-td-empty', ...(tab === 'suruyor' ? { 'data-composer-plus-run-empty': '' } : {}) }, t('cards.filterEmpty'))
           : React.createElement('ul', { key: 'list', style: { margin: 0, padding: 0 } }, tabItems)];
-      // A card's "…" menu is portaled out of the tab body: while it is open, the cards keep their button rows (CSS above).
+      // A card's "…" menu is portaled out of the tab body: while the menu of a card in the body is open, the cards keep their
+      // button rows (CSS above). Not for the key of a card that left the body with its menu open, and not for the menus
+      // above the body (the header, the Onay card).
       const scroll = React.createElement('div', { id: `${headId}-panel`, role: 'tabpanel', 'aria-labelledby': `${headId}-tab-${tab}`, 'data-tab': tab, className: 'cp-st-body', 'data-refreshing': String(state.refreshing), 'aria-busy': state.refreshing,
-        ...(menuKey === null || menuKey === 'head' ? {} : { 'data-menu-open': '' }) },
+        ...(bodyMenus.has(menuKey) ? { 'data-menu-open': '' } : {}) },
         projects, ...tabBody, outageNote, actError);
       // The canvas bar's icon buttons (Furkan, 2026-11-23): each label is the tooltip and the name for a screen reader.
       const summarizeBtn = React.createElement('button', { key: 'summarize', id: `${headId}-summarize`, type: 'button', className: 'cp-td-btn cp-st-ask', 'aria-disabled': asking, 'data-waiting': String(waitInHead),
@@ -6469,11 +6481,15 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       // ponytail: the tooltips open on hover only (the times are not focusable, as with the old title); keyboard users hear
       // the description. Upgrade: a focusable time, if a sighted keyboard user needs the hint.
       const timeHint = t('status.updatedHint');
-      // The word and the clock as two parts that do not break inside (CSS: the word goes out of sight first).
-      const clock = state.at === null ? '' : clockText(state.at, lang); const listText = t('status.updated', { time: clock }); const clockAt = clock === '' ? -1 : listText.indexOf(clock);
-      const word = clockAt < 0 ? '' : listText.slice(0, clockAt).trimEnd();
-      const listTime = state.at === null ? null : hinted({ className: 'cp-st-time', ...(clockAt < 0 ? {} : { 'data-split': '' }) }, clockAt < 0 ? listText
-        : React.createElement('span', { className: 'cp-st-tx' }, React.createElement('span', null, word), listText.slice(word.length, clockAt), React.createElement('span', null, listText.slice(clockAt))), timeHint);
+      // The word and the clock as two parts that do not break inside (CSS: the word goes out of sight first); a text without
+      // the clock (a language pack without {time}) stays one plain text. Drawn only while the time shows.
+      const listTime = (at) => {
+        const clock = clockText(at, lang); const listText = t('status.updated', { time: clock }); const clockAt = clock === '' ? -1 : listText.indexOf(clock);
+        if (clockAt < 0) return hinted({ className: 'cp-st-time' }, listText, timeHint);
+        const word = listText.slice(0, clockAt).trimEnd();
+        return hinted({ className: 'cp-st-time', 'data-split': '' }, React.createElement('span', { className: 'cp-st-tx' }, React.createElement('span', null, word),
+          listText.slice(word.length, clockAt), React.createElement('span', null, listText.slice(clockAt))), timeHint);
+      };
       // aria-disabled (not disabled) while it refreshes: the focus stays on the button; the store refuses a second Refresh.
       return React.createElement('section', { [TODOS_ATTR]: '', 'data-open': String(open), 'data-place': place, 'aria-labelledby': headId, 'aria-description': t('queue.keys'), onKeyDown: onPanelKey,
         ...(besidePanel === null ? {} : { 'data-beside-dsh-panel': '', style: { '--cp-dsh-top': `${besidePanel.top}px`, '--cp-dsh-right': `${besidePanel.right}px`, '--cp-dsh-width': `${besidePanel.width}px` } }) },
@@ -6484,7 +6500,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
             React.createElement('h2', null, React.createElement('button', { id: headId, type: 'button', className: 'cp-td-head', 'aria-expanded': open, title: dateText, ...(state.at === null ? {} : { 'aria-description': timeHint }), onClick: () => setOpen((v) => !v) },
               React.createElement('span', { className: 'cp-td-name' }, t('status.title')),
               state.refreshing ? React.createElement('span', { className: 'cp-st-time', 'data-refreshing': 'true' }, t('status.refreshing'))
-                : state.at === null ? null : listTime,
+                : state.at === null ? null : listTime(state.at),
               React.createElement(TodoIcon, open ? { name: 'IconChevronDownOutlineRegular', glyph: '▾' } : { name: 'IconChevronUpOutlineRegular', glyph: '▴' }))),
             summarizeText, refreshBtn, headMenu,
             spokenSpan),
