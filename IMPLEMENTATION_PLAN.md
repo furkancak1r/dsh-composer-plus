@@ -14595,3 +14595,65 @@ No P1/P2, so by the review rule there is no round 4: the P3/P4 are fixed and the
 - Furkan's approval (typed in the Assistant chat, 2026-12-17, token 2026-12-17-cp-sabitleme-1, not live): the screenshots are good; push the branch, read the branch CI, merge into main, push main and read the main CI. No new review round: round 3 had no P1/P2 and its P3/P4 are fixed in 562de3b0.
 - Merge step: this plan commit is the last commit on the branch. Then push the branch and wait for its CI; only when every job passes, `git merge --no-ff fix/pinned-projects-on-top` in the MAIN folder (main ca2b7ce8 = origin/main at this commit), `npm test` there, push main and read the main CI. The branch and the worktree stay (removal needs a separate approval). Live copy and DSH restart are not part of this step.
 - Last passing commands: `npm test` 197/197 and `node test/browser-project-pin.mjs` with the seven bins above (approval token 2026-12-17-cp-readme-3 for this run).
+
+## chat_read newest messages above the export cap (branch fix/chat-read-newest, 2026-12-20)
+
+Objective: chat_read (assistantRead) on a chat above EXPORT_MAX (4 MiB of message text) returns the newest `count` messages, oldest first, in the same output form. Before, it took chatTranscript's capped transcript, which keeps the oldest part, and returned the tail of that part.
+
+Approval: Furkan, 2026-12-20, token 2026-12-20-onay-6, not live. It names the merge of this Composer Plus fix into main after the test. It does not name a branch push. The standing rule (2026-12-18) needs a separate approval for a branch push.
+
+Invariants:
+- chatTranscript output does not change: the export route, sideChatOf, mergeKept and improveContext keep their behavior.
+- Withdrawn messages (composer-plus-rollback and dsh-rewind markers) stay out. Both kinds are tested.
+- A fork's inherited events stay out (the `inherited` offset is unchanged).
+- chat_read cut limits are unchanged (message 4000, total 24000).
+- The export cap does not limit the walk. It starts at the newest event and stops after `count` messages. Time stays linear in the chat's events: withdrawn() and askOf scan the whole log, as the old path did.
+
+Acceptance criteria:
+1. chat_read on a chat above the cap returns the newest `count` messages in order. Test: a generated 1000-turn chat above 4 MiB, in a mkdtemp folder that is removed.
+2. Bounded memory and time, no cap change: chatTail walks back from the newest end. A run of replies builds text only up to `keep` (2 × message + 1). Test: a run of 1000 replies builds fewer than 10 reply texts.
+3. Other callers keep their behavior. Callers with the same problem are reported, not fixed here.
+4. The new test fails on the code before the fix and passes after it.
+
+Phases:
+1. Fix and test: done.
+2. review-guard, one round on the final diff: done. Findings and fixes are below.
+3. Commit the code and this record on the branch: done locally (SHA in the report). Branch push: waiting for approval.
+4. Branch CI (jobs test, test-node22, browser: read each job), fetch, check the main checkout, merge --ff-only, push main, read the main CI job by job: not started.
+
+Allowed paths: index.js, test/chat-read-newest.test.mjs, IMPLEMENTATION_PLAN.md. Not touched: tether/, docs/features.json, language text, release files.
+
+Checks:
+- Red on the code before the fix: the big-chat case failed at its role assert. Got [user, assistant, user]; expected [assistant, user, assistant].
+- Not verified: the later test cases (run, mixed markers, chat ending withdrawn, keep count) were not run on the old code.
+- Green on the final code: `node test/chat-read-newest.test.mjs` ok; `npm test` 200/200 (last run after the last code change); `git diff --check` clean.
+- One timing run (not a benchmark): 4000 events, 5.28 MB of JSON. chatTranscript (old path, capped) 0.6 ms; assistantRead(3) 0.5 ms, newest reply included.
+- Memory: not measured.
+- count 0: the old code returned all messages (slice(-0)); the walk returns none. chat_read clamps count to at least 1, and no other code calls assistantRead.
+- keep: a run of 1000 replies builds fewer than 10 reply texts (test: `reads < 10`).
+
+Review (review-guard, the only round):
+- P2: no test for a chat that ends in a withdrawn span. Fixed: test added, every count checked.
+- P3: chatTail repeated the withdrawn-span rule. Fixed: shared withdrawn() and transcriptItem(). Declined: replacing chatTail with chatTranscript(own, Infinity).slice(-count), because it builds the whole chat text on every call (breaks acceptance 2).
+- P3: comment gap on memory use. Fixed.
+- P3: unused default for keep. Fixed: keep is a required argument.
+- Not completed by the review: the Tether parity question (see Not verified).
+
+Decisions:
+- Walk from the newest end, with keep. No cap change: a bigger cap would only move the cut.
+- Withdrawn spans and empty items follow chatTranscript's rules (shared code).
+
+Other callers with the same oldest-part problem (reported, not fixed here):
+- sideChatOf (Bring back): default cap. A side chat above the cap gets its oldest part. The side-chat client does not read `truncated`.
+- Export route: default cap, but the export says only the first part is included. Labeled, not silent.
+- improveContext and mergeKept: Infinity, no cap. They read the whole chat, so memory grows with the chat. Not changed.
+
+Not verified:
+- Tether parity (tether/AGENTS.md, "Assistant (Damon) parity"): the brief forbids edits under tether/, so no gap line was added to tether/FEATURES.md. The phone does not call chat_read (grep of tether/ found only documentation lines). Whether the rule needs a gap line is not decided.
+- Time on very large chats (millions of events) and memory use: not measured.
+- Branch CI and main CI: not run yet. origin/main: not fetched (the fetch belongs to the merge step).
+
+Last checkpoint:
+- Branch fix/chat-read-newest: local commit (SHA in the report), not pushed.
+- Next: approval for the branch push. Then push, read branch CI job by job, fetch, check the main checkout (on main, clean, origin/main not ahead), `git merge --ff-only fix/chat-read-newest`, push main, read main CI. No commit on the branch after the merge.
+- Last passing command: `npm test` 200/200 on the final code.
