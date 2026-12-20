@@ -1,12 +1,12 @@
 // Live copy check (read only): does the live copy of the plugin match ONE commit of main?
 // Usage: node scripts/live-copy-check.mjs [--live <folder>] [--commits <n>] [--repo <folder>]
-// It compares client.js, index.js, backup.mjs, release-notes.json, memory-candidates.py and tether/gateway/{server.mjs,admin.html,qr.swift}
+// It compares client.js, index.js, backup.mjs, package.json (the whole file), release-notes.json, memory-candidates.py and tether/gateway/{server.mjs,admin.html,qr.swift}
 // with `git show <commit>:<file>` for the newest n first-parent commits of the local main, and when none matches, with the
 // commits of the newest 20 tags merged into main (`MATCH <short sha> <tag> (…)`). A file missing on one side
 // only (the live folder or the commit) is `none`, so the result is MIXED; missing on both sides is equal. The live client.js keeps
 // its own line 12 (LIVE_ID): line 12 of the commit becomes LIVE_ID before the compare, so another line 12 matches nothing.
 // Output: `MATCH <short sha> <subject> (newest main commit | n commits behind main)`, exit 0; else one line per file
-// (newest matching commit or `none`), `MIXED`, exit 1. Exit 2: bad argument, no live folder or git error. No writes.
+// (newest matching commit, or `none` with the reason in brackets when the file is missing in the live folder or in the newest commit), `MIXED`, exit 1. Exit 2: bad argument, no live folder or git error. No writes.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -44,7 +44,7 @@ try {
 } catch (error) { fail(`live-copy-check: ${error.message.trim()}`); }
 if (!log.length) fail('live-copy-check: no commits on main');
 
-const files = ['client.js', 'index.js', 'backup.mjs', 'release-notes.json', 'memory-candidates.py', 'tether/gateway/server.mjs', 'tether/gateway/admin.html', 'tether/gateway/qr.swift'];
+const files = ['client.js', 'index.js', 'backup.mjs', 'package.json', 'release-notes.json', 'memory-candidates.py', 'tether/gateway/server.mjs', 'tether/gateway/admin.html', 'tether/gateway/qr.swift'];
 // The live file `buf` is equal to `file` in `commit`. A file missing on both sides is equal (it only exists
 // since a later commit); missing on one side only is not, so a copy that forgot a new file does not MATCH.
 const same = (commit, file, buf) => {
@@ -55,8 +55,8 @@ const same = (commit, file, buf) => {
 const rows = files.map((file) => {
   const path = join(opts.live, file);
   const buf = existsSync(path) ? readFileSync(path) : null;
-  // equal[i]: the live file is equal to the file in commit log[i].
-  return { file, buf, equal: log.map((c) => same(c.full, file, buf)), missing: !buf };
+  // equal[i]: the live file is equal to the file in commit log[i]. inNewest: the newest commit has the file.
+  return { file, buf, equal: log.map((c) => same(c.full, file, buf)), missing: !buf, inNewest: show(log[0].full, file) !== null };
 });
 // One commit for all files: the newest commit where each file is equal.
 const at = log.findIndex((_, i) => rows.every((r) => r.equal[i]));
@@ -84,7 +84,8 @@ else {
   for (const r of rows) {
     if (r.missing && !r.equal.includes(false)) continue; // no checked commit has this file either
     const i = r.missing ? -1 : r.equal.indexOf(true);
-    console.log(i >= 0 ? `${r.file} ${log[i].short} ${log[i].subject}` : `${r.file} none${r.missing ? ' (missing in the live folder)' : ''}`);
+    const why = r.missing ? ' (missing in the live folder)' : (r.inNewest ? '' : ' (missing in the newest main commit)');
+    console.log(i >= 0 ? `${r.file} ${log[i].short} ${log[i].subject}` : `${r.file} none${why}`);
   }
   console.log('MIXED');
   process.exitCode = 1;
