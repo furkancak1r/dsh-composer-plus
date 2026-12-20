@@ -14607,7 +14607,7 @@ Invariants:
 - Withdrawn messages (composer-plus-rollback and dsh-rewind markers) stay out. Both kinds are tested.
 - A fork's inherited events stay out (the `inherited` offset is unchanged).
 - chat_read cut limits are unchanged (message 4000, total 24000).
-- The export cap does not limit the walk. It starts at the newest event and stops after `count` messages. Time stays linear in the chat's events: withdrawn() and askOf scan the whole log, as the old path did.
+- The export cap does not limit the walk. It starts at the newest event and stops after `count` messages. Time is one pass over the events, each checked against the withdrawn spans (O(events × spans), as chatTranscript was). Memory: at most `count` messages and one run of replies up to `keep` characters.
 
 Acceptance criteria:
 1. chat_read on a chat above the cap returns the newest `count` messages in order. Test: a generated 1000-turn chat above 4 MiB, in a mkdtemp folder that is removed.
@@ -14654,6 +14654,6 @@ Not verified:
 - Branch CI and main CI: not run yet. origin/main: not fetched (the fetch belongs to the merge step).
 
 Last checkpoint:
-- Branch fix/chat-read-newest: local commit (SHA in the report), not pushed.
+- Branch fix/chat-read-newest: code commit e5c172d8; the plan record is the newest commit (git log -1). Not pushed.
 - Next: approval for the branch push. Then push, read branch CI job by job, fetch, check the main checkout (on main, clean, origin/main not ahead), `git merge --ff-only fix/chat-read-newest`, push main, read main CI. No commit on the branch after the merge.
 - Last passing command: `npm test` 200/200 on the final code.
