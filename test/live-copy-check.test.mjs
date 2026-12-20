@@ -3,7 +3,7 @@
 // written. Temporary repo and live folder.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -85,6 +85,33 @@ try {
   assert.equal(r.status, 1, 'a missing live package.json: MIXED');
   assert.match(r.stdout, /^package\.json none \(missing in the live folder\)$/m);
   assert.equal(r.stderr, '', 'a missing package.json is not a crash');
+  // A live package.json that is a folder, a FIFO, unreadable or not JSON: MIXED with its reason, or a plain difference, never
+  // a crash or a hang (review of 2026-12-20, P2). A FIFO is not opened (only stat), so the timeout ends only a hung run.
+  const pkgPath = join(live, 'package.json');
+  for (const [what, make] of [['a folder', () => mkdirSync(pkgPath)], ['a FIFO', () => execFileSync('mkfifo', [pkgPath])]]) {
+    make();
+    r = spawnSync(process.execPath, [script, '--repo', repo, '--live', live], { encoding: 'utf8', timeout: 20000 });
+    assert.equal(r.signal, null, `${what}: the script does not hang`);
+    assert.equal(r.status, 1, `${what}: MIXED`);
+    assert.match(r.stdout, /^package\.json none \(not a regular file in the live folder\)$/m, what);
+    assert.equal(r.stderr, '', `${what}: no stack trace`);
+    rmSync(pkgPath, { recursive: true, force: true });
+  }
+  // Mode 000: a user without read access gets the reason. A root user reads the file anyway, so there the case does not apply.
+  if (process.getuid?.() !== 0) {
+    writeFileSync(pkgPath, '{}\n'); chmodSync(pkgPath, 0o000);
+    r = run();
+    assert.equal(r.status, 1, 'an unreadable package.json: MIXED');
+    assert.match(r.stdout, /^package\.json none \(not readable in the live folder: EACCES\)$/m);
+    assert.equal(r.stderr, '', 'an unreadable package.json: no stack trace');
+    rmSync(pkgPath, { force: true });
+  }
+  // Not JSON: a plain difference (MIXED, package.json named), no crash.
+  writeFileSync(pkgPath, '{ not json\n');
+  r = run();
+  assert.equal(r.status, 1, 'a package.json that is not JSON: MIXED');
+  assert.match(r.stdout, /^package\.json none$/m);
+  assert.equal(r.stderr, '', 'a package.json that is not JSON: no stack trace');
   copyFrom('HEAD~1', 'package.json');
   writeFileSync(join(live, 'client.js'), liveClient);
   writeFileSync(join(live, 'client.js'), readFileSync(join(live, 'client.js'), 'utf8').replace('const n = 2;', 'const n = 22;'));
@@ -168,6 +195,12 @@ try {
   assert.equal(r.status, 1, 'present only in the live folder: MIXED');
   assert.match(r.stdout, /^memory-candidates\.py none \(missing in the newest main commit\)$/m);
   unlinkSync(join(live, 'memory-candidates.py'));
+  // 5c. (Review of 2026-12-20, P3.) Missing in the live folder AND in the newest commit (present in an older one): the reason names both.
+  writeFileSync(join(live, 'index.js'), 'export const n = 0;\n');
+  r = run();
+  assert.equal(r.status, 1, 'a changed index.js: MIXED');
+  assert.match(r.stdout, /^memory-candidates\.py none \(missing in the live folder and in the newest main commit\)$/m);
+  copyFrom('HEAD', 'index.js');
 
   // 6. Bad argument, no live folder or no git repo: exit 2.
   assert.equal(spawnSync(process.execPath, [script, '--commits', 'x'], { encoding: 'utf8' }).status, 2);

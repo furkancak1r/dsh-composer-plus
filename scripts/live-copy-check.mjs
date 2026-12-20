@@ -6,7 +6,7 @@
 // only (the live folder or the commit) is `none`, so the result is MIXED; missing on both sides is equal. The live client.js keeps
 // its own line 12 (LIVE_ID): line 12 of the commit becomes LIVE_ID before the compare, so another line 12 matches nothing.
 // Output: `MATCH <short sha> <subject> (newest main commit | n commits behind main)`, exit 0; else one line per file
-// (newest matching commit, or `none` with the reason in brackets when the file is missing in the live folder or in the newest commit), `MIXED`, exit 1. Exit 2: bad argument, no live folder or git error. No writes.
+// (newest matching commit, or `none` with the reason in brackets: missing in the live folder, not a regular file or not readable there, or missing in the newest commit), `MIXED`, exit 1. Exit 2: bad argument, no live folder or git error. No writes.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -30,9 +30,19 @@ for (let i = 0; i < args.length; i += 2) {
   else fail('--commits must be a positive integer');
 }
 if (!statSync(opts.live, { throwIfNoEntry: false })?.isDirectory()) fail(`live-copy-check: no live folder ${opts.live}`);
+// A live file is read only when it is a regular file: a folder, a FIFO or an unreadable file is a reason (MIXED), not a crash
+// or a hang (review of 2026-12-20, P2). A missing file has buf null and no problem.
+const readLive = (file) => {
+  const path = join(opts.live, file);
+  if (!existsSync(path)) return { buf: null, problem: null };
+  try {
+    return statSync(path).isFile() ? { buf: readFileSync(path), problem: null } : { buf: null, problem: 'not a regular file in the live folder' };
+  } catch (error) { return { buf: null, problem: `not readable in the live folder: ${error.code ?? error.message}` }; }
+};
 // A normal npm installation keeps the published client id; the old linked development copy uses LIVE_ID.
 try {
-  if (JSON.parse(readFileSync(join(opts.live, 'package.json'), 'utf8')).name === 'dsh-composer-plus') liveId = "  id: 'dsh-composer-plus',";
+  const pkg = readLive('package.json');
+  if (pkg.buf && JSON.parse(pkg.buf.toString('utf8')).name === 'dsh-composer-plus') liveId = "  id: 'dsh-composer-plus',";
 } catch { /* an old linked copy or a fixture with no package.json keeps LIVE_ID */ }
 
 const git = (...a) => execFileSync('git', ['-C', opts.repo, ...a], { maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'pipe'] });
@@ -53,10 +63,10 @@ const same = (commit, file, buf) => {
   return buf.equals(file === 'client.js' ? asLive(repoBuf) : repoBuf);
 };
 const rows = files.map((file) => {
-  const path = join(opts.live, file);
-  const buf = existsSync(path) ? readFileSync(path) : null;
-  // equal[i]: the live file is equal to the file in commit log[i]. inNewest: the newest commit has the file.
-  return { file, buf, equal: log.map((c) => same(c.full, file, buf)), missing: !buf, inNewest: show(log[0].full, file) !== null };
+  const { buf, problem } = readLive(file);
+  // equal[i]: the live file is equal to the file in commit log[i]; a file with a problem is equal to no commit.
+  // inNewest: the newest commit has the file.
+  return { file, buf, problem, missing: !buf && !problem, equal: log.map((c) => !problem && same(c.full, file, buf)), inNewest: show(log[0].full, file) !== null };
 });
 // One commit for all files: the newest commit where each file is equal.
 const at = log.findIndex((_, i) => rows.every((r) => r.equal[i]));
@@ -67,7 +77,7 @@ const tagged = () => {
   try { tags = git('tag', '--merged', 'main', '--sort=-creatordate', '--format=%(refname:short)').toString('utf8').split('\n').filter(Boolean).slice(0, 20); } catch { return undefined; }
   for (const tag of tags) {
     let full; try { full = git('rev-parse', `${tag}^{commit}`).toString('utf8').trim(); } catch { continue; }
-    if (!rows.every((r) => same(full, r.file, r.buf))) continue;
+    if (!rows.every((r) => !r.problem && same(full, r.file, r.buf))) continue;
     // First-parent commits, as the first-parent MATCH line counts them (review round 1, P4). A git error is exit 2, not
     // MIXED (review of the merge, P4-5).
     try {
@@ -83,8 +93,12 @@ else if (tagMatch !== undefined) console.log(tagMatch);
 else {
   for (const r of rows) {
     if (r.missing && !r.equal.includes(false)) continue; // no checked commit has this file either
-    const i = r.missing ? -1 : r.equal.indexOf(true);
-    const why = r.missing ? ' (missing in the live folder)' : (r.inNewest ? '' : ' (missing in the newest main commit)');
+    const i = r.missing || r.problem ? -1 : r.equal.indexOf(true);
+    // The reason names every side that the file is missing on (review of 2026-12-20, P3).
+    let why = '';
+    if (r.problem) why = ` (${r.problem})`;
+    else if (r.missing) why = ` (missing in the live folder${r.inNewest ? '' : ' and in the newest main commit'})`;
+    else if (!r.inNewest) why = ' (missing in the newest main commit)';
     console.log(i >= 0 ? `${r.file} ${log[i].short} ${log[i].subject}` : `${r.file} none${why}`);
   }
   console.log('MIXED');
