@@ -508,6 +508,12 @@ if (posix && process.getuid?.() !== 0) {
   assert.ok(readFileSync(join(consoleDest, b.LAUNCHERS.darwin), 'utf8').includes('ELECTRON_RUN_AS_NODE=1'), 'falls back to the DeepSeek Harness app as Node.js');
   await b.removeRescue(consoleDest, 'darwin');
   assert.deepEqual(readdirSync(consoleDest), []);
+  // Concurrent writes in one process use unique temp names and never leave a temp file or a half pair.
+  await Promise.all([b.writeRescue(consoleDest, 'darwin'), b.writeRescue(consoleDest, 'darwin'), b.writeRescue(consoleDest, 'linux')]);
+  assert.deepEqual(readdirSync(consoleDest).filter((n) => n.includes('.tmp')), [], 'no temp file after concurrent writes');
+  for (const f of [b.RESCUE_FILE, b.LAUNCHERS.darwin, b.LAUNCHERS.linux]) assert.ok(existsSync(join(consoleDest, f)), `concurrent write kept ${f}`);
+  await b.removeRescue(consoleDest, 'darwin'); await b.removeRescue(consoleDest, 'linux');
+  assert.deepEqual(readdirSync(consoleDest), []);
   // Windows does not rename a folder that a window is in: its launcher leaves the backup folder (now in the dsh home).
   await b.writeRescue(consoleDest, 'win32');
   const cmd = readFileSync(join(consoleDest, b.LAUNCHERS.win32), 'utf8');

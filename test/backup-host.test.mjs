@@ -154,6 +154,16 @@ for (const keep of [0, 1, 4, '2']) assert.equal(parseAutoBackup({ keep }).keep, 
   assert.deepEqual((await app.call(RESCUE_PATH)).data.files, [], 'switched off: a backup writes no console');
   r = await app.call(RESCUE_PATH, { on: true });
   assert.deepEqual(r.data.files.sort(), b.rescueFiles().sort());
+  // Turning the console off while a backup runs is serialized: the backup's refresh writes nothing after the switch-off.
+  await app.call(BACKUP_PATH, { action: 'backup' });
+  const offDuring = app.call(RESCUE_PATH, { on: false });
+  await app.host.settled(); const offResult = await offDuring;
+  assert.deepEqual([offResult.data.on, offResult.data.files], [false, []]);
+  await tick(20);
+  assert.deepEqual((await app.call(RESCUE_PATH)).data.files, [], 'off during a backup writes no console');
+  assert.deepEqual(readdirSync(folder).filter((n) => n.includes('.tmp')), [], 'no temp file stays');
+  r = await app.call(RESCUE_PATH, { on: true });
+  assert.deepEqual(r.data.files.sort(), b.rescueFiles().sort());
   assert.equal((await app.call(RESCUE_PATH, { on: true, x: 1 })).status, 400);
   // Automatic backup settings.
   r = await app.call(AUTO_BACKUP_PATH);

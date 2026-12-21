@@ -10741,6 +10741,8 @@ export function installBackup(ctx, home, { graceMs = AUTO_BACKUP_GRACE_MS, retry
   const log = (text) => ctx.logger?.warn?.(`dsh-composer-plus: ${text}`);
   const auto = settingsStore(join(home, 'storages', 'dsh-composer-plus', 'auto-backup.json'), parseAutoBackup);
   const rescue = mobileSwitch(join(home, 'storages', 'dsh-composer-plus', 'rescue-console.json'), true);
+  let rescueQueue = Promise.resolve();
+  const rescueOp = (fn) => { const done = rescueQueue.then(fn); rescueQueue = done.catch(() => {}); return done; };
   const marker = backups.hostFile(home);
   let busy = null;
   let last = null;
@@ -10778,10 +10780,11 @@ export function installBackup(ctx, home, { graceMs = AUTO_BACKUP_GRACE_MS, retry
     if (oldFolder === undefined || oldFolder === folder || !(await exists(join(oldFolder, backups.RESCUE_FILE)))) return;
     await backups.writeRescue(oldFolder).catch((error) => log(`could not write the rescue console in ${oldFolder}: ${error?.message ?? error}`));
   };
-  const refreshRescue = async () => {
+  const refreshRescue = () => rescueOp(async () => {
+    if (closed) return;
     if (await rescue.read()) await backups.writeRescue(folder).catch((error) => log(`could not write the rescue console: ${error?.message ?? error}`));
     await refreshOld();
-  };
+  });
   /** A click keeps every archive; an automatic backup keeps the newest `keep` of its own, a snapshot the newest 2. With
    * Automatic backup on and Keep 2, each backup (also a click) is read back, then the newest 2 of all kinds stay. */
   const backupNow = (kind = 'backup', automatic = false) => run('backup', async (signal, progress) => {
@@ -10849,16 +10852,19 @@ export function installBackup(ctx, home, { graceMs = AUTO_BACKUP_GRACE_MS, retry
       .catch((error) => log(`could not write ${marker}: ${error?.message ?? error}`));
     const boot = setTimeout(async () => {
       booted = true;
+      if (closed) return;
       // The first start that knows the version only remembers it; an automatic backup that is off also only remembers it.
       try {
         const settings = await auto.read();
+        if (closed) return;
         if (version !== undefined && (settings.version === undefined || !settings.on) && settings.version !== version) await auto.change((saved) => ({ ...saved, version }));
+        if (closed) return;
         // An updated Composer Plus brings a new console: replace a copy that is there, also in the old folder (a start makes
         // no new files).
         if (await exists(join(folder, backups.RESCUE_FILE))) await refreshRescue();
-        else await refreshOld();
+        else await rescueOp(refreshOld);
       } catch (error) { log(`backup start-up: ${error?.message ?? error}`); }
-      await tick();
+      if (!closed) await tick();
     }, graceMs);
     boot.unref?.();
     return () => {
@@ -10965,10 +10971,13 @@ export function installBackup(ctx, home, { graceMs = AUTO_BACKUP_GRACE_MS, retry
           let body;
           try { body = await request.json(); } catch { return json({ error: 'bad request' }, 400); }
           if (typeof body?.on !== 'boolean' || Object.keys(body).length !== 1) return json({ error: 'bad request' }, 400);
-          await rescue.write(body.on);
-          if (!body.on) await backups.removeRescue(folder);
-          else if (await exists(folder)) await backups.writeRescue(folder);
+          await rescueOp(async () => {
+            await rescue.write(body.on);
+            if (!body.on) await backups.removeRescue(folder);
+            else if (await exists(folder)) await backups.writeRescue(folder);
+          });
         }
+        await rescueQueue;
         const files = [];
         for (const file of backups.rescueFiles()) if (await exists(join(folder, file))) files.push(file);
         return json({ on: await rescue.read(), folder, files });

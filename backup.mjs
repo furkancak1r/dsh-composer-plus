@@ -13,7 +13,7 @@
 import { constants, createReadStream, createWriteStream, realpathSync } from 'node:fs';
 import * as fsp from 'node:fs/promises';
 import { chmod, copyFile, link, lstat, mkdir, open, readdir, readlink, realpath, rename, rm, stat, symlink, utimes, writeFile } from 'node:fs/promises';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import * as zlib from 'node:zlib';
 import { homedir, hostname } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
@@ -945,10 +945,12 @@ export const rescueFiles = (platform = process.platform) => [RESCUE_FILE, ...(LA
 export async function writeRescue(dest, platform = process.platform) {
   await mkdir(dest, { recursive: true, mode: 0o700 });
   const put = async (name, data, mode) => {
-    const tmp = join(dest, `.${name}.${process.pid}.tmp`);
-    await writeFile(tmp, data, { mode });
-    await chmod(tmp, mode);
-    await rename(tmp, join(dest, name));
+    const tmp = join(dest, `.${name}.${process.pid}.${randomUUID()}.tmp`);
+    try {
+      await writeFile(tmp, data, { mode });
+      await chmod(tmp, mode);
+      await rename(tmp, join(dest, name));
+    } catch (error) { await rm(tmp, { force: true }).catch(() => {}); throw error; }
   };
   const self = await readRegular(SELF, 16 * MB);
   if (self === undefined) throw new Error('cannot read the rescue console source');
