@@ -80,10 +80,11 @@ assert.equal(shippedNotes(text({ version: '1.2.3', notes: { en: '  ', tr: 7 } })
 const odd = shippedNotes('{"version":"1.2.3","notes":{"__proto__":"P.","EN_us":"B.","x":"C.","pt-BR":"Ok."}}', '1.2.3');
 assert.deepEqual(Object.keys(odd), ['pt-BR'], 'only language ids'); assert.equal(Object.getPrototypeOf(odd), Object.prototype);
 assert.equal(shippedNotes(text({ version: '1.2.3', notes: { en: 'a'.repeat(NOTES_MAX + 9) } }), '1.2.3').en.length, NOTES_MAX);
-// The 1.45.1 fix: the English notes name chat_read and the newest messages, and the notes of every language name chat_read.
-// Behavior is tested elsewhere: chat-read-newest.test.mjs (the newest messages of a chat above the export cap).
+// The 1.46.0 feature release: the English notes name Watchers and the merged worktree cleanup, and every language
+// mentions main in the merged worktree cleanup bullet.
+// Behavior is tested elsewhere: watchers.test.mjs, durable-jobs.test.mjs and merged-worktree-cleanup.test.mjs.
 const en = file.notes.en;
-assert.match(en, /`chat_read`/, 'the English notes name chat_read');
-assert.match(en, /newest messages/, 'the English notes say that chat_read gives the newest messages');
-for (const id of NOTES_LANGUAGES) assert.ok(file.notes[id].includes('`chat_read`'), `${id}: the notes name chat_read`);
+assert.match(en, /\*\*Watchers\*\*/, 'the English notes name Watchers');
+assert.match(en, /\*\*Clean up merged worktrees\*\*/, 'the English notes name Clean up merged worktrees');
+for (const id of NOTES_LANGUAGES) assert.ok(file.notes[id].includes('main'), `${id}: the notes name main`);
 console.log(`release notes checks passed (${NOTES_LANGUAGES.length} languages)`);

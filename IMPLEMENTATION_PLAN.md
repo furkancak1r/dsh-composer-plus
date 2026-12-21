@@ -1,3 +1,28 @@
+# Release 1.46.0 and branch cleanup (main, 2026-12-21)
+
+Furkan's requests in this session: merge all non-main branches into main, finish the remaining work, then merge into main and delete the branches and worktrees; then "main pushla release yap en güncel halini canlıyı da güncelle yeniden başlatmana gerek yok". Approval covers the main push, the 1.46.0 release (GitHub release, npm publish through release.yml, awesome-dsh-plugin list entry when its line changes), the live copy update with a backup, and keeping the dsh session running without a restart. Obsidian memory is updated as requested.
+
+## Branch cleanup
+
+- `chore/release-chat-read-fix` (ef0eaab5) and `codex/opencode-recovery-followup` (4b2c9933) were already contained in main / the feature branch; no new commits.
+- `docs/center-composer-plus-readme` (d4fe330f) merged: its uncommitted plan record was committed and kept.
+- `feat/live-copy-check-compare-package` (68a5d688) merged: resolved the open package.json rule in `scripts/live-copy-check.mjs` (runtime fields compared both ways; linked copy may keep `@local/dsh-composer-history`, `private: true` and omit main's publish-only fields). Tests extended in step 8c; `node scripts/live-copy-check.mjs` on the real live copy printed MATCH ef0eaab5 (exit 0).
+- `feat/hedef-composer-plus-i-ultimate` (78c57352 plus merges of main, live-copy and docs) merged: U16 `mergedWorktreeCleanup` and the earlier U01-U15 work.
+- All five non-main branches and their four worktrees were deleted after the merge; only `main` remains.
+
+## Checks on the merged tree before this release commit
+
+- `node test/merged-worktree-cleanup.test.mjs` 56/56; focused toggles, shots, category-filter, feature-docs, routes, readme, tether-parity, browser-inventory, meta, feature-filter, worktree-chats, branch-tree and removal-guard checks passed.
+- `node scripts/build-locales.mjs --check`, `npm run build:readme -- --check`, `git diff --check` passed.
+- `npm test`: test:all 209/209 (109 s) after the merges; `node test/chat-read-newest.test.mjs` and `node test/live-copy-check.test.mjs` passed; `npm pack --dry-run` includes `src/merged-worktree-cleanup.mjs` and `assets/features/mergedWorktreeCleanup.webp`.
+- Real browser cleanup lifecycle passed on both dsh versions: `test/browser-merged-worktree-cleanup.mjs` on 0.2.0-rc.2 and 0.2.1-rc.2 (off -> on -> reload -> off; active 65 s session retained; idle retirement kept main and recovery ref). Not run in this pass: a new independent review round of U16.
+
+## Release 1.46.0
+
+- Minor bump 1.45.1 -> 1.46.0: new features (Watchers, Durable jobs, Start dsh at login, Clean up merged worktrees, Automatic queue review changes, Today and tasks changes, Quote in reply changes, Automatic memory suggestions opt-in).
+- Files: `package.json`, the two `dsh-composer-plus@1.46.0` README lines in all 13 READMEs, `release-notes.json` (13 languages, same shape, no code spans), `test/release-notes.test.mjs` (checks the 1.46.0 notes), this plan record.
+- Open after this commit: push main, read CI jobs (test, test-node22, browser), create GitHub release v1.46.0 with notes.en and assets/active.txt + assets/installed.txt, watch release.yml, verify GitHub latest and registry version, update awesome-dsh-plugin entry when its line changes, update the live copy from this commit with a backup, run live-copy-check after (must print MATCH <this commit> newest main commit), update Obsidian memory and project page.
+
 # Release 1.45.1 (branch chore/release-chat-read-fix, base main 900f99fc, 2026-12-21)
 
 Approvals: Furkan typed them in the Assistant chat on 2026-12-21. Token 2026-12-21-onay-4: release the chat_read fix (main 900f99fc) as a version and put it into the live copy; version, README version lines and release notes in 13 languages; one review, main push, CI, GitHub release and npm publish. Token 2026-12-21-onay-6: change the three 1.45.0-specific asserts in test/release-notes.test.mjs to checks of the 1.45.1 notes, and fix review findings in the notes of all 13 languages. Outside the approval: a branch push, the awesome-dsh-plugin PR, Tether, a DSH restart, and the removal of a branch, worktree or cache folder.
