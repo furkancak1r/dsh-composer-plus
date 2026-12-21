@@ -1,3 +1,47 @@
+# Release 1.45.1 (branch chore/release-chat-read-fix, base main 900f99fc, 2026-12-21)
+
+Approvals: Furkan typed them in the Assistant chat on 2026-12-21. Token 2026-12-21-onay-4: release the chat_read fix (main 900f99fc) as a version and put it into the live copy; version, README version lines and release notes in 13 languages; one review, main push, CI, GitHub release and npm publish. Token 2026-12-21-onay-6: change the three 1.45.0-specific asserts in test/release-notes.test.mjs to checks of the 1.45.1 notes, and fix review findings in the notes of all 13 languages. Outside the approval: a branch push, the awesome-dsh-plugin PR, Tether, a DSH restart, and the removal of a branch, worktree or cache folder.
+
+## Objective
+
+Release Composer Plus 1.45.1 from main 900f99fc: version files, notes in 13 languages, the updated notes test, one review round, main push, main CI, GitHub release v1.45.1, npm publish by release.yml, and the live copy.
+
+## Release commit files
+
+package.json, release-notes.json, test/release-notes.test.mjs, README.md, README.zh.md, README.tr.md, README.es.md, README.pt-BR.md, README.fr.md, README.de.md, README.ru.md, README.ja.md, README.ko.md, README.id.md, README.vi.md, README.hi.md, IMPLEMENTATION_PLAN.md
+
+## Decisions
+
+1. Patch bump 1.45.0 to 1.45.1: since v1.45.0 the only code commit is the chat_read fix e5c172d8 (AGENTS.md Release rule: only fixes, patch).
+2. The notes have one heading, `## Fixes`, in every language, as in the earlier fix-only releases 1.41.2 and 1.41.3. One bullet per language: with `chat_read` the Assistant gets the newest messages of a long chat; before, a chat above 4 MiB of message text gave only the end of its oldest part.
+3. test/release-notes.test.mjs: the three asserts that looked for the 1.45.0 English sentences (model fallback, PWD approval) now check the 1.45.1 notes: the English notes contain `chat_read` and "newest messages", and the notes of each of the 13 languages contain `chat_read`. No other assert changed.
+4. release-notes.json has one more change than the other files: it was rewritten whole with the 1.45.1 notes. The 1.45.0 notes are in git history.
+
+## Checks before this commit
+
+1. `git fetch origin`, then `git rev-parse main origin/main`: both 900f99fc.
+2. `TAG=v1.45.1 node scripts/release-notes.mjs`: `release notes: 13 languages for 1.45.1`, exit 0.
+3. `node test/release-notes.test.mjs`: `release notes checks passed (13 languages)`, exit 0.
+4. `npm test`: test:all 200/200 passed, exit 0, in the worktree (before this plan record was added; the record is not read by a test).
+
+## Review
+
+1. review-guard ran once on the final diff 900f99fc to the working tree (16 files), as one delegated review round. Result: `İncelenen kapsamda doğrulanmış bulgu yok.` No finding, so no fix and no test was added for a finding. No second review round.
+
+## Not verified
+
+1. The quality of the 12 translations beyond the script checks. Only the scripts ran.
+2. GitHub release, npm publish and the live copy after the publish. They run after this commit.
+
+## Open steps
+
+1. Commit these files on the branch.
+2. In the main checkout: `git merge --ff-only` the release commit, `git push origin main`.
+3. Read main CI job by job: test, test-node22, browser.
+4. `npm pack --dry-run`; create GitHub release v1.45.1 with notes.en from a file and assets/active.txt, assets/installed.txt; read the release.yml run; `npm view dsh-composer-plus@1.45.1 version` and dist-tags.
+5. Live copy: copy the changed files of the release commit whole, set only the version line of the live package.json, run `node scripts/live-copy-check.mjs`.
+6. Keep the branch, the worktree and ~/Library/Caches/cp-surum-chat-read.
+
 # Release 1.45.0 (branch chore/publish-composer-plus-release, base main 9c3e7cde, 2026-12-18)
 
 Approval: Furkan typed it in the Assistant chat on 2026-12-18 (token 2026-12-18-cp-surum-1). Exact text: "Onaylıyorum: Composer Plus main 9c3e7cde'den sıradaki sürüm yayınlansın: package.json, README sürüm satırları ve release-notes.json İngilizce, Çince, Türkçe, İspanyolca, Portekizce (Brezilya), Fransızca, Almanca, Rusça, Japonca, Korece, Endonezce, Vietnamca, Hintçe güncellensin, tek review, main push, CI, GitHub release ve npm yayını, canlı kopya sürüm dosyaları alınsın"
