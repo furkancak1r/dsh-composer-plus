@@ -2,6 +2,14 @@
 
 Base: `main d54da380` (release 1.46.0). Original goal: complete the remaining `/goal` attachment gaps without breaking existing features. This pass adds two Host features, their client Settings panels, screenshots, 13-language strings, docs/routes/limits/Tether rows, tests, and the `docs/engineering/` evidence set. No dsh restart, no release bump, no live copy update in this pass.
 
+## Release 1.47.0
+
+- Base feature commit: `b91cb7f3` (U17/U18 + engineering evidence, 212/212 tests).
+- Minor bump 1.46.0 -> 1.47.0: new features Agent profiles and Action audit log (AGENTS release rule: new feature = minor).
+- Files: `package.json`, two `dsh-composer-plus@1.47.0` notes in all 13 READMEs, `release-notes.json` (13 languages, same shape, no code spans), `test/release-notes.test.mjs` asserts updated to the 1.47.0 notes, this plan record.
+- Checks: `TAG=v1.47.0 node scripts/release-notes.mjs` -> `release notes: 13 languages for 1.47.0`; `node test/release-notes.test.mjs` -> passed; full `npm test` -> 212/212 (final run before commit).
+- Open after this commit: push main, read CI jobs (test, test-node22, browser), create GitHub release v1.47.0 with notes.en and assets/active.txt + assets/installed.txt, watch release.yml, verify GitHub latest and npm exact version, update awesome-dsh-plugin entry when its line changes, update live copy from this commit with a backup (whole files, client.js line 12 id, package.json runtime fields), run live-copy-check after (MATCH <this commit> newest main commit), update Obsidian memory/project page.
+
 ## U17 — Agent profiles (8B.3, P1) — PARTIAL
 
 - Host: `src/agent-profiles.mjs` (`installAgentProfiles`), route `/api/composer-plus.agent-profiles` (desktop only, GET/POST `{on}` / `{action:'save'|'remove'}`), checksummed private `agent-profiles.json` + `agent-profile-bindings.json`, `@name` mention binding (user message start, hidden `composer-plus-*` ignored, unknown name ordinary text), subagent root inheritance, prompt section, hidden profile note, optional `provider/model` apply, tool allowlist and approval policy (`default`/`ask`/`read-only`) at `tools/pre-execute` before approvals, native deny/ask preserved, removal/off clears bindings.
