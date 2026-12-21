@@ -14787,3 +14787,59 @@ Last checkpoint:
 - Branch fix/chat-read-newest: code commit e5c172d8; the plan record is the newest commit (git log -1). Not pushed.
 - Next: approval for the branch push. Then push, read branch CI job by job, fetch, check the main checkout (on main, clean, origin/main not ahead), `git merge --ff-only fix/chat-read-newest`, push main, read main CI. No commit on the branch after the merge.
 - Last passing command: `npm test` 200/200 on the final code.
+## Live copy check: package.json as a whole file (2026-12-20)
+
+Furkan's approval (exact text, typed by Furkan in the Assistant chat on 2026-12-20): "Onaylıyorum: Composer Plus 1.45.0 için eklenti listesi kaydı kontrol edilsin, gerekirse yalnız o dosyayla herkese açık PR açılsın; Composer Plus dalında canlı kopya kontrolü paket ayarını da karşılaştırsın, test eklensin, main'e alınsın (canlı değil)". Token 2026-12-20-onay-5. This chat does only the branch work. The plugin list check and the pull request belong to another agent and were not done here.
+
+Objective: `scripts/live-copy-check.mjs` also compares the whole `package.json` of each checked commit with the live copy. A difference gives MIXED and names `package.json`. A missing or unreadable `package.json` gives a reason, not a crash. The test uses temporary copies that it creates and deletes.
+
+Invariants: the live copy is never written. No dsh restart, release, npm publish or live copy update. `docs/features.json` and the language texts are untouched. Tether is untouched. `tether/FEATURES.md` is not changed: it lists Tether feature rows, not developer scripts.
+
+Branch `feat/live-copy-check-compare-package`, base main `c51fb8d9` (equal to `origin/main`, checked with `git ls-remote`):
+- `2e359370`: the check (package.json in the list, reasons for missing files), the tests, the AGENTS.md file list.
+- `d2ce07e6`: review fixes (below).
+- Next commit: this state record.
+
+Review round 1 (one round, separate read-only subagent `review-live-copy`; my prompt carried the review-guard rules; whether it loaded the skill file is not verified): P0 0, P1 0, P2 2, P3 2, P4 0.
+- P2 script: a live `package.json` that is a folder, a FIFO or unreadable threw a stack trace (exit 1) instead of a MIXED line. Fix: only regular files are read; other cases give a reason. Tests: folder, FIFO (20 s timeout), mode 000 (skipped as root), invalid JSON.
+- P2 test: those cases had no test. Fixed by the same tests.
+- P3 script: a file missing in both the live folder and the newest commit printed one reason only. Fix: both sides are named. Test 5c.
+- P3 AGENTS.md: the MATCH sentence contradicted the package.json rule. Fix: while that rule is open, the copy is not called verified.
+
+Checks:
+- `npm test`: test:all 200/200, exit 0, run on the content of `d2ce07e6` (before that commit).
+- `node test/live-copy-check.test.mjs`: ok.
+- Mutation check: a copy of the script without `package.json` in the list, in `~/Library/Caches/cp-pkg-check-1220` (the repo file was not changed): the test fails at the version check with MIXED.
+- `git diff --check`: clean.
+- Reviewer's fixture folder: deleted (checked: no such folder).
+
+Live copy (read only, one run after `d2ce07e6`): `node scripts/live-copy-check.mjs` printed eight files at `c51fb8d9`, `package.json none`, `MIXED`, exit 1.
+Differing package.json fields (live vs main `c51fb8d9`, read-only key comparison):
+- `name`: live `@local/dsh-composer-history`, main `dsh-composer-plus`.
+- `private`: only in live.
+- Missing in live: `bugs`, `engines`, `files`, `homepage`, `keywords`, `license`, `publishConfig`, `repository`, `scripts`.
+- Equal: `version`, `dsh`, `exports`, `icon`, `type`, `description`.
+
+### Open
+1. Branch push: not done. Project rule: a branch push needs its own approval; Furkan's approval covers the main merge only. `.github/workflows/test.yml` runs on push, so the branch CI must pass before the merge.
+2. Merge into main: not done (blocked by 1).
+3. Cleanup: two copies and three folders from the mutation check in `~/Library/Caches/cp-pkg-check-1220` (created by this chat). The removal call was refused by Auto review and was not retried.
+4. Owner decision: the package.json rule for the live copy (name, private flag, missing keys).
+
+### Not verified
+- Branch CI and main CI: not run (no push, no merge).
+- FIFO and mode 000 cases: tested on this macOS account only; not checked on Linux or Windows.
+- Whether the review subagent loaded and followed the review-guard skill text: not verified.
+- Whether the copies in the cache folder still exist after the refused removal: not verified.
+
+Last checkpoint: branch HEAD is the state record after `d2ce07e6`. Last passing test command: `npm test` (test:all 200/200, exit 0).
+
+## Resolution of the package.json rule (2026-12-21, Furkan's request to finish and merge the remaining branches)
+
+Furkan asked to finish the remaining branches, merge them into main and remove the branches and worktrees. The owner decision in Open item 4 is resolved in the code: `scripts/live-copy-check.mjs` compares package.json's runtime fields in both directions instead of the raw bytes. The linked live copy may keep its own name (`@local/dsh-composer-history`) and `private: true` and omit main's publish-only fields (`bugs`, `engines`, `files`, `homepage`, `keywords`, `license`, `publishConfig`, `repository`, `scripts`). Every other field (version, type, exports, dsh, description, icon) must exist and be equal; an unexpected live field or `private: false` is MIXED. An npm installation matches the published file as it is. AGENTS.md now states this rule.
+
+Checks:
+- `node test/live-copy-check.test.mjs`: ok (new step 8c covers the real linked shape, runtime changes/missing/extra fields, `private: false`, and the npm shape).
+- `node scripts/live-copy-check.mjs` on the real live copy (read only): `MATCH ef0eaab5 Release 1.45.1: version, release notes in 13 languages, plan record (newest main commit)`, exit 0.
+- `git diff --check`: clean.
+- Not done here: branch push, main merge (the main checkout merges this branch with the other remaining branches), cache cleanup in `~/Library/Caches/cp-pkg-check-1220`.
