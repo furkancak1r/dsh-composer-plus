@@ -4426,8 +4426,14 @@
             id: 'project-search',
             locale: LOCALE_NS,
             inject: () => ({ projectScope, openSession: (id) => { try { ctx.get('uiWorkspace')?.openSession(id); } catch { /* the chat is in the sidebar */ } } }),
-          }, ProjectSearchHost)), ...injectScope(['contextMenus'], (scope) => {
+          }, ProjectSearchHost)), ctx.slots.inject('shell.overlay', () => ctx.slots.register({
+            name: 'shell.overlay',
+            id: 'project-search-menu',
+            locale: LOCALE_NS,
+          }, ProjectSearchMenu)), ...injectScope(['contextMenus'], (scope) => {
             if (typeof scope.contextMenus?.register !== 'function') return;
+            projectSearchRequest.setNative(true);
+            scope.effect(() => () => projectSearchRequest.setNative(false), 'dsh-composer-plus: project search native menu');
             scope.effect(() => scope.contextMenus.register({
               id: 'composer-plus.project-search', target: 'workspace', order: 230,
               resolve: ({ workspaceId }) => (typeof workspaceId === 'string' && workspaceId !== '' && ctx.locale !== undefined

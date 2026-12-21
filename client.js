@@ -5398,13 +5398,15 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
     /** The open "Search in this project" dialog request: set by the project right-click menu item (dsh's context menu
      * or the legacy ProjectPathMenu); cleared when the dialog closes or the assistantTodos feature is off. */
     const projectSearchRequest = (() => {
-      let want = ''; let enabled = false; const listeners = new Set();
+      let want = ''; let enabled = false; let native = false; const listeners = new Set();
       const emit = () => { for (const fn of [...listeners]) fn(); };
       return {
         getSnapshot: () => want,
         subscribe: (fn) => { listeners.add(fn); return () => listeners.delete(fn); },
         isEnabled: () => enabled,
         setEnabled: (on) => { enabled = on === true; if (!enabled && want !== '') { want = ''; emit(); } },
+        hasNative: () => native,
+        setNative: (on) => { native = on === true; },
         open: (id) => { if (enabled && typeof id === 'string' && id !== '') { want = id; emit(); } },
         close: () => { if (want !== '') { want = ''; emit(); } },
       };
@@ -10054,7 +10056,6 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
           const next = new Map();
           for (const row of document.querySelectorAll(prefix ? `[${rowAttr}^="${prefix}"]` : `[${rowAttr}]`)) {
             const key = row.getAttribute(rowAttr).slice(prefix.length);
-            if (prefix === 'workspace:' && !key && attr === 'data-cp-project-host') continue;
             let host = row.querySelector(`:scope > [${attr}]`);
             if (host === null) {
               host = document.createElement('span');
@@ -10293,6 +10294,9 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       return React.createElement(React.Fragment, null, rule === '' ? null : React.createElement('style', null, `${rule} { display: none !important; }`), option);
     }
 
+    /** Number of mounted legacy project menus (ProjectPathMenu) that can handle right-clicks on dsh < 0.2.2. The
+     * assistantTodos fallback menu stays silent while one of them is mounted. */
+    let legacyProjectMenus = 0;
     /** Right-click on a project row opens a small menu at the pointer with "Copy path" (the project's full folder path).
      * ponytail: dsh has no project-row menu slot, so the row is found by dsh's `data-row-key="workspace:<id>"`; if dsh
      * changes it, right-click keeps the browser's own menu. Upgrade when dsh adds a project-row menu slot. */
@@ -10301,6 +10305,8 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       const live = React.useRef(items); live.current = items;
       const [menu, setMenu] = React.useState(null);
       React.useEffect(() => {
+        const usable = primitives.Menu !== undefined && (!!pins || primitives.writeClipboard !== undefined);
+        if (usable) legacyProjectMenus += 1;
         const open = (event) => {
           if (event.defaultPrevented || scopeOf?.()?.contextMenus?.register) return;
           const row = event.target?.closest?.('[data-row-key^="workspace:"]');
@@ -10314,7 +10320,10 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
         const key = (e) => { if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) open(e); };
         document.addEventListener('contextmenu', open, !!pins);
         if (pins) document.addEventListener('keydown', key, true);
-        return () => { document.removeEventListener('contextmenu', open, !!pins); if (pins) document.removeEventListener('keydown', key, true); };
+        return () => {
+          if (usable) legacyProjectMenus -= 1;
+          document.removeEventListener('contextmenu', open, !!pins); if (pins) document.removeEventListener('keydown', key, true);
+        };
       }, []);
       const { Menu, writeClipboard, IconCopyOutlineRegular: Copy } = primitives;
       if (Menu === undefined || (!pins && writeClipboard === undefined)) return null;
@@ -10335,6 +10344,42 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
           if (action === 'project-search') projectSearchRequest.open(menu.id);
           else if (action === 'project-pin') pins.set(menu.id, !pinned, new Set(live.current.map((w) => w.workspaceId)));
           else if (!pins || copyEnabled()) writeClipboard(menu.path);
+        },
+      });
+    }
+    /** Fallback project menu for dsh 0.2.0/0.2.1 (no native contextMenus): when neither copyProjectPath nor projectPin
+     * mounts ProjectPathMenu, assistantTodos still needs a right-click entry for Search in this project. It stays silent
+     * while a legacy ProjectPathMenu is mounted or the native context menu is available. */
+    function ProjectSearchMenu({ useWorkspaces, t }) {
+      const items = useWorkspaces((state) => state?.items);
+      const live = React.useRef(items); live.current = items;
+      const [menu, setMenu] = React.useState(null);
+      React.useEffect(() => {
+        const open = (event) => {
+          if (event.defaultPrevented || projectSearchRequest.hasNative?.() || legacyProjectMenus > 0 || !projectSearchRequest.isEnabled()) return;
+          const row = event.target?.closest?.('[data-row-key^="workspace:"]');
+          const id = row?.getAttribute('data-row-key').slice('workspace:'.length) ?? event.target?.closest?.(`[${PIN_COPY}]`)?.getAttribute(PIN_COPY);
+          if (!id || !live.current?.some((w) => w.workspaceId === id)) return;
+          const rect = event.type === 'keydown' ? event.target.getBoundingClientRect() : null;
+          event.preventDefault();
+          setMenu({ x: rect?.left ?? event.clientX, y: rect?.bottom ?? event.clientY, id, keyboard: !!rect });
+        };
+        const key = (e) => { if (e.key === 'ContextMenu' || (e.shiftKey && e.key === 'F10')) open(e); };
+        document.addEventListener('contextmenu', open);
+        document.addEventListener('keydown', key, true);
+        return () => { document.removeEventListener('contextmenu', open); document.removeEventListener('keydown', key, true); };
+      }, []);
+      const { Menu } = primitives;
+      if (Menu === undefined) return null;
+      return pointMenu(menu, { open: menu !== null, autoFocus: true, dense: true,
+        items: [{ id: 'project-search', label: t('status.projectSearchMenu'),
+          icon: React.createElement('span', { ref: (el) => { if (el && menu?.keyboard) requestAnimationFrame(() => el.closest('[role="menuitem"]')?.focus()); } },
+            lineIcon('M7 2.2a4.8 4.8 0 1 0 0 9.6 4.8 4.8 0 0 0 0-9.6zm3.6 8.4 3 3')) }],
+        onClose: () => setMenu(null),
+        onSelect: (action) => {
+          setMenu(null);
+          if (!menu || !live.current?.some((w) => w.workspaceId === menu.id)) return;
+          if (action === 'project-search') projectSearchRequest.open(menu.id);
         },
       });
     }
@@ -20702,8 +20747,14 @@ a.cpi-btn{text-decoration:none;color:var(--dsw-alias-state-business-primary,#3b6
             id: 'project-search',
             locale: LOCALE_NS,
             inject: () => ({ projectScope, openSession: (id) => { try { ctx.get('uiWorkspace')?.openSession(id); } catch { /* the chat is in the sidebar */ } } }),
-          }, ProjectSearchHost)), ...injectScope(['contextMenus'], (scope) => {
+          }, ProjectSearchHost)), ctx.slots.inject('shell.overlay', () => ctx.slots.register({
+            name: 'shell.overlay',
+            id: 'project-search-menu',
+            locale: LOCALE_NS,
+          }, ProjectSearchMenu)), ...injectScope(['contextMenus'], (scope) => {
             if (typeof scope.contextMenus?.register !== 'function') return;
+            projectSearchRequest.setNative(true);
+            scope.effect(() => () => projectSearchRequest.setNative(false), 'dsh-composer-plus: project search native menu');
             scope.effect(() => scope.contextMenus.register({
               id: 'composer-plus.project-search', target: 'workspace', order: 230,
               resolve: ({ workspaceId }) => (typeof workspaceId === 'string' && workspaceId !== '' && ctx.locale !== undefined

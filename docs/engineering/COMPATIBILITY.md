@@ -10,7 +10,7 @@
 | `test/browser-merged-worktree-cleanup.mjs` | PASS (earlier U16) | PASS (earlier U16) | Existing evidence in `IMPLEMENTATION_PLAN.md`. |
 | `test/browser-diagnostics.mjs` | PASS (SHOT=1, 59,034-byte `diagnostics.webp`) | not run this pass | Also PASS on dsh 0.2.2-rc.5 (no SHOT). Switch off→on, metadata panel, export, reload persistence, redaction, off; desktop-only route. |
 | `test/browser-turn-duration.mjs` | PASS (SHOT=1, 3,214-byte `turnDuration.webp`) | not run this pass | Also PASS on dsh 0.2.2-rc.5 (no SHOT). Real turn in chat, hover duration row, switch off removes/on restores. |
-| `browser-assistant-todos.mjs`, `browser-card-stack.mjs`, `browser-project-pin.mjs` (U27) | PASS | not run this pass | 0.2.2-rc.5: project-pin/card-stack PASS; assistant-todos passes the project-search step, then hits an unrelated pre-existing auto-queue delegation timeout. |
+| `browser-assistant-todos.mjs`, `browser-card-stack.mjs`, `browser-project-pin.mjs` (U27) | PASS (assistant-todos with copyProjectPath/projectPin off exercises the legacy fallback) | not run this pass | 0.2.2-rc.5: project-pin/card-stack PASS; assistant-todos passes the project-search step, then hits an unrelated pre-existing auto-queue delegation timeout. |
 
 ## Plugin/packaging constraints
 

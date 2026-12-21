@@ -102,6 +102,19 @@ rightClick(new El('div', { 'data-row-key': 'workspace:w3' })); pm.render().p.onS
 pm.unmount(); assert.equal(listeners.contextmenu, undefined, 'unmount removes the listener');
 rowW1.remove();
 assert.equal(mount(load({})('project-path-menu'), { useWorkspaces: (f) => f({ items }), t: (k) => k }).settle(), null, 'no Menu primitive: nothing');
+// Fallback search menu (assistantTodos): when no ProjectPathMenu is mounted on dsh < 0.2.2, right-click still offers Search in this project.
+{
+  body.append(rowW1);
+  const fb = mount(find('project-search-menu'), { useWorkspaces: (f) => f({ items }), t: (k) => k });
+  let fout = underBody(fb.settle()); assert.equal(fout.p.open, false);
+  const fe = rightClick(title); fout = underBody(fb.render());
+  assert.equal(fe.prevented, 1, 'fallback handles the right-click when no legacy project menu is mounted');
+  assert.equal(fout.p.open, true);
+  assert.deepEqual(fout.p.items.map((i) => [i.id, i.label]), [['project-search', 'status.projectSearchMenu']]);
+  fout.p.onClose(); assert.equal(underBody(fb.render()).p.open, false);
+  fb.unmount(); rowW1.remove();
+  assert.equal(listeners.contextmenu, undefined, 'unmount removes the fallback listener');
+}
 
 // --- Collapse all projects ---
 // dsh's sidebar: root > [sectionHeader > headerActions > [view options, add], listArea > tree > project sections].

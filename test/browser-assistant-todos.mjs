@@ -227,7 +227,7 @@ try {
       for (let i = 0; i < 200 && !log.match(/http:\/\/[^\s]*token=[^\s]*/); i++) { if (child.exitCode !== null) throw Error(`test dsh exited (${child.exitCode})`); await pause(250); }
       const url = log.match(/http:\/\/[^\s]*token=[^\s]*/)?.[0]; assert.ok(url, 'test server URL available');
       context = await browser.newContext({ locale: 'en-US', timezoneId: 'Europe/Istanbul', viewport: { width: 1280, height: 800 }, deviceScaleFactor: 2, colorScheme: 'light' });
-      await context.addInitScript(() => { if (localStorage.getItem('dsh-composer-plus.features') === null) localStorage.setItem('dsh-composer-plus.features', '{"autoUpdate":false,"worktreeChats":false}'); });
+      await context.addInitScript(() => { if (localStorage.getItem('dsh-composer-plus.features') === null) localStorage.setItem('dsh-composer-plus.features', '{"autoUpdate":false,"worktreeChats":false,"copyProjectPath":false,"projectPin":false}'); });
       // The Sürüyor filter (Furkan, 2026-11-24): most steps check the assistant's items without a task, so this test starts on
       // "Damon's queue" (test/browser-running-filter.mjs checks the default, Working); step 7 picks Working for its task.
       await context.addInitScript(() => { if (localStorage.getItem('dsh-composer-plus.status-running-filter') === null) localStorage.setItem('dsh-composer-plus.status-running-filter', 'todo'); });

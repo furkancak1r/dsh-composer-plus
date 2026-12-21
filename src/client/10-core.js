@@ -5386,13 +5386,15 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
     /** The open "Search in this project" dialog request: set by the project right-click menu item (dsh's context menu
      * or the legacy ProjectPathMenu); cleared when the dialog closes or the assistantTodos feature is off. */
     const projectSearchRequest = (() => {
-      let want = ''; let enabled = false; const listeners = new Set();
+      let want = ''; let enabled = false; let native = false; const listeners = new Set();
       const emit = () => { for (const fn of [...listeners]) fn(); };
       return {
         getSnapshot: () => want,
         subscribe: (fn) => { listeners.add(fn); return () => listeners.delete(fn); },
         isEnabled: () => enabled,
         setEnabled: (on) => { enabled = on === true; if (!enabled && want !== '') { want = ''; emit(); } },
+        hasNative: () => native,
+        setNative: (on) => { native = on === true; },
         open: (id) => { if (enabled && typeof id === 'string' && id !== '') { want = id; emit(); } },
         close: () => { if (want !== '') { want = ''; emit(); } },
       };
