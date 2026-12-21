@@ -36,6 +36,14 @@ globalThis.fetch = async (url, init) => {
   if (refuse) { const r = refuse; refuse = null; return Response.json({ error: r.error }, { status: r.status }); }
   if (body.hide) { rev += 1; hiddenIds = [...new Set([...hiddenIds, ...body.hide])]; return Response.json({ rev, hidden: hiddenIds }); }
   if (body.unhide) { rev += 1; hiddenIds = hiddenIds.filter((id) => !body.unhide.includes(id)); return Response.json({ rev, hidden: hiddenIds }); }
+  if (Object.hasOwn(body, 'profileId')) {
+    rev += 1;
+    const current = chats[body.sessionId] ?? { prompt: '', tags: [], at: 9 };
+    const next = { ...current };
+    if (body.profileId === null) delete next.profileId; else next.profileId = body.profileId;
+    chats = { ...chats, [body.sessionId]: next };
+    return Response.json({ rev, sessionId: body.sessionId, profileId: body.profileId });
+  }
   rev += 1; chats = { ...chats, [body.sessionId]: { prompt: '', tags: [], at: 9 } };
   return Response.json({ rev, sessionId: body.sessionId });
 };
@@ -115,6 +123,15 @@ assert.deepEqual(board.columns({ workspaces, list, statuses, meta: chats, projec
 assert.deepEqual(ids(board.columns({ workspaces, list, statuses, project: 'w3' }), 'done'), []);
 assert.equal(board.columns({ workspaces, list: { byId: Object.fromEntries([summary('n1', { title: undefined, displayTitle: 'acme' })]) }, statuses: new Map(), meta: { n1: { prompt: 'Make a chess game\nwith tests', tags: [], at: 1 } } }).recent[0].title,
   'Make a chess game', 'no dsh title yet: the first line of the prompt');
+// Profile filter: only cards of one profile; counts follow the filtered cards; the card carries its profileId.
+const profId = 'prof_22222222-2222-2222-2222-222222222222';
+const metaProf = { ...chats, s1: { ...chats.s1, profileId: profId }, s2: { prompt: '', tags: [], at: 2, profileId: profId }, s4: { prompt: '', tags: [], at: 4, profileId: profId } };
+const pv = board.columns({ workspaces, list, statuses, meta: metaProf, profileFilter: profId });
+assert.deepEqual(ids(pv, 'review'), ['s1']); assert.deepEqual(ids(pv, 'doing'), ['s2']); assert.deepEqual(ids(pv, 'done'), ['s4']);
+assert.equal(pv.columns[1].cards[0].profileId, profId); assert.deepEqual(pv.counts, { running: 1, waiting: 1 }, 'counts follow the filter');
+assert.deepEqual(pv.projects.map((p) => [p.id, p.active, p.waiting]), [['w1', 2, 1], ['w3', 0, 0]]);
+assert.deepEqual(board.columns({ workspaces, list, statuses, meta: metaProf, profileFilter: 'prof_00000000-0000-0000-0000-000000000000' }).columns.flatMap((c) => c.cards), [], 'another profile: no card');
+assert.deepEqual(ids(board.columns({ workspaces, list, statuses, meta: metaProf }), 'review'), ['s1'], 'all profiles: every card');
 // The project list: "Active in the last 2 hours" (waiting, running, unread, starting or changed in 2 hours) and the search.
 const T = 10 * 3600 * 1000;
 const quiet = { ...list, byId: Object.fromEntries(Object.entries(list.byId).map(([id, s]) => [id, { ...s, running: false }])) };
@@ -211,6 +228,24 @@ injected.projectScope.set('');
 assert.equal(board.getSnapshot().project, 'all');
 board.setProject('w1');
 assert.equal(board.toggleHideDone, undefined, 'no Hide finished'); assert.equal('hideDone' in board.getSnapshot(), false);
+// Profile filter choice and assignment (one at a time; the Host binds the profile).
+board.setProfileFilter(profId); assert.equal(JSON.parse(mem.get('dsh-composer-plus.board.profile')), profId, 'profile filter kept on this device');
+assert.equal(board.getSnapshot().profileFilter, profId);
+board.setProfileFilter('all'); assert.equal(JSON.parse(mem.get('dsh-composer-plus.board.profile')), 'all');
+{
+  const releaseAssign = hold();
+  const first = board.assignProfile('s1', profId); await tick();
+  assert.equal(await board.assignProfile('s1', null), false, 'one profile change at a time');
+  assert.deepEqual(posts.filter((b) => Object.hasOwn(b, 'profileId')), [{ sessionId: 's1', profileId: profId }], 'one POST');
+  releaseAssign(); assert.equal(await first, true);
+  assert.equal(board.getSnapshot().meta.s1.profileId, profId, 'meta shows the assigned profile');
+  assert.equal(await board.assignProfile('s1', null), true);
+  assert.equal('profileId' in board.getSnapshot().meta.s1, false, 'No profile clears it');
+  refuse = { status: 409, error: 'Agent profiles are disabled' };
+  assert.equal(await board.assignProfile('s1', profId), false); assert.equal(board.getSnapshot().toast, 'Agent profiles are disabled');
+  assert.equal(board.getSnapshot().assigning, null);
+  posts.length = 0;
+}
 assert.deepEqual([...board.getSnapshot().hidden], [], 'the Host\'s list of hidden chats');
 
 // New task: dsh's own New session; one at a time; the chat is recorded; its first message brings the board back.
@@ -299,6 +334,31 @@ const tree = page[1]({ ...injected, openSession: (id) => opened.push(id), useSes
 assert.ok(pageEl);
 const cards = find(tree, (n) => n.p?.['data-cpb-card'] !== undefined);
 assert.equal(cards.length, 4, 'Doing 2, Review 1, Done 1 unread card; the 3 read cards are in a closed Recently finished (the blank one is no task now)');
+// Profile assignment and filter in the board UI: hidden while Agent profiles is off; with profiles on, each card has a
+// picker and the header has the filter; a pick assigns (or clears) through the Host.
+{
+  const mkProfiles = (on) => { let snap = { on, profiles: [{ id: profId, name: 'ci-doctor', displayName: 'CI Doctor', avatar: '🩺' }, { id: 'prof_33333333-3333-3333-3333-333333333333', name: 'reviewer', displayName: 'Reviewer', avatar: '' }], bindings: {} };
+    return { getSnapshot: () => snap, subscribe: () => () => {}, refresh: () => {} }; };
+  const off = page[1]({ ...injected, profiles: mkProfiles(false), openSession: () => {}, useSessions: (f) => f(list), useSessionStatus: (f) => f(statuses), useWorkspaces: (f) => f(workspaces), t: (k) => k });
+  assert.equal(find(off, (n) => n.p?.anchor?.p?.['data-cpb-profile'] !== undefined).length, 0, 'profiles off: no card pickers');
+  assert.equal(find(off, (n) => n.p?.anchor?.p?.['data-cpb-profile-filter'] !== undefined).length, 0, 'profiles off: no filter');
+  const on = mkProfiles(true);
+  const pg = () => page[1]({ ...injected, profiles: on, openSession: () => {}, useSessions: (f) => f(list), useSessionStatus: (f) => f(statuses), useWorkspaces: (f) => f(workspaces), t: (k) => k });
+  const el = pg();
+  const pickerOf = (tree) => { const node = find(tree, (n) => n.t?.name === 'BoardProfilePicker' && n.p.card.id === 's1')[0]; return node === undefined ? undefined : node.t(node.p); };
+  const picker = pickerOf(el);
+  assert.ok(picker, 'card has a profile picker'); assert.equal(picker.p.selectedId, ''); assert.equal(picker.p.anchor.p['data-cpb-profile'], '');
+  picker.p.onSelect(profId); await tick();
+  assert.ok(posts.some((b) => b.sessionId === 's1' && b.profileId === profId), 'picker assigns the profile');
+  const el2 = pg();
+  assert.equal(pickerOf(el2).p.selectedId, profId, 'picker shows the assigned profile');
+  const filter = find(el2, (n) => n.p?.anchor?.p?.['data-cpb-profile-filter'] !== undefined)[0];
+  assert.ok(filter, 'header has the profile filter'); assert.equal(filter.p.anchor.p['data-cpb-profile-filter'], 'all');
+  filter.p.onSelect(profId); await tick();
+  const el3 = pg();
+  assert.deepEqual(find(el3, (n) => n.p?.['data-cpb-card'] !== undefined).map((n) => n.p['data-cpb-card']), ['s1'], 'filter shows only the profile cards');
+  board.setProfileFilter('all');
+}
 // Recently finished: a quiet row under the unread cards in Done; it opens the read cards in place (kept on this device).
 {
   const pg = () => page[1]({ ...injected, openSession: () => {}, useSessions: (f) => f(list), useSessionStatus: (f) => f(statuses), useWorkspaces: (f) => f(workspaces), t: (k) => k });

@@ -31,7 +31,7 @@ Base: `main d54da380` (release 1.46.0). New work is committed on `main` as the U
 
 - **8B.4 Slack/Telegram channels: DEFERRED.** External credentials/bot infrastructure, new network surface, allowlist/replay/rate-limit/thread-mapping/redaction security requirements and no offline integration harness. Prerequisite layer (profiles + audit) is now present. See `DECISIONS.md` D8B.4.
 - **Phase 1 modular split: PARTIAL.** `client.js` (~7.2 MB) and `index.js` (~1.45 MB) remain monolithic; new Host features live in `src/*.mjs`. Dedicated incremental split with boundary/cycle gates is next.
-- **8B.3 gaps**: task-board profile assignment/filter; `defaultProjectId`/`watchers` automation wiring; optional secret scope; schedule.
+- **8B.3 gaps**: `defaultProjectId`/`watchers` automation wiring; optional secret scope; schedule. Task-board profile assignment/filter was added in U19 after the 1.47.0 release.
 - **Phase 11 diagnostics**: no unified diagnostics bundle/export.
 - **Phase 19 independent review**: one read-only reviewer pass requested; result recorded below (update `PROGRESS.md` after it returns). Full seven-role review board not run.
 - **New release**: 1.46.0 is the latest published release; U17/U18 are not yet version-bumped, released, or copied to the live dsh folder. Per AGENTS.md that needs its own release commit/notes/CI/GitHub/npm/live-copy steps and explicit owner direction.

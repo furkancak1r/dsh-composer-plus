@@ -2676,7 +2676,8 @@ export function apply(ctx, config) {
         chat: typeof event.sessionId === 'string' ? event.sessionId : '',
         reason: kind === 'switch' ? (event.on ? 'Agent profiles switched on' : 'Agent profiles switched off')
           : kind === 'bind' ? `Bound @${event.profile ?? ''}` : kind === 'add' ? `Added profile @${event.profile ?? ''}`
-          : kind === 'update' ? `Updated profile @${event.profile ?? ''}` : kind === 'remove' ? `Removed profile ${event.profileId ?? ''}` : kind,
+          : kind === 'update' ? `Updated profile @${event.profile ?? ''}` : kind === 'remove' ? `Removed profile ${event.profileId ?? ''}`
+          : kind === 'unbind' ? `Removed profile binding for ${event.sessionId ?? ''}` : kind,
         source: 'profile',
       });
     },
@@ -2690,7 +2691,7 @@ export function apply(ctx, config) {
   installIssueReport(ctx);
   installSideChat(ctx, home);
   installContext(ctx);
-  installBoard(ctx, home);
+  installBoard(ctx, home, undefined, { profiles });
   const pdosHandle = installPdos(ctx, home, undefined, {
     onTaskCreated: (task) => syncPdosTaskToDamon(todos, assistant.id(), task, pdosHandle, ctx.logger),
     onTaskCompleted: (task) => syncPdosCompletedToDamon(todos, assistant.id(), task, ctx.logger),
@@ -11204,7 +11205,8 @@ export function boardChatsStore(file) {
       if (!plainObject(raw)) throw new Error('not an object');
       for (const [id, c] of Object.entries(raw)) {
         if (!isText(id, 128) || id === '__proto__' || !plainObject(c) || typeof c.prompt !== 'string' || !Number.isFinite(c.at)) continue;
-        chats[id] = { prompt: c.prompt.slice(0, BOARD_LIMITS.prompt), tags: Array.isArray(c.tags) ? c.tags.filter((t) => isText(t, BOARD_LIMITS.tag)).slice(0, BOARD_LIMITS.tags) : [], at: c.at };
+        const profileId = typeof c.profileId === 'string' && /^prof_[0-9a-f-]{36}$/.test(c.profileId) ? c.profileId : undefined;
+        chats[id] = { prompt: c.prompt.slice(0, BOARD_LIMITS.prompt), tags: Array.isArray(c.tags) ? c.tags.filter((t) => isText(t, BOARD_LIMITS.tag)).slice(0, BOARD_LIMITS.tags) : [], at: c.at, ...(profileId === undefined ? {} : { profileId }) };
       }
       // A file of an older version has no `hidden`: nothing is hidden.
       if (plainObject(data.hidden)) for (const [id, at] of Object.entries(data.hidden)) if (isText(id, 128) && id !== '__proto__' && Number.isFinite(at)) hidden[id] = at;
@@ -11333,7 +11335,7 @@ export async function boardSummaryFor({ llm, route }, transcript, signal) {
 }
 
 /** Task board (Host half): the switch route and, while it is on, the board's chat route. */
-export function installBoard(ctx, home, dir = join(home, 'storages', 'dsh-composer-plus')) {
+export function installBoard(ctx, home, dir = join(home, 'storages', 'dsh-composer-plus'), { profiles } = {}) {
   const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
   const store = boardChatsStore(join(dir, 'board-chats.json'));
   const sw = mobileSwitch(join(dir, 'board-switch.json'), true);
@@ -11438,7 +11440,33 @@ export function installBoard(ctx, home, dir = join(home, 'storages', 'dsh-compos
           });
           return json({ rev: store.rev(), hidden: Object.keys(store.hidden()) });
         }
-        if (!plainObject(body) || Object.keys(body).join() !== 'sessionId' || !id(body.sessionId)) return json({ error: 'bad request' }, 400);
+        if (!plainObject(body)) return json({ error: 'bad request' }, 400);
+        const keys = Object.keys(body).sort().join();
+        if (keys === 'profileId,sessionId') {
+          const profileIdOk = body.profileId === null || (typeof body.profileId === 'string' && /^prof_[0-9a-f-]{36}$/.test(body.profileId));
+          if (!id(body.sessionId) || !profileIdOk) return json({ error: 'bad request' }, 400);
+          if (!profiles || !profiles.isOn()) return json({ error: 'Agent profiles are disabled' }, 409);
+          const target = body.profileId === null ? null : profiles.view().profiles.find((p) => p.id === body.profileId);
+          if (body.profileId !== null && target === undefined) return json({ error: 'Unknown profile' }, 404);
+          const sessionId = body.sessionId;
+          const rootAgent = { id: sessionId, session: { id: sessionId, header: { id: sessionId } } };
+          const previous = profiles.profileOf(rootAgent);
+          const bound = target === null ? profiles.unbind(sessionId, 'board') : profiles.bind(sessionId, target, 'board');
+          if (!bound) return json({ error: 'Profile storage unavailable' }, 503);
+          try {
+            await store.change((chats) => {
+              const current = chats[sessionId] ?? { prompt: '', tags: [], at: Date.now() };
+              const next = { ...current };
+              if (target === null) delete next.profileId; else next.profileId = target.id;
+              chats[sessionId] = next;
+            });
+          } catch (error) {
+            if (previous) profiles.bind(sessionId, previous, 'board'); else profiles.unbind(sessionId, 'board');
+            throw error;
+          }
+          return json({ rev: store.rev(), sessionId, profileId: target?.id ?? null });
+        }
+        if (keys !== 'sessionId' || !id(body.sessionId)) return json({ error: 'bad request' }, 400);
         const { sessionId } = body;
         const found = await ctx.sessionController.resolveAgent(sessionId);
         if (found === undefined || 'error' in found) return json({ error: 'this is not a dsh chat' }, 404);

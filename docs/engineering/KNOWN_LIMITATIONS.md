@@ -2,7 +2,7 @@
 
 ## Agent profiles (U17)
 
-- Binding only happens when a user message **starts with** `@name`; there is no task-board profile assignment or board filter yet.
+- Binding happens when a user message **starts with** `@name` or when a profile is assigned on the task board; the board's profile assignment binds the profile to that chat and the board's profile filter shows only one profile's cards (kept per device). A later `@name` message can switch the chat's binding while the card keeps its board assignment; clear the card or send `@name` again to change it. Tether's task board shows the same cards without profile controls.
 - `defaultProjectId` and `watchers` are stored with a profile but do not automatically select a project or attach watcher rules.
 - No schedule/automation field and no optional secret scope.
 - Subagents inherit the root chat's profile binding; they cannot pick a different profile.

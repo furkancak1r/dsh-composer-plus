@@ -271,6 +271,11 @@ try {
   assert.equal((await call(AGENT_PROFILES_PATH)).body.on, true, 'switch rolled back after a failed save');
   assert.equal(await readFile(bindingsFile, 'utf8'), savedBindings, 'old bindings restored on disk');
   await rm(profilesFile, { recursive: true, force: true }); await writeFile(profilesFile, savedProfiles);
+  // Unbind removes a chat's binding (used by task board profile assignment); no binding is a no-op.
+  assert.equal((await call(AGENT_PROFILES_PATH)).body.bindings['s-a'], a.id);
+  assert.equal(profiles.unbind('s-a', 'board'), true);
+  assert.equal((await call(AGENT_PROFILES_PATH)).body.bindings['s-a'], undefined);
+  assert.equal(profiles.unbind('s-a', 'board'), true);
   console.log('agent-profiles checks passed');
 } finally {
   await rm(root, { recursive: true, force: true });

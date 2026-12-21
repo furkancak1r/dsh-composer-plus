@@ -94,6 +94,13 @@ try {
   await mixed.ready;
   assert.deepEqual(mixed.list(), { good: { prompt: 'p', tags: ['ok'], at: 5 } }, 'malformed entries left out');
   assert.deepEqual(mixed.hidden(), {}, 'a file of an older version has no hidden chats');
+  await writeFile(join(root, 'broken', 'board-chats.json'), JSON.stringify({ chats: {
+    good: { prompt: 'p', tags: [], at: 5, profileId: 'prof_00000000-0000-0000-0000-000000000000' },
+    bad: { prompt: 'p', tags: [], at: 5, profileId: 'not-a-profile' },
+  } }));
+  const prof = boardChatsStore(join(root, 'broken', 'board-chats.json')); await prof.ready;
+  assert.equal(prof.list().good.profileId, 'prof_00000000-0000-0000-0000-000000000000', 'valid profileId kept');
+  assert.equal('profileId' in prof.list().bad, false, 'malformed profileId left out');
   // The hidden chats (× and Clear all): in the same file, merged, the newest 5,000, a change that changes nothing writes nothing.
   await Promise.all([store.change((c, h) => { h.a = 1; }), store.change((c, h) => { h.b = 2; h.c = 2; })]);
   assert.deepEqual(Object.keys(store.hidden()).sort(), ['a', 'b', 'c'], 'two hides at the same time: both stay');
@@ -147,7 +154,17 @@ try {
     sessionController: { resolveAgent: async (id) => (chats.has(id) ? { agent: chats.get(id).agent } : { error: 'not-found' }),
       agents: { selectionFor: () => (selection === undefined ? undefined : { current: selection }) } },
   };
-  const board = installBoard(ctx, home);
+  const profId = 'prof_11111111-1111-1111-1111-111111111111';
+  const profList = [{ id: profId, name: 'ci-doctor', displayName: 'CI Doctor', avatar: '🩺' }];
+  const bound = new Map(); let profilesOn = true; let bindFail = false;
+  const fakeProfiles = {
+    isOn: () => profilesOn,
+    view: () => ({ on: profilesOn, profiles: profList, bindings: Object.fromEntries(bound) }),
+    profileOf: (agent) => { const id = bound.get(agent?.id); return profList.find((p) => p.id === id); },
+    bind: (sid, profile) => { if (bindFail) return false; bound.set(sid, profile.id); return true; },
+    unbind: (sid) => { if (bindFail) return false; bound.delete(sid); return true; },
+  };
+  const board = installBoard(ctx, home, undefined, { profiles: fakeProfiles });
   await board.ready;
   const call = async (path, body, query = '') => {
     const res = await routes.get(path).fetch(new Request(`http://h${path}${query}`, body === undefined ? undefined : { method: 'POST', body: JSON.stringify(body) }));
@@ -198,6 +215,24 @@ try {
   assert.equal(llmCalls.length, 3, 'one tag call for a chat named twice at the same time');
   for (const bad of [{ project: 'w1', prompt: 'x' }, { sessionId: 3 }, { sessionId: '' }, { sessionId: 'n1', prompt: 'x' }, { sessionId: '__proto__' }, []]) assert.equal((await call(BOARD_CHATS_PATH, bad)).status, 400, JSON.stringify(bad));
   assert.equal((await call(BOARD_CHATS_PATH, { sessionId: 'nope' })).status, 404, 'not a dsh chat');
+  // Profile assignment: validated, stored on the chat, bound/unbound on the profiles side.
+  assert.equal((await call(BOARD_CHATS_PATH, { sessionId: 'n1', profileId: 'bad' })).status, 400);
+  assert.equal((await call(BOARD_CHATS_PATH, { sessionId: '', profileId: profId })).status, 400);
+  assert.equal((await call(BOARD_CHATS_PATH, { sessionId: 'n1', profileId: 'prof_00000000-0000-0000-0000-000000000000' })).status, 404, 'unknown profile');
+  profilesOn = false;
+  assert.equal((await call(BOARD_CHATS_PATH, { sessionId: 'n1', profileId: profId })).status, 409, 'profiles off');
+  profilesOn = true;
+  bindFail = true;
+  assert.equal((await call(BOARD_CHATS_PATH, { sessionId: 'n1', profileId: profId })).status, 503, 'binding failure');
+  assert.equal(board.store.list().n1.profileId, undefined, 'record unchanged on binding failure');
+  bindFail = false;
+  r = await call(BOARD_CHATS_PATH, { sessionId: 'n1', profileId: profId });
+  assert.equal(r.status, 200); assert.equal(r.body.profileId, profId);
+  assert.equal(board.store.list().n1.profileId, profId); assert.equal(bound.get('n1'), profId);
+  assert.equal((await call(BOARD_CHATS_PATH)).body.chats.n1.profileId, profId, 'GET returns the assigned profile');
+  r = await call(BOARD_CHATS_PATH, { sessionId: 'n1', profileId: null });
+  assert.equal(r.status, 200); assert.equal(r.body.profileId, null);
+  assert.equal('profileId' in board.store.list().n1, false); assert.equal(bound.has('n1'), false);
   // × and Clear all: finished chats go off the board; the chats stay in dsh; a chat that runs again comes back.
   assert.deepEqual((await call(BOARD_CHATS_PATH)).body.hidden, [], 'nothing hidden yet');
   chat('d1'); chat('d2'); chat('d3'); chat('busy'); chats.get('busy').agent.status = 'running';

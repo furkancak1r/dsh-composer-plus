@@ -19,7 +19,7 @@
 | Existing reliability/security suite | `test/pdos-*.test.mjs`, `test/watchers*.test.mjs`, `test/durable-jobs.test.mjs`, `test/jobs-*.test.mjs`, `test/removal-guard.test.mjs`, `test/assistant-guards.test.mjs`, etc. | CI smoke 3 tests | PASS (212/212) |
 | Real cleanup lifecycle | `test/merged-worktree-cleanup.test.mjs` | `browser-merged-worktree-cleanup.mjs` (earlier U16) | PASS |
 | Channels (Slack/Telegram) | none | none | DEFERRED |
-| Task board profile assignment/filter | none | none | DEFERRED/PARTIAL |
+| Task board profile assignment/filter | `test/task-board.test.mjs`, `test/task-board-client.test.mjs`, `test/agent-profiles.test.mjs` | — | PASS (U19) |
 
 ## Evidence commands run for U17/U18
 

@@ -3258,7 +3258,11 @@
     "auditLog.action.ask": "Спросить",
     "auditLog.action.block": "Заблокировать",
     "agentProfiles.restart": "Перезапустите dsh, чтобы использовать Профили агента.",
-    "auditLog.restart": "Перезапустите dsh, чтобы использовать журнал аудита действий."
+    "auditLog.restart": "Перезапустите dsh, чтобы использовать журнал аудита действий.",
+    "board.profileFilter": "Фильтр профилей",
+    "board.allProfiles": "Все профили",
+    "board.profile": "Профиль",
+    "board.profileNone": "Без профиля"
   },
   "common": {
     "ok": "OK",

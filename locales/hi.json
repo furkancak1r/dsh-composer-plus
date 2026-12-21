@@ -3258,7 +3258,11 @@
     "auditLog.action.ask": "पूछें",
     "auditLog.action.block": "ब्लॉक करें",
     "agentProfiles.restart": "एजेंट प्रोफ़ाइल उपयोग करने के लिए dsh को फिर से शुरू करें।",
-    "auditLog.restart": "कार्रवाई ऑडिट लॉग उपयोग करने के लिए dsh को फिर से शुरू करें।"
+    "auditLog.restart": "कार्रवाई ऑडिट लॉग उपयोग करने के लिए dsh को फिर से शुरू करें।",
+    "board.profileFilter": "प्रोफ़ाइल फ़िल्टर",
+    "board.allProfiles": "सभी प्रोफ़ाइल",
+    "board.profile": "प्रोफ़ाइल",
+    "board.profileNone": "कोई प्रोफ़ाइल नहीं"
   },
   "common": {
     "ok": "ठीक है",

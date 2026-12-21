@@ -46,3 +46,10 @@ Verified findings and fixes:
 - **P3 append guard**: active log lstat regular/nlink/mode check, `O_NONBLOCK`, fstat isFile/nlink; directory-at-log test asserts integrity false and no append.
 
 No P0 findings. Remaining limits documented in `KNOWN_LIMITATIONS.md`.
+
+## U19 — Task board profile assignment and filter (8B.3 gap, P2)
+
+- **Description**: assign a profile to any task-board chat (stored as `profileId` in `board-chats.json` and bound through `agentProfiles` so the chat's next turn runs under the profile's policy), clear it, show the assigned profile on the card, and filter the board by profile (kept per device).
+- **Changes**: `src/agent-profiles.mjs` (`unbind`, audit event, return); `index.js` (`boardChatsStore` validates/preserves `profileId`; `installBoard` accepts `profiles`; POST board-chats `{sessionId, profileId}` validates profile/switch, binds/unbinds with rollback; board route docs); `client.js` (`BoardProfilePicker`, header profile filter, `board.columns` `profileFilter`, `assignProfile`/`setProfileFilter`, 4 new locale keys in en/zh + 11 locales); `docs/features.json` taskBoard how/llms/route; `tether/FEATURES.md` row; `docs/engineering/*` updates.
+- **Tests**: `test/task-board.test.mjs` (store normalization, route validation/binding/clear/off/unknown/failure), `test/task-board-client.test.mjs` (filter columns/counts, picker, filter menu, assignment guard/error), `test/agent-profiles.test.mjs` (`unbind`). Focused checks pass.
+- **Commit/status**: implemented on main after 1.47.0; commit/release pending decision.

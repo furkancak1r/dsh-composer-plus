@@ -3258,7 +3258,11 @@
     "auditLog.action.ask": "Tanya",
     "auditLog.action.block": "Blokir",
     "agentProfiles.restart": "Mulai ulang dsh untuk menggunakan Profil agen.",
-    "auditLog.restart": "Mulai ulang dsh untuk menggunakan log audit tindakan."
+    "auditLog.restart": "Mulai ulang dsh untuk menggunakan log audit tindakan.",
+    "board.profileFilter": "Filter profil",
+    "board.allProfiles": "Semua profil",
+    "board.profile": "Profil",
+    "board.profileNone": "Tanpa profil"
   },
   "common": {
     "ok": "OK",

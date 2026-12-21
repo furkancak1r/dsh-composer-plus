@@ -3258,7 +3258,11 @@
     "auditLog.action.ask": "確認",
     "auditLog.action.block": "ブロック",
     "agentProfiles.restart": "エージェントプロファイルを使うには dsh を再起動してください。",
-    "auditLog.restart": "操作監査ログを使うには dsh を再起動してください。"
+    "auditLog.restart": "操作監査ログを使うには dsh を再起動してください。",
+    "board.profileFilter": "プロファイル フィルター",
+    "board.allProfiles": "すべてのプロファイル",
+    "board.profile": "プロファイル",
+    "board.profileNone": "プロファイルなし"
   },
   "common": {
     "ok": "OK",

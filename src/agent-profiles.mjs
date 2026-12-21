@@ -234,6 +234,22 @@ export function installAgentProfiles(ctx, home, { applyModel, audit: emit } = {}
       if (text(root, 1, 128)) rememberRoot(id, root);
     } else rememberRoot(id, id);
   });
+  function unbind(sessionId, source = 'board') {
+    if (!state.on || closed || !text(sessionId, 1, 128)) return false;
+    const previous = bindings[sessionId];
+    if (previous === undefined) return true;
+    delete bindings[sessionId];
+    try { saveBindings(); }
+    catch (error) {
+      bindings[sessionId] = previous;
+      try { ctx.logger?.warn?.(`dsh-composer-plus: profiles: not saved: ${error?.message ?? error}`); } catch { /* no logger */ }
+      return false;
+    }
+    const profile = profileById(previous);
+    audit({ type: 'profile.unbind', profileId: previous, profile: profile?.name, sessionId, source });
+    for (const fn of [...listeners]) fn();
+    return true;
+  }
   function audit(event) {
     try { emit?.(event); } catch { /* audit is best-effort */ }
     try { ctx.agentProfilesAudit?.(event); } catch { /* audit is best-effort */ }
@@ -369,5 +385,5 @@ export function installAgentProfiles(ctx, home, { applyModel, audit: emit } = {}
     listeners.clear();
   }, 'dsh-composer-plus: agent profiles');
   function stop() { /* no timers */ }
-  return { profileOf, bind, view, ready: Promise.resolve(), isOn: () => state.on && !closed, onSwitch: (fn) => { listeners.add(fn); return () => listeners.delete(fn); } };
+  return { profileOf, bind, unbind, view, ready: Promise.resolve(), isOn: () => state.on && !closed, onSwitch: (fn) => { listeners.add(fn); return () => listeners.delete(fn); } };
 }

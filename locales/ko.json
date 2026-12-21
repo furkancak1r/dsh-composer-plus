@@ -3258,7 +3258,11 @@
     "auditLog.action.ask": "묻기",
     "auditLog.action.block": "차단",
     "agentProfiles.restart": "에이전트 프로필을 사용하려면 dsh를 다시 시작하세요.",
-    "auditLog.restart": "작업 감사 로그를 사용하려면 dsh를 다시 시작하세요."
+    "auditLog.restart": "작업 감사 로그를 사용하려면 dsh를 다시 시작하세요.",
+    "board.profileFilter": "프로필 필터",
+    "board.allProfiles": "모든 프로필",
+    "board.profile": "프로필",
+    "board.profileNone": "프로필 없음"
   },
   "common": {
     "ok": "확인",

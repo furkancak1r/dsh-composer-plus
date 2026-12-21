@@ -4993,7 +4993,11 @@
     "auditLog.action.ask": "Sor",
     "auditLog.action.block": "Engelle",
     "agentProfiles.restart": "Ajan profillerini kullanmak için dsh’yi yeniden başlatın.",
-    "auditLog.restart": "İşlem denetim günlüğünü kullanmak için dsh’yi yeniden başlatın."
+    "auditLog.restart": "İşlem denetim günlüğünü kullanmak için dsh’yi yeniden başlatın.",
+    "board.profileFilter": "Profil filtresi",
+    "board.allProfiles": "Tüm profiller",
+    "board.profile": "Profil",
+    "board.profileNone": "Profil yok"
   },
   "directory-browser": {
     "browser.title": "Çalışma alanı klasörünü seçin",

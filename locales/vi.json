@@ -3258,7 +3258,11 @@
     "auditLog.action.ask": "Hỏi",
     "auditLog.action.block": "Chặn",
     "agentProfiles.restart": "Khởi động lại dsh để dùng Hồ sơ tác nhân.",
-    "auditLog.restart": "Khởi động lại dsh để dùng nhật ký kiểm toán hành động."
+    "auditLog.restart": "Khởi động lại dsh để dùng nhật ký kiểm toán hành động.",
+    "board.profileFilter": "Bộ lọc hồ sơ",
+    "board.allProfiles": "Tất cả hồ sơ",
+    "board.profile": "Hồ sơ",
+    "board.profileNone": "Không có hồ sơ"
   },
   "common": {
     "ok": "OK",

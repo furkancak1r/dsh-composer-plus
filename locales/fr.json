@@ -3258,7 +3258,11 @@
     "auditLog.action.ask": "Demander",
     "auditLog.action.block": "Bloquer",
     "agentProfiles.restart": "Redémarrez dsh pour utiliser Profils d’agent.",
-    "auditLog.restart": "Redémarrez dsh pour utiliser le journal d’audit des actions."
+    "auditLog.restart": "Redémarrez dsh pour utiliser le journal d’audit des actions.",
+    "board.profileFilter": "Filtre de profils",
+    "board.allProfiles": "Tous les profils",
+    "board.profile": "Profil",
+    "board.profileNone": "Aucun profil"
   },
   "common": {
     "ok": "OK",
