@@ -157,6 +157,8 @@ Sau đó khởi động lại dsh. (CLI không cài được vào profile deskto
 - <a id="feature-autobackup"></a>[Tự động sao lưu](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/vi.md#feature-autobackup)
 - <a id="feature-sessiondoctor"></a>[Kiểm tra sức khỏe nhật ký phiên](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/vi.md#feature-sessiondoctor)
 - <a id="feature-rescueconsole"></a>[Bảng điều khiển cứu hộ](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/vi.md#feature-rescueconsole)
+- <a id="feature-agentprofiles"></a>[Hồ sơ tác nhân](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/vi.md#feature-agentprofiles)
+- <a id="feature-auditlog"></a>[Nhật ký kiểm toán hành động](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/vi.md#feature-auditlog)
 
 <!-- END GENERATED FEATURES -->
 

@@ -1293,4 +1293,30 @@
 </td>
 <td align="center" valign="top"><a href="../../assets/features/rescueConsole.webp"><img src="../../assets/features/rescueConsole.webp" width="160" alt="スクリーンショット: レスキューコンソール"></a></td>
 </tr>
+<tr>
+<td align="center" valign="top">
+
+**エージェントプロファイル**
+
+</td>
+<td valign="top">
+
+<a id="feature-agentprofiles"></a>初期設定はオフです。設定 → Composer Plus → エージェントプロファイルで有効にし、プロファイルを追加するかテンプレートから始めます。@名前 で始まるメッセージ（例: @ci-doctor これを確認して）がそのプロファイルをチャットに結び付け、後の @名前 で切り替えます。プロファイルは指示をプロンプトに加え、任意のモデルを適用し、ツールを制限し、変更前に確認し、メモリを分離します。
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/agentProfiles.webp"><img src="../../assets/features/agentProfiles.webp" width="160" alt="スクリーンショット: エージェントプロファイル"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**操作監査ログ**
+
+</td>
+<td valign="top">
+
+<a id="feature-auditlog"></a>初期設定はオフです。設定 → Composer Plus → 操作監査ログで有効にすると、各ツール判断が追記専用のハッシュ チェーン付きログに引数ハッシュだけとともに記録されます。プロジェクト、チャット、ツール、判断で絞り込み、ブロック理由を読み、JSONL をエクスポートできます。ツール/パターン ルール（許可、確認、ブロック）を追加できます。組み込みの安全ルールが常に優先し、緩めることはできません。
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/auditLog.webp"><img src="../../assets/features/auditLog.webp" width="160" alt="スクリーンショット: 操作監査ログ"></a></td>
+</tr>
 </table>

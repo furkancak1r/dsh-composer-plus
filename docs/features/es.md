@@ -1293,4 +1293,30 @@
 </td>
 <td align="center" valign="top"><a href="../../assets/features/rescueConsole.webp"><img src="../../assets/features/rescueConsole.webp" width="160" alt="Captura: Consola de rescate"></a></td>
 </tr>
+<tr>
+<td align="center" valign="top">
+
+**Perfiles de agente**
+
+</td>
+<td valign="top">
+
+<a id="feature-agentprofiles"></a>Desactivado por defecto. En Ajustes → Composer Plus → Perfiles de agente, actívalo y añade un perfil o empieza desde una plantilla. Un mensaje que empieza por @nombre (por ejemplo @ci-doctor revisa esto) vincula ese perfil al chat; un @nombre posterior lo cambia. El perfil añade sus instrucciones al prompt, aplica su modelo opcional, limita herramientas, pregunta antes de cambios y aísla la memoria.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/agentProfiles.webp"><img src="../../assets/features/agentProfiles.webp" width="160" alt="Captura: Perfiles de agente"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**Registro de auditoría de acciones**
+
+</td>
+<td valign="top">
+
+<a id="feature-auditlog"></a>Desactivado por defecto. En Ajustes → Composer Plus → Registro de auditoría de acciones, actívalo para registrar cada decisión de herramienta en un registro solo de adición con cadena de hash y solo hashes de argumentos. Filtra por proyecto, chat, herramienta o decisión, lee por qué se bloqueó y exporta JSONL. Añade reglas de herramienta/patrón (permitir, preguntar, bloquear); las reglas de seguridad integradas siempre prevalecen y no pueden relajarse.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/auditLog.webp"><img src="../../assets/features/auditLog.webp" width="160" alt="Captura: Registro de auditoría de acciones"></a></td>
+</tr>
 </table>

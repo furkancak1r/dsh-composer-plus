@@ -1293,4 +1293,30 @@
 </td>
 <td align="center" valign="top"><a href="../../assets/features/rescueConsole.webp"><img src="../../assets/features/rescueConsole.webp" width="160" alt="Screenshot: Rettungskonsole"></a></td>
 </tr>
+<tr>
+<td align="center" valign="top">
+
+**Agentenprofile**
+
+</td>
+<td valign="top">
+
+<a id="feature-agentprofiles"></a>Standardmäßig aus. In Einstellungen → Composer Plus → Agentenprofile einschalten, dann ein Profil hinzufügen oder mit einer Vorlage starten. Eine Nachricht, die mit @name beginnt (zum Beispiel @ci-doctor prüfe dies), bindet dieses Profil an den Chat; ein späteres @name wechselt es. Das Profil fügt seine Anweisungen zum Prompt hinzu, wendet sein optionales Modell an, begrenzt Werkzeuge, fragt vor Änderungen und trennt den Speicher.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/agentProfiles.webp"><img src="../../assets/features/agentProfiles.webp" width="160" alt="Screenshot: Agentenprofile"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**Aktions-Auditprotokoll**
+
+</td>
+<td valign="top">
+
+<a id="feature-auditlog"></a>Standardmäßig aus. In Einstellungen → Composer Plus → Aktions-Auditprotokoll einschalten, um jede Werkzeugentscheidung in einem nur anhängbaren Protokoll mit Hash-Kette und nur Argument-Hashes aufzuzeichnen. Nach Projekt, Chat, Werkzeug oder Entscheidung filtern, den Grund einer Blockierung lesen und JSONL exportieren. Werkzeug-/Musterregeln hinzufügen (erlauben, fragen, blockieren); eingebaute Sicherheitsregeln gelten immer und können nicht gelockert werden.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/auditLog.webp"><img src="../../assets/features/auditLog.webp" width="160" alt="Screenshot: Aktions-Auditprotokoll"></a></td>
+</tr>
 </table>

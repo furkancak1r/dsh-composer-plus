@@ -157,6 +157,8 @@ dsh plugin --profile web add dsh-composer-plus
 - <a id="feature-autobackup"></a>[अपने-आप बैकअप](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/hi.md#feature-autobackup)
 - <a id="feature-sessiondoctor"></a>[सेशन लॉग जांच](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/hi.md#feature-sessiondoctor)
 - <a id="feature-rescueconsole"></a>[रेस्क्यू कंसोल](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/hi.md#feature-rescueconsole)
+- <a id="feature-agentprofiles"></a>[एजेंट प्रोफ़ाइल](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/hi.md#feature-agentprofiles)
+- <a id="feature-auditlog"></a>[कार्रवाई ऑडिट लॉग](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/hi.md#feature-auditlog)
 
 <!-- END GENERATED FEATURES -->
 

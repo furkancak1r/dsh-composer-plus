@@ -157,6 +157,8 @@ dsh plugin --profile web add dsh-composer-plus
 - <a id="feature-autobackup"></a>[自動バックアップ](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ja.md#feature-autobackup)
 - <a id="feature-sessiondoctor"></a>[セッションログのチェック](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ja.md#feature-sessiondoctor)
 - <a id="feature-rescueconsole"></a>[レスキューコンソール](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ja.md#feature-rescueconsole)
+- <a id="feature-agentprofiles"></a>[エージェントプロファイル](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ja.md#feature-agentprofiles)
+- <a id="feature-auditlog"></a>[操作監査ログ](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ja.md#feature-auditlog)
 
 <!-- END GENERATED FEATURES -->
 

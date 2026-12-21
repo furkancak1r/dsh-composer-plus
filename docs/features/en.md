@@ -1293,4 +1293,30 @@
 </td>
 <td align="center" valign="top"><a href="../../assets/features/rescueConsole.webp"><img src="../../assets/features/rescueConsole.webp" width="160" alt="Screenshot: Rescue console"></a></td>
 </tr>
+<tr>
+<td align="center" valign="top">
+
+**Agent profiles**
+
+</td>
+<td valign="top">
+
+<a id="feature-agentprofiles"></a>Off by default. In Settings → Composer Plus → Agent profiles, turn it on, then add a profile or start from a template. A message that starts with @name (for example @ci-doctor review this) binds that profile to the chat; a later @name switches it. The profile adds its instructions to the prompt, applies its optional model, limits tools, asks before changes and isolates memory.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/agentProfiles.webp"><img src="../../assets/features/agentProfiles.webp" width="160" alt="Screenshot: Agent profiles"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**Action audit log**
+
+</td>
+<td valign="top">
+
+<a id="feature-auditlog"></a>Off by default. In Settings → Composer Plus → Action audit log, turn it on to record every tool decision in an append-only, hash-chained log with argument hashes only. Filter by project, chat, tool or decision, read why a call was blocked, and export JSONL. Add tool/pattern rules (allow, ask, block); built-in security rules always win and cannot be loosened.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/auditLog.webp"><img src="../../assets/features/auditLog.webp" width="160" alt="Screenshot: Action audit log"></a></td>
+</tr>
 </table>

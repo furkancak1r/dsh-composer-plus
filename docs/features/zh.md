@@ -1293,4 +1293,30 @@
 </td>
 <td align="center" valign="top"><a href="../../assets/features/rescueConsole.webp"><img src="../../assets/features/rescueConsole.webp" width="160" alt="截图：救援控制台"></a></td>
 </tr>
+<tr>
+<td align="center" valign="top">
+
+**智能体配置**
+
+</td>
+<td valign="top">
+
+<a id="feature-agentprofiles"></a>默认关闭。在“设置”→“Composer Plus”→“智能体配置”中开启，然后新建配置或从模板开始。消息以 @名称 开头（例如 @ci-doctor 检查这个）时将该配置绑定到对话；之后的 @名称 会切换配置。配置会把指令加入提示词、应用可选模型、限制工具、在改动前询问并隔离记忆。
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/agentProfiles.webp"><img src="../../assets/features/agentProfiles.webp" width="160" alt="截图：智能体配置"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**操作审计日志**
+
+</td>
+<td valign="top">
+
+<a id="feature-auditlog"></a>默认关闭。在“设置”→“Composer Plus”→“操作审计日志”中开启后，每个工具决策都会记录到仅追加的哈希链日志中，仅保存参数哈希。可按项目、对话、工具或决策筛选，查看被阻止的原因，并导出 JSONL。可添加工具/模式规则（允许、询问、阻止）；内置安全规则始终优先且不能放宽。
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/auditLog.webp"><img src="../../assets/features/auditLog.webp" width="160" alt="截图：操作审计日志"></a></td>
+</tr>
 </table>

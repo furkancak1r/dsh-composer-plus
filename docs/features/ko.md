@@ -1293,4 +1293,30 @@
 </td>
 <td align="center" valign="top"><a href="../../assets/features/rescueConsole.webp"><img src="../../assets/features/rescueConsole.webp" width="160" alt="스크린샷: 복구 콘솔"></a></td>
 </tr>
+<tr>
+<td align="center" valign="top">
+
+**에이전트 프로필**
+
+</td>
+<td valign="top">
+
+<a id="feature-agentprofiles"></a>기본값은 꺼짐입니다. 설정 → Composer Plus → 에이전트 프로필에서 켠 뒤 프로필을 추가하거나 템플릿으로 시작하세요. @이름으로 시작하는 메시지(예: @ci-doctor 이것을 검토해)가 해당 프로필을 채팅에 연결하고, 이후 @이름으로 전환합니다. 프로필은 지침을 프롬프트에 추가하고 선택 모델을 적용하며 도구를 제한하고 변경 전에 묻고 메모리를 분리합니다.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/agentProfiles.webp"><img src="../../assets/features/agentProfiles.webp" width="160" alt="스크린샷: 에이전트 프로필"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**작업 감사 로그**
+
+</td>
+<td valign="top">
+
+<a id="feature-auditlog"></a>기본값은 꺼짐입니다. 설정 → Composer Plus → 작업 감사 로그에서 켜면 모든 도구 결정이 추가 전용 해시 체인 로그에 인수 해시만으로 기록됩니다. 프로젝트, 채팅, 도구 또는 결정으로 필터링하고 차단 이유를 읽고 JSONL로 내보내세요. 도구/패턴 규칙(허용, 묻기, 차단)을 추가하세요. 기본 제공 보안 규칙이 항상 우선하며 완화할 수 없습니다.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/auditLog.webp"><img src="../../assets/features/auditLog.webp" width="160" alt="스크린샷: 작업 감사 로그"></a></td>
+</tr>
 </table>

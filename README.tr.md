@@ -157,6 +157,8 @@ Sonra dsh’yi yeniden başlatın. (CLI, masaüstü profiline yükleme yapamaz; 
 - <a id="feature-autobackup"></a>[Otomatik yedekleme](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/tr.md#feature-autobackup)
 - <a id="feature-sessiondoctor"></a>[Oturum günlüğü kontrolü](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/tr.md#feature-sessiondoctor)
 - <a id="feature-rescueconsole"></a>[Kurtarma konsolu](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/tr.md#feature-rescueconsole)
+- <a id="feature-agentprofiles"></a>[Ajan profilleri](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/tr.md#feature-agentprofiles)
+- <a id="feature-auditlog"></a>[İşlem denetim günlüğü](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/tr.md#feature-auditlog)
 
 <!-- END GENERATED FEATURES -->
 

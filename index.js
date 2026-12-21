@@ -35,6 +35,8 @@ import { isDeepStrictEqual } from 'node:util';
 import * as backups from './backup.mjs';
 import { latestExecution } from './src/pdos/engine/reconciler.mjs';
 import { installMergedWorktreeCleanup } from './src/merged-worktree-cleanup.mjs';
+import { installAgentProfiles } from './src/agent-profiles.mjs';
+import { installAuditPolicy } from './src/audit-policy.mjs';
 import { installWatchers } from './src/watchers.mjs';
 import { installPdos } from './src/pdos/routes/host-routes.mjs';
 import { switchStore } from './src/pdos/store/switch-store.mjs';
@@ -95,7 +97,7 @@ export const TURKISH_SKILL_PATH = '/api/composer-plus.turkish-skill';
 export const UNREAD_MAX = 1000;
 /** Feature screenshots shipped in assets/features/<id>.webp; only these ids are served (no path input). */
 // assistantAutoQueue shares the assistantTodos screenshot. SHOTS lists each shipped file once.
-export const SHOTS = ['mergedWorktreeCleanup', 'durableJobs', 'loginRunner', 'watchers', 'codexTheme', 'lightSpinners', 'changesPanel', 'featureIdeas', 'projectStatus', 'recentProjects', 'collapseProjects', 'statusOrder', 'notifications', 'idleSwitch', 'nextWaiting', 'optionPicks', 'approveButton', 'allowForChat', 'rejectNote', 'secretInput', 'quoteReply', 'previewQuote', 'sideChat', 'diffComments', 'continueButton', 'resumeAfterRestart', 'outageResume', 'inputHistory', 'planToggle', 'keepFocus', 'longPaste', 'questionFit', 'headerFit', 'subagentRunning', 'windowSize',
+export const SHOTS = ['auditLog', 'agentProfiles', 'mergedWorktreeCleanup', 'durableJobs', 'loginRunner', 'watchers', 'codexTheme', 'lightSpinners', 'changesPanel', 'featureIdeas', 'projectStatus', 'recentProjects', 'collapseProjects', 'statusOrder', 'notifications', 'idleSwitch', 'nextWaiting', 'optionPicks', 'approveButton', 'allowForChat', 'rejectNote', 'secretInput', 'quoteReply', 'previewQuote', 'sideChat', 'diffComments', 'continueButton', 'resumeAfterRestart', 'outageResume', 'inputHistory', 'planToggle', 'keepFocus', 'longPaste', 'questionFit', 'headerFit', 'subagentRunning', 'windowSize',
   'queueReorder', 'mobileConnect', 'remoteComputers', 'copyDeeplink', 'copyProjectPath', 'projectPin', 'projectPicker', 'nextPrediction', 'typingCompletion', 'promptImprove', 'exportMarkdown', 'language', 'autoUpdate', 'featureFilter', 'categoryFilter', 'contentSearch', 'turnRollback', 'deleteChat', 'projectName', 'markProjectRead', 'queueEdit', 'copyMessageLink', 'findInChat', 'sessionBranch', 'worktreeChats', 'branchTree', 'defaultWorkspace', 'goalCheck', 'goalContinue', 'projectMemory',
   'backup', 'autoBackup', 'sessionDoctor', 'rescueConsole', 'stopSendFirst', 'protectedFiles', 'blockedCommands', 'handoffChat', 'contextBreakdown', 'taskBoard', 'pdos', 'assistant', 'assistantApart', 'assistantChatView', 'assistantCallouts', 'assistantFree', 'assistantNotify', 'assistantTodos', 'assistantReplyCards', 'plannedSteps', 'advisor', 'turkishSkill', 'untangleCodebase', 'memoryHistory', 'memoryExport', 'memorySource', 'memoryCopy', 'memoryStale', 'memoryPerChat', 'memorySuggest', 'issueReport', 'virtualMemory'];
 const PACKAGE = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
@@ -2655,7 +2657,31 @@ export function apply(ctx, config) {
   // True while the chat's turn runs a task that the assistant gave it (chat_new, chat_send). `assistant` is set below:
   // the features call this only from dsh events, after apply() has returned.
   const delegated = (session) => assistant.isOn() && taskTurn(assistant.tasks.get(session?.id), session);
-  const memory = installMemory(ctx, home, undefined, { firstStart, delegated, isAssistant: (agent) => assistant.isAssistant(agent) });
+  let auditSink;
+  const profiles = installAgentProfiles(ctx, home, {
+    applyModel: async (sessionId, model) => {
+      const at = model.indexOf('/');
+      const selection = { provider: model.slice(0, at), model: model.slice(at + 1) };
+      const llm = (() => { try { return ctx.get?.('llm'); } catch { return undefined; } })();
+      const resolved = await usableModel(llm, selection, AbortSignal.timeout(10000));
+      await selectChatModel(ctx.sessionController, sessionId, selection, resolved);
+    },
+    audit: (event) => {
+      if (!auditSink || event.type === 'profile.tool') return;
+      const kind = String(event.type ?? '').replace(/^profile\./, '') || 'event';
+      const blocked = kind === 'remove' || (kind === 'switch' && event.on === false);
+      auditSink.record({
+        type: 'profile', tool: 'profile:' + kind, decision: blocked ? 'block' : 'allow', approver: 'profile',
+        profile: typeof event.profile === 'string' ? event.profile : '',
+        chat: typeof event.sessionId === 'string' ? event.sessionId : '',
+        reason: kind === 'switch' ? (event.on ? 'Agent profiles switched on' : 'Agent profiles switched off')
+          : kind === 'bind' ? `Bound @${event.profile ?? ''}` : kind === 'add' ? `Added profile @${event.profile ?? ''}`
+          : kind === 'update' ? `Updated profile @${event.profile ?? ''}` : kind === 'remove' ? `Removed profile ${event.profileId ?? ''}` : kind,
+        source: 'profile',
+      });
+    },
+  });
+  const memory = installMemory(ctx, home, undefined, { firstStart, delegated, isAssistant: (agent) => assistant.isAssistant(agent), profileOf: (agent) => profiles.profileOf(agent) });
   installDelegatedGuards(ctx, delegated, (session, rpcId) => assistant.isOn() && rpcOf(assistant.tasks.get(session?.id)).includes(rpcId), () => (assistant.isOn() ? assistant.id() : undefined));
   installImprove(ctx, home, memory);
   installProtectedFiles(ctx, home);
@@ -2696,6 +2722,9 @@ export function apply(ctx, config) {
   installSecrets(ctx, home, undefined, delegated);
   installBackup(ctx, home);
   installStartupCleanup(ctx, home, snapshots, assistant);
+  // Installed last so its tools/pre-execute wrapper is outermost and sees every
+  // built-in gate's final decision (protected files, blocked commands, native).
+  auditSink = installAuditPolicy(ctx, home, { profileOf: (agent) => profiles.profileOf(agent) });
 }
 
 /** Branch badge: the git branch of each top-level chat's folder at its newest turn edge, at most this many chats. */
@@ -9844,7 +9873,7 @@ export function memoryHistory(dir, { keepCount = MEMORY_HISTORY_KEEP, now = () =
 }
 
 /** Project memory (Host half): the switch route, and while it is on: the three tools, the prompt section and the review. */
-export function installMemory(ctx, home, dir = join(home, 'storages', 'dsh-composer-plus', 'memory'), { firstStart = false, delegated = () => false, isAssistant = () => false } = {}) {
+export function installMemory(ctx, home, dir = join(home, 'storages', 'dsh-composer-plus', 'memory'), { firstStart = false, delegated = () => false, isAssistant = () => false, profileOf = () => undefined } = {}) {
   const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
   const log = (text) => ctx.logger?.warn?.(`dsh-composer-plus: memory: ${text}`);
   const history = memoryHistory(dir);
@@ -9871,6 +9900,18 @@ export function installMemory(ctx, home, dir = join(home, 'storages', 'dsh-compo
   const lang = reportedLanguage(home);
   const word = memoryWord(lang);
   const store = memoryStore(dir, { beforeSave: (save) => (historyOn ? history.keep(save) : undefined), folder: folderProblem === undefined ? folder : undefined, names, word: () => word });
+  // Agent profiles with their own memory scope get an isolated memory store under <dir>/profiles/<id>.
+  const profileStores = new Map();
+  const profileStoreFor = (profile) => {
+    let entry = profileStores.get(profile.id);
+    if (entry === undefined) {
+      const pstore = memoryStore(join(dir, 'profiles', profile.id));
+      const scope = pstore.project(join(dir, 'profiles', profile.id));
+      entry = { pstore, scope };
+      profileStores.set(profile.id, entry);
+    }
+    return entry;
+  };
   // `imported` in the setting names the folder that got the copy: deleting its Genel and Projeler later does not bring the
   // old notes back. The setting file is written only by this Host (here, and by the route below, in `switching` order).
   let importedFolder = memoryFolderOf({ folder: folderSetting?.imported });
@@ -9962,24 +10003,30 @@ export function installMemory(ctx, home, dir = join(home, 'storages', 'dsh-compo
     const header = agent?.session?.header;
     const subagent = header?.origin === 'subagent';
     const cwd = memoryFolder(agent?.session);
+    const profile = profileOf(agent);
     if (!on || cwd === undefined || !isText(agent.id) || offFor(agent.id)) return '';
+    if (profile?.memoryScope === 'none') return '';
+    const isolated = profile?.memoryScope === 'profile' ? profileStoreFor(profile) : undefined;
+    const activeStore = isolated?.pstore ?? store;
+    const activeScope = isolated?.scope ?? store.project(cwd);
     // A turn that runs the assistant's task gets no memory_remember line (installDelegatedGuards refuses the tool there).
     // ponytail: the section changes when a chat goes from a task turn to a turn of the user (one prompt cache miss).
     const task = !subagent && delegated(agent.session);
     const own = !subagent && !task && isAssistant(agent) === true; // the assistant chat: the records line (review-guard-1, F1)
-    if (frozen.get(agent.id)?.task === task && frozen.get(agent.id)?.own === own) return frozen.get(agent.id).text;
+    const profileKey = isolated ? profile.id : '';
+    if (frozen.get(agent.id)?.task === task && frozen.get(agent.id)?.own === own && frozen.get(agent.id)?.profile === profileKey) return frozen.get(agent.id).text;
     let text;
-    try { text = memorySection(store, store.project(cwd), { subagent, delegated: task, assistant: own }); } catch (error) { log(`not read: ${error?.message ?? error}`); return ''; } // not kept: the next render tries again
+    try { text = memorySection(activeStore, activeScope, { subagent, delegated: task, assistant: own }); } catch (error) { log(`not read: ${error?.message ?? error}`); return ''; } // not kept: the next render tries again
     // A chat that showed its notes before (after a dsh restart, a resumed subagent, a chat that left `frozen`) keeps the
     // entries of that prompt, so the prompt stays the same and the provider's cache holds.
     const prompt = lastPrompt(agent.session);
     if (prompt.includes('# Memory (Composer Plus)')) {
       try {
-        const saved = new Set([store.project(cwd), store.GLOBAL].flatMap((s) => store.load(s)[0].entries.map((e) => formatEntry(e.text, e.meta))));
+        const saved = new Set([activeScope, activeStore.GLOBAL].flatMap((s) => activeStore.load(s)[0].entries.map((e) => formatEntry(e.text, e.meta))));
         text = keptMemorySection(text, prompt, saved);
       } catch (error) { log(`not read: ${error?.message ?? error}`); } // the new section
     }
-    frozen.set(agent.id, { text, task, own });
+    frozen.set(agent.id, { text, task, own, profile: profileKey });
     if (frozen.size > MEMORY_FROZEN_MAX) frozen.delete(frozen.keys().next().value);
     return text;
   };
@@ -9997,8 +10044,11 @@ export function installMemory(ctx, home, dir = join(home, 'storages', 'dsh-compo
   };
   /** The tool caller's project, or a refusal. A subagent uses its working directory (`memoryFolder`). */
   const callerScope = (exec, scopeArg) => {
-    const cwd = memoryFolder(exec?.agent?.session);
     if (scopeArg !== undefined && scopeArg !== 'project' && scopeArg !== 'global') throw refused('scope is "project" or "global".');
+    const profile = profileOf(exec?.agent);
+    if (profile?.memoryScope === 'none') throw refused(`Memory is off for agent profile @${profile.name}.`);
+    if (profile?.memoryScope === 'profile') return profileStoreFor(profile).scope;
+    const cwd = memoryFolder(exec?.agent?.session);
     if (scopeArg === 'global') return store.GLOBAL;
     if (cwd === undefined) throw refused('This chat has no project folder, so it has no project memory. Use scope "global".');
     return store.project(cwd);
@@ -10012,7 +10062,11 @@ export function installMemory(ctx, home, dir = join(home, 'storages', 'dsh-compo
   /** Why this agent's chat may not save a note now (the memory is switched off for the chat), or undefined. Every memory
    * tool refuses in such a chat (also for a dsh without `tools.restrict`), before it reads or writes anything, the global
    * memory too. */
-  const refusal = async (agent) => (offFor(agent?.id) ? 'The project memory is switched off for this chat. Do not use the memory tools here.' : undefined);
+  const refusal = async (agent) => {
+    const profile = profileOf(agent);
+    if (profile?.memoryScope === 'none') return `Memory is off for agent profile @${profile.name}.`;
+    return offFor(agent?.id) ? 'The project memory is switched off for this chat. Do not use the memory tools here.' : undefined;
+  };
   const guarded = (tool) => ({ ...tool, execute: async (args, exec) => {
     const why = await refusal(exec?.agent);
     if (why !== undefined) throw refused(why);
@@ -10065,7 +10119,9 @@ export function installMemory(ctx, home, dir = join(home, 'storages', 'dsh-compo
       output: textOutput,
       async execute(args, exec) {
         let scopes;
-        if (args?.scope !== undefined) scopes = [callerScope(exec, args.scope)];
+        const profile = profileOf(exec?.agent);
+        if (profile?.memoryScope === 'profile') scopes = [callerScope(exec, 'project')];
+        else if (args?.scope !== undefined) scopes = [callerScope(exec, args.scope)];
         else { try { scopes = [callerScope(exec, 'project'), store.GLOBAL]; } catch { scopes = [store.GLOBAL]; } } // no folder: global only
         const loaded = scopes.map((scope) => ({ scope, files: store.load(scope) }));
         const name = (scope) => (scope.kind === 'global' ? 'global' : 'project');
@@ -10103,6 +10159,8 @@ export function installMemory(ctx, home, dir = join(home, 'storages', 'dsh-compo
     const cwd = folderOf(header);
     const through = events.at(-1)?.seq;
     if (!on || cwd === undefined || through === undefined) return;
+    const reviewProfile = profileOf(get('agents')?.get?.(id));
+    if (reviewProfile && reviewProfile.memoryScope !== 'project') return;
     const since = (await cursors.read())[id];
     if (Number.isSafeInteger(since) && through <= since) return;
     // The user's answers on question cards count as the user's words: the user often gives a decision there.
@@ -10546,10 +10604,19 @@ export function installMemory(ctx, home, dir = join(home, 'storages', 'dsh-compo
    * a time (409); not for a subagent chat or a chat with the memory off. POST `{accept: {id, index}}`: saves that suggestion
    * (one memory action at a time), with the chat and the message as its source; once per suggestion. */
   const suggesting = new Set();
+  // Agent profiles with memoryScope none/profile must not read main project/global notes into a suggestion call or save into them.
+  const suggestionScopeOf = (id, session) => {
+    try {
+      const agent = get('agents')?.get?.(id) ?? (session ? { id, session } : undefined);
+      return agent ? profileOf(agent)?.memoryScope : undefined;
+    } catch { return undefined; }
+  };
+  const suggestionsAllowedFor = (id, session) => { const scope = suggestionScopeOf(id, session); return scope === undefined || scope === 'project'; };
   const ask = async (id, signal, seqs) => {
-    const allowed = () => on && !offFor(id) && !signal.aborted && (!seqs || auto);
+    const allowed = () => on && !offFor(id) && suggestionsAllowedFor(id) && !signal.aborted && (!seqs || auto);
     if (suggesting.has(id)) return json({ error: 'suggestions for this chat are still being written' }, 409);
     if (offFor(id)) return json({ error: 'the project memory is switched off for this chat' }, 409);
+    if (!suggestionsAllowedFor(id)) return json({ error: 'memory suggestions are off for this chat\'s profile memory scope' }, 409);
     const llm = get('llm');
     if (llm?.prepareCall === undefined) return json({ error: 'this dsh profile cannot call a model' }, 409);
     suggesting.add(id);
@@ -10594,7 +10661,7 @@ export function installMemory(ctx, home, dir = join(home, 'storages', 'dsh-compo
   };
   ctx.on('session/event', (session, event) => {
     const id = session?.id;
-    if (!auto || !on || !isText(id, 128) || !isRootChat(session) || offFor(id)) return;
+    if (!auto || !on || !isText(id, 128) || !isRootChat(session) || offFor(id) || !suggestionsAllowedFor(id, session)) return;
     if (event?.type === 'turn/start') active.get(id)?.abort();
     if (event?.type === 'user/message' && event.data?.source?.kind === 'user' && Number.isSafeInteger(event.seq)) {
       active.get(id)?.abort();
@@ -10635,7 +10702,7 @@ export function installMemory(ctx, home, dir = join(home, 'storages', 'dsh-compo
       if (request.method === 'GET') {
         const id = new URL(request.url).searchParams.get('sessionId');
         if (!isText(id, 128)) return json({ error: 'bad session' }, 400);
-        if (on && auto && !offFor(id)) {
+        if (on && auto && !offFor(id) && suggestionsAllowedFor(id)) {
           for (const p of [...suggestions.values()].reverse()) {
             if (p.sessionId === id && p.pending && Date.now() - p.at <= MEMORY_SUGGEST_TTL_MS) return json(p.pending);
           }
@@ -10655,6 +10722,7 @@ export function installMemory(ctx, home, dir = join(home, 'storages', 'dsh-compo
           const p = suggestions.get(a.id);
           const item = p?.items[a.index];
           if (p === undefined || item === undefined || offFor(p.sessionId) || Date.now() - p.at > MEMORY_SUGGEST_TTL_MS) return json({ error: 'these suggestions are gone (older than 30 minutes, or dsh restarted); ask again' }, 410);
+          if (!suggestionsAllowedFor(p.sessionId)) return json({ error: 'memory suggestions are off for this chat\'s profile memory scope' }, 409);
           if (p.taken.has(a.index)) return json({ error: 'this suggestion is already saved' }, 409);
           if (editing !== null) return busyAnswer();
           const scope = item.global ? store.GLOBAL : store.projectById(p.project) ?? p.scope;

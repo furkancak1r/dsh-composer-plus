@@ -1293,4 +1293,30 @@
 </td>
 <td align="center" valign="top"><a href="../../assets/features/rescueConsole.webp"><img src="../../assets/features/rescueConsole.webp" width="160" alt="Tangkapan layar: Konsol penyelamat"></a></td>
 </tr>
+<tr>
+<td align="center" valign="top">
+
+**Profil agen**
+
+</td>
+<td valign="top">
+
+<a id="feature-agentprofiles"></a>Nonaktif secara default. Di Pengaturan → Composer Plus → Profil agen, aktifkan lalu tambahkan profil atau mulai dari templat. Pesan yang diawali @nama (misalnya @ci-doctor tinjau ini) mengikat profil itu ke chat; @nama berikutnya menggantinya. Profil menambahkan instruksinya ke prompt, menerapkan model opsional, membatasi alat, bertanya sebelum perubahan, dan memisahkan memori.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/agentProfiles.webp"><img src="../../assets/features/agentProfiles.webp" width="160" alt="Tangkapan layar: Profil agen"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**Log audit tindakan**
+
+</td>
+<td valign="top">
+
+<a id="feature-auditlog"></a>Nonaktif secara default. Di Pengaturan → Composer Plus → Log audit tindakan, aktifkan untuk mencatat setiap keputusan alat dalam log khusus-tambah berantai hash dengan hash argumen saja. Filter berdasarkan proyek, chat, alat, atau keputusan, baca alasan pemblokiran, dan ekspor JSONL. Tambah aturan alat/pola (izinkan, tanya, blokir); aturan keamanan bawaan selalu menang dan tidak dapat dilonggarkan.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/auditLog.webp"><img src="../../assets/features/auditLog.webp" width="160" alt="Tangkapan layar: Log audit tindakan"></a></td>
+</tr>
 </table>

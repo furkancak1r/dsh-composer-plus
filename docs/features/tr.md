@@ -1293,4 +1293,30 @@
 </td>
 <td align="center" valign="top"><a href="../../assets/features/rescueConsole.webp"><img src="../../assets/features/rescueConsole.webp" width="160" alt="Ekran görüntüsü: Kurtarma konsolu"></a></td>
 </tr>
+<tr>
+<td align="center" valign="top">
+
+**Ajan profilleri**
+
+</td>
+<td valign="top">
+
+<a id="feature-agentprofiles"></a>Varsayılan olarak kapalıdır. Ayarlar → Composer Plus → Ajan profilleri bölümünde açın, ardından bir profil ekleyin veya şablondan başlayın. @ad ile başlayan bir mesaj (örnek: @ci-doctor bunu incele) o profili sohbete bağlar; sonraki @ad profili değiştirir. Profil talimatlarını isteme ekler, isteğe bağlı modelini uygular, araçları sınırlar, değişiklik öncesi sorar ve hafızayı ayırır.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/agentProfiles.webp"><img src="../../assets/features/agentProfiles.webp" width="160" alt="Ekran görüntüsü: Ajan profilleri"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**İşlem denetim günlüğü**
+
+</td>
+<td valign="top">
+
+<a id="feature-auditlog"></a>Varsayılan olarak kapalıdır. Ayarlar → Composer Plus → İşlem denetim günlüğü bölümünde açın; her araç kararı yalnızca eklenen hash zincirli günlüğe yalnızca parametre hash’leriyle kaydedilir. Proje, sohbet, araç veya karara göre filtreleyin, engelleme nedenini okuyun ve JSONL dışa aktarın. Araç/desen kuralları ekleyin (izin ver, sor, engelle); yerleşik güvenlik kuralları her zaman üstündür ve gevşetilemez.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/auditLog.webp"><img src="../../assets/features/auditLog.webp" width="160" alt="Ekran görüntüsü: İşlem denetim günlüğü"></a></td>
+</tr>
 </table>

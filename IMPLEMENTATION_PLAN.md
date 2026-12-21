@@ -1,3 +1,38 @@
+# Ultimate harness continuation: U17 Agent profiles + U18 Audit log (main after d54da380, 2026-12-21)
+
+Base: `main d54da380` (release 1.46.0). Original goal: complete the remaining `/goal` attachment gaps without breaking existing features. This pass adds two Host features, their client Settings panels, screenshots, 13-language strings, docs/routes/limits/Tether rows, tests, and the `docs/engineering/` evidence set. No dsh restart, no release bump, no live copy update in this pass.
+
+## U17 — Agent profiles (8B.3, P1) — PARTIAL
+
+- Host: `src/agent-profiles.mjs` (`installAgentProfiles`), route `/api/composer-plus.agent-profiles` (desktop only, GET/POST `{on}` / `{action:'save'|'remove'}`), checksummed private `agent-profiles.json` + `agent-profile-bindings.json`, `@name` mention binding (user message start, hidden `composer-plus-*` ignored, unknown name ordinary text), subagent root inheritance, prompt section, hidden profile note, optional `provider/model` apply, tool allowlist and approval policy (`default`/`ask`/`read-only`) at `tools/pre-execute` before approvals, native deny/ask preserved, removal/off clears bindings.
+- Memory: `installMemory` takes `profileOf`; scope `none` disables memory tools/section, `profile` uses isolated `memory/profiles/<id>`, `project` keeps project memory; memory review skipped for non-project profile scopes.
+- Client: `agentProfiles` feature (`FEATURES`, `agent` category, `OFF_BY_DEFAULT`, `SHOT_OF`, Host switch store `createAgentProfiles`), `AgentProfilesPanel` with templates (CI doctor, PR reviewer, dependency updater, release manager), edit/remove, one save at a time; `createToggles` hostSwitches/inject/setFeature wiring.
+- Docs/assets: `assets/features/agentProfiles.webp` (30,816 bytes via SHOT=1 on dsh 0.2.1-rc.2), en/zh in `client.js` + 11 locale JSONs + `build:locales`, `docs/features.json` feature/route/llms + 13 `how` texts, limits bullet in 13 languages, `build:readme`, `tether/FEATURES.md` row, `test/toggles.test.mjs` count 100.
+- Tests: `test/agent-profiles.test.mjs`; `test/agent-profiles-client.test.mjs`; `test/browser-agent-profiles.mjs` (manual inventory) PASS on dsh 0.2.0-rc.2 and 0.2.1-rc.2; `package.json` test:all includes unit test.
+- Open: task-board profile assignment/filter; `defaultProjectId`/`watchers` stored not wired; optional secret scope; schedule.
+
+## U18 — Action audit log + policy editor (8B.5, P2) — VERIFIED (with limits)
+
+- Host: `src/audit-policy.mjs` (`installAuditPolicy`), route `/api/composer-plus.audit-log` (desktop only, GET filters/export, POST `{on}` / `{action:'add-rule'|'remove-rule'}`, no delete action), private checksummed `audit.json` (`{on, rules, checksum}`), append-only hash-chained JSONL under `audit/events.jsonl` + `events.N.jsonl` archives, rotation at 256 KiB, archive cap 32 (stops appending with `full:true`, never deletes), integrity verification on load/view (tamper/non-private -> `integrity:false`, new appends refused), filters `project/chat/tool/decision/limit`, JSONL export with `x-audit-integrity`.
+- Redaction/precedence: logs `argsHash` + non-sensitive key names only, never argument values or message content; `redactReason` strips tokens/Bearer/key-value secrets; policy rules (`allow`/`ask`/`block`, `*`/`?` patterns) run after `next()`, cannot loosen native deny/ask or Protected files/Blocked commands; audit installed last in `apply()` so its hook is outermost.
+- Client: `auditLog` feature (`FEATURES`, `safety` category, `OFF_BY_DEFAULT`, `SHOT_OF`, custom `createAuditLog` store), `AuditLogPanel` with filters, event list/decision chips/reasons, JSONL export, rule editor + built-in rules note, one save at a time.
+- Docs/assets: `assets/features/auditLog.webp` (47,056 bytes via SHOT=1 on dsh 0.2.1-rc.2), 13-language strings, `docs/features.json` feature/route/llms, limits bullet 13 languages, `build:readme`, `tether/FEATURES.md` row, `test/toggles.test.mjs` count 100.
+- Tests: `test/audit-policy.test.mjs`; `test/browser-audit-log.mjs` (manual inventory) PASS on dsh 0.2.0-rc.2 and 0.2.1-rc.2 (includes real blocked `bash` tool call and export); `package.json` test:all includes unit test.
+- Limits: approver recorded as `pending` for asks; watcher/job source id not mapped; redaction pattern-based (paths/project basename can remain); no repair CLI.
+
+## Evidence and gaps
+
+- `npm test` -> `test:all: 212/212 passed` (after review fixes); focused locale/toggles/category/feature-filter/shots/feature-docs/routes/readme-labels/tether-parity/browser-inventory all pass.
+- `docs/engineering/`: `BASELINE.md`, `AUDIT.md`, `ROADMAP.md`, `PROGRESS.md`, `ARCHITECTURE.md`, `THREAT_MODEL.md`, `SECURITY.md`, `COMPATIBILITY.md`, `TEST_MATRIX.md`, `DECISIONS.md`, `KNOWN_LIMITATIONS.md`, `ACCEPTANCE.md`, `FINAL_REPORT.md` (plus existing `AGENT_RELIABILITY.md`, `PERFORMANCE.md`).
+- Independent review: one read-only auto-reviewer pass found P1×2, P2×4, P3×4; all fixed (audit hook prepend, human provenance, memory suggestions scope, redaction, client single-flight, rootIdOf fork/missing parent fail-closed, restart strings, persistence rollback, policy event audit, append guard). See `docs/engineering/PROGRESS.md`.
+- Deferred: 8B.4 Slack/Telegram channels (reason in `DECISIONS.md` D8B.4); Phase 1 modular split PARTIAL; Phase 11 unified diagnostics PARTIAL; full seven-role review board not run (single read-only reviewer pass recorded in `docs/engineering/PROGRESS.md`/`FINAL_REPORT.md`).
+
+## Next steps
+
+1. Commit this change set on main (or branch) after review findings are addressed.
+2. Decide on release: bump version, 13-language release notes, CI, GitHub release, npm publish, live copy update, awesome-dsh-plugin entry per AGENTS.md. Not done in this pass.
+3. Follow `docs/engineering/ROADMAP.md` for channels, task-board profile filter, profile automation fields, modular split, diagnostics.
+
 # Release 1.46.0 and branch cleanup (main, 2026-12-21)
 
 Furkan's requests in this session: merge all non-main branches into main, finish the remaining work, then merge into main and delete the branches and worktrees; then "main pushla release yap en güncel halini canlıyı da güncelle yeniden başlatmana gerek yok". Approval covers the main push, the 1.46.0 release (GitHub release, npm publish through release.yml, awesome-dsh-plugin list entry when its line changes), the live copy update with a backup, and keeping the dsh session running without a restart. Obsidian memory is updated as requested.

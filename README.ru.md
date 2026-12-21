@@ -157,6 +157,8 @@ dsh plugin --profile web add dsh-composer-plus
 - <a id="feature-autobackup"></a>[Автоматическое резервное копирование](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ru.md#feature-autobackup)
 - <a id="feature-sessiondoctor"></a>[Проверка журналов сеансов](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ru.md#feature-sessiondoctor)
 - <a id="feature-rescueconsole"></a>[Аварийная консоль](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ru.md#feature-rescueconsole)
+- <a id="feature-agentprofiles"></a>[Профили агента](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ru.md#feature-agentprofiles)
+- <a id="feature-auditlog"></a>[Журнал аудита действий](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ru.md#feature-auditlog)
 
 <!-- END GENERATED FEATURES -->
 

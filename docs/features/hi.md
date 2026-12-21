@@ -1293,4 +1293,30 @@
 </td>
 <td align="center" valign="top"><a href="../../assets/features/rescueConsole.webp"><img src="../../assets/features/rescueConsole.webp" width="160" alt="स्क्रीनशॉट: रेस्क्यू कंसोल"></a></td>
 </tr>
+<tr>
+<td align="center" valign="top">
+
+**एजेंट प्रोफ़ाइल**
+
+</td>
+<td valign="top">
+
+<a id="feature-agentprofiles"></a>डिफ़ॉल्ट रूप से बंद। सेटिंग्स → Composer Plus → एजेंट प्रोफ़ाइल में इसे चालू करें, फिर प्रोफ़ाइल जोड़ें या टेम्पलेट से शुरू करें। @नाम से शुरू होने वाला संदेश (जैसे @ci-doctor इसे जाँचो) उस प्रोफ़ाइल को चैट से जोड़ता है; बाद का @नाम उसे बदलता है। प्रोफ़ाइल अपने निर्देश प्रॉम्प्ट में जोड़ती है, वैकल्पिक मॉडल लागू करती है, टूल सीमित करती है, बदलाव से पहले पूछती है और मेमोरी अलग रखती है।
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/agentProfiles.webp"><img src="../../assets/features/agentProfiles.webp" width="160" alt="स्क्रीनशॉट: एजेंट प्रोफ़ाइल"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**कार्रवाई ऑडिट लॉग**
+
+</td>
+<td valign="top">
+
+<a id="feature-auditlog"></a>डिफ़ॉल्ट रूप से बंद। सेटिंग्स → Composer Plus → कार्रवाई ऑडिट लॉग में इसे चालू करें ताकि हर टूल निर्णय केवल जोड़ने वाले हैश-श्रृंखला लॉग में केवल आर्ग्युमेंट हैश के साथ दर्ज हो। प्रोजेक्ट, चैट, टूल या निर्णय से फ़िल्टर करें, ब्लॉक होने का कारण पढ़ें और JSONL निर्यात करें। टूल/पैटर्न नियम जोड़ें (अनुमति, पूछें, ब्लॉक); अंतर्निहित सुरक्षा नियम हमेशा जीतते हैं और ढीले नहीं किए जा सकते।
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/auditLog.webp"><img src="../../assets/features/auditLog.webp" width="160" alt="स्क्रीनशॉट: कार्रवाई ऑडिट लॉग"></a></td>
+</tr>
 </table>

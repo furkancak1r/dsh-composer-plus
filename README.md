@@ -155,6 +155,8 @@ Then restart dsh. (The CLI can't install into the desktop profile; the app manag
 - <a id="feature-autobackup"></a>[Automatic backup](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/en.md#feature-autobackup)
 - <a id="feature-sessiondoctor"></a>[Session log check](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/en.md#feature-sessiondoctor)
 - <a id="feature-rescueconsole"></a>[Rescue console](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/en.md#feature-rescueconsole)
+- <a id="feature-agentprofiles"></a>[Agent profiles](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/en.md#feature-agentprofiles)
+- <a id="feature-auditlog"></a>[Action audit log](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/en.md#feature-auditlog)
 
 <!-- END GENERATED FEATURES -->
 

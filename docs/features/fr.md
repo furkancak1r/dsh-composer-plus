@@ -1293,4 +1293,30 @@
 </td>
 <td align="center" valign="top"><a href="../../assets/features/rescueConsole.webp"><img src="../../assets/features/rescueConsole.webp" width="160" alt="Capture d’écran : Console de secours"></a></td>
 </tr>
+<tr>
+<td align="center" valign="top">
+
+**Profils d’agent**
+
+</td>
+<td valign="top">
+
+<a id="feature-agentprofiles"></a>Désactivé par défaut. Dans Paramètres → Composer Plus → Profils d’agent, activez-le puis ajoutez un profil ou partez d’un modèle. Un message qui commence par @nom (par exemple @ci-doctor vérifie ceci) lie ce profil au chat ; un @nom ultérieur le change. Le profil ajoute ses instructions au prompt, applique son modèle facultatif, limite les outils, demande avant les changements et isole la mémoire.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/agentProfiles.webp"><img src="../../assets/features/agentProfiles.webp" width="160" alt="Capture d’écran : Profils d’agent"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**Journal d’audit des actions**
+
+</td>
+<td valign="top">
+
+<a id="feature-auditlog"></a>Désactivé par défaut. Dans Paramètres → Composer Plus → Journal d’audit des actions, activez-le pour enregistrer chaque décision d’outil dans un journal en ajout seul à chaîne de hachage avec seulement les hachages des arguments. Filtrez par projet, chat, outil ou décision, lisez pourquoi un appel a été bloqué et exportez en JSONL. Ajoutez des règles outil/motif (autoriser, demander, bloquer) ; les règles de sécurité intégrées priment toujours et ne peuvent pas être assouplies.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/auditLog.webp"><img src="../../assets/features/auditLog.webp" width="160" alt="Capture d’écran : Journal d’audit des actions"></a></td>
+</tr>
 </table>

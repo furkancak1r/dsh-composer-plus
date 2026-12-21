@@ -1,0 +1,33 @@
+# Test matrix
+
+`npm test` runs `test:all` (212 checks) with empty `DSH_HOME`/`HOME`. CI: `test`, `test-node22`, `browser` (smoke: `browser-pdos.mjs`, `browser-assistant-renew.mjs`, `browser-suggestions.mjs`).
+
+| Risk / feature | Unit / integration tests | Browser (manual unless noted) | Status |
+| --- | --- | --- | --- |
+| Agent profiles storage/validation/tamper | `test/agent-profiles.test.mjs`, `test/agent-profiles-client.test.mjs` | `test/browser-agent-profiles.mjs` (both RCs) | PASS |
+| `@name` binding, subagent inheritance, hidden-note rejection | `test/agent-profiles.test.mjs` | `browser-agent-profiles.mjs` real `@mention` turn | PASS |
+| Tool allowlist, ask/read-only policy, native deny precedence | `test/agent-profiles.test.mjs` | — | PASS |
+| Profile memory isolation (`none`/`profile`/`project`) | `test/agent-profiles.test.mjs` | — | PASS |
+| Profile model apply/failure note | `test/agent-profiles.test.mjs` (stub applyModel) | — | PASS |
+| Audit switch/auth/validation/state tamper | `test/audit-policy.test.mjs` | `test/browser-audit-log.mjs` (both RCs) | PASS |
+| Audit redaction (no values/message text/secrets) | `test/audit-policy.test.mjs` raw-log assertions | `browser-audit-log.mjs` asserts arg value absent | PASS |
+| Audit hash-chain tamper/restore, no delete | `test/audit-policy.test.mjs` | — | PASS |
+| Audit rotation/archive cap/export/filters | `test/audit-policy.test.mjs` | `browser-audit-log.mjs` filter/export | PASS |
+| Policy precedence vs native deny/ask | `test/audit-policy.test.mjs` | `browser-audit-log.mjs` real blocked bash call | PASS |
+| Settings registry/categories/toggles | `test/toggles.test.mjs`, `test/category-filter.test.mjs`, `test/feature-filter.test.mjs` | — | PASS |
+| Screenshots/docs/locales/routes/Tether parity | `test/shots.test.mjs`, `test/feature-docs.test.mjs`, `test/locale.test.mjs`, `test/routes.test.mjs`, `test/readme-labels.test.mjs`, `test/tether-parity.test.mjs`, `test/browser-inventory.test.mjs` | — | PASS |
+| Existing reliability/security suite | `test/pdos-*.test.mjs`, `test/watchers*.test.mjs`, `test/durable-jobs.test.mjs`, `test/jobs-*.test.mjs`, `test/removal-guard.test.mjs`, `test/assistant-guards.test.mjs`, etc. | CI smoke 3 tests | PASS (212/212) |
+| Real cleanup lifecycle | `test/merged-worktree-cleanup.test.mjs` | `browser-merged-worktree-cleanup.mjs` (earlier U16) | PASS |
+| Channels (Slack/Telegram) | none | none | DEFERRED |
+| Task board profile assignment/filter | none | none | DEFERRED/PARTIAL |
+
+## Evidence commands run for U17/U18
+
+- `node test/agent-profiles.test.mjs`
+- `node test/agent-profiles-client.test.mjs`
+- `node test/audit-policy.test.mjs`
+- `npm test` → `test:all: 212/212 passed in 160s (4 jobs)`
+- `PLAYWRIGHT=... SHOT=1 node test/browser-agent-profiles.mjs .../dsh-0.2.1-rc.2/.../bin.js` (screenshot)
+- `PLAYWRIGHT=... node test/browser-agent-profiles.mjs .../dsh-0.2.1-rc.2/.../bin.js` and `dsh-0.2.0-rc.2`
+- `PLAYWRIGHT=... SHOT=1 node test/browser-audit-log.mjs .../dsh-0.2.1-rc.2/.../bin.js` (screenshot)
+- `PLAYWRIGHT=... node test/browser-audit-log.mjs .../dsh-0.2.1-rc.2/.../bin.js` and `dsh-0.2.0-rc.2`

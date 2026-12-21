@@ -1293,4 +1293,30 @@
 </td>
 <td align="center" valign="top"><a href="../../assets/features/rescueConsole.webp"><img src="../../assets/features/rescueConsole.webp" width="160" alt="Ảnh chụp màn hình: Bảng điều khiển cứu hộ"></a></td>
 </tr>
+<tr>
+<td align="center" valign="top">
+
+**Hồ sơ tác nhân**
+
+</td>
+<td valign="top">
+
+<a id="feature-agentprofiles"></a>Mặc định tắt. Trong Cài đặt → Composer Plus → Hồ sơ tác nhân, bật lên rồi thêm hồ sơ hoặc bắt đầu từ mẫu. Tin nhắn bắt đầu bằng @tên (ví dụ @ci-doctor xem cái này) gắn hồ sơ đó vào cuộc trò chuyện; @tên sau đó sẽ chuyển hồ sơ. Hồ sơ thêm hướng dẫn vào lời nhắc, áp dụng mô hình tùy chọn, giới hạn công cụ, hỏi trước khi thay đổi và tách bộ nhớ.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/agentProfiles.webp"><img src="../../assets/features/agentProfiles.webp" width="160" alt="Ảnh chụp màn hình: Hồ sơ tác nhân"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**Nhật ký kiểm toán hành động**
+
+</td>
+<td valign="top">
+
+<a id="feature-auditlog"></a>Mặc định tắt. Trong Cài đặt → Composer Plus → Nhật ký kiểm toán hành động, bật lên để ghi mỗi quyết định công cụ vào nhật ký chỉ thêm chuỗi băm chỉ với băm đối số. Lọc theo dự án, cuộc trò chuyện, công cụ hoặc quyết định, đọc lý do bị chặn và xuất JSONL. Thêm quy tắc công cụ/mẫu (cho phép, hỏi, chặn); quy tắc bảo mật tích hợp luôn thắng và không thể nới lỏng.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/auditLog.webp"><img src="../../assets/features/auditLog.webp" width="160" alt="Ảnh chụp màn hình: Nhật ký kiểm toán hành động"></a></td>
+</tr>
 </table>

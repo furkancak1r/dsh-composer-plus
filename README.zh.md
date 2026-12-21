@@ -157,6 +157,8 @@ dsh plugin --profile web add dsh-composer-plus
 - <a id="feature-autobackup"></a>[自动备份](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/zh.md#feature-autobackup)
 - <a id="feature-sessiondoctor"></a>[会话日志检查](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/zh.md#feature-sessiondoctor)
 - <a id="feature-rescueconsole"></a>[救援控制台](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/zh.md#feature-rescueconsole)
+- <a id="feature-agentprofiles"></a>[智能体配置](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/zh.md#feature-agentprofiles)
+- <a id="feature-auditlog"></a>[操作审计日志](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/zh.md#feature-auditlog)
 
 <!-- END GENERATED FEATURES -->
 

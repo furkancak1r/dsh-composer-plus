@@ -157,6 +157,8 @@ Lalu mulai ulang dsh. (CLI tidak dapat memasang plugin ke profil desktop; profil
 - <a id="feature-autobackup"></a>[Pencadangan otomatis](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/id.md#feature-autobackup)
 - <a id="feature-sessiondoctor"></a>[Pemeriksaan log sesi](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/id.md#feature-sessiondoctor)
 - <a id="feature-rescueconsole"></a>[Konsol penyelamat](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/id.md#feature-rescueconsole)
+- <a id="feature-agentprofiles"></a>[Profil agen](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/id.md#feature-agentprofiles)
+- <a id="feature-auditlog"></a>[Log audit tindakan](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/id.md#feature-auditlog)
 
 <!-- END GENERATED FEATURES -->
 
