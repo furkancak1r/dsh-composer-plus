@@ -81,9 +81,7 @@ const flatFaults = (page) => page.locator('[data-composer-plus-todos]').evaluate
     const bg = s.backgroundColor.match(/[\d.]+/g)?.map(Number) ?? [0, 0, 0, 0];
     if ((bg.length === 4 ? bg[3] : 1) > 0) faults.push(`${name(el)} has a background (${s.backgroundColor})`);
     if (s.boxShadow !== 'none') faults.push(`${name(el)} has a shadow`);
-    // Chromium draws a 1px outline on the native workspace picker.
-    const nativeBorder = el.matches('select[id$="-project-filter"]') && s.appearance === 'auto' && s.borderWidth === '1px';
-    if (!nativeBorder && sides.length >= 2) faults.push(`${name(el)} has a border on ${sides.join(', ')}`);
+    if (sides.length >= 2) faults.push(`${name(el)} has a border on ${sides.join(', ')}`);
   }
   if (root.dataset.place !== 'side' || getComputedStyle(root).position !== 'absolute') faults.push('stack left the right side');
   if (tablist && parseFloat(getComputedStyle(tablist).marginBottom) < 8) faults.push('missing space under tabs');
@@ -240,7 +238,14 @@ try {
         await until(async () => JSON.stringify(await tabCountsOf(ws)) === JSON.stringify(waitWant), `the tab counts with two waiting tasks (${JSON.stringify(await tabCountsOf(ws))})`, 10000);
         assert.equal(await ws.locator('[data-card="onay"][role="region"]').count(), 1, 'one Onay card');
         assert.equal((await ws.locator('.cp-st-runline').innerText()).trim(), background ? '4 çalışıyor · sırada 1' : '2 çalışıyor · sırada 1', 'the waiting tasks count as running');
-      const filter = ws.locator('select[id$="-project-filter"]');
+      const filter = ws.locator('button[id$="-project-filter"]');
+      const filterValue = () => filter.getAttribute('data-cp-status-project-filter');
+      const pickProject = async (id) => {
+        if ((await filter.getAttribute('aria-expanded')) !== 'true') await filter.click();
+        const menu = ws.locator('[data-cp-status-project-menu]'); await menu.waitFor({ timeout: 5000 });
+        await menu.locator(`[data-cp-status-project="${id}"]`).click(); await menu.waitFor({ state: 'detached', timeout: 5000 });
+        await until(async () => (await filterValue()) === id, `the project filter is ${id}`, 5000);
+      };
       const selectWorkspace = async (id, title) => {
         const row = wp.locator(`[data-row-key="workspace:${id}"]`);
         await row.hover();
@@ -249,7 +254,7 @@ try {
         assert.ok((await nav.getByRole('heading').innerText()).includes(title));
         await wp.keyboard.press('Escape');
         await nav.waitFor({ state: 'hidden' });
-        assert.equal(await filter.inputValue(), id);
+        assert.equal(await filterValue(), id);
       };
       await selectWorkspace(web, 'acme-web');
       await openTab(ws, 'suruyor');
@@ -265,16 +270,16 @@ try {
       assert.equal(await ws.locator('[data-key="wait-a"]').count(), 0);
         assert.equal(await ws.locator('[data-composer-plus-approve]').count(), 0);
         await ws.locator('[data-global-approval]').click();
-        assert.equal(await filter.inputValue(), '');
+        assert.equal(await filterValue(), '');
         assert.equal(await ws.locator('[data-composer-plus-approve="card"]').count(), 1);
       assert.deepEqual(await tabCountsOf(ws), waitWant);
-        await filter.selectOption(web);
+        await pickProject(web);
       await openTab(ws, 'suruyor');
       assert.equal(await ws.locator('[data-key="wait-b"]').count(), 0);
-      await filter.selectOption(cli);
+      await pickProject(cli);
       await openTab(ws, 'suruyor');
       assert.equal(await ws.locator('[data-key="wait-b"]').count(), 1);
-      await filter.selectOption('');
+      await pickProject('');
       await openTab(ws, 'suruyor');
       assert.equal(await ws.locator('[data-key="wait-a"], [data-key="wait-b"]').count(), 2);
       note('1c: two waiting tasks (made up): Sürüyor cards with "Sizi bekliyor", not in Senden or its count');
@@ -400,7 +405,7 @@ try {
       await pause(1500);
       assert.equal(calls.slice(before7).filter((c) => c.newest === 'Option 2: Yarın sabah denensin' && c.step === 0).length, 1, 'one message for the choice');
       await until(async () => (await decide.locator('[data-decide-count]').count()) === 0, 'the choice left the center');
-      await liveDialog.locator('[data-dc="close"]').click();
+      await until(async () => (await liveDialog.count()) === 0, 'the last choice closes the decision dialog by itself');
       note('7: one decision center sent the original live option once');
       // 8. In each tab with cards: each icon button ("…") has a name and the same tooltip; each text button's name starts
       // with its text (and names its card); no İzle.
@@ -551,7 +556,8 @@ try {
       await until(async () => (await dlg.count()) === 0, 'Esc closes the dialog');
       await until(() => page.evaluate(() => document.activeElement?.classList.contains('cp-dc-open') === true), 'the focus goes back to the Kararlar button');
       assert.equal((await badge.innerText()).trim(), String(DECISIONS.length - 1), 'the answered decision left the badge at once');
-      // Open again: answer the rest (Enter, a click, the free text), then the notes with Yaptım: "Hepsi bitti" and Kapat.
+      // Open again: answer the rest (Enter, a click, the free text): the last answer closes the dialog by itself. Then
+      // the notes with Yaptım: the last note closes it too.
       await decide.click(); await dlg.waitFor({ timeout: 10000 });
       await until(async () => (await card.innerText()).includes(DECISIONS[1][0]), 'the skipped decisions come back in a new opening');
       // Enter (Furkan, 2026-12-14): the focus is on the question, so after the 0.8 s key guard Enter sends the
@@ -570,9 +576,8 @@ try {
       assert.equal(await dlg.locator('[data-dc="send"]').getAttribute('aria-label'), 'Gönder', 'no option and no text: Gönder alone (it focuses the field)');
       await dlg.getByRole('textbox', { name: 'Başka bir cevap' }).fill('Türkçe yazılsın');
       await dlg.getByRole('button', { name: 'Gönder: Türkçe yazılsın', exact: true }).click();
-      await dlg.locator('.cp-dc-empty').waitFor();
-      assert.equal(await dlg.locator('[data-note]').count(), 0);
-      await dlg.locator('[data-dc="close"]').click();
+      await until(async () => (await dlg.count()) === 0, 'the last answer closes the dialog by itself');
+      await until(() => page.evaluate(() => document.activeElement?.classList.contains('cp-dc-open') === true), 'the focus goes back to the Kararlar button');
       await openTab(stack, 'notes');
       await stack.locator('[data-group="notes"] button[id$="-notes"]').click();
       await until(async () => (await dlg.locator('[data-note]').count()) === 2, 'explicit access to user notes');
@@ -582,17 +587,12 @@ try {
       const sil = dlg.getByRole('button', { name: 'Sil: Toplantı notlarını oku', exact: true });
       await pause(500); await sil.focus(); await page.mouse.move(5, 5); await pause(300); await decideShot('6-sil-dugmesi');
       await page.keyboard.press('Enter');
-      await until(async () => (await dlg.locator('.cp-dc-empty').count()) === 1, '"Hepsi bitti"');
-      assert.equal((await dlg.locator('.cp-dc-empty').innerText()).trim(), 'Hepsi bitti');
-      assert.equal(await page.evaluate(() => document.activeElement?.closest('dialog[data-composer-plus-decide]') != null), true, 'the focus stays in the dialog');
+      await until(async () => (await dlg.count()) === 0, 'the last note closes the dialog by itself');
+      await until(() => page.evaluate(() => document.activeElement?.id?.endsWith('-notes') === true), 'the focus goes back to the notes button');
       await until(() => ['Not tamam: Kırtasiye siparişini ver', `Karar: ${DECISIONS[3][0]} → Türkçe yazılsın`].every((m) => calls.some((c) => c.newest === m)), 'Yaptım and the free text went as messages');
       const todoFile = join(where.home, '.dsh/storages/dsh-composer-plus/assistant-todos.json');
       await until(() => !JSON.parse(readFileSync(todoFile, 'utf8')).lists[sessionId].some((i) => i.text === 'Toplantı notlarını oku'), 'Sil removed the note on the Host', 5000);
       await pause(800); assert.equal(calls.slice(before10b).some((c) => c.newest === 'Not tamam: Toplantı notlarını oku'), false, 'Sil sends no message');
-      await page.mouse.move(5, 5); await pause(300); await decideShot('5-hepsi-bitti');
-      assert.equal(await dlg.locator('.cp-dc-empty:focus').count(), 1, 'empty state keeps focus after the removal response');
-      await dlg.locator('[data-dc="close"]').click();
-      await until(async () => (await dlg.count()) === 0, 'Kapat closes it');
       note('10: Kararlar: the new decisions opened it by itself (modal, the focus on the question; Esc closed it, the focus went to the button, not again); a click: a modal dialog over the page (blurred backdrop), the focus on the question; Gönder on with the recommended option preselected; ‹ › move without a message; one click sent "Karar: … → …" once, showed the next card and "✓ Gönderildi"; → moves; no options: the note; Esc closes, the focus goes back; Enter sent the preselected option once; Yaptım sent "Not tamam", Sil removed a note on the Host without a message');
       // 11. A new decision opens the dialog by itself (Furkan, 2026-11-26): the Damon chat shows, the message box is empty;
       // a centered modal with a blurred backdrop since 2026-12-10 (commit 3c8f14fa: the peek without a backdrop is gone).

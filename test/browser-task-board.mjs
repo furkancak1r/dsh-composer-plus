@@ -736,14 +736,19 @@ try {
       // Both selectors use the native ID, even across page unmounts.
       await pickProject('docs-site');
       await page.locator('button[aria-label="Damon"]').click();
-      const scope = page.locator('select[id$="-project-filter"]');
+      const scope = page.locator('button[id$="-project-filter"]');
       await scope.waitFor({ timeout: 15000 });
-      assert.equal(await scope.inputValue(), ids['docs-site']);
-      await scope.selectOption(ids['acme-web']);
+      assert.equal(await scope.getAttribute('data-cp-status-project-filter'), ids['docs-site']);
+      const pickPanelProject = async (id) => {
+        if ((await scope.getAttribute('aria-expanded')) !== 'true') await scope.click();
+        const menu = page.locator('[data-cp-status-project-menu]'); await menu.waitFor({ timeout: 5000 });
+        await menu.locator(`[data-cp-status-project="${id}"]`).click(); await menu.waitFor({ state: 'detached', timeout: 5000 });
+      };
+      await pickPanelProject(ids['acme-web']);
       await openBoard();
       await boardPage.locator('h1', { hasText: 'acme-web' }).waitFor();
       await page.locator('button[aria-label="Damon"]').click();
-      await scope.selectOption('');
+      await pickPanelProject('');
       await openBoard();
       await boardPage.locator('h1', { hasText: 'All projects' }).waitFor();
       assert.deepEqual(errors, []);

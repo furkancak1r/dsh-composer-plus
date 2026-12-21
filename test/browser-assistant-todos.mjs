@@ -355,7 +355,12 @@ try {
               assert.deepEqual(errors, []);
               return await panel.count();
             }, 'Damon panel available for handover', 5000);
-            await panel.locator('select[id$="-project-filter"]').selectOption(wid, { timeout: 5000 });
+            {
+              const trigger = panel.locator('button[id$="-project-filter"]');
+              if ((await trigger.getAttribute('aria-expanded')) !== 'true') await trigger.click();
+              const menu = panel.locator('[data-cp-status-project-menu]'); await menu.waitFor({ timeout: 5000 });
+              await menu.locator(`[data-cp-status-project="${wid}"]`).click(); await menu.waitFor({ state: 'detached', timeout: 5000 });
+            }
             await open('senden');
             const card = panel.locator('[data-key="' + selected.id + '"]');
             await card.hover();
@@ -532,7 +537,7 @@ try {
       await notesWait(0, 'the agent removed the done item');
       note('3: todo_list_remove from the agent (reason completed) removes the item');
 
-      // 4. Remove (Notes dialog) with one key, no confirmation; the focus stays in the dialog, then in the panel.
+      // 4. Remove (Notes dialog) with one key, no confirmation; the last note closes the dialog, the focus returns to the panel.
       await send('Remember: buy milk'); await notesWait(1, 'a note again');
       await openNotes();
       const removeButton = noteRow('Buy milk').getByRole('button', { name: 'Remove: Buy milk', exact: true });
@@ -543,10 +548,9 @@ try {
       const todoFile = join(dshHome, 'storages/dsh-composer-plus/assistant-todos.json');
       await until(async () => !JSON.parse(await readFile(todoFile, 'utf8')).lists[sessionId].some((i) => i.text === 'Buy milk'), 'removed on the Host', 5000);
       assert.equal(await page.locator('[role="alertdialog"]').count(), 0, 'no confirmation dialog');
-      assert.equal(await inDialog(), true, 'the focus stays in the dialog ("All done")');
-      await closeNotes();
-      await until(() => page.evaluate(() => document.activeElement?.closest('[data-composer-plus-todos]') != null), 'F-02: after Esc the focus is in the panel (the button is gone: its title)', 3000);
-      note('4: Remove (Notes dialog) removes at once (keyboard Enter), no confirmation; the focus stays in the dialog, then in the panel');
+      await until(async () => (await dlg.count()) === 0, 'the last note closes the dialog by itself', 5000);
+      await until(() => page.evaluate(() => document.activeElement?.closest('[data-composer-plus-todos]') != null), 'F-02: after the close the focus is in the panel (the notes button)', 3000);
+      note('4: Remove (Notes dialog) removes at once (keyboard Enter), no confirmation; the last note closes the dialog and the focus returns to the panel');
 
       // 5. Reload: the list stays. Another chat: no panel, no tools.
       await page.reload(); await input.waitFor({ timeout: 20000 });
@@ -593,10 +597,13 @@ try {
       await otherChat.waitFor();
       assert.equal(await panel.count(), 0);
       await assistantRow().click();
-      const scope = panel.locator('select[id$="-project-filter"]');
-      assert.equal(await scope.inputValue(), wid);
-      await scope.selectOption('');
-      assert.equal(await scope.inputValue(), '');
+      const scope = panel.locator('button[id$="-project-filter"]');
+      assert.equal(await scope.getAttribute('data-cp-status-project-filter'), wid);
+      if ((await scope.getAttribute('aria-expanded')) !== 'true') await scope.click();
+      await panel.locator('[data-cp-status-project-menu]').waitFor({ timeout: 5000 });
+      await panel.locator('[data-cp-status-project=""]').click();
+      await panel.locator('[data-cp-status-project-menu]').waitFor({ state: 'detached', timeout: 5000 });
+      assert.equal(await scope.getAttribute('data-cp-status-project-filter'), '');
       await filter('todo');
       await cards('suruyor', 'Call the bank').waitFor({ state: 'visible' });
       note('5a: project search isolates workspaces and opens the matching conversation');

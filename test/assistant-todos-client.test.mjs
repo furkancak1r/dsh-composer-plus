@@ -160,9 +160,9 @@ const statuses = new Map([['s-assistant', { running: false }], ['c-run', { runni
 const useSessionStatus = (pick) => pick(statuses);
 rt.clear();
 let renders = 0;
-const panel = () => {
+const panel = (extra = {}) => {
   rt.reset();
-  const out = Panels({ ...panelProps, useSessions, useSessionStatus, t });
+  const out = Panels({ ...panelProps, useSessions, useSessionStatus, t, ...extra });
   assert.equal(out.c[0][0].host, body, 'portaled into dsh\'s chat body, not into the right sidebar');
   const inner = out.c[0][0].portal; rt.reset(); renders += 1;
   return inner.t(inner.p);
@@ -201,13 +201,56 @@ assert.doesNotMatch(style.c[0], /cp-cs-views|cp-q-|cp-b-|data-view|\.cp-st-ask\{
   assert.equal(rootOf(tr).p['data-place'], 'side');
   assert.equal(placeBtn(tr), undefined);
   mem.delete('dsh-composer-plus.status-place');
-  const filter = (view) => find(view, (n) => n.t === 'select' && n.p.id?.endsWith('-project-filter'))[0];
-  assert.match(text(filter(tr)), /board.allProjects.*acme-web.*weather-cli/);
-  filter(tr).p.onChange({ target: { value: 'w-cli' } }); tr = panel();
-  assert.equal(filter(tr).p.value, 'w-cli');
-  assert.doesNotMatch(text(tr), /Research Rome/);
-  filter(tr).p.onChange({ target: { value: '' } }); tr = panel();
-  assert.match(text(tr), /Research Rome/);
+  // The project picker: a dsh-like dropdown (a trigger, then a search box and rows), not a native select. It lists
+  // only projects with something in the panel: a recent project or one with an item/task. Idle workspaces stay out.
+  const filterBtn = (view) => find(view, (n) => n.t === 'button' && n.p.id?.endsWith('-project-filter'))[0];
+  const openFilter = (view, extra = {}) => { const b = filterBtn(view); assert.ok(b, 'the project trigger'); assert.equal(b.p.type, 'button');
+    assert.equal(b.p['aria-haspopup'], 'menu'); if (b.p['aria-expanded'] !== true) b.p.onClick(); return panel(extra); };
+  const rowsOf = (view) => find(view, (n) => n.t === 'button' && n.p.role === 'menuitemradio' && n.p['data-cp-status-project'] !== undefined);
+  const searchOf = (view) => find(view, (n) => n.t === 'input' && n.p['data-cp-status-project-search'] !== undefined)[0];
+  const menuOf = (view) => find(view, (n) => n.p['data-cp-status-project-menu'] !== undefined)[0];
+  let tr2 = openFilter(tr);
+  assert.equal(filterBtn(tr2).p['aria-expanded'], true, 'the trigger says the menu is open');
+  assert.deepEqual(rowsOf(tr2).map((r) => r.p['data-cp-status-project']), ['', 'w-web', 'w-cli'], 'All projects and the active ones');
+  assert.equal(rowsOf(tr2)[0].p['aria-checked'], true, 'All projects is chosen');
+  assert.match(text(rowsOf(tr2)[1]), /acme-web/); assert.match(text(rowsOf(tr2)[2]), /weather-cli/);
+  // Search filters the rows (folded, so case and Turkish ı do not matter); a miss shows the empty line; Esc clears
+  // the box first, then closes; Enter picks the first matching project.
+  searchOf(tr2).p.onChange({ target: { value: 'WEATHER' } }); tr2 = panel();
+  assert.deepEqual(rowsOf(tr2).map((r) => r.p['data-cp-status-project']), ['', 'w-cli'], 'only the matching project stays');
+  searchOf(tr2).p.onChange({ target: { value: 'zzz' } }); tr2 = panel();
+  assert.deepEqual(rowsOf(tr2).map((r) => r.p['data-cp-status-project']), [''], 'no match: only All projects');
+  assert.equal(text(find(tr2, (n) => n.p['data-cp-status-project-empty'] !== undefined)[0]), 'projectPicker.empty');
+  let stopped = false;
+  menuOf(tr2).p.onKeyDown({ key: 'Escape', preventDefault() {}, stopPropagation() { stopped = true; } }); tr2 = panel();
+  assert.ok(stopped, 'Esc stays in the menu'); assert.equal(searchOf(tr2).p.value, '', 'the first Esc clears the search');
+  menuOf(tr2).p.onKeyDown({ key: 'Escape', preventDefault() {}, stopPropagation() {} }); tr2 = panel();
+  assert.equal(menuOf(tr2), undefined, 'the second Esc closes the menu');
+  tr2 = openFilter(tr2);
+  searchOf(tr2).p.onChange({ target: { value: 'weather' } }); tr2 = panel();
+  searchOf(tr2).p.onKeyDown({ key: 'Enter', preventDefault() {}, nativeEvent: { isComposing: false } }); tr2 = panel();
+  assert.equal(filterBtn(tr2).p['data-cp-status-project-filter'], 'w-cli', 'Enter picks the first match');
+  assert.match(text(filterBtn(tr2)), /weather-cli/);
+  assert.doesNotMatch(text(tr2), /Research Rome/);
+  tr2 = openFilter(tr2);
+  rowsOf(tr2)[0].p.onClick(); tr2 = panel();
+  assert.equal(filterBtn(tr2).p['data-cp-status-project-filter'], '', 'All projects clears the filter');
+  assert.match(text(tr2), /Research Rome/);
+  // An idle workspace (corvidkv) has nothing in the panel: it is not in the dropdown. A task of its own shows it.
+  const idleWs = (pick) => pick({ items: [{ workspaceId: 'w-idle', title: 'corvidkv', sessionIds: [] }], archivedSessionIds: [] });
+  let tr3 = panel({ useWorkspaces: idleWs }); tr3 = openFilter(tr3, { useWorkspaces: idleWs });
+  assert.deepEqual(rowsOf(tr3).map((r) => r.p['data-cp-status-project']), ['', 'w-web', 'w-cli'], 'an idle workspace is left out');
+  tasks = [...tasks, { id: 't-idle', title: 'Corvid task', state: 'waiting', started: NOW, projectId: 'w-idle' }];
+  await panelProps.store.load('s-assistant'); tr3 = panel({ useWorkspaces: idleWs }); tr3 = openFilter(tr3, { useWorkspaces: idleWs });
+  assert.deepEqual(rowsOf(tr3).map((r) => r.p['data-cp-status-project']), ['', 'w-web', 'w-cli', 'w-idle'], 'a waiting task shows its project');
+  tasks = tasks.filter((t) => t.id !== 't-idle');
+  // With nothing active or waiting at all (and no chosen project), the dropdown does not show at all.
+  const keep = { items, tasks, projects }; items = []; tasks = []; projects = [];
+  await panelProps.store.load('s-assistant');
+  const tr4 = panel({ useWorkspaces: idleWs });
+  assert.equal(filterBtn(tr4), undefined, 'nothing active: no project dropdown');
+  items = keep.items; tasks = keep.tasks; projects = keep.projects;
+  await panelProps.store.load('s-assistant'); tr = panel();
   // Folded at the right, the panel still shows its header (and an Onay card): the chat keeps its room (review).
   find(tr, (n) => n.t === 'button' && n.p.className === 'cp-td-head')[0].p.onClick(); tr = panel();
   assert.equal(rootOf(tr).p['data-open'], 'false', 'folded'); assert.equal(attrs.get('data-composer-plus-status-seat'), 'open', 'folded at the right: the chat stays moved left');
@@ -892,8 +935,8 @@ const cardsOf = (tr, g) => find(tr, (n) => n.t === 'li' && n.p.className === 'cp
   assert.ok(r.cv, 'the canvas'); assert.ok(typeof keyListener === 'function', 'Esc listens while the canvas is open');
   // The same data: the groups as islands (the mockup's places around the hub), every card of the list in its island, the
   // Onay card with its Approve, the Kararlar island with the notes' button.
-  const selector = find(r.cvTree, (n) => n.t === 'select' && n.p.id?.endsWith('-project-filter'))[0];
-  assert.ok(selector, 'canvas includes the project selector');
+  const selector = find(r.cvTree, (n) => n.t === 'button' && n.p.id?.endsWith('-project-filter'))[0];
+  assert.ok(selector, 'canvas includes the project selector'); assert.equal(selector.p['aria-haspopup'], 'menu');
   const islandKeys = r.cv.p.islands.map((i) => i.key);
   // Güncellemeler: the reply cards (assistantReplyCards is on); Özet only with a summary or Projects open.
   assert.deepEqual(islandKeys, ['updates', 'onay', 'senden', 'sorun', 'suruyor', 'bitti', 'kararlar'], 'the islands: the panel\'s groups');

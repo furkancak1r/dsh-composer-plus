@@ -11,7 +11,8 @@
 //   double send of one item sends once; the "Başka bir cevap" text belongs to its card; an answered item stays hidden
 //   until Damon removes it (no 60 s return); DecidePeek opens the dialog by itself for a new decision (canPeek).
 // - No options: no option button, "Damon seçenek eklemedi", Atla/Sonra/the field still work.
-// - After the decisions: the other notes with Yaptım ("Not tamam: <item>") and Atla; at the end "Hepsi bitti" + Kapat.
+// - After the decisions: the other notes with Yaptım ("Not tamam: <item>") and Atla; the last answer closes the dialog
+//   by itself (no "Hepsi bitti" screen; an empty opening keeps it).
 // - Esc (the dialog's cancel event), × and a click on the backdrop close it (the pointer down and up on it, not a text
 //   selection that ends outside); the dialog's keys do not leave it.
 // - Sil (Damon, 2026-11-24): removes a note at once through the panel's remove; a failure brings it back.
@@ -210,13 +211,14 @@ btn('later').p.onClick(); render(); assert.deepEqual(decide.later, ['d2']);
 clock += 500;
 field().p.onChange({ target: { value: '  Hafta sonu alınsın  ' } }); render();
 assert.equal(btn('send').p.disabled, undefined, 'Gönder is never disabled'); assert.equal(btn('send').p['aria-label'], 'Gönder: Hafta sonu alınsın', 'its name says what it sends');
+const beforeLastDecision = closed;
 press('Enter', { closest: (sel) => (sel === '.cp-dc-other input' ? {} : null) }); await flush(); render(); clock += 500;
 assert.deepEqual(sent.at(-1), ['s-a', 'Karar: Karar ver: yedek gece mi alınsın? → Hafta sonu alınsın'], 'another answer');
 assert.equal(noteRows().length, 0, 'finishing decisions does not open notes');
-assert.match(text(tree), /Hepsi bitti/);
+assert.equal(closed, beforeLastDecision + 1, 'the last decision closes the dialog by itself (no "Hepsi bitti" screen)');
 notesOnly = true; render();
 assert.deepEqual(noteRows().map((n) => n.p['data-note']), ['n1', 'n2'], 'explicit Notes access');
-// The notes: Yaptım sends "Not tamam: <item>", Atla hides it here, Sil removes it (the old ×); then "Hepsi bitti" and Kapat.
+// The notes: Yaptım sends "Not tamam: <item>", Atla hides it here, Sil removes it (the old ×); the last one closes the dialog.
 const rowBtns = (id) => find(noteRows().find((n) => n.p['data-note'] === id), (n) => n.t === 'button');
 assert.deepEqual(rowBtns('n1').map(text), ['Yaptım', 'Atla', 'Sil'], 'Yaptım, Atla and Sil on each note');
 assert.equal(rowBtns('n1')[2].p['aria-label'], 'Sil: Kırtasiye siparişini ver');
@@ -232,15 +234,16 @@ failRemove = false; clock += 500; busy = true; render();
 assert.equal(rowBtns('n2')[2].p['aria-disabled'], true); rowBtns('n2')[2].p.onClick(); await flush(); render();
 assert.deepEqual(removed, ['n2'], 'nothing while another change runs');
 busy = false; clock += 500; render();
+const beforeLastNote = closed;
 rowBtns('n2')[2].p.onClick(); await flush(); render();
 assert.deepEqual(removed, ['n2', 'n2'], 'Sil calls the panel\'s remove'); assert.ok(decide.answered.has('n2'), 'and hides it');
 assert.equal(sent.at(-1)[1], 'Not tamam: Kırtasiye siparişini ver', 'Sil sends no message');
-assert.equal(noteRows().length, 0); assert.match(text(tree), /Hepsi bitti/);
-assert.equal(focused.at(-1), 'rest', 'the end line gets the focus');
+assert.equal(noteRows().length, 0);
+assert.equal(closed, beforeLastNote + 1, 'the last note closes the dialog by itself');
 // Furkan, 2026-11-26: an answered card did come back after 60 s. Now it stays hidden while Damon has not removed it.
 clock += 3600000; render();
 assert.equal(current(), undefined, 'an hour later no answered decision is back'); assert.equal(noteRows().length, 0, 'and no done or removed note');
-btn('close').p.onClick(); assert.equal(closed, 1, 'Kapat closes it');
+assert.equal(closed, beforeLastNote + 1, 'no second close for an empty dialog');
 notesOnly = false;
 // A decision card has Sil too; the "Başka bir cevap" text belongs to its card (the next card's field is empty).
 {

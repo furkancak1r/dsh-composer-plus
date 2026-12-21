@@ -4595,6 +4595,26 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       // whole. Inline parts, so the text reads as one line ("List 01:56 AM") for a screen reader and innerText.
       + `[${TODOS_ATTR}] .cp-st-top{display:flex;align-items:center;gap:2px;padding-right:6px}[${TODOS_ATTR}] .cp-st-top>h2{display:flex;flex:1;min-width:0}`
       + `[${TODOS_ATTR}] .cp-td-head{display:flex;align-items:center;gap:4px;flex:1;min-width:0;padding:8px 4px 8px 10px;border:0;background:none;color:inherit;font:inherit;text-align:left;white-space:nowrap;cursor:pointer;border-radius:var(--dsw-radius-lg,12px)}`
+      // The project picker in the panel (and on the canvas bar), like the board's project dropdown: a borderless
+      // trigger with a folder and a chevron, then a popover with a search box and one row per project that has something
+      // in the panel (a recent project, or a project with an item or task). Idle workspaces stay out of it.
+      + `[${TODOS_ATTR}] .cp-st-pf{position:relative;min-width:0;box-sizing:border-box}`
+      + `[${TODOS_ATTR}] .cp-st-pfbtn{display:flex;align-items:center;gap:8px;width:100%;height:34px;min-width:0;padding:0 10px;box-sizing:border-box;border:0;border-radius:10px;background:none;color:var(--dsw-alias-label-primary);font:inherit;font-size:13px;line-height:1.4;text-align:left;cursor:pointer}`
+      + `[${TODOS_ATTR}] .cp-st-pfbtn:hover{background:var(--dsw-alias-interactive-bg-hover)}[${TODOS_ATTR}] .cp-st-pfbtn[aria-expanded="true"]{background:var(--dsw-alias-interactive-bg-active)}`
+      + `[${TODOS_ATTR}] .cp-st-pfbtn>:first-child{flex:none;display:inline-flex;align-items:center;color:var(--dsw-alias-label-secondary)}[${TODOS_ATTR}] .cp-st-pfchev{flex:none;display:inline-flex;align-items:center;color:var(--dsw-alias-label-tertiary)}`
+      + `[${TODOS_ATTR}] .cp-st-pfname{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}`
+      + `[${TODOS_ATTR}] .cp-st-pfmenu{position:absolute;left:0;top:calc(100% + 6px);z-index:40;width:max(100%,240px);max-width:min(320px,calc(100vw - 24px));max-height:min(420px,calc(100vh - 140px));display:flex;flex-direction:column;gap:2px;padding:8px;box-sizing:border-box;border:.5px solid var(--dsw-alias-border-l2);border-radius:14px;background:var(--dsw-alias-bg-base);box-shadow:0 10px 30px rgba(0,0,0,.14);font-size:13px;line-height:1.5;overflow:hidden}`
+      + `${DARK} [data-composer-plus-todos] .cp-st-pfmenu{background:var(--dsw-alias-bg-layer-2,var(--dsw-alias-bg-base))}`
+      + `[${TODOS_ATTR}] .cp-st-pfsearch{flex:none;width:100%;height:34px;margin:0 0 6px;padding:0 10px;box-sizing:border-box;border:.5px solid var(--dsw-alias-border-l2);border-radius:10px;background:none;color:inherit;font:inherit;font-size:13px;min-width:0}`
+      + `[${TODOS_ATTR}] .cp-st-pfsearch:focus{outline:2px solid var(--dsw-alias-interactive-border-focus,#3b82f6);outline-offset:-1px}`
+      + `[${TODOS_ATTR}] .cp-st-pfrows{flex:1 1 auto;min-height:0;display:flex;flex-direction:column;gap:2px;overflow-y:auto;overscroll-behavior:contain}`
+      + `[${TODOS_ATTR}] .cp-st-pfrow{display:flex;align-items:center;gap:8px;width:100%;min-height:34px;padding:6px 10px;border:0;border-radius:10px;background:none;color:inherit;font:inherit;font-size:13px;text-align:left;cursor:pointer;min-width:0}`
+      + `[${TODOS_ATTR}] .cp-st-pfrow:hover,[${TODOS_ATTR}] .cp-st-pfrow:focus-visible{background:var(--dsw-alias-interactive-bg-hover)}`
+      + `[${TODOS_ATTR}] .cp-st-pfrow[aria-checked="true"]{background:var(--dsw-alias-interactive-bg-active);font-weight:500}`
+      + `[${TODOS_ATTR}] .cp-st-pfrow>:first-child{flex:none;display:inline-flex;align-items:center;justify-content:center;width:16px;color:var(--dsw-alias-label-secondary)}`
+      + `[${TODOS_ATTR}] .cp-st-pfrowname{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}`
+      + `[${TODOS_ATTR}] .cp-st-pfcheck{flex:none;width:14px;color:var(--dsw-alias-label-secondary);text-align:center;font-size:12px}`
+      + `[${TODOS_ATTR}] .cp-st-pfempty{padding:4px 10px;color:var(--dsw-alias-label-tertiary);font-size:12px}`
       + `[${TODOS_ATTR}] .cp-st-time,[${TODOS_ATTR}] .cp-td-count{color:var(--dsw-alias-label-tertiary);font-size:11px;font-variant-numeric:tabular-nums;white-space:nowrap}[${TODOS_ATTR}] .cp-st-time{flex:1 1 auto;width:0;overflow:hidden;text-overflow:ellipsis;text-align:left;font-weight:500}`
       + `[${TODOS_ATTR}] .cp-st-time[data-split]{display:flex;flex-direction:column-reverse;height:18px}[${TODOS_ATTR}] .cp-st-tx{flex:none;overflow:hidden;text-overflow:ellipsis;white-space:normal}[${TODOS_ATTR}] .cp-st-tx>span{white-space:nowrap}`
       + `[${TODOS_ATTR}] .cp-st-body{overflow-y:auto;padding:0 6px 6px}`
@@ -5625,6 +5645,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       const focusIn = React.useRef(false); // the focus went into the dialog last (not into the message box or the page)
       const keys = React.useRef(() => {});
       const close = React.useRef(onClose); close.current = onClose;
+      const hadOpen = React.useRef(false);
       const { decisions, notes: others } = decisionQueue(notes, decide);
       // Live options retain their original offer. Never send them as todo answers.
       const pickItem = choice && { id: `choice:${choice.offer.seq}`, text: choice.offer.topic ?? t('queue.choiceTitle', { name: ASSISTANT_NAME }) };
@@ -5636,6 +5657,14 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       pinned.current = current?.id ?? null; place.current = index;
       const shownNotes = notesOnly ? others.filter((i) => !noteSkips.has(i.id)) : [];
       const skippedCount = decisions.filter((i) => skipped.has(i.id)).length;
+      // After the last decision or note is answered, skipped or removed there is nothing left to show: the dialog
+      // closes by itself (Furkan, 2026-12-21: "şu uyarı çıkmasın tamam gönder diyorum zaten"), no "Hepsi bitti" screen.
+      // An empty dialog opened on purpose (nothing waiting) keeps its "Hepsi bitti" line.
+      const openCount = (current === undefined ? 0 : 1) + shownNotes.length + skippedCount;
+      if (openCount > 0) hadOpen.current = true;
+      React.useLayoutEffect(() => {
+        if (hadOpen.current && openCount === 0) close.current();
+      }, [openCount]);
       React.useLayoutEffect(() => {
         const d = ref.current;
         if (d == null) return undefined;
@@ -6632,6 +6661,10 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       const [open, setOpen] = React.useState(true);
       const [expanded, setExpanded] = React.useState(() => new Set());
       const [projectsOpen, setProjectsOpen] = React.useState(false);
+      const [projectMenu, setProjectMenu] = React.useState(false);
+      const [projectQuery, setProjectQuery] = React.useState('');
+      const projectMenuRef = React.useRef(null);
+      const projectSearchRef = React.useRef(null);
       const [tabPick, setTabPick] = React.useState(() => statusTabs.get(sessionId) ?? null); // the tab that you chose (else the first tab with cards)
       const [dismissed, setDismissed] = React.useState(readDismissed);
       const [doneSeen, setDoneSeen] = React.useState(() => readNumber(DONE_SEEN_KEY));
@@ -6671,6 +6704,15 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       // (also one that waited before the canvas opened, and each new one), and the focus goes into it (reviews 1 and 2).
       // An Auto Review ask that Allow for this chat answers by itself waits for nobody (review 3).
       const asked = typeof useSessionStatus === 'function' ? useSessionStatus((s) => { const p = s?.get?.(sessionId)?.pendingInteraction; return p == null || (isAutoReviewAsk(p) && isGranted(sessionId, p.toolName)) ? '' : String(p.key ?? p.kind ?? '?'); }) : '';
+      // The project dropdown closes on a press outside it; its search gets the focus when it opens.
+      React.useEffect(() => {
+        if (!projectMenu) return undefined;
+        const doc = globalThis.document;
+        const onDown = (ev) => { if (projectMenuRef.current?.contains?.(ev.target) === false) setProjectMenu(false); };
+        doc?.addEventListener?.('pointerdown', onDown, true);
+        setTimeout(() => projectSearchRef.current?.focus?.(), 0);
+        return () => doc?.removeEventListener?.('pointerdown', onDown, true);
+      }, [projectMenu]);
       const focusSeat = React.useRef(false);
       // The Kararlar dialog: false (closed) or true (open: with the Kararlar button, or by itself for a new
       // decision — a centered modal with a blurred backdrop either way, Furkan 2026-12-10).
@@ -7119,6 +7161,12 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
         setTimeout(() => { const el = globalThis.document?.getElementById?.(rowId(p)); el?.scrollIntoView?.({ block: 'nearest' }); el?.focus?.(); }, 0);
       };
       const owners = projectOwners(all.projects);
+      // The project picker lists only projects with something in the panel (a recent project from the Host, or an item /
+      // task that belongs to it); an idle workspace that has nothing to do with the status panel stays out of it.
+      const activeProjectIds = new Set(loaded.projects.map((p) => p.id));
+      for (const item of Array.isArray(all.items) ? all.items : []) { const id = statusOwner(item, owners); if (id) activeProjectIds.add(id); }
+      for (const task of all.tasks) { const id = statusOwner(task, owners, owners.has(task.id) || (task.chat && task.projectId == null)); if (id) activeProjectIds.add(id); }
+      const projectOptions = all.projects.filter((p) => activeProjectIds.has(p.id) || p.id === projectId);
       const recent = loaded.projects.filter((p) => (!projectId || p.id === projectId) && all.projects.some((row) => row.id === p.id))
         .map((p) => ({ ...p, chats: p.chats.filter((c) => owners.get(c.id) === p.id) }));
       const list = state.items ?? [];
@@ -7296,12 +7344,48 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
           anchor: React.createElement('button', { id: `${headId}-menu`, type: 'button', className: 'cp-td-btn', 'aria-haspopup': 'menu', 'aria-expanded': menuOpen, 'aria-label': menuLabel, title: menuLabel,
             'data-composer-plus-status-menu': '', onClick: () => setMenuKey(menuOpen ? null : 'head') }, React.createElement(TodoIcon, { name: 'IconEllipsisOutlineRegular', glyph: '…' })) }, ...headRows);
       escRef.current = closeCanvas;
-      const projectFilter = !projectId && all.projects.length === 0 ? null : React.createElement('select', { key: 'project-filter', id: `${headId}-project-filter`, 'aria-label': t('status.projects'),
-            style: { width: canvas ? 'auto' : '100%', maxWidth: canvas ? '200px' : '100%', margin: '4px 0', font: 'inherit', color: 'inherit', background: 'inherit' },
-            value: projectId, onChange: (ev) => { setProjectId(ev.target.value); setQi(0); setOpen(true); } },
-            React.createElement('option', { value: '' }, t('board.allProjects')),
-            projectId && !state.projects.length ? React.createElement('option', { value: projectId, disabled: true }, projectId) : null,
-            all.projects.map((p) => React.createElement('option', { key: p.id, value: p.id }, uniqueStatusProject(all.projects, p.title) ? p.title : `${p.title} · ${p.id}`)));
+      const projectTitle = (p) => (uniqueStatusProject(all.projects, p.title) ? p.title : `${p.title} · ${p.id}`);
+      const selectedProject = projectId ? all.projects.find((p) => p.id === projectId) : undefined;
+      const projectLabel = projectId ? (selectedProject ? projectTitle(selectedProject) : projectId) : t('board.allProjects');
+      const projectTerms = statusFold(projectQuery.trim()).split(/\s+/).filter(Boolean);
+      const shownProjectOptions = projectOptions.filter((p) => projectTerms.every((term) => statusFold(p.title).includes(term) || statusFold(p.id).includes(term)));
+      const focusProjectButton = () => setTimeout(() => globalThis.document?.getElementById?.(`${headId}-project-filter`)?.focus?.(), 0);
+      const closeProjectMenu = () => { setProjectMenu(false); focusProjectButton(); };
+      const pickProject = (id) => {
+        setProjectId(id); setQi(0); setOpen(true); setProjectMenu(false); setProjectQuery('');
+        focusProjectButton();
+      };
+      const projectRow = (id, label, icon) => React.createElement('button', { key: id === '' ? 'all' : id, type: 'button', role: 'menuitemradio', 'aria-checked': projectId === id,
+        className: 'cp-st-pfrow', 'data-cp-status-project': id, title: id === '' ? undefined : label, onClick: () => pickProject(id) },
+        icon, React.createElement('span', { className: 'cp-st-pfrowname' }, label),
+        React.createElement('span', { className: 'cp-st-pfcheck', 'aria-hidden': true }, projectId === id ? '✓' : ''));
+      const projectFilter = !projectId && projectOptions.length === 0 ? null : React.createElement('div', { key: 'project-filter', ref: projectMenuRef, className: 'cp-st-pf',
+            style: { width: canvas ? 'auto' : '100%', maxWidth: canvas ? '220px' : '100%', margin: canvas ? 0 : '2px 0' },
+            onBlur: (ev) => { if (ev.relatedTarget != null && projectMenuRef.current?.contains?.(ev.relatedTarget) === false) setProjectMenu(false); } },
+            React.createElement('button', { id: `${headId}-project-filter`, type: 'button', className: 'cp-st-pfbtn', 'data-cp-status-project-filter': projectId,
+              'aria-haspopup': 'menu', 'aria-expanded': projectMenu, 'aria-controls': projectMenu ? `${headId}-project-menu` : undefined,
+              'aria-label': `${t('status.projects')}: ${projectLabel}`, title: `${t('status.projects')}: ${projectLabel}`,
+              onClick: () => { setProjectMenu((v) => !v); setProjectQuery(''); } },
+              React.createElement(TodoIcon, { name: 'IconFolderOpenOutlineRegular', glyph: '▤' }),
+              React.createElement('span', { className: 'cp-st-pfname' }, projectLabel),
+              primitives.IconChevronDownOutlineRegular === undefined ? React.createElement('span', { className: 'cp-st-pfchev', 'aria-hidden': true }, '▾') : React.createElement(primitives.IconChevronDownOutlineRegular, { size: 12, 'aria-hidden': true })),
+            projectMenu ? React.createElement('div', { id: `${headId}-project-menu`, className: 'cp-st-pfmenu', 'data-cp-status-project-menu': '', role: 'menu', 'aria-label': t('status.projects'),
+              onKeyDown: (ev) => {
+                if (ev.key !== 'Escape') return;
+                ev.preventDefault(); ev.stopPropagation();
+                if (projectQuery !== '') { setProjectQuery(''); projectSearchRef.current?.focus?.(); return; }
+                closeProjectMenu();
+              } },
+              React.createElement('input', { ref: projectSearchRef, type: 'search', className: 'cp-st-pfsearch', 'data-cp-status-project-search': '', value: projectQuery,
+                placeholder: t('projectPicker.search'), 'aria-label': t('projectPicker.search'), autoComplete: 'off', spellCheck: false,
+                onChange: (ev) => setProjectQuery(ev.target.value),
+                onKeyDown: (ev) => { if (ev.key === 'Enter' && ev.nativeEvent?.isComposing !== true) { ev.preventDefault(); const first = projectTerms.length === 0 ? undefined : shownProjectOptions[0]; if (first !== undefined) pickProject(first.id); } } }),
+              React.createElement('div', { className: 'cp-st-pfrows', 'data-cp-status-project-list': '' },
+                projectRow('', t('board.allProjects'), lineIcon('M3 3h4v4H3zM9 3h4v4H9zM3 9h4v4H3zM9 9h4v4H9z')),
+                ...shownProjectOptions.map((p) => projectRow(p.id, projectTitle(p), React.createElement(TodoIcon, { name: 'IconFolderOpenOutlineRegular', glyph: '▤' }))),
+                projectTerms.length > 0 && shownProjectOptions.length === 0 ? React.createElement('div', { role: 'status', className: 'cp-st-pfempty', 'data-cp-status-project-empty': '' }, t('projectPicker.empty')) : null)
+            ) : null
+          );
       const globalApproval = !projectId || !rawOffer ? null : React.createElement('button', { key: 'global-approval', type: 'button', className: 'cp-cs-act',
         'data-global-approval': '', onClick: () => { setProjectId(''); setQi(0); setOpen(true); } }, t('cards.onay'), ' · ', t('board.allProjects'));
       if (canvas) {
