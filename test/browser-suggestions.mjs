@@ -217,19 +217,15 @@ try {
       await page.mouse.move(10, 10); await shot('1-window', sgDialog);
       note('2: the window opened by itself with the cards');
 
-      // 3. The card's × deletes it; one click sends once; Escape closes (no badge after opening).
+      // 3. The card's × deletes it; the remaining card stays for step 4; Escape closes (no badge after opening).
+      // A successful send consumes its card (tested in step 5, where another card stays so the window stays open).
       const delBtn = sgDialog.locator('[data-suggestion-delete]').first();
       assert.match(await delBtn.getAttribute('aria-label') ?? '', /Delete suggestion: Tests in CI/, 'the × names its card');
       await delBtn.click();
       await until(async () => (await sgDialog.locator('[data-suggestion]').count()) === 1, 'the deleted card is gone', 20000);
       assert.doesNotMatch(await sgDialog.locator('[data-suggestion]').first().innerText(), /Tests in CI/, 'the deleted card left');
+      assert.match(await sgDialog.locator('[data-suggestion]').first().innerText(), /Shared log view/, 'the other card stays');
       note('3a: × deletes the card');
-      await pause(500); // the dialog's 400 ms click guard between the delete and the send
-      const firstCard = sgDialog.locator('[data-suggestion]').first();
-      await firstCard.click();
-      await until(async () => (await sgDialog.locator('[data-dc-sent]').innerText()).trim() !== '', 'the sent line', 20000);
-      assert.equal(await firstCard.getAttribute('aria-disabled'), 'true', 'a sent card does not send again');
-      assert.match(await sgDialog.locator('[data-dc-sent]').innerText(), /Shared log view/, 'the send is confirmed');
       await page.keyboard.press('Escape');
       await sgDialog.waitFor({ state: 'hidden', timeout: 5000 });
       assert.equal(await panel.locator('[data-suggest-count]').count(), 0, 'opened: no badge');
@@ -299,6 +295,15 @@ try {
       assert.doesNotMatch(texts2.join('\n'), /Tests in CI|Shared log view/, 'the old and deleted cards do not come again');
       assert.equal(await badge.count(), 0, 'opened: the badge clears');
       await settle(page); await page.mouse.move(10, 10); await shot('2-window-cards', sgDialog);
+      // 5b. One click sends once; the Host consumes that card, the sent line confirms it, the other card stays.
+      await pause(500); // the dialog's 400 ms click guard
+      await sgDialog.locator('[data-suggestion]').first().click();
+      await until(async () => (await sgDialog.locator('[data-dc-sent]').innerText()).trim() !== '', 'the sent line', 20000);
+      assert.match(await sgDialog.locator('[data-dc-sent]').innerText(), /Weekly backup check/, 'the send is confirmed');
+      await until(async () => (await sgDialog.locator('[data-suggestion]').count()) === 1, 'the sent card is consumed', 20000);
+      assert.match(await sgDialog.locator('[data-suggestion]').first().innerText(), /One-page deploy status/, 'the other card stays');
+      assert.doesNotMatch(await sgDialog.locator('[data-suggestion]').first().innerText(), /Weekly backup check/, 'a sent card does not show again');
+      note('5b: one click sends once; the sent card is consumed and the other stays');
       await page.keyboard.press('Escape'); await sgDialog.waitFor({ state: 'hidden', timeout: 5000 });
       await composer.click(); await page.keyboard.press(process.platform === 'darwin' ? 'Meta+A' : 'Control+A'); await page.keyboard.press('Backspace');
       note('5: cards that came while typing: the badge 2; one click showed those 2 cards and asked nothing; only new cards came');

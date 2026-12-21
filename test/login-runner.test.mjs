@@ -13,7 +13,8 @@ const app = '/Applications/DeepSeek Harness.app';
 const exe = app + '/Contents/MacOS/DeepSeek Harness';
 const runtime = app + '/Contents/Resources/app.asar/dsh';
 const host = runtime + '/node_modules/@deepseek-ai/dsh-desktop-host/lib/index.js';
-const fixture = (name, fn) => test(name, { skip: process.platform === 'win32' }, async (t) => {
+// LaunchAgents and plutil are macOS-only; Linux CI has no trusted /opt node path for this fixture.
+const fixture = (name, fn) => test(name, { skip: process.platform !== 'darwin' }, async (t) => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'cp-login-')));
   const home = join(root, 'Home & Demo');
   const dsh = join(home, 'Harness <test>');
@@ -87,6 +88,13 @@ function inspect(path, args, home, dsh) {
     assert.ok(path.endsWith('/' + data.Label + '.plist'));
   }
 }
+
+test('non-macOS reports unsupported and refuses to enable', async () => {
+  const runner = createLoginRunner({ platform: 'linux', argv: [process.execPath, '/tmp/not-dsh'] });
+  assert.equal(runner.status().supported, false);
+  assert.equal(runner.status().reason, 'macos-only');
+  await assert.rejects(runner.setOn(true), /macos-only/);
+});
 
 fixture('web: opt-in only, no duplicate start or forced quit, validated CLI and private home', async ({ web, home, dsh, calls, agents, plist, cli }) => {
   const runner = createLoginRunner(web);

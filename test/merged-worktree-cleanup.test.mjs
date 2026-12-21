@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash, createHmac } from 'node:crypto';
@@ -327,6 +327,11 @@ for (const mode of ['storage rollback','cache purge','cache symlink','head symli
     // Include a legacy in-storage head, the old switch, key and all receipts.
     cpSync(head,f.dir+'.head');
     cpSync(storage,prior,{recursive:true});
+    // Node 22's cpSync does not keep directory modes: restore the private 0700/0600 shape the store requires.
+    for (const name of ['.',...readdirSync(prior,{recursive:true})]) {
+      const path=join(prior,name);
+      chmodSync(path,lstatSync(path).isDirectory()?0o700:0o600);
+    }
     f.restart();
     assert.equal((await f.toggle(false)).status,200);
     f.stop();

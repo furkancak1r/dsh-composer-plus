@@ -23,6 +23,14 @@ Furkan's requests in this session: merge all non-main branches into main, finish
 - Files: `package.json`, the two `dsh-composer-plus@1.46.0` README lines in all 13 READMEs, `release-notes.json` (13 languages, same shape, no code spans), `test/release-notes.test.mjs` (checks the 1.46.0 notes), this plan record.
 - Open after this commit: push main, read CI jobs (test, test-node22, browser), create GitHub release v1.46.0 with notes.en and assets/active.txt + assets/installed.txt, watch release.yml, verify GitHub latest and registry version, update awesome-dsh-plugin entry when its line changes, update the live copy from this commit with a backup, run live-copy-check after (must print MATCH <this commit> newest main commit), update Obsidian memory and project page.
 
+## CI fixes after 799748fb (2026-12-21)
+
+The first CI run on 799748fb failed: `login-runner.test.mjs` used macOS LaunchAgent/plutil paths on the Linux runner; `merged-worktree-cleanup.test.mjs` storage rollback failed on Node 22 because `cpSync` does not preserve directory modes; `browser-suggestions.mjs` still expected a sent card to stay, while commit 55404cd5 (documented in docs/features.json) consumes a sent suggestion on the Host. Fix commit:
+- `test/login-runner.test.mjs`: fixture skips outside macOS; a new non-macOS test runs everywhere and checks `supported: false`, `reason: 'macos-only'` and the rejected enable.
+- `test/merged-worktree-cleanup.test.mjs`: the copied storage fixture restores private 0700 directory / 0600 file modes after `cpSync`.
+- `test/browser-suggestions.mjs`: step 3 deletes one card and keeps the other; step 5b sends a card and checks the sent line, the consumed card and the remaining card.
+Checks: `node test/login-runner.test.mjs` 10/10; Node 22 `test/merged-worktree-cleanup.test.mjs` 56/56; `browser-suggestions.mjs` on dsh 0.2.1-rc.2 PASS; `npm test` 209/209 in 142 s.
+
 # Release 1.45.1 (branch chore/release-chat-read-fix, base main 900f99fc, 2026-12-21)
 
 Approvals: Furkan typed them in the Assistant chat on 2026-12-21. Token 2026-12-21-onay-4: release the chat_read fix (main 900f99fc) as a version and put it into the live copy; version, README version lines and release notes in 13 languages; one review, main push, CI, GitHub release and npm publish. Token 2026-12-21-onay-6: change the three 1.45.0-specific asserts in test/release-notes.test.mjs to checks of the 1.45.1 notes, and fix review findings in the notes of all 13 languages. Outside the approval: a branch push, the awesome-dsh-plugin PR, Tether, a DSH restart, and the removal of a branch, worktree or cache folder.
