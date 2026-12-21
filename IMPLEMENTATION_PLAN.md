@@ -14992,3 +14992,15 @@ Checks:
 - `node scripts/live-copy-check.mjs` on the real live copy (read only): `MATCH ef0eaab5 Release 1.45.1: version, release notes in 13 languages, plan record (newest main commit)`, exit 0.
 - `git diff --check`: clean.
 - Not done here: branch push, main merge (the main checkout merges this branch with the other remaining branches), cache cleanup in `~/Library/Caches/cp-pkg-check-1220`.
+
+
+## Status panel hover-only card growth (1.50.3, 2026-12-21)
+
+Furkan's request: "sağ panelde hover gelince tüm projeler vs büyüyor ama sadece üstüne gelinen büyüsün".
+
+- `src/client/10-core.js`: replaced the body-wide `:hover` collapse rule with a per-card rule: `.cp-cs-btns` collapses unless the card is `:hover`, `:has(:focus-visible)`, `:has([data-more][aria-expanded="true"])`, `:has(details[open])`, or a Senden/choice card; added a `data-cp-hold` marker on a focused card during a pointer press on another card's button (released after the click) so the click is not lost; removed the unused `data-menu-open` body marker/`bodyMenus`.
+- `test/browser-panel-narrow.mjs`: check 3 asserts only the hovered card's row is shown and grows and keyboard Tab opens the focused card's row; check 5 keeps the mousedown/up/click check with focus in the first card.
+- `test/assistant-todos-client.test.mjs`: checks the card menu anchor's `aria-expanded` mark.
+- Checks: `browser-panel-narrow.mjs` PASS on dsh 0.2.0-rc.2 and 0.2.2-rc.5; `browser-assistant-todos.mjs` PASS on dsh 0.2.0-rc.2; `npm test` 218/218; patch release 1.50.3, 13-language notes, README version notes; awesome-dsh-plugin line unchanged (no PR).
+
+Last checkpoint: release 1.50.3 commit; see chat for CI, GitHub release, npm verification and live-copy results.

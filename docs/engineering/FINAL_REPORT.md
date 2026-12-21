@@ -64,3 +64,9 @@ Base: `main 8f978af6` (release 1.49.0). Work is in the 1.50.0 release commit on 
 ## 1.50.2 review follow-up (2026-12-21)
 
 - Fixed the two P3 findings from the 1.50.1 review: removed the dead `data-cp-project-host` exception in `useRowHosts`, and added a `ProjectSearchMenu` fallback overlay from `assistantTodos` so Search in this project works on dsh 0.2.0/0.2.1 even when Copy path and Pin project are off (native contextMenus on 0.2.2+ and mounted legacy ProjectPathMenu keep priority). Unit test in `test/project-tools.test.mjs`; `test/browser-assistant-todos.mjs` now disables copyProjectPath/projectPin and PASS on dsh 0.2.0-rc.2 (step 5a uses the fallback). Full `npm test` 218/218; patch release 1.50.2 with 13-language notes and live copy update; awesome-dsh-plugin line unchanged (no PR).
+
+
+## 1.50.3 hover follow-up (2026-12-21)
+
+- **Assistant status panel**: only the card under the pointer shows its buttons and grows; other cards keep their rows collapsed, unless a card has keyboard focus or its own "…" menu is open. The old body-wide hover rule expanded every card when the pointer entered the tab body. A focused card is held open during a mousedown on another card's button so the click lands before the rows move. Removed the unused `data-menu-open` body marker.
+- **Verification**: `test/browser-panel-narrow.mjs` PASS on dsh 0.2.0-rc.2 and 0.2.2-rc.5; `test/browser-assistant-todos.mjs` PASS on dsh 0.2.0-rc.2; full `npm test` 218/218; patch release 1.50.3 with 13-language notes and live copy update; awesome-dsh-plugin line unchanged (no PR).

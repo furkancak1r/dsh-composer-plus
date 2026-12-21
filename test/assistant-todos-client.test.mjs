@@ -379,17 +379,18 @@ assert.match(text(taskCard(root, 'c-run')), /cards\.suruyor: .*Research Rome/, '
 { const when = find(taskCard(root, 'c-run'), (n) => n.p?.className === 'cp-cs-when')[0]; assert.ok(when, 'the time line'); assert.match(text(when), /dk|min/, 'the time it runs'); }
 find(taskCard(root, 'c-run'), (n) => n.t === 'button' && n.p.className === 'cp-cs-title')[0].p.onClick(); assert.deepEqual(opened, ['c-run'], 'the title opens the task\'s chat');
 showTab('suruyor');
-// A card's open "…" menu (dsh portals it out of the tab body) keeps the button rows of the body (data-menu-open), only
-// while the card of that menu is in the body: not for a key that stays after its card left, not for the header's menu.
+// A card's open "…" menu (dsh portals it out of the tab body) keeps its own card's button row open through the anchor's
+// aria-expanded (CSS above); closing it clears the mark.
 {
-  const menuOpen = () => tabPanel(panel()).p['data-menu-open'];
-  showTab('bitti'); assert.equal(menuOpen(), undefined, 'no open menu');
-  find(panel(), (n) => n.t === 'Menu' && n.p.anchor?.p?.['data-more'] === 'c-done')[0].p.anchor.p.onClick();
-  assert.equal(menuOpen(), '', 'the menu of a card in the body is open');
-  showTab('suruyor'); assert.equal(menuOpen(), undefined, 'the card left the body with its menu key: no mark');
+  showTab('bitti');
+  const doneAnchor = () => find(panel(), (n) => n.t === 'Menu' && n.p.anchor?.p?.['data-more'] === 'c-done')[0].p.anchor;
+  assert.equal(doneAnchor().p['aria-expanded'], false, 'no open card menu');
+  doneAnchor().p.onClick();
+  assert.equal(doneAnchor().p['aria-expanded'], true, 'the open card menu marks its button');
+  doneAnchor().p.onClick();
+  assert.equal(doneAnchor().p['aria-expanded'], false, 'the closed card menu clears the mark');
   const headMenu = () => find(panel(), (n) => n.t === 'Menu' && n.p.anchor?.p?.['data-composer-plus-status-menu'] === '')[0];
   headMenu().p.anchor.p.onClick(); assert.equal(headMenu().p.open, true, 'the header\'s menu is open');
-  assert.equal(menuOpen(), undefined, 'the header\'s menu is not in the body: no mark');
   headMenu().p.anchor.p.onClick(); assert.equal(headMenu().p.open, false);
 }
 // Projects (a row in the header's "…" menu): closed rows with one line (the summary's sentence, else the chat count).

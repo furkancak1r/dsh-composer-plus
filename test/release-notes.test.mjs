@@ -80,12 +80,12 @@ assert.equal(shippedNotes(text({ version: '1.2.3', notes: { en: '  ', tr: 7 } })
 const odd = shippedNotes('{"version":"1.2.3","notes":{"__proto__":"P.","EN_us":"B.","x":"C.","pt-BR":"Ok."}}', '1.2.3');
 assert.deepEqual(Object.keys(odd), ['pt-BR'], 'only language ids'); assert.equal(Object.getPrototypeOf(odd), Object.prototype);
 assert.equal(shippedNotes(text({ version: '1.2.3', notes: { en: 'a'.repeat(NOTES_MAX + 9) } }), '1.2.3').en.length, NOTES_MAX);
-// The 1.50.2 release: the English notes name Assistant status panel and the dsh 0.2.0/0.2.1 fallback fix, and every
+// The 1.50.3 release: the English notes name Assistant status panel and the hover-only card growth fix, and every
 // language has a translated copy of the bullet.
-// Behavior is tested elsewhere: project-tools.test.mjs and the browser checks.
+// Behavior is tested elsewhere: browser-panel-narrow.mjs.
 const en = file.notes.en;
 assert.match(en, /\*\*Assistant status panel\*\*/, 'the English notes name Assistant status panel');
-assert.match(en, /Search in this project/, 'the English notes name the project search menu item');
-assert.match(en, /dsh 0\.2\.0 and 0\.2\.1/, 'the English notes name the legacy dsh fallback');
+assert.match(en, /only the card under the pointer/, 'the English notes name the hover-only card growth');
+assert.match(en, /keyboard focus/, 'the English notes name the keyboard focus row');
 for (const id of NOTES_LANGUAGES) assert.ok(file.notes[id].length > 80, `${id}: the release notes are translated`);
 console.log(`release notes checks passed (${NOTES_LANGUAGES.length} languages)`);

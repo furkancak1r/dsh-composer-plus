@@ -4557,21 +4557,17 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       + `[${TODOS_ATTR}] .cp-st-body ul{margin:0;padding:0}[${TODOS_ATTR}] .cp-cs-card li{border:0;padding:2px 0}`
       // A card (Furkan, 2026-12-15: sağ panel UX önerisi): the title in at most two lines with the time at its right, a short
       // "(…)" at its end as a tag, and text buttons under it. Only a Senden card that is active and the choice card show
-      // them at all times; the other cards show them on hover and focus (no display:none: they stay in the Tab order).
-      // While the pointer is in the tab body (or a card's "…" menu is open), only their opacity changes, never their
-      // height: a card that folded its row when it lost the focus at mousedown moved the next card under the pointer, and
-      // the click was lost (cp-browser, dsh 0.3.0-rc.2). Outside it, the hidden rows take no room (Furkan, 2026-12-17: the
-      // empty room under each title). ponytail: the cards move down once when the pointer comes into the tab body. Limit:
-      // the pointer can come in at card N (from the side or the bottom): the rows of cards 1 to N-1 open and card N moves
-      // down, so a fast "move in and click", or the first tap on a touch laptop, can hit a button that just showed (for
-      // example Seen). Upgrade: on pointerenter, add the height that the rows above the pointer get to the body's
-      // scrollTop (the card under the pointer stays), or take no click on a card button in the first 300 ms after the
-      // rows opened.
+      // them at all times; the other cards show them only on the card under the pointer, with keyboard focus, or while
+      // its own "…" menu is open (Furkan, 2026-12-21: "sadece üstüne gelinen büyüsün"), so the other cards keep their
+      // hidden row collapsed. No display:none: they stay in the Tab order. Keyboard focus expands a card through
+      // :focus-visible, not the mouse focus that moves at mousedown: a card collapsing then would move the next card's
+      // button away before mouseup and lose the click (cp-browser, dsh 0.3.0-rc.2). ponytail: moving the pointer from
+      // one card to the next lets the first collapse and the next grow, so the cards below move; the card under the
+      // pointer stays under it.
       + `[${TODOS_ATTR}] .cp-cs-head{display:flex;align-items:flex-start;gap:6px}[${TODOS_ATTR}] .cp-cs-head>.cp-cs-title{flex:1;min-width:0}[${TODOS_ATTR}] .cp-cs-tl{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}`
       + `[${TODOS_ATTR}] .cp-cs-when{flex:none;max-width:45%;font-size:11px;line-height:18px;color:var(--dsw-alias-label-tertiary);text-align:right;overflow-wrap:anywhere}[${TODOS_ATTR}] .cp-cs-who{color:var(--dsw-alias-state-warn-label,#b25000);font-weight:600}`
       + `[${TODOS_ATTR}] .cp-cs-label{display:inline-block;margin-top:2px;padding:0 5px;border:.5px solid var(--dsw-alias-border-l1);border-radius:4px;font-size:10px;line-height:16px;color:var(--dsw-alias-label-secondary)}`
-      + `[${TODOS_ATTR}] .cp-cs-btns{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin:6px 0 2px 20px}@media (hover:hover){[${TODOS_ATTR}] .cp-cs-card:not([data-card="senden"]):not([data-card="karar"]):not(:hover):not(:focus-within) .cp-cs-btns{opacity:0}`
-      + `[${TODOS_ATTR}] .cp-st-body:not(:hover):not([data-menu-open]) .cp-cs-card:not([data-card="senden"]):not([data-card="karar"]):not(:focus-within) .cp-cs-btns{height:0;margin:0;overflow:hidden}}`
+      + `[${TODOS_ATTR}] .cp-cs-btns{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin:6px 0 2px 20px}@media (hover:hover){[${TODOS_ATTR}] .cp-cs-card:not([data-card="senden"]):not([data-card="karar"]):not([data-cp-hold]):not(:hover):not(:has(:focus-visible)):not(:has([data-more][aria-expanded="true"])):not(:has(details[open])) .cp-cs-btns{opacity:0;height:0;margin:0;overflow:hidden}}`
       + `[${TODOS_ATTR}] .cp-cs-sentence:not([data-full]){display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}[${TODOS_ATTR}] .cp-cs-fold{font-size:12px;font-weight:500}`
       // The tabs (one line) and Sürüyor's "N çalışıyor · sırada M" line. Small spaces, so that the five Turkish and English
       // tabs with one-digit counts fit in the 300px panel (cp-browser, dsh 0.3.0-rc.2: 325 > 286 px cut "Notlar"; 2026-12-17:
@@ -6732,6 +6728,38 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
           win?.removeEventListener?.('scroll', place, true);
         };
       }, [projectMenu]);
+      // A keyboard-focused card stays open during a mouse press on another card's button: collapsing it at mousedown
+      // would move the button under the pointer before mouseup and lose the click. Released after the click event.
+      React.useEffect(() => {
+        const doc = globalThis.document;
+        if (typeof doc?.addEventListener !== 'function') return undefined;
+        let held = null;
+        const release = () => {
+          if (held === null) return;
+          const card = held; held = null;
+          setTimeout(() => card.removeAttribute?.('data-cp-hold'), 0);
+        };
+        const down = (ev) => {
+          release();
+          const active = doc.activeElement?.closest?.('.cp-st-body li.cp-cs-card');
+          const target = ev.target?.closest?.('.cp-st-body li.cp-cs-card');
+          if (active && target && active !== target) { active.setAttribute('data-cp-hold', ''); held = active; }
+        };
+        const move = (ev) => { if (held !== null && ev.buttons === 0) release(); };
+        doc.addEventListener('pointerdown', down, true);
+        doc.addEventListener('pointermove', move, true);
+        doc.addEventListener('pointerup', release, true);
+        doc.addEventListener('pointercancel', release, true);
+        globalThis.addEventListener?.('blur', release);
+        return () => {
+          doc.removeEventListener('pointerdown', down, true);
+          doc.removeEventListener('pointermove', move, true);
+          doc.removeEventListener('pointerup', release, true);
+          doc.removeEventListener('pointercancel', release, true);
+          globalThis.removeEventListener?.('blur', release);
+          if (held !== null) held.removeAttribute?.('data-cp-hold');
+        };
+      }, []);
       const focusSeat = React.useRef(false);
       // The Kararlar dialog: false (closed) or true (open: with the Kararlar button, or by itself for a new
       // decision — a centered modal with a blurred backdrop either way, Furkan 2026-12-10).
@@ -7000,14 +7028,10 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
         // On the canvas a click opens the card's side panel (StatusCanvas); in the side panel it opens the task's chat.
         if (opens && task !== undefined && (!canvas || ev.currentTarget?.closest?.('.cp-cv-side') != null)) openSession(task.id);
       };
-      // The "…" keys of the cards in the tab body (card() and, below `tabItems`, the choice card fill it): only their open
-      // menu keeps the button rows of the body (`scroll`).
-      const bodyMenus = new Set();
       // `sfx`: the side panel's copy of a canvas card has its own "…" menu (one open menu per key).
       const card = (c, sfx = '') => {
         const key = `senden|${c.key}`; const entry = c.group === 'senden' ? queue.find((e) => e.key === key) : undefined;
         const main = mainOf[c.group](c); const rest = moreOf(c); const active = current?.key === key;
-        if (sfx === '' && rest.length > 0) bodyMenus.add(c.key);
         const isRun = c.task?.state === 'running'; // a waiting task is in `runs` too, but its mark does not move
         const opens = c.task !== undefined && c.group !== 'senden';
         const { title, tag } = titleTag(c.title); const reason = c.item?.waiting?.reason;
@@ -7295,11 +7319,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
         tab === 'suruyor' ? runChips() : null,
         tabItems.length === 0 ? React.createElement('p', { key: 'empty', className: 'cp-td-empty', ...(tab === 'suruyor' ? { 'data-composer-plus-run-empty': '' } : {}) }, t('cards.filterEmpty'))
           : React.createElement('ul', { key: 'list', style: { margin: 0, padding: 0 } }, tabItems)];
-      // A card's "…" menu is portaled out of the tab body: while the menu of a card in the body is open, the cards keep their
-      // button rows (CSS above). Not for the key of a card that left the body with its menu open, and not for the menus
-      // above the body (the header, the Onay card).
-      const scroll = React.createElement('div', { id: `${headId}-panel`, role: 'tabpanel', 'aria-labelledby': `${headId}-tab-${tab}`, 'data-tab': tab, className: 'cp-st-body', 'data-refreshing': String(state.refreshing), 'aria-busy': state.refreshing,
-        ...(bodyMenus.has(menuKey) ? { 'data-menu-open': '' } : {}) },
+      const scroll = React.createElement('div', { id: `${headId}-panel`, role: 'tabpanel', 'aria-labelledby': `${headId}-tab-${tab}`, 'data-tab': tab, className: 'cp-st-body', 'data-refreshing': String(state.refreshing), 'aria-busy': state.refreshing },
         projects, ...tabBody, outageNote, actError);
       // The canvas bar's icon buttons (Furkan, 2026-11-23): each label is the tooltip and the name for a screen reader.
       const summarizeBtn = React.createElement('button', { key: 'summarize', id: `${headId}-summarize`, type: 'button', className: 'cp-td-btn cp-st-ask', 'aria-disabled': asking, 'data-waiting': String(waitInHead),

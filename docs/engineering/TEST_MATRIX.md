@@ -25,6 +25,7 @@
 | Diagnostics (off-by-default desktop switch, metadata-only allowlist, export, redaction, tamper) | `test/diagnostics.test.mjs`, `test/diagnostics-client.test.mjs` | `test/browser-diagnostics.mjs` (manual, 0.2.0-rc.2 SHOT=1, 0.2.2-rc.5 no SHOT) | PASS (U24) |
 | Turn duration (completed turns h/m/s, non-completed hidden, switch) | `test/turn-duration-client.test.mjs` | `test/browser-turn-duration.mjs` (manual, 0.2.0-rc.2 SHOT=1, 0.2.2-rc.5 no SHOT) | PASS (feature request) |
 | Project search menu item (no sidebar message icon) + unclipped project dropdown + legacy fallback | `test/assistant-todos-client.test.mjs`, `test/project-tools.test.mjs`, `test/locale.test.mjs`, `test/feature-docs.test.mjs`, `test/tether-parity.test.mjs` | `test/browser-assistant-todos.mjs` (copyProjectPath/projectPin off, 0.2.0-rc.2 PASS), `browser-card-stack.mjs`, `browser-project-pin.mjs` (0.2.0-rc.2 all PASS; 0.2.2-rc.5 project-pin/card-stack PASS) | PASS (U27 / 1.50.1–1.50.2) |
+| Status panel hover-only card growth (hovered/focused/open-menu card only, click-safe hold) | `test/assistant-todos-client.test.mjs`, `test/has-selectors.test.mjs` | `test/browser-panel-narrow.mjs` (manual, 0.2.0-rc.2 and 0.2.2-rc.5 PASS) | PASS (1.50.3) |
 | Modular split / architecture gate (manifest concat, cycles/boundaries, routes, audit order) | `test/architecture.test.mjs`, `scripts/build-client.mjs --check`, `scripts/build-locales.mjs --check` | — | PASS (U25) |
 | Live-copy check includes `src/**` and rejects symlinks | `test/live-copy-check.test.mjs` | — | PASS (U25) |
 

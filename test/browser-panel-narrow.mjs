@@ -7,14 +7,14 @@
 //    (scrollWidth > clientWidth): no text is cut, also not with an ellipsis (the list time shows whole).
 // 2. In each tab, a card without hover and focus has at most 2 px more room under its last visible line than above its
 //    first line (its padding).
-// 3. In each tab with two or more cards, no card moves or changes its size while the pointer goes from the first card to
-//    the second, also not with the keyboard focus in the first card (a card that moved under the pointer lost a click).
-//    In each viewport, this check runs in at least one tab.
+// 3. In each tab with two or more cards, only the card under the pointer shows its button row and grows; the other
+//    cards keep it collapsed (Furkan, 2026-12-21: "sadece üstüne gelinen büyüsün"). Keyboard focus (Tab) opens the
+//    focused card's row too. In each viewport, this check runs in at least one tab.
 // 4. The visible line of the header's list time is the clock: when the time is split (data-split), the clock's box is
 //    inside the time's box (±0.5 px). In each viewport, at least one tab has the split time.
-// 5. With the focus in the first card, a real mouse down and up on a button of the second card: the cards do not move,
-//    and the click goes to the button under the mouse down. The test stops the click before the page gets it (no Seen,
-//    no write, no chat opens). In each viewport, at least one tab runs this check.
+// 5. With the focus in the first card, a real mouse down and up on a button of the second card: the cards do not move
+//    during the press and the click goes to the button under the mouse down. The test stops the click before the page
+//    gets it (no Seen, no write, no chat opens). In each viewport, at least one tab runs this check.
 // 6. A card's "…" menu (dsh portals it out of the tab body): with the pointer on the menu, the cards do not move; Escape
 //    closes it. In each viewport, at least one tab runs this check.
 // It prints the measurements for a before/after comparison. SHOTS=<folder> writes the panel in each viewport.
@@ -65,6 +65,11 @@ const measure = (stack) => stack.evaluate((root) => {
 const cardBoxes = (stack) => stack.locator('.cp-st-body li.cp-cs-card').evaluateAll((els) => els.map((e) => {
   const body = e.closest('.cp-st-body'); const r = e.getBoundingClientRect();
   return [r.top - body.getBoundingClientRect().top + body.scrollTop, r.height].map((n) => Math.round(n * 10) / 10).join('/');
+}));
+/** Whether each card's button row is shown (height and opacity). */
+const shownRows = (stack) => stack.locator('.cp-st-body li.cp-cs-card').evaluateAll((els) => els.map((e) => {
+  const b = e.querySelector(':scope > .cp-cs-btns'); const r = b?.getBoundingClientRect();
+  return r !== undefined && r.height > 0 && Number(getComputedStyle(b).opacity) > 0;
 }));
 const browser = await chromium.launch({ channel: 'chrome', headless: true, chromiumSandbox: true });
 const faults = [];
@@ -120,15 +125,32 @@ try {
           const list = stack.locator('.cp-st-body li.cp-cs-card');
           if (await list.count() >= 2) {
             ran.move += 1;
-            await list.nth(0).hover(); await pause(200); const first = await cardBoxes(stack);
-            await list.nth(1).hover(); await pause(200); const second = await cardBoxes(stack);
+            const cardsNow = () => until(async () => (await list.count()) >= 2, `${lang} ${place} ${width} ${tab}: the cards stay in the tab body`, 5000);
+            await list.nth(0).hover(); await pause(200); await cardsNow(); const first = await cardBoxes(stack); const firstRows = await shownRows(stack);
+            await list.nth(1).hover(); await pause(200); await cardsNow(); const second = await cardBoxes(stack); const secondRows = await shownRows(stack);
+            console.log(`  ${lang} ${place} ${width} ${tab} card boxes (top/height): ${JSON.stringify(first)}`);
+            if (!firstRows[0] || firstRows.slice(1).some(Boolean)) faults.push(`${lang} ${place} ${width} ${tab}: hovering the first card showed rows ${JSON.stringify(firstRows)}`);
+            if (!secondRows[1] || secondRows.filter((on, i) => i !== 1 && on).length > 0) faults.push(`${lang} ${place} ${width} ${tab}: hovering the second card showed rows ${JSON.stringify(secondRows)}`);
+            if (!(first[0].split('/')[1] > second[0].split('/')[1] && second[1].split('/')[1] > first[1].split('/')[1])) faults.push(`${lang} ${place} ${width} ${tab}: only the hovered card should grow (${JSON.stringify(first)} -> ${JSON.stringify(second)})`);
+            // Keyboard focus (Tab from the panel's summary button) opens the focused card's row without the pointer.
+            await page.mouse.move(5, 5); await page.evaluate(() => document.activeElement?.blur?.());
+            await stack.locator('button[id$="-summarize"]').focus();
+            let keyboardCard = null;
+            for (let i = 0; i < 30 && keyboardCard === null; i++) {
+              await page.keyboard.press('Tab');
+              keyboardCard = await page.evaluate(() => {
+                const a = document.activeElement; const card = a?.closest?.('.cp-st-body li.cp-cs-card');
+                if (!card) return null;
+                const b = card.querySelector(':scope > .cp-cs-btns'); const r = b?.getBoundingClientRect();
+                return { focusVisible: a.matches(':focus-visible'), shown: r !== undefined && r.height > 0 && Number(getComputedStyle(b).opacity) > 0 };
+              });
+            }
+            if (!keyboardCard || !keyboardCard.focusVisible || !keyboardCard.shown) faults.push(`${lang} ${place} ${width} ${tab}: keyboard focus did not open its card's row (${JSON.stringify(keyboardCard)})`);
+            await page.evaluate(() => document.activeElement?.blur?.());
+            // Check 5: the focus is in the first card; a real mouse down and up on the second card's first button.
             const button = list.nth(0).locator('button').first();
             if (await button.count() === 1) await button.focus();
             await list.nth(1).hover(); await pause(200); const focused = await cardBoxes(stack);
-            console.log(`  ${lang} ${place} ${width} ${tab} card boxes (top/height): ${JSON.stringify(first)}`);
-            if (JSON.stringify(second) !== JSON.stringify(first)) faults.push(`${lang} ${place} ${tab}: the cards move when the pointer goes to the next card (${JSON.stringify(first)} -> ${JSON.stringify(second)})`);
-            if (JSON.stringify(focused) !== JSON.stringify(first)) faults.push(`${lang} ${place} ${tab}: the cards move with the focus in the first card (${JSON.stringify(first)} -> ${JSON.stringify(focused)})`);
-            // Check 5: the focus is still in the first card; a real mouse down and up on the second card's first button.
             const target = list.nth(1).locator('.cp-cs-btns button').first();
             if (await button.count() === 1 && await target.count() === 1) {
               ran.click += 1;
@@ -142,11 +164,11 @@ try {
               const b = await target.boundingBox();
               await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await pause(200);
               await page.mouse.down(); await pause(200); const down = await cardBoxes(stack);
-              await page.mouse.up(); await pause(200); const up = await cardBoxes(stack);
+              await page.mouse.up(); await pause(200);
               const hit = await target.evaluate((el) => { const { hit: h, off } = window.__cpHit; off(); delete window.__cpHit;
                 return { down: h.down?.closest('button') === el, up: h.up?.closest('button') === el, click: h.click?.closest('button') === el }; });
-              if (JSON.stringify(down) !== JSON.stringify(first) || JSON.stringify(up) !== JSON.stringify(first)) faults.push(`${lang} ${place} ${tab}: the cards move at a mouse down or up after the focus in the first card (${JSON.stringify(first)} -> ${JSON.stringify(down)} -> ${JSON.stringify(up)})`);
-              if (!hit.down || !hit.up || !hit.click) faults.push(`${lang} ${place} ${tab}: the mouse down, up and click did not all hit the second card's button (${JSON.stringify(hit)})`);
+              if (JSON.stringify(down) !== JSON.stringify(focused)) faults.push(`${lang} ${place} ${width} ${tab}: the cards move at a mouse down after the focus in the first card (${JSON.stringify(focused)} -> ${JSON.stringify(down)})`);
+              if (!hit.down || !hit.up || !hit.click) faults.push(`${lang} ${place} ${width} ${tab}: the mouse down, up and click did not all hit the second card's button (${JSON.stringify(hit)})`);
             }
             // Check 6: the pointer on a card's open "…" menu (portaled out of the tab body).
             const more = stack.locator('.cp-st-body li.cp-cs-card button[data-more]').first();
@@ -155,8 +177,8 @@ try {
               await page.mouse.move(5, 5); await page.evaluate(() => document.activeElement?.blur?.());
               await more.locator('xpath=ancestor::li[1]').hover(); await more.click();
               const row = page.getByRole('menuitem').first(); await row.waitFor({ timeout: 5000 });
-              await row.hover(); await pause(300); const onMenu = await cardBoxes(stack);
-              if (JSON.stringify(onMenu) !== JSON.stringify(first)) faults.push(`${lang} ${place} ${tab}: the cards move with the pointer on a card's open menu (${JSON.stringify(first)} -> ${JSON.stringify(onMenu)})`);
+              await row.hover(); await pause(300); const onMenu = await cardBoxes(stack); const menuRows = await shownRows(stack);
+              if (JSON.stringify(onMenu) !== JSON.stringify(first) || JSON.stringify(menuRows) !== JSON.stringify(firstRows)) faults.push(`${lang} ${place} ${width} ${tab}: the cards move with the pointer on a card's open menu (${JSON.stringify(first)} -> ${JSON.stringify(onMenu)})`);
               await page.keyboard.press('Escape'); await until(async () => (await page.getByRole('menuitem').count()) === 0, 'Escape closes the card menu', 5000);
             }
             await page.mouse.move(5, 5); await page.evaluate(() => document.activeElement?.blur?.());
