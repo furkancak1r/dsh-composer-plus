@@ -1,6 +1,6 @@
 # Test matrix
 
-`npm test` runs `test:all` (218 checks) with empty `DSH_HOME`/`HOME`. CI: `test`, `test-node22`, `browser` (smoke: `browser-pdos.mjs`, `browser-assistant-renew.mjs`, `browser-suggestions.mjs`).
+`npm test` runs `test:all` (219 checks) with empty `DSH_HOME`/`HOME`. CI: `test`, `test-node22`, `browser` (smoke: `browser-pdos.mjs`, `browser-assistant-renew.mjs`, `browser-suggestions.mjs`).
 
 | Risk / feature | Unit / integration tests | Browser (manual unless noted) | Status |
 | --- | --- | --- | --- |
@@ -26,6 +26,8 @@
 | Turn duration (completed turns h/m/s, non-completed hidden, switch) | `test/turn-duration-client.test.mjs` | `test/browser-turn-duration.mjs` (manual, 0.2.0-rc.2 SHOT=1, 0.2.2-rc.5 no SHOT) | PASS (feature request) |
 | Project search menu item (no sidebar message icon) + unclipped project dropdown + legacy fallback | `test/assistant-todos-client.test.mjs`, `test/project-tools.test.mjs`, `test/locale.test.mjs`, `test/feature-docs.test.mjs`, `test/tether-parity.test.mjs` | `test/browser-assistant-todos.mjs` (copyProjectPath/projectPin off, 0.2.0-rc.2 PASS), `browser-card-stack.mjs`, `browser-project-pin.mjs` (0.2.0-rc.2 all PASS; 0.2.2-rc.5 project-pin/card-stack PASS) | PASS (U27 / 1.50.1–1.50.2) |
 | Status panel hover-only card growth (hovered/focused/open-menu card only, click-safe hold) | `test/assistant-todos-client.test.mjs`, `test/has-selectors.test.mjs` | `test/browser-panel-narrow.mjs` (manual, 0.2.0-rc.2 and 0.2.2-rc.5 PASS) | PASS (1.50.3) |
+| UI animations (uiMotion: one-shot transitions, off switch, prefers-reduced-motion) | `test/ui-motion.test.mjs`, `test/toggles.test.mjs`, `test/shots.test.mjs`, `test/feature-docs.test.mjs`, `test/tether-parity.test.mjs` | `test/browser-motion.mjs` (manual, 0.2.0-rc.2 SHOT=1, 0.2.2-rc.5 no SHOT PASS) | PASS (1.51.0) |
+| Status panel Problem title Full text / Show less fold + tab persistence + one-time Sorun switch | `test/assistant-todos-client.test.mjs`, `test/approve-button.test.mjs` | `test/browser-dismiss-task.mjs` (manual, 0.2.0-rc.2 and 0.2.2-rc.5 PASS); `browser-panel-narrow.mjs` both RCs PASS; `browser-assistant-todos.mjs` 0.2.0-rc.2 PASS, 0.2.2-rc.5 pre-existing red on main `f7219e71` (auto-queue ledger `uncertain`) | PASS (1.51.0) |
 | Modular split / architecture gate (manifest concat, cycles/boundaries, routes, audit order) | `test/architecture.test.mjs`, `scripts/build-client.mjs --check`, `scripts/build-locales.mjs --check` | — | PASS (U25) |
 | Live-copy check includes `src/**` and rejects symlinks | `test/live-copy-check.test.mjs` | — | PASS (U25) |
 

@@ -135,16 +135,16 @@ try {
             // Keyboard focus (Tab from the panel's summary button) opens the focused card's row without the pointer.
             await page.mouse.move(5, 5); await page.evaluate(() => document.activeElement?.blur?.());
             await stack.locator('button[id$="-summarize"]').focus();
+            const keyboardRow = () => page.evaluate(() => {
+              const a = document.activeElement; const card = a?.closest?.('.cp-st-body li.cp-cs-card');
+              if (!card) return null;
+              const b = card.querySelector(':scope > .cp-cs-btns'); const r = b?.getBoundingClientRect();
+              return { focusVisible: a.matches(':focus-visible'), shown: r !== undefined && r.height > 0 && Number(getComputedStyle(b).opacity) > 0 };
+            });
             let keyboardCard = null;
-            for (let i = 0; i < 30 && keyboardCard === null; i++) {
-              await page.keyboard.press('Tab');
-              keyboardCard = await page.evaluate(() => {
-                const a = document.activeElement; const card = a?.closest?.('.cp-st-body li.cp-cs-card');
-                if (!card) return null;
-                const b = card.querySelector(':scope > .cp-cs-btns'); const r = b?.getBoundingClientRect();
-                return { focusVisible: a.matches(':focus-visible'), shown: r !== undefined && r.height > 0 && Number(getComputedStyle(b).opacity) > 0 };
-              });
-            }
+            for (let i = 0; i < 30 && keyboardCard === null; i++) { await page.keyboard.press('Tab'); keyboardCard = await keyboardRow(); }
+            // uiMotion eases the row open (150 ms); wait for it before reading the height and opacity.
+            if (keyboardCard !== null && !keyboardCard.shown) keyboardCard = await until(async () => { const v = await keyboardRow(); return v?.shown ? v : false; }, 'the focused card row opens', 1500).catch(() => keyboardCard);
             if (!keyboardCard || !keyboardCard.focusVisible || !keyboardCard.shown) faults.push(`${lang} ${place} ${width} ${tab}: keyboard focus did not open its card's row (${JSON.stringify(keyboardCard)})`);
             await page.evaluate(() => document.activeElement?.blur?.());
             // Check 5: the focus is in the first card; a real mouse down and up on the second card's first button.

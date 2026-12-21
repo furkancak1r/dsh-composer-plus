@@ -1960,6 +1960,8 @@
     "feature.codexTheme.description": "Mặc định tắt. Khi dsh dùng bảng màu tối, màu sắc chuyển sang một giao diện tối đơn giản, trung tính như Codex: bề mặt màu than chì, chữ và điểm nhấn màu trắng ngà, không có màu xanh. Bố cục, kích thước và văn bản giữ nguyên. Hãy tắt để lấy lại màu riêng của dsh.",
     "feature.lightSpinners": "Biểu tượng đang chạy nhẹ",
     "feature.lightSpinners.description": "Các biểu tượng đang chạy của dsh vẫn tiếp tục quay, nhưng cung của chúng không còn dài ra rồi ngắn lại. Khi một tác vụ đang chạy, cửa sổ đang mở dùng ít CPU hơn.",
+    "feature.uiMotion": "Hiệu ứng chuyển động giao diện",
+    "feature.uiMotion.description": "Chuyển tiếp ngắn và mềm mại: khung nhập tin nhắn sáng nhẹ khi bạn gõ, nội dung trò chuyện hiện dần khi mở, các nút hiện khi rê chuột (hàng thanh bên, thẻ trạng thái, ghi chú) trượt hoặc mở rộng ra, còn menu, thẻ và hộp thoại Composer Plus hiện dần thay vì bật ra đột ngột. Chỉ chạy một lần; nếu hệ thống yêu cầu giảm chuyển động, mọi hiệu ứng đều tắt.",
     "feature.queueReorder": "Kéo thả hàng đợi",
     "feature.queueReorder.description": "Sắp xếp lại tin nhắn trong hàng đợi bằng cách kéo tay nắm.",
     "feature.copyDeeplink": "Sao chép liên kết phiên",

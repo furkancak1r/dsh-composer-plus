@@ -44,6 +44,14 @@ try {
       const failed = (await status()).tasks.filter((t) => t.state === 'failed');
       context = await browser.newContext({ locale: 'tr-TR', timezoneId: 'Europe/Istanbul', viewport: { width: 1360, height: 900 }, colorScheme: 'light' });
       await context.addInitScript(() => { if (localStorage.getItem('dsh-composer-plus.features') === null) localStorage.setItem('dsh-composer-plus.features', '{"autoUpdate":false,"worktreeChats":false,"nextPrediction":false}'); });
+      const LONG_SORUN = 'Sorun: Gece içe aktarma işi her satırı kontrol etsin ve başarısız satırları hata kodlarıyla birlikte raporlasın; ayrıca zaman aşımına uğrayan istekler için yeniden deneme sayısını ve son hata mesajını da yazsın';
+      const injected = [{ id: 'long-sorun', text: LONG_SORUN, owner: 'agent', created: Date.now() - 1000 }];
+      await context.route((u) => u.pathname === '/api/composer-plus.assistant-todos' && u.searchParams.has('sessionId') && !u.searchParams.has('project'), async (route) => {
+        if (route.request().method() !== 'GET') { await route.fallback(); return; }
+        const response = await route.fetch(); const json = await response.json();
+        if (Array.isArray(json.items)) json.items = [...json.items, ...injected];
+        await route.fulfill({ response, json });
+      });
       page = await context.newPage(); page.on('pageerror', (e) => errors.push(String(e)));
       await page.goto(demo.url);
       for (const name of [/^(Continue|Devam)$/, /^(Configure later|Daha sonra yapılandır)$/]) {
@@ -61,6 +69,23 @@ try {
       assert.equal(await stack.locator('[role="tab"][data-tab="sorun"]').getAttribute('aria-selected'), 'true', 'the Sorun tab shows first');
       await pause(500); await shot('1-sorun-iki-hatali-kart');
       note('1: two failed subagents: two Sorun cards');
+      // 1b. A long Sorun title is cut at two lines and gets a Tam metin / Kısalt link under it (Furkan, 2026-12-21).
+      const longCard = stack.locator('[data-card="sorun"][data-key="long-sorun"]');
+      const longTitle = longCard.locator('.cp-cs-tl');
+      assert.equal(await longCard.count(), 1, 'the long Sorun card shows');
+      assert.ok(await longTitle.evaluate((el) => el.scrollHeight > el.clientHeight + 1), 'the long Sorun title is cut at two lines');
+      const fold = longCard.locator('.cp-cs-fold');
+      assert.equal(await fold.innerText(), 'Tam metin', 'the cut title has a Tam metin link');
+      assert.equal(await fold.getAttribute('aria-expanded'), 'false', 'closed at first');
+      await fold.click(); await pause(100);
+      assert.equal(await fold.getAttribute('aria-expanded'), 'true', 'the link says expanded');
+      assert.equal(await fold.innerText(), 'Kısalt', 'and reads Kısalt');
+      assert.equal(await longTitle.getAttribute('data-full'), '', 'the title is shown whole');
+      assert.ok(await longTitle.evaluate((el) => el.scrollHeight <= el.clientHeight + 1), 'the whole title fits (not cut)');
+      await fold.click(); await pause(100);
+      assert.equal(await fold.innerText(), 'Tam metin', 'a second click cuts it again');
+      assert.ok(await longTitle.evaluate((el) => el.scrollHeight > el.clientHeight + 1), 'two lines again');
+      note('1b: a long Sorun title opens with Tam metin and closes with Kısalt');
       // 2. Gizle of the first card: hidden here, kept by the Host (another browser context does not show it), nothing sent.
       // A card's buttons show on hover and focus (client.js .cp-cs-btns): hover the card first.
       const before = calls.length;
@@ -98,6 +123,26 @@ try {
       assert.equal((await status()).tasks.some((t) => t.title === 'Rapor dışa aktarma'), false, 'the Host leaves it out');
       await pause(800); await shot('3-damon-kaldirdi');
       note('3: the sent card: Damon started a replacement and dismissed the card in the same turn (no Gizle click)');
+      // 4. Tabs stay where you last chose; a new Sorun card takes the panel to Sorun once (Furkan, 2026-12-21).
+      const tab = (g) => stack.locator(`[role="tab"][data-tab="${g}"]`);
+      const refresh = async () => {
+        const res = page.waitForResponse((r) => r.url().includes('/api/composer-plus.assistant-todos') && r.request().method() === 'GET');
+        await stack.locator('button.cp-td-btn[aria-label="Yenile"]').click(); await res; await pause(150);
+      };
+      await tab('bitti').click(); await until(async () => (await tab('bitti').getAttribute('aria-selected')) === 'true', 'Bitti is picked');
+      await refresh();
+      assert.equal(await tab('bitti').getAttribute('aria-selected'), 'true', 'a refresh with no new Sorun card keeps the chosen tab');
+      injected.push({ id: 'new-sorun-1', text: 'Sorun: Yeni bir hata geldi', owner: 'agent', created: Date.now() });
+      await refresh();
+      await until(async () => (await tab('sorun').getAttribute('aria-selected')) === 'true', 'a new Sorun card takes the panel to Sorun');
+      await until(async () => (await stack.locator('[data-card="sorun"][data-key="new-sorun-1"]').count()) === 1, 'the new Sorun card shows');
+      await tab('bitti').click(); await until(async () => (await tab('bitti').getAttribute('aria-selected')) === 'true', 'Bitti is picked again');
+      await refresh();
+      assert.equal(await tab('bitti').getAttribute('aria-selected'), 'true', 'the same Sorun card does not take it back to Sorun');
+      injected.push({ id: 'new-sorun-2', text: 'Sorun: Bir hata daha', owner: 'agent', created: Date.now() + 1 });
+      await refresh();
+      await until(async () => (await tab('sorun').getAttribute('aria-selected')) === 'true', 'another new Sorun card takes it to Sorun once more');
+      note('4: tabs stay put on refresh; a new Sorun card switches to Sorun once');
       assert.deepEqual(errors, [], 'no page errors');
       passed = true; console.log(`PASS dsh ${version}`);
     } finally {

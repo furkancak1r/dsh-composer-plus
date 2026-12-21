@@ -1960,6 +1960,8 @@
     "feature.codexTheme.description": "Nonaktif secara default. Selama dsh memakai palet gelapnya, warna berubah menjadi tema gelap yang polos dan netral seperti Codex: permukaan antrasit, teks dan aksen putih gading, tanpa biru. Tata letak, ukuran, dan teks tetap sama. Matikan untuk mendapatkan kembali warna asli dsh.",
     "feature.lightSpinners": "Ikon berjalan yang ringan",
     "feature.lightSpinners.description": "Ikon berjalan milik dsh tetap berputar, tetapi busurnya tidak lagi memanjang dan memendek. Selama tugas berjalan, jendela yang terbuka memakai lebih sedikit CPU.",
+    "feature.uiMotion": "Animasi antarmuka",
+    "feature.uiMotion.description": "Transisi singkat dan lembut: kotak pesan bersinar tipis saat Anda mengetik, isi chat muncul perlahan saat dibuka, tombol yang muncul saat disorot (baris bilah samping, kartu status, catatan) meluncur atau membesar masuk, dan menu, kartu, serta dialog Composer Plus muncul perlahan alih-alih melompat. Hanya diputar sekali; jika sistem Anda meminta pengurangan gerakan, semua animasi dimatikan.",
     "feature.queueReorder": "Seret dan lepas antrean",
     "feature.queueReorder.description": "Ubah urutan pesan dalam antrean dengan menyeret pegangannya.",
     "feature.copyDeeplink": "Salin tautan sesi",

@@ -141,6 +141,7 @@
         feature('questionFit', () => [installQuestionFit(globalThis.document)]);
         feature('headerFit', () => [installHeaderFit(globalThis.document, 'headerFit')]);
         feature('codexTheme', () => [installStyle(globalThis.document, 'data-composer-plus-codex-theme', CODEX_THEME_CSS)]);
+        feature('uiMotion', () => [installMotion(globalThis.document)]);
         feature('lightSpinners', () => {
           const off = installStyle(globalThis.document, 'data-composer-plus-light-spinners', LIGHT_SPINNERS_CSS);
           // Off: dsh's arc animation starts again now. dsh starts each spinner's animations at time 0, so the arc grows in
@@ -425,6 +426,8 @@
             'feature.codexTheme.description': 'Off by default. While dsh uses its dark palette, the colors change to a plain, neutral dark theme like Codex: anthracite surfaces, off-white text and accents, and no blue. Layout, sizes and texts stay the same. Switch it off to get dsh’s own colors back.',
             'feature.lightSpinners': 'Light running spinners',
             'feature.lightSpinners.description': 'dsh’s running spinners keep turning, but their arc no longer grows and shrinks. While a task runs, an open window uses less CPU.',
+            'feature.uiMotion': 'UI animations',
+            'feature.uiMotion.description': 'Short, soft transitions: the message box glows when you type, a chat fades in when it opens, hover buttons (sidebar rows, status cards, notes) slide or grow in, and Composer Plus menus, cards and dialogs fade in instead of popping. One-shot only; your system’s reduced-motion setting turns every animation off.',
             'feature.queueReorder': 'Queue drag-and-drop',
             'feature.queueReorder.description': 'Reorder queued messages by dragging their grip.',
             'feature.queueEdit': 'Edit queued message in place',
@@ -1982,6 +1985,8 @@
             'feature.codexTheme.description': '默认关闭。dsh 使用深色配色时，颜色会换成像 Codex 一样简洁、中性的深色主题：炭灰色界面、米白色文字和强调色，没有蓝色。布局、尺寸和文字不变。关闭后恢复 dsh 自己的颜色。',
             'feature.lightSpinners': '轻量运行图标',
             'feature.lightSpinners.description': 'dsh 的运行图标会继续旋转，但弧线不再伸缩。任务运行时，打开的窗口占用更少的 CPU。',
+            'feature.uiMotion': '界面动画',
+            'feature.uiMotion.description': '短促柔和的过渡：在消息框输入时边框轻轻亮起，打开对话时内容淡入，悬停出现的按钮（侧边栏行、状态卡片、笔记）滑动或展开，Composer Plus 的菜单、卡片和对话框淡入而不是突然弹出。只播放一次；系统开启“减少动态效果”时所有动画都会关闭。',
             'feature.queueReorder': '队列拖拽排序',
             'feature.queueReorder.description': '拖动排队消息的把手以调整顺序。',
             'feature.queueEdit': '原地编辑排队消息',

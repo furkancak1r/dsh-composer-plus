@@ -1960,6 +1960,8 @@
     "feature.codexTheme.description": "기본적으로 꺼져 있습니다. dsh가 어두운 팔레트를 쓰는 동안 색이 Codex처럼 단순하고 중립적인 어두운 테마로 바뀝니다. 안트라사이트 색 면, 오프화이트 글자와 강조색을 쓰고 파란색은 쓰지 않습니다. 레이아웃, 크기, 문구는 그대로입니다. 끄면 dsh 고유의 색으로 돌아갑니다.",
     "feature.lightSpinners": "가벼운 실행 중 아이콘",
     "feature.lightSpinners.description": "dsh의 실행 중 아이콘은 계속 돌지만 호가 더 이상 늘었다 줄었다 하지 않습니다. 작업이 실행되는 동안 열려 있는 창이 CPU를 덜 씁니다.",
+    "feature.uiMotion": "UI 애니메이션",
+    "feature.uiMotion.description": "짧고 부드러운 전환: 메시지 입력란은 입력할 때 테두리가 은은하게 빛나고, 채팅을 열면 내용이 서서히 나타나며, 마우스를 올리면 보이는 버튼(사이드바 행, 상태 카드, 메모)은 미끄러지거나 펼쳐져 나오고, Composer Plus의 메뉴·카드·대화 상자는 툭 튀어나오지 않고 서서히 나타납니다. 한 번만 재생되며, 시스템에서 동작 줄이기를 켜면 모든 애니메이션이 꺼집니다.",
     "feature.queueReorder": "대기열 끌어서 놓기",
     "feature.queueReorder.description": "핸들을 끌어 대기 중인 메시지의 순서를 바꿉니다.",
     "feature.copyDeeplink": "세션 링크 복사",

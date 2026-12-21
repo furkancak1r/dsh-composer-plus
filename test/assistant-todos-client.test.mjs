@@ -1149,11 +1149,24 @@ const cardsOf = (tr, g) => find(tr, (n) => n.t === 'li' && n.p.className === 'cp
   assert.equal(tabBtn(tr, 'sorun'), undefined, 'and no Sorun tab');
   assert.ok(JSON.parse(mem.get('dsh-composer-plus.status-tasks-dismissed')).includes(`c-fail|${NOW - 200000}`));
   dismissFail = false;
-  // The picked Sorun tab went: a new Sorun card does not take the panel back to Sorun (review 1, 2026-12-16).
+  // A new Sorun card takes the panel to Sorun once; after that it stays where you last chose (no automatic jump to
+  // Sorun again for the same card, and a new Senden card does not move the panel either) (Furkan, 2026-12-21).
   tasks = [...tasks, { id: 'c-fail2', title: 'Crash 2', state: 'failed', started: NOW - 800000, ended: NOW - 100000 }]; await panelProps.store.load('s-assistant');
   tr = panel(); assert.ok(tabBtn(tr, 'sorun'), 'the Sorun tab is back with the new card');
-  assert.equal(tabPanel(tr).p['data-tab'], 'suruyor', 'the open tab does not jump to Sorun');
-  tasks = tasks.filter((t) => t.id !== 'c-fail2'); await panelProps.store.load('s-assistant'); tr = panel();
+  assert.equal(tabPanel(tr).p['data-tab'], 'sorun', 'a new Sorun card takes the panel to Sorun once');
+  await panelProps.store.load('s-assistant'); tr = panel();
+  assert.equal(tabPanel(tr).p['data-tab'], 'sorun', 'the same Sorun card does not move a tab you chose');
+  tr = showTab('suruyor'); await panelProps.store.load('s-assistant'); tr = panel();
+  assert.equal(tabPanel(tr).p['data-tab'], 'suruyor', 'a refresh with the same Sorun card keeps your tab');
+  const savedItems = items;
+  items = [...items, { id: 's-new', text: 'Senden: New for you', owner: 'user', created: NOW, critical: true }]; await panelProps.store.load('s-assistant'); tr = panel();
+  assert.equal(tabPanel(tr).p['data-tab'], 'suruyor', 'a new Senden card does not move the panel either');
+  assert.equal(tabCount(tabBtn(tr, 'senden')), '1', 'the Senden card is there');
+  items = savedItems;
+  tasks = [...tasks, { id: 'c-fail3', title: 'Crash 3', state: 'failed', started: NOW - 700000, ended: NOW - 90000 }]; await panelProps.store.load('s-assistant'); tr = panel();
+  assert.equal(tabPanel(tr).p['data-tab'], 'sorun', 'another new Sorun card takes it to Sorun once more');
+  tasks = tasks.filter((t) => t.id !== 'c-fail2' && t.id !== 'c-fail3'); await panelProps.store.load('s-assistant'); tr = panel();
+  assert.equal(tabPanel(tr).p['data-tab'], 'suruyor', 'when Sorun goes, the panel falls back to the first tab with cards and stays');
   // Two windows: the other one hid Hotels after this panel read the list; this Gördüm keeps that key (it reads the list again).
   mem.set('dsh-composer-plus.status-tasks-dismissed', '[]'); rt.clear(); tr = showTab('bitti');
   mem.set('dsh-composer-plus.status-tasks-dismissed', JSON.stringify([`c-stop|${NOW - 300000}`]));
@@ -1164,6 +1177,22 @@ const cardsOf = (tr, g) => find(tr, (n) => n.t === 'li' && n.p.className === 'cp
   tr = showTab('bitti'); assert.equal(tabCount(tabBtn(tr, 'bitti')), '0', 'yesterday\'s end: not counted');
   assert.deepEqual(cardsOf(tr, 'bitti'), [], 'yesterday\'s end: no Bugün bitti card'); assert.equal(find(tabPanel(tr), (n) => n.p?.className === 'cp-td-empty').length, 1, 'the empty line');
   mem.delete('dsh-composer-plus.status-tasks-dismissed'); mem.delete('dsh-composer-plus.status-done-seen'); tasks = saved; await panelProps.store.load('s-assistant'); rt.clear(); tree = panel();
+}
+// The first default tab is not a pick: a chat that opened with only Notlar shows its first card tab when a card arrives.
+{
+  const savedTasks = tasks; const savedItems = items;
+  tasks = []; items = [];
+  panelProps.seats.clear('s-assistant', body); panelProps.seats.set('s-fresh', body);
+  try {
+    await panelProps.store.load('s-fresh'); rt.clear();
+    let tr = panel(); assert.equal(tabPanel(tr).p['data-tab'], 'notes', 'nothing to show: Notlar');
+    items = [{ id: 's-fresh-1', text: 'Senden: Fresh card', owner: 'user', created: NOW, critical: true }];
+    await panelProps.store.load('s-fresh'); tr = panel();
+    assert.equal(tabPanel(tr).p['data-tab'], 'senden', 'the default Notlar tab was not saved: the new Senden card shows');
+  } finally {
+    panelProps.seats.clear('s-fresh', body); panelProps.seats.set('s-assistant', body);
+    tasks = savedTasks; items = savedItems; await panelProps.store.load('s-assistant'); rt.clear();
+  }
 }
 
 // The Sürüyor filter (Furkan, 2026-11-24: "sürüyor kısmında damonın yapacağı ve aktif devam eden işler birleşik

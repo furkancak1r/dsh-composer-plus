@@ -1960,6 +1960,8 @@
     "feature.codexTheme.description": "Desativado por padrão. Enquanto o dsh usa a paleta escura, as cores mudam para um tema escuro simples e neutro, como o do Codex: superfícies antracite, texto e destaques off-white, sem azul. O layout, os tamanhos e os textos não mudam. Desative para ter de volta as cores próprias do dsh.",
     "feature.lightSpinners": "Indicadores de execução leves",
     "feature.lightSpinners.description": "Os indicadores de execução do dsh continuam girando, mas o arco deles não cresce nem encolhe mais. Enquanto uma tarefa é executada, uma janela aberta usa menos CPU.",
+    "feature.uiMotion": "Animações da interface",
+    "feature.uiMotion.description": "Transições curtas e suaves: a caixa de mensagem brilha de leve ao digitar, o conteúdo de um chat aparece ao abri-lo, os botões que surgem ao passar o ponteiro (linhas da barra lateral, cartões de status, notas) entram deslizando ou crescendo, e menus, cartões e diálogos do Composer Plus aparecem com um fade em vez de pular. Tocam só uma vez; se o sistema pedir movimento reduzido, todas as animações são desligadas.",
     "feature.queueReorder": "Arrastar e soltar na fila",
     "feature.queueReorder.description": "Reordene as mensagens na fila arrastando a alça.",
     "feature.copyDeeplink": "Copiar link da sessão",

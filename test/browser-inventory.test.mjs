@@ -73,6 +73,7 @@ const MANUAL = {
   "browser-model-selection.mjs": "run manually per its header (PLAYWRIGHT + dsh bin); outside the time-bounded CI smoke set",
   "browser-outage-resume.mjs": "run manually per its header (PLAYWRIGHT + dsh bin); outside the time-bounded CI smoke set",
   "browser-panel-cap.mjs": "run manually per its header (PLAYWRIGHT + dsh bin); outside the time-bounded CI smoke set",
+  "browser-motion.mjs": "run manually per its header (PLAYWRIGHT + dsh bin); outside the time-bounded CI smoke set",
   "browser-panel-narrow.mjs": "run manually per its header (PLAYWRIGHT + dsh bin); outside the time-bounded CI smoke set",
   "browser-panel-shots.mjs": "screenshot generator (writes pictures), not a gate",
   "browser-perf.mjs": "performance measurement for local runs, not a CI gate",

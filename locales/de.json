@@ -1960,6 +1960,8 @@
     "feature.codexTheme.description": "Standardmäßig aus. Solange dsh seine dunkle Palette nutzt, wechseln die Farben zu einem schlichten, neutralen dunklen Design wie in Codex: anthrazitfarbene Flächen, gebrochen weißer Text und Akzente, kein Blau. Layout, Größen und Texte bleiben gleich. Schalte es aus, um die eigenen Farben von dsh zurückzubekommen.",
     "feature.lightSpinners": "Leichte Lauf-Symbole",
     "feature.lightSpinners.description": "Die Lauf-Symbole von dsh drehen sich weiter, aber ihr Bogen wird nicht mehr länger und kürzer. Während eine Aufgabe läuft, braucht ein geöffnetes Fenster weniger CPU.",
+    "feature.uiMotion": "Oberflächenanimationen",
+    "feature.uiMotion.description": "Kurze, weiche Übergänge: Das Nachrichtenfeld leuchtet beim Tippen leicht auf, ein Chat blendet beim Öffnen ein, Schaltflächen, die beim Überfahren erscheinen (Seitenleistenzeilen, Statuskarten, Notizen), gleiten oder wachsen hinein, und Menüs, Karten und Dialoge von Composer Plus blenden ein statt zu springen. Sie laufen nur einmal; wenn dein System Bewegung reduzieren möchte, sind alle Animationen aus.",
     "feature.queueReorder": "Warteschlange per Drag-and-drop",
     "feature.queueReorder.description": "Eingereihte Nachrichten über ihren Griff per Ziehen neu anordnen.",
     "feature.copyDeeplink": "Sitzungslink kopieren",

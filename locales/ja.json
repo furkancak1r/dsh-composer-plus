@@ -1960,6 +1960,8 @@
     "feature.codexTheme.description": "既定ではオフです。dsh がダークパレットを使っている間、色は Codex のようなシンプルで中立的なダークテーマに変わります。アンスラサイトの面、オフホワイトの文字とアクセントを使い、青は使いません。レイアウト、サイズ、文言は変わりません。オフにすると dsh 本来の色に戻ります。",
     "feature.lightSpinners": "軽い実行中アイコン",
     "feature.lightSpinners.description": "dsh の実行中アイコンは回り続けますが、円弧が伸び縮みしなくなります。タスクの実行中、開いているウィンドウの CPU 使用量が減ります。",
+    "feature.uiMotion": "UI アニメーション",
+    "feature.uiMotion.description": "短く柔らかな動き：メッセージ欄は入力時に枠がふわりと光り、チャットを開くと内容がフェードインし、ホバーで現れるボタン（サイドバーの行、ステータスカード、メモ）は滑り込みまたは伸びて表示され、Composer Plus のメニュー・カード・ダイアログは突然出ずにフェードインします。一度だけ再生され、システムで「動きを減らす」が有効ならすべて無効になります。",
     "feature.queueReorder": "キューのドラッグ＆ドロップ",
     "feature.queueReorder.description": "ハンドルをドラッグしてキュー内のメッセージを並べ替えます。",
     "feature.copyDeeplink": "セッションリンクをコピー",

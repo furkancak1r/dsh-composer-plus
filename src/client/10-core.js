@@ -4552,7 +4552,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       // button away before mouseup and lose the click (cp-browser, dsh 0.3.0-rc.2). ponytail: moving the pointer from
       // one card to the next lets the first collapse and the next grow, so the cards below move; the card under the
       // pointer stays under it.
-      + `[${TODOS_ATTR}] .cp-cs-head{display:flex;align-items:flex-start;gap:6px}[${TODOS_ATTR}] .cp-cs-head>.cp-cs-title{flex:1;min-width:0}[${TODOS_ATTR}] .cp-cs-tl{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}`
+      + `[${TODOS_ATTR}] .cp-cs-head{display:flex;align-items:flex-start;gap:6px}[${TODOS_ATTR}] .cp-cs-head>.cp-cs-title{flex:1;min-width:0}[${TODOS_ATTR}] .cp-cs-tl{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;overflow-wrap:anywhere}[${TODOS_ATTR}] .cp-cs-tl[data-full]{display:block;overflow:visible}[${TODOS_ATTR}] .cp-cs-head+.cp-cs-fold{margin:2px 0 0 20px}`
       + `[${TODOS_ATTR}] .cp-cs-when{flex:none;max-width:45%;font-size:11px;line-height:18px;color:var(--dsw-alias-label-tertiary);text-align:right;overflow-wrap:anywhere}[${TODOS_ATTR}] .cp-cs-who{color:var(--dsw-alias-state-warn-label,#b25000);font-weight:600}`
       + `[${TODOS_ATTR}] .cp-cs-label{display:inline-block;margin-top:2px;padding:0 5px;border:.5px solid var(--dsw-alias-border-l1);border-radius:4px;font-size:10px;line-height:16px;color:var(--dsw-alias-label-secondary)}`
       + `[${TODOS_ATTR}] .cp-cs-btns{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin:6px 0 2px 20px}@media (hover:hover){[${TODOS_ATTR}] .cp-cs-card:not([data-card="senden"]):not([data-card="karar"]):not([data-cp-hold]):not(:hover):not(:has(:focus-visible)):not(:has([data-more][aria-expanded="true"])):not(:has(details[open])) .cp-cs-btns{opacity:0;height:0;margin:0;overflow:hidden}}`
@@ -6659,6 +6659,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
         setProjectMenuPos((old) => (old && old.left === left && old.top === top && old.width === width && old.maxHeight === maxHeight ? old : { left, top, width, maxHeight }));
       };
       const [tabPick, setTabPick] = React.useState(() => statusTabs.get(sessionId) ?? null); // the tab that you chose (else the first tab with cards)
+      const sorunSeen = React.useRef(null); // the Sorun cards already shown: a new one takes the panel to Sorun once
       const [dismissed, setDismissed] = React.useState(readDismissed);
       const [doneSeen, setDoneSeen] = React.useState(() => readNumber(DONE_SEEN_KEY));
       const [summaryOpen, setSummaryOpen] = React.useState(false); // the summary window (SummaryDialog): a click, or Get summary's answer
@@ -6860,6 +6861,21 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
         document.addEventListener('click', capture, true);
         return () => { document.removeEventListener('click', capture, true); selection.current = undefined; };
       }, [drawn, menuKey, projectId]);
+      // A Sorun title cut at two lines gets a Tam metin / Kısalt link under it (Furkan, 2026-12-21: "sorunlarda devamını
+      // göremiyorum … tümünü göster gibi bir şey ekle"). The measured set is kept in state; the open set holds the cards
+      // whose link was clicked. The other cards keep their compact two-line head with the whole text in its tooltip.
+      const titleRefs = React.useRef(new Map());
+      const [fullTitles, setFullTitles] = React.useState(() => new Set());
+      const [longTitles, setLongTitles] = React.useState(() => new Set());
+      React.useLayoutEffect(() => {
+        if (!drawn) return;
+        const next = new Set();
+        for (const [key, el] of titleRefs.current) {
+          if (el == null) continue;
+          if (fullTitles.has(key) || el.scrollHeight > el.clientHeight + 1) next.add(key);
+        }
+        if (next.size !== longTitles.size || [...next].some((k) => !longTitles.has(k))) setLongTitles(next);
+      });
       if (!drawn) return null;
       const lang = locale?.();
       const headId = `cp-td-${sessionId}`;
@@ -7028,12 +7044,17 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
           React.createElement('div', { className: 'cp-cs-line' },
             React.createElement('span', { className: 'cp-cs-sym', 'aria-hidden': true }, isRun ? '●' : CARD_SYMBOL[c.group]),
             React.createElement('span', { className: 'cp-cs-main' },
-              // The title in at most two lines (the whole text in its tooltip), the time at its right.
+              React.createElement('span', { className: 'cp-st-sr' }, `${t(`cards.${c.group}`)}: `),
+              // The title in at most two lines (the whole text in its tooltip), the time at its right. A cut Sorun title
+              // has a Tam metin / Kısalt link under it (Furkan, 2026-12-21: "sorunlarda devamını göremiyorum … tümünü
+              // göster gibi bir şey ekle"); the other cards keep their compact head.
               React.createElement('span', { className: 'cp-cs-head' },
-                React.createElement('span', { className: 'cp-st-sr' }, `${t(`cards.${c.group}`)}: `),
                 React.createElement(opens ? 'button' : 'span', { className: 'cp-cs-title', title: c.title, ...(opens ? { type: 'button', onClick: () => openSession(c.task.id) } : {}) },
-                  React.createElement('span', { className: 'cp-cs-tl' }, title)),
+                  React.createElement('span', { className: 'cp-cs-tl', ...(c.group === 'sorun' ? { ref: (el) => { if (el === null) titleRefs.current.delete(c.key); else titleRefs.current.set(c.key, el); }, ...(fullTitles.has(c.key) ? { 'data-full': '' } : {}) } : {}) }, title)),
                 React.createElement('span', { className: 'cp-cs-when' }, ...lineOf[c.group](c))),
+              c.group === 'sorun' && (longTitles.has(c.key) || fullTitles.has(c.key)) ? React.createElement('button', { type: 'button', className: 'cp-st-link cp-cs-fold', 'aria-expanded': fullTitles.has(c.key),
+                onClick: (ev) => { ev.stopPropagation(); setFullTitles((old) => { const next = new Set(old); if (next.has(c.key)) next.delete(c.key); else next.add(c.key); return next; }); } },
+                fullTitles.has(c.key) ? t('cards.shortText') : t('cards.fullText')) : null,
               tag === null ? null : React.createElement('span', { className: 'cp-cs-label' }, tag),
               entry?.live ? React.createElement('span', { className: 'cp-cs-tag' }, t('cards.live')) : null,
               // A Senden card says who waits ("Senden:", in the warn color) and why.
@@ -7076,10 +7097,23 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       const tabCount = { sorun: cards.groups.sorun.length, senden: cards.groups.senden.length, suruyor: runs.length + queued.length,
         bitti: cards.groups.bitti.length, notes: dq.notes.filter(criticalItem).length };
       const tabs = ['sorun', 'senden', 'suruyor', 'bitti', 'notes'].filter((g) => g !== 'sorun' || tabCount.sorun > 0);
-      const tab = tabs.includes(tabPick) ? tabPick : tabs.find((g) => g !== 'notes' && tabCount[g] > 0) ?? 'notes';
-      // Your Sorun tab went (no Sorun card now): the tab that shows instead becomes the pick, so that a new Sorun card does
-      // not take the panel back to Sorun without a click (review 1, 2026-12-16).
-      if (tabPick !== null && !tabs.includes(tabPick)) { statusTabs.set(sessionId, tab); setTabPick(tab); }
+      // The tabs never move by themselves between Senden, Sürüyor, Bitti and Notlar: the last pick stays (also after a
+      // refresh, a card leaving or the panel folding). A new Sorun card takes the panel to Sorun once (Furkan,
+      // 2026-12-21: "otomatik geçiş yapmasın en son nerede ise orada kalsın; sorun a geçebilir, yeni öge geldiyse tek
+      // seferlik"). A pick whose tab went falls back to the first tab with cards (not Notlar) and stays there.
+      const hasPick = tabPick !== null && tabs.includes(tabPick);
+      let chosen = hasPick ? tabPick : tabs.find((g) => g !== 'notes' && tabCount[g] > 0) ?? 'notes';
+      // A pick whose tab went falls back once and stays; the first default pick is not stored (a later card still shows).
+      let nextPick = tabPick !== null && !hasPick ? chosen : null;
+      const sorunKeys = cards.groups.sorun.map((c) => String(c.seenKey ?? c.key));
+      if (sorunSeen.current === null) sorunSeen.current = new Set(sorunKeys);
+      else {
+        const fresh = sorunKeys.some((k) => !sorunSeen.current.has(k));
+        sorunSeen.current = new Set(sorunKeys);
+        if (fresh && chosen !== 'sorun' && tabs.includes('sorun')) { chosen = 'sorun'; nextPick = 'sorun'; }
+      }
+      if (nextPick !== null) { statusTabs.set(sessionId, nextPick); setTabPick(nextPick); }
+      const tab = chosen;
       const setTab = (g) => {
         if (tab === 'bitti' && g !== 'bitti') { const at = Date.now(); setDoneSeen(at); try { localStorage.setItem(DONE_SEEN_KEY, String(at)); } catch { /* this page only */ } }
         statusTabs.set(sessionId, g); setTabPick(g); setOpen(true);

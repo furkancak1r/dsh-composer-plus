@@ -1,6 +1,7 @@
 [
   "src/client/00-header.js",
   "src/client/10-core.js",
+  "src/client/15-motion.js",
   "src/client/20-languages.js",
   "src/client/30-core.js",
   "src/client/35-settings-tools.js",

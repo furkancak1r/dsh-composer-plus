@@ -50,7 +50,7 @@ dsh plugin --profile web add dsh-composer-plus
 
 Then restart dsh. (The CLI can't install into the desktop profile; the app manages it.)
 
-> dsh's pnpm skips versions younger than 24 hours. Right after a release, add the version: `dsh-composer-plus@1.50.3`.
+> dsh's pnpm skips versions younger than 24 hours. Right after a release, add the version: `dsh-composer-plus@1.51.0`.
 
 ## Features
 
@@ -71,6 +71,7 @@ Then restart dsh. (The CLI can't install into the desktop profile; the app manag
 - <a id="feature-windowsize"></a>[Remember window size](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/en.md#feature-windowsize)
 - <a id="feature-codextheme"></a>[Codex dark theme](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/en.md#feature-codextheme)
 - <a id="feature-lightspinners"></a>[Light running spinners](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/en.md#feature-lightspinners)
+- <a id="feature-uimotion"></a>[UI animations](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/en.md#feature-uimotion)
 - <a id="feature-subagentrunning"></a>[Running subagents in the chat header](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/en.md#feature-subagentrunning)
 - <a id="feature-continuebutton"></a>[One-click Continue](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/en.md#feature-continuebutton)
 - <a id="feature-resumeafterrestart"></a>[Resume after restart](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/en.md#feature-resumeafterrestart)
@@ -273,7 +274,7 @@ Tested on dsh `0.2.2-rc.5`, `0.2.3-alpha.2` and `0.2.3-alpha.3` (web). The deskt
 - **No branch pill on a chat row:** the sidebar is not in “In one list” (in “WorkSpace” and “Workspace Tree”, no chat row shows a pill), the chat had no turn since you installed this version, its folder is not a git repository, or **Git branch on chat rows** is off. After an update, restart dsh (the Host half records the branch).
 - **Goal check says the test exited with code 127 or "not found":** dsh started from the Finder or the Dock can have a shorter PATH than your terminal, so it does not find `npm`, `pnpm` or `cargo`. Start dsh from a terminal, or set your own test command with the full path under **Goal check** → **Edit**. **Run now** shows the result at once.
 - **The goal does not close and the agent keeps working:** **Goal check** found a failing test or missing work; the row under the goal shows why (hover the result for the details). Fix the cause or the test command, or complete the goal yourself with `/goal` or the goal bar (that is not checked).
-- **Install fails right after a release:** add the version (`dsh-composer-plus@1.50.3`), see the install note above.
+- **Install fails right after a release:** add the version (`dsh-composer-plus@1.51.0`), see the install note above.
 - **Back up now says "another backup action is running":** an action runs in another dsh window or in the rescue console (they share a lock file, `.composer-plus.lock`, in the backup folder). Wait for it. If no action runs, the lock of a closed process is taken over at the next click.
 - **The rescue console says "dsh is running":** quit dsh first. If dsh is really closed, the file named in the message is left from a crash: remove it and try again.
 - **After a restore, dsh does not start or a plugin is missing:** the plugin packages of a profile must be installed again. The rescue console offers it after a restore; or run `pnpm install` in each folder under `$DSH_HOME/profiles/` that it lists. Secrets that were not in the vault (another computer) must be entered again: the console lists them.
