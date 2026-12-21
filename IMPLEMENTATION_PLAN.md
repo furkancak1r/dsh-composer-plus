@@ -1,3 +1,116 @@
+# Release 1.45.1 (branch chore/release-chat-read-fix, base main 900f99fc, 2026-12-21)
+
+Approvals: Furkan typed them in the Assistant chat on 2026-12-21. Token 2026-12-21-onay-4: release the chat_read fix (main 900f99fc) as a version and put it into the live copy; version, README version lines and release notes in 13 languages; one review, main push, CI, GitHub release and npm publish. Token 2026-12-21-onay-6: change the three 1.45.0-specific asserts in test/release-notes.test.mjs to checks of the 1.45.1 notes, and fix review findings in the notes of all 13 languages. Outside the approval: a branch push, the awesome-dsh-plugin PR, Tether, a DSH restart, and the removal of a branch, worktree or cache folder.
+
+## Objective
+
+Release Composer Plus 1.45.1 from main 900f99fc: version files, notes in 13 languages, the updated notes test, one review round, main push, main CI, GitHub release v1.45.1, npm publish by release.yml, and the live copy.
+
+## Release commit files
+
+package.json, release-notes.json, test/release-notes.test.mjs, README.md, README.zh.md, README.tr.md, README.es.md, README.pt-BR.md, README.fr.md, README.de.md, README.ru.md, README.ja.md, README.ko.md, README.id.md, README.vi.md, README.hi.md, IMPLEMENTATION_PLAN.md
+
+## Decisions
+
+1. Patch bump 1.45.0 to 1.45.1: since v1.45.0 the only code commit is the chat_read fix e5c172d8 (AGENTS.md Release rule: only fixes, patch).
+2. The notes have one heading, `## Fixes`, in every language, as in the earlier fix-only releases 1.41.2 and 1.41.3. One bullet per language: with `chat_read` the Assistant gets the newest messages of a long chat; before, a chat above 4 MiB of message text gave only the end of its oldest part.
+3. test/release-notes.test.mjs: the three asserts that looked for the 1.45.0 English sentences (model fallback, PWD approval) now check the 1.45.1 notes: the English notes contain `chat_read` and "newest messages", and the notes of each of the 13 languages contain `chat_read`. No other assert changed.
+4. release-notes.json has one more change than the other files: it was rewritten whole with the 1.45.1 notes. The 1.45.0 notes are in git history.
+
+## Checks before this commit
+
+1. `git fetch origin`, then `git rev-parse main origin/main`: both 900f99fc.
+2. `TAG=v1.45.1 node scripts/release-notes.mjs`: `release notes: 13 languages for 1.45.1`, exit 0.
+3. `node test/release-notes.test.mjs`: `release notes checks passed (13 languages)`, exit 0.
+4. `npm test`: test:all 200/200 passed, exit 0, in the worktree (before this plan record was added; the record is not read by a test).
+
+## Review
+
+1. review-guard ran once on the final diff 900f99fc to the working tree (16 files), as one delegated review round. Result: `İncelenen kapsamda doğrulanmış bulgu yok.` No finding, so no fix and no test was added for a finding. No second review round.
+
+## Not verified
+
+1. The quality of the 12 translations beyond the script checks. Only the scripts ran.
+2. GitHub release, npm publish and the live copy after the publish. They run after this commit.
+
+## Open steps
+
+1. Commit these files on the branch.
+2. In the main checkout: `git merge --ff-only` the release commit, `git push origin main`.
+3. Read main CI job by job: test, test-node22, browser.
+4. `npm pack --dry-run`; create GitHub release v1.45.1 with notes.en from a file and assets/active.txt, assets/installed.txt; read the release.yml run; `npm view dsh-composer-plus@1.45.1 version` and dist-tags.
+5. Live copy: copy the changed files of the release commit whole, set only the version line of the live package.json, run `node scripts/live-copy-check.mjs`.
+6. Keep the branch, the worktree and ~/Library/Caches/cp-surum-chat-read.
+
+# Release 1.45.0 (branch chore/publish-composer-plus-release, base main 9c3e7cde, 2026-12-18)
+
+Approval: Furkan typed it in the Assistant chat on 2026-12-18 (token 2026-12-18-cp-surum-1). Exact text: "Onaylıyorum: Composer Plus main 9c3e7cde'den sıradaki sürüm yayınlansın: package.json, README sürüm satırları ve release-notes.json İngilizce, Çince, Türkçe, İspanyolca, Portekizce (Brezilya), Fransızca, Almanca, Rusça, Japonca, Korece, Endonezce, Vietnamca, Hintçe güncellensin, tek review, main push, CI, GitHub release ve npm yayını, canlı kopya sürüm dosyaları alınsın"
+
+Outside this approval: the awesome-dsh-plugin PR, Tether, a push of the branch, and the removal of the branch or the worktree.
+
+## Objective
+
+Release Composer Plus 1.45.0 from main 9c3e7cde: version files, one review round (done before this chat), main push, main CI, GitHub release v1.45.0, npm publish by release.yml, and the version files of the live copy.
+
+## Acceptance criteria
+
+1. The release commit has exactly the 17 files listed under "Release commit files".
+2. The main CI jobs test, test-node22 and browser pass on the release commit.
+3. The GitHub release v1.45.0 targets the release commit. Its body is notes.en. Its assets are active.txt and installed.txt.
+4. release.yml passes. `npm view dsh-composer-plus@1.45.0 version` prints 1.45.0.
+5. `node scripts/live-copy-check.mjs` prints MATCH for the release commit (newest main commit).
+
+## Invariants
+
+1. The branch gets one commit. No commit goes on the branch after the merge.
+2. The live copy: release-notes.json is copied whole. In its package.json only the version line changes. The name and the private field stay.
+3. Tether, the branch feat/hedef-composer-plus-i-ultimate and its worktree are not touched.
+
+## Release commit files
+
+package.json, release-notes.json, test/release-notes.test.mjs, README.md, README.zh.md, README.tr.md, README.es.md, README.pt-BR.md, README.fr.md, README.de.md, README.ru.md, README.ja.md, README.ko.md, README.id.md, README.vi.md, README.hi.md, IMPLEMENTATION_PLAN.md
+
+## Decisions
+
+1. Minor bump to 1.45.0. Commits since v1.44.0 add features, for example the model setting of Damon chats (merge f4a40567).
+2. The release body is notes.en. It is passed with `--notes-file` from a file in ~/Library/Caches/cp-surum-1-2026-12-18, because the rules forbid command substitution.
+3. Live package.json: only the version line becomes 1.45.0. A copy of the release package.json would change the live name and drop `private`. AGENTS.md keeps both. This differs from the wording of step 8 in the task. The repo rule decides.
+4. The awesome-dsh-plugin PR is open. It needs its own approval.
+
+## Checks before this commit
+
+1. `npm test` (test:all): 200/200 passed, exit code 0, in the worktree.
+2. Bold labels in the 13 release notes: 65 labels. All 65 are found in their language source (locales/<id>.json, and client.js for en and zh). Missing: 0.
+3. `node scripts/live-copy-check.mjs` before the copy: `MATCH 9c3e7cde Merge branch 'fix/flaky-tests-under-load' (newest main commit)`.
+4. The live copy equals its backup dsh-composer-history-backup-before-v1.45.0-20261218 (diff -rq: no difference).
+
+## Review
+
+1. Per the task state, review-guard ran once on this diff before this chat. This chat ran no review and did not check that run.
+2. The task state says the P2 fix has a test. The only test change of this commit is three asserts at the end of test/release-notes.test.mjs, for two claims of the English notes (the model fallback and the PWD approval with its limit). They pass in test:all.
+
+## Not verified
+
+1. The findings of the one review round. They are not in this chat or in this file.
+2. Which review finding the three asserts answer. The task state does not say it.
+3. The quality of the 12 translations beyond the checks above. Only the scripts ran.
+4. GitHub, npm and the live copy after the publish. Not checked yet at the time of this record.
+5. The live copy at the next DSH start. DSH is not restarted.
+
+## Open steps
+
+1. Commit this file with the other 16 files on the branch.
+2. Fetch origin. Check that main = origin/main = 9c3e7cde. Run `git merge --ff-only` into main. Push origin main.
+3. Watch main CI: test, test-node22, browser.
+4. Run `npm pack --dry-run`. Check the file list.
+5. Create release v1.45.0 with notes.en and the two assets. Watch release.yml. Check gh release view and npm view.
+6. Copy release-notes.json whole. Set the version line of the live package.json. Run live-copy-check.
+7. Keep the branch, the worktree and ~/Library/Caches/cp-surum-1-2026-12-18.
+
+## Last checkpoint (2026-12-18)
+
+Step 3 done: npm test 200/200 (exit code 0). Step 4: this commit, which holds this file. The steps after it (merge, main CI, release, npm, live copy) run after this commit. The branch takes no commit after the merge, so their results are reported in the chat and not written here.
+
 # Damon panel: English narrow panel overflow and card gap (branch fix/panel-narrow-english-overflow, base main ca2b7ce8, 2026-12-17)
 
 Approvals (not live, local commit only):
@@ -14613,3 +14726,64 @@ Checkpoint: clean target at f4a40567. Risks: duplicate starts, cross-project dis
 - U16 validation in progress. Parent npm test 209/209 77s before later changes. Initial RC0 test failed to register empty .git/worktrees/<id>/refs. Added canonical empty directory handling. Git 2.54 transaction probes established --no-deref and HEAD lock through verify main; own packed-refs.lock allowed during prepare only. Independent P0/P1 review found HEAD conflict, packed lock, dangling symbolic recovery redirect, state provenance, packed recovery. Four fixes independently confirmed, then signed prefix rollback reproduced. Added independent checkpoint, prefix rollback and before/after SIGKILL tests passed. RC1 retired real disposable tree, kept recovery ref and main. RC0 source trace identified optional schedule service absent (standard web vs experimental bundle). Missing scheduler now checks exact version, JSON storage and pending mounts. 47 focused fixture cases passed. Real two-RC rerun and review pending.
 
 - U16 completion checkpoint (2026-12-21 cleanup pass): `node test/merged-worktree-cleanup.test.mjs` 56/56; focused checks toggles, shots (97 images), category-filter, feature-docs, routes, readme, tether-parity, browser-inventory, meta, feature-filter, worktree-chats, branch-tree and removal-guard passed; `node scripts/build-locales.mjs --check` and `npm run build:readme -- --check` passed; `git diff --check` clean; `npm test` test:all 209/209 in 91s. Not rerun in this pass: the 65 s real browser cleanup lifecycle on dsh 0.2.0-rc.2 and 0.2.1-rc.2 (those bins are not installed on this machine); no new independent review round. Changes committed as one commit on the branch, then main merged in and the branch merged into main.
+## chat_read newest messages above the export cap (branch fix/chat-read-newest, 2026-12-20)
+
+Objective: chat_read (assistantRead) on a chat above EXPORT_MAX (4 MiB of message text) returns the newest `count` messages, oldest first, in the same output form. Before, it took chatTranscript's capped transcript, which keeps the oldest part, and returned the tail of that part.
+
+Approval: Furkan, 2026-12-20, token 2026-12-20-onay-6, not live. It names the merge of this Composer Plus fix into main after the test. It does not name a branch push. The standing rule (2026-12-18) needs a separate approval for a branch push.
+
+Invariants:
+- chatTranscript output does not change: the export route, sideChatOf, mergeKept and improveContext keep their behavior.
+- Withdrawn messages (composer-plus-rollback and dsh-rewind markers) stay out. Both kinds are tested.
+- A fork's inherited events stay out (the `inherited` offset is unchanged).
+- chat_read cut limits are unchanged (message 4000, total 24000).
+- The export cap does not limit the walk. It starts at the newest event and stops after `count` messages. Time is one pass over the events, each checked against the withdrawn spans (O(events × spans), as chatTranscript was). Memory: at most `count` messages and one run of replies up to `keep` characters.
+
+Acceptance criteria:
+1. chat_read on a chat above the cap returns the newest `count` messages in order. Test: a generated 1000-turn chat above 4 MiB, in a mkdtemp folder that is removed.
+2. Bounded memory and time, no cap change: chatTail walks back from the newest end. A run of replies builds text only up to `keep` (2 × message + 1). Test: a run of 1000 replies builds fewer than 10 reply texts.
+3. Other callers keep their behavior. Callers with the same problem are reported, not fixed here.
+4. The new test fails on the code before the fix and passes after it.
+
+Phases:
+1. Fix and test: done.
+2. review-guard, one round on the final diff: done. Findings and fixes are below.
+3. Commit the code and this record on the branch: done locally (SHA in the report). Branch push: waiting for approval.
+4. Branch CI (jobs test, test-node22, browser: read each job), fetch, check the main checkout, merge --ff-only, push main, read the main CI job by job: not started.
+
+Allowed paths: index.js, test/chat-read-newest.test.mjs, IMPLEMENTATION_PLAN.md. Not touched: tether/, docs/features.json, language text, release files.
+
+Checks:
+- Red on the code before the fix: the big-chat case failed at its role assert. Got [user, assistant, user]; expected [assistant, user, assistant].
+- Not verified: the later test cases (run, mixed markers, chat ending withdrawn, keep count) were not run on the old code.
+- Green on the final code: `node test/chat-read-newest.test.mjs` ok; `npm test` 200/200 (last run after the last code change); `git diff --check` clean.
+- One timing run (not a benchmark): 4000 events, 5.28 MB of JSON. chatTranscript (old path, capped) 0.6 ms; assistantRead(3) 0.5 ms, newest reply included.
+- Memory: not measured.
+- count 0: the old code returned all messages (slice(-0)); the walk returns none. chat_read clamps count to at least 1, and no other code calls assistantRead.
+- keep: a run of 1000 replies builds fewer than 10 reply texts (test: `reads < 10`).
+
+Review (review-guard, the only round):
+- P2: no test for a chat that ends in a withdrawn span. Fixed: test added, every count checked.
+- P3: chatTail repeated the withdrawn-span rule. Fixed: shared withdrawn() and transcriptItem(). Declined: replacing chatTail with chatTranscript(own, Infinity).slice(-count), because it builds the whole chat text on every call (breaks acceptance 2).
+- P3: comment gap on memory use. Fixed.
+- P3: unused default for keep. Fixed: keep is a required argument.
+- Not completed by the review: the Tether parity question (see Not verified).
+
+Decisions:
+- Walk from the newest end, with keep. No cap change: a bigger cap would only move the cut.
+- Withdrawn spans and empty items follow chatTranscript's rules (shared code).
+
+Other callers with the same oldest-part problem (reported, not fixed here):
+- sideChatOf (Bring back): default cap. A side chat above the cap gets its oldest part. The side-chat client does not read `truncated`.
+- Export route: default cap, but the export says only the first part is included. Labeled, not silent.
+- improveContext and mergeKept: Infinity, no cap. They read the whole chat, so memory grows with the chat. Not changed.
+
+Not verified:
+- Tether parity (tether/AGENTS.md, "Assistant (Damon) parity"): the brief forbids edits under tether/, so no gap line was added to tether/FEATURES.md. The phone does not call chat_read (grep of tether/ found only documentation lines). Whether the rule needs a gap line is not decided.
+- Time on very large chats (millions of events) and memory use: not measured.
+- Branch CI and main CI: not run yet. origin/main: not fetched (the fetch belongs to the merge step).
+
+Last checkpoint:
+- Branch fix/chat-read-newest: code commit e5c172d8; the plan record is the newest commit (git log -1). Not pushed.
+- Next: approval for the branch push. Then push, read branch CI job by job, fetch, check the main checkout (on main, clean, origin/main not ahead), `git merge --ff-only fix/chat-read-newest`, push main, read main CI. No commit on the branch after the merge.
+- Last passing command: `npm test` 200/200 on the final code.

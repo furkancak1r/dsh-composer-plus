@@ -4817,21 +4817,14 @@ export const EXPORT_MAX = 4 * 1024 * 1024;
  * into one. Messages that Turn rollback or dsh-rewind-plugin withdrew are left out. Stops at `max` characters with
  * `truncated: true`. */
 export function chatTranscript(events, max = EXPORT_MAX) {
-  const hidden = rollbackSpans(events, [ROLLBACK_SOURCE, REWIND_SOURCE]);
+  const hidden = withdrawn(events);
   const messages = [];
   let size = 0;
   for (const e of events) {
-    if (hidden.some(([a, b]) => e.seq >= a && e.seq <= b)) continue;
-    let role, text;
-    if (e.type === 'user/message' && (e.data?.source === undefined || e.data.source?.kind === 'user')) {
-      role = 'user';
-      text = (Array.isArray(e.data.content) ? e.data.content : [])
-        .map((b) => (b?.type === 'text' && typeof b.text === 'string' ? b.text : `\n[${b?.type === 'image' ? 'image' : String(b?.type ?? 'attachment')}]\n`)).join('').trim();
-    } else if (e.type === 'assistant/message') {
-      role = 'assistant';
-      text = textBlocks(e.data?.message?.content).trim();
-    } else continue;
-    if (text === '') continue;
+    if (hidden(e.seq)) continue;
+    const item = transcriptItem(e);
+    if (item === undefined) continue;
+    const { role, text } = item;
     const last = messages.at(-1);
     const add = role === 'assistant' && last?.role === 'assistant' ? `\n\n${text}` : text;
     if (size + add.length > max) return { messages, truncated: true };
@@ -4839,6 +4832,44 @@ export function chatTranscript(events, max = EXPORT_MAX) {
     if (add !== text) last.text += add; else messages.push({ role, text });
   }
   return { messages, truncated: false };
+}
+
+/** One message of a chat's log for the transcript (`{role, text}`), or undefined for an event that is no message or has no
+ * text. */
+const transcriptItem = (e) => {
+  if (e.type === 'user/message' && (e.data?.source === undefined || e.data.source?.kind === 'user')) {
+    const text = (Array.isArray(e.data.content) ? e.data.content : [])
+      .map((b) => (b?.type === 'text' && typeof b.text === 'string' ? b.text : `\n[${b?.type === 'image' ? 'image' : String(b?.type ?? 'attachment')}]\n`)).join('').trim();
+    return text === '' ? undefined : { role: 'user', text };
+  }
+  if (e.type !== 'assistant/message') return undefined;
+  const text = textBlocks(e.data?.message?.content).trim();
+  return text === '' ? undefined : { role: 'assistant', text };
+};
+/** The newest `count` messages of a chat (count 1 or more), oldest first, joined as chatTranscript joins them, and whether
+ * older messages exist. It walks back from the newest event, so a chat above EXPORT_MAX gives its end (chatTranscript keeps
+ * its start there; 2026-12-20). The same messages are left out and the same replies join. The text of a run of replies is
+ * built only up to `keep` characters (the caller cuts a reply to its end), so the kept text is about `keep` plus one reply.
+ * ponytail: a run of replies is walked to its start with one cheap check per reply, so time grows with the events of that run.
+ * One event's text is built whole. Upgrade path: cut that text while building it, if one reply gets too big. */
+function chatTail(events, count, keep) {
+  const hidden = withdrawn(events);
+  const newestFirst = [];
+  for (let i = events.length - 1; i >= 0; i--) {
+    const e = events[i];
+    if (hidden(e.seq)) continue;
+    const older = newestFirst.at(-1); // the message after this one in the chat
+    if (e.type === 'assistant/message' && older?.role === 'assistant') {
+      const reply = older.text.length < keep ? transcriptItem(e) : undefined; // a run stops growing at `keep`
+      if (reply !== undefined) older.text = `${reply.text}\n\n${older.text}`;
+      continue;
+    }
+    const item = transcriptItem(e);
+    if (item === undefined) continue;
+    if (newestFirst.length < count) newestFirst.push(item);
+    else return { messages: newestFirst.reverse(), more: true };
+  }
+  return { messages: newestFirst.reverse(), more: false };
 }
 
 /** Export as Markdown: `GET ?sessionId` answers `{ project, messages, truncated }` from the chat's own log. Read-only; it
@@ -12705,13 +12736,14 @@ export function onayBlocks(text) {
  * share the rest of `total`, newest first, each at most `message` characters, so an old long message (the first task
  * text) is cut or left out first. A too long user message keeps its start (the task); a too long reply keeps its end:
  * chatTranscript joins a run of replies into one, and its end is the newest reply (2026-11-15: chat_read gave an
- * automation chat's replies of 11-06 to 11-08, not the one of 11-15, and the assistant said "nothing new"). */
+ * automation chat's replies of 11-06 to 11-08, not the one of 11-15, and the assistant said "nothing new"). chatTail walks back
+ * from the newest event, so a chat above EXPORT_MAX gives its newest messages too (2026-12-20). */
 export function assistantRead(events, inherited, count, { message = ASSISTANT_LIMITS.message, total = ASSISTANT_LIMITS.readTotal } = {}) {
   const from = Number.isSafeInteger(inherited) && inherited > 0 ? inherited : 0;
   const own = events.slice(from);
-  const { messages } = chatTranscript(own);
+  const tail = chatTail(own, count, 2 * message + 1); // a run stops growing at 2 × message + 1 characters: the cut keeps the last 2 × message, complete by then
   const ask = askOf(own, message);
-  const newest = messages.slice(-count);
+  const newest = tail.messages;
   const last = newest.findLastIndex((m) => m.role === 'assistant');
   const texts = [];
   const cut = ({ role, text }, max) => (role !== 'assistant' ? cutEnd(text, max) : text.length > max ? `…${text.slice(text.length - max)}` : text);
@@ -12723,7 +12755,7 @@ export function assistantRead(events, inherited, count, { message = ASSISTANT_LI
     room -= texts[i].length;
   }
   const picked = newest.flatMap((m, i) => (texts[i] === undefined ? [] : [{ role: m.role, text: texts[i] }]));
-  const more = messages.length > picked.length;
+  const more = tail.more || picked.length < newest.length;
   if (ask !== '') picked.push({ role: 'assistant', text: ask });
   return { messages: picked, more };
 }

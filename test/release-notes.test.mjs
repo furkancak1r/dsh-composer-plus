@@ -80,4 +80,10 @@ assert.equal(shippedNotes(text({ version: '1.2.3', notes: { en: '  ', tr: 7 } })
 const odd = shippedNotes('{"version":"1.2.3","notes":{"__proto__":"P.","EN_us":"B.","x":"C.","pt-BR":"Ok."}}', '1.2.3');
 assert.deepEqual(Object.keys(odd), ['pt-BR'], 'only language ids'); assert.equal(Object.getPrototypeOf(odd), Object.prototype);
 assert.equal(shippedNotes(text({ version: '1.2.3', notes: { en: 'a'.repeat(NOTES_MAX + 9) } }), '1.2.3').en.length, NOTES_MAX);
+// The 1.45.1 fix: the English notes name chat_read and the newest messages, and the notes of every language name chat_read.
+// Behavior is tested elsewhere: chat-read-newest.test.mjs (the newest messages of a chat above the export cap).
+const en = file.notes.en;
+assert.match(en, /`chat_read`/, 'the English notes name chat_read');
+assert.match(en, /newest messages/, 'the English notes say that chat_read gives the newest messages');
+for (const id of NOTES_LANGUAGES) assert.ok(file.notes[id].includes('`chat_read`'), `${id}: the notes name chat_read`);
 console.log(`release notes checks passed (${NOTES_LANGUAGES.length} languages)`);
