@@ -1,5 +1,6 @@
 // scripts/live-copy-check.mjs: MATCH when the live copy equals one commit of main (live client.js line 12 is the live id;
-// package.json is compared as a whole file). MIXED when the files come from different commits, and the live folder is never
+// package.json is compared by its runtime fields, with the linked copy's own name/private and missing publish-only fields
+// allowed). MIXED when the files come from different commits, and the live folder is never
 // written. Temporary repo and live folder.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -221,6 +222,43 @@ try {
   r = run();
   assert.equal(r.status, 1, 'npm mode still refuses another client id');
   assert.match(r.stdout, /^client\.js none$/m);
+  // 8c. The linked live copy (the real shape): its own name and private flag, and no publish-only fields of main's
+  // package.json. Runtime fields still compare in both directions; a changed, missing or unexpected field is MIXED.
+  const publishOnly = { license: 'MIT', keywords: ['demo'], files: ['index.js'], scripts: { test: 'node test.mjs' },
+    repository: { type: 'git', url: 'https://example.invalid/repo.git' }, homepage: 'https://example.invalid',
+    bugs: { url: 'https://example.invalid/issues' }, engines: { node: '>=20' }, publishConfig: { access: 'public' } };
+  const basePkg = JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8'));
+  const repoPkg = { ...basePkg, ...publishOnly };
+  writeFileSync(join(repo, 'package.json'), `${JSON.stringify(repoPkg, null, 2)}\n`); git('add', '.'); git('commit', '-m', 'publish fields');
+  for (const f of FILES) if (f !== 'package.json' && f !== 'memory-candidates.py') copyFrom('HEAD', f);
+  const livePkg = { name: '@local/dsh-composer-history', version: repoPkg.version, private: true, type: repoPkg.type,
+    exports: repoPkg.exports, dsh: repoPkg.dsh, description: repoPkg.description, icon: repoPkg.icon };
+  const writeLivePkg = (p) => writeFileSync(join(live, 'package.json'), `${JSON.stringify(p, null, 2)}\n`);
+  writeLivePkg(livePkg);
+  r = run();
+  assert.equal(r.stdout.trim(), `MATCH ${short('HEAD')} publish fields (newest main commit)`, r.stdout + r.stderr);
+  for (const [what, edit] of [
+    ['version', (p) => { p.version = '9.9.9'; }],
+    ['dsh inject list', (p) => { p.dsh.client.inject.push('@x/y'); }],
+    ['exports', (p) => { p.exports = './other.js'; }],
+    ['description', (p) => { p.description = 'changed'; }],
+    ['missing runtime field', (p) => { delete p.dsh; }],
+    ['unexpected extra field', (p) => { p.extra = true; }],
+    ['private false', (p) => { p.private = false; }],
+  ]) {
+    const p = structuredClone(livePkg); edit(p); writeLivePkg(p);
+    r = run();
+    assert.equal(r.status, 1, `${what} differs: MIXED`);
+    assert.match(r.stdout, /^package\.json none$/m, `${what}: the output names package.json`);
+    assert.equal(r.stderr, '', `${what}: nothing on stderr`);
+  }
+  writeLivePkg(livePkg);
+  assert.equal(run().status, 0, 'the linked live package.json matches again');
+  // An npm installation uses the published name, the published file and the published client id as they are.
+  writeFileSync(join(live, 'package.json'), `${JSON.stringify(repoPkg, null, 2)}\n`);
+  writeFileSync(join(live, 'client.js'), execFileSync('git', ['-C', repo, 'show', 'HEAD:client.js']));
+  r = run();
+  assert.equal(r.stdout.trim(), `MATCH ${short('HEAD')} publish fields (newest main commit)`, r.stdout + r.stderr);
   // 8b. package.json is missing in the newest main commit and present in the live folder: MIXED with its reason, not a crash.
   git('rm', '-q', 'package.json'); git('commit', '-m', 'drop package.json');
   writeFileSync(join(live, 'package.json'), pkg('x'));

@@ -1,6 +1,6 @@
 // Live copy check (read only): does the live copy of the plugin match ONE commit of main?
 // Usage: node scripts/live-copy-check.mjs [--live <folder>] [--commits <n>] [--repo <folder>]
-// It compares client.js, index.js, backup.mjs, package.json (the whole file), release-notes.json, memory-candidates.py and tether/gateway/{server.mjs,admin.html,qr.swift}
+// It compares client.js, index.js, backup.mjs, package.json (its runtime fields), release-notes.json, memory-candidates.py and tether/gateway/{server.mjs,admin.html,qr.swift}
 // with `git show <commit>:<file>` for the newest n first-parent commits of the local main, and when none matches, with the
 // commits of the newest 20 tags merged into main (`MATCH <short sha> <tag> (…)`). A file missing on one side
 // only (the live folder or the commit) is `none`, so the result is MIXED; missing on both sides is equal. The live client.js keeps
@@ -12,6 +12,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 
 const LIVE_ID = "  id: '@local/dsh-composer-history',";
 let liveId = LIVE_ID;
@@ -55,11 +56,33 @@ try {
 if (!log.length) fail('live-copy-check: no commits on main');
 
 const files = ['client.js', 'index.js', 'backup.mjs', 'package.json', 'release-notes.json', 'memory-candidates.py', 'tether/gateway/server.mjs', 'tether/gateway/admin.html', 'tether/gateway/qr.swift'];
+// package.json: the linked live copy keeps its own name and private flag and lacks main's publish-only fields
+// (scripts, files, engines, ...). Compare the runtime fields in both directions: a changed or missing field, or an
+// unexpected extra field in the live copy, is not a match. An npm installation copies the published file as it is.
+const PUBLISH_ONLY = ['bugs', 'engines', 'files', 'homepage', 'keywords', 'license', 'publishConfig', 'repository', 'scripts'];
+const samePackage = (liveBuf, repoBuf) => {
+  let live, repo;
+  try { live = JSON.parse(liveBuf.toString('utf8')); repo = JSON.parse(repoBuf.toString('utf8')); } catch { return false; }
+  if (!live || typeof live !== 'object' || Array.isArray(live) || !repo || typeof repo !== 'object' || Array.isArray(repo)) return false;
+  if (live.name !== repo.name && !(live.name === '@local/dsh-composer-history' && repo.name === 'dsh-composer-plus')) return false;
+  if (live.private !== undefined && live.private !== true) return false;
+  if (repo.private === true && live.private !== true) return false;
+  for (const [key, value] of Object.entries(live)) {
+    if (key === 'name' || key === 'private') continue;
+    if (!(key in repo) || !isDeepStrictEqual(value, repo[key])) return false;
+  }
+  for (const key of Object.keys(repo)) {
+    if (key === 'name' || key === 'private' || PUBLISH_ONLY.includes(key)) continue;
+    if (!(key in live)) return false;
+  }
+  return true;
+};
 // The live file `buf` is equal to `file` in `commit`. A file missing on both sides is equal (it only exists
 // since a later commit); missing on one side only is not, so a copy that forgot a new file does not MATCH.
 const same = (commit, file, buf) => {
   const repoBuf = show(commit, file);
   if (buf === null || repoBuf === null) return buf === null && repoBuf === null;
+  if (file === 'package.json') return samePackage(buf, repoBuf);
   return buf.equals(file === 'client.js' ? asLive(repoBuf) : repoBuf);
 };
 const rows = files.map((file) => {

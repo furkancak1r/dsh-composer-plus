@@ -14642,3 +14642,13 @@ Differing package.json fields (live vs main `c51fb8d9`, read-only key comparison
 - Whether the copies in the cache folder still exist after the refused removal: not verified.
 
 Last checkpoint: branch HEAD is the state record after `d2ce07e6`. Last passing test command: `npm test` (test:all 200/200, exit 0).
+
+## Resolution of the package.json rule (2026-12-21, Furkan's request to finish and merge the remaining branches)
+
+Furkan asked to finish the remaining branches, merge them into main and remove the branches and worktrees. The owner decision in Open item 4 is resolved in the code: `scripts/live-copy-check.mjs` compares package.json's runtime fields in both directions instead of the raw bytes. The linked live copy may keep its own name (`@local/dsh-composer-history`) and `private: true` and omit main's publish-only fields (`bugs`, `engines`, `files`, `homepage`, `keywords`, `license`, `publishConfig`, `repository`, `scripts`). Every other field (version, type, exports, dsh, description, icon) must exist and be equal; an unexpected live field or `private: false` is MIXED. An npm installation matches the published file as it is. AGENTS.md now states this rule.
+
+Checks:
+- `node test/live-copy-check.test.mjs`: ok (new step 8c covers the real linked shape, runtime changes/missing/extra fields, `private: false`, and the npm shape).
+- `node scripts/live-copy-check.mjs` on the real live copy (read only): `MATCH ef0eaab5 Release 1.45.1: version, release notes in 13 languages, plan record (newest main commit)`, exit 0.
+- `git diff --check`: clean.
+- Not done here: branch push, main merge (the main checkout merges this branch with the other remaining branches), cache cleanup in `~/Library/Caches/cp-pkg-check-1220`.
