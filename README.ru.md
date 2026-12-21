@@ -89,6 +89,7 @@ dsh plugin --profile web add dsh-composer-plus
 - <a id="feature-defaultworkspace"></a>[Рабочая область по умолчанию для нового сеанса](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ru.md#feature-defaultworkspace)
 - <a id="feature-findinchat"></a>[Поиск в чате](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ru.md#feature-findinchat)
 - <a id="feature-worktreechats"></a>[Ветка для каждого чата](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ru.md#feature-worktreechats)
+- <a id="feature-mergedworktreecleanup"></a>[Очищать рабочие деревья после слияния](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ru.md#feature-mergedworktreecleanup)
 - <a id="feature-branchtree"></a>[Ветки в дереве рабочих областей](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ru.md#feature-branchtree)
 - <a id="feature-nextprediction"></a>[Предсказание следующего сообщения](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ru.md#feature-nextprediction)
 - <a id="feature-typingcompletion"></a>[Дополнение при вводе](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ru.md#feature-typingcompletion)
@@ -282,6 +283,10 @@ English · 中文 · Türkçe · Español · Português (Brasil) · Français ·
 Известные ограничения каждой функции описаны на отдельной странице: [Ограничения](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/limits/ru.md).
 
 ## Частые вопросы
+
+### Почему рабочее дерево осталось после слияния?
+
+**Очищать рабочие деревья после слияния** — По умолчанию выключено. Автоматически убирает чистое рабочее дерево и локальную ветку, только если Composer Plus создал их после включения, в ветке появились коммиты, а затем последний из них вошёл в историю активной ветки main. Локальная копия для восстановления сохраняется. При squash последний коммит может не попасть в историю main. Очистке также мешают активная работа, локальные файлы или неясное происхождение дерева. Удалённые ветки и права оболочки не меняются, модель не вызывается.
 
 ### Почему задание заблокировано после перезапуска?
 

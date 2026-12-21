@@ -89,6 +89,7 @@ Sau đó khởi động lại dsh. (CLI không cài được vào profile deskto
 - <a id="feature-defaultworkspace"></a>[Không gian làm việc mặc định cho Phiên mới](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/vi.md#feature-defaultworkspace)
 - <a id="feature-findinchat"></a>[Tìm trong cuộc trò chuyện](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/vi.md#feature-findinchat)
 - <a id="feature-worktreechats"></a>[Branch riêng cho từng cuộc trò chuyện](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/vi.md#feature-worktreechats)
+- <a id="feature-mergedworktreecleanup"></a>[Dọn worktree đã hợp nhất](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/vi.md#feature-mergedworktreecleanup)
 - <a id="feature-branchtree"></a>[Branch trong cây không gian làm việc](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/vi.md#feature-branchtree)
 - <a id="feature-nextprediction"></a>[Dự đoán tin nhắn tiếp theo](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/vi.md#feature-nextprediction)
 - <a id="feature-typingcompletion"></a>[Hoàn thành khi gõ](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/vi.md#feature-typingcompletion)
@@ -282,6 +283,10 @@ Khi menu `/` hoặc `@` đang mở, menu đó giữ các phím này cho riêng n
 Các giới hạn đã biết của từng tính năng nằm ở một trang riêng: [Giới hạn](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/limits/vi.md).
 
 ## Câu hỏi thường gặp
+
+### Vì sao worktree vẫn còn sau khi hợp nhất?
+
+**Dọn worktree đã hợp nhất** — Mặc định tắt. Chỉ tự động gỡ worktree sạch và nhánh cục bộ nếu Composer Plus tạo cả hai sau khi bật, nhánh có commit mới và sau đó commit cuối nằm trong lịch sử của main đang được chọn. Bản sao khôi phục vẫn còn trên máy. Gộp bằng squash có thể khiến commit cuối không nằm trong lịch sử main. Worktree đang dùng, có tệp cục bộ hoặc không rõ nguồn gốc cũng có thể bị bỏ qua. Không đổi nhánh từ xa hay quyền shell và không gọi mô hình.
 
 ### Vì sao công việc bị chặn sau khi khởi động lại?
 

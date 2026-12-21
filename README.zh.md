@@ -89,6 +89,7 @@ dsh plugin --profile web add dsh-composer-plus
 - <a id="feature-defaultworkspace"></a>[新会话的默认工作区](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/zh.md#feature-defaultworkspace)
 - <a id="feature-findinchat"></a>[在对话中查找](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/zh.md#feature-findinchat)
 - <a id="feature-worktreechats"></a>[每个对话一个分支](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/zh.md#feature-worktreechats)
+- <a id="feature-mergedworktreecleanup"></a>[清理已合并的工作树](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/zh.md#feature-mergedworktreecleanup)
 - <a id="feature-branchtree"></a>[工作区树中的分支](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/zh.md#feature-branchtree)
 - <a id="feature-nextprediction"></a>[下一条消息预测](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/zh.md#feature-nextprediction)
 - <a id="feature-typingcompletion"></a>[输入时补全](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/zh.md#feature-typingcompletion)
@@ -282,6 +283,10 @@ English · 中文 · Türkçe · Español · Português (Brasil) · Français ·
 各功能的已知限制在单独的页面上：[限制](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/limits/zh.md)。
 
 ## 常见问题
+
+### 为什么合并后工作树还在？
+
+**清理已合并的工作树** — 默认关闭。仅当工作树和本地分支由 Composer Plus 在开启后创建、分支有新提交且其最新提交随后进入已检出的 main 历史时，才自动移除干净的工作树和该分支。保留本地恢复副本。压缩合并可能不会将分支最新提交纳入 main 历史。仍在使用、有本地文件或归属不明也会阻止清理。不更改远程分支或 shell 权限，不调用模型。
 
 ### 为什么重启后任务被阻止？
 

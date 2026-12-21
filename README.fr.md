@@ -89,6 +89,7 @@ Redémarrez ensuite dsh. (La CLI ne peut pas installer dans le profil de bureau 
 - <a id="feature-defaultworkspace"></a>[Espace de travail par défaut pour Nouvelle session](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/fr.md#feature-defaultworkspace)
 - <a id="feature-findinchat"></a>[Rechercher dans la discussion](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/fr.md#feature-findinchat)
 - <a id="feature-worktreechats"></a>[Une branche par discussion](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/fr.md#feature-worktreechats)
+- <a id="feature-mergedworktreecleanup"></a>[Nettoyer les arbres de travail fusionnés](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/fr.md#feature-mergedworktreecleanup)
 - <a id="feature-branchtree"></a>[Branches dans l’arborescence des espaces de travail](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/fr.md#feature-branchtree)
 - <a id="feature-nextprediction"></a>[Prédiction du message suivant](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/fr.md#feature-nextprediction)
 - <a id="feature-typingcompletion"></a>[Compléter pendant la saisie](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/fr.md#feature-typingcompletion)
@@ -282,6 +283,10 @@ Testé sur dsh `0.2.2-rc.5`, `0.2.3-alpha.2` et `0.2.3-alpha.3` (web). L’app d
 Les limites connues de chaque fonctionnalité sont sur une page à part : [Limites](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/limits/fr.md).
 
 ## FAQ
+
+### Pourquoi l’arbre est-il toujours là après la fusion ?
+
+**Nettoyer les arbres de travail fusionnés** — Désactivé par défaut. Retire automatiquement un arbre propre et sa branche locale uniquement si Composer Plus les a créés après activation, que la branche a reçu des commits et que la branche active main a ensuite intégré le dernier commit à son historique. Garde une copie locale de récupération. Une fusion squash peut laisser le dernier commit hors de l’historique de main. Une utilisation en cours, des fichiers locaux ou une origine incertaine peuvent aussi bloquer le nettoyage. Aucune modification des branches distantes ni des droits du shell, aucun appel au modèle.
 
 ### Pourquoi un travail est-il bloqué après un redémarrage ?
 

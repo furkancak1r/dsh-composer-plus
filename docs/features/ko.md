@@ -412,6 +412,19 @@
 <tr>
 <td align="center" valign="top">
 
+**병합된 작업 트리 정리**
+
+</td>
+<td valign="top">
+
+<a id="feature-mergedworktreecleanup"></a>기본값은 꺼짐입니다. 켠 후 Composer Plus가 만든 작업 트리와 로컬 브랜치만 대상입니다. 브랜치에 새 커밋이 생기고 이후 마지막 커밋이 체크아웃된 main 기록에 포함되면 변경 사항이 없는 작업 트리와 브랜치를 자동으로 제거합니다. 로컬 복구 사본은 남습니다. 스쿼시 병합 시 마지막 커밋이 main 기록에 없을 수 있습니다. 사용 중이거나 로컬 파일이 있거나 생성 주체가 불분명해도 정리가 차단될 수 있습니다. 원격 브랜치와 셸 권한을 변경하지 않으며 모델을 호출하지 않습니다.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/mergedWorktreeCleanup.webp"><img src="../../assets/features/mergedWorktreeCleanup.webp" width="160" alt="스크린샷: 병합된 작업 트리 정리"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
 **작업 공간 트리의 브랜치**
 
 </td>

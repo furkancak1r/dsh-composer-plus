@@ -89,6 +89,7 @@ dsh plugin --profile web add dsh-composer-plus
 - <a id="feature-defaultworkspace"></a>[新しいセッションの既定のワークスペース](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ja.md#feature-defaultworkspace)
 - <a id="feature-findinchat"></a>[チャット内を検索](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ja.md#feature-findinchat)
 - <a id="feature-worktreechats"></a>[チャットごとのブランチ](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ja.md#feature-worktreechats)
+- <a id="feature-mergedworktreecleanup"></a>[マージ済みのワークツリーを整理](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ja.md#feature-mergedworktreecleanup)
 - <a id="feature-branchtree"></a>[ワークスペースのツリー内のブランチ](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ja.md#feature-branchtree)
 - <a id="feature-nextprediction"></a>[次のメッセージの予測](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ja.md#feature-nextprediction)
 - <a id="feature-typingcompletion"></a>[入力中に補完](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ja.md#feature-typingcompletion)
@@ -282,6 +283,10 @@ dsh `0.2.2-rc.5`、`0.2.3-alpha.2`、`0.2.3-alpha.3`（Web）でテストして�
 各機能の既知の制限事項は別のページにあります：[制限事項](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/limits/ja.md)。
 
 ## よくある質問
+
+### マージ後も作業ツリーが残るのはなぜですか？
+
+**マージ済みのワークツリーを整理** — 初期設定はオフです。有効化後に Composer Plus が作成した作業ツリーとローカルブランチだけが対象です。新しいコミットが追加され、その先端がチェックアウト中の main の履歴に入ると、変更のないツリーとブランチを自動で取り除きます。復旧用コピーはローカルに残ります。スカッシュでは先端のコミットが main の履歴に入らない場合があります。使用中、ローカルファイルがある場合、作成元が不明な場合も整理を見送ります。リモートブランチやシェル権限の変更、モデルの呼び出しはありません。
 
 ### 再起動後にジョブがブロックされたのはなぜですか？
 

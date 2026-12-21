@@ -412,6 +412,19 @@
 <tr>
 <td align="center" valign="top">
 
+**Dọn worktree đã hợp nhất**
+
+</td>
+<td valign="top">
+
+<a id="feature-mergedworktreecleanup"></a>Mặc định tắt. Chỉ tự động gỡ worktree sạch và nhánh cục bộ nếu Composer Plus tạo cả hai sau khi bật, nhánh có commit mới và sau đó commit cuối nằm trong lịch sử của main đang được chọn. Bản sao khôi phục vẫn còn trên máy. Gộp bằng squash có thể khiến commit cuối không nằm trong lịch sử main. Worktree đang dùng, có tệp cục bộ hoặc không rõ nguồn gốc cũng có thể bị bỏ qua. Không đổi nhánh từ xa hay quyền shell và không gọi mô hình.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/mergedWorktreeCleanup.webp"><img src="../../assets/features/mergedWorktreeCleanup.webp" width="160" alt="Ảnh chụp màn hình: Dọn worktree đã hợp nhất"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
 **Branch trong cây không gian làm việc**
 
 </td>

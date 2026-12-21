@@ -87,6 +87,7 @@ Then restart dsh. (The CLI can't install into the desktop profile; the app manag
 - <a id="feature-defaultworkspace"></a>[Default workspace for New session](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/en.md#feature-defaultworkspace)
 - <a id="feature-findinchat"></a>[Find in chat](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/en.md#feature-findinchat)
 - <a id="feature-worktreechats"></a>[Branch per chat](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/en.md#feature-worktreechats)
+- <a id="feature-mergedworktreecleanup"></a>[Clean up merged worktrees](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/en.md#feature-mergedworktreecleanup)
 - <a id="feature-branchtree"></a>[Branches in the workspace tree](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/en.md#feature-branchtree)
 - <a id="feature-nextprediction"></a>[Next message prediction](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/en.md#feature-nextprediction)
 - <a id="feature-typingcompletion"></a>[Complete while typing](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/en.md#feature-typingcompletion)
@@ -280,6 +281,10 @@ Tested on dsh `0.2.2-rc.5`, `0.2.3-alpha.2` and `0.2.3-alpha.3` (web). The deskt
 The known limits of each feature are on a separate page: [Limits](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/limits/en.md).
 
 ## FAQ
+
+### Why is a merged worktree still there?
+
+**Clean up merged worktrees** — Off by default. Automatically retire a clean worktree and its local branch only if Composer Plus created them after you enabled this setting, the branch gained commits and the checked-out main later included its tip. A local recovery copy remains. A squash can leave the branch tip outside main’s history. Active use, local files or uncertain ownership can also block cleanup. No remote branch changes, model calls or shell permission changes.
 
 ### Why is a job blocked after a restart?
 

@@ -412,6 +412,19 @@
 <tr>
 <td align="center" valign="top">
 
+**Limpar árvores de trabalho mescladas**
+
+</td>
+<td valign="top">
+
+<a id="feature-mergedworktreecleanup"></a>Desativado por padrão. Remove automaticamente uma árvore limpa e sua branch local apenas se o Composer Plus as criou após a ativação, a branch recebeu commits e depois a main ativa incluiu o último commit no histórico. Mantém uma cópia local para recuperação. Uma mesclagem squash pode deixar o último commit fora do histórico da main. Uso ativo, arquivos locais ou origem incerta também podem impedir a limpeza. Não altera branches remotas nem permissões do shell e não chama o modelo.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/mergedWorktreeCleanup.webp"><img src="../../assets/features/mergedWorktreeCleanup.webp" width="160" alt="Captura de tela: Limpar árvores de trabalho mescladas"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
 **Branches na árvore de workspaces**
 
 </td>

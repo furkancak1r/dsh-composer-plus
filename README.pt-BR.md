@@ -89,6 +89,7 @@ Depois, reinicie o dsh. (A CLI não consegue instalar no perfil desktop; quem ge
 - <a id="feature-defaultworkspace"></a>[Espaço de trabalho padrão para Nova sessão](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/pt-BR.md#feature-defaultworkspace)
 - <a id="feature-findinchat"></a>[Buscar no chat](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/pt-BR.md#feature-findinchat)
 - <a id="feature-worktreechats"></a>[Um branch por chat](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/pt-BR.md#feature-worktreechats)
+- <a id="feature-mergedworktreecleanup"></a>[Limpar árvores de trabalho mescladas](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/pt-BR.md#feature-mergedworktreecleanup)
 - <a id="feature-branchtree"></a>[Branches na árvore de workspaces](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/pt-BR.md#feature-branchtree)
 - <a id="feature-nextprediction"></a>[Previsão da próxima mensagem](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/pt-BR.md#feature-nextprediction)
 - <a id="feature-typingcompletion"></a>[Completar ao digitar](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/pt-BR.md#feature-typingcompletion)
@@ -282,6 +283,10 @@ Testado no dsh `0.2.2-rc.5`, `0.2.3-alpha.2` e `0.2.3-alpha.3` (web). O app desk
 Os limites conhecidos de cada recurso ficam em uma página separada: [Limites](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/limits/pt-BR.md).
 
 ## Perguntas frequentes
+
+### Por que a árvore continua lá após a mesclagem?
+
+**Limpar árvores de trabalho mescladas** — Desativado por padrão. Remove automaticamente uma árvore limpa e sua branch local apenas se o Composer Plus as criou após a ativação, a branch recebeu commits e depois a main ativa incluiu o último commit no histórico. Mantém uma cópia local para recuperação. Uma mesclagem squash pode deixar o último commit fora do histórico da main. Uso ativo, arquivos locais ou origem incerta também podem impedir a limpeza. Não altera branches remotas nem permissões do shell e não chama o modelo.
 
 ### Por que o trabalho foi bloqueado após a reinicialização?
 

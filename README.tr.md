@@ -89,6 +89,7 @@ Sonra dsh’yi yeniden başlatın. (CLI, masaüstü profiline yükleme yapamaz; 
 - <a id="feature-defaultworkspace"></a>[Yeni oturum için varsayılan çalışma alanı](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/tr.md#feature-defaultworkspace)
 - <a id="feature-findinchat"></a>[Sohbette bul](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/tr.md#feature-findinchat)
 - <a id="feature-worktreechats"></a>[Sohbet başına dal](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/tr.md#feature-worktreechats)
+- <a id="feature-mergedworktreecleanup"></a>[Birleştirilen çalışma ağaçlarını temizle](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/tr.md#feature-mergedworktreecleanup)
 - <a id="feature-branchtree"></a>[Çalışma alanı ağacında dallar](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/tr.md#feature-branchtree)
 - <a id="feature-nextprediction"></a>[Sonraki mesaj tahmini](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/tr.md#feature-nextprediction)
 - <a id="feature-typingcompletion"></a>[Yazarken tamamla](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/tr.md#feature-typingcompletion)
@@ -282,6 +283,10 @@ dsh `0.2.2-rc.5`, `0.2.3-alpha.2` ve `0.2.3-alpha.3` (web) üzerinde test edildi
 Her özelliğin bilinen sınırları ayrı bir sayfadadır: [Sınırlar](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/limits/tr.md).
 
 ## SSS
+
+### Birleşen dalın çalışma ağacı neden hâlâ duruyor?
+
+**Birleştirilen çalışma ağaçlarını temizle** — Varsayılan olarak kapalıdır. Yalnızca açtıktan sonra Composer Plus’ın oluşturduğu temiz çalışma ağacını ve yerel dalını otomatik kaldırır. Dala yeni commit gelmeli ve ardından dalın son commit’i etkin main dalının geçmişine girmelidir. Yerel kurtarma kopyası kalır. Squash işleminde dalın son commit’i main geçmişine girmeyebilir. Etkin kullanım, yerel dosyalar veya belirsiz sahiplik de temizliği engelleyebilir. Uzak dallar ve kabuk izinleri değişmez, model çağrılmaz.
 
 ### Yeniden başlatınca iş neden engellendi?
 

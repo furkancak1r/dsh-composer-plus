@@ -412,6 +412,19 @@
 <tr>
 <td align="center" valign="top">
 
+**清理已合并的工作树**
+
+</td>
+<td valign="top">
+
+<a id="feature-mergedworktreecleanup"></a>默认关闭。仅当工作树和本地分支由 Composer Plus 在开启后创建、分支有新提交且其最新提交随后进入已检出的 main 历史时，才自动移除干净的工作树和该分支。保留本地恢复副本。压缩合并可能不会将分支最新提交纳入 main 历史。仍在使用、有本地文件或归属不明也会阻止清理。不更改远程分支或 shell 权限，不调用模型。
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/mergedWorktreeCleanup.webp"><img src="../../assets/features/mergedWorktreeCleanup.webp" width="160" alt="截图：清理已合并的工作树"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
 **工作区树中的分支**
 
 </td>

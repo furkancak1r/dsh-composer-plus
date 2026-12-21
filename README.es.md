@@ -89,6 +89,7 @@ Después, reinicia dsh. (La CLI no puede instalar en el perfil de escritorio: de
 - <a id="feature-defaultworkspace"></a>[Espacio de trabajo predeterminado para Nueva sesión](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/es.md#feature-defaultworkspace)
 - <a id="feature-findinchat"></a>[Buscar en el chat](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/es.md#feature-findinchat)
 - <a id="feature-worktreechats"></a>[Una rama por chat](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/es.md#feature-worktreechats)
+- <a id="feature-mergedworktreecleanup"></a>[Limpiar árboles de trabajo fusionados](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/es.md#feature-mergedworktreecleanup)
 - <a id="feature-branchtree"></a>[Ramas en el árbol de espacios de trabajo](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/es.md#feature-branchtree)
 - <a id="feature-nextprediction"></a>[Predicción del siguiente mensaje](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/es.md#feature-nextprediction)
 - <a id="feature-typingcompletion"></a>[Completar al escribir](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/es.md#feature-typingcompletion)
@@ -282,6 +283,10 @@ Probado en dsh `0.2.2-rc.5`, `0.2.3-alpha.2` y `0.2.3-alpha.3` (web). La app de 
 Los límites conocidos de cada función están en una página aparte: [Límites](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/limits/es.md).
 
 ## Preguntas frecuentes
+
+### ¿Por qué sigue ahí el árbol después de la fusión?
+
+**Limpiar árboles de trabajo fusionados** — Desactivado por defecto. Retira automáticamente un árbol limpio y su rama local solo si Composer Plus los creó tras activar la opción, la rama recibió commits y después main, la rama activa, incorporó el último commit a su historial. Conserva una copia local recuperable. Una fusión squash puede dejar el último commit fuera del historial de main. El uso activo, archivos locales o un origen incierto también pueden impedir la limpieza. No cambia ramas remotas ni permisos de shell ni llama al modelo.
 
 ### ¿Por qué se bloqueó un trabajo tras reiniciar?
 

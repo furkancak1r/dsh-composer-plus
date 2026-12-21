@@ -89,6 +89,7 @@ dsh plugin --profile web add dsh-composer-plus
 - <a id="feature-defaultworkspace"></a>[새 세션의 기본 작업 공간](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ko.md#feature-defaultworkspace)
 - <a id="feature-findinchat"></a>[채팅에서 찾기](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ko.md#feature-findinchat)
 - <a id="feature-worktreechats"></a>[채팅별 브랜치](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ko.md#feature-worktreechats)
+- <a id="feature-mergedworktreecleanup"></a>[병합된 작업 트리 정리](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ko.md#feature-mergedworktreecleanup)
 - <a id="feature-branchtree"></a>[작업 공간 트리의 브랜치](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ko.md#feature-branchtree)
 - <a id="feature-nextprediction"></a>[다음 메시지 예측](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ko.md#feature-nextprediction)
 - <a id="feature-typingcompletion"></a>[입력 중 자동 완성](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/ko.md#feature-typingcompletion)
@@ -282,6 +283,10 @@ dsh `0.2.2-rc.5`, `0.2.3-alpha.2`, `0.2.3-alpha.3`(웹)에서 테스트했습니
 각 기능의 알려진 제한 사항은 별도 페이지에 있습니다: [제한 사항](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/limits/ko.md).
 
 ## 자주 묻는 질문
+
+### 병합한 뒤에도 작업 트리가 남는 이유는 무엇인가요?
+
+**병합된 작업 트리 정리** — 기본값은 꺼짐입니다. 켠 후 Composer Plus가 만든 작업 트리와 로컬 브랜치만 대상입니다. 브랜치에 새 커밋이 생기고 이후 마지막 커밋이 체크아웃된 main 기록에 포함되면 변경 사항이 없는 작업 트리와 브랜치를 자동으로 제거합니다. 로컬 복구 사본은 남습니다. 스쿼시 병합 시 마지막 커밋이 main 기록에 없을 수 있습니다. 사용 중이거나 로컬 파일이 있거나 생성 주체가 불분명해도 정리가 차단될 수 있습니다. 원격 브랜치와 셸 권한을 변경하지 않으며 모델을 호출하지 않습니다.
 
 ### 다시 시작한 후 작업이 차단되는 이유는 무엇인가요?
 

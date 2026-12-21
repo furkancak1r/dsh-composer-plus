@@ -34,6 +34,7 @@ import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import * as backups from './backup.mjs';
 import { latestExecution } from './src/pdos/engine/reconciler.mjs';
+import { installMergedWorktreeCleanup } from './src/merged-worktree-cleanup.mjs';
 import { installWatchers } from './src/watchers.mjs';
 import { installPdos } from './src/pdos/routes/host-routes.mjs';
 import { switchStore } from './src/pdos/store/switch-store.mjs';
@@ -94,7 +95,7 @@ export const TURKISH_SKILL_PATH = '/api/composer-plus.turkish-skill';
 export const UNREAD_MAX = 1000;
 /** Feature screenshots shipped in assets/features/<id>.webp; only these ids are served (no path input). */
 // assistantAutoQueue shares the assistantTodos screenshot. SHOTS lists each shipped file once.
-export const SHOTS = ['durableJobs', 'loginRunner', 'watchers', 'codexTheme', 'lightSpinners', 'changesPanel', 'featureIdeas', 'projectStatus', 'recentProjects', 'collapseProjects', 'statusOrder', 'notifications', 'idleSwitch', 'nextWaiting', 'optionPicks', 'approveButton', 'allowForChat', 'rejectNote', 'secretInput', 'quoteReply', 'previewQuote', 'sideChat', 'diffComments', 'continueButton', 'resumeAfterRestart', 'outageResume', 'inputHistory', 'planToggle', 'keepFocus', 'longPaste', 'questionFit', 'headerFit', 'subagentRunning', 'windowSize',
+export const SHOTS = ['mergedWorktreeCleanup', 'durableJobs', 'loginRunner', 'watchers', 'codexTheme', 'lightSpinners', 'changesPanel', 'featureIdeas', 'projectStatus', 'recentProjects', 'collapseProjects', 'statusOrder', 'notifications', 'idleSwitch', 'nextWaiting', 'optionPicks', 'approveButton', 'allowForChat', 'rejectNote', 'secretInput', 'quoteReply', 'previewQuote', 'sideChat', 'diffComments', 'continueButton', 'resumeAfterRestart', 'outageResume', 'inputHistory', 'planToggle', 'keepFocus', 'longPaste', 'questionFit', 'headerFit', 'subagentRunning', 'windowSize',
   'queueReorder', 'mobileConnect', 'remoteComputers', 'copyDeeplink', 'copyProjectPath', 'projectPin', 'projectPicker', 'nextPrediction', 'typingCompletion', 'promptImprove', 'exportMarkdown', 'language', 'autoUpdate', 'featureFilter', 'categoryFilter', 'contentSearch', 'turnRollback', 'deleteChat', 'projectName', 'markProjectRead', 'queueEdit', 'copyMessageLink', 'findInChat', 'sessionBranch', 'worktreeChats', 'branchTree', 'defaultWorkspace', 'goalCheck', 'goalContinue', 'projectMemory',
   'backup', 'autoBackup', 'sessionDoctor', 'rescueConsole', 'stopSendFirst', 'protectedFiles', 'blockedCommands', 'handoffChat', 'contextBreakdown', 'taskBoard', 'pdos', 'assistant', 'assistantApart', 'assistantChatView', 'assistantCallouts', 'assistantFree', 'assistantNotify', 'assistantTodos', 'assistantReplyCards', 'plannedSteps', 'advisor', 'turkishSkill', 'untangleCodebase', 'memoryHistory', 'memoryExport', 'memorySource', 'memoryCopy', 'memoryStale', 'memoryPerChat', 'memorySuggest', 'issueReport', 'virtualMemory'];
 const PACKAGE = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
@@ -2639,8 +2640,17 @@ export function apply(ctx, config) {
   installGoalCheck(ctx, home);
   installGoalContinue(ctx, home);
   installExport(ctx);
-  installWorktrees(ctx, home);
-  installBranchTree(ctx, home);
+  const cleanup = installMergedWorktreeCleanup(ctx, home, {
+    version: dshVersion({}),
+    checkExtra: r => {
+      const state = pdosHandle.store()?.state;
+      return !worktreeStarts.has(r.root) && !worktreeMoves.size && !queueBusy.has(r.sessionId) &&
+        (!pdosHandle.isOn() || (state && !Object.values(state.tasks)
+          .some(t => ['RUNNING', 'VERIFYING'].includes(t.status))));
+    },
+  });
+  installWorktrees(ctx, home, cleanup);
+  installBranchTree(ctx, home, cleanup);
   installDefaultWorkspace(ctx, home);
   // True while the chat's turn runs a task that the assistant gave it (chat_new, chat_send). `assistant` is set below:
   // the features call this only from dsh events, after apply() has returned.
@@ -2669,7 +2679,7 @@ export function apply(ctx, config) {
   installTurkishSkill(ctx, home);
   installUntangle(ctx, home);
   installApproveButton(ctx, home, undefined, deployProductsOf(config));
-  const assistant = installAssistant(ctx, home);
+  const assistant = installAssistant(ctx, home, { cleanup });
   // The news note follows the status panel's switch (its cards show the news while it is on).
   let todos;
   installAssistantBot(ctx, home, assistant, { outage, run: (id) => ended.get(id), panel: () => todos?.isOn?.() !== false });
@@ -7926,7 +7936,7 @@ const worktreeMoves = new Set(); // gone branch folders whose workspace is being
  * chat (dsh's default model stays); a model that dsh does not take any more leaves dsh's default. `title` names the new
  * chat before its message; `onCreated({sessionId, branch, path})` gets the new chat before its message goes (it must not
  * throw). */
-export async function startOnBranch({ subprocess, sessionController, sessionQuery, registry, llm, route, agents, fileUploads, store, commands }, sessionId, text, signal, attachments = [], { plan: askedPlan = false, folder, title, onCreated, naming = text, model: given } = {}) {
+export async function startOnBranch({ subprocess, sessionController, sessionQuery, registry, llm, route, agents, fileUploads, store, commands, cleanup }, sessionId, text, signal, attachments = [], { plan: askedPlan = false, folder, title, onCreated, naming = text, model: given } = {}) {
   let cwd = folder, origin, preset, model, plan = askedPlan;
   if (folder === undefined) {
     const observation = await sessionQuery.observeSession(sessionId, { signal, projectionMode: 'all' });
@@ -7970,8 +7980,10 @@ export async function startOnBranch({ subprocess, sessionController, sessionQuer
     if ((await lstat(folder).catch(() => undefined))?.isDirectory() === false) throw refused('.worktrees in this repository is not a folder');
     const { name, path } = await uniqueBranch(subprocess, repo.top, repo.root, base);
     await excludeWorktrees(subprocess, repo);
+    const capture = cleanup?.begin(repo.root);
     const added = await runGit(subprocess, cwd, ['worktree', 'add', '-b', name, path, 'HEAD'], undefined, { timeoutMs: 120000 });
     if (added.code !== 0) throw new Error(`git worktree add failed: ${firstLine(added.stderr)}`);
+    const attach = capture?.(name, path);
     try {
       // The same check after git made it (a folder swapped meanwhile): nothing is copied outside.
       if (!inside(await realpath(path), join(await realpath(repo.root), '.worktrees'))) throw new Error('the new worktree is not inside .worktrees');
@@ -8009,6 +8021,7 @@ export async function startOnBranch({ subprocess, sessionController, sessionQuer
       // dsh's `prompt(request, signal)` calls `signal.throwIfAborted()`. Not the request's signal: a closed request must not
       // leave the new chat without its message; the timeout only ends a stuck admission.
       await sessionController.prompt({ requestId: randomUUID(), sessionId: created, mode: 'queue', content }, AbortSignal.timeout(STOP_WAIT_MS));
+      attach?.(workspace.id, created);
       return { sessionId: created, branch: name, path, workspaceId: workspace.id, copied, skipped, named: fromModel, ...(plan ? { plan: true } : {}) };
     } catch (error) {
       throw Object.assign(new Error(`${error?.message ?? error}; the new worktree stays at ${path}`), Number.isInteger(error?.status) ? { status: error.status } : {});
@@ -8036,7 +8049,7 @@ export async function openWorktree({ subprocess, sessionQuery, registry }, sessi
  * the switch goes on. The switch is kept here (`worktrees.json`, on by default; `GET` without a query, `POST {on}`): off, the listener
  * is removed and the route starts and opens nothing. The read-only `GET` still answers: the browser hides its chip and pill
  * itself, and a read sent together with a switch-on must not get the old state. */
-function installWorktrees(ctx, home) {
+function installWorktrees(ctx, home, cleanup) {
   const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
   const log = (text) => ctx.logger?.warn?.(`dsh-composer-plus: ${text}`);
   const saved = mobileSwitch(join(home, 'storages', 'dsh-composer-plus', 'worktrees.json'), true);
@@ -8056,13 +8069,14 @@ function installWorktrees(ctx, home) {
     worktreeMoves.add(cwd);
     try {
       const registry = get('workspaceRegistry');
-      for (const w of registry?.list?.() ?? []) if (w.path === cwd && !(await exists(cwd))) await registry.delete(w.id);
+      for (const w of registry?.list?.() ?? []) if (w.path === cwd && !(await exists(cwd)) && !cleanup?.moving(cwd)) await registry.delete(w.id);
     } finally { worktreeMoves.delete(cwd); }
     return root;
   };
   const isBranchFolder = (path) => isText(path, 4096) && isAbsolute(path) && basename(dirname(path)) === '.worktrees';
   const gone = (path) => stat(path).then((s) => !s.isDirectory(), (error) => error?.code === 'ENOENT' || error?.code === 'ENOTDIR');
   const leave = (cwd) => {
+    if (cleanup?.moving(cwd)) return Promise.resolve();
     let job = moving.get(cwd);
     if (job === undefined) { job = moveOut(cwd).finally(() => moving.delete(cwd)); moving.set(cwd, job); }
     return job;
@@ -8145,7 +8159,7 @@ function installWorktrees(ctx, home) {
         // No model (or no catalog): the branch gets the message's own slug.
         const llm = get('llm');
         const route = llm?.prepareCall === undefined ? undefined : await routeOf(ctx, get).catch(() => undefined);
-        return json(await startOnBranch({ subprocess: ctx.subprocess, sessionController: ctx.sessionController, sessionQuery: ctx.sessionQuery, registry, llm, route,
+        return json(await startOnBranch({ cleanup, subprocess: ctx.subprocess, sessionController: ctx.sessionController, sessionQuery: ctx.sessionQuery, registry, llm, route,
           agents: get('agents'), fileUploads: get('fileUploads'), store: get('attachments'), commands: get('commands') }, body.sessionId, body.text, request.signal, attachments, { plan: body.plan === true }));
       } catch (error) { return json({ error: String(error?.message ?? error) }, Number.isInteger(error?.status) ? error.status : 500); }
     },
@@ -8261,7 +8275,7 @@ export async function copyChatTo({ sessionController, agents, workingDirectory }
 
 /** Branches in the workspace tree (Host half): the switch (`branch-tree.json`, off by default), the sync, the branch
  * watch of chats in a main folder, and the move. */
-export function installBranchTree(ctx, home) {
+export function installBranchTree(ctx, home, cleanup) {
   const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
   const log = (text) => ctx.logger?.warn?.(`dsh-composer-plus: ${text}`);
   const saved = mobileSwitch(join(home, 'storages', 'dsh-composer-plus', 'branch-tree.json'));
@@ -8285,7 +8299,7 @@ export function installBranchTree(ctx, home) {
     if (event.type === 'turn/end') { if (!watch.get(session.id)?.move) watch.delete(session.id); sync(); return; }
     if (event.type !== 'turn/start' || !isText(session.header?.cwd, 4096)) return;
     if (watch.get(session.id)?.move !== undefined) return; // a moved chat waits for its move
-    const entry = { cwd: session.header.cwd, carry: [] };
+    const entry = { cwd: session.header.cwd, carry: [], capture: cleanup?.begin(session.header.cwd) };
     watch.set(session.id, entry);
     entry.ready = (async () => {
       // Only a chat whose folder is the repository's main folder (its project is the repository).
@@ -8314,6 +8328,7 @@ export function installBranchTree(ctx, home) {
     moving.add(entry.repo.root);
     try {
       entry.move = { branch, from: entry.from, ...(await branchToWorktree(ctx.subprocess, entry.repo, entry.from, branch)) };
+      entry.attach = entry.capture?.(branch, entry.move.path);
     } catch (error) { log(`branch tree: ${id} stays in ${entry.repo.root}: ${error?.message ?? error}`); } finally { moving.delete(entry.repo.root); }
     return decision;
   });
@@ -8343,6 +8358,7 @@ export function installBranchTree(ctx, home) {
       if (registry?.create === undefined) throw new Error('this dsh has no workspace registry');
       const workspace = await registry.create(entry.move.path, entry.move.branch);
       const copy = await copyChatTo({ sessionController: ctx.sessionController, agents: get('agents'), workingDirectory: get('workingDirectory') }, agent, entry.move.path, workspace);
+      entry.attach?.(workspace.id, copy.id);
       moved.set(agent.id, copy.id);
       if (moved.size > 100) moved.delete(moved.keys().next().value); // the browser asks right after the move
       try { agent.inbox?.clear?.(); } catch { /* the archive below hides it anyway */ }
@@ -13190,7 +13206,7 @@ export const restartLine = (version, changed) => (version === undefined && !chan
 const queueAdmissions = new WeakMap();
 
 /** Assistant (Host half): the switch route; while on, the `assistant` route, the tools, the approval and the section. */
-export function installAssistant(ctx, home, { dir = join(home, 'storages', 'dsh-composer-plus'), folder = join(homedir(), 'Assistant'), zone, installed = installedUpdate, changed = codeChanged } = {}) {
+export function installAssistant(ctx, home, { cleanup, dir = join(home, 'storages', 'dsh-composer-plus'), folder = join(homedir(), 'Assistant'), zone, installed = installedUpdate, changed = codeChanged } = {}) {
   const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
   const log = (text) => ctx.logger?.warn?.(`dsh-composer-plus: assistant: ${text}`);
   const sw = mobileSwitch(join(dir, 'assistant-switch.json'), true);
@@ -13505,7 +13521,7 @@ export function installAssistant(ctx, home, { dir = join(home, 'storages', 'dsh-
           const route = llm?.prepareCall === undefined ? undefined : await routeOf(ctx, get).catch(() => undefined);
           // The task is kept before the message goes, so a quick turn end is never missed; a failed start drops it.
           let started; let saving;
-          const r = await startOnBranch({ subprocess: ctx.subprocess, sessionController: ctx.sessionController, sessionQuery: ctx.sessionQuery, registry: get('workspaceRegistry'), llm, route },
+          const r = await startOnBranch({ cleanup, subprocess: ctx.subprocess, sessionController: ctx.sessionController, sessionQuery: ctx.sessionQuery, registry: get('workspaceRegistry'), llm, route },
             undefined, text, exec?.signal, [], { folder: hits[0].path, title, naming: typed, model, onCreated: (chat) => { started = chat; saving = tasks.add(chat.sessionId, { ...(title === undefined ? {} : { title }), project: hits[0].title, projectId: hits[0].id, branch: chat.branch }); } })
             .catch(async (error) => {
               if (started === undefined) throw error;

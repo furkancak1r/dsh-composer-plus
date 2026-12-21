@@ -412,6 +412,19 @@
 <tr>
 <td align="center" valign="top">
 
+**Limpiar árboles de trabajo fusionados**
+
+</td>
+<td valign="top">
+
+<a id="feature-mergedworktreecleanup"></a>Desactivado por defecto. Retira automáticamente un árbol limpio y su rama local solo si Composer Plus los creó tras activar la opción, la rama recibió commits y después main, la rama activa, incorporó el último commit a su historial. Conserva una copia local recuperable. Una fusión squash puede dejar el último commit fuera del historial de main. El uso activo, archivos locales o un origen incierto también pueden impedir la limpieza. No cambia ramas remotas ni permisos de shell ni llama al modelo.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/mergedWorktreeCleanup.webp"><img src="../../assets/features/mergedWorktreeCleanup.webp" width="160" alt="Captura: Limpiar árboles de trabajo fusionados"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
 **Ramas en el árbol de espacios de trabajo**
 
 </td>

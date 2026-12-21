@@ -412,6 +412,19 @@
 <tr>
 <td align="center" valign="top">
 
+**Nettoyer les arbres de travail fusionnés**
+
+</td>
+<td valign="top">
+
+<a id="feature-mergedworktreecleanup"></a>Désactivé par défaut. Retire automatiquement un arbre propre et sa branche locale uniquement si Composer Plus les a créés après activation, que la branche a reçu des commits et que la branche active main a ensuite intégré le dernier commit à son historique. Garde une copie locale de récupération. Une fusion squash peut laisser le dernier commit hors de l’historique de main. Une utilisation en cours, des fichiers locaux ou une origine incertaine peuvent aussi bloquer le nettoyage. Aucune modification des branches distantes ni des droits du shell, aucun appel au modèle.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/mergedWorktreeCleanup.webp"><img src="../../assets/features/mergedWorktreeCleanup.webp" width="160" alt="Capture d’écran : Nettoyer les arbres de travail fusionnés"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
 **Branches dans l’arborescence des espaces de travail**
 
 </td>

@@ -89,6 +89,7 @@ Lalu mulai ulang dsh. (CLI tidak dapat memasang plugin ke profil desktop; profil
 - <a id="feature-defaultworkspace"></a>[Ruang kerja default untuk Sesi Baru](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/id.md#feature-defaultworkspace)
 - <a id="feature-findinchat"></a>[Cari di obrolan](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/id.md#feature-findinchat)
 - <a id="feature-worktreechats"></a>[Branch per obrolan](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/id.md#feature-worktreechats)
+- <a id="feature-mergedworktreecleanup"></a>[Bersihkan worktree yang sudah digabung](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/id.md#feature-mergedworktreecleanup)
 - <a id="feature-branchtree"></a>[Branch di pohon ruang kerja](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/id.md#feature-branchtree)
 - <a id="feature-nextprediction"></a>[Prediksi pesan berikutnya](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/id.md#feature-nextprediction)
 - <a id="feature-typingcompletion"></a>[Lengkapi saat mengetik](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/id.md#feature-typingcompletion)
@@ -282,6 +283,10 @@ Diuji pada dsh `0.2.2-rc.5`, `0.2.3-alpha.2`, dan `0.2.3-alpha.3` (web). Aplikas
 Batasan yang diketahui dari setiap fitur ada di halaman terpisah: [Batasan](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/limits/id.md).
 
 ## Pertanyaan umum
+
+### Mengapa worktree masih ada setelah digabung?
+
+**Bersihkan worktree yang sudah digabung** — Nonaktif secara default. Otomatis menyingkirkan worktree bersih dan cabang lokalnya hanya jika Composer Plus membuat keduanya setelah fitur diaktifkan, cabang mendapat commit baru dan commit terakhir kemudian masuk riwayat main yang aktif. Salinan pemulihan lokal tetap ada. Squash dapat membuat commit terakhir tidak tercatat dalam riwayat main. Penggunaan aktif, berkas lokal atau asal yang tidak jelas juga dapat menghalangi pembersihan. Cabang jarak jauh dan izin shell tidak berubah. Model tidak dipanggil.
 
 ### Mengapa pekerjaan diblokir setelah mulai ulang?
 

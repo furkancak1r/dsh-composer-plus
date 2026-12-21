@@ -412,6 +412,19 @@
 <tr>
 <td align="center" valign="top">
 
+**Clean up merged worktrees**
+
+</td>
+<td valign="top">
+
+<a id="feature-mergedworktreecleanup"></a>Off by default. Automatically retire a clean worktree and its local branch only if Composer Plus created them after you enabled this setting, the branch gained commits and the checked-out main later included its tip. A local recovery copy remains. A squash can leave the branch tip outside main’s history. Active use, local files or uncertain ownership can also block cleanup. No remote branch changes, model calls or shell permission changes.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/mergedWorktreeCleanup.webp"><img src="../../assets/features/mergedWorktreeCleanup.webp" width="160" alt="Screenshot: Clean up merged worktrees"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
 **Branches in the workspace tree**
 
 </td>

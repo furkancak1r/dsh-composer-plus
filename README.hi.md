@@ -89,6 +89,7 @@ dsh plugin --profile web add dsh-composer-plus
 - <a id="feature-defaultworkspace"></a>[नया सेशन के लिए डिफ़ॉल्ट वर्कस्पेस](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/hi.md#feature-defaultworkspace)
 - <a id="feature-findinchat"></a>[चैट में खोजें](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/hi.md#feature-findinchat)
 - <a id="feature-worktreechats"></a>[हर चैट की अपनी ब्रांच](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/hi.md#feature-worktreechats)
+- <a id="feature-mergedworktreecleanup"></a>[मर्ज किए गए वर्कट्री साफ़ करें](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/hi.md#feature-mergedworktreecleanup)
 - <a id="feature-branchtree"></a>[वर्कस्पेस ट्री में ब्रांच](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/hi.md#feature-branchtree)
 - <a id="feature-nextprediction"></a>[अगले संदेश का अनुमान](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/hi.md#feature-nextprediction)
 - <a id="feature-typingcompletion"></a>[टाइप करते समय पूरा करें](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/hi.md#feature-typingcompletion)
@@ -282,6 +283,10 @@ dsh `0.2.2-rc.5`, `0.2.3-alpha.2` और `0.2.3-alpha.3` (वेब) पर ट�
 हर सुविधा की ज्ञात सीमाएं एक अलग पेज पर हैं: [सीमाएं](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/limits/hi.md)।
 
 ## अक्सर पूछे जाने वाले सवाल
+
+### मर्ज के बाद भी वर्कट्री क्यों है?
+
+**मर्ज किए गए वर्कट्री साफ़ करें** — डिफ़ॉल्ट रूप से बंद। केवल चालू करने के बाद Composer Plus के बनाए साफ़ वर्कट्री और उसकी स्थानीय ब्रांच को अपने आप हटाता है। ब्रांच में नए कमिट आने चाहिए और फिर आखिरी कमिट चेक आउट की गई main के इतिहास में शामिल होना चाहिए। रिकवरी के लिए स्थानीय कॉपी रहती है। स्क्वैश करने पर आखिरी कमिट main के इतिहास से बाहर रह सकता है। जारी काम, स्थानीय फ़ाइलें या अस्पष्ट स्वामित्व भी सफ़ाई रोक सकते हैं। रिमोट ब्रांच और शेल की अनुमतियाँ नहीं बदलतीं। मॉडल को कॉल नहीं किया जाता।
 
 ### दोबारा शुरू करने के बाद जॉब क्यों अवरुद्ध हुआ?
 

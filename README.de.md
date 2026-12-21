@@ -89,6 +89,7 @@ Starte dsh danach neu. (Die CLI kann nicht in das Desktop-Profil installieren; d
 - <a id="feature-defaultworkspace"></a>[Standard-Arbeitsbereich für Neue Sitzung](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/de.md#feature-defaultworkspace)
 - <a id="feature-findinchat"></a>[Im Chat suchen](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/de.md#feature-findinchat)
 - <a id="feature-worktreechats"></a>[Ein Branch pro Chat](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/de.md#feature-worktreechats)
+- <a id="feature-mergedworktreecleanup"></a>[Zusammengeführte Worktrees aufräumen](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/de.md#feature-mergedworktreecleanup)
 - <a id="feature-branchtree"></a>[Branches im Arbeitsbereichsbaum](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/de.md#feature-branchtree)
 - <a id="feature-nextprediction"></a>[Vorhersage der nächsten Nachricht](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/de.md#feature-nextprediction)
 - <a id="feature-typingcompletion"></a>[Beim Tippen vervollständigen](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/features/de.md#feature-typingcompletion)
@@ -282,6 +283,10 @@ Getestet mit dsh `0.2.2-rc.5`, `0.2.3-alpha.2` und `0.2.3-alpha.3` (Web). Die De
 Die bekannten Grenzen jeder Funktion stehen auf einer eigenen Seite: [Grenzen](https://github.com/furkancak1r/dsh-composer-plus/blob/main/docs/limits/de.md).
 
 ## Häufige Fragen
+
+### Warum bleibt der Worktree nach dem Merge erhalten?
+
+**Zusammengeführte Worktrees aufräumen** — Standardmäßig aus. Entfernt einen sauberen Worktree und seinen lokalen Branch automatisch nur dann, wenn Composer Plus beide nach dem Einschalten erstellt hat, der Branch neue Commits erhielt und sein letzter Commit danach Teil der Historie des ausgecheckten main wurde. Eine lokale Sicherung bleibt erhalten. Bei einem Squash kann der letzte Commit in der Historie von main fehlen. Auch aktive Nutzung, lokale Dateien oder eine unklare Herkunft können das Aufräumen verhindern. Keine Änderungen an Remote-Branches oder Shell-Rechten und keine Modellaufrufe.
 
 ### Warum ist ein Auftrag nach dem Neustart blockiert?
 

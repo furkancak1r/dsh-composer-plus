@@ -45,6 +45,7 @@ const MANUAL = {
   "browser-damon-projects.mjs": "run manually per its header (PLAYWRIGHT + dsh bin); outside the time-bounded CI smoke set",
   "browser-default-workspace.mjs": "run manually per its header (PLAYWRIGHT + dsh bin); outside the time-bounded CI smoke set",
   "browser-dismiss-task.mjs": "run manually per its header (PLAYWRIGHT + dsh bin); outside the time-bounded CI smoke set",
+  "browser-merged-worktree-cleanup.mjs": "manual on both dsh RCs: disposable Git lifecycle with a 65 s active session across the real 60 s sweep, then idle retirement and quarantine checks exceeds the CI smoke budget",
   "browser-durable-jobs.mjs": "manual on both RCs: isolated Git, two dsh restarts, one with SIGKILL and a held model response",
   "browser-export-markdown.mjs": "run manually per its header (PLAYWRIGHT + dsh bin); outside the time-bounded CI smoke set",
   "browser-feature-ideas.mjs": "run manually per its header (PLAYWRIGHT + dsh bin); outside the time-bounded CI smoke set",

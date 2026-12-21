@@ -412,6 +412,19 @@
 <tr>
 <td align="center" valign="top">
 
+**マージ済みのワークツリーを整理**
+
+</td>
+<td valign="top">
+
+<a id="feature-mergedworktreecleanup"></a>初期設定はオフです。有効化後に Composer Plus が作成した作業ツリーとローカルブランチだけが対象です。新しいコミットが追加され、その先端がチェックアウト中の main の履歴に入ると、変更のないツリーとブランチを自動で取り除きます。復旧用コピーはローカルに残ります。スカッシュでは先端のコミットが main の履歴に入らない場合があります。使用中、ローカルファイルがある場合、作成元が不明な場合も整理を見送ります。リモートブランチやシェル権限の変更、モデルの呼び出しはありません。
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/mergedWorktreeCleanup.webp"><img src="../../assets/features/mergedWorktreeCleanup.webp" width="160" alt="スクリーンショット: マージ済みのワークツリーを整理"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
 **ワークスペースのツリー内のブランチ**
 
 </td>

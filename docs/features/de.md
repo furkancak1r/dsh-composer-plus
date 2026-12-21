@@ -412,6 +412,19 @@
 <tr>
 <td align="center" valign="top">
 
+**Zusammengeführte Worktrees aufräumen**
+
+</td>
+<td valign="top">
+
+<a id="feature-mergedworktreecleanup"></a>Standardmäßig aus. Entfernt einen sauberen Worktree und seinen lokalen Branch automatisch nur dann, wenn Composer Plus beide nach dem Einschalten erstellt hat, der Branch neue Commits erhielt und sein letzter Commit danach Teil der Historie des ausgecheckten main wurde. Eine lokale Sicherung bleibt erhalten. Bei einem Squash kann der letzte Commit in der Historie von main fehlen. Auch aktive Nutzung, lokale Dateien oder eine unklare Herkunft können das Aufräumen verhindern. Keine Änderungen an Remote-Branches oder Shell-Rechten und keine Modellaufrufe.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/mergedWorktreeCleanup.webp"><img src="../../assets/features/mergedWorktreeCleanup.webp" width="160" alt="Screenshot: Zusammengeführte Worktrees aufräumen"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
 **Branches im Arbeitsbereichsbaum**
 
 </td>

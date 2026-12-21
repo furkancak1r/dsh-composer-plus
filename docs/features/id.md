@@ -412,6 +412,19 @@
 <tr>
 <td align="center" valign="top">
 
+**Bersihkan worktree yang sudah digabung**
+
+</td>
+<td valign="top">
+
+<a id="feature-mergedworktreecleanup"></a>Nonaktif secara default. Otomatis menyingkirkan worktree bersih dan cabang lokalnya hanya jika Composer Plus membuat keduanya setelah fitur diaktifkan, cabang mendapat commit baru dan commit terakhir kemudian masuk riwayat main yang aktif. Salinan pemulihan lokal tetap ada. Squash dapat membuat commit terakhir tidak tercatat dalam riwayat main. Penggunaan aktif, berkas lokal atau asal yang tidak jelas juga dapat menghalangi pembersihan. Cabang jarak jauh dan izin shell tidak berubah. Model tidak dipanggil.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/mergedWorktreeCleanup.webp"><img src="../../assets/features/mergedWorktreeCleanup.webp" width="160" alt="Tangkapan layar: Bersihkan worktree yang sudah digabung"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
 **Branch di pohon ruang kerja**
 
 </td>

@@ -412,6 +412,19 @@
 <tr>
 <td align="center" valign="top">
 
+**Birleştirilen çalışma ağaçlarını temizle**
+
+</td>
+<td valign="top">
+
+<a id="feature-mergedworktreecleanup"></a>Varsayılan olarak kapalıdır. Yalnızca açtıktan sonra Composer Plus’ın oluşturduğu temiz çalışma ağacını ve yerel dalını otomatik kaldırır. Dala yeni commit gelmeli ve ardından dalın son commit’i etkin main dalının geçmişine girmelidir. Yerel kurtarma kopyası kalır. Squash işleminde dalın son commit’i main geçmişine girmeyebilir. Etkin kullanım, yerel dosyalar veya belirsiz sahiplik de temizliği engelleyebilir. Uzak dallar ve kabuk izinleri değişmez, model çağrılmaz.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/mergedWorktreeCleanup.webp"><img src="../../assets/features/mergedWorktreeCleanup.webp" width="160" alt="Ekran görüntüsü: Birleştirilen çalışma ağaçlarını temizle"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
 **Çalışma alanı ağacında dallar**
 
 </td>
