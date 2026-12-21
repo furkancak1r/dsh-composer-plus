@@ -80,13 +80,12 @@ assert.equal(shippedNotes(text({ version: '1.2.3', notes: { en: '  ', tr: 7 } })
 const odd = shippedNotes('{"version":"1.2.3","notes":{"__proto__":"P.","EN_us":"B.","x":"C.","pt-BR":"Ok."}}', '1.2.3');
 assert.deepEqual(Object.keys(odd), ['pt-BR'], 'only language ids'); assert.equal(Object.getPrototypeOf(odd), Object.prototype);
 assert.equal(shippedNotes(text({ version: '1.2.3', notes: { en: 'a'.repeat(NOTES_MAX + 9) } }), '1.2.3').en.length, NOTES_MAX);
-// The 1.50.0 release: the English notes name Turn duration, Diagnostics, Agent profiles and Action audit log, and
-// every language has a translated copy of all four bullets.
-// Behavior is tested elsewhere: turn-duration-client.test.mjs, diagnostics*.test.mjs, profile-schedules.test.mjs,
-// audit-policy.test.mjs and the browser checks.
+// The 1.50.1 release: the English notes name Assistant status panel and the Search in this project fix, and every
+// language has a translated copy of both bullets.
+// Behavior is tested elsewhere: assistant-todos-client.test.mjs and the browser checks.
 const en = file.notes.en;
-for (const name of ['Turn duration', 'Diagnostics', 'Agent profiles', 'Action audit log']) {
-  assert.match(en, new RegExp(`\\*\\*${name}\\*\\*`), `the English notes name ${name}`);
-}
+assert.match(en, /\*\*Assistant status panel\*\*/, 'the English notes name Assistant status panel');
+assert.match(en, /Search in this project/, 'the English notes name the project search menu item');
+assert.match(en, /project dropdown opens below its trigger/, 'the English notes describe the dropdown fix');
 for (const id of NOTES_LANGUAGES) assert.ok(file.notes[id].length > 80, `${id}: the release notes are translated`);
 console.log(`release notes checks passed (${NOTES_LANGUAGES.length} languages)`);

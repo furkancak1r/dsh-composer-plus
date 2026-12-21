@@ -5381,44 +5381,38 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       // Remount on a scope change so a dialog, selected card or pending keyboard action cannot follow it.
       for (const [sessionId, host] of map) portals.push(createPortal(React.createElement(StatusPanel, {
         key: JSON.stringify([sessionId, projectId, !!selected]), sessionId, host, projectId, setProjectId: projectScope.set, projectsNative: projects, ...rest }), host, sessionId));
-      return React.createElement(React.Fragment, null, portals, !useWorkspaces ? null :
-        React.createElement(ProjectActions, { projectId, projectScope, projects, selected, t: rest.t, openSession: rest.openSession }));
-    }
-    function ProjectActions({ projectId, projectScope, projects, selected, t, openSession }) {
-      const [nav, setNav] = React.useState('');
-      const style = 'display:inline-flex;align-items:center;flex:none';
-      const rows = useRowHosts('workspace:', 'data-cp-project-host', style);
-      const copies = useRowHosts('', 'data-cp-project-pin-host', style, PIN_COPY_ROW);
-      React.useLayoutEffect(() => {
-        const shown = [];
-        for (const [id, host] of copies) {
-          const copy = host.closest(`[${PIN_COPY}]`);
-          if (!copy || !projects.some((p) => p.id === id)) continue;
-          copy.removeAttribute('aria-hidden');
-          shown.push(copy);
-        }
-        return () => { for (const copy of shown) copy.setAttribute('aria-hidden', 'true'); };
-      }, [copies, projects]);
-      const live = React.useRef();
-      live.current = selected;
-      React.useEffect(() => { if (!selected) setNav(''); }, [selected]);
-      const portals = [];
-      for (const hosts of [rows, copies]) for (const [id, host] of hosts) {
-        const project = projects.find((p) => p.id === id);
-        if (!project || !host.isConnected) continue;
-        const label = t('status.projectConversations', { project: project.title });
-        portals.push(createPortal(React.createElement('button', { type: 'button', 'data-composer-plus-project-action': id,
-          title: label, 'aria-label': label, 'aria-haspopup': 'dialog',
-          style: { display: 'grid', placeItems: 'center', width: 24, height: 24, cursor: 'pointer', color: 'inherit', background: 'none', border: 0 },
-          onPointerDown: (e) => e.stopPropagation(), onKeyDown: (e) => e.stopPropagation(),
-          onClick: (e) => { e.stopPropagation(); projectScope.set(id); setNav(id); } },
-        lineIcon('M2 2.5h12v9H7l-3 2.5v-2.5H2zM5 6h6M5 8h4')), host, (hosts === rows ? 'row:' : 'pin:') + id));
-      }
-      if (nav && nav === projectId && selected) portals.push(createPortal(React.createElement(ConversationNavigator, {
-        project: selected, close: () => setNav(''), t, openSession: (id) => {
-          if (projectScope.getSnapshot() === nav && live.current?.id === nav && live.current.chats.some((c) => c.id === id)) openSession(id);
-        } }), document.body, 'project-nav'));
       return React.createElement(React.Fragment, null, portals);
+    }
+    /** The open "Search in this project" dialog request: set by the project right-click menu item (dsh's context menu
+     * or the legacy ProjectPathMenu); cleared when the dialog closes or the assistantTodos feature is off. */
+    const projectSearchRequest = (() => {
+      let want = ''; let enabled = false; const listeners = new Set();
+      const emit = () => { for (const fn of [...listeners]) fn(); };
+      return {
+        getSnapshot: () => want,
+        subscribe: (fn) => { listeners.add(fn); return () => listeners.delete(fn); },
+        isEnabled: () => enabled,
+        setEnabled: (on) => { enabled = on === true; if (!enabled && want !== '') { want = ''; emit(); } },
+        open: (id) => { if (enabled && typeof id === 'string' && id !== '') { want = id; emit(); } },
+        close: () => { if (want !== '') { want = ''; emit(); } },
+      };
+    })();
+    function ProjectSearchHost({ useWorkspaces, useSessions, projectScope, openSession, t }) {
+      const requested = React.useSyncExternalStore(projectSearchRequest.subscribe, projectSearchRequest.getSnapshot);
+      const workspaces = useWorkspaces?.((s) => s);
+      const list = useSessions?.((s) => s);
+      const projects = React.useMemo(() => conversationProjects(workspaces, list), [workspaces, list]);
+      const project = requested === '' ? undefined : projects.find((p) => p.id === requested);
+      React.useEffect(() => {
+        if (requested === '') return;
+        if (project === undefined) { projectSearchRequest.close(); return; }
+        if (projectScope.getSnapshot?.() !== requested) projectScope.set(requested);
+      }, [requested, project, projectScope]);
+      if (createPortal === undefined || requested === '' || project === undefined) return null;
+      return createPortal(React.createElement(ConversationNavigator, {
+        project, close: () => projectSearchRequest.close(), t, openSession: (id) => {
+          if (projectScope.getSnapshot?.() === requested && project.chats.some((c) => c.id === id)) { projectSearchRequest.close(); openSession(id); }
+        } }), document.body, 'project-nav');
     }
     /** The approval sentences that a chat offers now, for its Onay card: OnayCodeBlocks (one per open chat, dsh's composer
      * dock, which has the chat's hooks) publishes `{ offer, state, empty }` here; the card stack reads it. */
@@ -6652,9 +6646,20 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       const [expanded, setExpanded] = React.useState(() => new Set());
       const [projectsOpen, setProjectsOpen] = React.useState(false);
       const [projectMenu, setProjectMenu] = React.useState(false);
+      const [projectMenuPos, setProjectMenuPos] = React.useState(null);
       const [projectQuery, setProjectQuery] = React.useState('');
       const projectMenuRef = React.useRef(null);
       const projectSearchRef = React.useRef(null);
+      const placeProjectMenu = (el) => {
+        const win = globalThis.window;
+        if (el === null || el === undefined || typeof win?.innerWidth !== 'number') return;
+        const r = el.getBoundingClientRect();
+        const width = Math.max(180, Math.min(Math.max(r.width, 240), Math.min(320, win.innerWidth - 24)));
+        const left = Math.max(12, Math.min(r.left, win.innerWidth - width - 12));
+        const top = Math.max(12, r.bottom + 6);
+        const maxHeight = Math.max(140, Math.min(420, win.innerHeight - top - 12));
+        setProjectMenuPos((old) => (old && old.left === left && old.top === top && old.width === width && old.maxHeight === maxHeight ? old : { left, top, width, maxHeight }));
+      };
       const [tabPick, setTabPick] = React.useState(() => statusTabs.get(sessionId) ?? null); // the tab that you chose (else the first tab with cards)
       const [dismissed, setDismissed] = React.useState(readDismissed);
       const [doneSeen, setDoneSeen] = React.useState(() => readNumber(DONE_SEEN_KEY));
@@ -6694,14 +6699,24 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       // (also one that waited before the canvas opened, and each new one), and the focus goes into it (reviews 1 and 2).
       // An Auto Review ask that Allow for this chat answers by itself waits for nobody (review 3).
       const asked = typeof useSessionStatus === 'function' ? useSessionStatus((s) => { const p = s?.get?.(sessionId)?.pendingInteraction; return p == null || (isAutoReviewAsk(p) && isGranted(sessionId, p.toolName)) ? '' : String(p.key ?? p.kind ?? '?'); }) : '';
-      // The project dropdown closes on a press outside it; its search gets the focus when it opens.
+      // The project dropdown closes on a press outside it; its search gets the focus when it opens. The menu is fixed
+      // under the trigger (measured on open, resize and scroll) so the panel's scroll/clip containers never cut it.
       React.useEffect(() => {
         if (!projectMenu) return undefined;
         const doc = globalThis.document;
+        const win = globalThis.window;
         const onDown = (ev) => { if (projectMenuRef.current?.contains?.(ev.target) === false) setProjectMenu(false); };
+        const place = () => placeProjectMenu(projectMenuRef.current?.querySelector?.('[data-cp-status-project-filter]'));
+        place();
         doc?.addEventListener?.('pointerdown', onDown, true);
+        win?.addEventListener?.('resize', place);
+        win?.addEventListener?.('scroll', place, true);
         setTimeout(() => projectSearchRef.current?.focus?.(), 0);
-        return () => doc?.removeEventListener?.('pointerdown', onDown, true);
+        return () => {
+          doc?.removeEventListener?.('pointerdown', onDown, true);
+          win?.removeEventListener?.('resize', place);
+          win?.removeEventListener?.('scroll', place, true);
+        };
       }, [projectMenu]);
       const focusSeat = React.useRef(false);
       // The Kararlar dialog: false (closed) or true (open: with the Kararlar button, or by itself for a new
@@ -7355,11 +7370,12 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
             React.createElement('button', { id: `${headId}-project-filter`, type: 'button', className: 'cp-st-pfbtn', 'data-cp-status-project-filter': projectId,
               'aria-haspopup': 'menu', 'aria-expanded': projectMenu, 'aria-controls': projectMenu ? `${headId}-project-menu` : undefined,
               'aria-label': `${t('status.projects')}: ${projectLabel}`, title: `${t('status.projects')}: ${projectLabel}`,
-              onClick: () => { setProjectMenu((v) => !v); setProjectQuery(''); } },
+              onClick: (ev) => { const next = !projectMenu; if (next) { placeProjectMenu(ev?.currentTarget); setProjectQuery(''); } setProjectMenu(next); } },
               React.createElement(TodoIcon, { name: 'IconFolderOpenOutlineRegular', glyph: '▤' }),
               React.createElement('span', { className: 'cp-st-pfname' }, projectLabel),
               primitives.IconChevronDownOutlineRegular === undefined ? React.createElement('span', { className: 'cp-st-pfchev', 'aria-hidden': true }, '▾') : React.createElement(primitives.IconChevronDownOutlineRegular, { size: 12, 'aria-hidden': true })),
             projectMenu ? React.createElement('div', { id: `${headId}-project-menu`, className: 'cp-st-pfmenu', 'data-cp-status-project-menu': '', role: 'menu', 'aria-label': t('status.projects'),
+              style: projectMenuPos === null ? undefined : { position: 'fixed', left: projectMenuPos.left, top: projectMenuPos.top, width: projectMenuPos.width, maxHeight: projectMenuPos.maxHeight, zIndex: 60 },
               onKeyDown: (ev) => {
                 if (ev.key !== 'Escape') return;
                 ev.preventDefault(); ev.stopPropagation();

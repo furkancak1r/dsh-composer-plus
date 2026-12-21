@@ -2555,6 +2555,9 @@
       if (Menu === undefined || (!pins && writeClipboard === undefined)) return null;
       const actions = [];
       const pinned = menu && pins?.has(menu.id);
+      if (projectSearchRequest.isEnabled()) actions.push({ id: 'project-search', label: t('status.projectSearchMenu'),
+        icon: React.createElement('span', { ref: (el) => { if (el && menu?.keyboard) requestAnimationFrame(() => el.closest('[role="menuitem"]')?.focus()); } },
+          lineIcon('M7 2.2a4.8 4.8 0 1 0 0 9.6 4.8 4.8 0 0 0 0-9.6zm3.6 8.4 3 3')) });
       if (pins) actions.push({ id: 'project-pin', label: t(pinned ? 'projectPin.unpin' : 'projectPin.pin'),
         icon: React.createElement('span', { ref: (el) => { if (el && menu?.keyboard) requestAnimationFrame(() => el.closest('[role="menuitem"]')?.focus()); } },
           lineIcon('M6 2h6l-1 5 2 2H9l-4 5 2-5H3l3-2z')) });
@@ -2564,7 +2567,8 @@
         onSelect: (action) => {
           setMenu(null);
           if (!menu || !live.current?.some((w) => w.workspaceId === menu.id && w.path === menu.path)) return;
-          if (action === 'project-pin') pins.set(menu.id, !pinned, new Set(live.current.map((w) => w.workspaceId)));
+          if (action === 'project-search') projectSearchRequest.open(menu.id);
+          else if (action === 'project-pin') pins.set(menu.id, !pinned, new Set(live.current.map((w) => w.workspaceId)));
           else if (!pins || copyEnabled()) writeClipboard(menu.path);
         },
       });
@@ -2848,7 +2852,6 @@
       // collapsed the original row is not on the page, so the click goes to the collapsed group row and expands it (the
       // copy remembers that group id). The copy rows carry no row key, so the original is found by the pin id.
       const onCopyClick = (event) => {
-        if (event.target?.closest?.('[data-composer-plus-project-action]')) return;
         const copySection = event.target instanceof Element ? event.target.closest(`[${PIN_COPY}]`) : null;
         if (copySection === null || copySection === undefined) return;
         const id = copySection.getAttribute(PIN_COPY);

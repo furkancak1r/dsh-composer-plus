@@ -572,8 +572,9 @@ try {
       await panel.waitFor();
       const navigate = async (id) => {
         const row = page.locator(`[data-row-key="workspace:${id}"]`);
-        await row.hover();
-        await row.locator(`[data-composer-plus-project-action="${id}"]`).click();
+        assert.equal(await row.locator('[data-composer-plus-project-action]').count(), 0, 'no message icon beside the project');
+        await row.click({ button: 'right' });
+        await page.getByRole('menuitem', { name: 'Search in this project', exact: true }).click();
         const nav = page.locator(`[data-composer-plus-project-nav="${id}"]`);
         await nav.waitFor();
         return nav;

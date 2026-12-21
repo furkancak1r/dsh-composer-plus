@@ -1832,4 +1832,25 @@ assert.equal(store.of('s-assistant').ask, null, 'off ends the open summary reque
 await settings.inject().setFeature('assistantTodos', true); await tick();
 assert.ok(entry('shell.overlay', 'assistant-status'), 'on again');
 store.stop(); for (const off of cleanups) off();
+// Search in this project: no message icon beside a project; the project context menu carries the search item.
+const clientSrc = readFileSync(new URL('../client.js', import.meta.url), 'utf8');
+assert.doesNotMatch(clientSrc, /data-composer-plus-project-action/, 'the sidebar project message icon is removed');
+assert.match(clientSrc, /projectSearchRequest\.open\(/);
+const menus = [];
+const plugin2 = mod.factory((n) => (n === 'react' ? rt.React : n === 'react-dom' ? { createPortal: (el, host, key) => ({ portal: el, host, key }) }
+  : n === '@deepseek-ai/dsh-client-ui-primitives' ? prims : {}));
+plugin2.apply({ effect: () => {}, configForms: { get: () => ({}) }, sessions: { scope: () => undefined },
+  get: () => undefined,
+  locale: { register: () => () => {}, bind: (ns) => (k) => `${ns}:${k}`, resolveText: (x) => x, getSnapshot: () => ({ active: 'en' }) },
+  inject: (names, run) => { if (names.includes('contextMenus')) run({ contextMenus: { register: (entry) => { menus.push(entry); return () => {}; } }, effect: (f) => f() }); return { dispose() {} }; },
+  slots: { inject: (_n, f) => { const off = f(); return () => off(); }, register: () => () => {} } });
+await tick();
+const projectSearchMenu = menus.find((m) => m.id === 'composer-plus.project-search');
+assert.ok(projectSearchMenu, 'the assistantTodos feature registers the project search menu item');
+assert.equal(projectSearchMenu.target, 'workspace');
+const actions = projectSearchMenu.resolve({ workspaceId: 'w-web' });
+assert.equal(actions[0].id, 'project-search');
+assert.equal(actions[0].label, 'dsh-composer-plus:status.projectSearchMenu');
+assert.equal(typeof actions[0].run, 'function');
+assert.deepEqual(projectSearchMenu.resolve({ workspaceId: '' }), []);
 console.log('assistant-todos-client: ok');

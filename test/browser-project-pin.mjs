@@ -92,7 +92,6 @@ try {
       const copies = () => page.evaluate(() => [...document.querySelectorAll('[data-composer-plus-pinned-copy]')].map((el) => ({
         id: el.getAttribute('data-composer-plus-pinned-copy'),
         hidden: el.getAttribute('aria-hidden'),
-        action: el.querySelector('button[data-composer-plus-project-action]')?.dataset.composerPlusProjectAction,
         rows: el.querySelectorAll('[data-row-key]').length,
         buttons: el.querySelectorAll('button, [role="button"], [tabindex]').length,
         marks: el.querySelectorAll('[data-composer-plus-pinned]').length,
@@ -174,11 +173,12 @@ try {
       assert.deepEqual((await shown('mono-repo')).names, ['mono-repo/docs', 'mono-repo/web', 'mono-repo/api']);
       assert.ok(await marked('mono-repo/docs') && await marked('mono-repo/web'));
       const copyDocs = await copyOfName('mono-repo/docs');
-      assert.ok(copyDocs && copyDocs.hidden === null && copyDocs.rows === 0 && copyDocs.action === copyDocs.id, 'the top copy exposes its own conversation action, without a row key');
+      assert.ok(copyDocs && copyDocs.hidden === 'true' && copyDocs.rows === 0, 'the top copy is visual only, without a row key or a message icon');
       assert.equal(copyDocs.label, 'in mono-repo', 'the top copy carries the group label (the group title only)');
-      assert.equal(copyDocs.buttons, 1, 'only the conversation action is interactive');
-      const pinnedAction = page.locator(`[data-composer-plus-pinned-copy="${copyDocs.id}"]`).getByRole('button', { name: /Conversations in/ });
-      await pinnedAction.click();
+      assert.equal(copyDocs.buttons, 0, 'no message icon button is added to the copy');
+      const copyLocator = page.locator(`[data-composer-plus-pinned-copy="${copyDocs.id}"]`);
+      await copyLocator.click({ button: 'right' });
+      await page.getByRole('menuitem', { name: 'Search in this project', exact: true }).click();
       const drawer = page.locator(`[data-composer-plus-project-nav="${copyDocs.id}"]`);
       await drawer.waitFor({ timeout: 5000 });
       await page.keyboard.press('Escape');
@@ -210,7 +210,7 @@ try {
         assert.deepEqual((await shown(null)).names, ['mono-repo/docs', 'mono-repo/web', 'docs-site', 'acme-web', 'weather-cli', 'mono-repo'], 'closed group after a reload: the pins at the top');
         for (const name of ['mono-repo/docs', 'mono-repo/web']) {
           const copy = await copyOfName(name);
-          assert.ok(copy && copy.hidden === null && copy.rows === 0 && copy.buttons === 1 && copy.action === copy.id, `${name}: only its conversation action`);
+          assert.ok(copy && copy.hidden === 'true' && copy.rows === 0 && copy.buttons === 0, `${name}: visual copy only, no message icon`);
           assert.equal(copy.label, 'in mono-repo', `${name}: the group label`);
           assert.equal(copy.marks, 1, `${name}: the pin mark`);
           assert.ok(copy.text.startsWith(basename(name)), `${name}: the project title, not the group title (${copy.text})`);

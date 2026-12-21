@@ -123,3 +123,11 @@ No P0 findings. Remaining limits documented in `KNOWN_LIMITATIONS.md`.
 - **Docs**: `AUDIT`, `ARCHITECTURE`, `KNOWN_LIMITATIONS`, `ROADMAP`, `TEST_MATRIX`, `SECURITY`, `COMPATIBILITY`, `ACCEPTANCE`, `DECISIONS`, `THREAT_MODEL`, `PERFORMANCE`, `PROGRESS`, `FINAL_REPORT`, `IMPLEMENTATION_PLAN` updated.
 - **Release**: version 1.50.0, 13-language `release-notes.json`, README version notes, full `npm test`, commit/push, CI, GitHub release `v1.50.0` with assets, npm publish verify, live copy backup/update including `src/**` closure, live-copy-check MATCH, Obsidian update.
 - **Status**: COMPLETED (release publish/live-copy steps executed per AGENTS.md after the release commit; see `IMPLEMENTATION_PLAN.md` Last checkpoint).
+
+
+## U27 — Assistant status panel UI fixes (1.50.1, user requests)
+
+- **Project search in the project menu**: removed the message icon button portaled beside every sidebar project row (and its pin copy); added the project context-menu item **Search in this project** (native dsh `contextMenus.register` on 0.2.2+, legacy `ProjectPathMenu` on 0.2.0/0.2.1). The dialog host (`ProjectSearchHost` in `shell.overlay`) is independent of the panel/chat, still selects the project in the Damon panel/canvas and opens the matching chat; 13-language menu label and feature descriptions/docs/limits updated.
+- **Project dropdown not clipped**: the Status panel project dropdown is positioned `fixed` below its trigger (measured on open/resize/scroll) instead of absolute inside the clipped `.cp-cs-fixed` scroll area, so all project rows are visible and the menu can extend downward within the viewport.
+- **Tests**: `test/assistant-todos-client.test.mjs` asserts the removed icon, project search menu registration/target/label/run and empty workspace; browser `browser-assistant-todos.mjs`, `browser-card-stack.mjs`, `browser-project-pin.mjs` updated to right-click → Search in this project and assert the fixed dropdown position/visibility. All three PASS on dsh 0.2.0-rc.2; on dsh 0.2.2-rc.5 project-pin and card-stack PASS (assistant-todos reaches and passes step 5a project search, then hits an unrelated pre-existing auto-queue native delegation timeout at step 11).
+- **Release**: 1.50.1 patch release (fixes only; awesome-dsh-plugin line names no new feature, no PR); live copy updated.

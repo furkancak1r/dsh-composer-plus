@@ -243,13 +243,19 @@ try {
       const pickProject = async (id) => {
         if ((await filter.getAttribute('aria-expanded')) !== 'true') await filter.click();
         const menu = ws.locator('[data-cp-status-project-menu]'); await menu.waitFor({ timeout: 5000 });
+        const mb = await menu.boundingBox(); const tb = await filter.boundingBox();
+        assert.ok(mb && tb && mb.y >= tb.y + tb.height, 'project dropdown opens downward below its trigger');
+        assert.equal(await menu.evaluate((el) => getComputedStyle(el).position), 'fixed', 'dropdown is fixed outside the panel scroll clip');
+        assert.ok(mb.y + mb.height <= 800 + 1, 'dropdown fits in the viewport');
+        const firstRow = await menu.locator('[data-cp-status-project=""]').boundingBox();
+        assert.ok(firstRow && firstRow.y >= mb.y && firstRow.y + firstRow.height <= mb.y + mb.height + 1, 'rows are visible in the dropdown');
         await menu.locator(`[data-cp-status-project="${id}"]`).click(); await menu.waitFor({ state: 'detached', timeout: 5000 });
         await until(async () => (await filterValue()) === id, `the project filter is ${id}`, 5000);
       };
       const selectWorkspace = async (id, title) => {
         const row = wp.locator(`[data-row-key="workspace:${id}"]`);
-        await row.hover();
-        await row.locator(`[data-composer-plus-project-action="${id}"]`).click();
+        await row.click({ button: 'right' });
+        await wp.getByRole('menuitem', { name: /^(Search in this project|Bu projede ara)$/ }).click();
         const nav = wp.locator(`[data-composer-plus-project-nav="${id}"]`);
         assert.ok((await nav.getByRole('heading').innerText()).includes(title));
         await wp.keyboard.press('Escape');

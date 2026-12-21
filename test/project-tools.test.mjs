@@ -88,7 +88,7 @@ let e = rightClick(title); out = pm.render();
 assert.equal(e.prevented, 1, 'a project row gets this menu instead of the browser menu');
 assert.equal(out.p.open, true); assert.deepEqual(out.p.getAnchorRect(), { left: 40, right: 40, top: 120, bottom: 120 }, 'opens at the pointer');
 assert.deepEqual(out.p.anchorPoint, { x: 40, y: 120 }, 'dsh 0.2.2-rc.2: opens at the pointer (anchorPoint)');
-assert.deepEqual(out.p.items.map((i) => [i.id, i.label, i.icon.t]), [['copy-path', 'projectMenu.copyPath', 'Copy']]);
+assert.deepEqual(out.p.items.map((i) => [i.id, i.label, i.icon.t]), [['project-search', 'status.projectSearchMenu', 'span'], ['copy-path', 'projectMenu.copyPath', 'Copy']]);
 out.p.onSelect('copy-path'); out = pm.render();
 assert.deepEqual(copied, ['/Users/demo/acme web'], 'copies the full folder path'); assert.equal(out.p.open, false, 'closes after copying');
 rightClick(new El('div', { 'data-row-key': 'workspace:w2' })); pm.render().p.onSelect('copy-path');

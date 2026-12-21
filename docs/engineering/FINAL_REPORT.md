@@ -53,3 +53,9 @@ Base: `main 8f978af6` (release 1.49.0). Work is in the 1.50.0 release commit on 
 - **Audit repair**: no live-Host guard; operator must stop dsh.
 - **PDOS limits** (stall/spend, cross-process locking, self-report verification) remain per `AGENT_RELIABILITY.md`.
 - **No release-level browser speed claim**; new benchmark is tool-gate microbenchmark only.
+
+
+## 1.50.1 follow-up (2026-12-21)
+
+- **Assistant status panel**: removed the message icon beside sidebar projects; project right-click/… menu now has **Search in this project** (native context menu on dsh 0.2.2+, legacy project menu on 0.2.0/0.2.1), opening the project conversation search/filter dialog from a global overlay host. The Status panel project dropdown is now fixed below its trigger outside the panel scroll clip, so it extends downward and shows every project row.
+- **Verification**: `assistant-todos-client.test.mjs`, `locale`, `toggles`, `feature-docs`, `readme-labels`, `shots` pass; browser `browser-assistant-todos.mjs`, `browser-card-stack.mjs`, `browser-project-pin.mjs` PASS on dsh 0.2.0-rc.2; `browser-project-pin.mjs` and `browser-card-stack.mjs` PASS on dsh 0.2.2-rc.5 (assistant-todos passes the project-search step on 0.2.2-rc.5 and hits an unrelated pre-existing auto-queue delegation timeout later); full `npm test` 218/218 after the changes; patch release 1.50.1 with 13-language notes and live copy update; awesome-dsh-plugin line unchanged (no PR).

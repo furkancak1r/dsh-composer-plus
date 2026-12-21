@@ -849,7 +849,7 @@
             'assistantNotify.projectsHint': 'Chats in a project below never send news to Damon (the per-chat switch still applies on top).',
             'assistantNotify.projectFailed': 'Could not change the project setting: {error}',
             'feature.assistantTodos': 'Assistant status panel',
-            'feature.assistantTodos.description': 'Use the conversation button beside a sidebar project to search all its unarchived chats by title and filter the Damon panel. Choose All projects for unassigned notes and approvals. The panel shows summaries, to-dos, delegated tasks and recent project activity. Expand a recent project for its chats, branch and commits. Open a task or chat with a click. Use the … menu to hand a to-do to the assistant or remove it. Saved on this Mac. Handover drafts include the item’s own workspace ID in brackets before its exact title. Unassigned items keep the plain title. Check the draft before sending. On desktop, enable Automatic queue review, filter by the project and leave the composer empty. On an eligible card assigned to you, choose “Give to the assistant” and send the unchanged draft while the two-minute grant is valid. This opens a project chat directly, without another Damon turn or approval for starting the chat.',
+            'feature.assistantTodos.description': 'Right-click a project in the sidebar (or use its … menu) and choose Search in this project to search all its unarchived chats by title and filter the Damon panel. Choose All projects for unassigned notes and approvals. The panel shows summaries, to-dos, delegated tasks and recent project activity. Expand a recent project for its chats, branch and commits. Open a task or chat with a click. Use the … menu to hand a to-do to the assistant or remove it. Saved on this Mac. Handover drafts include the item’s own workspace ID in brackets before its exact title. Unassigned items keep the plain title. Check the draft before sending. On desktop, enable Automatic queue review, filter by the project and leave the composer empty. On an eligible card assigned to you, choose “Give to the assistant” and send the unchanged draft while the two-minute grant is valid. This opens a project chat directly, without another Damon turn or approval for starting the chat.',
             'feature.assistantReplyCards': 'Assistant reply cards',
             'feature.assistantReplyCards.description': 'In the assistant chat, each reply shows as a card in the style of the Decisions cards: a title, the step that the assistant needs from you, Approve and option buttons; long details stay closed. The cards are in time order, the newest at the bottom and in view; a new card shows as New until you click it or one of its buttons. The chat is hidden behind the cards; Show the chat shows it again. The message box stays as it is.',
             'todos.title': 'To-do',
@@ -1021,6 +1021,7 @@
             'status.projects': 'Projects',
             'status.projectConversations': 'Conversations in {project}',
             'status.projectSearch': 'Search by topic or title',
+            'status.projectSearchMenu': 'Search in this project',
             'status.projectNoResults': 'No matching conversations',
             'status.projectsEmpty': 'No project changed in the last 24 hours.',
             'status.projectChats': '{count} chats changed',
@@ -2405,7 +2406,7 @@
             'assistantNotify.projectsHint': '下列项目中的对话永远不会向 Damon 发送消息（单对话开关仍在其上生效）。',
             'assistantNotify.projectFailed': '无法更改项目设置：{error}',
             'feature.assistantTodos': '助理状态面板',
-            'feature.assistantTodos.description': '点击侧边栏项目旁的对话按钮，按标题搜索该项目所有未归档的对话，同时筛选 Damon 面板。选择所有项目可查看未分配的笔记和审批。面板显示摘要、待办、委派的任务及最近的项目动态。展开最近的项目可查看对话、分支和提交。点击任务或对话即可打开。通过“…”菜单可将待办交给助理或删除。保存在这台 Mac 上。交接草稿会在完整标题前用方括号标明该事项所属的工作区 ID。未分配项目时只写标题。请核对后发送。在桌面端开启“自动检查队列”，按项目筛选并清空输入框。在分配给你的符合条件的卡片上选择“交给助理”，在两分钟授权有效期内原样发送草稿。这会直接启动项目对话，无需 Damon 再回复或另行批准启动。',
+            'feature.assistantTodos.description': '在侧边栏项目中单击右键（或使用其“…”菜单），选择“在此项目中搜索”，即可按标题搜索该项目所有未归档的对话，同时筛选 Damon 面板。选择所有项目可查看未分配的笔记和审批。面板显示摘要、待办、委派的任务及最近的项目动态。展开最近的项目可查看对话、分支和提交。点击任务或对话即可打开。通过“…”菜单可将待办交给助理或删除。保存在这台 Mac 上。交接草稿会在完整标题前用方括号标明该事项所属的工作区 ID。未分配项目时只写标题。请核对后发送。在桌面端开启“自动检查队列”，按项目筛选并清空输入框。在分配给你的符合条件的卡片上选择“交给助理”，在两分钟授权有效期内原样发送草稿。这会直接启动项目对话，无需 Damon 再回复或另行批准启动。',
             'feature.assistantReplyCards': '助理回复卡片',
             'feature.assistantReplyCards.description': '在助理对话中，每条回复显示为与“决定”卡片相同样式的卡片：标题、助理需要你做的步骤、批准和选项按钮；较长的细节保持折叠。卡片按时间排列，最新的在最下方并保持可见；新卡片标为“新”，直到你点击它或它的按钮。对话隐藏在卡片后面，点击“显示对话”可再次显示。输入框保持不变。',
             'todos.title': '待办',
@@ -2577,6 +2578,7 @@
             'status.projects': '项目',
             'status.projectConversations': '{project} 中的对话',
             'status.projectSearch': '按主题或标题搜索',
+            'status.projectSearchMenu': '在此项目中搜索',
             'status.projectNoResults': '没有匹配的对话',
             'status.projectsEmpty': '过去 24 小时内没有项目变化。',
             'status.projectChats': '{count} 个对话有变化',
@@ -4402,22 +4404,37 @@
           locale: LOCALE_NS,
           inject: () => ({ status: assistantStatus }),
         }, AssistantCallouts))]);
-        feature('assistantTodos', () => [todosActive.on(), ...watchAssistantStatus(), ctx.slots.inject('conversation.input.dock', () => ctx.slots.register({
-          name: 'conversation.input.dock',
-          id: 'assistant-todos',
-          order: 2, // an empty seat in the dock; the panel is drawn from shell.overlay (typing does not draw it again)
-          locale: LOCALE_NS,
-          inject: () => ({ status: assistantStatus, seats: statusSeats }),
-        }, StatusSeat)), ctx.slots.inject('shell.overlay', () => ctx.slots.register({
-          name: 'shell.overlay',
-          id: 'assistant-status',
-          locale: LOCALE_NS,
-          inject: () => ({ projectScope, knownNative, seats: statusSeats, store: todos, locale: () => ctx.locale?.getSnapshot?.().active,
-            handover: { inputOf, seats: statusSeats, status: assistantStatus, queue: assistantAutoQueueSwitch, projectScope },
-            composer: (id, text) => draftTodo(inputOf(id), text), composerEmpty: (id) => { const d = inputOf(id)?.snapshot; return d?.phase === 'plain' && d.draft === '' && d.attachmentIds?.length === 0; },
-            focusInput: (id) => { try { inputOf(id)?.focus?.(); } catch { /* best-effort */ } }, notify: notifyIn, offers: cardOffers, picks: optionPicks, replies: replyData, replyFlag, chatShown: chatShownFlag, failure: failureText, corvid, renew,
-            openSession: (id) => { try { ctx.get('uiWorkspace')?.openSession(id); } catch { /* the chat is in the sidebar */ } } }),
-        }, StatusPanels)), () => knownNative.clear(), () => todos.stop(), () => canvasOpen.clear()]);
+        feature('assistantTodos', () => {
+          projectSearchRequest.setEnabled(true);
+          return [todosActive.on(), ...watchAssistantStatus(), ctx.slots.inject('conversation.input.dock', () => ctx.slots.register({
+            name: 'conversation.input.dock',
+            id: 'assistant-todos',
+            order: 2, // an empty seat in the dock; the panel is drawn from shell.overlay (typing does not draw it again)
+            locale: LOCALE_NS,
+            inject: () => ({ status: assistantStatus, seats: statusSeats }),
+          }, StatusSeat)), ctx.slots.inject('shell.overlay', () => ctx.slots.register({
+            name: 'shell.overlay',
+            id: 'assistant-status',
+            locale: LOCALE_NS,
+            inject: () => ({ projectScope, knownNative, seats: statusSeats, store: todos, locale: () => ctx.locale?.getSnapshot?.().active,
+              handover: { inputOf, seats: statusSeats, status: assistantStatus, queue: assistantAutoQueueSwitch, projectScope },
+              composer: (id, text) => draftTodo(inputOf(id), text), composerEmpty: (id) => { const d = inputOf(id)?.snapshot; return d?.phase === 'plain' && d.draft === '' && d.attachmentIds?.length === 0; },
+              focusInput: (id) => { try { inputOf(id)?.focus?.(); } catch { /* best-effort */ } }, notify: notifyIn, offers: cardOffers, picks: optionPicks, replies: replyData, replyFlag, chatShown: chatShownFlag, failure: failureText, corvid, renew,
+              openSession: (id) => { try { ctx.get('uiWorkspace')?.openSession(id); } catch { /* the chat is in the sidebar */ } } }),
+          }, StatusPanels)), ctx.slots.inject('shell.overlay', () => ctx.slots.register({
+            name: 'shell.overlay',
+            id: 'project-search',
+            locale: LOCALE_NS,
+            inject: () => ({ projectScope, openSession: (id) => { try { ctx.get('uiWorkspace')?.openSession(id); } catch { /* the chat is in the sidebar */ } } }),
+          }, ProjectSearchHost)), ...injectScope(['contextMenus'], (scope) => {
+            if (typeof scope.contextMenus?.register !== 'function') return;
+            scope.effect(() => scope.contextMenus.register({
+              id: 'composer-plus.project-search', target: 'workspace', order: 230,
+              resolve: ({ workspaceId }) => (typeof workspaceId === 'string' && workspaceId !== '' && ctx.locale !== undefined
+                ? [{ id: 'project-search', label: ctx.locale.bind(LOCALE_NS)('status.projectSearchMenu'), run: () => { projectSearchRequest.open(workspaceId); } }] : []),
+            }), 'dsh-composer-plus: search in project');
+          }), () => projectSearchRequest.setEnabled(false), () => knownNative.clear(), () => todos.stop(), () => canvasOpen.clear()];
+        });
         const toggles = createToggles({ durableJobs, loginRunner, watchers, pdos, virtualMemory: corvid, mobileConnect: mobile, remoteComputers: computersSwitch, resumeAfterRestart: resume, outageResume: outageSwitch, stopSendFirst: sendFirst, projectMemory: memory, memoryHistory: memoryHistorySwitch, memoryPerChat: memoryChatSwitch, memorySuggest: memorySuggestSwitch, contentSearch, turnRollback: rollbackSwitch, nextPrediction: prediction, typingCompletion: completion, sessionBranch: branchSwitch, defaultWorkspace: defaultWs, goalCheck: goalSwitch, goalContinue: goalContinueSwitch, worktreeChats: worktreeSwitch, mergedWorktreeCleanup, agentProfiles, auditLog, diagnostics, branchTree,
           autoBackup, rescueConsole: rescueSwitch, protectedFiles: protectedSwitch, blockedCommands: blockedSwitch, taskBoard: boardSwitch, assistant: assistantSwitch, assistantFree: assistantFreeSwitch, assistantNotify: assistantNotifySwitch, assistantTodos: assistantTodosSwitch, assistantAutoQueue: assistantAutoQueueSwitch, assistantCallouts: calloutsSwitch, plannedSteps: plannedSwitch, advisor: advisorSwitch, turkishSkill, untangleCodebase: untangleSwitch, secretInput: secretSwitch, approveButton: approveSwitch });
         const apply = () => {

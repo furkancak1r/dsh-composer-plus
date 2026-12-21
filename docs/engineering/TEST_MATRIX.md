@@ -24,6 +24,7 @@
 | Audit follow-ups (approval resolution, source ids, move-rule, verify/repair) | `test/audit-policy.test.mjs` | `test/browser-audit-log.mjs` (existing) | PASS (U23) |
 | Diagnostics (off-by-default desktop switch, metadata-only allowlist, export, redaction, tamper) | `test/diagnostics.test.mjs`, `test/diagnostics-client.test.mjs` | `test/browser-diagnostics.mjs` (manual, 0.2.0-rc.2 SHOT=1, 0.2.2-rc.5 no SHOT) | PASS (U24) |
 | Turn duration (completed turns h/m/s, non-completed hidden, switch) | `test/turn-duration-client.test.mjs` | `test/browser-turn-duration.mjs` (manual, 0.2.0-rc.2 SHOT=1, 0.2.2-rc.5 no SHOT) | PASS (feature request) |
+| Project search menu item (no sidebar message icon) + unclipped project dropdown | `test/assistant-todos-client.test.mjs`, `test/locale.test.mjs`, `test/feature-docs.test.mjs`, `test/tether-parity.test.mjs` | `test/browser-assistant-todos.mjs`, `browser-card-stack.mjs`, `browser-project-pin.mjs` (0.2.0-rc.2 all PASS; 0.2.2-rc.5 project-pin/card-stack PASS; assistant-todos project-search step PASS) | PASS (U27 / 1.50.1) |
 | Modular split / architecture gate (manifest concat, cycles/boundaries, routes, audit order) | `test/architecture.test.mjs`, `scripts/build-client.mjs --check`, `scripts/build-locales.mjs --check` | — | PASS (U25) |
 | Live-copy check includes `src/**` and rejects symlinks | `test/live-copy-check.test.mjs` | — | PASS (U25) |
 
@@ -48,3 +49,5 @@
 - `PLAYWRIGHT=... SHOT=1 node test/browser-turn-duration.mjs .../dsh-0.2.0-rc.2/.../bin.js` (screenshot 3,214 bytes)
 - `npm test` → `test:all: 218/218 passed` (final run after review fixes and before release commit)
 - `node scripts/bench-agent-layer.mjs` → see `PERFORMANCE.md`
+
+- U27 (1.50.1): `node test/assistant-todos-client.test.mjs`, `node test/locale.test.mjs`, `node test/feature-docs.test.mjs`, `node test/tether-parity.test.mjs`, `node test/toggles.test.mjs`, `node test/shots.test.mjs`; browser `browser-assistant-todos.mjs`, `browser-card-stack.mjs`, `browser-project-pin.mjs` on 0.2.0-rc.2 PASS, and `browser-project-pin.mjs`/`browser-card-stack.mjs` on 0.2.2-rc.5 PASS; `npm test` 218/218.
