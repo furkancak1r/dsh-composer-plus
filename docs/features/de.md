@@ -1301,7 +1301,7 @@
 </td>
 <td valign="top">
 
-<a id="feature-agentprofiles"></a>Standardmäßig aus. In Einstellungen → Composer Plus → Agentenprofile einschalten, dann ein Profil hinzufügen oder mit einer Vorlage starten. Eine Nachricht, die mit @name beginnt (zum Beispiel @ci-doctor prüfe dies), bindet dieses Profil an den Chat; ein späteres @name wechselt es. Das Profil fügt seine Anweisungen zum Prompt hinzu, wendet sein optionales Modell an, begrenzt Werkzeuge, fragt vor Änderungen und trennt den Speicher.
+<a id="feature-agentprofiles"></a>Standardmäßig aus. In Einstellungen → Composer Plus → Agentenprofile einschalten, dann ein Profil hinzufügen oder mit einer Vorlage starten. Eine Nachricht, die mit @name beginnt (zum Beispiel @ci-doctor prüfe dies), bindet dieses Profil an den Chat; ein späteres @name wechselt es. Das Profil fügt seine Anweisungen zum Prompt hinzu, wendet sein optionales Modell an, begrenzt Werkzeuge, fragt vor Änderungen und trennt den Speicher. Der optionale Geheimnisbereich blockiert request_secret bei none. Ein wöchentlicher Zeitplan nutzt dsh-Automatisierungsaufgaben, um den Profil-Prompt in einem eigenen Chat im Standardprojekt auszuführen; die Watcher-Liste bindet die Plan-Chats dieser Regeln an das Profil. Neue Aufgabe der Tafel mit Alle Projekte nutzt das Standardprojekt des Profils, wenn der Profilfilter aktiv ist.
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/agentProfiles.webp"><img src="../../assets/features/agentProfiles.webp" width="160" alt="Screenshot: Agentenprofile"></a></td>
@@ -1314,9 +1314,35 @@
 </td>
 <td valign="top">
 
-<a id="feature-auditlog"></a>Standardmäßig aus. In Einstellungen → Composer Plus → Aktions-Auditprotokoll einschalten, um jede Werkzeugentscheidung in einem nur anhängbaren Protokoll mit Hash-Kette und nur Argument-Hashes aufzuzeichnen. Nach Projekt, Chat, Werkzeug oder Entscheidung filtern, den Grund einer Blockierung lesen und JSONL exportieren. Werkzeug-/Musterregeln hinzufügen (erlauben, fragen, blockieren); eingebaute Sicherheitsregeln gelten immer und können nicht gelockert werden.
+<a id="feature-auditlog"></a>Standardmäßig aus. In Einstellungen → Composer Plus → Aktions-Auditprotokoll einschalten, um jede Werkzeugentscheidung in einem nur anhängbaren Protokoll mit Hash-Kette und nur Argument-Hashes aufzuzeichnen. Nach Projekt, Chat, Werkzeug oder Entscheidung filtern, den Grund einer Blockierung lesen und JSONL exportieren. Werkzeug-/Musterregeln hinzufügen (erlauben, fragen, blockieren); eingebaute Sicherheitsregeln gelten immer und können nicht gelockert werden. Freigabeabfragen hängen nach Erlauben oder Ablehnen ein Folge-Ereignis „approval“ an (Genehmiger user oder auto für Auto review); Watcher-/Job-Ereignisse tragen ihre Regel- oder Job-ID; Regeln können umgeordnet werden (erster Treffer gilt); scripts/audit-log.mjs verify|repair prüft die Kette oder verschiebt ein beschädigtes Protokoll in eine Sicherung audit/broken-<timestamp>/ ohne Ereignisse zu löschen.
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/auditLog.webp"><img src="../../assets/features/auditLog.webp" width="160" alt="Screenshot: Aktions-Auditprotokoll"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**Diagnose**
+
+</td>
+<td valign="top">
+
+<a id="feature-diagnostics"></a>Standardmäßig aus. In Einstellungen → Composer Plus → Diagnose einschalten, um Speichergesundheit nur als Metadaten, Host-Schalterzustände, Audit-Integrität und Watcher-/Job-Zähler zu sehen und einen geschwärzten JSON-Bericht zu exportieren. Keine Dateiinhalte, Chattexte, Geheimnisse oder absolute Pfade. Nur Desktop; standardmäßig aus.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/diagnostics.webp"><img src="../../assets/features/diagnostics.webp" width="160" alt="Screenshot: Diagnose"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**Antwortdauer**
+
+</td>
+<td valign="top">
+
+<a id="feature-turnduration"></a>Standardmäßig an. Beim Überfahren einer fertigen KI-Antwort zeigt die Infozeile darunter die Dauer des Turns in Stunden, Minuten und Sekunden. Abgebrochene oder fehlgeschlagene Turns zeigen keine Dauer. Nur Desktop-Chat.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/turnDuration.webp"><img src="../../assets/features/turnDuration.webp" width="160" alt="Screenshot: Antwortdauer"></a></td>
 </tr>
 </table>

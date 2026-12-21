@@ -1301,7 +1301,7 @@
 </td>
 <td valign="top">
 
-<a id="feature-agentprofiles"></a>기본값은 꺼짐입니다. 설정 → Composer Plus → 에이전트 프로필에서 켠 뒤 프로필을 추가하거나 템플릿으로 시작하세요. @이름으로 시작하는 메시지(예: @ci-doctor 이것을 검토해)가 해당 프로필을 채팅에 연결하고, 이후 @이름으로 전환합니다. 프로필은 지침을 프롬프트에 추가하고 선택 모델을 적용하며 도구를 제한하고 변경 전에 묻고 메모리를 분리합니다.
+<a id="feature-agentprofiles"></a>기본값은 꺼짐입니다. 설정 → Composer Plus → 에이전트 프로필에서 켠 뒤 프로필을 추가하거나 템플릿으로 시작하세요. @이름으로 시작하는 메시지(예: @ci-doctor 이것을 검토해)가 해당 프로필을 채팅에 연결하고, 이후 @이름으로 전환합니다. 프로필은 지침을 프롬프트에 추가하고 선택 모델을 적용하며 도구를 제한하고 변경 전에 묻고 메모리를 분리합니다. 선택적 비밀 범위가 none이면 request_secret을 거부합니다. 주간 예약은 dsh 자동화 작업으로 기본 프로젝트의 전용 채팅에서 프로필 프롬프트를 실행합니다. watchers 목록은 해당 감시 규칙의 계획 채팅을 프로필에 연결합니다. 작업 보드에서 모든 프로젝트를 선택하고 프로필 필터가 켜져 있으면 새 작업이 프로필의 기본 프로젝트를 사용합니다.
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/agentProfiles.webp"><img src="../../assets/features/agentProfiles.webp" width="160" alt="스크린샷: 에이전트 프로필"></a></td>
@@ -1314,9 +1314,35 @@
 </td>
 <td valign="top">
 
-<a id="feature-auditlog"></a>기본값은 꺼짐입니다. 설정 → Composer Plus → 작업 감사 로그에서 켜면 모든 도구 결정이 추가 전용 해시 체인 로그에 인수 해시만으로 기록됩니다. 프로젝트, 채팅, 도구 또는 결정으로 필터링하고 차단 이유를 읽고 JSONL로 내보내세요. 도구/패턴 규칙(허용, 묻기, 차단)을 추가하세요. 기본 제공 보안 규칙이 항상 우선하며 완화할 수 없습니다.
+<a id="feature-auditlog"></a>기본값은 꺼짐입니다. 설정 → Composer Plus → 작업 감사 로그에서 켜면 모든 도구 결정이 추가 전용 해시 체인 로그에 인수 해시만으로 기록됩니다. 프로젝트, 채팅, 도구 또는 결정으로 필터링하고 차단 이유를 읽고 JSONL로 내보내세요. 도구/패턴 규칙(허용, 묻기, 차단)을 추가하세요. 기본 제공 보안 규칙이 항상 우선하며 완화할 수 없습니다. 확인 요청 승인이 허용 또는 거부되면 후속 승인 이벤트를 추가합니다(승인자는 user, Auto review는 auto). 감시자/작업 이벤트는 규칙 또는 작업 id를 담습니다. 규칙 순서를 바꿀 수 있으며 처음 일치하는 규칙이 적용됩니다. scripts/audit-log.mjs verify|repair는 체인을 검증하거나 손상된 로그를 이벤트를 삭제하지 않고 audit/broken-<timestamp>/ 백업으로 옮깁니다.
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/auditLog.webp"><img src="../../assets/features/auditLog.webp" width="160" alt="스크린샷: 작업 감사 로그"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**진단**
+
+</td>
+<td valign="top">
+
+<a id="feature-diagnostics"></a>기본적으로 꺼져 있습니다. 설정 → Composer Plus → 진단에서 켜면 메타데이터만 담긴 저장소 상태, Host 스위치 상태, 감사 무결성, 감시자/작업 수를 보고 가린 JSON 보고서를 내보낼 수 있습니다. 파일 내용, 채팅 본문, 비밀, 절대 경로는 포함되지 않습니다. 데스크톱 전용, 기본적으로 꺼짐.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/diagnostics.webp"><img src="../../assets/features/diagnostics.webp" width="160" alt="스크린샷: 진단"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**응답 소요 시간**
+
+</td>
+<td valign="top">
+
+<a id="feature-turnduration"></a>기본적으로 켜져 있습니다. 완료된 AI 응답에 마우스를 올리면 아래 정보 줄에 해당 턴의 소요 시간이 시, 분, 초로 표시됩니다. 중단되거나 실패한 턴은 시간을 표시하지 않습니다. 데스크톱 채팅 전용.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/turnDuration.webp"><img src="../../assets/features/turnDuration.webp" width="160" alt="스크린샷: 응답 소요 시간"></a></td>
 </tr>
 </table>

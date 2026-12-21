@@ -1,6 +1,6 @@
 # Test matrix
 
-`npm test` runs `test:all` (212 checks) with empty `DSH_HOME`/`HOME`. CI: `test`, `test-node22`, `browser` (smoke: `browser-pdos.mjs`, `browser-assistant-renew.mjs`, `browser-suggestions.mjs`).
+`npm test` runs `test:all` (218 checks) with empty `DSH_HOME`/`HOME`. CI: `test`, `test-node22`, `browser` (smoke: `browser-pdos.mjs`, `browser-assistant-renew.mjs`, `browser-suggestions.mjs`).
 
 | Risk / feature | Unit / integration tests | Browser (manual unless noted) | Status |
 | --- | --- | --- | --- |
@@ -16,10 +16,16 @@
 | Policy precedence vs native deny/ask | `test/audit-policy.test.mjs` | `browser-audit-log.mjs` real blocked bash call | PASS |
 | Settings registry/categories/toggles | `test/toggles.test.mjs`, `test/category-filter.test.mjs`, `test/feature-filter.test.mjs` | — | PASS |
 | Screenshots/docs/locales/routes/Tether parity | `test/shots.test.mjs`, `test/feature-docs.test.mjs`, `test/locale.test.mjs`, `test/routes.test.mjs`, `test/readme-labels.test.mjs`, `test/tether-parity.test.mjs`, `test/browser-inventory.test.mjs` | — | PASS |
-| Existing reliability/security suite | `test/pdos-*.test.mjs`, `test/watchers*.test.mjs`, `test/durable-jobs.test.mjs`, `test/jobs-*.test.mjs`, `test/removal-guard.test.mjs`, `test/assistant-guards.test.mjs`, etc. | CI smoke 3 tests | PASS (212/212) |
+| Existing reliability/security suite | `test/pdos-*.test.mjs`, `test/watchers*.test.mjs`, `test/durable-jobs.test.mjs`, `test/jobs-*.test.mjs`, `test/removal-guard.test.mjs`, `test/assistant-guards.test.mjs`, etc. | CI smoke 3 tests | PASS (218/218) |
 | Real cleanup lifecycle | `test/merged-worktree-cleanup.test.mjs` | `browser-merged-worktree-cleanup.mjs` (earlier U16) | PASS |
 | Channels (Slack/Telegram) | none | none | DEFERRED |
 | Task board profile assignment/filter | `test/task-board.test.mjs`, `test/task-board-client.test.mjs`, `test/agent-profiles.test.mjs` | — | PASS (U19) |
+| Profile automation (watchers, schedule, secret scope, board default project) | `test/agent-profiles.test.mjs`, `test/profile-schedules.test.mjs`, `test/secret-input.test.mjs`, `test/watchers.test.mjs`, `test/task-board-client.test.mjs`, `test/agent-profiles-client.test.mjs` | `test/browser-agent-profiles.mjs` (existing) | PASS (U22) |
+| Audit follow-ups (approval resolution, source ids, move-rule, verify/repair) | `test/audit-policy.test.mjs` | `test/browser-audit-log.mjs` (existing) | PASS (U23) |
+| Diagnostics (off-by-default desktop switch, metadata-only allowlist, export, redaction, tamper) | `test/diagnostics.test.mjs`, `test/diagnostics-client.test.mjs` | `test/browser-diagnostics.mjs` (manual, 0.2.0-rc.2 SHOT=1, 0.2.2-rc.5 no SHOT) | PASS (U24) |
+| Turn duration (completed turns h/m/s, non-completed hidden, switch) | `test/turn-duration-client.test.mjs` | `test/browser-turn-duration.mjs` (manual, 0.2.0-rc.2 SHOT=1, 0.2.2-rc.5 no SHOT) | PASS (feature request) |
+| Modular split / architecture gate (manifest concat, cycles/boundaries, routes, audit order) | `test/architecture.test.mjs`, `scripts/build-client.mjs --check`, `scripts/build-locales.mjs --check` | — | PASS (U25) |
+| Live-copy check includes `src/**` and rejects symlinks | `test/live-copy-check.test.mjs` | — | PASS (U25) |
 
 ## Evidence commands run for U17/U18
 
@@ -31,3 +37,14 @@
 - `PLAYWRIGHT=... node test/browser-agent-profiles.mjs .../dsh-0.2.1-rc.2/.../bin.js` and `dsh-0.2.0-rc.2`
 - `PLAYWRIGHT=... SHOT=1 node test/browser-audit-log.mjs .../dsh-0.2.1-rc.2/.../bin.js` (screenshot)
 - `PLAYWRIGHT=... node test/browser-audit-log.mjs .../dsh-0.2.1-rc.2/.../bin.js` and `dsh-0.2.0-rc.2`
+
+## Evidence commands run for U22–U26
+
+- `node test/profile-schedules.test.mjs`, `node test/secret-input.test.mjs`, `node test/watchers.test.mjs`, `node test/agent-profiles.test.mjs`, `node test/agent-profiles-client.test.mjs`, `node test/task-board-client.test.mjs`
+- `node test/audit-policy.test.mjs`, `node test/diagnostics.test.mjs`, `node test/diagnostics-client.test.mjs`, `node test/turn-duration-client.test.mjs`
+- `node scripts/build-client.mjs --check`, `node scripts/build-locales.mjs --check`, `node test/architecture.test.mjs`, `node test/live-copy-check.test.mjs`
+- `node test/toggles.test.mjs`, `node test/shots.test.mjs`, `node test/feature-docs.test.mjs`, `node test/routes.test.mjs`, `node test/readme-labels.test.mjs`, `node test/tether-parity.test.mjs`, `node test/locale.test.mjs`, `node test/meta.test.mjs`
+- `PLAYWRIGHT=... SHOT=1 node test/browser-diagnostics.mjs .../dsh-0.2.0-rc.2/.../bin.js` (screenshot 59,034 bytes; title/switch/sections captured)
+- `PLAYWRIGHT=... SHOT=1 node test/browser-turn-duration.mjs .../dsh-0.2.0-rc.2/.../bin.js` (screenshot 3,214 bytes)
+- `npm test` → `test:all: 218/218 passed` (final run after review fixes and before release commit)
+- `node scripts/bench-agent-layer.mjs` → see `PERFORMANCE.md`

@@ -20,10 +20,15 @@
 | Storage tampering/symlink/hardlink/permission leak | 0700/0600 writes, atomic rename, checksummed state; read checks regular file, `nlink===1`, mode 0600, `O_NOFOLLOW|O_NONBLOCK`, inode/size limits; fail closed with 503. | Profile tamper test; audit state tamper test; shared private-read pattern. |
 | Log unbounded growth/disk exhaustion | Active file rotates at 256 KiB; max 32 archives; then appends stop (`full:true`) without deleting. No automatic cleanup. | `test/audit-policy.test.mjs` rotation/cap tests. |
 | Redaction misses a path/project name | Accepted residual risk: project basename, chat id and profile name are logged for filtering; paths can still be sensitive. Documented in `KNOWN_LIMITATIONS.md`. | Limit statement. |
-| Approver attribution overstated | Audit records `approver: 'pending'` for an ask decision at pre-execute time; it does not observe the later user approval resolution. | Documented in `KNOWN_LIMITATIONS.md`; test asserts pending for native ask. |
+| Approver attribution overstated | The ask event keeps `approver: 'pending'`; the later `approval/asked` + `approval/decided` append a follow-up `type: 'approval'` event with `approver: user`/`auto` (cancelled: `system`), exact `callId` matching, and stale-ask clearing on `tool/result`/`turn/end`. | `test/audit-policy.test.mjs` approval/mismatch/cancelled/stale cases; `KNOWN_LIMITATIONS.md` limit for asks not routed through the audit hook. |
+| Profile automation leaks secrets or runs tasks after removal | `secretScope: 'none'` refuses `request_secret` before an ask opens; schedule tasks are tracked and removal failures/missing service keep the entry + error; create/bind/save/old-removal failures roll back; watcher binding rolls back if `/plan` fails. | `test/secret-input.test.mjs`, `test/profile-schedules.test.mjs`, `test/watchers.test.mjs`. |
+| Secret file gate bypass through a symlinked home or folder swap | `realpath` resolves the secrets folder for the file-tool gate; sweep checks `lstat(folder).isDirectory()` before listing/unlinking and refuses symlinked folders; files remain 0600 in 0700 folder. | `test/secret-input.test.mjs` symlinked home and folder-swap cases. |
+| Diagnostics becomes an exfiltration path | Off by default, desktop-only route, strict `{on}` body, fixed storage allowlist with metadata only, no contents/secrets/ids/absolute paths, sanitized job error keys, redacted JSON export; Settings merges only browser switches; not in Tether `PLUS`. | `test/diagnostics.test.mjs`, `test/diagnostics-client.test.mjs`, `test/browser-diagnostics.mjs`, `test/tether-parity.test.mjs`. |
+| Audit repair damages or deletes evidence | Repair moves `events*.jsonl` into an owner-only `audit/broken-<timestamp>/` folder, never deletes/rewrites; refuses non-private/symlinked audit directory; returns `ok` only after a fresh verify; CLI prints metadata/hashes only; documented to run with dsh stopped. | `test/audit-policy.test.mjs` repair failure/retry; `scripts/audit-log.mjs`. |
 
 ## Out of scope / deferred
 
 - Slack/Telegram channel ingress/egress (deferred; would need its own threat model for bot tokens, allowlist, replay, rate limits and redaction).
-- Watcher/job source labels in audit (`source` currently distinguishes main/subagent/profile; watcher/job attribution is not wired).
 - Multi-user host isolation (dsh runs as the desktop user; files are protected by OS permissions).
+
+- Diagnostics storage internals beyond the fixed metadata allowlist, PDOS task details/log collection, and a live-Host guard for audit repair.

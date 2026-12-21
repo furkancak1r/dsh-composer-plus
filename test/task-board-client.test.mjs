@@ -337,7 +337,7 @@ assert.equal(cards.length, 4, 'Doing 2, Review 1, Done 1 unread card; the 3 read
 // Profile assignment and filter in the board UI: hidden while Agent profiles is off; with profiles on, each card has a
 // picker and the header has the filter; a pick assigns (or clears) through the Host.
 {
-  const mkProfiles = (on) => { let snap = { on, profiles: [{ id: profId, name: 'ci-doctor', displayName: 'CI Doctor', avatar: '🩺' }, { id: 'prof_33333333-3333-3333-3333-333333333333', name: 'reviewer', displayName: 'Reviewer', avatar: '' }], bindings: {} };
+  const mkProfiles = (on) => { let snap = { on, profiles: [{ id: profId, name: 'ci-doctor', displayName: 'CI Doctor', avatar: '🩺', defaultProjectId: 'w1' }, { id: 'prof_33333333-3333-3333-3333-333333333333', name: 'reviewer', displayName: 'Reviewer', avatar: '' }], bindings: {} };
     return { getSnapshot: () => snap, subscribe: () => () => {}, refresh: () => {} }; };
   const off = page[1]({ ...injected, profiles: mkProfiles(false), openSession: () => {}, useSessions: (f) => f(list), useSessionStatus: (f) => f(statuses), useWorkspaces: (f) => f(workspaces), t: (k) => k });
   assert.equal(find(off, (n) => n.p?.anchor?.p?.['data-cpb-profile'] !== undefined).length, 0, 'profiles off: no card pickers');
@@ -357,6 +357,15 @@ assert.equal(cards.length, 4, 'Doing 2, Review 1, Done 1 unread card; the 3 read
   filter.p.onSelect(profId); await tick();
   const el3 = pg();
   assert.deepEqual(find(el3, (n) => n.p?.['data-cpb-card'] !== undefined).map((n) => n.p['data-cpb-card']), ['s1'], 'filter shows only the profile cards');
+  // With All projects chosen and the profile filter active, New task opens the profile's default project.
+  {
+    const savedChats = chats, savedRev = rev; const picks = [];
+    board.setProject('all');
+    const el4 = page[1]({ ...injected, profiles: on, openSession: () => {}, openNewTask: async (p) => { picks.push(p); return 's6'; }, useSessions: (f) => f(list), useSessionStatus: (f) => f(statuses), useWorkspaces: (f) => f(workspaces), t: (k) => k });
+    await find(el4, (n) => n.p?.['data-cpb-new'] !== undefined)[0].p.onClick(); await tick();
+    assert.deepEqual(picks, ['w1'], 'New task uses the active profile defaultProjectId when All projects is chosen');
+    board.sent('s6'); chats = savedChats; rev = savedRev; await board.load(true);
+  }
   board.setProfileFilter('all');
 }
 // Recently finished: a quiet row under the unread cards in Done; it opens the read cards in place (kept on this device).

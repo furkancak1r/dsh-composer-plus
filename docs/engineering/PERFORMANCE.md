@@ -60,3 +60,16 @@ rev=593304d6
 (cd "$tmp/$rev" && shasum test/browser-perf.mjs && OFF=worktreeChats,assistantTodos PORT=38903 PATHS=1 TURNS=1000 SWITCHES=20 IDLE_S=2 /opt/homebrew/bin/node test/browser-perf.mjs "$bin") > "$tmp/off.log" 2>&1 || { tail -10 "$tmp/off.log"; exit 1; }
 tail -2 "$tmp/off.log"
 ```
+
+## Agent-layer microbenchmark (U26, 2026-12-21)
+
+Setup: `scripts/bench-agent-layer.mjs --iterations 5000` on Node v26.15.1, darwin/arm64, working tree based on `main 8f978af6` (U22–U25 changes uncommitted at run time). The script installs the real `installAgentProfiles` and `installAuditPolicy` Host modules with a mock Cordis context (real `tools/pre-execute` listener chain, desktop route calls only for setup), enables switches through their routes, binds one profile to chat `chat-1`, and calls the full chain 300 times warmup + 5,000 measured calls with a `read` tool call (`{file_path:'README.md', offset:1}`). Audit writes go to a temporary DSH_HOME and rotate at the default 256 KiB limit. Each call is one asynchronous promise chain; timing uses `performance.now()` around the chain only.
+
+| Scenario | Median | p95 | Notes |
+| --- | ---: | ---: | --- |
+| both switches off | 0.29 µs | 0.71 µs | listeners registered, no work |
+| profile on, bound, audit off | 0.38 µs | 1.25 µs | allowlist/approval check |
+| profile off, audit on | 33.71 µs | 83.58 µs | hash chain + append + rotation (9 archives for 5,000 events) |
+| both on | 30.33 µs | 73.83 µs | profile allow + audit append |
+
+Reading: the off path adds sub-microsecond async-chain overhead per tool call; the audit path is dominated by synchronous hash/JSONL append and occasional rotation, tens of microseconds per tool call. This is an in-process microbenchmark of the tool gate only: it excludes model latency, browser rendering, dsh's own pre-execute work, and real disk-read cost, and the two on rows are not ordered by profile cost (difference is within run-to-run variance). No release-level speed claim is made from this table; the existing chat-switch measurement above remains the browser-level baseline. Reproduce: `node scripts/bench-agent-layer.mjs --iterations 5000` (the script creates and removes its own temporary home and makes no network calls).

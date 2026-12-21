@@ -1301,7 +1301,7 @@
 </td>
 <td valign="top">
 
-<a id="feature-agentprofiles"></a>Desativado por padrão. Em Configurações → Composer Plus → Perfis de agente, ative e adicione um perfil ou comece por um modelo. Uma mensagem que começa com @nome (por exemplo @ci-doctor revise isto) vincula esse perfil ao chat; um @nome posterior troca. O perfil adiciona suas instruções ao prompt, aplica o modelo opcional, limita ferramentas, pergunta antes de mudanças e isola a memória.
+<a id="feature-agentprofiles"></a>Desativado por padrão. Em Configurações → Composer Plus → Perfis de agente, ative e adicione um perfil ou comece por um modelo. Uma mensagem que começa com @nome (por exemplo @ci-doctor revise isto) vincula esse perfil ao chat; um @nome posterior troca. O perfil adiciona suas instruções ao prompt, aplica o modelo opcional, limita ferramentas, pergunta antes de mudanças e isola a memória. O escopo de segredos opcional bloqueia request_secret quando é none. Um agendamento semanal usa as tarefas de automação do dsh para executar o prompt do perfil em um chat dedicado no projeto padrão; a lista de watchers vincula ao perfil os chats de plano dessas regras. Nova tarefa do quadro com Todos os projetos usa o projeto padrão do perfil quando o filtro de perfil está ativo.
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/agentProfiles.webp"><img src="../../assets/features/agentProfiles.webp" width="160" alt="Captura de tela: Perfis de agente"></a></td>
@@ -1314,9 +1314,35 @@
 </td>
 <td valign="top">
 
-<a id="feature-auditlog"></a>Desativado por padrão. Em Configurações → Composer Plus → Log de auditoria de ações, ative para registrar cada decisão de ferramenta em um log somente de adição com cadeia de hash e apenas hashes de argumentos. Filtre por projeto, chat, ferramenta ou decisão, leia por que foi bloqueado e exporte JSONL. Adicione regras de ferramenta/padrão (permitir, perguntar, bloquear); regras de segurança internas sempre prevalecem e não podem ser afrouxadas.
+<a id="feature-auditlog"></a>Desativado por padrão. Em Configurações → Composer Plus → Log de auditoria de ações, ative para registrar cada decisão de ferramenta em um log somente de adição com cadeia de hash e apenas hashes de argumentos. Filtre por projeto, chat, ferramenta ou decisão, leia por que foi bloqueado e exporte JSONL. Adicione regras de ferramenta/padrão (permitir, perguntar, bloquear); regras de segurança internas sempre prevalecem e não podem ser afrouxadas. Aprovações de pergunta acrescentam um evento de aprovação posterior quando permitidas ou rejeitadas (aprovador user ou auto para Auto review); eventos de observador/tarefa carregam o id da regra ou tarefa; as regras podem ser reordenadas (a primeira correspondência vale); scripts/audit-log.mjs verify|repair verifica a cadeia ou move um log quebrado para um backup audit/broken-<timestamp>/ sem apagar eventos.
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/auditLog.webp"><img src="../../assets/features/auditLog.webp" width="160" alt="Captura de tela: Log de auditoria de ações"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**Diagnóstico**
+
+</td>
+<td valign="top">
+
+<a id="feature-diagnostics"></a>Desativado por padrão. Em Configurações → Composer Plus → Diagnóstico, ative para ver saúde do armazenamento apenas com metadados, estados das chaves do Host, integridade da auditoria e contagens de observadores/tarefas, e exportar um relatório JSON redigido. Não inclui conteúdo de arquivos, texto de conversas, segredos ou caminhos absolutos. Apenas desktop; desativado por padrão.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/diagnostics.webp"><img src="../../assets/features/diagnostics.webp" width="160" alt="Captura de tela: Diagnóstico"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**Duração da resposta**
+
+</td>
+<td valign="top">
+
+<a id="feature-turnduration"></a>Ativado por padrão. Ao passar o mouse sobre uma resposta de IA concluída, a linha de informações abaixo mostra quanto tempo o turno levou em horas, minutos e segundos. Turnos interrompidos ou com falha não mostram duração. Apenas chat do desktop.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/turnDuration.webp"><img src="../../assets/features/turnDuration.webp" width="160" alt="Captura de tela: Duração da resposta"></a></td>
 </tr>
 </table>

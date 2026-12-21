@@ -19,6 +19,7 @@ try {
   const client = (n) => ['// c', ...Array.from({ length: 10 }, (_, i) => `// line ${i + 2}`), "  id: 'dsh-composer-plus',", `const n = ${n};`, ''].join('\n');
   const FILES = ['client.js', 'index.js', 'backup.mjs', 'package.json', 'release-notes.json', 'memory-candidates.py', 'tether/gateway/server.mjs', 'tether/gateway/admin.html', 'tether/gateway/qr.swift'];
   mkdirSync(join(repo, 'tether/gateway'), { recursive: true }); mkdirSync(join(live, 'tether/gateway'), { recursive: true });
+  mkdirSync(join(repo, 'src/host'), { recursive: true }); mkdirSync(join(live, 'src/host'), { recursive: true });
   const pkg = (v, name = '@local/dsh-composer-history') => `${JSON.stringify({ name, version: `1.0.${v}`, dsh: { client: { inject: ['@deepseek-ai/dsh-client-locale'] } } }, null, 2)}\n`;
   const commit = (n, subject) => {
     writeFileSync(join(repo, 'client.js'), client(n));
@@ -26,6 +27,8 @@ try {
     writeFileSync(join(repo, 'backup.mjs'), `export const b = ${n};\n`);
     writeFileSync(join(repo, 'package.json'), pkg(n));
     for (const f of FILES.slice(4)) writeFileSync(join(repo, f), `${f} 1\n`);
+    writeFileSync(join(repo, 'src/host/tools.mjs'), `export const t = ${n};\n`);
+    writeFileSync(join(repo, 'src/mod.mjs'), `export const m = ${n};\n`);
     git('add', '.'); git('commit', '-m', subject);
   };
   git('init', '-b', 'main');
@@ -33,11 +36,12 @@ try {
   const short = (rev) => git('rev-parse', '--short', rev);
   const run = (...extra) => spawnSync(process.execPath, [script, '--repo', repo, '--live', live, ...extra], { encoding: 'utf8' });
   const LIVE_ID = "id: '@local/dsh-composer-history'";
+  const SRC = ['src/host/tools.mjs', 'src/mod.mjs'];
   const copyFrom = (rev, file) => {
     const text = execFileSync('git', ['-C', repo, 'show', `${rev}:${file}`]).toString('utf8');
     writeFileSync(join(live, file), file === 'client.js' ? text.replace("id: 'dsh-composer-plus'", LIVE_ID) : text);
   };
-  const copyAll = (rev) => { for (const f of FILES) copyFrom(rev, f); };
+  const copyAll = (rev) => { for (const f of [...FILES, ...SRC]) copyFrom(rev, f); };
   const snapshot = () => readdirSync(live, { recursive: true }).sort().map((f) => { const s = statSync(join(live, f)); return `${f}:${s.mtimeMs}:${s.size}`; }).join('|');
 
   // 1. Match: the live copy is the whole of one older commit; the newest commit is not it.
@@ -126,7 +130,7 @@ try {
   before = snapshot();
   r = run();
   assert.equal(r.status, 1, r.stdout);
-  assert.deepEqual(r.stdout.trim().split('\n'), [`client.js ${short('HEAD')} third`, `index.js ${short('HEAD~2')} first`, `backup.mjs ${short('HEAD~2')} first`, ...FILES.slice(3).map((f) => `${f} ${short('HEAD')} third`), 'MIXED']);
+  assert.deepEqual(r.stdout.trim().split('\n'), [`client.js ${short('HEAD')} third`, `index.js ${short('HEAD~2')} first`, `backup.mjs ${short('HEAD~2')} first`, ...FILES.slice(3).map((f) => `${f} ${short('HEAD')} third`), `src/host/tools.mjs ${short('HEAD~1')} second`, `src/mod.mjs ${short('HEAD~1')} second`, 'MIXED']);
   assert.equal(snapshot(), before, 'the live folder is not written');
   // --commits 1 sees only the newest commit.
   r = run('--commits', '1');
@@ -259,6 +263,25 @@ try {
   writeFileSync(join(live, 'client.js'), execFileSync('git', ['-C', repo, 'show', 'HEAD:client.js']));
   r = run();
   assert.equal(r.stdout.trim(), `MATCH ${short('HEAD')} publish fields (newest main commit)`, r.stdout + r.stderr);
+  // 9. src/** is part of the copy: a changed, missing or extra module is MIXED, and a tag needs the same src tree.
+  for (const f of SRC) copyFrom('HEAD', f);
+  assert.equal(run().status, 0, 'the copied src tree matches');
+  writeFileSync(join(live, 'src/mod.mjs'), 'export const m = 99;\n');
+  r = run();
+  assert.equal(r.status, 1, 'a changed src module: MIXED');
+  assert.match(r.stdout, /^src\/mod\.mjs none$/m);
+  copyFrom('HEAD', 'src/mod.mjs');
+  unlinkSync(join(live, 'src/host/tools.mjs'));
+  r = run();
+  assert.equal(r.status, 1, 'a missing src module: MIXED');
+  assert.match(r.stdout, /^src\/host\/tools\.mjs none \(missing in the live folder\)$/m);
+  writeFileSync(join(live, 'src/extra.mjs'), 'export const e = 1;\n');
+  r = run();
+  assert.equal(r.status, 1, 'an extra src module: MIXED');
+  assert.match(r.stdout, /^src\/extra\.mjs none \(missing in the newest main commit\)$/m);
+  rmSync(join(live, 'src/extra.mjs'));
+  copyFrom('HEAD', 'src/host/tools.mjs');
+  assert.equal(run().status, 0, 'the src tree matches again');
   // 8b. package.json is missing in the newest main commit and present in the live folder: MIXED with its reason, not a crash.
   git('rm', '-q', 'package.json'); git('commit', '-m', 'drop package.json');
   writeFileSync(join(live, 'package.json'), pkg('x'));

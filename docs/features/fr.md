@@ -1301,7 +1301,7 @@
 </td>
 <td valign="top">
 
-<a id="feature-agentprofiles"></a>Désactivé par défaut. Dans Paramètres → Composer Plus → Profils d’agent, activez-le puis ajoutez un profil ou partez d’un modèle. Un message qui commence par @nom (par exemple @ci-doctor vérifie ceci) lie ce profil au chat ; un @nom ultérieur le change. Le profil ajoute ses instructions au prompt, applique son modèle facultatif, limite les outils, demande avant les changements et isole la mémoire.
+<a id="feature-agentprofiles"></a>Désactivé par défaut. Dans Paramètres → Composer Plus → Profils d’agent, activez-le puis ajoutez un profil ou partez d’un modèle. Un message qui commence par @nom (par exemple @ci-doctor vérifie ceci) lie ce profil au chat ; un @nom ultérieur le change. Le profil ajoute ses instructions au prompt, applique son modèle facultatif, limite les outils, demande avant les changements et isole la mémoire. La portée des secrets facultative bloque request_secret lorsqu’elle vaut none. Une planification hebdomadaire utilise les tâches d’automatisation de dsh pour exécuter la consigne du profil dans un chat dédié du projet par défaut ; la liste watchers lie au profil les chats de plan de ces règles. Nouvelle tâche du tableau avec Tous les projets utilise le projet par défaut du profil quand le filtre de profil est actif.
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/agentProfiles.webp"><img src="../../assets/features/agentProfiles.webp" width="160" alt="Capture d’écran : Profils d’agent"></a></td>
@@ -1314,9 +1314,35 @@
 </td>
 <td valign="top">
 
-<a id="feature-auditlog"></a>Désactivé par défaut. Dans Paramètres → Composer Plus → Journal d’audit des actions, activez-le pour enregistrer chaque décision d’outil dans un journal en ajout seul à chaîne de hachage avec seulement les hachages des arguments. Filtrez par projet, chat, outil ou décision, lisez pourquoi un appel a été bloqué et exportez en JSONL. Ajoutez des règles outil/motif (autoriser, demander, bloquer) ; les règles de sécurité intégrées priment toujours et ne peuvent pas être assouplies.
+<a id="feature-auditlog"></a>Désactivé par défaut. Dans Paramètres → Composer Plus → Journal d’audit des actions, activez-le pour enregistrer chaque décision d’outil dans un journal en ajout seul à chaîne de hachage avec seulement les hachages des arguments. Filtrez par projet, chat, outil ou décision, lisez pourquoi un appel a été bloqué et exportez en JSONL. Ajoutez des règles outil/motif (autoriser, demander, bloquer) ; les règles de sécurité intégrées priment toujours et ne peuvent pas être assouplies. Les approbations de demande ajoutent un événement d’approbation ultérieur lorsqu’elles sont autorisées ou refusées (approbateur user ou auto pour Auto review) ; les événements de surveillant/tâche portent l’id de règle ou de tâche ; les règles peuvent être réordonnées (la première correspondance s’applique) ; scripts/audit-log.mjs verify|repair vérifie la chaîne ou déplace un journal cassé dans une sauvegarde audit/broken-<timestamp>/ sans supprimer d’événements.
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/auditLog.webp"><img src="../../assets/features/auditLog.webp" width="160" alt="Capture d’écran : Journal d’audit des actions"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**Diagnostic**
+
+</td>
+<td valign="top">
+
+<a id="feature-diagnostics"></a>Désactivé par défaut. Dans Paramètres → Composer Plus → Diagnostic, activez-le pour voir la santé du stockage en métadonnées uniquement, l’état des interrupteurs du Host, l’intégrité de l’audit et les compteurs de surveillants/tâches, et exporter un rapport JSON expurgé. Aucun contenu de fichier, texte de discussion, secret ni chemin absolu n’est inclus. Bureau uniquement ; désactivé par défaut.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/diagnostics.webp"><img src="../../assets/features/diagnostics.webp" width="160" alt="Capture d’écran : Diagnostic"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**Durée de la réponse**
+
+</td>
+<td valign="top">
+
+<a id="feature-turnduration"></a>Activé par défaut. Au survol d’une réponse IA terminée, la ligne d’informations en dessous indique la durée du tour en heures, minutes et secondes. Les tours interrompus ou en échec n’affichent pas de durée. Chat de bureau uniquement.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/turnDuration.webp"><img src="../../assets/features/turnDuration.webp" width="160" alt="Capture d’écran : Durée de la réponse"></a></td>
 </tr>
 </table>

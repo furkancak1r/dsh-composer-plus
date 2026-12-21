@@ -37,10 +37,19 @@ import { latestExecution } from './src/pdos/engine/reconciler.mjs';
 import { installMergedWorktreeCleanup } from './src/merged-worktree-cleanup.mjs';
 import { installAgentProfiles } from './src/agent-profiles.mjs';
 import { installAuditPolicy } from './src/audit-policy.mjs';
+import { installProfileSchedules } from './src/profile-schedules.mjs';
+import { installDiagnostics } from './src/diagnostics.mjs';
 import { installWatchers } from './src/watchers.mjs';
 import { installPdos } from './src/pdos/routes/host-routes.mjs';
 import { switchStore } from './src/pdos/store/switch-store.mjs';
 import { installIntentEngine } from './src/intent-engine.mjs';
+import { patchPaths, relativeInside, isRootChat, argsOf, PROTECT_READS, PROTECT_WRITES, toolTarget, toolFiles, textOutput, ASSISTANT_NAME, json, isText, plainObject, refused } from './src/host/tools.mjs';
+export { patchPaths, toolFiles, ASSISTANT_NAME };
+import { installSendFirst, SEND_FIRST_PATH } from './src/send-first.mjs';
+import { installDefaultWorkspace, generalWorkspace, defaultWorkspaceTarget, ensureDefaultWorkspace, DEFAULT_WORKSPACE_PATH, NEW_SESSION_WORKSPACE_PATH } from './src/default-workspace.mjs';
+export { installSendFirst, SEND_FIRST_PATH, installDefaultWorkspace, generalWorkspace, defaultWorkspaceTarget, ensureDefaultWorkspace, DEFAULT_WORKSPACE_PATH, NEW_SESSION_WORKSPACE_PATH };
+import { installSecrets, SECRETS_PATH, SECRET_ANSWER_PATH, SECRET_TOOL, SECRET_MAX, parseSecretAsk, maskSecrets } from './src/secrets.mjs';
+export { installSecrets, SECRETS_PATH, SECRET_ANSWER_PATH, SECRET_TOOL, SECRET_MAX, parseSecretAsk, maskSecrets };
 
 export const name = 'dsh-composer-plus';
 export const inject = ['connection', 'subprocess', 'sessionQuery', 'sessionController'];
@@ -72,11 +81,8 @@ export const FILE_CHATS_PATH = '/api/composer-plus.file-chats';
 export const BRANCHES_PATH = '/api/composer-plus.branches';
 export const WORKTREES_PATH = '/api/composer-plus.worktrees';
 export const WORKTREES_SWEEP_MS = 30000;
-export const DEFAULT_WORKSPACE_PATH = '/api/composer-plus.default-workspace';
-export const NEW_SESSION_WORKSPACE_PATH = '/api/composer-plus.new-session-workspace';
 export const GOAL_CHECK_PATH = '/api/composer-plus.goal-check';
 export const GOAL_CONTINUE_PATH = '/api/composer-plus.goal-continue';
-export const SEND_FIRST_PATH = '/api/composer-plus.send-first';
 export const MEMORY_PATH = '/api/composer-plus.memory';
 export const MEMORY_EDIT_PATH = '/api/composer-plus.memory-edit';
 export const MEMORY_HISTORY_PATH = '/api/composer-plus.memory-history';
@@ -97,7 +103,8 @@ export const TURKISH_SKILL_PATH = '/api/composer-plus.turkish-skill';
 export const UNREAD_MAX = 1000;
 /** Feature screenshots shipped in assets/features/<id>.webp; only these ids are served (no path input). */
 // assistantAutoQueue shares the assistantTodos screenshot. SHOTS lists each shipped file once.
-export const SHOTS = ['auditLog', 'agentProfiles', 'mergedWorktreeCleanup', 'durableJobs', 'loginRunner', 'watchers', 'codexTheme', 'lightSpinners', 'changesPanel', 'featureIdeas', 'projectStatus', 'recentProjects', 'collapseProjects', 'statusOrder', 'notifications', 'idleSwitch', 'nextWaiting', 'optionPicks', 'approveButton', 'allowForChat', 'rejectNote', 'secretInput', 'quoteReply', 'previewQuote', 'sideChat', 'diffComments', 'continueButton', 'resumeAfterRestart', 'outageResume', 'inputHistory', 'planToggle', 'keepFocus', 'longPaste', 'questionFit', 'headerFit', 'subagentRunning', 'windowSize',
+export { DIAGNOSTICS_PATH } from './src/diagnostics.mjs';
+export const SHOTS = ['auditLog', 'agentProfiles', 'diagnostics', 'turnDuration', 'mergedWorktreeCleanup', 'durableJobs', 'loginRunner', 'watchers', 'codexTheme', 'lightSpinners', 'changesPanel', 'featureIdeas', 'projectStatus', 'recentProjects', 'collapseProjects', 'statusOrder', 'notifications', 'idleSwitch', 'nextWaiting', 'optionPicks', 'approveButton', 'allowForChat', 'rejectNote', 'secretInput', 'quoteReply', 'previewQuote', 'sideChat', 'diffComments', 'continueButton', 'resumeAfterRestart', 'outageResume', 'inputHistory', 'planToggle', 'keepFocus', 'longPaste', 'questionFit', 'headerFit', 'subagentRunning', 'windowSize',
   'queueReorder', 'mobileConnect', 'remoteComputers', 'copyDeeplink', 'copyProjectPath', 'projectPin', 'projectPicker', 'nextPrediction', 'typingCompletion', 'promptImprove', 'exportMarkdown', 'language', 'autoUpdate', 'featureFilter', 'categoryFilter', 'contentSearch', 'turnRollback', 'deleteChat', 'projectName', 'markProjectRead', 'queueEdit', 'copyMessageLink', 'findInChat', 'sessionBranch', 'worktreeChats', 'branchTree', 'defaultWorkspace', 'goalCheck', 'goalContinue', 'projectMemory',
   'backup', 'autoBackup', 'sessionDoctor', 'rescueConsole', 'stopSendFirst', 'protectedFiles', 'blockedCommands', 'handoffChat', 'contextBreakdown', 'taskBoard', 'pdos', 'assistant', 'assistantApart', 'assistantChatView', 'assistantCallouts', 'assistantFree', 'assistantNotify', 'assistantTodos', 'assistantReplyCards', 'plannedSteps', 'advisor', 'turkishSkill', 'untangleCodebase', 'memoryHistory', 'memoryExport', 'memorySource', 'memoryCopy', 'memoryStale', 'memoryPerChat', 'memorySuggest', 'issueReport', 'virtualMemory'];
 const PACKAGE = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'));
@@ -474,35 +481,6 @@ export async function fileDiff(subprocess, cwd, mode, path, signal, commit, opts
 
 /** The file tools whose successful calls count as "written by this chat", and the argument that names the file. */
 const WRITE_TOOLS = { write: 'file_path', edit: 'file_path', str_replace_editor: 'path' };
-/** Unicode White_Space at the ends of `text`, as dsh-fs-patch trims (JavaScript's trim keeps U+0085 and removes U+FEFF).
- * A loop, not a regular expression: a long run of inner spaces cannot make it slow. */
-const WHITE = /\p{White_Space}/u;
-function patchTrim(text, start = true) {
-  let a = 0; let b = text.length;
-  while (start && a < b && WHITE.test(text[a])) a += 1;
-  while (b > a && WHITE.test(text[b - 1])) b -= 1;
-  return text.slice(a, b);
-}
-const PATCH_HEADS = ['*** Add File: ', '*** Delete File: ', '*** Update File: '];
-/** The file paths of an `apply_patch` call (dsh 0.2.3-alpha.3 and later turn the tool on by default): each `*** Add File: `,
- * `*** Delete File: `, `*** Update File: ` path and each `*** Move to: ` path in an Update section, read as dsh-fs-patch
- * `parsePatch` reads them. Undefined when `input` is not text.
- * ponytail: header lines only, no full parse. dsh takes one Move to before the first hunk (also after `*** End of File`
- * lines); this takes every Move to line up to the next file header, and a line that dsh reads as patch content or refuses
- * as malformed can add a path that dsh never opens (a gate then refuses too much, never too little). */
-export function patchPaths(input) {
-  if (typeof input !== 'string') return undefined;
-  const paths = [];
-  let update = false;
-  for (const raw of input.split(/\r?\n/)) {
-    const line = patchTrim(raw);
-    const head = PATCH_HEADS.find((h) => line.startsWith(h));
-    const move = patchTrim(raw, false);
-    if (head !== undefined) { paths.push(line.slice(head.length)); update = head === '*** Update File: '; }
-    else if (update && move.startsWith('*** Move to: ')) paths.push(move.slice('*** Move to: '.length));
-  }
-  return paths.filter((p) => p !== '');
-}
 /** Changes → This chat: the absolute paths that dsh's file tools (write, edit, str_replace_editor, apply_patch) wrote in this chat, in
  * every turn, from its log: a call counts when its result is not an error. Relative paths resolve against the chat's
  * folder at that time (`working-directory/change`). ponytail: shell commands are not counted (their paths are unknown);
@@ -770,8 +748,23 @@ export const installedUpdate = (file = new URL('./package.json', import.meta.url
   try { version = parseVersion(JSON.parse(readFileSync(file, 'utf8'))?.version); } catch { return undefined; }
   return version !== undefined && newer(version, now) ? version.join('.') : undefined;
 };
-/** This index.js and the client.js next to it (2026-11-25: the live copy changed client.js too). */
-const CODE_FILES = [new URL(import.meta.url), new URL('./client.js', import.meta.url)];
+/** This index.js, the client.js next to it and every local module it imports (modular split, Phase 1:
+ * a change in src/*.mjs also asks for a restart after a copy update). */
+function localImportFiles(entry = new URL(import.meta.url), seen = new Set()) {
+  if (seen.has(entry.href)) return [];
+  seen.add(entry.href);
+  let text = ''; try { text = readFileSync(entry, 'utf8'); } catch { return []; }
+  const out = [];
+  for (const m of text.matchAll(/(?:from|import)\s*\(?\s*['"](\.{1,2}\/[^'"]+)['"]/g)) {
+    try {
+      const next = new URL(m[1], entry);
+      if (!next.pathname.endsWith('.mjs') && !next.pathname.endsWith('.js')) continue;
+      out.push(next, ...localImportFiles(next, seen));
+    } catch { /* not a local file */ }
+  }
+  return out;
+}
+const CODE_FILES = [...new Set([new URL(import.meta.url).href, new URL('./client.js', import.meta.url).href, ...localImportFiles().map((u) => u.href)])].map((u) => new URL(u));
 /** One sha256 of `files` (their bytes in order), or undefined when one cannot be read. */
 const filesHash = (files, read = readFileSync) => {
   try { const hash = createHash('sha256'); for (const file of files) hash.update(read(file)); return hash.digest('hex'); } catch { return undefined; }
@@ -1768,9 +1761,7 @@ export function laterStore(file) {
   };
 }
 
-const json = (value, status = 200) => Response.json(value, { status, headers: { 'cache-control': 'no-store' } });
-const isText = (v, max = 512) => typeof v === 'string' && v.length > 0 && v.length <= max;
-const refused = (message, status = 409) => Object.assign(new Error(message), { status });
+
 
 /* Turn rollback. The idea of one appended marker message that hides a span of the chat from the model (dsh's own
  * `surfaceOp: replace`, as `/compact` uses) comes from dsh-rewind-plugin (MIT, SiriLee); the code here is new. */
@@ -1805,12 +1796,6 @@ export const REWIND_SOURCE = 'dsh-rewind';
 export const rollbackSpans = (events, kinds = [ROLLBACK_SOURCE]) => events.filter((e) => e.type === 'user/message' && kinds.includes(e.data?.source?.kind) && Array.isArray(e.sourceEventSeqs) && e.sourceEventSeqs.length > 0)
   .map((e) => [Math.min(...e.sourceEventSeqs), e.seq]);
 
-/** `path` relative to `root` ('' for root itself, '/' separators), or undefined when it is outside. Both are real paths. */
-function relativeInside(root, path) {
-  if (path === root) return '';
-  const prefix = root.endsWith(sep) ? root : root + sep;
-  return path.startsWith(prefix) ? path.slice(prefix.length).split(sep).join('/') : undefined;
-}
 async function nearestExisting(path) {
   for (let p = path; ; p = dirname(p)) {
     const real = await realpath(p).catch(() => undefined);
@@ -2658,18 +2643,23 @@ export function apply(ctx, config) {
   // the features call this only from dsh events, after apply() has returned.
   const delegated = (session) => assistant.isOn() && taskTurn(assistant.tasks.get(session?.id), session);
   let auditSink;
+  const applyProfileModel = async (sessionId, model) => {
+    const at = model.indexOf('/');
+    const selection = { provider: model.slice(0, at), model: model.slice(at + 1) };
+    const llm = (() => { try { return ctx.get?.('llm'); } catch { return undefined; } })();
+    const resolved = await usableModel(llm, selection, AbortSignal.timeout(10000));
+    await selectChatModel(ctx.sessionController, sessionId, selection, resolved);
+  };
   const profiles = installAgentProfiles(ctx, home, {
-    applyModel: async (sessionId, model) => {
-      const at = model.indexOf('/');
-      const selection = { provider: model.slice(0, at), model: model.slice(at + 1) };
-      const llm = (() => { try { return ctx.get?.('llm'); } catch { return undefined; } })();
-      const resolved = await usableModel(llm, selection, AbortSignal.timeout(10000));
-      await selectChatModel(ctx.sessionController, sessionId, selection, resolved);
-    },
+    applyModel: applyProfileModel,
     audit: (event) => {
       if (!auditSink || event.type === 'profile.tool') return;
       const kind = String(event.type ?? '').replace(/^profile\./, '') || 'event';
       const blocked = kind === 'remove' || (kind === 'switch' && event.on === false);
+      const rawSource = typeof event.source === 'string' ? event.source : '';
+      const colon = rawSource.indexOf(':');
+      const sourceKind = colon >= 0 ? rawSource.slice(0, colon) : rawSource;
+      const sourceId = colon >= 0 ? rawSource.slice(colon + 1) : '';
       auditSink.record({
         type: 'profile', tool: 'profile:' + kind, decision: blocked ? 'block' : 'allow', approver: 'profile',
         profile: typeof event.profile === 'string' ? event.profile : '',
@@ -2678,7 +2668,8 @@ export function apply(ctx, config) {
           : kind === 'bind' ? `Bound @${event.profile ?? ''}` : kind === 'add' ? `Added profile @${event.profile ?? ''}`
           : kind === 'update' ? `Updated profile @${event.profile ?? ''}` : kind === 'remove' ? `Removed profile ${event.profileId ?? ''}`
           : kind === 'unbind' ? `Removed profile binding for ${event.sessionId ?? ''}` : kind,
-        source: 'profile',
+        source: ['watcher', 'job', 'schedule'].includes(sourceKind) ? sourceKind : 'profile',
+        sourceId: ['watcher', 'job', 'schedule'].includes(sourceKind) ? sourceId : '',
       });
     },
   });
@@ -2697,9 +2688,10 @@ export function apply(ctx, config) {
     onTaskCompleted: (task) => syncPdosCompletedToDamon(todos, assistant.id(), task, ctx.logger),
     onTaskUpdated: (task) => syncPdosTaskUpdatedToDamon(todos, assistant.id(), task, pdosHandle, ctx.logger),
   });
-  watchers = installWatchers(ctx, home, { runGit, runTool, pdosHandle, serviceOf, isRootChat,
+  watchers = installWatchers(ctx, home, { runGit, runTool, pdosHandle, serviceOf, isRootChat, profiles,
     push: (notice) => { if (mobileOn) mobile?.push('Watcher', notice.text, notice.sessionId); },
   });
+  const profileSchedules = installProfileSchedules(ctx, home, profiles, { applyModel: applyProfileModel });
   installPlannedSteps(ctx, home);
   installAdvisor(ctx, home);
   installIntentEngine(ctx);
@@ -2720,12 +2712,13 @@ export function apply(ctx, config) {
   installAssistantRenew(ctx, assistant, { todos, memory });
   installAssistantSetup(ctx, assistant, memory, { dir: join(home, 'storages', 'dsh-composer-plus') });
   installMemoryImport(ctx, home, assistant, memory);
-  installSecrets(ctx, home, undefined, delegated);
+  installSecrets(ctx, home, undefined, delegated, (agent) => profiles.profileOf(agent));
   installBackup(ctx, home);
   installStartupCleanup(ctx, home, snapshots, assistant);
   // Installed last so its tools/pre-execute wrapper is outermost and sees every
   // built-in gate's final decision (protected files, blocked commands, native).
-  auditSink = installAuditPolicy(ctx, home, { profileOf: (agent) => profiles.profileOf(agent) });
+  auditSink = installAuditPolicy(ctx, home, { profileOf: (agent) => profiles.profileOf(agent), sourceOf: (agent) => watchers?.sourceOf?.(agent) });
+  installDiagnostics(ctx, home, { version: PACKAGE.version, handles: { profiles, audit: auditSink, watchers, pdos: pdosHandle, memory, assistant, profileSchedules } });
 }
 
 /** Branch badge: the git branch of each top-level chat's folder at its newest turn edge, at most this many chats. */
@@ -2807,72 +2800,6 @@ export function installBranches(ctx, home) {
     },
   });
   return { settled: async () => { while (running.size > 0) await Promise.all([...running.values()].map((e) => e.done)); } };
-}
-
-/** Send after Stop goes first (Host half). dsh keeps the queue when you stop a chat, but a message that you send then goes to
- * the END of the queue, and the turn that it starts takes the queue's FIRST message (dsh-agent-loop `send` and `claim`, the
- * same in dsh 0.2.0-rc.2 to 0.2.2-alpha.2). So the new message waits behind the whole queue and an older one runs instead.
- * While a chat stands still with a queue (stopped, failed or opened again) or its stopped turn still ends, your own new
- * message goes to the head of the queue before dsh opens the turn: it runs alone, and the queue keeps its order and runs
- * after it, one message per turn. A message sent while a turn runs stays at the end (the normal queue). The switch is kept
- * here (`send-first.json`, on by default); off = dsh's own order. Only top-level chats, and only past your own messages.
- * The move is synchronous inside dsh's `send`, so no queue move, edit or Continue can run between; a queue move that the
- * user started before it sees another order and gets 409 (its `before` check).
- * ponytail: "its stopped turn still ends" reads dsh's private `agent.phase` (`running` with an aborted signal; 0.2.0-rc.2
- * to 0.2.1-rc.3). Without it, only an idle chat moves. Upgrade when dsh starts the turn with the new message itself. */
-export function installSendFirst(ctx, home) {
-  const saved = mobileSwitch(join(home, 'storages', 'dsh-composer-plus', 'send-first.json'), true);
-  let on = false; // dsh's own order until the saved switch is read
-  const read = saved.read().then((value) => { on = value; });
-  let switchQueue = Promise.resolve();
-  const lastSplice = new WeakMap(); // session → data of its newest inbox splice
-  const moving = new Set(); // agents whose queue this feature splices now: those inserts are not new messages
-  ctx.on('session/event', (session, event) => { if (event.type === 'agent/inbox/spliced') lastSplice.set(session, event.data); });
-  // dsh emits this inside its `send`, after the message is in the queue and before it opens the turn (all synchronous).
-  ctx.on('agent/inbox/inserted', ({ agent, message }) => {
-    if (!on || moving.has(agent) || message?.source?.kind !== 'user' || !isRootChat(agent.session)) return;
-    const queue = agent.inbox?.nextTurn;
-    if (!Array.isArray(queue) || queue.length < 2 || queue.at(-1)?.id !== message.id) return;
-    // Only dsh's own send: one message added at the end of the queue (an edit or a move also removes rows).
-    const splice = lastSplice.get(agent.session);
-    if (splice?.target !== 'next-turn' || splice.removedCount !== undefined || splice.start !== queue.length - 1 || splice.inserted?.length !== 1 || splice.inserted[0]?.id !== message.id) return;
-    // Stands still: idle, or its turn is stopped and still ends. A turn that runs keeps the normal queue.
-    const phase = agent.phase;
-    if (!(agent.status === 'idle' || (phase?.kind === 'running' && phase.abort?.signal?.aborted === true))) return;
-    const waiting = queue.slice(0, -1);
-    // Only past your own messages: a goal round or a question reply has its own listeners on a removal.
-    if (!waiting.every((m) => m.source?.kind === 'user')) return;
-    moving.add(agent);
-    try {
-      // Two splices: the waiting messages out, then back after the new one (same ids, images and files). The new message
-      // itself is never removed: dsh's composer takes a removed message as a failed send and puts the text back.
-      agent.inbox.splice('next-turn', 0, waiting.length, []);
-      agent.inbox.splice('next-turn', 1, 0, waiting);
-    } catch (error) {
-      ctx.logger?.warn?.(`dsh-composer-plus: send first: ${error?.message ?? error}`);
-      // Never lose a queued message: put back the ones that the failed step took out.
-      const left = new Set((agent.inbox?.nextTurn ?? []).map((m) => m.id));
-      const lost = waiting.filter((m) => !left.has(m.id));
-      if (lost.length > 0) try { agent.inbox.splice('next-turn', Infinity, 0, lost); } catch { /* the chat closed meanwhile */ }
-    } finally { moving.delete(agent); }
-  });
-  ctx.connection.fetch.register({
-    path: SEND_FIRST_PATH, methods: ['GET', 'POST'], requestBody: 'buffered',
-    fetch: async (request) => {
-      if (request.method === 'POST') {
-        let body;
-        try { body = await request.json(); } catch { return json({ error: 'bad request' }, 400); }
-        if (typeof body?.on !== 'boolean') return json({ error: 'bad request' }, 400);
-        const change = async () => { await read; await saved.write(body.on); on = body.on; };
-        const done = switchQueue.then(change);
-        switchQueue = done.catch(() => {});
-        try { await done; } catch (error) { return json({ error: String(error?.message ?? error) }, 500); }
-      }
-      await read;
-      return json({ on });
-    },
-  });
-  return { ready: read };
 }
 
 /** Queue drag-and-drop (Host half): `POST {sessionId, itemId, to, before}` moves one queued next-turn message to index `to`
@@ -3040,7 +2967,6 @@ async function idleWithin(agent, ms) {
   try { return await Promise.race([agent.whenIdle().then(() => true), new Promise((resolve) => { timer = setTimeout(() => resolve(false), ms); })]); } finally { clearTimeout(timer); }
 }
 const STOP_WAIT_MS = 15000;
-const isRootChat = (session) => session?.header?.origin !== 'subagent' && (session?.header?.delegationDepth ?? 0) === 0;
 
 /** Redo is offered for the newest rollback of a chat only while nothing came after it: its marker is the chat's last
  * user/message (a later message of yours, or another rollback, ends the offer). Answers the marker seq or undefined. */
@@ -4325,8 +4251,7 @@ export const GOAL_TOKENS_MAX = 1e9;
 const GOAL_TAIL = 4000;
 const cutEnd = (text, max) => (text.length > max ? `${text.slice(0, max)}…` : text);
 const tailOf = (text, max) => (text.length > max ? `…${text.slice(-max)}` : text);
-const argsOf = (raw) => { if (typeof raw !== 'string') return raw; try { return JSON.parse(raw); } catch { return undefined; } };
-const plainObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+
 
 /** Saved settings: `{on, model?, sessions: {[sessionId]: {command?, minutes?, tokens?, window?, last?, at}}}`. No file or a
  * broken file reads as on with no own model; only a saved `on: false` (the user's switch) turns it off. */
@@ -5493,8 +5418,6 @@ export const PROTECT_MAX = 50; // patterns
 export const PROTECT_PATTERN_MAX = 200; // characters of one pattern
 export const PROTECT_DEFAULTS = Object.freeze([{ pattern: '.env*', mode: 'all' }, { pattern: '*.pem', mode: 'all' }, { pattern: '*.key', mode: 'all' }]);
 /** Tools that read a file (`all` blocks them) and tools that change one (both modes block them), with their path argument. */
-const PROTECT_READS = { read: 'file_path', read_image: 'file_path', grep: 'path' }; // `glob` lists names only
-const PROTECT_WRITES = { write: 'file_path', edit: 'file_path' };
 /** `[{pattern, mode: 'all' | 'write'}]` from the browser, or undefined when it is not valid. A pattern is a glob on the
  * path relative to the chat's folder (`.env*`, `config/*.yml`, `published/**`); a pattern without `/` also matches a
  * file name at any depth. No `..`, no absolute path, no NUL. */
@@ -5554,21 +5477,6 @@ export function protectedBy(patterns, path, write, template = false) {
   return patterns.find((p) => (write || p.mode === 'all') && !(skip && p.pattern.toLowerCase() === '.env*')
     && protectGlob(p.pattern.replace(/\\/g, '/'), p.pattern.includes('/') ? rel : name));
 }
-/** The real path that dsh's file tools use for `raw` (dsh-fs-local `resolveLocalTarget`; ripgrep gets the same path):
- * the realpath of `<cwd>/<raw>` with no `..` removed first (the system walks `..` after a symlinked folder), and for a
- * missing file the realpath of the nearest existing folder plus the missing names. Undefined when dsh cannot resolve
- * it either (`..` over a missing folder, a dangling link, no permission). */
-async function toolTarget(cwd, raw) {
-  const path = process.platform === 'win32' ? resolve(cwd, raw) : isAbsolute(raw) ? raw : `${cwd}${sep}${raw}`;
-  try { return await realpath(path); } catch (error) { if (error?.code !== 'ENOENT') return undefined; }
-  const missing = [basename(path)];
-  for (let p = dirname(path); ; p = dirname(p)) {
-    try { const real = await realpath(p); return missing.includes('..') ? undefined : join(real, ...missing); } catch (error) {
-      if (error?.code !== 'ENOENT' || dirname(p) === p) return undefined;
-      missing.unshift(basename(p));
-    }
-  }
-}
 /** The paths of one tool call that a pattern covers: the path as given (relative to the chat's folder) and the real path
  * that dsh's file tools use (a symlink to a protected file or a symlinked folder is protected too; a path outside the
  * folder is checked by its name). Answers the first `{path, pattern}` or undefined. `str_replace_editor` `view` reads,
@@ -5598,12 +5506,6 @@ export async function protectedHit(patterns, name, args, cwd) {
     if (hit !== undefined) return { path: raw, pattern: hit.pattern };
   }
   return undefined;
-}
-/** The [tool, arguments] pairs that the file checks read for one tool call: `apply_patch` gives one `write` pair for each
- * path of its patch (`[]` when the patch names no path); any other tool gives its own name and arguments, unchanged. */
-export function toolFiles(name, args) {
-  if (name === 'apply_patch') return (patchPaths(args?.input) ?? []).map((file_path) => ['write', { file_path }]);
-  return [[name, args]];
 }
 export function installProtectedFiles(ctx, home, file = join(home, 'storages', 'dsh-composer-plus', 'protected-files.json')) {
   const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
@@ -8471,82 +8373,6 @@ export function installBranchTree(ctx, home, cleanup) {
   });
 }
 
-/** Default workspace: the general folder is dsh's own first-use folder `<Documents>/deepseek-harness/default-workspace`. */
-const GENERAL_FOLDER = ['deepseek-harness', 'default-workspace'];
-const isGeneralFolder = (path) => typeof path === 'string' && path.split(/[\\/]+/).filter(Boolean).slice(-2).join('/') === GENERAL_FOLDER.join('/');
-/** Saved `{on, workspaceId?}`; no file or a broken file is on with no choice. */
-const parseDefaultWorkspace = (v) => ({ on: v?.on !== false, ...(isText(v?.workspaceId, 128) ? { workspaceId: v.workspaceId } : {}) });
-/** The general folder: the registered project at dsh's own folder (wherever its Documents folder is), else
- * `<osHome>/Documents/deepseek-harness/default-workspace` (not registered yet: no `workspaceId`).
- * ponytail: on Windows or Linux with a moved Documents folder and no dsh-made folder, this is the home path, not dsh's;
- * ask the OS for the Documents folder as dsh does (`xdg-user-dir`, PowerShell) when that matters. */
-export function generalWorkspace(registry, osHome) {
-  const found = registry.list().find((w) => isGeneralFolder(w.path));
-  return found !== undefined ? { workspaceId: found.id, path: found.path, title: found.title } : { path: join(osHome, 'Documents', ...GENERAL_FOLDER) };
-}
-/** Where the global New session opens: the chosen project while dsh has it, else the general folder. Writes nothing. */
-export function defaultWorkspaceTarget(registry, saved, osHome) {
-  const chosen = saved.workspaceId === undefined ? undefined : registry.get(saved.workspaceId);
-  if (chosen !== undefined) return { workspaceId: chosen.id, path: chosen.path, title: chosen.title, general: false };
-  return { ...generalWorkspace(registry, osHome), general: true };
-}
-/** The target, ready to open: an unregistered general folder is made and registered first. dsh's `create` is idempotent
- * per real path and queued, so two calls at the same time register one project. */
-export async function ensureDefaultWorkspace(registry, saved, osHome) {
-  const target = defaultWorkspaceTarget(registry, saved, osHome);
-  if (target.workspaceId !== undefined) return target;
-  await mkdir(target.path, { recursive: true });
-  const workspace = await registry.create(target.path);
-  return { workspaceId: workspace.id, path: workspace.path, title: workspace.title, general: true };
-}
-/** Default workspace (Host half). `GET/POST /api/composer-plus.default-workspace`: the switch (`{on}`) and the chosen project
- * (`{workspaceId}`, `null` = the general folder), kept in `storages/dsh-composer-plus/default-workspace.json` for every
- * browser; Settings only. `POST /api/composer-plus.new-session-workspace {}`: the workspace that the global New session
- * opens (made on first use); 409 while the switch is off. The browser never sends a path. */
-function installDefaultWorkspace(ctx, home) {
-  const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
-  const store = settingsStore(join(home, 'storages', 'dsh-composer-plus', 'default-workspace.json'), parseDefaultWorkspace);
-  const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
-  ctx.connection.fetch.register({
-    path: DEFAULT_WORKSPACE_PATH, methods: ['GET', 'POST'], requestBody: 'buffered',
-    fetch: async (request) => {
-      try {
-        const registry = get('workspaceRegistry');
-        if (request.method === 'POST') {
-          let body;
-          try { body = await request.json(); } catch { return json({ error: 'bad request' }, 400); }
-          const keys = isObject(body) ? Object.keys(body) : [];
-          if (keys.length === 1 && typeof body.on === 'boolean') await store.change((saved) => ({ ...saved, on: body.on }));
-          else if (keys.length === 1 && (body.workspaceId === null || isText(body.workspaceId, 128))) {
-            // Not 404: the client reads 404 as "this Host half is older than the client".
-            if (body.workspaceId !== null && registry?.get?.(body.workspaceId) === undefined) return json({ error: 'this project is not in dsh' }, 409);
-            await store.change(({ workspaceId, ...rest }) => (body.workspaceId === null ? rest : { ...rest, workspaceId: body.workspaceId }));
-          } else return json({ error: 'bad request' }, 400);
-        }
-        const saved = await store.read();
-        if (registry?.list === undefined) return json({ ...saved, available: false });
-        const gone = saved.workspaceId !== undefined && registry.get(saved.workspaceId) === undefined;
-        return json({ ...saved, available: true, general: generalWorkspace(registry, homedir()), ...(gone ? { gone: true } : {}) });
-      } catch (error) { return json({ error: String(error?.message ?? error) }, 500); }
-    },
-  });
-  ctx.connection.fetch.register({
-    path: NEW_SESSION_WORKSPACE_PATH, methods: ['POST'], requestBody: 'buffered',
-    fetch: async (request) => {
-      try {
-        let body;
-        try { body = await request.json(); } catch { return json({ error: 'bad request' }, 400); }
-        if (!isObject(body) || Object.keys(body).length > 0) return json({ error: 'bad request' }, 400);
-        const saved = await store.read();
-        if (!saved.on) return json({ error: 'off' }, 409);
-        const registry = get('workspaceRegistry');
-        if (registry?.list === undefined || registry.create === undefined) return json({ error: 'this dsh cannot add a workspace' }, 503);
-        return json(await ensureDefaultWorkspace(registry, saved, homedir()));
-      } catch (error) { return json({ error: String(error?.message ?? error) }, 500); }
-    },
-  });
-}
-
 /* Project memory. The design follows DS Bot's memory (github.com/Fei2411/DS-Bot, Apache-2.0): Markdown entries in the
  * Agent Memory Repo format, remember / forget / recall tools, a memory review after each turn and a prompt section that is
  * frozen per chat. The code here is new. The notes live under the dsh home, never in the project folder:
@@ -9828,7 +9654,6 @@ export function parseMemorySuggest(answer, { lines, saved }) {
   return { suggestions: out, skipped };
 }
 
-const textOutput = { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: String(value) }] };
 const SCOPE_PARAM = { type: 'string', enum: ['project', 'global'], description: '"project" (the default): this project only; "global": every project, only for what every project needs' };
 
 /** Memory history: before each save, a copy of the memory files of each scope that the save changes, in
@@ -11669,192 +11494,6 @@ export function plannedStream(options, next, llm) {
   return (async function* () { yield* chunks; })();
 }
 
-/* Secret input (after t3code's `request_secret`): the agent asks for a secret with the tool `request_secret`; you type it in a
- * card in the chat (or on the phone); the value goes to an owner-only file and the agent gets only the file's path. The
- * value never goes into a tool result, the model request or the chat log: a `tools/post-execute` listener also puts
- * `[secret]` in place of its exact text in every later tool result of the chat (a `cat` of the file). The agent's own file
- * tools cannot open the secrets folder. Files go when the asking chat's turn ends and at Host start. On by default (the
- * owner's choice): it opens no port and starts no model call; the Host keeps the switch. */
-export const SECRETS_PATH = '/api/composer-plus.secrets';
-export const SECRET_ANSWER_PATH = '/api/composer-plus.secret-answer';
-export const SECRET_TOOL = 'request_secret';
-export const SECRET_MAX = 8192; // characters of one value
-const SECRET_LABEL_MAX = 80;
-const SECRET_PURPOSE_MAX = 300;
-const SECRET_FILE_RE = /^[0-9a-f]{32}$/;
-const SECRET_MARK = '[secret]';
-const SECRET_DESCRIPTION = `Ask the user for one secret (a password, a token, an API key) in a private card, and wait. You never see the value: you get the path of an owner-only file that holds it. Use the file only as input in a shell command, for example "$(cat <path>)" or "< <path>"; never print, echo, log or copy its content, and never write it into a project file. The file is deleted when this turn ends. When the user asks how to give you a secret, call this tool instead of asking for it in the chat.`;
-/** `{label, purpose}` from the model, or a reason when the arguments are not valid. */
-export function parseSecretAsk(args) {
-  const label = typeof args?.label === 'string' ? args.label.trim() : '';
-  const purpose = typeof args?.purpose === 'string' ? args.purpose.trim() : '';
-  if (label === '' || label.length > SECRET_LABEL_MAX || /[\0\r\n]/.test(label)) return { error: `label must be 1 to ${SECRET_LABEL_MAX} characters on one line` };
-  if (purpose.length > SECRET_PURPOSE_MAX || purpose.includes('\0')) return { error: `purpose must be at most ${SECRET_PURPOSE_MAX} characters` };
-  return { label, purpose };
-}
-/** Put SECRET_MARK in place of each value (longest first, so a value inside another goes with it) in the text blocks. */
-export function maskSecrets(blocks, values) {
-  if (!Array.isArray(blocks) || values.length === 0) return undefined;
-  const sorted = [...values].sort((a, b) => b.length - a.length);
-  let changed = false;
-  const out = blocks.map((b) => {
-    if (b?.type !== 'text' || typeof b.text !== 'string') return b;
-    let text = b.text;
-    for (const v of sorted) if (text.includes(v)) text = text.split(v).join(SECRET_MARK);
-    if (text === b.text) return b;
-    changed = true;
-    return { ...b, text };
-  });
-  return changed ? out : undefined;
-}
-/** `delegated(session)`: true while the chat's turn runs a task that the assistant gave it (chat_new, chat_send). */
-export function installSecrets(ctx, home, dir = join(home, 'storages', 'dsh-composer-plus'), delegated = () => false) {
-  const get = (name) => { try { return ctx.get?.(name); } catch { return undefined; } };
-  const sw = mobileSwitch(join(dir, 'secrets.json'), true);
-  const folder = join(dir, 'secrets');
-  let on = false;
-  let fiber;
-  const asks = new Map(); // askId → { sessionId, callId, label, purpose, resolve }
-  const values = new Map(); // sessionId → Map(file name → value)
-  const valuesOf = (sessionId) => [...(values.get(sessionId)?.values() ?? [])];
-  /** Remove one chat's files (or all files, at start) and forget their values. A name that is not ours is left. */
-  const sweep = async (sessionId) => {
-    const names = sessionId === undefined ? await readdir(folder).catch(() => []) : [...(values.get(sessionId)?.keys() ?? [])];
-    if (sessionId === undefined) values.clear(); else values.delete(sessionId);
-    for (const name of names) if (SECRET_FILE_RE.test(name)) await unlink(join(folder, name)).catch(() => {});
-  };
-  /** Write one value to a new owner-only file; the folder is a real folder of ours (0700), never a link. */
-  const save = async (sessionId, value) => {
-    await mkdir(folder, { recursive: true, mode: 0o700 });
-    const info = await lstat(folder);
-    if (!info.isDirectory()) throw new Error('the secrets folder is not a folder');
-    if ((info.mode & 0o077) !== 0) await chmod(folder, 0o700);
-    const name = randomBytes(16).toString('hex');
-    const path = join(folder, name);
-    const handle = await open(path, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
-    try { await handle.writeFile(value); } finally { await handle.close(); }
-    if (!values.has(sessionId)) values.set(sessionId, new Map());
-    values.get(sessionId).set(name, value);
-    return path;
-  };
-  const end = (askId, answer) => { const ask = asks.get(askId); if (ask === undefined) return false; asks.delete(askId); ask.resolve(answer); return true; };
-  const tool = {
-    name: SECRET_TOOL,
-    description: SECRET_DESCRIPTION,
-    parameters: { type: 'object', properties: {
-      label: { type: 'string', description: `What the value is, shown to the user, at most ${SECRET_LABEL_MAX} characters (for example "GitHub token")` },
-      purpose: { type: 'string', description: 'Why you need it and what you will do with it, in one or two sentences' },
-    }, required: ['label'] },
-    output: textOutput,
-    async execute(args, exec) {
-      const ask = parseSecretAsk(args);
-      if (ask.error !== undefined) throw new Error(ask.error);
-      const sessionId = exec?.agent?.session?.id;
-      if (typeof sessionId !== 'string') throw new Error('request_secret needs a chat');
-      // Only the root chat that the user looks at asks (2026-11-20: a chat that the assistant started asked, nobody saw
-      // the card, and it waited 70 minutes). A subagent reports the need to its parent, a delegated chat to the assistant.
-      if (!isRootChat(exec.agent.session)) throw new Error('request_secret is not available in a subagent. Do not wait for the user. Stop this step and report to your parent agent the exact secret that the step needs (system, account, and how the step reads it).');
-      if (delegated(exec.agent.session)) throw new Error(`request_secret is not available in a chat that ${ASSISTANT_NAME} started or gave a task to. Do not wait for the user. Stop this step and report to ${ASSISTANT_NAME} the exact secret that the step needs (system, account, and how the step reads it). ${ASSISTANT_NAME} asks the user.`);
-      if ([...asks.values()].some((a) => a.sessionId === sessionId)) throw new Error('one secret request at a time: wait for the open one');
-      const askId = randomUUID();
-      const answer = await new Promise((resolve) => {
-        asks.set(askId, { sessionId, callId: exec?.callId, label: ask.label, purpose: ask.purpose, resolve });
-        const stop = () => end(askId, { decline: true, reason: 'stopped' });
-        if (exec?.signal?.aborted) stop(); else exec?.signal?.addEventListener?.('abort', stop, { once: true });
-      });
-      if (answer.path === undefined) return answer.reason === 'stopped' ? 'The request was stopped before the user answered.' : 'The user did not give this secret. Go on without it, or ask the user what to do.';
-      return `The user saved "${ask.label}" to ${answer.path} (owner-only). Use it only as input in a shell command, for example "$(cat ${answer.path})" or "< ${answer.path}". Do not print, echo, log or copy its content. The file is deleted when this turn ends.`;
-    },
-  };
-  const apply = (next) => {
-    on = next;
-    if (on && fiber === undefined && typeof ctx.inject === 'function') {
-      fiber = ctx.inject(['tools'], (sub) => {
-        sub.tools.register(tool);
-        sub.on('tools/post-execute', async (exec, result, next) => {
-          const decision = await next();
-          const list = valuesOf(exec.agent?.session?.id);
-          if (list.length === 0 || decision?.kind !== 'accept' || decision.value !== undefined) return decision;
-          const content = maskSecrets(decision.content ?? result?.content, list);
-          return content === undefined ? decision : { ...decision, content };
-        });
-      });
-    } else if (!on) {
-      fiber?.dispose?.(); fiber = undefined;
-      for (const askId of [...asks.keys()]) end(askId, { decline: true });
-    }
-  };
-  // The agent's own file tools never open the secrets folder (the real path that dsh's file tools use, rule 12).
-  ctx.on('tools/pre-execute', async (exec, next) => {
-    const decision = await next();
-    if (decision?.kind !== 'allow' && decision?.kind !== 'ask') return decision;
-    const raws = toolFiles(exec.name, argsOf(exec.arguments)).map(([name, args]) => {
-      const key = name === 'str_replace_editor' ? 'path' : PROTECT_READS[name] ?? PROTECT_WRITES[name];
-      return key === undefined ? undefined : args?.[key];
-    }).filter((raw) => typeof raw === 'string' && raw !== '');
-    if (raws.length === 0) return decision;
-    const session = exec.agent?.session;
-    let cwd;
-    try { cwd = get('workingDirectory')?.get?.(session); } catch { cwd = undefined; }
-    cwd ??= session?.header?.cwd;
-    if (typeof cwd !== 'string' || !isAbsolute(cwd)) return decision;
-    let root = folder;
-    try { root = await realpath(folder); } catch { /* not made yet: nothing to read */ }
-    const inside = (p) => p !== undefined && relativeInside(root, p) !== undefined;
-    let hit = false;
-    for (const raw of raws) if ((hit = inside(resolve(cwd, raw)) || inside(await toolTarget(cwd, raw)))) break;
-    if (!hit) return decision;
-    return { kind: 'deny', reason: 'This file holds a secret from Composer Plus → Secret input. Use it only as input in a shell command; do not open it with a file tool.' };
-  });
-  // A chat's files go when its turn ends (any end: done, stopped, failed).
-  ctx.on('agent/status', ({ agent, status }) => {
-    if (status === 'running' || agent?.id === undefined || !values.has(agent.id)) return;
-    sweep(agent.id).catch(() => {});
-  });
-  const ready = sweep().then(() => sw.read()).then(apply, () => apply(true));
-  ctx.effect?.(() => () => { on = false; fiber?.dispose?.(); fiber = undefined; for (const askId of [...asks.keys()]) end(askId, { decline: true }); sweep().catch(() => {}); }, 'dsh-composer-plus: secret input');
-  let switching = ready;
-  ctx.connection.fetch.register({
-    path: SECRETS_PATH, methods: ['GET', 'POST'], requestBody: 'buffered',
-    fetch: async (request) => {
-      await ready;
-      if (request.method === 'POST') {
-        let body;
-        try { body = await request.json(); } catch { return json({ error: 'bad request' }, 400); }
-        if (!plainObject(body) || Object.keys(body).join() !== 'on' || typeof body.on !== 'boolean') return json({ error: 'bad request' }, 400);
-        const change = switching.then(async () => { await sw.write(body.on); apply(body.on); });
-        switching = change.catch(() => {});
-        try { await change; } catch (error) { return json({ error: String(error?.message ?? error) }, 500); }
-      }
-      return json({ on });
-    },
-  });
-  ctx.connection.fetch.register({
-    path: SECRET_ANSWER_PATH, methods: ['GET', 'POST'], requestBody: 'buffered',
-    fetch: async (request) => {
-      await ready;
-      if (request.method === 'GET') {
-        const sessionId = new URL(request.url).searchParams.get('sessionId');
-        if (!isText(sessionId)) return json({ error: 'bad request' }, 400);
-        return json({ on, asks: [...asks].filter(([, a]) => a.sessionId === sessionId).map(([askId, a]) => ({ askId, callId: a.callId, label: a.label, purpose: a.purpose })) });
-      }
-      let body;
-      try { body = await request.json(); } catch { return json({ error: 'bad request' }, 400); }
-      const keys = plainObject(body) ? Object.keys(body).sort().join(',') : '';
-      const decline = keys === 'askId,decline,sessionId' && body.decline === true;
-      const value = keys === 'askId,sessionId,value' && typeof body.value === 'string' ? body.value : undefined;
-      if (!isText(body?.sessionId) || !isText(body?.askId) || (!decline && (value === undefined || value === '' || value.length > SECRET_MAX || value.includes('\0')))) return json({ error: 'bad request' }, 400);
-      const ask = asks.get(body.askId);
-      if (ask === undefined || ask.sessionId !== body.sessionId) return json({ error: 'no such request' }, 404);
-      if (decline) { end(body.askId, { decline: true }); return json({ declined: true }); }
-      asks.delete(body.askId); // one answer: a second answer while the file is written finds no request
-      try { const path = await save(ask.sessionId, value); ask.resolve({ path }); return json({ saved: true }); }
-      catch (error) { asks.set(body.askId, ask); return json({ error: `could not save the secret: ${error?.code ?? error?.message ?? error}` }, 500); }
-    },
-  });
-  return { asks, values, folder, ready };
-}
-
 /** Planned steps (Host half): the switch route (off by default), and while it is on: the tool, the prompt section and the
  * `llm/stream` listener, all in one fiber that switching off disposes. */
 export function installPlannedSteps(ctx, home, file = join(home, 'storages', 'dsh-composer-plus', 'planned-steps.json')) {
@@ -12704,7 +12343,6 @@ export const ASSISTANT_PRESET = 'workspace-write';
 export const ASSISTANT_TITLE = 'Assistant';
 export const ASSISTANT_LIMITS = { text: 8000, list: 200, listDefault: 50, read: 50, readDefault: 10, message: 4000, readTotal: 24000, title: 120 };
 /** The assistant's name: the same in every UI language, and no setting changes it. */
-export const ASSISTANT_NAME = 'Damon';
 /** Titles that the Host renames to ASSISTANT_NAME: dsh's project title from the first open, and the default row labels of
  * the UI languages before the fixed name (a user could rename the project or the chat to the label that they saw). */
 export const ASSISTANT_OLD_TITLES = ['Assistant', '助理', 'Asistan', 'Asistente', 'Assistente', 'Assistent', 'Ассистент', 'アシスタント', '어시스턴트', 'Asisten', 'Trợ lý', 'असिस्टेंट'];

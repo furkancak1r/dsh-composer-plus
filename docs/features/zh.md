@@ -1301,7 +1301,7 @@
 </td>
 <td valign="top">
 
-<a id="feature-agentprofiles"></a>默认关闭。在“设置”→“Composer Plus”→“智能体配置”中开启，然后新建配置或从模板开始。消息以 @名称 开头（例如 @ci-doctor 检查这个）时将该配置绑定到对话；之后的 @名称 会切换配置。配置会把指令加入提示词、应用可选模型、限制工具、在改动前询问并隔离记忆。
+<a id="feature-agentprofiles"></a>默认关闭。在“设置”→“Composer Plus”→“智能体配置”中开启，然后新建配置或从模板开始。消息以 @名称 开头（例如 @ci-doctor 检查这个）时将该配置绑定到对话；之后的 @名称 会切换配置。配置会把指令加入提示词、应用可选模型、限制工具、在改动前询问并隔离记忆。 可选密钥范围为 none 时会拒绝 request_secret。每周定时使用 dsh 自动化任务，在默认项目中的专用对话里运行配置提示；watchers 列表会将这些观察规则的计划对话绑定到该配置。任务看板选择所有项目且启用配置筛选时，新建任务会使用配置的默认项目。
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/agentProfiles.webp"><img src="../../assets/features/agentProfiles.webp" width="160" alt="截图：智能体配置"></a></td>
@@ -1314,9 +1314,35 @@
 </td>
 <td valign="top">
 
-<a id="feature-auditlog"></a>默认关闭。在“设置”→“Composer Plus”→“操作审计日志”中开启后，每个工具决策都会记录到仅追加的哈希链日志中，仅保存参数哈希。可按项目、对话、工具或决策筛选，查看被阻止的原因，并导出 JSONL。可添加工具/模式规则（允许、询问、阻止）；内置安全规则始终优先且不能放宽。
+<a id="feature-auditlog"></a>默认关闭。在“设置”→“Composer Plus”→“操作审计日志”中开启后，每个工具决策都会记录到仅追加的哈希链日志中，仅保存参数哈希。可按项目、对话、工具或决策筛选，查看被阻止的原因，并导出 JSONL。可添加工具/模式规则（允许、询问、阻止）；内置安全规则始终优先且不能放宽。 询问类审批在允许或拒绝后会追加一条后续审批事件（批准者为 user，Auto review 为 auto）；观察器/任务事件带有规则或任务 id；规则可以调整顺序（首个匹配生效）；scripts/audit-log.mjs verify|repair 可校验链或将损坏日志移入 audit/broken-<timestamp>/ 备份而不删除事件。
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/auditLog.webp"><img src="../../assets/features/auditLog.webp" width="160" alt="截图：操作审计日志"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**诊断**
+
+</td>
+<td valign="top">
+
+<a id="feature-diagnostics"></a>默认关闭。在设置 → Composer Plus → 诊断中开启后，可查看仅含元数据的存储健康、Host 开关状态、审计完整性和观察器/任务计数，并导出去敏 JSON 报告。不包含文件内容、对话文本、密钥或绝对路径。仅限桌面；默认关闭。
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/diagnostics.webp"><img src="../../assets/features/diagnostics.webp" width="160" alt="截图：诊断"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**回复用时**
+
+</td>
+<td valign="top">
+
+<a id="feature-turnduration"></a>默认开启。将鼠标停在已完成的 AI 回复上时，下方信息行会以小时、分钟、秒显示该轮用时。中止或失败的轮次不显示用时。仅限桌面聊天。
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/turnDuration.webp"><img src="../../assets/features/turnDuration.webp" width="160" alt="截图：回复用时"></a></td>
 </tr>
 </table>

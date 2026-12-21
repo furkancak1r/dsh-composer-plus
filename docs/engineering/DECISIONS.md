@@ -31,10 +31,10 @@
 - Decision: audit hook wraps `next()`; deny stays deny; ask stays ask unless policy blocks; policy `ask` upgrades allow; policy `allow` never downgrades native ask/deny. First matching pattern rule wins (patterns support `*`/`?`).
 - Consequence: built-in Protected files, Blocked commands and native approvals remain authoritative; the policy editor only adds restrictions or keeps allowed calls.
 
-## D18.4 — Audit installed last in `apply()`
+## D18.4 — Audit installed last tool gate in `apply()`
 
-- Decision: `installAuditPolicy` runs after all other installs so its `tools/pre-execute` wrapper sees every built-in gate's final decision.
-- Consequence: ordering is a maintenance invariant; if another `tools/pre-execute` gate is added after audit installation, audit may miss its decision. Keep audit installation at the end of `apply()` or document ordering.
+- Decision: `installAuditPolicy` runs after every other tool-gate install so its prepended `tools/pre-execute` wrapper sees every built-in gate's final decision; only the read-only `installDiagnostics` route installer follows it.
+- Consequence: ordering is a maintenance invariant; `test/architecture.test.mjs` asserts no other `install*` follows audit except diagnostics and that its `tools/pre-execute` registration uses `{ prepend: true }`.
 
 ## D8B.4 — Slack/Telegram channels deferred
 
@@ -42,8 +42,48 @@
 - Reason: external credentials and bot/socket infrastructure, new network surface, allowlist/replay/rate-limit/thread-mapping security requirements, and no offline integration harness. Profiles + audit are now available as prerequisites.
 - Consequence: feature remains absent; documented in `KNOWN_LIMITATIONS.md` and `ROADMAP.md`; acceptance for channels is not claimed.
 
-## D1 — Modular split of client/index deferred to incremental work
+## D1 — Modular split of client/index done incrementally
 
-- Decision: new Host features live in `src/*.mjs`, but do not attempt a large `client.js`/`index.js` split in this change.
-- Reason: high regression risk in a 7 MB client single-entry bundle; requires dedicated plan, boundary/cycle checks, and browser verification on both dsh RCs.
-- Consequence: architecture criterion remains PARTIAL; recorded in `AUDIT.md` and `ROADMAP.md`.
+- Decision: new Host features live in `src/*.mjs`; U25 splits the client byte-preservingly into `src/client/*.js` fragments with a manifest + `scripts/build-client.mjs`, extracts Host leaf modules (`host/tools`, `secrets`, `default-workspace`, `send-first`), and adds `test/architecture.test.mjs`; closure-based client extraction and full `index.js` decomposition remain future work.
+- Reason: high regression risk in a 7 MB client single-entry bundle; byte-identical fragments keep all existing tests and the dsh single-entry format while allowing boundary/cycle checks.
+- Consequence: architecture criterion remains PARTIAL but is now gated; recorded in `AUDIT.md` and `ROADMAP.md`.
+
+## D22.1 — Profile secret scope `session|none`
+
+- Decision: default `session` keeps the existing `request_secret` behavior; `none` refuses the tool before an ask opens. Legacy records without the field normalize to `session`.
+- Consequence: a profile can narrow secret access but cannot grant it beyond the Host switch; subagents inherit the root profile scope.
+
+## D22.2 — Profile weekly schedule = one dsh Automation task per profile
+
+- Decision: a profile with `schedule: {time, weekdays, prompt}` gets one task through dsh's schedule service (both edit and delete service shapes) delivering to a dedicated chat in `defaultProjectId` or the first project; the chat is bound to the profile and its model applied best-effort.
+- Consequence: dsh's Automation service is required; when it is absent or deletion fails the entry and error are kept and retried on the next profile change/start instead of forgetting an active task; create/bind/save failures roll back the new task and binding.
+
+## D22.3 — Profile watcher binding and board default project
+
+- Decision: a watcher plan rule listed in a profile's `watchers` binds the plan chat to the profile with `source: watcher:<ruleId>`; binding rolls back on `/plan` or setup failure. Task board New task uses the active profile's `defaultProjectId` when All projects is selected and a profile filter is active, else the existing default.
+- Consequence: explicit Host binding substitutes for the human `@name` mention; a later `@name` can still rebind.
+
+## D23.1 — Audit approval resolution, source ids, rule order and repair
+
+- Decision: `approval/asked` + `approval/decided` append a follow-up `type: 'approval'` event (original ask remains `approver: pending`); explicit `callId` must match exactly, stale asks clear on `tool/result`/`turn/end`; cancelled outcomes use `approver: system`; `sourceId` carries watcher/job/schedule ids; `move-rule` reorders first-match rules with rollback/audit; `scripts/audit-log.mjs verify|repair` is metadata-only and repair moves files to `audit/broken-<timestamp>/` without deleting, returning ok only after a fresh verify (run with dsh stopped).
+- Consequence: audit records explain who allowed/denied an ask and where it came from without changing append-only events; live repair remains an operator action.
+
+## D24.1 — Diagnostics is metadata-only and allowlisted
+
+- Decision: diagnostics is off by default and desktop-only; it reports only a fixed allowlist of `storages/dsh-composer-plus/` metadata, known Host switch states, audit status and sanitized watcher/job counts; no contents, secrets, chat/project/profile ids or absolute paths. Settings export merges browser switches; route export returns Host view only.
+- Consequence: diagnostics is useful for support without becoming a data exfiltration path; storage checksums cover only profiles/bindings/audit state.
+
+## D25.1 — Turn duration only for completed turns
+
+- Decision: the hover info row shows a duration only when dsh's turn-tail reason kind is `completed`; aborted/failed/blocked/stopped/missing reasons show nothing. Duration is clamped to at least 1 s and formatted h/m/s with localized units; index built once per chat snapshot.
+- Consequence: stopped turns never look like completed runs; desktop only, client-only on-by-default switch, no Host route/storage.
+
+## D25.2 — Byte-preserving client fragments + Host leaf extraction
+
+- Decision: `client.js` is concatenated byte-for-byte from `src/client/manifest.json` fragments; `build-locales` writes the language fragment then rebuilds; Host leaf modules are extracted and re-exported from `index.js`; architecture gate checks boundaries/cycles/order; live-copy-check covers `src/**` and rejects non-regular entries.
+- Consequence: future client edits target fragments and run `npm run build:client`; live copy updates must copy the whole `src/**` closure from one main commit.
+
+## D26.1 — Three independent read-only review passes
+
+- Decision: U26 used three read-only reviewers (security, correctness/edge cases, docs/tests/compat) instead of a full seven-role board; all P1/P2 findings and applicable P3 fixed with tests.
+- Consequence: Phase 19 remains PARTIAL (full seven-role board not run); findings/fixes recorded in `PROGRESS.md`.

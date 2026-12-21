@@ -1301,7 +1301,7 @@
 </td>
 <td valign="top">
 
-<a id="feature-agentprofiles"></a>Mặc định tắt. Trong Cài đặt → Composer Plus → Hồ sơ tác nhân, bật lên rồi thêm hồ sơ hoặc bắt đầu từ mẫu. Tin nhắn bắt đầu bằng @tên (ví dụ @ci-doctor xem cái này) gắn hồ sơ đó vào cuộc trò chuyện; @tên sau đó sẽ chuyển hồ sơ. Hồ sơ thêm hướng dẫn vào lời nhắc, áp dụng mô hình tùy chọn, giới hạn công cụ, hỏi trước khi thay đổi và tách bộ nhớ.
+<a id="feature-agentprofiles"></a>Mặc định tắt. Trong Cài đặt → Composer Plus → Hồ sơ tác nhân, bật lên rồi thêm hồ sơ hoặc bắt đầu từ mẫu. Tin nhắn bắt đầu bằng @tên (ví dụ @ci-doctor xem cái này) gắn hồ sơ đó vào cuộc trò chuyện; @tên sau đó sẽ chuyển hồ sơ. Hồ sơ thêm hướng dẫn vào lời nhắc, áp dụng mô hình tùy chọn, giới hạn công cụ, hỏi trước khi thay đổi và tách bộ nhớ. Phạm vi bí mật tùy chọn chặn request_secret khi là none. Lịch hàng tuần dùng tác vụ tự động hóa của dsh để chạy lời nhắc hồ sơ trong cuộc trò chuyện riêng ở dự án mặc định; danh sách watchers gắn các cuộc trò chuyện kế hoạch của các quy tắc đó vào hồ sơ. Tác vụ mới của bảng với Tất cả dự án dùng dự án mặc định của hồ sơ khi bộ lọc hồ sơ đang bật.
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/agentProfiles.webp"><img src="../../assets/features/agentProfiles.webp" width="160" alt="Ảnh chụp màn hình: Hồ sơ tác nhân"></a></td>
@@ -1314,9 +1314,35 @@
 </td>
 <td valign="top">
 
-<a id="feature-auditlog"></a>Mặc định tắt. Trong Cài đặt → Composer Plus → Nhật ký kiểm toán hành động, bật lên để ghi mỗi quyết định công cụ vào nhật ký chỉ thêm chuỗi băm chỉ với băm đối số. Lọc theo dự án, cuộc trò chuyện, công cụ hoặc quyết định, đọc lý do bị chặn và xuất JSONL. Thêm quy tắc công cụ/mẫu (cho phép, hỏi, chặn); quy tắc bảo mật tích hợp luôn thắng và không thể nới lỏng.
+<a id="feature-auditlog"></a>Mặc định tắt. Trong Cài đặt → Composer Plus → Nhật ký kiểm toán hành động, bật lên để ghi mỗi quyết định công cụ vào nhật ký chỉ thêm chuỗi băm chỉ với băm đối số. Lọc theo dự án, cuộc trò chuyện, công cụ hoặc quyết định, đọc lý do bị chặn và xuất JSONL. Thêm quy tắc công cụ/mẫu (cho phép, hỏi, chặn); quy tắc bảo mật tích hợp luôn thắng và không thể nới lỏng. Phê duyệt câu hỏi thêm sự kiện phê duyệt tiếp theo khi được cho phép hoặc từ chối (người duyệt user hoặc auto cho Auto review); sự kiện trình quan sát/tác vụ mang id quy tắc hoặc tác vụ; quy tắc có thể sắp xếp lại (khớp đầu tiên được áp dụng); scripts/audit-log.mjs verify|repair kiểm tra chuỗi hoặc chuyển nhật ký hỏng vào bản sao lưu audit/broken-<timestamp>/ mà không xóa sự kiện.
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/auditLog.webp"><img src="../../assets/features/auditLog.webp" width="160" alt="Ảnh chụp màn hình: Nhật ký kiểm toán hành động"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**Chẩn đoán**
+
+</td>
+<td valign="top">
+
+<a id="feature-diagnostics"></a>Mặc định tắt. Trong Cài đặt → Composer Plus → Chẩn đoán, bật để xem sức khỏe lưu trữ chỉ bằng siêu dữ liệu, trạng thái công tắc Host, toàn vẹn kiểm toán và số lượng trình quan sát/tác vụ, và xuất báo cáo JSON đã che thông tin. Không chứa nội dung tệp, văn bản trò chuyện, bí mật hay đường dẫn tuyệt đối. Chỉ máy tính; mặc định tắt.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/diagnostics.webp"><img src="../../assets/features/diagnostics.webp" width="160" alt="Ảnh chụp màn hình: Chẩn đoán"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**Thời gian trả lời**
+
+</td>
+<td valign="top">
+
+<a id="feature-turnduration"></a>Bật theo mặc định. Khi di chuột vào phản hồi AI đã hoàn thành, dòng thông tin bên dưới hiển thị thời gian của lượt theo giờ, phút, giây. Lượt bị hủy hoặc thất bại không hiển thị thời gian. Chỉ trò chuyện trên máy tính.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/turnDuration.webp"><img src="../../assets/features/turnDuration.webp" width="160" alt="Ảnh chụp màn hình: Thời gian trả lời"></a></td>
 </tr>
 </table>

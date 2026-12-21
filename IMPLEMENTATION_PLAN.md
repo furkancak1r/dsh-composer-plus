@@ -1,3 +1,68 @@
+# Remaining ultimate-harness work (after 1.49.0, main 8f978af6, 2026-12-21)
+
+Scope requested by Furkan: finish the remaining roadmap items, excluding Slack/Telegram channels (8B.4, deferred by earlier instruction). Four work packages, one release at the end (minor bump 1.49.0 -> 1.50.0), no DSH restart.
+
+## Invariants
+
+- Every new feature has its own switch (off by default when it can run model turns/ports), a Settings screenshot, 13-language strings and docs, a Tether parity row, unit tests in `test:all`, and a real dsh browser check where UI/markup changes.
+- Host switches are desktop-authenticated and never in Tether `PLUS`; no secret, message content or personal path in diagnostics/audit output.
+- Keep dsh single-entry bundle: `index.js` stays the Host entry; `client.js` stays one classic script with line 12 `  id: 'dsh-composer-plus',` (live-copy-check swaps it). New client source fragments concatenate byte-for-byte into `client.js`; new Host code lives in `src/*.mjs` with no cycles and no imports of `index.js`.
+- Audit hook stays outermost/last in `apply()`; native gates cannot be loosened.
+- Preserve existing tests and source anchors; run focused tests after each package and full `npm test` before commits.
+
+## U22 — Profile automation fields (8B.3 gap)
+
+- `src/agent-profiles.mjs`: add `secretScope` (`session` default, or `none`) and `schedule` (`null` or `{time:'HH:MM', weekdays:[1..7], prompt:1..1000}`); keep old records loadable; add `onChange` listener on save/remove/switch; export profile tool list includes `request_secret`.
+- `secretScope`: `installSecrets` accepts optional `profileOf`; `request_secret` refused for `none`; tests in `test/secret-input.test.mjs` and `test/agent-profiles.test.mjs`.
+- `watchers`: `installWatchers` accepts optional `profiles`; a plan session created by a watcher rule whose id is in a profile's `watchers` is bound to that profile (`profiles.bind(..., 'watcher')`); unbind on plan finish/revoke; profile bind failure stops dispatch; tests in `test/watchers.test.mjs`.
+- `defaultProjectId`: board New task uses the active profile's `defaultProjectId` when All projects is selected; profile schedule chat is created in `defaultProjectId` (validated against workspaceRegistry, else first workspace); tests in `test/task-board-client.test.mjs` and profile-schedule tests.
+- `schedule`: new `src/profile-schedules.mjs` syncs one dsh schedule task per profile with a schedule while profiles are on (both dsh schedule service shapes, like `morningSchedule`): create dedicated chat in default project, bind profile (`'schedule'`), create/update/delete own task, clean up on schedule removal/profile removal/off; owner-only state file `profile-schedules.json`; tests with fake schedule service shapes and workspace registry.
+- Client panel: fields for secret scope and schedule; templates; new keys en/zh + 11 locales; docs/features.json agentProfiles 13-language how/llms + limits; update `assets/features/agentProfiles.webp` via `browser-agent-profiles.mjs SHOT=1`; tests `agent-profiles-client.test.mjs`, browser test fields.
+
+## U23 — Audit follow-ups (P3)
+
+- `src/audit-policy.mjs`: add `approval` event type, `sourceId` and `approval` fields; `SOURCES` adds `schedule`; `APPROVERS` adds `user`, `auto`; `status()` handle (on/integrity/full/archives/rules) without events; `sourceOf` option for watcher/job source ids.
+- Approval resolution: track pending `ask` calls from `tools/pre-execute` by chat+callId; listen `session/event` `approval/asked`/`approval/decided`; append follow-up `approval` event with decision allow/block, approver user/auto (Auto review reason), linked approval id, tool/project/chat/profile/source/sourceId, argsHash/keys, redacted reason.
+- Watcher/job source mapping: `installWatchers` returns `sourceOf(agent)` (plan rule id; job id; empty when unavailable) and `status()`/`isOn()` for diagnostics; `index.js` passes `sourceOf` to audit and preserves profile audit source (`watcher`/`job`/`schedule`).
+- Rule ordering: `move-rule` POST (`id`, `direction: up|down`) with rollback + policy audit; UI shows numbered first-match order and up/down buttons + hint (13 locales).
+- Repair/verify CLI: export `verifyAuditLog`/`repairAuditLog` from `audit-policy.mjs`; `scripts/audit-log.mjs verify|repair [--home <dsh home>]`; repair moves broken log files to owner-only `audit/broken-<timestamp>/` (never deletes; no-op when healthy); tests spawn/import and check secret-free output.
+- UI audit panel: show approver and sourceId when present; docs/features.json auditLog llms/how + limits; tests `test/audit-policy.test.mjs`, `test/audit-policy-client` (inside existing), browser-audit-log rule order/approver check if needed.
+
+## U24 — Unified diagnostics (Phase 11, new feature `diagnostics`)
+
+- Host `src/diagnostics.mjs`: off-by-default checksummed private `diagnostics.json`; desktop route `/api/composer-plus.diagnostics` GET/POST `{on}`, GET `?action=export` JSON attachment. View: schema, generatedAt, package version, switch states (known Host handles + allowlisted switch files), storage metadata allowlist (regular/private/size/checksumOk for profile/audit state; never contents; no secrets/mobile/computers traversal), audit status (integrity/full/archives/rules), watchers status (on/durable/rules/running/notices/errors/storage), durable jobs counts by state/lastError code (capped pages, truncated flag), login runner/pdos status if available. All error text redacted; no chat/project/profile/workspace ids or content.
+- Client feature `diagnostics` (OFF_BY_DEFAULT, category safety, SHOT_OF diagnostics, Host store `createDiagnostics` single-flight, Settings `DiagnosticsPanel`: switch, refresh, sections, export JSON including browser feature toggles snapshot, redaction note, restart/down/error states).
+- Assets/docs: `assets/features/diagnostics.webp` via new `test/browser-diagnostics.mjs SHOT=1` (manual inventory); en/zh + 11 locales; docs/features.json feature + route + 13 how/llms; limits all 13; Tether row `no`; toggles/shots/routes/feature-docs/locale tests updated; unit tests `test/diagnostics.test.mjs`, `test/diagnostics-client.test.mjs`; engineering docs.
+
+## U25 — Modular split (Phase 1 incremental) + architecture gate
+
+- Client: split `client.js` byte-preserving into `src/client/` fragments listed in `src/client/manifest.json` (header, core, language block, settings panels module, features registry, settings UI, apply, footer); `scripts/build-client.mjs` concatenates them (+ `--check`); `scripts/build-locales.mjs` writes the language fragment then rebuilds; extract profiles/audit/diagnostics Settings stores/panels into the `src/client/35-settings-tools.js` fragment (byte-preserving, single module scope; closure wrapper/`installSettingsTools` deferred as noted in ARCHITECTURE.md); line 12 preserved.
+- Host: extract `installSecrets` + secret helpers to `src/secrets.mjs`, `installDefaultWorkspace`/target helpers to `src/default-workspace.mjs`, `installSendFirst` to `src/send-first.mjs` (re-export every named export from `index.js`, keep call order and audit last); new modules `src/profile-schedules.mjs`, `src/diagnostics.mjs`; `CODE_FILES`/`codeChanged` includes local `src` import closure.
+- Architecture gate: `test/architecture.test.mjs` (add to `test:all`) checks no relative import cycles, `src/**` never imports `index.js`/`client.js`, client single loader/line 12/allowed requires/no ESM statements, manifest fragments exist and concatenate to `client.js`, required anchors, package exports/cordis patch, all fetch routes `/api/composer-plus.`, audit installer last. Extend `scripts/live-copy-check.mjs` + its test to compare `src/**` runtime files (and copy list in AGENTS.md/live copy update).
+
+## U26 — Review board + benchmark + release
+
+- Phase 19: independent read-only review passes (security, correctness/edge cases, tests/docs/compat) via auto-reviewer/general read-only agents on the full diff; fix findings with tests; record in PROGRESS/FINAL_REPORT/AUDIT honestly.
+- Performance: `scripts/bench-agent-layer.mjs` measures tool pre-execute and storage overhead with profiles/audit off vs on (median/p95, iterations, no flaky gate); run and record in docs/engineering/PERFORMANCE.md with commit, method and limits; note no release-level speed claim.
+- Engineering docs updated (AUDIT/ARCHITECTURE/KNOWN_LIMITATIONS/ROADMAP/TEST_MATRIX/SECURITY/PROGRESS/FINAL_REPORT); release 1.50.0: version, 13-language release notes, README version notes, release-notes test, CI, GitHub release v1.50.0 with assets, npm publish verify, live copy backup/update (whole files, src closure, live-copy-check MATCH), awesome-dsh-plugin PR only if line names change, Obsidian update.
+
+## Checkpoints
+
+1. U22 tests + focused browser/shot.
+2. U23 tests.
+3. U24 tests + browser shot.
+4. U25 build/architecture/full npm test + browser smoke/focused.
+5. Review findings fixed, benchmark recorded, full npm test, release, live copy MATCH, Obsidian.
+
+## Last checkpoint (2026-12-21, 1.50.0 pre-release)
+
+- U22/U23/U24/turnDuration/U25 implemented; focused tests pass; `npm test` 218/218 before review fixes (will rerun after fixes + version bump).
+- Review: three read-only passes; all P1/P2 findings and applicable P3 fixed with tests (details in `docs/engineering/PROGRESS.md` U26). Browser diagnostics screenshot regenerated 59,034 bytes with title/switch/sections visible; turnDuration screenshot 3,214 bytes with reply + duration row; both `browser-diagnostics.mjs`/`browser-turn-duration.mjs` PASS on dsh 0.2.0-rc.2.
+- Docs/limits/README/llms/ROUTES/features.json updated (103 rows × 13, 102 features, 155 route methods, 101 images); `.gitattributes` LF added; live-copy-check compares `src/**` closure; AGENTS.md live-copy copy list updated.
+- Benchmark `scripts/bench-agent-layer.mjs --iterations 5000`: off 0.29/0.71 µs, profile 0.38/1.25 µs, audit 33.71/83.58 µs, both 30.33/73.83 µs median/p95 (in-process tool gate only; no release-level speed claim); recorded in PERFORMANCE.md.
+- Version 1.50.0, release-notes.json 13 languages, README version notes updated; release-notes test updated for 1.50.0 labels.
+- Remaining after this commit: full `npm test`, push main, CI, GitHub release v1.50.0 with assets, npm publish verify, live copy backup/update with `src/**` closure, live-copy-check MATCH, awesome-dsh-plugin check (line labels changed: Diagnostics/Turn duration? decide), Obsidian update.
+
 # Ultimate harness continuation: U17 Agent profiles + U18 Audit log (main after d54da380, 2026-12-21)
 
 Base: `main d54da380` (release 1.46.0). Original goal: complete the remaining `/goal` attachment gaps without breaking existing features. This pass adds two Host features, their client Settings panels, screenshots, 13-language strings, docs/routes/limits/Tether rows, tests, and the `docs/engineering/` evidence set. No dsh restart, no release bump, no live copy update in this pass.

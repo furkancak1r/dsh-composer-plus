@@ -1,0 +1,11 @@
+[
+  "src/client/00-header.js",
+  "src/client/10-core.js",
+  "src/client/20-languages.js",
+  "src/client/30-core.js",
+  "src/client/35-settings-tools.js",
+  "src/client/40-settings-panels.js",
+  "src/client/45-feature-registry.js",
+  "src/client/50-settings-ui.js",
+  "src/client/60-apply.js"
+]

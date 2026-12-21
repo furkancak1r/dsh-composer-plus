@@ -1,11 +1,14 @@
 // Data-only language packs (locales/<id>.json) are embedded in dsh's single client entry (no runtime fetch/import).
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { checkClient, writeClient } from './build-client.mjs';
 // Order = order in the language menu. Labels are each language's own name.
 export const LANGUAGES = [
   ['tr', 'Türkçe'], ['es', 'Español'], ['pt-BR', 'Português (Brasil)'], ['fr', 'Français'], ['de', 'Deutsch'],
   ['ru', 'Русский'], ['ja', '日本語'], ['ko', '한국어'], ['id', 'Bahasa Indonesia'], ['vi', 'Tiếng Việt'], ['hi', 'हिन्दी'],
 ];
-const source = new URL('../client.js', import.meta.url);
+const source = new URL('../src/client/20-languages.js', import.meta.url);
 const packs = {};
 for (const [id] of LANGUAGES) {
   const file = new URL(`../locales/${id}.json`, import.meta.url);
@@ -24,4 +27,5 @@ const block = `    const LANGUAGES = ${JSON.stringify(LANGUAGES.map(([id, label]
 const after = before.replace(region, (_, start, end) => start + block + end);
 if (process.argv.includes('--check')) {
   if (before !== after) throw new Error('Language bundle is stale; run npm run build:locales');
-} else if (import.meta.url === `file://${process.argv[1]}`) writeFileSync(source, after);
+  checkClient();
+} else if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) { writeFileSync(source, after); writeClient(); }

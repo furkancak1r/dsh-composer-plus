@@ -1301,7 +1301,7 @@
 </td>
 <td valign="top">
 
-<a id="feature-agentprofiles"></a>Off by default. In Settings → Composer Plus → Agent profiles, turn it on, then add a profile or start from a template. A message that starts with @name (for example @ci-doctor review this) binds that profile to the chat; a later @name switches it. The profile adds its instructions to the prompt, applies its optional model, limits tools, asks before changes and isolates memory.
+<a id="feature-agentprofiles"></a>Off by default. In Settings → Composer Plus → Agent profiles, turn it on, then add a profile or start from a template. A message that starts with @name (for example @ci-doctor review this) binds that profile to the chat; a later @name switches it. The profile adds its instructions to the prompt, applies its optional model, limits tools, asks before changes and isolates memory. Optional secret scope blocks request_secret when set to none. A weekly schedule uses dsh Automation tasks to run the profile prompt in a dedicated chat in the default project; the watchers list binds the profile to plan chats of those watcher rules. Task board New task with All projects uses the profile's default project when the profile filter is active.
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/agentProfiles.webp"><img src="../../assets/features/agentProfiles.webp" width="160" alt="Screenshot: Agent profiles"></a></td>
@@ -1314,9 +1314,35 @@
 </td>
 <td valign="top">
 
-<a id="feature-auditlog"></a>Off by default. In Settings → Composer Plus → Action audit log, turn it on to record every tool decision in an append-only, hash-chained log with argument hashes only. Filter by project, chat, tool or decision, read why a call was blocked, and export JSONL. Add tool/pattern rules (allow, ask, block); built-in security rules always win and cannot be loosened.
+<a id="feature-auditlog"></a>Off by default. In Settings → Composer Plus → Action audit log, turn it on to record every tool decision in an append-only, hash-chained log with argument hashes only. Filter by project, chat, tool or decision, read why a call was blocked, and export JSONL. Add tool/pattern rules (allow, ask, block); built-in security rules always win and cannot be loosened. Ask approvals append a follow-up approval event when allowed or rejected (approver user or auto for Auto review); watcher/job events carry their rule or job id; rules can be reordered (first match wins); scripts/audit-log.mjs verify|repair checks the chain or moves a broken log into an audit/broken-<timestamp>/ backup without deleting events.
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/auditLog.webp"><img src="../../assets/features/auditLog.webp" width="160" alt="Screenshot: Action audit log"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**Diagnostics**
+
+</td>
+<td valign="top">
+
+<a id="feature-diagnostics"></a>Off by default. In Settings → Composer Plus → Diagnostics, turn it on to see metadata-only storage health, Host switch states, audit integrity and watcher/job counts, and export a redacted JSON report. No file contents, chat text, secrets or absolute paths are included. Desktop only; off by default.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/diagnostics.webp"><img src="../../assets/features/diagnostics.webp" width="160" alt="Screenshot: Diagnostics"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**Turn duration**
+
+</td>
+<td valign="top">
+
+<a id="feature-turnduration"></a>On by default. When you hover a finished AI reply, the info row under it shows how long the turn took in hours, minutes and seconds. Only completed turns show a duration; aborted, failed or stopped turns show none. Desktop chat only.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/turnDuration.webp"><img src="../../assets/features/turnDuration.webp" width="160" alt="Screenshot: Turn duration"></a></td>
 </tr>
 </table>

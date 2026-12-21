@@ -1,32 +1,42 @@
 # Known limitations
 
-## Agent profiles (U17)
+## Agent profiles (U17/U19/U22)
 
-- Binding happens when a user message **starts with** `@name` or when a profile is assigned on the task board; the board's profile assignment binds the profile to that chat and the board's profile filter shows only one profile's cards (kept per device). A later `@name` message can switch the chat's binding while the card keeps its board assignment; clear the card or send `@name` again to change it. Tether's task board shows the same cards without profile controls.
-- `defaultProjectId` and `watchers` are stored with a profile but do not automatically select a project or attach watcher rules.
-- No schedule/automation field and no optional secret scope.
-- Subagents inherit the root chat's profile binding; they cannot pick a different profile.
-- Model application is best-effort; a failure is reported in the hidden profile note but does not block the turn.
-- Turning the switch off clears bindings and stops enforcement, but keeps profile records (turning it on again starts with no bindings).
+- Binding happens when a user message **starts with** `@name`, when a profile is assigned on the task board, when a watcher plan rule is listed in the profile's `watchers`, or when the profile's weekly schedule creates its dedicated chat. A later `@name` message can switch the chat's binding while the board card keeps its board assignment; clear the card or send `@name` again to change it. Tether's task board shows the same cards without profile controls.
+- `defaultProjectId` is used for the profile's schedule chat (first project when empty or missing) and for the task board's New task when All projects is selected and a profile filter is active; it does not change dsh's global default workspace.
+- A profile's `watchers` list binds its matching watcher plan chats to the profile; an explicit `@name` later can rebind the chat. A failed `/plan` or later dispatch setup rolls the binding back.
+- `secretScope: 'none'` refuses `request_secret` before an ask opens; `'session'` (default) keeps the existing behavior. Subagents inherit the root profile.
+- Weekly `schedule` needs dsh's Automation schedule service (`schedule` service) and creates one dsh task plus a dedicated chat in the default project; edits recreate the task, removal/profile removal/switch-off delete it. If the schedule service is missing or deletion fails, the entry is kept with an error and retried on the next profile change or Host start. A failed rollback save can leave disk state ahead until the next successful save. Profile `model` is applied best-effort to the schedule chat (failure is logged, not shown as a note).
+- Profile model application in the `@name` path is best-effort; a failure is reported in the hidden profile note but does not block the turn.
+- Turning the switch off clears bindings and stops enforcement, and removes profile schedule tasks, but keeps profile records (turning it on again starts with no bindings).
 - Profile instructions are trusted configuration and are stored in `agent-profiles.json`; do not put secrets in them.
 - No Tether UI; desktop-only route and switch.
 
-## Action audit log and policy editor (U18)
+## Action audit log and policy editor (U18/U23)
 
-- Log entries store argument hash and non-sensitive key names only, never values; project folder basename, chat id, profile name and redacted reason are visible and may be sensitive.
+- Log entries store argument hash and non-sensitive key names only, never values; project folder basename, chat id, profile name, source/sourceId and redacted reason are visible and may be sensitive.
 - Redaction is pattern-based (tokens, Bearer, key=value secrets); it cannot guarantee removal of personal names or paths.
-- `approver` for an `ask` decision is recorded as `pending`; later user approval/denial resolution is not observed.
-- Watcher/job source id is not mapped yet; `source` distinguishes main/subagent/profile only.
+- An `ask` decision at pre-execute time still records `approver: pending`; the later `approval/asked` + `approval/decided` events append a follow-up `type: 'approval'` event with `approver: user` or `auto` (Auto review) and `system` for cancelled. Matching uses the explicit `callId` exactly; without one it falls back to the newest pending ask in the chat with the same tool. Stale pending asks clear on `tool/result` and `turn/end`; an approval event whose call never asked through the audit hook is not recorded.
+- Watcher/job/schedule sources carry `sourceId` when the Host resolver knows it (`watcher:<ruleId>` or job id); profile events use their own source kinds.
 - Active file rotates at 256 KiB; max 32 archive files; when full, new events are not recorded (`full:true`) and the user must export/remove files manually. The plugin never deletes logs.
-- A tampered/non-private log fails integrity and blocks new appends until repaired or removed; there is no repair CLI.
-- Policy rules use first-match order and `*`/`?` patterns; rules cannot loosen native deny/ask or Protected files/Blocked commands. Built-in rules are listed read-only in the UI.
+- A tampered/non-private log fails integrity and blocks new appends. `node scripts/audit-log.mjs verify|repair [--home <dsh home>]` verifies without printing events; `repair` moves `events*.jsonl` into an owner-only `audit/broken-<timestamp>/` folder (never deletes/rewrites events) and returns `ok:true` only when a fresh verify passes. Run `repair` while dsh is stopped: a live Host keeps its chain position in memory.
+- Policy rules use first-match order and `*`/`?` patterns; rules can be reordered with up/down (`move-rule`) and cannot loosen native deny/ask or Protected files/Blocked commands. Built-in rules are listed read-only in the UI.
 - No Tether UI/export; desktop-only route and switch.
+
+## Diagnostics (U24)
+
+- Off by default and desktop-only (route not in Tether `PLUS`). Shows only metadata for a fixed allowlist of `storages/dsh-composer-plus/` files/dirs (kind, size, private flag, checksumOk for profiles/bindings/audit state), Host switch states, audit status and watcher/job counts. It never shows file contents, secrets, chat text, project/chat/profile ids or absolute paths; fixed relative storage names are shown.
+- Error text is generic/redacted; job `lastError` keys are limited to short fixed code characters and 32 distinct keys. Watcher storage internals, PDOS task details and logs are not collected.
+- The route's `?action=export` returns the Host view only; the Settings panel's downloaded JSON additionally merges the browser feature switch snapshot. Storage health checks checksums only for profile/bindings/audit state; other files report metadata only.
+
+## Turn duration (feature request)
+
+- Desktop chat only: the hover info row under dsh replies has no phone counterpart. Reads dsh's turn-tail start/end times from the open chat; only completed turns show a duration (aborted, failed, blocked, stopped or unknown turns show nothing). Minimum shown duration is 1 s (as dsh's own run duration); unknown message ids or missing times show nothing. No Host route or storage.
 
 ## Overall program gaps
 
 - Slack/Telegram channels (8B.4) are DEFERRED.
-- Phase 1 modular architecture split of `client.js`/`index.js` is PARTIAL; only Host modules were extracted.
-- Phase 11 unified diagnostics/observability is PARTIAL.
-- Phase 19 full multi-role independent review board was not run; a single read-only review pass is recorded in `PROGRESS.md`/`FINAL_REPORT.md`.
+- Phase 1 modular split is PARTIAL: the client is generated from manifest fragments and Host leaf modules are extracted with an architecture gate, but `client.js` is still one bundle and `index.js` remains large; closure-based extraction and lazy language loading are not done.
+- Phase 19 full seven-role independent review board was not run; three read-only review passes (security, correctness, docs/tests) on the U22–U25 diff are recorded in `PROGRESS.md`/`FINAL_REPORT.md`.
 - PDOS stall/spend limits, cross-process locking, and model self-report verification limits remain as documented in `AGENT_RELIABILITY.md`.
-- No new release-level performance benchmark was run for U17/U18; existing `PERFORMANCE.md` baseline stands.
+- No new browser-level release speed claim was measured; the new `scripts/bench-agent-layer.mjs` is an in-process microbenchmark of the profiles/audit tool gate only (see `PERFORMANCE.md`).

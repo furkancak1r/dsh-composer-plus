@@ -1,6 +1,7 @@
 // Live copy check (read only): does the live copy of the plugin match ONE commit of main?
 // Usage: node scripts/live-copy-check.mjs [--live <folder>] [--commits <n>] [--repo <folder>]
-// It compares client.js, index.js, backup.mjs, package.json (its runtime fields), release-notes.json, memory-candidates.py and tether/gateway/{server.mjs,admin.html,qr.swift}
+// It compares client.js, index.js, backup.mjs, package.json (its runtime fields), release-notes.json, memory-candidates.py,
+// tether/gateway/{server.mjs,admin.html,qr.swift} and every file under src/ (Host modules and client fragments)
 // with `git show <commit>:<file>` for the newest n first-parent commits of the local main, and when none matches, with the
 // commits of the newest 20 tags merged into main (`MATCH <short sha> <tag> (…)`). A file missing on one side
 // only (the live folder or the commit) is `none`, so the result is MIXED; missing on both sides is equal. The live client.js keeps
@@ -8,7 +9,8 @@
 // Output: `MATCH <short sha> <subject> (newest main commit | n commits behind main)`, exit 0; else one line per file
 // (newest matching commit, or `none` with the reason in brackets: missing in the live folder, not a regular file or not readable there, or missing in the newest commit), `MIXED`, exit 1. Exit 2: bad argument, no live folder or git error. No writes.
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, lstatSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -37,7 +39,7 @@ const readLive = (file) => {
   const path = join(opts.live, file);
   if (!existsSync(path)) return { buf: null, problem: null };
   try {
-    return statSync(path).isFile() ? { buf: readFileSync(path), problem: null } : { buf: null, problem: 'not a regular file in the live folder' };
+    return lstatSync(path).isFile() ? { buf: readFileSync(path), problem: null } : { buf: null, problem: 'not a regular file in the live folder' };
   } catch (error) { return { buf: null, problem: `not readable in the live folder: ${error.code ?? error.message}` }; }
 };
 // A normal npm installation keeps the published client id; the old linked development copy uses LIVE_ID.
@@ -48,6 +50,40 @@ try {
 
 const git = (...a) => execFileSync('git', ['-C', opts.repo, ...a], { maxBuffer: 1 << 28, stdio: ['ignore', 'pipe', 'pipe'] });
 const show = (commit, file) => { try { return git('show', `${commit}:${file}`); } catch { return null; } };
+// src/** is a tree, not a fixed list: every file under src/ at each checked commit (path -> git blob sha1).
+const srcCache = new Map();
+const srcOf = (commit) => {
+  if (srcCache.has(commit)) return srcCache.get(commit);
+  const hashes = new Map();
+  try {
+    for (const entry of git('ls-tree', '-r', '-z', commit, '--', 'src').toString('utf8').split('\0').filter(Boolean)) {
+      const tab = entry.indexOf('\t');
+      const [mode, type, sha] = entry.slice(0, tab).split(' ');
+      const path = entry.slice(tab + 1);
+      if (type === 'blob' && (mode === '100644' || mode === '100755' || mode === '120000')) hashes.set(path, sha);
+    }
+  } catch { /* no src tree at this commit */ }
+  srcCache.set(commit, hashes);
+  return hashes;
+};
+const blobHash = (buf) => createHash('sha1').update(`blob ${buf.length}\0`).update(buf).digest('hex');
+// Every file in the live folder's src/ tree (relative path with / separators). A folder is walked; other entries are files.
+const liveSrcFiles = () => {
+  const root = join(opts.live, 'src');
+  const out = [];
+  const walk = (dir, prefix) => {
+    let entries;
+    try { entries = readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const entry of entries) {
+      const path = join(dir, entry.name);
+      const rel = `${prefix}${entry.name}`;
+      if (entry.isDirectory()) walk(path, `${rel}/`);
+      else out.push(rel);
+    }
+  };
+  try { if (statSync(root).isDirectory()) walk(root, 'src/'); } catch { /* no live src folder */ }
+  return out;
+};
 let log = [];
 try {
   log = git('log', '--first-parent', '-n', String(opts.commits), '--format=%H%x09%h%x09%s', 'main').toString('utf8').split('\n').filter(Boolean)
@@ -91,6 +127,29 @@ const rows = files.map((file) => {
   // inNewest: the newest commit has the file.
   return { file, buf, problem, missing: !buf && !problem, equal: log.map((c) => !problem && same(c.full, file, buf)), inNewest: show(log[0].full, file) !== null };
 });
+const srcPaths = new Set(liveSrcFiles());
+for (const c of log) for (const path of srcOf(c.full).keys()) srcPaths.add(path);
+for (const file of [...srcPaths].sort()) {
+  const { buf, problem } = readLive(file);
+  const hash = !problem && buf ? blobHash(buf) : undefined;
+  rows.push({ file, buf, problem, missing: !buf && !problem, src: true,
+    equal: log.map((c) => {
+      const commitHash = srcOf(c.full).get(file);
+      if (problem) return false;
+      return commitHash === undefined ? buf === null : hash === commitHash;
+    }),
+    inNewest: srcOf(log[0].full).has(file) });
+}
+const liveSrc = new Set(liveSrcFiles());
+const sameSrcTree = (commit) => {
+  const hashes = srcOf(commit);
+  if (hashes.size !== liveSrc.size) return false;
+  for (const path of liveSrc) {
+    const { buf, problem } = readLive(path);
+    if (problem || buf === null || hashes.get(path) !== blobHash(buf)) return false;
+  }
+  return true;
+};
 // One commit for all files: the newest commit where each file is equal.
 const at = log.findIndex((_, i) => rows.every((r) => r.equal[i]));
 // Error review of 2026-12-05: the live copy was the release v1.36.0, a commit of main that is not on its first-parent
@@ -100,7 +159,7 @@ const tagged = () => {
   try { tags = git('tag', '--merged', 'main', '--sort=-creatordate', '--format=%(refname:short)').toString('utf8').split('\n').filter(Boolean).slice(0, 20); } catch { return undefined; }
   for (const tag of tags) {
     let full; try { full = git('rev-parse', `${tag}^{commit}`).toString('utf8').trim(); } catch { continue; }
-    if (!rows.every((r) => !r.problem && same(full, r.file, r.buf))) continue;
+    if (!sameSrcTree(full) || !rows.every((r) => !r.problem && (r.src || same(full, r.file, r.buf)))) continue;
     // First-parent commits, as the first-parent MATCH line counts them (review round 1, P4). A git error is exit 2, not
     // MIXED (review of the merge, P4-5).
     try {

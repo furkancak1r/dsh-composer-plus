@@ -1301,7 +1301,7 @@
 </td>
 <td valign="top">
 
-<a id="feature-agentprofiles"></a>初期設定はオフです。設定 → Composer Plus → エージェントプロファイルで有効にし、プロファイルを追加するかテンプレートから始めます。@名前 で始まるメッセージ（例: @ci-doctor これを確認して）がそのプロファイルをチャットに結び付け、後の @名前 で切り替えます。プロファイルは指示をプロンプトに加え、任意のモデルを適用し、ツールを制限し、変更前に確認し、メモリを分離します。
+<a id="feature-agentprofiles"></a>初期設定はオフです。設定 → Composer Plus → エージェントプロファイルで有効にし、プロファイルを追加するかテンプレートから始めます。@名前 で始まるメッセージ（例: @ci-doctor これを確認して）がそのプロファイルをチャットに結び付け、後の @名前 で切り替えます。プロファイルは指示をプロンプトに加え、任意のモデルを適用し、ツールを制限し、変更前に確認し、メモリを分離します。 任意のシークレット範囲が none のとき request_secret を拒否します。週次スケジュールは dsh の自動化タスクを使い、デフォルトプロジェクトの専用チャットでプロファイルのプロンプトを実行します。watchers リストはそれらの監視ルールのプランチャットをプロファイルに結び付けます。タスクボードで「すべてのプロジェクト」を選びプロファイル絞り込みが有効なとき、新しいタスクはプロファイルのデフォルトプロジェクトを使います。
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/agentProfiles.webp"><img src="../../assets/features/agentProfiles.webp" width="160" alt="スクリーンショット: エージェントプロファイル"></a></td>
@@ -1314,9 +1314,35 @@
 </td>
 <td valign="top">
 
-<a id="feature-auditlog"></a>初期設定はオフです。設定 → Composer Plus → 操作監査ログで有効にすると、各ツール判断が追記専用のハッシュ チェーン付きログに引数ハッシュだけとともに記録されます。プロジェクト、チャット、ツール、判断で絞り込み、ブロック理由を読み、JSONL をエクスポートできます。ツール/パターン ルール（許可、確認、ブロック）を追加できます。組み込みの安全ルールが常に優先し、緩めることはできません。
+<a id="feature-auditlog"></a>初期設定はオフです。設定 → Composer Plus → 操作監査ログで有効にすると、各ツール判断が追記専用のハッシュ チェーン付きログに引数ハッシュだけとともに記録されます。プロジェクト、チャット、ツール、判断で絞り込み、ブロック理由を読み、JSONL をエクスポートできます。ツール/パターン ルール（許可、確認、ブロック）を追加できます。組み込みの安全ルールが常に優先し、緩めることはできません。 確認待ちの承認が許可または拒否されると、後続の承認イベントを追加します（承認者は user、Auto review は auto）。ウォッチャー/ジョブのイベントはルールまたはジョブの id を持ちます。ルールは並べ替え可能で、最初に一致したものが適用されます。scripts/audit-log.mjs verify|repair はチェーンを検証し、壊れたログをイベントを削除せず audit/broken-<timestamp>/ のバックアップへ移動します。
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/auditLog.webp"><img src="../../assets/features/auditLog.webp" width="160" alt="スクリーンショット: 操作監査ログ"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**診断**
+
+</td>
+<td valign="top">
+
+<a id="feature-diagnostics"></a>デフォルトでオフです。設定 → Composer Plus → 診断でオンにすると、メタデータのみのストレージ状態、Host スイッチの状態、監査の整合性、ウォッチャー/ジョブの件数を確認し、秘匿処理済みの JSON レポートを書き出せます。ファイル内容、チャット本文、シークレット、絶対パスは含みません。デスクトップ専用、デフォルトでオフです。
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/diagnostics.webp"><img src="../../assets/features/diagnostics.webp" width="160" alt="スクリーンショット: 診断"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**回答時間**
+
+</td>
+<td valign="top">
+
+<a id="feature-turnduration"></a>デフォルトでオンです。完了した AI 回答にカーソルを合わせると、下の情報行にそのターンの所要時間が時間・分・秒で表示されます。中止または失敗したターンには表示されません。デスクトップのチャットのみ。
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/turnDuration.webp"><img src="../../assets/features/turnDuration.webp" width="160" alt="スクリーンショット: 回答時間"></a></td>
 </tr>
 </table>

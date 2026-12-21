@@ -130,8 +130,10 @@ async function poll(r, guard, signal, { subprocess, runGit, runTool }) {
   return events;
 }
 
+/** Safe diagnostics key for a job error: fixed codes only, never free text or paths. */
+export const jobErrorKey = (err) => (typeof err === 'string' && /^[A-Za-z0-9_.:-]{1,64}$/.test(err) ? err : undefined);
 export function installWatchers(ctx, home, deps) {
-  const { serviceOf, pdosHandle, push, isRootChat, now = Date.now } = deps;
+  const { serviceOf, pdosHandle, push, isRootChat, now = Date.now, profiles } = deps;
   const dir = join(home, 'storages', 'dsh-composer-plus');
   const file = join(dir, 'watchers.json');
   const running = new Map();
@@ -238,9 +240,13 @@ export function installWatchers(ctx, home, deps) {
       }
     }
   }
+  function releaseProfile(plan) {
+    if (plan?.profileId && profiles?.isOn?.()) profiles.unbind?.(plan.id, 'watcher');
+  }
   function revoke(plan) {
     plan.finish?.('stopped');
     if (plans.get(plan.id) === plan) plans.delete(plan.id);
+    releaseProfile(plan);
     drain(plan.agent, plan);
     if (plan.claimed) {
       try { plan.agent.cancel({ kind: 'user' }, { keepInbox: true }); } catch { /* disposed */ }
@@ -317,7 +323,7 @@ export function installWatchers(ctx, home, deps) {
     const plan = plans.get(agent?.session?.id);
     if (plan && watcherMessage(message, plan)) {
       if (plan.finish) plan.finish('stopped');
-      else if (!plan.claimed) { plans.delete(plan.id); wake(); }
+      else if (!plan.claimed) { plans.delete(plan.id); releaseProfile(plan); wake(); }
     }
   });
   // Both reviewed RCs re-enter agent/request on each model retry. Charge the
@@ -366,6 +372,7 @@ export function installWatchers(ctx, home, deps) {
     const plan = plans.get(session.id);
     if (plan?.claimed) {
       plans.delete(session.id);
+      releaseProfile(plan);
       wake();
       const reason = event.data?.reason?.kind;
       plan.finish?.(plan.failure ?? (reason === 'completed' && plan.streams && !plan.permit ? 'completed'
@@ -477,37 +484,49 @@ export function installWatchers(ctx, home, deps) {
       guard();
       const agent = found.agent;
       requireThat(agent?.session?.id === sessionId && isRootChat(agent.session), 'Invalid plan session');
-      const key = digest(sessionId);
-      requireThat(!protectedIds.has(key) || (job && protectedIds.get(key) === requestId && metered.has(key)), 'Plan session already used');
-      if (job) {
-        const llm = agent.ctx.get?.('llm') ?? serviceOf('llm');
-        if (typeof llm?.stream !== 'function' || typeof llm.prepareCall !== 'function') throw new JobFailure('unsupported');
-        requireThat(workspace(r.workspaceId).sessions?.includes(sessionId) && realpathSync(agent.session.header.cwd) === guard()
-          && agent.status === 'idle' && agent.inbox.nextStep.length === 0 && agent.inbox.nextTurn.length === 0 &&
-          !agent.session.snapshotEvents().some(e => e.type === 'turn/start'), 'Plan session not fresh');
-      }
-      await step('plan', async () => {
+      // A watcher plan that a profile lists in its `watchers` runs as that profile; the
+      // explicit Host binding is needed because a watcher prompt is not a human @mention.
+      const profile = profiles?.isOn?.() ? profiles.forWatcher?.(r.id) : undefined;
+      let boundProfile = false;
+      let plan;
+      let completed;
+      try {
+        if (profile) { requireThat(profiles.bind(sessionId, profile, 'watcher:' + r.id), 'Profile binding unavailable', 503); boundProfile = true; }
+        const key = digest(sessionId);
+        requireThat(!protectedIds.has(key) || (job && protectedIds.get(key) === requestId && metered.has(key)), 'Plan session already used');
+        if (job) {
+          const llm = agent.ctx.get?.('llm') ?? serviceOf('llm');
+          if (typeof llm?.stream !== 'function' || typeof llm.prepareCall !== 'function') throw new JobFailure('unsupported');
+          requireThat(workspace(r.workspaceId).sessions?.includes(sessionId) && realpathSync(agent.session.header.cwd) === guard()
+            && agent.status === 'idle' && agent.inbox.nextStep.length === 0 && agent.inbox.nextTurn.length === 0 &&
+            !agent.session.snapshotEvents().some(e => e.type === 'turn/start'), 'Plan session not fresh');
+        }
+        await step('plan', async () => {
+          guard();
+          requireThat(commands.find?.(agent, 'plan'), 'Plan mode unavailable');
+          const done = await commands.execute(agent, '/plan', [], signal);
+          guard();
+          requireThat(done?.result?.kind === 'success', 'Plan mode failed');
+          return true;
+        });
         guard();
-        requireThat(commands.find?.(agent, 'plan'), 'Plan mode unavailable');
-        const done = await commands.execute(agent, '/plan', [], signal);
-        guard();
-        requireThat(done?.result?.kind === 'success', 'Plan mode failed');
-        return true;
-      });
-      guard();
-      if (job) requireThat(inPlan(agent), 'Plan mode not active');
-      const tool = serviceOf('tools')?.get?.('read', agent);
-      const read = tool?.name === 'read' && tool.parameters?.properties?.file_path?.type === 'string' ? tool : undefined;
-      const completed = job && Promise.withResolvers();
-      const plan = { id: sessionId, requestId, agent, read, root: guard(), rule: r, claimed: false, signal,
-        reserve, guard, streams: 0, finish: completed?.resolve };
-      if (!protectedIds.has(key)) {
-        mkdirSync(markers, { recursive: true, mode: 0o700 });
-        writeFileSync(join(markers, key + '.' + requestId + (job ? '.job' : '')), '', { flag: 'wx', mode: 0o600, flush: true });
-        protectedIds.set(key, requestId);
-        if (job) metered.add(key);
+        if (job) requireThat(inPlan(agent), 'Plan mode not active');
+        const tool = serviceOf('tools')?.get?.('read', agent);
+        const read = tool?.name === 'read' && tool.parameters?.properties?.file_path?.type === 'string' ? tool : undefined;
+        completed = job && Promise.withResolvers();
+        plan = { id: sessionId, requestId, agent, read, root: guard(), rule: r, claimed: false, signal,
+          profileId: profile?.id, jobId: job?.id, reserve, guard, streams: 0, finish: completed?.resolve };
+        if (!protectedIds.has(key)) {
+          mkdirSync(markers, { recursive: true, mode: 0o700 });
+          writeFileSync(join(markers, key + '.' + requestId + (job ? '.job' : '')), '', { flag: 'wx', mode: 0o600, flush: true });
+          protectedIds.set(key, requestId);
+          if (job) metered.add(key);
+        }
+        plans.set(sessionId, plan);
+      } catch (error) {
+        if (boundProfile) { try { profiles.unbind?.(sessionId, 'watcher:' + r.id); } catch { /* best effort */ } }
+        throw error;
       }
-      plans.set(sessionId, plan);
       const abort = () => revoke(plan);
       signal.addEventListener('abort', abort, { once: true });
       try {
@@ -815,5 +834,40 @@ export function installWatchers(ctx, home, deps) {
       },
     });
   }
-  return { ownsSession: id => typeof id === 'string' && protectedIds.has(digest(id)) };
+  function sourceOf(agent) {
+    const id = agent?.session?.id ?? agent?.id;
+    if (typeof id !== 'string' || id === '') return undefined;
+    const plan = plans.get(id);
+    if (plan) return plan.jobId ? { source: 'job', sourceId: plan.jobId } : { source: 'watcher', sourceId: plan.rule.id };
+    if (protectedIds.has(digest(id))) return { source: 'watcher', sourceId: '' };
+    return undefined;
+  }
+  function status() {
+    const jobsStatus = { available: !!jobs, total: 0, byState: {}, lastError: {}, truncated: false };
+    if (jobs) {
+      try {
+        const states = ['queued', 'running', 'waiting', 'retrying', 'failed', 'done', 'cancelled', 'blocked'];
+        for (const s of states) jobsStatus.byState[s] = 0;
+        let offset = 0;
+        for (;;) {
+          const page = jobs.list(100, offset);
+          for (const j of page) {
+            if (Object.hasOwn(jobsStatus.byState, j.state)) jobsStatus.byState[j.state] += 1;
+            jobsStatus.total += 1;
+            const err = jobErrorKey(j.lastError && typeof j.lastError === 'object' ? j.lastError.code : j.lastError);
+            if (err !== undefined && (Object.hasOwn(jobsStatus.lastError, err) || Object.keys(jobsStatus.lastError).length < 32)) {
+              jobsStatus.lastError[err] = (jobsStatus.lastError[err] ?? 0) + 1;
+            }
+          }
+          offset += page.length;
+          if (page.length < 100) break;
+          if (offset >= 2000) { jobsStatus.truncated = true; break; }
+        }
+      } catch { jobsStatus.available = false; }
+    }
+    return { on: state.on && !closed, durableJobs: !!state.durableJobs, rules: state.rules.length, running: running.size,
+      notices: state.notices.length, errors: state.rules.filter(r => r.error).length, storage: closed ? 'invalid' : (state.on ? 'ok' : 'off'),
+      unavailable: closed, jobs: jobsStatus };
+  }
+  return { ownsSession: id => typeof id === 'string' && protectedIds.has(digest(id)), sourceOf, status, isOn: () => state.on && !closed };
 }

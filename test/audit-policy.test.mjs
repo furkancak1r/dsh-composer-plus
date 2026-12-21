@@ -5,7 +5,9 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { AUDIT_MAX_ACTIVE, AUDIT_PATH, argKeys, installAuditPolicy, redactReason } from '../src/audit-policy.mjs';
+import { execFileSync } from 'node:child_process';
+import { chmodSync } from 'node:fs';
+import { AUDIT_MAX_ACTIVE, AUDIT_PATH, argKeys, installAuditPolicy, redactReason, repairAuditLog, verifyAuditLog } from '../src/audit-policy.mjs';
 
 const root = await mkdtemp(join(tmpdir(), 'cp-audit-'));
 try {
@@ -70,6 +72,15 @@ try {
   assert.match(allowRule.id, /^rule_/); assert.notEqual(allowRule.id, 'evil');
   assert.equal((await call('', { action: 'remove-rule', id: 'missing' })).status, 404);
   assert.ok((await call('?tool=policy:add')).body.events.some((e) => e.type === 'policy' && /Added policy rule/.test(e.reason)), 'policy changes are audited');
+  // Explicit rule order: move up/down changes the first-match order; edges are no-ops; the move is audited.
+  saved = await call('', { action: 'move-rule', id: allowRule.id, direction: 'up' });
+  assert.deepEqual(saved.body.rules.map((r) => r.pattern), ['write*', 'read', 'bash']);
+  assert.ok((await call('?tool=policy:move')).body.events.some((e) => /Moved policy rule read/.test(e.reason)));
+  saved = await call('', { action: 'move-rule', id: allowRule.id, direction: 'down' });
+  assert.deepEqual(saved.body.rules.map((r) => r.pattern), ['write*', 'bash', 'read']);
+  assert.deepEqual((await call('', { action: 'move-rule', id: blockRule.id, direction: 'up' })).body.rules.map((r) => r.pattern), ['write*', 'bash', 'read'], 'top edge is a no-op');
+  assert.equal((await call('', { action: 'move-rule', id: 'missing', direction: 'up' })).status, 404);
+  assert.equal((await call('', { action: 'move-rule', id: allowRule.id, direction: 'sideways' })).status, 400);
 
   // Built-in denials and asks stay as they are; policy can only add ask/block to allowed tools.
   r = await pre({ name: 'write', arguments: { path: 'a.txt', content: 'secret text' }, agent: agent('s-1') });
@@ -157,6 +168,100 @@ try {
   // Profile events pass through record().
   audit.record({ type: 'profile', tool: 'profile:bind', decision: 'allow', approver: 'profile', profile: 'ci-doctor', chat: 's-9', reason: 'Bound @ci-doctor', source: 'profile' });
   assert.ok((await call('?tool=profile:bind')).body.events.some((e) => e.profile === 'ci-doctor' && e.chat === 's-9'));
+
+  // Approval resolution: an ask's later outcome is appended as its own approval event (user or Auto review).
+  assert.equal((await call('', { action: 'add-rule', rule: { pattern: 'bash', action: 'ask' } })).status, 200);
+  r = await pre({ name: 'bash', arguments: { command: 'echo approved' }, agent: agent('s-approval'), callId: 'call-a1' });
+  assert.equal(r.decision.kind, 'ask');
+  const emit = (event) => { for (const fn of hooks.get('session/event') ?? []) fn({ id: 's-approval', header: { id: 's-approval', cwd: join(root, 'acme-web') } }, event); };
+  emit({ type: 'approval/asked', data: { id: 'appr-1', toolName: 'bash', callId: 'call-a1', reason: 'Audit policy rule bash requires approval' } });
+  emit({ type: 'approval/decided', data: { id: 'appr-1', outcome: 'allowed-once' } });
+  let resolved = (await call('?chat=s-approval')).body.events.find((e) => e.type === 'approval' && e.approval === 'appr-1');
+  assert.ok(resolved); assert.equal(resolved.tool, 'bash'); assert.equal(resolved.decision, 'allow'); assert.equal(resolved.approver, 'user');
+  assert.equal(resolved.source, 'main', 'the ask keeps its source');
+  assert.equal(resolved.reason, 'Approval allowed-once');
+  r = await pre({ name: 'bash', arguments: { command: 'echo auto' }, agent: agent('s-approval'), callId: 'call-a2' });
+  emit({ type: 'approval/asked', data: { id: 'appr-2', toolName: 'bash', callId: 'call-a2', reason: 'Auto review denied tool "bash": live host.' } });
+  emit({ type: 'approval/decided', data: { id: 'appr-2', outcome: 'rejected' } });
+  resolved = (await call('?chat=s-approval')).body.events.find((e) => e.type === 'approval' && e.approval === 'appr-2');
+  assert.ok(resolved); assert.equal(resolved.decision, 'block'); assert.equal(resolved.approver, 'auto'); assert.equal(resolved.reason, 'Approval rejected');
+
+  // Explicit call ids must match; stale asks clear on tool/result and turn/end; cancelled is distinct.
+  const emitOn = (chat, event) => { for (const fn of hooks.get('session/event') ?? []) fn({ id: chat, header: { id: chat, cwd: join(root, 'acme-web') } }, event); };
+  await pre({ name: 'bash', arguments: { alpha: 1 }, agent: agent('s-approval2'), callId: 'call-b1' });
+  r = await pre({ name: 'bash', arguments: { beta: 2 }, agent: agent('s-approval2'), callId: 'call-b2' });
+  assert.equal(r.decision.kind, 'ask');
+  emitOn('s-approval2', { type: 'approval/asked', data: { id: 'appr-mismatch', toolName: 'bash', callId: 'call-other', reason: 'Audit policy rule bash requires approval' } });
+  emitOn('s-approval2', { type: 'approval/decided', data: { id: 'appr-mismatch', outcome: 'allowed-once' } });
+  assert.equal((await call('?chat=s-approval2')).body.events.some((e) => e.type === 'approval' && e.approval === 'appr-mismatch'), false, 'mismatched call id consumes nothing');
+  emitOn('s-approval2', { type: 'approval/asked', data: { id: 'appr-b1', toolName: 'bash', callId: 'call-b1', reason: 'Audit policy rule bash requires approval' } });
+  emitOn('s-approval2', { type: 'approval/decided', data: { id: 'appr-b1', outcome: 'allowed-once' } });
+  const b1 = (await call('?chat=s-approval2')).body.events.find((e) => e.type === 'approval' && e.approval === 'appr-b1');
+  assert.deepEqual(b1.argsKeys, ['alpha'], 'the matching call id resolves the right ask');
+  emitOn('s-approval2', { type: 'approval/asked', data: { id: 'appr-cancel', toolName: 'bash', callId: 'call-b2', reason: 'Audit policy rule bash requires approval' } });
+  emitOn('s-approval2', { type: 'approval/decided', data: { id: 'appr-cancel', outcome: 'cancelled' } });
+  const cancelled = (await call('?chat=s-approval2')).body.events.find((e) => e.type === 'approval' && e.approval === 'appr-cancel');
+  assert.equal(cancelled.decision, 'block'); assert.equal(cancelled.approver, 'system'); assert.equal(cancelled.reason, 'Approval cancelled');
+  await pre({ name: 'bash', arguments: { gamma: 3 }, agent: agent('s-approval2'), callId: 'call-tr' });
+  emitOn('s-approval2', { type: 'tool/result', data: { message: { source: { callId: 'call-tr' } } } });
+  emitOn('s-approval2', { type: 'approval/asked', data: { id: 'appr-tr', toolName: 'bash', callId: 'call-tr', reason: 'x' } });
+  emitOn('s-approval2', { type: 'approval/decided', data: { id: 'appr-tr', outcome: 'allowed-once' } });
+  await pre({ name: 'bash', arguments: { delta: 4 }, agent: agent('s-approval2'), callId: 'call-turn' });
+  emitOn('s-approval2', { type: 'turn/end', data: { reason: { kind: 'completed' } } });
+  emitOn('s-approval2', { type: 'approval/asked', data: { id: 'appr-turn', toolName: 'bash', callId: 'call-turn', reason: 'x' } });
+  emitOn('s-approval2', { type: 'approval/decided', data: { id: 'appr-turn', outcome: 'allowed-once' } });
+  const approvals2 = (await call('?chat=s-approval2')).body.events.filter((e) => e.type === 'approval').map((e) => e.approval);
+  assert.equal(approvals2.includes('appr-tr') || approvals2.includes('appr-turn'), false, 'stale asks are cleared');
+
+  // Watcher/job source ids come from the Host resolver when available.
+  const homeSrc = join(root, 'home-src'); await mkdir(homeSrc, { recursive: true });
+  audit = restart({ sourceOf: (a) => (a?.id === 's-watch' ? { source: 'job', sourceId: 'job-7' } : undefined) }, homeSrc); await audit.ready;
+  assert.equal((await call('', { on: true })).body.on, true);
+  r = await pre({ name: 'read', arguments: { path: 'x' }, agent: agent('s-watch') });
+  assert.equal(r.decision.kind, 'allow');
+  const sourced = (await call('?chat=s-watch')).body.events[0];
+  assert.equal(sourced.source, 'job'); assert.equal(sourced.sourceId, 'job-7');
+
+  // verify/repair: verify is read-only and prints no event content; repair moves a broken log to an owner-only backup folder.
+  const homeRepair = join(root, 'home-repair'); await mkdir(homeRepair, { recursive: true });
+  audit = restart({}, homeRepair); await audit.ready;
+  assert.equal((await call('', { on: true })).body.on, true);
+  audit.recordTool({ tool: 'read', args: { path: 'secret-path' }, agent: agent('s-repair'), decision: 'allow', reason: 'safe reason', approver: 'native' });
+  assert.deepEqual(verifyAuditLog(homeRepair), { ok: true, files: 1, events: 2, problems: [] });
+  const cli = (cmd, homeDir) => { try { return { code: 0, out: execFileSync(process.execPath, ['scripts/audit-log.mjs', cmd, '--home', homeDir], { cwd: new URL('..', import.meta.url), encoding: 'utf8' }) }; } catch (e) { return { code: e.status, out: e.stdout }; } };
+  const okCli = cli('verify', homeRepair);
+  assert.equal(okCli.code, 0); assert.equal(okCli.out.includes('safe reason'), false); assert.equal(okCli.out.includes('secret-path'), false);
+  const repairLog = join(homeRepair, 'storages', 'dsh-composer-plus', 'audit', 'events.jsonl');
+  const originalLog = await readFile(repairLog, 'utf8');
+  await writeFile(repairLog, originalLog.replace('"decision":"allow"', '"decision":"block"'));
+  assert.equal(verifyAuditLog(homeRepair).ok, false);
+  const badCli = cli('verify', homeRepair);
+  assert.equal(badCli.code, 1); assert.equal(badCli.out.includes('secret-path'), false);
+  const repaired = repairAuditLog(homeRepair);
+  assert.equal(repaired.ok, true); assert.equal(repaired.moved, 1); assert.match(repaired.backup, /^broken-\d+$/);
+  assert.equal(await readFile(join(homeRepair, 'storages', 'dsh-composer-plus', 'audit', repaired.backup, 'events.jsonl'), 'utf8'), originalLog.replace('"decision":"allow"', '"decision":"block"'));
+  assert.deepEqual(verifyAuditLog(homeRepair), { ok: true, files: 0, events: 0, problems: [] });
+  const repairCli = cli('repair', homeRepair);
+  assert.equal(repairCli.code, 0); assert.equal(JSON.parse(repairCli.out).moved, 0, 'healthy log: no-op');
+  // A failed move is reported as not repaired (not ok:true).
+  const homeRepairFail = join(root, 'home-repair-fail'); await mkdir(homeRepairFail, { recursive: true });
+  audit = restart({}, homeRepairFail); await audit.ready;
+  assert.equal((await call('', { on: true })).body.on, true);
+  audit.recordTool({ tool: 'read', args: {}, agent: agent('s-repair-fail'), decision: 'allow', reason: '', approver: 'native' });
+  const failDir = join(homeRepairFail, 'storages', 'dsh-composer-plus', 'audit');
+  const failLog = join(failDir, 'events.jsonl');
+  await writeFile(failLog, (await readFile(failLog, 'utf8')).replace('"decision":"allow"', '"decision":"block"'));
+  if (process.getuid?.() !== 0) {
+    chmodSync(failDir, 0o500);
+    try {
+      const failed = repairAuditLog(homeRepairFail);
+      assert.equal(failed.ok, false, 'a failed rename is not ok'); assert.equal(failed.moved, 0);
+      assert.equal(verifyAuditLog(homeRepairFail).ok, false);
+    } finally { chmodSync(failDir, 0o700); }
+  }
+  const retried = repairAuditLog(homeRepairFail);
+  assert.equal(retried.ok, true); assert.equal(retried.moved, 1);
+  audit = restart(); await audit.ready;
 
   // Persistence across restart; tampered state fails closed.
   const stateFile = join(home, 'storages', 'dsh-composer-plus', 'audit.json');

@@ -1301,7 +1301,7 @@
 </td>
 <td valign="top">
 
-<a id="feature-agentprofiles"></a>Nonaktif secara default. Di Pengaturan → Composer Plus → Profil agen, aktifkan lalu tambahkan profil atau mulai dari templat. Pesan yang diawali @nama (misalnya @ci-doctor tinjau ini) mengikat profil itu ke chat; @nama berikutnya menggantinya. Profil menambahkan instruksinya ke prompt, menerapkan model opsional, membatasi alat, bertanya sebelum perubahan, dan memisahkan memori.
+<a id="feature-agentprofiles"></a>Nonaktif secara default. Di Pengaturan → Composer Plus → Profil agen, aktifkan lalu tambahkan profil atau mulai dari templat. Pesan yang diawali @nama (misalnya @ci-doctor tinjau ini) mengikat profil itu ke chat; @nama berikutnya menggantinya. Profil menambahkan instruksinya ke prompt, menerapkan model opsional, membatasi alat, bertanya sebelum perubahan, dan memisahkan memori. Cakupan rahasia opsional memblokir request_secret saat bernilai none. Jadwal mingguan memakai tugas otomatisasi dsh untuk menjalankan prompt profil di obrolan khusus pada proyek default; daftar watchers mengikat obrolan rencana aturan tersebut ke profil. Tugas baru papan dengan Semua proyek memakai proyek default profil saat filter profil aktif.
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/agentProfiles.webp"><img src="../../assets/features/agentProfiles.webp" width="160" alt="Tangkapan layar: Profil agen"></a></td>
@@ -1314,9 +1314,35 @@
 </td>
 <td valign="top">
 
-<a id="feature-auditlog"></a>Nonaktif secara default. Di Pengaturan → Composer Plus → Log audit tindakan, aktifkan untuk mencatat setiap keputusan alat dalam log khusus-tambah berantai hash dengan hash argumen saja. Filter berdasarkan proyek, chat, alat, atau keputusan, baca alasan pemblokiran, dan ekspor JSONL. Tambah aturan alat/pola (izinkan, tanya, blokir); aturan keamanan bawaan selalu menang dan tidak dapat dilonggarkan.
+<a id="feature-auditlog"></a>Nonaktif secara default. Di Pengaturan → Composer Plus → Log audit tindakan, aktifkan untuk mencatat setiap keputusan alat dalam log khusus-tambah berantai hash dengan hash argumen saja. Filter berdasarkan proyek, chat, alat, atau keputusan, baca alasan pemblokiran, dan ekspor JSONL. Tambah aturan alat/pola (izinkan, tanya, blokir); aturan keamanan bawaan selalu menang dan tidak dapat dilonggarkan. Persetujuan pertanyaan menambahkan peristiwa persetujuan lanjutan saat diizinkan atau ditolak (penyetuju user atau auto untuk Auto review); peristiwa pengamat/tugas membawa id aturan atau tugas; aturan dapat diurutkan ulang (kecocokan pertama berlaku); scripts/audit-log.mjs verify|repair memeriksa rantai atau memindahkan log rusak ke cadangan audit/broken-<timestamp>/ tanpa menghapus peristiwa.
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/auditLog.webp"><img src="../../assets/features/auditLog.webp" width="160" alt="Tangkapan layar: Log audit tindakan"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**Diagnostik**
+
+</td>
+<td valign="top">
+
+<a id="feature-diagnostics"></a>Nonaktif secara default. Di Pengaturan → Composer Plus → Diagnostik, aktifkan untuk melihat kesehatan penyimpanan hanya metadata, status sakelar Host, integritas audit, dan jumlah pengamat/tugas, serta mengekspor laporan JSON yang disensor. Tidak memuat isi file, teks obrolan, rahasia, atau jalur absolut. Khusus desktop; nonaktif secara default.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/diagnostics.webp"><img src="../../assets/features/diagnostics.webp" width="160" alt="Tangkapan layar: Diagnostik"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**Durasi balasan**
+
+</td>
+<td valign="top">
+
+<a id="feature-turnduration"></a>Aktif secara default. Saat kursor diarahkan ke balasan AI yang selesai, baris informasi di bawahnya menampilkan lama giliran dalam jam, menit, dan detik. Giliran yang dibatalkan atau gagal tidak menampilkan durasi. Hanya obrolan desktop.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/turnDuration.webp"><img src="../../assets/features/turnDuration.webp" width="160" alt="Tangkapan layar: Durasi balasan"></a></td>
 </tr>
 </table>

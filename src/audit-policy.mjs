@@ -5,7 +5,7 @@
 // can never be loosened by a policy rule: rules only apply after the native
 // gates and can only keep, ask or block an allowed tool.
 import { createHash, randomUUID } from 'node:crypto';
-import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, rmdirSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 
 export const AUDIT_PATH = '/api/composer-plus.audit-log';
@@ -16,9 +16,9 @@ export const AUDIT_RECENT = 200;
 export const AUDIT_BUILTIN = ['protectedFiles', 'blockedCommands', 'nativeSandbox'];
 const DECISIONS = ['allow', 'ask', 'block'];
 const ACTIONS = ['allow', 'ask', 'block'];
-const TYPES = ['tool', 'profile', 'policy'];
-const SOURCES = ['main', 'subagent', 'profile', 'watcher', 'job', 'system'];
-const APPROVERS = ['native', 'policy', 'pending', 'profile', 'system'];
+const TYPES = ['tool', 'profile', 'policy', 'approval'];
+const SOURCES = ['main', 'subagent', 'profile', 'watcher', 'job', 'schedule', 'system'];
+const APPROVERS = ['native', 'policy', 'pending', 'profile', 'system', 'user', 'auto'];
 const PATTERN = /^[A-Za-z0-9_.*?:\-]{1,64}$/;
 const TOOL = /^[A-Za-z0-9_.:\-]{1,64}$/;
 const SENSITIVE = /(token|secret|password|passwd|pwd|api[_-]?key|access[_-]?key|private[_-]?key|authorization|cookie|credential|private|session[_-]?key)/i;
@@ -106,7 +106,87 @@ function safeRecord(line) {
   return { ...value, payload };
 }
 
-export function installAuditPolicy(ctx, home, { profileOf = () => undefined, maxActive = AUDIT_MAX_ACTIVE, maxArchives = AUDIT_MAX_ARCHIVES } = {}) {
+
+/** Verify the audit log chain without a Host (CLI/tests): metadata and hashes only, never file contents in the result. */
+export function verifyAuditLog(home, { maxActive = AUDIT_MAX_ACTIVE } = {}) {
+  const dir = join(home, 'storages', 'dsh-composer-plus');
+  const logDir = join(dir, 'audit');
+  const activeFile = join(logDir, 'events.jsonl');
+  const archiveOf = (name) => /^events\.(\d+)\.jsonl$/.exec(name);
+  const problems = [];
+  let prev = '0'.repeat(64), seq = 1, events = 0, files = 0;
+  try {
+    const dirStat = lstatSync(logDir, { throwIfNoEntry: false });
+    if (dirStat && (!dirStat.isDirectory() || (dirStat.mode & 0o077) !== 0)) {
+      problems.push({ file: 'audit', problem: 'not a private real directory' });
+      return { ok: false, files: 0, events: 0, problems };
+    }
+    const names = dirStat ? readdirSync(logDir) : [];
+    const ordered = names.filter((n) => archiveOf(n)).sort((a, b) => Number(archiveOf(a)[1]) - Number(archiveOf(b)[1]));
+    if (existsSync(activeFile)) ordered.push('events.jsonl');
+    for (const name of ordered) {
+      const file = join(logDir, name);
+      let raw;
+      try {
+        const stat = lstatSync(file);
+        if (!stat.isFile() || stat.nlink !== 1 || (stat.mode & 0o077) !== 0) { problems.push({ file: name, problem: 'not a private regular file' }); continue; }
+        const fd = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+        try {
+          const s = fstatSync(fd);
+          if (!s.isFile() || s.size > maxActive + 65536 || s.ino !== stat.ino || s.dev !== stat.dev) { problems.push({ file: name, problem: 'changed while reading' }); continue; }
+          raw = readFileSync(fd, 'utf8');
+        } finally { closeSync(fd); }
+      } catch (error) { problems.push({ file: name, problem: 'unreadable' }); continue; }
+      files += 1;
+      for (const line of raw.split('\n')) {
+        if (line.trim() === '') continue;
+        const rec = safeRecord(line);
+        if (!rec || rec.seq !== seq || rec.prev !== prev) { problems.push({ file: name, problem: 'chain broken' }); return { ok: false, files, events, problems }; }
+        prev = rec.hash; seq += 1; events += 1;
+      }
+    }
+  } catch (error) {
+    problems.push({ file: 'audit', problem: error?.code ?? 'unreadable' });
+  }
+  return { ok: problems.length === 0, files, events, problems };
+}
+/** Move a broken log (active and archives) into an owner-only backup folder under audit/; never deletes and never rewrites events.
+ * Run it while dsh is stopped: a live Host keeps its own chain position in memory. Returns ok only when a fresh verify passes. */
+export function repairAuditLog(home) {
+  const before = verifyAuditLog(home);
+  if (before.ok) return { ...before, moved: 0, backup: '' };
+  const logDir = join(home, 'storages', 'dsh-composer-plus', 'audit');
+  const problems = [...before.problems];
+  const moved = [];
+  let backup = '';
+  try {
+    const info = lstatSync(logDir, { throwIfNoEntry: false });
+    if (!info || !info.isDirectory() || (info.mode & 0o077) !== 0) {
+      problems.push({ file: 'audit', problem: 'not a private real directory' });
+      return { ...before, ok: false, moved: 0, backup: '', problems };
+    }
+    const files = readdirSync(logDir).filter((n) => n === 'events.jsonl' || /^events\.\d+\.jsonl$/.test(n));
+    if (files.length > 0) {
+      let name = `broken-${Date.now()}`;
+      for (let n = 1; existsSync(join(logDir, name)); n += 1) name = `broken-${Date.now()}-${n}`;
+      const target = join(logDir, name);
+      mkdirSync(target, { mode: 0o700 });
+      backup = name;
+      for (const file of files) {
+        try { renameSync(join(logDir, file), join(target, file)); moved.push(file); }
+        catch (error) { problems.push({ file, problem: error?.code ?? 'rename failed' }); }
+      }
+      if (moved.length === 0) { try { rmdirSync(target); } catch { /* leave empty backup */ } backup = ''; }
+    }
+  } catch (error) {
+    problems.push({ file: 'audit', problem: error?.code ?? 'repair failed' });
+  }
+  const after = verifyAuditLog(home);
+  return { ok: after.ok, files: before.files, events: before.events,
+    moved: moved.length, backup, problems: [...problems, ...after.problems.filter((p) => !problems.some((q) => q.file === p.file && q.problem === p.problem))] };
+}
+
+export function installAuditPolicy(ctx, home, { profileOf = () => undefined, sourceOf = () => undefined, maxActive = AUDIT_MAX_ACTIVE, maxArchives = AUDIT_MAX_ARCHIVES } = {}) {
   const dir = join(home, 'storages', 'dsh-composer-plus');
   const logDir = join(dir, 'audit');
   const stateFile = join(dir, 'audit.json');
@@ -202,6 +282,8 @@ export function installAuditPolicy(ctx, home, { profileOf = () => undefined, max
       argsKeys: Array.isArray(input.argsKeys) ? input.argsKeys.filter((k) => typeof k === 'string' && /^[A-Za-z0-9_.\-]{1,40}$/.test(k)).slice(0, 16) : [],
       reason: redactReason(input.reason, 300),
       source,
+      sourceId: text(input.sourceId, 0, 128) ? input.sourceId : '',
+      approval: text(input.approval, 0, 128) ? input.approval : '',
     };
     const line = JSON.stringify({ ...payload, prev: lastHash, hash: hash(lastHash + '\n' + JSON.stringify(payload)) }) + '\n';
     try {
@@ -250,10 +332,17 @@ export function installAuditPolicy(ctx, home, { profileOf = () => undefined, max
     }
   };
   const record = (input) => append(input);
+  const sourceInfoOf = (agent) => {
+    let info;
+    try { info = sourceOf?.(agent); } catch { info = undefined; }
+    if (!plain(info) || !SOURCES.includes(info.source)) return undefined;
+    return { source: info.source, sourceId: text(info.sourceId, 0, 128) ? info.sourceId : '' };
+  };
   const recordTool = ({ tool, args, agent, decision, reason, approver }) => {
     const profile = profileOf(agent);
     const header = agent?.session?.header;
     const cwd = typeof header?.cwd === 'string' ? header.cwd : '';
+    const from = sourceInfoOf(agent);
     return append({
       type: 'tool', tool, decision, approver, reason,
       project: cwd ? basename(cwd) : '',
@@ -261,7 +350,8 @@ export function installAuditPolicy(ctx, home, { profileOf = () => undefined, max
       profile: profile?.name ?? '',
       argsHash: hash(JSON.stringify(args ?? null)),
       argsKeys: argKeys(args),
-      source: header?.origin === 'subagent' ? 'subagent' : profile ? 'profile' : 'main',
+      source: from?.source ?? (header?.origin === 'subagent' ? 'subagent' : profile ? 'profile' : 'main'),
+      sourceId: from?.sourceId ?? '',
     });
   };
   const matchRule = (tool) => state.rules.find((rule) => {
@@ -302,6 +392,63 @@ export function installAuditPolicy(ctx, home, { profileOf = () => undefined, max
     return out.filter(Boolean).join('\n') + (out.filter(Boolean).length ? '\n' : '');
   };
 
+  // An approval card that waits after our ask: remember the tool call and append the later
+  // resolution as its own `approval` event (the first event stays append-only and unchanged).
+  const pendingAsks = new Map(); // `${chat}\n${callId}` → pending tool info
+  const pendingApprovals = new Map(); // approval id → pending tool info
+  const rememberPending = (map, key, value) => {
+    map.delete(key); map.set(key, value);
+    if (map.size > 500) map.delete(map.keys().next().value);
+  };
+  ctx.on?.('session/event', (session, event) => {
+    if (!state.on || closed || !event || typeof event.type !== 'string') return;
+    const chatOf = () => rootIdOf({ id: session?.id, session });
+    if (event.type === 'turn/end') {
+      // An ask that never reached an approval card is stale once its turn ended.
+      const chat = chatOf();
+      for (const [k, v] of [...pendingAsks]) if (v.chat === chat) pendingAsks.delete(k);
+      return;
+    }
+    if (event.type === 'tool/result') {
+      const callId = event.data?.message?.source?.callId;
+      if (typeof callId === 'string' && callId !== '') pendingAsks.delete(chatOf() + '\n' + callId);
+      return;
+    }
+    if (event.type === 'approval/asked') {
+      const d = event.data;
+      if (!plain(d) || !text(d.id, 1, 128)) return;
+      const chat = chatOf();
+      const callId = typeof d.callId === 'string' && d.callId !== '' ? d.callId : '';
+      let info;
+      if (callId !== '') {
+        // An explicit call id must match exactly; never consume another call's pending ask.
+        const key = chat + '\n' + callId;
+        info = pendingAsks.get(key);
+        if (info !== undefined) pendingAsks.delete(key);
+      } else {
+        for (const [k, v] of [...pendingAsks].reverse()) if (v.chat === chat && (!d.toolName || v.tool === d.toolName)) { info = v; pendingAsks.delete(k); break; }
+      }
+      if (info === undefined) return;
+      rememberPending(pendingApprovals, d.id, { ...info, auto: typeof d.reason === 'string' && /auto\s*review/i.test(d.reason) });
+      return;
+    }
+    if (event.type === 'approval/decided') {
+      const d = event.data;
+      if (!plain(d) || !text(d.id, 1, 128)) return;
+      const info = pendingApprovals.get(d.id);
+      if (info === undefined) return;
+      pendingApprovals.delete(d.id);
+      const outcome = typeof d.outcome === 'string' ? d.outcome.slice(0, 40) : 'decided';
+      const allowed = ['allowed-once', 'allowed-always', 'allowed', 'approved'].includes(outcome);
+      const cancelled = ['cancelled', 'canceled'].includes(outcome);
+      append({
+        type: 'approval', tool: info.tool, decision: allowed ? 'allow' : 'block', approver: cancelled ? 'system' : info.auto ? 'auto' : 'user',
+        project: info.project, chat: info.chat, profile: info.profile, argsHash: info.argsHash, argsKeys: info.argsKeys,
+        reason: `Approval ${outcome}`, source: info.source, sourceId: info.sourceId, approval: d.id,
+      });
+    }
+  });
+
   // Enforce rules after the native gates. A deny stays a deny; an ask stays an
   // ask unless the policy blocks it. Only an allowed tool can become ask/block.
   ctx.on?.('tools/pre-execute', async (exec, next) => {
@@ -327,6 +474,16 @@ export function installAuditPolicy(ctx, home, { profileOf = () => undefined, max
       }
     }
     recordTool({ tool, args: exec?.arguments, agent: exec?.agent, decision: kind === 'deny' ? 'block' : kind, reason, approver });
+    if (kind === 'ask' && typeof exec?.callId === 'string' && exec.callId !== '') {
+      const agent = exec?.agent, header = agent?.session?.header;
+      const profile = profileOf(agent); const from = sourceInfoOf(agent);
+      const cwd = typeof header?.cwd === 'string' ? header.cwd : '';
+      rememberPending(pendingAsks, rootIdOf(agent) + '\n' + exec.callId, {
+        chat: rootIdOf(agent), callId: exec.callId, tool, argsHash: hash(JSON.stringify(exec?.arguments ?? null)), argsKeys: argKeys(exec?.arguments),
+        project: cwd ? basename(cwd) : '', profile: profile?.name ?? '',
+        source: from?.source ?? (header?.origin === 'subagent' ? 'subagent' : profile ? 'profile' : 'main'), sourceId: from?.sourceId ?? '',
+      });
+    }
     return decision;
   }, { prepend: true });
 
@@ -367,6 +524,21 @@ export function installAuditPolicy(ctx, home, { profileOf = () => undefined, max
             audit({ type: 'policy.add', pattern: rule.pattern, action: rule.action });
             return reply(view());
           }
+          if (plain(body) && body.action === 'move-rule' && typeof body.id === 'string' && ['up', 'down'].includes(body.direction) && Object.keys(body).length === 3) {
+            const index = state.rules.findIndex((r) => r.id === body.id);
+            if (index < 0) return reply({ error: 'Unknown policy rule' }, 404);
+            const target = body.direction === 'up' ? index - 1 : index + 1;
+            if (target < 0 || target >= state.rules.length) return reply(view());
+            const prevRules = state.rules;
+            const next = [...state.rules];
+            [next[index], next[target]] = [next[target], next[index]];
+            state.rules = next;
+            try { saveState(); } catch (error) { state.rules = prevRules; throw error; }
+            const rule = state.rules[target];
+            recordPolicy('policy:move', `Moved policy rule ${rule.pattern} (${rule.action}) to ${target + 1}`);
+            audit({ type: 'policy.move', ruleId: rule.id, direction: body.direction });
+            return reply(view());
+          }
           if (plain(body) && body.action === 'remove-rule' && typeof body.id === 'string' && Object.keys(body).length === 2) {
             const removed = state.rules.find((r) => r.id === body.id);
             if (!removed) return reply({ error: 'Unknown policy rule' }, 404);
@@ -395,7 +567,8 @@ export function installAuditPolicy(ctx, home, { profileOf = () => undefined, max
   });
 
   ctx.effect?.(() => () => {
-    closed = true; listeners.clear();
+    closed = true; listeners.clear(); pendingAsks.clear(); pendingApprovals.clear();
   }, 'dsh-composer-plus: audit policy');
-  return { record, recordTool, view, exportLines, ready: Promise.resolve(), isOn: () => state.on && !closed, integrity: () => integrity, onSwitch: (fn) => { listeners.add(fn); return () => listeners.delete(fn); } };
+  const status = () => ({ on: state.on && !closed, integrity, full, archives: archiveCount(), rules: state.rules.length, builtIn: AUDIT_BUILTIN });
+  return { record, recordTool, view, exportLines, status, ready: Promise.resolve(), isOn: () => state.on && !closed, integrity: () => integrity, onSwitch: (fn) => { listeners.add(fn); return () => listeners.delete(fn); } };
 }

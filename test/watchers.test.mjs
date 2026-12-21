@@ -7,7 +7,7 @@ import { createHash } from 'node:crypto';
 import { constants, linkSync, readFileSync, readdirSync, mkdtempSync, mkdirSync, realpathSync, symlinkSync, writeFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { installWatchers } from '../src/watchers.mjs';
+import { installWatchers, jobErrorKey } from '../src/watchers.mjs';
 
 const rule = { workspaceId: 'w', source: 'workflow', condition: 'failure', action: 'notify',
   intervalMinutes: 5, budget: 3, quiet: '', window: '', dedupeKey: '' };
@@ -51,7 +51,7 @@ function fixture(t) {
       return ok(JSON.stringify(args[5].includes('actions/') ? { workflow_runs: [{ id: 7, conclusion: 'failure' }] } : [{ id: 8, body: 'SECRET' }]));
     },
   };
-  function restart() { dispose?.(); installWatchers(ctx, home, deps); }
+  let handle; function restart() { dispose?.(); handle = installWatchers(ctx, home, deps); }
   restart();
   t.after(() => { dispose(); rmSync(home, { recursive: true, force: true }); });
   async function request(body, status = 200, route = 'watcher-rules') {
@@ -61,6 +61,7 @@ function fixture(t) {
     return data;
   }
   return { root, dir, file, agent, guards, services, scoped, ctx, events, deps, hooks, commands, workspace, restart, request, dispose: () => dispose(),
+    status: () => handle.status(), sourceOf: (agent) => handle.sourceOf(agent),
     advance: (minutes = 6) => { clock += minutes * 60000; },
     toggle: on => request(on === undefined ? undefined : { on }, 200, 'watchers'),
     add: async (patch = {}, status) => (await request({ action: 'add', rule: { ...rule, ...patch } }, status)).rules?.at(-1).id,
@@ -605,4 +606,63 @@ test('direct plan owns root after admission until turn end, resume skips stale p
   const resumed = (await f.request()).rules.at(-1);
   assert.equal(resumed.used, 0);
   assert.equal(resumed.nextCheck, new Date(2026, 1, 1, 23, 47).getTime());
+});
+
+test('profile-bound watcher plan, source ids and diagnostics status', async t => {
+  const f = fixture(t);
+  const binds = [], unbinds = [];
+  const profile = { id: 'prof_11111111-1111-1111-1111-111111111111', name: 'ci-doctor', displayName: 'CI Doctor', schedule: null, defaultProjectId: null, secretScope: 'session', watchers: [] };
+  let boundRule; let bindOk = true;
+  f.deps.profiles = {
+    isOn: () => true,
+    forWatcher: (id) => (id === boundRule ? profile : undefined),
+    bind: (sessionId, p, source) => { binds.push([sessionId, p.id, source]); return bindOk; },
+    unbind: (sessionId, source) => { unbinds.push([sessionId, source]); return true; },
+  };
+  f.restart();
+  await f.toggle(true);
+  assert.equal(f.status().on, true);
+  assert.equal(f.status().storage, 'ok');
+  const id = await f.add({ action: 'plan', budget: 1 });
+  boundRule = id;
+  const data = await f.check(id);
+  assert.equal(data.rules[0].used, 1);
+  assert.deepEqual(binds, [['new', profile.id, 'watcher:' + id]], 'the plan chat is bound to the profile whose watchers list the rule');
+  assert.deepEqual(f.sourceOf(f.agent), { source: 'watcher', sourceId: id }, 'watcher source id while the plan runs');
+  assert.equal(f.sourceOf({ id: 'other', session: { id: 'other', header: {} } }), undefined);
+  // Removing the rule revokes the plan and releases its binding.
+  await f.request({ action: 'remove', id });
+  assert.ok(unbinds.some(([s, src]) => s === 'new' && src === 'watcher'));
+  assert.deepEqual(f.sourceOf(f.agent), { source: 'watcher', sourceId: '' }, 'protected plan session keeps its watcher source after the rule goes');
+  // A failed profile binding stops the plan before its prompt.
+  const before = f.events.length;
+  const id2 = await f.add({ action: 'plan', budget: 1, dedupeKey: 'second' });
+  boundRule = id2; bindOk = false;
+  const bad = await f.check(id2);
+  assert.equal(bad.rules.at(-1).error, 'Profile binding unavailable');
+  assert.equal(f.events.slice(before).some((e) => e === '/plan'), false, 'no /plan after a failed binding');
+  // A /plan failure after a successful binding rolls the binding back.
+  const agent2 = { ...f.agent, id: 'new2', session: { id: 'new2', header: { cwd: f.root } },
+    inbox: { nextStep: [], nextTurn: [], remove() {} }, cancel: () => {} };
+  f.ctx.sessionController.create = async () => ({ sessionId: 'new2' });
+  const resolve = f.ctx.sessionController.resolveAgent;
+  f.ctx.sessionController.resolveAgent = async (sid) => (sid === 'new2' ? { agent: agent2 } : resolve(sid));
+  const id3 = await f.add({ action: 'plan', budget: 1, dedupeKey: 'third' });
+  boundRule = id3; bindOk = true;
+  f.commands.execute = async () => ({ result: { kind: 'error' } });
+  const unbindsBefore = unbinds.length;
+  const failedPlan = await f.check(id3);
+  assert.ok(failedPlan.rules.at(-1).error, 'plan failure reported');
+  assert.ok(unbinds.slice(unbindsBefore).some(([sid, src]) => sid === 'new2' && src === 'watcher:' + id3), 'binding rolled back after /plan fails');
+  assert.deepEqual(jobErrorKey('transient'), 'transient');
+  assert.equal(jobErrorKey('path /Users/x/secret'), undefined);
+  assert.equal(jobErrorKey('x'.repeat(65)), undefined);
+  assert.equal(jobErrorKey({ code: 'network' }), undefined);
+  // Status reports counts and durable job state without rule text.
+  f.ctx.sessionController.resolveAgent = async () => ({ agent: f.agent });
+  const st = f.status();
+  assert.equal(st.rules, 2);
+  assert.ok(st.jobs && st.jobs.byState && typeof st.jobs.total === 'number');
+  assert.equal(JSON.stringify(st).includes(f.root), false, 'status has no paths');
+  f.dispose();
 });

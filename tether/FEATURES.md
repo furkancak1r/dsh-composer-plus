@@ -113,6 +113,8 @@ While a Composer Plus action in this table waits for the Mac, Tether shows a wai
 | autoBackup | no | A schedule on the Mac; its switch is a Host switch, which the phone never changes. |
 | sessionDoctor | no | The check and the repair read and replace the Mac's session logs; they run on the Mac (Settings → Composer Plus → Session log check, or the rescue console). |
 | rescueConsole | no | A terminal menu in the Mac's backup folder for when dsh is closed or cannot start; a phone cannot reach dsh then. |
+| diagnostics | no | Desktop-only Settings view and JSON export of Host storage metadata, switch states, audit integrity and watcher/job counts; the phone has no screen for it and the route is not in PLUS. |
+| turnDuration | no | The hover info row under dsh chat replies is desktop-only; the phone chat has no hover info row. |
 
 ## Assistant chat: gaps
 

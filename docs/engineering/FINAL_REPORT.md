@@ -1,41 +1,54 @@
-# Final report — Composer Plus ultimate harness continuation (2026-12-21)
+# Final report — Composer Plus 1.50.0 (U22–U26, 2026-12-21)
 
 ## Scope completed in this pass
 
-Base: `main d54da380` (release 1.46.0). New work is committed on `main` as the U17/U18 change-set commit (see `git log`).
+Base: `main 8f978af6` (release 1.49.0). Work is in the 1.50.0 release commit on `main` (see `git log`).
 
-1. **U17 Agent profiles (8B.3, P1)** — shipped core profile layer:
-   - Host module `src/agent-profiles.mjs`: validated/checksummed private storage, desktop-only `/api/composer-plus.agent-profiles`, `@name` binding at message start, subagent root inheritance, prompt section, hidden profile note, optional model apply, tool allowlist, approval policy (`default`/`ask`/`read-only`), audit events, removal/off cleanup.
-   - Profile memory isolation in `installMemory`: `none` disables memory tools/section, `profile` uses isolated `memory/profiles/<id>` store, `project` keeps project memory.
-   - Client `agentProfiles` feature: Settings switch + manager panel, templates (CI doctor, PR reviewer, dependency updater, release manager), edit/remove, field validation, one save at a time; off by default.
-   - Screenshot `assets/features/agentProfiles.webp` (30,816 bytes), 13-language strings, feature/route/limits/README/llms docs, Tether parity row.
-   - Tests: `test/agent-profiles.test.mjs`; `test/agent-profiles-client.test.mjs`; `test/browser-agent-profiles.mjs` PASS on dsh 0.2.0-rc.2 and 0.2.1-rc.2 (switch, template, reload, real `@mention` turn, off).
-   - Status: **PARTIAL** — core verified; task-board assignment/filter, wiring of `defaultProjectId`/`watchers`, secret scope, and schedule remain open.
+1. **U22 Profile automation (8B.3 gap)** — `src/agent-profiles.mjs`, new `src/profile-schedules.mjs`, `src/watchers.mjs`, `src/secrets.mjs`, `index.js` and client panel:
+   - `secretScope: 'session'|'none'` (default `session`) refuses `request_secret` before an ask opens; legacy records normalize to `session`.
+   - `watchers` list binds matching watcher plan chats to the profile; `/plan`/setup failures roll the binding back.
+   - Weekly `schedule` creates/reuses a dedicated chat in `defaultProjectId` (or first project), creates one dsh Automation task (both service shapes), binds the chat, applies the profile model best-effort; edits recreate, removal/profile removal/switch-off delete; failed removal/missing service keeps the tracked entry + error and retries; create/bind/save/old-removal failures roll back.
+   - Task-board New task uses the active profile's default project when All projects + profile filter is active.
+   - Settings panel fields + `profileScheduleDays` parser; 13-language strings/docs/limits; Tether rows; tests.
 
-2. **U18 Action audit log and policy editor (8B.5, P2)** — shipped:
-   - Host module `src/audit-policy.mjs`: append-only hash-chained JSONL (`audit/events.jsonl` + `events.N.jsonl` archives), SHA-256 chain verification, tamper/non-private fail-closed, rotation at 256 KiB, archive cap 32 without deletion, desktop-only `/api/composer-plus.audit-log` (GET filters/export, POST switch/rules, no delete), policy rules (`allow`/`ask`/`block`, `*`/`?` patterns) that cannot loosen native deny/ask or Protected files/Blocked commands.
-   - Redaction: argument values/message content never logged; `argsHash` + non-sensitive key names only; `redactReason` strips tokens/Bearer/key-value secrets and control chars.
-   - Client `auditLog` feature: Settings switch + panel with project/chat/tool/decision filters, event list with decision chips and reasons, JSONL export, rule editor with built-in rules note; off by default.
-   - Screenshot `assets/features/auditLog.webp` (47,056 bytes), 13-language strings, feature/route/limits/README/llms docs, Tether parity row.
-   - Tests: `test/audit-policy.test.mjs`; `test/browser-audit-log.mjs` PASS on dsh 0.2.0-rc.2 and 0.2.1-rc.2 (switch, rule, reload, real blocked `bash` tool call, filter/export, rule removal, off).
-   - Status: **VERIFIED** with documented limits (`approver: pending` for asks, watcher/job source not mapped, redaction residual risk, no repair CLI).
+2. **U23 Audit follow-ups (8B.5)** — `src/audit-policy.mjs`, `scripts/audit-log.mjs`, client panel:
+   - `approval/asked` + `approval/decided` append follow-up `type: 'approval'` events (`approver: user|auto`, cancelled `system`) with exact `callId` matching; stale asks clear on `tool/result`/`turn/end`.
+   - `sourceId` (watcher rule/job/schedule) and `approval` fields; `schedule` source; `move-rule` up/down with rollback/audit; UI rule ordering.
+   - `verifyAuditLog`/`repairAuditLog` + CLI `verify|repair [--home]`: metadata/hash-only output; repair moves broken log to owner-only `audit/broken-<timestamp>/` without deleting/rewriting and returns ok only after fresh verify; refuses non-private/symlinked audit dir; documented to run with dsh stopped.
 
-3. **Engineering evidence set (Phase 17)** — `docs/engineering/` now contains `BASELINE.md`, `AUDIT.md`, `ROADMAP.md`, `PROGRESS.md`, `ARCHITECTURE.md`, `THREAT_MODEL.md`, `SECURITY.md`, `COMPATIBILITY.md`, `TEST_MATRIX.md`, `DECISIONS.md`, `KNOWN_LIMITATIONS.md`, `ACCEPTANCE.md`, `FINAL_REPORT.md`, plus existing `AGENT_RELIABILITY.md` and `PERFORMANCE.md`.
+3. **U24 Diagnostics (Phase 11, new feature `diagnostics`)** — new `src/diagnostics.mjs`, client `createDiagnostics`/`DiagnosticsPanel`, route `/api/composer-plus.diagnostics`:
+   - Off by default, desktop-only, checksummed private `diagnostics.json`, strict `{on}` body.
+   - Metadata-only allowlisted storage health (size/private/checksumOk for profiles/bindings/audit state), known Host switch states, audit integrity, sanitized watcher/job counts; no contents/secrets/chat/project/profile ids/absolute paths.
+   - Redacted JSON export; Settings download merges browser feature switch snapshot, route export returns Host view only.
+   - Screenshot `assets/features/diagnostics.webp` (59,034 bytes), 13-language strings/docs/limits, Tether row, unit + browser tests.
 
-4. **Verification evidence**
-   - `npm test` → `test:all: 212/212 passed` (final run recorded below after review fixes).
-   - Focused: `agent-profiles.test.mjs`, `audit-policy.test.mjs`, `locale.test.mjs` (11 languages × 6787 strings), `toggles.test.mjs` (100 rows), `category-filter.test.mjs`, `feature-filter.test.mjs`, `shots.test.mjs` (99 images), `feature-docs.test.mjs` (101 rows × 13 pages), `routes.test.mjs` (153 route methods), `readme-labels.test.mjs` (12470 labels), `tether-parity.test.mjs` (100 features), `browser-inventory.test.mjs` (3 smoke, 106 manual, 109 total).
-   - Real browser tests on both dsh 0.2.0-rc.2 and 0.2.1-rc.2 for profiles and audit log; SHOT=1 used only for the changed feature each time; `git status --short assets/features` lists only the two new images.
+4. **Turn duration (user request)** — client-only on-by-default feature `turnDuration` in `conversation.chat.assistant-actions` (id `turn-duration`, order 5):
+   - The hover info row under a finished AI reply shows hours/minutes/seconds from dsh's turn-tail start/end times; only `reason.kind === 'completed'` shows a duration (aborted/failed/blocked/stopped/unknown show nothing); minimum 1 s; localized units; per-chat-snapshot WeakMap index.
+   - Screenshot `assets/features/turnDuration.webp` (3,214 bytes), 13-language strings/docs/limits, Tether row, unit + browser tests.
+
+5. **U25 Modular split Phase 1 + architecture gate**:
+   - `client.js` is now generated byte-for-byte from `src/client/manifest.json` fragments (9 files including language block and settings-tools fragment) via `scripts/build-client.mjs` (`--check` in `npm test`); `scripts/build-locales.mjs` writes the language fragment and rebuilds; portable main detection.
+   - Host leaf modules extracted: `src/host/tools.mjs`, `src/secrets.mjs`, `src/default-workspace.mjs` (private settings store), `src/send-first.mjs`; all exports re-exported from `index.js`; audit stays last tool gate (diagnostics read-only installer follows).
+   - `CODE_FILES`/`codeChanged` includes local `src/**` import closure; `scripts/live-copy-check.mjs` compares `src/**` blobs and rejects non-regular live entries; `.gitattributes` LF; `test/architecture.test.mjs` gate added to `test:all`.
+
+6. **U26 Review, benchmark, release**:
+   - Three independent read-only review passes (security, correctness/edge cases, docs/tests/compat); all P1/P2 findings and applicable P3 fixed with tests (see `PROGRESS.md` U26).
+   - `scripts/bench-agent-layer.mjs` + `PERFORMANCE.md` agent-layer microbenchmark (off 0.29/0.71 µs, profile 0.38/1.25 µs, audit 33.71/83.58 µs, both 30.33/73.83 µs median/p95; in-process tool gate only, no release-level speed claim).
+   - Engineering docs updated; version 1.50.0; `release-notes.json` in 13 languages; README version notes in 13 files; release commit/CI/GitHub/npm/live copy per `AGENTS.md`.
+
+## Verification evidence
+
+- `npm test` → `test:all: 218/218 passed` after review fixes and before the release commit (includes `build:client --check`, `build-locales --check`, `build-docs --check`, `test/architecture.test.mjs`).
+- Focused: `profile-schedules`, `secret-input`, `watchers` (33), `agent-profiles`, `agent-profiles-client`, `audit-policy`, `diagnostics`, `diagnostics-client`, `turn-duration-client`, `task-board-client`, `live-copy-check`, `toggles` (102 switches, 77 on), `shots` (101 images), `feature-docs` (103 rows × 13 pages), `routes` (155 methods), `readme-labels` (12,514 labels), `tether-parity` (102 features, 61 in Tether), `locale` (11 languages × 6,841 strings).
+- Browser on dsh 0.2.0-rc.2: `test/browser-diagnostics.mjs` SHOT=1 pass (59,034-byte screenshot; title/switch/sections visible); `test/browser-turn-duration.mjs` SHOT=1 pass (3,214-byte screenshot; reply + duration row). Both also PASS on dsh 0.2.2-rc.5 (no SHOT). Older `browser-agent-profiles.mjs` / `browser-audit-log.mjs` evidence on 0.2.0-rc.2 and 0.2.1-rc.2 remains recorded in `IMPLEMENTATION_PLAN.md`.
+- Live copy check: `scripts/live-copy-check.mjs` now compares `client.js`, `index.js`, `src/**`, `backup.mjs`, `package.json` runtime fields, `release-notes.json`, `memory-candidates.py` and `tether/gateway/*`; updated per AGENTS.md after publish (state in `IMPLEMENTATION_PLAN.md`).
 
 ## Not done / deferred (truthful gaps)
 
-- **8B.4 Slack/Telegram channels: DEFERRED.** External credentials/bot infrastructure, new network surface, allowlist/replay/rate-limit/thread-mapping/redaction security requirements and no offline integration harness. Prerequisite layer (profiles + audit) is now present. See `DECISIONS.md` D8B.4.
-- **Phase 1 modular split: PARTIAL.** `client.js` (~7.2 MB) and `index.js` (~1.45 MB) remain monolithic; new Host features live in `src/*.mjs`. Dedicated incremental split with boundary/cycle gates is next.
-- **8B.3 gaps**: `defaultProjectId`/`watchers` automation wiring; optional secret scope; schedule. Task-board profile assignment/filter was added in U19 after the 1.47.0 release.
-- **Phase 11 diagnostics**: no unified diagnostics bundle/export.
-- **Phase 19 independent review**: one read-only reviewer pass requested; result recorded below (update `PROGRESS.md` after it returns). Full seven-role review board not run.
-- **New release**: 1.46.0 is the latest published release; U17/U18 are not yet version-bumped, released, or copied to the live dsh folder. Per AGENTS.md that needs its own release commit/notes/CI/GitHub/npm/live-copy steps and explicit owner direction.
-
-## Review result
-
-One read-only `auto-reviewer` pass on the uncommitted diff reported **P0 0, P1 2, P2 4, P3 4**. All findings were verified against source/tests and fixed; details and new tests are in `PROGRESS.md` ("Independent review round"). Summary: audit hook is now outermost (`prepend: true`), `@name` requires human provenance and ignores subagent prompts, memory suggestions respect profile scope, audit redaction covers auth/URL/CLI/key patterns, client stores are single-flight, `rootIdOf` handles forks and missing parents (fail-closed for unresolved subagents), restart strings added in 13 languages, persistence rolls back on failed writes, policy changes are audited, and log append rejects non-regular files with `O_NONBLOCK`. Re-ran `npm test` and browser tests after fixes.
+- **8B.4 Slack/Telegram channels: DEFERRED** (credentials, network surface, allowlist/replay/rate-limit/redaction, offline harness; see `DECISIONS.md` D8B.4 and `KNOWN_LIMITATIONS.md`).
+- **Phase 1 modular split: PARTIAL** — client is generated from fragments but still one bundle; `index.js` remains large; closure-based client extraction/lazy languages not done.
+- **Phase 19 full seven-role review board**: three read-only review passes run; full board not run.
+- **Profile schedule recovery**: cleanup retry only on next profile change/start; failed rollback save can leave disk ahead until next save.
+- **Audit repair**: no live-Host guard; operator must stop dsh.
+- **PDOS limits** (stall/spend, cross-process locking, self-report verification) remain per `AGENT_RELIABILITY.md`.
+- **No release-level browser speed claim**; new benchmark is tool-gate microbenchmark only.

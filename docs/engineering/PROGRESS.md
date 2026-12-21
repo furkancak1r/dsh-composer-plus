@@ -67,3 +67,58 @@ No P0 findings. Remaining limits documented in `KNOWN_LIMITATIONS.md`.
 - **Changes**: `client.js` (`DecisionDialog`: `hadOpen` + layout effect closes when the open decisions/notes count reaches zero); `test/decision-dialog.test.mjs` and `test/browser-card-stack.mjs` updated to expect the close and the focus return; `docs/features.json` (13 languages + llms) and generated docs.
 - **Tests**: `node test/decision-dialog.test.mjs` passes; full `npm test` 212/212; `browser-card-stack.mjs` PASS on dsh 0.2.0-rc.2 (dialog closes by itself after the last choice and after the last note, focus returns to the buttons).
 - **Status**: VERIFIED (Mac only; Tether has no Kararlar dialog).
+
+## U22 — Profile automation fields (8B.3 gap, P2)
+
+- **Description**: wire `defaultProjectId`, `watchers`, `secretScope` and weekly `schedule` on agent profiles; bind matching watcher plan chats to the profile; refuse `request_secret` when `secretScope: 'none'`; use the active profile's default project for task-board New task when All projects is selected and a profile filter is active.
+- **Changes**: `src/agent-profiles.mjs` (fields validation/normalization `secretScope` default `session`, `schedule` shape/time/weekdays/prompt, `onChange`/`forWatcher`/`section`); new `src/profile-schedules.mjs` (one dsh Automation task per scheduled profile in default/first project, dedicated chat create/reuse, binding, best-effort model apply, cleanup/rollback); `src/watchers.mjs` (profile binding for listed rules, source ids, status); `src/secrets.mjs` profile refusal; `index.js` wiring (`applyProfileModel`, `installProfileSchedules`, `profiles` in watchers/secrets/board); `client.js` Agent profiles panel fields (`secretScope`, schedule time/days/prompt, parsed with `profileScheduleDays`), board New task default project; en/zh + 11 locales; docs/features.json 13-language how/llms + limits; Tether rows; tests `test/agent-profiles.test.mjs`, `test/agent-profiles-client.test.mjs`, `test/profile-schedules.test.mjs`, `test/secret-input.test.mjs`, `test/watchers.test.mjs`, `test/task-board-client.test.mjs`.
+- **Test evidence**: focused tests pass; full `npm test` 218/218; browser `test/browser-agent-profiles.mjs` earlier on both RCs; schedule client parsing covered in `agent-profiles-client.test.mjs`.
+- **Status**: VERIFIED (with limits: dsh schedule service required, cleanup retry on next change/start, model apply best-effort).
+
+## U23 — Audit follow-ups (8B.5 follow-up, P3)
+
+- **Description**: record later approval resolution/approver for asks, map watcher/job/schedule source ids, explicit policy rule order in UI/API, and verify/repair CLI.
+- **Changes**: `src/audit-policy.mjs` (`type: 'approval'` follow-up events from `approval/asked`+`approval/decided` with exact `callId` match, stale clearing on `tool/result`/`turn/end`, `approver user|auto`, cancelled `system`; `sourceId`/`approval` fields; `schedule` source; `move-rule` up/down with rollback/policy audit; `verifyAuditLog`/`repairAuditLog` metadata-only, backup move, fresh verify, private/symlink dir check); `scripts/audit-log.mjs` CLI; `index.js` source/sourceId mapping; `client.js` Audit log panel rule up/down, approver/sourceId display; locales/docs/Tether/limits; tests `test/audit-policy.test.mjs`.
+- **Test evidence**: `node test/audit-policy.test.mjs` pass (approval mismatch/cancelled/stale, source id, move-rule, repair failure/retry, CLI); full `npm test` 218/218.
+- **Status**: VERIFIED (with limits: repair run with dsh stopped; asks not routed through audit hook are not resolved).
+
+## U24 — Unified diagnostics (Phase 11, new feature `diagnostics`)
+
+- **Description**: one desktop-only, off-by-default diagnostics view/export: metadata-only storage health allowlist, Host/browser switch states, audit status, watcher/job counts, redacted JSON.
+- **Changes**: new `src/diagnostics.mjs` (checksummed `diagnostics.json`, desktop route GET/POST `{on}` + `?action=export`, allowlisted metadata only, valid raw-SHA-256 audit state checksum check, sanitized watcher job error keys); `client.js` `createDiagnostics` single-flight store + `DiagnosticsPanel` (switch, refresh, sections, Settings export merges browser feature switches, redaction note), `FEATURES`/`OFF_BY_DEFAULT`/`SHOT_OF`, `SHOTS`; `index.js` route + handles; `assets/features/diagnostics.webp` (59,034 bytes via `test/browser-diagnostics.mjs SHOT=1`); en/zh + 11 locales; docs/features.json + route + 13-language how/llms; limits 13; Tether row; `test/diagnostics.test.mjs`, `test/diagnostics-client.test.mjs`; toggles/shots/routes/feature-docs/locale tests updated.
+- **Test evidence**: `node test/diagnostics.test.mjs`, `node test/diagnostics-client.test.mjs` pass; browser `test/browser-diagnostics.mjs` pass on dsh 0.2.0-rc.2 (SHOT=1, clean title/switch screenshot) and dsh 0.2.2-rc.5 (no SHOT); full `npm test` 218/218.
+- **Status**: VERIFIED (with documented limits).
+
+## Turn duration — hover info row shows how long a finished reply took (user request)
+
+- **Description**: “ai yanıtına hover gelince altta bilgiler çıkıyor ya orada kaç dk saat saniyeden tamamlamış o da görünsün” — the hover info row under a finished AI reply shows hours/minutes/seconds; non-completed turns show nothing.
+- **Changes**: `client.js` (`TurnDuration` in `conversation.chat.assistant-actions`, id `turn-duration`, order 5; `durationIndex` WeakMap cache per chat snapshot; only `reason.kind === 'completed'`; minimum 1 s; localized units via `turnDuration.took/hours/minutes/seconds`), `FEATURES`/`OFF_BY_DEFAULT`/`SHOT_OF`, `SHOTS`; en/zh + 11 locales; docs/features.json 13-language how/llms + limits; Tether row; `assets/features/turnDuration.webp` (3,214 bytes via `test/browser-turn-duration.mjs SHOT=1`); `test/turn-duration-client.test.mjs`.
+- **Test evidence**: `node test/turn-duration-client.test.mjs` pass (h/m/s, clamp 1 s, all non-completed reasons hidden, unknown/missing, two-message index, localized units); browser `test/browser-turn-duration.mjs` pass on dsh 0.2.0-rc.2 (SHOT=1) and dsh 0.2.2-rc.5 (no SHOT); full `npm test` 218/218.
+- **Status**: VERIFIED (desktop only; phone chat has no hover info row).
+
+## U25 — Modular split Phase 1 + architecture gate
+
+- **Description**: byte-preserving client fragments, Host leaf module extraction, cycle/boundary/order gate, `src/**` closure in codeChanged/live-copy-check.
+- **Changes**: `src/client/manifest.json` + 9 fragments (`00-header.js`, `10-core.js`, `20-languages.js`, `30-core.js`, `35-settings-tools.js`, `40-settings-panels.js`, `45-feature-registry.js`, `50-settings-ui.js`, `60-apply.js`); `scripts/build-client.mjs` (+ `--check`, `build:client` script, `test:all` check); `scripts/build-locales.mjs` writes language fragment + rebuilds client, portable `pathToFileURL(resolve(argv[1]))`; Host modules `src/host/tools.mjs`, `src/secrets.mjs`, `src/default-workspace.mjs`, `src/send-first.mjs` extracted with re-exports; private settings store hardened; `CODE_FILES` includes local `src/**` import closure; `scripts/live-copy-check.mjs` compares `src/**` tree (blob hashes) and rejects non-regular live entries; `.gitattributes` LF; `test/architecture.test.mjs` added to `test:all`; `test/live-copy-check.test.mjs` extended; AGENTS.md live-copy copy list updated.
+- **Test evidence**: `node scripts/build-client.mjs --check`, `node scripts/build-locales.mjs --check`, `node test/architecture.test.mjs`, `node test/live-copy-check.test.mjs` pass; client.js byte-identical after split; full `npm test` 218/218.
+- **Status**: PARTIAL (client still one generated bundle; Host leaf extraction incremental; gate in place).
+
+## U26 — Review board, benchmark, release 1.50.0
+
+- **Review**: three independent read-only passes on the full uncommitted diff (security, correctness/edge cases, docs/tests/compat). Findings fixed with tests:
+  - **P1** `src/secrets.mjs` missing `realpath` import (symlinked home/storage bypassed secret file gate) — fixed + symlinked-home and folder-swap tests.
+  - **P2** secrets sweep followed a swapped-in symlinked folder — fixed (`lstat` real-dir guard) + test.
+  - **P2** profile-schedules cleanup forgot tasks when removal failed/missing service, and left created chats/tasks/bindings on create/bind/save/old-removal failure — fixed with tracked-state retention, rollback and error retry + tests; model apply wired; unchanged-signature error clearing persisted.
+  - **P2** diagnostics audit checksum double-stringified — fixed with raw SHA-256 helper + valid-state test.
+  - **P2** audit approval fallback could consume wrong pending ask; stale asks never cleared; cancelled attribution — fixed exact callId, tool/result+turn/end clearing, `system` approver + tests.
+  - **P2** `repairAuditLog` returned ok on failed/partial moves and followed symlinked audit dir — fixed fresh verify, real private dir check, rollback/cleanup, failure test.
+  - **P2** watcher profile binding leaked when `/plan`/setup failed — fixed try/catch unbind + test; watcher lastError keys sanitized + `jobErrorKey` test.
+  - **P2** client schedule weekdays parsed empty as 0 — fixed `profileScheduleDays` (blank/trailing/invalid/dedupe/sort) + test.
+  - **P2** diagnostics screenshot cut title/switch — browser test now scrolls row top, asserts title/switch in viewport, taller clip, regenerated 59,034-byte image; reload waits for GET/checked state.
+  - **P2** `build-locales.mjs` main detection failed on Windows/spaces — fixed `pathToFileURL(resolve(argv[1]))`.
+  - **P2** docs/ROUTES missing `move-rule` — features.json + regenerated docs.
+  - **P3** diagnostics wording “paths” → “absolute paths” in client/locales/docs; route export vs Settings browser-switch merge clarified; Tether rows moved to main table; TurnDuration only completed + cached per snapshot; architecture test scans src routes and asserts audit prepend; dead test assertion removed; live-copy-check symlink comment/handling; browser-turn-duration waits/regex/clip fixed; default-workspace private store hardened.
+- **Benchmark**: `scripts/bench-agent-layer.mjs` created; 5,000 calls: off 0.29 µs median / 0.71 µs p95; profile on 0.38/1.25 µs; audit on 33.71/83.58 µs; both 30.33/73.83 µs (in-process tool gate only; no release-level speed claim). Recorded in `PERFORMANCE.md`.
+- **Docs**: `AUDIT`, `ARCHITECTURE`, `KNOWN_LIMITATIONS`, `ROADMAP`, `TEST_MATRIX`, `SECURITY`, `COMPATIBILITY`, `ACCEPTANCE`, `DECISIONS`, `THREAT_MODEL`, `PERFORMANCE`, `PROGRESS`, `FINAL_REPORT`, `IMPLEMENTATION_PLAN` updated.
+- **Release**: version 1.50.0, 13-language `release-notes.json`, README version notes, full `npm test`, commit/push, CI, GitHub release `v1.50.0` with assets, npm publish verify, live copy backup/update including `src/**` closure, live-copy-check MATCH, Obsidian update.
+- **Status**: COMPLETED (release publish/live-copy steps executed per AGENTS.md after the release commit; see `IMPLEMENTATION_PLAN.md` Last checkpoint).

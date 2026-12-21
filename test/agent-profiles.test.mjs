@@ -100,6 +100,11 @@ try {
     { ...base, model: 'not-a-model' }, { ...base, tools: ['read', 'read'] }, { ...base, tools: ['*', 'read'] },
     { ...base, memoryScope: 'everything' }, { ...base, approvalPolicy: 'allow-all' }, { ...base, defaultProjectId: 'bad id' },
     { ...base, watchers: [''] }, { ...base, extra: true }, { ...base, instructions: 'x'.repeat(4001) },
+    { ...base, secretScope: 'all' }, { ...base, secretScope: '' },
+    { ...base, schedule: { time: '25:00', weekdays: [1], prompt: 'x' } }, { ...base, schedule: { time: '7:50', weekdays: [1], prompt: 'x' } },
+    { ...base, schedule: { time: '07:50', weekdays: [], prompt: 'x' } }, { ...base, schedule: { time: '07:50', weekdays: [1, 1], prompt: 'x' } },
+    { ...base, schedule: { time: '07:50', weekdays: [8], prompt: 'x' } }, { ...base, schedule: { time: '07:50', weekdays: [1], prompt: '' } },
+    { ...base, schedule: { time: '07:50', weekdays: [1], prompt: 'x', extra: 1 } }, { ...base, schedule: 'weekly' },
   ]) assert.equal((await call(AGENT_PROFILES_PATH, { action: 'save', profile: bad })).status, 400, JSON.stringify(bad).slice(0, 120));
   let saved = await call(AGENT_PROFILES_PATH, { action: 'save', profile: base });
   assert.equal(saved.status, 200, JSON.stringify(saved.body));
@@ -276,6 +281,24 @@ try {
   assert.equal(profiles.unbind('s-a', 'board'), true);
   assert.equal((await call(AGENT_PROFILES_PATH)).body.bindings['s-a'], undefined);
   assert.equal(profiles.unbind('s-a', 'board'), true);
+  // Automation fields: secret scope and weekly schedule persist; old records default to session/none; onChange fires on save/remove/switch.
+  let changes = 0; const offChange = profiles.onChange(() => { changes += 1; });
+  const nightly = { ...base, name: 'nightly', displayName: 'Nightly', secretScope: 'none', schedule: { time: '07:50', weekdays: [5, 1, 2, 3, 4], prompt: 'Run the nightly checks.' } };
+  const savedNightly = await call(AGENT_PROFILES_PATH, { action: 'save', profile: nightly });
+  assert.equal(savedNightly.status, 200, JSON.stringify(savedNightly.body));
+  const n = savedNightly.body.profiles.find((p) => p.name === 'nightly');
+  assert.equal(n.secretScope, 'none');
+  assert.deepEqual(n.schedule, { time: '07:50', weekdays: [1, 2, 3, 4, 5], prompt: 'Run the nightly checks.' });
+  assert.match(profileSection(n), /secret scope: none/); assert.match(profileSection(n), /schedule: 07:50 \(days 1,2,3,4,5\)/);
+  assert.equal(changes, 1, 'save fires onChange');
+  await call(AGENT_PROFILES_PATH, { action: 'remove', id: n.id });
+  assert.equal(changes, 2, 'remove fires onChange');
+  await call(AGENT_PROFILES_PATH, { on: false }); await call(AGENT_PROFILES_PATH, { on: true });
+  assert.equal(changes, 4, 'switch fires onChange');
+  offChange();
+  assert.equal((await call(AGENT_PROFILES_PATH)).body.profiles.some((p) => p.name === 'ci-doctor' && p.secretScope === 'session' && p.schedule === null), true, 'old records get defaults');
+  assert.equal(profiles.forWatcher('w-1')?.name, 'ci-doctor', 'a watcher rule id resolves its profile');
+  assert.equal(profiles.forWatcher('missing'), undefined);
   console.log('agent-profiles checks passed');
 } finally {
   await rm(root, { recursive: true, force: true });

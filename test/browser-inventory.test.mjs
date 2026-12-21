@@ -46,6 +46,8 @@ const MANUAL = {
   "browser-default-workspace.mjs": "run manually per its header (PLAYWRIGHT + dsh bin); outside the time-bounded CI smoke set",
   "browser-dismiss-task.mjs": "run manually per its header (PLAYWRIGHT + dsh bin); outside the time-bounded CI smoke set",
   "browser-audit-log.mjs": "manual on both dsh RCs: real Settings panel, policy rule, reload, a blocked tool call, audit list/export and cleanup",
+  "browser-diagnostics.mjs": "manual on both dsh RCs: real Settings panel, diagnostics metadata panel, export, reload, redaction and cleanup",
+  "browser-turn-duration.mjs": "manual on both dsh RCs: real chat turn, hover duration row, switch off/on and cleanup",
   "browser-agent-profiles.mjs": "manual on both dsh RCs: real Settings panel, template profile, reload persistence, a real @mention turn and cleanup",
   "browser-merged-worktree-cleanup.mjs": "manual on both dsh RCs: disposable Git lifecycle with a 65 s active session across the real 60 s sweep, then idle retirement and quarantine checks exceeds the CI smoke budget",
   "browser-durable-jobs.mjs": "manual on both RCs: isolated Git, two dsh restarts, one with SIGKILL and a held model response",

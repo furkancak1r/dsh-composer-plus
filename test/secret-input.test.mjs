@@ -52,7 +52,8 @@ try {
     },
   };
   const delegated = new Set(['D']); // the assistant's delegated chats
-  const host = installSecrets(ctx, home, undefined, (session) => delegated.has(session.id));
+  const host = installSecrets(ctx, home, undefined, (session) => delegated.has(session.id),
+    (agent) => (agent?.id === 'N' ? { name: 'quiet', secretScope: 'none' } : undefined));
   await host.ready;
   assert.deepEqual((await readdir(folder)).sort(), ['not-ours.txt'], 'start sweep: our leftovers go (also a FIFO), another name stays');
   const req = async (path, body, query = '') => { const r = await routes.get(path).fetch(new Request(`http://h${path}${query}`, body === undefined ? undefined : { method: 'POST', body: JSON.stringify(body) })); return { status: r.status, body: await r.json() }; };
@@ -68,6 +69,7 @@ try {
   // Only the root chat that the user looks at asks: a delegated chat and a subagent are refused before an ask opens.
   await assert.rejects(tool.execute({ label: 'Token' }, { agent: agent('D'), callId: 'd1', signal: abort.signal }), /^Error: request_secret is not available in a chat that Damon started or gave a task to\. Do not wait for the user\. Stop this step and report to Damon the exact secret that the step needs \(system, account, and how the step reads it\)\. Damon asks the user\.$/, 'a delegated chat');
   await assert.rejects(tool.execute({ label: 'Token' }, { agent: agent('K', { origin: 'subagent', parentSession: 'S', delegationDepth: 1 }), callId: 'k1', signal: abort.signal }), /^Error: request_secret is not available in a subagent\. Do not wait for the user\. Stop this step and report to your parent agent the exact secret that the step needs \(system, account, and how the step reads it\)\.$/, 'a subagent');
+  await assert.rejects(tool.execute({ label: 'Token' }, { agent: agent('N'), callId: 'n1', signal: abort.signal }), /^Error: Agent profile @quiet does not allow secret input\./, 'a profile with secretScope none');
   assert.deepEqual([...host.asks.values()], [], 'no ask opened');
   const running = tool.execute({ label: 'Deploy token', purpose: 'deploy to staging' }, { agent: agent('S'), callId: 'call_1', signal: abort.signal });
   await flush();
@@ -176,8 +178,43 @@ try {
   assert.deepEqual(await readdir(join(root, 'elsewhere')), [], 'nothing written through the link');
   assert.equal((await req(SECRET_ANSWER_PATH, undefined, '?sessionId=S')).body.asks.length, 1, 'the ask stays open after a failed save');
   await req(SECRET_ANSWER_PATH, { sessionId: 'S', askId: xId, decline: true }); await x;
+  // Sweep must not follow a swapped-in symlink: a 32-hex file in the target folder stays.
+  const outsideFile = join(root, 'elsewhere', 'f'.repeat(32));
+  await writeFile(outsideFile, 'keep me');
 
-  // Unload: the fiber goes.
+  // Unload: the fiber goes and the sweep leaves the linked target alone.
   const before = disposed; effects.forEach((f) => typeof f === 'function' && f()); assert.ok(disposed > before, 'unload disposes');
+  await flush();
+  assert.equal(await readFile(outsideFile, 'utf8'), 'keep me', 'the unload sweep does not delete through a symlinked folder');
+
+  // A symlinked home/storage path: the gate still resolves the real folder and denies the secret file.
+  const home2Real = join(root, 'home2-real'); const home2Link = join(root, 'home2-link');
+  await mkdir(join(home2Real, 'storages', 'dsh-composer-plus'), { recursive: true });
+  await symlink(home2Real, home2Link);
+  const routes2 = new Map(); const hooks2 = new Map(); const live2 = { tools: new Map(), on: new Map() }; const effects2 = [];
+  const ctx2 = {
+    effect: (fn) => effects2.push(fn()),
+    connection: { fetch: { register: (r) => routes2.set(r.path, r) } },
+    on: (name, fn) => { hooks2.set(name, fn); },
+    get: (name) => (name === 'workingDirectory' ? { get: (session) => chats[session.id] } : undefined),
+    inject: (_deps, setup) => { const offs = []; setup({ tools: { register: (t) => { live2.tools.set(t.name, t); offs.push(() => live2.tools.delete(t.name)); } },
+      on: (name, fn) => { live2.on.set(name, fn); offs.push(() => live2.on.delete(name)); } }); return { dispose: () => offs.forEach((f) => f()) }; },
+  };
+  const host2 = installSecrets(ctx2, home2Link);
+  await host2.ready;
+  const tool2 = live2.tools.get(SECRET_TOOL);
+  const running2 = tool2.execute({ label: 'Linked home token' }, { agent: agent('S'), callId: 'h1', signal: new AbortController().signal });
+  await flush();
+  const ask2 = (await routes2.get(SECRET_ANSWER_PATH).fetch(new Request('http://h' + SECRET_ANSWER_PATH + '?sessionId=S')).then((r) => r.json())).asks[0].askId;
+  const saved2 = await routes2.get(SECRET_ANSWER_PATH).fetch(new Request('http://h' + SECRET_ANSWER_PATH, { method: 'POST', body: JSON.stringify({ sessionId: 'S', askId: ask2, value: 'linked-secret' }) }));
+  assert.equal(saved2.status, 200);
+  const out2 = await running2;
+  const path2 = out2.match(/ to (\/\S+) \(owner-only\)/)[1];
+  const pre2 = hooks2.get('tools/pre-execute');
+  const gate2 = (name, args) => pre2({ name, arguments: args, agent: agent('S') }, async () => ({ kind: 'allow' }));
+  assert.equal((await gate2('read', { file_path: path2 })).kind, 'deny', 'alias path through the symlinked home is denied');
+  assert.equal((await gate2('read', { file_path: await realpath(path2) })).kind, 'deny', 'real path of the secret is denied');
+  assert.equal((await gate2('read', { file_path: 'README.md' })).kind, 'allow', 'other files still pass');
+  for (const f of effects2) if (typeof f === 'function') f();
 } finally { await rm(root, { recursive: true, force: true }); }
 console.log('secret input checks passed');

@@ -68,4 +68,23 @@ assert.equal((await a2).on, true);
 assert.equal((await a3).on, true);
 assert.equal(calls.filter((c) => c[0] === '/api/composer-plus.audit-log' && c[1] === 'POST').length, 1);
 assert.equal(auditLog.available(), true);
+// Rule ordering shares the same guard and posts move-rule.
+const mv = auditLog.moveRule('rule_1', 'up');
+assert.equal(auditLog.available(), false, 'unavailable while a rule move runs');
+release();
+await mv;
+assert.ok(calls.some((c) => c[0] === '/api/composer-plus.audit-log' && c[1] === 'POST' && c[2]?.action === 'move-rule' && c[2]?.direction === 'up'));
+assert.equal(auditLog.available(), true);
+// Schedule weekdays field: blank/trailing comma -> Mon-Fri; values are trimmed, deduped, sorted, kept in 1..7.
+const src2 = src.replace('    function AgentProfilesPanel(', '    globalThis.__profileScheduleDays = profileScheduleDays;\n    function AgentProfilesPanel(');
+let mod2; globalThis.window = { __ModuleLoader__: { load: (m) => { mod2 = m; } } };
+eval(src2);
+mod2.factory((n) => (n === 'react' ? React : {}));
+const days = globalThis.__profileScheduleDays;
+assert.ok(days, 'weekday parser exposed');
+assert.deepEqual(days(''), [1, 2, 3, 4, 5], 'blank uses weekdays');
+assert.deepEqual(days('  '), [1, 2, 3, 4, 5], 'spaces use weekdays');
+assert.deepEqual(days('5, 1, 3, 3, '), [1, 3, 5], 'trim, dedupe and sort; trailing comma ignored');
+assert.deepEqual(days('0, 8, x, 2'), [2], 'out-of-range and non-numbers are ignored');
+assert.deepEqual(days('7'), [7], 'Sunday is 7');
 console.log('agent-profiles-client checks passed');

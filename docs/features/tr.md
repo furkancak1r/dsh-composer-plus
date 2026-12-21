@@ -1301,7 +1301,7 @@
 </td>
 <td valign="top">
 
-<a id="feature-agentprofiles"></a>Varsayılan olarak kapalıdır. Ayarlar → Composer Plus → Ajan profilleri bölümünde açın, ardından bir profil ekleyin veya şablondan başlayın. @ad ile başlayan bir mesaj (örnek: @ci-doctor bunu incele) o profili sohbete bağlar; sonraki @ad profili değiştirir. Profil talimatlarını isteme ekler, isteğe bağlı modelini uygular, araçları sınırlar, değişiklik öncesi sorar ve hafızayı ayırır.
+<a id="feature-agentprofiles"></a>Varsayılan olarak kapalıdır. Ayarlar → Composer Plus → Ajan profilleri bölümünde açın, ardından bir profil ekleyin veya şablondan başlayın. @ad ile başlayan bir mesaj (örnek: @ci-doctor bunu incele) o profili sohbete bağlar; sonraki @ad profili değiştirir. Profil talimatlarını isteme ekler, isteğe bağlı modelini uygular, araçları sınırlar, değişiklik öncesi sorar ve hafızayı ayırır. İsteğe bağlı gizli bilgi kapsamı none olduğunda request_secret reddedilir. Haftalık zamanlama, dsh Otomasyon görevleriyle varsayılan projedeki özel bir sohbette profil istemini çalıştırır; watchers listesi bu gözcü kurallarının plan sohbetlerini profile bağlar. Görev panosunda Tüm projeler seçiliyken profil filtresi açıksa yeni görev profilin varsayılan projesini kullanır.
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/agentProfiles.webp"><img src="../../assets/features/agentProfiles.webp" width="160" alt="Ekran görüntüsü: Ajan profilleri"></a></td>
@@ -1314,9 +1314,35 @@
 </td>
 <td valign="top">
 
-<a id="feature-auditlog"></a>Varsayılan olarak kapalıdır. Ayarlar → Composer Plus → İşlem denetim günlüğü bölümünde açın; her araç kararı yalnızca eklenen hash zincirli günlüğe yalnızca parametre hash’leriyle kaydedilir. Proje, sohbet, araç veya karara göre filtreleyin, engelleme nedenini okuyun ve JSONL dışa aktarın. Araç/desen kuralları ekleyin (izin ver, sor, engelle); yerleşik güvenlik kuralları her zaman üstündür ve gevşetilemez.
+<a id="feature-auditlog"></a>Varsayılan olarak kapalıdır. Ayarlar → Composer Plus → İşlem denetim günlüğü bölümünde açın; her araç kararı yalnızca eklenen hash zincirli günlüğe yalnızca parametre hash’leriyle kaydedilir. Proje, sohbet, araç veya karara göre filtreleyin, engelleme nedenini okuyun ve JSONL dışa aktarın. Araç/desen kuralları ekleyin (izin ver, sor, engelle); yerleşik güvenlik kuralları her zaman üstündür ve gevşetilemez. Sorma onayları izin verildiğinde veya reddedildiğinde sonraki bir onay olayı ekler (onaylayan user, Auto review için auto); gözcü/görev olayları kural veya görev kimliğini taşır; kurallar sıralanabilir (ilk eşleşen uygulanır); scripts/audit-log.mjs verify|repair zinciri denetler veya bozuk günlüğü olayları silmeden audit/broken-<timestamp>/ yedeğine taşır.
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/auditLog.webp"><img src="../../assets/features/auditLog.webp" width="160" alt="Ekran görüntüsü: İşlem denetim günlüğü"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**Tanılama**
+
+</td>
+<td valign="top">
+
+<a id="feature-diagnostics"></a>Varsayılan olarak kapalıdır. Ayarlar → Composer Plus → Tanılama bölümünde açın; yalnız meta veri içeren depolama sağlığını, Host anahtar durumlarını, denetim bütünlüğünü ve gözcü/görev sayılarını görün ve redakte edilmiş JSON raporu dışa aktarın. Dosya içeriği, sohbet metni, gizli bilgi veya mutlak yol yoktur. Yalnız masaüstü; varsayılan kapalı.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/diagnostics.webp"><img src="../../assets/features/diagnostics.webp" width="160" alt="Ekran görüntüsü: Tanılama"></a></td>
+</tr>
+<tr>
+<td align="center" valign="top">
+
+**Yanıt süresi**
+
+</td>
+<td valign="top">
+
+<a id="feature-turnduration"></a>Varsayılan olarak açıktır. Tamamlanan bir AI yanıtının üzerine gelince altındaki bilgi satırı turun süresini saat, dakika ve saniye olarak gösterir. Durdurulan veya hatalı turlar süre göstermez. Yalnız masaüstü sohbeti.
+
+</td>
+<td align="center" valign="top"><a href="../../assets/features/turnDuration.webp"><img src="../../assets/features/turnDuration.webp" width="160" alt="Ekran görüntüsü: Yanıt süresi"></a></td>
 </tr>
 </table>
