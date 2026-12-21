@@ -2,6 +2,13 @@
 
 Base: `main d54da380` (release 1.46.0). Original goal: complete the remaining `/goal` attachment gaps without breaking existing features. This pass adds two Host features, their client Settings panels, screenshots, 13-language strings, docs/routes/limits/Tether rows, tests, and the `docs/engineering/` evidence set. No dsh restart, no release bump, no live copy update in this pass.
 
+## Release 1.48.0
+
+- Base feature commit: `a989b419` (U19 task board profile assignment/filter, 212/212 tests, browser-task-board on dsh 0.2.1-rc.2 PASS).
+- Minor bump 1.47.0 -> 1.48.0: task board profile assignment/filter (new capability in taskBoard + agentProfiles; profiles stay off by default).
+- Files: `package.json`, two `dsh-composer-plus@1.48.0` notes in all 13 READMEs, `release-notes.json` (13 languages, same shape, no code spans), `test/release-notes.test.mjs` asserts updated, this plan record.
+- Open after this commit: push main, CI, GitHub release v1.48.0 with active/installed assets, watch release.yml, verify npm 1.48.0 latest, update live copy with backup and live-copy-check MATCH, update Obsidian. Awesome-dsh-plugin line already names Agent profiles and Action audit log; no new label in the line, so no new PR (tell owner).
+
 ## Release 1.47.0
 
 - Base feature commit: `b91cb7f3` (U17/U18 + engineering evidence, 212/212 tests).

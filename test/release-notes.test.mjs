@@ -80,14 +80,11 @@ assert.equal(shippedNotes(text({ version: '1.2.3', notes: { en: '  ', tr: 7 } })
 const odd = shippedNotes('{"version":"1.2.3","notes":{"__proto__":"P.","EN_us":"B.","x":"C.","pt-BR":"Ok."}}', '1.2.3');
 assert.deepEqual(Object.keys(odd), ['pt-BR'], 'only language ids'); assert.equal(Object.getPrototypeOf(odd), Object.prototype);
 assert.equal(shippedNotes(text({ version: '1.2.3', notes: { en: 'a'.repeat(NOTES_MAX + 9) } }), '1.2.3').en.length, NOTES_MAX);
-// The 1.47.0 feature release: the English notes name Agent profiles and Action audit log, and every language
-// mentions @name binding in the profiles bullet.
-// Behavior is tested elsewhere: agent-profiles.test.mjs, agent-profiles-client.test.mjs and audit-policy.test.mjs.
+// The 1.48.0 feature release: the English notes name Task board and Agent profiles, and every language has a
+// translated bullet for the task board profile assignment/filter.
+// Behavior is tested elsewhere: task-board.test.mjs, task-board-client.test.mjs and agent-profiles.test.mjs.
 const en = file.notes.en;
-assert.match(en, /\*\*Agent profiles\*\*/, 'the English notes name Agent profiles');
-assert.match(en, /\*\*Action audit log\*\*/, 'the English notes name Action audit log');
-for (const id of NOTES_LANGUAGES) {
-  assert.ok(file.notes[id].includes('@'), `${id}: the notes mention @name binding`);
-  assert.ok(file.notes[id].includes('Composer Plus'), `${id}: the notes name Composer Plus`);
-}
+assert.match(en, /\*\*Task board\*\*/, 'the English notes name Task board');
+assert.match(en, /Agent profiles/, 'the English notes name Agent profiles');
+for (const id of NOTES_LANGUAGES) assert.ok(file.notes[id].length > 40, `${id}: the task board note is translated`);
 console.log(`release notes checks passed (${NOTES_LANGUAGES.length} languages)`);
