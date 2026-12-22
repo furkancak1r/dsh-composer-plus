@@ -5,9 +5,9 @@ let mod; globalThis.window = { __ModuleLoader__: { load: (m) => { mod = m; } } }
 const ANCHOR = '/** Feature switches, in Settings order.';
 const src = read('client.js');
 assert.ok(src.includes(ANCHOR));
-eval(src.replace(ANCHOR, `globalThis.__sc = { assistantProjectScope, statusCards, createTodos, criticalItem, conversationProjects };\n    ${ANCHOR}`));
+eval(src.replace(ANCHOR, `globalThis.__sc = { assistantProjectScope, statusCards, createTodos, criticalItem, conversationProjects, sessionWorkspaceId };\n    ${ANCHOR}`));
 mod.factory((n) => (n === 'react' ? { createElement: () => null } : {}));
-const { assistantProjectScope, statusCards, createTodos, criticalItem, conversationProjects } = globalThis.__sc;
+const { assistantProjectScope, statusCards, createTodos, criticalItem, conversationProjects, sessionWorkspaceId } = globalThis.__sc;
 
 const ids = Array.from({ length: 9 }, (_, i) => String(i));
 const native = { items: [{ workspaceId: 'a', title: 'API', sessionIds: [...ids, 'blank', 'agent', 'gone'] },
@@ -52,6 +52,50 @@ const stale = assistantProjectScope(data, 'gone');
 assert.deepEqual(stale.state.tasks, []);
 assert.deepEqual(stale.state.items, []);
 assert.equal(stale.matches({ text: 'API' }), false);
+
+// Issue #13: under the assistant chat's own workspace filter, its subagent tasks and unscoped items belong to it.
+{
+  const assistantId = 'assistant';
+  const assistantData = {
+    projects: [{ id: 'd', title: 'Damon', chats: [] }, { id: 'a', title: 'API', chats: [{ id: 'one' }] }],
+    tasks: [
+      { id: 'sub1', title: 'Android build', state: 'running', started: now },
+      { id: 'sub2', title: 'Content pack', state: 'running', started: now },
+      { id: 't-one', title: 'API task', state: 'running', started: now, projectId: 'a' },
+      { id: 'conflict', title: 'Conflict', state: 'running', started: now, projectId: 'a', workspaceId: 'd' },
+    ],
+    items: [
+      { id: 'u1', text: 'Estetik Poz MVP', owner: 'agent', created: now },
+      { id: 'u2', text: 'API note', owner: 'agent', created: now, projectId: 'a' },
+      { id: 'u3', text: 'From this assistant chat', owner: 'user', created: now, sourceSessionId: assistantId },
+    ],
+    summary: { projects: [] }, suggest: { items: [] }, outage: { chats: [] },
+  };
+  const context = { sessionId: assistantId, workspaceId: 'd' };
+  const own = assistantProjectScope(assistantData, 'd', context);
+  assert.deepEqual(own.state.tasks.map((t) => t.id), ['sub1', 'sub2']);
+  assert.deepEqual(own.state.items.map((i) => i.id), ['u1', 'u3']);
+  const ownCards = statusCards(own.state, now);
+  assert.deepEqual(ownCards.groups.suruyor.map((c) => c.key).sort(), ['sub1', 'sub2', 'u1']);
+  assert.equal(ownCards.counts.suruyor, 3, 'two running subagents and the owner-agent to-do show under Damon');
+  assert.equal(own.matches({ text: 'unscoped' }), true, 'unscoped rows belong to the assistant chat workspace');
+  assert.equal(own.matches({ projectId: 'a', workspaceId: 'd', text: 'conflict' }), false, 'conflicting ownership stays hidden');
+  const other = assistantProjectScope(assistantData, 'a', context);
+  assert.deepEqual(other.state.tasks.map((t) => t.id), ['t-one']);
+  assert.deepEqual(other.state.items.map((i) => i.id), ['u2']);
+  const plain = assistantProjectScope(assistantData, 'd');
+  assert.deepEqual(plain.state.tasks, [], 'without the assistant context unscoped rows stay hidden under a filter');
+  assert.deepEqual(plain.state.items, []);
+  const wrong = assistantProjectScope(assistantData, 'd', { sessionId: assistantId, workspaceId: 'a' });
+  assert.deepEqual(wrong.state.tasks, []);
+  assert.deepEqual(wrong.state.items, []);
+  // The assistant chat's workspace: native membership first (unique), then the native project chats.
+  const workspaces = { items: [{ workspaceId: 'd', title: 'Damon', sessionIds: [assistantId] }, { workspaceId: 'a', title: 'API', sessionIds: ['one'] }] };
+  assert.equal(sessionWorkspaceId(workspaces, [], assistantId), 'd');
+  assert.equal(sessionWorkspaceId({ items: [...workspaces.items, { workspaceId: 'x', title: 'Other', sessionIds: [assistantId] }] }, [], assistantId), undefined, 'ambiguous membership: no workspace');
+  assert.equal(sessionWorkspaceId(undefined, [{ id: 'd', chats: [{ id: assistantId }] }], assistantId), 'd');
+  assert.equal(sessionWorkspaceId(undefined, [{ id: 'd', chats: [{ id: assistantId }] }, { id: 'x', chats: [{ id: assistantId }] }], assistantId), undefined);
+}
 
 const duplicate = {
   ...data,

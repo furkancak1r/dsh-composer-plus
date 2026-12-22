@@ -245,6 +245,39 @@ assert.doesNotMatch(style.c[0], /cp-cs-views|cp-q-|cp-b-|data-view|\.cp-st-ask\{
   await panelProps.store.load('s-assistant'); tr3 = panel({ useWorkspaces: idleWs }); tr3 = openFilter(tr3, { useWorkspaces: idleWs });
   assert.deepEqual(rowsOf(tr3).map((r) => r.p['data-cp-status-project']), ['', 'w-web', 'w-cli', 'w-idle'], 'a waiting task shows its project');
   tasks = tasks.filter((t) => t.id !== 't-idle');
+  // Issue #13: the assistant chat's own running subagent tasks and unscoped owner-agent items stay visible under its
+  // own workspace (Damon) filter; another project's filter hides them.
+  {
+    const savedIssue = { items, tasks };
+    const wsDamon = (pick) => pick({ items: [
+      { workspaceId: 'w-damon', title: 'Damon', sessionIds: ['s-assistant'] },
+      { workspaceId: 'w-other', title: 'Other', sessionIds: [] },
+    ], archivedSessionIds: [] });
+    items = [{ id: 'u-agent', text: 'Estetik Poz MVP', owner: 'agent', created: NOW },
+      { id: 'u-other', text: 'API note', owner: 'agent', created: NOW, projectId: 'w-other' }];
+    tasks = [{ id: 'sub1', title: 'Android build', state: 'running', started: NOW },
+      { id: 'sub2', title: 'Content pack', state: 'running', started: NOW },
+      { id: 't-other', title: 'Other task', state: 'running', started: NOW, projectId: 'w-other' }];
+    await panelProps.store.load('s-assistant');
+    const suruyorCount = (view) => text(find(find(view, (n) => n.t === 'button' && n.p.role === 'tab' && n.p['data-tab'] === 'suruyor')[0], (n) => n.p?.className === 'cp-td-count')[0]);
+    panelProps.projectScope.set('w-damon');
+    let trIssue = panel({ useWorkspaces: wsDamon });
+    assert.match(text(filterBtn(trIssue)), /Damon/, 'Damon workspace is selected');
+    assert.equal(suruyorCount(trIssue), '3', 'two running subagents and the owner-agent to-do show under Damon');
+    const tabText = (view) => text(find(view, (n) => n.p?.role === 'tabpanel')[0]);
+    find(trIssue, (n) => n.t === 'button' && n.p.role === 'tab' && n.p['data-tab'] === 'suruyor')[0].p.onClick();
+    trIssue = panel({ useWorkspaces: wsDamon });
+    assert.match(tabText(trIssue), /Android build/); assert.match(tabText(trIssue), /Content pack/);
+    find(trIssue, (n) => n.t === 'button' && n.p['data-filter'] === 'todo')[0].p.onClick(); trIssue = panel({ useWorkspaces: wsDamon });
+    assert.match(tabText(trIssue), /Estetik Poz MVP/);
+    find(trIssue, (n) => n.t === 'button' && n.p['data-filter'] === 'running')[0].p.onClick(); trIssue = panel({ useWorkspaces: wsDamon });
+    panelProps.projectScope.set('w-other'); trIssue = panel({ useWorkspaces: wsDamon });
+    assert.equal(suruyorCount(trIssue), '2', 'under another project only its own task and item stay');
+    assert.doesNotMatch(tabText(trIssue), /Estetik Poz MVP|Android build/);
+    panelProps.projectScope.set('');
+    ({ items, tasks } = savedIssue);
+    await panelProps.store.load('s-assistant');
+  }
   // With nothing active or waiting at all (and no chosen project), the dropdown does not show at all.
   const keep = { items, tasks, projects }; items = []; tasks = []; projects = [];
   await panelProps.store.load('s-assistant');

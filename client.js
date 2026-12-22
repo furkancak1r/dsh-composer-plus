@@ -5415,8 +5415,12 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       const selected = projects.find((p) => p.id === projectId);
       const portals = [];
       // Remount on a scope change so a dialog, selected card or pending keyboard action cannot follow it.
-      for (const [sessionId, host] of map) portals.push(createPortal(React.createElement(StatusPanel, {
-        key: JSON.stringify([sessionId, projectId, !!selected]), sessionId, host, projectId, setProjectId: projectScope.set, projectsNative: projects, ...rest }), host, sessionId));
+      for (const [sessionId, host] of map) {
+        const assistantWorkspaceId = sessionWorkspaceId(workspaces, projects, sessionId);
+        portals.push(createPortal(React.createElement(StatusPanel, {
+          key: JSON.stringify([sessionId, projectId, !!selected, assistantWorkspaceId ?? '']), sessionId, host, projectId, setProjectId: projectScope.set,
+          projectsNative: projects, assistantWorkspaceId, ...rest }), host, sessionId));
+      }
       return React.createElement(React.Fragment, null, portals);
     }
     /** The open "Search in this project" dialog request: set by the project right-click menu item (dsh's context menu
@@ -6630,6 +6634,16 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       }
       return owners;
     }
+    /** The workspace that holds `sessionId`: native workspace membership first (unique only), else the native project
+     * whose chats include it. undefined when unknown or ambiguous (then no workspace gets the assistant chat's own rows). */
+    function sessionWorkspaceId(workspaces, projects, sessionId) {
+      if (typeof sessionId !== 'string' || sessionId === '') return undefined;
+      const rows = (workspaces?.items ?? []).filter((w) => w?.workspaceId && Array.isArray(w.sessionIds) && w.sessionIds.includes(sessionId));
+      if (rows.length === 1) return rows[0].workspaceId;
+      if (rows.length > 1) return undefined;
+      const found = (projects ?? []).filter((p) => p.chats?.some((c) => c.id === sessionId));
+      return found.length === 1 ? found[0].id : undefined;
+    }
     // null means conflicting or unverifiable ownership. Only undefined permits a structured name fallback.
     function statusOwner(row, owners, chat = false) {
       let owner = row.projectId ?? row.workspaceId;
@@ -6642,16 +6656,26 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       }
       return owner;
     }
-    function assistantProjectScope(data, id) {
+    /** The assistant chat's own tasks and unscoped items (no projectId/session id) belong to the workspace of that chat.
+     * With `assistant` ({ sessionId, workspaceId }): map the assistant chat id to its workspace and keep those rows under
+     * that workspace's filter; under any other project filter they stay out, as do conflicting rows. */
+    function assistantProjectScope(data, id, assistant = undefined) {
       if (!id) return { state: data, matches: () => true };
       const project = data.projects.find((p) => p.id === id);
       const owners = projectOwners(data.projects);
-      const matches = (row) => !!project && statusOwner(row, owners) === id;
+      const assistantId = assistant?.sessionId; const assistantWorkspaceId = assistant?.workspaceId;
+      if (assistantId && assistantWorkspaceId && !owners.has(assistantId)) owners.set(assistantId, assistantWorkspaceId);
+      const ownWorkspace = project !== undefined && assistantWorkspaceId === id;
+      const owns = (row, chat = false) => {
+        const owner = statusOwner(row, owners, chat);
+        return owner === id || (ownWorkspace && owner === undefined);
+      };
+      const matches = (row) => owns(row);
       const named = (row) => {
         const owner = statusOwner(row, owners);
         return !!project && (owner === undefined ? uniqueStatusProject(data.projects, row.project) === project : owner === id);
       };
-      const tasks = data.tasks.filter((task) => project && statusOwner(task, owners, owners.has(task.id) || (task.chat && task.projectId == null)) === id);
+      const tasks = data.tasks.filter((task) => project && owns(task, owners.has(task.id) || (task.chat && task.projectId == null)));
       const items = data.items?.filter(matches) ?? null;
       const summary = data.summary && { ...data.summary, projects: data.summary.projects.filter(named) };
       const suggest = data.suggest && { ...data.suggest, items: data.suggest.items.filter(named),
@@ -6665,7 +6689,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
      * tabs (they stay in place while the cards scroll), then the open tab: Sorun (only with cards), Senden, Sürüyor, Bitti
      * or Notlar (your notes). `offers`: the chat's approval sentences (createCardOffers); `picks`:
      * Option picks' store, so Onayla sends on the same path and guard as the button under a reply. */
-    function StatusPanel({ sessionId, host, handover, projectId, setProjectId, projectsNative, knownNative, store, useSessions, useSessionStatus, openSession, locale, t, composer, composerEmpty, focusInput, notify, offers, picks, replies, replyFlag, chatShown, failure, renew, corvid }) {
+    function StatusPanel({ sessionId, host, handover, projectId, setProjectId, projectsNative, knownNative, assistantWorkspaceId, store, useSessions, useSessionStatus, openSession, locale, t, composer, composerEmpty, focusInput, notify, offers, picks, replies, replyFlag, chatShown, failure, renew, corvid }) {
       const loaded = React.useSyncExternalStore(store.subscribe, () => store.of(sessionId));
       const all = React.useMemo(() => {
         if (!projectsNative.length && !knownNative.size) return loaded;
@@ -6675,7 +6699,11 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
       }, [loaded, projectsNative, knownNative]);
       const rawOffer = React.useSyncExternalStore(offers.subscribe, () => offers.of(sessionId));
       const name = ASSISTANT_NAME;
-      const { state, matches } = assistantProjectScope(all, projectId);
+      const assistantProjectId = assistantWorkspaceId ?? (() => {
+        const found = projectsNative.filter((p) => p.chats?.some((c) => c.id === sessionId));
+        return found.length === 1 ? found[0].id : undefined;
+      })();
+      const { state, matches } = assistantProjectScope(all, projectId, { sessionId, workspaceId: assistantProjectId });
       const selectedProject = projectId ? all.projects.find((p) => p.id === projectId) : undefined;
       const projectTitle = (p) => (uniqueStatusProject(all.projects, p.title) ? p.title : `${p.title} · ${p.id}`);
       // Approval sentences and their context belong to the whole chat, including under a project filter.
