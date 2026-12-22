@@ -10848,7 +10848,9 @@ export function installBackup(ctx, home, { graceMs = AUTO_BACKUP_GRACE_MS, retry
   };
   ctx.effect?.(() => {
     // The rescue console reads this file to tell whether dsh runs (it refuses a restore then).
-    mkdir(dirname(marker), { recursive: true }).then(() => writeFile(marker, JSON.stringify({ pid: process.pid, at: new Date().toISOString() }), { mode: 0o600 }))
+    // The rescue console reads this file to tell whether dsh runs (it refuses a restore then). Written whole and renamed
+    // so a reader never sees an empty or half-written marker.
+    writeOwn(marker, JSON.stringify({ pid: process.pid, at: new Date().toISOString() }))
       .catch((error) => log(`could not write ${marker}: ${error?.message ?? error}`));
     const boot = setTimeout(async () => {
       booted = true;
