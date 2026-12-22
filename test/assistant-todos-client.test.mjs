@@ -33,7 +33,7 @@ let askedAt = null; let askFail = null; let missed = false; let readFail = null;
 let outage; // the Host's `outage` (Resume after an AIProxy outage): {at, chats: [{id, title}]}
 // Get suggestions (Kararlar): the Host's cards, its open request (`suggestAsked`, `suggestMissed`, `suggestStopped`) and a
 // refused request.
-let suggestCards; let sgAskedAt = null; let sgMissed = false; let sgFail = null; let sgDismissFail = false; let sgStopped = false; let stopGate = null; let stopFail = null;
+let suggestCards; let sgAskedAt = null; let sgMissed = false; let sgFail = null; let sgDismissFail = false; let sgStopped = false; let stopGate = null; let stopFail = null; let sgAskGate = null;
 globalThis.fetch = async (url, init) => {
   const u = String(url);
   if (u === '/api/composer-plus.assistant-auto-queue') {
@@ -46,6 +46,7 @@ globalThis.fetch = async (url, init) => {
       const body = JSON.parse(init.body); posts.push(body);
       if ('on' in body) { switchOn = body.on; return Response.json({ on: switchOn }); }
       if (body.action === 'suggest') {
+        if (sgAskGate) await sgAskGate;
         if (sgFail) return Response.json({ error: sgFail }, { status: 502 });
         if (sgStopped) { sgStopped = false; sgAskedAt = Math.max(Date.now(), sgAskedAt + 1); } // a stopped request ended: a new one
         sgAskedAt ??= Date.now(); return Response.json({ asked: sgAskedAt });
@@ -833,6 +834,22 @@ const cardsOf = (tr, g) => find(tr, (n) => n.t === 'li' && n.p.className === 'cp
     suggestCards = { at: sgAskedAt + 1, items: [] }; sgAskedAt = null; await panelProps.store.load('s-assistant');
     assert.equal(panelProps.store.of('s-assistant').sgAsk.state, 'done');
     tr = panel(); assert.equal(doneLine(tr).length, 0, 'done without a card that can show: no "came" line');
+    suggestCards = undefined; await panelProps.store.load('s-assistant'); tr = panel();
+    // Cancel clicked while the ask POST still runs is remembered and sent once the Host has the request; when the Host
+    // then has no open request (missed), the next read ends the wait as late (from is set, so it cannot stay waiting).
+    let releaseAsk; sgAskGate = new Promise((r) => { releaseAsk = r; });
+    const askingCancel = panelProps.store.askSuggest('s-assistant');
+    await tick(); tr = panel();
+    assert.equal(panelProps.store.of('s-assistant').sgAsk.state, 'asking');
+    assert.equal(await panelProps.store.stopSuggest('s-assistant'), true, 'cancel while asking is remembered');
+    assert.equal(panelProps.store.of('s-assistant').sgAsk.cancel, true);
+    sgMissed = true; releaseAsk(); sgAskGate = null;
+    assert.equal(await askingCancel, true);
+    await panelProps.store.load('s-assistant'); tr = panel();
+    assert.equal(panelProps.store.of('s-assistant').sgAsk.state, 'late', 'missed after cancel: the wait ends as late');
+    suggestCards = { at: sgAskedAt + 1, items: [] }; sgMissed = false; sgAskedAt = null;
+    await panelProps.store.load('s-assistant');
+    assert.equal(panelProps.store.of('s-assistant').sgAsk.state, 'done');
     suggestCards = undefined; await panelProps.store.load('s-assistant'); tr = panel();
   }
   // Sorun: "Damon'a sor" writes the card's data into the composer (nothing sent).

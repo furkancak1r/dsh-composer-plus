@@ -16310,11 +16310,16 @@ export const todoList = {
     if (reason && next !== 'agent') throw refused('waiting is only for an item of owner "agent".', 400);
     // `critical`: true marks a material item, false clears the field, undefined keeps the item's current mark.
     const critical = rawCritical === undefined ? same?.critical === true : rawCritical;
-    if (Array.isArray(options) && options.length > 0 && !(critical || todoCritical({ text }))) throw refused(TODO_CRITICAL_OPTIONS, 400);
     // The item's waiting state after this call: kept, set (with the start time of a wait that runs) or none.
     const keep = reason === undefined ? same?.waiting : reason === '' ? undefined : { reason, since: same?.waiting?.since ?? now };
     const waiting = next === 'agent' ? keep : undefined;
-    const kept = options === undefined ? same?.options : options.length === 0 ? undefined : options;
+    let kept = options === undefined ? same?.options : options.length === 0 ? undefined : options;
+    // Options exist only on a critical decision item: explicit options on a non-critical item are refused; clearing the
+    // critical mark (or an already non-critical item) drops kept options instead of hiding a stale decision.
+    if (kept !== undefined && !(critical || todoCritical({ text }))) {
+      if (rawOptions !== undefined) throw refused(TODO_CRITICAL_OPTIONS, 400);
+      kept = undefined;
+    }
     if (same !== undefined) {
       const { waiting: _old, options: _oldOptions, critical: _oldCritical, ...rest } = same; void _old; void _oldOptions; void _oldCritical;
       const item = { ...rest, owner: next, ...(critical ? { critical: true } : {}), ...(waiting === undefined ? {} : { waiting }), ...(kept === undefined ? {} : { options: kept }) };

@@ -794,7 +794,7 @@
 </td>
 <td valign="top">
 
-<a id="feature-assistantautoqueue"></a>在桌面端开启“自动检查队列”，按项目筛选并清空输入框。在分配给你的符合条件的卡片上选择“交给助理”，在两分钟授权有效期内原样发送草稿。这会直接启动项目对话，无需 Damon 再回复或另行批准启动。手动输入的命令和模型工具权限不变。新对话保留只读限制，审批模式为 ask。默认关闭。请开启助理及其状态面板。开启时会记录当时分配给 Damon 且符合条件的待办事项。Damon 每次空闲时可自动发起一轮检查，每轮最多 8 项。重启后会恢复待检查项。关闭再开启会重新记录清单。已保存的清单和单独发送的标题仅用于检查。项目任务请发送 `Queue: [workspaceId] title`，填入工作区 ID 和完整标题。未分配项目的任务用 `Queue: title`。不同项目有同名任务时请指定工作区。无法唯一匹配的任务会被跳过。最多发送八行，每行以 Queue: 或 Kuyruk: 开头。一轮正常结束后，空闲的 Damon 会跳过等待项、待决事项和已有任务。新请求可替换待处理的检查。每项符合条件的任务最多尝试启动一次，仍需通过 dsh 的原有审批。尝试启动不代表完成。停止检查会清空待处理队列，无法撤销已启动的工作。 `README` · `请你来做： README` · `Queue: README` · `Kuyruk: README` · `Queue: [web-1] README` 开启期间，Damon 的新合格事项无需提醒会自动加入队列；每批最多启动 8 个精确任务（项目事项用带 branch:true 的 chat_new，未分配事项用 subagent），仅对队列授权的精确调用跳过 Composer Plus 自己的询问卡；看起来像线上部署的事项不会自动启动，仍需要明确批准。
+<a id="feature-assistantautoqueue"></a>在桌面端开启“自动检查队列”，按项目筛选并清空输入框。在分配给你的符合条件的卡片上选择“交给助理”，在两分钟授权有效期内原样发送草稿。这会直接启动项目对话，无需 Damon 再回复或另行批准启动。手动输入的命令和模型工具权限不变。新对话保留只读限制，审批模式为 ask。默认关闭。请开启助理及其状态面板。重启后会恢复待检查项。项目任务请发送 `Queue: [workspaceId] title`，填入工作区 ID 和完整标题。未分配项目的任务用 `Queue: title`。不同项目有同名任务时请指定工作区。无法唯一匹配的任务会被跳过。最多发送八行，每行以 Queue: 或 Kuyruk: 开头。一轮正常结束后，空闲的 Damon 会跳过等待项、待决事项和已有任务。新请求可替换待处理的检查。每项符合条件的任务最多尝试启动一次，仍需通过 dsh 的原有审批。尝试启动不代表完成。停止检查会清空待处理队列，无法撤销已启动的工作。 `README` · `请你来做： README` · `Queue: README` · `Kuyruk: README` · `Queue: [web-1] README` 开启期间，Damon 的新合格事项无需提醒会自动加入队列；每批最多启动 8 个精确任务（项目事项用带 branch:true 的 chat_new，未分配事项用 subagent），仅对队列授权的精确调用跳过 Composer Plus 自己的询问卡；看起来像线上部署的事项不会自动启动，仍需要明确批准。
 
 </td>
 <td align="center" valign="top"><a href="../../assets/features/assistantTodos.webp"><img src="../../assets/features/assistantTodos.webp" width="160" alt="截图：自动检查队列"></a></td>

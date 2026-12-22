@@ -5,7 +5,7 @@ name: release
 # Manual run: tag = vX.Y.Z publishes that release again if npm does not have it (after a failed notes check: fix the
 # body with gh release edit or the file with a new commit and tag, then run it again).
 # No tag = check publish <x.y.z>-trust.<run> with npm tag "trust-check"; the plugin and "npm install" ignore it.
-# A pushed version tag (vX.Y.Z) creates its GitHub release when it is missing, then publishes the same way.
+# A pushed version tag (vX.Y.Z) runs the tests, publishes, then creates its GitHub release when it is missing.
 on:
   release:
     types: [published]
@@ -39,13 +39,6 @@ jobs:
       - name: Check release notes
         if: env.TAG != '' && hashFiles('scripts/release-notes.mjs') != ''
         run: node scripts/release-notes.mjs
-      - name: Ensure GitHub release (tag push)
-        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then exit 0; fi
-          gh release create "$GITHUB_REF_NAME" assets/active.txt assets/installed.txt --target "$GITHUB_SHA" --latest --notes "$(node -p "require('./release-notes.json').notes.en")"
       - run: npm test
       - name: Publish
         run: |
@@ -60,3 +53,11 @@ jobs:
           else
             npm publish
           fi
+      # After the tests and publish: a failed test or publish leaves no public GitHub release behind.
+      - name: Ensure GitHub release (tag push)
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then exit 0; fi
+          gh release create "$GITHUB_REF_NAME" assets/active.txt assets/installed.txt --target "$GITHUB_SHA" --latest --notes "$(node -p "require('./release-notes.json').notes.en")"

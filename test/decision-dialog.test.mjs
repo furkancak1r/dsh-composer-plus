@@ -528,9 +528,10 @@ for (const h of hooks) h?.off?.(); assert.equal(dialog.open, false); assert.equa
   assert.deepEqual(sent.at(-1), ['s-s', 'Öneri: E2E testlerini CI\'a al — Testler her push\'ta koşsun.'], 'one click sends the suggestion as the user\'s message');
   assert.deepEqual(dismissedSg, [0], 'successful send consumes the original Host item');
   assert.equal(cards5().length, 1);
-  assert.equal(cards5()[0].p['aria-disabled'], false, 'the shifted item is still sendable');
+  assert.equal(cards5()[0].p['aria-disabled'], undefined, 'the sent card left the list at once; the shifted item is sendable');
   failSend = 'the chat is closed'; clock += 1000; cards5()[0].p.onClick(); await flush(); draw(); failSend = null;
-  assert.equal(cards5()[0].p['aria-disabled'], false);
+  assert.equal(cards5().length, 1);
+  assert.equal(cards5()[0].p['aria-disabled'], undefined);
   assert.match(text(find(tree, (n) => n.p?.role === 'alert')[0]), /the chat is closed/);
   assert.deepEqual(dismissedSg, [0], 'failed sends never dismiss');
   const delBtns = () => find(tree, (n) => n.t === 'button' && n.p['data-suggestion-delete'] !== undefined);

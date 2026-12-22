@@ -4910,7 +4910,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
             if (response.ok && Number.isFinite(data.asked)) {
               const cur = of(id).sgAsk;
               if (cur?.cancel === true) {
-                patch(id, { sgAsk: Object.freeze({ ...cur, state: 'stopping', cancel: undefined, asked: data.asked }) });
+                patch(id, { sgAsk: Object.freeze({ ...cur, state: 'stopping', cancel: undefined, asked: data.asked, from: (seqs.get(id) ?? 0) + 1 }) });
                 return await sendStop(id);
               }
               const ready = (of(id).suggest?.at ?? -Infinity) >= data.asked;
@@ -5874,7 +5874,7 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
      * their own modal dialog (DECIDE_CSS, like SummaryDialog). The panel opens it by itself when the asked cards
      * arrive (unless a dsh question waits, another dialog is open, you are typing, or you left the Damon chat:
      * then the panel row's badge shows them). One click on a card sends "Öneri: <title> — <text>" (never an
-     * approval or a decision: suggestionMessage); a sent card stays marked (decide.suggested, per chat). 2026-12-15:
+     * approval or a decision: suggestionMessage); a sent card leaves the list at once (decide.suggested, per chat). 2026-12-15:
      * its own "Öneri getir" / "Yeni öneri getir" (`onAsk`) asks for new cards; while a request runs, "Durdur" (`onStop`)
      * is in its place (one element, so the focus stays on it) and the last cards stay. */
     function SuggestionsDialog({ sessionId, suggest, sgAsk, decide, setDecide, picks, t, lang, onClose, onDismiss, onAsk, onStop }) {
@@ -5957,14 +5957,12 @@ blockquote[data-cp-callout="details"][data-cp-open="false"]>:not(.cp-co-toggle){
             : sgAsk?.state === 'error' ? sgLine('cp-dc-err', 'alert', t('suggest.failed', { error: sgAsk.error }), { 'data-dc-suggest-state': 'error' }) : null,
           React.createElement('div', { className: 'cp-dc-acts' }, sgAct),
           React.createElement('div', { className: 'cp-sg-scroll' }, sgItems.length === 0 ? null : React.createElement('ul', { className: 'cp-dc-opts', role: 'list', 'aria-labelledby': `${titleId}` }, sgItems.map((s) => {
-          const sent = sgSent.has(s.key);
           return React.createElement('li', { key: s.key, className: 'cp-sg-item' },
-          React.createElement('button', { type: 'button', className: 'cp-dc-sg', 'data-suggestion': s.key, 'aria-disabled': sent, title: t('suggest.send', { title: one(s.item.title) }), onClick: () => { if (!sent) sendSuggestion(s); } },
+          React.createElement('button', { type: 'button', className: 'cp-dc-sg', 'data-suggestion': s.key, title: t('suggest.send', { title: one(s.item.title) }), onClick: () => { sendSuggestion(s); } },
           React.createElement('span', { className: 'cp-dc-sg-top' },
           s.item.project ? React.createElement('span', { className: 'cp-dc-tag' }, s.item.project) : null,
           React.createElement('b', null, s.item.title),
-          s.item.unverified === true ? React.createElement('span', { className: 'cp-dc-tag', 'data-unverified': '' }, t('suggest.unverified')) : null,
-          sent ? React.createElement('span', { className: 'cp-dc-tag' }, t('suggest.sent')) : null),
+          s.item.unverified === true ? React.createElement('span', { className: 'cp-dc-tag', 'data-unverified': '' }, t('suggest.unverified')) : null),
           React.createElement('span', null, s.item.text),
           React.createElement('span', { className: 'cp-dc-sg-meta' }, t('suggest.why', { why: s.item.why })),
           React.createElement('span', { className: 'cp-dc-sg-meta' }, t('suggest.source', { source: s.item.source }))),

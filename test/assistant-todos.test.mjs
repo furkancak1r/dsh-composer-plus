@@ -76,7 +76,10 @@ assert.equal(todoList.handover, undefined, '→ only writes in the composer: the
   assert.equal(todoList.add([], { text: 'Critical: Karar ver: renk', options: ['Mavi', 'Yeşil'] }).item.options.length, 2, 'the English prefix counts too');
   const marked = todoList.add([], { text: 'Karar ver: renk', critical: true, options: ['Mavi', 'Yeşil'] }, { id: 'aeaeaeae', now: 2 });
   assert.equal(marked.item.critical, true);
-  assert.equal('critical' in todoList.add(marked.list, { text: 'Karar ver: renk', critical: false }).item, false, 'critical false clears the field');
+  const unmarked = todoList.add(marked.list, { text: 'Karar ver: renk', critical: false }).item;
+  assert.equal('critical' in unmarked, false, 'critical false clears the field');
+  assert.equal('options' in unmarked, false, 'clearing the critical mark drops its options');
+  assert.throws(() => todoList.add(marked.list, { text: 'Karar ver: renk', critical: false, options: ['Mavi', 'Yeşil'] }), (e) => e.status === 400 && /only for a critical decision item/.test(e.message), 'explicit options on a non-critical item are refused');
   assert.throws(() => todoList.add([], { text: 'Karar ver: renk', critical: 'yes', options: ['A', 'B'] }), (e) => e.status === 400 && /critical is true or false/.test(e.message), 'a non-boolean critical is refused');
   // The prompt: options for each critical decision, and what the two messages of the dialog mean (Damon removes the item).
   assert.match(TODO_SECTION, /asks for a decision[^\n]*"Karar ver"[^\n]*2 to 4 short answers, the recommended one first with "\(Önerilen\)"/);
